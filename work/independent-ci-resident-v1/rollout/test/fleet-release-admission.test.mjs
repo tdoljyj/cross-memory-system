@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_REPO, prepareCommit } from '../fleet/publish.mjs';
 import * as releaseAdmission from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
-import { missingMigrations, readProduction, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
+import { missingMigrations, readbackSql, readProduction, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
 import { prepWorld } from '../fleet/test/publish-fixtures.mjs';
 
 // The migration list comes from the manifest itself, so a new migration needs no edit here.
@@ -635,6 +635,39 @@ test('账本中的后项已应用而前项缺失时拒绝续跑', () => {
   const row = plan[1];
   assert.throws(() => missingMigrations(plan, { base: true, applied: [{ name: row.name, version: row.version, digest: row.digest }],
     interfaces: { train: false, landing: true, delivery: false, pendingDelivery: false, deliveryRecipients: false, deliveryPeerRecipients: false } }), { code: 'FLEET_MIGRATION_DEPENDENCY_MISMATCH' });
+});
+
+// 25282558：新迁移 20261212010000 单独登记、配新探针 residentHeartbeat；旧探针 deliveryResidentRows、nodeFacts 不得因新函数体而变，
+// 否则生产（旧两条已登记、函数体还没有 lastHeartbeatAt）读回旧探针为 false，与账本 true 相悖，发布在迁移前就被拒而自锁。
+test('25282558：生产现状快照（旧迁移已登记、新迁移未登记）只缺新迁移一条，不因旧探针不符而拒', () => {
+  const heartbeat = '20261212010000_fleet_delivery_resident_heartbeat_v1.sql';
+  const plan = planOf('a'.repeat(40));
+  assert.equal(plan.at(-1).file, heartbeat);
+  assert.ok(plan.at(-1).requires.includes('20261205203000_fleet_delivery_resident_rows_v1.sql'));
+  assert.ok(plan.at(-1).requires.includes('20261210200000_fleet_node_facts_v1.sql'));
+  const productionNow = {
+    base: true,
+    applied: plan.filter(row => row.file !== heartbeat).map(({ name, version, digest }) => ({ name, version, digest })),
+    // 生产函数体还没有 lastHeartbeatAt：旧探针读回 true，新探针读回 false
+    interfaces: Object.fromEntries(plan.map(row => [row.probe, row.file !== heartbeat])),
+  };
+  assert.deepEqual(missingMigrations(plan, productionNow), [heartbeat]);
+  const after = { base: true, applied: plan.map(({ name, version, digest }) => ({ name, version, digest })),
+    interfaces: Object.fromEntries(plan.map(row => [row.probe, true])) };
+  assert.deepEqual(missingMigrations(plan, after), []);
+});
+
+test('25282558：只有 residentHeartbeat 探针检 lastHeartbeatAt，旧探针原样', () => {
+  const sql = readbackSql(planOf('a'.repeat(40)));
+  const probe = name => {
+    const start = sql.indexOf(`'${name}', (`);
+    assert.ok(start >= 0, name);
+    return sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
+  };
+  assert.doesNotMatch(probe('deliveryResidentRows'), /lastHeartbeatAt/);
+  assert.doesNotMatch(probe('nodeFacts'), /lastHeartbeatAt/);
+  assert.match(probe('residentHeartbeat'), /lastHeartbeatAt/);
+  assert.match(probe('residentHeartbeat'), /'facts',case when f\.node_id is null/);
 });
 
 // PLAN-9a53e7c8 §四 case 8 (r3's shape): the admission's reads are reads. A look that drops is asked again, and FLEET_RELEASE_GITHUB_UNREADABLE

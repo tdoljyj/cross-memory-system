@@ -87,7 +87,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before the paging refusals): 2087d718c3f9cc99e854a97e80f2e5e2dfd9b515b2e5065579c477b95c83b594.
   // The hosted CI identity door (Task 73ec65dd) adds one import and one fixed route line.
   // Prior pin (before that route): 292feb134629d97f441d7a6f337c18c79965a7803e998a3006c7726cca1dfaa7.
-  assert.equal(hash(workerSource),'a92171b0aed450fc5c491bee0b7fd8ff906913866852bf0707d290d34b0d70a1');
+  // The script identity door (Task 7a226a65) adds one import, one fixed route line and the clued_script_identity_register tool.
+  // Prior pin (before that door): a92171b0aed450fc5c491bee0b7fd8ff906913866852bf0707d290d34b0d70a1.
+  assert.equal(hash(workerSource),'53cd99d019795e61de329078f62bfc8002171e3e631cd07158de307ae57268a0');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c');
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'0e34c15fcb327f65a6195dec9ded24fae7c96f6d2cb38f36e6a2694db0cf70ff');

@@ -230,6 +230,11 @@ const probes = {
     and ${procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', `p.provolatile = 's' and not p.prosecdef
       and ${bodyContains("'facts',case when f.node_id is null then null else jsonb_build_object(")}
       and ${bodyContains('left join clued_private.fleet_node_facts_v1 f on f.user_id=p_owner')}`)}`,
+  // 登记快照的节点行带最后心跳时刻（20261210200000 已上生产，故另登记，旧探针不动）；原有 facts 与 facts 联接原样保留。
+  residentHeartbeat: procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', `p.provolatile = 's' and not p.prosecdef
+      and ${bodyContains("'lastHeartbeatAt',l.last_heartbeat_at")}
+      and ${bodyContains("'facts',case when f.node_id is null then null else jsonb_build_object(")}
+      and ${bodyContains('left join clued_private.fleet_node_facts_v1 f on f.user_id=p_owner')}`),
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {

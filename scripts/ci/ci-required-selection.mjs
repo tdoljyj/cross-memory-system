@@ -160,6 +160,8 @@ const AUTHORIZATION_DB_TESTS = [
   // Repository paths are exclusive until delivery: a claim with a live head authorization does not block another (20261124160000).
   'work-claims-delivered-paths-db',
   'work-claims-release-pr-open-db',
+  // Script identity: a script's P-256 key registered under its anchoring connection, used through /script-identity/v1 (7a226a65).
+  'script-identity-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
 // What those tests read besides the migrations: their shared test helpers, the worker code some of them bundle, the
 // Resource Center host and policy modules, the context compiler and the vendored Information Flow and DatasetSplit

@@ -47,6 +47,9 @@ export const FLEET_ACCEPT_NOTICE_SIGNATURE = 'clued_fleet_accept_notice_v1(text)
 export const RENEW_SIGNATURES = ['clued_ci_connection_renew_trust_v1(uuid,uuid,text,text)', 'clued_ci_connection_renew_v1(jsonb)'];
 // The hosted CI identity door (20261206090000): one more serving-Worker door, for the Worker gateway only.
 export const HOSTED_RPC_SIGNATURE = 'clued_ci_hosted_rpc_v1(jsonb,text,jsonb)';
+// Script identity (20261212000000): the registration tool's RPC and the /script-identity/v1 door's two, gateway only.
+export const SCRIPT_IDENTITY_SIGNATURES = ['clued_script_identity_register_v1(text,jsonb)',
+  'clued_script_identity_rpc_v1(uuid,text,text,jsonb)', 'clued_script_identity_trust_v1(uuid,text)'];
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   const names=(await fs.readdir(path.join(cloudRoot,'supabase/migrations'))).filter(n=>n.endsWith('_worker_gateway_closeout_v1.sql'));
@@ -94,6 +97,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ['public.'+WORKER_DUE_SIGNATURE, GATEWAY_ROLE],
   ['public.' + PR_MERGED_EVENT_SIGNATURE, GATEWAY_ROLE],
   ['public.' + HOSTED_RPC_SIGNATURE, GATEWAY_ROLE],
+  ...SCRIPT_IDENTITY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ['public.' + CONNECTION_SELF_SIGNATURE, 'anon'],
   ['public.' + PR_LIFECYCLE_REPORT_SIGNATURE, 'anon'],
   ['public.' + FLEET_ACCEPT_STATUS_SIGNATURE, 'anon'],
@@ -152,11 +156,13 @@ export async function assertGatewayCloseoutBoundary(db) {
   const renewInstalled = (await db.query("select to_regclass('clued_private.ci_connection_renewals_v1') is not null present")).rows[0].present;
   const ownerNotify = (await db.query('select to_regprocedure($1) is not null present', ['public.' + OWNER_NOTIFY_GATEWAY_SIGNATURES[0]])).rows[0].present;
   const hostedInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.' + HOSTED_RPC_SIGNATURE])).rows[0].present;
+  const scriptIdentity = (await db.query('select to_regprocedure($1) is not null present', ['public.' + SCRIPT_IDENTITY_SIGNATURES[1]])).rows[0].present;
   const retired = (await db.query(`select array(select s from unnest($1::text[]) s where to_regprocedure('public.'||s) is null) retired`,
     [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
   const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
-    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : [])].sort();
+    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
+    ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,
     'Gateway grants match the historical closeout and the installed successor RPCs');
   const self = (await db.query('select to_regprocedure($1) is not null present', ['public.' + CONNECTION_SELF_SIGNATURE])).rows[0].present;

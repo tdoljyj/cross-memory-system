@@ -65,7 +65,9 @@ test('work claim tools are advertised only behind CLUED_WORK_CLAIMS_V1, with the
     assert.ok(on.some((tool) => tool.name === name), `${name} advertised when enabled`);
     assert.ok(!off.some((tool) => tool.name === name), `${name} hidden when disabled`);
   }
-  assert.equal(off.length + WORK_TOOLS.length, on.length, 'the flag adds exactly the five tools');
+  // Task 7a226a65: clued_script_identity_register is shown behind the same flag.
+  assert.equal(off.length + WORK_TOOLS.length + 1, on.length, 'the flag adds exactly the five tools and clued_script_identity_register');
+  assert.ok(on.some((tool) => tool.name === 'clued_script_identity_register') && !off.some((tool) => tool.name === 'clued_script_identity_register'));
   const byName = Object.fromEntries(on.map((tool) => [tool.name, tool]));
   assert.deepEqual(byName.clued_work_verify._meta['clued/requiredScopes'], ['context:read']);
   assert.equal(byName.clued_work_verify.annotations.readOnlyHint, false, 'qualified CI resolve can bind a relation');

@@ -1449,6 +1449,7 @@ test('历史封存迁移与第 26 代列车', async t => {
   });
   await t.test('1b 同一次正式封存为上一包补证，第 26 代继续落地', async () => {
     let reads = 0, confirms = 0;
+    const notes = [];
     await seedSealedPackage(d.db, 27, sha('g27'), {}, async (input, registry, sealInput) => {
       const previous = { repository: repo, version, commit: d.sha('source'), archiveSha256: sha(version),
         requestSha256: sha(oldRequest), acceptanceSha256: old.acceptanceSha256 };
@@ -1461,13 +1462,16 @@ test('历史封存迁移与第 26 代列车', async t => {
           await assert.rejects(sealInput({ ...fields, previousRequest: Buffer.from('{}').toString('base64') }), /fleet_previous_seal/);
           assert.equal(await dbValue(admin,'select sealed_at v from clued_private.fleet_accepted_v1 where grant_id=$1',[input.grantId]), null);
           return sealInput(fields);
-        }, Date.now, { interfaceEvidence, fetchImpl: async url => {
+        }, Date.now, { interfaceEvidence, note: line => notes.push(line), fetchImpl: async url => {
           assert.equal(new URL(url).pathname, '/' + repo + '/releases/download/fleet-node-g000026/fleet-node-g000026.acceptance-request.json');
           reads++;
           return new Response(oldRequest);
         } });
     });
     assert.deepEqual([reads, confirms], [1, 1]);
+    // 这一历史库的名册节点行没有心跳投影（20261212010000 之前）：逐环演算对两台都记未演算（只能真跑），不当“心跳时刻读不出”拒。
+    assert.deepEqual(notes.filter(line => line.startsWith('FLEET_RINGWALK_')).sort(),
+      ['第26代备班', '第26代当班'].map(node => `FLEET_RINGWALK_UNJUDGED ${node}: HEARTBEAT_NOT_PROJECTED（未演算，只能真跑）`).sort());
     const status = await d.legacy(holder, { action: 'ci_nodes_status' });
     assert.equal(status.holder_package?.classification, 'previous');
     assert.equal(status.nodes.length, 1);
@@ -2111,4 +2115,37 @@ test('登记快照的节点行带 facts（值、观测时刻、是否最新一�
   const stale = rowOf(await registry(), holder).facts;
   assert.deepEqual(stale.value, facts, '没带事实的一拍不该抹掉上一份');
   assert.equal(stale.currentHeartbeat, false, '之后的心跳没带事实，currentHeartbeat 应为 false');
+});
+
+// R3（任务 25282558 返修）：名册节点行带 lastHeartbeatAt（ci_node_liveness_v1.last_heartbeat_at，库时钟）：门用它判心跳新不新鲜，
+// 不用 facts.receivedAt（节点照发心跳却不带 facts 时，receivedAt 停在旧拍）。没有 liveness 行的节点是 null。
+test('登记快照的节点行带 lastHeartbeatAt：等于 liveness 表的最后心跳时刻，没有 liveness 行为 null，心跳不带 facts 也照常前进', async t => {
+  const { d, holder, standby, report } = await factsFleet(t);
+  await report(holder, 'ACTIVE');
+  await seedSealedPackage(d.db, 25, sha('uninstalled-g25'));
+  await seedSealedPackage(d.db, 27, sha('heartbeat-g27'), { commit: d.sha('source') });
+  const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
+    sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
+  const registry = () => dbValue(d.db.admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const rowOf = (doc, node) => doc.nodes.find(row => row.id === node.id);
+  const liveness = async node => (await d.db.admin.query(
+    'select last_heartbeat_at from clued_private.ci_node_liveness_v1 where node_id=$1', [node.id])).rows[0]?.last_heartbeat_at ?? null;
+
+  const first = rowOf(await registry(), holder);
+  assert.ok(Object.hasOwn(first, 'lastHeartbeatAt'), `名册节点行没有 lastHeartbeatAt：${JSON.stringify(first)}`);
+  assert.equal(Date.parse(first.lastHeartbeatAt), (await liveness(holder)).getTime());
+  // 夹具的 addNode 经 db.live 给每台节点写一行 liveness（备班也有）：先核备班带的是它自己那一行，再删掉它造“从没上报”
+  // （同 c8e981aa 用例 never-reported 的做法），核没有 liveness 行时为 null。
+  assert.equal(Date.parse(rowOf(await registry(), standby).lastHeartbeatAt), (await liveness(standby)).getTime());
+  await d.db.admin.query('delete from clued_private.ci_node_liveness_v1 where node_id=$1', [standby.id]);
+  assert.equal(await liveness(standby), null, '夹具自证：备班的 liveness 行已删');
+  const unseen = rowOf(await registry(), standby);
+  assert.ok(Object.hasOwn(unseen, 'lastHeartbeatAt'), `没有 liveness 行的节点也要带这个键：${JSON.stringify(unseen)}`);
+  assert.equal(unseen.lastHeartbeatAt, null, '没有 liveness 行的节点 lastHeartbeatAt 应为 null');
+  assert.equal(unseen.residentSeen, false);
+
+  await report(holder, 'ACTIVE');
+  const second = rowOf(await registry(), holder);
+  assert.equal(Date.parse(second.lastHeartbeatAt), (await liveness(holder)).getTime());
+  assert.ok(Date.parse(second.lastHeartbeatAt) >= Date.parse(first.lastHeartbeatAt));
 });
