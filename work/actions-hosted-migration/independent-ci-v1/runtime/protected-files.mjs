@@ -6,8 +6,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { residentLayout } from '../src/resident-v2/layout.mjs';
 
-export const INSTALL_ROOT = process.platform === 'win32' ? 'C:\\ProgramData\\CluedIndependentCI' : '/etc/clued-independent-ci';
+// B7 delta 1s (FABLE revision 41): the install root this copy of the Source sits in (legacy root when it sits
+// in neither root: a development tree or a test runner). Both roots are protected; a third one is refused.
+const OWN_LAYOUT = residentLayout(fileURLToPath(import.meta.url));
+export const INSTALL_ROOT = process.platform === 'win32' ? OWN_LAYOUT.winRoot : OWN_LAYOUT.linuxEtc;
+export const PROTECTED_INSTALL_ROOTS = Object.freeze([
+  'C:\\ProgramData\\CluedIndependentCI',
+  'C:\\ProgramData\\WhimwrenIndependentCI',
+  '/etc/clued-independent-ci',
+  '/etc/whimwren-independent-ci',
+]);
+const rootKey = p => (typeof p === 'string' ? p.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase() : '');
+export const isProtectedInstallRoot = p => PROTECTED_INSTALL_ROOTS.some(r => rootKey(r) === rootKey(p));
 export const APP_KEY_FILE = process.platform === 'win32' ? 'C:\\ProgramData\\CluedControl\\trusted\\controller-checks-app.pem' : '/etc/clued-control/trusted/controller-checks-app.pem';
 const stop = code => { throw Object.assign(new Error(code), { code }); };
 export const regular = async file => {

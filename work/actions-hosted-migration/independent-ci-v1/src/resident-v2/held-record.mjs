@@ -19,7 +19,7 @@ export function decodeHeldRecord(raw, now = Date.now()) {
   check(Buffer.isBuffer(raw) && raw.length > 0 && raw.length <= MAX, 'HELD_RECORD_OUTPUT_BOUND');
   let v; try { v = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); } catch { fail('HELD_RECORD_JSON_REFUSED'); }
   check(exact(v, ['contract', 'controllerSid', 'sourceRoot', 'expiresAt', 'documents', 'sourceHashes', 'policyBase64']) && v.contract === 'clued.independent-ci.held-record-bytes/1'
-    && SID.test(v.controllerSid ?? '') && /^C:\\ProgramData\\CluedIndependentCI\\resident\\source\\[0-9a-f]{64}$/.test(v.sourceRoot) && Date.parse(v.expiresAt) > now, 'HELD_RECORD_REFUSED');
+    && SID.test(v.controllerSid ?? '') && /^C:\\ProgramData\\(?:Clued|Whimwren)IndependentCI\\resident\\source\\[0-9a-f]{64}$/.test(v.sourceRoot) && Date.parse(v.expiresAt) > now, 'HELD_RECORD_REFUSED');
   check(exact(v.documents, RECORD_FILES), 'HELD_RECORD_DOCUMENTS_REFUSED');
   const documents = Object.fromEntries(Object.entries(v.documents).map(([k, x]) => [k, bytes(x)]));
   // The lease process ran as the controller of the record's own node profile (acceptance `node`, design §9 C1);

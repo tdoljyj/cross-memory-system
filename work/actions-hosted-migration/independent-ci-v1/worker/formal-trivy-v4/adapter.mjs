@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LINUX_POLICY_DIR } from '../../src/resident-v2/layout.mjs'; // B7 delta 1s: the policy dir of the root this Source sits in
 import { createHash, randomBytes } from 'node:crypto';
 import { validateJobV2 as validateJob, subjectOfV2 as subjectOf } from '../../src/job-v2.mjs';
 import { canonical, digest } from '../../src/proof.mjs';
@@ -239,7 +240,7 @@ export function createFormalTrivyAdapter({ admissionPort, scanStartPort, nativeS
       const job = freeze(structuredClone(validateRequiredJob(input)));
       check(typeof admissionPort === 'function' && typeof scanStartPort === 'function', 'PROTECTED_COMPLETE_ADMISSION_PORT_MISSING');
       check(process.platform === 'linux' && process.getuid?.() === 0, 'FIXED_PROTECTED_LINUX_ROOT_REQUIRED');
-      const { config, sourceManifestBytes, qualification, publicKey } = await loadQualifiedPolicy('/etc/clued-independent-ci/roles-v3/trivy.json');
+      const { config, sourceManifestBytes, qualification, publicKey } = await loadQualifiedPolicy(`${LINUX_POLICY_DIR}/trivy.json`);
       check(config.executionMode === 'scanner' && config.image === IMAGE && config.sourceManifestSha256 === job.sourceManifestSha256
         && config.dockerRootDirectory === '/var/lib/docker'
         && config.memoryBytes === LIMITS.memoryBytes && config.cpus === LIMITS.cpus && config.pids === LIMITS.pids, 'QUALIFIED_JOB_CONTEXT_MISMATCH');

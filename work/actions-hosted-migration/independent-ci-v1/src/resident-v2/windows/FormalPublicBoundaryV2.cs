@@ -24,12 +24,14 @@ using Microsoft.Win32.SafeHandles;
 //     writer of the formal spool (archive renames), nothing else (S3).
 // Fixed public bytes only. It never opens an App key, CI token or a stdout stream.
 public sealed class FormalPublicBoundaryV2 : IDisposable {
- public const string Root="C:\\ProgramData\\CluedIndependentCI",Resident=Root+"\\resident",Record=Resident+"\\record",StageRoot=Resident+"\\stage",SourceBase=Resident+"\\source";
- public const string StateV2=Root+"\\state\\v2",Receipts=StateV2+"\\receipts",Temp=StateV2+"\\temp";
- public const string Spool=Root+"\\formal-spool",Outgoing=Spool+"\\outgoing",Incoming=Spool+"\\incoming";
+ // B7 delta 1s (FABLE revision 41): every path is derived from the root this helper sits under (NodeProfileV2.InstallRoot:
+ // the Whimwren root, the legacy root, or the legacy root for a build/test under neither). No literal root here.
+ public static readonly string Root=NodeProfileV2.InstallRoot,Resident=Root+"\\resident",Record=Resident+"\\record",StageRoot=Resident+"\\stage",SourceBase=Resident+"\\source";
+ public static readonly string StateV2=Root+"\\state\\v2",Receipts=StateV2+"\\receipts",Temp=StateV2+"\\temp";
+ public static readonly string Spool=Root+"\\formal-spool",Outgoing=Spool+"\\outgoing",Incoming=Spool+"\\incoming";
  // The package's own pinned node (install-resident.ps1 runtime\node.exe = record controllerNodeSha256), never the
  // machine's shared C:\Program Files\nodejs: every node runs exactly the node its package pins.
- public const string Node=Resident+"\\runtime\\node.exe";
+ public static readonly string Node=Resident+"\\runtime\\node.exe";
  public static string Controller {get{return NodeProfileV2.Current.ControllerSid;}}
  public static string OwnerUser {get{return NodeProfileV2.Current.OwnerSid;}}
  public const string ResidentSid="S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629";

@@ -67,7 +67,9 @@ directory, never a link), so it can run again; gen-2\ with its receipt is still 
 param([Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{16}-[0-9a-f]{12}$')][string]$BatchId,[switch]$CheckRefs,[switch]$Rebundle)
 Set-StrictMode -Version 2
 $ErrorActionPreference='Stop'
-$Resident='C:\ProgramData\CluedIndependentCI\resident'
+# B7 delta 1s (FABLE revision 41): the install root this Source copy sits in (the legacy root under neither).
+$CiRoot=if($PSScriptRoot -match '(?i)WhimwrenIndependentCI'){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
+$Resident=Join-Path $CiRoot 'resident'
 $Descriptor=Join-Path $Resident ('outbox\'+$BatchId+'\descriptor.json')
 $Root=Join-Path $Resident ('bundles\'+$BatchId)
 $Git='C:\Program Files\Git\cmd\git.exe'

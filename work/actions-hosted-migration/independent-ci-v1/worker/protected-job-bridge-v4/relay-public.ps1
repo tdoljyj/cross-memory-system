@@ -36,11 +36,17 @@ function Get-CluedMachineWslClient {
 # copy resident\source\<sha>\...\protected-job-bridge-v4 (the directory name is the accepted CI Source
 # manifest hash; the bundle pin below binds the exact bytes); the Linux half runs under the pinned toolchain
 # node, the same Node the role-v3 policies and the worker unit require.
-$FixedSourcePattern='^C:\\ProgramData\\CluedIndependentCI\\resident\\source\\[0-9a-f]{64}\\work\\actions-hosted-migration\\independent-ci-v1\\worker\\protected-job-bridge-v4$'
+# B7 delta 1s (FABLE revision 41): both install roots are accepted as the accepted Source root; every path below is
+# derived from the root this Source copy sits in (the legacy root when it sits under neither, e.g. a development tree).
+$FixedSourcePattern='^C:\\ProgramData\\(?:Clued|Whimwren)IndependentCI\\resident\\source\\[0-9a-f]{64}\\work\\actions-hosted-migration\\independent-ci-v1\\worker\\protected-job-bridge-v4$'
 $FixedSource=[IO.Path]::GetFullPath($PSScriptRoot)
-$LinuxEntry='/opt/clued-independent-ci/source-v2/work/actions-hosted-migration/independent-ci-v1/worker/protected-job-bridge-v4/relay-record.mjs'
-$LinuxNode='/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
-$Spool='C:\ProgramData\CluedIndependentCI\formal-spool'
+$NewRoot=$PSScriptRoot -match '(?i)WhimwrenIndependentCI'
+$CiRoot=if($NewRoot){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
+$LinuxRoot=if($NewRoot){'/opt/whimwren-independent-ci'}else{'/opt/clued-independent-ci'}
+$LinuxState=if($NewRoot){'/var/lib/whimwren-independent-ci'}else{'/var/lib/clued-independent-ci'}
+$LinuxEntry=$LinuxRoot+'/source-v2/work/actions-hosted-migration/independent-ci-v1/worker/protected-job-bridge-v4/relay-record.mjs'
+$LinuxNode=$LinuxState+'/toolchain-build-legacy-v1/node'
+$Spool=Join-Path $CiRoot 'formal-spool'
 $Max=1048576;$Held=New-Object 'System.Collections.Generic.List[System.IDisposable]'
 $proc=$null;$started=$false;$terminal=$false;$code=2
 $result=[ordered]@{contract='clued.independent-ci.formal-public-relay-receipt/2';status='BLOCKED';mode=$Mode;sequence=$Sequence;bundleSha256=$ExpectedBundleSha256;processId=$null;exitCode=$null;terminalConfirmed=$false;automaticRetryAllowed=$false;taskStarted=$false;qualificationIssued=$false;failureCode=$null;childError=$null;record=$null;failurePhase=$null;exceptionCategory=$null;exceptionHResult=$null}
@@ -113,7 +119,7 @@ try{
   $phase='SOURCE'
   if($FixedSource -cnotmatch $FixedSourcePattern){throw 'FIXED_SOURCE_LOCATION_REQUIRED'}
   Add-Type -Path (Join-Path $FixedSource '..\..\src\resident-v2\windows\NodeProfileV2.cs') -ReferencedAssemblies @('System.dll','System.Core.dll','System.Web.Extensions.dll')
-  $nodeLease=[NodeProfileV2]::LoadProtectedProfile('C:\ProgramData\CluedIndependentCI\resident',$ExpectedNodeProfileSha256);$Held.Add($nodeLease);$Node=$nodeLease.Profile
+  $nodeLease=[NodeProfileV2]::LoadProtectedProfile((Join-Path $CiRoot 'resident'),$ExpectedNodeProfileSha256);$Held.Add($nodeLease);$Node=$nodeLease.Profile
   if([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $Node.OwnerSid -or [Environment]::MachineName -cne $Node.Hostname){throw 'FIXED_OWNER_ENDPOINT_REQUIRED'}
   $sequenced=$Mode -ceq 'SendResponse' -or $Mode -ceq 'ReceiveChallenge'
   if(($sequenced -and $Sequence -eq 0) -or (-not $sequenced -and $Sequence -ne 0)){throw 'FIXED_RELAY_SEQUENCE_REQUIRED'}

@@ -75,8 +75,12 @@ class ArchiveDescriptor(unittest.TestCase):
         # 3b review B1: the outbox path and the descriptor contract must never share a name; read through the real path.
         # The path is the one the Windows side writes (layout.mjs LINUX_DESCRIPTORS, review r2 n1).
         self.assertIsInstance(tool.DESCRIPTORS, str)
-        layout = (CI / 'src' / 'resident-v2' / 'layout.mjs').read_text(encoding='utf8')
-        self.assertIn(f"export const LINUX_DESCRIPTORS = '{tool.DESCRIPTORS}';", layout)
+        # B7 delta 1s: layout.mjs derives the path from the root it is installed under; read the value, not the text.
+        layout = CI / 'src' / 'resident-v2' / 'layout.mjs'
+        value = subprocess.run(['node', '--input-type=module', '-e',
+                                'const m = await import(process.argv[1]); process.stdout.write(m.LINUX_DESCRIPTORS);',
+                                layout.as_uri()], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(value, tool.DESCRIPTORS)
         d = descriptor()
         with tempfile.TemporaryDirectory() as root:
             os.makedirs(os.path.join(root, BATCH))

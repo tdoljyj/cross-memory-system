@@ -1,24 +1,75 @@
 // Source v2 fixed layout for the resident executor (DESIGN §3, §7, §8.3). Pure constants and pure
 // helpers; no I/O. Everything here is a fixed install fact, never derived from a trigger or a PR.
+// B7 delta 1s (FABLE revision 41): the install root is not a literal. It is whichever of the two legal
+// roots this copy of the Source sits in; a copy under neither (a development tree, a test runner) keeps
+// the legacy root, so every path a node installed in the legacy root derives is byte-identical.
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 export const REPO = 'tdoljyj/cross-memory-system';
 
+// ---- the two legal install roots (revision 41: one active root per node; recognition of the other is for upgrade) ----
+export const ROOT_BRANDS = Object.freeze(['clued', 'whimwren']);
+const NEW_ROOT_MARKERS = Object.freeze(['whimwrenindependentci', 'whimwren-independent-ci']);
+export const INSTALL_ROOTS = Object.freeze({
+  clued: Object.freeze({ winRoot: 'C:\\ProgramData\\CluedIndependentCI', linuxRoot: '/opt/clued-independent-ci', linuxState: '/var/lib/clued-independent-ci', linuxEtc: '/etc/clued-independent-ci' }),
+  whimwren: Object.freeze({ winRoot: 'C:\\ProgramData\\WhimwrenIndependentCI', linuxRoot: '/opt/whimwren-independent-ci', linuxState: '/var/lib/whimwren-independent-ci', linuxEtc: '/etc/whimwren-independent-ci' }),
+});
+// The one root rule: the brand of a Source path. A path under the Whimwren root (Windows or Linux) is
+// whimwren; anything else (the legacy root, a development tree, a test, an empty value) is clued.
+export function brandOfPath(sourcePath) {
+  const p = typeof sourcePath === 'string' ? sourcePath.replace(/\\/g, '/').toLowerCase() : '';
+  return NEW_ROOT_MARKERS.some(m => p.includes(m)) ? 'whimwren' : 'clued';
+}
+// The root record a Source path implies: { brand, winRoot, linuxRoot, linuxState, linuxEtc }.
+export function installRootOf(sourcePath) {
+  const brand = brandOfPath(sourcePath);
+  return Object.freeze({ brand, ...INSTALL_ROOTS[brand] });
+}
+// Every fixed path of the Source, derived from one root record. Nothing below is a second literal table.
+export function residentLayout(sourcePath) {
+  const root = installRootOf(sourcePath);
+  const winRoot = root.winRoot, linuxState = root.linuxState;
+  return Object.freeze({
+    brand: root.brand,
+    winRoot,
+    winResident: `${winRoot}\\resident`,
+    winRecord: `${winRoot}\\resident\\record`,
+    winStage: `${winRoot}\\resident\\stage`,
+    winHelpers: `${winRoot}\\resident\\helpers`,
+    winSpool: `${winRoot}\\formal-spool`,
+    winStateV2: `${winRoot}\\state\\v2`,
+    nodeExe: `${winRoot}\\resident\\runtime\\node.exe`,
+    linuxRoot: root.linuxRoot,
+    linuxEtc: root.linuxEtc,
+    linuxState,
+    linuxSpool: `${linuxState}/formal-spool`,
+    linuxSourceV2: `${root.linuxRoot}/source-v2`,
+    linuxNode: `${linuxState}/toolchain-build-legacy-v1/node`,
+    linuxPolicyDir: `${root.linuxEtc}/roles-v3`,
+    linuxLauncherConfig: `${root.linuxEtc}/launcher.json`,
+    linuxDescriptors: `/mnt/c/ProgramData/${winRoot.slice(winRoot.lastIndexOf('\\') + 1)}/resident/outbox`,
+  });
+}
+const OWN_LAYOUT = residentLayout(fileURLToPath(import.meta.url));
+// The root this copy of the Source sits in. Recomputed nowhere: every constant below is this record's field.
+export const ROOT_BRAND = OWN_LAYOUT.brand;
+
 // ---- Windows ----
-export const WIN_ROOT = 'C:\\ProgramData\\CluedIndependentCI';
-export const WIN_RESIDENT = `${WIN_ROOT}\\resident`;
+export const WIN_ROOT = OWN_LAYOUT.winRoot;
+export const WIN_RESIDENT = OWN_LAYOUT.winResident;
 // Claim-free install record written ONCE by the elevated Source v2 install (admin-only; read by the
 // resident and by clued-control). It replaces the per-batch installation/acceptance rebinds (S5, S6).
-export const WIN_RECORD = `${WIN_RESIDENT}\\record`;
+export const WIN_RECORD = OWN_LAYOUT.winRecord;
 export const RECORD_FILES = Object.freeze(['installation.json', 'acceptance.json', 'source-manifest.json', 'signers.json']);
 // Per-invocation stage inputs, one fresh directory per broker nonce (resident: modify; controller: read).
-export const WIN_STAGE = `${WIN_RESIDENT}\\stage`;
-export const WIN_HELPERS = `${WIN_RESIDENT}\\helpers`;
+export const WIN_STAGE = OWN_LAYOUT.winStage;
+export const WIN_HELPERS = OWN_LAYOUT.winHelpers;
 export const GENERIC_HELPER = 'controller-formal-generic-v2.exe';
-export const WIN_SPOOL = `${WIN_ROOT}\\formal-spool`;
+export const WIN_SPOOL = OWN_LAYOUT.winSpool;
 // Controller (clued-control) state for Source v2. Effect journals live here, never in the spool, so
 // no archive can ever move them (S13).
-export const WIN_STATE_V2 = `${WIN_ROOT}\\state\\v2`;
+export const WIN_STATE_V2 = OWN_LAYOUT.winStateV2;
 export const STATE_V2 = Object.freeze({
   effectsScan: `${WIN_STATE_V2}\\effects-scan`,
   effectsWorkAdmission: `${WIN_STATE_V2}\\effects-work-admission`,
@@ -35,7 +86,7 @@ export const STATE_V2 = Object.freeze({
   trainSweep: `${WIN_STATE_V2}\\train-sweep`,
 });
 // The package's pinned node (install-resident.ps1 runtime\node.exe = record controllerNodeSha256), not the shared system node.
-export const NODE_EXE = `${WIN_RESIDENT}\\runtime\\node.exe`;
+export const NODE_EXE = OWN_LAYOUT.nodeExe;
 export const ORIGINAL_BINARY = '"C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe"';
 
 // Virtual service account SID: S-1-5-80 + SHA-1 of the upper-case service name (UTF-16LE).
@@ -51,14 +102,15 @@ export const ADMINS_SID = 'S-1-5-32-544';
 export const TRUSTED_INSTALLER_SID = serviceSid('TrustedInstaller');
 
 // ---- Linux (WSL Ubuntu-24.04, root) ----
-export const LINUX_STATE = '/var/lib/clued-independent-ci';
-export const LINUX_SPOOL = `${LINUX_STATE}/formal-spool`;
+export const LINUX_STATE = OWN_LAYOUT.linuxState;
+export const LINUX_SPOOL = OWN_LAYOUT.linuxSpool;
 // Source v2 trusted checkout and the qualified toolchain node (S10: the worker unit, the relay
 // record tool and the qualification all name this one node; v1's run-batch.ps1:87 named another).
-export const LINUX_SOURCE_V2 = '/opt/clued-independent-ci/source-v2';
-export const LINUX_NODE = `${LINUX_STATE}/toolchain-build-legacy-v1/node`;
-export const LINUX_POLICY_DIR = '/etc/clued-independent-ci/roles-v3';
-export const LINUX_DESCRIPTORS = '/mnt/c/ProgramData/CluedIndependentCI/resident/outbox';
+export const LINUX_SOURCE_V2 = OWN_LAYOUT.linuxSourceV2;
+export const LINUX_NODE = OWN_LAYOUT.linuxNode;
+export const LINUX_POLICY_DIR = OWN_LAYOUT.linuxPolicyDir;
+export const LINUX_LAUNCHER_CONFIG = OWN_LAYOUT.linuxLauncherConfig;
+export const LINUX_DESCRIPTORS = OWN_LAYOUT.linuxDescriptors;
 export const LINUX_WSPREP = id => `${LINUX_STATE}/ws-prep-${id}`;
 
 // ---- the fixed eight stages and the maintenance stages 10-12 (stages.json semantics; S11 gives each a stable failure catalogue) ----

@@ -14,8 +14,10 @@ import { verify } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { canonicalJson, sha256 } from '../src/worker-v2.mjs';
+// B7 delta 1s (FABLE revision 41): the toolchain node and the fixed policy directory of the root this Source sits in.
+import { LINUX_NODE, LINUX_POLICY_DIR } from '../src/resident-v2/layout.mjs';
 
-export const LINUX_NODE_V2 = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node';
+export const LINUX_NODE_V2 = LINUX_NODE;
 export const POLICY_SCHEMA_V3 = 'independent-ci.linux-policy.v3';
 export const QUALIFICATION_SCHEMA_V2 = 'independent-ci.runtime-qualification.v2';
 export function requireCondition(value, code) { if (!value) throw Object.assign(new Error(code), { code }); }
@@ -87,7 +89,7 @@ export async function packageOwnedPins(config, { protect = protectedPath, read =
 }
 
 export async function loadQualifiedPolicyV2(configPath) {
-  requireCondition(typeof configPath === 'string' && /^\/etc\/clued-independent-ci\/roles-v3\/(gitleaks|trivy|contract-placement)\.json$/.test(configPath), 'FIXED_ROLE_POLICY_V3_REQUIRED');
+  requireCondition(typeof configPath === 'string' && new RegExp('^' + LINUX_POLICY_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/(gitleaks|trivy|contract-placement)\\.json$').test(configPath), 'FIXED_ROLE_POLICY_V3_REQUIRED');
   await protectedPath(configPath, { privateFile: true });
   const config = JSON.parse(await readFile(configPath, 'utf8'));
   validatePolicyShape(config);

@@ -8,7 +8,9 @@ import {canonical} from '../../src/proof.mjs';
 import {protectedPath} from '../qualification-v2.mjs';
 import {fixedPolicyPath} from '../formal-fixed-role-policy-v3/policy.mjs';
 import {validateIssue,decode} from './protocol.mjs';
-const ROOT='/var/lib/clued-independent-ci/formal-spool/incoming',MAX=1048576;
+// B7 delta 1s (FABLE revision 41): the incoming mailbox of the root this Source sits in.
+import {LINUX_SPOOL} from '../../src/resident-v2/layout.mjs';
+const ROOT=LINUX_SPOOL+'/incoming',MAX=1048576;
 const fail=c=>{throw Object.assign(new Error(c),{code:c});},check=(v,c)=>{if(!v)fail(c);};
 export function jobFromPublicIssueBytes(raw,marker,now=Date.now()){
   check(Buffer.isBuffer(raw)&&raw.length>0&&raw.length<=MAX&&Buffer.isBuffer(marker)&&marker.length>0&&marker.length<=4096,'FIXED_PUBLIC_ISSUE_BOUND');

@@ -43,7 +43,9 @@ param(
   [ValidatePattern('^[a-f0-9]{64}$')][string]$ExactSceneSha256
 )
 $ErrorActionPreference='Stop';Set-StrictMode -Version 2.0
-$Spool='C:\ProgramData\CluedIndependentCI\formal-spool'
+# B7 delta 1s (FABLE revision 41): the install root this Source copy sits in (the legacy root under neither).
+$CiRoot=if($PSScriptRoot -match '(?i)WhimwrenIndependentCI'){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
+$Spool=Join-Path $CiRoot 'formal-spool'
 $ResidentSid='S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'   # NT SERVICE\CluedCIResident
 # Who gets modify on the new archive directory: always the resident service in production, whoever runs it
 # (the service itself, or the elevated Owner recovery); only the explicit TEMP fixture mode grants its own caller.
@@ -142,7 +144,7 @@ function Assert-ArchiveAccountStable{
 }
 function Get-TrustedArchiveOperator{
  if($null -ne $script:archiveOperator){Assert-ArchiveAccountStable;return $script:archiveOperator}
- $root=if($OfflineFixtureSpool){Join-Path (Split-Path -Parent $Spool) 'resident'}else{'C:\ProgramData\CluedIndependentCI\resident'}
+ $root=if($OfflineFixtureSpool){Join-Path (Split-Path -Parent $Spool) 'resident'}else{Join-Path $CiRoot 'resident'}
  $record=Join-Path $root 'install\companion-account.json'
  $chain=New-Object 'Collections.Generic.List[string]';for($p=[IO.Path]::GetDirectoryName($record);$p;$p=[IO.Path]::GetDirectoryName($p)){$chain.Insert(0,$p)}
  foreach($p in @($chain)+@($record)){
@@ -171,7 +173,7 @@ try{
   $Node=[NodeProfileV2]::FromDictionary($map)
  }else{
   if($OfflineFixtureNodeProfileBase64){throw 'OFFLINE_NODE_PROFILE_WITHOUT_FIXTURE_REFUSED'}
-  $nodeLease=[NodeProfileV2]::LoadProtectedProfile('C:\ProgramData\CluedIndependentCI\resident',$ExpectedNodeProfileSha256);$held.Add($nodeLease);$Node=$nodeLease.Profile
+  $nodeLease=[NodeProfileV2]::LoadProtectedProfile((Join-Path $CiRoot 'resident'),$ExpectedNodeProfileSha256);$held.Add($nodeLease);$Node=$nodeLease.Profile
  }
  $protocolScope=$Reason -ceq 'success-close' -or $Reason -cmatch '^between-roles-[46]$'
  $result.scope=if($protocolScope){'completed-protocol'}else{'failure-scene'}

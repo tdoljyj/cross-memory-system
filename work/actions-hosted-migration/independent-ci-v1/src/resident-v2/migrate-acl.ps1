@@ -28,11 +28,15 @@ param(
   [string]$OfflineFixtureRoot
 )
 $ErrorActionPreference='Stop';Set-StrictMode -Version 2.0
-$Real='C:\ProgramData\CluedIndependentCI'
+# B7 delta 1s (FABLE revision 41): the model writes every path under $ModelPrefix (the legacy root, kept as the model's
+# prefix so its shape is unchanged) and this script maps that prefix onto the install root the Source copy sits in:
+# WhimwrenIndependentCI under the Whimwren root, CluedIndependentCI under the legacy root (and nothing else).
+$ModelPrefix='C:\ProgramData\CluedIndependentCI'
+$OwnRoot=if($PSScriptRoot -match '(?i)WhimwrenIndependentCI'){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
 $out=[ordered]@{contract='clued.independent-ci.resident-acl-migration/1';status='REFUSED';apply=[bool]$Apply;steps=@();code=$null}
 function Sddl([string]$p){(Get-Acl -LiteralPath $p).Sddl}
 function Sub([string]$s){$s.Replace('{RES}',$ResidentSid).Replace('{CTRL}',$ControllerSid).Replace('{OWNER}',$OwnerSid)}
-function Map([string]$p){if($script:Root -ceq $Real){return $p};if(-not $p.StartsWith($Real,[StringComparison]::OrdinalIgnoreCase)){throw 'ACL_MODEL_PATH_REFUSED'};return $script:Root+$p.Substring($Real.Length)}
+function Map([string]$p){if($script:Root -ceq $script:ModelPrefix){return $p};if(-not $p.StartsWith($script:ModelPrefix,[StringComparison]::OrdinalIgnoreCase)){throw 'ACL_MODEL_PATH_REFUSED'};return $script:Root+$p.Substring($script:ModelPrefix.Length)}
 function Aces([string]$text){
  $d=New-Object Security.AccessControl.RawSecurityDescriptor($text);$r=@()
  foreach($a in $d.DiscretionaryAcl){if($a -is [Security.AccessControl.CommonAce]){$r+=($a.SecurityIdentifier.Value+'|'+[string]$a.AccessMask+'|'+[int]$a.AceFlags+'|'+[string]$a.AceQualifier)}}
@@ -44,7 +48,7 @@ function Wanted([string]$ace){
  return $a.SecurityIdentifier.Value+'|'+[string]$a.AccessMask+'|'+[int]$a.AceFlags+'|'+[string]$a.AceQualifier
 }
 try{
- $script:Root=$Real
+ $script:ModelPrefix=$ModelPrefix;$script:Root=$OwnRoot
  if($OfflineFixtureRoot){$t=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\');$f=[IO.Path]::GetFullPath($OfflineFixtureRoot).TrimEnd('\');if(-not $f.StartsWith($t+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'OFFLINE_FIXTURE_OUTSIDE_TEMP_REFUSED'};$script:Root=$f}
  elseif($Apply){$id=[Security.Principal.WindowsIdentity]::GetCurrent();if($id.User.Value -cne $OwnerSid -or -not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'ELEVATED_OWNER_REQUIRED'}}
  $mb=[IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'acl-model.json'));$model=(New-Object Text.UTF8Encoding($false,$true)).GetString($mb)|ConvertFrom-Json
@@ -62,7 +66,7 @@ try{
  # A separate principal and fixed path allowlist keeps the original resident
  # add rules exact. File-only inheritance grants public broker records read
  # access with NoPropagateInherit, never unrelated root files or nested subtrees.
- $readPaths=@(($Real+'\resident\broker'),($Real+'\resident\broker\requests'),($Real+'\resident\broker\responses'))
+ $readPaths=@(($ModelPrefix+'\resident\broker'),($ModelPrefix+'\resident\broker\requests'),($ModelPrefix+'\resident\broker\responses'))
  if(@($model.addControllerRead).Count -ne 3 -or $ControllerSid -ceq $OwnerSid){throw 'ACL_CONTROLLER_READ_MODEL_REFUSED'}
  $seenRead=@{}
  foreach($a in $model.addControllerRead){

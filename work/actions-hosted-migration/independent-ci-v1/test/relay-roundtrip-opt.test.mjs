@@ -52,9 +52,10 @@ const ps = (args, env = {}) => { ps.reason = ''; try { execFileSync('powershell.
 function aclTestCopy(text) {
   const swaps = [
     ["Add-Type -Path (Join-Path $PSScriptRoot '..\\..\\src\\resident-v2\\windows\\NodeProfileV2.cs') -ReferencedAssemblies @('System.dll','System.Core.dll','System.Web.Extensions.dll')", ''],
-    ["$NodeLease=[NodeProfileV2]::LoadProtectedProfile('C:\\ProgramData\\CluedIndependentCI\\resident',$ExpectedNodeProfileSha256)",
+    // B7 delta 1s: the script derives its root from $PSScriptRoot, so these two lines no longer name one.
+    ["$NodeLease=[NodeProfileV2]::LoadProtectedProfile((Join-Path $CiRoot 'resident'),$ExpectedNodeProfileSha256)",
       "$NodeLease=New-Object psobject -Property @{Profile=(New-Object psobject -Property @{ControllerSid=$env:ACL_T_CONTROLLER;OwnerSid=$env:ACL_T_OWNER})};Add-Member -InputObject $NodeLease -MemberType ScriptMethod -Name Dispose -Value {}"],
-    ["$spool = 'C:\\ProgramData\\CluedIndependentCI\\formal-spool'", '$spool = $env:ACL_T_SPOOL'],
+    ["$spool = Join-Path $CiRoot 'formal-spool'", '$spool = $env:ACL_T_SPOOL'],
     ["$admins = @('S-1-5-18',", "$admins = @($env:ACL_T_ADMIN.Split(',')) + @('S-1-5-18',"],
     ['} catch { exit 2 }', "} catch { [Console]::Error.WriteLine(('ACL_TEST_REFUSED {0} at {1} (current {2}; administrators here {3})' -f $_.Exception.Message,$item,$currentSid,$env:ACL_T_ADMIN)); exit 2 }"],
   ];

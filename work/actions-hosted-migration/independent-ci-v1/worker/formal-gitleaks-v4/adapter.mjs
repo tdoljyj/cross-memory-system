@@ -9,6 +9,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash,randomBytes} from 'node:crypto';
 import {validateJobV2 as validateJob,subjectOfV2 as subjectOf} from '../../src/job-v2.mjs';
+import {LINUX_POLICY_DIR} from '../../src/resident-v2/layout.mjs'; // B7 delta 1s: the policy dir of the root this Source sits in
 import {canonical,digest} from '../../src/proof.mjs';
 import {validateFormalAdmissionV2,remoteRefsReferenceTime} from '../../src/admission-facts-v2.mjs';
 import {NATIVE_SCAN_START_REQUIRED,scanStartPermission} from '../../src/scan-start-v1/grant.mjs';
@@ -107,7 +108,7 @@ export function createFormalGitleaksAdapter({admissionPort,remoteRefsPort,scanSt
       job=snapshotJob(job);
       check(typeof admissionPort==='function'&&typeof remoteRefsPort==='function'&&typeof scanStartPort==='function','PROTECTED_CONTROLLER_PORTS_MISSING');
       check(process.platform==='linux'&&process.getuid?.()===0,'FIXED_PROTECTED_LINUX_ROOT_REQUIRED');
-      const {config,sourceManifestBytes,qualification}=await loadQualifiedPolicy('/etc/clued-independent-ci/roles-v3/gitleaks.json');
+      const {config,sourceManifestBytes,qualification}=await loadQualifiedPolicy(`${LINUX_POLICY_DIR}/gitleaks.json`);
       check(config.executionMode==='scanner'&&config.image===IMAGE&&config.sourceManifestSha256===job.sourceManifestSha256,'QUALIFIED_JOB_CONTEXT_MISMATCH');
       check(config.memoryBytes===2147483648&&config.cpus===2&&config.pids===128&&config.dockerRootDirectory==='/var/lib/docker',
         'QUALIFIED_FIXED_HISTORY_RESOURCES_REQUIRED');

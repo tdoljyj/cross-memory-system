@@ -5,11 +5,14 @@ stage 1 (admitted) and stage 2. It never executes PR content and never uses the 
 
     /usr/bin/python3.12 -I prepare-workspaces.py --batch <16hex-12hex>
 
-Inputs (all data, all re-verified here):
-  - the resident's public batch descriptor  /mnt/c/ProgramData/CluedIndependentCI/resident/outbox/<id>/descriptor.json
-  - the companion's bundle + receipt         /mnt/c/ProgramData/CluedIndependentCI/resident/bundles/<id>/
-  - the installed claim-free Source v2       /etc/clued-independent-ci/formal-source-manifest-v2.json, roles-v3/*.json,
-                                             /opt/clued-independent-ci/source-v2 (trusted checkout)
+Inputs (all data, all re-verified here). B7 delta 1s (FABLE revision 41): every path below is derived from the
+root this file sits in — /opt|/var/lib|/etc/clued-independent-ci, or /opt|/var/lib|/etc/whimwren-independent-ci, with
+/mnt/c/ProgramData/CluedIndependentCI or /mnt/c/ProgramData/WhimwrenIndependentCI on the WSL side; the literals below are
+the legacy root:
+  - the resident's public batch descriptor  <windows root>/resident/outbox/<id>/descriptor.json
+  - the companion's bundle + receipt         <windows root>/resident/bundles/<id>/
+  - the installed claim-free Source v2       <etc root>/formal-source-manifest-v2.json, roles-v3/*.json,
+                                             <opt root>/source-v2 (trusted checkout)
 Checks kept from b29: root + isolated pinned python + minimal environment; job ids recomputed from
 content; installed manifest and role policies; trusted Source commit and clean tree; runs/ empty, no role
 lock, empty spool, no worker process; bundle sealed by streaming copy and hash; bundle age <= 2 h;
@@ -52,6 +55,27 @@ SOURCE_MANIFEST = '/etc/clued-independent-ci/formal-source-manifest-v2.json'
 ROLE_DIR = '/etc/clued-independent-ci/roles-v3'
 TRUSTED = '/opt/clued-independent-ci/source-v2'
 NODE = f'{STATE}/toolchain-build-legacy-v1/node'
+
+
+# B7 delta 1s (FABLE revision 41; the twin of layout.mjs#brandOfPath). The literals above are the legacy root and stay the
+# module's static values; a copy of this file under the Whimwren root rebinds every path below to that root. A copy under
+# neither (a development tree, a test) keeps the legacy root, exactly as before.
+def own_brand(source_path):
+    p = str(source_path).replace('\\', '/').lower()
+    return 'whimwren' if ('whimwrenindependentci' in p or 'whimwren-independent-ci' in p) else 'clued'
+
+
+if own_brand(__file__) == 'whimwren':
+    STATE = '/var/lib/whimwren-independent-ci'
+    WS = f'{STATE}/workspaces'
+    RUNS = f'{STATE}/runs'
+    SPOOL = f'{STATE}/formal-spool'
+    ROLE_LOCK = f'{STATE}/formal-role.lock'
+    WINDOWS = '/mnt/c/ProgramData/WhimwrenIndependentCI/resident'
+    SOURCE_MANIFEST = '/etc/whimwren-independent-ci/formal-source-manifest-v2.json'
+    ROLE_DIR = '/etc/whimwren-independent-ci/roles-v3'
+    TRUSTED = '/opt/whimwren-independent-ci/source-v2'
+    NODE = f'{STATE}/toolchain-build-legacy-v1/node'
 GIT = '/usr/bin/git'
 REPO = 'tdoljyj/cross-memory-system'
 JOB_CONTRACT = 'clued.independent-ci.job/3'
