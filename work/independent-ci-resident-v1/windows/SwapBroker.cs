@@ -476,7 +476,7 @@ public sealed class SwapBroker : ServiceBase
                         : FleetPull.Submit(root,id,config.Node.NodeName,() => ProbeFleet(config),request,
                         () => DateTime.UtcNow,assemble,stopped,
                         (operation,targetGrant) => ProbeFleet(config,operation,targetGrant));
-                } catch (BrokerRefusal error) { answer = FleetPull.Answer(root,id,grant,error.Code,null); }
+                } catch (BrokerRefusal error) { answer = FleetPull.Refused(root,id,grant,error); }
                 catch (Exception) { answer = FleetPull.Answer(root,id,grant,"FLEET_BROKER_UNCONFIRMED",null); }
                 try {
                     var bytes = Encoding.UTF8.GetBytes(Renewal.Json(answer));
@@ -719,6 +719,11 @@ internal static class FleetPull {
         return new Dictionary<string,object> {{"requestId",id},{"grantId",grant},{"ok",code==null},{"code",code},{"status",status},
             {"targetFingerprint",target},
             {"delivered",delivered ?? (File.Exists(Taken(root,"request-"+id)) || File.Exists(Taken(root,grant)))}};
+    }
+    internal static Dictionary<string,object> Refused(string root, string id, string grant, BrokerRefusal error) {
+        var answer = Answer(root,id,grant,error.Code,null);
+        if (error.Reasons != null) answer["codes"] = error.Reasons;
+        return answer;
     }
     internal static Dictionary<string,object> Interrupted(string root, string id, byte[] bytes, string code) {
         var request = Parse(bytes);
@@ -2275,6 +2280,15 @@ internal sealed class RenewalGateway
         } catch(BrokerRefusal){throw;}catch{throw new BrokerRefusal("RENEW_GATEWAY_UNAVAILABLE");}
         finally {request.Abort();}
     }
+    // PostgREST 错误体：message 是第一项原因，details（若有）是逗号分隔的全部原因。只认服务端原因码的形状，其余不带。
+    internal static string[] ServerReasons(Dictionary<string,object> doc) {
+        foreach(string field in new[]{"details","message"}) {
+            string text=Renewal.Str(doc,field);
+            if(text!=null && Regex.IsMatch(text,@"\A[a-z][a-z0-9_]{2,79}(,[a-z][a-z0-9_]{2,79}){0,7}\z"))
+                return text.ToUpperInvariant().Split(',');
+        }
+        return null;
+    }
     internal static Dictionary<string,object> DecodeResponse(int status,string json,RenewalPolicy policy) {
         if(status==503) throw new BrokerRefusal("RENEW_GATEWAY_UNAVAILABLE");
         var doc=Renewal.Object(json);
@@ -2286,7 +2300,7 @@ internal sealed class RenewalGateway
         }
         if(status!=200) {
             string code=Renewal.Str(doc,"error_code");
-            Renewal.Require(Renewal.Str(doc,"status")=="rejected","RENEW_GATEWAY_REFUSED");
+            if(Renewal.Str(doc,"status")!="rejected") throw new BrokerRefusal("RENEW_GATEWAY_REFUSED"){Reasons=ServerReasons(doc)};
             // The original code passes through in the gateway's one shape (review N1): no copy of the server's code table here.
             // Clearing an intent still depends on the installed contract's clear_intent.codes only.
             Renewal.Require(code!=null && Regex.IsMatch(code,@"\A[A-Z_]{3,80}\z"),"RENEW_GATEWAY_REFUSED");
@@ -2333,10 +2347,17 @@ internal sealed class RenewalGateway
             // A delisted row can belong to a previous Grant. Only the server
             // knows its Grant and may replace it with this operation's intent.
             bool poll=delisted && Renewal.Str(target,"operation_id")==operation;
-            var answer=post(rpc+"/rest/v1/rpc/clued_work_verify_v1",publicKey,Renewal.Json(new {
-                p_token_hash=hash,p_input=new {action="fleet_maintenance",command=poll?"status":"delist",scope=scope,node_id=live.Node,
-                    binding_generation=live.Generation,grant_id=grant,operation_id=operation,method="in_place"}
-            }));
+            Dictionary<string,object> answer;
+            try {
+                answer=post(rpc+"/rest/v1/rpc/clued_work_verify_v1",publicKey,Renewal.Json(new {
+                    p_token_hash=hash,p_input=new {action="fleet_maintenance",command=poll?"status":"delist",scope=scope,node_id=live.Node,
+                        binding_generation=live.Generation,grant_id=grant,operation_id=operation,method="in_place"}
+                }));
+            } catch(BrokerRefusal e) {
+                // 服务端拒绝摘牌的原因（仅转大写）交给自拉回执；没带原因码的照旧。
+                if(e.Code!="RENEW_GATEWAY_REFUSED" || e.Reasons==null) throw;
+                throw new BrokerRefusal(e.Reasons[0]){Reasons=e.Reasons};
+            }
             Renewal.Require(Renewal.Str(answer,"status")=="ok" && Renewal.Str(answer,"grant_id")==grant &&
                 Renewal.Str(answer,"operation_id")==operation && answer.ContainsKey("install_ready") &&
                 Equals(answer["install_ready"],true),"FLEET_MAINTENANCE_DRAINING");
@@ -2417,6 +2438,7 @@ sealed class BrokerRefusal : Exception {
     public readonly string Code, GrantRequestId;
     public readonly bool ConfirmedNotRenewed;
     public readonly int? RetryAfterSeconds;
+    public string[] Reasons; // 服务端给出的全部原因码（已转大写）；没有则为 null。
     public BrokerRefusal(string code,bool confirmedNotRenewed=false,string grantRequestId=null,int? retryAfterSeconds=null) : base(code) {
         Code=code; ConfirmedNotRenewed=confirmedNotRenewed; GrantRequestId=grantRequestId; RetryAfterSeconds=retryAfterSeconds;
     }

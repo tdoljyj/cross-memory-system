@@ -284,6 +284,8 @@ export function companionSelfPull({ root, repository, clock = Date.now, download
 }
 
 const codeOf = (error, fallback) => typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{1,79}$/.test(error.code) ? error.code : fallback;
+const codesOf = answer => Array.isArray(answer?.codes) && answer.codes.length > 0 && answer.codes.length <= 8
+  && answer.codes.every(code => typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,79}$/.test(code)) ? answer.codes : undefined;
 
 export async function dropFleetRequest(root, id, payload) {
   const dir = path.join(root, 'broker', 'requests');
@@ -398,9 +400,10 @@ export function residentSelfPull({ root, repository, clock = Date.now,
   let idle = null;
   let lease;
   let stopped = false;
-  const show = async (target, phase, code = null, requestId = null, reinstall = undefined) => {
+  const show = async (target, phase, code = null, requestId = null, reinstall = undefined, codes = undefined) => {
     const view = { targetVersion: target.version, grantId: target.grant_id, phase, code, requestId,
       targetFingerprint: targetFingerprint(target),
+      ...(codes ? { codes } : {}),
       ...(phase === 'NEEDS_REINSTALL' && needsSeal(target) ? {
         reinstall: { repository: target.repository, archiveSha256: target.archive_sha256,
           requestSha256: target.request_sha256, acceptanceSha256: target.acceptance_sha256, ...reinstall },
@@ -536,7 +539,7 @@ export function residentSelfPull({ root, repository, clock = Date.now,
           }
         } else {
           const code = codeOf(answer, 'FLEET_PREPARE_FAILED');
-          await show(target, code === 'FLEET_WAITING_FOR_PEERS' ? 'WAITING_FOR_PEERS' : 'PREPARE_FAILED', code);
+          await show(target, code === 'FLEET_WAITING_FOR_PEERS' ? 'WAITING_FOR_PEERS' : 'PREPARE_FAILED', code, null, undefined, codesOf(answer));
           next = clock() + RETRY;
         }
         return;

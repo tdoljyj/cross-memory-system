@@ -144,6 +144,37 @@ public static class BrokerPureTests
         }
     }
 
+    // a678486c: the server's refusal reasons (upper-cased only) must reach the fleet-pull answer; a server that
+    // sends no reason-code-shaped text keeps the old RENEW_GATEWAY_REFUSED. Mirrors the removed RenewalTests case.
+    static void FleetDelistCarriesServerReasons() {
+        string operation="20000000-0000-4000-8000-000000000001", targetGrant="20000000-0000-4000-8000-000000000002", node="20000000-0000-4000-8000-000000000003";
+        Func<string,string,string> error=(details,message)=>Renewal.Json(new Dictionary<string,object>{
+            {"code","55000"},{"details",details},{"hint",null},{"message",message}});
+        string body=error("fleet_maintenance_last_node,fleet_in_place_capability_unverified","fleet_maintenance_last_node");
+        Func<RenewalGateway> open=()=>new RenewalGateway(new Dictionary<string,object>{{"scope","global"},{"supabaseUrl","https://fixture.supabase.co"},
+            {"publishableKey","sb_publishable_fixture"},{"ciPrincipalBindingId","20000000-0000-4000-8000-000000000004"},
+            {"ciTokenPinSha256",new string('a',64)}},
+            new string('a',64),"ci",new string('b',64),raw=>"fixture",(url,key,raw)=>RenewalGateway.DecodeResponse(500,body,null));
+        Func<Renewal.Connection> live=()=>new Renewal.Connection { Node=node,Generation=1,OnDuty=false,FleetTarget=new Dictionary<string,object> {
+            {"grant_id",targetGrant},{"operation_id",null},{"install_ready",false},{"has_other_healthy",false},
+            {"holder_package",new Dictionary<string,object>{{"maintenance","available"}}} } };
+        try { open().DelistForUpgrade(new string('c',64),live(),operation,targetGrant); throw new Exception("expected refusal"); }
+        catch(BrokerRefusal e) {
+            Yes(e.Code=="FLEET_MAINTENANCE_LAST_NODE","server reason must reach the fleet-pull answer, got "+e.Code);
+            Yes(e.Reasons!=null && string.Join(",",e.Reasons)=="FLEET_MAINTENANCE_LAST_NODE,FLEET_IN_PLACE_CAPABILITY_UNVERIFIED","every server reason");
+            var answer=FleetPull.Refused(Path.GetTempPath(),node,targetGrant,e);
+            Yes(Renewal.Str(answer,"code")=="FLEET_MAINTENANCE_LAST_NODE" && ((string[])answer["codes"]).Length==2,"answer lists every reason");
+        }
+        // An old server sends only the message: one reason, reported.
+        body=error(null,"fleet_maintenance_handover_first");
+        try { open().DelistForUpgrade(new string('c',64),live(),operation,targetGrant); throw new Exception("expected refusal"); }
+        catch(BrokerRefusal e) { Yes(e.Code=="FLEET_MAINTENANCE_HANDOVER_FIRST" && e.Reasons!=null && e.Reasons.Length==1,"old server reports one reason"); }
+        // Text that is not reason-code shaped is not carried: the old code stays.
+        body=error(null,"permission denied for function x");
+        try { open().DelistForUpgrade(new string('c',64),live(),operation,targetGrant); throw new Exception("expected refusal"); }
+        catch(BrokerRefusal e) { Yes(e.Code=="RENEW_GATEWAY_REFUSED","non-reason text keeps the old code"); }
+    }
+
     public static int Main(string[] args)
     {
         // efe16194 T8: the C# reason of the hold-after-install for each version (null: not this node's own hold, refused as before).
@@ -353,6 +384,7 @@ public static class BrokerPureTests
             Yes(StopRequest.Decide(3, 77, 77, 60) == "HELPER_ALREADY_STOPPING", "decide-stop-pending");
             Yes(StopRequest.Decide(1, 0, 77, 60) == "HELPER_ALREADY_STOPPING", "decide-stopped");
             Yes(StopRequest.Decide(7, 77, 77, 60) == "BROKER_STOP_NOT_THIS_HELPER", "decide-paused");
+            FleetDelistCarriesServerReasons();
             Console.WriteLine("{\"status\":\"BROKER_PURE_PASS\",\"assertions\":" + n + "}");
             return 0;
         }

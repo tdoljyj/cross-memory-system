@@ -1930,3 +1930,33 @@ test('def82806：observationOf 原样带出锁检查拒绝明细 deliveryRefusal
   assert.equal(observationOf({ ...probe, deliveryRefusals: undefined }, repository, now).deliveryRefusals, null);
   assert.equal(observationOf({ ...probe, deliveryRefusals: { pid: 700 } }, repository, now).deliveryRefusals, null);
 });
+
+test('a678486c：Broker 回执里的服务端原因码进 fleet-pull 台账，多项一次带全', async t => {
+  const { residentSelfPull, byTarget, names } = await lanes();
+  const root = await tempDir(t, 'refused-detail');
+  const { target, requestBytes } = sealedTarget('g000037');
+  const put = async (file, bytes) => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, bytes);
+  };
+  const bundle = byTarget(root, target);
+  await put(path.join(bundle, names(target).request), requestBytes);
+  await put(path.join(bundle, 'ready.json'), json({ grantId: target.grant_id }));
+  await put(path.join(root, 'broker', 'renew-ci.json'), json({ at: new Date(holdTime).toISOString(), onDuty: false, code: null,
+    fleetTarget: target }));
+  const submissions = [];
+  const resident = residentSelfPull({ root, repository, clock: () => holdTime, deliveryRoot: null,
+    submit: async (id, payload) => { submissions.push({ id, payload }); } });
+  await fs.mkdir(path.join(root, 'state'), { recursive: true });
+  await resident.tick({ queueEmpty: true });
+  assert.equal(submissions.length, 1);
+  const id = submissions[0].id;
+  const codes = ['FLEET_MAINTENANCE_LAST_NODE', 'FLEET_IN_PLACE_CAPABILITY_UNVERIFIED'];
+  await put(path.join(root, 'broker', 'responses', `${id}.json`), json({ requestId: id, grantId: target.grant_id, ok: false,
+    code: codes[0], codes, status: null, targetFingerprint: null, delivered: false }));
+  await resident.tick({ queueEmpty: true });
+  const ledger = await read(path.join(root, 'state', 'fleet-pull.json'));
+  assert.equal(ledger.phase, 'PREPARE_FAILED');
+  assert.equal(ledger.code, codes[0]);
+  assert.deepEqual(ledger.codes, codes);
+});
