@@ -1381,7 +1381,7 @@ function Open-InstallProgress([string]$root, [string]$version, [string]$lane) {
       [IO.File]::Move($file, (Join-Path $root "run-$stamp.jsonl"))
     }
     $now = [DateTimeOffset]::UtcNow.ToString('o')
-    $script:InstallProgress = @{ file = $file; lock = $lock; startedAt = $now; stages = @{}; steps = @{} }
+    $script:InstallProgress = @{ file = $file; lock = $lock; startedAt = $now; open = @{} }
     Add-InstallProgressLine $file (ConvertTo-JsonLine -Progress ([ordered]@{ stage = 'run'; event = 'start'; startedAt = $now; result = 'running'
       version = $(if ($version) { $version }); lane = $(if ($lane) { $lane }); pid = $PID }))
     $true
@@ -1392,9 +1392,9 @@ function Write-InstallProgress([string]$stage, [string]$event, [string]$step, [s
     $p = Get-Variable -Name InstallProgress -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if (-not $p -or -not $stage) { return }
     if (-not $at) { $at = [DateTimeOffset]::UtcNow.ToString('o') }
-    $open = if ($event -clike 'step-*') { $p.steps } else { $p.stages }
-    if ($event -clike '*start') { $open[$stage] = $at; $from = $at; $to = $null; $result = 'running' }
-    else { $from = $open[$stage]; $open.Remove($stage); $to = $at; if (-not $result) { $result = 'ok' } }
+    $k = "$stage/$step"   # by stage and step name: a nested step's end never takes its outer step's start
+    if ($event -clike '*start') { $p.open[$k] = $at; $from = $at; $to = $null; $result = 'running' }
+    else { $from = $p.open[$k]; $p.open.Remove($k); $to = $at; if (-not $result) { $result = 'ok' } }
     Add-InstallProgressLine $p.file (ConvertTo-JsonLine -Progress ([ordered]@{ stage = $stage; event = $event; item = $null; step = $(if ($step) { $step }); bytes = $null
       startedAt = $from; endedAt = $to; result = $result; code = (Get-InstallProgressCode $code) }))
   } catch { }
@@ -1419,13 +1419,13 @@ function Get-InstallProgressState([string[]]$lines, [bool]$running, [DateTimeOff
     if ($sg -ceq 'run') { if ($ev -ceq 'start') { $run = $l; $end = $null; $open.Clear(); $bad = @{} } elseif ($ev -ceq 'end') { $end = $l }; continue }
     if (-not $sg) { continue }
     if ($ev -ceq 'start') { [void]$open.Add(@{ stage = $sg; step = $null; at = (Get-Key $l 'startedAt') }); $bad.Remove($sg); continue }
-    if ($ev -cnotin 'end', 'step-start', 'step-end') { continue }
-    for ($i = $open.Count - 1; $i -ge 0; $i--) {
-      if ($open[$i].stage -cne $sg) { continue }
-      if ($null -ne $open[$i].step) { $open.RemoveAt($i) } elseif ($ev -ceq 'end') { $open.RemoveRange($i, $open.Count - $i); break }
-    }
-    if ($sp -and $ev -ceq 'step-start') { [void]$open.Add(@{ stage = $sg; step = $sp; at = (Get-Key $l 'startedAt') }) }
+    if ($sp -and $ev -ceq 'step-start') { [void]$open.Add(@{ stage = $sg; step = $sp; at = (Get-Key $l 'startedAt') }); continue }
     if ($sp -and $ev -ceq 'step-end' -and (Get-Key $l 'result') -ceq 'failed' -and -not $bad.ContainsKey($sg)) { $bad[$sg] = $sp }
+    # a step's end closes the last open step of its name (an outer one stays open); a stage's end, the stage and all after it
+    if ($ev -ceq 'end') { $w = $null } elseif ($sp -and $ev -ceq 'step-end') { $w = $sp } else { continue }
+    for ($i = $open.Count - 1; $i -ge 0; $i--) {
+      if ($open[$i].stage -ceq $sg -and $open[$i].step -ceq $w) { $open.RemoveRange($i, $(if ($w) { 1 } else { $open.Count - $i })); break }
+    }
   }
   $state = if ($null -eq $run) { 'none' } elseif ($null -ne $end) { 'ended' } elseif ($running) { 'running' } else { 'interrupted' }
   $h = if ($open.Count) { $open[$open.Count - 1] } else { @{ stage = $null; step = $null; at = $null } }
