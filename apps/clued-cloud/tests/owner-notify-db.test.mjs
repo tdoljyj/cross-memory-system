@@ -119,6 +119,13 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       return (await human.query(`select public.${name}($1) v`, [input])).rows[0].v;
     };
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
+    // Task 76b9825e: fleet.accept follows the automatic approval switch now. The Owner's pending
+    // requests below need it off; the automatic-approval cases (release.production) need it on.
+    const autoApprove = async (enabled) => {
+      const listed = await native('clued_owner_grants_list_v1', {});
+      committed(await native('clued_owner_auto_approve_set_v1', { enabled, base_version: listed.auto_approve.version }));
+      assert.equal((await native('clued_owner_grants_list_v1', {})).auto_approve.on, enabled, `switch ${enabled}`);
+    };
     const issued = (result) => { assert.equal(result.status, 'issued', JSON.stringify(result)); return result; };
     const fails = async (promise, code, message) => {
       await assert.rejects(promise, (error) => {
@@ -214,6 +221,10 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       for (const commit of ['B46F8928' + 'c'.repeat(32), 'b46f8928' + 'c'.repeat(31), 'b46f8928' + 'c'.repeat(33), 'b46f8928', 1, null, ['x']]) {
         await fails(ask(R1, { commit }), '22023', /fleet_accept_door_input_invalid/);
       }
+      // Task 76b9825e: fleet.accept follows the automatic approval switch now, and this file watches the
+      // Owner's pending requests. The switch goes off first, as the Owner's own OFF records it.
+      assert.equal((await native('clued_owner_grants_list_v1', {})).auto_approve.on, true, 'the switch is on by default');
+      await autoApprove(false);
       first = await ask(R1, { commit: COMMIT });
       assert.equal(first.status, 'pending', JSON.stringify(first));
       // The door's answer keeps its keys: previous generations read it key for key.
@@ -338,6 +349,8 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     });
 
     await t.test('6. 自动批准的请求不进提醒', async () => {
+      // Task 76b9825e: release.production is auto-approved only under the switch, so it goes back on here.
+      await autoApprove(true);
       const given = await value(admin, 'select clued_private.release_door_v1($1) v',
         [JSON.stringify({ action: 'release.production', resources: [`repo:${REPO}/${'e'.repeat(40)}`] })]);
       assert.deepEqual([given.status, given.consumed], ['ok', true], JSON.stringify(given));
@@ -425,6 +438,8 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     // 8 到 11：库里出事件、Worker 当场推（设计 PLAN-owner-confirm-notify-20261205-trigger.md 的推荐方案 (c)）。
     // 测试集群没有 pg_net，所以“装不上”这一条由集群本身验证，其余用例用一个同签名的桩 net.http_post。
     await t.test('8. 集群里没有 pg_net：迁移照装上，触发器函数在，开请求不受影响', async () => {
+      // Task 76b9825e: the fleet.accept requests below must open and wait, so the switch goes off again.
+      await autoApprove(false);
       assert.equal(await value(admin, "select count(*)::int v from pg_namespace where nspname='net'"), 0,
         '测试集群里没有 pg_net，也没有 net schema');
       assert.equal(await value(admin, `select count(*)::int v from pg_proc p join pg_namespace n on n.oid=p.pronamespace
@@ -471,11 +486,13 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.equal((await ask(V23)).status, 'pending');
       assert.equal((await wakeCalls()).length, 1, 'Owner 没有设备：零次');
       assert.deepEqual(await subscribe(laptop), { status: 'committed', devices: 1 });
-      // 自动批准的请求根本不进待确认：没有要提醒的东西。
+      // 自动批准的请求根本不进待确认：没有要提醒的东西（Task 76b9825e：自动批准只在开关开着时发生）。
+      await autoApprove(true);
       const given = await value(admin, 'select clued_private.release_door_v1($1) v',
         [JSON.stringify({ action: 'release.production', resources: [`repo:${REPO}/${'f'.repeat(40)}`] })]);
       assert.deepEqual([given.status, given.consumed], ['ok', true], JSON.stringify(given));
       assert.equal((await wakeCalls()).length, 1, '自动批准：零次');
+      await autoApprove(false);
       // 回滚：pg_net 的请求随事务提交才发，回滚就不发。
       const V24 = resource('24.0.0', '1', '2');
       await admin.query('begin');

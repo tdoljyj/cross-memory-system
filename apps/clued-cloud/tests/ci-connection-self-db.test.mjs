@@ -372,6 +372,10 @@ test('被轮换替换的节点 CI 连接：宽限到点清扫后经节点续期�
   });
 
   await t.test('2 宽限到点清扫后：探询可用，续期待 Owner 当次批准，批准后换新连接、代次加一、来源到期跟随新连接', async () => {
+    // Task 76b9825e: ci.connection_renew exceptions follow the automatic approval switch now; this case
+    // walks the Owner's confirmation page, so the switch is off before the first call.
+    const switchState = (await f.native('clued_owner_grants_list_v1', {})).auto_approve;
+    if (switchState.on) f.committed(await f.native('clued_owner_auto_approve_set_v1', { enabled: false, base_version: switchState.version }));
     await retire(first);
     const probe = await send(first);
     assert.equal(probe.status, 'ok', JSON.stringify(probe));

@@ -812,6 +812,11 @@ test('fleet target on the CI probe follows the latest approval and survives an o
     await sql(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
       values($1,$2,'release-door',now(),$3)`, [f.user, f.binding, receipt.id]);
     await sql('select clued_private.release_door_install_v1($1)', [repository]);
+    // Task 76b9825e: fleet.accept follows the automatic approval switch now. This test walks the Owner's
+    // confirmation page and the older door replay, so it turns the switch off first.
+    const switchState = (await f.native('clued_owner_grants_list_v1', {})).auto_approve;
+    assert.equal(switchState.on, true);
+    f.committed(await f.native('clued_owner_auto_approve_set_v1', { enabled: false, base_version: switchState.version }));
 
     async function node(label) {
       const selected = [{ resource_kind: 'scope', resource_id: 'project:' + f.project, environment: 'canonical', actions: ['read'] }];
