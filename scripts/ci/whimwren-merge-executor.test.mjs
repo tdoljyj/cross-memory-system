@@ -504,7 +504,7 @@ function authorityWorld(extra={}) {
     [`/repos/${REPO}/pulls/5/files`]:[{filename:"README.md",status:"modified"}],
     [`/repos/${REPO}/compare/${TIP}...${HEAD}`]:{status:"ahead",files:[{filename:"README.md",status:"modified"}]},
     [`rpc:${VERIFY_RPC}`]:{status:'ok',verdict:"ADMITTED",reasons:[],execution_authorized:true,execution_policy:'staged',
-      current_fence:3,execution_epoch:1,head_authorization_id:HEAD_AUTH,verified_at:"2026-10-10T20:00:00Z",
+      current_fence:3,execution_epoch:1,head_authorization_id:HEAD_AUTH,verified_at:"2026-10-10T20:00:00Z",independent_review:{gate:"off",effective_gate:"off",verdict:"required"},
       claim:{...nativeBinding(current).claim,lease_key_required:false,trigger_refs:[SLOT],merge_slot_until:"2099-01-01T00:00:00Z"}},...extra}});
   return {fetch,current};
 }

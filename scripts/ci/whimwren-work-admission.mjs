@@ -2228,6 +2228,8 @@ export async function prepush(argv) {
 // workflow), and anyone holding the repository's admin rights.
 
 export const OWNER_REVIEW_ACTION = "repo.protected_change";
+export const PR_SIZE_EXCEPTION_ACTION = "repo.pr_size_exception";
+export const INDEPENDENT_REVIEW_WAIVER_ACTION = "repo.independent_review_waiver";
 export const OWNER_REVIEW_RPC = "whimwren_owner_grant_admission_door_v1";
 // The protected paths: the merge admission policy's CORE_PROTECTED_PATHS
 // (merge-admission-policy.mjs) and the policy file itself. The policy can add
@@ -2346,10 +2348,10 @@ export function ownerReviewFindings(headText, baseText) {
 // Task 2b2359da: the door can exceed the anon role's 3 s statement timeout (500, code 57014) on a fresh database connection.
 // A cancelled call rolls back as a whole and the door is idempotent (it reuses the pending request and replays a grant use),
 // so a passing fault is retried like every call of WHIMWREN_RETRY_CALLS (Task 6c49037d: 57014 is a 500, in the set).
-export async function ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note, { sleep = sleepMs } = {}) {
+export async function ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note, { sleep = sleepMs, action = OWNER_REVIEW_ACTION } = {}) {
   const resource = `repo:${repository}/${headSha}`;
   const response = await whimwrenRpc(fetchImpl, env, workspace, OWNER_REVIEW_RPC,
-    { action: OWNER_REVIEW_ACTION, resources: [resource], ...(note ? { note } : {}) }, { sleep });
+    { action, resources: [resource], ...(note ? { note } : {}) }, { sleep });
   const { body, detail } = response;
   if (response.status === 404 && body && body.code === "PGRST202") return { kind: "rpc_unavailable", detail, resource };
   // Re-review 9, MINOR-4: a server or gateway error says nothing about the
@@ -2457,78 +2459,249 @@ export function plainFinding(finding) {
   return String(finding).replace(/[^A-Za-z0-9._/*:()=,> -]/g, "?").slice(0, 160);
 }
 
-// Merge Admission v0.1: asked whenever the rules say owner_grant: required. In
-// frozen a pull request outside the protected layer is asked too (frozenLayer
-// names its layer in the Owner's note), and no approval is carried over
-// (carryOver false), so every head needs its own grant.
-async function ownerReview(fetchImpl, env, repository, pr, workspace, findings, outcome, tipCompare,
-  { protectedPaths, carryOver = true, frozenLayer = null } = {}) {
+// ---------------------------------------------------------------------------
+// Independent review gate (task 22c5a0ff, batch 2; proposal v2 §3-§5).
+// Batch 1 (server) attaches independent_review to the default verify payload:
+// { gate, effective_gate, version, default, verdict, reviewer_label,
+//   receipt_seq, reviewed_head (sha7 or null) } with verdict one of
+// passed/conditional_pass/failed/stale/required/unverifiable. The server went
+// first, so the field should always be there; a missing or malformed field
+// (or an unknown gate) is unverifiable and fails closed, never a silent pass.
+// effective_gate wins over gate (the server lowers enforce to warn while
+// independent review is switched off account-wide, and for the 48h grace).
+// gate off: silent. warn: a blocking verdict is a notice only. enforce (or an
+// unknown gate): a blocking verdict rejects unless the Owner waives this
+// exact head through the door (repo.independent_review_waiver, never carried).
+const REVIEW_GATES = new Set(["off", "warn", "enforce"]);
+const REVIEW_VERDICTS = new Set(["passed", "conditional_pass", "failed", "stale", "required", "unverifiable"]);
+export function independentReviewState(field, headSha) {
+  const f = field && typeof field === "object" && !Array.isArray(field) ? field : null;
+  const gateRaw = f ? (f.effective_gate ?? f.gate) : null;
+  const gate = REVIEW_GATES.has(gateRaw) ? gateRaw : null;
+  let verdict = f && REVIEW_VERDICTS.has(f.verdict) ? f.verdict : "unverifiable";
+  if (!f || gate === null) verdict = "unverifiable";
+  const reviewed = f && typeof f.reviewed_head === "string" && /^[0-9a-f]{7}$/.test(f.reviewed_head)
+    ? f.reviewed_head : null;
+  if (verdict === "stale" && !reviewed) verdict = "unverifiable";
+  const label = f && typeof f.reviewer_label === "string" && f.reviewer_label.trim()
+    ? plainFinding(f.reviewer_label.trim()) : null;
+  const reason = verdict === "required" ? "independent_review_required"
+    : verdict === "failed" ? "independent_review_failed"
+    : verdict === "stale" ? `independent_review_stale_head:reviewed=${reviewed} head=${String(headSha ?? "").slice(0, 7)}`
+    : verdict === "unverifiable" ? "independent_review_unverifiable" : null;
+  return { gate, verdict, reviewer_label: label,
+    receipt_seq: f && Number.isSafeInteger(f.receipt_seq) ? f.receipt_seq : null,
+    reviewed_head: reviewed, reason, blocking: reason !== null };
+}
+
+// Mechanical exemption, narrowed (proposal §3.1, claim-brief gate 4): only a
+// pull request whose every change modifies an existing file inside the base
+// mechanical_paths list is exempt. mechanical_paths_proven (computed above
+// from the trusted base list) already proves the file exists as a blob with
+// the same mode at base and head; the status check here excludes added,
+// removed, renamed and copied files, the config itself never exempts, and a
+// truncated file list never exempts. Marker paths are not mechanical_paths,
+// so a marker-only change still needs review.
+export const MECHANICAL_POLICY_PATH = "config/whimwren-mechanical-files.json";
+export function mechanicalReviewExempt({ files, proven, truncated = false, policyText = null } = {}) {
+  if (truncated || !Array.isArray(files) || files.length === 0 || !Array.isArray(proven)) return false;
+  let policy;
+  try { policy = parseMechanicalPolicy(policyText ?? readMechanicalPolicyText()); } catch { return false; }
+  const provenSet = new Set(proven);
+  const matches = (name) => policy.mechanical_paths.some((pattern) => name === pattern
+    || (pattern.endsWith("/**") && name.startsWith(pattern.slice(0, -2)) && name.length > pattern.length - 2));
+  return files.every((file) => file && file.status === "modified" && typeof file.filename === "string"
+    && !file.previous_filename && file.filename !== MECHANICAL_POLICY_PATH
+    && provenSet.has(file.filename) && matches(file.filename));
+}
+
+// Carry-over for a stale receipt (proposal §4.2, claim-brief gate 4/7):
+// verified here, with the local git history, never taken on trust. The
+// reviewed sha7 must resolve to exactly one commit, be an ancestor of the
+// head, and reach the head along its first-parent chain through at most 3
+// two-parent merge commits and nothing else; the pull request's tree-level diff (path, mode and blob,
+// from git diff --raw --no-renames, so renames read as delete+add) against
+// its merge base with the base branch tip must be identical before and
+// after those merges, which is
+// what a crafted merge mixing author changes into a merge commit breaks.
+// The 14-day cap is measured from the reviewed commit's time: the payload
+// carries no receipt time, and a receipt can only be submitted after the
+// commit exists, so commit age overstates receipt age (the stricter side);
+// a future-dated reviewed commit does not carry either. Any git failure,
+// unknown object or doubt means no carry, never a crash.
+export const REVIEW_CARRY_MAX_MERGES = 3;
+export const REVIEW_CARRY_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+export function reviewCarryOver({ reviewed, head, baseTip, workspace, git = null, now = Date.now() } = {}) {
+  const no = (detail) => ({ ok: false, detail });
+  if (!/^[0-9a-f]{7}$/.test(reviewed ?? "") || !/^[0-9a-f]{40}$/.test(head ?? "") || !/^[0-9a-f]{40}$/.test(baseTip ?? ""))
+    return no("bad sha");
+  const run = git ?? ((args) => spawnSync("git", ["-C", workspace ?? ".", ...args],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 30_000 }));
+  const out = (args) => {
+    try {
+      const result = run(args);
+      return result && result.status === 0 && typeof result.stdout === "string" ? result.stdout : null;
+    } catch { return null; }
+  };
+  const disambiguated = out(["rev-parse", `--disambiguate=${reviewed}`]);
+  if (disambiguated === null) return no("git unavailable or the reviewed head is unknown locally");
+  const commits = disambiguated.split(/\s+/).filter(Boolean)
+    .filter((id) => (out(["cat-file", "-t", id]) ?? "").trim() === "commit");
+  if (commits.length !== 1 || !commits[0].startsWith(reviewed)) return no("the reviewed sha7 is not one unique commit");
+  const reviewedFull = commits[0];
+  for (const sha of [head, baseTip]) {
+    if ((out(["rev-parse", "--verify", "-q", `${sha}^{commit}`]) ?? "").trim() !== sha)
+      return no("the head or base tip is unknown locally");
+  }
+  try {
+    if (run(["merge-base", "--is-ancestor", reviewedFull, head]).status !== 0)
+      return no("the reviewed head is not an ancestor of the head");
+  } catch { return no("git unavailable"); }
+  // The first-parent chain is the pull request's own line: the commits a
+  // merge of main brings in sit on the second parent, not on this chain.
+  const range = out(["rev-list", "--first-parent", "--reverse", `${reviewedFull}..${head}`]);
+  if (range === null) return no("the reviewed..head range could not be read");
+  const steps = range.split(/\s+/).filter(Boolean);
+  if (steps.length < 1 || steps.length > REVIEW_CARRY_MAX_MERGES)
+    return no(`${steps.length} first-parent commits since the reviewed head (carry allows at most ${REVIEW_CARRY_MAX_MERGES} merges)`);
+  for (const [index, step] of steps.entries()) {
+    const parents = out(["rev-list", "--parents", "-n", "1", step]);
+    const list = parents ? parents.trim().split(/\s+/) : [];
+    if (list.length !== 3)
+      return no("a non-merge (or octopus) commit sits between the reviewed head and the head");
+    if (index === 0 && list[1] !== reviewedFull)
+      return no("the reviewed head is not on the head's first-parent chain");
+  }
+  const mergeBase = (sha) => {
+    const value = (out(["merge-base", baseTip, sha]) ?? "").trim();
+    return /^[0-9a-f]{40}$/.test(value) ? value : null;
+  };
+  const baseReviewed = mergeBase(reviewedFull);
+  const baseHead = mergeBase(head);
+  if (!baseReviewed || !baseHead) return no("no merge base with the base branch");
+  const rawDiff = (from, to) => {
+    const raw = out(["diff", "--raw", "-z", "--no-renames", "--no-abbrev", from, to]);
+    if (raw === null) return null;
+    const parts = raw.split("\0").filter((part) => part !== "");
+    if (parts.length % 2 !== 0) return null;
+    const records = new Set();
+    for (let i = 0; i < parts.length; i += 2) records.add(`${parts[i]}\0${parts[i + 1]}`);
+    return records;
+  };
+  const before = rawDiff(baseReviewed, reviewedFull);
+  const after = rawDiff(baseHead, head);
+  if (!before || !after || before.size !== after.size || ![...before].every((record) => after.has(record)))
+    return no("the pull request diff is not tree-equivalent to the reviewed diff");
+  const committedAt = Number((out(["log", "-1", "--format=%ct", reviewedFull]) ?? "").trim());
+  if (!Number.isSafeInteger(committedAt) || committedAt <= 0) return no("the reviewed commit time could not be read");
+  const age = now - committedAt * 1000;
+  if (age < -3_600_000 || age > REVIEW_CARRY_MAX_AGE_MS)
+    return no("the reviewed commit is older than 14 days (or future-dated)");
+  return { ok: true, reviewed: reviewedFull, merges: steps.length,
+    detail: `${steps.length} merge commit(s), tree-equivalent diff` };
+}
+
+// Merge Admission v0.1: asked whenever the rules say owner_grant: required.
+// In frozen a pull request outside the protected layer is asked too (the
+// frozen item names its layer in the Owner's note), and no approval is
+// carried over, so every head needs its own grant. Task 22c5a0ff batch 2:
+// each trigger is asked separately under its own action (protected / size /
+// review waiver / frozen), so a grant for one never covers another; only
+// the protected item may carry an earlier head's approval over a merge of
+// the base branch, size and review are bound to the exact head.
+async function ownerReview(fetchImpl, env, repository, pr, workspace, items, outcome, tipCompare,
+  { protectedPaths } = {}) {
   const baseTip = tipCompare ? tipCompare.tip : null;
   const headSha = pr.head.sha;
-  const summary = findings.slice(0, 10).map(plainFinding).join(", ") + (findings.length > 10 ? `, and ${findings.length - 10} more` : "");
-  // Owner Decision a0d93cd0: the base branch merged into an approved head.
-  let source = null;
-  if (carryOver) {
-    try {
-      source = await carriedApprovalSource(fetchImpl, env, repository, headSha, tipCompare, protectedPaths);
-    } catch (error) {
-      outcome.notices.push(`owner_review_carry_over_unavailable: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  if (source) {
-    const carryNote = `${outcome.pr_ref ?? repository} @ ${source.slice(0, 12)}: earlier head of this pull request; its approval would carry over to ${headSha.slice(0, 12)}, which only merged ${pr.base.ref} into it`.slice(0, 2000);
-    let carried;
-    try {
-      carried = await ownerReviewDoor(fetchImpl, env, repository, source, workspace, carryNote);
-    } catch (error) {
-      carried = { kind: "transient", detail: error instanceof Error ? error.message : String(error) };
-    }
-    if (carried.kind === "granted" || carried.kind === "transient") {
-      outcome.owner_review = { kind: carried.kind, resource: carried.resource ?? null, confirm_url: null,
-        grant_id: carried.grant && carried.grant.grant_id ? carried.grant.grant_id : null, carried_from: source };
-      if (carried.kind === "granted") {
-        outcome.notices.push(`owner_review_carried:${outcome.owner_review.grant_id} from ${source} (${summary})`);
-        return;
+  const results = {};
+  for (const item of items) {
+    const findings = item.findings;
+    const summary = findings.slice(0, 10).map(plainFinding).join(", ")
+      + (findings.length > 10 ? `, and ${findings.length - 10} more` : "");
+    let result = null;
+    // Owner Decision a0d93cd0: the base branch merged into an approved head.
+    let source = null;
+    if (item.carryOver) {
+      try {
+        source = await carriedApprovalSource(fetchImpl, env, repository, headSha, tipCompare, protectedPaths);
+      } catch (error) {
+        outcome.notices.push(`owner_review_carry_over_unavailable: ${error instanceof Error ? error.message : String(error)}`);
       }
-      outcome.verdict = "REJECTED";
-      outcome.reasons.push(`owner_review_unavailable:transient (${summary}; ${carried.detail})`);
-      return;
     }
-    outcome.notices.push(`owner_review_not_carried: ${source} is not admitted by a live Owner Grant (${carried.kind})`);
+    if (source) {
+      const carryNote = `${outcome.pr_ref ?? repository} @ ${source.slice(0, 12)}: earlier head of this pull request; its approval would carry over to ${headSha.slice(0, 12)}, which only merged ${pr.base.ref} into it`.slice(0, 2000);
+      let carried;
+      try {
+        carried = await ownerReviewDoor(fetchImpl, env, repository, source, workspace, carryNote, { action: item.action });
+      } catch (error) {
+        carried = { kind: "transient", detail: error instanceof Error ? error.message : String(error) };
+      }
+      if (carried.kind === "granted" || carried.kind === "transient") {
+        result = { kind: carried.kind, resource: carried.resource ?? null, confirm_url: null,
+          grant_id: carried.grant && carried.grant.grant_id ? carried.grant.grant_id : null, carried_from: source };
+        if (carried.kind === "granted") {
+          outcome.notices.push(`owner_review_carried:${result.grant_id} from ${source} (${summary})`);
+        } else {
+          outcome.reasons.push(`owner_review_unavailable:transient (${summary}; ${carried.detail})`);
+        }
+      } else {
+        outcome.notices.push(`owner_review_not_carried: ${source} is not admitted by a live Owner Grant (${carried.kind})`);
+      }
+    }
+    if (!result) {
+      // Re-review 8, MINOR-3; re-review 9, MAJOR-2: the request tells the Owner
+      // which pull request and which changes it is for, with the compare link of
+      // the pushed commits (the confirmation page marks this note as written by
+      // the admission check, not by an Agent).
+      // Re-review 10, MINOR-1: path names come from the pull request, so they are
+      // reduced to plain characters and only counted beyond the first ten; the
+      // compare link is the record of what changed.
+      const listed = findings.slice(0, 10)
+        .map((finding) => finding.replace(/^protected_path:/, "").replace(/[^A-Za-z0-9._/*-]/g, "?").slice(0, 120)).join(", ");
+      // Re-review 11, NIT: compared with the tip the pull request must contain.
+      const compare = `https://github.com/${repository}/compare/${baseTip ?? pr.base.sha}...${headSha}`;
+      const note = (item.kind === "frozen"
+        ? `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: merge admission is frozen, so this ${item.frozenLayer}-layer change of ${outcome.changed_paths.length} path(s) needs an Owner Grant too, see ${compare}`
+        : item.kind === "size"
+          ? `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: large pull request (${summary}), see ${compare}; approve this exact head as the size exception, or it must be split`
+          : item.kind === "review"
+            ? `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: independent review waiver for this exact head (${summary}), see ${compare}; approve only if this head may merge without a passing independent review receipt`
+            : `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: ${findings.length} protected path(s) changed, see ${compare} (${listed}${findings.length > 10 ? `, and ${findings.length - 10} more` : ""})`).slice(0, 2000);
+      let door;
+      try {
+        door = await ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note, { action: item.action });
+      } catch (error) {
+        door = { kind: "transient", detail: error instanceof Error ? error.message : String(error) };
+      }
+      result = { kind: door.kind, resource: door.resource ?? null, confirm_url: door.confirm_url ?? null,
+        grant_id: door.grant && door.grant.grant_id ? door.grant.grant_id : null };
+      if (door.kind === "granted") {
+        outcome.notices.push(item.kind === "review"
+          ? `independent_review_waived_by_owner:${result.grant_id} (${summary})`
+          : `owner_review_granted:${result.grant_id} (${summary})`);
+      } else if (item.kind === "review") {
+        // The code stays prefix-matchable (guidance, re-judge): code, space, detail.
+        outcome.reasons.push(door.kind === "pending"
+          ? `${item.reason} (ask the Owner to approve ${door.confirm_url ?? "the pending request"} as the independent review waiver for this exact head)`
+          : `${item.reason} (independent review waiver door unavailable:${door.kind} (${door.detail}))`);
+      } else {
+        outcome.reasons.push(door.kind === "pending"
+          ? `owner_review_required (${summary}); ask the Owner to approve ${door.confirm_url ?? "the pending request"}`
+          : `owner_review_unavailable:${door.kind} (${summary}; ${door.detail})`);
+      }
+    }
+    results[item.kind] = result;
   }
-  // Re-review 8, MINOR-3; re-review 9, MAJOR-2: the request tells the Owner
-  // which pull request and which changes it is for, with the compare link of
-  // the pushed commits (the confirmation page marks this note as written by
-  // the admission check, not by an Agent).
-  // Re-review 10, MINOR-1: path names come from the pull request, so they are
-  // reduced to plain characters and only counted beyond the first ten; the
-  // compare link is the record of what changed.
-  const listed = findings.slice(0, 10)
-    .map((finding) => finding.replace(/^protected_path:/, "").replace(/[^A-Za-z0-9._/*-]/g, "?").slice(0, 120)).join(", ");
-  // Re-review 11, NIT: compared with the tip the pull request must contain.
-  const compare = `https://github.com/${repository}/compare/${baseTip ?? pr.base.sha}...${headSha}`;
-  const sizeOnly = findings.length > 0 && findings.every((finding) => finding.startsWith("pr_too_large"));
-  const note = (frozenLayer
-    ? `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: merge admission is frozen, so this ${frozenLayer}-layer change of ${outcome.changed_paths.length} path(s) needs an Owner Grant too, see ${compare}`
-    : sizeOnly
-      ? `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: large pull request (${summary}), see ${compare}; approve this exact head as the size exception, or it must be split`
-      : `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: ${findings.length} protected path(s) changed, see ${compare} (${listed}${findings.length > 10 ? `, and ${findings.length - 10} more` : ""})`).slice(0, 2000);
-  let door;
-  try {
-    door = await ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note);
-  } catch (error) {
-    door = { kind: "transient", detail: error instanceof Error ? error.message : String(error) };
-  }
-  outcome.owner_review = { kind: door.kind, resource: door.resource ?? null, confirm_url: door.confirm_url ?? null,
-    grant_id: door.grant && door.grant.grant_id ? door.grant.grant_id : null };
-  if (door.kind === "granted") {
-    outcome.notices.push(`owner_review_granted:${outcome.owner_review.grant_id} (${summary})`);
-    return;
-  }
-  outcome.verdict = "REJECTED";
-  outcome.reasons.push(door.kind === "pending"
-    ? `owner_review_required (${summary}); ask the Owner to approve ${door.confirm_url ?? "the pending request"}`
-    : `owner_review_unavailable:${door.kind} (${summary}; ${door.detail})`);
+  const list = items.map((item) => results[item.kind]);
+  const kind = list.some((result) => result.kind === "transient") ? "transient"
+    : list.every((result) => result.kind === "granted") ? "granted"
+    : (list.find((result) => result.kind !== "granted")?.kind ?? "granted");
+  outcome.owner_review = { kind, resource: list[0]?.resource ?? null,
+    confirm_url: list.find((result) => result.confirm_url)?.confirm_url ?? null,
+    grant_id: list.find((result) => result.grant_id)?.grant_id ?? null,
+    ...(list[0]?.carried_from ? { carried_from: list[0].carried_from } : {}),
+    ...(items.length > 1 ? { items: results } : {}) };
+  if (kind !== "granted") outcome.verdict = "REJECTED";
 }
 
 // Re-review 9 MAJOR-1, re-review 10 MAJOR-1/2 (Owner Decision 5a3b4935): a
@@ -2860,13 +3033,14 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
     outcome.task_id = reference.task_id;
   }
   let verified = null;
+  let mechanicalProof = [];
   if (reference) {
     // Re-review N8: a PR the workflow guard already refuses is verified
     // read-only, so it neither binds the claim nor uses the Task's CI budget.
     const reasonsBefore = outcome.reasons.length;
     let result;
     try {
-      const mechanicalProof = gateFindingsOfPr.length ? []
+      mechanicalProof = gateFindingsOfPr.length ? []
         : await mechanicalProofForPull(fetchImpl, env, repository, pr, outcome.changed_paths);
       const mechanicalList = gateFindingsOfPr.length ? null : trustedMechanicalPolicy();
       result = await verifyClaim(fetchImpl, env, gateFindingsOfPr.length ? {
@@ -2985,20 +3159,64 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
   // protected head need not contain main's tip; the train, composing S, sends
   // a member back when a protected file it changed is in S otherwise than in
   // the head its Grant approved (K/ train-maintenance.mjs).
-  const reviewFindings = [...ownerFindings, ...(sizeFinding ? [sizeFinding] : [])];
+  const frozen = mode.state === "frozen";
+  // Independent review gate (task 22c5a0ff batch 2): judged from the verify
+  // payload whenever there is one. Without a verified claim there is no
+  // server verdict to read (the claim-advisory path keeps its semantics).
+  // A blocking verdict under enforce (or an unknown gate: fail closed) is
+  // waived only by the Owner's exact-head grant; already rejected for
+  // another reason, the review code is appended and the door is not asked,
+  // so one round names everything still to fix.
+  let reviewReason = null;
+  if (verified) {
+    const review = independentReviewState(verified.payload.independent_review, pr.head.sha);
+    outcome.independent_review = { gate: review.gate, verdict: review.verdict,
+      reviewer_label: review.reviewer_label, receipt_seq: review.receipt_seq,
+      reviewed_head: review.reviewed_head, exempt: false, carried: false };
+    if (review.gate === "off") {
+      // The Owner switched the gate off server-side: no notice, no reason.
+    } else if (!review.blocking) {
+      const label = review.reviewer_label ?? "unknown";
+      outcome.notices.push(review.verdict === "conditional_pass"
+        ? `independent_review_passed:${label} (conditional_pass; non-blocking conditions only)`
+        : `independent_review_passed:${label}`);
+    } else if (mechanicalReviewExempt({ files: changed.files, proven: mechanicalProof, truncated })) {
+      outcome.independent_review.exempt = true;
+      outcome.notices.push(`independent_review_mechanical_exempt (${review.reason})`);
+    } else if (review.verdict === "stale"
+      && reviewCarryOver({ reviewed: review.reviewed_head, head: pr.head.sha, baseTip: tipCompare.tip, workspace }).ok) {
+      outcome.independent_review.carried = true;
+      outcome.notices.push(`independent_review_carried:reviewed=${review.reviewed_head} head=${pr.head.sha.slice(0, 7)} (${review.reviewer_label ?? "unknown"})`);
+    } else if (review.gate === "warn") {
+      outcome.notices.push(`independent_review_warn:${review.reason}`);
+    } else {
+      reviewReason = review.reason;
+    }
+  }
   // Review MINOR-1: in frozen every head needs its own grant (§4.2), the
   // protected layer's too, so no approval is carried over. A size exception
   // is bound to the exact head the same way (task 0d0abf47): a head that only
   // merged main in still needs its own grant, because its size is its own.
-  const frozen = mode.state === "frozen";
-  if ((rules.owner_grant === "required" || sizeFinding) && outcome.verdict === "ADMITTED") {
-    await ownerReview(fetchImpl, env, repository, pr, workspace,
-      reviewFindings.length ? reviewFindings : [`state_frozen:${layer}`], outcome, tipCompare,
-      { protectedPaths, carryOver: !frozen && !sizeFinding, frozenLayer: frozen && layer !== "protected" ? layer : null });
-  } else if (sizeFinding && outcome.verdict !== "ADMITTED") {
-    // Already rejected: do not ask the Owner, but name the size too so the
-    // agent splits (or seeks the exception) in the same round.
-    outcome.reasons.push(sizeFinding);
+  // The review waiver is exact-head too. Each trigger is its own door item
+  // under its own action, so one grant never covers another trigger.
+  const ownerItems = [];
+  if (ownerFindings.length && (rules.owner_grant === "required" || sizeFinding))
+    ownerItems.push({ kind: "protected", action: OWNER_REVIEW_ACTION, findings: ownerFindings, carryOver: !frozen });
+  if (rules.owner_grant === "required" && !ownerFindings.length)
+    ownerItems.push({ kind: "frozen", action: OWNER_REVIEW_ACTION, findings: [`state_frozen:${layer}`],
+      carryOver: false, frozenLayer: layer });
+  if (sizeFinding)
+    ownerItems.push({ kind: "size", action: PR_SIZE_EXCEPTION_ACTION, findings: [sizeFinding], carryOver: false });
+  if (reviewReason)
+    ownerItems.push({ kind: "review", action: INDEPENDENT_REVIEW_WAIVER_ACTION, findings: [reviewReason],
+      carryOver: false, reason: reviewReason });
+  if (ownerItems.length && outcome.verdict === "ADMITTED") {
+    await ownerReview(fetchImpl, env, repository, pr, workspace, ownerItems, outcome, tipCompare, { protectedPaths });
+  } else if (outcome.verdict !== "ADMITTED") {
+    // Already rejected: do not ask the Owner, but name the size and the
+    // review state too so the agent fixes everything in the same round.
+    if (sizeFinding) outcome.reasons.push(sizeFinding);
+    if (reviewReason) outcome.reasons.push(reviewReason);
   }
   // Re-review 7, m2: the file list was read after the head, so a push in
   // between would pair this head's verdict with another head's files.
@@ -3049,6 +3267,10 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
 // ended still needs one manual re-run, which the guidance above now says.
 export const AUTHORIZATION_ONLY_REASONS = new Set([
   "head_authorization_required", "head_not_authorized", "source_head_not_authorized",
+  // Task 22c5a0ff batch 2: the review receipt (or the Owner waiver) is a
+  // Whimwren-side act that fires no GitHub event, exactly like authorize_head.
+  "independent_review_required", "independent_review_stale_head",
+  "independent_review_failed", "independent_review_unverifiable",
 ]);
 export function authorizationOnlyRejection(outcome) {
   return Boolean(outcome) && !outcome.admitted && Array.isArray(outcome.reasons)
@@ -3067,7 +3289,7 @@ export async function evaluate(args) {
       await sleep(20_000);
       const again = await observeEvaluation(evaluateCore,{...args,observation_close_owned:false},recorder);
       again.notices = [...(again.notices ?? []),
-        `admission_rejudged_after_authorization_wait:${attempt} (the first verdict was ${outcome.reasons.join("; ")}; judged again in the same run in case authorize_head landed after the push)`];
+        `admission_rejudged_after_authorization_wait:${attempt} (the first verdict was ${outcome.reasons.join("; ")}; judged again in the same run in case authorize_head or an independent review receipt landed after the push)`];
       outcome = again;
     }
     return outcome;
@@ -4425,6 +4647,10 @@ export const ADMISSION_REASON_GUIDANCE = [
   ["no_live_claim", "there is no live claim for this work; claim the Task, authorize this head, then re-run this check"],
   ["train_not_queued", "this head is not in the merge train queue; join the queue as the contract says, then re-run this check"],
   ["pr_too_large", "this PR is over the size limit (500 changed files / 200 renames); split it into smaller PRs, or ask the Owner to approve the pending request named above as the exact-head size exception, then re-run this check"],
+  ["independent_review_required", "no passing independent review receipt covers this exact head; get the full head (gh pr view <pr-number> --json headRefOid), have another Binding agent review that exact head and submit the receipt (whimwren_work_review_submit), then re-run this admission check (gh run rerun --failed) — do not push an empty commit, a new head needs a new review and no new push is needed while the head is unchanged; or ask the Owner to approve the waiver request named above"],
+  ["independent_review_stale_head", "the independent review receipt covers an older head (reviewed= and head= in the code above), not this one; get the full current head (gh pr view <pr-number> --json headRefOid), have another Binding agent review that exact head and submit a new receipt (whimwren_work_review_submit), then re-run this admission check (gh run rerun --failed) — do not push an empty commit, it only moves the head again; or ask the Owner to approve the waiver request named above"],
+  ["independent_review_failed", "an independent reviewer failed this head and the fail is sticky: another reviewer's pass does not clear it; read the receipt (whimwren_work_review_read), fix the findings and push a new head for re-review, or ask the same reviewer to supersede it or the Owner to void it, then re-run this admission check (gh run rerun --failed) — do not push an empty commit"],
+  ["independent_review_unverifiable", "the independent review state could not be verified (the server field was missing or malformed), so admission fails closed; re-run this admission check later (gh run rerun --failed) — do not push an empty commit, the head is not the problem; if it persists, tell the Owner"],
   ["changed_files_truncated", "the PR changes too many files for admission to list them all; split the PR, or ask the Owner"],
   ["admission_run_missing", "no admission run was found for this head; re-run the whimwren-work-admission workflow"],
   ["admission_run_not_found", "the named admission run does not exist; re-run the whimwren-work-admission workflow"],
@@ -4922,6 +5148,9 @@ export const WHIMWREN_RETRY_CALLS = Object.freeze([
   `${VERIFY_RPC}#publication_finish`,
   // The Owner review door reuses the pending request and replays a grant use (Task 2b2359da).
   `${OWNER_REVIEW_RPC}#${OWNER_REVIEW_ACTION}`,
+  // The same door under the size and review-waiver actions (task 22c5a0ff).
+  `${OWNER_REVIEW_RPC}#${PR_SIZE_EXCEPTION_ACTION}`,
+  `${OWNER_REVIEW_RPC}#${INDEPENDENT_REVIEW_WAIVER_ACTION}`,
 ]);
 
 // Hosted identity (Task 73ec65dd; PLAN-train-executor-credential-20261205; framework revision 23). A job that GitHub
