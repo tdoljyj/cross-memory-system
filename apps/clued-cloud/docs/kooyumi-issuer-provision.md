@@ -1,5 +1,7 @@
 # KooYomi authorization issuer provisioning
 
+The release workflow now provisions declared issuers automatically (see [issuer-provision.md](issuer-provision.md)); this manual path remains for recovery by a database operator. The fixed metadata below is the `manual` entry of the kooyumi row in the `ISSUERS` table, looked up by `resource`.
+
 This configures a new technical issuer in the existing Supabase database. It does not migrate accounts, Bindings, Canonical data, Google credentials or the legacy issuer. `scripts/kooyumi-issuer-provision.mjs` is an offline SQL generator: it reads no environment secrets and has no Cloudflare or database transport.
 
 Use the authenticated Cloudflare connector to check Worker `clued-cloud`: the new origin must remain inactive, the legacy origin and `OAUTH_KV` (`d7e56a5789854d42b191333d8b545a97`) must be unchanged, and no other provisioning attempt may be running. The new namespace is `84dba66392314bbf82856574f85122fc`; this procedure does not bind or alter either KV namespace.

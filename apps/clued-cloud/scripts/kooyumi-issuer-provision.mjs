@@ -4,17 +4,36 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-const FIXED = Object.freeze({
-  contract: 'kooyumi.authorization-issuer-provision/1',
-  resource: 'https://kooyumi.pixelgrav.com/mcp',
-  worker_name: 'whimwren-cloud',
-  secret_name: 'WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN',
-  old_kv_id: 'd7e56a5789854d42b191333d8b545a97',
-  new_kv_id: '84dba66392314bbf82856574f85122fc',
-  cloudflare_secret_confirmed: true,
-});
-const KEYS = [...Object.keys(FIXED), 'identity_key', 'verifier'];
-const verifierOf = proof => 'cv1:' + createHash('sha256')
+// One row per issuer, looked up by resource (framework revision 43). `slot` names the
+// ISSUER_SLOTS row in worker/oauth-origin.mjs; origin_var/kv_binding/secret_name must match it.
+// `manual` is the exact metadata the offline operator path accepts; a row without it is
+// provisioned only by the release workflow's issuer step (scripts/issuer-provision.mjs).
+// The whimwren.com row is a reserved slot: until PR-6b declares WHIMWREN_COM_OAUTH_ORIGIN in
+// wrangler.production.jsonc nothing acts on it.
+export const ISSUERS = Object.freeze([
+  Object.freeze({
+    slot: 'alt', resource: 'https://kooyumi.pixelgrav.com/mcp', name: 'Kooyumi OAuth issuer',
+    origin_var: 'WHIMWREN_ALT_OAUTH_ORIGIN', kv_binding: 'WHIMWREN_ALT_OAUTH_KV',
+    secret_name: 'WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN',
+    manual: Object.freeze({
+      contract: 'kooyumi.authorization-issuer-provision/1',
+      resource: 'https://kooyumi.pixelgrav.com/mcp',
+      worker_name: 'whimwren-cloud',
+      secret_name: 'WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN',
+      old_kv_id: 'd7e56a5789854d42b191333d8b545a97',
+      new_kv_id: '84dba66392314bbf82856574f85122fc',
+      cloudflare_secret_confirmed: true,
+    }),
+  }),
+  Object.freeze({
+    slot: 'com', resource: 'https://whimwren.com/mcp', name: 'Whimwren OAuth issuer',
+    origin_var: 'WHIMWREN_COM_OAUTH_ORIGIN', kv_binding: 'WHIMWREN_COM_OAUTH_KV',
+    secret_name: 'WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN', manual: null,
+  }),
+]);
+const manualRow = resource => ISSUERS.find(row => row.manual && row.resource === resource);
+const KEYS = [...Object.keys(ISSUERS[0].manual), 'identity_key', 'verifier'];
+export const verifierOf = proof => 'cv1:' + createHash('sha256')
   .update('clued.credential-verifier.v1:' + proof, 'utf8').digest('hex');
 class OperatorInputError extends Error {
   constructor(code) { super(code); this.code = code; }
@@ -22,6 +41,9 @@ class OperatorInputError extends Error {
 const fail = () => { throw new OperatorInputError('kooyumi_issuer_metadata_invalid'); };
 
 export function validateMetadata(input) {
+  const row = input !== null && typeof input === 'object' ? manualRow(input.resource) : undefined;
+  if (!row) fail();
+  const FIXED = row.manual;
   if (input === null || typeof input !== 'object' || Array.isArray(input) ||
       ![Object.prototype, null].includes(Object.getPrototypeOf(input)) ||
       Object.keys(input).length !== KEYS.length || KEYS.some(key => !Object.hasOwn(input, key)) ||
@@ -34,28 +56,11 @@ export function validateMetadata(input) {
 }
 
 export function safeSummary(input) {
-  validateMetadata(input);
-  return { ...FIXED, database_status: 'not_verified', credential_material_in_output: false };
+  const m = validateMetadata(input);
+  return { ...manualRow(m.resource).manual, database_status: 'not_verified', credential_material_in_output: false };
 }
 
-export function buildProvisionSql(input) {
-  const m = validateMetadata(input);
-  // Only exact constants and fixed-length hex values can enter this SQL.
-  return `-- Technical issuer configuration only. No business data or old issuer is changed.
--- The matching new Cloudflare secret must already be confirmed; keep the new origin inactive.
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '15s';
-DO $kooyumi_issuer$
-DECLARE
-  identity_key constant text := '${m.identity_key}';
-  expected_verifier constant text := '${m.verifier}';
-  target_resource constant text := '${m.resource}';
-  v_issuer_id uuid;
-  credential_generation bigint;
-  registered clued_private.authorization_issuers_v12;
-BEGIN
-  IF current_user IN ('anon','authenticated','service_role','authenticator') OR
+export const PREFLIGHT = `  IF current_user IN ('anon','authenticated','service_role','authenticator') OR
     (SELECT count(*) FROM pg_proc p WHERE p.oid IN (
       coalesce(to_regprocedure('whimwren_private.issuer_credential_stage_v1(uuid,text)'),
         to_regprocedure('clued_private.issuer_credential_stage_v1(uuid,text)')),
@@ -82,7 +87,27 @@ BEGIN
   IF expected_verifier='cv1:'||encode(extensions.digest(
        'clued.credential-verifier.v1:'||identity_key,'sha256'),'hex') THEN
     RAISE EXCEPTION 'kooyumi_issuer_identity_is_not_a_credential' USING ERRCODE='22023';
-  END IF;
+  END IF;`;
+
+export function buildProvisionSql(input) {
+  const m = validateMetadata(input);
+  const row = manualRow(m.resource);
+  // Only exact constants and fixed-length hex values can enter this SQL.
+  return `-- Technical issuer configuration only. No business data or old issuer is changed.
+-- The matching new Cloudflare secret must already be confirmed; keep the new origin inactive.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '15s';
+DO $kooyumi_issuer$
+DECLARE
+  identity_key constant text := '${m.identity_key}';
+  expected_verifier constant text := '${m.verifier}';
+  target_resource constant text := '${m.resource}';
+  v_issuer_id uuid;
+  credential_generation bigint;
+  registered clued_private.authorization_issuers_v12;
+BEGIN
+${PREFLIGHT}
 
   -- The resource has no UNIQUE constraint. Briefly serialize registration and
   -- rotation writes; existing issuer reads and ordinary business calls continue.
@@ -96,7 +121,7 @@ BEGIN
   IF FOUND THEN
     -- Recover an unknown COMMIT only when this exact first generation is active.
     -- Never replace a changed, expired, revoked, staged or retired generation.
-    IF registered.resource<>target_resource OR registered.name<>'Kooyumi OAuth issuer'
+    IF registered.resource<>target_resource OR registered.name<>'${row.name}'
       OR registered.revoked_at IS NOT NULL THEN
       RAISE EXCEPTION 'kooyumi_issuer_existing_identity_conflict' USING ERRCODE='40001';
     END IF;
@@ -115,7 +140,7 @@ BEGIN
       RAISE EXCEPTION 'kooyumi_issuer_orphan_identity_conflict' USING ERRCODE='40001';
     END IF;
     INSERT INTO clued_private.authorization_issuers_v12(token_hash,resource,name)
-      VALUES(identity_key,target_resource,'Kooyumi OAuth issuer');
+      VALUES(identity_key,target_resource,'${row.name}');
     SELECT id INTO STRICT v_issuer_id FROM clued_private.issuer_identities_v1
       WHERE kind='authorization' AND legacy_key=identity_key;
     IF EXISTS (SELECT 1 FROM clued_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id) THEN

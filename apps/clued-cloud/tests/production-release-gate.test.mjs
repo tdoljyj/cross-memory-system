@@ -2845,8 +2845,9 @@ test('every secret-carrying step after npm ci isolates NODE_OPTIONS and the Clou
   });
   const tokenSteps = allSteps.filter((step) => carries(step.env, CLOUDFLARE) || carries(step.run, CLOUDFLARE) || carries(step.with, CLOUDFLARE));
   // Task 489152fa (B5 cleanup): the 11th token step is "Ensure Storage staging bucket exists", the R2 bucket step
-  // that replaced the deleted one-off bootstrap workflow's bucket creation.
-  assert.equal(tokenSteps.length, 11, `the Cloudflare token steps: ${tokenSteps.map((step) => `${step.job}: ${step.name}`).join(', ')}`);
+  // that replaced the deleted one-off bootstrap workflow's bucket creation. Framework revision 43 adds the 12th,
+  // "Ensure OAuth issuers exist": the issuer step of PR #1875, before deploy.
+  assert.equal(tokenSteps.length, 12, `the Cloudflare token steps: ${tokenSteps.map((step) => `${step.job}: ${step.name}`).join(', ')}`);
   for (const step of secretSteps) {
     const where = `${step.job}: ${step.name ?? step.run ?? step.uses}`;
     assert.equal(step.env?.NODE_OPTIONS, '', `${where} must clear NODE_OPTIONS`);
