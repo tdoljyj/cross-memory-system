@@ -172,7 +172,9 @@ if [ -f "$ROOT/.runner" ]; then
     sudo ./svc.sh uninstall || true
   )
   if [ -n "$old_unit" ] && [ -d "/etc/systemd/system/${old_unit}.d" ]; then
-    sudo rm -f "/etc/systemd/system/${old_unit}.d/20-clued-process-containment.conf"
+    # A runner installed before the rename carries the clued drop-in; one installed since carries the whimwren one.
+    sudo rm -f "/etc/systemd/system/${old_unit}.d/20-whimwren-process-containment.conf" \
+      "/etc/systemd/system/${old_unit}.d/20-clued-process-containment.conf"
     sudo rmdir "/etc/systemd/system/${old_unit}.d" 2>/dev/null || true
     sudo systemctl daemon-reload
   fi
@@ -217,7 +219,7 @@ unit="$(systemctl list-unit-files 'actions.runner.*.service' --no-legend | awk -
 [ -n "$unit" ] || { echo "Unable to resolve the installed runner service." >&2; exit 1; }
 
 dropin_dir="/etc/systemd/system/${unit}.d"
-dropin_path="${dropin_dir}/20-clued-process-containment.conf"
+dropin_path="${dropin_dir}/20-whimwren-process-containment.conf"
 sudo install -d -m 0755 "$dropin_dir"
 printf '%s\n' '[Service]' 'KillMode=control-group' | sudo tee "$dropin_path" >/dev/null
 sudo systemctl daemon-reload

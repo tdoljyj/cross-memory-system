@@ -763,7 +763,7 @@ test("qualification cannot retain old required success or miss a newly queued un
 });
 
 test("report cleans a managed waiting request before source observation, Whimwren or slow proof",async()=>{
-  const pr={...pull(5),auto_merge:{enabled_by:{login:"clued-admission[bot]"}}};
+  const pr={...pull(5),auto_merge:{enabled_by:{login:"whimwren-admission[bot]",id:337003645}}};
   const fetch=slotWorld({pulls:[pr],extra:{[`/repos/${REPO}/pulls/5`]:pr,
     "/graphql":{data:{disablePullRequestAutoMerge:{pullRequest:{number:5}}}},
     "/app/installations/99/access_tokens":{__status:201,body:{token:"ghs_app"}}}});

@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { fileURLToPath } from "node:url";
 
-import { EXECUTOR_PERMISSIONS, currentOperationAuthority, executorEntryAllowed, optInSha, renderSummary, runExecutor, trainProtocolV2 } from "./whimwren-merge-executor.mjs";
+import { EXECUTOR_PERMISSIONS, currentOperationAuthority, executorEntryAllowed, managedAutoMerge, optInSha, renderSummary, runExecutor, trainProtocolV2 } from "./whimwren-merge-executor.mjs";
 import { resolveMode } from "./merge-admission-policy.mjs";
 import { LEGACY_CI_REQUIRED_CHECKS as CI_REQUIRED_CHECKS, HOLDERS_RPC } from "./whimwren-merge-slot-ci.mjs";
 import { ADMISSION_APP_ID, VERIFY_RPC } from "./whimwren-work-admission.mjs";
@@ -567,7 +567,7 @@ test("managed auto already on loses eligibility: unknown source, expired slot an
     [{extra:{[PROOF]:{passed:false,state:"unknown",reason:"unregistered source"}}},{}],
     [{holders:[]},{}],
     [{},{authorizeOperation:async()=>({valid:false})}],
-    [{pulls:[pull({body:"no claim",auto_merge:{enabled_by:{login:"clued-admission[bot]"}}})]},{}],
+    [{pulls:[pull({body:"no claim",auto_merge:{enabled_by:{login:"whimwren-admission[bot]",id:337003645}}})]},{}],
     [{pulls:[pull({draft:true,auto_merge:{merge_method:"merge"}})]},{}],
   ]) {
     const fetch=world({pulls:[pull({auto_merge:{merge_method:"merge"}})],...options});
@@ -575,6 +575,14 @@ test("managed auto already on loses eligibility: unknown source, expired slot an
     assert.equal(result.actions[0].action,"disable_auto_merge");
     assert.equal(writes(fetch).length,1);assert.match(writes(fetch)[0].body.query,/disablePullRequestAutoMerge/);
   }
+});
+test("the admission App is recognised by account id, not by its login",()=>{
+  const by=enabled_by=>managedAutoMerge({body:"",auto_merge:{enabled_by}});
+  assert.equal(by({login:"whimwren-admission[bot]",id:337003645}),true);
+  assert.equal(by({login:"renamed-again[bot]",id:337003645}),true);
+  assert.equal(by({login:"clued-admission[bot]",id:1}),false);
+  assert.equal(by({login:"whimwren-admission[bot]"}),false);
+  assert.equal(by(null),false);
 });
 test("manual non-opted auto remains untouched even when claim leaves the queue",async()=>{
   const fetch=world({holders:[],pulls:[pull({body:BODY,auto_merge:{enabled_by:{login:"tdoljyj"}}})]});
@@ -620,7 +628,7 @@ test("a stale App layer or retry limit does not describe the current policy",asy
 });
 test("cleanup with withdrawn opt-in, empty claim or missing Whimwren token never starts slow qualification",async()=>{
   for(const body of [BODY,"",`${BODY}\nClued-Auto-Merge: ${HEAD}`]) {
-    const fetch=world({pulls:[pull({body,auto_merge:{enabled_by:{login:"clued-admission[bot]"}}})]});
+    const fetch=world({pulls:[pull({body,auto_merge:{enabled_by:{login:"whimwren-admission[bot]",id:337003645}}})]});
     let proofs=0;const result=await run(fetch,{CLUED_CONTEXT_READ_TOKEN:""},{qualifyExecution:async()=>{proofs++;throw Error("must not call")}});
     assert.equal(proofs,0);assert.equal(result.actions[0].action,"disable_auto_merge");
     assert.equal(fetch.calls.some(c=>c.route.startsWith("rpc:")),false);

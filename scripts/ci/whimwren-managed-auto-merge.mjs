@@ -3,8 +3,10 @@
 import {appJwt,githubJson} from './whimwren-work-admission.mjs';
 export const EXECUTOR_PERMISSIONS=Object.freeze({contents:'write',pull_requests:'write'});
 export const optInSha=body=>/^\s*Clued-Auto-Merge:\s*([0-9a-f]{40})\s*$/im.exec(String(body??''))?.[1].toLowerCase()??null;
+// The admission App's bot account. Its login follows the App's name; its user id never changes.
+export const ADMISSION_BOT_USER_ID=337003645;
 export function managedAutoMerge(pr) {
-  return Boolean(pr?.auto_merge) && (Boolean(optInSha(pr.body)) || pr.auto_merge.enabled_by?.login==='clued-admission[bot]');
+  return Boolean(pr?.auto_merge) && (Boolean(optInSha(pr.body)) || pr.auto_merge.enabled_by?.id===ADMISSION_BOT_USER_ID);
 }
 export async function appRequest(fetchImpl, env, method, route, bearer, body) {
   const base = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/$/, "");
