@@ -9,7 +9,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { SUITES, SUITE_COMMANDS, readReport, executeSuite, unitTestFiles } from './ci-required-selection.mjs';
 import * as selection from './ci-required-selection.mjs';
-import { ROOT, TARGET_ACCEPTANCE, TARGET_EXPANSIONS, TARGET_FLEET, TARGET_PUBLISH_FIXTURE, TARGET_RESIDENT, TARGET_RETRIGGER, asQuarantine, candidateSelector, fixtureBase, fixtureGit, fixtureWrite, log, targetShard } from './ci-required-selection-fixtures.mjs';
+import { ROOT, copyToolchain, TARGET_ACCEPTANCE, TARGET_EXPANSIONS, TARGET_FLEET, TARGET_PUBLISH_FIXTURE, TARGET_RESIDENT, TARGET_RETRIGGER, asQuarantine, candidateSelector, fixtureBase, fixtureGit, fixtureWrite, log, targetShard } from './ci-required-selection-fixtures.mjs';
 
 const TARGET_SELECTOR = 'scripts/ci/ci-required-selection.mjs';
 
@@ -464,4 +464,113 @@ test('定向规划：嵌套文档在读取包目录的测试的目录内才选�
   const inside = TARGET_RESIDENT + '/DESIGN.md';
   assert.equal(reasons(plan(inside), inside).length, 1, '包目录内的嵌套 .md 应选中读该目录的 resident-node');
   assert.deepEqual(reasons(plan(outside), outside), [], '包目录之外的嵌套 .md 不应选中 resident-node');
+});
+
+// b954fe78 (PLAN-b954fe78-repo-guards-20261214 方案 A): whole-repository static guards (REPO_GUARD_TESTS) run with every
+// --run-prepush and after every --run-files, whatever file was named, so a new test that a guard rejects (#1757:
+// assigning to the stdout writer) is red locally, not a CI round later.
+const GUARD_OUTPUT_CAPTURE = 'scripts/ci/test-output-capture.test.mjs';
+const BAD_TEST = 'unrelated/bad-capture.test.mjs';
+// Spelled in two parts so that this file is not itself what the guard rejects.
+const BAD_TEST_TEXT = "import test from 'node:test';\ntest('x', () => { process.stdout." + "write = () => true; });\n";
+
+// The guard's own registered exception must exist in the tree, and the entry-count test needs a file to count.
+const GUARD_EXCEPTION = 'apps/clued-cloud/tests/migration-ledger.test.mjs';
+const swallowing = "import test from 'node:test';\ntest('y', () => { process.stdout." + "write = () => true; });\n";
+
+function guardTree(t, { bad }) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-repo-guards-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  fixtureWrite(root, GUARD_OUTPUT_CAPTURE, readFileSync(path.join(ROOT, GUARD_OUTPUT_CAPTURE), 'utf8'));
+  fixtureWrite(root, GUARD_EXCEPTION, swallowing);
+  fixtureWrite(root, 'scripts/ci/local-suite-slots.test.mjs', "import test from 'node:test';\ntest('one', () => {});\n");
+  copyToolchain(root);
+  for (const name of ['ci-required-selection.mjs', ...selection.SELECTOR_IMPORTS.filter((file) => file.endsWith('.mjs')), 'check-tests-covered.mjs']) {
+    fixtureWrite(root, `scripts/ci/${name}`, readFileSync(path.join(ROOT, 'scripts/ci', name), 'utf8'));
+  }
+  fixtureWrite(root, TARGET_RETRIGGER, "import test from 'node:test';\ntest('named', () => {});\n");
+  if (bad) fixtureWrite(root, BAD_TEST, BAD_TEST_TEXT);
+  fixtureBase(root);
+  return root;
+}
+
+test('b954fe78 a: REPO_GUARD_TESTS is one list, every entry is a node --test command in PREPUSH_COMMANDS, and runPrepush names the guard a new test breaks', (t) => {
+  assert.ok(Array.isArray(selection.REPO_GUARD_TESTS) && selection.REPO_GUARD_TESTS.length >= 2, 'REPO_GUARD_TESTS is exported');
+  assert.ok(selection.REPO_GUARD_TESTS.includes(GUARD_OUTPUT_CAPTURE));
+  assert.ok(selection.REPO_GUARD_TESTS.includes('scripts/ci/main-entry-realpath.test.mjs'));
+  const prepush = selection.PREPUSH_COMMANDS.map((command) => command.argv.join(' '));
+  for (const file of selection.REPO_GUARD_TESTS) {
+    assert.equal(prepush.filter((line) => line === `node --test ${file}`).length, 1, `${file} is in PREPUSH_COMMANDS exactly once`);
+  }
+  const root = guardTree(t, { bad: true });
+  const lines = [];
+  const output = [];
+  const spawn = (file, args, options) => {
+    const result = spawnSync(file, args, { cwd: options.cwd, env: options.env, stdio: 'pipe', encoding: 'utf8' });
+    output.push(String(result.stdout), String(result.stderr));
+    return result;
+  };
+  const commands = selection.PREPUSH_COMMANDS.filter((command) => command.argv.join(' ') === `node --test ${GUARD_OUTPUT_CAPTURE}`);
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const status = selection.runPrepush(root, { env, spawn, commands, log: (line) => lines.push(String(line)) });
+  assert.equal(status, 1, lines.join('\n'));
+  assert.ok(lines.some((line) => line.includes(`prepush 红：(.) node --test ${GUARD_OUTPUT_CAPTURE}`)), lines.join('\n'));
+  assert.ok(output.join('\n').includes(BAD_TEST), 'the guard names the file that breaks it');
+  const clean = [];
+  assert.equal(selection.runPrepush(guardTree(t, { bad: false }), { env, spawn, commands, log: (line) => clean.push(String(line)) }), 0, clean.join('\n'));
+});
+
+test('b954fe78 b: --run-files with an unrelated named test still runs the repo guards: a bad new test is exit 1 naming the guard; without it exit 0', (t) => {
+  const env = { ...process.env, GITHUB_ACTIONS: '' };
+  delete env.NODE_TEST_CONTEXT;
+  const runFiles = (root) => {
+    const result = spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), '--run-files', 'retrigger-counter',
+      TARGET_RETRIGGER, '--only-named', '--root', root], { encoding: 'utf8', env });
+    return { status: result.status, text: `${result.stdout}${result.stderr}` };
+  };
+  const red = runFiles(guardTree(t, { bad: true }));
+  assert.equal(red.status, 1, red.text);
+  assert.ok(red.text.includes(`node --test ${GUARD_OUTPUT_CAPTURE}`), red.text);
+  assert.ok(red.text.includes(BAD_TEST), red.text);
+  const green = runFiles(guardTree(t, { bad: false }));
+  assert.equal(green.status, 0, green.text);
+});
+
+test('b954fe78 c: withRepoGuards runs the guards after a red run too, lists both, keeps the guard red as 1; interrupted runs skip them; a guard that did not run is not a red', async () => {
+  const once = async (ran, guarded, { files = true } = {}) => {
+    const events = [];
+    const status = await selection.withRepoGuards('TREE', async () => { events.push('run'); return ran; }, {
+      log: (line) => events.push(`log ${line}`),
+      guards: (root) => { events.push(`guards ${root}`); return guarded; },
+    });
+    return { status, events, text: events.join('\n') };
+  };
+  for (const [ran, guarded, expected, called] of [[0, 0, 0, true], [0, 1, 1, true], [1, 0, 1, true], [1, 1, 1, true], [2, 1, 2, true],
+    [selection.LOCAL_TIMEOUT_EXIT, 1, selection.LOCAL_TIMEOUT_EXIT, true], [130, 1, 130, false],
+    [0, null, 0, true], [0, selection.PREPUSH_ERROR_EXIT, 0, true]]) {
+    const result = await once(ran, guarded);
+    assert.equal(result.status, expected, `${ran}/${guarded}: ${result.text}`);
+    assert.deepEqual(result.events.slice(0, 1), ['run']);
+    assert.equal(result.events.includes('guards TREE'), called, `${ran}/${guarded}: ${result.text}`);
+  }
+  const redBoth = await once(1, 1);
+  assert.match(redBoth.text, /全仓守卫/);
+});
+
+test('b954fe78 d: findUnregisteredRepoScans names a whole-repository scanning test that is in neither list, and finds none in the real tree', (t) => {
+  assert.equal(typeof selection.findUnregisteredRepoScans, 'function');
+  assert.deepEqual(selection.findUnregisteredRepoScans(ROOT), []);
+  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-repo-scan-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const list = 'ls-' + 'files'; // spelled so that this file is not itself a whole-repository scan
+  const wide = `import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['${list}', '-z'], {});\n`;
+  const narrow = `import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['${list}', '-z', '--', 'scripts'], {});\n`;
+  const walk = "import fs from 'node:fs';\nfs.readdir" + "Sync(REPO_ROOT, { recursive: true });\n";
+  fixtureWrite(root, 'scripts/ci/new-wide.test.mjs', wide);
+  fixtureWrite(root, 'scripts/ci/new-narrow.test.mjs', narrow);
+  fixtureWrite(root, 'scripts/ci/new-walk.test.mjs', walk);
+  fixtureWrite(root, GUARD_OUTPUT_CAPTURE, wide);
+  fixtureBase(root);
+  assert.deepEqual(selection.findUnregisteredRepoScans(root), ['scripts/ci/new-walk.test.mjs', 'scripts/ci/new-wide.test.mjs']);
 });
