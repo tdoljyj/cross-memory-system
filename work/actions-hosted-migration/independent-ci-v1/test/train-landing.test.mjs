@@ -582,6 +582,78 @@ test('返修 1：第 10 段从可信 PR 读口取单员合成对象，核父链�
   assert.equal(w.remote.requests().length, 0);
 });
 
+// T2（PLAN-pr-to-merge-latency-20261202 §2 T2）：一拍把待办连着做完——做完一步立刻再读一次待办，直到空闲。
+// 修前红：一拍只走一步（activate 做完就退出，compose 留给下一拍）。
+test('T2 一拍连走两步：transport 依次返回 activate、compose，一次 runTrain 两步都做完', async () => {
+  const w = stage8World();
+  w.qualify();
+  const intent = { batchId, generation: 1, baseSha: T, generationRefOid: G, expiresAt: w.batch.expiresAt,
+    effectId: trainEffectKey({ ...scope, action: 'batch_reserve', subject: [batchId, 1, G, T] }) };
+  const marker = { effectId: intent.effectId, parentOid: G, treeOid: w.batch.testTree, transition: 'activate',
+    createdAt: '2026-11-26T09:00:00Z' };
+  const composeBatch = { scope, baseSha: T, sourceSha256: w.batch.sourceSha256, policyVersion: w.batch.policyVersion,
+    members: [members[0]], generation: 1, expiresAt: w.batch.expiresAt };
+  composeBatch.batchId = trainBatchKey({ ...composeBatch, ...scope });
+  const readPullRequest = w.github.readPullRequest;
+  w.github.readPullRequest = async pr => ({ ...await readPullRequest(pr), merge_commit_sha: S1 });
+  let fixed = null, sealed = null;
+  const works = [
+    () => ({ kind: 'activate', batch: w.batch, activation: { state: fixed ? 'settled' : 'reserved', intent: fixed ?? intent, marker } }),
+    () => ({ kind: 'compose', batch: composeBatch }),
+  ];
+  const command = sharedCommand(w);
+  const ports = await productionTrainPorts(w, async input => {
+    const { operation, subject } = input;
+    let result;
+    switch (operation) {
+      case 'read_maintenance': result = works.length ? works.shift()() : { kind: 'idle' }; break;
+      case 'fix_marker':
+        assert.equal(w.refs.get(L.GENERATION_REF), G);
+        fixed = { ...intent, activatedRefOid: subject.markerOid };
+        result = { state: 'reserved', intent: fixed };
+        break;
+      case 'authorize_generation_activation': result = true; break;
+      case 'reconcile_generation_activation': result = { state: 'settled' }; break;
+      case 'authorize_composition': assert.deepEqual(subject, composeBatch); result = true; break;
+      case 'seal_batch': sealed = subject; result = subject; break;
+      default: return command(input);
+    }
+    return { protocol_version: 2, result };
+  });
+  await runStage10(w, ports);
+  assert.equal(w.refs.get(L.GENERATION_REF), sha(70), 'activate 一步已做完');
+  assert.equal(sealed?.testSha, S1, 'compose 也已在同一拍里做完');
+  assert.deepEqual(sealed?.steps, [S1]);
+  assert.equal(works.length, 0, '两份待办都在这一拍里消费完');
+});
+
+// T2 审查返修：同一批次的同一待办再读到一次即本拍停（没有进展，如 S 还在跑），不在一拍里重复做。修前红：compose 被做两次。
+test('T2 审查返修：做完 compose 后待办仍是同批 compose，本拍只做一次就停', async () => {
+  const w = stage8World();
+  w.qualify();
+  const composeBatch = { scope, baseSha: T, sourceSha256: w.batch.sourceSha256, policyVersion: w.batch.policyVersion,
+    members: [members[0]], generation: 1, expiresAt: w.batch.expiresAt };
+  composeBatch.batchId = trainBatchKey({ ...composeBatch, ...scope });
+  const readPullRequest = w.github.readPullRequest;
+  w.github.readPullRequest = async pr => ({ ...await readPullRequest(pr), merge_commit_sha: S1 });
+  let reads = 0, authorized = 0;
+  const command = sharedCommand(w);
+  const ports = await productionTrainPorts(w, async input => {
+    const { operation, subject } = input;
+    let result;
+    switch (operation) {
+      case 'read_maintenance': reads++; result = { kind: 'compose', batch: composeBatch }; break;
+      case 'authorize_composition': authorized++; result = true; break;
+      case 'seal_batch': result = subject; break;
+      default: return command(input);
+    }
+    return { protocol_version: 2, result };
+  });
+  await runStage10(w, ports);
+  assert.equal(authorized, 1, '同一待办一拍只做一次');
+  assert.equal(reads, 2, '做完再读一次，见无进展即停');
+});
+
 test('返修 7：A 只结清一个成员便断线，B 通过第 10 段从空本机存储续办', async () => {
   const w = stage8World();
   w.refs.set(L.MAIN_REF, S3);
