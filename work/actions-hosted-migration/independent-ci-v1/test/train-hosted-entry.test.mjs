@@ -296,7 +296,8 @@ test('己′ ② 两拍同时起：只一拍动手；另一拍读到批被持有
   w.landing.mergeIntoBatchTmp = async input => { merges.push(input); return merge(input); };
   const second = await hostedTick(w, [], { strictLog: false });
   assert.deepEqual(second, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
-  assert.deepEqual(w.log.slice(before.log), ['role_probe', 'work_pending']);
+  // 任务 889bc340：有批在跑的拍多一次只读 batch_read（读批视图写进 facts.wait.batch），不写任何东西。
+  assert.deepEqual(w.log.slice(before.log), ['role_probe', 'work_pending', 'batch_read']);
   assert.deepEqual([w.effects.batches.length, merges.length, w.effects.staging.length], [before.batches, 0, 0]);
   assert.deepEqual(w.refs, before.refs);
   release();

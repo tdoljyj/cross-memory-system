@@ -5126,7 +5126,7 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   }
   assert.deepEqual(PREPUSH_COMMANDS[0], { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] });
   const budget = SUITE_COMMANDS['runner-budget-policy'];
-  assert.equal(PREPUSH_COMMANDS.length, 2 + budget.length);
+  assert.equal(PREPUSH_COMMANDS.length, 3 + budget.length);
   budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[1 + index], command, 'the same object, not a copy'));
   // Task 77e88395: the real-clock scan, last; the clued-cloud suite's own object, written in one place.
   const scan = selection.CLOCK_SCAN_COMMAND;
@@ -5135,6 +5135,13 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   const inSuite = SUITE_COMMANDS['clued-cloud'].filter((command) => command.argv.includes('scripts/ci/test-clock-scan.mjs'));
   assert.equal(inSuite.length, 1);
   assert.equal(inSuite[0], scan, 'the suite holds the same object');
+  // Task 137c2c7d: the coverage check, before the scan as in the suite; the clued-cloud suite's own object.
+  const coverage = selection.COVERAGE_COMMAND;
+  assert.deepEqual(coverage, { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] });
+  assert.equal(PREPUSH_COMMANDS.at(-2), coverage, 'the same object, not a copy');
+  const covered = SUITE_COMMANDS['clued-cloud'].filter((command) => command.argv.includes('scripts/ci/check-tests-covered.mjs'));
+  assert.equal(covered.length, 1);
+  assert.equal(covered[0], coverage, 'the suite holds the same object');
 });
 
 test('runPrepush: 0 when all pass; 1 naming the failed tests of a red command; 3 for a timeout; no slot, no dependencies', (t) => {
@@ -5244,15 +5251,17 @@ function clockTree(t, { grow }) {
 }
 
 // The real command line. Its other commands need the whole repository: the loader answers them as passed without running
-// them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives).
-function prepushCli(t, root, extra) {
+// them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives). pass names
+// the commands answered so; the one a case judges stays out of it.
+function prepushCli(t, root, extra, { pass = /main-entry-realpath|runner_budget_policy|check-tests-covered/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const loader = path.join(dir, 'loader.mjs');
   writeFileSync(loader, `import childProcess from 'node:child_process';
     import { syncBuiltinESMExports } from 'node:module';
     const original = childProcess.spawnSync;
-    childProcess.spawnSync = (file, args = [], options) => args.some((arg) => /main-entry-realpath|runner_budget_policy/.test(String(arg)))
+    const pass = new RegExp(${JSON.stringify(pass.source)});
+    childProcess.spawnSync = (file, args = [], options) => args.some((arg) => pass.test(String(arg)))
       ? { status: 0, signal: null, pid: 0, output: [], stdout: Buffer.from(''), stderr: Buffer.from('') } : original(file, args, options);
     syncBuiltinESMExports();
   `);
@@ -5316,6 +5325,61 @@ test('77e88395 withClockScan: the base is pinned before the run; a red scan make
   assert.equal(noBase.status, 0, noBase.text);
   assert.ok(!noBase.events.some((event) => event.startsWith('scan')), noBase.text);
   assert.match(noBase.text, /时钟扫描未跑[^\n]*没有唯一共同祖先/);
+});
+
+// Task 137c2c7d (PLAN-137c2c7d-prepush-tests-covered-20261211 §4): the coverage check ran only in the clued-cloud suite, so
+// a fixture that imports a test runner under a non-test name (#1664) passed every local run and went red a whole CI round.
+// A git tree in which every suite command expands, with the coverage check's own import closure; its first commit is the base.
+const COVERAGE_FILES = ['check-tests-covered.mjs', 'ci-required-selection.mjs', 'test-env.mjs', 'test-clock-scan.mjs',
+  'test-clock-imports.mjs', 'ci-test-failures-reporter.mjs'].map((file) => `scripts/ci/${file}`);
+const COVERAGE_RED = /prepush 红：\(\.\) node scripts\/ci\/check-tests-covered\.mjs --base [0-9a-f]{40} 退出 1/;
+
+function coverageTree(t, { orphan }) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-coverage-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const commands of Object.values(SUITE_COMMANDS)) {
+    for (const command of commands) {
+      for (const arg of command.argv) {
+        const dir = /^\{tests:(.+)\}$/.exec(arg)?.[1];
+        if (dir) fixtureWrite(root, path.posix.join(command.cwd, dir, 'a.test.mjs'), '');
+        if (arg === '{unit-tests}') {
+          for (const script of ['select-tests.mjs', 'run-tests.mjs']) {
+            fixtureWrite(root, path.posix.join(command.cwd, 'scripts', script), readFileSync(path.join(ROOT, 'apps/clued-cloud/scripts', script), 'utf8'));
+          }
+          fixtureWrite(root, path.posix.join(command.cwd, 'tests/u.test.mjs'), '');
+        }
+      }
+    }
+  }
+  for (const file of COVERAGE_FILES) fixtureWrite(root, file, readFileSync(path.join(ROOT, file), 'utf8'));
+  // A test that imports the selector reaches the runner imports of the copied files: helpers, not misnamed tests.
+  fixtureWrite(root, 'scripts/ci/s.test.mjs', "import './ci-required-selection.mjs';\n");
+  fixtureGit(root, 'init', '--quiet');
+  fixtureGit(root, 'add', '--all');
+  fixtureGit(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '--no-gpg-sign', '-m', 'baseline');
+  const base = fixtureGit(root, 'rev-parse', 'HEAD');
+  if (orphan) {
+    fixtureWrite(root, 'u/orphan.mjs', `import test from '${'node:' + 'test'}';\n`);
+    fixtureGit(root, 'add', '--all');
+    fixtureGit(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '--no-gpg-sign', '-m', 'orphan');
+  }
+  return { root, base };
+}
+
+test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the coverage check; the same tree without it passes', (t) => {
+  const pass = /main-entry-realpath|runner_budget_policy|test-clock-scan/;
+  // Green first: the fixture alone passes, so the red below is the orphan's, not an incomplete tree's.
+  const clean = coverageTree(t, { orphan: false });
+  const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
+  assert.equal(green.status, 0, green.text);
+  assert.doesNotMatch(green.text, /prepush 红：/);
+
+  const orphaned = coverageTree(t, { orphan: true });
+  const red = prepushCli(t, orphaned.root, ['--base', orphaned.base], { pass });
+  assert.equal(red.status, 1, red.text);
+  assert.match(red.text, COVERAGE_RED);
+  assert.ok(red.text.includes(`check-tests-covered.mjs --base ${orphaned.base} 退出 1`), red.text);
+  assert.ok(red.text.includes('u/orphan.mjs: imports a test runner but is not named as a test file'), red.text);
 });
 
 test('77e88395 run-files: the named tests pass but a listed file gained a real-clock use → exit 1 with the scan line', async (t) => {
