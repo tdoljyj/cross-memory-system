@@ -11,6 +11,8 @@ credential. It reads:
 - the in-progress jobs of every workflow for busy/idle and the current job;
 - the merge train's push runs on its staging branch for the batch table, and
   its newest tick's log for the state of the dedicated runner;
+- the newest finished check job of the runner isolation probe (run by hand) on
+  the dedicated runner, for the disk/memory/governance lines it printed itself;
 - the resident executors' info-only PR statuses (resident-queue/<node>) for
   their latest state, HALT and the batch metrics Task 7f205c71 triggers on.
 
@@ -46,6 +48,11 @@ PROBE_PREFIX = "compute-probe / "
 # This workflow's token cannot list the repository's runners (Administration: read); every tick of the merge train does and
 # logs what it saw in one line (scripts/ci/clued-train-hosted.mjs, runners_seen).
 TRAIN_WORKFLOW = "whimwren-train-hosted.yml"
+# The panel schedules no job on a dedicated runner. Its disk, memory and governance come from the job it does run: the
+# check job of the runner isolation probe (run by hand only) ends by printing the probe's lines (dedicated_health).
+ISOLATION_WORKFLOW = "whimwren-runner-isolation-probe.yml"
+ISOLATION_CHECK_PREFIX = "check / "
+ISOLATION_RUNS = 10  # newest runs looked through for the dedicated runner's check job
 RUNNERS_LINE = re.compile(r'^(?:\S+Z )?(\{"runners_seen":\{.*\}\})\r?$', re.MULTILINE)
 PROBE_LINE = re.compile(r"COMPUTE_PANEL_PROBE (\{.*\})")
 GOVERNANCE_LINE = re.compile(r"COMPUTE_PANEL_GOVERNANCE ([^\r\n]{1,512})")
@@ -158,7 +165,9 @@ POOL = [
 ]
 # Registered runners outside the general pool. node-profiles.json gives linux-01 the profile linux-docker-wsl2-probe-v1:
 # registered without pool-general, it takes no general job and no probe of this panel, so its state comes from the
-# runner list the merge train reads (runners_seen). Never counted, alerted on or sampled for utilization.
+# runner list the merge train reads (runners_seen), its disk/memory/governance from what its own isolation-probe check
+# job printed (dedicated_health), and its utilization from those list readings, kept apart from the pool's samples.
+# Never counted in the pool's numbers, never alerted on.
 DEDICATED = [
     {"name": "whimwren-ci-company-linux-01", "can_run": ["一次性 runner 隔离验收"]},
 ]
@@ -385,6 +394,66 @@ def classify_dedicated(node: dict, seen: dict, active: dict[str, dict], now: dat
             "busy": bool(current or (listed or {}).get("busy")), "current_job": current,
             "seen_at": seen["at"] if fresh else None, "listed": listed is not None,
             "can_run": node["can_run"]}
+
+
+def newest_isolation_checks(client: GitHub, names: set[str]) -> dict[str, dict]:
+    """runner -> the newest finished (success or failure) isolation-probe check job that ran on that runner itself."""
+    try:
+        runs = (client.get(f"/actions/workflows/{ISOLATION_WORKFLOW}/runs", {"per_page": ISOLATION_RUNS}) or {}).get("workflow_runs", [])
+    except RuntimeError as error:
+        if "(404)" not in str(error):
+            raise
+        runs = []  # the workflow is not on the default branch
+    found: dict[str, dict] = {}
+    for run in runs[:ISOLATION_RUNS]:  # newest first
+        if names <= found.keys():
+            break
+        jobs = (client.get(f"/actions/runs/{run['id']}/jobs", {"filter": "latest", "per_page": 100}) or {}).get("jobs", [])
+        for job in jobs:
+            for name in names - found.keys():
+                # A skipped job (another slot's run) has no runner; only a job routed to this runner itself counts.
+                if (job.get("name") == ISOLATION_CHECK_PREFIX + name and job.get("conclusion") in ("success", "failure")
+                        and job.get("completed_at") and slot_of(str(job.get("runner_name") or "")) == name):
+                    found[name] = job
+    return found
+
+
+def dedicated_health(client: GitHub, cache: dict, now: datetime) -> dict[str, dict]:
+    """Disk, memory and governance of each dedicated runner as it saw them itself, from the lines the newest finished
+    isolation-probe check job on it printed (whimwren-runner-isolation-probe.yml, run by hand: the values are as old as
+    that job, which "最近探测" shows). Read at most every HEALTH_EVERY, a log only when a newer job finished; a line that
+    names another runner is ignored, so no other runner's numbers are ever shown here. The verdict of that job (green
+    on a one-job runner, red on a resident one) does not make what it saw less real, so both count."""
+    names = {node["name"] for node in DEDICATED}
+    for name in [name for name in cache if name not in names]:
+        del cache[name]
+    due = {name for name in names if not ((fetched := parse_time((cache.get(name) or {}).get("fetched_at")))
+                                          and now - fetched < HEALTH_EVERY)}
+    if due and not client.low():
+        for name in due:  # first, so a failed read is tried again after HEALTH_EVERY, not every round
+            cache.setdefault(name, {})["fetched_at"] = iso(now)
+        for name, job in newest_isolation_checks(client, due).items():
+            if job["id"] == cache[name].get("job_id"):
+                continue
+            try:
+                log = client.job_log(job["id"])
+            except (ValueError, http.client.HTTPException) as error:  # a cut-off log: attempt() catches RuntimeError
+                raise RuntimeError(f"隔离探针日志没有读完：{type(error).__name__}") from error
+            values = parse_probe(log) or {}
+            row: dict = {"fetched_at": iso(now), "job_id": job["id"]}
+            if slot_of(str(values.get("runner") or "")) == name:
+                row.update({key: values[key] for key in ("disk_free_gb", "mem_available_gb")
+                            if isinstance(values.get(key), (int, float)) and not isinstance(values.get(key), bool)})
+                row["governance"] = parse_governance(log)
+                row["probed_at"] = job["completed_at"]
+            cache[name] = row
+    return cached_dedicated_health(cache)
+
+
+def cached_dedicated_health(cache: dict) -> dict[str, dict]:
+    """What dedicated_health last saw, as the report shows it; a failed read keeps it."""
+    return {node["name"]: {key: value for key, value in (cache.get(node["name"]) or {}).items()
+                           if key not in ("fetched_at", "job_id")} for node in DEDICATED}
 
 
 JIT_SUFFIX = re.compile(r"^(?P<slot>.+)-j\d+$")
@@ -1364,17 +1433,25 @@ def render(report: dict, state: dict) -> str:
     dedicated = report.get("dedicated") or {}
     for name, node in dedicated.items():
         job = node.get("current_job")
-        lines.append("| {}（专用） | {} | {} | {} | {} | — | — | — | — | — |".format(
+        health = node.get("health") or {}  # an older report has none of these: its row keeps its dashes
+        util = node.get("utilization")
+        lines.append("| {}（专用） | {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
             name, STATUS_TEXT[node["status"]],
             ("忙" if node["busy"] else "闲") if node["status"] == "online" else "—",
             cell(f"{job['workflow']} / {job['job']}") if job else "—",
-            "、".join(node["can_run"])))
+            "、".join(node["can_run"]),
+            f"{health['disk_free_gb']} GB" if "disk_free_gb" in health else "—",
+            f"{health['mem_available_gb']} GB" if "mem_available_gb" in health else "—",
+            GOVERNANCE_TEXT.get((health.get("governance") or {}).get("level"), "—"),
+            f"{util}%" if util is not None else "—",
+            cell(node.get("last_probe")) if node.get("last_probe") else "—"))
     if dedicated:
         read_at = max((parse_time(node["seen_at"]) for node in dedicated.values() if node.get("seen_at")), default=None)
-        lines += ["", "标“专用”的不接通用作业，不计入上面的数量、告警和利用率；没有探测，状态取自 GitHub 的 runner 列表（"
+        lines += ["", "标“专用”的不接通用作业，不计入上面的数量、告警和利用率。在线和忙闲取自 GitHub 的 runner 列表（"
                   + (f"{read_at.astimezone(timezone(timedelta(hours=8))):%Y-%m-%d %H:%M} 北京时间读取" if read_at else "本轮没有读到近期的列表")
                   + ("；列表里没有的机器写未知" if read_at and not all(node.get("listed") for node in dedicated.values()) else "")
-                  + "）。"]
+                  + "），24 小时利用率按每轮读到的列表算。本面板不在它上面排作业：磁盘、内存、治理等级是它自己在最近一次"
+                  "隔离探针（手动运行）的检查作业里报的，不随每轮刷新，时间见“最近探测”；还没有这样的运行时写“—”。"]
     lines += ["", "| 常驻组件 | 状态或用途 | 说明 |", "|---|---|---|"]
     for name, row in report["residents"].items():
         activity = {"halted": "停机", "running": "运行中", "idle": "空闲（无运行中批次）"}[row["activity"]]
@@ -1501,6 +1578,19 @@ def build(client: GitHub, now: datetime, state: dict, own_runner: str = "") -> d
         pool[node["name"]] = row
     seen = {} if client.low() else attempt("runner list", lambda: runners_seen(client), {})
     dedicated = {node["name"]: classify_dedicated(node, seen, active, now) for node in DEDICATED}
+    own_health = attempt("dedicated health", lambda: dedicated_health(client, state.setdefault("dedicated_health", {}), now), None)
+    if own_health is None:
+        own_health = cached_dedicated_health(state["dedicated_health"])
+    # Its own samples (online/busy from the runner list), apart from the pool's "samples": never in the pool's utilization.
+    dedicated_samples = state.setdefault("dedicated_samples", {})
+    for name in [name for name in dedicated_samples if name not in dedicated]:
+        del dedicated_samples[name]
+    dedicated_utilization = record_utilization(dedicated_samples, dedicated, now)
+    for name, row in dedicated.items():
+        found = dict(own_health.get(name) or {})
+        row["last_probe"] = found.pop("probed_at", None)
+        row["health"] = found
+        row["utilization"] = dedicated_utilization.get(name)
     eol = runner_eol(client, jobs, state.setdefault("runner_eol", {}), now, errors)
     utilization = record_utilization(state.setdefault("samples", {}), pool, now)
     metrics = state.get("metrics") or {}

@@ -1,10 +1,12 @@
 # Runner isolation probe (cbe653ca, one-job runner step 2). Run by hand for one slot: job 1 leaves a marker in the
 # work root, HOME/USERPROFILE, TEMP and the machine-level temp directory, starts a detached background process, and stores one credential (Windows
 # cmdkey) or starts one container (Linux docker run -d), each named with this run's id. Job 2 runs on the same slot afterwards and fails when any
-# of them is still there; its last step removes them all, whatever the verdict (job 1 does so too when it fails), so a run never leaves anything
+# of them is still there; its cleanup step removes them all, whatever the verdict (job 1 does so too when it fails), so a run never leaves anything
 # for the next one. With one-job runners both jobs get fresh runners and the probe is green; on a resident runner it is red.
 # One leave/check pair per slot with a literal route (the runner budget policy admits no hosted or dynamic route); only the
 # chosen slot's pair runs. Not a required check and in no required list; nothing here reads a secret.
+# check / whimwren-ci-company-linux-01 ends with a read-only step that prints this dedicated runner's disk, memory and
+# governance level for the compute panel, which schedules no job on it; the verdict steps are unchanged.
 # Every job needs admission-gate (copied byte for byte from whimwren-compute-panel.yml, Work Claim Admission); a run by hand is
 # not a pull request, so the gate admits it.
 name: whimwren-runner-isolation-probe
@@ -395,6 +397,40 @@ jobs:
           pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
+      # The compute panel's row for this dedicated runner (scripts/ci/self-hosted/compute_panel.py, dedicated_health): the
+      # panel schedules no job here, so this job, after its verdict and whatever it was, prints what this runner itself
+      # sees, in the panel probe's lines. Read only, writes nothing, never fails the job.
+      - name: Report disk, memory and governance for the compute panel (Linux)
+        if: always()
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -u
+          disk=$(df -Pk "$(dirname "$RUNNER_TEMP")" 2> /dev/null | awk 'NR==2 {printf "%.1f", $4/1048576}')
+          memory=$(awk '/^MemAvailable:/ {printf "%.1f", $2/1048576}' /proc/meminfo 2> /dev/null)
+          printf 'COMPUTE_PANEL_PROBE {"runner":"%s","os":"Linux","disk_free_gb":%s,"mem_available_gb":%s}\n' \
+            "$RUNNER_NAME" "${disk:-null}" "${memory:-null}"
+          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
+          import json, os, sys
+          level, written = "unknown", None
+          try:
+              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding="utf-8-sig") as handle:
+                  row = json.load(handle)
+              if row.get("level") in ("green", "yellow", "red"):
+                  level = row["level"]
+              if isinstance(row.get("writtenAt"), str):
+                  written = row["writtenAt"][:64]
+          except Exception:
+              pass
+          print("COMPUTE_PANEL_GOVERNANCE " + json.dumps({"level": level, "writtenAt": written}, separators=(",", ":")))
+          PY
+            printf 'COMPUTE_PANEL_GOVERNANCE {"level":"unknown","writtenAt":null}\n'
+          exit 0
 
   leave-company-linux-02:
     name: leave / whimwren-ci-company-linux-02

@@ -13,12 +13,16 @@ the stop once, with a reason, when it finds:
   (<session>/subagents/agent-*.jsonl) and which are merged in by timestamp;
 * committed Whimwren writes with no committed checkpoint for their context after
   them (BUG-20260924-003: a checkpoint absorbs only its own context's events,
-  so project-scope writes need a checkpoint in that project's context);
+  so project-scope writes need a checkpoint in that project's context; profile
+  writes need none, §5.5);
 * a human message that looks like an Owner decision with no committed Whimwren
   write after it (every such message, not only the last one);
 * an answered question (AskUserQuestion) with no committed Whimwren write after
   it: Owner decisions are asked as such questions, so every answer counts as
-  a decision, whatever its wording.
+  a decision, whatever its wording;
+* an unsettled standing rule kept by whimwren_rules.py, or fetched rules that
+  never reached the context (docs/engineering/shared-rules-memory/README.md
+  §4.1, §4.2); each one blocks once.
 
 An Owner decision (a decision-looking message or an answer) is settled only by
 a committed record write (clued_record_mutate, clued_decision_supersede or
@@ -496,6 +500,8 @@ def analyse(entries: list[dict]) -> list[Finding]:
     # context is unknown is settled by any later checkpoint.
     pending: dict[str, list[str]] = {}
     for pos, use_id, context in committed_writes:
+        if context == "profile":
+            continue  # §5.5: the profile context takes no checkpoint
         if not any(cp_pos > pos and (context is None or cp_context == context)
                    for cp_pos, cp_context in checkpoints):
             pending.setdefault(context or "", []).append(use_id)
@@ -504,13 +510,13 @@ def analyse(entries: list[dict]) -> list[Finding]:
             message = (
                 f"- {len(use_ids)} committed Whimwren write(s) in context {context} since the last "
                 f"checkpoint in that context. Resume with context_key={context}, reconcile, then "
-                "clued_session_checkpoint with the same context_key and those writes' event IDs; "
+                "whimwren_session_checkpoint with the same context_key and those writes' event IDs; "
                 "a checkpoint never covers another context's events (§5)."
             )
         else:
             message = (
                 f"- {len(use_ids)} committed Whimwren write(s) since the last checkpoint. "
-                "Reconcile if you wrote since resume, then clued_session_checkpoint (§5)."
+                "Reconcile if you wrote since resume, then whimwren_session_checkpoint (§5)."
             )
         findings.append(Finding(f"checkpoint:{context}:{use_ids[-1]}", message))
     for pos, use_id, chosen in answers:
@@ -596,9 +602,22 @@ def main() -> int:
         return 0
 
 
+def rules_module():
+    """whimwren_rules.py beside this file (standing rules, §4.1); None when it cannot load."""
+    try:
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        sys.dont_write_bytecode = True  # no __pycache__ inside the plugin or the worktree
+        import whimwren_rules
+        return whimwren_rules
+    except Exception:
+        return None
+
+
 def run() -> int:
     try:
-        payload = json.load(sys.stdin)
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except ValueError:
         return 0
     if not isinstance(payload, dict):
@@ -610,12 +629,27 @@ def run() -> int:
     path = state_path(str(payload.get("session_id", "")))
     reported = load_reported(path)
     new = [finding for finding in findings if finding.key not in reported]
-    if not new:
+    # Unsettled standing rules: the rules module remembers what it has already blocked for.
+    rules, owed = rules_module(), []
+    if rules:
+        try:
+            owed = [Finding(key, message) for key, message in rules.stop_findings(payload)]
+        except Exception:
+            owed = []
+    if not new and not owed:
         return 0
-    save_reported(path, reported | {finding.key for finding in new})
+    if new:
+        save_reported(path, reported | {finding.key for finding in new})
+    if owed:
+        try:
+            rules.mark_reported(payload, [finding.key for finding in owed])
+        except Exception:
+            pass
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
     print(
         "Whimwren capture guard (protocol/agent/agent-contract.md §3 and §5):\n"
-        + "\n".join(finding.message for finding in new)
+        + "\n".join(finding.message for finding in new + owed)
         + "\nHandle these now, or say in your reply why they need no record or that Whimwren is "
         "unavailable. Each item is reported once in each state.",
         file=sys.stderr,

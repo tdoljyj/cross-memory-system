@@ -1,0 +1,13 @@
+{
+  "note": "Claude Code 会话记录的条目模板（字段形状按第 0 批取证），内容全部自造；$名 由 tests/test_whimwren_rules.py 填。",
+  "human": {"type": "user", "uuid": "$uuid", "promptId": "$prompt_id", "isSidechain": false, "isMeta": false, "origin": {"kind": "human"}, "message": {"role": "user", "content": "$text"}},
+  "peer": {"type": "user", "uuid": "$uuid", "promptId": "$prompt_id", "isSidechain": false, "isMeta": true, "origin": {"kind": "peer"}, "message": {"role": "user", "content": "$text"}},
+  "notification": {"type": "user", "uuid": "$uuid", "promptId": "$prompt_id", "isSidechain": false, "origin": {"kind": "task-notification"}, "message": {"role": "user", "content": "$text"}},
+  "assistant": {"type": "assistant", "uuid": "$uuid", "isSidechain": false, "message": {"role": "assistant", "content": [{"type": "text", "text": "$text"}]}},
+  "tool_use": {"type": "assistant", "uuid": "$uuid", "isSidechain": false, "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "$use_id", "name": "$name", "input": "$input"}]}},
+  "tool_result": {"type": "user", "uuid": "$uuid", "isSidechain": false, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "$use_id", "content": "$body", "is_error": "$is_error"}]}},
+  "hook_context": {"type": "attachment", "uuid": "$uuid", "isSidechain": false, "attachment": {"type": "hook_additional_context", "hookName": "SessionStart", "hookEvent": "SessionStart", "content": ["$text"]}},
+  "hook_error": {"type": "attachment", "uuid": "$uuid", "isSidechain": false, "attachment": {"type": "hook_non_blocking_error", "hookName": "SessionStart", "stderr": "$text"}},
+  "compact_boundary": {"type": "system", "subtype": "compact_boundary", "uuid": "$uuid", "isSidechain": false, "content": "Conversation compacted"},
+  "compact_summary": {"type": "user", "uuid": "$uuid", "isSidechain": false, "isMeta": false, "isCompactSummary": true, "message": {"role": "user", "content": "$text"}}
+}

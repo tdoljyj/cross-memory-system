@@ -9,6 +9,8 @@
     "integrations/claude-code/whimwren/skills/whimwren/**",
     "integrations/claude-code/whimwren/hooks/run_python.sh",
     "integrations/claude-code/whimwren/hooks/whimwren_capture_guard.py",
+    "integrations/claude-code/whimwren/hooks/whimwren_rules.py",
+    "integrations/claude-code/whimwren/hooks/whimwren_rules_words.json",
     "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/source-closure.json"
   ],
   "marker_paths": [

@@ -655,11 +655,24 @@
               "name": "Remove what this run left (Linux)",
               "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
               "shell": "bash"
+            },
+            {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+              },
+              "if": "always()",
+              "name": "Report disk, memory and governance for the compute panel (Linux)",
+              "run": "set -u\ndisk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\nexit 0\n",
+              "shell": "bash"
             }
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "dcb73bafe0ec3cf339f3efcba17c943e62335475a30342d20023d2c2fb8d306b",
+        "definition_sha256": "7f23b92ccad69dca54f765c8f138565ff662fb3276880f479293e55781138c68",
         "job_id": "check-company-linux-01"
       },
       {
@@ -1563,15 +1576,17 @@
     },
     ".github/workflows/whimwren-runner-isolation-probe.yml": {
       "family": "runner_isolation_probe",
-      "source_sha256": "ca0cd22f0824d9bcacd04f731b860b09199f5081489767767adbd99975a32cc3",
+      "source_sha256": "05f22d2862076d7406746c40568f6d9bbb3dc2a847be18237dbcf49218929d8b",
       "source_yaml_lines": [
         "# Runner isolation probe (cbe653ca, one-job runner step 2). Run by hand for one slot: job 1 leaves a marker in the",
         "# work root, HOME/USERPROFILE, TEMP and the machine-level temp directory, starts a detached background process, and stores one credential (Windows",
         "# cmdkey) or starts one container (Linux docker run -d), each named with this run's id. Job 2 runs on the same slot afterwards and fails when any",
-        "# of them is still there; its last step removes them all, whatever the verdict (job 1 does so too when it fails), so a run never leaves anything",
+        "# of them is still there; its cleanup step removes them all, whatever the verdict (job 1 does so too when it fails), so a run never leaves anything",
         "# for the next one. With one-job runners both jobs get fresh runners and the probe is green; on a resident runner it is red.",
         "# One leave/check pair per slot with a literal route (the runner budget policy admits no hosted or dynamic route); only the",
         "# chosen slot's pair runs. Not a required check and in no required list; nothing here reads a secret.",
+        "# check / whimwren-ci-company-linux-01 ends with a read-only step that prints this dedicated runner's disk, memory and",
+        "# governance level for the compute panel, which schedules no job on it; the verdict steps are unchanged.",
         "# Every job needs admission-gate (copied byte for byte from whimwren-compute-panel.yml, Work Claim Admission); a run by hand is",
         "# not a pull request, so the gate admits it.",
         "name: whimwren-runner-isolation-probe",
@@ -1962,6 +1977,40 @@
         "          pids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"",
         "          if [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi",
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
+        "      # The compute panel's row for this dedicated runner (scripts/ci/self-hosted/compute_panel.py, dedicated_health): the",
+        "      # panel schedules no job here, so this job, after its verdict and whatever it was, prints what this runner itself",
+        "      # sees, in the panel probe's lines. Read only, writes nothing, never fails the job.",
+        "      - name: Report disk, memory and governance for the compute panel (Linux)",
+        "        if: always()",
+        "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+        "        run: |",
+        "          set -u",
+        "          disk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')",
+        "          memory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)",
+        "          printf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\",
+        "            \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"",
+        "          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||",
+        "          import json, os, sys",
+        "          level, written = \"unknown\", None",
+        "          try:",
+        "              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:",
+        "                  row = json.load(handle)",
+        "              if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):",
+        "                  level = row[\"level\"]",
+        "              if isinstance(row.get(\"writtenAt\"), str):",
+        "                  written = row[\"writtenAt\"][:64]",
+        "          except Exception:",
+        "              pass",
+        "          print(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))",
+        "          PY",
+        "            printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'",
+        "          exit 0",
         "",
         "  leave-company-linux-02:",
         "    name: leave / whimwren-ci-company-linux-02",
@@ -2246,7 +2295,7 @@
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         ""
       ],
-      "workflow_blob": "84747a60f69012f633141f03b14e69708f265afb",
+      "workflow_blob": "eb3ebd16caae62f2583d4a91711cc8f27935ee48",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
@@ -2355,6 +2404,19 @@
                 "if": "always()",
                 "name": "Remove what this run left (Linux)",
                 "run": "set -uo pipefail\nwork_root=\"$(dirname \"$RUNNER_TEMP\")\"\nfor dir in \"$work_root\" \"$HOME\" \"$TMPDIR\" /tmp; do rm -f \"$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker\"; done\ndocker rm -f \"clued-isolation-probe-$GITHUB_RUN_ID\" > /dev/null 2>&1 || true\npids=\"$(pgrep -f \"clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID\" | xargs)\"\nif [[ -n \"$pids\" ]]; then kill $pids 2> /dev/null || true; fi\necho \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"\n",
+                "shell": "bash"
+              },
+              {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                },
+                "if": "always()",
+                "name": "Report disk, memory and governance for the compute panel (Linux)",
+                "run": "set -u\ndisk=$(df -Pk \"$(dirname \"$RUNNER_TEMP\")\" 2> /dev/null | awk 'NR==2 {printf \"%.1f\", $4/1048576}')\nmemory=$(awk '/^MemAvailable:/ {printf \"%.1f\", $2/1048576}' /proc/meminfo 2> /dev/null)\nprintf 'COMPUTE_PANEL_PROBE {\"runner\":\"%s\",\"os\":\"Linux\",\"disk_free_gb\":%s,\"mem_available_gb\":%s}\\n' \\\n  \"$RUNNER_NAME\" \"${disk:-null}\" \"${memory:-null}\"\npython3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||\nimport json, os, sys\nlevel, written = \"unknown\", None\ntry:\n    with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding=\"utf-8-sig\") as handle:\n        row = json.load(handle)\n    if row.get(\"level\") in (\"green\", \"yellow\", \"red\"):\n        level = row[\"level\"]\n    if isinstance(row.get(\"writtenAt\"), str):\n        written = row[\"writtenAt\"][:64]\nexcept Exception:\n    pass\nprint(\"COMPUTE_PANEL_GOVERNANCE \" + json.dumps({\"level\": level, \"writtenAt\": written}, separators=(\",\", \":\")))\nPY\n  printf 'COMPUTE_PANEL_GOVERNANCE {\"level\":\"unknown\",\"writtenAt\":null}\\n'\nexit 0\n",
                 "shell": "bash"
               }
             ],
@@ -2879,7 +2941,7 @@
           "contents": "read"
         }
       },
-      "workflow_definition_sha256": "19eb1cbaca31afc3ac6b04ea6711442ab25324357966bc363a237dee790247aa"
+      "workflow_definition_sha256": "78979231c88fa44041a02bdbdf2ee2a125436cdb57918582647396dedcffe00e"
     }
   }
 }

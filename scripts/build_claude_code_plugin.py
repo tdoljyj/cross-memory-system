@@ -11,6 +11,8 @@ Sources (left) and their copies under integrations/claude-code/whimwren/ (right)
   skills/whimwren/**                    -> skills/whimwren/**
   scripts/hooks/run_python.sh        -> hooks/run_python.sh
   scripts/hooks/whimwren_capture_guard.py -> hooks/whimwren_capture_guard.py
+  scripts/hooks/whimwren_rules.py        -> hooks/whimwren_rules.py
+  scripts/hooks/whimwren_rules_words.json -> hooks/whimwren_rules_words.json
 
 Only files git tracks are copied, so an untracked draft or a .DS_Store in the
 source never reaches the plugin; on the plugin side __pycache__ and .DS_Store
@@ -38,6 +40,8 @@ COPIES = [
     ("skills/whimwren", "skills/whimwren"),
     ("scripts/hooks/run_python.sh", "hooks/run_python.sh"),
     ("scripts/hooks/whimwren_capture_guard.py", "hooks/whimwren_capture_guard.py"),
+    ("scripts/hooks/whimwren_rules.py", "hooks/whimwren_rules.py"),
+    ("scripts/hooks/whimwren_rules_words.json", "hooks/whimwren_rules_words.json"),
 ]
 
 
