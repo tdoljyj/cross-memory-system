@@ -231,6 +231,299 @@ class ScreeningTest(Harness):
                 self.assertIn("像是长期规矩", self.prompt(f"s{index}", text))
 
 
+class SuspectedSecretTest(Harness):
+    """A value that only looks like a password is masked; the rule around it is kept."""
+
+    MASK = "[已隐去]"
+    # Obviously fake values, assembled here so that no scanner reads them as real.
+    VALUE = "Abc12345" + "xyz"
+
+    def assert_masked(self, session: str, text: str, *values: str) -> None:
+        before = set(self.kept())
+        context = self.prompt(session, text)
+        self.assertIn("像是长期规矩", context)
+        self.assertIn("像密码的内容已隐去", context)
+        (new,) = set(self.kept()) - before
+        stored = new.read_text(encoding="utf-8")
+        self.assertIn(self.MASK, stored)
+        for value in values:
+            self.assertNotIn(value, stored)
+            self.assertNotIn(value, context)
+
+    def test_forms_the_narrow_pattern_misses_are_masked(self):
+        value = self.VALUE
+        symbols, dotted = "Kj8#mQ-" + "2vLp9x", "Abc123." + "xyz789"
+        plain, digits = "abcdef" + "1234567890", "1234" + "5678"
+        for index, (text, secret) in enumerate((
+                (f"密码 {value}.", value), (f"密码 {value}-", value), (f"密码 {value}:记住", value),
+                (f"密码 {symbols}", symbols), (f"密码 {dotted}", dotted), (f"密码改成{value}/", value),
+                (f"密码就是 {value}", value), (f"密码用 {value}", value), (f"password {value}", value),
+                (f"API key {plain}", plain), (f"密钥如下\n{value}", value), (f"密码就是 {digits}", digits),
+                (f"密码改成了/就是/用 {value}", value), (f"密码改成新的 {value}", value))):
+            with self.subTest(case=index):
+                self.assert_masked(f"s{index}", f"记住，{text}", secret)
+
+    def test_every_value_is_masked_and_the_other_words_stay(self):
+        other = "Xyz98765" + "abc"
+        self.assert_masked("s", f"记住，密码从 {self.VALUE} 改成 {other}，备用口令 {other}.", self.VALUE, other)
+        text = self.kept()[0].read_text(encoding="utf-8")
+        self.assertIn(f"记住，密码从 {self.MASK} 改成 {self.MASK}，备用口令 {self.MASK}", text)
+
+    def test_things_that_are_clearly_not_values_stay_as_typed(self):
+        for index, text in enumerate((
+                "以后密钥AES256GCM加密", "以后密钥改为AES256GCM", "以后密钥2026-12-30前必须轮换，记住了",
+                "记住钥匙 595898a5 到期前要先续", "以后密钥PBKDF2-SHA256派生", "以后令牌OAuth2.0一律走设备码",
+                "以后密钥ed25519-sk一律优先", "以后口令sha256.txt不要提交", "以后密钥改为12-30-2026到期就换",
+                "以后密钥scripts/rotate2.ps1来换", "以后令牌e87b0296那条决定照办", "以后密钥1Password-only",
+                "以后密钥如下 RSA-4096", "以后 token 放在 ~/.config/app2/")):
+            with self.subTest(text=text):
+                before = set(self.kept())
+                context = self.prompt(f"s{index}", text)
+                self.assertNotIn("已隐去", context)
+                (new,) = set(self.kept()) - before
+                self.assertTrue(new.read_text(encoding="utf-8").endswith("\n\n" + text))
+
+    def test_weak_old_values_do_not_end_the_chain(self):
+        value, digits = self.VALUE, "1234" + "56"
+        word, other = "old" + "pass", "new" + "pass"
+        for index, (text, secrets) in enumerate((
+                (f"密码从 {digits} 改成 {value}", (digits, value)), (f"密码由 {word} 改为 {value}", (word, value)),
+                (f"密码 {digits} 改成 {value}", (value,)), (f"密码从 {word} 换成 {other}", (word, other)),
+                (f"password from {word} to {other}", (word, other)))):
+            with self.subTest(case=index):
+                self.assert_masked(f"s{index}", f"记住，{text}", *secrets)
+
+    def test_the_second_value_takes_every_change_word(self):
+        old, value = "Xyz98765" + "abc", self.VALUE
+        for index, link in enumerate(("改成新的", "换为", "->", "设为", "设成", "到", "变成", "→", "为")):
+            with self.subTest(link=link):
+                self.assert_masked(f"s{index}", f"记住，密码从 {old} {link} {value}", old, value)
+
+    def test_common_ways_of_writing_it_are_masked(self):
+        value = self.VALUE
+        texts = [f"**密码**：{value}", f"**password**: {value}", f"| 密码 | {value} |", f"密码；{value}",
+                 f"密钥如下\n```bash\n{value}\n```", f"密钥如下\n1. {value}", f"passcode {value}",
+                 f"secretKey {value}", f"secret_key {value}", f"accessKey {value}"]
+        texts += [f"密码{link} {value}" for link in ("统一用", "一律用", "就用", "改用", "还是", "默认", "固定为")]
+        for index, text in enumerate(texts):
+            with self.subTest(case=index):
+                self.assert_masked(f"s{index}", f"记住，{text}", value)
+
+    def test_times_ids_and_algorithm_versions_stay_as_typed(self):
+        for index, text in enumerate((
+                "以后 token 从 2026-12-30 起失效", "以后 token 从 2026-12-30T00:00 起失效",
+                f"以后 token 用 {RECORD}", "以后密钥用 ML-KEM-768", "以后密钥用 ssh-ed25519",
+                "以后 token v2.10.3-rc1 不再支持")):
+            with self.subTest(text=text):
+                before = set(self.kept())
+                self.assertNotIn("已隐去", self.prompt(f"s{index}", text))
+                (new,) = set(self.kept()) - before
+                self.assertTrue(new.read_text(encoding="utf-8").endswith("\n\n" + text))
+
+    def test_the_words_around_a_change_stay_as_typed(self):
+        rules, old, new, mask = load_rules(), "Xyz98765" + "abc", self.VALUE, self.MASK
+        tail = "\n## Deploy\n- run make build before every push"
+        for index, (text, expected) in enumerate((
+                ("From now on copy secrets from env to vault for all services", None),
+                (f"From now on change the password from {old} to {new} and always run the tests before pushing",
+                 f"From now on change the password from {mask} to {mask} and always run the tests before pushing"),
+                (f"记住，密码从 {old} 改成 {new}，Redis 和 MySQL 都要更新",
+                 f"记住，密码从 {mask} 改成 {mask}，Redis 和 MySQL 都要更新"),
+                ("记住，密钥由 Alice 为 CI 签发", None),
+                ("password from " + "1234" + "56" + f" to {new}" + tail, f"password from {mask} to {mask}" + tail))):
+            with self.subTest(case=index):
+                self.assertEqual(rules.mask(text), text if expected is None else expected)
+
+    def test_a_strong_value_is_masked_however_the_sentence_is_worded(self):
+        rules, value = load_rules(), self.VALUE
+        links = ("设置为", "设置成", "修改成", "更换成", "更新成", "替换成", "重置为", "定为", "现在是", "现在改成",
+                 "已改为", "已经改成", "应该是", "以后用", "叫", "填", "写", "输入", "要用", "先用", "暂时用", "是这个",
+                 "改成了一个新的：")
+        texts = [f"密码{link} {value}" for link in links]
+        texts += [f"token 设置为 {value}", f"把密码设置为 {value}", f"数据库密码现在是 {value}",
+                  f"password should be {value}", f"password was changed to {value}",
+                  f"the new password is now {value}", f"{value} 是数据库密码", f"{value} is the db password"]
+        for index, text in enumerate(texts):
+            with self.subTest(case=index):
+                masked = rules.mask(f"记住，{text}")
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(value, masked)
+
+    def test_old_and_new_values_are_both_masked_without_a_link_list(self):
+        rules, old, new, digits = load_rules(), "Xyz98765" + "abc", self.VALUE, "1234" + "56"
+        word, other = "old" + "pass", "new" + "pass"
+        for index, (text, secrets) in enumerate((
+                (f"密码原来是 {old}，现在改成 {new}", (old, new)), (f"密码之前是 {digits}，现在是 {new}", (digits, new)),
+                (f"密码由之前的 {old} 改为 {new}", (old, new)), (f"密码从原先的 {old} 改为 {new}", (old, new)),
+                (f"密码原来是 {word}，现在改成 {other}", (word, other)), (f"密码从旧的 {word} 改为 {other}", (word, other)))):
+            with self.subTest(case=index):
+                masked = rules.mask(f"记住，{text}")
+                for secret in secrets:
+                    self.assertNotIn(secret, masked)
+
+    def test_a_weak_value_is_masked_when_the_words_before_it_announce_it(self):
+        rules, word = load_rules(), "qwer" + "tyui"
+        for index, text in enumerate((
+                f"密码设置为 {word}", f"密码现在是 {word}", f"密码已经改成 {word}", f"密码以后用 {word}",
+                f"密码叫 {word}", f"密码填 {word}", f"password should be {word}",
+                f"password was changed to {word}", f"the new password is now {word}")):
+            with self.subTest(case=index):
+                self.assertNotIn(word, rules.mask(f"记住，{text}"))
+
+    def test_the_reported_wording_keeps_no_value_through_the_hook(self):
+        for index, link in enumerate(("设置为", "现在是")):
+            with self.subTest(link=link):
+                self.assert_masked(f"s{index}", f"以后数据库密码{link} {self.VALUE} ，记住了", self.VALUE)
+
+    def test_a_weak_value_is_masked_in_the_other_everyday_forms(self):
+        rules, word = load_rules(), "hunter" + "xy"
+        for index, text in enumerate((
+                f"密码写 {word}", f"密码输入 {word}", f"password is still {word}", f"密码 {word}",
+                f"新密码 {word}，记住了", f"以后密码一律 {word}。", f"密钥都 {word}", f"{word} 是数据库密码",
+                f"{word} is the db password")):
+            with self.subTest(case=index):
+                masked = rules.mask(f"记住，{text}")
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(word, masked)
+
+    def test_a_password_shaped_like_a_name_is_masked_unless_it_follows_use(self):
+        rules, word = load_rules(), "Sun" + "shine"
+        for index, text in enumerate((
+                f"密码是 {word}", f"密码：{word}", f"密码={word}", f"密码设置为 {word}", f"密码改成 {word}",
+                f"密码叫 {word}", f"密码填 {word}", f"密码写 {word}", f"密码输入 {word}", f"密码 → {word}",
+                f"密码 {word}。", f"新密码 {word}，记住了", f"{word} 是数据库密码", f"the password is {word}",
+                f"password was changed to {word}")):
+            with self.subTest(case=index):
+                masked = rules.mask(f"记住，{text}")
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(word, masked)
+
+    def test_an_english_order_to_change_the_password_masks_the_weak_value(self):
+        rules, word = load_rules(), "qwer" + "tyui"
+        for index, text in enumerate((
+                f"change the password to {word}", f"always set the db password to {word}", f"reset the password to {word}",
+                f"update the password to {word}", f"I changed the password to {word}",
+                f"please set the admin password to {word} from now on")):
+            with self.subTest(case=index):
+                masked = rules.mask(f"From now on {text}")
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(word, masked)
+        self.assert_masked("order", f"From now on always set the db password to {word}", word)
+
+    def test_a_value_outside_the_sentence_with_the_key_word_is_masked(self):
+        rules, value, word = load_rules(), self.VALUE, "qwer" + "tyui"
+        for index, text in enumerate((
+                f"数据库账号密码如下：\nadmin\n{value}", f"账号密码：\nroot\n{value}\n记住了",
+                f"账号密码如下：\n\nroot\n{value}", f"账号密码如下：\nadmin\n{word}",
+                f"以后数据库密码换了。现在是 {value}", f"密码换了！新的 {value}", f"密码换了，记一下\n{value}",
+                f"这是新密码，记住\n{value}", f"The password changed. It is {value} now")):
+            with self.subTest(case=index):
+                masked = rules.mask(text)
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(value, masked)
+                self.assertNotIn(word, masked)
+        self.assert_masked("lines", f"以后测试机账号密码如下：\nroot\n{value}", value)
+        for index, text in enumerate((
+                "- 密码放 Bitwarden\n- 分支叫 feature2login", "密码不要外传\n\n分支叫 feature2login",
+                "密码不要外传\n## 分支 feature2login")):
+            with self.subTest(unrelated=index):
+                self.assertEqual(rules.mask(text), text)
+
+    def test_more_everyday_forms_of_a_weak_value_are_masked(self):
+        rules, word = load_rules(), "qwer" + "tyui"
+        for index, text in enumerate((
+                f"密码改 {word}", f"密码换 {word}", f"密码设 {word}", f"密码定 {word}", f"密码改回 {word}",
+                f"密码固定 {word}", f"密码默认 {word}", f"密码 {word} 别忘了", f"密码就 {word} 吧",
+                f"用 {word} 当密码", f"use {word} as the password", '{"password":"' + word + '"}',
+                f"连接时加 --password {word}")):
+            with self.subTest(case=index):
+                masked = rules.mask(f"记住，{text}")
+                self.assertIn(self.MASK, masked)
+                self.assertNotIn(word, masked)
+
+    def test_a_change_to_tokens_themselves_keeps_its_words(self):
+        rules = load_rules()
+        for text in ("登录改版：从 session 改为 token 鉴权", "从现在起把认证从 cookie 换成 JWT token"):
+            with self.subTest(text=text):
+                self.assertEqual(rules.mask(text), text)
+
+    def test_many_changes_in_one_sentence_stay_fast(self):
+        self.assertIn("password", load_rules().mask("password " + "from a to b " * 40000))
+
+    def test_names_and_past_participles_are_not_weak_values(self):
+        rules = load_rules()
+        for index, text in enumerate((
+                "以后令牌统一用 Bearer 方式传", "密码统一用 Bitwarden 保存", "tokens should be rotated monthly",
+                "令牌默认为 disabled", "the secret is stored in AWS Secrets Manager")):
+            with self.subTest(case=index):
+                self.assertEqual(rules.mask(text), text)
+        masked = rules.mask("记住，密码从 Monday 改成 Tuesday")
+        self.assertEqual(masked, f"记住，密码从 {self.MASK} 改成 {self.MASK}")
+
+    # 200,000 characters take under a second when the work is linear. No time limit here: the test entry bounds
+    # the whole command, which a quadratic pattern on this input runs past.
+    def test_the_key_screen_stays_fast_on_long_input(self):
+        rules = load_rules()
+        for text in ("密码" + " " * 200000, "a_" * 100000, "a." * 100000):
+            self.assertIsNone(rules.SECRETS.search(text))
+
+    def test_masking_stays_fast_on_long_input(self):
+        rules = load_rules()
+        for text in ("pwd=" * 50000, "token/" * 33000):
+            self.assertIn(self.MASK, rules.mask(text))
+        for text in ("密码" + "`" * 200000, "密码" + "-" * 200000 + " "):
+            rules.mask(text)
+
+    def test_the_masked_quote_still_matches_the_transcript(self):
+        text = f"记住，password {self.VALUE} 只给部署用"
+        rid = self.keep("origin", text)
+        proc = self.run_script(RULES, "", "verify", rid, "--data", str(self.data))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn(self.VALUE, proc.stdout)
+        stop = self.stop("origin")
+        self.assertIn(rid, stop.stderr)
+        self.assertNotIn(self.VALUE, stop.stderr + stop.stdout)
+        context = self.prompt("next", "继续")
+        self.assertIn("来源已核对为 human", context)
+        self.assertIn("像密码的内容已隐去", context)
+        self.assertNotIn(self.VALUE, context)
+        # A quote the agent passes with the value in it is compared the same way.
+        proc = self.run_script(RULES, "", "verify", "--session", "origin", "--quote", text)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_offline_memory_write_is_noted_without_the_value(self):
+        out = self.hook("PreToolUse", "s", tool_name="Write",
+                        tool_input={"file_path": str(self.memory_file()), "content": f"部署 password {self.VALUE}"})
+        self.assertIn("待补", out)
+        self.assertNotIn(self.VALUE, out)
+        (noted,) = self.kept()
+        stored = noted.read_text(encoding="utf-8")
+        self.assertIn(self.MASK, stored)
+        self.assertNotIn(self.VALUE, stored)
+        stop = self.stop("s")
+        self.assertNotIn(self.VALUE, stop.stderr + stop.stdout)
+
+    def test_refused_memory_write_does_not_repeat_the_value(self):
+        self.log("s", [human("开始")] + tool(SEARCH, {"query": "x"}, {"records": []}))
+        decision = self.write_tool("s", self.memory_file(), f"部署 password {self.VALUE}")
+        self.assertEqual(decision.get("permissionDecision"), "deny")
+        self.assertNotIn(self.VALUE, json.dumps(decision, ensure_ascii=False))
+
+    def test_a_failing_recognition_keeps_nothing_and_says_so(self):
+        rules = load_rules()
+        text = f"记住，password {self.VALUE}"
+        payload = {"session_id": "s", "prompt": text, "prompt_id": "p1",
+                   "transcript_path": str(self.transcript("s"))}
+        with mock.patch.object(rules, "mask", side_effect=RuntimeError(text), create=True), \
+                mock.patch.object(rules.tempfile, "gettempdir", lambda: self.tmp.name), \
+                mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(self.data),
+                                             "WHIMWREN_RULES_DELIVERY": "off"}):
+            said_so = json.dumps(rules.on_prompt(payload), ensure_ascii=False)
+        self.assertIn("没有留存", said_so)
+        self.assertNotIn(self.VALUE, said_so)
+        self.assertEqual(self.kept(), [])
+
+
 class SettleTest(Harness):
     def test_committed_receipt_with_the_retention_id_settles(self):
         rid = self.keep("s")
