@@ -80,11 +80,19 @@ jobs:
         run: node scripts/ci/clued-place.mjs
 
   clued-cloud-tests:
-    name: ${{ needs.place.outputs.run == 'true' && 'clued-cloud-tests' || 'clued-cloud-tests-skipped' }}
+    name: ${{ format('clued-cloud-tests-shard-{0}', matrix.shard) }}
     needs: place
     if: needs.place.outputs.run == 'true'
     runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
     timeout-minutes: 30
+    # place 的答案是托管机型（JSON 字符串）就分 2 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2]') }}
+    outputs:
+      terminal_1: ${{ steps.test_verdict.outputs.terminal_1 }}
+      terminal_2: ${{ steps.test_verdict.outputs.terminal_2 }}
     permissions:
       contents: read
       pull-requests: read
@@ -264,14 +272,16 @@ jobs:
         env:
           CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
+          GITHUB_TOKEN: ${{ github.token }}
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           CLUED_UNDER_TEST: "1"
         run: |
           status=0
-          node "$SELECTOR" --run clued-cloud --root candidate || status=$?
+          node "$SELECTOR" --run-selected clued-cloud-tests --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
           terminal=false
           if [ "$status" -eq 86 ]; then terminal=true; fi
           echo "terminal=$terminal" >> "$GITHUB_OUTPUT"
+          echo "terminal_${{ matrix.shard }}=$terminal" >> "$GITHUB_OUTPUT"
           exit "$status"
       - name: Confirm merge train test failure
         if: >-
@@ -283,17 +293,27 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-flaky-record-${{ github.job }}-${{ github.run_attempt }}
+          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-flaky-record
           if-no-files-found: ignore
           retention-days: 7
 
   ci-suites:
-    name: ${{ needs.place.outputs.run == 'true' && 'ci-suites' || 'ci-suites-skipped' }}
+    name: ${{ format('ci-suites-shard-{0}', matrix.shard) }}
     needs: place
     if: needs.place.outputs.run == 'true'
     runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
     timeout-minutes: 45
+    # place 的答案是托管机型（JSON 字符串）就分 4 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4]') }}
+    outputs:
+      terminal_1: ${{ steps.test_verdict.outputs.terminal_1 }}
+      terminal_2: ${{ steps.test_verdict.outputs.terminal_2 }}
+      terminal_3: ${{ steps.test_verdict.outputs.terminal_3 }}
+      terminal_4: ${{ steps.test_verdict.outputs.terminal_4 }}
     permissions:
       contents: read
       pull-requests: read
@@ -384,29 +404,18 @@ jobs:
         env:
           CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
-          SUITES: ${{ steps.select.outputs.suites }}
+          GITHUB_TOKEN: ${{ github.token }}
           PYTHONDONTWRITEBYTECODE: "1"
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           CLUED_UNDER_TEST: "1"
         run: |
-          failed=""
+          status=0
+          node "$SELECTOR" --run-selected ci-suites --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
           terminal=false
-          for suite in $(node -e 'for (const s of JSON.parse(process.env.SUITES)) console.log(s)'); do
-            status=0
-            node "$SELECTOR" --run "$suite" --root candidate || status=$?
-            if [ "$status" -eq 86 ]; then terminal=true; fi
-            if [ "$status" -eq 0 ]; then
-              echo "- \`$suite\`: passed" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "- \`$suite\`: **failed**" >> "$GITHUB_STEP_SUMMARY"
-              failed="$failed $suite"
-            fi
-          done
+          if [ "$status" -eq 86 ]; then terminal=true; fi
           echo "terminal=$terminal" >> "$GITHUB_OUTPUT"
-          if [ -n "$failed" ]; then
-            echo "::error title=ci-suites::failed:$failed"
-            exit 1
-          fi
+          echo "terminal_${{ matrix.shard }}=$terminal" >> "$GITHUB_OUTPUT"
+          exit "$status"
       - name: Confirm merge train test failure
         if: >-
           ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
@@ -417,17 +426,27 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-flaky-record-${{ github.job }}-${{ github.run_attempt }}
+          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-flaky-record
           if-no-files-found: ignore
           retention-days: 7
 
   migration-verify:
-    name: ${{ needs.place.outputs.run == 'true' && 'migration-verify' || 'migration-verify-skipped' }}
+    name: ${{ format('migration-verify-shard-{0}', matrix.shard) }}
     needs: place
     if: needs.place.outputs.run == 'true'
     runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
     timeout-minutes: 30
+    # place 的答案是托管机型（JSON 字符串）就分 4 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4]') }}
+    outputs:
+      terminal_1: ${{ steps.test_verdict.outputs.terminal_1 }}
+      terminal_2: ${{ steps.test_verdict.outputs.terminal_2 }}
+      terminal_3: ${{ steps.test_verdict.outputs.terminal_3 }}
+      terminal_4: ${{ steps.test_verdict.outputs.terminal_4 }}
     permissions:
       contents: read
       pull-requests: read
@@ -513,11 +532,12 @@ jobs:
         env:
           CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
+          GITHUB_TOKEN: ${{ github.token }}
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           CLUED_UNDER_TEST: "1"
         run: |
           status=0
-          node "$SELECTOR" --run production-schema --root candidate || status=$?
+          node "$SELECTOR" --run-selected migration-verify --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
           if [ -f "$RUNNER_TEMP/production-schema-report.json" ]; then
             node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
               const lines=["### migration-verify: "+r.status,"",...r.errors.map(e=>"- error: `"+e+"`"),
@@ -528,6 +548,7 @@ jobs:
           terminal=false
           if [ "$status" -eq 86 ]; then terminal=true; fi
           echo "terminal=$terminal" >> "$GITHUB_OUTPUT"
+          echo "terminal_${{ matrix.shard }}=$terminal" >> "$GITHUB_OUTPUT"
           exit "$status"
       - name: Confirm merge train test failure
         if: >-
@@ -542,7 +563,124 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-flaky-record-${{ github.job }}-${{ github.run_attempt }}
+          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-flaky-record
           if-no-files-found: ignore
           retention-days: 7
+
+  # The required check clued-cloud-tests: green only when every shard succeeded. A terminal failure in any shard is the
+  # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
+  # the check run that carries the required name.
+  clued-cloud-tests-verdict:
+    name: ${{ needs.place.outputs.run == 'true' && 'clued-cloud-tests' || 'clued-cloud-tests-skipped' }}
+    needs: [place, clued-cloud-tests]
+    if: always() && needs.place.outputs.run == 'true'
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard succeeded
+        id: test_verdict
+        env:
+          RESULT: ${{ needs.clued-cloud-tests.result }}
+          TERMINAL: ${{ contains(needs.clued-cloud-tests.outputs.*, 'true') }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          echo "clued-cloud-tests shards: $RESULT; terminal: $TERMINAL"
+          if [ "$RESULT" = success ]; then exit 0; fi
+          echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/clued-train/staging ]; then
+            echo "::error title=Merge train test failure::clued-cloud-tests $GITHUB_SHA"
+          fi
+          exit 1
+      - name: Confirm merge train test failure
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: echo "A shard's trusted selector confirmed a terminal test failure"
+
+  # The required check ci-suites: green only when every shard succeeded. A terminal failure in any shard is the
+  # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
+  # the check run that carries the required name.
+  ci-suites-verdict:
+    name: ${{ needs.place.outputs.run == 'true' && 'ci-suites' || 'ci-suites-skipped' }}
+    needs: [place, ci-suites]
+    if: always() && needs.place.outputs.run == 'true'
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard succeeded
+        id: test_verdict
+        env:
+          RESULT: ${{ needs.ci-suites.result }}
+          TERMINAL: ${{ contains(needs.ci-suites.outputs.*, 'true') }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          echo "ci-suites shards: $RESULT; terminal: $TERMINAL"
+          if [ "$RESULT" = success ]; then exit 0; fi
+          echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/clued-train/staging ]; then
+            echo "::error title=Merge train test failure::ci-suites $GITHUB_SHA"
+          fi
+          exit 1
+      - name: Confirm merge train test failure
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: echo "A shard's trusted selector confirmed a terminal test failure"
+
+  # The required check migration-verify: green only when every shard succeeded. A terminal failure in any shard is the
+  # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
+  # the check run that carries the required name.
+  migration-verify-verdict:
+    name: ${{ needs.place.outputs.run == 'true' && 'migration-verify' || 'migration-verify-skipped' }}
+    needs: [place, migration-verify]
+    if: always() && needs.place.outputs.run == 'true'
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard succeeded
+        id: test_verdict
+        env:
+          RESULT: ${{ needs.migration-verify.result }}
+          TERMINAL: ${{ contains(needs.migration-verify.outputs.*, 'true') }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          echo "migration-verify shards: $RESULT; terminal: $TERMINAL"
+          if [ "$RESULT" = success ]; then exit 0; fi
+          echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/clued-train/staging ]; then
+            echo "::error title=Merge train test failure::migration-verify $GITHUB_SHA"
+          fi
+          exit 1
+      - name: Confirm merge train test failure
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: echo "A shard's trusted selector confirmed a terminal test failure"

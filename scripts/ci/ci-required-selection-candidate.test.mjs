@@ -56,7 +56,7 @@ const workflowCall = (file, pattern) => {
 };
 const LINUX_SELECT = () => workflowCall('.github/workflows/clued-required-tests.yml', /\n {10}node "\$selector" (--check ci-suites[^\n]*)\n/);
 const WINDOWS_RUN = () => workflowCall('.github/workflows/clued-required-tests-windows.yml',
-  /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs (--run-selected ci-suites[^\n]*)\n/);
+  /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs (--run-selected ci-suites --root candidate)(?: [^\n]*)?\n/);
 
 test('resident-node gives each allocated file its own command through both workflow entry points', (t) => {
   const trusted = checkout(t, "SUITES['ci-suites'] = { 'resident-node': SUITES['ci-suites']['resident-node'] };");

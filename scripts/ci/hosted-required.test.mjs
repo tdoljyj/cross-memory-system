@@ -26,9 +26,9 @@ function jobs(source) {
 const BASE_ENV = /^\s+(BASE|CI_BASE_SHA):\s*(.+)$/gm;
 const STAGING_GATE = " && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2')";
 
-test('协议 2 只停用 hosted 暂存作业，PR 和协议 1 保留各作业原条件', () => {
+test('只在进 main 的 PR 上跑；暂存 push 由 clued-required-tests* 分片跑（缺陷 216），这里不再跑', () => {
   assert.match(text, /pull_request:\n    types: \[opened, synchronize, reopened, closed\]\n    branches: \[main\]/);
-  assert.match(text, /push:\n    branches: \[clued-train\/staging\]/);
+  assert.doesNotMatch(text, /^  push:/m);
   const always = new Set(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'ci-suites-windows', 'ci-suites-windows-duration']);
   for (const [id, block] of jobs(text)) {
     const guard = /^    if: (.+)$/m.exec(block)?.[1];

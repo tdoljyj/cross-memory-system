@@ -61,7 +61,7 @@ const onEvents = (text) => {
   const on = /\non:\n((?: {2}.*\n|\n)*)/.exec(text)?.[1] ?? '';
   return [...on.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]);
 };
-const SUITE_STEP = /ci-required-selection\.mjs"? --run(?:-selected)? |"\$SELECTOR" --run /;
+const SUITE_STEP = /ci-required-selection\.mjs"? --run(?:-selected)? |"\$SELECTOR" --run(?:-selected)? /;
 // Every job, in the three workflows, with a step that runs suites through the selector: CI_BASE_SHA's consumers.
 function consumerJobs() {
   const out = [];

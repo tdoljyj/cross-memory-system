@@ -1776,6 +1776,24 @@
             "${{ runner.temp }}/clued-flaky-record"
           ],
           "persistent_action_caches": []
+        },
+        "clued-cloud-tests-verdict": {
+          "mode": "step-env",
+          "purpose": "summary of the clued-cloud-tests shards (one result comparison; no checkout, no repository code)",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "ci-suites-verdict": {
+          "mode": "step-env",
+          "purpose": "summary of the ci-suites shards (one result comparison; no checkout, no repository code)",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "migration-verify-verdict": {
+          "mode": "step-env",
+          "purpose": "summary of the migration-verify shards (one result comparison; no checkout, no repository code)",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
         }
       }
     },
@@ -1895,6 +1913,12 @@
           "persistent_action_caches": [
             "${{ runner.temp }}/clued-ci-mingit.zip"
           ]
+        },
+        "ci-suites-windows-verdict": {
+          "mode": "step-env",
+          "purpose": "summary of the Windows suite shards (one result comparison; no checkout, no repository code)",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
         }
       }
     },

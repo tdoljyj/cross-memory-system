@@ -5116,7 +5116,9 @@ test('T2: every required job of every gate-decided workflow of the reuse table i
   for (const workflow of ancestry) {
     const target = TARGETS[workflow];
     const text = fs.readFileSync(path.join(ROOT, '.github/workflows', workflow), 'utf8');
-    const jobs = workflowJobs(text).map((job) => job.name).filter((name) => name !== 'admission-gate' && name !== 'place');
+    const ids = workflowJobs(text).map((job) => job.name).filter((name) => name !== 'admission-gate' && name !== 'place');
+    // 缺陷 215（12-02）：分片的重作业不带必需名，由 <id>-verdict 承载；按必需名对表。
+    const jobs = ids.filter((id) => !ids.includes(`${id}-verdict`)).map((id) => id.replace(/-verdict$/, ''));
     assert.deepEqual([...target.jobs].sort(), [...jobs].sort(), `${workflow}: jobs and table agree`);
     // The required name is the job id, or <id>-skipped when the job does not run.
     for (const job of jobs) assert.ok(text.includes(`&& '${job}' || '${job}-skipped'`), `${workflow}: ${job} carries its required name`);
