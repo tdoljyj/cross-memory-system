@@ -365,7 +365,7 @@ Yes ($install.Contains("contract = 'clued.independent-ci.resident-install-plan/8
 Yes (([regex]::Matches($install, [regex]::Escape('$planSha = Sha256Text ($plan | ConvertTo-Json -Depth 8)'))).Count -eq 1 -and $install.Contains("if (`$ExpectedPlanSha256 -cne `$planSha) { throw 'PLAN_CHANGED_SINCE_REVIEW' }")) 'install-plan-hash-unchanged'
 $at = { param([string]$needle) $k = $install.IndexOf($needle); Yes ($k -gt 0) ('install-has:' + $needle); $k }
 Yes ((& $at 'if (-not $Apply) {') -lt (& $at "Step 'directories'")) 'install-dry-run-before-any-write'
-$order = @("Step 'directories'", "Step 'package-copy'", "Step 'service-hosts'", "Step 'services'", "Step 'companion-task'", "Step 'upgrader-files'", "Step 'upgrader-host'", "Step 'upgrader-service'", "Step 'node-secrets'", "Step 'runner-unchanged'",
+$order = @("Step 'directories'", "Step 'package-copy'", "Step 'service-hosts'", "Step 'services'", "Step 'companion-task'", "Step 'upgrader-files'", "Step 'upgrader-host'", "Step 'upgrader-service'", "Step 'node-secrets'", "Step 'runner-slots'", "Step 'runner-unchanged'",
   "Write-New `$out", "`$genDir = Join-Path `$Root 'generations\g1'", "Write-New (Join-Path `$Root 'upgrade\current.json')", "'UPGRADER_SERVICE_START_FAILED'")
 for ($k = 1; $k -lt $order.Count; $k++) { Yes ((& $at $order[$k - 1]) -lt (& $at $order[$k])) ('install-order:' + $order[$k]) }
 Yes ($install.Contains("'FRESH_INSTALL_REQUIRED_UPGRADE_THROUGH_CLUEDCIUPGRADER_REQUEST_UPGRADE'") -and -not $install.Contains('FRESH_INSTALL_REQUIRED_USE_UPGRADE_PATH')) 'install-refusal-points-at-the-upgrader'

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { selectTree } from '../universal.mjs';
+import { runnerSlotSourcesSha256 } from '../upgrade.mjs';
 import { TRUSTED_SOURCE, canonicalBytes } from '../ports.mjs';
 import { PyFloat } from '../pyjson.mjs';
 import { buildPackage } from '../../../tools/build-package.mjs';
@@ -171,6 +172,12 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
   await put(path.join(root, 'bin', 'CluedCompanionSupervisor.exe'), supervisor);
   receipt.companionSupervisorSha256 = sha(supervisor);
   receipt.companionSupervisorSourceSha256 = sha(await fs.readFile(new URL('../../../windows/CompanionSupervisor.cs', import.meta.url)));
+  // the runner slot supervisor (cbe653ca step 3) as install-resident.ps1 step runner-slots pins it
+  const slots = Buffer.from('offline fixture runner slot supervisor');
+  await put(path.join(root, 'bin', 'CluedRunnerSlots.exe'), slots);
+  receipt.runnerSlotSupervisorSha256 = sha(slots);
+  receipt.runnerSlotSupervisorSourceSha256 = runnerSlotSourcesSha256(await fs.readFile(new URL('../../../windows/RunnerSlotSupervisor.cs', import.meta.url)),
+    await fs.readFile(new URL('../../../windows/CompanionJobHost.cs', import.meta.url)));
   receipt.upgradeToken = { target: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\resident-upgrade.token', placed: true, fingerprint: hex(32) };
   if (heartbeat) receipt.heartbeatToken = { target: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\heartbeat\\ci-node-heartbeat.token', placed: true, fingerprint: hex(32), bindingId: randomUUID() };
   const receiptBytes = Buffer.from(JSON.stringify(receipt));

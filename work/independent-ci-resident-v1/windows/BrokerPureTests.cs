@@ -196,8 +196,45 @@ public static class BrokerPureTests
         }
     }
 
+    // cbe653ca step 3: the runner JIT request body, built by the broker's own RunnerJit.Body and signed with a throwaway P-256 key the way
+    // RenewalKey.Sign signs (SHA-256 over the canonical bytes, raw r||s, base64url); the test verifies it with the issuing Worker's code.
+    static string RunnerJitSample(string slot) {
+        using (var key = System.Security.Cryptography.CngKey.Create(System.Security.Cryptography.CngAlgorithm.ECDsaP256))
+        using (var ec = new System.Security.Cryptography.ECDsaCng(key)) {
+            var blob = key.Export(System.Security.Cryptography.CngKeyBlobFormat.EccPublicBlob);
+            var x = new byte[32]; var y = new byte[32]; Array.Copy(blob, 8, x, 0, 32); Array.Copy(blob, 40, y, 0, 32);
+            string bx = Renewal.Base64Url(x), by = Renewal.Base64Url(y);
+            return Renewal.Json(RunnerJit.Body(slot, bx, by, RenewalKey.FingerprintOf(bx, by), DateTime.UtcNow,
+                canonical => Renewal.Base64Url(ec.SignHash(RenewalKey.SignatureHash(canonical)))));
+        }
+    }
+    static void RunnerJitCases() {
+        string slot = "clued-ci-test-win-01";
+        Func<string, string> sign = c => "sig";
+        var body = RunnerJit.Body(slot, "X", "Y", new string('f', 64), new DateTime(2026, 12, 11, 1, 2, 3, DateTimeKind.Utc), c => { Yes(!c.Contains("signature"), "jit-signs-unsigned"); return "sig"; });
+        Yes(string.Join(",", body.Keys) == "contract,identity_fingerprint,identity_public_jwk,issued_at,signature,slot", "jit-body-keys");
+        Yes((string)body["issued_at"] == "2026-12-11T01:02:03.000Z" && (string)body["contract"] == "clued.ci-runner-jit/1", "jit-body-values");
+        Refused(() => RunnerJit.Body("..\\x","X", "Y", "f", DateTime.UtcNow, sign), "RUNNER_JIT_REQUEST_REFUSED", "jit-body-slot");
+        Yes(RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"" + slot + "\"}") == slot, "jit-request");
+        Refused(() => RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"" + slot + "\",\"x\":1}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-extra");
+        Refused(() => RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"C:\\\\x\"}"),"RUNNER_JIT_REQUEST_REFUSED", "jit-request-slot");
+        Refused(() => RunnerJit.Slot("{"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-torn");
+        var ok = RunnerJit.Decode(201, "{\"encoded_jit_config\":\"eyJhIjoxfQ==\",\"runner_id\":42}");
+        Yes((bool)ok["ok"] && (string)ok["encoded_jit_config"] == "eyJhIjoxfQ==" && (long?)ok["runner_id"] == 42 && ((string[])ok["codes"]).Length == 0, "jit-201");
+        var off = RunnerJit.Decode(404, "{\"codes\":[\"SLOT_DISABLED\",\"TIME_INVALID\"]}");
+        Yes(!(bool)off["ok"] && string.Join(",", (string[])off["codes"]) == "SLOT_DISABLED,TIME_INVALID" && off["encoded_jit_config"] == null, "jit-404");
+        Yes(string.Join(",", (string[])RunnerJit.Decode(409, "{\"codes\":[\"RUNNER_ONLINE\"]}")["codes"]) == "RUNNER_ONLINE", "jit-409");
+        Refused(() => RunnerJit.Decode(201, "{\"encoded_jit_config\":\"\",\"runner_id\":42}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-201-empty");
+        Refused(() => RunnerJit.Decode(201, "{\"encoded_jit_config\":\"a b\",\"runner_id\":42}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-201-shape");
+        Refused(() => RunnerJit.Decode(500, "<html>"), "RUNNER_JIT_ISSUER_REFUSED", "jit-html");
+        Refused(() => RunnerJit.Decode(403, "{\"codes\":[]}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-no-code");
+        Refused(() => RunnerJit.Decode(403, "{\"codes\":[\"a\\nb\"]}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-code-shape");
+        Yes(RunnerJit.Issuer == null, "jit-issuer-not-configured-until-decided");
+    }
+
     public static int Main(string[] args)
     {
+        if (args.Length==2 && args[0]=="--runner-jit-sample") { Console.WriteLine(RunnerJitSample(args[1])); return 0; }
         // efe16194 T8: the C# reason of the hold-after-install for each version (null: not this node's own hold, refused as before).
         if (args.Length>=1 && args[0]=="--install-hold-reason") {
             var reason=typeof(FleetPull).GetMethod("InstallHoldReason",BindingFlags.Static|BindingFlags.NonPublic);
@@ -407,6 +444,7 @@ public static class BrokerPureTests
             Yes(StopRequest.Decide(7, 77, 77, 60) == "BROKER_STOP_NOT_THIS_HELPER", "decide-paused");
             FleetDelistCarriesServerReasons();
             BackgroundProbeWaitsForBusyHolder();
+            RunnerJitCases();
             Console.WriteLine("{\"status\":\"BROKER_PURE_PASS\",\"assertions\":" + n + "}");
             return 0;
         }

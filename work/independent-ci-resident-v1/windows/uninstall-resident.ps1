@@ -105,6 +105,25 @@ if ($plan.upgraderService) {
   while ((& $Sc queryex CluedCIUpgrader | Out-String) -notmatch 'STATE\s*:\s*1\s') { if ((Get-Date) -gt $deadline) { throw 'UPGRADER_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
 }
 
+# The runner slot supervisor (task cbe653ca): stopped first (its job ends the slot's node child and any job runner), then the slot's
+# old runner service is given back when the supervisor disabled it, and the three deny-write entries for clued-runner are removed.
+$slotsExe = Join-Path $Root 'bin\CluedRunnerSlots.exe'
+if ((& $Sc query CluedRunnerSlots | Out-String) -match 'SERVICE_NAME') {
+  & $Sc stop CluedRunnerSlots | Out-Null
+  $deadline = (Get-Date).AddSeconds(120)
+  while ((& $Sc queryex CluedRunnerSlots | Out-String) -notmatch 'STATE\s*:\s*1\s') { if ((Get-Date) -gt $deadline) { throw 'RUNNER_SLOTS_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
+  if (Test-Path -LiteralPath $slotsExe) {
+    $old = (& $slotsExe --old-service 'C:\clued-ci\slots' | Out-String) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or -not $old.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_UNREAD:' + $old.code) }
+    if ($old.service -and $old.disabledBySupervisor) {
+      $back = (ConvertTo-Json -Compress -InputObject ([ordered]@{ service = [string]$old.service }) | & $slotsExe --old-service-restore 'C:\clued-ci\slots' | Out-String) | ConvertFrom-Json
+      if ($LASTEXITCODE -ne 0 -or -not $back.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_NOT_RESTORED:' + $back.code) }
+    }
+    $deny = (& $slotsExe --deny-machine-writes remove | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw ('RUNNER_SLOT_DENY_WRITES_NOT_REMOVED:' + $deny.Trim()) }
+  }
+  & $Sc delete CluedRunnerSlots | Out-Null
+}
 & $Sc stop CluedCIResident | Out-Null   # the host writes STOP-REQUESTED; the executor exits between batches
 $deadline = (Get-Date).AddMinutes(10)
 while (ExecutorAlive) { if ((Get-Date) -gt $deadline) { throw 'EXECUTOR_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
@@ -140,10 +159,10 @@ $retire = Join-Path $Root 'config\companion-supervisor-retired'
 # the installed node copy, so every such process is stopped before the resident directory is renamed. The companion's
 # job hosts (bin\CluedCompanionJobHost.exe, DESIGN §24) end with node's job, but asynchronously: they are waited for too.
 Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
-$installed = @((Join-Path $Root 'bin\CluedCompanionSupervisor.exe'), (Join-Path $Root 'runtime\node.exe'), (Join-Path $Root 'bin\CluedCompanionJobHost.exe'), (Join-Path $Root 'upgrader\runtime\node.exe'))
+$installed = @((Join-Path $Root 'bin\CluedCompanionSupervisor.exe'), (Join-Path $Root 'runtime\node.exe'), (Join-Path $Root 'bin\CluedCompanionJobHost.exe'), (Join-Path $Root 'upgrader\runtime\node.exe'), $slotsExe)
 $until = (Get-Date).AddSeconds(30)
 do {
-  $left = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='node.exe' OR Name='CluedCompanionJobHost.exe' OR Name='CluedCompanionSupervisor.exe'" | Where-Object { $p = [string]$_.ExecutablePath; @($installed | Where-Object { [string]::Equals($p, $_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 })
+  $left = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='node.exe' OR Name='CluedCompanionJobHost.exe' OR Name='CluedCompanionSupervisor.exe' OR Name='CluedRunnerSlots.exe'" | Where-Object { $p = [string]$_.ExecutablePath; @($installed | Where-Object { [string]::Equals($p, $_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 })
   foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
   if ($left.Count) { Start-Sleep -Milliseconds 500 }
 } while ($left.Count -and (Get-Date) -lt $until)

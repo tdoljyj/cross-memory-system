@@ -23,31 +23,31 @@ using Microsoft.Win32.SafeHandles;
 public static class CluedCompanionJobHost {
  public const string Contract="clued.independent-ci.companion-job-host-report/1";
  public const uint MinTimeout=1000,MaxTimeout=3600000,DrainWait=30000;
- [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct Startup {public uint Size;public string Reserved,Desktop,Title;public uint X,Y,XSize,YSize,XChars,YChars,Fill,Flags;public ushort Show,Reserved2;public IntPtr ReservedBytes,Input,Output,Error;}
- [StructLayout(LayoutKind.Sequential)] struct StartupEx {public Startup Basic;public IntPtr Attributes;}
- [StructLayout(LayoutKind.Sequential)] struct ProcessInfo {public IntPtr Process,Thread;public uint Pid,Tid;}
- [StructLayout(LayoutKind.Sequential)] struct BasicLimit {public long PerProcess,PerJob;public uint Flags;public UIntPtr Min,Max;public uint Active;public UIntPtr Affinity;public uint Priority,Scheduling;}
- [StructLayout(LayoutKind.Sequential)] struct Io {public ulong A,B,C,D,E,F;}
- [StructLayout(LayoutKind.Sequential)] struct Limits {public BasicLimit Basic;public Io Io;public UIntPtr ProcessMemory,JobMemory,PeakProcess,PeakJob;}
- [StructLayout(LayoutKind.Sequential)] struct Accounting {public long User,Kernel,PeriodUser,PeriodKernel;public uint Faults,TotalProcesses,ActiveProcesses,TerminatedProcesses;}
- [StructLayout(LayoutKind.Sequential)] struct SecurityAttributes {public uint Size;public IntPtr Descriptor;[MarshalAs(UnmanagedType.Bool)]public bool Inherit;}
- [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern bool CreateProcessW(string application,StringBuilder command,IntPtr processSecurity,IntPtr threadSecurity,bool inherit,uint flags,IntPtr env,string directory,ref StartupEx startup,out ProcessInfo info);
- [DllImport("kernel32.dll",SetLastError=true)] static extern bool InitializeProcThreadAttributeList(IntPtr list,int count,uint flags,ref IntPtr size);
- [DllImport("kernel32.dll",SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr list,uint flags,IntPtr attribute,IntPtr value,IntPtr size,IntPtr previous,IntPtr returned);
- [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
- [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr CreateJobObjectW(IntPtr security,string name);
- [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job,int kind,ref Limits data,uint length);
- [DllImport("kernel32.dll",SetLastError=true)] static extern bool QueryInformationJobObject(IntPtr job,int kind,out Accounting info,uint size,out uint returned);
- [DllImport("kernel32.dll",SetLastError=true)] static extern bool IsProcessInJob(IntPtr process,IntPtr job,out bool result);
- [DllImport("kernel32.dll",SetLastError=true)] static extern bool TerminateJobObject(IntPtr job,uint exit);
- [DllImport("kernel32.dll",SetLastError=true)] static extern uint ResumeThread(IntPtr thread);
- [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle,uint timeout);
- [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process,out uint code);
- [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process,uint exit);
- [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
- [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int which);
- [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetHandleInformation(IntPtr handle,uint mask,uint flags);
- [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr CreateFileW(string path,uint access,uint share,ref SecurityAttributes security,uint disposition,uint flags,IntPtr template);
+ [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] internal struct Startup {public uint Size;public string Reserved,Desktop,Title;public uint X,Y,XSize,YSize,XChars,YChars,Fill,Flags;public ushort Show,Reserved2;public IntPtr ReservedBytes,Input,Output,Error;}
+ [StructLayout(LayoutKind.Sequential)] internal struct StartupEx {public Startup Basic;public IntPtr Attributes;}
+ [StructLayout(LayoutKind.Sequential)] internal struct ProcessInfo {public IntPtr Process,Thread;public uint Pid,Tid;}
+ [StructLayout(LayoutKind.Sequential)] internal struct BasicLimit {public long PerProcess,PerJob;public uint Flags;public UIntPtr Min,Max;public uint Active;public UIntPtr Affinity;public uint Priority,Scheduling;}
+ [StructLayout(LayoutKind.Sequential)] internal struct Io {public ulong A,B,C,D,E,F;}
+ [StructLayout(LayoutKind.Sequential)] internal struct Limits {public BasicLimit Basic;public Io Io;public UIntPtr ProcessMemory,JobMemory,PeakProcess,PeakJob;}
+ [StructLayout(LayoutKind.Sequential)] internal struct Accounting {public long User,Kernel,PeriodUser,PeriodKernel;public uint Faults,TotalProcesses,ActiveProcesses,TerminatedProcesses;}
+ [StructLayout(LayoutKind.Sequential)] internal struct SecurityAttributes {public uint Size;public IntPtr Descriptor;[MarshalAs(UnmanagedType.Bool)]public bool Inherit;}
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] internal static extern bool CreateProcessW(string application,StringBuilder command,IntPtr processSecurity,IntPtr threadSecurity,bool inherit,uint flags,IntPtr env,string directory,ref StartupEx startup,out ProcessInfo info);
+ [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool InitializeProcThreadAttributeList(IntPtr list,int count,uint flags,ref IntPtr size);
+ [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool UpdateProcThreadAttribute(IntPtr list,uint flags,IntPtr attribute,IntPtr value,IntPtr size,IntPtr previous,IntPtr returned);
+ [DllImport("kernel32.dll")] internal static extern void DeleteProcThreadAttributeList(IntPtr list);
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] internal static extern IntPtr CreateJobObjectW(IntPtr security,string name);
+ [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool SetInformationJobObject(IntPtr job,int kind,ref Limits data,uint length);
+ [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool QueryInformationJobObject(IntPtr job,int kind,out Accounting info,uint size,out uint returned);
+ [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool IsProcessInJob(IntPtr process,IntPtr job,out bool result);
+ [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool TerminateJobObject(IntPtr job,uint exit);
+ [DllImport("kernel32.dll",SetLastError=true)] internal static extern uint ResumeThread(IntPtr thread);
+ [DllImport("kernel32.dll")] internal static extern uint WaitForSingleObject(IntPtr handle,uint timeout);
+ [DllImport("kernel32.dll")] internal static extern bool GetExitCodeProcess(IntPtr process,out uint code);
+ [DllImport("kernel32.dll")] internal static extern bool TerminateProcess(IntPtr process,uint exit);
+ [DllImport("kernel32.dll")] internal static extern bool CloseHandle(IntPtr handle);
+ [DllImport("kernel32.dll")] internal static extern IntPtr GetStdHandle(int which);
+ [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool SetHandleInformation(IntPtr handle,uint mask,uint flags);
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] internal static extern IntPtr CreateFileW(string path,uint access,uint share,ref SecurityAttributes security,uint disposition,uint flags,IntPtr template);
  static void Fail(string code){throw new InvalidOperationException(code);}
  public static string SafeFailure(string s){if(s==null||s.Length<2||s.Length>80)return "JOB_HOST_UNCONFIRMED";foreach(char c in s)if(!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'))return "JOB_HOST_UNCONFIRMED";return s;}
 
@@ -78,9 +78,9 @@ public static class CluedCompanionJobHost {
    ",\"childPid\":"+Num(pid)+",\"timedOut\":"+(timedOut?"true":"false")+",\"exitCode\":"+Num(exit)+",\"leftover\":"+Num(leftover)+",\"activeProcesses\":"+Num(active)+
    ",\"totalProcesses\":"+Num(total)+(elapsedMs.HasValue?",\"hostElapsedMs\":"+elapsedMs.Value.ToString(System.Globalization.CultureInfo.InvariantCulture):"")+",\"treeZero\":"+(treeZero?"true":"false")+"}";
  }
- static bool Query(IntPtr job,out Accounting info){uint returned;return QueryInformationJobObject(job,1,out info,(uint)Marshal.SizeOf(typeof(Accounting)),out returned)&&returned==(uint)Marshal.SizeOf(typeof(Accounting));}
+ internal static bool Query(IntPtr job,out Accounting info){uint returned;return QueryInformationJobObject(job,1,out info,(uint)Marshal.SizeOf(typeof(Accounting)),out returned)&&returned==(uint)Marshal.SizeOf(typeof(Accounting));}
  // Terminate the job and wait until it has no process left (and the child's exit code is known). Only this job.
- static bool Drain(IntPtr job,IntPtr child,uint code,out uint exit,out bool exitKnown,out uint active,out uint total){
+ internal static bool Drain(IntPtr job,IntPtr child,uint code,out uint exit,out bool exitKnown,out uint active,out uint total){
   exit=0;exitKnown=false;active=uint.MaxValue;total=uint.MaxValue;
   TerminateJobObject(job,code);var start=Environment.TickCount;var again=start;
   for(;;){
@@ -94,7 +94,7 @@ public static class CluedCompanionJobHost {
    Thread.Sleep(20);
   }
  }
- static IntPtr Inheritable(IntPtr h,uint access){
+ internal static IntPtr Inheritable(IntPtr h,uint access){
   if(h!=IntPtr.Zero&&h!=new IntPtr(-1)&&SetHandleInformation(h,1,1))return h;
   var security=new SecurityAttributes{Size=(uint)Marshal.SizeOf(typeof(SecurityAttributes)),Inherit=true};
   var nul=CreateFileW("NUL",access,3,ref security,3,0,IntPtr.Zero);if(nul==new IntPtr(-1))Fail("NUL_HANDLE_UNCONFIRMED");return nul;

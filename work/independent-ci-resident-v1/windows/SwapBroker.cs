@@ -685,6 +685,7 @@ public sealed class SwapBroker : ServiceBase
             }
             Console.WriteLine(Renewal.Json(v));return;
         }
+        if(args.Length==1 && args[0]=="--runner-jit") { Environment.ExitCode=RunnerJit.Verb(Console.In,Console.Out); return; }
         if(args.Length==3 && args[0]=="--renew-ci-once") { Environment.ExitCode=RenewalGateway.ReinstallOnce(args[1],args[2]); return; }
         if (args.Length > 0 && args[0] == "--stable-digest") {
             if(args.Length!=4||!NodeProfileV2.Hash(args[2])||!NodeProfileV2.Hash(args[3]))throw new ArgumentException("--stable-digest ROOT ACCEPTANCE_SHA256 NODE_PROFILE_SHA256");
@@ -1838,6 +1839,8 @@ internal sealed class RenewalKey : IDisposable
 {
     readonly CngKey key;
     internal readonly string Fingerprint, Provider;
+    // The public key's coordinates (base64url): the runner JIT request carries the public JWK, the renewal only its fingerprint.
+    internal readonly string X, Y;
 
     sealed class SelfCheckFailure {
         internal string Step="open", Reason;
@@ -1872,7 +1875,11 @@ internal sealed class RenewalKey : IDisposable
         if(failure!=null) failure.Reason=reason;
         Renewal.Require(reason==null,"RENEW_IDENTITY_KEY_UNAVAILABLE");
         var x=new byte[32];var y=new byte[32];Array.Copy(blob,8,x,0,32);Array.Copy(blob,40,y,0,32);
-        Fingerprint=Renewal.Digest("{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\""+Renewal.Base64Url(x)+"\",\"y\":\""+Renewal.Base64Url(y)+"\"}");
+        X=Renewal.Base64Url(x);Y=Renewal.Base64Url(y);
+        Fingerprint=FingerprintOf(X,Y);
+    }
+    internal static string FingerprintOf(string x,string y) {
+        return Renewal.Digest("{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\""+x+"\",\"y\":\""+y+"\"}");
     }
 
     internal static byte[] ReadPublicBlob(CngKey key) {
@@ -1965,6 +1972,92 @@ internal sealed class RenewalKey : IDisposable
         return Renewal.Base64Url(signature);
     }
     public void Dispose() { key.Dispose(); }
+}
+
+// cbe653ca step 3 (PLAN-cbe653ca §2.1 interface 1, §2.2 Windows): one JIT runner config per job for this node's runner slot.
+// The node key signs the request exactly as it signs the connection renewal (canonical JSON without "signature", raw r||s
+// base64url); only LocalSystem opens that key, so the slot supervisor CluedRunnerSlots (LocalSystem) asks through the verb
+//   SwapBroker.exe --runner-jit    stdin {"contract":"clued.independent-ci.runner-jit-request/1","slot":"<slot>"}
+// which answers one JSON line {ok,codes,encoded_jit_config,runner_id} on stdout: the config goes nowhere else.
+internal static class RunnerJit {
+    internal const string Contract="clued.ci-runner-jit/1", RequestContract="clued.independent-ci.runner-jit-request/1";
+    // The issuing Worker's address is not decided yet (PLAN §六); until it is, every request is refused with
+    // RUNNER_JIT_ISSUER_NOT_CONFIGURED, which the slot supervisor reads as "slot off" (the old runner service stays).
+    internal static readonly string Issuer=null;
+    internal static readonly Regex SlotName=new Regex(@"\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-win-[0-9]{2}\z");
+    static readonly Regex Code=new Regex(@"\A[A-Z][A-Z0-9_]{1,79}\z");
+
+    // The signed body (worker.ts issue): every member but "signature" in canonical (ordinal-sorted) JSON is what is signed.
+    internal static SortedDictionary<string,object> Body(string slot,string x,string y,string fingerprint,DateTime now,Func<string,string> sign) {
+        Renewal.Require(slot!=null && SlotName.IsMatch(slot),"RUNNER_JIT_REQUEST_REFUSED");
+        var body=new SortedDictionary<string,object>(StringComparer.Ordinal) {
+            {"contract",Contract},{"slot",slot},{"identity_fingerprint",fingerprint},
+            {"identity_public_jwk",new SortedDictionary<string,object>(StringComparer.Ordinal){{"crv","P-256"},{"kty","EC"},{"x",x},{"y",y}}},
+            {"issued_at",Renewal.Stamp(now)}
+        };
+        body["signature"]=sign(Renewal.Json(body));
+        return body;
+    }
+    internal static string Slot(string request) {
+        Dictionary<string,object> doc;
+        try { doc=Renewal.Object(request); } catch(Exception) { throw new BrokerRefusal("RUNNER_JIT_REQUEST_REFUSED"); }
+        Renewal.Require(doc.Count==2 && Renewal.Str(doc,"contract")==RequestContract && Renewal.Str(doc,"slot")!=null && SlotName.IsMatch(Renewal.Str(doc,"slot")),
+            "RUNNER_JIT_REQUEST_REFUSED");
+        return Renewal.Str(doc,"slot");
+    }
+    // 201 {encoded_jit_config, runner_id}; any other status {codes:[...]} (404 SLOT_UNKNOWN/SLOT_DISABLED, 403, 409 RUNNER_ONLINE, 502, 503, 400).
+    internal static Dictionary<string,object> Decode(int status,string text) {
+        Dictionary<string,object> doc;
+        try { doc=Renewal.Object(text); } catch(Exception) { throw new BrokerRefusal("RUNNER_JIT_ISSUER_REFUSED"); }
+        if(status==201) {
+            string config=Renewal.Str(doc,"encoded_jit_config");long id=Renewal.Number(doc,"runner_id");
+            Renewal.Require(config!=null && Regex.IsMatch(config,@"\A[A-Za-z0-9+/=_-]+\z") && id>0,"RUNNER_JIT_ISSUER_REFUSED");
+            return Result(new string[0],config,id);
+        }
+        var list=Renewal.List(doc,"codes");var codes=new List<string>();
+        if(list!=null) foreach(object c in list) { var t=c as string; Renewal.Require(t!=null && Code.IsMatch(t),"RUNNER_JIT_ISSUER_REFUSED"); codes.Add(t); }
+        Renewal.Require(codes.Count>0 && codes.Count<=8,"RUNNER_JIT_ISSUER_REFUSED");
+        return Result(codes.ToArray(),null,null);
+    }
+    internal static Dictionary<string,object> Result(string[] codes,string config,long? runner) {
+        return new Dictionary<string,object>{{"ok",config!=null},{"codes",codes},{"encoded_jit_config",config},{"runner_id",runner}};
+    }
+    static Dictionary<string,object> Post(string url,string body) {
+        // As the renewal's Post: TLS 1.2 where the Framework default is older, no redirect, no credentials, 10 s.
+        if((int)System.Net.ServicePointManager.SecurityProtocol!=0)
+            System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
+        var request=System.Net.WebRequest.CreateHttp(url);
+        request.Method="POST";request.AllowAutoRedirect=false;request.UseDefaultCredentials=false;
+        request.Timeout=10000;request.ReadWriteTimeout=10000;request.ContentType="application/json";
+        var data=Renewal.Utf8.GetBytes(body);
+        try {
+            using(var send=request.GetRequestStream())send.Write(data,0,data.Length);
+            System.Net.HttpWebResponse res;
+            try {res=(System.Net.HttpWebResponse)request.GetResponse();}
+            catch(System.Net.WebException e) {res=e.Response as System.Net.HttpWebResponse;if(res==null)throw new BrokerRefusal("RUNNER_JIT_ISSUER_UNAVAILABLE");}
+            using(res) using(var stream=res.GetResponseStream()) {
+                byte[] bytes=new byte[16385];int n=0;
+                while(n<bytes.Length) {int count=stream.Read(bytes,n,bytes.Length-n);if(count==0)break;n+=count;}
+                Renewal.Require(n>0 && n<bytes.Length,"RUNNER_JIT_ISSUER_REFUSED");
+                return Decode((int)res.StatusCode,Renewal.Utf8.GetString(bytes,0,n));
+            }
+        } catch(BrokerRefusal){throw;}catch{throw new BrokerRefusal("RUNNER_JIT_ISSUER_UNAVAILABLE");}
+        finally {request.Abort();}
+    }
+    internal static int Verb(TextReader input,TextWriter output) {
+        Dictionary<string,object> result;
+        try {
+            Renewal.Require(WindowsIdentity.GetCurrent().User.Value=="S-1-5-18","RUNNER_JIT_NOT_LOCAL_SYSTEM");
+            string slot=Slot(input.ReadToEnd());
+            Renewal.Require(Issuer!=null,"RUNNER_JIT_ISSUER_NOT_CONFIGURED");
+            using(var key=RenewalKey.Open())
+                result=Post(Issuer,Renewal.Json(Body(slot,key.X,key.Y,key.Fingerprint,DateTime.UtcNow,key.Sign)));
+        }
+        catch(BrokerRefusal e) { result=Result(new[]{e.Code},null,null); }
+        catch(Exception) { result=Result(new[]{"RUNNER_JIT_UNCONFIRMED"},null,null); }
+        output.WriteLine(Renewal.Json(result));
+        return (bool)result["ok"]?0:1;
+    }
 }
 
 internal sealed class RenewalFiles : Renewal.Store
