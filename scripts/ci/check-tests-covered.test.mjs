@@ -761,8 +761,10 @@ test('T8 the ten files of #1660 plan as targeted groups on win32 and linux, only
     assert.deepEqual(reasons.filter((reason) => !/^powershell-count: \S+\.ps1 命中 PowerShell 全仓扫描$/.test(reason)), [], platform);
     if (platform === 'win32') assert.deepEqual(groups.filter(({ suite }) => ['resident-python', 'offline-drill'].includes(suite)), []);
     for (const group of groups.filter((one) => !one.reasons.length)) {
-      // a suite of one file (fleet-publish-chain) has no proper subset: its targeted group is the whole run
-      assert.ok(group.files.length < wholeFiles(group.suite) || wholeFiles(group.suite) === 1, `${platform} ${group.suite}: ${group.files.length}/${wholeFiles(group.suite)}`);
+      // a suite of one file has no proper subset; fleet-publish-chain (00d4a449) has two solo files that both
+      // reach install.mjs via import edges, so its targeted group is the whole run too
+      const exempt = (suite, files, whole) => whole === 1 || (suite === 'fleet-publish-chain' && files === whole);
+      assert.ok(group.files.length < wholeFiles(group.suite) || exempt(group.suite, group.files.length, wholeFiles(group.suite)), `${platform} ${group.suite}: ${group.files.length}/${wholeFiles(group.suite)}`);
     }
   }
 });
