@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Development-only: the v73 -> v74 successor map (Project
-// operations on the Owner's explicit instruction) is produced here, by comparing the previous
+// Development-only: the v74 -> v75 successor map (release
+// first, then close the Task) is produced here, by comparing the previous
 // document line by line with the current source, never written by hand.
 // Not part of the Worker build or of a release input: the release generator is
 // scripts/generate-agent-contract.mjs.
@@ -8,14 +8,14 @@
 //   node apps/whimwren-cloud/scripts/agent-contract-successor-map.mjs --check [ref]
 //   node apps/whimwren-cloud/scripts/agent-contract-successor-map.mjs check [ref]
 // ref defaults to HEAD (run before committing the contract change). The first
-// form writes tests/fixtures/agent-contract-v73-v74-map.json; the check forms
+// form writes tests/fixtures/agent-contract-v74-v75-map.json; the check forms
 // compare it with what would be written and exit 1 when it differs.
 import { readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
 const source = new URL("../../../protocol/agent/agent-contract.md", import.meta.url);
-const successorMapFile = new URL("../tests/fixtures/agent-contract-v73-v74-map.json", import.meta.url);
-const SUCCESSOR_MAP_SCHEMA = "whimwren.agent-contract-project-owner-ops-successor/1";
+const successorMapFile = new URL("../tests/fixtures/agent-contract-v74-v75-map.json", import.meta.url);
+const SUCCESSOR_MAP_SCHEMA = "whimwren.agent-contract-release-before-close-successor/1";
 
 export async function renderSuccessorMap(previousText, nextText) {
   const sha256 = value => createHash("sha256").update(value, "utf8").digest("hex");
@@ -66,13 +66,13 @@ if (import.meta.main ?? process.argv[1]?.split(/[\\/]/).pop() === decodeURICompo
   if (check) {
     const current = await readFile(successorMapFile, "utf8").catch(() => "");
     if (current !== rendered) {
-      console.error("tests/fixtures/agent-contract-v73-v74-map.json is out of date; run node apps/whimwren-cloud/scripts/agent-contract-successor-map.mjs");
+      console.error("tests/fixtures/agent-contract-v74-v75-map.json is out of date; run node apps/whimwren-cloud/scripts/agent-contract-successor-map.mjs");
       process.exit(1);
     }
-    console.log("tests/fixtures/agent-contract-v73-v74-map.json is current");
+    console.log("tests/fixtures/agent-contract-v74-v75-map.json is current");
   } else {
     await writeFile(successorMapFile, rendered);
-    console.log("wrote tests/fixtures/agent-contract-v73-v74-map.json");
+    console.log("wrote tests/fixtures/agent-contract-v74-v75-map.json");
   }
   process.exit(0);
 }

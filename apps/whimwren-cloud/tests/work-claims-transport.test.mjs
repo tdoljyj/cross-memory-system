@@ -567,6 +567,8 @@ test('resume folds in contract_version and the live claims; a failed claims read
     active_work_claims: [{ claim_id: '22222222-2222-4222-8222-222222222222', task_id: '11111111-1111-4111-8111-111111111111',
       holder_binding_id: 'b-1', write_set: ['apps/whimwren-cloud/package-lock.json', 'apps/whimwren-cloud/package.json'],
       trigger_refs: ['ghsa:GHSA-vcvr-r3jv-pc5j'], fence: 1, status: 'ACTIVE', expires_at: '2026-10-01T08:00:00+00:00' }],
+    tasks_left_open: { total_count: 1, tasks: [{ id: '33333333-3333-4333-8333-333333333333', title: 'left open', version: 2,
+      updated_at: '2026-09-20T06:00:00+00:00', open_prs: [] }], next_step: 'check it' },
     work_claim_profile: { profile_id: 'work-claim-v1-default', lease_seconds: 7200 } };
   const expected = {
     ...resume,
@@ -577,6 +579,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
     agent_contract_sha256: CONTRACT_SHA256,
     active_work_claims: claims.active_work_claims,
     active_work_claim_count: 1,
+    tasks_left_open: claims.tasks_left_open,
     work_claim_profile: claims.work_claim_profile,
   };
   const handler = ({ rpc, body }) => Response.json(
