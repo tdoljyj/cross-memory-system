@@ -50,7 +50,7 @@ test('the statement carries the standard in-toto Statement v1 and SLSA provenanc
   assert.ok(bd.resolvedDependencies.every(d => d.uri || d.digest || d.content));
   assert.deepEqual(bd.resolvedDependencies.find(d => d.name === 'source-manifest').digest, { sha256: MANIFEST });
   assert.deepEqual(bd.resolvedDependencies.find(d => d.name === 'scanner-image').digest, { sha256: 'c'.repeat(64) });
-  assert.equal(rd.builder.id, `urn:clued:independent-ci:node:fixture-runtime:source:${MANIFEST}`);
+  assert.equal(rd.builder.id, `urn:whimwren:independent-ci:node:fixture-runtime:source:${MANIFEST}`);
   assert.equal(rd.metadata.invocationId, f.job.id);
   assert.equal(rd.metadata.startedOn, f.envelope.payload.startedAt);
   assert.equal(rd.metadata.finishedOn, f.envelope.payload.finishedAt);
@@ -58,7 +58,7 @@ test('the statement carries the standard in-toto Statement v1 and SLSA provenanc
   assert.equal(rd.byproducts.find(b => b.name === 'stdout').digest.sha256, f.envelope.payload.stdoutSha256);
   assert.deepEqual(JSON.parse(Buffer.from(rd.byproducts.find(b => b.name === 'check-result').content, 'base64')), { conclusion: 'success', exitCode: 0 });
   assert.equal(validateStatementV1(st), st);
-  assert.equal(builderId('node/a b', MANIFEST), `urn:clued:independent-ci:node:node%2Fa%20b:source:${MANIFEST}`);
+  assert.equal(builderId('node/a b', MANIFEST), `urn:whimwren:independent-ci:node:node%2Fa%20b:source:${MANIFEST}`);
 });
 
 test('a statement without a tree in the observation has the commit subject only; a failed result is reported as such', () => {
@@ -98,6 +98,22 @@ test('binding: the statement must say exactly this job and this signed result', 
   assert.throws(() => checkStatementBinding(st, { job: f.job, envelope: failed }), /provenance_result_mismatch/);
   const moved = structuredClone(st); moved.subject[0].digest.gitCommit = 'f'.repeat(40);
   assert.throws(() => checkStatementBinding(moved, { job: f.job }), /provenance_subject_mismatch/);
+});
+
+test('binding: legacy urn:clued: builder ids stay verifiable; unrelated prefixes are still refused (B8-N dual recognition)', () => {
+  const f = fixture(), st = buildStatement({ job: f.job, envelope: f.envelope, observation: f.observation });
+  const legacy = structuredClone(st);
+  legacy.predicate.runDetails.builder.id = st.predicate.runDetails.builder.id.replace('urn:whimwren:', 'urn:clued:');
+  assert.equal(legacy.predicate.runDetails.builder.id, `urn:clued:independent-ci:node:fixture-runtime:source:${MANIFEST}`);
+  assert.equal(checkStatementBinding(legacy, { job: f.job }), legacy);          // old prefix, job binding only
+  assert.equal(checkStatementBinding(legacy, { job: f.job, envelope: f.envelope }), legacy);   // and against the signed result
+  const alien = structuredClone(st);
+  alien.predicate.runDetails.builder.id = `urn:other:independent-ci:node:fixture-runtime:source:${MANIFEST}`;
+  assert.throws(() => checkStatementBinding(alien, { job: f.job }), /provenance_builder_mismatch/);
+  assert.throws(() => checkStatementBinding(alien, { job: f.job, envelope: f.envelope }), /provenance_builder_mismatch/);
+  const nearMiss = structuredClone(st);
+  nearMiss.predicate.runDetails.builder.id = `urn:whimwrenx:independent-ci:node:fixture-runtime:source:${MANIFEST}`;
+  assert.throws(() => checkStatementBinding(nearMiss, { job: f.job }), /provenance_builder_mismatch/);
 });
 
 test('DSSE: signed with the result key, verifies with its public key; one changed byte fails', () => {

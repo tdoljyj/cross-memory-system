@@ -4,7 +4,7 @@
 // This is an ADDITIONAL, derived document. The signed-result envelope (proof-v2.mjs), the receipts, the journal and every
 // verifier stay exactly as they are; nothing reads this file to decide anything in the pipeline.
 //   subject            the tested commit S (gitCommit) and, when the observation names it, its tree (gitTree)
-//   builder.id         urn:clued:independent-ci:node:<runtimeIdentity>:source:<sourceManifestSha256>
+//   builder.id         urn:whimwren:independent-ci:node:<runtimeIdentity>:source:<sourceManifestSha256> (legacy urn:clued:… statements stay readable)
 //   buildDefinition    what was asked (job identity, head/base/test commits) and what the Source pinned (manifest, image, profile)
 //   runDetails         when it ran, and byproducts bound by hash to the signed result, the observation, the logs and the cleanup
 import { canonical, digest } from '../proof.mjs';
@@ -23,7 +23,7 @@ const plain = v => v !== null && typeof v === 'object' && Object.getPrototypeOf(
 export const repoUri = repo => `git+https://github.com/${repo}`;
 export const builderId = (runtimeIdentity, sourceManifestSha256) => {
   if (typeof runtimeIdentity !== 'string' || runtimeIdentity.length === 0 || runtimeIdentity.length > 200 || /[\x00-\x1f]/.test(runtimeIdentity) || !SHA256.test(sourceManifestSha256 ?? '')) fail('provenance_builder_invalid');
-  return `urn:clued:independent-ci:node:${encodeURIComponent(runtimeIdentity)}:source:${sourceManifestSha256}`;
+  return `urn:whimwren:independent-ci:node:${encodeURIComponent(runtimeIdentity)}:source:${sourceManifestSha256}`;
 };
 
 // job: a v2 job (job contract /3). envelope: the signed-result envelope of that job (ENVELOPE_CONTRACT_V2) as the Linux
@@ -79,6 +79,9 @@ export function buildStatement({ job, envelope, observation = null }) {
 
 export const statementBytes = statement => Buffer.from(canonical(statement), 'utf8');
 
+// B8-N: the reader accepts the legacy urn:clued: prefix forever; only this pair of namespaces is recognised.
+const isBuilderId = id => typeof id === 'string' && /^urn:(?:whimwren|clued):independent-ci:node:/.test(id);
+
 const isDigestSet = d => plain(d) && Object.keys(d).length > 0 && Object.entries(d).every(([k, v]) => /^[a-zA-Z0-9_-]+$/.test(k) && typeof v === 'string' && /^[a-f0-9]+$/.test(v));
 const isDescriptor = d => plain(d) && (typeof d.uri === 'string' || isDigestSet(d.digest) || typeof d.content === 'string')
   && (d.digest === undefined || isDigestSet(d.digest)) && (d.name === undefined || typeof d.name === 'string') && (d.uri === undefined || typeof d.uri === 'string')
@@ -122,13 +125,14 @@ export function checkStatementBinding(st, { job, envelope = null } = {}) {
     if (['jobId:id', 'repo:repo', 'pr:pr', 'role:role', 'attempt:attempt', 'headSha:headSha', 'baseSha:baseSha', 'testSha:testSha'].some(x => { const [a, b] = x.split(':'); return ep[a] !== job[b]; })) fail('provenance_job_mismatch');
     if (!bd.resolvedDependencies?.some(d => d.name === 'source-manifest' && d.digest?.sha256 === job.sourceManifestSha256)) fail('provenance_job_mismatch');
     const id = st.predicate.runDetails.builder.id;
-    if (!id.endsWith(`:source:${job.sourceManifestSha256}`) || !id.startsWith('urn:clued:independent-ci:node:')) fail('provenance_builder_mismatch');
+    if (!id.endsWith(`:source:${job.sourceManifestSha256}`) || !isBuilderId(id)) fail('provenance_builder_mismatch');
   }
   if (envelope) {
     const signed = st.predicate.runDetails.byproducts?.find(b => b.name === 'signed-result');
     if (signed?.digest?.sha256 !== digest(envelope)) fail('provenance_result_mismatch');
     const p = envelope.payload;
-    if (st.predicate.runDetails.builder.id !== builderId(p.runtimeId, job?.sourceManifestSha256 ?? p.subject?.sourceManifestSha256)) fail('provenance_builder_mismatch');
+    const expected = builderId(p.runtimeId, job?.sourceManifestSha256 ?? p.subject?.sourceManifestSha256);
+    if (st.predicate.runDetails.builder.id !== expected && st.predicate.runDetails.builder.id !== expected.replace('urn:whimwren:', 'urn:clued:')) fail('provenance_builder_mismatch');
     const check = st.predicate.runDetails.byproducts.find(b => b.name === 'check-result');
     if (check?.content !== Buffer.from(canonical({ conclusion: p.conclusion, exitCode: p.exitCode })).toString('base64')) fail('provenance_result_mismatch');
   }
