@@ -8,7 +8,10 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = 'tdoljyj/cross-memory-system';
 const MAIN = 'main';
-const STAGING = 'clued-train/staging';
+// Whimwren rename B7-1c-c：合并列车的暂存分支改名，改名前后的两个分支名都认，两套分支的规则与活动合并计数。
+// B8 删旧名时去掉 'clued-train/staging'，只留 'whimwren-train/staging'。
+const STAGINGS = ['clued-train/staging', 'whimwren-train/staging'];
+const STAGING_SET = new Set(STAGINGS);
 const LANDED_CHECK = 'kooyumi-train-landed';
 // Whimwren rename B4: the ruleset pins the train under the old or the new name while both exist.
 const LANDED_CHECKS = [LANDED_CHECK, 'whimwren-train-landed'];
@@ -441,7 +444,13 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
     fail('main 规则集未给必需检查钉住唯一列车 App：' + LANDED_CHECKS.join(' / '), 'train-app-unverified');
   }
   if (await read('/branches/' + MAIN + '/protection', 'getStatus') !== 404) fail('main 存在经典分支保护，无法只用规则集核实必需检查');
-  const stagingRules = await list('/rules/branches/' + encodeURIComponent(STAGING), { id: ruleId });
+  // 新旧两个暂存分支名各读一遍规则，按规则内容去重后合起来核（改名期间两边都可能出现）。
+  const stagingRules = [];
+  for (const staging of STAGINGS) {
+    for (const rule of await list('/rules/branches/' + encodeURIComponent(staging), { id: ruleId })) {
+      if (!stagingRules.some(seen => ruleId(seen) === ruleId(rule))) stagingRules.push(rule);
+    }
+  }
   // 旁路逐条核，不符项收集后一次报全。证明落在推送记录发起者上，暂存规则集多一个 App 旁路只让结果更严。
   const landedRulesets = new Set(mainRules.filter(rule => rule.type === 'required_status_checks' &&
     rule.parameters.required_status_checks.some(check => LANDED_CHECKS.includes(check.context))).map(rule => rule.ruleset_id));
@@ -750,23 +759,29 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
       return login;
     }
     enter('staging');
-    const branchEvidence = rest + pageRoute(activityRoute(STAGING));
     const earliest = Math.min(...[...samples.values()].map(s => s.first ?? s.created));
     stagingSince = beijing(earliest);
-    const stagingRef = 'refs/heads/' + STAGING;
-    const refs = await list('/git/matching-refs/heads/' + STAGING, { id: row => row?.ref });
-    const tip = refs.find(row => row.ref === stagingRef);
-    if (tip && (tip.object?.type !== 'commit' || !commitSha(tip.object?.sha))) fail('读不到暂存分支端点');
-    const staged = await activities(STAGING, earliest);
-    if ((staged.at(-1)?.after ?? ZERO) !== (tip?.object.sha ?? ZERO)) fail('暂存活动缺少最新分支端点');
-    if (staged[0]?.at >= earliest && staged[0].activity_type !== 'branch_creation') fail('暂存分支活动缺少首次推送前的记录');
     const lastLand = [...samples.values()].at(-1).land;
-    const candidates = staged.filter(r => r.at >= earliest && activityOrder(r, lastLand) < 0 && commitSha(r.after));
+    // 新旧两个暂存分支名各读一遍：每个分支的分支端点与活动各自相接，两套记录按时间排序后一起判。
+    const candidates = [];
+    for (const staging of STAGINGS) {
+      const stagingRef = 'refs/heads/' + staging;
+      const refs = await list('/git/matching-refs/heads/' + staging, { id: row => row?.ref });
+      const tip = refs.find(row => row.ref === stagingRef);
+      if (tip && (tip.object?.type !== 'commit' || !commitSha(tip.object?.sha))) fail('读不到暂存分支端点');
+      const staged = await activities(staging, earliest);
+      if ((staged.at(-1)?.after ?? ZERO) !== (tip?.object.sha ?? ZERO)) fail('暂存活动缺少最新分支端点');
+      if (staged[0]?.at >= earliest && staged[0].activity_type !== 'branch_creation') fail('暂存分支活动缺少首次推送前的记录');
+      candidates.push(...staged.filter(r => r.at >= earliest && activityOrder(r, lastLand) < 0 && commitSha(r.after)));
+    }
+    candidates.sort(activityOrder);
     const mainHistory = candidates.length && main[0].at >= candidates[0].at && main[0].activity_type !== 'branch_creation'
       ? await activities(MAIN, candidates[0].at) : main;
     if (mainHistory.at(-1)?.after !== mainRef.object.sha) fail('main 活动缺少最新分支端点');
     const stagedMembers = new Map(), stagedLandings = new Set();
     for (const record of candidates) {
+      // 证据链接指向记录所在的那个暂存分支（新旧两套都可能）。
+      const branchEvidence = rest + pageRoute(activityRoute(record.ref.slice('refs/heads/'.length)));
       const base = mainHistory.findLast(r => activityOrder(r, record) < 0)?.after;
       if (!commitSha(base)) fail('暂存活动缺少当时的 main 基点：#' + record.id);
       const chain = await firstParents(record.after, async id => ['ahead', 'identical'].includes(await ancestry(id, base)), true);
@@ -971,7 +986,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
       if (!requiredWorkflow && !missingChecks && run.run_attempt === 1 && run.event !== 'workflow_dispatch') continue;
       const members = membersByHead.get(run.head_sha);
       const batch = stagedMembers.get(run.head_sha);
-      if (batch && requiredWorkflow && run.event === 'push' && run.head_branch === STAGING) {
+      if (batch && requiredWorkflow && run.event === 'push' && STAGING_SET.has(run.head_branch)) {
         batches.push({ run: run.id, head_sha: run.head_sha, prs: [...batch].map(s => s.pr.number) });
       }
       if (!requiredWorkflow && missingChecks) {
