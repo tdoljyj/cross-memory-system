@@ -509,7 +509,7 @@ async function handleResourceCenterAuthority(request: Request, env: ContinuityEn
     return json({ error: "Method not allowed." }, 405, { allow: "POST" });
   }
   const token = bearerToken(request);
-  if (!token || !/^(?:whimwren|clued)_rcb_[A-Za-z0-9_-]{32,}$/.test(token)) {
+  if (!token || !/^whimwren_rcb_[A-Za-z0-9_-]{32,}$/.test(token)) {
     return json({ error: "Resource Center authority denied." }, 403);
   }
   const body = await parseBody(request);
@@ -554,7 +554,7 @@ async function handleResourceCenterRenewal(request: Request, env: ContinuityEnv)
   validateOrigin(request, env);
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST" });
   const token = bearerToken(request);
-  if (!token || !/^(?:whimwren|clued)_rcr_[a-f0-9]{64}$/.test(token)) return json({ status: "denied" }, 403);
+  if (!token || !/^whimwren_rcr_[a-f0-9]{64}$/.test(token)) return json({ status: "denied" }, 403);
   const body = await parseBody(request);
   if (!contractIs(body.contract, "whimwren.resource-center-renewal/1") ||
     Object.keys(body).some(key => !["contract", "request"].includes(key)) ||
@@ -574,7 +574,7 @@ async function handleResourceCenterWrite(request: Request, env: ContinuityEnv) {
   validateOrigin(request, env);
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST" });
   const token = bearerToken(request);
-  if (!token || !/^(?:whimwren|clued)_rcw_[A-Za-z0-9_-]{32,}$/.test(token)) {
+  if (!token || !/^whimwren_rcw_[A-Za-z0-9_-]{32,}$/.test(token)) {
     return json({ error: "Resource Center writer denied." }, 403);
   }
   const body = await parseBody(request);
@@ -1189,13 +1189,13 @@ async function callP5Mutation(
   input: Record<string, unknown>,
 ) {
   const parameters = { p_token_hash: tokenHash, p_input: input };
-  const attempt = await p5GatewayRpc(env, "clued_p5_attempt_begin", parameters);
+  const attempt = await p5GatewayRpc(env, "whimwren_p5_attempt_begin", parameters);
   if (attempt.status === "replayed") return attempt.canonical_result;
   if (attempt.status !== "open" || typeof attempt.attempt_id !== "string") return attempt;
   const attemptId = attempt.attempt_id;
   let mutation: Record<string, unknown>;
   try {
-    mutation = await p5GatewayRpc(env, "clued_p5_mutate", {
+    mutation = await p5GatewayRpc(env, "whimwren_p5_mutate", {
       ...parameters,
       p_attempt_id: attemptId,
     });
@@ -1204,14 +1204,14 @@ async function callP5Mutation(
     // lost, or the transaction failed at commit. Resolve the server-created
     // Attempt before recording a failure so a successful commit is never
     // overwritten by compensation.
-    const resolution = await p5GatewayRpc(env, "clued_p5_attempt_resolve", {
+    const resolution = await p5GatewayRpc(env, "whimwren_p5_attempt_resolve", {
       ...parameters,
       p_attempt_id: attemptId,
     });
     const canonicalResult = p5ResolvedCanonicalResult(resolution);
     if (canonicalResult) return canonicalResult;
     if (resolution.status !== "open") p5AttemptResolutionFailed(resolution);
-    return await p5GatewayRpc(env, "clued_p5_record_commit_failure", {
+    return await p5GatewayRpc(env, "whimwren_p5_record_commit_failure", {
       ...parameters,
       p_attempt_id: attemptId,
       p_failure_kind: p5FailureKind(error),
@@ -1223,7 +1223,7 @@ async function callP5Mutation(
   // rejected payload. Resolve it explicitly; only an exact terminal Attempt
   // may release its stored canonical result. Open, mismatched, expired, or
   // ambiguous resolutions never trigger compensation on this path.
-  const resolution = await p5GatewayRpc(env, "clued_p5_attempt_resolve", {
+  const resolution = await p5GatewayRpc(env, "whimwren_p5_attempt_resolve", {
     ...parameters,
     p_attempt_id: attemptId,
   });

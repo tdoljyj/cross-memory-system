@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const cloudRoot = path.join(repoRoot, 'apps/clued-cloud');
+const cloudRoot = path.join(repoRoot, 'apps/whimwren-cloud');
 const { values: args } = parseArgs({ options: { out: { type: 'string' }, 'e2e-evidence': { type: 'string' } } });
 if (!args.out) throw new Error('--out <bundle-observation.json> is required');
 

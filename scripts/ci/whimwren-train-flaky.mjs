@@ -7,16 +7,14 @@
 import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { VERIFY_RPC } from './whimwren-work-admission.mjs';
-import { STAGING_REF, WHIMWREN_STAGING_REF, TRAIN_STAGING_WORKFLOW_ALIASES } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
+import { STAGING_REF, TRAIN_STAGING_WORKFLOW_ALIASES } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
 // B4 批三 PR-α（双认）：按运行时新旧两份暂存工作流文件名都查，结果合并（每个运行只在一个文件名下，按 path 过滤掉串门的分页）。
 const STAGING_WORKFLOW_FILES = Object.freeze(Object.values(TRAIN_STAGING_WORKFLOW_ALIASES).flat());
 
 export const FLAKY_ARTIFACT_PREFIX = 'whimwren-flaky-record-';
 export const FLAKY_PENDING_ACTION = 'ci_flaky_pending';
 export const FLAKY_RECORD_ACTION = 'ci_flaky_record';
-// B7-2：节点暂存分支新旧两条都查（新名在前），每条一个运行列表，按 run.id 去重。
-// B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
-const STAGING_BRANCHES = Object.freeze([WHIMWREN_STAGING_REF, STAGING_REF].map(ref => ref.replace(/^heads\//, '')));
+const STAGING_BRANCHES = Object.freeze([STAGING_REF.replace(/^heads\//, '')]);
 const API = 'https://api.github.com';
 const SHA = /^[0-9a-f]{40}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;

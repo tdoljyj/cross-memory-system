@@ -62,14 +62,9 @@ function v2World() {
       if (body.query.includes('query TrainRefs')) return json({ data: { repository: { id: 'R_fixture',
         main: { target: { oid: refs.get(L.MAIN_REF) } },
         generation: { target: { oid: refs.get(L.GENERATION_REF) } },
-        // B7-2：readTrainRefs 也读旧名代次引用（不在时 GitHub 回 null）。
-        generationLegacy: refs.has(L.LEGACY_GENERATION_REF) ? { target: { oid: refs.get(L.LEGACY_GENERATION_REF) } } : null,
         staging: { target: { oid: refs.get(L.STAGING_REF) } },
         // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：readTrainRefs 多读这一条；引用不存在时 GitHub 回 null。
         stagingHosted: refs.has(L.STAGING_HOSTED_REF) ? { target: { oid: refs.get(L.STAGING_HOSTED_REF) } } : null,
-        // Whimwren 改名 B7-1d：readTrainRefs 再多读新名两条。
-        stagingWhimwren: refs.has(L.WHIMWREN_STAGING_REF) ? { target: { oid: refs.get(L.WHIMWREN_STAGING_REF) } } : null,
-        stagingHostedWhimwren: refs.has(L.WHIMWREN_STAGING_HOSTED_REF) ? { target: { oid: refs.get(L.WHIMWREN_STAGING_HOSTED_REF) } } : null,
       } } });
       const { input } = body.variables;
       assert.equal(input.repositoryId, 'R_fixture');
@@ -1326,11 +1321,11 @@ test('landing port: a contents-write token of exactly this repository; main only
   assert.deepEqual(mint[2], { repository_ids: [11], permissions: { contents: 'write', workflows: 'write' } });
   assert.deepEqual(calls.at(-1), ['PATCH', `/repos/${REPO}/git/refs/heads/main`, { sha: S1, force: false }]);
   await port.pointRef(L.STAGING_REF, S2);
-  assert.deepEqual(calls.at(-1), ['PATCH', `/repos/${REPO}/git/refs/heads/clued-train/staging`, { sha: S2, force: true }]);
+  assert.deepEqual(calls.at(-1), ['PATCH', `/repos/${REPO}/git/refs/heads/whimwren-train/staging`, { sha: S2, force: true }]);
   await port.mergeIntoTmp(H1, 'm');
   assert.deepEqual(calls.at(-1), ['POST', `/repos/${REPO}/merges`, { base: 'whimwren-train/staging.tmp', head: H1, commit_message: 'm' }]);
   const n = calls.length;
-  for (const ref of ['heads/main', 'heads/other', 'tags/v1', 'heads/clued-train/x']) await assert.rejects(port.pointRef(ref, S1), /LANDING_REF_REFUSED/);
+  for (const ref of ['heads/main', 'heads/other', 'tags/v1', 'heads/whimwren-train/x']) await assert.rejects(port.pointRef(ref, S1), /LANDING_REF_REFUSED/);
   await assert.rejects(port.fastForwardMain('nope'), /LANDING_REF_REFUSED/);
   assert.equal(calls.length, n, 'refused before anything was sent');
   // a token with more (or other) permissions, or another repository, is never used

@@ -21,7 +21,7 @@ export function createLocalGatewayToken({ apiUrl, jwtSecret }, { now = Math.floo
     throw new Error('local gateway JWT requires a lifetime of 1..3600 seconds');
   }
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  const payload = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ role: 'clued_worker_gateway', iat: now, exp: now + ttlSeconds })}`;
+  const payload = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ role: 'whimwren_worker_gateway', iat: now, exp: now + ttlSeconds })}`;
   return `${payload}.${createHmac('sha256', jwtSecret).update(payload).digest('base64url')}`;
 }
 
@@ -33,10 +33,10 @@ export function assertLocalGatewayConfig({ gatewayOrigin, gatewayToken }, now = 
     const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
     const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
     if (parts.length !== 3 || !/^[A-Za-z0-9_-]{43}$/.test(parts[2]) || header.alg !== 'HS256'
-      || claims.role !== 'clued_worker_gateway' || !Number.isSafeInteger(claims.iat)
+      || claims.role !== 'whimwren_worker_gateway' || !Number.isSafeInteger(claims.iat)
       || !Number.isSafeInteger(claims.exp) || claims.iat > now || claims.exp <= now
       || claims.exp - claims.iat < 1 || claims.exp - claims.iat > 3600) throw new Error();
-  } catch { throw new Error('local Worker requires a short-lived clued_worker_gateway JWT'); }
+  } catch { throw new Error('local Worker requires a short-lived whimwren_worker_gateway JWT'); }
 }
 
 export function localGatewayChildEnv(source = process.env, extra = {}) {

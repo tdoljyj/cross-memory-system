@@ -50,7 +50,6 @@ export const BACKUP_IMAGES = Object.freeze([`postgres@${DIGEST}`, `public.ecr.aw
 export const PULL_ATTEMPTS = 3;
 const LOCK_SECONDS = 300;
 const SOCKET = 'unix:///var/run/docker.sock';
-// Whimwren 改名 B5-T1 过渡：配置在本检出里实际存在的云端应用目录下（apps/whimwren-cloud 优先，否则 apps/clued-cloud）。
 const configAt = (root) => cloudAppPath(root, 'supabase', 'config.toml');
 const FRESH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'whimwren-g4-fresh-start.mjs');
 

@@ -3,7 +3,7 @@ name: whimwren-train-hosted
 # The train tick (PLAN-cicd-endstate-v3-20261130 §1.2, §2.2 己′＋乙′): the merge train's only executor, one tick on a GitHub-hosted
 # machine, acting as the executor App (the hosted admission App). scripts/ci/whimwren-train-hosted.mjs runs the train's batch, compose
 # and landing code (work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2): it forms or takes the batch,
-# composes S, pushes clued-train/staging, reads S's required checks, lands main or bisects, and exits. It never waits for the checks:
+# composes S, pushes whimwren-train/staging, reads S's required checks, lands main or bisects, and exits. It never waits for the checks:
 # the next event runs the next tick. No node is on its path: it runs whether or not any node is on duty.
 # Triggers: the hosted admission finished (a member may have joined the queue), the boarding gate's light checks finished
 # (whimwren-boarding), the required tests finished on S, a required check

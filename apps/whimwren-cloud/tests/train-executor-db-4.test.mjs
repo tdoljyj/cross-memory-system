@@ -259,9 +259,9 @@ test('Q5：迁移重入：同一库再执行一次 20261204120000，两个函数
 // 68ca9952 托管兜底 7（PLAN-train-hosted-fallback-20261205 §3.2 第 7 条）；TRAIN_HOSTED_REFUSED 的两点钉子
 // （PLAN-train-node-offline-park-20261205 §2.6、§3.2 第 3 条：不看 stagingRef；有 sent/unknown 恢复记录时也收）。
 // 暂存引用一批定一次：staging_prepare 可选带 stagingRef（只收两条完整引用名），记进 staging_intent；运行登记按它校验。
-const HOSTED_STAGING_REF = 'refs/heads/clued-train/staging-hosted';
+const HOSTED_STAGING_REF = 'refs/heads/whimwren-train/staging-hosted';
 
-const NODE_STAGING_REF = 'refs/heads/clued-train/staging';
+const NODE_STAGING_REF = 'refs/heads/whimwren-train/staging';
 
 const caught = promise => promise.catch(error => ({ thrown: error.message }));
 
@@ -290,7 +290,7 @@ async function stageRouted(d, hx, item, { stagingRef = null, refusedRef = null }
   const acquired = await d.command(hx, 'batch_acquire', { batchId: batch.batchId });
   const run = ref => ({ testSha, platform: 'linux', policyVersion: batch.policyVersion, runId: 8000 + item.pr, checkName: 'fixture-linux',
     checkRunId: 18000 + item.pr, appId: 15368, actorId: 501, attempt: 1, event: 'push', ref,
-    workflow: '.github/workflows/clued-required-tests.yml' });
+    workflow: '.github/workflows/whimwren-required-tests.yml' });
   return { batchId: batch.batchId, baseSha, testSha, handle: batchOf(acquired), prepared, refused, run };
 }
 
@@ -312,7 +312,7 @@ test('托管兜底 7b：托管批的运行登记只收 staging-hosted 引用，s
   const staged = await stageRouted(d, hx, await claimed(d, 1902), { stagingRef: HOSTED_STAGING_REF });
   const wrong = await caught(d.command(hx, 'required_run_register', { ...staged.handle, run: staged.run(NODE_STAGING_REF) }));
   assert.equal(wrong.status, 'rejected', '托管批收了 staging 引用的运行：' + JSON.stringify(wrong));
-  // 修前红：服务端只认 refs/heads/clued-train/staging（且修前这一批连 staging_prepare 都过不去）。
+  // 修前红：服务端只认 refs/heads/whimwren-train/staging（且修前这一批连 staging_prepare 都过不去）。
   const right = await d.command(hx, 'required_run_register', { ...staged.handle, run: staged.run(HOSTED_STAGING_REF) });
   assert.equal(right.status, 'committed', JSON.stringify(right));
 });

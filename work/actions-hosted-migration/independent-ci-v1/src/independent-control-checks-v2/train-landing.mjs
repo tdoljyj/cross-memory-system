@@ -36,32 +36,18 @@ export const STAGE_TRAIN_LANDING_FILE = 'train-landing.json';
 export const TRAIN_LANDING_STAGES = Object.freeze([8, 10]);
 // The train's own refs (ADR 0018 §2 L1): main only ever fast-forward; these two may be moved by force (CI trigger, cumulative merge).
 export const MAIN_REF = 'heads/main';
-// B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删（下面四个 clued-train/ 常量只剩读侧和旧意图在用；写侧见 WHIMWREN_*）
-export const STAGING_REF = 'heads/clued-train/staging';
+export const STAGING_REF = 'heads/whimwren-train/staging';
 // 托管兜底（PLAN-train-hosted-fallback-20261205 2.2）：私有且没有合格节点 runner 时这一批的 S 推这一条；一批定一次，记在暂存意图的 stagingRef。
-export const STAGING_HOSTED_REF = 'heads/clued-train/staging-hosted';
-export const STAGING_TMP_REF = 'heads/clued-train/staging.tmp';
-export const STAGING_TMP_BRANCH = 'clued-train/staging.tmp';
-// B7-2（列车分支前缀改 whimwren-train/）：代次引用写新名；旧名只在它还存在时接着用（端口 readTrainRefs 先新后旧，
-// 两条都不在时在新名下建）。链还在旧名上时，推下一批暂存的那次原子更新建新名、删旧名（端口 stageIntent）。
+export const STAGING_HOSTED_REF = 'heads/whimwren-train/staging-hosted';
+export const STAGING_TMP_REF = 'heads/whimwren-train/staging.tmp';
+export const STAGING_TMP_BRANCH = 'whimwren-train/staging.tmp';
 export const GENERATION_REF = 'heads/whimwren-train/generation';
-// B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
-export const LEGACY_GENERATION_REF = 'heads/clued-train/generation';
-// 每批的临时引用（组批累积合并，协议 2）写在新前缀下；旧前缀下的临时引用只是遗留物，不再被读。
+// 每批的临时引用（组批累积合并，协议 2）。
 export const BATCH_TMP_PREFIX = 'heads/whimwren-train/tmp/';
-// Whimwren rename B7-1d (config/whimwren-rename-map.json b4-train-branch): the renamed staging refs. The read side knows
-// both names by explicit enumeration (no prefix match: staging.tmp and other suffixes are never a staging ref). An intent
-// without stagingRef always means the old refs/heads/clued-train/staging, on every path (the DB's coalesce default,
-// 20261205100000:47; train-maintenance.mjs readStagingRuns; the landing port's stageIntent). B7-2 moves the generation fence
-// (GENERATION_REF) and the per-batch tmp refs to whimwren-train/ as well (see above).
-export const WHIMWREN_STAGING_REF = 'heads/whimwren-train/staging';
-export const WHIMWREN_STAGING_HOSTED_REF = 'heads/whimwren-train/staging-hosted';
-export const WHIMWREN_STAGING_TMP_REF = 'heads/whimwren-train/staging.tmp';
-export const WHIMWREN_STAGING_TMP_BRANCH = 'whimwren-train/staging.tmp';
-export const LEGACY_STAGING_FULL_REF = 'refs/heads/clued-train/staging';
-export const STAGING_FULL_REFS = Object.freeze(['heads/clued-train/staging', 'heads/clued-train/staging-hosted',
-  WHIMWREN_STAGING_REF, WHIMWREN_STAGING_HOSTED_REF].map(ref => `refs/${ref}`));
-export const HOSTED_STAGING_FULL_REFS = Object.freeze(['refs/heads/clued-train/staging-hosted', `refs/${WHIMWREN_STAGING_HOSTED_REF}`]);
+// 暂存引用只有这两条，显式枚举（staging.tmp 和别的后缀都不是暂存引用）。意图里没有 stagingRef = 节点那条。
+export const STAGING_FULL_REF = `refs/${STAGING_REF}`;
+export const STAGING_HOSTED_FULL_REF = `refs/${STAGING_HOSTED_REF}`;
+export const STAGING_FULL_REFS = Object.freeze([STAGING_FULL_REF, STAGING_HOSTED_FULL_REF]);
 export const ABSENT_OID = '0'.repeat(40);
 // ADR 0018 §8 item 3: a required check pinned to App 5368905 that no code ever publishes, so nobody without the ruleset bypass can merge
 // on the PR page. requiredCheckFailure knows it (absent is neither a failure nor an unknown provider).
@@ -328,8 +314,7 @@ export const TRAIN_STAGING_WORKFLOWS = Object.freeze({
   linux: '.github/workflows/whimwren-required-tests.yml',
   windows: '.github/workflows/whimwren-required-tests-windows.yml',
 });
-// Whimwren 改名 B4 批三 PR-β（改名已落地）：规范路径翻到新名；登记的 run.workflow 在允许集合内就用观测到的那个，
-// 否则回落到规范路径。允许集合的唯一出处在 github.mjs（TRAIN_STAGING_WORKFLOW_ALIASES），这里转出给下游（flaky、status、maintenance）。
+// 登记的 run.workflow 在允许集合内就用观测到的那个，否则回落到规范路径。允许集合的唯一出处在 github.mjs（TRAIN_STAGING_WORKFLOW_ALIASES），这里转出给下游（flaky、status、maintenance）。
 export { TRAIN_STAGING_WORKFLOW_ALIASES };
 const workflowForRun = (platform, observed) => typeof observed === 'string' && TRAIN_STAGING_WORKFLOW_ALIASES[platform]?.includes(observed)
   ? observed : TRAIN_STAGING_WORKFLOWS[platform];
@@ -375,7 +360,7 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
   if (batch?.requiredRunRecovery?.length) return pendingWith({ inFlight });
 
   const registered = new Map();
-  // 登记的 run.workflow（新旧文件名）另放一张表：不进 registered（runs 摘要的字段形状不变）。
+  // 登记的 run.workflow另放一张表：不进 registered（runs 摘要的字段形状不变）。
   const registeredWorkflows = new Map();
   let missing = false;
   if (required.some(c => c.pin === ACTIONS_APP_ID)) {

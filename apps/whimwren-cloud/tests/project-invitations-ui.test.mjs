@@ -74,7 +74,7 @@ test('acceptance posts exact inspected version and verifies the returned members
   assert.ok(f.requests.every(request=>request.url==='/oauth/projects/api'));
 });
 
-test('B8-V: both the new whimwren_inv_ prefix and the old clued_inv_ prefix are accepted from the fragment and shown after create',async t=>{
+test('B8-V: the whimwren_inv_ prefix is accepted from the fragment and shown after create; the retired clued_inv_ prefix is not',async t=>{
   const fresh='whimwren_inv_'+'b'.repeat(64);
   const f=await ready(t,{hash:'#invite='+fresh},empty,'recipient');
   assert.equal(JSON.parse(f.requests[1].options.body).invite_token,fresh);
@@ -82,7 +82,7 @@ test('B8-V: both the new whimwren_inv_ prefix and the old clued_inv_ prefix are 
   g.respond(1,{invitation_id:invite.invitation_id,version:1,expires_at:expiry,invite_token:fresh});await g.settle();
   g.respond(2,{...ownerList,invitations:[invite]});await g.settle();
   assert.equal(new URL(g.nodes('input').find(node=>node.props.readOnly).props.value).hash,'#invite='+fresh);
-  const bad=fixture({hash:'#invite=other_inv_'+'c'.repeat(64)});t.after(()=>bad.unmount());
+  const bad=fixture({hash:'#invite=clued_inv_'+'c'.repeat(64)});t.after(()=>bad.unmount());
   bad.emit('INITIAL_SESSION',session('recipient'));bad.runTimers();bad.respond(0,empty);await bad.settle();
   assert.equal(bad.requests.length,1);
 });

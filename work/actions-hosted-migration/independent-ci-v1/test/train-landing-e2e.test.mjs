@@ -1,7 +1,7 @@
 // bors-style landing, end to end (resident ADR 0018): the real Source v2 stage 10 (runTrain), sweep store and green ledger and the
 // real stage-8 control publisher, over an offline GitHub that models commits, refs, GitHub's test merges, the cumulative merges of
 // POST /merges, fast-forward-only PATCH of main, PRs marked merged once main contains their head, and the GitHub Actions required
-// check ci-suites on clued-train/staging; and an offline Native merge queue (one slot holder, the queue behind it, adopt and touch
+// check ci-suites on whimwren-train/staging; and an offline Native merge queue (one slot holder, the queue behind it, adopt and touch
 // failed). The executor between stage 10 and stage 8 is a short loop here (stages 1-7 pass).
 //   1. three PRs queued -> one batch -> main fast-forwarded to S -> all three marked merged and adopted;
 //   2. the middle PR breaks the combination -> bisection -> the other two land, the middle one is reported failed;
@@ -100,7 +100,7 @@ async function world(t, { prs, bad = () => false, sharedClaim = false, rules = '
   for (let i = 1; i <= behind; i++) tip = commit(h(`M${i}`), [tip], Array.from({ length: i }, (_, k) => `m${k + 1}`));
   W.refs.set('heads/main', tip); W.T0 = T0;
   // GitHub Actions: the four required checks of the main ruleset, by their own names (and in the S7 fixture the scaffold's six hosted-*, as the
-  // scaffold workflow ran them on pull requests and on pushes to clued-train/staging on 11-22)
+  // scaffold workflow ran them on pull requests and on pushes to whimwren-train/staging on 11-22)
   const actions = sha => {
     for (const name of [...FOUR, ...SCANS.filter(n => !appScans.includes(n)), ...(hosted ? HOSTED : [])]) {
       const id = W.nextCheck++;
@@ -781,7 +781,7 @@ const S10_TODAY_MISSING = TODAY_MISSING;
 
 test('three ways, today (no independent ruleset, no whimwren-train-landed, the App cannot bypass main): 块 C — no github-merge route, a push-capable package parks naming what push lacks', async t => {
   const { e, b, T } = await opened(t, [910], { rules: 'today' });
-  // stage 10 still built the candidate merge commit S and pointed clued-train/staging at it: the four checks ran on S by their own names
+  // stage 10 still built the candidate merge commit S and pointed whimwren-train/staging at it: the four checks ran on S by their own names
   assert.equal(e.W.refs.get('heads/whimwren-train/staging'), b.testSha, 'the rehearsal S is on the staging ref');
   const p = await stage8(t, e, b, { trainLanding: PUSH1 });
   assert.deepEqual([p.status, p.reason, p.missing, p.sideEffects], ['BLOCKED', 'TRAIN_LANDING_RULES_MISSING', TODAY_MISSING, 0], JSON.stringify(p));
@@ -925,8 +925,8 @@ test('应修 1 (T3): the switch to C at every point of the front\'s way -> no pe
     const start = e.now, log = await untilLanded(t, e);
     await landed(t, e, slotCalls, start, log);
   });
-  // failS: the rehearsal S could not be built (clued-train/staging cannot be pointed), so the batch opens on GitHub's test merge, not on
-  // clued-train/staging, with no landing-batch record (rehearsalOnly). park: the batch opens while the rules read back as park (the same
+  // failS: the rehearsal S could not be built (whimwren-train/staging cannot be pointed), so the batch opens on GitHub's test merge, not on
+  // whimwren-train/staging, with no landing-batch record (rehearsalOnly). park: the batch opens while the rules read back as park (the same
   // swallowed composition, Fable 11-21 open points §1's second source).
   const openedThenSwitched = async (t, { failS, park = false, rounds = 30 }) => {
     const e = await world(t, { prs: [910], rules: park ? 'push' : 'today' });
@@ -940,7 +940,7 @@ test('应修 1 (T3): the switch to C at every point of the front\'s way -> no pe
     const b = r.facts.openFrontBatch;
     if (failS) {
       assert.equal(b.testSha, e.W.merge(e.main(), e.head(910)), 'GitHub\'s test merge');
-      assert.notEqual(e.W.refs.get('heads/whimwren-train/staging'), b.testSha, 'S is not on clued-train/staging');
+      assert.notEqual(e.W.refs.get('heads/whimwren-train/staging'), b.testSha, 'S is not on whimwren-train/staging');
       assert.equal(await e.store.landingBatchByTest(b.testSha), null, 'no landing-batch record');
       e.port.pointRef = pointRef;
     }
@@ -948,11 +948,11 @@ test('应修 1 (T3): the switch to C at every point of the front\'s way -> no pe
     const start = e.now;
     let log = [];
     if (failS) {
-      // Fable 11-21 open points §1: route push, the running front batch's S not on clued-train/staging -> stage 10 attaches it this round
+      // Fable 11-21 open points §1: route push, the running front batch's S not on whimwren-train/staging -> stage 10 attaches it this round
       const s10 = await stage10(e);
       assert.equal(s10.facts.landing?.route, 'push');
       assert.equal(s10.facts.decision, 'TRAIN_FRONT_BATCH_RUNNING', JSON.stringify(s10.facts));
-      assert.equal(e.W.refs.get('heads/whimwren-train/staging'), b.testSha, 'the next stage 10 points clued-train/staging at S');
+      assert.equal(e.W.refs.get('heads/whimwren-train/staging'), b.testSha, 'the next stage 10 points whimwren-train/staging at S');
       const rec = await e.store.landingBatchByTest(b.testSha);
       assert.deepEqual(rec && [rec.frontPr, rec.frontHeadSha, rec.baseSha, rec.testTree, rec.attempt, rec.members.map(m => m.pr)],
         [910, b.headSha, b.baseSha, b.testTree, b.attempt, [910]], 'a landing-batch record of the front alone');
@@ -965,10 +965,10 @@ test('应修 1 (T3): the switch to C at every point of the front\'s way -> no pe
       assert.ok(e.now - start < REQUIRED_CHECKS_MAX_WAIT_MS, `landed ${Math.round((e.now - start) / MIN)} minutes after the switch, under 60`);
     }
   };
-  await t.test('after stage 10 opened on today\'s rules (S on clued-train/staging), before stage 8', t => openedThenSwitched(t, { failS: false }));
+  await t.test('after stage 10 opened on today\'s rules (S on whimwren-train/staging), before stage 8', t => openedThenSwitched(t, { failS: false }));
   // Review optional 6, ruled by Fable 11-21 open points §1: the rehearsal S could not be built, so the batch's S is GitHub's test merge, not
-  // on clued-train/staging. Before the fix it never got its Actions checks once C was saved: stage 8 parked it on CHECKS_PENDING while stage
-  // 10 read it as running up to the hard cap (about 220 minutes, then a turn_short yield). Now stage 10 attaches it to clued-train/staging.
+  // on whimwren-train/staging. Before the fix it never got its Actions checks once C was saved: stage 8 parked it on CHECKS_PENDING while stage
+  // 10 read it as running up to the hard cap (about 220 minutes, then a turn_short yield). Now stage 10 attaches it to whimwren-train/staging.
   await t.test('after stage 10 opened on today\'s rules with S = GitHub\'s test merge (the rehearsal S could not be built), before stage 8',
     t => openedThenSwitched(t, { failS: true }));
   await t.test('park source: opened while the rules read park with S = GitHub\'s test merge, then the rules completed to push',
@@ -1593,7 +1593,7 @@ test('S7 (stay green): green hosted-* on same-tree H cannot replace missing, pen
 
 // ---- bc982192 parked-front, redone on frontFailed (D:/w/tmp/FABLE-parked-front-vs-frontfailed-20261123.md §1 items 1, 5; §3) ----
 // T1: stage 10's "this head's front batch is still running" is one fact (§1 item 1). A batch of two members is opened and nothing reports
-// it ended: every later round says TRAIN_FRONT_BATCH_RUNNING and clued-train/staging stays at S1. Before the fix the guard compared the
+// it ended: every later round says TRAIN_FRONT_BATCH_RUNNING and whimwren-train/staging stays at S1. Before the fix the guard compared the
 // running S with GitHub's test merge of the front alone, which a batch of two never equals: every round opened a new S.
 test('parked-front T1: a running front batch of two members is not opened again (one OPEN_FRONT_BATCH in 8 rounds, staging stays at S1)', async t => {
   const e = await world(t, { prs: [910, 911] });

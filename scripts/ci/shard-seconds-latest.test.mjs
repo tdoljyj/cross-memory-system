@@ -42,10 +42,8 @@ const ask = (fetchImpl, baseTable) => latestShardSeconds({
 });
 
 const runsOf = (branch) => `/actions/workflows/whimwren-required-tests.yml/runs?branch=${branch}&event=push&status=success&per_page=10`;
-const RUNS = runsOf('clued-train/staging');
+const RUNS = runsOf('whimwren-train/staging');
 // B7-1b rename window: the module reads the newest all-green run of both the old and the new staging branch.
-const NEW_RUNS = runsOf('whimwren-train/staging');
-const noRuns = () => response({ json: { workflow_runs: [] } });
 
 test('最近一次全绿运行：分片作业有 failure 的那条跳过，取下一条；日志算出的键覆盖仓库表，其余键留下', async () => {
   const routes = [
@@ -53,7 +51,6 @@ test('最近一次全绿运行：分片作业有 failure 的那条跳过，取�
       { id: 200, created_at: '2026-12-02T10:00:00Z' },
       { id: 100, created_at: '2026-12-01T10:00:00Z' },
     ] } })],
-    [NEW_RUNS, noRuns()],
     ['/actions/runs/200/jobs', response({ json: { jobs: [
       { id: 31, name: 'migration-verify-shard-1-of-4', conclusion: 'success' },
       { id: 32, name: 'migration-verify-shard-2-of-4', conclusion: 'failure' },
@@ -80,12 +77,11 @@ test('最近一次全绿运行：分片作业有 failure 的那条跳过，取�
 });
 
 // B7-1b rename window: the runs list is read from both staging branch names, explicitly enumerated (the old
-// clued-train/staging and the new whimwren-train/staging). A run of another suffix (staging.tmp) is neither asked for nor taken.
-test('改名窗口：新旧暂存分支的运行都读并合并；别的后缀（staging.tmp）不问也不取', async () => {
+// whimwren-train/staging and the new whimwren-train/staging). A run of another suffix (staging.tmp) is neither asked for nor taken.
+test('只读暂存分支的运行；别的后缀（staging.tmp）不问也不取', async () => {
   const decoy = runsOf('whimwren-train/staging.tmp');
   const routes = [
-    [RUNS, response({ json: { workflow_runs: [{ id: 100, created_at: '2026-12-01T10:00:00Z', head_branch: 'clued-train/staging' }] } })],
-    [NEW_RUNS, response({ json: { workflow_runs: [
+    [RUNS, response({ json: { workflow_runs: [
       { id: 200, created_at: '2026-12-02T10:00:00Z', head_branch: 'whimwren-train/staging' },
       { id: 300, created_at: '2026-12-03T10:00:00Z', head_branch: 'whimwren-train/staging.tmp' },
     ] } })],
@@ -96,11 +92,11 @@ test('改名窗口：新旧暂存分支的运行都读并合并；别的后缀�
   const { fetchImpl, calls } = fetchOf(routes);
   const { table, reason } = await ask(fetchImpl, { 'scripts/ci/kept.test.mjs': 30 });
   assert.ok(table, reason);
-  assert.match(reason, /200/, 'taken run 200 on the new branch');
+  assert.match(reason, /200/, 'taken run 200');
   assert.equal(table['apps/whimwren-cloud/tests/a.test.mjs'], 30);
   assert.equal(table['scripts/ci/kept.test.mjs'], 30);
   assert.deepEqual(calls.filter((url) => url.includes('/runs?')).map((url) => new URL(url).searchParams.get('branch')),
-    ['clued-train/staging', 'whimwren-train/staging'], 'only the two enumerated branches are asked for');
+    ['whimwren-train/staging'], 'only the staging branch is asked for');
   assert.ok(!calls.some((url) => url.includes('staging.tmp')), 'no .tmp request');
   assert.ok(!calls.some((url) => url.includes('/actions/runs/300/')), 'a .tmp run is never read');
 });
@@ -139,20 +135,19 @@ test('失败只是不做：fetch 抛错、HTTP 500、没有运行、日志里没
     ]],
   ];
   for (const [name, routes] of cases) {
-    const { fetchImpl } = fetchOf([...routes, [NEW_RUNS, noRuns()]]);
+    const { fetchImpl } = fetchOf(routes);
     const { table, reason } = await ask(fetchImpl, { 'scripts/ci/kept.test.mjs': 30 });
     assert.equal(table, null, name);
     assert.ok(typeof reason === 'string' && reason.length > 0, `${name}: one line of reason`);
   }
   // A run whose shard jobs are not all green is not taken either: ten of those, and nothing is measured.
   const { fetchImpl } = fetchOf([[RUNS, response({ json: { workflow_runs: [{ id: 100, created_at: '2026-12-01T10:00:00Z' }] } })],
-    [NEW_RUNS, noRuns()],
     ['/actions/runs/100/jobs', response({ json: { jobs: [{ id: 21, name: 'ci-suites-shard-1-of-4', conclusion: 'cancelled' }] } })]]);
   assert.equal((await ask(fetchImpl, {})).table, null);
 });
 
 test('没 token 时不请求、不抛，只返回原因', async () => {
-  const { fetchImpl, calls } = fetchOf([[RUNS, response({ json: { workflow_runs: [] } })], [NEW_RUNS, noRuns()]]);
+  const { fetchImpl, calls } = fetchOf([[RUNS, response({ json: { workflow_runs: [] } })]]);
   const { table, reason } = await latestShardSeconds({ repo: 'whimwren/whimwren', workflow: 'whimwren-required-tests.yml', token: '',
     fetchImpl, baseTable: {}, log });
   assert.equal(table, null);
@@ -165,11 +160,11 @@ test('env 覆盖：WHIMWREN_SHARD_SECONDS_JSON 合格就写成临时表并用它
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const lines = [];
   const logged = (line) => lines.push(line);
-  const good = '{"apps/clued-cloud/tests/a.test.mjs":40,"w/b.test.mjs":7}';
+  const good = '{"apps/whimwren-cloud/tests/a.test.mjs":40,"w/b.test.mjs":7}';
   const file = shardSecondsFileFromEnv({ WHIMWREN_SHARD_SECONDS_JSON: good }, temp, logged);
   assert.notEqual(file, SHARD_SECONDS_PATH, 'the measured table is used');
   assert.ok(file.startsWith(temp), `written under the temporary directory: ${file}`);
-  assert.deepEqual([...readShardSeconds(file).table], [['apps/clued-cloud/tests/a.test.mjs', 40], ['w/b.test.mjs', 7]]);
+  assert.deepEqual([...readShardSeconds(file).table], [['apps/whimwren-cloud/tests/a.test.mjs', 40], ['w/b.test.mjs', 7]]);
   assert.equal(shardSecondsFileFromEnv({ WHIMWREN_SHARD_SECONDS_JSON: 'not json' }, temp, logged), SHARD_SECONDS_PATH);
   assert.match(lines.at(-1), /WHIMWREN_SHARD_SECONDS_JSON 不是 JSON/);
   for (const value of ['{"a":-1}', '{"t/a.test.mjs":3.5}', '{"t/a.test.mjs":"9"}', '{"/t/a.test.mjs":9}', '{"t\\\\a.test.mjs":9}',
@@ -209,7 +204,6 @@ test('仓库表只作合并的底：算完表后 scripts/ci/ci-shard-seconds.jso
   const before = readFileSync(SHARD_SECONDS_PATH, 'utf8');
   const { fetchImpl } = fetchOf([
     [RUNS, response({ json: { workflow_runs: [{ id: 100, created_at: '2026-12-01T10:00:00Z' }] } })],
-    [NEW_RUNS, noRuns()],
     ['/actions/runs/100/jobs', response({ json: { jobs: [{ id: 21, name: 'ci-suites-shard-1-of-4', conclusion: 'success' }] } })],
     ['/actions/jobs/21/logs', response({ body: 'ci-suites: file-seconds {"apps/whimwren-cloud/tests/a.test.mjs":30} metronome null\n' })],
   ]);
@@ -226,7 +220,6 @@ test('命令行：有表写 shard_seconds=<单行 JSON> 并打印 运行/键/摘
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const routes = [
     [RUNS, 200, JSON.stringify({ workflow_runs: [{ id: 100, created_at: '2026-12-01T10:00:00Z' }] })],
-    [NEW_RUNS, 200, JSON.stringify({ workflow_runs: [] })],
     ['/actions/runs/100/jobs', 200, JSON.stringify({ jobs: [{ id: 21, name: 'ci-suites-shard-1-of-4', conclusion: 'success' }] })],
     ['/actions/jobs/21/logs', 200, 'ci-suites: file-seconds {"apps/whimwren-cloud/tests/a.test.mjs":30} metronome null\n'],
   ];

@@ -1,7 +1,7 @@
 // Old Worker secret name -> new name (Task 489152fa B5a-2). One rule, same as the code rename in apps/**:
 // CLUED_X -> WHIMWREN_X; the second-origin family KOOYUMI_* -> WHIMWREN_ALT_* (a plain prefix swap would collide with
 // CLUED_OAUTH_ORIGIN and CLUED_AUTHORIZATION_ISSUER_TOKEN). Names outside both families are not Worker secrets, with
-// one exception kept under its own name: GITHUB_WEBHOOK_SECRET (apps/clued-cloud/worker/github-events-v1.ts reads it
+// one exception kept under its own name: GITHUB_WEBHOOK_SECRET (apps/whimwren-cloud/worker/github-events-v1.ts reads it
 // under that exact name on both the old and the new Worker).
 const EXPLICIT = Object.freeze({
   GITHUB_WEBHOOK_SECRET: 'GITHUB_WEBHOOK_SECRET',

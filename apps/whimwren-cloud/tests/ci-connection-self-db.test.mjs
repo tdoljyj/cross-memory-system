@@ -184,7 +184,7 @@ test('定向测试准入按节点登记签发：完整迁移链和匿名 RPC', a
   const rows = async () => (await f.admin.query(
     'select to_jsonb(r) v from whimwren_private.ci_targeted_admissions_v1 r order by issued_at, admission_id')).rows.map(row => row.v);
   const refused = (answer, reasons) => assert.deepEqual(answer,
-    { status: 'refused', contract: 'clued.ci.targeted-admission/1', reasons });
+    { status: 'refused', contract: 'whimwren.ci.targeted-admission/1', reasons });
 
   const first = await node('第一台节点');
 
@@ -193,9 +193,9 @@ test('定向测试准入按节点登记签发：完整迁移链和匿名 RPC', a
     assert.deepEqual(Object.keys(answer).sort(), ['admission_id', 'contract', 'external_id', 'head_sha', 'issued_at', 'node_id',
       'ref', 'repository', 'repository_id', 'status']);
     assert.match(answer.admission_id, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
-    assert.deepEqual({ ...answer, admission_id: null, issued_at: null }, { status: 'issued', contract: 'clued.ci.targeted-admission/1',
+    assert.deepEqual({ ...answer, admission_id: null, issued_at: null }, { status: 'issued', contract: 'whimwren.ci.targeted-admission/1',
       admission_id: null, external_id: 'independent-ci:targeted-admission:v1:' + answer.admission_id, node_id: first.id,
-      repository, repository_id: repositoryId, head_sha: head('first'), ref: 'refs/heads/clued-test/' + head('first'), issued_at: null });
+      repository, repository_id: repositoryId, head_sha: head('first'), ref: 'refs/heads/whimwren-test/' + head('first'), issued_at: null });
     const recorded = await rows();
     assert.equal(recorded.length, 1);
     assert.deepEqual({ admission: recorded[0].admission_id, node: recorded[0].node_id, binding: recorded[0].binding_id,
@@ -341,7 +341,7 @@ test('被轮换替换的节点 CI 连接：宽限到点清扫后经节点续期�
   // 直调数据库续期函数（节点签名由 Worker 验，这里不经 Worker）。next 为 null 是探询，否则是带新令牌的续期。
   const send = async (n, next = null) => (await f.gateway.query(`select public.whimwren_ci_connection_renew_v1(
       $1::jsonb || jsonb_build_object('issued_at', to_char(statement_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
-    ) v`, [{ contract: 'clued.ci-connection-renew/1', kind: 'ci', project_id: f.project, node_id: n.id,
+    ) v`, [{ contract: 'whimwren.ci-connection-renew/1', kind: 'ci', project_id: f.project, node_id: n.id,
     identity_fingerprint: n.identity_fingerprint, old_binding_id: n.binding.binding_id, old_token_hash: digest(n.binding.token),
     generation: 1, new_token_hash: next === null ? null : digest(next) }])).rows[0].v;
   // 修后连接页的轮换拒绝节点连接，这里按签发迁移写的同三处造出"已被轮换"：退役行、截短授权、headless_replaced 审计。

@@ -3,7 +3,7 @@
 // whimwren-cloud-tests pack every unit at weight 1 and the batch waits for the one shard that got the slow files (12-02 #1468:
 // 15.4 minutes against 4.4, 4.7 and 10.2). Each shard job already prints what its units took (`<id>: file-seconds {...}` per
 // file, `<id>: whole-seconds {...}` for a command), and writeShardSeconds turns those lines into a table of medians. This
-// script finds the newest push run of the workflow on clued-train/staging whose shard jobs all passed, reads their logs and
+// script finds the newest push run of the workflow on whimwren-train/staging whose shard jobs all passed, reads their logs and
 // hands the table to the --run-selected entry (the place job of block G2 passes it as WHIMWREN_SHARD_SECONDS_JSON), merged over
 // the checked-in table so a key this run did not measure keeps its value.
 // An aid that fails only does nothing (FABLE-hosted-win-shard-balance §1.3): no run, a red shard job, an unreadable log or a
@@ -21,10 +21,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { readShardSeconds, SUITE_APP_DEPENDENCIES, writeShardSeconds } from './ci-required-selection.mjs';
 
-export const SHARD_SECONDS_BRANCH = 'clued-train/staging';
-// Rename window (B7-1b): the old clued-train/staging and the new whimwren-train/staging are both read, by explicit
-// enumeration (no prefix match, so staging.tmp and other suffixes are never asked for nor taken).
-export const SHARD_SECONDS_BRANCHES = Object.freeze([SHARD_SECONDS_BRANCH, 'whimwren-train/staging']);
+export const SHARD_SECONDS_BRANCH = 'whimwren-train/staging';
+export const SHARD_SECONDS_BRANCHES = Object.freeze([SHARD_SECONDS_BRANCH]);
 export const INSTALL_STEP = 'Install the application dependencies the selected suites need';
 
 // The application this job's install step installed, or null: ci-deps.mjs logs `ci-deps: installed <absolute app dir> offline`

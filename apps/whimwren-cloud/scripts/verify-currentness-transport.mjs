@@ -52,7 +52,7 @@ function command(bin, args) {
 }
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 // Whimwren rename: the new name first, the old one while callers still set it.
-const attestationDatabaseUrl = () => process.env.WHIMWREN_ATTESTATION_DATABASE_URL || process.env.CLUED_ATTESTATION_DATABASE_URL;
+const attestationDatabaseUrl = () => process.env.WHIMWREN_ATTESTATION_DATABASE_URL;
 
 if (process.argv.includes('--help')) {
   process.stdout.write('Usage: node scripts/verify-currentness-transport.mjs --dry-run [--evidence-out PATH] | --production [--evidence-out PATH]\n');

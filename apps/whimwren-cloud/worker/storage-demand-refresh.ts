@@ -5,7 +5,7 @@ import { contractIs } from "./contract-id";
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const proof = /^(?:whimwren|clued)_srp_[0-9a-f]{64}$/;
+const proof = /^whimwren_srp_[0-9a-f]{64}$/;
 const unavailable = () => new Error("storage_demand_refresh_unavailable");
 
 export type StorageDemandResult = {

@@ -26,23 +26,14 @@ test('M6: a path outside printable ASCII is refused by the package builder (boot
   }
 });
 
-// B5 (the app's move): a tree file under the cloud app (the renewal contract) is taken from the directory the commit has, the new one
-// first; a commit with neither is refused with the old path, as before.
-test('B5: selectTree takes the cloud app file from apps/whimwren-cloud or apps/clued-cloud, whichever the commit has', async () => {
+test('selectTree takes the renewal contract from the cloud app, and a commit without it is refused by name', async () => {
   const closure = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.source-closure/2', paths: [] }));
   const read = async paths => new Map(paths.map(p => [p, p === CLOSURE ? closure : Buffer.alloc(0)]));
-  const app = TREE_FILES.filter(p => p.startsWith('apps/clued-cloud/'));
-  assert.deepEqual(app, ['apps/clued-cloud/worker/ci-connection-renew.contract.json']);
-  const moved = p => p.replace(/^apps\/clued-cloud\//, 'apps/whimwren-cloud/');
+  const file = 'apps/whimwren-cloud/worker/ci-connection-renew.contract.json';
+  assert.deepEqual(TREE_FILES.filter(p => p.startsWith('apps/')), [file]);
   const listingOf = files => new Map(files.map(p => [p, { mode: '100644', oid: null }]));
-  const old = await selectTree(listingOf(TREE_FILES), read);
-  assert.ok(old.includes(app[0]));
-  const renamed = await selectTree(listingOf(TREE_FILES.map(moved)), read);
-  assert.deepEqual(renamed, old.map(moved).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))));
-  const both = await selectTree(listingOf([...TREE_FILES, moved(app[0])]), read);
-  assert.ok(both.includes(moved(app[0])) && !both.includes(app[0]), 'with both, the new directory');
-  await assert.rejects(selectTree(listingOf(TREE_FILES.filter(p => !app.includes(p))), read),
-    e => e.code === 'UNIVERSAL_TREE_FILE_MISSING' && e.detail === app[0]);
+  assert.ok((await selectTree(listingOf(TREE_FILES), read)).includes(file));
+  await assert.rejects(selectTree(listingOf(TREE_FILES.filter(p => p !== file)), read), e => e.code === 'UNIVERSAL_TREE_FILE_MISSING' && e.detail === file);
 });
 
 test('M6: the README names one entry for a node, bootstrap.ps1; prepare is what it runs, never an Owner command', () => {

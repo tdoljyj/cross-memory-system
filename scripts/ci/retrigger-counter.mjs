@@ -8,9 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = 'tdoljyj/cross-memory-system';
 const MAIN = 'main';
-// Whimwren rename B7-1c-c：合并列车的暂存分支改名，改名前后的两个分支名都认，两套分支的规则与活动合并计数。
-// B8 删旧名时去掉 'clued-train/staging'，只留 'whimwren-train/staging'。
-const STAGINGS = ['clued-train/staging', 'whimwren-train/staging'];
+const STAGINGS = ['whimwren-train/staging'];
 const STAGING_SET = new Set(STAGINGS);
 // Whimwren rename B7 step 3: the ruleset pins the train under the new name only.
 const LANDED_CHECKS = ['whimwren-train-landed'];

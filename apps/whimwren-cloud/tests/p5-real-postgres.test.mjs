@@ -381,16 +381,16 @@ async function loadWorkerContinuity(bundleDir) {
 }
 
 // The keys below, and the RPC names the assertions read from the gateway calls, are what worker/p5.ts and
-// worker/continuity.ts send: still the clued_p5_* spelling. Direct database and Worker tool calls use the current names.
+// worker/continuity.ts send.
 const GATEWAY_RPC_ARGUMENTS = {
-  clued_p5_session_open: ['p_token_hash', 'p_input'],
-  clued_p5_workspace_switch: ['p_token_hash', 'p_input'],
-  clued_p5_pending_intent: ['p_token_hash', 'p_input'],
-  clued_p5_git_divergence: ['p_token_hash', 'p_input'],
-  clued_p5_attempt_begin: ['p_token_hash', 'p_input'],
-  clued_p5_attempt_resolve: ['p_token_hash', 'p_input', 'p_attempt_id'],
-  clued_p5_mutate: ['p_token_hash', 'p_input', 'p_attempt_id'],
-  clued_p5_record_commit_failure: ['p_token_hash', 'p_input', 'p_attempt_id', 'p_failure_kind'],
+  whimwren_p5_session_open: ['p_token_hash', 'p_input'],
+  whimwren_p5_workspace_switch: ['p_token_hash', 'p_input'],
+  whimwren_p5_pending_intent: ['p_token_hash', 'p_input'],
+  whimwren_p5_git_divergence: ['p_token_hash', 'p_input'],
+  whimwren_p5_attempt_begin: ['p_token_hash', 'p_input'],
+  whimwren_p5_attempt_resolve: ['p_token_hash', 'p_input', 'p_attempt_id'],
+  whimwren_p5_mutate: ['p_token_hash', 'p_input', 'p_attempt_id'],
+  whimwren_p5_record_commit_failure: ['p_token_hash', 'p_input', 'p_attempt_id', 'p_failure_kind'],
 };
 
 function deferred() {
@@ -478,27 +478,27 @@ function postgresGatewayFetch(server, gatewayToken, calls, {
     const client = server.getPgClient();
     await client.connect();
     try {
-      if (rpcName === 'clued_p5_attempt_begin'
+      if (rpcName === 'whimwren_p5_attempt_begin'
           && body.p_input?.target_id === pauseAttemptInsertTarget) {
         await client.query(`select set_config('application_name',$1,false),
           set_config('clued.p5_test_pause_attempt_insert','on',false),
           set_config('clued.p5_test_faults','on',false)`,
         [pauseApplicationName ?? 'p5-attempt-insert-paused']);
       }
-      const mutateOrdinal = rpcName === 'clued_p5_mutate' && concurrentBarrier
+      const mutateOrdinal = rpcName === 'whimwren_p5_mutate' && concurrentBarrier
         ? await concurrentBarrier.beforeMutate(body)
         : null;
-      if (rpcName === 'clued_p5_mutate' && body.p_input?.target_id === commitFailureTarget
+      if (rpcName === 'whimwren_p5_mutate' && body.p_input?.target_id === commitFailureTarget
           && mutateOrdinal && mutateOrdinal > 1) {
         await concurrentBarrier.waitForFailureClosed();
       }
-      if (rpcName === 'clued_p5_mutate' && body.p_input?.target_id === legacyConsumedTarget
+      if (rpcName === 'whimwren_p5_mutate' && body.p_input?.target_id === legacyConsumedTarget
           && mutateOrdinal && mutateOrdinal > 1) {
         await concurrentBarrier.waitForFirstMutationCompleted();
         return Response.json({ status: 'rejected',
           error: { type: 'P5_ATTEMPT_ALREADY_CONSUMED', sqlstate: 'P0001' } });
       }
-      if (rpcName === 'clued_p5_mutate' && body.p_input?.target_id === commitFailureTarget
+      if (rpcName === 'whimwren_p5_mutate' && body.p_input?.target_id === commitFailureTarget
           && (!mutateOrdinal || mutateOrdinal === 1)) {
         await client.query('begin');
         await client.query('set local role clued_p5_gateway');
@@ -516,17 +516,17 @@ function postgresGatewayFetch(server, gatewayToken, calls, {
       }
       await client.query('set role clued_p5_gateway');
       const result = await rawRpc(client, rpcName, params);
-      if (rpcName === 'clued_p5_attempt_begin' && concurrentBarrier) {
+      if (rpcName === 'whimwren_p5_attempt_begin' && concurrentBarrier) {
         await concurrentBarrier.afterAttemptBegin(result);
       }
-      if (rpcName === 'clued_p5_mutate' && body.p_input?.target_id === legacyConsumedTarget
+      if (rpcName === 'whimwren_p5_mutate' && body.p_input?.target_id === legacyConsumedTarget
           && mutateOrdinal === 1) {
         concurrentBarrier.markFirstMutationCompleted();
       }
-      if (rpcName === 'clued_p5_record_commit_failure' && concurrentBarrier) {
+      if (rpcName === 'whimwren_p5_record_commit_failure' && concurrentBarrier) {
         concurrentBarrier.markFailureClosed();
       }
-      if (rpcName === 'clued_p5_mutate' && body.p_input?.target_id === lostResponseTarget) {
+      if (rpcName === 'whimwren_p5_mutate' && body.p_input?.target_id === lostResponseTarget) {
         return Response.json({ message: 'mutation response lost', code: 'P5_TRANSPORT_RESPONSE_LOST' }, { status: 503 });
       }
       return Response.json(result);
@@ -874,9 +874,9 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     } finally {
       globalThis.fetch = originalFetch;
     }
-    check(gatewayCalls.includes('clued_p5_attempt_begin') && gatewayCalls.includes('clued_p5_mutate')
-      && gatewayCalls.includes('clued_p5_attempt_resolve')
-      && gatewayCalls.includes('clued_p5_record_commit_failure'), 'Worker automatically closes commit failure');
+    check(gatewayCalls.includes('whimwren_p5_attempt_begin') && gatewayCalls.includes('whimwren_p5_mutate')
+      && gatewayCalls.includes('whimwren_p5_attempt_resolve')
+      && gatewayCalls.includes('whimwren_p5_record_commit_failure'), 'Worker automatically closes commit failure');
     record('transaction_rollback_evidence.jsonl', 'F18_WORKER_REAL_TRANSACTION_COMMIT_FAILURE', {
       actual_worker_module: 'worker/continuity.ts',
       actual_gateway_role: 'clued_p5_gateway',
@@ -1046,7 +1046,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     }
     equal(legacyRaceA.result, legacyRaceB.result);
     equal(legacyRaceA.result.status, 'committed');
-    check(legacyGatewayCalls.includes('clued_p5_attempt_resolve'),
+    check(legacyGatewayCalls.includes('whimwren_p5_attempt_resolve'),
       'Worker resolves HTTP-successful ALREADY_CONSUMED race payload');
     check(!JSON.stringify([legacyRaceA.rawPayload, legacyRaceB.rawPayload])
       .includes('P5_ATTEMPT_ALREADY_CONSUMED'), 'defensive resolve hides legacy consumed error');
@@ -1433,8 +1433,8 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     });
     const failedLinearizationEvidence = { ...failedLinearization };
     delete failedLinearizationEvidence.runtime_input;
-    check(failedLinearization.calls.includes('clued_p5_attempt_resolve')
-      && failedLinearization.calls.includes('clued_p5_record_commit_failure'),
+    check(failedLinearization.calls.includes('whimwren_p5_attempt_resolve')
+      && failedLinearization.calls.includes('whimwren_p5_record_commit_failure'),
     'failed race uses Worker automatic commit-failure closure');
     equal(failedLinearization.worker_a.error.type, 'TRANSACTION_COMMIT_FAILED');
     record('attempt_reissue_linearization_evidence.jsonl',

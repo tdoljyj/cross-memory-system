@@ -49,63 +49,11 @@ MANIFEST = Path("config/whimwren-components.json")
 # 读历史的翻译：改名（Whimwren 改名 PR-2）之前的提交里，登记表和生成文件清单在旧文件名下。
 # 只用于读某个提交里的登记表（--base 比较、找发布提交），当前检出只认新名。
 MANIFEST_BEFORE_RENAME = Path("config/clued-components.json")
-# Whimwren 改名 B5-T1 过渡：云端应用目录 apps/clued-cloud 将整体挪到 apps/whimwren-cloud（与 scripts/ci/cloud-app.mjs 同一规则）。
-# 按路径读这个应用时取检出里实际存在的那个（两个都在时取新的）；清单里的路径按旧前缀（规范形）比较。
-CLOUD_APP_OLD = "apps/clued-cloud"
-CLOUD_APP_NEW = "apps/whimwren-cloud"
-
-
-def cloud_app_dir(root: Path = ROOT) -> str:
-    return next((d for d in (CLOUD_APP_NEW, CLOUD_APP_OLD) if (root / d).exists()), CLOUD_APP_OLD)
-
-
-def cloud_path_mirror(name: str) -> str | None:
-    """The same repository path under the other app directory (old <-> new), or None outside both."""
-    for this, other in ((CLOUD_APP_OLD, CLOUD_APP_NEW), (CLOUD_APP_NEW, CLOUD_APP_OLD)):
-        if name == this or name.startswith(this + "/"):
-            return other + name[len(this):]
-    return None
-
-
-def with_cloud_aliases(names: list[str]) -> list[str]:
-    """Each entry under an app directory followed by its mirror, order kept, no duplicates."""
-    out: list[str] = []
-    for name in names:
-        for entry in (name, cloud_path_mirror(name)):
-            if entry is not None and entry not in out:
-                out.append(entry)
-    return out
-
-
-def cloud_path_in(root: Path, name: str) -> str:
-    """A repository path as this checkout has it: an app-directory path moved under cloud_app_dir(root)."""
-    mirror = cloud_path_mirror(name)
-    if mirror is None:
-        return name
-    rest = name[len(CLOUD_APP_OLD if name.startswith(CLOUD_APP_OLD) else CLOUD_APP_NEW):]
-    return cloud_app_dir(root) + rest
-
-
-def canonical_cloud_path(name: str) -> str:
-    """The new prefix written as the old one (the form the manifest and the lists use)."""
-    if name == CLOUD_APP_NEW or name.startswith(CLOUD_APP_NEW + "/"):
-        return CLOUD_APP_OLD + name[len(CLOUD_APP_NEW):]
-    return name
-
-
-def cloud_app_dir_at(root: Path, commit: str) -> str | None:
-    """The app directory a commit has (new first), or None."""
-    for d in (CLOUD_APP_NEW, CLOUD_APP_OLD):
-        done = subprocess.run(["git", "ls-tree", "-d", "--name-only", commit, "--", d], cwd=root,
-                              capture_output=True, text=True, encoding="utf-8")
-        if done.returncode == 0 and d in done.stdout.splitlines():
-            return d
-    return None
+CLOUD_APP = "apps/whimwren-cloud"
 
 
 def component_base(root: Path, component: dict) -> Path:
-    """Where a component's root is in this checkout: a root under the app directory moves with it."""
-    return root / cloud_path_in(root, component.get("root", "."))
+    return root / component.get("root", ".")
 
 
 # The Worker reports the versions it was built from; this module must match the manifest.
@@ -152,8 +100,7 @@ def save_manifest(data: dict, root: Path = ROOT) -> None:
 def component_files(base: Path, patterns: list[str]) -> list[Path]:
     """Files under base matched by the patterns, relative to base, sorted."""
     found: set[Path] = set()
-    # B5-T1 过渡：清单里写成 apps/clued-cloud/... 的模式，在新位置 apps/whimwren-cloud/... 的同一文件也算。
-    for pattern in [entry for p in patterns for entry in (p, cloud_path_mirror(p)) if entry is not None]:
+    for pattern in patterns:
         for path in base.glob(pattern):
             if path.is_file() and not SKIP_PARTS.intersection(path.relative_to(base).parts):
                 found.add(path.relative_to(base))
@@ -169,8 +116,7 @@ def content_digest(base: Path, patterns: list[str]) -> str | None:
     lines = []
     for rel in files:
         data = (base / rel).read_bytes().replace(b"\r\n", b"\n")
-        # 摘要里的路径用规范形（旧前缀）：应用目录挪动不改变组件摘要。
-        lines.append(f"{hashlib.sha256(data).hexdigest()}  {canonical_cloud_path(rel.as_posix())}\n")
+        lines.append(f"{hashlib.sha256(data).hexdigest()}  {rel.as_posix()}\n")
     return hashlib.sha256("".join(lines).encode()).hexdigest()
 
 
@@ -369,7 +315,7 @@ def unraised_on_main(component: dict, base: dict, commit: str, root: Path = ROOT
 
 def generated_versions(root: Path = ROOT) -> dict | None:
     try:
-        match = GENERATED_VERSIONS.search((root / cloud_path_in(root, GENERATED.as_posix())).read_text(encoding="utf-8"))
+        match = GENERATED_VERSIONS.search((root / GENERATED).read_text(encoding="utf-8"))
     except OSError:
         return None
     return json.loads(match.group(1)) if match else {}
@@ -380,8 +326,7 @@ def check(root: Path = ROOT, base_ref: str | None = None) -> list[str]:
     problems = []
     generated = generated_versions(root)
     if generated is not None and generated != {c["id"]: c["version"] for c in data["components"]}:
-        app = cloud_app_dir(root)
-        problems.append(f"{cloud_path_in(root, GENERATED.as_posix())} does not match the manifest; run node {app}/scripts/generate-agent-contract.mjs")
+        problems.append(f"{GENERATED.as_posix()} does not match the manifest; run node {CLOUD_APP}/scripts/generate-agent-contract.mjs")
     ids = [c.get("id") for c in data["components"]]
     if len(ids) != len(set(ids)):
         problems.append("duplicate component ids")
@@ -431,15 +376,10 @@ def released_at(component_id: str, root: Path = ROOT) -> str | None:
 def committed_digest(commit: str, component: dict, root: Path = ROOT) -> str | None:
     """content_digest of the component's files as that commit has them (same formula, read from git)."""
     prefix = _safe_component_path(component.get("root", "."))
-    # B5-T1 过渡：应用目录下的组件根按那个提交里实际的应用目录取；摘要按规范形（旧前缀）的路径算。
-    if cloud_path_mirror(prefix) is not None:
-        app = cloud_app_dir_at(root, commit)
-        if app is not None:
-            prefix = app + prefix[len(CLOUD_APP_OLD if prefix.startswith(CLOUD_APP_OLD) else CLOUD_APP_NEW):]
     listed = str(_git_output(root, ["ls-tree", "-r", "-z", "--name-only", commit, "--", "." if prefix == "." else prefix]))
     lines = []
-    for name in sorted((n for n in listed.split("\0") if n), key=canonical_cloud_path):
-        rel = canonical_cloud_path(name) if prefix == "." else name[len(prefix) + 1:]
+    for name in sorted(n for n in listed.split("\0") if n):
+        rel = name if prefix == "." else name[len(prefix) + 1:]
         parts = rel.split("/")
         if SKIP_PARTS.intersection(parts) or not any(_glob_matches(rel, p) for p in component.get("files", [])):
             continue
@@ -542,8 +482,6 @@ def mechanical_policy(root: Path = ROOT) -> dict:
         _safe_component_path(name)
         if any(_glob_matches(name, pattern) for pattern in paths):
             raise ValueError(f"{name} is both wholly generated and a marker file")
-    # B5-T1 过渡：清单按旧前缀写，云端应用下的条目在新位置也算（只扩读取，不改清单字节）。
-    policy["mechanical_paths"], policy["marker_paths"] = with_cloud_aliases(paths), with_cloud_aliases(markers)
     return policy
 
 
@@ -629,7 +567,6 @@ def _without_versions(name: str, data: bytes | None, markers: dict[str, set[str]
     if data is None:
         return None
     data = data.replace(b"\r\n", b"\n")
-    name = canonical_cloud_path(name)
     if name not in markers:
         return data
     text = data.decode("utf-8")
@@ -684,7 +621,7 @@ def integration_plan(base_ref: str, root: Path = ROOT, *, expected_head: str | N
         if prior and compare_versions(version, prior["version"]) < 0:
             raise ValueError(f"{component['id']}: version went down")
         for rel in component_files(component_base(root, component), component.get("files", [])):
-            prefix = cloud_path_in(root, component.get("root", "."))
+            prefix = component.get("root", ".")
             name = rel.as_posix() if prefix == "." else prefix + "/" + rel.as_posix()
             path = _checked_file(root, name)
             snapshot["files"].append([name, hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()])
@@ -724,7 +661,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if problems else 0
     if args.command == "bump":
         bump(args.component, args.version)
-        print(f"{args.component} -> {args.version}; now run node {cloud_app_dir()}/scripts/generate-agent-contract.mjs")
+        print(f"{args.component} -> {args.version}; now run node {CLOUD_APP}/scripts/generate-agent-contract.mjs")
         return 0
     return 2
 

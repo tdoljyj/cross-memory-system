@@ -10,12 +10,11 @@ import {
   CAPABILITIES, ENVIRONMENT_KINDS, PROFILE_KEYS, REGISTRATION_KEYS, buildRegistration, canonicalDigest, canonicalJson, databaseRefuses, jwkFromPublicPem,
   keyFingerprint, publicDocument, publicJwk, sourceFromManifest, validProfile, validateFacts, validateRegistration,
 } from '../registration-core.mjs';
-import { cloudPathOnDisk } from '../../src/cloud-app-dir.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // The cloud app from whichever directory this checkout has (B5, the app's move).
 const REPO_ROOT = path.resolve(here, '../../../..');
-const appPath = file => path.join(REPO_ROOT, ...cloudPathOnDisk(REPO_ROOT, `apps/whimwren-cloud/${file}`).split('/'));
+const appPath = file => path.join(REPO_ROOT, 'apps/whimwren-cloud', file);
 const PAGE = appPath('app/ci-nodes/page.tsx');
 // A fresh key pair the registration RPC accepts, as init-keys makes them: about one random pair in 6,500 has a coordinate the RPC
 // refuses, and a test that needs a good key must not fail on it (generation 11: the flaky random-key case).

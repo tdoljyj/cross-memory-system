@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const app = fileURLToPath(new URL('..', import.meta.url));
 const repository = fileURLToPath(new URL('../../..', import.meta.url));
 const scripts = path.join(app, 'scripts');
-const RESULT = 'clued.drill-test-sync.result/1';
+const RESULT = 'whimwren.drill-test-sync.result/1';
 
 // The tracked files under the given repository paths, copied byte for byte (uncommitted edits included) to `into`.
 function trackedCopy(into, paths) {
@@ -67,7 +67,7 @@ test('the sync script runs from the tracked files alone: it loads its client and
     const kit = path.join(root, 'kit.json');
     writeFileSync(kit, JSON.stringify({ record: { scope: 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f', repository: 'tdoljyj/cross-memory-system' } }));
     const applied = path.join(root, 'production-applied.json');
-    writeFileSync(applied, JSON.stringify({ contract: 'clued.production-applied.v1', applied: [{ version: '20260101000000', name: 'first', statements_md5: '0'.repeat(32) }] }));
+    writeFileSync(applied, JSON.stringify({ contract: 'whimwren.production-applied.v1', applied: [{ version: '20260101000000', name: 'first', statements_md5: '0'.repeat(32) }] }));
     const server = path.join(root, 'drill-server.json');
     writeFileSync(server, JSON.stringify({ contract: 'clued.drill.server/1', project: 'clued-auth-test', supabaseUrl: 'https://uscrdifznmlvczcekqpw.supabase.co', poolerHost: null }));
     const run = spawnSync(process.execPath, [path.join(fresh, 'apps', 'whimwren-cloud', 'scripts', 'drill-test-sync.mjs'), '--applied', applied, '--kit', kit, '--server', server],

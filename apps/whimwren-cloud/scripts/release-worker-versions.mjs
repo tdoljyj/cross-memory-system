@@ -36,7 +36,9 @@ import { readWranglerConfig } from './projection-postflight.mjs';
 import { predecessorOf, holdsAnything, describeHoldings, readPredecessor, restorePredecessor }
   from './worker-domain-cutover.mjs';
 
-export const CONTRACT = 'clued.production-worker-versions.v1';
+export const CONTRACT = 'whimwren.production-worker-versions.v1';
+// The release before this rename left its record under the old contract; the next release still has to read that one.
+const READABLE_CONTRACTS = [CONTRACT, 'clued.production-worker-versions.v1'];
 /** Deploy order of whimwren-cloud-production-release.yml; rollback runs in reverse. */
 export const WORKERS = Object.freeze([
   Object.freeze({ name: 'whimwren-storage-pdf' }),
@@ -339,7 +341,7 @@ const edgeNamesOf = (recorded) => (isPredecessorRecord(recorded) ? PREDECESSOR_E
 
 /** Whether a value is a record rollbackVersions can restore. */
 function validRecord(recorded) {
-  return recorded?.contract === CONTRACT &&
+  return READABLE_CONTRACTS.includes(recorded?.contract) &&
     (workerNames(recorded) === WORKERS.map((w) => w.name).join() || isPredecessorRecord(recorded)) &&
     !recorded.workers.some((w) => !VERSION_ID.test(w.version_id ?? '')) &&
     !!recorded.edge && typeof recorded.edge === 'object' &&

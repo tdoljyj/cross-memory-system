@@ -32,7 +32,6 @@
 // (--upgrader-config, whimwren.independent-ci.resident-upgrader-config/1).
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HEX40, HEX64, UUID, canonicalJson, check, sha256 } from '../src/canonical.mjs';
@@ -45,7 +44,6 @@ import { PANEL_REPO, validatePanelDispatchConfig } from '../src/panel-dispatch.m
 import { validatePoolAlertConfig } from '../src/pool-alert.mjs';
 import { INSTALLED_MANIFEST_CONTRACT } from '../src/service-ports.mjs';
 import { pinnedNodeProfile } from '../src/node-profile.mjs';
-import { cloudPathOnDisk } from '../src/cloud-app-dir.mjs';
 import { nodeIdentityOf, nodeIdentitySha256 } from '../src/node-identity.mjs';
 
 const HERE = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -55,7 +53,7 @@ const RESIDENT_FILES = ['src', 'tools', 'windows'];
 // copied from its repository-relative source to resident\<path> after the three directories, in this order. A file at the same
 // path inside the resident tree is refused (PACKAGE_RESIDENT_DUPLICATE), so a second copy cannot come back.
 export const RESIDENT_EXTERNAL = Object.freeze([
-  Object.freeze({ path: 'windows/ci-connection-renew.contract.json', source: 'apps/clued-cloud/worker/ci-connection-renew.contract.json' }),
+  Object.freeze({ path: 'windows/ci-connection-renew.contract.json', source: 'apps/whimwren-cloud/worker/ci-connection-renew.contract.json' }),
   Object.freeze({ path: 'windows/fleet-file-locks.ps1', source: 'work/independent-ci-resident-v1/reinstall/tools/file-locks.ps1' }),
   ...['delivery-assets.mjs', 'fetch.mjs', 'tar.mjs'].map(name => Object.freeze({ path: `rollout/fleet/${name}`,
     source: `work/independent-ci-resident-v1/rollout/fleet/${name}` })),
@@ -65,20 +63,11 @@ export const RESIDENT_EXTERNAL = Object.freeze([
   Object.freeze({ path: 'linux/bin/whimwren-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/whimwren-runner-slots' }),
   Object.freeze({ path: 'scripts/ci/self-hosted/node-profiles.json', source: 'scripts/ci/self-hosted/node-profiles.json' }),
 ]);
-// B7 rename: an external source's name before the rename, read from a commit that predates it (a previous package's tree, a
-// checkout of an older commit). Only a source that is missing under its new name is taken under its old one.
-export const RESIDENT_EXTERNAL_LEGACY = Object.freeze(new Map([
-  ['work/independent-ci-resident-v1/linux/bin/whimwren-runner-slots'],
-]));
 // listed: the resident tree's walked paths. Returns [{ path, file }] with file the absolute source under the checkout of `base`.
-// A source under the cloud app (written in its old form) is read from whichever app directory that checkout has (B5).
 export function residentExternal(listed, base = HERE) {
   for (const e of RESIDENT_EXTERNAL) check(!listed.includes(e.path), 'PACKAGE_RESIDENT_DUPLICATE', e.path);
   const root = path.resolve(base, '..', '..');
-  const onDisk = e => { const p = cloudPathOnDisk(root, e.source);
-    const legacy = RESIDENT_EXTERNAL_LEGACY.get(e.source);
-    return legacy && !existsSync(path.resolve(root, ...p.split('/'))) && existsSync(path.resolve(root, ...legacy.split('/'))) ? legacy : p; };
-  return RESIDENT_EXTERNAL.map(e => ({ path: e.path, file: path.resolve(root, ...onDisk(e).split('/')) }));
+  return RESIDENT_EXTERNAL.map(e => ({ path: e.path, file: path.resolve(root, ...e.source.split('/')) }));
 }
 // Whimwren rename, round C: the repository's linux/ files and their names inside a package are the same (whimwren-*), the names the
 // frozen Linux upgrade tool reads (RESIDENT_FILES, UPGRADE_FILES, IGNORED_FILES of linux/bin/whimwren-ci-upgrade-linux).

@@ -114,10 +114,11 @@ test('an answer that stalls while its body is read counts as a timeout too', asy
   assert.match(w.calls.log.at(-1), /probe_timeout$/);
 });
 
-test('a token for the old role is accepted as the way back', async () => {
+test('a token for the retired role is refused', async () => {
   const w = world();
-  assert.deepEqual(await run(w, { token: jwt({ role: 'clued_worker_gateway' }) }), { changed: true });
-  assert.match(w.calls.log.at(-1), /clued_worker_gateway/);
+  assert.deepEqual(await run(w, { token: jwt({ role: 'clued_worker_gateway' }) }), { changed: false });
+  assert.equal(w.calls.exec.length, 0);
+  assert.match(w.calls.log.at(-1), /role_unexpected$/);
 });
 
 test('a failed wrangler put reports and does not claim a change', async () => {

@@ -16,7 +16,6 @@ import { promisify } from 'node:util';
 import { migrationTreeDigest } from '../fleet/previous-interface-check.mjs';
 import { releaseAssets } from '../fleet/test/delivery-release-fixture.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../src/fleet-acceptance.mjs';
-import { cloudPathOnDisk } from '../../src/cloud-app-dir.mjs';
 import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const run = promisify(execFile);
@@ -334,7 +333,7 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   const os = await import('node:os');
   const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'fleet-rehearsal-'));
   // the checkout's own app directory, old or new (B5, the app's move)
-  const appDir = cloudPathOnDisk(checkout, 'apps/whimwren-cloud');
+  const appDir = 'apps/whimwren-cloud';
   const tests = `${pathToFileURL(checkout).href}/${appDir}/tests/`;
   const dbFixture = await import(`${tests}fleet-delivery-db-fixture.mjs`);
   const closers = [];

@@ -36,7 +36,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CI_SCRIPT_TEST_DIRS, SUITE_COMMANDS, SUITES, commandArgv, commandIn, expandArgv, filterCommand, globToRegExp, hostPlatform,
   requiredCommands, selectSuites, selectWithCandidate, suitePlatforms, unitTestFiles } from './ci-required-selection.mjs';
-import { CLOUD_APP_DIRS, cloudAppDir, cloudPathMirror } from './cloud-app.mjs';
+import { CLOUD_APP } from './cloud-app.mjs';
 import { renamesSince } from './test-clock-scan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -523,8 +523,7 @@ function dependencySyntax(file, source) {
 const RESIDENT = 'work/independent-ci-resident-v1';
 const GOVERNANCE_TEST = 'scripts/ci/self-hosted/node-governance/governance.test.mjs';
 const FLEET = RESIDENT + '/rollout/fleet';
-// B5-T1 过渡：应用目录按本检出里实际的位置（apps/whimwren-cloud 或 apps/clued-cloud，cloud-app.mjs）；另一个位置由 locationsOf 补上。
-const APP_TESTS = cloudAppDir(DEFAULT_ROOT) + '/tests/';
+const APP_TESTS = CLOUD_APP + '/tests/';
 const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
 // B8-A1 已归档：scripts/phase2-qualification/** 全部挪进 archive/，读取边只认新位置。
 const QUALIFICATION = 'archive/scripts/phase2-qualification';
@@ -542,9 +541,6 @@ const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (pla
   || (bare.startsWith('development/projections/') && !bare.startsWith('development/projections/multitrack/'))
   || (bare.startsWith('development/contracts/') && bare.includes('/evidence/'));
 export function locationMirror(file) {
-  // B5-T1 过渡：apps/clued-cloud 与 apps/whimwren-cloud 互为同义位置（逐文件判断，同 #1840）。
-  const cloud = cloudPathMirror(file);
-  if (cloud !== null) return cloud;
   const archived = file.startsWith('archive/');
   const bare = archived ? file.slice('archive/'.length) : file;
   return insideArchivedLocation(bare) ? (archived ? bare : 'archive/' + file) : null;
@@ -650,7 +646,7 @@ for (const [reader, inputs] of [
 // temporary directory or a generated file. A prefix-bounded load of the same reader keeps its own prefix. A registered
 // reader without an unbounded opaque load fails the plan: the entry is stale.
 // esbuild outfile readers in the whimwren-cloud tests: each loads a bundle it built into a mkdtemp directory from whimwren-cloud
-// sources, which import only apps/clued-cloud (and its @/ alias) and kernel/ (check-tests-covered.test.mjs T9 walks the imports).
+// sources, which import only apps/whimwren-cloud (and its @/ alias) and kernel/ (check-tests-covered.test.mjs T9 walks the imports).
 const CLOUD_BUNDLE_READERS = `
   authorization-end-to-end ci-scheduling-stage1-worker context-ownership-api context-ownership-db
   currentness-build-attestation delegated-oauth-transport development-context-api integration-runtime-transport
@@ -669,8 +665,7 @@ const CLOUD_BUNDLE_READERS = `
 export const OPAQUE_SCOPES = new Map([
   // 393: helper.mjs written into a mkdtemp fixture directory (the dynamic import stays in this file; rework 09841669).
   ['scripts/ci/ci-required-selection.test.mjs', []],
-  // B5-T1 过渡：读取者与它加载的前缀在新旧两个应用位置各登记一次。
-  ...CLOUD_BUNDLE_READERS.flatMap((reader) => locationsOf(reader).map((at) => [at, [...CLOUD_APP_DIRS.map((dir) => dir + '/'), 'kernel/']])),
+  ...CLOUD_BUNDLE_READERS.map((reader) => [reader, [CLOUD_APP + '/', 'kernel/']]),
 ]);
 
 export const registeredRuntimeReaders = (file) => [
@@ -1340,7 +1335,6 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
     if (seen.has(entry.path)) problems.push(`${entry.path}: listed twice`);
     seen.add(entry.path);
     const pattern = entry.path.includes('*') ? globToRegExp(entry.path) : null;
-    // B5-T1 过渡：条目按旧位置写，文件可能在 apps/clued-cloud 或 apps/whimwren-cloud（locationsOf 给出两个写法），两个都认。
     const places = locationsOf(entry.path).map((place) => (pattern ? globToRegExp(place) : place));
     const matches = pattern ? [...new Set([...subjects, ...runs.keys()])].filter((file) => places.some((one) => one.test(file)))
       : places;

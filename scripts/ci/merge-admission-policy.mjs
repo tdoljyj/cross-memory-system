@@ -54,8 +54,7 @@ export const CORE_PROTECTED_PATHS = Object.freeze([
   ".github/**",
   "scripts/ci/**",
   "scripts/runner/**",
-  // Whimwren 改名 B5-T1 过渡：应用目录将整体挪到 apps/whimwren-cloud；新位置的同一批文件在挪动之前就受保护，
-  // 挪动后的脚本和配置不会有一刻不受保护。旧位置的五条留到收尾（B8）再删。
+  // The directory before 2026-12-23. whimwren-work-admission.test.mjs still lists these five; both go together.
   "apps/clued-cloud/scripts/**",
   "apps/clued-cloud/package.json",
   "apps/clued-cloud/package-lock.json",

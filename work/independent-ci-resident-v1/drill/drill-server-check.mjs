@@ -76,7 +76,7 @@ export const RELEASE_REPOSITORY = 'tdoljyj/cross-memory-system';
 export const RELEASE_WORKFLOW = 'whimwren-cloud-production-release.yml';
 // B4 batch 1 transition (delete in batch 3): the renamed workflow has no successful run until it runs once, so the old path is read after it.
 export const RELEASE_WORKFLOWS = [RELEASE_WORKFLOW, 'whimwren-cloud-production-release.yml'];
-export const APPLIED_CONTRACT = 'clued.production-applied.v1';
+export const APPLIED_CONTRACT = 'whimwren.production-applied.v1';
 // Runs upload whimwren-production-applied-<run> (round C: the pre-rename artifact prefix is no longer looked for).
 export const ARTIFACT_PREFIXES = ['whimwren-production-applied-'];
 const LIST_FILE = 'production-applied.json';

@@ -15,8 +15,8 @@ test('P5 Worker surface is feature-gated and Binding-only', () => {
     'policy_version', 'revocation_epoch',
   ]) assert.match(p5, new RegExp(field));
   for (const tool of [
-    'clued_p5_session_open', 'clued_p5_mutate', 'clued_p5_workspace_switch',
-    'clued_p5_pending_intent', 'clued_p5_git_divergence',
+    'whimwren_p5_session_open', 'whimwren_p5_mutate', 'whimwren_p5_workspace_switch',
+    'whimwren_p5_pending_intent', 'whimwren_p5_git_divergence',
   ]) {
     assert.match(p5, new RegExp(tool));
     assert.match(continuity, new RegExp('p5RpcByTool'));
@@ -25,9 +25,9 @@ test('P5 Worker surface is feature-gated and Binding-only', () => {
   assert.match(p5, /WHIMWREN_P5_GATEWAY_TOKEN/);
   assert.match(continuity, /p5TenantWritesEnabled/);
   assert.match(continuity, /p5GatewayToken/);
-  assert.match(continuity, /clued_p5_attempt_begin/);
-  assert.match(continuity, /clued_p5_attempt_resolve/);
-  assert.match(continuity, /clued_p5_record_commit_failure/);
+  assert.match(continuity, /whimwren_p5_attempt_begin/);
+  assert.match(continuity, /whimwren_p5_attempt_resolve/);
+  assert.match(continuity, /whimwren_p5_record_commit_failure/);
   assert.match(continuity, /p5AttemptRaceResult/);
   assert.match(continuity, /P5_ATTEMPT_ALREADY_CONSUMED/);
   assert.match(continuity, /p5ResolvedCanonicalResult/);

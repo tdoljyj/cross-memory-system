@@ -50,8 +50,8 @@ export const toWsl = p => {
 };
 
 export function validateDailyCredentials(secrets, profileId, now = Date.now()) {
-  if (secrets?.profile_id !== profileId || !/^(?:whimwren|clued)_rcb_[a-f0-9]{64}$/.test(secrets?.reader ?? "") ||
-    !/^(?:whimwren|clued)_rcw_[a-f0-9]{64}$/.test(secrets?.writer ?? "") || !Number.isFinite(Date.parse(secrets?.expires_at)) ||
+  if (secrets?.profile_id !== profileId || !/^whimwren_rcb_[a-f0-9]{64}$/.test(secrets?.reader ?? "") ||
+    !/^whimwren_rcw_[a-f0-9]{64}$/.test(secrets?.writer ?? "") || !Number.isFinite(Date.parse(secrets?.expires_at)) ||
     !Number.isFinite(now) || Date.parse(secrets.expires_at) - now < 10 * 60 * 1000) fail("DAILY_BINDING_RENEWAL_REQUIRED");
 }
 

@@ -30,7 +30,7 @@ if (!options.includes("--worker-module") || !options.includes("--output")) {
 }
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 const metadataOnly = (response) => JSON.parse(response.content[0].text);
-const request = (part) => new Request("https://clued.pixelgrav.com/mcp", {
+const request = (part) => new Request("https://whimwren.com/mcp", {
   method: "POST", headers: { "content-type": "application/json" },
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
     name: "whimwren_agent_bootstrap", arguments: part === undefined ? {} : { part },

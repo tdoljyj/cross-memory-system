@@ -15,15 +15,14 @@ import { fileURLToPath } from 'node:url';
 import * as kitModule from '../drill/make-drill-kit.mjs';
 const checkModule = await import('../drill/drill-server-check.mjs').catch(() => ({}));
 import { DRILL_SERVER, SYNCED, firstInstallAssets, ps, psCode, q, tmp } from './drill-vm-fixtures.mjs';
-import { cloudPathOnDisk } from '../src/cloud-app-dir.mjs';
 
 const windows = process.platform === 'win32';
-const RESULT = 'clued.drill-test-sync.result/1';
+const RESULT = 'whimwren.drill-test-sync.result/1';
 const DB_USER = 'postgres.uscrdifznmlvczcekqpw';
 // made for each run: a fixture, never a stored value (printable ASCII, as the host accepts)
 const DB_PASSWORD = `fixture-${crypto.randomBytes(12).toString('hex')}`;
 const dbPs = (user = DB_USER, password = DB_PASSWORD) => `(New-Object System.Management.Automation.PSCredential ${q(user)}, (ConvertTo-SecureString ${q(password)} -AsPlainText -Force))`;
-const appliedText = (run, over = {}) => JSON.stringify({ contract: 'clued.production-applied.v1', source_commit: 'c'.repeat(40), run_id: String(run),
+const appliedText = (run, over = {}) => JSON.stringify({ contract: 'whimwren.production-applied.v1', source_commit: 'c'.repeat(40), run_id: String(run),
   applied: [{ version: '20260101000000', name: 'first', statements_md5: '0'.repeat(32) }, { version: '20261124140000', name: 'context_archive_structure_v1', statements_md5: '1'.repeat(32) }], ...over }) + '\n';
 
 // ---------------------------------------------------------------- the production list (drill-server-check.mjs --production-list)
@@ -269,7 +268,7 @@ test('DRILL_SERVER_SYNC_TOOL_MISSING: a checkout without the sync script; the re
   // the real script (offline: a list that is not there stops it before the password is read or any connection is made): without the
   // app's node_modules it says SYNC_TOOL_MISSING, with them PRODUCTION_LIST_MISSING; the host reads either as the script's code
   const repository = fileURLToPath(new URL('../../..', import.meta.url));
-  const real = path.join(repository, ...cloudPathOnDisk(repository, 'apps/whimwren-cloud/scripts/drill-test-sync.mjs').split('/'));
+  const real = path.join(repository, 'apps/whimwren-cloud/scripts/drill-test-sync.mjs');
   const gone = syncWorld('real-script', { list: `@{ exit = 0; stdout = ${q(JSON.stringify({ run: 9001, file: path.join(tmp, 'no-such-list.json'), cached: false }))}; stderr = '' }` });
   const answer = ps(`${gone.setup}; try { Sync-DrillServer ${q(gone.from)} '1.2.3' | Out-Null; $null } catch { (Get-DrillCode $_).code }`);
   assert.ok(['DRILL_SERVER_SYNC_TOOL_MISSING', 'DRILL_SERVER_PRODUCTION_LIST_MISSING'].includes(answer), String(answer));

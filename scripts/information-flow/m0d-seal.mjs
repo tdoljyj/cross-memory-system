@@ -19,12 +19,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { cloudAppDir, cloudAppDirAt, cloudPathIn } from '../ci/cloud-app.mjs';
+import { CLOUD_APP, cloudPathIn } from '../ci/cloud-app.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// Whimwren 改名 B5-T1 过渡：云端应用按检出（或提交）里实际存在的目录读；证据里的键仍按旧前缀 apps/clued-cloud 写。
-const cloudRoot = path.join(repoRoot, cloudAppDir(repoRoot));
-const cloudTreeAt = (commit) => git('rev-parse', `${commit}:${cloudAppDirAt(repoRoot, commit) ?? 'apps/whimwren-cloud'}`);
+// 证据里的键是封存时的写法（历史），读文件时换成现在的目录（cloudPathIn）；12-23 之前的提交里应用目录在旧位置。
+const cloudRoot = path.join(repoRoot, CLOUD_APP);
+const cloudTreeAt = (commit) => git('rev-parse', `${commit}:${git('ls-tree', '-d', '--name-only', commit, '--', CLOUD_APP) || 'apps/clued-cloud'}`);
 const CONTRACT = 'development/contracts/information-flow/M0DCloseout.v0.1.md';
 const REGISTER = 'development/contracts/information-flow/known-limitations.m0d.v0.1.json';
 const [command] = process.argv.slice(2);

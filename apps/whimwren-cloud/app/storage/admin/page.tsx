@@ -458,7 +458,7 @@ export default function StorageConnections() {
       const b = result.boundary_observation;
       if (isObject(b) && contractIs(b.contract, "whimwren.storage-boundary-observation/1") && b.status === "clean" &&
         b.digest_format === "sorted-json/1" && Number.isSafeInteger(b.observed_at_ms) && Number(b.observed_at_ms) >= 0 &&
-        contractIs(b.policy_version, "whimwren.resource-center-mutation-policy/1") && b.scanner_contract === "clued.google-drive-boundary/1" &&
+        contractIs(b.policy_version, "whimwren.resource-center-mutation-policy/1") && b.scanner_contract === "whimwren.google-drive-boundary/1" &&
         typeof b.descriptor_sha256 === "string" && /^[a-f0-9]{64}$/.test(b.descriptor_sha256) &&
         typeof b.scan_config_sha256 === "string" && /^[a-f0-9]{64}$/.test(b.scan_config_sha256)) {
         // Only validated, explicit fields may enter the owner-visible evidence summary.

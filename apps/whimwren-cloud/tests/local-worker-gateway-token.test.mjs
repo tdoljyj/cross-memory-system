@@ -18,7 +18,7 @@ test('local gateway token has a verified HS256 signature, exact gateway role and
   const [header, payload, signature] = token.split('.');
   assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url')), { alg: 'HS256', typ: 'JWT' });
   assert.deepEqual(JSON.parse(Buffer.from(payload, 'base64url')),
-    { role: 'clued_worker_gateway', iat: now, exp: now + 900 });
+    { role: 'whimwren_worker_gateway', iat: now, exp: now + 900 });
   assert.equal(signature, createHmac('sha256', status.jwtSecret).update(`${header}.${payload}`).digest('base64url'));
   assert.notEqual(signature, createHmac('sha256', 'wrong-synthetic-secret').update(`${header}.${payload}`).digest('base64url'));
   assert.doesNotThrow(() => assertLocalGatewayConfig({ gatewayOrigin: status.apiUrl, gatewayToken: token }, now));
@@ -54,7 +54,7 @@ test('the same local configuration signs a fresh Phase B token after the Phase A
   assert.doesNotThrow(() => assertLocalGatewayConfig({ gatewayOrigin: status.apiUrl, gatewayToken: phaseBToken }, phaseBNow));
   const [header, payload, signature] = phaseBToken.split('.');
   assert.deepEqual(JSON.parse(Buffer.from(payload, 'base64url')),
-    { role: 'clued_worker_gateway', iat: phaseBNow, exp: phaseBNow + 900 });
+    { role: 'whimwren_worker_gateway', iat: phaseBNow, exp: phaseBNow + 900 });
   assert.equal(signature, createHmac('sha256', status.jwtSecret).update(`${header}.${payload}`).digest('base64url'));
 });
 
@@ -105,7 +105,7 @@ test('IPC Worker host supplies a real signed gateway JWT to the loopback HTTP bo
       const token = request.headers.authorization?.replace(/^Bearer /, '') ?? '';
       const [header, payload, signature] = token.split('.');
       verified = signature === createHmac('sha256', status.jwtSecret).update(`${header}.${payload}`).digest('base64url')
-        && JSON.parse(Buffer.from(payload, 'base64url')).role === 'clued_worker_gateway';
+        && JSON.parse(Buffer.from(payload, 'base64url')).role === 'whimwren_worker_gateway';
       response.writeHead(verified ? 200 : 401, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ verified }));
     });

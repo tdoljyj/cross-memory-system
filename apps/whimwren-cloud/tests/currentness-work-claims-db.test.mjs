@@ -162,14 +162,14 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     const taskSpare3 = await createTask(hostA, 'Spare 3');
     const otherUserTask = await createTask(otherUser, 'Other user task');
 
-    const nextPaths = ['apps/clued-cloud/package-lock.json', 'apps/clued-cloud/package.json']; // sorted, as the server returns them
+    const nextPaths = ['apps/whimwren-cloud/package-lock.json', 'apps/whimwren-cloud/package.json']; // sorted, as the server returns them
     const ghsa = 'ghsa:GHSA-vcvr-r3jv-pc5j';
 
     // --- Claim: Host A takes the next upgrade. Paths come back normalized. ---
     const keyA = `host-a:${taskNext}:claim`;
     const claimA = committed(await call(hostA, 'whimwren_work_claim_v1', {
       scope: 'global', task_id: taskNext, idempotency_key: keyA, base_commit: 'f7ba6ff312aa0e90095db1e28f5937920f30de3a',
-      write_set: ['./apps/clued-cloud/package-lock.json', '/apps/clued-cloud//package.json'],
+      write_set: ['./apps/whimwren-cloud/package-lock.json', '/apps/whimwren-cloud//package.json'],
       trigger_refs: ['GHSA:GHSA-vcvr-r3jv-pc5j', 'ci:trivy@f7ba6ff'], holder_session_ref: 'session-a',
     })).claim;
     assert.equal(claimA.fence, 1);
@@ -191,7 +191,7 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     // --- Conflicts (443/444/445 replay): same trigger, different title and task. ---
     const byTrigger = rejected(await call(hostB, 'whimwren_work_claim_v1', {
       scope: 'global', task_id: taskGuard, idempotency_key: `host-b:${taskGuard}:trigger`,
-      write_set: ['apps/clued-cloud/supabase/migrations/20261001030000_guard.sql'], trigger_refs: [ghsa],
+      write_set: ['apps/whimwren-cloud/supabase/migrations/20261001030000_guard.sql'], trigger_refs: [ghsa],
     }), 'work_claim_conflict');
     assert.equal(byTrigger.conflicts.length, 1);
     assert.equal(byTrigger.conflicts[0].claim_id, claimA.claim_id);
@@ -200,7 +200,7 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     // Same lockfile reached through a glob, no shared trigger.
     const byPath = rejected(await call(hostB, 'whimwren_work_claim_v1', {
       scope: 'global', task_id: taskGuard, idempotency_key: `host-b:${taskGuard}:glob`,
-      write_set: ['apps/clued-cloud/**'],
+      write_set: ['apps/whimwren-cloud/**'],
     }), 'work_claim_conflict');
     assert.deepEqual(byPath.conflicts[0].overlap.paths, nextPaths);
     // A concrete path against a claim that holds a glob also conflicts (reverse direction).
@@ -226,8 +226,8 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     // Disjoint work proceeds.
     const claimB = committed(await call(hostB, 'whimwren_work_claim_v1', {
       scope: 'global', task_id: taskGuard, idempotency_key: `host-b:${taskGuard}:claim`,
-      write_set: ['apps/clued-cloud/supabase/migrations/20261001030000_guard.sql',
-        'apps/clued-cloud/tests/task-dependency-guard-db.test.mjs'],
+      write_set: ['apps/whimwren-cloud/supabase/migrations/20261001030000_guard.sql',
+        'apps/whimwren-cloud/tests/task-dependency-guard-db.test.mjs'],
       trigger_refs: ['issue:depends_on_unknown'],
     })).claim;
     assert.equal(claimB.fence, 1);
@@ -293,10 +293,10 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     assert.equal(v.verdict, 'ADMITTED', JSON.stringify(v));
     assert.deepEqual(v.reasons, []);
     assert.equal(v.current_fence, 1);
-    v = await verify({ claim_id: claimA.claim_id, changed_paths: [...nextPaths, 'apps/clued-cloud/supabase/migrations/x.sql'] });
+    v = await verify({ claim_id: claimA.claim_id, changed_paths: [...nextPaths, 'apps/whimwren-cloud/supabase/migrations/x.sql'] });
     assert.equal(v.verdict, 'REJECTED');
     assert.deepEqual(v.reasons, ['paths_outside_write_set']);
-    assert.deepEqual(v.paths_outside_write_set, ['apps/clued-cloud/supabase/migrations/x.sql']);
+    assert.deepEqual(v.paths_outside_write_set, ['apps/whimwren-cloud/supabase/migrations/x.sql']);
     v = await verify({ claim_id: uuid(), changed_paths: nextPaths });
     assert.deepEqual([v.verdict, v.reasons], ['REJECTED', ['claim_not_found']]);
     // A glob in the write set covers concrete changed paths.
@@ -326,12 +326,12 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
 
     // Scope expansion re-runs conflict detection against other live claims.
     rejected(await renew(hostA, { claim_id: claimA.claim_id, fence: 1, lease_version: 2, progress_ref: 'sha-2',
-      write_set: [...nextPaths, 'apps/clued-cloud/tests/task-dependency-guard-db.test.mjs'] }), 'work_claim_conflict');
+      write_set: [...nextPaths, 'apps/whimwren-cloud/tests/task-dependency-guard-db.test.mjs'] }), 'work_claim_conflict');
     renewed = committed(await renew(hostA, { claim_id: claimA.claim_id, fence: 1, lease_version: 2, progress_ref: 'sha-2',
-      write_set: [...nextPaths, 'apps/clued-cloud/README.md'] })).claim;
+      write_set: [...nextPaths, 'apps/whimwren-cloud/README.md'] })).claim;
     assert.equal(renewed.lease_version, 3);
-    assert.ok(renewed.write_set.includes('apps/clued-cloud/README.md'));
-    v = await verify({ claim_id: claimA.claim_id, changed_paths: ['apps/clued-cloud/README.md'] });
+    assert.ok(renewed.write_set.includes('apps/whimwren-cloud/README.md'));
+    v = await verify({ claim_id: claimA.claim_id, changed_paths: ['apps/whimwren-cloud/README.md'] });
     assert.equal(v.verdict, 'ADMITTED');
 
     // Renewal budget and hard deadline come from the profile, not from the caller.
@@ -412,7 +412,7 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     assert.equal(draining.status, 'DRAINING');
     rejected(await call(hostA, 'whimwren_work_claim_v1', {
       scope: 'global', task_id: taskStorage, idempotency_key: `host-a:${taskStorage}:vs-draining`,
-      write_set: ['apps/clued-cloud/tests/task-dependency-guard-db.test.mjs'],
+      write_set: ['apps/whimwren-cloud/tests/task-dependency-guard-db.test.mjs'],
     }), 'work_claim_conflict');
     rejected(await renew(hostB, { claim_id: claimB.claim_id, fence: 1, lease_version: 1, progress_ref: 'p' }), 'work_claim_not_active');
     committed(await call(hostB, 'whimwren_work_release_v1', {
@@ -423,7 +423,7 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     }), 'work_claim_not_active');
     committed(await call(hostA, 'whimwren_work_claim_v1', {
       scope: 'global', task_id: taskStorage, idempotency_key: `host-a:${taskStorage}:after`,
-      write_set: ['apps/clued-cloud/tests/task-dependency-guard-db.test.mjs'],
+      write_set: ['apps/whimwren-cloud/tests/task-dependency-guard-db.test.mjs'],
     }));
 
     // --- Per-session cap: three live claims in one session (these declare no

@@ -28,7 +28,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const LEDGER_CONTRACT = 'clued.production-migration-ledger.v1';
+export const LEDGER_CONTRACT = 'whimwren.production-migration-ledger.v1';
 export const TRANSFORMS = ['identical', 'append_crlf', 'strip_final_newline', 'crlf', 'cr_crlf'];
 export const REPOSITORY_ONLY_STATUSES = ['never_applied', 'diverged_from_production'];
 export const MIGRATION_FILENAME = /^(\d{12}|\d{14})_([a-z0-9_]+)\.sql$/;
@@ -441,7 +441,7 @@ export function evaluateLedger({ ledger, history, migrations, historyOnly, histo
 // its pending files minus those production already holds under the same short name and text (missingRows: applied
 // through migrate mode, not in the ledger yet). The version production records is the apply time, so the short name
 // and the text decide, never the order of the files.
-export const MIGRATE_HALT_CONTRACT = 'clued.migrate-halt.v1';
+export const MIGRATE_HALT_CONTRACT = 'whimwren.migrate-halt.v1';
 
 export function planMigrations({ ledger, history, migrations, historyOnly, historicalThrough }) {
   const report = evaluateLedger({ ledger, history, migrations, historyOnly, historicalThrough });

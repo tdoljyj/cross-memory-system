@@ -64,7 +64,7 @@ async function migrate(client, sql, before) {
   await client.query('begin');
   try {
     if (before) await before(client);
-    await client.query("select set_config('clued.migration_text', $1, true)", [sql]);
+    await client.query("select set_config('whimwren.migration_text', $1, true)", [sql]);
     await client.query(MIGRATE_MODE_SQL);
     await client.query('set constraints all immediate');
     await client.query('commit');

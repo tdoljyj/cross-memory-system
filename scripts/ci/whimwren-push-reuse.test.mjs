@@ -177,7 +177,7 @@ test('only the exact registered listener and run-specific project changes qualif
   assert.equal(isolatedConfig(source, file, 100, 2), expected);
   const event = { pull_request: { number: 12, user: { login: 'owner' }, head: { sha: H, repo: { full_name: 'owner/repo' } } } };
   const prEnv = { ...env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: C, GITHUB_RUN_ID: '100', GITHUB_RUN_ATTEMPT: '2' };
-  const git = (verb, ref) => verb === 'status' ? 'M apps/clued-cloud/supabase/config.toml' :
+  const git = (verb, ref) => verb === 'status' ? 'M apps/whimwren-cloud/supabase/config.toml' :
     verb === 'show' ? source : ref === 'HEAD' ? C : T;
   const marker = { schema: 'whimwren.g4.fresh-start/2', ...identity(prEnv), prepared: true, port_base: 17616,
     daemon_id: 'fixture-daemon-identity', ports: freshPortMap(source, 17616),
@@ -222,7 +222,7 @@ test('workflow integration leaves the registered admission gate unchanged and re
 test('PORT6: the actual prepared alternate block produces a marker-bound tree report', async () => {
   const source = G4_CONFIG;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-g4-reuse-test-'));
-  const app = path.join(root, 'apps/clued-cloud/supabase');
+  const app = path.join(root, 'apps/whimwren-cloud/supabase');
   fs.mkdirSync(path.join(app, 'migrations'), { recursive: true });
   fs.writeFileSync(path.join(app, 'config.toml'), source);
   fs.writeFileSync(path.join(app, 'migrations/202608230001_first.sql'), 'select 1;\n');
@@ -231,7 +231,7 @@ test('PORT6: the actual prepared alternate block produces a marker-bound tree re
   const event = { pull_request: { number: 12, user: { login: 'owner' }, head: { sha: H, repo: { full_name: 'owner/repo' } } } };
   const readConfig = () => fs.readFileSync(path.join(app, 'config.toml'), 'utf8');
   const git = (verb, ref) => verb === 'show' ? source : verb === 'status' ?
-    (readConfig() === source ? '' : 'M apps/clued-cloud/supabase/config.toml') : ref === 'HEAD' ? C : ref === 'HEAD^{tree}' ? T : root;
+    (readConfig() === source ? '' : 'M apps/whimwren-cloud/supabase/config.toml') : ref === 'HEAD' ? C : ref === 'HEAD^{tree}' ? T : root;
   let probes = 0;
   try {
     await prepare(prEnv, { git, platform: 'linux', portProbe: async () => ++probes > 1,
@@ -317,12 +317,7 @@ test('workflow wiring: the upload runs only when a report was written and never 
   }
 });
 
-test('B4 rename: a tested-tree report is read under the new schema name and the old one; any other is refused', async () => {
-  for (const schema of ['whimwren.tested-tree/1', 'clued.tested-tree/1']) {
-    const p = proof(); p.report.schema = schema;
-    const result = await evaluatePush(env, api(p).fetch);
-    assert.equal(result.run_heavy, false, schema); assert.equal(result.qualification, 'PR_EVIDENCE_ONLY', schema);
-  }
+test('a tested-tree report under another schema name is refused', async () => {
   const p = proof(); p.report.schema = 'other.tested-tree/1';
   assert.equal((await evaluatePush(env, api(p).fetch)).run_heavy, true);
 });

@@ -31,12 +31,12 @@ select ok(position('''whimwren-work-admission''' in (select pg_get_constraintdef
 -- 二、暂存引用白名单（ci_train_batch_command_v2 的 staging_prepare 入参校验）。
 select ok(position('''refs/heads/clued-train/staging'''' in pg_temp.b7_body(
   'whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
-  'clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)')) > 0,
-  '旧暂存引用 refs/heads/clued-train/staging 仍在白名单');
+  'clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)')) = 0,
+  '旧暂存引用 refs/heads/clued-train/staging 已不在白名单（20261231150000 起）');
 select ok(position('''refs/heads/clued-train/staging-hosted'''' in pg_temp.b7_body(
   'whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
-  'clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)')) > 0,
-  '旧暂存引用 refs/heads/clued-train/staging-hosted 仍在白名单');
+  'clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)')) = 0,
+  '旧暂存引用 refs/heads/clued-train/staging-hosted 已不在白名单（20261231150000 起）');
 select ok(position('''refs/heads/whimwren-train/staging'''' in pg_temp.b7_body(
   'whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
   'clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)')) > 0,

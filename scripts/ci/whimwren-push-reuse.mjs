@@ -5,19 +5,17 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { freshConfig, portCandidates, verifyPreparedConfiguration } from './whimwren-g4-fresh-start.mjs';
 import { MAX_BYTES, SHA, TARGETS, requireProof, validateMergedRun, evaluatePush as evaluateTreeReuse } from './whimwren-tree-reuse.mjs';
-import { CLOUD_APP_DIRS } from './cloud-app.mjs';
+import { CLOUD_APP } from './cloud-app.mjs';
 
 // The reuse table and the ancestry proof live in whimwren-tree-reuse.mjs (no repository imports: the admission gate
 // loads it); this file adds the tested-tree artifact proof of the workflows that upload one (G4, IFE2E).
 export { TARGETS, validateAncestryEvidence } from './whimwren-tree-reuse.mjs';
 export const REPORT_NAME = 'whimwren-tested-tree.json';
 export const ARTIFACT_PREFIX = 'whimwren-tested-tree-';
-// 这一批之前写的报告带改名前的 schema，读方留一版两个都认；写方只写新名。
-export const TESTED_TREE_SCHEMAS = Object.freeze(['whimwren.tested-tree/1', 'clued.tested-tree/1']);
+export const TESTED_TREE_SCHEMA = 'whimwren.tested-tree/1';
 const artifactName = (file, attempt) => `${ARTIFACT_PREFIX}${file}-${attempt}`;
 const digest = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-// Whimwren 改名 B5-T1 过渡：配置在 apps/whimwren-cloud 或 apps/clued-cloud 下，认工作树里改动的那一个。
-const CONFIGS = CLOUD_APP_DIRS.map((app) => `${app}/supabase/config.toml`);
+const CONFIG = `${CLOUD_APP}/supabase/config.toml`;
 const ISOLATED_PROJECTS = { 'whimwren-g4-database.yml': 'whimwren-g4', 'information-flow-e2e.yml': 'whimwren-ife2e' };
 
 export function isolatedConfig(source, workflow, run, attempt, portBase) {
@@ -27,9 +25,9 @@ export function isolatedConfig(source, workflow, run, attempt, portBase) {
   }, portBase);
   const prefix = ISOLATED_PROJECTS[workflow];
   requireProof(prefix && Number.isSafeInteger(run) && run > 0 &&
-    source.match(/^project_id = "(?:whimwren|clued)-cloud"$/gm)?.length === 1, 'isolation_project');
+    source.match(/^project_id = "whimwren-cloud"$/gm)?.length === 1, 'isolation_project');
   let count = 0;
-  const transformed = source.replace(/^project_id = "(?:whimwren|clued)-cloud"$/m, `project_id = "${prefix}-${run}"`)
+  const transformed = source.replace(/^project_id = "whimwren-cloud"$/m, `project_id = "${prefix}-${run}"`)
     .replace(/^([ \t]*(?:port|shadow_port)[ \t]*=[ \t]*)5432([0-9])$/gm, (_, leading, digit) => {
       count++; return leading + (45000 + (run % 1000) * 10 + Number(digit));
     });
@@ -84,7 +82,7 @@ export function validateEvidence({ repository, owner, sha, workflow, merge, pr, 
       job.steps.filter((step) => step.name === name && step.conclusion === 'success').length === 1) &&
     job.steps.every((step) => step.conclusion === 'success' ||
       (step.name === 'Capture safe failure diagnostics' && step.conclusion === 'skipped')), 'heavy_steps_not_passed');
-  requireProof(TESTED_TREE_SCHEMAS.includes(report.schema) && report.repository === repository &&
+  requireProof(report.schema === TESTED_TREE_SCHEMA && report.repository === repository &&
     report.workflow === workflow && report.run_id === run.id && report.run_attempt === run.run_attempt &&
     report.pr_number === pr.number && report.pr_head_sha === pr.head.sha &&
     SHA.test(report.checkout_sha) && report.checkout_sha === report.github_sha &&
@@ -147,7 +145,7 @@ export function testedTreeReport(env, event, git = (...args) => {
   const status = git('status', '--porcelain', '--untracked-files=no');
   let isolation = null;
   if (ISOLATED_PROJECTS[env.REUSE_WORKFLOW]) {
-    const config = CONFIGS.find((file) => status === `M ${file}` || status === ` M ${file}`);
+    const config = status === `M ${CONFIG}` || status === ` M ${CONFIG}` ? CONFIG : undefined;
     requireProof(config !== undefined, 'report_dirty_paths');
     const source = git('show', `HEAD:${config}`);
     const actual = readConfig();

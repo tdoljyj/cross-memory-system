@@ -23,7 +23,7 @@ ledger with the live history.
 
 ```json
 {
-  "contract": "clued.production-migration-ledger.v1",
+  "contract": "whimwren.production-migration-ledger.v1",
   "database_project": "whimwren-prod",
   "exported_at": "...",
   "history_through": "20261007003804",

@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readWranglerConfig } from './projection-postflight.mjs';
 
-export const CONTRACT = 'clued.worker-domain-cutover.v1';
+export const CONTRACT = 'whimwren.worker-domain-cutover.v1';
 /** Successor -> predecessor. The one table: every other file reads the names from here. */
 export const PREDECESSORS = Object.freeze({
   'whimwren-cloud': 'clued-cloud',

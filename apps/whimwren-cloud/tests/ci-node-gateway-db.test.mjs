@@ -72,7 +72,7 @@ test('unified scheduling 2B: node gateway, qualification, node list, G7/G10 and 
   };
   async function command(node, operation, payload, { job = null, g = 0, tg = 0, nonce, change } = {}) {
     const st = await status(node);
-    const c = { protocol: 'clued.ci-node-command/1', operation, user_id: user, project_id: project, node_id: node.id,
+    const c = { protocol: 'whimwren.ci-node-command/1', operation, user_id: user, project_id: project, node_id: node.id,
       binding_id: st.node.binding_id, binding_generation: 1, node_version: st.node.version, key_version: 1, key_fingerprint: node.fingerprint,
       payload_sha256: hex(ciCanonicalJson(payload)), nonce: nonce ?? crypto.randomBytes(32).toString('base64url'),
       job_id: job, execution_generation: g, train_generation: tg, issued_at_ms: Date.now() - 1000, expires_at_ms: Date.now() + 60000,
@@ -86,8 +86,8 @@ test('unified scheduling 2B: node gateway, qualification, node list, G7/G10 and 
   };
   const committed = r => { assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.status, 'committed', JSON.stringify(r.body)); return r.body.result; };
   const refused = (r, code, statusCode = 409) => { assert.equal(r.status, statusCode, JSON.stringify(r.body)); assert.equal(r.body.error_code, code, JSON.stringify(r.body)); };
-  const report = (node, list, extra = {}, reportExtra = {}) => ({ schema: 'clued.ci-node-qualification/1',
-    report: { schema: 'clued.ci-node-qualification-report/1', tool: { name: 'fixture', version: '1' }, generated_at: new Date().toISOString(),
+  const report = (node, list, extra = {}, reportExtra = {}) => ({ schema: 'whimwren.ci-node-qualification/1',
+    report: { schema: 'whimwren.ci-node-qualification-report/1', tool: { name: 'fixture', version: '1' }, generated_at: new Date().toISOString(),
       host: { os: 'linux', tpm_present: false }, keys: { identity_fingerprint: node.fingerprint, encryption_fingerprint: node.encryption,
         identity_key_origin: 'software', encryption_key_origin: 'software' }, source: { commit: sha('source'), manifest_sha256: null },
       profile_sha256: node.reg.profile_sha256, ...reportExtra },
@@ -123,7 +123,7 @@ test('unified scheduling 2B: node gateway, qualification, node list, G7/G10 and 
       const listed = (await f.native('whimwren_ci_nodes_v1', { project_id: project })).node_list;
       assert.equal(listed.version, 1); assert.equal(listed.cause, 'approve');
       assert.deepEqual(listed.nodes, [{ node_id: a.id, identity_fingerprint: a.fingerprint, state: 'active', publisher: true, scan_signing: true }]);
-      assert.equal(listed.sha256, await m1({ schema: 'clued.ci-node-list/1', project_id: project, version: 1, nodes: listed.nodes }));
+      assert.equal(listed.sha256, await m1({ schema: 'whimwren.ci-node-list/1', project_id: project, version: 1, nodes: listed.nodes }));
       const row = await nodeRow(a.id); assert.equal(Number(row.approved_manifest_version), 1); assert.equal(row.approved_manifest_sha256, listed.sha256);
       assert.equal(row.qualification_status, 'unverified');
       assert.equal((await approve(b)).node_list_version, 2); assert.equal((await approve(plain)).node_list_version, 3);

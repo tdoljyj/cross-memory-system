@@ -514,7 +514,7 @@ test('production chain: the watchdog and heartbeat are retired, the snapshot sta
       if (RETIRE_MIGRATION.test(step.file)) before = await observe();
       try {
         await admin.query('begin');
-        await admin.query("select set_config('clued.migration_text', $1, true)", [step.text]);
+        await admin.query("select set_config('whimwren.migration_text', $1, true)", [step.text]);
         await admin.query(MIGRATE_MODE_SQL);
         await admin.query('commit');
       } catch (error) {

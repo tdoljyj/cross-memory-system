@@ -11,7 +11,7 @@
    "identity_public_jwk":{"kty":"EC","crv":"P-256","x":"…","y":"…"},"issued_at":"<ISO 时间>","signature":"<base64url>"}
   ```
 
-  签名契约与节点续期相同：指纹是 JWK `{kty,crv,x,y}` 规范 JSON 的 sha256；签名是 ECDSA P-256/SHA-256 的 64 字节原始签名（base64url），签的是去掉 `signature` 后请求体的规范 JSON；`issued_at` 与 Worker 时钟相差不超过 300 秒。与续期实现的一致性由 `worker.test.mjs` 用 `apps/clued-cloud/worker/ci-connection-renew.contract.json` 的向量核对。
+  签名契约与节点续期相同：指纹是 JWK `{kty,crv,x,y}` 规范 JSON 的 sha256；签名是 ECDSA P-256/SHA-256 的 64 字节原始签名（base64url），签的是去掉 `signature` 后请求体的规范 JSON；`issued_at` 与 Worker 时钟相差不超过 300 秒。与续期实现的一致性由 `worker.test.mjs` 用 `apps/whimwren-cloud/worker/ci-connection-renew.contract.json` 的向量核对。
 
   判定一次做全，所有不符一起报在 `codes` 里：
   - 400 `INPUT_INVALID`：请求体格式不对。
@@ -35,7 +35,7 @@
 
 ## 部署
 
-`wrangler deploy --config scripts/ci/runner-jit/wrangler.jsonc`，在 apps/clued-cloud 下用其 wrangler 运行。要在发布工作流中自动部署（只在 `scripts/ci/runner-jit/**` 或 `node-profiles.json` 变动时跑；environment 为 `whimwren-ci-jit`，缺 secret 时跳过；也可手动 dispatch），还需要改 runner 预算策略的钉值和覆盖表，见 cbe653ca 第 1 步报告。
+`wrangler deploy --config scripts/ci/runner-jit/wrangler.jsonc`，在 apps/whimwren-cloud 下用其 wrangler 运行。要在发布工作流中自动部署（只在 `scripts/ci/runner-jit/**` 或 `node-profiles.json` 变动时跑；environment 为 `whimwren-ci-jit`，缺 secret 时跳过；也可手动 dispatch），还需要改 runner 预算策略的钉值和覆盖表，见 cbe653ca 第 1 步报告。
 
 ## Owner 动手清单
 

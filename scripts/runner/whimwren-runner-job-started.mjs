@@ -10,7 +10,7 @@
 //     dispatch on main. Those workflow files are main's own. A
 //     pull_request_target run counts only for a pull request into main
 //     (re-review 7, m1) whose head is this repository's (04f9b91b).
-//   - clued-train/staging: only whimwren-required-tests.yml or
+//   - whimwren-train/staging: only whimwren-required-tests.yml or
 //     whimwren-required-tests-windows.yml (STAGING_WORKFLOWS) pushed by the
 //     App 5368905 bot (ADR 0018), with a merge chain rooted at live main T.
 //     Every second-parent member must be an open, current, same-repository
@@ -669,13 +669,10 @@ export const ADMISSION_ENVIRONMENTS = Object.freeze(['whimwren-admission']);
 const firstVariable = (variables, names) => names.map(name => variables.get(name)).find(value => value !== undefined);
 // Protocol 2 activates this protected Git ref before its first staging push.
 // This installed standalone hook reads it with its existing Contents read scope.
-// 暂存分支与 generation 引用：新旧名都认（映射表 b4-train-branch 的 whimwren-train/staging(-hosted)，以及协议 2 的 generation
-// 引用，后者不在映射表 token 里）。显式枚举：whimwren-train/staging.tmp、whimwren-train/staging-other 一概不认。
-export const TRAIN_STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'whimwren-train/staging']);
+// 暂存分支显式枚举：whimwren-train/staging.tmp、whimwren-train/staging-other 一概不认。
+export const TRAIN_STAGING_BRANCHES = Object.freeze(['whimwren-train/staging']);
 export const TRAIN_STAGING_REFS = Object.freeze(TRAIN_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
-// B7-2：代次引用先新后旧（与落地端口 readTrainRefs 同序：新名在就用新名，不在才用旧名）。
-// B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
-export const TRAIN_GENERATION_REFS = Object.freeze(['refs/heads/whimwren-train/generation', 'refs/heads/clued-train/generation']);
+export const TRAIN_GENERATION_REF = 'refs/heads/whimwren-train/generation';
 
 // Use the same environment-over-repository precedence as Native admission.
 // Only complete inventories establish the default normal mode. A missing
@@ -739,7 +736,7 @@ export async function trainMemberChain(sha, { isRoot, readCommit, limit = 20 }) 
   return { root: at, heads };
 }
 
-// The trusted base T of a push of S to clued-train/staging, for the required
+// The trusted base T of a push of S to whimwren-train/staging, for the required
 // workflows' push-baseline step: it reads this file from origin/main (as the
 // loader reads it from main), before any trusted command loads, and walks the
 // job's own full-history checkout. A root is any commit on main, so a
@@ -773,20 +770,12 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   const sha = env.GITHUB_SHA ?? '', runId = env.GITHUB_RUN_ID ?? '';
   if (!/^[a-f0-9]{40}$/.test(sha) || !/^[0-9]{1,20}$/.test(runId)) return refuse('invalid S or run id');
   const token = await readToken({ env, fetchImpl, readFile, now, repository, checksRead: true });
-  // generation 引用新旧名各一条路径：逐条读，取第一条存在的（两条都在时先新后旧，与落地端口一致）。
-  const generationPathOf = ref => '/repos/' + repository + '/git/ref/heads/' + ref.slice('refs/heads/'.length);
-  const readGeneration = async () => {
-    for (const ref of TRAIN_GENERATION_REFS) {
-      const body = await github(fetchImpl, token, generationPathOf(ref), { allowMissing: true });
-      if (body !== null && body !== undefined) return body;
-    }
-    return null;
-  };
+  const generationPath = '/repos/' + repository + '/git/ref/heads/' + TRAIN_GENERATION_REF.slice('refs/heads/'.length);
   // Only the installed hook config selects protocol 2. A leftover ref cannot
   // change the protocol of an installation running the compatibility route.
   const v2 = hookSetting(env, 'WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION') === '2';
-  const generation = v2 ? await readGeneration() : null;
-  if (v2 && (!TRAIN_GENERATION_REFS.includes(generation?.ref) || generation?.object?.type !== 'commit'
+  const generation = v2 ? await github(fetchImpl, token, generationPath, { allowMissing: true }) : null;
+  if (v2 && (generation?.ref !== TRAIN_GENERATION_REF || generation?.object?.type !== 'commit'
     || !/^[a-f0-9]{40}$/.test(generation?.object?.sha ?? ''))) return refuse('train generation is unreadable');
   const run = await github(fetchImpl, token, `/repos/${repository}/actions/runs/${runId}`);
   const attempt = attemptNumber(env.GITHUB_RUN_ATTEMPT ?? '1');
@@ -869,10 +858,10 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   const currentMain = await github(fetchImpl, token, mainPath);
   if (currentMain?.object?.type !== 'commit' || currentMain.object.sha !== base) return refuse('main moved');
   if (v2) {
-    const currentGeneration = await readGeneration();
+    const currentGeneration = await github(fetchImpl, token, generationPath, { allowMissing: true });
     if (currentGeneration?.ref !== generation.ref || currentGeneration?.object?.sha !== generation.object.sha)
       return refuse('train generation changed during admission');
-    // 读运行所在暂存分支自己的引用：旧槽位 clued-train/staging 与新槽位 whimwren-train/staging 都认（名字已由 TRAIN_STAGING_BRANCHES 收口）。
+    // 读运行所在暂存分支自己的引用（名字已由 TRAIN_STAGING_BRANCHES 收口）。
     const stagingRef = await github(fetchImpl, token, '/repos/' + repository + '/git/ref/heads/' + run.head_branch);
     if (stagingRef?.object?.type !== 'commit' || stagingRef.object.sha !== sha) return refuse('staging ref moved');
     const currentConfig = await readConfig();
@@ -1397,7 +1386,6 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
 // The public configuration is read from trusted default-branch contents,
 // never from a pull request's checkout or environment overrides. The query
 // carries no Binding token, private lease key, or admission App credential.
-export const PUBLIC_CONFIG_APPS = Object.freeze(["apps/clued-cloud", "apps/whimwren-cloud"]);
 export async function decideWithCurrentEpoch(options) {
   const { env, readFile = fs.readFileSync, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), timeoutSignal = null } = options;
   const fetchImpl = hookReads({ env, fetchImpl: options.fetchImpl, sleep, now, timeoutSignal });
@@ -1407,14 +1395,8 @@ export async function decideWithCurrentEpoch(options) {
   const repository = hookSetting(env, "WHIMWREN_RUNNER_HOOK_REPOSITORY");
   const defaultBranch = hookSetting(env, "WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH") || "main";
   const token = await readToken({ env, fetchImpl, readFile, now, repository });
-  // Whimwren 改名 B5-T1 过渡：应用目录将从 apps/clued-cloud 整体挪到 apps/whimwren-cloud。先读旧位置（挪动前只这一次请求），
-  // 默认分支上没有（404）再读新位置；两个位置都没有时照旧拒绝。收尾（B8）时改成只读新位置。
-  let configuration = null;
-  for (const app of PUBLIC_CONFIG_APPS) {
-    configuration = await github(fetchImpl, token, `/repos/${repository}/contents/${app}/app/supabase-public-config.ts?ref=${encodeURIComponent(defaultBranch)}`,
-      { allowMissing: true });
-    if (configuration !== null) break;
-  }
+  const configuration = await github(fetchImpl, token, `/repos/${repository}/contents/apps/whimwren-cloud/app/supabase-public-config.ts?ref=${encodeURIComponent(defaultBranch)}`,
+    { allowMissing: true });
   if (configuration?.type !== "file" || configuration.encoding !== "base64"
     || typeof configuration.content !== "string" || configuration.content.length > 32768)
     throw new Error("Trusted Whimwren public configuration is unavailable");

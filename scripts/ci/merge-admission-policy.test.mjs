@@ -61,10 +61,9 @@ import {
 
 // The contract's §3.1 list, written out once more so that a change to the
 // constant is a change to this test too.
-const CONTRACT_CORE = [".github/**", "scripts/ci/**", "scripts/runner/**", "apps/clued-cloud/scripts/**",
-  "apps/clued-cloud/package.json", "apps/clued-cloud/package-lock.json", "apps/clued-cloud/wrangler*.jsonc",
+const CONTRACT_CORE = [".github/**", "scripts/ci/**", "scripts/runner/**",
+  "apps/clued-cloud/scripts/**", "apps/clued-cloud/package.json", "apps/clued-cloud/package-lock.json", "apps/clued-cloud/wrangler*.jsonc",
   "apps/clued-cloud/app/supabase-public-config.ts",
-  // B5-T1 过渡：新位置的同一批（apps/whimwren-cloud）。
   "apps/whimwren-cloud/scripts/**", "apps/whimwren-cloud/package.json", "apps/whimwren-cloud/package-lock.json",
   "apps/whimwren-cloud/wrangler*.jsonc", "apps/whimwren-cloud/app/supabase-public-config.ts", ".gitattributes", "**/.gitattributes", ".gitmodules", ".npmrc", "**/.npmrc"];
 
@@ -176,9 +175,9 @@ test("layers: docs, the agent contract's exception, root Markdown, mixed pull re
   for (const [paths, layer] of [
     [["docs/a/b.md"], "docs"], [["README.md"], "docs"], [["development/contracts/x/Y.v0.1.md"], "docs"],
     [["development/contracts/x/schema.json"], "code"], [["skills/whimwren/SKILL.md"], "docs"],
-    [["protocol/agent/agent-contract.md"], "code"], [["skills/whimwren/references/agent-contract.md"], "docs"], [["apps/clued-cloud/README.md"], "code"],
+    [["protocol/agent/agent-contract.md"], "code"], [["skills/whimwren/references/agent-contract.md"], "docs"], [["apps/whimwren-cloud/README.md"], "code"],
     [["docs/a.md", "kernel/x.py"], "code"], [["docs/a.md", "kernel/x.py", ".github/workflows/x.yml"], "protected"],
-    [["apps/clued-cloud/supabase/migrations/1_x.sql"], "code"], [[], "code"],
+    [["apps/whimwren-cloud/supabase/migrations/1_x.sql"], "code"], [[], "code"],
   ]) {
     assert.equal(layerOf(paths, policy), layer, JSON.stringify(paths));
   }
@@ -282,7 +281,7 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
 // K7b guard (PLAN-pr-to-merge-latency-20261202 §2 A1, design line 189/196): the boarding checks' names and the ruleset's required
 // names are disjoint — no boarding check or job equals a required name or starts with "required name-" (a shard like
 // ci-suites-shard-1 collides too). The required names are the train's (the S stage, PLAN line 194), written out here: no scripts/ci
-// constant lists all five (clued-train-*.mjs, merge-admission-policy.mjs and ci-required-selection.mjs each name only some of them).
+// constant lists all five (whimwren-train-*.mjs, merge-admission-policy.mjs and ci-required-selection.mjs each name only some of them).
 const RULESET_REQUIRED_NAMES = ["ci-suites", "whimwren-cloud-tests", "migration-verify", "ci-suites-windows", "whimwren-train-landed"];
 
 test("boarding: no check or job of BOARDING_DEFAULT collides with a ruleset required name (K7b guard)", () => {
@@ -374,7 +373,7 @@ const MERGE_BASE = "9".repeat(40);
 const CLAIM = "0f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
 const SLOT = "merge:o/r:main";
 const CLAIM_BASE = "c".repeat(40);
-const LAYER_FILE = { protected: "scripts/ci/tool.mjs", code: "apps/clued-cloud/worker/x.ts", docs: "docs/notes/x.md" };
+const LAYER_FILE = { protected: "scripts/ci/tool.mjs", code: "apps/whimwren-cloud/worker/x.ts", docs: "docs/notes/x.md" };
 
 const SCENARIOS = {
   ok: {},

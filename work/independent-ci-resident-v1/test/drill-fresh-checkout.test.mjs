@@ -19,7 +19,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ps, q, tmp } from './drill-vm-fixtures.mjs';
-import { cloudPathOnDisk } from '../src/cloud-app-dir.mjs';
 
 const windows = process.platform === 'win32';
 const repository = fileURLToPath(new URL('../../..', import.meta.url));
@@ -29,10 +28,10 @@ const DB_PASSWORD = `fixture-${crypto.randomBytes(12).toString('hex')}`;
 // twice, drill-vm.ps1) and the scripts drill-vm.ps1 runs on the host before it (Invoke-Drill*Node).
 const ENTRIES = ['work/independent-ci-resident-v1/rollout/fleet/universal.mjs', 'work/independent-ci-resident-v1/rollout/fleet/publish.mjs',
   'work/independent-ci-resident-v1/drill/make-drill-kit.mjs', 'work/independent-ci-resident-v1/drill/drill-server-check.mjs',
-  cloudPathOnDisk(repository, 'apps/whimwren-cloud/scripts/drill-test-sync.mjs')];
+  'apps/whimwren-cloud/scripts/drill-test-sync.mjs'];
 
 // the app from whichever directory this checkout has (B5, the app's move)
-const COPIED = [cloudPathOnDisk(repository, 'apps/whimwren-cloud'), 'work', 'scripts/ci'];
+const COPIED = ['apps/whimwren-cloud', 'work', 'scripts/ci'];
 
 let fresh = null;
 function freshCheckout() {
@@ -79,7 +78,7 @@ function syncWorld() {
   fs.writeFileSync(path.join(from, 'fleet-node-1.2.3.first-install-kit.json'),
     JSON.stringify({ record: { scope: 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f', repository: 'tdoljyj/cross-memory-system' } }));
   const applied = path.join(root, 'production-applied.json');
-  fs.writeFileSync(applied, JSON.stringify({ contract: 'clued.production-applied.v1', source_commit: 'c'.repeat(40), run_id: '9001',
+  fs.writeFileSync(applied, JSON.stringify({ contract: 'whimwren.production-applied.v1', source_commit: 'c'.repeat(40), run_id: '9001',
     applied: [{ version: '20260101000000', name: 'first', statements_md5: '0'.repeat(32) }, { version: '20261124140000', name: 'context_archive_structure_v1', statements_md5: '1'.repeat(32) }] }) + '\n');
   const credFile = path.join(root, 'server-database.clixml');
   const credential = `(New-Object System.Management.Automation.PSCredential ${q(DB_USER)}, (ConvertTo-SecureString ${q(DB_PASSWORD)} -AsPlainText -Force))`;

@@ -1,6 +1,6 @@
 // The train tick (PLAN-cicd-endstate-v3-20261130 §1.2, §2.2 己′＋乙′): the merge train's only executor, one tick on a GitHub-hosted
 // machine, run by .github/workflows/whimwren-train-hosted.yml. It is not resident and never waits for the required checks: it does
-// what can be done now (form or take the batch, compose S, push clued-train/staging, read S's checks, land main or bisect) and
+// what can be done now (form or take the batch, compose S, push whimwren-train/staging, read S's checks, land main or bisect) and
 // exits; the next event (admission done, the boarding gate done, the required tests on S done, main moved, the hourly reverify)
 // runs the next tick. It runs whether or not any node is on duty: no node is on its path. Two ticks never act together: the
 // workflow runs one at a time, and the server keeps one open batch per target and refuses a second (ci_head_lease_held).
@@ -540,19 +540,19 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   };
   const hostedRefused = async batch => {
     if (!SHA.test(batch?.testSha ?? '')) return { refused: false };
-    const stagingRef = batch.stagingIntent?.stagingRef ?? LEGACY_NODE_STAGING_REF;
-    if (HOSTED_STAGING_REFS.includes(stagingRef)) {
-      const runs = await stagingRuns(actions, batch.testSha, HOSTED_STAGING_BRANCHES);
+    const stagingRef = batch.stagingIntent?.stagingRef ?? NODE_STAGING_REF;
+    if (stagingRef === HOSTED_STAGING_REF) {
+      const runs = await stagingRuns(actions, batch.testSha, [HOSTED_STAGING_BRANCH]);
       hostedJudged = true;
       hostedVerdict = runs ? runs.some(run => run.jobs.some(neverPickedUp)) : null;
       return hostedVerdict === true ? refusal('hosted_refused') : { refused: false };
     }
-    if (!NODE_STAGING_REFS.includes(stagingRef) || !reader || typeof reader.qualified !== 'function') return { refused: false };
+    if (stagingRef !== NODE_STAGING_REF || !reader || typeof reader.qualified !== 'function') return { refused: false };
     const seen = await reader.visibility();
     if (seen === null || seen === 'public') return { refused: false };
     const qualified = await reader.qualified(t?.fleet ?? null);
     if (!Array.isArray(qualified)) return { refused: false };
-    const runs = await stagingRuns(actions, batch.testSha, NODE_STAGING_BRANCHES);
+    const runs = await stagingRuns(actions, batch.testSha, [NODE_STAGING_BRANCH]);
     if (!runs) return { refused: false };
     const strandedRuns = runs.filter(run => unservedNodeJobs({ jobs: run.jobs, qualified }).length > 0).map(run => run.id);
     if (!strandedRuns.length && !runs.some(run => run.jobs.some(neverPickedUp))) return { refused: false };
@@ -1066,17 +1066,11 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
 
 // PR-B（PLAN-merge-queue-endstate-20261204 §1.5、§4.2）：列车一拍的报告，拍末一次（停放、待命、被拒也报）。辅助功能：读不到的项
 // 照实报 null 与原因，整份报告送不出只记一行日志，这一拍的结论不变。
-const BEAT_STAGING_HOSTED = 'clued-train/staging-hosted';
-// Whimwren 改名（B7-1c-a）：暂存分支读侧新旧都认，显式枚举——whimwren-train/staging.tmp、whimwren-train/staging-other
-// 一概不认。B7-1e：写侧翻到新名（两个 *Ref 常量 = 两对里的新名）；暂存意图没有 stagingRef 的旧批仍按旧名
-// clued-train/staging 判（LEGACY_NODE_STAGING_REF，与服务端 coalesce 缺省一致）。
-const HOSTED_STAGING_BRANCHES = Object.freeze([BEAT_STAGING_HOSTED, 'whimwren-train/staging-hosted']);
-const NODE_STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'whimwren-train/staging']);
-const HOSTED_STAGING_REFS = Object.freeze(HOSTED_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
-const NODE_STAGING_REFS = Object.freeze(NODE_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
-const HOSTED_STAGING_REF = HOSTED_STAGING_REFS[1];
-const NODE_STAGING_REF = NODE_STAGING_REFS[1];
-const LEGACY_NODE_STAGING_REF = NODE_STAGING_REFS[0];
+// 暂存分支只有这两条，显式枚举（whimwren-train/staging.tmp、whimwren-train/staging-other 一概不认）；意图没有 stagingRef 按节点那条判。
+const HOSTED_STAGING_BRANCH = 'whimwren-train/staging-hosted';
+const NODE_STAGING_BRANCH = 'whimwren-train/staging';
+const HOSTED_STAGING_REF = `refs/heads/${HOSTED_STAGING_BRANCH}`;
+const NODE_STAGING_REF = `refs/heads/${NODE_STAGING_BRANCH}`;
 const githubHeaders = token => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
   'user-agent': 'whimwren-train-hosted' });
 const clip = value => String(value).slice(0, 200);

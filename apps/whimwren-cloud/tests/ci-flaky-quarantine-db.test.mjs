@@ -30,7 +30,7 @@ const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 const D0 = Date.parse('2099-01-01T02:00:00Z');
 const at = (offset) => new Date(D0 + offset).toISOString();
-const key = (name, extra = {}) => ({ suite: 'clued-cloud', file: `apps/clued-cloud/tests/${name}.test.mjs`,
+const key = (name, extra = {}) => ({ suite: 'whimwren-cloud', file: `apps/whimwren-cloud/tests/${name}.test.mjs`,
   path: [name, 'a case'], fingerprint: crypto.createHash('sha256').update(name).digest('hex').slice(0, 16), ...extra });
 const same = (a, b) => a.suite === b.suite && a.file === b.file && JSON.stringify(a.path) === JSON.stringify(b.path)
   && a.fingerprint === b.fingerprint;
@@ -151,7 +151,7 @@ test('ci flaky quarantine: three days in, three quiet days out, a defect each wa
     assert.match(opened.title, /flaky-one/);
     assert.match(opened.content, new RegExp(k.fingerprint));
     // Another suite, file, path or fingerprint is another key: none of them entered.
-    for (const other of [{ suite: 'source-v2-node' }, { file: 'apps/clued-cloud/tests/other.test.mjs' }, { path: ['flaky-one'] },
+    for (const other of [{ suite: 'source-v2-node' }, { file: 'apps/whimwren-cloud/tests/other.test.mjs' }, { path: ['flaky-one'] },
       { fingerprint: '0123456789abcdef' }]) assert.deepEqual(await listed({ ...k, ...other }), [], JSON.stringify(other));
 
     // 3 different days whose last is older than 3 days do not enter.
