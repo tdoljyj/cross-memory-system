@@ -5,6 +5,17 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import pg from 'pg';
+
+// pg-connection-string@2 treats sslmode=require/prefer as verify-full unless uselibpqcompat=true is
+// present, while psql treats them as encrypt-only. Add it when the secret URL omits it (never override
+// an explicit value); sslmode=verify-full still verifies certificates. Kept inline for single-file copies.
+export function libpqConnectionString(raw) {
+  const value = String(raw);
+  if (!/^postgres(?:ql):\/\//i.test(value)) return value;
+  const url = new URL(value);
+  if (!url.searchParams.has('uselibpqcompat')) url.searchParams.set('uselibpqcompat', 'true');
+  return url.toString();
+}
 import { baselineVersion, evaluateLedger, historyOnlyDirectory, readLedger, readSqlDirectory }
   from './migration-ledger.mjs';
 
@@ -166,7 +177,7 @@ export async function settleProjectionLag({ watchdog, readWatchdog, now = Date.n
 }
 
 async function readWatchdog(dbUrl) {
-  const client = new pg.Client({ connectionString: dbUrl, connectionTimeoutMillis: 10_000, query_timeout: 10_000 });
+  const client = new pg.Client({ connectionString: libpqConnectionString(dbUrl), connectionTimeoutMillis: 10_000, query_timeout: 10_000 });
   await client.connect();
   try {
     const result = await client.query(snapshotQuery);
@@ -219,7 +230,7 @@ async function main() {
     return { status: fields[0], path: fields.at(-1), ...(fields.length > 2 ? { from: fields[1] } : {}) };
   }) : [];
 
-  const client = new pg.Client({ connectionString: dbUrl });
+  const client = new pg.Client({ connectionString: libpqConnectionString(dbUrl) });
   await client.connect();
   let history;
   let frontierDefinition;
