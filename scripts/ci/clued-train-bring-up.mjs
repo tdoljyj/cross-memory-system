@@ -1,5 +1,5 @@
 // 列车带起（PLAN-train-drift-automerge-20261203 §2 块 A；框架修订 17）：受保护文件漂移退回（FRONT_NEEDS_MAIN_MERGE）后，列车在同一拍
-// 用执行者 App 把 main 合进该 PR 一次，并在合并提交上发 kooyumi-main-merge 证明。之后全走现有链路：准入读到证明
+// 用执行者 App 把 main 合进该 PR 一次，并在合并提交上发 whimwren-main-merge 证明。之后全走现有链路：准入读到证明
 // （clued-work-admission.mjs#mainMergeSource），把同一认领对旧 head 的授权沿一跳带到合并提交（carryMainMerge → 服务端
 // work_claim_carry_main_merge_v1），Grant 对新 head 重新问门，通过即入队。这里不做任何授权动作，也不持有 Whimwren 凭据。
 //
@@ -7,7 +7,7 @@
 // 列车：调用方（clued-train-hosted.mjs）只对“本拍刚因受保护文件漂移退回成功”的成员调用一次。三步：
 //   1. PUT update-branch，expected_head_sha = 退回时的 head（GitHub 自己合 main；冲突或 head 已变即拒）；
 //   2. 读新 head：必须是 GitHub 做的合并提交（web-flow、签名已验证），父恰为 [旧 head, main]；
-//   3. 以执行者 App 在新 head 上发 kooyumi-main-merge（external_id 为 main-merge:1:<pr>:<旧 head>:<main>）。
+//   3. 以执行者 App 在新 head 上发 whimwren-main-merge（external_id 为 main-merge:1:<pr>:<旧 head>:<main>）。
 // 任何一步不成立：不发证明，返回原因，不重试（成员保持今天的退回状态，由持有者合 main 推新提交）。从不抛：读写出错也是一条结论。
 import { ADMISSION_APP_ID, MAIN_MERGE_CHECK, appJwt, mainMergeExternalId } from './clued-work-admission.mjs';
 import { appRequest } from './clued-managed-auto-merge.mjs';
