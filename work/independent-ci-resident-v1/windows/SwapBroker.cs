@@ -2192,7 +2192,7 @@ internal static class RunnerJit {
     internal const string Contract="whimwren.ci-runner-jit/1", RequestContract="whimwren.independent-ci.runner-jit-request/1";
     // The issuing Worker (scripts/ci/runner-jit, POST /v1/runner/jit). A slot the Worker has not enabled answers 404 SLOT_DISABLED,
     // which the slot supervisor reads as "slot off" (the old runner service stays).
-    internal static readonly string Issuer="https://clued-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit";
+    internal static readonly string Issuer="https://whimwren-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit";
     internal static readonly Regex SlotName=new Regex(@"\Awhimwren-ci-[a-z0-9]+(?:-[a-z0-9]+)*-(?:win|linux)-[0-9]{2}\z");
     static readonly Regex Code=new Regex(@"\A[A-Z][A-Z0-9_]{1,79}\z");
 

@@ -235,7 +235,7 @@ const AUTHORIZATION_DB_TESTS = [
 // inputs (ci-required-selection.test.mjs checks that every file a database test imports is listed here). The worker's
 // own files only (worker/*): worker/generated is rewritten by every component bump, and those version strings are
 // not what these tests check.
-const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 'apps/clued-cloud/tests/legacy-name-tokens.json', 'scripts/ci/test-clock-guard.mjs', 'scripts/ci/test-clock-imports.mjs', 'apps/clued-cloud/tests/fixtures/integration-runtime/**',
+const MIGRATION_DB_TEST_INPUTS = ['apps/whimwren-cloud/tests/cluster-cleanup.mjs', 'apps/whimwren-cloud/tests/legacy-name-tokens.json', 'scripts/ci/test-clock-guard.mjs', 'scripts/ci/test-clock-imports.mjs', 'apps/whimwren-cloud/tests/fixtures/integration-runtime/**',
   // ci-scan-start-native-db imports this sub-test module directly (it runs inside that file's production-schema run).
   'apps/whimwren-cloud/tests/work-claims-pr-merged-event-db.test.mjs',
   'apps/whimwren-cloud/tests/ci-connection-renew-db.test.mjs',
@@ -254,7 +254,7 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   'archive/scripts/phase2-qualification/minimum-context-compiler/**',
   'development/contracts/information-flow/vendored/**',
   'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json',
-  'apps/clued-cloud/scripts/alt-issuer-provision.mjs', 'apps/clued-cloud/scripts/storage-google-redirect-cutover.mjs',
+  'apps/whimwren-cloud/scripts/alt-issuer-provision.mjs', 'apps/whimwren-cloud/scripts/storage-google-redirect-cutover.mjs',
   // B6 PR-6b: issuer-credentials-db.test.mjs runs the release issuer step's SQL builders, so the step script and what it
   // imports (projection-postflight.mjs) select production-schema too.
   'apps/whimwren-cloud/scripts/issuer-provision.mjs', 'apps/whimwren-cloud/scripts/projection-postflight.mjs',
@@ -399,8 +399,7 @@ export const SUITES = {
       'apps/whimwren-cloud/tests/production-backup-scope-db.test.mjs'],
   },
 };
-// Whimwren 改名 B5-T1 过渡：apps/clued-cloud 将整体挪到 apps/whimwren-cloud（纯挪 PR）。每个套件的路径表里，应用目录下的条目
-// 紧跟它在另一个位置的写法，所以改动的文件在旧位置或新位置都选中同一些套件；可信选择器（main）对着挪动前后的候选都这样选。
+// 路径表里应用目录下的条目统一写成现在的目录（去重）。
 for (const suites of Object.values(SUITES)) for (const id of Object.keys(suites)) suites[id] = withCloudAliases(suites[id]);
 
 // The entry's relative import closure, including the guard preloaded by the clock scanner.
@@ -815,7 +814,7 @@ function pureNodeTestClosure(root, startFile, filesSet) {
     for (const token of lexJs(text)) {
       if (token.kind !== 'str' || !/\.test\.(?:mjs|cjs|js)(?:$|\?)/.test(token.value)) continue;
       const rawRef = token.value.split('?')[0].replaceAll('\\', '/');
-      const bases = file.startsWith('apps/whimwren-cloud/') || file.startsWith('apps/clued-cloud/')
+      const bases = file.startsWith('apps/whimwren-cloud/')
         ? [path.posix.dirname(file), path.posix.dirname(cloudPathIn(root, 'apps/whimwren-cloud/tests'))]
         : [path.posix.dirname(file), '.'];
       const candidates = [path.posix.normalize(path.posix.join(bases[0], rawRef)),
@@ -903,7 +902,7 @@ export function findLintModules(root, { env = process.env, eslintModulesDir } = 
   const usable = (dir) => Boolean(dir) && existsSync(path.join(dir, 'eslint', 'bin', 'eslint.js'));
   const override = eslintModulesDir ?? env.WHIMWREN_PRE_PUSH_LINT_MODULES;
   if (usable(override)) return path.resolve(override);
-  for (const app of ['apps/whimwren-cloud', 'apps/clued-cloud']) {
+  for (const app of ['apps/whimwren-cloud']) {
     if (usable(path.join(root, app, 'node_modules'))) return path.join(root, app, 'node_modules');
   }
   try {
@@ -911,7 +910,7 @@ export function findLintModules(root, { env = process.env, eslintModulesDir } = 
     if (common.status !== 0 || common.error) return null;
     const commonDir = path.resolve(root, common.stdout.trim());
     const mainCheckout = path.dirname(commonDir);
-    for (const app of ['apps/whimwren-cloud', 'apps/clued-cloud']) {
+    for (const app of ['apps/whimwren-cloud']) {
       const candidate = path.join(mainCheckout, app, 'node_modules');
       if (usable(candidate)) return candidate;
     }
@@ -926,9 +925,9 @@ export function runPrepushLint(root, files, { log = console.log, spawn = spawnSy
   const appDir = cloudAppDir(root);
   const appAbs = path.join(root, appDir);
   const relFiles = [...new Set(files.map(slashPath).filter((file) => {
-    const match = /^apps\/(?:whimwren-cloud|clued-cloud)\/(.+)$/.exec(file);
+    const match = /^apps\/whimwren-cloud\/(.+)$/.exec(file);
     return Boolean(match) && existsSync(path.join(appAbs, match[1]));
-  }).map((file) => file.replace(/^apps\/(?:whimwren-cloud|clued-cloud)\//, '')))].sort();
+  }).map((file) => file.replace(/^apps\/whimwren-cloud\//, '')))].sort();
   if (relFiles.length === 0) return 0;
   const modules = findLintModules(root, { env, eslintModulesDir });
   if (!modules) {
@@ -949,7 +948,7 @@ export function runPrepushLint(root, files, { log = console.log, spawn = spawnSy
     let unran = false;
     for (let at = 0; at < relFiles.length; at += 100) {
       const batch = relFiles.slice(at, at + 100);
-      log(`prepush eslint（归属 clued-cloud，只查改动文件 ${batch.length} 个）：${batch.slice(0, 5).join('、')}${batch.length > 5 ? '…' : ''}`);
+      log(`prepush eslint（归属 whimwren-cloud，只查改动文件 ${batch.length} 个）：${batch.slice(0, 5).join('、')}${batch.length > 5 ? '…' : ''}`);
       const result = spawn(process.execPath, [eslintBin, ...batch], { cwd: appAbs, env: { ...env }, stdio: 'inherit', timeout: PREPUSH_TIMEOUT_MS });
       if (result.error || result.signal || result.status === null) {
         log(`prepush eslint 没跑成：${result.error?.message ?? result.signal ?? '退出码为空'}`);
@@ -1267,7 +1266,7 @@ export async function prepushDynamic(root, { base, env = process.env, platform =
 
   // 2e838684: eslint only the changed cloud files, reporting file:line. Uses local eslint or a temporary donor junction.
   const cloudSources = changed.filter((entry) => entry.status !== 'D' &&
-    /^apps\/(?:whimwren-cloud|clued-cloud)\/.+\.(?:[cm]?[jt]sx?)$/.test(entry.file) && !entry.file.includes('/node_modules/') &&
+    /^apps\/whimwren-cloud\/.+\.(?:[cm]?[jt]sx?)$/.test(entry.file) && !entry.file.includes('/node_modules/') &&
     existsSync(path.join(root, entry.file)));
   if (cloudSources.length > 0) {
     const lintModules = findLintModules(root, { env, eslintModulesDir });
@@ -1321,7 +1320,7 @@ export const QUARANTINE_RPC = 'whimwren_ci_flaky_quarantine_v1';
 export const QUARANTINE_FILE_VARIABLE = 'WHIMWREN_CI_QUARANTINE_FILE';
 // The repository's public Supabase address and publishable key, from this file's own (trusted base) checkout, the way
 // whimwren-work-admission.mjs resolvePublicSupabaseConfig reads its default; never the environment or the candidate.
-// B5-T1 过渡：应用目录在旧位置 apps/clued-cloud 或新位置 apps/whimwren-cloud，哪个在读哪个（cloud-app.mjs）。
+// 应用目录是 apps/whimwren-cloud（cloud-app.mjs）。
 export const QUARANTINE_CONFIG_PATH = cloudAppPath(path.join(HERE, '..', '..'), 'app', 'supabase-public-config.ts');
 // The time this file gives a read of GitHub at a job's start.
 const QUARANTINE_READ_TIMEOUT_MS = 20_000;
@@ -2070,8 +2069,8 @@ const CANDIDATE_EXPORT = `const [url, mode, name, root, base, report, hosted, co
 const path = await import('node:path');
 const m = await import(url);
 const fs = await import('node:fs');
-// B5-T1 过渡：候选的命令表 cwd 按旧位置写；换成这个检出里实际的应用目录（先新后旧），和可信一侧（commandIn）一致。
-const APPS = ['apps/whimwren-cloud', 'apps/clued-cloud'];
+// 候选的命令表 cwd 换成这个检出里实际的应用目录，和可信一侧（commandIn）一致。
+const APPS = ['apps/whimwren-cloud'];
 const at = (cwd) => {
   const text = String(cwd).split(String.fromCharCode(92)).join('/');
   const name = APPS.find((app) => text === app || text.startsWith(app + '/'));
@@ -2359,7 +2358,7 @@ export function planFiles(id, { root, files, env = process.env, shardSecondsFile
       throw new RunFilesError(`name test files by repository path, relative to the checkout: ${file}`);
     }
   }
-  // 点名的应用文件按检出里实际的目录认（apps/clued-cloud ↔ apps/whimwren-cloud），与命令 cwd 的解析一致。
+  // 点名的应用文件按检出里实际的目录认，与命令 cwd 的解析一致。
   const named = new Set(list.map((file) => cloudPathIn(root, path.posix.normalize(file))));
   const missing = [...named].filter((file) => !existsSync(path.join(root, file)));
   if (missing.length > 0) throw new RunFilesError(`not found under ${root}: ${missing.join(', ')}`);
@@ -3461,11 +3460,8 @@ function terminalTestReport(status, report, failures) {
 // use it to record a provider-native confirmation for the exact check job.
 const TRAIN_TERMINAL_EXIT = 86;
 // staging-hosted is the hosted fallback for the same S (PLAN-train-hosted-fallback-20261205 2.3): same rule as staging.
-// Whimwren rename B7-1c-c: the merge train's staging branch is renamed to whimwren-train/staging (its hosted fallback to
-// whimwren-train/staging-hosted); both exact refs are the train staging branch while the two names coexist (B8 drops the old
-// ones). Exact values only: a prefix match would take whimwren-train/staging.tmp in as well.
-const TRAIN_STAGING_REFS = new Set(['refs/heads/clued-train/staging', 'refs/heads/clued-train/staging-hosted',
-  'refs/heads/whimwren-train/staging', 'refs/heads/whimwren-train/staging-hosted']);
+// Exact values only: a prefix match would take whimwren-train/staging.tmp in as well.
+const TRAIN_STAGING_REFS = new Set(['refs/heads/whimwren-train/staging', 'refs/heads/whimwren-train/staging-hosted']);
 function trainStaging(env) {
   return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push'
     && TRAIN_STAGING_REFS.has(env.GITHUB_REF) && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '');

@@ -52,7 +52,7 @@ const GATE_JOB = 'admission-gate';
 // Existing repository executor identity, observed on PR #688. This permits
 // proof lookup only; it does not move a bot onto the trusted runner route.
 const EXECUTOR_LOGIN = 'whimwren-admission[bot]';
-// 列车登录名单，唯一出处：谁推到 clued-train/staging 的 S 算列车的。App 5368905 的 bot（节点开的列车，删净时去掉）与执行者
+// 列车登录名单，唯一出处：谁推到 whimwren-train/staging 的 S 算列车的。App 5368905 的 bot（节点开的列车，删净时去掉）与执行者
 // App 5164952 的 bot（托管机上的列车一拍，PLAN-cicd-endstate-v3-20261130 1.2）。读它的：重套件工作流的 place 作业
 // （scripts/ci/whimwren-place.mjs）；runner 钩子单独安装、留副本，测试逐字比对（whimwren-runner-job-started.test.mjs）。
 export const TRAIN_LOGINS = Object.freeze(['whimwren-ci-checks-turing-20261018[bot]', EXECUTOR_LOGIN]);
@@ -310,15 +310,13 @@ export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
 
 // C2 (任务 a4980576, PLAN-s6v3-ding-followup-20261130 第 3 节): the train lands S by fast-forwarding main to the very
 // commit it tested on a staging ref, so the main push of S needs no second heavy run when S's latest push run of this
-// workflow on clued-train/staging or clued-train/staging-hosted was pushed by a bot of TRAIN_LOGINS, passed, and has
+// workflow on whimwren-train/staging or whimwren-train/staging-hosted was pushed by a bot of TRAIN_LOGINS, passed, and has
 // every required name of TARGETS[workflow].jobs exactly once and passed, and no "-skipped" copy of one (a run whose
 // place said no also ends in success, and it tested nothing). Other jobs (place, shards) are not read. A merge commit
 // never ran on a staging ref, so its main push runs. Asked by scripts/ci/whimwren-place.mjs on a main push only; any read
 // that fails or any record that does not fit answers run_heavy: true with a code of STAGING_REASONS, never an error text.
-// Whimwren 改名（B7-1a；映射表 b4-train-branch）：暂存分支新旧名都认，显式枚举（whimwren-train/staging.tmp、
-// whimwren-train/staging-other 之类一概不认）；旧名留到 B7-3/B8。
-export const STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'clued-train/staging-hosted',
-  'whimwren-train/staging', 'whimwren-train/staging-hosted']);
+// 暂存分支按名字逐个列出（whimwren-train/staging.tmp、whimwren-train/staging-other 之类一概不认）。
+export const STAGING_BRANCHES = Object.freeze(['whimwren-train/staging', 'whimwren-train/staging-hosted']);
 // K9 (PLAN-pr-to-merge-latency-20261202 C): a staging push of S is asked too. S's tree equal to the tree of another
 // staging run of this workflow (a different commit: same members and base re-composed after a source or policy change, a
 // lapsed lease, a rescue) makes that run the tree's one real run (rule 41ab823a, same tree same check one real run); the

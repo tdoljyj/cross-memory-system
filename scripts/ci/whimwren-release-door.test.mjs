@@ -152,9 +152,9 @@ test("release door v1: main prints the input, reports the answer and exits 0 onl
 // from tracked files. Every hit is reported at once as file:line:word.
 const RETIRED_WORDS = ["WHIMWREN_RELEASE_GRANT_ENFORCE", "WHIMWREN_RELEASE_TOKEN", "whimwren-release-grant", "发布门口", "'release-door'"];
 const RAW_EXEMPT_PREFIXES = [
-  "apps/clued-cloud/supabase/migrations/", // history, never rewritten
-  "apps/clued-cloud/supabase/ledger/",
-  "apps/clued-cloud/supabase/production-schema/", // production catalog snapshot (role check constraint, migration-owned)
+  "apps/whimwren-cloud/supabase/migrations/", // history, never rewritten
+  "apps/whimwren-cloud/supabase/ledger/",
+  "apps/whimwren-cloud/supabase/production-schema/", // production catalog snapshot (role check constraint, migration-owned)
   // B8-A1 已归档：这 3 棵树在 archive/ 下；artifacts/clued-two-level-snapshots 挪不动，留在原处照旧豁免。
   "archive/artifacts/",
   "artifacts/clued-two-level-snapshots/",
@@ -179,7 +179,7 @@ const RAW_EXEMPT_FILES = [
 ];
 
 test("release door v1: no tracked file still names the retired token, switch, grant script or release-door role", () => {
-  // Whimwren 改名 B5-T1 过渡：豁免里的应用路径按检出里实际的目录认（apps/clued-cloud ↔ apps/whimwren-cloud）。
+  // 豁免里的应用路径按检出里实际的目录认。
   const RETIRED_EXEMPT_PREFIXES = RAW_EXEMPT_PREFIXES.map((entry) => cloudPathIn(ROOT, entry));
   const RETIRED_EXEMPT_FILES = RAW_EXEMPT_FILES.map((entry) => cloudPathIn(ROOT, entry));
   for (const exempt of [...RETIRED_EXEMPT_PREFIXES, ...RETIRED_EXEMPT_FILES]) {

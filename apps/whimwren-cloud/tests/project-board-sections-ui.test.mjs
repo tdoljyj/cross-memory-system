@@ -390,3 +390,16 @@ test('a preview can be dropped, and claims that cannot be carried over are named
   assert.doesNotMatch(f.text(f.section(SWITCH_CARD)), /预演结果/);
   assert.equal(f.buttons('确认切换').length, 0);
 });
+
+test('a dedicated board shows paused tasks and unpause words without opening the columns', async () => {
+  const value = generic();
+  value.data.pauses = [{ id: 'task-2', title: '停着的任务', pause_note: '等你定范围' },
+    { id: 'task-3', title: '解开的任务', unpause_words: '解除吧' }];
+  const f = fixture('');
+  await f.answer(0, value);
+  await f.answer(1, boardParts());
+  for (const part of ['停着的任务', '暂停中', '等你定范围', '解开的任务', '解除暂停时你的原话：“解除吧”']) {
+    assert.ok(f.text().includes(part), part);
+  }
+  assert.doesNotMatch(f.text(), /通用任务一/);
+});

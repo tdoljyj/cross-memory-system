@@ -62,6 +62,8 @@ SCOPE_MIGRATIONS.push('20261231110000_task_board_switch_v1.sql');
 SCOPE_MIGRATIONS.push('20261231160000_task_board_switch_timeout_v1.sql');
 // Project hooks patch the active claims read and use the project board owner check, so they follow both.
 SCOPE_MIGRATIONS.push('20261231170000_project_hooks_v1.sql');
+// Unpausing on the Owner's word patches the write check and the board read, so it follows them.
+SCOPE_MIGRATIONS.push('20261231200000_task_board_unpause_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';

@@ -21,7 +21,7 @@ const WF = 'whimwren-required-tests.yml';
 const REQUIRED = [...TARGETS['whimwren-required-tests.yml'].jobs];
 const reply = (status, body) => ({ ok: status === 200, status, json: async () => body });
 
-const priorRun = (change = {}) => ({ id: 500, run_attempt: 2, run_number: 80, event: 'push', head_branch: 'clued-train/staging',
+const priorRun = (change = {}) => ({ id: 500, run_attempt: 2, run_number: 80, event: 'push', head_branch: 'whimwren-train/staging',
   head_sha: SHA_OLD, head_commit: { id: SHA_OLD, tree_id: TREE }, path: `.github/workflows/${WF}`, status: 'completed',
   conclusion: 'success', actor: BOT, repository: { full_name: REPO }, head_repository: { full_name: REPO }, ...change });
 const okJobs = () => REQUIRED.map((name, i) => ({ id: 10 + i, run_id: 500, name, status: 'completed', conclusion: 'success' }));
@@ -41,7 +41,7 @@ function github({ runs = [priorRun()], jobs = okJobs(), tree = TREE } = {}) {
   };
   return { fetchImpl, calls };
 }
-const env = (change = {}) => ({ GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_ACTOR: BOT.login,
+const env = (change = {}) => ({ GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/whimwren-train/staging', GITHUB_ACTOR: BOT.login,
   GITHUB_SHA: SHA_NEW, GITHUB_RUN_ID: '900', GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_OWNER: 'o', GITHUB_TOKEN: 't',
   REUSE_WORKFLOW: WF, ...change });
 
@@ -56,7 +56,7 @@ test('K9 不同 sha、同一棵树、前一次是绿的 staging 运行 → 复�
 });
 
 test('K9 staging-hosted 上的绿运行同样算；本次运行自己不算', async () => {
-  const hosted = await evaluateStagingRun(env(), github({ runs: [priorRun({ head_branch: 'clued-train/staging-hosted' })] }).fetchImpl);
+  const hosted = await evaluateStagingRun(env(), github({ runs: [priorRun({ head_branch: 'whimwren-train/staging-hosted' })] }).fetchImpl);
   assert.equal(hosted.run_heavy, false);
   const self = await evaluateStagingRun(env({ GITHUB_RUN_ID: '500' }), github().fetchImpl);
   assert.equal(self.run_heavy, true);
@@ -89,7 +89,7 @@ test('K9 读不到树或读失败 → 照跑，原因码不带错误文本', asy
 });
 
 test('K9 非列车名单的推送者、别的引用 → 不读、照跑', async () => {
-  for (const change of [{ GITHUB_ACTOR: 'someone' }, { GITHUB_REF: 'refs/heads/clued-train/other' }]) {
+  for (const change of [{ GITHUB_ACTOR: 'someone' }, { GITHUB_REF: 'refs/heads/whimwren-train/other' }]) {
     const g = github();
     const got = await evaluateStagingRun(env(change), g.fetchImpl);
     assert.deepEqual([got.run_heavy, got.reason, g.calls.length], [true, 'push_context_not_eligible', 0]);
@@ -107,7 +107,7 @@ test('K9 place：staging 推送命中 → run=false、reuse=true、reuse_source 
     writeFileSync(outputPath, '');
     t.mock.method(console, 'log', () => {});
     await main({ ...env(), GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath,
-      GITHUB_WORKFLOW_REF: `${REPO}/.github/workflows/${WF}@refs/heads/clued-train/staging` }, g.fetchImpl);
+      GITHUB_WORKFLOW_REF: `${REPO}/.github/workflows/${WF}@refs/heads/whimwren-train/staging` }, g.fetchImpl);
     t.mock.restoreAll();
     return Object.fromEntries(readFileSync(outputPath, 'utf8').trim().split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
   };

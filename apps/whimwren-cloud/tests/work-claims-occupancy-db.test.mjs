@@ -344,8 +344,29 @@ test('看板字段：board_pause 只有 user_explicit 能写和删', async () =>
     { field_mode: 'replace' }));
   committed(await update(who, id, one, { title: '改名' }));
   committed(await update(who, id, one, { type_fields: { board_level: 'P1' } }));
-  committed(await update(who, id, one, { type_fields: { board_pause: null } }, ownerSays));
+  // Unpausing takes the Owner's words in the same write, and they stay on the task.
+  rejected(await update(who, id, one, { type_fields: { board_pause: null } }, ownerSays), 'board_unpause_words_required');
+  rejected(await update(who, id, one, { type_fields: { board_pause: null, board_unpause: { words: ' ' } } }, ownerSays),
+    'board_field_invalid');
+  rejected(await update(who, id, one, { type_fields: { board_unpause: { words: '解除' } } }, ownerSays),
+    'board_unpause_not_unpausing');
+  rejected(await update(who, id, one, { type_fields: { board_pause: null, board_unpause: { words: '解除' } } }),
+    'board_pause_owner_only');
+  assert.deepEqual((await typeFields(one)).board_pause, { note: '停' });
+  committed(await update(who, id, one, { type_fields: { board_pause: null, board_unpause: { words: '解除' } } }, ownerSays));
   assert.equal((await typeFields(one)).board_pause, undefined);
+  assert.deepEqual((await typeFields(one)).board_unpause, { words: '解除' });
+  // Words from an earlier unpause do not serve a later one.
+  // Nothing but an unpause changes or removes them.
+  rejected(await update(who, id, one, { type_fields: { board_unpause: null } }), 'board_unpause_not_unpausing');
+  rejected(await update(who, id, one, { type_fields: { execution_bucket: 'now' }, relations: {} }, { field_mode: 'replace' }),
+    'board_unpause_not_unpausing');
+  assert.deepEqual((await typeFields(one)).board_unpause, { words: '解除' });
+  // A new pause drops them, even when the writer sends them back, so they never serve a later unpause.
+  committed(await update(who, id, one, { type_fields: { board_pause: { note: '又停' }, board_unpause: { words: '解除' } } },
+    ownerSays));
+  assert.equal((await typeFields(one)).board_unpause, undefined);
+  rejected(await update(who, id, one, { type_fields: { board_pause: null } }, ownerSays), 'board_unpause_words_required');
 });
 
 // ---- follow-ups of the review of the previous step (PLAN §12) ----
