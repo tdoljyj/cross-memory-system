@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 
-export const COMPONENT_VERSION='1.0.4';
+export const COMPONENT_VERSION='1.0.5';
 export const NON_PR_CONTROL_SOURCE_PATH='scripts/ci/clued-non-pr-control-sources.json';
 export const NON_PR_CONTROL_SOURCE_SCHEMA='clued.non-pr-control-sources/1';
 export const NON_PR_CONTROL_MAX_BYTES=524288;
@@ -29,21 +29,6 @@ export const NON_PR_CONTROL_FILES=freeze({
       "probe-company-win-01": "e9d3a88481e33b2fa7ab26fb4ccce67c87a95e70e47d4520eee3aab870e4c190",
       "probe-home-win-01": "1c8e63c417f3c139435bbbdc9eff3007d74b162c745f5cd0c6d88a00f50c6f8c",
       "panel": "f6dab50b88823d3dc0e6a7901024d73956582a7a422525084348f52d258b1150"
-    }
-  },
-  ".github/workflows/clued-front-main-merge.yml": {
-    "family": "front_main_merge_dispatch",
-    "workflow_blob": "eab092359b4d5d839251b67ecff557387fac604d",
-    "source_sha256": "108d5382120c6eb5fc1a7cbd3a9f21152bf727cf5ff8ef527b86208ea49029ca",
-    "workflow_definition_sha256": "9823eed4cd50ff7863f86b8d5f54f88a7f9f923afa990352726d53a46a5db287",
-    "triggers": [
-      "push",
-      "schedule",
-      "workflow_dispatch"
-    ],
-    "roles": {
-      "admission-gate": "2b609bfa2f0df5218d4f2db824737fb6066b54f132626a1470a49bc606743348",
-      "merge-main": "8761344f2484918e9b1aa2504824f9bdc1cf38ae4a040dcb8d0799e41c0f59a8"
     }
   },
   ".github/workflows/clued-native617-admission-dispatch.yml": {

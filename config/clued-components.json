@@ -624,7 +624,7 @@
     {
       "id": "script.non-pr-control-source",
       "kind": "script",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "description": "Exact non-PR Source metadata classifier; candidate until separately accepted Source placement. No execution authority.",
       "root": "scripts/ci",
       "files": [
@@ -655,7 +655,7 @@
     {
       "id": "script.control-workflow-source",
       "kind": "script",
-      "version": "1.0.26",
+      "version": "1.0.27",
       "description": "Exact historical control Source families and bounded completion observer successor; no route, secret or execution grant.",
       "root": ".",
       "files": [
