@@ -759,20 +759,80 @@ test('Windows suite capacity holds beyond the old deadline, including descendant
     assert.deepEqual(await run.done, [0, null]);
   });
 
-test('Windows suite capacity waits beyond the old queue deadline for memory above the resume line',
+test('Windows suite capacity starts once when memory comes back above the resume line within waitMs',
   { skip: process.platform !== 'win32' }, async (t) => {
     const start = slotFixture(t);
     start.memoryShort(true);
-    const run = start('busy', { waitMs: 5_000 });
+    const run = start('busy');
     await waitForSlotFixture(run, () => run.ready() || /resources: physical memory/.test(run.output()));
     assert.equal(run.ready(), false, 'memory is below the resume line');
-    await delay(5_100);
-    assert.equal(run.closed, false, run.output());
-    assert.equal(run.ready(), false);
     start.memoryShort(false);
     await waitForSlotFixture(run, run.ready);
     run.release();
     assert.deepEqual(await run.done, [0, null]);
+    assert.doesNotMatch(run.output(), /LOCAL_SUITE_SLOT_TIMEOUT|LOCAL_SUITE_PREEMPTED/);
+  });
+
+// 661670e1: a host whose headroom never reaches the need (a resident non-CI process) must not keep the entry queued for
+// good. In-process with a fake capacity and a mocked identity probe, as targeted-remote.test.mjs does for onBlocked.
+function slotWaitFixture(t) {
+  const GIB = 1024 ** 3;
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slot-wait-'));
+  const probe = childProcess.execFileSync;
+  t.mock.method(childProcess, 'execFileSync', (file, args, options) => {
+    if (file === 'powershell.exe' && args.includes('-Command') && args.at(-1).includes(`foreach ($id in ${process.pid})`)) {
+      return `${process.pid} 123456789`;
+    }
+    return probe(file, args, options);
+  });
+  syncBuiltinESMExports();
+  const errors = [];
+  const lines = [];
+  t.mock.method(console, 'error', (line) => errors.push(String(line)));
+  t.mock.method(console, 'log', (line) => lines.push(String(line)));
+  // The resident use keeps the headroom (keepMem already deducted) at 1 GiB, below the 3 GiB need.
+  const capacity = { suspend: 0, needsFor: () => ({ physical: 3 * GIB, commit: 3 * GIB, cpu: 1 }),
+    usage: async () => new Map(), sample: async () => ({ physical: 1 * GIB, commit: 20 * GIB, cpu: 8 }) };
+  const stop = new AbortController();
+  let run;
+  t.after(async () => {
+    stop.abort();
+    await run;
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    await rm(directory, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const state = { started: false };
+  return { errors, lines, state, directory, start: async (options) => {
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    run = withLocalSuiteSlot('fleet-contract', { root: ROOT, env: {}, timeoutExit: 124,
+      beforeStart: () => { state.started = true; }, work: { files: null } },
+      { capacity, directory, probeMs: 50, signal: stop.signal, ...options });
+    return Promise.race([run, delay(15_000).then(() => 'still queued')]);
+  } };
+}
+
+test('Windows: a ticket the host never has room for gives up at waitMs with LOCAL_SUITE_SLOT_TIMEOUT',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const fixture = slotWaitFixture(t);
+    const result = await fixture.start({ waitMs: 1_500 });
+    assert.equal(result, 124, fixture.lines.join('\n'));
+    assert.equal(fixture.state.started, false);
+    assert.match(fixture.errors.join('\n'), /LOCAL_SUITE_SLOT_TIMEOUT: fleet-contract .*resources: physical memory \(need 3\.0 GiB, have 1\.0 GiB\).*suite did not start/);
+    assert.deepEqual(readdirSync(fixture.directory).filter((n) => n.startsWith('clued-local-suite-v1-')), []);
+  });
+
+test('Windows: a blocked ticket repeats its queue line with the shortfall and the time waited',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const fixture = slotWaitFixture(t);
+    const result = await fixture.start({ waitMs: 1_000, reportMs: 100 });
+    assert.equal(result, 124);
+    const queued = fixture.lines.filter((line) => /: queue position 1;/.test(line));
+    assert.ok(queued.length >= 2, fixture.lines.join('\n'));
+    for (const line of queued) {
+      assert.match(line, /resources: physical memory \(need 3\.0 GiB, have 1\.0 GiB\)/);
+      assert.match(line, /waited \d+(\.\d)? s of 1\.0 s/);
+    }
   });
 
 function pregrantFixture(t, { jobStatus } = {}) {
@@ -1244,7 +1304,7 @@ test('Windows suite capacity reserves each resource and cancellation drains the 
     const waiter = start('waiter', { resources: { commit: 1, cpu: 1 }, consoleCancel: true });
     // The holder's CPU is already in the idle sample; only memory is reserved for it.
     await waitForSlotFixture(waiter, () => /resources: /.test(waiter.output()));
-    assert.match(waiter.output(), /resources: commit headroom\r?$/m);
+    assert.match(waiter.output(), /resources: commit headroom\b/);
     assert.ok(!waiter.ready());
     waiter.cancel();
     assert.deepEqual(await waiter.done, [130, null]);
@@ -1377,16 +1437,26 @@ test('M2: a Windows identity-probe timeout keeps a waiting suite queued until a 
     assert.deepEqual(await waiting.done, [0, null]);
   });
 
-test('M2: persistent Windows identity-probe failure keeps waiting until cancelled',
+test('M2: persistent Windows identity-probe failure gives up at waitMs without starting',
   { skip: process.platform !== 'win32' }, async (t) => {
     const start = slotFixture(t);
     const waiting = start('waiting', { probeErrors: 1000, waitMs: 1_500 });
-    await waitForSlotFixture(waiting, () => /synthetic identity probe timeout/.test(waiting.output()));
-    await delay(1_600);
-    assert.equal(waiting.child.exitCode, null, 'the old deadline did not cancel the request');
-    waiting.cancel();
-    assert.deepEqual(await waiting.done, [130, null]);
+    const result = await Promise.race([waiting.done, delay(20_000).then(() => 'still queued')]);
+    assert.deepEqual(result, [75, null], waiting.output());
     assert.ok(!waiting.ready());
+    assert.match(waiting.output(), /LOCAL_SUITE_SLOT_TIMEOUT: retrigger-counter .*synthetic identity probe timeout/);
+    assert.match(waiting.output(), /retrigger-counter.*did not start/);
+  });
+
+test('Windows run-files --only-named exits 75 when the host never has room within waitMs',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const start = slotFixture(t);
+    start.memoryShort(true);
+    const run = start('files', { mode: '--run-files', onlyNamed: true, waitMs: 1_500 });
+    const result = await Promise.race([run.done, delay(30_000).then(() => 'still queued')]);
+    assert.deepEqual(result, [75, null], run.output());
+    assert.ok(!run.ready());
+    assert.match(run.output(), /LOCAL_SUITE_SLOT_TIMEOUT: retrigger-counter .*resources: physical memory/);
   });
 
 test('L2: a Unix held slot expires, reports the owner, and drains its descendants before admission',
@@ -1434,7 +1504,7 @@ test('L1: selector help distinguishes suite failure from a platform-specific int
   assert.match(help.stdout, /1 .*suite fail/i);
   if (process.platform === 'win32') {
     assert.match(help.stdout, /130 .*interrupted/i);
-    assert.doesNotMatch(help.stdout, /75 .*local suite.*timeout/i);
+    assert.match(help.stdout, /75 .*did not start within 90 minutes/i);
   } else assert.match(help.stdout, /75 .*local suite.*timeout/i);
 });
 

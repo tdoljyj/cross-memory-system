@@ -102,7 +102,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { install as installDeps, npmCommand, runNpm } from './ci-deps.mjs';
-import { CPU_SAMPLE_MS, HOST_KEEPS, RESIDENT_STALE_MS, RESIDENT_STATUS_WINDOWS, RUN_NEEDS, cpuTimeDeltas } from './local-suite-capacity.mjs';
+import { CPU_SAMPLE_MS, HOST_KEEPS, QUEUE_REPORT_MS, RESIDENT_STALE_MS, RESIDENT_STATUS_WINDOWS, RUN_NEEDS, YIELD_TIMEOUT_MS,
+  cpuTimeDeltas } from './local-suite-capacity.mjs';
 import { localVerifyEnv, TEST_ENV_VERSION, testEnv } from './test-env.mjs';
 
 export { HOST_KEEPS, RUN_NEEDS };
@@ -502,7 +503,6 @@ export const VM_KEEPS = { memGb: 6, cores: 4, dataGb: 5 };
 const RAMP_MS = 120_000; // a run just started has not yet taken what it will take
 const QUEUE_POLL_MS = 1000;
 const QUEUE_GRACE_MS = 3000; // a wait this short is not worth a line
-const QUEUE_REPORT_MS = 60_000;
 const GIB = 1024 ** 3;
 
 const runsDirOf = (home) => path.join(home, 'runs');
@@ -811,7 +811,7 @@ export function refreshUmbrella(home, handle, { alive = processAlive, now = Date
 
 // The resident independent CI's status page (defect e0a5630d), as either side of a run sees it.
 export const RESIDENT_STATUS = process.platform === 'win32' ? RESIDENT_STATUS_WINDOWS : toWslPath(RESIDENT_STATUS_WINDOWS);
-export const YIELD_TIMEOUT_MS = 90 * 60_000; // all the waits of one side of a run together; longer than a resident batch normally runs
+export { YIELD_TIMEOUT_MS }; // all the waits of one side of a run together; longer than a resident batch normally runs
 const YIELD_POLL_MS = 30_000;
 const YIELD_REPORT_MS = 5 * 60_000;
 

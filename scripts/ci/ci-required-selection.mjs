@@ -1684,7 +1684,7 @@ async function runTargetedFiles(id, { root, env, files, onlyNamed, runtimeReader
       throw error;
     }
   };
-  for (const group of plan.groups) {
+  for (const [index, group] of plan.groups.entries()) {
     const whole = group.reasons.length > 0;
     for (const reason of group.reasons) log('  ' + group.suite + ' 整套兜底：' + reason);
     const options = { root, env: { ...env, CI_BASE_SHA: plan.base }, log, files: whole ? null : group.files, targetedTiming: true, beforeStart };
@@ -1699,6 +1699,12 @@ async function runTargetedFiles(id, { root, env, files, onlyNamed, runtimeReader
     log('run-files 组 ' + group.suite + '：' + (whole ? '整套' : group.files.length + ' 个文件') + '，退出 ' + status);
     if (status !== 0) failures.push({ suite: group.suite, status });
     if (process.platform === 'win32' && status === LOCAL_INTERRUPTED_EXIT) return status;
+    // No slot within YIELD_TIMEOUT_MS: the same shortfall holds every later group, which would add up to one wait each.
+    if (process.platform === 'win32' && status === LOCAL_TIMEOUT_EXIT) {
+      const rest = plan.groups.slice(index + 1).map(({ suite }) => suite);
+      if (rest.length) log('run-files 其余组未开始：' + rest.join('，') + '（本机套件槽未等到，同一缺口挡着）');
+      break;
+    }
     // A setup failure may have left a Job without proof of drain. Let this
     // entry exit so the next owner can verify and reclaim its reservation.
     if (process.platform === 'win32' && status === 2) break;
@@ -1773,7 +1779,7 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
       closeSync(fd);
     }
     const localWindows = process.platform === 'win32' && env.GITHUB_ACTIONS !== 'true';
-    // An older candidate entry can still report its own slot timeout.
+    // A candidate entry can still report its own slot timeout.
     const status = localWindows && (run.status === LOCAL_TIMEOUT_EXIT || run.status === null) ? 2 : run.status;
     if (localWindows && status === 2) {
       log(`::error title=${id}::候选入口未执行完（${run.error?.message ?? run.status ?? run.signal}）`);
@@ -1852,7 +1858,8 @@ const isNodeTest = (argv) => argv[0] === 'node' && argv.includes('--test');
 // (unfinishedTests). 25 minutes: 1.5 times the longest step of a passing job (987 s), above the one command of the 11-23
 // slow window (1287 s), and a hang is named 25 minutes after the command starts or, in a perFile command, after the file's
 // last test began or ended: before the job's own limit when that comes early in the job (migration-verify 90 minutes,
-// ci-suites 45). It catches a hang; it is not a speed gate.
+// ci-suites 45). It catches a hang; it is not a speed gate. The wait for a local suite slot before a command starts is not
+// counted here: YIELD_TIMEOUT_MS (local-suite-capacity.mjs) caps it, then LOCAL_SUITE_SLOT_TIMEOUT and exit 75.
 export const COMMAND_TIMEOUT_MS = 25 * 60_000;
 const UNFINISHED_SHOWN = 20;
 const limitText = (ms) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} 分钟` : `${ms / 1000} 秒`);
@@ -2941,6 +2948,15 @@ export async function runSelected(suites, { root, env = process.env, run = runSu
     if (status === TRAIN_TERMINAL_EXIT) terminal = true;
     if (env.GITHUB_ACTIONS !== 'true') {
       if (localWindows && status === LOCAL_INTERRUPTED_EXIT) return status;
+      // No local slot within YIELD_TIMEOUT_MS: the suite did not start, which is no failure. The same shortfall holds the
+      // later suites, so none of them starts either.
+      if (localWindows && status === LOCAL_TIMEOUT_EXIT) {
+        timedOut = true;
+        summary(`- \`${id}\`: **did not start** (no local suite slot)\n`);
+        const rest = suites.slice(suites.indexOf(id) + 1);
+        if (rest.length) log(`local suites not started: ${rest.join(' ')} (no local suite slot)`);
+        break;
+      }
       if (!localWindows && status === LOCAL_TIMEOUT_EXIT) timedOut = true;
       if (localWindows && status === 2) {
         summary(`- \`${id}\`: **did not complete**\n`);
@@ -3078,8 +3094,10 @@ async function main(argv, env = process.env) {
   }
   if (argv.includes('--help') || argv.includes('-h')) {
     console.log(USAGE);
+    const { YIELD_TIMEOUT_MS } = await import('./local-suite-capacity.mjs');
     console.log(process.platform === 'win32'
-      ? `Exit codes: 1 for a suite failure; 2 if the suite did not complete; ${LOCAL_INTERRUPTED_EXIT} if interrupted (Ctrl+C).`
+      ? `Exit codes: 1 for a suite failure; 2 if the suite did not complete; ${LOCAL_TIMEOUT_EXIT} if the suite did not start within `
+        + `${YIELD_TIMEOUT_MS / 60_000} minutes (no local suite slot, LOCAL_SUITE_SLOT_TIMEOUT); ${LOCAL_INTERRUPTED_EXIT} if interrupted (Ctrl+C).`
       : `Exit codes: 1 for a suite failure; ${LOCAL_TIMEOUT_EXIT} for a local suite slot timeout (waiting or holding).`);
     console.log('--run-files 执行点名测试，并按与本地 origin/main 的共同祖先计算影响范围，涵盖分支提交、暂存、未暂存和未忽略的新文件。');
     console.log('--run-files <套件> <文件...> --only-named 仅执行点名文件，不扩展影响范围。');
