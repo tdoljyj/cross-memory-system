@@ -104,6 +104,8 @@ with repository files.
 
 `--post-deploy` 要求两个必需键均有服务行，每行的修订已追平、摘要一致。未满五分钟的积压每十秒重读一次，最多等待约三分钟。任务失败、摘要不符、积压已满五分钟或等待结束仍未追平时，验收失败并报告具体投影键。即使 cron 关闭且没有心跳，已追平的快照也能立即通过。
 
+两种模式都在同一个只读事务里读 `clued_watchdog.projection_watchdog_status_v1()`（只授给发布门登录 `clued_release_turing`），把 watchdog 存下的结论（`status`、`incident_started_at`、在开的 `active_keys`、未处理通知条数 `pending_event_count`、上次巡检 `last_seen_at`）写进凭据的 `projection_watchdog_status`，并在日志打印一行 `projection_watchdog_status: …`。它只是记录：任何状态都不影响放行；读不到（函数尚未迁移、没有授权）时记 `{"error":"watchdog_status_unavailable","code":<SQLSTATE>}`，发布照常（Task 0acec439）。
+
 Production migration history predates a unified versioning convention. The
 MTPE source file `20260924110000_mtpe_universal_intake_auto_priority.sql` was
 applied on 2026-09-23 as history version `20260923050444`; the SQL is identical

@@ -447,3 +447,113 @@ test('post-commit projection refresh is coalesced, least-privilege, CAS-safe, an
     await stopCluster(server);
   }
 });
+
+// clued_watchdog.projection_watchdog_status_v1 (Task 0acec439): the release
+// gate's read-only window on the watchdog's stored verdict. The watchdog tables
+// exist only in the production chain (history-only 20260924015924), so this
+// replays that file itself around the new migration.
+const STATUS_MIGRATION = 'supabase/migrations/20261204190000_projection_watchdog_status_v1.sql';
+const WATCHDOG_CANONICAL = 'supabase/ledger/history-only/20260924015924_projection_watchdog_cloud_canonical.sql';
+const STATUS_FN = 'clued_watchdog.projection_watchdog_status_v1()';
+
+test('watchdog status is a read-only window granted to the release gate login only', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-watchdog-status-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: crypto.randomBytes(32).toString('hex'),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  let admin;
+  try {
+    await startCluster(server);
+    admin = server.getPgClient();
+    await admin.connect();
+    await admin.query(`create role anon nologin; create role authenticated nologin;
+      create role service_role nologin bypassrls; create role clued_projection_watchdog nologin;
+      create schema extensions; create extension pgcrypto with schema extensions;
+      create schema clued_watchdog;
+      revoke all on schema clued_watchdog from public,anon,authenticated,service_role;`);
+    const migration = await fs.readFile(path.join(root, STATUS_MIGRATION), 'utf8');
+    const status = async (role) => {
+      await admin.query(`set role ${role}`);
+      try {
+        await admin.query('begin read only');
+        const { rows } = await admin.query(`select ${STATUS_FN} as status`);
+        await admin.query('commit');
+        return rows[0].status;
+      } catch (error) {
+        await admin.query('rollback');
+        throw error;
+      } finally {
+        await admin.query('reset role');
+      }
+    };
+    const grantees = async () => (await admin.query(`select coalesce(r.rolname,'PUBLIC') as grantee, a.privilege_type
+      from pg_catalog.pg_proc p cross join lateral pg_catalog.aclexplode(p.proacl) a
+      left join pg_catalog.pg_roles r on r.oid=a.grantee
+      where p.oid=$1::regprocedure order by 1`, [STATUS_FN])).rows.map(row => `${row.grantee}:${row.privilege_type}`);
+
+    // The repository chain has no watchdog tables and no release login: the
+    // migration still applies, and the function grants nobody anything.
+    await admin.query(migration);
+    assert.deepEqual(await grantees(), ['postgres:EXECUTE']);
+    await assert.rejects(status('postgres'), { code: '42P01' });
+
+    // The production chain: real watchdog tables, then the release login as
+    // history-only 20261019144310 created it, then the migration again.
+    await admin.query(await fs.readFile(path.join(root, WATCHDOG_CANONICAL), 'utf8'));
+    await admin.query(`create role clued_release_turing login nosuperuser nocreatedb nocreaterole
+        noinherit noreplication nobypassrls password null;
+      grant usage on schema clued_watchdog to clued_release_turing;`);
+    await admin.query(migration);
+    assert.deepEqual(await grantees(), ['clued_release_turing:EXECUTE', 'postgres:EXECUTE']);
+    const { rows: [definition] } = await admin.query(`select prosecdef, provolatile, proconfig
+      from pg_catalog.pg_proc where oid=$1::regprocedure`, [STATUS_FN]);
+    assert.deepEqual(definition, { prosecdef: true, provolatile: 's', proconfig: ['search_path=""'] });
+    for (const role of ['public', 'anon', 'authenticated', 'service_role', 'clued_projection_watchdog']) {
+      assert.equal((await admin.query(`select pg_catalog.has_function_privilege($1,$2,'execute') as ok`,
+        [role, STATUS_FN])).rows[0].ok, false, role);
+    }
+
+    const fresh = await status('clued_release_turing');
+    assert.equal(fresh.schema, 'clued.projection-watchdog-status/v1');
+    assert.ok(Number.isFinite(Date.parse(fresh.observed_at)));
+    assert.deepEqual({ ...fresh, observed_at: null }, { schema: 'clued.projection-watchdog-status/v1', observed_at: null,
+      status: 'UNKNOWN', incident_started_at: null, active_keys: [], last_seen_at: null, pending_event_count: 0 });
+
+    // Pending means what projection_watchdog_events_pending_idx covers: a model
+    // notification not yet processed. A processed one and a recovery record are not.
+    const { rows: [{ id }] } = await admin.query(`insert into clued_watchdog.projection_watchdog_events
+        (fingerprint,notify_model,processed_at,payload)
+      values ('f1',true,null,'{}'),('f0',true,now(),'{}'),('recovered',false,null,'{}')
+      returning id`);
+    await admin.query(`update clued_watchdog.projection_watchdog_state set status='ANOMALY',
+      incident_started_at='2026-12-03T14:00:00Z', active_keys='{heartbeat:stale,tenants:unserved}',
+      last_seen_at='2026-12-04T03:00:00Z', last_event_id=$1 where singleton`, [id]);
+    const anomaly = await status('clued_release_turing');
+    assert.equal(anomaly.status, 'ANOMALY');
+    assert.equal(Date.parse(anomaly.incident_started_at), Date.parse('2026-12-03T14:00:00Z'));
+    assert.equal(Date.parse(anomaly.last_seen_at), Date.parse('2026-12-04T03:00:00Z'));
+    assert.deepEqual(anomaly.active_keys, ['heartbeat:stale', 'tenants:unserved']);
+    assert.equal(anomaly.pending_event_count, 1);
+
+    // No singleton row: the window still answers UNKNOWN, never null.
+    await admin.query('delete from clued_watchdog.projection_watchdog_state');
+    const empty = await status('clued_release_turing');
+    assert.equal(empty.status, 'UNKNOWN');
+    assert.equal(empty.pending_event_count, 1);
+
+    // The function is the login's only way in: the tables stay closed to it,
+    // and the read changed nothing.
+    for (const table of ['projection_watchdog_state', 'projection_watchdog_events']) {
+      await admin.query('set role clued_release_turing');
+      await assert.rejects(admin.query(`select 1 from clued_watchdog.${table}`), { code: '42501' }, table);
+      await admin.query('reset role');
+    }
+    assert.equal((await admin.query(`select count(*)::int as n from clued_watchdog.projection_watchdog_events
+      where notify_model and processed_at is null`)).rows[0].n, 1);
+  } finally {
+    await admin?.end().catch(() => {});
+    await stopCluster(server);
+  }
+});

@@ -79,6 +79,7 @@ export function verifyReleaseState({ baseline, sourceSql, history, changedPaths,
 }
 
 const snapshotQuery = 'select clued_watchdog.projection_watchdog_snapshot() as snapshot';
+const watchdogStatusQuery = 'select clued_watchdog.projection_watchdog_status_v1() as status';
 const backlogLimitMs = 5 * 60_000;
 const pollMs = 10_000;
 const waitLimitMs = 3 * 60_000;
@@ -153,6 +154,43 @@ async function readWatchdog(dbUrl) {
   }
 }
 
+// The watchdog's stored verdict (clued_watchdog.projection_watchdog_status_v1,
+// Task 0acec439) is evidence only: no status and no failure to read it decides
+// whether a release passes. It is read inside the gate's read-only transaction
+// under a savepoint, so a failed read (the function not applied yet, no grant)
+// leaves the rest of that transaction standing.
+function watchdogStatusEvidence(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { error: 'watchdog_status_unavailable', code: 'invalid_result' };
+  }
+  const pick = key => value[key] ?? null;
+  return { status: pick('status'), incident_started_at: pick('incident_started_at'),
+    active_keys: pick('active_keys'), pending_event_count: pick('pending_event_count'),
+    last_seen_at: pick('last_seen_at'), observed_at: pick('observed_at') };
+}
+
+async function readWatchdogStatus(client) {
+  await client.query('savepoint watchdog_status');
+  try {
+    const result = await client.query(watchdogStatusQuery);
+    await client.query('release savepoint watchdog_status');
+    return watchdogStatusEvidence(result.rows[0]?.status);
+  } catch (error) {
+    await client.query('rollback to savepoint watchdog_status');
+    return { error: 'watchdog_status_unavailable',
+      code: typeof error?.code === 'string' && /^[A-Z0-9]{5}$/.test(error.code) ? error.code : null };
+  }
+}
+
+function watchdogStatusLine(status) {
+  if (status.error) return `projection_watchdog_status: unavailable code=${status.code ?? '-'}`;
+  const keys = Array.isArray(status.active_keys) && status.active_keys.length
+    ? status.active_keys.join(',') : '-';
+  return `projection_watchdog_status: status=${status.status ?? '-'} ` +
+    `incident_started_at=${status.incident_started_at ?? '-'} active_keys=${keys} ` +
+    `pending_event_count=${status.pending_event_count ?? '-'} last_seen_at=${status.last_seen_at ?? '-'}`;
+}
+
 async function main() {
   const { values: args } = parseArgs({ options: {
     'pre-deploy': { type: 'boolean' }, 'post-deploy': { type: 'boolean' },
@@ -201,6 +239,7 @@ async function main() {
   let history;
   let frontierDefinition;
   let watchdog;
+  let watchdogStatus;
   try {
     await client.query('begin read only');
     const listed = await client.query(
@@ -213,6 +252,7 @@ async function main() {
       ? functionResult.rows[0].definition : null;
     const watchdogResult = await client.query(snapshotQuery);
     watchdog = watchdogResult.rows[0]?.snapshot;
+    watchdogStatus = await readWatchdogStatus(client);
     await client.query('commit');
   } catch (error) {
     await client.query('rollback');
@@ -220,6 +260,7 @@ async function main() {
   } finally {
     await client.end();
   }
+  process.stderr.write(`${watchdogStatusLine(watchdogStatus)}\n`);
   // The committed ledger must be valid against this checkout, and production
   // history must be the ledger (docs/maintenance/migration-ledger.md): every
   // row up to history_through, with its recorded text, and no row the
@@ -261,6 +302,7 @@ async function main() {
     migration_ledger_rows_to_add: ledgerReport.missingRows.length,
     mode, projection_observed_at: state.observedAt,
     projection_revisions: state.revisions, warnings,
+    projection_watchdog_status: watchdogStatus,
     checked_at: new Date().toISOString(),
   };
   if (args['evidence-out'] !== undefined) {
