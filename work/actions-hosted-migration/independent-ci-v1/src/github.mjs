@@ -517,7 +517,9 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     },
     async readChangedPaths(job) {
       if (job?.repo !== repository || !positive(job.pr) || !sha.test(job.headSha) || !sha.test(job.baseSha)) fail('invalid_pr_subject');
-      const packet = await collectPRPaths({ repository, prNumber: job.pr, maxPages: Math.min(maxPages, 30),
+      // 列车卡死修复（12-23）：路径页数按准入同一上限（30 页 = 3000 个文件，GitHub 这个接口自己的上限），不跟端口的 maxPages（默认
+      // 10 页 = 1000 个文件）。修前改动过千个文件的 PR 准入能过，到车头却读不全路径、永远“未就绪”，排在它后面的整列车都停住。
+      const packet = await collectPRPaths({ repository, prNumber: job.pr, maxPages: 30,
         readPR: () => scoped(`/pulls/${job.pr}`),
         readPage: page => scoped(`/pulls/${job.pr}/files?per_page=100&page=${page}`),
         subjectCheck: pr => exactPr(pr, job) });

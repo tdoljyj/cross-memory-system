@@ -122,11 +122,13 @@ export async function openHostedTransport({ rpc, repository, repositoryId, sourc
 // is in S otherwise than in its head (main changed the same file). Admission itself (claim, Grant) was decided by the server when it
 // queued the member.
 export async function hostedVerifyMember({ github, layerOfPaths, repository, member, pull }) {
-  if (!SHA.test(pull?.base?.sha ?? '')) return { ready: false };
+  // 任务 54bf0ccd：每条失败都带码，组批循环据此跳过这一个成员并写明原因（不用 reason：那会被当成退回）。
+  if (!SHA.test(pull?.base?.sha ?? '')) return { ready: false, code: 'BASE_SHA_INVALID' };
   let packet;
   try { packet = await github.readChangedPaths({ repo: repository, pr: member.pr, headSha: member.headSha, baseSha: pull.base.sha }); }
-  catch { return { ready: false }; }
-  if (packet?.complete !== true || packet.headSha !== member.headSha || !Array.isArray(packet.paths)) return { ready: false };
+  catch (error) { return { ready: false, code: error?.code ?? 'CHANGED_PATHS_UNREADABLE' }; }
+  if (packet?.complete !== true || packet.headSha !== member.headSha || !Array.isArray(packet.paths))
+    return { ready: false, code: 'PACKET_INCOMPLETE' };
   const protectedLayer = layerOfPaths(packet.paths) === 'protected';
   return { ready: true, protectedLayer, protectedPaths: protectedLayer ? packet.paths.filter(file => layerOfPaths([file]) === 'protected') : [] };
 }
@@ -367,7 +369,15 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
     ...(typeof hostedRefused === 'function' ? { hostedRefused } : {}),
     ...(typeof releaseStranded === 'function' ? { releaseStranded } : {}),
-    verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }),
+    // 读不出的成员：原因写进它 head 上的 kooyumi-train-status（覆盖上车门刚记的“已过门”）。
+    verifyMember: async input => {
+      const decision = await hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input });
+      if (typeof gate === 'function' && decision.ready !== true && decision.code) {
+        try { gate({ pr: input.member.pr, headSha: input.member.headSha,
+          lines: [`成员改动清单读不全（${String(decision.code).toUpperCase()}）`], red: [] }); } catch { /* 只是显示 */ }
+      }
+      return decision;
+    },
     boardMember: async input => {
       const verdict = await hostedBoardMember({ github, boarding, executorAppId, ...input });
       if (typeof gate === 'function' && Array.isArray(verdict?.lines)) {
@@ -616,7 +626,8 @@ function beatSummary(env, step, entry, result, lines) {
     const members = front ? (Array.isArray(front.members) ? front.members.map(m => m?.pr) : [front.pr]) : (wait?.batch?.members ?? []);
     const held = Array.isArray(result.facts?.held) ? result.facts.held : [];
     const line = JSON.stringify({ step: step + 1, action: entry.actions, reason: entry.reason,
-      wait: wait ? { code: wait.code, prs: wait.prs ?? [], red: wait.red ?? [] } : null,
+      wait: wait ? { code: wait.code, prs: wait.prs ?? [], red: wait.red ?? [],
+        ...(wait.reason ? { reason: wait.reason } : {}), ...(wait.notReady ? { notReady: wait.notReady } : {}) } : null,
       batch: front?.batchId ?? front?.testSha ?? wait?.batch?.batchId ?? null, members, stage10: entry.stage10, stage8: entry.stage8, ...(held.length ? { held } : {}) });
     lines.push(line);
     const file = env?.GITHUB_STEP_SUMMARY;

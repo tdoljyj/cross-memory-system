@@ -866,3 +866,14 @@ test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条�
   await assert.rejects(plain.readTrainStatus({ pr: 7, headSha: HEAD }), { code: 'train_status_not_configured' });
   await assert.rejects(plain.upsertTrainStatus(write), { code: 'train_status_not_configured' });
 });
+
+test('readChangedPaths reads a PR of more than 1000 files (the admission cap of 30 pages), not the port maxPages', async () => {
+  const many = Array.from({ length: 1366 }, (_, i) => ({ filename: `d/f${String(i).padStart(4, '0')}.txt`, status: 'modified' }));
+  const big = { ...pr, changed_files: many.length };
+  const pages = Array.from({ length: Math.ceil(many.length / 100) }, (_, i) => reply(many.slice(i * 100, i * 100 + 100)));
+  const fake = github({ faults: { [prKey]: [reply(big), reply(big)], [filesKey]: pages } });
+  const packet = await fake.port().readChangedPaths(job);
+  assert.equal(packet.complete, true);
+  assert.equal(packet.paths.length, 1366);
+  assert.equal(fake.calls[filesKey], 14);
+});
