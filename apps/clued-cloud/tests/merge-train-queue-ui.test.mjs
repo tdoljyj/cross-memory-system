@@ -54,8 +54,8 @@ function fixture(compiled) {
   function render() { cursor = 0; root = exports.default({}); while (effects.length) effects.shift()(); return root; }
   function nodes(type, from = root) { const out = []; (function visit(n) { if (Array.isArray(n)) return n.forEach(visit);
     if (!n || typeof n !== 'object') return; if (n.type === type) out.push(n); visit(n.props?.children); })(from); return out; }
-  function text(n = root) { if (Array.isArray(n)) return n.map(text).join(''); if (n == null || typeof n === 'boolean') return '';
-    return typeof n === 'object' ? text(n.props?.children ?? null) : String(n); }
+  function text(from = root) { const flat = n => { if (Array.isArray(n)) return n.map(flat).join(''); if (n == null || typeof n === 'boolean') return '';
+    return typeof n === 'object' ? flat(n.props?.children ?? null) : String(n); }; return flat(from); }
   async function settle() { for (let i = 0; i < 12; i++) await Promise.resolve(); render(); }
   function emit(e, s) { authCallback(e, s); render(); }
   function button(t) { const n = nodes('button').find(n => text(n) === t); assert.ok(n, t); return n; }
@@ -166,7 +166,7 @@ test('the merge slot list and stored setting explain their scope', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f, page('fifo', 0, []));
   assert.ok(f.text().includes('现在没有 PR 持有或等待合并位。'));
-  assert.ok(f.text().includes('现在切换不改变常驻 CI 的实际合并顺序，实际顺序以上面“排队”为准。'));
+  assert.ok(f.text().includes('这里只保存你的设置；托管列车实际按入队先后合入，不读这个开关。'));
 });
 
 const minutesAgo = minutes => new Date(NOW - minutes * 60_000).toISOString();
@@ -203,52 +203,49 @@ async function resolveResident(f, payload) {
 const alerts = f => f.nodes('p').filter(n => n.props.role === 'alert').map(n => f.text(n));
 const statuses = f => f.nodes('p').filter(n => n.props.role === 'status').map(n => f.text(n));
 
-test('a resident stall raises a top alert with the node’s reason', async t => {
+test('live shape: a delisted silent node and an unreporting node raise no alert and no duty wording', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
-  const text = '有 4 个 PR 在等，但已 16 分钟没有任何批次开跑；队首 PR #1365：等待安全点续跑';
-  await resolveResident(f, resident(residentNode({ view: nodeView({
-    pending: [pending(1365, 1, '等待安全点续跑')], unqueued: [pull(1366), pull(1367), pull(1368)],
-    train: { enabled: 'on', last: { at: minutesAgo(10), mode: 'revoke-only', front: null,
-      wouldDo: 'NO_FRONT', decision: 'NO_FRONT', onDuty: true } },
-    stall: { code: 'NO_PROGRESS', level: 'red', since: minutesAgo(16), text },
-  }) })));
-  assert.match(alerts(f)[0] ?? '', /卡住了.*#1365.*NO_PROGRESS.*10:16（16 分钟前）/);
-  assert.match(f.text(), /还没入队的开放 PR.*#1365.*PR #1366/);
-  assert.match(f.text(), /现在没有车头.*只撤不发/);
+  await resolveResident(f, resident(
+    residentNode({ holder: false, reported_mode: null, view: null, view_reported_at: null }),
+    residentNode({ name: 'TURING', holder: false, silent: true, last_heartbeat_at: minutesAgo(6289),
+      reported_mode: null, view: null, view_reported_at: null }),
+    residentNode({ name: 'hosted-train-executor', holder: false, last_heartbeat_at: null,
+      reported_state: null, reported_mode: null, view: null, view_reported_at: null }),
+  ));
+  assert.deepEqual(alerts(f), []);
+  assert.ok(!f.text().includes('当班'));
+  assert.ok(f.text().includes('合入由托管列车执行'));
+  assert.match(f.text(), /TURING · 已 6289 分钟没有心跳/);
 });
 
-test('shows train front, running batch, queue order, unqueued pulls and node details', async t => {
+test('shows node facts only, with no duty wording', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f, page('fifo', 0, []));
   await resolveResident(f, resident(residentNode({ view: nodeView({
     current: { ...pull(1367), stage: 1, stageName: '准入', since: minutesAgo(3), stageSince: minutesAgo(2) },
-    pending: [pending(1366, 2), pending(1368, 1), pending(1369, null)],
-    unqueued: [pull(1370)],
-    train: { enabled: 'on', last: { at: minutesAgo(2), mode: 'on', front: { pr: 1367 }, onDuty: true } },
-    alerts: ['正在排空等待升级'],
+    pending: [pending(1366, 2)], unqueued: [pull(1370)], alerts: ['正在排空等待升级'],
+    stall: { code: 'NO_PROGRESS', level: 'red', since: minutesAgo(16), text: '队首卡住' },
   }) })));
   const text = f.text();
   for (const expected of [
-    '运转正常：DESK 当班，在跑 PR #1367 第 1 段',
-    'tdoljyj/cross-memory-system 的 main 分支', '车头（持有合并位）：PR #1367', '列车上次运行 10:30（2 分钟前），模式 on',
-    '正在跑：PR #1367 · 第 1 段（准入） · 本段已 2 分钟 · 本批已 3 分钟 · 节点 DESK',
-    '顺序以当班节点本机队列为准', '第 1 位 · PR #1368（提交 abcdef12） · 已等 16 分钟 · 等待准入',
-    '第 2 位 · PR #1366', '等候中 · PR #1369', 'PR #1370（提交 abcdef12） · 节点还没有接它',
-    'DESK · 当班 · 第 21 代（Source abcdef123456） · 两侧版本一致 · 自检通过（10:29（3 分钟前））',
-    '心跳 10:31（1 分钟前）', '升级中：排空（自 10:28（4 分钟前））', '正在排空等待升级',
+    '合入由托管列车执行，不常驻',
+    'DESK · 第 21 代（Source abcdef123456） · 两侧版本一致 · 自检通过（10:29（3 分钟前））',
+    '心跳 10:31（1 分钟前）', '升级中：排空（自 10:28（4 分钟前））',
   ]) assert.ok(text.includes(expected), expected);
-  assert.ok(text.indexOf('第 1 位 · PR #1368') < text.indexOf('第 2 位 · PR #1366'));
-  assert.ok(text.indexOf('正在排空等待升级') < text.indexOf('合并顺序'));
-  assert.ok(!text.includes('现在没有经常驻 CI 入队的拉取请求'));
+  for (const gone of ['当班', '运转正常', '车头', '正在跑', '还没入队', '节点通知', '执行器', '队首卡住'])
+    assert.ok(!text.includes(gone), gone);
+  assert.deepEqual(alerts(f), []);
 });
 
-test('server-reported silence raises a red alert and excludes the node from duty', async t => {
+test('server-reported silence is a fact on the node row, not an alert', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
   await resolveResident(f, resident(residentNode({ silent: true, last_heartbeat_at: minutesAgo(1) })));
-  assert.deepEqual(alerts(f), ['节点 DESK 已 1 分钟没有心跳', '现在没有当班节点']);
-  assert.ok(!f.text().includes('运转正常'));
+  assert.deepEqual(alerts(f), []);
+  assert.deepEqual(statuses(f), []);
+  assert.match(f.text(), /DESK.*已 1 分钟没有心跳/);
+  assert.ok(!f.text().includes('当班'));
 });
 
 test('a partial queue view preserves another node’s silence alert and the ordering switch', async t => {
@@ -260,7 +257,8 @@ test('a partial queue view preserves another node’s silence alert and the orde
     } }),
     residentNode({ name: 'B', holder: false, silent: true, view: null }),
   )));
-  assert.ok(alerts(f).some(message => /节点 B .*没有心跳/.test(message)));
+  assert.match(f.text(), /B · 已 1 分钟没有心跳/);
+  assert.deepEqual(alerts(f), []);
   assert.equal(f.button('改为按任务优先级').props.disabled, false);
 });
 
@@ -313,30 +311,6 @@ test('resident polling runs every minute while visible, pauses when hidden and c
   f.setHidden(false);
   f.advance(60_000);
   assert.equal(f.residentCalls.length, 4);
-});
-
-test('two live ACTIVE reports show a double-active alert even with one holder', async t => {
-  const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f);
-  await resolveResident(f, resident(residentNode(), residentNode({
-    name: 'TURING', holder: false, view: null,
-  })));
-  assert.match(alerts(f)[0] ?? '', /双活.*DESK.*TURING/);
-  assert.ok(!f.text().includes('运转正常'));
-});
-
-test('a healthy node’s view becomes stale only after 21 minutes', async t => {
-  const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f);
-  await resolveResident(f, resident(residentNode({ view_reported_at: minutesAgo(21) })));
-  assert.ok(!f.text().includes('队列视图未更新'));
-  f.advance(60_000);
-  await resolveResident(f, resident(residentNode({ view_reported_at: minutesAgo(22), view: nodeView({
-    stall: { code: 'PAUSED', level: 'yellow', since: minutesAgo(23), text: '执行器已暂停' },
-  }) })));
-  assert.ok(statuses(f).some(text => text.includes('注意：DESK 队列视图未更新，下面是 10:10（22 分钟前）的旧读数')));
-  assert.ok(statuses(f).some(text => text.includes('注意：执行器已暂停')));
-  assert.deepEqual(alerts(f), []);
 });
 
 test('switching accounts drops the previous account’s view', async t => {

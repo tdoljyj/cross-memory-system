@@ -17,27 +17,15 @@ type Entry = { claimId: string; title: string; state: string; position: number; 
 type Queue = { ref: string; entries: Entry[] };
 type View = { setting: Setting; queues: Queue[] };
 type Timestamp = string | number | null;
-type Pull = { pr: number; headSha: string | null };
-type Pending = Pull & { position: number | null; since: Timestamp; holdText: string | null };
-type Batch = Pull & { stage: number | null; stageName: string | null; since: Timestamp; stageSince: Timestamp };
-type Stall = { code: string; level: "red" | "yellow"; since: Timestamp; text: string };
 type NodeView = {
   node: {
     source: string | null; generation: number | null; consistent: boolean | null;
     upgrade: { state: string; phase: string | null; since: Timestamp } | null;
     selfcheck: { result: string; observedAt: Timestamp } | null;
   };
-  executor: { state: string };
-  current: Batch | null;
-  pending: Pending[];
-  unqueued: Pull[];
-  train: { last: { at: Timestamp; mode: string | null; front: { pr: number } | null } | null };
-  alerts: string[];
-  stall: Stall | null;
 };
 type ResidentNode = {
-  name: string; holder: boolean; silent: boolean; heartbeatAt: number; reportedMode: string | null;
-  reportedState: string | null; viewReportedAt: number; view: NodeView | null;
+  name: string; silent: boolean; heartbeatAt: number; reportedState: string | null; view: NodeView | null;
 };
 type ResidentQueue = { observedAt: number; nodes: ResidentNode[] };
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -103,15 +91,8 @@ const MINUTE = 60_000;
 const SHANGHAI_TIME = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
-// The resident view is for the fleet's configured repository and branch.
-const RESIDENT_REF = "merge:tdoljyj/cross-memory-system:main";
-const TRAIN_MODE: Record<string, string> = { on: "on", "revoke-only": "只撤不发", shadow: "影子" };
 const HEARTBEAT_STATE: Record<string, string> = {
   NORMAL: "正常", HALTED: "已停止", PAUSED: "已暂停", INTAKE_PAUSED: "暂停接新单", UNKNOWN: "未知",
-};
-const EXECUTOR_STATE: Record<string, string> = {
-  ...HEARTBEAT_STATE, STARTING: "启动中", IDLE: "空闲", RUNNING: "在跑", WAITING: "等待中", PARKED: "暂挂",
-  DEFERRED: "已推迟", STOPPED: "已停止", BACKFILL_PENDING: "等待补跑",
 };
 const SELFCHECK: Record<string, string> = { PASS: "通过", FAIL: "未通过", STALE: "过期" };
 const UPGRADING = new Set(["WAITING_GRANT", "WAITING_DRAIN", "DEFERRED", "RUNNING", "ROLLING_BACK"]);
@@ -134,60 +115,43 @@ function parseResidentQueue(value: Json): ResidentQueue {
     throw new RequestFailure("服务返回了无法识别的节点状态。");
 
   const nodes = value.nodes.map((node: unknown): ResidentNode => {
-    if (!object(node) || typeof node.holder !== "boolean" || typeof node.silent !== "boolean")
+    if (!object(node) || typeof node.silent !== "boolean")
       throw new RequestFailure("服务返回了无法识别的节点状态。");
     const name = node.name ?? node.node_name;
     const view = node.view;
     if (typeof name !== "string")
       throw new RequestFailure("服务返回了无法识别的节点状态。");
     const normalizedView = object(view) && view.contract === "clued.merge-queue-node-view/1" ? {
-      ...view,
       node: object(view.node) ? view.node : {},
-      executor: object(view.executor) ? view.executor : {},
-      train: object(view.train) ? view.train : {},
-      pending: Array.isArray(view.pending) ? view.pending : [],
-      unqueued: Array.isArray(view.unqueued) ? view.unqueued : [],
-      alerts: Array.isArray(view.alerts) ? view.alerts : [],
     } as NodeView : null;
     return {
-      name, holder: node.holder, silent: node.silent, heartbeatAt: timestamp(node.last_heartbeat_at),
-      reportedMode: typeof node.reported_mode === "string" ? node.reported_mode : null,
-      reportedState: typeof node.reported_state === "string" ? node.reported_state : null,
-      viewReportedAt: timestamp(node.view_reported_at), view: normalizedView,
+      name, silent: node.silent, heartbeatAt: timestamp(node.last_heartbeat_at),
+      reportedState: typeof node.reported_state === "string" ? node.reported_state : null, view: normalizedView,
     };
   });
   return { observedAt, nodes };
 }
 
-function stageLabel(batch: Batch) {
-  return batch.stage == null ? "段位未知" : "第 " + batch.stage + " 段";
-}
-
-const pullLabel = (pull: Pull) => "PR #" + pull.pr + (pull.headSha ? "（提交 " + pull.headSha.slice(0, 8) + "）" : "");
-
-const reportsActive = (node: ResidentNode) => !node.silent && Number.isFinite(node.heartbeatAt) && node.reportedMode === "ACTIVE";
-
 function renderNodeDetails(node: ResidentNode, now: number) {
   const facts = node.view?.node;
-  const role = node.holder && reportsActive(node) ? "当班"
-    : !node.silent && node.reportedMode === "STANDBY" ? "备用" : "角色不确定";
-  const heartbeat = Number.isFinite(node.heartbeatAt) ? "心跳 " + timeLabel(node.heartbeatAt, now) : "尚无心跳";
+  // Silence is a fact on the row, never a banner: a node that is not installed or was taken off duty is quiet by design.
+  const heartbeat = !Number.isFinite(node.heartbeatAt) ? "尚无心跳"
+    : node.silent ? "已 " + elapsed(node.heartbeatAt, now) + "没有心跳"
+    : "心跳 " + timeLabel(node.heartbeatAt, now);
   if (!facts) return <li key={node.name}>
-    {node.name} · {role} · {heartbeat}
+    {node.name} · {heartbeat}
     {node.reportedState && " · 心跳报告" + (HEARTBEAT_STATE[node.reportedState] ?? node.reportedState)}
     {" · 这台节点还没有上报队列视图"}
   </li>;
 
   const { upgrade, selfcheck } = facts;
-  const executor = node.view?.executor.state;
   return <li key={node.name}>
-    {node.name} · {role}
+    {node.name}
     {facts.generation != null && " · 第 " + facts.generation + " 代"}
     {facts.source && "（Source " + facts.source.slice(0, 12) + "）"}
     {typeof facts.consistent === "boolean" && (facts.consistent ? " · 两侧版本一致" : " · 两侧版本不一致")}
     {selfcheck && " · 自检" + (SELFCHECK[selfcheck.result] ?? "未知") + "（" + timeLabel(timestamp(selfcheck.observedAt), now) + "）"}
     {" · "}{heartbeat}
-    {executor && " · 执行器 " + (EXECUTOR_STATE[executor] ?? executor)}
     {upgrade && typeof upgrade.state === "string" && UPGRADING.has(upgrade.state.toUpperCase()) &&
       " · 升级中：" + (upgrade.phase ?? "等待阶段读数") + "（自 " + timeLabel(timestamp(upgrade.since), now) + "）"}
   </li>;
@@ -195,77 +159,15 @@ function renderNodeDetails(node: ResidentNode, now: number) {
 
 function renderResidentStatus(queue: ResidentQueue) {
   const { observedAt: now, nodes } = queue;
-  const active = nodes.filter(reportsActive);
-  const holders = active.filter(node => node.holder);
-  const duty = holders.length === 1 ? holders[0] : null;
-  const view = duty?.view ?? null;
-  const batch = view?.current;
-  const train = view?.train.last;
-  const red: string[] = [];
-  const yellow: string[] = [];
-  for (const node of nodes) {
-    if (node.silent) {
-      red.push(Number.isFinite(node.heartbeatAt)
-        ? "节点 " + node.name + " 已 " + elapsed(node.heartbeatAt, now) + "没有心跳"
-        : "节点 " + node.name + " 没有心跳");
-    } else if (node.view && now - node.viewReportedAt > 21 * MINUTE) {
-      yellow.push(node.name + " 队列视图未更新，下面是 " + timeLabel(node.viewReportedAt, now) + "的旧读数");
-    }
-    const stall = node.view?.stall;
-    if (stall) {
-      const reason = stall.text + "（" + stall.code + "，自 " + timeLabel(timestamp(stall.since), now) + " 起）";
-      if (stall.level === "red") red.push("卡住了：" + reason);
-      if (stall.level === "yellow") yellow.push(reason);
-    }
-  }
-  if (holders.length === 0) red.push("现在没有当班节点");
-  if (active.length > 1) red.push("检测到双活：" + active.map(node => node.name).join("、") + " 都报告为当班");
-
-  const pending = [...(view?.pending ?? [])].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
-  const notifications = nodes.flatMap(node => (node.view?.alerts ?? []).map(text => ({ name: node.name, text }))).slice(0, 10);
   return <>
-    <section aria-label="常驻 CI 状态">
-      {red.map((message, index) => <p key={index} role="alert" style={{ color: "#ffaaaa" }}>{message}</p>)}
-      {yellow.map((message, index) => <p key={index} role="status" className="owner-warning">注意：{message}</p>)}
-      {!red.length && !yellow.length && duty && <p role="status">
-        运转正常：{duty.name} 当班，{batch ? "在跑 PR #" + batch.pr + " " + stageLabel(batch) : view ? "空闲" : "等待队列视图"}
-      </p>}
+    <section aria-label="节点（算力）">
+      <p className="context-muted">合入由托管列车执行，不常驻；下面是节点读数。</p>
     </section>
-    {view && duty && <>
-      <section aria-label="车头与在跑">
-        <h2>{queueName(RESIDENT_REF)}</h2>
-        <p>{train?.front ? "车头（持有合并位）：PR #" + train.front.pr : "现在没有车头"}</p>
-        {train && <p className="context-muted">列车上次运行 {timeLabel(timestamp(train.at), now)}，模式 {TRAIN_MODE[train.mode ?? ""] ?? "未知"}</p>}
-        <p>{batch
-          ? <>正在跑：PR #{batch.pr} · {stageLabel(batch)}{batch.stageName && "（" + batch.stageName + "）"}
-            {" · 本段已 "}{elapsed(timestamp(batch.stageSince), now)} · 本批已 {elapsed(timestamp(batch.since), now)} · 节点 {duty.name}</>
-          : "现在没有批次在跑"}</p>
-      </section>
-      <section aria-label="排队">
-        <h2>排队</h2>
-        <p className="context-muted">顺序以当班节点本机队列为准</p>
-        {pending.length ? <ol>
-          {pending.map(row => <li key={row.pr + ":" + row.headSha}>
-            {row.position == null ? "等候中" : "第 " + row.position + " 位"} · {pullLabel(row)}
-            {" · 已等 "}{elapsed(timestamp(row.since), now)}{row.holdText && " · " + row.holdText}
-          </li>)}
-        </ol> : <p className="context-muted">现在没有 PR 在排队。</p>}
-      </section>
-      {view.unqueued.length > 0 && <section aria-label="还没入队的开放 PR">
-        <h2>还没入队的开放 PR</h2>
-        {view.stall && <p>{view.stall.text}</p>}
-        <ul>{view.unqueued.map(pull => <li key={pull.pr + ":" + pull.headSha}>{pullLabel(pull)} · 节点还没有接它</li>)}</ul>
-      </section>}
-    </>}
     <section aria-label="节点">
       <h2>节点</h2>
       {nodes.length ? <ul>{nodes.map(node => renderNodeDetails(node, now))}</ul>
         : <p className="context-muted">没有节点读数。</p>}
     </section>
-    {notifications.length > 0 && <section aria-label="节点通知">
-      <h2>节点通知</h2>
-      <ul>{notifications.map(({ name, text }, index) => <li key={name + ":" + index}>{name} · {text}</li>)}</ul>
-    </section>}
   </>;
 }
 
@@ -378,7 +280,7 @@ export default function MergeQueuePage() {
         : renderResidentStatus(resident)}
       <section aria-label="合并顺序" className="owner-note">
         <h2>合并顺序开关</h2>
-        <p className="context-muted">现在切换不改变常驻 CI 的实际合并顺序，实际顺序以上面“排队”为准。</p>
+        <p className="context-muted">这里只保存你的设置；托管列车实际按入队先后合入，不读这个开关。</p>
         {setting === null ? <p role="status">{working ? "正在读取…" : "暂未读到合并顺序。"}</p> : <>
           <p>现在：<strong>{ORDERING_TITLE[setting.ordering]}</strong>{setting.isDefault ? "（默认）" : ""}</p>
           {setting.updatedAt && <p className="context-muted">上次更改：{timeLabel(timestamp(setting.updatedAt), Date.now())}</p>}
