@@ -41,6 +41,7 @@ async function startServer(t, handler) {
 }
 
 // 小资产：tar 64 KiB、role image 32 KiB，其余几十字节。不下真实 433MB。
+// acceptance.json 是发布后单独上传的 Owner 验收记录：Release 上有它，candidate 清单里没有它。
 function fixtureAssets({ roleImageInCandidate = true, roleImageInPlainSums = false } = {}) {
   const tar = Buffer.alloc(64 * 1024, 7);
   const image = Buffer.alloc(32 * 1024, 3);
@@ -49,6 +50,8 @@ function fixtureAssets({ roleImageInCandidate = true, roleImageInPlainSums = fal
   const plainSums = Buffer.from(`${sha(tar)}  ${tag}.tar\n${roleImageInPlainSums ? `${sha(image)}  ${imageName}\n` : ''}`);
   // 交叉核的清单：role image 的合法出处之一（first-install.SHA256SUMS）
   const firstInstall = Buffer.from(sumsText(new Map([[imageName, sha(image)]])));
+  const acceptance = Buffer.from(`{"version":"${version}","tag":"${tag}","archive_sha256":"${sha(tar)}"}\n`);
+  const acceptanceName = `${tag}.acceptance.json`;
   const candidate = new Map([
     [`${tag}.tar`, sha(tar)], [`${tag}.release.json`, sha(releaseJson)], ['SHA256SUMS', sha(plainSums)],
     [`${tag}.first-install.SHA256SUMS`, sha(firstInstall)],
@@ -57,13 +60,13 @@ function fixtureAssets({ roleImageInCandidate = true, roleImageInPlainSums = fal
   const assets = new Map([
     [`${tag}.tar`, tar], [`${tag}.release.json`, releaseJson], ['SHA256SUMS', plainSums],
     [`${tag}.first-install.SHA256SUMS`, firstInstall], [deliveryAssetManifestName(version), Buffer.from(sumsText(candidate))],
-    [imageName, image],
+    [imageName, image], [acceptanceName, acceptance],
   ]);
-  return { assets, imageName, tar, candidate };
+  return { assets, imageName, tar, candidate, acceptance, acceptanceName };
 }
 
 test('deliver 测试 1：第一次中途断开，入口续传成功且摘要与 candidate 清单一致', async t => {
-  const { assets, candidate, tar } = fixtureAssets();
+  const { assets, candidate, tar, acceptanceName } = fixtureAssets();
   let dropped = false;
   const { requests, base } = await startServer(t, (req, res) => {
     const name = decodeURIComponent(req.url.split('/').at(-1));
@@ -93,7 +96,7 @@ test('deliver 测试 1：第一次中途断开，入口续传成功且摘要与 
   await fs.writeFile(path.join(dir, `${tag}.tar.part`), tar.subarray(0, 512));
   const result = await deliverRelease({ version, dir, repository, releaseBase: base, sleep: sleepless });
   assert.equal(result.ok, true);
-  assert.equal(result.assets.length, candidate.size);
+  assert.equal(result.assets.length, candidate.size + 1);
   assert.ok(dropped, '假服务器确实断了一次');
   const ranged = requests.filter(r => r.range && r.url.endsWith(`/${tag}.tar`));
   assert.ok(ranged.length >= 2, `断开后必须用 Range 续传；请求记录：${JSON.stringify(requests.map(r => [r.url, r.range]))}`);
@@ -102,7 +105,7 @@ test('deliver 测试 1：第一次中途断开，入口续传成功且摘要与 
   for (const [name, hash] of candidate) assert.equal(await sha256File(path.join(dir, name)), hash, name);
   const ready = JSON.parse(await fs.readFile(path.join(dir, 'ready.json'), 'utf8'));
   assert.equal(ready.version, version);
-  assert.deepEqual(ready.assets.map(a => a.name), sortedNames(candidate.keys()));
+  assert.deepEqual(ready.assets.map(a => a.name), sortedNames([...candidate.keys(), acceptanceName]));
   for (const [name, hash] of candidate) {
     const entry = ready.assets.find(a => a.name === name);
     assert.equal(entry.sha256, hash);
@@ -114,7 +117,7 @@ test('deliver 测试 1：第一次中途断开，入口续传成功且摘要与 
 test('deliver 测试 2：重定向目标不支持续传时删 .part 从头下，Range 不发给 API 主机也不带令牌', async t => {
   for (const mode of ['416', '200-without-content-range']) {
     const root = await tempDir(t, `fleet-deliver-norange-${mode === '416' ? 'a' : 'b'}-`);
-    const { assets, candidate, tar } = fixtureAssets();
+    const { assets, candidate, tar, acceptanceName } = fixtureAssets();
     let base = '';
     const { requests, base: served } = await startServer(t, (req, res) => {
       const prefix = `/${repository}/releases/download/${tag}/`;
@@ -145,7 +148,7 @@ test('deliver 测试 2：重定向目标不支持续传时删 .part 从头下，
     await fs.writeFile(path.join(dir, `${tag}.tar.part`), Buffer.alloc(512, 9));
     const result = await deliverRelease({ version, dir, repository, releaseBase: base, sleep: sleepless });
     assert.equal(result.ok, true, mode);
-    assert.equal(result.assets.length, candidate.size, mode);
+    assert.equal(result.assets.length, candidate.size + 1, mode);
     assert.equal(await sha256File(path.join(dir, `${tag}.tar`)), sha(tar), mode);
     for (const [name, hash] of candidate) assert.equal(await sha256File(path.join(dir, name)), hash, `${mode} ${name}`);
     const ready = JSON.parse(await fs.readFile(path.join(dir, 'ready.json'), 'utf8'));
@@ -184,4 +187,36 @@ test('deliver 测试 3：role-image 不在 candidate 清单里就拒绝，不回
   assert.ok(requests.every(r => !r.url.includes('role-image')), '不得去下 role-image');
   assert.ok(requests.every(r => !r.url.endsWith('/SHA256SUMS')), '不得回头读 SHA256SUMS');
   assert.ok(!candidate.has(imageName), '前提：candidate 清单没有 role-image 条目');
+});
+
+test('deliver 测试 4：acceptance.json 不在 candidate 清单里，也要下进目录并写进 ready.json 的 assets', async t => {
+  const { assets, candidate, acceptance, acceptanceName } = fixtureAssets();
+  const { requests, base } = await startServer(t, (req, res) => {
+    const name = decodeURIComponent(req.url.split('/').at(-1));
+    const bytes = assets.get(name);
+    if (!bytes) return res.writeHead(404).end();
+    res.writeHead(200, { 'content-length': bytes.length });
+    res.end(bytes);
+  });
+  const dir = path.join(await tempDir(t, 'fleet-deliver-acceptance-'), `deliver-${version}`);
+  const result = await deliverRelease({ version, dir, repository, releaseBase: base, sleep: sleepless });
+  assert.equal(result.ok, true);
+  // 前提：Release 上有它，candidate 清单里没有它（清单外的资产不因“不在清单”被拒）
+  assert.ok(!candidate.has(acceptanceName), '前提：candidate 清单没有 acceptance.json 条目');
+  assert.ok(requests.some(r => r.url.endsWith(`/${encodeURIComponent(acceptanceName)}`)), 'acceptance.json 应被下到');
+  // 目录里必须有它：bootstrap.ps1 的 Get-RequiredAssets 点名 fleet-node-<v>.acceptance.json
+  const onDisk = path.join(dir, acceptanceName);
+  assert.equal(await fs.stat(onDisk).then(() => true, () => false), true, '目录里要有 acceptance.json');
+  const stat = await fs.stat(onDisk);
+  assert.equal(stat.size, acceptance.length);
+  // ready.json 的 assets 里有它：name、sha256（下完后自己算的摘要）、size
+  const ready = JSON.parse(await fs.readFile(path.join(dir, 'ready.json'), 'utf8'));
+  const entry = ready.assets.find(a => a.name === acceptanceName);
+  assert.ok(entry, `ready.json 的 assets 要有 ${acceptanceName}`);
+  assert.equal(entry.sha256, await sha256File(onDisk));
+  assert.equal(entry.sha256, sha(acceptance));
+  assert.equal(entry.size, stat.size);
+  // 它和 candidate 里的资产一起按名字字节序排
+  assert.deepEqual(ready.assets.map(a => a.name), sortedNames([...candidate.keys(), acceptanceName]));
+  assert.equal(result.assets.length, candidate.size + 1);
 });
