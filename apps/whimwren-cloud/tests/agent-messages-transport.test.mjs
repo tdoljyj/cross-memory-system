@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
+import './agent-messages-response-reminders.case.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
 // internal whimwren_X name as their key and send its public name on the wire.

@@ -24,6 +24,7 @@ const COMMON_REQUIRED = ["record_type", "record_schema_version", "scope", "idemp
 const TOP_LEVEL_FIELDS = [
   "operation", "id", "base_version", "lifecycle_status", ...COMMON_REQUIRED, "field_mode", "mutation",
   ...LIFECYCLE_FORBIDDEN, "user_confirmed", "reclassification_reason", "reopen_reason", "terminal_receipt_id", "request_hash",
+  "decision_answers", "owner_decision", "wording_only",
 ];
 
 const ERRORS = {

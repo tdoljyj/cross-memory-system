@@ -1,3 +1,4 @@
+import { recordDecisionProperties } from "./decision-notices";
 import { taskWorkflowSchema } from "./task-goal-delivery-schema";
 
 export interface RecordFeatureEnv {
@@ -129,6 +130,7 @@ export const recordTools = [
         reclassification_reason: { anyOf: [{ type: "string" }, { type: "null" }] },
         reopen_reason: { type: "string", minLength: 1, maxLength: 1000 },
         terminal_receipt_id: { type: "string", format: "uuid" },
+        ...recordDecisionProperties,
         authority: { type: "string", enum: ["user_explicit", "observed", "inferred", "imported"] },
         user_confirmed: { type: "boolean", description: "Must be true with authority=user_explicit. It records that the main claim is the Owner's own words in this conversation, or a retained Owner message checked as the Agent Contract requires; it is not a step to ask the Owner again." },
         observed_at: { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }] },
