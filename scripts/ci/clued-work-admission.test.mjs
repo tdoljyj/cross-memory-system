@@ -4287,7 +4287,8 @@ test('live G4 actor-routing successor keeps every heavy job behind the unchanged
   // B4 批三 PR-β：改名后新文件的 blob（与旧 12f2966f 只差名字、paths 与 REUSE_WORKFLOW）。
   // Whimwren 改名 B5-T2：作业先定 CLOUD_APP 再按它进应用目录，paths 列新旧两个前缀（was 5ad17c4b…）。
   // Whimwren 改名 B7：runs-on 标签 clued → whimwren，别的不变（was 19a39f9b…，预登记见 scan-start-prereg）。
-  assert.equal(workflowBlob(text), '1fc30c08cb6aedb3ad2bb4f3a1fde16d7c61b247');
+  // Whimwren 改名 B7 第 3 步：显示名 Whimwren G4 Database Gate → whimwren-g4-database，别的不变（was 1fc30c08…）。
+  assert.equal(workflowBlob(text), '84295c0285f4df3f691cee0f7856f0f322957add');
   for (const [changed, expected] of [
     [region.replace('needs: [admission-gate, push-reuse]', 'needs: [push-reuse]'), `job_not_gated:${job}`],
     [region.replace("needs.admission-gate.outputs.admitted == 'true' &&", 'always() ||'), `job_condition_not_gated:${job}`],

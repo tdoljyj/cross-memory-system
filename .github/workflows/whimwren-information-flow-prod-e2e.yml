@@ -1,4 +1,4 @@
-name: Whimwren Information Flow production E2E
+name: whimwren-information-flow-prod-e2e
 
 # Owner-dispatched only. Drives the Information Flow chain against the live
 # Worker with a dedicated test account (register L26). It writes permanent,

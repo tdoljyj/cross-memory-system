@@ -1,4 +1,4 @@
-name: Whimwren Integration Runtime config
+name: whimwren-integration-runtime-config
 
 # IntegrationRuntime v0.1.8 §12.1, enablement stage C (Owner Decision 85616c43).
 # enable / disable set the production Worker's WHIMWREN_INTEGRATION_RUNTIME_V1

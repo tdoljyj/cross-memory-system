@@ -570,8 +570,8 @@ test('发布工作流的 run-name 三段式：迁移运行号、交付运行键�
   assert.match(runName, /format\('fleet-release-\{0\}-\{1\}', inputs\.mode, inputs\.fleet_release_run\)/);
   assert.match(runName, /inputs\.fleet_dispatch_key != ''/);
   assert.match(runName, /format\('fleet-accept-\{0\}', inputs\.fleet_dispatch_key\)/);
-  assert.match(runName, /'Whimwren Cloud production release'/);
-  const order = ['fleet_release_run', 'fleet_dispatch_key', 'Whimwren Cloud production release'].map((text) => runName.indexOf(text));
+  assert.match(runName, /'whimwren-cloud-production-release'/);
+  const order = ['fleet_release_run', 'fleet_dispatch_key', 'whimwren-cloud-production-release'].map((text) => runName.indexOf(text));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), runName);
 });
 
@@ -1547,7 +1547,7 @@ test('the G6 attestation runs after the rollback step, only when everything succ
   const report = releaseSteps.find((s) => s.name === G6_REPORT_STEP);
   assert.match(report.text, /GITHUB_STEP_SUMMARY/);
   assert.match(report.text, /not rolled back/);
-  assert.match(report.text, /post-deploy attestation workflow/);
+  assert.match(report.text, /run the whimwren-currentness-post-deploy-attestation workflow/);
   assert.doesNotMatch(report.text, /secrets\./);
 });
 
@@ -3568,7 +3568,7 @@ test('6794b63f T2: the recovery workflow follows every unsuccessful release run,
   const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
   // Both entries: a release called by whimwren-migrate-on-main is a run of that workflow.
   assert.deepEqual(workflow.on, { workflow_run: { workflows: [parseWorkflow(productionWorkflow).name, caller.name], types: ['completed'] } });
-  assert.deepEqual([parseWorkflow(productionWorkflow).name, caller.name], ['Whimwren Cloud production release', 'Whimwren migrate on main']);
+  assert.deepEqual([parseWorkflow(productionWorkflow).name, caller.name], ['whimwren-cloud-production-release', 'whimwren-migrate-on-main']);
   assert.deepEqual(workflow.permissions, {});
   assert.equal(workflow.concurrency, undefined, 'only the recover job takes the release lock');
   assert.deepEqual(Object.keys(workflow.jobs), ['decide', 'recover', 'halt']);

@@ -1,7 +1,7 @@
 # Candidate External2 idle Source; no App/PG/Clued secret, no readonly-purpose inheritance.
 # A PR that edits this file has its first attempt refused by the runner hook (hosted admission
 # lands after the hook reads); the hosted train's hostedGateRerun re-runs it once admitted.
-name: Whimwren disposable cancellation fixture
+name: whimwren-handover-disposable-idle
 on:
   pull_request:
     paths:

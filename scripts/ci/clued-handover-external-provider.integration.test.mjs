@@ -47,7 +47,7 @@ test('actual provider cumulative one-commit preflight, canonical-to-synthetic ma
       disposable_pg_registration:'mock-registered-disposable',operator_authority_receipt:'33333333-3333-4333-8333-333333333333',
       source_baseline:'e'.repeat(40),registration_run_id:'30',valid_until:'2026-10-14T17:00:00Z'};
     p.idle_selection_policy={...p.idle_selection_policy,mode:'late-bound-single-original-journal',workflow,
-      workflow_blob:'5efa0fbfcd5b97874748bb6342baa17d400124e0',source_sha256:'98f63e8e3f34d01ac32e957e68377311b45cce55c17f5ac38673f490db43a96d',
+      workflow_blob:'a7c84c2e7d615f4c677cbf5e62d104e5dba970fb',source_sha256:'d89bf7c250eb92a86d1816f952b26f1f375a1fdc6e03e80dc2bb2af7dc215ebe',
       primary_definition_sha256:'8d12186a3921a91084b9e4858f8d0d450027fe4453a64bccc22ffc607356e8e3'};
     // The actual journal's original immutable idle YAML identity is exercised,
     // while the full-A acceptance dependency remains explicitly substituted.

@@ -148,7 +148,7 @@ export async function halt({ env = process.env, fetchImpl = globalThis.fetch, re
     '线上正在服务的提交：',
     ...served,
     '',
-    `核清生产状态后，在 ${page} 点 Enable workflow 重新启用 Whimwren migrate on main 即复位；自动迁移和自动发布一起恢复。`,
+    `核清生产状态后，在 ${page} 点 Enable workflow 重新启用 whimwren-migrate-on-main 即复位；自动迁移和自动发布一起恢复。`,
   ].join('\n');
   const issues = await call('GET', '/issues?state=open&per_page=100');
   const issue = issues.find((entry) => entry.title === STATUS_ISSUE_TITLE && !entry.pull_request);

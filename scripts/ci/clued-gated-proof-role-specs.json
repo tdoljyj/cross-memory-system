@@ -247,6 +247,16 @@
             "job_id": "database-gate-untrusted-hosted",
             "definition_sha256": "e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132"
           }
+        ],
+        "84295c0285f4df3f691cee0f7856f0f322957add": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "f03f7cf82c8b898d66815b91114d838f2b559503c87f950c5fa01c584f429b83"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132"
+          }
         ]
       }
     },
@@ -4147,7 +4157,7 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-external-qualification.yml",
-      "workflow_blob": "2ee43fe44a7d57e065edd84b1a3c034536c5e4ec",
+      "workflow_blob": "724c07c4f36d42d56795fa06dad7fd6cc31b349d",
       "roles": [
         {
           "job_id": "qualify",
@@ -4246,7 +4256,7 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-disposable-idle.yml",
-      "workflow_blob": "5efa0fbfcd5b97874748bb6342baa17d400124e0",
+      "workflow_blob": "a7c84c2e7d615f4c677cbf5e62d104e5dba970fb",
       "roles": [
         {
           "job_id": "disposable-idle",

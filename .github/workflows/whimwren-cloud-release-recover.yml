@@ -1,4 +1,4 @@
-name: Whimwren Cloud release recovery
+name: whimwren-cloud-release-recover
 
 # Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 §2.2 丙): a release cut off after its first deploy (runner
 # lost, force-cancelled) runs neither its always() steps nor its rollback job, and its job outputs are empty. Its record
@@ -11,8 +11,8 @@ name: Whimwren Cloud release recovery
 on:
   workflow_run:
     workflows:
-      - Whimwren Cloud production release
-      - Whimwren migrate on main
+      - whimwren-cloud-production-release
+      - whimwren-migrate-on-main
     types:
       - completed
 

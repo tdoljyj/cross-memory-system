@@ -1,4 +1,4 @@
-name: Whimwren fleet publish
+name: whimwren-fleet-publish
 
 # Task 51776de0 (PLAN-51776de0-prB-20261214, framework revision 38): a push to main that changes the node package publishes the
 # package by itself, in the same run as the migrations and the Worker release. Called by whimwren-migrate-on-main.yml's `fleet` job

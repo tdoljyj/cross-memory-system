@@ -343,6 +343,8 @@ test('every table the migrations create declares its retention class', { timeout
 
     await t.test('the committed declarations cover exactly the replayed tables', () => {
       assert.deepEqual(retentionErrors(registry, replayed), []);
+      // The two measurement tables were undecided until 2026-12-29; nothing lapses the day after (2430e49f).
+      assert.deepEqual(retentionErrors(registry, replayed, '2026-12-30'), []);
     });
 
     // B5b: after the expand migration the old clued_* names are shims (views, SQL wrappers) over the whimwren_* objects.
@@ -620,8 +622,10 @@ test('every table the migrations create declares its retention class', { timeout
     await t.test('the tables the shrink design names carry its classes', () => {
       const classOf = (name) => registry.tables[name]?.class;
       assert.deepEqual(registry.tables['public.whimwren_audit_receipts'], { class: 'rule', rule: 'retention_rule_audit_receipts_v1' });
-      assert.equal(classOf('whimwren_private.merge_measurement_events_v1'), 'pending', 'whimwren_private.merge_measurement_events_v1');
-      assert.equal(registry.tables['whimwren_private.merge_measurement_events_v1'].expiresOn, '2026-12-29', 'whimwren_private.merge_measurement_events_v1');
+      // The merge measurement history is append-only and read from sequence 1: both tables stay as a ledger (2430e49f).
+      for (const name of ['whimwren_private.merge_measurement_events_v1', 'whimwren_private.merge_clock_samples_candidate_v1']) {
+        assert.equal(classOf(name), 'ledger', name);
+      }
       assert.deepEqual(registry.tables['whimwren_private.work_claim_execution_admissions_v1'],
         { class: 'rule', rule: 'retention_rule_execution_admissions_v1' });
       assert.equal(registry.tables['whimwren_private.ci_jobs_v1'].class, 'ledger', 'whimwren_private.ci_jobs_v1');

@@ -536,18 +536,16 @@
       "reason": "登记表或词表：随定义数有界，只在迁移或管理操作时增加"
     },
     "whimwren_private.merge_clock_samples_candidate_v1": {
-      "class": "pending",
-      "owner": "规划：度量历史合同后继与保留规则（PLAN-ci-trace-retention-20261205 第 1.3 节）",
-      "expiresOn": "2026-12-29"
+      "class": "ledger",
+      "reason": "合并准入度量账本的时钟见证：与事件同序号一行，只增，触发器拒绝改删；缺行即不能封存"
     },
     "whimwren_private.merge_measurement_clock_registration_v1": {
       "class": "state",
       "reason": "登记表或词表：随定义数有界，只在迁移或管理操作时增加"
     },
     "whimwren_private.merge_measurement_events_v1": {
-      "class": "pending",
-      "owner": "规划：度量历史合同后继与保留规则（PLAN-ci-trace-retention-20261205 第 1.3 节）",
-      "expiresOn": "2026-12-29"
+      "class": "ledger",
+      "reason": "合并准入度量账本：只增，触发器拒绝改删；读者从序号 1 起核对完整性，删行即断（MergeAdmissionMeasurementHistory v0.1）"
     },
     "whimwren_private.merge_measurement_stream_v1": {
       "class": "state",

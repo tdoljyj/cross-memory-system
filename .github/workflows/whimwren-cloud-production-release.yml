@@ -1,5 +1,5 @@
-name: Whimwren Cloud production release
-run-name: ${{ inputs.fleet_release_run != '' && format('fleet-release-{0}-{1}', inputs.mode, inputs.fleet_release_run) || (inputs.fleet_dispatch_key != '' && format('fleet-accept-{0}', inputs.fleet_dispatch_key)) || 'Whimwren Cloud production release' }}
+name: whimwren-cloud-production-release
+run-name: ${{ inputs.fleet_release_run != '' && format('fleet-release-{0}-{1}', inputs.mode, inputs.fleet_release_run) || (inputs.fleet_dispatch_key != '' && format('fleet-accept-{0}', inputs.fleet_dispatch_key)) || 'whimwren-cloud-production-release' }}
 
 on:
   workflow_dispatch:
@@ -1182,7 +1182,7 @@ jobs:
             echo '## G6 attestation not confirmed'
             echo
             echo 'The release completed and passed every verification; the Workers were not rolled back.'
-            echo 'The G6 currentness attestation is not confirmed: run the Clued currentness production post-deploy attestation workflow.'
+            echo 'The G6 currentness attestation is not confirmed: run the whimwren-currentness-post-deploy-attestation workflow.'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Preserve release evidence
         if: ${{ always() && (inputs.mode != 'preflight' || inputs.fleet_release_run == '') }}

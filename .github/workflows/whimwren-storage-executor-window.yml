@@ -1,4 +1,4 @@
-name: Whimwren Storage executor window
+name: whimwren-storage-executor-window
 
 # Sets the production Worker's WHIMWREN_STORAGE_EXECUTOR_V1 gate. open keeps it on
 # until a close run (Owner Decision 4a1f8617: the gate stays on and the Owner's
