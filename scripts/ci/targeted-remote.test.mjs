@@ -278,6 +278,21 @@ test('用例 5：推前检查与 push.sh 同一套规则：代理日志拒推、
   assert.equal(leak.refused.length, 2, '一次报全');
   assert.ok(leak.refused.some((line) => line.includes('gitleaks')));
   assert.deepEqual((await preflight(dir, range, { scan: () => ({ error: 'gitleaks 没能跑完' }) })).errors, ['gitleaks 没能跑完']);
+  // 原样改名与删除不算新进历史；内容有改的改名、改动已在历史里的日志照样拒（12-19）。
+  const moved = git(dir, 'rev-parse', 'HEAD');
+  mkdirSync(path.join(dir, 'archive'), { recursive: true });
+  git(dir, 'mv', 'agent.log', 'archive/agent.log');
+  git(dir, 'rm', '-q', 'RESULT-x.md');
+  git(dir, 'commit', '-q', '-m', 'move and delete');
+  assert.deepEqual((await preflight(dir, `${moved}..${git(dir, 'rev-parse', 'HEAD')}`, { scan: () => ({}) })).refused, [], '原样改名与删除不拒');
+  const edited = git(dir, 'rev-parse', 'HEAD');
+  git(dir, 'mv', 'archive/agent.log', 'archive/agent2.log');
+  writeFileSync(path.join(dir, 'archive', 'agent2.log'), 'x\nmore\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'move with edit');
+  const editedJunk = await preflight(dir, `${edited}..${git(dir, 'rev-parse', 'HEAD')}`, { scan: () => ({}) });
+  assert.equal(editedJunk.refused.length, 1, '内容有改的改名照样拒');
+  assert.match(editedJunk.refused[0], /archive\/agent2\.log/);
   assert.ok(['scripts/x.log', 'a/outputs/b', 'x-o.md', 'REPORT-a.md', 'p/q.result.md'].every((name) => JUNK_PATTERN.test(name)));
   assert.ok(!['scripts/x.mjs', 'docs/logbook.md'].some((name) => JUNK_PATTERN.test(name)));
   const pushSh = readFileSync(path.join(ROOT, 'scripts/ci/push-preflight.mjs'), 'utf8');
