@@ -82,10 +82,11 @@ def contextual_validator(root: Path, *, context=None, boundary="repository_snaps
     return context.verify_bundle(root, basic_validator, boundary=boundary)
 
 
-def write_policy(path: Path, *, maximum=3, maximum_age=604800, minimum_lkg=1):
+def write_policy(path: Path, *, maximum=3, maximum_age=604800, minimum_lkg=1,
+                 contract="whimwren.local-mirror-backup-policy.v1"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
-        "contract": "clued.local-mirror-backup-policy.v1",
+        "contract": contract,
         "policy_version": "1.0.0",
         "max_retained_backups": maximum,
         "max_retention_seconds": maximum_age,
@@ -1354,6 +1355,27 @@ def _write_control(backup: Path, *, legal_hold: bool, erasure_requested: bool):
 def _control(backup: Path):
     path = backup / BACKUP_CONTROL_FILENAME
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+class BackupPolicyRenameTests(unittest.TestCase):
+    """The backup policy is written under the new contract name; the old name is still read."""
+
+    def test_committed_policy_uses_the_new_contract(self):
+        payload = json.loads(POLICY_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(payload["contract"], "whimwren.local-mirror-backup-policy.v1")
+        isolated_mirror.BackupPolicy.load(POLICY_PATH)
+
+    def test_both_contract_names_load_and_others_are_refused(self):
+        for contract in ("whimwren.local-mirror-backup-policy.v1", "clued.local-mirror-backup-policy.v1"):
+            with self.subTest(contract=contract), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "policy.json"
+                write_policy(path, contract=contract)
+                self.assertEqual(isolated_mirror.BackupPolicy.load(path).max_retained_backups, 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "policy.json"
+            write_policy(path, contract="other.local-mirror-backup-policy.v1")
+            with self.assertRaises(isolated_mirror.MirrorError):
+                isolated_mirror.BackupPolicy.load(path)
 
 
 if __name__ == "__main__":

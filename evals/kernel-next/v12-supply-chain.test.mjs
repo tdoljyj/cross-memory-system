@@ -187,7 +187,7 @@ test("V12-CLI-01 isolated builders emit identical artifact and content manifest"
   mkdirSync(join(source, "src"), { recursive: true });
   writeFileSync(join(source, "src", "main.mjs"), "export const answer = 42;\n");
   const common = {
-    schema_version: "clued.v15.v12-build-input/1", object_type: "V12BuildInput",
+    schema_version: "whimwren.v15.v12-build-input/1", object_type: "V12BuildInput",
     source_date_epoch: 1_788_194_400, environment: "minimum-local-rc", build_environment_digest: BUILD,
     disabled_adapters: ["sentry"], clean: true,
     files: [{ path: "src/main.mjs", mode: "0644", sha256: sha256(readFileSync(join(source, "src", "main.mjs"))) }],
@@ -197,7 +197,7 @@ test("V12-CLI-01 isolated builders emit identical artifact and content manifest"
     const input = join(temp, builder + ".json"), out = join(temp, builder);
     writeFileSync(input, canonicalJson({ ...common, builder_id: builder }) + "\n");
     execFileSync(process.execPath, [CLI, "--input", input, "--source-root", source, "--out", out], { cwd: ROOT });
-    built.push([readFileSync(join(out, "artifact.clued-local-rc.json")), readFileSync(join(out, "content-manifest.json"))]);
+    built.push([readFileSync(join(out, "artifact.whimwren-local-rc.json")), readFileSync(join(out, "content-manifest.json"))]);
   }
   assert.equal(Buffer.compare(built[0][0], built[1][0]), 0);
   assert.equal(Buffer.compare(built[0][1], built[1][1]), 0);
