@@ -573,6 +573,23 @@ class Hook(Scratch):
         self.assertEqual(node, lay['jobRoot'] + '/externals/node20/bin/node')
         self.assertFalse(node.startswith('/home/runner/actions-runner/'))
         self.assertNotEqual(node, '/home/runner/actions-runner/externals/node20/bin/node')
+        # Whimwren rename B4 (loader 1.3.0): the node goes to the job under both names too
+        self.assertEqual(system.credential_seen['environment']['WHIMWREN_RUNNER_HOOK_NODE'], node)
+
+    def test_the_hook_node_under_the_new_name_alone_or_first(self):
+        own = '/home/runner/actions-runner/externals/node20/bin/node'
+        for environment in ({'WHIMWREN_RUNNER_HOOK_NODE': own},
+                            {'WHIMWREN_RUNNER_HOOK_NODE': own, 'CLUED_RUNNER_HOOK_NODE': '/home/runner/elsewhere/node'},
+                            {'WHIMWREN_RUNNER_HOOK_NODE': ' ', 'CLUED_RUNNER_HOOK_NODE': own}):
+            with self.subTest(environment=environment):
+                self.setUp()
+                system = FakeSystem(groups=[USER])
+                spec = self.spec()
+                spec['environment'].update(environment)
+                self.assertTrue(self.launch(system, spec)['ok'])
+                env = system.credential_seen['environment']
+                expected = slots.job_layout(SLOT, 1, self.state)['jobRoot'] + '/externals/node20/bin/node'
+                self.assertEqual((env['WHIMWREN_RUNNER_HOOK_NODE'], env['CLUED_RUNNER_HOOK_NODE']), (expected, expected))
 
     # Whimwren rename B4: the App's id and key file are read under the new name first, the old name when the new is unset or blank,
     # and go to the job under both names (the installed loader reads only the old names).

@@ -320,7 +320,7 @@ export async function requiredTestsRepairHistory({ read, readLog, repository, ru
 // this file's name. At each job start it reads this file from the protected
 // default branch, checks its blob id and imports it from memory, then calls
 // main(env, fetch, { sourceSha256 }). So this file is never the entry point
-// there, and its clued-r9-pre-job source_sha256 is the loader's. Merging this
+// there, and its whimwren-r9-pre-job source_sha256 is the loader's. Merging this
 // file is its rollout; there are no per-version copies to install any more.
 
 import { createSign,createHash } from "node:crypto";
@@ -330,7 +330,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const HOOK_VERSION = "native-admission-no-wait-v1";
-export const COMPONENT_VERSION = "1.0.11";
+export const COMPONENT_VERSION = "1.0.12";
 
 // Transient reads (see the header).
 export const READ_ATTEMPTS = 3;
@@ -339,7 +339,7 @@ export const READ_ATTEMPT_MS = 30_000;
 export const OBSERVATION_ATTEMPT_MS = 10_000;
 export const READ_ALLOWANCE_MS = 120_000;
 const TRANSIENT_STATUS = new Set([500, 502, 503, 504]);
-const RETRYING = Symbol("clued-runner-hook-retrying-fetch");
+const RETRYING = Symbol("whimwren-runner-hook-retrying-fetch");
 const transient = (error) => Boolean(error && error.transient === true);
 const markTransient = (failure) => {
   const error = failure instanceof Error ? failure : new Error(String(failure));
@@ -348,7 +348,7 @@ const markTransient = (failure) => {
 };
 // The re-run gate wait defaults to 780 seconds.
 export function waitLimitSeconds(env) {
-  const seconds = Number.parseInt(env.CLUED_RUNNER_HOOK_WAIT_SECONDS ?? "", 10);
+  const seconds = Number.parseInt(hookSetting(env, "WHIMWREN_RUNNER_HOOK_WAIT_SECONDS", "CLUED_RUNNER_HOOK_WAIT_SECONDS"), 10);
   return Number.isInteger(seconds) && seconds >= 0 ? seconds : 780;
 }
 // fetchImpl with bounded retries of transient read failures. A request is a read when its method is GET, or when its caller marks it
@@ -430,7 +430,7 @@ export function workflowPathOf(env) {
 async function github(fetchImpl, token, url, { allowMissing = false, method = "GET", body, expect = 200, retryRead = false, asText = false } = {}) {
   const response = await fetchImpl(`https://api.github.com${url}`, {
     method, ...(retryRead ? { retryRead: true } : {}),
-    headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "user-agent": "clued-runner-hook",
+    headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "user-agent": "whimwren-runner-hook",
       "x-github-api-version": "2022-11-28", ...(body ? { "content-type": "application/json" } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
@@ -467,8 +467,9 @@ export function appJwt(appId, privateKeyPem, nowSeconds) {
   return `${header}.${payload}.${base64url(signer.sign(privateKeyPem))}`;
 }
 
-// Whimwren rename B4: the new name wins when it is set and not blank; the old
-// CLUED_ name is still read so runners that set only the old names keep working.
+// Whimwren rename B4: every hook setting (APP_ID, APP_KEY_FILE, TOKEN_FILE, REPOSITORY, DEFAULT_BRANCH, ENFORCE, WAIT_SECONDS)
+// is read under its WHIMWREN_RUNNER_HOOK_ name first; when that is unset or blank the old CLUED_RUNNER_HOOK_ name is still read, so
+// runners whose .env or unit sets only the old names (and the loaders 1.0.0-1.2.0 installed there) keep working.
 export function hookSetting(env, newName, oldName) {
   const value = (env[newName] ?? "").trim();
   return value || (env[oldName] ?? "").trim();
@@ -480,7 +481,7 @@ async function readToken({ env, fetchImpl, readFile, now, repository, checksRead
   if (appId || keyFile) {
     if (!/^[0-9]{1,20}$/.test(appId)) throw new Error("WHIMWREN_RUNNER_HOOK_APP_ID (or the old CLUED_RUNNER_HOOK_APP_ID) is not set to an App id on this runner.");
     if ([ADMISSION_APP_ID, INDEPENDENT_ADMISSION_APP_ID].includes(Number(appId))) {
-      throw new Error(`App ${appId} is the clued-admission App; its key must not be on a runner. Configure the hook's read-only App.`);
+      throw new Error(`App ${appId} is the admission App (whimwren-admission, formerly clued-admission); its key must not be on a runner. Configure the hook's read-only App.`);
     }
     if (!keyFile) throw new Error("WHIMWREN_RUNNER_HOOK_APP_KEY_FILE (or the old CLUED_RUNNER_HOOK_APP_KEY_FILE) is not set on this runner.");
     const key = String(readFile(keyFile, "utf8")).trim();
@@ -494,9 +495,9 @@ async function readToken({ env, fetchImpl, readFile, now, repository, checksRead
     if (!minted || typeof minted.token !== "string" || !minted.token) throw new Error(`App ${appId} returned no installation token.`);
     return minted.token;
   }
-  const tokenFile = (env.CLUED_RUNNER_HOOK_TOKEN_FILE ?? "").trim();
+  const tokenFile = hookSetting(env, "WHIMWREN_RUNNER_HOOK_TOKEN_FILE", "CLUED_RUNNER_HOOK_TOKEN_FILE");
   if (!tokenFile) {
-    throw new Error("WHIMWREN_RUNNER_HOOK_APP_ID and WHIMWREN_RUNNER_HOOK_APP_KEY_FILE (or the old CLUED_RUNNER_HOOK_APP_ID and CLUED_RUNNER_HOOK_APP_KEY_FILE, or the older CLUED_RUNNER_HOOK_TOKEN_FILE) are not set on this runner.");
+    throw new Error("WHIMWREN_RUNNER_HOOK_APP_ID and WHIMWREN_RUNNER_HOOK_APP_KEY_FILE (or the old CLUED_RUNNER_HOOK_APP_ID and CLUED_RUNNER_HOOK_APP_KEY_FILE, or the older WHIMWREN_RUNNER_HOOK_TOKEN_FILE / CLUED_RUNNER_HOOK_TOKEN_FILE) are not set on this runner.");
   }
   const token = String(readFile(tokenFile, "utf8")).trim();
   if (!token) throw new Error(`${tokenFile} is empty.`);
@@ -1205,10 +1206,10 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
   now = () => Date.now(), timeoutSignal = null }) {
   const fetchImpl = hookReads({ env, fetchImpl: rawFetch, sleep, now, timeoutSignal });
   const result = { allow: false, reason: "", event: env.GITHUB_EVENT_NAME ?? "", ref: env.GITHUB_REF ?? "", workflow: null };
-  const repository = (env.CLUED_RUNNER_HOOK_REPOSITORY ?? "").trim();
-  const defaultBranch = (env.CLUED_RUNNER_HOOK_DEFAULT_BRANCH ?? "").trim() || "main";
+  const repository = hookSetting(env, "WHIMWREN_RUNNER_HOOK_REPOSITORY", "CLUED_RUNNER_HOOK_REPOSITORY");
+  const defaultBranch = hookSetting(env, "WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH", "CLUED_RUNNER_HOOK_DEFAULT_BRANCH") || "main";
   const mainRef = `refs/heads/${defaultBranch}`;
-  if (!repository) throw new Error("CLUED_RUNNER_HOOK_REPOSITORY is not set on this runner.");
+  if (!repository) throw new Error("WHIMWREN_RUNNER_HOOK_REPOSITORY (or the old CLUED_RUNNER_HOOK_REPOSITORY) is not set on this runner.");
   if (env.GITHUB_REPOSITORY !== repository) {
     result.reason = `repository ${env.GITHUB_REPOSITORY} is not ${repository}`;
     return result;
@@ -1403,9 +1404,9 @@ export async function decideWithCurrentEpoch(options) {
   const fetchImpl = hookReads({ env, fetchImpl: options.fetchImpl, sleep, now, timeoutSignal });
   const result = await decide({ ...options, fetchImpl });
   if (!result.allow || (MAIN_EVENTS.has(env.GITHUB_EVENT_NAME) && env.GITHUB_REF ===
-    `refs/heads/${(env.CLUED_RUNNER_HOOK_DEFAULT_BRANCH ?? "").trim() || "main"}`)) return result;
-  const repository = env.CLUED_RUNNER_HOOK_REPOSITORY;
-  const defaultBranch = (env.CLUED_RUNNER_HOOK_DEFAULT_BRANCH ?? "").trim() || "main";
+    `refs/heads/${hookSetting(env, "WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH", "CLUED_RUNNER_HOOK_DEFAULT_BRANCH") || "main"}`)) return result;
+  const repository = hookSetting(env, "WHIMWREN_RUNNER_HOOK_REPOSITORY", "CLUED_RUNNER_HOOK_REPOSITORY");
+  const defaultBranch = hookSetting(env, "WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH", "CLUED_RUNNER_HOOK_DEFAULT_BRANCH") || "main";
   const token = await readToken({ env, fetchImpl, readFile, now, repository });
   // Whimwren 改名 B5-T1 过渡：应用目录将从 apps/clued-cloud 整体挪到 apps/whimwren-cloud。先读旧位置（挪动前只这一次请求），
   // 默认分支上没有（404）再读新位置；两个位置都没有时照旧拒绝。收尾（B8）时改成只读新位置。
@@ -1417,10 +1418,10 @@ export async function decideWithCurrentEpoch(options) {
   }
   if (configuration?.type !== "file" || configuration.encoding !== "base64"
     || typeof configuration.content !== "string" || configuration.content.length > 32768)
-    throw new Error("Trusted Clued public configuration is unavailable");
+    throw new Error("Trusted Whimwren public configuration is unavailable");
   const source = Buffer.from(configuration.content, "base64").toString("utf8");
   const match = /return \{ url: "(https:\/\/[a-z0-9-]+\.supabase\.co)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(source);
-  if (!match) throw new Error("Trusted Clued public configuration is invalid");
+  if (!match) throw new Error("Trusted Whimwren public configuration is invalid");
   let targets;
   if (result.execution_targets) {
     targets = result.execution_targets;
@@ -1439,11 +1440,11 @@ export async function decideWithCurrentEpoch(options) {
       method: "POST", retryRead: true, attemptMs: OBSERVATION_ATTEMPT_MS, headers: { apikey: match[2], authorization: `Bearer ${match[2]}`, "content-type": "application/json" },
       body: JSON.stringify({ p_token_hash: null, p_input: { action: "execution_current", ...target } }),
     });
-    if (response.status !== 200) throw new Error(`Clued execution epoch unavailable (${response.status})`);
+    if (response.status !== 200) throw new Error(`Whimwren execution epoch unavailable (${response.status})`);
     const observation = await response.json();
     if (observation?.status !== "ok" || typeof observation.guard_required !== "boolean"
       || (observation.guard_required && typeof observation.epoch_current !== "boolean"))
-      throw new Error("Clued execution epoch observation is invalid");
+      throw new Error("Whimwren execution epoch observation is invalid");
     if (observation.guard_required && !observation.epoch_current)
       return { ...result, allow: false, reason: "work claim execution epoch is stale or handover is pending" };
   }
@@ -1453,7 +1454,7 @@ export async function decideWithCurrentEpoch(options) {
 // options.sourceSha256: the sha256 of the bytes this hook runs from, given by the loader that read them from main (a hook it runs
 // from memory has no file of its own); without it, this file's own bytes.
 export async function main(env = process.env, fetchImpl = globalThis.fetch, { sourceSha256 = null } = {}) {
-  const enforce = /^(1|true|on|enabled)$/i.test((env.CLUED_RUNNER_HOOK_ENFORCE ?? "").trim());
+  const enforce = /^(1|true|on|enabled)$/i.test(hookSetting(env, "WHIMWREN_RUNNER_HOOK_ENFORCE", "CLUED_RUNNER_HOOK_ENFORCE"));
   let result;
   try {
     result = await decideWithCurrentEpoch({ env, fetchImpl });
@@ -1464,7 +1465,7 @@ export async function main(env = process.env, fetchImpl = globalThis.fetch, { so
   try {
     const positive=v=>/^[1-9][0-9]{0,19}$/.test(String(v??""))?String(v):null;
     const key=v=>/^[A-Za-z0-9_./:@-]{1,250}$/.test(String(v??""))?String(v):null;
-    console.log("clued-r9-pre-job: "+JSON.stringify({schema:"clued.merge-admission-runner-observation/1",
+    console.log("whimwren-r9-pre-job: "+JSON.stringify({schema:"whimwren.merge-admission-runner-observation/1",
       run_id:positive(env.GITHUB_RUN_ID),attempt:positive(env.GITHUB_RUN_ATTEMPT),logical_job_key:key(env.GITHUB_JOB),
       repository:key(env.GITHUB_REPOSITORY),workflow:key(result.workflow),hook_version:HOOK_VERSION,
       source_sha256:/^[0-9a-f]{64}$/.test(String(sourceSha256))?sourceSha256:createHash("sha256").update(fs.readFileSync(fileURLToPath(import.meta.url))).digest("hex"),
@@ -1472,9 +1473,9 @@ export async function main(env = process.env, fetchImpl = globalThis.fetch, { so
       phase:"pre_job_permission",native_job_started_at:null,native_job_completed_at:null,
       source_authenticated:false,official_metric:false,t0:null}));
   } catch { /* Observation failure cannot alter the original gate result. */ }
-  const line = `clued-runner-hook: ${result.allow ? "ALLOW" : enforce ? "REFUSE" : "WOULD REFUSE"} ${result.reason} [hook ${HOOK_VERSION}]`;
+  const line = `whimwren-runner-hook: ${result.allow ? "ALLOW" : enforce ? "REFUSE" : "WOULD REFUSE"} ${result.reason} [hook ${HOOK_VERSION}]`;
   if (result.allow) { console.log(line); return 0; }
-  console.log(enforce ? `::error title=Clued runner check::${line}` : `::warning title=Clued runner check (not enforced)::${line}`);
+  console.log(enforce ? `::error title=Whimwren runner check::${line}` : `::warning title=Whimwren runner check (not enforced)::${line}`);
   return enforce ? 1 : 0;
 }
 
@@ -1491,7 +1492,7 @@ if (import.meta.url.startsWith("file:") && process.argv[1] && realOrNull(process
       process.exit(Number.isInteger(child.status) ? child.status : 1);
     }
   } catch (error) {
-    console.error(`::error title=Clued runner check::clued-runner-hook: REFUSE ${error.message} [hook ${HOOK_VERSION}]`);
+    console.error(`::error title=Whimwren runner check::whimwren-runner-hook: REFUSE ${error.message} [hook ${HOOK_VERSION}]`);
     process.exit(1);
   }
   main().then((code) => process.exit(code), (error) => { console.error(error); process.exit(1); });

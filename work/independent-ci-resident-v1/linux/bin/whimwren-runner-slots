@@ -445,7 +445,8 @@ def transient_unit_argv(lay):
 # written under both names, and both programs get the same App.
 HOOK_APP_ID = ('WHIMWREN_RUNNER_HOOK_APP_ID', 'CLUED_RUNNER_HOOK_APP_ID')
 HOOK_KEY = ('WHIMWREN_RUNNER_HOOK_APP_KEY_FILE', 'CLUED_RUNNER_HOOK_APP_KEY_FILE')
-HOOK_NODE = 'CLUED_RUNNER_HOOK_NODE'
+# The node the wrapper runs (whimwren-runner-job-started.sh reads the new name first, then the old): written back under both too.
+HOOK_NODE = ('WHIMWREN_RUNNER_HOOK_NODE', 'CLUED_RUNNER_HOOK_NODE')
 
 
 def hook_setting(env, names):
@@ -483,12 +484,14 @@ def hook_environment(lay, environment, system):
             raise Refusal('RUNNER_SLOT_HOOK_KEY_NOT_OWNED')
         for name in HOOK_KEY:
             env[name] = copy
-    node = env.get(HOOK_NODE)
+    node = hook_setting(env, HOOK_NODE)
     if node is not None:
         if '/externals/' in node:
-            env[HOOK_NODE] = lay['jobRoot'] + '/externals/' + node.split('/externals/', 1)[1]
+            node = lay['jobRoot'] + '/externals/' + node.split('/externals/', 1)[1]
         elif node.startswith(('/home/', '/root/')):
             raise Refusal('RUNNER_SLOT_HOOK_NODE_UNREACHABLE')
+        for name in HOOK_NODE:
+            env[name] = node
     return env
 
 
