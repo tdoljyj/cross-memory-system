@@ -23,9 +23,10 @@
 //                     (its binding ends on GitHub's facts: the webhook and the
 //                     resident's PR lifecycle report, migration 20261119140000)
 //
-// The admission run also posts the kooyumi-merge-slot check (mergeSlotState()):
-// a pull request that contains the base branch's tip can merge only while its
-// claim holds the merge slot (agent contract §1.7).
+// The admission run no longer posts the kooyumi-merge-slot check (块 C,
+// PLAN-train-f-leftovers-20261203 项 C: the github-merge route is gone; the
+// train lands main by push). mergeSlotState() still reports the slot in the
+// outcome and the step outputs.
 //
 // The required check runs on `pull_request_target`: the workflow file and this
 // script come from the base branch, and no code of the PR is checked out or
@@ -2566,18 +2567,7 @@ async function rejudge({ env, fetchImpl, now, pr, outcome, result }) {
       + (outcome.admitted ? "admitted." : `not admitted: ${outcome.reasons.join("; ") || "no reason given"}.`),
   });
   if (!admission.posted) throw new Error(`no ${APP_CHECK_NAME} check could be posted: ${admission.error ?? admission.reason}`);
-  const state = outcome.merge_slot ? outcome.merge_slot.state : "unknown";
-  const slot = mergeSlotCheck({ admitted: outcome.admitted, state,
-    ref: outcome.merge_slot ? outcome.merge_slot.ref : mergeSlotRef(env.GITHUB_REPOSITORY, pr.base.ref),
-    until: outcome.merge_slot ? outcome.merge_slot.until : null, tip: outcome.merge_slot ? outcome.merge_slot.tip : null,
-    claimId: outcome.claim_id, branch: pr.base.ref, mode: label });
-  const posted = await postAppCheck({
-    env, fetchImpl, now, headSha: pr.head.sha, success: slot.success, title: `${STATE_CHANGE_PREFIX}${slot.title}`,
-    prNumber: pr.number, name: MERGE_SLOT_CHECK_NAME, summary: slot.summary,
-  });
-  if (!posted.posted) throw new Error(`no ${MERGE_SLOT_CHECK_NAME} check could be posted: ${posted.error ?? posted.reason}`);
-  result.rejudged.push({ pr: pr.number, verdict, admitted: outcome.admitted, check_run_id: admission.check_run_id,
-    merge_slot: state, merge_slot_passed: slot.success, merge_slot_check_run_id: posted.check_run_id });
+  result.rejudged.push({ pr: pr.number, verdict, admitted: outcome.admitted, check_run_id: admission.check_run_id });
 }
 
 async function reverifyCore({ env, fetchImpl, workspace, now = () => Date.now(), readPolicyFile = fs.readFileSync, observation_recorder }) {
@@ -2619,12 +2609,9 @@ async function reverifyCore({ env, fetchImpl, workspace, now = () => Date.now(),
     try {
       const green = (checks) => Boolean(checks[0]) && checks[0].status === "completed" && checks[0].conclusion === "success";
       const admissionGreen = green(await appChecksOnHead(fetchImpl, env, repository, pr.head.sha));
-      // A merge slot that lapsed or was given back since its check passed
-      // (Owner Decision 2ea795e4).
-      const slotGreen = green(await appChecksOnHead(fetchImpl, env, repository, pr.head.sha, MERGE_SLOT_CHECK_NAME));
-      if (!admissionGreen && !slotGreen) {recorder.record("batch_candidate",{batch_id,pr,selection_state:"excluded",reason_code:"NO_PRIOR_GREEN",admission_green:admissionGreen,slot_green:slotGreen});continue;}
+      if (!admissionGreen) {recorder.record("batch_candidate",{batch_id,pr,selection_state:"excluded",reason_code:"NO_PRIOR_GREEN",admission_green:admissionGreen});continue;}
       const observation_evaluation_id=recorder.newId();selected.push({pr,evaluation_id:observation_evaluation_id});
-      recorder.record("batch_selection",{batch_id,pr,evaluation_id:observation_evaluation_id,entry:"reverify",criterion:"prior_app_green",admission_green:admissionGreen,slot_green:slotGreen});
+      recorder.record("batch_selection",{batch_id,pr,evaluation_id:observation_evaluation_id,entry:"reverify",criterion:"prior_app_green",admission_green:admissionGreen});
       const outcome = await evaluate({ env, event: { pull_request: pr }, eventName: "pull_request_target", fetchImpl, workspace, withSummary: false, readPolicyFile,observation_recorder:recorder,observation_evaluation_id,observation_entry:"reverify" });
       // Closed between the list and the fresh read: nothing to re-verify.
       if (outcome.verdict === "PR_NOT_OPEN") continue;
@@ -2632,26 +2619,7 @@ async function reverifyCore({ env, fetchImpl, workspace, now = () => Date.now(),
       result.checked.push({ pr: pr.number, verdict: outcome.verdict, reasons: outcome.reasons,
         ...(label ? { mode: label } : {}),
         ...(outcome.merge_slot ? { merge_slot: outcome.merge_slot.state } : {}) });
-      // A transient Owner review door leaves both checks as they are (review MINOR-2).
-      const transient = Boolean(outcome.owner_review && outcome.owner_review.kind === "transient");
-      const slotFails = outcome.merge_slot && ["missing", "auto_merge_forbidden"].includes(outcome.merge_slot.state);
-      if (slotGreen && !transient && (!outcome.admitted || slotFails)) {
-        const slot = mergeSlotCheck({ admitted: outcome.admitted, state: outcome.merge_slot ? outcome.merge_slot.state : "unknown",
-          ref: outcome.merge_slot ? outcome.merge_slot.ref : mergeSlotRef(repository, pr.base.ref),
-          tip: outcome.merge_slot ? outcome.merge_slot.tip : null, claimId: outcome.claim_id, branch: pr.base.ref, mode: label });
-        const posted = await postAppCheck({
-          env, fetchImpl, now, headSha: pr.head.sha, success: false, title: `RE-VERIFIED: ${slot.title}`, prNumber: pr.number,
-          name: MERGE_SLOT_CHECK_NAME, summary: slot.summary,
-        });
-        // Reported, and the admission check below is still handled (review MINOR-3).
-        if (!posted.posted) {
-          result.errors.push({ pr: pr.number, error: `no failing ${MERGE_SLOT_CHECK_NAME} check could be posted: ${posted.error ?? posted.reason}` });
-        } else {
-          result.blocked.push({ pr: pr.number, check: MERGE_SLOT_CHECK_NAME, check_run_id: posted.check_run_id,
-            verdict: slot.title, reasons: [outcome.merge_slot ? outcome.merge_slot.ref : outcome.verdict ?? "not admitted"] });
-        }
-      }
-      if (!admissionGreen || outcome.admitted) continue;
+      if (outcome.admitted) continue;
       // The Owner review runs only on an otherwise admitted pull request, so a
       // transient door error is the only thing standing against it (re-review 10, NIT).
       if (outcome.owner_review && outcome.owner_review.kind === "transient") {
@@ -2705,7 +2673,7 @@ export function renderReverifySummary(result) {
   if (result.reason === STATE_CHANGE_REASON) {
     lines.push(`State change: open PRs judged again: ${result.rejudged.length} · errors: ${result.errors.length}`);
     for (const pr of result.rejudged) {
-      lines.push(`- #${pr.pr}: ${pr.verdict} (check ${pr.check_run_id}), merge slot \`${pr.merge_slot}\` ${pr.merge_slot_passed ? "passing" : "failing"} (check ${pr.merge_slot_check_run_id})`);
+      lines.push(`- #${pr.pr}: ${pr.verdict} (check ${pr.check_run_id})`);
     }
     for (const error of result.errors) lines.push(`- ${error.pr === null ? "re-verification" : `#${error.pr}`}: error ${error.error}`);
     lines.push("");
@@ -4170,15 +4138,6 @@ export async function appCheck({ env, fetchImpl, now = () => Date.now(), observa
     summary: `kooyumi-work-admission ${success ? "admitted" : "did not admit"} this head (run ${env.GITHUB_RUN_ID ?? "?"})${mode ? ` in mode ${mode}` : ""}.`,
   });
   result.admission_mode = admissionMode ? { mode: admissionMode.mode, generation: admissionMode.generation } : null;
-  // The merge slot check on the same head (Owner Decision 2ea795e4).
-  const slot = mergeSlotCheck({ admitted: success, state: (env.ADMISSION_MERGE_SLOT ?? "").trim(),
-    ref: (env.ADMISSION_MERGE_SLOT_REF ?? "").trim(), until: (env.ADMISSION_MERGE_SLOT_UNTIL ?? "").trim(),
-    tip: (env.ADMISSION_MERGE_SLOT_TIP ?? "").trim(), claimId: (env.ADMISSION_CLAIM_ID ?? "").trim(),
-    branch: (env.ADMISSION_BASE_REF ?? "").trim(), mode });
-  result.merge_slot = await postAppCheck({
-    env, fetchImpl, now, observation_recorder, headSha, success: slot.success, title: slot.title, summary: slot.summary,
-    prNumber: env.ADMISSION_PR_NUMBER, name: MERGE_SLOT_CHECK_NAME,
-  });
   // The lease cycles nobody claimed are counted by asking again as long as Clued says so; then the list of the generation that
   // is current by then is cleared. The check of this head is posted already: a failure here is said and left to the next run
   // (every pull request event, the hourly re-verification, every push to main).
@@ -4376,10 +4335,6 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
     console.log(JSON.stringify(result, null, 2));
     if (result.error) {
       console.error(`::error title=${APP_CHECK_NAME}::${result.error}`);
-      return 1;
-    }
-    if (result.merge_slot && result.merge_slot.error) {
-      console.error(`::error title=${MERGE_SLOT_CHECK_NAME}::${result.merge_slot.error}`);
       return 1;
     }
     if (!result.posted) console.error(`::notice title=${APP_CHECK_NAME}::${result.reason}`);

@@ -675,9 +675,8 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
     ADMISSION_MERGE_SLOT: "not_required" }, fetchImpl: appFetch, now: () => 1_800_000_000_000 });
   assert.deepEqual(posts.map((post) => [post.name, post.output.title]), [
     ["kooyumi-admission-verified", "ADMITTED [normal · code · reruns 0]"],
-    ["kooyumi-merge-slot", "not_required(code, normal)"],
   ]);
-  assert.equal(publicationInputs.length, 2);
+  assert.equal(publicationInputs.length, 1);
   assert.ok(publicationInputs.every(input => input.action === "publication_begin" && input.head_sha === HEAD && input.pr_ref === "o/r#9"));
   // Without a mode (an admission step from before this change, or one that
   // stopped before it), the title is the verdict alone.

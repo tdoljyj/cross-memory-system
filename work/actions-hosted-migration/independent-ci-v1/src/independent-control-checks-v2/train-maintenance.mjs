@@ -350,7 +350,6 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const dueBatches = pending.work.filter(item => item.action === 'batch_acquire');
     const receiveMax = trainLanding.batchChain === true ? BATCH_MAX_LIMIT : 1;
     const seenBatches = new Set();
-    let progressedAny = false;
     while (dueBatches.length) {
       const dueBatch = dueBatches.shift();
       if (!HASH.test(dueBatch.batchId ?? '') || !Number.isSafeInteger(dueBatch.member_count)
@@ -359,7 +358,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       const batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
       if (typeof train.keepMember === 'function') for (const member of sharedTrainMembers(batch.members) ?? []) await train.keepMember(member);
-      const progressed = await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
+      await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
         policyVersion: pending.policy_version, clock, live, fx, ready: batch => {
           const [front] = batch.members;
           openFrontBatch = { pr: front.pr, headSha: front.headSha, claimId: front.claimId, baseSha: batch.baseSha,
@@ -367,12 +366,14 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
             ...(batch.members.length > 1 ? { members: batch.members.map(({ pr, headSha }) => ({ pr, headSha })) } : {}) };
         } });
       if (openFrontBatch) return facts('OPEN_FRONT_BATCH');
-      progressedAny ||= progressed === true;
       const refreshed = await pendingWork();
       if (refreshed.policy_version !== policyVersion || refreshed.batch_max < max) return waiting();
+      // 项 A（PLAN-train-f-leftovers-20261203）：循环后按最后一次读到的待办走，不再凡有进展就收手。前批在这一步结清（落地收尾、
+      // 作废、踢出）时 active_batch 已为假，同一次调用接着组下一批；批仍未结（发起重跑、重跑读不到、推暂存前 main 已动）时
+      // active_batch 仍为真，照旧等待。
+      pending = refreshed;
       dueBatches.push(...refreshed.work.filter(item => item.action === 'batch_acquire' && !seenBatches.has(item.batchId)));
     }
-    if (progressedAny) return waiting();
     const firstQueue = pending.work.find(item => item.action === 'merge_queue_join');
     if (firstQueue) {
       await evaluateSharedQueue({ item: firstQueue, job, github, admission, train, command, live, clock });
@@ -381,6 +382,10 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (pending.policy_version !== policyVersion || pending.batch_max < max) return waiting();
     }
     if (holderPackage?.drainNewBatch === true) return waiting();
+    // 叠批块 1（PLAN-train-overlap-batch-20261203 §3，乙′）：有批在跑也核队里的成员，只是不组批。这是提前量，不是放行判定：
+    // 出错只能不做，不让这一拍变红（批照常由上面的循环推进）。
+    if (pending.active_batch && pending.queue.length)
+      await checkQueueBehindBatch({ pending, command, job, github, train, mainSha, fx }).catch(() => {});
     if (pending.active_batch || !pending.queue.length)
       return pending.active_batch || pending.work.length || pending.more_work === true ? waiting() : idle();
     if (typeof train.stageBatch !== 'function' || typeof train.inspectBatch !== 'function') return facts('TRAIN_SOURCE_UNREADABLE');
@@ -388,6 +393,8 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     if (ordered[0]?.position !== 1 || !ordered.every(row => Number.isSafeInteger(row.position) && row.position > 0
       && Number.isSafeInteger(row.sequence) && row.sequence >= 0)) return waiting();
     const ready = [];
+    // 叠批块 2（PLAN-train-overlap-batch-20261203 §3，丙）：本批已收成员改的受保护文件。
+    const takenProtected = new Set();
     for (const row of ordered.slice(0, max)) {
       const [member] = sharedTrainMembers([row]) ?? [];
       if (!member || ready.some(m => m.pr === member.pr || m.headSha === member.headSha)) break;
@@ -401,8 +408,14 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
         return waiting();
       }
       if (!observation.ready) break;
+      // 丙：受保护层成员不再一进批就截断。观察结果带受保护路径数组时（托管路线），与本批已收成员的受保护路径不相交就继续收；
+      // 相交的留队、不退回（跳过它，后面的照收）。合成后的逐文件核对（processSharedBatch 的 protectedFilesChanged）照旧兜底。
+      // 不带路径数组的（节点路线）照旧：受保护成员进批即截断。
+      const protectedPaths = Array.isArray(observation.protectedPaths) ? observation.protectedPaths : null;
+      if (protectedPaths?.some(file => takenProtected.has(file))) continue;
       ready.push(member);
-      if (row.solo === true || observation.protectedLayer === true) break;
+      for (const file of protectedPaths ?? []) takenProtected.add(file);
+      if (row.solo === true || observation.protectedLayer === true && protectedPaths === null) break;
     }
     if (!ready.length || (await github.readBranchHead('main')).sha !== mainSha) return waiting();
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
@@ -574,6 +587,48 @@ async function protectedFilesChanged({ github, member, paths, testSha }) {
     if (atHead !== atTest) differ.push(file);
   }
   return differ;
+}
+
+// 叠批块 1（乙′）：有批在跑时，对队里不在任何未结批里的成员做与组批时同一套核对（observeSharedMember，上车门在内），
+// 但不调 batch_reserve：
+//   - 上车门不过：缺哪项由入口写进 head 上的 kooyumi-train-status，成员留队（同 E2）；
+//   - PR 已关闭、换了 head、与 main 冲突：当拍退回（同组批时）；
+//   - 受保护文件漂移预判：PR 的测试合并提交（merge_commit_sha）正是 merge(当前 main, head) 时——先核它的第一父等于当前 main、
+//     第二父等于成员 head，不等就不预判——其中某个受保护文件与 head 不同，等到合成也必然退回，当拍就退回（作者从 kooyumi-train-status 的 released 看到）。
+// 未结批的成员从 batch_read 取；任何一个批读不出成员就整段不做（分不清谁在批里时不动任何人）。
+async function checkQueueBehindBatch({ pending, command, job, github, train, mainSha, fx }) {
+  if (typeof train.returnMember !== 'function') return;
+  const batchIds = Array.isArray(pending.active_batch_ids) ? pending.active_batch_ids : [pending.active_batch_id];
+  if (!batchIds.length || !batchIds.every(id => HASH.test(id ?? ''))) return;
+  const riding = new Set();
+  for (const batchId of batchIds) {
+    const batch = await command('batch_read', { batchId });
+    const members = batch?.batchId === batchId ? sharedTrainMembers(batch.members) : null;
+    if (!members) return;
+    for (const member of members) riding.add(member.pr);
+  }
+  const ordered = [...pending.queue].sort((a, b) => a.position - b.position || a.sequence - b.sequence);
+  for (const row of ordered) {
+    const [member] = sharedTrainMembers([row]) ?? [];
+    if (!member || riding.has(member.pr)) continue;
+    const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha, boarding: true });
+    if (observation.boarding) continue;
+    let reason = observation.reason ?? null, changedFiles = [];
+    if (!reason && observation.ready && observation.protectedPaths?.length && SHA.test(observation.testMergeSha ?? '')) {
+      const testMerge = await github.readGitCommit(observation.testMergeSha);
+      if (testMerge?.parents?.length === 2 && testMerge.parents[0] === mainSha && testMerge.parents[1] === member.headSha) {
+        const files = await protectedFilesChanged({ github, member, paths: observation.protectedPaths, testSha: observation.testMergeSha });
+        if (files.length) { reason = 'FRONT_NEEDS_MAIN_MERGE'; changedFiles = files; }
+      }
+    }
+    if (!reason) continue;
+    // merge_slot_return 的请求只带摘要（服务端入参白名单不收文件名），文件清单走运行时自己的本地端口（托管入口的 noteReturn，
+    // 拍末对账写进 kooyumi-train-status 的 released）；没有这个端口或它出错都只是不带文件名，不挡退回。
+    if (changedFiles.length && typeof train.noteReturn === 'function')
+      try { train.noteReturn({ member, reason, changedFiles: changedFiles.slice(0, 50) }); } catch { /* 只是显示 */ }
+    fx.n++;
+    await train.returnMember({ member, baseSha: mainSha, reason });
+  }
 }
 
 // 己″ (PLAN-cicd-endstate-v3-20261130 §2.2): a failed batch is split into its first and second halves, in member order. The server's
@@ -808,9 +863,6 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     if (batch.state === 'forming') {
       const built = await formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx });
       if (built?.conflict) {
-        // 块 C1（规划第 1 节第 5 条）：合成冲突这条退回路也写退回评论（built.conflict 是成员对象，formSharedChain 的
-        // `{ conflict: member }`）；评论失败由入口记进拍输出（commentFailures），不在这加 catch。
-        if (typeof train.noteMergeConflict === 'function') await train.noteMergeConflict({ member: built.conflict });
         await cleanup('FRONT_NEEDS_MAIN_MERGE', built.conflict);
         return true;
       }
@@ -825,7 +877,6 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       for (const { member, paths } of protectedOf) {
         const files = await protectedFilesChanged({ github, member, paths, testSha: built.testSha });
         if (!files.length) continue;
-        if (typeof train.noteProtectedChanged === 'function') await train.noteProtectedChanged({ member, files }).catch(() => {});
         await cleanup('FRONT_NEEDS_MAIN_MERGE', member, { changedFiles: files.slice(0, 50) });
         return true;
       }
