@@ -163,10 +163,11 @@ test('#1292 shape: every job that runs suites gets the candidate\'s own main par
   const reregister = await import(pathToFileURL(path.join(ROOT, 'scripts', 'ci', 'merge-admission-r9-reregister.mjs')).href);
   const seen = new Map();
   const jobs = consumerJobs();
-  // The parser finds every suite job of the three workflows (three self-hosted Linux, one self-hosted Windows, four hosted).
-  assert.ok(jobs.length >= 8, jobs.map((j) => `${j.file} ${j.id}`).join(', '));
-  // Every job runs here, except a PowerShell step off Windows: this suite (clued-cloud) runs on Linux only, where the two
-  // Windows jobs' steps cannot run (run 45383169074); they run wherever this file runs on Windows. Nothing else may be skipped.
+  // The parser finds every suite job of the workflows (three self-hosted Linux, one self-hosted Windows; hosted-required.yml
+  // has none since block F, task 1c677eab: the heavy suites run on the staging batch only).
+  assert.ok(jobs.length >= 4, jobs.map((j) => `${j.file} ${j.id}`).join(', '));
+  // Every job runs here, except a PowerShell step off Windows: this suite (clued-cloud) runs on Linux only, where the Windows
+  // job's steps cannot run (run 45383169074); they run wherever this file runs on Windows. Nothing else may be skipped.
   const unrunnable = [];
   for (const job of jobs) {
     const trainBase = job.steps.find((s) => s.id === 'train-base');
@@ -242,7 +243,7 @@ test('every job that resolves a base does it with the one ci-base.mjs step, befo
       }
     }
   }
-  assert.equal(jobs, 12, 'three Linux, one Windows, six hosted, two boarding (gitleaks, contract-placement)');
+  assert.equal(jobs, 8, 'three Linux, one Windows, two hosted (gitleaks, contract-placement; block F removed the hosted suite jobs), two boarding (gitleaks, contract-placement)');
   assert.equal(bodies.size, 1, `one loader text:\n${[...bodies].join('\n---\n')}`);
   for (const { file, id, steps } of consumerJobs()) assert.ok(steps.some((s) => s.id === 'train-base'), `${file} ${id} runs suites without train-base`);
 });

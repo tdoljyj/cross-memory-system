@@ -273,11 +273,10 @@ export function validRehearsal(r) {
 
 // ---- required checks App 5368905 does not produce, on S (ADR 0018 §2 L2 item 5) ----
 const INCONCLUSIVE_CHECKS = new Set(['cancelled', 'timed_out', 'stale', 'startup_failure']);
-const CHECK_FAILURE_GRACE_MS = 5 * 60_000;
 
 // rules: main's live rules; inventory: { complete, checks } of S itself, even when H has the same tree.
 // Every required context pinned to another App (or to none) must have, as its newest check
-// run by id of the pinned App, a completed success. N9: unusable verdicts park; a fresh failure gives the repair lane time to act.
+// run by id of the pinned App, a completed success. N9: unusable verdicts park; a failure fails at once (块 F: no grace).
 // Contexts pinned to appId are the train's own (on H) and are not looked at here.
 // The required checks push waits for on S (also the landing precheck's P1 list, review A/B 11-21): every required context of the live
 // rules not pinned to appId, each { context, pin } (pin: the App whose runs count, null = any App's), in rule order.
@@ -291,22 +290,18 @@ export function externalRequiredChecks({ rules, appId }) {
 // The runs of one such check on commitSha: its name, that commit, and the pinned App's (any App's when not pinned).
 export const runsOfRequired = (checks, { context, pin }, commitSha) =>
   checks.filter(k => plain(k) && k.name === context && k.head_sha === commitSha && (pin === null || k.app?.id === pin));
-export function externalChecksDecision({ rules, inventory, commitSha, appId, now = Date.now() }) {
+export function externalChecksDecision({ rules, inventory, commitSha, appId }) {
   if (!Array.isArray(rules) || inventory?.complete !== true || !Array.isArray(inventory.checks)) return TRAIN_LANDING_CHECKS_PENDING;
-  return checksDecision(externalRequiredChecks({ rules, appId }), inventory.checks, commitSha, now);
+  return checksDecision(externalRequiredChecks({ rules, appId }), inventory.checks, commitSha);
 }
 
-function checksDecision(required, checks, commitSha, now) {
+function checksDecision(required, checks, commitSha) {
   let pending = false;
   for (const c of required) {
     const runs = runsOfRequired(checks, c, commitSha);
     const newest = runs.reduce((a, k) => (!a || k.id > a.id ? k : a), null);
     if (!newest || newest.status !== 'completed') { pending = true; continue; }
-    if (INCONCLUSIVE_CHECKS.has(newest.conclusion)
-      || (newest.conclusion === 'failure' && now - Date.parse(newest.completed_at) < CHECK_FAILURE_GRACE_MS)) {
-      pending = true;
-      continue;
-    }
+    if (INCONCLUSIVE_CHECKS.has(newest.conclusion)) { pending = true; continue; }
     if (newest.conclusion !== 'success') return TRAIN_LANDING_CHECK_FAILED;
   }
   return pending ? TRAIN_LANDING_CHECKS_PENDING : null;
