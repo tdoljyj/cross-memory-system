@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { bindResourceCenterMutation, RESOURCE_CENTER_POLICY_VERSION } from "../policy/resource-center-mutation-policy.mjs";
+import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -99,7 +100,7 @@ export function createResourceCenterWriteClient({
     });
     if (!response.ok) throw new Error("RESOURCE_CENTER_WRITER_UNAVAILABLE");
     const result = await response.json();
-    if (result.contract !== "clued.resource-center-write/1" || result.nonce !== nonce ||
+    if (!isContractId(result.contract, "clued.resource-center-write/1") || result.nonce !== nonce ||
       result.request_sha256 !== requestHash || !isDeepStrictEqual(result.request, request)) {
       throw new Error("RESOURCE_CENTER_WRITER_RESPONSE_MISMATCH");
     }
@@ -148,7 +149,7 @@ export function createResourceCenterWriteClient({
         intent_id: started.intent_id, request_sha256: started.request_sha256 });
     },
     async inspect_recovery(ticket) {
-      if (ticket?.contract !== "clued.resource-center-recovery/1" ||
+      if (!isContractId(ticket?.contract, "clued.resource-center-recovery/1") ||
         !/^[0-9a-f-]{36}$/i.test(ticket.request_key ?? "") ||
         !/^[0-9a-f]{64}$/.test(ticket.request_sha256 ?? "")) {
         throw new Error("RESOURCE_CENTER_RECOVERY_TICKET_INVALID");

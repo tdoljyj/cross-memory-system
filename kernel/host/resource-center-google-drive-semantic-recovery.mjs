@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { googleDriveAccessDigest } from "./resource-center-google-drive-sharing.mjs";
 import { textCreateMimeType } from "./resource-center-google-drive-create-effect.mjs";
 import { ancestorChain, walkAncestorChain } from "./resource-center-google-drive-ancestors.mjs";
+import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
 export const GOOGLE_DRIVE_SEMANTIC_ATTEMPT = "clued.storage-semantic-attempt/1";
 const folder = "application/vnd.google-apps.folder";
@@ -89,7 +90,7 @@ function semanticAttemptFromState({ oauth_client_id, mutation, attempt, before: 
 }
 
 function attemptValid(attempt) {
-  if (!object(attempt) || attempt.contract !== GOOGLE_DRIVE_SEMANTIC_ATTEMPT ||
+  if (!object(attempt) || !isContractId(attempt.contract, GOOGLE_DRIVE_SEMANTIC_ATTEMPT) ||
     Object.keys(attempt).sort().join(",") !== "before,contract,expected_after,intent_id,oauth_client_id,operation" ||
     !uuid(attempt.intent_id) || !client(attempt.oauth_client_id) ||
     !["create", "rename", "move", "replace", "delete", "restore"].includes(attempt.operation) ||

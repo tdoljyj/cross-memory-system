@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { bindResourceCenterMutation } from "../policy/resource-center-mutation-policy.mjs";
 import { googleDriveAccessDigest, googleDriveSharingDigest } from "./resource-center-google-drive-sharing.mjs";
 import { isStorageScopeProfile } from "./resource-center-google-scopes.mjs";
+import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const FOLDER = "application/vnd.google-apps.folder";
 const SHORTCUT = "application/vnd.google-apps.shortcut";
@@ -54,7 +55,7 @@ export function createGoogleDriveDirectoryProbe({trusted_layout: raw, trusted_sc
   const batched = getFiles !== undefined || listFolders !== undefined;
   const layout = structuredClone(raw), directories = layout?.directories;
   const root = layout?.managed_root;
-  if (layout?.contract !== "clued.storage-directory-layout/1" || typeof root !== "string" ||
+  if (!isContractId(layout?.contract, "clued.storage-directory-layout/1") || typeof root !== "string" ||
       normalized(root) !== root || !root.includes("/") ||
       !id(layout.root_folder_id) || !id(layout.root_parent_id) || layout.root_folder_id === layout.root_parent_id ||
       !Array.isArray(layout.allowed_root_children) || !layout.allowed_root_children.length ||

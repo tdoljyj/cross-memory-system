@@ -110,6 +110,9 @@ test('O03-PROVIDER-NONE requires zero DSN and exports nothing', async () => {
   assert.equal(flushed.status, 'PROVIDER_NONE');
   assert.equal(port.snapshot().counters.provider_none, 1);
   assert.throws(() => validateObservabilityProfile(profile({ provider: { kind: 'none', dsn: 'https://forbidden.invalid' } })), /OBS_PROVIDER_NONE_MUST_HAVE_ZERO_CONNECTION_CONFIG/);
+  // B8 新旧并存：新名 whimwren.* 同样认，别的前缀不认。
+  assert.doesNotThrow(() => validateObservabilityProfile(profile({ schema_version: 'whimwren.observability-profile/1' })));
+  assert.throws(() => validateObservabilityProfile(profile({ schema_version: 'other.observability-profile/1' })), /OBS_PROFILE_SCHEMA/);
 });
 
 test('O03 adapter failure has bounded retry and leaves business result unchanged', async () => {
@@ -139,6 +142,9 @@ test('CI-52 fault tool manifest is frozen to isolated local targets', () => {
     production_access: false
   };
   assert.equal(validateFaultToolManifest(valid).valid, true);
+  // B8 新旧并存：新名 whimwren.* 同样认，别的前缀不认。
+  assert.equal(validateFaultToolManifest({ ...valid, schema_version: 'whimwren.fault-tool-manifest/1' }).valid, true);
+  assert.throws(() => validateFaultToolManifest({ ...valid, schema_version: 'other.fault-tool-manifest/1' }), /FAULT_MANIFEST_SCHEMA/);
   assert.throws(() => validateFaultToolManifest({ ...valid, target_environment: 'production' }), /FAULT_PRODUCTION_TARGET_FORBIDDEN/);
 });
 
@@ -161,6 +167,9 @@ test('CI-70 frozen A30 fuzz manifest enforces coverage, convergence and zero unr
     unresolved_unique_crashes: 0
   };
   assert.equal(validateFuzzManifest(valid).valid, true);
+  // B8 新旧并存：新名 whimwren.* 同样认，别的前缀不认。
+  assert.equal(validateFuzzManifest({ ...valid, schema_version: 'whimwren.fuzz-assurance-manifest/1' }).valid, true);
+  assert.throws(() => validateFuzzManifest({ ...valid, schema_version: 'other.fuzz-assurance-manifest/1' }), /FUZZ_MANIFEST_SCHEMA/);
   assert.throws(() => validateFuzzManifest({ ...valid, unresolved_unique_crashes: 1 }), /FUZZ_UNRESOLVED_CRASHES_NONZERO/);
   assert.throws(() => validateFuzzManifest({ ...valid, deadline_seconds: 1801 }), /FUZZ_DEADLINE_EXCEEDS_PT30M/);
 });
@@ -184,6 +193,9 @@ test('CI-71 shadow manifest freezes candidate baseline threshold stop rollback a
     result_state: 'waiting_user_approval'
   };
   assert.equal(validateShadowManifest(manifest).valid, true);
+  // B8 新旧并存：新名 whimwren.* 同样认，别的前缀不认。
+  assert.equal(validateShadowManifest({ ...manifest, schema_version: 'whimwren.shadow-observation-manifest/1' }).valid, true);
+  assert.throws(() => validateShadowManifest({ ...manifest, schema_version: 'other.shadow-observation-manifest/1' }), /SHADOW_MANIFEST_SCHEMA/);
   assert.throws(() => validateShadowManifest({ ...manifest, observed_hard_difference: 1 }), /SHADOW_HARD_THRESHOLD_EXCEEDED/);
 });
 
@@ -207,5 +219,8 @@ test('CI-72 soak manifest freezes load quota caps SLO recovery and checkpoint', 
     result_state: 'signed_result'
   };
   assert.equal(validateSoakManifest(manifest).valid, true);
+  // B8 新旧并存：新名 whimwren.* 同样认，别的前缀不认。
+  assert.equal(validateSoakManifest({ ...manifest, schema_version: 'whimwren.soak-capacity-observation-manifest/1' }).valid, true);
+  assert.throws(() => validateSoakManifest({ ...manifest, schema_version: 'other.soak-capacity-observation-manifest/1' }), /SOAK_MANIFEST_SCHEMA/);
   assert.throws(() => validateSoakManifest({ ...manifest, within_resource_caps: false }), /SOAK_THRESHOLDS_NOT_MET/);
 });

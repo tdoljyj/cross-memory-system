@@ -23,6 +23,7 @@ import { createGoogleDriveAdoptEffect, adoptShape, adoptItemAllowed, ADOPT_KEYS 
 import { createGoogleDriveAdoptPostconditionVerifier } from "./resource-center-google-drive-adopt-postcondition.mjs";
 import { RESOURCE_CENTER_MUTATION_TOOL } from "./resource-center-governed-tool-surface.mjs";
 import { RESOURCE_CENTER_POLICY_VERSION, bindResourceCenterMutation } from "../policy/resource-center-mutation-policy.mjs";
+import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const uuid = value => typeof value==="string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -159,13 +160,13 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
     let descriptor;
     try{
       descriptor=structuredClone(await loadJob(ref));
-      if(descriptor?.contract!=="clued.storage-job-execution/1" || descriptor.job_id!==ref.job_id || descriptor.connection_id!==ref.connection_id ||
+      if(!isContractId(descriptor?.contract,"clued.storage-job-execution/1") || descriptor.job_id!==ref.job_id || descriptor.connection_id!==ref.connection_id ||
         !uuid(descriptor.owner_id) || !/^[0-9a-f]{64}$/.test(descriptor.request_digest??"")) fail("CLOUD_DESCRIPTOR_INVALID");
       if(descriptor.status!=="queued") return {status:"inspection_required",execution_permitted:false};
       if(descriptor.provider!=="google-drive" || typeof descriptor.provider_subject!=="string" || !descriptor.provider_subject ||
         !Number.isSafeInteger(descriptor.credential_version)||descriptor.credential_version<1) fail("CLOUD_DESCRIPTOR_INVALID");
       const profile=structuredClone(descriptor.profile), mutation=structuredClone(descriptor.mutation);
-      if(!uuid(profile?.profile_id) || profile.policy_version!==RESOURCE_CENTER_POLICY_VERSION) fail("CLOUD_PROFILE_INVALID");
+      if(!uuid(profile?.profile_id) || !isContractId(profile.policy_version,RESOURCE_CENTER_POLICY_VERSION)) fail("CLOUD_PROFILE_INVALID");
       // Rename and file move (StorageFullCapability P3) run only in the
       // verified-result (account policy) mode, whose server proof names them.
       // A directory move (P6, modify_subtree) likewise; the server names the
@@ -495,7 +496,7 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
             let finished;
             if(verifiedResultMode){
               stage="proof";
-              if(proof?.contract!==proofContract) fail();
+              if(!isContractId(proof?.contract,proofContract)) fail();
               stage="verified_record_rpc";
               let semanticObservation;
               if(semanticRecovery){

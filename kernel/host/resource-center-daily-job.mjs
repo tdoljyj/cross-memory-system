@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { qualifyResourceCenterHost } from "./resource-center-host-qualification.mjs";
 import { RESOURCE_CENTER_MUTATION_TOOL, RESOURCE_CENTER_BOUNDARY_SCAN_TOOL } from "./resource-center-governed-tool-surface.mjs";
 import { isUnreservedPreparationFailure } from "./resource-center-write-client.mjs";
+import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const fail = (code) => { throw new Error(code); };
 const keys = (value, allowed) => value && typeof value === "object" && !Array.isArray(value) &&
@@ -21,7 +22,7 @@ export function parseDailyLedger(text) {
   const jobs = new Map();
   for (const line of text.split("\n").filter(Boolean)) {
     let row;try { row = JSON.parse(line); } catch { fail("DAILY_JOB_JOURNAL_CORRUPT"); }
-    if (row.contract !== "clued.resource-center-daily-job/1" || !/^[0-9a-f-]{36}$/i.test(row.job_id ?? "") ||
+    if (!isContractId(row.contract, "clued.resource-center-daily-job/1") || !/^[0-9a-f-]{36}$/i.test(row.job_id ?? "") ||
       !/^[0-9a-f]{64}$/.test(row.request_sha256 ?? "") || typeof row.profile_id !== "string") fail("DAILY_JOB_JOURNAL_CORRUPT");
     const prior = jobs.get(row.job_id.toLowerCase());
     const transition = prior && ((prior.state === "pending" && ["finished", "unreconciled"].includes(row.state)) ||

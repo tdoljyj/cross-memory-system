@@ -4,6 +4,14 @@ P=ROOT/'scripts/model-program/validate_m1_entry_bindings.py'
 s=importlib.util.spec_from_file_location('m1v',P);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
 
 class ModelProgramM1EntryTests(unittest.TestCase):
+    def test_closeout_result_accepts_whimwren_code(self):
+        # B8 新旧并存：存档的 closeout 写 CLUED_MODEL_M1_*，读侧也认 WHIMWREN_MODEL_M1_*。
+        old='PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED'
+        self.assertTrue(m.same_result(old,old))
+        self.assertTrue(m.same_result('PASS / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED',old))
+        self.assertFalse(m.same_result('FAIL / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED',old))
+        self.assertFalse(m.same_result('PASS / OTHER_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED',old))
+
     def test_bound_downloader_compiles(self):
         p=ROOT/'scripts/model-program/m1_download_exact_hf_snapshot.py'
         compile(p.read_text(encoding='utf-8'),str(p),'exec')

@@ -61,7 +61,8 @@ def verify(repo: Path, correction: dict) -> dict:
         if not condition:
             raise ValueError(reason)
 
-    require(correction['schema_version'] == 'clued.v17.reference-erratum/1', 'wrong erratum schema')
+    # B8 新旧并存：已归档的勘误写旧名，读侧也认新名。
+    require(correction['schema_version'] in ('clued.v17.reference-erratum/1', 'whimwren.v17.reference-erratum/1'), 'wrong erratum schema')
     source = correction['original_zip']
     archive_path = resolve_archived(repo, source['path'])
     require(archive_path.is_relative_to(repo.resolve()), 'archive path outside repository')
