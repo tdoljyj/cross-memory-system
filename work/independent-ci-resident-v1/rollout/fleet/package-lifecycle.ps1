@@ -2124,6 +2124,12 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
   foreach ($key in @('machine','operatorSid','action')) {
     if ($value[$key] -ceq $context[$key]) { continue }
     if ($key -ceq 'action' -and $takeOver -and $value.action -cin @('Rollback','Retire')) { return New-FleetRetargetedReinstallProgress $context $value }
+    # The 12-07 delivery defect wrote its journal before the preflight it then failed: the installed entry's param block had emptied
+    # the stage's operator SID, so operatorSid is '' (12-07 16:57 and 21:02 rounds). An empty SID is no identity at all, and only that
+    # defect could write it (the journal directory is administrator-only); under a takeover it is the past, as another lane's record is.
+    # Any other difference, including another real SID, is still refused.
+    if ($key -ceq 'operatorSid' -and $takeOver -and [string]$value[$key] -ceq '' -and
+        [string]$context[$key] -cmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { return New-FleetRetargetedReinstallProgress $context $value }
     throw ('FLEET_PROGRESS_DIFFERS:' + $key)
   }
   if ($PreviousDebugBase -and $fromDebug) {

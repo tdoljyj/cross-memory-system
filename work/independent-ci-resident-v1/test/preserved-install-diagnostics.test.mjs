@@ -89,7 +89,7 @@ test('保留连接子进程异常时记录安全的源码位置和首个稳定�
 throw 'fixture unexpected exception'
 `);
   const result = ps(`${PRELUDE}
-${load(BOOTSTRAP, ['Get-Key', 'Get-LastJsonLine', 'Invoke-StageChild', 'Get-StageVerdict', 'Add-ResultLine',
+${load(BOOTSTRAP, ['Get-Key', 'Get-LastJsonLine', 'ConvertTo-FleetCommandLine', 'Invoke-StageChild', 'Get-StageVerdict', 'Add-ResultLine',
     'ConvertTo-JsonLine', 'ConvertTo-PlainData', 'Get-StageFailure', 'Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-FleetDebugText'])}
 $bootstrapAst = $ast
 ${load(BOOTSTRAP, ['Add-StageChildFailure', 'Stop-StageWithCause'], [], { optional: true })}
@@ -265,7 +265,7 @@ test('保留连接预检调用的包内脚本位置被记录为文件名和行�
 exit 1
 `);
   const result = ps(`${PRELUDE}
-${load(BOOTSTRAP, ['Get-Key', 'Get-LastJsonLine', 'Invoke-StageChild', 'Add-ResultLine', 'Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-FleetDebugText'])}
+${load(BOOTSTRAP, ['Get-Key', 'Get-LastJsonLine', 'ConvertTo-FleetCommandLine', 'Invoke-StageChild', 'Add-ResultLine', 'Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-FleetDebugText'])}
 $run = Invoke-StageChild ${psLiteral(POWERSHELL)} @('-NoProfile', '-NonInteractive', '-File', ${psLiteral(child)}) 0 $null @{}
 [ordered]@{ stderr = $run.stderr; exit = $run.exit; type = $run.stderrType } | ConvertTo-Json -Compress
 `);
@@ -289,7 +289,7 @@ function Get-LaneArgs($delivery, $recoveryRecord, $DebugBase) {
   $p1 = 'C:\\t\\p1.ps1'
   $protected = @{ manifest = 'C:\\t\\m.json'; kit = 'C:\\t\\k.json'; node = 'C:\\t\\n.exe' }
   $PrereqManifestSha256 = ('a' * 64); $KitSha256 = ('b' * 64); $ToolchainNodeSha256 = ('c' * 64)
-  $RegistrarSha256 = ('d' * 64); $ExpectedOperatorSid = 'S-1-5-21-1-2-3-1001'; $out = $null; $context = @{}
+  $RegistrarSha256 = ('d' * 64); $operatorSid = 'S-1-5-21-1-2-3-1001'; $out = $null; $context = @{}
   . ([scriptblock]::Create($fragment))
   @($p1Args)
 }
@@ -309,4 +309,135 @@ $lanes = [ordered]@{
 `);
   assert.deepEqual(result, { resumes: { delivery: true, stale: true, debug: true, firstInstall: false },
     debugOnOnly: { delivery: false, debug: true } });
+});
+
+// 交付通道（bootstrap.ps1 的 Invoke-Stage，$ReinstallOperation 非空）在构造 $p1Args 之前点源了已安装的入口脚本
+// interactive.ps1。它第 2 行的 param 块把同名的 $ExpectedOperatorSid 绑成空串，于是 P1 收到 -ExpectedOperatorSid 而没有值，
+// powershell.exe -File 在绑定阶段报 MissingArgument，安装记录只剩 STAGE_CHILD_FAILED（12-07 两轮交付的就是这条链）。
+// 这里取 Invoke-Stage 里那段点源语句（入口路径换成本仓库的同一份源），加 3067 行的 New-FleetContext 与 3095-3108 行的
+// $p1Args 片段，在 `function f { param([string]$ExpectedOperatorSid) … }` 里执行：P1 的参数和 context 都必须还是真 SID。
+test('交付通道加载入口后 P1 仍带 operator SID', { skip }, () => {
+  const entry = path.join(RES, 'windows', 'fleet-reinstall-interactive.ps1');
+  const installed = 'C:\\ProgramData\\CluedFleetDelivery\\interactive.ps1';
+  const sid = 'S-1-5-21-1-2-3-1000';
+  const result = ps(`${PRELUDE}
+${load(BOOTSTRAP, ['Get-Key'])}
+${load(BOOTSTRAP, ['Get-FleetEntryFunctions'], [], { optional: true })}
+$bootAst = [Management.Automation.Language.Parser]::ParseFile(${psLiteral(BOOTSTRAP)}, [ref]$null, [ref]$null)
+$stage = @($bootAst.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Invoke-Stage' }, $true))
+if ($stage.Count -ne 1) { throw ('INVOKE_STAGE_NOT_ONE:' + $stage.Count) }
+$block = @($stage[0].FindAll({ param($n) $n -is [Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '$ReinstallOperation' }, $true))
+if ($block.Count -ne 1) { throw ('REINSTALL_BLOCK_NOT_ONE:' + $block.Count) }
+$loads = @($block[0].FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.InvocationOperator -eq 'Dot' }, $true))
+if ($loads.Count -ne 1) { throw ('ENTRY_LOAD_NOT_ONE:' + $loads.Count) }
+$contexts = @($stage[0].FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$context' -and $n.Right.Extent.Text -clike 'New-FleetContext *' }, $true))
+if ($contexts.Count -ne 1) { throw ('CONTEXT_NOT_ONE:' + $contexts.Count) }
+$sidLines = @($stage[0].FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$operatorSid' }, $true))
+if ($sidLines.Count -gt 1) { throw ('OPERATOR_SID_NOT_ONE:' + $sidLines.Count) }
+$p1 = @($stage[0].FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$p1Args' -and $n.Right.Extent.Text -clike "@('-File'*" }, $true))
+if ($p1.Count -ne 1) { throw ('P1ARGS_NOT_ONE:' + $p1.Count) }
+$statements = @($p1[0].Parent.Statements)
+$start = $statements.IndexOf($p1[0])
+if ($start -lt 0) { throw 'P1ARGS_BLOCK_NOT_FOUND' }
+$end = $statements.Count
+for ($i = $start + 1; $i -lt $statements.Count; $i++) { if ($statements[$i].Extent.Text -like '$journalRoot = *') { $end = $i; break } }
+$script:sidText = (@($sidLines | ForEach-Object { $_.Extent.Text }) -join [char]10)
+$script:loadText = $loads[0].Extent.Text.Replace(${psLiteral(installed)}, ${psLiteral(entry)})
+$script:ctxText = $contexts[0].Extent.Text
+$script:p1Text = (@(for ($i = $start; $i -lt $end; $i++) { $statements[$i].Extent.Text }) -join [char]10)
+$script:sid = ${psLiteral(sid)}
+function Invoke-Probe {
+  param([string]$ExpectedOperatorSid)
+  $me = [pscustomobject]@{ User = [pscustomobject]@{ Value = $script:sid } }
+  $ReinstallOperation = 'fixture-reinstall'
+  $Action = 'Install'
+  $FleetDeliveryEntry = ${psLiteral(entry)}
+  $residentTree = 'C:\\t\\tree'; $stageDir = 'C:\\t\\stage'; $PrereqDirectory = 'C:\\t\\pre'
+  $protected = @{ manifest = 'C:\\t\\m.json'; kit = 'C:\\t\\k.json'; node = 'C:\\t\\n.exe'; acceptance = 'C:\\t\\a.json' }
+  $ArchiveSha256 = ('a' * 64); $PrereqManifestSha256 = ('b' * 64); $KitSha256 = ('c' * 64)
+  $ToolchainNodeSha256 = ('d' * 64); $RegistrarSha256 = ('e' * 64)
+  $delivery = $null; $recoveryRecord = $null; $DebugBase = $null
+  function New-FleetContext { param($acceptance, $archive, $sid, $action) [ordered]@{ operatorSid = $sid } }
+  $lines = @($script:sidText, $script:loadText, $script:ctxText, $script:p1Text) | Where-Object { $_ }
+  . ([scriptblock]::Create(($lines -join [char]10)))
+  [ordered]@{ sid = [string]$ExpectedOperatorSid; context = [string]$context.operatorSid; p1 = @($p1Args) }
+}
+Invoke-Probe -ExpectedOperatorSid $script:sid | ConvertTo-Json -Depth 4 -Compress
+`);
+  const p1 = result.p1;
+  const at = p1.indexOf('-ExpectedOperatorSid');
+  assert.ok(at >= 0, JSON.stringify(result));
+  assert.deepEqual({ next: p1[at + 1], context: result.context, sid: result.sid },
+    { next: sid, context: sid, sid }, JSON.stringify(result));
+});
+
+// 同一个陷阱的静态守卫：bootstrap.ps1 里任何函数体内的点源，目标只能是
+//   (a) 经 Get-FleetEntryFunctions 加载的入口脚本（interactive.ps1 的 param 块因此永远进不了调用方作用域），或
+//   (b) 本仓库内没有 param 块的辅助脚本（$helper → companion-headless.ps1、$lifecycle → package-lifecycle.ps1、
+//       Join-Path $residentTree 的字面文件名）。
+// 无法映射的目标一律红：新加的点源不能绕过这条检查（12-07 之前 3032/3633 行直接点源带 param 块的入口，本检查红）。
+test('bootstrap 只点源经 Get-FleetEntryFunctions 或没有 param 块的辅助脚本', { skip }, () => {
+  const headless = path.join(RES, 'windows', 'companion-headless.ps1');
+  const result = ps(`${PRELUDE}
+${load(BOOTSTRAP, ['Get-Key'])}
+$bootAst = [Management.Automation.Language.Parser]::ParseFile(${psLiteral(BOOTSTRAP)}, [ref]$null, [ref]$null)
+$map = [ordered]@{ companion = ${psLiteral(headless)}; lifecycle = ${psLiteral(LIFECYCLE)} }
+foreach ($kind in @($map.Keys)) {
+  $parsed = [Management.Automation.Language.Parser]::ParseFile([string]$map[$kind], [ref]$null, [ref]$null)
+  if ($null -ne $parsed.ParamBlock) { throw ('MAPPED_FILE_HAS_PARAM_BLOCK:' + $kind) }
+}
+$seen = New-Object Collections.Generic.List[string]
+$refused = New-Object Collections.Generic.List[string]
+foreach ($f in @($bootAst.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true))) {
+  foreach ($c in @($f.Body.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.InvocationOperator -eq 'Dot' }, $true))) {
+    $target = if ($c.CommandElements.Count -gt 1 -and $c.CommandElements[0].Extent.Text -ceq '.') { $c.CommandElements[1] } else { $c.CommandElements[0] }
+    $text = $target.Extent.Text
+    $kind = ''
+    if ($text -clike '(Get-FleetEntryFunctions *') { $kind = 'entry' }
+    elseif ($text -ceq '$helper') { $kind = 'companion' }
+    elseif ($text -ceq '$lifecycle') { $kind = 'lifecycle' }
+    elseif ($text -clike '(Join-Path $residentTree *') {
+      if ($text -cmatch 'package-lifecycle\.ps1') { $kind = 'lifecycle' } elseif ($text -cmatch 'companion-headless\.ps1') { $kind = 'companion' }
+    }
+    if ($kind) { $seen.Add($f.Name + ':' + $kind) } else { $refused.Add($f.Name + ':' + $text + ':' + $target.Extent.StartLineNumber) }
+  }
+}
+[ordered]@{ seen = @($seen); refused = @($refused) } | ConvertTo-Json -Compress
+`);
+  assert.deepEqual(result.refused, [], JSON.stringify(result));
+  const entries = result.seen.filter(name => name.endsWith(':entry'));
+  assert.equal(entries.length, 4, JSON.stringify(result));
+  assert.deepEqual(result.seen.filter(name => name.endsWith(':companion')).sort(), ['Invoke-FleetDebugCompanionSwitch:companion', 'Invoke-Stage:companion']);
+  assert.deepEqual(result.seen.filter(name => name.endsWith(':lifecycle')).sort(), ['Invoke-Bootstrap:lifecycle', 'Invoke-Stage:lifecycle']);
+});
+
+// 12-07 的安装记录只剩 STAGE_CHILD_FAILED：powershell.exe -File 的绑定错误是 "first-install-host.ps1 : Missing an argument for
+// parameter 'ExpectedOperatorSid'. …"，首行不是 ".ps1:行号"，1277 行的位置正则抓不到；类型 ParentContainsErrorRecordException
+// 又不在 Add-StageChildFailure 的允许表里。子进程的 FullyQualifiedErrorId（白名单内）和与我们传入的 -Name 完全相同的参数名
+// 要进记录，stderr 原文仍然不留。
+test('绑定失败的子进程把 FullyQualifiedErrorId 与参数名写进安装记录', { skip }, t => {
+  const root = tempDir(t, 'stage-binding-');
+  const child = path.join(root, 'first-install-host.ps1');
+  fs.writeFileSync(child, `param([switch]$VerifyInstalledEntry, [string]$ExpectedOperatorSid, [string]$ExpectedEntrySha256)
+'{"status":"FIRST_INSTALL_HOST_READY"}'
+`);
+  const out = path.join(root, 'stage.jsonl');
+  const result = ps(`${PRELUDE}
+${load(BOOTSTRAP, ['Get-Key', 'Get-LastJsonLine', 'Get-StageChildCode', 'Add-ResultLine', 'ConvertTo-JsonLine', 'ConvertTo-PlainData',
+    'Protect-FleetDebugText', 'Set-FleetChildEnvironment', 'ConvertTo-FleetCommandLine', 'Invoke-StageChild', 'Add-StageChildFailure'])}
+$DebugBase = $null
+$run = Invoke-StageChild ${psLiteral(POWERSHELL)} @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ${psLiteral(child)}, '-ExpectedOperatorSid') 20
+$code = Add-StageChildFailure $run 'first-install-host.ps1' ${psLiteral(out)}
+$note = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText(${psLiteral(out)}))
+[ordered]@{ code = $code; runErrorId = (Get-Key $run 'stderrErrorId'); runParameter = (Get-Key $run 'stderrParameter')
+  noteErrorId = (Get-Key $note 'errorId'); noteParameter = (Get-Key $note 'parameter')
+  text = [IO.File]::ReadAllText(${psLiteral(out)}) } | ConvertTo-Json -Compress
+`);
+  const note = JSON.parse(result.text);
+  assert.deepEqual({ code: result.code, runErrorId: result.runErrorId, runParameter: result.runParameter,
+    noteErrorId: result.noteErrorId, noteParameter: result.noteParameter, noteStderr: note.stderr,
+    keepsRawText: /Missing an argument/.test(result.text) },
+  { code: 'STAGE_CHILD_FAILED', runErrorId: 'MissingArgument', runParameter: 'ExpectedOperatorSid',
+    noteErrorId: 'MissingArgument', noteParameter: 'ExpectedOperatorSid', noteStderr: null, keepsRawText: false },
+  JSON.stringify(result));
 });
