@@ -105,3 +105,48 @@ test('换绑或续连接后 qualification_status 为 unverified 的 active 节�
   assert.equal(seen.qualified_nodes, 1, JSON.stringify(seen));
   assert.deepEqual(seen.nodes.map(each => [each.name, each.status, each.qualified]), [['renewed', 'in_shift', true]]);
 });
+
+// 任务 02bdc70a（PLAN-merge-queue-generation-20261204 §2.2）：节点代号只取通用包代号，即派活、接班用的同一判定
+// clued_private.fleet_node_package_v1 的 version。本机升级计数（ci_node_queue_view_v1.view.node.generation，重装归 1）
+// 不是代号；交付证据按 node_id 覆盖写，上一次登记留下的那行不属于当前登记，也不算。
+test('节点代号取通用包代号：不用本机计数、不用旧登记的交付证据', async t => {
+  const d = await setup(t);
+  const desk = await d.addNode('desk');
+  const stranger = await d.addNode('stranger');
+  const s36 = d.digest('fleet package g000036 source');
+  const report = (node, source) => d.admin.query('update clued_private.ci_node_liveness_v1 set reported_source_sha256=$2 where node_id=$1',
+    [node, source]);
+  await report(desk.id, s36);
+  await report(stranger.id, d.digest('source of no sealed package'));
+  // 已封存的 g000036，Source 与 desk 心跳报的一致。接受与封存各有自己的门和测试（fleet-delivery-release-db），
+  // 这里只要结果行：外键指向的批准与回执不造，写入时关掉外键触发器（同 train-executor-db 的 seal）。
+  const grant = d.uuid();
+  await d.admin.query('set session_replication_role=replica');
+  try {
+    await d.admin.query(`insert into clued_private.owner_grants_v1(id,user_id,grantee_binding_id,action,resources,expires_at,
+        auto_approve_id,receipt_id,granted_session_id)
+      values($1,$2,$3,'fixture.seal',array['fixture'],clock_timestamp()+interval '1 day',$4,$5,'fixture')`,
+    [grant, d.user, d.db.binding, d.uuid(), d.uuid()]);
+    await d.admin.query(`insert into clued_private.fleet_accepted_v1(user_id,repository,version,archive_sha256,request_sha256,grant_id,
+        receipt_id,binding_id,accepted_at,sealed_at,acceptance_sha256,source_sha256,source_commit)
+      values($1,$2,'g000036',$3,$4,$5,$6,$7,clock_timestamp(),clock_timestamp(),$8,$9,$10)`,
+    [d.user, d.repository, d.digest('archive 36'), d.digest('request 36'), grant, d.uuid(), d.db.binding, d.digest('acceptance 36'),
+      s36, d.sha('commit 36')]);
+  } finally { await d.admin.query('set session_replication_role=origin'); }
+  // 节点自己上报的本机升级计数：重装后是 1。
+  await d.admin.query(`insert into clued_private.ci_node_queue_view_v1(node_id,user_id,reported_at,changed_at,view_digest,view)
+    select node_id,user_id,clock_timestamp(),clock_timestamp(),$2,$3 from clued_private.ci_nodes_v1 where node_id=$1`,
+  [desk.id, d.digest('queue view'), { node: { generation: 1 } }]);
+  // 上一次登记（registration_version 比当前小）留下的交付证据，自报第 35 代。
+  await d.admin.query(`insert into clued_private.fleet_node_delivery_evidence_v1(node_id,user_id,registration_version,binding_generation,
+      heartbeat_sequence,observed_at,evidence_sha256,evidence)
+    select n.node_id,n.user_id,n.version-1,n.binding_generation,l.heartbeat_sequence,l.last_heartbeat_at,$2,$3
+    from clued_private.ci_nodes_v1 n join clued_private.ci_node_liveness_v1 l using(node_id,user_id) where n.node_id=$1`,
+  [desk.id, d.digest('stale evidence'), { schemaVersion: 1, nodeId: desk.id, packageGeneration: 35, windowsSourceSha256: s36,
+    linuxSourceSha256: s36 }]);
+  const seen = await view(d);
+  assert.equal(seen.status, 'ok', JSON.stringify(seen));
+  const generation = Object.fromEntries(seen.nodes.map(node => [node.name, node.generation]));
+  // 对照（保回归）：Source 对不上任何封存包、也没有证据，就没有代号，不猜。
+  assert.deepEqual(generation, { desk: 36, stranger: null }, JSON.stringify(seen.nodes));
+});

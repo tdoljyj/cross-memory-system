@@ -335,6 +335,22 @@ test('node rows carry status, generation, selfcheck, heartbeat and runner facts'
   assert.deepEqual(alerts(f), []);
 });
 
+// 任务 02bdc70a（PLAN-merge-queue-generation-20261204 §2.2）：服务端给不出通用包代号时，装了的节点写“代号未核实”，
+// 不留空、不显示本机计数；未装的节点状态列已写“未装”，不出代号这一项。
+test('a node without a verified package generation says so; a node not installed shows no generation', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f, page('fifo', 0, []));
+  await resolveTrain(f, trainView({
+    nodes: [trainNode({ generation: null }),
+      trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, selfcheck_at: null,
+        runner_online: null, qualified: false })],
+  }));
+  const rows = Object.fromEntries(f.nodes('li').map(n => f.text(n)).map(row => [row.split(' · ')[0], row]));
+  assert.ok(rows.DESK.startsWith('DESK · 在班 · 代号未核实 · 自检 '), rows.DESK);
+  assert.ok(!rows.NEW.includes('代号'), rows.NEW);
+  assert.equal(rows.NEW, 'NEW · 未装 · 尚无心跳 · runner 读不到');
+});
+
 test('before the first beat report the train is a muted line, not red', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);

@@ -135,7 +135,7 @@ function renderNode(node: FleetNode, now: number) {
   const runner = node.runnerOnline === null ? "runner 读不到" : node.runnerOnline ? "合格 runner 在线" : "没有合格 runner 在线";
   return <li key={node.name}>
     {node.name} · {NODE_STATUS[node.status]}
-    {node.generation !== null && " · 第 " + node.generation + " 代"}
+    {node.generation !== null ? " · 第 " + node.generation + " 代" : node.status !== "not_installed" && " · 代号未核实"}
     {Number.isFinite(node.selfcheckAt) && " · 自检 " + timeLabel(node.selfcheckAt, now)}
     {" · "}{heartbeat}{" · "}{runner}
   </li>;
