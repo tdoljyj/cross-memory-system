@@ -216,6 +216,8 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   'archive/scripts/phase2-qualification/minimum-context-compiler/**',
   'development/contracts/information-flow/vendored/**',
   'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json',
+  // B7 adds the re-pinned plan; the old one stays listed until B8 re-pins and deletes it.
+  'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json',
   'apps/clued-cloud/scripts/kooyumi-issuer-provision.mjs', 'apps/clued-cloud/scripts/storage-google-redirect-cutover.mjs',
   // B6 PR-6b: issuer-credentials-db.test.mjs runs the release issuer step's SQL builders, so the step script and what it
   // imports (projection-postflight.mjs) select production-schema too.

@@ -58,6 +58,22 @@ class ArchiveDescriptor(unittest.TestCase):
             with self.assertRaises(tool.Refused):
                 tool.descriptor_job_ids(json.dumps(bad).encode(), BATCH)
 
+    def test_rename_transition_accepts_job_ids_under_either_job_contract_name(self):
+        # Whimwren rename (B4, database contract names): a descriptor names no job contract; its ids are taken when all three are the
+        # formula's under the old or under the new name. The default (what ws-prep hashes today) stays the old name.
+        self.assertEqual(tool.JOB_CONTRACTS, ('clued.independent-ci.job/3', 'whimwren.independent-ci.job/3'))
+        d = descriptor()
+        self.assertEqual(d['linuxJobIds'], [tool.job_id_v2(d, r, 'clued.independent-ci.job/3') for r in tool.LINUX_ROLES])
+        new = [tool.job_id_v2(d, r, 'whimwren.independent-ci.job/3') for r in tool.LINUX_ROLES]
+        self.assertTrue(set(new).isdisjoint(d['linuxJobIds']))
+        self.assertEqual(tool.descriptor_job_ids(json.dumps({**d, 'linuxJobIds': new}).encode(), BATCH), new)
+        mixed = [new[0]] + d['linuxJobIds'][1:]
+        with self.assertRaises(tool.Refused) as e:
+            tool.descriptor_job_ids(json.dumps({**d, 'linuxJobIds': mixed}).encode(), BATCH)
+        self.assertEqual(e.exception.code, 'EXACT_CONTENT_JOB_ID_REQUIRED')
+        with self.assertRaises(tool.Refused):
+            tool.job_id_v2(d, 'trivy', 'other.independent-ci.job/3')
+
     def test_chain_descriptor_4_is_archived_like_3(self):
         # ADR 0019: a batch of several PRs comes with descriptor /4; its job ids are /3's formula (S names the chain), and the archive
         # re-derives them from content exactly as for /3; the workspace preparation of the same Source takes it too.
