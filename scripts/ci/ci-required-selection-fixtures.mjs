@@ -5,7 +5,6 @@ import { once } from 'node:events';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SELECTOR_IMPORTS, SUITE_COMMANDS } from './ci-required-selection.mjs';
 import * as selection from './ci-required-selection.mjs';

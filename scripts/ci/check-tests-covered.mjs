@@ -532,7 +532,7 @@ const RUNTIME_READERS = new Map([
 // Runtime test references include replay, direct subprocesses, dynamic fixture
 // imports and tests that read another test's source. Group inputs by their reader.
 for (const [reader, inputs] of [
-  [APP_TESTS + 'production-release-gate.test.mjs', [FLEET_DELIVERY]],
+  [APP_TESTS + 'production-release-gate.test.mjs', [FLEET_DELIVERY, APP_TESTS + 'fleet-delivery-release-db-2.test.mjs', APP_TESTS + 'fleet-delivery-release-db-fixtures.mjs']],
   [APP_TESTS + 'integration-runtime-gate-evidence.test.mjs', ['derivation-db', 'worker'].map((name) => APP_TESTS + 'integration-runtime-' + name + '.test.mjs')],
   [APP_TESTS + 'independent-review-ui.test.mjs', [APP_TESTS + 'resume-constraint-index-db.test.mjs']],
   [APP_TESTS + 'resource-center-binding-expiry-coverage.test.mjs', [APP_TESTS + 'resource-center-authority-db.test.mjs']],

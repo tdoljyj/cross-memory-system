@@ -1378,13 +1378,14 @@ test('a migration selects the production-schema check; ordinary documentation se
   t.mock.method(os, 'availableParallelism', () => 16);
   assert.deepEqual(expandArgv(scanStart.argv, { cwd: scanStart.cwd }), ['node', '--test', '--test-concurrency=4',
     'tests/ci-scan-start-native-db.test.mjs', 'tests/ci-scan-start-batch-key-db.test.mjs', 'tests/fleet-delivery-release-db.test.mjs',
-    'tests/ci-node-binding-rebind-db.test.mjs',
+    'tests/fleet-delivery-release-db-2.test.mjs', 'tests/ci-node-binding-rebind-db.test.mjs',
     'tests/ci-connection-self-db.test.mjs', 'tests/binding-role-single-reader-db.test.mjs',
     'tests/integration-runtime-derivation-db.test.mjs', 'tests/db-security-hygiene-db.test.mjs',
     'tests/storage-runtime-authority-db.test.mjs', 'tests/work-claims-pr-end-release-db.test.mjs',
     'tests/work-claims-handover-activation-db.test.mjs', 'tests/work-claims-handover-execution-db.test.mjs',
     'tests/merge-train-rollout-db.test.mjs', 'tests/merge-train-handover-db.test.mjs', 'tests/merge-train-landing-db.test.mjs',
-    'tests/train-executor-db.test.mjs', 'tests/ci-flaky-quarantine-db.test.mjs', 'tests/train-parallel-bisect-db.test.mjs',
+    'tests/train-executor-db.test.mjs', 'tests/train-executor-db-2.test.mjs', 'tests/train-executor-db-3.test.mjs',
+    'tests/train-executor-db-4.test.mjs', 'tests/ci-flaky-quarantine-db.test.mjs', 'tests/train-parallel-bisect-db.test.mjs',
     'tests/merge-train-view-db.test.mjs', 'tests/hosted-identity-db.test.mjs',
     'tests/fleet-package-generation-unbounded-db.test.mjs']);
   const docs = selectSuites('migration-verify', ['docs/README.md']);
