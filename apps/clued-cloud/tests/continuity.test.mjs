@@ -128,11 +128,11 @@ test("publishes vendor-neutral agent instructions", async () => {
   const markdown = await response.text();
   assert.match(markdown, /whimwren_session_resume/);
   assert.match(markdown, /dedicated BeamingFace Binding/);
-  // 489152fa B6 PR-2: the legacy path serves the same contract bytes until B8.
-  const legacy = await worker.fetch(new Request("https://clued.test/clued-agent.md"), env, ctx);
-  assert.equal(legacy.status, 200);
-  assert.match(legacy.headers.get("content-type") ?? "", /^text\/markdown/);
-  assert.equal(await legacy.text(), markdown);
+  // 489152fa B8-H: the legacy paths are gone; continuity no longer handles the legacy path; the Worker entry falls through to ordinary unknown-path handling.
+  for (const path of ["/clued-agent.md", "/.well-known/clued-continuity"]) {
+    const legacy = await worker.fetch(new Request("https://clued.test" + path), env, ctx);
+    assert.equal(legacy, null, path);
+  }
 });
 
 test("serves MCP bootstrap without a binding token", async () => {

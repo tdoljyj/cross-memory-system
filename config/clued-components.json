@@ -1,6 +1,6 @@
 {
   "schema": "whimwren.components/1",
-  "about": "Every self-developed Whimwren component and its version. Content-bound: scripts/clued_components.py check fails when a component's files change without a version bump. The service reports these versions in /.well-known/clued-continuity and clued_session_resume; scripts/hooks/clued_version_check.py compares them with this machine. Task 6dfd7560.",
+  "about": "Every self-developed Whimwren component and its version. Content-bound: scripts/clued_components.py check fails when a component's files change without a version bump. The service reports these versions in /.well-known/whimwren-continuity and clued_session_resume; scripts/hooks/clued_version_check.py compares them with this machine. Task 6dfd7560.",
   "components": [
     {
       "id": "product",
@@ -19,7 +19,7 @@
     {
       "id": "skill.whimwren",
       "kind": "skill",
-      "version": "1.0.27",
+      "version": "1.0.28",
       "description": "The Whimwren Skill package (SKILL.md, agents/ and references/), installed on Claude, Codex and other hosts.",
       "root": "skills/whimwren",
       "files": [
@@ -47,7 +47,7 @@
     {
       "id": "mcp.server",
       "kind": "service",
-      "version": "0.9.21",
+      "version": "0.9.22",
       "description": "Whimwren MCP/HTTP service (Cloudflare Worker clued-cloud); serverInfo.version and kernel_version. The deployed build is identified by source_commit.",
       "root": "apps/clued-cloud",
       "files": [
@@ -115,7 +115,7 @@
     {
       "id": "hook.version-check",
       "kind": "hook",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "description": "Claude Code hook comparing component versions with the service.",
       "root": "scripts/hooks",
       "files": [
@@ -318,7 +318,7 @@
     {
       "id": "script.whimwren-plugin-bundle",
       "kind": "script",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "description": "Build and verify the private registered Whimwren App plugin with the canonical Skill; no direct MCP or new account connection.",
       "root": "plugins/whimwren",
       "files": [

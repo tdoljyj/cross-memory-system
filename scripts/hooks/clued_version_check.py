@@ -6,7 +6,7 @@ component a version. This script compares what this machine holds with what
 the BeamingFace service reports, at the two moments a session actually starts work;
 it never runs on a schedule (AGENTS.md: version checks are request-triggered).
 
-* SessionStart: reads the service's /.well-known/clued-continuity
+* SessionStart: reads the service's /.well-known/whimwren-continuity
   (`components.versions`, `lifecycle.contract.version`) and compares it with
   this checkout's manifest and with every installed copy of the BeamingFace Skill it
   can find (~/.claude/skills, synced claude.ai Skills, $CODEX_HOME/skills).
@@ -28,7 +28,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-__version__ = "1.0.6"
+__version__ = "1.0.7"
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
@@ -51,7 +51,7 @@ def local_versions(root: Path) -> dict[str, str]:
 
 def fetch_served(origin: str) -> tuple[dict | None, str | None]:
     request = urllib.request.Request(
-        origin.rstrip("/") + "/.well-known/clued-continuity",
+        origin.rstrip("/") + "/.well-known/whimwren-continuity",
         headers={"accept": "application/json", "user-agent": f"clued-version-check/{__version__}"},
     )
     try:
@@ -163,7 +163,7 @@ def session_report(payload: dict) -> str:
     if older(served.get(CONTRACT_ID), local.get(CONTRACT_ID)):
         lines.append(f"- This checkout's agent contract ({local[CONTRACT_ID]}) is newer than the one the service "
                      f"serves ({served[CONTRACT_ID]}): it is not released yet. The service behaves per the served "
-                     "contract (/clued-agent.md).")
+                     "contract (/whimwren-agent.md).")
 
     newest = latest(skill["version"], served.get(SKILL_ID))
     stale_copies = [line for line in (describe_copy(p, skill, root, newest) for p in skill_copies()) if line]
@@ -212,7 +212,7 @@ def resume_report(payload: dict) -> str | None:
     contract_local, contract_served = local.get(CONTRACT_ID), served.get(CONTRACT_ID)
     if contract_served and contract_local and contract_served != contract_local:
         lines.append("- Read the current served contract through clued_agent_bootstrap (all parts) "
-                     "or /clued-agent.md and follow it before work (agent-contract §1.6). "
+                     "or /whimwren-agent.md and follow it before work (agent-contract §1.6). "
                      "A contract change needs no Skill reinstall; if neither path delivers the full text, "
                      "tell the Owner and stop.")
         if older(contract_served, contract_local):

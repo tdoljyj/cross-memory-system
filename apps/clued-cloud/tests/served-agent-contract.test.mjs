@@ -24,10 +24,6 @@ test('the repository contract declares an integer version', () => {
 
 test('served contract passes when it starts with the repository text and bootstrap agrees', () => {
   assert.deepEqual(verifyServedAgentContract({ contract, served, bootstrap }), []);
-  // The legacy path must serve the same bytes as the advertised path until B8.
-  assert.deepEqual(verifyServedAgentContract({ contract, served, bootstrap, legacyServed: served }), []);
-  assert.deepEqual(verifyServedAgentContract({ contract, served, bootstrap, legacyServed: `${served}legacy drift` }),
-    ['legacy_agent_contract_path_differs']);
   // The bootstrap names the whimwren_ path; the legacy path is no longer accepted there.
   const legacyUrl = { ...bootstrap, lifecycle: { contract: { ...bootstrap.lifecycle.contract,
     url: 'https://clued.pixelgrav.com/clued-agent.md' } } };

@@ -133,17 +133,12 @@ test('contract delivery: actual MCP and HTTP advertise the same LF source, with 
       fragments.push(item.content[1].text);
     }
     assert.equal(fragments.join(''), source);
-    for (const pathname of ['/v1/continuity/bootstrap', '/.well-known/clued-continuity', '/.well-known/whimwren-continuity']) {
+    for (const pathname of ['/v1/continuity/bootstrap', '/.well-known/whimwren-continuity']) {
       const http = await rest(enabled, 'GET', pathname, { token: null });
       assert.equal(http.status, 200);
       assert.deepEqual(http.body.agent_contract, { version, sha256 });
       assert.equal(JSON.stringify(http.body).includes(source), false);
     }
-    // 489152fa B6 PR-2: the legacy and the whimwren_ discovery paths answer the same document.
-    const [legacyDiscovery, modernDiscovery] = await Promise.all(['/.well-known/clued-continuity', '/.well-known/whimwren-continuity']
-      .map(pathname => rest(enabled, 'GET', pathname, { token: null })));
-    assert.equal(modernDiscovery.status, 200);
-    assert.deepEqual(modernDiscovery.body, legacyDiscovery.body);
     for (const part of [0, parts + 1, 1.5, '1', null]) {
       const invalid = await callTool(enabled, 'clued_agent_bootstrap', { part }, { token: null });
       assert.equal(invalid.body.result.isError, true);
@@ -299,7 +294,7 @@ test('T-W-2 flag off: bootstrap carries no integration_runtime key; /v1/integrat
   try {
     const worker = await loadContinuityWorker();
     const read = async (env, pathname) => (await worker.fetch(new Request(`https://clued.test${pathname}`), env, ctx)).text();
-    for (const pathname of ['/v1/continuity/bootstrap', '/.well-known/clued-continuity', '/.well-known/whimwren-continuity']) {
+    for (const pathname of ['/v1/continuity/bootstrap', '/.well-known/whimwren-continuity']) {
       const off = await read(production, pathname);
       const on = JSON.parse(await read(enabled, pathname));
       assert.equal(off.includes('integration'), false, pathname);
@@ -317,10 +312,6 @@ test('T-W-2 flag off: bootstrap carries no integration_runtime key; /v1/integrat
       delete on.capabilities.integration_runtime;
       assert.equal(JSON.stringify(on), off, pathname);
     }
-    // 489152fa B6 PR-2: both discovery paths answer the same document.
-    const [legacyDiscovery, modernDiscovery] = await Promise.all(['/.well-known/clued-continuity', '/.well-known/whimwren-continuity']
-      .map(async pathname => JSON.parse(await read(production, pathname))));
-    assert.deepEqual(modernDiscovery, legacyDiscovery);
     const viaTool = await callTool(production, 'clued_agent_bootstrap');
     assert.equal('integration_runtime' in JSON.parse(viaTool.body.result.content[0].text).capabilities, false);
     assert.equal(viaTool.body.result.structuredContent.capabilities, undefined);

@@ -188,7 +188,6 @@ test("T8 bootstrap, discovery and initialize name only public tool names", async
   const surfaces = {
     rest_bootstrap: await (await worker.fetch(new Request(origin + "/v1/continuity/bootstrap"), allFlags, {})).text(),
     discovery: await (await worker.fetch(new Request(origin + "/.well-known/whimwren-continuity"), allFlags, {})).text(),
-    legacy_discovery: await (await worker.fetch(new Request(origin + "/.well-known/clued-continuity"), allFlags, {})).text(),
     mcp_bootstrap: JSON.stringify((await callRaw("whimwren_agent_bootstrap", { env: allFlags, bearer: null })).envelope),
     initialize: await (await worker.fetch(mcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize",
       params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t8", version: "0" } } }), allFlags, {})).text(),

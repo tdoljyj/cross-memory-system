@@ -6149,7 +6149,7 @@ test("5283e7a9 replay 3: every train member since 12-04 that changed a workflow 
   }
 });
 
-test("5283e7a9 full scan: every workflow on this tree judged as changed-but-equal has no gate finding; the registry part is the two bootstrap_ordinary sources", async () => {
+test("5283e7a9 full scan: every workflow on this tree judged as changed-but-equal has no gate finding; the registry part is the one bootstrap_ordinary source", async () => {
   const dir = path.join(ROOT, ".github", "workflows");
   const files = fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).sort()
     .map((name) => ({ filename: `.github/workflows/${name}`, status: "modified" }));
@@ -6158,11 +6158,11 @@ test("5283e7a9 full scan: every workflow on this tree judged as changed-but-equa
   const result = await admissionModule.prFileFindings({ readAt, repository: REPLAY.source_repository, files,
     headSha: "live", baseSha: "live", changedFiles: files.length });
   assert.deepEqual(result.gate.filter((finding) => !finding.endsWith("_not_registered")), []);
-  // The two files sit at their registered blob: changing them to anything but the registered
+  // The file sits at its registered blob: changing it to anything but the registered
   // successor is refused, which is a real rule, not a false refusal (files that are not changed are never judged).
+  // Whimwren rename B8-H: public-mcp-protocol.yml moved to its registered successor 4bd82cc6 and leaves this list (precedent ad1114916).
   const predecessors = {
     ".github/workflows/public-mcp-behavior.yml": "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec",
-    ".github/workflows/public-mcp-protocol.yml": "cdd4a4a1e55c3e59b933b8617fdd9c44310f2078",
   };
   const blobOf = (file) => crypto.createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${fs.statSync(path.join(ROOT, file)).size}\0`),
     fs.readFileSync(path.join(ROOT, file))])).digest("hex");

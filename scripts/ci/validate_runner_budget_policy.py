@@ -291,9 +291,11 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "public-mcp-protocol.yml": {
+        # Whimwren rename B8-H: the job probes /.well-known/whimwren-continuity (was clued-continuity, removed);
+        # control unchanged (64e5fdc0…); job 8f3caece… -> 4eb7e6e6….
         "control_sha256": "64e5fdc0e4689afba1dd8fcea722c87464f9b9a990edfc05ccd82bb0c2874a27",
         "jobs": {
-            "untrusted-hosted": "8f3caece0a4eaa6eda10802811fc19c074acb2210aeae7000190dd41c0921104"
+            "untrusted-hosted": "4eb7e6e62a16f95d6e13da093cd295412275007900f185b7d7b65b990755a071"
         }
     },
 }

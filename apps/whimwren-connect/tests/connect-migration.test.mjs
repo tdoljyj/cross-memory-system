@@ -684,11 +684,11 @@ test('connect reads the served paths of the Cloud Worker single source', async (
   assert.match(source, new RegExp(`DISCOVERY_PATH=[\'"]`), 'connect declares DISCOVERY_PATH');
   assert.equal(served.AGENT_CONTRACT_PATH, '/whimwren-agent.md');
   assert.equal(served.DISCOVERY_PATH, '/.well-known/whimwren-continuity');
-  assert.equal(served.LEGACY_AGENT_CONTRACT_PATH, '/clued-agent.md');
-  assert.equal(served.LEGACY_DISCOVERY_PATH, '/.well-known/clued-continuity');
-  // The legacy paths stay served by the Cloud Worker; connect no longer reads them.
-  assert.equal(source.includes(served.LEGACY_AGENT_CONTRACT_PATH), false);
-  assert.equal(source.includes(served.LEGACY_DISCOVERY_PATH), false);
+  // B8-H removed the legacy paths; neither the Cloud Worker nor connect names them.
+  assert.equal('LEGACY_AGENT_CONTRACT_PATH' in served, false);
+  assert.equal('LEGACY_DISCOVERY_PATH' in served, false);
+  assert.equal(source.includes('/clued-agent.md'), false);
+  assert.equal(source.includes('/.well-known/clued-continuity'), false);
 });
 
 // ffef528b B6 PR-6b: the three typed MCP endpoints each pin exactly one audience.

@@ -34,7 +34,6 @@ function healthy() {
     resource: { status: 200, body: { resource: ORIGIN + '/mcp', authorization_servers: [ORIGIN] } },
     issuer: { status: 200, body: { issuer: ORIGIN, authorization_endpoint: ORIGIN + '/oauth/authorize', token_endpoint: ORIGIN + '/oauth/token' } },
     servedContract: { status: 200, body: servedContract },
-    legacyServedContract: { status: 200, body: servedContract },
     bootstrap: { status: 200, body: { lifecycle: { contract: { version: 49, url: ORIGIN + '/whimwren-agent.md' } },
       agent_contract: { version: 49, sha256: contractSha } } },
   };
@@ -86,7 +85,6 @@ test('the real repository contract and service tail retain distinct verified has
   value.bootstrap.body.lifecycle.contract.version = version;
   value.bootstrap.body.agent_contract.version = version;
   value.servedContract.body = value.contract + serviceTail;
-  value.legacyServedContract.body = value.servedContract.body;
   value.bootstrap.body.agent_contract.sha256 = sha256(value.contract);
   value.smoke.body.upstream.official_skill_sha256 = sha256(value.servedContract.body);
   assert.notEqual(value.smoke.body.upstream.official_skill_sha256, value.bootstrap.body.agent_contract.sha256);
@@ -113,11 +111,8 @@ test('production verification refuses wrong code, old issuers, failed upstream c
     [value => { value.servedContract.body += 'unexpected changed bytes'; }, 'connect_contract_mismatch'],
     [value => {
       value.servedContract.body = value.servedContract.body.replace('Contract fixture.', 'Tampered canonical instructions.');
-      value.legacyServedContract.body = value.servedContract.body;
       value.smoke.body.upstream.official_skill_sha256 = sha256(value.servedContract.body);
     }, 'connect_served_agent_contract_differs_from_repository'],
-    [value => { value.legacyServedContract.body += 'legacy path drift'; }, 'connect_legacy_agent_contract_path_differs'],
-    [value => { value.legacyServedContract.status = 404; }, 'connect_legacyServedContract_http_404'],
     [value => { value.bootstrap.body.agent_contract.sha256 = servedSha; }, 'connect_bootstrap_agent_contract_sha256_mismatch'],
     [value => { value.bootstrap.body.agent_contract.version = 48; }, 'connect_bootstrap_agent_contract_version_mismatch'],
     [value => { value.bootstrap.body.lifecycle.contract.version = 48; }, 'connect_bootstrap_contract_version_mismatch'],
@@ -143,7 +138,7 @@ test('production observation uses public GET checks only and refuses redirects o
     [PUBLIC_ORIGIN + '/connect', value.page],
     [PUBLIC_ORIGIN + '/connect/api/smoke', value.smoke], [ORIGIN + '/.well-known/oauth-protected-resource/mcp', value.resource],
     [ORIGIN + '/.well-known/oauth-authorization-server', value.issuer],
-    [ORIGIN + '/whimwren-agent.md', value.servedContract], [ORIGIN + '/clued-agent.md', value.legacyServedContract],
+    [ORIGIN + '/whimwren-agent.md', value.servedContract],
     [ORIGIN + '/v1/continuity/bootstrap', value.bootstrap],
   ]);
   const checks = await collectChecks(commit, async (url, options) => {
@@ -156,7 +151,7 @@ test('production observation uses public GET checks only and refuses redirects o
     assert.equal(options.body, undefined);
     const expected = bodies.get(target.origin + target.pathname);
     assert.ok(expected, 'unapproved observation route');
-    assert.equal(options.headers.accept, ['/whimwren-agent.md', '/clued-agent.md'].includes(target.pathname) ? 'text/markdown'
+    assert.equal(options.headers.accept, target.pathname === '/whimwren-agent.md' ? 'text/markdown'
       : target.pathname === '/connect' ? 'text/html' : 'application/json');
     return typeof expected.body === 'string' ? new Response(expected.body) : Response.json(expected.body);
   });
@@ -175,7 +170,6 @@ async function runPostflight(t, { convergesAt, invalidContract = false, latencyM
   const version = contractVersionOf(contract);
   value.smoke.body.revision = /\bREV='([^']+)'/.exec(source)[1];
   value.servedContract.body = contract + serviceTail;
-  value.legacyServedContract.body = value.servedContract.body;
   value.smoke.body.upstream.official_skill_sha256 = sha256(value.servedContract.body);
   value.bootstrap.body.lifecycle.contract.version = version;
   value.bootstrap.body.agent_contract = { version, sha256: sha256(contract) };
@@ -185,7 +179,6 @@ async function runPostflight(t, { convergesAt, invalidContract = false, latencyM
     '/.well-known/oauth-protected-resource/mcp': value.resource.body,
     '/.well-known/oauth-authorization-server': value.issuer.body,
     '/whimwren-agent.md': value.servedContract.body,
-    '/clued-agent.md': value.servedContract.body,
     '/v1/continuity/bootstrap': value.bootstrap.body,
   };
   // Exercise the actual CLI with deterministic time and no network access.

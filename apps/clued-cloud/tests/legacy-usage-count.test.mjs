@@ -22,7 +22,7 @@ await build({
   outfile: output, bundle: true, platform: "node", format: "esm", logLevel: "silent",
 });
 stop();
-const { countLegacyToolNameUse, countLegacyServedPath, countLegacyOriginRequest, registerPublicToolNames } =
+const { countLegacyToolNameUse, countLegacyOriginRequest, registerPublicToolNames } =
   await import(pathToFileURL(output).href);
 // 助手级断言用同一份打包里的工具名表：只有登记过的 clued_ 名才原文记日志（真实 Worker 里由 continuity 在加载时登记）。
 registerPublicToolNames(["clued_agent_bootstrap", "clued_session_resume", "clued_event_append"]);
@@ -79,23 +79,6 @@ test("countLegacyToolNameUse counts clued_ names only, one structured line each"
   });
 });
 
-// 助手级：只有两条旧路径计数；新路径与其它路径不记。
-test("countLegacyServedPath counts the two legacy paths only", () => {
-  captureLogs(logs => {
-    countLegacyServedPath("/clued-agent.md");
-    countLegacyServedPath("/.well-known/clued-continuity");
-    assert.equal(logs.length, 2);
-    assert.deepEqual(logs.map(log => log.event), ["legacy_served_path", "legacy_served_path"]);
-    assert.deepEqual(logs.map(log => log.path), ["/clued-agent.md", "/.well-known/clued-continuity"]);
-    for (const log of logs) assert.deepEqual(Object.keys(log).sort(), ["at", "event", "path"]);
-    logs.length = 0;
-    for (const pathname of ["/whimwren-agent.md", "/.well-known/whimwren-continuity", "/mcp", "/healthz"]) {
-      countLegacyServedPath(pathname);
-    }
-    assert.deepEqual(logs, []);
-  });
-});
-
 // 助手级：旧域名 Host、旧 web 来源 Origin 计数；whimwren.com 不记。
 test("countLegacyOriginRequest counts legacy hosts and origins only", () => {
   captureLogs(logs => {
@@ -135,7 +118,6 @@ test("countLegacyOriginRequest counts legacy hosts and origins only", () => {
 test("counting never records credentials, user ids, IPs or request bodies", () => {
   captureLogs(logs => {
     countLegacyToolNameUse("clued_event_append", "mcp_tools_call");
-    countLegacyServedPath("/clued-agent.md");
     countLegacyOriginRequest(new Request("https://clued.pixelgrav.com/v1/continuity?query=private-query", {
       method: "POST",
       headers: {
@@ -146,15 +128,14 @@ test("counting never records credentials, user ids, IPs or request bodies", () =
       },
       body: JSON.stringify({ private: "private-body", user_id: UUID }),
     }));
-    assert.equal(logs.length, 3);
+    assert.equal(logs.length, 2);
     const serialized = JSON.stringify(logs);
     for (const secret of ["private-token", "private-body", "private-query", UUID, "203.0.113.9"]) {
       assert.equal(serialized.includes(secret), false, `${secret} must never be logged`);
     }
     for (const log of logs) {
       assert.deepEqual(Object.keys(log).sort().filter(key => key !== "at"),
-        log.event === "legacy_tool_name_call" ? ["entry", "event", "tool"]
-          : log.event === "legacy_served_path" ? ["event", "path"] : ["event", "host", "origin", "route"]);
+        log.event === "legacy_tool_name_call" ? ["entry", "event", "tool"] : ["event", "host", "origin", "route"]);
     }
   });
 });
@@ -165,7 +146,6 @@ test("logging failure never throws", async () => {
   console.warn = () => { throw new Error("logger unavailable"); };
   try {
     assert.doesNotThrow(() => countLegacyToolNameUse("clued_session_resume", "mcp_tools_call"));
-    assert.doesNotThrow(() => countLegacyServedPath("/.well-known/clued-continuity"));
     assert.doesNotThrow(() => countLegacyOriginRequest(new Request("https://kooyomi.com/healthz")));
   } finally { console.warn = original; }
 });
@@ -240,8 +220,8 @@ test("worker counts one legacy_tool_name_call per refused clued_ tools/call and 
   assert.equal(JSON.stringify(legacyLogs).includes(oauthToken), false, "the access token must never be logged");
 });
 
-// Worker 级：旧服务路径计数，新路径零条，新旧路径响应字节一致。
-test("worker counts legacy served paths only and serves both paths identically", async () => {
+// Worker 级（B8-H）：旧服务路径已删，continuity 不再接（交给入口的普通未知路径处理），且不再有 legacy_served_path 计数。
+test("worker no longer serves or counts the legacy served paths", async () => {
   const original = console.warn;
   const logs = [];
   console.warn = value => { logs.push(JSON.parse(value)); };
@@ -252,27 +232,11 @@ test("worker counts legacy served paths only and serves both paths identically",
     discovery = await worker.fetch(new Request(origin + "/.well-known/whimwren-continuity"), env, ctx);
     legacyDiscovery = await worker.fetch(new Request(origin + "/.well-known/clued-continuity"), env, ctx);
   } finally { console.warn = original; }
-  const counted = logs.filter(log => log.event === "legacy_served_path");
-  assert.deepEqual(counted.map(log => log.path), ["/clued-agent.md", "/.well-known/clued-continuity"]);
+  assert.deepEqual(logs.filter(log => log.event === "legacy_served_path"), []);
   assert.equal(contract.status, 200);
-  assert.equal(legacyContract.status, 200);
-  assert.equal(await legacyContract.text(), await contract.text(), "the legacy path must serve the same bytes");
+  assert.equal(legacyContract, null);
   assert.equal(discovery.status, 200);
-  assert.equal(legacyDiscovery.status, 200);
-  assert.deepEqual(await legacyDiscovery.json(), await discovery.json());
-});
-
-// Worker 级：日志抛错时旧路径照常服务，字节与新路径一致。
-test("a throwing logger leaves the legacy served paths' responses unchanged", async () => {
-  const original = console.warn;
-  console.warn = () => { throw new Error("logger unavailable"); };
-  let contract, legacyContract;
-  try {
-    contract = await worker.fetch(new Request(origin + "/whimwren-agent.md"), env, ctx);
-    legacyContract = await worker.fetch(new Request(origin + "/clued-agent.md"), env, ctx);
-  } finally { console.warn = original; }
-  assert.equal(legacyContract.status, 200);
-  assert.equal(await legacyContract.text(), await contract.text());
+  assert.equal(legacyDiscovery, null);
 });
 
 // 老域名流量按固定分类记 route（不记原路径），自家唤醒、OAuth、MCP 与其余流量分得开。
