@@ -161,12 +161,27 @@ Yes ($na.path -ceq 'C:\Windows\System32\conhost.exe' -and $na.arguments -ceq ('-
 $uninstallText = Get-Content -LiteralPath (Join-Path $here 'uninstall-resident.ps1') -Raw
 $killAt = $uninstallText.IndexOf("'COMPANION_STILL_RUNNING_RESIDENT_NOT_RENAMED'")
 Yes ($killAt -gt $uninstallText.IndexOf('Unregister-ScheduledTask') -and $killAt -lt $uninstallText.IndexOf('[IO.Directory]::Move($Root')) 'uninstall-stops-companion-before-rename'
-Yes ($uninstallText.IndexOf("Stop-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion'") -gt 0 -and $uninstallText.IndexOf("Stop-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion'") -lt $uninstallText.IndexOf("Unregister-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion'") -and
-  $uninstallText.Contains("Unregister-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentNotifier'") -and $uninstallText.Contains("Name='CluedCompanionSupervisor.exe'")) 'uninstall-stops-the-supervisor-and-deletes-both-tasks'
-# K3 (task 87d330d0): the SYSTEM start task (\Clued\CluedCIResidentCompanionStart) is deleted before the companion is stopped, and verify
-# records it (companion-start-task); test/companion-run-ignores-constraints.test.mjs T9 runs both in CI.
-$startDel = $uninstallText.IndexOf("Unregister-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanionStart' -Confirm:`$false")
-Yes ($startDel -gt 0 -and $startDel -lt $uninstallText.IndexOf("Stop-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion' -ErrorAction Stop")) 'uninstall-deletes-the-start-task-first'
+# B7-4: the tasks are enumerated as BOTH folders (\Whimwren\ and the old \Clued\) and BOTH name lists; one loop guards the stop and
+# the unregister on the task existing. The companion and the notifier of either name are in $TaskNames, and the actions are the
+# lines that stop and unregister each enumerated task (not a literal name in a single call).
+$taskFoldersLine = (@($uninstallText -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('$TaskFolders = @(') }) | Select-Object -First 1)
+$taskNamesLine = (@($uninstallText -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('$TaskNames = @(') }) | Select-Object -First 1)
+$taskLoop = $uninstallText.IndexOf('foreach ($folder in $TaskFolders) {')
+$taskGuard = $uninstallText.IndexOf('if (-not (Get-ScheduledTask -TaskPath $folder -TaskName $task -ErrorAction SilentlyContinue)) { continue }')
+$taskStop = $uninstallText.IndexOf('try { Stop-ScheduledTask -TaskPath $folder -TaskName $task -ErrorAction Stop } catch { }')
+$taskUnreg = $uninstallText.IndexOf('Unregister-ScheduledTask -TaskPath $folder -TaskName $task -Confirm:$false')
+Yes ($null -ne $taskFoldersLine -and $taskFoldersLine.Contains("'\Whimwren\'") -and $taskFoldersLine.Contains("'\Clued\'") -and
+  $null -ne $taskNamesLine -and $taskNamesLine.Contains("'WhimwrenCIResidentCompanion'") -and $taskNamesLine.Contains("'CluedCIResidentCompanion'") -and
+  $taskNamesLine.Contains("'WhimwrenCIResidentNotifier'") -and $taskNamesLine.Contains("'CluedCIResidentNotifier'") -and
+  $taskLoop -gt 0 -and $taskGuard -gt $taskLoop -and $taskStop -gt $taskGuard -and $taskUnreg -gt $taskStop -and $taskUnreg -lt $uninstallText.IndexOf('[IO.Directory]::Move($Root') -and
+  $uninstallText.Contains("Name='CluedCompanionSupervisor.exe'") -and $uninstallText.Contains("Name='WhimwrenCompanionSupervisor.exe'")) 'uninstall-stops-the-supervisor-and-deletes-both-tasks'
+# K3 (task 87d330d0): the SYSTEM start task (WhimwrenCIResidentCompanionStart, and the old CluedCIResidentCompanionStart) is deleted
+# before the companion is stopped: it is the first entry of the one $TaskNames list the loop walks in order, and verify records it
+# (companion-start-task); test/companion-run-ignores-constraints.test.mjs T9 runs both in CI.
+$startFirst = $null -ne $taskNamesLine -and $taskNamesLine.IndexOf("'WhimwrenCIResidentCompanionStart'") -ge 0 -and
+  $taskNamesLine.IndexOf("'WhimwrenCIResidentCompanionStart'") -lt $taskNamesLine.IndexOf("'WhimwrenCIResidentCompanion'") -and
+  $taskNamesLine.IndexOf("'CluedCIResidentCompanionStart'") -ge 0 -and $taskNamesLine.IndexOf("'CluedCIResidentCompanionStart'") -lt $taskNamesLine.IndexOf("'CluedCIResidentCompanion'")
+Yes ($startFirst -and $taskStop -gt $taskLoop -and $taskUnreg -gt $taskStop) 'uninstall-deletes-the-start-task-first'
 Yes ((Get-Content -LiteralPath (Join-Path $here 'verify-resident.ps1') -Raw).Contains('Record ''companion-start-task'' $companionStart.ok $companionStart.detail')) 'verify-records-the-start-task'
 $probeNode = 'C:\Program Files\nodejs\node.exe'
 if ((Test-Path -LiteralPath $probeNode) -and (Test-Path -LiteralPath $na.path)) {

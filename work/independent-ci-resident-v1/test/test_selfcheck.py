@@ -26,11 +26,14 @@ ACTIVE = 'clued-ci-worker@' + 'a' * 64 + '.service  loaded active running worker
 
 
 class Docker:
+    """docker ps as a fake: the tool reads once per verify label (docker ANDs several label filters in one call), so every
+    read's argv must be exactly one of the per-label reads, and each label is read once per list_nonce call."""
     def __init__(self, rows='', fail=False):
-        self.rows, self.fail = rows, fail
+        self.rows, self.fail, self.calls = rows, fail, []
 
     def __call__(self, argv):
-        assert argv == tool.NONCE_LIST, argv
+        assert argv in tool.NONCE_LISTS, argv
+        self.calls.append(list(argv))
         return (1, '') if self.fail else (0, self.rows)
 
 
@@ -79,8 +82,18 @@ class SelfcheckAnswers(unittest.TestCase):
 
     def test_a_leftover_container_is_counted_and_an_unreadable_list_is_not_zero(self):
         rows = f'{"a" * 64} exited\n{"b" * 64} running\n'
-        self.assertEqual(check(docker=Docker(rows))[0]['containers'], {'count': 2, 'code': None})
-        self.assertEqual(check(docker=Docker(fail=True))[0]['containers'], {'count': None, 'code': 'DOCKER_READ_UNCONFIRMED'})
+        docker = Docker(rows)
+        self.assertEqual(check(docker=docker)[0]['containers'], {'count': 2, 'code': None})
+        # one read per verify label (legacy and Whimwren), each with exactly its label filter, so a container of either
+        # name is counted, and a container seen by both reads is merged by id rather than counted twice
+        self.assertEqual(len(tool.NONCE_LISTS), 2, 'one read per verify label: the legacy and the Whimwren one')
+        for argv, label in zip(tool.NONCE_LISTS, tool.NONCE_LABELS):
+            self.assertEqual(argv[:5], ['ps', '--all', '--no-trunc', '--filter', f'label={label}'])
+            self.assertEqual(argv[5:], ['--format', '{{.ID}} {{.State}}'])
+        self.assertEqual(docker.calls, tool.NONCE_LISTS)
+        unreadable = Docker(fail=True)
+        self.assertEqual(check(docker=unreadable)[0]['containers'], {'count': None, 'code': 'DOCKER_READ_UNCONFIRMED'})
+        self.assertEqual(unreadable.calls[:1], tool.NONCE_LISTS[:1], 'a read that fails stops the list: never reported as zero')
 
     def test_while_a_unit_runs_nothing_is_judged_and_the_probe_does_not_start(self):
         out, probe = check(units=lambda: ACTIVE)

@@ -540,7 +540,17 @@ Yes (Test-AdminOnlySddl 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)') 'admin-on
 Yes (-not (Test-AdminOnlySddl ('O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FR;;;' + $OwnerSid + ')')) -and -not (Test-AdminOnlySddl ('O:' + $OwnerSid + 'G:SYD:P(A;OICI;FA;;;SY)'))) 'admin-only-sddl-refuses-others'
 
 # 7. uninstall-resident.ps1 stops the upgrader first and deletes it; request-upgrade.ps1's request.
-Yes ($uninstall.IndexOf('& $Sc stop CluedCIUpgrader') -gt 0 -and $uninstall.IndexOf('& $Sc stop CluedCIUpgrader') -lt $uninstall.IndexOf('& $Sc stop CluedCIResident') -and $uninstall.Contains('& $Sc delete CluedCIUpgrader')) 'uninstall-upgrader-first-and-deleted'
+# B7-4: the upgrader is handled through the loop over the *Upgrader names of $ServiceNames - both WhimwrenCIUpgrader and the old
+# CluedCIUpgrader - stopped (sc.exe stop $name) before the resident services are stopped, then deleted by the sc.exe delete loop
+# that walks $ServiceNames. The names are asserted in $ServiceNames itself and the actions in the lines that run them.
+$svcNames = (@($uninstall -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('$ServiceNames = @(') }) | Select-Object -First 1)
+$upgLoop = $uninstall.IndexOf("foreach (`$name in @(`$ServiceNames | Where-Object { `$_ -like '*Upgrader' })) {")
+$upgStop = $uninstall.IndexOf('& $Sc stop $name | Out-Null', $upgLoop)
+$resStop = $uninstall.IndexOf("foreach (`$name in @(`$ServiceNames | Where-Object { `$_ -like '*Resident' })) { & `$Sc stop `$name | Out-Null }")
+$delSkip = $uninstall.IndexOf("if (`$name -like '*Upgrader' -and -not `$plan.upgraderService) { continue }")
+$delCall = $uninstall.IndexOf('if (Get-Service -Name $name -ErrorAction SilentlyContinue) { & $Sc delete $name | Out-Null }', $delSkip)
+Yes ($null -ne $svcNames -and $svcNames.Contains("'WhimwrenCIUpgrader'") -and $svcNames.Contains("'CluedCIUpgrader'") -and
+  $upgLoop -gt 0 -and $upgStop -gt $upgLoop -and $resStop -gt $upgStop -and $delSkip -gt $resStop -and $delCall -gt $delSkip) 'uninstall-upgrader-first-and-deleted'
 Yes ($uninstall.Contains("'UNINSTALL_REQUIRES_NO_RUNNING_UPGRADE'") -and $uninstall.Contains("(Join-Path `$Root 'upgrader\runtime\node.exe')")) 'uninstall-no-running-upgrade-and-upgrader-node-waited'
 . (UseVar 'request-upgrade.ps1' @('RequestContract', 'CancelContract', 'MaxRequestBytes'))
 . (Use 'request-upgrade.ps1' @('Test-PackageDirectory', 'Get-InboxName', 'New-UpgradeRequestBytes', 'New-CancelRequestBytes', 'New-Hex'))

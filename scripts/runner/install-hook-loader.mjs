@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // One-time switch of a runner host to the hook loader (scripts/runner/README.md, "Installing the loader"). The same command on
-// every host; the place comes from the platform (Linux /opt/clued-runner-hook, Windows C:\ProgramData\CluedRunnerHook), never a
-// machine name. Run as root (Linux) or elevated (Windows): the hook's folder is read-only for the runner accounts.
+// every host; the place comes from the platform (Linux /opt/whimwren-runner-hook, Windows C:\ProgramData\WhimwrenRunnerHook), never
+// a machine name. B7 (task 6e111142): the folder was renamed Clued -> Whimwren; a host not reinstalled yet still has the old
+// folder (/opt/clued-runner-hook, C:\ProgramData\CluedRunnerHook) and is given the loader there. Run as root (Linux) or elevated
+// (Windows): the hook's folder is read-only for the runner accounts.
 //   node install-hook-loader.mjs --loader <clued-runner-hook-loader.mjs> --sha256 <hex> [--result <file>]   install (idempotent)
 //   node install-hook-loader.mjs --rollback [--result <file>]                                             put .prev back
 // Install: the loader's bytes must be the expected sha256, or nothing is touched. The installed clued-runner-job-started.mjs is
@@ -14,7 +16,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const HOOK_DIRS = { linux: "/opt/clued-runner-hook", win32: "C:\\ProgramData\\CluedRunnerHook" };
+export const HOOK_DIRS = { linux: "/opt/whimwren-runner-hook", win32: "C:\\ProgramData\\WhimwrenRunnerHook" };
+// The folder of a host installed before the rename: used when the new folder does not exist yet.
+export const LEGACY_HOOK_DIRS = { linux: "/opt/clued-runner-hook", win32: "C:\\ProgramData\\CluedRunnerHook" };
+export function hookDirFor(platform, exists = fs.existsSync) {
+  const dir = HOOK_DIRS[platform];
+  const legacy = LEGACY_HOOK_DIRS[platform];
+  if (!dir) return undefined;
+  return legacy && exists(legacy) && !exists(dir) ? legacy : dir;
+}
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 // The installed file imports as the loader (its version), without running it: import.meta.main is false under import().
@@ -59,7 +69,7 @@ if (import.meta.main) {
   const value = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
   let outcome;
   try {
-    const dir = value("--dir") ?? HOOK_DIRS[process.platform];
+    const dir = value("--dir") ?? hookDirFor(process.platform);
     if (!dir) throw new Error(`no hook folder is known for ${process.platform}`);
     outcome = { dir, ...install({ dir, loaderFile: value("--loader"), expected: value("--sha256"), rollback: args.includes("--rollback") }) };
   } catch (error) {

@@ -733,9 +733,15 @@ def verify_pins(manifest):
 
 # ---------- L2: a clean start for every batch and role (DESIGN 70) ----------
 
-NONCE_LABEL = 'clued.verify.nonce'
-# Every container any role creates carries this label (verify-worker.mjs#createArguments, formal-trivy-v3/docker.mjs); full ids.
-NONCE_LIST = ['ps', '--all', '--no-trunc', '--filter', f'label={NONCE_LABEL}', '--format', '{{.ID}} {{.State}}']
+# Every container any role creates carries a verify label (verify-worker.mjs#createArguments, formal-trivy-v3/docker.mjs);
+# B7-4/B7-5 rename: new containers carry whimwren.verify.nonce only, containers written before the rename carry
+# clued.verify.nonce. Both names are inventoried, one read per label, and the ids are merged: a container of either name
+# is never invisible to the guard, the sweep or the quiescence read (full ids).
+NONCE_LABELS = ('clued.verify.nonce', 'whimwren.verify.nonce')
+NONCE_LIST = ['ps', '--all', '--no-trunc', '--filter', f'label={NONCE_LABELS[0]}', '--format', '{{.ID}} {{.State}}']
+# docker ANDs several --filter label= of one ps call, so "either label" needs one read per label.
+NONCE_LISTS = [NONCE_LIST] + [['ps', '--all', '--no-trunc', '--filter', f'label={label}', '--format', '{{.ID}} {{.State}}']
+                               for label in NONCE_LABELS[1:]]
 # The only docker sub-commands this tool runs. Never rmi, image, prune, volume, network, system: the image store is a cache.
 DOCKER_VERBS = ('ps', 'inspect', 'diff', 'rm')
 CONTAINER_ID = re.compile(r'^[0-9a-f]{64}$')
@@ -768,9 +774,15 @@ def parse_nonce_list(text):
 
 
 def list_nonce(docker):
-    code, out = docker(NONCE_LIST)
-    need(code == 0, 'DOCKER_READ_UNCONFIRMED')
-    return parse_nonce_list(out)
+    """Every labelled container, whichever of the two verify labels it carries: one read per label, merged by id, so a
+    container that a single label read would miss is still seen (and swept)."""
+    seen = {}
+    for argv in NONCE_LISTS:
+        code, out = docker(argv)
+        need(code == 0, 'DOCKER_READ_UNCONFIRMED')
+        for cid, state in parse_nonce_list(out):
+            seen.setdefault(cid, state)
+    return list(seen.items())
 
 
 def guard_no_earlier_containers(docker, sleep=time.sleep, tries=3, pause_s=2.0):
@@ -818,7 +830,7 @@ def sweep_containers(docker, evidence_dir, completed, now=lambda: time.strftime(
             raise Refused('CONTAINER_SWEEP_UNCONFIRMED', ids)
         one = isinstance(inspect, list) and len(inspect) == 1 and isinstance(inspect[0], dict)
         labels = ((inspect[0].get('Config') or {}).get('Labels') or {}) if one else {}
-        if not (one and inspect[0].get('Id') == cid and NONCE_LABEL in labels):
+        if not (one and inspect[0].get('Id') == cid and any(label in labels for label in NONCE_LABELS)):
             raise Refused('CONTAINER_IDENTITY_UNCONFIRMED', ids)
         dcode, diff = docker(['diff', cid])  # measured, not assumed: what the container's writable layer holds
         record = {'contract': SWEEP_CONTRACT, 'id': cid, 'state': state, 'observedAt': now(), 'inspect': inspect[0],
@@ -971,9 +983,13 @@ def cgroup_events(unit):
 
 
 def nonce_containers():
-    code, out = run([DOCKER] + NONCE_LIST, timeout=60)
-    need(code == 0, 'DOCKER_READ_UNCONFIRMED')
-    return [l for l in out.splitlines() if l.strip()]
+    """The quiescence read: one list per verify label (either name counts), merged without repeating a line."""
+    rows = []
+    for argv in NONCE_LISTS:
+        code, out = run([DOCKER] + argv, timeout=60)
+        need(code == 0, 'DOCKER_READ_UNCONFIRMED')
+        rows += [l for l in out.splitlines() if l.strip()]
+    return list(dict.fromkeys(rows))
 
 
 def worker_processes():

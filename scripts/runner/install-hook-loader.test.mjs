@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { HOOK_DIRS, install } from "./install-hook-loader.mjs";
+import { HOOK_DIRS, LEGACY_HOOK_DIRS, hookDirFor, install } from "./install-hook-loader.mjs";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const LOADER = path.join(HERE, "clued-runner-hook-loader.mjs");
@@ -64,8 +64,20 @@ test("install: a file that does not import as the loader fails the self-check an
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("folder: the Whimwren folder on a new host; the old Clued folder while a host still has only that one", () => {
+  const has = (...present) => (p) => present.includes(p);
+  assert.equal(hookDirFor("linux", has()), "/opt/whimwren-runner-hook");
+  assert.equal(hookDirFor("win32", has()), "C:\\ProgramData\\WhimwrenRunnerHook");
+  assert.equal(hookDirFor("linux", has("/opt/whimwren-runner-hook")), "/opt/whimwren-runner-hook");
+  assert.equal(hookDirFor("linux", has("/opt/clued-runner-hook")), "/opt/clued-runner-hook");
+  assert.equal(hookDirFor("linux", has("/opt/clued-runner-hook", "/opt/whimwren-runner-hook")), "/opt/whimwren-runner-hook");
+  assert.equal(hookDirFor("win32", has("C:\\ProgramData\\CluedRunnerHook")), "C:\\ProgramData\\CluedRunnerHook");
+  assert.equal(hookDirFor("darwin", has()), undefined);
+});
+
 test("command: one JSON line, also written to --result for an elevated run; the folder comes from the platform", () => {
-  assert.deepEqual(HOOK_DIRS, { linux: "/opt/clued-runner-hook", win32: "C:\\ProgramData\\CluedRunnerHook" });
+  assert.deepEqual(HOOK_DIRS, { linux: "/opt/whimwren-runner-hook", win32: "C:\\ProgramData\\WhimwrenRunnerHook" });
+  assert.deepEqual(LEGACY_HOOK_DIRS, { linux: "/opt/clued-runner-hook", win32: "C:\\ProgramData\\CluedRunnerHook" });
   const dir = host();
   try {
     const result = path.join(dir, "result.json");
