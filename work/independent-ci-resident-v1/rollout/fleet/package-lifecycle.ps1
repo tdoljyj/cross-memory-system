@@ -2226,11 +2226,13 @@ function Read-FleetManualRecoveryProgress([string]$journal, $context, [scriptblo
   # An unfinished journal of the stale-reinstall lane is finished by that lane only (the elevated stage's rule); thrown outside
   # the try so that it is not swallowed.
   if ($record -and (Get-Key $record 'recoveryApprovalSha256') -and $record.step -cne 'complete') { throw 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED' }
-  # Stale, not tampered: this machine's and operator's previous reinstall got past cleanup (the server delisted and drained
-  # the node, its resident is gone), so this package takes it over as the elevated stage does (Read-FleetProgress -RetargetReinstall).
-  # A journal before cleanup, a finished one, a debug round's, another machine's or another real operator's still needs the Broker.
+  # Stale, not tampered: any unfinished step of this machine's and operator's previous reinstall is takeable, the elevated stage's
+  # rule (Read-FleetProgress -RetargetReinstall) word for word: that stage resets a journal it takes over to intent and writes it
+  # back, so a guard that refused intent would lock a node out by its own previous round. The server delist/drain/return gates and
+  # the removal gate all still run inside the elevated stage. A finished one (complete), a debug round's, another machine's or
+  # another real operator's still needs the Broker.
   $past = $record -and $record.mode -ceq 'Reinstall' -and $record.action -ceq 'Install' -and
-    $record.step -cin @('cleanup','install','verify','return') -and -not (Get-Key $record 'debugBaseSha256')
+    $record.step -cne 'complete' -and -not (Get-Key $record 'debugBaseSha256')
   if ($record) { try { Read-FleetProgress $journal $context -RetargetReinstall:$past } catch { $null } }
 }
 

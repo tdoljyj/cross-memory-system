@@ -1490,13 +1490,16 @@ Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
     # The real journal parser must see the same package and operator. The
     # stage's mutex is deliberately not sampled by this isolated fixture.
     Yes ((Get-FleetManualReinstallRecovery $context $entry) -ceq $progress.operationId) 'self-pull:exact-journal-allows-recovery'
+    # d81efffe: a different seal's journal of this machine's and operator's reinstall is stale, not tampering (the DESK shape:
+    # the previous package's journal, the new package's -From), so it is taken over before UAC like any other unfinished step.
     $context.acceptanceSha256 = 'd' * 64
-    Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:another-seal-cannot-reuse-recovery'
+    $taken = try { Get-FleetManualReinstallRecovery $context $entry } catch { 'threw: ' + $_.Exception.Message }
+    Yes ($taken -ceq $progress.operationId) ('self-pull:another-seal-intent-journal-is-taken-over (got: ' + $taken + ')')
+    $context.acceptanceSha256 = 'c' * 64
 
     # d81efffe: a delisted node's manual -From with a new package, over the journal the previous package's reinstall left past
     # cleanup (the 12-07 field shapes of DESK and TURING), is stale, not tampering: it is taken over before UAC, as the elevated
     # stage takes it over, instead of FLEET_REINSTALL_BROKER_REQUIRED.
-    $context.acceptanceSha256 = 'c' * 64
     $oldContext = @{ machine = 'FIXTURE'; operatorSid = $operator; action = 'Install'; archiveSha256 = 'e' * 64; acceptanceSha256 = 'f' * 64 }
     $writeStale = { param([string]$maintenance, [int]$generation, [Collections.IDictionary]$change)
       $old = New-FleetProgress $oldContext 'Reinstall'
@@ -1530,15 +1533,23 @@ Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
         $next.maintenanceOperationId -cmatch '^[0-9a-f-]{36}$' -and $next.maintenanceOperationId -cne $shape.maintenance -and
         -not (Get-Key $next 'drainReceiptId') -and -not (Get-Key $next 'bindingId')) ('self-pull:elevated-takeover-agrees-with-route ' + $shape.node)
     }
-    foreach ($step in @('cleanup','verify','return')) {
+    foreach ($step in @('intent','cleanup','verify','return')) {
       $stale = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ step = $step }
       $taken = & $tryRecovery
-      Yes ($taken -ceq $stale.operationId) ('self-pull:stale-reinstall-past-cleanup-is-taken-over step=' + $step + ' (got: ' + $taken + ')')
+      Yes ($taken -ceq $stale.operationId) ('self-pull:stale-reinstall-journal-is-taken-over step=' + $step + ' (got: ' + $taken + ')')
     }
-    # Still refused: a journal not yet past cleanup (the node may still serve), a finished one, another machine's or another real
-    # operator's, and an unfinished stale-reinstall lane's (that lane finishes it).
-    $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ step = 'intent' }
-    Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:stale-intent-still-needs-broker'
+    # d81efffe: the same intent journal, routed: with the hint on and the node present, the manual -From route takes it over and
+    # reaches UAC instead of FLEET_REINSTALL_BROKER_REQUIRED, as the elevated stage takes it over.
+    function Test-FleetProgressHint { $true }
+    $fixture.present = $true
+    $stale = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ step = 'intent' }
+    $mode = $null; $recovery = $null
+    $routed = try { . $routeBody; 'ok' } catch { 'threw: ' + $_.Exception.Message }
+    Yes ($routed -ceq 'ok' -and $mode -ceq 'Probe' -and $recovery -ceq $stale.operationId) (
+      'self-pull:stale-intent-journal-route-reaches-uac (got: ' + $routed + ', ' + $mode + ', ' + $recovery + ')')
+    function Test-FleetProgressHint { $false }
+    # Still refused: a finished one, another machine's or another real operator's, and an unfinished stale-reinstall lane's
+    # (that lane finishes it).
     $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ step = 'complete' }
     Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:stale-complete-still-needs-broker'
     $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ recoveryApprovalSha256 = 'a' * 64 }
