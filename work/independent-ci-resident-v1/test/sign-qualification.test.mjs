@@ -11,6 +11,7 @@ import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { FIXED, ROLES, SOURCE_KEYS, canonicalJson, signAll } from '../linux/bin/whimwren-ci-sign-qualification-v2.mjs';
 import { validatePolicyShape, validateQualificationPayload } from '../../actions-hosted-migration/independent-ci-v1/worker/qualification-v2.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const SIGNER = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'linux', 'bin', 'whimwren-ci-sign-qualification-v2.mjs');
 const sha = b => createHash('sha256').update(b).digest('hex');
@@ -61,17 +62,17 @@ function world({ installedKey = K, v1 = true } = {}) {
     writeJson(path.join(dirs.in, `${role}.qualification.payload.json`), payloadOf(newPolicy, K.pubPem));
     derived[role] = sha(fs.readFileSync(path.join(dirs.in, `${role}.json`)));
   }
-  return { root, ...dirs, out: path.join(root, 'out'), derived, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+  return { root, ...dirs, out: path.join(root, 'out'), derived, cleanup: () => removeTestDirectory(root) };
 }
 const refusal = code => err => err.code === code;
 
 // Task 38140843: under a simulated Linux (process.platform faked on NTFS by the force-linux preload) chmod is not honoured and a
 // symlink needs a privilege, so the POSIX checks cannot hold; the tests that depend on them are skipped there with this reason.
 // On real Linux (CluedDev-Linux) and on Windows they run.
-const POSIX_UNHONOURED = process.platform !== 'win32' && (() => {
+const POSIX_UNHONOURED = process.platform !== 'win32' && await (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-posix-probe-'));
   try { const f = path.join(dir, 'p'); fs.writeFileSync(f, ''); fs.chmodSync(f, 0o600); return (fs.statSync(f).mode & 0o777) !== 0o600; }
-  finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  finally { await removeTestDirectory(dir); }
 })() && 'POSIX modes are not honoured by this file system (simulated Linux)';
 test('the original mode (v1 reference) still signs exactly as before', t => {
   const w = world(); t.after(w.cleanup);

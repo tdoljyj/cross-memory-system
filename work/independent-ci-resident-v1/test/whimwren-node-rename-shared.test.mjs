@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const WORK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(WORK, rel), "utf8");
@@ -76,7 +77,7 @@ function probeSnippet() {
   assert.ok(end > start, "the embedded probe is one template literal");
   return text.slice(start, end);
 }
-test("F5: the embedded quiescence probe counts an active whimwren-ci-worker unit (and a clued-ci one too)", () => {
+test("F5: the embedded quiescence probe counts an active whimwren-ci-worker unit (and a clued-ci one too)", async () => {
   const snippet = probeSnippet();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-probe-"));
   try {
@@ -94,7 +95,7 @@ test("F5: the embedded quiescence probe counts an active whimwren-ci-worker unit
     fs.writeFileSync(path.join(dir, "subprocess.py"), SYSTEMCTL_STUB.replace("1 whimwren-ci-worker@0a1b2c3d4e5f6a7b.service start running", ""));
     const quiet = spawnSync("python", argv, { cwd: dir, encoding: "utf8" });
     assert.equal(JSON.parse(String(quiet.stdout).trim()).pendingJobsQuiet, true, `no job is quiet, got ${quiet.stdout}`);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
 });
 
 // ---- 3. fleet install: the Linux external pins' units come from the node's brand ----

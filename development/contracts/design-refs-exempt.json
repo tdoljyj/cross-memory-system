@@ -1,6 +1,6 @@
 {
-  "schema": "clued.design-refs-exempt/1",
-  "note": "Frozen design documents that scripts/ci/check_design_refs.py does not check: their bytes are pinned elsewhere, so IDs cannot be added in place. Their deferrals are tracked in Clued instead (Task b896173e).",
+  "schema": "whimwren.design-refs-exempt/1",
+  "note": "Frozen design documents that scripts/ci/check_design_refs.py does not check: their bytes are pinned elsewhere, so IDs cannot be added in place. Their deferrals are tracked in Whimwren instead (Task b896173e).",
   "exempt": [
     {
       "path": "development/contracts/integration-runtime/IntegrationRuntime.v0.1.8.md",

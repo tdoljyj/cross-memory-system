@@ -31,7 +31,7 @@ or was wrong and a builder had to run again:
 
 From 2026-11-08 to 2026-11-15, 61 of the 80 merges into `main` changed
 `config/clued-components.json` and 56 changed
-`scripts/ci/clued-merge-reconcile-source.json`.
+`scripts/ci/whimwren-merge-reconcile-source.json`.
 
 ## 2. Rule
 
@@ -56,11 +56,11 @@ compare version numbers. So the scripted Skill publishing entries refuse to
 publish Skill files that differ from what their version meant when it first
 reached the checkout's first-parent history
 (`clued_components.unreleased_change`): `scripts/update_clued_skills.py`
-(install, not `--check`) and `plugins/kooyumi/build_bundle.py --out`. Same
+(install, not `--check`) and `plugins/whimwren/build_bundle.py --out`. Same
 number, other content never ships from them; the publisher bumps first. A
 shallow checkout or an uncommitted bump is refused, not guessed. The Claude
 Code plugin copy is versioned by commit and needs no gate. Not covered: a
-person uploading the `skills/clued` folder to claude.ai by hand.
+person uploading the `skills/whimwren` folder to claude.ai by hand.
 
 ## 4. What still conflicts
 

@@ -8,6 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { HOOK_DIRS, HOOK_FILES, LEGACY_HOOK_DIRS, hookDirFor, hookFileIn, install } from "./install-hook-loader.mjs";
+import { removeTestDirectory } from '../ci/test-temp-cleanup.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const LOADER = path.join(HERE, "whimwren-runner-hook-loader.mjs");
@@ -22,7 +23,7 @@ function host() {
 }
 const read = (dir, name = "clued-runner-job-started.mjs") => fs.readFileSync(path.join(dir, name), "utf8");
 
-test("install: keeps .prev, puts the loader in place, checks itself; running it again does nothing", () => {
+test("install: keeps .prev, puts the loader in place, checks itself; running it again does nothing", async () => {
   const dir = host();
   try {
     const expected = sha256(fs.readFileSync(LOADER));
@@ -35,10 +36,10 @@ test("install: keeps .prev, puts the loader in place, checks itself; running it 
     // Rollback (no restart): .prev is back.
     assert.equal(install({ dir, rollback: true }).status, "ROLLED_BACK");
     assert.equal(read(dir), OLD_HOOK);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
 });
 
-test("install: other bytes than expected, or no hook on this host, touch nothing", () => {
+test("install: other bytes than expected, or no hook on this host, touch nothing", async () => {
   const dir = host();
   try {
     assert.equal(install({ dir, loaderFile: LOADER, expected: "0".repeat(64) }).status, "REFUSED");
@@ -48,11 +49,11 @@ test("install: other bytes than expected, or no hook on this host, touch nothing
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), "clued-hook-empty-"));
     assert.equal(install({ dir: empty, loaderFile: LOADER, expected: sha256(fs.readFileSync(LOADER)) }).status, "REFUSED");
     assert.deepEqual(fs.readdirSync(empty), []);
-    fs.rmSync(empty, { recursive: true, force: true });
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    await removeTestDirectory(empty);
+  } finally { await removeTestDirectory(dir); }
 });
 
-test("install: a file that does not import as the loader fails the self-check and the earlier hook is put back", () => {
+test("install: a file that does not import as the loader fails the self-check and the earlier hook is put back", async () => {
   const dir = host();
   try {
     const bad = path.join(dir, "bad-loader.mjs");
@@ -61,10 +62,10 @@ test("install: a file that does not import as the loader fails the self-check an
     assert.equal(outcome.status, "ROLLED_BACK");
     assert.match(outcome.why, /does not import as the loader/);
     assert.equal(read(dir), OLD_HOOK);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
 });
 
-test("hook file: a host set up after the B7 rename has whimwren-runner-job-started.mjs, which is replaced; the clued- name is not created", () => {
+test("hook file: a host set up after the B7 rename has whimwren-runner-job-started.mjs, which is replaced; the clued- name is not created", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-hook-host-"));
   try {
     fs.writeFileSync(path.join(dir, "whimwren-runner-job-started.mjs"), OLD_HOOK);
@@ -73,7 +74,7 @@ test("hook file: a host set up after the B7 rename has whimwren-runner-job-start
     assert.equal(read(dir, "whimwren-runner-job-started.mjs"), fs.readFileSync(LOADER, "utf8"));
     assert.equal(read(dir, "whimwren-runner-job-started.mjs.prev"), OLD_HOOK);
     assert.equal(fs.existsSync(path.join(dir, "clued-runner-job-started.mjs")), false);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
   const has = (...present) => (p) => present.includes(p);
   assert.deepEqual(HOOK_FILES, ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"]);
   // the platform's own join, so the check holds on Windows too ("\\h\\..." there)
@@ -93,7 +94,7 @@ test("folder: the Whimwren folder on a new host; the old Clued folder while a ho
   assert.equal(hookDirFor("darwin", has()), undefined);
 });
 
-test("command: one JSON line, also written to --result for an elevated run; the folder comes from the platform", () => {
+test("command: one JSON line, also written to --result for an elevated run; the folder comes from the platform", async () => {
   assert.deepEqual(HOOK_DIRS, { linux: "/opt/whimwren-runner-hook", win32: "C:\\ProgramData\\WhimwrenRunnerHook" });
   assert.deepEqual(LEGACY_HOOK_DIRS, { linux: "/opt/clued-runner-hook", win32: "C:\\ProgramData\\CluedRunnerHook" });
   const dir = host();
@@ -109,5 +110,5 @@ test("command: one JSON line, also written to --result for an elevated run; the 
       { encoding: "utf8", timeout: 60_000 });
     assert.equal(again.status, 1);
     assert.equal(JSON.parse(again.stdout).status, "REFUSED");
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
 });

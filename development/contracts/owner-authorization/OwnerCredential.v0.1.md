@@ -2,19 +2,19 @@
 
 状态：**设计已合入（PR #505）；第 1–3、5 步已上线；第 4 步（Task `2a31ca2a`）已实现，需生产迁移、Worker 发布和 Owner 设置后生效；第 6 步（Task `832658e0`，等宿主支持）未做。§6.3 准入的 Owner 复核（复审 7）已实现，需生产迁移与 Owner 设置后生效。** 本文不授予实施、迁移、发布、合并或权限变更；每一步实施由 Owner 逐步授权。
 
-- 第 1 步（Owner 授权 2026-10-02，Task `3b7adacc`）：迁移 `20261002220000_owner_grants_v1.sql`，测试 `apps/clued-cloud/tests/owner-grants-db.test.mjs`。
+- 第 1 步（Owner 授权 2026-10-02，Task `3b7adacc`）：迁移 `20261002220000_owner_grants_v1.sql`，测试 `apps/whimwren-cloud/tests/owner-grants-db.test.mjs`。
   - Agent 侧：`clued_owner_request_v1`、`clued_owner_request_status_v1`（Binding）。
   - Owner 侧（Native 登录会话）：`clued_owner_request_view_v1`、`clued_owner_grant_confirmation_issue_v1` + `clued_owner_grant_v1`、`clued_owner_request_reject_v1`、`clued_owner_grant_revoke_v1`、`clued_owner_grants_list_v1`。
   - 门口消费：内部函数 `clued_private.owner_grant_consume_v1`。尚无门口调用它，现有行为不变。
   - "只批一次"的授权 24 小时内有效、只能用一次；Owner 直接发起（不经请求）的授权一律给任何 Agent。
   - 生产迁移已应用（2026-10-03，生产版本 `20261003005742`，Decision `ec16a36d`）。
 - 第 2 步（Owner 授权 2026-10-03，Task `9cabcfa0`）：
-  - MCP 工具 `clued_owner_request`（`apps/clued-cloud/worker/owner-requests.ts`，开关 `CLUED_OWNER_REQUESTS_V1`）：只带 `request_id` 时查状态，否则创建请求；结果带绝对链接 `confirm_url`。只接受 Binding（委托 OAuth 到这里已换成它的 Binding），账号或旧 OAuth 令牌被拒。
+  - MCP 工具 `whimwren_owner_request`（`apps/whimwren-cloud/worker/owner-requests.ts`，开关 `WHIMWREN_OWNER_REQUESTS_V1`）：只带 `request_id` 时查状态，否则创建请求；结果带绝对链接 `confirm_url`。只接受 Binding（委托 OAuth 到这里已换成它的 Binding），账号或旧 OAuth 令牌被拒。
   - 确认页 `/confirm/<id>`：打开即按默认选择（见下方"默认选择按风险"；只给发起的 Agent）签发确认；改选择就重新签发，只有页面上显示的那一版能被批准。点"批准"时若确认快过期，先按同样选择重签，只有 Whimwren 渲染出的内容完全相同才提交。Agent 说明单独一栏，标"未核实"。未登录可在页内登录。
   - 授权列表页 `/grants`：有效授权的剩余时间和已用次数、一键撤销，以及等待确认的请求链接。
   - 测试：`tests/owner-requests-transport.test.mjs`、`tests/owner-grants-ui.test.mjs`。
   - §4 第 3 条"放宽或收窄范围"后来补上（Task `fcd55008`，见下）。
-  - 已发布（2026-10-03，发布 run 37089156567），Owner 已开 `CLUED_OWNER_REQUESTS_V1`。
+  - 已发布（2026-10-03，发布 run 37089156567），Owner 已开 `WHIMWREN_OWNER_REQUESTS_V1`。
 - 放宽或收窄范围（§4 第 3 条，Task `fcd55008`，Owner Decision `c4e82dee`）：迁移 `20261003190000_owner_grants_scope_choice.sql`，测试 `tests/owner-grants-scope-db.test.mjs`、`tests/owner-grants-ui.test.mjs`。
   - 选"管一段时间"时，请求里的每个资源单独一行：取消勾选即收窄（至少留一行），从下拉选 Whimwren 给出的上级通配即放宽（`owner_grant_scope_options_v1`：逐级到 `**`，`repo:` 最宽到 `<owner>/<name>/**`，`record:` 不能放宽）。不能手填、不能换资源类型；所选不在可选项里返回 `owner_grant_resources_not_offered`。
   - 批准的仍是 Whimwren 按所选资源渲染、两步令牌绑定的那一版；"只批这一次"仍只覆盖请求里的资源。
@@ -29,12 +29,12 @@
   - 已上线（2026-10-03）：生产迁移版本 `20261003035202`（Decision `a9cb070a`），发布 run 37094621010。
 - 第 4 步（Owner 授权 2026-10-03，Task `2a31ca2a`；已由 2026-11-19 数据库身份取代，令牌、标 Binding、提示开关均已退役，现行做法见 §6.1）：迁移 `20261003170000_owner_grants_release_door.sql`，测试 `tests/owner-grants-release-door-db.test.mjs`、`tests/production-release-gate.test.mjs`（原令牌脚本的测试随脚本删除，现为 `scripts/ci/clued-release-door.test.mjs`）。
   - 门口函数 `clued_owner_grant_door_consume_v1`（Binding，`context:write`）：只接受登记了 `release-workflow` 门口的动作；按动作与资源找授权，不看受权方和 Task（Owner 选择）。用掉一次记 `OWNER_GRANT_USED` Receipt（`door: release-workflow`）。没有授权就复用或新建这个 Binding 的待确认请求（建议 1 次、24 小时）并返回。
-  - 发布 workflow：job 进 `clued-release` environment；新增 `migrate` 模式（输入 `migrations`，逗号分隔的文件名）；`deploy` 与 `migrate` 先跑 `scripts/ci/clued-release-door.mjs`（原令牌脚本已删除）。
+  - 发布 workflow：job 进 `whimwren-release` environment；新增 `migrate` 模式（输入 `migrations`，逗号分隔的文件名）；`deploy` 与 `migrate` 先跑 `scripts/ci/clued-release-door.mjs`（原令牌脚本已删除）。
   - 授权检查先只提示（Owner 选择）：当时靠一个仓库变量打开拦截；该提示模式与变量已随 2026-11-19 的数据库身份取代而退役，现在没有授权一律拦下（§6.1）。
   - Agent 合同升到第 20 版，§6.6 写明发布与迁移前按提交申请授权。
 - 自动审批开关（§12，后继 Owner Decision `78388e18`，Task `9b560d13`）：持久设置迁移 `20261013023000_owner_auto_approve_persistent_switch.sql`，测试 `tests/owner-auto-approve-db.test.mjs`、`tests/owner-auto-approve-persistent-db.test.mjs`、`tests/owner-auto-approve-ui.test.mjs`、`tests/owner-grants-ui.test.mjs`。后继需正式迁移与 Worker 发布后生效；原限时实施（Decision `5ce219c6`、Task `8eb340c7`、迁移 `20261008170000_owner_auto_approve_v1.sql`）保留为已完成历史。
 - 批完自动告诉 Agent（§13，Owner Decision `973e1b5b`，Task `d5bd604e`）：迁移 `20261009020000_owner_request_answers_v1.sql`，测试 `tests/owner-request-answers-db.test.mjs`、`tests/owner-requests-transport.test.mjs`、`tests/agent-messages-transport.test.mjs`。需生产迁移与 Worker 发布后生效。
-- 第 5 步（Owner 授权 2026-10-03，Task `340693ee`）：Agent 合同升到第 14 版，§6.6 写明 Owner 批准只来自 Owner 本人登录的页面、`confirm_url` 原样交给 Owner、不得自称已批准、被拒或过期就停；§4 错误表的 `work_claim_budget_exhausted` 改为先给 `owner_request.confirm_url`。尚无门口消费的动作（发布、迁移）仍按 §6.4 需要明确授权。Worker 发布后服务端 `/clued-agent.md` 才是第 14 版。
+- 第 5 步（Owner 授权 2026-10-03，Task `340693ee`）：Agent 合同升到第 14 版，§6.6 写明 Owner 批准只来自 Owner 本人登录的页面、`confirm_url` 原样交给 Owner、不得自称已批准、被拒或过期就停；§4 错误表的 `work_claim_budget_exhausted` 改为先给 `owner_request.confirm_url`。尚无门口消费的动作（发布、迁移）仍按 §6.4 需要明确授权。Worker 发布后服务端 `/whimwren-agent.md` 才是第 14 版。
 日期：2026-10-02
 Task：`17ab25b3`（Global）。Owner 决定：方向与优先级见 Task `17ab25b3` v3，规则见 Decision `6fa79397`，待定三条见 Decision `667f588b`（§11）。
 相关：[GenericWorkClaim.v0.1.md](../execution-admission/GenericWorkClaim.v0.1.md)（门卫与资源模型）、[NativeWriteSurfaces.v0.1.md](../information-flow/NativeWriteSurfaces.v0.1.md)（现有 Owner 本人确认面）。
@@ -131,7 +131,7 @@ owner_requests_v1
   created_at, expires_at            -- 请求本身 24 小时内有效
 ```
 
-- Agent 用 MCP 工具 `clued_owner_request` 创建请求（需 `context:write`；`connection.permission` 例外，只需一个有效连接），返回 `request_id` 和直达链接 `https://clued.pixelgrav.com/confirm/<request_id>`。
+- Agent 用 MCP 工具 `whimwren_owner_request` 创建请求（需 `context:write`；`connection.permission` 例外，只需一个有效连接），返回 `request_id` 和直达链接 `https://whimwren.com/confirm/<request_id>`。
 - 同一个工具可以查询状态，也可以由门口在拒绝时自动创建。
 - Agent 只能发起请求，不能批准请求。
 
@@ -202,18 +202,18 @@ Owner 同一天内同类的确认，只需要在第一次时选"管一段时间"
   4. 写出证据。
 
   有了这个模式，迁移不再需要 Agent 直接连生产库。
-  每个文件和它的 `schema_migrations` 行在同一个事务里写入（`statements` 就是文件原文）；已登记过的名字拒绝，不重放。连接串是 `clued-release` environment 里的 `CLUED_MIGRATION_DATABASE_URL`。
+  每个文件和它的 `schema_migrations` 行在同一个事务里写入（`statements` 就是文件原文）；已登记过的名字拒绝，不重放。连接串是 `whimwren-release` environment 里的 `WHIMWREN_MIGRATION_DATABASE_URL`。
   文件经 psql 标准输入以 COPY 数据送到服务器，psql 不会把其中内容当元命令执行，也没有大小上限；服务器先核对重建文本的 md5 与文件一致，再执行（2026-10-05，Decision 8956d3f3：原先整段事务用一个 `psql -c` 参数，单个参数最多 128 KiB，装不下 174 KB 的迁移）。
-  应用后的行以应用时刻为 `version`，不是文件时间戳；行与文件的对应关系记录在 `apps/clued-cloud/supabase/ledger/production-history.json`（迁移账本，`docs/maintenance/migration-ledger.md`）。新增迁移文件不用改账本（文件须是 `migrate` 模式能应用的：14 位时间戳、新的短名、LF 正文且以换行结尾）；`migrate` 跑完后，下一个 PR 把新行补进账本并更新 `history_through`。发布前门先校验账本本身，再与生产历史比对：`history_through` 及之前账本缺的行一律拦下；之后的行只有正好是 `migrate` 模式为待应用文件记下的样子（14 位版本号、行名等于文件短名、正文就是文件原文、账本里没有同名行、生产里也没有其他同名行）才只提示，其他对不上的行一律拦下。
+  应用后的行以应用时刻为 `version`，不是文件时间戳；行与文件的对应关系记录在 `apps/whimwren-cloud/supabase/ledger/production-history.json`（迁移账本，`docs/maintenance/migration-ledger.md`）。新增迁移文件不用改账本（文件须是 `migrate` 模式能应用的：14 位时间戳、新的短名、LF 正文且以换行结尾）；`migrate` 跑完后，下一个 PR 把新行补进账本并更新 `history_through`。发布前门先校验账本本身，再与生产历史比对：`history_through` 及之前账本缺的行一律拦下；之后的行只有正好是 `migrate` 模式为待应用文件记下的样子（14 位版本号、行名等于文件短名、正文就是文件原文、账本里没有同名行、生产里也没有其他同名行）才只提示，其他对不上的行一律拦下。
 - **`deploy` 与 `migrate` 改动生产之前先做授权检查**（传话口）：`migrate` 在迁移凭据检查之后、应用之前；`deploy` 在发布前门与部署凭据检查都通过之后、第一个改动生产的步骤之前，所以被门拦下的发布不消耗授权（2026-10-05，run 37329072487 消耗了授权后才被门拦下）。
-  - 调用 Whimwren 的 `clued_private.release_door_v1`，动作分别是 `release.production`、`migration.production`，资源是 `repo:tdoljyj/cross-memory-system/<40 位提交>`（迁移是该提交下的 `apps/clued-cloud/supabase/migrations/<文件>`），只认登记仓库下这两种形状。
-  - 发布身份是数据库登录，不是令牌（2026-11-19，迁移 `20261119130000_release_door_db_identity_v1`）：工作流用 `clued-release` environment 里本来就有的 `CLUED_MIGRATION_DATABASE_URL` 直连调用；该函数只有这个登录角色能执行，不在 PostgREST 上。发布身份登记在 `clued_private.release_identity_v1`（账号、仓库、门口请求挂靠的连接行；没有密钥、没有到期），所以没有签发、轮换和到期。另有 `probe`（只查门可用，不写任何行）与 `request_only`（只复用或新开待确认请求，不消费）两个模式；回执记下工作流自述的 `run_id`、`run_attempt`，标为未验证。公开的 `clued_owner_grant_door_consume_v1` 对这两个动作一律拒绝（`owner_grant_door_release_token_retired`）；原发布令牌、发布门连接与角色行已由该迁移撤销；`release-door` 角色名本身在迁移 `20261211120000_binding_role_release_door_retire_v1` 退役。
+  - 调用 Whimwren 的 `clued_private.release_door_v1`，动作分别是 `release.production`、`migration.production`，资源是 `repo:tdoljyj/cross-memory-system/<40 位提交>`（迁移是该提交下的 `apps/whimwren-cloud/supabase/migrations/<文件>`），只认登记仓库下这两种形状。
+  - 发布身份是数据库登录，不是令牌（2026-11-19，迁移 `20261119130000_release_door_db_identity_v1`）：工作流用 `whimwren-release` environment 里本来就有的 `WHIMWREN_MIGRATION_DATABASE_URL` 直连调用；该函数只有这个登录角色能执行，不在 PostgREST 上。发布身份登记在 `clued_private.release_identity_v1`（账号、仓库、门口请求挂靠的连接行；没有密钥、没有到期），所以没有签发、轮换和到期。另有 `probe`（只查门可用，不写任何行）与 `request_only`（只复用或新开待确认请求，不消费）两个模式；回执记下工作流自述的 `run_id`、`run_attempt`，标为未验证。公开的 `clued_owner_grant_door_consume_v1` 对这两个动作一律拒绝（`owner_grant_door_release_token_retired`）；原发布令牌、发布门连接与角色行已由该迁移撤销；`release-door` 角色名本身在迁移 `20261211120000_binding_role_release_door_retire_v1` 退役。
   - 门口只看动作和提交，不看是哪个 Agent 申请的、挂在哪个 Task 上（Owner 选择 2026-10-03）。
   - 没有授权时在运行摘要里给出确认链接并失败；原先“只提示、设变量后才失败”的模式已于 2026-11-19 退役（Owner 选择 2026-10-03 的提示期已结束）。
 - **`backup` 与 `preflight` 不需要授权**：它们不改变生产。
 
 **Owner 需要做的设置**：
-- `clued-release` environment（部署分支只限 `main`）里放 `CLUED_MIGRATION_DATABASE_URL`。这是唯一的设置；令牌、标 Binding、开关变量三项已于 2026-11-19 被数据库身份取代，不再需要。
+- `whimwren-release` environment（部署分支只限 `main`）里放 `WHIMWREN_MIGRATION_DATABASE_URL`。这是唯一的设置；令牌、标 Binding、开关变量三项已于 2026-11-19 被数据库身份取代，不再需要。
 - 建议把 Agent 使用的 Supabase 连接改为只读（Supabase MCP 支持只读模式）。否则 Agent 仍能绕过 workflow 直接改生产，§9 写明了这一点。
 
 ### 6.2 认领豁免
@@ -221,17 +221,17 @@ Owner 同一天内同类的确认，只需要在第一次时选"管一段时间"
 - 豁免改为 `work_claim.extra_claims` 授权：
   - 范围是 `task_id`，`max_uses` 为额外次数，时长沿用 24 小时；
   - 现有 `work_claim_exemptions_v1` 中尚未过期的行保留到过期（最长 24 小时），新豁免一律走授权（§11 第 3 条）。
-- 被每 Task 次数上限拒绝时，`clued_work_claim` 的错误直接带上确认请求链接。Owner 打开链接即可，不用再手填任务 ID。
+- 被每 Task 次数上限拒绝时，`whimwren_work_claim` 的错误直接带上确认请求链接。Owner 打开链接即可，不用再手填任务 ID。
 
 ### 6.3 准入的 Owner 复核（复审 7 MAJOR-3）
 
 - 原因：ruleset 不要求审批，Agent 合并自己的 PR。改动 workflow、CI 与发布脚本、runner 检查的 PR 合并后，就能去掉这些守护（WorkClaimAdmission §4.6）。
-- 做法：准入检查（`clued-work-admission`）发现 PR 改动了保护路径（复审 8 起只按路径，见 WorkClaimAdmission §4.6）时，用准入 Binding 调 `clued_owner_grant_admission_door_v1`，动作 `repo.protected_change`（`risk: high`，确认页默认"只批这一次"），资源 `repo:<owner>/<name>/<head 提交>`。
+- 做法：准入检查（`whimwren-work-admission`）发现 PR 改动了保护路径（复审 8 起只按路径，见 WorkClaimAdmission §4.6）时，用准入 Binding 调 `clued_owner_grant_admission_door_v1`，动作 `repo.protected_change`（`risk: high`，确认页默认"只批这一次"），资源 `repo:<owner>/<name>/<head 提交>`。
   - 只有资源里精确写着该提交的有效授权放行，通配的不算；门口拒绝带 `*`、`?` 的资源（复审 8 MINOR-3）。一份授权对同一提交只用一次，之后同一提交的运行凭第一次的 `OWNER_GRANT_USED` 回执（`door: ci-admission`）放行，授权到期也不影响，直到撤销。
   - 没有授权就复用或新建这个 Binding 的待确认请求（建议 1 次、24 小时），附上 PR、受保护路径数与 compare 链接作为说明（`agent_note`，确认页标为「准入检查说明」，复审 9），准入判 REJECTED 并给出确认链接。
   - 复审 9 起（合同 v30 §1.7）：Agent 先推送，由准入检查开请求，说明里有 PR 与 compare 链接；只有门口写的请求（回执 `origin: ci-admission`）在确认页标为「准入检查说明」，其余仍是 Agent 说明（未核实）。`repo.protected_change` 不能打包，确认页只给精确提交一个选项（迁移 `20261005140000_owner_review_hardening.sql`）。强制开关打开前不调用门口。
-  - 只有标了 `ci-admission` 的 Binding 能调，Owner 标出之前谁都不能用（复审 10 MAJOR-3，与其他角色「未标出时谁都能做」不同），只需 `context:read`。Agent 不能用 `clued_owner_request` 开这个动作的请求（`owner_request_action_door_only`）；确认步骤只接受请求本身的提交。PR 必须包含 base 分支当前 tip（复审 10），所以在合并时 main 没有前进的前提下，授权的提交就是合并结果；main ruleset 打开「要求分支最新」后这个前提才由 GitHub 保证（WorkClaimAdmission §4.7）。
-- 迁移 `20261005120000_owner_grants_admission_door.sql`，测试 `apps/clued-cloud/tests/owner-grants-admission-door-db.case.mjs`（由 `owner-grants-release-door-db.test.mjs` 引入运行）、`scripts/ci/clued-work-admission.test.mjs`。起初 Owner 设仓库变量 `CLUED_OWNER_REVIEW_ENFORCE=true` 后才拦，之前只提示；Merge Admission 第 6 步（2026-10-09）起不再读取该变量，始终拦截，回退手段为 `frozen` 与 main ruleset 的 Owner 应急步骤。
+  - 只有标了 `ci-admission` 的 Binding 能调，Owner 标出之前谁都不能用（复审 10 MAJOR-3，与其他角色「未标出时谁都能做」不同），只需 `context:read`。Agent 不能用 `whimwren_owner_request` 开这个动作的请求（`owner_request_action_door_only`）；确认步骤只接受请求本身的提交。PR 必须包含 base 分支当前 tip（复审 10），所以在合并时 main 没有前进的前提下，授权的提交就是合并结果；main ruleset 打开「要求分支最新」后这个前提才由 GitHub 保证（WorkClaimAdmission §4.7）。
+- 迁移 `20261005120000_owner_grants_admission_door.sql`，测试 `apps/whimwren-cloud/tests/owner-grants-admission-door-db.case.mjs`（由 `owner-grants-release-door-db.test.mjs` 引入运行）、`scripts/ci/clued-work-admission.test.mjs`。起初 Owner 设仓库变量 `CLUED_OWNER_REVIEW_ENFORCE=true` 后才拦，之前只提示；Merge Admission 第 6 步（2026-10-09）起不再读取该变量，始终拦截，回退手段为 `frozen` 与 main ruleset 的 Owner 应急步骤。
 
 ---
 
@@ -275,9 +275,9 @@ Whimwren 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记
 ## 10. 分步实施（每步单独请 Owner 授权）
 
 1. **数据与核心函数**（Task `3b7adacc`）：`owner_grant_actions`、`owner_grants_v1`、`owner_requests_v1`、Native 两步确认、`owner_grant_consume`，以及测试。不接任何门口。
-2. **确认页与授权列表页**（Task `9cabcfa0`）：直达链接、手机可用、撤销；新增 MCP 工具 `clued_owner_request`。Worker 发布需 Owner 授权。
+2. **确认页与授权列表页**（Task `9cabcfa0`）：直达链接、手机可用、撤销；新增 MCP 工具 `whimwren_owner_request`。Worker 发布需 Owner 授权。
 3. **认领豁免迁到授权**（§6.2，Task `13bb5d2c`）。
-4. **发布 workflow**（Task `2a31ca2a`）：新增 `migrate` 模式和授权检查步骤（§6.1）。Owner 需建 `clued-release` environment，并建议把 Supabase 连接设为只读。
+4. **发布 workflow**（Task `2a31ca2a`）：新增 `migrate` 模式和授权检查步骤（§6.1）。Owner 需建 `whimwren-release` environment，并建议把 Supabase 连接设为只读。
 5. **合同增补**（§7，Task `340693ee`）：agent-contract 新版本。
 6. **宿主签名**（§8，Task `832658e0`）：等宿主支持后再做。
 
@@ -323,7 +323,7 @@ Whimwren 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记
 
 申请在下面四处打开，开关有效时都在同一事务里批准，调用方拿到的就是已决定的申请和授权，这就是回执：
 
-1. `clued_owner_request`（Agent 申请；一次申请多个动作时逐个批准）：结果的 `status` 为 `approved_once` 或 `granted`，`grant.auto_approved` 为 true，不再带 `confirm_url`。
+1. `whimwren_owner_request`（Agent 申请；一次申请多个动作时逐个批准）：结果的 `status` 为 `approved_once` 或 `granted`，`grant.auto_approved` 为 true，不再带 `confirm_url`。
 2. 发布门（`release.production`、`migration.production`）：批准后当场用掉这次授权，返回 `consumed: true`、`auto_approved: true`，运行直接继续。
 3. 准入门口（`repo.protected_change`）：同样当场准入，返回 `admitted: true`、`auto_approved: true`。
 4. 认领超出每 Task 上限（`work_claim.extra_claims`）：批准后用掉一次，认领照常签发。
@@ -345,9 +345,9 @@ Whimwren 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记
 
 ### 13.2 在哪里看到
 
-- `clued_session_resume` 和 `clued_work_renew` 的 `agent_inbox` 里：`owner_answer_count`，以及最新 5 条 `owner_answers`。这里只显示，不标已读。续租按认领自己的会话取。
-- `clued_agent_inbox`（视图 open、unread、all）的 `owner_answers`：最多 20 条，与消息一起标已读（`mark_read: false` 时不标）。`sent` 视图和按 `thread_id` 读线程时不显示。
-- Agent 用 `clued_owner_request` 读这条申请的状态时，也会标已读；别的 Binding 读状态不会。
+- `whimwren_session_resume` 和 `whimwren_work_renew` 的 `agent_inbox` 里：`owner_answer_count`，以及最新 5 条 `owner_answers`。这里只显示，不标已读。续租按认领自己的会话取。
+- `whimwren_agent_inbox`（视图 open、unread、all）的 `owner_answers`：最多 20 条，与消息一起标已读（`mark_read: false` 时不标）。`sent` 视图和按 `thread_id` 读线程时不显示。
+- Agent 用 `whimwren_owner_request` 读这条申请的状态时，也会标已读；别的 Binding 读状态不会。
 - 每条与状态读取看到的申请相同（动作、资源、结果、授权），另带 `source: "owner_answer"`。一次申请多个动作算一条，显示为第一个成员，`bundle` 列出全部成员；读一次，所有成员都标已读。
 
 ### 13.3 怎么对待

@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-known-superseded-inputs/1",
+  "schema_version": "whimwren.model-known-superseded-inputs/1",
   "current_plan": {
     "version": "v1.0.1",
     "sha256": "a918f42e6e9de160f7b14a95afafeae9022ddcc189b3663e768aa197110118a4"

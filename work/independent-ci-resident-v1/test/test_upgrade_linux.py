@@ -269,7 +269,11 @@ class World(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        rmtree(cls.tmpl)
+        # Class cleanup decides no test: a file still held is reported and left.
+        try:
+            rmtree(cls.tmpl)
+        except OSError as error:
+            print(f'test cleanup: could not remove {cls.tmpl}: {error}', file=sys.stderr)
 
     @staticmethod
     def upgrade_manifest():
@@ -901,7 +905,7 @@ class UninstallMovesOrdinalLayout(unittest.TestCase):
     PR-G): the script no longer names it, neither in the plan text nor in the move."""
 
     def test_the_upgrade_channel_is_moved_and_the_plan_has_only_the_ordinal_layout(self):
-        with tempfile.TemporaryDirectory(prefix='clued-uninst-') as d:
+        with tempfile.TemporaryDirectory(prefix='clued-uninst-', ignore_cleanup_errors=True) as d:
             root = pathlib.Path(d).as_posix()
             opt, state = f'{root}/opt/clued-independent-ci', f'{root}/var/lib/clued-independent-ci/resident'
             files = ['upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1/x', 'archive/next-a/y']
@@ -932,7 +936,7 @@ class UninstallMovesOrdinalLayout(unittest.TestCase):
 
 class Primitives(unittest.TestCase):
     def test_rename_never_replaces(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             a, b = os.path.join(d, 'a'), os.path.join(d, 'b')
             write(a, b'a')
             write(b, b'b')
@@ -963,7 +967,7 @@ class LinuxScripts(unittest.TestCase):
         for s in ('install-resident-linux.sh', 'verify-resident-linux.sh', 'uninstall-resident-linux.sh'):
             r = subprocess.run([BASH, '-n', (R / 'linux' / s).as_posix()], capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stderr)
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             pkg = pathlib.Path(d)
             names = ['upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']
             for n in names:

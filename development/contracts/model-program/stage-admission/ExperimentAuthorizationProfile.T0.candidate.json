@@ -13,7 +13,7 @@
     "formal_plan_sha256": "a918f42e6e9de160f7b14a95afafeae9022ddcc189b3663e768aa197110118a4",
     "owner_rule_json_sha256": "8223b918471f8ef8a33207509c0052322b894824b596280c601395d224bb9fd1",
     "owner_rule_text_sha256": "9e1917c5dcead7de060d262403577407396d74a0333b6feecaec1d60ffa22baf",
-    "stage_contract_sha256": "304e7523dff4db817f10b133d857e47beada4f290595f21924b0d0bb4dc01fb5"
+    "stage_contract_sha256": "7fe0a45b6606c46a03d57321b47090407beda8e243395a212a71167ab2f4a2f1"
   },
   "dataset": {
     "source_class": "OWNER_APPROVED_SYNTHETIC",

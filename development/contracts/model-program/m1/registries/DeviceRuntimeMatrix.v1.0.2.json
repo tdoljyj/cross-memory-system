@@ -1,12 +1,12 @@
 {
   "schema_version": "whimwren.model-m1-device-runtime-matrix/2",
-  "record_id": "CLUED-MODEL-M1-DEVICE-RUNTIME-MATRIX-v1.0.2-20260918",
+  "record_id": "WHIMWREN-MODEL-M1-DEVICE-RUNTIME-MATRIX-v1.0.2-20260918",
   "stage_id": "MODEL-PROGRAM-M1",
   "task_id": "M1-00",
   "status": "PERSONAL_WINDOWS_DEVICE_EXACT_BOUND / OTHER_DEVICE_CLASSES_PENDING",
   "predecessor": {
     "path": "DeviceRuntimeMatrix.v1.0.1.json",
-    "git_blob_sha1": "76c1d93fcd074ca562bff4e609f7d6063b70926e",
+    "git_blob_sha1": "eb5c47a7fa2b0d46e989747ec03c68326f7a3277",
     "disposition": "IMMUTABLE_PREDECESSOR"
   },
   "bound_plan": {

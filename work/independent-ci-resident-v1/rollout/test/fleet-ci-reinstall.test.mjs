@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const resident = fileURLToPath(new URL('../../', import.meta.url));
 const windows = process.platform === 'win32';
@@ -32,7 +33,7 @@ for (const code of ['PASS', 'CI_CONNECTION_GENERATION_CHANGED', 'CI_CONNECTION_R
   'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED', 'CI_PRIVATE_FILE_REFUSED']) {
   test('安装前的当前连接门禁 ' + code, { skip: !windows }, async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ci-reinstall-'));
-    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(root));
     await fs.mkdir(path.join(root, 'secrets'));
     await fs.writeFile(path.join(root, 'secrets', 'ci-admission.connection.json'), '{"fixture":true}');
     const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', check], {
@@ -59,7 +60,7 @@ for (const [scenario, title] of [
 ]) {
   test(title, { skip: !windows }, async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ci-reinstall-'));
-    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    t.after(() => removeTestDirectory(root));
     const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
       '-File', fixture, '-SourceRoot', resident, '-CiRoot', root, '-Scenario', scenario], {
       windowsHide: true, encoding: 'utf8',

@@ -8,7 +8,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { suiteFiles, trackedFiles } from './check-tests-covered.mjs';
+import { SUITE_COMMANDS, suitePlatforms } from './ci-required-selection.mjs';
 import { cloudPathIn } from './cloud-app.mjs';
+import { testFileKind } from './test-clock-scan.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -59,4 +62,62 @@ test('入口计数：node --test 跑 local-suite-slots.test.mjs 报出的测试�
   assert.equal(counts.at(-1), names.length,
     `the entry reported ${counts.at(-1)} tests but ${target} declares ${names.length}`);
   for (const name of names) assert.ok(tap.includes(name), `the TAP output does not name the declared test: ${name}`);
+});
+
+// Windows 上收尾删临时目录偶发占用会把已通过的用例判红（任务 2027641b）：win32 套件的测试文件、它们经相对导入带进来的
+// 测试与夹具文件，一律不直接递归删除，改用 test-temp-cleanup.mjs（removeTestDirectory 收尾、deleteInTest 场景删除）。
+// 认不出的写法：改名导入、选项放在变量里、Python 的 shutil.rmtree。
+const TEMP_CLEANUP_MODULE = 'scripts/ci/test-temp-cleanup.mjs';
+const BARE_RECURSIVE_DELETE = /\b(?:rm|rmSync|rmdir|rmdirSync)\s*\((?:(?!;\s*\n)[\s\S]){0,400}?\brecursive\b/g;
+const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)['"](\.{1,2}\/[^'"]+)['"]/gm;
+const TEMPORARY_DIRECTORY = /\bTemporaryDirectory\(((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*)\)/g;
+const lineOf = (text, index) => text.slice(0, index).split('\n').length;
+const bareDeletes = (text) => [...text.matchAll(BARE_RECURSIVE_DELETE)].map((match) => lineOf(text, match.index));
+const unguardedTemporaryDirectories = (text) => [...text.matchAll(TEMPORARY_DIRECTORY)]
+  .filter((match) => !/\bignore_cleanup_errors\s*=\s*True\b/.test(match[1])).map((match) => lineOf(text, match.index));
+
+test('静态守卫：win32 套件的测试与夹具不裸做递归删除', () => {
+  for (const source of ['fs.rm(d,{recursive:true})', 'rmSync(d,{ recursive: true })', 'await rm(path.join(a, b), {\n  recursive: true,\n  force: true,\n});']) {
+    assert.equal(bareDeletes(source).length, 1, source);
+  }
+  for (const source of ['mkdir(d,{recursive:true})', 'removeTestDirectory(d)', 'rm(f);\nmkdirSync(d, { recursive: true })']) {
+    assert.equal(bareDeletes(source).length, 0, source);
+  }
+  assert.equal(unguardedTemporaryDirectories('tempfile.TemporaryDirectory(dir=os.path.abspath(x()))').length, 1);
+  assert.equal(unguardedTemporaryDirectories('tempfile.TemporaryDirectory(dir=os.path.abspath(x()), ignore_cleanup_errors=True)').length, 0);
+
+  const commands = Object.fromEntries(Object.entries(SUITE_COMMANDS).filter(([id]) => suitePlatforms(id).includes('win32')));
+  const tracked = trackedFiles(ROOT);
+  const closure = new Set();
+  // Command by command: a partial tree (the repo-guard fixtures) lacks some suites' test directories, so those list nothing.
+  for (const [id, list] of Object.entries(commands)) {
+    for (const command of list) {
+      try {
+        for (const file of suiteFiles(ROOT, { commands: { [id]: [command] }, tracked, listUnit: () => [] }).runs.keys()) closure.add(file);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  }
+  for (const file of closure) { // a Set iterates what is added while it is walked
+    if (!/\.[cm]?js$/.test(file) || !existsSync(path.join(ROOT, file))) continue;
+    for (const [, specifier] of readFileSync(path.join(ROOT, file), 'utf8').matchAll(RELATIVE_IMPORT)) {
+      const imported = path.posix.join(path.posix.dirname(file), specifier);
+      if (existsSync(path.join(ROOT, imported))) closure.add(imported);
+    }
+  }
+  const scripts = [...closure].filter((file) => /\.[cm]?js$/.test(file) && (testFileKind(file) || path.posix.basename(file).includes('fixture'))
+    && file !== TEMP_CLEANUP_MODULE && file !== 'scripts/ci/test-output-capture.test.mjs');
+  const python = [...closure].filter((file) => /^test_.*\.py$/.test(path.posix.basename(file)));
+  const hasPythonTests = tracked.some((file) => /^test_.*\.py$/.test(path.posix.basename(file)));
+  assert.ok(scripts.length > 0 && (python.length > 0 || !hasPythonTests), `the guard scans nothing: ${scripts.length} scripts, ${python.length} Python files`);
+
+  const found = [];
+  for (const [files, scan, use] of [[scripts, bareDeletes, `改用 ${TEMP_CLEANUP_MODULE}`], [python, unguardedTemporaryDirectories, '加 ignore_cleanup_errors=True']]) {
+    for (const file of files) {
+      if (!existsSync(path.join(ROOT, file))) continue;
+      for (const line of scan(readFileSync(path.join(ROOT, file), 'utf8'))) found.push(`${file}:${line} ${use}`);
+    }
+  }
+  assert.deepEqual(found, []);
 });

@@ -4,12 +4,13 @@
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const GIB = 1024 ** 3;
 const windowsOnly = { skip: process.platform !== 'win32' };
@@ -31,10 +32,10 @@ function mixedQueueFixture(t, { stopAtSample }) {
   const lines = [];
   t.mock.method(console, 'log', (line) => lines.push(String(line)));
   t.mock.method(console, 'error', () => {});
-  t.after(() => {
+  t.after(async () => {
     t.mock.restoreAll();
     syncBuiltinESMExports();
-    rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
+    await removeTestDirectory(directory);
   });
   const waiting = path.join(directory, `clued-local-suite-v1-${process.pid}-123456789-${randomUUID()}`);
   mkdirSync(waiting);

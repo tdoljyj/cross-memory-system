@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-tier-release-unit/1",
+  "schema_version": "whimwren.model-tier-release-unit/1",
   "tier_id": "standard",
   "status": "FOUNDATION_REGISTERED_NOT_RELEASE_READY",
   "source_lock_ref": "TierReleaseSourceLock_standard.json",

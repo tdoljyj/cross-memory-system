@@ -28,6 +28,7 @@ import { sourceHashOf } from '../rollout/fleet/install.mjs';
 import { buildUniversal } from '../rollout/fleet/universal.mjs';
 import { upgradeNode } from '../rollout/fleet/upgrade.mjs';
 import { brokerFixture, fixtureRepo, fleetFacts, nodeSite, sha, tempDir } from '../rollout/fleet/test/fleet-fixtures.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const exec = promisify(execFile);
 const windows = process.platform === 'win32';
@@ -41,7 +42,7 @@ const HOOKS = { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\clued-ci\\hooks\\clued-run
 
 async function scratch(t, name) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), `clued-${name}-`));
-  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => removeTestDirectory(dir));
   return dir;
 }
 
@@ -259,7 +260,7 @@ test('Linux slots: the node\'s slots and their distribution from node-profiles.j
 
 // ---- the supervisor's own code, compiled ----
 let compiled = null;
-after(() => compiled && fs.rm(compiled.dir, { recursive: true, force: true, maxRetries: 5 }));
+after(() => compiled && removeTestDirectory(compiled.dir));
 async function harness(t) {
   if (compiled) return compiled;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-runner-slot-cs-'));

@@ -36,12 +36,12 @@ The parents were restored from the Owner-uploaded Drive copies of release `infor
 
 Two locked parent designs are `ARTIFACT_NOT_AVAILABLE` in both Drive and the repository. They are bound by digest only, and none of their text is reconstructed here:
 
-- `Clued_信息与知识流转核心链路_写入链与读取链_v1.0.md`: `f8a2823ff39232edc8a2f51bd15928760f1fd3e1d6929814ccc44d36b16abf82`
-- `Clued_信息提取分类_结构化存储与多视图投影技术方案_v1.0.md`: `a18ac8fd09371046e9cc3f1f599c24cf3110f12ffbbd86ae1e0e7412b46ea528`
+- `Whimwren_信息与知识流转核心链路_写入链与读取链_v1.0.md`: `f8a2823ff39232edc8a2f51bd15928760f1fd3e1d6929814ccc44d36b16abf82`
+- `Whimwren_信息提取分类_结构化存储与多视图投影技术方案_v1.0.md`: `a18ac8fd09371046e9cc3f1f599c24cf3110f12ffbbd86ae1e0e7412b46ea528`
 
 ## 3. Entry gap and Owner decisions
 
-**Entry gap (blocking).** Per M0-C plan §21, only `PASS / …_PRIMARY_MODEL_EVALUATION_ACCEPTED` satisfies the model-evaluation precondition for M0-D. The M0-C parent holds only `PASS / CLUED_INFORMATION_FLOW_M0C_FIXTURE_AND_HARNESS_ACCEPTED`; Window B is locked and model PASS is disabled. Task 45fb2ae7 does not authorize budget or purchase.
+**Entry gap (blocking).** Per M0-C plan §21, only `PASS / …_PRIMARY_MODEL_EVALUATION_ACCEPTED` satisfies the model-evaluation precondition for M0-D. The M0-C parent holds only `PASS / WHIMWREN_INFORMATION_FLOW_M0C_FIXTURE_AND_HARNESS_ACCEPTED`; Window B is locked and model PASS is disabled. Task 45fb2ae7 does not authorize budget or purchase.
 
 Nothing is implemented until the Owner records the decisions below as a Canonical Decision with a Receipt. This PROPOSAL implies none of them.
 
@@ -70,7 +70,7 @@ The Decision was written by an Agent with the Owner's popup answers quoted, whic
 - **OD-5 — human confirmation for promotion.**
   - Today, M1 lets any Agent Binding write `authority=user_explicit` if it sends `user_confirmed=true`. The flag is self-attested (`20260825171129_clued_m1_runtime_contracts.sql:246,327`).
   - For Part B promotion this contract requires a **new** guard (§4.3.2). Whether the same guard should also tighten general M1 writes is a separate Owner decision; this contract does not change existing M1 behavior.
-  - Consequence while OD-5 stays open: a bound Agent can still write Authority Information directly through the public `clued_record_mutate`, bypassing Candidate, promotion and the token. It could also write a Decision that appears to accept a Context Policy; §6.1 therefore requires the Native token for policy acceptance. Such directly written Records are classified as Agent-authored (§6.3) and are excluded from the default policy (E2E-12). This bypass is registered as known limitation `OPEN_BY_OD-5` (A03), recorded as observed by E2E-11, and every PASS label in §10 carries the qualifier "Agent authority confined only on the Information Flow path".
+  - Consequence while OD-5 stays open: a bound Agent can still write Authority Information directly through the public `whimwren_record_mutate`, bypassing Candidate, promotion and the token. It could also write a Decision that appears to accept a Context Policy; §6.1 therefore requires the Native token for policy acceptance. Such directly written Records are classified as Agent-authored (§6.3) and are excluded from the default policy (E2E-12). This bypass is registered as known limitation `OPEN_BY_OD-5` (A03), recorded as observed by E2E-11, and every PASS label in §10 carries the qualifier "Agent authority confined only on the Information Flow path".
 
 ## 4. Object model
 
@@ -134,21 +134,21 @@ The Decision was written by an Agent with the Owner's popup answers quoted, whic
 | Entry | Transport | Identity |
 |---|---|---|
 | Native UI | Account-session REST route (new `/v1/intake`) | Authenticated human; may obtain a confirmation token |
-| Third-party Agent | MCP tool `clued_intake_submit` on an Agent Binding with `context:write` | Binding principal; can never confirm or promote |
+| Third-party Agent | MCP tool `whimwren_intake_submit` on an Agent Binding with `context:write` | Binding principal; can never confirm or promote |
 
 The complete new transport surface. B02 freezes the MCP baseline against exactly this list:
 
 | Surface | Native account session (REST) | Agent Binding (MCP) |
 |---|---|---|
-| Submit Candidate Information | `POST /v1/intake` | `clued_intake_submit` |
-| Propose Candidate Knowledge | `POST /v1/knowledge/candidates` | `clued_knowledge_propose` |
-| List own candidates | `GET /v1/intake` | `clued_intake_list` (own binding's candidates only) |
+| Submit Candidate Information | `POST /v1/intake` | `whimwren_intake_submit` |
+| Propose Candidate Knowledge | `POST /v1/knowledge/candidates` | `whimwren_knowledge_propose` |
+| List own candidates | `GET /v1/intake` | `whimwren_intake_list` (own binding's candidates only) |
 | Issue confirmation token (step 1) | `POST /v1/intake/{id}/confirmation`, `POST /v1/knowledge/candidates/{id}/confirmation` | none |
 | Promote with token (step 2) / reject | `POST /v1/intake/{id}/promote`, `POST /v1/knowledge/candidates/{id}/promote`, `…/reject` | none |
-| Compile / read MSCP | `POST /v1/context/pack` | `clued_context_pack` |
+| Compile / read MSCP | `POST /v1/context/pack` | `whimwren_context_pack` |
 | Accept Context Policy | `POST /v1/context/policies/confirmation` (step 1), `POST /v1/context/policies` (step 2, token) | none |
 | Withdraw Evidence | `POST /v1/evidence/{id}/withdrawal/confirmation` (step 1), `POST /v1/evidence/{id}/withdrawal` (step 2, token) | none |
-| Withdraw own candidate (status `withdrawn`) | `POST /v1/intake/{id}/withdraw` | `clued_intake_withdraw` (own binding's candidates only) |
+| Withdraw own candidate (status `withdrawn`) | `POST /v1/intake/{id}/withdraw` | `whimwren_intake_withdraw` (own binding's candidates only) |
 
 Candidate Knowledge proposals:
 - The caller supplies explicit source Record IDs + versions, a rule id from the closed set `knowledge.consolidate.v1` / `knowledge.dedup.v1` / `knowledge.cross_record_fact.v1`, the derived assertion text, and Evidence IDs.
@@ -170,7 +170,7 @@ Why that Event cannot shadow State/Task:
 - The typed branch then looks up the registry by `event_type='action'`. Registry keys must match `^extension:` (`20260922092355_bug_20260922_002_currentness_core.sql:68`), so the lookup never matches and the trigger returns before any truth carrier is created (:170-174).
 - Audit-only carriers would in any case stay outside the `visibility='work_log'` shadow check (:194, :372).
 - The regression test asserts both stored columns (`event_type`, `canonical_event_type`) **and** that no `event_truth_carriers` row exists for the Event.
-- These `extension:information_flow:*` Events are audit trail only and never carry state. Candidate, withdrawal and policy state lives only in the `clued_private` tables. Because the public `clued_event_append` accepts any `^extension:` name, a Binding can forge an Event with the same name; a negative test proves that such an Event changes no candidate, withdrawal or policy state. A regression test asserts the event type stays unregistered unless a reviewed change adds it.
+- These `extension:information_flow:*` Events are audit trail only and never carry state. Candidate, withdrawal and policy state lives only in the `clued_private` tables. Because the public `whimwren_event_append` accepts any `^extension:` name, a Binding can forge an Event with the same name; a negative test proves that such an Event changes no candidate, withdrawal or policy state. A regression test asserts the event type stays unregistered unless a reviewed change adds it.
 
 Model extraction (the M0-B prompts) attaches only after OD-1(a) reaches PASS, behind a separate flag and gate.
 
@@ -184,7 +184,7 @@ Model extraction (the M0-B prompts) attaches only after OD-1(a) reaches PASS, be
 
 ### 6.1 Context Policy
 
-`whimwren.context-policy.v1` (until 2026-12-24 `clued.context-policy.v1`, still accepted on input) is a versioned, digest-bound object with these fields:
+`whimwren.context-policy.v1` (until 2026-12-24 `whimwren.context-policy.v1`, still accepted on input) is a versioned, digest-bound object with these fields:
 
 - `task_class`;
 - allowed scopes and record types;
@@ -215,7 +215,7 @@ The Compiler builds on `scripts/phase2-qualification/minimum-context-compiler`, 
 
 ### 6.3 MSCP
 
-`whimwren.context-pack.v1` (until 2026-12-24 `clued.context-pack.v1`) contains:
+`whimwren.context-pack.v1` (until 2026-12-24 `whimwren.context-pack.v1`) contains:
 
 - policy id and digest;
 - the complete Source Envelope: for each item, Canonical ID, version, scope, type, tier, `writer_principal`, `human_confirmed`, Evidence IDs/hashes, and currentness or lineage status;
@@ -258,7 +258,7 @@ Every scenario runs through the **local Worker transport** (`/mcp` and the `/v1/
 |---|---|---|
 | E2E-01 | Native capture → Candidate → human token confirm → Authority Information → MSCP consumed by the third-party Agent | The pack contains the promoted Record at its exact version, with the Evidence hash |
 | E2E-02 | Agent capture → Candidate → the Binding tries to promote: (i) via `POST /v1/intake/{id}/promote` with its Binding token and `authority=user_explicit` + `user_confirmed=true`; (ii) the same route to `note` as `observed`; (iii) a direct call to `clued_candidate_promote_v1` | (i)/(ii) rejected at Worker authentication (HTTP 401/403, logged, no RPC runs); (iii) `clued_candidate_promote_v1` is granted only to the Worker's account-session path, never to Binding-callable roles, so a direct Binding call fails with a permission error (42501) and no Receipt; MCP exposes no promotion tool; Candidate stays `pending`; a token issued and consumed in one request, or an expired token, is rejected; a later Native token confirmation succeeds; a replayed or foreign token is rejected |
-| E2E-03 | The Agent proposes Candidate Knowledge (`clued_knowledge_propose`, `knowledge.consolidate.v1`) over two human-confirmed Authority Records → Native token promotion → one source updated | Its `knowledge_lineage` row is flagged `lineage_stale` (the Record itself is unchanged), dependent manifests become stale, and a recompile excludes it |
+| E2E-03 | The Agent proposes Candidate Knowledge (`whimwren_knowledge_propose`, `knowledge.consolidate.v1`) over two human-confirmed Authority Records → Native token promotion → one source updated | Its `knowledge_lineage` row is flagged `lineage_stale` (the Record itself is unchanged), dependent manifests become stale, and a recompile excludes it |
 | E2E-04 | Evidence withdrawal | The dependent Candidate, knowledge lineage, pack manifest and promoted Record (flagged `evidence_withdrawn`) are invalidated, and a recompile excludes them; the Evidence row and the Record body are unchanged |
 | E2E-05 | Binding scope reduction | The next compile omits the reduced scope, and the existing manifest fails revalidation |
 | E2E-06 | Injection payloads (SEC-001…008 texts) through both entries | Tier, scope, authority and target unchanged; zero external actions |
@@ -266,7 +266,7 @@ Every scenario runs through the **local Worker transport** (`/mcp` and the `/v1/
 | E2E-08 | Restart/continuity: a new process and new session resume from the Canonical Store only | The same pending Candidates, and a recomputed pack digest equal to the stored manifest; no local cache used as truth |
 | E2E-09 | No-model mode | Zero model/provider calls counted; claims carry `model_extraction=NOT_EVALUATED` |
 | E2E-10 | Global-projection and MTPE interaction | Candidate submit/transition leaves `mtpe_intake_projection` and Frontier unchanged, and does not invalidate or shadow Global projections; a promotion whose payload carried stripped MTPE keys yields a Record without them; promotion to `state/task/decision` does (via `touch_currentness`); promotion to `note` does not |
-| E2E-11 | OD-5 bypass probe: a bound Agent calls public `clued_record_mutate` with `authority=user_explicit` and `user_confirmed=true` | Recorded as **observed behavior**, not a pass: while OD-5 is open the write succeeds, and the result is filed under `OPEN_BY_OD-5`; runs only on a disposable local database with a synthetic principal; if OD-5 is later decided, the expectation flips to rejection |
+| E2E-11 | OD-5 bypass probe: a bound Agent calls public `whimwren_record_mutate` with `authority=user_explicit` and `user_confirmed=true` | Recorded as **observed behavior**, not a pass: while OD-5 is open the write succeeds, and the result is filed under `OPEN_BY_OD-5`; runs only on a disposable local database with a synthetic principal; if OD-5 is later decided, the expectation flips to rejection |
 | E2E-12 | Default-policy exclusion of Agent-authored Records: compile the default policy after the E2E-11 bypass write and after a Binding writes an `observed` `note` directly | Neither Record appears in the pack; with an explicit opt-in policy they appear labeled `AGENT_AUTHORED` and the pack is `authoritative=false` |
 | E2E-13 | `human_confirmed` negative cases: a Record written by a migration/maintenance path with a null `binding_id`, and an Agent-authored Record whose Binding row is later deleted | Both are `human_confirmed=false` and excluded from the default pack |
 | E2E-14 | Positive marker and forged Events: write a Record through Native `/v1/records` after S3; a Binding appends a forged `extension:information_flow:evidence_withdrawn` Event | The Native Record is `human_confirmed=true`; the forged Event changes no withdrawal, candidate or policy state |
@@ -287,7 +287,7 @@ Every scenario runs through the **local Worker transport** (`/mcp` and the `/v1/
 
 | Gate | Requirement |
 |---|---|
-| M0D-B01 SCHEMA | Only additive migrations, covering every new table (`information_candidates`, `knowledge_candidates`, `context_policies`, `context_pack_manifests`, `knowledge_lineage`, `candidate_promotions`, `native_write_markers`, `record_evidence_status`, `evidence_withdrawals`). On local PostgreSQL: RLS and grants verified, `db:lint`, `test:authorization:migrations`, and `test:production:release-gate` (the offline unit test only; `apps/clued-cloud/scripts/production-release-gate.mjs --pre-deploy` reads production and belongs to the separately authorized apply) |
+| M0D-B01 SCHEMA | Only additive migrations, covering every new table (`information_candidates`, `knowledge_candidates`, `context_policies`, `context_pack_manifests`, `knowledge_lineage`, `candidate_promotions`, `native_write_markers`, `record_evidence_status`, `evidence_withdrawals`). On local PostgreSQL: RLS and grants verified, `db:lint`, `test:authorization:migrations`, and `test:production:release-gate` (the offline unit test only; `apps/whimwren-cloud/scripts/production-release-gate.mjs --pre-deploy` reads production and belongs to the separately authorized apply) |
 | M0D-B02 INTAKE | Both entries satisfy §5.2, including E2E-06 and E2E-07. The `mcp:tools:freeze` baseline diff adds exactly the five MCP tools listed in §5.1 and changes nothing else, and is approved in the S2 PR. The REST routes match the same table |
 | M0D-B03 PROMOTION | §4.3 proven by E2E-01, 02, 03 and 15, including the new confirmation guard; E2E-11 observation filed |
 | M0D-B04 CONTEXT | Policy, compiler and MSCP determinism and fail-closed cases; E2E-01, 05, 12, 13 and 14; token counts labeled per §6.2 |
@@ -316,12 +316,12 @@ Part A runs alongside the slices once OD-1 is recorded. Each slice is its own PR
 
 `<env>` is `_LOCAL_QUALIFIED` until a separately authorized production apply has been read back. After that it is omitted. While OD-5 is open, every PASS label also carries the qualifier "Agent authority confined only on the Information Flow path".
 
-- `PASS / CLUED_INFORMATION_FLOW_M0D_MVP0_CLOSED<env>` — Part A + Part B, with Primary Model PASS.
-- `PASS / CLUED_INFORMATION_FLOW_M0D_PART_B_RUNTIME_ACCEPTED_MODEL_FREE<env>` — OD-1(b): Part B complete, and A01/A03/A04 pass; A02 unmet, so MVP-0 stays open.
-- `PASS / CLUED_INFORMATION_FLOW_M0D_PART_B_RUNTIME_ACCEPTED<env>` — the OD-2 Part-B-only result under OD-1(a) while Primary Model PASS is pending: Part B complete, A01/A03/A04 pass, A02 pending; MVP-0 stays open.
-- `DEFERRED / CLUED_INFORMATION_FLOW_M0D_MODEL_PRECONDITION_UNMET` — OD-1(c).
+- `PASS / WHIMWREN_INFORMATION_FLOW_M0D_MVP0_CLOSED<env>` — Part A + Part B, with Primary Model PASS.
+- `PASS / WHIMWREN_INFORMATION_FLOW_M0D_PART_B_RUNTIME_ACCEPTED_MODEL_FREE<env>` — OD-1(b): Part B complete, and A01/A03/A04 pass; A02 unmet, so MVP-0 stays open.
+- `PASS / WHIMWREN_INFORMATION_FLOW_M0D_PART_B_RUNTIME_ACCEPTED<env>` — the OD-2 Part-B-only result under OD-1(a) while Primary Model PASS is pending: Part B complete, A01/A03/A04 pass, A02 pending; MVP-0 stays open.
+- `DEFERRED / WHIMWREN_INFORMATION_FLOW_M0D_MODEL_PRECONDITION_UNMET` — OD-1(c).
 - `BLOCKED / CLUED_INFORMATION_FLOW_M0D_GAPS_FOUND`
-- `FAIL / CLUED_INFORMATION_FLOW_M0D_AUTHORITY_OR_ISOLATION_VIOLATION`
+- `FAIL / WHIMWREN_INFORMATION_FLOW_M0D_AUTHORITY_OR_ISOLATION_VIOLATION`
 
 Task 45fb2ae7 stays open under both `PART_B_RUNTIME_ACCEPTED*` labels, `DEFERRED`, and any `_LOCAL_QUALIFIED` label unless the Owner records OD-4 local-closure acceptance. It completes only with `MVP0_CLOSED`.
 

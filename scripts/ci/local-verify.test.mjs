@@ -15,11 +15,12 @@ import { acquireLock, bundleFor, cacheHome, changedFiles, chooseSuites, compareC
   killCommand, linkDependencies, linuxScript, loadSelector, mainResultsFile, mergedCandidate, newestMain, npmCommand, parseArgs, present,
   readCached, readResults, realpathLoose, refUpdates, residentBusy, RESIDENT_STATUS, runCommands, runsLinux, selectAffected, snapshot, startLinux, systemDriveNotes, testEnvironment, testsRun,
   toWslPath, verifySuites, watchdogLevels, windowsPathOf, withFailureReport, worktree, worktreePath, writeCached, YIELD_TIMEOUT_MS, yieldToResident } from './local-verify.mjs';
+import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 
 // A repository in a temporary directory, isolated from the user's git configuration.
 function repository(t, name = 'repo') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `local-verify-${name}-`));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   // an empty file (git on Windows does not accept os.devNull here)
   const config = `${dir}.gitconfig`;
   fs.writeFileSync(config, '');
@@ -140,7 +141,7 @@ test('yielding: waits while the resident runs, says why, keeps the run alive, go
 
 test('each suite first yields to the resident, from one wait for the whole run; --no-yield (null) never asks', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-yield-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const args = { root: home, home, selector: { readQuarantine: async () => ({ entries: [] }) }, main: 'b'.repeat(40), dir: path.join(home, 'missing'), suites: ['one', 'two', 'three'],
     logs: home, freshBase: false, run: { run: { pid: process.pid }, touch: () => {} }, platform: 'windows', temp: home };
   const asked = [];
@@ -160,7 +161,7 @@ test('local verification reports a failing candidate addition without running th
     'retrigger-counter': [{ cwd: '.', argv: ['node', '-e', 'process.exit(23)'] }]
   };` });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-addition-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   // In-process, as on Linux and in Actions: this test takes no machine-wide suite slot.
   const saved = process.env.GITHUB_ACTIONS;
   process.env.GITHUB_ACTIONS = 'true';
@@ -184,7 +185,7 @@ test('local verification runs a test file added to a trusted command list alone'
     'retrigger-counter': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/added.test.mjs', 'scripts/ci/retrigger-counter.test.mjs'] }]
   };` });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-added-file-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const saved = process.env.GITHUB_ACTIONS;
   process.env.GITHUB_ACTIONS = 'true';
   t.after(() => { if (saved === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = saved; });
@@ -253,7 +254,7 @@ test('paths, keys and the environment the commands get', () => {
 // caller's whole environment, and ran the commands with whatever env it was given.
 test("runCommands lists unit tests and runs every command with the test environment, never the caller's", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-env-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.writeFileSync(path.join(root, 'scripts', 'select-tests.mjs'), `import { writeFileSync } from 'node:fs';
 writeFileSync('listing-env.json', JSON.stringify({ pat: process.env.GITHUB_PAT_TOKEN ?? null, gh: process.env.GH_TOKEN ?? null,
@@ -289,7 +290,7 @@ test('the environment version is the hash of the whole test-env.mjs, and changes
   const source = fs.readFileSync(path.join(here, 'test-env.mjs'));
   assert.equal(selection.TEST_ENV_VERSION, createHash('sha256').update(source).digest('hex'));
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'test-env-version-'));
-  t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(copy));
   fs.writeFileSync(path.join(copy, 'test-env.mjs'), Buffer.concat([source, Buffer.from('\n// an edit\n')]));
   const edited = spawnSync(process.execPath, ['--input-type=module', '-e',
     `const { TEST_ENV_VERSION } = await import(${JSON.stringify(pathToFileURL(path.join(copy, 'test-env.mjs')).href)}); console.log(TEST_ENV_VERSION);`],
@@ -310,7 +311,7 @@ test('the Linux side gets local-verify with every module it imports, and that co
   };
   visit('local-verify.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-tool-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const { copyTool } = await import('./local-verify.mjs');
   assert.equal(typeof copyTool, 'function');
   copyTool(dir);
@@ -403,7 +404,7 @@ test('a suite is its worst command, every command compared', () => {
 
 test('runCommands starts every command, also after a failure, with the report, a signal as 128 and a start failure as null', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-run-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   // the test files the commands list are in the checkout: a listed file it lacks is refused before any command (task f44b11aa)
   for (const file of ['a.test.mjs', 'b.test.mjs']) fs.writeFileSync(path.join(root, file), '');
   const selector = { ...selection, reporterUrl: 'file:///r.mjs', SUITE_COMMANDS: { s: [
@@ -555,9 +556,9 @@ test("bundles hand the Linux clone the objects it lacks, its origin/* and tags a
   assert.match(source.git('bundle', 'list-heads', bundle), /refs\/local-verify\/r6\/candidate/);
 });
 
-test('the dependency link: made, kept, replaced when stale or broken, never over a real directory', (t) => {
+test('the dependency link: made, kept, replaced when stale or broken, never over a real directory', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-link-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const a = path.join(dir, 'a'), b = path.join(dir, 'b'), link = path.join(dir, 'node_modules');
   for (const target of [a, b]) fs.mkdirSync(target);
   fs.writeFileSync(path.join(a, 'mark'), 'a');
@@ -567,7 +568,7 @@ test('the dependency link: made, kept, replaced when stale or broken, never over
   linkDependencies(link, b);
   assert.equal(fs.realpathSync(link), fs.realpathSync(b), 'a stale link is replaced');
   assert.equal(fs.readFileSync(path.join(a, 'mark'), 'utf8'), 'a', "the old target's files stay");
-  fs.rmSync(b, { recursive: true });
+  await deleteInTest(b);
   linkDependencies(link, a);
   assert.equal(fs.realpathSync(link), fs.realpathSync(a), 'a broken link is replaced');
   fs.unlinkSync(link);
@@ -598,7 +599,7 @@ test('the local selector uses the timing table from its base commit', async (t) 
   assert.equal(fs.readFileSync(selector.SHARD_SECONDS_PATH, 'utf8'), '{"tests/heavy.test.mjs":30}');
 });
 
-test('runCommands starts each command as runSuite would: same cwd, command line and known-failure reporter', () => {
+test('runCommands starts each command as runSuite would: same cwd, command line and known-failure reporter', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const main = 'b'.repeat(40);
   // runSuite's reporter, so both sides name the same file
@@ -632,13 +633,13 @@ test('runCommands starts each command as runSuite would: same cwd, command line 
       });
     }
   } finally {
-    fs.rmSync(scratch, { recursive: true, force: true });
+    await removeTestDirectory(scratch);
   }
 });
 
 test('the run lock: taken, waited for while its run is alive, taken over when stale, released only by its own run', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-lock-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const file = path.join(home, 'run.lock');
   const T = Date.parse("2026-11-01T00:00:00Z"), quiet = { log: () => {}, now: () => T };
   const release = acquireLock(home, { ...quiet, pid: 11 });
@@ -697,7 +698,7 @@ test('main: the newest copy; main results kept per main, platform, suite, versio
   assert.equal(newestMain(dir, ['refs/x/missing', 'refs/x/a']), a);
   assert.throws(() => newestMain(dir, ['refs/x/missing']), /no copy of main here/);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-cache-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const at = { main: a, id: 'clued-cloud', platform: 'linux', node: 'v24.19.0', python: 'Python 3.12.3', dependencies: 'd' };
   const file = mainResultsFile(home, at);
   for (const changed of [{ main: b }, { id: 'components' }, { platform: 'win32' }, { node: 'v24.21.0' }, { python: 'Python 3.13.0' }, { dependencies: null },
@@ -721,7 +722,7 @@ test('worktrees: one per commit and repository, cleaned on reuse, made again whe
   const other = repository(t, 'other');
   const first = commit({ '.gitignore': 'out/\n', 'a.txt': '1\n' });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-worktrees-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const wt = worktree(dir, first, home);
   assert.equal(wt, worktreePath(dir, first, home));
   assert.notEqual(worktreePath(other.dir, first, home), wt, 'another clone has worktrees of its own');
@@ -738,7 +739,7 @@ test('worktrees: one per commit and repository, cleaned on reuse, made again whe
 
 test('a Linux run that cannot start is one row that could not compare; it never stops the Windows run', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-linux-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(home));
   const rows = await startLinux({ root: home, home, candidate: 'a'.repeat(40), main: 'b'.repeat(40), suites: ['x'], logs: home,
     distribution: 'NoSuchDistribution-local-verify-test' });
   assert.equal(rows.length, 1);
@@ -762,7 +763,7 @@ test('the cache is on the data drive, not under the home directory on the system
   assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: path.resolve('/dev-root'), WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/own') }, '/home/me'), path.resolve('/own'), 'the cache variable is the more specific one');
   // a link in the way is resolved: Node resolves it in a script's own path, so a path through it would never match
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-link-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const real = path.join(dir, 'real');
   fs.mkdirSync(real);
   fs.symlinkSync(real, path.join(dir, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -801,7 +802,7 @@ test('before a machine moves them, the old variables, the old \\clued-dev and th
     path.resolve('/home/me', '.cache', 'clued-local-verify'), 'under the home directory too');
   // and on a real directory tree, through the default existence check
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-old-names-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   fs.mkdirSync(path.join(dir, 'cache', 'clued-local-verify'), { recursive: true });
   assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: dir }, '/h'), path.join(dir, 'cache', 'clued-local-verify'));
   fs.mkdirSync(path.join(dir, 'cache', 'whimwren-local-verify'));
@@ -871,7 +872,7 @@ test('a command that runs Node tests and runs none is a failure, never a pass', 
   assert.match(compareCommand(command(1, report(), { tests: 0, known: 'k' }), command(1, report(), { known: 'k' }), { selector: selection, known: [] }).detail ?? '', /^(?!ran no tests)/, 'a crash is not reported as a silent run');
   // as started: exit 0 and no report, whether or not the command has known failures
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-none-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   // the test files the commands list are in the checkout: a listed file it lacks is refused before any command (task f44b11aa)
   for (const file of ['a.test.mjs', 'b.test.mjs']) fs.writeFileSync(path.join(root, file), '');
   const selector = { ...selection, reporterUrl: 'file:///r.mjs', SUITE_COMMANDS: { s: [
@@ -1020,7 +1021,7 @@ test('--affected: the branch against main, as the pull request lists it, picks t
 // is prepared, i.e. no network and no second cache to fill.
 test('the dependency store of ci-deps.mjs serves the install of local-verify: offline from it, never prepared', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-deps-library-'));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(base));
   const library = path.join(base, 'library');
   const home = path.join(base, 'home');
   const dir = path.join(base, 'tree');

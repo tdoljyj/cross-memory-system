@@ -12,6 +12,7 @@ import { controllerPrincipal } from '../src/resident-v2/entry-runtime.mjs';
 import { assertProtectedPaths, readProtected } from '../runtime/protected-files.mjs';
 import { fixtureRecord } from './resident-v2-fixtures.mjs';
 import { nodeIdentityOf, nodeIdentitySha256 } from '../../../independent-ci-resident-v1/src/node-identity.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const pin = token => digest('clued.independent-ci.ci-binding-pin/1\0' + token);
 const oldToken = 'clued_bnd_fixture_previous';
@@ -30,7 +31,7 @@ const connection = { contract: 'whimwren.independent-ci.ci-connection/1',
 
 async function disk(t, connectionText, token) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ci-connection-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const secrets = path.join(root, 'secrets');
   await fs.mkdir(secrets);
   const keyFile = path.join(root, 'fixture.pem');

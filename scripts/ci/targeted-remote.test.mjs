@@ -11,6 +11,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { crc32, deflateRawSync } from 'node:zlib';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WORKFLOWS = path.join(ROOT, '.github', 'workflows');
@@ -197,7 +198,7 @@ test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boardi
 
 test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 WHIMWREN_CI_TARGETED_REMOTE（旧名 CLUED_ 兜底）是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'targeted-actions-'));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(temp));
   const env = { ...process.env, GITHUB_ACTIONS: 'true', RUNNER_TEMP: temp };
   for (const name of ['NODE_TEST_CONTEXT', 'WHIMWREN_CI_TARGETED_REMOTE', 'CLUED_CI_TARGETED_REMOTE', 'WHIMWREN_CI_HOST_LACKS',
     'CLUED_CI_HOST_LACKS', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT', 'GH_TOKEN']) delete env[name];
@@ -228,7 +229,7 @@ function git(cwd, ...args) {
 
 function repository(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'targeted-snapshot-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'user.name', 'test');
   git(dir, 'config', 'user.email', 'test@example.invalid');
@@ -321,7 +322,7 @@ const cachedExe = (home) => path.join(home, '.cache', 'clued-tools', 'gitleaks-t
 const noNetwork = async () => { throw new Error('测试里不该访问网络'); };
 function tempDir(t, prefix) {
   const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   return dir;
 }
 // 最小的 zip（deflate，非 zip64）：本地头＋数据，中央目录，结尾记录。
@@ -636,7 +637,7 @@ function fakeGitHub({ visibility = 'public', workflow = { status: 0, stdout: 'ac
 
 function namedFile(t, text = "test('x', () => {});\n") {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'targeted-named-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   writeFileSync(path.join(dir, 'x.test.mjs'), text);
   return dir;
 }
@@ -724,7 +725,7 @@ test('①对接点：queueSuite 被挡时调用 options.onBlocked，原因就是
   if (process.platform !== 'win32') return;
   const { withLocalSuiteSlot, LOCAL_INTERRUPTED_EXIT } = await import('./local-suite-slots.mjs');
   const directory = mkdtempSync(path.join(os.tmpdir(), 'targeted-blocked-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(directory));
   const stop = new AbortController();
   const blocked = [];
   let started = false;

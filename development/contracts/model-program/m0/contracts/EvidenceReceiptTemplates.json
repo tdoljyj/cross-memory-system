@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-evidence-receipt-templates/1",
+  "schema_version": "whimwren.model-evidence-receipt-templates/1",
   "templates": {
     "M0ValidationEvidence": [
       "candidate_commit",

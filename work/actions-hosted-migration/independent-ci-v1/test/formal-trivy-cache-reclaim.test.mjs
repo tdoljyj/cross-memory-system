@@ -7,11 +7,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { reclaimCache } from '../worker/formal-trivy-v3/cache.mjs';
+import { deleteInTest, removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const hex = c => c.repeat(64);
 async function cacheRoot(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'trivy-reclaim-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   for (const sub of ['staging', 'generations']) await fs.mkdir(path.join(root, sub));
   const make = async (sub, name) => { await fs.mkdir(path.join(root, sub, name, 'db'), { recursive: true }); await fs.writeFile(path.join(root, sub, name, 'db', 'trivy.db'), 'x'); };
   return { root, make, list: async sub => (await fs.readdir(path.join(root, sub))).sort() };
@@ -43,7 +44,7 @@ test('the first promotion (no previous pointer) keeps only the current generatio
 test('links are removed as links, never followed; a failed removal is reported and does not stop the others', async t => {
   const c = await cacheRoot(t);
   const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'trivy-outside-'));
-  t.after(() => fs.rm(outside, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(outside));
   await fs.writeFile(path.join(outside, 'keep.txt'), 'outside');
   await c.make('staging', `db-${hex('1')}`);
   await fs.symlink(outside, path.join(c.root, 'staging', `db-${hex('1')}`, 'escape'), 'junction');
@@ -56,7 +57,7 @@ test('links are removed as links, never followed; a failed removal is reported a
   await c.make('staging', `db-${hex('5')}`); await c.make('generations', `gen-db-${hex('4')}`);
   const failing = await reclaimCache({ root: c.root, kind: 'db', currentDirectory: path.join(c.root, 'generations', `gen-db-${hex('3')}`),
     previousDirectory: path.join(c.root, 'generations', `gen-db-${hex('2')}`),
-    removeTree: async dir => { if (dir.includes('gen-db-')) throw Object.assign(new Error('x'), { code: 'EACCES' }); await fs.rm(dir, { recursive: true }); } });
+    removeTree: async dir => { if (dir.includes('gen-db-')) throw Object.assign(new Error('x'), { code: 'EACCES' }); await deleteInTest(dir); } });
   assert.equal(failing.ok, false);
   assert.deepEqual(failing.failed, [{ name: `gen-db-${hex('4')}`, code: 'EACCES' }]);
   assert.deepEqual(failing.removed.staging, [`db-${hex('5')}`]);

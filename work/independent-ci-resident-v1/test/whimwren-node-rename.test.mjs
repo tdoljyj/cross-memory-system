@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const WORK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = path.resolve(WORK, "..", "..");
@@ -143,7 +144,7 @@ const ALLOWED_OLD = [/^CluedIndependentCI$/, /^CluedResident-Linux$/, /^CluedCI-
 // root switch's batch), so its two old-name literals are held back here, named one by one.
 const FROZEN_UNCHANGED_OLD = { "upgrader/src/machine.mjs": ["CluedCompanionJobHost.exe", "CluedCIUpgrader"] };
 
-const tmpdir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tmpdir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => removeTestDirectory(d)); return d; };
 const runPs = (file, env = {}) => spawnSync(POWERSHELL, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file], { encoding: "utf8", windowsHide: true, env: { ...process.env, ...env } });
 const norm = (s) => s.replace(/\r/g, "").replace(/\s+/g, " ").trim();
 function bracedBlock(text, at) {
