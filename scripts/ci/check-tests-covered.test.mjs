@@ -358,7 +358,7 @@ test('{ci-script-tests}: the tests directly in the script directories, less what
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
   }
-  assert.deepEqual(CI_SCRIPT_TEST_DIRS, ['scripts', 'scripts/ci', 'scripts/ci/self-hosted', 'scripts/runner']);
+  assert.deepEqual(CI_SCRIPT_TEST_DIRS, ['scripts', 'scripts/ci', 'scripts/ci/runner-jit', 'scripts/ci/self-hosted', 'scripts/runner']);
   assert.deepEqual(ciScriptTests(root, path.join(root, 'app'), ['tests/u.test.mjs']),
     ['../scripts/ci/a.test.mjs', '../scripts/ci/self-hosted/b.test.mjs', '../scripts/d.test.mjs', '../scripts/runner/c.test.mjs']);
   // Imports are read as the application's own test classification reads them.

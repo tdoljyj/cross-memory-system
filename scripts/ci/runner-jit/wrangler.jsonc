@@ -1,0 +1,11 @@
+// The runner JIT issuer (README.md). Deployed only by the runner-jit job of
+// .github/workflows/clued-cloud-production-release.yml, to its own Cloudflare account.
+// Secrets (set by the Owner in the Cloudflare dashboard, never in this file):
+//   GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY  the App installed on this repository only, Administration: read and write.
+{
+  "name": "clued-ci-runner-jit",
+  "main": "worker.ts",
+  "compatibility_date": "2026-08-23",
+  "workers_dev": true,
+  "preview_urls": false
+}

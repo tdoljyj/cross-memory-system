@@ -5,7 +5,10 @@
     "version": "2.337.0",
     "windows_x64_sha256": "1150692afa94e71f872017e254ea55b6eece1eece3fe7e3a6d4c93d0a1b85cfc",
     "linux_x64_sha256": "70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613",
-    "auto_update_after_registration": true
+    "auto_update_after_registration": false
+  },
+  "runner_jit": {
+    "retired_names": []
   },
   "runner_profiles": {
     "windows-general-v1": {
@@ -91,10 +94,12 @@
       "site": "company",
       "state": "active",
       "capacity_profile": "workstation-v1",
+      "identity_fingerprint": "",
       "governance": {"drives": ["C", "D"], "resident_distro": "CluedResident-Linux", "worktrees": ["C:\\w\\tmp", "D:\\w\\tmp"], "overrides": {}},
       "windows_runner": {
         "profile": "windows-general-v1",
         "name": "clued-ci-company-win-01",
+        "jit_enabled": false,
         "root": "C:\\clued-ci\\runner-company-win-01",
         "service_name": "actions.runner.tdoljyj-cross-memory-system.clued-ci-company-win-01",
         "capabilities": [
@@ -105,6 +110,7 @@
       "linux_runner": {
         "profile": "linux-docker-wsl2-v1",
         "name": "clued-ci-company-linux-01",
+        "jit_enabled": false,
         "route_label": "runner-company-linux-01",
         "distro": "CluedCI-Linux",
         "user": "runner",
@@ -120,6 +126,7 @@
         {
           "profile": "linux-docker-wsl2-v1",
           "name": "clued-ci-company-linux-02",
+          "jit_enabled": false,
           "state": "active",
           "route_label": "runner-company-linux-02",
           "distro": "CluedCI-Linux",
@@ -134,6 +141,7 @@
         {
           "profile": "linux-docker-wsl2-v1",
           "name": "clued-ci-company-linux-03",
+          "jit_enabled": false,
           "state": "active",
           "route_label": "runner-company-linux-03",
           "distro": "CluedCI-Linux",
@@ -148,6 +156,7 @@
         {
           "profile": "linux-docker-wsl2-v1",
           "name": "clued-ci-company-linux-04",
+          "jit_enabled": false,
           "state": "active",
           "route_label": "runner-company-linux-04",
           "distro": "CluedCI-Linux",
@@ -167,10 +176,12 @@
       "site": "home",
       "state": "active",
       "capacity_profile": "compact-v1",
+      "identity_fingerprint": "",
       "governance": {"drives": ["C", "D"], "resident_distro": "Ubuntu-24.04", "worktrees": [], "overrides": {}},
       "windows_runner": {
         "profile": "windows-general-v1",
         "name": "clued-ci-home-win-01",
+        "jit_enabled": false,
         "root": "C:\\clued-ci\\runner-home-win-01",
         "service_name": "actions.runner.tdoljyj-cross-memory-system.clued-ci-home-win-01",
         "capabilities": [

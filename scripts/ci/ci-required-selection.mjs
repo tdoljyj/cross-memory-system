@@ -785,7 +785,7 @@ export function expandArgv(argv, { cwd, root, base, report, listUnit = () => uni
 // admission self-tests, which run in their own suite whenever their code changes, keep their own known failures and
 // print GitHub annotations; with both, the tests they import. Other suite-listed tests, such as the selection test,
 // check the whole repository but run only when a few files change: they stay.
-export const CI_SCRIPT_TEST_DIRS = ['scripts', 'scripts/ci', 'scripts/ci/self-hosted', 'scripts/runner'];
+export const CI_SCRIPT_TEST_DIRS = ['scripts', 'scripts/ci', 'scripts/ci/runner-jit', 'scripts/ci/self-hosted', 'scripts/runner'];
 // The module specifiers a file names, read as apps/clued-cloud/scripts/select-tests.mjs reads them (its SPECIFIER_PATTERNS;
 // check-tests-covered.test.mjs holds the two equal). Kept here because this file is loaded alone (local-verify copies it).
 export const IMPORT_PATTERNS = [
