@@ -4,7 +4,7 @@ import test from "node:test";
 import { loadContinuityWorker as loadWorker } from "./worker-continuity-loader.mjs";
 import {
   formatCanonicalRecordReference,
-  presentCluedRecord,
+  presentWhimwrenRecord,
 } from "../app/record-presentation.ts";
 
 const baseEnv = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } };
@@ -71,14 +71,14 @@ const semanticContract = {
 
 test("keeps project views v2 off by default in API and MCP discovery", async () => {
   const worker = await loadWorker();
-  const config = await worker.fetch(new Request("https://clued.test/v1/records/config"), baseEnv, ctx);
+  const config = await worker.fetch(new Request("https://whimwren.test/v1/records/config"), baseEnv, ctx);
   assert.equal(config.status, 200);
   assert.deepEqual(await config.json(), { enabled: false, semantic_contract: semanticContract });
 
-  const records = await worker.fetch(new Request("https://clued.test/v1/records"), baseEnv, ctx);
+  const records = await worker.fetch(new Request("https://whimwren.test/v1/records"), baseEnv, ctx);
   assert.equal(records.status, 404);
 
-  const tools = await worker.fetch(new Request("https://clued.test/mcp", {
+  const tools = await worker.fetch(new Request("https://whimwren.test/mcp", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
@@ -105,12 +105,12 @@ test("one fixture preserves canonical id and conclusion across REST, MCP, UI and
   try {
     const env = { ...baseEnv, PROJECT_VIEWS_V2: "true" };
     const rest = await worker.fetch(new Request(
-      "https://clued.test/v1/records?level=global&record_type=state&limit=10",
+      "https://whimwren.test/v1/records?level=global&record_type=state&limit=10",
       { headers: { authorization: "Bearer account-jwt" } },
     ), env, ctx);
     const restResult = await rest.json();
 
-    const mcp = await worker.fetch(new Request("https://clued.test/mcp", {
+    const mcp = await worker.fetch(new Request("https://whimwren.test/mcp", {
       method: "POST",
       headers: {
         authorization: `Bearer whimwren_bnd_${"x".repeat(43)}`,
@@ -132,7 +132,7 @@ test("one fixture preserves canonical id and conclusion across REST, MCP, UI and
     const mcpRecord = mcpResult.result.structuredContent.records[0];
     assert.deepEqual(restRecord, recordFixture);
     assert.deepEqual(mcpRecord, recordFixture);
-    assert.deepEqual(presentCluedRecord(restRecord, "State"), {
+    assert.deepEqual(presentWhimwrenRecord(restRecord, "State"), {
       id: recordId,
       title: "Current priority",
       conclusion: "Complete the G6 cross-entry evidence.",
@@ -168,7 +168,7 @@ test("Global and Project reads share the authenticated record list RPC", async (
   };
   try {
     const response = await worker.fetch(new Request(
-      `https://clued.test/v1/records?level=project&project_id=${projectId}&record_type=task&limit=25`,
+      `https://whimwren.test/v1/records?level=project&project_id=${projectId}&record_type=task&limit=25`,
       { headers: { authorization: "Bearer account-jwt" } },
     ), { ...baseEnv, PROJECT_VIEWS_V2: "true" }, ctx);
     assert.equal(response.status, 200);
@@ -191,7 +191,7 @@ test("known database not-found errors remain client-safe 404 responses", async (
   };
   try {
     const response = await worker.fetch(new Request(
-      `https://clued.test/v1/records?level=project&project_id=${projectId}&record_type=task&limit=25`,
+      `https://whimwren.test/v1/records?level=project&project_id=${projectId}&record_type=task&limit=25`,
       { headers: { authorization: "Bearer account-jwt" } },
     ), { ...baseEnv, PROJECT_VIEWS_V2: "true" }, ctx);
     assert.equal(response.status, 404);
@@ -235,14 +235,14 @@ test("REST and MCP writes delegate to the same canonical database core wrappers"
     confidence_reason: "Explicit test input",
   };
   try {
-    const rest = await worker.fetch(new Request("https://clued.test/v1/records", {
+    const rest = await worker.fetch(new Request("https://whimwren.test/v1/records", {
       method: "POST",
       headers: { authorization: "Bearer account-jwt", "content-type": "application/json" },
       body: JSON.stringify(input),
     }), { ...baseEnv, PROJECT_VIEWS_V2: "true" }, ctx);
     assert.equal(rest.status, 200);
 
-    const mcp = await worker.fetch(new Request("https://clued.test/mcp", {
+    const mcp = await worker.fetch(new Request("https://whimwren.test/mcp", {
       method: "POST",
       headers: { authorization: `Bearer whimwren_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: {
@@ -263,7 +263,7 @@ test("account UI exposes two levels and five query tabs only behind the v2 confi
   assert.match(source, /type RecordView = "state" \| "task" \| "decision" \| "archive" \| "log"/);
   assert.match(source, /\["global", "project"\]/);
   assert.match(source, /fetch\("\/v1\/records"/);
-  assert.match(source, /presentCluedRecord\(record, recordViewLabels\[recordView\]\)/);
+  assert.match(source, /presentWhimwrenRecord\(record, recordViewLabels\[recordView\]\)/);
   assert.match(source, /canonicalIdLabel/);
   assert.match(source, /t\.canonicalIdLabel}: \{item\.id\}/);
   assert.match(source, /item\.conclusion/);

@@ -101,7 +101,7 @@ export function verifyReleaseState({ baseline, sourceSql, history, changedPaths,
   return errors;
 }
 
-const snapshotQuery = 'select clued_watchdog.projection_watchdog_snapshot() as snapshot';
+const snapshotQuery = 'select whimwren_watchdog.projection_watchdog_snapshot() as snapshot';
 const backlogLimitMs = 5 * 60_000;
 const pollMs = 10_000;
 const waitLimitMs = 3 * 60_000;
@@ -201,7 +201,7 @@ async function main() {
   }
   const baseline = JSON.parse(await readFile(join(scriptDirectory,
     'production-release-baseline.json'), 'utf8'));
-  if (baseline.contract !== 'clued.production-release-baseline.v1') {
+  if (baseline.contract !== 'whimwren.production-release-baseline.v1') {
     throw new Error('release_baseline_contract_invalid');
   }
   const sourceSql = await readFile(join(migrationsDirectory, baseline.source_migration), 'utf8');

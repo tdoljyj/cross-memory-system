@@ -23,7 +23,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('work claims acceptance: races, revoked Bindings, verify repeatability, expiry, restore',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-acceptance-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-acceptance-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

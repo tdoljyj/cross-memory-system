@@ -1,4 +1,4 @@
-/** Clued Storage binary upload staging (StorageNormalUse.v0.1 §6.2, §7.2, MAJOR-2, m-e, m-l, N-T10, N-T13).
+/** Whimwren Storage binary upload staging (StorageNormalUse.v0.1 §6.2, §7.2, MAJOR-2, m-e, m-l, N-T10, N-T13).
  *
  * - `whimwren_storage_upload_begin` (MCP, create_file level) reserves the upload budget and returns a
  *   single-use, 10-minute signed PUT URL plus its token. The token is HMAC-SHA256 under its own key
@@ -23,7 +23,7 @@
  *   is bounded by the object's window count, not by its entry count; execution first runs a
  *   full decrypt + sha256 pass, then streams the decrypted chunks to the provider, withholding
  *   the final window until the running digest matches again.
- * - The database row (public.clued_storage_staging_v1) owns every state change; this module
+ * - The database row (public.whimwren_storage_staging_v1) owns every state change; this module
  *   holds no durable state. Missing R2 binding or keys fail closed.
  */
 import { createHash } from "node:crypto";

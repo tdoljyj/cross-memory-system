@@ -20,7 +20,7 @@ const hash = () => crypto.randomBytes(32).toString("hex");
 
 
 test("decision supersede rejects a replacement without record_schema_version", { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-supersede-schema-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-supersede-schema-"));
   const server = newCluster({
     databaseDir: directory,
     user: "postgres",

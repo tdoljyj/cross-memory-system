@@ -36,7 +36,7 @@ async function migrate(client, text) {
 }
 
 test('CI trace retention: the four rules clear what is due and leave the rest', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-retention-ci-trace-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-retention-ci-trace-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uuid(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });

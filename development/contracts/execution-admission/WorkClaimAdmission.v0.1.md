@@ -9,7 +9,7 @@
 ### 当前状态（2026-10-02，对照 main `f844d6a`）
 
 - **已上线**：
-  - `work_claims_v1` 与 transport、admission hardening、会话上限迁移已应用 clued-prod。
+  - `work_claims_v1` 与 transport、admission hardening、会话上限迁移已应用 whimwren-prod。
   - Worker 五个认领工具与 resume 的 `active_work_claims` 已发布。
   - `whimwren-work-admission` 是 `main` 的必需检查，`CLUED_WORK_ADMISSION_ENFORCE=true`（Merge Admission 第 6 步，2026-10-09 起不再读取该变量，始终强制）。
   - 六个自托管重任务 workflow 有 `admission-gate`，三个重任务的手动触发须经准入。
@@ -63,7 +63,7 @@
     - 仍靠自觉或未覆盖：每小时的复核跳过草稿 PR；runner 检查装上之前，重跑与手动触发只受 gate 约束（「只重跑失败的 job」不经过 gate）。
   - 复审 4（2026-10-04，Task `869d2db7`，对照 main `73895d93`）：fresh-context 只读评审，HOLD_FAIL。此前各轮的 CI 花费问题（含复审 3 的 N-R1 至 N-R7）在代码里都已修好；合并这一关成立（ruleset 要求 App 5164952 的 check，无豁免名单）。
     - 新发现：
-      - M1（MAJOR，复审 2 A 的回归）：`/oauth/connections` 撤销旧 Binding（`clued_headless_binding_revoke_v1`，迁移 `20261004170000`，生产已执行）会把它持有的角色一起结束；该角色没有有效持有者后，角色检查回到「从没标过」，谁都能做。
+      - M1（MAJOR，复审 2 A 的回归）：`/oauth/connections` 撤销旧 Binding（`whimwren_headless_binding_revoke_v1`，迁移 `20261004170000`，生产已执行）会把它持有的角色一起结束；该角色没有有效持有者后，角色检查回到「从没标过」，谁都能做。
       - M2（MAJOR）：重跑发布门口上线之前的发布运行，用的是当时没有授权步骤的 workflow，又能读到仓库级的 `WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN` 与 `WHIMWREN_ATTESTATION_DATABASE_URL`，可以不经 Owner 授权把生产回滚到旧提交。
       - m1–m6（MINOR）：App check 不带 PR 身份，同 head 的另一个 PR 可借用；check 早于重任务运行创建时，合法运行被拒；守卫没管不加闸自托管 job 的 `strategy`；两个有闸 workflow 的自托管 job 没有超时；几处文档；dispatch 与 reverify 检出运行自己的提交。
     - 修复：
@@ -111,7 +111,7 @@
     - 新发现：
       - MAJOR-1：保护路径漏了准入 job 自己执行的测试文件。它们在持有准入 token 与 App 私钥的步骤之前、在同一工作区运行；合并一个改测试文件的 PR 后，之后每次准入都能改写准入脚本、拿走私钥、伪造 check。
       - MAJOR-2：environment / secret 的识别是逐行文本匹配，YAML 转义键（`"environmen\x74"`）、`?` 显式键、别名作键、块标量里的 `${{ secrets.X }}`、`Secrets.X`、外部可复用 workflow 都能躲过；新 workflow 带 `workflow_dispatch` 被算作「只 PR」。
-      - MINOR：加闸 workflow 的超时与 matrix 不受限，新加闸 workflow 带 dispatch 可在 main 上无认领触发（1）；Owner 批准后编辑 PR 重新准入时，该 head 的加闸重任务一直被跳过而看似通过，合同未写 Owner 复核（2）；门口接受 `repo:o/n/**` 授权，请求不说明是哪个 PR、什么改动（3）；README 把加固的常驻 runner 当硬保证，job 留下的进程能活过清理（4）；`clued_release_tags.py` 与发布 `preflight` 运行的 `production-release-gate.mjs` 不受保护（5）。
+      - MINOR：加闸 workflow 的超时与 matrix 不受限，新加闸 workflow 带 dispatch 可在 main 上无认领触发（1）；Owner 批准后编辑 PR 重新准入时，该 head 的加闸重任务一直被跳过而看似通过，合同未写 Owner 复核（2）；门口接受 `repo:o/n/**` 授权，请求不说明是哪个 PR、什么改动（3）；README 把加固的常驻 runner 当硬保证，job 留下的进程能活过清理（4）；`whimwren_release_tags.py` 与发布 `preflight` 运行的 `production-release-gate.mjs` 不受保护（5）。
       - NIT：未配 App 时复核静默通过，回退重跑可能选中复核自己的运行；m2 只比较 head，有秒级 ABA 窗口；README 对 `public-mcp-gate-receipt` 的描述不准；「只批这一次」的授权 24 小时后过期，未合并的 PR 会被打红。
     - 修复（Owner Decision `f2bf949a`：按路径一律复核）：
       - MAJOR-1/2、MINOR-1、MINOR-5：Owner 复核改为只按路径判定（§4.6）：`.github/**`、`scripts/ci/**`、`scripts/runner/**`、`apps/whimwren-cloud/scripts/**`、`apps/whimwren-cloud/package.json`、`package-lock.json`、`wrangler*.jsonc`、`supabase-public-config.ts`。逐行识别的结果只作摘要提示（`workflow_review_hint`）。任何 workflow 改动（包括加闸 workflow 的超时、matrix、触发器）都要 Owner 批准。
@@ -216,7 +216,7 @@
 | 层 | 入口 | 谁强制 | 不依赖 Agent 自觉？ | 本设计给的保证 |
 | --- | --- | --- | --- | --- |
 | L0 | `main` 合并 | GitHub ruleset required check `whimwren-work-admission` 与 App check `whimwren-admission-verified` | **是**（判定时） | 没有有效 claim 覆盖该 PR 的 head、base、变更文件集，就不能合并。判定在检查运行时成立，之后每小时复核一次（复审 7 MAJOR-1 起按 PR 复核）。PR 正文可以写别人的认领（§4.7）。改动保护路径等的 PR 还需该提交上的 Owner Grant（§4.6；Merge Admission 第 6 步起始终强制，此前须开启 `CLUED_OWNER_REVIEW_ENFORCE`） |
-| L0 | 自托管 CI 重任务（加闸的 8 个：Information Flow E2E、Supabase migration/pgTAP（g4-database）、connection authorization 与 isolated-candidate、node22-install、public-mcp behavior／protocol、clued-components、design-refs） | workflow 首个 job `admission-gate`（GitHub 托管 runner，秒级）；runner 机器上的开工前检查（`scripts/runner/`，Owner 安装后） | **装上 runner 检查且使用临时（ephemeral）runner 时是**（复审 7 MAJOR-4、复审 8 MINOR-4：常驻 runner 上跑 PR 代码的 job 能关掉它或留下进程，加固只降低风险）；只靠 `admission-gate` 时否：在改过 workflow 的分支上手动触发或 push 可以跳过它（复审 N3） | 未被 claim 覆盖的 PR 不跑加闸的重任务；改了 workflow 的 PR 要有 whimwren-admission App 的准入 check；非 main 的 push、发往其他分支的 PR、workflow 与 main 不一致的手动触发在开工前被拒。不加闸的自托管短检查（`model-program-*`、`mps03-native-agent`、`multitrack-governance-projection`、`node-profile-policy`、`runner-budget-policy`、`gitleaks`、`trivy` 等）照常跑 PR 代码，有超时上限；`memory-publication-gate`（只对发往 main 的 PR）与 `public-mcp-gate-receipt`（`workflow_run`，main 的代码）每个 PR 事件跑一次，不需认领 |
+| L0 | 自托管 CI 重任务（加闸的 8 个：Information Flow E2E、Supabase migration/pgTAP（g4-database）、connection authorization 与 isolated-candidate、node22-install、public-mcp behavior／protocol、whimwren-components、design-refs） | workflow 首个 job `admission-gate`（GitHub 托管 runner，秒级）；runner 机器上的开工前检查（`scripts/runner/`，Owner 安装后） | **装上 runner 检查且使用临时（ephemeral）runner 时是**（复审 7 MAJOR-4、复审 8 MINOR-4：常驻 runner 上跑 PR 代码的 job 能关掉它或留下进程，加固只降低风险）；只靠 `admission-gate` 时否：在改过 workflow 的分支上手动触发或 push 可以跳过它（复审 N3） | 未被 claim 覆盖的 PR 不跑加闸的重任务；改了 workflow 的 PR 要有 whimwren-admission App 的准入 check；非 main 的 push、发往其他分支的 PR、workflow 与 main 不一致的手动触发在开工前被拒。不加闸的自托管短检查（`model-program-*`、`mps03-native-agent`、`multitrack-governance-projection`、`node-profile-policy`、`runner-budget-policy`、`gitleaks`、`trivy` 等）照常跑 PR 代码，有超时上限；`memory-publication-gate`（只对发往 main 的 PR）与 `public-mcp-gate-receipt`（`workflow_run`，main 的代码）每个 PR 事件跑一次，不需认领 |
 | L1 | Whimwren Canonical 与 claim 表 | Postgres 事务 + CAS + lease | **是** | 同一 write_set／trigger_ref／intent 只有一个有效 claim；过期、fence 不符的写被拒 |
 | L2 | Agent 开工前 | agent-contract §1 新增步骤；`whimwren_session_resume` 返回冲突 claim | 否 | 合规 Agent 在**第一次 Whimwren 调用**就看到冲突并停下，成本止于一次 resume |
 | L3 | Claude Code 本地 `git push`、`gh pr create`、`npm install`／`build`／`test` | PreToolUse hook（仓库 `.claude/settings.json`） | 否（可关、可删、只对本仓库 Claude Code） | 没有 `WHIMWREN_WORK_CLAIM` 环境或 claim 文件时阻止这些命令一次 |
@@ -251,7 +251,7 @@ work_claims_v1
 unique (user_id, task_id) where status in ('ACTIVE','DRAINING')
 ```
 
-claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模式：先 `currentness_user_lock(user_id)`，再 `pg_advisory_xact_lock('work-claim:'||user_id)`，与 Projection Refresh 一致，不与 checkpoint 交叉死锁。
+claim 的创建、续期、释放、接管都走现有 `whimwren_private` 事务模式：先 `currentness_user_lock(user_id)`，再 `pg_advisory_xact_lock('work-claim:'||user_id)`，与 Projection Refresh 一致，不与 checkpoint 交叉死锁。
 
 ### 4.2 RPC（MCP 工具）
 
@@ -307,8 +307,8 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
   - 已过期认领的哈希留在表里，无人能用（续期与释放都按状态拒绝），不另清理。
 - **认领列表与 Owner 交接（Task `f165eb56` 第 2 个 PR，Owner Decision `22b9bd9e`、`4bcc424d`，迁移 `20261005200000_work_claims_owner_handover.sql`，合同 v32）**：
   - Agent 自报（Decision `4bcc424d` v2）：`holder_label`（一行人话：在做什么、哪台电脑，≤200 字；MCP 工具里认领与接管必填）、`holder_client`（Claude Code、Codex、ChatGPT…，≤80 字）、`holder_session_title`（客户端里的会话标题，≤200 字），均不含控制字符，认领、接管、续期可带，写入 `work_claim_view`。`holder_session_ref` 应为客户端真实会话 ID，拿不到就不填。Whimwren 不核实，页面标为 Agent 自报。
-  - `/work-claims` 页面（Native，`clued_work_claims_owner_list_v1`，只认本人登录，只读）：每条认领一块，显示 Agent/客户端与连接名（`clued_agent_bindings.agent_name` 与 vendor）、会话标题与会话 ID（`session_…` 给出 `https://claude.ai/code/<ref>` 链接，客户端为 Codex 时附 `codex resume <id>`）、标签、任务标题 + Task ID + scope、认领 ID、领取时间、到期与剩余时间、最晚到期、续期次数/上限与最近进展、关联 PR、触发来源、改动范围、状态（有效/收尾中/已释放/已过期/被接管，过了到期时间但尚未写回的也显示为已过期）。可勾选查看最近 24 小时结束的认领（`ended_within_hours` 1–168）及其结束时间与结果。时间按北京时间显示。Task ID 链接到 `/tasks?id=<canonical Task id>` 的 Owner 只读详情页（Task `16e1539d`）：Native `clued_task_owner_detail_v1` 只返回本人名下的 Canonical 任务、关联 Decision/Note 及该任务当前与最近 24 小时结束的认领；详情标注 Currentness，历史或未知记录不形成执行授权。相关记录也按完整 Canonical ID 打开；迁移和生产发布状态以该 Task 的实际回执为准。
-  - 交接两步（同多份模式）：`clued_work_claim_handover_confirmation_issue_v1` 对认领生成一次性确认（视图不含租约时钟，卡住的会话自己续期不会让确认失效）；`clued_work_claim_handover_v1` 把 fence 移到该 Task 全部 fence 之上、轮换钥匙并只返回这一次、`lease_key_required=true`、租约从现在起重计（不超过硬截止、不计续期次数），回执 `WORK_CLAIM_HANDOVER` 记新旧 fence、不记钥匙。重放第 2 步不再返回钥匙。
+  - `/work-claims` 页面（Native，`whimwren_work_claims_owner_list_v1`，只认本人登录，只读）：每条认领一块，显示 Agent/客户端与连接名（`whimwren_agent_bindings.agent_name` 与 vendor）、会话标题与会话 ID（`session_…` 给出 `https://claude.ai/code/<ref>` 链接，客户端为 Codex 时附 `codex resume <id>`）、标签、任务标题 + Task ID + scope、认领 ID、领取时间、到期与剩余时间、最晚到期、续期次数/上限与最近进展、关联 PR、触发来源、改动范围、状态（有效/收尾中/已释放/已过期/被接管，过了到期时间但尚未写回的也显示为已过期）。可勾选查看最近 24 小时结束的认领（`ended_within_hours` 1–168）及其结束时间与结果。时间按北京时间显示。Task ID 链接到 `/tasks?id=<canonical Task id>` 的 Owner 只读详情页（Task `16e1539d`）：Native `whimwren_task_owner_detail_v1` 只返回本人名下的 Canonical 任务、关联 Decision/Note 及该任务当前与最近 24 小时结束的认领；详情标注 Currentness，历史或未知记录不形成执行授权。相关记录也按完整 Canonical ID 打开；迁移和生产发布状态以该 Task 的实际回执为准。
+  - 交接两步（同多份模式）：`whimwren_work_claim_handover_confirmation_issue_v1` 对认领生成一次性确认（视图不含租约时钟，卡住的会话自己续期不会让确认失效）；`whimwren_work_claim_handover_v1` 把 fence 移到该 Task 全部 fence 之上、轮换钥匙并只返回这一次、`lease_key_required=true`、租约从现在起重计（不超过硬截止、不计续期次数），回执 `WORK_CLAIM_HANDOVER` 记新旧 fence、不记钥匙。重放第 2 步不再返回钥匙。
   - `lease_key_required` 之后，续期与释放都必须带当前钥匙，持有者 Binding 也一样（Owner 的所有 Claude Code 会话共用一个 Binding，只靠 Binding 判不出卡住的旧会话），否则 `work_claim_lease_key_required`。新会话用交接文字续期：同一 Binding 直接续上；另一个 Binding 则按第 1 个 PR 的规则转到它名下并换新钥匙。
   - 限制：认领 id 不变，PR 准入（`whimwren_work_verify`）仍按认领判，不区分新旧会话；存储写入出示 `work_claim` 时也不要求钥匙。交接只保证旧会话续不了期、释放不了。
   - 钥匙不出现在 `work_claim_view`、活跃列表、resume、冲突与拒绝回答、回执、事件或日志；比较的是哈希，不是钥匙。迁移前签发的认领没有钥匙，行为不变。
@@ -318,7 +318,7 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 
 - **合并位（Task `f89eaf0a`，Owner Decision `0edf7889`，合同 v33 §1.7）**：`main` 要求 PR 合并前跟上最新 main，CI 跑到一半时别的会话一合并，这一轮就白跑了。2026-10-06 PR 571 因 575、576 插队连续重跑两轮。合并位是共享触发来源 `merge:<owner>/<name>:<branch>`：会话准备合并时，续期自己 PR 的认领，把它加进 `trigger_refs`；冲突检测（`work_claim_conflicts`，同账号所有 Binding、精确匹配）保证同一时间只有一个持有者。拿到合并位的会话同步 main、跑 CI、合并，然后立刻续期去掉它或释放认领；拿不到的等着重试，被拒的续期不计次数、不耗令牌。
   - **自己的计时（Owner Decision `2ea795e4`，迁移 `20261006120000`）**：合并位在最后一次拿到或续期后 45 分钟失效（profile `merge_slot_seconds`=2700，不超过认领租约），认领视图给出 `merge_slot_until`。冲突检测只算仍有效的合并位，多副本竞赛的副本之间也互相检查有效合并位（只看合并位，不看路径和其他引用）；续期时引用没变但带着合并位，也要对其他认领的有效合并位做一次检查，所以失效后被别人拿走的合并位，原持有者续期拿不回来。Owner 交接不刷新合并位。续期刷新合并位每次都算一次续期，计入认领的续期上限。
-  - **归还合并位与结束 PR 绑定（迁移 `20261119001000`、`20261119140000`）**：`clued_work_merge_slot_return_v1` 只归还该 PR 所在仓库的合并位，归还时留下 `WORK_CLAIM_MERGE_SLOT_RETURNED` 回执，PR 绑定状态和认领保持原样；它不收任何结束参数，带 `github_state` 一律是输入错误。PR 绑定只按 GitHub 上这个 PR 的真实生命周期结束，事实只有 merged、closed 两个，来源只有三个，都写同一个内部函数：GitHub 合入或关闭未合入事件（webhook，`clued_work_pr_merged_event_v1`）、常驻对账报告（`clued_work_pr_lifecycle_report_v1`，仅 ci-admission）、列车 adopt（`clued_work_claim_adopt_v1`，已合入）。常驻每轮先以空报告取回该账号该仓库仍未结束（active/unknown）的绑定 PR 号 `tracked`，对其中 GitHub 已不再列为打开的 PR 逐个读取，把 merged（带合并提交）或 closed 报回；仍打开的不报，`state` 传 `open` 是输入错误。每条 `WORK_CLAIM_PR_TASK_FINISHED` 回执记来源 `metadata.source`（`webhook`、`reconcile`、`adopt`），来源为 `reconcile` 的条数就是 webhook 漏投的次数。结束绑定后，服务按 PR 结束规则判断是否释放认领；已合入的不被迟到的关闭覆盖。
+  - **归还合并位与结束 PR 绑定（迁移 `20261119001000`、`20261119140000`）**：`whimwren_work_merge_slot_return_v1` 只归还该 PR 所在仓库的合并位，归还时留下 `WORK_CLAIM_MERGE_SLOT_RETURNED` 回执，PR 绑定状态和认领保持原样；它不收任何结束参数，带 `github_state` 一律是输入错误。PR 绑定只按 GitHub 上这个 PR 的真实生命周期结束，事实只有 merged、closed 两个，来源只有三个，都写同一个内部函数：GitHub 合入或关闭未合入事件（webhook，`whimwren_work_pr_merged_event_v1`）、常驻对账报告（`whimwren_work_pr_lifecycle_report_v1`，仅 ci-admission）、列车 adopt（`whimwren_work_claim_adopt_v1`，已合入）。常驻每轮先以空报告取回该账号该仓库仍未结束（active/unknown）的绑定 PR 号 `tracked`，对其中 GitHub 已不再列为打开的 PR 逐个读取，把 merged（带合并提交）或 closed 报回；仍打开的不报，`state` 传 `open` 是输入错误。每条 `WORK_CLAIM_PR_TASK_FINISHED` 回执记来源 `metadata.source`（`webhook`、`reconcile`、`adopt`），来源为 `reconcile` 的条数就是 webhook 漏投的次数。结束绑定后，服务按 PR 结束规则判断是否释放认领；已合入的不被迟到的关闭覆盖。
   - **GitHub 强制**：准入运行另发一个 App 检查 `whimwren-merge-slot`（Merge Admission 第 6 步之前，准入为提示模式时不检查）：头提交已包含基础分支最新提交时，只有认领持有有效合并位才通过；没包含时通过（GitHub 本来就不让合并）；服务还不报 `merge_slot_until` 时通过并注明未检查。它不并进 `whimwren-admission-verified`，因为重型工作流的准入关卡看那个检查，恰好包含最新 main 的中间推送仍要跑 CI。每小时的复核对已通过但合并位已失效或已归还的头提交补发失败检查。拿合并位时 PR 已包含最新提交，就编辑 PR 正文重跑检查。
   - **上线顺序**：合并 → 备份 → 迁移 → Worker 发布（合同 v33）→ Owner 在 main 规则集里把 whimwren-admission App 的 `whimwren-merge-slot` 加为必需检查。加之前它只是提示。
   - **剩余限制**：检查结果是某一时刻的判断；合并位在两次复核之间失效或被归还，已通过的检查最多一小时后才转为失败；这段时间里能合并的只有已包含最新 main 的那一个 PR，别的 PR 都还要先合入 main，所以不会白跑 CI。账号里还没有标记 `ci-admission` 角色的 Binding 时，任何 Binding 都能调用归还接口（与 adopt 相同）。仓库管理员权限可以改规则集。
@@ -326,7 +326,7 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
   - 一条记录到了生效时间才放行它的 Binding。还没生效的记录照样算标过：`binding_role_admits_v1` 只有在这个用途一条未结束的记录都没有时，才对所有 Binding 开放。只认精确持有者的地方（受保护改动的 Grant 门、受保护的 verify、执行观测、CI 命令门）也都要求记录已生效。
   - `/bindings` 上标 `ci-admission` 要选用途：常驻节点（`resident-node`）、停车位（`parking`）或其他（`other`，例如 GitHub 环境 `whimwren-admission` 的连接）。常驻节点和其他在确认 5 分钟后生效；停车位永不生效，只占住这个用途。迁移前的记录用途为 `unspecified`，按常驻节点对待。
   - 已有活的常驻节点持有者（含 `unspecified`）时，再标常驻节点被拒绝（`binding_role_resident_holder_exists`）；标为其他的连接不挡常驻节点。停车位只有在另有一个停车位时才能取消（`binding_role_parking_protected`）。
-  - 「移交 CI 准入」（Native 两步：`clued_binding_role_handover_confirmation_issue_v1`、`clued_binding_role_handover_v1`）在一个事务里结束 X 的记录，给 Y 一条 5 分钟后生效的常驻节点记录；停车位和其他持有者不动。X 必须持有且不是停车位；Y 必须有效、有 `context:read`、还没有 ci-admission。轮换连接时，记录带着生效时间和用途搬走。
+  - 「移交 CI 准入」（Native 两步：`whimwren_binding_role_handover_confirmation_issue_v1`、`whimwren_binding_role_handover_v1`）在一个事务里结束 X 的记录，给 Y 一条 5 分钟后生效的常驻节点记录；停车位和其他持有者不动。X 必须持有且不是停车位；Y 必须有效、有 `context:read`、还没有 ci-admission。轮换连接时，记录带着生效时间和用途搬走。
   - **剩余限制**：
     - 用途是 Owner 的声明，服务端不核实；把常驻节点标成「其他」，就绕开了常驻节点之间的这条约束。
     - 轮换连接时，已生效的记录在新连接上也立即生效。若把轮换出的新 token 装到另一台节点上，旧节点在途的发布（准入后约 150 秒内）可能与新节点重叠。所以不要轮换当班节点的连接；要换，先移交到另一节点（设计 v0.4 §7.2）。
@@ -379,8 +379,8 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
   - 仍未覆盖：同名 check 伪造（见上）。另外 PR 可以改写自己的 workflow、删掉 `needs: admission-gate`：闸是 PR 自己的 job，只能控制合规 PR 的花费，不是强制边界。
 - **实现（加闸范围与手动触发，2026-10-02，Owner Decision `75abfe80`，Task `29128827`）**：
   - 新增加闸：`public-mcp-behavior.yml`、`public-mcp-protocol.yml`（装依赖、起本地 MCP，behavior 还起数据库）。`model-program-*`、`mps03-native-agent`、`multitrack-governance-projection`、`node-profile-policy` 是 Python 校验，不加闸：闸任务本身的开销与等待超过它们。（复审 2 更正：它们在自托管 Windows 上跑 PR 的代码，一次几分钟而不是几秒；现在每个 job 有 20 分钟超时，`model-program-m0` 除外，它的文件哈希被冻结的 m0 清单锁定。）
-  - 手动触发：Agent 用 Owner 账号，「只许 Owner 触发」不等于要求认领。`whimwren-g4-database`、`information-flow-e2e`、`clued-connection-authorization` 的 `workflow_dispatch` 现在要带 `admission_run_id`。流程两步：
-    1. 在默认分支触发 `clued-work-admission-dispatch.yml`，参数 `workflow`（上述三者之一）、`ref`、`claim_id`（可选 `scope`）。它在 `whimwren-admission` environment 中持有 token，向 Whimwren 校验该 claim（`clued_work_verify_v1`，带 ref 的 head，不带 changed_paths），运行名为 `admit <workflow> <ref> <claim_id>`；不在默认分支时 job 不运行。
+  - 手动触发：Agent 用 Owner 账号，「只许 Owner 触发」不等于要求认领。`whimwren-g4-database`、`information-flow-e2e`、`whimwren-connection-authorization` 的 `workflow_dispatch` 现在要带 `admission_run_id`。流程两步：
+    1. 在默认分支触发 `clued-work-admission-dispatch.yml`，参数 `workflow`（上述三者之一）、`ref`、`claim_id`（可选 `scope`）。它在 `whimwren-admission` environment 中持有 token，向 Whimwren 校验该 claim（`whimwren_work_verify_v1`，带 ref 的 head，不带 changed_paths），运行名为 `admit <workflow> <ref> <claim_id>`；不在默认分支时 job 不运行。
     2. 在该 ref 上触发重任务 workflow，`admission_run_id` 填第 1 步的 run id。其 `admission-gate`（无 token）只在该运行是默认分支上的 `workflow_dispatch`、成功、30 分钟内、运行名指向本 workflow 与本 ref 时放行。
   - 一次准入在 30 分钟内可用于同一 workflow 与 ref 的多次触发；claim 本身仍须有效（第 1 步校验时）。push 与定时事件不经此闸。
   - 合同 v12（`skills/whimwren/references/agent-contract.md` §1.7）写入这两步，并写明准入只在检查运行时判定、每小时复核（Task `ace2fb96`）。合同文本随 Worker 下发，Worker 发布前已部署的服务仍下发 v11。缺 `admission_run_id` 时闸的提示写明做法。
@@ -389,7 +389,7 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
   - 原因：ruleset 不要求审批，Agent 合并自己的 PR，准入放行的改动合并后就是 `main` 的代码，之后所有运行都按它执行。改掉守护生产的代码，守护就没了。
   - 需要 Owner 复核的改动只按路径判定（`protectedPathFindings`，改名前后的路径都算）：`.github/**`（所有 workflow 与 action）、`scripts/ci/**`（准入、发布授权、发布标签脚本与准入 job 自己跑的自测）、`scripts/runner/**`、`apps/whimwren-cloud/scripts/**`（带生产凭据运行的发布与核验脚本）、`apps/whimwren-cloud/package.json` 与 `package-lock.json`（这些脚本加载的依赖）、`apps/whimwren-cloud/wrangler*.jsonc`、`apps/whimwren-cloud/app/supabase-public-config.ts`（准入向哪个 Whimwren 查询）、任意目录的 `.gitattributes` 与 `.gitmodules`（复审 9）。
   - 复审 7 的逐行识别（environment、新 secret、自托管 workflow 的触发器）只写进摘要（`workflow_review_hint`），不再决定是否需要 Owner：它能被 YAML 转义、显式键、别名等写法躲过（复审 8 MAJOR-2）。
-  - 做法：准入判定为 ADMITTED 后，用准入 Binding 调 Whimwren 的 `clued_owner_grant_admission_door_v1`，动作 `repo.protected_change`，资源 `repo:<owner>/<name>/<head 提交>`。有覆盖它的有效授权就放行（摘要写 `owner_review_granted`）；没有就开（或复用）一条待确认请求，判 REJECTED 并在原因里给出确认链接。Owner 在登录的 Whimwren 页面批准后，编辑 PR 或推提交即重新判定。
+  - 做法：准入判定为 ADMITTED 后，用准入 Binding 调 Whimwren 的 `whimwren_owner_grant_admission_door_v1`，动作 `repo.protected_change`，资源 `repo:<owner>/<name>/<head 提交>`。有覆盖它的有效授权就放行（摘要写 `owner_review_granted`）；没有就开（或复用）一条待确认请求，判 REJECTED 并在原因里给出确认链接。Owner 在登录的 Whimwren 页面批准后，编辑 PR 或推提交即重新判定。
   - 只有资源里精确写着该提交的授权才放行，带通配的不算（复审 8 MINOR-3）。门口建的请求附上 PR、受保护路径数与 compare 链接（`agent_note`）；确认页把它标为「准入检查说明」（复审 9），其余请求的说明仍是「Agent 说明（未核实）」。
   - 一份授权对一个提交只用一次：第一次准入用掉一次并记 `OWNER_GRANT_USED`（`door: ci-admission`），之后同一提交的运行（复核、编辑 PR）凭这条记录放行，不再用次数；授权到期不影响已用过的提交，撤销后不再放行。「只批这一次」因此恰好覆盖一个提交。
   - 保护路径同时按 base 分支当前 tip 与 head 的比较判定；有保护路径的 PR 必须包含当前 tip，否则判 `protected_change_not_up_to_date`，不调用门口（复审 10，取代复审 9 的合并差异）。比较列出 ≥300 个文件时按需要 Owner 处理；读不到 tip 或比较时准入出错（不发成功 check），复核时 check 保持不变。main 有推送时复核立即运行。
@@ -401,13 +401,13 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 
 **L0b：重任务 workflow 的 `admission-gate` job**
 
-- `information-flow-e2e.yml`、`whimwren-g4-database.yml`、`whimwren-cloud-node22-install.yml`、`clued-connection-authorization.yml`、`public-mcp-behavior.yml`、`public-mcp-protocol.yml`、`clued-components.yml`、`design-refs.yml`、`clued-cloud-quality-gate.yml`（2026-10-07 起，Task 5077b641；与 `scripts/ci/clued-work-admission.test.mjs` 钉住的九个加闸 workflow 一致）这些自托管重任务加一个前置 job，与 L0a 同一脚本；`needs: admission-gate` 且 `if: needs.admission-gate.outputs.admitted == 'true'`。
+- `information-flow-e2e.yml`、`whimwren-g4-database.yml`、`whimwren-cloud-node22-install.yml`、`clued-connection-authorization.yml`、`public-mcp-behavior.yml`、`public-mcp-protocol.yml`、`whimwren-components.yml`、`design-refs.yml`、`whimwren-cloud-quality-gate.yml`（2026-10-07 起，Task 5077b641；与 `scripts/ci/clued-work-admission.test.mjs` 钉住的九个加闸 workflow 一致）这些自托管重任务加一个前置 job，与 L0a 同一脚本；`needs: admission-gate` 且 `if: needs.admission-gate.outputs.admitted == 'true'`。
 - 未 admitted 的 PR 仍跑 gitleaks、trivy（它们是 required，且便宜），其余跳过并在 check summary 写"未被 claim 覆盖"。
 - 这一层挡住的是本次事故中真实烧掉的东西：三份 PR 各自触发了 Information Flow E2E（12 分钟）、Supabase 栈、isolated-candidate。
 
 **L1：Whimwren DB**
 
-- 全部 RPC 为 `security definer`，revoke 客户端直接执行，与现有 `clued_private` 模式一致。
+- 全部 RPC 为 `security definer`，revoke 客户端直接执行，与现有 `whimwren_private` 模式一致。
 - claim、续期、释放、接管与 PR 绑定只写 `whimwren_audit_receipts`，不写 Event（Owner Decision `8f98387a`，2026-10-02，Task `27b4f5e8` 第 8 条）。原设计要求同时写 Event；改为只写 Receipt，因为写 Event 会让每次认领、续期、释放都使其他会话的 checkpoint 变 STALE 并刷满工作日志。谁在做什么由 resume 的 `active_work_claims` 提供。
 
 **L2：合规路径**
@@ -422,10 +422,10 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 
 - PreToolUse hook：匹配 Bash 中的 `git push`、`gh pr create`、`npm (ci|install|run build|test)`、`pytest`、`node --test`，以及 `mcp__github__create_pull_request`、`push_files`。2026-10-02 起（Task `27b4f5e8` 第 10 条）另匹配：任意 `npm run` 与 `npx` 脚本；`gh workflow run`、`gh run rerun` 与 MCP `actions_run_trigger`（启动 CI）；远程会话 `create_session`、`Workflow` 与非只读的 `Agent` 子任务（Explore、Plan 等只读子代理除外）；对仓库文件的 `Edit`／`Write`／`NotebookEdit`（`.whimwren/`、`.git/` 与仓库外路径除外）。没有 `WHIMWREN_WORK_CLAIM` 环境变量或 `$CLAUDE_PROJECT_DIR/.whimwren/work-claim.json`（由 `whimwren_work_claim` 成功后写入）则阻止一次并提示先 claim。
 - 与 Stop hook 同样可关、可删；标为 L3，不进任何"不可绕过"声明。
-- **实现（第 6 步，2026-10-01，Owner Decision `9297922c`）**：`scripts/hooks/whimwren_work_claim_guard.py` 一个脚本按 `hook_event_name` 服务三个事件，由 `.claude/settings.json` 注册。SessionStart 注入 §1.7 规则与本 checkout 记录的有效认领；设了只读 Binding token `WHIMWREN_CONTEXT_READ_TOKEN` 时，另经 PostgREST `clued_work_claims_active_v1`（公开配置读自 `app/supabase-public-config.ts`，只发 token 的 SHA-256）读取该用户全部有效认领，失败只降级为提示。PostToolUse 在 `whimwren_work_claim`／`renew`／`takeover`／`release` 成功后更新 `.whimwren/work-claim.json`（已 gitignore）。PreToolUse 在上述命令与 `mcp__*__create_pull_request`／`push_files`／`create_or_update_file` 前检查：没有有效认领、也没有 `WHIMWREN_WORK_CLAIM` 时，「发布」与「花钱」两类各在每个会话拦一次。`WHIMWREN_WORK_CLAIM_GUARD=off` 关闭。PreToolUse 不校验认领是否覆盖改动路径，这由 CI 的 `whimwren-work-admission` 负责。
+- **实现（第 6 步，2026-10-01，Owner Decision `9297922c`）**：`scripts/hooks/whimwren_work_claim_guard.py` 一个脚本按 `hook_event_name` 服务三个事件，由 `.claude/settings.json` 注册。SessionStart 注入 §1.7 规则与本 checkout 记录的有效认领；设了只读 Binding token `WHIMWREN_CONTEXT_READ_TOKEN` 时，另经 PostgREST `whimwren_work_claims_active_v1`（公开配置读自 `app/supabase-public-config.ts`，只发 token 的 SHA-256）读取该用户全部有效认领，失败只降级为提示。PostToolUse 在 `whimwren_work_claim`／`renew`／`takeover`／`release` 成功后更新 `.whimwren/work-claim.json`（已 gitignore）。PreToolUse 在上述命令与 `mcp__*__create_pull_request`／`push_files`／`create_or_update_file` 前检查：没有有效认领、也没有 `WHIMWREN_WORK_CLAIM` 时，「发布」与「花钱」两类各在每个会话拦一次。`WHIMWREN_WORK_CLAIM_GUARD=off` 关闭。PreToolUse 不校验认领是否覆盖改动路径，这由 CI 的 `whimwren-work-admission` 负责。
 - **发布前 trailer 检查（2026-10-23，Owner Decision `349f6e42` 第 2a 项，hook 1.1.8）**：「发布」类调用（`git push`、`gh pr create`、改正文的 `gh pr edit`，以及上述 GitHub PR／推文件工具）之前，PreToolUse 在本地按 CI 第 1 段 `parseClaimReference` 的读法检查：被推送分支的 head 提交说明（`git log -1 --format=%B`，同一命令里先 `git commit -m` 的读该说明）和 `--body`／`--body-file` 正文都要有 `Clued-Work-Claim: <id>`，且点名的是本 checkout 记录的认领；该认领在项目里时还要有 `Clued-Work-Scope: project:<id>`；该认领须为 ACTIVE 或 DRAINING，且按本机时钟未过期。每个发现在每个会话拦一次，stderr 写明缺哪一行和要加的原文。只调用本地 git、不发网络请求；要运行命令才知道的内容（变量展开、编辑器、同一命令先写的文件、merge 等移动 HEAD 之后的 push）不猜，直接放行。起因是 PR #912 正文缺 Scope 行被第 1 段按 global 拒绝，并用掉同一 head 每 24 小时 2 次的放回额度（note `3d28423c`）。
 
-**P0-4认证与运输边界（随ERRATA-005最终接受及实际阶段2生效）：** CI/钩子仍只提交 Binding 令牌的SHA-256证明值，不提交已存`cv1:`校验值；其独立anon直连集合须与当时`scripts/ci/**`及`scripts/hooks/**`实际调用的精确RPC签名一致，当前为8项。Worker80中仅`clued_work_verify_v1(text,jsonb)`、`clued_work_claims_active_v1(text,jsonb)`与该集合重叠；重叠不使其他Worker RPC可被CI直调，G6不在CI集合。Worker认领工具经GW运输仍须原Binding、Task/fence、write_set、lease、预算及准入校验；Native Owner批准仍须直接人类会话。凭据内部proof映射只支持原事务内的Binding校验，不产生GW身份、Owner批准或合并位。未知签名、角色或ACL漂移拒绝；阶段1不得提前声称anon面已关闭。不得借本说明改变门口、runner、FIFO、重跑额度、审批消费或Owner复核规则。
+**P0-4认证与运输边界（随ERRATA-005最终接受及实际阶段2生效）：** CI/钩子仍只提交 Binding 令牌的SHA-256证明值，不提交已存`cv1:`校验值；其独立anon直连集合须与当时`scripts/ci/**`及`scripts/hooks/**`实际调用的精确RPC签名一致，当前为8项。Worker80中仅`whimwren_work_verify_v1(text,jsonb)`、`whimwren_work_claims_active_v1(text,jsonb)`与该集合重叠；重叠不使其他Worker RPC可被CI直调，G6不在CI集合。Worker认领工具经GW运输仍须原Binding、Task/fence、write_set、lease、预算及准入校验；Native Owner批准仍须直接人类会话。凭据内部proof映射只支持原事务内的Binding校验，不产生GW身份、Owner批准或合并位。未知签名、角色或ACL漂移拒绝；阶段1不得提前声称anon面已关闭。不得借本说明改变门口、runner、FIFO、重跑额度、审批消费或Owner复核规则。
 
 ### 4.7 不保护什么（必须原样写进任何完成声明）
 
@@ -514,11 +514,11 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 
 本后继仍是未发布候选，不将前文历史生产状态扩展为本后继已验收。Owner Decision `c0e9b0f0` 选择完整旧会话防护，`9f4103bd` 要求服务自由交接与默认开启开关。公开 session/fence、消息或上下文读取都不能代替私有持有证明。
 
-- 服务交换复用既有 GW80 `clued_work_renew_v1`：接收方准备并私留接收凭证，持有方以当前私钥发起，接收方接受。只协调公开请求 ID；双方钥匙不传消息、不进 Canonical。Scope、两 Binding 的当前权限、精确 Task/claim/fence/epoch/资源、撤销、期限、配额和赛马状态重验。Native Owner 默认 On 设置是独立 CAS；Off 禁新交换，已接受操作仅可用其私有原证明完成/恢复。
+- 服务交换复用既有 GW80 `whimwren_work_renew_v1`：接收方准备并私留接收凭证，持有方以当前私钥发起，接收方接受。只协调公开请求 ID；双方钥匙不传消息、不进 Canonical。Scope、两 Binding 的当前权限、精确 Task/claim/fence/epoch/资源、撤销、期限、配额和赛马状态重验。Native Owner 默认 On 设置是独立 CAS；Off 禁新交换，已接受操作仅可用其私有原证明完成/恢复。
 - 服务以独立 execution epoch 和 HANDOVER_PENDING 撤销全部历史 head、外部 App checks、auto-merge、旧 PR/dispatch 任务及未解决 publication。可信默认分支 CI 先开 publication 票据再发绿，迟到结果必须反向撤销；不能用“已请求取消”冒充任务已停止。撤销不可确认时不 ACK、不交付新钥匙。普通续期不改变 epoch，受保护 Task 的后继认领不恢复共享 Binding 的无钥匙入口。
 - 异步 storage submit 固化服务器 epoch/请求摘要/资源；未携 claim 的新 submit 也固化已检查资源，执行时重验碰撞。load、begin、provider_attempt 与交接共享锁序，并重验声明 Task 当前性。强制模式下，历史无固化证明的 job 拒绝新 load/begin/provider_attempt，不回填虚构授权。旧 queued 零新副作用；已尝试的操作只复核原 journal，原完整验证结果仍可纯结算，无重复 POST、替换 writer 或新许可。激活前须盘点旧在途任务的拒绝/恢复处置并核实全部消费端。
 - 撤销者通过现行 CI8 的受保护 `revocations_contexts` 发现 durable pending outbox/open publication 对应的当前授权 Scope，不依赖 claim 仍为 ACTIVE；Scope 与两类票据均使用有界游标，截断不当成已排清。ACK 与 publication begin/finish/reconcile/abort 变更原子写不可变审计 Receipt；精确 check 身份和原回执重放不改变。公开观察分支不提供这些能力。
-- 保持公开函数集合 GW80/CI8。CI8 `clued_work_verify_v1` 的新 `execution_current` 分支仅作有界只读观察（`p_token_hash=null`、固定精确公开目标，无 Scope/Owner/claim DTO/私钥返回、无写入）；它只补充已合格 GitHub 门/独立 runner 的即时 epoch 观察，不产生执行准入。其他 CI 操作仍需现行 Owner 指定 CI Binding。须在精确源码审核中明确新观察 Caller 与全部负例资格，不能以函数数量相同代替审查。
+- 保持公开函数集合 GW80/CI8。CI8 `whimwren_work_verify_v1` 的新 `execution_current` 分支仅作有界只读观察（`p_token_hash=null`、固定精确公开目标，无 Scope/Owner/claim DTO/私钥返回、无写入）；它只补充已合格 GitHub 门/独立 runner 的即时 epoch 观察，不产生执行准入。其他 CI 操作仍需现行 Owner 指定 CI Binding。须在精确源码审核中明确新观察 Caller 与全部负例资格，不能以函数数量相同代替审查。
 - 分三阶段部署：①先合并并批准应用 staged SQL 与 Worker/页面/合同，旧模式兼容，自动交换仍 not-ready；②再合并并部署 CI publication/revoker、分支 gate 与独立 runner，验证真实消费和故障边界；③对精确源码和全部消费证据独立批准激活。新 RPC 未可用时不可将新强制 probe 投入分支门；页面 On 或单元绿色不代表完成。各 PR/生产迁移/发布/启用分别走现行门，保留实际 Receipt。
 - 在使用 `work_claim_execution_activate_v1` 设置 `work_claim_execution_policy_v1.activated_at` 前，以 `WHIMWREN_TEST_NATIVE_ACTIVE_ACTIVATION=1` 运行 `node scripts/ci/ci-required-selection.mjs --run source-v2-node`。启用验收中的扫描发布必须实际通过票据开始、建立进行中检查、重验、成功写入及读回、票据结算的顺序断言。常规 staged 验收将这条断言标为待完成。
 

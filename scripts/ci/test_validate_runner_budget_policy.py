@@ -18,7 +18,7 @@ policy = importlib.util.module_from_spec(spec)
 assert spec.loader is not None
 spec.loader.exec_module(policy)
 
-SELF_HOSTED = "[self-hosted, Linux, X64, clued, pool-general, trust-internal]"
+SELF_HOSTED = "[self-hosted, Linux, X64, whimwren, pool-general, trust-internal]"
 # Whimwren 改名 B7: the gated workflows below route their self-hosted jobs to the whimwren label.
 WHIMWREN_SELF_HOSTED = "[self-hosted, Linux, X64, whimwren, pool-general, trust-internal]"
 PREFIX = """name: fixture
@@ -469,7 +469,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                 self.assert_rejected(policy.evaluate_workflows({**texts, "gitleaks.yml": changed}), reason)
         # A job moved back to self-hosted or removed must drop its exception.
         back = gitleaks.replace(SCAN_START_EXECUTOR_ROUTE, SCAN_START_EXECUTOR_ROUTE.replace(
-            "ubuntu-latest", "[self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux]"))
+            "ubuntu-latest", "[self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux]"))
         self.assertNotEqual(back, gitleaks)
         self.assert_rejected(policy.evaluate_workflows({**texts, "gitleaks.yml": back}),
                              "hosted exception must be deleted once its job leaves")
@@ -619,7 +619,7 @@ class LongTermHostedTests(unittest.TestCase):
         self.assertEqual(report["status"], "PASS", report["violations"])
         self.assertEqual(policy.LONG_TERM_HOSTED_SOURCE, "3ba39ac0")
         # 戊′: and the boarding gate's three light checks, on the docker-capable hosted label. E1 (PLAN-pr-to-merge-latency-
-        # 20261202 §2): and the daily clued-vuln-scan registration of main's known dependency vulnerabilities. K7b (§2 A1):
+        # 20261202 §2): and the daily whimwren-vuln-scan registration of main's known dependency vulnerabilities. K7b (§2 A1):
         # and the affected tests' four boarding jobs, their Windows group pinned to windows-2025.
         # 方案甲（PLAN-9ed84866-release-pins-20261214）：whimwren-cloud-production-release.yml 的两个长期托管作业不再登记在
         # 本表，改由发布源注册表末位 source 在运行时派生（其 runner 结构仍在 LONG_TERM_HOSTED_JOB_RUNNERS）。
@@ -1060,7 +1060,7 @@ class PublisherRegistryPinTests(unittest.TestCase):
 
     def test_missing_registry_fails_closed_with_the_repin_command(self):
         # The unreadable-registry path must refuse (never crash): a rejection row naming the re-pin command.
-        path = Path(tempfile.gettempdir()) / "clued-production-publisher-sources-absent.json"
+        path = Path(tempfile.gettempdir()) / "whimwren-production-publisher-sources-absent.json"
         with patch.object(policy, "PUBLISHER_SOURCE_REGISTRY", path):
             report = policy.evaluate_workflows({self.FILE: self.text}, {}, {}, {}, {}, {}, {})
         self.assertEqual(report["status"], "FAIL")

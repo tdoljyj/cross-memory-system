@@ -120,13 +120,13 @@ test('the coverage gate names every package RPC the contract did not call, all a
   const { assertExercised, FLEET_PREVIOUS_CONTRACT_UNEXERCISED, packageRpcSurface } = await import('./fleet-node-contract-fixture.mjs');
   const surface = await packageRpcSurface(root);
   for (const name of ['clued_work_verify_v1', 'clued_fleet_accept_notice_v1', 'clued_owner_grant_door_consume_v1',
-    'clued_work_merge_slot_holders_v1']) assert.ok(surface.includes(name), name);
+    'clued_work_merge_slot_touch_v1']) assert.ok(surface.includes(name), name);
   assert.ok(!surface.includes('clued_ci_connection_renew_v1'), 'a schema readback the publisher writes as public.<name> is not a node call');
   const all = new Map(surface.map(name => [name, 1]));
   assert.doesNotThrow(() => assertExercised(surface, all));
   const partial = new Map(all);
-  partial.delete('clued_work_merge_slot_holders_v1');
+  partial.delete('clued_work_merge_slot_touch_v1');
   partial.set('clued_fleet_accept_notice_v1', 0);
   assert.throws(() => assertExercised(surface, partial),
-    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} clued_fleet_accept_notice_v1 clued_work_merge_slot_holders_v1` });
+    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} clued_fleet_accept_notice_v1 clued_work_merge_slot_touch_v1` });
 });

@@ -119,16 +119,16 @@ test("expiring original credentials are reported before metadata, without a new 
 
 async function replaceRecovery({ after = false, loseRecord = false, version = 2 } = {}) {
   const ref = reference(), vaultConfig = keys(), vault = await createStorageCredentialVault(vaultConfig), reports = [], calls = [], reads = [];
-  const root = "G:/My Drive/Clued_资料中心", destination = root + "/track/a.txt", intent = randomUUID(), receipt = randomUUID();
+  const root = "G:/My Drive/Whimwren_资料中心", destination = root + "/track/a.txt", intent = randomUUID(), receipt = randomUUID();
   const hash = value => createHash("sha256").update(value).digest("hex"), old = { size: "3", sha256: hash("old"), md5: "c".repeat(32), head_revision_id: "rev-1" };
   const context = { owner_id: randomUUID(), connection_id: ref.connection_id, provider: "google-drive", provider_subject: "subject", oauth_client_id: "fixture-client", credential_version: 1 };
   const folder = (id, name, parent) => ({ id, name, parents: [parent], version: "1", trashed: false, mimeType: "application/vnd.google-apps.folder" });
-  const files = [folder("root", "Clued_资料中心", "parent"), folder("track", "track", "root"),
+  const files = [folder("root", "Whimwren_资料中心", "parent"), folder("track", "track", "root"),
     { id: "file", name: "a.txt", parents: ["track"], version: after ? "7" : "5", trashed: false, mimeType: "text/plain",
       size: "3", sha256Checksum: after ? hash("new") : old.sha256, headRevisionId: after ? "rev-2" : "rev-1" }];
   const descriptor = { ...context, ...ref, status: "recovery_only", intent_id: intent, version, request_sha256: "a".repeat(64),
     root_folder_id: "root", root_parent_id: "parent", profile: { managed_root: root },
-    mutation: { operation: "replace", target_kind: "file", destination_path: destination, destination_file_version: "5", content: "new", artifact_role: "clued_resource" },
+    mutation: { operation: "replace", target_kind: "file", destination_path: destination, destination_file_version: "5", content: "new", artifact_role: "whimwren_resource" },
     provider_before: { root_folder_id: "root", root_parent_id: "parent", root_folder_version: "1", destination_parent_id: "track", destination_parent_version: "1",
       destination_file_id: "file", destination_file_version: "5", provider_version: "b".repeat(64) },
     attempt: { contract: "whimwren.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track", destination_path: destination,
@@ -240,8 +240,8 @@ test("Owner list uses the existing authenticated connection RPC and never a prov
     return Response.json({ status: "ok", connection_id: ref.connection_id, execution_permitted: false,
       jobs: [{ ...ref, status: "started", receipt_id: receipt, execution_permitted: false, private: "not public" }] });
   });
-  const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-    headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
+  const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+    headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
     body: JSON.stringify({ action: "list", connection_id: ref.connection_id }) }), env);
   assert.equal(response.status, 200);
   const result = await response.json();
@@ -310,8 +310,8 @@ test("Owner recovery continues the original quarantined conflict through the exa
     if (input.action === "verified_inspect") return Response.json({ ...f.ref, status: "inspection_required", execution_permitted: false });
     return Response.json(await f.config.verified.rpc(input));
   });
-  const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-    headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
+  const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+    headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
     body: JSON.stringify({ action: "settle", ...f.ref }) }), env);
   const result = await response.json();
   assert.equal(response.status, 200); assert.equal(result.status, "committed"); assert.equal(result.receipt_id, f.receipt);
@@ -331,8 +331,8 @@ test("Owner settle preserves the old receipt and diagnostic after an unknown des
     assert.equal(name, "whimwren_storage_scheduled_recovery_v2"); assert.equal(input.action, "report");
     return Response.json({ ...ref, status: "recorded", execution_permitted: false });
   });
-  const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-    headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
+  const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+    headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
     body: JSON.stringify({ action: "settle", ...ref }) }), env);
   assert.equal(response.status, 200);
   const result = await response.json();
@@ -364,8 +364,8 @@ test("a lost settlement response is resolved by inspecting the same original job
     if (input.action === "verified_inspect") return Response.json({ ...ref, status: "verified", verified_receipt_id: randomUUID(), verified_digest: "e".repeat(64), execution_permitted: false });
     assert.equal(input.action, "settle_verified"); return Response.json({ private: "lost committed response" }, { status: 503 });
   });
-  const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-    headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
+  const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+    headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
     body: JSON.stringify({ action: "settle", ...ref }) }), env);
   const result = await response.json();
   assert.equal(response.status, 200); assert.equal(result.status, "committed"); assert.equal(result.receipt_id, finalReceipt);
@@ -444,8 +444,8 @@ test("Owner review_prepare route uses only same-Owner private metadata and never
     return Response.json({ status: "review_prepared", ...f.ref, observation_id: f.observationId, base_version: 3, source_receipt_id: f.source,
       observed_at: input.observation.observed_at, observed_state: input.observation.observed_state, execution_permitted: false });
   });
-  const request = extra => new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-    headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
+  const request = extra => new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+    headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
     body: JSON.stringify({ action: "review_prepare", ...f.ref, ...extra }) });
   const response = await worker.fetch(request({}), env), result = await response.json();
   assert.equal(response.status, 200); assert.equal(result.observed_state, "before"); assert.equal(result.file_name, "a.txt");
@@ -473,8 +473,8 @@ test("Owner acceptance forwards only observation CAS references, restores curren
     return Response.json({ status: "resolved", resolution: "accepted_current_state", ...ref, receipt_id: receipt, base_version: 3,
       source_receipt_id: source, observation_id: observation, execution_permitted: false });
   });
-  const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-    headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" }, body: JSON.stringify(body) }), env);
+  const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+    headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" }, body: JSON.stringify(body) }), env);
   const result = await response.json();
   assert.equal(response.status, 200); assert.equal(result.status, "resolved"); assert.equal(result.resolution, "accepted_current_state");
   assert.notEqual(result.status, "committed"); assert.equal(result.receipt_id, receipt); assert.equal(result.execution_permitted, false);
@@ -502,8 +502,8 @@ test("expired or stale review observations cannot commit; switched accounts neve
       }
       assert.equal(input.action, "review_accept"); return Response.json({ code: "40001", message: "private " + mode }, { status: 409 });
     });
-    const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-      headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
+    const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+      headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
       body: JSON.stringify({ action: "review_accept", ...ref, base_version: 3, source_receipt_id: source, observation_id: observation, confirmed: true }) }), env);
     const result = await response.json();
     assert.notEqual(result.status, "resolved"); assert.equal(result.execution_permitted, false); assert.doesNotMatch(JSON.stringify(result), /private/);
@@ -534,8 +534,8 @@ test("unknown acceptance is recovered only from the original matching source, ob
         base_version: 3, source_receipt_id: source, execution_permitted: false });
       assert.equal(input.action, "review_accept"); return Response.json({ private: "lost reply" }, { status: 503 });
     });
-    const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-      headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
+    const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+      headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
       body: JSON.stringify({ action: "review_accept", ...ref, base_version: 3, source_receipt_id: source, observation_id: observation, confirmed: true }) }), env);
     const result = await response.json();
     assert.equal(result.status, matches ? "resolved" : "attention_required");
@@ -560,8 +560,8 @@ test("Owner abandonment is a separate confirmed CAS action and rejects browser m
     return Response.json({ status: "resolved", resolution: "abandoned_registration", ...ref, receipt_id: receipt, base_version: 3,
       source_receipt_id: source, observation_id: null, execution_permitted: false });
   });
-  const request = extra => new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-    headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" }, body: JSON.stringify({ ...body, ...extra }) });
+  const request = extra => new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+    headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" }, body: JSON.stringify({ ...body, ...extra }) });
   const result = await (await worker.fetch(request({}), env)).json();
   assert.equal(result.status, "resolved"); assert.equal(result.resolution, "abandoned_registration"); assert.equal(result.receipt_id, receipt);
   assert.deepEqual(inputs.map(input => input.action), ["recovery_inspect", "review_abandon"]);
@@ -595,8 +595,8 @@ test("a Drive edit after preview is freshly observed and refuses acceptance of t
     assert.notDeepEqual(semantic(input.observation), semantic(original));
     return Response.json({ code: "40001", message: "private changed observation" }, { status: 409 });
   });
-  const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-    headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
+  const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+    headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
     body: JSON.stringify({ action: "review_accept", ...f.ref, source_receipt_id: f.source, base_version: 3, observation_id: f.observationId, confirmed: true }) }), env);
   const result = await response.json();
   assert.equal(result.review_error, "REVIEW_REFRESH_REQUIRED"); assert.notEqual(result.status, "resolved");
@@ -647,8 +647,8 @@ test("existing delegation refreshes the same quarantined job once, reloads Owner
       if (u.pathname === "/drive/v3/files/root" && u.searchParams.get("fields")?.includes("capabilities")) return Response.json({ ...await response.json(), isAppAuthorized: true, capabilities: { canAddChildren: true } });
       return response;
     });
-    const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-      headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
+    const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+      headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" },
       body: JSON.stringify({ action, ...f.ref }) }), env);
     const result = await response.json();
     assert.equal(result.status, action === "settle" ? "committed" : "review_prepared");
@@ -679,8 +679,8 @@ test("disabled or stopped renewal never exchanges a token or enables a delegatio
       if (name === "whimwren_storage_refresh_worker_v1") { assert.equal(input.action, "claim"); return Response.json({ status: "not_acquired" }); }
       assert.equal(input.action, "report"); return Response.json({ status: "recorded", ...f.ref, execution_permitted: false });
     });
-    const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
-      headers: { origin: "https://clued.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" }, body: JSON.stringify({ action: "review_prepare", ...f.ref }) }), env);
+    const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/storage/recovery", { method: "POST",
+      headers: { origin: "https://whimwren.example.invalid", authorization: "Bearer owner-jwt", "content-type": "application/json" }, body: JSON.stringify({ action: "review_prepare", ...f.ref }) }), env);
     const result = await response.json(); assert.notEqual(result.status, "review_prepared"); assert.equal(result.diagnostic.reason, "CREDENTIAL_EXPIRING");
     assert.equal(actions.filter(action => action === "claim").length, enabled ? 1 : 0);
     t.mock.restoreAll();

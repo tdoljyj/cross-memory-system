@@ -21,7 +21,7 @@ const repo = 'fixture/release-pr-open';
 const ref = n => `${repo}#${n}`;
 
 test('manual release protects open pull requests served by the claim; every claim answer lists open_prs', async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-release-pr-open-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-release-pr-open-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(),
     persistent: false, onLog() {}, onError(m) { process.stderr.write(`${m}\n`); } });
   const clients = [];

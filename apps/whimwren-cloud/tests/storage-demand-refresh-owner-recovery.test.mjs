@@ -7,7 +7,7 @@ const worker=await loadContinuityWorker();
 const scope='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly';
 test('Owner recovery honors a fresh terminal result after one exact-job renewal and never reloads the old effect',async t=>{
   for(const terminal of ['committed','cancelled']){
-    const owner=randomUUID(),connection=randomUUID(),job=randomUUID(),intent=randomUUID(),receipt=randomUUID(),origin='https://clued.example.invalid';
+    const owner=randomUUID(),connection=randomUUID(),job=randomUUID(),intent=randomUUID(),receipt=randomUUID(),origin='https://whimwren.example.invalid';
     const keys={current_key_id:'test',keys:{test:randomBytes(32).toString('base64url')}},vault=await createStorageCredentialVault(keys);
     const context={owner_id:owner,connection_id:connection,provider:'google-drive',provider_subject:'subject',oauth_client_id:'recovery-client',credential_version:1};
     const envelope=await vault.seal(JSON.stringify({token_type:'Bearer',access_token:'expired-original-access',refresh_token:'original-refresh-token',scope,

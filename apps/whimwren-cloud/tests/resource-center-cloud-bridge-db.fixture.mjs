@@ -11,7 +11,7 @@ import { testCredentialRecoveryOAuth } from './resource-center-credential-recove
 import { batchRequests, batchReply } from './google-batch-fixture.mjs';
 
 const sha=s=>createHash('sha256').update(s).digest('hex');
-const dir=await mkdtemp(join(tmpdir(),'clued-cloud-bridge-'));
+const dir=await mkdtemp(join(tmpdir(),'whimwren-cloud-bridge-'));
 await build({stdin:{contents:`export {createStorageCloudWorker} from './worker/storage-cloud-executor.ts'; export {createStorageGoogleRefresh} from './worker/storage-google-refresh.ts'; export {createStorageCredentialVault} from './worker/storage-credential-vault.ts';`,
   resolveDir:fileURLToPath(new URL('../',import.meta.url))},outfile:join(dir,'bridge.mjs'),bundle:true,platform:'node',format:'esm'});
 const {createStorageCloudWorker,createStorageCredentialVault,createStorageGoogleRefresh}=await import(pathToFileURL(join(dir,'bridge.mjs')));
@@ -33,11 +33,11 @@ export async function testCloudBridge(t,admin,server,{user,profile,decision,conn
     const ref={connection_id:connection,job_id:randomUUID()};
     await client.query('select public.whimwren_storage_jobs_v1($1,$2::jsonb)',[bindings[0].token,JSON.stringify({...ref,action:'submit',mutation})]);return ref;
   };
-  const mutation={operation:'create',target_kind:'file',destination_path:'/account/Clued_资料中心/20_P_产品与体验/cloud.txt',content:'云端 UTF-8 exact content'};
+  const mutation={operation:'create',target_kind:'file',destination_path:'/account/Whimwren_资料中心/20_P_产品与体验/cloud.txt',content:'云端 UTF-8 exact content'};
   const ref=await submit(mutation);
   const folder='application/vnd.google-apps.folder';
   const file=(id,name,parent,version='1')=>({id,name,parents:parent?[parent]:[],version,trashed:false,mimeType:folder});
-  const files=new Map([['account-parent',file('account-parent','account')],['account-root',file('account-root','Clued_资料中心','account-parent')],
+  const files=new Map([['account-parent',file('account-parent','account')],['account-root',file('account-root','Whimwren_资料中心','account-parent')],
     ['account-track',file('account-track','20_P_产品与体验','account-root','2')]]);
   let posts=0;let latestId;let losePost=false;
   const read=u=>{

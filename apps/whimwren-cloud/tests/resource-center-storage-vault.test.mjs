@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
 
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-vault-test-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-vault-test-"));
 const output = path.join(directory, "vault.mjs");
 await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-credential-vault.ts", import.meta.url))], outfile: output, bundle: true, platform: "node", format: "esm" });
 const { createStorageCredentialVault } = await import(pathToFileURL(output));

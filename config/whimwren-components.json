@@ -19,7 +19,7 @@
     {
       "id": "skill.whimwren",
       "kind": "skill",
-      "version": "1.0.34",
+      "version": "1.0.36",
       "description": "The Whimwren Skill package (SKILL.md, agents/ and references/), installed on Claude, Codex and other hosts.",
       "root": "skills/whimwren",
       "files": [
@@ -48,8 +48,8 @@
       "id": "mcp.server",
       "kind": "service",
       "version": "0.9.23",
-      "description": "Whimwren MCP/HTTP service (Cloudflare Worker clued-cloud); serverInfo.version and kernel_version. The deployed build is identified by source_commit.",
-      "root": "apps/clued-cloud",
+      "description": "Whimwren MCP/HTTP service (Cloudflare Worker whimwren-cloud); serverInfo.version and kernel_version. The deployed build is identified by source_commit.",
+      "root": "apps/whimwren-cloud",
       "files": [
         "worker/**/*",
         "supabase/migrations/*.sql"
@@ -181,7 +181,7 @@
       }
     },
     {
-      "id": "script.update-clued-skills",
+      "id": "script.update-whimwren-skills",
       "kind": "script",
       "version": "1.0.2",
       "description": "Installer for the Whimwren Skill on Codex endpoints.",
@@ -216,7 +216,7 @@
       "description": "Bounded CI execution proof runtime and its actual quality unit regression entry.",
       "root": ".",
       "files": [
-        "apps/clued-cloud/tests/ci-proof-profiles.test.mjs",
+        "apps/whimwren-cloud/tests/ci-proof-profiles.test.mjs",
         "scripts/ci/whimwren-gated-proof-runtime.mjs",
         "scripts/ci/whimwren-reader-budget-cache.test.mjs"
       ],
@@ -252,7 +252,7 @@
     {
       "id": "plugin.claude-code",
       "kind": "plugin",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "description": "The Whimwren plugin for Claude Code: connection, Skill and hooks in one install. Users install it from main, so a merge that changes it must raise its version.",
       "main_release_command": "git fetch origin main && git merge origin/main && python3 scripts/build_claude_code_plugin.py --release && node apps/whimwren-cloud/scripts/generate-agent-contract.mjs",
       "root": "integrations/claude-code/whimwren",
@@ -283,7 +283,7 @@
       "kind": "script",
       "version": "1.0.1",
       "description": "Generate bounded, exact-client CAS configuration SQL for the original Google Storage callback cutover; no credential access.",
-      "root": "apps/clued-cloud",
+      "root": "apps/whimwren-cloud",
       "files": [
         "scripts/storage-google-redirect-cutover.mjs",
         "tests/storage-google-redirect-cutover.test.mjs"
@@ -303,7 +303,7 @@
         "scripts/storage/README.md",
         "scripts/storage/package_zip.py",
         "tests/test_storage_zip.py",
-        "apps/clued-cloud/tests/storage-zip-packaging.test.mjs"
+        "apps/whimwren-cloud/tests/storage-zip-packaging.test.mjs"
       ]
     },
     {
@@ -318,7 +318,7 @@
         "scripts/ci/whimwren-production-publisher-sources.json",
         "scripts/ci/production-publisher-source-history.fixture.mjs",
         "scripts/ci/fixtures/production-publisher-source-history.v1.json",
-        "apps/clued-cloud/tests/production-publisher-source.test.mjs"
+        "apps/whimwren-cloud/tests/production-publisher-source.test.mjs"
       ],
       "version_marker": {
         "file": "scripts/ci/whimwren-production-publisher-source.mjs",
@@ -348,18 +348,18 @@
       "description": "Native publication/revocation with preserved exact workflow preregistration and accepted clock/upgrade fixes; physical once-per-repository/head/role scanner-start gate and durable restrictive holds; the hosted relay is removed. Offline fixtures grant no live qualification; exact Source, Worker/SQL policy activation and installation require separate formal acceptance.",
       "root": ".",
       "files": [
-        "apps/clued-cloud/supabase/migrations/20261029050000_work_claim_independent_publication_v1.sql",
-        "apps/clued-cloud/supabase/migrations/20261102151506_ci_scan_start_keys_v1.sql",
-        "apps/clued-cloud/supabase/migrations/20261108144312_work_claim_mechanical_files_v1.sql",
-        "apps/clued-cloud/supabase/migrations/20261108161615_work_claim_pr_task_binding_v1.sql",
-        "apps/clued-cloud/supabase/migrations/20261108204157_work_claim_pr_terminal_release_v1.sql",
-        "apps/clued-cloud/tests/bootstrap-ordinary-gitleaks-successor.test.mjs",
-        "apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs",
-        "apps/clued-cloud/tests/work-claims-generated-files-db.test.mjs",
-        "apps/clued-cloud/tests/work-claims-pr-task-binding-db.test.mjs",
-        "apps/clued-cloud/tests/work-claims-pr-terminal-release-db.test.mjs",
-        "apps/clued-cloud/tests/work-claims-transport.test.mjs",
-        "apps/clued-cloud/worker/work-claims.ts",
+        "apps/whimwren-cloud/supabase/migrations/20261029050000_work_claim_independent_publication_v1.sql",
+        "apps/whimwren-cloud/supabase/migrations/20261102151506_ci_scan_start_keys_v1.sql",
+        "apps/whimwren-cloud/supabase/migrations/20261108144312_work_claim_mechanical_files_v1.sql",
+        "apps/whimwren-cloud/supabase/migrations/20261108161615_work_claim_pr_task_binding_v1.sql",
+        "apps/whimwren-cloud/supabase/migrations/20261108204157_work_claim_pr_terminal_release_v1.sql",
+        "apps/whimwren-cloud/tests/bootstrap-ordinary-gitleaks-successor.test.mjs",
+        "apps/whimwren-cloud/tests/ci-scan-start-native-db.test.mjs",
+        "apps/whimwren-cloud/tests/work-claims-generated-files-db.test.mjs",
+        "apps/whimwren-cloud/tests/work-claims-pr-task-binding-db.test.mjs",
+        "apps/whimwren-cloud/tests/work-claims-pr-terminal-release-db.test.mjs",
+        "apps/whimwren-cloud/tests/work-claims-transport.test.mjs",
+        "apps/whimwren-cloud/worker/work-claims.ts",
         "config/whimwren-mechanical-files.json",
         "scripts/ci/whimwren-gated-proof-profiles.json",
         "scripts/ci/whimwren-gated-proof-role-specs.json",
@@ -764,7 +764,7 @@
         ".github/actions/ci-temporary-storage/setup.py",
         ".github/actions/ci-temporary-storage/check-workflows.mjs",
         ".github/actions/ci-temporary-storage/coverage.json",
-        "apps/clued-cloud/tests/ci-temporary-storage.test.mjs"
+        "apps/whimwren-cloud/tests/ci-temporary-storage.test.mjs"
       ]
     },
     {

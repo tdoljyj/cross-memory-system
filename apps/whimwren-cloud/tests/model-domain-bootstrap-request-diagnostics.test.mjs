@@ -80,7 +80,7 @@ test('actual Worker reports readiness rejection without an Owner request or priv
     return Response.json({ ...readiness(), evaluated_at: new Date(Date.now() + 60000).toISOString() });
   };
   try {
-    const request = new Request('https://clued.test/mcp', {
+    const request = new Request('https://whimwren.test/mcp', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_model_dataset_split_bootstrap_request', arguments: input } }),
     });
@@ -113,7 +113,7 @@ test('actual read-only readiness Worker route preserves bounded failure reasons 
         assert(path.endsWith('/whimwren_model_dataset_split_bootstrap_readiness_candidate'));
         return reply();
       };
-      const request = new Request('https://clued.test/mcp', {
+      const request = new Request('https://whimwren.test/mcp', {
         method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
           name: 'whimwren_model_dataset_split_bootstrap_readiness', arguments: {},

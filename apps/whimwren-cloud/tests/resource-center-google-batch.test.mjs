@@ -7,7 +7,7 @@ import test from "node:test";
 import {build} from "esbuild";
 import {Miniflare} from "miniflare";
 import {batchRequests,batchReply} from "./google-batch-fixture.mjs";
-const dir=await mkdtemp(path.join(os.tmpdir(),"clued-metadata-batch-")),outfile=path.join(dir,"batch.mjs");
+const dir=await mkdtemp(path.join(os.tmpdir(),"whimwren-metadata-batch-")),outfile=path.join(dir,"batch.mjs");
 await build({entryPoints:[fileURLToPath(new URL("../worker/storage-google-metadata-batch.ts",import.meta.url))],outfile,bundle:true,platform:"node",format:"esm"});
 const {createStorageGoogleMetadataBatch}=await import(pathToFileURL(outfile));
 function fixture(handler=parts=>batchReply(parts.map(p=>({...p,value:{id:p.path.split("?")[0].split("/").at(-1)}}))),extra={}) {

@@ -173,7 +173,7 @@ test('the rules brief is resume read without writing', async (t) => {
     };
     const worker = await loadContinuityWorker();
     const call = async (who, args) => {
-      const response = await worker.fetch(new Request('https://clued.test/mcp', {
+      const response = await worker.fetch(new Request('https://whimwren.test/mcp', {
         method: 'POST', headers: { authorization: `Bearer ${who.token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_rules_brief', arguments: args } }),
       }), env, ctx);

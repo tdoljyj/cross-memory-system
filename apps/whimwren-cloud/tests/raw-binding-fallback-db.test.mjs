@@ -9,7 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
-// Migration 20261009050000 closes "a Binding without a v12 authorization is let through" (P0-4 step 7b; Clued Task
+// Migration 20261009050000 closes "a Binding without a v12 authorization is let through" (P0-4 step 7b; Whimwren Task
 // 9a4d6d2c, Owner Decisions 29bff239 and d0458559). Such a Binding is refused unless
 // whimwren_private.raw_binding_grants_v1 names it; the migration names only the Projection Builder, for read on
 // global; nobody but the database owner can write that table; a second run changes nothing.
@@ -21,7 +21,7 @@ const hex = () => crypto.randomBytes(32).toString('hex');
 
 
 test('a Binding without a v12 authorization needs an explicit raw grant', { timeout: 900000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-raw-binding-fallback-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-raw-binding-fallback-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

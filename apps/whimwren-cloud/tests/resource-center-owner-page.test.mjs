@@ -9,12 +9,12 @@ const compiled=ts.transpileModule(source,{compilerOptions:{
   module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020,esModuleInterop:true,
 }}).outputText;
 const active={id:"10000000-0000-4000-8000-000000000090",version:4,provider:"google-drive",state:"active",auth_mode:"account_policy",
-  root_name:"Clued_资料中心",policy_active:true,actions:["inspect","create_file","create_topic"],
+  root_name:"Whimwren_资料中心",policy_active:true,actions:["inspect","create_file","create_topic"],
   refresh_enabled:true,database_execution_enabled:false,profile_current:true,
   profile_id:"10000000-0000-4000-8000-000000000091",project_id:"10000000-0000-4000-8000-000000000092",
   profile_version:1,root_folder_id:"fixture-root",root_parent_id:"fixture-parent",managed_root:"/registered/fixture-root",
   created_by_clued:false,root_stopped:false,root_stop_generation:0,normal_use_enabled:false,
-  physical_location:{status:"verified",source:"google_drive_metadata",path:"我的云端硬盘/Clued_资料中心",root_name:"Clued_资料中心"}};
+  physical_location:{status:"verified",source:"google_drive_metadata",path:"我的云端硬盘/Whimwren_资料中心",root_name:"Whimwren_资料中心"}};
 const writeStatus=classes=>({active:true,policy_generation:classes.length+1,
   disclosure_version:"whimwren.storage-modify-disclosure/1",overwrite_disclosure_version:"whimwren.storage-overwrite-disclosure/1",classes});
 const readStatus=(classes,generation=classes.length+1)=>({active:classes.includes("read"),read_generation:generation,
@@ -271,7 +271,7 @@ test("everyday page shows exact scope and a paused execution gate without techni
   assert.deepEqual(JSON.parse(f.calls[0].init.body),{action:"list"});
   assert.equal(f.request("/v1/storage/normal-use","status").url,"/v1/storage/normal-use");
   assert.deepEqual(f.featureCalls().slice(1).map(c=>c.url),["/v1/storage/normal-use","/v1/storage/read-access","/v1/storage/write-access"]);
-  assert.match(f.text(),/Clued_资料中心/);assert.match(f.text(),/连接执行条件：当前未满足/);
+  assert.match(f.text(),/Whimwren_资料中心/);assert.match(f.text(),/连接执行条件：当前未满足/);
   assert.equal(f.text().includes(active.id),false);
   for(const phrase of ["Agent 存储权限","Decision ID","授权客户端","登记账号连接"])assert.equal(f.text().includes(phrase),false);
 });
@@ -407,14 +407,14 @@ test("moving files to the trash is its own toggle with its own disclosure; a ser
   f.button("读取回收站确认").props.onClick();await f.settle();
   assert.equal(f.request("/v1/storage/trash-confirmation","status").url,"/v1/storage/trash-confirmation");
   assert.deepEqual(JSON.parse(f.request("/v1/storage/trash-confirmation","status").init.body),{action:"status",connection_id:active.id});
-  const item=(extra={})=>({operation:"delete",target_kind:"file",path:"/Clued_资料中心/20_P/a.md",provider_file_id:"drive-a",
+  const item=(extra={})=>({operation:"delete",target_kind:"file",path:"/Whimwren_资料中心/20_P/a.md",provider_file_id:"drive-a",
     provider_file_version:"9",current:true,used:false,...extra});
   const batch=(status,items)=>({batch_id:"batch-1",status,created_at:"2026-10-01T00:00:00Z",expires_at:"2026-10-02T00:00:00Z",items});
-  const stale={...batch("pending",[item(),item({path:"/Clued_资料中心/20_P/b.md",provider_file_id:"drive-b",current:false})]),batch_id:"batch-0"};
-  const pending=batch("pending",[item(),item({operation:"restore",target_kind:"directory",path:"/Clued_资料中心/20_P/old",provider_file_id:"drive-d",provider_file_version:"2"})]);
+  const stale={...batch("pending",[item(),item({path:"/Whimwren_资料中心/20_P/b.md",provider_file_id:"drive-b",current:false})]),batch_id:"batch-0"};
+  const pending=batch("pending",[item(),item({operation:"restore",target_kind:"directory",path:"/Whimwren_资料中心/20_P/old",provider_file_id:"drive-d",provider_file_version:"2"})]);
   f.respond(f.pending("/v1/storage/trash-confirmation","status"),{destructive:true,policy_generation:2,limit:5,window_hours:24,batches_truncated:true,batches:[pending,stale]});await f.settle();
-  assert.match(f.text(),/移入回收站：\/Clued_资料中心\/20_P\/a\.md（ID drive-a，版本 9）/);
-  assert.match(f.text(),/从回收站恢复（空目录）：\/Clued_资料中心\/20_P\/old/);
+  assert.match(f.text(),/移入回收站：\/Whimwren_资料中心\/20_P\/a\.md（ID drive-a，版本 9）/);
+  assert.match(f.text(),/从回收站恢复（空目录）：\/Whimwren_资料中心\/20_P\/old/);
   assert.match(f.text(),/已变化，不能确认/);assert.match(f.text(),/只显示最近 20 个批次/);
   assert.match(f.text(),/同一客户端登记/);assert.equal(f.text().includes("同一 Agent"),false);
   // A batch with a changed item cannot be confirmed; the current one can, as a whole.
@@ -508,7 +508,7 @@ test("normal use with a normal credential is one native CAS mutation under the v
   assert.match(f.text(),/目录结构和正文读取均已停止/);
   const on=f.button("开启读取与搜索");on.props.onClick();on.props.onClick();await f.settle();
   assert.equal(f.featureCalls().length,5);
-  assert.match(f.prompts.at(-1),/读取「Clued_资料中心」内的全部文件，包括你手动上传的文件/);
+  assert.match(f.prompts.at(-1),/读取「Whimwren_资料中心」内的全部文件，包括你手动上传的文件/);
   assert.match(f.prompts.at(-1),/查看你 Google 云端硬盘中的所有文件/);assert.match(f.prompts.at(-1),/这个限制由 Whimwren 保证，不由 Google 保证/);
   assert.equal(f.prompts.at(-1).includes("前往 Google 授权页面"),false);
   assert.deepEqual(JSON.parse(f.request("/v1/storage/normal-use","enable").init.body),{action:"enable",connection_id:active.id,base_generation:1,
@@ -568,7 +568,7 @@ test("managing existing files: one button starts Google re-consent with the full
   assert.match(f.text(),/修改对象：仅 Whimwren 创建或已纳管的文件和文件夹/);assert.match(f.text(),/只扩展可纳管范围，不开启任何写入操作/);
   f.button("允许纳管已有文件").props.onClick();await f.settle();
   const prompt=f.prompts.at(-1);
-  assert.match(prompt,/“纳管”「Clued_资料中心」里你自己拥有的已有文件和文件夹：一次一个，只登记、不改动/);
+  assert.match(prompt,/“纳管”「Whimwren_资料中心」里你自己拥有的已有文件和文件夹：一次一个，只登记、不改动/);
   assert.match(prompt,/查看、修改、创建和删除你 Google 云端硬盘中的所有文件/);assert.match(prompt,/这个限制由 Whimwren 保证，不由 Google 保证/);
   assert.match(prompt,/整个云端硬盘都可能被读取或改写/);assert.match(prompt,/第三方应用和服务/);assert.match(prompt,/前往 Google 授权页面/);
   assert.equal(prompt.includes("撤回全部文件读取授权"),false,"never points to a control that does not exist");
@@ -670,7 +670,7 @@ test("storage step 3: directories without an access digest are recovered in the 
   assert.match(a.text(),/已确认“资料\/对外分享”的当前共享设置；它下面的目录会随后自动核对/);
   for(const missing of [{count:0,directories:[]},undefined]){
     const g=fixture();await g.settle();g.respond(g.pending("/v1/storage/lifecycle","list"),{connections:[{...active,access_digest_missing:missing}],worker_execution_enabled:false});await g.settle();
-    assert.equal(/自动核对|暂不写入/.test(g.text()),false);assert.match(g.text(),/Clued_资料中心/);
+    assert.equal(/自动核对|暂不写入/.test(g.text()),false);assert.match(g.text(),/Whimwren_资料中心/);
   }
   // A malformed or refused attention read only leaves the notice out.
   for(const [answer,status] of [[{contract:"whimwren.storage-access-digest-attention/1",connections:[{connection_id:active.id,count:1,
@@ -678,9 +678,9 @@ test("storage step 3: directories without an access digest are recovered in the 
     const bad=fixture();await bad.settle();bad.respond(bad.pending("/v1/storage/lifecycle","list"),{connections:[{...active,
       access_digest_missing:{count:1,directories:[{path:"x",since:"2026-10-08T00:00:00Z"}]}}],worker_execution_enabled:false});
     await bad.settle();bad.respond(bad.pending("/v1/storage/owner","digest_attention"),answer,status);await bad.settle();
-    assert.match(bad.text(),/Clued_资料中心/);assert.equal(/暂不写入|private|无需操作/.test(bad.text()),false);
+    assert.match(bad.text(),/Whimwren_资料中心/);assert.equal(/暂不写入|private|无需操作/.test(bad.text()),false);
   }
   // A malformed field is not a connection.
   const h=fixture();await h.settle();h.respond(h.pending("/v1/storage/lifecycle","list"),{connections:[{...active,access_digest_missing:{count:"x",directories:[]}}],worker_execution_enabled:false});await h.settle();
-  assert.equal(h.text().includes("Clued_资料中心"),false);
+  assert.equal(h.text().includes("Whimwren_资料中心"),false);
 });

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const worker = await loadContinuityWorker();
-const origin = "https://clued.example.invalid";
+const origin = "https://whimwren.example.invalid";
 const token = "whimwren_bnd_" + "a".repeat(40);
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
 const request = (body, bearer = token) => new Request(origin + "/v1/storage/jobs", {

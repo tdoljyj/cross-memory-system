@@ -12,7 +12,7 @@ let workerPromise, extractorPromise;
 // tests in this suite already do.
 export function loadContinuityWorker() {
   workerPromise ??= (async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "clued-continuity-route-"));
+    const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-continuity-route-"));
     const output = path.join(directory, "continuity.mjs");
     // No pdf.js patch here: the main Worker never bundles pdf.js (StorageNormalUse
     // §4.5, Owner decision 7210e5a5); PDFs go to the extractor Worker binding.
@@ -49,7 +49,7 @@ export function loadContinuityWorker() {
  * RPC path is exercised under workerd by resource-center-storage-pdf-extractor.test.mjs. */
 export function loadPdfExtractorBinding() {
   extractorPromise ??= (async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "clued-pdf-extractor-"));
+    const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-pdf-extractor-"));
     const output = path.join(directory, "extractor.mjs");
     await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-pdf-extractor-core.ts", import.meta.url))], outfile: output,
       bundle: true, platform: "node", format: "esm", logLevel: "silent", plugins: [pdfDecodeGuardEsbuildPlugin()] });

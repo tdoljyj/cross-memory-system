@@ -66,7 +66,7 @@
 
 **1. 权限对象**
 
-- 旧模式是逐客户端授权 `clued_private.storage_client_grants_v1`，按 connection + Binding 存储。其 `actions` 约束为 `{inspect, create_file, create_topic}` 的**子集**（`<@`，`..._account_connection_v1.sql:28`）。
+- 旧模式是逐客户端授权 `whimwren_private.storage_client_grants_v1`，按 connection + Binding 存储。其 `actions` 约束为 `{inspect, create_file, create_topic}` 的**子集**（`<@`，`..._account_connection_v1.sql:28`）。
 - 新模式是账号策略 `storage_account_policies_v2`，连接的 `auth_mode ∈ {legacy, account_policy, revoked}`。其 `actions` 被**精确**钉死为这三项（`..._account_policy_foundation_v2.sql:63-64`）。
 - 策略行除状态列外不可变（触发器，`foundation_v2.sql:182-187`）。
 - 判定器 `storage_policy_evaluate_v2` 会重算摘要，并与行内的 `scope_digest` 比对（`:339-340`）。摘要函数 `storage_policy_scope_digest_v2` 把合同名 `whimwren.storage-account-scope/2` 和 actions 三元组都写死在函数体里（`:143-148`）。
@@ -87,7 +87,7 @@
 
 **3. 判定器已预留**
 
-- 线上 `public.clued_resource_center_authority_v1` 以 `..._authority_denial_reasons_v1.sql:20` 起的函数体为准（`create or replace`）；原始定义在 `..._artifact_authority_v1.sql:346-491`。
+- 线上 `public.whimwren_resource_center_authority_v1` 以 `..._authority_denial_reasons_v1.sql:20` 起的函数体为准（`create or replace`）；原始定义在 `..._artifact_authority_v1.sql:346-491`。
 - 它接受 `create/write/replace/move/rename/delete` 六种操作，并校验操作形状：
   - `delete` 只有源；
   - `move` / `rename` 有源和目标；
@@ -106,7 +106,7 @@
 
 **5. 只读观测**
 
-- 已有 Owner 专用的目录探针 `clued_storage_directory_probe_v1`，只授予 `authenticated`，需要原生 Owner 会话（`..._directory_probe_v1.sql:165`）。
+- 已有 Owner 专用的目录探针 `whimwren_storage_directory_probe_v1`，只授予 `authenticated`，需要原生 Owner 会话（`..._directory_probe_v1.sql:165`）。
 - 探针只做 GET 元数据和边界扫描，不读正文，也不对 Agent 开放。
 
 **6. 目录登记**
@@ -339,7 +339,7 @@
 
 **存放位置**
 
-- 专用表 `clued_private.storage_read_receipts_v1`，不写入 `whimwren_audit_receipts`。这样避免把“读过”误当成“改过”，也把读回执的量与写回执隔离开。
+- 专用表 `whimwren_private.storage_read_receipts_v1`，不写入 `whimwren_audit_receipts`。这样避免把“读过”误当成“改过”，也把读回执的量与写回执隔离开。
 - 按 `(owner_id, created_at)` 分区或建索引。保留期与写回执一致（D5）。
 
 **内容**
@@ -401,7 +401,7 @@
 
 **P6 实现说明（2026-10-02，Owner Decisions `c47efe38`、`746fd078`；迁移 `20261002080000`）**：
 
-- **等级与开关。** 目录 move 使用单独的 `modify_subtree` 写入等级（独立开关与说明 `whimwren.storage-subtree-disclosure/1`）。/3 策略的 actions 是 create 集合加上 `modify`、`overwrite`、`destructive`、`modify_subtree` 中任意几项，按这个顺序排列（`clued_private.storage_write_actions_v1`）。
+- **等级与开关。** 目录 move 使用单独的 `modify_subtree` 写入等级（独立开关与说明 `whimwren.storage-subtree-disclosure/1`）。/3 策略的 actions 是 create 集合加上 `modify`、`overwrite`、`destructive`、`modify_subtree` 中任意几项，按这个顺序排列（`whimwren_private.storage_write_actions_v1`）。
 - **提交形状。** 提交为 `{operation: move, target_kind: directory, source_path, destination_path, source_file_version, source_file_id}`，以 Drive ID、路径和调用方观测到的版本共同指定目录。名称不变、父目录改变；不能移到自身或自身之下；track（根的直属目录）不能移动。
 - **判定器。** 源目录与其他已登记目录一样，按共享状态而不是 Drive 版本与登记比对，因为子项变化时 Drive 会推进文件夹版本。判定器还要求：
   - 源目录的父目录是 Drive 报告的已登记父目录；目标父目录不能是根本身（`track_forbidden`）；

@@ -3,7 +3,7 @@
 状态：**设计已选定，剩余实施待验证。** Owner 2026-10-08 Decision `1427642f` 接受设计 A 与 7 天备份，第 1 步先单独上线；Decision `096df8b8` 一并收紧 Binding 表的插入、修改、删除，并把「无 v12 授权记录即放行」列为后续一步；Decision `2ec964af` 选定第 2 步的「写入自动转换」（§4.7）。Owner 2026-10-09 Decision `818a9b05-4115-4143-8874-da7bdf6f9c4b`（Receipt `21190495-ac1b-45c8-a858-a7451c39c754`）是原设计与顺序依据：2b 身份与凭据分开、增加摘要版本；两把发行方凭据逐把切换，验证后立即停用对应旧凭据；C1 按两阶段方案开发，与 2b 并行，Owner 配合导入签名密钥。Owner 2026-10-10 Decision `23d196f2-a6d5-4116-9d18-8c4091ddf925@1`（Receipt `158ee731-4672-4cc8-8793-c0c450c14586`）仅将本次 P0-4 的生产观察时间下限改为至少 6 小时，其余顺序和门保持；适用条件与起止时间见 §6.2，不推广为全产品规则。第 1、2a、7a/7b 已完成上线的范围不重做；2b、C1 与第 6 步合同勘误仍待各自实现、验证和收口。设计选择与开发授权不代替精确生产迁移、Worker 发布、权限收回或冻结合同勘误所需的授权。
 日期：2026-10-10（原现状基线保留 2026-10-08 的核对边界）
 来源：审计 P0-4 Task `9a4d6d2c` 的步骤 4（库里存的哈希不再等于口令、G6 门不再信任客户端提交的提交号）与步骤 5（Worker 脱离 anon）；Owner Decision `8a7e345f`（2026-10-08，两步合并为一份设计稿，只写方案）。前置工作：步骤 1 卫生迁移 `20261007120000_db_security_hygiene.sql`（Decision `eed7154f`，已在生产），以及 [docs/maintenance/database-security.md](../../../docs/maintenance/database-security.md) 的「Left for later」。
-对照基线：main `b290d0dd`（2026-10-08），生产库 `clued-prod` 2026-10-08 只读核对（安全检查：anon 可执行的 SECURITY DEFINER 函数 84、authenticated 69、search_path 可变 0、`rls_enabled_no_policy` 118、泄露密码保护关闭）。
+对照基线：main `b290d0dd`（2026-10-08），生产库 `whimwren-prod` 2026-10-08 只读核对（安全检查：anon 可执行的 SECURITY DEFINER 函数 84、authenticated 69、search_path 可变 0、`rls_enabled_no_policy` 118、泄露密码保护关闭）。
 
 ---
 
@@ -17,16 +17,16 @@
 
 **范围**
 
-- 所有以「调用方提交的哈希」作凭据的数据库函数：Binding 令牌（`p_token_hash`）、服务端发行方密钥（`p_issuer_hash`）、授权批准时写入的 `p_binding_hash`，以及 Resource Center 的 `clued_rc*_` 令牌。
+- 所有以「调用方提交的哈希」作凭据的数据库函数：Binding 令牌（`p_token_hash`）、服务端发行方密钥（`p_issuer_hash`）、授权批准时写入的 `p_binding_hash`，以及 Resource Center 的 `whimwren_rc*_` 令牌。
 - Cloudflare Worker 访问 PostgREST 时使用的数据库角色。
-- `clued_mcp_currentness_g6_gate` 对 `__transport_source_commit` 的信任。
+- `whimwren_mcp_currentness_g6_gate` 对 `__transport_source_commit` 的信任。
 - 已登录用户（`authenticated`）对凭据列的读取。
 
 **非目标**
 
 - 不改令牌格式、签发方式、有效期或撤销语义（[HeadlessBindingIssuance.v0.1.md](../connection-authorization/HeadlessBindingIssuance.v0.1.md)）。
 - 不改人类会话（Supabase Auth JWT，`authenticated`）的路径；Console 照旧。
-- 不改 Owner Grant 的授权语义：门口函数照旧经 `clued_private.resolve_binding` 认证 Binding，只是比对方式变了（见 §9 对 MergeAdmission §1 非目标的说明）。
+- 不改 Owner Grant 的授权语义：门口函数照旧经 `whimwren_private.resolve_binding` 认证 Binding，只是比对方式变了（见 §9 对 MergeAdmission §1 非目标的说明）。
 - 不处理 Worker 自身被攻破、数据库超级用户、Supabase 控制台账号被盗（§11）。
 - 不含泄露密码保护（P0-4 步骤 3，Owner 控制台设置）与 mtpe 测试 schema 清理（步骤 2，Decision `8a7e345f` 定为以后再做）。
 
@@ -38,16 +38,16 @@
 
 | 调用方 | 走法 | 数据库角色 | 凭据 |
 |---|---|---|---|
-| Worker，Binding 路径（66 个 RPC：`clued_mcp_*`、记录、项目、信息流、认领、消息、Owner 请求、模型、集成等） | `fetch /rest/v1/rpc/*`，`apikey` 与 `Authorization` 都是 publishable key（`worker/continuity.ts` `supabaseRequest`） | `anon` | `p_token_hash = sha256(Binding 令牌)` |
+| Worker，Binding 路径（66 个 RPC：`whimwren_mcp_*`、记录、项目、信息流、认领、消息、Owner 请求、模型、集成等） | `fetch /rest/v1/rpc/*`，`apikey` 与 `Authorization` 都是 publishable key（`worker/continuity.ts` `supabaseRequest`） | `anon` | `p_token_hash = sha256(Binding 令牌)` |
 | Worker，发行方路径（10 个存储与授权后台 RPC） | 同上 | `anon` | `p_issuer_hash = sha256(WHIMWREN_STORAGE_CONNECTOR_ISSUER 或 WHIMWREN_AUTHORIZATION_ISSUER_TOKEN)` |
-| Worker，两者都要（`clued_storage_read_v1`、`clued_storage_staging_v1`） | 同上 | `anon` | 两个哈希 |
-| Worker，P5（8 个 `clued_p5_*`） | `Authorization: Bearer WHIMWREN_P5_GATEWAY_TOKEN` | `clued_p5_gateway`（NOLOGIN，授予 `authenticator`） | 网关 JWT + `p_token_hash` |
-| Worker，GitHub 默认分支 PR 合入事件 | `POST /v1/github/events` 验签后调用 `clued_work_pr_merged_event_v1(jsonb)` | 仅 `clued_worker_gateway` | 原始请求体的 HMAC-SHA256 证明投递来源。数据库调用使用 Worker 网关 JWT，释放回执的 `released_by_binding_id` 为 null。 |
-| Worker，GitHub 托管作业的身份证明 | `POST /v1/ci/hosted/rpc/<rpc>` 验 GitHub Actions OIDC 令牌后调用 `clued_ci_hosted_rpc_v1(jsonb,text,jsonb)` | 仅 `clued_worker_gateway` | GitHub 对“仓库号、环境 whimwren-admission、main 上的工作流”的 RS256 签名证明调用方。数据库调用使用 Worker 网关 JWT；数据库以登记的锚定连接身份执行清单内的 RPC，不接收任何 Whimwren 令牌。 |
-| Worker，人类会话转发（33 个 `clued_user_*` 等，及 7 个带发行方哈希、5 个带原始发行方密钥 `p_issuer_secret` 的） | `Authorization: Bearer <用户 JWT>` | `authenticated` | 用户 JWT（+ 发行方哈希或原始密钥） |
-| CI 准入 `scripts/ci/clued-work-admission.mjs` | publishable key | `anon` | `sha256(CLUED_ADMISSION_CLUED_TOKEN)`：`clued_owner_grant_admission_door_v1`、`clued_work_verify_v1`、`clued_work_claim_adopt_v1`、`clued_work_merge_slot_return_v1` |
-| CI 发布 `scripts/ci/clued-release-door.mjs`（2026-11-19 起，迁移 `20261119130000_release_door_db_identity_v1`） | 直连 Postgres（`WHIMWREN_MIGRATION_DATABASE_URL`） | 登录角色（只有它能执行） | 数据库口令：`clued_private.release_door_v1`。发布令牌与公开门的发布动作已退役 |
-| 钩子 `scripts/hooks/whimwren_work_claim_guard.py` | publishable key | `anon` | `sha256(WHIMWREN_CONTEXT_READ_TOKEN)`：`clued_work_claims_active_v1` |
+| Worker，两者都要（`whimwren_storage_read_v1`、`whimwren_storage_staging_v1`） | 同上 | `anon` | 两个哈希 |
+| Worker，P5（8 个 `whimwren_p5_*`） | `Authorization: Bearer WHIMWREN_P5_GATEWAY_TOKEN` | `clued_p5_gateway`（NOLOGIN，授予 `authenticator`） | 网关 JWT + `p_token_hash` |
+| Worker，GitHub 默认分支 PR 合入事件 | `POST /v1/github/events` 验签后调用 `whimwren_work_pr_merged_event_v1(jsonb)` | 仅 `clued_worker_gateway` | 原始请求体的 HMAC-SHA256 证明投递来源。数据库调用使用 Worker 网关 JWT，释放回执的 `released_by_binding_id` 为 null。 |
+| Worker，GitHub 托管作业的身份证明 | `POST /v1/ci/hosted/rpc/<rpc>` 验 GitHub Actions OIDC 令牌后调用 `whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)` | 仅 `clued_worker_gateway` | GitHub 对“仓库号、环境 whimwren-admission、main 上的工作流”的 RS256 签名证明调用方。数据库调用使用 Worker 网关 JWT；数据库以登记的锚定连接身份执行清单内的 RPC，不接收任何 Whimwren 令牌。 |
+| Worker，人类会话转发（33 个 `whimwren_user_*` 等，及 7 个带发行方哈希、5 个带原始发行方密钥 `p_issuer_secret` 的） | `Authorization: Bearer <用户 JWT>` | `authenticated` | 用户 JWT（+ 发行方哈希或原始密钥） |
+| CI 准入 `scripts/ci/clued-work-admission.mjs` | publishable key | `anon` | `sha256(CLUED_ADMISSION_CLUED_TOKEN)`：`whimwren_owner_grant_admission_door_v1`、`whimwren_work_verify_v1`、`whimwren_work_claim_adopt_v1`、`whimwren_work_merge_slot_return_v1` |
+| CI 发布 `scripts/ci/whimwren-release-door.mjs`（2026-11-19 起，迁移 `20261119130000_release_door_db_identity_v1`） | 直连 Postgres（`WHIMWREN_MIGRATION_DATABASE_URL`） | 登录角色（只有它能执行） | 数据库口令：`whimwren_private.release_door_v1`。发布令牌与公开门的发布动作已退役 |
+| 钩子 `scripts/hooks/whimwren_work_claim_guard.py` | publishable key | `anon` | `sha256(WHIMWREN_CONTEXT_READ_TOKEN)`：`whimwren_work_claims_active_v1` |
 | Console `app/supabase-browser.ts` | supabase-js + 用户会话 | `authenticated` | 用户 JWT |
 | 部署核验 `scripts/verify-currentness-transport.mjs` | 直连 Postgres（`WHIMWREN_ATTESTATION_DATABASE_URL`） | 登录角色 | 数据库口令；写 G6 运输证明行 |
 
@@ -55,15 +55,15 @@ Worker 里没有 `service_role` 或 `sb_secret_` 密钥。
 
 ### 2.2 库里怎么认证
 
-- Binding：`clued_private.resolve_binding`（及 `resolve_binding_action_v12`、`integration_auth_binding_v1`、`storage_binding_v1`、`p5_resolve_binding`）执行 `where token_hash = p_token_hash`，再查撤销、范围、账号状态与 v12 授权。另有约 15 个函数直接内联比对 `token_hash = p_token_hash`（如 `clued_authorization_status_v12`、`clued_project_list_v2`、`clued_mcp_search_context` 的预检、`clued_storage_connections_v1`、`whimwren_resource_center_*_v1`）。
+- Binding：`whimwren_private.resolve_binding`（及 `resolve_binding_action_v12`、`integration_auth_binding_v1`、`storage_binding_v1`、`p5_resolve_binding`）执行 `where token_hash = p_token_hash`，再查撤销、范围、账号状态与 v12 授权。另有约 15 个函数直接内联比对 `token_hash = p_token_hash`（如 `whimwren_authorization_status_v12`、`whimwren_project_list_v2`、`whimwren_mcp_search_context` 的预检、`whimwren_storage_connections_v1`、`whimwren_resource_center_*_v1`）。
 - 发行方：`authorization_issuer_v12` 与 18 个存储函数内联比对 `issuer_hash = p_issuer_hash`；发行方行在部署时带外写入，没有轮换机制，只有 `revoked_at`。
 - 已经安全的先例：会话令牌（`resolve_session` 收原始 `whimwren_ses_` 令牌、库内 `extensions.digest`）、租约钥匙（`work_claim_lease_key_hash_v1`）、`p_issuer_secret` 函数（库内 `sha256(convert_to(secret,'UTF8'))`）。这些列存的值不能直接拿来调用。
 
 ### 2.3 存放「可直接使用的哈希」的列
 
-`public.clued_agent_bindings.token_hash`、`clued_private.authorization_issuers_v12.token_hash`、`authorization_requests_v12.issuer_hash`、`clued_private.storage_oauth_apps_v1.issuer_hash` 及引用它的 `issuer_hash` 外键列、`resource_center_bindings_v1.token_hash`、`resource_center_writer_bindings_v1.token_hash`、`resource_center_mutations_v1.authority_token_hash`、`resource_center_renewals_v1.token_hash`、`resource_center_rotations_v1.old_*_hash`。准确清单以 §8 第 2 步的目录查询为准（判定规则见 §4.2）。
+`public.whimwren_agent_bindings.token_hash`、`whimwren_private.authorization_issuers_v12.token_hash`、`authorization_requests_v12.issuer_hash`、`whimwren_private.storage_oauth_apps_v1.issuer_hash` 及引用它的 `issuer_hash` 外键列、`resource_center_bindings_v1.token_hash`、`resource_center_writer_bindings_v1.token_hash`、`resource_center_mutations_v1.authority_token_hash`、`resource_center_renewals_v1.token_hash`、`resource_center_rotations_v1.old_*_hash`。准确清单以 §8 第 2 步的目录查询为准（判定规则见 §4.2）。
 
-生产核对（2026-10-08）：`authenticated` 对 `clued_agent_bindings.token_hash` 与 `clued_continuity_sessions` 有 SELECT（RLS 只放行本人的行）；`anon`、`service_role` 都没有；三者对 `clued_private` 都没有 USAGE。
+生产核对（2026-10-08）：`authenticated` 对 `whimwren_agent_bindings.token_hash` 与 `whimwren_continuity_sessions` 有 SELECT（RLS 只放行本人的行）；`anon`、`service_role` 都没有；三者对 `whimwren_private` 都没有 USAGE。
 
 ---
 
@@ -84,7 +84,7 @@ T1 不依赖 T2/T3：即使只有 Worker 能调用，读到哈希的人只要再
 ### 4.1 定义
 
 - **证明值（proof）**：调用方提交的值，即今天的 `p_token_hash` / `p_issuer_hash` / `p_binding_hash`，等于 `sha256(原始令牌)` 的 64 位小写十六进制。**定义与调用方完全不变。**
-- **校验值（verifier）**：`clued_private.credential_verifier_v1(p_proof text) returns text`，`immutable`、`search_path=''`，先检查 `^[0-9a-f]{64}$`（不合格则返回 null，使比对失败），再返回 `encode(extensions.digest('clued.credential-verifier.v1:' || p_proof, 'sha256'), 'hex')`。带域前缀，避免与库里其他 `sha256` 值混用。
+- **校验值（verifier）**：`whimwren_private.credential_verifier_v1(p_proof text) returns text`，`immutable`、`search_path=''`，先检查 `^[0-9a-f]{64}$`（不合格则返回 null，使比对失败），再返回 `encode(extensions.digest('clued.credential-verifier.v1:' || p_proof, 'sha256'), 'hex')`。带域前缀，避免与库里其他 `sha256` 值混用。
 - 证明值有 256 位熵（令牌是 32 字节随机数），所以不需要加盐或慢哈希；校验值不可逆推出证明值。
 
 ### 4.2 改什么
@@ -92,16 +92,16 @@ T1 不依赖 T2/T3：即使只有 Worker 能调用，读到哈希的人只要再
 一个迁移，一个事务：
 
 1. 新建 `credential_verifier_v1`。
-2. 对 §2.3 每一列执行 `update … set col = clued_private.credential_verifier_v1(col) where col ~ '^[0-9a-f]{64}$'`。列名不变、唯一索引不变（映射是单射）。旧 OAuth 绑定里那些没有原始令牌的随机 `token_hash` 也一并变换，结果同样无人能用。
-3. 所有比对处把右侧换成校验值：`token_hash = clued_private.credential_verifier_v1(p_token_hash)`、`issuer_hash = clued_private.credential_verifier_v1(p_issuer_hash)`。函数用 `pg_get_functiondef` 重写的先例见 `20260922142533_context_v2_frontier_source_contract.sql`；对 5 个解析器和约 35 个内联比对函数，按函数显式重建比全局正则替换更稳。
+2. 对 §2.3 每一列执行 `update … set col = whimwren_private.credential_verifier_v1(col) where col ~ '^[0-9a-f]{64}$'`。列名不变、唯一索引不变（映射是单射）。旧 OAuth 绑定里那些没有原始令牌的随机 `token_hash` 也一并变换，结果同样无人能用。
+3. 所有比对处把右侧换成校验值：`token_hash = whimwren_private.credential_verifier_v1(p_token_hash)`、`issuer_hash = whimwren_private.credential_verifier_v1(p_issuer_hash)`。函数用 `pg_get_functiondef` 重写的先例见 `20260922142533_context_v2_frontier_source_contract.sql`；对 5 个解析器和约 35 个内联比对函数，按函数显式重建比全局正则替换更稳。
 4. 所有写入处改写校验值：`clued_authorization_approve_v12` 写入的 `p_binding_hash`、无头签发（库内生成令牌后计算证明值再算校验值）、Resource Center 令牌签发与轮换、集成 `create_or_bind`、发行方行的带外写入运行手册（[connection-authorization-rollout.md](../../../apps/whimwren-cloud/docs/connection-authorization-rollout.md) 与 [resource-center-account-connection.md](../../../docs/maintenance/resource-center-account-connection.md) 改为写 `credential_verifier_v1(sha256(secret))`）。
 5. 判定一列是否在范围内的规则：**有函数拿它与调用方提交的哈希参数比对**，就在范围内；若函数先在库内对原始输入求哈希再比对（会话令牌、租约钥匙、确认令牌等），就不在范围内。
 
 ### 4.3 守卫
 
-- 新增数据库测试：遍历 `pg_proc`（`public` 与 `clued_private`），对函数体做文本检查，凡出现把 `p_token_hash`、`p_issuer_hash`、`p_binding_hash` 直接与列比对、而没有经过 `credential_verifier_v1` 的，测试失败。以后新增函数漏写也会被拦下。
+- 新增数据库测试：遍历 `pg_proc`（`public` 与 `whimwren_private`），对函数体做文本检查，凡出现把 `p_token_hash`、`p_issuer_hash`、`p_binding_hash` 直接与列比对、而没有经过 `credential_verifier_v1` 的，测试失败。以后新增函数漏写也会被拦下。
 - 现有 `test:db`（1000 余项）全部重跑：漏改的比对点会让对应函数一律拒绝（失败即关闭），测试能发现。
-- 迁移后的生产核对（只读）：随机抽一个仍在用的 Binding，经 Worker 调用成功；把它的库内列值当 `p_token_hash` 直接调用 `clued_work_claims_active_v1`，必须被拒。
+- 迁移后的生产核对（只读）：随机抽一个仍在用的 Binding，经 Worker 调用成功；把它的库内列值当 `p_token_hash` 直接调用 `whimwren_work_claims_active_v1`，必须被拒。
 
 ### 4.4 对其他东西的影响
 
@@ -117,10 +117,10 @@ Worker 用用户会话直接访问这张表只有两处（`worker/continuity.ts`
 
 - 收回 `authenticated` 对两张表的表级权限，改为列级 SELECT，覆盖除 `token_hash` 外的所有列；
 - 不再授予 INSERT、DELETE；UPDATE 只授 `revoked_at` 一列；
-- 触发器 `clued_agent_bindings_session_revoke_only`：当前角色是 `authenticated` 时只允许「未撤销 → 已撤销」，拒绝撤销后再改回或挪动时间；SECURITY DEFINER 函数以属主身份执行，不受影响；
+- 触发器 `whimwren_agent_bindings_session_revoke_only`：当前角色是 `authenticated` 时只允许「未撤销 → 已撤销」，拒绝撤销后再改回或挪动时间；SECURITY DEFINER 函数以属主身份执行，不受影响；
 - 可重复执行（经 plpgsql EXECUTE 跑第二遍无变化）。数据库测试 `credential-table-privileges-db.test.mjs` 固定上述行为，并做过变异检查（去掉触发器即失败）。
 
-`clued_continuity_sessions.token_hash` 存的是库内对原始会话令牌求的哈希，本身不能用来调用，收回只为不无谓暴露。A 完成后 `clued_agent_bindings.token_hash` 即使被读到也无用，这一步是纵深防御，同时堵住插入与改写。
+`whimwren_continuity_sessions.token_hash` 存的是库内对原始会话令牌求的哈希，本身不能用来调用，收回只为不无谓暴露。A 完成后 `whimwren_agent_bindings.token_hash` 即使被读到也无用，这一步是纵深防御，同时堵住插入与改写。
 
 ### 4.6 「无 v12 授权记录即放行」（后续一步）
 
@@ -134,7 +134,7 @@ Worker 用用户会话直接访问这张表只有两处（`worker/continuity.ts`
 
 7b 的实现（Decision `d0458559`，取代上面「改成带 v12 授权的 Binding」与「持有 `projection_builder_grants`」两处细节）：
 
-- 迁移 `20261009050000_close_v12_raw_binding_fallback_v1.sql` 新建 `clued_private.raw_binding_grants_v1`（`binding_id`、`context_key`、`actions`、`reason`），只有数据库所有者能写。`authorization_assert_entry_v12` 找不到 v12 授权时，只在这张表列出该 Binding、动作在 `actions` 内、且 `scope` 与 `context_key` 相同时放行，其余一律 `resource_action_not_authorized`。
+- 迁移 `20261009050000_close_v12_raw_binding_fallback_v1.sql` 新建 `whimwren_private.raw_binding_grants_v1`（`binding_id`、`context_key`、`actions`、`reason`），只有数据库所有者能写。`authorization_assert_entry_v12` 找不到 v12 授权时，只在这张表列出该 Binding、动作在 `actions` 内、且 `scope` 与 `context_key` 相同时放行，其余一律 `resource_action_not_authorized`。
 - 迁移只写一行：Projection Builder（`05effaa9`），`global`，`read`。它的三个刷新 RPC 只调用 `resolve_binding(…, 'context:read', 'global')`。用这张表而不是 `projection_builder_grants`，是因为后者按投影键授权，不表达「能读哪个 scope」。
 - 数据库测试大多用 `context_keys = '*'` 的 Binding 跨多个 context 调用，而 v12 条目必须逐个列出 context，所以测试不改成 v12 授权。测试在应用完迁移后调用 `tests/raw-binding-grants-fixture.mjs` 的 `allowRawTestBindings`：它只在测试库里装一个触发器，给没有 v12 授权的 Binding 写一行 `context_key` 为空（任意资源）的授权，行为与本迁移之前相同。`context_key` 为空的行只由测试写；生产行都写明一个 scope。
 - `tests/raw-binding-grants-guard.test.mjs` 要求每个直接插入 Binding 的测试调用该工具、自己写授权行，或用 `raw-binding-grants:` 注释说明为何不需要（例如只应用本迁移之前的迁移）；并检查该触发器不出现在迁移和 Worker 里。
@@ -147,10 +147,10 @@ Worker 用用户会话直接访问这张表只有两处（`worker/continuity.ts`
 - **校验值格式**：`'cv1:' || sha256('clued.credential-verifier.v1:' || 证明值)`。前缀让校验值与 64 位十六进制的证明值在格式上可区分。`credential_verifier_v1` 对不是证明值的输入（含 NULL）返回 `'cv0:'`，它与任何存储值都不相等，也不会让 `<>` 比较变成 NULL 而放行。
 - **写入自动转换**：每个在范围内的列有 `credential_verifier_normalize_v1` 触发器（BEFORE INSERT/UPDATE OF 该列）：写入的若是证明值，就换成校验值；已是校验值则不动，所以复制已存值（如轮换时把旧值写进 `resource_center_rotations_v1`）不会被二次哈希。写入函数与测试照旧写证明值。列上的格式约束改为 `^cv1:[0-9a-f]{64}$`。
 - **比对**：所有与调用方证明值的比较改为与 `credential_verifier_v1(证明值)` 比较。
-- **内部转交**：有些函数把库里存的凭据当作证明值交给另一个函数（`clued_oauth_call` 的全部工具、存储云端执行器、Resource Center 写入日志）。它们改传 `credential_internal_proof_v1(存储值)`：一个随机的 64 位十六进制证明值，`credential_verifier_v1` 只在本事务内把它映射回该校验值。映射放在事务级设置 `whimwren.credential_internal_v1` 里，PostgREST 调用方无法设置；被调函数的格式检查不用改。`clued_oauth_call` 在解析出 Binding 后把 `v_binding.token_hash` 换成内部证明值一次，以后新加的工具照旧写 `v_binding.token_hash` 即可。
+- **内部转交**：有些函数把库里存的凭据当作证明值交给另一个函数（`whimwren_oauth_call` 的全部工具、存储云端执行器、Resource Center 写入日志）。它们改传 `credential_internal_proof_v1(存储值)`：一个随机的 64 位十六进制证明值，`credential_verifier_v1` 只在本事务内把它映射回该校验值。映射放在事务级设置 `whimwren.credential_internal_v1` 里，PostgREST 调用方无法设置；被调函数的格式检查不用改。`whimwren_oauth_call` 在解析出 Binding 后把 `v_binding.token_hash` 换成内部证明值一次，以后新加的工具照旧写 `v_binding.token_hash` 即可。
 - **守卫**：迁移末尾与 `credential-verifier-db.test.mjs` 检查：没有函数把在范围内的列与 `p_*` 参数（或 `h`、`reader_hash`、`writer_hash`）直接比较（`set` 赋值除外，触发器会转换）；测试还检查没有函数把 `x.token_hash` 当参数交给另一个函数（除非先换成内部证明值）。
 - **分两步**：
-  - **2a**：Binding（`clued_agent_bindings.token_hash`）与 Resource Center 令牌列（`resource_center_bindings_v1`、`resource_center_writer_bindings_v1`、`resource_center_renewals_v1` 的 `token_hash`，`resource_center_rotations_v1` 的 `old_*_hash` 与 `request` 里的新哈希，`resource_center_mutations_v1.authority_token_hash`）。迁移 `20261008210000_credential_verifier_v1.sql`。
+  - **2a**：Binding（`whimwren_agent_bindings.token_hash`）与 Resource Center 令牌列（`resource_center_bindings_v1`、`resource_center_writer_bindings_v1`、`resource_center_renewals_v1` 的 `token_hash`，`resource_center_rotations_v1` 的 `old_*_hash` 与 `request` 里的新哈希，`resource_center_mutations_v1.authority_token_hash`）。迁移 `20261008210000_credential_verifier_v1.sql`。
   - **2b**：发行方列（`authorization_issuers_v12.token_hash`、`authorization_requests_v12.issuer_hash`、各 `storage_*.issuer_hash`）。`storage_client_request_digest_v2` 与 `storage_client_redirect_identity_v3` 把 `issuer_hash` 算进已存的不可改登记摘要；`storage_oauth_connection_consent_v1` 与 `storage_onboard_activate_v1` 把发行方证明值写进了不可改回执；`storage_verified_result_v2` 把它存进持久化核验 JSON。因此不能只替换列值，选定设计见 §4.8。
 
 §4.3 的生产核对与 §4.4 的 7 天备份照旧；备份另存被改写函数的原定义（`credential_function_backup_v1`），回退步骤见 [database-security.md](../../../docs/maintenance/database-security.md)。
@@ -170,7 +170,7 @@ Worker 用用户会话直接访问这张表只有两处（`worker/continuity.ts`
 
 ## 5. 设计 B：G6 运输证明（T2 的一部分）
 
-现状：Worker 只在调用 `whimwren_currentness_g6_gate` 时注入 `__transport_source_commit = 构建 SHA`；库里把它与 `clued_private.currentness_transport_attestations`（只由部署核验脚本经直连 Postgres 写入）比对，最多返回 `transport_precheck_ready`，Worker 再把结果提升为 `closed`。直连调用者可以填 `/healthz` 公布的 SHA 通过比对，但拿不到 `closed`。
+现状：Worker 只在调用 `whimwren_currentness_g6_gate` 时注入 `__transport_source_commit = 构建 SHA`；库里把它与 `whimwren_private.currentness_transport_attestations`（只由部署核验脚本经直连 Postgres 写入）比对，最多返回 `transport_precheck_ready`，Worker 再把结果提升为 `closed`。直连调用者可以填 `/healthz` 公布的 SHA 通过比对，但拿不到 `closed`。
 
 方案：**随 C1 第二阶段收口，第一阶段不能提前加只许 Worker 的断言。** 第二阶段把 G6 入口只授予 Worker 角色，并校验 PostgREST 已认证的调用角色，防止以后误授权；`__transport_source_commit` 仍由 Worker 注入，不把调用方输入当作可信运输事实。2026-10-09 核对的 G6 是 SECURITY DEFINER、属主 `postgres`，因此函数内部的 `current_user` 是函数属主，不能用 `current_user = 'clued_worker_gateway'` 判断原调用者。实现须采用与真实 PostgREST 调用一致、不能由请求参数伪造的角色上下文，或在 invoker 外层完成判定，并证明新角色通过、anon/authenticated/伪造输入被拒、函数属主不误作调用角色；具体方式在 C1 PR 固定。第一阶段仍保留旧授权与非权威 `transport_precheck_ready` 行为；只有第二阶段权限收回与角色守卫验证完成后才声明该边界收口。
 
@@ -217,8 +217,8 @@ Owner 已选 C1，并配合导入签名密钥（Decision `818a9b05`）；C2 保�
 CI 与钩子直接调用的函数保留 `anon`（「anon 白名单」）。理由：这些是专为 CI 设计的门口，调用方没有 Worker 凭据，也不该有；A 之后它们只认证明值，T1 已解决；它们的输入不经 Worker 校验本来就是设计如此。
 
 - 规则：**白名单 = `scripts/ci/**` 与 `scripts/hooks/**` 直接调用的 RPC**，不写死名单。数据库测试从这两个目录的源码里提取 `/rest/v1/rpc/<name>` 与 RPC 名常量，`anon` 可执行的 SECURITY DEFINER 函数集合必须等于这个集合；新增 CI 调用的 RPC 只要出现在 CI 源码里就自动进入白名单，反过来 Worker 专用函数误授 `anon` 会被测试拦下。
-- 2026-10-08 的集合：`clued_owner_grant_admission_door_v1`、`clued_owner_grant_door_consume_v1`、`clued_work_verify_v1`、`clued_work_claim_adopt_v1`、`clued_work_merge_slot_return_v1`、`clued_work_claims_active_v1`，加上 MergeAdmission 第 3 步（PR #631，Task `3576d10d`）新增的 `clued_work_merge_slot_touch_v1`、`clued_work_merge_slot_holders_v1`。MergeAdmission 第 4、5 步（Task `38e0c90d`、`91039d74`）若再加 CI 调用的 RPC，按同一规则进入白名单。
-- 其中 Worker 也在用的（如 `clued_work_verify_v1`、`clued_work_claims_active_v1`）同时授予 Worker 角色。白名单的来源规则写进迁移注释与 [docs/maintenance/database-security.md](../../../docs/maintenance/database-security.md)。
+- 2026-10-08 的集合：`whimwren_owner_grant_admission_door_v1`、`whimwren_owner_grant_door_consume_v1`、`whimwren_work_verify_v1`、`whimwren_work_claim_adopt_v1`、`whimwren_work_merge_slot_return_v1`、`whimwren_work_claims_active_v1`，加上 MergeAdmission 第 3 步（PR #631，Task `3576d10d`）新增的 `whimwren_work_merge_slot_touch_v1`、`whimwren_work_merge_slot_holders_v1`。MergeAdmission 第 4、5 步（Task `38e0c90d`、`91039d74`）若再加 CI 调用的 RPC，按同一规则进入白名单。
+- 其中 Worker 也在用的（如 `whimwren_work_verify_v1`、`whimwren_work_claims_active_v1`）同时授予 Worker 角色。白名单的来源规则写进迁移注释与 [docs/maintenance/database-security.md](../../../docs/maintenance/database-security.md)。
 
 ### 6.4 第 3 步核实结论（2026-10-08，只读）
 
@@ -229,12 +229,12 @@ CI 与钩子直接调用的函数保留 `anon`（「anon 白名单」）。理�
 
 ### 6.5 与 MergeAdmission 的关系（避免重复与冲突）
 
-[MergeAdmission.v0.1.md](../execution-admission/MergeAdmission.v0.1.md) 的 §13 各步（Task `ada1334c` 下，第 2 步 Task `745c288f`（部署验收 Task `fb97ebd5`）、第 3 步 Task `3576d10d`、第 4 步 Task `38e0c90d`、第 5 步 Task `91039d74`）与本文改的是同一批 CI 门口与 `clued_work_*` 函数周边，分工如下：
+[MergeAdmission.v0.1.md](../execution-admission/MergeAdmission.v0.1.md) 的 §13 各步（Task `ada1334c` 下，第 2 步 Task `745c288f`（部署验收 Task `fb97ebd5`）、第 3 步 Task `3576d10d`、第 4 步 Task `38e0c90d`、第 5 步 Task `91039d74`）与本文改的是同一批 CI 门口与 `whimwren_work_*` 函数周边，分工如下：
 
 | 方面 | MergeAdmission 管 | 本文管 | 不冲突的理由 |
 |---|---|---|---|
 | CI 准入脚本、runner 钩子、工作流、策略文件 | 是 | 否 | 本文不改 `scripts/ci/**`、`scripts/runner/**`、`.github/**`；A 让调用方零改动 |
-| `clued_work_*` 函数的业务逻辑（合并位、队列、上报） | 是 | 否 | 这些函数都经 `clued_private.resolve_binding` 认证；A 只改解析器与少数内联比对函数，不重写 `clued_work_*` 的函数体，双方迁移不会互相覆盖 |
+| `whimwren_work_*` 函数的业务逻辑（合并位、队列、上报） | 是 | 否 | 这些函数都经 `whimwren_private.resolve_binding` 认证；A 只改解析器与少数内联比对函数，不重写 `whimwren_work_*` 的函数体，双方迁移不会互相覆盖 |
 | Binding 认证方式（解析器、存储形式） | 否（§1 非目标：不改 Owner Grant 信任根） | 是 | A 不改门口的判定语义与授权表，只改比对形式 |
 | 哪些函数授予 `anon` | 新增的 CI RPC 授予 `anon`（如 #631） | 第 5 步收回 Worker 专用函数的 `anon` | 白名单按 §6.3 的规则由 CI 源码推出，MergeAdmission 新增的 CI RPC 自动在内 |
 

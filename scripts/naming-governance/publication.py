@@ -24,10 +24,10 @@ from typing import Protocol
 from urllib.parse import quote
 import zipfile
 
-CONTRACT = "clued.phase2.publication-statement/v1"
-POLICY_CONTRACT = "clued.phase2.publication-policy/v1"
-ACTIVATION_CONTRACT = "clued.phase2.activation-reference/v1"
-EXECUTION_CONTRACT = "clued.phase2.ci-execution/v1"
+CONTRACT = "whimwren.phase2.publication-statement/v1"
+POLICY_CONTRACT = "whimwren.phase2.publication-policy/v1"
+ACTIVATION_CONTRACT = "whimwren.phase2.activation-reference/v1"
+EXECUTION_CONTRACT = "whimwren.phase2.ci-execution/v1"
 TARGET = Path("development/authority-index/phase2/Activation.json")
 # B8-A1 已归档：artifacts/clued-validation/** 整体挪进 archive/ 下，回执目录只认 archive/ 这一个位置。
 RECEIPTS = Path("archive/artifacts/clued-validation/phase2-publication-receipts")
@@ -388,7 +388,7 @@ class Verifier:
         exact(execution["run_attempt"], str(attempt), "execution attempt")
         exact(execution["negative_case"], "none", "positive execution required")
         if role == "four_gates":
-            exact(receipt["schema"], "clued.phase2-v027-ci-gate-receipt/v1", "four-gate receipt schema")
+            exact(receipt["schema"], "whimwren.phase2-v027-ci-gate-receipt/v1", "four-gate receipt schema")
             exact(receipt["repository"], self.p["repository"], "four-gate repository")
             exact(receipt["commit_sha"], source, "four-gate source")
             exact(receipt["run_id"], str(run_id), "four-gate run")

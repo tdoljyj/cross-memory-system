@@ -13,7 +13,7 @@ import { binaryUploadTarget, deniedMagic, firstChunkCheck, validateStagedContent
 import { buildZip } from "./resource-center-zip.fixture.mjs";
 import { memoryBucket, pngBytes, pdfBytes } from "./resource-center-storage-binary.fixture.mjs";
 
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-storage-staging-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-storage-staging-"));
 const output = path.join(directory, "storage-staging.mjs");
 await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-staging.ts", import.meta.url))], outfile: output,
   bundle: true, platform: "node", format: "esm", logLevel: "silent" });
@@ -156,16 +156,16 @@ const docx = (parts = {}) => buildZip(Object.entries({ "[Content_Types].xml": TY
 const utf16 = (text, bom = true) => { const body = Buffer.from(text, "utf16le"); return new Uint8Array(bom ? Buffer.concat([Buffer.from([0xff, 0xfe]), body]) : body); };
 
 test("ZIP validation rejects ambiguous or inconsistent entry-name encodings before upload, without rewriting bytes", async () => {
-  const clean = await buildZip([{ name: "Kooyumi/主标.svg", data: "logo" }, { name: "资料/", method: 0 }]);
+  const clean = await buildZip([{ name: "Whimwren/主标.svg", data: "logo" }, { name: "资料/", method: 0 }]);
   const before = clean.slice(), digest = sha(clean);
   assert.equal(await validateStagedContent(clean, "application/zip"), true);
   assert.equal(sha(clean), digest);
   assert.deepEqual(clean, before);
   assert.equal(await validateStagedContent(await buildZip([{ name: "logo.svg", data: "logo", lie: { flags: 0 } }]), "application/zip"), true);
   const refused = [
-    { name: "Kooyumi/主标.svg", lie: { flags: 0 } },
+    { name: "Whimwren/主标.svg", lie: { flags: 0 } },
     { name: "资料/", method: 0, lie: { flags: 0 } },
-    { name: "Kooyumi/主标.svg", lie: { localFlags: 0 } },
+    { name: "Whimwren/主标.svg", lie: { localFlags: 0 } },
     { name: "logo.svg", localRawName: new TextEncoder().encode("evil.svg") },
     { name: "bad", rawName: new Uint8Array([0xe4, 0xb8]) },
     { name: "logo.svg", rawComment: new Uint8Array([0xff]) },

@@ -1,7 +1,7 @@
 // A script that decides whether it is the entry point by comparing
 // process.argv[1] with import.meta.url does nothing behind a junction or a
 // symlink: Node resolves the link in the module URL but not in argv[1]
-// (defect 2102f7e1: apps/clued-cloud/scripts/run-tests.mjs ran no test and
+// (defect 2102f7e1: apps/whimwren-cloud/scripts/run-tests.mjs ran no test and
 // exited 0 when local-verify's cache was reached through a junction).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -155,7 +155,7 @@ export const buildsFileUrlByHand = (line) => /(['"`])file:\/\/+(?:\1|\$\{)/.test
 // Exact bytes only: a listed file is passed over while its content is the pinned one, so any edit to it must also
 // remove the idiom, and no other content of that path is ever excused. An entry whose file has changed excuses nothing.
 export const FILE_URL_BY_HAND_PINNED = {
-  // Accepted handover evidence; its bytes are pinned by config/clued-handover-external-acceptance.json.
+  // Accepted handover evidence; its bytes are pinned by config/whimwren-handover-external-acceptance.json.
   'archive/scripts/phase2-qualification/RuntimeMaterialPreparation/prepare.mjs': '44a756f6d8b44ad1465d8d6209f7d155469efa057035ac5850ab556ccc461539',
 };
 const SOURCE = /\.(?:mjs|cjs|js|jsx|ts|mts|cts|tsx)$/;

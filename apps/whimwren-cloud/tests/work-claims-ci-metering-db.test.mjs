@@ -25,7 +25,7 @@ const fresh = (sub, session = 'sess-main') =>
 
 test('work claims: GitHub CI heads metered per Task in a sliding 24-hour window',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-ci-metering-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-ci-metering-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -142,7 +142,7 @@ test('work claims: GitHub CI heads metered per Task in a sliding 24-hour window'
         { scope: 'global', claim_id: c.claim_id, pr_ref: pr, head_sha: head, base_sha: base, target_branch: 'main', ...extra });
     };
     const gate = async (who, c, resources) => (await admin.query(
-      `select whimwren_private.work_claim_gate_v1($1,$2,'clued-storage','storage_submit','collision_only',$3,$4) v`,
+      `select whimwren_private.work_claim_gate_v1($1,$2,'whimwren-storage','storage_submit','collision_only',$3,$4) v`,
       [userId, bindingIds[who], resources, c ? { claim_id: c.claim_id, fence: c.fence } : null])).rows[0].v;
     const enable = async (input, claims) => {
       const issued = await native('whimwren_work_claim_multi_confirmation_issue_v1', input, claims);

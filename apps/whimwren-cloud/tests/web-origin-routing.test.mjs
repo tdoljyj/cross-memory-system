@@ -283,7 +283,7 @@ test("dev.whimwren.com enters the existing whimwren-cloud Worker as a web alias 
   const callbackOrigin = "https://whimwren.com";
   const production = { ...config.vars, WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: callbackOrigin + "/storage/google/callback" };
   // ffef528b B6 PR-6b: whimwren.com is no longer a web alias; it is the COM issuer.
-  // 489152fa B8-I step 1: kooyomi.com and the two beamingface origins left too; step 2: kooyumi.pixelgrav.com
+  // 489152fa B8-I step 1: kooyomi.com and the two whimwren origins left too; step 2: kooyumi.pixelgrav.com
   // left as well. dev.whimwren.com stays one.
   assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://dev.whimwren.com"]);
   assert.equal(production.WHIMWREN_COM_OAUTH_ORIGIN, "https://whimwren.com");

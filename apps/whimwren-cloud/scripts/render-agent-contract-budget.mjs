@@ -39,7 +39,7 @@ const request = (part) => new Request("https://clued.pixelgrav.com/mcp", {
 // No user, Binding, service secret or database connection. These flags only select
 // public metadata; any attempted outbound call fails before a side effect.
 const env = { PROJECT_VIEWS_V2: "true", WHIMWREN_WORK_CLAIMS_V1: "true", WHIMWREN_INTEGRATION_RUNTIME_V1: "true",
-  WHIMWREN_DELEGATED_OAUTH_V12: "true", SUPABASE_URL: "https://clued-budget.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
+  WHIMWREN_DELEGATED_OAUTH_V12: "true", SUPABASE_URL: "https://whimwren-budget.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
 globalThis.fetch = async () => { throw new Error("bootstrap budget probe attempted outbound I/O"); };
 const { handleContinuityRequest } = await import(pathToFileURL(resolve(valueOf("--worker-module"))).href);
 const markdown = (await readFile(new URL("../../../protocol/agent/agent-contract.md", import.meta.url), "utf8"))

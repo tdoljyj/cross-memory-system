@@ -139,9 +139,9 @@ async function readResponse(response: Response, fallback: string): Promise<unkno
   try { return await response.json(); } catch { throw new Error(fallback); }
 }
 
-// "我的全部项目（含以后新建的）" (PermissionSimplification §3.1): Clued keeps one
+// "我的全部项目（含以后新建的）" (PermissionSimplification §3.1): Whimwren keeps one
 // project entry per project for a project:* grant. While project:* stays
-// selected, a project row it covers is not shown or sent; Clued rebuilds it
+// selected, a project row it covers is not shown or sent; Whimwren rebuilds it
 // from project:*, so narrowing project:* narrows every covered project.
 const ALL_PROJECTS = "project:*";
 const allProjectsGrant = (binding: Binding) => binding.grants.find(grant =>
@@ -418,7 +418,7 @@ export default function OAuthConnectionsPage() {
             && exception.denied_actions.every(action => actual.denied_actions.includes(action))))
           : updated.grants.every(grant => {
           const allowed = selected.find(row => rowKey(row) === rowKey(grant));
-          // A project row Clued rebuilt from project:* is allowed what project:* is.
+          // A project row Whimwren rebuilt from project:* is allowed what project:* is.
           const all = grant.resource_kind === "scope" && grant.resource_id.startsWith("project:")
             ? selected.find(row => row.resource_kind === "scope" && row.resource_id === ALL_PROJECTS) : undefined;
           return grant.actions.every(action => allowed?.actions.includes(action) || all?.actions.includes(action));

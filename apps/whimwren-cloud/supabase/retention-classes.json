@@ -1,5 +1,5 @@
 {
-  "$comment": "每张表的保留类别（FABLE-prod-db-shrink-v2-20261124 第 7 节）。检查：apps/clued-cloud/tests/retention-classes-db.test.mjs，表清单取自回放全部迁移后的 pg_class。rule={rule}、canonical、state={reason}、ledger={reason}、pending={owner,expiresOn}（过期即红，按北京时间日期）。",
+  "$comment": "每张表的保留类别（FABLE-prod-db-shrink-v2-20261124 第 7 节）。检查：apps/whimwren-cloud/tests/retention-classes-db.test.mjs，表清单取自回放全部迁移后的 pg_class。rule={rule}、canonical、state={reason}、ledger={reason}、pending={owner,expiresOn}（过期即红，按北京时间日期）。",
   "schemas": [
     "whimwren_private",
     "whimwren_watchdog",

@@ -35,11 +35,11 @@ PR 已存在后，系统读取实际 repo/base/head 与完整差集，计数和�
 
 ## 审后原始实现定位（历史依据）
 
-a 复用 `20261108161615_work_claim_pr_task_binding_v1.sql` 中既有 `clued_work_claim_adopt_v1`、`clued_work_merge_slot_return_v1`、`work_claim_pr_finish_v1` 的鉴权与用户锁；自动收尾必须另外核对真实准入代与当前 CAS。仓库队列返回不能代替 Task 跨仓空闲证明。`work_claim_handover_drained_v1` 只检查指定撤销 outbox 与旧 epoch 的 open publication，不能直接当作当前期空闲。Source 已落地主线的 adopt 信号也不必然表示 GitHub PR 已关闭，需独立读取终结事实。缺失可靠证据的分支保留 claim 并说明原因。
+a 复用 `20261108161615_work_claim_pr_task_binding_v1.sql` 中既有 `whimwren_work_claim_adopt_v1`、`whimwren_work_merge_slot_return_v1`、`work_claim_pr_finish_v1` 的鉴权与用户锁；自动收尾必须另外核对真实准入代与当前 CAS。仓库队列返回不能代替 Task 跨仓空闲证明。`work_claim_handover_drained_v1` 只检查指定撤销 outbox 与旧 epoch 的 open publication，不能直接当作当前期空闲。Source 已落地主线的 adopt 信号也不必然表示 GitHub PR 已关闭，需独立读取终结事实。缺失可靠证据的分支保留 claim 并说明原因。
 
 b 复用当前 holder 原会话的 claim/renew/verify，不给 guard、preflight 或 CI 新增私钥存储。编辑前适配层从结构化 patch/文件目标派生路径；缺覆盖时原 renew 成功后才写文件，集合未变不消耗续租。自动扩集合保守保留 `现有 write_set ∪ 新编辑目标 ∪ 已确认 PR 实际路径`，避免覆盖其他 PR、计划或执行占用；历史宽泛集合的收窄仍走现有鉴权流程。
 
-现 `scripts/hooks/clued_work_claim_guard.py` 只判断任一 live claim 的提示逻辑不能充当路径覆盖硬门，也不自动 renew；需为 Codex patch 与结构化编辑目标接入执行前检查，未知 shell 写入须有可验证的目标清单。PR 后复用中央 admission 的 `changedPathsOfPullRequest` 与 Source `github.mjs` 的完整读取能力，并在调用侧保持计数、前后 repo/base/head 快照及 rename/delete 校验；单独路径提取函数不构成完整性证明。preflight 保持只读，CI 无权扩集合。
+现 `scripts/hooks/whimwren_work_claim_guard.py` 只判断任一 live claim 的提示逻辑不能充当路径覆盖硬门，也不自动 renew；需为 Codex patch 与结构化编辑目标接入执行前检查，未知 shell 写入须有可验证的目标清单。PR 后复用中央 admission 的 `changedPathsOfPullRequest` 与 Source `github.mjs` 的完整读取能力，并在调用侧保持计数、前后 repo/base/head 快照及 rename/delete 校验；单独路径提取函数不构成完整性证明。preflight 保持只读，CI 无权扩集合。
 
 上述段落保留初始只读定位依据，不代表当前进度。核心 96d61e52 的旧测试不能记作 a/b 已通过。
 

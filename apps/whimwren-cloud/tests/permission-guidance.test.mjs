@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, stop } from 'esbuild';
 
-const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-permission-guidance-'));
+const directory = await mkdtemp(path.join(os.tmpdir(), 'whimwren-permission-guidance-'));
 await build({ entryPoints: ['worker/permission-guidance.ts'], outdir: directory, bundle: true,
   platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' } });
 stop();
@@ -39,7 +39,7 @@ test('no suggestion is guessed when the context or action cannot be told', () =>
     ['clued_context', { op: 'record_put' }, ['context:write']],
     ['clued_record_list', { project_id: project }, ['context:read']],
     ['clued_record_mutate', { scope: 'project:not-a-uuid' }, ['context:write']],
-    ['clued_unknown', {}, null],
+    ['whimwren_unknown', {}, null],
   ]) {
     const { error } = permissionDenial('insufficient_scope', name, args, scopes);
     assert.equal(error.category, 'permission');

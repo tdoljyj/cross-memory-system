@@ -12,7 +12,7 @@ import { CI_SIGNATURES, setWorkerGatewayCaller, workerGatewayRpc, findGatewayClo
 
 // Agent Messaging v0.1 (migration 20261006090000, Task 3f6fb219, Owner
 // Decision 24077bba): Agents of one account write to each other through
-// Clued. A message to a claim reaches whoever holds it; a reply goes back to
+// Whimwren. A message to a claim reaches whoever holds it; a reply goes back to
 // its sender and answers the request; a closed thread takes no more replies.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,7 +22,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('agent messages: claim-addressed requests, replies, inbox, summary and their limits',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-agent-messages-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-agent-messages-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -470,7 +470,7 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     await stopCluster(server);
     const resolved = path.resolve(directory);
     assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()));
-    assert.ok(path.basename(resolved).startsWith('clued-agent-messages-'));
+    assert.ok(path.basename(resolved).startsWith('whimwren-agent-messages-'));
     await removeTestDirectory(resolved).catch(() => {});
   }
 });

@@ -31,7 +31,7 @@ const encoder = new Tiktoken(o200kBase);
 let contextPackModule;
 async function loadContextPack() {
   contextPackModule ??= (async () => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-context-pack-'));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-context-pack-'));
     const output = path.join(directory, 'context-pack.mjs');
     await build({ entryPoints: [path.join(root, 'worker/context-pack.ts')], outfile: output, bundle: true,
       platform: 'node', format: 'esm', logLevel: 'silent' });
@@ -42,7 +42,7 @@ async function loadContextPack() {
 
 // A pack-shaped result as the definer Compiler returns it.
 function fakePack(overrides = {}, packOverrides = {}) {
-  const pack = { schema: 'clued.context-pack.v1', items: [{ canonical_id: 'x', fields: { title: 'Hello <|endoftext|> 中文' } }],
+  const pack = { schema: 'whimwren.context-pack.v1', items: [{ canonical_id: 'x', fields: { title: 'Hello <|endoftext|> 中文' } }],
     token_budget: 4096, tokenizer: { ...TOKENIZER, status: 'offline_target' }, authoritative: true,
     execution_authorization: 'NOT_GRANTED', model_extraction: 'NOT_EVALUATED', ...packOverrides };
   const packText = serialize(pack);
@@ -52,7 +52,7 @@ function fakePack(overrides = {}, packOverrides = {}) {
 }
 
 function rest(pathname, { method = 'POST', token = 'account-jwt', body } = {}) {
-  return new Request(`https://clued.test${pathname}`, {
+  return new Request(`https://whimwren.test${pathname}`, {
     method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -255,7 +255,7 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
   // MCP (Binding and delegated OAuth): measured before sanitizing.
   for (const token of [bindingToken, 'oauth-access-token']) {
     await withStorage(() => good, async (calls) => {
-      const envelope = await (await worker.fetch(new Request('https://clued.test/mcp', {
+      const envelope = await (await worker.fetch(new Request('https://whimwren.test/mcp', {
         method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
           params: { name: 'whimwren_context_pack', arguments: { scope: 'global', task_class: 'x' } } }),
@@ -267,7 +267,7 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
       assert.equal(calls.length, 1);
     });
     await withStorage(() => fakePack({}, { token_budget: 1 }), async () => {
-      const envelope = await (await worker.fetch(new Request('https://clued.test/mcp', {
+      const envelope = await (await worker.fetch(new Request('https://whimwren.test/mcp', {
         method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
           params: { name: 'whimwren_context_pack', arguments: { scope: 'global' } } }),
@@ -276,7 +276,7 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
         envelope.result.isError], ['CONTEXT_INSUFFICIENT', 'token_budget_exceeded', true]);
     });
     await withStorage(() => ({ ...good, pack_digest: 'f'.repeat(64) }), async () => {
-      const envelope = await (await worker.fetch(new Request('https://clued.test/mcp', {
+      const envelope = await (await worker.fetch(new Request('https://whimwren.test/mcp', {
         method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
           params: { name: 'whimwren_context_pack', arguments: { scope: 'global' } } }),

@@ -30,7 +30,7 @@ const fresh = (sub, session = 'sess-main') =>
 
 test('binding roles: CI admission Bindings, set by the Owner in two Native steps',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-binding-roles-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-binding-roles-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -121,7 +121,7 @@ test('binding roles: CI admission Bindings, set by the Owner in two Native steps
     const verify = (c, pr, head = crypto.randomBytes(20).toString('hex')) => agent('reader', 'whimwren_work_verify_v1',
       { scope: 'global', claim_id: c.claim_id, pr_ref: pr, head_sha: head });
     const gate = async (who, c, resources) => (await admin.query(
-      `select whimwren_private.work_claim_gate_v1($1,$2,'clued-storage','storage_submit','collision_only',$3,$4) v`,
+      `select whimwren_private.work_claim_gate_v1($1,$2,'whimwren-storage','storage_submit','collision_only',$3,$4) v`,
       [userId, bindingIds[who], resources, c ? { claim_id: c.claim_id, fence: c.fence } : null])).rows[0].v;
     const enable = async (input, claims) => {
       const issued = await native('whimwren_work_claim_multi_confirmation_issue_v1', input, claims);
@@ -232,7 +232,7 @@ test('binding roles: CI admission Bindings, set by the Owner in two Native steps
     const { session_id: _omit, ...noSession } = fresh(userId);
     assert.equal(await issueErr({ binding_id: bindingIds.ci, role: 'ci-admission', enabled: true }, noSession),
       'confirmation_token_session_id_required');
-    // The view is rendered by Clued; a newer issue revokes the older token.
+    // The view is rendered by Whimwren; a newer issue revokes the older token.
     await ciNode.heard();
     const first = await native('whimwren_binding_role_confirmation_issue_v1', { binding_id: bindingIds.ci, role: 'ci-admission', enabled: true, purpose: 'other' });
     assert.deepEqual([first.confirmation_view.agent_name, first.confirmation_view.role, first.confirmation_view.enabled,

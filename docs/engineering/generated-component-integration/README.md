@@ -20,7 +20,7 @@ required checks. Do not test one head and then edit its metadata after merging.
 
 Initial integration must declare service coverage; the current `mcp.server` has
 none and the tool now refuses that omission. Its explicit source is
-`root: apps/clued-cloud`, `files: [worker/**/*, supabase/migrations/*.sql]`.
+`root: apps/whimwren-cloud`, `files: [worker/**/*, supabase/migrations/*.sql]`.
 Include the new integration helper/policy scripts and their tests in appropriate
 component coverage, and the static policy/helper in the accepted Source closure.
 A version changes only when someone bumps it on purpose; nothing is computed per PR.

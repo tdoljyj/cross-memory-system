@@ -8,7 +8,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { contractVersionOf } from '../scripts/verify-served-agent-contract.mjs';
 
 // Task 6dfd7560: every resume reports the component versions the build was made from.
-const CLUED_COMPONENTS = {
+const WHIMWREN_COMPONENTS = {
   schema: 'whimwren.components/1',
   versions: Object.fromEntries(JSON.parse(readFileSync(new URL('../../../config/whimwren-components.json', import.meta.url), 'utf8'))
     .components.map((c) => [c.id, String(c.version)])),
@@ -38,14 +38,14 @@ const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/,
 const require=createRequire(import.meta.url);
 
 function mcp(token, name, args = {}, id = 1) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
   });
 }
 function list(token) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
@@ -440,14 +440,14 @@ test('Binding and OAuth callers reach the same step-1 RPCs with the arguments pa
   };
   const args = {
     clued_work_claim: { scope: 'global', task_id: '11111111-1111-4111-8111-111111111111',
-      write_set: ['apps/clued-cloud/package.json', 'apps/clued-cloud/package-lock.json'],
+      write_set: ['apps/whimwren-cloud/package.json', 'apps/whimwren-cloud/package-lock.json'],
       trigger_refs: ['ghsa:GHSA-vcvr-r3jv-pc5j'], idempotency_key: 'host-a:task:claim', base_commit: 'f7ba6ff3',
       holder_label: 'npm audit fix · Claude Code · laptop' },
     clued_work_renew: { claim_id: '22222222-2222-4222-8222-222222222222', fence: 1, lease_version: 1, progress_ref: 'sha-1',
       lease_key: `clued_lk_${'a'.repeat(64)}`, holder_session_ref: 'session-new' },
     clued_work_release: { claim_id: '22222222-2222-4222-8222-222222222222', fence: 1, outcome: 'completed', evidence_ref: 'pr:450',
       lease_key: `clued_lk_${'a'.repeat(64)}` },
-    clued_work_verify: { claim_id: '22222222-2222-4222-8222-222222222222', changed_paths: ['apps/clued-cloud/package.json'], head_sha: '3329174e', pr_ref: 'tdoljyj/cross-memory-system#482' },
+    clued_work_verify: { claim_id: '22222222-2222-4222-8222-222222222222', changed_paths: ['apps/whimwren-cloud/package.json'], head_sha: '3329174e', pr_ref: 'tdoljyj/cross-memory-system#482' },
     clued_work_takeover: { claim_id: '22222222-2222-4222-8222-222222222222', idempotency_key: 'host-b:claim:takeover',
       holder_label: 'takeover · Codex · desktop', holder_client: 'Codex' },
   };
@@ -522,12 +522,12 @@ test('a conflict or budget rejection is a structured result, not a transport err
     holder_binding_id: 'b-2', holder_session_ref: 'session-b', status: 'ACTIVE', fence: 1,
     expires_at: '2026-10-01T08:00:00+00:00',
     released_by: null, released_evidence_ref: null, released_at: null,
-    overlap: { same_task: false, paths: ['apps/clued-cloud/package-lock.json'], trigger_refs: ['ghsa:GHSA-vcvr-r3jv-pc5j'] },
+    overlap: { same_task: false, paths: ['apps/whimwren-cloud/package-lock.json'], trigger_refs: ['ghsa:GHSA-vcvr-r3jv-pc5j'] },
   }] };
   const { restore } = mockFetch(() => Response.json(rejection));
   try {
     const response = await worker.fetch(mcp(bindingToken, 'clued_work_claim', {
-      task_id: '44444444-4444-4444-8444-444444444444', write_set: ['apps/clued-cloud/**'], idempotency_key: 'host-c:task:claim',
+      task_id: '44444444-4444-4444-8444-444444444444', write_set: ['apps/whimwren-cloud/**'], idempotency_key: 'host-c:task:claim',
     }), enabled, ctx);
     assert.equal(response.status, 200);
     const result = (await response.json()).result;
@@ -553,7 +553,7 @@ test('a refusal over the per-Task cap carries the Owner Request with an absolute
       }), enabled, ctx);
       const result = (await response.json()).result;
       assert.equal(result.isError, false);
-      assert.equal(result.structuredContent.owner_request.confirm_url, `https://clued.test/confirm/${requestId}`);
+      assert.equal(result.structuredContent.owner_request.confirm_url, `https://whimwren.test/confirm/${requestId}`);
       assert.equal(result.structuredContent.owner_request.confirm_path, `/confirm/${requestId}`);
     }
   } finally { restore(); }
@@ -565,13 +565,13 @@ test('resume folds in contract_version and the live claims; a failed claims read
     currentness_evaluation: { overall: 'CURRENT', authoritative: true } };
   const claims = { status: 'ok', observed_at: '2026-10-01T06:00:00+00:00', scope: 'global',
     active_work_claims: [{ claim_id: '22222222-2222-4222-8222-222222222222', task_id: '11111111-1111-4111-8111-111111111111',
-      holder_binding_id: 'b-1', write_set: ['apps/clued-cloud/package-lock.json', 'apps/clued-cloud/package.json'],
+      holder_binding_id: 'b-1', write_set: ['apps/whimwren-cloud/package-lock.json', 'apps/whimwren-cloud/package.json'],
       trigger_refs: ['ghsa:GHSA-vcvr-r3jv-pc5j'], fence: 1, status: 'ACTIVE', expires_at: '2026-10-01T08:00:00+00:00' }],
     work_claim_profile: { profile_id: 'work-claim-v1-default', lease_seconds: 7200 } };
   const expected = {
     ...resume,
-    whimwren_components: CLUED_COMPONENTS,
-    clued_components: CLUED_COMPONENTS,
+    whimwren_components: WHIMWREN_COMPONENTS,
+    clued_components: WHIMWREN_COMPONENTS,
     authority_capture_completeness: { state: 'unknown', basis: 'server_observes_only_writes_that_reached_clued', independent_of: 'currentness' },
     contract_version: CONTRACT_VERSION,
     agent_contract_sha256: CONTRACT_SHA256,
@@ -589,7 +589,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
       const viaMcp = await worker.fetch(mcp(token, 'clued_session_resume', { context_key: 'global' }), enabled, ctx);
       assert.equal(viaMcp.status, 200, await viaMcp.clone().text());
       assert.deepEqual((await viaMcp.json()).result.structuredContent, expected);
-      const viaRest = await worker.fetch(new Request('https://clued.test/v1/continuity/resume', { method: 'POST',
+      const viaRest = await worker.fetch(new Request('https://whimwren.test/v1/continuity/resume', { method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ context_key: 'global' }) }), enabled, ctx);
       assert.equal(viaRest.status, 200);
@@ -624,8 +624,8 @@ test('resume folds in contract_version and the live claims; a failed claims read
       assert.equal(result.contract_version, CONTRACT_VERSION);
       assert.equal(result.agent_contract_sha256, CONTRACT_SHA256);
       assert.equal('active_work_claims' in result, false);
-      assert.deepEqual(result.whimwren_components, CLUED_COMPONENTS, 'component versions do not depend on the work-claims flag');
-      assert.deepEqual(result.clued_components, CLUED_COMPONENTS, 'the old field name carries the same versions until readers move');
+      assert.deepEqual(result.whimwren_components, WHIMWREN_COMPONENTS, 'component versions do not depend on the work-claims flag');
+      assert.deepEqual(result.clued_components, WHIMWREN_COMPONENTS, 'the old field name carries the same versions until readers move');
       assert.equal(calls.length, 1);
     } finally { restore(); }
   }

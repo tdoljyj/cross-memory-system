@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
-const dir=await mkdtemp(path.join(os.tmpdir(),'clued-demand-runtime-'));
+const dir=await mkdtemp(path.join(os.tmpdir(),'whimwren-demand-runtime-'));
 async function load(name){const outfile=path.join(dir,name+'.mjs');await build({entryPoints:[fileURLToPath(new URL('../worker/'+name+'.ts',import.meta.url))],
   outfile,bundle:true,platform:'node',format:'esm'});return import(pathToFileURL(outfile));}
 const {createStorageDemandRuntime,runStorageDemandRenewalScheduled}=await load('storage-demand-runtime');

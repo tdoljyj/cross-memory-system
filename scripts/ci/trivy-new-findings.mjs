@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PR 阶段的 trivy 只判本 PR 新引入的漏洞（PLAN-pr-to-merge-latency-20261202 §2 E1，修订 13）。
 //
-// clued-boarding 的 trivy 作业对 PR 的 base 和 head 各扫一次（trivy fs --format json），这里按
+// whimwren-boarding 的 trivy 作业对 PR 的 base 和 head 各扫一次（trivy fs --format json），这里按
 // （Target、VulnerabilityID、PkgName）比对：head 比 base 多出的 HIGH/CRITICAL 判红（退出码 1），并在 stdout 逐条
 // 列出新增项。base 上原有的漏洞（漏洞库更新冒出来的也算）不判红，由每日的 whimwren-vuln-scan.yml 登记。
 //

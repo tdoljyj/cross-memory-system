@@ -61,7 +61,7 @@ function fakeCache({ failMatch = false, failPut = false } = {}) {
 
 async function call(token, args) {
   const worker = await loadContinuityWorker();
-  const response = await worker.fetch(new Request('https://clued.test/mcp', {
+  const response = await worker.fetch(new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_rules_brief', arguments: args } }),
@@ -96,7 +96,7 @@ async function withRules(rules, run, { unread = [], cache = {} } = {}) {
 
 test('listed with a closed input schema, read-only and context:read', async () => {
   const worker = await loadContinuityWorker();
-  const response = await worker.fetch(new Request('https://clued.test/mcp', {
+  const response = await worker.fetch(new Request('https://whimwren.test/mcp', {
     method: 'POST', headers: { authorization: `Bearer ${binding('a')}`, 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }), env, ctx);
@@ -230,7 +230,7 @@ test('dedupe: one line once delivered; full again on force or change; keys never
     assert.equal(await hook(binding('b'), prompt('s')), full, 'another connection, same session and rules');
     assert.equal(cache.entries.size, 3);
     for (const url of cache.entries.keys()) {
-      assert.match(url, /^https:\/\/clued\.test\/__rules-brief\/[0-9a-f]{64}$/u);
+      assert.match(url, /^https:\/\/whimwren\.test\/__rules-brief\/[0-9a-f]{64}$/u);
       assert.ok(!url.includes(binding('a')) && !url.includes(sha256(binding('a'))));
     }
     state.rules = [personalRule('p1', 'new text', 2)];

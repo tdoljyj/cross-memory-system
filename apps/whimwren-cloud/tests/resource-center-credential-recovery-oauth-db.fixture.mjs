@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 
-const dir=await mkdtemp(join(tmpdir(),'clued-credential-recovery-'));
+const dir=await mkdtemp(join(tmpdir(),'whimwren-credential-recovery-'));
 await build({stdin:{contents:`export {createStorageGoogleOAuth} from './worker/storage-google-oauth.ts';
 export {createStorageGoogleRecoveryOAuth} from './worker/storage-google-recovery-oauth.ts';
 export {createStorageCredentialVault} from './worker/storage-credential-vault.ts';`,resolveDir:fileURLToPath(new URL('../',import.meta.url))},

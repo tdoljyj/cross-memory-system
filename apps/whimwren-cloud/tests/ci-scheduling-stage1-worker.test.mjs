@@ -8,7 +8,7 @@ import test from 'node:test';
 import { build, stop } from 'esbuild';
 
 const cloud = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-ci-signature-'));
+const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-ci-signature-'));
 await build({ entryPoints: [path.join(cloud, 'worker/ci-scheduling-v1.ts')],
   outfile: path.join(directory, 'candidate.mjs'), bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' });
 stop();
@@ -169,6 +169,6 @@ test('2B: mirror rows come only from approved publishers', async () => {
 test.after(async () => {
   const resolved = path.resolve(directory);
   assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()));
-  assert.ok(path.basename(resolved).startsWith('clued-ci-signature-'));
+  assert.ok(path.basename(resolved).startsWith('whimwren-ci-signature-'));
   await fs.rm(resolved, { recursive: true, force: true });
 });

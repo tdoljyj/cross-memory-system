@@ -17,7 +17,7 @@ No public endpoint accepts a stored verifier instead of a proof. The original le
 through its active cutover credential for at most 24 hours after the first migration; retaining its identity
 after retirement or expiry does not preserve authentication.
 
-Existing persisted `clued.storage-persisted-verification/2` JSON, its digest and its immutable Receipt remain
+Existing persisted `whimwren.storage-persisted-verification/2` JSON, its digest and its immutable Receipt remain
 unchanged. A currently authenticated new key can inspect/settle that same issuer's historical result through
 the fixed identity check; all existing job, provider-attempt, authority snapshot, version and Receipt checks
 still apply. A retired or expired historical credential grants no fresh operation. New verification uses `/3`, with `issuer_id`,
@@ -34,11 +34,11 @@ generation. Their M1 received-payload and request hashes bind that input. Histor
 preserved; refresh-delegation FK keys remain fixed identity values. Consumers use the delegation and current
 policy/issuer checks, not a credential recovered from a Receipt.
 
-For `CLUED_STORAGE_CONNECTOR_ISSUER`, stage/activate a separately generated verifier through the offline
+For `WHIMWREN_STORAGE_CONNECTOR_ISSUER`, stage/activate a separately generated verifier through the offline
 operator, update the Worker secret, validate refresh, native raw-secret onboarding, new proof RPCs and
 historical verified-result recovery, then immediately retire the previous generation. Validate rejection of
 the old raw secret and proof, and continued operation of pre-existing Bindings/registrations. The detailed
-two-key sequence is in `apps/clued-cloud/docs/connection-authorization-rollout.md`. Never revoke/re-register
+two-key sequence is in `apps/whimwren-cloud/docs/connection-authorization-rollout.md`. Never revoke/re-register
 the app or renew its standing delegation merely to rotate its key.
 This 2b cutover limit is independent of C1's minimum 24-hour observation after gateway cutover. The resolver
 rechecks expiry after credential and issuer SHARE locks, rather than before commit after every later business
@@ -64,7 +64,7 @@ actions and expiration; this UI caps a grant at one hour and the original v12
 authorization expiry. Regranting is always explicit, never a consequence of
 Google reconnect, refresh consent, login or listing.
 
-`clued_storage_account_v1({action: "client_grants", connection_id})` is an exact,
+`whimwren_storage_account_v1({action: "client_grants", connection_id})` is an exact,
 native-owner-only read action. It returns the connection CAS/state and a whitelist
 of grant metadata, including revoked/expired grants and their receipt. The
 `binding_current` field checks only v12 lifecycle/version, **not** profile currentness,
@@ -117,7 +117,7 @@ No DPAPI credential migration or credential exposure is authorized by this code.
 Implemented: native registration/list/explicit client grant/revocation, private
 typed grants linked to v12 lifecycle, live-session owner management, account and
 profile/Decision checks, receipt-backed mutations, server-only credential AEAD.
-`/v1/storage/account` is disabled unless `CLUED_STORAGE_ACCOUNT_V1=true`.
+`/v1/storage/account` is disabled unless `WHIMWREN_STORAGE_ACCOUNT_V1=true`.
 Registration remains `awaiting_provider`; it cannot create provider credentials
 or activate a writer. The internal Binding check is not an exposed admission.
 
@@ -133,14 +133,14 @@ The callback clears its URL before session restoration or network calls and
 never feeds a Google code into Supabase's login-code exchange. Claimed but lost
 exchanges require fresh consent; completed replay returns only its receipt.
 Expiry starts conservatively before token exchange, not after metadata checks.
-Both `CLUED_STORAGE_ACCOUNT_V1` and `CLUED_STORAGE_GOOGLE_V1` default off; issuer,
+Both `WHIMWREN_STORAGE_ACCOUNT_V1` and `WHIMWREN_STORAGE_GOOGLE_V1` default off; issuer,
 Web OAuth client, fixed redirect and vault keyring are trusted server secrets.
 There are no seeds, production secrets or local DPAPI imports in this slice.
 
 The refresh candidate adds a separately explicit, revocable account delegation
 (`until_revoked`), managed only by a live native session. It is refresh-only: no
 file-operation grant, device identity or login-session lifetime is inherited.
-`CLUED_STORAGE_REFRESH_V1` also defaults off. The fixed private connector issuer
+`WHIMWREN_STORAGE_REFRESH_V1` also defaults off. The fixed private connector issuer
 polls at most ten due connections fairly; normal polling never calls a model.
 The first committed claim alone can disclose ciphertext to the trusted server.
 It authorizes one token exchange; unknown delivery retains the durable fence.
@@ -160,7 +160,7 @@ Agent, receipts or logs. Native management CAS and final session/attempt expiry
 checks also apply after lock waits. The UI explains these limits before opt-in.
 
 The shared-job candidate adds `POST /v1/storage/jobs` (submit/inspect only), off
-unless both `CLUED_STORAGE_ACCOUNT_V1` and `CLUED_STORAGE_JOBS_V1` are true. It
+unless both `WHIMWREN_STORAGE_ACCOUNT_V1` and `WHIMWREN_STORAGE_JOBS_V1` are true. It
 requires an existing v12 Binding plus the owner's explicit storage grant, not a
 native JWT or `context:write` alone. Private Canonical rows retain full create
 intent and payload; public status and audit Events expose only identity, digest
@@ -213,8 +213,8 @@ from the Canonical job; no API caller selects any of these. Server-side AEAD
 opening pins owner/connection/provider subject/client/credential revision. The
 database requires separately reviewed immutable runtime qualification for the
 exact profile version and registered tracks. Its `execution_enabled` and the
-Worker's `CLUED_STORAGE_EXECUTOR_V1` both default off. OAuth alone enables neither.
-The `Clued Storage executor window` workflow is the reviewed way to open the
+Worker's `WHIMWREN_STORAGE_EXECUTOR_V1` both default off. OAuth alone enables neither.
+The `Whimwren Storage executor window` workflow is the reviewed way to open the
 Worker gate: the repository owner dispatches it from `main` with the authorizing
 Decision ID. `mode: open_window` sets the secret to `true` for at most five
 minutes and then always sets it back to `false`; `mode: open` sets it to `true`
@@ -227,9 +227,9 @@ One cloud job runs scan, authority, write and post-write verify in a single
 invocation, which needs more than the Workers Free 50-subrequest budget, so
 `wrangler.production.jsonc` sets `limits.subrequests` explicitly (Workers Paid).
 The public submit route schedules this private bridge using only the returned
-job/connection IDs, on the `clued-storage-jobs` queue consumer (batch 1, no
+job/connection IDs, on the `whimwren-storage-jobs` queue consumer (batch 1, no
 retries, each message acked once); inspection never dispatches.
-When the authority lookup denies a job, `public.clued_resource_center_authority_v1`
+When the authority lookup denies a job, `public.whimwren_resource_center_authority_v1`
 returns a fixed `reason` label (for example `root_version_mismatch`,
 `parent_version_mismatch`, `parent_unregistered`, `destination_exists` or
 `decision_not_current`) and the cloud executor adds it to its
@@ -295,7 +295,7 @@ Tests: `resource-center-storage-vault.test.mjs` and the account fixture in
 The account page's read-only directory check calls `POST /v1/storage/google/probe`
 with only `connection_id`. Both account/Google feature flags must be enabled.
 The server preserves the native Owner JWT and adds its fixed private issuer to
-`clued_storage_directory_probe_v1`; it does not use a service-role impersonation.
+`whimwren_storage_directory_probe_v1`; it does not use a service-role impersonation.
 Internal RPCs reject redirects and time out after ten seconds. No caller root,
 profile, metadata report, credential, OAuth app or issuer is accepted by the route.
 
@@ -361,7 +361,7 @@ Google roots or imply final account-storage acceptance.
 ### Agent transport contract
 
 `clued_storage_submit` and `clued_storage_inspect` are discovered only when both
-`CLUED_STORAGE_ACCOUNT_V1` and `CLUED_STORAGE_JOBS_V1` are enabled. Guessed tool
+`WHIMWREN_STORAGE_ACCOUNT_V1` and `WHIMWREN_STORAGE_JOBS_V1` are enabled. Guessed tool
 calls are also rejected while disabled. These tools and `/v1/storage/jobs` use
 the same Canonical jobs RPC and fixed-server execution bridge. No new OAuth
 scope, credential copy, per-device permission store or database migration is
@@ -418,10 +418,10 @@ no read access row is seeded, and `read_content` cannot be enabled before P2.
 - `storage_read_receipts_v1` records every admitted read: an `intent` row commits
   with the admission, before any provider request, and `finalize` records counts.
   It stores no body, file names or search terms, only a Worker-computed HMAC.
-- `public.clued_storage_read_v1(issuer, binding hash, input)` is the Worker-only
+- `public.whimwren_storage_read_v1(issuer, binding hash, input)` is the Worker-only
   transport (`anon`): `admit` runs the read evaluator and returns the sealed
   credential descriptor; `finalize` closes the same Binding's receipt.
-- `public.clued_storage_read_access_v1(input)` is native Owner control
+- `public.whimwren_storage_read_access_v1(input)` is native Owner control
   (`authenticated` with a live session): `status`, `set_classes` (CAS on
   `read_generation`, disclosure `clued.storage-read-disclosure/1`) and
   `deny_class` (CAS on the deny generation).
@@ -437,13 +437,13 @@ The migration itself adds no MCP tool, Worker route or Google call.
 
 `worker/storage-read-agent.ts` adds the read-only MCP tool `clued_storage_browse`
 (`list`, `stat`, `search`, `resolve`). It is listed and callable only when
-`CLUED_STORAGE_ACCOUNT_V1`, `CLUED_STORAGE_GOOGLE_V1` and `CLUED_STORAGE_READ_V1`
+`WHIMWREN_STORAGE_ACCOUNT_V1`, `WHIMWREN_STORAGE_GOOGLE_V1` and `WHIMWREN_STORAGE_READ_V1`
 are all `true`, independent of the write/job flags. It also needs the secrets
-`CLUED_STORAGE_READ_RECEIPT_KEYS` (`{"current":"k1","keys":{"k1":"<base64 32 bytes>"}}`)
-and `CLUED_STORAGE_READ_CURSOR_KEY` (base64 32 bytes), plus the existing issuer,
+`WHIMWREN_STORAGE_READ_RECEIPT_KEYS` (`{"current":"k1","keys":{"k1":"<base64 32 bytes>"}}`)
+and `WHIMWREN_STORAGE_READ_CURSOR_KEY` (base64 32 bytes), plus the existing issuer,
 vault and Google client ID.
 
-- Every call is admitted by `clued_storage_read_v1` first; the intent receipt is
+- Every call is admitted by `whimwren_storage_read_v1` first; the intent receipt is
   committed before any Google request and finalized in `finally`.
 - Google access is metadata-only through the existing batch transport (no
   `alt=media`, no scope change). Root scope is the provider-ID parent chain;
@@ -476,22 +476,22 @@ report; never skip ahead or retry with different inputs.
    byte-for-byte to the production database.
    - Before: the migration is not registered and `storage_read_access_v1` does not exist.
    - After: the registered statement's SHA-256 equals the repository file.
-   - Check ACLs: `clued_storage_read_v1` is `anon` only and
-     `clued_storage_read_access_v1` is `authenticated` only.
+   - Check ACLs: `whimwren_storage_read_v1` is `anon` only and
+     `whimwren_storage_read_access_v1` is `authenticated` only.
    - Check the closed state: every `storage_oauth_apps_v1.read_enabled` is false,
      and the three new tables are empty.
 2. **Production release.** Dispatch the Whimwren Cloud production release on `main`
    and confirm the post-deploy attestation names the released commit. After this,
    `/v1/storage/read-access` and the page control exist, but the read tool is
-   still hidden, because `CLUED_STORAGE_READ_V1` is unset.
-3. **Read keys.** Run `Clued Storage read config` with `provision_keys` and the
+   still hidden, because `WHIMWREN_STORAGE_READ_V1` is unset.
+3. **Read keys.** Run `Whimwren Storage read config` with `provision_keys` and the
    authorizing Decision ID. It creates the two keys only if they are missing, and
    never prints them.
 4. **Owner enables read.** On `/storage/connections`, choose "读取 Agent 查看设置",
    then "允许 Agent 查看目录结构". Keep the receipt ID.
 5. **Open both read switches.**
    - Database: set `read_enabled=true` for the one fixed issuer row.
-   - Worker: run `Clued Storage read config` with `enable`.
+   - Worker: run `Whimwren Storage read config` with `enable`.
 6. **Live read-only acceptance** with a qualified client's own Binding, against
    the registered root:
    - `list` the root and one track;
@@ -503,7 +503,7 @@ report; never skip ahead or retry with different inputs.
    Then check that each call left one `finalized` read receipt with counts only,
    and that no Drive object changed.
 7. **Rollback**, any time, in any order:
-   - `Clued Storage read config` with `disable`;
+   - `Whimwren Storage read config` with `disable`;
    - `read_enabled=false`;
    - the Owner chooses "停止 Agent 查看目录结构".
    
@@ -516,7 +516,7 @@ Migration `20260930060000_storage_read_content_v1.sql` and the Worker tool
 
 - The Owner enables it on `/storage/connections` with "允许 Agent 读正文", which is
   shown only while the read level is on. It has its own disclosure
-  (`clued.storage-read-content-disclosure/1`); the stored `disclosure_version`
+  (`whimwren.storage-read-content-disclosure/1`); the stored `disclosure_version`
   names the text that was shown. Turning read off also turns content off.
 - One file per call, at most 256 KiB, continued from `range.offset + range.length`;
   ranges end on whole UTF-8 characters, so chunks concatenate exactly. Trashed
@@ -567,8 +567,8 @@ enabling modify grants nothing executable.
 - The evaluator accepts `modify` and, like every action, requires it to be in
   the active policy's action set.
 - The Owner switches it on `/storage/connections` with "允许 Agent 改名和移动文件"
-  (native RPC `clued_storage_write_access_v1`, route `/v1/storage/write-access`,
-  disclosure `clued.storage-modify-disclosure/1`, CAS on `policy_generation`).
+  (native RPC `whimwren_storage_write_access_v1`, route `/v1/storage/write-access`,
+  disclosure `whimwren.storage-modify-disclosure/1`, CAS on `policy_generation`).
 - Changing the level replaces the policy: the old one is revoked, a new
   `/3` policy is activated with `consent_source=native_level_change`, and the
   connection's `auth_generation` goes up by one. The source Decision and
@@ -613,7 +613,7 @@ steps run with operation-specific checks.
   until the Owner re-registers it with `artifact_update`.
 - An existing destination name, a destination outside the root or in a status
   directory, and a missing modify level are refused with zero provider updates.
-- The executor records `clued.storage-modify-attempt/1` (file ID, both paths,
+- The executor records `whimwren.storage-modify-attempt/1` (file ID, both paths,
   both parents, and the content identity: size, head revision, checksums)
   before the single `files.update` call, and re-reads the source before and
   after that durable flush. Drive has no conditional update; the verifier
@@ -621,8 +621,8 @@ steps run with operation-specific checks.
   edit is left fenced (`DRIVE_POSTCONDITION_CONTENT_CHANGED`) instead of being
   settled. Only stored files with a head revision and a checksum qualify;
   Google-native documents do not.
-- The verifier proves `clued.storage-rename-verified/1` or
-  `clued.storage-move-verified/1`:
+- The verifier proves `whimwren.storage-rename-verified/1` or
+  `whimwren.storage-move-verified/1`:
   - the file is the only entry of its new name, with exactly the destination
     parent;
   - the ancestor chain has the same folder IDs (folder versions are not
@@ -657,7 +657,7 @@ K = 10 Whimwren-pinned revisions per file).
 
 - Policies may carry `overwrite` next to `modify`. The Owner turns it on at
   `/storage/connections` with "允许 Agent 覆盖文件内容" (disclosure
-  `clued.storage-overwrite-disclosure/1`). The switch toggles one level per
+  `whimwren.storage-overwrite-disclosure/1`). The switch toggles one level per
   call; queued jobs are cancelled and read access moves exactly as for modify.
 - `clued_storage_submit` accepts `{operation: "replace", target_kind: "file",
   destination_path, destination_file_version}` plus exactly one of
@@ -673,7 +673,7 @@ K = 10 Whimwren-pinned revisions per file).
   pin before uploading. A released pin, another file's job or an unknown job
   is refused as unavailable.
 - Before the first provider write the executor records
-  `clued.storage-replace-attempt/1`: file, previous content identity, the
+  `whimwren.storage-replace-attempt/1`: file, previous content identity, the
   head revision to keep, the new content's size and sha256, the restore job
   and the older Whimwren pins to release. It re-reads the file after that
   durable flush, then: sets the head revision `keepForever=true` (skipped
@@ -681,7 +681,7 @@ K = 10 Whimwren-pinned revisions per file).
   each released revision `keepForever=false`. A file
   that already has 200 kept revisions (Drive's limit) is refused
   (`REVISION_KEEP_LIMIT`) instead of skipping protection.
-- The verifier proves `clued.storage-replace-verified/1`: same file ID, name,
+- The verifier proves `whimwren.storage-replace-verified/1`: same file ID, name,
   parent and ancestor folder IDs; a new head revision whose size and sha256
   are the new content's (a sha256 Drive publishes late is re-read); a stable
   version over two reads; the previous revision kept forever with the
@@ -714,8 +714,8 @@ existing function is changed by an anchored patch with an exact hit count.
 
 - Policies may carry `destructive` next to `modify` and `overwrite`. The
   Owner turns it on at `/storage/connections` with "允许 Agent 把文件移入回收站"
-  (disclosure `clued.storage-destructive-disclosure/1`; turning it off stores
-  `clued.storage-destructive-disabled/1`). The switch toggles one level per
+  (disclosure `whimwren.storage-destructive-disclosure/1`; turning it off stores
+  `whimwren.storage-destructive-disabled/1`). The switch toggles one level per
   call; queued jobs are cancelled and read access moves exactly as for modify.
   The page shows the toggle only when the write-access status names the
   destructive disclosure, so a page released before the migration is applied
@@ -781,7 +781,7 @@ existing function is changed by an anchored patch with an exact hit count.
   sixth trash job on, submit refuses with `owner_batch_confirmation_required`
   and no job exists. The Agent then calls `clued_storage_trash_batch` once
   with every remaining item (1–50; each Drive ID, path and version; RPC
-  `clued_storage_trash_batch_v1`, destructive level required). Every item is
+  `whimwren_storage_trash_batch_v1`, destructive level required). Every item is
   matched against the registry or the whole batch is refused
   (`storage_trash_batch_item_unavailable`); the same `batch_id` and items
   return the batch's status (`pending`, `confirmed`, `expired`, `voided`),
@@ -790,7 +790,7 @@ existing function is changed by an anchored patch with an exact hit count.
   `storage_trash_batch_pending_limit` before any receipt is written. The Owner opens
   `/storage/connections` → "读取回收站确认", sees each pending batch with every
   item's action, path, Drive ID and version, and presses "全部确认" once
-  (native RPC `clued_storage_trash_confirmation_v1`, route
+  (native RPC `whimwren_storage_trash_confirmation_v1`, route
   `/v1/storage/trash-confirmation`, CAS on `policy_generation`, profile
   version checked; refused while any item changed). The Agent then submits
   the same trash jobs again. A confirmed batch is valid 24 hours (a pending
@@ -802,11 +802,11 @@ existing function is changed by an anchored patch with an exact hit count.
   page lists the newest 20 batches and says so when there are more. Events
   carry Drive IDs and versions, never paths; the paths stay in the Owner's
   private rows and are bound by the receipts' request hashes.
-- The executor records `clued.storage-destructive-attempt/1` (Drive ID,
+- The executor records `whimwren.storage-destructive-attempt/1` (Drive ID,
   source path and version, final folder, optional relocation, content
   identity or null for a directory) before the single update and re-reads
   the item after that durable flush. The verifier proves
-  `clued.storage-trash-verified/1` or `clued.storage-untrash-verified/1`
+  `whimwren.storage-trash-verified/1` or `whimwren.storage-untrash-verified/1`
   (checks: identity, ancestors, stable state, trashed/untrashed, expected
   parent, name vacated/unique name, content unchanged or `empty` for a
   directory). A version that jumps by more than one is recorded, not
@@ -836,11 +836,11 @@ Decisions `c47efe38` and `746fd078`). Every existing function is changed by
 an anchored patch with an exact hit count.
 
 - Policies may carry `modify_subtree` after `modify`, `overwrite` and
-  `destructive` (`clued_private.storage_write_actions_v1` accepts the create
+  `destructive` (`whimwren_private.storage_write_actions_v1` accepts the create
   set plus any of them in that order). The Owner turns it on at
   `/storage/connections` with "允许 Agent 移动整个文件夹" (disclosure
-  `clued.storage-subtree-disclosure/1`; turning it off stores
-  `clued.storage-modify_subtree-disabled/1`). The page shows the toggle only
+  `whimwren.storage-subtree-disclosure/1`; turning it off stores
+  `whimwren.storage-modify_subtree-disabled/1`). The page shows the toggle only
   when the write-access status names `subtree_disclosure_version`.
 - `clued_storage_submit` accepts `{operation: "move", target_kind:
   "directory", source_path, destination_path, source_file_version,
@@ -872,13 +872,13 @@ an anchored patch with an exact hit count.
   per profile: no other intent can be prepared, started or uncertain while
   the move is, and the move cannot start while another one is. A queued job
   that still names an old path fails its own provider lookup with no effect.
-- The executor records `clued.storage-subtree-move-attempt/1` (the
+- The executor records `whimwren.storage-subtree-move-attempt/1` (the
   directory, both folders, both paths and up to 10 registered descendants the
   server chose, shallowest first, as the durable start returned them under
   its locks; the attempt must match the registry then and the verified record
   checks the stored attempt) before the one `files.update`
   (`addParents`/`removeParents`, empty body). The verifier proves
-  `clued.storage-directory-move-verified/1`: the directory is the only entry
+  `whimwren.storage-directory-move-verified/1`: the directory is the only entry
   of its name in the destination, is gone from its old folder, keeps its
   sharing and access, each sampled descendant still sits at its relative path by Drive
   ID, and its version is stable across two reads.
@@ -969,7 +969,7 @@ level switch (`storage_root_has_unresolved_mutation`).
   record requires the journal, locked for update, to be `started`. A journal
   without an attempt has never reached Drive; once it is cancelled no attempt
   can be recorded, so no Drive write can follow.
-- `public.clued_storage_release_unattempted_v1` (fixed connector issuer,
+- `public.whimwren_storage_release_unattempted_v1` (fixed connector issuer,
   `{action: release}`) cancels at most 3 `started`/`uncertain` journals of
   account-policy cloud jobs with no attempt, no attempt Receipt and no verified
   record, whose admission expired at least 60 s ago. Each runs under the job and
@@ -1005,7 +1005,7 @@ level switch (`storage_root_has_unresolved_mutation`).
 ### Unsettled attempted jobs no longer lock the root (BUG-20261007-005)
 
 Whimwren Task `c9733a6e`, migration `20261007200000_storage_recovery_deadlock_v1.sql`.
-On 2026-10-07 a binary create on the account-policy connection `Clued_资料中心`
+On 2026-10-07 a binary create on the account-policy connection `Whimwren_资料中心`
 recorded its provider attempt and never settled; the file never reached Drive.
 Scheduled recovery looked at it only during the 10 minutes after the attempt,
 the ordinary credential refresh waits for a quiet root, and the recovery-only
@@ -1014,16 +1014,16 @@ later and every read of the connection answered `storage_read_unavailable`,
 with no alert. Nothing could settle the job: once this change is released, the
 next scheduled recovery settles it as `PROVIDER_EFFECT_ABSENT` and reads recover.
 
-- **Recovery keeps trying.** `clued_storage_scheduled_recovery_v2` keeps a job
+- **Recovery keeps trying.** `whimwren_storage_scheduled_recovery_v2` keeps a job
   due after its first 10 minutes, with backoff stored in
-  `clued_private.storage_recovery_backoff_v1` (2, 4, 8 ... minutes, at most 60).
+  `whimwren_private.storage_recovery_backoff_v1` (2, 4, 8 ... minutes, at most 60).
   Jobs inside their first 10 minutes are listed first. `load` no longer has an
   upper age bound.
 - **Recovery-only refresh for account-policy connections.**
-  `clued_storage_refresh_worker_v1` accepts `recovery_job_id` for an
+  `whimwren_storage_refresh_worker_v1` accepts `recovery_job_id` for an
   account-policy connection when the job is an attempted, unsettled cloud job
   admitted under the connection's still-active policy
-  (`clued_private.storage_account_recovery_refresh_v1`, the same checks as
+  (`whimwren_private.storage_account_recovery_refresh_v1`, the same checks as
   the scheduled `load`). Like the legacy branch it skips only the quiet-root
   check, keeps the file fence and issues no writer, admission or Drive write.
   The scheduled recovery asks `createStorageCloudRecovery` to report an
@@ -1035,7 +1035,7 @@ next scheduled recovery settles it as `PROVIDER_EFFECT_ABSENT` and reads recover
   files included (`kernel/host/resource-center-google-drive-absence.mjs`).
   A 404 for the ID and an empty, complete tag search is a proof
   (`clued.storage-create-absent/1`); anything else is not.
-  `public.clued_storage_recovery_absent_v1` then re-runs every `load` check
+  `public.whimwren_storage_recovery_absent_v1` then re-runs every `load` check
   and accepts only a create whose admission expired and whose attempt was
   recorded at least 10 minutes earlier: every create request is dispatched
   before its admission expires and is bounded at 120 s, and the resumable
@@ -1062,8 +1062,8 @@ next scheduled recovery settles it as `PROVIDER_EFFECT_ABSENT` and reads recover
 ### Queued jobs are dispatched again and never stay queued (BUG-20261008-001)
 
 Whimwren Task `f7a4dd7d`, migration `20261008000000_storage_queued_dispatch_v1.sql`,
-Worker module `apps/clued-cloud/worker/storage-queued-dispatch.ts`.
-On 2026-10-07 four text creates on `Clued_资料中心` were submitted while the
+Worker module `apps/whimwren-cloud/worker/storage-queued-dispatch.ts`.
+On 2026-10-07 four text creates on `Whimwren_资料中心` were submitted while the
 root was fenced by the unsettled binary job of BUG-20261007-005. Submit queued
 them; the one dispatch after submit was refused at `load`
 (`storage_root_has_unresolved_mutation`); the Worker reports a dispatch outcome
@@ -1093,7 +1093,7 @@ same requests submitted after the root settled ran within 90 seconds.
   storage account, Google and both jobs flags; dispatch also needs the executor
   switch and an execution-enabled issuer.
 - **Refused at submit when the root is stuck.** A root whose unresolved journal
-  outlived its admission by 60 seconds (`clued_private.storage_root_stuck_v1`,
+  outlived its admission by 60 seconds (`whimwren_private.storage_root_stuck_v1`,
   the unattempted release's threshold) refuses a new submit before any Receipt
   or job with `{status: rejected, error_code: storage_root_busy}`; the MCP tool
   answers a fixed `storage_root_busy` message. A submit while a job is still
@@ -1124,19 +1124,19 @@ same requests submitted after the root settled ran within 90 seconds.
 
 Whimwren Task `5c18ed64`, migration
 `20261008030000_storage_staging_retain_until_settled_v1.sql`, Worker module
-`apps/clued-cloud/worker/storage-cloud-recovery.ts`.
+`apps/whimwren-cloud/worker/storage-cloud-recovery.ts`.
 On 2026-10-08 the binary create `a1f3c2d4-5e6b-4a7c-9d8e-20261008b001`
 (59728-byte zip) started at 03:11:04Z and recorded its provider attempt at
 03:11:07.65Z; the minute staging sweep deleted its staged object at
 03:11:07.99Z, while the effect was streaming it to Drive. The file never
-reached Drive, the journal stayed `started` and fenced `Clued_资料中心`, and
+reached Drive, the journal stayed `started` and fenced `Whimwren_资料中心`, and
 later submits were refused with `storage_root_busy`. Production showed the same
 race once before: the create of 2026-10-07 09:06Z lost its object 2 seconds
 before its attempt and was settled `PROVIDER_EFFECT_ABSENT` only at 16:44Z.
 Two of the five binary creates so far failed this way.
 
 - **The staged object stays until the job is settled.**
-  `clued_private.storage_staging_deletable_v1` let the sweep delete a consumed
+  `whimwren_private.storage_staging_deletable_v1` let the sweep delete a consumed
   object as soon as its job had an intent, but the intent is created when the
   executor starts and a binary create streams the object only after recording
   its attempt. A consumed object is now deletable only when its job was settled
@@ -1146,7 +1146,7 @@ Two of the five binary creates so far failed this way.
 - **Scheduled recovery can prove the create absent.** Recovery first runs the
   create postcondition verifier, which polls for the file. When the registered
   folders are unchanged it polled for the whole 10-second budget, so the
-  absence probe and `clued_storage_recovery_absent_v1` never ran and the job
+  absence probe and `whimwren_storage_recovery_absent_v1` never ran and the job
   was listed again with backoff forever. (On 2026-10-07 the root folder had
   changed, the verifier failed at once, and the probe settled that job.) For a
   create, the verifier now polls for half the budget; the rest is left for the
@@ -1189,7 +1189,7 @@ of the storage concurrency design (Task `10826ce2`), done ahead of the rest.
 
 Whimwren Task `e2eb07d1`, Decision `94fc26b4`, migration
 `20261008120000_storage_access_digest_v1.sql`, Worker
-`apps/clued-cloud/worker/storage-access-digest-backfill.ts`. Design:
+`apps/whimwren-cloud/worker/storage-access-digest-backfill.ts`. Design:
 `development/contracts/storage/StorageFineGrainedConcurrency.v0.1.md` §4.1.
 This step only collects the digest; no matching rule changes until step 3
 (Task `469700eb`).
@@ -1264,7 +1264,7 @@ Whimwren Task `469700eb`, Decision `3196d6f2`, migration
   not be read). `root_folder_version` and `destination_parent_version` are
   null when that folder is matched by a digest, and `provider_version` covers
   only version-matched ancestors (none: the fixed
-  `sha256("clued.provider-version/empty")`). A sharing-matched folder also
+  `sha256("whimwren.provider-version/empty")`). A sharing-matched folder also
   has its access digest in `ancestor_access`; the server does not match it,
   but the effects' re-resolution then stops a job on a role-only change, as
   the folder's Drive version did before. Adopt and directory move keep the
@@ -1297,7 +1297,7 @@ Whimwren Task `469700eb`, Decision `3196d6f2`, migration
   walk the chain by the registered Drive IDs: each folder keeps its name,
   sits alone under the expected parent and is not trashed. A create pins only
   version-matched folders. A renamed, moved or trashed ancestor fails.
-- **Owner hint.** The connection list (`clued_storage_owner_manage_v2`
+- **Owner hint.** The connection list (`whimwren_storage_owner_manage_v2`
   `connections`) reports `access_digest_missing` (count and up to 20 paths);
   the storage page asks the Owner to run the directory check for them.
   Directories the backfill has not reached yet are matched by version too but
@@ -1315,7 +1315,7 @@ Whimwren Task `469700eb`, Decision `3196d6f2`, migration
   Drain them first; this must return 0:
 
   ```sql
-  select count(*) from clued_private.resource_center_mutations_v1
+  select count(*) from whimwren_private.resource_center_mutations_v1
   where state in ('prepared','started','uncertain')
     and authority_request->'provider_identity' ? 'ancestors';
   ```
@@ -1335,7 +1335,7 @@ change it like an item Whimwren created.
   `drive`, in both scope modules (`scopeProfileCovers` orders legacy < normal
   < full). The connection row and the OAuth attempt allow `full`.
 - Full includes normal: normal use, content search and binary upload accept a
-  full credential (`clued_private.storage_scope_covers_v1`).
+  full credential (`whimwren_private.storage_scope_covers_v1`).
 - The storage page offers "允许管理已有文件" once the server reports
   `full_scope` and `full_scope_disclosure_version` (normal-use status). It
   confirms `clued.storage-full-scope-disclosure/1` and starts connection
@@ -1382,7 +1382,7 @@ change it like an item Whimwren created.
   several folders, or not the named kind), `DIRECTORY_SHARING_DIFFERS`.
 - Adopt writes nothing to Drive. Its attempt
   (`clued.storage-adopt-attempt/1`) names the item, its folder and the Drive
-  version the authority saw; the proof (`clued.storage-adopt-verified/1`)
+  version the authority saw; the proof (`whimwren.storage-adopt-verified/1`)
   shows the same item, path and version (read twice), the only one of its
   name, owned by this account, not a shortcut and, for a directory, with its
   folder's sharing. Settlement registers an `ordinary` Artifact
@@ -1425,7 +1425,7 @@ existing connections: every row is `legacy` / `text/1`, the consent page still
 requests only the legacy set, and nothing can create `normal/1` yet.
 
 - The only accepted Google scope sets live in
-  `apps/clued-cloud/worker/storage-google-scopes.ts` and its kernel mirror
+  `apps/whimwren-cloud/worker/storage-google-scopes.ts` and its kernel mirror
   `kernel/host/resource-center-google-scopes.mjs`:
   `legacy` = `drive.file` + `drive.metadata.readonly`; `normal` = legacy +
   `drive.readonly`. `scopeProfile()` compares the deduplicated, sorted set
@@ -1482,7 +1482,7 @@ changes. Existing connections keep working unchanged until the Owner turns on
   normal-use attempt, the current `normal_use_enabled`.
 - **No revoke on upgrade (Q11).** The `complete` UPDATE overwrites
   `credential_envelope`; no other table holds an envelope (the DB fixture scans
-  every text/jsonb/bytea column in `public` and `clued_private` for fragments
+  every text/jsonb/bytea column in `public` and `whimwren_private` for fragments
   of every replaced envelope). Overwritten row versions stay in the heap until
   VACUUM and in PITR backups for their retention period; the old refresh token
   stays valid at Google, but Whimwren keeps no decryptable copy of it.
@@ -1492,8 +1492,8 @@ changes. Existing connections keep working unchanged until the Owner turns on
   Queued jobs read the current `credential_version` at `load`; a job loaded
   before and prepared after a credential change fails closed on the version
   check (no provider request).
-- **Delegation carry.** `public.clued_storage_oauth_v1` is now the outermost
-  wrapper (the 211632 dispatcher is `clued_private.storage_oauth_dispatch_v1`).
+- **Delegation carry.** `public.whimwren_storage_oauth_v1` is now the outermost
+  wrapper (the 211632 dispatcher is `whimwren_private.storage_oauth_dispatch_v1`).
   For a connection-purpose `complete` it locks owner||root, the connection and
   the delegation row (in that order) and, after the inner wrappers disabled
   every delegation of the root, re-enables this connection's delegation only
@@ -1518,17 +1518,17 @@ changes. Existing connections keep working unchanged until the Owner turns on
   provider subject from the connection row and the OAuth client ID:
 
   ```sql
-  update clued_private.storage_refresh_token_issuance_v1
+  update whimwren_private.storage_refresh_token_issuance_v1
      set cleared_at = clock_timestamp()
    where owner_id = '<owner uuid>' and oauth_client_id = '<oauth client id>'
      and cleared_at is null and (provider_subject = '<provider subject>' or provider_subject is null);
   ```
 
-  Confirm with `clued_storage_normal_use_v1` `status` (the page's "读取正常使用
+  Confirm with `whimwren_storage_normal_use_v1` `status` (the page's "读取正常使用
   设置") that `refresh_token_count` is 0 and record the change in the ops log.
   Never clear rows without that Google-side removal: the count exists because
   Google silently drops the oldest tokens past its limit.
-- **Native RPC `clued_storage_normal_use_v1`** (`/v1/storage/normal-use`):
+- **Native RPC `whimwren_storage_normal_use_v1`** (`/v1/storage/normal-use`):
   `status` (both profiles, CAS base, token count), `enable` (needs a `normal`
   credential, otherwise `reconsent_required` and no write) and `disable`
   (back to `{read}` / `text/1`, Q8; the Google grant is not narrowed). Both
@@ -1565,7 +1565,7 @@ changes. Existing connections keep working unchanged until the Owner turns on
 - **Boundary island rule and Owner material (StorageNormalUse §3.1).** Both
   credential profiles list the whole Drive's metadata (`legacy` has always
   held `drive.metadata.readonly`). The write-path boundary scan flagged any
-  Clued-named entry outside the managed root, so the Owner's own `Clued_*`
+  Whimwren-named entry outside the managed root, so the Owner's own `Whimwren_*`
   docs and folders, or another tool's, in My Drive denied every write job
   with `UNAUTHORIZED_WORKSPACE_MUTATION` before any intent. Per Whimwren Decision
   `fd94bd2f`, only that island rule now counts entries the Whimwren app created
@@ -1574,7 +1574,7 @@ changes. Existing connections keep working unchanged until the Owner turns on
   depth and entry limits, and the identity and postcondition absence and
   uniqueness checks see every entry and fail exactly as before.
   Another active root of the same owner under the same Drive parent (an N0
-  onboarded root beside `Clued_资料中心`) is not an island either (Decision
+  onboarded root beside `Whimwren_资料中心`) is not an island either (Decision
   `b18eff80`, migration `20261002070000_storage_registered_sibling_roots_v1`):
   the job descriptors (account-policy v2 and legacy v1) and the
   directory-probe descriptor carry `registered_sibling_roots`,
@@ -1596,7 +1596,7 @@ changes. Existing connections keep working unchanged until the Owner turns on
   `dispatch_outcome` is `{status, reason:{code, findings?}}`, where `findings`
   (a denial only, at most 10, each `{path, reason}`) are the boundary scan's
   offending paths, e.g. `select dispatch_outcome from
-  clued_private.storage_jobs_v1 where job_id=...`. `clued_storage_inspect`
+  whimwren_private.storage_jobs_v1 where job_id=...`. `clued_storage_inspect`
   shows only `reason_code`; the paths stay in the Owner's rows. A Worker
   released before the migration falls back to the plain `{status}`.
 
@@ -1646,7 +1646,7 @@ N1a (text bodies only, `format_unsupported` for other formats).
   never the base64. The magic bytes decide the type (`declared_mime_type` when
   Drive disagrees). Larger images (by size, Drive `imageMediaMetadata`, or the
   decoded header) return `reason: "image_too_large"` with metadata and no bytes.
-- **PDF text** (`apps/clued-cloud/worker/storage-read-pdf.ts`, contract §4.5
+- **PDF text** (`apps/whimwren-cloud/worker/storage-read-pdf.ts`, contract §4.5
   PDF paragraph). PDFs up to 20 MiB are downloaded whole in one request into a
   buffer of exactly the Drive `size` and sent to the separate PDF extractor
   Worker, which runs pdf.js (`pdfjs-dist`, pinned exact, legacy build,
@@ -1665,7 +1665,7 @@ N1a (text bodies only, `format_unsupported` for other formats).
   content budget does not count (it counts delivered text only; the
   provider-byte dimension is N4).
   Hostile files: pdf.js has no decoded-size limit, so the build patches the
-  pinned worker (`apps/clued-cloud/build/pdfjs-decode-guard.mjs`, applied by
+  pinned worker (`apps/whimwren-cloud/build/pdfjs-decode-guard.mjs`, applied by
   `scripts/build-pdf-extractor.mjs` and by the esbuild test bundles) to call a per-extraction
   guard: at most 16 MiB of decoded-buffer allocations per stream (a decoded
   stream stays under 8 MiB) and 48 MiB per call, 4 000 000 content-stream
@@ -1688,8 +1688,8 @@ N1a (text bodies only, `format_unsupported` for other formats).
   a quarter of its decoded bytes are refused, a ToUnicode map above code 0x10000
   is built sparse, and a CMap may declare at most 1 024 codespace ranges with
   characters x ranges scanned capped at 32 Mi per call. The extractor refuses to
-  parse PDFs if the patched worker's `CLUED_PDF_DECODE_GUARD` or
-  `CLUED_PDF_FONT_PROGRAMS` marker is missing, and its marker then reports
+  parse PDFs if the patched worker's `WHIMWREN_PDF_DECODE_GUARD` or
+  `WHIMWREN_PDF_FONT_PROGRAMS` marker is missing, and its marker then reports
   `decode_guard: false`, which the main Worker refuses.
   `tests/resource-center-storage-read-pdf-bounds.test.mjs` runs deflate bombs
   in a child with `--max-old-space-size=64`.
@@ -1697,7 +1697,7 @@ N1a (text bodies only, `format_unsupported` for other formats).
   "隔离"). pdf.js never runs in the main Worker `clued-cloud`: a PDF read sends
   the file and four options (`page_start`, `page_count`, `max_text_bytes`,
   `time_ms`) through the service binding `PDF_EXTRACTOR` (RPC,
-  `worker/storage-read-pdf-client.ts`) to the Worker `clued-storage-pdf`
+  `worker/storage-read-pdf-client.ts`) to the Worker `whimwren-storage-pdf`
   (`wrangler.pdf-extractor.jsonc`; entry `worker/storage-pdf-extractor.ts`,
   built by `scripts/build-pdf-extractor.mjs` into `dist/pdf-extractor/index.js`).
   The extractor has no bindings, vars or secrets, no workers.dev route or
@@ -1707,7 +1707,7 @@ N1a (text bodies only, `format_unsupported` for other formats).
   unusable). Before any body request the main Worker calls `marker()`: a
   missing binding, a failed or slow (5 s) marker call, another contract, a
   version other than `PDF_EXTRACTOR_VERSION` or the one before it
-  (`clued.storage-pdf-extractor/1`, version 1, so today only 1), or a pdf.js
+  (`whimwren.storage-pdf-extractor/1`, version 1, so today only 1), or a pdf.js
   without the patch markers is `storage_read_unavailable` with a fixed hint,
   and the read never falls back to parsing in the main Worker. If the
   `extract` call itself fails with an error that names a resource limit
@@ -1727,7 +1727,7 @@ N1a (text bodies only, `format_unsupported` for other formats).
   the extractor's own marker (`extractor.contract` / `.version` from
   `check()`) and `checked_at` of the round trip it reports.
   **Rollback:** when `PDF_EXTRACTOR_VERSION` changed in the release being
-  rolled back, roll back the extractor (`clued-storage-pdf`) and the main
+  rolled back, roll back the extractor (`whimwren-storage-pdf`) and the main
   Worker together, to the same commit. The main Worker accepts only its own
   version and the one before it, so a version bump must keep the previous
   main Worker able to read the new extractor's results (otherwise rename the
@@ -1763,7 +1763,7 @@ N1a (text bodies only, `format_unsupported` for other formats).
   256 MiB of delivered content per Binding per rolling hour, text and images
   together. Admission reserves 256 KiB on the read receipt; after metadata
   classification and before any body or media request, an image read calls
-  `clued_storage_read_v1` action `reserve` on the SAME receipt with its file
+  `whimwren_storage_read_v1` action `reserve` on the SAME receipt with its file
   size (at most 5 MiB). `reserve` takes the admission's per-Binding advisory
   lock, counts every other receipt of the window (finalized: `byte_count`;
   unfinalized: `reserved_bytes`, default 256 KiB) and either raises
@@ -1790,10 +1790,10 @@ N1a (text bodies only, `format_unsupported` for other formats).
 ## Binary upload (StorageNormalUse.v0.1 N3)
 
 Migration `20260930180000_storage_binary_upload_n3.sql`, the Worker staging
-module (`apps/clued-cloud/worker/storage-staging.ts`) and the kernel changes
+module (`apps/whimwren-cloud/worker/storage-staging.ts`) and the kernel changes
 let an Agent create a binary file (at most 20 MiB) through an encrypted
-staging object. Everything is off until `CLUED_STORAGE_BINARY_V1=true`, and it
-runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
+staging object. Everything is off until `WHIMWREN_STORAGE_BINARY_V1=true`, and it
+runs only in account-policy mode (`WHIMWREN_STORAGE_JOBS_V2=true`).
 
 - **Gate** (§6.1): every binary step — `clued_storage_upload_begin`, the PUT,
   `clued_storage_submit` and execution admission (until the provider attempt
@@ -1825,7 +1825,7 @@ runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
   are read (`RELS_PARTS_MAX`); a package with more is refused. A damaged or
   encrypted archive is refused too. Every refusal is `content_type_mismatch`.
 - **Signed PUT URL** (MAJOR-2): `upload_begin` inserts a
-  `clued_private.storage_staging_v1` row (`issued`, 10 minutes) and reserves the
+  `whimwren_private.storage_staging_v1` row (`issued`, 10 minutes) and reserves the
   declared size against the hourly upload budget (by default 256 MiB per Binding, 1 GiB
   per owner, Owner-adjustable since N4; at most 60 staging rows per Binding and 200 per owner per rolling
   hour, released rows included) in the same transaction. It returns
@@ -1835,7 +1835,7 @@ runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
   The token never appears in a URL, so request-URL logging (Workers invocation
   logs) cannot record it; any query string on the PUT is refused, and the Worker
   never logs request headers. The token is HMAC-SHA256 under
-  `CLUED_STORAGE_STAGING_URL_KEY` over owner, connection, Binding, staging_id,
+  `WHIMWREN_STORAGE_STAGING_URL_KEY` over owner, connection, Binding, staging_id,
   sha256, size, MIME and expiry, in canonical unpadded base64url only. The
   endpoint accepts that signature only (a request carrying `Authorization` is
   refused), checks that `Content-Length` and `Content-Type` equal the declared
@@ -1860,12 +1860,12 @@ runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
   Tail Worker that calls `getUnredacted()`. Before enabling, still confirm once
   in the Workers Logs UI that a test PUT shows the header as `REDACTED`.
 - **Staging encryption** (m-l): 64 KiB AES-256-GCM chunks under
-  `K = HKDF-SHA256(master, salt = staging_id ‖ ":" ‖ key_salt, info = "clued.storage-staging/1")`,
+  `K = HKDF-SHA256(master, salt = staging_id ‖ ":" ‖ key_salt, info = "whimwren.storage-staging/1")`,
   where `key_salt` is 128 random bits drawn by the database for each staging
   row (immutable; handed to the Worker by `receive` and in the execution
   descriptor), so no two rows ever share a key even if a `staging_id` recurred,
   nonce = 96-bit big-endian chunk index, AAD = owner ‖ connection ‖ staging_id
-  ‖ chunk index ‖ final flag. The master keyring `CLUED_STORAGE_STAGING_KEYS`
+  ‖ chunk index ‖ final flag. The master keyring `WHIMWREN_STORAGE_STAGING_KEYS`
   is separate from the credential vault; the row records `key_id`. The R2 key
   is `staging/<staging_id>` (no file name). The digest is computed while
   streaming; a mismatch deletes the object and rejects the row.
@@ -1918,7 +1918,7 @@ runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
   session URI stays in memory. A lost reply is an unknown outcome: the journal
   stays fenced and recovery only reads (by the generated ID); nothing
   re-uploads.
-- **Verification**: `clued.storage-create-verified/3` — size and sha256 from
+- **Verification**: `whimwren.storage-create-verified/3` — size and sha256 from
   `content_ref`, `mimeType` equal to the declared MIME, and Drive's
   `sha256Checksum` equal to the declared sha256 (absent keeps polling, then
   times out; different is a mismatch). Text creates keep `/2`; the database
@@ -1945,7 +1945,7 @@ runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
   settled out), have no R2 object left (`object_deleted_at` set, or no byte
   ever arrived) and are older than **7 days**. The immutability trigger allows
   exactly that delete and refuses every other. Staging rows reference
-  `auth.users` and `clued_agent_bindings` without cascade; because every row
+  `auth.users` and `whimwren_agent_bindings` without cascade; because every row
   becomes terminal within about 15 hours (10 min URL + 2 h stall + 1 h ready +
   12 h job start) and is purged 7 days later, an account or Binding erasure is
   delayed by at most that window, never blocked forever. Shortening it needs a
@@ -1954,7 +1954,7 @@ runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
 
 Rollout (in order; nothing here is enabled by the migration alone):
 
-1. Create the R2 bucket `clued-storage-staging` (private, no public access, no
+1. Create the R2 bucket `whimwren-storage-staging` (private, no public access, no
    custom domain) with an object lifecycle rule that deletes objects older than
    **3 days** (backstop only; the cron deletes by database state).
    The binding was added separately, after the bucket existed (a deploy that
@@ -1963,30 +1963,30 @@ Rollout (in order; nothing here is enabled by the migration alone):
    `r2_buckets` entry. Without the binding the code fails closed
    (`storage_upload_unavailable`; binary jobs refused before any effect). A
    follow-up PR adds
-   `"r2_buckets": [{ "binding": "CLUED_STORAGE_STAGING", "bucket_name": "clued-storage-staging" }]`
+   `"r2_buckets": [{ "binding": "WHIMWREN_STORAGE_STAGING", "bucket_name": "whimwren-storage-staging" }]`
    only after the bucket exists. Binding preflight for that PR: confirm the
    bucket is listed (`wrangler r2 bucket list`) in the production account,
    has no public access / custom domain, and carries the 3-day lifecycle rule;
    then deploy and check that `clued_storage_upload_begin` no longer returns
    `storage_upload_unavailable` with the flag on for a test connection.
 2. Set two new Worker secrets:
-   - `CLUED_STORAGE_STAGING_URL_KEY`: base64url of 32 random bytes (URL HMAC key).
-   - `CLUED_STORAGE_STAGING_KEYS`: `{"current_key_id":"<id>","keys":{"<id>":"<base64url 32 bytes>"}}`
+   - `WHIMWREN_STORAGE_STAGING_URL_KEY`: base64url of 32 random bytes (URL HMAC key).
+   - `WHIMWREN_STORAGE_STAGING_KEYS`: `{"current_key_id":"<id>","keys":{"<id>":"<base64url 32 bytes>"}}`
      (at most 4 keys). Rotate by adding a key and switching `current_key_id`.
      Keep the old key for **at least 16 hours** after the switch (a row can
      still need it for 10 min URL + 2 h stall + 1 h ready + 12 h until its job
      starts), and remove it only when no row that names it still has an
-     object, i.e. `select count(*) from clued_private.storage_staging_v1 where
+     object, i.e. `select count(*) from whimwren_private.storage_staging_v1 where
      key_id = '<old id>' and object_deleted_at is null and bytes_received`
      returns 0. Recovery never reads the object, so it does not extend this.
    Missing bucket or either secret fails closed (`storage_upload_unavailable`,
    and binary jobs are refused before any effect).
 3. Apply the production migration, then release the Worker.
-4. Set `CLUED_STORAGE_BINARY_V1=true` (with `CLUED_STORAGE_JOBS_V2=true`) only
+4. Set `WHIMWREN_STORAGE_BINARY_V1=true` (with `WHIMWREN_STORAGE_JOBS_V2=true`) only
    after the binding PR from step 1 is deployed. The Owner still needs
    create_file plus normal use (N1) on the connection.
 
-Rollback: unset `CLUED_STORAGE_BINARY_V1` (tools disappear, the PUT endpoint
+Rollback: unset `WHIMWREN_STORAGE_BINARY_V1` (tools disappear, the PUT endpoint
 returns 404, binary submits are refused). With the flag off the executor has
 no staged-content loader, so a queued binary job is refused before any effect
 (reported `attention_required`), and the staging sweep does not run: leftover
@@ -1996,11 +1996,11 @@ objects are removed by the bucket's 3-day lifecycle rule.
 
 Migration `20261001020000_storage_budgets_n4.sql`, the Worker route
 `/v1/storage/budget` and the storage page control. No new secret or switch:
-the route sits behind `CLUED_STORAGE_ACCOUNT_V1` like the other native Owner
+the route sits behind `WHIMWREN_STORAGE_ACCOUNT_V1` like the other native Owner
 controls, and the database enforces the configured values for every read and
 upload admission as soon as the migration is applied.
 
-- **Table** `clued_private.storage_budgets_v1` (§7.3): one active row per
+- **Table** `whimwren_private.storage_budgets_v1` (§7.3): one active row per
   `(owner_id, connection_id)`. A row with a connection holds the per-Binding
   budgets used on that connection (`read_bytes_per_hour`,
   `upload_bytes_per_hour`, each 32 MiB – 2 GiB); the row with
@@ -2010,7 +2010,7 @@ upload admission as soon as the migration is applied.
   inserts the next `budget_generation`, both under one Receipt. No row means
   the §7.1 default: per Binding 256 MiB read / 256 MiB upload, account 1 GiB
   read / 1 GiB upload.
-- **RPC** `public.clued_storage_budget_v1` (native Owner session only, granted
+- **RPC** `public.whimwren_storage_budget_v1` (native Owner session only, granted
   to `authenticated`; Binding tokens and the service role cannot call it):
   `status {connection_id}` returns the effective values, the CAS generations
   (0 = defaults), the defaults and the bounds. `set {scope: "connection",
@@ -2023,7 +2023,7 @@ upload admission as soon as the migration is applied.
   (scope `project:<profile project>` for a connection, `profile` for the
   account). It never touches a connection, write policy, read access,
   `auth_generation`, client grant, deny, staging row or storage job.
-- **Reads**: admission and `reserve` of `clued_storage_read_v1` now take an
+- **Reads**: admission and `reserve` of `whimwren_storage_read_v1` now take an
   owner advisory lock (`storage-read-budget-owner:<owner>`) before the existing
   per-Binding lock and check two sums: the Binding's read_content receipts in
   the rolling hour against the per-Binding read budget of the connection being
@@ -2061,7 +2061,7 @@ return an owner to defaults, set the default values (a new generation).
 ## Self-service onboarding (StorageNormalUse.v0.1 N0)
 
 The page `/storage/onboard` creates a new Google Drive connection from zero:
-a new folder in My Drive (default `Clued_资料中心`) or an existing folder chosen
+a new folder in My Drive (default `Whimwren_资料中心`) or an existing folder chosen
 with Google Picker, 1–32 tracks (default `资料` / `项目` / `归档`), and the
 pre-ticked "正常使用" and "后台自动续期授权" options. The click on
 "确认并连接 Google Drive" confirms `clued.storage-onboard-disclosure/1`
@@ -2070,14 +2070,14 @@ binds its SHA-256 to the attempt and to the Owner Decision.
 
 Migration `20261001040000_storage_onboard_n0.sql`:
 
-- `clued_private.storage_onboard_attempts_v1` (30 minutes; holds the staged
+- `whimwren_private.storage_onboard_attempts_v1` (30 minutes; holds the staged
   credential envelope until activation or expiry, the Drive effects and the
   orphans). `begin` creates no canonical row.
 - `storage_oauth_attempts_v1.connection_id` is nullable; `purpose='onboard'`
-  attempts have no connection. The outermost `public.clued_storage_oauth_v1`
-  sends their claim / complete to `clued_private.storage_onboard_oauth_v1`
+  attempts have no connection. The outermost `public.whimwren_storage_oauth_v1`
+  sends their claim / complete to `whimwren_private.storage_onboard_oauth_v1`
   (one-shot claim, counted in the refresh-token ledger).
-- `public.clued_storage_onboard_v1(issuer secret, input)`: `begin`,
+- `public.whimwren_storage_onboard_v1(issuer secret, input)`: `begin`,
   `stage_credential`, `resume`, `effect_intent`, `effect_result`,
   `effect_stray`, `activate`, `fail`, `status`, `list`. `activate` creates in one transaction: Project →
   Decision (`user_explicit`, `user_confirmed`) → profile
@@ -2090,22 +2090,22 @@ Migration `20261001040000_storage_onboard_n0.sql`:
   Any failure rolls every step back; the Worker then records `fail`, listing
   the created folders as orphans. Whimwren never deletes or trashes them; the page
   shows them as "已在 Drive 中创建但未启用".
-- Expiry: `public.clued_storage_onboard_sweep_v1(issuer hash)`, called by the
-  Worker cron every minute whenever `CLUED_STORAGE_ACCOUNT_V1` and
-  `CLUED_STORAGE_GOOGLE_V1` are on (also with the onboard page switched off),
+- Expiry: `public.whimwren_storage_onboard_sweep_v1(issuer hash)`, called by the
+  Worker cron every minute whenever `WHIMWREN_STORAGE_ACCOUNT_V1` and
+  `WHIMWREN_STORAGE_GOOGLE_V1` are on (also with the onboard page switched off),
   expires attempts past their 30 minutes in its own transaction: the staged
   envelope is dropped, created folders stay orphans. A failure the Worker
   marks not retryable (for example `root_not_owned`) drops the envelope at
   once. Log event `storage_onboard_sweep_unavailable` (only while
-  `CLUED_STORAGE_ONBOARD_V1=true`) means the sweep could not run.
+  `WHIMWREN_STORAGE_ONBOARD_V1=true`) means the sweep could not run.
 - One run per attempt: `stage_credential` and `resume` issue a run token with
   a 5-minute lease; `resume` is refused (`onboard_run_active`) while the
   callback or another resume holds it. A folder a run created but could not
   record (`effect_stray`) is listed as an orphan, also on a completed attempt.
-- `clued_resource_center_admin_v1(profile_register)` refuses the
+- `whimwren_resource_center_admin_v1(profile_register)` refuses the
   `/whimwren-cloud/` prefix (it refused `/clued-cloud/` before migration
   `20261224237000`).
-- Gate (§2.5, Q9): only owners in `clued_private.storage_onboard_allowlist_v1`
+- Gate (§2.5, Q9): only owners in `whimwren_private.storage_onboard_allowlist_v1`
   may begin, until the operator sets `storage_oauth_apps_v1.onboard_open=true`
   after Google verification (and CASA) passed. Nothing is seeded.
 - Gate v2 (`20261001120000_storage_onboard_gate_v2.sql`, Owner Decision
@@ -2129,19 +2129,19 @@ Owner configuration (names only; values never go in Git):
      The redirect URI is unchanged.
    - OAuth consent screen: add every allowlisted tester as a **test user**
      while the app is in Testing.
-2. Worker vars (not secrets): `CLUED_STORAGE_ONBOARD_V1=true`,
-   `CLUED_STORAGE_GOOGLE_PICKER_API_KEY`, `CLUED_STORAGE_GOOGLE_CLOUD_PROJECT_NUMBER`.
-   Existing: `CLUED_STORAGE_ACCOUNT_V1`, `CLUED_STORAGE_GOOGLE_V1`,
-   `CLUED_STORAGE_GOOGLE_CLIENT_ID`, `CLUED_STORAGE_GOOGLE_REDIRECT_URI`,
-   `CLUED_STORAGE_REFRESH_V1` (needed for the default refresh delegation) and
-   the secrets `CLUED_STORAGE_GOOGLE_CLIENT_SECRET`,
-   `CLUED_STORAGE_CONNECTOR_ISSUER`, `CLUED_STORAGE_VAULT_KEYS`.
+2. Worker vars (not secrets): `WHIMWREN_STORAGE_ONBOARD_V1=true`,
+   `WHIMWREN_STORAGE_GOOGLE_PICKER_API_KEY`, `WHIMWREN_STORAGE_GOOGLE_CLOUD_PROJECT_NUMBER`.
+   Existing: `WHIMWREN_STORAGE_ACCOUNT_V1`, `WHIMWREN_STORAGE_GOOGLE_V1`,
+   `WHIMWREN_STORAGE_GOOGLE_CLIENT_ID`, `WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI`,
+   `WHIMWREN_STORAGE_REFRESH_V1` (needed for the default refresh delegation) and
+   the secrets `WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET`,
+   `WHIMWREN_STORAGE_CONNECTOR_ISSUER`, `WHIMWREN_STORAGE_VAULT_KEYS`.
 3. Database (operator, reviewed): `storage_oauth_apps_v1.read_enabled` true
    for the issuer (gate v2; `execution_enabled` is not needed); one row per tester in
-   `clued_private.storage_onboard_allowlist_v1`.
+   `whimwren_private.storage_onboard_allowlist_v1`.
 
 Without the Picker values the page offers only "新建目录" and the Worker
 refuses a picked root (`picker_unconfigured`). Without
-`CLUED_STORAGE_REFRESH_V1` the refresh option is unavailable and the page says
+`WHIMWREN_STORAGE_REFRESH_V1` the refresh option is unavailable and the page says
 the connection stops after about an hour. With the flag off the routes return
 404 and the page says onboarding is not open.

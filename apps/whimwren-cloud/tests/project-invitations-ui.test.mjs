@@ -23,7 +23,7 @@ function fixture({ hash = "", storage = new Map(), extraAuth = {} } = {}) {
   if(name==='react/jsx-runtime')return {jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'fragment'};
   if(name.endsWith('/supabase-browser'))return {supabase:{auth},restoreBrowserSession:async()=>({session:null,error:null,authType:null})};
   if(name==='next/link')return {__esModule:true,default:'a'};throw Error(name);
- },AbortController,Error,TypeError,encodeURIComponent,URL,URLSearchParams,crypto:{randomUUID:()=>"fixture-operation-"+(++seq)},window:{sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},history:{replaceState:(_data,_unused,path)=>histories.push(path)},setInterval:()=>999,clearInterval:()=>{},setTimeout(cb){const id=++seq;timers.set(id,cb);return id;},clearTimeout(id){timers.delete(id);},location:{hash,pathname:'/oauth/projects',search:'',origin:'https://clued.example.test',assign(url){navigations.push(url);}}},
+ },AbortController,Error,TypeError,encodeURIComponent,URL,URLSearchParams,crypto:{randomUUID:()=>"fixture-operation-"+(++seq)},window:{sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},history:{replaceState:(_data,_unused,path)=>histories.push(path)},setInterval:()=>999,clearInterval:()=>{},setTimeout(cb){const id=++seq;timers.set(id,cb);return id;},clearTimeout(id){timers.delete(id);},location:{hash,pathname:'/oauth/projects',search:'',origin:'https://whimwren.example.test',assign(url){navigations.push(url);}}},
  fetch(url,options){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});requests.push({url,options,resolve,reject});return promise;}});
  function render(){cursor=0;root=exports.default({requestId:'a'.repeat(64)});while(effects.length)effects.shift()();return root;}
  function nodes(type){const out=[];function visit(n){if(Array.isArray(n))return n.forEach(visit);if(!n||typeof n!=='object')return;if(n.type===type)out.push(n);visit(n.props?.children);}visit(root);return out;}
@@ -127,6 +127,6 @@ test('registration invokes only existing identity service, never a memory write 
   f.emit('INITIAL_SESSION',null);f.button('没有账户，注册').props.onClick();f.render();
   f.nodes('input')[0].props.onChange({target:{value:'new-developer@example.test'}});f.nodes('input')[1].props.onChange({target:{value:'fixture-password'}});f.render();
   await f.nodes('form')[0].props.onSubmit({preventDefault(){}});await f.settle();
-  assert.equal(calls.length,1);assert.equal(calls[0].options.emailRedirectTo,'https://clued.example.test/oauth/projects');
+  assert.equal(calls.length,1);assert.equal(calls[0].options.emailRedirectTo,'https://whimwren.example.test/oauth/projects');
   assert.equal(f.requests.length,0);assert.ok(f.text().includes('不会自动创建任何记录'));
 });

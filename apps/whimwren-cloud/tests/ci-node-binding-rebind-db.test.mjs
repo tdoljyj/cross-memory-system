@@ -7,9 +7,9 @@ test('pending TURING-shaped node receives a fresh heartbeat through the original
   const f = await schedulingFixture();
   try {
     const issue = async (kind, input) => {
-      const preview = await f.native('clued_headless_' + kind + '_confirmation_issue_v1', input);
+      const preview = await f.native('whimwren_headless_' + kind + '_confirmation_issue_v1', input);
       assert.equal(preview.status, 'issued');
-      return f.committed(await f.native('clued_headless_' + kind + '_issue_v1', {
+      return f.committed(await f.native('whimwren_headless_' + kind + '_issue_v1', {
         confirmation_token: preview.confirmation_token, view_digest: preview.view_digest }));
     };
     const selected = [{ resource_kind: 'scope', resource_id: 'project:' + f.project, environment: 'canonical', actions: ['read'] }];
@@ -436,10 +436,10 @@ test('rebinding a node away from a still-valid connection revokes that connectio
   t.after(() => f.close());
   const scope = 'project:' + f.project;
   const issueBinding = async (label, kind = 'binding') => {
-    const preview = await f.native('clued_headless_' + kind + '_confirmation_issue_v1', kind === 'binding' ? { label, days: 30,
+    const preview = await f.native('whimwren_headless_' + kind + '_confirmation_issue_v1', kind === 'binding' ? { label, days: 30,
       selected: [{ resource_kind: 'scope', resource_id: scope, environment: 'canonical', actions: ['read'] }] } : { label, days: 30 });
     assert.equal(preview.status, 'issued');
-    return f.committed(await f.native('clued_headless_' + kind + '_issue_v1', {
+    return f.committed(await f.native('whimwren_headless_' + kind + '_issue_v1', {
       confirmation_token: preview.confirmation_token, view_digest: preview.view_digest }));
   };
   const anon = await f.connect('anon');

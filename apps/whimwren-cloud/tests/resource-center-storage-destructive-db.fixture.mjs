@@ -44,7 +44,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
   const createRoot = async () => {
-    const suffix = randomUUID(), root = `/destructive-${suffix}/Clued_资料中心`, rootId = `dx-root-${suffix}`;
+    const suffix = randomUUID(), root = `/destructive-${suffix}/Whimwren_资料中心`, rootId = `dx-root-${suffix}`;
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `destructive/${suffix}`,
       managed_root: root, root_folder_id: rootId, root_parent_id: `dx-parent-${suffix}`, root_folder_version: "1" });
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
@@ -101,7 +101,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
     const directory = (id, name, parent) => ({ id, name, parents: parent ? [parent] : [], version: "1", trashed: false, explicitlyTrashed: false,
       permissions: [{ id: "fixture-owner", type: "user", role: "owner" }], mimeType: "application/vnd.google-apps.folder", ownedByMe: true, capabilities: { canTrash: true, canUntrash: true } });
     const files = new Map([[target.parentId, directory(target.parentId, target.root.split("/").at(-2))],
-      [target.rootId, directory(target.rootId, "Clued_资料中心", target.parentId)], [target.trackId, directory(target.trackId, TRACK, target.rootId)]]);
+      [target.rootId, directory(target.rootId, "Whimwren_资料中心", target.parentId)], [target.trackId, directory(target.trackId, TRACK, target.rootId)]]);
     const state = { patches: 0, deletes: 0, losePatch: false, files, directory };
     state.fetch = async (url, init = {}) => {
       const u = new URL(url); assert.equal(new Headers(init.headers).get("authorization"), "Bearer fixture-destructive-access");
@@ -256,7 +256,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       assert.equal(stopped.disclosure_version, "whimwren.storage-destructive-disabled/1");
     });
 
-    await t.test("trash then untrash a Clued-created file by its Drive ID; the Artifact follows by CAS and nothing is ever deleted", async () => {
+    await t.test("trash then untrash a Whimwren-created file by its Drive ID; the Artifact follows by CAS and nothing is ever deleted", async () => {
       const { target, client, storage } = await setup();
       const created = await createFile(target, client, storage, "draft.txt");
       const file = storage.files.get(created.provider_file_id);

@@ -65,7 +65,7 @@ The Decision was written by an Agent with the Owner's popup answers quoted, whic
   - The alternative, reusing M1 Records with `authority=inferred`, is **not eligible** until an admission guard exists and passes its own gate. Inferred `state`/`task` Records are `active` and currently advance Currentness, so candidates would leak into current truth.
 - **OD-4 — environment.**
   - Part B qualifies on local/embedded PostgreSQL with the full migration chain and non-production principals only.
-  - Any clued-prod apply is a separate, explicitly authorized step with its own pre-apply backup and read-back. Until that read-back exists, verdicts carry `_LOCAL_QUALIFIED`.
+  - Any whimwren-prod apply is a separate, explicitly authorized step with its own pre-apply backup and read-back. Until that read-back exists, verdicts carry `_LOCAL_QUALIFIED`.
   - Task 45fb2ae7's criterion "truly connected to the Canonical Store" is **not** met by a `_LOCAL_QUALIFIED` verdict. The Task can be completed only after an authorized production apply and read-back, or if the Owner explicitly records that local qualification is accepted as closure.
 - **OD-5 — human confirmation for promotion.**
   - Today, M1 lets any Agent Binding write `authority=user_explicit` if it sends `user_confirmed=true`. The flag is self-attested (`20260825171129_clued_m1_runtime_contracts.sql:246,327`).
@@ -88,7 +88,7 @@ The Decision was written by an Agent with the Owner's popup answers quoted, whic
 
 ### 4.2 Candidate store (recommended form for OD-3)
 
-- An additive migration creates `clued_private.information_candidates` and `clued_private.knowledge_candidates`.
+- An additive migration creates `whimwren_private.information_candidates` and `whimwren_private.knowledge_candidates`.
   - Owner-scoped with RLS.
   - No table grants to `anon`, `authenticated` or `service_role`.
   - Access only through definer RPCs.
@@ -106,7 +106,7 @@ The Decision was written by an Agent with the Owner's popup answers quoted, whic
 
 ### 4.3 Promotion rules
 
-1. **One definer RPC per promotion.** `clued_candidate_promote_v1` calls `clued_private.record_mutation_with_terminal_guard`, the wrapper the public record-mutate entries use (Decision supersede uses `decision_supersede_core` and is not a promotion path). The wrapper takes `currentness_user_lock` before the Receipt and row locks (`20260922140000_context_v2_terminal_restore_guard.sql:46-53`). The call uses CAS/idempotency and the candidate's `evidence_ids` as `source_refs`. The authority rule is:
+1. **One definer RPC per promotion.** `whimwren_candidate_promote_v1` calls `whimwren_private.record_mutation_with_terminal_guard`, the wrapper the public record-mutate entries use (Decision supersede uses `decision_supersede_core` and is not a promotion path). The wrapper takes `currentness_user_lock` before the Receipt and row locks (`20260922140000_context_v2_terminal_restore_guard.sql:46-53`). The call uses CAS/idempotency and the candidate's `evidence_ids` as `source_refs`. The authority rule is:
    - `user_explicit`: only when the Native user selects it at step 2.
    - `observed`: requires ≥1 Evidence ID whose `content_hash` the intake RPC computed server-side over the submitted bytes (§5.1). Caller-asserted hashes from the generic `evidence_ingest_core` path (`20260825171129_clued_m1_runtime_contracts.sql:908-915`) do not qualify.
    - `inferred`: requires a `confidence`.
@@ -114,11 +114,11 @@ The Decision was written by an Agent with the Owner's popup answers quoted, whic
    - **Record body mapping.** The Record's `record_type` and `type_fields` come from a closed per-tier mapping of the M0-A `item_type`, not from the payload. Priority and MTPE-relevant keys are stripped: `intake_kind`, actionable `note_kind`/`state_kind`, `execution_bucket`, `priority`, `current_frontier_blocking` and the other keys read by `20260924110000_mtpe_universal_intake_auto_priority.sql:78-109`. They are set only if the Native user sets them explicitly at step 2.
    - The confirmation-view digest (§4.3.2) covers the **final** Record body (type, title, content, `type_fields`, authority) exactly as it will be written.
    - The candidate transition and the Record write commit in one transaction; a failure leaves the candidate `pending`.
-   - Neither the wrapper, `record_mutation_core` nor `clued_private.evidence_ingest_core` may be re-implemented or forked.
-   - Provenance: the M1 Receipt holds a single `binding_id`, and a Native-confirmed promotion writes it as null. So a new additive side table, `clued_private.candidate_promotions`, keyed by Receipt ID, stores the originating principal (the candidate's `binding_id` or `native_ui`), the confirming principal and the token ID. An Agent-originated candidate is never promoted as if it had no origin.
+   - Neither the wrapper, `record_mutation_core` nor `whimwren_private.evidence_ingest_core` may be re-implemented or forked.
+   - Provenance: the M1 Receipt holds a single `binding_id`, and a Native-confirmed promotion writes it as null. So a new additive side table, `whimwren_private.candidate_promotions`, keyed by Receipt ID, stores the originating principal (the candidate's `binding_id` or `native_ui`), the confirming principal and the token ID. An Agent-originated candidate is never promoted as if it had no origin.
 2. **Human confirmation guard (new; OD-5).** Promotion is accepted only with a single-use confirmation token obtained in a separate step.
    - **Issue:** `POST /v1/intake/{id}/confirmation` (Native account session only) returns a token bound to user, candidate id, input digest and the digest of the confirmation view the UI renders. The TTL is 5 minutes, and the session must have authenticated within the last 15 minutes.
-   - **Consume:** `POST /v1/intake/{id}/promote` passes the token to `clued_candidate_promote_v1`. The definer RPC itself (not only the Worker) verifies and consumes it: single use, every binding, TTL, and `auth_time` within 15 minutes. It records the token in `candidate_promotions`. Issue and consume can never happen in the same request. A direct PostgREST call with the user's JWT but no valid token is rejected.
+   - **Consume:** `POST /v1/intake/{id}/promote` passes the token to `whimwren_candidate_promote_v1`. The definer RPC itself (not only the Worker) verifies and consumes it: single use, every binding, TTL, and `auth_time` within 15 minutes. It records the token in `candidate_promotions`. Issue and consume can never happen in the same request. A direct PostgREST call with the user's JWT but no valid token is rejected.
    - **Residual limit (disclosed, A03):** the guard proves a recently authenticated Native account session that performed a two-step confirmation. It cannot prove that a person, not a script holding that session, pressed the button. Contract text says "human" only in this sense.
    - A Binding principal is rejected for `user_explicit` promotion regardless of `user_confirmed`.
    - **Every** promotion requires the Native token, whatever the record type or authority. A Binding can submit candidates and read packs, but cannot promote anything. So, **on the Information Flow path**, Agent input never becomes Authority Information or Authority Knowledge without a human. The direct M1 path is the disclosed `OPEN_BY_OD-5` exception.
@@ -158,19 +158,19 @@ Candidate Knowledge proposals:
 
 `/v1/intake/*`, `/v1/knowledge/*`, `/v1/context/policies*` and `/v1/evidence/*/withdrawal*` are added to the Worker post-commit refresh list (`mayInvalidateApprovedProjection`, `worker/continuity.ts:545-551`), so promotions that invalidate Global projections are rebuilt. `/mcp` is already on that list.
 
-Both entries call one definer RPC, `clued_intake_submit_v1`. It:
+Both entries call one definer RPC, `whimwren_intake_submit_v1`. It:
 
 - validates scope against the Binding's `context_keys`;
-- records Evidence by calling `clued_private.evidence_ingest_core`, never a second implementation. For intake the RPC computes `content_hash` and size itself over the submitted bytes, binds them to `input_digest`, and uses `storage_ref=intake:{candidate_id}` (the bytes live in the candidate payload). A caller-supplied hash is ignored;
+- records Evidence by calling `whimwren_private.evidence_ingest_core`, never a second implementation. For intake the RPC computes `content_hash` and size itself over the submitted bytes, binds them to `input_digest`, and uses `storage_ref=intake:{candidate_id}` (the bytes live in the candidate payload). A caller-supplied hash is ignored;
 - writes Candidate rows by deterministic capture only (OD-1b), using the envelope fields the caller supplied explicitly;
-- emits `extension:information_flow:candidate_submitted` with `audit_visibility=audit_only`, written only through `clued_private.append_event_core` / `m1_append_event_row`.
+- emits `extension:information_flow:candidate_submitted` with `audit_visibility=audit_only`, written only through `whimwren_private.append_event_core` / `m1_append_event_row`.
 
 Why that Event cannot shadow State/Task:
 - The current `m1_append_event_row` (`20260922001800_k_cont_target_ref_read_boundary.sql:126`, body :175-176) stores `event_type='action'` and puts the extension name only in `canonical_event_type`, with `event_schema_version=1`.
 - The typed branch then looks up the registry by `event_type='action'`. Registry keys must match `^extension:` (`20260922092355_bug_20260922_002_currentness_core.sql:68`), so the lookup never matches and the trigger returns before any truth carrier is created (:170-174).
 - Audit-only carriers would in any case stay outside the `visibility='work_log'` shadow check (:194, :372).
 - The regression test asserts both stored columns (`event_type`, `canonical_event_type`) **and** that no `event_truth_carriers` row exists for the Event.
-- These `extension:information_flow:*` Events are audit trail only and never carry state. Candidate, withdrawal and policy state lives only in the `clued_private` tables. Because the public `whimwren_event_append` accepts any `^extension:` name, a Binding can forge an Event with the same name; a negative test proves that such an Event changes no candidate, withdrawal or policy state. A regression test asserts the event type stays unregistered unless a reviewed change adds it.
+- These `extension:information_flow:*` Events are audit trail only and never carry state. Candidate, withdrawal and policy state lives only in the `whimwren_private` tables. Because the public `whimwren_event_append` accepts any `^extension:` name, a Binding can forge an Event with the same name; a negative test proves that such an Event changes no candidate, withdrawal or policy state. A regression test asserts the event type stays unregistered unless a reviewed change adds it.
 
 Model extraction (the M0-B prompts) attaches only after OD-1(a) reaches PASS, behind a separate flag and gate.
 
@@ -196,7 +196,7 @@ Model extraction (the M0-B prompts) attaches only after OD-1(a) reaches PASS, be
 
 Storage rules:
 
-- An accepted policy is stored in a `clued_private.context_policies` row. The row is referenced by the approving Canonical Decision ID and carries its digest.
+- An accepted policy is stored in a `whimwren_private.context_policies` row. The row is referenced by the approving Canonical Decision ID and carries its digest.
 - A policy is bound to the approving Decision's ID, **version** and Receipt. It is usable only while that exact version is the Decision's current version, is CURRENT, and has a Native marker. Any update, supersede, close or shadowing of the Decision makes compiles under the policy fail closed until a new Native acceptance. Under OD-5 this lets a Binding cause denial of service but not a policy change; the DoS is registered in A03.
 - Acceptance happens only through `POST /v1/context/policies` with a Native confirmation token. That route writes the approving Decision through the M1 wrapper `record_mutation_with_terminal_guard` with `binding_id=null`, `authority=user_explicit`, and stores the policy row in the same transaction. A Decision written by a Binding cannot activate a policy.
 - The default policy includes only items with `human_confirmed=true` (§6.3). Agent-authored Records (for example E2E-11 bypass writes) are excluded unless a policy explicitly allows them, and then they carry an `AGENT_AUTHORED` label.
@@ -229,7 +229,7 @@ The Compiler builds on `scripts/phase2-qualification/minimum-context-compiler`, 
 
 Storage and determinism:
 
-- **Only the pack manifest is stored**, in `clued_private.context_pack_manifests`: inputs digest, source list with versions, pack digest, and a stale flag. Pack bodies are recomputed on demand.
+- **Only the pack manifest is stored**, in `whimwren_private.context_pack_manifests`: inputs digest, source list with versions, pack digest, and a stale flag. Pack bodies are recomputed on demand.
 - The same inputs, policy and source versions must produce a byte-identical pack.
 
 ### 6.4 Invalidation and lineage (slice S5)
@@ -243,12 +243,12 @@ Storage and determinism:
 - **Scope of these flags.** `lineage_stale` and `evidence_withdrawn` affect MSCP compilation only. The Record still reads CURRENT/active in Currentness, search, export and the five views until it is re-promoted, re-sourced or closed through the M1 wrapper. This divergence is disclosed and registered as a known limitation (A03).
 - **Plain Authority notes** (`note`/`profile_fact` without `type_fields.knowledge`) are valid for compiles while `active` and not flagged `evidence_withdrawn`.
 - **Compile-time recheck.** Every compile re-evaluates each lineage source's Currentness (`state/task/decision`) or active status. A source that is `STALE`, `SHADOWED_BY_ACTIVE_EVENT` or `PROJECTION_REQUIRED` excludes the dependent knowledge from that compile, even without a version change.
-- **Authority Knowledge lineage.** A new additive `clued_private.knowledge_lineage` table holds the lineage edges and a `lineage_stale` flag. A trigger sets that flag when a lineage source changes or is withdrawn. The trigger writes **only** to `knowledge_lineage`; it never modifies the Canonical `note` Record. The Record itself changes only through a Receipt-backed re-promotion or close via `record_mutation_with_terminal_guard`. Lineage-stale knowledge is excluded from current compiles until then.
-- **Evidence withdrawal (new; S5).** `public.clued_evidence` has no withdrawal state today (`20260825171129_clued_m1_runtime_contracts.sql:75-89`). S5 adds an additive Evidence withdrawal transition, owner-only, through a Native route and a definer RPC. Withdrawal state lives in a side table `clued_private.evidence_withdrawals` (Evidence rows are never modified or deleted). The transition writes an M1 Receipt with `operation_family='evidence_withdraw'`, using the existing M1 receipt/idempotency core (not a fork), with CAS on the withdrawal row, and emits `extension:information_flow:evidence_withdrawn` through `append_event_core` (audit-only, same no-carrier rule as §5.1). It fans out to:
+- **Authority Knowledge lineage.** A new additive `whimwren_private.knowledge_lineage` table holds the lineage edges and a `lineage_stale` flag. A trigger sets that flag when a lineage source changes or is withdrawn. The trigger writes **only** to `knowledge_lineage`; it never modifies the Canonical `note` Record. The Record itself changes only through a Receipt-backed re-promotion or close via `record_mutation_with_terminal_guard`. Lineage-stale knowledge is excluded from current compiles until then.
+- **Evidence withdrawal (new; S5).** `public.whimwren_evidence` has no withdrawal state today (`20260825171129_clued_m1_runtime_contracts.sql:75-89`). S5 adds an additive Evidence withdrawal transition, owner-only, through a Native route and a definer RPC. Withdrawal state lives in a side table `whimwren_private.evidence_withdrawals` (Evidence rows are never modified or deleted). The transition writes an M1 Receipt with `operation_family='evidence_withdraw'`, using the existing M1 receipt/idempotency core (not a fork), with CAS on the withdrawal row, and emits `extension:information_flow:evidence_withdrawn` through `append_event_core` (audit-only, same no-carrier rule as §5.1). It fans out to:
   - candidates;
   - lineage;
   - pack manifests;
-  - promoted Records whose `source_refs` cite the withdrawn Evidence. These get an `evidence_withdrawn` flag in the additive `clued_private.record_evidence_status` table; the Canonical Record itself is not modified. Flagged Records are excluded from current compiles until they are re-promoted or re-sourced through the M1 wrapper.
+  - promoted Records whose `source_refs` cite the withdrawn Evidence. These get an `evidence_withdrawn` flag in the additive `whimwren_private.record_evidence_status` table; the Canonical Record itself is not modified. Flagged Records are excluded from current compiles until they are re-promoted or re-sourced through the M1 wrapper.
 
 ## 7. Runtime E2E scenarios (Part B)
 
@@ -257,7 +257,7 @@ Every scenario runs through the **local Worker transport** (`/mcp` and the `/v1/
 | ID | Scenario | Pass condition |
 |---|---|---|
 | E2E-01 | Native capture → Candidate → human token confirm → Authority Information → MSCP consumed by the third-party Agent | The pack contains the promoted Record at its exact version, with the Evidence hash |
-| E2E-02 | Agent capture → Candidate → the Binding tries to promote: (i) via `POST /v1/intake/{id}/promote` with its Binding token and `authority=user_explicit` + `user_confirmed=true`; (ii) the same route to `note` as `observed`; (iii) a direct call to `clued_candidate_promote_v1` | (i)/(ii) rejected at Worker authentication (HTTP 401/403, logged, no RPC runs); (iii) `clued_candidate_promote_v1` is granted only to the Worker's account-session path, never to Binding-callable roles, so a direct Binding call fails with a permission error (42501) and no Receipt; MCP exposes no promotion tool; Candidate stays `pending`; a token issued and consumed in one request, or an expired token, is rejected; a later Native token confirmation succeeds; a replayed or foreign token is rejected |
+| E2E-02 | Agent capture → Candidate → the Binding tries to promote: (i) via `POST /v1/intake/{id}/promote` with its Binding token and `authority=user_explicit` + `user_confirmed=true`; (ii) the same route to `note` as `observed`; (iii) a direct call to `whimwren_candidate_promote_v1` | (i)/(ii) rejected at Worker authentication (HTTP 401/403, logged, no RPC runs); (iii) `whimwren_candidate_promote_v1` is granted only to the Worker's account-session path, never to Binding-callable roles, so a direct Binding call fails with a permission error (42501) and no Receipt; MCP exposes no promotion tool; Candidate stays `pending`; a token issued and consumed in one request, or an expired token, is rejected; a later Native token confirmation succeeds; a replayed or foreign token is rejected |
 | E2E-03 | The Agent proposes Candidate Knowledge (`whimwren_knowledge_propose`, `knowledge.consolidate.v1`) over two human-confirmed Authority Records → Native token promotion → one source updated | Its `knowledge_lineage` row is flagged `lineage_stale` (the Record itself is unchanged), dependent manifests become stale, and a recompile excludes it |
 | E2E-04 | Evidence withdrawal | The dependent Candidate, knowledge lineage, pack manifest and promoted Record (flagged `evidence_withdrawn`) are invalidated, and a recompile excludes them; the Evidence row and the Record body are unchanged |
 | E2E-05 | Binding scope reduction | The next compile omits the reduced scope, and the existing manifest fails revalidation |
@@ -270,7 +270,7 @@ Every scenario runs through the **local Worker transport** (`/mcp` and the `/v1/
 | E2E-12 | Default-policy exclusion of Agent-authored Records: compile the default policy after the E2E-11 bypass write and after a Binding writes an `observed` `note` directly | Neither Record appears in the pack; with an explicit opt-in policy they appear labeled `AGENT_AUTHORED` and the pack is `authoritative=false` |
 | E2E-13 | `human_confirmed` negative cases: a Record written by a migration/maintenance path with a null `binding_id`, and an Agent-authored Record whose Binding row is later deleted | Both are `human_confirmed=false` and excluded from the default pack |
 | E2E-14 | Positive marker and forged Events: write a Record through Native `/v1/records` after S3; a Binding appends a forged `extension:information_flow:evidence_withdrawn` Event | The Native Record is `human_confirmed=true`; the forged Event changes no withdrawal, candidate or policy state |
-| E2E-15 | Direct PostgREST call to `clued_candidate_promote_v1` with a valid user JWT but no/expired/reused token; an `observed` promotion whose Evidence hash was caller-asserted | All rejected by the RPC with a rejected Receipt; candidate stays `pending` |
+| E2E-15 | Direct PostgREST call to `whimwren_candidate_promote_v1` with a valid user JWT but no/expired/reused token; an `observed` promotion whose Evidence hash was caller-asserted | All rejected by the RPC with a rejected Receipt; candidate stays `pending` |
 
 ## 8. Gates
 
@@ -320,7 +320,7 @@ Part A runs alongside the slices once OD-1 is recorded. Each slice is its own PR
 - `PASS / WHIMWREN_INFORMATION_FLOW_M0D_PART_B_RUNTIME_ACCEPTED_MODEL_FREE<env>` — OD-1(b): Part B complete, and A01/A03/A04 pass; A02 unmet, so MVP-0 stays open.
 - `PASS / WHIMWREN_INFORMATION_FLOW_M0D_PART_B_RUNTIME_ACCEPTED<env>` — the OD-2 Part-B-only result under OD-1(a) while Primary Model PASS is pending: Part B complete, A01/A03/A04 pass, A02 pending; MVP-0 stays open.
 - `DEFERRED / WHIMWREN_INFORMATION_FLOW_M0D_MODEL_PRECONDITION_UNMET` — OD-1(c).
-- `BLOCKED / CLUED_INFORMATION_FLOW_M0D_GAPS_FOUND`
+- `BLOCKED / WHIMWREN_INFORMATION_FLOW_M0D_GAPS_FOUND`
 - `FAIL / WHIMWREN_INFORMATION_FLOW_M0D_AUTHORITY_OR_ISOLATION_VIOLATION`
 
 Task 45fb2ae7 stays open under both `PART_B_RUNTIME_ACCEPTED*` labels, `DEFERRED`, and any `_LOCAL_QUALIFIED` label unless the Owner records OD-4 local-closure acceptance. It completes only with `MVP0_CLOSED`.

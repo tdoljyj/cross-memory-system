@@ -23,7 +23,7 @@ on:
           - enable
         default: disable
       decision_id:
-        description: Clued Decision UUID that authorizes this run
+        description: Whimwren Decision UUID that authorizes this run
         type: string
         required: true
 
@@ -90,17 +90,17 @@ jobs:
           result=$(docker run --rm -i -e DATABASE_URL="$database_url" postgres:17-alpine \
             sh -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -X -tA' <<'SQL'
           with expected(f, anon, authenticated) as (values
-            ('public.clued_integration_request_open_v1(text,jsonb)', true, false),
-            ('public.clued_integration_create_or_bind_v1(text,jsonb)', true, false),
-            ('public.clued_integration_identity_update_v1(text,jsonb)', true, false),
-            ('public.clued_integration_reconcile_request_v1(text,jsonb)', true, false),
-            ('public.clued_integration_status_v1(text,jsonb)', true, false),
-            ('public.clued_integration_declare_v1(text,jsonb)', true, false),
-            ('public.clued_integration_report_v1(text,jsonb)', true, false),
-            ('public.clued_integration_verify_v1(text,jsonb)', true, false),
-            ('public.clued_integration_revoke_self_v1(text,jsonb)', true, false),
-            ('public.clued_user_integration_v1(jsonb)', false, true),
-            ('public.clued_admin_integration_v1(jsonb)', false, true)),
+            ('public.whimwren_integration_request_open_v1(text,jsonb)', true, false),
+            ('public.whimwren_integration_create_or_bind_v1(text,jsonb)', true, false),
+            ('public.whimwren_integration_identity_update_v1(text,jsonb)', true, false),
+            ('public.whimwren_integration_reconcile_request_v1(text,jsonb)', true, false),
+            ('public.whimwren_integration_status_v1(text,jsonb)', true, false),
+            ('public.whimwren_integration_declare_v1(text,jsonb)', true, false),
+            ('public.whimwren_integration_report_v1(text,jsonb)', true, false),
+            ('public.whimwren_integration_verify_v1(text,jsonb)', true, false),
+            ('public.whimwren_integration_revoke_self_v1(text,jsonb)', true, false),
+            ('public.whimwren_user_integration_v1(jsonb)', false, true),
+            ('public.whimwren_admin_integration_v1(jsonb)', false, true)),
           migrations(name) as (values ('integration_runtime_grants'), ('db_security_hygiene')),
           problems as (
             select 'migration ' || m.name || ' is recorded '
@@ -121,7 +121,7 @@ jobs:
             union all
             select 'EXECUTE on private ' || p.oid::regprocedure::text from pg_proc p
               join pg_namespace n on n.oid = p.pronamespace
-             where n.nspname = 'clued_private' and p.proname like 'integration\_%'
+             where n.nspname = 'whimwren_private' and p.proname like 'integration\_%'
                and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')
                  or has_function_privilege('service_role', p.oid, 'execute')))
           select coalesce(string_agg(p, '; ' order by p), 'ok') from problems;

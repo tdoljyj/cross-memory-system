@@ -246,21 +246,21 @@ node scripts/ci/local-verify.mjs --affected
 
 ### 连接要绑对项目
 
-节点的 CI 连接（无头令牌）必须建在 **clued 项目**（`project:0597aa60-9b98-4da6-a4ab-63d7705b632f`）下面。2026-10-30 DESK 的连接建时选成了 cross-memory-system（`c59e4de8`），角色探测一直报 `ROLE_PROBE_CONNECTION_UNAUTHORIZED`（服务端 401 / `42501`，`authorization_assert_entry_before_sources_v2` 拒绝），排查了一个多小时。
+节点的 CI 连接（无头令牌）必须建在 **whimwren 项目**（`project:0597aa60-9b98-4da6-a4ab-63d7705b632f`）下面。2026-10-30 DESK 的连接建时选成了 cross-memory-system（`c59e4de8`），角色探测一直报 `ROLE_PROBE_CONNECTION_UNAUTHORIZED`（服务端 401 / `42501`，`authorization_assert_entry_before_sources_v2` 拒绝），排查了一个多小时。
 
 - 症状：探测结果 `uncertain`、码 `ROLE_PROBE_CONNECTION_UNAUTHORIZED`，节点停在 `UNCERTAIN`，没有 HALT。换 token 或标角色都解决不了。
-- 建连接时：页面上选项目选 **clued**，不是名字像仓库的 cross-memory-system。
+- 建连接时：页面上选项目选 **whimwren**，不是名字像仓库的 cross-memory-system。
 - 装节点之前，Agent 用只读 SQL 核对（不读 token 和 hash 列）：
 
   ```sql
-  select context_keys from public.clued_agent_bindings where id = '<连接 id>';
-  select resource_id, actions from clued_private.authorization_entries_v12 where binding_id = '<连接 id>';
-  select c.resource_id, c.actions from clued_private.authorization_contributions_v2 c
-    join clued_private.authorization_sources_v2 s on s.id = c.source_id where s.binding_id = '<连接 id>';
+  select context_keys from public.whimwren_agent_bindings where id = '<连接 id>';
+  select resource_id, actions from whimwren_private.authorization_entries_v12 where binding_id = '<连接 id>';
+  select c.resource_id, c.actions from whimwren_private.authorization_contributions_v2 c
+    join whimwren_private.authorization_sources_v2 s on s.id = c.source_id where s.binding_id = '<连接 id>';
   ```
 
   三处都应包含 `project:0597aa60-9b98-4da6-a4ab-63d7705b632f`，并且 actions 为 `{read}`；与 TURING 的连接（`aa4969fb`）形状一致。
-- 已经建错时：重建连接会换 token，包里的 `ciTokenPinSha256` 跟着变，要重新打包、重装。2026-10-30 的做法是 Owner 批准后只改这三行：`clued_agent_bindings.context_keys`、`authorization_contributions_v2`（该连接授权来源那一行）和 `authorization_entries_v12` 的 `resource_id`，动作仍只读（Decision `8db7ef5e`、`5cb5c23e`）。只改 `context_keys` 不够，授权条目不跟着变。改库只在 Owner 批准后做，Agent 不自行改。
+- 已经建错时：重建连接会换 token，包里的 `ciTokenPinSha256` 跟着变，要重新打包、重装。2026-10-30 的做法是 Owner 批准后只改这三行：`whimwren_agent_bindings.context_keys`、`authorization_contributions_v2`（该连接授权来源那一行）和 `authorization_entries_v12` 的 `resource_id`，动作仍只读（Decision `8db7ef5e`、`5cb5c23e`）。只改 `context_keys` 不够，授权条目不跟着变。改库只在 Owner 批准后做，Agent 不自行改。
 
 ### 演练
 

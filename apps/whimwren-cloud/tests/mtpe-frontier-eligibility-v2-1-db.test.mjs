@@ -17,7 +17,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('frontier eligibility v2.1 resolves an empty frontier as NONE and narrows the title fallback',
   { timeout: 240000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-mtpe-eligibility-v21-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-mtpe-eligibility-v21-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -94,7 +94,7 @@ test('frontier eligibility v2.1 resolves an empty frontier as NONE and narrows t
       });
     };
 
-    // Project-scoped fixtures avoid clued_now_global_uidx (one global 'now' Task per user).
+    // Project-scoped fixtures avoid whimwren_now_global_uidx (one global 'now' Task per user).
     const projectId = uuid();
     const scope = `project:${projectId}`;
     assert.equal((await rpc(hostToken, 'whimwren_project_mutate_v2', {

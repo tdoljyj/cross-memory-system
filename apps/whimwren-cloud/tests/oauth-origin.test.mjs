@@ -31,7 +31,7 @@ test("production binds only the whimwren.com issuer slot with its own reviewed n
 // delegatedOAuthEnabled and selectOAuthOrigin. The built bundle is the pinned provider code, not a copy.
 test("the real production vars enable delegated OAuth and select the whimwren.com issuer", async () => {
   const config = await readWranglerConfig(fileURLToPath(new URL("../wrangler.production.jsonc", import.meta.url)));
-  const dir = await mkdtemp(path.join(os.tmpdir(), "clued-oauth-flag-"));
+  const dir = await mkdtemp(path.join(os.tmpdir(), "whimwren-oauth-flag-"));
   await build({ entryPoints: [fileURLToPath(new URL("../worker/delegated-oauth.ts", import.meta.url))], outdir: dir, bundle: true,
     platform: "node", format: "esm", outExtension: { ".js": ".mjs" },
     plugins: [{ name: "worker-runtime-only", setup(b) {

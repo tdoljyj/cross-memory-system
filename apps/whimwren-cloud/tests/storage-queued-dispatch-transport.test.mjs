@@ -9,14 +9,14 @@ import { build } from "esbuild";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
-// BUG-20261008-001 (Clued Task f7a4dd7d): queued jobs whose one dispatch was lost
+// BUG-20261008-001 (Whimwren Task f7a4dd7d): queued jobs whose one dispatch was lost
 // or refused. Synthetic RPCs only; no database, Drive or credential.
 const worker = await loadContinuityWorker();
 const bundle = async entry => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "clued-queued-dispatch-"));
+  const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-queued-dispatch-"));
   const outfile = path.join(directory, path.basename(entry).replace(/\.ts$/, ".mjs"));
   await build({ entryPoints: [fileURLToPath(new URL(entry, import.meta.url))], outfile, bundle: true, platform: "node", format: "esm" });
   return import(pathToFileURL(outfile).href);
@@ -135,8 +135,8 @@ const ref = job(1);
 const status = (state, extra = {}) => ({ ...ref, status: state, request_digest: "a".repeat(64), intent_id: null,
   receipt_id: "30000000-0000-4000-8000-000000000001", execution_permitted: false, ...extra });
 const toolEnv = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true", SUPABASE_URL: env.SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
-const call = async (name, args, ctx) => (await (await worker.fetch(new Request("https://clued.example.invalid/mcp", { method: "POST",
-  headers: { "content-type": "application/json", origin: "https://clued.example.invalid", authorization: "Bearer " + token },
+const call = async (name, args, ctx) => (await (await worker.fetch(new Request("https://whimwren.example.invalid/mcp", { method: "POST",
+  headers: { "content-type": "application/json", origin: "https://whimwren.example.invalid", authorization: "Bearer " + token },
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: publicName(name), arguments: args } }) }), toolEnv, ctx)).json()).result;
 const mutation = { operation: "create", target_kind: "file", destination_path: "track/topic/example.md", content: "fixture" };
 

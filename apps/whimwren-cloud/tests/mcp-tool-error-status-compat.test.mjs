@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, stop } from 'esbuild';
 
-const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-mcp-error-envelope-'));
+const directory = await mkdtemp(path.join(os.tmpdir(), 'whimwren-mcp-error-envelope-'));
 await build({ entryPoints: ['worker/mcp-error-envelope.ts'], outdir: directory, bundle: true,
   platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' } });
 stop();

@@ -30,7 +30,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 
 test('search_context on stored lower-cased texts answers as before and stays in step', { timeout: 600000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-search-text-cache-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-search-text-cache-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

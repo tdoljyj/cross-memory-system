@@ -26,7 +26,7 @@ const record = (extra = {}) => ({ id: TASK, record_type: 'task', title: 'Owner t
 const row = (extra = {}) => ({ claim_id: CLAIM, task_id: TASK, task_title: 'Owner task', context_key: SCOPE,
   status: 'ACTIVE', state: 'ACTIVE', fence: 7, lease_version: 2, expires_at: '2026-10-06T19:15:10Z',
   issued_at: '2026-10-05T19:15:10Z', hard_deadline_at: '2026-10-07T19:15:10Z', renewals: 1, max_renewals: 12,
-  progress_ref: 'pr:573', write_set: ['apps/clued-cloud/app/tasks/**'], holder_client: 'Codex',
+  progress_ref: 'pr:573', write_set: ['apps/whimwren-cloud/app/tasks/**'], holder_client: 'Codex',
   holder_session_title: 'Task detail', holder_session_ref: '0199a1b2-c3d4', holder_session_url: null,
   holder_name: 'Codex desktop', holder_vendor: 'openai', holder_connection_live: true, holder_label: '详情页 · 台式机',
   bound_pr: 'tdoljyj/cross-memory-system#573', handover_available: true, lease_key: SECRET, lease_key_hash: 'private-hash', ...extra });
@@ -110,7 +110,7 @@ test('task detail: full text and identity, Beijing time, related links and task-
   for (const value of [TASK, SCOPE, 'Owner task', 'First line\n<script>do not execute</script>', '现在', '版本8',
     '2026/10/06 03:15（北京时间）', '当前（CURRENT）', 'Handover note', 'Owner requirement', '历史（HISTORY）',
     '任务进行中的认领（最多 100 条）', '最近 24 小时结束的认领（最多 100 条）', CLAIM, ENDED, 'Codex（Agent 自报）', '详情页 · 台式机（Agent 自报）',
-    '有效', '已释放（完成） · 结束于 2026/10/06 02:59（北京时间）', 'apps/clued-cloud/app/tasks/**']) assert.ok(page.includes(value), value);
+    '有效', '已释放（完成） · 结束于 2026/10/06 02:59（北京时间）', 'apps/whimwren-cloud/app/tasks/**']) assert.ok(page.includes(value), value);
   const hrefs = f.nodes('a').map(n => n.props.href);
   assert.ok(hrefs.includes('/tasks?id=' + NOTE)); assert.ok(hrefs.includes('/tasks?id=' + DECISION));
   assert.ok(hrefs.includes('https://github.com/tdoljyj/cross-memory-system/pull/573'));

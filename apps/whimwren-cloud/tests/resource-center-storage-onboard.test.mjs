@@ -10,7 +10,7 @@ import { build } from "esbuild";
 // StorageNormalUse.v0.1 N0, Worker side: begin, the onboard OAuth callback,
 // idempotent Drive directory effects, every root check of §8.1 step 5, overlap,
 // orphans on failure and resume. Synthetic Google endpoints only.
-const dir = await mkdtemp(path.join(os.tmpdir(), "clued-onboard-"));
+const dir = await mkdtemp(path.join(os.tmpdir(), "whimwren-onboard-"));
 const bundle = async (name, entry) => {
   const outfile = path.join(dir, name + ".mjs");
   await build({ entryPoints: [fileURLToPath(new URL(entry, import.meta.url))], outfile, bundle: true, platform: "node", format: "esm" });
@@ -29,7 +29,7 @@ const { renderOnboardDisclosure: renderVersionedOnboardDisclosure,
 const renderOnboardDisclosure = choice => renderVersionedOnboardDisclosure(choice, ONBOARD_DISCLOSURE_VERSION);
 
 const sha = value => createHash("sha256").update(value).digest("hex");
-const CLIENT = "fixture.apps.googleusercontent.com", REDIRECT = "https://clued.example.invalid/storage/google/callback";
+const CLIENT = "fixture.apps.googleusercontent.com", REDIRECT = "https://whimwren.example.invalid/storage/google/callback";
 const LEGACY = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
 const NORMAL = LEGACY + " https://www.googleapis.com/auth/drive.readonly";
 const FULL = NORMAL + " https://www.googleapis.com/auth/drive";
@@ -165,7 +165,7 @@ async function fixture(options = {}) {
       onboard_attempt_id: begun.onboard_attempt_id, ...attempt };
   };
   const run = async (choice = {}) => {
-    const input = { root: { mode: "new", name: "Clued_资料中心" }, tracks: ["资料", "项目", "归档"], normal_use: true, default_refresh: true,
+    const input = { root: { mode: "new", name: "Whimwren_资料中心" }, tracks: ["资料", "项目", "归档"], normal_use: true, default_refresh: true,
       disclosure_version: ONBOARD_DISCLOSURE_VERSION, ...choice };
     const begun = await onboard.begin(OWNER, input);
     const stored = db.attempts.get(begun.onboard_attempt_id);
@@ -183,7 +183,7 @@ test("master onboarding requests the full scope under its own disclosure and ret
   const { disclosure_version, ...choice } = flow.input;
   assert.equal(disclosure_version, "whimwren.storage-onboard-disclosure/3");
   assert.equal(flow.stored.disclosure_text, renderVersionedOnboardDisclosure(choice));
-  // The fixture's root keeps an old-style name; apart from the name the Owner chose, the text never says Clued.
+  // The fixture's root keeps an old-style name; apart from the name the Owner chose, the text never says Whimwren.
   assert.doesNotMatch(flow.stored.disclosure_text.replaceAll("Clued_资料中心", ""), /Clued/);
   assert.match(flow.stored.disclosure_text, /^点击“确认并连接 Google Drive”即表示你确认：Whimwren 使用你/);
   assert.match(flow.stored.disclosure_text, /Whimwren 服务端将操作限制在这个目录内/);
@@ -236,7 +236,7 @@ test("begin: no provider call, the rendered disclosure and its digest, PKCE and 
   const { disclosure_version, ...choice } = input;
   assert.equal(stored.disclosure_text, renderOnboardDisclosure(choice)); assert.equal(stored.disclosure_sha256, sha(stored.disclosure_text));
   assert.equal(disclosure_version, "whimwren.storage-onboard-disclosure/1");
-  assert.match(stored.disclosure_text, /「Clued_资料中心」/); assert.match(stored.disclosure_text, /「资料」「项目」「归档」/);
+  assert.match(stored.disclosure_text, /「Whimwren_资料中心」/); assert.match(stored.disclosure_text, /「资料」「项目」「归档」/);
   assert.match(stored.disclosure_text, /查看你 Google 云端硬盘中的所有文件/); assert.match(stored.disclosure_text, /后台自动续期/);
   const verifier = await f.vault.open(stored.verifier_envelope, { owner_id: OWNER, connection_id: stored.connection_id, provider: "google-drive",
     provider_subject: "oauth_" + stored.oauth_attempt_id, oauth_client_id: CLIENT, credential_version: 1 });
@@ -269,7 +269,7 @@ test("new root: one root and its tracks are created with markers, then one activ
     { status: "completed", purpose: "onboard", profile: "normal", normal: true, refresh: true });
   const creates = f.google.creates().map(c => JSON.parse(c.init.body));
   assert.equal(creates.length, 4);
-  assert.deepEqual(creates[0], { name: "Clued_资料中心", mimeType: FOLDER, appProperties: { clued_onboard_attempt_id: flow.begun.onboard_attempt_id, clued_onboard_role: "root" } },
+  assert.deepEqual(creates[0], { name: "Whimwren_资料中心", mimeType: FOLDER, appProperties: { clued_onboard_attempt_id: flow.begun.onboard_attempt_id, clued_onboard_role: "root" } },
     "the root has no parents: My Drive");
   assert.ok(creates.slice(1).every(body => body.parents[0] === "created-1" && body.appProperties.clued_onboard_role === "track:" + body.name));
   const stored = f.db.attempts.get(flow.begun.onboard_attempt_id);
@@ -304,7 +304,7 @@ test("callback replay and retry never create a directory twice; a failed activat
   // A replay after a crash between create and effect_result also reuses.
   const crash = await fixture();
   const again = await crash.run();
-  crash.google.files.set("pre-root", { id: "pre-root", name: "Clued_资料中心", mimeType: FOLDER, parents: ["my-drive"], trashed: false, version: "2",
+  crash.google.files.set("pre-root", { id: "pre-root", name: "Whimwren_资料中心", mimeType: FOLDER, parents: ["my-drive"], trashed: false, version: "2",
     appProperties: { clued_onboard_attempt_id: again.begun.onboard_attempt_id, clued_onboard_role: "root" } });
   await again.complete();
   assert.equal(crash.google.creates().length, 3, "the existing root is reused, only tracks are created");
@@ -325,7 +325,7 @@ test("an effect failure is recorded with its orphans and never deletes anything"
 test("two marked objects for one role are ambiguous", async () => {
   const f = await fixture();
   const flow = await f.run();
-  for (const id of ["a1", "a2"]) f.google.files.set(id, { id, name: "Clued_资料中心", mimeType: FOLDER, parents: ["my-drive"], trashed: false, version: "1",
+  for (const id of ["a1", "a2"]) f.google.files.set(id, { id, name: "Whimwren_资料中心", mimeType: FOLDER, parents: ["my-drive"], trashed: false, version: "1",
     appProperties: { clued_onboard_attempt_id: flow.begun.onboard_attempt_id, clued_onboard_role: "root" } });
   assert.equal(await reasonOf(flow.complete()), "onboard_effect_ambiguous");
   assert.equal(f.google.creates().length, 0);
@@ -489,7 +489,7 @@ test("an ambiguous result for a created folder keeps that folder as an orphan", 
       if (init.method === "POST") { const file = await response.json(); return Response.json({ ...file, parents: [] }); }
       return response;
     } });
-  const begun = await bad.begin(OWNER, { root: { mode: "new", name: "Clued_资料中心" }, tracks: ["资料"], normal_use: true, default_refresh: true,
+  const begun = await bad.begin(OWNER, { root: { mode: "new", name: "Whimwren_资料中心" }, tracks: ["资料"], normal_use: true, default_refresh: true,
     disclosure_version: ONBOARD_DISCLOSURE_VERSION });
   const reason = await reasonOf(bad.complete(await g.claim(begun), "fixture-code", g.db.attempts.get(begun.onboard_attempt_id).state_hash));
   assert.equal(reason, "onboard_effect_unconfirmed");

@@ -64,7 +64,7 @@ const policyDoc = (taskClass, scopes, overrides = {}) => ({
 });
 
 test('Information Flow S4: Context Policy, service Compiler and MSCP manifests', { timeout: 900000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-if-s4-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-if-s4-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -228,7 +228,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     await gateway.connect();
     await gateway.query('set session authorization authenticator; set role clued_worker_gateway');
     await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
-    const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.clued.test',
+    const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.whimwren.test',
       WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
     const rawBinding = `whimwren_bnd_${'s'.repeat(43)}`;
@@ -258,7 +258,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     console.warn = (line) => { warnings.push(String(line)); };
     globalThis.fetch = async (input, init = {}) => {
       const url = new URL(String(input));
-      assert.equal(url.host, 'storage.clued.test', 'no external call');
+      assert.equal(url.host, 'storage.whimwren.test', 'no external call');
       const token = new Headers(init.headers).get('authorization')?.replace(/^Bearer /, '');
       const claims = sessions.get(token)?.();
       if (url.pathname === '/auth/v1/user') {
@@ -288,14 +288,14 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     };
     const ctx = { waitUntil() {}, passThroughOnException() {} };
     const post = async (pathname, body, token = 'account-jwt') => {
-      const response = await worker.fetch(new Request(`https://clued.test${pathname}`, {
+      const response = await worker.fetch(new Request(`https://whimwren.test${pathname}`, {
         method: 'POST', headers: { ...(token ? { authorization: `Bearer ${token}` } : {}),
           'content-type': 'application/json' },
         body: JSON.stringify(body) }), workerEnv, ctx);
       return { status: response.status, headers: response.headers, body: await response.json() };
     };
     const mcp = async (method, params, token = rawBinding) => {
-      const response = await worker.fetch(new Request('https://clued.test/mcp', {
+      const response = await worker.fetch(new Request('https://whimwren.test/mcp', {
         method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       }), workerEnv, ctx);
@@ -384,7 +384,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const base = policyDoc('tc.validate', ['global']);
       const invalid = [
         [{ ...base, surprise: 1 }, 'context_policy_unknown_field'],
-        [{ ...base, schema: 'clued.context-policy.v2' }, 'context_policy_schema_invalid'],
+        [{ ...base, schema: 'whimwren.context-policy.v2' }, 'context_policy_schema_invalid'],
         [{ ...base, task_class: 'Bad Class' }, 'context_policy_task_class_invalid'],
         [{ ...base, allowed_scopes: [] }, 'context_policy_scopes_invalid'],
         [{ ...base, allowed_scopes: ['global', 'global'] }, 'context_policy_scopes_invalid'],

@@ -14,7 +14,7 @@ const { storageRecoveryResolutionResult } = await import("data:text/javascript;b
 stop();
 
 for (const expiredReader of [false, true]) test("Native semantic recovery resolves without confirmation" + (expiredReader ? " after renewing the actual replacement reader" : ""), async t => {
-  const origin = "https://clued.example.invalid", ref = { connection_id: randomUUID(), job_id: randomUUID() };
+  const origin = "https://whimwren.example.invalid", ref = { connection_id: randomUUID(), job_id: randomUUID() };
   const owner = randomUUID(), intent = randomUUID(), source = randomUUID(), receipt = randomUUID();
   const client = "native-semantic-client", calls = [], provider = [];
   const vaultConfig = { current_key_id: "test", keys: { test: randomBytes(32).toString("base64url") } };
@@ -98,7 +98,7 @@ for (const expiredReader of [false, true]) test("Native semantic recovery resolv
 
 for (const targetKind of ["file", "directory"]) for (const outcome of ["resolved", "wrong_receipt", "same_receipt", "legacy_cancelled"])
 test(`Native ${targetKind} create absence uses the original job and live read authority: ${outcome}`, async t => {
-  const origin = "https://clued.example.invalid", ref = { connection_id: randomUUID(), job_id: randomUUID() };
+  const origin = "https://whimwren.example.invalid", ref = { connection_id: randomUUID(), job_id: randomUUID() };
   const owner = randomUUID(), intent = randomUUID(), source = randomUUID(), receipt = randomUUID();
   const client = "native-absence-client", calls = [], provider = [];
   const vaultConfig = { current_key_id: "test", keys: { test: randomBytes(32).toString("base64url") } };

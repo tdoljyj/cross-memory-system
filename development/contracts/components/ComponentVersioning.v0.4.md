@@ -96,7 +96,7 @@ alone had three heads that only took main in). Now
 (`work/independent-ci-resident-v1/src/pr-status.mjs`, Task `484bddac`) the page
 never asks for a hand merge: every behind head gets one pending line, "落后 main
 N 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）", whatever the
-train summary says, and the robot (`clued-front-main-merge`) takes main into a
+train summary says, and the robot (`whimwren-front-main-merge`) takes main into a
 PR only when it is the front. Each PR then needs at most one merge-only head, at
 its turn, and that head is a plain merge: O(N). There is no degraded case that
 asks every behind PR to take main in any more (that fallback, used whenever the

@@ -5,9 +5,9 @@ import { mkdir, open, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const P6_SHADOW_CONTRACT = "clued.p6.isolated-shadow.v1";
-export const P6_DIFFERENCE_CONTRACT = "clued.p6.normalized-difference.v1";
-export const P6_EVIDENCE_CONTRACT = "clued.p6.immutable-evidence.v1";
+export const P6_SHADOW_CONTRACT = "whimwren.p6.isolated-shadow.v1";
+export const P6_DIFFERENCE_CONTRACT = "whimwren.p6.normalized-difference.v1";
+export const P6_EVIDENCE_CONTRACT = "whimwren.p6.immutable-evidence.v1";
 
 const AUTHORITY_FIELDS = [
   "actor_kind",
@@ -127,7 +127,7 @@ export function summarizePairedLatency(rows) {
 
   const maximum = (field) => Math.max(...perEndpoint.map((item) => item[field]));
   return {
-    contract: "clued.p6.paired-latency-summary.v1",
+    contract: "whimwren.p6.paired-latency-summary.v1",
     endpoint_count: perEndpoint.length,
     paired_sample_count: Math.min(...perEndpoint.map((item) => item.paired_sample_count)),
     paired_median_delta_ms: maximum("paired_median_delta_ms"),
@@ -293,9 +293,9 @@ export function operationReceipt({ operation, occurred_at, actor, expected_curre
   const material = { operation, occurred_at, actor, expected_current, current, next, result, error };
   const receipt_id = `p6r_${sha256(canonicalJson(material)).slice(0, 32)}`;
   return {
-    receipt: { contract: "clued.p6.operation-receipt.v1", receipt_id, ...material },
+    receipt: { contract: "whimwren.p6.operation-receipt.v1", receipt_id, ...material },
     event: {
-      contract: "clued.p6.operation-event.v1",
+      contract: "whimwren.p6.operation-event.v1",
       event_id: `p6e_${sha256(canonicalJson({ receipt_id, operation, result })).slice(0, 32)}`,
       receipt_id,
       event_type: `p6_${operation}`,

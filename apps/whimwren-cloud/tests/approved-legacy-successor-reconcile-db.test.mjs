@@ -14,7 +14,7 @@ const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('approved legacy successor requires live whole-table owner proof and exact CAS', { timeout: 180000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-approved-successor-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-approved-successor-'));
   const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
   try {
     await startCluster(server);

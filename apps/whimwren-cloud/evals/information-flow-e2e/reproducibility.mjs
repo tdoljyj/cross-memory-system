@@ -37,8 +37,8 @@ const scenarios = Object.fromEntries(ids.map((id) => [id, {
 }]));
 const differing = ids.filter((id) => !scenarios[id].equal);
 const report = {
-  schema: 'clued.information-flow.m0d.reproducibility/2',
-  generated_by: 'apps/clued-cloud/evals/information-flow-e2e/reproducibility.mjs',
+  schema: 'whimwren.information-flow.m0d.reproducibility/2',
+  generated_by: 'apps/whimwren-cloud/evals/information-flow-e2e/reproducibility.mjs',
   rule: 'equal normalized digests for every row at the same code tree (raw bodies differ per run)',
   normalization: NORMALIZATION,
   committed_run: { code_tree: a.code_tree, input_commit: a.input_commit, db_system_identifier: a.db_system_identifier,

@@ -166,7 +166,7 @@ try {
     [p.name, p.session.claimsSummary.token_label])),
   bindings: Object.entries(bindings).map(([name, b]) => ({ name, label: b.label ?? null,
     scopes_count: b.scopes?.length ?? null, granted_scopes: b.grantedScopes ?? null, error: b.error ?? null })) };
-  writeJson(path.join(evidenceDir, 'setup.json'), { schema: 'clued.information-flow.m0d.e2e-setup/1',
+  writeJson(path.join(evidenceDir, 'setup.json'), { schema: 'whimwren.information-flow.m0d.e2e-setup/1',
     steps: setup.steps.map((s) => ({ ...s, duration_ms: undefined })), principals: principalsEvidence,
     projects_count: Object.keys(projects).length });
 
@@ -176,7 +176,7 @@ try {
   const finish = (scenario, rec, result, error) => {
     const allPass = rec.assertions.length > 0 && rec.assertions.every((a) => a.pass);
     const verdict = result ?? (error ? 'FAIL' : allPass ? 'PASS' : 'FAIL');
-    const evidence = { schema: 'clued.information-flow.m0d.e2e-evidence/1', scenario_id: scenario.id,
+    const evidence = { schema: 'whimwren.information-flow.m0d.e2e-evidence/1', scenario_id: scenario.id,
       contract: binding.contract, code_binding: binding.code, environment, principals: principalsEvidence,
       aliases: rec.aliases, steps: rec.steps, assertions: rec.assertions, notes: rec.notes, ...(rec.extra ?? {}),
       error: error ? String(error.stack ?? error).split('\n').slice(0, 3).join(' | ') : null, result: verdict,

@@ -18,14 +18,14 @@ test("test wrapper bounds defaults but preserves explicit limits and non-test in
 });
 
 test("the real wrapper completes every file with at most two simultaneous test processes and cleans its scratch", { timeout: 30000 }, async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "clued-test-concurrency-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-test-concurrency-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const scratch = path.join(root, "scratch"); await fs.mkdir(scratch);
   const fixture = `
 import test from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';
 test('bounded fixture',async()=>{
-  const root=process.env.CLUED_CONCURRENCY_FIXTURE;
+  const root=process.env.WHIMWREN_CONCURRENCY_FIXTURE;
   let slot=null;
   for(let i=0;i<2;i++){
     const candidate=path.join(root,'slot-'+i);
@@ -46,7 +46,7 @@ test('bounded fixture',async()=>{
   }
   const wrapper = fileURLToPath(new URL("../scripts/run-tests.mjs", import.meta.url));
   const result = await new Promise((resolve, reject) => {
-    const env = { ...process.env, CLUED_CONCURRENCY_FIXTURE: root, TMPDIR: scratch, TMP: scratch, TEMP: scratch };
+    const env = { ...process.env, WHIMWREN_CONCURRENCY_FIXTURE: root, TMPDIR: scratch, TMP: scratch, TEMP: scratch };
     delete env.NODE_TEST_CONTEXT;
     const child = spawn(process.execPath, [wrapper, "--test", ...files], { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let output = ""; const timer = setTimeout(() => { child.kill(); }, 25000);

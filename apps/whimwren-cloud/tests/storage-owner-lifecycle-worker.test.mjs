@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
-const dir=await mkdtemp(path.join(os.tmpdir(),'clued-owner-lifecycle-worker-'));
+const dir=await mkdtemp(path.join(os.tmpdir(),'whimwren-owner-lifecycle-worker-'));
 const output=path.join(dir,'lifecycle.mjs'),vaultOutput=path.join(dir,'vault.mjs');
 const readOutput=path.join(dir,'read-agent.mjs');
 await build({entryPoints:[fileURLToPath(new URL('../worker/storage-owner-lifecycle.ts',import.meta.url))],outfile:output,bundle:true,platform:'node',format:'esm'});

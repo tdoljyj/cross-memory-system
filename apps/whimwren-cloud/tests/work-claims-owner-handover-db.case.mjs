@@ -28,7 +28,7 @@ const KEY = /^whimwren_lk_[0-9a-f]{64}$/;
 
 test('work claims: holder labels, the Owner list and the Owner handover to a new session',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-handover-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-handover-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

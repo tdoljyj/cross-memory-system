@@ -6,9 +6,9 @@ import test from 'node:test';
 import {build,stop} from 'esbuild';
 import {Miniflare} from 'miniflare';
 
-if(process.env.CLUED_RECOVERY_RUNTIME_CHILD!=='1') {
+if(process.env.WHIMWREN_RECOVERY_RUNTIME_CHILD!=='1') {
   test('settlement-only recovery uses real workerd and natural cleanup',{timeout:40000},async()=>{
-    const env={...process.env,CLUED_RECOVERY_RUNTIME_CHILD:'1'};delete env.NODE_TEST_CONTEXT;
+    const env={...process.env,WHIMWREN_RECOVERY_RUNTIME_CHILD:'1'};delete env.NODE_TEST_CONTEXT;
     const {stdout}=await promisify(execFile)(process.execPath,['--test','--test-reporter=tap',fileURLToPath(import.meta.url)],{env,timeout:30000});
     assert.match(stdout,/ok 1 - workerd recovery/);assert.match(stdout,/# pass 1/);assert.match(stdout,/# fail 0/);
   });

@@ -34,9 +34,9 @@ Owner 要求日常可判定的问题由程序检测、修复和验真；Agent �
 
 ## 4. 权限和实现边界
 
-所有新增数据库 helper 均为 `clued_private` 内部函数，固定 `search_path=''`，撤销 PUBLIC、anon、authenticated、service_role、clued_worker_gateway 的直接 EXECUTE。不新增公有 RPC、MCP 工具、Gateway allowlist 项、管理会话、凭据或服务端密钥。
+所有新增数据库 helper 均为 `whimwren_private` 内部函数，固定 `search_path=''`，撤销 PUBLIC、anon、authenticated、service_role、clued_worker_gateway 的直接 EXECUTE。不新增公有 RPC、MCP 工具、Gateway allowlist 项、管理会话、凭据或服务端密钥。
 
-现有公开 router 继续经过原 issuer proof → 私有 identity router → account-policy execution router。新增动作复用保留的正常 authority 资格源，不能用简化的资格副本替代。`clued_resource_center_admin_v1` 的 service-role ACL 不改变；程序仅在受限 private 合成点内部构造唯一的 metadata-only `artifact_update`。
+现有公开 router 继续经过原 issuer proof → 私有 identity router → account-policy execution router。新增动作复用保留的正常 authority 资格源，不能用简化的资格副本替代。`whimwren_resource_center_admin_v1` 的 service-role ACL 不改变；程序仅在受限 private 合成点内部构造唯一的 metadata-only `artifact_update`。
 
 所有动作使用精确 payload allowlist；不接受 owner、client、origin、resource、alias 或 issuer identity 自报。身份由原 router proof 派生，恢复 descriptor、原请求 digest、原 Artifact CAS 和稳定 key 由服务端生成并逐字比较。恢复 Event 是绑定原 `artifact_update` 业务 Receipt 的 `audit_only` 技术扩展，不建立新的业务权威。
 

@@ -11,7 +11,7 @@
 ## 0. 与现有能力的关系
 
 1. 生产 Supabase（经认证 Whimwren API/MCP）仍是唯一在线 Canonical Store。
-2. 现有 `clued.user-memory-bundle@1.0.0` 是 Whimwren 原生单用户结构化 Bundle 的已实现基础；其现有 Schema、导入证据和兼容性不由本文原地改写。
+2. 现有 `whimwren.user-memory-bundle@1.0.0` 是 Whimwren 原生单用户结构化 Bundle 的已实现基础；其现有 Schema、导入证据和兼容性不由本文原地改写。
 3. 仓库 `memory/` 是 Manifest 管理的只读单用户快照/golden sample，不是导入暂存区、运行时多租户数据面或业务写入口。
 4. 本协议冻结的是未来通用能力。除非另有版本化实现与验收证据，不得声称厂商 Adapter、通用两阶段导入、四级导出或补偿回滚已经可用。
 5. 本协议不假设存在行业统一的厂商记忆格式。厂商格式只在 Adapter 边界内出现，Whimwren 的内部合同保持厂商中立。
@@ -19,7 +19,7 @@
 ## 1. 术语
 
 - **Canonical Store**：唯一在线生产事实源。
-- **Native Bundle**：Whimwren 版本化的原生结构化可携带快照；现有基础为 `clued.user-memory-bundle@1.0.0`。
+- **Native Bundle**：Whimwren 版本化的原生结构化可携带快照；现有基础为 `whimwren.user-memory-bundle@1.0.0`。
 - **Source Package**：上传或接收的原始输入，如 ZIP、JSON、Markdown 或厂商导出目录。
 - **Adapter**：只负责识别和解析某一来源格式的边界组件。
 - **Candidate**：尚未获得 Canonical 权威的厂商中立候选项。
@@ -195,7 +195,7 @@ COMMITTED | PARTIALLY_COMMITTED
 10. 补偿遇到后续人工修改或依赖时停止并要求裁决。
 11. 保留期结束后原始包不可恢复，但最小审计链仍可验证。
 12. 每种 Vendor Export 都有机器可读或文档化的损失声明。
-13. 现有 `clued.user-memory-bundle@1.0.0` 兼容性有独立回归测试；新字段通过新版本或 Receipt 引入，不静默破坏旧包。
+13. 现有 `whimwren.user-memory-bundle@1.0.0` 兼容性有独立回归测试；新字段通过新版本或 Receipt 引入，不静默破坏旧包。
 14. 匿名、跨 owner、越权 scope 和重放攻击均被拒绝或按幂等合同安全处理。
 
 ## 6. 当前非目标
@@ -203,7 +203,7 @@ COMMITTED | PARTIALLY_COMMITTED
 本次合同冻结不授权也不包含：
 
 - 新建或部署任何 Vendor Adapter；
-- 修改 `clued.user-memory-bundle@1.0.0` Schema；
+- 修改 `whimwren.user-memory-bundle@1.0.0` Schema；
 - 修改 `memory/`、Manifest、Current Pointer 或发布快照；
 - 修改数据库、RLS、生产 Worker、API、MCP、Secrets、DNS、Bindings 或路由；
 - 启动 P2–P6、发布、Release、Tag 或生产数据导入；

@@ -5,7 +5,7 @@ import { classifyPdfError, extractPdfText, pdfWorkerReady, withPdfSlot, PdfBusyE
   type PdfExtractorCheckResult, type PdfExtractorMarker } from "./storage-read-pdf";
 
 /** StorageNormalUse.v0.1 §4.5, Owner decision 7210e5a5: the PDF extractor
- * Worker (clued-storage-pdf). It takes the bytes of one PDF plus the
+ * Worker (whimwren-storage-pdf). It takes the bytes of one PDF plus the
  * extraction options and returns the extraction or a fixed failure code. It
  * has no secrets, no database, no network and no bindings: a hostile PDF that
  * gets past every limit of storage-read-pdf.ts can only exhaust this Worker's

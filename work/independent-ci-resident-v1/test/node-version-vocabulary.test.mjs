@@ -217,7 +217,7 @@ test('naming: pending 计数与现状相等', () => {
   else if (baseline.pending) {
     for (const [key, count] of Object.entries(pending)) {
       // B7 改名：linux/ 下改名前的旧名源文件改名为 whimwren-*，基准里这条还在旧名下；只认这一种改名（外加上面 B4_RENAMED 的一条），计数照样只减不增。
-      const file = key in baseline.pending ? key : beforeB7Rename(key);
+      const file = key in baseline.pending ? key : (Object.keys(baseline.pending).find((was) => was.replace(/clued/g, 'whimwren').replace(/Clued/g, 'Whimwren') === key) ?? beforeB7Rename(key));
       if (!(file in baseline.pending)) problems.push(`${file}：基准提交 ${baseline.base} 的 pending 没有这个文件，pending 只减不增，不得新增文件键（登记 ${count}）；改写，不要登记`);
       else if (count > baseline.pending[file]) problems.push(`${file}：pending 登记 ${count}，基准提交 ${baseline.base} 是 ${baseline.pending[file]}；pending 只减不增，改写掉多出的 ${count - baseline.pending[file]} 处，不要调大`);
     }

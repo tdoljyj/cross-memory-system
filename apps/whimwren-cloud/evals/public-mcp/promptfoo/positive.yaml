@@ -2,14 +2,14 @@
 description: Whimwren public MCP five-case deterministic positive acceptance
 providers:
   - id: mcp
-    label: clued-isolated-authenticated
+    label: whimwren-isolated-authenticated
     config:
       enabled: true
       timeout: 30000
       pingOnConnect: true
       server:
         url: "{{env.MCP_ISOLATED_URL}}"
-        name: clued-isolated
+        name: whimwren-isolated
         auth:
           type: bearer
           token: "{{env.MCP_BEARER_TOKEN}}"
@@ -38,7 +38,7 @@ tests:
       - type: contains-any
         value: ['empty', 'restored']
       - type: contains
-        value: 'clued-cloud/supabase'
+        value: 'whimwren-cloud/supabase'
   - description: Search is deterministic lexical and not semantic
     options: { runSerially: true }
     vars:

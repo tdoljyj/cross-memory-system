@@ -26,7 +26,7 @@ const session = (sub, sessionId = 'sess-main', extra = {}) =>
 
 test('connection permission requests: ask without the scope, Owner approves once, the same connection gains it',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-connection-permission-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-connection-permission-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -86,7 +86,7 @@ test('connection permission requests: ask without the scope, Owner approves once
         values($1,'OAuth',$2,$3,$4,$5) returning id`, [owner, name, tokens[name], scopes, keys])).rows[0].id;
       if (!entries) return id;
       await admin.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
-        values($1,null,$2,$3,$4,'https://clued.example/mcp',now()+interval '30 days','headless')`, [id, owner, name + '-client', name]);
+        values($1,null,$2,$3,$4,'https://whimwren.example/mcp',now()+interval '30 days','headless')`, [id, owner, name + '-client', name]);
       for (const [resourceId, actions] of entries) {
         await admin.query(`insert into whimwren_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
           values($1,'scope',$2,'canonical',$3)`, [id, resourceId, actions]);

@@ -16,7 +16,7 @@ const trustedProfile = Object.freeze({
   registration_status: "registered",
   profile_id: "resource-center-primary",
   profile_version: "resource-center-profile/1",
-  managed_root: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3",
+  managed_root: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3",
   boundary_scan_roots: ["G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8"],
 });
 
@@ -47,8 +47,8 @@ test("controlled Host surface hides admissions and injects the fixed artifact ro
 
   const result = await surface.callTool(RESOURCE_CENTER_MUTATION_TOOL, {
     operation: "move",
-    source_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/90_\u5f85\u5f52\u7c7b/a.md",
-    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/topic/a.md",
+    source_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/90_\u5f85\u5f52\u7c7b/a.md",
+    destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/topic/a.md",
   });
   assert.equal(result.status, "committed");
   assert.equal(calls.length, 1);
@@ -61,7 +61,7 @@ test("controlled Host surface rejects caller-owned admission and authority field
   for (const field of ["admission", "managed_root", "profile_id", "currentness_identity", "workspace_version"]) {
     const result = await surface.callTool(RESOURCE_CENTER_MUTATION_TOOL, {
       operation: "write",
-      destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
+      destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
       [field]: "attacker",
     });
     assert.equal(result.error_code, "CONTROLLED_TOOL_ARGUMENTS_INVALID");
@@ -158,7 +158,7 @@ test("qualification fails closed even for isolated generic tools in the same Hos
       ...surface.listTools(),
       { name: "write_file", inputSchema: { type: "object" } },
     ],
-    config: { allowedDirectories: ["D:/isolated-non-clued-output"] },
+    config: { allowedDirectories: ["D:/isolated-non-whimwren-output"] },
   });
   assert.equal(result.status, "not_qualified");
   assert.equal(result.findings.some((item) => item.code === "UNREVIEWED_HOST_TOOL_EXPOSED"), true);
@@ -221,8 +221,8 @@ test("qualification rejects separately exposed preflight or commit tools", () =>
     trusted_profile: trustedProfile,
     tools: [
       ...surface.listTools(),
-      { name: "clued_resource_center_preflight", inputSchema: { type: "object", properties: {} } },
-      { name: "clued_resource_center_commitMutation", inputSchema: { type: "object", properties: {} } },
+      { name: "whimwren_resource_center_preflight", inputSchema: { type: "object", properties: {} } },
+      { name: "whimwren_resource_center_commitMutation", inputSchema: { type: "object", properties: {} } },
     ],
   });
   assert.equal(result.status, "not_qualified");
@@ -230,9 +230,9 @@ test("qualification rejects separately exposed preflight or commit tools", () =>
 });
 
 test("official filesystem tool Host keeps admission internal and denies 00_\u73b0\u884c\u57fa\u7ebf before mutation", async (t) => {
-  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "clued-resource-center-tool-host-"));
+  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-resource-center-tool-host-"));
   t.after(() => fs.rm(sandbox, { recursive: true, force: true }));
-  const managedRoot = path.join(sandbox, "Clued_\u8d44\u6599\u4e2d\u5fc3");
+  const managedRoot = path.join(sandbox, "Whimwren_\u8d44\u6599\u4e2d\u5fc3");
   const topicRoot = path.join(managedRoot, "20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c", "\u54c1\u724c\u4e0e\u89c6\u89c9");
   await fs.mkdir(topicRoot, { recursive: true });
   const host = createResourceCenterFilesystemToolHost({
@@ -323,7 +323,7 @@ test("official filesystem tool Host keeps admission internal and denies 00_\u73b
     if (!["EPERM", "EACCES", "ENOTSUP"].includes(error?.code)) throw error;
   }
 
-  await fs.mkdir(path.join(sandbox, "Clued_\u5b64\u5c9b"));
+  await fs.mkdir(path.join(sandbox, "Whimwren_\u5b64\u5c9b"));
   const violations = await host.callTool(RESOURCE_CENTER_BOUNDARY_SCAN_TOOL, {});
   assert.equal(violations.some((item) => item.code === "UNAUTHORIZED_WORKSPACE_MUTATION"), true);
 });

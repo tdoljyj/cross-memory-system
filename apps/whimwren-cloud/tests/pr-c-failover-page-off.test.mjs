@@ -1,6 +1,6 @@
 // Task 53326f79 PR-C migration 1 (20261212030000): the automatic ci-admission takeover page and
-// the three public.clued_resident_failover_* RPCs are gone. The role-handover RPC call on
-// /bindings stays (Owner decision: keep public.clued_binding_role_handover_v1 and its caller).
+// the three public.whimwren_resident_failover_* RPCs are gone. The role-handover RPC call on
+// /bindings stays (Owner decision: keep public.whimwren_binding_role_handover_v1 and its caller).
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';

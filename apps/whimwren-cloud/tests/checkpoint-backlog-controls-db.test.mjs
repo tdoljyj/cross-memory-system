@@ -16,7 +16,7 @@ const hash = () => crypto.randomBytes(32).toString("hex");
 
 
 test("resume pages newest first and a checkpoint can absorb all of its Binding's events", { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-checkpoint-backlog-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-checkpoint-backlog-"));
   const server = newCluster({
     databaseDir: directory,
     user: "postgres",

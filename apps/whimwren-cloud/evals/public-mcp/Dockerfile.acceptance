@@ -1,12 +1,12 @@
 FROM node:24.19.0-alpine@sha256:2a49bdf71e9fd965a58c1703fd9ddd205b34e5782b692a72dd1d248abb0beb43 AS dependencies
-WORKDIR /opt/clued
+WORKDIR /opt/whimwren
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 
 FROM node:24.19.0-alpine@sha256:2a49bdf71e9fd965a58c1703fd9ddd205b34e5782b692a72dd1d248abb0beb43
-WORKDIR /opt/clued
+WORKDIR /opt/whimwren
 ENV NODE_ENV=development
-COPY --from=dependencies --chown=node:node /opt/clued/node_modules ./node_modules
+COPY --from=dependencies --chown=node:node /opt/whimwren/node_modules ./node_modules
 COPY --chown=node:node worker ./worker
 COPY --chown=node:node evals/public-mcp ./evals/public-mcp
 COPY --chown=node:node package.json package-lock.json tsconfig.json ./

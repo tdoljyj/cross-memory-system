@@ -11,7 +11,7 @@ import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, snapshotAuthorizationCallerBoundary
 
 const RENAME_EXPAND = "20261217000000_whimwren_db_rename_expand_v1.sql";
 test("file-version diagnosis on the current full migration chain remains read-only and fail-closed", { timeout: 180000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-file-version-db-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-file-version-db-"));
   const server = newCluster({ databaseDir: directory, user: "postgres", password: crypto.randomBytes(32).toString("hex"),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(message + "\n"); } });
   let admin, caller;
@@ -33,7 +33,7 @@ test("file-version diagnosis on the current full migration chain remains read-on
     }
     await replayGatewayCloseout(admin, await fs.readFile(path.join(migrationDir, closeout), "utf8"));
     await assertGatewayCloseoutBoundary(admin);
-    const acl = async () => (await admin.query("select proacl::text,prosecdef,proconfig from pg_proc where oid='public.clued_resource_center_authority_v1(text,jsonb)'::regprocedure")).rows;
+    const acl = async () => (await admin.query("select proacl::text,prosecdef,proconfig from pg_proc where oid='public.whimwren_resource_center_authority_v1(text,jsonb)'::regprocedure")).rows;
     const beforeAcl = await acl();
     await admin.query(await fs.readFile(path.join(migrationDir, "20261012120000_storage_file_version_denial_v1.sql"), "utf8"));
     assert.deepEqual(await acl(), beforeAcl, "replay preserves exact current ACL");
@@ -43,7 +43,7 @@ test("file-version diagnosis on the current full migration chain remains read-on
     for (const id of [decision, fileDecision]) await admin.query("insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)" +
       " values($1,$2,'Synthetic approval','Temporary test only','project',$3,'decision','active',1,'active',$4,'{\"rationale\":\"Test registration\"}','{}','{}','user_explicit','Owner confirmed')", [id, user, project, "project:" + project]);
     const register = async input => (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user, JSON.stringify({ source_decision_id: decision, idempotency_key: crypto.randomUUID(), ...input })])).rows[0].value;
-    const root = "G:/My Drive/Clued_资料中心", folder = root + "/20_P_产品与体验", file = folder + "/fixed.md", proof = crypto.createHash("sha256").update(crypto.randomUUID()).digest("hex");
+    const root = "G:/My Drive/Whimwren_资料中心", folder = root + "/20_P_产品与体验", file = folder + "/fixed.md", proof = crypto.createHash("sha256").update(crypto.randomUUID()).digest("hex");
     const registered = await register({ action: "profile_register", project_id: project, profile_version: "version-test/1", managed_root: root, root_folder_id: "root", root_parent_id: "parent", root_folder_version: "1" });
     assert.equal(registered.status, "committed");
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
@@ -51,7 +51,7 @@ test("file-version diagnosis on the current full migration chain remains read-on
     assert.equal((await register({ action: "artifact_register", profile_id: profile, path: file, provider_file_id: "fixed", provider_file_version: "2", target_kind: "file", governance_class: "ordinary", delete_authority: false, source_decision_id: fileDecision })).status, "committed");
     assert.equal((await register({ action: "binding_issue", profile_id: profile, token_hash: proof, expires_at: new Date(Date.now() + 3600000).toISOString() })).status, "committed");
     caller = server.getPgClient(); await caller.connect(); await setWorkerGatewayCaller(caller);
-    const mutation = { operation: "replace", target_kind: "file", artifact_role: "clued_resource", destination_path: file };
+    const mutation = { operation: "replace", target_kind: "file", artifact_role: "whimwren_resource", destination_path: file };
     const provider = { root_folder_id: "root", root_parent_id: "parent", root_folder_version: "1", destination_parent_id: "folder", destination_parent_version: "1", destination_file_id: "fixed", destination_file_version: "3", provider_version: "a".repeat(64) };
     const resolve = async (providerExtra = {}, mutationExtra = {}) => (await caller.query("select public.whimwren_resource_center_authority_v1($1,$2::jsonb) value", [proof, JSON.stringify({ profile_id: profile, profile_version: "version-test/1", policy_version: "clued.resource-center-mutation-policy/1", mutation: { ...mutation, ...mutationExtra }, provider_identity: { ...provider, ...providerExtra } })])).rows[0].value;
     const snapshot = async () => ({
@@ -104,7 +104,7 @@ test("file-version diagnosis on the current full migration chain remains read-on
     if (admin) await admin.end().catch(() => {});
     await stopCluster(server);
     assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
-    assert.ok(path.basename(directory).startsWith("clued-file-version-db-"));
+    assert.ok(path.basename(directory).startsWith("whimwren-file-version-db-"));
     await removeTestDirectory(directory);
   }
 });

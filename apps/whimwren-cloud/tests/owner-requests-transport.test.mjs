@@ -3,7 +3,7 @@ import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Owner Credential v0.1, step 2: the clued_owner_request MCP tool over the
@@ -23,14 +23,14 @@ const TOOL = 'clued_owner_request';
 const PUBLIC_TOOL = 'whimwren_owner_request';
 
 function mcp(token, name, args = {}, id = 1) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
   });
 }
 function list(token) {
-  return new Request('https://clued.test/mcp', {
+  return new Request('https://whimwren.test/mcp', {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
@@ -117,7 +117,7 @@ test('create goes to whimwren_owner_request_v1 with the Binding hash and returns
     assert.equal(calls[0].rpc, 'whimwren_owner_request_v1');
     assert.match(calls[0].body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.deepEqual(calls[0].body.p_input, args);
-    assert.equal(result.structuredContent.request.confirm_url, `https://clued.test/confirm/${REQUEST_ID}`);
+    assert.equal(result.structuredContent.request.confirm_url, `https://whimwren.test/confirm/${REQUEST_ID}`);
     assert.equal(result.structuredContent.request.user_id, undefined, 'identifiers are sanitized');
   } finally { restore(); }
 });
@@ -137,7 +137,7 @@ test('all-contexts permission requests stay pending on the requesting connection
     assert.deepEqual(calls[0].body.p_input, args);
     assert.match(calls[0].body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.equal(result.structuredContent.request.status, 'pending');
-    assert.equal(result.structuredContent.request.confirm_url, `https://clued.test/confirm/${REQUEST_ID}`);
+    assert.equal(result.structuredContent.request.confirm_url, `https://whimwren.test/confirm/${REQUEST_ID}`);
   } finally { restore(); }
 });
 
@@ -163,7 +163,7 @@ test('actions creates one bundle through whimwren_owner_request_bundle_v1 (Permi
   const MEMBER = '44444444-4444-4444-8444-444444444444';
   const args = {
     actions: [
-      { action: 'migration.production', resources: ['repo:tdoljyj/cross-memory-system/' + 'a'.repeat(40) + '/apps/clued-cloud/supabase/migrations/20261004200000_x.sql'] },
+      { action: 'migration.production', resources: ['repo:tdoljyj/cross-memory-system/' + 'a'.repeat(40) + '/apps/whimwren-cloud/supabase/migrations/20261004200000_x.sql'] },
       { action: 'release.production', resources: ['repo:tdoljyj/cross-memory-system/' + 'a'.repeat(40)] },
     ],
     idempotency_key: 'release-bundle-1',
@@ -181,7 +181,7 @@ test('actions creates one bundle through whimwren_owner_request_bundle_v1 (Permi
     assert.equal(result.isError, false);
     assert.equal(calls[0].rpc, 'whimwren_owner_request_bundle_v1');
     assert.deepEqual(calls[0].body.p_input, args);
-    assert.equal(result.structuredContent.request.confirm_url, `https://clued.test/confirm/${REQUEST_ID}`);
+    assert.equal(result.structuredContent.request.confirm_url, `https://whimwren.test/confirm/${REQUEST_ID}`);
     assert.deepEqual(result.structuredContent.request.bundle.map((m) => m.request_id), [REQUEST_ID, MEMBER]);
     // actions with action or resources is refused before the database.
     const mixed = (await (await worker.fetch(mcp(bindingToken, TOOL, { ...args, action: 'release.production' }), enabled, ctx)).json()).result;
@@ -207,7 +207,7 @@ test('request_id alone reads status; mixing it with create fields is refused bef
     assert.equal(calls[0].rpc, 'whimwren_owner_request_status_v1');
     assert.deepEqual(calls[0].body.p_input, { request_id: REQUEST_ID, scope: 'global' });
     assert.equal(status.structuredContent.request.status, 'granted');
-    assert.equal(status.structuredContent.request.confirm_url, `https://clued.test/confirm/${REQUEST_ID}`);
+    assert.equal(status.structuredContent.request.confirm_url, `https://whimwren.test/confirm/${REQUEST_ID}`);
 
     const mixed = (await (await worker.fetch(mcp(bindingToken, TOOL, { request_id: REQUEST_ID, action: 'release.production' }), enabled, ctx)).json()).result;
     assert.equal(mixed.isError, true);

@@ -25,7 +25,7 @@ const future = () => new Date(Date.now() + 3600000).toISOString();
 
 for (const profile of ['production-m1', 'all-repository-migrations']) {
   test(`Context v1.1 real PostgreSQL: ${profile}`, { timeout: 180000 }, async (t) => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-context-v11-'));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-context-v11-'));
     const server = newCluster({ databaseDir: directory, user: 'postgres', password: crypto.randomBytes(24).toString('hex'),
       persistent: false, onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
     const clients = [];
@@ -51,7 +51,7 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
       }
       await allowRawTestBindings(admin);
       await admin.query('insert into auth.users(id,email) values($1,$2),($3,$4)', [U,'owner@example.invalid',V,'other@example.invalid']);
-      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Clued test','clued test',$3)`, [project,U,`project:${project}`]);
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Whimwren test','clued test',$3)`, [project,U,`project:${project}`]);
       for (let n = 0; n < bindings.length; n += 1) {
         await admin.query(`insert into public.whimwren_agent_bindings(id,user_id,vendor,agent_name,token_hash,context_keys,oauth_client_id)
           values($1,$2,'test',$3,$4,array['*'],$5)`, [bindings[n],n===7?V:U,`binding ${n}`,tokens[n],n===1?'dogfood-client':null]);
@@ -71,9 +71,9 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
         try { return (await db.query(`select public.${name}(${args.map((_,n)=>`$${n+1}`).join(',')}) as value`, args)).rows[0].value; }
         catch (error) { error.message = `${name}(${typeof args.at(-1)==='object'?args.at(-1).op:''}): ${error.message}`; throw error; }
       }
-      const own = (input, db = owner) => rpc(db, 'clued_context_owner', [{ context_id: cid, idempotency_key: key(), ...input }]);
-      const call = (input, n = 0, db = anon) => rpc(db, 'clued_context_call', [tokens[n], { context_id: cid, ...input }]);
-      const oauth = (input) => rpc(user, 'clued_context_oauth_call', [{ context_id: cid, ...input }]);
+      const own = (input, db = owner) => rpc(db, 'whimwren_context_owner', [{ context_id: cid, idempotency_key: key(), ...input }]);
+      const call = (input, n = 0, db = anon) => rpc(db, 'whimwren_context_call', [tokens[n], { context_id: cid, ...input }]);
+      const oauth = (input) => rpc(user, 'whimwren_context_oauth_call', [{ context_id: cid, ...input }]);
       const write = (input, n = 0, db = anon) => call({ idempotency_key: key(), ...input }, n, db);
       async function denied(promise, name, codes = ['42501', '28000']) {
         await assert.rejects(promise, (error) => codes.includes(error.code), name); evidence.push({ profile, name, result: 'PASS', rejection_expected: codes });
@@ -87,9 +87,9 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
       await t.test('authorization/actual role boundaries and no automatic context authority', async () => {
         check((await own({op:'owner_list'})).projects[0].id===project && (await own({op:'owner_list'},other)).projects.length===0,'owner project picker includes only existing owned projects');
         await denied(own({ op: 'context_create', name: 'invalid', project_id: project }, other), 'cross-owner project cannot create context');
-        cid = (await own({ op: 'context_create', name: 'Private Clued development', project_id: project, environment: 'test' })).result.id;
+        cid = (await own({ op: 'context_create', name: 'Private Whimwren development', project_id: project, environment: 'test' })).result.id;
         await denied(oauth({ op: 'record_put', body: { content: 'ungranted' }, record_type: 'state', idempotency_key: key() }), 'OAuth default full legacy scope grants no new context write');
-        await denied(rpc(user,'clued_context_owner',[{ op:'owner_list' }]), 'OAuth cannot use direct owner management');
+        await denied(rpc(user,'whimwren_context_owner',[{ op:'owner_list' }]), 'OAuth cannot use direct owner management');
         await denied(call({ op:'record_list',mode:'development_history' },7),'another owner cannot discover private context');
         for (const db of [anon,user,service]) {
           await denied(db.query('select * from whimwren_private.context_records_v11'),'private tables inaccessible under real role');
@@ -101,7 +101,7 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
         check(exposed.length===0,'all private helpers explicitly revoke execute, beyond schema hiding');
         const selected = (await user.query('select id,token_hash from public.whimwren_agent_bindings')).rows;
         check(selected.length===1 && selected[0].id===bindings[1], 'OAuth cannot read sibling Binding hashes');
-        await denied(rpc(anon,'clued_context_call',[tokens[1],{op:'context_list'}]),'OAuth Binding hash cannot authenticate token entry');
+        await denied(rpc(anon,'whimwren_context_call',[tokens[1],{op:'context_list'}]),'OAuth Binding hash cannot authenticate token entry');
         if (profile==='production-m1') {
           check((await user.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1',[bindings[0]])).rowCount===0,'OAuth cannot mutate sibling Binding');
           await denied(user.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash) values($1,'x','x',$2)`,[U,crypto.randomBytes(32).toString('hex')]),'OAuth cannot create arbitrary delegated Binding');
@@ -286,11 +286,11 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
       for (const db of clients.reverse()) await db.end().catch(()=>{});
       await stopCluster(server);
       const cleanupTarget = path.resolve(directory);
-      if (path.dirname(cleanupTarget) !== path.resolve(os.tmpdir()) || !path.basename(cleanupTarget).startsWith('clued-context-v11-')) throw new Error('Unsafe test cleanup target');
+      if (path.dirname(cleanupTarget) !== path.resolve(os.tmpdir()) || !path.basename(cleanupTarget).startsWith('whimwren-context-v11-')) throw new Error('Unsafe test cleanup target');
       await removeTestDirectory(cleanupTarget);
-      if (process.env.CLUED_CONTEXT_EVIDENCE) {
-        await fs.mkdir(path.dirname(process.env.CLUED_CONTEXT_EVIDENCE),{recursive:true});
-        await fs.writeFile(process.env.CLUED_CONTEXT_EVIDENCE,JSON.stringify({schema:'clued.context-v11.db-evidence/1',results:evidence},null,2));
+      if (process.env.WHIMWREN_CONTEXT_EVIDENCE) {
+        await fs.mkdir(path.dirname(process.env.WHIMWREN_CONTEXT_EVIDENCE),{recursive:true});
+        await fs.writeFile(process.env.WHIMWREN_CONTEXT_EVIDENCE,JSON.stringify({schema:'whimwren.context-v11.db-evidence/1',results:evidence},null,2));
       }
     }
   });

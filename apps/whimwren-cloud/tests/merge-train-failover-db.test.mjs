@@ -1,4 +1,4 @@
-// Task 53326f79 PR-C (migration 20261212030000): the three public.clued_resident_failover_* RPCs and the
+// Task 53326f79 PR-C (migration 20261212030000): the three public.whimwren_resident_failover_* RPCs and the
 // /bindings/failover page are gone; the role-handover RPC they used to hand over to stays. The former
 // takeover-flow cases in this file died with the RPCs they drove; this file now pins the drop itself.
 import assert from 'node:assert/strict';
@@ -28,7 +28,7 @@ const connect = async () => {
 };
 
 before(async () => {
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-merge-train-failover-'));
+  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-merge-train-failover-'));
   server = newCluster({ databaseDir: directory, user: 'postgres', password: digest(uuid()), persistent: false,
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
   await startCluster(server);
@@ -59,13 +59,13 @@ after(async () => {
 
 test('the three takeover RPCs are dropped and the handover RPC stays', async () => {
   const { rows: [row] } = await admin.query(`select
-    to_regprocedure('public.clued_resident_failover_v1(jsonb)') is null as view_gone,
-    to_regprocedure('public.clued_resident_failover_confirmation_issue_v1(jsonb)') is null as issue_gone,
-    to_regprocedure('public.clued_resident_failover_set_v1(jsonb)') is null as set_gone,
+    to_regprocedure('public.whimwren_resident_failover_v1(jsonb)') is null as view_gone,
+    to_regprocedure('public.whimwren_resident_failover_confirmation_issue_v1(jsonb)') is null as issue_gone,
+    to_regprocedure('public.whimwren_resident_failover_set_v1(jsonb)') is null as set_gone,
     to_regprocedure('public.whimwren_binding_role_handover_v1(jsonb)') is not null as handover_stays`);
-  assert.equal(row.view_gone, true, 'public.clued_resident_failover_v1 must be dropped');
-  assert.equal(row.issue_gone, true, 'public.clued_resident_failover_confirmation_issue_v1 must be dropped');
-  assert.equal(row.set_gone, true, 'public.clued_resident_failover_set_v1 must be dropped');
+  assert.equal(row.view_gone, true, 'public.whimwren_resident_failover_v1 must be dropped');
+  assert.equal(row.issue_gone, true, 'public.whimwren_resident_failover_confirmation_issue_v1 must be dropped');
+  assert.equal(row.set_gone, true, 'public.whimwren_resident_failover_set_v1 must be dropped');
   assert.equal(row.handover_stays, true, 'public.whimwren_binding_role_handover_v1 stays (Owner decision)');
 });
 

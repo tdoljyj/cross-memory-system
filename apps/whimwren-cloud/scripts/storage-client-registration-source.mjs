@@ -234,7 +234,7 @@ async function main() {
   if (!databaseUrl || !accountId || !token) fail('source_environment_invalid');
   const loadRequest = async requestId => {
     const database = new pg.Client({ connectionString: databaseUrl, connectionTimeoutMillis: 10000,
-      application_name: 'clued-storage-source-readonly' });
+      application_name: 'whimwren-storage-source-readonly' });
     try { await database.connect(); return await readExactRequest(database, requestId); }
     finally { await database.end().catch(() => {}); }
   };

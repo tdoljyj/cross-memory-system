@@ -89,7 +89,7 @@ const raw={
         "sha256": "b89bb15a047cd59390428e86d33e8e2fc59d3a83954c68c2393d0e5b3dc4f3cc"
       },
       {
-        "path": "apps/clued-cloud/worker/records.ts",
+        "path": "apps/whimwren-cloud/worker/records.ts",
         "size_bytes": 15895,
         "sha256": "8d2d3217af7ad5ec37c0f402f0fe3e3d6f5eb94edb2feb79e209ea7c67375104"
       },

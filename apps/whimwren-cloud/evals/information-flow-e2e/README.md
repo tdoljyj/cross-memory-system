@@ -67,7 +67,7 @@ production access, no deploy, no model or provider calls.
 ## Run locally
 
 ```bash
-cd apps/clued-cloud
+cd apps/whimwren-cloud
 npx --yes supabase@2.115.0 start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 # Node 24.19.0; no provider/cloud credentials in the environment (the run fails closed otherwise).
 IFE2E_DENY_PORTS=none npm run test:information-flow:e2e -- --evidence-dir /tmp/ife2e

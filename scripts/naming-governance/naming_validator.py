@@ -253,7 +253,7 @@ class Validator:
 
         def receipt():
             r = d['ci_receipt']
-            self.require(r['schema'] == 'clued.phase2-v027-ci-gate-receipt/v1', 'RECEIPT_SUBJECT', 'unsupported receipt type')
+            self.require(r['schema'] == 'whimwren.phase2-v027-ci-gate-receipt/v1', 'RECEIPT_SUBJECT', 'unsupported receipt type')
             subject = r['candidate']
             meta = self.catalog[('source-zip-container', next(k[1] for k in self.catalog if k[0] == 'source-zip-container'))]
             self.require(subject['sha256'] == meta['sha256'] and subject['bytes'] == meta['bytes']

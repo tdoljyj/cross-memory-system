@@ -52,7 +52,7 @@ function memoryObject({ id, category, scope = "global", projectId = null, status
 }
 
 async function fixtureMemory() {
-  const root = await mkdtemp(path.join(os.tmpdir(), "clued-umb-memory-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-memory-"));
   await mkdir(path.join(root, "objects"), { recursive: true });
   await mkdir(path.join(root, "contexts", "projects", "clued"), { recursive: true });
   await mkdir(path.join(root, "audit"), { recursive: true });
@@ -65,8 +65,8 @@ async function fixtureMemory() {
       id: "mem_e5",
       category: "state",
       scope: "project",
-      projectId: "clued",
-      content: "Clued project is active.",
+      projectId: "whimwren",
+      content: "Whimwren project is active.",
     }),
   ];
   for (const object of objects) {
@@ -85,7 +85,7 @@ async function fixtureMemory() {
 
 async function exportedFixture() {
   const memoryDirectory = await fixtureMemory();
-  const parent = await mkdtemp(path.join(os.tmpdir(), "clued-umb-output-"));
+  const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-output-"));
   const outputDirectory = path.join(parent, "bundle");
   const result = await exportUserMemoryBundle({
     memoryDirectory,
@@ -113,8 +113,10 @@ async function rewriteAsHistoricalV1Bundle(outputDirectory) {
   await writeFile(projectsPath, projectsJsonl, "utf8");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   manifest.schema_version = 1;
+  // Every v1 bundle was exported before the rename, under the old contract name.
+  manifest.contract = "clued.user-memory-bundle";
   manifest.contract_version = "1.0.0";
-  manifest.bundle_digest = sha256(`${BUNDLE_CONTRACT}\n1.0.0\n${projectsJsonl}${recordsJsonl}`);
+  manifest.bundle_digest = sha256(`${manifest.contract}\n1.0.0\n${projectsJsonl}${recordsJsonl}`);
   manifest.bundle_id = `umb_${manifest.bundle_digest.slice(0, 24)}`;
   const descriptor = manifest.files.find((file) => file.path === "projects.jsonl");
   descriptor.bytes = Buffer.byteLength(projectsJsonl);
@@ -210,7 +212,7 @@ test("mapping is conservative, deterministic, and preserves source IDs for idemp
   assert.equal(byId.get("mem_b2").record_type, "task");
   assert.equal(byId.get("mem_c3").record_type, "decision");
   assert.equal(byId.get("mem_d4").record_type, "archive_snapshot");
-  assert.equal(byId.get("mem_e5").source_project_id, "clued");
+  assert.equal(byId.get("mem_e5").source_project_id, "whimwren");
   assert.equal(byId.get("mem_a1").status, "current");
   assert.equal(byId.get("mem_b2").status, "in_progress");
   assert.equal(byId.get("mem_c3").status, "active");
@@ -259,7 +261,7 @@ for (const relative of ["objects", "contexts", "audit"]) {
   test(`export refuses an outside ${relative} junction, including prefix-sharing siblings`, async () => {
     const memoryDirectory = await fixtureMemory();
     await redirectOutside(memoryDirectory, relative);
-    const parent = await mkdtemp(path.join(os.tmpdir(), "clued-umb-denied-"));
+    const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-denied-"));
     await assert.rejects(exportUserMemoryBundle({ memoryDirectory, outputDirectory: path.join(parent, "bundle"),
       sourceGitCommit: SOURCE_COMMIT, createdAt: CREATED_AT }), /Path escapes authorized root/);
   });
@@ -270,7 +272,7 @@ for (const relative of ["objects/mem_a1.json", "状态.md"]) {
     const memoryDirectory = await fixtureMemory();
     try { await redirectOutside(memoryDirectory, relative, "file"); }
     catch (error) { if (error.code === "EPERM") { t.skip("OS does not grant file symlink creation; directory junction cases still run"); return; } throw error; }
-    const parent = await mkdtemp(path.join(os.tmpdir(), "clued-umb-denied-"));
+    const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-denied-"));
     await assert.rejects(exportUserMemoryBundle({ memoryDirectory, outputDirectory: path.join(parent, "bundle"),
       sourceGitCommit: SOURCE_COMMIT, createdAt: CREATED_AT }), /Path escapes authorized root/);
   });
@@ -293,7 +295,7 @@ for (const relative of ["manifest.json", "records.jsonl", "projects.jsonl"]) {
 
 test("an explicitly selected root reached through a junction remains a valid authorized root", async () => {
   const memoryDirectory = await fixtureMemory();
-  const parent = await mkdtemp(path.join(os.tmpdir(), "clued-umb-root-link-"));
+  const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-root-link-"));
   const selectedRoot = path.join(parent, "selected-memory");
   await symlink(memoryDirectory, selectedRoot, "junction");
   const result = await exportUserMemoryBundle({ memoryDirectory: selectedRoot, outputDirectory: path.join(parent, "bundle"),
@@ -303,7 +305,7 @@ test("an explicitly selected root reached through a junction remains a valid aut
 
 test("dry-run is explicitly historical mapping with zero network and filesystem writes", async () => {
   const { outputDirectory } = await exportedFixture();
-  const targets = await mkdtemp(path.join(os.tmpdir(), "clued-umb-no-writes-"));
+  const targets = await mkdtemp(path.join(os.tmpdir(), "whimwren-umb-no-writes-"));
   let networkCalls = 0;
   const result = await importUserMemoryBundle({ bundleDirectory: outputDirectory, execute: false,
     receiptPath: path.join(targets, "receipt.json"), targetMirrorDirectory: path.join(targets, "mirrors"),

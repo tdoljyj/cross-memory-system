@@ -150,7 +150,7 @@ temporary real Host/Worker/Canonical receipt chain are still required.
 
 ### Account cloud settlement-only recovery (pending deployment acceptance)
 
-`apps/clued-cloud/worker/storage-cloud-recovery.ts` is a private composition,
+`apps/whimwren-cloud/worker/storage-cloud-recovery.ts` is a private composition,
 not a public authorization endpoint. It accepts only a connection/job reference;
 its trusted RPC must authenticate the Owner and fixed issuer and pin the original
 job, intent, request digest, provider attempt, credential generation and journal
@@ -170,7 +170,7 @@ timeout cannot undo a transaction already delivered to the database: its origina
 job/intent and immutable receipt remain the source of truth. Return only the
 verified receipt reference, never credentials or upstream diagnostic payloads.
 
-The candidate `clued_storage_native_recovery_v1` RPC supplies the native-Owner
+The candidate `whimwren_storage_native_recovery_v1` RPC supplies the native-Owner
 plus fixed-issuer DB boundary. It serializes the original job and provider root,
 permits settlement for active or reauthorization-required connections, and rejects
 revoked connections. Its CAS fingerprint binds the entire loaded descriptor,

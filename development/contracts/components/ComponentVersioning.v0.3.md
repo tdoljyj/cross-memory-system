@@ -36,7 +36,7 @@ not the integration route.
 
 ## Shared mechanical resources
 
-`config/clued-mechanical-files.json` is the only path policy. Its Native literal
+`config/whimwren-mechanical-files.json` is the only path policy. Its Native literal
 is deterministically generated and checked by `pinned-registries`. It is scoped
 to the declared repository and canonical project; no storage resource, other
 repository, broad source glob, Task/trigger conflict or authorization gate is

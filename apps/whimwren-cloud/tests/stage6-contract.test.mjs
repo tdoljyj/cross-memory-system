@@ -11,8 +11,8 @@ test("bootstrap and record config publish one M1 semantic contract", async () =>
   const worker = await loadWorker();
   const env = { ...baseEnv, PROJECT_VIEWS_V2: "true" };
   const [bootstrap, config] = await Promise.all([
-    worker.fetch(new Request("https://clued.test/v1/continuity/bootstrap"), env, ctx),
-    worker.fetch(new Request("https://clued.test/v1/records/config"), env, ctx),
+    worker.fetch(new Request("https://whimwren.test/v1/continuity/bootstrap"), env, ctx),
+    worker.fetch(new Request("https://whimwren.test/v1/records/config"), env, ctx),
   ]);
   const bootstrapBody = await bootstrap.json();
   const configBody = await config.json();
@@ -33,15 +33,15 @@ test("the Worker passes the release's served-contract check against the reposito
   const worker = await loadWorker();
   const contract = await readFile(new URL("../../../protocol/agent/agent-contract.md", import.meta.url), "utf8");
   const [served, bootstrap] = await Promise.all([
-    worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx).then((r) => r.text()),
-    worker.fetch(new Request("https://clued.test/v1/continuity/bootstrap"), baseEnv, ctx).then((r) => r.json()),
+    worker.fetch(new Request("https://whimwren.test/whimwren-agent.md"), baseEnv, ctx).then((r) => r.text()),
+    worker.fetch(new Request("https://whimwren.test/v1/continuity/bootstrap"), baseEnv, ctx).then((r) => r.json()),
   ]);
   assert.deepEqual(verifyServedAgentContract({ contract, served, bootstrap }), []);
 });
 
 test("agent contract makes stable ids and one transactional write explicit", async () => {
   const worker = await loadWorker();
-  const response = await worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx);
+  const response = await worker.fetch(new Request("https://whimwren.test/whimwren-agent.md"), baseEnv, ctx);
   const contract = await response.text();
   assert.match(contract, /Global registry and priority first, then Project State, Task and Decision/);
   assert.match(contract, /Preserve the returned canonical `id`/);
@@ -69,11 +69,11 @@ test("current-state answers are sourced from Whimwren on every injected surface 
   // The guard must live on Whimwren's own surfaces that every Host receives, not in any Host's memory.
   const worker = await loadWorker();
   const [contract, skill, init] = await Promise.all([
-    worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx).then((r) => r.text()),
+    worker.fetch(new Request("https://whimwren.test/whimwren-agent.md"), baseEnv, ctx).then((r) => r.text()),
     readFile(new URL("../../../skills/whimwren/SKILL.md", import.meta.url), "utf8"),
     worker
       .fetch(
-        new Request("https://clued.test/mcp", {
+        new Request("https://whimwren.test/mcp", {
           method: "POST",
           headers: { authorization: `Bearer whimwren_bnd_${"a".repeat(43)}`, "content-type": "application/json" },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
@@ -227,7 +227,7 @@ test("current-state answers are sourced from Whimwren on every injected surface 
   assert.match(instructions, /host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources/);
   assert.match(instructions, /say the current state is unknown/);
   // 489152fa B6 PR-2: the instructions name the whimwren_ contract path only.
-  assert.match(instructions, /https:\/\/clued\.test\/whimwren-agent\.md, and follow it\./);
+  assert.match(instructions, /https:\/\/whimwren\.test\/whimwren-agent\.md, and follow it\./);
   assert.doesNotMatch(instructions, /clued-agent\.md/);
 });
 
@@ -260,8 +260,8 @@ test("the Worker serves the single agent contract and advertises capture", async
   const worker = await loadWorker();
   const [source, response, bootstrap] = await Promise.all([
     readFile(new URL("../../../protocol/agent/agent-contract.md", import.meta.url), "utf8"),
-    worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx),
-    worker.fetch(new Request("https://clued.test/v1/continuity/bootstrap"), baseEnv, ctx),
+    worker.fetch(new Request("https://whimwren.test/whimwren-agent.md"), baseEnv, ctx),
+    worker.fetch(new Request("https://whimwren.test/v1/continuity/bootstrap"), baseEnv, ctx),
   ]);
   const served = await response.text();
   assert.ok(served.startsWith(source.replace(/\r\n/g, "\n")), "served contract must be the LF-normalized source file verbatim");
@@ -271,7 +271,7 @@ test("the Worker serves the single agent contract and advertises capture", async
   assert.equal(generated, await renderAgentContractModule(), "run node scripts/generate-agent-contract.mjs");
   const lifecycle = (await bootstrap.json()).lifecycle;
   assert.equal(lifecycle.contract.version, contractVersionOf(source));
-  assert.equal(lifecycle.contract.url, "https://clued.test/whimwren-agent.md");
+  assert.equal(lifecycle.contract.url, "https://whimwren.test/whimwren-agent.md");
   assert.equal(lifecycle.durable_changes.capture, "material_outcomes_in_same_turn_before_reporting");
 });
 
@@ -281,7 +281,7 @@ test("the Worker serves the single agent contract and advertises capture", async
 test("the Worker serves the contract and discovery at the whimwren_ paths and no longer claims the legacy paths", async () => {
   const worker = await loadWorker();
   const [modern, legacy] = await Promise.all([
-    worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx),
+    worker.fetch(new Request("https://whimwren.test/whimwren-agent.md"), baseEnv, ctx),
     worker.fetch(new Request("https://clued.test/clued-agent.md", { method: "GET" }), baseEnv, ctx),
   ]);
   assert.equal(modern.status, 200);
@@ -289,20 +289,20 @@ test("the Worker serves the contract and discovery at the whimwren_ paths and no
   assert.match(modern.headers.get("content-type"), /^text\/markdown/);
   const modernText = await modern.text();
   assert.ok(modernText.length > 0);
-  const post = await worker.fetch(new Request("https://clued.test/whimwren-agent.md", { method: "POST" }), baseEnv, ctx);
+  const post = await worker.fetch(new Request("https://whimwren.test/whimwren-agent.md", { method: "POST" }), baseEnv, ctx);
   assert.equal(post.status, 405, "/whimwren-agent.md allows GET only");
   assert.equal(post.headers.get("allow"), "GET");
   const [discovery, legacyDiscovery, bootstrap] = await Promise.all([
-    worker.fetch(new Request("https://clued.test/.well-known/whimwren-continuity"), baseEnv, ctx),
+    worker.fetch(new Request("https://whimwren.test/.well-known/whimwren-continuity"), baseEnv, ctx),
     worker.fetch(new Request("https://clued.test/.well-known/clued-continuity"), baseEnv, ctx),
-    worker.fetch(new Request("https://clued.test/v1/continuity/bootstrap"), baseEnv, ctx),
+    worker.fetch(new Request("https://whimwren.test/v1/continuity/bootstrap"), baseEnv, ctx),
   ]);
   assert.equal(discovery.status, 200);
   assert.equal(legacyDiscovery, null);
   const [discoveryBody, bootstrapBody] = await Promise.all([discovery.json(), bootstrap.json()]);
   assert.deepEqual(discoveryBody, bootstrapBody);
-  assert.equal(bootstrapBody.endpoints.agent_instructions, "https://clued.test/whimwren-agent.md");
-  assert.equal(bootstrapBody.lifecycle.contract.url, "https://clued.test/whimwren-agent.md");
+  assert.equal(bootstrapBody.endpoints.agent_instructions, "https://whimwren.test/whimwren-agent.md");
+  assert.equal(bootstrapBody.lifecycle.contract.url, "https://whimwren.test/whimwren-agent.md");
   assert.equal(JSON.stringify(bootstrapBody).includes("/clued-agent.md"), false, "the bootstrap advertises the whimwren_ path only");
 });
 
@@ -319,8 +319,8 @@ test("the served contract is version 74 and names only published whimwren_ tools
     WHIMWREN_STORAGE_READ_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true",
     WHIMWREN_STORAGE_BINARY_V1: "true" };
   const [contract, listed] = await Promise.all([
-    worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx).then((r) => r.text()),
-    worker.fetch(new Request("https://clued.test/mcp", { method: "POST",
+    worker.fetch(new Request("https://whimwren.test/whimwren-agent.md"), baseEnv, ctx).then((r) => r.text()),
+    worker.fetch(new Request("https://whimwren.test/mcp", { method: "POST",
       headers: { authorization: `Bearer whimwren_bnd_${"s".repeat(40)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), flags, ctx).then((r) => r.json()),
   ]);
@@ -339,7 +339,7 @@ test("the served contract is version 74 and names only published whimwren_ tools
 
 // Task 6dfd7560: the service reports the component versions of
 // config/whimwren-components.json, so a client can tell whether its Skill, hooks
-// and scripts are current (scripts/hooks/clued_version_check.py).
+// and scripts are current (scripts/hooks/whimwren_version_check.py).
 test("the Worker reports the component versions of config/whimwren-components.json", async () => {
   const manifest = JSON.parse(await readFile(new URL("../../../config/whimwren-components.json", import.meta.url), "utf8"));
   const versions = Object.fromEntries(manifest.components.map((c) => [c.id, String(c.version)]));
@@ -348,12 +348,12 @@ test("the Worker reports the component versions of config/whimwren-components.js
   assert.equal(committed, await renderComponentsModule(), "run node scripts/generate-agent-contract.mjs");
   const worker = await loadWorker();
   for (const path of ["/v1/continuity/bootstrap", "/.well-known/whimwren-continuity"]) {
-    const body = await (await worker.fetch(new Request(`https://clued.test${path}`), baseEnv, ctx)).json();
+    const body = await (await worker.fetch(new Request(`https://whimwren.test${path}`), baseEnv, ctx)).json();
     assert.deepEqual(body.components, { schema: "whimwren.components/1", versions, source_commit: null }, path);
     assert.equal(body.kernel_version, versions["mcp.server"], `${path} kernel_version comes from the manifest`);
     assert.equal(String(body.lifecycle.contract.version), versions["agent-contract"], `${path} contract version`);
   }
-  const health = await (await worker.fetch(new Request("https://clued.test/healthz"), baseEnv, ctx)).json();
+  const health = await (await worker.fetch(new Request("https://whimwren.test/healthz"), baseEnv, ctx)).json();
   assert.deepEqual(health.components, versions);
   assert.equal(health.version, versions["mcp.server"]);
 });

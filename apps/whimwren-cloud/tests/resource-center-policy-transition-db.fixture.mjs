@@ -41,7 +41,7 @@ export async function testStoragePolicyTransition(t, admin, server, user, decisi
       JSON.stringify({ source_decision_id: decision, idempotency_key: randomUUID(), ...input })])).rows[0].value;
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
-  const root = async ({ rootId = `transition-root-${randomUUID()}`, managedRoot = `/transition-${randomUUID()}/Clued_资料中心` } = {}) => {
+  const root = async ({ rootId = `transition-root-${randomUUID()}`, managedRoot = `/transition-${randomUUID()}/Whimwren_资料中心` } = {}) => {
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `transition/${randomUUID()}`,
       managed_root: managedRoot, root_folder_id: rootId, root_parent_id: "transition-parent", root_folder_version: "1" });
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
@@ -428,7 +428,7 @@ export async function testStoragePolicyTransition(t, admin, server, user, decisi
       await assert.rejects(admin.query(`insert into whimwren_private.resource_center_profiles_v1
         select (jsonb_populate_record(null::whimwren_private.resource_center_profiles_v1,to_jsonb(p)||$2::jsonb)).*
         from whimwren_private.resource_center_profiles_v1 p where p.id=$1`, [old.profile, JSON.stringify({
-          id: randomUUID(), managed_root: `/forbidden-second-active-${randomUUID()}/Clued_资料中心`, profile_version: `duplicate/${randomUUID()}` })]),
+          id: randomUUID(), managed_root: `/forbidden-second-active-${randomUUID()}/Whimwren_资料中心`, profile_version: `duplicate/${randomUUID()}` })]),
         error => error.code === "23505" && error.constraint === "resource_center_profiles_v1_provider_root_active_uidx");
       await register({ action: "profile_revoke", profile_id: old.profile, base_version: 1 });
       const target = await root({ rootId: old.rootId }); target.history.push(...old.history);

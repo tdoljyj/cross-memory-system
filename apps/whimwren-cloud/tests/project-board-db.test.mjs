@@ -53,7 +53,7 @@ const column = (value, key) => value.columns.find(entry => entry.key === key);
 const titles = (value, key) => column(value, key).tasks.map(entry => entry.title);
 
 before(async () => {
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-project-board-'));
+  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-project-board-'));
   server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(), persistent: false,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

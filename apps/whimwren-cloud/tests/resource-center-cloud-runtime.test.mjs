@@ -176,7 +176,7 @@ test("pre-begin authority recovery uses current original descriptors and one bou
           if(mode==='already_terminal'||loads===4&&mode==='exhausted_started')return {
             ...(mode==='already_terminal'?current:{}),...f.reference,request_digest:descriptor.request_digest,status:mode==='already_terminal'?'denied':'started',
             intent_id:mode==='already_terminal'?null:ids.intent,receipt_id:ids.receipt,execution_permitted:false};
-          if(mode==='fresh_boundary_denied'&&loads===2)f.files.set('island',{id:'island',name:'Clued_品牌说明.md',
+          if(mode==='fresh_boundary_denied'&&loads===2)f.files.set('island',{id:'island',name:'Whimwren_品牌说明.md',
             parents:['parent'],version:'1',trashed:false,mimeType:'text/plain'});
           if(loads>1&&mode.startsWith('changed_')){
             const key=mode.slice('changed_'.length);
@@ -419,7 +419,7 @@ test("cloud executor runs in workerd; unknown provider effects survive executor 
     host: "127.0.0.1", port: 0, cf: false, telemetry: { enabled: false },
     workers: [{
       config: {
-        name: "clued-resource-center-runtime-test",
+        name: "whimwren-resource-center-runtime-test",
         compatibilityDate: "2026-08-23", compatibilityFlags: ["nodejs_compat"],
         manifest: { mainModule: "worker.js", modules: { "worker.js": { type: "esm", contents: outputFiles[0].text } } },
       },
@@ -522,11 +522,11 @@ test("Worker report stores the fixed deny reason in account-policy mode only, ne
     try { result = await bridge.run(f.reference); } finally { console.warn = original; }
     assert.equal(result.status, "deny"); assert.equal(f.info().starts, 0); assert.equal(f.info().posts, 0);
     assert.deepEqual(logs.map(m=>JSON.parse(m)), [{event:"storage_cloud_denied",error_code:"UNAUTHORIZED_WORKSPACE_MUTATION"}]);
-    assert.equal(logs.join("").includes("Clued_品牌说明"), false);
+    assert.equal(logs.join("").includes("Whimwren_品牌说明"), false);
     return { reports, reference: f.reference };
   };
   const reason = {code:"UNAUTHORIZED_WORKSPACE_MUTATION",
-    findings:[{path:"G:/My Drive/Clued_品牌说明.md",reason:"resource_center_parent_or_sibling_island"}]};
+    findings:[{path:"G:/My Drive/Whimwren_品牌说明.md",reason:"resource_center_parent_or_sibling_island"}]};
   const v2 = await scenario({ v2: true });
   assert.deepEqual(v2.reports, [{...v2.reference,action:"report",credential_version:1,outcome:{status:"denied",reason}}]);
   // The legacy bridge keeps its exact {status} contract.

@@ -372,7 +372,7 @@ test('buildLedger maps rows to files by content, prefers the same-named file, an
     { version: '20260105000000', name: 'epsilon', statements_md5: md5('select 5;\n') },
     { version: '20260106000000', name: 'split', statements: ['select 6;', 'select 7;'] },
   ];
-  const previous = { database_project: 'clued-prod',
+  const previous = { database_project: 'whimwren-prod',
     repository_only: [{ file: 'migrations/x.sql', status: 'never_applied', reason: 'r' }],
     known_deviations: [{ kind: 'schema', name: 's', note: 'n' }] };
   const result = buildLedger({ history, migrations, previous, exportedAt: '2026-10-07T00:00:00Z',
@@ -419,7 +419,7 @@ test('the CLI verifies offline and compares a history export, failing on drift',
   assert.equal(verify.status, 0, verify.stderr);
   assert.match(verify.stdout, /migration ledger ok: \d+ production rows, \d+ repository-only files, \d+ pending/);
 
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-ledger-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-ledger-'));
   try {
     const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
     const history = historyOf(ledger);
@@ -538,7 +538,7 @@ test('export refuses production rows whose version or name could not be a ledger
 });
 
 function checkoutCopy() {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-ledger-checkout-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-ledger-checkout-'));
   const paths = {
     ledger: path.join(root, 'ledger', 'production-history.json'),
     migrations: path.join(root, 'migrations'),
@@ -611,7 +611,7 @@ test('export --out writes new history-only texts next to that ledger, never into
 // holds under the same short name and the same text. The version production records is the apply time, never the
 // file's timestamp, so only the short name and the text decide.
 function planCheckout(state) {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-ledger-plan-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-ledger-plan-'));
   const paths = {
     ledger: path.join(root, 'ledger', 'production-history.json'),
     migrations: path.join(root, 'migrations'),
@@ -906,7 +906,7 @@ test('the Supabase CLI applies no migration, and every caller of supabase start 
     .map((problem) => `${label(file)}: ${problem}`)), []);
 });
 
-// No stored function may name a pg_cron object in its own text (PLAN-g4-lint-cron-20261125; Clued Task 4432ee9b).
+// No stored function may name a pg_cron object in its own text (PLAN-g4-lint-cron-20261125; Whimwren Task 4432ee9b).
 // pg_cron is optional: the database the G4 workflow lints has no cron schema, and plpgsql_check there parses every
 // constant SQL string of a stored function, EXECUTE ones included, so `execute $$ delete from cron.x $$` fails the
 // lint with 42P01 whatever guard precedes it. G4 is not a required check; this test is.
@@ -977,7 +977,7 @@ function cronReferenceProblems(migrations, applied = []) {
 }
 
 test('the pg_cron rule reports a routine body that names a cron object and passes the accepted shapes', () => {
-  const constant = `create function clued_private.rule_v1(p_at timestamptz)
+  const constant = `create function whimwren_private.rule_v1(p_at timestamptz)
 returns integer language plpgsql set search_path='' as $$
 declare v_count integer;
 begin
@@ -986,7 +986,7 @@ begin
   get diagnostics v_count = row_count;
   return v_count;
 end $$;\n`;
-  const resolved = `create or replace function clued_private.rule_v1(p_at timestamptz)
+  const resolved = `create or replace function whimwren_private.rule_v1(p_at timestamptz)
 returns integer language plpgsql set search_path='' as $$
 declare v_runs regclass; v_count integer;
 begin
@@ -1002,7 +1002,7 @@ end $$;\n`;
     perform cron.schedule('job', '* * * * *', 'select 1');
   end if;
 end $schedule$;\n-- cron.job is pg_cron's table\n`;
-  const reported = (file, tail) => [`${file}:1 clued_private.rule_v1 names cron.job_run_details in its body${tail}`];
+  const reported = (file, tail) => [`${file}:1 whimwren_private.rule_v1 names cron.job_run_details in its body${tail}`];
 
   assert.deepEqual(cronReferenceProblems({ '20260101000000_a.sql': constant }),
     reported('20260101000000_a.sql', `: ${CRON_RULE}`));

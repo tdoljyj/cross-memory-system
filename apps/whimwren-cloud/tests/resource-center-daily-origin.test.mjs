@@ -11,7 +11,7 @@ import { build, stop } from "esbuild";
 import { RESOURCE_CENTER_MUTATION_TOOL as TOOL } from "../../../kernel/host/resource-center-governed-tool-surface.mjs";
 
 test("built daily consumer sends authority, writer and settlement inspection only to the fixed Whimwren origin", async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "kooyumi-daily-origin-")), bundle = path.join(dir, "runner.mjs");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-daily-origin-")), bundle = path.join(dir, "runner.mjs");
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   try {
     await build({ stdin: { contents: `
@@ -21,7 +21,7 @@ test("built daily consumer sends authority, writer and settlement inspection onl
       outfile: bundle, bundle: true, platform: "node", format: "esm", target: "node22", logLevel: "silent" });
   } finally { await stop(); }
   const { createDailyNativeWriterToolHost, createDailySettlementInspector, resourceCenterReservationDiagnostic } = await import(pathToFileURL(bundle));
-  const reader = "clued_rcb_" + "a".repeat(40), writer = "clued_rcw_" + "b".repeat(40), root = "G:/review/Clued_资料中心";
+  const reader = "clued_rcb_" + "a".repeat(40), writer = "clued_rcw_" + "b".repeat(40), root = "G:/review/Whimwren_资料中心";
   const profile = { registration_status: "registered", profile_id: randomUUID(), profile_version: "fixture/1",
     managed_root: root, allowed_root_children: ["track"] };
   const authority = { artifact_id: null, artifact_role: "whimwren_resource", governance_class: "ordinary",
@@ -51,7 +51,7 @@ test("built daily consumer sends authority, writer and settlement inspection onl
       const parsed = new URL(url);
       if (parsed.searchParams.get("fields") === "id,shared,permissionIds")
         return Response.json({ id: parsed.pathname.split("/").at(-1), shared: false, permissionIds: ["owner"] });
-      if (parsed.pathname.endsWith("/root")) return Response.json(info("root", "Clued_资料中心", "container"));
+      if (parsed.pathname.endsWith("/root")) return Response.json(info("root", "Whimwren_资料中心", "container"));
       const q = parsed.searchParams.get("q") ?? "";
       if (q.includes("'root' in parents")) return Response.json({ files: [info("track", "track", "root")] });
       if (q.includes("'track' in parents")) return Response.json({ files: [info("topic", "topic", "track")] });

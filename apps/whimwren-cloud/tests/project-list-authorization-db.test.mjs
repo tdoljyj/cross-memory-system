@@ -18,7 +18,7 @@ const future=()=>new Date(Date.now()+3600000).toISOString();
 const scope=(id,actions=['read'])=>({resource_kind:'scope',resource_id:id,environment:'canonical',actions});
 
 test('project list uses current explicit Canonical project consent in real PostgreSQL',{timeout:180000},async(t)=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clued-project-list-'));
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-project-list-'));
  const server=newCluster({databaseDir:dir,user:'postgres',password:hash(),persistent:false,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(m){process.stderr.write(m+'\n');}});
  const clients=[];let admin;
  try {
@@ -117,7 +117,7 @@ test('project list uses current explicit Canonical project consent in real Postg
   });
  } finally {
   for(const db of clients.reverse())await db.end().catch(()=>{});await stopCluster(server);
-  const target=path.resolve(dir);if(path.dirname(target)!==path.resolve(os.tmpdir())||!path.basename(target).startsWith('clued-project-list-'))throw Error('Unsafe test cleanup');
+  const target=path.resolve(dir);if(path.dirname(target)!==path.resolve(os.tmpdir())||!path.basename(target).startsWith('whimwren-project-list-'))throw Error('Unsafe test cleanup');
   await removeTestDirectory(target);
  }
 });

@@ -1,6 +1,6 @@
 // The real database checks of the required migration-verify (PLAN-g4-red-merged-20261125 §2.2, Task 4432ee9b): the three
 // checks only clued-g4-database.yml ran, on one isolated Supabase database, as the last command of production-schema
-// (ci-required-selection.mjs). It runs from apps/clued-cloud:
+// (ci-required-selection.mjs). It runs from apps/whimwren-cloud:
 //
 //   node ../../scripts/ci/whimwren-real-database.mjs [--observe] <backup test files...>
 //
@@ -42,7 +42,7 @@ const FAILURE = 'real_database:';
 export const CHECKS = Object.freeze(['lint', 'pgtap', 'backup']);
 // The commands of clued-g4-database.yml, word for word, but the start: the database alone.
 export const START = 'supabase db start';
-export const LINT = 'supabase db lint --local --schema public,clued_private --level error --fail-on error';
+export const LINT = 'supabase db lint --local --schema public,whimwren_private --level error --fail-on error';
 export const PGTAP = 'supabase test db supabase/tests/m1_runtime_contracts.test.sql supabase/tests/m1_legacy_mapping.test.sql --local';
 // The PostgreSQL 17 image of clued-g4-database.yml's backup step: one digest, from Docker Hub or its ECR mirror.
 const DIGEST = 'sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929';
@@ -97,7 +97,7 @@ export const defaultRuntime = () => ({
   },
   openLock: (file) => openSync(file, 'a', 0o600),
   closeLock: (fd) => closeSync(fd),
-  tempDir: () => mkdtempSync(path.join(os.tmpdir(), 'clued-real-database-')),
+  tempDir: () => mkdtempSync(path.join(os.tmpdir(), 'whimwren-real-database-')),
   runId: () => randomInt(1, 2 ** 31),
   log: (line) => console.log(line),
   now: () => performance.now(),
@@ -148,7 +148,7 @@ export async function realDatabase({ argv = process.argv.slice(2), env = process
     const id = runtime.runId();
     work = runtime.tempDir();
     child = { ...env, GITHUB_RUN_ID: String(id), GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: head.stdout.trim(),
-      GITHUB_REPOSITORY: 'clued/real-database', RUNNER_TEMP: work, GITHUB_ENV: path.join(work, 'github-env'),
+      GITHUB_REPOSITORY: 'whimwren/real-database', RUNNER_TEMP: work, GITHUB_ENV: path.join(work, 'github-env'),
       WHIMWREN_G4_FRESH_PROJECT: `whimwren-g4-${id}-1`, DOCKER_HOST: SOCKET, DOCKER_CONTEXT: 'default', WHIMWREN_G4_START_LOCK_FD: '9' };
     const options = { cwd, env: child };
     const exec = (argv, extra = {}, more = {}) => runtime.run(argv, { cwd, env: { ...child, ...extra }, ...more }).status;

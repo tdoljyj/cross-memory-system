@@ -27,7 +27,7 @@ const claims = (sub) => ({ sub, role: 'authenticated', session_id: 'all-contexts
 
 
 test('all-contexts sources, exact permission inheritance and real transaction barriers', { timeout: 420000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-all-contexts-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-all-contexts-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: proof(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {},
     onError(message) { process.stderr.write(`${message}\n`); } });
@@ -1409,7 +1409,7 @@ test('all-contexts sources, exact permission inheritance and real transaction ba
       const insert = `insert into whimwren_private.development_spaces_v14(owner_id,project_id,name,environment)
         values($1,$2,'Unguarded','test')`;
       await assert.rejects(() => admin.query(insert, [owner, project]), /writer|guard|barrier/);
-      await admin.query("select set_config('clued.authorization_writer_guard',$1,false)", [owner]);
+      await admin.query("select set_config('whimwren.authorization_writer_guard',$1,false)", [owner]);
       await assert.rejects(() => admin.query(insert, [owner, project]), /writer|guard|barrier/);
       await human.query('begin isolation level repeatable read');
       try { await assert.rejects(() => createContext(project, 'Old snapshot', 'test'), /read_committed|isolation/); }
@@ -1426,7 +1426,7 @@ test('all-contexts sources, exact permission inheritance and real transaction ba
     for (const db of clients.reverse()) await db.end().catch(() => {});
     const target = path.resolve(directory);
     assert.equal(path.dirname(target), path.resolve(os.tmpdir()));
-    assert.ok(path.basename(target).startsWith('clued-all-contexts-'));
+    assert.ok(path.basename(target).startsWith('whimwren-all-contexts-'));
     await stopCluster(server);
     await removeTestDirectory(target);
   }

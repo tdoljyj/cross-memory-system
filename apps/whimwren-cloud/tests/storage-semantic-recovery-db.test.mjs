@@ -18,7 +18,7 @@ import { createGoogleDriveSemanticAttempt } from "../../../kernel/host/resource-
 const cloud = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 test("semantic recovery: actual migration, independent predicates and private boundary", { timeout: 240000 }, async t => {
- const temporaryRoot = await fs.realpath(process.env.KOOYUMI_TEST_TEMP_ROOT ?? os.tmpdir()), dir = await fs.mkdtemp(path.join(temporaryRoot, "kooyumi-semantic-db-"));
+ const temporaryRoot = await fs.realpath(process.env.WHIMWREN_TEST_TEMP_ROOT ?? os.tmpdir()), dir = await fs.mkdtemp(path.join(temporaryRoot, "whimwren-semantic-db-"));
  const server = newCluster({ databaseDir: dir, user: "postgres", password: crypto.randomUUID(),
    persistent: true, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS, "-c", "listen_addresses=127.0.0.1"], onLog() {}, onError() {} });
  let db, started = false;
@@ -517,7 +517,7 @@ test("semantic recovery: actual migration, independent predicates and private bo
   }
   if (started) await stopCluster(server);
   const resolved = await fs.realpath(dir).catch(() => null);
-  if (resolved && path.dirname(resolved) === temporaryRoot && path.basename(resolved).startsWith("kooyumi-semantic-db-"))
+  if (resolved && path.dirname(resolved) === temporaryRoot && path.basename(resolved).startsWith("whimwren-semantic-db-"))
    await removeTestDirectory(resolved);
  }
 });

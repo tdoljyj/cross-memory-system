@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
 
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-demand-refresh-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-demand-refresh-"));
 async function load(name) {
   const outfile = path.join(directory, name + ".mjs");
   await build({ entryPoints: [fileURLToPath(new URL("../worker/" + name + ".ts", import.meta.url))], outfile,

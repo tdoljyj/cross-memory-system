@@ -7,14 +7,14 @@ import test from "node:test";
 import { createGoogleDriveNativeCreateEffect } from "../../../kernel/host/resource-center-google-drive-create-effect.mjs";
 import { createResourceCenterProviderAttemptStore } from "../../../kernel/host/resource-center-recovery-store.mjs";
 
-const profile = { profile_id: "native-test", profile_version: "test/1", managed_root: "G:/test/Clued_资料中心" };
+const profile = { profile_id: "native-test", profile_version: "test/1", managed_root: "G:/test/Whimwren_资料中心" };
 const provider = { root_folder_id: "root", root_parent_id: "container", root_folder_version: "1",
   destination_parent_id: "track", destination_parent_version: "1", destination_file_id: null, destination_file_version: null };
 const intent = "10000000-0000-4000-8000-000000000001";
 function fixture(overrides = {}, name = "test.txt") {
   const events = [];
   const mutation = { operation: "create", destination_path: profile.managed_root + "/20_P_产品与体验/" + name,
-    target_kind: "file", content: "合成\n", artifact_role: "clued_resource" };
+    target_kind: "file", content: "合成\n", artifact_role: "whimwren_resource" };
   const binding = { profile_id: profile.profile_id, operation: "create", destination_path: mutation.destination_path,
     request_sha256: createHash("sha256").update(JSON.stringify(mutation)).digest("hex") };
   let consumed = false;
@@ -122,10 +122,10 @@ test("non-create operations with matching request hashes never consume a start o
       });
       const source = f.request.mutation.destination_path;
       f.request.mutation = operation === "delete"
-        ? { operation, source_path: source, target_kind: "file", artifact_role: "clued_resource" }
+        ? { operation, source_path: source, target_kind: "file", artifact_role: "whimwren_resource" }
         : ["move", "rename"].includes(operation)
           ? { operation, source_path: source, destination_path: source + ".moved",
-            target_kind: "file", artifact_role: "clued_resource" }
+            target_kind: "file", artifact_role: "whimwren_resource" }
           : { ...f.request.mutation, operation };
       // A stale create hash would test substitution, not the operation gate.
       f.request.admission.binding = { ...f.binding, operation,
@@ -175,7 +175,7 @@ test("wrong scope, malformed ID and substituted response fail closed", async () 
   await assert.rejects(replaced.effect(replaced.request), /RESPONSE_MISMATCH/);
 });
 test("provider-attempt journal is durable, exact, single-append and recovery-only", async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-native-attempt-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-native-attempt-"));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const journalPath = path.join(directory, "attempts.jsonl");
   await fs.writeFile(journalPath, "", { flag: "wx" });

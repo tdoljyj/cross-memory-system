@@ -9,7 +9,7 @@ const compiled = ts.transpileModule(readFileSync(new URL("../app/storage/google/
 function fixture(query, authenticated = true, delayed = false) {
   const effects = [], messages = [], requests = [], calls = [];
   let authCallback, owner = authenticated ? "owner-a" : null, respond;
-  const browser = { location: { href: "https://clued.invalid/storage/google/callback?" + query }, history: {
+  const browser = { location: { href: "https://whimwren.invalid/storage/google/callback?" + query }, history: {
     replaceState(_state, _unused, value) { calls.push("clear"); browser.location.href = new URL(value, browser.location.href).href; },
   } };
   const exports = {};

@@ -68,7 +68,7 @@ def verify_supplement(root, scope_sha256):
     if root is None:
         return {}, [], None
     index = load(root/'SourceIndex.json')
-    if index['schema'] != 'clued.naming-supplement-index/v1' or index['scope_sha256'] != scope_sha256:
+    if index['schema'] != 'whimwren.naming-supplement-index/v1' or index['scope_sha256'] != scope_sha256:
         raise ValueError('Supplement scope binding mismatch')
     expected = {row['path'] for row in index['files']}
     actual = {p.relative_to(root).as_posix() for p in root.rglob('*')
@@ -83,9 +83,9 @@ def verify_supplement(root, scope_sha256):
         sites = load(sites_path)
         resource = sites['covered_resource']
         project_id = 'appgprj_6a8a7bff59548191b5250e5c28b8c80c'
-        if (sites['schema'] != 'clued.historical-sites-retirement-evidence/v1'
+        if (sites['schema'] != 'whimwren.historical-sites-retirement-evidence/v1'
                 or resource['project_id'] != project_id
-                or resource['hostname'] != 'clued-cloud.tdoljyj.chatgpt.site'
+                or resource['hostname'] != 'whimwren-cloud.tdoljyj.chatgpt.site'
                 or sites['status'] != 'REMOVED'
                 or sites['historical_deletion']['user_authorization_recorded'] is not True
                 or sites['historical_deletion']['permanent_deletion_confirmation_recorded'] is not True
@@ -103,7 +103,7 @@ def verify_supplement(root, scope_sha256):
             if response['error_code'] != 'NOT_FOUND' or response['error_data']['code'] != 404:
                 raise ValueError('Sites exact-object absence not corroborated')
         log = (root/'sites/evidence/sites-retirement-log-section.md').read_text(encoding='utf-8-sig')
-        if '已永久删除 Clued' not in log or resource['hostname'] not in log:
+        if '已永久删除 Whimwren' not in log or resource['hostname'] not in log:
             raise ValueError('Sites historical deletion record missing')
         resolved['NSI-GAP-SITES'] = {'status':'REMOVED','subject':resource,
             'evidence':'sites/sources/site-retirement.json',
@@ -258,7 +258,7 @@ def consolidate(repo_manifest, findings, external_root, output, supplemental_roo
         observed_delegation = next((item for item in r['files'] if item['path'] == delegation_path), None)
         if (observed_delegation is None
                 or observed_delegation['content_sha256'] != supplement_index['delegation_sha256']
-                or supplement_index['delegation_record_id'] != 'CLUED_PHASE2_USER_DELEGATION_20260907'
+                or supplement_index['delegation_record_id'] != 'WHIMWREN_PHASE2_USER_DELEGATION_20260907'
                 or supplement_index['authority_effect'] != 'OBSERVATIONS_AND_SCOPED_INVENTORY_DISPOSITIONS_ONLY'):
             raise ValueError('Supplement does not bind the scanned task delegation')
         ancestry = subprocess.run(['git','-C',str(Path(__file__).resolve().parents[1]),
@@ -327,11 +327,11 @@ def consolidate(repo_manifest, findings, external_root, output, supplemental_roo
             for j,row in enumerate(page['result']):
                 add_cf(row.get('name') or row.get('pattern') or row.get('url') or row.get('id'), 'cloudflare_'+page['source'], file, f'/{i}/result/{j}', 'cloudflare:'+page['path'])
     for i,env in enumerate(data('cloudflare-pages-config.json')['result']['deployment_configs']):
-        add_cf(env['environment'],'pages_environment','cloudflare-pages-config.json',f'/result/deployment_configs/{i}', 'cloudflare:clued-prototype-pwa')
+        add_cf(env['environment'],'pages_environment','cloudflare-pages-config.json',f'/result/deployment_configs/{i}', 'cloudflare:whimwren-prototype-pwa')
         for key, names in env.items():
             if key.endswith('_names'):
                 for j,name in enumerate(names):
-                    add_cf(name,'pages_'+key,'cloudflare-pages-config.json',f'/result/deployment_configs/{i}/{key}/{j}', 'cloudflare:clued-prototype-pwa:'+env['environment'])
+                    add_cf(name,'pages_'+key,'cloudflare-pages-config.json',f'/result/deployment_configs/{i}/{key}/{j}', 'cloudflare:whimwren-prototype-pwa:'+env['environment'])
     records.extend(supplemental_records)
     ids=[r['record_id'] for r in records]
     if len(ids)!=len(set(ids)) or any(set(FIELDS)-r.keys() for r in records):
@@ -344,7 +344,7 @@ def consolidate(repo_manifest, findings, external_root, output, supplemental_roo
         {'id':'NSI-GAP-LIBRARY','surface':'CHATGPT_LIBRARY_METADATA','status':'UNAVAILABLE','owner_role':'operator_with_Library_access','next_action':'Restore readable Library metadata channel or supply existing metadata export; do not assume empty or N/A.'},
         {'id':'NSI-GAP-RESTORE','surface':'SUPABASE_IDENTIFIERS','status':'UNKNOWN','owner_role':'Supabase_account_owner','next_action':'Obtain schema metadata of inactive gfnfxbphsdtayoaxitly from retained evidence or separately authorize restoration; no restore performed.'},
         {'id':'NSI-GAP-AUTH','surface':'SUPABASE_IDENTIFIERS','status':'UNKNOWN','owner_role':'Supabase_configuration_reader','next_action':'Read current auth redirect configuration identifiers using an authorized management channel; source defaults do not prove live settings.'},
-        {'id':'NSI-GAP-SITES','surface':'CLOUDFLARE_AND_DEPLOYMENT_IDENTIFIERS','status':'UNKNOWN','owner_role':'historical_Sites_owner','next_action':'Resolve historical clued-cloud.tdoljyj.chatgpt.site identity/retirement; empty current owner/editor listings do not prove retirement.'},
+        {'id':'NSI-GAP-SITES','surface':'CLOUDFLARE_AND_DEPLOYMENT_IDENTIFIERS','status':'UNKNOWN','owner_role':'historical_Sites_owner','next_action':'Resolve historical whimwren-cloud.tdoljyj.chatgpt.site identity/retirement; empty current owner/editor listings do not prove retirement.'},
     ]
     gaps = [gap for gap in gaps if gap['id'] not in resolved_gaps]
     if typed is None:

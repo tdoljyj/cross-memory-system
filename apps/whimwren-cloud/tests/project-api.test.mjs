@@ -32,12 +32,12 @@ test("exposes the Project Lifecycle v2 mutation tool and hashes binding credenti
     return Response.json({ status: "committed", supplemental: { project: { id: projectId } } });
   };
   try {
-    const response = await worker.fetch(new Request("https://clued.test/mcp", {
+    const response = await worker.fetch(new Request("https://whimwren.test/mcp", {
       method: "POST",
       headers: { authorization: `Bearer whimwren_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
         name: "whimwren_project_mutate",
-        arguments: { operation: "create", project_schema_version: 2, base_version: null, idempotency_key: "project-0001", mutation: { name: "Clued", progress_status: "not_started", aliases: [] } },
+        arguments: { operation: "create", project_schema_version: 2, base_version: null, idempotency_key: "project-0001", mutation: { name: "Whimwren", progress_status: "not_started", aliases: [] } },
       } }),
     }), env, ctx);
     assert.equal(response.status, 200);
@@ -52,7 +52,7 @@ test("GET /v1/projects forwards account filters to the list RPC", async () => {
   });
   try {
     const response = await worker.fetch(new Request(
-      "https://clued.test/v1/projects?progress_status=active&limit=25&include_dismissed=true",
+      "https://whimwren.test/v1/projects?progress_status=active&limit=25&include_dismissed=true",
       { headers: { authorization: "Bearer account-jwt" } },
     ), env, ctx);
     assert.equal(response.status, 200);
@@ -67,7 +67,7 @@ test("GET /v1/projects rejects the retired certainty filter without widening the
   globalThis.fetch = async () => { calls += 1; throw new Error("unexpected network call"); };
   try {
     const response = await worker.fetch(new Request(
-      "https://clued.test/v1/projects?certainty_status=confirmed",
+      "https://whimwren.test/v1/projects?certainty_status=confirmed",
       { headers: { authorization: "Bearer account-jwt" } },
     ), env, ctx);
     assert.equal(response.status, 400);
@@ -78,10 +78,10 @@ test("GET /v1/projects rejects the retired certainty filter without widening the
 
 test("POST /v1/projects creates through the authenticated v2 atomic RPC", async () => {
   const worker = await loadWorker();
-  const input = { operation: "create", canonical_project_id: projectId, project_schema_version: 2, base_version: null, idempotency_key: "project-0002", mutation: { name: "Clued", progress_status: "active", aliases: [] } };
+  const input = { operation: "create", canonical_project_id: projectId, project_schema_version: 2, base_version: null, idempotency_key: "project-0002", mutation: { name: "Whimwren", progress_status: "active", aliases: [] } };
   const mock = mockAccountRpc("whimwren_user_project_mutate_v2", input, { status: "committed", supplemental: { project: { id: projectId } } });
   try {
-    const response = await worker.fetch(new Request("https://clued.test/v1/projects", {
+    const response = await worker.fetch(new Request("https://whimwren.test/v1/projects", {
       method: "POST", headers: { authorization: "Bearer account-jwt", "content-type": "application/json" }, body: JSON.stringify(input),
     }), env, ctx);
     assert.equal(response.status, 200);
@@ -94,7 +94,7 @@ test("PATCH /v1/projects/:id preserves path identity and optimistic version", as
   const expected = { operation: "update", project_schema_version: 2, base_version: 3, idempotency_key: "update-0001", mutation: { progress_status: "paused" }, canonical_project_id: projectId };
   const mock = mockAccountRpc("whimwren_user_project_mutate_v2", expected, { status: "committed", supplemental: { project: { id: projectId, version: 4 } } });
   try {
-    const response = await worker.fetch(new Request(`https://clued.test/v1/projects/${projectId}`, {
+    const response = await worker.fetch(new Request(`https://whimwren.test/v1/projects/${projectId}`, {
       method: "PATCH", headers: { authorization: "Bearer account-jwt", "content-type": "application/json" },
       body: JSON.stringify({ operation: "update", project_schema_version: 2, base_version: 3, idempotency_key: "update-0001", mutation: { progress_status: "paused" } }),
     }), env, ctx);
@@ -105,7 +105,7 @@ test("PATCH /v1/projects/:id preserves path identity and optimistic version", as
 
 test("there is no separate merge route; merge goes through PATCH", async () => {
   const worker = await loadWorker();
-  const response = await worker.fetch(new Request(`https://clued.test/v1/projects/${projectId}/merge`, {
+  const response = await worker.fetch(new Request(`https://whimwren.test/v1/projects/${projectId}/merge`, {
     method: "POST", headers: { authorization: "Bearer account-jwt", "content-type": "application/json" },
     body: JSON.stringify({ target_project_id: targetId, idempotency_key: "merge-00001" }),
   }), env, ctx);
@@ -125,7 +125,7 @@ test("MCP publishes delete and merge and forwards their parameters to the v2 RPC
     inputs.push(JSON.parse(init.body).p_input);
     return Response.json({ status: "committed" });
   };
-  const call = async (body) => (await (await worker.fetch(new Request("https://clued.test/mcp", {
+  const call = async (body) => (await (await worker.fetch(new Request("https://whimwren.test/mcp", {
     method: "POST",
     headers: { authorization: `Bearer whimwren_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...body }),
@@ -149,7 +149,7 @@ test("PATCH /v1/projects/:id forwards delete and merge unchanged", async () => {
     const mock = mockAccountRpc("whimwren_user_project_mutate_v2", command, { status: "committed" });
     try {
       const { canonical_project_id: _id, ...body } = command;
-      const response = await worker.fetch(new Request(`https://clued.test/v1/projects/${projectId}`, {
+      const response = await worker.fetch(new Request(`https://whimwren.test/v1/projects/${projectId}`, {
         method: "PATCH", headers: { authorization: "Bearer account-jwt", "content-type": "application/json" }, body: JSON.stringify(body),
       }), env, ctx);
       assert.equal(response.status, 200);
@@ -160,7 +160,7 @@ test("PATCH /v1/projects/:id forwards delete and merge unchanged", async () => {
 
 test("project APIs reject missing account authentication", async () => {
   const worker = await loadWorker();
-  const response = await worker.fetch(new Request("https://clued.test/v1/projects"), env, ctx);
+  const response = await worker.fetch(new Request("https://whimwren.test/v1/projects"), env, ctx);
   assert.equal(response.status, 401);
 });
 
@@ -182,8 +182,8 @@ test("traced project read preserves payload, filters, auth and CORS without forw
   });
   try {
     await captureReadTrace(async logs => {
-      const headers = { authorization: "Bearer account-jwt", origin: "https://clued.test" };
-      const url = "https://clued.test/v1/projects?query=private-query&limit=25";
+      const headers = { authorization: "Bearer account-jwt", origin: "https://whimwren.test" };
+      const url = "https://whimwren.test/v1/projects?query=private-query&limit=25";
       const baseline = await worker.fetch(new Request(url, { headers }), env, ctx);
       const response = await worker.fetch(new Request(url, { headers: { ...headers, [readTraceHeader]: readTraceId } }), env, ctx);
       assert.equal(response.status, baseline.status);
@@ -233,7 +233,7 @@ test("trace identifies auth and RPC failures without leaking error details or ch
       };
       await captureReadTrace(async logs => {
         const headers = { [readTraceHeader]: readTraceId, ...(scenario.token ? { authorization: `Bearer ${scenario.token}` } : {}) };
-        const response = await worker.fetch(new Request("https://clued.test/v1/projects", { headers }), env, ctx);
+        const response = await worker.fetch(new Request("https://whimwren.test/v1/projects", { headers }), env, ctx);
         assert.equal(response.status, scenario.status, scenario.name);
         assert.equal(response.headers.get(readTraceHeader), readTraceId, scenario.name);
         assert.deepEqual(logs.map(log => log.stage), scenario.stages, scenario.name);
@@ -252,7 +252,7 @@ test("invalid project trace headers do not echo or log, and writes stay untraced
   const worker = await loadWorker();
   await captureReadTrace(async logs => {
     for (const id of ["private-invalid-header", `${readTraceId}, ${readTraceId}`, "x".repeat(1000)]) {
-      const response = await worker.fetch(new Request("https://clued.test/v1/projects", { headers: { [readTraceHeader]: id } }), env, ctx);
+      const response = await worker.fetch(new Request("https://whimwren.test/v1/projects", { headers: { [readTraceHeader]: id } }), env, ctx);
       assert.equal(response.status, 401);
       assert.equal(response.headers.get(readTraceHeader), null);
     }
@@ -262,7 +262,7 @@ test("invalid project trace headers do not echo or log, and writes stay untraced
       ["OPTIONS", "/v1/projects", null, 204],
       ["GET", `/v1/projects/${projectId}`, null, 405],
     ]) {
-      const response = await worker.fetch(new Request(`https://clued.test${url}`, {
+      const response = await worker.fetch(new Request(`https://whimwren.test${url}`, {
         method, headers: { [readTraceHeader]: readTraceId, ...(body ? { "content-type": "application/json" } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
       }), env, ctx);
@@ -276,7 +276,7 @@ test("invalid project trace headers do not echo or log, and writes stay untraced
 test("trace captures pre-auth input rejection while preserving original validation", async () => {
   const worker = await loadWorker();
   await captureReadTrace(async logs => {
-    const response = await worker.fetch(new Request("https://clued.test/v1/projects?certainty_status=confirmed", {
+    const response = await worker.fetch(new Request("https://whimwren.test/v1/projects?certainty_status=confirmed", {
       headers: { [readTraceHeader]: readTraceId },
     }), env, ctx);
     assert.equal(response.status, 400);
@@ -293,12 +293,12 @@ test("project reads and denials retain their original result if trace logging fa
   const originalInfo = console.info;
   console.info = () => { throw new Error("private-logger-failure"); };
   try {
-    const ok = await worker.fetch(new Request("https://clued.test/v1/projects", {
+    const ok = await worker.fetch(new Request("https://whimwren.test/v1/projects", {
       headers: { authorization: "Bearer account-jwt", [readTraceHeader]: readTraceId },
     }), env, ctx);
     assert.equal(ok.status, 200);
     assert.deepEqual(await ok.json(), { status: "ok", projects: [] });
-    const denied = await worker.fetch(new Request("https://clued.test/v1/projects", { headers: { [readTraceHeader]: readTraceId } }), env, ctx);
+    const denied = await worker.fetch(new Request("https://whimwren.test/v1/projects", { headers: { [readTraceHeader]: readTraceId } }), env, ctx);
     assert.equal(denied.status, 401);
     assert.equal(denied.headers.get(readTraceHeader), readTraceId);
     assert.equal(mock.calls.length, 2);

@@ -12,7 +12,7 @@ import { CI_SIGNATURES, CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snaps
 
 // Permission simplification step 4 (migration 20261004210000_authorization_roles;
 // PermissionSimplification.v0.1 §3.1, Decision b32fc5b9, Task 0756c748):
-// "我的全部项目（含以后新建的）" is one project:* entry that Clued materializes as
+// "我的全部项目（含以后新建的）" is one project:* entry that Whimwren materializes as
 // an entry per project the Owner owns, now and for projects created later, and
 // connection.permission requests may name a role.
 
@@ -27,7 +27,7 @@ const session = (sub, sessionId = 'sess-main', extra = {}) =>
 
 test('authorization roles: project:* covers the Owner\'s projects, including later ones; roles in requests',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-authorization-roles-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-authorization-roles-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -94,7 +94,7 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
         values($1,'OAuth',$2,$3,$4,$5) returning id`, [owner, name, tokens[name], scopes, keys])).rows[0].id;
       await admin.query('begin');
       await admin.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
-        values($1,null,$2,$3,$4,'https://clued.example/mcp',now()+interval '30 days','headless')`, [id, owner, name + '-client', name]);
+        values($1,null,$2,$3,$4,'https://whimwren.example/mcp',now()+interval '30 days','headless')`, [id, owner, name + '-client', name]);
       for (const [resourceId, actions] of entries) {
         await admin.query(`insert into whimwren_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
           values($1,'scope',$2,'canonical',$3)`, [id, resourceId, actions]);

@@ -28,7 +28,7 @@ const fresh = (sub, session = 'sess-main') =>
 
 
 test('headless Binding issuance: Native two steps, least privilege, expiry, rotation', { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-headless-binding-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-headless-binding-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -326,12 +326,12 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     const oauthLike = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'OAuth','expired oauth',$2,array['context:read'],array['global']) returning id`, [userId, hex()])).rows[0].id;
     const issuer = hex();
-    await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,'https://clued.test/mcp','t')", [issuer]);
+    await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,'https://whimwren.test/mcp','t')", [issuer]);
     const requestId = (await admin.query(`insert into whimwren_private.authorization_requests_v12(owner_id,issuer_hash,request_digest,client_id,client_name,
-      redirect_uri,resource,requested_scopes,eligible,status) values($1,$2,$3,'c','c','https://x','https://clued.test/mcp',array['context:read'],'[]','approved')
+      redirect_uri,resource,requested_scopes,eligible,status) values($1,$2,$3,'c','c','https://x','https://whimwren.test/mcp',array['context:read'],'[]','approved')
       returning id`, [userId, issuer, hex()])).rows[0].id;
     await admin.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at)
-      values($1,$2,$3,'c','c','https://clued.test/mcp',now()-interval '1 day')`, [oauthLike, requestId, userId]);
+      values($1,$2,$3,'c','c','https://whimwren.test/mcp',now()-interval '1 day')`, [oauthLike, requestId, userId]);
     assert.equal((await admin.query('select whimwren_private.binding_expiry_sweep_v1() n')).rows[0].n, 0);
     assert.deepEqual((await admin.query('select revoked_at from public.whimwren_agent_bindings where id = any($1)',
       [[untouched, oauthLike]])).rows.map((r) => r.revoked_at), [null, null]);
@@ -381,7 +381,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
       const id = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'Headless',$2,$3,array['context:read'],array['global']) returning id`, [userId, `bulk ${i}`, hex()])).rows[0].id;
       await admin.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
-        values($1,null,$2,'clued-headless','bulk','clued:headless',now()+interval '1 day','headless')`, [id, userId]);
+        values($1,null,$2,'clued-headless','bulk','whimwren:headless',now()+interval '1 day','headless')`, [id, userId]);
     }
     assert.equal(await step1Error({ label: 'one too many', days: 7, selected: readGlobal }), 'headless_binding_limit_reached');
 

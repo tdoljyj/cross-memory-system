@@ -10,7 +10,7 @@ import { RESOURCE_CENTER_GOVERNED_TOOL_MANIFEST as tools } from "../../../kernel
 const profile = { registration_status: "registered", profile_id: "official", profile_version: "1", managed_root: "/resource", allowed_root_children: ["10_E"] };
 const job = () => ({ job_id: randomUUID(), tool: tools[0].name, arguments: { operation: "create", destination_path: "/resource/10_E/topic/new.md", target_kind: "file", content: "owner request" } });
 async function fixture(t, result = { status: "committed", canonical_receipt_id: randomUUID() }) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "clued-daily-test-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-daily-test-"));
   await fs.writeFile(path.join(dir, "jobs.jsonl"), "");
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   let effects = 0;

@@ -7,7 +7,7 @@ import { parseMechanicalPolicy, readMechanicalPolicy, markerOnlyDiff, markerPatt
 
 const policy = { schema: 1, repository: 'tdoljyj/cross-memory-system',
   context_keys: ['project:0597aa60-9b98-4da6-a4ab-63d7705b632f'],
-  mechanical_paths: ['config/whimwren-components.json', 'apps/clued-cloud/worker/generated/**'] };
+  mechanical_paths: ['config/whimwren-components.json', 'apps/whimwren-cloud/worker/generated/**'] };
 
 test('the repository list parses, in the format with marker_paths and the one before it', () => {
   const repo = readMechanicalPolicy(path.resolve(import.meta.dirname, '../..'));
@@ -57,7 +57,7 @@ test('a marker file may change only its declared version line and digests', () =
 });
 
 test('a CI proof covers a marker file only for a generated-line change at the exact base/head', async () => {
-  const p = { ...policy, mechanical_paths: ['apps/clued-cloud/worker/generated/**'], marker_paths: ['config/whimwren-components.json', 'scripts/a.py'] };
+  const p = { ...policy, mechanical_paths: ['apps/whimwren-cloud/worker/generated/**'], marker_paths: ['config/whimwren-components.json', 'scripts/a.py'] };
   const manifest = JSON.stringify({ schema: 1, components: [{ id: 'a', root: 'scripts', version: '1.0.0', files: ['a.py'],
     version_marker: { file: 'a.py', pattern: '__version__ = "{version}"' } }] });
   const baseSha = 'a'.repeat(40), headSha = 'b'.repeat(40);

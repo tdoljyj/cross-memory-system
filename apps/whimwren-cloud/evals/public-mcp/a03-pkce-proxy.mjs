@@ -19,7 +19,7 @@ export async function captureRedactedPkceAssertion(rawAuthorizationUrl, outputPa
 } = {}) {
   const redacted = validateAuthorizationRequest(rawAuthorizationUrl.trim());
   const assertion = {
-    contract: "clued-a03-pkce-redacted-v1",
+    contract: "whimwren-a03-pkce-redacted-v1",
     captured_at: now().toISOString(),
     ...redacted,
   };

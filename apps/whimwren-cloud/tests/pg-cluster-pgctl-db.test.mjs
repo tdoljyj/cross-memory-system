@@ -20,7 +20,7 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 test('win32: newCluster runs the postmaster through pg_ctl, holds no postgres.exe child, stops it cleanly',
   { skip: process.platform !== 'win32' && 'pg_ctl is the Windows start path only' }, async (t) => {
     const { pg_ctl: pgCtl } = await import('@embedded-postgres/windows-x64');
-    const root = mkdtempSync(path.join(os.tmpdir(), 'clued-pg-ctl-'));
+    const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-pg-ctl-'));
     const directory = path.join(root, 'db');
     const server = newCluster({ databaseDir: directory, user: 'postgres', password: randomBytes(16).toString('hex'), persistent: true,
       onLog() {}, onError() {} });
@@ -67,7 +67,7 @@ test('win32: newCluster initialises a data directory its user may not yet change
     const icacls = path.join(system32, 'icacls.exe');
     const sid = /"(S-1-[0-9-]+)"\s*$/.exec(execFileSync(path.join(system32, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8' }))?.[1];
     assert.ok(sid, 'whoami names the user SID');
-    const root = mkdtempSync(path.join(os.tmpdir(), 'clued-pg-ctl-'));
+    const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-pg-ctl-'));
     const directory = path.join(root, 'db');
     mkdirSync(directory);
     execFileSync(icacls, [directory, '/inheritance:r', '/grant:r', `*${sid}:(OI)(CI)RX`], { encoding: 'utf8' });
@@ -90,7 +90,7 @@ test('win32: newCluster initialises a data directory its user may not yet change
 // equivalent in encoding "WIN1252"`; a zh-CN machine falls back to UTF8 and never saw it. The fixture's clusters are UTF8 in the
 // C locale on every machine, and still UTF8 when initdb runs under the hosted runner's locale.
 async function startedClient(t, options = {}) {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-pg-encoding-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-pg-encoding-'));
   const server = newCluster({ databaseDir: path.join(root, 'db'), user: 'postgres', password: randomBytes(16).toString('hex'),
     persistent: true, onLog() {}, onError() {}, ...options });
   let client;
@@ -125,7 +125,7 @@ test('win32: under the hosted runner\'s system locale (English_United States.125
 // signals through pg_ctl kill) sees it exit, and the data directory is left without postmaster.pid.
 test('win32: the postmaster handle ends the postmaster on kill() and reports its exit',
   { skip: process.platform !== 'win32' && 'pg_ctl is the Windows start path only' }, async (t) => {
-    const root = mkdtempSync(path.join(os.tmpdir(), 'clued-pg-ctl-'));
+    const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-pg-ctl-'));
     const directory = path.join(root, 'db');
     const server = newCluster({ databaseDir: directory, user: 'postgres', password: randomBytes(16).toString('hex'), persistent: true,
       onLog() {}, onError() {} });

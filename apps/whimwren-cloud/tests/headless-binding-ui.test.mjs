@@ -46,7 +46,7 @@ function fixture({ confirmAnswer = true } = {}) {
     if (name.endsWith('/supabase-browser')) return { supabase };
     throw Error(name);
   }, Error, Date, Number, String, Math, Array, JSON, Object,
-  window: { location: { origin: 'https://clued.test' }, confirm: message => { dialogs.push(message); return confirmAnswer; } },
+  window: { location: { origin: 'https://whimwren.test' }, confirm: message => { dialogs.push(message); return confirmAnswer; } },
   navigator: { clipboard: { writeText: async value => { copied.push(value); } } },
   fetch(url) { fetches.push(url); return new Promise(() => {}); } });
   function render() { cursor = 0; root = exports.default({}); while (effects.length) effects.shift()(); return root; }

@@ -19,7 +19,7 @@ function captureLogs(action) {
 
 test("valid project-list trace echoes its anonymous ID without consuming the response", () => {
   captureLogs(logs => {
-    const request = new Request("https://kooyumi.test/v1/projects?query=private-query", {
+    const request = new Request("https://whimwren.test/v1/projects?query=private-query", {
       headers: { [header]: traceId, authorization: "Bearer private-token", "x-other": "private-header" },
     });
     // The current deployed compatibility flags do not enable incoming signal.
@@ -51,7 +51,7 @@ test("invalid, duplicated and absent IDs do not produce diagnostics", () => {
       "00000000-0000-0000-0000-000000000000", "11111111-1111-9111-8111-111111111111",
       "11111111-1111-4111-1111-111111111111"]) {
       const headers = value === null ? {} : { [header]: value };
-      assert.equal(createNativeReadTrace(new Request("https://kooyumi.test/v1/projects", { headers })), null);
+      assert.equal(createNativeReadTrace(new Request("https://whimwren.test/v1/projects", { headers })), null);
     }
     assert.deepEqual(logs, []);
   });
@@ -62,7 +62,7 @@ test("trace cannot attach to writes, other paths or preflight", () => {
     for (const [method, path] of [["POST", "/v1/projects"], ["PATCH", "/v1/projects"],
       ["OPTIONS", "/v1/projects"], ["GET", "/v1/projects/"], ["GET", `/v1/projects/${traceId}`],
       ["GET", "/v1/records"], ["GET", "/v1/continuity/bootstrap"]]) {
-      assert.equal(createNativeReadTrace(new Request(`https://kooyumi.test${path}`, {
+      assert.equal(createNativeReadTrace(new Request(`https://whimwren.test${path}`, {
         method, headers: { [header]: traceId },
       })), null);
     }
@@ -74,7 +74,7 @@ test("logging failure does not interrupt stages or response echo", () => {
   const original = console.info;
   console.info = () => { throw new Error("logger unavailable"); };
   try {
-    const trace = createNativeReadTrace(new Request("https://kooyumi.test/v1/projects", { headers: { [header]: traceId } }));
+    const trace = createNativeReadTrace(new Request("https://whimwren.test/v1/projects", { headers: { [header]: traceId } }));
     assert.ok(trace);
     assert.doesNotThrow(() => trace.stage("auth_started"));
     const response = new Response("original", { status: 401 });
@@ -88,8 +88,8 @@ test("logging failure does not interrupt stages or response echo", () => {
 test("request traces stay independent and invalid statuses are not logged", () => {
   captureLogs(logs => {
     const otherId = "22222222-2222-4222-8222-222222222222";
-    const one = createNativeReadTrace(new Request("https://kooyumi.test/v1/projects", { headers: { [header]: traceId } }));
-    const two = createNativeReadTrace(new Request("https://kooyumi.test/v1/projects", { headers: { [header]: otherId } }));
+    const one = createNativeReadTrace(new Request("https://whimwren.test/v1/projects", { headers: { [header]: traceId } }));
+    const two = createNativeReadTrace(new Request("https://whimwren.test/v1/projects", { headers: { [header]: otherId } }));
     one.stage("auth_started", NaN);
     two.stage("auth_started", 999);
     two.complete(new Response(null, { status: 204 }));

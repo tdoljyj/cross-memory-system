@@ -20,7 +20,7 @@ const scope=(id,actions)=>({resource_kind:'scope',resource_id:id,environment:'ca
 const ctx=(id,actions)=>({resource_kind:'context',resource_id:id,environment:'test',actions});
 
 test('Project invitations v1.3: real PostgreSQL qualification and actor boundaries',{timeout:180000},async(t)=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clued-auth-v13-'));
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-auth-v13-'));
  const server=newCluster({databaseDir:dir,user:'postgres',password:hash(),persistent:false,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(m){process.stderr.write(m+'\n');}});
  const clients=[];let admin,cid;const issuer=hash();
  try{
@@ -28,7 +28,7 @@ test('Project invitations v1.3: real PostgreSQL qualification and actor boundari
   await admin.query("create role anon nologin;create role authenticated nologin;create role service_role nologin bypassrls;create role authenticator nologin noinherit;create schema auth;create schema extensions;create extension pgcrypto with schema extensions;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;grant usage on schema auth,extensions to anon,authenticated,service_role;grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;");
   const names=(await fs.readdir(path.join(root,'supabase/migrations'))).filter(n=>n.endsWith('.sql')&&(n<'20260826000000'||n.startsWith('20260907123955_')||n.startsWith('20260907131834_')||n.startsWith('20260907172309_')||n.startsWith('2026090717303'))).sort();
   for(const name of names){if(name.startsWith('20260907173030_')){assert.equal((await admin.query("select to_regclass('whimwren_private.context_spaces_v11') old")).rows[0].old,null);}try{await admin.query(await fs.readFile(path.join(root,'supabase/migrations',name),'utf8'));}catch(e){e.message=name+': '+e.message;throw e;}}
-  assert.equal((await admin.query("select to_regclass('whimwren_private.context_spaces_v11') old,to_regprocedure('public.clued_context_call(text,jsonb)') rpc")).rows[0].old,null);
+  assert.equal((await admin.query("select to_regclass('whimwren_private.context_spaces_v11') old,to_regprocedure('public.whimwren_context_call(text,jsonb)') rpc")).rows[0].old,null);
   assert.equal((await admin.query("select count(*)::int n from pg_tables where schemaname='whimwren_private' and tablename like 'development_%_v14'")).rows[0].n,6);
   await admin.query("insert into auth.users values($1,'owner@example.invalid'),($2,'other@example.invalid')",[U,V]);
   await admin.query("insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Test project','test project',$3)",[P,U,'project:'+P]);
@@ -67,8 +67,8 @@ test('Project invitations v1.3: real PostgreSQL qualification and actor boundari
    const actor=(await admin.query('select actor_user_id from whimwren_private.development_operations_v14 where id=$1',[created.operation_id])).rows[0];assert.equal(actor.actor_user_id,U);
    await denied(rpc(owner,'whimwren_development_owner_v14',[{op:'record_put',context_id:cid,record_type:'note',body:{content:'Human JWT cannot replace business grant'},idempotency_key:key()}]));
    for(const op of ['link_upsert','accept','publish','publication_read'])await denied(rpc(owner,'whimwren_development_owner_v14',[{op,context_id:cid,idempotency_key:key()}]));
-   assert.equal((await admin.query("select to_regprocedure('public.clued_context_call(text,jsonb)') old_call,to_regprocedure('public.clued_context_owner(jsonb)') old_owner")).rows[0].old_call,null);
-   assert.equal((await admin.query("select to_regprocedure('public.clued_context_owner(jsonb)') old_owner")).rows[0].old_owner,null);
+   assert.equal((await admin.query("select to_regprocedure('public.whimwren_context_call(text,jsonb)') old_call,to_regprocedure('public.whimwren_context_owner(jsonb)') old_owner")).rows[0].old_call,null);
+   assert.equal((await admin.query("select to_regprocedure('public.whimwren_context_owner(jsonb)') old_owner")).rows[0].old_owner,null);
   });
 
   let invitation,membership;
@@ -333,7 +333,7 @@ test('Project invitations v1.3: real PostgreSQL qualification and actor boundari
   });
  }finally{
   for(const db of clients.reverse())await db.end().catch(()=>{});await stopCluster(server);
-  const target=path.resolve(dir);if(path.dirname(target)!==path.resolve(os.tmpdir())||!path.basename(target).startsWith('clued-auth-v13-'))throw Error('Unsafe test cleanup');
+  const target=path.resolve(dir);if(path.dirname(target)!==path.resolve(os.tmpdir())||!path.basename(target).startsWith('whimwren-auth-v13-'))throw Error('Unsafe test cleanup');
   await removeTestDirectory(target);
  }
 });

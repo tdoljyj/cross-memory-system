@@ -420,7 +420,7 @@ test('unified scheduling 2A (T2A-2): lease-next, sweep, phase moves, liveness, p
         landing_window_seconds: 300, external_facts_digest: digest('facts') });
       const prepare = check => one('select whimwren_private.ci_publish_prepare_v1($1,$2,$3,$4,1,$5::jsonb) v', [user, project, nB, id, JSON.stringify(data(check))]);
       await assert.rejects(() => prepare('kooyumi-work-admission'), /CI_REQUEST_DIGEST_MISMATCH/);
-      await assert.rejects(() => prepare('kooyumi-other'), /CI_PUBLICATION_INPUT_INVALID/);
+      await assert.rejects(() => prepare('whimwren-other'), /CI_PUBLICATION_INPUT_INVALID/);
       await clearQueue();
       // A real reservation by the publisher on duty (phase 2), then the phase-4 rule.
       await f.live(nodeA);

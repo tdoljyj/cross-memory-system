@@ -52,7 +52,7 @@ async function shardRun(suites, shard, env, options = {}) {
 }
 
 test('--shard: heavy files in different commands stay below the modeled shard limit', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-binpack-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-binpack-'));
   t.after(() => removeTestDirectory(temp));
   const id = 'retrigger-counter';
   const original = SUITE_COMMANDS[id];
@@ -80,7 +80,7 @@ test('--shard: heavy files in different commands stay below the modeled shard li
 });
 
 test('--shard: both clued-cloud shards build before their tests', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-cloud-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-cloud-'));
   t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   for (const index of [1, 2]) {
@@ -93,14 +93,14 @@ test('--shard: both clued-cloud shards build before their tests', async (t) => {
 });
 
 // Task 73ec65dd: 构建命令在检出目录里留下未忽略的文件时，这一条要自己红，别把脏树交给 pre-deploy 门（生产上一次
-// apps/clued-cloud/.vinext/ 就这么过了构建、卡在门里）。构建前后各看一次工作树，只把新冒出来的路径判红。
+// apps/whimwren-cloud/.vinext/ 就这么过了构建、卡在门里）。构建前后各看一次工作树，只把新冒出来的路径判红。
 test('构建新留下未忽略路径即判构建失败并列出路径，构建前已有的改动不算', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-build-residue-'));
   t.after(() => removeTestDirectory(temp));
   const id = 'retrigger-counter';
   const original = SUITE_COMMANDS[id];
   t.after(() => { SUITE_COMMANDS[id] = original; });
-  SUITE_COMMANDS[id] = [{ cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'] }];
+  SUITE_COMMANDS[id] = [{ cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'build'] }];
   const runBuild = (snapshots) => {
     const lines = [];
     const queue = [...snapshots];
@@ -124,12 +124,12 @@ test('构建新留下未忽略路径即判构建失败并列出路径，构建�
 // 审查（任务 73ec65dd 返修）：git status 读失败时不能折叠成“空”，否则构建后读不到就静默放过、构建前读不到就把
 // 构建前已有的改动当成新残留误红。两种情况都只记一行“读不到工作树，这一次不判构建残留”，不判红、也不报残留。
 test('构建前或构建后读不到工作树时，这一次不判构建残留', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-unreadable-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-build-residue-unreadable-'));
   t.after(() => removeTestDirectory(temp));
   const id = 'retrigger-counter';
   const original = SUITE_COMMANDS[id];
   t.after(() => { SUITE_COMMANDS[id] = original; });
-  SUITE_COMMANDS[id] = [{ cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'] }];
+  SUITE_COMMANDS[id] = [{ cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'build'] }];
   const runBuild = (snapshots) => {
     const lines = [];
     const queue = [...snapshots];
@@ -156,12 +156,12 @@ test('构建前或构建后读不到工作树时，这一次不判构建残留',
 // 审查（任务 73ec65dd 返修）：残留判定不能抢在构建自己的失败前面。构建非零退出时保留它原本的失败输出与退出码，
 // 半成品路径不另报残留那一句（构建都已经失败了，归因必须是构建）。
 test('构建非零退出时日志带原退出码，不报残留', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-failed-build-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-build-residue-failed-build-'));
   t.after(() => removeTestDirectory(temp));
   const id = 'retrigger-counter';
   const original = SUITE_COMMANDS[id];
   t.after(() => { SUITE_COMMANDS[id] = original; });
-  SUITE_COMMANDS[id] = [{ cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'] }];
+  SUITE_COMMANDS[id] = [{ cwd: 'apps/whimwren-cloud', argv: ['npm', 'run', 'build'] }];
   const lines = [];
   const queue = [['M src/already-dirty.ts'], ['M src/already-dirty.ts', '?? .vinext/']];
   const status = executeSuite(id, { root: ROOT, env: { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp },
@@ -199,7 +199,7 @@ async function assertShardsRunPlanOnce(suites, totals, env, options = {}) {
 }
 
 test('--shard i/n: the shards together run every unit of the plan once, in its order; 1/1 is the plan as it runs today', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-'));
   t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   const all = Object.keys(SUITE_COMMANDS);
@@ -212,7 +212,7 @@ test('--shard i/n: the shards together run every unit of the plan once, in its o
 const hostedPlans = [['migration-verify', 'linux', 4], ['ci-suites', 'linux', 4], ['ci-suites', 'win32', 7], ['clued-cloud-tests', 'linux', 2]];
 
 test('--shard: the hosted plans at their matrix counts run every partitioned unit once', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-'));
   t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   for (const [check, platform, total] of hostedPlans) {
@@ -224,12 +224,12 @@ test('--shard: the hosted plans at their matrix counts run every partitioned uni
 });
 
 test('--shard: a listing command runs its shard\'s files with its own switches; its known failures are those files\'', (t) => {
-  const command = { cwd: 'apps/clued-cloud', known: 'clued-cloud', argv: [] };
+  const command = { cwd: 'apps/whimwren-cloud', known: 'clued-cloud', argv: [] };
   const argv = ['node', 'scripts/run-tests.mjs', '--test', '--test-concurrency=2', 'tests/a.test.mjs', 'tests/b.test.mjs', 'tests/c.test.mjs'];
   const only = (file) => ['node', 'scripts/run-tests.mjs', '--test', '--test-concurrency=2', file];
-  const listed = new Set(['apps/clued-cloud/tests/a.test.mjs', 'apps/clued-cloud/tests/b.test.mjs', 'apps/clued-cloud/tests/c.test.mjs']);
+  const listed = new Set(['apps/whimwren-cloud/tests/a.test.mjs', 'apps/whimwren-cloud/tests/b.test.mjs', 'apps/whimwren-cloud/tests/c.test.mjs']);
   assert.deepEqual(selection.shardPart(packedCommand(command, argv, 2), 2),
-    { argv: only('tests/b.test.mjs'), units: 3, files: new Set(['apps/clued-cloud/tests/b.test.mjs']), listed });
+    { argv: only('tests/b.test.mjs'), units: 3, files: new Set(['apps/whimwren-cloud/tests/b.test.mjs']), listed });
   const step = packedCommand(command, argv, 4);
   assert.deepEqual(selection.shardPart(step, 4), { argv: null, units: 3, files: null });
   // Not a list of test files: the command is one unit.
@@ -245,7 +245,7 @@ test('--shard: a listing command runs its shard\'s files with its own switches; 
     { file: second, path: ['b'], fingerprint: 'b'.repeat(16), reason: 'r' }] };
   // Its own table, not the repository's: the first file the heaviest and the second the next, so by the packing rule (heaviest first
   // into the lightest shard) they are in different shards whatever seconds the real table has.
-  const tableDir = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
+  const tableDir = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-seconds-'));
   t.after(() => removeTestDirectory(tableDir));
   const shardSecondsFile = path.join(tableDir, 'ci-shard-seconds.json');
   writeFileSync(shardSecondsFile, JSON.stringify({ [first]: 1000, [second]: 999 }));
@@ -322,7 +322,7 @@ async function shardRunById(suites, shard, env, { fail = () => false, summary = 
 const unitsOf = (calls) => shardUnits(calls.map(({ cwd, argv }) => ({ cwd, argv })));
 
 test('--shard: shards that select differently (one runs every suite) still run each unit of the real selection once', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-'));
   t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   for (const [check, platform, total] of hostedPlans.filter(([name]) => name !== 'migration-verify')) {
@@ -361,7 +361,7 @@ test('--shard: a python -m unittest command with an operand that is not a file r
 });
 
 test('--shard: the summary tells a suite this shard ran no unit of from one it ran and passed', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-'));
   t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   const texts = [];
@@ -431,7 +431,7 @@ test('--shard: the changed files are those of the event\'s head; any doubt runs 
 
 // L5: a shard that stops early, and a command the pull request adds.
 test('--shard: a shard that stops at a failure stops only that suite there; every other assignment is unchanged', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-'));
   t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   const suites = ['components', 'retrigger-counter', 'selection'];
@@ -609,7 +609,7 @@ test('ci-shard-seconds.json is the writer\'s output: repository path -> whole se
 });
 
 test('--shard by seconds: a missing or broken table is an empty one, with a notice; the shard still runs', (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-seconds-'));
   t.after(() => removeTestDirectory(temp));
   const write = (name, text) => { const file = path.join(temp, name); writeFileSync(file, text); return file; };
   const bad = [path.join(temp, 'missing.json'), write('corrupt.json', '{"a":'), write('array.json', '[1]'), write('null.json', 'null'),
@@ -635,7 +635,7 @@ test('--shard by seconds: a missing or broken table is an empty one, with a noti
 });
 
 test('--shard by seconds: a listing command says how much of the table it hit and logs each of its files\' seconds', (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-seconds-'));
   t.after(() => removeTestDirectory(temp));
   const files = SUITE_COMMANDS['admission-self-tests'][0].argv.slice(2);
   const table = path.join(temp, 'table.json');
@@ -662,7 +662,7 @@ test('--shard by seconds: a listing command says how much of the table it hit an
 });
 
 test('--write-shard-seconds: the median of each file\'s samples in the shard logs, at least 1 second, keys sorted', (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-seconds-'));
   t.after(() => removeTestDirectory(temp));
   const one = path.join(temp, 'shard-1.log');
   const two = path.join(temp, 'shard-2.log');
@@ -727,7 +727,7 @@ test('the reporter uses the file wall clock ahead of the sum of its tests', asyn
 });
 
 test('--write-shard-seconds takes the median of three whole-command samples', (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-whole-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-whole-'));
   t.after(() => removeTestDirectory(temp));
   // The key spells the interpreter python on every host; the step below declares python3 (the Linux spelling).
   const key = 'runner-budget-policy (.) python scripts/ci/validate_runner_budget_policy.py';
@@ -881,7 +881,7 @@ test('--run --shard packs by WHIMWREN_SHARD_SECONDS_JSON, the table the plan pac
   // The fixture's selector is the entry itself (no candidate pass); its suite is the six files.
   change('retrigger-counter', [{ cwd: '.', argv: ['node', '--test', ...files] }]);
   const table = Object.fromEntries(files.map((file, at) => [file, [100, 90, 10, 10, 10, 10][at]]));
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-env-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-env-'));
   t.after(() => removeTestDirectory(temp));
   const tableFile = path.join(temp, 'ci-shard-seconds.json');
   writeFileSync(tableFile, JSON.stringify(table));
@@ -960,7 +960,7 @@ test('shardSecondsFileFromEnv：WHIMWREN_SHARD_SECONDS_JSON 为空时也打印�
 // shards of the real ci-suites on win32 (hosted, so the solo shard applies) run the full plan's units once each, and the file
 // the solo rule gives a shard of its own (prereq cache) shares it with no other unit.
 test('--shard-plan 的候选路径（只给 shard.check）：8 片合起来是整份计划各一次，prereq-cache 独占一片（win32，托管）', (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-check-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-check-'));
   t.after(() => removeTestDirectory(temp));
   const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, RUNNER_ENVIRONMENT: 'github-hosted' };
   const suites = selectSuites('ci-suites', null, 'win32').suites;
@@ -994,7 +994,7 @@ test('--run --shard 不带 --shard-plan：每片负载与 suiteShardSeconds 一�
   for (const file of files) writeFileSync(path.join(root, file), `console.log('ran ${path.posix.basename(file)}');\n`);
   change('retrigger-counter', [{ cwd: '.', argv: ['node', '--test', ...files] }]);
   const table = Object.fromEntries(files.map((file, at) => [file, [100, 90, 40, 30, 20, 10][at]]));
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-plain-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-plain-'));
   t.after(() => removeTestDirectory(temp));
   const tableFile = path.join(temp, 'ci-shard-seconds.json');
   writeFileSync(tableFile, JSON.stringify(table));
@@ -1014,7 +1014,7 @@ test('--run --shard 不带 --shard-plan：每片负载与 suiteShardSeconds 一�
 
 // Plan §6 item 9: --shard-plan is taken only as --run <suite> --shard i/n --shard-plan <check>; otherwise it exits 2, never ignored.
 test('--shard-plan：缺值、以旗标作值、重复、写成 --shard-plan=、不与 --run 加 --shard 同用，都退出 2', (t) => {
-  const empty = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-plan-'));
+  const empty = mkdtempSync(path.join(os.tmpdir(), 'whimwren-shard-plan-'));
   t.after(() => removeTestDirectory(empty));
   const cli = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), ...args],
     { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40), GITHUB_EVENT_NAME: '', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' } });

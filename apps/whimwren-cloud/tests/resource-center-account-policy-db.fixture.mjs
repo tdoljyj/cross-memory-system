@@ -28,7 +28,7 @@ export async function testAccountPolicy(t, admin, server, user, decision) {
     assert.equal(result.status,"committed",JSON.stringify(result)); return result;
   };
   const createRoot = async suffix => {
-    const root = `/account-policy-${suffix}/Clued_资料中心`, rootId = `policy-root-${suffix}`;
+    const root = `/account-policy-${suffix}/Whimwren_资料中心`, rootId = `policy-root-${suffix}`;
     const registered = await register({action:"profile_register",project_id:project,profile_version:`account-policy/${suffix}`,
       managed_root:root,root_folder_id:rootId,root_parent_id:"policy-parent",root_folder_version:"1"});
     const profile = registered.target_refs.find(ref=>ref.role==="primary").id;

@@ -82,7 +82,7 @@ class TrustedLauncherTests(unittest.TestCase):
                 "sha256":sha(self.input_raw)},
         })
         write(self.root / self.freeze_rel, self.freeze_raw)
-        self.trust_dir = self.root / ".git/clued-phase2"
+        self.trust_dir = self.root / ".git/whimwren-phase2"
         self.entry = self.trust_dir / "trusted_launcher.py"
         write(self.entry, self.launcher_raw)
         write(self.trust_dir / "publication.py", FIXTURE_CORE)
@@ -114,7 +114,7 @@ class TrustedLauncherTests(unittest.TestCase):
         raw = canonical(bootstrap)
         write(self.trust_dir / "Bootstrap.json", raw)
         write(self.trust_dir / "trust-config.json", canonical({
-            "contract":"clued.phase2.local-trust-config/v1", "pins":self.pins, "bootstrap_sha256":sha(raw)}))
+            "contract":"whimwren.phase2.local-trust-config/v1", "pins":self.pins, "bootstrap_sha256":sha(raw)}))
 
     def run_launcher(self, arguments=(), isolated=True, env=None, entry=None, cwd=None):
         command = [str(self.python)]

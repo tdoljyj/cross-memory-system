@@ -11,7 +11,7 @@ import "../confirm/owner.css";
 // Binding is the GitHub CI admission Binding. Once marked, only that Binding
 // binds claims to pull requests and meters CI (ci-admission). Each change is
 // the Native two-step confirmation: the page issues a single-use token over
-// the view Clued renders, and "确认" commits exactly that view. All RPCs run as
+// the view Whimwren renders, and "确认" commits exactly that view. All RPCs run as
 // this signed-in account session; Bindings and delegated OAuth are refused.
 // A role stays locked while any Binding holds it, even a revoked or expired
 // one (re-review 2, finding A), so such a Binding is listed as 已失效 with
@@ -134,7 +134,7 @@ export default function BindingRolesPage() {
     } finally { if (epoch.current === generation) setWorking(false); }
   }
 
-  // Step 1: Clued renders what will change and issues a token for exactly that.
+  // Step 1: Whimwren renders what will change and issues a token for exactly that.
   async function issue(kind: Pending["kind"], rpcName: string, input: Json) {
     if (!current.current || working) return;
     const generation = epoch.current;

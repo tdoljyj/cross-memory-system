@@ -27,7 +27,7 @@ const fresh = (sub, session = 'sess-main') =>
   ({ sub, role: 'authenticated', session_id: session, aal: 'aal1', amr: [{ method: 'password', timestamp: nowEpoch() }] });
 
 const ephemeralCluster = async () => newCluster({
-  databaseDir: await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-owner-grants-')),
+  databaseDir: await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-owner-grants-')),
   user: 'postgres', password: hash(),
   persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
   onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },

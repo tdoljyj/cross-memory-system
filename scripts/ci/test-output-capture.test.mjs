@@ -19,7 +19,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 // 且它要 stdout 与 stderr 分开返回，captureOutput 只给合并文本，故不改用工具，在此登记理由。
 // Whimwren 改名 B5-T1 过渡：登记的应用文件按检出里实际的目录认（apps/whimwren-cloud 在则用它）。
 const EXCEPTIONS = Object.fromEntries(Object.entries({
-  'apps/clued-cloud/tests/migration-ledger.test.mjs': 'quiet() swallows strings only, passes Buffers through, and needs out and err separately',
+  'apps/whimwren-cloud/tests/migration-ledger.test.mjs': 'quiet() swallows strings only, passes Buffers through, and needs out and err separately',
 }).map(([file, why]) => [cloudPathIn(ROOT, file), why]));
 
 // 赋值（不是 == 比较）：process.stdout.write = 或 process.stderr.write =。

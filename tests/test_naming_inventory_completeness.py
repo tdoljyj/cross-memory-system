@@ -77,19 +77,19 @@ class CompletenessTests(unittest.TestCase):
         self.assertEqual(result['skipped_text_files'], [])
 
     def test_text_disguised_as_png_still_scanned_under_machine_path(self):
-        result = self.scan_single_fixture(b'CLUED_PNG_FIXTURE\n')
+        result = self.scan_single_fixture(b'WHIMWREN_PNG_FIXTURE\n')
         record = result['files'][0]
         self.assertEqual(record['text_scan_status'], 'scanned')
         self.assertNotIn('binary_signature', record)
-        occurrences = [item for item in result['identifier_index'] if item['token'] == 'CLUED_PNG_FIXTURE']
+        occurrences = [item for item in result['identifier_index'] if item['token'] == 'WHIMWREN_PNG_FIXTURE']
         self.assertEqual(len(occurrences), 1)
         self.assertTrue(occurrences[0]['locations'][0]['machine_surface'])
 
     def test_all_occurrences_after_fiftieth_are_retained(self):
         index = {}
         for line in range(1, 137):
-            scanner.add_index(index, 'CLUED_SAME_NAME', 'typed', 'fixture.json', line, machine_surface=True)
-        record = index['CLUED_SAME_NAME']
+            scanner.add_index(index, 'WHIMWREN_SAME_NAME', 'typed', 'fixture.json', line, machine_surface=True)
+        record = index['WHIMWREN_SAME_NAME']
         self.assertEqual(record['occurrence_count'], 136)
         self.assertEqual([x['line'] for x in record['locations']], list(range(1, 137)))
         self.assertFalse(record['locations_truncated'])

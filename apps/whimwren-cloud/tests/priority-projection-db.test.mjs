@@ -17,7 +17,7 @@ const hash = () => crypto.randomBytes(32).toString("hex");
 
 
 test("M1 priority updates and legacy list ordering stay aligned after repairing existing drift", { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-priority-projection-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-priority-projection-"));
   const server = newCluster({
     databaseDir: directory, user: "postgres", password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

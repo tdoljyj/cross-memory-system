@@ -44,7 +44,7 @@ export async function testStorageBudget(t, admin, server, mainUser) {
       JSON.stringify({ source_decision_id: decision, idempotency_key: randomUUID(), ...input })])).rows[0].value;
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
-  const suffix = randomUUID(), rootId = `budget-root-${suffix}`, root = `/budget-${suffix}/Clued_资料中心`;
+  const suffix = randomUUID(), rootId = `budget-root-${suffix}`, root = `/budget-${suffix}/Whimwren_资料中心`;
   const profile = (await register({ action: "profile_register", project_id: project, profile_version: `budget/${suffix}`,
     managed_root: root, root_folder_id: rootId, root_parent_id: `budget-parent-${suffix}`, root_folder_version: "1" }))
     .target_refs.find(ref => ref.role === "primary").id;

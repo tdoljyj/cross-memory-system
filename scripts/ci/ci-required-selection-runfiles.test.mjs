@@ -23,7 +23,7 @@ const TARGET_LOCALS = 'scripts/ci/local-verify.test.mjs';
 
 test('定向 #1362：选择器改动补跑预算测试的同套引用者', async (t) => {
   const { planTargetedFiles } = await import('./check-tests-covered.mjs');
-  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-1362-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-reverse-deps-1362-'));
   t.after(() => removeTestDirectory(root));
   const consumer = "import './ci-required-selection.mjs';\n";
   const selector = 'export const SUITE_COMMANDS = {};\n';
@@ -124,7 +124,7 @@ test('定向规划边界', async (t) => {
       name: '不能读取跨出工作树的依赖',
       files: { 'outside/outside.mjs': 'export const before = true;' },
       async mutate(root, child) {
-        const external = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-external-'));
+        const external = mkdtempSync(path.join(os.tmpdir(), 'whimwren-reverse-deps-external-'));
         child.after(() => removeTestDirectory(external));
         fixtureWrite(external, 'outside.mjs', '');
         await deleteInTest(path.join(root, 'outside'));
@@ -261,7 +261,7 @@ test('定向规划边界', async (t) => {
   ];
   for (const { name, files, mutate, check } of cases) {
     await t.test(name, async (child) => {
-      const root = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-plan-'));
+      const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-reverse-deps-plan-'));
       child.after(() => removeTestDirectory(root));
       for (const [file, source] of Object.entries({ ...TARGET_EXPANSIONS, [TARGET_SELECTOR]: 'export const SUITE_COMMANDS = {};\n',
         [TARGET_RETRIGGER]: '', ...files })) fixtureWrite(root, file, source);
@@ -359,14 +359,14 @@ test('run-files 5: validators, lint, typecheck and build are skipped; the test r
   const unit = unitTestFiles(cloudAppPath(ROOT))[0];
   const cloud = spawnRecorder();
   assert.equal(executeSuite('clued-cloud', { root: ROOT, env: {}, spawn: cloud.spawn, log, platform: 'linux',
-    readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }), files: [`apps/clued-cloud/${unit}`] }), 0);
+    readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }), files: [`apps/whimwren-cloud/${unit}`] }), 0);
   assert.equal(cloud.calls.length, 1);
   assert.ok(cloud.calls[0].args.includes(unit));
   assert.ok(!cloud.calls.some((call) => ['lint', 'typecheck', 'build', 'ledger:verify'].some((word) => call.args.includes(word))));
 
   const guarded = SUITE_COMMANDS['production-schema'].find((command) => command.argv.includes('--test-force-exit')).argv.at(-1);
   const schema = spawnRecorder();
-  assert.equal(executeSuite('production-schema', { root: ROOT, env: {}, spawn: schema.spawn, log, files: [`apps/clued-cloud/${guarded}`] }), 0);
+  assert.equal(executeSuite('production-schema', { root: ROOT, env: {}, spawn: schema.spawn, log, files: [`apps/whimwren-cloud/${guarded}`] }), 0);
   const kept = schema.calls.find((call) => call.args.includes(guarded));
   assert.ok(kept.args.includes('--test-force-exit'));
   assert.ok(kept.args.some((arg) => arg.startsWith('--test-concurrency=')));
@@ -415,8 +415,8 @@ test('run-files 7: command line refuses GitHub Actions and a missing file list a
 // migration-verify was refused as an unknown suite; production-schema runs them, and nothing said so.
 test('run-files 12: a refused file names the suite that runs it or why none does; a check name names its suites', async () => {
   const lines = [];
-  const db = cloudPathIn(ROOT, 'apps/clued-cloud/tests/storage-semantic-recovery-db.test.mjs');
-  const uncovered = cloudPathIn(ROOT, 'apps/clued-cloud/tests/p5-real-postgres.test.mjs');
+  const db = cloudPathIn(ROOT, 'apps/whimwren-cloud/tests/storage-semantic-recovery-db.test.mjs');
+  const uncovered = cloudPathIn(ROOT, 'apps/whimwren-cloud/tests/p5-real-postgres.test.mjs');
   assert.equal(await selection.runSuite('clued-cloud', { root: ROOT, env: {}, log: (line) => lines.push(line), files: [db, uncovered] }), 2);
   const text = lines.join('\n');
   assert.match(text, new RegExp(`--run-files production-schema ${db}`));
@@ -448,7 +448,7 @@ test('定向规划：嵌套文档在读取包目录的测试的目录内才选�
   const { planTargetedFiles } = await import('./check-tests-covered.mjs');
   const outside = 'work/actions-hosted-migration/independent-ci-v1/NOTES.md';
   const plan = (nested) => {
-    const root = mkdtempSync(path.join(os.tmpdir(), 'clued-nested-doc-dir-'));
+    const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-nested-doc-dir-'));
     t.after(() => removeTestDirectory(root));
     for (const [file, source] of Object.entries({
       ...TARGET_EXPANSIONS,
@@ -477,11 +477,11 @@ const BAD_TEST = 'unrelated/bad-capture.test.mjs';
 const BAD_TEST_TEXT = "import test from 'node:test';\ntest('x', () => { process.stdout." + "write = () => true; });\n";
 
 // The guard's own registered exception must exist in the tree, and the entry-count test needs a file to count.
-const GUARD_EXCEPTION = 'apps/clued-cloud/tests/migration-ledger.test.mjs';
+const GUARD_EXCEPTION = 'apps/whimwren-cloud/tests/migration-ledger.test.mjs';
 const swallowing = "import test from 'node:test';\ntest('y', () => { process.stdout." + "write = () => true; });\n";
 
 function guardTree(t, { bad }) {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-repo-guards-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-repo-guards-'));
   t.after(() => removeTestDirectory(root));
   fixtureWrite(root, GUARD_OUTPUT_CAPTURE, readFileSync(path.join(ROOT, GUARD_OUTPUT_CAPTURE), 'utf8'));
   fixtureWrite(root, GUARD_EXCEPTION, swallowing);
@@ -563,7 +563,7 @@ test('b954fe78 c: withRepoGuards runs the guards after a red run too, lists both
 test('b954fe78 d: findUnregisteredRepoScans names a whole-repository scanning test that is in neither list, and finds none in the real tree', (t) => {
   assert.equal(typeof selection.findUnregisteredRepoScans, 'function');
   assert.deepEqual(selection.findUnregisteredRepoScans(ROOT), []);
-  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-repo-scan-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-repo-scan-'));
   t.after(() => removeTestDirectory(root));
   const list = 'ls-' + 'files'; // spelled so that this file is not itself a whole-repository scan
   const wide = `import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['${list}', '-z'], {});\n`;

@@ -33,7 +33,7 @@ node evals/public-mcp/a03-session.mjs inspector
 
 The proxy instruments the pinned Inspector 2.4.0 OAuth navigation hook in memory. Immediately before navigation it synchronously submits the authorization URL to a one-shot, nonce-bound, same-origin endpoint. The endpoint validates the fixed authorization server, response type, client, callback, resource, S256 method, non-empty challenge and scope allowance. It writes only `pkce-and-callback.redacted.json`; the complete URL, state, challenge, verifier, authorization code and tokens are never persisted or logged. A missing/drifted hook, rejected assertion, or duplicate assertion blocks navigation and fails the attempt closed. The installed Inspector package is never modified.
 
-Connect only to `clued-a03-production-readonly`. The Owner enters the password, verification code and consent. Do not capture the launcher URL because it contains the Inspector API token.
+Connect only to `whimwren-a03-production-readonly`. The Owner enters the password, verification code and consent. Do not capture the launcher URL because it contains the Inspector API token.
 
 After the authorization redirect has started, read only the already-redacted one-shot assertion:
 

@@ -9,13 +9,13 @@ import { build, stop } from "esbuild";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 const directory = await mkdtemp(path.join(os.tmpdir(), "storage-normal-recovery-")), output = path.join(directory, "executor.mjs");
 await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-cloud-executor.ts", import.meta.url))], outfile: output, bundle: true, platform: "node", format: "esm" });
 stop();
 const { createStorageCloudWorker } = await import(pathToFileURL(output));
-const worker = await loadContinuityWorker(), origin = "https://clued.example.invalid", token = "whimwren_bnd_" + "a".repeat(40);
+const worker = await loadContinuityWorker(), origin = "https://whimwren.example.invalid", token = "whimwren_bnd_" + "a".repeat(40);
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "fixed-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true",
   SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "publishable" };
 const ref = { connection_id: randomUUID(), job_id: randomUUID() }, mutation = { operation: "create", target_kind: "file", destination_path: "track/topic/file.md", content: "fixture" };

@@ -89,7 +89,7 @@ function recordingSuite(calls, lane = null) {
 }
 
 test('lanes: the Windows ci-suites plan in 3 lanes runs each unit once, a file in one lane, the longest lane within the design bound', async (t) => {
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-lanes-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-lanes-'));
   t.after(() => removeTestDirectory(temp));
   const env = { GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp };
   const suites = selectSuites('ci-suites', null, 'win32').suites;
@@ -287,8 +287,8 @@ test('lanes: n is max(1, min(3, floor(cores / 4))) in a CI job; CI_SELECTED_LANE
 test('lanes: the part process runs its suite\'s share through runSuite and hands back its output whole and its result', async (t) => {
   // A checkout whose selector adds two suites of its own (as a pull request may): one passes, one fails. Each command runs
   // whole, so one of the 2 lanes runs it; the other lane's part runs nothing and passes.
-  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-lanes-part-'));
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-lanes-temp-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-lanes-part-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-lanes-temp-'));
   t.after(async () => { await removeTestDirectory(root); await removeTestDirectory(temp); });
   mkdirSync(path.join(root, 'scripts', 'ci'), { recursive: true });
   writeFileSync(path.join(root, 'scripts', 'ci', 'ci-required-selection.mjs'), `export const SUITE_COMMANDS = ${JSON.stringify({
@@ -310,8 +310,8 @@ test('lanes: the part process runs its suite\'s share through runSuite and hands
 });
 
 test('lanes: a process a test leaves behind holding the output pipe does not hold the lane: the part ends after the drain', async (t) => {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-lanes-orphan-'));
-  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-lanes-temp-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'whimwren-lanes-orphan-'));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'whimwren-lanes-temp-'));
   t.after(async () => { await removeTestDirectory(root); await removeTestDirectory(temp); });
   mkdirSync(path.join(root, 'scripts', 'ci'), { recursive: true });
   writeFileSync(path.join(root, 'scripts', 'ci', 'ci-required-selection.mjs'), `export const SUITE_COMMANDS = ${JSON.stringify({

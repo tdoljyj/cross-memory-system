@@ -1,6 +1,6 @@
 # Mechanical resource exemptions v0.1 candidate
 
-The single scoped policy is `config/clued-mechanical-files.json`; its generated
+The single scoped policy is `config/whimwren-mechanical-files.json`; its generated
 SQL block is in migration `20261108144312_work_claim_mechanical_files_v1.sql`.
 `node scripts/ci/component-version-integration-policy.mjs` checks exact equality;
 `--write` regenerates that marked literal without deployment or other SQL edits.

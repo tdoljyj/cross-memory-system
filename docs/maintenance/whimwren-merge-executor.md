@@ -2,7 +2,7 @@
 
 关联合同：MergeAdmission §7、Whimwren Agent Contract §1.7；实施 Task `58c083f5`。
 
-非受保护 PR 可以在认领续期时用完整的当前 head SHA 作为 `progress_ref`，确认这个 head 的合并。受保护 PR 保留 `Clued-Auto-Merge: <完整 head SHA>` 与精确 head 的 Owner 门口。
+非受保护 PR 可以在认领续期时用完整的当前 head SHA 作为 `progress_ref`，确认这个 head 的合并。受保护 PR 保留 `Whimwren-Auto-Merge: <完整 head SHA>` 与精确 head 的 Owner 门口。
 
 代码准备好后按合同加入默认分支的合并队列。认领保持有效到实际合入；等待期间不为合并重复刷新分支。轮到队首时若默认分支已前进，先正常对齐并推送。
 
@@ -50,7 +50,7 @@ activation开启后，所有旧自动executor入口在任何读取或副作用�
 本地候选不安装、不改线上配置，不借独立 CI App 的身份执行原合并控制。
 
 执行端固定已实读TURING机器身份摘要及公开journal epoch，不能用同标签的另一台机器新建空账本。
-资格安装须预建受保护 `C:\ProgramData\CluedControl\merge-reconcile` 及同epoch预算账本，并接入已有
+资格安装须预建受保护 `C:\ProgramData\WhimwrenControl\merge-reconcile` 及同epoch预算账本，并接入已有
 保留/收集政策。观察原包原样写此自有 spool，不新增官方 Artifact/缓存/付费后备。
 上限2000个 spool 项、2000个操作意图，达到上限明确停止，不能静默删未解决意图。
 未知操作的解除必须依据原 Native 结果与精确主体，不能靠删 budget 文件重跑。

@@ -5,7 +5,7 @@ not qualify the ordinary Codex tool set or arbitrary OS/Google clients.
 
 ## Install and qualify
 
-The operator bundles `apps/clued-cloud/scripts/resource-center-daily-runner.mjs`
+The operator bundles `apps/whimwren-cloud/scripts/resource-center-daily-runner.mjs`
 using `build-resource-center-daily-runner.mjs`, provisions an owner-private state
 directory, a pre-existing `jobs.jsonl` ledger and the two existing journals, and installs a fixed launcher with the
 exact bundle hash and host configuration hash. Neither hash comes from a job.
@@ -93,7 +93,7 @@ original job/ticket/intent/generated ID. Tickets and provider attempts retain
 paths; a root/profile rotation is not recovery.
 
 After the existing recovery procedure has finalized the **original** Canonical
-intent, the operator-only `Repair-CluedResourceCenter.ps1` accepts exactly
+intent, the operator-only `Repair-WhimwrenResourceCenter.ps1` accepts exactly
 `{"job_id":"<original UUID>","request_key":"<original ticket UUID>"}` on stdin.
 It requires the old executor to have exited, matches the stored job/ticket/profile
 and request hash, and performs authenticated **inspect only** with the original

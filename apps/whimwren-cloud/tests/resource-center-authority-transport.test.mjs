@@ -7,7 +7,7 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const token = "clued_rcb_" + "a".repeat(40);
 const contract = "clued.resource-center-authority/1";
 const authority = {
-  artifact_id: null, artifact_role: "clued_resource",
+  artifact_id: null, artifact_role: "whimwren_resource",
   governance_class: "ordinary", delete_authority: false,
   authority_version: "artifact/1", currentness_identity: "decision/1",
   workspace_version: "profile/1",
@@ -25,8 +25,8 @@ const request = {
     provider_version: "a".repeat(64),
   },
   mutation: {
-    operation: "create", source_path: null, destination_path: "/tmp/Clued_资料中心/topic",
-    artifact_role: "clued_resource", target_kind: "directory", directory_semantics: "topic",
+    operation: "create", source_path: null, destination_path: "/tmp/Whimwren_资料中心/topic",
+    artifact_role: "whimwren_resource", target_kind: "directory", directory_semantics: "topic",
   },
 };
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -35,7 +35,7 @@ const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch:
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 
 function authorityRequest(credential, body = envelope) {
-  return new Request("https://clued.test/v1/resource-center/authority", {
+  return new Request("https://whimwren.test/v1/resource-center/authority", {
     method: "POST",
     headers: { authorization: "Bearer " + credential, "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -67,7 +67,7 @@ test("dedicated authority route returns only an exact authenticated read", async
   }
 });
 
-test("normal Clued Bindings, changed request digests and denied registration have no authority", async () => {
+test("normal Whimwren Bindings, changed request digests and denied registration have no authority", async () => {
   const worker = await loadContinuityWorker();
   const originalFetch = globalThis.fetch;
   let calls = 0;
@@ -96,7 +96,7 @@ test("writer route separates credentials, binds responses and fails closed on tr
     request_sha256: "a".repeat(64) };
   const body = { contract: "clued.resource-center-write/1", nonce: request.nonce,
     request: writeRequest, request_sha256: digest(writeRequest) };
-  const call = (credential, payload = body) => worker.fetch(new Request("https://clued.test/v1/resource-center/write", {
+  const call = (credential, payload = body) => worker.fetch(new Request("https://whimwren.test/v1/resource-center/write", {
     method: "POST", headers: { authorization: `Bearer ${credential}`, "content-type": "application/json" },
     body: JSON.stringify(payload),
   }), env, ctx);

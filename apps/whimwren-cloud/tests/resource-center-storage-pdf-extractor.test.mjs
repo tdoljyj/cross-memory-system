@@ -13,7 +13,7 @@ import { encryptedPdf, flateLatinPdf, latinPdf, operatorBombPdf, toUnicodeBombPd
 // which the main Worker calls through the PDF_EXTRACTOR service binding (RPC). Client (main side) and extractor entry
 // point in Node, then both Workers under workerd (Miniflare) with a real service binding.
 const root = fileURLToPath(new URL("../", import.meta.url));
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-pdf-extractor-test-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-pdf-extractor-test-"));
 await build({ entryPoints: [path.join(root, "worker/storage-read-pdf-client.ts")], outfile: path.join(directory, "client.mjs"), bundle: true,
   platform: "node", format: "esm", logLevel: "silent" });
 stop();
@@ -155,7 +155,7 @@ test("release check: the extractor's fixed check PDF passes through a working bi
   const wrong = await checkPdfExtractor({ check: async () => ({ ...good, result: { ...good.result, extraction: { ...good.result.extraction, text: "# Page 1\nother" } } }) });
   assert.deepEqual([wrong.status, wrong.code], ["unavailable", "check_text_mismatch"]);
   // An extractor not yet redeployed with the rename still reports the previous check text; it passes.
-  const previous = await checkPdfExtractor({ check: async () => ({ ...good, result: { ...good.result, extraction: { ...good.result.extraction, text: "# Page 1\nClued PDF extractor check" } } }) });
+  const previous = await checkPdfExtractor({ check: async () => ({ ...good, result: { ...good.result, extraction: { ...good.result.extraction, text: "# Page 1\nWhimwren PDF extractor check" } } }) });
   assert.equal(previous.status, "ok");
   const busy = await checkPdfExtractor({ check: async () => ({ ...good, result: { contract: good.result.contract, ok: false, code: "storage_read_unavailable", busy: true } }) });
   assert.deepEqual([busy.status, busy.code], ["unavailable", "check_busy"]);

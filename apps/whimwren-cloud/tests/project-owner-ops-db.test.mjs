@@ -24,7 +24,7 @@ const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const WORDS = 'Owner: rename Sample Alpha, then tidy it up.';
 
 test('owner-declared project operations and owner-confirmed merge', async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-project-owner-ops-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-project-owner-ops-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: proof(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

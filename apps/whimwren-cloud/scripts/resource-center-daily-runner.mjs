@@ -39,7 +39,7 @@ async function notifyRenewal(c) {
   const file = path.join(c.state_directory, "renewal-notified.json");
   let f;try { f = await fs.open(file, "wx"); } catch (e) { if (e.code === "EEXIST") return;throw e; }
   try { await f.writeFile(JSON.stringify({ code: "DAILY_RENEWAL_NEEDS_ATTENTION", time: new Date().toISOString() }));await f.sync(); } finally { await f.close(); }
-  spawn("pwsh", ["-NoProfile", "-NonInteractive", "-Command", "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('Clued 资料中心自动续签需要处理，受控写入保持关闭。请查看受控入口状态。','Clued 连接提醒') | Out-Null"], { windowsHide: true, stdio: "ignore" }).unref();
+  spawn("pwsh", ["-NoProfile", "-NonInteractive", "-Command", "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('Whimwren 资料中心自动续签需要处理，受控写入保持关闭。请查看受控入口状态。','Whimwren 连接提醒') | Out-Null"], { windowsHide: true, stdio: "ignore" }).unref();
 }
 export const toWsl = p => {
   const normalized = p.replaceAll("\\", "/");

@@ -104,7 +104,7 @@ class World:
         }
         self.receipts = {
             "four_gates": {
-                "schema": "clued.phase2-v027-ci-gate-receipt/v1", "repository": self.repo,
+                "schema": "whimwren.phase2-v027-ci-gate-receipt/v1", "repository": self.repo,
                 "commit_sha": self.source, "run_id": "51", "run_attempt": "1", "overall": "PASS",
                 "workflow_ref": self.repo + "/.github/workflows/four_gates.yml@refs/heads/fixture-branch",
                 "gates": {gate: {"status": "PASS"} for gate in pub.GATES},

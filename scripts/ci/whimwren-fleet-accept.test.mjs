@@ -8,7 +8,7 @@ import { explain } from './whimwren-fleet-accept.mjs';
 
 const SOURCE = fs.readFileSync(path.join(import.meta.dirname, 'whimwren-fleet-accept.mjs'), 'utf8');
 
-test('fleet-accept 源码不再直连 clued_private', () => {
+test('fleet-accept 源码不再直连 whimwren_private', () => {
   assert.ok(!SOURCE.includes('clued_private'), '源码里仍写着 clued_private（B8-M 会删掉旧 schema 的函数）');
 });
 

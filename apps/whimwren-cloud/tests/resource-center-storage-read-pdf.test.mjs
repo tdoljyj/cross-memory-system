@@ -12,7 +12,7 @@ import { brotliBombPdf, embeddedFontPdf, encryptedPdf, flateLatinPdf, identityPd
 // StorageNormalUse.v0.1 §4.5: pdf.js text extraction for clued_storage_read.
 // The module imports pdf.js and the generated CMaps extensionless, so it is
 // bundled first, as the continuity route tests do.
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-storage-pdf-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-storage-pdf-"));
 await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-read-pdf.ts", import.meta.url))], outfile: path.join(directory, "pdf.mjs"),
   bundle: true, platform: "node", format: "esm", logLevel: "silent", plugins: [pdfDecodeGuardEsbuildPlugin()] });
 stop();
@@ -176,19 +176,19 @@ test("FlateDecode content (the common case) decodes inside the guarded budget; b
 });
 
 // "Aborts early" is measured as work, not as milliseconds: every unit of pdf.js work (a decode buffer, a
-// token, an object ...) is announced to globalThis.__cluedPdfDecodeGuard before it is done, so wrapping
+// token, an object ...) is announced to globalThis.__whimwrenPdfDecodeGuard before it is done, so wrapping
 // that function counts what the extraction was allowed to do and what it asked for after the refusal. The
 // counts depend only on the PDF and the pinned pdf.js, never on machine load. The call's clock is fixed, so
 // the deadline cannot end the extraction either: only the resource limits can.
 async function meterGuard(run) {
   assert.equal(await pdfWorkerReady(), true); // loads pdf.js, which installs the guard; no extraction, no clock
-  const real = globalThis.__cluedPdfDecodeGuard;
+  const real = globalThis.__whimwrenPdfDecodeGuard;
   assert.equal(typeof real, "function");
   // chargedDecodeBytes: decode-buffer bytes the guard admitted (a buffer is charged at its new size; the native
   // DecompressionStream path charges twice each chunk); refusedDecodeBytes: what refused decode calls asked for.
   const meter = { calls: 0, refused: 0, firstRefusedKind: null, chargedDecodeBytes: 0, refusedDecodeBytes: 0, maxRefusalsPerStream: 0 };
   const refusalsPerStream = new Map();
-  globalThis.__cluedPdfDecodeGuard = (kind, subject, bytes, code) => {
+  globalThis.__whimwrenPdfDecodeGuard = (kind, subject, bytes, code) => {
     meter.calls++;
     try {
       const result = real(kind, subject, bytes, code);
@@ -204,7 +204,7 @@ async function meterGuard(run) {
       throw error;
     }
   };
-  try { return { outcome: await run(), meter }; } finally { globalThis.__cluedPdfDecodeGuard = real; }
+  try { return { outcome: await run(), meter }; } finally { globalThis.__whimwrenPdfDecodeGuard = real; }
 }
 
 test("decode bombs, operator bombs, oversized tokens and BrotliDecode fail with archive_limit_exceeded instead of partial text, after a bounded amount of work", async () => {
@@ -253,10 +253,10 @@ test("the work meter counts what the guard admits and refuses", async () => {
   assert.deepEqual({ ...ok.meter, calls: 0, chargedDecodeBytes: 0 }, { calls: 0, refused: 0, firstRefusedKind: null, chargedDecodeBytes: 0, refusedDecodeBytes: 0, maxRefusalsPerStream: 0 });
   // Outside an extraction the guard lets a token or a new name through and refuses anything else.
   const { meter } = await meterGuard(() => {
-    const guard = globalThis.__cluedPdfDecodeGuard, stream = {};
+    const guard = globalThis.__whimwrenPdfDecodeGuard, stream = {};
     guard("token"); guard("primitive");
-    for (let i = 0; i < 3; i++) assert.throws(() => guard("decode", stream, 4096), error => error.cluedPdfLimit === true);
-    assert.throws(() => guard("limit"), error => error.cluedPdfLimit === true);
+    for (let i = 0; i < 3; i++) assert.throws(() => guard("decode", stream, 4096), error => error.whimwrenPdfLimit === true);
+    assert.throws(() => guard("limit"), error => error.whimwrenPdfLimit === true);
   });
   assert.deepEqual(meter, { calls: 6, refused: 4, firstRefusedKind: "decode", chargedDecodeBytes: 0, refusedDecodeBytes: 12288, maxRefusalsPerStream: 3 });
 });

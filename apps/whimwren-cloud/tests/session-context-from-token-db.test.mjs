@@ -19,7 +19,7 @@ const hash = () => crypto.randomBytes(32).toString("hex");
 // The server looked the token up as a Global session and answered
 // resume_required_or_session_expired, which no resume could cure.
 test("checkpoint and reconcile take the context from the session token", { timeout: 180000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-session-context-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-session-context-"));
   const server = newCluster({
     databaseDir: directory,
     user: "postgres",

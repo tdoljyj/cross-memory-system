@@ -6,7 +6,7 @@
 # @supabase/supabase-js and the gcp-metadata override), so the strategy is
 # "increase": a pin is raised, never widened to a range.
 #
-# A Dependabot pull request carries no Clued work claim and changes protected
+# A Dependabot pull request carries no Whimwren work claim and changes protected
 # paths (package.json, package-lock.json), so the
 # clued-work-admission check admits it only after the Owner does what
 # CONTRIBUTING.md ("Dependabot pull requests") describes. (Until Merge
@@ -17,7 +17,7 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /apps/clued-cloud
+    directory: /apps/whimwren-cloud
     schedule:
       interval: weekly
       day: monday

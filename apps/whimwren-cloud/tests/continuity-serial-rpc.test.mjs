@@ -3,7 +3,7 @@ import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Task 8ba4ef85 items 4 and 6: resume used to make three serial database round
@@ -20,7 +20,7 @@ const oauthToken = 'account-or-legacy-oauth-token';
 const CLAIM = '33333333-3333-4333-8333-333333333333';
 const SCOPE = 'project:55555555-5555-4555-8555-555555555555';
 
-const mcp = (token, name, args = {}) => new Request('https://clued.test/mcp', {
+const mcp = (token, name, args = {}) => new Request('https://whimwren.test/mcp', {
   method: 'POST',
   headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),

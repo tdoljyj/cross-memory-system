@@ -22,7 +22,7 @@ async function nativeFixture(t, failureStage) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "reservation-diagnostics-"));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const profile = { registration_status: "registered", profile_id: "native-fixture", profile_version: "test/1",
-    managed_root: path.join(directory, "Clued_资料中心"), allowed_root_children: ["20_P_产品与体验"], boundary_scan_roots: [directory] };
+    managed_root: path.join(directory, "Whimwren_资料中心"), allowed_root_children: ["20_P_产品与体验"], boundary_scan_roots: [directory] };
   await fs.mkdir(path.join(profile.managed_root, "20_P_产品与体验"), { recursive: true });
   // Operator runtime state is outside the provider workspace and its scanned
   // parent. A sibling state directory is an actual boundary violation.

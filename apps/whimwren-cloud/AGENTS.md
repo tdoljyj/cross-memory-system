@@ -1,6 +1,6 @@
 # Whimwren Cloud continuity rules
 
-These rules apply to every task under `apps/clued-cloud/`, in addition to the root `AGENTS.md`.
+These rules apply to every task under `apps/whimwren-cloud/`, in addition to the root `AGENTS.md`.
 
 1. Use the unified `clued` Skill at `skills/whimwren/SKILL.md` in the repository root. Load its `references/engineering.md` for Whimwren engineering or `references/memory-operations.md` for authorized context operations, according to the requested operation. These workflows share an authorized connection without granting or combining privileges. The former independent developer, user and continuity entries are retired; do not restore duplicate active Skills.
 2. Whimwren use (start, read order, capture of material outcomes, write discipline, checkpoint, storage boundaries) follows the single contract `protocol/agent/agent-contract.md`. The Worker serves that file at `/whimwren-agent.md` from `worker/generated/agent-contract.ts`; after editing the contract, run `node scripts/generate-agent-contract.mjs` and commit both files.

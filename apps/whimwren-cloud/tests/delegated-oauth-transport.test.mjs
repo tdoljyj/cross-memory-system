@@ -10,12 +10,12 @@ import { selectOAuthOrigin } from '../worker/oauth-origin.mjs';
 import { resolveSupabasePublicConfig } from '../app/supabase-public-config.ts';
 
 // 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
-// internal clued_X name as their key and send its public name on the wire.
+// internal whimwren_X name as their key and send its public name on the wire.
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 
 // Real pinned OAuth provider and application transport; fake DB is deliberately
 // limited to HTTP wiring. SQL authorization is tested separately on PostgreSQL.
-const dir = await mkdtemp(path.join(os.tmpdir(), 'clued-oauth-transport-'));
+const dir = await mkdtemp(path.join(os.tmpdir(), 'whimwren-oauth-transport-'));
 await build({ entryPoints: ['worker/delegated-oauth.ts'], outdir: dir, bundle: true, platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' },
   plugins: [{ name: 'worker-runtime-only', setup(b) {
     b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: 'worker-runtime', namespace: 'test-runtime' }));
@@ -612,7 +612,7 @@ test('real OAuth MCP storage tools retain live Binding and separate storage gran
     f.env.WHIMWREN_STORAGE_ACCOUNT_V1 = 'true'; f.env.WHIMWREN_STORAGE_JOBS_V1 = 'true';
     const id = await client(f), flow = await begin(f, id), token = await approve(f, id, flow);
     const ref = { connection_id: '20000000-0000-4000-8000-000000000001', job_id: '10000000-0000-4000-8000-000000000001' };
-    const mutation = { operation: 'create', target_kind: 'file', destination_path: 'G:/My Drive/Clued_资料中心/track/topic/test.md', content: 'fixture' };
+    const mutation = { operation: 'create', target_kind: 'file', destination_path: 'G:/My Drive/Whimwren_资料中心/track/topic/test.md', content: 'fixture' };
     const storageCall = (access, name, args) => ({ ...call(access, name), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }) });
     // Actual provider issued a context:write token, but no storage grant exists.
     let response = await f.run('/mcp', storageCall(token.access_token, 'clued_storage_submit', { ...ref, mutation }));

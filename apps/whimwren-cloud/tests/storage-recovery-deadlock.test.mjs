@@ -11,7 +11,7 @@ import { createGoogleDriveCreateAbsenceProbe, CREATE_ABSENT_CONTRACT } from "../
 // BUG-20261007-005: a create whose effect never reached Drive is settled as not
 // effected, and an expiring credential is reported before any Drive read.
 // Synthetic Drive and RPC only: no database, Google or disk.
-const dir = await mkdtemp(path.join(os.tmpdir(), "clued-recovery-deadlock-"));
+const dir = await mkdtemp(path.join(os.tmpdir(), "whimwren-recovery-deadlock-"));
 async function load(name) {
   const outfile = path.join(dir, name + ".mjs");
   await build({ entryPoints: [fileURLToPath(new URL("../worker/" + name + ".ts", import.meta.url))], outfile, bundle: true, platform: "node", format: "esm" });
@@ -53,7 +53,7 @@ function drive(options = {}) {
   return { fetch, requests };
 }
 const FOLDER = "application/vnd.google-apps.folder";
-const ROOT_FOLDER = { id: "rootFolder000001", name: "Clued_资料中心", parents: ["myDrive000000001"], trashed: false, version: "5", mimeType: FOLDER };
+const ROOT_FOLDER = { id: "rootFolder000001", name: "Whimwren_资料中心", parents: ["myDrive000000001"], trashed: false, version: "5", mimeType: FOLDER };
 const TRACK_FOLDER = { id: PARENT, name: "20_P", parents: ["rootFolder000001"], trashed: false, version: "7", mimeType: FOLDER };
 const credential = (scope = SCOPE) => async () => ({ access_token: "fixture-access-token-0001", scope });
 const target = { provider_file_id: FILE, parent_id: PARENT, intent_id: INTENT };
@@ -93,17 +93,17 @@ async function recovery(options = {}) {
     status: "recovery_only", ...reference, owner_id: owner, intent_id: INTENT, provider: "google-drive",
     oauth_client_id: "fixture-client", provider_subject: "subject-1", credential_version: 4, version: 2,
     request_sha256: "a".repeat(64), root_folder_id: "rootFolder000001", root_parent_id: "myDrive000000001",
-    profile: { managed_root: "G:/My Drive/Clued_资料中心" },
+    profile: { managed_root: "G:/My Drive/Whimwren_资料中心" },
     mutation: operation === "create"
-      ? { operation, target_kind: "file", destination_path: "G:/My Drive/Clued_资料中心/20_P/evidence.zip" }
-      : { operation, target_kind: "file", source_path: "G:/My Drive/Clued_资料中心/20_P/a.md", destination_path: "G:/My Drive/Clued_资料中心/20_P/b.md" },
+      ? { operation, target_kind: "file", destination_path: "G:/My Drive/Whimwren_资料中心/20_P/evidence.zip" }
+      : { operation, target_kind: "file", source_path: "G:/My Drive/Whimwren_资料中心/20_P/a.md", destination_path: "G:/My Drive/Whimwren_资料中心/20_P/b.md" },
     provider_before: options.folders ? { root_folder_id: "rootFolder000001", root_parent_id: "myDrive000000001", root_folder_version: "5",
       destination_parent_id: PARENT, destination_parent_version: "7", destination_file_id: null, destination_file_version: null,
       provider_version: createHash("sha256").update(JSON.stringify([["rootFolder000001", "5"], [PARENT, "7"]])).digest("hex") }
       : { destination_parent_id: PARENT },
     attempt: { provider_file_id: FILE, parent_id: PARENT, intent_id: INTENT,
-      destination_path: operation === "create" ? "G:/My Drive/Clued_资料中心/20_P/evidence.zip" : "G:/My Drive/Clued_资料中心/20_P/b.md",
-      ...(operation === "create" ? {} : { contract: "whimwren.storage-modify-attempt/1", operation, source_path: "G:/My Drive/Clued_资料中心/20_P/a.md" }) },
+      destination_path: operation === "create" ? "G:/My Drive/Whimwren_资料中心/20_P/evidence.zip" : "G:/My Drive/Whimwren_资料中心/20_P/b.md",
+      ...(operation === "create" ? {} : { contract: "whimwren.storage-modify-attempt/1", operation, source_path: "G:/My Drive/Whimwren_资料中心/20_P/a.md" }) },
   };
   if (options.reader) {
     descriptor.recovery_reader = { contract: "whimwren.storage-recovery-reader/1", connection_id: reference.connection_id,

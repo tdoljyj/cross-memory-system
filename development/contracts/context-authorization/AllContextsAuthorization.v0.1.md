@@ -102,9 +102,9 @@ OAuth 与 Headless 共用范围／动作计算模块和同一选择规则：首�
 
 | 实际入口／资源 | 本次必须采用的顺序 |
 |---|---|
-| Native clued_development_owner_v14 的 create／grant_upsert／grant_revoke | 先 Owner mutex。upsert 无锁定位目标 B；revoke 用已保存 grant ID 无锁定位 B，不信提交 Binding。先 B/Auth，再 C/ParentProject，再锁 grant 并重验 Context/Binding/Owner/env/ID/CAS。原 owner idempotency lock 在总序的 nonce 阶段；不能继续 C→B。owner_list 用诊断读取 |
+| Native whimwren_development_owner_v14 的 create／grant_upsert／grant_revoke | 先 Owner mutex。upsert 无锁定位目标 B；revoke 用已保存 grant ID 无锁定位 B，不信提交 Binding。先 B/Auth，再 C/ParentProject，再锁 grant 并重验 Context/Binding/Owner/env/ID/CAS。原 owner idempotency lock 在总序的 nonce 阶段；不能继续 C→B。owner_list 用诊断读取 |
 | OAuth authorization_approve／manage reduce/revoke | 先 mutex，再已存在 B/Auth；Request/selection/CAS 与 nonce 检查继续。多 Context 按 UUID。新 B 在同事务创建并设置粗筛后精确物化，普通审批不清旧拒绝 |
-| Native connection.permission 扩权 | 外层 clued_owner_grant_v1 从服务已保存 nonce/native_choices 无锁定位实际 target B；mutex 后先锁并重验 B/Auth，再进入原 owner_grant_lock／token/Request 消费与 apply。apply 也断言/遵守该前置，不能继续 GrantLock→B；其他 release/admission 消费门的 B SHARE→GrantLock 不因此形成环。Owner Request producer 保持或重排为 B→GrantLock，若采用 writer mutex 必须在 resolver 前取，不能晚取 |
+| Native connection.permission 扩权 | 外层 whimwren_owner_grant_v1 从服务已保存 nonce/native_choices 无锁定位实际 target B；mutex 后先锁并重验 B/Auth，再进入原 owner_grant_lock／token/Request 消费与 apply。apply 也断言/遵守该前置，不能继续 GrantLock→B；其他 release/admission 消费门的 B SHARE→GrantLock 不因此形成环。Owner Request producer 保持或重排为 B→GrantLock，若采用 writer mutex 必须在 resolver 前取，不能晚取 |
 | Headless confirmation／issue／rotation | 诊断预览无 B/C 执行锁；真正 issue 先 mutex，从服务保存 choices 无锁定位旧 B，先旧 B/Auth，再 token 消费与重画 digest、来源/例外/限制重验。新 B 未提交可见性边界保持；一次性令牌、角色迁移与旧令牌宽限按现行合同 |
 | MCP/Native Project create，含实际仍可调用的旧入口 | Native 由验证 Owner 先取 mutex；MCP 在真实 resolver 之前取，并保留 Worker gateway 证明。实际 catalog 枚举全部可插入项目的公开/私有链，旧 project_observe/mutate 如仍可调用也覆盖。不得只改 v2 声称全入口已覆盖 |
 | 旧 project:*／新 contexts:* future Project hook | 合为一次 fan-out，先 union 两类 live Binding，再 UUID 升序；只处理 new Project ID。不能两个 trigger 各自排序造成先 B2 后 B1。hook 用当前 backend 的真实 advisory lock／pg_locks 证明早入口已持有 mutex，不相信自报 GUC，不在锁后迟取；Fixture/admin 创建须明确走 guard 协议，未满足早入口的普通路径失败 |

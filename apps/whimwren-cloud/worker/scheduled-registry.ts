@@ -7,7 +7,7 @@ import { runStorageQueuedSweepScheduled } from "./storage-queued-dispatch";
 import { runStorageAccessDigestBackfillScheduled } from "./storage-access-digest-backfill";
 import { storageScheduleEnabled } from "./storage-scheduled-flags";
 
-// Wire contract of clued_worker_due_v1. Each key must have exactly one task.
+// Wire contract of whimwren_worker_due_v1. Each key must have exactly one task.
 type WorkerDue = {
   projection_refresh: boolean;
   storage_refresh: boolean;

@@ -159,7 +159,7 @@ test('with a second parking spot the first one can be ended', async t => {
   assert.ok(f.text().includes('停车位的 CI 准入不能直接取消'));
 });
 
-test('handover is two steps: pick a target, Clued renders X → Y, 确认 commits that token', async t => {
+test('handover is two steps: pick a target, Whimwren renders X → Y, 确认 commits that token', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   f.emit('INITIAL_SESSION', session('owner'));
   f.calls[0].resolve({ data: { status: 'ok', activation_delay_minutes: 5, roles: roles(true, 1), bindings: [

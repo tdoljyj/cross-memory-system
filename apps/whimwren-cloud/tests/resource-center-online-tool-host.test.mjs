@@ -20,7 +20,7 @@ function profileFor(root) {
     registration_status: "registered",
     profile_id: "online-host-test",
     profile_version: "test/1",
-    managed_root: path.join(root, "Clued_资料中心"),
+    managed_root: path.join(root, "Whimwren_资料中心"),
     allowed_root_children: ["20_P_产品与体验"],
     boundary_scan_roots: [root],
   };
@@ -44,7 +44,7 @@ async function testReservation({ binding }) {
 }
 
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "clued-online-host-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-online-host-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const profile = profileFor(root);
   await fs.mkdir(profile.managed_root);
@@ -305,7 +305,7 @@ test("production wiring rejects a mismatched authority reply before touching the
   const { profile, destination } = await fixture(t);
   const host = createResourceCenterOnlineToolHostFromService({
     trusted_profile: profile,
-    authority_endpoint: "https://clued.example/v1/resource-center/authority",
+    authority_endpoint: "https://whimwren.example/v1/resource-center/authority",
     authority_binding_token: `clued_rcb_${"a".repeat(40)}`,
     resolve_provider_identity: async () => ({
       root_folder_id: "root-id", root_parent_id: "my-drive", root_folder_version: "1",
@@ -342,7 +342,7 @@ test("production wiring consumes admission when the Drive parent version changes
       status: "committed", receipt_id: "00000000-0000-4000-8000-000000000001",
       request_sha256: binding.request_sha256,
     }),
-    authority_endpoint: "https://clued.example/v1/resource-center/authority",
+    authority_endpoint: "https://whimwren.example/v1/resource-center/authority",
     authority_binding_token: `clued_rcb_${"a".repeat(40)}`,
     resolve_provider_identity: async () => ({
       root_folder_id: "root-id", root_parent_id: "my-drive", root_folder_version: "1",
@@ -369,7 +369,7 @@ test("production wiring consumes admission when the Drive parent version changes
   await assert.rejects(fs.stat(destination), { code: "ENOENT" });
 });
 
-test("pinned Drive metadata and Clued service compose without exposing authority to the caller", async (t) => {
+test("pinned Drive metadata and Whimwren service compose without exposing authority to the caller", async (t) => {
   const { profile, destination } = await fixture(t);
   const rootName = path.basename(profile.managed_root);
   let driveReads = 0;
@@ -388,7 +388,7 @@ test("pinned Drive metadata and Clued service compose without exposing authority
           mimeType: "application/vnd.google-apps.folder", version: "1", trashed: false }
         : { files: [] } };
     },
-    authority_endpoint: "https://clued.example/v1/resource-center/authority",
+    authority_endpoint: "https://whimwren.example/v1/resource-center/authority",
     authority_binding_token: `clued_rcb_${"a".repeat(40)}`,
     prepare_write: testReservation,
     commit_post_write: async ({ binding }) => ({
@@ -433,7 +433,7 @@ test("drive.file visibility failure stops the real Host composition before reser
       return Response.json({ id: "root", name: path.basename(profile.managed_root),
         parents: ["my-drive"], mimeType: "application/vnd.google-apps.folder", version: "1", trashed: false });
     },
-    authority_endpoint: "https://clued.example/v1/resource-center/authority",
+    authority_endpoint: "https://whimwren.example/v1/resource-center/authority",
     authority_binding_token: `clued_rcb_${"a".repeat(40)}`,
     authority_fetch: async () => { authorityCalls += 1; throw new Error("must not run"); },
     prepare_write: async () => { writes += 1; throw new Error("must not run"); },
@@ -459,7 +459,7 @@ test("writer client persists before network and can inspect a lost start without
   const store = createResourceCenterRecoveryStore(journalPath);
   let ticket;
   const bootstrap = {
-    endpoint: "https://clued.example/v1/resource-center/write",
+    endpoint: "https://whimwren.example/v1/resource-center/write",
     resolve_provider_identity: async () => ({}), verify_postcondition: async () => ({}),
     persist_recovery: async (value) => { await store.persist_recovery(value); ticket = value; },
   };
@@ -506,7 +506,7 @@ test("writer client persists before network and can inspect a lost start without
 test("writer client rejects substituted replies and unqualified operations", async () => {
   let calls = 0;
   const client = createResourceCenterWriteClient({
-    endpoint: "https://clued.example/v1/resource-center/write", binding_token: `clued_rcw_${"a".repeat(40)}`,
+    endpoint: "https://whimwren.example/v1/resource-center/write", binding_token: `clued_rcw_${"a".repeat(40)}`,
     resolve_provider_identity: async () => ({}), verify_postcondition: async () => ({}),
     persist_recovery: async () => {},
     fetch: async (_url, options) => {
@@ -577,7 +577,7 @@ test("non-create operation matrix preserves test files without authority, reserv
 test("unavailable durable recovery storage prevents all service calls", async () => {
   let calls = 0;
   const client = createResourceCenterWriteClient({
-    endpoint: "https://clued.example/v1/resource-center/write", binding_token: `clued_rcw_${"a".repeat(40)}`,
+    endpoint: "https://whimwren.example/v1/resource-center/write", binding_token: `clued_rcw_${"a".repeat(40)}`,
     resolve_provider_identity: async () => ({}), verify_postcondition: async () => ({}),
     persist_recovery: async () => { throw new Error("disk unavailable"); },
     fetch: async () => { calls += 1; throw new Error("must not call"); },

@@ -8,7 +8,7 @@ import test from 'node:test';
 import {build,stop} from 'esbuild';
 import {fixture,ids} from './resource-center-cloud-executor.fixture.mjs';
 
-const dir=await mkdtemp(path.join(os.tmpdir(),'clued-cloud-recovery-'));
+const dir=await mkdtemp(path.join(os.tmpdir(),'whimwren-cloud-recovery-'));
 async function load(name) {
   const outfile=path.join(dir,name+'.mjs');
   await build({entryPoints:[fileURLToPath(new URL('../worker/'+name+'.ts',import.meta.url))],outfile,bundle:true,platform:'node',format:'esm'});
@@ -146,7 +146,7 @@ test('lost or late settlement remains unknown and never resends the finalization
 test('native recovery HTTP accepts only original IDs, preserves native JWT plus fixed issuer, and never dispatches',async()=>{
   const {loadContinuityWorker}=await import('./worker-continuity-loader.mjs'),worker=await loadContinuityWorker();
   const f=await setup({token:{expires_at_ms:Date.now()+3600000}}),issuer='synthetic-recovery-issuer-'.repeat(3);
-  const origin='https://clued.example.invalid';
+  const origin='https://whimwren.example.invalid';
   const env={ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",WHIMWREN_STORAGE_ACCOUNT_V1:'true',WHIMWREN_STORAGE_GOOGLE_V1:'true',WHIMWREN_STORAGE_JOBS_V1:'false',WHIMWREN_STORAGE_EXECUTOR_V1:'false',
     WHIMWREN_STORAGE_CONNECTOR_ISSUER:issuer,WHIMWREN_STORAGE_GOOGLE_CLIENT_ID:f.config.client_id,WHIMWREN_STORAGE_VAULT_KEYS:JSON.stringify(f.config.vault),
     SUPABASE_URL:'https://db.example.invalid',SUPABASE_PUBLISHABLE_KEY:'fixture-public'};
@@ -197,7 +197,7 @@ test('native recovery HTTP accepts only original IDs, preserves native JWT plus 
 test('account-policy recovery uses native Owner preflight, read-only descriptor and durable v2 settlement',async()=>{
   const {loadContinuityWorker}=await import('./worker-continuity-loader.mjs'),worker=await loadContinuityWorker();
   const f=await setup({token:{expires_at_ms:Date.now()+3600000}}),issuer='synthetic-account-recovery-issuer-'.repeat(3);
-  const origin='https://clued.example.invalid',ref=f.base.reference,before=globalThis.fetch,calls=[];
+  const origin='https://whimwren.example.invalid',ref=f.base.reference,before=globalThis.fetch,calls=[];
   const env={ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",WHIMWREN_STORAGE_ACCOUNT_V1:'true',WHIMWREN_STORAGE_GOOGLE_V1:'true',WHIMWREN_STORAGE_JOBS_V2:'true',
     WHIMWREN_STORAGE_EXECUTOR_V1:'false',WHIMWREN_STORAGE_CONNECTOR_ISSUER:issuer,
     WHIMWREN_STORAGE_GOOGLE_CLIENT_ID:f.config.client_id,WHIMWREN_STORAGE_VAULT_KEYS:JSON.stringify(f.config.vault),
@@ -246,7 +246,7 @@ test('account-policy recovery uses native Owner preflight, read-only descriptor 
 
 test('Owner recovery start and callback inspect use the secret-bound account-policy RPC',async()=>{
   const {loadContinuityWorker}=await import('./worker-continuity-loader.mjs'),worker=await loadContinuityWorker();
-  const origin='https://clued.example.invalid',issuer='fixture-account-recovery-issuer-'.repeat(3);
+  const origin='https://whimwren.example.invalid',issuer='fixture-account-recovery-issuer-'.repeat(3);
   const owner='11111111-1111-4111-8111-111111111111',connection='22222222-2222-4222-8222-222222222222',
     job='33333333-3333-4333-8333-333333333333';
   const redirect=origin+'/storage/google/callback',client='fixture-google-client';

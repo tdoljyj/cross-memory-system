@@ -80,7 +80,7 @@ provider root is quiet. Complete the original authorized recovery and any requir
 reauthorization before enabling a successor; do not remove journals or the stop
 marker to make qualification pass.
 
-The operator may register the pinned `Renew-CluedResourceCenter.ps1` with Windows
+The operator may register the pinned `Renew-WhimwrenResourceCenter.ps1` with Windows
 Task Scheduler using `install-resource-center-renewal-task.ps1`, under the same interactive user, least privilege, every 15 minutes
 and at logon. No password, administrator rights, RDP changes or ACL changes are
 required. Use hidden PowerShell, scrubbed environment and the fixed pinned
@@ -95,7 +95,7 @@ An already disabled task stays disabled during staging; source review, package
 creation and local pin checks are not evidence that scheduling or live renewal
 has been enabled.
 
-`Stop-CluedResourceCenter.ps1` (or its double-click `.cmd` launcher) first fsyncs a monotonic local stop marker, then atomically
+`Stop-WhimwrenResourceCenter.ps1` (or its double-click `.cmd` launcher) first fsyncs a monotonic local stop marker, then atomically
 revokes the server grant and current pair, even after expiry/lost delivery.
 Historical receipts cannot reactivate it. Stop must remain possible with an
 executor fence; it does not clear that fence or settle effects. If the network

@@ -10,7 +10,7 @@ An active `work_log` Event truth carrier (`ACTIVE_UNSTRUCTURED`, `ACTIVE_TYPED` 
 
 ## 1. Guard
 
-`public.clued_mcp_append_event` (MCP `whimwren_append_event`, REST `/v1/continuity/events` and the OAuth call path) rejects `event_type` `decision`, `correction` and `retraction` with the request rule `decision_event_requires_record` (SQLSTATE 42501). The Worker returns it as an `isError` tool result with category `request_rule` and a hint. Nothing is written.
+`public.whimwren_mcp_append_event` (MCP `whimwren_append_event`, REST `/v1/continuity/events` and the OAuth call path) rejects `event_type` `decision`, `correction` and `retraction` with the request rule `decision_event_requires_record` (SQLSTATE 42501). The Worker returns it as an `isError` tool result with category `request_rule` and a hint. Nothing is written.
 
 - Authentication runs first, so an unknown token never learns the rule.
 - A retry with the `idempotency_key` of an Event that this Binding appended before the guard still returns `duplicate`.
@@ -20,11 +20,11 @@ An active `work_log` Event truth carrier (`ACTIVE_UNSTRUCTURED`, `ACTIVE_TYPED` 
   - `whimwren_decision_supersede` to replace a decision;
   - `whimwren_record_mutate update` to correct a record;
   - `whimwren_event_carrier_transition` for an existing active Event.
-- `whimwren_event_carrier_transition` still appends supersede and retract successors. It uses the unguarded body `clued_private.clued_mcp_append_event_unguarded`, which no API role may execute.
+- `whimwren_event_carrier_transition` still appends supersede and retract successors. It uses the unguarded body `whimwren_private.whimwren_mcp_append_event_unguarded`, which no API role may execute.
 
 ## 2. Block reasons
 
-`clued_private.blocking_event_carriers_v1(user, scopes, record_types)` returns `null` when nothing blocks. Otherwise it returns:
+`whimwren_private.blocking_event_carriers_v1(user, scopes, record_types)` returns `null` when nothing blocks. Otherwise it returns:
 
 ```json
 {
@@ -60,7 +60,7 @@ An active `work_log` Event truth carrier (`ACTIVE_UNSTRUCTURED`, `ACTIVE_TYPED` 
 
 The two read surfaces add these keys only when a carrier blocks, so unblocked responses are unchanged:
 
-- **`whimwren_record_list`** (both the Binding list and the owner list `clued_user_record_list`), for current reads of `state`, `task` or `decision`: adds `withheld_by_active_events`, which is the object above plus `withheld_record_count`. The count is the number of active records of the requested type in the authorized scopes whose fence is `SHADOWED_BY_ACTIVE_EVENT` or `UNKNOWN`. A project read covers the scopes of all of that Project's aliases. History reads are unchanged.
+- **`whimwren_record_list`** (both the Binding list and the owner list `whimwren_user_record_list`), for current reads of `state`, `task` or `decision`: adds `withheld_by_active_events`, which is the object above plus `withheld_record_count`. The count is the number of active records of the requested type in the authorized scopes whose fence is `SHADOWED_BY_ACTIVE_EVENT` or `UNKNOWN`. A project read covers the scopes of all of that Project's aliases. History reads are unchanged.
 - **`whimwren_session_resume`**: adds `blocking_event_carriers`, an array that holds one object for the session's own scope. For a project session whose Binding may read Global (the same test the currentness vector uses), it holds a second object for Global.
 
 ## Not changed

@@ -99,7 +99,7 @@ test('isolated child environment excludes production credentials and caller gate
 
 test('IPC Worker host supplies a real signed gateway JWT to the loopback HTTP boundary without logging it',
   { timeout: 30000 }, async () => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-local-gateway-'));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-local-gateway-'));
     let verified = false;
     const server = http.createServer((request, response) => {
       const token = request.headers.authorization?.replace(/^Bearer /, '') ?? '';

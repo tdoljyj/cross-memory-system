@@ -19,13 +19,13 @@ values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','authenticated','authenticated','a@example.test',now(),now()),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','authenticated','authenticated','b@example.test',now(),now());
 
-insert into public.clued_projects(
+insert into public.whimwren_projects(
   id,user_id,name,normalized_name,certainty_status,progress_status,confidence,context_key,confirmed_at
 ) values
   ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Confirmed','confirmed','confirmed','active',1,'project:cccccccc-cccc-4ccc-8ccc-cccccccccccc',now()),
   ('dddddddd-dddd-4ddd-8ddd-dddddddddddd','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Candidate','candidate','unconfirmed','not_started',0.5,'project:dddddddd-dddd-4ddd-8ddd-dddddddddddd',null);
 
-insert into public.clued_memories(user_id,title,content)
+insert into public.whimwren_memories(user_id,title,content)
 values('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','Private B','Must stay isolated');
 
 set local role authenticated;
@@ -33,48 +33,48 @@ select set_config('request.jwt.claim.sub','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 select set_config('request.jwt.claims','{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated"}',true);
 
 select is(
-  (select count(*) from public.clued_memories where user_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
+  (select count(*) from public.whimwren_memories where user_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
   0::bigint,
   'RLS hides another user records'
 );
 
 select lives_ok($test$
-  select public.clued_user_record_write('{
+  select public.whimwren_user_record_write('{
     "action":"create","idempotency_key":"task-global-0001","scope":"global",
     "record_type":"task","status":"backlog","title":"Ship G4","content":"Run isolated proof"
   }'::jsonb)
 $test$,'Account wrapper creates a global task');
 
 select lives_ok($test$
-  select public.clued_user_record_write('{
+  select public.whimwren_user_record_write('{
     "action":"create","idempotency_key":"task-global-0001","scope":"global",
     "record_type":"task","status":"backlog","title":"Ship G4","content":"Run isolated proof"
   }'::jsonb)
 $test$,'Same key and payload is idempotent');
 
 select is(
-  (select count(*) from public.clued_memories where title='Ship G4'),
+  (select count(*) from public.whimwren_memories where title='Ship G4'),
   1::bigint,
   'Idempotent replay does not duplicate the record'
 );
 
 select throws_ok($test$
-  select public.clued_user_record_write('{
+  select public.whimwren_user_record_write('{
     "action":"create","idempotency_key":"task-global-0001","scope":"global",
     "record_type":"task","status":"backlog","title":"Different","content":"Different payload"
   }'::jsonb)
 $test$,'23505','idempotency_key_conflict','Same key with different payload conflicts');
 
 select throws_ok($test$
-  select public.clued_user_record_write(jsonb_build_object(
+  select public.whimwren_user_record_write(jsonb_build_object(
     'action','update','idempotency_key','task-stale-00001','scope','global',
-    'record_type','task','record_id',(select id from public.clued_memories where title='Ship G4'),
+    'record_type','task','record_id',(select id from public.whimwren_memories where title='Ship G4'),
     'expected_version',99,'title','Stale update','content','Must not win'
   ))
 $test$,'23505','record_version_conflict','Stale expected version is rejected as an API conflict');
 
 select throws_ok($test$
-  select public.clued_user_record_write('{
+  select public.whimwren_user_record_write('{
     "action":"create","idempotency_key":"candidate-task-01","scope":"project",
     "project_id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","record_type":"task",
     "status":"backlog","title":"Forbidden","content":"Candidate cannot own records"
@@ -82,7 +82,7 @@ select throws_ok($test$
 $test$,'42501','project_not_confirmed','Unconfirmed project cannot create records');
 
 select lives_ok($test$
-  select public.clued_user_record_write('{
+  select public.whimwren_user_record_write('{
     "action":"create","idempotency_key":"project-task-0001","scope":"project",
     "project_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","record_type":"task",
     "status":"backlog","title":"Project task","content":"One canonical body"
@@ -90,22 +90,22 @@ select lives_ok($test$
 $test$,'Confirmed project creates a canonical task');
 
 select is(
-  (select r.id from public.clued_records_v2 r where r.title='Project task'),
-  (select g.id from public.clued_global_work_v2 g where g.title='Project task'),
+  (select r.id from public.whimwren_records_v2 r where r.title='Project task'),
+  (select g.id from public.whimwren_global_work_v2 g where g.title='Project task'),
   'Global and Project queries preserve one canonical ID'
 );
 
 select lives_ok($test$
-  select public.clued_user_record_write('{
+  select public.whimwren_user_record_write('{
     "action":"create","idempotency_key":"archive-snapshot-1","scope":"global",
     "record_type":"archive_snapshot","status":"archived","title":"Snapshot","content":"Immutable"
   }'::jsonb)
 $test$,'Archive snapshot can be created');
 
 select throws_ok($test$
-  select public.clued_user_record_write(jsonb_build_object(
+  select public.whimwren_user_record_write(jsonb_build_object(
     'action','update','idempotency_key','archive-update-01','scope','global',
-    'record_type','archive_snapshot','record_id',(select id from public.clued_memories where title='Snapshot'),
+    'record_type','archive_snapshot','record_id',(select id from public.whimwren_memories where title='Snapshot'),
     'expected_version',1,'title','Changed','content','Forbidden'
   ))
 $test$,'55000','archive_snapshot_immutable','Archive snapshot cannot be updated');
@@ -113,7 +113,7 @@ $test$,'55000','archive_snapshot_immutable','Archive snapshot cannot be updated'
 select ok(
   exists(
     select 1 from public.clued_audit_receipts r
-    join public.clued_context_events e
+    join public.whimwren_context_events e
       on e.user_id=r.user_id and e.record_id::text=r.object_id
      where r.idempotency_key='task-global-0001'
        and r.request_sha256 ~ '^[0-9a-f]{64}$'
@@ -124,7 +124,7 @@ select ok(
 
 reset role;
 
-insert into public.clued_projects(
+insert into public.whimwren_projects(
   id,user_id,name,normalized_name,certainty_status,progress_status,confidence,context_key,
   confirmed_at,dismissed_at,merged_into_project_id
 ) values (
@@ -134,7 +134,7 @@ insert into public.clued_projects(
   'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
 );
 
-insert into public.clued_context_events(
+insert into public.whimwren_context_events(
   id,user_id,context_key,event_type,payload,event_schema_version,
   committed_canonical_version,canonical_event_type,target_refs,event_scope,
   change_summary,result,audit_visibility,evidence_refs,artifact_refs,content_hash
@@ -208,28 +208,28 @@ select set_config('request.jwt.claim.sub','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 select set_config('request.jwt.claims','{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated"}',true);
 
 select is(
-  public.clued_user_record_list('{"level":"global","record_type":"log","limit":200}'::jsonb)
+  public.whimwren_user_record_list('{"level":"global","record_type":"log","limit":200}'::jsonb)
     #>> '{records,0,canonical_event_type}',
   'production_deployment_completed',
   'Log list exposes the canonical event type'
 );
 
 select is(
-  public.clued_user_record_list('{"level":"global","record_type":"log","limit":200}'::jsonb)
+  public.whimwren_user_record_list('{"level":"global","record_type":"log","limit":200}'::jsonb)
     #>> '{records,0,change_summary,2,summary}',
   'healthz 200',
   'Log list exposes readable change summary evidence'
 );
 
 select is(
-  public.clued_user_record_list('{"level":"global","record_type":"log","limit":200}'::jsonb)
+  public.whimwren_user_record_list('{"level":"global","record_type":"log","limit":200}'::jsonb)
     #>> '{records,0,committed_canonical_version}',
   '580',
   'Log list exposes the committed canonical version'
 );
 
 select is(
-  jsonb_array_length(public.clued_user_record_list(
+  jsonb_array_length(public.whimwren_user_record_list(
     '{"level":"global","record_type":"log","limit":200}'::jsonb
   )->'records'),
   1,
@@ -237,56 +237,56 @@ select is(
 );
 
 select ok(
-  not (public.clued_user_record_list(
+  not (public.whimwren_user_record_list(
     '{"level":"global","record_type":"log","limit":200}'::jsonb
   )->'records' @> '[{"id":"880582"}]'::jsonb),
   'Global log hides same-user audit_only events'
 );
 
 select ok(
-  not (public.clued_user_record_list(
+  not (public.whimwren_user_record_list(
     '{"level":"global","record_type":"log","limit":200}'::jsonb
   )->'records' @> '[{"id":"880583"}]'::jsonb),
   'Global log hides same-user profile events'
 );
 
 select ok(
-  public.clued_user_record_list(
+  public.whimwren_user_record_list(
     '{"level":"project","project_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","record_type":"log","limit":200}'::jsonb
   )->'records' @> '[{"id":"880585","project_id":null,"canonical_event_type":"canonical_project_work_log"}]'::jsonb,
   'Project log resolves canonical event_scope when legacy project_id is null'
 );
 
 select ok(
-  public.clued_user_record_list(
+  public.whimwren_user_record_list(
     '{"level":"project","project_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","record_type":"log","limit":200}'::jsonb
   )->'records' @> '[{"id":"880587","canonical_event_type":"merged_project_work_log"}]'::jsonb,
   'Project log maps a merged source scope through the effective project closure'
 );
 
 select ok(
-  not (public.clued_user_record_list(
+  not (public.whimwren_user_record_list(
     '{"level":"project","project_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","record_type":"log","limit":200}'::jsonb
   )->'records' @> '[{"id":"880588"}]'::jsonb),
   'Project log hides same-user audit_only events'
 );
 
 select ok(
-  not (public.clued_user_record_list(
+  not (public.whimwren_user_record_list(
     '{"level":"project","project_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","record_type":"log","limit":200}'::jsonb
   )->'records' @> '[{"id":"880584"}]'::jsonb),
   'Project log hides a different project event'
 );
 
 select ok(
-  not (public.clued_user_record_list(
+  not (public.whimwren_user_record_list(
     '{"level":"project","project_id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","record_type":"log","limit":200}'::jsonb
   )->'records' @> '[{"id":"880585"}]'::jsonb),
   'Canonical project event is visible only in its resolved project'
 );
 
 select ok(
-  not (public.clued_user_record_list(
+  not (public.whimwren_user_record_list(
     '{"level":"project","project_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","record_type":"log","limit":200}'::jsonb
   )->'records' @> '[{"id":"880586"}]'::jsonb),
   'Malformed project event_scope fails closed'

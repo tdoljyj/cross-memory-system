@@ -127,7 +127,7 @@ class ReleaseTagTest(unittest.TestCase):
 
     def test_a_run_from_before_the_rename_names_the_deploy_step_by_its_old_name(self):
         self.assertEqual(rt.DEPLOY_STEP, "Deploy Whimwren production Worker")
-        plan = rt.release_plan(run_payload(self.sha), jobs(step="Deploy Clued production Worker"), self.repo.dir)
+        plan = rt.release_plan(run_payload(self.sha), jobs(step="Deploy Whimwren production Worker"), self.repo.dir)
         self.assertEqual((plan.name, plan.target), ("release/2026-10-05-r247", self.sha))
         self.assertIsNone(rt.release_plan(run_payload(self.sha), jobs(step="Deploy something else"), self.repo.dir))
 

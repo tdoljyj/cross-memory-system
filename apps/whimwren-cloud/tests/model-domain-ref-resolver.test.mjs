@@ -44,5 +44,5 @@ test('resolver SQL is separate, fixed-scope read and does not bypass verify gran
   assert(!/insert\s+into|update\s+|delete\s+from|grant\s+execute/i.test(sql));
   assert(!sql.includes('owner_grants_v1'));assert(!sql.includes('model_domain_source_candidate'));
   const verify=readFileSync(new URL('../../../development/contracts/model-program/stage-admission/repo-integration-candidate/readonly/domain-reader.candidate.sql',import.meta.url),'utf8');
-  assert(verify.indexOf('INDEPENDENT_NATIVE_GRANT_MISSING')<verify.indexOf('from public.clued_memories'));
+  assert(verify.indexOf('INDEPENDENT_NATIVE_GRANT_MISSING')<verify.indexOf('from public.whimwren_memories'));
 });

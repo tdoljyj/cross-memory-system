@@ -4,9 +4,9 @@
   "authority_effect": "NONE",
   "actual_grants_created": 0,
   "existing_protected_storage": [
-    "clued_private.owner_grant_actions",
-    "clued_private.owner_grants_v1",
-    "clued_private.native_confirmation_tokens"
+    "whimwren_private.owner_grant_actions",
+    "whimwren_private.owner_grants_v1",
+    "whimwren_private.native_confirmation_tokens"
   ],
   "ordinary_record_flags_sufficient": false,
   "registered_actions_required": [

@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 # Operator-only registration, never a consumer command. No password or elevation.
-$taskName = 'Clued Resource Center Credential Renewal'
+$taskName = 'Whimwren Resource Center Credential Renewal'
 $full = [IO.Path]::GetFullPath($LauncherPath)
 if ($full -ne $LauncherPath -or $full.Contains('"')) { throw 'RENEWAL_TASK_PATH_INVALID' }
 $file = Get-Item -LiteralPath $full
@@ -20,7 +20,7 @@ $repeat = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -Repetitio
 $logon = New-ScheduledTaskTrigger -AtLogOn -User $user
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 3)
-$task = New-ScheduledTask -Action $action -Trigger @($repeat,$logon) -Principal $principal -Settings $settings -Description 'Deterministic same-scope Clued credential renewal. No model, no provider effects. Failure remains closed.'
+$task = New-ScheduledTask -Action $action -Trigger @($repeat,$logon) -Principal $principal -Settings $settings -Description 'Deterministic same-scope Whimwren credential renewal. No model, no provider effects. Failure remains closed.'
 if ($ValidateOnly) {
   @{status='validated-not-installed';task_name=$taskName;run_level=[string]$principal.RunLevel;logon_type=[string]$principal.LogonType;interval=$repeat.Repetition.Interval;duration=$repeat.Repetition.Duration} | ConvertTo-Json -Compress
   exit 0

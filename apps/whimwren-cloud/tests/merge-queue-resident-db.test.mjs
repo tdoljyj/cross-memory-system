@@ -32,7 +32,7 @@ const connect = async (role) => {
 };
 const command = async (input, token = heartbeatToken) => (await ci.query(
   'select public.whimwren_work_verify_v1($1,$2) v', [token, { scope: 'global', ...input }])).rows[0].v;
-const report = (data = { contract: 'clued.merge-queue-node-view/1' }, token) => command({ action: 'ci_queue_report', view: data }, token);
+const report = (data = { contract: 'whimwren.merge-queue-node-view/1' }, token) => command({ action: 'ci_queue_report', view: data }, token);
 const beat = () => command({ action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'ACTIVE', probe: 'held',
   ci_source_manifest_sha256: digest('source'), service_running: true, snapshot_age_seconds: 5 });
 const ok = (result) => {
@@ -44,7 +44,7 @@ const heartbeatAge = (age) => admin.query(`update whimwren_private.ci_node_liven
   where node_id=$1 returning last_heartbeat_at`, [nodeId, age]);
 
 before(async () => {
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-merge-queue-resident-'));
+  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-merge-queue-resident-'));
   server = newCluster({ databaseDir: directory, user: 'postgres', password: digest(uuid()), persistent: false,
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
   await startCluster(server);
@@ -100,7 +100,7 @@ before(async () => {
       array['ci:heartbeat'],array['global']) returning id`, [user, heartbeatToken])).rows[0];
   await admin.query(`insert into whimwren_private.authorizations_v12
     (binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
-    values($1,null,$2,'clued-headless','queue view heartbeat','clued:ci-heartbeat',now()+interval '30 days','headless')`, [id, user]);
+    values($1,null,$2,'clued-headless','queue view heartbeat','whimwren:ci-heartbeat',now()+interval '30 days','headless')`, [id, user]);
   await admin.query(`insert into whimwren_private.ci_node_heartbeat_link_v1
     (user_id,heartbeat_binding_id,node_binding_id,linked_at,linked_receipt_id) values($1,$2,$3,now(),$4)`,
   [user, id, binding, receipt.id]);
@@ -114,7 +114,7 @@ after(async () => {
 });
 
 // Task 53326f79 PR-C (migration 20261212040000): the node queue view, its report door (ci_queue_report) and the resident view
-// function public.clued_merge_queue_resident_v1 are gone. What this file still pins is what stays: the heartbeat connection beats
+// function public.whimwren_merge_queue_resident_v1 are gone. What this file still pins is what stays: the heartbeat connection beats
 // through the CI command door and nothing else, and the fleet's liveness row moves with it. The report cases died with their object.
 test('心跳仍经 CI 命令门推进 liveness 行', async () => {
   ok(await beat());
@@ -142,7 +142,7 @@ test('心跳连接只能做心跳，其余动作被拒', async () => {
 
 test('常驻视图函数与队列视图表已删除，任何角色都没有它们的权限', async () => {
   const { rows: [gone] } = await admin.query(`select
-    to_regprocedure('public.clued_merge_queue_resident_v1(jsonb)') is null as view_function_gone,
+    to_regprocedure('public.whimwren_merge_queue_resident_v1(jsonb)') is null as view_function_gone,
     to_regclass('whimwren_private.ci_node_queue_view_v1') is null as table_gone`);
   assert.deepEqual(gone, { view_function_gone: true, table_gone: true });
 });

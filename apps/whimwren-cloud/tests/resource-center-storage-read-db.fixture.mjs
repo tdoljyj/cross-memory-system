@@ -35,7 +35,7 @@ export async function testStorageRead(t, admin, server, user, decision,{demandRe
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
   const createRoot = async () => {
-    const suffix = randomUUID(), root = `/storage-read-${suffix}/Clued_资料中心`, rootId = `read-root-${suffix}`;
+    const suffix = randomUUID(), root = `/storage-read-${suffix}/Whimwren_资料中心`, rootId = `read-root-${suffix}`;
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `storage-read/${suffix}`,
       managed_root: root, root_folder_id: rootId, root_parent_id: `read-parent-${suffix}`, root_folder_version: "1" });
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;

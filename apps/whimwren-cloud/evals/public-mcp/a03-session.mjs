@@ -157,7 +157,7 @@ export async function readRedactedPkceAssertion(env = process.env) {
     "scope",
   ];
   assert.deepEqual(Object.keys(assertion).sort(), expectedKeys, "unexpected PKCE assertion fields");
-  assert.equal(assertion.contract, "clued-a03-pkce-redacted-v1");
+  assert.equal(assertion.contract, "whimwren-a03-pkce-redacted-v1");
   assert.ok(Number.isFinite(Date.parse(assertion.captured_at)), "invalid PKCE capture timestamp");
   assert.equal(assertion.authorization_endpoint, A03.authorizationEndpoint);
   assert.equal(assertion.response_type, "code");

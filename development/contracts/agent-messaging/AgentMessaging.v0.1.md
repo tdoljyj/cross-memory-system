@@ -30,11 +30,11 @@ Agent 合同 §1.7 对 `work_claim_conflict` 只写了"停下并告诉 Owner 谁
 
 迁移 `apps/whimwren-cloud/supabase/migrations/20261006090000_agent_messages_v1.sql`：
 
-| RPC（Binding；委托 OAuth 经 `clued_oauth_call` 同名进入） | 作用 | 权限 |
+| RPC（Binding；委托 OAuth 经 `whimwren_oauth_call` 同名进入） | 作用 | 权限 |
 |---|---|---|
-| `clued_agent_message_send_v1` | 发送、回复、关闭 thread | 消息所在 context 的 `context:write` |
-| `clued_agent_inbox_v1` | 读收件（`open` 默认 / `unread` / `all`）、已发（`sent`）或整个 thread；`claim_id` 只看发给某认领的（不能与 `thread_id` 同用）。返回的收件只在本次读取是其收件方时标为已读（§4.8）：每条带 `marked_read`，`left_unread` 数出看到但留给收件方的未读条数 | `context:read` |
-| `clued_agent_inbox_summary_v1` | 未读数、待答复请求数、等待对方答复数、最近 5 条未读（不含正文）；可按 `claim_id` 只看发给某认领的 | `context:read`，只读 |
+| `whimwren_agent_message_send_v1` | 发送、回复、关闭 thread | 消息所在 context 的 `context:write` |
+| `whimwren_agent_inbox_v1` | 读收件（`open` 默认 / `unread` / `all`）、已发（`sent`）或整个 thread；`claim_id` 只看发给某认领的（不能与 `thread_id` 同用）。返回的收件只在本次读取是其收件方时标为已读（§4.8）：每条带 `marked_read`，`left_unread` 数出看到但留给收件方的未读条数 | `context:read` |
+| `whimwren_agent_inbox_summary_v1` | 未读数、待答复请求数、等待对方答复数、最近 5 条未读（不含正文）；可按 `claim_id` 只看发给某认领的 | `context:read`，只读 |
 
 Worker（`apps/whimwren-cloud/worker/agent-messages.ts`，开关 `WHIMWREN_AGENT_MESSAGES_V1`，默认关）：
 
@@ -87,7 +87,7 @@ Worker（`apps/whimwren-cloud/worker/agent-messages.ts`，开关 `WHIMWREN_AGENT
 2. 生产迁移 `20261006090000_agent_messages_v1.sql`（`migration.production`）与 Worker 发布（`release.production`），Owner 在 Whimwren 页面批准。
 3. Owner 打开 `WHIMWREN_AGENT_MESSAGES_V1`。在此之前工具不出现，resume 不变。
 4. 第 2 步：不改迁移；合入后 Worker 发布（`release.production`），新合同经 `/whimwren-agent.md` 提供。
-5. BUG-20261007-004（Task `d35e10cc`）：先生产迁移 `20261211030000_agent_message_holder_reads.sql`（发布工作流 migrate 模式），再 Worker 发布（`release.production`）。迁移以生产现行的 `clued_agent_inbox_v1`（`20261006090000` 经 `20261009020000` 加 `owner_answers`、`20261017201529` 加收件人预筛）为底前向替换，`owner_answers`、预筛和授权不变；带 `claim_id` 而不带 `session_ref` 时，`owner_answers` 用该认领的持有会话，同 summary。迁移在前：旧 Worker 不传 `claim_id`，行为即刻变成只替收件方标已读。合同 §1.7 的对应文字随合同版本另提（Task `d35e10cc`）。
+5. BUG-20261007-004（Task `d35e10cc`）：先生产迁移 `20261211030000_agent_message_holder_reads.sql`（发布工作流 migrate 模式），再 Worker 发布（`release.production`）。迁移以生产现行的 `whimwren_agent_inbox_v1`（`20261006090000` 经 `20261009020000` 加 `owner_answers`、`20261017201529` 加收件人预筛）为底前向替换，`owner_answers`、预筛和授权不变；带 `claim_id` 而不带 `session_ref` 时，`owner_answers` 用该认领的持有会话，同 summary。迁移在前：旧 Worker 不传 `claim_id`，行为即刻变成只替收件方标已读。合同 §1.7 的对应文字随合同版本另提（Task `d35e10cc`）。
 
 ## 7. 账号级总开关
 
@@ -96,10 +96,10 @@ Owner 决定 `2bacda7a`（2026-10-08）：Agent 消息由一个账号级开关�
 **第 1 步**（Task `17a8649b`，本 PR）：
 
 - 迁移 `apps/whimwren-cloud/supabase/migrations/20261008190000_agent_messages_switch_v1.sql`：
-  - `clued_private.agent_message_settings_v1` 每账号一行；没有行即开启，新账号不用设置。
-  - `clued_agent_messages_setting_v1` 读取、`clued_agent_messages_setting_set_v1` 切换（`{enabled, base_version}`，页面显示的版本不是当前版本时答 `agent_messages_setting_version_conflict`）。两者只认本人直接登录的账号会话（`authorization_owner_v12`），Binding、委托 OAuth 登录和 MCP 工具都调不到；切换还要求登录带会话 ID。每次真正的切换留一条回执（`AGENT_MESSAGES_ENABLED` / `AGENT_MESSAGES_DISABLED`），与原值相同则什么也不写。
-  - 关闭时 `clued_agent_message_send_v1` 对新消息和回复答 `agent_messages_disabled`，附 `how_to`：告诉 Owner 要找谁、为什么，不绕过。判断放在幂等重放之后、账号锁之内，所以关闭前已提交的发送重放仍返回原消息。读收件不受影响。
-  - `clued_agent_inbox_summary_v1` 带 `agent_messages_enabled`。
+  - `whimwren_private.agent_message_settings_v1` 每账号一行；没有行即开启，新账号不用设置。
+  - `whimwren_agent_messages_setting_v1` 读取、`whimwren_agent_messages_setting_set_v1` 切换（`{enabled, base_version}`，页面显示的版本不是当前版本时答 `agent_messages_setting_version_conflict`）。两者只认本人直接登录的账号会话（`authorization_owner_v12`），Binding、委托 OAuth 登录和 MCP 工具都调不到；切换还要求登录带会话 ID。每次真正的切换留一条回执（`AGENT_MESSAGES_ENABLED` / `AGENT_MESSAGES_DISABLED`），与原值相同则什么也不写。
+  - 关闭时 `whimwren_agent_message_send_v1` 对新消息和回复答 `agent_messages_disabled`，附 `how_to`：告诉 Owner 要找谁、为什么，不绕过。判断放在幂等重放之后、账号锁之内，所以关闭前已提交的发送重放仍返回原消息。读收件不受影响。
+  - `whimwren_agent_inbox_summary_v1` 带 `agent_messages_enabled`。
 - Worker（`worker/agent-messages.ts`）：resume 和续租折入的 `agent_inbox` 带 `messages_enabled`；关闭时附 `messages_disabled_notice`。
 - 页面 `/agent-messages`：显示当前状态和是否默认，一个按钮切换；首页导航加入口。
 

@@ -58,7 +58,7 @@ const policyDoc = (taskClass) => ({
 
 test('Information Flow token hardening: F01 burn order, L29 session binding, L30 action filter',
   { timeout: 900000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-if-th-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-if-th-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

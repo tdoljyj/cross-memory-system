@@ -9,7 +9,7 @@
 
 ## Checks run locally
 
-<!-- Run from apps/clued-cloud; name the database suites you ran (npm run test:db or a named test:* suite). -->
+<!-- Run from apps/whimwren-cloud; name the database suites you ran (npm run test:db or a named test:* suite). -->
 - [ ] `npm run lint`
 - [ ] `npm run typecheck`
 - [ ] `npm run build`

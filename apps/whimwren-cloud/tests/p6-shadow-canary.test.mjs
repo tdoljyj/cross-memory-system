@@ -56,7 +56,7 @@ test("Snapshot transition lock retries only genuine cross-platform contention", 
 
 function recordEvidence(file, row) {
   if (!frozenEvidence.has(file)) frozenEvidence.set(file, []);
-  frozenEvidence.get(file).push({ contract: "clued.p6.validation-result.v1", ...row });
+  frozenEvidence.get(file).push({ contract: "whimwren.p6.validation-result.v1", ...row });
 }
 
 async function createP6Database(root, label) {
@@ -96,12 +96,12 @@ async function createP6Database(root, label) {
   await client.query(`insert into auth.users(id,email) values
     ('${DB_IDS.owner}','owner@p6.invalid'),('${DB_IDS.tenantBUser}','tenant-b@p6.invalid')`);
   await client.query(`
-    insert into public.clued_organizations(id,tenant_key,name) values
+    insert into public.whimwren_organizations(id,tenant_key,name) values
       ('${DB_IDS.orgA}','p6-a','P6 A'),('${DB_IDS.orgB}','p6-b','P6 B');
-    insert into public.clued_workspaces(id,organization_id,workspace_key,name) values
+    insert into public.whimwren_workspaces(id,organization_id,workspace_key,name) values
       ('${DB_IDS.workspaceA}','${DB_IDS.orgA}','p6-a','P6 A'),
       ('${DB_IDS.workspaceB}','${DB_IDS.orgB}','p6-b','P6 B');
-    insert into public.clued_workspace_memberships(
+    insert into public.whimwren_workspace_memberships(
       organization_id,workspace_id,user_id,role,scopes,purposes,expires_at
     ) values
       ('${DB_IDS.orgA}','${DB_IDS.workspaceA}','${DB_IDS.owner}','owner',
@@ -162,8 +162,8 @@ async function p5Surface(server) {
         to_regprocedure('public.clued_p5_attempt_resolve(text,jsonb,uuid)') as attempt_resolve,
         to_regprocedure('public.clued_p5_mutate(text,jsonb,uuid)') as mutate,
         to_regprocedure('public.clued_p5_record_commit_failure(text,jsonb,uuid,text)') as record_commit_failure,
-        to_regclass('public.clued_p5_gateway_attempts') as attempts,
-        to_regclass('public.clued_p5_idempotency') as idempotency`)).rows[0];
+        to_regclass('public.whimwren_p5_gateway_attempts') as attempts,
+        to_regclass('public.whimwren_p5_idempotency') as idempotency`)).rows[0];
     return { session_status: session.status, removed };
   } finally {
     await client.end();
@@ -184,8 +184,8 @@ async function databaseFingerprint(server) {
         order by grantee,table_schema,table_name,privilege_type`);
     const state = await client.query("select id,version,content from public.whimwren_memories where id=$1", [DB_IDS.recordA]);
     const atomicity = await client.query(`select
-        (select count(*)::int from public.clued_p5_events where target_id=$1) as events,
-        (select count(*)::int from public.clued_p5_receipts where target_id=$1 and status='committed') as receipts`, [DB_IDS.recordA]);
+        (select count(*)::int from public.whimwren_p5_events where target_id=$1) as events,
+        (select count(*)::int from public.whimwren_p5_receipts where target_id=$1 and status='committed') as receipts`, [DB_IDS.recordA]);
     const rlsFailures = await client.query(`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
         where n.nspname='public' and c.relkind='r' and c.relname like 'whimwren\\_%' and not c.relrowsecurity
         order by c.relname`);
@@ -220,7 +220,7 @@ async function assertTenantBRlsDenied(server) {
 }
 
 async function bundleWorkerModule(entry) {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "clued-p6-worker-"));
+  const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-worker-"));
   const outfile = path.join(directory, `${path.basename(entry, ".ts")}.mjs`);
   await build({
     entryPoints: [entry.replaceAll("\\", "/")],
@@ -328,7 +328,7 @@ test("Shadow preserves business-result timestamps and fails closed on unknown se
 });
 
 test("Snapshot publication lock uses trusted stale time and token-scoped release", async () => {
-  const exportRoot = await mkdtemp(path.join(os.tmpdir(), "clued-p6-lock-race-"));
+  const exportRoot = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-lock-race-"));
   let releaseFirst;
   let firstEntered;
   const firstEnteredPromise = new Promise((resolve) => { firstEntered = resolve; });
@@ -393,7 +393,7 @@ test("Snapshot publication lock uses trusted stale time and token-scoped release
 });
 
 test("Snapshot lock serializes true-overlap stale takeover and old-owner release", async () => {
-  const exportRoot = await mkdtemp(path.join(os.tmpdir(), "clued-p6-lock-overlap-"));
+  const exportRoot = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-lock-overlap-"));
   const lockPath = path.join(exportRoot, "m2", "runtime", "publish.lock");
   const iterations = 250;
   for (let iteration = 0; iteration < iterations; iteration += 1) {
@@ -492,7 +492,7 @@ function snapshotConflictSource() {
     projects: [{
       canonical_project_id: projectId,
       project_schema_version: 1,
-      name: "Clued",
+      name: "Whimwren",
       certainty_status: "confirmed",
       progress_status: "active",
       lifecycle_status: "active",
@@ -559,7 +559,7 @@ function snapshotConflictSource() {
 }
 
 test("F26 Snapshot keeps Canonical State authoritative and Log as explicit historical evidence", async () => {
-  const parent = await mkdtemp(path.join(os.tmpdir(), "clued-p6-f26-"));
+  const parent = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-f26-"));
   const snapshot = path.join(parent, "snapshot");
   const result = await buildSnapshot({
     source: snapshotConflictSource(),
@@ -863,7 +863,7 @@ test("G6-3B v4 paired latency summaries validate samples and gate every endpoint
 });
 
 test("G6-3A/G6-4 rebuild two same-seed PostgreSQL databases, check the removed P5 write path, RLS/GRANT, and restore backup", { timeout: 180_000 }, async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "clued-p6-twin-pg-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-twin-pg-"));
   const left = await createP6Database(root, "left");
   const right = await createP6Database(root, "right");
   let leftStopped = false;
@@ -940,7 +940,7 @@ test("G6-3A/G6-4 rebuild two same-seed PostgreSQL databases, check the removed P
 });
 
 test("P6 Evidence is create-once, hash-verifiable and idempotent operation identity is deterministic", async () => {
-  const output = await mkdtemp(path.join(os.tmpdir(), "clued-p6-evidence-"));
+  const output = await mkdtemp(path.join(os.tmpdir(), "whimwren-p6-evidence-"));
   const receipt = operationReceipt({
     operation: "publish",
     occurred_at: BUILD_EPOCH,

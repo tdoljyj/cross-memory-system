@@ -18,7 +18,7 @@ const cloud=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const uuid=()=>crypto.randomUUID();
 
 test('legacy directory: real P5 attempts and independent before recovery',{timeout:240000},async t=>{
- const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'kooyumi-legacy-directory-'));
+ const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'whimwren-legacy-directory-'));
  const server=newCluster({databaseDir:directory,user:'postgres',password:uuid(),persistent:true,
   initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS, '-c', 'listen_addresses=127.0.0.1'],onLog(){},onError(){}});
  let db,started=false;
@@ -255,7 +255,7 @@ test('legacy directory: real P5 attempts and independent before recovery',{timeo
    });server.process=undefined;
   }
   if(started)await stopCluster(server);const resolved=await fs.realpath(directory).catch(()=>null);
-  if(resolved&&path.dirname(resolved)===parent&&path.basename(resolved).startsWith('kooyumi-legacy-directory-'))
+  if(resolved&&path.dirname(resolved)===parent&&path.basename(resolved).startsWith('whimwren-legacy-directory-'))
    await removeTestDirectory(resolved);
  }
 });

@@ -12,7 +12,7 @@
 //     view, create [unique] index, alter table ... add column / add primary key,
 //     unique or exclude), with file, line and statement;
 //   - except a file that declares, on its own comment line before its first
-//     statement, `-- clued-release: shrink <reason>` and adds indexes only.
+//     statement, `-- whimwren-release: shrink <reason>` and adds indexes only.
 // Statements are found with the migration tokenizer (scripts/ci/sql-tokens.mjs):
 // top-level SQL, DO bodies and the text of a literal EXECUTE in a DO body are
 // judged; function bodies are not (they run when called, not when the file is
@@ -43,7 +43,7 @@ const LIMIT_BYTES = 500 * 1024 * 1024;
 export const THRESHOLD_BYTES = Math.floor(LIMIT_BYTES * 0.85);
 export const WARNING_BYTES = Math.floor(LIMIT_BYTES * 0.8);
 
-const SHRINK_LINE = /^\s*--\s*clued-release:\s*shrink\s+(\S.*?)\s*$/;
+const SHRINK_LINE = /^\s*--\s*(?:whimwren|clued)-release:\s*shrink\s+(\S.*?)\s*$/;
 // The declaration counts only as a full-line comment before the first
 // statement (as release-migration-compat.mjs reads `breaking`).
 export function shrinkReason(text) {
@@ -381,7 +381,7 @@ export function main(argv, { log = console.log, error = console.error } = {}) {
       continue;
     }
     refused.push(file);
-    if (shrink) error(`${file}: 声明了 clued-release: shrink 的迁移只能新增索引（create index）`);
+    if (shrink) error(`${file}: 声明了 whimwren-release: shrink 的迁移只能新增索引（create index）`);
     for (const item of additions) error(`${file}:${item.line}: ${item.statement}`);
   }
   if (refused.length > 0) {

@@ -124,7 +124,7 @@ v0.2：
 v0.1 §7.2 的“队列头的工作：并入 main（如果 head 还不含 tip）→ CI → 合并”，和 §7.4 的“GitHub 在全部必需检查通过且 head 含 tip 时合并”，列车模式下改为：
 
 - **队列头不用并入 main。** 入队之前也不用为列车并入 main。只有两种情况要并入：受保护层（`check_and_strict`），以及 PR 页面提示“你仍是车头：请合 main”的时候（车头与 main 冲突，或者上线过渡期 `strict` 仍开着而 head 落后，设计 §5.2）。
-- **执行器从不合并。** 托管的 `clued-merge-executor.yml`（会把 main 并入车头分支、打开 auto-merge 或直接合并）、`clued-merge-slot-ci.yml`、`whimwren-work-admission.yml`、`clued-work-admission-reverify.yml` 在列车开着期间保持停用（现在都是 `disabled_manually`），重新启用之前要先改造（设计 §5.10）。v0.1 §7.2、§7.3 第 5 步实施说明里执行器的“并入 main”“打开 auto-merge”“直接合并”，在列车模式下不适用。
+- **执行器从不合并。** 托管的 `whimwren-merge-executor.yml`（会把 main 并入车头分支、打开 auto-merge 或直接合并）、`whimwren-merge-slot-ci.yml`、`whimwren-work-admission.yml`、`clued-work-admission-reverify.yml` 在列车开着期间保持停用（现在都是 `disabled_manually`），重新启用之前要先改造（设计 §5.10）。v0.1 §7.2、§7.3 第 5 步实施说明里执行器的“并入 main”“打开 auto-merge”“直接合并”，在列车模式下不适用。
 - **auto-merge 什么时候开**：合并已获批，并且 PR 已是车头之后。车头的标志是执行器在 PR 上写的“仅供参考”状态 `resident-queue/<节点> (info only)`（旧安装为 `resident-queue (info only)`）显示“车头：正在测”。这时持有者用 `gh pr merge --auto --merge` 打开，不要一入队就开。理由（设计 §5.8）：
   - 只测车头时，排队中的 PR 还没跑过 CI；
   - Owner 应急停用规则集时没有任何必需检查，所有开着 auto-merge 的 PR 会立即合入；
@@ -266,7 +266,7 @@ v0.1 §5.3：`efficiency` 下 `code`、`docs` 两层 `merge_slot: advise`，检�
 - Owner 自己改规则集在模型之外：停用规则集或改必需检查的来源，必须先按 §4.3 做前置步骤；开回 `strict` 只会更严，随时可以做（§4.2）；任何规则集改动都按 Decision 流程记录。
 - 安全依赖 Owner 按 §4.1 的顺序操作；poller 的兜底只能发现并暂停，不能阻止 Owner 提前关 `strict`。
 - 只测车头时，PR 当车头之前没有 CI 结果；车头首次运行就失败时，占用执行器约 20 分钟后才移出队列。
-- 别的 scope（例如 global）的认领当队首时，`clued_work_merge_slot_holders_v1` 返回空，列车只能等它让位（设计 §5.5 第 1 条的盲区，可选的服务端整表读取可以根治）。
+- 别的 scope（例如 global）的认领当队首时，`whimwren_work_merge_slot_holders_v1` 返回空，列车只能等它让位（设计 §5.5 第 1 条的盲区，可选的服务端整表读取可以根治）。
 
 ---
 
