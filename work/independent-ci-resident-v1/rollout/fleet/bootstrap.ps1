@@ -94,7 +94,7 @@ function Read-Sha256Sums([string]$text) {
 }
 # The version from the one fleet-node-<v>.tar among the names; throws when there is not exactly one.
 function Get-ReleaseVersion([string[]]$names) {
-  $v = @($names | Where-Object { $_ -cmatch '^fleet-node-([A-Za-z0-9][A-Za-z0-9._+-]{0,88})\.tar$' } | ForEach-Object { $_.Substring(11, $_.Length - 15) })
+  $v = @($names | Where-Object { $_ -cmatch '^fleet-node-([A-Za-z0-9][A-Za-z0-9._+-]*)\.tar$' } | ForEach-Object { $_.Substring(11, $_.Length - 15) })
   if ($v.Count -ne 1) { throw ('BOOTSTRAP_NOT_ONE_ARCHIVE:' + $v.Count) }
   $v[0]
 }
@@ -2075,7 +2075,7 @@ function Read-FleetStaleReinstallApproval([string]$path, [string]$operator) {
     if ((Get-Key $fingerprint $field) -cnotmatch '^[a-f0-9]{64}$') { throw ('FLEET_STALE_REINSTALL_APPROVAL_REFUSED:' + $field) }
   }
   if ((Get-Key $fingerprint 'grant_id') -cnotmatch $uuid -or (Get-Key $fingerprint 'receipt_id') -cnotmatch $uuid -or
-      (Get-Key $fingerprint 'version') -cnotmatch '^g[0-9]{6}$' -or
+      (Get-Key $fingerprint 'version') -cnotmatch '^g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])$' -or
       (Get-Key $fingerprint 'repository') -cnotmatch '^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$' -or
       -not (Get-Key $fingerprint 'accepted_at') -or
       $approval.maintenanceOperationId -ceq (Get-Key $approval 'previousOperationId')) { throw 'FLEET_STALE_REINSTALL_APPROVAL_REFUSED' }

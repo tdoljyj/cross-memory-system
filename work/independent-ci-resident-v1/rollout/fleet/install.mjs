@@ -61,7 +61,7 @@ import { PIN_FILES, RECORD_FILES, Refused, TRUSTED_SOURCE, companionCopy, nodeIn
 import { pyCanonical, pyDumps, pyEqual, pyLoads } from './pyjson.mjs';
 import { extractTar, readTar } from './tar.mjs';
 import { BUNDLE_NAME, MANIFEST_NAME, UNIVERSAL_CONTRACT, VERSION, bundleHeads, tagOf } from './universal.mjs';
-import { packageGenerationOf } from '../../src/selfcheck.mjs';
+import { generationJson, packageGenerationOf } from '../../src/selfcheck.mjs';
 import { fleetInstallIdentity } from '../../src/fleet-delivery-evidence.mjs';
 import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
 
@@ -177,7 +177,7 @@ export function readArchive(bytes, artifactSha256, acceptance) {
   const packageGeneration = packageGenerationOf(universal.version);
   if (packageGeneration !== null) need(universal.releaseTag === tagOf(universal.version), 'FLEET_ARCHIVE_NOT_THE_ACCEPTED', { releaseTag: universal.releaseTag });
   const installedPackage = packageGeneration !== null && HEX64.test(acceptance.ciSourceManifestSha256 ?? '') ? {
-    packageGeneration, version: universal.version, releaseTag: universal.releaseTag, commit: universal.commit,
+    packageGeneration: generationJson(packageGeneration), version: universal.version, releaseTag: universal.releaseTag, commit: universal.commit,
     archiveSha256: artifactSha256, ciSourceManifestSha256: acceptance.ciSourceManifestSha256,
   } : null;
   return { entries, universal, installedPackage };
@@ -406,7 +406,9 @@ export function linuxExternalPins({ residentTree, readTreeFile, toolchainNodeSha
 
 export const W1_REASON = /^fleet-node-reinstall-[a-z0-9-]{1,80}-w1-before-linux-switch$/;
 export const reasonsOf = version => {
-  const v = `fleet-node-reinstall-${version.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`;
+  // A name longer than 80 characters (W1_REASON's bound) is replaced by a digest of itself: h + 32 hex.
+  const part = version.length > 80 ? `h${sha(version).slice(0, 32)}` : version.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+  const v = `fleet-node-reinstall-${part}`;
   return { pause: `${v}-hold-after-install`, rearm: `${v}-rearm-after-verify`, w1Pause: `${v}-w1-before-linux-switch` };
 };
 

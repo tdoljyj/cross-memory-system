@@ -99,14 +99,16 @@ if FLEET_PLAN:
             assert type(_connection['bindingGeneration']) is int and 0 < _connection['bindingGeneration'] <= 9007199254740991, 'FLEET_CI_CONNECTION_PLAN_REFUSED'
         CI_CONNECTION_B64 = base64.b64encode(json.dumps(_connection, sort_keys=True, separators=(',', ':')).encode('ascii')).decode('ascii')
     _version = PLAN.get('version')
-    _generation = re.fullmatch(r'g([0-9]{6})', _version or '')
+    _generation = re.fullmatch(r'g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])', _version or '')
     if _generation:
         _installed = PLAN.get('installedPackage')
-        assert isinstance(_installed, dict) and type(_installed.get('packageGeneration')) is int \
-            and _installed == {'packageGeneration': int(_generation[1]), 'version': _version, 'releaseTag': 'fleet-node-' + _version,
+        _number = int(_version[1:])
+        _wire = _number if _number < 10 ** 15 else str(_number)   # a JSON number below 10^15, a decimal string above
+        assert isinstance(_installed, dict) and type(_installed.get('packageGeneration')) is type(_wire) \
+            and _installed == {'packageGeneration': _wire, 'version': _version, 'releaseTag': 'fleet-node-' + _version,
                                'commit': PLAN['commit'], 'archiveSha256': PLAN['archive_sha256'],
                                'ciSourceManifestSha256': PLAN['ciSourceManifestSha256']} \
-            and _installed['packageGeneration'] >= 23 \
+            and _number >= 23 \
             and re.fullmatch(r'[0-9a-f]{64}', _installed['archiveSha256']), 'FLEET_PLAN_INSTALLED_PACKAGE'
         INSTALLED_PACKAGE_B64 = base64.b64encode(json.dumps(_installed, separators=(',', ':')).encode('ascii')).decode('ascii')
     else:

@@ -180,7 +180,7 @@ function Get-FleetReinstallDelivery([string]$operatorSid, [string]$operationId) 
   if ($pending.contract -cne 'clued.independent-ci.fleet-reinstall/1' -or $pending.operatorSid -cne $operatorSid -or
       $pending.operationId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
       ($operationId -and $pending.operationId -cne $operationId) -or $pending.requestSha256 -cnotmatch '^[0-9a-f]{64}$' -or
-      $pending.targetFingerprint.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$' -or
+      $pending.targetFingerprint.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' -or
       ([DateTimeOffset]$pending.expiresAt) -le $now -or
       $current.generation -ne $pending.installGeneration -or $current.installReceiptSha256 -cne $pending.installReceiptSha256) {
     throw 'FLEET_REINSTALL_SUBJECT_CHANGED'

@@ -114,7 +114,7 @@ import { readTar } from './tar.mjs';
 import { previousTransportVersion, TRANSPORT, transportAssetNames } from './fetch.mjs';
 import { stageTransport } from './transport-assets.mjs';
 import { buildUniversal, RELEASE_CONTRACT, VERSION, tagOf } from './universal.mjs';
-import { packageGenerationOf } from '../../src/selfcheck.mjs';
+import { compareGeneration, PACKAGE_VERSION_BODY, packageGenerationOf } from '../../src/selfcheck.mjs';
 import { ACCEPTANCE_CONTRACT, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceOf, acceptanceBytes } from '../../src/fleet-acceptance.mjs';
 import { freshDeliveryTime } from '../../src/fleet-delivery-evidence.mjs';
 
@@ -153,7 +153,7 @@ export async function allocatePackageGeneration(tags) {
   const names = await tags.list();
   check(Array.isArray(names) && names.includes(BASELINE_TAG) && new Set(names).size === names.length
     && names.every(n => typeof n === 'string'), 'PUBLISH_GENERATION_INVENTORY_REFUSED');
-  const generations = names.filter(n => n.startsWith(TAG_PREFIX)).map(n => packageGenerationOf(n.slice('fleet-node-'.length))).sort((a, b) => a - b);
+  const generations = names.filter(n => n.startsWith(TAG_PREFIX)).map(n => Number(packageGenerationOf(n.slice('fleet-node-'.length)))).sort((a, b) => a - b);   // numbered allocator (PR-2 replaces it); generations are BigInt now
   check(generations.every((n, i) => n === BASELINE_GENERATION + i + 1), 'PUBLISH_GENERATION_INVENTORY_REFUSED');
   const next = BASELINE_GENERATION + generations.length + 1;
   check(next <= 999999, 'PUBLISH_GENERATION_EXHAUSTED');
@@ -760,7 +760,7 @@ async function previousSeal({ ghCommand, repo, index, version, stage, deps, time
     .filter(([value, , , , acceptedAt, grant]) => {
       const generation = packageGenerationOf(value);
       return generation >= 23 && generation < packageGenerationOf(version) && acceptedAt && UUID.test(grant ?? '');
-    }).sort((a, b) => packageGenerationOf(b[0]) - packageGenerationOf(a[0]))[0];
+    }).sort((a, b) => compareGeneration(b[0], a[0]))[0];
   check(prior, 'PREPARE_SEALED_TEMPLATE_MISSING');
   const tag = tagOf(prior[0]);
   const requestBytes = await requestOnRelease({ ghCommand, repo, tag, stage });
@@ -1725,7 +1725,7 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
         await fs.rm(scratch, { recursive: true, force: true });
       }
     }
-    const meta = (await fs.readdir(dir)).filter(n => /^fleet-node-g[0-9]{6}\.release\.json$/.test(n));
+    const meta = (await fs.readdir(dir)).filter(n => new RegExp(`^fleet-node-${PACKAGE_VERSION_BODY}\\.release\\.json$`).test(n));
     check(meta.length === 1, 'PUBLISH_BUILD_DIR_REFUSED');
     const { release } = await readBuild(dir);
     const s = release.source;

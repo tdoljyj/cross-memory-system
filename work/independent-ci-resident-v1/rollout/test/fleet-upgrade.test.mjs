@@ -199,7 +199,7 @@ test('fleet upgrade: generation 1 of a universal reinstall, no installed package
     const policy = await readJson(path.join(n.root, 'config', 'policy.json'));
     const { view } = await readVersionState({ root: n.root, policy, policySha256: cur.policySha256, clock: clock.fn });
     assert.equal(view.installedPackage.packageGeneration, 24);
-    assert.equal((await fs.readFile(path.join(n.root, 'state', 'PACKAGE-VERSION.txt'), 'utf8')).split('\r\n')[0], '第 24 代');
+    assert.equal((await fs.readFile(path.join(n.root, 'state', 'PACKAGE-VERSION.txt'), 'utf8')).split('\r\n')[0], 'g000024');
     // the same command again: done, nothing requested, nothing written
     const q = requester();
     const again = await upgrade(w, n, { request: q.request, workDir: path.join(n.dir, 'again'), now: clock.now });

@@ -314,3 +314,52 @@ test('旧代缺失、损坏、跳代及坏增量均只回落一次到完整压�
     assert.equal(api.seen.downloads.includes(payload), ['bad-copy', 'patch-limit'].includes(fault), fault);
   }
 });
+
+// Task d8cca54f (PR-1): the delta base is the version the descriptor names (older than the target, bytes and sha256 checked),
+// not "the number before the target". A timestamp-named target has no numeric predecessor.
+const stampVersion = 'g20261206120000';
+async function stampRelease(t, tar, previous, edit = () => {}) {
+  // The publisher side of naming is a later change; here the descriptor and assets are staged under a numbered name and re-labelled.
+  const staged = await transportRelease(t, tar, 'g000038', previous);
+  const files = release(tar, stampVersion);
+  for (const kind of ['delta', 'gzip']) {
+    const from = transportAssetNames('g000038', kind), to = transportAssetNames(stampVersion, kind);
+    const info = JSON.parse(staged[from.meta]);
+    info.version = stampVersion;
+    if (kind === 'delta') edit(info);
+    files[to.meta] = Buffer.from(JSON.stringify(info));
+    files[to.payload] = staged[from.payload];
+  }
+  return files;
+}
+
+test('时间戳目标：增量描述写 base g000037，节点用已存的 g000037 tar 还原', async t => {
+  const previous = { version: 'g000037', bytes: Buffer.concat([randomBytes(200_000), Buffer.alloc(300_000, 10)]) };
+  const tar = Buffer.concat([previous.bytes, Buffer.from('timestamp generation')]);
+  const dir = await tmp();
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await fs.writeFile(path.join(dir, `fleet-node-${previous.version}.tar`), previous.bytes);
+  const api = await fakeApi(await stampRelease(t, tar, previous), { version: stampVersion });
+  t.after(api.close);
+  const result = await fetchPackage({ ...base, version: stampVersion, dir, apiBase: api.base });
+  assert.equal(result.source, 'release-delta');
+  assert.equal(sha(await fs.readFile(result.artifact)), sha(tar));
+  assert.ok(api.seen.bytes < previous.bytes.length / 2, `${api.seen.bytes} bytes`);
+});
+
+test('时间戳目标：描述写的 base 不小于目标时拒绝，回落到正式 tar', async t => {
+  const previous = { version: 'g000037', bytes: Buffer.concat([randomBytes(200_000), Buffer.alloc(300_000, 10)]) };
+  const tar = Buffer.concat([previous.bytes, Buffer.from('timestamp generation')]);
+  for (const bad of [stampVersion, 'g20261207000000', 'g1234567', 'g000000']) {
+    const dir = await tmp();
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    await fs.writeFile(path.join(dir, `fleet-node-${previous.version}.tar`), previous.bytes);
+    await fs.writeFile(path.join(dir, `fleet-node-${bad}.tar`), previous.bytes);
+    const api = await fakeApi(await stampRelease(t, tar, previous, info => { info.base.version = bad; }), { version: stampVersion });
+    t.after(api.close);
+    const result = await fetchPackage({ ...base, version: stampVersion, dir, apiBase: api.base });
+    assert.equal(result.source, 'release-gzip', bad);
+    assert.equal(sha(await fs.readFile(result.artifact)), sha(tar));
+    assert.equal(api.seen.downloads.includes(transportAssetNames(stampVersion, 'delta').payload), false, bad);
+  }
+});
