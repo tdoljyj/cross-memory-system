@@ -1171,7 +1171,8 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     // 4. The formal entry's production reconcile (started by prepareCommit beside the build and steps 0-3) is joined before any tag, Release
     //    or index write.
     const migrationAdmission = await beforePublish?.();
-    const verifyMain = beforePublish && (() => checkCommitOnMain(ghCommand, repo, s.commit, { exact: true }));
+    // Before each write the commit must still be main's or one of its ancestors; main moving on is not a refusal (task 976a131c).
+    const verifyMain = beforePublish && (() => checkCommitOnMain(ghCommand, repo, s.commit));
     if (numbered) {
       if (!verifyMain) checkCommitOnMain(ghCommand, repo, s.commit);
       if (guarded) {
