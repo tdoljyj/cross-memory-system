@@ -15,13 +15,13 @@ export const AUTHORIZATION_SUCCESSOR_MIGRATIONS = [
 // so a fixture that holds the successors back installs this one after them and the rename expand, as production does.
 export const SCOPE_READ_MIGRATION = '20261223190000_scope_read_profile_v1.sql';
 // Step 2 patches the authorization views the same successors install. Later scope steps with that need join this list.
-// Task 804b6c51 rewrites the search body step 1 installs, so it is held back with it and applied right after.
-// Step 3 (20261224222000) patches no function that text-first or b6882898 patches, so its place among them is free.
+// Step 3 (20261224222000) patches no function that a search migration patches, so it stays with the scope steps.
 export const SCOPE_MIGRATIONS = [SCOPE_READ_MIGRATION, '20261223210000_scope_names_v1.sql',
-  '20261224222000_scope_write_profile_v1.sql', '20261223200000_search_context_text_first_v1.sql'];
-// The fixtures apply this one last, after SCOPE_MIGRATIONS. Task b6882898 patches the search body the text-first
-// migration leaves, so it takes that place and text-first is the last entry above.
-export const TEXT_FIRST_MIGRATION = '20261224221000_project_merge_read_scope_v1.sql';
+  '20261224222000_scope_write_profile_v1.sql'];
+// Task 804b6c51 rewrites the search body step 1 installs, so it is held back with it and applied right after.
+// The merge read scope and the recall migration edit the function it leaves, so all three wait together, in this order.
+export const SEARCH_MIGRATIONS = ['20261223200000_search_context_text_first_v1.sql',
+  '20261224221000_project_merge_read_scope_v1.sql', '20261224224000_search_context_recall_v1.sql'];
 export const CI_SIGNATURES = [
   'whimwren_owner_grant_admission_door_v1(text,jsonb)', 'whimwren_owner_grant_door_consume_v1(text,jsonb)',
   'whimwren_work_verify_v1(text,jsonb)', 'whimwren_work_claim_adopt_v1(text,jsonb)',
