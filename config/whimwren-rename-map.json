@@ -1067,6 +1067,72 @@
    "reason": "安装侧配置，含连接页下发的 Claude 插件包（包里技能路径跟插件名一起在 B6 改）"
   },
   {
+   "id": "keep-b8-gitleaks-reviewed-notes",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    ".gitleaks.toml"
+   ],
+   "comment_only": true,
+   "token": ".*",
+   "reason": "逐条钉住的历史 gitleaks 审查记录（`# whimwren-reviewed-finding:` / `# whimwren-reviewed-count:` 的指纹带 artifacts/clued-validation 旧路径）：改了审查就对不上；只放行整行注释，代码行出现旧名照样失败"
+  },
+  {
+   "id": "keep-b8-development-records",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "development/contracts/model-program/**",
+    "development/contracts/information-flow/vendored/**",
+    "development/contracts/multitrack/RepositoryProjection.contract.json",
+    "development/mps/mps03/**"
+   ],
+   "token": ".*",
+   "reason": "已签发/已验收的历史记录与证据（治理决定、阶段准入授权、实验授权、rename successor 记录、vendored 旧合同、mps03 的 raw 证据与目标 id）：按原字节留存，且多数被 SHA256SUMS 或后一份签发文件钉住"
+  },
+  {
+   "id": "keep-b8-rollback-and-archive-lists",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "docs/maintenance/rollback/**",
+    "docs/maintenance/branch-cleanup-20260916-backup.txt",
+    "config/test-clock-debt.txt"
+   ],
+   "token": ".*",
+   "reason": "历史回滚 SQL（记的是当时的旧环境名/旧 job 名）、一次性分支清理备份和日期欠账清单（列的是 archive 里旧路径）：都是历史事实，改了就没法照它回退或对上账"
+  },
+  {
+   "id": "keep-b8-pinned-snapshot-path",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "tests/test_p1_align_and_verify.py",
+    "tests/test_p2_verification_context.py",
+    "tests/test_p3_isolated_mirror.py",
+    "tests/test_v16_root_cutover.py",
+    "scripts/memory.py",
+    "scripts/sync-memory.py"
+   ],
+   "token": "clued-two-level-snapshots",
+   "reason": "记忆发布的现行指针路径 artifacts/clued-two-level-snapshots/ 挪不动（见 keep-artifacts）：测试和读写脚本都得按这个真实路径读"
+  },
+  {
+   "id": "keep-b8-test-history-fixtures",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "tests/test_compute_panel.py",
+    "tests/test_p6_release.py",
+    "tests/test_naming_governance_post_migration.py",
+    "tests/mps03/test_pg_bridge_static.py",
+    "tests/test_model_program_m1_package.py",
+    "tests/test_reviewed_gitleaks_artifacts.py"
+   ],
+   "token": ".*",
+   "reason": "测试里回放的历史数据与历史路径：当时的工作流名和运行记录（test_compute_panel、test_p6_release 的 archive 路径）、更名治理清单里的旧文档名、mps03 的固定非生产项目 id，以及「打包里不许再出现旧名」「审查件里不许有旧夹具」这类反向断言"
+  },
+  {
    "id": "b8-repo-code",
    "action": "rename",
    "batch": "B8",
