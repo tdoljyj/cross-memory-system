@@ -1,6 +1,7 @@
 """Tests for the private Whimwren plugin for Claude Code (integrations/claude-code/whimwren, Task 67c97003)."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +42,17 @@ class PluginLayoutTest(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
         finally:
             stray.unlink()
+
+    def test_upload_zip_keeps_lf_on_a_windows_checkout(self) -> None:
+        # A CRLF run_python.sh fails in sh, and a failing hook blocks every message of a cloud session.
+        zipped = subprocess.run(
+            ["git", "-c", "core.autocrlf=true", "-c", "core.eol=crlf", "archive", "--format=zip",
+             "HEAD:" + PLUGIN.relative_to(ROOT).as_posix()], cwd=ROOT, check=True, capture_output=True).stdout
+        with zipfile.ZipFile(io.BytesIO(zipped)) as archive:
+            names = archive.namelist()
+            self.assertIn("hooks/run_python.sh", names)
+            self.assertNotIn(".gitattributes", names)
+            self.assertEqual([n for n in names if b"\r\n" in archive.read(n)], [])
 
     def test_manifest(self) -> None:
         manifest = load(PLUGIN / ".claude-plugin" / "plugin.json")
