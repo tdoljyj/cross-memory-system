@@ -202,6 +202,10 @@ const probes = {
     and ${bodyContains("raise exception 'fleet_maintenance_reinstall_in_progress' using errcode='55000'")}`)}
     and ${procedure('fleet_probe_targets_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's'
     and ${bodyContains("'install_ready',coalesce(ready,false) and m.method is distinct from 'reinstall'")}`)}`,
+  // 原地摘牌对象已不是当前目标即过时，重装资格放行。
+  staleInPlaceReinstall: `(case when to_regtype('clued_private.fleet_maintenance_v1') is not null then
+      ${procedure('fleet_reinstall_eligible_v1(clued_private.fleet_maintenance_v1,uuid)', 'boolean',
+    bodyContains("((m).method='in_place' and (m).grant_id is distinct from target)"))} else false end)`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {

@@ -496,6 +496,21 @@ test('旧 Grant 摘牌的 legacy 节点可走当前封存包的 Broker 重装', 
       assert.equal(await eligible(), false);
       assert.equal((await probe()).fleet_update.reinstall_eligible, false);
     });
+    await t.test('原地摘牌对象已不是当前目标即过时，可重装；当前目标的原地摘牌仍不可', async () => {
+      const eligible = () => dbValue(admin, `select clued_private.fleet_reinstall_eligible_v1(m,$2) v
+        from clued_private.fleet_maintenance_v1 m where node_id=$1`, [primary, current.grantId]);
+      await admin.query(`update clued_private.fleet_maintenance_v1
+        set method='in_place', owner_repair_required=false, grant_id=$2 where node_id=$1`, [primary, previous.grantId]);
+      assert.equal(await eligible(), true, '对象已不是当前目标的原地摘牌行是过时的，可重装');
+      assert.equal((await probe()).fleet_update.reinstall_eligible, true, '探询同样把过时的原地摘牌行判为可重装');
+      await admin.query('update clued_private.fleet_maintenance_v1 set grant_id=$2 where node_id=$1', [primary, current.grantId]);
+      assert.equal(await eligible(), false, '当前目标的原地摘牌行仍不可重装');
+      await admin.query('update clued_private.fleet_maintenance_v1 set grant_id=$2, owner_repair_required=true where node_id=$1',
+        [primary, previous.grantId]);
+      assert.equal(await eligible(), false, 'Owner 修复要求仍阻断');
+      await admin.query(`update clued_private.fleet_maintenance_v1
+        set method='reinstall', grant_id=$2, owner_repair_required=false where node_id=$1`, [primary, previous.grantId]);
+    });
     // R6 (f39cdbc7): the reinstall check reads the fleet target and duty from the server on the spot, not from the Broker cache.
     await t.test('status 回包当场带 fleet_target（同 fleet_update）与 on_duty（同续期当班判定）', async () => {
       const node = await dbValue(admin, 'select to_jsonb(n) v from clued_private.ci_nodes_v1 n where node_id=$1', [primary]);
@@ -1569,6 +1584,21 @@ test('甲′：摘牌期探测答不合格、同目标可再摘牌、回岗不�
     assert.equal(row.method, 'reinstall', JSON.stringify(row));
     const ready = await dbValue(admin, "select clued_private.fleet_probe_targets_v1($1,$2)->'fleet_update'->>'install_ready'", [user, node.id]);
     assert.notEqual(ready, 'true', JSON.stringify(ready));
+  });
+  await t.test('过时的原地摘牌行探询可重装，新操作号摘牌即改写为当前目标的重装', async () => {
+    const stale = await dbValue(admin, "select grant_id v from clued_private.fleet_seals_v1($1) where classification='previous'", [user]);
+    assert.ok(stale, '夹具缺上一代封存包');
+    await admin.query('begin');
+    try {
+      await admin.query(`update clued_private.fleet_maintenance_v1
+        set state='delisted', method='in_place', grant_id=$2, owner_repair_required=false, operation_id=$3, verify_started_at=null
+        where node_id=$1`, [node.id, stale, id(724)]);
+      assert.equal((await request('status', id(724))).reinstall_eligible, true, '对象已不是当前目标的原地摘牌行，探询回包应判为可重装');
+      const reply = await request('delist', id(725));
+      assert.equal(reply.operation_id, id(725), JSON.stringify(reply));
+      const row = await d.one(admin, 'select operation_id,method,grant_id from clued_private.fleet_maintenance_v1 where node_id=$1', [node.id]);
+      assert.deepEqual([row.operation_id, row.method, row.grant_id], [id(725), 'reinstall', current.grantId], JSON.stringify(row));
+    } finally { await admin.query('rollback'); }
   });
   // 生产现场：节点登记还是待批准、资格未验证、没有资格期限。
   await admin.query(`update clued_private.ci_nodes_v1 set state='pending',qualification_status='unverified',qualification_verified_at=null,

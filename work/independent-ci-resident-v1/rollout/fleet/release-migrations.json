@@ -113,5 +113,10 @@
     "file": "20261206130000_fleet_in_place_yields_to_reinstall_v1.sql",
     "requires": ["20261129172000_fleet_legacy_reinstall_route_v1.sql", "20261130090000_fleet_maintenance_status_live_target_v1.sql"],
     "probe": "inPlaceYieldsToReinstall"
+  },
+  {
+    "file": "20261207160000_fleet_stale_in_place_reinstall_eligible_v1.sql",
+    "requires": ["20261129172000_fleet_legacy_reinstall_route_v1.sql", "20261206130000_fleet_in_place_yields_to_reinstall_v1.sql"],
+    "probe": "staleInPlaceReinstall"
   }
 ]
