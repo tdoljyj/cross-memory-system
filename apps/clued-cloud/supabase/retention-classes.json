@@ -1457,6 +1457,7 @@
     "work_claim_pr_terminal_retained": "evidence",
     "work_claim_publication_finish": "evidence",
     "work_claim_publication_reconcile": "evidence",
+    "work_claim_publication_retired": "evidence",
     "work_claim_takeover": "evidence"
   },
   "receiptWriters": {

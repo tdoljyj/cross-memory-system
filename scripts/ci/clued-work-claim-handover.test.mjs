@@ -213,17 +213,8 @@ test('one failing revocation does not stop the sweep and the other is acknowledg
   assert.deepEqual(acks.map(c=>c.body.p_input.outbox_id),['good']);
 });
 
-// cd0d752d T3: the workflow carries the schedule-only consumer with the original job's environment, permissions and secrets.
-test('clued-train-hosted.yml runs the revoker only on schedule in clued-admission with its permissions and secrets',()=>{
+// f6c8dcd7 R1: 方案 A（交接当场发钥匙）删掉了 schedule-only 的 revoke 作业，工作流里不许再出现 revoke 作业。
+test('clued-train-hosted.yml has no revoke job (instant handover retired the schedule-only revoker)',()=>{
   const text=fs.readFileSync(path.join(workspace,'.github/workflows/clued-train-hosted.yml'),'utf8').replace(/\r\n/g,'\n');
-  const block=text.slice(text.indexOf('\n  revoke:\n'));
-  assert.ok(block.length>0);
-  assert.match(block,/\n    if: github\.ref == 'refs\/heads\/main' && github\.event_name == 'schedule'\n/);
-  assert.match(block,/\n    environment: clued-admission\n/);
-  assert.match(block,/\n    permissions:\n      contents: read\n      actions: write\n      checks: read\n      pull-requests: write\n/);
-  assert.match(block,/run: node scripts\/ci\/clued-work-claim-handover\.mjs\n/);
-  for(const e of ['GITHUB_TOKEN: ${{ github.token }}','CLUED_CONTEXT_READ_TOKEN: ${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}',
-    'CLUED_ADMISSION_APP_ID: ${{ secrets.CLUED_ADMISSION_APP_ID }}','CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.CLUED_ADMISSION_APP_KEY }}'])
-    assert.ok(block.includes(e),e);
-  assert.equal(/\n    needs:/.test(block),false);
+  assert.equal(text.includes('\n  revoke:\n'),false,'clued-train-hosted.yml must not define a revoke job');
 });

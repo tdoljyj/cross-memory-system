@@ -89,33 +89,3 @@ jobs:
         if: steps.tick.outcome == 'failure'
         run: exit 1
 
-  revoke:
-    # 任务 cd0d752d（PLAN-cd0d752d-revocation-ack-20261215 A′）：撤销队列的消费方。只在定时拍上跑，不与 tick 串依赖，
-    # 一方失败不影响另一方；失败（含 ack 被拒）让本作业变红。App 与 Clued 令牌只在 clued-admission 环境，代码只来自默认分支。
-    name: clued-work-claim-revoke
-    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule'
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
-    environment: clued-admission
-    permissions:
-      contents: read
-      actions: write
-      checks: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ github.event.repository.default_branch || 'main' }}
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24.19.0
-      - name: Configure job temporary storage
-        uses: ./.github/actions/ci-temporary-storage
-      - name: Reconcile old execution publications and revoke admission
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}
-          CLUED_ADMISSION_APP_ID: ${{ secrets.CLUED_ADMISSION_APP_ID }}
-          CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.CLUED_ADMISSION_APP_KEY }}
-        run: node scripts/ci/clued-work-claim-handover.mjs
