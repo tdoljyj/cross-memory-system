@@ -524,7 +524,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     const direct = (await admin.query(`select p.proname,p.prosrc from pg_proc p
       where (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('clued_worker_gateway',p.oid,'execute'))
         and p.prosrc ~* 'agent_bindings'
-        and p.prosrc ~* 'token_hash\s*=\s*(whimwren_private\.credential_verifier_v1|p_token_hash)' order by 1`)).rows;
+        and p.prosrc ~* 'token_hash\s*=\s*(any[(]whimwren_private[.]credential_verifiers_v2|whimwren_private\.credential_verifier_v1|p_token_hash)' order by 1`)).rows;
     assert.ok(direct.length >= 5, '枚举条件失效');
     const open = direct.filter((r) => !/binding_live_v1|resolve_binding|storage_binding_v1|expires_at/i.test(r.prosrc))
       .map((r) => r.proname);
