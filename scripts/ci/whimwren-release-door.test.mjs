@@ -64,8 +64,8 @@ test("release door v1: deploy asks for the exact commit, migrate for the named f
   const files = "20261003170000_a.sql, 20261003180000_b.sql";
   assert.deepEqual(doorInput(env({ MIGRATIONS: files }), "migrate", { requestOnly: true }), {
     action: "migration.production",
-    resources: [`repo:o/r/${SHA}/apps/clued-cloud/supabase/migrations/20261003170000_a.sql`,
-      `repo:o/r/${SHA}/apps/clued-cloud/supabase/migrations/20261003180000_b.sql`],
+    resources: [`repo:o/r/${SHA}/apps/whimwren-cloud/supabase/migrations/20261003170000_a.sql`,
+      `repo:o/r/${SHA}/apps/whimwren-cloud/supabase/migrations/20261003180000_b.sql`],
     with: [{ action: "release.production", resources: [`repo:o/r/${SHA}`] }],
     request_only: true, run_id: "123", run_attempt: "2" });
   // Run numbers are self-reported context; anything but digits is left out.
@@ -169,11 +169,11 @@ const RAW_EXEMPT_FILES = [
   "scripts/ci/whimwren-production-publisher-source.test.mjs", // negative case injects the old token on purpose
   "development/contracts/execution-admission/WorkClaimAdmission.v0.1.md", // review history
   "development/contracts/connection-authorization/PermissionSimplification.v0.1.md", // superseded design record, outside this cleanup
-  "apps/clued-cloud/tests/binding-roles-ui.test.mjs", // retirement assertions
-  "apps/clued-cloud/tests/headless-binding-ui.test.mjs",
-  "apps/clued-cloud/tests/ci-admission-handover-db.test.mjs",
-  "apps/clued-cloud/tests/work-claims-binding-roles-db.test.mjs",
-  "apps/clued-cloud/tests/owner-grants-release-door-db.test.mjs",
+  "apps/whimwren-cloud/tests/binding-roles-ui.test.mjs", // retirement assertions
+  "apps/whimwren-cloud/tests/headless-binding-ui.test.mjs",
+  "apps/whimwren-cloud/tests/ci-admission-handover-db.test.mjs",
+  "apps/whimwren-cloud/tests/work-claims-binding-roles-db.test.mjs",
+  "apps/whimwren-cloud/tests/owner-grants-release-door-db.test.mjs",
   "scripts/ci/whimwren-release-door.test.mjs",
   "work/independent-ci-resident-v1/upgrader/src/grant-client.mjs", // frozen upgrader channel: still calls the door by its old name (the one shell B8 keeps) until the nodes reinstall
 ];

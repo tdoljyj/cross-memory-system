@@ -14,7 +14,7 @@ import { CI_MAX_PAYLOAD_BYTES, ciCanonicalJson, verifyCiIdentitySignature, verif
 export const CI_NODE_COMMAND_PATH = '/v1/ci/node';
 export const CI_NODE_STATUS_PATH = '/v1/ci/node/status';
 // Installed nodes send the old contract name until their package is replaced; the signature covers the name they sent.
-const RENEW_CONTRACTS = new Set<unknown>([renewContract.contract, 'whimwren.ci-connection-renew/1']);
+const RENEW_CONTRACTS = new Set<unknown>([renewContract.contract, 'clued.ci-connection-renew/1']);
 export const CI_CONNECTION_RENEW_PATH = new URL(renewContract.endpoint).pathname;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HEX64 = /^[0-9a-f]{64}$/;

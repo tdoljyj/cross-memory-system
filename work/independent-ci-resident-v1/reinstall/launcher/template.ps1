@@ -343,7 +343,7 @@ function Confirm-CiReinstallServer([string]$ciRoot, $installation, $snapshot) {
   $connection = $snapshot.connection
   try {
     $node = $reply.node
-    if ($reply.status -cne 'ok' -or $reply.contract -cne 'clued.ci.connection-self/1' -or $reply.binding_id -cne $connection.bindingId -or
+    if ($reply.status -cne 'ok' -or $reply.contract -cnotin @('whimwren.ci.connection-self/1','clued.ci.connection-self/1') -or $reply.binding_id -cne $connection.bindingId -or
         $null -eq $node -or $node.name -cne $NodeName -or $node.node_id -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z' -or
         $node.identity_fingerprint -cnotmatch '^[0-9a-f]{64}\z' -or $node.state -cnotin @('active','draining') -or
         $node.rebind_receipt_id -cne $connection.rebindReceiptId -or

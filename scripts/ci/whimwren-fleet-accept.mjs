@@ -347,7 +347,7 @@ export async function replayPreviousInterfaces(env, deps = {}) {
     [result?.previousCommit === previous.commit, 'previousCommit', result?.previousCommit, previous.commit],
     [HEX64.test(result?.migrationsSha256 ?? ''), 'migrationsSha256', result?.migrationsSha256, '64 lowercase hex'],
   ]);
-  return { contract: 'clued.fleet-previous-interface.v1', status: 'PASS', candidate, previous, migrationsSha256: result.migrationsSha256,
+  return { contract: 'whimwren.fleet-previous-interface.v1', status: 'PASS', candidate, previous, migrationsSha256: result.migrationsSha256,
     checkedAt: clock(), workflowCommit: commit, runId: env.GITHUB_RUN_ID };
 }
 

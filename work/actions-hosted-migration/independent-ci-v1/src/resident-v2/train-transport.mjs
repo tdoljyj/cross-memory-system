@@ -63,7 +63,7 @@ export async function openTrainTransport(record, live, {
   return Object.freeze({ nodeId: node.node_id, bindingGeneration: node.binding_generation, scope, async command(payload) {
     const signedPayload = JSON.parse(JSON.stringify(payload));
     const issued = clock();
-    const command = { protocol: 'clued.ci-node-command/1', operation: 'merge_train_v2',
+    const command = { protocol: 'whimwren.ci-node-command/1', operation: 'merge_train_v2',
       user_id: node.user_id, project_id: node.project_id, binding_id: node.binding_id, binding_generation: node.binding_generation,
       node_id: node.node_id, node_version: node.version, key_version: node.key_version, key_fingerprint: node.identity_fingerprint,
       payload_sha256: digest(signedPayload), nonce: randomBytes(32).toString('base64url'),

@@ -150,7 +150,7 @@ public static class RenewalTests {
                 Check(Renewal.Str((Dictionary<string,object>)b["p_input"],"scope")=="global","self lost global scope");
                 bool fresh=Renewal.Str(b,"p_token_hash")!=Renewal.Digest(original);
                 if(prior && fresh) throw new BrokerRefusal("RENEW_GATEWAY_REFUSED");
-                var reply = new Dictionary<string,object>{{"status","ok"},{"contract","clued.ci.connection-self/1"},
+                var reply = new Dictionary<string,object>{{"status","ok"},{"contract","whimwren.ci.connection-self/1"},
                     {"binding_id",fresh?Next:Binding},{"connection_expires_at",fresh?nextExpiry:expiry},
                     {"node",new Dictionary<string,object>{{"node_id",Node},{"name","fixture"},{"identity_fingerprint",fingerprint},
                         {"state","active"},{"binding_generation",fresh?2:1},{"rebind_receipt_id",fresh?Receipt:null}}}};
@@ -311,7 +311,7 @@ public static class RenewalTests {
                     string hash=Renewal.Str(request,"p_token_hash");
                     bool current=live && hash==Renewal.Digest(original);
                     if(!current && (committed==null || hash!=committed)) throw new BrokerRefusal("RENEW_GATEWAY_REFUSED");
-                    return new Dictionary<string,object>{{"status","ok"},{"contract","clued.ci.connection-self/1"},{"binding_id",current?Binding:Next},
+                    return new Dictionary<string,object>{{"status","ok"},{"contract","whimwren.ci.connection-self/1"},{"binding_id",current?Binding:Next},
                         {"connection_expires_at",current?oldExpiry:nextExpiry},{"node",new Dictionary<string,object>{{"identity_fingerprint",fingerprint},
                         {"node_id",Node},{"binding_generation",current?1:2},{"rebind_receipt_id",Receipt}}}};
                 }
@@ -464,7 +464,7 @@ public static class RenewalTests {
                 var request=Renewal.Object(raw);
                 if(kind=="ci") {
                     Check(url.EndsWith("/whimwren_ci_connection_self_v1") && Renewal.Str(request,"p_token_hash")==disk.IssuedHash,"expected new Self only");
-                    return new Dictionary<string,object>{{"status","ok"},{"contract","clued.ci.connection-self/1"},{"binding_id",Next},
+                    return new Dictionary<string,object>{{"status","ok"},{"contract","whimwren.ci.connection-self/1"},{"binding_id",Next},
                         {"connection_expires_at",expiry},{"extra",true},{"node",new Dictionary<string,object>{{"identity_fingerprint",fingerprint},
                         {"node_id",Node},{"binding_generation",2},{"rebind_receipt_id",Receipt},{"future",true}}}};
                 }
@@ -727,7 +727,7 @@ public static class RenewalTests {
             Check(committed.Token.Trim().StartsWith("whimwren_bnd_",StringComparison.Ordinal),"a renewed token carries the whimwren_bnd_ prefix");
             var body=RenewalGateway.Unsigned(Node,Node,"ci",new string('a',64),Binding,1,new string('b',64),null,"2026-11-19T00:00:00.000Z");
             Check(string.Join(",",body.Keys)=="contract,generation,identity_fingerprint,issued_at,kind,new_token_hash,node_id,old_binding_id,old_token_hash,project_id","signed fields");
-            Check(Renewal.Json(body).StartsWith("{\"contract\":\"clued.ci-connection-renew/1\",\"generation\":1,") &&
+            Check(Renewal.Json(body).StartsWith("{\"contract\":\"whimwren.ci-connection-renew/1\",\"generation\":1,") &&
                 Renewal.Json(body).Contains("\"new_token_hash\":null"),"canonical probe");
             var discovery=RenewalGateway.Unsigned(Node,null,"upgrade",new string('a',64),null,null,new string('b',64),null,"2026-11-19T00:00:00.000Z");
             Check(discovery.Count==10 && discovery["node_id"]==null && discovery["generation"]==null &&

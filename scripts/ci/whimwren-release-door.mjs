@@ -7,7 +7,7 @@
 // commit (repo:<owner>/<name>/<40-hex sha>) and action (release.production for
 // deploy, migration.production for migrate). For migrate the resources are the
 // named migration files of that commit
-// (repo:<owner>/<name>/<sha>/apps/clued-cloud/supabase/migrations/<file>), and
+// (repo:<owner>/<name>/<sha>/apps/whimwren-cloud/supabase/migrations/<file>), and
 // the input also names the deploy of the same commit (`with`), so one approval
 // covers both (PermissionSimplification §3.3).
 //
@@ -34,7 +34,7 @@ export const ACTIONS = { deploy: "release.production", migrate: "migration.produ
 const DEFAULT_ORIGIN = "https://whimwren.com";
 const WHAT = { deploy: "发布", migrate: "迁移" };
 
-export const MIGRATIONS_DIR = "apps/clued-cloud/supabase/migrations";
+export const MIGRATIONS_DIR = "apps/whimwren-cloud/supabase/migrations";
 const MIGRATION_NAME = /^[0-9]{14}_[a-z0-9_]+\.sql$/;
 
 export function commitResource(env) {
