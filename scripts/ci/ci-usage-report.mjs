@@ -288,10 +288,11 @@ export function budgetedFetch(fetchImpl, env, budget, token = env.GITHUB_TOKEN) 
 // App requests are outside the budget: they are signed with the App's JWT and
 // spend no token pool.
 export async function measureToken({ env, fetchImpl, now = () => Date.now() }) {
-  const appId = (env.CLUED_MEASURE_APP_ID ?? "").trim();
-  const key = (env.CLUED_MEASURE_APP_KEY ?? "").trim();
+  // Whimwren rename: the new names first, the old CLUED_* ones while callers still set them.
+  const appId = ((env.WHIMWREN_MEASURE_APP_ID || env.CLUED_MEASURE_APP_ID) ?? "").trim();
+  const key = ((env.WHIMWREN_MEASURE_APP_KEY || env.CLUED_MEASURE_APP_KEY) ?? "").trim();
   const fallback = (reason) => ({ token: env.GITHUB_TOKEN || null, source: "github_token", reason });
-  if (!appId || !key) return fallback("the measurement App is not configured (CLUED_MEASURE_APP_ID / CLUED_MEASURE_APP_KEY)");
+  if (!appId || !key) return fallback("the measurement App is not configured (WHIMWREN_MEASURE_APP_ID / WHIMWREN_MEASURE_APP_KEY)");
   try {
     return await mintMeasureToken({ env, fetchImpl, now, appId, key, fallback });
   } catch (error) {

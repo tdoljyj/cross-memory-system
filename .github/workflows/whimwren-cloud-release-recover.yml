@@ -91,7 +91,7 @@ jobs:
         timeout-minutes: 2
         uses: ./.github/actions/ci-temporary-storage
       # f6100558: before any dependency code runs, resolve node through the clean PATH and write it to a step output
-      # (later steps cannot rewrite outputs; a GITHUB_ENV variable they can). The token step calls "$CLUED_NODE_BIN".
+      # (later steps cannot rewrite outputs; a GITHUB_ENV variable they can). The token step calls "$WHIMWREN_NODE_BIN".
       - name: Capture the node binary for the token step
         id: capture-node
         timeout-minutes: 1
@@ -107,12 +107,12 @@ jobs:
         env:
           BASH_ENV: ''
           # f6100558: node is the binary captured before the install, not a PATH-resolved one.
-          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          WHIMWREN_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
-        run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json'
+        run: '"$WHIMWREN_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json'
       - name: Preserve recovery evidence
         if: ${{ always() }}
         timeout-minutes: 5

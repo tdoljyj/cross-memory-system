@@ -369,11 +369,12 @@ export function databaseUrl(raw) {
 }
 
 export function realExecutor(env = process.env) {
-  const node = env.CLUED_NODE_BIN || process.execPath;
-  // The workflow pins wrangler to the lockfile-installed CLI and hands it here (CLUED_WRANGLER_CLI); the default is the
+  // Whimwren rename: each WHIMWREN_* name first, the old CLUED_* one while callers still set it.
+  const node = env.WHIMWREN_NODE_BIN || env.CLUED_NODE_BIN || process.execPath;
+  // The workflow pins wrangler to the lockfile-installed CLI and hands it here (WHIMWREN_WRANGLER_CLI); the default is the
   // same file resolved from this script, so nothing resolves through npx or PATH.
-  const cli = env.CLUED_WRANGLER_CLI || resolve('node_modules/wrangler/wrangler-dist/cli.js');
-  const url = databaseUrl(env.CLUED_MIGRATION_DATABASE_URL ?? '');
+  const cli = env.WHIMWREN_WRANGLER_CLI || env.CLUED_WRANGLER_CLI || resolve('node_modules/wrangler/wrangler-dist/cli.js');
+  const url = databaseUrl((env.WHIMWREN_MIGRATION_DATABASE_URL || env.CLUED_MIGRATION_DATABASE_URL) ?? '');
   const uid = process.getuid?.(); const gid = process.getgid?.();
   return (command, args, options = {}) => {
     if (command === 'wrangler') return run(node, [cli, ...args], options);

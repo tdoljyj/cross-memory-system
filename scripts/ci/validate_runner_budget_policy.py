@@ -140,7 +140,7 @@ LEGACY_HOSTED_DEBT = {
         "control_sha256": "23656855dce1d4f36787ace5d0eef52df874479d601c370e94e58272194c42ee",
         "jobs": {
             # Whimwren rename B7 step 2: job name clued-ci-usage-report -> whimwren-ci-usage-report (was b145a12b…).
-            "report": "276cac9fcd55b36271495bab1aaa0c167c554d768586c53a7df6f2ad586e2af4"
+            "report": "d79dc8e6d11c8f0403baabc834e3465c21afcefaabcd299331dca1e0944e44f7"
         }
     },
     "whimwren-cloud-node22-install.yml": {
@@ -153,9 +153,9 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "whimwren-currentness-post-deploy-attestation.yml": {
-        "control_sha256": "3e5d2cc28b9b03d5a806d76ef8c80175ccbc502da0d6a5ca733c62482fcfb491",
+        "control_sha256": "6b6a8410fa42d5a6dea0d53564fc412df8ff592c8f43fb06407b27b1dc0d6ffb",
         "jobs": {
-            "verify-and-attest": "e0a688288499912e2827283a5f0551ef8de109f5dfc5303b054a55ce852d601f"
+            "verify-and-attest": "392c810d65e01f92cf6485f8dcd6731aa702ed7bfa03be8bd892c727d4abd3db"
         }
     },
     "whimwren-g4-database.yml": {
@@ -180,7 +180,7 @@ LEGACY_HOSTED_DEBT = {
         "control_sha256": "f6f03b3f55d0d33457118955ed908afb1da99cef7d528996de91012173ab12d5",
         "jobs": {
             # Whimwren 改名 B7：证据工件名改成 whimwren-information-flow-prod-e2e-…（was prod-e2e efe781fa…）。
-            "prod-e2e": "8f7d2fe5ba266e8d08eb92e63100a1c152b0e9840189ae1a04228f6eb4be7d5a"
+            "prod-e2e": "ced0bdc0432cb26131b557e21311ade250876aa76007f17f019e5587d78fc6df"
         }
     },
     "whimwren-integration-runtime-config.yml": {
@@ -194,7 +194,7 @@ LEGACY_HOSTED_DEBT = {
         # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-integration-runtime-config（was control e7b4da92…；作业字节不变）。
         "control_sha256": "a3cef897f9a44a0e6974315b296fcb00245af0ec3051b0cc3b95d97dcb9e7b84",
         "jobs": {
-            "configure": "ee2ea01746dbda5a44a7407b1171dce8ccf77b46c094d245586ccccffb5db3df"
+            "configure": "60b1417f7d52ab07a36572e2dc7e4588135e2998dc29ab4ee888899a80cc4d21"
         }
     },
     "whimwren-release-tags.yml": {
@@ -411,7 +411,7 @@ HOSTED_SCAFFOLD_JOBS = {
         # Whimwren 改名 B7：plan 读停机记录先认 whimwren-migrate-halt、再认旧名 clued-migrate-halt（was control a2924c57…、plan f1b27465…）。
         "control_sha256": "9b97217249755e9fef92b28e4e2c7a0755fb40a1ab2abc8cd712e0e6b7d4b5db",
         "jobs": {
-            "plan": "44bd6c01ef4fca3301ddd04931734ba79d6ff4fd0dbf55b0a720005459d40e4a",
+            "plan": "a0104836444111e25a5a1130ced600f202747fa1c4e8a80d7c6f8c557bda76ac",
             "halt": "fa9699f9e6378765883a1ded1625816027ac5630c16479ee8f43fd28c308c84c"
         }
     },
@@ -477,9 +477,9 @@ LONG_TERM_HOSTED_JOBS = {
         # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-fleet-publish（was control e59fcaef…；作业字节不变）。
         "control_sha256": "bccce4e299d9d4b5b1894a7f96aac9808923fa9bd082ce9cb2290466ae22f667",
         "jobs": {
-            "plan": "38bad9abdbcd9c00ce6384b22a85e36e619aa754813a0e123c324ca65681857c",
+            "plan": "1864f8d27a8c5c0b92cba4088d5e9ecc4062921a6b25fa0e65bd83a686ec7fc7",
             "previous-interfaces": "c587fab8ca098fcde107814184f244c3c0f30f7056efb215dfd51127df4122ab",
-            "fleet-publish": "83b660a5eaa8dc6eb5bef908e584382d00234aaf541a26230b2379dadb727fb4"
+            "fleet-publish": "4863306434654750d8347673a62b1d7b25b699f13814a61d69b51587b0afbfc6"
         }
     },
     "whimwren-train-hosted.yml": {
@@ -560,7 +560,7 @@ LONG_TERM_HOSTED_JOBS = {
             # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was ef039510…); controls, decide and halt
             # keep their bytes.
             "decide": "e86f6e457c2049c683eebcd8a6ebba6692df8601462d81bcdbe924a6b8c2597a",
-            "recover": "936a5f696603581d3450c872b39c3916392d192da4fdb41467a155a8d47f2fdf",
+            "recover": "6981f3ff88314609aacae9b095e346279414fa2bba2985bbcf79ae44747b700f",
             "halt": "c969a97547379b0a381753f84719c8dca69eae398af51e22b7a9c4fab6f9ad53"
         }
     },

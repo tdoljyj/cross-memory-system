@@ -36,7 +36,7 @@ import { fleetDatabaseUrl, inProcessWorkflow, workflowDeps } from '../fleet/publ
 
 const candidate = { repository: 'tdoljyj/cross-memory-system', version: 'g000030', requestSha256: 'a'.repeat(64), commit: 'c'.repeat(40) };
 const noFetch = async () => ({ status: 0, stderr: '' });
-const jobEnv = { GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: 'W', GITHUB_TOKEN: 'ghs_x', CLUED_MIGRATION_DATABASE_URL: 'postgres://u:p@h:5432/d?sslmode=no-verify&uselibpqcompat=true' };
+const jobEnv = { GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: 'W', GITHUB_TOKEN: 'ghs_x', WHIMWREN_MIGRATION_DATABASE_URL: 'postgres://u:p@h:5432/d?sslmode=no-verify&uselibpqcompat=true' };
 
 test('进程内各环：先 input 再 delivery，密文回包按本进程的钥匙开，数据库地址只给 delivery', async () => {
   const calls = [];
@@ -51,11 +51,17 @@ test('进程内各环：先 input 再 delivery，密文回包按本进程的钥�
   assert.deepEqual(calls.map(c => c.command), ['input', 'delivery']);
   assert.equal(calls[0].env.FLEET_OPERATION, 'confirm');
   assert.equal(calls[0].env.FLEET_ACCEPTANCE_SHA256, 'b'.repeat(64));
-  assert.equal(calls[0].env.CLUED_MIGRATION_DATABASE_URL, undefined);
+  assert.equal(calls[0].env.WHIMWREN_MIGRATION_DATABASE_URL, undefined);
   assert.equal(calls[0].env.CLUED_FLEET_DATABASE_URL, undefined);
   assert.equal(calls[1].env.CLUED_FLEET_DATABASE_URL, 'postgres://u:p@h:5432/d?sslmode=require');
-  assert.equal(calls[1].env.CLUED_MIGRATION_DATABASE_URL, undefined);
+  assert.equal(calls[1].env.WHIMWREN_MIGRATION_DATABASE_URL, undefined);
   assert.equal(calls[1].input, JSON.stringify({ delivery: { operation: 'confirm' } }) + '\n');
+  // Whimwren rename: the old CLUED_MIGRATION_DATABASE_URL still reaches delivery until the delete-old-names change, and is never passed on.
+  calls.length = 0;
+  const { WHIMWREN_MIGRATION_DATABASE_URL: url, ...rest } = jobEnv;
+  await inProcessWorkflow({ env: { ...rest, CLUED_MIGRATION_DATABASE_URL: url }, fetchTag: noFetch, run }).fleetWorkflow('confirm', candidate, { acceptanceSha256: 'b'.repeat(64) });
+  assert.equal(calls[1].env.CLUED_FLEET_DATABASE_URL, 'postgres://u:p@h:5432/d?sslmode=require');
+  assert.equal(calls[1].env.CLUED_MIGRATION_DATABASE_URL, undefined);
 });
 
 test('进程内各环：失败带上注解、不泄漏数据库地址；没有 delivery 输入的版本拒；回包对不上候选拒', async () => {
@@ -228,7 +234,7 @@ test('进程内交付环：tag 只在远端、本地 checkout 没有时，input 
   const assetsJson = nodePath.join(d, 'assets.json');
   await fsp.writeFile(assetsJson, JSON.stringify(Object.fromEntries([`${w.tag}.acceptance-request.json`, 'SHA256SUMS'].map(n => [n, w.asset(n).toString('base64')]))));
   const env = { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: root, GITHUB_REPOSITORY: 'tdoljyj/cross-memory-system', GITHUB_TOKEN: 'ghs_x',
-    CLUED_MIGRATION_DATABASE_URL: 'postgres://u:p@h:5432/d', TEST_ASSETS_JSON: assetsJson };
+    WHIMWREN_MIGRATION_DATABASE_URL: 'postgres://u:p@h:5432/d', TEST_ASSETS_JSON: assetsJson };
   const { fleetWorkflow } = inProcessWorkflow({ env });
   const e = await fleetWorkflow('project', { version: w.version, requestSha256: w.prepared.requestSha256 }, {}).then(() => null, err => err);
   assert.ok(e, '测试里的 delivery 步会停下，必有拒绝');

@@ -281,7 +281,7 @@ test('Connect joins the existing main production release after its Grant and mai
   }
   const deploy = steps[index('Deploy Whimwren Connect Worker')];
   assert.match(deploy.run, /node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy "\$RUNNER_TEMP\/whimwren-connect-build\/worker\.mjs"/);
-  assert.match(deploy.run, /"\$CLUED_NODE_BIN"/);
+  assert.match(deploy.run, /"\$WHIMWREN_NODE_BIN"/);
   assert.match(deploy.run, /--config \.\.\/whimwren-connect\/wrangler\.production\.jsonc --no-bundle --keep-vars/);
   assert.equal(deploy.env.CLOUDFLARE_API_TOKEN, '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
   assert.equal(deploy.env.CLOUDFLARE_ACCOUNT_ID, '${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}');

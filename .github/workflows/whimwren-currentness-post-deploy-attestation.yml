@@ -57,7 +57,7 @@ jobs:
         working-directory: ${{ env.CLOUD_APP }}
       - name: Verify exact deployed source and install G6 transport attestation
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: node scripts/verify-currentness-transport.mjs --production --evidence-out currentness-attestation.json
         working-directory: ${{ env.CLOUD_APP }}
       - name: Preserve verification evidence

@@ -2130,7 +2130,7 @@ export async function ownerReviewDoor(fetchImpl, env, repository, headSha, works
   if (response.status !== 200 || !body || body.status !== "ok") return { kind: "refused", detail, resource };
   const request = body.owner_request;
   const confirmUrl = request && typeof request.confirm_path === "string"
-    ? (env.CLUED_CONFIRM_ORIGIN ?? DEFAULT_CONFIRM_ORIGIN).replace(/\/$/, "") + request.confirm_path : null;
+    ? (env.WHIMWREN_CONFIRM_ORIGIN ?? env.CLUED_CONFIRM_ORIGIN ?? DEFAULT_CONFIRM_ORIGIN).replace(/\/$/, "") + request.confirm_path : null;
   return { kind: body.admitted === true ? "granted" : "pending", resource, grant: body.grant ?? null, confirm_url: confirmUrl };
 }
 const DEFAULT_CONFIRM_ORIGIN = "https://whimwren.com";

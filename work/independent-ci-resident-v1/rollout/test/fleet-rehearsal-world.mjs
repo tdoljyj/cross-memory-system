@@ -398,7 +398,7 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   const bareUrl = g.bare.replaceAll('\\', '/');
   const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH, REHEARSAL_GH_CONFIG: path.join(root, 'gh-config.json'),
     REHEARSAL_DB_CONFIG: path.join(root, 'db-config.json'), ...JOB_ENV(g.head), GITHUB_WORKSPACE: g.workspace, RUNNER_TEMP: runner,
-    ...stepEnv(step, { GH_TOKEN: 'rehearsal-job-token', CLUED_MIGRATION_DATABASE_URL: databaseUrl }),
+    ...stepEnv(step, { GH_TOKEN: 'rehearsal-job-token', WHIMWREN_MIGRATION_DATABASE_URL: databaseUrl }),
     GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: `url.${bareUrl}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${REPO}.git`,
     GIT_CONFIG_KEY_1: `url.${bareUrl}.insteadOf`, GIT_CONFIG_VALUE_1: `https://github.com/${REPO}`,
     GIT_TERMINAL_PROMPT: '0', NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: `http://127.0.0.1:${endpoints.port}`, NODE_EXTRA_CA_CERTS: endpoints.ca };

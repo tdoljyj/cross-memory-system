@@ -68,13 +68,13 @@ jobs:
         id: plan
         timeout-minutes: 5
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test -n "$CLUED_ATTESTATION_DATABASE_URL"
+          test -n "$WHIMWREN_ATTESTATION_DATABASE_URL"
           work=$(mktemp -d "$RUNNER_TEMP/clued-migrate-plan-XXXXXX")
-          database_url=$(node -e 'const url = new URL(process.env.CLUED_ATTESTATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          database_url=$(node -e 'const url = new URL(process.env.WHIMWREN_ATTESTATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           docker run --rm -i --user "$(id -u):$(id -g)" \
             -v "$PWD/supabase/production-schema:/work/supabase/production-schema:ro" -w /work \
             postgres@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929 \
