@@ -1164,6 +1164,38 @@ function Get-CompanionWslMovePlan($registration, [bool]$sourceExists, [string]$t
   if (-not $sourceExists) { return [ordered]@{ action = 'refuse'; code = 'WSL_SOURCE_MISSING' } }
   [ordered]@{ action = 'move'; code = $null; sameVolume = (Test-CompanionSameVolume $src $targetDir) }
 }
+# Fleet first-install stages Linux A/B under the operator before the switch: that registration, moved without a VM shutdown or a maintenance
+# context, goes through the archive (wsl --export, then the account's import). One rule for the move and for its space check.
+function Test-CompanionFirstInstallArchive([string]$root, [string]$distro, $plan, [string]$source, [bool]$allowVmShutdown, [string]$maintenanceContextFile, [string]$expectedMaintenanceContextSha256) {
+  $firstInstallSource = Join-Path (Split-Path -Parent $root) 'wsl-first-install\CluedResident-Linux\ext4.vhdx'
+  (-not $allowVmShutdown -and -not $maintenanceContextFile -and -not $expectedMaintenanceContextSha256 -and
+    $distro -ceq 'CluedResident-Linux' -and $plan.action -ceq 'move' -and $source -ieq $firstInstallSource)
+}
+# The bytes the target volume has to hold at the move's peak (pure). $length: the source ext4.vhdx (a dynamic disk is never shorter than
+# its data nor than the tar of it). The archive path: the tar and the new vhdx together, the source staying until its registration is
+# unregistered; from the finished tar on, the new vhdx. A copy to another volume: the copy. A rename, a move already done, nothing to move: none.
+function Get-CompanionWslSpaceNeed($plan, [string]$stage, [bool]$archive, [long]$length) {
+  if ($null -eq $plan -or [string]$plan.action -cne 'move' -or @('copied', 'moved', 'imported', 'forgotten', 'qualified') -ccontains $stage) { return 0L }
+  if ($archive) { return $(if ($stage -ceq 'archive-ready') { $length } else { 2L * $length }) }
+  if ($plan.sameVolume) { return 0L }
+  $length
+}
+# Free bytes the account may use on the target's volume (quota included); $null when unreadable. The offline tests replace it.
+function Get-CompanionVolumeFreeBytes([string]$dir) {
+  try { [long][IO.DriveInfo]::new([IO.Path]::GetPathRoot($dir)).AvailableFreeSpace } catch { $null }
+}
+# What the switch's move will need (read-only; the preflight judges it). Anything unreadable is no need: the move reports its own refusals.
+function Get-CompanionSwitchSpaceNeed([string]$root, [string]$distro, [string]$vhdxDir, $record, [bool]$allowVmShutdown, [string]$maintenanceContextFile, [string]$expectedMaintenanceContextSha256) {
+  try {
+    $reg = @(Get-WslRegistrations | Where-Object { $_.name -ceq $distro })
+    $r = if ($reg.Count -eq 1) { $reg[0] } else { $null }
+    $source = if ($r) { Join-Path ([string]$r.basePath) 'ext4.vhdx' } elseif ($null -ne $record) { [string]$record.source } else { $null }
+    $file = if ($source -and (Test-Path -LiteralPath $source -PathType Leaf)) { Get-Item -LiteralPath $source -Force } else { $null }
+    $plan = Get-CompanionWslMovePlan $r ([bool]$file) $vhdxDir (Test-Path -LiteralPath (Join-Path $vhdxDir 'ext4.vhdx') -PathType Leaf)
+    $archive = Test-CompanionFirstInstallArchive $root $distro $plan $source $allowVmShutdown $maintenanceContextFile $expectedMaintenanceContextSha256
+    Get-CompanionWslSpaceNeed $plan $(if ($null -ne $record) { [string]$record.stage } else { '' }) $archive $(if ($file) { [long]$file.Length } else { 0L })
+  } catch { 0L }
+}
 function Get-CompanionFileSha256([string]$path) { $s = [Security.Cryptography.SHA256]::Create(); $f = [IO.File]::OpenRead($path); try { ([BitConverter]::ToString($s.ComputeHash($f))).Replace('-', '').ToLowerInvariant() } finally { $f.Dispose(); $s.Dispose() } }
 # Review r1 m3: the copy's target hashed from the disk, not from the cache that just wrote it: the registrar of this switch reads it with
 # FILE_FLAG_NO_BUFFERING (file-sha256). $CompanionRegistrarExe is set by the switch.
@@ -1256,8 +1288,13 @@ function Export-CompanionWslArchive([string]$root, $record, [string]$targetDir) 
   $client = Get-CluedMachineWslClient
   # WSL's tar exporter reads the filesystem in the VM. Its VHD exporter
   # opens the registered Windows disk file, which can still be attached.
-  $export = Invoke-NativeChild $client.path @('--export', [string]$record.distro, $archive)
-  if ($null -eq $export.exit -or $export.exit -ne 0) { throw 'WSL_ARCHIVE_EXPORT_FAILED' }
+  # wsl.exe writes UTF-16. What it said, how it ended and whether it timed out travel with the error (the switch reports them).
+  $export = Invoke-NativeChild $client.path @('--export', [string]$record.distro, $archive) 3600 ([Text.Encoding]::Unicode)
+  if ($null -eq $export.exit -or $export.exit -ne 0) {
+    $failure = [InvalidOperationException]::new('WSL_ARCHIVE_EXPORT_FAILED')
+    $failure.Data['wslExport'] = [ordered]@{ exit = $export.exit; timedOut = [bool]$export.timedOut; stderr = [string]$export.stderr }
+    throw $failure
+  }
   $item = Get-Item -LiteralPath $archive -Force -ErrorAction Stop
   if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
   $record['archiveSha256'] = Get-CompanionFileSha256 $archive
@@ -1329,9 +1366,7 @@ function Invoke-CompanionWslMove([string]$root, [string]$distro, [string]$target
   # Fleet first-install stages Linux A/B under the operator before the switch.
   # Bind the archive path to that exact dedicated registration. Legacy moves
   # and separately authorized maintenance keep their recorded transfer path.
-  $firstInstallSource = Join-Path (Split-Path -Parent $root) 'wsl-first-install\CluedResident-Linux\ext4.vhdx'
-  if (-not $AllowVmShutdown -and -not $MaintenanceContextFile -and -not $ExpectedMaintenanceContextSha256 -and
-      $distro -ceq 'CluedResident-Linux' -and $plan.action -ceq 'move' -and $source -ieq $firstInstallSource) {
+  if (Test-CompanionFirstInstallArchive $root $distro $plan $source ([bool]$AllowVmShutdown) $MaintenanceContextFile $ExpectedMaintenanceContextSha256) {
     if ($record.ownerRegistration.guid -ine $r.guid -or $record.source -ine $source -or
         $target.StartsWith((Split-Path -Parent $source) + '\', [StringComparison]::OrdinalIgnoreCase) -or
         $source.StartsWith($targetDir + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
@@ -1588,7 +1623,7 @@ function Select-CompanionStandingNotRepaired([string[]]$codes) {
 # SeBatchLogonRight held directly and not denied, hardened (review r1 m5), its profile is the node profile's), its own gh configuration,
 # the installed supervisor and launch file, no injection variable, the target's shape, and (review r1 m2) stored domain credentials
 # allowed and the lockout margin: all before anything irreversible.
-function Get-CompanionAccountPreflight([string]$root, $node, $facts, [string]$vhdxDir, [int]$disableDomainCreds, $lockout) {
+function Get-CompanionAccountPreflight([string]$root, $node, $facts, [string]$vhdxDir, [int]$disableDomainCreds, $lockout, [long]$spaceNeed = 0) {
   $refusals = @(Get-CompanionAccountStandingRefusals $facts $disableDomainCreds $lockout)
   if (-not ($null -eq $facts -or [string]$facts.code -cne 'ACCOUNT_FACTS' -or -not $facts.exists) -and
       -not [string]::Equals([string]$facts.profileDirectory, [string]$node.ownerProfileDirectory, [StringComparison]::OrdinalIgnoreCase)) { $refusals += 'COMPANION_ACCOUNT_PROFILE_NOT_THE_NODE_PROFILE' }
@@ -1599,6 +1634,12 @@ function Get-CompanionAccountPreflight([string]$root, $node, $facts, [string]$vh
   $inject = @(Get-InjectVariables)
   if ($inject.Count) { $refusals += ('COMPANION_HEADLESS_INJECTION_VARIABLES:' + ($inject -join ',')) }
   if ($vhdxDir -cnotmatch $CompanionVhdxDirPattern) { $refusals += 'WSL_TARGET_REFUSED' }
+  # The move's peak on the target's volume ($spaceNeed bytes; Get-CompanionWslSpaceNeed): refused here with the others, before anything is changed.
+  if ($spaceNeed -gt 0) {
+    $free = Get-CompanionVolumeFreeBytes $vhdxDir
+    if ($null -eq $free) { $refusals += 'WSL_TARGET_SPACE_UNREADABLE' }
+    elseif ($spaceNeed -gt $free) { $refusals += ('WSL_TARGET_SPACE_INSUFFICIENT:need={0}:free={1}:volume={2}' -f $spaceNeed, $free, [IO.Path]::GetPathRoot($vhdxDir).TrimEnd('\').ToUpperInvariant()) }
+  }
   [ordered]@{ refusals = $refusals; account = $facts; companionGhConfig = $ghReady; disableDomainCreds = $disableDomainCreds; lockout = $lockout }
 }
 # The account switch (rearm-resident.ps1 -CompanionAccount, the reinstall's last step; again with -CompanionCredential): elevated, by
@@ -1669,7 +1710,8 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
   $result.build = [ordered]@{ generation = $build.generation; registrarSourceSha256 = $build.registrar.sourceSha256; registrarSha256 = $build.registrar.sha256 }
   $script:CompanionRegistrarExe = $build.registrar.exe
   try {
-    $result.preflight = Get-CompanionAccountPreflight $root $node (Get-CompanionAccountFacts $root $sid $build.registrar.exe) $vhdxDir (Get-CompanionDomainCredsDisabled) (Get-LockoutPolicy)
+    $spaceNeed = Get-CompanionSwitchSpaceNeed $root $distro $vhdxDir $wslRecord ([bool]$AllowWslVmShutdown) $MaintenanceContextFile $ExpectedMaintenanceContextSha256
+    $result.preflight = Get-CompanionAccountPreflight $root $node (Get-CompanionAccountFacts $root $sid $build.registrar.exe) $vhdxDir (Get-CompanionDomainCredsDisabled) (Get-LockoutPolicy) $spaceNeed
     if (@($result.preflight.refusals).Count) { $result.failed = 'PREFLIGHT'; return $result }
     Register-CompanionFallbackTask $root ([string](Get-Content -LiteralPath (Join-Path $root 'install\install-receipt.json') -Raw | ConvertFrom-Json).residentManifestSha256)
     if ($MaintenanceContextFile) { Write-CompanionPending $root $mode $sid ([string]$maintenance.operationId) $ExpectedMaintenanceContextSha256 }
@@ -1698,6 +1740,7 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       $why = [string]$_.Exception.Message
       $result.failed = 'COMPANION_WSL_MOVE_FAILED:' + $(if ($why -cmatch '^WSL_[A-Z_]{1,60}\z') { $why } else { 'UNEXPECTED' })
       $result.error = @{ type=$_.Exception.GetType().FullName; hresult=$_.Exception.HResult; scriptStackTrace=$_.ScriptStackTrace }
+      if ($_.Exception.Data.Contains('wslExport')) { $result.wslExport = $_.Exception.Data['wslExport'] }
       if ($MaintenanceContextFile) { $result.manualRecovery = $true }
       else { $null = Invoke-CompanionFallback $root $sid; $result.fellBack = $true }
       return $result
