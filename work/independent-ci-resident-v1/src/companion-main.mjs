@@ -32,7 +32,8 @@ import {MERGE_RECONCILE_REPO,MERGE_RECONCILE_WORKFLOW_SHA256,validateMergeReconc
 import { AdmissionRerunState, AdmissionRerunner, RERUN_LANE_EVERY_MS, ghPort } from './admission-rerun.mjs';
 import { createTrainRecoveryPort } from './train-recovery.mjs';
 import { FRONT_MERGE_LANE_EVERY_MS, FRONT_MERGE_REPO, FrontMergeDispatchState, FrontMergeDispatcher } from './front-merge-dispatch.mjs';
-import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
+import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseCiCommandRequest, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
+import { QueueReporter } from './queue-report.mjs';
 import { readFleetDeliveryEvidence } from './fleet-delivery-evidence.mjs';
 import { NotifyQueue, notifyQueueDir, queueNotify } from './notify-queue.mjs';
 import { ReceiptChain } from './receipts.mjs';
@@ -58,7 +59,12 @@ export const POLL_STATUS_READ_MS = 5_000;
 export const BACKSTOP_EVERY_MS = 5 * 60_000;
 // The upgrade mailbox lane looks for requests this often (the upgrader polls its answers once a second; the shortest deadline is 60 s).
 export const UPGRADE_LANE_EVERY_MS = 5_000;
+// The node heartbeat's lane interval (companion-heartbeat.mjs; main merged the production beat onto heartbeat.start(), which
+// sends every minute, ADR 0026): the one-shot step lane the tests drive looks this often whether what it reports changed.
 export const HEARTBEAT_LANE_EVERY_MS = HEARTBEAT_RETRY_MS;
+// The queue report's own lane (queue-report.mjs: the merge queue page's node queue view) looks this often; it sends at once when
+// what it reports changed and a keepalive every ten minutes.
+const QUEUE_REPORT_LANE_EVERY_MS = 30_000;
 // The companion's instance lock is refreshed this often (instance-lock.mjs: a holder older than ten minutes is not fresh).
 export const COMPANION_LOCK_TOUCH_MS = 60_000;
 // The compute panel's five-minute trigger (DESIGN §43, panel-dispatch.mjs) looks this often whether it is due; it dispatches at most every
@@ -143,6 +149,17 @@ export function startCloudHeartbeat(heartbeat, timers) {
   return heartbeat.start(timers);
 }
 
+function companionQueueReporter(root, nodeName) {
+  let reporter;
+  return { async step(input) {
+    if (!reporter) {
+      const { scope, supabaseUrl, publishableKey } = JSON.parse(await fs.readFile(path.join(root, 'record', 'installation.json'), 'utf8'));
+      reporter = new QueueReporter({ scope, nodeName, transport: supabaseCiCommandRequest({ supabaseUrl, publishableKey }), readToken: () => readHeartbeatToken(root) });
+    }
+    await reporter.step(input);
+  } };
+}
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // 记录本进程的定时器晚醒区间。区间可以与排队或宿主并行，不能直接从宿主耗时中扣除。
@@ -176,7 +193,7 @@ export function startLoopDelay({ clock = () => Math.round(performance.timeOrigin
 // (DESIGN §24), so the lane is busy again only while a job host itself has not ended.
 export async function lane({ runner, work, sleep: wait = sleep, everyMs = 2_000, stop = () => false }) {
   while (!stop()) {
-    if (!runner.busy) { try { await work(); } catch { /* each lane's work handles its own failures; never retry here */ } }
+    if (!runner?.busy) { try { await work(); } catch { /* each lane's work handles its own failures; never retry here */ } }
     await wait(everyMs);
   }
 }
@@ -221,7 +238,7 @@ export function pollLane({ poller, readStatus, schedule = setTimeout, cancel = c
 }
 
 export function advisoryLanes({ advisory, pollRunner, repo, ghExe, writeTrigger, clock = Date.now, readStatus, renewKeyCheck, retentionNotifier,
-  pruneOldBundles, backstop, reporter, heartbeat, schedule = setTimeout, cancel = clearTimeout }) {
+  pruneOldBundles, backstop, reporter, heartbeat, queueReporter, schedule = setTimeout, cancel = clearTimeout }) {
   let lastReport = 0, lastBackstop = 0, lastSignature = null, lastStatusRead = 0, lastBundlePrune = 0;
   let poll = null; // the poll lane (pollLane): its pass's status read is what the landing port reads
   // bc982192: the batch route the service stamps a batch born now with (its status board's train.batchRoute, executor.mjs#batchRoute:
@@ -260,6 +277,13 @@ export function advisoryLanes({ advisory, pollRunner, repo, ghExe, writeTrigger,
         }
       }
     } },
+    // The node heartbeat is not a lane any more (main runs it on heartbeat.start(), startCloudHeartbeat below): only the queue
+    // report (the merge queue page's node queue view) rides here, with no Runner of its own (it sends from this process).
+    ...(queueReporter ? [{ everyMs: QUEUE_REPORT_LANE_EVERY_MS, work: async () => {
+      let status = null;
+      try { status = await readStatus(); } catch { /* queueStall reports an unreadable status */ }
+      await queueReporter.step({ status, pulls: poller.lastPass?.pulls ?? [] });
+    } }] : []),
   ] };
 }
 const exists = async p => { try { await fs.access(p); return true; } catch { return false; } };
@@ -474,6 +498,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   const heartbeat = companionHeartbeat({ root: values.root, nodeName: cfg.node.nodeName, ghExe: raw.ghExe, repo: raw.repo, powershellExe: cfg.powershellExe,
     runner: heartbeatRunner, runHandover: (a, o) => advisory.run(a, o),
     storeFile: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-heartbeat.json'), notify, protocolVersion });
+  const queueReporter = heartbeat ? companionQueueReporter(values.root, cfg.node.nodeName) : null;
   const fleetRunner = new Runner({ env: { ...process.env }, jobHost });
   let fleetLag = null;
   const openFleetLag = async () => {
@@ -554,7 +579,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
     pruneOldBundles: () => companion.pruneOldBundles(),
     backstop: () => companionBackstop({ root: values.root, ghExe: raw.ghExe, repo: raw.repo, powershellExe: cfg.powershellExe, run: (a, o) => advisory.run(a, o),
       store, notify, observeRules: rules => poller.noteBranchRules(rules) }),
-    reporter, heartbeat });
+    reporter, heartbeat, queueReporter });
   const loopDelay = startLoopDelay();
   companion.loopDelay = loopDelay.between;
   const beating = startHeartbeat(mailbox);
