@@ -216,7 +216,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       effects.reruns++;
       if (retryQueued) return true;
       for (const check of [...checks.values()].flat())
-        if (runOf.get(check.id) === runId && check.conclusion === 'failure') Object.assign(check, retryCancelled
+        if (runOf.get(check.id) === runId && ['failure', 'cancelled', 'timed_out'].includes(check.conclusion)) Object.assign(check, retryCancelled
           ? { status: 'completed', conclusion: 'cancelled', completed_at: iso(NOW - 20 * 60_000) }
           : { status: 'in_progress', conclusion: null });
       return true;
@@ -1674,19 +1674,72 @@ test('C5 等检查超过 60 分钟：仍有一项运行在跑不作废，没有�
   assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], '没有任何运行：作废');
 });
 
-// C7（任务 570c38dc；第 7 环、己″ 4：PLAN-cicd-endstate-v3-20261130 第 120、298 行）：S 上的一项必需检查停在
-// completed/cancelled（运行都已结束而没有结论），没有在跑或排队的运行，checksStartedAt 已过 60 分钟 → 按“未定”
-// 作废批（TRAIN_CHECK_UNDETERMINED）、成员留队。修前红：批不作废（cleanups 为空），成员跟着批一起消失。
-test('C7 未定作废：一项必需检查 completed/cancelled、无在跑或排队的运行、超 60 分钟 → TRAIN_CHECK_UNDETERMINED，成员留队', async t => {
+// B1（块 B，PLAN-train-v3-converged-20261202 §1.3）：一项必需检查 completed/cancelled、其余 success、运行都已结束而没有结论：
+// 不等满 60 分钟，当拍只重跑该项一次（GitHub 的 rerun-failed-jobs 也重跑 cancelled 的作业）。修前红：只把 pending 放着等 60 分钟，
+// reruns 为 0。
+test('B1 未定只重跑该项一次：一项 completed/cancelled、其余 success、只过 5 分钟 → 重跑一次，不作废', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 5 * 60_000);
+  for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
+    conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
+  await hostedTick(w, []);
+  assert.equal(w.effects.reruns, 1, '只重跑该项一次');
+  assert.deepEqual(w.effects.cleanups, [], '不作废');
+  assert.equal(w.batch?.state, 'waiting_checks', '批仍在等检查');
+});
+
+// B2（块 B，§8 块 B“再 cancelled：作废并同拍重组”）：那一次重跑也随即被取消（12-02 #1469 的形状），恢复记录到不了 settled：
+// 下一拍立即作废（TRAIN_CHECK_UNDETERMINED）、成员留队，不再等满 60 分钟。修前红：不作废（cleanups 为空）。
+test('B2 重跑那次也无结论：下一拍立即作废（TRAIN_CHECK_UNDETERMINED），成员留队', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], retryCancelled: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 5 * 60_000);
+  for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
+    conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
+  await hostedTick(w, []);
+  assert.equal(w.effects.reruns, 1, '第一拍重跑该项一次');
+  assert.deepEqual(w.effects.cleanups, [], '第一拍不作废');
+  w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(tick));
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
+});
+
+// B3（块 B，§1.4“删掉红后 5 分钟宽限”）：一项 failure 且终结步骤成功、注解对得上，completed_at 只过去 1 分钟：当拍就重跑一次，
+// 不在 5 分钟宽限里干等。修前红：宽限内不动（reruns 为 0）。
+test('B3 红没有 5 分钟宽限：终结步骤成功的 failure、completed_at 只过 1 分钟 → 当拍重跑一次', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'red');
+  for (const check of w.checks.get(S)) if (check.conclusion === 'failure') check.completed_at = iso(NOW - 60_000);
+  await hostedTick(w, []);
+  assert.equal(w.effects.reruns, 1, '当拍已发重跑');
+  assert.deepEqual(w.effects.cleanups, [], '不作废、不二分');
+});
+
+// C7（任务 570c38dc；第 7 环、己″ 4：PLAN-cicd-endstate-v3-20261130 第 120、298 行）：S 上的一项必需检查停在
+// completed/cancelled（运行都已结束而没有结论），没有在跑或排队的运行，checksStartedAt 已过 60 分钟 → 块 B 下第一拍先重跑
+// 该项一次，重跑那次也结束而没有结论才按“未定”作废批（TRAIN_CHECK_UNDETERMINED）、成员留队。修前红：第一拍就作废。
+test('C7 未定作废：一项必需检查 completed/cancelled、超 60 分钟 → 第一拍先重跑该项一次，重跑那次也无结论才作废、成员留队', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], retryCancelled: true });
   await hostedTick(w, []);
   const S = w.refs.staging;
   w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
   for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
     conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
   await hostedTick(w, []);
-  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(w.log));
+  assert.equal(w.effects.reruns, 1, '块 B：第一拍先重跑该项一次');
+  assert.deepEqual(w.effects.cleanups, [], '第一拍不作废');
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(tick));
   assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
 });
 
@@ -1721,8 +1774,13 @@ test('C7″ 运行都已结束而没有结论、未定时钟缺失：这一拍�
   assert.equal(w.batch.checksStartedAt, undefined, '夹具不写 checksStartedAt（等同服务端这一列缺失）');
   for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
     conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
+  // 块 B 下“已结束无结论、原生作业对得上”的那项当拍就重跑一次（B1），这一拍有前进、不再是停住（夹具 readTrainRun 的作业记录与
+  // S 的检查同源，对得上）。剩下对不上的：把那条检查的 id 换成不在 runOf 里的（等同服务端上检查与作业记录对不上），inconclusive
+  // 证据为空、也没有恢复记录，无事可做；又读不出未定时钟 → 这一拍既没前进也不属于等待，必须报红。
+  for (const check of w.checks.get(S)) if (check.name === 'migration-verify') check.id = 424242;
   const tick = await hostedTick(w, [], { full: true });
   assert.deepEqual(w.effects.cleanups, [], '读不出时钟就不能作废');
+  assert.equal(w.effects.reruns, 0, '原生作业对不上就不重跑');
   assert.equal(hostedEntry.hostedTickFailure(tick), 'TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING', JSON.stringify(tick));
   assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
 });

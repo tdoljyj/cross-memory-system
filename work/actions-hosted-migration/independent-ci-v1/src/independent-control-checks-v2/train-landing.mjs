@@ -351,6 +351,8 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
 
   const runs = [...registered.values()].sort((a, b) => Buffer.compare(Buffer.from(a.checkName), Buffer.from(b.checkName)));
   const observations = new Map();
+  // 块 B：已结束而没有结论（cancelled/timed_out/stale/startup_failure）、原生作业对得上的项，收进 inconclusive 交上游当拍处理。
+  const inconclusive = [];
   let pending = false;
   for (const c of required) {
     const latest = runsOfRequired(inventory.checks, c, batch.testSha).reduce((a, check) => (!a || check.id > a.id ? check : a), null);
@@ -374,9 +376,12 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
     if (latest.conclusion === 'success') continue;
 
     pending = true;
+    if (INCONCLUSIVE_CHECKS.has(latest.conclusion)) {
+      inconclusive.push({ ...binding, appId: c.pin, checkRunId: latest.id });
+      continue;
+    }
     const steps = Array.isArray(matches[0].steps) ? matches[0].steps.filter(step => step?.name === TRAIN_TERMINAL_STEP) : [];
-    if (latest.conclusion !== 'failure' || !(now - Date.parse(latest.completed_at) >= CHECK_FAILURE_GRACE_MS)
-      || steps.length !== 1 || steps[0].status !== 'completed' || steps[0].conclusion !== 'success') continue;
+    if (latest.conclusion !== 'failure' || steps.length !== 1 || steps[0].status !== 'completed' || steps[0].conclusion !== 'success') continue;
     try {
       if (await github.sameTrainWorkflow({ workflow, baseSha: batch.baseSha, testSha: batch.testSha }) !== true) continue;
       const notes = await github.readCheckAnnotations(latest.id);
@@ -387,7 +392,7 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
       }
     } catch { /* a provider read cannot prove a terminal failure */ }
   }
-  return pending ? wait : { reason: null, runs };
+  return pending ? (inconclusive.length ? { ...wait, inconclusive } : wait) : { reason: null, runs };
 }
 
 const requiredLists = rules => Array.isArray(rules) ? rules.filter(r => r.type === 'required_status_checks') : [];
