@@ -1,12 +1,18 @@
 /** Whimwren rename B8, step 1 ("accept both"): wherever the Worker compares a storage / resource-center contract
- * id it accepts the id in its clued.<x> form and in its whimwren.<x> form (same suffix). Writers still write the
- * clued.<x> form; a later slice switches them, and the contract step after that drops the old form.
+ * id it accepts the id in its clued.<x> form and in its whimwren.<x> form (same suffix). Step 2: writers write the
+ * whimwren.<x> form (renamedContract), except where the id is a hash / HMAC / AAD input or is checked strictly by a
+ * client outside this Worker; the contract step after that drops the old form.
  * `legacy` is the clued.<x> id the call site compared with before. Not for ids that are hash or HMAC inputs.
  */
 type Renamed<T extends string> = T extends `clued.${infer S}` ? `whimwren.${S}` : never;
 
 export function contractIs<T extends `clued.${string}`>(value: unknown, legacy: T): value is T | Renamed<T> {
   return typeof value === "string" && (value === legacy || value === `whimwren.${legacy.slice("clued.".length)}`);
+}
+
+/** The whimwren.<x> form of a clued.<x> contract id: what a writer emits from step 2 on. */
+export function renamedContract<T extends `clued.${string}`>(legacy: T): Renamed<T> {
+  return `whimwren.${legacy.slice("clued.".length)}` as Renamed<T>;
 }
 
 const RENAMED_ID = /^whimwren\.(?:storage|resource-center)-[a-z0-9.-]+\/[0-9]+$/;

@@ -2,7 +2,7 @@
  * Binding may use, so an Agent never has to ask the Owner for a connection_id. Read-only;
  * the database lists a connection only when the same evaluators the storage tools use admit
  * this Binding, and every storage call still checks its own grant when it runs. */
-import { contractIs } from "./contract-id";
+import { contractIs, renamedContract } from "./contract-id";
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -62,7 +62,7 @@ export function storageConnectionsResult(value: unknown, offered: { reads: boole
       inspect: offered.writes && item.inspect, write_levels: offered.writes ? item.write_levels as string[] : [],
       read: offered.reads ? item.read as string[] : [], normal_use: offered.reads && item.normal_use };
   }).filter(item => item.inspect || item.write_levels.length > 0 || item.read.length > 0);
-  return { contract: "clued.storage-connections/1", connections, complete: value.complete };
+  return { contract: renamedContract("clued.storage-connections/1"), connections, complete: value.complete };
 }
 
 export const storageConnectionsMessages = {

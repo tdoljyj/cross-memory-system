@@ -4,8 +4,14 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 const sha = value => createHash("sha256").update(value).digest("hex");
 const ONBOARD_DISCLOSURE = "clued.storage-onboard-disclosure/1";
-const NORMAL_DISCLOSURE = "clued.storage-normal-use-disclosure/1";
-const READ_DISCLOSURE = "clued.storage-read-disclosure/1";
+let NORMAL_DISCLOSURE, READ_DISCLOSURE, WRITER_IDS;
+// Whimwren rename B8 cloud step 2: the writers emit whimwren.* ids once 20261224130000 is in the chain. Suites
+// that build only an older chain (for example issuer-credentials) still see clued.* ids.
+async function writerIdPrefix(admin) {
+  return (await admin.query(`select exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'whimwren_private' and p.proname = 'storage_policy_scope_digest_v3'
+      and p.prosrc like '%whimwren.storage-account-scope/3%') v`)).rows[0].v ? "whimwren" : "clued";
+}
 
 // StorageNormalUse.v0.1 N0 at the database layer: the onboard attempt, the
 // onboard dispatch of the outermost OAuth wrapper, idempotent directory
@@ -14,6 +20,9 @@ const READ_DISCLOSURE = "clued.storage-read-disclosure/1";
 // Host /clued-cloud/ refusal and the Owner's existing connections staying
 // unchanged. Synthetic, disposable PostgreSQL only.
 export async function testStorageOnboard(t, admin, server, user, decision) {
+  WRITER_IDS = await writerIdPrefix(admin);
+  NORMAL_DISCLOSURE = WRITER_IDS + ".storage-normal-use-disclosure/1";
+  READ_DISCLOSURE = WRITER_IDS + ".storage-read-disclosure/1";
   await allowTestIssuerCredentials(admin);
   const clients = [], session = randomUUID(), otherSession = randomUUID();
   const issuerSecret = randomBytes(32).toString("hex"), issuer = sha(issuerSecret), clientIssuer = sha(randomUUID());
@@ -336,10 +345,10 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
       assert.equal((await admin.query("select whimwren_private.resource_center_decision_current_v1($1,$2,$3) v", [user, done.project_id, done.decision_id])).rows[0].v, true);
       assert.equal((await admin.query("select name from public.whimwren_projects where id=$1", [done.project_id])).rows[0].name, "Clued 资料中心：" + main.name);
       const profile = (await admin.query("select * from whimwren_private.resource_center_profiles_v1 where id=$1", [done.profile_id])).rows[0];
-      assert.equal(profile.managed_root, "/clued-cloud/google-drive/" + main.ids.root); assert.equal(profile.profile_version, "clued.storage-onboard/1");
+      assert.equal(profile.managed_root, "/clued-cloud/google-drive/" + main.ids.root); assert.equal(profile.profile_version, WRITER_IDS + ".storage-onboard/1");
       assert.equal(profile.root_folder_id, main.ids.root); assert.equal(profile.root_parent_id, "my-drive-root");
       assert.equal(profile.project_id, done.project_id); assert.equal(profile.source_decision_id, done.decision_id); assert.equal(profile.display_name, main.name);
-      assert.equal(profile.cloud_runtime.contract, "clued.storage-cloud-runtime/1"); assert.deepEqual(profile.cloud_runtime.allowed_root_children, main.tracks);
+      assert.equal(profile.cloud_runtime.contract, WRITER_IDS + ".storage-cloud-runtime/1"); assert.deepEqual(profile.cloud_runtime.allowed_root_children, main.tracks);
       assert.equal(String(profile.cloud_runtime.profile_version), String(profile.version)); assert.equal(profile.cloud_runtime.source_decision_id, done.decision_id);
       const artifacts = (await admin.query("select path,provider_file_id,provider_file_version,governance_class,target_kind,delete_authority from whimwren_private.resource_center_artifacts_v1 where profile_id=$1 order by path", [done.profile_id])).rows;
       assert.deepEqual(artifacts[0], { path: profile.managed_root, provider_file_id: main.ids.root, provider_file_version: "3", governance_class: "governance", target_kind: "directory", delete_authority: false });
@@ -359,7 +368,10 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
       assert.equal(policy.consent_source, "native_connection"); assert.equal(policy.state, "active"); assert.equal(policy.policy_generation, "1");
       assert.deepEqual(policy.actions, ["inspect", "create_file", "create_topic"]); assert.equal(policy.disclosure_version, ONBOARD_DISCLOSURE);
       assert.match(policy.scope_digest, /^[0-9a-f]{64}$/, "scope_digest is non-empty");
-      assert.equal(policy.scope_digest, (await admin.query("select whimwren_private.storage_policy_scope_digest_v2($1) d", [done.connection_id])).rows[0].d);
+      assert.equal(policy.scope_digest, (WRITER_IDS === "whimwren"
+        // B8 cloud step 2: onboarding writes whimwren.storage-account-scope/2 and hashes it with the v3 digest
+        ? await admin.query("select whimwren_private.storage_policy_scope_digest_v3($1,$2,$3::text[]) d", [done.connection_id, policy.scope_contract, policy.actions])
+        : await admin.query("select whimwren_private.storage_policy_scope_digest_v2($1) d", [done.connection_id])).rows[0].d);
       assert.notEqual(policy.consent_receipt_id, policy.activation_receipt_id);
       const read = (await admin.query("select classes,content_profile,disclosure_version,read_generation,account_policy_id from whimwren_private.storage_read_access_v1 where connection_id=$1 and state='active'", [done.connection_id])).rows[0];
       assert.deepEqual(read, { classes: ["read", "read_content"], content_profile: "normal/1", disclosure_version: NORMAL_DISCLOSURE, read_generation: "1", account_policy_id: done.policy_id });
