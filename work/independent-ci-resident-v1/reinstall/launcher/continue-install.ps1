@@ -20,7 +20,7 @@ function NodeName([string]$Name, [string]$Brand) {
   if ($Brand -eq 'whimwren') { return $Name }
   return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
 }
-function Get-ContinueNodeBrand { Get-NodeBrand ([string]$ResidentRoot) }
+function Get-ContinueNodeBrand { Get-NodeBrand ([string]$InstalledRoot) }
 function Get-ContinueUninstallProcesses {
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
   @(Get-CimInstance -ClassName Win32_Process | Where-Object { ([string]$_.CommandLine).IndexOf('\windows\uninstall-resident.ps1', [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { [ordered]@{ pid = [int]$_.ProcessId; name = [string]$_.Name } })
@@ -36,11 +36,11 @@ function Get-ContinuePrior($report, [scriptblock]$stop) {
   $ciProofSha = Get-Variable ContinueCiProofSha256 -ValueOnly -ErrorAction SilentlyContinue
   if ($ciProofSha) {
     foreach ($source in Read-FleetCiVerifyHelpers) { . ([scriptblock]::Create($source)) }
-    try { $null = Read-CiReinstallProof (Get-FleetCiProofPath) (Split-Path -Parent $ResidentRoot) (Get-FleetCiPlan) $PackageManifestSha256 $ciProofSha }
+    try { $null = Read-CiReinstallProof (Get-FleetCiProofPath) $InstalledCiRoot (Get-FleetCiPlan) $PackageManifestSha256 $ciProofSha }
     catch { & $stop 'PRIOR_CI_CONNECTION_REINSTALL_PROOF_REQUIRED' }
   }
   $id = (Sha256Bytes ($U8.GetBytes(([string]$ContinuePriorRoot).ToLowerInvariant()))).Substring(0, 32)
-  $elevated = Join-Path $CarryParent ('reinstall-progress-' + $id)
+  $elevated = Join-Path $InstalledCiRoot ('reinstall-progress-' + $id)
   $names = @(); try { if ([IO.Directory]::Exists($elevated) -and ([IO.File]::GetAttributes($elevated) -band [IO.FileAttributes]::ReparsePoint) -eq 0) { $names = @([IO.Directory]::GetFiles($elevated) | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object) } } catch { $names = @() }
   $report['priorProgress'] = $names
   if (($names -join '|') -cne $ContinuePriorProgress) { & $stop 'CONTINUE_PRIOR_PROGRESS_NOT_THE_ELEVATED_RECORD' }
@@ -138,12 +138,12 @@ function Step-ContinueBeforeUninstall {
   $report = [ordered]@{ mode = 'before-uninstall'; linuxFrom = $ContinueLinuxFrom; priorRoot = $ContinuePriorRoot; originalLauncherSha256 = $ContinueOriginalLauncherSha256; priorFiles = [ordered]@{}; state = [ordered]@{}; codes = @() }
   $stop = { param([string]$code) $report.codes = @($code); Write-Json 'continue-report.json' $report; Stop-Launch $code $report }
   $prior = Get-ContinuePrior $report $stop
-  $report.state['installReceiptSha256'] = Get-FileSha (Join-Path $ResidentRoot 'install\install-receipt.json')
-  if (-not [IO.Directory]::Exists($ResidentRoot)) { & $stop 'CONTINUE_NODE_ALREADY_UNINSTALLED' }
+  $report.state['installReceiptSha256'] = Get-FileSha (Join-Path $InstalledRoot 'install\install-receipt.json')
+  if (-not [IO.Directory]::Exists($InstalledRoot)) { & $stop 'CONTINUE_NODE_ALREADY_UNINSTALLED' }
   if ($report.state['installReceiptSha256'] -cne $InstalledReceiptSha256) { & $stop 'CONTINUE_INSTALLED_RECEIPT_NOT_AS_REVIEWED' }
   if ($ContinueLinuxFrom -ceq 'prior-launch') { $eb = $prior['linux-live-manifest.txt']; $fb = $prior['linux-version-facts.json'] }
   elseif ($ContinueLinuxFrom -ceq 'out-directory') {
-    if ((Split-Path -Parent $ContinueLastRunDirectory) -cne (Join-Path $ResidentRoot 'install') -or (Split-Path -Leaf $ContinueLastRunDirectory) -cnotmatch '^linux-run-[0-9a-f]{32}$') { & $stop 'CONTINUE_PINS_REFUSED' }
+    if ((Split-Path -Parent $ContinueLastRunDirectory) -cne (Join-Path $InstalledRoot 'install') -or (Split-Path -Leaf $ContinueLastRunDirectory) -cnotmatch '^linux-run-[0-9a-f]{32}$') { & $stop 'CONTINUE_PINS_REFUSED' }
     $eb = $null; $fb = $null; $script:ContinueCaptureBuild = $null
     try {
       $capture = New-ContinueCapture $report $stop $ContinueLastRunDirectory
@@ -177,13 +177,14 @@ function Step-ContinueBeforeUninstall {
 function Step-ContinueAfterUninstall {
   $report = [ordered]@{ mode = 'after-uninstall'; priorRoot = $ContinuePriorRoot; keptRoot = $ContinueKeptRoot; originalLauncherSha256 = $ContinueOriginalLauncherSha256; priorFiles = [ordered]@{}; keptRoots = @(); state = [ordered]@{}; codes = @() }
   $stop = { param([string]$code) $report.codes = @($code); Write-Json 'continue-report.json' $report; Stop-Launch $code $report }
-  if ($ContinueKeptRoot -cnotmatch '\\resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}$' -or (Split-Path -Parent $ContinueKeptRoot) -cne (Split-Path -Parent $ResidentRoot)) { & $stop 'CONTINUE_PINS_REFUSED' }
+  if ($ContinueKeptRoot -cnotmatch '\\resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}$' -or ((Split-Path -Parent $ContinueKeptRoot) -cne $InstalledCiRoot -and (Split-Path -Parent $ContinueKeptRoot) -cne $TargetCiRoot)) { & $stop 'CONTINUE_PINS_REFUSED' }
   $prior = Get-ContinuePrior $report $stop
-  $report.state['residentRootExists'] = ([IO.Directory]::Exists($ResidentRoot) -or [IO.File]::Exists($ResidentRoot))
+  $report.state['residentRootExists'] = ([IO.Directory]::Exists($InstalledRoot) -or [IO.File]::Exists($InstalledRoot))
   $report.state['services'] = @((Get-ScState (NodeName 'WhimwrenCIResident' (Get-ContinueNodeBrand))), (Get-ScState (NodeName 'WhimwrenCISwapBroker' (Get-ContinueNodeBrand))), (Get-ScState (NodeName 'WhimwrenCIUpgrader' (Get-ContinueNodeBrand))))
   if ($report.state['residentRootExists'] -or @($report.state['services'] | Where-Object { -not $_.gone }).Count) { & $stop 'CONTINUE_NODE_NOT_UNINSTALLED' }
   if (-not [IO.Directory]::Exists($ContinueKeptRoot) -or ([IO.File]::GetAttributes($ContinueKeptRoot) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { & $stop 'CONTINUE_KEPT_ROOT_MISSING' }
-  $report.keptRoots = @([IO.Directory]::GetDirectories((Split-Path -Parent $ResidentRoot), 'resident-uninstalled-*') | ForEach-Object { [IO.Path]::GetFileName($_) } | Where-Object { $_ -cmatch '^resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}$' } | Sort-Object)
+  $keptDirectories = @(foreach ($sweepParent in $CiSweepParents) { if ([IO.Directory]::Exists($sweepParent)) { [IO.Directory]::GetDirectories($sweepParent, 'resident-uninstalled-*') } })
+  $report.keptRoots = @($keptDirectories | ForEach-Object { [IO.Path]::GetFileName($_) } | Where-Object { $_ -cmatch '^resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}$' } | Sort-Object)
   if ($report.keptRoots.Count -eq 0 -or $report.keptRoots[$report.keptRoots.Count - 1] -cne [IO.Path]::GetFileName($ContinueKeptRoot)) { & $stop 'CONTINUE_KEPT_ROOT_NOT_THE_NEWEST' }   # something was uninstalled after the prior launch
   $report.state['installReceiptSha256'] = Get-FileSha (Join-Path $ContinueKeptRoot 'install\install-receipt.json')
   $report.state['uninstallReceiptSha256'] = Get-FileSha (Join-Path $ContinueKeptRoot 'install\uninstall-receipt.json')
@@ -200,7 +201,7 @@ function Step-ContinueAfterUninstall {
   Write-New (Join-Path $Out 'migrate-acl.dry-run.before-uninstall.stdout.json') $prior['migrate-acl.dry-run.before-uninstall.stdout.json']
   # the tokens: from the kept root, where the uninstall left them (the installer's targets, under the kept root instead of the live one)
   $carried = & {
-    $prefix = $ResidentRoot + '\'
+    $prefix = $TargetRoot + '\'
     if (-not ([string]$UpgradeTokenTarget).StartsWith($prefix, [StringComparison]::Ordinal) -or ($FleetHeartbeatTokenFingerprint -and -not ([string]$HeartbeatTokenTarget).StartsWith($prefix, [StringComparison]::Ordinal))) { & $stop 'CONTINUE_TOKEN_TARGETS_NOT_UNDER_THE_ROOT' }
     $UpgradeTokenTarget = Join-Path $ContinueKeptRoot ([string]$UpgradeTokenTarget).Substring($prefix.Length)
     if ($FleetHeartbeatTokenFingerprint) { $HeartbeatTokenTarget = Join-Path $ContinueKeptRoot ([string]$HeartbeatTokenTarget).Substring($prefix.Length) }
@@ -230,8 +231,8 @@ function Step-ContinueInsideUninstall {
   $stop = { param([string]$code) $report.codes = @($code); Write-Json 'continue-report.json' $report; Stop-Launch $code $report }
   if ($ResumePriorRoot -cne $ContinuePriorRoot -or $ResumeOriginalLauncherSha256 -cne $ContinueOriginalLauncherSha256) { & $stop 'CONTINUE_PINS_REFUSED' }
   $prior = Get-ContinuePrior $report $stop
-  $report.state['residentRootExists'] = [IO.Directory]::Exists($ResidentRoot)
-  $report.state['uninstallReceiptInRoot'] = [IO.File]::Exists((Join-Path $ResidentRoot 'install\uninstall-receipt.json'))
+  $report.state['residentRootExists'] = [IO.Directory]::Exists($InstalledRoot)
+  $report.state['uninstallReceiptInRoot'] = [IO.File]::Exists((Join-Path $InstalledRoot 'install\uninstall-receipt.json'))
   if (-not $report.state['residentRootExists'] -or $report.state['uninstallReceiptInRoot']) { & $stop 'CONTINUE_ROOT_RENAMED_OR_RECEIPTED_NOT_THIS_STATE' }
   $linux = Set-ContinueLinuxOutput $report $stop $prior['linux-live-manifest.txt'] $prior['linux-version-facts.json']
   $LinuxVersionFactsSource = $linux.factsSource; $LinuxVersionFactsSha256 = $linux.factsSha256   # read by Step-FinishUninstall's facts check
@@ -263,8 +264,8 @@ function Step-ContinueAfterInstall {
   if ($from -lt 0) { & $stop 'CONTINUE_PINS_REFUSED' }
   $prior = Get-ContinuePrior $report $stop
   $readPrior = { param([string]$name) try { Parse-Json ($Strict8.GetString($prior[$name])) } catch { $null } }
-  $report.state['installReceiptSha256'] = Get-FileSha (Join-Path $ResidentRoot 'install\install-receipt.json')
-  if (-not [IO.Directory]::Exists($ResidentRoot) -or ([IO.File]::GetAttributes($ResidentRoot) -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+  $report.state['installReceiptSha256'] = Get-FileSha (Join-Path $InstalledRoot 'install\install-receipt.json')
+  if (-not [IO.Directory]::Exists($InstalledRoot) -or ([IO.File]::GetAttributes($InstalledRoot) -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
       $report.state['installReceiptSha256'] -cne (Sha256Bytes $prior['install-receipt.json'])) { & $stop 'CONTINUE_INSTALL_NOT_THE_PRIOR_LAUNCHS' }
   $kept = [ordered]@{ continuedFrom = $ContinuePriorRoot }
   $r = [ordered]@{ install = [ordered]@{ status = 'RESIDENT_INSTALLED'; receiptSha256 = $report.state['installReceiptSha256']; started = $null; continuedFrom = $ContinuePriorRoot }
@@ -282,7 +283,7 @@ function Step-ContinueAfterInstall {
   if ($from -gt 2) {
     $p = & $readPrior 'pause-report.json'; $want = [string](Get-Key $p 'requestSha256')
     if ((Get-Key $p 'confirmed') -ne $true -or (Get-Key $p 'verified') -ne $true -or $want -cnotmatch '^[0-9a-f]{64}$') { & $stop 'CONTINUE_PRIOR_STEP_DID_NOT_PASS' }
-    $pausedFile = Join-Path $ResidentRoot 'state\PAUSED.json'
+    $pausedFile = Join-Path $InstalledRoot 'state\PAUSED.json'
     $report.state['pausedRequestSha256'] = try { if ([IO.File]::Exists($pausedFile)) { [string](Get-Key (Get-Key (Parse-Json ([IO.File]::ReadAllText($pausedFile))) 'source') 'requestSha256') } else { $null } } catch { $null }
     if ($report.state['pausedRequestSha256'] -cne $want) { & $stop 'CONTINUE_PRIOR_PAUSE_NO_LONGER_IN_FORCE' }
     $r['pause'] = [ordered]@{ verified = $true; confirmed = $true; requestSha256 = $want; continuedFrom = $ContinuePriorRoot }
@@ -317,7 +318,7 @@ function Step-ContinueAfterInstall {
 # own Step-PauseAfterInstall, unchanged.
 function Step-ContinuePauseAfterInstall([bool]$verified) {
   $want = Sha256Bytes ($U8.GetBytes('{"contract":"clued.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}'))
-  $pausedFile = Join-Path $ResidentRoot 'state\PAUSED.json'
+  $pausedFile = Join-Path $InstalledRoot 'state\PAUSED.json'
   $named = try { if ([IO.File]::Exists($pausedFile)) { [string](Get-Key (Get-Key (Parse-Json ([IO.File]::ReadAllText($pausedFile))) 'source') 'requestSha256') } else { $null } } catch { $null }
   if (-not ($verified -and $named -ceq $want)) { return (Step-PauseAfterInstall $verified) }
   $r = [ordered]@{ verified = $true; request = $null; requestSha256 = $want; confirmed = $true; alreadyInForce = $true; paused = [ordered]@{ sha256 = (Get-FileSha $pausedFile) }; error = $null }
@@ -337,7 +338,7 @@ function Step-ContinueAfterATimeout {
   if (Test-Path -LiteralPath 'variable:W1Restore') { $W1Restore.armed = $false }
   $report = [ordered]@{ mode = 'a-timeout'; priorRoot = $ContinuePriorRoot; originalLauncherSha256 = $ContinueOriginalLauncherSha256; priorFiles = [ordered]@{}; state = [ordered]@{}; codes = @() }
   $stop = { param([string]$code) $report.codes = @($code); Write-Json 'continue-report.json' $report; Stop-Launch $code $report }
-  if ((Split-Path -Parent $ContinueLastRunDirectory) -cne (Join-Path $ResidentRoot 'install') -or (Split-Path -Leaf $ContinueLastRunDirectory) -cnotmatch '^linux-run-[0-9a-f]{32}$') { & $stop 'CONTINUE_PINS_REFUSED' }
+  if ((Split-Path -Parent $ContinueLastRunDirectory) -cne (Join-Path $InstalledRoot 'install') -or (Split-Path -Leaf $ContinueLastRunDirectory) -cnotmatch '^linux-run-[0-9a-f]{32}$') { & $stop 'CONTINUE_PINS_REFUSED' }
   $null = Get-ContinuePrior $report $stop
   $script:ContinueCaptureBuild = $null
   try {
@@ -381,7 +382,7 @@ function Get-ProtectedDirAclRefusals([string]$path, $ds) {
 # The out directory the prior launch made (Set-FleetLinuxDirectories): there, plain, owned by Administrators with the protected DACL it was given (Windows may have rewritten its flags since).
 function Test-ContinueLinuxOutDirectory {
   if (-not [IO.Directory]::Exists($FleetInDir) -or ([IO.File]::GetAttributes($FleetInDir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Stop-Launch 'LINUX_DIRECTORY_MISSING' $FleetInDir }
-  if ((Split-Path -Parent $FleetOutDir) -cne $CarryParent -or (Split-Path -Leaf $FleetOutDir) -cnotmatch '^reinstall-linux-out-[0-9a-f]{32}$') { Stop-Launch 'LINUX_OUT_DIRECTORY_NOT_UNDER_THE_CI_ROOT' $FleetOutDir }
+  if ((Split-Path -Parent $FleetOutDir) -cne $TargetCiRoot -or (Split-Path -Leaf $FleetOutDir) -cnotmatch '^reinstall-linux-out-[0-9a-f]{32}$') { Stop-Launch 'LINUX_OUT_DIRECTORY_NOT_UNDER_THE_CI_ROOT' $FleetOutDir }
   if (-not [IO.Directory]::Exists($FleetOutDir) -or ([IO.File]::GetAttributes($FleetOutDir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Stop-Launch 'CONTINUE_LINUX_OUT_DIRECTORY_NOT_THE_PRIOR_LAUNCHS' $FleetOutDir }
   $ds = New-Object Security.AccessControl.DirectorySecurity
   $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + $(if ($FleetCompanionAccount) { '(A;OICI;0x1301bf;;;' + $OwnerSid + ')' } else { '' }))

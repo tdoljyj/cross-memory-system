@@ -44,6 +44,23 @@ resident_sid = 'S-1-5-80-1-2-3-4-5'
 sc = r'C:\Windows\System32\sc.exe'
 ps = r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 ps_args = [ps, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass']
+
+
+def as_host_root(value):
+    # 安装器把测试临时目录写进计划的 installedRoot/targetRoot；在主机上这就是 live_resident。
+    same = isinstance(value, str) and os.path.normcase(os.path.normpath(value)) == os.path.normcase(os.path.normpath(root))
+    return live_resident if same else value
+
+
+def host_view_loads(text, *args, **kwargs):
+    # generate.py 只认两个正式根。计划文件和它的 sha256 不动，只在解析后按主机视角换根值。
+    value = json_loads(text, *args, **kwargs)
+    if isinstance(value, dict) and ('installedRoot' in value or 'targetRoot' in value):
+        value = {key: as_host_root(item) if key in ('installedRoot', 'targetRoot') else item for key, item in value.items()}
+    return value
+
+
+json_loads = json.loads
 host_files = work / 'host-fixture'
 host_files.mkdir(exist_ok=True)
 (host_files / 'formal-spool').mkdir(exist_ok=True)
@@ -136,5 +153,6 @@ with (patch('builtins.open', isolated(builtins.open)),
       patch('os.stat', isolated(os.stat)), patch('os.lstat', isolated(os.lstat)),
       patch('os.path.exists', isolated(os.path.exists)), patch('os.path.lexists', isolated(os.path.lexists)),
       patch('os.path.isfile', isolated(os.path.isfile)), patch('os.path.isdir', isolated(os.path.isdir)),
-      patch('os.listdir', isolated(os.listdir)), patch('subprocess.run', host_query)):
+      patch('os.listdir', isolated(os.listdir)), patch('subprocess.run', host_query),
+      patch('json.loads', host_view_loads)):
     runpy.run_path(generator, run_name='__main__')

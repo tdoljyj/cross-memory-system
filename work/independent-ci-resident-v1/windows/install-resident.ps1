@@ -98,7 +98,11 @@ param(
   [string]$CiAdmissionTokenFile,     # optional: this node's ci-admission connection token (design 7.2)
   [string]$UpgradeTokenFile,         # optional: this node's resident-upgrade connection token (018da927; its own connection, Owner decision 3ce5200c)
   [string]$HeartbeatTokenFile,       # optional: this node's heartbeat-only connection token (DESIGN.md section 41.6a)
-  [ValidatePattern('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z')][string]$HeartbeatBindingId   # optional, only with -HeartbeatTokenFile: informational
+  [ValidatePattern('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z')][string]$HeartbeatBindingId,  # optional, only with -HeartbeatTokenFile: informational
+  # B7-delta1 (task 489152fa): the CI root this install targets. Not given: the brand comes from where this package copy sits
+  # ($PSScriptRoot), as before. Given: the brand comes from that root, so a package staged outside the root it installs still
+  # installs for the right brand. Only the new CI root and the old one (derived) are accepted; any other path is refused.
+  [string]$TargetCiRoot
 )
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -118,6 +122,15 @@ function Get-NodeBrand([string]$path) {
 }
 # The brand this package installs for: the root the running package copy sits under (a new root: whimwren; an old node: clued).
 $Brand = Get-NodeBrand $PSScriptRoot
+# B7-delta1 (task 489152fa): -TargetCiRoot says which CI root this install is for (the launcher stages the package outside the root
+# it installs into, so the copy's own path would say clued on every run). Not given: the brand above, as before. Only the two CI
+# roots are accepted: the new one, and the old one derived through NodeName; any other path is refused before anything is read.
+if ($TargetCiRoot) {
+  $TargetCiRoot = $TargetCiRoot.TrimEnd('\')
+  $CiRootNames = @((NodeName 'C:\ProgramData\WhimwrenIndependentCI' 'whimwren'), (NodeName 'C:\ProgramData\WhimwrenIndependentCI' 'clued'))
+  if ($CiRootNames -cnotcontains $TargetCiRoot) { throw ('TARGET_CI_ROOT_REFUSED: ' + $TargetCiRoot) }
+  $Brand = Get-NodeBrand (Join-Path $TargetCiRoot 'resident')
+}
 if ($PreviewAfterUninstall -and ($Apply -or $HeartbeatTokenFile -or $HeartbeatBindingId)) { throw 'AFTER_UNINSTALL_PREVIEW_READ_ONLY_WITHOUT_HEARTBEAT_INPUT' }
 
 if (-not $OperatorSid) { $OperatorSid = $OwnerSid }

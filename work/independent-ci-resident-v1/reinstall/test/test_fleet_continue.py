@@ -246,7 +246,7 @@ foreach ($name in @('Read-StatusBytes', 'Sha256Bytes', 'Get-FileSha', 'Get-Key',
   . ([scriptblock]::Create($nodes[0].Extent.Text))
 }
 $InstalledPausedSha256 = [regex]::Match($t, "(?m)^\`$InstalledPausedSha256 = '([0-9a-f]{64})'").Groups[1].Value
-$InstalledHaltSha256 = $null; $InstalledHaltCode = $null; $ResidentRoot = $Root
+$InstalledHaltSha256 = $null; $InstalledHaltCode = $null; $InstalledRoot = $Root; $TargetRoot = $Root; $InstalledCiRoot = (Split-Path -Parent $Root); $TargetCiRoot = $InstalledCiRoot; $CiSweepParents = @($InstalledCiRoot)
 ConvertTo-Json -Compress @((Test-OldRootQuiet).codes)
 ''', encoding='utf-8')
             def quiet(launcher):
@@ -454,12 +454,12 @@ $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $OwnerSid = $me   # the companion account (a launcher pin): this test's own, so a process the test starts is the companion's
 $StageSddl = 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $me + ')'
 $Out = Join-Path $Work 'launch'; $Stage = Join-Path $Work 'stage'; foreach ($d in @($Out, $Stage)) { [void][IO.Directory]::CreateDirectory($d) }
-$ResidentRoot = Join-Path $c.ci 'resident'; $CarryParent = $c.ci
+$InstalledRoot = Join-Path $c.ci 'resident'; $InstalledCiRoot = $c.ci; $TargetRoot = $InstalledRoot; $TargetCiRoot = $c.ci; $CiSweepParents = @($c.ci)
 $CarriedTokens = [ordered]@{ directory = $null; tokens = @(); removed = $null; removeError = $null }
 $SourceSha = '1' * 40; $PackageHead = '2' * 40
 $FleetPlanSha256 = '9' * 64; $CiSourceManifestSha256 = $c.source; $PackageManifestSha256 = $c.package; $FleetLinuxManifestSha256 = $c.linuxManifest
 $FleetOutDir = $c.outDir; $FleetWslOutDir = '/mnt/x/out'
-$InstalledReceiptSha256 = $c.receiptPin; $UpgradeTokenTarget = Join-Path $ResidentRoot 'secrets\resident-upgrade.token'; $HeartbeatTokenTarget = Join-Path $ResidentRoot 'secrets\heartbeat\ci-node-heartbeat.token'
+$InstalledReceiptSha256 = $c.receiptPin; $UpgradeTokenTarget = Join-Path $InstalledRoot 'secrets\resident-upgrade.token'; $HeartbeatTokenTarget = Join-Path $InstalledRoot 'secrets\heartbeat\ci-node-heartbeat.token'
 $FleetUpgradeTokenFingerprint = $c.upgradeFingerprint; $FleetHeartbeatTokenFingerprint = $c.heartbeatFingerprint
 $ContinueOriginalLauncherSha256 = '8' * 64; $ContinuePriorRoot = $c.prior; $ContinueKeptRoot = $c.kept; $ContinueUninstallReceiptSha256 = $c.uninstallReceiptPin; $ContinueUninstallPlanSha256 = $c.uninstallPlanPin
 $W1Restore = [ordered]@{ armed = ($c.mode -ceq 'atimeout'); result = $null }; $FleetCompanionAccount = [bool]$c.companion; $FleetDistribution = 'stand-in'; $FleetInDir = $c.ci; $script:linuxRuns = @()
@@ -479,9 +479,9 @@ function Step-StartCompanion { $Done.Add('companion'); [ordered]@{ started = $tr
 function Step-PauseAfterInstall([bool]$verified) { $script:originalPause++; $Done.Add('pause-stand-in'); [ordered]@{ verified = $verified; confirmed = $verified; standIn = $true } }
 # resume.py's Step-FinishUninstall is tested by test_resume_launcher.py; here: what it is called with, and that a stop of it leaves no token copy
 function Step-FinishUninstall {
-  $script:finish = [ordered]@{ carryPresent = [bool]($CarriedTokens.directory -and [IO.Directory]::Exists($CarriedTokens.directory)); factsSha256 = $LinuxVersionFactsSha256; rootThere = [IO.Directory]::Exists($ResidentRoot) }
+  $script:finish = [ordered]@{ carryPresent = [bool]($CarriedTokens.directory -and [IO.Directory]::Exists($CarriedTokens.directory)); factsSha256 = $LinuxVersionFactsSha256; rootThere = [IO.Directory]::Exists($InstalledRoot) }
   if ($c.finishStops) { Stop-Launch 'RESUME_SERVICES_NOT_ABSENT' $null }
-  $target = Join-Path $c.ci 'resident-uninstalled-20261112T120000Z-abcdefabcdef'; [IO.Directory]::Move($ResidentRoot, $target)
+  $target = Join-Path $c.ci 'resident-uninstalled-20261112T120000Z-abcdefabcdef'; [IO.Directory]::Move($InstalledRoot, $target)
   $Done.Add('uninstall-finish-only')
   [ordered]@{ uninstall = [ordered]@{ keptAt = $target; planSha256 = $ResumeUninstallPlanSha256; uninstallReceiptSha256 = ('5' * 64) }; parentAcl = [ordered]@{ prior = 1 }; quiesce = [ordered]@{ prior = 1 } }
 }

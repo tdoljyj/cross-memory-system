@@ -18,6 +18,15 @@ $U8 = New-Object Text.UTF8Encoding($false)
 $CarryParent = $FixtureRoot
 $ResidentRoot = Join-Path $FixtureRoot 'resident'
 $Out = Join-Path $FixtureRoot 'output'
+# B7-delta1 (task 489152fa): the template's generic region (not run here) derives these from the install plan's installedRoot/targetRoot;
+# today both pairs are the same root, so the fixture gives them the same directories it makes below (the installed node and the node
+# being installed are this fixture's one resident and this one CI root).
+$InstalledRoot = $ResidentRoot
+$TargetRoot = $ResidentRoot
+$InstalledCiRoot = $CarryParent
+$TargetCiRoot = $CarryParent
+$CiSweepParents = @($CarryParent)
+$InstalledSpool = Join-Path $CarryParent 'formal-spool'
 $pause = Join-Path $ResidentRoot 'state/PAUSED.json'
 $InstalledResidentManifestSha256 = 'a'*64
 $door = Join-Path $ResidentRoot ('resident/'+$InstalledResidentManifestSha256+'/windows/rearm-resident.ps1')
@@ -57,6 +66,7 @@ $Progress = @{}
 $DebugRetry = $false
 function Step-Identity {}
 function Step-HostHygiene {}
+function Step-TargetRootBaseline {}   # B7-delta1: the target CI root's ACL baseline is the real host's, not this fixture's
 $sweep = (Get-Command Step-SweepCarry).ScriptBlock
 function Step-SweepCarry { [void]$calls.Add('sweep'); & $sweep }
 $outputStep = (Get-Command Step-Output).ScriptBlock

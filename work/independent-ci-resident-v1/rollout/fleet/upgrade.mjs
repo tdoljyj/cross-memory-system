@@ -50,7 +50,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CLOSURE, PREPARE_RECORD, RESIDENT, universalFilesSha256 } from './facts.mjs';
-import { DEFAULT_ROOT, FLEET_REF_KEYS, FORMAL_ROLES, OWN_MODULES, configInputsFor, defaultHostname, judgeNode, linuxExternalPins, readArchive, readNodeFacts,
+import { DEFAULT_ROOT, FLEET_REF_KEYS, FORMAL_ROLES, OWN_MODULES, configInputsFor, defaultHostname, judgeNode, linuxExternalPins, readArchive, readNodeFacts, resolveInstalledRoot,
   recordInputsFor, validateAcceptance } from './install.mjs';
 import { Refused, TOOL_PATH, rolesDerived } from './ports.mjs';
 import { pyCanonical, pyDumps } from './pyjson.mjs';
@@ -132,7 +132,7 @@ async function matchesInstalledPackage(policyFile, cur, receipt, expected, fleet
   return identity !== null && Object.keys(expected).every(key => identity[key] === expected[key]);
 }
 
-export async function upgradeNode({ artifactPath, artifactSha256, acceptance, root = DEFAULT_ROOT, workDir, now = Date.now(), node: nodeBin = process.execPath,
+export async function upgradeNode({ artifactPath, artifactSha256, acceptance, root = (resolveInstalledRoot() ?? DEFAULT_ROOT), workDir, now = Date.now(), node: nodeBin = process.execPath,
   request = defaultRequest, noRequest = false, allowActiveUpgrade = false, selfDir = HERE, hostname = defaultHostname,
   wslConfigPath = defaultWslConfigPath(), deadline }) {
   timeLeft(deadline);

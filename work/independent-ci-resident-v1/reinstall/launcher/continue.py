@@ -58,8 +58,12 @@ _spec = importlib.util.spec_from_file_location('resume', HERE / 'resume.py')
 RESUME = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(RESUME)
 BS = chr(92)
 CI_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
-CONTINUE_FRAGMENT_SHA = '4de49a467fad8c458bd0e3c50b8f93567b0c4f6b8644a601f9c9a8046d2651d5'   # continue-install.ps1, including the generation 25 connection gate ordering and B7-4b node names
-FINISH_FRAGMENT_SHA = '31610571021b138e32c777a479dd7c452dbe950548fae7222b0b3793e48ea1f4'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES), B7-4b node names
+# B7-delta1 (task 489152fa): the installed node is under the new CI root when one is installed there, else under the old one (the same order
+# as rollout/fleet/install.mjs resolveInstalledRoot). The target CI root is still the old one; both are named here.
+CI_ROOT_NEW = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI'])
+CI_ROOTS = [CI_ROOT_NEW, CI_ROOT]
+CONTINUE_FRAGMENT_SHA = '1bdfc619f48b520e1e162786b429e3107be85d3f91dab1f83cf3f49f3941a83a'   # continue-install.ps1, including the generation 25 connection gate ordering, B7-4b node names and B7-delta1 installed/target roots
+FINISH_FRAGMENT_SHA = '2adee621d5adb7eb68419ab66c8f34ec93e92c5103bc48588fc3099e843dd6d3'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES), B7-4b node names, B7-delta1 dual root (installed root variable)
 KEPT = re.compile(r'resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}')
 LINUX_FILES = ['linux-report.json', 'linux-version-facts.json', 'linux-live-manifest.txt']
 AFTER_FILES = ['uninstall-report.json', 'migrate-acl.dry-run.before-uninstall.stdout.json']
@@ -378,6 +382,10 @@ def build(prior_launcher, ci_root=CI_ROOT, now=None, services=service_present, p
         need(steps, 'PRIOR_LAUNCH_HAS_NO_PROGRESS_RECORDS', prior)
         return names, steps, last
     names, steps, last = records(prior)
+    # B7-delta1: the real CI root is looked for under the installed-root order (new root with a receipt first, the old root second); a
+    # fixture passed by a test is used as it is.
+    if ci_root == CI_ROOT:
+        ci_root = next((_r for _r in CI_ROOTS if os.path.isfile(os.path.join(_r, 'resident', 'install', 'install-receipt.json'))), CI_ROOT)
     live_root = os.path.join(ci_root, 'resident')
     delegated = renamed_by = None
     if chained and (chained['marker'] not in steps or (chained['marker'] == 'continued-a-timeout' and 'linux-A' not in steps)) and (

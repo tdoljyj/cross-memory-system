@@ -57,14 +57,16 @@ foreach ($name in @(${vars.map(psLiteral).join(', ') || "''"})) { if (-not $name
 // The request's DACL is the test account's own (a non-elevated test cannot write the installed one); everything else is the template's.
 // Wait-Until is a clock stand-in: it records the seconds it was given and asks the condition once. Before a pause wait it does what the
 // executor would do with a request it finds: write PAUSED.json naming that request's sha256.
-// B7-4b: Step-PauseAfterInstall stops the resident through $SvcResident, derived from the brand of $ResidentRoot (the test's
-// temp root carries no Whimwren root, so the brand is clued and the name CluedCIResident); $ResidentRoot is set first so that
+// B7-4b: Step-PauseAfterInstall stops the resident through $SvcResident, derived from the brand of $TargetRoot (the test's
+// temp root carries no Whimwren root, so the brand is clued and the name CluedCIResident); the root variables are set first so that
 // the template's own top-level assignments can be taken as they are.
-const pauseScript = (root, verified) => `$ResidentRoot = ${psLiteral(path.join(root, 'resident'))}
+const pauseScript = (root, verified) => `$InstalledRoot = ${psLiteral(path.join(root, 'resident'))}; $TargetRoot = $InstalledRoot
+$InstalledCiRoot = ${psLiteral(root)}; $TargetCiRoot = $InstalledCiRoot
+$CiSweepParents = @($InstalledCiRoot); $InstalledSpool = Join-Path $InstalledCiRoot 'formal-spool'; $Spool = Join-Path $TargetCiRoot 'formal-spool'
 ${load(['Get-NodeBrand', 'NodeName', 'Sha256Bytes', 'Get-Key', 'Parse-Json', 'Tail', 'Get-FileSha', 'Find-PauseRequest', 'Step-PauseAfterInstall'],
   ['U8', 'Js', 'NodeBrand', 'SvcResident', 'SvcBroker', 'SvcUpgrader'])}
 $Stage = ${psLiteral(path.join(root, 'stage'))}
-foreach ($d in @((Join-Path $ResidentRoot 'requests'), (Join-Path $ResidentRoot 'state'), $Stage)) { [void][IO.Directory]::CreateDirectory($d) }
+foreach ($d in @((Join-Path $InstalledRoot 'requests'), (Join-Path $InstalledRoot 'state'), $Stage)) { [void][IO.Directory]::CreateDirectory($d) }
 $PauseWaitSeconds = 420; $PauseReason = 'drill r9 test'
 $PauseRequestDacl = 'D:P(A;;FA;;;' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value + ')'
 $calls = New-Object Collections.ArrayList; $waits = New-Object Collections.ArrayList; $written = @{}
@@ -75,15 +77,15 @@ function Test-ExecutorAlive { [ordered]@{ alive = $false } }
 function Write-Json([string]$name, $obj) { $written[$name] = $obj }
 function Wait-Until([scriptblock]$cond, [int]$seconds) {
   [void]$waits.Add($seconds)
-  $pending = @([IO.Directory]::GetFiles((Join-Path $ResidentRoot 'requests')))
+  $pending = @([IO.Directory]::GetFiles((Join-Path $InstalledRoot 'requests')))
   if ($seconds -eq $PauseWaitSeconds -and $pending.Count -eq 1) {
-    [IO.File]::WriteAllText((Join-Path $ResidentRoot 'state\\PAUSED.json'), ('{"source":{"requestSha256":"' + (Get-FileSha $pending[0]) + '"}}'))
+    [IO.File]::WriteAllText((Join-Path $InstalledRoot 'state\\PAUSED.json'), ('{"source":{"requestSha256":"' + (Get-FileSha $pending[0]) + '"}}'))
   }
   [bool](& $cond)
 }
 $r = Step-PauseAfterInstall $${verified}
 [ordered]@{ report = $r; reported = $written.ContainsKey('pause-report.json'); done = @($Done); calls = @($calls); waits = @($waits)
-  requests = @([IO.Directory]::GetFiles((Join-Path $ResidentRoot 'requests')) | ForEach-Object { [IO.Path]::GetFileName($_) })
+  requests = @([IO.Directory]::GetFiles((Join-Path $InstalledRoot 'requests')) | ForEach-Object { [IO.Path]::GetFileName($_) })
   staged = @([IO.Directory]::GetFiles($Stage) | ForEach-Object { [IO.Path]::GetFileName($_) }) } | ConvertTo-Json -Depth 6 -Compress
 `;
 
@@ -126,7 +128,7 @@ if ($h.Count -ne 1) { throw ('PROGRESS_HANDLER_NOT_ONE:' + $h.Count) }
 $register = @($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -ceq 'Register-LaunchSteps' })
 if ($register.Count -ne 1) { throw ('REGISTER_NOT_ONE:' + $register.Count) }
 . ([scriptblock]::Create($register[0].Extent.Text))
-$ResidentRoot = 'C:\\no-such-root'; $ResidentManifestSha256 = ('a' * 64); $R5c = @{ factsStaged = $null }
+$TargetRoot = 'C:\\no-such-root'; $InstalledRoot = $TargetRoot; $ResidentManifestSha256 = ('a' * 64); $R5c = @{ factsStaged = $null }
 function Get-VerifyFactsArgs { , @() }
 function Invoke-Child([string]$name, [string]$file, [string[]]$argList) { [ordered]@{ exit = ${verdict.exit}; stdout = ${psLiteral(verdict.stdout)}; stderr = '' } }
 $v = Step-Verify ('b' * 64)
@@ -200,7 +202,7 @@ test('Linux B 和卸装前，未归属锁须限次重采并停止', { skip }, t 
   fs.writeFileSync(path.join(root, 'file-locks.ps1'), 'fixture');
   fs.writeFileSync(path.join(root, 'package-lifecycle.ps1'), 'fixture');
   const [result] = ps(`${load(['Read-VerifiedResidentLocks'], ['Js'])}
-$Stage = ${psLiteral(root)}; $ResidentRoot = $Stage; $FleetFileLocksSha256 = 'fixture'; $InstalledReceiptSha256 = 'receipt'; $OwnerSid = 'owner'
+$Stage = ${psLiteral(root)}; $InstalledRoot = $Stage; $FleetFileLocksSha256 = 'fixture'; $InstalledReceiptSha256 = 'receipt'; $OwnerSid = 'owner'
 $FleetPackageLifecycleSha256 = 'fixture'
 function Get-FileSha { 'fixture' }; function Write-Json {}; function Tail { '' }; function Start-Sleep {}; function Stop-Launch($code,$report) { throw $code }
 $row = @{pid=4; startedFileTime=0; expected=$false; application=''}

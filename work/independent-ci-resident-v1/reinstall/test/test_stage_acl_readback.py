@@ -110,11 +110,11 @@ $mine = $text.Replace('O:BAG:BAD:P', 'O:' + $me + 'G:' + $me + 'D:P').Replace("'
 if ($mine -ceq $text) { throw 'THE_FUNCTION_NO_LONGER_NAMES_ADMINISTRATORS_AS_ITS_OWNER' }
 foreach ($t in @($texts.Values | Where-Object { $_ -cne $text })) { . ([scriptblock]::Create($t)) }
 . ([scriptblock]::Create($mine))
-$CarryParent = Join-Path $Work 'ci'; [void][IO.Directory]::CreateDirectory($CarryParent)
+$InstalledCiRoot = Join-Path $Work 'ci'; [void][IO.Directory]::CreateDirectory($InstalledCiRoot); $TargetCiRoot = $InstalledCiRoot
 $FleetInDir = Join-Path $Work 'in'; [void][IO.Directory]::CreateDirectory($FleetInDir)
-$FleetOutDir = Join-Path $CarryParent ('reinstall-linux-out-' + ('0123456789abcdef' * 2))
+$FleetOutDir = Join-Path $InstalledCiRoot ('reinstall-linux-out-' + ('0123456789abcdef' * 2))
 $FleetCompanionAccount = $false; $OwnerSid = $me; $DebugRetry = $true
-$made = New-StaleAclDirectory $CarryParent (Split-Path -Leaf $FleetOutDir) ('O:' + $me + 'G:' + $me + 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+$made = New-StaleAclDirectory $InstalledCiRoot (Split-Path -Leaf $FleetOutDir) ('O:' + $me + 'G:' + $me + 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
 Get-Mutated $made.path $c.mutations
 function Stop-Launch([string]$code, $detail) { $script:stopped = $code; $script:detail = $detail; throw ('STOP_LAUNCH:' + $code) }
 $script:stopped = $null; $script:detail = $null

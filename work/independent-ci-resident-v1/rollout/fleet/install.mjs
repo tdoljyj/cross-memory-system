@@ -73,6 +73,26 @@ export const PLAN_CONTRACT = 'clued.independent-ci.fleet-node-install-plan/1';
 export const CONFIG_CONTRACT = 'clued.independent-ci.reinstall-config/1';
 export const DEFAULT_ROOT = 'C:\\ProgramData\\CluedIndependentCI\\resident';
 export const CI_ROOT = 'C:\\ProgramData\\CluedIndependentCI';   // where the launcher makes the Linux out directory (always the live one)
+// B7-delta1 (task 489152fa): the installed root and the target root are two answers. The target root is still the old root above; the
+// installed node is looked for under the new CI root first, the old one second, and nowhere else. Today only the old root has a
+// receipt, so resolveInstalledRoot answers DEFAULT_ROOT and nothing about a live node changes.
+export const NEW_ROOT = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident';
+export const CI_ROOT_NEW = 'C:\\ProgramData\\WhimwrenIndependentCI';
+export const INSTALLED_ROOT_CANDIDATES = Object.freeze([NEW_ROOT, DEFAULT_ROOT]);
+export const CI_ROOT_CANDIDATES = Object.freeze([CI_ROOT_NEW, CI_ROOT]);
+export function resolveInstalledRoot(exists = f => fsSync.existsSync(f)) {
+  for (const root of INSTALLED_ROOT_CANDIDATES) if (exists(path.join(root, 'install', 'install-receipt.json'))) return root;
+  return null;
+}
+// A plan names both roots. Neither may be a third CI root (a ProgramData\*IndependentCI that is not one of the two): nothing here guesses.
+const THIRD_CI_ROOT = /^[A-Za-z]:\\ProgramData\\[A-Za-z0-9._-]*IndependentCI(?:\\|$)/i;
+const thirdCiRoot = r => typeof r === 'string' && THIRD_CI_ROOT.test(r) && r !== DEFAULT_ROOT && r !== NEW_ROOT;
+export function planRootsOf({ installedRoot = null, targetRoot = DEFAULT_ROOT } = {}) {
+  need(typeof targetRoot === 'string' && targetRoot !== NEW_ROOT && !thirdCiRoot(targetRoot), 'PLAN_TARGET_ROOT_REFUSED', targetRoot);
+  need(installedRoot === null || (typeof installedRoot === 'string' && !thirdCiRoot(installedRoot)
+    && (installedRoot === DEFAULT_ROOT || installedRoot === NEW_ROOT || !/IndependentCI/i.test(installedRoot))), 'PLAN_INSTALLED_ROOT_REFUSED', installedRoot);
+  return { installedRoot, targetRoot };
+}
 // the Owner's confirm page: the upgrader's config (confirmOrigin) and the acceptance door's link (accept-door.mjs) are made from it
 export const CONFIRM_ORIGIN = 'https://kooyumi.pixelgrav.com';
 // fleetRefs (BATCH1-INTERFACES.md section 6): every acceptance reference of the record, the same on every node. sourceAcceptanceRef,
@@ -435,7 +455,8 @@ export async function upgraderConfigFor({ recordDir, residentTree }) {
     ownerSid: node.ownerSid, root, supabaseUrl: inst.supabaseUrl, publishableKey: inst.publishableKey, confirmOrigin: CONFIRM_ORIGIN, tokenFile: target,
     timeouts: { drainMaxMinutes: 120, drainRetryMinutes: 60, deferMaxHours: 24, pauseConfirmMs: 600000, verifyMaxMs: 2700000, grantPollMs: [30000, 120000] },
     keepUpgradeOrdinals: 3 };
-  need(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(cfg.node ?? '') && cfg.root === DEFAULT_ROOT && typeof target === 'string', 'UPGRADER_CONFIG_INPUT_REFUSED');
+  // B7-delta1: the root in the configuration is the installed resident's (one of the two CI roots; a third is refused).
+  need(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(cfg.node ?? '') && INSTALLED_ROOT_CANDIDATES.includes(cfg.root) && typeof target === 'string', 'UPGRADER_CONFIG_INPUT_REFUSED');
   const { validateUpgraderConfig } = await import(pathToFileURL(path.join(residentTree, 'upgrader', 'src', 'config.mjs')).href);
   validateUpgraderConfig(cfg);
   return Buffer.from(pyDumps(cfg, { indent: 2 }) + '\n', 'utf8');
@@ -717,18 +738,22 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   // the Owner's WSL memory limit from this package's capacity profile (wsl-capacity.mjs, as upgrade.mjs): a file write only, never a refusal,
   // and the last step of a prepare that answers PREPARED (nothing after it can refuse): a refused prepare leaves the file as it was
   const applyWslCapacity = () => wslCapacityOfArchive(byPath, { hostname: hostname(), configPath: wslConfigPath, now });
-  const fresh = (await readOrNull(path.join(root, 'install', 'install-receipt.json'))) === null;
+  // B7-delta1 (task 489152fa): the installed node is under the root this run was given when that root has a receipt; otherwise (the
+  // command line's own root, DEFAULT_ROOT, which is still the target root) under the new CI root first and the old one second.
+  const installedRoot = await readOrNull(path.join(root, 'install', 'install-receipt.json')) !== null ? root : (root === DEFAULT_ROOT ? resolveInstalledRoot() : null);
+  const installedAt = installedRoot ?? root;
+  const fresh = installedRoot === null;
   need(!debug || fresh, 'FLEET_DEBUG_PREPARE_REQUIRES_CLEAN_HOST');
   const node = fresh
     ? await readFreshNode({ root, ciRoot, from, acceptance, controllerNode, serviceState, hostname, ciRootSddl, listDir, preservedCompanionWsl, debug })
-    : await readNode({ root, now });
+    : await readNode({ root: installedAt, now });
   // The Linux side is already this package's and the Windows side is not: this package's own launch stopped between the two. Its
   // Linux phases cannot run again over themselves; that launch is continued from where it stopped (reinstall/README.md, --fleet-continue).
   need(fresh || !(node.facts.ciSourceManifestSha256 === acceptance.ciSourceManifestSha256 && node.current.ciSourceManifestSha256 !== acceptance.ciSourceManifestSha256),
     'LINUX_SIDE_ALREADY_THIS_PACKAGE_CONTINUE_THE_STOPPED_LAUNCH', { continueWith: 'python -I <tree>/work/independent-ci-resident-v1/reinstall/launcher/generate.py --fleet-continue <the stopped launch: launcher.ps1> --out <new launcher.ps1>' });
-  const ciConnection = fresh ? null : await ciConnectionFor(readCiConnection, root, node, now);
+  const ciConnection = fresh ? null : await ciConnectionFor(readCiConnection, installedAt, node, now);
   need(typeof node.distribution === 'string' && node.distribution === node.profile.wslDistribution && /^[A-Za-z0-9._-]{1,64}$/.test(node.distribution), 'NODE_DISTRIBUTION_REFUSED');
-  const secrets = fresh ? node.secrets : installedSecretsOf(node.receipt, await readUpgradePin(root));
+  const secrets = fresh ? node.secrets : installedSecretsOf(node.receipt, await readUpgradePin(installedAt));
   need(acceptance.repository === node.inst.repository, 'FLEET_ACCEPTANCE_NOT_THIS_REPOSITORY', { accepted: acceptance.repository, installed: node.inst.repository });
   const work = path.resolve(workDir);
   await fs.mkdir(work, { recursive: false });
@@ -846,7 +871,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   need(rh.status === 0 && rr?.status === 'REHEARSAL_PASS' && typeof rr.report === 'string', 'REHEARSAL_FAILED', { findings: rr?.findings ?? null, report: rr?.report ?? null, stderr: rr ? undefined : rh.stderr });
 
   const reviewedVerify = jsonOf(await fs.readFile(rr.report)).checks?.verify?.sha256;
-  need(HEX64.test(reviewedVerify ?? '') && reviewedVerify === sha(await fs.readFile(path.join(root, 'resident', node.current.residentManifestSha256, 'windows', 'verify-resident.ps1'))), 'INSTALLED_VERIFY_NOT_AS_REVIEWED');
+  need(HEX64.test(reviewedVerify ?? '') && reviewedVerify === sha(await fs.readFile(path.join(installedAt, 'resident', node.current.residentManifestSha256, 'windows', 'verify-resident.ps1'))), 'INSTALLED_VERIFY_NOT_AS_REVIEWED');
 
   // the package's prep.py, --in-dir/--out-dir form: A.sh, B.sh, B-resume.sh in <work>\linux\
   const suffix = `f${new Date(now).toISOString().replace(/[-:]/g, '').slice(0, 15).toLowerCase()}`;
@@ -866,6 +891,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   // pause, nothing written. Only then W1, so that a launcher that cannot be generated never leaves the old resident paused (review new-3).
   const linuxManifestSha256 = m.linux.manifestSha256;
   const plan = { contract: PLAN_CONTRACT, node: node.profile.nodeName, version: universal.version, archive_sha256: acceptance.archive_sha256, commit: universal.commit,
+    ...planRootsOf({ installedRoot, targetRoot: root }),
     ...(installedPackage ? { installedPackage } : {}),
     ...(ciConnection ? { ciConnection } : {}),
     packageDir, packageManifestSha256: first.packageManifestSha256, ciSourceManifestSha256, linuxManifestSha256, companionAccount,
@@ -890,7 +916,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   const w1 = python(path.join(R, 'reinstall', 'tools', 'pause-old-resident.py'), [configFile]);
   const wr = parsed(String(w1.stdout ?? '').trim().split(/\r?\n/).at(-1) ?? '') ?? parsed(w1.last ?? '');
   need(w1.status === 0 && wr?.status === 'OLD_RESIDENT_PAUSED_NO_OPEN_BATCH' && HEX64.test(wr.pausedSha256 ?? ''), 'W1_PAUSE_NOT_CONFIRMED', wr ?? { stderr: w1.stderr });
-  const pausedBytes = await fs.readFile(path.join(root, 'state', 'PAUSED.json'));
+  const pausedBytes = await fs.readFile(path.join(installedAt, 'state', 'PAUSED.json'));
   const paused = jsonOf(pausedBytes);
   need(sha(pausedBytes) === wr.pausedSha256 && paused?.source?.reason === reasons.w1Pause, 'W1_PAUSE_NOT_THIS_REQUEST', { pausedSha256: sha(pausedBytes), reason: paused?.source?.reason ?? null });
   plan.w1Paused = { sha256: wr.pausedSha256, reason: reasons.w1Pause };
@@ -931,6 +957,9 @@ export const RESIDENT_SERVICES = Object.freeze(['WhimwrenCIResident', 'WhimwrenC
 // its fingerprint here and hands it to install-resident.ps1, which places it; the directory is deleted once the install has run). The App
 // key and the ci-admission token the host preparation places itself, where every install finds them (install-resident.ps1 $SecretTargets).
 export const CREDENTIAL_FILES = Object.freeze({ upgradeToken: 'resident-upgrade.token', heartbeatToken: 'ci-node-heartbeat.token' });
+// B7-delta1: what an uninstall leaves beside a CI root (its kept root): the leaf name, listed under the one CI root this file uses. A kept
+// root under either CI prefix (a path pattern) is left to delta2; nothing here reads a second prefix yet.
+export const KEPT_ROOT_NAME = /^resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$/;
 export const imageAssetOf = id => `role-image-${id}.tar.gz`;
 const NODE_PROFILE_KEYS = ['contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfileDirectory', 'controllerSid', 'runnerService', 'mutationMutex', 'wslDistribution'];
 const SIGNER_PEM = /^-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=\n-----END PUBLIC KEY-----\n$/;
@@ -1095,16 +1124,20 @@ export async function readFreshNode({ root, ciRoot = CI_ROOT, from, acceptance, 
   // Review L2: the host preparation gives the operator no right to list the CI root (first-install-host.ps1 Get-CiRootSddl, 0x120080),
   // so this run (not elevated) cannot see kept roots there: that is said in the output (residueUnchecked), never taken for none (the host
   // preparation and the launcher look elevated). Any other error reading the CI root is residue: not known to be clean.
-  let names = [];
-  try { names = await listDir(ciRoot); } catch (e) {
-    if (e?.code === 'EACCES' || e?.code === 'EPERM') residueUnchecked.push(`kept-roots:not-listable:${ciRoot}:${e.code}`);
-    else if (e?.code !== 'ENOENT') residue.push(`ci-root:unreadable:${ciRoot}:${e?.code ?? 'ERROR'}`);
+  // B7-delta1 (task 489152fa): an uninstall of either CI root leaves its kept roots in that root. When this run's CI root is one of the
+  // two, the other is read too (new and old both); a kept root's name is the same shape under either prefix and nothing else is listed.
+  for (const scanned of (CI_ROOT_CANDIDATES.includes(ciRoot) ? CI_ROOT_CANDIDATES : [ciRoot])) {
+    let names = [];
+    try { names = await listDir(scanned); } catch (e) {
+      if (e?.code === 'EACCES' || e?.code === 'EPERM') residueUnchecked.push(`kept-roots:not-listable:${scanned}:${e.code}`);
+      else if (e?.code !== 'ENOENT') residue.push(`ci-root:unreadable:${scanned}:${e?.code ?? 'ERROR'}`);
+    }
+    const kept = names.filter(n => KEPT_ROOT_NAME.test(n));
+    for (const n of kept) residue.push(`kept-root:${path.join(scanned, n)}`);
+    const acl = ciRootSddl(scanned);
+    if (acl === null) residue.push(`ci-root-acl:unreadable:${scanned}`);
+    else if (acl.includes(`;;;${RESIDENT_SERVICE_SID})`)) residue.push(`ci-root-ace:${RESIDENT_SERVICE_SID}`);
   }
-  const kept = names.filter(n => /^resident-uninstalled-/.test(n));
-  for (const n of kept) residue.push(`kept-root:${path.join(ciRoot, n)}`);
-  const acl = ciRootSddl(ciRoot);
-  if (acl === null) residue.push(`ci-root-acl:unreadable:${ciRoot}`);
-  else if (acl.includes(`;;;${RESIDENT_SERVICE_SID})`)) residue.push(`ci-root-ace:${RESIDENT_SERVICE_SID}`);
   need(residue.length === 0, 'FIRST_INSTALL_RESIDUE_PRESENT', { residue,
     next: 'this machine has (or had) a resident: a node with an install receipt is reinstalled by the same command; a first install needs a clean machine (these leftovers removed by a person, after looking at them)' });
   need(typeof acceptance.firstInstallKitSha256 === 'string', 'FLEET_ACCEPTANCE_HAS_NO_FIRST_INSTALL_KIT');

@@ -107,7 +107,7 @@ import { verifyDeliveryTree } from './delivery-reader.mjs';
 import { deliveryWorkflowClient, openPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_REQUEST_MAX_BYTES } from './delivery-workflow.mjs';
 import { findRunByKey, isDispatchKey, refusedNow, runRetried } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
-import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
+import { DEFAULT_ROOT, readArchive, readKit, resolveInstalledRoot, sourceHashOf, validateAcceptance } from './install.mjs';
 import { admitFleetRelease as admitFleetReleaseOnGithub, checkLines, checksOf, fleetSubject } from './release-admission.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
 import { readTar } from './tar.mjs';
@@ -1205,7 +1205,7 @@ async function readTransportBase({ file, version, tags, ghCommand, repo, stage }
 // stand-in for the archive's source-hash); the command line cannot reach it.
 // `join` comes from prepareCommit only: it is told the candidate request once that is computed, and judges the registry (step 4) so the
 // join can report every ring at once.
-export async function prepare({ version, dir, out, images = [], transportBase = null, repo = DEFAULT_REPO, root = DEFAULT_ROOT, ghCommand = ['gh'],
+export async function prepare({ version, dir, out, images = [], transportBase = null, repo = DEFAULT_REPO, root = (resolveInstalledRoot() ?? DEFAULT_ROOT), ghCommand = ['gh'],
   now = Date.now(), prereqDirectory = null, deps = {} }, beforePublish, join = {}) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(VERSION.test(version ?? ''), 'PUBLISH_VERSION_REFUSED');

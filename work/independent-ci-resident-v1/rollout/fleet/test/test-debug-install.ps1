@@ -2089,6 +2089,9 @@ if ($HostTarget) {
   . (Join-Path $R 'windows\first-install-host.ps1') @params
   $CiRoot = Join-Path $Work 'ci'
   $ResidentRoot = Join-Path $CiRoot 'resident'
+  # B7-delta1: the launcher template's installed/target root pairs, this fixture's one root for both
+  $InstalledRoot = $ResidentRoot; $TargetRoot = $ResidentRoot; $InstalledCiRoot = $CiRoot; $TargetCiRoot = $CiRoot
+  $CiSweepParents = @($CiRoot); $InstalledSpool = Join-Path $CiRoot 'formal-spool'; $Spool = Join-Path $CiRoot 'formal-spool'
   $FirstDir = Join-Path $CiRoot 'first-install'
   $VhdxDirectory = Join-Path $CiRoot 'wsl\CluedResident-Linux'
   $SecretTargets = @{ciToken=(Join-Path $Work 'unused')}
@@ -3678,6 +3681,9 @@ $facts = @{contract='clued.independent-ci.linux-version-facts/2'; upgradeOrdinal
 $linux = Read-DebugLinuxCheckpoint
 Assert-Test ($linux.resumed -eq $true -and (Sha256File $linux.factsSource) -ceq $linux.factsSha256) 'LINUX_RESUME'
 $ResidentRoot = Join-Path $Work 'resident'
+# B7-delta1: the launcher template's installed/target root pairs, this fixture's one root for both
+$InstalledRoot = $ResidentRoot; $TargetRoot = $ResidentRoot; $InstalledCiRoot = $Work; $TargetCiRoot = $Work
+$CiSweepParents = @($Work); $InstalledSpool = Join-Path $Work 'formal-spool'; $Spool = Join-Path $Work 'formal-spool'
 # B7-4b: the launcher names services, tasks and the firewall rule through top-level variables derived from the brand of its root
 # (template.ps1 lines 83-91); the extracted functions read them from this scope. Over this fixture's root (a temp path) the
 # brand is clued and the names are the old Clued ones.

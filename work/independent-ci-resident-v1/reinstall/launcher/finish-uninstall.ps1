@@ -44,7 +44,8 @@ function Complete-PartialUninstallRename([string]$root, [string]$target, [string
 }
 
 function Step-FinishUninstall {
-  if ($ResidentRoot -cne 'C:\ProgramData\CluedIndependentCI\resident') { Stop-Launch 'RESUME_ROOT_NOT_THE_FIXED_TARGET' $null }
+  # B7-delta1: the root the uninstall is finishing is the installed one, under either CI root (new or old); a third is refused.
+  if ($InstalledRoot -cne 'C:\ProgramData\CluedIndependentCI\resident' -and $InstalledRoot -cne 'C:\ProgramData\WhimwrenIndependentCI\resident') { Stop-Launch 'RESUME_ROOT_NOT_THE_FIXED_TARGET' $null }
   $prior = [ordered]@{}
   $directory = New-Object IO.DirectoryInfo($ResumePriorRoot)
   while ($null -ne $directory) {
@@ -82,19 +83,19 @@ function Step-FinishUninstall {
       (Get-Key $quiesce 'residentStopped') -ne $true -or (Get-Key $quiesce 'brokerStopped') -ne $true -or
       (Get-Key $quiesce 'noProcessUnderRoot') -ne $true) { Stop-Launch 'RESUME_PRIOR_PREFLIGHT_OR_QUIESCE_REFUSED' $null }
 
-  foreach ($path in @('C:\ProgramData', $ParentAclPath, $ResidentRoot, (Join-Path $ResidentRoot 'install'), (Join-Path $ResidentRoot 'state'))) {
+  foreach ($path in @('C:\ProgramData', $ParentAclPath, $InstalledRoot, (Join-Path $InstalledRoot 'install'), (Join-Path $InstalledRoot 'state'))) {
     if (-not [IO.Directory]::Exists($path) -or ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Stop-Launch 'RESUME_INSTALLED_DIRECTORY_NOT_PLAIN' $null }
   }
-  if ((Get-FileSha (Join-Path $ResidentRoot 'install\install-receipt.json')) -cne $InstalledReceiptSha256 -or
+  if ((Get-FileSha (Join-Path $InstalledRoot 'install\install-receipt.json')) -cne $InstalledReceiptSha256 -or
       (Get-FileSha $InstalledUninstall) -cne $InstalledUninstallSha256 -or
-      (Get-FileSha (Join-Path $ResidentRoot 'state\HALT.json')) -cne $InstalledHaltSha256 -or
-      (Get-FileSha (Join-Path $ResidentRoot 'state\PAUSED.json')) -cne $InstalledPausedSha256 -or
-      -not (Test-TerminalEvidence $ResidentRoot) -or [IO.File]::Exists((Join-Path $ResidentRoot 'install\uninstall-receipt.json'))) { Stop-Launch 'RESUME_INSTALLED_EVIDENCE_CHANGED' $null }
+      (Get-FileSha (Join-Path $InstalledRoot 'state\HALT.json')) -cne $InstalledHaltSha256 -or
+      (Get-FileSha (Join-Path $InstalledRoot 'state\PAUSED.json')) -cne $InstalledPausedSha256 -or
+      -not (Test-TerminalEvidence $InstalledRoot) -or [IO.File]::Exists((Join-Path $InstalledRoot 'install\uninstall-receipt.json'))) { Stop-Launch 'RESUME_INSTALLED_EVIDENCE_CHANGED' $null }
   if ((Get-Acl -LiteralPath $ParentAclPath).Sddl -cne $ParentSddlBefore -or -not (Get-RunnerState).ok -or
       (Test-ExecutorAlive).alive -or @(Get-ProcessesUnderRoot).Count) { Stop-Launch 'RESUME_HOST_NOT_QUIET_AS_REVIEWED' $null }
   $quiet = Test-OldRootQuiet; $carry = Test-CurrentRootCarryShape; $secrets = Test-SecretsAsVerify
   if (@($quiet.codes).Count -or @($carry.codes).Count -or @($secrets.codes).Count) { Stop-Launch 'RESUME_LIVE_PREFLIGHT_REFUSED' $null }
-  $upgradeFile = Join-Path $ResidentRoot 'upgrade\status.json'
+  $upgradeFile = Join-Path $InstalledRoot 'upgrade\status.json'
   if ([IO.File]::Exists($upgradeFile)) {
     if (([IO.File]::GetAttributes($upgradeFile) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Stop-Launch 'RESUME_UPGRADE_STATE_REFUSED' $null }
     $upgrade = Parse-Json ([IO.File]::ReadAllText($upgradeFile))
@@ -119,7 +120,7 @@ function Step-FinishUninstall {
   $hex = -join ((1..6) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
   $target = Join-Path $ParentAclPath ('resident-uninstalled-' + $stamp + '-' + $hex)
   $evidenceName = $(if ($ResumePriorPins.Contains('terminal.json')) { 'terminal.json' } else { 'uninstall.dry-run.stdout.json' })
-  $receipt = Complete-PartialUninstallRename $ResidentRoot $target $ResumeUninstallPlanSha256 $ResumePriorPins[$evidenceName] $(if ($evidenceName -ceq 'terminal.json') { 'priorTerminalSha256' } else { 'priorDryRunSha256' })
+  $receipt = Complete-PartialUninstallRename $InstalledRoot $target $ResumeUninstallPlanSha256 $ResumePriorPins[$evidenceName] $(if ($evidenceName -ceq 'terminal.json') { 'priorTerminalSha256' } else { 'priorDryRunSha256' })
   if (-not (Test-TerminalEvidence $target) -or
       (Get-FileSha (Join-Path $target 'install\install-receipt.json')) -cne $InstalledReceiptSha256 -or
       (Get-FileSha (Join-Path $target 'state\HALT.json')) -cne $InstalledHaltSha256 -or

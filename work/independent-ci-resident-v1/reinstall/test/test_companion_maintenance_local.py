@@ -37,7 +37,7 @@ $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseF
 if($errors.Count){throw 'TEMPLATE_PARSE'}
 $fn=@($ast.FindAll({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Step-CompanionHeadless'},$false))[0]
 . ([scriptblock]::Create($fn.Extent.Text))
-$ResidentRoot=$Root;$ResidentManifestSha256='a'*64;$RearmSha256='b'*64;$PackageManifestSha256='c'*64;$CiSourceManifestSha256='d'*64
+$InstalledRoot=$Root;$TargetRoot=$Root;$ResidentManifestSha256='a'*64;$RearmSha256='b'*64;$PackageManifestSha256='c'*64;$CiSourceManifestSha256='d'*64
 $NodeName='Fixture';$OperatorSid='S-1-5-21-1-2-3-1001';$OwnerSid='S-1-5-21-1-2-3-1002';$RunnerService='Runner';$RunnerBinary='fixture';$RunnerSddl='D:P(A;;FA;;;SY)';$MaintenanceWslDistribution='CluedLinux';$StageParent=$Root
 $CompanionWslVhdxDirectory='C:\Vhd';$MaintenanceHostDropPin='C:\PrivateDrop';$CompanionMaintenance=$Case -cne 'default'
 $helper=Join-Path $Root ('resident\'+$ResidentManifestSha256+'\windows\companion-maintenance.ps1')

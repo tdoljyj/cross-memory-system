@@ -194,8 +194,9 @@ function Get-FleetProbeClearance([object[]]$Snapshot, [string]$Root, [int[]]$Loc
   return @(Get-FleetProcessClearance $Snapshot $Root $RunnerRoot $false @() $LockedIds $UnendableIds)
 }
 if ($LibraryOnly) { return }
-if ($Root -cne 'C:\ProgramData\CluedIndependentCI\resident') { throw 'RESIDENT_ROOT_NOT_THE_FIXED_TARGET' }
-$ancestors = @('C:\ProgramData', 'C:\ProgramData\CluedIndependentCI', $Root)
+# B7-delta1 (task 489152fa): the installed resident root is one of the two CI roots (new, or old); a third root is refused, never guessed.
+if ($Root -cne 'C:\ProgramData\CluedIndependentCI\resident' -and $Root -cne 'C:\ProgramData\WhimwrenIndependentCI\resident') { throw 'RESIDENT_ROOT_NOT_THE_FIXED_TARGET' }
+$ancestors = @('C:\ProgramData', (Split-Path -Parent $Root), $Root)
 foreach ($directory in $ancestors) {
   if (-not [IO.Directory]::Exists($directory) -or (([IO.File]::GetAttributes($directory) -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw 'RESIDENT_PARENT_NOT_PLAIN' }
 }

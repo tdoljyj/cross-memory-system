@@ -27,8 +27,8 @@ const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
 const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const HEX = c => c.repeat(64);
 // B7-4b: template.ps1 names the services, the tasks and the firewall rule with top-level variables derived from the node brand
-// (lines 83-91: $NodeBrand = Get-NodeBrand $ResidentRoot, then NodeName <Whimwren name> $NodeBrand). The functions taken by AST
-// read them from the script scope, so the brand functions and those assignments come along, after $ResidentRoot is set. The
+// (lines 83-91: $NodeBrand = Get-NodeBrand $TargetRoot, then NodeName <Whimwren name> $NodeBrand). The functions taken by AST
+// read them from the script scope, so the brand functions and those assignments come along, after $TargetRoot is set. The
 // tests' roots are temp paths with no Whimwren root in them: the brand is clued and the names are the old Clued ones.
 const BRAND_FNS = ['Get-NodeBrand', 'NodeName'];
 const BRAND_VARS = ['NodeBrand', 'SvcResident', 'SvcBroker', 'SvcUpgrader', 'FirewallRule', 'TaskFolder', 'TaskCompanion', 'TaskCompanionStart', 'TaskCompanionFallback'];
@@ -90,13 +90,14 @@ test('X1: a first install makes its Linux run directories in the CI root, never 
   const r = ps(`${PRELUDE}
 ${load(['Sha256Bytes', 'Write-New', 'Get-FleetScriptPin'], ['U8'], ['Get-FleetRunParent'])}
 ${RUN_DIRECTORY}
-$CarryParent = ${psLiteral(ci)}; $ResidentRoot = Join-Path $CarryParent 'resident'
+$InstalledCiRoot = ${psLiteral(ci)}; $TargetCiRoot = $InstalledCiRoot; $InstalledRoot = Join-Path $InstalledCiRoot 'resident'; $TargetRoot = $InstalledRoot
+$CiSweepParents = @($InstalledCiRoot); $InstalledSpool = Join-Path $InstalledCiRoot 'formal-spool'; $Spool = Join-Path $TargetCiRoot 'formal-spool'
 $FleetCompanionAccount = $false; $OwnerSid = $me
 $FleetScriptA = ${psLiteral(script)}; $FleetScriptASha256 = ${psLiteral(scriptSha)}; $FleetTimeoutA = 60
 $runs = [ordered]@{}
 $FleetFirstInstall = $true
 foreach ($n in @('probe', 'A')) { $x = $(if ($n -ceq 'probe') { New-FleetRunDirectory 'probe' -Probe } else { New-FleetRunDirectory 'A' }); $runs['first-' + $n] = [ordered]@{ parent = (Split-Path -Parent $x.directory); leaf = (Split-Path -Leaf $x.directory); script = [bool]($x.script -and [IO.File]::Exists($x.script)) } }
-$rootAfterFirst = [IO.Directory]::Exists($ResidentRoot) -or [IO.File]::Exists($ResidentRoot)
+$rootAfterFirst = [IO.Directory]::Exists($TargetRoot) -or [IO.File]::Exists($TargetRoot)
 $FleetFirstInstall = $null
 foreach ($n in @('probe', 'A')) { $x = $(if ($n -ceq 'probe') { New-FleetRunDirectory 'probe' -Probe } else { New-FleetRunDirectory 'A' }); $runs['re-' + $n] = [ordered]@{ parent = (Split-Path -Parent $x.directory); leaf = (Split-Path -Leaf $x.directory); script = [bool]($x.script -and [IO.File]::Exists($x.script)) } }
 ConvertTo-Json -Depth 5 -Compress -InputObject ([ordered]@{ rootAfterFirst = $rootAfterFirst; runs = $runs })`);
@@ -114,7 +115,8 @@ ConvertTo-Json -Depth 5 -Compress -InputObject ([ordered]@{ rootAfterFirst = $ro
 // a stand-in Get-Service (the machine running the test is a CI node and has them).
 const LINUX_ROOT = (ci, { rootByA = false, services = [] } = {}) => `${PRELUDE}
 $ci = ${psLiteral(ci)}
-$CarryParent = $ci; $ResidentRoot = Join-Path $ci 'resident'
+$InstalledCiRoot = $ci; $TargetCiRoot = $ci; $InstalledRoot = Join-Path $ci 'resident'; $TargetRoot = $InstalledRoot
+$CiSweepParents = @($ci); $InstalledSpool = Join-Path $ci 'formal-spool'; $Spool = Join-Path $ci 'formal-spool'
 ${load(['Sha256Bytes', 'Write-New', 'Write-Json', 'Get-Key', 'Parse-Json', 'Parse-LastLine', 'Tail', 'Get-FileSha', 'Test-FleetLinuxOutput', 'Get-FleetOutFile',
   'Test-FleetRun', 'Get-FleetRunReport', 'Read-FleetFileChecked', 'Test-FleetRefusedBeforeAnyChange', 'Set-FleetW1PauseKept', 'Step-LinuxRoot', ...BRAND_FNS],
   ['U8', 'Strict8', ...BRAND_VARS], ['Get-FirstInstallResidue', 'Test-FirstInstallResiduePresent'])}
@@ -132,7 +134,7 @@ function Read-FleetOutFile([string]$leaf, $run, [string]$registrar, [int]$max) {
 function Remove-FleetRegistrar($build) { $calls.Add('remove') }
 function Invoke-FleetLinuxScript([string]$name, [string]$registrar) {
   $calls.Add('run:' + $name)
-  if ($name -ceq 'A' -and ${rootByA ? '$true' : '$false'}) { [void][IO.Directory]::CreateDirectory((Join-Path $ResidentRoot ('install\\linux-run-' + ('e' * 32)))) }
+  if ($name -ceq 'A' -and ${rootByA ? '$true' : '$false'}) { [void][IO.Directory]::CreateDirectory((Join-Path $TargetRoot ('install\\linux-run-' + ('e' * 32)))) }
   $status = $(if ($name -ceq 'A') { 'PHASE_A_DONE_NOTHING_SIGNED_NOTHING_INSTALLED' } else { 'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1' })
   [ordered]@{ name = $name; directory = ('run-' + $name); outcome = 'EXITED'; exit = 0; code = $null; captureRefused = $null; stdout = ('{"status":"' + $status + '"}'); stderrTail = $null; registrarStderr = $null; seconds = 1 }
 }
@@ -207,7 +209,8 @@ test('N7: the launcher reads the keys with the pinned registration script\'s own
   const regSha = crypto.createHash('sha256').update(fs.readFileSync(REG)).digest('hex');
   const cred = path.join(dir, 'credentials'); fs.mkdirSync(cred);
   const r = ps(`${PRELUDE}
-$Out = ${psLiteral(dir)}; $ResidentRoot = Join-Path $Out 'no-resident'; $FleetFirstInstallDirectory = ${psLiteral(cred)}
+$Out = ${psLiteral(dir)}; $InstalledRoot = Join-Path $Out 'no-resident'; $TargetRoot = $InstalledRoot; $InstalledCiRoot = $Out; $TargetCiRoot = $Out
+$CiSweepParents = @($Out); $InstalledSpool = Join-Path $Out 'formal-spool'; $Spool = Join-Path $Out 'formal-spool'; $FleetFirstInstallDirectory = ${psLiteral(cred)}
 $Done = New-Object Collections.Generic.List[string]
 ${load(['Get-Key', 'Sha256Bytes', 'Write-New', 'Write-Json', 'Step-FirstInstallPreflight', ...BRAND_FNS], ['U8', 'Strict8', ...BRAND_VARS], ['Test-NodeIdentityKeys', 'Get-NodeIdentityKeyCheck', 'Get-FirstInstallResidue', 'Test-FirstInstallResiduePresent'])}
 $real = $null; $changed = $null
@@ -282,7 +285,8 @@ ConvertTo-Json -Depth 5 -Compress -InputObject ([ordered]@{ missing = $Missing; 
 const PREFLIGHT = (dir, logon) => `${PRELUDE}
 ${load(['Get-Key', 'Parse-Json', 'Parse-LastLine', 'Tail', 'Write-New', 'Write-Json', 'Step-Preflight'], ['U8'], ['Test-ControllerLogonRightRefused'])}
 $Out = ${psLiteral(dir)}; $Stage = $Out; $Spool = Join-Path $Out 'spool'; [void][IO.Directory]::CreateDirectory((Join-Path $Spool 'outgoing'))
-$ResidentRoot = Join-Path $Out 'resident'; $FleetFirstInstall = $true; $Done = New-Object Collections.Generic.List[string]
+$InstalledRoot = Join-Path $Out 'resident'; $TargetRoot = $InstalledRoot; $InstalledCiRoot = $Out; $TargetCiRoot = $Out
+$CiSweepParents = @($Out); $InstalledSpool = Join-Path $Out 'formal-spool'; $FleetFirstInstall = $true; $Done = New-Object Collections.Generic.List[string]
 $ResidentSid = 'S-1-5-80-1'; $OperatorSid = 'S-1-5-21-1-2-3-1000'; $ControllerSid = 'S-1-5-21-1-2-3-1007'; $PlanSha256 = ('9' * 64); $ExactAclReadbackGuard = $false
 $Staged = [ordered]@{ 'install-resident.ps1' = @('x', ('8' * 64)) }
 function Get-RunnerState { [ordered]@{ ok = $true } }
@@ -337,7 +341,8 @@ const READY_A = '{"dockerReady":"active","waitedSeconds":7,"queryFailedSeconds":
 const READY_B = '{"dockerReady":"active","waitedSeconds":0,"queryFailedSeconds":0,"bootSeconds":1300}';
 const STEP_LINES = (ci) => `${PRELUDE}
 $ci =${psLiteral(ci)}
-$CarryParent = $ci; $ResidentRoot = Join-Path $ci 'resident'
+$InstalledCiRoot = $ci; $TargetCiRoot = $ci; $InstalledRoot = Join-Path $ci 'resident'; $TargetRoot = $InstalledRoot
+$CiSweepParents = @($ci); $InstalledSpool = Join-Path $ci 'formal-spool'; $Spool = Join-Path $ci 'formal-spool'
 ${load(['Sha256Bytes', 'Write-New', 'Write-Json', 'Get-Key', 'Parse-Json', 'Parse-LastLine', 'Tail', 'Get-FileSha', 'Test-FleetLinuxOutput', 'Get-FleetOutFile',
   'Test-FleetRun', 'Get-FleetRunReport', 'Read-FleetFileChecked', 'Test-FleetRefusedBeforeAnyChange', 'Set-FleetW1PauseKept', 'Step-LinuxRoot', 'Write-StepLine',
   'Invoke-LaunchStep', 'Register-LaunchSteps', ...BRAND_FNS],
