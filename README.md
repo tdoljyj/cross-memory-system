@@ -12,7 +12,7 @@
 
 当前品牌名称为 **Whimwren**（原 BeamingFace、Clued）。正式域名为 whimwren.com（网站、Connect 与 MCP 均在此）；上一版品牌域名 beamingface.com 与 dev.beamingface.com 没有上线，已不再作为配置目标。上一版品牌材料见[品牌展示与更名规范 v0.4（BeamingFace，固定，Google Drive）](https://drive.google.com/file/d/1g7G1OPK_CLT4f39whfWyIcQzVm0ygeP5/view)。
 
-`Kooyumi` / `KooYomi` / `Clued` / `clued` 还留在一部分技术标识里：脚本和配置文件名（如 `scripts/ci/clued-*.mjs`）、环境变量、RPC/Schema、协议字串、存储键、合并列车分支、旧接口与域名，以及版本标签和历史原件。产品目录 `apps/whimwren-cloud`、Skill/MCP 工具名（`whimwren_*`）、CI 工作流和自托管 runner 已改为 `whimwren`；其余技术标识会按批次改完，改完之前照旧可用；旧接口与域名在新入口跑通后才撤下；版本标签、历史原件、固定版本的披露和确认摘要不改；GitHub 仓库标识仍为 `cross-memory-system`。上一次更名见[品牌更名说明](./archive/docs/maintenance/beamingface-branding.md)。
+`Kooyumi` / `KooYomi` / `Clued` / `clued` 还出现在两类地方：历史原件（已应用的数据库迁移、版本标签、归档与历史记录、固定版本的披露和确认摘要），以及少数还没换掉的技术标识（部分协议字串、数据库对象、读取旧数据或旧客户端的兼容代码）。产品目录 `apps/whimwren-cloud`、Skill/MCP 工具名（`whimwren_*`）、CI 工作流和自托管 runner 已改为 `whimwren`，旧域名已停用；历史原件不改；GitHub 仓库标识仍为 `cross-memory-system`。上一次更名见[品牌更名说明](./archive/docs/maintenance/beamingface-branding.md)。
 
 ## Use Whimwren / 使用 Whimwren
 
