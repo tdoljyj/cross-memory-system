@@ -16,10 +16,13 @@ import { inProcessWorkflow } from '../fleet/publish.mjs';
 import { PREREQ_CACHE_ROOT } from '../fleet/candidate-preflight.mjs';
 import { commandWords, publishStep, rehearsalWorld } from './fleet-rehearsal-world.mjs';
 
+// Embedded PostgreSQL runs only on the Windows self-hosted nodes (Linux lacks libicuuc.so.60 for initdb); the selector is taken from main, so the file skips itself.
+const SKIP = process.platform !== 'win32' && '嵌入式 Postgres 仅在 Windows 自托管节点可跑';
+
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const detail = e => `${e?.code ?? e?.message} step=${e?.step ?? '-'} ${e?.annotation ?? ''}`.trim();
 
-test('fleet publish chain rehearsal', async t => {
+test('fleet publish chain rehearsal', { skip: SKIP }, async t => {
   const world = await rehearsalWorld(t);
   const requestName = `${world.candidate.tag}.acceptance-request.json`;
   const requestBytes = world.candidate.asset(requestName);
@@ -91,7 +94,7 @@ test('fleet publish chain rehearsal', async t => {
 // the production cache (PREREQ_CACHE_ROOT, bootstrap.ps1's) is not touched. The world holds no pinned prereq bytes, so the step ends
 // refusing (PREPARE_PREREQ_*); what T4 proves is that the refusal happened under the override root, not under production.
 // A top-level test of its own: its world is the one of one release, and its run is minutes long on its own.
-test('T4 prereq cache root override: the guarded prereq step uses the env root, the production cache untouched', async t => {
+test('T4 prereq cache root override: the guarded prereq step uses the env root, the production cache untouched', { skip: SKIP }, async t => {
   const world = await rehearsalWorld(t);
   const production = PREREQ_CACHE_ROOT; // read only: listed before and after, never written
   const listing = async dir => {
