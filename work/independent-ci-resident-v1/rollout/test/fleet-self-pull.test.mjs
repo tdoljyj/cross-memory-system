@@ -18,6 +18,7 @@ import { CHECKOUT, RES, brokerFixture, fixtureRepo, fleetFacts, git, nodeSite, s
 import { fetchFleetReleaseAsset, sha256File, transportAssetNames } from '../fleet/fetch.mjs';
 import { stageTransport } from '../fleet/transport-assets.mjs';
 import { readTar } from '../fleet/tar.mjs';
+import { NODE_ENTRY, NODE_ENTRY_LIMIT_BEFORE_G37 } from '../fleet/delivery-assets.mjs';
 import { Upgrader } from '../../upgrader/src/upgrader-main.mjs';
 import { FakeDoor, FakeLinux, FakeResident, FakeWindows, fakeClock, installGeneration1, testConfig } from '../../upgrader/test/fixtures.mjs';
 import { renewalWatch } from '../../src/connection-renewal.mjs';
@@ -154,7 +155,7 @@ async function release(t, fleet, repo, commit, version) {
   return { target, request, assets, store, tag, tar: built.tar, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-function sealReinstallAssets(release) {
+function sealReinstallAssets(release, { sumsPad = 0 } = {}) {
   const { tag, assets, target, request } = release;
   const archive = readTar(assets.get(`${tag}.tar`));
   const entries = ['bootstrap.ps1', 'prereq-manifest.json'].map(suffix => [
@@ -171,7 +172,7 @@ function sealReinstallAssets(release) {
   const kitFiles = [[kitName, fixtureKit], [imageName, Buffer.from('role image fixture')]];
   const delivery = [[`${tag}.tar`, assets.get(`${tag}.tar`)], ...entries,
     [`${tag}.release.json`, json({ version: target.version })], ...kitFiles,
-    ['SHA256SUMS', sums([[`${tag}.tar`, assets.get(`${tag}.tar`)], ...entries])],
+    ['SHA256SUMS', padSums(sums([[`${tag}.tar`, assets.get(`${tag}.tar`)], ...entries]), sumsPad)],
     [`${tag}.first-install.SHA256SUMS`, sums(kitFiles)]];
   const manifest = sums(delivery);
   for (const [name, bytes] of delivery) assets.set(name, bytes);
@@ -182,6 +183,18 @@ function sealReinstallAssets(release) {
   assets.set(`${tag}.acceptance-request.json`, requestBytes);
   target.request_sha256 = sha(requestBytes);
   return uploadAcceptance(release);
+}
+
+// Grows SHA256SUMS past `size` bytes with lines that name no asset.
+function padSums(bytes, size) {
+  const lines = [bytes];
+  for (let i = 0, total = bytes.length; total <= size && size > 0; i++) {
+    const line = Buffer.from(`${'0'.repeat(64)}  pad-${i}
+`);
+    lines.push(line);
+    total += line.length;
+  }
+  return Buffer.concat(lines);
 }
 
 // Import the lanes when present so the same test on the original resident verifies the observed generation.
@@ -986,6 +999,144 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   assert.equal((await changed.lane.state()).reinstall.code, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
   assert.equal(changed.lane.answers.length, 1);
   assert.deepEqual((await fs.readdir(changed.deliveryRoot)).sort(), ['interactive.ps1', 'task.fixture.json']);
+});
+
+// c8e981aa: a reinstall's node-entry assets are bounded by the verified tar entry's exact size, not by a 256 KiB cap.
+// The release is really built; `pad` grows the fixture tree's bootstrap.ps1 to at least that many bytes before the build.
+async function entryRelease(t, { pad = 0, sumsPad = 0 } = {}) {
+  const { repo } = await fixtureRepo(t);
+  if (pad) {
+    const file = path.join(repo, ...NODE_ENTRY['bootstrap.ps1'].slice('tree/'.length).split('/'));
+    const bytes = await fs.readFile(file);
+    const line = '# fixture padding past the 256 KiB cap\n';
+    await fs.writeFile(file, Buffer.concat([bytes, Buffer.from(line.repeat(Math.ceil((pad - bytes.length) / line.length)))]));
+    git(repo, '-c', 'core.autocrlf=false', 'commit', '-q', '-am', 'fixture: pad bootstrap.ps1');
+  }
+  const commit = git(repo, 'rev-parse', 'HEAD').toString('utf8').trim();
+  const candidate = await release(t, fleetFacts(), repo, commit, 'g000037');
+  const target = { ...sealReinstallAssets(candidate, { sumsPad }), other_sources: [] };
+  const entries = readTar(candidate.assets.get(`${candidate.tag}.tar`));
+  const entry = suffix => entries.find(e => e.path === NODE_ENTRY[suffix]).data;
+  const listed = new Map(candidate.assets.get(`${candidate.tag}.candidate.SHA256SUMS`).toString('utf8').trimEnd().split('\n')
+    .map(line => [line.slice(66), line.slice(0, 64)]));
+  return { candidate, target, entry, listed };
+}
+
+// The companion lane on a node whose ledger says NEEDS_REINSTALL for the target: the first pass fetches the tar, the second the
+// reinstall assets (downloadReinstall).
+async function pullReinstall(t, { candidate, target }, prefix) {
+  const { companionSelfPull, targetFingerprint, byTarget } = await lanes();
+  const root = await tempDir(t, prefix);
+  await fs.mkdir(path.join(root, 'state'));
+  await fs.writeFile(path.join(root, 'state', 'fleet-target.json'),
+    json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target }));
+  await fs.writeFile(path.join(root, 'state', 'fleet-pull.json'), json({ targetVersion: target.version, grantId: target.grant_id,
+    phase: 'NEEDS_REINSTALL', code: 'COMPANION_SUPERVISOR_NEEDS_REINSTALL', requestId: null, targetFingerprint: targetFingerprint(target),
+    reinstall: { repository, archiveSha256: target.archive_sha256, requestSha256: target.request_sha256, acceptanceSha256: target.acceptance_sha256 } }));
+  const companion = companionSelfPull({ root, repository, clock: () => now,
+    download: options => fetchFleetReleaseAsset({ ...options, releaseBase: candidate.url, now: () => now }) });
+  const bundle = byTarget(root, target);
+  await companion();
+  assert.equal((await read(path.join(bundle, 'ready.json'))).grantId, target.grant_id);
+  await companion();
+  return { root, bundle, reinstall: path.join(bundle, 'reinstall'), state: await read(path.join(bundle, 'reinstall.json')) };
+}
+
+test('T1、T2：bootstrap.ps1 超过 256 KiB 时，新常驻自拉重装资产，Broker 侧照常核过', async t => {
+  const built = await entryRelease(t, { pad: 300 * 1024 });
+  const { candidate, target, entry, listed } = built;
+  const bootstrap = `${candidate.tag}.bootstrap.ps1`;
+  assert.ok(entry('bootstrap.ps1').length > NODE_ENTRY_LIMIT_BEFORE_G37, String(entry('bootstrap.ps1').length));
+
+  await t.test('T1：companion 补拉重装资产，reinstall.json 就绪', async t => {
+    const { state, reinstall } = await pullReinstall(t, built, 'entry-limit-t1');
+    assert.deepEqual(state, { targetFingerprint: state.targetFingerprint, ready: true });
+    assert.equal(await sha256File(path.join(reinstall, bootstrap)), listed.get(bootstrap));
+  });
+
+  await t.test('T2：fleet-assemble-main 重装分支核过超 256 KiB 的 bootstrap', async t => {
+    const { byTarget, names } = await lanes();
+    const root = await fs.realpath(await tempDir(t, 'entry-limit-t2'));
+    const files = names(target);
+    const bundle = byTarget(root, target);
+    const downloads = path.join(bundle, 'reinstall');
+    await fs.mkdir(downloads, { recursive: true });
+    // Where the companion lane leaves them: tar, seal and SHA256SUMS in the bundle, the rest under reinstall\.
+    for (const [name, bytes] of candidate.assets) {
+      const inBundle = [files.tar, files.request, files.acceptance, 'SHA256SUMS'].includes(name);
+      await fs.writeFile(path.join(inBundle ? bundle : downloads, name), bytes);
+    }
+    const run = path.join(root, 'broker', 'fleet-pull', '0123456789abcdef');
+    await fs.mkdir(run, { recursive: true });
+    await fs.writeFile(path.join(run, 'target.json'),
+      json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target, reinstall: true }));
+    // No time limit of its own: the Broker's deadline is set beyond any clock; the test entry bounds the whole command.
+    const child = exec(process.execPath, [path.join(RES, 'src', 'fleet-assemble-main.mjs'), '--root', root, '--run', run],
+      { windowsHide: true, env: { ...process.env, FLEET_UPGRADE_DEADLINE_MS: String(Number.MAX_SAFE_INTEGER) } });
+    child.child.stdin.end('assemble\n');
+    const answer = JSON.parse((await child).stdout.trim());
+    assert.deepEqual(answer, { status: 'FLEET_REINSTALL_VERIFIED', bootstrapSha256: sha(entry('bootstrap.ps1')),
+      sourceSha256: candidate.request.ciSourceManifestSha256 });
+    assert.deepEqual(await fs.readFile(path.join(run, 'assets', bootstrap)), entry('bootstrap.ps1'));
+  });
+});
+
+test('T3：第 37 代以前的常驻按 256 KiB 取节点入口资产，真实入口资产不超此界', async t => {
+  // The old resident's call: fetchFleetReleaseAsset with its SMALL (256 KiB) as maxBytes.
+  assert.equal(NODE_ENTRY_LIMIT_BEFORE_G37, 256 * 1024);
+  const assets = new Map([['at-limit.ps1', Buffer.alloc(NODE_ENTRY_LIMIT_BEFORE_G37, 0x23)],
+    ['over-limit.ps1', Buffer.alloc(NODE_ENTRY_LIMIT_BEFORE_G37 + 1, 0x23)]]);
+  const server = http.createServer((req, res) => {
+    const bytes = assets.get(path.posix.basename(req.url ?? ''));
+    if (!bytes) return res.writeHead(404).end();
+    res.writeHead(200, { 'content-length': bytes.length }).end(bytes);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const dir = await tempDir(t, 'entry-limit-t3');
+  const get = name => fetchFleetReleaseAsset({ repository, version: 'g000036', name, file: path.join(dir, name),
+    maxBytes: NODE_ENTRY_LIMIT_BEFORE_G37, deadline: now + 60_000, releaseBase: `http://127.0.0.1:${server.address().port}`, now: () => now });
+  assert.equal(await get('at-limit.ps1'), true);
+  assert.equal(await sha256File(path.join(dir, 'at-limit.ps1')), sha(assets.get('at-limit.ps1')));
+  await assert.rejects(get('over-limit.ps1'), error => error.code === 'FETCH_ASSET_TOO_LARGE' && error.fatal === true);
+  for (const name of ['over-limit.ps1', 'over-limit.ps1.part']) await assert.rejects(fs.stat(path.join(dir, name)), { code: 'ENOENT' });
+  // The first guard (PLAN c8e981aa §2.4): this tree's own entry assets stay within what an older resident downloads.
+  for (const entry of Object.values(NODE_ENTRY)) {
+    const { size } = await fs.stat(path.join(CHECKOUT, ...entry.slice('tree/'.length).split('/')));
+    assert.ok(size <= NODE_ENTRY_LIMIT_BEFORE_G37, `${entry}: ${size} 字节，超过第 37 代以前常驻的下载上限 ${NODE_ENTRY_LIMIT_BEFORE_G37}`);
+  }
+});
+
+test('T5：Release 上的 bootstrap 比 tar 条目多 1 字节即终止，不写盘', async t => {
+  const built = await entryRelease(t);
+  const { candidate, entry } = built;
+  const bootstrap = `${candidate.tag}.bootstrap.ps1`;
+  assert.ok(entry('bootstrap.ps1').length < NODE_ENTRY_LIMIT_BEFORE_G37);
+  candidate.assets.set(bootstrap, Buffer.concat([entry('bootstrap.ps1'), Buffer.from('\n')]));
+  const { state, reinstall } = await pullReinstall(t, built, 'entry-limit-t5');
+  assert.deepEqual([state.code, state.terminal], ['FETCH_ASSET_TOO_LARGE', true], JSON.stringify(state));
+  for (const name of [bootstrap, `${bootstrap}.part`]) await assert.rejects(fs.stat(path.join(reinstall, name)), { code: 'ENOENT' });
+});
+
+test('T6：重装验证按文件实际字节分配，不按 512 MiB 上限', async t => {
+  const built = await entryRelease(t);
+  const sizes = new Set([...built.candidate.assets.values()].map(bytes => bytes.length));
+  const alloc = t.mock.method(Buffer, 'alloc');
+  const { state } = await pullReinstall(t, built, 'entry-limit-t6');
+  const calls = alloc.mock.calls.map(call => call.arguments[0]);
+  alloc.mock.restore();
+  assert.equal(state.ready, true, JSON.stringify(state));
+  // 256 KiB + 1 is the local state files' read(); anything larger is one Release asset's own size + 1.
+  const oversized = calls.filter(n => !(n <= 262145 || sizes.has(n - 1)));
+  assert.deepEqual(oversized, []);
+});
+
+test('T7：SHA256SUMS 超过 256 KiB 时升级路径与重装路径都按元数据上限取到', async t => {
+  const built = await entryRelease(t, { sumsPad: 300 * 1024 });
+  assert.ok(built.candidate.assets.get('SHA256SUMS').length > 262144);
+  const { bundle, state } = await pullReinstall(t, built, 'entry-limit-t7');
+  assert.ok((await fs.stat(path.join(bundle, 'SHA256SUMS'))).size > 262144);
+  assert.deepEqual(state, { targetFingerprint: state.targetFingerprint, ready: true });
 });
 
 test('DESK 补发重装资格后为已有 g000033 台账重取 Broker 拒绝凭据', async t => {

@@ -4,6 +4,10 @@ export const KIT_CONTRACT = 'clued.independent-ci.fleet-node-first-install-kit/1
 export const NODE_ENTRY = Object.freeze(Object.fromEntries(
   ['bootstrap.ps1', 'prereq-manifest.json'].map(name => [name, `tree/work/independent-ci-resident-v1/rollout/fleet/${name}`]),
 ));
+// A resident before generation 37 downloads each NODE_ENTRY asset of a reinstall under 256 KiB (its SMALL) and stops for good on
+// FETCH_ASSET_TOO_LARGE. Generation 37 bounds them by the verified tar entry's exact size instead. Until every registered node
+// holds generation 37, an entry larger than this cannot reach the older ones; then this constant and its checks go together.
+export const NODE_ENTRY_LIMIT_BEFORE_G37 = 262144;
 export const sumsText = pairs => [...pairs].sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
   .map(([name, hash]) => `${hash}  ${name}\n`).join('');
 export const deliveryAssetManifestName = version => `fleet-node-${version}.candidate.SHA256SUMS`;

@@ -9,6 +9,7 @@ import { acceptanceBytes, acceptanceOf, REQUEST_CONTRACT, REQUEST_FLEET_REFS } f
 import { freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
+import { readSized } from './read-sized.mjs';
 import { packageGenerationOf } from './selfcheck.mjs';
 import { fetchFleetReleaseAsset, restoreTransport, sha256File, TRANSPORT } from '../rollout/fleet/fetch.mjs';
 import { deliveryAssetManifestName, deliveryDigests, IMAGE_STORE_TAG, NODE_ENTRY, storeAssetName } from '../rollout/fleet/delivery-assets.mjs';
@@ -79,11 +80,14 @@ export const names = target => {
   return { tag, tar: `${tag}.tar`, request: `${tag}.acceptance-request.json`, acceptance: `${tag}.acceptance.json` };
 };
 
-const KIT_LIMIT = 16 * 1024 * 1024; // bootstrap 的 JSON 读取上限
+// 发布元数据（候选清单、kit、release.json、各 SHA256SUMS、acceptance.json）整读进内存或交给 bootstrap 的 JSON 读取器：
+// 16 MiB 是 bootstrap 的 JSON 读取上限，更大也装不上。这是内存界，完整性靠摘要。
+const METADATA_LIMIT = 16 * 1024 * 1024;
 const RELEASE_ASSET_LIMIT = 2 ** 31 - 1; // Release 单资产必须小于 2 GiB
-const assetLimit = (name, files) => name === files.tar ? TRANSPORT.archiveMax
+// 节点入口资产（NODE_ENTRY）以已验 tar 里同名条目的确切字节数为界：资产须与条目逐字节相同，多一个字节就是错的。
+const assetLimit = (name, files, entrySizes) => name === files.tar ? TRANSPORT.archiveMax
   : name.startsWith('role-image-') ? RELEASE_ASSET_LIMIT
-    : name.endsWith('.first-install-kit.json') ? KIT_LIMIT : SMALL;
+    : entrySizes.get(name) ?? METADATA_LIMIT;
 const terminalDownload = new Set(['FLEET_REINSTALL_MANIFEST_REQUIRED', 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED',
   'FLEET_DELIVERY_RELEASE_ASSET_CHANGED', 'FLEET_REINSTALL_ASSET_MISSING', 'FLEET_REINSTALL_ENTRY_CHANGED',
   'FIRST_INSTALL_KIT_IMAGES_REFUSED', 'FETCH_ASSET_TOO_LARGE', 'EACCES', 'EPERM']);
@@ -94,20 +98,25 @@ export async function verifyReinstallAssets({ target, requestBytes, dir, supply 
   check(HEX64.test(target.acceptance_sha256 ?? '') && HEX64.test(request.deliveryAssetsSha256 ?? ''),
     'FLEET_REINSTALL_MANIFEST_REQUIRED');
   const files = names(target);
-  const manifest = await supply(deliveryAssetManifestName(target.version), request.deliveryAssetsSha256, SMALL);
-  const kit = await supply(`${files.tag}.first-install-kit.json`, request.firstInstallKitSha256, KIT_LIMIT);
+  const manifest = await supply(deliveryAssetManifestName(target.version), request.deliveryAssetsSha256, METADATA_LIMIT);
+  const kit = await supply(`${files.tag}.first-install-kit.json`, request.firstInstallKitSha256, METADATA_LIMIT);
   const digests = deliveryDigests(request, manifest, kit);
-  await supply(files.acceptance, target.acceptance_sha256, SMALL);
-  for (const [name, hash] of digests) {
-    if (name.endsWith('.first-install-kit.json')) continue;
-    await supply(name, hash, assetLimit(name, files));
-  }
-  const tar = await readBounded(path.join(dir, files.tar), TRANSPORT.archiveMax, 'FLEET_ARCHIVE_REFUSED');
+  await supply(files.acceptance, target.acceptance_sha256, METADATA_LIMIT);
+  // The tar first: its verified entries give the node-entry assets their exact size before any of them is fetched.
+  await supply(files.tar, digests.get(files.tar), TRANSPORT.archiveMax);
+  const tar = await readSized(path.join(dir, files.tar), TRANSPORT.archiveMax, 'FLEET_ARCHIVE_REFUSED');
   check(sha256(tar) === target.archive_sha256, 'FLEET_ARCHIVE_SHA_MISMATCH');
   const entries = readTar(tar);
+  const entrySizes = new Map();
   for (const [suffix, entry] of Object.entries(NODE_ENTRY)) {
+    const name = `${files.tag}.${suffix}`;
     const data = entries.find(value => value.path === entry)?.data;
-    check(data && sha256(data) === digests.get(`${files.tag}.${suffix}`), 'FLEET_REINSTALL_ENTRY_CHANGED');
+    check(data && sha256(data) === digests.get(name), 'FLEET_REINSTALL_ENTRY_CHANGED');
+    entrySizes.set(name, data.length);
+  }
+  for (const [name, hash] of digests) {
+    if (name === files.tar || name.endsWith('.first-install-kit.json')) continue;
+    await supply(name, hash, assetLimit(name, files, entrySizes));
   }
   return { request, digests };
 }
@@ -134,7 +143,7 @@ async function downloadReinstall(root, target, dir, fetch, fetchStored, clock) {
         check(await sha256File(file) === hash, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
       }
       return name.endsWith('.candidate.SHA256SUMS') || name.endsWith('.first-install-kit.json')
-        ? readBounded(file, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED') : undefined;
+        ? readSized(file, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED') : undefined;
     } });
     const latest = (await read(path.join(root, 'state', 'fleet-target.json')))?.fleetTarget;
     if (matchesFleetTarget(targetFingerprint(target), latest)) await writeObservation(state, { ...projection, ready: true });
@@ -185,7 +194,7 @@ export function companionSelfPull({ root, repository, clock = Date.now, download
     refuseUnderTest(dir);
     const files = names(target);
     const deadline = clock() + LIMIT;
-    const fetch = (name, maxBytes = SMALL, file = path.join(dir, name), stop = deadline) =>
+    const fetch = (name, maxBytes = METADATA_LIMIT, file = path.join(dir, name), stop = deadline) =>
       download({ repository, version: target.version, name, file, maxBytes, deadline: stop });
     const fetchStored = (name, maxBytes, file) =>
       download({ repository, version: target.version, tag: IMAGE_STORE_TAG, name, file, maxBytes, deadline });
@@ -199,13 +208,13 @@ export function companionSelfPull({ root, repository, clock = Date.now, download
       await fs.mkdir(dir, { recursive: true });
       const requestFile = path.join(dir, files.request);
       if (await sha256File(requestFile).catch(() => null) !== target.request_sha256) {
-        check(await fetch(files.request), 'FLEET_REQUEST_MISSING');
+        check(await fetch(files.request, SMALL), 'FLEET_REQUEST_MISSING');
       }
       const acceptance = acceptanceFromTarget(target, await readBounded(requestFile, SMALL, 'FLEET_REQUEST_REFUSED'));
       if (needsSeal(target)) {
         const file = path.join(dir, files.acceptance);
         if (await sha256File(file).catch(() => null) !== target.acceptance_sha256) {
-          check(await fetch(files.acceptance), 'FLEET_ACCEPTANCE_ASSET_MISSING');
+          check(await fetch(files.acceptance, METADATA_LIMIT), 'FLEET_ACCEPTANCE_ASSET_MISSING');
         }
         check(await sha256File(file) === target.acceptance_sha256, 'FLEET_ACCEPTANCE_SEAL_MISMATCH');
       }
@@ -213,8 +222,8 @@ export function companionSelfPull({ root, repository, clock = Date.now, download
       const ready = path.join(dir, 'ready.json');
       if (await sha256File(tar).catch(() => null) !== target.archive_sha256) {
         await fs.rm(ready, { force: true });
-        check(await fetch('SHA256SUMS'), 'FLEET_SUMS_MISSING');
-        const sums = (await readBounded(path.join(dir, 'SHA256SUMS'), SMALL, 'FLEET_SUMS_REFUSED')).toString('utf8');
+        check(await fetch('SHA256SUMS', METADATA_LIMIT), 'FLEET_SUMS_MISSING');
+        const sums = (await readSized(path.join(dir, 'SHA256SUMS'), METADATA_LIMIT, 'FLEET_SUMS_REFUSED')).toString('utf8');
         check(sums.split(/\r?\n/).some(line => line === `${target.archive_sha256}  ${files.tar}`), 'FLEET_SUMS_MISMATCH');
         const restored = await restoreTransport({ repository, version: target.version, archiveSha256: target.archive_sha256,
           dir, baseFilesOf: baseVersion => previousTars({ root, repository, version: baseVersion, pointer: basePointer }), deadline, now: clock, fetchAsset: (name, file, maxBytes, stop) => fetch(name, maxBytes, file, stop) });
@@ -232,7 +241,7 @@ export function companionSelfPull({ root, repository, clock = Date.now, download
       }
       done = targetFingerprint(target);
       // Existing acceptance bytes are never the authority and are never overwritten on the Release.
-      if (!needsSeal(target) && !(await fetch(files.acceptance))) {
+      if (!needsSeal(target) && !(await fetch(files.acceptance, METADATA_LIMIT))) {
         const file = path.join(dir, files.acceptance);
         await fs.writeFile(file, acceptanceBytes(acceptance));
         await upload({ tag: files.tag, file });
