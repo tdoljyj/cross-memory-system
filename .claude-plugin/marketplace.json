@@ -6,9 +6,9 @@
   "description": "Private Whimwren plugins for trial. Not published.",
   "plugins": [
     {
-      "name": "whimwren",
+      "name": "whimwren-auto",
       "source": "./integrations/claude-code/whimwren",
-      "description": "The Whimwren Skill and the Whimwren capture Stop hook for Claude Code and Cowork."
+      "description": "The Whimwren connection, Skill and automatic actions for Claude Code and Cowork."
     }
   ]
 }
