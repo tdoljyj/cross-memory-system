@@ -2374,12 +2374,15 @@ test('R4: no required check of the merge channel needs a self-hosted resident no
   }
   assert.match(admissionFlow, /\non:\n  pull_request_target:\n/);
   assert.match(admissionFlow, /\n        run: node scripts\/ci\/clued-work-admission\.mjs --mode app-check\n/);
-  // Its self-test runs on a depth-1 checkout of main: a test file that asks Git for history fails there and nothing is admitted
-  // (run 46269137520, 11-29).
-  const selfTest = /\n +node --test ((?:[A-Za-z0-9_.\/-]+\.test\.mjs ?)+)\n/.exec(admissionFlow)?.[1].trim().split(' ');
-  assert.ok(selfTest?.length > 0, 'the self-test step names its files');
+  // K4 (PLAN-pr-to-merge-latency-20261202 §2 D) retires the admission self-test step (about 61 s per admission): the same
+  // tests run in the S admission-self-tests suite on every pull request head. A test file that asks Git for history would
+  // fail on the depth-1 checkout of main the step used (run 46269137520, 11-29); the retired step's files keep that property.
+  assert.doesNotMatch(admissionFlow, /\n +node --test /, 'the self-test step is gone');
   assert.doesNotMatch(admissionFlow, /fetch-depth/);
-  for (const file of selfTest) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /(?:spawnSync|execFileSync|execSync)\(\s*["'`]git\b/, `${file} runs git`);
+  for (const file of ['scripts/ci/clued-work-admission.test.mjs', 'scripts/ci/merge-admission-policy.test.mjs',
+    'scripts/ci/clued-release-grant.test.mjs', 'scripts/runner/clued-runner-job-started.test.mjs']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /(?:spawnSync|execFileSync|execSync)\(\s*["'`]git\b/, `${file} runs git`);
+  }
 });
 
 // PLAN-cicd-endstate-s6-s8 PR-戊 3 (N10): the final rules of main, one ruleset of eight for good: the seven of GitHub Actions under their

@@ -15,9 +15,16 @@ name: kooyumi-work-admission
 # scripts/ci/clued-work-admission.mjs are taken from the base branch, and no
 # code of the PR is checked out or executed, so a PR cannot change how its own
 # admission is judged. The PR is read through the API only. `edited` re-runs
-# the check when the PR body (and so the trailer) changes; the hourly
+# the check only when the pull request's base changed (K4 dedupe): the
+# admission reads neither the title nor the body, so a rename or body edit is
+# skipped; the hourly
 # clued-work-admission-reverify.yml re-runs a passing check whose claim no
 # longer admits the PR.
+#
+# The admission script's self-tests no longer run here (K4 dedupe,
+# PLAN-pr-to-merge-latency-20261202 §2 D): the S admission-self-tests suite
+# (scripts/ci) runs the same tests on every pull request head, before this
+# code can reach the default branch.
 #
 # Re-review 3, N-R4: a re-run replays the run's own copy of this file. The
 # token and the App key were renamed (CLUED_ADMISSION_CLUED_TOKEN,
@@ -53,24 +60,30 @@ permissions:
   contents: read
   pull-requests: read
 
-# The merge report (clued-work-adopt) runs in its own group, so a later edit
-# of the merged pull request cannot cancel it (re-review N7).
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'closed' && 'closed' || 'open' }}
-  cancel-in-progress: ${{ github.event.action != 'closed' }}
-
 jobs:
   clued-work-admission:
     name: kooyumi-work-admission
+    # K4 (PLAN-pr-to-merge-latency-20261202 §2 D): concurrency is per job, not
+    # per workflow. A workflow-level group cancels the in-flight run the moment
+    # a new run is enqueued, before this job's `if` can skip it (a rename-only
+    # edit cancelled a live admission). The group expression and the cancel
+    # expression are the workflow-level ones unchanged: a superseding event
+    # this job runs for cancels its previous run for the same pull request.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'closed' && 'closed' || 'open' }}
+      cancel-in-progress: ${{ github.event.action != 'closed' }}
     # Re-review 6, B1: pull_request_target runs the default branch's workflow
     # with the default branch's ref whatever the pull request's base, so this
     # environment's secrets would reach a pull request into any branch. Only
     # pull requests into the default branch are admitted here; the gates and
     # the runner check refuse the others (no admission check).
+    # K4: an `edited` event passes only when the base changed (the admission
+    # reads neither the title nor the body); merged with `&&` below.
     if: >-
       github.event.action != 'closed' &&
       github.event.pull_request.state == 'open' &&
-      github.event.pull_request.base.ref == github.event.repository.default_branch
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-slim
     timeout-minutes: 5
     environment: clued-admission
@@ -88,10 +101,6 @@ jobs:
           node-version: "22"
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
-      - name: Self-test the admission script (no network, mocked fetch)
-        run: |
-          node --version
-          node --test scripts/ci/clued-work-admission.test.mjs scripts/ci/merge-admission-policy.test.mjs scripts/ci/clued-release-grant.test.mjs scripts/runner/clued-runner-job-started.test.mjs
       - name: Verify the work claim with Clued and summarize applicable workflows
         id: admit
         env:
@@ -161,6 +170,13 @@ jobs:
   # when it closed without a merge).
   clued-work-adopt:
     name: clued-work-adopt
+    # The merge report (clued-work-adopt) runs in its own group (the `closed`
+    # side of the unchanged group expression), so a later edit of the merged
+    # pull request cannot cancel it (re-review N7), and two closes of one pull
+    # request serialize as before (K4 keeps the workflow-level semantics).
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'closed' && 'closed' || 'open' }}
+      cancel-in-progress: ${{ github.event.action != 'closed' }}
     # Re-review 6, B1: pull requests into the default branch only (see above).
     if: >-
       github.event.action == 'closed' &&

@@ -2243,7 +2243,8 @@ test("adopt: the admission workflow runs it for a closed pull request into the d
   const intoDefault = "github.event.pull_request.base.ref == github.event.repository.default_branch";
   const admit = text.slice(text.indexOf("  clued-work-admission:"), text.indexOf("  clued-work-adopt:"));
   assert.match(admit, /^ {4}if: >-\n {6}github\.event\.action != 'closed' &&\n/m);
-  assert.ok(admit.includes(`\n      ${intoDefault}\n`), "admission runs only for pull requests into the default branch");
+  // The line may carry the K4 `&&` that joins the edited filter after it.
+  assert.match(admit, new RegExp(`^ {6}${intoDefault.replaceAll(".", "\\.")}(?: &&)?$`, "m"), "admission runs only for pull requests into the default branch");
   const job = text.slice(text.indexOf("  clued-work-adopt:"));
   // Owner Decision 2ea795e4: a close without a merge returns the merge slot.
   assert.match(job, /^ {4}if: >-\n {6}github\.event\.action == 'closed' &&\n/m);
@@ -2252,6 +2253,89 @@ test("adopt: the admission workflow runs it for a closed pull request into the d
   assert.match(job, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}\n {10}persist-credentials: false/);
   assert.match(job, /--mode adopt$/m);
   assert.doesNotMatch(job, /head\.sha|head\.ref|merge_commit_sha/);
+});
+
+// --- Admission dedupe (K4, PLAN-pr-to-merge-latency-20261202 §2 D): one admission run per pull request.
+
+// The `if` expression of a job of this workflow's canonical form (a folded or
+// plain scalar, `${{ }}` optional).
+function jobIfExpression(text, jobId) {
+  const job = workflowJobs(text).find((entry) => entry.name === jobId);
+  assert.ok(job, `${jobId} is a job of the workflow`);
+  const at = job.lines.findIndex((entry) => /^    if:/.test(entry));
+  assert.ok(at >= 0, `${jobId} has an if`);
+  let expression = job.lines[at].slice("    if:".length);
+  for (let i = at + 1; i < job.lines.length && /^ {5,}\S/.test(job.lines[i]); i += 1) expression += `\n${job.lines[i]}`;
+  expression = expression.replace(/^\s*[>|][+-]?/, "").replace(/\s+/g, " ").trim();
+  const wrapped = /^\$\{\{(.*)\}\}$/.exec(expression);
+  return wrapped ? wrapped[1].trim() : expression;
+}
+
+// A small evaluator for the expression subset these job `if`s use; the
+// repository has no general GitHub-expression evaluator (gateConditionHolds
+// recognises one fixed gate condition). `&&`/`||` yield an operand, a missing
+// property is null as on the platform, and `==`/`!=` compare strings and null.
+function evaluateJobIf(expression, context) {
+  const tokens = [...expression.matchAll(/\s*(\(|\)|&&|\|\||==|!=|'(?:[^'\\]|\\.)*'|null|[A-Za-z_][A-Za-z0-9_.]*)/g)].map((match) => match[1]);
+  assert.equal(tokens.join(""), expression.replace(/\s+/g, ""), "the if is only the evaluated subset");
+  let at = 0;
+  const peek = () => tokens[at];
+  const take = () => tokens[at++];
+  const primary = () => {
+    const token = take();
+    if (token === "(") { const value = disjunction(); assert.equal(take(), ")"); return value; }
+    if (token === "null") return null;
+    if (token.startsWith("'")) return token.slice(1, -1);
+    let value = context;
+    for (const part of token.split(".")) value = value == null ? null : value[part];
+    return value === undefined ? null : value;
+  };
+  const comparison = () => {
+    const left = primary();
+    if (peek() !== "==" && peek() !== "!=") return left;
+    const operator = take(), right = primary();
+    return operator === "==" ? left === right : left !== right;
+  };
+  const conjunction = () => { let value = comparison(); while (peek() === "&&") { take(); const right = comparison(); value = value && right; } return value; };
+  const disjunction = () => { let value = conjunction(); while (peek() === "||") { take(); const right = conjunction(); value = value || right; } return value; };
+  const result = disjunction();
+  assert.equal(at, tokens.length, "the whole if is consumed");
+  return result;
+}
+
+test("admission dedupe (K4): job-level concurrency, rename-only edits skip the job, no self-test step", () => {
+  const text = fs.readFileSync(path.join(ROOT, ".github/workflows/clued-work-admission.yml"), "utf8");
+  const group = "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'closed' && 'closed' || 'open' }}";
+  // 1. No workflow-level concurrency: it cancels the in-flight run at enqueue,
+  // before any job's if can filter (PLAN §2 D), and it cancels the adopt run
+  // with it. Both jobs keep the same group expression at job level.
+  assert.doesNotMatch(text.slice(0, text.indexOf("\njobs:")), /^concurrency:/m, "concurrency moved to the jobs");
+  for (const id of ["clued-work-admission", "clued-work-adopt"]) {
+    const job = workflowJobs(text).find((entry) => entry.name === id).lines.join("\n");
+    assert.ok(job.includes("    concurrency:\n      group: " + group + "\n      cancel-in-progress: ${{ github.event.action != 'closed' }}\n"), id);
+  }
+  // 2/4. `edited` passes only when the base changed: the admission reads
+  // neither the title nor the body of the pull request.
+  const condition = jobIfExpression(text, "clued-work-admission");
+  assert.ok(condition.includes("(github.event.action != 'edited' || github.event.changes.base != null)"), condition);
+  const contextOf = (action, changes) => ({ github: { workflow: "kooyumi-work-admission", event: {
+    action, changes, pull_request: { number: 452, state: "open", head: { sha: HEAD }, base: { ref: "main", sha: BASE } },
+    repository: { default_branch: "main" } } } });
+  assert.equal(evaluateJobIf(condition, contextOf("edited", { title: { from: "a", to: "b" } })), false, "a rename-only edit is skipped");
+  assert.equal(evaluateJobIf(condition, contextOf("edited", { body: { from: "a", to: "b" } })), false, "a body-only edit is skipped");
+  assert.equal(evaluateJobIf(condition, contextOf("edited", { base: { ref: { from: "dev", to: "main" } } })), true, "a base change re-judges");
+  assert.equal(evaluateJobIf(condition, contextOf("opened", {})), true);
+  assert.equal(evaluateJobIf(condition, contextOf("synchronize", {})), true);
+  assert.equal(evaluateJobIf(condition, contextOf("auto_merge_enabled", {})), true, "frozen's auto-merge rule keeps its trigger");
+  assert.equal(evaluateJobIf(condition, contextOf("auto_merge_disabled", {})), true);
+  assert.equal(evaluateJobIf(condition, contextOf("closed", {})), false, "closed is the adopt job's");
+  assert.equal(evaluateJobIf(jobIfExpression(text, "clued-work-adopt"), contextOf("closed", {})), true);
+  // 3. The self-test step is retired: S's admission-self-tests suite runs the
+  // same tests before the code can reach the default branch.
+  assert.doesNotMatch(text, /Self-test the admission script/);
+  assert.doesNotMatch(text, /node --test /);
+  // The auto-merge triggers stay (Merge Admission v0.1 §4.2).
+  assert.match(text, /^ {4}types: \[opened, synchronize, reopened, edited, ready_for_review, closed, auto_merge_enabled, auto_merge_disabled\]$/m);
 });
 
 // --- Re-review 3 (main d0100ff4).
