@@ -3341,7 +3341,7 @@ function Get-FleetNodeFacts([string]$OperatorSid) {
   $facts.hive = [ordered]@{ ok = $false; code = 'NO_COMPANION_PROFILE'; sid = $companionSid; profileDirectory = $profile; rc = $null }
   if ($profile) {
     try {
-      Initialize-FleetHiveLoader
+      $null = Initialize-FleetHiveLoader
       $load = Invoke-FleetRegLoadAppKey (Join-Path $profile 'NTUSER.DAT') 0x20019
       if ($null -ne $load.handle) { $load.handle.Dispose() }
       $facts.hive.ok = $true; $facts.hive.code = $null; $facts.hive.rc = [int]$load.rc
@@ -3366,13 +3366,13 @@ function Get-FleetNodeFacts([string]$OperatorSid) {
       catch { $facts.hiveLoaded.code = (Get-FleetFactsCode $_) }
     }
   }
-  try { Assert-FleetNoUpgradeInFlight; $facts.upgradeRefusal = [ordered]@{ ok = $true; code = $null } }
+  try { $null = Assert-FleetNoUpgradeInFlight; $facts.upgradeRefusal = [ordered]@{ ok = $true; code = $null } }
   catch { $facts.upgradeRefusal = [ordered]@{ ok = $false; code = (Get-FleetFactsCode $_) } }
   $services = @(); $firewall = @()
-  try { foreach ($s in @(Get-FleetServices)) { try { Assert-FleetServiceOwnership $s; $services += [ordered]@{ name = [string]$s.Name; ok = $true; code = $null } }
+  try { foreach ($s in @(Get-FleetServices)) { try { $null = Assert-FleetServiceOwnership $s; $services += [ordered]@{ name = [string]$s.Name; ok = $true; code = $null } }
     catch { $services += [ordered]@{ name = [string]$s.Name; ok = $false; code = (Get-FleetFactsCode $_) } } } }
   catch { $services += [ordered]@{ name = $null; ok = $false; code = (Get-FleetFactsCode $_) } }
-  try { foreach ($r in @(Get-FleetFirewallRules)) { try { Assert-FleetFirewallOwnership $r; $firewall += [ordered]@{ name = [string]$r.Name; ok = $true; code = $null } }
+  try { foreach ($r in @(Get-FleetFirewallRules)) { try { $null = Assert-FleetFirewallOwnership $r; $firewall += [ordered]@{ name = [string]$r.Name; ok = $true; code = $null } }
     catch { $firewall += [ordered]@{ name = [string]$r.Name; ok = $false; code = (Get-FleetFactsCode $_) } } } }
   catch { $firewall += [ordered]@{ name = $null; ok = $false; code = (Get-FleetFactsCode $_) } }
   $facts.ownership = [ordered]@{ services = $services; firewall = $firewall }
