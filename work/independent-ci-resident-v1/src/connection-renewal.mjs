@@ -143,7 +143,7 @@ export function renewalWatch({root, profile, mode, drained, onHandover, source, 
       const {id,kind,confirming}=book.pending;
       // 旧格式在途记录没有 Source：按别的代处理（不计本代退避）。
       const owner=typeof book.pending.source==='string' ? book.pending.source : null;
-      const valid=reply?.requestId===id && reply.kind===kind && reply.contract==='clued.independent-ci.connection-renew-response/1';
+      const valid=reply?.requestId===id && reply.kind===kind && reply.contract==='whimwren.independent-ci.connection-renew-response/1';
       const bound = valid && reply.code === null && UUID.test(reply.bindingId) && Number.isFinite(Date.parse(reply.expiresAt));
       const yielded = bound && kind === 'ci' && reply.outcome === 'yielded' && Number.isFinite(Date.parse(reply.effectiveAt));
       const confirmation = bound && kind === 'ci' && reply.outcome === 'confirm-standby'

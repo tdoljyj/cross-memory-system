@@ -15,7 +15,7 @@ public static class SupervisorPureTests {
   static string H(char c) { return new string(c, 64); }
   static string Launch(string patchKey, string patchValue) {
     Dictionary<string, string> v = new Dictionary<string, string>();
-    v["contract"] = "\"clued.independent-ci.companion-launch/1\"";
+    v["contract"] = "\"whimwren.independent-ci.companion-launch/1\"";
     v["upgradeOrdinal"] = "3";
     v["nodeExe"] = "\"" + (Root + @"\runtime\node.exe").Replace(@"\", @"\\") + "\"";
     v["nodeExeSha256"] = "\"" + H('a') + "\"";

@@ -5,7 +5,7 @@ Owner returns it as a file, tools/first-install-config.py turns it and the node'
 """
 import hashlib, json, os, stat, subprocess
 
-CONTRACT = 'clued.independent-ci.linux-first-install-facts/1'
+CONTRACT = 'whimwren.independent-ci.linux-first-install-facts/1'
 NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
 PUB = '/etc/clued-independent-ci/verify-result-public.pem'
 KEY = '/etc/clued-independent-ci/verify-result-key.pem'

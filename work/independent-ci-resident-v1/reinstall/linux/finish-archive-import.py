@@ -23,7 +23,7 @@ def finish_import(tool, paths, host, windows):
         commit = current['sourceCommit']
         package = current['packageManifestSha256']
         linux = windows['linux']
-        require(windows.get('contract') == 'clued.independent-ci.resident-upgrade-ordinal/1'
+        require(windows.get('contract') == 'whimwren.independent-ci.resident-upgrade-ordinal/1'
                 and windows['upgradeOrdinal'] == current['upgradeOrdinal'] == 1
                 and windows['opId'] is None and current['opId'] is None and current['rolledBackFrom'] is None
                 and tool.HEX64.fullmatch(package) and windows['packageManifestSha256'] == package

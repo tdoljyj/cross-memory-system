@@ -260,7 +260,7 @@ test('package: read once, every byte hashed; links, a changed file and a non-can
   const dir = await tempDir(t);
   const pkg = await buildTestPackage(path.join(dir, 'p'), { tag: 'n2' });
   const read = await readPackageOnce(pkg.dir, pkg.sha);
-  assert.equal(read.manifest.contract, 'clued.independent-ci.resident-package/4');
+  assert.equal(read.manifest.contract, 'whimwren.independent-ci.resident-package/4');
   assert.ok(read.bytesByPath.size > 10);
   await assert.rejects(readPackageOnce(pkg.dir, 'cd'.repeat(32)), { code: U.PACKAGE_CHANGED });
   await assert.rejects(readPackageOnce('\\\\server\\share\\p', pkg.sha), { code: U.PACKAGE_UNREADABLE });
@@ -337,7 +337,7 @@ test('linux port: a rollback re-run every minute for a whole day keeps sending t
 // Task b886f783 PR-C: the plan names the node-local upgrade ordinal by its own words, and the next ordinal is the current one plus one.
 test('plan: keys are fromUpgradeOrdinal/toUpgradeOrdinal with to = from + 1, contract /2; the old keys are refused', async () => {
   const { PLAN_CONTRACT, validatePlan } = await import('../src/plan.mjs');
-  assert.equal(PLAN_CONTRACT, 'clued.independent-ci.resident-upgrade-plan/2');
+  assert.equal(PLAN_CONTRACT, 'whimwren.independent-ci.resident-upgrade-plan/2');
   const plan = { contract: PLAN_CONTRACT, opId: OP, node: 'n', requestSha256: PKG, packageManifestSha256: PKG, packageDirectory: 'p',
     fromUpgradeOrdinal: 4, toUpgradeOrdinal: 5, acceptanceDecisionRef: 'd', drainMaxMinutes: 5, grantResource: 'r', current: {}, target: {}, dirs: [], slots: [], scm: {}, companionTask: 'arguments' };
   assert.equal(validatePlan(plan), plan);

@@ -106,7 +106,7 @@ def reviewed_dry_run():
     manifest = json.loads(manifest_bytes)
     files = {entry['target']: entry['sha256'] for entry in manifest['files']}
     document = {
-        'contract': 'clued.independent-ci.resident-install-plan/9',
+        'contract': 'whimwren.independent-ci.resident-install-plan/9',
         'packageManifestSha256': hashlib.sha256(manifest_bytes).hexdigest(),
         'installScriptSha256': hashlib.sha256((package / 'resident' / 'windows' / 'install-resident.ps1').read_bytes()).hexdigest(),
         'startAfterInstall': True, 'ownerSid': node['ownerSid'], 'controllerSid': node['controllerSid'],

@@ -43,7 +43,7 @@ async function installedNode(t, { entry, lifecycle } = {}) {
   const entryBytes = entry ?? await fs.readFile(path.join(SRC, 'fleet-facts.mjs'));
   const files = [{ bytes: entryBytes.length, path: 'src/fleet-facts.mjs', sha256: sha(entryBytes) }];
   if (lifecycle) files.push({ bytes: lifecycle.length, path: 'rollout/fleet/package-lifecycle.ps1', sha256: sha(lifecycle) });
-  const manifest = JSON.stringify({ contract: 'clued.independent-ci.resident-installed-manifest/1', files });
+  const manifest = JSON.stringify({ contract: 'whimwren.independent-ci.resident-installed-manifest/1', files });
   await fs.writeFile(path.join(root, 'config', 'resident-installed-manifest.json'), manifest);
   const installed = path.join(root, 'resident', sha(Buffer.from(manifest, 'utf8')));
   await fs.cp(SRC, path.join(installed, 'src'), { recursive: true });

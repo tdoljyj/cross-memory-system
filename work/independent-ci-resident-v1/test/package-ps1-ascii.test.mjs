@@ -19,7 +19,7 @@ const CHECKOUT = path.resolve(RES, '..', '..');
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const windows = process.platform === 'win32';
 
-const closure = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.source-closure/2', paths: [] }));
+const closure = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.source-closure/2', paths: [] }));
 const base = () => new Map(U.TREE_FILES.map(p => [p, { mode: '100644', oid: null }]));
 function fixture(extra) {   // extra: path -> Buffer (a file the package would select)
   const listing = base();

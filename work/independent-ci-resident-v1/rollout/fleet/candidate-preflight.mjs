@@ -202,7 +202,7 @@ export async function fetchCandidatePrerequisites(manifest, { root = PREREQ_CACH
 // The manifest's files, each checked to be pinned: { item, kind, key } in manifest order, the items before the debs.
 function prereqFiles(manifest) {
   const items = manifest?.items, debs = manifest?.debs;
-  check(manifest?.contract === 'clued.independent-ci.fleet-node-prereq-manifest/1' && Array.isArray(items) &&
+  check(['whimwren.independent-ci.fleet-node-prereq-manifest/1', 'clued.independent-ci.fleet-node-prereq-manifest/1'].includes(manifest?.contract) && Array.isArray(items) &&
     items.length === Object.keys(kinds).length && Array.isArray(debs) && debs.length > 0, 'PREPARE_PREREQ_MANIFEST_REFUSED');
   const names = new Set(), files = new Set(), packages = new Set();
   const filesToCheck = [];

@@ -280,7 +280,7 @@ if ($ExpectedInstallReceiptSha256) {
   $clearance = @(Get-FleetProbeClearance $snapshot $Root @($external | ForEach-Object { [int]$_['pid'] }) @($unknownProcesses | ForEach-Object { [int]$_['pid'] }) |
     ForEach-Object { [ordered]@{ pid = $_.pid; image = $_.image; reason = $_.reason; willEnd = $_.willEnd; blocks = $_.blocks } })
 }
-[ordered]@{ contract = 'clued.independent-ci.rehearsal-file-locks/1'; status = 'OBSERVED'; rootProcesses = $rootProcesses
+[ordered]@{ contract = 'whimwren.independent-ci.rehearsal-file-locks/1'; status = 'OBSERVED'; rootProcesses = $rootProcesses
   unknownProcesses = $unknownProcesses; clearance = $clearance; coverage = 'installed-public-binaries-only'
   directoryHandlesCovered = $false; secretsEnumerated = $false; fileCount = $files.Count; lockers = $lockers; external = $external
   nodeAccounts = $accounts } | ConvertTo-Json -Depth 5 -Compress

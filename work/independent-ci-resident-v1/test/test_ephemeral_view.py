@@ -53,7 +53,7 @@ def short_temp_dir():
 
 
 def descriptor(batch, head):
-    d = {'contract': 'clued.independent-ci.resident-batch-descriptor/3', 'batchId': batch, 'batchKey': batch[:16] + 'a' * 48,
+    d = {'contract': 'whimwren.independent-ci.resident-batch-descriptor/3', 'batchId': batch, 'batchKey': batch[:16] + 'a' * 48,
          'repo': 'tdoljyj/cross-memory-system', 'pr': 900, 'headSha': head * 40, 'baseSha': '2' * 40, 'testSha': head * 40, 'attempt': 1,
          'ciSourceManifestSha256': 'e' * 64}
     d['linuxJobIds'] = [tool.job_id_v2(d, r) for r in tool.LINUX_ROLES]

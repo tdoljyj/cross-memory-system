@@ -34,7 +34,7 @@ import { Journal } from '../src/journal.mjs';
 import { FakeDoor, FakeWindows, T0, fakeClock, installUpgradeOrdinal1, tempDir, testConfig, treeDigest, upgradeRequestBytes } from './fixtures.mjs';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const RESUME_CONTRACT = 'clued.independent-ci.resident-owner-resume/1';
+const RESUME_CONTRACT = 'whimwren.independent-ci.resident-owner-resume/1';
 const MIN = 60_000;
 
 // ---- packages ----
@@ -86,7 +86,7 @@ class FileResident {
   async pausedBytes() { try { return await fs.readFile(this.pausedFile()); } catch { return null; } }
   async writeStatus() {
     const paused = await this.pausedBytes();
-    const v = { contract: 'clued.independent-ci.resident-status/7', writtenAt: new Date(this.clock.now).toISOString(), executor: { state: paused ? 'PAUSED' : 'IDLE' }, current: null,
+    const v = { contract: 'whimwren.independent-ci.resident-status/7', writtenAt: new Date(this.clock.now).toISOString(), executor: { state: paused ? 'PAUSED' : 'IDLE' }, current: null,
       node: { probe: { at: new Date(this.clock.now).toISOString() } } };
     await fs.writeFile(path.join(this.state, 'status.json'), JSON.stringify(v));
   }
@@ -201,7 +201,7 @@ class LinuxToolStandIn {
 class DrillCompanion {
   constructor(root, clock, tool) { Object.assign(this, { root, clock, tool }); this.box = new UpgradeMailbox(path.join(root, 'upgrade', 'mailbox'), clock.fn); this.factsAt = -Infinity; }
   async pass() {
-    await fs.writeFile(path.join(this.root, 'mailbox', 'responses', 'heartbeat.json'), JSON.stringify({ contract: 'clued.independent-ci.resident-companion-heartbeat/1', at: this.clock.now }));
+    await fs.writeFile(path.join(this.root, 'mailbox', 'responses', 'heartbeat.json'), JSON.stringify({ contract: 'whimwren.independent-ci.resident-companion-heartbeat/1', at: this.clock.now }));
     for (const r of await this.box.pending()) {
       if (r.refused) continue;
       const resp = responseFromTool(r, await this.tool.run(upgradeToolArgs(r)), this.clock.fn);

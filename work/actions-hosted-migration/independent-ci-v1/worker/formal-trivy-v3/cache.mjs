@@ -129,7 +129,7 @@ export async function reclaimStaleLock({ root, state, leftovers, proof, protect 
     check(false, 'CACHE_LOCK_CHANGED_WHILE_RECLAIMED');
   }
   await syncDir(root); await syncDir(dir);
-  const receipt = { contract: 'clued.independent-ci.trivy-cache-lock-reclaimed/1', at, lockSha256: state.sha256, lockPid: state.pid, claim: path.basename(claim),
+  const receipt = { contract: 'whimwren.independent-ci.trivy-cache-lock-reclaimed/1', at, lockSha256: state.sha256, lockPid: state.pid, claim: path.basename(claim),
     stagingToRemove: leftovers.names, proof };
   const file = path.join(dir, 'lock-' + id + '.json');
   await durable(file, receipt); await syncDir(dir);

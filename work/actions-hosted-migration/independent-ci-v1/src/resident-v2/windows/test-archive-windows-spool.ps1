@@ -50,7 +50,7 @@ function New-M5bFixture{
  $script:FixtureNodeProfile=$profile|ConvertTo-Json -Compress
  $safe='O:'+ $controller+'G:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;'+$controller+')'
  foreach($p in @($root,(Join-Path $root 'resident'),$install)){$acl=New-Object Security.AccessControl.DirectorySecurity;$acl.SetSecurityDescriptorSddlForm($safe,[Security.AccessControl.AccessControlSections]::Access);[IO.Directory]::SetAccessControl($p,$acl)}
- [IO.File]::WriteAllText((Join-Path $install 'companion-account.json'),('{"contract":"clued.independent-ci.companion-account/1","companionSid":"'+$companion+'","operatorSid":"'+$operator+'"}'),$utf8)
+ [IO.File]::WriteAllText((Join-Path $install 'companion-account.json'),('{"contract":"whimwren.independent-ci.companion-account/1","companionSid":"'+$companion+'","operatorSid":"'+$operator+'"}'),$utf8)
  Pair $s 'outgoing' 'issue' '{"m5b":1}';Pair $s 'incoming' 'result' '{"m5b":2}';[IO.File]::WriteAllText((Join-Path $s 'outgoing\active.lock'),'m5b-lock',$utf8)
  $script:outAcl='O:'+ $controller+'G:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1301bf;;;'+$controller+')(A;;0x1200a9;;;'+$companion+')(A;;0x1200a9;;;'+$operator+')(A;;0x120089;;;'+$resident+')'
  $script:inAcl='O:'+ $controller+'G:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;'+$controller+')(A;;0x1301bf;;;'+$companion+')(A;;0x120089;;;'+$resident+')'
@@ -123,11 +123,11 @@ try{
   switch($kind){
    'missing'{[IO.File]::Delete($record)}
    'bad-json'{[IO.File]::WriteAllText($record,'{',$utf8)}
-   'wrong-companion'{[IO.File]::WriteAllText($record,('{"contract":"clued.independent-ci.companion-account/1","companionSid":"'+$operator+'","operatorSid":"'+$companion+'"}'),$utf8)}
-   'array-companion'{[IO.File]::WriteAllText($record,('{"contract":"clued.independent-ci.companion-account/1","companionSid":["'+$companion+'"],"operatorSid":"'+$operator+'"}'),$utf8)}
-   'duplicate-key'{[IO.File]::WriteAllText($record,('{"contract":"clued.independent-ci.companion-account/1","companionSid":"'+$companion+'","operatorSid":"'+$operator+'","operatorSid":"'+$operator+'"}'),$utf8)}
-   'escaped-duplicate-key'{[IO.File]::WriteAllText($record,('{"contract":"clued.independent-ci.companion-account/1","companionSid":"'+$companion+'","operatorSid":"'+$operator+'","operatorS\u0069d":"'+$operator+'"}'),$utf8)}
-   'extra-field'{[IO.File]::WriteAllText($record,('{"contract":"clued.independent-ci.companion-account/1","companionSid":"'+$companion+'","operatorSid":"'+$operator+'","other":true}'),$utf8)}
+   'wrong-companion'{[IO.File]::WriteAllText($record,('{"contract":"whimwren.independent-ci.companion-account/1","companionSid":"'+$operator+'","operatorSid":"'+$companion+'"}'),$utf8)}
+   'array-companion'{[IO.File]::WriteAllText($record,('{"contract":"whimwren.independent-ci.companion-account/1","companionSid":["'+$companion+'"],"operatorSid":"'+$operator+'"}'),$utf8)}
+   'duplicate-key'{[IO.File]::WriteAllText($record,('{"contract":"whimwren.independent-ci.companion-account/1","companionSid":"'+$companion+'","operatorSid":"'+$operator+'","operatorSid":"'+$operator+'"}'),$utf8)}
+   'escaped-duplicate-key'{[IO.File]::WriteAllText($record,('{"contract":"whimwren.independent-ci.companion-account/1","companionSid":"'+$companion+'","operatorSid":"'+$operator+'","operatorS\u0069d":"'+$operator+'"}'),$utf8)}
+   'extra-field'{[IO.File]::WriteAllText($record,('{"contract":"whimwren.independent-ci.companion-account/1","companionSid":"'+$companion+'","operatorSid":"'+$operator+'","other":true}'),$utf8)}
    'record-write'{$acl=Get-Acl -LiteralPath $record;$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier('S-1-1-0')),'Write','Allow')));[IO.File]::SetAccessControl($record,$acl)}
    'record-link'{$copy=Join-Path $install 'copy.json';[IO.File]::Move($record,$copy);& cmd.exe /c mklink /H $record $copy|Out-Null}
    'parent-link'{$outside=Join-Path (Split-Path -Parent $s) 'metadata-elsewhere';[IO.Directory]::Move($install,$outside);& cmd.exe /c mklink /J $install $outside|Out-Null}

@@ -77,7 +77,7 @@ async function world(t,options={}){
  const publisherOptions={domain:'production',requireVerifyFirst:true,github,journal:publisherJournal,signers:record.signers,configuredChecks:record.config.checks,readChangedPaths:j=>github.readChangedPaths(j),batchClaim:claimGeneration(claim),
   nativeAdmission:{async evaluatePr(j,packet,opts){
    calls.evaluate++;trace.push('evaluate');
-   if(state.admissionDeny)return {contract:'clued.independent-ci.full-admission/2',status:'BLOCKED',admitted:false,reason:'full_admission_rejected'};
+   if(state.admissionDeny)return {contract:'whimwren.independent-ci.full-admission/2',status:'BLOCKED',admitted:false,reason:'full_admission_rejected'};
    const facts=admittedFacts(j,claim,packet,{batchClaim:opts.batchClaim,observedAt:time.now,slotUntil:t0+3600000});
    if(options.evaluatedPolicy==='active'){
     Object.assign(facts,{contract:'clued.independent-ci.full-admission/3',executionPolicy:'active',publicationRequired:true,headAuthorizationId:null});
@@ -200,7 +200,7 @@ test('staged: a different claim generation on reobservation refuses success',asy
 
 test('staged: Native observation expiry triggers a full re-evaluation before success',async t=>{
  const w=await world(t);
- w.state.onEvaluate=()=>w.calls.evaluate===2?{contract:'clued.independent-ci.full-admission/2',status:'BLOCKED',
+ w.state.onEvaluate=()=>w.calls.evaluate===2?{contract:'whimwren.independent-ci.full-admission/2',status:'BLOCKED',
   admitted:false,reason:'full_admission_observation_expired'}:undefined;
  const r=await w.publisher.publish(w.input);
  assert.equal(w.calls.evaluate,3);

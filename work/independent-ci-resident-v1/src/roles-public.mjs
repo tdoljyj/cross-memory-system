@@ -17,7 +17,7 @@ import path from 'node:path';
 import { HEX64, canonicalJson, check, exactKeys, parseBoundedJson, sha256 } from './canonical.mjs';
 import { TEMP_PREFIX, exists, nonce, readBounded } from './store.mjs';
 
-export const ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/2';
+export const ROLES_PUBLIC_CONTRACT = 'whimwren.independent-ci.linux-roles-public/2';
 export const ROLES_PUBLIC_FILE = 'roles-public.json';
 export const ROLES_PUBLIC_LINUX_DIR = '/etc/clued-independent-ci/roles-v3';
 export const ROLES_PUBLIC_ROLES = Object.freeze(['gitleaks', 'trivy', 'contract-placement']);

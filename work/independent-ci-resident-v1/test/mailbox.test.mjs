@@ -17,7 +17,7 @@ test('a response carries no pull and every other response guard stays closed',()
   const ok=response();
   assert.equal(validateResponse(ok,request),ok);
   assert.equal(ok.pull,null);
-  assert.equal(RESPONSE_CONTRACT,'clued.independent-ci.resident-companion-response/4');
+  assert.equal(RESPONSE_CONTRACT,'whimwren.independent-ci.resident-companion-response/4');
   assert.throws(()=>validateResponse(response({pull:{number:984,state:'merged',mergeSha:'1eabe1cbd887d8d8166e7cf6b78c57b0948e4a42'}}),request),{code:'MAILBOX_RESPONSE_PULL_REFUSED'});
   assert.throws(()=>validateResponse({...response(),extra:true},request),{code:'MAILBOX_RESPONSE_KEYS_REFUSED'});
   assert.throws(()=>validateResponse(response({requestId:'00000000-0000-4000-8000-000000000000'}),request),{code:'MAILBOX_RESPONSE_IDENTITY_REFUSED'});
@@ -31,7 +31,7 @@ test('request contract: the exact resident->companion request is accepted and ev
   const refuses=(value,code)=>assert.throws(()=>validateRequest(value),{code});
   refuses({...request,kind:'relay-pump'},'MAILBOX_REQUEST_KIND_REFUSED');
   refuses({...request,requestId:'not-a-uuid'},'MAILBOX_REQUEST_IDENTITY_REFUSED');
-  refuses({...request,contract:'clued.independent-ci.resident-companion-request/0'},'MAILBOX_REQUEST_IDENTITY_REFUSED');
+  refuses({...request,contract:'whimwren.independent-ci.resident-companion-request/0'},'MAILBOX_REQUEST_IDENTITY_REFUSED');
   refuses({...request,batchId:'not-a-batch'},'MAILBOX_BATCH_ID_REFUSED');
   refuses({...request,deadline:request.createdAt},'MAILBOX_REQUEST_TIME_REFUSED');
   refuses({...request,extra:true},'MAILBOX_REQUEST_KEYS_REFUSED');

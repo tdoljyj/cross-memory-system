@@ -23,7 +23,7 @@
 // it). Without it the upgrader copy is still decided exactly (the receipt's manifest hash covers every file; only the file-by-file
 // list of what changed is missing) and the Linux tool is compared with the version facts; the signer and the tool manifest have no
 // installed bytes to compare with here, and a change of those alone is refused by the Linux stage after the Grant (nothing moved).
-// Nothing is written; the result is one JSON line (clued.independent-ci.upgrade-precheck/1).
+// Nothing is written; the result is one JSON line (whimwren.independent-ci.upgrade-precheck/1).
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -33,7 +33,7 @@ import { parseArgs, promisify } from 'node:util';
 import { canonicalJson } from '../src/canonical.mjs';
 import { powershellArgs } from '../src/powershell-argv.mjs';
 
-export const PRECHECK_CONTRACT = 'clued.independent-ci.upgrade-precheck/1';
+export const PRECHECK_CONTRACT = 'whimwren.independent-ci.upgrade-precheck/1';
 // 本机预检只读安装事实；缓存的其他节点列表不能授权交班或升级。舰队资格由第 10 段和服务端核对。
 const HEX64 = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -53,7 +53,7 @@ const OP_MOVING = ['WAITING_GRANT', 'WAITING_DRAIN', 'DEFERRED', 'RUNNING', 'ROL
 // that does not, or a parent the installer's rule refuses = PRECHECK_REFUSED (build-upgrade.ps1 then prints no request command).
 // relayParentAclPresence is install-resident.ps1 Get-RelayParentAclPresence on the SDDL text, never looser: any deny ACE that is not
 // inherit-only is refused unless its hex mask provably misses the metadata/generic-read/generic-all rights.
-export const COMPANION_ACCOUNT_CONTRACT = 'clued.independent-ci.companion-account/1';
+export const COMPANION_ACCOUNT_CONTRACT = 'whimwren.independent-ci.companion-account/1';
 const SID = /^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}$/;
 const RELAY_METADATA = 0x120080;
 const DENY_RELEVANT = (RELAY_METADATA | 0x80000000 | 0x10000000) >>> 0;
@@ -142,7 +142,7 @@ async function verifyUpgraderCopy(pkgDir, upgrader) {
     const bytes = await fs.readFile(path.join(pkgDir, 'upgrader', ...f.path.split('/')));
     need(sha(bytes) === f.sha256, 'PRECHECK_UPGRADER_COPY_CHANGED', f.path);
   }
-  const manifest = { contract: 'clued.independent-ci.resident-upgrader-manifest/1', root: 'upgrader', files: upgrader.files };
+  const manifest = { contract: 'whimwren.independent-ci.resident-upgrader-manifest/1', root: 'upgrader', files: upgrader.files };
   return manifest;
 }
 

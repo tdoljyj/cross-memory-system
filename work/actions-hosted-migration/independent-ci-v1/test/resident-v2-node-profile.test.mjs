@@ -39,7 +39,7 @@ function applyCase(base, c) {
 }
 
 test('node profile: the shared cases: every field is held to its shape, the key set is exact, the mutex is derived', () => {
-  assert.equal(CASES.contract, 'clued.independent-ci.node-profile-cases/1');
+  assert.equal(CASES.contract, 'whimwren.independent-ci.node-profile-cases/1');
   assert.deepEqual(CASES.base, nodeProfile());
   assert.ok(CASES.accepted.length >= 5 && CASES.refused.length >= 40);
   for (const c of CASES.accepted) assert.doesNotThrow(() => validateNodeProfile(applyCase(CASES.base, c)), JSON.stringify(c));
@@ -56,7 +56,7 @@ test('record inputs /2: `node` replaces `hostname`; the acceptance carries the p
   const accepted = JSON.parse(r.files['acceptance.json']);
   assert.deepEqual(accepted.node, r.inputs.node);
   assert.equal(accepted.hostname, 'CO-01');
-  assert.equal(accepted.contract, 'clued.independent-ci.accepted-installation/2');
+  assert.equal(accepted.contract, 'whimwren.independent-ci.accepted-installation/2');
   assert.equal(r.recordManifest.nodeProfileSha256, hash(r.inputs.node));
   assert.equal(validateRecordV2(r.docs, { now: NOW }).accepted.node.nodeName, 'company-01');
 });

@@ -32,7 +32,7 @@ const MAX_OUTPUT = 4 * 1024 * 1024;
 // default root is the old one until PR-delta, so JOB_HOST_EXE keeps that spelling for callers without a root.
 export const jobHostExeOf = (root = 'C:\\ProgramData\\CluedIndependentCI\\resident') => nodeName('WhimwrenCompanionJobHost.exe', brandOfRoot(root));
 export const JOB_HOST_EXE = jobHostExeOf(); // compiled at install
-export const JOB_HOST_REPORT_CONTRACT = 'clued.independent-ci.companion-job-host-report/1';
+export const JOB_HOST_REPORT_CONTRACT = 'whimwren.independent-ci.companion-job-host-report/1';
 export const JOB_HOST_GRACE_MS = 60_000;
 // PR 查询窗口较短，仍为 Job Host 保留 30 秒清树和 5 秒余量。
 export const PR_HEAD_JOB_HOST_GRACE_MS = 35_000;

@@ -237,16 +237,16 @@ def build_prep(d, verified_word=None):
     for n in ('install-resident-linux.sh', 'verify-resident-linux.sh', 'uninstall-resident-linux.sh'):
         with open(os.path.join(w, 'tree-' + commit[:8], *lin, n), 'rb') as a, open(os.path.join(ind, 'tools', n), 'wb') as b:
             b.write(a.read())
-    facts = {'contract': 'clued.independent-ci.linux-version-facts/2', 'staged': None, 'pinsOk': True, 'upgradeOrdinal': 1, 'sourceCommit': 'c' * 40,
+    facts = {'contract': 'whimwren.independent-ci.linux-version-facts/2', 'staged': None, 'pinsOk': True, 'upgradeOrdinal': 1, 'sourceCommit': 'c' * 40,
              'ciSourceManifestSha256': 'a' * 64, 'manifestSha256': 'b' * 64}
-    gen = {'contract': 'clued.independent-ci.resident-upgrade-ordinal/1', 'packageManifestSha256': 'f' * 64,
+    gen = {'contract': 'whimwren.independent-ci.resident-upgrade-ordinal/1', 'packageManifestSha256': 'f' * 64,
            'linux': {'upgradeOrdinal': 1, 'manifestSha256': 'b' * 64, 'ciSourceManifestSha256': 'a' * 64}}
     for name, doc in (('facts.json', facts), ('gen.json', gen)):
         with open(os.path.join(d, name), 'w', encoding='utf-8') as f:
             json.dump(doc, f)
     cp = os.path.join(d, 'config.json')
     win = lambda p: fixture_paths.win(cp, p)
-    cfg = {'contract': 'clued.independent-ci.reinstall-config/1', 'workDir': win(w), 'repo': win(repo),
+    cfg = {'contract': 'whimwren.independent-ci.reinstall-config/1', 'workDir': win(w), 'repo': win(repo),
            'basePackage': 'C:\\base', 'nodeRecord': {}, 'nodeExe': 'C:\\node.exe', 'policyInput': 'C:\\p.json', 'companionInput': 'C:\\c.json',
            'upgradeTokenFile': 'C:\\t\\resident-upgrade.token', 'runner': {'binary': '"C:\\r\\RunnerService.exe"', 'sddl': 'D:(A;;;;;SY)'},
            'launcher': {'pauseReason': 'p', 'rearmReason': 'r', 'w1PauseReason': 'w'},
@@ -373,7 +373,7 @@ class Prep(unittest.TestCase):
         argv[3], argv[5] = NEW_REF, 'final-t'
         report = os.path.join(self.d, 'public-fixture-rehearsal.json')
         with open(report, 'w', encoding='utf-8') as f:
-            json.dump({'contract': 'clued.independent-ci.reinstall-rehearsal/1',
+            json.dump({'contract': 'whimwren.independent-ci.reinstall-rehearsal/1',
                        'status': 'REHEARSAL_PASS', 'findings': [], 'commit': argv[1],
                        'packageManifestSha256': sha(rd(argv[4], 'package-manifest.json')),
                        'configSha256': sha(rd(argv[0])),

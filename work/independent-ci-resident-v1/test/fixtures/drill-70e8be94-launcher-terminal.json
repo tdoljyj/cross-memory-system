@@ -1,5 +1,5 @@
 {
-  "contract": "clued.independent-ci.source-v2-windows-launch-terminal/1",
+  "contract": "whimwren.independent-ci.source-v2-windows-launch-terminal/1",
   "status": "STOPPED",
   "code": "SECRET_CHECK_FAILED:VERIFY_SCRIPT_PARSE_ERRORS",
   "detail": {

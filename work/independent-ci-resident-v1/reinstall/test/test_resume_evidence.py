@@ -12,11 +12,11 @@ SOURCE, HEAD = 'a' * 40, 'b' * 40
 
 
 def fixture():
-    return {'contract': 'clued.independent-ci.source-v2-windows-launch-terminal/1',
+    return {'contract': 'whimwren.independent-ci.source-v2-windows-launch-terminal/1',
             'status': 'STOPPED', 'code': 'UNINSTALL_NOT_COMPLETED', 'sourceSha': SOURCE, 'packageHead': HEAD,
             'completed': ['output', 'package', 'stage', 'uninstall-preflight', 'parent-acl-checked', 'quiesce'],
             'detail': {'dryRun': {'exit': 0, 'status': 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN', 'planSha256': 'c' * 64,
-                                  'plan': {'contract': 'clued.independent-ci.resident-uninstall-plan/3',
+                                  'plan': {'contract': 'whimwren.independent-ci.resident-uninstall-plan/3',
                                            'openBatches': 0, 'upgraderService': True, 'upgradeOpState': None,
                                            'executorAlive': False, 'runnerOriginalStopped': True,
                                            'runnerSddlUnchanged': True, 'deletesEvidence': False,

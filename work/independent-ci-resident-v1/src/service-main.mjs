@@ -309,7 +309,7 @@ export async function recordStartRefusal(argv, error, clock = Date.now) {
     const coded = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{2,80}$/.test(error.code);
     const detail = ['string', 'number', 'boolean'].includes(typeof error?.detail) ? error.detail : null;
     await fs.mkdir(path.join(root, 'state'), { recursive: true });
-    await fs.writeFile(path.join(root, 'state', START_REFUSED_FILE), JSON.stringify({ contract: 'clued.independent-ci.start-refused/1',
+    await fs.writeFile(path.join(root, 'state', START_REFUSED_FILE), JSON.stringify({ contract: 'whimwren.independent-ci.start-refused/1',
       code: coded ? error.code : 'RESIDENT_START_EXCEPTION', detail, message: coded ? null : String(error?.message ?? error).slice(0, 500),
       at: new Date(clock()).toISOString(), pid: process.pid }) + '\n');
   } catch { /* the refusal stands */ }

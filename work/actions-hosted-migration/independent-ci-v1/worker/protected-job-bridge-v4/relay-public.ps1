@@ -28,7 +28,7 @@ function Get-CluedMachineWslClient {
   try { $h = (Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $p -Algorithm SHA256 -ErrorAction Stop).Hash }
   catch { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
   if ($h -cnotmatch '^[0-9A-Fa-f]{64}$') { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
-  [pscustomobject]@{ contract = 'clued.independent-ci.wsl-client/1'; path = $p; sha256 = $h.ToLowerInvariant(); signerThumbprint = $c.Thumbprint.ToUpperInvariant() }
+  [pscustomobject]@{ contract = 'whimwren.independent-ci.wsl-client/1'; path = $p; sha256 = $h.ToLowerInvariant(); signerThumbprint = $c.Thumbprint.ToUpperInvariant() }
 }
 # END fixed machine WSL validator.
 # Public bytes only. This entry never starts a worker or grants an admission.
@@ -49,7 +49,7 @@ $LinuxNode=$LinuxState+'/toolchain-build-legacy-v1/node'
 $Spool=Join-Path $CiRoot 'formal-spool'
 $Max=1048576;$Held=New-Object 'System.Collections.Generic.List[System.IDisposable]'
 $proc=$null;$started=$false;$terminal=$false;$code=2
-$result=[ordered]@{contract='clued.independent-ci.formal-public-relay-receipt/2';status='BLOCKED';mode=$Mode;sequence=$Sequence;bundleSha256=$ExpectedBundleSha256;processId=$null;exitCode=$null;terminalConfirmed=$false;automaticRetryAllowed=$false;taskStarted=$false;qualificationIssued=$false;failureCode=$null;childError=$null;record=$null;failurePhase=$null;exceptionCategory=$null;exceptionHResult=$null}
+$result=[ordered]@{contract='whimwren.independent-ci.formal-public-relay-receipt/2';status='BLOCKED';mode=$Mode;sequence=$Sequence;bundleSha256=$ExpectedBundleSha256;processId=$null;exitCode=$null;terminalConfirmed=$false;automaticRetryAllowed=$false;taskStarted=$false;qualificationIssued=$false;failureCode=$null;childError=$null;record=$null;failurePhase=$null;exceptionCategory=$null;exceptionHResult=$null}
 Add-Type -TypeDefinition @'
 using System; using System.IO; using System.Text; using System.Threading.Tasks;
 using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
@@ -128,7 +128,7 @@ try{
   if((Hash-Bytes $mb) -cne $ExpectedBundleSha256){throw 'ACCEPTED_BUNDLE_CHANGED'}
   $m=Json-Public $mb
   $names=@('boundary.mjs','protocol.mjs','mailbox.mjs','windows-issuer.mjs','linux-worker.mjs','signed-result.mjs','relay-record.mjs','relay-public.ps1','formal-spool-acl.ps1','issue-job.mjs')
-  if($m.contract -cne 'clued.independent-ci.protected-job-bridge-source/4' -or (@($m.runtimeFiles.PSObject.Properties.Name|Sort-Object)-join '|') -cne (($names|Sort-Object)-join '|')){throw 'EXACT_BRIDGE_SOURCE_REQUIRED'}
+  if($m.contract -cne 'whimwren.independent-ci.protected-job-bridge-source/4' -or (@($m.runtimeFiles.PSObject.Properties.Name|Sort-Object)-join '|') -cne (($names|Sort-Object)-join '|')){throw 'EXACT_BRIDGE_SOURCE_REQUIRED'}
   foreach($name in $names){$b=Read-Public (Join-Path $FixedSource $name) $Max;if($b.Length -ne $m.runtimeFiles.$name.bytes -or (Hash-Bytes $b) -cne $m.runtimeFiles.$name.sha256){throw 'ACCEPTED_SOURCE_CHANGED'}}
   $send=$Mode.StartsWith('Send');$suffix=$Sequence.ToString('00')
   $name=switch($Mode){'SendIssue'{'issue'}'SendResponse'{'response-'+$suffix}'ReceiveChallenge'{'challenge-'+$suffix}'ReceiveResult'{'result'}'ReceiveBlocked'{'blocked'}}

@@ -24,7 +24,7 @@ def validate_terminal(raw, expected_sha, source_sha, package_head, required=None
             and re.fullmatch(r'[0-9a-f]{40}', package_head or '') is not None, 'RESUME_SUBJECT_INVALID')
     document = json.loads(raw.decode('utf-8-sig'))
     require(isinstance(document, dict)
-            and document.get('contract') == 'clued.independent-ci.source-v2-windows-launch-terminal/1'
+            and document.get('contract') == 'whimwren.independent-ci.source-v2-windows-launch-terminal/1'
             and document.get('status') == 'STOPPED' and document.get('code') == 'UNINSTALL_NOT_COMPLETED'
             and document.get('sourceSha') == source_sha and document.get('packageHead') == package_head,
             'PRIOR_TERMINAL_NOT_THE_FAILED_UNINSTALL')
@@ -41,7 +41,7 @@ def validate_terminal(raw, expected_sha, source_sha, package_head, required=None
             and re.fullmatch(r'[0-9a-f]{64}', dry.get('planSha256') or '') is not None,
             'PRIOR_UNINSTALL_PLAN_REFUSED')
     plan = dry.get('plan')
-    require(isinstance(plan, dict) and plan.get('contract') == 'clued.independent-ci.resident-uninstall-plan/3'
+    require(isinstance(plan, dict) and plan.get('contract') == 'whimwren.independent-ci.resident-uninstall-plan/3'
             and type(plan.get('openBatches')) is int and plan['openBatches'] == 0
             and plan.get('runnerOriginalStopped') is True and plan.get('runnerSddlUnchanged') is True
             and plan.get('executorAlive') is False and plan.get('upgraderService') is True
@@ -56,7 +56,7 @@ def validate_terminal(raw, expected_sha, source_sha, package_head, required=None
     require(isinstance(after, dict) and after.get('residentRootExists') is True
             and after.get('processesUnderRoot') == [], 'PRIOR_UNINSTALL_ROOT_NOT_QUIET')
     return {
-        'contract': 'clued.independent-ci.resume-uninstall-evidence/1',
+        'contract': 'whimwren.independent-ci.resume-uninstall-evidence/1',
         'sourceSha': source_sha, 'packageHead': package_head,
         'priorTerminalSha256': expected_sha, 'uninstallPlanSha256': dry['planSha256'],
         'completed': done,

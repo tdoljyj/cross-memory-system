@@ -42,7 +42,7 @@ export const CACHE_POLICY_FIELD = 'scanResultCache';
 export const DEFAULT_CACHE_ROOT = `${LINUX_STATE}/scan-result-cache`;
 export const CACHE_KEY_CONTRACT = 'clued.independent-ci.scan-result-cache-key/1';
 export const CACHE_RECORD_CONTRACT = 'clued.independent-ci.scan-result-cache-record/2';
-export const CACHE_HIT_CONTRACT = 'clued.independent-ci.scan-result-cache-hit/2';
+export const CACHE_HIT_CONTRACT = 'whimwren.independent-ci.scan-result-cache-hit/2';
 // Roles with a cache key. Of these, only CACHE_HIT_ROLES may ever be served from the cache (cacheSettings) and only their
 // cacheHit is accepted by the signer and the Windows issuer (validateCacheHitEvidence).
 export const CACHE_ROLES = Object.freeze(['trivy', 'contract-placement']);
@@ -55,7 +55,7 @@ export const ORPHAN_TEMPORARY_AGE_MS = 10 * 60_000;
 // The real observation contracts a record may hold, by role (formal-trivy-v4 TRIVY_OBSERVATION_CONTRACT and
 // formal-contract-placement-v2; literals here so this module imports no adapter).
 export const CACHED_OBSERVATION = Object.freeze({
-  trivy: Object.freeze({ contract: 'clued.independent-ci.formal-scanner-observation/3', profile: 'required-trivy-three-scanners/1' }),
+  trivy: Object.freeze({ contract: 'whimwren.independent-ci.formal-scanner-observation/3', profile: 'required-trivy-three-scanners/1' }),
   'contract-placement': Object.freeze({ contract: 'clued.independent-ci.formal-check-observation/2', profile: 'required-contract-placement/1' }),
 });
 export const MAX_RECORD_BYTES = 4 * 1024 * 1024;

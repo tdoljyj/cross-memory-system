@@ -29,7 +29,7 @@ export const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 // ships in its archive (windows/credential-files.json), the companion token required, the heartbeat token the only optional one.
 export const PACKAGE_CREDENTIALS = { required: { appKey: 'app-private-key.pem', ciToken: 'ci-admission.token', upgradeToken: 'resident-upgrade.token', public: 'public.json', companionToken: 'companion-github.token' },
   optional: { heartbeatToken: 'ci-node-heartbeat.token' } };
-export const CREDENTIAL_FILES_CONTRACT = 'clued.independent-ci.credential-files/1';
+export const CREDENTIAL_FILES_CONTRACT = 'whimwren.independent-ci.credential-files/1';
 export const credentialFilesJson = (c = PACKAGE_CREDENTIALS) => JSON.stringify({ contract: CREDENTIAL_FILES_CONTRACT, ...c }, null, 2) + '\n';
 
 // The drill's server stand-in (drill/drill-server.json in a real run) and the fixtures' "production": what a Release kit names, what the
@@ -103,7 +103,7 @@ export function firstInstallAssets(label, { candidate = false, credentialFiles =
   const version = '1.2.3', tag = `fleet-node-${version}`, id = 'b'.repeat(64);
   const image = `role-image-${id}.tar.gz`;
   // record: the two public server fields a real kit carries (prepare-record.mjs), here the stand-in for production (PRODUCTION_SERVER)
-  const kit = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1', images: { local: [{ id, asset: image }] },
+  const kit = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1', images: { local: [{ id, asset: image }] },
     record: { ...PRODUCTION_SERVER, node: 'fixture', ...RECORD_NAMES } }));
   const archive = writeTar([...['bootstrap.ps1', 'prereq-manifest.json'].map(n => ({
     path: `tree/work/independent-ci-resident-v1/rollout/fleet/${n}`,
@@ -115,7 +115,7 @@ export function firstInstallAssets(label, { candidate = false, credentialFiles =
     // the package's own code names the production gateway and a host that is not Clued's (SwapBroker.cs Route; any case)
     { path: 'tree/work/independent-ci-resident-v1/windows/SwapBroker.cs', data: Buffer.from(`const string Route = "https://${PRODUCTION_GATEWAY}/v1/ci/node/renew"; // HTTPS://API.GitHub.com/x\n`) },
     ...tarExtra,
-    { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-universal/1', version, commit: 'c'.repeat(40), files: [] })) }]);
+    { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-universal/1', version, commit: 'c'.repeat(40), files: [] })) }]);
   fs.writeFileSync(path.join(root, 'build', `${tag}.tar`), archive);
   fs.writeFileSync(path.join(root, 'build', `${tag}.release.json`), '{}');
   fs.writeFileSync(path.join(root, 'build', 'SHA256SUMS'), `${sha(archive)}  ${tag}.tar\n${sha('{}')}  ${tag}.release.json\n`);
@@ -277,7 +277,7 @@ export function m5DrillReceipt(name, paths, { checker = 'FAIL', missing = ['prob
     : `console.log(JSON.stringify({ result: 'FAIL' })); process.exitCode = 1;`);
   const archive = path.join(root, 'package.tar');
   const files = ['tree/work/independent-ci-resident-v1/windows/install-resident.ps1', ...paths].map(p => ({ path: p, data: Buffer.from(p) }));
-  const manifest = { contract: 'clued.independent-ci.fleet-universal/1', version,
+  const manifest = { contract: 'whimwren.independent-ci.fleet-universal/1', version,
     files: files.map(({ path, data }) => ({ path, sha256: sha(data), bytes: data.length })) };
   fs.writeFileSync(archive, writeTar([...files, { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify(manifest)) }]));
   const e = JSON.parse(evidence());
@@ -330,11 +330,11 @@ export async function sealWorld(t) {
   const version = '2026.11.12-1', tag = `fleet-node-${version}`, commit = 'a1'.repeat(20), fleet = 'tree/work/independent-ci-resident-v1/rollout/fleet/';
   const out = path.join(d, 'out'); fs.mkdirSync(out);
   const tar = writeTar([{ path: `${fleet}bootstrap.ps1`, data: Buffer.from('# bootstrap\r\n') },
-    { path: `${fleet}prereq-manifest.json`, data: Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-prereq-manifest/1', items: [] }) + '\n') },
+    { path: `${fleet}prereq-manifest.json`, data: Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-prereq-manifest/1', items: [] }) + '\n') },
     { path: 'universal-manifest.json', data: Buffer.from('{}') }]);
   const source = { version, release_tag: tag, archive_sha256: sha(tar), commit, resident_manifest_sha256: '2'.repeat(64), source_manifest_sha256: '3'.repeat(64),
     upgrader_manifest_sha256: '4'.repeat(64), bundle_sha256: '5'.repeat(64), universal_files_sha256: '6'.repeat(64) };
-  const release = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }) + '\n');
+  const release = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }) + '\n');
   fs.writeFileSync(path.join(out, `${tag}.tar`), tar);
   fs.writeFileSync(path.join(out, `${tag}.release.json`), release);
   fs.writeFileSync(path.join(out, 'SHA256SUMS'), `${sha(release)}  ${tag}.release.json\n${sha(tar)}  ${tag}.tar\n`);
@@ -348,7 +348,7 @@ export async function sealWorld(t) {
   const image = 'e'.repeat(64), imageFile = path.join(d, `role-image-${image}.tar.gz`); fs.writeFileSync(imageFile, 'gzip of a docker save');
   const U = n => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
   const deps = { readKit: () => ({}), sourceHash: async () => ({ ciSourceManifestSha256: S }),
-    kitOf: async () => ({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1', template: {}, config: { ciSourceManifestSha256: L }, images: { pull: [], local: [{ id: image, asset: `role-image-${image}.tar.gz` }] } }),
+    kitOf: async () => ({ contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1', template: {}, config: { ciSourceManifestSha256: L }, images: { pull: [], local: [{ id: image, asset: `role-image-${image}.tar.gz` }] } }),
     fleetMaterial: async () => ({ formalRoles: { gitleaks: {}, trivy: {}, 'contract-placement': {} },
       installed: { sourceAcceptanceRef: U(5), hostQualificationRef: U(6), ownerAuthorizationRef: U(5), publisherQualificationRef: U(5), ownerPackageAcceptanceRef: U(5), ciSourceManifestSha256: L } }) };
   const accept = path.join(d, 'accept');
@@ -517,7 +517,7 @@ export function packageDir(name, { tarBytes = 'tar', accSha, sumsSha } = {}) {
   const v = '1.2.3'; const tag = `fleet-node-${v}`;
   fs.writeFileSync(path.join(dir, `${tag}.tar`), tarBytes);
   const s = sha(tarBytes);
-  fs.writeFileSync(path.join(dir, `${tag}.acceptance.json`), JSON.stringify({ contract: 'clued.independent-ci.fleet-node-acceptance/1', version: v,
+  fs.writeFileSync(path.join(dir, `${tag}.acceptance.json`), JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: v,
     archive_sha256: accSha ?? s, ciSourceManifestSha256: '5'.repeat(64) }));
   fs.writeFileSync(path.join(dir, 'SHA256SUMS'), `${sumsSha ?? s}  ${tag}.tar\n`);
   return { dir, v, s };
@@ -641,7 +641,7 @@ export const startedAt = '2026-11-16T02:00:00Z';
 export const readbackRow = { nodes_changed: 0, failover_marked: 0, roles_changed: 0, bindings_created: 0, drill_liveness: 0, live_sources: [S] };
 export const readbackFor = (row = readbackRow, start = startedAt) => ({ contract: 'clued.drill.production-readback/1', startedAt: start, row });
 export function finalize(name, fields, row = readbackRow) {
-  const receipt = { contract: 'clued.independent-ci.drill-receipt/1', startedAt, evidence: { localSource: S },
+  const receipt = { contract: 'whimwren.independent-ci.drill-receipt/1', startedAt, evidence: { localSource: S },
     failure: null, restoredToCheckpoint: true, conclusion: 'PENDING_PRODUCTION_READBACK', m5: { result: 'PASS' }, ...fields };
   const receiptFile = path.join(tmp, `${name}.json`);
   const readback = path.join(tmp, 'readback.json');
@@ -790,7 +790,7 @@ export const ladderStubs = `${candidateStubs}
 export function ladderReceipt({ minutes = 10, failure = null, conclusion = 'FAIL', stages = [], version = LADDER_VERSION, kit = LADDER_KIT } = {}) {
   const rows = stages.map(([stage, result, code = null], i) => ({ n: i + 1, stage, result, code, label: result === 'aborted-in-progress' ? '进行中被中止' : null }));
   const cut = rows.find(r => r.result === 'aborted-in-progress');
-  return { contract: 'clued.independent-ci.drill-receipt/fixture', version, kitSha256: kit, runTimeoutMinutes: minutes, failure, conclusion, restoredToCheckpoint: true,
+  return { contract: 'whimwren.independent-ci.drill-receipt/fixture', version, kitSha256: kit, runTimeoutMinutes: minutes, failure, conclusion, restoredToCheckpoint: true,
     evidence: { stageTimeline: { source: 'stage-progress', reached: rows.length ? rows.at(-1).stage : null, abortedIn: cut ? cut.stage : null, stages: rows } } };
 }
 export const foregroundStop = minutes => ({ code: 'DRILL_RUN_TIMEOUT', detail: { by: 'foreground', deadline: '2026-11-23T03:00:00Z', evidenceWindowMinutes: Math.min(5, minutes * 0.3) } });

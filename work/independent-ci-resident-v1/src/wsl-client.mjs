@@ -10,10 +10,10 @@ import { powershellArgv } from './powershell-argv.mjs';
 
 export const MACHINE_WSL_EXE = 'C:\\Program Files\\WSL\\wsl.exe';
 export const LEGACY_WSL_EXE = 'C:\\Windows\\System32\\wsl.exe';
-export const WSL_CLIENT_CONTRACT = 'clued.independent-ci.wsl-client/1';
+export const WSL_CLIENT_CONTRACT = 'whimwren.independent-ci.wsl-client/1';
 export const WSL_CLIENT_HELPER = 'windows/wsl-client.ps1';
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-const INSTALLED_MANIFEST = 'clued.independent-ci.resident-installed-manifest/1';
+const INSTALLED_MANIFEST = 'whimwren.independent-ci.resident-installed-manifest/1';
 const RESIDENT_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const plainFile = async (file, max, fsImpl) => {

@@ -21,7 +21,7 @@ const cfg = validateCompanionConfig({ contract: COMPANION_CONFIG_CONTRACT, node:
 // The live roles-v3 of one upgrade ordinal: six files of public JSON.
 const liveRoles = upgradeOrdinal => Object.fromEntries(ROLES_PUBLIC_NAMES.map(n => [n, Buffer.from(canonicalJson(n.endsWith('.qualification.json')
   ? { payload: { role: n.split('.')[0], upgradeOrdinal }, signature: 'c2lnbmVk' } : { role: n.split('.')[0], upgradeOrdinal, sourceManifestSha256: 'a'.repeat(64) }) + '\n')]));
-const factsOf = (upgradeOrdinal, files, at) => ({ contract: 'clued.independent-ci.linux-version-facts/2', upgradeOrdinal, ciSourceManifestSha256: 'b'.repeat(64),
+const factsOf = (upgradeOrdinal, files, at) => ({ contract: 'whimwren.independent-ci.linux-version-facts/2', upgradeOrdinal, ciSourceManifestSha256: 'b'.repeat(64),
   sourceCommit: 'c'.repeat(40), manifestSha256: 'd'.repeat(64), pinsOk: true, staged: null, upgradeToolSha256: 'e'.repeat(64), observedAt: new Date(at).toISOString(),
   roles: Object.fromEntries(['gitleaks', 'trivy', 'contract-placement'].map(r => [r, { policySha256: sha256(files[`${r}.json`]), qualificationSha256: sha256(files[`${r}.qualification.json`]) }])) });
 
@@ -131,7 +131,7 @@ test('roles-public: the document is refused when changed (bytes, entry sha, keys
     d => { d.files['gitleaks.json'].sha256 = 'f'.repeat(64); },
     d => { delete d.files['trivy.json']; },
     d => { d.files['extra.json'] = d.files['trivy.json']; },
-    d => { d.contract = 'clued.independent-ci.linux-roles-public/1'; },
+    d => { d.contract = 'whimwren.independent-ci.linux-roles-public/1'; },
     d => { d.upgradeOrdinal = 0; },
     d => { d.files['trivy.json'].base64 += '\n'; },
     d => { d.files['trivy.json'].base64 = Buffer.alloc(16 * 1024 + 1, 0x20).toString('base64'); },

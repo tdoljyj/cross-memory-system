@@ -67,7 +67,7 @@
 - **组批（第 10 段，`push`，开车头批次时）**：车头 = 唯一的位子持有者（绑定的 PR，§41.4 不变）。骑乘成员从同一次运行读到的打开 PR 里挑：同仓库、合到 main、非草稿、PR 正文的认领 trailer 存在、当前 head 上有 App 5368905 的 `kooyumi-work-admission` 成功（第 1 段已准入并由 Native 绑定认领）、不在“坏 head”名单里；按 PR 号升序取，最多 `batchMax − 1` 个。第 8 段再按 L2 第 2 条逐个实时准入。
 - **累积合并**：N=1 用 GitHub 的试合并 S（父提交 [T, H]，今天就有）。N>1 由第 10 段用落地端口生成：把 `clued-train/staging.tmp` 强制指到 T，依次 `POST /merges {base: clued-train/staging.tmp, head: H_k}`；某个成员冲突（409）或已在 T 里（204）就从这批拿掉；得到 S 后逐个读回提交核对 `batchChainOk`。
 - **触发项目 CI**：开批时把 `clued-train/staging` 强制指到 S，Actions 的 push 触发在 S 上跑三项必需检查（工作流改动是上线前提，本文第 8 节第 4 条）。在那之前，只有 N=1 且 H 已含 T 的批能凭 H 上的检查落地；其余停在 `TRAIN_LANDING_CHECKS_PENDING`，直到位子按 running 时钟到期，与今天“没绿”的结局相同（失败关闭）。
-- **批记录**：`state\v2\train-sweep\landing-batch-*.json`（`clued.independent-ci.train-landing-batch/1`，只新建，写法同其它记录）：T、S、S 的树、成员表 [{pr, headSha, claimId}]、二分状态。第 8 段按 (车头 PR, H, S) 读它；第 10 段按 S 读它来 adopt 与二分。车头批次记录（`front-*.json`）照写，计尝试次数的规则不变。坏 head 名单与二分状态写在同一类记录里（`landing-state-*.json`，最新一条有效）。
+- **批记录**：`state\v2\train-sweep\landing-batch-*.json`（`whimwren.independent-ci.train-landing-batch/1`，只新建，写法同其它记录）：T、S、S 的树、成员表 [{pr, headSha, claimId}]、二分状态。第 8 段按 (车头 PR, H, S) 读它；第 10 段按 S 读它来 adopt 与二分。车头批次记录（`front-*.json`）照写，计尝试次数的规则不变。坏 head 名单与二分状态写在同一类记录里（`landing-state-*.json`，最新一条有效）。
 - **二分（Mergify 式“找第一个坏的前缀”）**：第 10 段收到常驻层的 `frontOutcome`（车头批次终局失败、属于 PR 本身），按 `frontTestSha` 找到批记录：
   - 批只有 1 个成员：它就是坏的。是车头：照旧 `touch failed`（服务端让位并通知）；是骑乘成员：记进坏 head 名单（按 (pr, headSha)，换了 head 自动失效），不再参与组批。
   - 批有 n > 1 个成员：记 `suspect = 成员表`，下一批只取 suspect 的前 ⌈n/2⌉ 个（车头总在第一位）。前半通过并落地：suspect 去掉已落地的，若还剩 r 个，下一批取其前 ⌈r/2⌉ 个；前半失败：suspect 缩成前半，继续减半；减到 1 个就按上一条处理。任何一次组批时 suspect 的前缀与当时可用的成员顺序对不上（有人换 head、关 PR、位子换人）：清掉二分状态，回到正常组批（宁可多测一次，不推断）。

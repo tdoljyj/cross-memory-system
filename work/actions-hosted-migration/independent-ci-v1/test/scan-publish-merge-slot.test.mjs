@@ -25,11 +25,11 @@ const iso = ms => new Date(ms).toISOString();
 const SLOT_UNTIL = iso(FAR_FUTURE); // fixed: an unchanged slot reads alike twice
 const jobsFor = (attempt = 1) => batchJobsV2({ repo: REPO, pr: 888, headSha: HEAD, baseSha: BASE, testSha: HEAD, sourceManifestSha256: 'd'.repeat(64), createdAt: iso(Date.now() - 60_000), attempt });
 const claim = (o = {}) => ({ claimId: randomUUID(), fence: 3, epoch: 1, expiresAt: iso(Date.now() + 3600_000), ...o });
-const blocked = reason => ({ contract: 'clued.independent-ci.full-admission/2', status: 'BLOCKED', admitted: false, reason });
+const blocked = reason => ({ contract: 'whimwren.independent-ci.full-admission/2', status: 'BLOCKED', admitted: false, reason });
 
 // A complete admitted v2 observation (shape of full-admission-v2 facts); every field a test varies is a parameter.
 function admitted(job, observed, packet, { mergeQueueHead = false, slot = {}, batchClaim = null, observedAt = Date.now(), mode = {}, ownerReview = null, executionPolicy = 'staged' } = {}) {
-  const facts = { contract: 'clued.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
+  const facts = { contract: 'whimwren.independent-ci.full-admission/2', status: 'ADMITTED', admitted: true, completeAdmission: true, evaluator: 'scripts/ci/clued-work-admission.mjs#evaluate',
     domain: 'fixture', repository: REPO, scope: 'project:x', prRef: `${REPO}#${job.pr}`, headSha: job.headSha, baseSha: job.baseSha, jobId: job.id, role: job.role, attempt: job.attempt,
     claimId: observed.claimId, fence: observed.fence, epoch: observed.epoch, observedClaim: { ...observed }, batchClaimBound: batchClaim ? claimGeneration(batchClaim) : null,
     sourceManifestSha256: job.sourceManifestSha256, executionPolicy, guarded: false, executionHandoverPending: false, mergeQueueHead,

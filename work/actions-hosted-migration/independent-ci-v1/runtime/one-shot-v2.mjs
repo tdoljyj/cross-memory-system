@@ -172,7 +172,7 @@ export const PUBLICATION_READBACK_RESERVE_MS = OBSERVE_MIN_ATTEMPT_MS;
 // The observations after the write (protectedAuthority): a window of their own, started by the first of them. A confirmation that
 // cannot be made inside it compensates the write as before.
 export const PUBLICATION_POST_WRITE_OBSERVE_BUDGET_MS = 60000;
-const AUDIT_SCHEMA = 'clued.independent-ci.publication-recovery-audit/1';
+const AUDIT_SCHEMA = 'whimwren.independent-ci.publication-recovery-audit/1';
 const auditBytesHash = bytes => createHash('sha256').update(bytes).digest('hex');
 const auditHash = value => /^[a-f0-9]{64}$/.test(value ?? '');
 const auditExact = (value, fields) => value && Object.getPrototypeOf(value) === Object.prototype

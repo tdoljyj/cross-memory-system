@@ -25,7 +25,7 @@ function store({ current, lockHeldBy = null, staging = [] } = {}) {
     async unlock(retain) { s.held = false; s.released.push(retain); if (!retain) s.lockFile = null; },
     async lockState() { return s.lockFile ? { file: '/cache/prepare.lock', ...s.lockFile } : null; },
     async stagingLeftovers() { return s.staging.every(n => STAGING_NAME.test(n)) ? { verifiable: true, names: [...s.staging].sort() } : { verifiable: false, names: [] }; },
-    async reclaimLock({ state, leftovers, proof }) { s.reclaims.push({ state, leftovers, proof }); s.staging = []; s.lockFile = null; return { contract: 'clued.independent-ci.trivy-cache-lock-reclaimed/1', lockPid: state.pid, stagingRemoved: leftovers.names, proof, receipt: 'lock-x.json' }; },
+    async reclaimLock({ state, leftovers, proof }) { s.reclaims.push({ state, leftovers, proof }); s.staging = []; s.lockFile = null; return { contract: 'whimwren.independent-ci.trivy-cache-lock-reclaimed/1', lockPid: state.pid, stagingRemoved: leftovers.names, proof, receipt: 'lock-x.json' }; },
     async current(kind) { return kind === 'db' ? { pointer: { file: '/cache/current.json', value: null, sha256: null }, facts: current ?? { exists: false, complete: false } }
       : { pointer: { file: '/cache/checks-current.json', value: null, sha256: null }, facts: s.checksFacts ?? null }; },
     async stage(kind) { const d = `/cache/staging/${kind}-${H(String(Math.random()))}`; s.staging.push(d.split('/').pop()); return d; },
@@ -175,7 +175,7 @@ test('on a real directory: the lock state, the staging leftovers and a reclaim w
   // (generation 11: the old pattern [^e]\.json missed a receipt whose random id ends in "e", one run in sixteen)
   const receiptName = files.find(f => /^lock-.*\.json$/.test(f) && !f.endsWith('.done.json'));
   const receipt = JSON.parse(await readFile(join(root, 'reclaimed', receiptName), 'utf8'));
-  assert.deepEqual([receipt.contract, receipt.lockPid, receipt.stagingToRemove, r.receipt, r.stagingRemoved], ['clued.independent-ci.trivy-cache-lock-reclaimed/1', 236590, [leftover], receiptName, [leftover]]);
+  assert.deepEqual([receipt.contract, receipt.lockPid, receipt.stagingToRemove, r.receipt, r.stagingRemoved], ['whimwren.independent-ci.trivy-cache-lock-reclaimed/1', 236590, [leftover], receiptName, [leftover]]);
   const done = JSON.parse(await readFile(join(root, 'reclaimed', files.find(f => f.endsWith('.done.json'))), 'utf8'));
   assert.deepEqual([done.receipt, done.stagingRemoved], [receiptName, [leftover]]);
   assert.ok(files.some(f => f === receipt.claim), 'the claimed lock is kept beside its receipt');

@@ -71,7 +71,7 @@ export function mailboxCompanion(mailbox, sleep, { abandon = null } = {}) {
 
 // Installed manifests list every file of the installed CI Source and of the resident layer with its
 // SHA-256 and size. The service re-hashes all of them before every batch (RESIDENT_SOURCE_DRIFT).
-export const INSTALLED_MANIFEST_CONTRACT = 'clued.independent-ci.resident-installed-manifest/1';
+export const INSTALLED_MANIFEST_CONTRACT = 'whimwren.independent-ci.resident-installed-manifest/1';
 
 async function verifyManifest(root, manifestFile) {
   const bytes = await fs.readFile(manifestFile);

@@ -57,11 +57,11 @@ public static class BrokerPureTests
         var map=Profile();var node=NodeProfileV2.FromDictionary(map);string acceptance=new string('a',64);
         NodeProfileV2.BindForProcess(node,acceptance);Yes(ResidentScmV2.Name==node.RunnerService&&ResidentScmV2.ControllerSid==node.ControllerSid&&ResidentScmV2.MutationMutexName==node.MutationMutex,"company-profile-consumed");
         Func<Dictionary<string,object>,byte[]> raw=v=>Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(v));
-        var config=new Dictionary<string,object>{{"contract","clued.independent-ci.swap-broker-config/3"},{"helper",new Dictionary<string,object>{{"name","controller-formal-generic-v2.exe"},{"sha256",new string('b',64)}}},{"originalBinary","\"C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe\""},{"stableDigest",new string('c',64)},{"node",map},{"nodeProfileSha256",node.Sha256},{"acceptanceSha256",acceptance}};
+        var config=new Dictionary<string,object>{{"contract","whimwren.independent-ci.swap-broker-config/3"},{"helper",new Dictionary<string,object>{{"name","controller-formal-generic-v2.exe"},{"sha256",new string('b',64)}}},{"originalBinary","\"C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe\""},{"stableDigest",new string('c',64)},{"node",map},{"nodeProfileSha256",node.Sha256},{"acceptanceSha256",acceptance}};
         var accepted=SwapBroker.ParseConfig(raw(config),node.Sha256);Yes(accepted.Node.CanonicalJson==node.CanonicalJson&&accepted.AcceptanceSha256==acceptance,"broker-full-profile-contract");
         var bad=new Dictionary<string,object>(config);bad["nodeProfileSha256"]=new string('d',64);Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","broker-profile-pin");
         bad=new Dictionary<string,object>(config);bad["acceptanceSha256"]=acceptance+"\n";Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","broker-acceptance-LF");
-        bad=new Dictionary<string,object>(config);bad["contract"]="clued.independent-ci.swap-broker-config/2";Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","no-old-profileless-config");
+        bad=new Dictionary<string,object>(config);bad["contract"]="whimwren.independent-ci.swap-broker-config/2";Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","no-old-profileless-config");
         bad=new Dictionary<string,object>(config);bad["extra"]="x";Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","broker-extra-field");
         var n2=new Dictionary<string,object>(map);n2["controllerSid"]="S-1-5-21-9-8-7-1017";n2["mutationMutex"]="Global\\CluedControlControllerMutationV1-COMPANY-01-1017";bad=new Dictionary<string,object>(config);bad["node"]=n2;Refused(()=>SwapBroker.ParseConfig(raw(bad),node.Sha256),"BROKER_CONFIG_CHANGED","broker-cross-profile");
         // The validated object copies strings and does not retain caller-owned mutable dictionaries.
@@ -98,7 +98,7 @@ public static class BrokerPureTests
         Yes(Renewal.Str(entry,"sha256")=="d08744b2a76c535e00774ddbd0a846fdabd374f1b4b8b9f130943b6adaa7b4a2","manifest lock script pin");
         entry=(Dictionary<string,object>)manifestEntry.Invoke(null,new object[]{manifest,"windows/fleet-reinstall-interactive.ps1"});
         Yes(Renewal.Number(entry,"bytes")==20736,"manifest reinstall entry");
-        const string empty=@"{""contract"":""clued.independent-ci.rehearsal-file-locks/1"",""status"":""OBSERVED"",
+        const string empty=@"{""contract"":""whimwren.independent-ci.rehearsal-file-locks/1"",""status"":""OBSERVED"",
           ""rootProcesses"":[],""coverage"":""installed-public-binaries-only"",""directoryHandlesCovered"":false,
           ""secretsEnumerated"":false,""fileCount"":6,""lockers"":[],""external"":[],""unknownProcesses"":[],""clearance"":[],
           ""companionTaskObservation"":{""before"":""UNREADABLE"",""after"":""UNREADABLE"",""beforeCode"":""COMPANION_TASK_ACCESS_DENIED"",
@@ -128,7 +128,7 @@ public static class BrokerPureTests
     static void FleetClearanceCases() {
         var evaluate=typeof(SwapBroker).GetMethod("EvaluateFleetLockOutput",BindingFlags.Static|BindingFlags.NonPublic);
         Yes(evaluate!=null,"fleet clearance evaluation must be callable without host access");
-        const string empty=@"{""contract"":""clued.independent-ci.rehearsal-file-locks/1"",""status"":""OBSERVED"",
+        const string empty=@"{""contract"":""whimwren.independent-ci.rehearsal-file-locks/1"",""status"":""OBSERVED"",
           ""rootProcesses"":[],""coverage"":""installed-public-binaries-only"",""directoryHandlesCovered"":false,
           ""secretsEnumerated"":false,""fileCount"":6,""lockers"":[],""external"":[],""unknownProcesses"":[],""clearance"":[]}";
         Func<string,object[]> run=output=> { object[] call={output,null,null}; call[0]=output; var r=evaluate.Invoke(null,call); return new object[]{r,call[1],new JavaScriptSerializer().Serialize(call[2])}; };
@@ -167,7 +167,7 @@ public static class BrokerPureTests
             string fp="{\"repository\":\"fixture/repo\",\"version\":\"g000037\",\"grant_id\":\"22222222-0000-4000-8000-000000000001\","+
                 "\"receipt_id\":\"22222222-0000-4000-8000-000000000002\",\"accepted_at\":\"2026-12-05T00:00:00Z\","+
                 "\"request_sha256\":\""+new string('a',64)+"\",\"archive_sha256\":\""+new string('b',64)+"\",\"acceptance_sha256\":\""+new string('c',64)+"\"}";
-            string pending="{\"contract\":\"clued.independent-ci.fleet-reinstall/1\",\"nodeId\":\""+node+"\",\"bindingId\":\""+binding+
+            string pending="{\"contract\":\"whimwren.independent-ci.fleet-reinstall/1\",\"nodeId\":\""+node+"\",\"bindingId\":\""+binding+
                 "\",\"bindingGeneration\":1,\"upgradeOrdinal\":1,\"installReceiptSha256\":\""+receiptSha+
                 "\",\"onDuty\":false,\"hasPeer\":false,\"expiresAt\":\"2026-12-05T01:05:00Z\",\"targetFingerprint\":"+fp+"}";
             File.WriteAllText(Path.Combine(delivery,"pending.json"),pending);
@@ -202,7 +202,7 @@ public static class BrokerPureTests
         string fp="{\"repository\":\"fixture/repo\",\"version\":\"g000037\",\"grant_id\":\"22222222-0000-4000-8000-000000000001\","+
             "\"receipt_id\":\"22222222-0000-4000-8000-000000000002\",\"accepted_at\":\"2026-12-05T00:00:00Z\","+
             "\"request_sha256\":\""+new string('a',64)+"\",\"archive_sha256\":\""+new string('b',64)+"\",\"acceptance_sha256\":\""+new string('c',64)+"\"}";
-        Func<string,string,string,string> pointer=(op,sha,expires)=>"{\"contract\":\"clued.independent-ci.fleet-reinstall/1\",\"operationId\":\""+op+
+        Func<string,string,string,string> pointer=(op,sha,expires)=>"{\"contract\":\"whimwren.independent-ci.fleet-reinstall/1\",\"operationId\":\""+op+
             "\",\"requestSha256\":\""+sha+"\",\"nodeId\":\""+node+"\",\"bindingId\":\""+binding+"\",\"bindingGeneration\":1,\"upgradeOrdinal\":1,"+
             "\"installReceiptSha256\":\""+receiptSha+"\",\"onDuty\":false,\"hasPeer\":false,\"expiresAt\":\""+expires+"\",\"targetFingerprint\":"+fp+"}";
         // name, operation on disk, request hash on disk, expiresAt on disk, binding generation live, current.json written, expected reasons
@@ -309,9 +309,9 @@ public static class BrokerPureTests
         Yes(string.Join(",", body.Keys) == "contract,identity_fingerprint,identity_public_jwk,issued_at,signature,slot", "jit-body-keys");
         Yes((string)body["issued_at"] == "2026-12-11T01:02:03.000Z" && (string)body["contract"] == "clued.ci-runner-jit/1", "jit-body-values");
         Refused(() => RunnerJit.Body("..\\x","X", "Y", "f", DateTime.UtcNow, sign), "RUNNER_JIT_REQUEST_REFUSED", "jit-body-slot");
-        Yes(RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"" + slot + "\"}") == slot, "jit-request");
-        Refused(() => RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"" + slot + "\",\"x\":1}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-extra");
-        Refused(() => RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"C:\\\\x\"}"),"RUNNER_JIT_REQUEST_REFUSED", "jit-request-slot");
+        Yes(RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"" + slot + "\"}") == slot, "jit-request");
+        Refused(() => RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"" + slot + "\",\"x\":1}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-extra");
+        Refused(() => RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"C:\\\\x\"}"),"RUNNER_JIT_REQUEST_REFUSED", "jit-request-slot");
         Refused(() => RunnerJit.Slot("{"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-torn");
         var ok = RunnerJit.Decode(201, "{\"encoded_jit_config\":\"eyJhIjoxfQ==\",\"runner_id\":42}");
         Yes((bool)ok["ok"] && (string)ok["encoded_jit_config"] == "eyJhIjoxfQ==" && (long?)ok["runner_id"] == 42 && ((string[])ok["codes"]).Length == 0, "jit-201");
@@ -325,10 +325,10 @@ public static class BrokerPureTests
         Refused(() => RunnerJit.Decode(403, "{\"codes\":[\"a\\nb\"]}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-code-shape");
         Yes(RunnerJit.Issuer == "https://clued-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit", "jit-issuer-is-the-worker-endpoint");
         // cbe653ca step 4: the Linux slots sign through the same broker; other platforms and unpadded numbers stay refused
-        Yes(RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-linux-01\"}") == "clued-ci-company-linux-01", "jit-request-linux");
+        Yes(RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-linux-01\"}") == "clued-ci-company-linux-01", "jit-request-linux");
         Yes((string)RunnerJit.Body("clued-ci-company-linux-01", "X", "Y", new string('f', 64), DateTime.UtcNow, sign)["slot"] == "clued-ci-company-linux-01", "jit-body-linux");
-        Refused(() => RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-mac-01\"}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-mac");
-        Refused(() => RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-linux-1\"}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-linux-unpadded");
+        Refused(() => RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-mac-01\"}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-mac");
+        Refused(() => RunnerJit.Slot("{\"contract\":\"whimwren.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-linux-1\"}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-linux-unpadded");
         Refused(() => RunnerJit.Body("clued-ci-company-mac-01", "X", "Y", "f", DateTime.UtcNow, sign), "RUNNER_JIT_REQUEST_REFUSED", "jit-body-mac");
     }
 
@@ -550,7 +550,7 @@ public static class BrokerPureTests
             Yes(string.Join(",", BrokerTokenPrivileges.Disallowed(new[] { "SeImpersonatePrivilege", "SeChangeNotifyPrivilege", "SeCreateGlobalPrivilege" }, ResidentServiceHost.AllowedPrivileges)) == "SeCreateGlobalPrivilege,SeImpersonatePrivilege", "resident-extra");
             Yes(BrokerTokenPrivileges.Disallowed(new[] { "SeChangeNotifyPrivilege", "SeCreateGlobalPrivilege" }, SwapBroker.AllowedPrivileges).Length == 0, "broker-minimal");
             Yes(string.Join(",", BrokerTokenPrivileges.Disallowed(new[] { "SeTcbPrivilege", "SeDebugPrivilege", "SeChangeNotifyPrivilege" }, SwapBroker.AllowedPrivileges)) == "SeDebugPrivilege,SeTcbPrivilege", "broker-extra");
-            Yes(ResidentTokenPrivileges.Json(new[] { "SeChangeNotifyPrivilege" }, 7) == "{\"contract\":\"clued.independent-ci.service-token-privileges/1\",\"pid\":7,\"privileges\":[\"SeChangeNotifyPrivilege\"]}", "token-json");
+            Yes(ResidentTokenPrivileges.Json(new[] { "SeChangeNotifyPrivilege" }, 7) == "{\"contract\":\"whimwren.independent-ci.service-token-privileges/1\",\"pid\":7,\"privileges\":[\"SeChangeNotifyPrivilege\"]}", "token-json");
             // Owner abort (DESIGN §6.5): a stop request is honoured only for exactly this swap and a scanner-issuer stage.
             string id = "0a1b2c3d-0000-4000-8000-000000000001", nonce = new string('a', 32), config = new string('c', 64);
             Func<string, byte[]> utf8 = t => System.Text.Encoding.UTF8.GetBytes(t);
@@ -566,7 +566,7 @@ public static class BrokerPureTests
             Refused(() => StopRequest.Validate(utf8(stop(id, 12, nonce, config)), id, nonce, 12, config), "BROKER_STOP_STAGE_NOT_ABORTABLE", "stop-revocation-stage");
             Refused(() => StopRequest.Validate(utf8(stop(id, 13, nonce, config)), id, nonce, 13, config), "BROKER_STOP_STAGE_NOT_ABORTABLE", "stop-stage-13-gone");
             Refused(() => StopRequest.Validate(utf8(stop(id, 2, nonce, config).Replace("}", ",\"extra\":1}")), id, nonce, 2, config), "BROKER_STOP_SHAPE", "stop-extra-key");
-            Refused(() => StopRequest.Validate(utf8(stop(id, 2, nonce, config).Replace(StopRequest.Contract, "clued.independent-ci.swap-broker-stop/2")), id, nonce, 2, config), "BROKER_STOP_SHAPE", "stop-contract");
+            Refused(() => StopRequest.Validate(utf8(stop(id, 2, nonce, config).Replace(StopRequest.Contract, "whimwren.independent-ci.swap-broker-stop/2")), id, nonce, 2, config), "BROKER_STOP_SHAPE", "stop-contract");
             Refused(() => StopRequest.Validate(utf8("{\"contract\":"), id, nonce, 2, config), "BROKER_STOP_SHAPE", "stop-torn");
             // The one-second decision of TryOwnerStop: 2 START_PENDING, 4 RUNNING, 3 STOP_PENDING, 1 STOPPED.
             Yes(StopRequest.Decide(4, 77, 77, 4.9) == null, "decide-grace");

@@ -23,10 +23,10 @@ TOOL = 'work/independent-ci-resident-v1/linux/bin/whimwren-ci-upgrade-linux'
 # A commit from before the B7 rename has the same frozen tool under its old name.
 TOOL_BEFORE_RENAME = 'work/independent-ci-resident-v1/linux/bin/clued-ci-upgrade-linux'
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
-FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2'
+FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/2'
 FACTS_MAX_AGE = datetime.timedelta(hours=1)   # the companion rewrites them every 5 minutes
 ROLES_PUBLIC_FILE = 'roles-public.json'        # src/roles-public.mjs
-ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/2'
+ROLES_PUBLIC_CONTRACT = 'whimwren.independent-ci.linux-roles-public/2'
 ROLES_PUBLIC_NAMES = tuple(n for r in ROLES for n in (r + '.json', r + '.qualification.json'))
 ROLES_PUBLIC_MAX_BYTES = 192 * 1024
 ROLES_PUBLIC_FILE_MAX_BYTES = 16 * 1024

@@ -16,20 +16,20 @@
 // pins exactly what systemd executes. Nothing on any host is touched.
 //
 // Package /4 (in-place upgrade channel, Task 018da927, spec A1, DESIGN §34) adds to /3:
-//   nodeProfileSha256, windowsLayout (clued.independent-ci.resident-layout/1), stateCompat ({ schema, readableBySchemas }, --state-compat),
+//   nodeProfileSha256, windowsLayout (whimwren.independent-ci.resident-layout/1), stateCompat ({ schema, readableBySchemas }, --state-compat),
 //   acceptance ({ decisionRef } = the policy's ownerAcceptance.decisionRef);
 //   linux: { manifestSha256 (of linux/manifest.json), sourceV2: null | { commit, bundlePath, bundleSha256, rolesDerivedSha256: { gitleaks,
 //     trivy, contract-placement } } (--source-v2: the accepted commit, its bundle file and the role hashes the Linux upgrade tool's stage
 //     must derive; the bundle is copied to linux/source-v2/source.bundle), files: [{ path, sha256, bytes }] of every file under linux/ };
 //     the frozen Linux upgrade tool and the signer go to linux/upgrade-v2/bin/ with linux/upgrade-v2/manifest.json
-//     (clued.independent-ci.linux-upgrade-tool-manifest/1: both at their installed paths under /opt/clued-independent-ci/upgrade-v2/);
+//     (whimwren.independent-ci.linux-upgrade-tool-manifest/1: both at their installed paths under /opt/clued-independent-ci/upgrade-v2/);
 //   upgrader: { manifestSha256, files } of the upgrader's frozen code copy, upgrader\<manifestSha256>\, laid out as in this tree so its
 //     relative imports resolve: upgrader\src\* (R/upgrader/src), src\* (the resident modules they import, transitively; nothing else)
 //     and windows\upgrade-apply.ps1. Always computed, so an upgrade package names the upgrader it was built with and the upgrader
 //     refuses a different one (UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL).
 // Install targets under upgrader\ are written into `files` only with --fresh-install (the upgrader refuses them in an in-place upgrade):
 // the code copy, upgrader\bin\UpgraderServiceHost.cs, upgrader\runtime\node.exe (the same node.exe) and upgrader\config\upgrader.json
-// (--upgrader-config, clued.independent-ci.resident-upgrader-config/1).
+// (--upgrader-config, whimwren.independent-ci.resident-upgrader-config/1).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
@@ -113,15 +113,15 @@ const writeJson = (file, value) => fs.writeFile(file, canonicalJson(value) + '\n
 const RECORD_FILES = ['installation.json', 'acceptance.json', 'source-manifest.json', 'signers.json', 'record-manifest.json'];
 const BRIDGE_DIR = 'work/actions-hosted-migration/independent-ci-v1/worker/protected-job-bridge-v4';
 const BRIDGE_FILES = ['boundary.mjs', 'formal-spool-acl.ps1', 'issue-job.mjs', 'linux-worker.mjs', 'mailbox.mjs', 'protocol.mjs', 'relay-public.ps1', 'relay-record.mjs', 'signed-result.mjs', 'windows-issuer.mjs'];
-export const BRIDGE_MANIFEST_CONTRACT = 'clued.independent-ci.protected-job-bridge-source/4';
+export const BRIDGE_MANIFEST_CONTRACT = 'whimwren.independent-ci.protected-job-bridge-source/4';
 
 // ---- package /4 (DESIGN §34) ----
-export const PACKAGE_CONTRACT = 'clued.independent-ci.resident-package/4';
-export const WINDOWS_LAYOUT = 'clued.independent-ci.resident-layout/1';
+export const PACKAGE_CONTRACT = 'whimwren.independent-ci.resident-package/4';
+export const WINDOWS_LAYOUT = 'whimwren.independent-ci.resident-layout/1';
 export const DEFAULT_STATE_COMPAT = Object.freeze({ schema: 1, readableBySchemas: Object.freeze([1]) });
-export const UPGRADER_MANIFEST_CONTRACT = 'clued.independent-ci.resident-upgrader-manifest/1';
-export const UPGRADER_CONFIG_CONTRACT = 'clued.independent-ci.resident-upgrader-config/1';
-export const LINUX_UPGRADE_TOOL_MANIFEST_CONTRACT = 'clued.independent-ci.linux-upgrade-tool-manifest/1';
+export const UPGRADER_MANIFEST_CONTRACT = 'whimwren.independent-ci.resident-upgrader-manifest/1';
+export const UPGRADER_CONFIG_CONTRACT = 'whimwren.independent-ci.resident-upgrader-config/1';
+export const LINUX_UPGRADE_TOOL_MANIFEST_CONTRACT = 'whimwren.independent-ci.linux-upgrade-tool-manifest/1';
 export const LINUX_UPGRADE_V2 = '/opt/clued-independent-ci/upgrade-v2';
 // The frozen Linux upgrade tool and the qualification signer (B3): repository file -> package path under linux/upgrade-v2/bin/.
 export const LINUX_UPGRADE_FILES = Object.freeze([['bin/whimwren-ci-upgrade-linux', 'clued-ci-upgrade-linux'], ['bin/whimwren-ci-sign-qualification-v2.mjs', 'clued-ci-sign-qualification-v2.mjs']]);
@@ -255,7 +255,7 @@ export async function buildPackage({ out, policyFile, companionFile, nodeExe, re
     check(typeof p.installedPath === 'string' && p.installedPath.startsWith('/') && !p.installedPath.split('/').includes('..') && HEX64.test(p.sha256), 'PACKAGE_LINUX_PIN_REFUSED');
     linuxEntries.push({ path: null, installedPath: p.installedPath, sha256: p.sha256, bytes: null });
   }
-  await writeJson(path.join(out, 'linux', 'manifest.json'), { contract: 'clued.independent-ci.resident-linux-manifest/2', files: linuxEntries.map(({ installedPath, sha256: s }) => ({ installedPath, sha256: s })) });
+  await writeJson(path.join(out, 'linux', 'manifest.json'), { contract: 'whimwren.independent-ci.resident-linux-manifest/2', files: linuxEntries.map(({ installedPath, sha256: s }) => ({ installedPath, sha256: s })) });
   // The Linux half of the Source v2 install (bin/clued-ci-install-source-v2) is run once by root from this
   // reviewed copy, never installed or pinned by the unit guard; its hash is reported for the Owner's review.
   const sourceV2Installer = await copyNew(path.join(HERE, 'linux', 'bin', 'whimwren-ci-install-source-v2'), path.join(out, 'linux', 'bin', 'clued-ci-install-source-v2'));

@@ -58,7 +58,7 @@ function Invoke-PrepRegistrar([string]$exe, [string[]]$arguments) {
 
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
 $elevated = (New-Object Security.Principal.WindowsPrincipal($me)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$log = [ordered]@{ contract = 'clued.independent-ci.companion-account-remove/1'; status = $null; host = [Environment]::MachineName; by = $me.User.Value; at = [DateTimeOffset]::UtcNow.ToString('o'); account = $AccountName; steps = [ordered]@{} }
+$log = [ordered]@{ contract = 'whimwren.independent-ci.companion-account-remove/1'; status = $null; host = [Environment]::MachineName; by = $me.User.Value; at = [DateTimeOffset]::UtcNow.ToString('o'); account = $AccountName; steps = [ordered]@{} }
 if ($Plan) {
   if ($elevated) { throw 'PLAN_RUNS_NOT_ELEVATED' }
   $log.status = 'PLAN_ONLY_NOTHING_CHANGED'

@@ -110,7 +110,7 @@ export async function readResult({ to, round }) {
     return null;
   });
   if (result === null) return { status: 'FLEET_DEBUG_RESULT_PENDING', round };
-  check(result?.contract === 'clued.independent-ci.fleet-debug-result/1' && result.round === round &&
+  check(result?.contract === 'whimwren.independent-ci.fleet-debug-result/1' && result.round === round &&
     ['FLEET_DEBUG_ROUND_FAILED', 'FLEET_DEBUG_INSTALLED'].includes(result.status), 'FLEET_DEBUG_RESULT_REFUSED');
   return result;
 }

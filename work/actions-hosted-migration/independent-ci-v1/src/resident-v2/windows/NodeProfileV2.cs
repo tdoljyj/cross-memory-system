@@ -47,7 +47,9 @@ internal static class RenewalKeyAccessV2 {
     }
 }
 public sealed class NodeProfileV2 {
- public const string Contract="clued.independent-ci.node-profile/1";
+ public const string Contract="whimwren.independent-ci.node-profile/1";
+ // B7 rename: profiles written before the rename carry the clued name; both are read.
+ public const string LegacyContract="clued.independent-ci.node-profile/1";
  // B7 delta 1s (FABLE revision 41): the install root is the root this assembly sits under (the Whimwren root, or the
  // legacy root); a build or test under neither (the pure harness) keeps the legacy root, exactly as before. Both roots
  // are recognised as protected install roots; a third one is not.
@@ -100,7 +102,7 @@ public sealed class NodeProfileV2 {
  public static NodeProfileV2 FromDictionary(Dictionary<string,object> v){
   if(v==null||v.Count!=Keys.Length)Deny("NODE_PROFILE_FIELDS_REQUIRED");
   foreach(string k in Keys)if(!v.ContainsKey(k)||!(v[k] is string))Deny("NODE_PROFILE_FIELDS_REQUIRED");
-  if((string)v["contract"]!=Contract)Deny("NODE_PROFILE_FIELDS_REQUIRED");
+  if((string)v["contract"]!=Contract&&(string)v["contract"]!=LegacyContract)Deny("NODE_PROFILE_FIELDS_REQUIRED");
   string name=(string)v["nodeName"],host=(string)v["hostname"],owner=(string)v["ownerSid"],controller=(string)v["controllerSid"];
   var a=Sid.Match(owner);var c=Sid.Match(controller);ulong rid;
   if(!Match(name,@"\A[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z")||!Match(host,@"\A[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?\z")||!a.Success||!c.Success||owner==controller||!UInt64.TryParse(c.Groups[1].Value,NumberStyles.None,CultureInfo.InvariantCulture,out rid)||rid<1000
@@ -134,7 +136,7 @@ public sealed class NodeProfileV2 {
   var file=NodeProfilePublicFileV2.OpenFixed(root,false,acceptanceSha256);
   try{
    var a=Parse(file.Raw);object raw=null,contract=null,host=null,accepted=null;
-   if(!a.TryGetValue("contract",out contract)||(contract as string)!="clued.independent-ci.accepted-installation/2"||!a.TryGetValue("accepted",out accepted)||!(accepted is bool)||!(bool)accepted||!a.TryGetValue("node",out raw))Deny("PROTECTED_NODE_PROFILE_REQUIRED");
+   if(!a.TryGetValue("contract",out contract)||(contract as string)!="whimwren.independent-ci.accepted-installation/2"||!a.TryGetValue("accepted",out accepted)||!(accepted is bool)||!(bool)accepted||!a.TryGetValue("node",out raw))Deny("PROTECTED_NODE_PROFILE_REQUIRED");
    var node=FromDictionary(raw as Dictionary<string,object>);
    if(node.Sha256!=profileSha256||!a.TryGetValue("hostname",out host)||(host as string)!=node.Hostname)Deny("PROTECTED_NODE_PROFILE_CHANGED");
    file.Revalidate();return new NodeProfileLeaseV2(file,node);

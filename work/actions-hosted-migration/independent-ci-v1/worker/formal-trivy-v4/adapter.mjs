@@ -28,7 +28,7 @@ import { createActualStorage, actualCachePort } from '../formal-trivy-v3/cache.m
 import { cacheKey, cacheSettings, createResultCache, cacheHitEvidence, trivyScannersSha256 } from '../scan-result-cache-v1/cache.mjs';
 
 const HASH = /^[a-f0-9]{64}$/;
-export const TRIVY_OBSERVATION_CONTRACT = 'clued.independent-ci.formal-scanner-observation/3';
+export const TRIVY_OBSERVATION_CONTRACT = 'whimwren.independent-ci.formal-scanner-observation/3';
 const JOB_TIMEOUT_MS = 25 * 60000; // Existing trusted trivy job ceiling.
 const PREFIX = 'work/actions-hosted-migration/independent-ci-v1/';
 const CLOSURE = ['worker/formal-trivy-v4/adapter.mjs', 'worker/formal-trivy-v3/docker.mjs', 'worker/formal-trivy-v3/cache.mjs',

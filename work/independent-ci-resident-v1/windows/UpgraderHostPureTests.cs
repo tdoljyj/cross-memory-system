@@ -126,7 +126,7 @@ public static class UpgraderHostPureTests
 
             // 4. The stop file: create-only, an existing request stands, a missing directory throws; a stale one is cleared at start.
             string stop = Path.Combine(dir, "STOP-REQUESTED");
-            Yes(UpgraderStopGate.RequestText(42) == "{\"contract\":\"clued.independent-ci.stop-request/1\",\"uptimeMs\":42}\n", "stop-request-text");
+            Yes(UpgraderStopGate.RequestText(42) == "{\"contract\":\"whimwren.independent-ci.stop-request/1\",\"uptimeMs\":42}\n", "stop-request-text");
             Yes(UpgraderStopGate.TryCreateStopFile(stop, UpgraderStopGate.RequestText(1)), "stop-file-created");
             Yes(!UpgraderStopGate.TryCreateStopFile(stop, UpgraderStopGate.RequestText(2)) && File.ReadAllText(stop).Contains("\"uptimeMs\":1}"), "stop-file-existing-stands");
             bool threw = false; try { UpgraderStopGate.TryCreateStopFile(Path.Combine(dir, @"missing\STOP-REQUESTED"), "x"); } catch (DirectoryNotFoundException) { threw = true; }
@@ -139,7 +139,7 @@ public static class UpgraderHostPureTests
             var extra = UpgraderTokenPrivileges.Disallowed(new[] { "SeTcbPrivilege", "SeChangeNotifyPrivilege", "SeImpersonatePrivilege" }, UpgraderServiceHost.AllowedPrivileges);
             Yes(extra.Length == 2 && extra[0] == "SeImpersonatePrivilege" && extra[1] == "SeTcbPrivilege", "token-extra-listed-sorted");
             Yes(UpgraderServiceHost.AllowedPrivileges.Length == 1 && UpgraderServiceHost.AllowedPrivileges[0] == "SeChangeNotifyPrivilege", "allow-list-is-change-notify-only");
-            Yes(UpgraderTokenPrivileges.Json(new[] { "SeChangeNotifyPrivilege" }, 7) == "{\"contract\":\"clued.independent-ci.service-token-privileges/1\",\"service\":\"CluedCIUpgrader\",\"pid\":7,\"privileges\":[\"SeChangeNotifyPrivilege\"]}", "token-json");
+            Yes(UpgraderTokenPrivileges.Json(new[] { "SeChangeNotifyPrivilege" }, 7) == "{\"contract\":\"whimwren.independent-ci.service-token-privileges/1\",\"service\":\"CluedCIUpgrader\",\"pid\":7,\"privileges\":[\"SeChangeNotifyPrivilege\"]}", "token-json");
             Yes(UpgraderTokenPrivileges.Current().Length > 0, "token-readable");
             string rec = Path.Combine(dir, "upgrader-token.json");
             UpgraderStopGate.WriteReplace(rec, "a\n"); UpgraderStopGate.WriteReplace(rec, "b\n");

@@ -86,7 +86,7 @@ const check = (ok, code) => { if (!ok) fail(code); };
 const plain = v => v && Object.getPrototypeOf(v) === Object.prototype;
 // An uncoded exception is never a transport fact (PR-A review MINOR 5).
 const safe = e => /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(e?.code ?? '') ? e.code : 'WORK_ADMISSION_OPERATION_UNCONFIRMED';
-const diagnosticOf = e => fullAdmissionFailureV2({ contract: 'clued.independent-ci.full-admission/2', status: 'BLOCKED', admitted: false, reason: e?.code, diagnostic: e?.admissionDiagnostic })?.admissionDiagnostic;
+const diagnosticOf = e => fullAdmissionFailureV2({ contract: 'whimwren.independent-ci.full-admission/2', status: 'BLOCKED', admitted: false, reason: e?.code, diagnostic: e?.admissionDiagnostic })?.admissionDiagnostic;
 // Deterministic faults of the PR (mirrored in independent-ci-resident-v1/src/failure-table.json, test-pinned): the
 // boundary reasons of the changed-paths read and of full admission, and the Native/evaluator diagnostic codes.
 export const DETERMINISTIC_PR_REASONS = Object.freeze(['invalid_pr_subject', 'pr_subject_changed', 'pr_files_changed', 'incomplete_pr_files', 'invalid_pr_files',

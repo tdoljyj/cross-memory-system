@@ -308,7 +308,7 @@ test('the shipped credential list is read as data: any list that is not exactly 
   const list = (c, contract = CREDENTIAL_FILES_CONTRACT) => JSON.stringify({ contract, ...c });
   for (const [reason, text] of [
     ['no list', null],
-    ['another contract', list(PACKAGE_CREDENTIALS, 'clued.independent-ci.credential-files/2')],
+    ['another contract', list(PACKAGE_CREDENTIALS, 'whimwren.independent-ci.credential-files/2')],
     ['not JSON', '{"contract":'],
     ['a group missing', JSON.stringify({ contract: CREDENTIAL_FILES_CONTRACT, required: PACKAGE_CREDENTIALS.required })],
     ['a third key', JSON.stringify({ contract: CREDENTIAL_FILES_CONTRACT, ...PACKAGE_CREDENTIALS, extra: {} })],

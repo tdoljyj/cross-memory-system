@@ -62,8 +62,8 @@ CI_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
 # as rollout/fleet/install.mjs resolveInstalledRoot). The target CI root is still the old one; both are named here.
 CI_ROOT_NEW = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI'])
 CI_ROOTS = [CI_ROOT_NEW, CI_ROOT]
-CONTINUE_FRAGMENT_SHA = '1bdfc619f48b520e1e162786b429e3107be85d3f91dab1f83cf3f49f3941a83a'   # continue-install.ps1, including the generation 25 connection gate ordering, B7-4b node names and B7-delta1 installed/target roots
-FINISH_FRAGMENT_SHA = '2adee621d5adb7eb68419ab66c8f34ec93e92c5103bc48588fc3099e843dd6d3'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES), B7-4b node names, B7-delta1 dual root (installed root variable)
+CONTINUE_FRAGMENT_SHA = 'e48f914332630321e1e254cd161cb6acc5ab80b7eeadee3284f9a74ffd2fedda'   # continue-install.ps1, including the generation 25 connection gate ordering, B7-4b node names and B7-delta1 installed/target roots
+FINISH_FRAGMENT_SHA = 'f9684799cc0f257ef60630ab36e797e264c3209ffffe985376f2c48abc95b170'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES), B7-4b node names, B7-delta1 dual root (installed root variable)
 KEPT = re.compile(r'resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}')
 LINUX_FILES = ['linux-report.json', 'linux-version-facts.json', 'linux-live-manifest.txt']
 AFTER_FILES = ['uninstall-report.json', 'migrate-acl.dry-run.before-uninstall.stdout.json']
@@ -203,7 +203,7 @@ def linux_output_codes(evidence, facts_text, source, package, linux_manifest):
         f = None
     if not isinstance(f, dict):
         codes.append('LINUX_VERSION_FACTS_UNREADABLE')
-    elif not (f.get('contract') == 'clued.independent-ci.linux-version-facts/2' and type(f.get('upgradeOrdinal')) is int and f['upgradeOrdinal'] == 1 and 'staged' in f and f['staged'] is None
+    elif not (f.get('contract') == 'whimwren.independent-ci.linux-version-facts/2' and type(f.get('upgradeOrdinal')) is int and f['upgradeOrdinal'] == 1 and 'staged' in f and f['staged'] is None
               and f.get('ciSourceManifestSha256') == source and f.get('manifestSha256') == linux_manifest and f.get('pinsOk') is True):
         codes.append('LINUX_VERSION_FACTS_NOT_THIS_PACKAGE')
     return codes
@@ -221,7 +221,7 @@ def progress_records(prior, source_sha, package_head):
         except (ValueError, OSError):
             raise Refused('PRIOR_PROGRESS_REFUSED', name)
         pins = doc.get('pins') if isinstance(doc, dict) else None
-        need(isinstance(pins, dict) and doc.get('contract') == 'clued.independent-ci.reinstall-launch-progress/1' and type(doc.get('index')) is int and name.startswith('%03d-' % doc['index'])
+        need(isinstance(pins, dict) and doc.get('contract') == 'whimwren.independent-ci.reinstall-launch-progress/1' and type(doc.get('index')) is int and name.startswith('%03d-' % doc['index'])
              and isinstance(doc.get('step'), str) and pins.get('sourceSha') == source_sha and pins.get('packageHead') == package_head
              and type(doc.get('pid')) is int and isinstance(doc.get('processStart'), str) and (index is None or doc['index'] > index), 'PRIOR_PROGRESS_REFUSED', name)
         index = doc['index']; steps.append(doc['step']); last = doc
@@ -252,7 +252,7 @@ def uninstall_plan_sha(data):
     v = parse_json_text(data) or {}
     plan = v.get('plan') if isinstance(v.get('plan'), dict) else {}
     need(v.get('status') == 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN' and re.fullmatch(r'[0-9a-f]{64}', v.get('planSha256') or '')
-         and plan.get('contract') == 'clued.independent-ci.resident-uninstall-plan/3' and type(plan.get('openBatches')) is int and plan['openBatches'] == 0
+         and plan.get('contract') == 'whimwren.independent-ci.resident-uninstall-plan/3' and type(plan.get('openBatches')) is int and plan['openBatches'] == 0
          and plan.get('runnerOriginalStopped') is True and plan.get('runnerSddlUnchanged') is True and plan.get('deletesEvidence') is False
          and plan.get('upgraderService') is True and 'upgradeOpState' in plan and plan['upgradeOpState'] is None and plan.get('executorAlive') is False,
          'PRIOR_UNINSTALL_DRY_RUN_REFUSED')
@@ -415,7 +415,7 @@ def build(prior_launcher, ci_root=CI_ROOT, now=None, services=service_present, p
     if os.path.isfile(os.path.join(prior, 'terminal.json')):
         held['terminal.json'] = held_file('terminal.json', 'PRIOR_EVIDENCE_MISSING')
         t = doc(held['terminal.json'])
-        need(isinstance(t, dict) and t.get('contract') == 'clued.independent-ci.source-v2-windows-launch-terminal/1' and t.get('sourceSha') == lit('SourceSha')
+        need(isinstance(t, dict) and t.get('contract') == 'whimwren.independent-ci.source-v2-windows-launch-terminal/1' and t.get('sourceSha') == lit('SourceSha')
              and t.get('packageHead') == lit('PackageHead') and isinstance(t.get('completed'), list), 'PRIOR_TERMINAL_NOT_THIS_LAUNCHERS')
         need(t.get('status') == 'STOPPED' or ('install' in done and t.get('status') in POST_INSTALL_STATUSES), 'PRIOR_LAUNCH_DID_NOT_STOP_NOTHING_TO_CONTINUE', t.get('status'))
         # the two records of the same launch must agree (a step completed before the launch directory existed has no progress record)

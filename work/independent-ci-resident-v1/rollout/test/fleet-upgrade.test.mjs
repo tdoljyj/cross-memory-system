@@ -41,7 +41,7 @@ const readJson = async f => JSON.parse(await fs.readFile(f, 'utf8'));
 // installed ones (install.mjs fleet-refs), the decision and receipt are this version's; then source-hash's ciSourceManifestSha256.
 async function acceptanceOf(w, over = {}) {
   const decision = randomUUID(), receipt = randomUUID();
-  const draft = { contract: 'clued.independent-ci.fleet-node-acceptance/1', version: w.release.source.version, archive_sha256: w.release.source.archive_sha256,
+  const draft = { contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: w.release.source.version, archive_sha256: w.release.source.archive_sha256,
     commit: w.commit, repository: 'tdoljyj/cross-memory-system', cluedDecision: decision.slice(0, 8), acceptedAt: '2026-11-13T00:00:00Z', firstInstallKitSha256: 'd'.repeat(64),
     fleetRefs: { sourceAcceptanceRef: w.fleet.sourceAcceptanceRef, hostQualificationRef: w.fleet.hostQualificationRef, ownerAuthorizationRef: decision,
       publisherQualificationRef: decision, ownerPackageAcceptanceRef: decision, installationReceiptRef: receipt, ownerDecisionRef: decision, ownerReceiptRef: receipt,
@@ -227,7 +227,7 @@ test('fleet upgrade: safe to run again, and the nodes it cannot take in place go
   const dryManifest = await fs.readFile(path.join(dry.packageDir, 'package-manifest.json'));
 
   // an operation the upgrader still owns: not requested twice (and nothing is read or written beyond the status)
-  await fs.writeFile(at('upgrade', 'status.json'), JSON.stringify({ contract: 'clued.independent-ci.resident-upgrade-status/2', writtenAt: new Date().toISOString(),
+  await fs.writeFile(at('upgrade', 'status.json'), JSON.stringify({ contract: 'whimwren.independent-ci.resident-upgrade-status/2', writtenAt: new Date().toISOString(),
     op: { opId: randomUUID(), state: 'WAITING_GRANT', phase: 'grant', code: null, grant: { confirmUrl: 'https://kooyumi.pixelgrav.com/confirm/x' } } }));
   const busy = await upgrade(w, n, { request: q.request });
   assert.deepEqual([busy.status, busy.op.state, busy.op.confirmUrl, q.calls.length], ['FLEET_NODE_UPGRADE_IN_PROGRESS', 'WAITING_GRANT', 'https://kooyumi.pixelgrav.com/confirm/x', 0]);
@@ -366,7 +366,7 @@ test('fleet upgrade fetch: one command takes the tar from the second source, che
   await fs.writeFile(path.join(from, 'SHA256SUMS'), `${sha256}  ${tag}.tar\n`);
   const noNetwork = { fetch: { apiBase: 'http://127.0.0.1:1', getToken: () => { throw new Error('no token'); } } };
   const ran = [];
-  const runChild = (exe, args) => { ran.push(args); return { status: 0, stdout: '', last: JSON.stringify({ contract: 'clued.independent-ci.fleet-node-upgrade/1', status: 'FLEET_NODE_UPGRADE_REQUESTED' }), stderr: '' }; };
+  const runChild = (exe, args) => { ran.push(args); return { status: 0, stdout: '', last: JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-upgrade/1', status: 'FLEET_NODE_UPGRADE_REQUESTED' }), stderr: '' }; };
   const r = await main(['fetch', '--version', version, '--work', path.join(dir, 'w1'), '--from', from, '--no-request'], { ...noNetwork, runChild });
   assert.equal(r.status, 'FLEET_NODE_UPGRADE_REQUESTED', JSON.stringify(r).slice(0, 800));
   assert.equal(r.fetched.source, 'from');
@@ -406,7 +406,7 @@ test('fleet upgrade fetch: a rollback to a package whose acceptance has no kit f
   await fs.writeFile(path.join(from, 'SHA256SUMS'), `${sha256}  ${tag}.tar\n`);
   const noNetwork = { fetch: { apiBase: 'http://127.0.0.1:1', getToken: () => { throw new Error('no token'); } } };
   const ran = [];
-  const runChild = (exe, args) => { ran.push(args); return { status: 0, stdout: '', last: JSON.stringify({ contract: 'clued.independent-ci.fleet-node-upgrade/1', status: 'FLEET_NODE_UPGRADE_REQUESTED' }), stderr: '' }; };
+  const runChild = (exe, args) => { ran.push(args); return { status: 0, stdout: '', last: JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-upgrade/1', status: 'FLEET_NODE_UPGRADE_REQUESTED' }), stderr: '' }; };
   const r = await main(['fetch', '--version', version, '--work', path.join(dir, 'w1'), '--from', from, '--no-request'], { ...noNetwork, runChild });
   assert.equal(r.status, 'FLEET_NODE_UPGRADE_REQUESTED', JSON.stringify(r).slice(0, 800));
   assert.equal(ran.length, 1, 'the unpacked upgrade.mjs is run');
@@ -472,7 +472,7 @@ test('fleet upgrade: --no-request, an open operation, a refusal and a reinstall 
   await untouched('--no-request');
 
   const statusFile = path.join(n.root, 'upgrade', 'status.json');
-  await fs.writeFile(statusFile, JSON.stringify({ contract: 'clued.independent-ci.resident-upgrade-status/2', writtenAt: new Date().toISOString(),
+  await fs.writeFile(statusFile, JSON.stringify({ contract: 'whimwren.independent-ci.resident-upgrade-status/2', writtenAt: new Date().toISOString(),
     op: { opId: randomUUID(), state: 'WAITING_GRANT', phase: 'grant', code: null, grant: { confirmUrl: null } } }));
   const busy = await upgrade(w, n, { request: q.request, ...desk });
   assert.deepEqual([busy.status, busy.wslCapacity?.status, busy.wslCapacity?.reason], ['FLEET_NODE_UPGRADE_IN_PROGRESS', 'skipped', 'NOT_REQUESTED']);

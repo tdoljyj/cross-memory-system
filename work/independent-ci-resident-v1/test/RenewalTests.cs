@@ -370,7 +370,7 @@ public static class RenewalTests {
         }
         if(args[0]=="interrupt") {
             var result=SwapBroker.InterruptedRenewal(Node,Encoding.UTF8.GetBytes("{\"kind\":\"ci\"}"));
-            Check(Renewal.Str(result,"contract")=="clued.independent-ci.connection-renew-response/1" &&
+            Check(Renewal.Str(result,"contract")=="whimwren.independent-ci.connection-renew-response/1" &&
                 Renewal.Str(result,"requestId")==Node && Renewal.Str(result,"kind")=="ci" &&
                 Renewal.Str(result,"code")=="RENEW_INTERRUPTED","wrong interruption response"); return;
         }

@@ -50,7 +50,7 @@ Refuse {Reviewed-Commits ($toml.Replace('# clued-reviewed-count: ','# other-revi
 $h1='1'*40;$h2='2'*40;$h3='3'*40;$tS='4'*40;$tT='5'*40;$tTree='6'*40
 function Desc4($o){$d=[ordered]@{contract=$ChainContract;pr=901;headSha=$h1;baseSha=$tT;testSha=$tS;testTree=$tTree;members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$h2},[ordered]@{pr=903;headSha=$h3})};foreach($k in $o.Keys){$d[$k]=$o[$k]};return (($d|ConvertTo-Json -Depth 5 -Compress)|ConvertFrom-Json)}
 $ch=Chain-Of (Desc4 @{});Yes ($ch.members.Count -eq 3 -and $ch.members[2].pr -eq 903 -and $ch.members[0].headSha -ceq $h1 -and $ch.testTree -ceq $tTree) 'chain-of'
-Yes ($ChainContract -ceq 'clued.independent-ci.resident-batch-descriptor/4' -and $ChainMembersMax -eq 4) 'chain-contract'
+Yes ($ChainContract -ceq 'whimwren.independent-ci.resident-batch-descriptor/4' -and $ChainMembersMax -eq 4) 'chain-contract'
 foreach($bad in @(@{members=@([ordered]@{pr=901;headSha=$h1})},@{members=@([ordered]@{pr=902;headSha=$h2},[ordered]@{pr=901;headSha=$h1})},@{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=901;headSha=$h2})},
   @{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$h1})},@{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$tS})},@{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$tT})},
   @{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$h2;claimId='x'})},@{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=$true;headSha=$h2})},@{members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr='902';headSha=$h2})},
@@ -73,7 +73,7 @@ foreach($bad in @("$h1`trefs/pull/901/head`n$h2`trefs/pull/901/head`n","x`trefs/
 $rdDir=Join-Path ([IO.Path]::GetTempPath()) ('rd4-'+[Guid]::NewGuid().ToString('N'));[void][IO.Directory]::CreateDirectory($rdDir)
 try{
  $BatchId='0123456789abcdef-0123456789ab';$Descriptor=Join-Path $rdDir 'descriptor.json'
- $base3=[ordered]@{contract='clued.independent-ci.resident-batch-descriptor/3';batchId=$BatchId;repo='tdoljyj/cross-memory-system';pr=901;headSha=$h1;testSha=$tS;baseSha=$tT;sourceCommit=$tT;gitleaksTomlSha256=('e'*64)}
+ $base3=[ordered]@{contract='whimwren.independent-ci.resident-batch-descriptor/3';batchId=$BatchId;repo='tdoljyj/cross-memory-system';pr=901;headSha=$h1;testSha=$tS;baseSha=$tT;sourceCommit=$tT;gitleaksTomlSha256=('e'*64)}
  function Put-Desc($o){$d=[ordered]@{};foreach($k in $base3.Keys){$d[$k]=$base3[$k]};foreach($k in $o.Keys){$d[$k]=$o[$k]};[IO.File]::WriteAllText($Descriptor,($d|ConvertTo-Json -Depth 5 -Compress))}
  Put-Desc @{};$rd=Read-Descriptor;Yes ($null -eq $rd.chain -and $rd.value.testSha -ceq $tS) 'read-descriptor-3'
  $m4=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$h2})
@@ -81,7 +81,7 @@ try{
  Put-Desc @{members=$m4};Refused-With {Read-Descriptor} 'DESCRIPTOR_REFUSED' 'descriptor-3-never-with-members'
  Put-Desc @{testTree=$tTree};Refused-With {Read-Descriptor} 'DESCRIPTOR_REFUSED' 'descriptor-3-never-with-tree'
  Put-Desc @{contract=$ChainContract;members=$m4};Refused-With {Read-Descriptor} 'BATCH_CHAIN_DESCRIPTOR_REFUSED' 'descriptor-4-needs-tree'
- Put-Desc @{contract='clued.independent-ci.resident-batch-descriptor/5';testTree=$tTree;members=$m4};Refused-With {Read-Descriptor} 'DESCRIPTOR_REFUSED' 'descriptor-5-refused'
+ Put-Desc @{contract='whimwren.independent-ci.resident-batch-descriptor/5';testTree=$tTree;members=$m4};Refused-With {Read-Descriptor} 'DESCRIPTOR_REFUSED' 'descriptor-5-refused'
 }finally{[IO.Directory]::Delete($rdDir,$true)}
 # The branch-only hint (Decision 98fec682): its table is empty since PR #991 brought d94cd486 into main, so no step gives one.
 $d94='d94cd486e29a7362888fc32cd807ceb38890acb6'
@@ -560,7 +560,7 @@ if($git){
   if($mainBlockRun){
    $res=Join-Path $tmp 'resident';$batch='0123456789abcdef-0123456789ab';$ob=Join-Path $res ('outbox\'+$batch)
    [void][IO.Directory]::CreateDirectory($ob);[void][IO.Directory]::CreateDirectory((Join-Path $res 'bundles'))
-   $descriptor=[ordered]@{contract='clued.independent-ci.resident-batch-descriptor/3';batchId=$batch;repo='tdoljyj/cross-memory-system';headSha=$c2;testSha=$c2;baseSha=$c1;sourceCommit=$c1;gitleaksTomlSha256=(Hash-Text $toml)}
+   $descriptor=[ordered]@{contract='whimwren.independent-ci.resident-batch-descriptor/3';batchId=$batch;repo='tdoljyj/cross-memory-system';headSha=$c2;testSha=$c2;baseSha=$c1;sourceCommit=$c1;gitleaksTomlSha256=(Hash-Text $toml)}
    [IO.File]::WriteAllText((Join-Path $ob 'descriptor.json'),($descriptor|ConvertTo-Json -Compress))
    $text=[IO.File]::ReadAllText($tool)
    foreach($pair in @(@("`$Resident=Join-Path `$CiRoot 'resident'","`$Resident='$res'"),@("`$Url='https://github.com/tdoljyj/cross-memory-system.git'","`$Url='$Url'"),
@@ -620,7 +620,7 @@ if($git){
    Yes ($code -eq 2 -and $v.reason -ceq 'SOURCE_COMMIT_NOT_ON_REMOTE') ('source-commit-not-on-remote:'+$out)
    # step 3c-2: a train front batch's whole run carries S in the bundle and the receipt
    $fbatch='0123456789abcdef-abcdef012345';$fob=Join-Path $res ('outbox\'+$fbatch);[void][IO.Directory]::CreateDirectory($fob)
-   $fd=[ordered]@{contract='clued.independent-ci.resident-batch-descriptor/3';batchId=$fbatch;repo='tdoljyj/cross-memory-system';headSha=$c2;testSha=$cS;baseSha=$c1;sourceCommit=$c1;gitleaksTomlSha256=(Hash-Text $toml)}
+   $fd=[ordered]@{contract='whimwren.independent-ci.resident-batch-descriptor/3';batchId=$fbatch;repo='tdoljyj/cross-memory-system';headSha=$c2;testSha=$cS;baseSha=$c1;sourceCommit=$c1;gitleaksTomlSha256=(Hash-Text $toml)}
    [IO.File]::WriteAllText((Join-Path $fob 'descriptor.json'),($fd|ConvertTo-Json -Compress))
    $out=(& powershell -NoProfile -NonInteractive -File $copy -BatchId $fbatch)-join '';$code=$LASTEXITCODE;$v=$out|ConvertFrom-Json
    Yes ($code -eq 0 -and $v.status -ceq 'BUNDLE_WRITTEN') ('front-main-block-answer:'+$out)

@@ -29,10 +29,10 @@ import { REPO, WIN_SPOOL, LINUX_SPOOL } from './layout.mjs';
 import { revocationQualification } from './revocation-run.mjs';
 import { validTrainInstall } from './train-transport.mjs';
 
-export const RECORD_INPUTS_CONTRACT = 'clued.independent-ci.resident-record-inputs/2';
+export const RECORD_INPUTS_CONTRACT = 'whimwren.independent-ci.resident-record-inputs/2';
 export const RECORD_MANIFEST_CONTRACT = 'clued.independent-ci.resident-record/2';
-export const INSTALLATION_CONTRACT_V2 = 'clued.independent-ci.one-shot/2';
-export const ACCEPTANCE_CONTRACT_V2 = 'clued.independent-ci.accepted-installation/2';
+export const INSTALLATION_CONTRACT_V2 = 'whimwren.independent-ci.one-shot/2';
+export const ACCEPTANCE_CONTRACT_V2 = 'whimwren.independent-ci.accepted-installation/2';
 export const SOURCES_SCHEMA_V2 = 'independent-ci.sources.v2';
 // The role mapping of the accepted install record, under the names it was accepted with. windows/FormalPublicBoundaryV2.cs
 // checks the same six names, and record.mjs compares an installed record with this. It is not what the publishers post:
@@ -93,10 +93,13 @@ export function controlBrandOf(n) {
 }
 // The controller account a valid profile's install record must name.
 export const controllerAccountOf = n => CONTROL_NAMES[controlBrandOf(n)]?.controllerAccount ?? null;
-export const NODE_PROFILE_CONTRACT = 'clued.independent-ci.node-profile/1';
+export const NODE_PROFILE_CONTRACT = 'whimwren.independent-ci.node-profile/1';
+// B7 rename: profiles written before the rename (installed records, published packages) carry the clued name; both are read.
+export const NODE_PROFILE_CONTRACT_LEGACY = 'clued.independent-ci.node-profile/1';
+export const NODE_PROFILE_CONTRACTS = Object.freeze([NODE_PROFILE_CONTRACT, NODE_PROFILE_CONTRACT_LEGACY]);
 export const NODE_PROFILE_KEYS = Object.freeze(['contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfileDirectory', 'controllerSid', 'runnerService', 'mutationMutex', 'wslDistribution']);
 export function validateNodeProfile(n) {
-  check(exact(n, NODE_PROFILE_KEYS) && NODE_PROFILE_KEYS.every(k => typeof n[k] === 'string') && n.contract === NODE_PROFILE_CONTRACT, 'NODE_PROFILE_FIELDS_REQUIRED');
+  check(exact(n, NODE_PROFILE_KEYS) && NODE_PROFILE_KEYS.every(k => typeof n[k] === 'string') && NODE_PROFILE_CONTRACTS.includes(n.contract), 'NODE_PROFILE_FIELDS_REQUIRED');
   const owner = USER_SID.exec(n.ownerSid), controller = USER_SID.exec(n.controllerSid);
   check(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(n.nodeName) && /^[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?$/.test(n.hostname)
     && owner && controller && n.ownerSid !== n.controllerSid && Number(controller[1]) >= 1000
@@ -171,7 +174,7 @@ export function readClosure(sourceRoot, closure) {
 export function assembleRecord(inputs, sourceFiles) {
   const pins = sourceFiles.map(x => ({ path: x.path, sha256: x.sha256 }));
   const pin = p => { const f = pins.find(x => x.path === p); check(f, 'ACCEPTED_SOURCE_CLOSURE_MISSING'); return f.sha256; };
-  const relay = { contract: 'clued.independent-ci.protected-os-relay/2', mode: 'resident-companion-file-transfer',
+  const relay = { contract: 'whimwren.independent-ci.protected-os-relay/2', mode: 'resident-companion-file-transfer',
     // B7 delta 1s (FABLE revision 41): the mailboxes of the root this Source sits in (the twin of mailbox.mjs#WINDOWS_ROOT/LINUX_ROOT).
     windowsRoot: WIN_SPOOL, linuxRoot: LINUX_SPOOL,
     linuxWriterUid: 0, ownerBoundary: 'owner-wsl-administrator', sourceAcceptanceRef: inputs.references.sourceAcceptanceRef, hostQualificationRef: inputs.references.hostQualificationRef };
@@ -220,7 +223,7 @@ async function main(argv = process.argv.slice(2)) {
   check(args.inputs && args['source-root'] && args.closure && args.out, 'FIXED_RECORD_ARGUMENTS_REQUIRED');
   const inputs = validateRecordInputs(JSON.parse(read(args.inputs).toString('utf8')));
   const closure = JSON.parse(read(args.closure).toString('utf8'));
-  check(exact(closure, ['contract', 'paths']) && closure.contract === 'clued.independent-ci.source-closure/2', 'EXACT_SOURCE_CLOSURE_REQUIRED');
+  check(exact(closure, ['contract', 'paths']) && closure.contract === 'whimwren.independent-ci.source-closure/2', 'EXACT_SOURCE_CLOSURE_REQUIRED');
   const sourceFiles = readClosure(args['source-root'], closure.paths);
   console.log(JSON.stringify(writeRecord(args.out, assembleRecord(inputs, sourceFiles))));
 }

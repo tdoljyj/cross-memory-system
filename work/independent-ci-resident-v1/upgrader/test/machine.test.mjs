@@ -107,7 +107,7 @@ test('N -> N+1: every step in order, upgradeOrdinal 2 live, upgradeOrdinal 1 kep
   await fs.access(path.join(env.root, 'resident', env.pkgs.n1.residentSha, 'src', 'service-main.mjs'));
   await fs.access(path.join(env.root, 'resident', env.pkgs.n2.residentSha, 'src', 'service-main.mjs'));
   const receipt = JSON.parse(await live(env, RECEIPT_SLOT));
-  assert.equal(receipt.contract, 'clued.independent-ci.resident-install-receipt/7');
+  assert.equal(receipt.contract, 'whimwren.independent-ci.resident-install-receipt/7');
   assert.equal(receipt.writtenBy, 'CluedCIUpgrader');
   assert.equal(receipt.inheritedFrom, before.installReceiptSha256);
   assert.equal(receipt.upgrade.opId, op);
@@ -205,7 +205,7 @@ test('white list: every class of change outside it is refused at ACCEPT with no 
     ['upgrader files', { mutate: m => m.files.push({ path: 'runtime/node.exe', target: 'upgrader\\runtime\\node.exe', sha256: m.files.find(f => f.path === 'runtime/node.exe').sha256 }) }, U.CHANNEL_CHANGE_NEEDS_REINSTALL],
     ['secrets', { mutate: m => m.files.push({ path: 'runtime/node.exe', target: 'secrets\\resident-upgrade.token', sha256: m.files.find(f => f.path === 'runtime/node.exe').sha256 }) }, U.CHANNEL_CHANGE_NEEDS_REINSTALL],
     ['another upgrader', { upgrader: { manifestSha256: 'ee'.repeat(32), files: [] } }, U.CHANNEL_CHANGE_NEEDS_REINSTALL],
-    ['layout', { windowsLayout: 'clued.independent-ci.resident-layout/2' }, U.CHANNEL_CHANGE_NEEDS_REINSTALL],
+    ['layout', { windowsLayout: 'whimwren.independent-ci.resident-layout/2' }, U.CHANNEL_CHANGE_NEEDS_REINSTALL],
     ['node identity', { nodeIdentitySha256: 'ff'.repeat(32) }, U.CHANNEL_CHANGE_NEEDS_REINSTALL],
     ['node profile', { nodeProfileSha256: 'fe'.repeat(32) }, U.CHANNEL_CHANGE_NEEDS_REINSTALL],
     ['owner account', { ownerSid: 'S-1-5-21-9-9-9-9' }, U.CHANNEL_CHANGE_NEEDS_REINSTALL],

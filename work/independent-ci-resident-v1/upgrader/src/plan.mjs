@@ -15,7 +15,7 @@ import { WINDOWS_LAYOUT } from './package.mjs';
 import { grantResource } from './request.mjs';
 import { U } from './codes.mjs';
 
-export const PLAN_CONTRACT = 'clued.independent-ci.resident-upgrade-plan/2';
+export const PLAN_CONTRACT = 'whimwren.independent-ci.resident-upgrade-plan/2';
 // Files the package brings, by their install target (the install's own names, install-resident.ps1).
 export const PACKAGE_SLOTS = Object.freeze([
   'config\\policy.json', 'config\\companion.json', 'config\\resident-installed-manifest.json', 'config\\source-installed-manifest.json',

@@ -46,7 +46,7 @@ public static class RegistrarPureTests {
     Ok(RegistrarCore.TaskSddl(Owner) == "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;" + Owner + ")", "sddl-owner-read-only");
 
     // review round 3: the password only while the switch that started the registrar still holds its marker
-    string mk = "{\"contract\":\"clued.independent-ci.companion-headless-pending/1\",\"pid\":4242,\"processStart\":\"2026-11-07T12:00:00.0000000Z\"}";
+    string mk = "{\"contract\":\"whimwren.independent-ci.companion-headless-pending/1\",\"pid\":4242,\"processStart\":\"2026-11-07T12:00:00.0000000Z\"}";
     Ok(RegistrarCore.PendingRefusal(mk, 4242, "2026-11-07T12:00:00.0000000Z") == null, "pending-this-switch");
     Ok(RegistrarCore.PendingRefusal(null, 4242, "2026-11-07T12:00:00.0000000Z") == "PENDING_MARKER_MISSING", "pending-missing");
     Ok(RegistrarCore.PendingRefusal(mk, 4243, "2026-11-07T12:00:00.0000000Z") == "PENDING_MARKER_NOT_THIS_SWITCH", "pending-other-parent");
@@ -59,7 +59,7 @@ public static class RegistrarPureTests {
     Ok(RegistrarCore.RegisterCode(unchecked((int)0x80070775)) == "LOGON_REJECTED_ACCOUNT_LOCKED", "code-locked");
     Ok(RegistrarCore.RegisterCode(unchecked((int)0x80070530)) == "LOGON_REJECTED_LOGON_HOURS" && RegistrarCore.RegisterCode(unchecked((int)0x80070773)) == "LOGON_REJECTED_PASSWORD_MUST_CHANGE", "code-design-list");
     Ok(RegistrarCore.RegisterCode(unchecked((int)0x80041318)) == "REGISTER_FAILED", "code-other");
-    Ok(RegistrarCore.Output("ACCOUNT_MISMATCH", null) == "{\"contract\":\"clued.independent-ci.companion-registrar/1\",\"code\":\"ACCOUNT_MISMATCH\"}", "output-code-only");
+    Ok(RegistrarCore.Output("ACCOUNT_MISMATCH", null) == "{\"contract\":\"whimwren.independent-ci.companion-registrar/1\",\"code\":\"ACCOUNT_MISMATCH\"}", "output-code-only");
     Ok(RegistrarCore.Output("REGISTER_FAILED", "my secret password!") .IndexOf("secret") < 0, "output-drops-free-text");
     Ok(RegistrarCore.Output("REGISTER_FAILED", "0x8007052E").IndexOf("0x8007052E") > 0, "output-keeps-hresult");
 
@@ -313,7 +313,7 @@ public static class RegistrarPureTests {
     if (args.Length == 1) {
       Func<string, string> run = a => { Process p = Process.Start(new ProcessStartInfo(args[0], a) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true }); string o = p.StandardOutput.ReadToEnd(); p.WaitForExit(); return o.Trim() + "|" + p.ExitCode; };
       string v = run("vtable-selftest");
-      Ok(v.StartsWith("{\"contract\":\"clued.independent-ci.companion-registrar/1\",\"code\":\"VTABLE_OK\"") && v.EndsWith("|0"), "vtable-slots-path-and-gettask");
+      Ok(v.StartsWith("{\"contract\":\"whimwren.independent-ci.companion-registrar/1\",\"code\":\"VTABLE_OK\"") && v.EndsWith("|0"), "vtable-slots-path-and-gettask");
       // Never "register-password <the real root>" here: run elevated, that would open the credential box. Another root is refused
       // before any box, elevated (REGISTRAR_ARGS_REFUSED) or not (REGISTRAR_ELEVATION_REQUIRED).
       string bad = run("register-password C:\\Temp");

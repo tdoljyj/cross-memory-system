@@ -70,7 +70,7 @@ test('job /3: the placement container builds and checks the tested commit S, aga
 
 test('job /3: the bundle builder accepts descriptor /3 only; since step 3c-2 it carries S != H as refs/whimwren-test/<S>', () => {
   const text = fs.readFileSync(new URL('../src/resident-v2/build-bundle.ps1', import.meta.url), 'utf8');
-  assert.ok(text.includes("$d.contract -cne 'clued.independent-ci.resident-batch-descriptor/3'"));
+  assert.ok(text.includes("$d.contract -cne 'whimwren.independent-ci.resident-batch-descriptor/3'"));
   assert.ok(!text.includes('resident-batch-descriptor/2'));
   assert.ok(!text.includes('TEST_COMMIT_NOT_HEAD'));
   assert.ok(text.includes("$TestPrefix='refs/whimwren-test/'"));

@@ -1,5 +1,5 @@
 {
-  "contract": "clued.independent-ci.reinstall-config/1",
+  "contract": "whimwren.independent-ci.reinstall-config/1",
   "workDir": "C:\\Users\\owner-b\\AppData\\Local\\Temp\\s34-reinstall\\new-node-work",
   "repo": "C:\\Users\\owner-b\\AppData\\Local\\Temp\\b3res",
   "basePackage": "C:\\Users\\owner-b\\AppData\\Local\\Temp\\s34-reinstall\\template-node-package",

@@ -11,7 +11,7 @@
 // test/fixtures/node-identity-cases.json holds the three to the same answers and refusal codes.
 import { check, digest, HEX64, UUID } from './canonical.mjs';
 
-export const NODE_IDENTITY_CONTRACT = 'clued.independent-ci.node-identity/1';
+export const NODE_IDENTITY_CONTRACT = 'whimwren.independent-ci.node-identity/1';
 // The seven formal qualification refs of the install record (resident-v2/prepare-record.mjs REFS).
 export const NODE_IDENTITY_REFS = Object.freeze(['sourceAcceptanceRef', 'hostQualificationRef', 'ownerAuthorizationRef', 'publisherQualificationRef',
   'ciPrincipalQualificationRef', 'ownerPackageAcceptanceRef', 'installationReceiptRef']);

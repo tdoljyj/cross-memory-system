@@ -128,7 +128,7 @@ export const invokeMigrate = `function Invoke-Migrate([switch]$Apply) {
 // the two folders above the CI root cannot be made by a test). Sets $checked (real paths) and $refused.
 export const formalBoundary = `Add-Type -Path @(${HELPER_CS.map(psLiteral).join(', ')}) -ReferencedAssemblies @($webExt.Location, 'System.Core')
 $node = New-Object 'Collections.Generic.Dictionary[string,object]'
-foreach ($kv in @(@('contract', 'clued.independent-ci.node-profile/1'), @('nodeName', 'state-parent-fixture'), @('hostname', 'FIXTURE01'), @('ownerSid', ${psLiteral(COMPANION)}),
+foreach ($kv in @(@('contract', 'whimwren.independent-ci.node-profile/1'), @('nodeName', 'state-parent-fixture'), @('hostname', 'FIXTURE01'), @('ownerSid', ${psLiteral(COMPANION)}),
     @('ownerProfileDirectory', 'C:\\Users\\fixture'), @('controllerSid', ${psLiteral(CONTROLLER)}), @('runnerService', 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture'),
     @('mutationMutex', 'Global\\CluedControlControllerMutationV1-FIXTURE01-1007'), @('wslDistribution', 'Ubuntu'))) { $node[$kv[0]] = $kv[1] }
 $bind = [NodeProfileV2].GetMethod('BindForProcess', [Reflection.BindingFlags]'NonPublic, Static')

@@ -1,5 +1,5 @@
 {
-  "contract": "clued.independent-ci.companion-source-cases/1",
+  "contract": "whimwren.independent-ci.companion-source-cases/1",
   "note": "Shared cases for the two checks that the companion's Source scripts lie under the installed CI Source (DESIGN section 33): src/companion.mjs#assertSourceScripts (package build, companion start) and windows/verify-resident.ps1#Test-CompanionSourceScripts (verify). test/r4-first-halt.test.mjs runs the JavaScript side over this file with the install root C:\\ProgramData\\CluedIndependentCI\\resident; windows/test-resident-windows.ps1 runs the PowerShell side over it with a scratch root (the accepted paths exist there). {root} is the install root, {sha} the CI Source hash the install is for, {other} an older Source hash, {base} = {root}\\source\\{sha}. The refused cases name the key that is refused first; a refused case whose other script is fine puts the good path in the other key.",
   "sha": "03a75f76b2c51a8d7e9f04c6b1a3d58e2f9047c1b6a85d3e0f12c7a9b4d6e851",
   "other": "0146f406a9d3c5e7b1f2084d6c9a3e5b7d1f02c4a6e8b0d2f4a6c8e0b2d4f6a8",

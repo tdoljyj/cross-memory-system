@@ -36,7 +36,7 @@ export async function deliveryHeartbeatFixture(t, {
     accepted_at: at, other_sources: [], holder_package: { maintenance: 'delisted' }, ...target };
   await put('install/install-receipt.json', receipt);
   await file('upgrade/current.json', { upgradeOrdinal: upgradeOrdinal, packageManifestSha256, installReceiptSha256, ciSourceManifestSha256: source });
-  await file('upgrade/mailbox/responses/version-facts.json', { contract: 'clued.independent-ci.linux-version-facts/2',
+  await file('upgrade/mailbox/responses/version-facts.json', { contract: 'whimwren.independent-ci.linux-version-facts/2',
     observedAt: at, upgradeOrdinal: upgradeOrdinal, ciSourceManifestSha256: source, staged: null, pinsOk: true, liveMatchesCurrent: true });
   await put('record/source-manifest.json', manifest);
   await put('record/acceptance.json', acceptance);

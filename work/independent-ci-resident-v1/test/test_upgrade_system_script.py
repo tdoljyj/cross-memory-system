@@ -76,7 +76,7 @@ class UpgradeSystemScript(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(out['mode'], 'dry-run')
         plan = out['plan']
-        self.assertEqual(plan['contract'], 'clued.independent-ci.upgrade-system-test-plan/1')
+        self.assertEqual(plan['contract'], 'whimwren.independent-ci.upgrade-system-test-plan/1')
         self.assertEqual(plan['principal'], 'S-1-5-18')
         self.assertEqual(sorted(plan['environment']), ['PATHEXT', 'SystemRoot'])
         self.assertTrue(plan['recipeCopiesIdentical'])

@@ -5,7 +5,7 @@
 // (work/independent-ci-resident-v1/qualification/scan-start-cutover-plan.mjs). Pure validation, no I/O.
 import { digest } from '../proof.mjs';
 
-const REGISTRY_CONTRACT = 'clued.independent-ci.hosted-relay-registry/1';
+const REGISTRY_CONTRACT = 'whimwren.independent-ci.hosted-relay-registry/1';
 export const REGISTRY_CONTRACT_V2 = 'clued.independent-ci.hosted-relay-registry/2';
 const SCAN_START_WORKFLOW_GATE = Object.freeze({ contract: 'clued.ci-scan-start-workflow-gate/1',
   stepName: 'Acquire one-time scan permission', scriptPath: 'scripts/ci/clued-scan-start.mjs',

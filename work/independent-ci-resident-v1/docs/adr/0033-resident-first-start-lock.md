@@ -50,7 +50,7 @@
 
 ### 2.3 启动被拒要留下原因
 
-`service-main.mjs` 的入口改为 `run()`：启动阶段抛出的任何错误，把 `{ contract: clued.independent-ci.start-refused/1, code, detail, message, at, pid }` 写到 `state\start-refused.json`（仿伴随进程的 `companion-lock\refused.json`），再以退出码 4 结束。下一次拿到锁的启动把它删掉。因参数被拒的启动没有根目录可写，不留文件。
+`service-main.mjs` 的入口改为 `run()`：启动阶段抛出的任何错误，把 `{ contract: whimwren.independent-ci.start-refused/1, code, detail, message, at, pid }` 写到 `state\start-refused.json`（仿伴随进程的 `companion-lock\refused.json`），再以退出码 4 结束。下一次拿到锁的启动把它删掉。因参数被拒的启动没有根目录可写，不留文件。
 
 以后再出现“服务一启动就退出”，先看这个文件。
 

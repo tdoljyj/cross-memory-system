@@ -13,7 +13,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const facts = () => ({ contract: WSL_CLIENT_CONTRACT, path: MACHINE_WSL_EXE, sha256: 'a'.repeat(64), signerThumbprint: 'B'.repeat(40) });
 async function fixture(t) {
   const root = await tempRoot(t), bytes = Buffer.from('function Get-CluedMachineWslClient { throw "test only" }\n');
-  const manifest = Buffer.from(canonicalJson({ contract: 'clued.independent-ci.resident-installed-manifest/1', root: 'resident', files: [{ path: 'windows/wsl-client.ps1', sha256: sha256(bytes), bytes: bytes.length }] }) + '\n');
+  const manifest = Buffer.from(canonicalJson({ contract: 'whimwren.independent-ci.resident-installed-manifest/1', root: 'resident', files: [{ path: 'windows/wsl-client.ps1', sha256: sha256(bytes), bytes: bytes.length }] }) + '\n');
   const residentSha = sha256(manifest), residentDirectory = path.join(root, 'resident', residentSha);
   for (const dir of ['config', 'install', path.join('resident', residentSha, 'windows')]) await fs.mkdir(path.join(root, dir), { recursive: true });
   await fs.writeFile(path.join(root, 'install', 'install-receipt.json'), JSON.stringify({ residentManifestSha256: residentSha }));

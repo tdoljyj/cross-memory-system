@@ -38,9 +38,9 @@ import path from 'node:path';
 import { ResidentError, canonicalJson, check, exactKeys, isoNow, parseBoundedJson } from './canonical.mjs';
 import { exists, nonce, readBounded } from './store.mjs';
 
-export const INTAKE_PAUSE_CONTRACT = 'clued.independent-ci.resident-intake-pause/1';
-export const INTAKE_RESUME_CONTRACT = 'clued.independent-ci.resident-intake-resume/1';
-export const INTAKE_STATE_CONTRACT = 'clued.independent-ci.resident-intake-pause-state/1';
+export const INTAKE_PAUSE_CONTRACT = 'whimwren.independent-ci.resident-intake-pause/1';
+export const INTAKE_RESUME_CONTRACT = 'whimwren.independent-ci.resident-intake-resume/1';
+export const INTAKE_STATE_CONTRACT = 'whimwren.independent-ci.resident-intake-pause-state/1';
 export const INTAKE_PAUSE_FILE = 'INTAKE-PAUSE.json';
 export const INTAKE_PAUSE_MAX_MS = 2 * 60 * 60_000;
 export const INTAKE_PAUSE_MAX_MINUTES = 120;

@@ -12,8 +12,8 @@ import path from 'node:path';
 import { HEX40, HEX64, canonicalJson, check, exactKeys, parseBoundedJson } from './canonical.mjs';
 import { TEMP_PREFIX, exists, nonce, readBounded } from './store.mjs';
 
-export const SELFCHECK_CONTRACT = 'clued.independent-ci.node-selfcheck/1';
-export const LINUX_SELFCHECK_CONTRACT = 'clued.independent-ci.resident-linux-selfcheck/1';
+export const SELFCHECK_CONTRACT = 'whimwren.independent-ci.node-selfcheck/1';
+export const LINUX_SELFCHECK_CONTRACT = 'whimwren.independent-ci.resident-linux-selfcheck/1';
 export const SELFCHECK_FILE = 'selfcheck.json';
 export const SELFCHECK_MAX_BYTES = 8 * 1024;
 export const SELFCHECK_TIMEOUT_MS = 150_000;

@@ -28,7 +28,7 @@ test('train run /4: contract, fields in order, id over every field but contract,
   assert.equal(run({ createdAt: '2026-10-23T06:00:00.000Z' }).id, job.id);
   for (const o of [{ runId: `${key.slice(0, 16)}-ffffffffffff` }, { slotHardCapMinutes: 121 }, { sweepFreshMs: 900001 }, { ...ON }, { mode: 'revoke-only' }, { sweep: 'audit' }, { sweep: 'off' }])
     assert.notEqual(run(o).id, job.id, JSON.stringify(o));
-  for (const bad of [{ ...job, mode: 'off' }, { ...job, id: '0'.repeat(64) }, { ...job, runId: 'x' }, { ...job, extra: 1 }, { ...job, repo: 'a' }, { ...job, contract: 'clued.independent-ci.train-run/1' },
+  for (const bad of [{ ...job, mode: 'off' }, { ...job, id: '0'.repeat(64) }, { ...job, runId: 'x' }, { ...job, extra: 1 }, { ...job, repo: 'a' }, { ...job, contract: 'whimwren.independent-ci.train-run/1' },
     { ...job, contract: 'clued.independent-ci.train-run/2' }, { ...job, sweep: 'full' }])
     assert.throws(() => validateTrainRun(bad), e => e.code === 'invalid_train_run');
   assert.throws(() => run({ mode: 'on' }), e => e.code === 'invalid_train_run', 'on names onSince');

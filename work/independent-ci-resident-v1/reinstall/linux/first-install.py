@@ -117,7 +117,7 @@ for role in ROLES:   # derive-roles-r7.py takes the two refs from the record man
 
 # ---- the template: pinned by the template node's version facts; its public key from the BASE package's record ----
 tf = json.load(open(TFACTS, encoding='utf-8'))
-assert tf.get('contract') == 'clued.independent-ci.linux-version-facts/2' and tf.get('staged') is None and tf.get('pinsOk') is True, 'TEMPLATE_FACTS_NOT_SETTLED'
+assert tf.get('contract') == 'whimwren.independent-ci.linux-version-facts/2' and tf.get('staged') is None and tf.get('pinsOk') is True, 'TEMPLATE_FACTS_NOT_SETTLED'
 assert sha(os.path.join(TEMPLATE, 'formal-source-manifest-v2.json')) == tf['ciSourceManifestSha256'], 'TEMPLATE_MANIFEST_NOT_THE_FACTS'
 for role in ROLES:
     assert {'policySha256': sha(os.path.join(TEMPLATE, role + '.json')), 'qualificationSha256': sha(os.path.join(TEMPLATE, role + '.qualification.json'))} == \
@@ -161,7 +161,7 @@ SIGN_SHA = '6f212ec46ab115776858ec6059c75a51f388be5768b41c53342800c6c884cae8'   
 VERIFY_TEMPLATE_SHA = '4dd35484578ebd01c8296543980c095ad7a809690b2713dd4c2354f3f61dcfd9'   # = prep.py's
 # the two first-install root tools as reviewed (Z1 review round 1); a change needs a new review and new pins here
 SIGN_FIRST_SHA = '03f789904cb1fa6e48af13a6a71dc610c84be6552377c0ae383e408fa4eb50fb'
-NODE_FACTS_SHA = 'f315be5aa89498405c5ff4e4d090c9ca08c172b877e59df8ac20b54f6dfe54e5'
+NODE_FACTS_SHA = '5a186b9837bd691d5651d2909cec105d6b17c101e72b36b7afea3b585aee2863'
 assert sha(os.path.join(TOOLS, 'sign-first-qualification.mjs')) == SIGN_FIRST_SHA and sha(os.path.join(TOOLS, 'first-node-facts.py')) == NODE_FACTS_SHA, 'FIRST_INSTALL_TOOLS_CHANGED'
 assert sha(os.path.join(TOOLS, 'sign-qualification.mjs')) == SIGN_SHA and sha(os.path.join(TOOLS, 'verify-source-v2.template.sh')) == VERIFY_TEMPLATE_SHA, 'REVIEW_COPY_TOOLS_CHANGED'
 for src, name in (('check-host.py', 'check-host-r4.py'), ('verify-signed.mjs', 'verify-signed-r4.mjs'), ('derive-roles.py', 'derive-roles-r7.py')):
@@ -559,7 +559,7 @@ grep -q LINUX_UPGRADE_ORDINAL_ADOPTED "$T/upgrade-adopt.stdout.json" || refuse U
 # B10: the version facts for the Windows side, from the installed frozen tool, read-only
 VF="@@VF@@"
 $CLEAN $PY -I "$UPG/bin/clued-ci-upgrade-linux" version-facts > "$VF" || { cat "$VF"; refuse VERSION_FACTS_FAILED; }
-$CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="clued.independent-ci.linux-version-facts/2" and f.get("upgradeOrdinal")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True and f.get("liveMatchesCurrent") is True))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" || { cat "$VF"; refuse VERSION_FACTS_NOT_THIS_INSTALL; }
+$CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="whimwren.independent-ci.linux-version-facts/2" and f.get("upgradeOrdinal")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True and f.get("liveMatchesCurrent") is True))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" || { cat "$VF"; refuse VERSION_FACTS_NOT_THIS_INSTALL; }
 # B11: verify-resident-linux, every check fatal
 bash --noprofile --norc "$STG/tools/verify-resident-linux.sh" > "$T/verify-resident.stdout.json" || true
 cat "$T/verify-resident.stdout.json"

@@ -160,7 +160,7 @@
 
 - 编译：随安装编译进管理员专用的 `bin\`，做法与作业宿主（§24）相同：`/noconfig`、引用写全路径、`winexe`。
 - **launch 文件**：只读管理员专用的 `config\companion-launch.json`。
-  - 合同 `clued.independent-ci.companion-launch/1`，有界，键固定：`upgradeOrdinal`、`nodeExe` 及其 sha256、`entry` 及其 sha256、`configSha256`。
+  - 合同 `whimwren.independent-ci.companion-launch/1`，有界，键固定：`upgradeOrdinal`、`nodeExe` 及其 sha256、`entry` 及其 sha256、`configSha256`。
   - 写入方（安装器、新的升级通道）用“临时文件 + `MoveFileEx(REPLACE_EXISTING|WRITE_THROUGH)`”原子替换。
   - 监督进程读取时：
     - 用 `FILE_FLAG_OPEN_REPARSE_POINT` 打开，拒绝重解析点；

@@ -76,7 +76,7 @@ import { tagOf } from './universal.mjs';
 import { OP_MOVING, main as upgradeMain } from './upgrade.mjs';
 import { brandOfRoot, nodeName } from '../../src/node-names.mjs';
 
-export const ROLLOUT_CONTRACT = 'clued.independent-ci.fleet-rollout/1';
+export const ROLLOUT_CONTRACT = 'whimwren.independent-ci.fleet-rollout/1';
 // seal()'s four answers (plan section 5, the interface pieces B and C share); NOT_OPENED: seal's one workflow run did not open the request
 // within publish.mjs OPEN_WAIT_MS (PLAN-accept-align-open-20261125 2.2)
 export const SEAL_WAITING = 'FLEET_ACCEPTANCE_WAITING_OWNER';

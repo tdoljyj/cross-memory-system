@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { validateAcceptance } from '../rollout/fleet/install.mjs';
-import { DRILL_RESERVED, acceptanceOf, namesDrillReserved, readRequest } from '../rollout/fleet/publish.mjs';
+import { ACCEPTANCE_CONTRACTS, DRILL_RESERVED, KIT_CONTRACTS, acceptanceOf, namesDrillReserved, readRequest } from '../rollout/fleet/publish.mjs';
 import { readTar } from '../rollout/fleet/tar.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -60,7 +60,7 @@ export function candidateAcceptance({ from, version, request, now = Date.now() }
 // in the archive, read as it is and recorded in the kit with its bytes' hash; a package without it is refused (no kit). drill-vm.ps1
 // Get-DrillCredentialPlan then refuses before any boot a required name the drill cannot make, and an optional name it has no decision for.
 export const CREDENTIAL_FILES = 'tree/work/independent-ci-resident-v1/windows/credential-files.json';
-export const CREDENTIAL_FILES_CONTRACT = 'clued.independent-ci.credential-files/1';
+export const CREDENTIAL_FILES_CONTRACT = 'whimwren.independent-ci.credential-files/1';
 // The drill injects every item of the package's prereq-manifest.json and the guest downloads none (Fable ruling 0e418483, node-install
 // batch section 3.3 A). These two the package's bootstrap requires, so its manifest must declare each exactly once.
 export const INJECTED_TOOLS = Object.freeze(['gh', 'git-for-windows']);
@@ -410,7 +410,7 @@ export function releasePins(from, version) {
   const tarBytes = read(from, `${tag}.tar`);
   if (!candidate) {
     const acceptance = JSON.parse(read(from, accName));
-    check(acceptance.contract === 'clued.independent-ci.fleet-node-acceptance/1' && acceptance.version === version &&
+    check(ACCEPTANCE_CONTRACTS.includes(acceptance.contract) && acceptance.version === version &&
       acceptance.archive_sha256 === sha256(tarBytes) && /^[0-9a-f]{64}$/.test(acceptance.ciSourceManifestSha256), 'DRILL_ACCEPTANCE_REFUSED');
     check(!namesDrillReserved(acceptance), 'DRILL_ACCEPTANCE_IS_A_CANDIDATES');
     check(acceptance.firstInstallKitSha256 === sha256(read(from, kitName)), 'DRILL_FIRST_INSTALL_KIT_NOT_ACCEPTED');
@@ -421,7 +421,7 @@ export function releasePins(from, version) {
     check(archived && sha256(archived.data) === pins.get(`${tag}.${suffix}`), 'DRILL_ENTRY_NOT_THE_ARCHIVES');
   }
   const firstKit = JSON.parse(read(from, kitName));
-  check(firstKit.contract === 'clued.independent-ci.fleet-node-first-install-kit/1' && Array.isArray(firstKit.images?.local), 'DRILL_FIRST_INSTALL_KIT_REFUSED');
+  check(KIT_CONTRACTS.includes(firstKit.contract) && Array.isArray(firstKit.images?.local), 'DRILL_FIRST_INSTALL_KIT_REFUSED');
   const imageNames = firstKit.images.local.map(i => i.asset);
   check(imageNames.every(n => /^role-image-[0-9a-f]{64}\.tar\.gz$/.test(n)), 'DRILL_IMAGE_NAME_REFUSED');
   const firstNames = readSums(read(from, sumsName).toString()).map(f => f.name).sort();
@@ -531,7 +531,7 @@ export function prepareFrom({ build, final, images, version, out }) {
     files.push({ name: `${tag}.${suffix}`, bytes: entry.data });
   }
   const firstKit = read(final, `${tag}.first-install-kit.json`), k = JSON.parse(firstKit);
-  check(k.contract === 'clued.independent-ci.fleet-node-first-install-kit/1' && Array.isArray(k.images?.local), 'DRILL_FIRST_INSTALL_KIT_REFUSED');
+  check(KIT_CONTRACTS.includes(k.contract) && Array.isArray(k.images?.local), 'DRILL_FIRST_INSTALL_KIT_REFUSED');
   const firstFiles = [{ name: `${tag}.first-install-kit.json`, bytes: firstKit }];
   for (const name of new Set(k.images.local.map(i => i.asset))) {
     check(/^role-image-[0-9a-f]{64}\.tar\.gz$/.test(name), 'DRILL_IMAGE_NAME_REFUSED');

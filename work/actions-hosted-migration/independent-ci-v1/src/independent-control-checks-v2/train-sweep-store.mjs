@@ -12,7 +12,7 @@
 //   strict-front-proof-<ms>-<runId>-<nonce>.json current subject only; explicitly no historical coverage
 //   pending-revocations-<ms>-<runId>-<nonce>.json bounded exact-ID negative intents, preserved across duty/Source changes;
 //                                         an old count without IDs stays latched until a real complete all round
-//   landing-batch-<ms>-<runId>-<nonce>.json clued.independent-ci.train-landing-batch/1 (push mode, resident ADR 0018 §3): one batch
+//   landing-batch-<ms>-<runId>-<nonce>.json whimwren.independent-ci.train-landing-batch/1 (push mode, resident ADR 0018 §3): one batch
 //                                         this node opened: T, S, S's tree and the members in batch order (the front first)
 //   landing-state-<ms>-<runId>-<nonce>.json clued.independent-ci.train-landing-state/1: the riders kept out (bad heads), the bisection
 //                                         suspect, the batches whose members were all adopted and the failures already handled
@@ -32,7 +32,7 @@ export const SWEEP_PROOF_CONTRACT = 'clued.independent-ci.train-sweep-proof/1';
 export const FULL_SWEEP_CONTRACT = 'clued.independent-ci.train-full-sweep/1';
 export const FRONT_BATCH_CONTRACT = 'clued.independent-ci.train-front-batch/1';
 export const PENDING_REVOCATIONS_CONTRACT = 'clued.independent-ci.pending-revocations/1';
-export const LANDING_BATCH_CONTRACT = 'clued.independent-ci.train-landing-batch/1';
+export const LANDING_BATCH_CONTRACT = 'whimwren.independent-ci.train-landing-batch/1';
 export const LANDING_STATE_CONTRACT = 'clued.independent-ci.train-landing-state/1';
 // Review 3 medium 1: when stage 10 saw the merge slot of a front head go green, so the 60-minute wait keeps its one start when a later round
 // cannot read the checks.

@@ -13,7 +13,7 @@
 # Upgrade channel (task 018da927, spec B3; part of a full reinstall only, never changed by an in-place upgrade):
 #   /opt/clued-independent-ci/upgrade-v2/{bin/clued-ci-upgrade-linux, bin/clued-ci-sign-qualification-v2.mjs, manifest.json}
 #     root: directories 0755, the tool 0755, the signer and manifest.json 0644, from PACKAGE_DIR/upgrade-v2/... (the package's linux/ directory), create-only; manifest.json
-#     (clued.independent-ci.linux-upgrade-tool-manifest/1) pins both bin files at their installed paths.
+#     (whimwren.independent-ci.linux-upgrade-tool-manifest/1) pins both bin files at their installed paths.
 #   --adopt-upgrade-ordinal 1 runs the installed tool's `adopt`: it writes /var/lib/clued-independent-ci/resident/upgrade/{o1.json,
 #     current.json} (identities of what is live now) and moves nothing.
 # Changes (all create-only; nothing existing is deleted or rewritten except /etc/wsl.conf, whose
@@ -95,7 +95,7 @@ upgrade_manifest_ok() {
 base=sys.argv[1].rstrip("/"); m=json.load(open(base+"/upgrade-v2/manifest.json" if base else "/opt/clued-independent-ci/upgrade-v2/manifest.json"))
 want={"/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux","/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs"}
 fs=m.get("files")
-ok=m.get("contract")=="clued.independent-ci.linux-upgrade-tool-manifest/1" and isinstance(fs,list) and sorted(f.get("installedPath") for f in fs)==sorted(want)
+ok=m.get("contract")=="whimwren.independent-ci.linux-upgrade-tool-manifest/1" and isinstance(fs,list) and sorted(f.get("installedPath") for f in fs)==sorted(want)
 src=lambda p: p if base=="" else base+"/upgrade-v2/bin/"+p.rsplit("/",1)[1]
 sys.exit(0 if ok and all(hashlib.sha256(open(src(f["installedPath"]),"rb").read()).hexdigest()==f["sha256"] for f in fs) else 1)' "$1"
 }

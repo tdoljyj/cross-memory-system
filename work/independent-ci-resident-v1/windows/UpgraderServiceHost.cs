@@ -126,7 +126,7 @@ public sealed class UpgraderStopGate
     public bool Take() { return Interlocked.Exchange(ref taken, 1) == 0; }
     public void Release() { Interlocked.Exchange(ref taken, 0); }
 
-    public static string RequestText(ulong uptimeMs) { return "{\"contract\":\"clued.independent-ci.stop-request/1\",\"uptimeMs\":" + uptimeMs + "}\n"; }
+    public static string RequestText(ulong uptimeMs) { return "{\"contract\":\"whimwren.independent-ci.stop-request/1\",\"uptimeMs\":" + uptimeMs + "}\n"; }
     [DllImport("kernel32.dll")] internal static extern ulong GetTickCount64();
 
     // Create-only. An existing request stands as it is (false); any other failure is thrown.
@@ -279,6 +279,6 @@ public static class UpgraderTokenPrivileges
     {
         var parts = new string[privileges.Length];
         for (int i = 0; i < privileges.Length; i++) parts[i] = "\"" + privileges[i] + "\"";
-        return "{\"contract\":\"clued.independent-ci.service-token-privileges/1\",\"service\":\"" + UpgraderServiceHost.Name + "\",\"pid\":" + pid + ",\"privileges\":[" + string.Join(",", parts) + "]}";
+        return "{\"contract\":\"whimwren.independent-ci.service-token-privileges/1\",\"service\":\"" + UpgraderServiceHost.Name + "\",\"pid\":" + pid + ",\"privileges\":[" + string.Join(",", parts) + "]}";
     }
 }

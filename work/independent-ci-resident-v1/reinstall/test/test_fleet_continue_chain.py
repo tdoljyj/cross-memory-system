@@ -27,12 +27,12 @@ def lay_launch(s, launch, steps, terminal=None, files=None):
     for name, data in dict({'intent.json': b'{}'}, **(files or {})).items():
         (launch / name).write_bytes(data)
     if terminal is not None:
-        (launch / 'terminal.json').write_text(json.dumps(dict({'contract': 'clued.independent-ci.source-v2-windows-launch-terminal/1', 'sourceSha': '1' * 40, 'packageHead': '2' * 40,
+        (launch / 'terminal.json').write_text(json.dumps(dict({'contract': 'whimwren.independent-ci.source-v2-windows-launch-terminal/1', 'sourceSha': '1' * 40, 'packageHead': '2' * 40,
                                                                 'completed': list(steps)}, **terminal)), encoding='utf-8')
     for directory in (launch / 'progress', s.ci / ('reinstall-progress-' + sha(str(launch).lower().encode())[:32])):
         directory.mkdir(parents=True)
         for i, step in enumerate(steps):
-            (directory / ('%03d-%s.json' % (i + 1, step))).write_text(json.dumps({'contract': 'clued.independent-ci.reinstall-launch-progress/1', 'index': i + 1, 'step': step, 'at': '2026-11-12T12:00:00Z',
+            (directory / ('%03d-%s.json' % (i + 1, step))).write_text(json.dumps({'contract': 'whimwren.independent-ci.reinstall-launch-progress/1', 'index': i + 1, 'step': step, 'at': '2026-11-12T12:00:00Z',
                                                                                  'pid': 99999998, 'processStart': '2026-11-12T12:00:00.0000000Z', 'pins': {'sourceSha': '1' * 40, 'packageHead': '2' * 40}}), encoding='utf-8')
 
 
@@ -405,7 +405,7 @@ class Steps(unittest.TestCase):
 
         def receipt(plan):
             def change(s):
-                written['bytes'] = json.dumps({'contract': 'clued.independent-ci.resident-uninstall-receipt/3', 'planSha256': plan, 'keptAt': str(s.kept)}).encode()
+                written['bytes'] = json.dumps({'contract': 'whimwren.independent-ci.resident-uninstall-receipt/3', 'planSha256': plan, 'keptAt': str(s.kept)}).encode()
                 (s.kept / 'install' / 'uninstall-receipt.json').write_bytes(written['bytes'])
             return change
         r, produced, s = self.run_step(receipt('c' * 64), uninstallReceiptPin=None, uninstallPlanPin='c' * 64)

@@ -206,7 +206,7 @@ $Stage = ${psLiteral(root)}; $InstalledRoot = $Stage; $FleetFileLocksSha256 = 'f
 $FleetPackageLifecycleSha256 = 'fixture'
 function Get-FileSha { 'fixture' }; function Write-Json {}; function Tail { '' }; function Start-Sleep {}; function Stop-Launch($code,$report) { throw $code }
 $row = @{pid=4; startedFileTime=0; expected=$false; application=''}
-$v = @{contract='clued.independent-ci.rehearsal-file-locks/1';status='OBSERVED';coverage='installed-public-binaries-only';fileCount=1;directoryHandlesCovered=$false;secretsEnumerated=$false;unknownProcesses=@();rootProcesses=@();lockers=@($row);external=@($row)}
+$v = @{contract='whimwren.independent-ci.rehearsal-file-locks/1';status='OBSERVED';coverage='installed-public-binaries-only';fileCount=1;directoryHandlesCovered=$false;secretsEnumerated=$false;unknownProcesses=@();rootProcesses=@();lockers=@($row);external=@($row)}
 $script:tries = 0; $script:changes = 0; $r = @{}
 function Invoke-Child { $script:tries++; @{exit=0;stdout=($v | ConvertTo-Json -Compress -Depth 6);stderr=''} }
 foreach ($phase in @('before-linux-b','before-uninstall')) {

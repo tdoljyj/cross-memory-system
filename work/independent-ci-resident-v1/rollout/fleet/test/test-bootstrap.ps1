@@ -447,7 +447,7 @@ Case 'lifecycle:preserved connection reads a large install receipt' {
     [IO.File]::WriteAllText((Join-Path $directory 'resident\record\installation.json'),
       (@{ ciPrincipalBindingId = $ctx.bindingId; ciTokenPinSha256 = 'a' * 64 } | ConvertTo-Json -Compress))
     [IO.File]::WriteAllText((Join-Path $directory 'resident\install\install-receipt.json'),
-      (@{ contract = 'clued.independent-ci.resident-install-receipt/7'; heartbeatToken = @{ bindingId = 'fixture-heartbeat' };
+      (@{ contract = 'whimwren.independent-ci.resident-install-receipt/7'; heartbeatToken = @{ bindingId = 'fixture-heartbeat' };
           runnerSddlUnchanged = 'D:' + ('(A;;CC;;;S-1-5-21-1-2-3-1001)' * 2500) } | ConvertTo-Json -Compress))
     [IO.File]::WriteAllText((Join-Path $carry 'ci-node-heartbeat.token'), 'fixture-only')
     $connection = Get-FleetPreservedConnection $ctx $carry 'fixture-node' 'fixture-fingerprint-tool'
@@ -538,7 +538,7 @@ Case 'lifecycle:reinstall cleanup stops only for a live in-place swap (task 9b1d
     function Get-FleetInventory { throw 'FIXTURE_INVENTORY_REACHED' }
     function Put-Status([string]$text) { [IO.File]::WriteAllText($statusFile, $text) }
     function Put-Op([string]$state) {
-      Put-Status ('{"contract":"clued.independent-ci.resident-upgrade-status/2","op":{"opId":"' + $opId + '","state":"' + $state + '"}}')
+      Put-Status ('{"contract":"whimwren.independent-ci.resident-upgrade-status/2","op":{"opId":"' + $opId + '","state":"' + $state + '"}}')
     }
     foreach ($state in @('RUNNING','ROLLING_BACK')) {
       Put-Op $state
@@ -548,7 +548,7 @@ Case 'lifecycle:reinstall cleanup stops only for a live in-place swap (task 9b1d
       Put-Op $state
       Throws { Invoke-FleetCleanupPreflight @{} } 'FIXTURE_INVENTORY_REACHED' ('lifecycle:' + $state + '-is-superseded-by-the-reinstall')
     }
-    Put-Status '{"contract":"clued.independent-ci.resident-upgrade-status/2","op":null}'
+    Put-Status '{"contract":"whimwren.independent-ci.resident-upgrade-status/2","op":null}'
     Throws { Invoke-FleetCleanupPreflight @{} } 'FIXTURE_INVENTORY_REACHED' 'lifecycle:idle-upgrader-is-no-obstacle'
     Put-Status '{"op":'
     Throws { Invoke-FleetCleanupPreflight @{} } ('FLEET_REINSTALL_UPGRADE_IN_PROGRESS:' + [guid]::Empty.ToString('D') + '/UNREADABLE') 'lifecycle:unreadable-status-with-live-upgrader-refused'
@@ -1064,7 +1064,7 @@ Case 'lifecycle:protected journal routing' {
     $fixture.consent = $false
     Invoke-FixtureRouting $false
     Yes ($fixture['error'] -ceq 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' -and (Read-FleetProgress $file $context).step -ceq 'launcher') ('lifecycle:unknown-launcher-result-does-not-retry (got: ' + $fixture['error'] + ')')
-    Add-ResultLine $output '{"contract":"clued.independent-ci.source-v2-windows-launch-terminal/1","status":"STOPPED","code":"FIXTURE_STOP"}'
+    Add-ResultLine $output '{"contract":"whimwren.independent-ci.source-v2-windows-launch-terminal/1","status":"STOPPED","code":"FIXTURE_STOP"}'
     foreach ($resetRequested in @($false, $true)) {
       $fixture.Clear()
       Write-FleetProgress $file $fresh
@@ -1095,7 +1095,7 @@ Case 'lifecycle:protected journal routing' {
       Write-FleetProgress $file $paused
       $pausedOutput = Join-Path $root ('launcher-' + $paused.operationId + '.jsonl')
       Add-ResultLine $pausedOutput (ConvertTo-Json -Compress -Depth 5 -InputObject ([ordered]@{
-        contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'; status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'
+        contract = 'whimwren.independent-ci.source-v2-windows-launch-terminal/1'; status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'
         companionHeadless = @{ status = 'COMPANION_HEADLESS_QUALIFIED' }; install = @{ receiptSha256 = $receiptSha }
         pause = @{ confirmed = $true; requestSha256 = $pauseRequest; paused = @{ sha256 = $pauseSha } } }))
       $fixture.Clear()
@@ -1322,9 +1322,9 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     function Write-Host([Parameter(ValueFromRemainingArguments = $true)]$Text) { $printed.Add([string]($Text -join ' ')) }
     $answers = New-Object Collections.Generic.Queue[string]
     foreach ($answer in @(
-        '{"contract":"clued.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
-        '{"contract":"clued.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
-        '{"contract":"clued.independent-ci.reinstall-renew/1","code":null,"grantRequestId":null,"retryAfterSeconds":0}')) { $answers.Enqueue($answer) }
+        '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
+        '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
+        '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":null,"grantRequestId":null,"retryAfterSeconds":0}')) { $answers.Enqueue($answer) }
     $ask = { @{ stdout = $answers.Dequeue() } }
     $result = Wait-FleetConnectionExchange $ask 'https://kooyumi.pixelgrav.com'
     Yes ($null -eq $result) ('lifecycle:exchange-pending-returns-null-once-approved (got: ' + $result + ')')
@@ -1353,8 +1353,8 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     function Write-Host([Parameter(ValueFromRemainingArguments = $true)]$Text) { $printed.Add([string]($Text -join ' ')) }
     $answers = New-Object Collections.Generic.Queue[string]
     foreach ($answer in @(
-        '{"contract":"clued.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
-        '{"contract":"clued.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"B","retryAfterSeconds":120}')) { $answers.Enqueue($answer) }
+        '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"A","retryAfterSeconds":120}',
+        '{"contract":"whimwren.independent-ci.reinstall-renew/1","code":"RENEW_PENDING_APPROVAL","grantRequestId":"B","retryAfterSeconds":120}')) { $answers.Enqueue($answer) }
     $ask = { @{ stdout = $answers.Dequeue() } }
     $result = Wait-FleetConnectionExchange $ask 'https://kooyumi.pixelgrav.com'
     Yes ($result -ceq 'RENEW_PENDING_APPROVAL') ('lifecycle:exchange-new-request-reports-the-code (got: ' + $result + ')')
@@ -1620,7 +1620,7 @@ Case 'self-pull: the Owner entry binds the pending decision and claims the opera
     [void][IO.Directory]::CreateDirectory((Join-Path $FleetDeliveryRoot 'claims'))
     $fp = @{ repository='fixture/repo'; version='g000028'; grant_id='g'; receipt_id='r'; accepted_at=$fixtureNow.ToString('o')
       request_sha256='a'*64; archive_sha256='b'*64; acceptance_sha256='c'*64 }
-    $pending = @{ contract='clued.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'; bindingGeneration=3
+    $pending = @{ contract='whimwren.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'; bindingGeneration=3
       upgradeOrdinal=5; installReceiptSha256='d'*64; operationId=$operation; operatorSid=$operator; targetFingerprint=$fp
       requestSha256=$fp.request_sha256; expiresAt=$fixtureNow.AddMinutes(5).ToString('o'); onDuty=$false; hasPeer=$true }
     $probe = @{ nodeId='n'; bindingId='b'; bindingGeneration=3; code=$null; at=$fixtureNow.ToString('o'); onDuty=$false; fleetTarget=$fp.Clone() }
@@ -1676,7 +1676,7 @@ Case 'self-pull: the Owner entry passes the node''s own hold-after-install and r
     try { $receiptSha = ([BitConverter]::ToString($sha.ComputeHash($receipt))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
     $fp = @{ repository='fixture/repo'; version='g000037'; grant_id='g'; receipt_id='r'; accepted_at=$fixtureNow.ToString('o')
       request_sha256='a'*64; archive_sha256='b'*64; acceptance_sha256='c'*64 }
-    $pending = @{ contract='clued.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'; bindingGeneration=3
+    $pending = @{ contract='whimwren.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'; bindingGeneration=3
       upgradeOrdinal=5; installReceiptSha256=$receiptSha; operationId=$operation; operatorSid=$operator; targetFingerprint=$fp
       requestSha256=$fp.request_sha256; expiresAt=$fixtureNow.AddMinutes(5).ToString('o'); onDuty=$false; hasPeer=$false }
     $pointTo = { param([string]$hash)
@@ -1713,7 +1713,7 @@ function Get-FleetReinstallDelivery([string]$operatorSid, [string]$operationId) 
   $pending = Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384
   $current = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\current.json')
   $now = NOW_READ
-  if ($pending.contract -cne 'clued.independent-ci.fleet-reinstall/1' -or $pending.operatorSid -cne $operatorSid -or
+  if ($pending.contract -cne 'whimwren.independent-ci.fleet-reinstall/1' -or $pending.operatorSid -cne $operatorSid -or
       $pending.operationId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
       ($operationId -and $pending.operationId -cne $operationId) -or $pending.requestSha256 -cnotmatch '^[0-9a-f]{64}$' -or
       $pending.targetFingerprint.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' -or
@@ -1776,7 +1776,7 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
     [IO.File]::WriteAllText($fixtureCommandPath, '# the delivered bootstrap')
     $fp = @{ repository='fixture/repo'; version='g000040'; grant_id='g'; receipt_id='r'; accepted_at=$t0.ToString('o')
       request_sha256=('a' * 64); archive_sha256=$ArchiveSha256; acceptance_sha256=$AcceptanceSha256 }
-    & $put (Join-Path $FleetDeliveryRoot 'pending.json') @{ contract='clued.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'
+    & $put (Join-Path $FleetDeliveryRoot 'pending.json') @{ contract='whimwren.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'
       bindingGeneration=3; upgradeOrdinal=5; installReceiptSha256=('d' * 64); operationId=$ReinstallOperation; operatorSid=$operator
       targetFingerprint=$fp; requestSha256=$fp.request_sha256; expiresAt=$expires.ToString('o'); onDuty=$false; hasPeer=$true; grantId='g'
       bootstrapSha256=(Sha256File $fixtureCommandPath) }
@@ -1791,7 +1791,7 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
     & $write $file $value -Create:$Create
     if ($file.EndsWith('.launch.json')) {
       $d = $script:ReinstallPreflight
-      & $write $fixturePermit @{ contract='clued.independent-ci.fleet-reinstall-launch/1'
+      & $write $fixturePermit @{ contract='whimwren.independent-ci.fleet-reinstall-launch/1'
         operationId=$d.operationId; nonce=$value.nonce; requestSha256=$d.requestSha256; bindingId=$d.bindingId
         bindingGeneration=$d.bindingGeneration; installReceiptSha256=$d.installReceiptSha256; hasPeer=$d.hasPeer
         expiresAt=$fixtureNow.AddSeconds(30).ToString('o') }
@@ -2149,7 +2149,7 @@ Case 'self-pull: only attempts that reached RunAs consume the launch' {
     & $write $file $value -Create:$Create
     if ($file.EndsWith('.launch.json')) {
       $fixture.issued++
-      & $write $permit @{ contract='clued.independent-ci.fleet-reinstall-launch/1'; operationId=$ReinstallOperation; nonce=$value.nonce
+      & $write $permit @{ contract='whimwren.independent-ci.fleet-reinstall-launch/1'; operationId=$ReinstallOperation; nonce=$value.nonce
         requestSha256=$delivery.requestSha256; bindingId=$delivery.bindingId; bindingGeneration=$delivery.bindingGeneration
         installReceiptSha256=$delivery.installReceiptSha256; hasPeer=$delivery.hasPeer; expiresAt=$fixture.now.AddSeconds(5).ToString('o') }
     }
@@ -2341,7 +2341,7 @@ Case 'self-pull: a declined launch asks again only after the owner leaves and re
   try {
     [void][IO.Directory]::CreateDirectory((Join-Path $FleetDeliveryRoot 'claims'))
     [IO.File]::WriteAllText((Join-Path $FleetDeliveryRoot 'pending.json'),
-      '{"contract":"clued.independent-ci.fleet-reinstall/1","operationId":"' + $operation + '","requestSha256":"' + ('a' * 64) + '"}')
+      '{"contract":"whimwren.independent-ci.fleet-reinstall/1","operationId":"' + $operation + '","requestSha256":"' + ('a' * 64) + '"}')
     # 没有 declined 的操作：两个标记都不写，也不拦后续启动。
     Yes (-not (Update-FleetOwnerReturn)) 'self-pull:owner-return-without-decline-is-inert'
     Yes (-not [IO.File]::Exists($claimBase + '.away.json') -and -not [IO.File]::Exists($claimBase + '.return.json')) 'self-pull:no-markers-without-decline'
@@ -2652,9 +2652,9 @@ Case 'first-install:stage failure keeps the original refusal' {
 }
 # the constants the functions read, from the script itself
 foreach ($a in $ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] }, $false)) {
-  if ($a.Left.Extent.Text -cin @('$PrereqContract', '$PrereqNames', '$PowerShellExe', '$WorkParent')) { . ([scriptblock]::Create($a.Extent.Text)) }
+  if ($a.Left.Extent.Text -cin @('$PrereqContract', '$PrereqLegacyContract', '$PrereqNames', '$PowerShellExe', '$WorkParent')) { . ([scriptblock]::Create($a.Extent.Text)) }
 }
-Yes ($PrereqContract -ceq 'clued.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqNames.Count -eq 10 -and $PrereqNames -ccontains 'wsl' -and $PrereqNames -ccontains 'gh' -and $PrereqNames -ccontains 'git-for-windows' -and $PrereqNames -ccontains 'pwsh') 'constants'
+Yes ($PrereqContract -ceq 'whimwren.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqLegacyContract -ceq 'clued.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqNames.Count -eq 10 -and $PrereqNames -ccontains 'wsl' -and $PrereqNames -ccontains 'gh' -and $PrereqNames -ccontains 'git-for-windows' -and $PrereqNames -ccontains 'pwsh') 'constants'
 $text = [IO.File]::ReadAllText($file)
 $js = New-Object Web.Script.Serialization.JavaScriptSerializer; $js.MaxJsonLength = [int]::MaxValue   # reads lines longer than the default 2,097,152
 $h1 = 'a' * 64; $h2 = 'b' * 64; $h3 = 'c' * 64; $img = 'd' * 64
@@ -3851,7 +3851,7 @@ public static class RebuildVerbStandIn {
     if ($context['rebuildCompanionProfile'] -is [scriptblock]) {
       # 0 rebuilt, 1 the path changed (or the delete or create failed), 2 a guard refused, and an answer that is no JSON line.
       foreach ($c in @(@(0, 'PROFILE_REBUILT'), @(1, 'COMPANION_PROFILE_REBUILD_PATH_CHANGED'), @(1, 'PROFILE_NOT_CREATED'), @(2, 'ACCOUNT_NOT_MADE_BY_PREPARE'), @(1, $null))) {
-        $line = if ($c[1]) { '{"contract":"clued.independent-ci.companion-task-registrar/1","code":"' + $c[1] + '"}' } else { 'not json' }
+        $line = if ($c[1]) { '{"contract":"whimwren.independent-ci.companion-task-registrar/1","code":"' + $c[1] + '"}' } else { 'not json' }
         [IO.File]::WriteAllLines((Join-Path $standIn 'answer.txt'), [string[]]@([string]$c[0], $line))
         if ([IO.File]::Exists($calls)) { [IO.File]::Delete($calls) }
         $answer = & $context.rebuildCompanionProfile 'clued-companion' $profileDirectory

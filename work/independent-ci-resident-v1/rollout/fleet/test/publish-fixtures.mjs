@@ -28,7 +28,7 @@ const PREREQ_PINS = [...[['node', 'zip'], ['python', 'zip'], ['git', 'zip'], ['u
   url: `https://prereq.example/${name}.bin`, ...(kind === 'zip' ? { maxEntryPathLength: 20 } : {}), ...(name === 'wsl' ? { version: '2.6.1.0' } : {}) },
   `${name}.bin`)), prereqPin({ package: 'fixture-deb', version: '1.0', url: 'https://snapshot.ubuntu.com/ubuntu/20260101T000000Z/pool/main/f/fixture-deb/fixture-deb_1.0_amd64.deb' }, 'fixture-deb_1.0_amd64.deb')];
 const pinOnly = ({ body, ...item }) => item;
-const PREREQ_MANIFEST = { contract: 'clued.independent-ci.fleet-node-prereq-manifest/1',
+const PREREQ_MANIFEST = { contract: 'whimwren.independent-ci.fleet-node-prereq-manifest/1',
   items: PREREQ_PINS.filter(p => p.name).map(pinOnly), debs: PREREQ_PINS.filter(p => p.package).map(pinOnly) };
 const PREREQ = Buffer.from(JSON.stringify(PREREQ_MANIFEST) + '\n');
 // The cache as a run that fetched them leaves it: every pin but those named in `except` (file names).
@@ -56,7 +56,7 @@ function makeBuild(version = VERSION, bootstrap = BOOTSTRAP) {
   const source = { version, release_tag: tag, archive_sha256: sha(tar), commit: COMMIT, resident_manifest_sha256: '2'.repeat(64),
     source_manifest_sha256: '3'.repeat(64), upgrader_manifest_sha256: '4'.repeat(64), bundle_sha256: '5'.repeat(64), universal_files_sha256: '6'.repeat(64),
     ...(numbered ? { built_at: '2026-11-25T00:00:00.000Z' } : {}) };
-  const release = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }, null, 1) + '\n');
+  const release = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }, null, 1) + '\n');
   return { tar, source, files: {
     [`${tag}.tar`]: tar,
     [`${tag}.release.json`]: release,
@@ -198,7 +198,7 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   const kitOf = async () => {
     if (s.kitBroken) throw Object.assign(new Error('the node was asked for a kit'), { code: 'TEST_NODE_ASKED_FOR_A_KIT' });
     const observedAt = new Date(Date.UTC(2026, 10, 19, 12, 0, s.kitReads++)).toISOString();
-    return { contract: 'clued.independent-ci.fleet-node-first-install-kit/1', template: { versionFacts: Buffer.from(JSON.stringify({ observedAt })).toString('base64') },
+    return { contract: 'whimwren.independent-ci.fleet-node-first-install-kit/1', template: { versionFacts: Buffer.from(JSON.stringify({ observedAt })).toString('base64') },
       config: { ciSourceManifestSha256: templateSource }, images: { pull: [], local: [{ id: IMAGE, asset: `role-image-${IMAGE}.tar.gz` }] } };
   };
   // the fake acceptance door (PLAN-accept-binding-20261125 section 3, the contract with part A): the anonymous read of one resource

@@ -383,7 +383,10 @@ test('976a131c：登记环运行落在 main 的新尖端、候选是其祖先时
   assert.deepEqual(phases, ['preflight']);
 });
 
-test('发布机没有已装节点时，从已封存 Release 复用精确 kit 和 Source 引用', async t => {
+// B7 rename: the second case is a template sealed before the rename, whose acceptance was published (and sealed) under the clued name;
+// the published file says which name it carries, and the template is reused the same way.
+for (const legacyName of [false, true]) test(legacyName ? 'B7 改名：改名前封存的模板（接受文件带 clued 旧名）同样复用'
+  : '发布机没有已装节点时，从已封存 Release 复用精确 kit 和 Source 引用', async t => {
   const prior = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
   await prior.prep();
   const time = fakeTime('2026-11-27T01:00:00Z');
@@ -399,6 +402,16 @@ test('发布机没有已装节点时，从已封存 Release 复用精确 kit 和
   };
   const old = await timed(prior, time, { deps: { ...prior.deps, clock: time.clock, sleep: time.sleep, fleetWorkflow } });
   assert.equal(old.status, 'FLEET_ACCEPTANCE_SEALED');
+  if (legacyName) {
+    const stateFile = path.join(prior.d, 'gh-state.json'), state = JSON.parse(await fs.readFile(stateFile, 'utf8'));
+    const asset = state.assets.find(a => a.name === `${prior.source.release_tag}.acceptance.json`);
+    const sealed = JSON.parse(Buffer.from(asset.b64, 'base64').toString('utf8'));
+    assert.equal(sealed.contract, 'whimwren.independent-ci.fleet-node-acceptance/1');
+    const legacy = Buffer.from(JSON.stringify({ ...sealed, contract: 'clued.independent-ci.fleet-node-acceptance/1' }, null, 2) + '\n');
+    Object.assign(asset, { b64: legacy.toString('base64'), size: legacy.length, sha256: sha(legacy) });
+    await fs.writeFile(stateFile, JSON.stringify(state));
+    old.acceptanceSha256 = sha(legacy);
+  }
   const { w, deps } = await publishWorld(t);
   // 上一已封存模板只从 Release（带 acceptance.json）加接受门读：G: 盘索引不在（index: null）
   const { kitOf, fleetMaterial, ...candidateDeps } = deps;
@@ -604,6 +617,13 @@ test('4d2db214：真实清单含 pwsh MSI，候选预检认这一项并照钉值
   assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE', JSON.stringify(error?.detail ?? error?.message ?? null));
   assert.deepEqual(error.detail.failures.filter(f => f.field === 'pwsh').map(f => f.asset), ['PowerShell-7.6.11-win-x64.msi']);
   assert.equal(error.detail.failures.length, manifest.items.length + manifest.debs.length, 'every file is reported at once');
+  // B7 rename: the manifest is written with whimwren; a manifest of a Release published before the rename (clued) is read the same way
+  assert.equal(manifest.contract, 'whimwren.independent-ci.fleet-node-prereq-manifest/1');
+  const legacy = await fetchCandidatePrerequisites({ ...manifest, contract: 'clued.independent-ci.fleet-node-prereq-manifest/1' }, { root, sleep: async () => {},
+    download: async () => { throw Object.assign(new Error('this case has no network'), { retry: false }); } }).then(() => null, e => e);
+  assert.equal(legacy?.code, 'PREPARE_PREREQ_UNREADABLE');
+  const other = await fetchCandidatePrerequisites({ ...manifest, contract: 'whimwren.independent-ci.fleet-node-prereq-manifest/2' }, { root }).then(() => null, e => e);
+  assert.equal(other?.code, 'PREPARE_PREREQ_MANIFEST_REFUSED');
 });
 
 test('--prereq-directory 只是可选来源：按摘要认领进缓存，不用再下载', async t => {

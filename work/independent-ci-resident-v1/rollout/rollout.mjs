@@ -20,9 +20,9 @@ import { HEX64, UUID, canonicalJson, check, sha256 } from '../src/canonical.mjs'
 import { parseStatus } from '../src/status.mjs';
 import { UPGRADE_STATUS_CONTRACT, parseUpgradeOrdinalCurrent } from '../src/upgrade-mailbox.mjs';
 
-export const ROLLOUT_PLAN_CONTRACT = 'clued.independent-ci.rollout-plan/1';
-export const OBSERVATION_CONTRACT = 'clued.independent-ci.rollout-observation/1';
-export const NEXT_CONTRACT = 'clued.independent-ci.rollout-next/1';
+export const ROLLOUT_PLAN_CONTRACT = 'whimwren.independent-ci.rollout-plan/1';
+export const OBSERVATION_CONTRACT = 'whimwren.independent-ci.rollout-observation/1';
+export const NEXT_CONTRACT = 'whimwren.independent-ci.rollout-next/1';
 export const OBSERVATION_FRESH_MS = 15 * 60_000;
 export const NODE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const MODES = ['ACTIVE', 'STANDBY', 'UNCERTAIN'];

@@ -29,9 +29,9 @@ import shutil
 import subprocess
 import sys
 
-PACKAGE_CONTRACT = 'clued.independent-ci.linux-source-v2-package/1'
-PLAN_CONTRACT = 'clued.independent-ci.linux-source-v2-install-plan/1'
-RECEIPT_CONTRACT = 'clued.independent-ci.linux-source-v2-install/1'
+PACKAGE_CONTRACT = 'whimwren.independent-ci.linux-source-v2-package/1'
+PLAN_CONTRACT = 'whimwren.independent-ci.linux-source-v2-install-plan/1'
+RECEIPT_CONTRACT = 'whimwren.independent-ci.linux-source-v2-install/1'
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
 CI = 'work/actions-hosted-migration/independent-ci-v1/'
 FIXED = {

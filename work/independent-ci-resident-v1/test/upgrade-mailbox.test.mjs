@@ -60,7 +60,7 @@ test('requests are refused for a long deadline, a missing op, extra keys or anot
   assert.throws(() => validateUpgradeRequest({ ...ok, deadline: ok.createdAt }), { code: 'UPGRADE_MAILBOX_REQUEST_TIME_REFUSED' });
   assert.throws(() => validateUpgradeRequest({ ...ok, opId: null }), { code: 'UPGRADE_MAILBOX_REQUEST_OP_REFUSED' });
   assert.throws(() => validateUpgradeRequest({ ...ok, batchId: 'x' }), { code: 'UPGRADE_MAILBOX_REQUEST_KEYS_REFUSED' });
-  assert.throws(() => validateUpgradeRequest({ ...ok, contract: 'clued.independent-ci.upgrade-mailbox-request/1' }), { code: 'UPGRADE_MAILBOX_REQUEST_IDENTITY_REFUSED' });
+  assert.throws(() => validateUpgradeRequest({ ...ok, contract: 'whimwren.independent-ci.upgrade-mailbox-request/1' }), { code: 'UPGRADE_MAILBOX_REQUEST_IDENTITY_REFUSED' });
   assert.throws(() => validateUpgradeRequest({ ...ok, kind: 'relay-stage' }), { code: 'UPGRADE_MAILBOX_REQUEST_KIND_REFUSED' });
   // The facts may be asked outside an operation, or inside one.
   validateUpgradeRequest(upgradeMailboxRequest({ kind: 'linux-version-facts', opId: OP }, clockAt(T0)));

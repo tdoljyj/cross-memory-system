@@ -11,7 +11,7 @@ const { node, bindingId, bindingGeneration, rebindReceiptId, activatedAt, cases 
 const base = read('node-identity-cases.json').nodes[node];
 const record = { config: base.installation, accepted: base.accepted, hashes: { acceptanceSha256: base.acceptancePin } };
 const tokenPinSha256 = 'a'.repeat(64);
-const good = { contract: 'clued.independent-ci.ci-connection/1', baseNodeIdentitySha256: base.identitySha256,
+const good = { contract: 'whimwren.independent-ci.ci-connection/1', baseNodeIdentitySha256: base.identitySha256,
   bindingId, bindingGeneration, rebindReceiptId, tokenPinSha256, previousSha256: null, activatedAt };
 function bytesFor(kind) {
   const changes = { previous: { previousSha256: 'f'.repeat(64) }, extra: { ignored: true }, foreign: { baseNodeIdentitySha256: 'b'.repeat(64) },

@@ -300,7 +300,7 @@ export function createStagedCheckPublisherV2({ nativeAdmission, authority, githu
       stop('native_path_observation_unconfirmed');
     const evaluationStarted = completing ? authority.monotonicMs?.() : null;
     const native = await nativeAdmission.evaluatePr(job, packet, { batchClaim });
-    if (!['clued.independent-ci.full-admission/2', 'clued.independent-ci.full-admission/3'].includes(native?.contract) || native.status !== 'ADMITTED' || native.domain !== domain) {
+    if (!['whimwren.independent-ci.full-admission/2', 'clued.independent-ci.full-admission/3'].includes(native?.contract) || native.status !== 'ADMITTED' || native.domain !== domain) {
       const failure = fullAdmissionFailureV2(native);
       if (completing && failure?.reason === 'full_admission_observation_expired') stop('staged_scan_verification_aged');
       stop('full_admission_not_proven', false, { ...(failure ? { admissionReason: failure.reason } : {}), ...(failure?.admissionDiagnostic ? { admissionDiagnostic: failure.admissionDiagnostic } : {}) });

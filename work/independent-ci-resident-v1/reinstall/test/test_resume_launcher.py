@@ -249,7 +249,7 @@ Complete-PartialUninstallRename $Root $Target ('a' * 64) ('d' * 64) 'priorDryRun
             result = subprocess.run([str(PS), '-NoProfile', '-NonInteractive', '-File', str(script), str(HERE / 'finish-uninstall.ps1'), str(root), str(target)],
                                     capture_output=True, text=True, encoding='utf-8', timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout)['continuation'], {'contract': 'clued.independent-ci.resume-uninstall-evidence/1', 'priorDryRunSha256': 'd' * 64})
+            self.assertEqual(json.loads(result.stdout)['continuation'], {'contract': 'whimwren.independent-ci.resume-uninstall-evidence/1', 'priorDryRunSha256': 'd' * 64})
         body = (HERE / 'finish-uninstall.ps1').read_text(encoding='utf-8')
         self.assertIn("if ($prior.Contains('terminal.json')) {", body)   # resume.py's own launches: the terminal, exactly as before
 

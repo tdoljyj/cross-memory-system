@@ -46,6 +46,6 @@ elseif (Test-CompanionPendingAbandoned $pending ([DateTimeOffset]::UtcNow)) {
   try { Start-CompanionTask } catch { }   # the interactive task starts only while the Owner is logged on; else at the next log-on
   $did = 'fell-back'
 }
-$line = [ordered]@{ contract = 'clued.independent-ci.companion-headless-fallback/1'; did = $did; at = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress
+$line = [ordered]@{ contract = 'whimwren.independent-ci.companion-headless-fallback/1'; did = $did; at = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress
 try { [IO.File]::WriteAllText((Join-Path $Root 'install\companion-headless-fallback.json'), $line, (New-Object Text.UTF8Encoding($false))) } catch { }
 $line

@@ -17,7 +17,7 @@ const readme = fs.readFileSync(path.join(FLEET, 'README.md'), 'utf8');
 
 test('M6: a path outside printable ASCII is refused by the package builder (bootstrap.ps1 extracts with tar.exe)', async () => {
   const listing = new Map(TREE_FILES.map(p => [p, { mode: '100644', oid: null }]));
-  const closure = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.source-closure/2', paths: [] }));
+  const closure = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.source-closure/2', paths: [] }));
   const read = async paths => new Map(paths.map(p => [p, p === CLOSURE ? closure : Buffer.alloc(0)]));
   assert.equal((await selectTree(listing, read)).length, new Set(TREE_FILES).size);
   for (const bad of [`${RESIDENT}/src/\u8bf4\u660e.md`, `${RESIDENT}/windows/caf\u00e9.ps1`]) {
@@ -29,7 +29,7 @@ test('M6: a path outside printable ASCII is refused by the package builder (boot
 // B5 (the app's move): a tree file under the cloud app (the renewal contract) is taken from the directory the commit has, the new one
 // first; a commit with neither is refused with the old path, as before.
 test('B5: selectTree takes the cloud app file from apps/whimwren-cloud or apps/clued-cloud, whichever the commit has', async () => {
-  const closure = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.source-closure/2', paths: [] }));
+  const closure = Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.source-closure/2', paths: [] }));
   const read = async paths => new Map(paths.map(p => [p, p === CLOSURE ? closure : Buffer.alloc(0)]));
   const app = TREE_FILES.filter(p => p.startsWith('apps/clued-cloud/'));
   assert.deepEqual(app, ['apps/clued-cloud/worker/ci-connection-renew.contract.json']);

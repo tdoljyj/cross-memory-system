@@ -33,7 +33,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version 2.0
 # WhimwrenIndependentCI under the Whimwren root, CluedIndependentCI under the legacy root (and nothing else).
 $ModelPrefix='C:\ProgramData\CluedIndependentCI'
 $OwnRoot=if($PSScriptRoot -match '(?i)WhimwrenIndependentCI'){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
-$out=[ordered]@{contract='clued.independent-ci.resident-acl-migration/1';status='REFUSED';apply=[bool]$Apply;steps=@();code=$null}
+$out=[ordered]@{contract='whimwren.independent-ci.resident-acl-migration/1';status='REFUSED';apply=[bool]$Apply;steps=@();code=$null}
 function Sddl([string]$p){(Get-Acl -LiteralPath $p).Sddl}
 function Sub([string]$s){$s.Replace('{RES}',$ResidentSid).Replace('{CTRL}',$ControllerSid).Replace('{OWNER}',$OwnerSid)}
 function Map([string]$p){if($script:Root -ceq $script:ModelPrefix){return $p};if(-not $p.StartsWith($script:ModelPrefix,[StringComparison]::OrdinalIgnoreCase)){throw 'ACL_MODEL_PATH_REFUSED'};return $script:Root+$p.Substring($script:ModelPrefix.Length)}

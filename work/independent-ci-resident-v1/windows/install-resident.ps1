@@ -216,7 +216,7 @@ function Test-HeartbeatDirectoryAcl([string]$path, [string]$sddl) {
   $back = Get-Acl -LiteralPath $path
   ($back.GetOwner([Security.Principal.SecurityIdentifier]).Value -ceq 'S-1-5-32-544') -and ((Get-DaclPart $back.Sddl) -ceq (Get-DaclPart $want.GetSecurityDescriptorSddlForm('Access')))
 }
-$WindowsLayout = 'clued.independent-ci.resident-layout/1'
+$WindowsLayout = 'whimwren.independent-ci.resident-layout/1'
 $ServiceSddl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)'
 
 # ---- Privilege boundary (independent review of PR-A: MAJOR-1, MINOR-2, MINOR-4, MINOR-5) ----
@@ -256,7 +256,7 @@ function Get-BrokerBinPath([string]$root, [string]$brokerConfigSha, [string]$nod
 }
 # Config /3 of the broker (install-resident.ps1 step 'broker-config').
 function Get-BrokerConfigJson([string]$helperSha, [string]$stable, [string]$nodeCanonical, [string]$nodeProfileSha, [string]$acceptanceSha) {
-  '{"contract":"clued.independent-ci.swap-broker-config/3","helper":{"name":"' + $GenericHelper + '","sha256":"' + $helperSha + '"},"originalBinary":' + ($OriginalBinary | ConvertTo-Json -Compress) + ',"stableDigest":"' + $stable + '","node":' + $nodeCanonical + ',"nodeProfileSha256":"' + $nodeProfileSha + '","acceptanceSha256":"' + $acceptanceSha + '"}'
+  '{"contract":"whimwren.independent-ci.swap-broker-config/3","helper":{"name":"' + $GenericHelper + '","sha256":"' + $helperSha + '"},"originalBinary":' + ($OriginalBinary | ConvertTo-Json -Compress) + ',"stableDigest":"' + $stable + '","node":' + $nodeCanonical + ',"nodeProfileSha256":"' + $nodeProfileSha + '","acceptanceSha256":"' + $acceptanceSha + '"}'
 }
 # The compile recipe (install-resident.ps1 step 'service-hosts'): the two service hosts and the companion job host into $binOut, the ONE
 # generic helper into $helpersOut, with the in-box compiler, full reference paths and the caller's directory never used. Returns the hashes.
@@ -336,13 +336,13 @@ function Move-LegacyCompanionGhDirs([string]$profileDir) {
 }
 # The directories the child's PATH adds to the system ones: gh's (companion.json ghExe) and Git for Windows' cmd (build-bundle.ps1 $Git).
 function Get-CompanionPathDirs([string]$ghExe) { @((Split-Path -Parent $ghExe), 'C:\Program Files\Git\cmd') }
-# config\companion-launch.json, the one input of the supervisor (contract clued.independent-ci.companion-launch/1), keys in this order.
+# config\companion-launch.json, the one input of the supervisor (contract whimwren.independent-ci.companion-launch/1), keys in this order.
 function Get-CompanionLaunchJson([string]$root, [int]$upgradeOrdinal, [string]$nodeSha, [string]$residentSha, [string]$entrySha, [string]$configSha, [string]$profileDir, [string[]]$pathDirs) {
   foreach ($h in @($nodeSha, $residentSha, $entrySha, $configSha)) { if ($h -cnotmatch '^[0-9a-f]{64}\z') { throw 'COMPANION_LAUNCH_HASH_REFUSED' } }
   if ($upgradeOrdinal -lt 1) { throw 'COMPANION_LAUNCH_UPGRADE_ORDINAL_REFUSED' }
   $gh = Get-CompanionGhDirs $profileDir
   $q = { param([string]$s) ConvertTo-Json -InputObject $s -Compress }
-  '{"contract":' + (& $q 'clued.independent-ci.companion-launch/1') + ',"upgradeOrdinal":' + $upgradeOrdinal + ',"nodeExe":' + (& $q (Join-Path $root 'runtime\node.exe')) +
+  '{"contract":' + (& $q 'whimwren.independent-ci.companion-launch/1') + ',"upgradeOrdinal":' + $upgradeOrdinal + ',"nodeExe":' + (& $q (Join-Path $root 'runtime\node.exe')) +
   ',"nodeExeSha256":"' + $nodeSha + '","entry":' + (& $q (Join-Path $root ('resident\' + $residentSha + '\src\companion-main.mjs'))) + ',"entrySha256":"' + $entrySha +
   '","configSha256":"' + $configSha + '","ghConfigDir":' + (& $q $gh.gh) + ',"homeDir":' + (& $q $gh.home) + ',"pathDirs":[' + ((@($pathDirs) | ForEach-Object { & $q $_ }) -join ',') + ']}'
 }
@@ -533,7 +533,7 @@ function Get-ControllerAccount($n) {
 function Assert-NodeProfile($n) {
   $names = @(if ($n -is [pscustomobject]) { $n.PSObject.Properties.Name })
   if ($names.Count -ne $NodeProfileKeys.Count -or @($NodeProfileKeys | Where-Object { $names -cnotcontains $_ -or $n.$_ -isnot [string] }).Count -ne 0 -or
-    $n.contract -cne 'clued.independent-ci.node-profile/1') { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
+    $n.contract -cnotin @('whimwren.independent-ci.node-profile/1', 'clued.independent-ci.node-profile/1')) { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
   $sid = '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z'
   $rid = if ($n.controllerSid -cmatch $sid) { $Matches[1] } else { $null }
   if ($n.nodeName -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z' -or
@@ -589,7 +589,7 @@ function Get-NodeIdentity($installation, $accepted, [string]$acceptanceSha256) {
   foreach ($k in @('ciPrincipalBindingId', 'ciTokenPinSha256', 'appPublicKeySha256Base64', 'ciPrincipalQualificationRef')) {
     if ((& $get $accepted $k) -cne (& $get $installation $k)) { throw 'NODE_IDENTITY_RECORDS_DISAGREE' }
   }
-  $id = [ordered]@{ contract = 'clued.independent-ci.node-identity/1'; nodeName = $node.nodeName; appKeyId = [long]$keyId
+  $id = [ordered]@{ contract = 'whimwren.independent-ci.node-identity/1'; nodeName = $node.nodeName; appKeyId = [long]$keyId
     appPublicKeySha256Base64 = $installation.appPublicKeySha256Base64; ciTokenPinSha256 = $installation.ciTokenPinSha256
     ciPrincipalBindingId = $installation.ciPrincipalBindingId; ciPrincipalRoleRef = $installation.ciPrincipalRoleRef }
   foreach ($k in $NodeIdentityRefs) { $id[$k] = $accepted.$k }
@@ -988,7 +988,7 @@ function Get-AclPlan([string]$res) {
 
 # ---- M5-b (ADR 0023): the companion's own account ----
 $CompanionAccountFile = 'install\companion-account.json'
-$CompanionAccountContract = 'clued.independent-ci.companion-account/1'
+$CompanionAccountContract = 'whimwren.independent-ci.companion-account/1'
 # The formal spool's folders (under $CiRoot, made by the one-shot install, outside $Root) the companion relays through.
 $CompanionSpoolFolders = @('formal-spool\incoming', 'formal-spool\outgoing')
 # Pure: the DACL of one spool folder with the companion's account in the operator's place. Source v2 lets only the node profile's
@@ -1311,7 +1311,7 @@ function Copy-CarryForward($sources, [string]$stateRoot) {
     }
     $out += ,([ordered]@{ name = $s.name; dir = [string]$index; files = @($listed); heads = @($s.heads) })
   }
-  [ordered]@{ contract = 'clued.independent-ci.resident-backfill-manifest/1'; sources = @($out) }
+  [ordered]@{ contract = 'whimwren.independent-ci.resident-backfill-manifest/1'; sources = @($out) }
 }
 
 $pkgBytes = [IO.File]::ReadAllBytes((Join-Path $PackageRoot 'package-manifest.json'))  # read ONCE
@@ -1396,7 +1396,7 @@ function Get-UpgraderPlan($pkg) {
     apply = (& $find ('upgrader\' + $m + '\windows\upgrade-apply.ps1')) }
   $cfg = (New-Object Text.UTF8Encoding($false, $true)).GetString((Read-PackageRecordFile $config)) | ConvertFrom-Json
   $cfgNode = Get-JsonField $cfg 'node'
-  if ((Get-JsonField $cfg 'contract') -cne 'clued.independent-ci.resident-upgrader-config/1' -or (Get-JsonField $cfg 'root') -cne $Root -or (Get-JsonField $cfg 'ownerSid') -cne $OwnerSid -or
+  if ((Get-JsonField $cfg 'contract') -cne 'whimwren.independent-ci.resident-upgrader-config/1' -or (Get-JsonField $cfg 'root') -cne $Root -or (Get-JsonField $cfg 'ownerSid') -cne $OwnerSid -or
     (Get-JsonField $cfg 'nodeProfileSha256') -cne $NodeProfileSha256 -or (Get-JsonField $cfg 'tokenFile') -cne $UpgradeTokenTarget -or ($cfgNode -is [string] -and $cfgNode -cne $Node.nodeName)) { throw 'PACKAGE_UPGRADER_CONFIG_REFUSED' }
   [ordered]@{ service = $UpgraderName; account = 'LocalSystem'; start = 'delayed-auto'; requiredPrivileges = $UpgraderPrivileges; sddl = $ServiceSddl
     failure = 'restart after 60 s, then after 300 s, reset daily, also on non-crash failure'
@@ -1408,7 +1408,7 @@ function Get-UpgraderPlan($pkg) {
 }
 # Package /4 (A1): the layout, the state compatibility, the acceptance (= the policy's), the Linux manifest.
 function Assert-Package4($pkg) {
-  if ($pkg.contract -cne 'clued.independent-ci.resident-package/4') { throw 'RESIDENT_PACKAGE_4_REQUIRED' }
+  if ($pkg.contract -cne 'whimwren.independent-ci.resident-package/4') { throw 'RESIDENT_PACKAGE_4_REQUIRED' }
   if ((Get-JsonField $pkg 'windowsLayout') -cne $WindowsLayout) { throw 'PACKAGE_WINDOWS_LAYOUT_REFUSED' }
   $sc = Get-JsonField $pkg 'stateCompat'; $schema = Get-JsonField $sc 'schema'; $readable = @(Get-JsonField $sc 'readableBySchemas')   # @(): a one-element array comes back unrolled
   if (-not (($schema -is [int]) -or ($schema -is [long])) -or $schema -lt 1 -or $readable.Count -lt 1 -or @($readable | Where-Object { -not (($_ -is [int]) -or ($_ -is [long])) -or $_ -lt 1 }).Count -ne 0) { throw 'PACKAGE_STATE_COMPAT_REFUSED' }
@@ -1447,7 +1447,7 @@ function Build-Plan {
   Assert-Package4 $pkg
   $installedPackage = Read-InstalledPackageIdentity $InstalledPackageB64 $pkg
   $p = [ordered]@{
-    contract = 'clued.independent-ci.resident-install-plan/9'   # /7 (DESIGN.md section 33): parentAcl; /8 (018da927): package /4, upgrader, upgrade ordinal 1; /9 (task b886f783): upgradeOrdinal keys
+    contract = 'whimwren.independent-ci.resident-install-plan/9'   # /7 (DESIGN.md section 33): parentAcl; /8 (018da927): package /4, upgrader, upgrade ordinal 1; /9 (task b886f783): upgradeOrdinal keys
     root = $Root; rootExists = (Test-Path -LiteralPath $Root)
     # PR-A review MAJOR 3: never install over a resident with an open batch (also one that waits for hosted
     # signals); like uninstall-resident.ps1, the Owner re-arms or lets it finish first.
@@ -1485,7 +1485,7 @@ function Build-Plan {
     # rearm-resident.ps1 -CompanionHeadless, the reinstall launcher's last step. The Owner may read the task, not run it.
     companionTask = [ordered]@{ path = ('\' + (NodeName 'Whimwren' $Brand) + '\'); name = (NodeName 'WhimwrenCIResidentCompanion' $Brand); principal = $OwnerSid; runLevel = 'LeastPrivilege'; trigger = 'AtLogOn'; logonType = 'InteractiveToken'
       sddl = (Get-CompanionTaskSddl $OwnerSid); action = (Get-SupervisorAction $Root); passwordLogon = 'rearm-resident.ps1 -CompanionHeadless (the launcher''s last step)' }
-    companionLaunch = [ordered]@{ file = 'config\companion-launch.json'; contract = 'clued.independent-ci.companion-launch/1'; upgradeOrdinal = 1
+    companionLaunch = [ordered]@{ file = 'config\companion-launch.json'; contract = 'whimwren.independent-ci.companion-launch/1'; upgradeOrdinal = 1
       arguments = (Get-CompanionLaunchArguments $Root $pkg.residentManifestSha256 (& $find 'config\companion.json'))
       ghConfig = (Get-CompanionGhDirs $Node.ownerProfileDirectory) }
     notifierTask = [ordered]@{ path = ('\' + (NodeName 'Whimwren' $Brand) + '\'); name = (NodeName 'WhimwrenCIResidentNotifier' $Brand); principal = $OwnerSid; logonType = 'InteractiveToken'; trigger = 'AtLogOn'; action = (Get-NotifierAction $Root $pkg.residentManifestSha256) }
@@ -1578,7 +1578,7 @@ $carry = Get-CarryForwardPlan $CarryParent
 
 # Receipt /7 (018da927 /6, key renamed in /7) = /5 and: upgradeOrdinal, package, layout, state compatibility, the three command lines, the Linux upgradeOrdinal, the
 # upgrader, who wrote it, what it inherits from (null: a fresh install) and the upgrade that wrote it (null: this install).
-$receipt = [ordered]@{ contract = 'clued.independent-ci.resident-install-receipt/7'; upgradeOrdinal = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; windowsLayout = $plan.windowsLayout; stateCompat = $plan.stateCompat
+$receipt = [ordered]@{ contract = 'whimwren.independent-ci.resident-install-receipt/7'; upgradeOrdinal = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; windowsLayout = $plan.windowsLayout; stateCompat = $plan.stateCompat
   residentBinaryPath = $null; brokerBinaryPath = $null; companionTaskAction = $null
   linux = [ordered]@{ upgradeOrdinal = 1; manifestSha256 = $plan.upgradeOrdinal.linux.manifestSha256; ciSourceManifestSha256 = $plan.ciSourceManifestSha256; qualificationsSha256 = $null }
   upgrader = $null; writtenBy = 'install-resident.ps1'; inheritedFrom = $null; upgrade = $null
@@ -1903,7 +1903,7 @@ $ordinalDir = Join-Path $Root 'upgrade-ordinals\o1'
 $ordinalRecord = [ordered]@{ upgradeOrdinal = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; residentBinPath = $receipt.residentBinaryPath; brokerBinPath = $receipt.brokerBinaryPath
   companionTaskArguments = $receipt.companionTaskAction.arguments; filesSha256 = (Get-UpgradeOrdinalFilesSha256 $Root) }
 Write-New (Join-Path $ordinalDir 'ordinal.json') ((New-Object Text.UTF8Encoding($false)).GetBytes(($ordinalRecord | ConvertTo-Json -Compress)))
-$current = [ordered]@{ contract = 'clued.independent-ci.resident-upgrade-ordinal/1'; upgradeOrdinal = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; residentManifestSha256 = $plan.residentManifestSha256
+$current = [ordered]@{ contract = 'whimwren.independent-ci.resident-upgrade-ordinal/1'; upgradeOrdinal = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; residentManifestSha256 = $plan.residentManifestSha256
   ciSourceManifestSha256 = $plan.ciSourceManifestSha256; policySha256 = $plan.policySha256; installReceiptSha256 = $receiptSha256; stateCompat = $plan.stateCompat
   linux = $plan.upgradeOrdinal.linux; opId = $null; at = [DateTimeOffset]::UtcNow.ToString('o') }
 Write-New (Join-Path $Root 'upgrade\current.json') ((New-Object Text.UTF8Encoding($false)).GetBytes(($current | ConvertTo-Json -Depth 5 -Compress)))

@@ -35,7 +35,7 @@ const fatal = (code, detail) => { throw Object.assign(new Error(code), { code, d
 const gunzip = promisify(unzip);
 
 export const TRANSPORT = Object.freeze({
-  contract: 'clued.independent-ci.fleet-tar-transport/1',
+  contract: 'whimwren.independent-ci.fleet-tar-transport/1',
   archiveMax: 512 * 1024 * 1024,
   metaMax: 4096,
   deltaMax: 8_000_000,

@@ -490,6 +490,31 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     }
     assert.deepEqual(JSON.parse(await builderState()), { old: [], refreshed: true });
 
+    // --- 20261225234000 revokes two builders that were never used: each only while it stays unused and the current one refreshes. ---
+    const unusedSql = await fs.readFile(path.join(root, 'supabase/migrations/20261225234000_whimwren_revoke_unused_projection_builders_v1.sql'), 'utf8');
+    const unusedIds = [...new Set([...unusedSql.matchAll(/'([0-9a-f-]{36})'/g)].map((m) => m[1]))];
+    assert.equal(unusedIds.length, 3);
+    const unusedBuilders = [];
+    for (let n = 0; n < 2; n += 1) {
+      unusedBuilders.push((await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'system','builder',$2,array['context:read'],array['*']) returning id`, [userId, hex()])).rows[0].id);
+      await admin.query(`insert into whimwren_private.projection_builder_grants(binding_id,user_id,target_scope,projection_key,granted_by)
+        values($1,$2,'global','global.__aggregate__','test')`, [unusedBuilders[n], userId]);
+    }
+    const unusedRun = () => admin.query([...unusedBuilders, newBuilder].reduce((sql, id, n) => sql.replaceAll(unusedIds[n], id), unusedSql));
+    await admin.query(`update whimwren_private.projection_refresh_attempts set outcome='RETRYABLE_FAILURE' where builder_binding_id=$1`, [newBuilder]);
+    await unusedRun();
+    for (const id of unusedBuilders) assert.deepEqual(await builderRow(id), builderKept, 'left alone while the current builder has not finished a refresh');
+    await admin.query(`update whimwren_private.projection_refresh_attempts set outcome='SUCCEEDED' where builder_binding_id=$1`, [newBuilder]);
+    await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type)
+      values($1,$2,'global','projection_rebuild','projection')`, [userId, unusedBuilders[1]]);
+    for (let run = 0; run < 2; run += 1) {
+      await unusedRun();
+      assert.deepEqual(await builderRow(unusedBuilders[0]), { gone: true, active: false, receipts: 1 });
+      assert.deepEqual(await builderRow(unusedBuilders[1]), builderKept, 'left alone once it has been used');
+      assert.deepEqual(await builderRow(newBuilder), builderKept);
+    }
+
     // --- The table keeps OAuth authorizations tied to their request. ---
     await assert.rejects(() => admin.query(`insert into whimwren_private.authorizations_v12
       (binding_id,request_id,owner_id,client_id,client_name,resource,expires_at)

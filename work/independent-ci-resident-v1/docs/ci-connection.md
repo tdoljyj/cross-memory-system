@@ -10,7 +10,7 @@
 
 | 字段 | 约束 |
 |---|---|
-| `contract` | 固定为 `clued.independent-ci.ci-connection/1` |
+| `contract` | 固定为 `whimwren.independent-ci.ci-connection/1` |
 | `baseNodeIdentitySha256` | 按已安装并经核验的两份记录重算的节点身份摘要 |
 | `bindingId` | 服务端换绑结果中的小写 UUID |
 | `bindingGeneration` | 服务端连接轮换号，JS 可精确表示的正整数 |

@@ -119,7 +119,7 @@ foreach ($local in @($localTar, $localKit, $localPrereq)) {
     if (name === 'rehearse.py') {
       const verify = path.join(installed.root, 'resident', current.residentManifestSha256, 'windows', 'verify-resident.ps1');
       const report = path.join(workDir, 'rehearsal', 'fixture.json');
-      fsSync.writeFileSync(report, JSON.stringify({ contract: 'clued.independent-ci.reinstall-rehearsal/1',
+      fsSync.writeFileSync(report, JSON.stringify({ contract: 'whimwren.independent-ci.reinstall-rehearsal/1',
         status: 'REHEARSAL_PASS', findings: [], commit: acceptance.commit, node: installed.profile.nodeName,
         configSha256: sha(fsSync.readFileSync(args[0])),
         packageManifestSha256: sha(fsSync.readFileSync(path.join(args[args.indexOf('--package') + 1], 'package-manifest.json'))),

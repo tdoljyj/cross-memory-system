@@ -58,7 +58,7 @@ export async function acquireInstanceLock(stateRoot, { pid = process.pid, alive,
     await renameToNew(dir, kept);
     if (earlierBoot) {
       await writeNew(path.join(kept, 'earlier-boot.json'), {
-        contract: 'clued.independent-ci.lock-earlier-boot/1', recordedUptimeMs: recorded, recordedFrom: fromLiveness >= fromHolder ? 'liveness' : 'holder',
+        contract: 'whimwren.independent-ci.lock-earlier-boot/1', recordedUptimeMs: recorded, recordedFrom: fromLiveness >= fromHolder ? 'liveness' : 'holder',
         uptimeMs: now, marginMs: EARLIER_BOOT_MARGIN_MS, at: isoNow(clock),
       });
     }
