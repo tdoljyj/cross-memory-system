@@ -40,7 +40,6 @@ import { CLOUD_APP_DIRS, cloudAppDir, cloudPathMirror } from './cloud-app.mjs';
 import { renamesSince } from './test-clock-scan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const RENAME_FORWARDER_MARK = 'Whimwren 改名 B4（PR-2）：旧路径转发';
 export const DEFAULT_ROOT = path.resolve(HERE, '../..');
 export const TABLE_PATH = 'scripts/ci/ci-uncovered-tests.json';
 // A table of this schema only shrinks against the base: the change that brought the rule listed the gaps of its day.
@@ -1317,16 +1316,7 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
     for (const file of matches) exempt.set(file, entry);
     kinds[entry.kind] = (kinds[entry.kind] ?? 0) + 1;
   }
-  // B4 改名过渡：旧路径转发（合入前的可信入口还按旧名跑它）只转给同目录的新文件，新文件有套件跑就算跑到。
-  // 套件命令里不写转发，所以合入后 main 的入口不再找它们，删转发只要一次合入。
-  const forwardedTo = (file) => {
-    const text = read(file);
-    if (text === null || text.length > 2048 || !text.includes(RENAME_FORWARDER_MARK)) return null;
-    const target = [...text.matchAll(/['"](?:\.\/)?([A-Za-z0-9_.-]+\.(?:py|mjs))['"]/g)]
-      .map((match) => path.posix.join(path.posix.dirname(file), match[1])).find((other) => other !== file && runs.has(other));
-    return target ?? null;
-  };
-  const uncovered = tests.filter((file) => !runs.has(file) && !exempt.has(file) && !forwardedTo(file));
+  const uncovered = tests.filter((file) => !runs.has(file) && !exempt.has(file));
   for (const file of uncovered) {
     const dir = path.posix.dirname(file);
     const siblings = [...new Set(tests.filter((other) => path.posix.dirname(other) === dir && bySuite.has(other)).flatMap((other) => bySuite.get(other)))];

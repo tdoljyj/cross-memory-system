@@ -48,7 +48,7 @@ From `apps/whimwren-cloud` (Node 22.22 or newer, see `engines` in [package.json]
 ```sh
 python3 -m unittest tests.test_whimwren_components tests.test_whimwren_version_check -v
 python3 -m unittest tests.test_clued_capture_guard tests.test_clued_work_claim_guard -v
-python3 -m unittest scripts/ci/test_clued_release_tags.py -v
+python3 -m unittest scripts/ci/test_whimwren_release_tags.py -v
 python3 scripts/ci/check_design_refs.py
 python3 scripts/ci/check_active_doc_links.py
 ```
