@@ -30,7 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import * as live from './currentness-live-build.mjs';
-import { PUBLIC_ORIGIN } from '../../kooyumi-connect/verify-production.mjs';
+import { PUBLIC_ORIGIN } from '../../whimwren-connect/verify-production.mjs';
 import { newSecretName } from './secret-migration/secret-names.mjs';
 import { readWranglerConfig } from './projection-postflight.mjs';
 import { predecessorOf, holdsAnything, describeHoldings, readPredecessor, restorePredecessor }
@@ -53,7 +53,7 @@ const CONNECT_SERVICES = Object.freeze(['whimwren-connect', predecessorOf('whimw
  * reaches readWranglerConfig or gitSameFiles (tests/production-release-gate.test.mjs).
  */
 export const WRANGLER_CONFIGS = Object.freeze(['apps/clued-cloud/wrangler.pdf-extractor.jsonc',
-  'apps/clued-cloud/wrangler.production.jsonc', 'apps/kooyumi-connect/wrangler.production.jsonc']);
+  'apps/clued-cloud/wrangler.production.jsonc', 'apps/whimwren-connect/wrangler.production.jsonc']);
 /** Step names of whimwren-cloud-production-release.yml's release and rollback jobs; release-halt.mjs re-exports them. */
 export const FIRST_DEPLOY_STEP = 'Deploy Clued PDF extractor Worker';
 export const HANDOFF_STEP = 'Hand the Worker rollback to the rollback job';

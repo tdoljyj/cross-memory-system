@@ -8,8 +8,8 @@ export function buildRelease(source, commit) {
   const revision = /\bREV='([^']+)'/.exec(source)?.[1];
   if (!revision) throw new Error('connect_revision_missing');
   // No bundler or dependency code: the deployed module is this exact source plus its commit marker.
-  const artifact = `const KOOYUMI_RELEASE_COMMIT=${JSON.stringify(commit)};\n${source}`;
-  return { artifact, manifest: { contract: 'kooyumi.connect-release-build/1', source_commit: commit,
+  const artifact = `const WHIMWREN_RELEASE_COMMIT=${JSON.stringify(commit)};\n${source}`;
+  return { artifact, manifest: { contract: 'whimwren.connect-release-build/1', source_commit: commit,
     revision, source_sha256: sha256(source), artifact_sha256: sha256(artifact) } };
 }
 
