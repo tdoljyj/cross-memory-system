@@ -17,9 +17,19 @@ function configuredOrigin(value) {
   } catch { return null; }
 }
 
+// 489152fa B8-I step 1: the web aliases' compatibility pages and the storage fallback go to the
+// canonical issuer slot's origin (whimwren.com) once that slot is configured, no longer to the
+// primary slot's origin (clued.pixelgrav.com, whose domain is retired). Without it configured
+// the previous target (WHIMWREN_OAUTH_ORIGIN) is kept. Issuer selection itself is unchanged.
+const CANONICAL_SLOT = ISSUER_SLOTS.find(slot => slot.canonical);
+
+function canonicalWebOrigin(env) {
+  return (CANONICAL_SLOT && configuredOrigin(env[CANONICAL_SLOT.origin])) || configuredOrigin(env.WHIMWREN_OAUTH_ORIGIN);
+}
+
 function storageOrigin(env) {
   const value = env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI;
-  if (value === undefined || value === "") return configuredOrigin(env.WHIMWREN_OAUTH_ORIGIN);
+  if (value === undefined || value === "") return canonicalWebOrigin(env);
   if (typeof value !== "string") return null;
   try {
     const callback = new URL(value);
@@ -61,9 +71,12 @@ export function routeStorageOrigin(request, env) {
 /** Add a Native web origin without creating another OAuth issuer or MCP resource. */
 export async function routeWebOrigin(request, env, nativeHandler) {
   const url = new URL(request.url);
-  const canonical = configuredOrigin(env.WHIMWREN_OAUTH_ORIGIN);
+  // The selected issuer (env is already scoped by selectOAuthOrigin): its own origin is never an alias.
+  const issuer = configuredOrigin(env.WHIMWREN_OAUTH_ORIGIN);
   const origins = (env.WHIMWREN_WEB_ORIGINS ?? "").split(",").map(value => configuredOrigin(value.trim())).filter(Boolean);
-  if (!canonical || url.origin === canonical || !origins.includes(url.origin)) return null;
+  if (!issuer || url.origin === issuer || !origins.includes(url.origin)) return null;
+  const canonical = canonicalWebOrigin(env);
+  if (url.origin === canonical) return null;
 
   let path;
   try { path = decodeURIComponent(url.pathname).replace(/\/{2,}/g, "/").toLowerCase().replace(/\/$/, "") || "/"; }

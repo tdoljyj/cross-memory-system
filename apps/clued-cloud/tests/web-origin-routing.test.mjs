@@ -9,47 +9,42 @@ const legacy = "https://clued.pixelgrav.com";
 const web = "https://kooyumi.pixelgrav.com";
 const env = { WHIMWREN_OAUTH_ORIGIN: legacy, WHIMWREN_WEB_ORIGINS: web };
 
-test("the primary domain serves Native requests while existing issuers and callback sessions stay on their registered origins", async () => {
+test("an alias serves Native requests while callback sessions stay on their registered origin", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
-  const primary = "https://kooyomi.com";
-  const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy,
-    WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
-  for (const host of ["clued.pixelgrav.com", "kooyumi.pixelgrav.com", "kooyomi.com"]) {
-    assert.ok(config.routes.some(route => route.pattern === host && route.custom_domain === true));
-  }
-  assert.equal(production.WHIMWREN_ALT_OAUTH_ORIGIN, web);
-  assert.equal(selectOAuthOrigin(new Request(primary + "/"), production), production);
-  for (const origin of [web, primary]) {
-    for (const path of ["/", "/contexts", "/v1/records"]) {
-      const request = new Request(origin + path, { method: "POST", body: "same-origin-body",
-        headers: { authorization: "Bearer same-origin-session" } });
-      const response = await routeWebOrigin(request, production, async received => {
-        assert.equal(received, request);
-        assert.equal(received.headers.get("authorization"), "Bearer same-origin-session");
-        assert.equal(await received.text(), "same-origin-body");
-        return new Response("native");
-      });
-      assert.equal(await response.text(), "native");
-    }
+  // 489152fa B8-I step 1: dev.whimwren.com is the remaining alias without an issuer of its own
+  // (kooyomi.com played this part until its domain was retired).
+  const alias = "https://dev.whimwren.com";
+  const production = { ...config.vars, WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
+  assert.equal(selectOAuthOrigin(new Request(alias + "/"), production), production);
+  for (const path of ["/", "/contexts", "/v1/records"]) {
+    const request = new Request(alias + path, { method: "POST", body: "same-origin-body",
+      headers: { authorization: "Bearer same-origin-session" } });
+    const response = await routeWebOrigin(request, production, async received => {
+      assert.equal(received, request);
+      assert.equal(received.headers.get("authorization"), "Bearer same-origin-session");
+      assert.equal(await received.text(), "same-origin-body");
+      return new Response("native");
+    });
+    assert.equal(await response.text(), "native");
   }
   const unexpected = async () => { throw Error("protocol request must not reach Native handler"); };
   for (const path of ["/mcp", "/oauth/token", "/oauth/register"]) {
-    const response = await routeWebOrigin(new Request(primary + path, { method: "POST", body: "secret" }), production, unexpected);
+    const response = await routeWebOrigin(new Request(alias + path, { method: "POST", body: "secret" }), production, unexpected);
     assert.equal(response.status, 404);
     assert.equal(response.headers.get("location"), null);
   }
-  const metadata = await routeWebOrigin(new Request(primary + "/.well-known/oauth-authorization-server"), production, unexpected);
+  const metadata = await routeWebOrigin(new Request(alias + "/.well-known/oauth-authorization-server"), production, unexpected);
   assert.equal(metadata.status, 302);
-  assert.equal(metadata.headers.get("location"), legacy + "/.well-known/oauth-authorization-server");
+  assert.equal(metadata.headers.get("location"), "https://whimwren.com/.well-known/oauth-authorization-server");
   for (const method of ["GET", "HEAD"]) {
-    const storage = routeStorageOrigin(new Request(primary + "/storage/admin?source=primary", { method }), production);
+    const storage = routeStorageOrigin(new Request(alias + "/storage/admin?source=alias", { method }), production);
     assert.equal(storage.status, 302);
-    assert.equal(storage.headers.get("location"), web + "/storage/admin?source=primary");
+    assert.equal(storage.headers.get("location"), web + "/storage/admin?source=alias");
   }
-  const storageMutation = routeStorageOrigin(new Request(primary + "/storage/admin", { method: "POST", body: "private" }), production);
+  const storageMutation = routeStorageOrigin(new Request(alias + "/storage/admin", { method: "POST", body: "private" }), production);
   assert.equal(storageMutation.status, 404);
   assert.equal(storageMutation.headers.get("location"), null);
-  const authenticatedNavigation = routeStorageOrigin(new Request(primary + "/storage/admin", { headers: { authorization: "Bearer private" } }), production);
+  const authenticatedNavigation = routeStorageOrigin(new Request(alias + "/storage/admin", { headers: { authorization: "Bearer private" } }), production);
   assert.equal(authenticatedNavigation.status, 404);
   assert.equal(authenticatedNavigation.headers.get("location"), null);
 });
@@ -105,46 +100,81 @@ test("missing or malformed web origin configuration never enables an alias", asy
   assert.equal(await routeWebOrigin(new Request(web), { ...env, WHIMWREN_OAUTH_ORIGIN: "invalid" }, async () => { throw Error("missing canonical issuer admitted"); }), null);
 });
 
-test("beamingface.com and dev.beamingface.com are Native web aliases without their own issuer or storage callback", async () => {
+// 489152fa B8-I step 1: clued.pixelgrav.com and kooyomi.com are no longer routed, and kooyomi.com,
+// beamingface.com and dev.beamingface.com are no longer web aliases. kooyumi.pixelgrav.com keeps its
+// route, its own issuer slot and its alias entry; the issuer variables themselves are unchanged.
+test("the retired domains are neither routed nor admitted while kooyumi.pixelgrav.com keeps its own issuer", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
-  // WHIMWREN_OAUTH_ORIGIN and WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI are not in wrangler.production.jsonc
-  // (production values come from elsewhere), so the test injects them.
-  const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy,
-    WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
-  const unexpected = async () => { throw Error("request must not reach Native handler"); };
-  for (const host of ["beamingface.com", "dev.beamingface.com"]) {
-    const origin = "https://" + host;
-    assert.ok(production.WHIMWREN_WEB_ORIGINS.split(",").includes(origin));
-    assert.equal(selectOAuthOrigin(new Request(origin + "/"), production), production);
-    const home = new Request(origin + "/", { headers: { authorization: "Bearer same-origin-session" } });
-    const native = await routeWebOrigin(home, production, async received => { assert.equal(received, home); return new Response("native"); });
-    assert.equal(await native.text(), "native");
-    for (const path of ["/oauth/consent", "/.well-known/oauth-authorization-server"]) {
-      const response = await routeWebOrigin(new Request(origin + path + "?x=1"), production, unexpected);
-      assert.equal(response.status, 302);
-      assert.equal(response.headers.get("location"), legacy + path + "?x=1");
-    }
-    for (const path of ["/mcp", "/oauth/token", "/oauth/register"]) {
-      const response = await routeWebOrigin(new Request(origin + path, { method: "POST", body: "secret" }), production, unexpected);
-      assert.equal(response.status, 404);
-      assert.equal(response.headers.get("location"), null);
-    }
-    const storage = routeStorageOrigin(new Request(origin + "/storage/admin?source=alias"), production);
-    assert.equal(storage.status, 302);
-    assert.equal(storage.headers.get("location"), web + "/storage/admin?source=alias");
+  const production = { ...config.vars, WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback",
+    WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: "fixture-issuer-token", OAUTH_KV: storage(),
+    WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN: "fixture-alt-issuer-token", WHIMWREN_ALT_OAUTH_KV: storage(),
+    WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN: "fixture-com-issuer-token", WHIMWREN_COM_OAUTH_KV: storage() };
+  for (const host of ["clued.pixelgrav.com", "kooyomi.com", "beamingface.com", "dev.beamingface.com"]) {
+    assert.ok(!config.routes.some(route => route.pattern === host), host);
   }
+  assert.ok(config.routes.some(route => route.pattern === "kooyumi.pixelgrav.com" && route.custom_domain === true));
+  // No credential moves: every issuer slot keeps its origin; only the routes and the aliases changed.
+  assert.equal(config.vars.WHIMWREN_OAUTH_ORIGIN, legacy);
+  assert.equal(config.vars.WHIMWREN_ALT_OAUTH_ORIGIN, web);
+  assert.equal(config.vars.WHIMWREN_COM_OAUTH_ORIGIN, "https://whimwren.com");
+  const unexpected = async () => { throw Error("a retired alias must not reach the Native handler"); };
+  for (const origin of ["https://kooyomi.com", "https://beamingface.com", "https://dev.beamingface.com"]) {
+    assert.ok(!production.WHIMWREN_WEB_ORIGINS.split(",").includes(origin), origin);
+    assert.equal(selectOAuthOrigin(new Request(origin + "/"), production), production);
+    for (const path of ["/", "/oauth/consent", "/.well-known/oauth-authorization-server", "/mcp"]) {
+      assert.equal(await routeWebOrigin(new Request(origin + path), production, unexpected), null, origin + path);
+    }
+    assert.equal(routeStorageOrigin(new Request(origin + "/storage/admin"), production), null, origin);
+  }
+  // kooyumi.pixelgrav.com: its own issuer slot is selected and it is served natively, exactly as before.
+  const alt = selectOAuthOrigin(new Request(web + "/mcp"), production);
+  assert.equal(alt.WHIMWREN_OAUTH_ORIGIN, web);
+  assert.equal(alt.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN, production.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN);
+  assert.equal(alt.OAUTH_KV, production.WHIMWREN_ALT_OAUTH_KV);
+  for (const path of ["/", "/mcp", "/oauth/consent", "/.well-known/oauth-authorization-server", "/confirm/abc", "/v1/ci/scan-start"]) {
+    assert.equal(await routeWebOrigin(new Request(web + path), alt, unexpected), null, path);
+  }
+  assert.equal(routeStorageOrigin(new Request(web + "/storage/admin"), production), null);
 });
 
-test("look-alike hosts of the beamingface.com aliases are not admitted", async () => {
+// 489152fa B8-I step 1: the aliases' compatibility pages and the unset-callback storage fallback go to the
+// canonical (whimwren.com) slot once it is configured; without it the previous target is kept.
+test("compatibility redirects and the storage fallback follow the canonical slot, not the retired primary origin", async () => {
+  const com = "https://whimwren.com", dev = "https://dev.whimwren.com";
+  const withCom = { WHIMWREN_OAUTH_ORIGIN: legacy, WHIMWREN_COM_OAUTH_ORIGIN: com, WHIMWREN_WEB_ORIGINS: dev };
+  const unexpected = async () => { throw Error("compatibility page reached the Native handler"); };
+  for (const path of ["/oauth/consent", "/bindings", "/.well-known/oauth-authorization-server"]) {
+    const response = await routeWebOrigin(new Request(dev + path + "?x=1"), withCom, unexpected);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), com + path + "?x=1");
+  }
+  const fallback = routeStorageOrigin(new Request(dev + "/storage/admin"), withCom);
+  assert.equal(fallback.status, 302);
+  assert.equal(fallback.headers.get("location"), com + "/storage/admin");
+  assert.equal(routeStorageOrigin(new Request(com + "/storage/admin"), withCom), null);
+  // A missing or malformed canonical origin is ignored: the previous target is kept.
+  for (const value of [undefined, "", com + "/", "http://whimwren.com", "invalid"]) {
+    const env = { ...withCom, WHIMWREN_COM_OAUTH_ORIGIN: value };
+    const response = await routeWebOrigin(new Request(dev + "/oauth/consent"), env, unexpected);
+    assert.equal(response.headers.get("location"), legacy + "/oauth/consent");
+    assert.equal(routeStorageOrigin(new Request(dev + "/storage/admin"), env).headers.get("location"), legacy + "/storage/admin");
+  }
+  // An explicit callback still wins over the fallback.
+  const explicit = routeStorageOrigin(new Request(dev + "/storage/admin"),
+    { ...withCom, WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" });
+  assert.equal(explicit.headers.get("location"), web + "/storage/admin");
+});
+
+test("look-alike hosts of whimwren.com and of the retired beamingface.com aliases are not admitted", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
-  const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy };
-  assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
-    "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com"]);
+  const production = { ...config.vars };
+  // 489152fa B8-I step 1: kooyomi.com, beamingface.com and dev.beamingface.com left the alias list.
+  assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://dev.whimwren.com", "https://kooyumi.pixelgrav.com"]);
   // ffef528b B6 PR-6b: whimwren.com left the web alias list because it is now the COM issuer.
-  // The beamingface.com routes wait until the deploy token can manage that zone; the origins stay admitted.
-  assert.deepEqual(config.routes.map(route => route.pattern).sort(), ["clued.pixelgrav.com", "dev.whimwren.com", "kooyomi.com", "kooyumi.pixelgrav.com", "whimwren.com"]);
+  assert.deepEqual(config.routes.map(route => route.pattern).sort(), ["dev.whimwren.com", "kooyumi.pixelgrav.com", "whimwren.com"]);
   assert.ok(!config.routes.some(route => route.pattern === "www.beamingface.com"));
-  for (const origin of ["https://www.beamingface.com", "https://beamingface.com.evil.test", "https://evilbeamingface.com",
+  for (const origin of ["https://beamingface.com", "https://dev.beamingface.com", "https://kooyomi.com",
+    "https://www.beamingface.com", "https://beamingface.com.evil.test", "https://evilbeamingface.com",
     "https://prod.beamingface.com", "http://beamingface.com", "http://dev.beamingface.com", "https://beamingface.com:8443",
     "https://dev-beamingface.com", "https://beamingface.com.evil.com", "https://beamingface.com.",
     "https://x.dev.beamingface.com"]) {
@@ -182,12 +212,12 @@ test("the committed whimwren.com issuer slot takes whimwren.com out of the web a
   assert.equal(await routeWebOrigin(new Request(com + "/"), scoped, unexpected), null);
   assert.equal(await routeWebOrigin(new Request(com + "/mcp"), scoped, unexpected), null);
   assert.equal(await routeWebOrigin(new Request(com + "/.well-known/oauth-authorization-server"), scoped, unexpected), null);
-  // dev.whimwren.com stays a web alias of the main issuer.
+  // dev.whimwren.com stays a web alias; 489152fa B8-I step 1: its compatibility pages go to whimwren.com.
   const devNative = await routeWebOrigin(new Request(dev + "/"), production, async () => new Response("native"));
   assert.equal(await devNative.text(), "native");
   const devConsent = await routeWebOrigin(new Request(dev + "/oauth/consent?x=1"), production, unexpected);
   assert.equal(devConsent.status, 302);
-  assert.equal(devConsent.headers.get("location"), legacy + "/oauth/consent?x=1");
+  assert.equal(devConsent.headers.get("location"), com + "/oauth/consent?x=1");
   // whimwren.com's storage pages are admitted and kept on the registered callback origin.
   for (const page of ["/storage", "/storage/admin", "/storage/connections", "/storage/onboard", "/storage/google/callback"]) {
     const response = routeStorageOrigin(new Request(legacy + page + "?source=existing"), production);
@@ -205,8 +235,8 @@ test("dev.whimwren.com enters the existing whimwren-cloud Worker as a web alias 
   // B5a (PR-B): the Worker is whimwren-cloud and its vars carry the WHIMWREN_ names.
   assert.equal(config.name, "whimwren-cloud");
   assert.ok(config.name.startsWith("whimwren-"));
-  // Exactly the three legacy custom domains remain plus the two new domain entries.
-  const legacyRoutes = ["clued.pixelgrav.com", "kooyomi.com", "kooyumi.pixelgrav.com"];
+  // 489152fa B8-I step 1: only kooyumi.pixelgrav.com of the legacy custom domains remains, plus the two new ones.
+  const legacyRoutes = ["kooyumi.pixelgrav.com"];
   const newRoutes = ["dev.whimwren.com", "whimwren.com"];
   assert.deepEqual(config.routes.map(route => route.pattern).sort(), [...legacyRoutes, ...newRoutes].sort());
   for (const host of [...legacyRoutes, ...newRoutes]) {
@@ -214,10 +244,9 @@ test("dev.whimwren.com enters the existing whimwren-cloud Worker as a web alias 
   }
   const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy,
     WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
-  // ffef528b B6 PR-6b: whimwren.com is no longer a web alias; it is the COM issuer, so
-  // only the five remaining origins stay in the alias list. dev.whimwren.com stays one.
-  assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
-    "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com"]);
+  // ffef528b B6 PR-6b: whimwren.com is no longer a web alias; it is the COM issuer.
+  // 489152fa B8-I step 1: kooyomi.com and the two beamingface origins left too. dev.whimwren.com stays one.
+  assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://dev.whimwren.com", "https://kooyumi.pixelgrav.com"]);
   assert.equal(production.WHIMWREN_COM_OAUTH_ORIGIN, "https://whimwren.com");
   assert.equal(production.WHIMWREN_ALT_OAUTH_ORIGIN, web);
   // Task 99015598: the main issuer address is now one of the config vars (it was a console plain-text var).
@@ -239,11 +268,12 @@ test("dev.whimwren.com enters the existing whimwren-cloud Worker as a web alias 
     const home = new Request(origin + "/", { headers: { authorization: "Bearer same-origin-session" } });
     const native = await routeWebOrigin(home, production, async received => { assert.equal(received, home); return new Response("native"); });
     assert.equal(await native.text(), "native");
-    // Consent, bootstrap and discovery keep their registered origin.
+    // Consent, bootstrap and discovery go to the canonical whimwren.com origin (489152fa B8-I step 1:
+    // no longer to the retired clued.pixelgrav.com).
     for (const path of ["/bindings", "/oauth/consent", "/v1/continuity/bootstrap", "/whimwren-agent.md", "/.well-known/whimwren-continuity", "/.well-known/oauth-authorization-server"]) {
       const response = await routeWebOrigin(new Request(origin + path + "?x=1"), production, unexpected);
       assert.equal(response.status, 302);
-      assert.equal(response.headers.get("location"), legacy + path + "?x=1");
+      assert.equal(response.headers.get("location"), "https://whimwren.com" + path + "?x=1");
     }
     // MCP and OAuth protocol endpoints never answer on the alias.
     for (const path of ["/mcp", "/mcp/", "/oauth/token", "/oauth/register", "/oauth/decision"]) {
