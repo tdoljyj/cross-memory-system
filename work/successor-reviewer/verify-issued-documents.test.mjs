@@ -15,7 +15,12 @@ import crypto from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {fileURLToPath} from 'node:url';
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+// B8-A3 过渡：本文件本身随 work/** 从 work/successor-reviewer/ 挪到 archive/work/successor-reviewer/
+// （逐段挪，逐文件判断）。仓库根在旧位置是上两级，在 archive/ 下是上三级；按根标记 AGENTS.md 判断，两种位置都认。
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = [path.resolve(here, '..', '..'), path.resolve(here, '..', '..', '..')]
+  .find((candidate) => fs.existsSync(path.join(candidate, 'AGENTS.md')) && fs.existsSync(path.join(candidate, 'config', 'whimwren-rename-map.json')))
+  ?? path.resolve(here, '..', '..');
 const CTRL = 'scripts/phase2-qualification/control-context-verifier-root6-window10-successor';
 const OUT = 'artifacts/clued-validation/phase2-entry-preparation-20260908/root6-capacity';
 const V17 = 'artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/root6-runtime-v17';

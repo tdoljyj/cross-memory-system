@@ -14,6 +14,23 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+# B8-A3 transition: development/contracts/**/evidence/** moves to archive/development/contracts/**/evidence/**.
+# The reviewed_gitleaks helper keeps its historical, pinned path constants; the tests below
+# only need whichever of the two on-disk locations exists, new one first.
+CONTEXT_AUTHORIZATION_EVIDENCE = 'development/contracts/context-authorization/evidence'
+
+
+def evidence_dir():
+    for prefix in ('archive/', ''):
+        if (ROOT / (prefix + CONTEXT_AUTHORIZATION_EVIDENCE)).is_dir():
+            return prefix + CONTEXT_AUTHORIZATION_EVIDENCE
+    return CONTEXT_AUTHORIZATION_EVIDENCE
+
+
+def evidence_path(name):
+    return ROOT / evidence_dir() / name
+
+
 spec = importlib.util.spec_from_file_location('reviewed_gitleaks', ROOT / 'scripts/ci/reviewed_gitleaks.py')
 reviewed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(reviewed)
@@ -41,7 +58,7 @@ class ReviewedArtifactDigestTests(unittest.TestCase):
             reviewed.parse_records(text)
 
     def test_different_report_path_is_not_admitted(self):
-        text = self.config.replace(reviewed.REVIEW_DOCUMENT_PATH, 'development/contracts/context-authorization/evidence/other.json')
+        text = self.config.replace(reviewed.REVIEW_DOCUMENT_PATH, evidence_dir() + '/other.json')
         with self.assertRaisesRegex(ValueError, 'Non-exact finding location'):
             reviewed.parse_records(text)
 
@@ -514,7 +531,7 @@ class SchedulingExactFixtureTests(unittest.TestCase):
             reviewed.verify_scheduling_fixture(ROOT, fingerprint, ''.join(lines))
 
     def test_candidate_evidence_contains_metadata_only_and_no_acceptance(self):
-        path = ROOT / 'development/contracts/context-authorization/evidence/pr920-gitleaks-fixtures-20261023.json'
+        path = evidence_path('pr920-gitleaks-fixtures-20261023.json')
         text = path.read_text(encoding='utf-8')
         document = json.loads(text)
         self.assertEqual(document['status'], 'CANDIDATE_NOT_ACCEPTED')
@@ -619,7 +636,7 @@ class RoleProbeExactTokenTests(unittest.TestCase):
         self.assertEqual(reviewed.ROLE_PROBE_BLOB, pin)
 
     def test_candidate_evidence_contains_metadata_only_and_no_acceptance(self):
-        path = ROOT / 'development/contracts/context-authorization/evidence/pr937-gitleaks-role-probe-20261029.json'
+        path = evidence_path('pr937-gitleaks-role-probe-20261029.json')
         text = path.read_text(encoding='utf-8')
         document = json.loads(text)
         self.assertEqual(document['schema'], 'clued.reviewed-gitleaks-exact-fixtures-candidate/1')

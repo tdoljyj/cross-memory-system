@@ -2,6 +2,7 @@ import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_I
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -27,7 +28,8 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('Native Owner validates a Project Task with a registered Global intent through real currentness',
   { timeout: 300000 }, async t => {
-  const root = path.resolve(repo, 'work/host-harness/ngcs');
+  // B8-A3 transition: work/host-harness may move to archive/work/host-harness; use whichever exists.
+  const root = [path.resolve(repo, 'archive/work/host-harness/ngcs'), path.resolve(repo, 'work/host-harness/ngcs')].find(existsSync) ?? path.resolve(repo, 'work/host-harness/ngcs');
   await fs.mkdir(root, { recursive: true });
   assert.equal((await fs.realpath(root)).toLowerCase(), root.toLowerCase());
   const dir = await fs.mkdtemp(path.join(root, 'p-'));

@@ -2,6 +2,7 @@ import { stopCluster, startCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAG
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -28,7 +29,8 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 const planResource = 'repo:tdoljyj/cross-memory-system/8a975c42ddba3ee7a80fe54a4223b7f590014b67/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json';
 for (const scene of ['boundaries','consume-race']) test(`Native Binding successor (${scene}): isolated real Native token/writer/revoke/receipt`,
   { timeout: 300000 }, async t => {
-  const root = path.resolve(repo,'work/host-harness/ngbs');
+  // B8-A3 transition: work/host-harness may move to archive/work/host-harness; use whichever exists.
+  const root = [path.resolve(repo,'archive/work/host-harness/ngbs'), path.resolve(repo,'work/host-harness/ngbs')].find(existsSync) ?? path.resolve(repo,'work/host-harness/ngbs');
   await fs.mkdir(root, { recursive: true });
   assert.equal((await fs.realpath(root)).toLowerCase(), root.toLowerCase());
   const dir = await fs.mkdtemp(path.join(root, 'p-'));

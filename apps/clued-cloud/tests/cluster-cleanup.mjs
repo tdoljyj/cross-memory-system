@@ -13,6 +13,7 @@
 // Windows pg_ctl stop, see pg-cluster-fixture.mjs), and its exit is confirmed by
 // the exact pid server.process names (the library's own child; on Windows the
 // postmaster's pid, read once at start), never by re-reading postmaster.pid.
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -70,14 +71,18 @@ function options(overrides = {}) {
 // The checkout's fixed test root: the database tests that must not use the
 // temp directory keep their clusters under work/host-harness/ (and point TEMP
 // into their own cluster directory while they run).
-export const HOST_HARNESS_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../work/host-harness');
+// B8-A3 transition: that tree may move to archive/work/host-harness/, so both
+// locations are accepted, the archived one first when it exists.
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const HOST_HARNESS_ROOTS = ['archive/work/host-harness', 'work/host-harness'].map((rel) => path.resolve(REPO_ROOT, rel));
+export const HOST_HARNESS_ROOT = HOST_HARNESS_ROOTS.find((root) => existsSync(root)) ?? HOST_HARNESS_ROOTS[1];
 
 // A cleanup is only ever pointed at something strictly inside the temp
 // directory or the checkout's work/host-harness/.
 async function checkedDirectory(directory, o) {
   if (typeof directory !== 'string' || !path.isAbsolute(directory)) return null;
   const target = path.resolve(directory);
-  const roots = new Set([o.tmpdir ?? os.tmpdir(), o.harnessRoot ?? HOST_HARNESS_ROOT].map((root) => path.resolve(root)));
+  const roots = new Set([o.tmpdir ?? os.tmpdir(), ...(o.harnessRoot ? [o.harnessRoot] : HOST_HARNESS_ROOTS)].map((root) => path.resolve(root)));
   for (const root of [...roots]) {
     try { roots.add(path.resolve(await o.realpath(root))); } catch { /* keep the unresolved root */ }
   }
