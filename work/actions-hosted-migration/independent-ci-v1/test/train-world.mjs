@@ -892,7 +892,7 @@ async function nodeBeat(w) {
   return result;
 }
 
-// The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
+// The hosted entry: its transport over the Clued RPC (one action of whimwren_work_verify_v1), then one tick.
 async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
   layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {}, status = null, runUrl = null, bringUp = null,
   clock: tickClock = clock, reader = null } = {}) {

@@ -206,11 +206,13 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
           const input = JSON.parse(body);
           events.push('renew:' + (input.new_token_hash === null ? 'probe' : 'replace') + ':' + status + ':' + reply.status);
           if (status === 202) pendings.push(reply);
-        } else if (url.pathname === '/fixture.supabase.co/rest/v1/rpc/clued_ci_connection_self_v1') {
+        } else if (/^\/fixture\.supabase\.co\/rest\/v1\/rpc\/(?:clued|whimwren)_ci_connection_self_v1$/.test(url.pathname)) {
+          // the node calls the new name (whimwren_ci_connection_self_v1, B7); an older node the old-name shim. Each reaches the function it names.
           assert.equal(req.headers.apikey, publishable);
           const p = JSON.parse(body);
+          const self = url.pathname.split('/').pop();
           try {
-            reply = (await anon.query('select public.clued_ci_connection_self_v1($1,$2) v', [p.p_token_hash, JSON.stringify(p.p_input)])).rows[0].v;
+            reply = (await anon.query(`select public.${self}($1,$2) v`, [p.p_token_hash, JSON.stringify(p.p_input)])).rows[0].v;
           } catch (e) {
             // PostgREST's error document; 42501 for the anon role is 401.
             status = e.code === '42501' ? 401 : 400;

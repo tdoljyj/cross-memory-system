@@ -45,7 +45,7 @@ const sorted = rows => [...rows].sort((a, b) => `${a.code} ${a.field}`.localeCom
 
 test('Invoke-FleetMaintenance: 跨授权回复仍报同一顶层码，三项不符一次列全', { skip }, () => {
   const answer = pwsh([
-    prelude({ clued_work_verify_v1: CROSS_GRANT }),
+    prelude({ whimwren_work_verify_v1: CROSS_GRANT }),
     `$ctx = @{ action = 'Install'; grantId = ${quote(GRANT)}; operationId = ${quote(OPERATION)}; ownerUac = $true; installed = @{ done = $true }`,
     `  nodeConnection = @{ nodeId = ${quote(NODE)}; bindingId = ${quote(BINDING)}; generation = 1; scope = 's' } }`,
     "$fixed = [DateTimeOffset]'2026-12-10T12:00:00Z'",
@@ -59,7 +59,7 @@ test('Invoke-FleetMaintenance: 跨授权回复仍报同一顶层码，三项不�
 
 test('Read-FleetDebugDrain → Get-StageFailure → 调试证据投影：codes 与 refusals 带出每一项', { skip }, () => {
   const answer = pwsh([
-    prelude({ clued_work_verify_v1: CROSS_GRANT }),
+    prelude({ whimwren_work_verify_v1: CROSS_GRANT }),
     `$ctx = @{ debugGrantId = ${quote(GRANT)}; drainProgress = @{}; nodeConnection = @{ nodeId = ${quote(NODE)}; generation = 1; scope = 's' } }`,
     "$f = $null; try { [void](Read-FleetDebugDrain $ctx) } catch { $f = Get-StageFailure 'cleanup' $_.Exception }",
     '$d = ConvertTo-FleetDebugDiagnostic $f',
@@ -81,8 +81,8 @@ test('Read-FleetDebugDrain → Get-StageFailure → 调试证据投影：codes �
 test('Read-FleetLiveProbe：节点与代次都不符时两项都在异常 Data 上', { skip }, () => {
   const answer = pwsh([
     prelude({
-      clued_ci_connection_self_v1: { status: 'ok', contract: 'clued.ci.connection-self/1', binding_id: BINDING, node: { node_id: NODE, binding_generation: 1 } },
-      clued_work_verify_v1: { status: 'ok', node_id: OTHER_NODE, binding_generation: 9, fleet_target: null },
+      whimwren_ci_connection_self_v1: { status: 'ok', contract: 'clued.ci.connection-self/1', binding_id: BINDING, node: { node_id: NODE, binding_generation: 1 } },
+      whimwren_work_verify_v1: { status: 'ok', node_id: OTHER_NODE, binding_generation: 9, fleet_target: null },
     }),
     "$code = $null; $rows = $null",
     "try { [void](Read-FleetLiveProbe @{ scope = 's' }) } catch { $code = $_.Exception.Message; $rows = $_.Exception.Data['FleetRefusalChecks'] }",

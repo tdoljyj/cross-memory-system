@@ -246,6 +246,17 @@ test('安装读取与凭据分别重试，诊断存储初始化待决时仍可�
   assert.equal(storeOpens, 1);
 });
 
+// B7: a heartbeat token with the new whimwren_hbt_ prefix is read and sent like a clued_hbt_ one.
+test('whimwren_hbt_ 前缀的心跳令牌照常读取并发送', async t => {
+  const f = await productionHeartbeat(t, {});
+  const NEW_TOKEN = 'whimwren_hbt_' + TOKEN.slice('clued_hbt_'.length);
+  f.setToken(NEW_TOKEN);
+  f.start();
+  await f.time.advance(2 * MIN);
+  assert.ok(f.confirmations.length >= 1);
+  assert.equal(f.confirmations.at(-1).tokenHash, createHash('sha256').update(NEW_TOKEN).digest('hex'));
+});
+
 test('迟到的无效凭据立即停止缓存复用，停止时取消在途传输', async t => {
   let release, block = false;
   const f = await productionHeartbeat(t, {
@@ -808,8 +819,8 @@ test('the reply is read tolerantly; the wire call posts the CI command door with
   const send = supabaseHeartbeatTransport({ supabaseUrl: 'https://abc123.supabase.co', publishableKey: 'sb_publishable_x1', fetchImpl });
   const payload = heartbeatPayload({ nodeName: 'node-b', scope: 'global', status: status(), serviceRunning: true, now: NOW });
   assert.equal((await send({ payload }, { token: TOKEN })).ok, true);
-  assert.equal(HEARTBEAT_RPC, 'clued_work_verify_v1');
-  assert.equal(calls[0].url, 'https://abc123.supabase.co/rest/v1/rpc/clued_work_verify_v1');
+  assert.equal(HEARTBEAT_RPC, 'whimwren_work_verify_v1');
+  assert.equal(calls[0].url, 'https://abc123.supabase.co/rest/v1/rpc/whimwren_work_verify_v1');
   const body = JSON.parse(calls[0].init.body);
   assert.deepEqual(body, { p_token_hash: createHash('sha256').update(TOKEN).digest('hex'), p_input: payload });
   assert.equal(body.p_input.action, 'ci_node_heartbeat');

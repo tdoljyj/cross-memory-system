@@ -151,6 +151,30 @@ test('fleet node contract: the package clients against the migrations', async t 
     }
   });
 
+  // B7 (task 3d4589fe): the node clients now call the new names (whimwren_work_verify_v1, whimwren_work_merge_slot_holders_v1,
+  // whimwren_fleet_accept_notice_v1). The package still spells the three old names: the pinned history
+  // scripts/ci/clued-control-workflow-sources.json, the merge train inventory (merge-train-v2-contract.mjs) and the release
+  // probe text (release-migrations.mjs), so the coverage gate requires this file to call them. The old-name shims stand
+  // (20261217000000): the same read sent to the old and the new name answers the same.
+  await t.test('node read old-name shims (clued_work_verify_v1, holders, accept notice still answer)', async () => {
+    const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key, CLUED_CONTEXT_READ_TOKEN: f.node.token };
+    const calls = [
+      ['clued_work_verify_v1', 'whimwren_work_verify_v1',
+        { action: 'execution_current', repository: f.repository, head_sha: hex('c', 40), target_branch: 'main' }],
+      ['clued_work_merge_slot_holders_v1', 'whimwren_work_merge_slot_holders_v1', { scope: f.scope, repository: f.repository }],
+    ];
+    for (const [oldName, newName, input] of calls) {
+      const current = await cluedRpc(f.seams.fetch, env, null, newName, input);
+      const shim = await cluedRpc(f.seams.fetch, env, null, oldName, input);
+      assert.equal(shim.status, current.status, `${oldName}: ${JSON.stringify(shim.body)}`);
+      assert.deepEqual(shim.body, current.body);
+    }
+    const resource = acceptResourceOf({ repository: f.repository, version: 'g99', archiveSha256: hex('a', 64), requestSha256: hex('f', 64) });
+    const readNotice = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch, rpc: ACCEPT_NOTICE_RPC });
+    const readOldNotice = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch, rpc: 'clued_fleet_accept_notice_v1' });
+    assert.deepEqual(await readOldNotice(resource), await readNotice(resource));
+  });
+
   await t.test('merge slot holders (merge-slot-native holders)', async () => {
     const native = createMergeSlotNative({ config, fetchImpl: f.seams.fetch, nativeToken: f.node.token });
     assert.deepEqual(await native.holders(), { onDuty: true, holders: [] });

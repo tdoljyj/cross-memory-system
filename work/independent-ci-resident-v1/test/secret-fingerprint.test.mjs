@@ -90,6 +90,16 @@ test('heartbeat-token: only clued_hbt_ tokens, under their own domain; a CI toke
   assert.deepEqual([refused.code, refused.stdout, refused.stderr], [2, '', 'SECRET_FINGERPRINT_REFUSED\n']);
 });
 
+// B7: heartbeat tokens may also carry the new whimwren_hbt_ prefix; the same domain, and a CI token is still never one.
+test('heartbeat-token: whimwren_hbt_ tokens are accepted under the same domain', async () => {
+  const { HEARTBEAT_TOKEN_DOMAIN, fingerprintHeartbeatToken } = await import('../tools/secret-fingerprint.mjs');
+  const hbt = 'whimwren_hbt_' + 'HeartbeatFixtureValue0123456789abcdefghijkl';
+  assert.equal(fingerprintHeartbeatToken(hbt + '\n'), createHash('sha256').update(HEARTBEAT_TOKEN_DOMAIN + hbt).digest('hex'));
+  assert.throws(() => fingerprintCiToken(hbt), { code: 'SECRET_FINGERPRINT_REFUSED' });
+  assert.throws(() => fingerprintHeartbeatToken('whimwren_bnd_' + 'HeartbeatFixtureValue0123456789abcdefghijkl'), { code: 'SECRET_FINGERPRINT_REFUSED' });
+  assert.throws(() => fingerprintHeartbeatToken('whimwren_hbt_' + 'short'), { code: 'SECRET_FINGERPRINT_REFUSED' });
+});
+
 test('the private RPC pipe returns the authentication digest of the trimmed installed carrier', async () => {
   const out = await run('ci-rpc', '  ' + token + '\r\n');
   assert.deepEqual([out.code, out.stderr], [0, '']);

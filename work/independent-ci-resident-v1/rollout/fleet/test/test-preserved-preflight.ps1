@@ -223,7 +223,7 @@ function Get-Acl([string]$LiteralPath, $ErrorAction) {
 # this fixture checks the preserved connection only and its CI root holds no resident rule.
 function Get-FleetResidentRootAceRules {}
 function Invoke-FleetNodeRpc($Connection, $Rpc, $InputData) {
-  Require ($Rpc -ceq 'clued_ci_connection_self_v1') 'FIXTURE_LIVE_RPC_FORBIDDEN'
+  Require ($Rpc -ceq 'whimwren_ci_connection_self_v1') 'FIXTURE_LIVE_RPC_FORBIDDEN'
   @{status='ok'; contract='clued.ci.connection-self/1'; binding_id=$binding; node=@{node_id=$nodeId; binding_generation=3}}
 }
 $context = New-FleetContext $protected.acceptance $ArchiveSha256 $operator 'Install'

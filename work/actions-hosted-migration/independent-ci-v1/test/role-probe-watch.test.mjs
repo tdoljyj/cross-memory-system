@@ -69,7 +69,7 @@ test('the entry: a watch asks the same one holders read and answers the watched 
   assert.equal((await probeRole(base)).reason, 'ROLE_PROBE_HELD');
   assert.equal((await probeRole({ ...base, watchPr: 'x' })).reason, 'ROLE_PROBE_HELD', 'an invalid watch is no watch');
   assert.equal(sent.length, 3);
-  assert.ok(sent.every(s => s.url.endsWith('/rpc/clued_work_merge_slot_holders_v1') && !Object.hasOwn(s.input, 'pr_ref')), 'the PR is never sent to Native');
+  assert.ok(sent.every(s => s.url.endsWith('/rpc/whimwren_work_merge_slot_holders_v1') && !Object.hasOwn(s.input, 'pr_ref')), 'the PR is never sent to Native');
 });
 
 test('network cut: a watch whose holders read never answers is uncertain, never the watched head', async () => {

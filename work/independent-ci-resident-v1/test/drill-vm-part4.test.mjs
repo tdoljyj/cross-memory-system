@@ -111,7 +111,7 @@ test('the guest-side fake credentials match the package fingerprint formulas and
   const pem = fs.readFileSync(path.join(out, 'app-key.pem'), 'utf8');
   // the CI token is the drill binding handed in (never made up: drill-server-stand-in.test.mjs); the upgrade token is made here
   assert.equal(ci, BINDING_TOKEN);
-  assert.match(up, /^clued_bnd_[A-Za-z0-9_-]{43}$/);
+  assert.match(up, /^whimwren_bnd_[A-Za-z0-9_-]{43}$/);
   assert.notEqual(ci, up);
   assert.equal(pub.ciTokenPinSha256, fingerprintCiToken(ci));
   assert.equal(pub.upgradeTokenFingerprint, fingerprintCiToken(up));

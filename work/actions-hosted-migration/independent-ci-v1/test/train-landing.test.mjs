@@ -508,11 +508,11 @@ function legacyTrainFixture(w) {
   const actions = [];
   const projections = [];
   return { record, actions, projections, project: train => projections.push(train.trainV2 ?? null), async baseFetch(url, opts) {
-    if (url.endsWith('/clued_work_verify_v1')) {
+    if (url.endsWith('/whimwren_work_verify_v1')) {
       actions.push(JSON.parse(opts.body).p_input.action);
       return Response.json({ code: '22023', message: 'work_claim_id_invalid' }, { status: 400 });
     }
-    assert.ok(url.endsWith('/clued_work_merge_slot_holders_v1'), url);
+    assert.ok(url.endsWith('/whimwren_work_merge_slot_holders_v1'), url);
     return Response.json({ status: 'ok', holders: [], reason: 'admission_binding_required' });
   } };
 }

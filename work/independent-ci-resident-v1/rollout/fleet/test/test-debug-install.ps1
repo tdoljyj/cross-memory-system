@@ -47,7 +47,7 @@ if ($SharedReturn) {
     & $maintenance $Phase $Context -Now { $wire.clock } -Wait { $wire.clock = $wire.clock.AddMinutes(15) }
   }
   function Invoke-FleetNodeRpc($connection, $rpc, $data) {
-    Assert-Test ($rpc -ceq 'clued_work_verify_v1' -and $data.node_id -ceq $fixtureNode -and $data.binding_generation -eq 1) 'WRONG_RPC_SUBJECT'
+    Assert-Test ($rpc -ceq 'whimwren_work_verify_v1' -and $data.node_id -ceq $fixtureNode -and $data.binding_generation -eq 1) 'WRONG_RPC_SUBJECT'
     $wire.trace.Add($data.command)
     if ($data.command -cne 'status') {
       $cursor = Read-FleetProgress $journal $context
@@ -686,13 +686,13 @@ if ($CompanionResume -or $StaleResume) {
         function Invoke-FleetNodeRpc($connection, $rpc, $data) {
           $view = $script:live
           Assert-Test ($connection.nodeId -ceq $nodeId -and $connection.scope -ceq 'global') 'LIVE_READ_CONNECTION'
-          if ($rpc -ceq 'clued_ci_connection_self_v1') {
+          if ($rpc -ceq 'whimwren_ci_connection_self_v1') {
             Assert-Test ($data.scope -ceq 'global' -and $data.Count -eq 1) 'LIVE_SELF_INPUT'
             return $replyJson.DeserializeObject($replyJson.Serialize(@{status='ok'; contract='clued.ci.connection-self/1'
               binding_id=$view.bindingId; connection_expires_at=$view.expiresAt
               node=@{node_id=$view.nodeId; binding_generation=$view.bindingGeneration; state='active'}}))
           }
-          Assert-Test ($rpc -ceq 'clued_work_verify_v1' -and $data.action -ceq 'fleet_maintenance' -and $data.command -ceq 'status' -and
+          Assert-Test ($rpc -ceq 'whimwren_work_verify_v1' -and $data.action -ceq 'fleet_maintenance' -and $data.command -ceq 'status' -and
             $data.scope -ceq 'global' -and $data.node_id -ceq $view.nodeId -and $data.binding_generation -eq $view.bindingGeneration) 'LIVE_READ_NOT_STATUS'
           $reply = @{status='ok'; node_id=$data.node_id; binding_generation=$data.binding_generation; grant_id=$nextGrant
             has_other_healthy=$view.fleetTarget.has_other_healthy; install_ready=$false; state=$view.maintenance.state
@@ -1022,7 +1022,7 @@ if ($CompanionResume -or $StaleResume) {
           state='delisted';operation_id=$newOp;receipt_id=$newDrain;install_ready=$false}
         $installEffects = [Collections.Generic.List[string]]::new()
         function Invoke-FleetNodeRpc($connection, $rpc, $data) {
-          Assert-Test ($connection.bindingId -ceq $binding -and $rpc -ceq 'clued_work_verify_v1' -and
+          Assert-Test ($connection.bindingId -ceq $binding -and $rpc -ceq 'whimwren_work_verify_v1' -and
             $data.action -ceq 'fleet_maintenance' -and $data.command -ceq 'status' -and
             $data.scope -ceq 'global' -and $data.node_id -ceq $nodeId -and $data.binding_generation -eq 1) 'INSTALL_DRAIN_READ_WROTE_OR_CHANGED_SUBJECT'
           $installEffects.Add($data.command)

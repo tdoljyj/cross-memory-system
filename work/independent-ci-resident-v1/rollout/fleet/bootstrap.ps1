@@ -2654,7 +2654,7 @@ function Read-FleetStaleReinstallCompletion([string]$path, $context, $record) {
       -not (Test-FleetInstalledReceipt $receipt.receiptSha256)) { throw 'FLEET_REINSTALL_RESULT_REFUSED' }
   $node = $context.nodeConnection
   $read = @{action='fleet_maintenance';command='status';scope=$node.scope;node_id=$node.nodeId;binding_generation=$node.generation}
-  $status = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $read
+  $status = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $read
   Assert-FleetMaintenanceStatus $status $read $context.grantId
   if ($status.state -cne 'returned' -or $status.install_ready -or $status.operation_id -cne $receipt.maintenanceOperationId -or
       $status.receipt_id -cne $receipt.returnReceiptId) { throw 'FLEET_REINSTALL_RESULT_REFUSED' }

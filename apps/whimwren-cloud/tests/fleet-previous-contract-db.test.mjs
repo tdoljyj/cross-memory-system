@@ -98,17 +98,19 @@ test('the contract file holds the shape the replay holds it to (assertContractSh
 });
 
 test('the coverage gate names every package RPC the contract did not call, all at once', async () => {
-  // the package names the published old RPC names (answered by the old-name shims), so the surface is spelled with them
+  // the surface is the names a migration spells as `function public.<name>(`: the old clued_* names only (the expand migration
+  // 20261217000000 renames them in the catalog). The node clients call the new names (B7, task 3d4589fe); the old names that
+  // pinned or inventory files still spell stay in the surface and the contract calls them through the old-name shims.
   const { assertExercised, FLEET_PREVIOUS_CONTRACT_UNEXERCISED, packageRpcSurface } = await import('./fleet-node-contract-fixture.mjs');
   const surface = await packageRpcSurface(root);
-  for (const name of ['clued_ci_connection_self_v1', 'clued_work_verify_v1', 'clued_fleet_accept_status_v1', 'clued_owner_grant_door_consume_v1',
+  for (const name of ['clued_work_verify_v1', 'clued_fleet_accept_notice_v1', 'clued_owner_grant_door_consume_v1',
     'clued_work_merge_slot_holders_v1']) assert.ok(surface.includes(name), name);
   assert.ok(!surface.includes('clued_ci_connection_renew_v1'), 'a schema readback the publisher writes as public.<name> is not a node call');
   const all = new Map(surface.map(name => [name, 1]));
   assert.doesNotThrow(() => assertExercised(surface, all));
   const partial = new Map(all);
   partial.delete('clued_work_merge_slot_holders_v1');
-  partial.set('clued_fleet_accept_status_v1', 0);
+  partial.set('clued_fleet_accept_notice_v1', 0);
   assert.throws(() => assertExercised(surface, partial),
-    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} clued_fleet_accept_status_v1 clued_work_merge_slot_holders_v1` });
+    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} clued_fleet_accept_notice_v1 clued_work_merge_slot_holders_v1` });
 });

@@ -25,7 +25,7 @@ import { STATE_V2 } from '../src/resident-v2/layout.mjs';
 const REFS = ['sourceAcceptanceRef', 'hostQualificationRef', 'ownerAuthorizationRef', 'publisherQualificationRef', 'ciPrincipalQualificationRef'];
 const stop = code => { throw Object.assign(new Error(code), { code }); };
 
-// Pure verification of the clued_work_verify_v1 reply for the batch claim generation.
+// Pure verification of the whimwren_work_verify_v1 reply for the batch claim generation.
 export function protectedFactsFromVerify({ job, batchClaim, body, status, config, accepted, bindingId, sentMono, nowMono }) {
   const claim = body?.claim;
   const failed = [];
@@ -94,7 +94,7 @@ export function protectedAuthority({ config, accepted, bindingId, github, fetchI
     const cap = state ? (state.written === true ? state.postWriteDeadline : state.deadline) : Infinity;
     if (state) state.observationCalls++;
     const packet = await github.readChangedPaths(subject);
-    const url = `${config.supabaseUrl.replace(/\/$/, '')}/rest/v1/rpc/clued_work_verify_v1`;
+    const url = `${config.supabaseUrl.replace(/\/$/, '')}/rest/v1/rpc/whimwren_work_verify_v1`;
     const request = JSON.stringify({ p_token_hash: digest(nativeToken), p_input: { scope: config.scope, claim_id: claimGen.claimId, changed_paths: packet.paths } });
     const deadline = Math.min((state ? windowStarted : monotonic()) + OBSERVE_BUDGET_MS, cap);
     let lastTransient = false;

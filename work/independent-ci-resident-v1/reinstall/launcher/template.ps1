@@ -337,7 +337,7 @@ function Confirm-CiReinstallServer([string]$ciRoot, $installation, $snapshot) {
     if ((Get-CiAdmissionTokenPin $raw) -cne $snapshot.record.tokenPinSha256) { throw 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' }
     # The RPC hash is credential material. Keep it inside this request and replace transport errors with fixed codes.
     $request = @{
-      Uri = $installation.supabaseUrl + '/rest/v1/rpc/clued_ci_connection_self_v1'
+      Uri = $installation.supabaseUrl + '/rest/v1/rpc/whimwren_ci_connection_self_v1'
       Method = 'Post'; ContentType = 'application/json'; MaximumRedirection = 0; TimeoutSec = 15; UseBasicParsing = $true
       Headers = @{ apikey = $installation.publishableKey }
       Body = (@{ p_token_hash = (Get-CiAdmissionTokenPin $raw -ConnectionProof); p_input = @{ scope = $installation.scope } } | ConvertTo-Json -Compress)
@@ -2146,7 +2146,7 @@ function Step-WindowsPreflightBeforeLinux {
 # (-UpgradeTokenFile / -HeartbeatTokenFile) and fingerprints them itself; Test-TokenPlan requires those to be the pinned ones too. A
 # token's bytes exist here only in memory and in that directory: never in a report, a log, the plan or the output.
 function Get-FleetTokenFingerprint([byte[]]$bytes, [string]$kind) {
-  $spec = switch ($kind) { 'ci-token' { , @("clued.independent-ci.ci-binding-pin/1`0", '^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}\z') } 'heartbeat-token' { , @("clued.independent-ci.heartbeat-token-pin/1`0", '^clued_hbt_[A-Za-z0-9_-]{43}\z') } default { $null } }
+  $spec = switch ($kind) { 'ci-token' { , @("clued.independent-ci.ci-binding-pin/1`0", '^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}\z') } 'heartbeat-token' { , @("clued.independent-ci.heartbeat-token-pin/1`0", '^(?:clued|whimwren)_hbt_[A-Za-z0-9_-]{43}\z') } default { $null } }
   if ($null -eq $spec -or $null -eq $bytes -or $bytes.Length -lt 1 -or $bytes.Length -gt 4096) { return $null }
   $token = try { $Strict8.GetString($bytes).Trim() } catch { return $null }
   if ($token -cnotmatch $spec[1]) { return $null }

@@ -134,7 +134,7 @@ export async function controllerPrincipal(record, { tokenFile = path.join(INSTAL
 // The merge-slot holders RPC (holders and the role probe) is a read as well.
 export const NATIVE_READ_ACTIONS = Object.freeze(['revocations_list', 'independent_revocation_heads']);
 export function nativeReadPost(supabaseUrl) {
-  const base = `${String(supabaseUrl).replace(/\/+$/, '')}/rest/v1/rpc/`, rpc = `${base}clued_work_verify_v1`, holders = `${base}${HOLDERS_RPC}`;
+  const base = `${String(supabaseUrl).replace(/\/+$/, '')}/rest/v1/rpc/`, rpc = `${base}whimwren_work_verify_v1`, holders = `${base}${HOLDERS_RPC}`;
   return (url, opts) => {
     if (url === holders) return true;
     if (url !== rpc || typeof opts?.body !== 'string') return false;
@@ -150,7 +150,7 @@ export function nativeReadPost(supabaseUrl) {
 const PATH_WORDS = new Set(['repos', 'pulls', 'files', 'commits', 'check-runs', 'compare', 'contents', 'branches', 'actions', 'variables',
   'environments', 'clued-admission', 'app', 'installations', 'access_tokens', 'installation', 'repositories', 'git', 'trees', 'rate_limit',
   'graphql', 'annotations', 'runs', 'jobs', 'rules', 'events', 'issues', 'comments', 'timeline', 'rest', 'v1', 'rpc']);
-const RPC_WORDS = new Set(['clued_work_verify_v1', HOLDERS_RPC]);
+const RPC_WORDS = new Set(['whimwren_work_verify_v1', HOLDERS_RPC]);
 const QUERY_WORDS = new Set(['per_page', 'page', 'ref', 'filter', 'check_name', 'app_id', 'state', 'sort', 'direction', 'select']);
 export function fetchUrlPattern(url) {
   try {
@@ -266,7 +266,7 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
       && input.pr_ref.startsWith(`${record.config.repository}#`)
       && /^[1-9][0-9]*$/.test(input.pr_ref.slice(record.config.repository.length + 1)), 'NATIVE_PUBLICATION_SCOPE_REFUSED');
     const commandFetch = options.signal ? (url, opts) => fetchImpl(url, { ...opts, signal: options.signal }) : fetchImpl;
-    const reply = await cluedRpc(commandFetch, env, sourceRoot, 'clued_work_verify_v1', input);
+    const reply = await cluedRpc(commandFetch, env, sourceRoot, 'whimwren_work_verify_v1', input);
     check(reply.status === 200 && reply.body && typeof reply.body === 'object', 'NATIVE_PUBLICATION_UNAVAILABLE');
     return reply.body;
   }, async current(identity,mode,admissionCommand) {
@@ -284,7 +284,7 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
       head_sha: identity.job.headSha, base_sha: identity.job.baseSha, changed_paths: mode.paths };
     const reply = admissionCommand
       ? { status: 200, body: await admissionCommand({ ...input, action: 'verify_head', read_only: true }) }
-      : await cluedRpc(fetchImpl, env, sourceRoot, 'clued_work_verify_v1', input);
+      : await cluedRpc(fetchImpl, env, sourceRoot, 'whimwren_work_verify_v1', input);
     const b=reply.body,c=b?.claim,failed=[];
     for (const [name, ok] of [['reply',reply.status===200&&b?.status==='ok'],['verdict',b?.verdict==='ADMITTED'],
       ['execution_policy',b?.execution_policy===mode.executionPolicy],['lease_key_required',effectiveGuard(b?.execution_policy,c?.lease_key_required)===mode.guarded],

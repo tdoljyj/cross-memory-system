@@ -1,5 +1,5 @@
 // KooYomi merge-slot reads with the CI identity (resident quota redesign phase 2, step 3c-1; design v0.5 §5.5 item 1,
-// §5.8; DESIGN §21.2). Step 3c-1 reads only: clued_work_merge_slot_holders_v1 (pinned in ci_signatures by migration
+// §5.8; DESIGN §21.2). Step 3c-1 reads only: whimwren_work_merge_slot_holders_v1 (pinned in ci_signatures by migration
 // 20261010161848) returns the live merge-slot holder of the repository's queue in this scope. It needs the
 // ci-admission role, so it doubles as the on-duty probe: without the role Native answers
 // {status:'ok', holders:[], reason:'admission_binding_required'}, which means "not on duty", never "queue empty".
@@ -11,7 +11,7 @@ import { digest } from '../proof.mjs';
 import { TRAIN_PROBE_FIELDS, TRAIN_PROTOCOL_VERSION } from '../merge-train-v2-contract.mjs';
 import { createMergeTrainNativeWriter } from '../../../../../scripts/ci/clued-merge-train-native.mjs';
 
-export const HOLDERS_RPC = 'clued_work_merge_slot_holders_v1';
+export const HOLDERS_RPC = 'whimwren_work_merge_slot_holders_v1';
 export const NOT_ON_DUTY = 'admission_binding_required';
 export const HOLDERS_PROJECTION_UNSUPPORTED = 'MERGE_SLOT_HOLDERS_PROJECTION_UNSUPPORTED';
 export const YIELD_ACTION = 'merge_queue_yield';
@@ -123,7 +123,7 @@ export function createMergeSlotNative({ config, fetchImpl, nativeToken, train })
         || (reason !== undefined && !YIELD_REASONS.includes(reason))) return { onDuty: null, yielded: false };
       let response, body;
       try {
-        response = await fetchImpl(`${config.supabaseUrl.replace(/\/$/, '')}/rest/v1/rpc/clued_work_verify_v1`, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+        response = await fetchImpl(`${config.supabaseUrl.replace(/\/$/, '')}/rest/v1/rpc/whimwren_work_verify_v1`, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
           headers: { apikey: config.publishableKey, authorization: `Bearer ${config.publishableKey}`, 'content-type': 'application/json' },
           body: JSON.stringify({ p_token_hash: digest(nativeToken), p_input: { action: YIELD_ACTION, scope: config.scope, pr_ref: `${config.repository}#${pr}`, head_sha: headSha, ...(reason !== undefined ? { reason } : {}) } }) });
         body = await roleProbeBody(response);

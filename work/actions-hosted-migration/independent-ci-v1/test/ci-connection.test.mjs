@@ -60,7 +60,7 @@ test('换绑后真实角色探测只读取一份记录和一个令牌，向只�
   let calls = 0;
   const result = await probeRole({ record, ...io, live() {}, fetchImpl: async (url, opts) => {
     calls++;
-    assert.ok(url.endsWith('/rpc/clued_work_merge_slot_holders_v1'));
+    assert.ok(url.endsWith('/rpc/whimwren_work_merge_slot_holders_v1'));
     assert.equal(JSON.parse(opts.body).p_token_hash, digest(newToken));
     return Response.json({ status: 'ok', holders: [], reason: 'admission_binding_required' });
   } });

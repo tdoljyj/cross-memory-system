@@ -38,7 +38,7 @@ async function post({ supabaseUrl, publishableKey, rpc, body, fetch: fetchImpl =
   }
 }
 
-// The role probe (public.clued_work_merge_slot_holders_v1), the request the guest's launcher sends. A 401/403 is the project's own
+// The role probe (public.whimwren_work_merge_slot_holders_v1), the request the guest's launcher sends. A 401/403 is the project's own
 // refusal of the binding only when the database says so (42501 with the binding's message, as parseRoleProbe reads it); any other is
 // the API gateway refusing the key (rotated, or not this project's): DRILL_SERVER_KEY_REFUSED. 404: the project lacks the function.
 // Returns { status, body, bindingRefused }.
