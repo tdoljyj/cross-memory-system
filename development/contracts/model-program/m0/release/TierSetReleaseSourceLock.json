@@ -3,7 +3,7 @@
   "status": "FOUNDATION_BOUND_NOT_RELEASE_READY",
   "tier_set": {
     "path": "../upstream/TierSetRevision_v1_20260918.json",
-    "sha256": "88f1451fddb0a6e89664ea0eb82260a61ad3df50c696fc639b9878bdc47eaefc"
+    "sha256": "91f2bea4056a2bd3adc7448087e99d0296a2c558be2c59022c99f5994e8c3e09"
   },
   "required_tiers": [
     "mobile",

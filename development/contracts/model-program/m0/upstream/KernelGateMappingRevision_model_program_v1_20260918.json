@@ -1,6 +1,6 @@
 {
   "object_type": "KernelGateMappingRevision",
-  "revision_id": "CLUED-MODEL-KERNEL-GATE-MAPPING-v1-20260918",
+  "revision_id": "WHIMWREN-MODEL-KERNEL-GATE-MAPPING-v1-20260918",
   "date": "2026-09-18",
   "status": "STRUCTURE_BOUND_PRE_G1 / NO_EXECUTION_EFFECT",
   "source_plan_sha256": "b1773742be41c8129b1cdf447c7b59dd1a235aba6ff35575b9c8288884f6b5d0",
@@ -11,8 +11,8 @@
   },
   "machine_trace_reference": {
     "definition_version": "1.0.0-local-rc-v15",
-    "sha256": "ebc4036f9bf8cbf8b6bb463b3ec9c937b9ddc0e619f58a3e3662d1c6cbd9c11e",
-    "git_blob_sha1": "717c49f6d99a3385cbdd7d4ea7c0b436ec11d857",
+    "sha256": "1f1af1385bd4b2d6cd1314dfe84d7d24fb2b3fbb35237d8363a14ab8b6fcdded",
+    "git_blob_sha1": "ce0844763d1e74ecffd6084dde5753872c295df2",
     "execution_status": "NOT_RUN_DEFINITION_ONLY",
     "machine_authority_cutover": "NOT_CLAIMED"
   },

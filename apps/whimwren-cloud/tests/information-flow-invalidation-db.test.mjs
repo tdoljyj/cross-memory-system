@@ -312,11 +312,11 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.clued.test',
       WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
-    const rawBinding = `clued_bnd_${'s'.repeat(43)}`;
-    const rawDeleted = `clued_bnd_${'d'.repeat(43)}`;
-    const rawNarrowed = `clued_bnd_${'n'.repeat(43)}`;
-    const rawAuthorized = `clued_bnd_${'v'.repeat(43)}`;
-    const rawAuthorized2 = `clued_bnd_${'u'.repeat(43)}`;
+    const rawBinding = `whimwren_bnd_${'s'.repeat(43)}`;
+    const rawDeleted = `whimwren_bnd_${'d'.repeat(43)}`;
+    const rawNarrowed = `whimwren_bnd_${'n'.repeat(43)}`;
+    const rawAuthorized = `whimwren_bnd_${'v'.repeat(43)}`;
+    const rawAuthorized2 = `whimwren_bnd_${'u'.repeat(43)}`;
     await admin.query(`insert into public.whimwren_agent_bindings (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Worker agent',$2,array['context:read','context:write'],array['*']),
             ($1,'synthetic','Deleted agent',$3,array['context:read','context:write'],array['*']),

@@ -1,0 +1,247 @@
+{
+  "schema_version": "whimwren.model-rename-successor/1",
+  "record_id": "WHIMWREN-MODEL-M0-RENAME-SUCCESSOR-v1-20261225",
+  "purpose": "Records that the listed m0 upstream copies were changed in place only by the rename to Whimwren (forward_mapping), plus the sha256 and git blob pins between them that the rename forced. Each successor turns back into its original bytes by digest_reverse_mapping and then reverse_mapping. The archived snapshots that pin the originals are not changed.",
+  "basis": {
+    "zh": "依据用户 2026-12-23/24 的通用改名决定（不许永久保留 clued 旧名；仓库内部、可还原的改名不用逐项再问），由协调会话按此安排",
+    "note": "This is not an Owner approval of this list. No approval record under m0/governance or m1/governance, and neither of the two m0/upstream decision originals, pins any listed file by sha256 or git blob."
+  },
+  "forward_mapping": [
+    [
+      "CLUED",
+      "WHIMWREN"
+    ],
+    [
+      "Clued",
+      "Whimwren"
+    ],
+    [
+      "clued",
+      "whimwren"
+    ]
+  ],
+  "reverse_mapping": [
+    [
+      "WHIMWREN",
+      "CLUED"
+    ],
+    [
+      "Whimwren",
+      "Clued"
+    ],
+    [
+      "whimwren",
+      "clued"
+    ]
+  ],
+  "check": "bytes = successor bytes; for [new, old] in digest_reverse_mapping: bytes = bytes.replace(new, old); for [new, old] in reverse_mapping: bytes = bytes.replace(new, old); sha256(bytes) == original_sha256 and git_blob_sha1(bytes) == original_git_blob_sha1. Each [new, old] pair must be the successor and original sha256 or git_blob_sha1 of another successor listed here. Every pinned_by_snapshot file must still have snapshot_sha256 and contain the original value it pins.",
+  "authority_effect": "NONE",
+  "successors": [
+    {
+      "item": 5,
+      "path": "development/contracts/model-program/m0/upstream/RequirementTraceRevision_v15.json",
+      "original_sha256": "ebc4036f9bf8cbf8b6bb463b3ec9c937b9ddc0e619f58a3e3662d1c6cbd9c11e",
+      "original_git_blob_sha1": "717c49f6d99a3385cbdd7d4ea7c0b436ec11d857",
+      "original_commit": "7bd66bc8e33250172c3c6ddc4c6efff4e4bfec3d",
+      "successor_sha256": "1f1af1385bd4b2d6cd1314dfe84d7d24fb2b3fbb35237d8363a14ab8b6fcdded",
+      "successor_git_blob_sha1": "ce0844763d1e74ecffd6084dde5753872c295df2",
+      "name_replacements": 730,
+      "digest_reverse_mapping": [],
+      "pinned_by_snapshot": [
+        {
+          "path": "archive/artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/root5-final-runtime-v14-expired1/GRR.SignatureObserved.json",
+          "snapshot_sha256": "7298c0ef2bcb4e29b5099e2decdd8948b8f3835a0f8e5315cfec8c46542503ae",
+          "pins": "git_blob_sha1"
+        },
+        {
+          "path": "archive/artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/root5-final-runtime-v15-expired1/GRR.SignatureObserved.json",
+          "snapshot_sha256": "eb2875523314b857eb08290cacbc4c3a866cdf246fc459d299b49688720baae2",
+          "pins": "git_blob_sha1"
+        },
+        {
+          "path": "archive/artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/root5-window5-applied/GRR.SignatureObserved.json",
+          "snapshot_sha256": "92ea19522fe0cb5bb17522b7a737a12cd7c22833afdd12bf8c4ac20b51db1f0e",
+          "pins": "git_blob_sha1"
+        },
+        {
+          "path": "archive/development/contracts/model-program/m0/evidence/ReadinessSourceLockVerification.json",
+          "snapshot_sha256": "7f66d9d6e5fc5438228326eeaa764878bb643a91d4a5866a066ae252ff71a4d6",
+          "pins": "sha256"
+        },
+        {
+          "path": "archive/scripts/phase2-qualification/nonproduction-control-store/protocol-successor/ProtocolSuccessor.patch",
+          "snapshot_sha256": "4951a00f8ef4b56f5b8d530268285feaf1ee46794ffbb7ad059b672899413cab",
+          "pins": "sha256"
+        },
+        {
+          "path": "archive/scripts/phase2-qualification/nonproduction-control-store/protocol-successor/manifest.candidate.json",
+          "snapshot_sha256": "d13b17d873004e97fe45400d715b5becef8fa6bb0a004011921344bd0c9441ec",
+          "pins": "sha256"
+        }
+      ],
+      "note": "Internal values downstream_mapping_digest, rule_set_digest and generated_from keep the original v15 values: they describe the original v15 source and are not recomputed by a rename. The live protocol trace protocol/continuity/v1/trace/requirement-test-gate-profile.json carries its own recomputed values."
+    },
+    {
+      "item": 1,
+      "path": "development/contracts/model-program/m0/upstream/KernelGateMappingRevision_model_program_v1_20260918.json",
+      "original_sha256": "b235adf939fceb45f7ed707328eeb1622ec3b124e905437e824674fb3c6e6bcc",
+      "original_git_blob_sha1": "9d4b1b23dceae17e7edea107ad4efd7ad564f1fb",
+      "original_commit": "7bd66bc8e33250172c3c6ddc4c6efff4e4bfec3d",
+      "successor_sha256": "c0077b444f10938907dbd6308d6123730c07eec94ed6ad6bdd6a044d4a68822b",
+      "successor_git_blob_sha1": "38c470334a19f18302b07058f99cce4a7814ea2a",
+      "name_replacements": 1,
+      "digest_reverse_mapping": [
+        [
+          "1f1af1385bd4b2d6cd1314dfe84d7d24fb2b3fbb35237d8363a14ab8b6fcdded",
+          "ebc4036f9bf8cbf8b6bb463b3ec9c937b9ddc0e619f58a3e3662d1c6cbd9c11e"
+        ],
+        [
+          "ce0844763d1e74ecffd6084dde5753872c295df2",
+          "717c49f6d99a3385cbdd7d4ea7c0b436ec11d857"
+        ]
+      ],
+      "pinned_by_snapshot": [
+        {
+          "path": "archive/development/contracts/model-program/m0/evidence/ReadinessSourceLockVerification.json",
+          "snapshot_sha256": "7f66d9d6e5fc5438228326eeaa764878bb643a91d4a5866a066ae252ff71a4d6",
+          "pins": "sha256"
+        }
+      ]
+    },
+    {
+      "item": 3,
+      "path": "development/contracts/model-program/m0/upstream/ModelRcCarrierDecisionCandidate_product_runtime_package_rc_20260918.json",
+      "original_sha256": "7ded2172a8a69b4c930d10574c6da56dde62bf6f01d10998bf708bffe113d9a8",
+      "original_git_blob_sha1": "bb66d361dc70444a20ad9ab0d4eb1b30a81f62a1",
+      "original_commit": "7bd66bc8e33250172c3c6ddc4c6efff4e4bfec3d",
+      "successor_sha256": "b9a00e0e2006662634e7ee4146eb305f15715e4c8c6db6fc53206359d44b2374",
+      "successor_git_blob_sha1": "52211fb91157a465e07790c40120f1cb2898fdcd",
+      "name_replacements": 1,
+      "digest_reverse_mapping": [
+        [
+          "1f1af1385bd4b2d6cd1314dfe84d7d24fb2b3fbb35237d8363a14ab8b6fcdded",
+          "ebc4036f9bf8cbf8b6bb463b3ec9c937b9ddc0e619f58a3e3662d1c6cbd9c11e"
+        ]
+      ],
+      "pinned_by_snapshot": [
+        {
+          "path": "archive/development/contracts/model-program/m0/evidence/ReadinessSourceLockVerification.json",
+          "snapshot_sha256": "7f66d9d6e5fc5438228326eeaa764878bb643a91d4a5866a066ae252ff71a4d6",
+          "pins": "sha256"
+        }
+      ]
+    },
+    {
+      "item": 6,
+      "path": "development/contracts/model-program/m0/upstream/TierDefinitionRevision_flagship_v1_20260918.json",
+      "original_sha256": "2a094c80e3e71fd345b73b71c18025476d4f0fdb0a2d1dfb557214f3d6353f2c",
+      "original_git_blob_sha1": "b5b16141a17a41beab6c82092fdd7047ff2f66c3",
+      "original_commit": "7bd66bc8e33250172c3c6ddc4c6efff4e4bfec3d",
+      "successor_sha256": "9b4d4e1afca9826ae9766a04ad2a792d9f9ad765057831b735bb3e72954e5d05",
+      "successor_git_blob_sha1": "b7d7ad6d59253a684c23acd3ac7023de37c635ce",
+      "name_replacements": 2,
+      "digest_reverse_mapping": [],
+      "pinned_by_snapshot": [
+        {
+          "path": "archive/development/contracts/model-program/m0/evidence/ReadinessSourceLockVerification.json",
+          "snapshot_sha256": "7f66d9d6e5fc5438228326eeaa764878bb643a91d4a5866a066ae252ff71a4d6",
+          "pins": "sha256"
+        }
+      ]
+    },
+    {
+      "item": 7,
+      "path": "development/contracts/model-program/m0/upstream/TierDefinitionRevision_mobile_v1_20260918.json",
+      "original_sha256": "feaf5746f548e274557360196d90be7f03eff2f3f49ca2473b4ac3250a5fc2f2",
+      "original_git_blob_sha1": "db0518e44cb2636f19e97c159ba978f95c8cfa98",
+      "original_commit": "7bd66bc8e33250172c3c6ddc4c6efff4e4bfec3d",
+      "successor_sha256": "6ae765b2160012d6dedef53313eca96530b661881cdebcae979ef32ce53e2ef1",
+      "successor_git_blob_sha1": "65991a5ca2ac81676bf2fab3b28cbeef7767249e",
+      "name_replacements": 2,
+      "digest_reverse_mapping": [],
+      "pinned_by_snapshot": [
+        {
+          "path": "archive/development/contracts/model-program/m0/evidence/ReadinessSourceLockVerification.json",
+          "snapshot_sha256": "7f66d9d6e5fc5438228326eeaa764878bb643a91d4a5866a066ae252ff71a4d6",
+          "pins": "sha256"
+        }
+      ]
+    },
+    {
+      "item": 8,
+      "path": "development/contracts/model-program/m0/upstream/TierDefinitionRevision_standard_v1_20260918.json",
+      "original_sha256": "6b61538641d50a0548bb4bf5aa99212fd7f35df0ecbc8cd6b2d9fc0f539c9f20",
+      "original_git_blob_sha1": "ef60a512c3abbadebe0c4315e4df8af84785b778",
+      "original_commit": "7bd66bc8e33250172c3c6ddc4c6efff4e4bfec3d",
+      "successor_sha256": "46d9fdf0e573797726a2b4f637023c7bae2add2a0f635e3b54b4ceee2709fd65",
+      "successor_git_blob_sha1": "72e6c522ff301948027e763a1122e593ecdd6c87",
+      "name_replacements": 2,
+      "digest_reverse_mapping": [],
+      "pinned_by_snapshot": [
+        {
+          "path": "archive/development/contracts/model-program/m0/evidence/ReadinessSourceLockVerification.json",
+          "snapshot_sha256": "7f66d9d6e5fc5438228326eeaa764878bb643a91d4a5866a066ae252ff71a4d6",
+          "pins": "sha256"
+        }
+      ]
+    },
+    {
+      "item": 9,
+      "path": "development/contracts/model-program/m0/upstream/TierSetRevision_v1_20260918.json",
+      "original_sha256": "88f1451fddb0a6e89664ea0eb82260a61ad3df50c696fc639b9878bdc47eaefc",
+      "original_git_blob_sha1": "c750e9bbf36e7c0c7c724fb84a74b7c5545e3a71",
+      "original_commit": "7bd66bc8e33250172c3c6ddc4c6efff4e4bfec3d",
+      "successor_sha256": "91f2bea4056a2bd3adc7448087e99d0296a2c558be2c59022c99f5994e8c3e09",
+      "successor_git_blob_sha1": "2ab7e071e264323d83afa1bc3ab379f7417f60aa",
+      "name_replacements": 1,
+      "digest_reverse_mapping": [
+        [
+          "9b4d4e1afca9826ae9766a04ad2a792d9f9ad765057831b735bb3e72954e5d05",
+          "2a094c80e3e71fd345b73b71c18025476d4f0fdb0a2d1dfb557214f3d6353f2c"
+        ],
+        [
+          "6ae765b2160012d6dedef53313eca96530b661881cdebcae979ef32ce53e2ef1",
+          "feaf5746f548e274557360196d90be7f03eff2f3f49ca2473b4ac3250a5fc2f2"
+        ],
+        [
+          "46d9fdf0e573797726a2b4f637023c7bae2add2a0f635e3b54b4ceee2709fd65",
+          "6b61538641d50a0548bb4bf5aa99212fd7f35df0ecbc8cd6b2d9fc0f539c9f20"
+        ]
+      ],
+      "pinned_by_snapshot": [
+        {
+          "path": "archive/development/contracts/model-program/m0/evidence/ReadinessSourceLockVerification.json",
+          "snapshot_sha256": "7f66d9d6e5fc5438228326eeaa764878bb643a91d4a5866a066ae252ff71a4d6",
+          "pins": "sha256"
+        }
+      ]
+    }
+  ],
+  "recomputed_text_renames": [
+    {
+      "item": 10,
+      "path": "development/contracts/model-program/m0/model-program-source-lock.json",
+      "fields": {
+        "fail_closed.missing_or_mismatched_required_binding": {
+          "original": "BLOCKED / CLUED_MODEL_M0_REQUIRED_BINDINGS_MISSING",
+          "current": "BLOCKED / WHIMWREN_MODEL_M0_REQUIRED_BINDINGS_MISSING"
+        },
+        "fail_closed.authority_scope_expansion": {
+          "original": "FAIL / CLUED_MODEL_M0_AUTHORITY_GATE_MAPPING_OR_BOUNDARY_VIOLATION",
+          "current": "FAIL / WHIMWREN_MODEL_M0_AUTHORITY_GATE_MAPPING_OR_BOUNDARY_VIOLATION"
+        }
+      },
+      "note": "According to the B7 rename list, these two values come from plan v1.0.1 (sha256 a918f42e6e9de160f7b14a95afafeae9022ddcc189b3663e768aa197110118a4); the plan text is outside the repository and was not checked against it. No code reads them. The file is recomputed and pinned only by m0/SHA256SUMS.json, so no reverse check applies to it."
+    }
+  ],
+  "not_changed": [
+    {
+      "path": "development/contracts/model-program/m0/upstream/KernelV33Reference.json",
+      "reason": "Points to an external Drive file name and to an archived validation evidence directory by their current names; left for the rename of that archive directory."
+    },
+    {
+      "path": "development/contracts/model-program/m0/upstream/ObjectAuthorityRegistry_model_program_v1_20260918.json",
+      "reason": "Original kept as history; current reads use the .whimwren.json successor. Live database anchors pin these original bytes."
+    }
+  ]
+}

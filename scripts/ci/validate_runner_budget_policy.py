@@ -132,10 +132,13 @@ LEGACY_HOSTED_DEBT = {
     },
     "whimwren-capture-guard.yml": {
         # Whimwren rename B4-1: clued-capture-guard.yml -> whimwren-capture-guard.yml; control 4e843871… -> 1c52c572….
-        "control_sha256": "1c52c57288c5c98b84732735bcaa4159dc2efb9180240284cb394a6c6301cf97",
+        # Whimwren rename B7 follow-up: the path filter names tests/test_whimwren_{capture,work_claim}_guard.py
+        # (were test_clued_*); control 1c52c572… -> e6439a72….
+        "control_sha256": "e6439a72dc1e2d96b6af7063e69437b939d65a55a43d305299d5e714bb50348f",
         "jobs": {
             # Whimwren rename B7 step 2: job names clued-capture-guard* -> whimwren-capture-guard* (was 657a3847…).
-            "untrusted-hosted": "f5bf88ef77df4d8dacaf31688ad8442354e82931224a52df084abe9a65d862bb"
+            # Whimwren rename B7 follow-up: the unittest step runs tests.test_whimwren_* (was f5bf88ef…).
+            "untrusted-hosted": "84ab74d45954718df566073d2132b13b0a077e3309eb7f70af37fca6281967ce"
         }
     },
     "whimwren-ci-health.yml": {

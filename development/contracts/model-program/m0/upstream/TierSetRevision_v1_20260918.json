@@ -1,6 +1,6 @@
 {
   "object_type": "TierSetRevision",
-  "revision_id": "CLUED-MODEL-TIERSET-v1-20260918",
+  "revision_id": "WHIMWREN-MODEL-TIERSET-v1-20260918",
   "date": "2026-09-18",
   "status": "CURRENT",
   "source": "OWNER_ADOPTED_v1.0.0_PLAN",
@@ -13,15 +13,15 @@
   "tier_definition_refs": {
     "mobile": {
       "path": "TierDefinitionRevision_mobile_v1_20260918.json",
-      "sha256": "feaf5746f548e274557360196d90be7f03eff2f3f49ca2473b4ac3250a5fc2f2"
+      "sha256": "6ae765b2160012d6dedef53313eca96530b661881cdebcae979ef32ce53e2ef1"
     },
     "standard": {
       "path": "TierDefinitionRevision_standard_v1_20260918.json",
-      "sha256": "6b61538641d50a0548bb4bf5aa99212fd7f35df0ecbc8cd6b2d9fc0f539c9f20"
+      "sha256": "46d9fdf0e573797726a2b4f637023c7bae2add2a0f635e3b54b4ceee2709fd65"
     },
     "flagship": {
       "path": "TierDefinitionRevision_flagship_v1_20260918.json",
-      "sha256": "2a094c80e3e71fd345b73b71c18025476d4f0fdb0a2d1dfb557214f3d6353f2c"
+      "sha256": "9b4d4e1afca9826ae9766a04ad2a792d9f9ad765057831b735bb3e72954e5d05"
     }
   },
   "architecture": "OPEN_VERSIONED_REGISTRY / NOT_KERNEL_ENUM",

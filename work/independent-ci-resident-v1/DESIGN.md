@@ -5362,7 +5362,7 @@ GitHub 的 `mergeStateStatus` 为 `BEHIND` 时，strict 不会合入车头；需
 
 1. **完整提交历史**：`sealedCandidate` 用 `pack-objects --revs` 打包 S、H、T 三个提交**可达的全部对象**，放进容器内的 `.git`；
 2. **`/request/job.json`**：含 `pr`、`headSha`、`baseSha`、`testSha`、`createdAt`、`attempt`；
-3. **构建常量的内容**：`__CLUED_BUILD_SHA__=<testSha>` 被打进 bootstrap 渲染结果，候选代码能读到它的值，不只是长度；
+3. **构建常量的内容**：`__WHIMWREN_BUILD_SHA__=<testSha>` 被打进 bootstrap 渲染结果，候选代码能读到它的值，不只是长度；
 4. **墙钟**。
 
 而且现行测试**确实依赖历史**：`scripts/ci/test_check_contract_placement.py:60`（`test_real_pre_split_layout_passes`）读历史提交 `7888979c7e6a7e467aaa062aa84934918a024722` 的树。所以“两棵树 + 工具”构成的键不完整，按构造证明不了。
@@ -5887,7 +5887,7 @@ GitHub 推荐 ephemeral / JIT runner，针对的是 job 步骤直接在 runner �
 **每项检查读的是什么**（同一 Source、同一 base T、同一 H 时）：
 - gitleaks：`gitleaks git /repo`，读密封仓库里可达的全部提交补丁（H、T 的历史，车头另加 S）。S = merge(T, H) 是两个父提交的合并、本身不带补丁内容，所以 T、H 相同时扫到的补丁相同。
 - trivy：S 的检出树（快照跳过 `.git`）。
-- contract-placement：S 的检出树，加候选代码能读到的提交历史、`/request/job.json`（含 testSha）、构建常量 `__CLUED_BUILD_SHA__`（S）和墙钟（§68.1）。
+- contract-placement：S 的检出树，加候选代码能读到的提交历史、`/request/job.json`（含 testSha）、构建常量 `__WHIMWREN_BUILD_SHA__`（S）和墙钟（§68.1）。
 
 **修法**（判定只用本节点自己的账本和第 10 段的可信事实）：
 - Source 第 10 段 `train-maintenance.mjs#openFront`：单成员车头的 `openFrontBatch` 多给一个可选的 `headTree`（GitHub 上 H 自己的树，开车头时读一次 `git/commits/H`；读不到就不给，不是拒绝）。`train-facts.mjs#validateTrainFacts` 只接受 40 位 SHA，且有 `members` 时不许带。

@@ -86,7 +86,7 @@ function wholeWordPattern(): RegExp | null {
 
 /** Replace only whole-word occurrences of the old spelling of known tool names
  * (longest first, right boundary (?![A-Za-z0-9_])) with their whimwren_ public
- * names. Credential prefixes (clued_bnd_, clued_lk_, clued_p5s_), _meta keys,
+ * names. Credential prefixes (clued_lk_, clued_p5s_), _meta keys,
  * RPC names and URLs are not tool names, so they are untouched. */
 export function publicToolText(text: string): string {
   const pattern = wholeWordPattern();

@@ -398,8 +398,6 @@ tests/mps03/test_real_entries.py
 tests/mps04/test_readonly_provider.py
 tests/naming_governance_final_binding_checks.py
 tests/test_claude_code_plugin.py
-tests/test_clued_capture_guard.py
-tests/test_clued_work_claim_guard.py
 tests/test_development_completion_entry.py
 tests/test_model_decision_candidate_projection.py
 tests/test_model_development_currentness_channel.py
@@ -412,7 +410,9 @@ tests/test_naming_governance_trusted_launcher.py
 tests/test_naming_governance_validator.py
 tests/test_p3_isolated_mirror.py
 tests/test_phase2_qualification_controller.py
+tests/test_whimwren_capture_guard.py
 tests/test_whimwren_version_check.py
+tests/test_whimwren_work_claim_guard.py
 work/actions-hosted-migration/independent-ci-v1/src/resident-v2/windows/test-build-bundle.ps1
 work/actions-hosted-migration/independent-ci-v1/test/batch-claim-rewrite.test.mjs
 work/actions-hosted-migration/independent-ci-v1/test/ci-scan-start-bridge.test.mjs

@@ -768,7 +768,7 @@ test('b886f783 PR-D：20261213130000 登记为必需，排在清单末尾；生�
   const start = sql.indexOf("'fleetVersionPrefixPublic', (");
   assert.ok(start >= 0);
   const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
-  assert.match(probe, /clued_private\.fleet_version_prefix_v1\(\)/);
+  assert.match(probe, /whimwren_private\.fleet_version_prefix_v1\(\)/);
   assert.match(probe, /public\.clued_fleet_version_prefix_v1\(\)/);
   assert.match(probe, /p\.prosecdef/);
   assert.match(probe, /has_function_privilege\('anon'/);
@@ -795,21 +795,21 @@ test('b886f783 PR-A2：fleetVersionGates 探针核十处新文本；三个旧探
   };
   const gates = probe('fleetVersionGates');
   for (const fn of ['fleet_delivery_registry_v1(jsonb)', 'fleet_delivery_seal_v1(jsonb)', 'fleet_accept_door_v1(jsonb)',
-    'fleet_previous_interface_record_v1(jsonb)', 'fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)',
+    'fleet_previous_interface_record_v1(jsonb)', 'fleet_require_previous_interface_v1(jsonb,whimwren_private.fleet_accepted_v1)',
     'fleet_node_target_v1(uuid,uuid)', 'fleet_seals_v1(uuid,uuid)', 'fleet_previous_seal_v1(uuid,text,text)',
-    'owner_request_notice_v1(clued_private.owner_requests_v1)']) assert.ok(gates.includes(fn), fn);
-  assert.ok(gates.includes("if coalesce(clued_private.fleet_version_order_v1(v_parts[2]),0)>=25 then"));
-  assert.ok(gates.includes('order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;'));
-  assert.ok(gates.includes('coalesce(clued_private.fleet_version_order_v1(prior.version),0)>=coalesce(clued_private.fleet_version_order_v1(p_accepted.version),0)'));
+    'owner_request_notice_v1(whimwren_private.owner_requests_v1)']) assert.ok(gates.includes(fn), fn);
+  assert.ok(gates.includes("if coalesce(whimwren_private.fleet_version_order_v1(v_parts[2]),0)>=25 then"));
+  assert.ok(gates.includes('order by coalesce(whimwren_private.fleet_version_order_v1(version),0) desc limit 1;'));
+  assert.ok(gates.includes('coalesce(whimwren_private.fleet_version_order_v1(prior.version),0)>=coalesce(whimwren_private.fleet_version_order_v1(p_accepted.version),0)'));
   // 通知标题的前缀在 PR-A2 写成“版本 <串>”，PR-G 并入 coalesce(标签,串)；探针只认前缀本身，两次改写前后都读回真。
   assert.ok(gates.includes("'版本 '||"));
   assert.doesNotMatch(gates, /fleet_package_(?!label)[a-z]+_v1/, '新探针不认旧版本数字函数的文本');
   // 旧探针只认新文本，不再有 or 连接的旧文本。
-  const newGate = 'if coalesce(clued_private.fleet_version_order_v1(v_parts[2]),0)>=25 then';
+  const newGate = 'if coalesce(whimwren_private.fleet_version_order_v1(v_parts[2]),0)>=25 then';
   const delivery = probe('delivery');
   assert.ok(delivery.includes(newGate), 'delivery');
   assert.doesNotMatch(delivery, /fleet_package_(?!label)[a-z]+_v1/, 'delivery 不认旧文本');
-  const newPrevious = 'order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;';
+  const newPrevious = 'order by coalesce(whimwren_private.fleet_version_order_v1(version),0) desc limit 1;';
   for (const name of ['previousInterfaceGate', 'packageTimestamp']) {
     assert.ok(probe(name).includes(newPrevious), name);
     assert.doesNotMatch(probe(name), /fleet_package_[a-z]+_v1\(version\)|order by version desc limit 1;/, `${name} 不认旧文本`);
@@ -839,7 +839,7 @@ test('b886f783 PR-A2：20261208010000 登记为必需，排在 A2 之前；探�
   assert.ok(start >= 0);
   const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
   assert.match(probe, /fleet_package_label_v1\(text\)/);
-  assert.match(probe, /owner_request_notice_v1\(clued_private\.owner_requests_v1\)/);
+  assert.match(probe, /owner_request_notice_v1\(whimwren_private\.owner_requests_v1\)/);
   // 探针不含 A2 换掉的文本（标签函数开头的 case 判断）与 A2 新写的文本；通知里 coalesce 那一句在 A2 之后仍原样留在 else 分支，所以前后都认。
   assert.doesNotMatch(probe, /fleet_package_[a-z]+_v1\(p_version\)=0/);
   assert.doesNotMatch(probe, /fleet_version_order_v1|'版本 '/);
@@ -874,12 +874,12 @@ test('b886f783 PR-G：20261213120000 登记为必需、排在 PR-D 条目之前�
   assert.match(probe, /fleet_delivery_evidence_ok_v1\(jsonb\)/);
   assert.ok(probe.includes("if e->'schemaVersion' is distinct from '2'::jsonb then return false; end if;"));
   assert.ok(probe.includes("fleet_node_package_at_v1(uuid,uuid,uuid)"));
-  assert.ok(probe.includes("clued_private.fleet_version_order_v1(e.evidence->>'packageVersion')::text as held_order,"));
+  assert.ok(probe.includes("whimwren_private.fleet_version_order_v1(e.evidence->>'packageVersion')::text as held_order,"));
   assert.ok(probe.includes("ci_train_fleet_v1(uuid,uuid)"));
-  assert.ok(probe.includes("'版本 '||coalesce(clued_private.fleet_package_label_v1(p.parts[2]),p.parts[2])"));
+  assert.ok(probe.includes("'版本 '||coalesce(whimwren_private.fleet_package_label_v1(p.parts[2]),p.parts[2])"));
   // 旧函数已 drop：新名与旧名两处都不存在才为真（B5b 扩展期新旧名并存）。
-  assert.ok(probe.includes("coalesce(to_regprocedure('whimwren_private.fleet_package_generation_v1(text)'), to_regprocedure('clued_private.fleet_package_generation_v1(text)')) is null"));
-  assert.ok(probe.includes("coalesce(to_regprocedure('whimwren_private.fleet_package_version_v1(numeric)'), to_regprocedure('clued_private.fleet_package_version_v1(numeric)')) is null"));
+  assert.ok(probe.includes("to_regprocedure('whimwren_private.fleet_package_generation_v1(text)') is null"));
+  assert.ok(probe.includes("to_regprocedure('whimwren_private.fleet_package_version_v1(numeric)') is null"));
   const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
   // 生产现状：别的迁移都在、旧函数还在。新探针读回假，其余探针（含读过旧函数的 packageTimestamp）读回真，只缺这一条。
   const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file)),
@@ -1096,8 +1096,8 @@ test('b684bc4d：20261213150000 登记为必需，排在清单末尾；生产现
   const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
   assert.match(probe, /fleet_evidence_max_age_v1\(\)/);
   assert.ok(probe.includes("select interval '20 minutes'"));
-  assert.ok(probe.includes('statement_timestamp()-clued_private.fleet_evidence_max_age_v1()'));
-  assert.ok(probe.includes('clock_timestamp()-clued_private.fleet_evidence_max_age_v1()'));
+  assert.ok(probe.includes('statement_timestamp()-whimwren_private.fleet_evidence_max_age_v1()'));
+  assert.ok(probe.includes('clock_timestamp()-whimwren_private.fleet_evidence_max_age_v1()'));
   assert.match(probe, /has_function_privilege\(r\.oid, p\.oid, 'EXECUTE'\)/, '窗口函数不对任何角色开放');
   const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
   const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file)),
@@ -1112,13 +1112,19 @@ test('b684bc4d：20261213150000 登记为必需，排在清单末尾；生产现
 });
 
 // 库对象改名 B5b：扩展期新旧名并存，探针对每个对象名先认新名、再认旧名，函数体文本旧或新任一出现即真。
-test('B5b：探针同时认旧名（clued_*）与新名（whimwren_*）', () => {
+// B7 收尾：探针源文本里的 clued_private 已直接写成 whimwren_private，这些探针只认新名；public.clued_* 仍由 dualNames 补新名一支。
+test('B5b：whimwren_private 的探针只认新名；public.clued_* 仍新旧都认', () => {
   const sql = readbackSql(planOf('a'.repeat(40)));
-  assert.match(sql, /coalesce\(to_regprocedure\('whimwren_private\.release_door_v1\(jsonb\)'\), to_regprocedure\('clued_private\.release_door_v1\(jsonb\)'\)\)/);
-  assert.match(sql, /coalesce\(to_regclass\('whimwren_private\.ci_train_batches_v2'\), to_regclass\('clued_private\.ci_train_batches_v2'\)\)/);
-  assert.match(sql, /coalesce\(to_regtype\('whimwren_private\.fleet_accepted_v1'\), to_regtype\('clued_private\.fleet_accepted_v1'\)\)/);
+  assert.doesNotMatch(sql, /clued_private/, '探针不再认旧 schema 名');
+  assert.match(sql, /to_regprocedure\('whimwren_private\.release_door_v1\(jsonb\)'\)/);
+  assert.match(sql, /to_regclass\('whimwren_private\.ci_train_batches_v2'\)/);
+  assert.match(sql, /to_regtype\('whimwren_private\.fleet_accepted_v1'\)/);
+  // 只有签名里带 public.clued_* 类型的名字还配一支（换的是那个类型名），只换 schema 的名字不再配旧名一支。
+  assert.doesNotMatch(sql, /coalesce\(to_regprocedure\('whimwren_private\.release_door_v1\(jsonb\)'\)/, 'whimwren_private 名不再配旧名一支');
+  assert.doesNotMatch(sql, /coalesce\(to_regclass\('whimwren_private\.ci_train_batches_v2'\)/);
   assert.match(sql, /coalesce\(to_regprocedure\('public\.whimwren_ci_connection_renew_v1\(jsonb\)'\), to_regprocedure\('public\.clued_ci_connection_renew_v1\(jsonb\)'\)\)/);
-  assert.match(sql, /strpos\(p\.prosrc, \$probe\$declare fresh jsonb:=clued_private\.fleet_delivery_registry_v1\(c\);\$probe\$\) > 0 or strpos\(p\.prosrc, \$probe\$declare fresh jsonb:=whimwren_private\.fleet_delivery_registry_v1\(c\);\$probe\$\) > 0/);
+  assert.match(sql, /strpos\(p\.prosrc, \$probe\$declare fresh jsonb:=whimwren_private\.fleet_delivery_registry_v1\(c\);\$probe\$\) > 0/);
+  assert.doesNotMatch(sql, /\$probe\$declare fresh jsonb:=clued_private/);
   // 不含旧名的文本原样不动（'generation' 的“= 0”判断不被误改）。
   assert.match(sql, /strpos\(p\.prosrc, \$probe\$'generation'\$probe\$\) = 0/);
   // 角色名本阶段不改名：clued_worker_gateway 只有一支。

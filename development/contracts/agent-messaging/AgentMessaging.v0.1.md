@@ -78,7 +78,7 @@ Worker（`apps/whimwren-cloud/worker/agent-messages.ts`，开关 `WHIMWREN_AGENT
   - `whimwren_session_resume` / `whimwren_work_renew` 之后，`agent_inbox` 有未读或待答复请求时，用 `additionalContext` 提醒读并答复。
   - Stop 时只读 transcript、不联网：最近一次报告之后没有成功的 `whimwren_agent_inbox` 读取，或有请求却没有已提交的 `reply_to` 答复，就挡一次（每次报告每种状态一次）。
   - 用 `WHIMWREN_WORK_CLAIM_GUARD=off` 关闭。
-  - 放在已有的 work-claim guard 里，测试随 `tests/test_clued_work_claim_guard.py` 由 `whimwren-capture-guard` 工作流运行，不改受保护的 `.github/**`。
+  - 放在已有的 work-claim guard 里，测试随 `tests/test_whimwren_work_claim_guard.py` 由 `whimwren-capture-guard` 工作流运行，不改受保护的 `.github/**`。
 - **存储写冲突**：`whimwren_storage_submit` / `whimwren_storage_trash_batch` 的 `work_claim_conflict` 拒绝，在开关打开时同样附 `coordinate`（Worker `continuity.ts`）。
 
 ## 6. 上线

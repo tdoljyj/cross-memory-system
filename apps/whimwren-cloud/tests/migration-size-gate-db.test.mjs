@@ -59,7 +59,7 @@ test('舰队回读在隔离 PostgreSQL 中仅用只读身份核验账本摘要�
     client = server.getPgClient();
     await client.connect();
     await client.query(`
-      create schema clued_private;
+      create schema whimwren_private;
       create schema supabase_migrations;
       create role fleet_test_reader;
       create role fleet_test_caller login;
@@ -67,8 +67,8 @@ test('舰队回读在隔离 PostgreSQL 中仅用只读身份核验账本摘要�
       create role authenticated;
       create role service_role;
       create role clued_worker_gateway;
-      grant usage on schema clued_private, supabase_migrations to fleet_test_reader;
-      grant usage on schema clued_private to fleet_test_caller;
+      grant usage on schema whimwren_private, supabase_migrations to fleet_test_reader;
+      grant usage on schema whimwren_private to fleet_test_caller;
       create table supabase_migrations.schema_migrations(version text primary key, name text, statements text[]);
       grant select on supabase_migrations.schema_migrations to fleet_test_reader;
       create type whimwren_private.ci_nodes_v1 as (id integer);

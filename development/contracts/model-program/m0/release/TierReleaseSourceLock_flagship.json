@@ -4,7 +4,7 @@
   "status": "FOUNDATION_BOUND_NOT_RELEASE_READY",
   "tier_definition": {
     "path": "../upstream/TierDefinitionRevision_flagship_v1_20260918.json",
-    "sha256": "2a094c80e3e71fd345b73b71c18025476d4f0fdb0a2d1dfb557214f3d6353f2c"
+    "sha256": "9b4d4e1afca9826ae9766a04ad2a792d9f9ad765057831b735bb3e72954e5d05"
   },
   "profile_ref": "TO_BE_BOUND",
   "risk_manifest_ref": "TO_BE_BOUND",

@@ -1,28 +1,33 @@
 /** 489152fa B6 PR-3a + PR-3b: single source for the credential prefixes the Worker uses.
  *
- * Every Worker-side check accepts both the old `clued_` prefix and the new
- * `whimwren_` prefix (PR-3a); from PR-3b on the delegated-OAuth Binding secret
- * the Worker issues and the published `binding_token_prefix` are `whimwren_bnd_`.
- * The old prefix stays accepted until B8, so dropping it is an edit to this one
- * file plus the two database check regexes, not a repository-wide search.
+ * Lease keys and P5 session tokens are checked under both the old `clued_`
+ * prefix and the new `whimwren_` prefix. Binding tokens (`bnd`) are accepted
+ * under `whimwren_bnd_` only since B8-J: every live old-prefix Binding was
+ * replaced or revoked first.
  */
 
-/** Accepted Binding-token prefixes, new first. */
-export const BINDING_TOKEN_PREFIXES = ["whimwren_bnd_", "clued_bnd_"] as const;
-/** The prefix the Worker issues from PR-3b on (delegated-oauth.ts, discovery metadata). */
+/** Accepted Binding-token prefixes. */
+export const BINDING_TOKEN_PREFIXES = ["whimwren_bnd_"] as const;
+/** The prefix the Worker issues (delegated-oauth.ts, discovery metadata). */
 export const ISSUED_BINDING_TOKEN_PREFIX = "whimwren_bnd_";
 
 /** A Binding token used as an Authorization bearer (32+ base64url/hex chars). */
-export const BND_TOKEN_RE = /^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{32,}$/;
+export const BND_TOKEN_RE = /^whimwren_bnd_[A-Za-z0-9_-]{32,}$/;
 /** The 64-hex delegated-OAuth Binding secret kept in the encrypted grant props. */
-export const BND_HEX_RE = /^(?:clued|whimwren)_bnd_[a-f0-9]{64}$/;
-/** True when the value is a Binding token under either prefix. */
+export const BND_HEX_RE = /^whimwren_bnd_[a-f0-9]{64}$/;
+/** True when the value is an accepted Binding token. */
 export function isBindingToken(token: unknown): token is string {
   return typeof token === "string" && BND_TOKEN_RE.test(token);
 }
-/** True when the value starts with either Binding-token prefix (no format check). */
+/** True when the value starts with an accepted Binding-token prefix (no format check). */
 export function hasBindingTokenPrefix(token: unknown): token is string {
   return typeof token === "string" && BINDING_TOKEN_PREFIXES.some(prefix => token.startsWith(prefix));
+}
+/** True when the value looks like a Binding token of any prefix, retired ones
+ *  included. Account-only entries refuse these up front, so a retired Binding
+ *  token is never read as an account JWT and never forwarded to the auth API. */
+export function looksLikeBindingToken(token: unknown): token is string {
+  return typeof token === "string" && /^[a-z0-9]+_bnd_/.test(token);
 }
 
 /** Work-claim private lease key, as a JSON Schema `pattern` string.
@@ -43,9 +48,11 @@ export const P5_SESSION_RE = new RegExp(P5_SESSION_PATTERN);
  *  prefix cannot appear unclassified. */
 export const CREDENTIAL_PREFIX_CLASSES = {
   /** Agent-side credentials: checked as both prefixes since PR-3a, issued as
-   *  `whimwren_` from PR-3b (ses, lk, p5s in the database, delegated bnd in the
-   *  Worker; headless `bnd` in the database from 20261224231000). */
-  dualAccepted: ["ses", "lk", "bnd", "p5s"],
+   *  `whimwren_` from PR-3b (in the database). */
+  dualAccepted: ["ses", "lk", "p5s"],
+  /** Issued and accepted as `whimwren_` only (delegated OAuth in the Worker,
+   *  headless in the database from 20261224231000). */
+  publicOnly: ["bnd"],
   /** Issued and checked on the node side only; dual acceptance arrives with B7. */
   nodeSidePendingB7: ["ci", "hbt", "hbc", "brl", "brh", "rfo"],
   /** One-time short commands switched to `whimwren_` by PR-3c in the same
@@ -61,6 +68,7 @@ export const CREDENTIAL_PREFIX_CLASSES = {
 /** All 21 database-issued credential prefixes, classified. */
 export const CREDENTIAL_PREFIXES: readonly string[] = [
   ...CREDENTIAL_PREFIX_CLASSES.dualAccepted,
+  ...CREDENTIAL_PREFIX_CLASSES.publicOnly,
   ...CREDENTIAL_PREFIX_CLASSES.nodeSidePendingB7,
   ...CREDENTIAL_PREFIX_CLASSES.oneTimeRenamed,
   ...CREDENTIAL_PREFIX_CLASSES.oneTimePendingB8,

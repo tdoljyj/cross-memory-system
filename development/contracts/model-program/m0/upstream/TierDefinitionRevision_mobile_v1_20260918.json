@@ -1,8 +1,8 @@
 {
   "object_type": "TierDefinitionRevision",
-  "revision_id": "CLUED-MODEL-TIER-MOBILE-v1-20260918",
+  "revision_id": "WHIMWREN-MODEL-TIER-MOBILE-v1-20260918",
   "tier_id": "mobile",
-  "display_name": "Clued Mobile / 移动版",
+  "display_name": "Whimwren Mobile / 移动版",
   "status": "CURRENT_REQUIRED",
   "source_plan_sha256": "b1773742be41c8129b1cdf447c7b59dd1a235aba6ff35575b9c8288884f6b5d0",
   "semantics": {

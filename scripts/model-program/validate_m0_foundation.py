@@ -88,14 +88,6 @@ def validate_projection(v):
         return err('WHIMWREN_MODEL_M0_PROJECTION_AUTHORITY')
     return ok()
 
-# 上游 RequirementTraceRevision_v15.json 原件仍写 urn:clued:gate:*（原件不改，接替记录待 Owner 定）；
-# GateDefinitionRegistry 已用现名 urn:whimwren:gate:*，对照时把上游旧前缀换成现名。
-LEGACY_GATE_URI_PREFIX='urn:clued:gate:'
-def current_gate_uri(uri):
-    if isinstance(uri,str) and uri.startswith(LEGACY_GATE_URI_PREFIX):
-        return 'urn:whimwren:gate:'+uri[len(LEGACY_GATE_URI_PREFIX):]
-    return uri
-
 def _gate_registry():
     r=load(BASE/'registries/GateDefinitionRegistry.json')
     return r,{x['gate_id']:x for x in r['gate_definitions']}
@@ -187,6 +179,43 @@ def rename_successor_reason(succ_path,pred_path,pred_sha):
     if not isinstance(prev,str) or '-' not in prev or rest.get('revision_id')!='WHIMWREN-'+prev.split('-',1)[1]: return 'revision_id is not the renamed predecessor id'
     rest['revision_id']=prev
     if list(rest)!=list(pred) or canonical(rest)!=canonical(pred): return 'successor content differs beyond the rename'
+    return None
+
+# 原位改名接替（m0 第 1、3、5–9 项）：上游副本原位只改名，归档的历史快照仍钉原件哈希。
+# 旧名只在接替记录的 reverse_mapping 里：接替件按 digest_reverse_mapping、再按 reverse_mapping 还原，须逐字节等于原件。
+M0_RENAME_SUCCESSOR_REL='rename-successors/WhimwrenRenameSuccessor.m0.v1.json'
+M0_RENAME_SUCCESSOR=BASE/M0_RENAME_SUCCESSOR_REL
+
+def git_blob_sha1(data): return hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+
+def restore_original(data,entry,record):
+    for new,old in entry.get('digest_reverse_mapping') or []:
+        data=data.replace(new.encode('utf-8'),old.encode('utf-8'))
+    for new,old in record['reverse_mapping']:
+        data=data.replace(new.encode('utf-8'),old.encode('utf-8'))
+    return data
+
+def in_place_successor_reason(entry,record,root=ROOT):
+    """None when entry['path'] is the listed successor and restores to the original bytes, else the reason."""
+    p=root/entry['path']
+    if not p.is_file(): return 'successor missing'
+    data=p.read_bytes()
+    if hashlib.sha256(data).hexdigest()!=entry['successor_sha256'] or git_blob_sha1(data)!=entry['successor_git_blob_sha1']: return 'successor bytes drift'
+    if any(old.encode('utf-8') in data for old,_ in record['forward_mapping']): return 'old name left in successor'
+    pairs={}
+    for e in record['successors']:
+        pairs[e['successor_sha256']]=e['original_sha256']; pairs[e['successor_git_blob_sha1']]=e['original_git_blob_sha1']
+    for new,old in entry.get('digest_reverse_mapping') or []:
+        if pairs.get(new)!=old: return 'digest reverse pair is not a listed successor'
+    orig=restore_original(data,entry,record)
+    if hashlib.sha256(orig).hexdigest()!=entry['original_sha256'] or git_blob_sha1(orig)!=entry['original_git_blob_sha1']: return 'successor does not map back to the original'
+    for pin in entry.get('pinned_by_snapshot') or []:
+        sp=root/pin['path']
+        if not pin['path'].startswith('archive/') or not sp.is_file(): return 'pinning snapshot missing '+pin['path']
+        sb=sp.read_bytes()
+        if hashlib.sha256(sb).hexdigest()!=pin['snapshot_sha256']: return 'pinning snapshot drift '+pin['path']
+        want=entry['original_sha256'] if pin['pins']=='sha256' else entry['original_git_blob_sha1'] if pin['pins']=='git_blob_sha1' else None
+        if want is None or want.encode() not in sb: return 'pinning snapshot no longer pins the original '+pin['path']
     return None
 
 def validate_object_authority(v):
@@ -303,6 +332,10 @@ def main():
         if not (BASE/n).is_file(): fail('missing required artifact '+n)
     lock=load(BASE/'model-program-source-lock.json')
     if lock['plan']['sha256']!=PLAN: fail('plan source lock mismatch')
+    renames=load(M0_RENAME_SUCCESSOR)
+    rename_entries={e['path']:e for e in renames['successors']}
+    if len(rename_entries)!=len(renames['successors']): fail('m0 rename successor record lists a path twice')
+    in_place={}
     for x in lock['required_typed_inputs']:
         p=BASE/x['path']
         if not p.is_file(): fail('missing typed input '+x['id'])
@@ -311,6 +344,20 @@ def main():
         if pred is not None:
             reason=rename_successor_reason(p,BASE/pred['path'],pred['sha256'])
             if reason: fail('typed input rename successor invalid '+x['id']+': '+reason)
+        if 'rename_successor_record' in x:
+            entry=rename_entries.get(p.relative_to(ROOT).as_posix())
+            if x['rename_successor_record']!=M0_RENAME_SUCCESSOR_REL or entry is None or entry['successor_sha256']!=x['sha256'] or ('git_blob_sha1' in x and entry['successor_git_blob_sha1']!=x['git_blob_sha1']):
+                fail('typed input in-place rename successor not listed '+x['id'])
+            reason=in_place_successor_reason(entry,renames)
+            if reason: fail('typed input in-place rename successor invalid '+x['id']+': '+reason)
+            in_place[x['id']]=entry
+    if set(rename_entries)!={e['path'] for e in in_place.values()}: fail('m0 rename successor record does not match the source lock')
+    for t in renames.get('recomputed_text_renames') or []:
+        rv=load(ROOT/t['path'])
+        for field,vals in t['fields'].items():
+            cur=rv
+            for k in field.split('.'): cur=cur.get(k) if isinstance(cur,dict) else None
+            if cur!=vals['current']: fail('m0 rename text field drift '+t['path']+' '+field)
     for x in lock['governance_records']:
         p=BASE/x['path']
         if not p.is_file() or sha(p)!=x['sha256']: fail('governance binding mismatch '+x['path'])
@@ -342,8 +389,8 @@ def main():
     observed={x['id']:(x['expected_sha256'],x['observed_sha256'],x['result']) for x in readback['verified_typed_inputs']}
     if set(observed)!=set(x['id'] for x in lock['required_typed_inputs']): fail('M0-13 typed input set mismatch')
     for x in lock['required_typed_inputs']:
-        # 归档的 M0-13 回读记的是改名前原件的哈希；接替件已在上面核过“只改了名”。
-        read_sha=(x.get('predecessor') or {}).get('sha256',x['sha256'])
+        # 归档的 M0-13 回读记的是改名前原件的哈希；两种接替件都已在上面核过“只改了名”。
+        read_sha=(x.get('predecessor') or {}).get('sha256') or (in_place.get(x['id']) or {}).get('original_sha256') or x['sha256']
         if observed[x['id']]!=(read_sha,read_sha,'MATCH'): fail('M0-13 typed input readback mismatch '+x['id'])
     vocab=load(BASE/'registries/VocabularyObjectAuthorityRegistry.json')['upstream_object_authority_ref']
     if (BASE/'registries'/vocab['path']).resolve()!=OBJECT_AUTHORITY_REGISTRY.resolve() or sha(OBJECT_AUTHORITY_REGISTRY)!=vocab['sha256']:
@@ -360,11 +407,11 @@ def main():
     trace_gate={g['gate_id']:g for g in traced['registered_gates']}
     for d in defs:
         src=trace_gate.get(d['gate_id'])
-        if src is None or d['definition_version']!=src['definition_version'] or d['typed_uri']!=current_gate_uri(src['typed_uri']) or d['content_digest']!=object_digest(src) or d['source_record_sha256']!=object_digest(src):
+        if src is None or d['definition_version']!=src['definition_version'] or d['typed_uri']!=src['typed_uri'] or d['content_digest']!=object_digest(src) or d['source_record_sha256']!=object_digest(src):
             fail('gate definition binding drift '+d['gate_id'])
     trace_model={}
     for e in traced['entries']:
-        if e['requirement_ref'].startswith('urn:clued:requirement:MODEL-'):
+        if e['requirement_ref'].startswith('urn:whimwren:requirement:MODEL-'):
             rid=e['requirement_ref'].split(':')[-1]
             trace_model[rid]={
                 'tests':sorted(x.split(':')[-1] for x in e['registered_test_refs']),

@@ -1,6 +1,6 @@
 {
   "object_type": "ModelRcCarrierDecisionCandidate",
-  "decision_id": "CLUED-MODEL-RC-CARRIER-STRATEGY-v1-CANDIDATE-20260918",
+  "decision_id": "WHIMWREN-MODEL-RC-CARRIER-STRATEGY-v1-CANDIDATE-20260918",
   "date": "2026-09-18",
   "status": "TARGETED_SUCCESSOR_REVISION_INPUT / NOT_M0_SUFFICIENT_FOR_v1.0.0",
   "recommended_mode": "product_runtime_package_rc",
@@ -19,7 +19,7 @@
       "enterprise"
     ],
     "machine_contract_state": "QUALIFIED_REFERENCE_NOT_CUT_OVER / CURRENT MAIN DOES NOT MATERIALIZE THE RC-CANDIDATE SCHEMA",
-    "requirement_trace_sha256": "ebc4036f9bf8cbf8b6bb463b3ec9c937b9ddc0e619f58a3e3662d1c6cbd9c11e"
+    "requirement_trace_sha256": "1f1af1385bd4b2d6cd1314dfe84d7d24fb2b3fbb35237d8363a14ab8b6fcdded"
   },
   "binding_policy": {
     "tier_does_not_imply_deployment": true,
