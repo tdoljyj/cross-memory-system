@@ -4147,15 +4147,15 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-external-qualification.yml",
-      "workflow_blob": "a19132d0d7fef084aeae7da9bfea2b8c9706669f",
+      "workflow_blob": "2ee43fe44a7d57e065edd84b1a3c034536c5e4ec",
       "roles": [
         {
           "job_id": "qualify",
-          "definition_sha256": "b895516193c1404a8694efcfc413eed97e86693e43a14916b465b211768811cf",
+          "definition_sha256": "eb630ac84d675e8f317e79a9f37c8234aa8197b3cc01e87b9f14a0c19207eac0",
           "definition": {
             "name": "whimwren-handover-external2",
             "needs": "admission-gate",
-            "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request' &&\n  github.event.pull_request.head.repo.full_name == github.repository &&\n  github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n (github.event_name == 'workflow_dispatch' &&\n  github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED == 'true' &&\n ((github.event_name == 'pull_request' &&\n   github.event.pull_request.head.repo.full_name == github.repository &&\n   github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n  (github.event_name == 'workflow_dispatch' &&\n   github.ref == format('refs/heads/{0}', github.event.repository.default_branch))))",
             "runs-on": [
               "self-hosted",
               "Linux",
@@ -4246,15 +4246,15 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-disposable-idle.yml",
-      "workflow_blob": "10cd4508a0c75a2e5c29f834f9eb23d69732f899",
+      "workflow_blob": "5efa0fbfcd5b97874748bb6342baa17d400124e0",
       "roles": [
         {
           "job_id": "disposable-idle",
-          "definition_sha256": "bd01a2277a4ac7b698be71be2bb229ad3fa589dae06da42b74e426c5d04e7a7c",
+          "definition_sha256": "8d12186a3921a91084b9e4858f8d0d450027fe4453a64bccc22ffc607356e8e3",
           "definition": {
             "name": "disposable-idle",
             "needs": "admission-gate",
-            "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request' &&\n  github.event.pull_request.head.repo.full_name == github.repository &&\n  github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n (github.event_name == 'workflow_dispatch' &&\n  startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))",
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED == 'true' &&\n ((github.event_name == 'pull_request' &&\n   github.event.pull_request.head.repo.full_name == github.repository &&\n   github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n  (github.event_name == 'workflow_dispatch' &&\n   startsWith(github.ref, 'refs/heads/clued-handover-disposable-'))))",
             "runs-on": [
               "self-hosted",
               "Linux",

@@ -293,6 +293,8 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
             "gitleaks.yml", "whimwren-work-admission.yml",
             # Task ae9796a9: currentness gains a pinned-deb step; its job set is unchanged (exact successor).
             "whimwren-currentness-post-deploy-attestation.yml",
+            # Whimwren 改名 B7 第 3 步：trivy 的 scan-start 钉住值换新版（owner 后继，前驱是 Owner 表原字节）。
+            "trivy.yml",
         })
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")

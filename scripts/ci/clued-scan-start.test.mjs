@@ -6,7 +6,7 @@ const H = 'a'.repeat(40), B = 'b'.repeat(40);
 function fixture(options = {}) {
   const claim = randomUUID(), execution = randomUUID(), receipt = randomUUID(), gh = 'ghs_' + 'x'.repeat(40), bearer = 'fixture-only-oidc-request';
   const metadata = { claim_id: claim, fence: 2, epoch: 3, source_manifest_sha256: 'c'.repeat(64), registry_sha256: 'd'.repeat(64) };
-  const row = { id: 42, app: { id: 5368905 }, name: 'kooyumi-work-admission', head_sha: H, status: 'completed', conclusion: 'success',
+  const row = { id: 42, app: { id: 5368905 }, name: 'whimwren-work-admission', head_sha: H, status: 'completed', conclusion: 'success',
     output: { summary: 'Public control metadata only.\nclued-scan-start-subject/1 ' + JSON.stringify(metadata) } };
   const env = { GITHUB_REPOSITORY: 'tdoljyj/cross-memory-system', GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request',
     GITHUB_JOB: 'trivy-trusted-self-hosted', GITHUB_TOKEN: gh, ACTIONS_ID_TOKEN_REQUEST_TOKEN: bearer,
@@ -54,7 +54,8 @@ test('loss of the only begin reply has no automatic retry or credential renderin
 });
 test('ambiguous/missing/extra-field subject markers and unknown admission cannot bootstrap a body', () => {
   const f = fixture();
-  for (const row of [{ ...f.row, app: { id: 15368 } }, { ...f.row, conclusion: 'failure' },
+  // Whimwren rename B7 step 3: the old name kooyumi-work-admission is not the admission.
+  for (const row of [{ ...f.row, app: { id: 15368 } }, { ...f.row, conclusion: 'failure' }, { ...f.row, name: 'kooyumi-work-admission' },
     { ...f.row, output: { summary: 'missing' } }, { ...f.row, output: { summary: f.row.output.summary + '\n' + f.row.output.summary.split('\n')[1] } },
     { ...f.row, output: { summary: 'quoted clued-scan-start-subject/1 unused\n' + f.row.output.summary } },
     { ...f.row, output: { summary: 'clued-scan-start-subject/1 ' + JSON.stringify({ ...f.metadata, approved: true }) } }])
