@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { schedulingFixture, uuid } from './ci-scheduling-stage1-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
@@ -257,6 +258,40 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
       assert.deepEqual([revoked.script_identity, revoked.error_code, revoked.reasons],
         ['refused', 'SCRIPT_IDENTITY_REFUSED', ['anchor_revoked']], JSON.stringify(revoked));
     });
+  } finally {
+    await f.close();
+  }
+});
+
+// 生产应用形状（任务 860d31b8）：首文件事务先消费发布门，无有效授权时门在同事务向 owner_requests_v1
+// 开一条待批 migration.production 请求（20261119130000:151/176 → 20261004200000:111-132，插入在
+// 20261004200000:126-130），挂起 owner_notify_wake_v1 延迟约束触发器事件（20261206100000:329-330）；
+// 迁移正文的 ALTER TABLE 在有挂起事件时被 PostgreSQL 拒绝。这里用同一会话同一事务复刻：库停在被修复
+// 文件之前，先开请求，再应用正文。修前以生产同句报错，修后（正文顶部 set constraints all immediate）通过。
+test('20261212000000 在发布门开请求的同一事务里也能应用（生产应用形状）', async () => {
+  const f = await schedulingFixture({ through: '20261211130000_owner_node_alert_wake_v1.sql' });
+  try {
+    const text = fs.readFileSync(new URL('../supabase/migrations/20261212000000_script_identity_v1.sql', import.meta.url), 'utf8');
+    const one = async (q, args) => (await f.admin.query(q, args)).rows[0];
+    await f.admin.query('begin');
+    try {
+      // 发布门消费路径的同一动作：开一条待批 migration.production 请求（资源形状 20261119130000:63-65）。
+      const req = await one(
+        `select (clued_private.owner_grant_door_request_v1(b,'migration.production',$2::text[])).id
+           from public.clued_agent_bindings b where b.id=$1`,
+        [f.binding, [`repo:tdoljyj/cross-memory-system/${'0'.repeat(40)}/apps/clued-cloud/supabase/migrations/20261212000000_script_identity_v1.sql`]]);
+      assert.ok(req.id, '发布门开出了待批请求');
+      // 修前：此处抛生产同句 ERROR: cannot ALTER TABLE "owner_requests_v1" because it has pending trigger events
+      await f.admin.query(text);
+      await f.admin.query('commit');
+    } catch (error) {
+      await f.admin.query('rollback');
+      throw error;
+    }
+    assert.equal(Number((await one(`select count(*) n from clued_private.work_claim_resource_kinds where kind='script-key'`)).n), 1);
+    const conNames = (await f.admin.query(`select conname from pg_constraint
+      where conname in ('owner_requests_v1_script_identity_check','owner_grants_v1_script_identity_check') order by conname`)).rows.map(x => x.conname);
+    assert.deepEqual(conNames, ['owner_grants_v1_script_identity_check', 'owner_requests_v1_script_identity_check']);
   } finally {
     await f.close();
   }
