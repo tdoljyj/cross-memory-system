@@ -282,13 +282,18 @@ async function runWindowsGuard(suite, { root, env, timeoutExit, work, beforeStar
   }
 }
 
+// Whether a ticket was taken before the one named: by ticket number, then by request name. One that is still being chosen
+// (ticket === null) is earlier than none.
+function isEarlier(request, { ticket, name }) {
+  return request.ticket !== null && (request.ticket < ticket || (request.ticket === ticket && request.name < name));
+}
+
 // Where one ticket stands. A Windows ticket queues only behind un-granted tickets of its own mode (a targeted run is small and
 // sampled on its own; a whole suite is not held up by it, nor it by a whole suite): the host's resources, sampled when it
 // is first of its mode, are the only gate between the modes. Elsewhere the one global line applies. A ticket still being
 // chosen (ticket === null) holds every later ticket back, in either mode.
 export function queueState(live, { ticket, name, mode, windows = WINDOWS }) {
-  const earlier = (request) => request.ticket !== null
-    && (request.ticket < ticket || (request.ticket === ticket && request.name < name));
+  const earlier = (request) => isEarlier(request, { ticket, name });
   const ofMode = (request) => !windows || (request.targeted ? 'targeted' : 'full') === mode;
   const waiting = live.filter((request) => earlier(request) && ofMode(request) && (!windows || !request.granted))
     .sort((a, b) => a.ticket - b.ticket || (a.name < b.name ? -1 : 1));
@@ -318,6 +323,31 @@ export function queueLine({ position, holders, waiting, mode, gaps, probeReason 
 function waitTimeout(suite, waitMs, reason, timeoutExit) {
   console.error(`LOCAL_SUITE_SLOT_TIMEOUT: ${suite} waited ${(waitMs / 60_000).toFixed(2)} minutes; ${reason}; suite did not start, retry later`);
   return timeoutExit;
+}
+
+// Whether the host has room for this ticket now: null if so, else the line saying what it lacks.
+//
+// The holders are read here, at each check, never taken from the loop-top snapshot: two tickets of different modes can sample
+// at the same moment with empty snapshots and each publish its reservation after. Only a ticket earlier than this one, or one
+// already granted, counts against it, so of two such tickets the earlier passes and the later sees it and waits.
+export async function resourceCheck({ directory, name, ticket, need, capacity, shortfalls, signal, announce, proven }) {
+  try {
+    const { stale, jobsGone } = proven();
+    const live = requestTickets(directory, requestEntries(directory, name), stale, jobsGone);
+    const reservations = live.filter((request) => request.holding && !request.drained && (request.granted || isEarlier(request, { ticket, name })));
+    // Read holder usage before the sample, so growth in between is
+    // deducted twice rather than not at all.
+    const usage = reservations.length && capacity.usage
+      ? await capacity.usage(reservations.map(({ name: request }) => request), signal) : new Map();
+    const sample = await capacity.sample(signal);
+    const lacks = shortfalls(need, sample, reservations.map((request) =>
+      ({ need: request.need, used: usage.get(request.name) ?? null })));
+    return lacks.length ? `resources: ${lacks.join(', ')}` : null;
+  } catch (error) {
+    // A failed sample is no evidence of a shortage: say so and let the suite run.
+    announce(`resource sample unavailable (${probeFailure(error)}); not blocking`);
+    return null;
+  }
 }
 
 export async function withLocalSuiteSlot(suite, command, options = {}) {
@@ -461,22 +491,8 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
       const message = queueLine({ position, holders, waiting, mode, gaps, probeReason });
       if (maySample) {
         // A later ticket of this mode cannot become a holder before this one is granted.
-        const checkResources = async () => {
-          try {
-            // Read holder usage before the sample, so growth in between is
-            // deducted twice rather than not at all.
-            const usage = reservations.length && capacity.usage
-              ? await capacity.usage(reservations.map(({ name: request }) => request), signal) : new Map();
-            const sample = await capacity.sample(signal);
-            const lacks = shortfalls(need, sample, reservations.map((request) =>
-              ({ need: request.need, used: usage.get(request.name) ?? null })));
-            return lacks.length ? `resources: ${lacks.join(', ')}` : null;
-          } catch (error) {
-            // A failed sample is no evidence of a shortage: say so and let the suite run.
-            announce(`resource sample unavailable (${probeFailure(error)}); not blocking`);
-            return null;
-          }
-        };
+        const checkResources = () => resourceCheck({ directory, name, ticket, need, capacity, shortfalls, signal, announce,
+          proven: () => ({ stale, jobsGone }) });
         let blocked = await checkResources();
         if (signal.aborted) return LOCAL_INTERRUPTED_EXIT;
         if (!blocked) {
