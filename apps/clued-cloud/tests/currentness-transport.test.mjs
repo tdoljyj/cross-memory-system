@@ -81,7 +81,7 @@ test("MCP advertises an explicit boolean history switch and keeps default curren
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   }), env, ctx);
   const tools = (await response.json()).result.tools;
-  const recordList = tools.find((tool) => tool.name === "clued_record_list");
+  const recordList = tools.find((tool) => tool.name === "whimwren_record_list");
   assert.deepEqual(recordList.inputSchema.properties.include_history, {
     type: "boolean", default: false,
     description: "Explicit history/diagnostic view; shadowed records are non-authoritative.",
@@ -253,7 +253,7 @@ test("MCP transition tool requires CAS and successor evidence, with write author
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   }), env, ctx);
-  const transition = (await response.json()).result.tools.find((tool) => tool.name === "clued_event_carrier_transition");
+  const transition = (await response.json()).result.tools.find((tool) => tool.name === "whimwren_event_carrier_transition");
   assert.ok(transition);
   assert.deepEqual(transition._meta["clued/requiredScopes"], ["context:write"]);
   assert.deepEqual(transition.inputSchema.required, [
@@ -331,10 +331,10 @@ test("reconcile, projection rebuild, aggregate reconcile, and G6 tools publish e
   }), env, ctx);
   const tools = new Map((await response.json()).result.tools.map((tool) => [tool.name, tool]));
   const cases = [
-    ["clued_session_reconcile", ["session_token"], ["context:read"]],
-    ["clued_projection_rebuild", ["projection_key", "record_id", "expected_invalidation_revision", "expected_source_vector_digest"], ["context:write"]],
-    ["clued_full_global_reconcile", ["expected_invalidation_revision", "expected_source_vector_digest"], ["context:write"]],
-    ["clued_currentness_g6_gate", ["project_id"], ["context:read"]],
+    ["whimwren_session_reconcile", ["session_token"], ["context:read"]],
+    ["whimwren_projection_rebuild", ["projection_key", "record_id", "expected_invalidation_revision", "expected_source_vector_digest"], ["context:write"]],
+    ["whimwren_full_global_reconcile", ["expected_invalidation_revision", "expected_source_vector_digest"], ["context:write"]],
+    ["whimwren_currentness_g6_gate", ["project_id"], ["context:read"]],
   ];
   for (const [name, required, scopes] of cases) {
     const tool = tools.get(name);
@@ -343,8 +343,8 @@ test("reconcile, projection rebuild, aggregate reconcile, and G6 tools publish e
     assert.deepEqual(tool._meta["clued/requiredScopes"], scopes);
     assert.equal(tool.inputSchema.additionalProperties, false);
   }
-  assert.match(tools.get("clued_projection_rebuild").description, /separate projection builder grant/);
-  assert.match(tools.get("clued_currentness_g6_gate").description, /Global and Project reads/);
+  assert.match(tools.get("whimwren_projection_rebuild").description, /separate projection builder grant/);
+  assert.match(tools.get("whimwren_currentness_g6_gate").description, /Global and Project reads/);
 });
 
 test("all currentness MCP tools forward through the exact Binding or OAuth RPC path", async () => {

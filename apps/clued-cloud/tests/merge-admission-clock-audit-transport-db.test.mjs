@@ -94,9 +94,13 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before that door): a92171b0aed450fc5c491bee0b7fd8ff906913866852bf0707d290d34b0d70a1.
   // The Whimwren rename (B5a) only renames the Env CLUED_* fields to WHIMWREN_*; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the Whimwren env rename): 53cd99d019795e61de329078f62bfc8002171e3e631cd07158de307ae57268a0.
-  assert.equal(hash(workerSource),'eded37d0b1a52e5059f8ed3907c30b1e4de96530ea66a5db659b57d0b2171715');
+  // The Whimwren rename (B6 PR-1) publishes whimwren_* tool names and normalizes them to the internal clued_* names on entry; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the B6 public tool names): eded37d0b1a52e5059f8ed3907c30b1e4de96530ea66a5db659b57d0b2171715.
+  assert.equal(hash(workerSource),'b13e47267391f50a2ff454f1dd7d9dc6395334afb4748e61fe5dd6624979a910');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
-  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c');
+  // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
+  // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
+  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'89c589f73779b3b61fafedb0a1adcf2a7ff84f9c5725fc6646e9595f6c3b4853');
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'0e34c15fcb327f65a6195dec9ded24fae7c96f6d2cb38f36e6a2694db0cf70ff');
   const workerContents=workerSource;
   const workerOutput=path.join(workerDirectory,'continuity.mjs');
@@ -204,7 +208,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     assert.notEqual(one.pins.epoch_id,two.pins.epoch_id);const z1=await seal(actor,one),z2=await seal(actor,one);
     assert.notEqual(z1.measurement.seal_id,z2.measurement.seal_id);const after=await counts(actor);
     assert.equal(after.epochs,before.epochs+2);assert.equal(after.seals,before.seals+2);
-    const published=await mcp(actor,'tools/list'),tool=published.body.result.tools.find(x=>x.name==='clued_audit_receipts');
+    const published=await mcp(actor,'tools/list'),tool=published.body.result.tools.find(x=>x.name==='whimwren_audit_receipts');
     if(counterexample)console.log(JSON.stringify({old_counterexample:'C1',readOnlyHint:tool.annotations.readOnlyHint,
       idempotentHint:tool.annotations.idempotentHint,created_epochs:after.epochs-before.epochs,created_seals:after.seals-before.seals}));
     assert.equal(tool.annotations.readOnlyHint,false);assert.equal(tool.annotations.idempotentHint,false);assert.equal(tool.annotations.destructiveHint,false);

@@ -29,6 +29,9 @@ const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `clued_bnd_${'w'.repeat(43)}`;
 const oauthToken = 'account-or-legacy-oauth-token';
 const WORK_TOOLS = ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_verify', 'clued_work_takeover'];
+// 489152fa B6 batch 1: tools/list publishes whimwren_* names; tools/call keeps
+// accepting WORK_TOOLS (clued_*) as the old-name regression.
+const PUBLIC_WORK_TOOLS = WORK_TOOLS.map((name) => 'whimwren_' + name.slice('clued_'.length));
 const require=createRequire(import.meta.url);
 
 function mcp(token, name, args = {}, id = 1) {
@@ -61,14 +64,16 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
   const worker = await loadContinuityWorker();
   const on = (await (await worker.fetch(list(bindingToken), enabled, ctx)).json()).result.tools;
   const off = (await (await worker.fetch(list(bindingToken), disabled, ctx)).json()).result.tools;
-  for (const name of WORK_TOOLS) {
+  for (const name of PUBLIC_WORK_TOOLS) {
     assert.ok(on.some((tool) => tool.name === name), `${name} advertised when enabled`);
     assert.ok(!off.some((tool) => tool.name === name), `${name} hidden when disabled`);
   }
   // Task 7a226a65: clued_script_identity_register is shown behind the same flag.
   assert.equal(off.length + WORK_TOOLS.length + 1, on.length, 'the flag adds exactly the five tools and clued_script_identity_register');
-  assert.ok(on.some((tool) => tool.name === 'clued_script_identity_register') && !off.some((tool) => tool.name === 'clued_script_identity_register'));
-  const byName = Object.fromEntries(on.map((tool) => [tool.name, tool]));
+  assert.ok(on.some((tool) => tool.name === 'whimwren_script_identity_register') && !off.some((tool) => tool.name === 'whimwren_script_identity_register'));
+  // Keyed by the canonical internal name so the schema assertions below are unchanged.
+  const byName = Object.fromEntries(on.map((tool) => [tool.name.startsWith('whimwren_')
+    ? 'clued_' + tool.name.slice('whimwren_'.length) : tool.name, tool]));
   assert.deepEqual(byName.clued_work_verify._meta['clued/requiredScopes'], ['context:read']);
   assert.equal(byName.clued_work_verify.annotations.readOnlyHint, false, 'qualified CI resolve can bind a relation');
   assert.equal(byName.clued_work_verify.annotations.idempotentHint, true);
@@ -142,7 +147,7 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
 test('verify schema keeps complete Host properties and closed normal/resolve/edit alternatives without a resolve scope default',async()=>{
   const worker=await loadContinuityWorker();
   const tools=(await (await worker.fetch(list(bindingToken),enabled,ctx)).json()).result.tools;
-  const schema=tools.find(tool=>tool.name==='clued_work_verify').inputSchema;
+  const schema=tools.find(tool=>tool.name==='whimwren_work_verify').inputSchema;
   const Ajv=require('ajv');
   const ajv=new Ajv({allErrors:true,useDefaults:true,formats:{uuid:/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i}});
   const validate=ajv.compile(schema), [normal,resolve,edit]=schema.anyOf;
@@ -201,7 +206,7 @@ test('verify schema keeps complete Host properties and closed normal/resolve/edi
 test('Host destructive projection preserves all verify command inputs and cannot downgrade edit authority',async()=>{
   const worker=await loadContinuityWorker();
   const tools=(await (await worker.fetch(list(bindingToken),enabled,ctx)).json()).result.tools;
-  const schema=tools.find(tool=>tool.name==='clued_work_verify').inputSchema;
+  const schema=tools.find(tool=>tool.name==='whimwren_work_verify').inputSchema;
   const Ajv=require('ajv');
   const editing={action:'verify_edit',scope:'project:55555555-5555-4555-8555-555555555555',
     claim_id:'22222222-2222-4222-8222-222222222222',fence:2,execution_epoch:3,lease_version:4,
@@ -234,7 +239,7 @@ test('Host destructive projection preserves all verify command inputs and cannot
 test('terminal admission removed: no renew command advertises or accepts terminal_release_ready',async()=>{
   const worker=await loadContinuityWorker();
   const tools=(await (await worker.fetch(list(bindingToken),enabled,ctx)).json()).result.tools;
-  const schema=tools.find(tool=>tool.name==='clued_work_renew').inputSchema;
+  const schema=tools.find(tool=>tool.name==='whimwren_work_renew').inputSchema;
   const Ajv=require('ajv'),ajv=new Ajv({allErrors:true,formats:{uuid:/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i}});
   const validate=ajv.compile(schema);
   const input={action:'authorize_head',scope:'global',claim_id:'22222222-2222-4222-8222-222222222222',fence:1,lease_version:1,
@@ -250,7 +255,7 @@ test('terminal admission removed: no renew command advertises or accepts termina
 test('authorize_head does not require target_branch and a call without it reaches the RPC',async()=>{
   const worker=await loadContinuityWorker();
   const tools=(await (await worker.fetch(list(bindingToken),enabled,ctx)).json()).result.tools;
-  const schema=tools.find(tool=>tool.name==='clued_work_renew').inputSchema;
+  const schema=tools.find(tool=>tool.name==='whimwren_work_renew').inputSchema;
   const branch=schema.anyOf.find(alternative=>alternative.properties.action.const==='authorize_head');
   assert.deepEqual(branch.required,['action','claim_id','fence','lease_version','lease_key','repository','head_sha','idempotency_key']);
   assert.match(schema.properties.target_branch.description,/work_claim_target_branch_not_served/);
@@ -328,7 +333,7 @@ test('real Worker Binding and OAuth resolve preserve omitted scope/claim and rea
 test('complete command alternatives preserve validation and Host-normalized private business fields', async () => {
   const worker=await loadContinuityWorker();
   const tools=(await (await worker.fetch(list(bindingToken),enabled,ctx)).json()).result.tools;
-  const schema=tools.find(tool=>tool.name==='clued_work_renew').inputSchema;
+  const schema=tools.find(tool=>tool.name==='whimwren_work_renew').inputSchema;
   // Existing lockfile dependency, independent JSON Schema implementation.
   const Ajv=require('ajv');
   const ajv=new Ajv({allErrors:true,formats:{uuid:/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i}});

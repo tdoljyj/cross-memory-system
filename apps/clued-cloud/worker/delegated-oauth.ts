@@ -7,6 +7,7 @@ import { storageReadTool, storageContentTool } from './storage-read-agent';
 import { storageConnectionsTool } from './storage-connections';
 import { OWNER_REQUEST_TOOL } from './owner-requests';
 import { permissionDenial, permissionDenialResult } from './permission-guidance';
+import { canonicalToolName } from './tool-names';
 import { mcpProfileEmailSnapshot, mcpProfileTool, type McpProfile } from './mcp-profile';
 
 const SCOPES = ['context:read', 'context:write', 'audit:read'];
@@ -314,12 +315,16 @@ async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthPr
     if (Array.isArray(payload)) return json({ error: 'batch_not_supported' }, 400);
     if (payload && typeof payload === 'object' && payload.jsonrpc === '2.0' && payload.method === 'tools/call') {
       const params = payload.params as Json | undefined;
-      const required = requiredToolScopes(String(params?.name), (params?.arguments || {}) as Json);
+      // 489152fa B6 batch 1: canonicalize by syntax before the scope and denial
+      // checks, so whimwren_X gets exactly the clued_X decision (and the denial
+      // names the canonical tool).
+      const name = canonicalToolName(params?.name);
+      const required = requiredToolScopes(String(name), (params?.arguments || {}) as Json);
       // A tool error, not an HTTP 403: Hosts drop the body of a 403, and the
       // Agent needs it to ask the Owner for the missing permission.
       if (!required || required.some(scope => !scopes.includes(scope))) {
         const missing = required ? required.filter(scope => !scopes.includes(scope)) : null;
-        const denial = permissionDenial('insufficient_scope', params?.name, params?.arguments, missing);
+        const denial = permissionDenial('insufficient_scope', name, params?.arguments, missing);
         return json({ jsonrpc: '2.0', id: payload.id ?? null, result: permissionDenialResult(denial) }, 200);
       }
     }

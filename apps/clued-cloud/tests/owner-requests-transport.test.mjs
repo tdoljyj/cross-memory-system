@@ -14,6 +14,9 @@ const bindingToken = `clued_bnd_${'o'.repeat(43)}`;
 const oauthToken = 'account-or-legacy-oauth-token';
 const REQUEST_ID = '33333333-3333-4333-8333-333333333333';
 const TOOL = 'clued_owner_request';
+// 489152fa B6 batch 1: tools/list publishes whimwren_owner_request; the calls
+// below keep the clued_ name as the old-name regression.
+const PUBLIC_TOOL = 'whimwren_owner_request';
 
 function mcp(token, name, args = {}, id = 1) {
   return new Request('https://clued.test/mcp', {
@@ -51,8 +54,8 @@ test('the tool is advertised only behind WHIMWREN_OWNER_REQUESTS_V1, with contex
   const on = (await (await worker.fetch(list(bindingToken), enabled, ctx)).json()).result.tools;
   const off = (await (await worker.fetch(list(bindingToken), disabled, ctx)).json()).result.tools;
   assert.equal(off.length + 1, on.length, 'the flag adds exactly one tool');
-  assert.ok(!off.some((tool) => tool.name === TOOL));
-  const tool = on.find((entry) => entry.name === TOOL);
+  assert.ok(!off.some((tool) => tool.name === PUBLIC_TOOL));
+  const tool = on.find((entry) => entry.name === PUBLIC_TOOL);
   assert.ok(tool);
   // context:read is the lowest it advertises: connection.permission asks need no
   // scope at all (the database checks the live connection), other actions need context:write.

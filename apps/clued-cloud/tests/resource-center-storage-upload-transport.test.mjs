@@ -111,8 +111,8 @@ async function withDatabase(fn) {
 test("discovery: upload_begin and binary submit variants exist only with every binary flag", async () => {
   for (const [env, expected] of [[{ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...baseEnv(), WHIMWREN_STORAGE_BINARY_V1: undefined }, false], [{ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...baseEnv(), WHIMWREN_STORAGE_JOBS_V2: undefined }, false], [baseEnv(), true]]) {
     const tools = (await (await worker.fetch(rpc("tools/list", {}), env)).json()).result.tools;
-    assert.equal(tools.some(t => t.name === "clued_storage_upload_begin"), expected);
-    assert.equal(tools.find(t => t.name === "clued_storage_submit").inputSchema.properties.mutation.oneOf.length, expected ? 13 : 9);
+    assert.equal(tools.some(t => t.name === "whimwren_storage_upload_begin"), expected);
+    assert.equal(tools.find(t => t.name === "whimwren_storage_submit").inputSchema.properties.mutation.oneOf.length, expected ? 13 : 9);
     if (!expected) assert.equal((await worker.fetch(new Request(origin + "/storage/staging/" + randomUUID(), { method: "PUT", body: "x", headers: { "x-clued-upload-token": "x" } }), env)).status, 404);
   }
 });

@@ -24,7 +24,7 @@ test('MTPE inspection tools are read-only and route Binding/OAuth calls to the s
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }), env, ctx);
   const tools = (await listed.json()).result.tools;
-  for (const name of ['clued_mtpe_snapshot', 'clued_mtpe_validate']) {
+  for (const name of ['whimwren_mtpe_snapshot', 'whimwren_mtpe_validate']) {
     const tool = tools.find((item) => item.name === name);
     assert.ok(tool, `${name} must be advertised`);
     assert.equal(tool.annotations.readOnlyHint, true);
@@ -32,7 +32,7 @@ test('MTPE inspection tools are read-only and route Binding/OAuth calls to the s
     assert.deepEqual(tool._meta['clued/requiredScopes'], ['context:read']);
     assert.deepEqual(tool.inputSchema, { type: 'object', properties: {}, additionalProperties: false });
   }
-  const ownerPin = tools.find((item) => item.name === 'clued_mtpe_owner_pin');
+  const ownerPin = tools.find((item) => item.name === 'whimwren_mtpe_owner_pin');
   assert.ok(ownerPin);
   assert.equal(ownerPin.annotations.readOnlyHint, false);
   assert.equal(ownerPin.annotations.destructiveHint, false);
@@ -43,7 +43,7 @@ test('MTPE inspection tools are read-only and route Binding/OAuth calls to the s
   assert.deepEqual(ownerPin.inputSchema.properties.expected_current_focus_id.anyOf,
     [{ type: 'string', format: 'uuid' }, { type: 'null' }]);
   assert.match(ownerPin.description, /owner_pin_focus_conflict/);
-  assert.match(ownerPin.description, /clued_work_claim/);
+  assert.match(ownerPin.description, /whimwren_work_claim/);
   // The Owner's custom priority (20261031070000): on the Owner's request only, with the Owner's words.
   assert.deepEqual(ownerPin.inputSchema.properties.operation.enum, ['set', 'cancel', 'custom_priority_set']);
   assert.deepEqual([ownerPin.inputSchema.properties.priority.minimum, ownerPin.inputSchema.properties.priority.maximum], [0, 100]);

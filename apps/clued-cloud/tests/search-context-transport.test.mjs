@@ -69,7 +69,7 @@ test('the search schema states the paging limit', async () => {
   const { restore } = mockFetch(() => Response.json({}));
   try {
     const response = await worker.fetch(mcp(null, null, 'tools/list'), env, ctx);
-    const tool = (await response.json()).result.tools.find((t) => t.name === 'clued_search_context');
+    const tool = (await response.json()).result.tools.find((t) => t.name === 'whimwren_search_context');
     assert.equal(tool.inputSchema.properties.cursor.maximum, 10000);
     assert.match(tool.description, /10000 results/);
     assert.match(tool.description, /session_context_mismatch/);

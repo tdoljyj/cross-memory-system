@@ -330,7 +330,7 @@ test('real OAuth profile publishes its exclusive identity schema and account mar
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const tools = (await response.json()).result.tools;
-    const descriptors = tools.filter(tool => tool.name === 'clued_account_profile');
+    const descriptors = tools.filter(tool => tool.name === 'whimwren_account_profile');
     assert.equal(descriptors.length, 1);
     const descriptor = descriptors[0];
     assert.deepEqual(descriptor.inputSchema, { type: 'object', properties: {}, additionalProperties: false });
@@ -344,8 +344,8 @@ test('real OAuth profile publishes its exclusive identity schema and account mar
     assert.deepEqual(descriptor.securitySchemes, [{ type: 'oauth2', scopes: [] }]);
     assert.deepEqual(descriptor.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.equal(tools.filter(tool => tool._meta?.['openai/profile'] === true).length, 1);
-    assert.ok(tools.some(tool => tool.name === 'clued_session_resume'));
-    assert.ok(tools.some(tool => tool.name === 'clued_record_list'));
+    assert.ok(tools.some(tool => tool.name === 'whimwren_session_resume'));
+    assert.ok(tools.some(tool => tool.name === 'whimwren_record_list'));
     assert.deepEqual(f.calls.slice(before).map(row => row.name), ['clued_authorization_status_v12']);
     assert.deepEqual(requiredToolScopes('clued_account_profile'), []);
   } finally { globalThis.fetch = originalFetch; }
@@ -970,5 +970,21 @@ test('a rejected Worker JWT leaves the OAuth refresh token usable after gateway 
     assert.deepEqual(f.env.OAUTH_KV.rows, before);
     globalThis.fetch = wire;
     assert.equal((await f.run('/oauth/token', options())).status, 200);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+// 489152fa B6 batch 1 T4: the delegated OAuth entry canonicalizes by syntax too —
+// the scope check and the continuity dispatch treat whimwren_X exactly like clued_X.
+test('T4 delegated OAuth tools/call accepts whimwren_ names identically', async () => {
+  const f = fixture(); try {
+    const id = await client(f), token = await approve(f, id, await begin(f, id));
+    const legacyCallsBefore = f.calls.length;
+    const legacy = await profileRpc(f.run, token.access_token, 'clued_account_profile', {});
+    assert.ok(legacy, 'the old name keeps working');
+    const legacyCalls = f.calls.slice(legacyCallsBefore);
+    const modernBefore = f.calls.length;
+    const modern = await profileRpc(f.run, token.access_token, 'whimwren_account_profile', {});
+    assert.ok(modern, 'the public name must be served, not refused');
+    assert.deepEqual(modern, legacy, 'both names must publish the same profile');
   } finally { globalThis.fetch = originalFetch; }
 });

@@ -19,6 +19,11 @@ export const AGENT_INBOX_TOOL = "clued_agent_inbox";
 export const AGENT_INBOX_SUMMARY_RPC = "clued_agent_inbox_summary_v1";
 export const AGENT_INBOX_SUMMARY_OAUTH_TOOL = "clued_agent_inbox_summary";
 
+// 489152fa B6 batch 1: Worker-generated agent-facing hints quote tool names;
+// they are published through the whole-word rename at use time (the registry is
+// filled by the continuity worker at module load; a bare import is unchanged).
+import { publicToolName, publicToolText } from "./tool-names";
+
 export const agentMessageRpcByTool = {
   [AGENT_MESSAGE_SEND_TOOL]: "clued_agent_message_send_v1",
   [AGENT_INBOX_TOOL]: "clued_agent_inbox_v1",
@@ -164,11 +169,11 @@ export function withAgentInbox(result: unknown, summary: unknown): unknown {
       open_request_count: open,
       awaiting_reply_count: typeof body.awaiting_reply_count === "number" ? body.awaiting_reply_count : 0,
       latest_unread: Array.isArray(body.latest_unread) ? body.latest_unread : [],
-      ...(unread > 0 || open > 0 ? { how_to: inboxHowTo(body.claim_id), notice: AGENT_MESSAGE_NOTICE } : {}),
-      ...(messagesEnabled ? {} : { messages_disabled_notice: AGENT_MESSAGES_DISABLED_NOTICE }),
+      ...(unread > 0 || open > 0 ? { how_to: publicToolText(inboxHowTo(body.claim_id)), notice: AGENT_MESSAGE_NOTICE } : {}),
+      ...(messagesEnabled ? {} : { messages_disabled_notice: publicToolText(AGENT_MESSAGES_DISABLED_NOTICE) }),
       owner_answer_count: answerCount,
       owner_answers: Array.isArray(body.owner_answers) ? body.owner_answers : [],
-      ...(answerCount > 0 ? { owner_answer_how_to: OWNER_ANSWER_HOW_TO } : {}),
+      ...(answerCount > 0 ? { owner_answer_how_to: publicToolText(OWNER_ANSWER_HOW_TO) } : {}),
     },
   };
 }
@@ -195,9 +200,9 @@ export function withCoordinationHint(result: unknown): unknown {
   return {
     ...body,
     coordinate: {
-      tool: AGENT_MESSAGE_SEND_TOOL,
+      tool: publicToolName(AGENT_MESSAGE_SEND_TOOL),
       holders,
-      how_to: "Do not retry under another title, Task, key or connection. Write to each holder with clued_agent_message_send to.claim_id, say what you need (release, an expected release time, or a narrower write_set), and tell the Owner in one line who holds it and that you asked. Check for the answer with clued_agent_inbox view sent or thread_id; claim again only once the holder has released or narrowed.",
+      how_to: publicToolText("Do not retry under another title, Task, key or connection. Write to each holder with clued_agent_message_send to.claim_id, say what you need (release, an expected release time, or a narrower write_set), and tell the Owner in one line who holds it and that you asked. Check for the answer with clued_agent_inbox view sent or thread_id; claim again only once the holder has released or narrowed."),
     },
   };
 }

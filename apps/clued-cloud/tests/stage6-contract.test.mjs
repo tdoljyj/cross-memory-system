@@ -223,7 +223,7 @@ test("current-state answers are sourced from BeamingFace on every injected surfa
   assert.match(skill, /Required for any question about the current or latest state/);
   assert.match(skill, /must come from Whimwren/);
   const instructions = init.result?.instructions ?? "";
-  assert.match(instructions, /answered only from records read in this session after clued_session_resume/);
+  assert.match(instructions, /answered only from records read in this session after whimwren_session_resume/);
   assert.match(instructions, /host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources/);
   assert.match(instructions, /say the current state is unknown/);
 });

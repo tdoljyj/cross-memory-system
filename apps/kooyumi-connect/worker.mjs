@@ -149,7 +149,10 @@ async function proof(r,e,id){
 }
 function tool(x){
   if(!x||x.jsonrpc!=='2.0'||x.method!=='tools/call')return null;
-  let n=x.params?.name;return new Set(['clued_session_resume','clued_project_list','clued_record_list','clued_read_log','clued_search_context','clued_audit_receipts']).has(n)?n:null
+  // 489152fa B6 batch 1: a public whimwren_X name canonicalizes by syntax to clued_X
+  // before the whitelist; mcp_tool and the resume check keep the canonical name.
+  let n=x.params?.name;if(typeof n==='string'&&n.startsWith('whimwren_'))n='clued_'+n.slice('whimwren_'.length);
+  return new Set(['clued_session_resume','clued_project_list','clued_record_list','clued_read_log','clued_search_context','clued_audit_receipts']).has(n)?n:null
 }
 function protectedResultSucceeded(response,request){
   const result=response?.result,value=result?.structuredContent;
