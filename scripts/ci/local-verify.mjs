@@ -1,7 +1,7 @@
 // Local verification before a push (defect 66b7bf56, Owner Decision ecef33d5).
 //
 // Runs the suites the required checks (whimwren-required-tests.yml) would run for
-// this change, the way they run them, on Windows and (--linux) in CluedDev-Linux, and
+// this change, the way they run them, on Windows and (--linux) in WhimwrenDev-Linux, and
 // reports only the failures the change brings: a suite that fails is run again
 // on main, and each failing command is compared with the same command there.
 //
@@ -17,8 +17,8 @@
 //                 changes against main select them with the required checks' own
 //                 selectSuites (ci-required-selection.mjs of main, or of --base; the
 //                 call the "Select suites" step of ci-suites makes), and only those
-//                 run, on Windows and in CluedDev-Linux (on a non-Windows host, here
-//                 alone; on Windows without CluedDev-Linux the Linux result is
+//                 run, on Windows and in WhimwrenDev-Linux (on a non-Windows host, here
+//                 alone; on Windows without WhimwrenDev-Linux the Linux result is
 //                 "could not compare" and, when a suite is selected, the exit status 1). It prints the line CI
 //                 logs for each check ("ci-suites: selected by changed paths;
 //                 suites: ...") and, for each suite, the changed files that picked
@@ -31,7 +31,7 @@
 //                 they are also copied into the Linux clone).
 //   --suite       run only these suites (default: what the selection picks,
 //                 on Windows alone unless --linux).
-//   --linux       also run in CluedDev-Linux (set up by
+//   --linux       also run in WhimwrenDev-Linux (set up by
 //                 setup-clued-dev-linux.ps1), at the same time as the Windows
 //                 run; --linux-only runs only there.
 //   --fresh-base  run main's suites again instead of reusing their results.
@@ -72,7 +72,7 @@
 // Logs, worktrees, results of main and the dependency cache (about 10 GB) live
 // under <data drive>:\clued-dev\cache\clued-local-verify on Windows: the first
 // fixed drive after the system drive (as setup-clued-dev-linux.ps1 picks), or
-// CLUED_DEV_ROOT (the same root setup-clued-dev-linux.ps1 installs CluedDev-Linux
+// CLUED_DEV_ROOT (the same root setup-clued-dev-linux.ps1 installs WhimwrenDev-Linux
 // under) or, for this directory alone, CLUED_LOCAL_VERIFY_HOME;
 // ~/.cache/clued-local-verify where there is no other drive. Never on the system
 // drive when another exists: the CI host's watchdog pauses the runners when it
@@ -109,7 +109,7 @@ import { CLOUD_APP_DIRS, cloudAppPath, cloudPathIn } from './cloud-app.mjs';
 
 export { HOST_KEEPS, RUN_NEEDS };
 export const REPOSITORY = 'tdoljyj/cross-memory-system';
-export const DISTRIBUTION = 'CluedDev-Linux';
+export const DISTRIBUTION = 'WhimwrenDev-Linux';
 // The Node version whimwren-required-tests.yml sets up.
 export const CI_NODE = '24.19.0';
 const CACHE_VERSION = 5; // 5: tests run with a temporary directory of their own (a failure message may name its drive)
@@ -1828,7 +1828,7 @@ async function main(argv) {
   }
   const options = parseArgs(argv);
   options.linux = runsLinux(options);
-  if (options.affected && !options.linux) console.log('local-verify: --affected: this host has no CluedDev-Linux side to add; this side only');
+  if (options.affected && !options.linux) console.log('local-verify: --affected: this host has no WhimwrenDev-Linux side to add; this side only');
   if (options.linux && process.platform !== 'win32') throw new Error('--linux runs from Windows; here the run already is on Linux');
   const root = git(['rev-parse', '--show-toplevel']);
   const home = cacheHome();

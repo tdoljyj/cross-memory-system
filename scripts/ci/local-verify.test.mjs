@@ -223,7 +223,7 @@ test('paths, keys and the environment the commands get', () => {
   assert.equal(toWslPath('C:\\w\\repo\\.git'), '/mnt/c/w/repo/.git');
   assert.equal(toWslPath('D:/x/y/'), '/mnt/d/x/y');
   assert.throws(() => toWslPath('/home/dev'), /not a drive path/);
-  assert.equal(windowsPathOf('/home/dev/logs/a.log'), '\\\\wsl.localhost\\CluedDev-Linux\\home\\dev\\logs\\a.log');
+  assert.equal(windowsPathOf('/home/dev/logs/a.log'), '\\\\wsl.localhost\\WhimwrenDev-Linux\\home\\dev\\logs\\a.log');
   assert.equal(windowsPathOf('C:\\logs\\a.log'), 'C:\\logs\\a.log');
   assert.equal(cacheHome({ CLUED_LOCAL_VERIFY_HOME: '/x' }, '/home/dev'), path.resolve('/x'));
   assert.equal(cacheHome({ LOCALAPPDATA: '/appdata' }, '/home/me', { platform: 'linux' }), path.resolve('/home/me', '.cache', 'clued-local-verify'), 'never under AppData');

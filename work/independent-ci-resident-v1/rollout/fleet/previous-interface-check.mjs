@@ -281,7 +281,7 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
     if (!/^ℹ pass [1-9][0-9]*$/m.test(stdout) || !/^ℹ skipped 0$/m.test(stdout) || /^ℹ (?:skipped|cancelled) [1-9]/m.test(stdout)) {
       throw new Error('FLEET_PREVIOUS_TESTS_NOT_EXECUTED');
     }
-    return { status: 'PASS', commit, previousCommit: previous.commit, migrationsSha256: migrationTreeDigest(commit, root), files: [CONTRACT_FILE] };
+    return { status: 'PASS', commit, previousCommit: previous.commit, migrationsSha256: migrationTreeDigest(commit, root), files: [contractFile] };
   } finally {
     await fs.rm(stage, { recursive: true, force: true, maxRetries: 3 });
   }

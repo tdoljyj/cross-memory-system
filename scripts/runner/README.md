@@ -225,9 +225,9 @@ writes it, for an elevated run whose window closes).
 `clued-runner-hook-loader.test.mjs`). One round, in this order (stop at the first failure; a
 production failure is not retried, `--rollback` restores the old hook with no restart):
 
-1. DESK, WSL distribution `CluedCI-Linux` (root by default there, no UAC; its four Linux runners
+1. DESK, WSL distribution `WhimwrenCI-Linux` (root by default there, no UAC; its four Linux runners
    share the one folder):
-   `wsl.exe -d CluedCI-Linux -u root -- <node> <repo>/scripts/runner/install-hook-loader.mjs --loader <L> --sha256 <H>`
+   `wsl.exe -d WhimwrenCI-Linux -u root -- <node> <repo>/scripts/runner/install-hook-loader.mjs --loader <L> --sha256 <H>`
    (`<node>`: the runners' own node, as in the drop-in's `CLUED_RUNNER_HOOK_NODE`; `<repo>` and
    `<L>` as `/mnt/...` paths). Then wait for the next job on those runners (the 15-minute heartbeat)
    and find `[loader 1.0.0]` and the merged `[hook <version>]` in its "Set up runner" log before

@@ -2739,14 +2739,15 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
 }
 
 // B5 (the app's move): the replay passes with the previous commit and the candidate on the same side of the move (old, new) and across
-// it; the evidence names the contract in its canonical (old) form, and the migrations digest is the same for the same files in either
-// directory.
+// it; the evidence names the contract where the previous commit's tree has it (B7: a commit sealed after the move names
+// apps/whimwren-cloud), and the migrations digest is the same for the same files in either directory.
 for (const [previousDir, candidateDir] of [['apps/clued-cloud', 'apps/clued-cloud'], ['apps/clued-cloud', 'apps/whimwren-cloud'],
   ['apps/whimwren-cloud', 'apps/whimwren-cloud']]) {
   test(`B5：前一个封存提交在 ${previousDir}、候选在 ${candidateDir}，回放取候选的迁移与夹具，放在前一个提交自己的应用目录下`, async t => {
     const { root, commit, previous, run } = await prepareContractReplay(t, { layout: 'previousHasContract', previousDir, candidateDir });
     const { migrationTreeDigest } = await previousCheckModule();
-    assert.deepEqual(await run(), { status: 'PASS', commit, previousCommit: previous, migrationsSha256: migrationTreeDigest(commit, root), files: [CONTRACT] });
+    assert.deepEqual(await run(), { status: 'PASS', commit, previousCommit: previous, migrationsSha256: migrationTreeDigest(commit, root),
+      files: [CONTRACT.replace(/^apps\/clued-cloud\//, `${previousDir}/`)] });
   });
 }
 

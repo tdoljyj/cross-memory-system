@@ -79,9 +79,9 @@ test('both nodes render from the same parts: one standard, one governance block 
     assert.match(r.text, new RegExp(`^\\$interval=${STANDARD.schedule.probe_seconds}$`, 'm'));
     assert.doesNotMatch(r.text, /capacity-alert\.json|watchdog-clued-ci|C:\\clued-ci\\state/, 'one status file, no marker of the old watchdog');
   }
-  assert.match(company.text, /\$distro='CluedCI-Linux'/);
+  assert.match(company.text, /\$distro='WhimwrenCI-Linux'/);
   for (const root of ['/home/runner/actions-runner', '/home/runner/actions-runner-02', '/home/runner/actions-runner-03', '/home/runner/actions-runner-04']) assert.ok(company.text.includes(`'${root}'`), root);
-  assert.match(company.text, /\$residentDistro='CluedResident-Linux'/);
+  assert.match(company.text, /\$residentDistro='WhimwrenResident-Linux'/);
   assert.match(company.text, /\$worktreeRoots=@\('C:\\w\\tmp','D:\\w\\tmp'\)/);
   assert.doesNotMatch(home.text, /Invoke-CapacityStep|\$distro=/, 'TURING\'s Linux runner is retired: no runner part');
   assert.match(home.text, /\$residentDistro='Ubuntu-24\.04'/);
@@ -229,7 +229,7 @@ function step(t, { caps, busy = false, active = [], state = null, body }) {
     "function Start-LinuxRunners { [void]$events.Add('start') }",
     'function Show-Toast([string]$title, [string]$text) { }',
     body,
-    "'events=' + ($events -join ',')", "'suspended=' + $capacitySuspended", "'hold=' + ($linuxHold | ConvertTo-Json -Compress)"], { prelude: ["$lastDeferral=''", levels, "$distro='CluedCI-Linux'"] });
+    "'events=' + ($events -join ',')", "'suspended=' + $capacitySuspended", "'hold=' + ($linuxHold | ConvertTo-Json -Compress)"], { prelude: ["$lastDeferral=''", levels, "$distro='WhimwrenCI-Linux'"] });
   return { ...out, events: at(out.lines, 'events'), suspended: at(out.lines, 'suspended'), hold: at(out.lines, 'hold'),
     state: fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8').replace(/^\uFEFF/, '')) : null };
 }
@@ -288,17 +288,17 @@ test('a sweep goes to WSL as one bash -c with the script base64-encoded and no d
   const out = run(t, r, ['notify', 'sweep'], [
     '$calls = New-Object System.Collections.ArrayList',
     "function wsl.exe { [void]$calls.Add(($args -join ' ')); 'deleted 12 /x/a'; 'deleted 3 /x/b'; 'debt 4'; 'freed 15'; $global:LASTEXITCODE = 0 }",
-    "$x = Invoke-Sweep 'CluedCI-Linux' 'runner' @('runner_checkout', 14, 10, 16, '/home/runner/actions-runner')",
+    "$x = Invoke-Sweep 'WhimwrenCI-Linux' 'runner' @('runner_checkout', 14, 10, 16, '/home/runner/actions-runner')",
     "'x=' + $x.Objects + ',' + $x.Freed + ',' + $x.Debt",
-    "[void](Invoke-Sweep 'CluedCI-Linux' 'runner' @('runner_checkout', 14, 10, 16, '/r')); [void](Invoke-Sweep 'CluedCI-Linux' 'runner' @('runner_checkout', 14, 10, 16, '/r'))",
+    "[void](Invoke-Sweep 'WhimwrenCI-Linux' 'runner' @('runner_checkout', 14, 10, 16, '/r')); [void](Invoke-Sweep 'WhimwrenCI-Linux' 'runner' @('runner_checkout', 14, 10, 16, '/r'))",
     "'debt=' + ($debt | ConvertTo-Json -Compress)", "'call=' + $calls[0]", "'actions=' + $actions.Count"]);
   assert.equal(at(out.lines, 'x'), '2,15,4');
-  assert.equal(at(out.lines, 'debt'), '{"CluedCI-Linux:runner_checkout":4}');
+  assert.equal(at(out.lines, 'debt'), '{"WhimwrenCI-Linux:runner_checkout":4}');
   const call = at(out.lines, 'call');
-  assert.ok(call.startsWith('-d CluedCI-Linux -u runner -e bash -c set -f; echo $0 | base64 -d | timeout 60 bash -s -- $@ '), call);
+  assert.ok(call.startsWith('-d WhimwrenCI-Linux -u runner -e bash -c set -f; echo $0 | base64 -d | timeout 60 bash -s -- $@ '), call);
   assert.ok(call.endsWith(' runner_checkout 14 10 16 /home/runner/actions-runner'), call);
   assert.doesNotMatch(call, /"/);
-  assert.equal(out.log.split(/\r?\n/).filter((l) => l.startsWith('ALERT debt:CluedCI-Linux:runner_checkout')).length, 1, 'debt three rounds running alerts once');
+  assert.equal(out.log.split(/\r?\n/).filter((l) => l.startsWith('ALERT debt:WhimwrenCI-Linux:runner_checkout')).length, 1, 'debt three rounds running alerts once');
   assert.equal(at(out.lines, 'actions'), '3');
 });
 

@@ -1,7 +1,7 @@
-# Sets up CluedDev-Linux, the WSL distribution used only for local verification
+# Sets up WhimwrenDev-Linux, the WSL distribution used only for local verification
 # on Linux (defect 66b7bf56, Owner Decision ecef33d5): Ubuntu 24.04 with the
 # Node version the required checks use, Python 3 and Git. It is separate from
-# CluedCI-Linux (the self-hosted runners) and CluedResident-Linux (the resident
+# WhimwrenCI-Linux (the self-hosted runners) and WhimwrenResident-Linux (the resident
 # CI), so a local run never competes with or touches them.
 #
 #   pwsh -NoProfile -File scripts/ci/setup-clued-dev-linux.ps1
@@ -41,7 +41,7 @@
 # use the system drive, -Plan only prints the places and the free space.
 #Requires -Version 7.3
 param(
-    [string]$Name = 'CluedDev-Linux',
+    [string]$Name = 'WhimwrenDev-Linux',
     [string]$DataRoot,
     [string]$InstallDir,
     [string]$DownloadDir,
@@ -127,7 +127,7 @@ $existingBase = Get-DistributionBasePath
 if ($placeError -and -not $existingBase) { throw $placeError }
 if ($existingBase -and (Test-OnSystemDrive $existingBase)) {
     $target = if ($InstallDir) { $InstallDir } else { '<a folder on another drive>' }
-    Write-Warning "$Name keeps its virtual disk on the system drive ($existingBase). Move it when every WSL distribution may stop (wsl --shutdown stops them all, the CI runners' CluedCI-Linux too): wsl --shutdown, then wsl --manage $Name --move $target"
+    Write-Warning "$Name keeps its virtual disk on the system drive ($existingBase). Move it when every WSL distribution may stop (wsl --shutdown stops them all, the CI runners' WhimwrenCI-Linux too): wsl --shutdown, then wsl --manage $Name --move $target"
 }
 # local-verify's cache used to live here, on the system drive
 $oldCache = Join-Path $env:USERPROFILE '.cache\clued-local-verify'
