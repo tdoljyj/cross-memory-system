@@ -1986,6 +1986,27 @@ test('单独改发布、构建、节点入口或迁移文件都执行真实舰�
   }
 });
 
+// 2f404059：交付主文件只在 Linux 的 production-schema 跑，文件里按 win32 注册的安装器用例在 CI 上从没执行过。拆出的 Windows
+// 文件由 fleet-contract（win32）执行；主文件留给上一代回放，不再按平台注册；每个文件只在一个平台、一个套件执行一次。
+test('Windows 安装器用例拆到 fleet-contract 执行，交付主文件留在 production-schema 且不按平台注册（2f404059）', () => {
+  const delivery = 'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs';
+  const windows = 'apps/clued-cloud/tests/fleet-installer-windows-db.test.mjs';
+  const shared = 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs';
+  assert.deepEqual([...selection.planFiles('fleet-contract', { root: ROOT, files: [windows] }).named], [windows]);
+  assert.deepEqual([...selection.planFiles('production-schema', { root: ROOT, files: [delivery] }).named], [delivery]);
+  for (const input of ['work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1', windows, shared]) {
+    assert.ok(selectSuites('ci-suites', [input], 'win32').suites.includes('fleet-contract'), input);
+  }
+  assert.deepEqual(selectSuites('migration-verify', [shared], 'linux').suites, ['production-schema']);
+  assert.doesNotMatch(readFileSync(path.join(ROOT, delivery), 'utf8'), /process\.platform/);
+  const runners = (file) => Object.entries(SUITE_COMMANDS).filter(([, commands]) => commands.some(({ cwd, argv }) =>
+    argv.some((arg) => path.posix.join(cwd, arg) === file))).map(([id]) => id);
+  assert.deepEqual(runners(windows), ['fleet-contract']);
+  assert.deepEqual(runners(delivery), ['production-schema']);
+  assert.deepEqual(suitePlatforms('fleet-contract'), ['win32']);
+  assert.deepEqual(suitePlatforms('production-schema'), ['linux']);
+});
+
 test('单独改 bootstrap 或安装入口会执行 Windows 舰队安装前置检查', () => {
   const resident = 'work/independent-ci-resident-v1';
   const testFile = 'rollout/test/fleet-delivery-windows.test.mjs';

@@ -1,7 +1,8 @@
 # This file is loaded from the package tree. The destructive phases run under
 # the bootstrap's machine mutex and same-operator administrator token.
+$FleetProductionCiRoot = 'C:\ProgramData\CluedIndependentCI'
 $FleetResources = [ordered]@{
-  ciRoot = 'C:\ProgramData\CluedIndependentCI'
+  ciRoot = $FleetProductionCiRoot
   controlRoot = 'C:\ProgramData\CluedControl'
   journalRoot = 'C:\ProgramData\CluedFleetLifecycle'
   services = @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')
@@ -768,6 +769,11 @@ function Get-FleetInstallPauseProof($terminal) {
 # through the installed Resume door before it asks the server to return the
 # node: the server returns or admits only a node that reports NORMAL.
 function Resume-FleetInstallPause($proof, [string]$rearmSha, [string]$out) {
+  # A test process never lifts, or even reads, this host's production pause
+  # (628cad1b): it isolates ciRoot or it stops here before any file access.
+  if (($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) -and $FleetResources.ciRoot -ieq $FleetProductionCiRoot) {
+    throw 'FLEET_PRODUCTION_ROOT_UNDER_TEST'
+  }
   $root = Join-Path $FleetResources.ciRoot 'resident'
   $paused = Join-Path $root 'state\PAUSED.json'
   # Already lifted, for example by an earlier run of this step: stale, go on.
