@@ -40,7 +40,7 @@ function admitted(job, observed, packet, { mergeQueueHead = false, slot = {}, ba
 }
 // Branch rules and the test merge stage 8 reads (shape as in resident-v2-publishers.test.mjs): the six checks pinned to
 // 5368905, strict on, the test merge exactly [BASE, HEAD] with HEAD's own tree.
-const SIX = ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot'];
+const SIX = ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot'];
 const TREE = 'c'.repeat(40), TEST_MERGE = 'd'.repeat(40);
 const branchRules = () => [
   { type: 'deletion', rulesetId: 24182890, parameters: null },

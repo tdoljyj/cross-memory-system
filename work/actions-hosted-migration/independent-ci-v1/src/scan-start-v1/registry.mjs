@@ -18,10 +18,9 @@ const PUBLISHER_APP_ID = 5368905;
 export const REPOSITORY = 'tdoljyj/cross-memory-system';
 export const REPOSITORY_ID = 1334673495;
 // The six required checks of ruleset 24182890, all pinned to integration 5368905.
-export const REQUIRED_CHECK_NAMES = Object.freeze(['gitleaks', 'trivy', 'kooyumi-work-admission',
-  'kooyumi-admission-verified', 'kooyumi-merge-slot', 'contract-placement']);
-// Rename B7: the new names of the six (train-rules.mjs#REQUIRED_CHECK_NEW_NAMES). A hosted job may carry neither name of a required check.
-const REQUIRED_CHECK_ANY_NAME = Object.freeze([...REQUIRED_CHECK_NAMES, 'whimwren-work-admission', 'whimwren-admission-verified', 'whimwren-merge-slot']);
+// Whimwren rename B7 step 3: under their new names (train-rules.mjs#REQUIRED_CHECK_NAMES). A hosted job may not carry one of them.
+export const REQUIRED_CHECK_NAMES = Object.freeze(['gitleaks', 'trivy', 'whimwren-work-admission',
+  'whimwren-admission-verified', 'whimwren-merge-slot', 'contract-placement']);
 // The roles the frozen registry names, each with its own required check name.
 const RELAYABLE_ROLES = Object.freeze({ gitleaks: 'gitleaks', trivy: 'trivy' });
 // An optional per-role input pin field of the document (trivy's checks bundle digest).
@@ -86,7 +85,7 @@ function names(roles, code) {
     // merges when it fails, whatever integration the ruleset pins. The hosted job
     // name must differ from its own required name and from every required name.
     if (entry.hostedCheckName === entry.checkName) fail('RELAY_REGISTRY_CHECK_NAMES_EQUAL', role);
-    insist(!REQUIRED_CHECK_ANY_NAME.includes(entry.hostedCheckName), 'RELAY_REGISTRY_HOSTED_NAME_IS_REQUIRED', role);
+    insist(!REQUIRED_CHECK_NAMES.includes(entry.hostedCheckName), 'RELAY_REGISTRY_HOSTED_NAME_IS_REQUIRED', role);
     insist(!hosted.has(entry.hostedCheckName), code, `${role}.hostedCheckName.duplicate`);
     hosted.add(entry.hostedCheckName);
     insist(typeof entry.workflowPath === 'string' && WORKFLOW.test(entry.workflowPath) && !workflows.has(entry.workflowPath), code, `${role}.workflowPath`);

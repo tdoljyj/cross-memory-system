@@ -528,9 +528,9 @@ export const SAME_EVENT_MS = 15_000;
 // and the negative-only execution_current observation never admit a job.
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
 export const INDEPENDENT_ADMISSION_CHECK = "whimwren-work-admission";
-// Whimwren 改名 B7 第 3 步：规范名是新名；App 5368905 的写侧仍发旧名 kooyumi-work-admission，这一条暂时新旧都认
-// （与 scripts/ci/clued-work-admission.mjs 的 INDEPENDENT_ADMISSION_CHECKS 相同），等写侧换成新名后删旧名。
-export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK, "kooyumi-work-admission"]);
+// Whimwren 改名 B7 第 3 步：App 5368905 的写侧已改发新名，这里只认新名，旧名 kooyumi-work-admission 不再认
+// （与 scripts/ci/clued-work-admission.mjs 的 INDEPENDENT_ADMISSION_CHECKS 相同）。
+export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK]);
 const NATIVE_ADMISSION_ID = /^independent-ci:native-work-admission:(?:[a-f0-9]{64}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}:a[1-9][0-9]{0,9}|v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9})$/;
 
 // A kind of admission check of App 5368905: its name, the shape of its external_id, and whether its summary must name the
@@ -1117,7 +1117,7 @@ export function forkRefusal(pr, repository) {
 // this runner only when every item holds, and a refusal names every item that does not:
 //   - the dispatch is on the default branch (the workflow's definition is the default branch's, not the snapshot's);
 //   - inputs.sha is a commit SHA and refs/heads/clued-test/<sha> of this repository points at it (no other ref admits);
-//   - that commit holds App 5368905's kooyumi-targeted-admission check: successful, its external_id a targeted admission id,
+//   - that commit holds App 5368905's whimwren-targeted-admission check: successful, its external_id a targeted admission id,
 //     of this run's event (the same window as the PR admission, SAME_EVENT_MS; an older admission is not replayed);
 //   - the repository is private (a public repository's snapshots go to hosted runners, §12.4);
 //   - never a fork pull request's head, admission or not (forkRefusal, as for a pull request's own jobs).
@@ -1128,10 +1128,10 @@ export const TARGETED_WORKFLOW = ".github/workflows/whimwren-targeted-tests.yml"
 export const TARGETED_WORKFLOWS = Object.freeze([TARGETED_WORKFLOW, ".github/workflows/clued-targeted-tests.yml"]);
 // B4 批三 PR-β（双认不变，规范名翻到新名）：重套件工作流的旧文件名也认，到 B8 删。
 const REQUIRED_TESTS_WORKFLOWS = Object.freeze([".github/workflows/whimwren-required-tests.yml", ".github/workflows/clued-required-tests.yml"]);
-export const TARGETED_ADMISSION_CHECK = "kooyumi-targeted-admission";
-// Whimwren 改名（B7-1a）：定向准入检查名读侧新旧都认（映射表 b4-check-names 的同类名前缀 kooyumi-work-admission →
-// whimwren-work-admission 与 case_rule，kooyumi-targeted-admission → whimwren-targeted-admission）；写侧仍发旧名，拒绝文案仍用旧名。
-export const TARGETED_ADMISSION_CHECKS = Object.freeze([TARGETED_ADMISSION_CHECK, "whimwren-targeted-admission"]);
+// Whimwren 改名 B7 第 3 步：定向准入检查只认新名 whimwren-targeted-admission（映射表 b4-check-names 的同类名前缀与 case_rule），
+// 旧名 kooyumi-targeted-admission 不再认。仓库里没有发这条检查的写侧，以后的写侧照新名发。
+export const TARGETED_ADMISSION_CHECK = "whimwren-targeted-admission";
+export const TARGETED_ADMISSION_CHECKS = Object.freeze([TARGETED_ADMISSION_CHECK]);
 export const TARGETED_REF_PREFIX = "refs/heads/clued-test/";
 const TARGETED_ADMISSION_KIND = { name: TARGETED_ADMISSION_CHECK, names: TARGETED_ADMISSION_CHECKS, namesPullRequest: false,
   externalId: /^independent-ci:targeted-admission:v1:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/ };

@@ -5,14 +5,25 @@ import { createHash } from 'node:crypto';
 export const COMPONENT_VERSION = '1.0.0';
 export const IDENTITY_SCHEMA = 'clued.independent-ci.publication-identity/1';
 export const APP_ID = 5368905;
+// Whimwren rename B7 step 3: the App posts the new names. A new identity always carries the new name.
 export const CHECKS = Object.freeze({
-  'work-admission': 'kooyumi-work-admission',
+  'work-admission': 'whimwren-work-admission',
   gitleaks: 'gitleaks',
   trivy: 'trivy',
   'contract-placement': 'contract-placement',
+  'control-admission': 'whimwren-admission-verified',
+  'control-merge-slot': 'whimwren-merge-slot',
+});
+// Identities already stored in Native (work_claim_publications_v1.independent_identity, keyed by effect_key) were made
+// under the old names, and Native keeps them (migration 20261219010000 accepts both and hashes the name it was given).
+// Such a stored identity still validates, so it can be read back, revoked or drained; its effect key stays the one
+// made from its own name. No new identity is made under an old name.
+export const STORED_OLD_CHECK_NAMES = Object.freeze({
+  'work-admission': 'kooyumi-work-admission',
   'control-admission': 'kooyumi-admission-verified',
   'control-merge-slot': 'kooyumi-merge-slot',
 });
+const nameOfRole = (role, name) => name === CHECKS[role] || (Object.hasOwn(STORED_OLD_CHECK_NAMES, role) && name === STORED_OLD_CHECK_NAMES[role]);
 const JOB_CONTRACT = 'clued.independent-ci.job/3';
 const JOB_KEYS = ['contract', 'id', 'repo', 'pr', 'headSha', 'baseSha', 'testSha', 'role', 'sourceManifestSha256', 'createdAt', 'attempt'];
 const JOB_ID_FIELDS = ['repo', 'pr', 'headSha', 'baseSha', 'testSha', 'sourceManifestSha256', 'role', 'attempt'];
@@ -51,10 +62,10 @@ function jobValid(job) {
 // Preserve Source v2's spending rule: scanner effects belong to content/attempt,
 // while the three admission/control effects also belong to the claim generation.
 // Controller restart never creates a new effect or a second publication key.
-function effectKey(job, claim) {
+function effectKey(job, claim, checkName) {
   const scanner = ['gitleaks', 'trivy', 'contract-placement'].includes(job.role);
   return digest({ action: 'native-independent-publication/1', job_id: job.id, app_id: APP_ID,
-    check_name: CHECKS[job.role], ...(scanner ? {} : { claim }) });
+    check_name: checkName, ...(scanner ? {} : { claim }) });
 }
 function publicationKey(effect) {
   const hex = digest({ action: 'native-independent-publication-key/1', effect_key: effect }).slice(0, 32);
@@ -63,14 +74,14 @@ function publicationKey(effect) {
 export function validateIndependentPublicationIdentity(value) {
   if (!exact(value, IDENTITY_KEYS) || value.schema !== IDENTITY_SCHEMA || value.provider !== 'independent-ci'
     || !jobValid(value.job) || !claimValid(value.claim) || value.app_id !== APP_ID
-    || value.check_name !== CHECKS[value.job.role] || !pattern(value.controller_id, UUID)) fail('independent_publication_identity_invalid');
-  const effect = effectKey(value.job, value.claim);
+    || !nameOfRole(value.job.role, value.check_name) || !pattern(value.controller_id, UUID)) fail('independent_publication_identity_invalid');
+  const effect = effectKey(value.job, value.claim, value.check_name);
   if (value.effect_key !== effect || value.publication_key !== publicationKey(effect)) fail('independent_publication_effect_invalid');
   return clone(value);
 }
 export function makeIndependentPublicationIdentity({ job, claim, controller_id }) {
   if (!jobValid(job) || !claimValid(claim) || !pattern(controller_id, UUID)) fail('independent_publication_subject_invalid');
-  const effect = effectKey(job, claim);
+  const effect = effectKey(job, claim, CHECKS[job.role]);
   return validateIndependentPublicationIdentity({ schema: IDENTITY_SCHEMA, provider: 'independent-ci', job: clone(job), claim: clone(claim),
     app_id: APP_ID, check_name: CHECKS[job.role], controller_id, effect_key: effect, publication_key: publicationKey(effect) });
 }

@@ -34,6 +34,10 @@ export const RECORD_MANIFEST_CONTRACT = 'clued.independent-ci.resident-record/2'
 export const INSTALLATION_CONTRACT_V2 = 'clued.independent-ci.one-shot/2';
 export const ACCEPTANCE_CONTRACT_V2 = 'clued.independent-ci.accepted-installation/2';
 export const SOURCES_SCHEMA_V2 = 'independent-ci.sources.v2';
+// The role mapping of the accepted install record, under the names it was accepted with. windows/FormalPublicBoundaryV2.cs
+// checks the same six names, and record.mjs compares an installed record with this. It is not what the publishers post:
+// since Whimwren rename B7 step 3 they post the new names from their own constants. Changing it needs the C# boundary and
+// a new accepted install record together.
 export const CHECKS_V2 = Object.freeze({
   'gitleaks': { name: 'gitleaks', appId: 5368905 }, 'trivy': { name: 'trivy', appId: 5368905 },
   'work-admission': { name: 'kooyumi-work-admission', appId: 5368905 }, 'contract-placement': { name: 'contract-placement', appId: 5368905 },

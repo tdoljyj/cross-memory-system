@@ -1,6 +1,6 @@
 // bors-style landing of the merge train (resident ADR 0018; Owner pre-authorization, Task 7d86cf41). With the installed policy's
 // train.landing 'push' the train itself fast-forwards main to the commit S its front batch tested (PATCH refs/heads/main
-// {sha: S, force: false}) after every live admission passed in the same stage-8 run, instead of writing kooyumi-merge-slot and
+// {sha: S, force: false}) after every live admission passed in the same stage-8 run, instead of writing whimwren-merge-slot and
 // waiting for someone to merge on the PR page. 'github-merge' (the default, also with no file at all) is resident DESIGN §65
 // unchanged.
 //
@@ -58,9 +58,9 @@ export const HOSTED_STAGING_FULL_REFS = Object.freeze(['refs/heads/clued-train/s
 export const ABSENT_OID = '0'.repeat(40);
 // ADR 0018 §8 item 3: a required check pinned to App 5368905 that no code ever publishes, so nobody without the ruleset bypass can merge
 // on the PR page. requiredCheckFailure knows it (absent is neither a failure nor an unknown provider).
-export const TRAIN_ONLY_CHECK = 'kooyumi-train-landed';
-// Whimwren rename B7-3 (task 6e111142): the ruleset pins the seal under the old or the new name while both exist; either one counts.
-export const TRAIN_ONLY_CHECKS = Object.freeze(['kooyumi-train-landed', 'whimwren-train-landed']);
+// Whimwren rename B7 step 3: the ruleset pins the seal under the new name only; the old name kooyumi-train-landed is refused.
+export const TRAIN_ONLY_CHECK = 'whimwren-train-landed';
+export const TRAIN_ONLY_CHECKS = Object.freeze([TRAIN_ONLY_CHECK]);
 export const ACTIONS_APP_ID = 15368;
 // Stage-8 answers of push mode. Not ready (zero side effects, the batch parks and stage 8 runs again):
 export const TRAIN_LANDING_CHECKS_PENDING = 'TRAIN_LANDING_CHECKS_PENDING';
@@ -178,22 +178,22 @@ export function sharedTrainMembers(rows) {
 // 三态选路, 补：bypass 名单读不到, 补：可绕过字段读不到时) ----
 // A package with landing 'push' can push; whether it does is read from main's live rules each time (stage 8 before it writes, stage 10
 // when it opens a front batch), by this one function:
-//   push          kooyumi-train-landed pinned to this App in the main ruleset, and: a guard ruleset (its rules on main exactly
+//   push          whimwren-train-landed pinned to this App in the main ruleset, and: a guard ruleset (its rules on main exactly
 //                 non_fast_forward and deletion) applies to main and this App cannot bypass it (never); this App can always bypass the
 //                 main ruleset; and this App can always bypass every other ruleset on main (task 04f9b91b, Fable s7-landing-gaps 11-22:
 //                 a push must pass every ruleset on main; a fast-forward passes a guard ruleset, any other one only by its bypass, e.g.
 //                 the hosted trial's scaffold ruleset with its pull request rule).
-//   park          the rules unreadable or read in part; or any of the push conditions not true or not readable, kooyumi-train-landed
+//   park          the rules unreadable or read in part; or any of the push conditions not true or not readable, whimwren-train-landed
 //                 not in them included (train_landed_check_missing; 块 C, PLAN-train-f-leftovers-20261203 项 C: the github-merge route is
 //                 gone, GitHub no longer merges a green head): TRAIN_LANDING_RULES_MISSING, nothing written.
 // Who else is on a bypass list is not read here: an administrator checks it when the Owner saves the rules.
-// missing names what push still lacks (or what could not be read), in a fixed order: independent ruleset, kooyumi-train-landed, main, every
+// missing names what push still lacks (or what could not be read), in a fixed order: independent ruleset, whimwren-train-landed, main, every
 // other ruleset by id (ruleset_can_bypass_unreadable:<id> or ruleset_app_cannot_bypass:<id>).
 // The main ruleset is the one ruleset whose required checks hold the six (train-rules.mjs#REQUIRED_CHECK_NAMES), each pinned as
 // train-rules.mjs#sixPinned allows: to this App, a scan also to GitHub Actions (then S must carry its Actions run, externalChecksDecision).
 // rulesets: id -> { currentUserCanBypass } (github.mjs#readRuleset: current_user_can_bypass, this caller's own bypass of that ruleset:
 // always, pull_requests_only, never or exempt; anything else is unreadable), or null when they were not read (stage 10 reads them only
-// when kooyumi-train-landed is there: not_read).
+// when whimwren-train-landed is there: not_read).
 export const LANDING_ROUTES = Object.freeze(['push', 'park']);
 const MAX_RULESETS = 10;
 const CAN_BYPASS = Object.freeze(['always', 'pull_requests_only', 'never', 'exempt']);
@@ -455,7 +455,7 @@ const pinnedList = rule => Array.isArray(rule.parameters?.required_status_checks
   && rule.parameters.required_status_checks.every(c => typeof c?.context === 'string' && c.context && positive(c.integration_id));
 
 // appId: the executor App (乙′: the caller passes it in; the node entry this App, the train tick the hosted admission App). The seal is
-// kooyumi-train-landed pinned to it in one strict ruleset; every ruleset that is not the guard lets it alone bypass, always; the guard
+// whimwren-train-landed pinned to it in one strict ruleset; every ruleset that is not the guard lets it alone bypass, always; the guard
 // (fast-forward only, no deletion) lets nobody bypass. -> { ok, missing }: every rule that does not fit is named at once, every ruleset's
 // bypass is read (landingRoute's vocabulary, validLandingMissing: the stage-8 outcome's missing items). Rules that cannot be read as a
 // whole (no pinned required lists, too many, a rule without its ruleset): ['rules_unreadable'] at once, no bypass is read.

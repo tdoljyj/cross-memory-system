@@ -27,8 +27,8 @@ const positive = value => Number.isSafeInteger(value) && value > 0;
 const sha = /^[a-f0-9]{40}$/;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const stagedScanNames = ['gitleaks', 'trivy', 'contract-placement'];
-// Whimwren rename B7-3 (task 6e111142): the never-published train-landed seal under the old or the new name.
-const TRAIN_LANDED_CHECKS = Object.freeze(['kooyumi-train-landed', 'whimwren-train-landed']);
+// Whimwren rename B7 step 3: the never-published train-landed seal, under its new name (train-rules.mjs#TRAIN_ONLY_CHECK).
+const TRAIN_LANDED_CHECKS = Object.freeze(['whimwren-train-landed']);
 const stagedScanExternalId = /^independent-ci:staged:v2:[a-f0-9]{64}:a[12]$/;
 const STAGED_SCAN_REQUEST_MS = 2_000;
 const ACTIONS_APP_ID = 15368; // GitHub Actions: the App every job of a workflow file's own runs belongs to
@@ -268,7 +268,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     return request(`${root}${route}`, method, await credential(options?.until ?? null), body, options);
   }
   // 块 V1（规划 §2.1、§2.4）：本 App 在 head 上、名为 whimwren-train-status、external_id 属于这个 PR 的检查里 id 最大的一条，或 null。
-  // 改名 B7 第 3 步：只认新名（TRAIN_STATUS_CHECK_NAMES），旧名 kooyumi-train-status 的检查不算。
+  // 改名 B7 第 3 步：只认新名（TRAIN_STATUS_CHECK_NAME），旧名 kooyumi-train-status 的检查不算。
   async function readTrainStatus({ pr, headSha }) {
     if (!hosted) fail('train_status_not_configured');
     if (!positive(pr) || !sha.test(headSha ?? '')) fail('invalid_train_status');

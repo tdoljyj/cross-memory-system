@@ -17,7 +17,7 @@ import { validateTrainFacts } from '../src/independent-control-checks-v2/train-f
 const healthy = { nodes: [{ node: { name: 'turing', sourceManifestSha256: SOURCE, state: 'ACTIVE', lastHeartbeatAt: iso(NOW) } }] };
 async function cold(t) { return setup(t, { strict: true, fullDone: false, native: healthy, tick: 1 }); }
 async function publish(t, e, { mode = 'normal', staleClaim = false, source = SOURCE, afterCreate = null } = {}) {
-  for (const [i, name] of ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement'].entries()) e.gh.green(10 + i, H, { name });
+  for (const [i, name] of ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement'].entries()) e.gh.green(10 + i, H, { name });
   const batch = { claimId: CLAIM, fence: 3, epoch: 1, expiresAt: iso(e.now + 3600_000) };
   const current = staleClaim ? { ...batch, fence: 4, epoch: 2 } : batch;
   const jobs = batchJobsV2({ repo: REPO, pr: 910, headSha: H, baseSha: T, testSha: S,
@@ -122,7 +122,7 @@ test('strict front: after-write boundary rechecks frozen and compensates publica
   const e = await cold(t); await e.run(); let mode = 'normal';
   const r = await publish(t, e, { mode: () => mode, afterCreate: () => { mode = 'frozen'; } });
   assert.notEqual(r.status, 'SETTLED', JSON.stringify(r));
-  assert.equal([...e.gh.world.checks.values()].some(c => c.name === 'kooyumi-merge-slot' && c.conclusion === 'success'), false);
+  assert.equal([...e.gh.world.checks.values()].some(c => c.name === 'whimwren-merge-slot' && c.conclusion === 'success'), false);
 });
 
 test('strict front: pending legacy effects, torn state and unknown ancestry never become ready', async t => {

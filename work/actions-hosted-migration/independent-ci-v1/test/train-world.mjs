@@ -11,7 +11,7 @@
 //   3. one required check on S red -> one bisect, main does not move.
 // Before PR-己 the hosted entry does not exist and every case fails on its import.
 // 己′＋乙′ (PLAN-cicd-endstate-v3-20261130 §2.2): the tick is the train's only executor, acting as the executor App the caller passes
-// in, under the final rules (§1.3: the four project checks pinned to GitHub Actions and the seal kooyumi-train-landed pinned to the
+// in, under the final rules (§1.3: the four project checks pinned to GitHub Actions and the seal whimwren-train-landed pinned to the
 // executor App, which alone bypasses; the fast-forward-only guard next to it). Each entry runs under rules that name its own App. Three
 // cases fail before 己′:
 //   ① no node on duty, every heartbeat stopped: a PR past the boarding gate is still composed, and once S is green the executor App
@@ -93,7 +93,7 @@ const MEMBERS = Object.freeze([41, 42].map((pr, i) => Object.freeze({ pr, headSh
   claimId: `0000000${i + 1}-2222-4333-8444-555555555555`, fence: 3, epoch: 1 })));
 const ACTIONS_CHECKS = Object.freeze([['ci-suites', 'linux'], ['clued-cloud-tests', 'linux'], ['migration-verify', 'linux'], ['ci-suites-windows', 'windows']]);
 // main's final rules as the GitHub port gives them (v3 §1.3): the four project checks pinned to Actions and the seal
-// kooyumi-train-landed pinned to the executor App, strict, the executor App alone bypassing it; the guard ruleset (fast-forward only,
+// whimwren-train-landed pinned to the executor App, strict, the executor App alone bypassing it; the guard ruleset (fast-forward only,
 // no deletion, nobody bypasses) next to it. The App is the entry's own: the node App for the node entry, the executor App for the tick.
 const rulesFor = app => Object.freeze([
   { type: 'required_status_checks', rulesetId: MAIN_RS, parameters: { strict_required_status_checks_policy: true, required_status_checks: [

@@ -15,7 +15,7 @@ import { HEAD, BASE, tempDir } from './resident-v2-fixtures.mjs';
 const REPO = 'tdoljyj/cross-memory-system', iso = ms => new Date(ms).toISOString();
 const jobsFor = (overrides = {}) => batchJobsV2({ repo: REPO, pr: 1043, headSha: HEAD, baseSha: BASE, testSha: HEAD, sourceManifestSha256: 'd'.repeat(64), createdAt: iso(Date.now() - 60_000), attempt: 1, ...overrides });
 const claim = (overrides = {}) => ({ claimId: randomUUID(), fence: 7, epoch: 1, expiresAt: iso(Date.now() + 3600_000), ...overrides });
-const keyFor = (job, c) => admissionEffectKeyV2('native-work-admission-check/2', job, c, { appId: 5368905, name: 'kooyumi-work-admission' });
+const keyFor = (job, c) => admissionEffectKeyV2('native-work-admission-check/2', job, c, { appId: 5368905, name: 'whimwren-work-admission' });
 
 test('terminal admission removed: a batch claim record has only its fixed fields; one carrying terminalAdmission is refused', async t => {
   const dir = await tempDir(t), job = jobsFor()['work-admission'], c = claim();
@@ -44,7 +44,7 @@ async function fixture(t, { old = claim(), current = claim(), journalState = nul
     if (['sent', 'uncertain', 'settled', 'revoked'].includes(journalState)) await journal.transition(k, 'authorized', 'sent');
     if (['uncertain', 'settled', 'revoked'].includes(journalState)) await journal.transition(k, 'sent', journalState);
   }
-  const checks = published ? [{ id: 1, app: { id: 5368905 }, head_sha: HEAD, name: 'kooyumi-work-admission', status: 'completed', conclusion: 'failure',
+  const checks = published ? [{ id: 1, app: { id: 5368905 }, head_sha: HEAD, name: 'whimwren-work-admission', status: 'completed', conclusion: 'failure',
     external_id: admissionExternalIdV2('independent-ci:native-work-admission', job, old) }] : [];
   const state = { current, valid, complete, failProbe: false, trailerClaim: current.claimId, taskId: randomUUID() }, calls = [];
   const github = { fixture: true, checks,

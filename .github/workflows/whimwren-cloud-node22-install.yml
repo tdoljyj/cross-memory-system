@@ -65,7 +65,7 @@ jobs:
              (github.event_name == 'pull_request' &&
               github.event.pull_request.head.repo.full_name == github.repository &&
               github.actor == github.repository_owner)))
-          && 'clued-cloud-node22-install' || 'clued-cloud-node22-install-self-hosted-skipped' }}
+          && 'whimwren-cloud-node22-install' || 'whimwren-cloud-node22-install-self-hosted-skipped' }}
     needs: admission-gate
     if: >-
       needs.admission-gate.outputs.admitted == 'true' &&
@@ -113,7 +113,7 @@ jobs:
              (github.event_name == 'pull_request' &&
               (github.event.pull_request.head.repo.full_name != github.repository ||
                github.actor != github.repository_owner))))
-          && 'clued-cloud-node22-install' || 'clued-cloud-node22-install-hosted-skipped' }}
+          && 'whimwren-cloud-node22-install' || 'whimwren-cloud-node22-install-hosted-skipped' }}
     needs: admission-gate
     if: >-
       needs.admission-gate.outputs.admitted == 'true' &&

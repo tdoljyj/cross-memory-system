@@ -50,8 +50,8 @@ const healthy = { nodes: [{ node: { name: 'turing', sourceManifestSha256: SOURCE
 
 // ---- the world ----
 // main's rulesets (Fable 2026-11-20 三态选路, 补：bypass 名单读不到): 'push' is the state after the Owner's two steps (an independent
-// fast-forward-only ruleset App 5368905 cannot bypass, and the main ruleset with kooyumi-train-landed that it can always bypass); 'today'
-// is production before them (the main ruleset alone holds non_fast_forward and deletion, no kooyumi-train-landed, the App cannot bypass
+// fast-forward-only ruleset App 5368905 cannot bypass, and the main ruleset with whimwren-train-landed that it can always bypass); 'today'
+// is production before them (the main ruleset alone holds non_fast_forward and deletion, no whimwren-train-landed, the App cannot bypass
 // it). The publisher reads only current_user_can_bypass (this App's own bypass); who else is on a list it does not read.
 const MAIN_RS = 24182890, FF_RS = 27500001;
 const FOUR = ['ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows'];
@@ -63,7 +63,7 @@ function rulesOf(kind, appScans = SCANS) {
     { type: 'non_fast_forward', rulesetId: MAIN_RS, parameters: null }, { type: 'deletion', rulesetId: MAIN_RS, parameters: null },
     ...(push ? [{ type: 'non_fast_forward', rulesetId: FF_RS, parameters: null }, { type: 'deletion', rulesetId: FF_RS, parameters: null }] : []),
     { type: 'required_status_checks', rulesetId: MAIN_RS, parameters: { strict_required_status_checks_policy: true, required_status_checks: [
-      ...['kooyumi-work-admission', ...appScans, 'kooyumi-admission-verified', 'kooyumi-merge-slot', ...(push ? ['kooyumi-train-landed'] : [])]
+      ...['whimwren-work-admission', ...appScans, 'whimwren-admission-verified', 'whimwren-merge-slot', ...(push ? ['whimwren-train-landed'] : [])]
         .map(context => ({ context, integration_id: 5368905 })),
       ...[...FOUR, ...SCANS.filter(n => !appScans.includes(n))].map(context => ({ context, integration_id: 15368 }))] } },
     ...(kind.startsWith('s7') ? portRules(scaffoldRules()) : [])];
@@ -116,8 +116,8 @@ async function world(t, { prs, bad = () => false, sharedClaim = false, rules = '
     W.pulls.set(pr, { number: pr, head, base: W.refs.get('heads/main'), state: 'open', merged: false, updated: iso(NOW - 3_600_000 + pr), body: body(pr), autoMerge: true, paths: ['a.txt'] });
     actions(head); // the PR's own CI on its head (pull_request)
     if (!admitted) continue;
-    const id = W.nextCheck++; // stage 1 admitted it: App 5368905's kooyumi-work-admission on the head
-    W.checks.set(id, { id, app: { id: APP }, name: 'kooyumi-work-admission', head_sha: head, status: 'completed', conclusion: 'success' });
+    const id = W.nextCheck++; // stage 1 admitted it: App 5368905's whimwren-work-admission on the head
+    W.checks.set(id, { id, app: { id: APP }, name: 'whimwren-work-admission', head_sha: head, status: 'completed', conclusion: 'success' });
   }
   // A push of a new head to a PR: GitHub moves its base.sha to main's tip of that moment (the one place the fixture changes a head).
   W.pushHead = (pr, sha, patch = {}) => Object.assign(W.pulls.get(pr), patch, { head: sha, base: W.refs.get('heads/main') });
@@ -313,7 +313,7 @@ test('片 3：首次入队按精确发布回执评估，等待后同一待办立
   const claim = { claimId: claimOf(pr), fence: 3, epoch: 1 };
   const job = makeJobV2({ repo: REPO, pr, headSha, baseSha, testSha: headSha, role: 'work-admission',
     sourceManifestSha256: SOURCE, createdAt: iso(NOW), attempt: 2 });
-  const checkName = 'kooyumi-work-admission', workKey = trainHeadWorkKey({ ...e.trainV2.scope, pr, headSha, action: 'merge_queue_join' });
+  const checkName = 'whimwren-work-admission', workKey = trainHeadWorkKey({ ...e.trainV2.scope, pr, headSha, action: 'merge_queue_join' });
   const effectKey = trainEffectKey({ ...e.trainV2.scope, action: 'publication_begin_independent', subject: [pr, headSha, APP, checkName] });
   const publication = [...e.W.checks.values()].find(check => check.head_sha === headSha && check.name === checkName);
   publication.external_id = admissionExternalIdV2('independent-ci:native-work-admission', job, claim);
@@ -566,7 +566,7 @@ test('push: three queued PRs -> one batch -> main fast-forwarded to the tested S
   assert.deepEqual(e.adopted.map(a => a[0]).sort(), [910, 911, 912]);
   assert.ok(e.adopted.every(a => a[1] === S), 'adopted with S');
   assert.equal(e.adopted.at(-1)[0], 910, 'the front (slot holder) is adopted last');
-  assert.equal([...e.gh.world.checks.values()].filter(c => c.name === 'kooyumi-merge-slot').length, 0, 'push writes no merge-slot green');
+  assert.equal([...e.gh.world.checks.values()].filter(c => c.name === 'whimwren-merge-slot').length, 0, 'push writes no merge-slot green');
 });
 
 test('push: the middle PR breaks the combination -> bisection -> the other two land, the middle one is reported failed', async t => {
@@ -685,7 +685,7 @@ async function opened(t, prs = [910, 911, 912], o = {}) {
 }
 const untouched = (e, T) => {
   assert.equal(e.main(), T, 'main unchanged');
-  assert.equal([...e.gh.world.checks.values()].filter(c => c.name === 'kooyumi-merge-slot').length, 0, 'no merge-slot green');
+  assert.equal([...e.gh.world.checks.values()].filter(c => c.name === 'whimwren-merge-slot').length, 0, 'no merge-slot green');
 };
 
 // 已删：原 «N9 E10: the same S parks on timeout, is re-run by the lane, and lands without blaming a PR» 用例同时驱动
@@ -743,7 +743,7 @@ test('github-merge: same-tree H keeps its publication path when project CI is mi
   assert.equal(p.status, 'SETTLED', JSON.stringify(p));
   assert.equal(e.main(), T);
   assert.deepEqual(e.W.pushes, []);
-  assert.ok([...e.gh.world.checks.values()].some(c => c.head_sha === b.headSha && c.name === 'kooyumi-merge-slot' && c.conclusion === 'success'));
+  assert.ok([...e.gh.world.checks.values()].some(c => c.head_sha === b.headSha && c.name === 'whimwren-merge-slot' && c.conclusion === 'success'));
 });
 
 test('push, fail closed: a batch of several PRs never gets a merge-slot green from a stage 8 that does not push (github-merge, or a landing file it cannot read)', async t => {
@@ -757,7 +757,7 @@ test('push, fail closed: a batch of several PRs never gets a merge-slot green fr
 });
 
 test('push, fail closed: main without the fast-forward-only, no-deletion or train-only rule parks the batch (TRAIN_LANDING_RULES_MISSING), never a current-path green', async t => {
-  for (const drop of ['non_fast_forward', 'deletion', 'kooyumi-train-landed']) await t.test(drop, async t => {
+  for (const drop of ['non_fast_forward', 'deletion', 'whimwren-train-landed']) await t.test(drop, async t => {
     const { e, b, T } = await opened(t);
     const read = e.gh.readBranchRules;
     e.gh.readBranchRules = async () => {
@@ -767,19 +767,19 @@ test('push, fail closed: main without the fast-forward-only, no-deletion or trai
       return r;
     };
     const p = await stage8(t, e, b);
-    // 块 C: without kooyumi-train-landed the route parks too (the github-merge route is gone)
+    // 块 C: without whimwren-train-landed the route parks too (the github-merge route is gone)
     assert.deepEqual([p.status, p.reason, p.sideEffects], ['BLOCKED', 'TRAIN_LANDING_RULES_MISSING', 0]);
     untouched(e, T); assert.equal(e.W.pushes.length, 0);
   });
 });
 
-const greens = (e, sha) => [...e.gh.world.checks.values()].filter(c => c.head_sha === sha && c.name === 'kooyumi-merge-slot' && c.conclusion === 'success');
+const greens = (e, sha) => [...e.gh.world.checks.values()].filter(c => c.head_sha === sha && c.name === 'whimwren-merge-slot' && c.conclusion === 'success');
 const PUSH1 = Object.freeze({ landing: 'push', batchMax: 1, unreadable: false });
 const TODAY_MISSING = ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass'];
 // Fable 11-21 open points §5: stage 10 reads the bypass states every round too, so it names what push lacks as stage 8 does
 const S10_TODAY_MISSING = TODAY_MISSING;
 
-test('three ways, today (no independent ruleset, no kooyumi-train-landed, the App cannot bypass main): 块 C — no github-merge route, a push-capable package parks naming what push lacks', async t => {
+test('three ways, today (no independent ruleset, no whimwren-train-landed, the App cannot bypass main): 块 C — no github-merge route, a push-capable package parks naming what push lacks', async t => {
   const { e, b, T } = await opened(t, [910], { rules: 'today' });
   // stage 10 still built the candidate merge commit S and pointed clued-train/staging at it: the four checks ran on S by their own names
   assert.equal(e.W.refs.get('heads/clued-train/staging'), b.testSha, 'the rehearsal S is on the staging ref');
@@ -803,7 +803,7 @@ test('R3 problem A, three ways: H without this App\'s scans -> no green on today
     const p = await stage8(t, e, b, { trainLanding: PUSH1, scans: false });
     assert.deepEqual([p.status, p.reason, p.sideEffects], ['BLOCKED', 'TRAIN_BATCH_CHANGED', 0], JSON.stringify(p));
     assert.equal(greens(e, b.headSha).length, 0, 'no merge-slot green on H');
-    assert.equal([...e.gh.world.checks.values()].filter(c => c.name === 'kooyumi-admission-verified').length, 0);
+    assert.equal([...e.gh.world.checks.values()].filter(c => c.name === 'whimwren-admission-verified').length, 0);
     assert.deepEqual(e.W.pushes, [], 'nothing pushed to main');
     assert.equal(e.main(), T);
   });
@@ -997,7 +997,7 @@ test('应修 1 (T3): the switch to C at every point of the front\'s way -> no pe
     e.trainLanding = { landing: 'push', batchMax: 1, batchChain: false, unreadable: false }; // 909 alone, then 910 is the front
     const { H, slotCalls } = leftoverGreen(e);
     const green = () => { const id = Math.max(100, ...e.gh.world.checks.keys()) + 1;
-      e.gh.world.checks.set(id, { id, app: { id: APP }, name: 'kooyumi-merge-slot', head_sha: H, status: 'completed', conclusion: 'success',
+      e.gh.world.checks.set(id, { id, app: { id: APP }, name: 'whimwren-merge-slot', head_sha: H, status: 'completed', conclusion: 'success',
         started_at: iso(e.now - 30 * MIN), completed_at: iso(e.now - 30 * MIN) }); return id; };
     const id = revokedFirst ? green() : null;
     const start = e.now;
@@ -1016,7 +1016,7 @@ test('应修 1 (T3): the switch to C at every point of the front\'s way -> no pe
     const e = await world(t, { prs: [910], rules: 'push' });
     const { H, slotCalls } = leftoverGreen(e);
     const id = Math.max(100, ...e.gh.world.checks.keys()) + 1;
-    e.gh.world.checks.set(id, { id, app: { id: APP }, name: 'kooyumi-merge-slot', head_sha: H, status: 'completed', conclusion: 'success',
+    e.gh.world.checks.set(id, { id, app: { id: APP }, name: 'whimwren-merge-slot', head_sha: H, status: 'completed', conclusion: 'success',
       started_at: iso(e.now - 30 * MIN), completed_at: iso(e.now - 30 * MIN) });
     const start = e.now, log = await untilLanded(t, e);
     assert.equal(e.gh.world.checks.get(id).conclusion, 'success', 'the leftover green stayed a success');
@@ -1088,7 +1088,7 @@ test('three ways, fail closed: rules that cannot be read, or read only in part, 
   });
 });
 
-test('three ways, fail closed: kooyumi-train-landed read while the rest is not complete -> no current-path green, no push, parked with what is missing', async t => {
+test('three ways, fail closed: whimwren-train-landed read while the rest is not complete -> no current-path green, no push, parked with what is missing', async t => {
   const cases = {
     // the main ruleset holds non_fast_forward and deletion itself (the App bypasses it): not the independent ruleset push relies on
     'no independent ruleset': W => { W.rules = W.rules.filter(r => r.rulesetId !== FF_RS); W.rulesets.delete(FF_RS); },
@@ -1096,7 +1096,7 @@ test('three ways, fail closed: kooyumi-train-landed read while the rest is not c
     'the App can bypass the independent ruleset': W => { W.rulesets.get(FF_RS).currentUserCanBypass = 'always'; },
     'the App cannot bypass main': W => { W.rulesets.get(MAIN_RS).currentUserCanBypass = 'never'; },
     'the App bypasses main for pull requests only': W => { W.rulesets.get(MAIN_RS).currentUserCanBypass = 'pull_requests_only'; },
-    'train-landed pinned to another App': W => { W.rules.find(r => r.type === 'required_status_checks').parameters.required_status_checks.find(x => x.context === 'kooyumi-train-landed').integration_id = 1; },
+    'train-landed pinned to another App': W => { W.rules.find(r => r.type === 'required_status_checks').parameters.required_status_checks.find(x => x.context === 'whimwren-train-landed').integration_id = 1; },
   };
   const expected = { 'no independent ruleset': 'independent_ruleset_missing', 'the App can bypass the independent ruleset': 'independent_ruleset_app_can_bypass',
     'the App cannot bypass main': 'main_app_cannot_bypass', 'the App bypasses main for pull requests only': 'main_app_bypass_not_always', 'train-landed pinned to another App': 'train_landed_check_missing' };
@@ -1104,14 +1104,14 @@ test('three ways, fail closed: kooyumi-train-landed read while the rest is not c
     const { e, b, T } = await opened(t, [910]);
     change(e.W);
     const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-    // kooyumi-train-landed pinned to another App is that App's required check to the queue head's gate (train-rules.mjs, task 04f9b91b:
+    // whimwren-train-landed pinned to another App is that App's required check to the queue head's gate (train-rules.mjs, task 04f9b91b:
     // read from its runs, absent is no failure), so landingRoute answers for it: train_landed_check_missing
     assert.deepEqual([p.status, p.reason, p.sideEffects, p.missing], ['BLOCKED', 'TRAIN_LANDING_RULES_MISSING', 0, [expected[name]]], JSON.stringify(p));
     untouched(e, T); assert.deepEqual(e.W.pushes, []);
   });
 });
 
-// B7-3 前置（task 6e111142）: main 的规则集日后把封条 kooyumi-train-landed 换名为 whimwren-train-landed；列车新旧双认。
+// B7-3 前置（task 6e111142）: main 的规则集日后把封条 whimwren-train-landed 换名为 whimwren-train-landed；列车新旧双认。
 const SEAL_NAMES = ['kooyumi-train-landed', 'whimwren-train-landed'];
 const seal = (context, integration_id = APP) => ({ context, integration_id });
 const withSeals = (e, seals) => {
@@ -1132,17 +1132,19 @@ test('B7-3 前置: 规则集里只有新名 whimwren-train-landed（钉本 App�
   assert.equal(e.main(), b.testSha);
 });
 
-test('B7-3 前置: 规则集新旧两个封条都在（钉本 App）→ 能推', async t => {
+// 旧名封条钉在本 App：不是封条，而是本 App 不发的必需检查，第 8 段在写任何东西之前按读不出拒（REQUIRED_CHECKS_UNREADABLE）。
+test('B7 第 3 步: 规则集只有旧名封条 kooyumi-train-landed（钉本 App）→ 不算封条，park（train_landed_check_missing），第 8 段不写不推', async t => {
   const e = await world(t, { prs: [910] });
-  withSeals(e, [seal('kooyumi-train-landed'), seal('whimwren-train-landed')]);
+  withSeals(e, [seal('kooyumi-train-landed')]);
   const r = await stage10(e);
   assert.equal(r.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(r.facts));
-  assert.deepEqual([r.facts.landing?.route, r.facts.landing?.missing], ['push', []], JSON.stringify(r.facts.landing));
-  const b = r.facts.openFrontBatch;
+  assert.equal(r.facts.landing?.route, 'park', JSON.stringify(r.facts.landing));
+  assert.ok(r.facts.landing?.missing.includes('train_landed_check_missing'), JSON.stringify(r.facts.landing));
+  const b = r.facts.openFrontBatch, T = e.main();
   const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-  assert.equal(p.status, 'SETTLED', JSON.stringify(p));
-  assert.deepEqual(e.W.pushes, [b.testSha]);
-  assert.equal(e.main(), b.testSha);
+  assert.deepEqual([p.status, p.reason, p.sideEffects], ['BLOCKED', 'REQUIRED_CHECKS_UNREADABLE', 0], JSON.stringify(p));
+  untouched(e, T);
+  assert.deepEqual(e.W.pushes, []);
 });
 
 test('B7-3 前置: 规则集只有新名但钉在别的 App → park（train_landed_check_missing）', async t => {
@@ -1158,7 +1160,7 @@ test('B7-3 前置: 规则集只有新名但钉在别的 App → park（train_lan
   assert.deepEqual(e.W.pushes, []);
 });
 
-test('three ways, H1: kooyumi-train-landed and a bypass state that cannot be read -> parked, the unreadable ruleset named; no check, no push', async t => {
+test('three ways, H1: whimwren-train-landed and a bypass state that cannot be read -> parked, the unreadable ruleset named; no check, no push', async t => {
   const cases = {
     'field absent on both': [e => { for (const r of e.W.rulesets.values()) r.currentUserCanBypass = null; }, [`ruleset_can_bypass_unreadable:${FF_RS}`, `ruleset_can_bypass_unreadable:${MAIN_RS}`]],
     'field absent on main': [e => { e.W.rulesets.get(MAIN_RS).currentUserCanBypass = null; }, [`ruleset_can_bypass_unreadable:${MAIN_RS}`]],
@@ -1424,7 +1426,7 @@ test('field 2026-11-13: a Task whose CI head was replaced by a push still gets i
   assert.equal(first?.pr, 910);
   const W = e.W, pushed = W.merge(e.head(910), e.main(), ':push');
   W.pushHead(910, pushed);
-  for (const [app, name] of [[ACTIONS, 'ci-suites'], [APP, 'kooyumi-work-admission']]) {
+  for (const [app, name] of [[ACTIONS, 'ci-suites'], [APP, 'whimwren-work-admission']]) {
     const id = W.nextCheck++; W.checks.set(id, { id, app: { id: app }, name, head_sha: pushed, status: 'completed', conclusion: 'success' });
   }
   let next = null, decisions = [];
@@ -1518,7 +1520,7 @@ test('C3 rider rule: a PR whose head has a failed required check never rides; th
 // ---- Task 04f9b91b (Fable s7-landing-gaps 11-22): S7, #292 and the scaffold ruleset both on main ----
 // Pushing main must pass every ruleset on main (改动 1). A guard ruleset (deletion and non_fast_forward only) a fast-forward passes; every
 // other ruleset but the main one this App must always bypass, or GitHub refuses the push (the world above refuses as GitHub does). The
-// scaffold ruleset (27843120, as read back live: deletion, non_fast_forward, a pull request, six hosted-* and kooyumi-work-admission pinned
+// scaffold ruleset (27843120, as read back live: deletion, non_fast_forward, a pull request, six hosted-* and whimwren-work-admission pinned
 // to this App) is not the guard ruleset.
 const S7_SAVE_MISSING = ['train_landed_check_missing', 'main_app_cannot_bypass'];
 test('S7 E1 (stay green): #292 with C, the guard ruleset, the scaffold ruleset the App always bypasses -> three PRs land in one batch, no write refused', async t => {

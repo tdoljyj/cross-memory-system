@@ -18,7 +18,7 @@
 //   FRONT_NOT_RUNNABLE       the front PR is closed, a draft, or not based on main
 //   FRONT_NEEDS_MAIN_MERGE   GitHub reports a conflict, or strict is on and the head does not contain main's tip
 //   FRONT_TEST_MERGE_NOT_READY  no test merge yet, still computing, or not exactly [main, head]
-//   FRONT_GREEN_WAIT_MERGE   on the current path (route github-merge) only: the front head already carries App 5368905's kooyumi-merge-slot
+//   FRONT_GREEN_WAIT_MERGE   on the current path (route github-merge) only: the front head already carries App 5368905's whimwren-merge-slot
 //                            success, and every check main's live rules require is passed on the head
 //   FRONT_CHECKS_WAIT        the merge slot is green, a required check is not yet passed and it is queued or running, a re-run's gate is
 //                            in flight, or the rules could not be read
@@ -32,7 +32,7 @@
 // only: stage 10 sets front.protectedLayer from the PR's changed paths and the admission policy (train-maintenance.mjs);
 // shadow mode reports FRONT_NEEDS_MAIN_MERGE only from GitHub's own facts, as before.
 import { BATCH_MAX_LIMIT, BYPASS_STATES, validLandingMissing } from './train-landing.mjs';
-import { RULE_SCAN_NAMES, requiredCheckNames } from './train-rules.mjs';
+import { RULE_SCAN_NAMES } from './train-rules.mjs';
 import { validStrictReadiness, validStrictFrontReadiness, validTrainProviderBudget, validSweepProgress } from './train-strict.mjs';
 export const TRAIN_FACTS_CONTRACT = 'clued.independent-ci.train-facts/2';
 export const WOULD_DO = Object.freeze(['NOT_ON_DUTY', 'NO_FRONT', 'FRONT_AMBIGUOUS', 'FRONT_NOT_BOUND', 'FRONT_NOT_RUNNABLE', 'FRONT_NEEDS_MAIN_MERGE',
@@ -98,9 +98,8 @@ export const REQUIRED_YIELD_REASONS = Object.freeze(['REQUIRED_RERUNS_EXHAUSTED'
 // first, takes a step a minute and looks at a head again every 2 minutes: 2 x 2 = 4 minutes, plus a step for its five heads a step), and
 // the gate's check run of a re-run is created at once. The deadline and the attempt budget above stay the limits.
 export const REQUIRED_RERUN_WINDOW_MS = 10 * 60_000;
-const ADMISSION_CHECK = 'kooyumi-work-admission';
-// Rename B7 (readers accept both names): the admission check under its old or its new name.
-const ADMISSION_CHECKS = requiredCheckNames(ADMISSION_CHECK);
+// Whimwren rename B7 step 3: the admission check under its new name only (the old name kooyumi-work-admission is refused).
+const ADMISSION_CHECK = 'whimwren-work-admission';
 export const ACTIONS_APP_ID = 15368;
 const GATE_JOB = 'admission-gate';
 const MAX_REQUIRED_LISTED = 20;
@@ -158,7 +157,7 @@ export function requiredOnHead({ rules, checks, headSha, appId }) {
     m.gateRerun = m.actions && m.state !== 'pending' && live.some(g => m.runs.includes(runOf(g)) && g.id > m.lastId);
     m.rerunning = m.state === 'pending' || m.gateRerun;
   }
-  const admitted = own.filter(c => c.app?.id === appId && ADMISSION_CHECKS.includes(c.name) && c.status === 'completed' && c.conclusion === 'success')
+  const admitted = own.filter(c => c.app?.id === appId && c.name === ADMISSION_CHECK && c.status === 'completed' && c.conclusion === 'success')
     .map(c => timeOf(c.completed_at)).filter(t => t !== null);
   // The re-runs shown are those of what runs now (review 3 medium 2): one workflow's first run is never shown with another's re-runs.
   const running = missing.filter(m => m.rerunning);
@@ -222,7 +221,7 @@ export function requiredYieldReason(front, now, fallbackStart = null) {
 // on park nothing lands: a merge-slot green on H is what the current path left before the rules changed, never green, and no `required`.
 // "Green with no judged required checks" is no state this function can produce.
 const FRONT_ROUTES = Object.freeze(['github-merge', 'push', 'park']);
-export function frontPullFacts({ pull, mergeCommit, compare, checks, mainSha, appId, slotCheckName = 'kooyumi-merge-slot', rules, route }) {
+export function frontPullFacts({ pull, mergeCommit, compare, checks, mainSha, appId, slotCheckName = 'whimwren-merge-slot', rules, route }) {
   if (rules === undefined || !FRONT_ROUTES.includes(route)) fail('FRONT_FACTS_ROUTE_REQUIRED');
   const currentPath = route === 'github-merge';
   const headSha = SHA.test(pull?.head?.sha ?? '') ? pull.head.sha : null;

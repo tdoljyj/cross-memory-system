@@ -1,6 +1,6 @@
 // Merge-train sweeps and revocations of stage 10 (step 3c-2b; DESIGN §41.3, §41.6). Pure over its ports (GitHub port of
 // github.mjs, the publication stream, the green ledger), tested with fakes.
-//   Who is revoked (revokeTargets): every App 5368905 kooyumi-merge-slot success on a head that is not in main and is
+//   Who is revoked (revokeTargets): every App 5368905 whimwren-merge-slot success on a head that is not in main and is
 //     not the front's current head; the front's own success when main moved outside the train (its T, from the ledger's
 //     baseSha or the check's `main@<T>`, is not main's tip: a green without main@T counts as moved); every success on
 //     the front's current head when an accepted revoke-head request is given.
@@ -19,7 +19,7 @@
 //     again 30 s later. Both read-backs must show this revocation; anything else is unconfirmed.
 // Any read that is incomplete fails the sweep closed (never "clean").
 import { scanHeads, scanPull } from './train-scan-progress.mjs';
-export const SLOT_CHECK = 'kooyumi-merge-slot';
+export const SLOT_CHECK = 'whimwren-merge-slot';
 export const REVOKE_READBACK_DELAY_MS = 30_000;
 // Bounds of one run (stage 10's cap is 5 minutes, SwapBroker line 10): heads looked at by the incremental sweep, the
 // time spent sweeping (incremental, then a full-sweep segment), revocations (each three reads and one write, plus one
@@ -124,7 +124,7 @@ export function createSweeper({ github, appId, mainSha, inMain = [], clock = Dat
     catch (e) { contained.set(head, e?.code === 'github_http_404' ? false : null); }
     return contained.get(head);
   }
-  // Successes of App appId's kooyumi-merge-slot on one head (every run of the name, complete or refused).
+  // Successes of App appId's whimwren-merge-slot on one head (every run of the name, complete or refused).
   async function greensOf(head) {
     const listed = await github.readOwnChecksByName(head, SLOT_CHECK);
     if (listed?.complete !== true || !Array.isArray(listed.checks)) fail('TRAIN_CHECKS_UNREADABLE');
@@ -290,7 +290,7 @@ export async function fullSweepSegment({ sweeper, github, nextPage, nextIndex, f
 }
 
 export const revocationBody = (t, mainSha) => ({ status: 'completed', conclusion: 'failure', output: { title: 'Merge train revoked this green',
-  summary: `kooyumi-merge-slot revoked by the merge train (${t.reason}): head ${t.headSha} is not the front's green on main@${mainSha}. A new green needs a new front batch.` } });
+  summary: `${SLOT_CHECK} revoked by the merge train (${t.reason}): head ${t.headSha} is not the front's green on main@${mainSha}. A new green needs a new front batch.` } });
 
 // Revoke each target and confirm it twice (§41.3 "撤一条"). ledger: GreenLedger (own targets get a `revoked` record whose
 // detail carries both read-back times); own: Map checkRunId -> ledger entry. sleep is injected (tests).

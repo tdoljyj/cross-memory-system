@@ -3543,21 +3543,25 @@ test("independent gate: App 5368905's bound whimwren-work-admission success for 
   assert.match(refused.reasons[0], /concluded failure/);
 });
 
-// Whimwren 改名 B7 第 3 步：规范名是新名；App 5368905 的写侧（work/ 的发布器）仍发旧名 kooyumi-work-admission，这一条检查
-// 暂时新旧各读一遍，收完在本地按集合筛、按 id 取最新一条；App 5368905（app.id）的守卫保留。
-test("B7-3 independent gate: whimwren-work-admission of App 5368905 admits, and the old name its writer still posts too", async () => {
+// Whimwren 改名 B7 第 3 步：App 5368905 的写侧（work/ 的发布器）已改发新名，这一条检查只按新名读；旧名 kooyumi-work-admission
+// 不再读也不再认；App 5368905（app.id）的守卫保留。
+test("B7-3 independent gate: whimwren-work-admission of App 5368905 admits; the old name kooyumi-work-admission is refused", async () => {
   const renamed = await independentGate([nativeCheck({ name: "whimwren-work-admission" })]);
   assert.deepEqual([renamed.outcome.admitted, renamed.outcome.verdict], [true, "ADMITTED"]);
   assert.ok(renamed.calls.some((call) => call.url.includes("/check-runs?check_name=whimwren-work-admission&filter=all")));
-  assert.ok(renamed.calls.some((call) => call.url.includes("/check-runs?check_name=kooyumi-work-admission&filter=all")));
-  const old = await independentGate([nativeCheck({ name: "kooyumi-work-admission" })]);
-  assert.deepEqual([old.outcome.admitted, old.outcome.verdict], [true, "ADMITTED"], "写侧仍发的旧名成功：放行");
+  assert.ok(!renamed.calls.some((call) => call.url.includes("check_name=kooyumi-work-admission")), "旧名不再读");
+  const old = await independentGate([nativeCheck({ name: "kooyumi-work-admission" })], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "0" } });
+  assert.deepEqual([old.outcome.admitted, old.outcome.verdict], [false, "ADMISSION_PENDING"], "旧名成功：不放行");
   // 一红一绿按 id 最新的那条判。
   assert.equal((await independentGate([nativeCheck({ id: 40, conclusion: "failure" }),
     nativeCheck({ id: 51, name: "whimwren-work-admission" })])).outcome.admitted, true, "新名那条更新且绿：放行");
   const red = (await independentGate([nativeCheck({ id: 40 }),
     nativeCheck({ id: 51, name: "whimwren-work-admission", conclusion: "failure" })])).outcome;
   assert.deepEqual([red.admitted, red.verdict], [false, "REJECTED"], "新名那条更新且红：按最新一条判");
+  // 旧名那条更新且绿，新名那条红：旧名不算，按新名那条判。
+  const oldGreen = (await independentGate([nativeCheck({ id: 40, conclusion: "failure" }),
+    nativeCheck({ id: 51, name: "kooyumi-work-admission" })])).outcome;
+  assert.deepEqual([oldGreen.admitted, oldGreen.verdict], [false, "REJECTED"], "旧名那条绿不算");
   // 新名由别的 App 发（不是 5368905）→ 拒。
   for (const app of [{ id: 999 }, { id: 15368 }, { id: 5164952 }]) {
     const other = (await independentGate([nativeCheck({ name: "whimwren-work-admission", app })],

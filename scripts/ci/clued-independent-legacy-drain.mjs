@@ -14,8 +14,10 @@ export const COMPONENT_VERSION = '1.0.0';
 export const INDEPENDENT_APP_ID = 5368905;
 export const INDEPENDENT_CHECK_NAMES = Object.freeze(['kooyumi-work-admission', 'gitleaks', 'trivy',
   'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot']);
-// Whimwren rename B7 (readers accept both names): the new names of the three that have one (merge-admission-policy.mjs#CHECK_NAME_PAIRS,
-// inlined: this module stays free of the policy module). A check under either name is drained.
+// Whimwren rename B7: the new names of the three that have one (config/whimwren-rename-map.json b4-check-names, inlined: this module
+// stays free of the policy module). Kept on purpose after B7 step 3: this module drains checks already on GitHub, and the legacy
+// checks of App 5368905 were posted under the old names (stored Native identities keep them too), while its writers now post the
+// new names. A check under either name is drained.
 const RENAMED = Object.freeze({ 'kooyumi-work-admission': 'whimwren-work-admission', 'kooyumi-admission-verified': 'whimwren-admission-verified',
   'kooyumi-merge-slot': 'whimwren-merge-slot' });
 export const INDEPENDENT_CHECK_NEW_NAMES = Object.freeze(Object.values(RENAMED));

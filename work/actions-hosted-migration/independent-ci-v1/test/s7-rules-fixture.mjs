@@ -2,7 +2,7 @@
 // hosted trial's step S7, when #292 is enabled again next to the scaffold ruleset. #292 pins the resident's six checks to
 // this App and four project checks to GitHub Actions, strict on. The scaffold ruleset is as read back live on 2026-11-22
 // (27843120 "hosted scaffold (main)", Fable s7-landing-gaps 11-22): deletion, non_fast_forward, a pull request, strict, six
-// hosted-* checks pinned to GitHub Actions and kooyumi-work-admission pinned to this App. A variant pins the scaffold's
+// hosted-* checks pinned to GitHub Actions and whimwren-work-admission pinned to this App. A variant pins the scaffold's
 // admission check to another App (S7_OTHER_ADMISSION): several rulesets aggregate, the same name pinned to another App is one
 // more requirement, never a different pin of this App's check.
 // Shared by the Source v2 tests (train-rules, stage 8, stage 10, the landing) and the companion's backstop test, so every reader
@@ -15,9 +15,9 @@ export const SIX = Object.freeze([...REQUIRED_CHECK_NAMES]);
 export const FOUR = Object.freeze(['ci-suites', 'ci-suites-windows', 'clued-cloud-tests', 'migration-verify']);
 export const HOSTED = Object.freeze(['hosted-ci-suites', 'hosted-clued-cloud-tests', 'hosted-migration-verify', 'hosted-gitleaks', 'hosted-trivy',
   'hosted-contract-placement']);
-export const ADMISSION = 'kooyumi-admission-verified';
-// The scaffold's admission entry: live, kooyumi-work-admission pinned to this App; the variant, pinned to another App.
-export const SCAFFOLD_ADMISSION = Object.freeze({ context: 'kooyumi-work-admission', integration_id: APP });
+export const ADMISSION = 'whimwren-admission-verified';
+// The scaffold's admission entry: live, whimwren-work-admission pinned to this App; the variant, pinned to another App.
+export const SCAFFOLD_ADMISSION = Object.freeze({ context: 'whimwren-work-admission', integration_id: APP });
 export const S7_OTHER_ADMISSION = Object.freeze({ admission: Object.freeze({ context: ADMISSION, integration_id: ADMISSION_APP }) });
 
 const pins = (names, integration_id) => names.map(context => ({ context, integration_id }));

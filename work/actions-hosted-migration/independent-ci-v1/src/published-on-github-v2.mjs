@@ -11,9 +11,9 @@
 // unpublished.
 //
 // Two places use it (design §6.2):
-//   - stage 1, before Native admission and before kooyumi-work-admission is published: a head that already carries a role
+//   - stage 1, before Native admission and before whimwren-work-admission is published: a head that already carries a role
 //     or control check of this App, whatever its conclusion (one revoked to failure counts too), ends at once with
-//     HEAD_PUBLISHED_ON_GITHUB, so it never reaches the Task's CI meter. kooyumi-work-admission of another attempt or
+//     HEAD_PUBLISHED_ON_GITHUB, so it never reaches the Task's CI meter. whimwren-work-admission of another attempt or
 //     Source does not count: it is proven again per attempt (DESIGN §7.2). The same job's own (same job id and attempt,
 //     so the same external id under the same claim generation), published by another node or install, stops the attempt:
 //     posting it again would make two checks of one identity, which the read-back refuses (UNCERTAIN, HALT). Alone (no role or
@@ -31,10 +31,9 @@ export const ROLE_ALREADY_ON_GITHUB = 'ROLE_ALREADY_ON_GITHUB';
 export const HEAD_INTERRUPTED_ON_GITHUB = 'HEAD_INTERRUPTED_ON_GITHUB';
 // The scanner publisher's reason for it (its reasons are lower case; stage-fact.mjs maps both spellings).
 export const ROLE_ALREADY_ON_GITHUB_REASON = 'role_already_on_github';
-// Every required check but kooyumi-work-admission: the role checks and the control pair (design J2).
-// Rename B7 (readers accept both names): the control pair under its old or its new name (train-rules.mjs#REQUIRED_CHECK_NEW_NAMES).
-export const PUBLISHED_ROLE_CHECK_NAMES = Object.freeze(['gitleaks', 'trivy', 'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot',
-  'whimwren-admission-verified', 'whimwren-merge-slot']);
+// Every required check but whimwren-work-admission: the role checks and the control pair (design J2).
+// Whimwren rename B7 step 3: the control pair under its new name only (the old kooyumi- names are not this App's checks).
+export const PUBLISHED_ROLE_CHECK_NAMES = Object.freeze(['gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot']);
 
 const SHA = /^[a-f0-9]{40}$/;
 const positive = v => Number.isSafeInteger(v) && v > 0;
