@@ -51,7 +51,7 @@ import { verifyDeliveryTree } from '../../work/independent-ci-resident-v1/rollou
 import { deliveryWorkflowPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_REQUEST_MAX_BYTES } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-workflow.mjs';
 import { sourceHashOf, validateAcceptance } from '../../work/independent-ci-resident-v1/rollout/fleet/install.mjs';
 import { compareVersion, LEGACY_VERSION_BODY, VERSION_BODY, versionOrderOf, versionTitleOf } from '../../work/independent-ci-resident-v1/src/selfcheck.mjs';
-import { checkDeliveryAssets, checkDeliveryKit, deliveryAssetManifestName, DRILL_RESERVED, namesDrillReserved, readRequest } from '../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
+import { checkDeliveryAssets, checkDeliveryKit, checksAll, checkLinesAll, deliveryAssetManifestName, DRILL_RESERVED, namesDrillReserved, notJudged, readRequest } from '../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
 
 export { checkDeliveryKit };
 
@@ -103,29 +103,52 @@ export const requestAssetName = (version) => `${tagOf(version)}.acceptance-reque
 export const assetUrl = (repository, version, name) =>
   `https://github.com/${repository}/releases/download/${encodeURIComponent(tagOf(version))}/${encodeURIComponent(name)}`;
 
+// 预检多项一次报全（任务 e4117208）：逐项判完再抛一次。第一行仍是第一项不符的拒绝码（CLI 注解只取第一行），其后每项一行进日志，
+// 每项保留自己的原码；前一项失败使后一项无数据可比时记 NOT_JUDGED 并写原因。detail.checks 同 release-admission 的 checksOf。
+// 下载来的字节只以截短的 JSON 字符串进日志（换行被转义），不会成为工作流命令。
+const safe = v => typeof v === 'string' ? JSON.stringify(v.slice(0, 80)) : v;
+const refuseChecks = rows => {
+  const checks = checksAll(rows);
+  const first = checks.find(c => c.status !== 'NOT_JUDGED');
+  if (first) throw Object.assign(new Error([first.code, ...checkLinesAll(checks)].join('\n')), { code: first.code, detail: { checks } });
+};
+
 // The checked request: the door's one resource and the commit to hold to main.
 export function checkRequest({ version, requestSha256, repository }, requestBytes, sumsBytes) {
-  if (crypto.createHash("sha256").update(requestBytes).digest("hex") !== requestSha256) {
-    refuse("FLEET_ACCEPT_REQUEST_SHA256_MISMATCH", "the Release's acceptance request is not the file this run was given the hash of");
+  const actualSha = crypto.createHash("sha256").update(requestBytes).digest("hex");
+  let request, sums;
+  try { request = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(requestBytes)); } catch { request = undefined; }
+  try { sums = new TextDecoder("utf-8", { fatal: true }).decode(sumsBytes); } catch { sums = undefined; }
+  const readable = request !== undefined;
+  const isObject = readable && request !== null && typeof request === "object" && !Array.isArray(request);
+  const noRequest = readable ? "the request is not a JSON object" : "the request is unreadable";
+  const rows = [
+    [actualSha === requestSha256, "FLEET_ACCEPT_REQUEST_SHA256_MISMATCH", "request.sha256", actualSha, requestSha256],
+    [readable, "FLEET_ACCEPT_REQUEST_UNREADABLE", "request.json", "unreadable", "UTF-8 JSON"],
+  ];
+  const fields = [
+    ["FLEET_ACCEPT_REQUEST_CONTRACT", "contract", () => request.contract === REQUEST_CONTRACT, REQUEST_CONTRACT],
+    ["FLEET_ACCEPT_REQUEST_VERSION", "version", () => request.version === version, version],
+    ["FLEET_ACCEPT_REQUEST_REPOSITORY", "repository", () => request.repository === repository, repository],
+    ["FLEET_ACCEPT_REQUEST_ARCHIVE", "archive_sha256", () => typeof request.archive_sha256 === "string" && HEX64.test(request.archive_sha256), "64 hex"],
+    ["FLEET_ACCEPT_REQUEST_COMMIT", "commit", () => typeof request.commit === "string" && /^[0-9a-f]{40}$/.test(request.commit), "40 hex"],
+  ];
+  for (const [code, field, ok, expected] of fields) {
+    if (field === "contract" && readable) { rows.push([isObject && ok(), code, "request.contract", isObject ? safe(request.contract) : "not a JSON object", expected]); continue; }
+    rows.push(isObject ? [ok(), code, `request.${field}`, safe(request[field]), expected] : notJudged(code, `request.${field}`, noRequest));
   }
-  let request;
-  try { request = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(requestBytes)); }
-  catch { refuse("FLEET_ACCEPT_REQUEST_UNREADABLE"); }
-  if (request === null || typeof request !== "object" || Array.isArray(request) || request.contract !== REQUEST_CONTRACT) {
-    refuse("FLEET_ACCEPT_REQUEST_CONTRACT");
+  rows.push([sums !== undefined, "FLEET_ACCEPT_SHA256SUMS_UNREADABLE", "SHA256SUMS", "unreadable", "UTF-8 text"]);
+  const onRelease = "FLEET_ACCEPT_ARCHIVE_NOT_ON_RELEASE";
+  if (sums === undefined) rows.push(notJudged(onRelease, "SHA256SUMS.tar", "SHA256SUMS is unreadable"));
+  else if (!isObject || typeof request.archive_sha256 !== "string" || !HEX64.test(request.archive_sha256)) {
+    rows.push(notJudged(onRelease, "SHA256SUMS.tar", "the request has no valid archive_sha256 to compare"));
+  } else {
+    const tar = `${tagOf(version)}.tar`;
+    const named = sums.split("\n").map((line) => /^([0-9a-f]{64}) [ *](.+)$/.exec(line)).filter((m) => m && m[2] === tar);
+    rows.push([named.length === 1 && named[0][1] === request.archive_sha256, onRelease, "SHA256SUMS.tar",
+      named.length === 1 ? named[0][1] : `${named.length} lines`, request.archive_sha256]);
   }
-  if (request.version !== version) refuse("FLEET_ACCEPT_REQUEST_VERSION", "the request is for another version");
-  if (request.repository !== repository) refuse("FLEET_ACCEPT_REQUEST_REPOSITORY", "the request is for another repository");
-  if (typeof request.archive_sha256 !== "string" || !HEX64.test(request.archive_sha256)) refuse("FLEET_ACCEPT_REQUEST_ARCHIVE");
-  if (typeof request.commit !== "string" || !/^[0-9a-f]{40}$/.test(request.commit)) refuse("FLEET_ACCEPT_REQUEST_COMMIT");
-  let sums;
-  try { sums = new TextDecoder("utf-8", { fatal: true }).decode(sumsBytes); }
-  catch { refuse("FLEET_ACCEPT_SHA256SUMS_UNREADABLE"); }
-  const tar = `${tagOf(version)}.tar`;
-  const named = sums.split("\n").map((line) => /^([0-9a-f]{64}) [ *](.+)$/.exec(line)).filter((m) => m && m[2] === tar);
-  if (named.length !== 1 || named[0][1] !== request.archive_sha256) {
-    refuse("FLEET_ACCEPT_ARCHIVE_NOT_ON_RELEASE", "the Release's SHA256SUMS does not name the request's archive hash for the tar");
-  }
+  refuseChecks(rows);
   return { resource: `fleet-node:${repository}/${version}/${request.archive_sha256}/${requestSha256}`, commit: request.commit };
 }
 
@@ -193,19 +216,56 @@ const gated = version => (versionOrderOf(version) ?? 0n) >= 25n;
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 function stagedInput(env, run, isAncestor) {
-  const match = /^([A-Za-z0-9_-]{59})\.([A-Za-z0-9_-]+)$/.exec(env.FLEET_DELIVERY_KEY ?? '');
-  if (!gated(run.version) || !match || match[2].length > STAGED_PAYLOAD_MAX_LENGTH || env.FLEET_ACCEPTANCE_SHA256) refuse('FLEET_DELIVERY_INPUT_REFUSED');
-  const [, transportKey, packed] = match;
-  const { request: encoded } = JSON.parse(Buffer.from(packed, 'base64url'));
-  if (typeof encoded !== 'string' || !/^[A-Za-z0-9_-]+$/.test(encoded)) refuse('FLEET_DELIVERY_INPUT_REFUSED');
-  const bytes = Buffer.from(encoded, 'base64url');
-  if (bytes.length > STAGED_REQUEST_MAX_BYTES) refuse('FLEET_DELIVERY_INPUT_REFUSED');
-  if (hash(bytes) !== run.requestSha256) refuse('FLEET_ACCEPT_REQUEST_SHA256_MISMATCH');
-  const request = readRequest(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+  // 一次报全（任务 e4117208）：形状、sha、请求形状、版本/仓库/祖先/演练保留名逐项判完再抛；每项保留原码，无数据可比的记 NOT_JUDGED。
+  const IN = 'FLEET_DELIVERY_INPUT_REFUSED', SUBJECT = 'FLEET_DELIVERY_SUBJECT_CHANGED', SHA = 'FLEET_ACCEPT_REQUEST_SHA256_MISMATCH';
+  const key = env.FLEET_DELIVERY_KEY ?? '';
+  const match = /^([A-Za-z0-9_-]{59})\.([A-Za-z0-9_-]+)$/.exec(key);
+  const rows = [
+    [gated(run.version), IN, 'version.gated', run.version, 'a gated version'],
+    [match !== null, IN, 'key.format', match ? 'valid' : `<string of ${key.length}>`, '<59 chars>.<payload>'],
+    [!env.FLEET_ACCEPTANCE_SHA256, IN, 'env.FLEET_ACCEPTANCE_SHA256', env.FLEET_ACCEPTANCE_SHA256 ? 'set' : 'unset', 'unset'],
+  ];
+  const transportKey = match?.[1], packed = match?.[2];
+  rows.push(match ? [packed.length <= STAGED_PAYLOAD_MAX_LENGTH, IN, 'key.payload_length', packed.length, STAGED_PAYLOAD_MAX_LENGTH]
+    : notJudged(IN, 'key.payload_length', 'the key has no payload to measure'));
+  let encoded;
+  if (match && packed.length <= STAGED_PAYLOAD_MAX_LENGTH) {
+    try { ({ request: encoded } = JSON.parse(Buffer.from(packed, 'base64url'))); } catch { encoded = undefined; }
+  }
+  const encodedOk = typeof encoded === 'string' && /^[A-Za-z0-9_-]+$/.test(encoded);
+  rows.push(match && packed.length <= STAGED_PAYLOAD_MAX_LENGTH ? [encodedOk, IN, 'payload.request', encodedOk ? 'valid' : 'unreadable', 'base64url request']
+    : notJudged(IN, 'payload.request', 'the key payload is not readable'));
+  const bytes = encodedOk ? Buffer.from(encoded, 'base64url') : null;
+  rows.push(bytes ? [bytes.length <= STAGED_REQUEST_MAX_BYTES, IN, 'request.bytes', bytes.length, STAGED_REQUEST_MAX_BYTES]
+    : notJudged(IN, 'request.bytes', 'the request is not readable from the key'));
+  rows.push(bytes ? [hash(bytes) === run.requestSha256, SHA, 'request.sha256', hash(bytes), run.requestSha256]
+    : notJudged(SHA, 'request.sha256', 'the request is not readable from the key'));
+  let parsed, request;
+  if (bytes && bytes.length <= STAGED_REQUEST_MAX_BYTES) {
+    try { parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { parsed = undefined; }
+    rows.push([parsed !== undefined, 'REQUEST_REFUSED', 'request.json', 'unreadable', 'UTF-8 JSON']);
+    if (parsed !== undefined) {
+      try { request = readRequest(parsed); }
+      catch (e) {
+        if (e?.code !== 'REQUEST_REFUSED' || !Array.isArray(e.detail?.checks)) throw e;
+        rows.push(...e.detail.checks);
+      }
+    }
+  } else rows.push(notJudged('REQUEST_REFUSED', 'request.shape', 'the request is not readable from the key'));
   // The run is at main's tip when it starts, which may be past the candidate (task 976a131c): the candidate must be that checkout
   // or one of its ancestors, as for a published request (buildInput).
-  if (request.version !== run.version || request.repository !== run.repository ||
-      !isAncestor(request.commit) || namesDrillReserved(request)) refuse('FLEET_DELIVERY_SUBJECT_CHANGED');
+  const subject = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  const hex40 = typeof subject?.commit === 'string' && /^[0-9a-f]{40}$/.test(subject.commit);
+  if (!subject) {
+    for (const f of ['version', 'repository', 'ancestor', 'drill_reserved']) rows.push(notJudged(SUBJECT, `request.${f}`, 'the request is not a readable JSON object'));
+  } else {
+    rows.push([subject.version === run.version, SUBJECT, 'request.version', safe(subject.version), run.version],
+      [subject.repository === run.repository, SUBJECT, 'request.repository', safe(subject.repository), run.repository],
+      hex40 ? [isAncestor(subject.commit), SUBJECT, 'request.ancestor', 'not an ancestor of the checkout', 'an ancestor of the checkout']
+        : notJudged(SUBJECT, 'request.ancestor', 'the request has no valid commit to look up'),
+      [!namesDrillReserved(subject), SUBJECT, 'request.drill_reserved', 'names a drill stand-in', 'no drill stand-in']);
+  }
+  refuseChecks(rows);
   validateAcceptance(acceptanceOf(request, DRILL_RESERVED));
   return { delivery: { operation: 'preflight', candidate: deliverySubject(request, run.requestSha256), transportKey } };
 }
