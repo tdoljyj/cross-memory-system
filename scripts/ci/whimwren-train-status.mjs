@@ -33,6 +33,50 @@ const positive = value => Number.isSafeInteger(value) && value > 0;
 const short = value => (typeof value === 'string' ? value.slice(0, 12) : '');
 const bj = s => new Date(Date.parse(s) + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
 const keyOf = ({ pr, headSha }) => `${pr}@${headSha}`;
+
+// 任务 86ff3f0b（D:/w/tmp/PLAN-86ff3f0b-train-card-20261226.md §2）：摘要开头两行给持有者看——一句通俗话说现在怎样、要不要动手，一行最后更新
+// 时间。未完成的检查内容不变也隔这么久重写一次（心跳），超过 STALE 没更新就是卡住了。
+export const TRAIN_STATUS_HEARTBEAT_MS = 10 * 60_000;
+export const TRAIN_STATUS_STALE_MS = 30 * 60_000;
+const UPDATED = '**最后更新**';
+const HEADLINE = Object.freeze({
+  boarding_failed: '上车前的检查红了，还留在队里。要你动手：修好后推新提交；与本 PR 无关的失败，重跑失败作业。',
+  retrying: '这批测试没过，列车正在自动重跑一次。不用动手。',
+  bisecting: '这批测试没过，列车正在分两半找是哪个 PR 的问题。不用动手。',
+  unjudged: '测试跑完了，列车还没给结论，下一拍会接着判。不用动手。',
+  requeued: '这批作废了，已自动回到队里等下一班。不用动手。',
+  landed: '已合入 main。不用动手。',
+});
+const HEADLINE_RELEASED = Object.freeze({
+  TRAIN_LANDING_CHECK_FAILED: '已退出队列：测试确认没过。要你动手：修好后推新提交，会自动重新排队。',
+  TRAIN_CHECK_UNDETERMINED_REPEATED: '已退出队列：测试连续两次没跑出结果。要你动手：修好后推新提交，或重跑准入。',
+  FRONT_NEEDS_MAIN_MERGE: '已退出队列：和 main 或同批 PR 有冲突。要你动手：合入最新 main 后推新提交。',
+  OWNER_REVIEW_REQUIRED: '已退出队列：改到受保护的文件，还没有 Owner 确认。要你动手：请 Owner 点确认链接，再重跑准入。',
+});
+const mergedByTrain = bringUp => bringUp.result === 'merged' && SHA.test(bringUp.mergedHeadSha ?? '');
+export function headlineOf({ state, reason = null, position = null, batch = null, lines = [], held = false, bringUp = null, green = false }) {
+  if (state === 'queued') return `正在排队，第 ${position ?? '?'} 位，等下一班车。不用动手。`;
+  if (state === 'boarding_wait') {
+    if (held) return '在队里，但认领快到期，列车不会带它。要你动手：重新认领并授权，再重跑准入。';
+    return lines.some(line => String(line).includes('未通过')) ? '在队里，但准入没通过，上不了车。要你动手：看下面的“下一步”。'
+      : '在队里，上车前的检查还没齐，齐了自动上车。不用动手。';
+  }
+  if (state === 'in_batch') return !SHA.test(batch?.testSha ?? '') ? '已上车，正在和同批 PR 合到一起。不用动手。'
+    : green ? '测试全过，马上合入 main。不用动手。' : '已上车，正在跑合入前的测试。不用动手。';
+  if (state === 'released') {
+    if (reason === 'FRONT_NEEDS_MAIN_MERGE' && bringUp && typeof bringUp === 'object')
+      return mergedByTrain(bringUp) ? '列车已自动合入最新 main，新提交会自动重新排队。不用动手。'
+        : bringUp.result === 'unconfirmed' ? '正在自动合入最新 main，但新提交还没确认。要你动手：新提交出现后，给它授权。'
+          : '已退出队列：自动合入最新 main 没成功。要你动手：自己合入 main 后推新提交。';
+    return HEADLINE_RELEASED[reason] ?? '已退出队列。要你动手：看下面的“下一步”。';
+  }
+  return HEADLINE[state];
+}
+export function timeLine(state, at) {
+  const tail = state === 'landed' || state === 'released' ? '这是最终结果，不再定时更新。'
+    : state === 'boarding_failed' ? '检查转绿后会自动更新。' : `超过 ${TRAIN_STATUS_STALE_MS / 60_000} 分钟没更新就是卡住了。`;
+  return `${UPDATED}：${bj(at)}（北京时间）。${tail}`;
+}
 const memberOf = row => {
   const headSha = row?.headSha ?? row?.head_sha;
   return positive(row?.pr) && SHA.test(headSha ?? '') ? { pr: row.pr, headSha } : null;
@@ -50,7 +94,7 @@ const NEXT_RELEASED = Object.freeze({
 // 块 C 之后结论不写 PR 评论，写在这里（退回成员旧 head 的下一步）。叠批块 1 的合成前漂移预判退回同样带起；合成冲突不带起，照上面的
 // 通用下一步。块 A 独审返修 4：unconfirmed（update-branch 已答 202，只是 60 秒内没读到新 head）时 main 已在合入，新 head 上没有证明，
 // 持有者要做的是对新 head 授权，不是自己再合 main。
-const nextBroughtUp = bringUp => bringUp.result === 'merged' && SHA.test(bringUp.mergedHeadSha ?? '')
+const nextBroughtUp = bringUp => mergedByTrain(bringUp)
   ? `列车已自动把 main 合入本 PR：新 head ${short(bringUp.mergedHeadSha)}。授权沿用、准入与入队自动进行，无需动作。`
   : bringUp.result === 'unconfirmed'
     ? 'GitHub 已受理合入 main（update-branch），正在合入；新 head 出现后上面没有合入证明，对新 head 授权即可重新入队。'
@@ -99,7 +143,7 @@ const failuresOf = evidence => (Array.isArray(evidence?.failures) ? evidence.fai
 const hasFailedJobs = runs => runs.some(run => run.failedJobs.length > 0);
 
 // 一个成员的检查内容。entry: { member, state, reason, position, batch, parentBatchId, mainSha, lines, files, held, runs, failures }.
-function render({ repository, at, runUrl }, entry) {
+function render({ repository, at }, entry) {
   const { member, state, reason = null, position = null, batch = null, lines = [], files = [], held = false, bringUp = null } = entry;
   const runs = entry.runs ?? [], failures = entry.failures ?? [];
   const testSha = SHA.test(batch?.testSha ?? '') ? batch.testSha : null;
@@ -122,19 +166,26 @@ function render({ repository, at, runUrl }, entry) {
   const next = nextOf({ state, reason, files, held, bringUp });
   const failedRun = runs.find(run => run.failedJobs.length);
   const inBatch = ['in_batch', 'retrying', 'bisecting', 'unjudged'].includes(state);
-  const ownUrl = failedRun ? failedRun.url ?? failedRun.failedJobs[0].url : inBatch && runs[0]?.url ? runs[0].url : null;
-  // 返修 R2：没有自己的运行可指时链接指向本拍运行（每拍不同），detailsFromRun 标出来，比较时不看它（sameTrainStatus）。
-  const detailsUrl = ownUrl ?? runUrl ?? null, detailsFromRun = ownUrl === null;
+  // 详情链接只由状态决定（任务 86ff3f0b §2.5），同一状态隔拍不变：失败的运行 → 本批的运行 → 落地的提交 → PR → PR 检查页 → 列车工作流页。
+  const web = `https://github.com/${repository}`;
+  const ownUrl = failedRun ? failedRun.url ?? failedRun.failedJobs[0].url
+    : (inBatch || state === 'released') && runs[0]?.url ? runs[0].url : null;
+  const detailsUrl = ownUrl
+    ?? (state === 'landed' && SHA.test(entry.mainSha ?? '') ? `${web}/commit/${entry.mainSha}`
+      : state === 'landed' || (state === 'released' && reason === 'FRONT_NEEDS_MAIN_MERGE') ? `${web}/pull/${member.pr}`
+        : ['boarding_wait', 'boarding_failed', 'released'].includes(state) ? `${web}/pull/${member.pr}/checks`
+          : `${web}/actions/workflows/whimwren-train-hosted.yml`);
   const json = { v: 1, pr: member.pr, head: member.headSha, state, reason, position, batchId: batch?.batchId ?? null,
     parentBatchId: entry.parentBatchId ?? batch?.parentBatchId ?? null, baseSha: batch?.baseSha ?? null, testSha,
     members: membersOf(batch).map(m => m.pr), runs, failures, next, at };
   const jobLines = runs.flatMap(run => run.failedJobs.map(j => `- [${j.name}](${j.url})${run.runId ? `（运行 ${run.runId} 第 ${run.attempt} 次）` : ''}`));
   const now = [title, ...lines.map(line => `- ${line}`), ...(files.length ? ['受保护文件：', ...files.map(file => `- ${file}`)] : [])];
-  const summary = [`**现在**：${now[0]}`, ...now.slice(1), '', '**失败作业**', ...(jobLines.length ? jobLines : ['（无）']), '',
+  const headline = headlineOf(entry);
+  const summary = [`**${headline}**`, timeLine(state, at), '', `**现在**：${now[0]}`, ...now.slice(1), '', '**失败作业**', ...(jobLines.length ? jobLines : ['（无）']), '',
     '**失败用例**', ...(failures.length ? failures.map(f => `- ${f}`) : ['（无）']), '', `**下一步**：${next}`].join('\n');
   const [status, conclusion] = TRAIN_STATUS_STATES[state];
   return { pr: member.pr, headSha: member.headSha, state, reason, status, conclusion, title, summary, text: JSON.stringify(json),
-    detailsUrl, detailsFromRun, json };
+    detailsUrl, headline, json };
 }
 
 // 一个未结批里成员的状态（§2.2）：重跑已登记 → retrying；S 的检查都已结束（有不绿的）而批还开着 → unjudged；子批 → bisecting；
@@ -166,9 +217,9 @@ function batchEntry({ repository, batch, evidence, parents, reason }) {
 //   previous: { ['pr@head']: 上一条检查 text 解析出的 JSON }；reason: 本拍的原因码（unjudged 用）。
 // 优先级：本拍末仍在批 > 本拍落地 > 本拍退队 > 上车门未过 > 本拍回队 > 在队。只在队里、本拍没判门、上一条是 boarding_wait 的不改写
 // （门只在组新批时判，开着批的拍不判）；本拍判过门且已过门（gates 里 lines 为空）的照写 queued。-> [render(...)]，按 PR 号排序。
-export function trainStatusPlan({ repository, at, runUrl = null, queue = [], held = [], gates = [], batches = [], events = [], evidence = {},
+export function trainStatusPlan({ repository, at, queue = [], held = [], gates = [], batches = [], events = [], evidence = {},
   previous = {}, reason = null }) {
-  const context = { repository, at, runUrl };
+  const context = { repository, at };
   const entries = new Map();
   const put = (member, entry, rank) => {
     if (!member) return;
@@ -239,15 +290,33 @@ export function trainStatusPlan({ repository, at, runUrl = null, queue = [], hel
   return out.sort((a, b) => a.pr - b.pr);
 }
 
-// 现有那条（端口读回的 { status, conclusion, title, summary, text, detailsUrl }）与要写的是否相同：text 里的 at 不算；要写的链接只是
-// 本拍运行（detailsFromRun，返修 R2：生产上每拍运行号不同）时链接也不算，否则在队成员每拍都被重写（§2.1 不同才写）。
+// 现有那条（端口读回的 { status, conclusion, title, summary, text, detailsUrl }）与要写的是否相同：text 里的 at 和摘要里的“最后更新”行
+// 不算（它们每拍都变；隔多久重写归 trainStatusStale）。
 export function sameTrainStatus(current, desired) {
   if (!current || !desired) return false;
   const bare = text => {
     try { const { at, ...rest } = JSON.parse(text); return JSON.stringify(rest); } catch { return null; }
   };
   const a = bare(current.text), b = bare(desired.text);
+  const timeless = summary => String(summary ?? '').split('\n').filter(line => !line.startsWith(UPDATED)).join('\n');
   return a !== null && a === b && current.status === desired.status && (current.conclusion ?? null) === (desired.conclusion ?? null)
-    && current.title === desired.title && current.summary === desired.summary
-    && (desired.detailsFromRun === true || (current.detailsUrl ?? null) === (desired.detailsUrl ?? null));
+    && current.title === desired.title && timeless(current.summary) === timeless(desired.summary)
+    && (current.detailsUrl ?? null) === (desired.detailsUrl ?? null);
+}
+
+const parsedText = current => {
+  try { return JSON.parse(current.text); } catch { return null; }
+};
+// 心跳到点：未完成的检查，上次写入（text.at）已过 HEARTBEAT。completed 永不（重写会新建一条）；读不懂 text 的不算。
+export function trainStatusStale(current, at) {
+  if (!current || current.status === 'completed') return false;
+  return Date.parse(at) - Date.parse(parsedText(current)?.at) >= TRAIN_STATUS_HEARTBEAT_MS;
+}
+// 本拍没给出这个成员的内容时（在队、本拍没判门）只换时间：“最后更新”行和 text.at，其余逐字保留；旧格式没有时间行就插在首行之后。
+export function refreshTrainStatus(current, at) {
+  const text = parsedText(current), line = timeLine(text?.state, at), lines = String(current.summary ?? '').split('\n');
+  const index = lines.findIndex(row => row.startsWith(UPDATED));
+  lines.splice(index < 0 ? 1 : index, index < 0 ? 0 : 1, line);
+  return { status: current.status, conclusion: current.conclusion ?? null, title: current.title, summary: lines.join('\n'),
+    text: JSON.stringify({ ...text, at }), detailsUrl: current.detailsUrl ?? null };
 }

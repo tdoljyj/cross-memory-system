@@ -872,8 +872,9 @@ test('T4 脚手架规则集下的一拍：park 且恰缺 main_ruleset_unidentifi
 
 // PR-A（PLAN-ji2-gaps-20261201 §5.1 修前必红）：一拍取安装令牌不再向执行者 App 申请 actions；待命时还要试铸落地令牌。
 // main() 这一层的离线世界：脚手架规则集（27843120）下本应待命，夹具的 GitHub 对含 actions 的令牌申请答 422。
-function hostedMainWorld({ mint422OnActions = false, fleet = undefined, runners = null, beat = null, stagingHostedJobs = null, env: extraEnv = {} } = {}) {
-  const reports = [], minted = [];
+function hostedMainWorld({ mint422OnActions = false, fleet = undefined, runners = null, beat = null, stagingHostedJobs = null, env: extraEnv = {},
+  settled = undefined, commentStatus = 201 } = {}) {
+  const reports = [], minted = [], comments = [], checkWrites = [];
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const tokenReply = { token: 'installation-token', expires_at: iso(NOW + 3_600_000),
@@ -887,17 +888,30 @@ function hostedMainWorld({ mint422OnActions = false, fleet = undefined, runners 
         binding_generation: 1, source_manifest_sha256: input.command.source_manifest_sha256, atomic_landing_qualification_ref: QUALIFICATION,
         tenant_id: TENANT, project_id: PROJECT, ...(fleet === undefined ? {} : { fleet }) });
       if (action === 'beat_report') { reports.push(input); return beat ? json(beat) : json({ message: 'no beat table' }, 500); }
-      if (action === 'work_pending') return json({ status: 'ok', policy_version: POLICY, batch_max: 3, active_batch: false, work: [], queue: [] });
+      if (action === 'work_pending') return json({ status: 'ok', policy_version: POLICY, batch_max: 3, active_batch: false, work: [], queue: [],
+        ...(settled ? { settled } : {}) });
       return json({ message: `unexpected rpc ${action}` }, 500);
     }
     if (u.origin === 'https://api.github.com') {
       const route = u.pathname;
       if (route === `/repos/${REPO}/installation`) return json({ id: 7 });
+      if (settled && /\/commits\/[0-9a-f]{40}\/check-runs$/.test(route)) return json({ total_count: 0, check_runs: [] });
+      if (settled && /\/commits\/[0-9a-f]{40}\/status(es)?$/.test(route)) return json(route.endsWith('statuses') ? [] : { total_count: 0, statuses: [] });
+      if (settled && route === `/repos/${REPO}/check-runs` && init.method === 'POST') {
+        checkWrites.push(JSON.parse(init.body));
+        return json({ id: 88 }, 201);
+      }
+      if (route === `/repos/${REPO}/issues/41/comments`) {
+        if (init.method !== 'POST') return json([]);
+        comments.push(JSON.parse(init.body).body);
+        return json({ id: 1 }, commentStatus);
+      }
       if (route === '/app') return json({ id: EXECUTOR });
       if (route === '/app/installations/7') return json({ id: 7, permissions: { checks: 'write', contents: 'read', pull_requests: 'read', metadata: 'read' } });
       if (route === '/app/installations/7/access_tokens') {
         const body = JSON.parse(init.body);
         minted.push(body?.permissions ?? null);
+        if (JSON.stringify(body?.permissions) === '{"pull_requests":"write"}') return json({ token: 'comment-token' }, 201);
         if (mint422OnActions && body?.permissions?.actions) return json({ message: 'unprocessable' }, 422);
         if (body?.permissions?.administration && !runners) return json({ message: 'unprocessable' }, 422);
         if (body?.permissions?.contents === 'write') return json({ token: 'installation-token', expires_at: iso(NOW + 3_600_000),
@@ -920,8 +934,28 @@ function hostedMainWorld({ mint422OnActions = false, fleet = undefined, runners 
     GITHUB_RUN_ATTEMPT: '1', GITHUB_TOKEN: 'run-token', CLUED_ADMISSION_APP_ID: String(EXECUTOR),
     CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }), CLUED_CONTEXT_READ_TOKEN: 'context-token',
     CLUED_SUPABASE_URL: 'https://clued.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', ...extraEnv };
-  return { reports, minted, run: () => hostedEntry.main({ env, fetchImpl, clock: () => NOW }) };
+  return { reports, minted, comments, checkWrites, run: () => hostedEntry.main({ env, fetchImpl, clock: () => NOW }) };
 }
+
+// 任务 86ff3f0b：main() 接线。服务端带回一条近 24 小时落地、head 上还没有终态检查的成员：本拍补写检查，拍末报告之后发一条评论；
+// 评论发不出只记一行，一拍结论不变。
+test('结果通知接线：main() 写成 landed 检查后发一条 PR 评论；发评论 403 只记 train_comment skipped，结论不变', async t => {
+  const logs = logLines(t);
+  const head = MEMBERS[0].headSha, mainSha = sha('landed main');
+  const settled = [{ pr: 41, headSha: head, state: 'landed', mainSha }];
+  for (const commentStatus of [201, 403]) {
+    const w = hostedMainWorld({ settled, commentStatus });
+    const result = await w.run();
+    assert.equal(hostedEntry.hostedTickFailure(result), null);
+    assert.equal(result.statusFailures, undefined, JSON.stringify(result.statusFailures));
+    assert.equal(w.checkWrites.length, 1, JSON.stringify(result));
+    assert.equal(w.comments.length, 1, JSON.stringify(logs()));
+    assert.match(w.comments[0], new RegExp(`^<!-- whimwren-train-result:v1 head=${head} state=landed batch=none -->\n已合入 main。不用动手。`));
+    assert.ok(w.comments[0].includes(`https://github.com/${REPO}/commit/${mainSha}`));
+    assert.equal(w.minted.filter(permissions => JSON.stringify(permissions) === '{"pull_requests":"write"}').length, 1);
+  }
+  assert.equal(logs().filter(line => line?.train_comment === 'skipped').length, 1);
+});
 
 test('PR-A ① 取安装令牌不再申请 actions：含 actions 的申请 422 修前红，修后脚手架规则集下待命不失败', async () => {
   const failure = hostedEntry.hostedTickFailure;
@@ -2628,11 +2662,12 @@ test('V1 上车门红：队首 boarding_failed 一次列全缺项，另一成员
 // 成员已离队离批，下一拍的队列与未结批里都没有它；服务端 work_pending 带回近 24 小时结清的成员（settled），拍末据此补写。
 // 修前必红：下一拍 head 上没有 released/landed，仍停在上一条（retrying/in_batch）或没有。
 // 判据：补写的内容与当拍应写的一致（同一世界不出错的孪生拍写出的那一条；text 里的 at 不算）。
+const withoutUpdated = summary => summary.split('\n').filter(line => !line.startsWith('**最后更新**')).join('\n');
 const statusContent = check => {
   if (!check) return null;
   const { at, ...json } = check.json;
   return { status: check.status, conclusion: check.conclusion ?? null, details_url: check.details_url ?? null, title: check.output.title,
-    summary: check.output.summary, json };
+    summary: withoutUpdated(check.output.summary), json };
 };
 
 test('V2 ① 退队那一拍写检查失败：下一拍 head 上出现 released，内容与当拍应写的一致；再下一拍不再写', async t => {
@@ -2722,8 +2757,7 @@ test('V1 返修 R1 合成前退回（mergeable false）：head 上 released / FR
   assert.notEqual(closed.statusOf(b.pr, b.headSha)?.json.state, 'released');
 });
 
-// 返修 R2（V1 独立审查，§2.1“不同才写”）：不在批的状态 details_url 指向本拍运行，而生产上每拍的运行号不同；比较时不看这条链接，
-// 内容没变就不重写。修前：每拍都 PATCH（夹具固定 RUN_URL 时看不出）。
+// 返修 R2（V1 独立审查，§2.1“不同才写”）：生产上每拍的运行号不同，内容没变就不重写。任务 86ff3f0b 起链接只由状态决定，不再指向本拍运行。
 test('V1 返修 R2 等上车门的成员：每拍 runUrl 不同，内容没变就不重写', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const [a] = MEMBERS;
@@ -2737,7 +2771,84 @@ test('V1 返修 R2 等上车门的成员：每拍 runUrl 不同，内容没变�
   await hostedTick(w, [], beat(2));
   await hostedTick(w, [], beat(3));
   assert.equal(w.statusPort.writes, writes, '只差本拍运行链接：不重写');
-  assert.equal(w.statusOf(a.pr, a.headSha).details_url, `https://github.com/${REPO}/actions/runs/801/attempts/1`);
+  assert.equal(w.statusOf(a.pr, a.headSha).details_url, `https://github.com/${REPO}/pull/${a.pr}/checks`);
+});
+
+// 任务 86ff3f0b（D:/w/tmp/PLAN-86ff3f0b-train-card-20261226.md §2.3、§2.6）：心跳与结果通知。修前红：内容不变就永不重写；
+// 拍结果里没有 statusNotices；main() 不发评论。
+test('心跳：内容不变，9 分钟后不写，10 分钟后只写一次时间；仍是同一条检查', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] });
+  await hostedTick(w, [], V1(w));
+  const first = w.statusOf(m.pr, m.headSha), writes = w.statusPort.writes;
+  assert.equal(first?.json.state, 'in_batch', JSON.stringify(first));
+  t.mock.timers.tick(9 * 60_000);
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.statusPort.writes, writes, '9 分钟：不写');
+  t.mock.timers.tick(60_000);
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.statusPort.writes, writes + 1, '10 分钟：写一次');
+  const second = w.statusOf(m.pr, m.headSha);
+  assert.equal(second.id, first.id);
+  assert.equal(Date.parse(second.json.at) - Date.parse(first.json.at), 600_000);
+  assert.notEqual(second.output.summary, first.output.summary);
+  assert.deepEqual(statusContent(second), statusContent(first));
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.statusPort.writes, writes + 1, '紧接着的一拍不再写');
+});
+
+test('心跳：上一条是 boarding_wait、本拍没判门，满 10 分钟只更新时间', async () => {
+  const [, b] = MEMBERS;
+  const w = world({ app: EXECUTOR });
+  // 换成改前的旧格式（没有时间行）。直接调对账、不带本拍的门（observed 缺省为空），就是“本拍没判门”。
+  const summary = '**现在**：等上车门：缺 gitleaks 未完成\n\n**下一步**：等';
+  const text = JSON.stringify({ v: 1, pr: b.pr, head: b.headSha, state: 'boarding_wait', at: iso(NOW) });
+  await w.statusPort.upsertTrainStatus({ pr: b.pr, headSha: b.headSha, status: 'queued', title: '等上车门：缺 gitleaks 未完成', summary, text,
+    detailsUrl: null });
+  const before = w.statusOf(b.pr, b.headSha), writes = w.statusPort.writes;
+  const transport = { command: async () => ({ status: 'ok', queue: [{ pr: b.pr, headSha: b.headSha, position: 1 }] }) };
+  const reconcile = minutes => hostedEntry.reconcileTrainStatus({ transport, github: {}, status: w.statusPort, repository: REPO,
+    clock: () => NOW + minutes * 60_000 });
+  assert.deepEqual((await reconcile(9)).failures, []);
+  assert.equal(w.statusPort.writes, writes, '9 分钟：不写');
+  assert.deepEqual((await reconcile(10)).failures, []);
+  assert.equal(w.statusPort.writes, writes + 1, '10 分钟：写一次');
+  const after = w.statusOf(b.pr, b.headSha);
+  assert.equal(after.id, before.id);
+  assert.deepEqual([after.status, after.output.title, withoutUpdated(after.output.summary), after.details_url],
+    ['queued', before.output.title, summary, before.details_url]);
+  assert.equal(after.output.summary.split('\n')[1], '**最后更新**：2026-11-30 12:10（北京时间）。超过 30 分钟没更新就是卡住了。');
+  assert.deepEqual(after.json, { ...before.json, at: iso(NOW + 600_000) });
+});
+
+test('结果通知：已合入、已退队、上车门红各产出一条 statusNotices；再跑一拍为空；检查写失败的那拍没有', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const beat = w => hostedTick(w, [], { ...V1(w), full: true });
+  const only = (result, state) => {
+    assert.equal(result.statusNotices?.length, 1, JSON.stringify(result.statusNotices));
+    const [notice] = result.statusNotices;
+    assert.deepEqual([notice.pr, notice.headSha, notice.state], [m.pr, m.headSha, state]);
+    assert.ok(notice.headline && notice.next && notice.detailsUrl.startsWith('https://github.com/'), JSON.stringify(notice));
+    return notice;
+  };
+  for (const [verdict, state] of [['green', 'landed'], ['red', 'released']]) {
+    const w = world({ app: EXECUTOR, members: [m] });
+    assert.equal((await beat(w)).statusNotices, undefined, '在批不通知');
+    w.finish(w.refs.staging, verdict);
+    const notice = only(await beat(w), state);
+    assert.equal(notice.headline, w.statusOf(m.pr, m.headSha).output.summary.split('\n')[0].replaceAll('**', ''));
+    assert.equal((await beat(w)).statusNotices, undefined, state);
+  }
+  const red = t5World();
+  only(await beat(red), 'boarding_failed');
+  assert.equal((await beat(red)).statusNotices, undefined);
+  const broken = t5World();
+  broken.statusPort.failWrites = 1;
+  const failed = await beat(broken);
+  assert.deepEqual([failed.statusFailures?.length, failed.statusNotices], [1, undefined], JSON.stringify(failed));
+  only(await beat(broken), 'boarding_failed');
 });
 
 // 项 A（PLAN-train-f-leftovers-20261203）：批循环后改读最后一次 work_pending（refreshed），删 progressedAny。

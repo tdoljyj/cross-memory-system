@@ -2,7 +2,9 @@
 // 修前红：模块不存在，导入即失败。入口级的六条（①–⑥）在 train-hosted-entry.test.mjs 的“V1”用例里。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TRAIN_STATUS_CHECK, TRAIN_STATUS_STATES, sameTrainStatus, trainStatusPlan } from './whimwren-train-status.mjs';
+import * as statusModule from './whimwren-train-status.mjs';
+
+const { TRAIN_STATUS_CHECK, TRAIN_STATUS_STATES, sameTrainStatus, trainStatusPlan } = statusModule;
 
 const REPO = 'owner/repo', AT = '2026-12-03T04:00:00.000Z', RUN_URL = `https://github.com/${REPO}/actions/runs/9/attempts/1`;
 const h = n => String(n).repeat(40).slice(0, 40);
@@ -14,6 +16,10 @@ const redEvidence = { finished: true, green: false, failed: [{ name: 'ci-suites'
   failures: ['a.test.mjs > case 1 (new failure)'] };
 const plan = input => trainStatusPlan({ repository: REPO, at: AT, runUrl: RUN_URL, ...input });
 const one = (input, pr = A.pr) => plan(input).find(entry => entry.pr === pr);
+const WORKFLOW_URL = `https://github.com/${REPO}/actions/workflows/whimwren-train-hosted.yml`;
+const PR_URL = `https://github.com/${REPO}/pull/${A.pr}`;
+const asCurrent = entry => ({ status: entry.status, conclusion: entry.conclusion, title: entry.title, summary: entry.summary,
+  text: entry.text, detailsUrl: entry.detailsUrl });
 const KEYS = ['v', 'pr', 'head', 'state', 'reason', 'position', 'batchId', 'parentBatchId', 'baseSha', 'testSha', 'members', 'runs',
   'failures', 'next', 'at'];
 
@@ -30,7 +36,7 @@ test('在队：queued，标题写位次，JSON 字段齐全且按固定顺序', 
   const json = JSON.parse(entry.text);
   assert.deepEqual(Object.keys(json), KEYS);
   assert.deepEqual([json.v, json.pr, json.head, json.position, json.at], [1, A.pr, A.headSha, 2, AT]);
-  assert.equal(entry.detailsUrl, RUN_URL, '不在批：指向本拍运行');
+  assert.equal(entry.detailsUrl, WORKFLOW_URL, '在队：指向列车工作流页');
   assert.match(entry.summary, /无需动作/);
 });
 
@@ -146,11 +152,12 @@ test('sameTrainStatus：标题、正文、状态、结论、链接或 JSON（at 
   assert.equal(sameTrainStatus({ ...current, status: 'in_progress' }, entry), false);
   assert.equal(sameTrainStatus({ ...current, text: current.text.replace('"position":1', '"position":2') }, entry), false);
   assert.equal(sameTrainStatus({ ...current, text: '{bad' }, entry), false);
-  // 返修 R2：不在批的状态链接指向本拍运行，每拍不同；只差这条链接不重写。在批的链接指向 S 的运行，不同即重写。
+  // 任务 86ff3f0b：链接只由状态决定、不随拍变化（runUrl 不再用），所以链接总要比较。
   const nextBeat = trainStatusPlan({ repository: REPO, at: AT, runUrl: `https://github.com/${REPO}/actions/runs/10/attempts/1`,
     queue: [{ ...A, position: 1 }] }).find(e => e.pr === A.pr);
-  assert.notEqual(nextBeat.detailsUrl, entry.detailsUrl);
+  assert.equal(nextBeat.detailsUrl, entry.detailsUrl);
   assert.equal(sameTrainStatus(current, nextBeat), true);
+  assert.equal(sameTrainStatus({ ...current, detailsUrl: RUN_URL }, nextBeat), false);
   const batch = { batchId: BATCH, members: [A], baseSha: BASE, testSha: S, state: 'waiting_checks', stagingState: 'settled',
     parentBatchId: null, requiredRuns: runs, requiredRunRecovery: [] };
   const running = one({ batches: [batch], evidence: { [S]: { finished: false, green: false, failed: [], failures: [] } } });
@@ -216,4 +223,115 @@ test('T4 gitleaks 红 + affected-tests 未完成：boarding_failed，lines 两�
   assert.equal(entry.title, '上车门红（仍在队）：gitleaks 未通过（failure）、affected-tests 未完成');
   assert.deepEqual(entry.json.runs.flatMap(run => run.failedJobs.map(job => job.name)), ['gitleaks']);
   assert.deepEqual(entry.json.runs.map(run => [run.runId, run.attempt]), [[RUN_ID, 1]]);
+});
+
+// 任务 86ff3f0b（列车进度牌一眼看懂，D:/w/tmp/PLAN-86ff3f0b-train-card-20261226.md §2）。修前红：摘要首行是“**现在**：…”，没有时间行，
+// 无运行时链接指向本拍运行。
+const batchOf = (extra = {}) => ({ batchId: BATCH, members: [A], baseSha: BASE, testSha: S, state: 'waiting_checks', stagingState: 'settled',
+  parentBatchId: null, requiredRuns: runs, requiredRunRecovery: [], ...extra });
+const cleanup = (reason, extra = {}) => ({ events: [{ kind: 'cleanup', reason, batch: { batchId: BATCH, members: [A] }, blocked: A, files: [], ...extra }] });
+const brought = (result, extra = {}) => cleanup('FRONT_NEEDS_MAIN_MERGE', { bringUp: { pr: A.pr, headSha: A.headSha, result, ...extra } });
+const running = { [S]: { finished: false, green: false, failed: [], failures: [] } };
+const CASES = [
+  ['queued', { queue: [{ ...A, position: 3 }] }, '正在排队，第 3 位，等下一班车。不用动手。'],
+  ['boarding_wait 检查没齐', { gates: [{ ...A, lines: ['trivy 缺失'] }] }, '在队里，上车前的检查还没齐，齐了自动上车。不用动手。'],
+  ['boarding_wait 准入没过', { gates: [{ ...A, lines: ['whimwren-admission-verified 未通过'] }] },
+    '在队里，但准入没通过，上不了车。要你动手：看下面的“下一步”。'],
+  ['boarding_wait 认领快到期', { held: [{ ...A, hardDeadlineAt: '2026-12-03T05:00:00.000Z' }] },
+    '在队里，但认领快到期，列车不会带它。要你动手：重新认领并授权，再重跑准入。'],
+  ['boarding_failed', { gates: [{ ...A, lines: ['gitleaks 未通过（failure）'], red: redOf('gitleaks', 'gitleaks') }] },
+    '上车前的检查红了，还留在队里。要你动手：修好后推新提交；与本 PR 无关的失败，重跑失败作业。'],
+  ['in_batch 合成中', { batches: [batchOf({ testSha: null, state: 'forming', requiredRuns: [] })] }, '已上车，正在和同批 PR 合到一起。不用动手。'],
+  ['in_batch 在跑', { batches: [batchOf()], evidence: running }, '已上车，正在跑合入前的测试。不用动手。'],
+  ['in_batch 已绿', { batches: [batchOf()], evidence: { [S]: { finished: true, green: true, failed: [], failures: [] } } },
+    '测试全过，马上合入 main。不用动手。'],
+  ['retrying', { batches: [batchOf({ requiredRunRecovery: [{ runId: 1001, attempt: 2, state: 'sent' }] })], evidence: { [S]: redEvidence } },
+    '这批测试没过，列车正在自动重跑一次。不用动手。'],
+  ['bisecting', { batches: [batchOf({ parentBatchId: PARENT, testSha: null, state: 'forming', requiredRuns: [] })] },
+    '这批测试没过，列车正在分两半找是哪个 PR 的问题。不用动手。'],
+  ['unjudged', { batches: [batchOf()], evidence: { [S]: redEvidence } }, '测试跑完了，列车还没给结论，下一拍会接着判。不用动手。'],
+  ['requeued', { events: [{ kind: 'cleanup', reason: 'TRAIN_CHECK_UNDETERMINED', batch: batchOf() }] }, '这批作废了，已自动回到队里等下一班。不用动手。'],
+  ['landed', { events: [{ kind: 'landed', members: [A], mainSha: S }] }, '已合入 main。不用动手。'],
+  ['released 测试红', cleanup('TRAIN_LANDING_CHECK_FAILED'), '已退出队列：测试确认没过。要你动手：修好后推新提交，会自动重新排队。'],
+  ['released 连续无结论', cleanup('TRAIN_CHECK_UNDETERMINED_REPEATED'),
+    '已退出队列：测试连续两次没跑出结果。要你动手：修好后推新提交，或重跑准入。'],
+  ['released 冲突', cleanup('FRONT_NEEDS_MAIN_MERGE'), '已退出队列：和 main 或同批 PR 有冲突。要你动手：合入最新 main 后推新提交。'],
+  ['released 已自动合好', brought('merged', { mergedHeadSha: h('d') }), '列车已自动合入最新 main，新提交会自动重新排队。不用动手。'],
+  ['released 未确认', brought('unconfirmed'), '正在自动合入最新 main，但新提交还没确认。要你动手：新提交出现后，给它授权。'],
+  ['released 自动合入没成', brought('refused', { reason: 'HTTP 422' }), '已退出队列：自动合入最新 main 没成功。要你动手：自己合入 main 后推新提交。'],
+  ['released Owner 确认', cleanup('OWNER_REVIEW_REQUIRED'),
+    '已退出队列：改到受保护的文件，还没有 Owner 确认。要你动手：请 Owner 点确认链接，再重跑准入。'],
+];
+
+test('摘要首行是通俗首句，逐字照规划 2.4 表；原有“现在”与“下一步”保留', () => {
+  for (const [name, input, headline] of CASES) {
+    const entry = one(input);
+    assert.ok(entry, name);
+    const lines = entry.summary.split('\n');
+    assert.equal(lines[0], `**${headline}**`, name);
+    assert.equal(lines[2], '', name);
+    assert.equal(lines[3], `**现在**：${entry.title}`, name);
+    assert.ok(entry.summary.endsWith(`**下一步**：${entry.json.next}`), name);
+    assert.equal(entry.headline, headline, name);
+  }
+  assert.equal(statusModule.headlineOf({ state: 'released', reason: 'SOMETHING_ELSE' }), '已退出队列。要你动手：看下面的“下一步”。');
+});
+
+test('第二行是北京时间的最后更新：未完成的写 30 分钟卡住，已合入与已退队写最终结果，上车门红写转绿自动更新', () => {
+  assert.equal(statusModule.TRAIN_STATUS_HEARTBEAT_MS, 600_000);
+  assert.equal(statusModule.TRAIN_STATUS_STALE_MS, 1_800_000);
+  for (const [name, input] of CASES) {
+    const entry = one(input);
+    const tail = ['landed', 'released'].includes(entry.state) ? '这是最终结果，不再定时更新。'
+      : entry.state === 'boarding_failed' ? '检查转绿后会自动更新。' : '超过 30 分钟没更新就是卡住了。';
+    assert.equal(entry.summary.split('\n')[1], `**最后更新**：2026-12-03 12:00（北京时间）。${tail}`, name);
+  }
+});
+
+test('详情链接按状态取第一个成立的，同一输入隔拍不变', () => {
+  const commit = `https://github.com/${REPO}/commit/${S}`;
+  const wants = {
+    queued: WORKFLOW_URL, 'boarding_wait 检查没齐': `${PR_URL}/checks`, 'boarding_wait 准入没过': `${PR_URL}/checks`,
+    'boarding_wait 认领快到期': `${PR_URL}/checks`, boarding_failed: RUN_URL_RED, 'in_batch 合成中': WORKFLOW_URL,
+    'in_batch 在跑': `https://github.com/${REPO}/actions/runs/1001/attempts/2`, requeued: WORKFLOW_URL, landed: commit,
+    'released 测试红': `${PR_URL}/checks`, 'released 冲突': PR_URL, 'released 已自动合好': PR_URL, 'released Owner 确认': `${PR_URL}/checks`,
+  };
+  for (const [name, input] of CASES) {
+    if (wants[name]) assert.equal(one(input).detailsUrl, wants[name], name);
+    const later = trainStatusPlan({ repository: REPO, at: '2026-12-03T05:00:00.000Z', runUrl: `https://github.com/${REPO}/actions/runs/10`,
+      ...input }).find(entry => entry.pr === A.pr);
+    assert.equal(later.detailsUrl, one(input).detailsUrl, name);
+  }
+  const released = one({ events: [{ kind: 'cleanup', reason: 'TRAIN_LANDING_CHECK_FAILED', batch: batchOf() }] });
+  assert.equal(released.detailsUrl, `https://github.com/${REPO}/actions/runs/1001/attempts/2`, '退队时带着运行');
+});
+
+test('sameTrainStatus：只有“最后更新”不同算相同；链接不同算不同', () => {
+  const entry = one({ queue: [{ ...A, position: 1 }] });
+  const later = trainStatusPlan({ repository: REPO, at: '2026-12-03T04:05:00.000Z', queue: [{ ...A, position: 1 }] })[0];
+  assert.notEqual(later.summary, entry.summary);
+  assert.equal(sameTrainStatus(asCurrent(entry), later), true);
+  assert.equal(sameTrainStatus({ ...asCurrent(entry), detailsUrl: RUN_URL }, later), false);
+});
+
+test('心跳：未完成满 10 分钟才算陈旧，completed 永不；刷新只换时间，旧格式补时间行、其余逐字不变', () => {
+  const at = minutes => new Date(Date.parse(AT) + minutes * 60_000).toISOString();
+  const entry = one({ queue: [{ ...A, position: 1 }] });
+  assert.equal(statusModule.trainStatusStale(asCurrent(entry), at(9)), false);
+  assert.equal(statusModule.trainStatusStale(asCurrent(entry), at(10)), true);
+  assert.equal(statusModule.trainStatusStale({ ...asCurrent(entry), text: '{bad' }, at(60)), false);
+  const landed = one({ events: [{ kind: 'landed', members: [A], mainSha: S }] });
+  assert.equal(statusModule.trainStatusStale(asCurrent(landed), at(60)), false);
+
+  const fresh = statusModule.refreshTrainStatus(asCurrent(entry), at(10));
+  assert.deepEqual([fresh.status, fresh.conclusion, fresh.title, fresh.detailsUrl], [entry.status, null, entry.title, entry.detailsUrl]);
+  assert.equal(fresh.summary, entry.summary.replace('12:00', '12:10'));
+  assert.equal(fresh.text, entry.text.replace(AT, at(10)));
+
+  const old = { ...asCurrent(entry), summary: '**现在**：旧标题\n- 缺项\n\n**下一步**：旧下一步', detailsUrl: RUN_URL };
+  const refreshed = statusModule.refreshTrainStatus(old, at(10));
+  assert.equal(refreshed.summary,
+    '**现在**：旧标题\n**最后更新**：2026-12-03 12:10（北京时间）。超过 30 分钟没更新就是卡住了。\n- 缺项\n\n**下一步**：旧下一步');
+  assert.equal(refreshed.detailsUrl, RUN_URL);
+  assert.equal(statusModule.refreshTrainStatus(refreshed, at(20)).summary, refreshed.summary.replace('12:10', '12:20'));
 });
