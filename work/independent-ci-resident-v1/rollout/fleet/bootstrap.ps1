@@ -237,6 +237,10 @@ function Get-StageFailure([string]$stage, $exception) {
         @{ pid = $_.pid; parent = $_.parent; started = $_.started; reason = $_.reason; ended = $_.end
           image = Protect-FleetDebugText $_.image; command = Protect-FleetDebugText $_.command } }) }
   }
+  if ($exception.Data.Contains('FleetWslCleanupRows')) {
+    $failure.detail = @{ rows = @($exception.Data['FleetWslCleanupRows'] | Select-Object -First 30 | ForEach-Object {
+      @{ owner = $_.owner; name = $_.name; kind = $_.kind; exitCode = $_.exitCode; code = $_.code; path = Protect-FleetDebugText ([string]$_.path) } }) }
+  }
   if ($exception.Data.Contains('FleetDebugResumeCheck')) { $failure.detail = $exception.Data['FleetDebugResumeCheck'] }
   if ($exception.Data.Contains('FleetDebugResumeChecks')) { $failure.checks = $exception.Data['FleetDebugResumeChecks'] }
   $failure
@@ -279,7 +283,7 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0, [int]$listLimit
     foreach ($key in @('contract','status','stage','step','name','started','at','archiveReadyAt','importedAt','ms','result','code','codes','rejectCode','message','type','hresult',
         'error','diagnosticError','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
         'child','exit','timedOut','pid','last','detail','found','foundCount','path','distro','target','why','next','completed','stderrCode',
-        'stepTail','cleanupError',
+        'stepTail','cleanupError','items','rows','owner','kind',
         'role','verify','companion','companionHeadless','linux','pause','notOk','launcherTail','launcherTerminal','sourcePosition',
         'inventoryFailures','evidenceError','ran','failed','fellBack','earlierPendingFellBack','qualified','manualRecovery',
         'preflight','refusals','wsl','source','target','distribution','imported','importResult','importWatch','importDiagnostic',
