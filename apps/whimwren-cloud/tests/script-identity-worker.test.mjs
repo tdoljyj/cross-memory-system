@@ -194,7 +194,7 @@ test('W6 clued_script_identity_register：schema 拒收带 d 的 JWK，并映射
     const oauth = (await (await worker.fetch(rpcRequest('account-or-legacy-oauth-token', 'tools/call',
       { name: 'whimwren_script_identity_register', arguments: args }), enabled, ctx)).json()).result;
     assert.equal(oauth.isError, false, JSON.stringify(oauth));
-    assert.deepEqual([calls.at(-1).rpc, calls.at(-1).body.p_tool], ['clued_oauth_call', 'clued_script_identity_register']);
+    assert.deepEqual([calls.at(-1).rpc, calls.at(-1).body.p_tool], ['whimwren_oauth_call', 'clued_script_identity_register']);
     const before = calls.length;
     const hidden = await worker.fetch(rpcRequest(bindingToken, 'tools/call',
       { name: 'whimwren_script_identity_register', arguments: args }), disabled, ctx);

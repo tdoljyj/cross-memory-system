@@ -98,7 +98,7 @@ test("one fixture preserves canonical id and conclusion across REST, MCP, UI and
     const rpc = /\/rpc\/([^/?]+)$/.exec(url)?.[1];
     rpcNames.push(rpc);
     const body = JSON.parse(init.body);
-    if (rpc === "clued_record_list") assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
+    if (rpc === "whimwren_record_list") assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.deepEqual(body.p_input, { level: "global", record_type: "state", limit: 10 });
     return Response.json({ status: "ok", records: [recordFixture] });
   };
@@ -144,7 +144,7 @@ test("one fixture preserves canonical id and conclusion across REST, MCP, UI and
       formatCanonicalRecordReference(restRecord, "State"),
       "- `22222222-2222-4222-8222-222222222222` — Current priority: Complete the G6 cross-entry evidence. [status=current; version=7]",
     );
-    assert.deepEqual(rpcNames, ["clued_user_record_list", "clued_record_list"]);
+    assert.deepEqual(rpcNames, ["whimwren_user_record_list", "whimwren_record_list"]);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -157,7 +157,7 @@ test("Global and Project reads share the authenticated record list RPC", async (
   globalThis.fetch = async (input, init = {}) => {
     calls.push({ url: String(input), init });
     if (String(input).endsWith("/auth/v1/user")) return Response.json({ id: projectId });
-    assert.match(String(input), /\/rest\/v1\/rpc\/clued_user_record_list$/);
+    assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_user_record_list$/);
     assert.deepEqual(JSON.parse(init.body).p_input, {
       level: "project",
       project_id: projectId,
@@ -214,7 +214,7 @@ test("REST and MCP writes delegate to the same canonical database core wrappers"
     const rpc = /\/rpc\/([^/?]+)$/.exec(url)?.[1];
     rpcNames.push(rpc);
     const body = JSON.parse(init.body);
-    if (rpc === "clued_record_mutate") assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
+    if (rpc === "whimwren_record_mutate") assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
     return Response.json({ status: "committed", supplemental: { record: { id: recordId, record_type: "task", version: 1 } } });
   };
   const input = {
@@ -250,7 +250,7 @@ test("REST and MCP writes delegate to the same canonical database core wrappers"
       } }),
     }), { ...baseEnv, PROJECT_VIEWS_V2: "true" }, ctx);
     assert.equal(mcp.status, 200);
-    assert.deepEqual(rpcNames, ["clued_user_record_mutate", "clued_record_mutate"]);
+    assert.deepEqual(rpcNames, ["whimwren_user_record_mutate", "whimwren_record_mutate"]);
   } finally {
     globalThis.fetch = originalFetch;
   }

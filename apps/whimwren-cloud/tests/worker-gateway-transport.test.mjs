@@ -25,7 +25,7 @@ test('Binding calls carry the Worker credential while still proving the Binding'
     const response = await worker.fetch(resume(binding), env, ctx);
     assert.equal(response.status, 200);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/clued_mcp_restore');
+    assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/whimwren_mcp_restore');
     assert.equal(calls[0].headers.get('authorization'), `Bearer ${gateway}`);
     assert.equal(calls[0].headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
     assert.equal(calls[0].body.p_token_hash, createHash('sha256').update(binding).digest('hex'));
@@ -72,7 +72,7 @@ test('an explicitly supplied human JWT is preserved without a configured Worker 
     const response = await worker.fetch(resume('test-human-jwt'), { ...env, WHIMWREN_DB_GATEWAY_TOKEN: undefined }, ctx);
     assert.equal(response.status, 200);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/clued_oauth_call');
+    assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/whimwren_oauth_call');
     assert.equal(calls[0].headers.get('authorization'), 'Bearer test-human-jwt');
     assert.equal(calls[0].headers.get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
     assert.equal('p_token_hash' in calls[0].body, false);

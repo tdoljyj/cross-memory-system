@@ -47,7 +47,7 @@ test('each search input refusal is a tool error with a fixed message', async () 
       assert.equal(result.structuredContent.error.category, 'request_validation');
       assert.ok(result.structuredContent.error.message.length > 10);
       assert.ok(!JSON.stringify(result).includes('raw detail'), 'no raw database detail');
-      assert.match(calls[0].url, /\/rpc\/clued_mcp_search_context$/);
+      assert.match(calls[0].url, /\/rpc\/whimwren_mcp_search_context$/);
     } finally { restore(); }
   }
 });
@@ -74,7 +74,7 @@ test('an Agent gets summaries by default and full text on request; the REST rout
     const { calls, restore } = mockFetch(() => Response.json({ results: [] }));
     try {
       await worker.fetch(mcp('clued_search_context', { session_token: 'x', query: 'q', ...args }), env, ctx);
-      const call = calls.find((c) => /clued_mcp_search_context$/.test(c.url));
+      const call = calls.find((c) => /whimwren_mcp_search_context$/.test(c.url));
       assert.equal(call.body.p_input.view, view);
     } finally { restore(); }
   }
@@ -83,7 +83,7 @@ test('an Agent gets summaries by default and full text on request; the REST rout
     await worker.fetch(new Request('https://clued.test/v1/continuity/search', { method: 'POST',
       headers: { authorization: `Bearer ${bindingToken}`, 'content-type': 'application/json' },
       body: JSON.stringify({ session_token: 'x', query: 'q' }) }), env, ctx);
-    const call = calls.find((c) => /clued_mcp_search_context$/.test(c.url));
+    const call = calls.find((c) => /whimwren_mcp_search_context$/.test(c.url));
     assert.equal('view' in call.body.p_input, false);
   } finally { restore(); }
 });
@@ -106,6 +106,6 @@ test('search arguments that are not an object reach the database as no arguments
   try {
     const response = await worker.fetch(mcp('clued_search_context', null), env, ctx);
     assert.equal(response.status, 200);
-    assert.deepEqual(calls.find((c) => /clued_mcp_search_context$/.test(c.url)).body.p_input, {});
+    assert.deepEqual(calls.find((c) => /whimwren_mcp_search_context$/.test(c.url)).body.p_input, {});
   } finally { restore(); }
 });

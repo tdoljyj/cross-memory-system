@@ -38,7 +38,7 @@ for (const [label, produce, reason] of [
   test(`request preserves typed ${label} and never submits`, async () => {
     let submissions = 0;
     await assert.rejects(dispatchModelDomainTool(flags, 'clued_model_dataset_split_bootstrap_request', input, {
-      rpc: async name => name === 'clued_model_dataset_split_owner_anchor_refs_candidate' ? anchors() : produce(),
+      rpc: async name => name === 'whimwren_model_dataset_split_owner_anchor_refs_candidate' ? anchors() : produce(),
       submitOwnerRequest: async () => { submissions++; },
     }), error => error instanceof BootstrapReadinessDenied && error.reason === reason && !error.message.includes('private fixture detail'));
     assert.equal(submissions, 0);
@@ -49,7 +49,7 @@ test('successful readiness still submits the original exact Owner request once',
   let submissions = 0;
   const result = { fixture_only: true };
   const out = await dispatchModelDomainTool(flags, 'clued_model_dataset_split_bootstrap_request', input, {
-    rpc: async name => name === 'clued_model_dataset_split_owner_anchor_refs_candidate' ? anchors() : readiness(),
+    rpc: async name => name === 'whimwren_model_dataset_split_owner_anchor_refs_candidate' ? anchors() : readiness(),
     submitOwnerRequest: async request => {
       submissions++;
       assert.equal(request.idempotency_key, EXACT_BOOTSTRAP_PLAN.idempotency_key);
@@ -75,8 +75,8 @@ test('actual Worker reports readiness rejection without an Owner request or priv
   globalThis.fetch = async url => {
     const path = new URL(String(url)).pathname;
     calls.push(path);
-    if (path.endsWith('/clued_model_dataset_split_owner_anchor_refs_candidate')) return Response.json(anchors());
-    assert(path.endsWith('/clued_model_dataset_split_bootstrap_readiness_candidate'));
+    if (path.endsWith('/whimwren_model_dataset_split_owner_anchor_refs_candidate')) return Response.json(anchors());
+    assert(path.endsWith('/whimwren_model_dataset_split_bootstrap_readiness_candidate'));
     return Response.json({ ...readiness(), evaluated_at: new Date(Date.now() + 60000).toISOString() });
   };
   try {
@@ -110,7 +110,7 @@ test('actual read-only readiness Worker route preserves bounded failure reasons 
       globalThis.fetch = async url => {
         const path = new URL(String(url)).pathname;
         calls.push(path);
-        assert(path.endsWith('/clued_model_dataset_split_bootstrap_readiness_candidate'));
+        assert(path.endsWith('/whimwren_model_dataset_split_bootstrap_readiness_candidate'));
         return reply();
       };
       const request = new Request('https://clued.test/mcp', {
