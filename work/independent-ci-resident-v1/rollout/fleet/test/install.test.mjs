@@ -611,7 +611,7 @@ test('H1 续期公开记录覆盖安装回执，prepare 将新指纹钉入 launc
     $ErrorActionPreference='Stop'
     $errors=$null; $tokens=$null
     $ast=[Management.Automation.Language.Parser]::ParseFile($env:CARRY_TEMPLATE,[ref]$tokens,[ref]$errors)
-    foreach($name in 'Sha256Bytes','Write-New','Get-FleetTokenFingerprint','Step-CarryTokens','Remove-FleetCarry') {
+    foreach($name in 'Sha256Bytes','Write-New','Get-FleetTokenFingerprint','Get-ProtectedDirAclRefusals','Step-CarryTokens','Remove-FleetCarry') {
       $fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false)
       . ([scriptblock]::Create($fn.Extent.Text))
     }

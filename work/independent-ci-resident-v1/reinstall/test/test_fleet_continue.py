@@ -677,5 +677,29 @@ class ContinueStep(unittest.TestCase):
         self.assertEqual(r['stopped'], 'LINUX_OUTPUT_PATHS_NOT_IN_THE_OUT_DIRECTORY')
 
 
+def stale_acl():
+    spec = importlib.util.spec_from_file_location('stage_acl_readback', Path(__file__).with_name('test_stage_acl_readback.py'))
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    return module
+
+
+@unittest.skipUnless(POWERSHELL.is_file(), 'Windows PowerShell 5.1 required')
+class ContinueLinuxOutDirectoryCheck(unittest.TestCase):
+    """The prior launch's out directory, its DACL rewritten by Windows since the prior launch (D:P read back as D:PAI): the real
+    Test-ContinueLinuxOutDirectory of the fragment (the driver above replaces it with a stand-in; this one does not)."""
+    def drive(self, *mutations):
+        return stale_acl().run_out_directory(self, LAUNCHER / 'continue-install.ps1', 'Test-ContinueLinuxOutDirectory', *mutations)
+
+    def test_the_same_acl_read_back_with_the_auto_inherited_flag_is_the_prior_launchs(self):
+        r = self.drive()
+        self.assertIsNone(r['stopped'], r)
+
+    def test_an_added_ace_and_a_lifted_protection_are_refused_together(self):
+        r = self.drive('extra-ace', 'unprotect')
+        self.assertEqual(r['stopped'], 'CONTINUE_LINUX_OUT_DIRECTORY_NOT_THE_PRIOR_LAUNCHS', r)
+        self.assertIn('dacl-not-protected', stale_acl().refusals_of(self, r), r)
+        self.assertIn('ace-extra:(A;;FA;;;WD)', stale_acl().refusals_of(self, r), r)
+
+
 if __name__ == '__main__':
     unittest.main()

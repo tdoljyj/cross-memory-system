@@ -207,5 +207,27 @@ class ExportRoleImage(unittest.TestCase):
         self.assertIn("('root-run ' + $ResidentRoot + ' ' + $run.script", template)
 
 
+    def test_every_list_that_loads_template_functions_by_name_has_what_they_call(self):
+        """Get-ProtectedDirAclRefusals is called by Step-Stage, Set-FleetLinuxDirectories and Step-CarryTokens. A tool or test that loads
+        one of those from the template by name, without it, gets 'not recognized' at run time (or a refused ACL check)."""
+        import re
+        template = (ROOT / 'launcher' / 'template.ps1').read_text(encoding='utf-8')
+        bodies = {}
+        for chunk in re.split(r'(?m)^(?=function )', template):
+            m = re.match(r'function ([\w-]+)', chunk)
+            if m:
+                bodies[m.group(1)] = chunk
+        callers = {n for n, b in bodies.items() if n != 'Get-ProtectedDirAclRefusals' and re.search(r'(?<![\w-])Get-ProtectedDirAclRefusals(?![\w-])', b)}
+        self.assertEqual(callers, {'Step-Stage', 'Set-FleetLinuxDirectories', 'Step-CarryTokens'})
+        lists = {
+            'tools/export-role-image.ps1': re.search(r"foreach \(\$name in @\((.*?)\)\) \{", TOOL.read_text(encoding='utf-8'), re.S).group(1),
+            'rollout/fleet/test/install.test.mjs': re.search(r"foreach\(\$name in ([^)]*Step-CarryTokens[^)]*)\)", (ROOT.parent / 'rollout' / 'fleet' / 'test' / 'install.test.mjs').read_text(encoding='utf-8')).group(1),
+        }
+        for where, text in lists.items():
+            names = set(re.findall(r"'([^']+)'", text))
+            for caller in sorted(names & callers):
+                self.assertIn('Get-ProtectedDirAclRefusals', names, where + ' loads ' + caller + ' without Get-ProtectedDirAclRefusals')
+
+
 if __name__ == '__main__':
     unittest.main()

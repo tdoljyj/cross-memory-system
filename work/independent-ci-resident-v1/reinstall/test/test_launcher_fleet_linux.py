@@ -605,7 +605,7 @@ $FleetFirstInstall = $null; $FleetFirstInstallDirectory = $null   # a reinstall 
 $c = Get-Content -LiteralPath $Case -Raw -Encoding UTF8 | ConvertFrom-Json
 $errors = $null; $tokens = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($Template, [ref]$tokens, [ref]$errors)
-foreach ($name in @('Sha256Bytes', 'Write-New', 'Get-FleetTokenFingerprint', 'Remove-FleetCarry', 'Remove-FirstInstallCredentials', 'Step-CarryTokens')) {
+foreach ($name in @('Sha256Bytes', 'Write-New', 'Get-FleetTokenFingerprint', 'Remove-FleetCarry', 'Remove-FirstInstallCredentials', 'Get-ProtectedDirAclRefusals', 'Step-CarryTokens')) {
   $nodes = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $false))
   if ($nodes.Count -ne 1) { throw ('FUNCTION_MISSING_OR_DUPLICATED:' + $name) }
   . ([scriptblock]::Create($nodes[0].Extent.Text))
@@ -743,7 +743,7 @@ $FleetFirstInstall = $null; $FleetFirstInstallDirectory = $null   # a reinstall 
 $c = Get-Content -LiteralPath $Case -Raw -Encoding UTF8 | ConvertFrom-Json
 $errors = $null; $tokens = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($Template, [ref]$tokens, [ref]$errors)
-foreach ($name in @('Sha256Bytes', 'Write-New', 'Write-Json', 'Stop-Launch', 'Restore-W1Pause', 'Get-FleetTokenFingerprint', 'Remove-FleetCarry', 'Step-CarryTokens', 'Step-SweepCarry', 'Restore-CompanionTaskTriggers')) {
+foreach ($name in @('Sha256Bytes', 'Write-New', 'Write-Json', 'Stop-Launch', 'Restore-W1Pause', 'Get-FleetTokenFingerprint', 'Remove-FleetCarry', 'Get-ProtectedDirAclRefusals', 'Step-CarryTokens', 'Step-SweepCarry', 'Restore-CompanionTaskTriggers')) {
   $nodes = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $false))
   if ($nodes.Count -ne 1) { throw ('FUNCTION_MISSING_OR_DUPLICATED:' + $name) }
   . ([scriptblock]::Create($nodes[0].Extent.Text))
@@ -1135,6 +1135,30 @@ class OutAclProbeAndW1Restore(unittest.TestCase):
         registrar = (ROOT.parent / 'windows' / 'CompanionTaskRegistrar.cs').read_text(encoding='utf-8')
         self.assertIn('OpenReparsePoint = 0x00200000, BackupSemantics = 0x02000000', registrar); self.assertIn('GetFileInformationByHandle(h, out info)', registrar)
         self.assertIn('System.IO.FileMode.CreateNew', registrar.split('static string CaptureOne', 1)[1].split('static string RootRunScriptRefusal', 1)[0])
+
+
+def _stale_acl():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('stage_acl_readback', Path(__file__).with_name('test_stage_acl_readback.py'))
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    return module
+
+
+@unittest.skipUnless(POWERSHELL.is_file(), 'Windows PowerShell 5.1 required')
+class LinuxOutDirectoryOfAnEarlierRun(unittest.TestCase):
+    """A debug retry of the same launch finds the out directory its earlier run made, its DACL rewritten by Windows since (D:P read back as D:PAI)."""
+    def drive(self, *mutations):
+        return _stale_acl().run_out_directory(self, TEMPLATE, 'Set-FleetLinuxDirectories', *mutations)
+
+    def test_the_same_acl_read_back_with_the_auto_inherited_flag_passes(self):
+        r = self.drive()
+        self.assertIsNone(r['stopped'], r)
+
+    def test_an_added_ace_and_a_lifted_protection_are_refused_together(self):
+        r = self.drive('extra-ace', 'unprotect')
+        self.assertEqual(r['stopped'], 'LINUX_OUT_DIRECTORY_ACL_UNCONFIRMED', r)
+        self.assertIn('dacl-not-protected', _stale_acl().refusals_of(self, r), r)
+        self.assertIn('ace-extra:(A;;FA;;;WD)', _stale_acl().refusals_of(self, r), r)
 
 
 if __name__ == '__main__':

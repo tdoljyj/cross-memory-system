@@ -338,15 +338,44 @@ function Step-ContinueAfterATimeout {
   $Done.Add('continued-a-timeout')
   [ordered]@{ name = 'A'; directory = $ContinueLastRunDirectory; captured = $(if ($capture) { $capture.directory } else { Join-Path $ContinueLastRunDirectory 'captured' }); outcome = 'EXITED'; exit = 0; code = $null; captureRefused = $null; stdout = $a.text; stderrTail = (Tail $a.stderr); registrarStderr = $null; seconds = $null; continuedFrom = $ContinuePriorRoot }
 }
-# The out directory the prior launch made (Set-FleetLinuxDirectories): there, plain, owned by Administrators with exactly the protected DACL it was given.
+# The protected directory's security as read back, every difference listed (never the first only); an empty list passes. Identical in template.ps1 (a test locks the two): this fragment is injected into a prior launcher that does not have it.
+# Not the SDDL text: when the DACL of a directory's parent is rewritten Windows writes the child's back with the auto-inherited flag (D:P read as D:PAI), the same ACEs:
+# that is stale, not tampered. Refused: another owner than $ds's (when it names one), a DACL that is not protected, an ACE added or missing (each in its binary form, the
+# order of them and the control flags ignored; a repeated ACE counts), a reparse point.
+function Get-ProtectedDirAclRefusals([string]$path, $ds) {
+  $refusals = New-Object 'Collections.Generic.List[string]'
+  $back = [IO.Directory]::GetAccessControl($path)
+  $wantOwner = $ds.GetOwner([Security.Principal.SecurityIdentifier]); $gotOwner = $back.GetOwner([Security.Principal.SecurityIdentifier])
+  if ($null -ne $wantOwner -and ($null -eq $gotOwner -or $gotOwner.Value -cne $wantOwner.Value)) { $refusals.Add('owner:' + $(if ($null -eq $gotOwner) { 'none' } else { $gotOwner.Value })) }
+  if (-not $back.AreAccessRulesProtected) { $refusals.Add('dacl-not-protected') }
+  if (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { $refusals.Add('reparse') }
+  $sets = @(@{}, @{})
+  for ($i = 0; $i -lt 2; $i++) {
+    $raw = New-Object Security.AccessControl.RawSecurityDescriptor($(if ($i -eq 0) { $back } else { $ds }).GetSecurityDescriptorSddlForm('Access'))
+    if ($null -eq $raw.DiscretionaryAcl) { continue }
+    foreach ($a in $raw.DiscretionaryAcl) {
+      $b = New-Object byte[] $a.BinaryLength; $a.GetBinaryForm($b, 0); $key = [BitConverter]::ToString($b).Replace('-', '')
+      if (-not $sets[$i].ContainsKey($key)) { $one = New-Object Security.AccessControl.RawSecurityDescriptor('D:'); $one.DiscretionaryAcl.InsertAce(0, [Security.AccessControl.GenericAce]::CreateFromBinaryForm($b, 0)); $sets[$i][$key] = @(0, $one.GetSddlForm('Access').Substring(2)) }
+      $sets[$i][$key][0]++
+    }
+  }
+  $keys = [string[]]@(@($sets[0].Keys) + @($sets[1].Keys) | Select-Object -Unique); [Array]::Sort($keys, [StringComparer]::Ordinal)
+  foreach ($k in $keys) {
+    $have = $(if ($sets[0].ContainsKey($k)) { $sets[0][$k][0] } else { 0 }); $need = $(if ($sets[1].ContainsKey($k)) { $sets[1][$k][0] } else { 0 })
+    $label = $(if ($sets[0].ContainsKey($k)) { $sets[0][$k][1] } else { $sets[1][$k][1] })
+    if ($have -gt $need) { $refusals.Add('ace-extra:' + $label) } elseif ($have -lt $need) { $refusals.Add('ace-missing:' + $label) }
+  }
+  $refusals.ToArray()   # (callers: @(Get-ProtectedDirAclRefusals ...); an empty list is no output)
+}
+# The out directory the prior launch made (Set-FleetLinuxDirectories): there, plain, owned by Administrators with the protected DACL it was given (Windows may have rewritten its flags since).
 function Test-ContinueLinuxOutDirectory {
   if (-not [IO.Directory]::Exists($FleetInDir) -or ([IO.File]::GetAttributes($FleetInDir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Stop-Launch 'LINUX_DIRECTORY_MISSING' $FleetInDir }
   if ((Split-Path -Parent $FleetOutDir) -cne $CarryParent -or (Split-Path -Leaf $FleetOutDir) -cnotmatch '^reinstall-linux-out-[0-9a-f]{32}$') { Stop-Launch 'LINUX_OUT_DIRECTORY_NOT_UNDER_THE_CI_ROOT' $FleetOutDir }
   if (-not [IO.Directory]::Exists($FleetOutDir) -or ([IO.File]::GetAttributes($FleetOutDir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Stop-Launch 'CONTINUE_LINUX_OUT_DIRECTORY_NOT_THE_PRIOR_LAUNCHS' $FleetOutDir }
   $ds = New-Object Security.AccessControl.DirectorySecurity
   $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + $(if ($FleetCompanionAccount) { '(A;OICI;0x1301bf;;;' + $OwnerSid + ')' } else { '' }))
-  $back = [IO.Directory]::GetAccessControl($FleetOutDir)
-  if ($back.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne 'S-1-5-32-544' -or -not $back.AreAccessRulesProtected -or $back.GetSecurityDescriptorSddlForm('Access') -cne $ds.GetSecurityDescriptorSddlForm('Access')) { Stop-Launch 'CONTINUE_LINUX_OUT_DIRECTORY_NOT_THE_PRIOR_LAUNCHS' $back.GetSecurityDescriptorSddlForm('All') }
+  $refusals = @(Get-ProtectedDirAclRefusals $FleetOutDir $ds)
+  if ($refusals.Count -gt 0) { Stop-Launch 'CONTINUE_LINUX_OUT_DIRECTORY_NOT_THE_PRIOR_LAUNCHS' ([ordered]@{ refusals = $refusals; sddl = [IO.Directory]::GetAccessControl($FleetOutDir).GetSecurityDescriptorSddlForm('All') }) }
 }
 # Step-LinuxRoot as it is, with two functions it calls replaced for this call only (dynamic scope): phase A is the finished prior run, and
 # the out directory is checked to be the prior launch's (the protected ACL Set-FleetLinuxDirectories gave it) instead of made again.
