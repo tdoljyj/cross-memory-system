@@ -14,7 +14,9 @@ test("an alias serves Native requests while callback sessions stay on their regi
   // 489152fa B8-I step 1: dev.whimwren.com is the remaining alias without an issuer of its own
   // (kooyomi.com played this part until its domain was retired).
   const alias = "https://dev.whimwren.com";
-  const production = { ...config.vars, WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
+  // 489152fa B8-I step 2: the registered Google callback is on whimwren.com (kooyumi.pixelgrav.com is retired).
+  const callbackOrigin = "https://whimwren.com";
+  const production = { ...config.vars, WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: callbackOrigin + "/storage/google/callback" };
   assert.equal(selectOAuthOrigin(new Request(alias + "/"), production), production);
   for (const path of ["/", "/contexts", "/v1/records"]) {
     const request = new Request(alias + path, { method: "POST", body: "same-origin-body",
@@ -39,7 +41,7 @@ test("an alias serves Native requests while callback sessions stay on their regi
   for (const method of ["GET", "HEAD"]) {
     const storage = routeStorageOrigin(new Request(alias + "/storage/admin?source=alias", { method }), production);
     assert.equal(storage.status, 302);
-    assert.equal(storage.headers.get("location"), web + "/storage/admin?source=alias");
+    assert.equal(storage.headers.get("location"), callbackOrigin + "/storage/admin?source=alias");
   }
   const storageMutation = routeStorageOrigin(new Request(alias + "/storage/admin", { method: "POST", body: "private" }), production);
   assert.equal(storageMutation.status, 404);
@@ -101,22 +103,23 @@ test("missing or malformed web origin configuration never enables an alias", asy
 });
 
 // 489152fa B8-I step 1: clued.pixelgrav.com and kooyomi.com are no longer routed, and kooyomi.com,
-// beamingface.com and dev.beamingface.com are no longer web aliases. kooyumi.pixelgrav.com keeps its
-// route, its own issuer slot and its alias entry; the issuer variables themselves are unchanged.
-test("the retired domains are neither routed nor admitted while kooyumi.pixelgrav.com keeps its own issuer", async () => {
+// beamingface.com and dev.beamingface.com are no longer web aliases. 489152fa B8-I step 2:
+// kooyumi.pixelgrav.com loses its route and its alias entry the same way; its alt issuer slot is parked
+// like the primary one (the issuer variables themselves are unchanged and nothing moves to the com slot).
+test("the retired domains, kooyumi.pixelgrav.com included, are neither routed nor admitted and the parked slots keep their variables", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
-  const production = { ...config.vars, WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback",
+  const com = "https://whimwren.com";
+  const production = { ...config.vars, WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: com + "/storage/google/callback",
     WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: "fixture-issuer-token", OAUTH_KV: storage(),
     WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN: "fixture-alt-issuer-token", WHIMWREN_ALT_OAUTH_KV: storage(),
     WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN: "fixture-com-issuer-token", WHIMWREN_COM_OAUTH_KV: storage() };
-  for (const host of ["clued.pixelgrav.com", "kooyomi.com", "beamingface.com", "dev.beamingface.com"]) {
+  for (const host of ["clued.pixelgrav.com", "kooyomi.com", "kooyumi.pixelgrav.com", "beamingface.com", "dev.beamingface.com"]) {
     assert.ok(!config.routes.some(route => route.pattern === host), host);
   }
-  assert.ok(config.routes.some(route => route.pattern === "kooyumi.pixelgrav.com" && route.custom_domain === true));
   // No credential moves: every issuer slot keeps its origin; only the routes and the aliases changed.
   assert.equal(config.vars.WHIMWREN_OAUTH_ORIGIN, legacy);
   assert.equal(config.vars.WHIMWREN_ALT_OAUTH_ORIGIN, web);
-  assert.equal(config.vars.WHIMWREN_COM_OAUTH_ORIGIN, "https://whimwren.com");
+  assert.equal(config.vars.WHIMWREN_COM_OAUTH_ORIGIN, com);
   const unexpected = async () => { throw Error("a retired alias must not reach the Native handler"); };
   for (const origin of ["https://kooyomi.com", "https://beamingface.com", "https://dev.beamingface.com"]) {
     assert.ok(!production.WHIMWREN_WEB_ORIGINS.split(",").includes(origin), origin);
@@ -126,7 +129,12 @@ test("the retired domains are neither routed nor admitted while kooyumi.pixelgra
     }
     assert.equal(routeStorageOrigin(new Request(origin + "/storage/admin"), production), null, origin);
   }
-  // kooyumi.pixelgrav.com: its own issuer slot is selected and it is served natively, exactly as before.
+  // kooyumi.pixelgrav.com left the alias list, and no compatibility redirect or storage fallback targets it.
+  assert.ok(!production.WHIMWREN_WEB_ORIGINS.split(",").includes(web));
+  const devConsent = await routeWebOrigin(new Request("https://dev.whimwren.com/oauth/consent"), production, unexpected);
+  assert.equal(devConsent.headers.get("location"), com + "/oauth/consent");
+  // Parked alt slot: a request that still reached the Worker on that origin would select its own unchanged
+  // credentials (never the com slot's) and would not be treated as an alias.
   const alt = selectOAuthOrigin(new Request(web + "/mcp"), production);
   assert.equal(alt.WHIMWREN_OAUTH_ORIGIN, web);
   assert.equal(alt.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN, production.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN);
@@ -134,7 +142,10 @@ test("the retired domains are neither routed nor admitted while kooyumi.pixelgra
   for (const path of ["/", "/mcp", "/oauth/consent", "/.well-known/oauth-authorization-server", "/confirm/abc", "/v1/ci/scan-start"]) {
     assert.equal(await routeWebOrigin(new Request(web + path), alt, unexpected), null, path);
   }
-  assert.equal(routeStorageOrigin(new Request(web + "/storage/admin"), production), null);
+  // Its storage navigations go to the registered whimwren.com callback origin, not back to itself.
+  const parkedStorage = routeStorageOrigin(new Request(web + "/storage/admin"), production);
+  assert.equal(parkedStorage.status, 302);
+  assert.equal(parkedStorage.headers.get("location"), com + "/storage/admin");
 });
 
 // 489152fa B8-I step 1: the aliases' compatibility pages and the unset-callback storage fallback go to the
@@ -168,10 +179,11 @@ test("compatibility redirects and the storage fallback follow the canonical slot
 test("look-alike hosts of whimwren.com and of the retired beamingface.com aliases are not admitted", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
   const production = { ...config.vars };
-  // 489152fa B8-I step 1: kooyomi.com, beamingface.com and dev.beamingface.com left the alias list.
-  assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://dev.whimwren.com", "https://kooyumi.pixelgrav.com"]);
+  // 489152fa B8-I step 1: kooyomi.com, beamingface.com and dev.beamingface.com left the alias list;
+  // step 2: kooyumi.pixelgrav.com left it and lost its route too.
+  assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://dev.whimwren.com"]);
   // ffef528b B6 PR-6b: whimwren.com left the web alias list because it is now the COM issuer.
-  assert.deepEqual(config.routes.map(route => route.pattern).sort(), ["dev.whimwren.com", "kooyumi.pixelgrav.com", "whimwren.com"]);
+  assert.deepEqual(config.routes.map(route => route.pattern).sort(), ["dev.whimwren.com", "whimwren.com"]);
   assert.ok(!config.routes.some(route => route.pattern === "www.beamingface.com"));
   for (const origin of ["https://beamingface.com", "https://dev.beamingface.com", "https://kooyomi.com",
     "https://www.beamingface.com", "https://beamingface.com.evil.test", "https://evilbeamingface.com",
@@ -235,18 +247,20 @@ test("dev.whimwren.com enters the existing whimwren-cloud Worker as a web alias 
   // B5a (PR-B): the Worker is whimwren-cloud and its vars carry the WHIMWREN_ names.
   assert.equal(config.name, "whimwren-cloud");
   assert.ok(config.name.startsWith("whimwren-"));
-  // 489152fa B8-I step 1: only kooyumi.pixelgrav.com of the legacy custom domains remains, plus the two new ones.
-  const legacyRoutes = ["kooyumi.pixelgrav.com"];
+  // 489152fa B8-I step 1 and step 2: no legacy custom domain remains (kooyumi.pixelgrav.com was the last), only the two new ones.
   const newRoutes = ["dev.whimwren.com", "whimwren.com"];
-  assert.deepEqual(config.routes.map(route => route.pattern).sort(), [...legacyRoutes, ...newRoutes].sort());
-  for (const host of [...legacyRoutes, ...newRoutes]) {
+  assert.deepEqual(config.routes.map(route => route.pattern).sort(), newRoutes);
+  for (const host of newRoutes) {
     assert.ok(config.routes.some(route => route.pattern === host && route.custom_domain === true), host);
   }
+  // 489152fa B8-I step 2: the registered Google callback is on whimwren.com, no longer on kooyumi.pixelgrav.com.
+  const callbackOrigin = "https://whimwren.com";
   const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy,
-    WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
+    WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: callbackOrigin + "/storage/google/callback" };
   // ffef528b B6 PR-6b: whimwren.com is no longer a web alias; it is the COM issuer.
-  // 489152fa B8-I step 1: kooyomi.com and the two beamingface origins left too. dev.whimwren.com stays one.
-  assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://dev.whimwren.com", "https://kooyumi.pixelgrav.com"]);
+  // 489152fa B8-I step 1: kooyomi.com and the two beamingface origins left too; step 2: kooyumi.pixelgrav.com
+  // left as well. dev.whimwren.com stays one.
+  assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://dev.whimwren.com"]);
   assert.equal(production.WHIMWREN_COM_OAUTH_ORIGIN, "https://whimwren.com");
   assert.equal(production.WHIMWREN_ALT_OAUTH_ORIGIN, web);
   // Task 99015598: the main issuer address is now one of the config vars (it was a console plain-text var).
@@ -256,11 +270,9 @@ test("dev.whimwren.com enters the existing whimwren-cloud Worker as a web alias 
   const unexpected = async () => { throw Error("request must not reach Native handler"); };
   // whimwren.com is an issuer now: it is not admitted as an alias and never reaches the Native handler.
   assert.equal(await routeWebOrigin(new Request("https://whimwren.com/"), production, async () => { throw Error("issuer admitted as alias"); }), null);
-  // whimwren.com is a controlled issuer origin now (ISSUER_SLOTS), so its storage pages
-  // are admitted and kept on the registered callback origin instead of being an alias.
-  const issuerStorage = routeStorageOrigin(new Request("https://whimwren.com/storage/admin"), production);
-  assert.equal(issuerStorage.status, 302);
-  assert.equal(issuerStorage.headers.get("location"), web + "/storage/admin");
+  // whimwren.com is a controlled issuer origin now (ISSUER_SLOTS) and, since B8-I step 2, also the
+  // registered callback origin, so its storage pages are served where they are instead of redirected.
+  assert.equal(routeStorageOrigin(new Request("https://whimwren.com/storage/admin"), production), null);
   for (const host of ["dev.whimwren.com"]) {
     const origin = "https://" + host;
     // No issuer of their own: the existing environment stays untouched.
@@ -284,7 +296,7 @@ test("dev.whimwren.com enters the existing whimwren-cloud Worker as a web alias 
     // Storage navigations keep the registered Google callback origin.
     const storage = routeStorageOrigin(new Request(origin + "/storage/admin?source=alias"), production);
     assert.equal(storage.status, 302);
-    assert.equal(storage.headers.get("location"), web + "/storage/admin?source=alias");
+    assert.equal(storage.headers.get("location"), callbackOrigin + "/storage/admin?source=alias");
   }
   for (const origin of ["https://www.whimwren.com", "https://whimwren.com.evil.test", "http://whimwren.com", "https://x.dev.whimwren.com"]) {
     assert.equal(await routeWebOrigin(new Request(origin + "/"), production, async () => { throw Error("look-alike admitted"); }), null);

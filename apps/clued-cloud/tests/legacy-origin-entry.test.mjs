@@ -62,26 +62,19 @@ async function fetchWithLogs(request) {
   } finally { console.warn = original; }
 }
 
-test("worker.fetch counts one legacy_origin_request for a legacy host and keeps the response", async () => {
+// 489152fa B8-I step 2: kooyumi.pixelgrav.com, the last legacy host, is retired, so the entry no longer counts it.
+test("worker.fetch counts nothing for the retired kooyumi.pixelgrav.com host and keeps the response", async () => {
   const result = await fetchWithLogs(new Request("https://kooyumi.pixelgrav.com/healthz"));
-  assert.equal(result.body, "continuity-stub", "the response must be untouched by the count");
+  assert.equal(result.body, "continuity-stub", "the response must be untouched");
   assert.equal(result.status, 200);
-  const counted = result.logs.filter(log => log.event === "legacy_origin_request");
-  assert.equal(counted.length, 1);
-  assert.equal(counted[0].host, "kooyumi.pixelgrav.com");
-  assert.equal("origin" in counted[0], false);
-  assert.deepEqual(Object.keys(counted[0]).sort(), ["at", "event", "host", "route"]);
+  assert.deepEqual(result.logs.filter(log => log.event === "legacy_origin_request"), []);
 });
 
-test("worker.fetch counts a legacy Origin header without a host field", async () => {
+test("worker.fetch counts nothing for a retired legacy Origin header", async () => {
   const result = await fetchWithLogs(new Request("https://whimwren.com/healthz",
     { headers: { origin: "https://kooyumi.pixelgrav.com" } }));
   assert.equal(result.body, "continuity-stub");
-  const counted = result.logs.filter(log => log.event === "legacy_origin_request");
-  assert.equal(counted.length, 1);
-  assert.equal(counted[0].origin, "https://kooyumi.pixelgrav.com");
-  assert.equal("host" in counted[0], false);
-  assert.deepEqual(Object.keys(counted[0]).sort(), ["at", "event", "origin", "route"]);
+  assert.deepEqual(result.logs.filter(log => log.event === "legacy_origin_request"), []);
 });
 
 test("worker.fetch counts nothing for a current host without a legacy Origin", async () => {

@@ -79,28 +79,15 @@ test("countLegacyToolNameUse counts clued_ names only, one structured line each"
   });
 });
 
-// 助手级：只剩 kooyumi.pixelgrav.com 的 Host / Origin 计数（B8-I 第一步停用的域名与来源不再计数）；whimwren.com 不记。
-test("countLegacyOriginRequest counts the remaining legacy host and origin only", () => {
+// 助手级：B8-I 第二步后旧域名全部停用，Host / Origin 都不再计数（kooyumi.pixelgrav.com 也不记）；whimwren.com 本来就不记。
+test("countLegacyOriginRequest counts no retired host or origin after B8-I step 2", () => {
   captureLogs(logs => {
-    for (const host of ["clued.pixelgrav.com", "kooyumi.pixelgrav.com", "kooyomi.com"]) {
+    for (const host of ["clued.pixelgrav.com", "kooyumi.pixelgrav.com", "kooyomi.com", "whimwren.com"]) {
       countLegacyOriginRequest(new Request(`https://${host}/healthz`));
     }
-    assert.equal(logs.length, 1);
-    assert.equal(logs[0].event, "legacy_origin_request");
-    assert.equal(logs[0].host, "kooyumi.pixelgrav.com");
-    assert.deepEqual(Object.keys(logs[0]).sort(), ["at", "event", "host", "route"]);
-    assert.equal(logs[0].route, "other");
-    assert.equal("origin" in logs[0], false);
-    logs.length = 0;
-    countLegacyOriginRequest(new Request("https://whimwren.com/healthz"));
     assert.deepEqual(logs, []);
-    countLegacyOriginRequest(new Request("https://whimwren.com/healthz", { headers: { origin: "https://kooyumi.pixelgrav.com" } }));
-    assert.equal(logs.length, 1);
-    assert.deepEqual(Object.keys(logs[0]).sort(), ["at", "event", "origin", "route"]);
-    assert.equal(logs[0].origin, "https://kooyumi.pixelgrav.com");
-    logs.length = 0;
-    for (const origin of ["https://clued.pixelgrav.com", "https://kooyomi.com", "https://beamingface.com",
-      "https://dev.beamingface.com", "https://whimwren.com"]) {
+    for (const origin of ["https://clued.pixelgrav.com", "https://kooyumi.pixelgrav.com", "https://kooyomi.com",
+      "https://beamingface.com", "https://dev.beamingface.com", "https://whimwren.com"]) {
       countLegacyOriginRequest(new Request("https://whimwren.com/healthz", { headers: { origin } }));
     }
     assert.deepEqual(logs, []);
@@ -121,14 +108,14 @@ test("counting never records credentials, user ids, IPs or request bodies", () =
       },
       body: JSON.stringify({ private: "private-body", user_id: UUID }),
     }));
-    assert.equal(logs.length, 2);
+    // B8-I step 2: the retired kooyumi.pixelgrav.com request is no longer counted; only the tool name is.
+    assert.equal(logs.length, 1);
     const serialized = JSON.stringify(logs);
     for (const secret of ["private-token", "private-body", "private-query", UUID, "203.0.113.9"]) {
       assert.equal(serialized.includes(secret), false, `${secret} must never be logged`);
     }
     for (const log of logs) {
-      assert.deepEqual(Object.keys(log).sort().filter(key => key !== "at"),
-        log.event === "legacy_tool_name_call" ? ["entry", "event", "tool"] : ["event", "host", "origin", "route"]);
+      assert.deepEqual(Object.keys(log).sort().filter(key => key !== "at"), ["entry", "event", "tool"]);
     }
   });
 });
@@ -232,16 +219,14 @@ test("worker no longer serves or counts the legacy served paths", async () => {
   assert.equal(legacyDiscovery, null);
 });
 
-// 老域名流量按固定分类记 route（不记原路径），自家唤醒、OAuth、MCP 与其余流量分得开。
-test("countLegacyOriginRequest classifies the route without logging the path", () => {
+// B8-I 第二步后旧域名不再计数：原来按固定分类记 route 的每一类路径（自家唤醒、OAuth、MCP、CI、确认页等）都不再产生日志。
+test("countLegacyOriginRequest logs no route class for the retired kooyumi.pixelgrav.com", () => {
   captureLogs(logs => {
     const paths = ["/api/owner-notify/wake", "/oauth/token", "/.well-known/oauth-authorization-server", "/mcp",
       "/v1/ci/node/renew", "/v1/ci/hosted/rpc/x", "/v1/resource-center/renew", "/v1/github/events",
       "/storage/google/callback", "/confirm/abc", "/v1/continuity/private-path"];
     for (const path of paths) countLegacyOriginRequest(new Request(`https://kooyumi.pixelgrav.com${path}`, { method: "POST" }));
-    assert.deepEqual(logs.map(log => log.route), ["owner_notify_wake", "oauth", "oauth", "mcp",
-      "ci", "ci", "resource_center", "github_events", "storage_google_callback", "owner_confirm", "other"]);
-    assert.equal(JSON.stringify(logs).includes("private-path"), false);
+    assert.deepEqual(logs, []);
   });
 });
 
