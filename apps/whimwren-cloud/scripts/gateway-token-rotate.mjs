@@ -21,6 +21,8 @@ export const GATEWAY_ROLE = 'whimwren_worker_gateway';
 // The old role is accepted too, so a token for it is the way back (B8 rollback), through this same step.
 export const GATEWAY_ROLES = [GATEWAY_ROLE, 'clued_worker_gateway'];
 export const PROBE_RPC = 'whimwren_worker_due_v1';
+// The workflow step stops after two minutes; a Data API that does not answer must end as a warning before that.
+export const PROBE_TIMEOUT_MS = 10_000;
 const PROJECT_REF = 'ccxsikzwxlolxqlosril';
 const MIN_LEFT_SECONDS = 30 * 24 * 3600;
 
@@ -52,15 +54,16 @@ export async function rotateGatewayToken({ config, mode, token, apikey, deps }) 
       method: 'POST',
       headers: { apikey, authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ p_token_hash: createHash('sha256').update(token, 'utf8').digest('hex') }),
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
-    const answer = await res.json().catch(() => ({}));
+    const answer = await res.json().catch((error) => { if (error?.name === 'TimeoutError') throw error; return {}; });
     if (res.status !== 200 || answer?.status !== 'ok') throw new GatewayTokenError(`probe_${String(answer?.code ?? res.status).replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}`);
     const put = await exec('wrangler', ['secret', 'put', GATEWAY_SECRET, '--name', config.name], { input: token });
     if (put.code !== 0) throw new GatewayTokenError('wrangler_failed');
     log(`网关令牌：已换成 ${claims.role}（密钥 ${header.kid}），可以删掉环境里的 WHIMWREN_DB_GATEWAY_TOKEN_NEXT`);
     return { changed: true };
   } catch (error) {
-    log(`::warning title=网关令牌::没有换，线上仍用原令牌：${error instanceof GatewayTokenError ? error.code : 'unexpected'}`);
+    log(`::warning title=网关令牌::没有换，线上仍用原令牌：${error instanceof GatewayTokenError ? error.code : error?.name === 'TimeoutError' ? 'probe_timeout' : 'unexpected'}`);
     return { changed: false };
   }
 }

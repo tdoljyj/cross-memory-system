@@ -5,7 +5,7 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { rotateGatewayToken, tokenClaims, committedPublishableKey, GATEWAY_SECRET, GATEWAY_ROLE, PROBE_RPC } from '../scripts/gateway-token-rotate.mjs';
+import { rotateGatewayToken, tokenClaims, committedPublishableKey, GATEWAY_SECRET, GATEWAY_ROLE, PROBE_RPC, PROBE_TIMEOUT_MS } from '../scripts/gateway-token-rotate.mjs';
 
 const NOW = 1_798_000_000;
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -91,6 +91,27 @@ test('no publishable key: refused before any call', async () => {
   const w = world();
   assert.deepEqual(await run(w, { apikey: '' }), { changed: false });
   assert.equal(w.calls.fetch.length, 0);
+});
+
+test('the probe gives up after its own timeout, and a timed-out probe leaves the Worker alone', async (t) => {
+  const asked = [];
+  t.mock.method(AbortSignal, 'timeout', (ms) => { asked.push(ms); return AbortSignal.abort(new DOMException('timed out', 'TimeoutError')); });
+  const w = world();
+  // Like the real fetch: an aborted signal rejects; without a signal the call would go through.
+  w.deps.fetch = async (url, init) => { w.calls.fetch.push({ url, init }); init.signal?.throwIfAborted(); return { status: 200, json: async () => ACCEPTED.body }; };
+  assert.deepEqual(await run(w), { changed: false });
+  assert.deepEqual(asked, [PROBE_TIMEOUT_MS]);
+  assert.ok(PROBE_TIMEOUT_MS < 120_000, 'shorter than the two-minute step');
+  assert.equal(w.calls.exec.length, 0);
+  assert.match(w.calls.log.at(-1), /probe_timeout$/);
+});
+
+test('an answer that stalls while its body is read counts as a timeout too', async () => {
+  const w = world();
+  w.deps.fetch = async () => ({ status: 200, json: async () => { throw new DOMException('timed out', 'TimeoutError'); } });
+  assert.deepEqual(await run(w), { changed: false });
+  assert.equal(w.calls.exec.length, 0);
+  assert.match(w.calls.log.at(-1), /probe_timeout$/);
 });
 
 test('a token for the old role is accepted as the way back', async () => {

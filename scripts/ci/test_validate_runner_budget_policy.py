@@ -35,13 +35,14 @@ jobs:
 
 # The final step of each hosted executor (design 4.3): only after every step
 # before it succeeded, a GitHub OIDC identity for the App 5368905 relay.
+# Whimwren 改名 B4（第三轮）：受众与通知标题改 whimwren-hosted-relay-v1（was clued-hosted-relay-v1）。
 RELAY_STEP = """      - name: Emit relay identity
         run: |
           set -eu
           jwt="$(curl -fsS --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \\
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1" \\
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=whimwren-hosted-relay-v1" \\
             | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
-          echo "::notice title=clued-hosted-relay-v1::$jwt"
+          echo "::notice title=whimwren-hosted-relay-v1::$jwt"
 """
 HOSTED_EXECUTOR_ROUTE = "    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n      id-token: write\n    steps:"
 SCAN_START_EXECUTOR_ROUTE = "    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n      actions: read\n      checks: read\n      pull-requests: read\n      id-token: write\n    steps:"
@@ -459,7 +460,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
             # The relay identity: its permission, audience, condition and position are exact.
             (gitleaks.replace("      id-token: write\n", "      id-token: write\n      checks: write\n", 1), "Owner-decision hosted job changed"),
             (gitleaks.replace("      id-token: write\n", "", 1), "Owner-decision hosted job changed"),
-            (gitleaks.replace("audience=clued-hosted-relay-v1", "audience=sts.amazonaws.com"), "Owner-decision hosted job changed"),
+            (gitleaks.replace("audience=whimwren-hosted-relay-v1", "audience=sts.amazonaws.com"), "Owner-decision hosted job changed"),
             (gitleaks.replace("      - name: Emit relay identity\n", "      - name: Emit relay identity\n        if: always()\n"), "Owner-decision hosted job changed"),
             (gitleaks.replace(HEX_RELAY_STEP, ""), "Owner-decision hosted job changed"),
             (gitleaks.replace('.encode("ascii").hex()', ''), "Owner-decision hosted job changed"),

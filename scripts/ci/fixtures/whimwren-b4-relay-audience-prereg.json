@@ -1,7 +1,7 @@
 {
   "schema": "whimwren.b4-gated-prereg-fixture/1",
-  "note": "Whimwren 改名 B4（第三轮预登记）：四个门控工作流下一版的逐字替换（from, to, 出现次数）。installed=false：盘上仍是 before；工作流 PR 装上后改成 true。",
-  "installed": false,
+  "note": "Whimwren 改名 B4（第三轮预登记）：四个门控工作流下一版的逐字替换（from, to, 出现次数）。installed=true：工作流 PR 已装上 after，盘上就是后一版；往前投历史先按替换倒回 before。",
+  "installed": true,
   "rows": [
     {
       "file": ".github/workflows/contract-placement.yml",

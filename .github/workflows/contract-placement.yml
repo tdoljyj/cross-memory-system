@@ -96,7 +96,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/contract-build" --no-save --package-lock=false --ignore-scripts esbuild@0.28.1
           node "$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild" apps/whimwren-cloud/worker/continuity.ts \
             --bundle --platform=node --format=esm --external:js-tiktoken/* \
-            --define:__CLUED_BUILD_SHA__="\"$CANDIDATE\"" --outfile="$RUNNER_TEMP/contract-bootstrap.mjs"
+            --define:__CLUED_BUILD_SHA__="\"$CANDIDATE\"" --define:__WHIMWREN_BUILD_SHA__="\"$CANDIDATE\"" --outfile="$RUNNER_TEMP/contract-bootstrap.mjs"
       - name: Render all actual and synthetic contract parts
         run: node apps/whimwren-cloud/scripts/render-agent-contract-budget.mjs --worker-module "$RUNNER_TEMP/contract-bootstrap.mjs" --output "$RUNNER_TEMP/contract-responses.json"
       - name: Enforce placement and one-time production gate
@@ -108,6 +108,6 @@ jobs:
         run: |
           set -eu
           jwt="$(curl -fsS --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=whimwren-hosted-relay-v1" \
             | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
-          echo "::notice title=clued-hosted-relay-v1::$jwt"
+          echo "::notice title=whimwren-hosted-relay-v1::$jwt"
