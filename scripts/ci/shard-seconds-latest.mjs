@@ -22,6 +22,9 @@ import path from 'node:path';
 import { readShardSeconds, SUITE_APP_DEPENDENCIES, writeShardSeconds } from './ci-required-selection.mjs';
 
 export const SHARD_SECONDS_BRANCH = 'clued-train/staging';
+// Rename window (B7-1b): the old clued-train/staging and the new whimwren-train/staging are both read, by explicit
+// enumeration (no prefix match, so staging.tmp and other suffixes are never asked for nor taken).
+export const SHARD_SECONDS_BRANCHES = Object.freeze([SHARD_SECONDS_BRANCH, 'whimwren-train/staging']);
 export const INSTALL_STEP = 'Install the application dependencies the selected suites need';
 
 // The application this job's install step installed, or null: ci-deps.mjs logs `ci-deps: installed <absolute app dir> offline`
@@ -61,14 +64,26 @@ export async function latestShardSeconds({ repo, workflow, token, fetchImpl = fe
     if (!repo || !workflow) return none('缺 GITHUB_REPOSITORY 或 CLUED_SHARD_WORKFLOW，没取实测时长表');
     if (!token) return none('没有 GITHUB_TOKEN，没取实测时长表');
     const api = `https://api.github.com/repos/${repo}`;
-    const listed = await fetchImpl(`${api}/actions/workflows/${workflow}/runs?branch=${SHARD_SECONDS_BRANCH}&event=push&status=success&per_page=10`,
-      { headers: apiHeaders(token) });
-    if (!listed?.ok) return none(`运行列表取不到（HTTP ${listed?.status ?? '?'}），没取实测时长表`);
-    const body = await listed.json();
-    const runs = (Array.isArray(body?.workflow_runs) ? body.workflow_runs : [])
-      .filter((run) => run && Number.isSafeInteger(Number(run.id)))
+    const listedRuns = [];
+    for (const branch of SHARD_SECONDS_BRANCHES) {
+      const listed = await fetchImpl(`${api}/actions/workflows/${workflow}/runs?branch=${branch}&event=push&status=success&per_page=10`,
+        { headers: apiHeaders(token) });
+      if (!listed?.ok) return none(`运行列表取不到（HTTP ${listed?.status ?? '?'}），没取实测时长表`);
+      const body = await listed.json();
+      for (const run of (Array.isArray(body?.workflow_runs) ? body.workflow_runs : [])) listedRuns.push(run);
+    }
+    const seen = new Set();
+    const runs = listedRuns
+      .filter((run) => run && Number.isSafeInteger(Number(run.id))
+        && (run.head_branch === undefined || SHARD_SECONDS_BRANCHES.includes(run.head_branch)))
+      .filter((run) => {
+        const id = Number(run.id);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
       .sort((a, b) => (String(a.created_at ?? '') < String(b.created_at ?? '') ? 1 : -1));
-    let reason = `近 ${runs.length} 次 ${SHARD_SECONDS_BRANCH} 的全绿运行里没有可用的分片时长，没取实测时长表`;
+    let reason = `近 ${runs.length} 次暂存（${SHARD_SECONDS_BRANCHES.join(' 或 ')}）的全绿运行里没有可用的分片时长，没取实测时长表`;
     for (const run of runs) {
       // The run must really have run the shards, and all of them green: one with a failed shard job is not a measurement.
       let jobs;

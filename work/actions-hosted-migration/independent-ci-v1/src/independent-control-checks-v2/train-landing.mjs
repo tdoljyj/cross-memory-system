@@ -45,6 +45,8 @@ export const ABSENT_OID = '0'.repeat(40);
 // ADR 0018 §8 item 3: a required check pinned to App 5368905 that no code ever publishes, so nobody without the ruleset bypass can merge
 // on the PR page. requiredCheckFailure knows it (absent is neither a failure nor an unknown provider).
 export const TRAIN_ONLY_CHECK = 'kooyumi-train-landed';
+// Whimwren rename B7-3 (task 6e111142): the ruleset pins the seal under the old or the new name while both exist; either one counts.
+export const TRAIN_ONLY_CHECKS = Object.freeze(['kooyumi-train-landed', 'whimwren-train-landed']);
 export const ACTIONS_APP_ID = 15368;
 // Stage-8 answers of push mode. Not ready (zero side effects, the batch parks and stage 8 runs again):
 export const TRAIN_LANDING_CHECKS_PENDING = 'TRAIN_LANDING_CHECKS_PENDING';
@@ -200,7 +202,7 @@ export function landingRoute({ rules, rulesets, appId }) {
   const byId = new Map();
   for (const r of rules) byId.set(r.rulesetId, [...(byId.get(r.rulesetId) ?? []), r]);
   if (byId.size > MAX_RULESETS) return rulesUnreadable;
-  const pinned = (list, context, app) => checksOf(list).some(c => c.context === context && c.integration_id === app);
+  const pinned = (list, contexts, app) => checksOf(list).some(c => contexts.includes(c.context) && c.integration_id === app);
   // The main ruleset: the one whose six required checks are pinned by the same rule stages 8 and 10 read (train-rules.mjs#sixPinned; R3 open
   // item 2: the scans may be pinned to GitHub Actions, and push then waits for them on S as external checks, externalRequiredChecks), or,
   // in the final rules (己′＋乙′, v3 §1.3), the one that pins the seal to the executor App and carries none of the six (finalMainPinned).
@@ -223,7 +225,7 @@ export function landingRoute({ rules, rulesets, appId }) {
   if (independent === 'absent') missing.push('independent_ruleset_missing');
   else if (unread(independent)) for (const [id, s] of fastForwardOnly) { if (unread(s)) missing.push(`ruleset_can_bypass_unreadable:${id}`); }
   else if (independent !== 'never') missing.push('independent_ruleset_app_can_bypass');
-  if (!pinned(mainRules, TRAIN_ONLY_CHECK, appId)) missing.push('train_landed_check_missing');
+  if (!pinned(mainRules, TRAIN_ONLY_CHECKS, appId)) missing.push('train_landed_check_missing');
   if (unread(bypass.main)) missing.push(`ruleset_can_bypass_unreadable:${mainId}`);
   else if (bypass.main === 'never') missing.push('main_app_cannot_bypass');
   else if (bypass.main !== 'always') missing.push('main_app_bypass_not_always');
@@ -333,7 +335,7 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
     || r.parameters.required_status_checks.some(c => typeof c?.context !== 'string' || !c.context || !positive(c.integration_id))))
     return { reason: TRAIN_LANDING_RULES_MISSING };
   const required = [...new Map(lists.flatMap(r => r.parameters.required_status_checks)
-    .filter(c => c.context !== TRAIN_ONLY_CHECK)
+    .filter(c => !TRAIN_ONLY_CHECKS.includes(c.context))
     .map(c => [JSON.stringify([c.context, c.integration_id]), { context: c.context, pin: c.integration_id }])).values()];
   if (!required.length) return pendingWith({ rulesUnusable: true });
   if (!SHA.test(batch?.testSha ?? '')) return pendingWith({ mismatch: true });
@@ -447,7 +449,7 @@ export async function trainV2RulesValid({ rules, appId, readBypass }) {
   }
   if (byId.size > MAX_RULESETS) return unreadable;
   const missing = [];
-  const seals = lists.flatMap(rule => rule.parameters.required_status_checks.filter(c => c.context === TRAIN_ONLY_CHECK)
+  const seals = lists.flatMap(rule => rule.parameters.required_status_checks.filter(c => TRAIN_ONLY_CHECKS.includes(c.context))
     .map(check => ({ rule, check })));
   if (!seals.length) missing.push('train_landed_check_missing');
   else {

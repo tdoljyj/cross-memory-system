@@ -46,7 +46,7 @@ export const REQUIRED_RUNS_ON = Object.freeze({
 });
 
 // 三组标签按同一个判定落点。hosted 是“这次走托管兜底”：私有且没有在线合格节点 runner，由列车一拍在推 S 之前判（读 runner
-// 列表、调 placement），结果是它推的引用（clued-train/staging-hosted），place 只读引用（PLAN-s6v3-ding-followup-20261130 第 2 条）。
+// 列表、调 placement），结果是它推的引用（暂存托管引用：clued-train/staging-hosted，改名窗口内也认 whimwren-train/staging-hosted），place 只读引用（PLAN-s6v3-ding-followup-20261130 第 2 条）。
 export function requiredRunsOn({ visibility, hosted = false } = {}) {
   const side = placement({ visibility, nodeRunnersOnline: !hosted }).required;
   const result = {};
@@ -145,8 +145,8 @@ export function nodeRunnersReady(qualified) {
   return Object.keys(REQUIRED_RUNS_ON).every((group) => covered.has(group));
 }
 
-// 托管兜底（PLAN-train-hosted-fallback-20261205 2.1）：这一批的 S 推不推 clued-train/staging-hosted。只是套 placement：私有、合格节点
-// runner 读得到（qualified 是数组）而三组没齐 → 真。公开、或 qualified 读不到（null）→ 假，S 照常推 clued-train/staging。
+// 托管兜底（PLAN-train-hosted-fallback-20261205 2.1）：这一批的 S 推不推暂存托管引用（clued-train/staging-hosted，改名窗口内也认 whimwren-train/staging-hosted）。只是套 placement：私有、合格节点
+// runner 读得到（qualified 是数组）而三组没齐 → 真。公开、或 qualified 读不到（null）→ 假，S 照常推暂存引用（clued-train/staging，改名窗口内也认 whimwren-train/staging）。
 export function hostedFallback({ visibility, qualified } = {}) {
   if (!Array.isArray(qualified)) return false;
   return placement({ visibility, nodeRunnersOnline: nodeRunnersReady(qualified) }).required === HOSTED && !isPublic(visibility);
