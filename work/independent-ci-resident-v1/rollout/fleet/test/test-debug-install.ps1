@@ -2540,6 +2540,490 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   Assert-Test ($projectedReads.Count -eq 1 -and $projectedReads[0].copyRc -eq 0) 'DIAGNOSTIC_HIVE_COPY_RC_DROPPED'
 }
 
+# d81efffe (companion hive 1009): the regf/LOG evidence readings on a real, cleanly closed fixture hive.
+& {
+  $cleanProfile = Join-Path $Work 'fixture-offline\clean-profile'
+  $cleanFile = Join-Path $cleanProfile 'NTUSER.DAT'
+  Initialize-FleetHiveLoader
+  [void][IO.Directory]::CreateDirectory($cleanProfile)
+  $created = $null
+  $rc = [Clued.FleetHive]::RegLoadAppKey($cleanFile, [ref]$created, 0xF003F, 0, 0)
+  Assert-Test ($rc -eq 0) ("FIXTURE_HIVE_CREATE_FAILED: " + $rc)
+  [Microsoft.Win32.RegistryKey]::FromHandle($created).Dispose()
+  $evidence = Get-FleetHiveLoadEvidence 'S-1-5-21-1-2-3-1995' $cleanFile
+  Assert-Test ($evidence.Contains('regf')) 'HIVE_REGF_EVIDENCE_MISSING'
+  $regf = $evidence.regf
+  Assert-Test ($regf.signature -ceq 'regf') ('HIVE_REGF_SIGNATURE: ' + $regf.signature)
+  Assert-Test ($null -ne $regf.primarySeq -and $null -ne $regf.secondarySeq) 'HIVE_REGF_SEQ_MISSING'
+  Assert-Test ($null -ne $regf.lastWriteUtc -and $null -ne $regf.majorVersion -and $null -ne $regf.minorVersion) 'HIVE_REGF_VERSION_MISSING'
+  Assert-Test ($null -ne $regf.checksumStored -and $null -ne $regf.checksumComputed) 'HIVE_REGF_CHECKSUM_MISSING'
+  Assert-Test ([bool]$regf.checksumMatch) ('HIVE_REGF_CHECKSUM_MISMATCH: stored=' + $regf.checksumStored + ' computed=' + $regf.checksumComputed)
+  Assert-Test ($regf.Contains('log1') -and $regf.Contains('log2')) 'HIVE_LOG_EVIDENCE_MISSING'
+  $evidenceJson = ConvertTo-FleetHiveEvidenceJson $evidence
+  Assert-Test ((Protect-FleetDebugText $evidenceJson) -ceq $evidenceJson) 'HIVE_REGF_EVIDENCE_REDACTED'
+}
+
+# d81efffe (companion hive 1009, the rebuild): the one fact at the one choke point (Invoke-FleetWslRegistry: the
+# original and the protected copy both refuse with 1009, the SID counts zero rows), the cleanup preflight's rebuild
+# refusals reported once in full, the five-step write section through the two context seams, the resume, and the
+# qualified-record release. The dirty hive is a real fixture hive with a patched header sequence, a recomputed
+# checksum and an older log sequence; the probe first proves the platform itself refuses it (1009) in place and as a
+# copy, so every load below is the real one unless a case says otherwise. Each case collects its own failure, so one
+# run names every case that does not hold. Nothing here touches a production hive, account or profile.
+& {
+  $kept = @{ ciRoot = $FleetResources.ciRoot; journalRoot = $FleetResources.journalRoot; controlRoot = $FleetResources.controlRoot
+    evidenceRoot = $(if ($FleetResources.Contains('evidenceRoot')) { $FleetResources['evidenceRoot'] } else { $null }) }
+  $script:rbBase = Join-Path $Work 'fixture-rebuild'
+  $script:rbSid = 'S-1-5-21-1-2-3-2000'
+  $script:rbCaller = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $script:rbCleanDir = Join-Path $script:rbBase 'clean-template'
+  $script:rbCleanFile = Join-Path $script:rbCleanDir 'NTUSER.DAT'
+  $script:rbDirtyDir = Join-Path $script:rbBase 'dirty-template'
+  $script:rbGhRelative = 'AppData\Local\CluedIndependentCI\companion-gh'
+  $script:rbGhFiles = [ordered]@{ 'gh\hosts.yml' = "github.com:`n    user: clued-fixture`n"; 'gh\config.yml' = "version: `"1`"`n"
+    'home\.gitconfig' = "[user]`n`tname = clued-fixture`n" }
+  $script:rbGhOriginal = @{}
+  $script:rbFailures = [Collections.Generic.List[string]]::new()
+  $script:rbCalls = [Collections.Generic.List[string]]::new()
+  $script:rbVerbCalls = [Collections.Generic.List[string]]::new()
+  $script:rbCheckCalls = [Collections.Generic.List[string]]::new()
+  $script:rbProfileList = $null
+  $script:rbOriginalRc = $null
+  $script:rbOriginalPrefix = $null
+  $script:rbHiveLoaded = $false
+  $script:rbActionReached = $false
+  $script:rbVerbMode = 'rebuild'
+  $script:rbGoodAccount = @{ comment = 'Clued CI resident companion (ADR 0023) fixture'; administrator = $false; local = $true; caller = $false }
+  $script:rbAccount = $script:rbGoodAccount
+  $script:rbDenied = $null
+  $script:rbCaseMode = $null
+  Initialize-FleetHiveLoader
+  foreach ($dir in @($script:rbCleanDir, $script:rbDirtyDir)) { [void][IO.Directory]::CreateDirectory($dir) }
+  $created = $null
+  $rc = [Clued.FleetHive]::RegLoadAppKey($script:rbCleanFile, [ref]$created, 0xF003F, 0, 0)
+  Assert-Test ($rc -eq 0) ("REBUILD_FIXTURE_HIVE_CREATE_FAILED: " + $rc)
+  [Microsoft.Win32.RegistryKey]::FromHandle($created).Dispose()
+  # The dirty shape: patched primary sequence (the two sequence numbers differ), recomputed base block checksum, log
+  # base sequence older than the header.
+  $dirtyHive = Join-Path $script:rbDirtyDir 'NTUSER.DAT'
+  [IO.File]::Copy($script:rbCleanFile, $dirtyHive)
+  $bytes = [IO.File]::ReadAllBytes($dirtyHive)
+  $primary = [BitConverter]::ToUInt32($bytes, 4)
+  $secondary = [BitConverter]::ToUInt32($bytes, 8)
+  $patched = $primary
+  while ($patched -eq $secondary) { $patched++ }
+  [Array]::Copy([BitConverter]::GetBytes($patched), 0, $bytes, 4, 4)
+  $computed = [int64]0
+  for ($i = 0; $i -lt 127; $i++) { $computed = $computed -bxor [BitConverter]::ToUInt32($bytes, $i * 4) }
+  if ($computed -eq 4294967295) { $computed = 4294967294 } elseif ($computed -eq 0) { $computed = 1 }
+  [Array]::Copy([BitConverter]::GetBytes([uint32]$computed), 0, $bytes, 508, 4)
+  [IO.File]::WriteAllBytes($dirtyHive, $bytes)
+  $cleanLog = Join-Path $script:rbCleanDir 'NTUSER.DAT.LOG1'
+  if ([IO.File]::Exists($cleanLog) -and ([IO.FileInfo]::new($cleanLog)).Length -ge 512) { $logBytes = [IO.File]::ReadAllBytes($cleanLog) }
+  else {
+    $logBytes = New-Object byte[] 4096
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes('regf'), 0, $logBytes, 0, 4)
+  }
+  [Array]::Copy([BitConverter]::GetBytes([uint32]1), 0, $logBytes, 4, 4)
+  [IO.File]::WriteAllBytes((Join-Path $script:rbDirtyDir 'NTUSER.DAT.LOG1'), $logBytes)
+  [IO.File]::WriteAllBytes((Join-Path $script:rbDirtyDir 'NTUSER.DAT.LOG2'), (New-Object byte[] 0))
+  # The fixture's own proof: the platform refuses the patched hive in place (read-only, as the first read) and as a
+  # byte-identical copy loaded writable (as the protected-copy fallback loads it): 1009 both times.
+  foreach ($probe in @(@('probe-original', 0x20019), @('probe-copy', 0xF003F))) {
+    $probeDir = Join-Path $script:rbBase $probe[0]
+    [void][IO.Directory]::CreateDirectory($probeDir)
+    foreach ($name in @('NTUSER.DAT', 'NTUSER.DAT.LOG1', 'NTUSER.DAT.LOG2')) { [IO.File]::Copy((Join-Path $script:rbDirtyDir $name), (Join-Path $probeDir $name)) }
+    $probeHandle = $null
+    $probeRc = [Clued.FleetHive]::RegLoadAppKey((Join-Path $probeDir 'NTUSER.DAT'), [ref]$probeHandle, $probe[1], 0, 0)
+    if ($probeRc -eq 0) { [Microsoft.Win32.RegistryKey]::FromHandle($probeHandle).Dispose() }
+    Assert-Test ($probeRc -eq 1009) ('REBUILD_PROBE_NOT_1009(' + $probe[0] + '): ' + $probeRc)
+  }
+
+  function Get-RbSha([string]$file) {
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { -join ($hash.ComputeHash([IO.File]::ReadAllBytes($file)) | ForEach-Object { $_.ToString('x2') }) } finally { $hash.Dispose() }
+  }
+  # A companion profile: the dirty or the clean hive, and a companion-gh folder with plain fixture files.
+  function New-RbProfile([string]$name, [string]$kind) {
+    $profileDir = Join-Path $script:rbBase $name
+    [void][IO.Directory]::CreateDirectory($profileDir)
+    if ($kind -ceq 'dirty') {
+      foreach ($file in @('NTUSER.DAT', 'NTUSER.DAT.LOG1', 'NTUSER.DAT.LOG2')) { [IO.File]::Copy((Join-Path $script:rbDirtyDir $file), (Join-Path $profileDir $file)) }
+    } else { [IO.File]::Copy($script:rbCleanFile, (Join-Path $profileDir 'NTUSER.DAT')) }
+    $gh = Join-Path $profileDir $script:rbGhRelative
+    foreach ($relative in @($script:rbGhFiles.Keys)) {
+      $file = Join-Path $gh $relative
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $file))
+      [IO.File]::WriteAllText($file, $script:rbGhFiles[$relative])
+      $script:rbGhOriginal[$relative] = Get-RbSha $file
+    }
+    $script:rbProfileList = $profileDir
+    $profileDir
+  }
+  # What the registrar verb leaves behind: a fresh profile at the same path with a clean hive and no companion-gh.
+  function Reset-RbProfile([string]$profileDir) {
+    if ([IO.Directory]::Exists($profileDir)) { [IO.Directory]::Delete($profileDir, $true) }
+    [void][IO.Directory]::CreateDirectory($profileDir)
+    [IO.File]::Copy($script:rbCleanFile, (Join-Path $profileDir 'NTUSER.DAT'))
+  }
+  function Reset-RbCase {
+    $script:rbCalls.Clear(); $script:rbVerbCalls.Clear(); $script:rbCheckCalls.Clear()
+    $script:rbAccount = $script:rbGoodAccount
+    $script:rbHiveLoaded = $false
+    $script:rbOriginalRc = $null
+    $script:rbOriginalPrefix = $null
+    $script:rbVerbMode = 'rebuild'
+    $script:FleetHiveUnloadable = @{}
+    $script:FleetHiveCopyReads = @{}
+  }
+  function New-RbContext {
+    @{ operationId = [Guid]::NewGuid().ToString('N'); rebuildCompanionProfile = $script:rbVerbSeam; checkCompanionGhOffline = $script:rbCheckSeam }
+  }
+  function Invoke-RbCleanup($context) {
+    try { Invoke-FleetCleanup $context; $null } catch { $_.Exception }
+  }
+  function Get-RbCode($failure) {
+    if ($null -eq $failure) { return 'no-failure' }
+    if ($failure.Data.Contains('StageFailureCode')) { return [string]$failure.Data['StageFailureCode'] }
+    $failure.Message
+  }
+  function Test-RbCase([string]$name, [scriptblock]$body) {
+    Reset-RbCase
+    try { & $body } catch { $script:rbFailures.Add($name + ': ' + $_.Exception.Message) }
+  }
+  function Get-RbCarry($context) { Join-Path $FleetResources.journalRoot ('connection-' + $context.operationId + '\companion-profile') }
+  function Assert-RbGhRestored([string]$profileDir, [string]$label) {
+    $gh = Join-Path $profileDir $script:rbGhRelative
+    foreach ($relative in @($script:rbGhFiles.Keys)) {
+      $file = Join-Path $gh $relative
+      Assert-Test ([IO.File]::Exists($file) -and (Get-RbSha $file) -ceq $script:rbGhOriginal[$relative]) ($label + '_GH_NOT_RESTORED: ' + $relative)
+    }
+    $acl = [IO.Directory]::GetAccessControl($gh)
+    $holders = @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value })
+    Assert-Test ($acl.AreAccessRulesProtected -and $holders -ccontains $script:rbSid -and $holders -ccontains 'S-1-5-18' -and $holders -ccontains 'S-1-5-32-544') ($label + '_GH_ACL: ' + ($holders -join ','))
+  }
+
+  # The seams the bootstrap wires to the registrar's rebuild-profile verb and to companion-gh-login -Check -Offline.
+  $script:rbVerbSeam = {
+    param($name, $expected)
+    $script:rbVerbCalls.Add($name + '|' + $expected)
+    if ($script:rbVerbMode -ceq 'path-changed-answer') { return @{ exit = 1; code = 'COMPANION_PROFILE_REBUILD_PATH_CHANGED' } }
+    if ($script:rbVerbMode -ceq 'cut') {
+      [IO.Directory]::Delete($expected, $true)
+      $script:rbProfileList = $null
+      throw 'FIXTURE_CUT_BETWEEN_DELETE_AND_CREATE'
+    }
+    Reset-RbProfile $expected
+    $script:rbProfileList = $(if ($script:rbVerbMode -ceq 'path-moved') { $expected + '.CLUEDFIXTURE' } else { $expected })
+    @{ exit = 0; code = 'PROFILE_REBUILT' }
+  }
+  $script:rbCheckSeam = {
+    param($profileDir, $owner)
+    $script:rbCheckCalls.Add($profileDir + '|' + $owner)
+    $gh = Join-Path $profileDir $script:rbGhRelative
+    $bad = @(foreach ($relative in @($script:rbGhFiles.Keys)) {
+      $file = Join-Path $gh $relative
+      if (-not [IO.File]::Exists($file) -or (Get-RbSha $file) -cne $script:rbGhOriginal[$relative]) { $relative }
+    })
+    if ($bad.Count) { @{ exit = 1; status = 'COMPANION_GH_LOGIN_NOT_READY:' + ($bad -join ',') } } else { @{ exit = 0; status = 'COMPANION_GH_LOGIN_READY' } }
+  }
+
+  # Stand-ins: the machine around the companion (accounts, tasks, services, the journal ACL a non-elevated test
+  # cannot set). The hive loads, the hive readers, the scan and the carriage stay the real code.
+  $script:rbRealLoad = ${function:Invoke-FleetRegLoadAppKey}
+  $script:rbRealRows = ${function:Get-FleetWslRegistryRows}
+  $script:rbRealLoaded = ${function:Test-FleetHiveLoaded}
+  function Invoke-FleetRegLoadAppKey([string]$hive, [int]$desired) {
+    if ($script:rbOriginalRc -and $hive.StartsWith($script:rbOriginalPrefix, [StringComparison]::OrdinalIgnoreCase)) { return @{ rc = $script:rbOriginalRc; handle = $null } }
+    & $script:rbRealLoad $hive $desired
+  }
+  function Get-FleetProfileDirectory([string]$s) { if ($s -ceq $script:rbSid) { $script:rbProfileList } }
+  function Get-FleetWslRegistryRows([string]$s) { if ($s -ceq $script:rbSid) { & $script:rbRealRows $s } }
+  function Test-FleetHiveLoaded([string]$s, [string]$p) { if ($script:rbHiveLoaded) { return $true }; & $script:rbRealLoaded $s $p }
+  function Get-FleetCompanionAccountFacts([string]$s) { $script:rbAccount }
+  function Get-FleetCompanionGhSddl([string]$s) { 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $s + ')(A;OICI;FA;;;' + $script:rbCaller + ')' }
+  function Assert-FleetJournalRoot([string]$root) { [void][IO.Directory]::CreateDirectory($root) }
+  function Get-LocalUser { @{ Name = $FleetResources.account; SID = @{ Value = $script:rbSid } } }
+  function Get-FleetServices { @() }
+  function Get-FleetTasks { @() }
+  function Get-FleetFirewallRules { @() }
+  function Get-FleetProductPaths { @() }
+  function Save-FleetConnectionCarriers($context) { $c = Get-FleetCarryDirectory $context; [void][IO.Directory]::CreateDirectory($c); $c }
+  function Stop-FleetWindowsWriters { $script:rbCalls.Add('stop-writers') }
+  function Clear-FleetWslScratchTasks([string]$o) { }
+  function Remove-FleetWslProducts($rows, [string]$o, [scriptblock]$t) { $script:rbCalls.Add('wsl-products:' + @($rows).Count) }
+  function Remove-FleetWindowsRegistrations { $script:rbCalls.Add('registrations') }
+  function Remove-FleetResidentRootAce { }
+  function Remove-FleetProductPaths { $script:rbCalls.Add('product-paths') }
+  function Remove-FleetWslDisk([string]$path, [scriptblock]$OnBusy) { $script:rbCalls.Add('disk:' + $path); [IO.File]::Delete($path) }
+  function Write-FleetLifecycleProgress([string]$stage, [string]$event, [string]$step = '') { $script:rbCalls.Add($event + ':' + $step) }
+  $FleetResources.ciRoot = Join-Path $Work 'rb-ci'
+  $FleetResources.journalRoot = Join-Path $Work 'rb-journal'
+  $FleetResources.controlRoot = Join-Path $Work 'rb-control'
+  $FleetResources['evidenceRoot'] = Join-Path $Work 'rb-evidence'
+  [void][IO.Directory]::CreateDirectory((Join-Path $FleetResources.ciRoot 'secrets'))
+  try {
+    # R1 (the one fact): the real loads of the dirty hive refuse in place, on retry and as the protected copy: the
+    # read path records the fact for the SID and returns zero rows; it never throws, never records a copy read, and
+    # the action never runs.
+    Test-RbCase 'R1' {
+      $profileDir = New-RbProfile 'r1-profile' 'dirty'
+      $script:rbActionReached = $false
+      $result = Invoke-FleetWslRegistry $script:rbSid { $script:rbActionReached = $true; 'rows' }
+      Assert-Test ($null -eq $result) ('REBUILD_CHOKEPOINT_RESULT: ' + $result)
+      Assert-Test (-not $script:rbActionReached) 'REBUILD_CHOKEPOINT_ACTION_REACHED'
+      Assert-Test ($null -ne $script:FleetHiveUnloadable -and $script:FleetHiveUnloadable.ContainsKey($script:rbSid)) 'REBUILD_UNLOADABLE_FACT_MISSING'
+      $fact = $script:FleetHiveUnloadable[$script:rbSid]
+      Assert-Test ((Get-Key $fact 'sid') -ceq $script:rbSid -and (Get-Key $fact 'profileDirectory') -ceq $profileDir) 'REBUILD_UNLOADABLE_FACT_FIELDS'
+      $evidence = Get-Key $fact 'evidence'
+      Assert-Test ((Get-Key $evidence 'originalRc') -eq 1009 -and (Get-Key $evidence 'retryRc') -eq 1009 -and (Get-Key $evidence 'copyRc') -eq 1009) ('REBUILD_UNLOADABLE_RCS: ' + (ConvertTo-FleetHiveEvidenceJson $evidence))
+      Assert-Test ((Get-Key $evidence 'refusalClass') -ceq 'dirty-header-stale-log') ('REBUILD_UNLOADABLE_CLASS: ' + (Get-Key $evidence 'refusalClass'))
+      Assert-Test ($null -eq $script:FleetHiveCopyReads[$script:rbSid]) 'REBUILD_UNLOADABLE_SET_COPY_READS'
+    }
+    # R2: the other two package readers over the same hive: the inventory counts zero rows and the cleanup path
+    # check finds no registration in the way; neither throws.
+    Test-RbCase 'R2' {
+      $null = New-RbProfile 'r2-profile' 'dirty'
+      $rows = @(Get-FleetWslInventory $script:rbSid $script:rbProfileList)
+      Assert-Test ($rows.Count -eq 0) ('REBUILD_INVENTORY_ROWS: ' + $rows.Count)
+      Assert-FleetWslCleanupPath (Join-Path $Work 'rb-disk') $script:rbSid @()
+      Assert-Test ($script:FleetHiveUnloadable.ContainsKey($script:rbSid)) 'REBUILD_INVENTORY_FACT_MISSING'
+    }
+    # R3a: the profile vhdx scan is recursive and complete on a readable tree; a missing root is complete and empty.
+    Test-RbCase 'R3a' {
+      $nested = Join-Path $script:rbBase 'r3-nested'
+      $nestedVhdx = Join-Path $nested 'deep\deeper\ext4.vhdx'
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $nestedVhdx))
+      [IO.File]::WriteAllText($nestedVhdx, 'fixture-only')
+      $scan = Get-FleetProfileVhdxScan $nested
+      Assert-Test ([bool]$scan.complete) 'REBUILD_SCAN_INCOMPLETE_ON_CLEAN_DIR'
+      Assert-Test (@($scan.paths) -ccontains $nestedVhdx) ('REBUILD_SCAN_VHDX_MISSED: ' + (@($scan.paths) -join ','))
+      $absent = Get-FleetProfileVhdxScan (Join-Path $script:rbBase 'r3-absent')
+      Assert-Test ([bool]$absent.complete -and @($absent.paths).Count -eq 0) 'REBUILD_SCAN_ABSENT_ROOT'
+    }
+    # R3b: the preflight refusal list names every item in one answer, the two missing seams included.
+    Test-RbCase 'R3b' {
+      $profileDir = New-RbProfile 'r3b-profile' 'dirty'
+      $vhdx = Join-Path $profileDir 'Disks\ext4.vhdx'
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $vhdx))
+      [IO.File]::WriteAllText($vhdx, 'fixture-only')
+      $script:rbAccount = @{ comment = 'not the prepare comment'; administrator = $true; local = $true; caller = $false }
+      $script:rbHiveLoaded = $true
+      function Get-FleetProfileVhdxScan([string]$p) { @{ complete = $false; paths = @($vhdx) } }
+      function Test-FleetCompanionGhCarriage([string]$gh) { $false }
+      $items = @(Get-FleetCompanionProfileRebuildRefusals @{} $script:rbSid $profileDir $null)
+      $expected = @('REBUILD_SEAM_MISSING:rebuildCompanionProfile', 'REBUILD_SEAM_MISSING:checkCompanionGhOffline', 'ACCOUNT_NOT_MADE_BY_PREPARE',
+        'COMPANION_ACCOUNT_IS_ADMINISTRATOR', 'HIVE_STILL_LOADED', 'PROFILE_SCAN_INCOMPLETE', ('VHDX_IN_PROFILE:' + $vhdx), 'COMPANION_GH_NOT_CARRIABLE')
+      Assert-Test (($items -join '|') -ceq ($expected -join '|')) ('REBUILD_REFUSAL_ITEMS: ' + ($items -join '|'))
+    }
+    # 1 (main path): the fact is recorded, the preflight passes, the write section runs between stop-writers and
+    # wsl: the evidence copies (three files, sha256 equal to the originals), companion-gh carried, the verb called
+    # once with the account and the profile path, companion-gh back byte for byte with its ACL, the offline check
+    # READY, the carried copy gone.
+    Test-RbCase 'case1-main' {
+      $profileDir = New-RbProfile 'c1-profile' 'dirty'
+      $originals = @{}
+      foreach ($name in @('NTUSER.DAT', 'NTUSER.DAT.LOG1', 'NTUSER.DAT.LOG2')) { $originals[$name] = Get-RbSha (Join-Path $profileDir $name) }
+      $context = New-RbContext
+      $facts = Get-FleetInventory
+      Assert-Test ($facts.complete) ('CASE1_INVENTORY_INCOMPLETE: ' + (@($facts.unknown) -join ','))
+      Assert-Test ($null -ne (Get-Key $facts 'companionHiveUnloadable')) 'CASE1_FACT_NOT_IN_INVENTORY'
+      $failure = Invoke-RbCleanup $context
+      Assert-Test ($null -eq $failure) ('CASE1_CLEANUP_FAILED: ' + (Get-RbCode $failure))
+      Assert-Test (($script:rbVerbCalls -join ';') -ceq ($FleetResources.account + '|' + $profileDir)) ('CASE1_VERB_CALLS: ' + ($script:rbVerbCalls -join ';'))
+      $evidenceDir = Join-Path $FleetResources['evidenceRoot'] ('companion-hive-' + $context.operationId)
+      foreach ($name in @($originals.Keys)) {
+        $copy = Join-Path $evidenceDir $name
+        Assert-Test ([IO.File]::Exists($copy) -and (Get-RbSha $copy) -ceq $originals[$name]) ('CASE1_EVIDENCE_COPY: ' + $name)
+      }
+      $record = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText((Join-Path $evidenceDir 'evidence.json')))
+      Assert-Test ((Get-Key $record 'sid') -ceq $script:rbSid -and (Get-Key $record 'profileDirectory') -ceq $profileDir) 'CASE1_EVIDENCE_RECORD'
+      Assert-RbGhRestored $profileDir 'CASE1'
+      Assert-Test ($script:rbCheckCalls.Count -eq 1) ('CASE1_CHECK_CALLS: ' + $script:rbCheckCalls.Count)
+      Assert-Test (-not [IO.Directory]::Exists((Get-RbCarry $context))) 'CASE1_CARRY_LEFT'
+      $order = @($script:rbCalls)
+      $rebuildAt = [Array]::IndexOf($order, 'step-start:companion-profile')
+      Assert-Test ($rebuildAt -gt [Array]::IndexOf($order, 'stop-writers') -and $rebuildAt -lt [Array]::IndexOf($order, 'step-start:wsl') -and
+        $order -ccontains 'wsl-products:0' -and $order -ccontains 'product-paths') ('CASE1_STEP_ORDER: ' + ($order -join ','))
+    }
+    # 2 (every refusal at once, nothing stopped): no prepare comment, a vhdx deep in the profile, a directory the scan
+    # cannot list (a real access denial), the hive loaded elsewhere.
+    Test-RbCase 'case2-refusals' {
+      $profileDir = New-RbProfile 'c2-profile' 'dirty'
+      $vhdx = Join-Path $profileDir 'nested\deep\disk.vhdx'
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $vhdx))
+      [IO.File]::WriteAllText($vhdx, 'fixture-only')
+      $locked = Join-Path $profileDir 'locked'
+      [void][IO.Directory]::CreateDirectory((Join-Path $locked 'inner'))
+      $acl = [IO.Directory]::GetAccessControl($locked)
+      $deny = [Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($script:rbCaller),
+        [Security.AccessControl.FileSystemRights]::ListDirectory, [Security.AccessControl.AccessControlType]::Deny)
+      $acl.AddAccessRule($deny)
+      [IO.Directory]::SetAccessControl($locked, $acl)
+      $script:rbDenied = @{ path = $locked; rule = $deny }
+      $script:rbAccount = @{ comment = 'made by hand'; administrator = $false; local = $true; caller = $false }
+      $script:rbHiveLoaded = $true
+      $context = New-RbContext
+      $failure = Invoke-RbCleanup $context
+      $code = Get-RbCode $failure
+      Assert-Test ($code -ceq 'COMPANION_PROFILE_REBUILD_REFUSED:ACCOUNT_NOT_MADE_BY_PREPARE,HIVE_STILL_LOADED,PROFILE_SCAN_INCOMPLETE,VHDX_IN_PROFILE') ('CASE2_CODE: ' + $code)
+      Assert-Test ($failure.Message.Contains('disk.vhdx')) ('CASE2_MESSAGE_NAMES_NO_PATH: ' + $failure.Message)
+      Assert-Test ($script:rbVerbCalls.Count -eq 0 -and -not ($script:rbCalls -ccontains 'stop-writers')) ('CASE2_WENT_ON: ' + ($script:rbCalls -join ','))
+    }
+    if ($script:rbDenied) {
+      $acl = [IO.Directory]::GetAccessControl($script:rbDenied.path)
+      [void]$acl.RemoveAccessRule($script:rbDenied.rule)
+      [IO.Directory]::SetAccessControl($script:rbDenied.path, $acl)
+      $script:rbDenied = $null
+    }
+    # 3 (the path changed): the verb answers COMPANION_PROFILE_REBUILD_PATH_CHANGED (exit 1), or answers rebuilt while
+    # the registry names another path: the same code, nothing after it runs, the carried copy stays.
+    foreach ($mode in @('path-changed-answer', 'path-moved')) {
+      $script:rbCaseMode = $mode
+      Test-RbCase ('case3-' + $mode) {
+        $mode = $script:rbCaseMode
+        $null = New-RbProfile ('c3-' + $mode) 'dirty'
+        $script:rbVerbMode = $mode
+        $context = New-RbContext
+        $failure = Invoke-RbCleanup $context
+        $code = Get-RbCode $failure
+        Assert-Test ($code -ceq 'COMPANION_PROFILE_REBUILD_PATH_CHANGED') ('CASE3_CODE(' + $mode + '): ' + $code)
+        Assert-Test ($script:rbVerbCalls.Count -eq 1 -and $script:rbCheckCalls.Count -eq 0 -and -not ($script:rbCalls -ccontains 'step-start:wsl')) ('CASE3_WENT_ON(' + $mode + '): ' + ($script:rbCalls -join ','))
+        Assert-Test ([IO.File]::Exists((Join-Path (Get-RbCarry $context) 'rebuild.json'))) ('CASE3_CARRY_GONE(' + $mode + ')')
+      }
+    }
+    # 3 (pinned profile): the preflight reads the install receipt; a pin of the companion's own SID that differs from the profile
+    # path refuses in the preflight (one answer, nothing stopped, no rebuild.json, verb never called).
+    Test-RbCase 'case3-pin-differs' {
+      $profileDir = New-RbProfile 'pin-differs' 'dirty'
+      $receipt = Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json'
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $receipt))
+      [IO.File]::WriteAllText($receipt, ('{"node":{"ownerSid":' + (ConvertTo-Json $script:rbSid) + ',"ownerProfileDirectory":' + (ConvertTo-Json ($profileDir + '-elsewhere')) + '}}'))
+      try {
+        $context = New-RbContext
+        $code = Get-RbCode (Invoke-RbCleanup $context)
+        Assert-Test ($code -ceq 'COMPANION_PROFILE_REBUILD_REFUSED:PROFILE_PIN_DIFFERS') ('PIN_DIFFERS_CODE: ' + $code)
+        Assert-Test ($script:rbVerbCalls.Count -eq 0 -and $script:rbCheckCalls.Count -eq 0) ('PIN_DIFFERS_VERB_RAN: ' + ($script:rbVerbCalls -join ';'))
+        Assert-Test (-not ($script:rbCalls -ccontains 'stop-writers')) ('PIN_DIFFERS_STOPPED_WRITERS: ' + ($script:rbCalls -join ','))
+        Assert-Test (-not [IO.File]::Exists((Join-Path (Get-RbCarry $context) 'rebuild.json'))) 'PIN_DIFFERS_REBUILD_JSON_LEFT'
+        [Console]::Out.WriteLine('pin-differs: code=' + $code + ' verbCalls=' + $script:rbVerbCalls.Count)
+      } finally { [IO.File]::Delete($receipt) }
+    }
+    # A receipt whose ownerSid is not the companion's is stale: no pin, the recorded path is used, nothing refused.
+    Test-RbCase 'case3-pin-sid-differs' {
+      $profileDir = New-RbProfile 'pin-sid-differs' 'dirty'
+      $receipt = Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json'
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $receipt))
+      [IO.File]::WriteAllText($receipt, ('{"node":{"ownerSid":"S-1-5-21-9-9-9-9999","ownerProfileDirectory":' + (ConvertTo-Json ($profileDir + '-elsewhere')) + '}}'))
+      try {
+        $context = New-RbContext
+        $failure = Invoke-RbCleanup $context
+        Assert-Test ($null -eq $failure) ('PIN_SID_DIFFERS_FAILED: ' + (Get-RbCode $failure))
+        Assert-Test (($script:rbVerbCalls -join ';') -ceq ($FleetResources.account + '|' + $profileDir)) ('PIN_SID_DIFFERS_VERB: ' + ($script:rbVerbCalls -join ';'))
+      } finally { [IO.File]::Delete($receipt) }
+    }
+    # A receipt that cannot be read is one more refusal in the preflight, not a throw after the writers stopped.
+    Test-RbCase 'case3-pin-unreadable' {
+      $null = New-RbProfile 'pin-unreadable' 'dirty'
+      $receipt = Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json'
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $receipt))
+      [IO.File]::WriteAllText($receipt, '{not json')
+      try {
+        $context = New-RbContext
+        $code = Get-RbCode (Invoke-RbCleanup $context)
+        Assert-Test ($code -ceq 'COMPANION_PROFILE_REBUILD_REFUSED:PROFILE_PIN_UNREADABLE') ('PIN_UNREADABLE_CODE: ' + $code)
+        Assert-Test ($script:rbVerbCalls.Count -eq 0 -and -not ($script:rbCalls -ccontains 'stop-writers')) ('PIN_UNREADABLE_WENT_ON: ' + ($script:rbCalls -join ','))
+      } finally { [IO.File]::Delete($receipt) }
+    }
+    Test-RbCase 'case3-pin-same' {
+      $profileDir = New-RbProfile 'pin-same' 'dirty'
+      $receipt = Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json'
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $receipt))
+      [IO.File]::WriteAllText($receipt, ('{"node":{"ownerSid":' + (ConvertTo-Json $script:rbSid) + ',"ownerProfileDirectory":' + (ConvertTo-Json $profileDir) + '}}'))
+      try {
+        $context = New-RbContext
+        $failure = Invoke-RbCleanup $context
+        Assert-Test ($null -eq $failure) ('PIN_SAME_FAILED: ' + (Get-RbCode $failure))
+        Assert-Test (($script:rbVerbCalls -join ';') -ceq ($FleetResources.account + '|' + $profileDir)) ('PIN_SAME_VERB: ' + ($script:rbVerbCalls -join ';'))
+        [Console]::Out.WriteLine('pin-same: failure=' + (Get-RbCode $failure) + ' verb=' + ($script:rbVerbCalls -join ';'))
+      } finally { [IO.File]::Delete($receipt) }
+    }
+    # 4 (cut between the delete and the create): the step state says pending; the next run finds the carried record,
+    # the verb creates the profile at the recorded path, companion-gh goes back and the check says READY.
+    Test-RbCase 'case4-resume' {
+      $profileDir = New-RbProfile 'c4-profile' 'dirty'
+      $script:rbVerbMode = 'cut'
+      $context = New-RbContext
+      $failure = Invoke-RbCleanup $context
+      Assert-Test ((Get-RbCode $failure).Contains('FIXTURE_CUT_BETWEEN_DELETE_AND_CREATE')) ('CASE4_CUT: ' + (Get-RbCode $failure))
+      Assert-Test (-not [IO.Directory]::Exists($profileDir)) 'CASE4_PROFILE_NOT_DELETED'
+      $state = Get-FleetStepState 'cleanup' $context
+      Assert-Test ($state -ceq 'pending') ('CASE4_STATE: ' + $state + ' ' + $context['cleanupStateCause'])
+      $script:rbCalls.Clear(); $script:rbVerbCalls.Clear()
+      $script:rbVerbMode = 'rebuild'
+      $failure = Invoke-RbCleanup $context
+      Assert-Test ($null -eq $failure) ('CASE4_RESUME_FAILED: ' + (Get-RbCode $failure))
+      Assert-Test (($script:rbVerbCalls -join ';') -ceq ($FleetResources.account + '|' + $profileDir)) ('CASE4_VERB_CALLS: ' + ($script:rbVerbCalls -join ';'))
+      Assert-RbGhRestored $profileDir 'CASE4'
+      Assert-Test ($script:rbCheckCalls.Count -eq 1) ('CASE4_CHECK_CALLS: ' + $script:rbCheckCalls.Count)
+      Assert-Test (-not [IO.Directory]::Exists((Get-RbCarry $context))) 'CASE4_CARRY_LEFT'
+    }
+    # 5 (regression): the original refuses with a sharing violation and the copy loads: no fact, no rebuild.
+    Test-RbCase 'case5-copy-loads' {
+      $profileDir = New-RbProfile 'c5-profile' 'clean'
+      $script:rbOriginalRc = 32
+      $script:rbOriginalPrefix = $profileDir + '\'
+      $context = New-RbContext
+      $failure = Invoke-RbCleanup $context
+      Assert-Test ($null -eq $failure) ('CASE5_CLEANUP_FAILED: ' + (Get-RbCode $failure))
+      Assert-Test ((Get-Key $script:FleetHiveCopyReads[$script:rbSid] 'copyRc') -eq 0) 'CASE5_NOT_READ_THROUGH_COPY'
+      Assert-Test (-not $script:FleetHiveUnloadable.ContainsKey($script:rbSid)) 'CASE5_FACT_RECORDED'
+      Assert-Test ($script:rbVerbCalls.Count -eq 0 -and -not ($script:rbCalls -ccontains 'step-start:companion-profile')) ('CASE5_REBUILT: ' + ($script:rbCalls -join ','))
+    }
+    # 6 (regression): a healthy hive loads on the first try: no fact, no copy read, no rebuild.
+    Test-RbCase 'case6-healthy' {
+      $null = New-RbProfile 'c6-profile' 'clean'
+      $context = New-RbContext
+      $failure = Invoke-RbCleanup $context
+      Assert-Test ($null -eq $failure) ('CASE6_CLEANUP_FAILED: ' + (Get-RbCode $failure))
+      Assert-Test ($null -eq $script:FleetHiveCopyReads[$script:rbSid] -and -not $script:FleetHiveUnloadable.ContainsKey($script:rbSid)) 'CASE6_NOT_A_PLAIN_READ'
+      Assert-Test ($script:rbVerbCalls.Count -eq 0) ('CASE6_REBUILT: ' + $script:rbVerbCalls.Count)
+    }
+    # 7 (qualified record, disk present, hive unloadable): no FLEET_DEDICATED_WSL_STILL_PRESENT; the recorded
+    # directory goes through the cleanup entries (its disk removed, the directory gone).
+    Test-RbCase 'case7-qualified' {
+      $null = New-RbProfile 'c7-profile' 'dirty'
+      $diskDir = Join-Path $Work 'rb-disk'
+      $disk = Join-Path $diskDir 'ext4.vhdx'
+      [void][IO.Directory]::CreateDirectory($diskDir)
+      [IO.File]::WriteAllText($disk, 'fixture-only')
+      $recordFile = Join-Path $FleetResources.ciRoot 'resident\install\companion-wsl.json'
+      [void][IO.Directory]::CreateDirectory((Split-Path -Parent $recordFile))
+      [IO.File]::WriteAllText($recordFile, (ConvertTo-Json -Compress -InputObject @{ contract = 'clued.independent-ci.companion-wsl/1'; stage = 'qualified'
+        companionSid = $script:rbSid; distro = $FleetResources.distribution; target = $disk }))
+      try {
+        $context = New-RbContext
+        $failure = Invoke-RbCleanup $context
+        Assert-Test ($null -eq $failure) ('CASE7_CLEANUP_FAILED: ' + (Get-RbCode $failure))
+        Assert-Test ($script:rbCalls -ccontains ('disk:' + $disk) -and -not [IO.Directory]::Exists($diskDir)) ('CASE7_DIRECTORY_NOT_CLEANED: ' + ($script:rbCalls -join ','))
+      } finally { [IO.File]::Delete($recordFile) }
+    }
+  } finally {
+    if ($script:rbDenied) {
+      $acl = [IO.Directory]::GetAccessControl($script:rbDenied.path)
+      [void]$acl.RemoveAccessRule($script:rbDenied.rule)
+      [IO.Directory]::SetAccessControl($script:rbDenied.path, $acl)
+    }
+    $FleetResources.ciRoot = $kept.ciRoot
+    $FleetResources.journalRoot = $kept.journalRoot
+    $FleetResources.controlRoot = $kept.controlRoot
+    if ($null -ne $kept.evidenceRoot) { $FleetResources['evidenceRoot'] = $kept.evidenceRoot } else { $FleetResources.Remove('evidenceRoot') }
+    $script:FleetHiveUnloadable = @{}
+    $script:FleetHiveCopyReads = @{}
+  }
+  Assert-Test ($script:rbFailures.Count -eq 0) ('COMPANION_REBUILD_CASES: ' + ($script:rbFailures -join ' | '))
+}
+
 # d81efffe: a dedicated companion distribution whose hive was only readable through the protected copy means the
 # original could not be loaded: the cleanup preflight refuses before anything was stopped (the write path would
 # otherwise fail after Stop-FleetWindowsWriters), with the same cause the write path carries.

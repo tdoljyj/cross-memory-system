@@ -245,6 +245,28 @@ function Get-CluedMachineWslClient {
     if (!enabled) return "COMPANION_ACCOUNT_DISABLED";
     return null;
   }
+  // d81efffe: rebuild-profile keeps the companion account and its SID and rebuilds only its profile (the reinstall's cleanup step
+  // when the profile hive no longer loads). The comment prefix remove-account recognises (one constant, not a copy), the same
+  // account checks as AccountRefusal minus "disabled"; null: rebuildable; else the refusal code.
+  public const string PrepareCommentPrefix = "Clued CI resident companion (ADR 0023)";
+  public static string RebuildProfileGuard(string comment, bool administrator, bool isCaller, bool local) {
+    if (comment == null || !comment.StartsWith(PrepareCommentPrefix, StringComparison.Ordinal)) return "ACCOUNT_NOT_MADE_BY_PREPARE";
+    if (administrator) return "COMPANION_ACCOUNT_IS_ADMINISTRATOR";
+    if (isCaller) return "COMPANION_ACCOUNT_IS_THE_CALLER";
+    if (!local) return "COMPANION_ACCOUNT_NOT_LOCAL";
+    return null;
+  }
+  // DeleteProfileW: true when the profile is gone afterwards: 0 = deleted, 2 = ERROR_FILE_NOT_FOUND (already gone); anything else
+  // (5 = access denied) refuses.
+  public static bool RebuildProfileDeleteAccepted(int win32Error) { return win32Error == 0 || win32Error == 2; }
+  // CreateProfile: 0 = created, 0x800700B7 = ERROR_ALREADY_EXISTS; the same acceptance prepare-account's profile step uses.
+  public static bool RebuildProfileCreateAccepted(int hr) { return hr == 0 || (uint)hr == 0x800700B7; }
+  // The rebuilt profile must land on the same path (case-insensitive) as the one deleted before; null when it does, else the code
+  // (a missing path after the rebuild counts as changed).
+  public static string RebuildProfilePathSame(string before, string after) {
+    bool same = before == null ? after == null : after != null && string.Equals(before, after, StringComparison.OrdinalIgnoreCase);
+    return same ? null : "COMPANION_PROFILE_REBUILD_PATH_CHANGED";
+  }
   // The one-shot task that registers the moved distribution for the companion account (wsl --import-in-place, which only registers
   // the existing ext4.vhdx: nothing is copied or unpacked). On demand only: no trigger; the same random password as the companion task.
   // Review r1 m1/m11: its action is ImportScript as -EncodedCommand (no quoting through cmd or the task XML): exit ImportDoneExitCode only when the
@@ -901,6 +923,7 @@ public static class CluedCompanionTaskRegistrar {
       if (args.Length == 2 && args[0] == "root-shell" && string.Equals(args[1], RegistrarCore.FixedRoot, StringComparison.OrdinalIgnoreCase)) return RegisterAccount(RegistrarCore.FixedRoot, null, null, -1, true, null);
       if (args.Length == 2 && args[0] == "terminate-distribution" && RegistrarCore.ValidSid(args[1])) return TerminateDistribution(args[1]);
       if (args.Length == 2 && args[0] == "remove-account" && RegistrarCore.ValidAccountName(args[1])) return RemoveAccount(args[1]);
+      if (args.Length == 3 && args[0] == "rebuild-profile" && RegistrarCore.ValidAccountName(args[1])) return RebuildProfile(args[1], args[2]);
       if (args.Length == 2 && args[0] == "prepare-account" && RegistrarCore.ValidAccountName(args[1])) return PrepareAccount(args[1]);
       if (args.Length == 2 && args[0] == "account-facts" && RegistrarCore.ValidSid(args[1])) return AccountFacts(args[1]);
       if (args.Length == 2 && args[0] == "grant-service-logon" && RegistrarCore.ValidSid(args[1])) return GrantServiceLogon(args[1]);
@@ -1564,7 +1587,7 @@ public static class CluedCompanionTaskRegistrar {
     if (why == "COMPANION_ACCOUNT_IS_ADMINISTRATOR" || why == "COMPANION_ACCOUNT_IS_THE_CALLER" || why == "COMPANION_ACCOUNT_NOT_LOCAL") { Print(why, null); return 2; }
     IntPtr ub; string comment = null;
     if (NetUserGetInfo(null, name, 1, out ub) == 0) { try { comment = Marshal.PtrToStringUni(((USER_INFO_1_OUT)Marshal.PtrToStructure(ub, typeof(USER_INFO_1_OUT))).comment); } finally { NetApiBufferFree(ub); } }
-    if (comment == null || !comment.StartsWith("Clued CI resident companion (ADR 0023)", StringComparison.Ordinal)) { Print("ACCOUNT_NOT_MADE_BY_PREPARE", null); return 2; }
+    if (comment == null || !comment.StartsWith(RegistrarCore.PrepareCommentPrefix, StringComparison.Ordinal)) { Print("ACCOUNT_NOT_MADE_BY_PREPARE", null); return 2; }
     step = "task";
     try {
       object t = Call(Call(Service(), "GetFolder", RegistrarCore.TaskFolder), "GetTask", RegistrarCore.TaskName);
@@ -1589,6 +1612,45 @@ public static class CluedCompanionTaskRegistrar {
     int drc = NetUserDel(null, name);
     if (drc != 0) { Print("ACCOUNT_NOT_REMOVED", drc.ToString()); return 1; }
     Print("ACCOUNT_REMOVED", null); return 0;
+  }
+
+  // rebuild-profile <name> <expected profile path> (d81efffe, the reinstall's cleanup step): keeps the companion account and its SID and rebuilds only its
+  // profile when the hive no longer loads. Same guard values as remove-account (the comment, the account checks), then delete the
+  // profile, create it again and refuse unless it lands on the same path. Nothing is touched when the guard says no.
+  static int RebuildProfile(string name, string expected) {
+    string step = "lookup";
+    try { return RebuildProfileSteps(name, expected, ref step); } catch (Exception e) { throw new RegistrarStepException(step, e); }
+  }
+  static int RebuildProfileSteps(string name, string expected, ref string step) {
+    string sid = SidOf(Environment.MachineName + "\\" + name);
+    if (sid == null) { Print("ACCOUNT_ABSENT", null); return 2; }
+    step = "check";
+    string[] a = SplitAccount(sid);
+    if (a == null || EnabledState(a[1]) < 0) { Print("COMPANION_ACCOUNT_MISSING", null); return 2; }
+    IntPtr ub; string comment = null;
+    if (NetUserGetInfo(null, name, 1, out ub) == 0) { try { comment = Marshal.PtrToStringUni(((USER_INFO_1_OUT)Marshal.PtrToStructure(ub, typeof(USER_INFO_1_OUT))).comment); } finally { NetApiBufferFree(ub); } }
+    string why = RegistrarCore.RebuildProfileGuard(comment, IsAdministrator(a[1]), sid == WindowsIdentity.GetCurrent().User.Value,
+      string.Equals(a[0], Environment.MachineName, StringComparison.OrdinalIgnoreCase));
+    if (why != null) { Print(why, null); return 2; }
+    step = "profile-before";
+    // expected: the caller's pinned profile path (nodeProfile's ownerProfileDirectory). A rerun after a cut between delete and
+    // create finds no profile (before == null) and goes on; a live profile elsewhere is refused before anything is touched.
+    string before = ProfilePath(sid);
+    if (before != null) { string moved = RegistrarCore.RebuildProfilePathSame(expected, before); if (moved != null) { Print(moved, expected + " -> " + before); return 1; } }
+    step = "delete";
+    if (!DeleteProfileW(sid, null, null)) {
+      int e = Marshal.GetLastWin32Error();
+      if (!RegistrarCore.RebuildProfileDeleteAccepted(e)) { Print("PROFILE_NOT_REMOVED", e.ToString()); return 1; }
+    }
+    step = "create";
+    StringBuilder path = new StringBuilder(260);   // CreateProfile: cchProfilePath must not exceed MAX_PATH (260), as in prepare-account's profile step
+    int hr = CreateProfile(sid, name, path, 260);
+    if (!RegistrarCore.RebuildProfileCreateAccepted(hr)) { Print("PROFILE_NOT_CREATED", "0x" + hr.ToString("X8")); return 1; }
+    step = "path";
+    string after = ProfilePath(sid);
+    string changed = RegistrarCore.RebuildProfilePathSame(expected, after);
+    if (changed != null) { Print(changed, expected + " -> " + (after ?? "?")); return 1; }
+    Print("PROFILE_REBUILT", after); return 0;
   }
 
   // account-facts <sid>: read-only facts of the companion account for the switch's preflight and verify.

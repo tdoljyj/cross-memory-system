@@ -3140,16 +3140,15 @@ function Invoke-Stage {
       . (Join-Path $residentTree 'rollout\fleet\package-lifecycle.ps1')
       $context = New-FleetContext $protected.acceptance $ArchiveSha256 $operatorSid $Action
       $context.ownerUac = $true
-      $context.terminateCompanionDistribution = {
-        param($row)
+      # d81efffe: the shared companion build; the seam wiring is Set-FleetCompanionLifecycleSeams (package-lifecycle.ps1).
+      $withCompanionBuild = {
+        param($work)
         . (Join-Path $residentTree 'windows\companion-headless.ps1')
         $source = Join-Path $residentTree $CompanionBuildPrograms.registrar[0]
         $build = New-CompanionBuildFromPackage $stageDir $source $RegistrarSha256 $ArchiveSha256
-        try {
-          $answer = (Invoke-CompanionRegistrar $stageDir @('terminate-distribution', $row.ownerSid) $build.registrar.exe) | ConvertFrom-Json
-          if ($answer.code -cne 'COMPANION_WSL_TERMINATED') { Stop-StageWithCause 'FLEET_WSL_TERMINATE_REFUSED' $answer.code }
-        } finally { Remove-CompanionBuild $build.directory }
+        try { & $work $build } finally { Remove-CompanionBuild $build.directory }
       }
+      Set-FleetCompanionLifecycleSeams $context $withCompanionBuild
       if ($DebugBase) {
         if ($Reset -or $ReinstallOperation -or $LifecycleMode -cne 'Reinstall' -or
             $DebugBase -ine (Join-Path (Split-Path -Parent $PSCommandPath) 'debug-base.json') -or

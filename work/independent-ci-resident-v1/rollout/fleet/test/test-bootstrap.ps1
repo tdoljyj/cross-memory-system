@@ -2800,6 +2800,141 @@ if (-not $CheckPreservedConnection) { exit 7 }
   }
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 
+# d81efffe: package-lifecycle.ps1's companion profile rebuild (Invoke-FleetCompanionProfileRebuild) calls two seams on the
+# lifecycle context; without them its preflight refuses REBUILD_SEAM_MISSING and a node whose companion hive no longer loads
+# never gets past the cleanup. Invoke-Stage wires both next to terminateCompanionDistribution: rebuildCompanionProfile runs the
+# package's registrar rebuild-profile verb and answers its real exit code and its own code; checkCompanionGhOffline runs
+# companion-gh-login.ps1 -Check -Offline for the companion account with the kit's ghExe and answers its exit and status.
+# Stand-ins only: a compiled stand-in registrar and a stand-in login script; nothing on the host is touched.
+Case 'd81efffe: the companion profile rebuild seams on the lifecycle context' {
+  # The three seam helpers live in package-lifecycle.ps1 (bootstrap.ps1 is the node entry asset under the 256 KiB download cap);
+  # Invoke-Stage dot-sources that file, so the context wiring below sees them.
+  $moduleFile = Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1'
+  $moduleTokens = $null; $moduleErrors = $null
+  $moduleAst = [Management.Automation.Language.Parser]::ParseFile($moduleFile, [ref]$moduleTokens, [ref]$moduleErrors)
+  Yes ($moduleErrors.Count -eq 0) 'rebuild-seam:parse:package-lifecycle.ps1'
+  $seams = @{}
+  foreach ($name in @('Invoke-FleetCompanionRebuildVerb', 'Invoke-FleetCompanionGhOfflineCheck', 'Get-KitGhExe', 'Set-FleetCompanionLifecycleSeams')) {
+    $found = @($moduleAst.FindAll({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -ceq $name }, $true))
+    Yes ($found.Count -eq 1) ('rebuild-seam:present-in-package-lifecycle:' + $name)
+    Yes (-not $functions.ContainsKey($name)) ('rebuild-seam:out-of-bootstrap:' + $name)
+    if ($found.Count -eq 1) { $seams[$name] = $found[0].Extent.Text }
+  }
+  # The verb literal the bootstrap sends is the registrar's own Main branch literal.
+  $registrarSource = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\CompanionTaskRegistrar.cs'
+  $verbBootstrap = [regex]::Match([string]$seams['Invoke-FleetCompanionRebuildVerb'], "ConvertTo-FleetCommandLine @\('([a-z-]+)'")
+  $verbRegistrar = [regex]::Match([IO.File]::ReadAllText($registrarSource), 'args\.Length == 3 && args\[0\] == "([a-z-]+)"[^
+]*RebuildProfile\(')
+  Yes ($verbBootstrap.Success -and $verbRegistrar.Success -and $verbBootstrap.Groups[1].Value -ceq $verbRegistrar.Groups[1].Value -and $verbBootstrap.Groups[1].Value -ceq 'rebuild-profile') 'rebuild-seam:verb-literal-matches-registrar-main'
+  # gh's path has one source, the kit's companion configuration: the bootstrap's reader is the host's, character for character.
+  $hostFile = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\first-install-host.ps1'
+  $hostTokens = $null; $hostErrors = $null
+  $hostAst = [Management.Automation.Language.Parser]::ParseFile($hostFile, [ref]$hostTokens, [ref]$hostErrors)
+  $hostKit = @($hostAst.FindAll({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -ceq 'Get-KitGhExe' }, $true))
+  Yes ($hostKit.Count -eq 1 -and $seams.ContainsKey('Get-KitGhExe') -and $hostKit[0].Extent.Text -ceq $seams['Get-KitGhExe']) 'rebuild-seam:same-text:Get-KitGhExe'
+  $stage = $functions['Invoke-Stage']
+  $start = $stage.IndexOf('$context = New-FleetContext')
+  $end = if ($start -ge 0) { $stage.IndexOf('if ($DebugBase) {', $start) } else { -1 }
+  Yes ($start -ge 0 -and $end -gt $start) 'rebuild-seam:context-fragment'
+  if ($start -lt 0 -or $end -le $start) { return }
+  $fragment = [scriptblock]::Create($stage.Substring($start, $end - $start))
+  foreach ($name in @('Invoke-StageChild',
+      'ConvertTo-FleetCommandLine', 'Set-FleetChildEnvironment', 'Add-ResultLine', 'Get-StageChildCode', 'Get-LastJsonLine')) {
+    if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
+  }
+  foreach ($name in @('Invoke-FleetCompanionRebuildVerb', 'Invoke-FleetCompanionGhOfflineCheck', 'Get-KitGhExe', 'Set-FleetCompanionLifecycleSeams')) {
+    if ($seams.ContainsKey($name)) { . ([scriptblock]::Create($seams[$name])) }
+  }
+  $expectedGhExe = $null
+  if ($hostKit.Count -eq 1) {
+    . ([scriptblock]::Create($hostKit[0].Extent.Text))
+    $expectedGhExe = Get-KitGhExe ([IO.File]::ReadAllText($ReinstallKit))
+  }
+  $work = Join-Path ([IO.Path]::GetTempPath()) ('rebuild-seams-' + [Guid]::NewGuid().ToString('N'))
+  $standIn = Join-Path $work 'standin'
+  $residentTree = Join-Path $work 'tree'
+  $stageDir = Join-Path $work 'stage'
+  foreach ($d in @($standIn, (Join-Path $residentTree 'windows'), $stageDir)) { [void][IO.Directory]::CreateDirectory($d) }
+  $savedLeak = $env:CLUED_SEAM_FIXTURE
+  try {
+    # The stand-in registrar: records its arguments and the one variable the caller's environment must not pass on, then
+    # prints the answer file's second line and exits with its first.
+    $registrar = Join-Path $standIn 'CluedCompanionTaskRegistrar.exe'
+    Add-Type -OutputAssembly $registrar -OutputType ConsoleApplication -TypeDefinition @'
+using System; using System.IO;
+public static class RebuildVerbStandIn {
+  public static int Main(string[] args) {
+    string dir = AppDomain.CurrentDomain.BaseDirectory;
+    string[] seen = new string[args.Length + 1];
+    Array.Copy(args, seen, args.Length);
+    seen[args.Length] = "leak=" + (Environment.GetEnvironmentVariable("CLUED_SEAM_FIXTURE") ?? "");
+    File.WriteAllLines(Path.Combine(dir, "args.txt"), seen);
+    string[] answer = File.ReadAllLines(Path.Combine(dir, "answer.txt"));
+    Console.Out.WriteLine(answer[1]);
+    return int.Parse(answer[0]);
+  }
+}
+'@
+    $calls = Join-Path $work 'build-calls.txt'
+    [IO.File]::WriteAllText((Join-Path $residentTree 'windows\companion-headless.ps1'), (@(
+      '$CompanionBuildPrograms = [ordered]@{ registrar = @(''windows\CompanionTaskRegistrar.cs'', ''CluedCompanionTaskRegistrar.exe'') }'
+      'function New-CompanionBuildFromPackage([string]$root, [string]$sourceFile, [string]$sourceSha256, [string]$generation) {'
+      ('  [IO.File]::AppendAllText(''' + $calls + ''', (''build|'' + $root + ''|'' + $sourceFile + ''|'' + $sourceSha256 + ''|'' + $generation + "`n"))')
+      ('  @{ directory = ''' + (Join-Path $work 'build') + '''; registrar = @{ exe = ''' + $registrar + ''' } }')
+      '}'
+      ('function Remove-CompanionBuild([string]$dir) { [IO.File]::AppendAllText(''' + $calls + ''', (''remove|'' + $dir + "`n")) }')
+    ) -join "`n"))
+    [IO.File]::WriteAllText((Join-Path $residentTree 'windows\companion-gh-login.ps1'), (@(
+      'param([switch]$Check, [switch]$Offline, [string]$ProfileDirectory, [string]$AccountSid, [string]$GhExe)'
+      '$dir = Split-Path -Parent $MyInvocation.MyCommand.Path'
+      '[IO.File]::WriteAllLines((Join-Path $dir ''gh-args.txt''), [string[]]@(([string]$Check.IsPresent), ([string]$Offline.IsPresent), $ProfileDirectory, $AccountSid, $GhExe))'
+      '$answer = [IO.File]::ReadAllLines((Join-Path $dir ''gh-answer.txt''))'
+      '[ordered]@{ status = $answer[1]; offline = $Offline.IsPresent } | ConvertTo-Json'
+      'exit ([int]$answer[0])'
+    ) -join "`n"))
+    function New-FleetContext { @{} }
+    $protected = @{ acceptance = 'fixture-acceptance.json'; kit = $ReinstallKit; node = 'fixture-node' }
+    $ArchiveSha256 = 'a' * 64; $RegistrarSha256 = 'c' * 64; $operatorSid = 'S-1-5-21-1-2-3-1001'; $Action = 'Install'
+    $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+    . $fragment
+    Yes ($context['terminateCompanionDistribution'] -is [scriptblock]) 'rebuild-seam:terminate-still-wired'
+    Yes ($context['rebuildCompanionProfile'] -is [scriptblock]) 'rebuild-seam:on-context:rebuildCompanionProfile'
+    Yes ($context['checkCompanionGhOffline'] -is [scriptblock]) 'rebuild-seam:on-context:checkCompanionGhOffline'
+    $profileDirectory = 'C:\Users\clued-companion'
+    $env:CLUED_SEAM_FIXTURE = 'leak'
+    if ($context['rebuildCompanionProfile'] -is [scriptblock]) {
+      # 0 rebuilt, 1 the path changed (or the delete or create failed), 2 a guard refused, and an answer that is no JSON line.
+      foreach ($c in @(@(0, 'PROFILE_REBUILT'), @(1, 'COMPANION_PROFILE_REBUILD_PATH_CHANGED'), @(1, 'PROFILE_NOT_CREATED'), @(2, 'ACCOUNT_NOT_MADE_BY_PREPARE'), @(1, $null))) {
+        $line = if ($c[1]) { '{"contract":"clued.independent-ci.companion-task-registrar/1","code":"' + $c[1] + '"}' } else { 'not json' }
+        [IO.File]::WriteAllLines((Join-Path $standIn 'answer.txt'), [string[]]@([string]$c[0], $line))
+        if ([IO.File]::Exists($calls)) { [IO.File]::Delete($calls) }
+        $answer = & $context.rebuildCompanionProfile 'clued-companion' $profileDirectory
+        $label = 'rebuild-seam:verb:' + $c[0] + ':' + $c[1]
+        Yes ((Get-Key $answer 'exit') -eq $c[0] -and (Get-Key $answer 'exit') -is [int]) ($label + ':exit (got: ' + (Get-Key $answer 'exit') + ')')
+        Yes ([string](Get-Key $answer 'code') -ceq [string]$c[1]) ($label + ':code (got: ' + (Get-Key $answer 'code') + ')')
+        $seen = @([IO.File]::ReadAllLines((Join-Path $standIn 'args.txt')))
+        Yes (($seen -join '|') -ceq ('rebuild-profile|clued-companion|' + $profileDirectory + '|leak=')) ($label + ':arguments-and-cleared-environment (got: ' + ($seen -join '|') + ')')
+        $made = @(if ([IO.File]::Exists($calls)) { [IO.File]::ReadAllLines($calls) })
+        Yes (($made -join '#') -ceq ('build|' + $stageDir + '|' + (Join-Path $residentTree 'windows\CompanionTaskRegistrar.cs') + '|' + $RegistrarSha256 + '|' + $ArchiveSha256 + '#remove|' + (Join-Path $work 'build'))) ($label + ':built-from-the-package-and-removed (got: ' + ($made -join '#') + ')')
+      }
+    }
+    if ($context['checkCompanionGhOffline'] -is [scriptblock]) {
+      foreach ($c in @(@(0, 'COMPANION_GH_LOGIN_READY'), @(1, 'COMPANION_GH_LOGIN_NOT_READY:token,gitconfig'))) {
+        [IO.File]::WriteAllLines((Join-Path $residentTree 'windows\gh-answer.txt'), [string[]]@([string]$c[0], $c[1]))
+        $check = & $context.checkCompanionGhOffline $profileDirectory 'S-1-5-21-1-2-3-2000'
+        $label = 'rebuild-seam:gh-check:' + $c[1]
+        Yes ((Get-Key $check 'exit') -eq $c[0]) ($label + ':exit (got: ' + (Get-Key $check 'exit') + ')')
+        Yes ([string](Get-Key $check 'status') -ceq $c[1]) ($label + ':status (got: ' + (Get-Key $check 'status') + ')')
+        $seen = @([IO.File]::ReadAllLines((Join-Path $residentTree 'windows\gh-args.txt')))
+        Yes (($seen -join '|') -ceq ('True|True|' + $profileDirectory + '|S-1-5-21-1-2-3-2000|' + $expectedGhExe) -and $expectedGhExe) ($label + ':check-offline-for-the-account-with-the-kits-gh (got: ' + ($seen -join '|') + ')')
+      }
+    }
+  } finally {
+    $env:CLUED_SEAM_FIXTURE = $savedLeak
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
 if ($script:failures.Count) {
   (New-Object Web.Script.Serialization.JavaScriptSerializer).Serialize([ordered]@{ status = 'BOOTSTRAP_PURE_TESTS_FAILED'; checks = $script:n; failures = @($script:failures); evidence = $evidence })
   exit 1

@@ -110,6 +110,42 @@ public static class RegistrarPureTests {
     Ok(RegistrarCore.AccountRefusal("NODE-A", "NODE-A", true, true, false) == "COMPANION_ACCOUNT_IS_ADMINISTRATOR", "account-administrator-refused");
     Ok(RegistrarCore.AccountRefusal("NODE-A", "NODE-A", true, false, true) == "COMPANION_ACCOUNT_IS_THE_CALLER", "account-the-owner-refused");
     Ok(RegistrarCore.AccountRefusal("NODE-A", "NODE-A", false, false, false) == "COMPANION_ACCOUNT_DISABLED", "account-disabled-refused");
+
+    // d81efffe: rebuild-profile (the reinstall's cleanup step rebuilds the companion profile when its hive no
+    // longer loads): the guard and the pure decision seams. Found by reflection so a missing member fails this
+    // one assertion instead of the whole compilation; no profile is ever deleted or created by these tests.
+    MethodInfo rebuildGuard = typeof(RegistrarCore).GetMethod("RebuildProfileGuard");
+    Ok(rebuildGuard != null, "rebuild-profile-guard-exists");
+    string prepareComment = "Clued CI resident companion (ADR 0023): runs the companion task only; random password known to nobody";
+    if (rebuildGuard != null) {
+      Ok((string)rebuildGuard.Invoke(null, new object[] { prepareComment, false, false, true }) == null, "rebuild-profile-guard-usable");
+      Ok((string)rebuildGuard.Invoke(null, new object[] { "some other comment", false, false, true }) == "ACCOUNT_NOT_MADE_BY_PREPARE", "rebuild-profile-guard-comment");
+      Ok((string)rebuildGuard.Invoke(null, new object[] { null, false, false, true }) == "ACCOUNT_NOT_MADE_BY_PREPARE", "rebuild-profile-guard-no-comment");
+      Ok((string)rebuildGuard.Invoke(null, new object[] { prepareComment, true, false, true }) == "COMPANION_ACCOUNT_IS_ADMINISTRATOR", "rebuild-profile-guard-administrator");
+      Ok((string)rebuildGuard.Invoke(null, new object[] { prepareComment, false, true, true }) == "COMPANION_ACCOUNT_IS_THE_CALLER", "rebuild-profile-guard-the-caller");
+      Ok((string)rebuildGuard.Invoke(null, new object[] { prepareComment, false, false, false }) == "COMPANION_ACCOUNT_NOT_LOCAL", "rebuild-profile-guard-not-local");
+    }
+    MethodInfo rebuildDelete = typeof(RegistrarCore).GetMethod("RebuildProfileDeleteAccepted");
+    Ok(rebuildDelete != null, "rebuild-profile-delete-seam-exists");
+    if (rebuildDelete != null) {
+      Ok((bool)rebuildDelete.Invoke(null, new object[] { 0 }), "rebuild-profile-delete-removed");
+      Ok((bool)rebuildDelete.Invoke(null, new object[] { 2 }), "rebuild-profile-delete-already-gone");
+      Ok(!(bool)rebuildDelete.Invoke(null, new object[] { 5 }), "rebuild-profile-delete-denied-refused");
+    }
+    MethodInfo rebuildCreate = typeof(RegistrarCore).GetMethod("RebuildProfileCreateAccepted");
+    Ok(rebuildCreate != null, "rebuild-profile-create-seam-exists");
+    if (rebuildCreate != null) {
+      Ok((bool)rebuildCreate.Invoke(null, new object[] { 0 }), "rebuild-profile-create-created");
+      Ok((bool)rebuildCreate.Invoke(null, new object[] { unchecked((int)0x800700B7) }), "rebuild-profile-create-reentrant");
+      Ok(!(bool)rebuildCreate.Invoke(null, new object[] { unchecked((int)0x800706F7) }), "rebuild-profile-create-failed");
+    }
+    MethodInfo rebuildPath = typeof(RegistrarCore).GetMethod("RebuildProfilePathSame");
+    Ok(rebuildPath != null, "rebuild-profile-path-check-exists");
+    if (rebuildPath != null) {
+      Ok((string)rebuildPath.Invoke(null, new object[] { @"C:\Users\clued-companion", @"C:\Users\clued-companion" }) == null, "rebuild-profile-path-same");
+      Ok((string)rebuildPath.Invoke(null, new object[] { @"C:\Users\clued-companion", @"C:\Users\clued-companion-DESKTOP-1" }) == "COMPANION_PROFILE_REBUILD_PATH_CHANGED", "rebuild-profile-path-changed");
+      Ok((string)rebuildPath.Invoke(null, new object[] { @"C:\Users\clued-companion", null }) == "COMPANION_PROFILE_REBUILD_PATH_CHANGED", "rebuild-profile-path-missing");
+    }
     Ok(RegistrarCore.ValidAccountName("clued-companion") && !RegistrarCore.ValidAccountName("Administrator") && !RegistrarCore.ValidAccountName("a b") && !RegistrarCore.ValidAccountName("x"), "account-name-shape");
     Ok(RegistrarCore.ValidVhdx(@"D:\clued-resident\wsl\CluedResident-Linux\ext4.vhdx") && RegistrarCore.ValidVhdx(@"C:\clued-resident\wsl\Ubuntu-24.04\ext4.vhdx"), "vhdx-shape");
     Ok(!RegistrarCore.ValidVhdx(@"D:\x\..\y\ext4.vhdx") && !RegistrarCore.ValidVhdx(@"D:\a b\ext4.vhdx") && !RegistrarCore.ValidVhdx(@"D:\x\other.vhdx") && !RegistrarCore.ValidVhdx("D:\\x\\\"ext4.vhdx") && !RegistrarCore.ValidVhdx(@"\\server\x\ext4.vhdx"), "vhdx-refused");

@@ -918,6 +918,7 @@ function Write-Secrets([string]$controllerSid) {
 # The companion account's WSL registrations, read through the fleet's one entry (package-lifecycle.ps1's
 # Invoke-FleetWslRegistry: the hive already loaded under HKU, else its NTUSER.DAT loaded for this read, and only
 # after the original load failed a protected copy loaded once; one failure record carries every evidence item).
+# A hive whose original and copy both fail with 1009 is the fleet's companionHiveUnloadable fact: 0 rows, 'absent'.
 # A denied or unreadable observation is never taken as none: 'unknown', and the residue code carries the failure.
 function Get-CompanionDistributionState {
   $u = Get-LocalUser -Name $CompanionAccountName -ErrorAction SilentlyContinue
