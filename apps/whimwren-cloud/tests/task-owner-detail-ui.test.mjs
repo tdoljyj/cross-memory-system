@@ -41,6 +41,7 @@ function fixture(compiled = PAGE, initialId = TASK) {
   let cursor = 0, authCallback, root, routeId = initialId, signouts = 0;
   const equal = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
   const React = {
+    Suspense: 'suspense',
     useState(initial) { const i = cursor++; hooks[i] ??= { value: typeof initial === 'function' ? initial() : initial };
       return [hooks[i].value, value => { hooks[i].value = typeof value === 'function' ? value(hooks[i].value) : value; }]; },
     useRef(value) { const i = cursor++; hooks[i] ??= { current: value }; return hooks[i]; },
@@ -69,7 +70,10 @@ function fixture(compiled = PAGE, initialId = TASK) {
     if (name === 'next/navigation') return { useSearchParams: () => ({ get: name => name === 'id' ? routeId : null }) };
     throw Error(name);
   }, Error, Date, Number, String, Array, JSON, Intl });
-  function render() { cursor = 0; root = exports.default({}); while (effects.length) effects.shift()(); return root; }
+  // A page wrapped in <Suspense> is the boundary's only child; /work-claims has no boundary and renders directly.
+  function render() { cursor = 0; root = exports.default({});
+    if (root.type === 'suspense') root = root.props.children.type(root.props.children.props);
+    while (effects.length) effects.shift()(); return root; }
   function nodes(type) { const out = []; (function visit(n) { if (Array.isArray(n)) return n.forEach(visit);
     if (!n || typeof n !== 'object') return; if (n.type === type) out.push(n); visit(n.props?.children); })(root); return out; }
   function text(n = root) { if (Array.isArray(n)) return n.map(text).join(''); if (n == null || typeof n === 'boolean') return '';

@@ -1,6 +1,6 @@
 // Execute the actual /board page with controlled auth and RPC ordering.
 // No browser, database writes or live API calls.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -26,6 +26,7 @@ function fixture(projectId = PROJECT) {
   let cursor = 0, authCallback, root;
   const equal = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
   const React = {
+    Suspense: 'suspense',
     useState(initial) { const i = cursor++; hooks[i] ??= { value: typeof initial === 'function' ? initial() : initial };
       return [hooks[i].value, value => { hooks[i].value = typeof value === 'function' ? value(hooks[i].value) : value; }]; },
     useRef(value) { const i = cursor++; hooks[i] ??= { current: value }; return hooks[i]; },
@@ -151,4 +152,57 @@ test('stale response after account switch is ignored', async () => {
   f.calls[0].resolve(boardValue([column('in_progress', [item(1)])])); await f.settle();
   assert.match(f.text(), /Task 2/);
   assert.doesNotMatch(f.text(), /Task 1/);
+});
+
+// vinext answers 500 when a page reads useSearchParams outside <Suspense>
+// while rendering on the server; the component tests here never render that way.
+function searchParamsBoundary(source) {
+  const file = ts.createSourceFile('page.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const components = new Map();
+  let page;
+  for (const node of file.statements) {
+    const isDefault = node.modifiers?.some(m => m.kind === ts.SyntaxKind.DefaultKeyword);
+    if (ts.isFunctionDeclaration(node)) {
+      if (node.name) components.set(node.name.text, node);
+      if (isDefault) page = node;
+    } else if (ts.isVariableStatement(node)) {
+      for (const item of node.declarationList.declarations) if (item.initializer) components.set(item.name.getText(), item.initializer);
+    } else if (ts.isExportAssignment(node)) page = ts.isIdentifier(node.expression) ? components.get(node.expression.text) : node.expression;
+  }
+  const some = (node, match) => match(node) || !!ts.forEachChild(node, child => some(child, match) || undefined);
+  const hook = node => ts.isCallExpression(node) && node.expression.getText() === 'useSearchParams';
+  // Names of the local components that call the hook, directly or through what they render or call.
+  const readers = new Set();
+  const reaches = node => some(node, child => hook(child) || ts.isIdentifier(child) && readers.has(child.text));
+  for (let size = -1; size !== readers.size;) {
+    size = readers.size;
+    for (const [name, node] of components) if (node !== page && reaches(node)) readers.add(name);
+  }
+  const tag = node => ts.isJsxElement(node) ? node.openingElement.tagName.getText()
+    : ts.isJsxSelfClosingElement(node) ? node.tagName.getText() : null;
+  // A reader is safe only as an element below <Suspense>; anything else runs outside the boundary.
+  const unwrapped = (node, inside) => {
+    if (hook(node)) return true;
+    const name = tag(node);
+    if (name !== null && readers.has(name) && !inside) return true;
+    if (ts.isIdentifier(node) && readers.has(node.text) && !ts.isJsxOpeningElement(node.parent)
+      && !ts.isJsxClosingElement(node.parent) && !ts.isJsxSelfClosingElement(node.parent)) return true;
+    const within = inside || name === 'Suspense';
+    return !!ts.forEachChild(node, child => unwrapped(child, within) || undefined);
+  };
+  return { uses: some(file, hook), safe: !!page && !unwrapped(page, false) };
+}
+
+test('pages reading useSearchParams render it inside Suspense', () => {
+  const app = new URL('../app/', import.meta.url);
+  const pages = readdirSync(app, { recursive: true }).map(name => name.replaceAll('\\', '/'))
+    .filter(name => /(^|\/)page\.tsx$/.test(name));
+  const users = [], unsafe = [];
+  for (const name of pages) {
+    const found = searchParamsBoundary(readFileSync(new URL(name, app), 'utf8'));
+    if (found.uses) users.push(name);
+    if (found.uses && !found.safe) unsafe.push(name);
+  }
+  for (const name of ['board/page.tsx', 'oauth/consent/page.tsx', 'tasks/page.tsx']) assert.ok(users.includes(name), name);
+  assert.deepEqual(unsafe.sort(), []);
 });

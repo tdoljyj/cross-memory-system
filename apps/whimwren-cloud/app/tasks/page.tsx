@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type Session } from "@supabase/supabase-js";
@@ -272,7 +272,7 @@ function reasonText(reason: string, definition?: Definition) {
   return (workflowMessages[code] ?? "尚有一项完成条件未满足，请核对输入版本和文件交付。") + (label ? "：" + label : "");
 }
 
-export default function TaskOwnerDetailPage() {
+function TaskOwnerDetail() {
   const params = useSearchParams();
   const rawId = params.get("id") ?? "";
   const id = uuid(rawId) ? rawId.toLowerCase() : "";
@@ -629,6 +629,14 @@ export default function TaskOwnerDetailPage() {
     </>}
     {visibleError && <p role="alert">{visibleError}</p>}
   </main>;
+}
+
+export default function TaskOwnerDetailPage() {
+  return (
+    <Suspense fallback={<main className="context-page owner-confirm"><header><Link href="/">Whimwren</Link> <Link href="/work-claims">谁在做哪个任务</Link> <Link href="/grants">我的授权</Link></header><h1>任务详情</h1><p role="status">正在读取…</p></main>}>
+      <TaskOwnerDetail />
+    </Suspense>
+  );
 }
 
 // Whitelisted public Owner-list fields only. In particular, do not serialize
