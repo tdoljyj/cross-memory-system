@@ -190,7 +190,7 @@ companion               ──写──▶ resident\mailbox\responses\ 回答 + 
 
    | 动作 | 谁能做 | 怎么做 |
    |---|---|---|
-   | 暂停 | 任何 Owner 会话进程 | 往 `requests\` 写暂停请求；批次之间生效，从不中断正在跑的段 |
+   | 暂停 | 任何 Owner 会话进程 | 往 `requests\` 写暂停请求；批次之间生效，从不中断正在跑的段。已有暂停时不吞：顶替重装窗口，或在 `requests\` 里等现行暂停解除后生效，每种结果都有回执（§34.12） |
    | 暂停接新 | 任何 Owner 会话进程 | `node tools\rearm-tool.mjs request-intake-pause --root <root> --reason …`，写进 `requests\`：只不开新批次，在跑和停靠的批次照常，最长 2 小时自动失效；同一持有者的 `request-intake-resume` 可提前结束（§20） |
    | 恢复 | 只有提权的 Owner | `rearm-resident.ps1 -Request Resume -ExpectedPausedSha256 <审过的>`。脚本用纯 PowerShell 往 `owner\` 写一个带时间和 nonce 的请求，不启动任何其他程序；服务按比较交换执行 |
    | 复位（未知失败后） | 只有提权的 Owner | `rearm-resident.ps1 -Request Rearm -ExpectedHaltSha256 <审过的> -Reason …`，写法同上。服务实测两端静止，对**每一个还没归档的未知失败批次**只改名归档，再按比较交换清除 HALT |
@@ -3072,6 +3072,34 @@ Task `32d10618`（信箱原子写）与 Task `463e8148`（companion 少开 wsl.e
 - 常驻服务不运行升级代理、不写 `upgrade\` 下任何文件；它只读三份文件，只在自己的 intake 状态里加或解 `version-skew` 这一个 holder。
 - 版本信息只用于显示、hold、预检的全局延后和第一个 Linux 段前的兜底闸，从不让任何东西更早开始；未知永远当作“不动”。
 - companion 仍只运行固定 argv；新增的只是一个冻结路径的 root 工具和六种逐字校验的参数形状。
+
+### 34.12 暂停的两类与叠加规则（Task `cce9f983`）
+
+缺陷：已有暂停时，`Ledger.pause` 返回 false，新的暂停请求被归档为 processed，没有回执、没有效果；窗口主人随后按字节解除自己的暂停，被吞的那份随之消失。
+
+**两类**，判定只在 `src/pause-kind.mjs#pauseKind`（角色探测的“升级暂停”也用它）：
+
+- **窗口**：发起方自己确认、自己解除，看到“别人的暂停”自行处置。
+  - 升级器（`'upgrade'`）：reason 合 `resident-upgrade <uuid> <seq>`，且 requestSha256 等于该 reason 规范字节（`upgrader/src/resident-ports.mjs#pauseRequestBytes`）的摘要。
+  - 重装（`'reinstall'`）：reason 合 `fleet-node-reinstall-<1-80 位 [a-z0-9-]>-(hold-after-install|w1-before-linux-switch)`，任何版本，含摘要形式 `h`+32 位十六进制（`rollout/fleet/install.mjs#reasonsOf`）。
+- **闩锁**（`'latch'`）：其余一切，包括 Owner、规则集兜底、第 10 阶段、未知来源、读不懂的 `PAUSED.json`。只有 Owner 经 `owner\` 恢复才解除。
+
+**分流**（`executor.mjs#takePause`，`requests\` 里一份合法暂停请求 R，现行暂停 P）：
+
+| 条件 | 处理 | 回执 |
+|---|---|---|
+| 没有 P | 写入 | `paused` |
+| R 与 P 的 reason 相同 | 已生效，processed | `pause-already-in-force` |
+| R 是窗口 | 不叠加，processed；发起方按“别人的暂停”处置 | `pause-not-applied`（带 P 的摘要与 reason） |
+| R 是闩锁，P 是重装窗口 | 顶替：P 的原字节存到 `halts\superseded-<stamp>-<nonce>.json`，`PAUSED.json` 原子替换为 R，processed | `pause-superseded`（带旧 reason、旧摘要） |
+| R 是闩锁，P 是升级器窗口或闩锁 | 延后：请求留在 `requests\`（keep），每个 tick 再读；P 一解除，同一 tick 在排程之前生效；多份按文件名先后逐个生效、逐个解除 | `pause-deferred`，每份请求每个进程只写一次 |
+| 同上，且已有同 reason 的请求在延后 | 已在排队，processed：每个 reason 最多留一份，兜底每天一次的重写不会攒满一次读取的份数（`inboxMaxFiles`），挡住 `requests\` 里后来的请求 | `pause-already-deferred`（带在排那份的摘要） |
+
+- 重装窗口用顶替：它的主人（启动器、return 步、W1、continue）都比对字节，变了就按既有错误码停手；重装会删掉 `requests\`，延后的请求会跟着丢。
+- 升级器窗口用延后：升级器冻结，verify 靠“自己的暂停”跑角色探测；原地升级不删 `requests\`。升级器照常解除自己的暂停，闩锁随即生效。
+- 顶替（`Ledger.supersede`）：当场读字节比对摘要（不符 `PAUSE_CHANGED_SINCE_REVIEW`），只建不覆盖地写归档副本，新记录在同目录临时名下写入并刷盘，一次 rename 替换。替换的 rename 失败时（Windows 上读取方一时占着 `PAUSED.json`）当场重读：仍是旧记录，请求留在 `requests\`，下一拍重做（不写 `pause-deferred`；归档副本另起名）；已是新记录，按成功处理；既非旧也非新或读不出，才抛出 `PAUSE_PERSISTENCE_UNCONFIRMED`，服务循环按 `RESIDENT_LOOP_EXCEPTION` 停机（HALT），待 Owner 复位。其余步骤失败也照此抛出。崩溃留下的临时文件按 `store.mjs#sweepTemp` 的惯例清。`store.mjs` 在升级器冻结副本的导入闭包里，本修复不改它。中途崩溃时 `PAUSED.json` 要么旧要么新，不会没有暂停；最多多一份归档副本。
+- `PAUSED.json` 格式不变（`{at, source:{reason, requestSha256}}`），所有读取方照旧只看整份摘要、reason、requestSha256。第 10 阶段的安全暂停只在未暂停的 tick 里写，不经本分流。
+- 测试：`test/pause-persistence.test.mjs` 的 S1–S10，S8b、S8c 为替换失败的两种现场（S10：同 reason 的延后请求只留一份；S3：投 Owner 暂停后，efe16194 的 `src/install-hold.mjs#ownInstallHold` 由 own:true 变为 own:false，四道门不会把它当作自己的过时装后暂停删掉）。
 
 ## 35. 归档保留与瘦身、trivy 缓存回收、C: 余量提醒、无心跳不量 Linux（Task `4aedda54`；Task `018da927` 子项 b、c）
 
