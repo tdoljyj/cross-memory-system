@@ -1,9 +1,10 @@
 -- Whimwren rename B8, pg_cron job names. Five scheduled jobs still carry the old brand in their names:
 --   clued-ci-lease-sweep, clued-ci-admission-failover, clued-binding-expiry-sweep, clued-storage-i9-conflict,
 --   clued-credential-backup-purge  ->  the same names with whimwren- in place of clued-.
--- Only the name changes. The job row is updated in place, so its jobid, schedule, command, owner, active flag and run
--- history (cron.job_run_details, keyed by jobid) stay as they are, and no job is scheduled twice: there is never a
--- second copy that could run alongside the first.
+-- Only the name changes: schedule, command, owner and active flag stay the same. The publishing role may only read
+-- cron.job, so the row cannot be updated in place. Each old name is unscheduled and its new name scheduled in this
+-- one transaction, so no job is ever missing or scheduled twice. The jobid changes; earlier run history stays in
+-- cron.job_run_details under the old jobid. A job whose old name is absent is left alone, so the file can run again.
 --
 -- clued-retention-sweep keeps its name here: the production release workflow reads that job by name for its
 -- retention warning, and the workflow is a registered publisher source; it is renamed together with that workflow.
@@ -16,22 +17,28 @@ set local lock_timeout = '5s';
 set local search_path = public, extensions;
 
 do $rename$
-declare
-  pair text[];
-  pairs text[][] := array[
-    array['clued-ci-lease-sweep', 'whimwren-ci-lease-sweep'],
-    array['clued-ci-admission-failover', 'whimwren-ci-admission-failover'],
-    array['clued-binding-expiry-sweep', 'whimwren-binding-expiry-sweep'],
-    array['clued-storage-i9-conflict', 'whimwren-storage-i9-conflict'],
-    array['clued-credential-backup-purge', 'whimwren-credential-backup-purge']];
-  n integer;
 begin
   if to_regclass('cron.job') is null then return; end if;
-  foreach pair slice 1 in array pairs loop
-    execute 'update cron.job set jobname = $2 where jobname = $1' using pair[1], pair[2];
-    get diagnostics n = row_count;
-    if n > 1 then raise exception 'whimwren_b8c_job_ambiguous: %', pair[1]; end if;
-  end loop;
+  if exists (select 1 from cron.job where jobname = 'clued-ci-lease-sweep') then
+    perform cron.unschedule('clued-ci-lease-sweep');
+    perform cron.schedule('whimwren-ci-lease-sweep', '1-59/10 * * * *', 'select whimwren_private.ci_job_lease_sweep_v1()');
+  end if;
+  if exists (select 1 from cron.job where jobname = 'clued-ci-admission-failover') then
+    perform cron.unschedule('clued-ci-admission-failover');
+    perform cron.schedule('whimwren-ci-admission-failover', '2-59/10 * * * *', 'select whimwren_private.ci_admission_failover_tick_v1()');
+  end if;
+  if exists (select 1 from cron.job where jobname = 'clued-binding-expiry-sweep') then
+    perform cron.unschedule('clued-binding-expiry-sweep');
+    perform cron.schedule('whimwren-binding-expiry-sweep', '3-59/10 * * * *', 'select whimwren_private.binding_expiry_sweep_v1()');
+  end if;
+  if exists (select 1 from cron.job where jobname = 'clued-storage-i9-conflict') then
+    perform cron.unschedule('clued-storage-i9-conflict');
+    perform cron.schedule('whimwren-storage-i9-conflict', '4-59/10 * * * *', 'select whimwren_private.storage_conflict_sweep_v1()');
+  end if;
+  if exists (select 1 from cron.job where jobname = 'clued-credential-backup-purge') then
+    perform cron.unschedule('clued-credential-backup-purge');
+    perform cron.schedule('whimwren-credential-backup-purge', '17 3 * * *', 'select whimwren_private.credential_backup_purge_v1()');
+  end if;
 end $rename$;
 
 create or replace function pg_temp.b8c_patch(sig text, from_md5 text, to_md5 text, old_text text, new_text text)
