@@ -42,7 +42,9 @@ function openPacket(log, privateKey, requestSha256) {
   return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString('utf8'));
 }
 
-function deliveryWorkflowRun(runGh, repository, runId, candidateCommit) {
+// The run is main's own (headBranch below) and may start past the candidate when main has moved on (task 976a131c). The run itself
+// refuses a candidate that is not its checkout's ancestor (clued-fleet-accept.mjs), and its reply is held to the candidate (deliveryBound).
+function deliveryWorkflowRun(runGh, repository, runId) {
   if (!/^[1-9][0-9]*$/.test(runId)) throw new Error('FLEET_DELIVERY_WORKFLOW_RUN_UNKNOWN');
   const run = ['run', 'view', runId, '--repo', repository, '--attempt', '1'];
   const read = args => {
@@ -56,7 +58,6 @@ function deliveryWorkflowRun(runGh, repository, runId, candidateCommit) {
       if (state.attempt !== 1 || state.event !== 'workflow_dispatch' || state.headBranch !== 'main') {
         throw new Error('FLEET_DELIVERY_WORKFLOW_RUN_UNKNOWN');
       }
-      if (candidateCommit && state.headSha !== candidateCommit) throw new Error('FLEET_DELIVERY_SUBJECT_CHANGED');
       return state;
     },
     log: () => read(['--log']),
@@ -94,7 +95,7 @@ export function deliveryWorkflowClient({ runGh, sleep }) {
     const run = deliveryWorkflowRun(args => {
       signal.throwIfAborted();
       return runGh(args);
-    }, repository, match[2], operation === 'preflight' ? candidate.commit : undefined);
+    }, repository, match[2]);
     for (;;) {
       const state = run.status();
       if (state.status === 'completed') {

@@ -261,7 +261,7 @@ function fleetProjection(candidate, at, fault) {
     snapshotToken: 'e'.repeat(64), nodes };
 }
 
-async function stagedProjection(operation, candidate, details, time, fault) {
+async function stagedProjection(operation, candidate, details, time, fault, runSha = candidate.commit) {
   const { buildInput, qualifyDelivery } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
   const { deliveryWorkflowClient, deliveryWorkflowPacket } = await import('../fleet/delivery-workflow.mjs');
   assert.equal(operation, 'preflight');
@@ -272,7 +272,7 @@ async function stagedProjection(operation, candidate, details, time, fault) {
   const read = deliveryWorkflowClient({
     runGh: args => {
       if (args[0] === 'workflow') {
-        env = { GITHUB_SHA: candidate.commit, GITHUB_REPOSITORY: candidate.repository };
+        env = { GITHUB_SHA: runSha, GITHUB_REPOSITORY: candidate.repository };
         for (const [i, arg] of args.entries()) {
           if (arg !== '-f' || !args[i + 1].startsWith('fleet_')) continue;
           const [key, value] = args[i + 1].split('=');
@@ -282,10 +282,10 @@ async function stagedProjection(operation, candidate, details, time, fault) {
         return { status: 0, stdout: `https://github.com/${candidate.repository}/actions/runs/81\n` };
       }
       return { status: 0, stdout: args.includes('--log') ? packet + '\n' : JSON.stringify({ status: packet ? 'completed' : 'in_progress',
-        conclusion: packet ? 'success' : null, attempt: 1, event: 'workflow_dispatch', headBranch: 'main', headSha: candidate.commit }) };
+        conclusion: packet ? 'success' : null, attempt: 1, event: 'workflow_dispatch', headBranch: 'main', headSha: runSha }) };
     },
     sleep: async () => {
-      await assert.rejects(buildInput({ ...env, GITHUB_SHA: 'f'.repeat(40) }, deps), /FLEET_DELIVERY_SUBJECT_CHANGED/);
+      await assert.rejects(buildInput(env, { ...deps, isAncestor: () => false }), /FLEET_DELIVERY_SUBJECT_CHANGED/);
       await assert.rejects(buildInput({ ...env, FLEET_REQUEST_SHA256: '0'.repeat(64) }, deps), /FLEET_ACCEPT_REQUEST_SHA256_MISMATCH/);
       const input = await buildInput(env, deps);
       assert.deepEqual(input.delivery.candidate, candidate);
@@ -335,6 +335,16 @@ async function publishWorld(t, overrides = {}) {
   ], { ...deps, ...extra });
   return { w, time, phases, confirms, links, approve, deps, run, advanceMain: () => { mainStatus = 'behind'; } };
 }
+
+test('976a131c：登记环运行落在 main 的新尖端、候选是其祖先时照常判登记', async t => {
+  const { run, phases, time } = await publishWorld(t);
+  const fleetWorkflow = async (operation, candidate, details) => {
+    phases.push(operation);
+    return stagedProjection(operation, candidate, details, time, undefined, 'f'.repeat(40));
+  };
+  assert.equal((await run({ fleetWorkflow }, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.deepEqual(phases, ['preflight']);
+});
 
 test('发布机没有已装节点时，从已封存 Release 复用精确 kit 和 Source 引用', async t => {
   const prior = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });

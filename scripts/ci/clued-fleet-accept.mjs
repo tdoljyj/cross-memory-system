@@ -179,7 +179,9 @@ function stagedInput(env, run, isAncestor) {
   if (bytes.length > STAGED_REQUEST_MAX_BYTES) refuse('FLEET_DELIVERY_INPUT_REFUSED');
   if (hash(bytes) !== run.requestSha256) refuse('FLEET_ACCEPT_REQUEST_SHA256_MISMATCH');
   const request = readRequest(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
-  if (request.version !== run.version || request.repository !== run.repository || request.commit !== env.GITHUB_SHA ||
+  // The run is at main's tip when it starts, which may be past the candidate (task 976a131c): the candidate must be that checkout
+  // or one of its ancestors, as for a published request (buildInput).
+  if (request.version !== run.version || request.repository !== run.repository ||
       !isAncestor(request.commit) || namesDrillReserved(request)) refuse('FLEET_DELIVERY_SUBJECT_CHANGED');
   validateAcceptance(acceptanceOf(request, DRILL_RESERVED));
   return { delivery: { operation: 'preflight', candidate: deliverySubject(request, run.requestSha256), transportKey } };
