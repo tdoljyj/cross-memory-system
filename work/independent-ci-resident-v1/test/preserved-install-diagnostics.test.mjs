@@ -227,3 +227,86 @@ $order = try { Invoke-FleetLifecycle $ctx 'Reinstall' $progress { throw 'FIXTURE
   assert.deepEqual(result, { finish: 'IOException', metadataRetained: true, heartbeat: 'NullArray', pinsStayedUnverified: true,
     extraPrompt: 1, consented: true, stopped: 'FIXTURE_AT_DELIST', reachedDelist: 1, preflight: 0 });
 });
+
+test('非调试轮的子进程失败仍记录异常类型与失败步骤名', { skip }, t => {
+  const root = tempDir(t, 'stage-failure-');
+  const out = name => path.join(root, `${name}.jsonl`);
+  const result = ps(`${PRELUDE}
+${load(BOOTSTRAP, ['Get-Key', 'Get-StageChildCode', 'Add-ResultLine', 'ConvertTo-JsonLine', 'ConvertTo-PlainData', 'Protect-FleetDebugText'])}
+${load(BOOTSTRAP, ['Add-StageChildFailure'])}
+$DebugBase = $null
+function New-Run([string]$name, [string]$stepResult) {
+  [ordered]@{ exit = 1; stderrCode = $null; stderr = $null; stderrType = 'System.UnauthorizedAccessException'
+    last = [ordered]@{ name = $name; result = $stepResult; rejectCode = $null } }
+}
+$codes = @(
+  Add-StageChildFailure (New-Run 'node-key-check' 'failed') 'first-install-host.ps1' ${psLiteral(out('failed'))}
+  Add-StageChildFailure (New-Run ${psLiteral('C:\\x\\node-key-check.ps1:12 char:5')} 'failed') 'first-install-host.ps1' ${psLiteral(out('path'))}
+  Add-StageChildFailure (New-Run 'node key check' 'failed') 'first-install-host.ps1' ${psLiteral(out('space'))}
+  Add-StageChildFailure (New-Run 'node-key-check' 'ok') 'first-install-host.ps1' ${psLiteral(out('ok'))}
+)
+$codes | ConvertTo-Json -Compress
+`);
+  const read = name => JSON.parse(fs.readFileSync(out(name), 'utf8').trim().split(/\r?\n/).at(-1));
+  assert.deepEqual(result, Array(4).fill('STAGE_CHILD_FAILED'));
+  const failure = read('failed');
+  assert.deepEqual({ child: failure.child, exit: failure.exit, code: failure.code, type: failure.type, step: failure.step,
+    stderr: failure.stderr }, { child: 'first-install-host.ps1', exit: 1, code: 'STAGE_CHILD_FAILED',
+    type: 'System.UnauthorizedAccessException', step: 'node-key-check', stderr: null });
+  for (const name of ['path', 'space', 'ok']) assert.ok(!('step' in read(name)), `${name}: ${JSON.stringify(read(name))}`);
+});
+
+test('保留连接预检调用的包内脚本位置被记录为文件名和行号', { skip }, t => {
+  const root = tempDir(t, 'preserved-position-');
+  const child = path.join(root, 'fail.ps1');
+  fs.writeFileSync(child, `
+[Console]::Error.WriteLine('At C:\\x\\export-node-registration.ps1:12 char:5')
+[Console]::Error.WriteLine('    + FullyQualifiedErrorId : System.UnauthorizedAccessException,fixture')
+exit 1
+`);
+  const result = ps(`${PRELUDE}
+${load(BOOTSTRAP, ['Get-Key', 'Get-LastJsonLine', 'Invoke-StageChild', 'Add-ResultLine', 'Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-FleetDebugText'])}
+$run = Invoke-StageChild ${psLiteral(POWERSHELL)} @('-NoProfile', '-NonInteractive', '-File', ${psLiteral(child)}) 0 $null @{}
+[ordered]@{ stderr = $run.stderr; exit = $run.exit; type = $run.stderrType } | ConvertTo-Json -Compress
+`);
+  assert.deepEqual(result, { stderr: 'export-node-registration.ps1:12', exit: 1, type: 'System.UnauthorizedAccessException' });
+});
+
+test('交付通道重装与 stale-reinstall 一样让 P1 续跑保留连接', { skip }, () => {
+  const result = ps(`${PRELUDE}
+${load(BOOTSTRAP, ['Get-Key'])}
+$bootAst = [Management.Automation.Language.Parser]::ParseFile(${psLiteral(BOOTSTRAP)}, [ref]$null, [ref]$null)
+$a = @($bootAst.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$p1Args' -and $n.Right.Extent.Text -clike "@('-File'*" }, $true))
+if ($a.Count -ne 1) { throw ('P1ARGS_NOT_ONE:' + $a.Count) }
+$statements = @($a[0].Parent.Statements)
+$start = $statements.IndexOf($a[0])
+if ($start -lt 0) { throw 'P1ARGS_BLOCK_NOT_FOUND' }
+$end = $statements.Count
+for ($i = $start + 1; $i -lt $statements.Count; $i++) { if ($statements[$i].Extent.Text -like '$journalRoot = *') { $end = $i; break } }
+$fragment = (@(for ($i = $start; $i -lt $end; $i++) { $statements[$i].Extent.Text }) -join [char]10)
+function Get-LaneArgs($delivery, $recoveryRecord, $DebugBase) {
+  $residentTree = 'C:\\t\\tree'; $stageDir = 'C:\\t\\stage'; $PrereqDirectory = 'C:\\t\\pre'
+  $p1 = 'C:\\t\\p1.ps1'
+  $protected = @{ manifest = 'C:\\t\\m.json'; kit = 'C:\\t\\k.json'; node = 'C:\\t\\n.exe' }
+  $PrereqManifestSha256 = ('a' * 64); $KitSha256 = ('b' * 64); $ToolchainNodeSha256 = ('c' * 64)
+  $RegistrarSha256 = ('d' * 64); $ExpectedOperatorSid = 'S-1-5-21-1-2-3-1001'; $out = $null; $context = @{}
+  . ([scriptblock]::Create($fragment))
+  @($p1Args)
+}
+$lanes = [ordered]@{
+  delivery = @(Get-LaneArgs @{ targetFingerprint = @{} } $null $null)
+  stale = @(Get-LaneArgs $null @{ value = @{} } $null)
+  debug = @(Get-LaneArgs $null $null 'fixture')
+  firstInstall = @(Get-LaneArgs $null $null $null)
+}
+[ordered]@{
+  resumes = [ordered]@{ delivery = ($lanes.delivery -ccontains '-ResumePreservedConnection')
+    stale = ($lanes.stale -ccontains '-ResumePreservedConnection')
+    debug = ($lanes.debug -ccontains '-ResumePreservedConnection')
+    firstInstall = ($lanes.firstInstall -ccontains '-ResumePreservedConnection') }
+  debugOnOnly = [ordered]@{ delivery = ($lanes.delivery -ccontains '-DebugDiagnostics'); debug = ($lanes.debug -ccontains '-DebugDiagnostics') }
+} | ConvertTo-Json -Compress
+`);
+  assert.deepEqual(result, { resumes: { delivery: true, stale: true, debug: true, firstInstall: false },
+    debugOnOnly: { delivery: false, debug: true } });
+});
