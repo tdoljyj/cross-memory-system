@@ -34,14 +34,6 @@
       "line": "- run: npm ci --ignore-scripts --cache \"$HOME/.npm\" --prefer-offline"
     },
     {
-      "file": ".github/workflows/clued-required-tests.yml",
-      "line": "run: timeout --signal=TERM --kill-after=15s 8m npm ci --ignore-scripts --cache \"$HOME/.npm\" --prefer-offline --fetch-retries=2 --fetch-timeout=30000"
-    },
-    {
-      "file": ".github/workflows/clued-required-tests.yml",
-      "line": "timeout --signal=TERM --kill-after=15s 8m npm ci --ignore-scripts --cache \"$HOME/.npm\" --prefer-offline --fetch-retries=2 --fetch-timeout=30000"
-    },
-    {
       "file": ".github/workflows/contract-placement.yml",
       "line": "npm install --prefix \"$RUNNER_TEMP/contract-build\" --no-save --package-lock=false --ignore-scripts esbuild@0.28.1"
     },

@@ -1649,6 +1649,22 @@ test('every Linux required job with train-base checks the candidate out with ful
   }
 });
 
+// Task b2ef1d21: npm ci does not retry a download reset mid-transfer (ECONNRESET), so the two jobs that installed with a bare
+// npm ci failed on a network blip. Both install through the one entry, scripts/ci/ci-deps.mjs, as ci-suites does.
+test('clued-cloud-tests and migration-verify install from the lockfile through ci-deps.mjs, not a bare npm ci', () => {
+  const text = readFileSync(path.join(ROOT, '.github/workflows/clued-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
+  for (const id of ['clued-cloud-tests', 'migration-verify']) {
+    const start = text.indexOf('\n  ' + id + ':\n');
+    assert.ok(start >= 0, id + ': job found');
+    const rest = text.slice(start + 1);
+    const job = rest.slice(0, rest.search(/\n  [a-z][a-z-]+:\n/));
+    const step = /\n      - name: Install from lockfile\n((?:(?!      - )[^\n]*\n)*)/.exec(job);
+    assert.ok(step, id + ': Install from lockfile step');
+    assert.match(step[1], /scripts\/ci\/ci-deps\.mjs install/, id + ': installs through ci-deps.mjs');
+    assert.doesNotMatch(step[1], /npm ci/, id + ': no bare npm ci');
+  }
+});
+
 test('glob patterns match across and within segments', () => {
   assert.ok(globToRegExp('work/independent-ci-resident-v1/**').test('work/independent-ci-resident-v1/src/executor.mjs'));
   assert.ok(globToRegExp('apps/clued-cloud/scripts/production-schema-*.mjs').test('apps/clued-cloud/scripts/production-schema-drift.mjs'));
