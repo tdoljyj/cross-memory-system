@@ -36,7 +36,6 @@ test('close and restore are their own actions', () => {
 
 test('no suggestion is guessed when the context or action cannot be told', () => {
   for (const [name, args, scopes] of [
-    ['clued_project_mutate', {}, ['context:write']],
     ['clued_context', { op: 'record_put' }, ['context:write']],
     ['clued_record_list', { project_id: project }, ['context:read']],
     ['clued_record_mutate', { scope: 'project:not-a-uuid' }, ['context:write']],
@@ -68,4 +67,43 @@ test('a project refusal also names the smallest preset role (PermissionSimplific
   assert.deepEqual(role('clued_record_list', { level: 'project', project_id: project }, ['context:read']),
     { role: 'reader', title: '只读', resources: [`permission:project:${project}/reader`] });
   assert.equal(role('clued_record_mutate', { scope: 'global' }, ['context:write']), undefined, 'no role for Global');
+});
+
+const declared = { operation: 'create', user_confirmed: true,
+  recognition: { source: 'v2_explicit_create', reason: 'Please create a project for the sample' } };
+function projectMessage(args, code = 'binding_not_authorized') {
+  const { error } = permissionDenial(code, 'clued_project_mutate', args, ['context:write']);
+  assert.equal(error.code, code);
+  assert.equal(error.category, 'permission');
+  assert.deepEqual(Object.keys(error).sort(), ['category', 'code', 'message'], 'nothing to request is guessed');
+  assert.doesNotMatch(error.message, /reconnect|tick/i);
+  return error.message;
+}
+
+// An undeclared create never gets this far: the database answers it with project_create_requires_owner_request.
+test('a refused create asks the Owner where to allow writing', () => {
+  for (const [args, code] of [
+    [declared, 'binding_not_authorized'],
+    [declared, 'resource_action_not_authorized'],
+    [declared, 'insufficient_scope'],
+    [{ operation: 'create' }, 'insufficient_scope'],
+  ]) {
+    const message = projectMessage(args, code);
+    assert.match(message, /no write permission anywhere/);
+    assert.match(message, /_owner_request/);
+    assert.match(message, /Projects page/);
+    assert.doesNotMatch(message, /user_confirmed|permission:global/);
+  }
+});
+
+test('the other Project operations name who can do them', () => {
+  for (const operation of ['update', 'complete', 'archive', 'restore']) {
+    const message = projectMessage({ ...declared, operation });
+    assert.match(message, /A connection cannot do this; ask the Owner to do it on the Projects page/);
+  }
+  for (const operation of ['delete', 'merge']) {
+    const message = projectMessage({ ...declared, operation });
+    assert.match(message, /no button for it yet/);
+    assert.match(message, /tell the Owner/);
+  }
 });

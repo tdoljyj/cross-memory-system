@@ -99,8 +99,8 @@ test('post-commit projection refresh is coalesced, least-privilege, CAS-safe, an
     const projectId = uuid();
     const projectScope = `project:${projectId}`;
     const project = await writer('whimwren_project_mutate_v2', {
-      operation: 'create', canonical_project_id: projectId, project_schema_version: 2,
-      recognition: { confidence: 1, reason: 'Explicit synthetic Project fixture', source: 'v2_agent_recognition', source_refs: [] },
+      operation: 'create', user_confirmed: true, canonical_project_id: projectId, project_schema_version: 2,
+      recognition: { confidence: 1, reason: 'Explicit synthetic Project fixture', source: 'v2_explicit_create', source_refs: [] },
       idempotency_key: uuid(),
       mutation: { name: 'Projection Pipeline', progress_status: 'active' },
     });

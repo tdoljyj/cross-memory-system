@@ -15,10 +15,10 @@ export const PERMISSION_DENIAL_CODES = ['insufficient_scope', 'binding_not_autho
 
 const CONTEXT = /^(global|profile|project:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// Project lifecycle is checked against system:projects and Development
+// Project listing is checked against system:projects and Development
 // Contexts against their own entries; neither is a connection.permission
 // resource, so these tools never get a suggestion.
-const NO_SUGGESTION_TOOLS = new Set(['clued_project_mutate', 'clued_project_list', 'clued_context']);
+const NO_SUGGESTION_TOOLS = new Set(['clued_project_list', 'clued_context']);
 
 function contextOf(args: Json, toolName: string): string | null {
   // clued_search_context's scope is the search mode (all or context), not a
@@ -58,10 +58,24 @@ function roleFor(context: string, action: string) {
   return role ? { ...role, resources: [`permission:${context}/${role.role}`] } : null;
 }
 
+// Project lifecycle (0b47b996): a connection may only create, and only on the
+// Owner's instruction in the conversation (the database refuses any other create
+// with its own message). Say who can do what instead of suggesting a permission.
+function projectDenialMessage(args: Json) {
+  if (args.operation === 'delete' || args.operation === 'merge') {
+    return 'A connection cannot do this, and the Projects page has no button for it yet; tell the Owner truthfully.';
+  }
+  if (args.operation !== 'create') return 'A connection cannot do this; ask the Owner to do it on the Projects page.';
+  return publicToolText('This connection has no write permission anywhere outside development contexts. Ask the Owner where to allow it to write, then request write there with clued_owner_request and retry after approval; or the Owner creates the Project on the Projects page.');
+}
+
 /** The tool error for a permission refusal; missingScopes are the scopes the call needs that the connection lacks (or all it needs, for a database refusal). */
 export function permissionDenial(code: string, toolName: unknown, rawArgs: unknown, missingScopes: readonly string[] | null) {
   const name = typeof toolName === 'string' ? toolName : '';
   const args = (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {}) as Json;
+  if (name === 'clued_project_mutate') {
+    return { status: 'rejected', error: { code, category: 'permission', message: projectDenialMessage(args) } };
+  }
   const scope = missingScopes?.[0];
   const context = NO_SUGGESTION_TOOLS.has(name) ? null : contextOf(args, name);
   const action = context ? actionOf(scope, name, args) : null;

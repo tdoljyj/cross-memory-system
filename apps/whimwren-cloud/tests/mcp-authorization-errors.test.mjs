@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -264,6 +264,69 @@ test('a missing context or action is a tool error that says what to request (Per
     assert.equal(projects.structuredContent.error.code, 'resource_action_not_authorized');
     assert.equal('suggested_request' in projects.structuredContent.error, false);
   } finally { globalThis.fetch = original; }
+});
+
+test('a refused Project mutation says what the Agent can do next', async () => {
+  const original = globalThis.fetch;
+  const declared = { operation: 'create', user_confirmed: true,
+    recognition: { confidence: 1, reason: 'Please create a project for the sample', source: 'v2_explicit_create' } };
+  const mutate = args => new Request('https://clued.example/mcp', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 23, method: 'tools/call', params: { name: 'whimwren_project_mutate', arguments: args } }),
+  });
+  try {
+    for (const [args, message, expected] of [
+      [declared, 'binding_not_authorized', /no write permission anywhere.*whimwren_owner_request/s],
+      [{ operation: 'archive' }, 'binding_not_authorized', /ask the Owner to do it on the Projects page/],
+      [{ operation: 'merge' }, 'resource_action_not_authorized', /no button for it yet/],
+    ]) {
+      globalThis.fetch = async url => new URL(url).pathname === '/rest/v1/rpc/whimwren_authorization_status_v12'
+        ? Response.json({ active: true })
+        : Response.json({ code: '42501', message }, { status: 401 });
+      const response = await handle(mutate(args), env);
+      assert.equal(response.status, 200);
+      const { result } = await response.json();
+      assert.equal(result.isError, true);
+      const { error } = result.structuredContent;
+      assert.equal(error.code, message);
+      assert.match(error.message, expected);
+      assert.doesNotMatch(error.message, /reconnect|tick/i);
+      assert.equal('suggested_request' in error, false);
+    }
+  } finally { globalThis.fetch = original; }
+});
+
+test('a create the Owner did not ask for reaches the Agent as a tool error that says so', async () => {
+  const original = globalThis.fetch;
+  const refusal = { status: 'rejected', error_code: 'project_create_requires_owner_request',
+    message: 'Only the Owner asking for a Project creates one.' };
+  globalThis.fetch = async () => Response.json(refusal);
+  try {
+    const response = await handle(new Request('https://clued.example/mcp', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 24, method: 'tools/call',
+        params: { name: 'whimwren_project_mutate', arguments: { operation: 'create' } } }),
+    }), env);
+    const { result } = await response.json();
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.error_code, refusal.error_code);
+    assert.equal(result.structuredContent.message, refusal.message);
+  } finally { globalThis.fetch = original; }
+});
+
+test('the published Project mutation tool is the frozen one, with the Owner declaration', async () => {
+  const baseline = JSON.parse(await readFile(new URL('../evals/public-mcp/tools-list.baseline.json', import.meta.url), 'utf8'));
+  const response = await handle(new Request('https://clued.example/mcp', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+  }), env);
+  const published = (await response.json()).result.tools.find(tool => tool.name === 'whimwren_project_mutate');
+  const frozen = baseline.tools.find(tool => tool.name === 'whimwren_project_mutate');
+  assert.equal(published.description, frozen.description);
+  assert.deepEqual(published.inputSchema, frozen.inputSchema);
+  assert.deepEqual(published.inputSchema.properties.user_confirmed, { type: 'boolean' });
+  assert.deepEqual(published.inputSchema.properties.recognition.properties.source.enum, ['v2_explicit_create']);
+  assert.match(published.description, /only when the Owner explicitly asked/);
 });
 
 test('invalid JWT still challenges authentication', async () => {

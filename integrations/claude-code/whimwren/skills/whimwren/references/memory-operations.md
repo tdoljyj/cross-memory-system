@@ -22,7 +22,7 @@ Pick the first scope that fits, and split an item that mixes several:
 
 ## Projects
 
-The deployed v1 API may still expose legacy `certainty_status`; treat it as compatibility metadata, not as product organization semantics, and do not build workflows around "confirming" a Project. Creation follows an actual Project-recognition decision or explicit user creation.
+The deployed v1 API may still expose legacy `certainty_status`; treat it as compatibility metadata, not as product organization semantics, and do not build workflows around "confirming" a Project. Create a Project only on the Owner's explicit instruction, as the contract's §6.4 says; when you only think one is needed, ask first.
 
 ## Standard work projections (Context v2)
 

@@ -84,7 +84,8 @@ test('owner pin: the Pin the write accepts is the Pin the snapshot selects',
     const projectId = uuid();
     const scope = `project:${projectId}`;
     assert.equal((await rpc(hostToken, 'whimwren_project_mutate_v2', {
-      operation: 'create', canonical_project_id: projectId, project_schema_version: 2,
+      operation: 'create', user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic Owner-requested Project fixture', source: 'v2_explicit_create', source_refs: [] }, canonical_project_id: projectId, project_schema_version: 2,
       idempotency_key: uuid(),
       mutation: { name: 'MTPE Owner Pin', progress_status: 'active' },
     })).status, 'committed');
