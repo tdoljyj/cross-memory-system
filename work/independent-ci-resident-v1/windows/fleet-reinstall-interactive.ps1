@@ -220,23 +220,31 @@ function Get-FleetLastInputAt {
 
 function Get-FleetReinstallDelivery([string]$operatorSid, [string]$operationId) {
   # The node and its fleet target are checked against the server by the elevated bootstrap itself, not here against the
-  # Broker's cached projection.
-  $pending = Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384
-  $current = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\current.json')
+  # Broker's cached projection. 7ff9b7b6: every mismatch is named at once (Data['problems']); an expired delivery is stale, not
+  # changed: expiry alone is FLEET_REINSTALL_DELIVERY_EXPIRED (the Broker renews it, the preflight is retried).
+  $p = Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384
+  $c = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\current.json')
   $now = [DateTimeOffset]::UtcNow
-  if ($pending.contract -cne 'clued.independent-ci.fleet-reinstall/1' -or $pending.operatorSid -cne $operatorSid -or
-      $pending.operationId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
-      ($operationId -and $pending.operationId -cne $operationId) -or $pending.requestSha256 -cnotmatch '^[0-9a-f]{64}$' -or
-      $pending.targetFingerprint.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' -or
-      ([DateTimeOffset]$pending.expiresAt) -le $now -or
-      $current.generation -ne $pending.installGeneration -or $current.installReceiptSha256 -cne $pending.installReceiptSha256) {
-    throw 'FLEET_REINSTALL_SUBJECT_CHANGED'
+  $problems = New-Object Collections.Generic.List[string]
+  foreach ($t in @(@('contract', { $p.contract -ceq 'clued.independent-ci.fleet-reinstall/1' }), @('operatorSid', { $p.operatorSid -ceq $operatorSid }),
+      @('operationId', { $p.operationId -cmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and (-not $operationId -or $p.operationId -ceq $operationId) }),
+      @('requestSha256', { $p.requestSha256 -cmatch '^[0-9a-f]{64}$' }),
+      @('version', { $p.targetFingerprint.version -cmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' }),
+      @('installGeneration', { $c.generation -eq $p.installGeneration }), @('installReceiptSha256', { $c.installReceiptSha256 -ceq $p.installReceiptSha256 }),
+      @('paused', { -not [IO.File]::Exists((Join-Path $FleetResidentRoot 'state\PAUSED.json')) -or (Test-FleetOwnInstallHold $FleetResidentRoot) }),
+      @('upgrade', { $u = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\status.json'); -not $u.op -or $u.op.state -cin @('SUCCEEDED',
+        'SUCCEEDED_STILL_PAUSED','REFUSED','GRANT_REJECTED','GRANT_EXPIRED','CANCELLED','STALE','ROLLED_BACK_PAUSED') }),
+      @('expiresAt', { ([DateTimeOffset]$p.expiresAt) -gt $now }))) {
+    if (-not $(try { [bool](& $t[1]) } catch { $false })) { $problems.Add($t[0]) }
   }
-  if ([IO.File]::Exists((Join-Path $FleetResidentRoot 'state\PAUSED.json')) -and -not (Test-FleetOwnInstallHold $FleetResidentRoot)) { throw 'FLEET_REINSTALL_PAUSED' }
-  $upgrade = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\status.json')
-  if ($upgrade.op -and $upgrade.op.state -cnotin @('SUCCEEDED','SUCCEEDED_STILL_PAUSED','REFUSED','GRANT_REJECTED',
-      'GRANT_EXPIRED','CANCELLED','STALE','ROLLED_BACK_PAUSED')) { throw 'FLEET_REINSTALL_UPGRADE_IN_PROGRESS' }
-  $pending
+  if ($problems.Count) {
+    $e = New-Object InvalidOperationException($(if (@($problems | Where-Object { $_ -cnotin @('paused','upgrade','expiresAt') }).Count) {
+        'FLEET_REINSTALL_SUBJECT_CHANGED' } elseif ($problems.Contains('paused')) { 'FLEET_REINSTALL_PAUSED' }
+      elseif ($problems.Contains('upgrade')) { 'FLEET_REINSTALL_UPGRADE_IN_PROGRESS' } else { 'FLEET_REINSTALL_DELIVERY_EXPIRED' }))
+    $e.Data['problems'] = @($problems)
+    throw $e
+  }
+  $p
 }
 
 function Get-FleetReinstallAssetDirectory($delivery) {

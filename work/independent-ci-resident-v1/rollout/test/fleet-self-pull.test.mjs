@@ -1235,6 +1235,28 @@ test('d81efffe：常驻、伴随都不在时，摘牌节点由 Broker 自己发�
   assert.equal(again.operationId, pending.operationId, '复用同一个操作');
   assert.equal(again.requestSha256, target.request_sha256);
 
+  // 7ff9b7b6 T3：同一目标的交付过期了、但没人点过（无认领，或预检因过期退回 RETRY_PREFLIGHT）：
+  // 观测一轮就续期同一个 operationId，不卡在 FLEET_REINSTALL_PENDING 上让入口每分钟重试到天荒地老。
+  for (const claim of [null, 'RETRY_PREFLIGHT']) {
+    await fs.rm(claims, { recursive: true, force: true });
+    await fs.mkdir(claims, { recursive: true });   // 认领目录本身一直在（安装时建好）
+    if (claim) {
+      await fs.writeFile(path.join(claims, `${pending.operationId}.json`), json({ operationId: pending.operationId, phase: claim,
+        code: 'FLEET_REINSTALL_DELIVERY_EXPIRED', pid: 1, at: new Date(now - 120_000).toISOString(),
+        retryAt: new Date(now - 60_000).toISOString() }));
+    }
+    await fs.writeFile(path.join(deliveryRoot, 'pending.json'), json({ ...again, expiresAt: new Date(now - 60_000).toISOString() }));
+    // 生产的观测（SwapBroker 写 renew-ci.json 处）带 nodeId/bindingId/bindingGeneration；同一绑定、同一目标即“交付没关”，应续期而非新发。
+    await fs.writeFile(path.join(node.root, 'broker', 'renew-ci.json'), json({ at: new Date(now).toISOString(), code: null,
+      onDuty: false, nodeId: again.nodeId, bindingId: again.bindingId, bindingGeneration: again.bindingGeneration, fleetTarget }));
+    assert.equal(await runCycle(), 'OK');
+    const renewed = await read(path.join(deliveryRoot, 'pending.json'));
+    assert.equal(renewed.operationId, pending.operationId, `续期不换操作（认领：${claim}）`);
+    assert.ok(Date.parse(renewed.expiresAt) > now, `过期交付须续期（认领：${claim}），现为 ${renewed.expiresAt}；本轮结论 ${JSON.stringify(await selfOutcome())}`);
+    assert.equal((await selfOutcome()).status, 'FLEET_REINSTALL_PUBLISHED', `认领：${claim}`);
+  }
+  await fs.rm(claims, { recursive: true, force: true });
+
   // 2. 已启动（taken）标记 + pending 过期：不重发，这是防 UAC 循环的那条。
   await fs.mkdir(claims, { recursive: true });
   await fs.mkdir(path.dirname(taken), { recursive: true });
@@ -1588,7 +1610,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
   const broker = await brokerFixture(t);
   const { residentSelfPull } = await lanes();
   for (const scenario of ['withdrawn', 'replacement', 'binding', 'busy', 'reserve', 'consent', 'task-disabled', 'launch', 'on-duty',
-    'renew-expired', 'renew-binding', 'spent-without-ack', 'recover', 'sweep', 'own-install-hold', 'other-pause']) {
+    'renew-expired', 'renew-binding', 'spent-without-ack', 'recover', 'sweep', 'own-install-hold', 'other-pause', 'many']) {
     await t.test(scenario, async t => {
       const root = await tempDir(t, 'broker-reinstall');
       const operationId = randomUUID(), requestSha256 = 'a'.repeat(64);
@@ -1710,6 +1732,21 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       await fs.mkdir(path.join(root, 'broker', 'responses'));
       await fs.mkdir(path.join(root, 'broker', 'requests'));
       await fs.mkdir(path.join(root, 'state'), { recursive: true });
+      if (scenario === 'many') {
+        // 7ff9b7b6 T3：绑定代次变了、同伴不在了、交付也过期了：一次报全三项（launch-response 与 stderr），不在第一项就停。
+        await put('fleet-delivery/pending.json', { ...pending, expiresAt: new Date(now - 60_000).toISOString() });
+        await put('broker/renew-ci.json', { ...observe, bindingGeneration: 2,
+          fleetTarget: { ...observe.fleetTarget, has_other_healthy: false } });
+        const { stdout, stderr } = await run('launch');
+        assert.equal(stdout.trim(), 'FLEET_REINSTALL_BINDING_CHANGED');
+        const all = ['FLEET_REINSTALL_BINDING_CHANGED', 'FLEET_REINSTALL_PREVIEW_CHANGED', 'FLEET_REINSTALL_DELIVERY_EXPIRED'];
+        assert.equal(stderr.trim(), `problems:${all.join(',')}`);
+        const response = await read(path.join(root, opDir, 'launch-response.json'));
+        assert.equal(response.code, all[0]);
+        assert.deepEqual(response.problems, all);
+        await assert.rejects(fs.stat(permit), { code: 'ENOENT' });
+        return;
+      }
       if (scenario === 'other-pause') {
         // 别人的暂停：Broker 第一次复核即拒，不发空闲询问，不发许可。
         assert.equal((await run('launch')).stdout.trim(), 'FLEET_WAITING_FOR_IDLE');

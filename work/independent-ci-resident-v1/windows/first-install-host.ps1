@@ -850,11 +850,15 @@ public static class CluedFirstInstallCredUi {
   [DllImport("credui.dll", CharSet = CharSet.Unicode)]
   static extern int CredUIPromptForCredentialsW(ref Info info, string target, IntPtr reserved, int authError, StringBuilder user, int userMax, IntPtr password, int passwordMax, ref bool save, int flags);
   [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  // 048768df: the dialog's owner is the console only when the Owner can see it; a hidden console (the elevated stage) would hold
+  // the dialog out of sight, so it has no owner then and comes up on its own.
+  public static IntPtr Owner() { IntPtr h = GetConsoleWindow(); return h != IntPtr.Zero && IsWindowVisible(h) ? h : IntPtr.Zero; }
   public const int PasswordChars = 257;   // CREDUI_MAX_PASSWORD_LENGTH + 1, as PowerShell's own credential prompt
   // GENERIC_CREDENTIALS 0x40000 | KEEP_USERNAME 0x100000 | ALWAYS_SHOW_UI 0x80 | EXCLUDE_CERTIFICATES 0x8 | DO_NOT_PERSIST 0x2
   public const int Flags = 0x40000 | 0x100000 | 0x80 | 0x8 | 0x2;
   public static int Prompt(string user, string caption, string message, IntPtr password) {
-    Info i = new Info(); i.cbSize = Marshal.SizeOf(typeof(Info)); i.hwndParent = GetConsoleWindow(); i.pszCaptionText = caption; i.pszMessageText = message;
+    Info i = new Info(); i.cbSize = Marshal.SizeOf(typeof(Info)); i.hwndParent = Owner(); i.pszCaptionText = caption; i.pszMessageText = message;
     StringBuilder u = new StringBuilder(user, 514); bool save = false;
     return CredUIPromptForCredentialsW(ref i, "Clued first install", IntPtr.Zero, 0, u, 514, password, PasswordChars, ref save, Flags);
   }

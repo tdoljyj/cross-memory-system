@@ -33,7 +33,7 @@ $functions = @{}
 foreach ($f in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $functions[$f.Name] = $f.Extent.Text }
 # The host stage's elevation functions live in package-lifecycle.ps1 (bootstrap.ps1 has a size limit); they are taken from it by AST too.
 $lifecycleAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1'), [ref]$null, [ref]$null)
-foreach ($f in $lifecycleAst.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { if ($f.Name -cin @('Start-ShellRunAs','Get-BootstrapRerunArguments','Restart-Bootstrap','Get-BootstrapOwnerNow','Wait-BootstrapOwnerBeat','Invoke-HostElevation')) { $functions[$f.Name] = $f.Extent.Text } }
+foreach ($f in $lifecycleAst.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { if ($f.Name -cin @('Start-ShellRunAs','Get-BootstrapRerunArguments','Restart-Bootstrap','Get-BootstrapOwnerNow','Wait-BootstrapOwnerBeat','Invoke-HostElevation','Invoke-Elevated')) { $functions[$f.Name] = $f.Extent.Text } }
 Yes ($functions.ContainsKey('Get-Key')) 'present:Get-Key'
 if ($functions.ContainsKey('Get-Key')) { . ([scriptblock]::Create($functions['Get-Key'])) }
 Case 'first-install:one-UAC' {
@@ -991,7 +991,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     if ($delivery) { $mode = 'Reinstall' }
     if ($ManualReinstall) { $mode = 'Reinstall'; $grant = $protectedContext.grantId }
     function New-FleetContext { @{ archiveSha256 = $archiveSha; acceptanceSha256 = 'b' * 64; grantId = $grant; action='Install'; version='g000028'; machine='FIXTURE' } }
-    function Get-FleetReinstallDelivery { $delivery }
+    function Get-FleetDeliverySubject { $delivery }   # 7ff9b7b6: the bootstrap's own delivery check
     function Test-FleetInteractiveDesktop { $true }
     function Invoke-FleetMaintenance($Phase, $Context) {
       if ($ManualReinstall) { return & $maintenance -Phase $Phase -Context $Context -Now { $probe.at } }
@@ -1517,6 +1517,203 @@ Case 'self-pull: the Owner entry passes the node''s own hold-after-install and r
     [IO.Directory]::Delete($FleetDeliveryRoot, $true)
   }
 }
+# 7ff9b7b6 T1/T2 (PLAN-7ff9b7b6 2.2, 4): an expired pending.json is stale, not tampered. The Owner answers the UAC 37 minutes after
+# the delivery was published (expiresAt +15 minutes): this machine's clock is T0+37, the checks before the spent record run at the
+# fixture clock. The installed entry the stages dot-source is either the entry nodes run now (its Get-FleetReinstallDelivery frozen
+# below, the text before 7ff9b7b6) or this tree's entry: the delivered bootstrap must not depend on which one a node has. Both run on
+# the fixture clock: after each stage dot-sources the installed entry, its one clock read is the fixture's (New-FleetClockFixture); the
+# frozen text names its read NOW_READ below, the entry's own spelling restored when it is written out.
+$FleetFrozenEntryDelivery = @'
+function Get-FleetReinstallDelivery([string]$operatorSid, [string]$operationId) {
+  $pending = Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384
+  $current = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\current.json')
+  $now = NOW_READ
+  if ($pending.contract -cne 'clued.independent-ci.fleet-reinstall/1' -or $pending.operatorSid -cne $operatorSid -or
+      $pending.operationId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
+      ($operationId -and $pending.operationId -cne $operationId) -or $pending.requestSha256 -cnotmatch '^[0-9a-f]{64}$' -or
+      $pending.targetFingerprint.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' -or
+      ([DateTimeOffset]$pending.expiresAt) -le $now -or
+      $current.generation -ne $pending.installGeneration -or $current.installReceiptSha256 -cne $pending.installReceiptSha256) {
+    throw 'FLEET_REINSTALL_SUBJECT_CHANGED'
+  }
+  if ([IO.File]::Exists((Join-Path $FleetResidentRoot 'state\PAUSED.json')) -and -not (Test-FleetOwnInstallHold $FleetResidentRoot)) { throw 'FLEET_REINSTALL_PAUSED' }
+  $upgrade = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\status.json')
+  if ($upgrade.op -and $upgrade.op.state -cnotin @('SUCCEEDED','SUCCEEDED_STILL_PAUSED','REFUSED','GRANT_REJECTED',
+      'GRANT_EXPIRED','CANCELLED','STALE','ROLLED_BACK_PAUSED')) { throw 'FLEET_REINSTALL_UPGRADE_IN_PROGRESS' }
+  $pending
+}
+'@.Replace('NOW_READ', '[DateTimeOffset]::' + 'UtcNow')
+# An installed entry with functions only (the real one also sets the production roots): this tree's, or with the frozen check.
+function New-FleetEntryFixture([string]$path, [string]$delivery) {
+  $entryFile = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1'
+  $entryAst = [Management.Automation.Language.Parser]::ParseFile($entryFile, [ref]$null, [ref]$null)
+  $parts = @(foreach ($s in @($entryAst.EndBlock.Statements)) {
+    if ($s -is [Management.Automation.Language.FunctionDefinitionAst]) {
+      if ($delivery -and $s.Name -ceq 'Get-FleetReinstallDelivery') { $delivery } else { $s.Extent.Text }
+    }
+  })
+  [IO.File]::WriteAllText($path, ($parts -join [Environment]::NewLine))
+}
+Case 'delivery: a UAC answered 37 minutes after publication still installs this delivery; mismatches are named together' {
+  . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
+  . ([scriptblock]::Create($functions['Invoke-Elevated']))
+  . ([scriptblock]::Create(($functions['Stop-Bootstrap'] -creplace '^function Stop-Bootstrap', 'function Stop-BootstrapAsShipped')))
+  if ($functions.ContainsKey('Get-FleetDeliverySubject')) { . ([scriptblock]::Create($functions['Get-FleetDeliverySubject'])) }
+  $t0 = [DateTimeOffset]::Parse('2026-12-11T06:00:00Z')
+  $fixtureNow = $t0.AddMinutes(1)
+  foreach ($name in @('Get-FleetReinstallDelivery', 'Get-FleetDeliverySubject', 'Assert-FleetReinstallLaunchPermit', 'Write-FleetReinstallClaim')) {
+    if (Test-Path -LiteralPath ('Function:' + $name)) { Set-Item -LiteralPath ('Function:' + $name) -Value (New-FleetClockFixture $name) }
+  }
+  $FleetDeliveryRoot = Join-Path $env:TEMP ('clued-expiry-' + [Guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory($FleetDeliveryRoot)
+  $FleetResidentRoot = Join-Path $FleetDeliveryRoot 'resident'
+  $FleetDeliveryEntry = Join-Path $FleetDeliveryRoot 'installed-entry.ps1'
+  $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $operator = $me.User.Value
+  $ReinstallOperation = 'a1000000-0000-4000-8000-000000000037'
+  $ArchiveSha256 = 'b' * 64; $AcceptanceSha256 = 'c' * 64
+  $assets = Join-Path $FleetDeliveryRoot (('a' * 64) + '\' + $ReinstallOperation + '\assets')
+  $fixtureCommandPath = Join-Path $assets 'fleet-node-g000040.bootstrap.ps1'
+  $fixturePermit = Join-Path (Split-Path -Parent $assets) 'launch-permit.json'   # by name: the permit request has its own $assets
+  $saved = @{ Work = (Get-Variable -Name Work -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+    Self = (Get-Variable -Name Self -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+    From = (Get-Variable -Name From -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
+  $script:Work = $FleetDeliveryRoot; $script:Self = $fixtureCommandPath; $script:From = $assets
+  $PowerShellExe = 'fixture-powershell.exe'
+  $fixture = @{ stage = $null; stop = $null; runAs = 0 }
+  $put = { param([string]$file, $record) [IO.File]::WriteAllText($file, ($record | ConvertTo-Json -Depth 8 -Compress)) }
+  # One published delivery: expiresAt, the node's current generation, and whether its bootstrap changed after publication.
+  $publish = { param([DateTimeOffset]$expires, [int]$generation, [bool]$changedBootstrap)
+    foreach ($d in @('claims', 'resident\upgrade')) { [void][IO.Directory]::CreateDirectory((Join-Path $FleetDeliveryRoot $d)) }
+    foreach ($f in @([IO.Directory]::GetFiles((Join-Path $FleetDeliveryRoot 'claims')))) { [IO.File]::Delete($f) }
+    [void][IO.Directory]::CreateDirectory($assets)
+    foreach ($f in @('launch-permit.json', 'launch-response.json')) { [IO.File]::Delete((Join-Path (Split-Path -Parent $assets) $f)) }
+    [IO.File]::WriteAllText($fixtureCommandPath, '# the delivered bootstrap')
+    $fp = @{ repository='fixture/repo'; version='g000040'; grant_id='g'; receipt_id='r'; accepted_at=$t0.ToString('o')
+      request_sha256=('a' * 64); archive_sha256=$ArchiveSha256; acceptance_sha256=$AcceptanceSha256 }
+    & $put (Join-Path $FleetDeliveryRoot 'pending.json') @{ contract='clued.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'
+      bindingGeneration=3; installGeneration=5; installReceiptSha256=('d' * 64); operationId=$ReinstallOperation; operatorSid=$operator
+      targetFingerprint=$fp; requestSha256=$fp.request_sha256; expiresAt=$expires.ToString('o'); onDuty=$false; hasPeer=$true; grantId='g'
+      bootstrapSha256=(Sha256File $fixtureCommandPath) }
+    if ($changedBootstrap) { [IO.File]::WriteAllText($fixtureCommandPath, '# changed after publication') }
+    & $put (Join-Path $FleetResidentRoot 'upgrade\current.json') @{ generation=$generation; installReceiptSha256=('d' * 64) }
+    & $put (Join-Path $FleetResidentRoot 'upgrade\status.json') @{ op=$null }
+    Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384
+  }
+  $write = ${function:Write-FleetOperatorRecord}
+  # The Broker answers the launch request at once with a permit for this delivery.
+  function Write-FleetOperatorRecord([string]$file, $value, [switch]$Create) {
+    & $write $file $value -Create:$Create
+    if ($file.EndsWith('.launch.json')) {
+      $d = $script:ReinstallPreflight
+      & $write $fixturePermit @{ contract='clued.independent-ci.fleet-reinstall-launch/1'
+        operationId=$d.operationId; nonce=$value.nonce; requestSha256=$d.requestSha256; bindingId=$d.bindingId
+        bindingGeneration=$d.bindingGeneration; installReceiptSha256=$d.installReceiptSha256; hasPeer=$d.hasPeer
+        expiresAt=$fixtureNow.AddSeconds(30).ToString('o') }
+    }
+  }
+  function Test-FleetInteractiveDesktop { $true }
+  function Start-Process { throw 'FIXTURE_START_PROCESS_CALLED' }
+  function Read-StageResult { @{ lines=@(); last=@{ status='FLEET_LIFECYCLE_COMPLETE' } } }
+  function Out-Step { }
+  function Out-Result { }
+  # The shipped Stop-Bootstrap writes the claim (as the debug lane does, it throws instead of exit).
+  function Stop-Bootstrap($step, $code, $detail) {
+    $fixture.stop = @{ step=$step; code=$code; detail=$detail }
+    $hadStage = Test-Path -LiteralPath 'variable:script:Stage'
+    $savedStage = $(if ($hadStage) { $script:Stage } else { $null })
+    $script:Stage = 'debug-round'
+    try { $null = Stop-BootstrapAsShipped $step $code $detail } catch { }
+    finally { if ($hadStage) { $script:Stage = $savedStage } else { Remove-Variable -Name Stage -Scope Script } }
+    throw $code
+  }
+  # The protected stage's delivery check (Invoke-Stage, as it ships), and the preflight's (Invoke-Bootstrap).
+  $body = $functions['Invoke-Stage']
+  $from = $body.IndexOf('      . (Get-FleetEntryFunctions $FleetDeliveryEntry)')
+  $onFixtureClock = '. (Get-FleetEntryFunctions $FleetDeliveryEntry); Set-Item -LiteralPath Function:Get-FleetReinstallDelivery -Value (New-FleetClockFixture Get-FleetReinstallDelivery)'
+  $stageCheck = [scriptblock]::Create($body.Substring($from, $body.IndexOf('      $deliveryResult = ', $from) - $from).Replace('$PSCommandPath', '$fixtureCommandPath').Replace(
+    '. (Get-FleetEntryFunctions $FleetDeliveryEntry)', $onFixtureClock) + "`n" + '$delivery')
+  $body = $functions['Invoke-Bootstrap']
+  $from = $body.IndexOf('    . (Get-FleetEntryFunctions $FleetDeliveryEntry)')
+  $preflightCheck = [scriptblock]::Create($body.Substring($from, $body.IndexOf('    $lockFile = ', $from) - $from).Replace(
+    '. (Get-FleetEntryFunctions $FleetDeliveryEntry)', $onFixtureClock) + "`n" + '$delivery')
+  # The Owner answers the UAC 37 minutes after publication: the protected stage starts with its delivery check at T0+37.
+  function Start-ShellRunAs {
+    $fixture.runAs++
+    $fixtureNow = $t0.AddMinutes(37)
+    $fixture.stage = try { (& $stageCheck).operationId } catch { 'threw:' + $_.Exception.Message }
+    $fake = [pscustomobject]@{ ExitCode=0; Id=0 }
+    $fake | Add-Member ScriptMethod WaitForExit { $true }
+    $fake
+  }
+  # The problems a refusal carries: on the exception, or in the detail the stop wrote.
+  function Get-FixtureProblems($record) {
+    $named = @()
+    if ($record -is [Management.Automation.ErrorRecord] -and $record.Exception.Data.Contains('problems')) { $named += @($record.Exception.Data['problems']) }
+    if ($fixture.stop -and $fixture.stop.detail -is [Collections.IDictionary] -and $fixture.stop.detail.Contains('problems')) { $named += @($fixture.stop.detail['problems']) }
+    $named
+  }
+  try {
+    foreach ($entry in @('entry-nodes-run-now', 'entry-of-this-tree')) {
+      New-FleetEntryFixture $FleetDeliveryEntry $(if ($entry -ceq 'entry-nodes-run-now') { $FleetFrozenEntryDelivery } else { '' })
+      # T1: published at T0, permit and spent at T0+1 minute, the UAC answered at T0+37: the protected stage installs this delivery.
+      $fixtureNow = $t0.AddMinutes(1)
+      $script:ReinstallPreflight = & $publish $t0.AddMinutes(15) 5 $false
+      $script:ReinstallClaimed = $false; $script:ReinstallFinished = $false
+      $fixture.stage = $null; $fixture.stop = $null; $fixture.runAs = 0
+      $answer = $null; $err = ''
+      try { $answer = Invoke-Elevated 'install' @() 1 } catch { $err = $_.Exception.Message }
+      Yes ($fixture.runAs -eq 1 -and $fixture.stage -ceq $ReinstallOperation -and $answer -and -not $answer.declined) (
+        "delivery:${entry}: uac-answered-after-37-minutes-installs (stage: $($fixture.stage); error: $err)")
+      # T2, after the spent record: expiry is no check, a changed generation and a changed bootstrap are both named.
+      $null = & $publish $t0.AddMinutes(15) 6 $true
+      $caught = $null
+      try { $null = & $stageCheck } catch { $caught = $_ }
+      $named = @(Get-FixtureProblems $caught)
+      Yes ($null -ne $caught -and $caught.Exception.Message -ceq 'FLEET_REINSTALL_SUBJECT_CHANGED' -and $named -ccontains 'installGeneration' -and
+        $named -ccontains 'bootstrapSha256' -and $named -cnotcontains 'expiresAt') (
+        "delivery:${entry}: after-spent-names-every-subject-change (got: $(if ($caught) { $caught.Exception.Message }) [$($named -join ',')])")
+      # T2, before the spent record (the preflight): expired, another generation and a changed bootstrap together: all three named.
+      $fixtureNow = $t0.AddMinutes(16)
+      $null = & $publish $t0.AddMinutes(15) 6 $true
+      $fixture.stop = $null; $caught = $null
+      try { $null = & $preflightCheck } catch { $caught = $_ }
+      $named = @(Get-FixtureProblems $caught)
+      Yes ($null -ne $caught -and $caught.Exception.Message -ceq 'FLEET_REINSTALL_SUBJECT_CHANGED' -and $named -ccontains 'expiresAt' -and
+        $named -ccontains 'installGeneration' -and $named -ccontains 'bootstrapSha256') (
+        "delivery:${entry}: preflight-names-all-three (got: $(if ($caught) { $caught.Exception.Message }) [$($named -join ',')])")
+      # T2, before the spent record (the recheck before RunAs): expiry alone is DELIVERY_EXPIRED, retried, and no RunAs.
+      $fixtureNow = $t0.AddMinutes(16)
+      $script:ReinstallPreflight = & $publish $t0.AddMinutes(15) 5 $false
+      $script:ReinstallClaimed = $false
+      $fixture.stage = $null; $fixture.stop = $null; $fixture.runAs = 0
+      $err = ''
+      try { $null = Invoke-Elevated 'install' @() 1 } catch { $err = $_.Exception.Message }
+      $state = $null
+      try { $state = Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation + '.json')) 4096 } catch { }
+      Yes ($fixture.runAs -eq 0 -and $err -ceq 'FLEET_REINSTALL_DELIVERY_EXPIRED' -and $null -ne $state -and $state.phase -ceq 'RETRY_PREFLIGHT' -and
+        $state.code -ceq 'FLEET_REINSTALL_DELIVERY_EXPIRED') (
+        "delivery:${entry}: expiry-before-runas-is-retried (got: $err; claim $(if ($state) { $state.phase + '/' + $state.code }); RunAs $($fixture.runAs))")
+    }
+    # T2 (2.2 B), this tree's entry: expiry alone has its own code; expired and another generation are named together.
+    $fixtureNow = $t0.AddMinutes(16)
+    $null = & $publish $t0.AddMinutes(15) 5 $false
+    Throws { Get-FleetReinstallDelivery $operator $ReinstallOperation } 'FLEET_REINSTALL_DELIVERY_EXPIRED' 'delivery:entry-expiry-has-its-own-code'
+    $null = & $publish $t0.AddMinutes(15) 6 $false
+    $caught = $null
+    try { $null = Get-FleetReinstallDelivery $operator $ReinstallOperation } catch { $caught = $_ }
+    $named = @(if ($caught -and $caught.Exception.Data.Contains('problems')) { $caught.Exception.Data['problems'] })
+    Yes ($null -ne $caught -and $caught.Exception.Message -ceq 'FLEET_REINSTALL_SUBJECT_CHANGED' -and $named -ccontains 'expiresAt' -and $named -ccontains 'installGeneration') (
+      "delivery:entry-names-every-mismatch (got: $(if ($caught) { $caught.Exception.Message }) [$($named -join ',')])")
+    $fixtureNow = $t0.AddMinutes(1)
+    $null = & $publish $t0.AddMinutes(15) 5 $false
+    Yes ((Get-FleetReinstallDelivery $operator $ReinstallOperation).operationId -ceq $ReinstallOperation) 'delivery:entry-live-delivery-passes'
+  } finally {
+    $script:Work = $saved.Work; $script:Self = $saved.Self; $script:From = $saved.From
+    $script:ReinstallPreflight = $null; $script:ReinstallClaimed = $false; $script:ReinstallFinished = $false
+    if ([IO.Directory]::Exists($FleetDeliveryRoot)) { [IO.Directory]::Delete($FleetDeliveryRoot, $true) }
+  }
+}
 Case 'self-pull: live one-shot launch gate' {
   $launch = $functions['Invoke-Elevated']
   $gate = $launch.IndexOf('Assert-FleetReinstallLaunchPermit')
@@ -1734,7 +1931,7 @@ Case 'self-pull: only attempts that reached RunAs consume the launch' {
     if ($file -ceq $spent -and $fixture.fault -ceq 'expired') { $fixture.now = $fixture.now.AddSeconds(6) }
   }
   function Test-FleetInteractiveDesktop { $fixture.fault -cne 'locked' }
-  function Get-FleetReinstallDelivery { $fixture.rechecks++; $delivery }
+  function Get-FleetDeliverySubject { $fixture.rechecks++; $delivery }   # 7ff9b7b6: the bootstrap's own delivery check
   function Start-ShellRunAs {
     $fixture.runAs++
     if ($fixture.fault -ceq 'cancelled') { throw [ComponentModel.Win32Exception]::new(1223) }
@@ -2629,6 +2826,153 @@ Case 'uac: a real ShellExecuteEx failure keeps its Win32 code' {
   } finally { [IO.File]::Delete($probe) }
 }
 
+# 7ff9b7b6 T4 (PLAN-7ff9b7b6 3, 4; 048768df): the elevated stage's console is started by Start-ShellRunAs. A visible console that the
+# Owner clicks into a selection (here: the mark command, WM_SYSCOMMAND 0xFFF2, sent to it) blocks every write to it, and the install
+# with it (12-11: frozen 17 minutes after INSTALLING). The stage is started here with the 'open' verb (never a UAC prompt), as a probe
+# that writes one console line per beat the test asks for; the mark command goes to its console window when the Owner could see it,
+# and the beats must go on. Precondition, first: a visible console window does freeze on that command on this host; where it does
+# not, T4 is not counted. No clock and no sleep: the beats are named events, a beat not answered within its wait is a frozen console.
+Case 'window: the elevated stage has no console the Owner can click into a freeze' {
+  if (-not ('CluedT4.Window' -as [type])) {
+    Add-Type -Namespace CluedT4 -Name Window -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);
+[DllImport("user32.dll")] public static extern System.IntPtr SendMessageTimeout(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l, uint flags, uint wait, out System.IntPtr result);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
+'@
+  }
+  . ([scriptblock]::Create($functions['Start-ShellRunAs']))
+  $dir = Join-Path ([IO.Path]::GetTempPath()) ('window-freeze-' + [Guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory($dir)
+  $probe = Join-Path $dir 'probe.ps1'
+  # The probe: its console window and whether it is visible, then one console line (and one byte in a file) for each beat asked;
+  # it ends by itself (exit 0) on the stop event, or when no beat is asked for a minute.
+  [IO.File]::WriteAllText($probe, @'
+param([string]$Out, [string]$Tag)
+Add-Type -Namespace CluedT4 -Name Probe -MemberDefinition @"
+[DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
+"@
+$open = { param([string]$name) [Threading.EventWaitHandle]::OpenExisting($Tag + '-' + $name) }
+$ready = & $open 'ready'; $ask = & $open 'ask'; $done = & $open 'done'; $stop = & $open 'stop'
+$h = [CluedT4.Probe]::GetConsoleWindow()
+[IO.File]::WriteAllText($Out + '.info', ('{0} {1}' -f [long]$h, [CluedT4.Probe]::IsWindowVisible($h)))
+[void]$ready.Set()
+$i = 0
+while ([Threading.WaitHandle]::WaitAny([Threading.WaitHandle[]]@($stop, $ask), 60000) -eq 1) {
+  $i++; [Console]::Out.WriteLine('beat ' + $i); [IO.File]::AppendAllText($Out, '.'); [void]$done.Set()
+}
+exit 0
+'@)
+  $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $probeArguments = { param([string]$out, [string]$tag) @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $probe + '"'), '-Out', ('"' + $out + '"'), '-Tag', $tag) }
+  $watch = { param([string]$name, [scriptblock]$start)
+    $out = Join-Path $dir $name
+    $tag = 'Local\clued-t4-' + [Guid]::NewGuid().ToString('N')
+    $ev = @{}
+    foreach ($k in @('ready', 'ask', 'done')) { $ev[$k] = New-Object Threading.EventWaitHandle($false, [Threading.EventResetMode]::AutoReset, ($tag + '-' + $k)) }
+    $ev.stop = New-Object Threading.EventWaitHandle($false, [Threading.EventResetMode]::ManualReset, ($tag + '-stop'))
+    # One beat: asked, and answered within 3 seconds (a console line blocked by a selection is not).
+    $beat = { [void]$ev.ask.Set(); $ev.done.WaitOne(3000) }
+    $r = @{ started = $false; visible = $null; hwnd = 0L; posted = $false; before = 0; after = 0; advanced = $false; exited = $false }
+    $p = & $start $out $tag
+    try {
+      if ($ev.ready.WaitOne(20000)) {
+        $info = ([IO.File]::ReadAllText($out + '.info')) -split ' '
+        $r.started = $true; $r.hwnd = [long]$info[0]; $r.visible = $info[1] -ceq 'True'
+        if (& $beat) { $r.before = 1 }
+        $h = [IntPtr]$r.hwnd
+        # The Owner's click: only a window the Owner can see. Sent, not posted: the beats after it run with the selection on.
+        if ($h -ne [IntPtr]::Zero -and [CluedT4.Window]::IsWindowVisible($h)) {
+          $answer = [IntPtr]::Zero
+          [void][CluedT4.Window]::SendMessageTimeout($h, 0x0112, [IntPtr]0xFFF2, [IntPtr]::Zero, 2, 5000, [ref]$answer)
+          $r.posted = $true
+        }
+        for ($k = 0; $k -lt 3; $k++) { if (& $beat) { $r.after++ } else { break } }
+        $r.advanced = $r.before -eq 1 -and $r.after -eq 3
+        # Esc ends a selection; the probe then sees the stop event and ends by itself.
+        if ($r.posted) { [void][CluedT4.Window]::PostMessage($h, 0x0100, [IntPtr]0x1B, [IntPtr]::Zero) }
+      }
+    } finally {
+      [void]$ev.stop.Set()
+      $r.exited = $p.WaitForExit(10000)
+      if (-not $r.exited) {
+        # Still frozen: this run's own processes, by id (its console host's children first).
+        $ids = @(@(Get-CimInstance Win32_Process -Filter ("ParentProcessId=" + $p.Id) | ForEach-Object { [int]$_.ProcessId }) + $p.Id)
+        foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+      }
+      foreach ($k in @($ev.Keys)) { $ev[$k].Dispose() }
+    }
+    $r
+  }
+  try {
+    $pre = & $watch 'precondition' { param($out, $tag)
+      $si = New-Object Diagnostics.ProcessStartInfo
+      $si.FileName = Join-Path $env:SystemRoot 'System32\conhost.exe'
+      $si.Arguments = ('"' + $ps + '" ' + ((& $probeArguments $out $tag) -join ' '))
+      $si.UseShellExecute = $true; $si.Verb = 'open'; $si.WindowStyle = [Diagnostics.ProcessWindowStyle]::Minimized
+      [Diagnostics.Process]::Start($si)
+    }
+    $run = & $watch 'elevated-stage' { param($out, $tag) Start-ShellRunAs $ps (& $probeArguments $out $tag) 'open' }
+    $evidenceLine = "precondition: started=$($pre.started) visible=$($pre.visible) posted=$($pre.posted) beats=$($pre.before)+$($pre.after); " +
+      "stage: started=$($run.started) visible=$($run.visible) posted=$($run.posted) beats=$($run.before)+$($run.after) exited=$($run.exited)"
+    [Console]::Out.WriteLine('window:T4 ' + $evidenceLine)
+    Yes ($run.started -and $run.visible -eq $false) ('window:elevated-stage-console-is-not-visible (' + $evidenceLine + ')')
+    if ($pre.started -and $pre.posted -and $pre.before -eq 1 -and -not $pre.advanced) {
+      Yes ($run.started -and $run.advanced) ('window:elevated-stage-keeps-running-after-the-owner-clicks (' + $evidenceLine + ')')
+    } else {
+      [Console]::Out.WriteLine('window:T4-precondition-not-reproduced: a visible console kept running after the mark command, so the click check is not counted on this host')
+    }
+  } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+# 7ff9b7b6 T5 (PLAN-7ff9b7b6 3): the Owner's own window (the non-elevated bootstrap) turns quick edit off as its first step: a child in a
+# console of its own sets quick edit on, loads Disable-FleetConsoleQuickEdit from bootstrap.ps1 by AST, calls it and reads the mode back.
+Case 'window: the non-elevated entry turns quick edit off first' {
+  $bootstrapFile = Join-Path (Split-Path -Parent $here) 'bootstrap.ps1'
+  Yes ([IO.File]::ReadAllText($bootstrapFile) -match '(?s)else \{\s*Disable-FleetConsoleQuickEdit\s*\r?\n\s*\$script:BootstrapBound = \$PSBoundParameters') 'window:quick-edit-off-is-the-entry''s-first-step'
+  $dir = Join-Path ([IO.Path]::GetTempPath()) ('quick-edit-' + [Guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory($dir)
+  $child = Join-Path $dir 'child.ps1'
+  $out = Join-Path $dir 'mode.txt'
+  [IO.File]::WriteAllText($child, @'
+param([string]$Bootstrap, [string]$Out)
+Add-Type -Namespace CluedT5 -Name Console -MemberDefinition @"
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern System.IntPtr CreateFileW(string n, uint a, uint s, System.IntPtr sa, uint d, uint f, System.IntPtr t);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(System.IntPtr h, out uint m);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(System.IntPtr h, uint m);
+[DllImport("kernel32.dll")] public static extern bool CloseHandle(System.IntPtr h);
+"@
+$mode = { $h = [CluedT5.Console]::CreateFileW('CONIN$', [uint32]3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+  try { $m = [uint32]0; [void][CluedT5.Console]::GetConsoleMode($h, [ref]$m); $m } finally { [void][CluedT5.Console]::CloseHandle($h) } }
+$h = [CluedT5.Console]::CreateFileW('CONIN$', [uint32]3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+$m = [uint32]0; [void][CluedT5.Console]::GetConsoleMode($h, [ref]$m); [void][CluedT5.Console]::SetConsoleMode($h, ($m -bor 0xC0)); [void][CluedT5.Console]::CloseHandle($h)
+$set = & $mode
+$f = [Management.Automation.Language.Parser]::ParseFile($Bootstrap, [ref]$null, [ref]$null).FindAll({ param($a)
+  $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq 'Disable-FleetConsoleQuickEdit' }, $true) | Select-Object -First 1
+$called = 'missing'
+if ($f) { . ([scriptblock]::Create($f.Extent.Text)); try { Disable-FleetConsoleQuickEdit; $called = 'called' } catch { $called = 'threw' } }
+[IO.File]::WriteAllText($Out, ('{0} {1} {2}' -f $set, (& $mode), $called))
+exit 0
+'@)
+  try {
+    $si = New-Object Diagnostics.ProcessStartInfo
+    $si.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $si.Arguments = ('-NoProfile -ExecutionPolicy Bypass -File "' + $child + '" -Bootstrap "' + $bootstrapFile + '" -Out "' + $out + '"')
+    $si.UseShellExecute = $true; $si.Verb = 'open'; $si.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $p = [Diagnostics.Process]::Start($si)
+    if (-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    $got = $(if ([IO.File]::Exists($out)) { [IO.File]::ReadAllText($out) -split ' ' } else { @('0', '0', 'no-result') })
+    $set = [uint32]$got[0]; $after = [uint32]$got[1]
+    Yes ($got[2] -ceq 'called' -and ($set -band 0xC0) -eq 0xC0 -and ($after -band 0x40) -eq 0 -and ($after -band 0x80) -ne 0) (
+      'window:quick-edit-cleared-and-extended-flags-set (got: ' + ($got -join ' ') + ')')
+    # No console of its own (this test's host may have none): nothing is done and nothing is thrown.
+    if ($functions.ContainsKey('Disable-FleetConsoleQuickEdit')) {
+      . ([scriptblock]::Create($functions['Disable-FleetConsoleQuickEdit']))
+      $threw = try { Disable-FleetConsoleQuickEdit; $false } catch { $true }
+      Yes (-not $threw) 'window:quick-edit-off-never-throws'
+    } else { Yes $false 'present:Disable-FleetConsoleQuickEdit' }
+  } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # ---- independent review of 29c53c38c (REPORT-api-review-first-install.md)
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('bootstrap-review-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($tmp)
@@ -2774,7 +3118,7 @@ throw $Code
     $ready = [ordered]@{ exit = 0; timedOut = $false; last = [ordered]@{ status = 'FIRST_INSTALL_HOST_READY' } }
     Yes ([string](Get-StageVerdict $ready 'first-install-host.ps1').status -ceq 'FIRST_INSTALL_HOST_READY') 'stage-lines:a-verdict-is-kept'
     Yes ($stageBody -notmatch 'WriteAllLines' -and $stageBody -match 'Add-ResultLine') 'stage-lines:the-stage-appends-never-writes-once'
-    $elevated = $text.Substring($text.IndexOf('function Invoke-Elevated')); $elevated = $elevated.Substring(0, $elevated.IndexOf("`nfunction "))
+    $elevated = $functions['Invoke-Elevated']   # 7ff9b7b6: in package-lifecycle.ps1 (bootstrap's size limit)
     Yes ($elevated -match 'Stop-Bootstrap \$step ''STAGE_GAVE_NO_VERDICT''' -and $elevated -match 'Read-StageResult \$result') 'stage-lines:the-entry-names-a-stage-without-a-verdict'
   }
   Case 'h1:the-stages-never-merge-stderr-into-the-verdict' {
