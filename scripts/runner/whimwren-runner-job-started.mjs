@@ -77,8 +77,12 @@
 //
 // Configuration (runner machine environment, e.g. the runner's .env file):
 //   CLUED_RUNNER_HOOK_REPOSITORY   owner/name this runner serves (required)
-//   CLUED_RUNNER_HOOK_APP_ID       id of the hook's own read-only GitHub App
-//   CLUED_RUNNER_HOOK_APP_KEY_FILE file holding that App's private key (PEM)
+//   WHIMWREN_RUNNER_HOOK_APP_ID       id of the hook's own read-only GitHub App
+//   WHIMWREN_RUNNER_HOOK_APP_KEY_FILE file holding that App's private key (PEM)
+//     (Whimwren rename B4: each of these two is read under its new name first;
+//     when that is unset or blank, the old CLUED_RUNNER_HOOK_APP_ID /
+//     CLUED_RUNNER_HOOK_APP_KEY_FILE is still read, until every runner
+//     machine has been switched to the new names.)
 //   CLUED_RUNNER_HOOK_TOKEN_FILE   older alternative to the App: a file holding
 //                                  a read-only GitHub token (actions, contents
 //                                  and pull requests: read); used only when no App is set
@@ -463,15 +467,22 @@ export function appJwt(appId, privateKeyPem, nowSeconds) {
   return `${header}.${payload}.${base64url(signer.sign(privateKeyPem))}`;
 }
 
+// Whimwren rename B4: the new name wins when it is set and not blank; the old
+// CLUED_ name is still read so runners that set only the old names keep working.
+export function hookSetting(env, newName, oldName) {
+  const value = (env[newName] ?? "").trim();
+  return value || (env[oldName] ?? "").trim();
+}
+
 async function readToken({ env, fetchImpl, readFile, now, repository, checksRead = false, modeRead = false }) {
-  const appId = (env.CLUED_RUNNER_HOOK_APP_ID ?? "").trim();
-  const keyFile = (env.CLUED_RUNNER_HOOK_APP_KEY_FILE ?? "").trim();
+  const appId = hookSetting(env, "WHIMWREN_RUNNER_HOOK_APP_ID", "CLUED_RUNNER_HOOK_APP_ID");
+  const keyFile = hookSetting(env, "WHIMWREN_RUNNER_HOOK_APP_KEY_FILE", "CLUED_RUNNER_HOOK_APP_KEY_FILE");
   if (appId || keyFile) {
-    if (!/^[0-9]{1,20}$/.test(appId)) throw new Error("CLUED_RUNNER_HOOK_APP_ID is not set to an App id on this runner.");
+    if (!/^[0-9]{1,20}$/.test(appId)) throw new Error("WHIMWREN_RUNNER_HOOK_APP_ID (or the old CLUED_RUNNER_HOOK_APP_ID) is not set to an App id on this runner.");
     if ([ADMISSION_APP_ID, INDEPENDENT_ADMISSION_APP_ID].includes(Number(appId))) {
       throw new Error(`App ${appId} is the clued-admission App; its key must not be on a runner. Configure the hook's read-only App.`);
     }
-    if (!keyFile) throw new Error("CLUED_RUNNER_HOOK_APP_KEY_FILE is not set on this runner.");
+    if (!keyFile) throw new Error("WHIMWREN_RUNNER_HOOK_APP_KEY_FILE (or the old CLUED_RUNNER_HOOK_APP_KEY_FILE) is not set on this runner.");
     const key = String(readFile(keyFile, "utf8")).trim();
     if (!key) throw new Error(`${keyFile} is empty.`);
     const jwt = appJwt(appId, key, Math.floor(now() / 1000));
@@ -485,7 +496,7 @@ async function readToken({ env, fetchImpl, readFile, now, repository, checksRead
   }
   const tokenFile = (env.CLUED_RUNNER_HOOK_TOKEN_FILE ?? "").trim();
   if (!tokenFile) {
-    throw new Error("CLUED_RUNNER_HOOK_APP_ID and CLUED_RUNNER_HOOK_APP_KEY_FILE (or the older CLUED_RUNNER_HOOK_TOKEN_FILE) are not set on this runner.");
+    throw new Error("WHIMWREN_RUNNER_HOOK_APP_ID and WHIMWREN_RUNNER_HOOK_APP_KEY_FILE (or the old CLUED_RUNNER_HOOK_APP_ID and CLUED_RUNNER_HOOK_APP_KEY_FILE, or the older CLUED_RUNNER_HOOK_TOKEN_FILE) are not set on this runner.");
   }
   const token = String(readFile(tokenFile, "utf8")).trim();
   if (!token) throw new Error(`${tokenFile} is empty.`);

@@ -665,18 +665,6 @@
       "reason": "从没在必需检查里跑过，红绿未知；C4：活的进套件，死的删"
     },
     {
-      "path": "work/actions-hosted-migration/independent-ci-v1/src/control-install-delta-v2/batch/test-pure.ps1",
-      "kind": "unsorted",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "PowerShell 测试脚本，11-24 起进全集；选择脚本的套件命令还不收 .ps1，必需检查没有直接跑它；C4：逐个定，进套件（选择脚本先要能收 .ps1）或删"
-    },
-    {
-      "path": "work/actions-hosted-migration/independent-ci-v1/src/control-install-delta-v2/test-offline.ps1",
-      "kind": "unsorted",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "PowerShell 测试脚本，11-24 起进全集；选择脚本的套件命令还不收 .ps1，必需检查没有直接跑它；C4：逐个定，进套件（选择脚本先要能收 .ps1）或删"
-    },
-    {
       "path": "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/windows/test-archive-windows-spool.ps1",
       "kind": "unsorted",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",

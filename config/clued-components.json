@@ -73,7 +73,7 @@
     {
       "id": "hook.runner-loader",
       "kind": "hook",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "description": "The one file installed on runners (under the hook's name): reads the hook from the protected default branch, checks its blob id, runs it in memory; fail closed.",
       "root": "scripts/runner",
       "files": [
