@@ -16,6 +16,19 @@ test('the repository list parses, in the format with marker_paths and the one be
   assert.deepEqual(parseMechanicalPolicy(JSON.stringify({ ...policy, marker_paths: ['scripts/a.mjs'] })).marker_paths, ['scripts/a.mjs']);
 });
 
+// Native (work_claim_mechanical_proof_error_v1) compares the published list literally and knows no directory alias, while
+// this module also accepts the renamed application directory. A path only this side accepts makes the whole proof invalid.
+test('every application entry of the repository list names both the old and the renamed directory', () => {
+  const repo = readMechanicalPolicy(path.resolve(import.meta.dirname, '../..'));
+  const twin = p => p.startsWith('apps/clued-cloud/') ? p.replace('apps/clued-cloud/', 'apps/whimwren-cloud/')
+    : p.startsWith('apps/whimwren-cloud/') ? p.replace('apps/whimwren-cloud/', 'apps/clued-cloud/') : null;
+  for (const key of ['mechanical_paths', 'marker_paths']) {
+    const entries = repo[key].filter(p => twin(p) !== null);
+    assert.ok(entries.length > 0, key);
+    assert.deepEqual(entries.filter(p => !repo[key].includes(twin(p))), [], key);
+  }
+});
+
 test('unreviewed policy scope, malformed paths or overlapping sections fail closed', () => {
   for (const value of [ { ...policy, context_keys: ['global'] }, { ...policy, mechanical_paths: ['**'] },
     { ...policy, mechanical_paths: ['../source.ts'] }, { ...policy, allow_all: true },
