@@ -134,10 +134,10 @@ test('work claims: a claim or a move counts only once the key is confirmed',
       for (const field of ['confirmed', 'confirm_by', 'pending_move']) assert.equal(field in first.claim, false, field);
       about(first.claim.expires_at, await dbNow(), 120 * MIN, 'full lease at once');
       const replay = committed(await claim('a', first.input));
-      assert.match(replay.lease_key, KEY, 'the old replay still rotates the key');
-      const again = committed(await ack('a', first.claim.claim_id, replay.lease_key));
+      assert.deepEqual([replay.key_status, 'lease_key' in replay], ['not_repeated', false], 'a replay never repeats the key');
+      const again = committed(await ack('a', first.claim.claim_id, first.key));
       assert.equal('first_confirm' in again, false);
-      const moved = committed(await renew('b', first.claim, { lease_key: replay.lease_key }));
+      const moved = committed(await renew('b', first.claim, { lease_key: first.key }));
       assert.deepEqual([moved.claim.holder_binding_id, KEY.test(moved.lease_key)], [ids.b, true]);
       committed(await release('b', moved.claim, { lease_key: moved.lease_key }));
     });

@@ -437,7 +437,7 @@ function claimRow(claim: Json, now: number, onHandover: (() => void) | null, wor
         {codex && <>{" · "}<code>codex resume {ref}</code></>}</dd>
       <dt>在做什么</dt><dd>{text(claim.holder_label) ? <>{text(claim.holder_label)} <span className="context-muted">（Agent 自报）</span></> : <span className="context-muted">（Agent 没有填标签）</span>}</dd>
       <dt>任务</dt><dd>{text(claim.task_title) || "（无标题）"} {task ? <Link href={task}><code>{text(claim.task_id)}</code></Link> : <code>{text(claim.task_id)}</code>} · {text(claim.context_key)}</dd>
-      <dt>认领</dt><dd><code>{text(claim.claim_id)}</code> · fence {String(claim.fence)}{claim.lease_key_required === true && " · 已交接过，续租必须带钥匙"}{claim.key_unconfirmed === true && " · 钥匙未确认：新会话还没回执 ack，可能没收到钥匙"}</dd>
+      <dt>认领</dt><dd><code>{text(claim.claim_id)}</code> · fence {String(claim.fence)}{claim.lease_key_required === true && " · 已交接过，续租必须带钥匙"}</dd>
       <dt>状态</dt><dd>{claim.execution_handover_pending === true ? "交接处理中" : STATES[state] ?? state}{state === "RELEASED" && text(claim.released_outcome) && "（" + (OUTCOMES[text(claim.released_outcome)] ?? text(claim.released_outcome)) + "）"}
         {live && waiting(claim) && " · " + waiting(claim)}{!live && text(claim.ended_at) && " · 结束于 " + beijing(claim.ended_at)}</dd>
       {!live && <>

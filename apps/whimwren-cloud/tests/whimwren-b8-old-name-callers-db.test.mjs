@@ -145,9 +145,14 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
       from pg_proc where pronamespace in ('public'::regnamespace, 'whimwren_private'::regnamespace)`)).h;
     const switched = await bodies();
     assert.deepEqual(await state(), { gateway: false, names: false });
+    // A later migration patches a body the switch saved (work_claim_receiver_collect_v1): it goes back first and
+    // comes again last, as rollbacks run in reverse order.
+    const later = '20270102150000_work_claim_drop_resend_key_v1';
+    await admin.query(await read(`rollback/${later}.rollback.sql`));
     await admin.query(await read('rollback/20270101170000_whimwren_one_switch_v1.rollback.sql'));
     assert.deepEqual(await state(), { gateway: true, names: true });
     await admin.query(`begin;\n${migration}\ncommit;`);
+    await admin.query(`begin;\n${await read(`migrations/${later}.sql`)}\ncommit;`);
     assert.deepEqual(await state(), { gateway: false, names: false });
     assert.equal(await bodies(), switched, 'every function body is the switched one again');
   });

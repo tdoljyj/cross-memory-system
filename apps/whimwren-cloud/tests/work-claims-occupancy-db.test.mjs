@@ -653,3 +653,47 @@ test('(g) 开关关：认领、接手、关单、记录写入的返回和报错�
   committed(await create(who, id, { board_pause: 'x', board_level: 'high' }));
   committed(await mutate(who, await closing(id, await task(id, '无说明'), { mutation: {} })));
 });
+
+test('交接：认领结束或租约缩短后，占住不再挂到原来的远期时刻', async () => {
+  const who = await agent();
+  const id = await project();
+  const pin = claimId => admin.query(`update whimwren_private.work_claims_v1
+    set expires_at=clock_timestamp()+interval '23 hours' where claim_id=$1`, [claimId]);
+  // Released while pinned far out.
+  const one = await task(id, '交接甲');
+  const held = await hold(who, id, one);
+  const first = committed(await claimAs(who, id, one));
+  await pin(first.claim.claim_id);
+  about(await secondsLeft(held), 23 * 3600);
+  committed(await releaseClaim(who, id, first.claim));
+  about(await secondsLeft(held), 7200);
+  // Shortened while still live, as the end of a pull request does.
+  const two = await task(id, '交接乙');
+  const kept = await hold(who, id, two);
+  const second = committed(await claimAs(who, id, two));
+  await pin(second.claim.claim_id);
+  await admin.query(`update whimwren_private.work_claims_v1 set expires_at=clock_timestamp()+interval '3 hours'
+    where claim_id=$1`, [second.claim.claim_id]);
+  about(await secondsLeft(kept), 3 * 3600);
+  // Moved to another session and shortened in one statement, as a reconnect does.
+  const three = await task(id, '交接丙');
+  await hold(who, id, three);
+  const third = committed(await claimAs(who, id, three));
+  await pin(third.claim.claim_id);
+  await admin.query(`update whimwren_private.work_claims_v1
+    set holder_session_ref='moved-session',expires_at=clock_timestamp()+interval '1 hour' where claim_id=$1`,
+  [third.claim.claim_id]);
+  const moved = await open(three);
+  assert.deepEqual(moved.map(row => row.session_ref), ['moved-session']);
+  about(await secondsLeft(moved[0].id), 7200);
+});
+
+test('交接：看板页没有认领时写出谁占着', async () => {
+  const who = await agent();
+  const id = await project();
+  const one = await task(id, '只占住');
+  await hold(who, id, one, { holder_label: '占着的会话' });
+  const board = await native('whimwren_project_board_v1', { project_id: id });
+  const owners = JSON.stringify(board).match(/"owner":\{"label":"[^"]*"/g) ?? [];
+  assert.deepEqual(owners, ['"owner":{"label":"占着的会话（占着，还没认领）"'], JSON.stringify(board));
+});

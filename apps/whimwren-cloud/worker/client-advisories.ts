@@ -280,7 +280,7 @@ export interface ComputeInput {
   bindingScopes: readonly string[];
   latestVersions: Readonly<Record<string, string>>;
   // When the current skill.whimwren version was first served by this
-  // deployment; the 48h channel grace (§3) runs from there. Null = unknown,
+  // deployment; the 2h channel grace (§3) runs from there. Null = unknown,
   // no grace applied.
   skillReleasedAt: string | null;
   manifestHash: string | null;
@@ -313,7 +313,7 @@ export function computeCandidates(input: ComputeInput): AdvisoryCandidate[] {
       if (compareSemver(entry.version, latest) >= 0) continue; // current or ahead: no advisory
       if (entry.id === "whimwren" && input.skillReleasedAt) {
         const released = Date.parse(input.skillReleasedAt);
-        if (Number.isFinite(released) && now.getTime() - released < 48 * 3600 * 1000) continue;
+        if (Number.isFinite(released) && now.getTime() - released < 2 * 3600 * 1000) continue;
       }
       const label = entry.id === "whimwren" ? "Whimwren Skill" : entry.id;
       out.push(candidate("skill_update", entry.origin, "normal",
