@@ -20,7 +20,7 @@ def load_module(name: str, relative: str):
 
 panel = load_module("whimwren_compute_panel", "scripts/ci/self-hosted/compute_panel.py")
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
-NAME = "clued-ci-company-linux-03"
+NAME = "whimwren-ci-company-linux-03"
 
 
 def at(minutes_ago: float) -> str:
@@ -78,7 +78,7 @@ class ClassifyNodeTests(unittest.TestCase):
         self.assertEqual(panel.classify_node(NAME, [], {}, NOW)["status"], "unknown")
 
     def test_other_runners_probes_do_not_count(self) -> None:
-        other = {**probe("success", 3, 2), "name": panel.PROBE_PREFIX + "clued-ci-company-linux-01"}
+        other = {**probe("success", 3, 2), "name": panel.PROBE_PREFIX + "whimwren-ci-company-linux-01"}
         self.assertEqual(panel.classify_node(NAME, [other], {}, NOW)["status"], "unknown")
 
 
@@ -105,7 +105,7 @@ class JitRunnerSlotTests(unittest.TestCase):
         self.assertEqual(list(panel.active_jobs(self.Client(NAME))), [NAME])
 
     def test_other_slot_names_with_the_same_prefix_do_not_map(self) -> None:
-        slot = "clued-ci-company-linux-01"
+        slot = "whimwren-ci-company-linux-01"
         self.assertEqual(panel.slot_of(slot + "-j17"), slot)
         for other in (slot + "0-j17", slot + "-0", slot + "-j", slot + "-jx1", slot + "-j17-j18", "x-" + slot + "-j17"):
             self.assertNotEqual(panel.slot_of(other), slot, other)
@@ -238,10 +238,10 @@ class ResidentTests(unittest.TestCase):
 class AlertAndStateTests(unittest.TestCase):
     def test_alerts_and_comment_on_change_only(self) -> None:
         pool = {NAME: {"status": "offline", "last_probe": None, "flags": []},
-                "clued-ci-home-win-01": {"status": "online", "last_probe": at(1), "flags": ["disk"]}}
+                "whimwren-ci-home-win-01": {"status": "online", "last_probe": at(1), "flags": ["disk"]}}
         residents = {"turing": {"halted": True, "description": "执行器已停机（X）", "pr": 7}}
         alerts = panel.alerts_for(pool, residents)
-        self.assertEqual(set(alerts), {f"offline:{NAME}", "disk:clued-ci-home-win-01", "halt:turing"})
+        self.assertEqual(set(alerts), {f"offline:{NAME}", "disk:whimwren-ci-home-win-01", "halt:turing"})
         self.assertIsNone(panel.alert_comment({}, {}, "owner"))
         comment = panel.alert_comment({"halt:turing": "停机"}, {"offline:x": "x 离线"}, "owner")
         self.assertTrue(comment.startswith("@owner 新告警："))
@@ -345,7 +345,7 @@ class AlertAndStateTests(unittest.TestCase):
         self.assertIn("通用 runner 6 个", body)
         for name in [node["name"] for node in panel.POOL] + [other["name"] for other in panel.OTHERS]:
             self.assertIn(name, body)
-        self.assertNotIn("clued-ci-home-linux-01", body)
+        self.assertNotIn("whimwren-ci-home-linux-01", body)
         self.assertNotIn("待安装", body)
         self.assertEqual(body.count("| 常驻 desk-w-591 |"), 1)
         self.assertIn("控制机", body)

@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[3]
 BASE = ROOT / "scripts" / "ci" / "self-hosted"
 PROFILE_PATH = BASE / "node-profiles.json"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
-WIN_NAME = re.compile(r"^clued-ci-(home|company|other)-win-[0-9]{2}$")
-LINUX_NAME = re.compile(r"^clued-ci-(home|company|other)-linux-[0-9]{2}$")
+WIN_NAME = re.compile(r"^whimwren-ci-(home|company|other)-win-[0-9]{2}$")
+LINUX_NAME = re.compile(r"^whimwren-ci-(home|company|other)-linux-[0-9]{2}$")
 ROUTE_LABEL = re.compile(r"^runner-(home|company|other)-(win|linux)-[0-9]{2}$")
 # A bootstrap script's labels come from node-profiles.json (task 2300bcd8); a hand-written list is drift.
 # Matches "clued,pool-general", 'clued','pool-general' and the same inside a quoted array or string.
@@ -132,7 +132,7 @@ def main() -> int:
                     fail(errors, f"{host_id}/{kind}: non-canonical route_label {route_label}")
                 elif route_label in route_labels:
                     fail(errors, f"duplicate route_label: {route_label}")
-                elif route_label.removeprefix("runner-") != runner.get("name", "").removeprefix("clued-ci-"):
+                elif route_label.removeprefix("runner-") != runner.get("name", "").removeprefix("whimwren-ci-"):
                     fail(errors, f"{host_id}/{kind}: route_label must name its own runner")
                 route_labels.add(route_label)
             name = runner.get("name", "")

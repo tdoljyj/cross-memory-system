@@ -1,0 +1,9 @@
+main.board-page { max-width: 90rem; }
+.board-page .board-columns { display: flex; align-items: flex-start; gap: 1rem; overflow-x: auto; }
+.board-page .board-column { flex: 1 0 14rem; min-width: 0; border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 0.5rem; padding: 0.75rem; }
+.board-page .board-column h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+.board-page .board-column ul { list-style: none; margin: 0; padding: 0; }
+.board-page .board-column li { border-top: 1px solid rgba(127, 127, 127, 0.25); padding: 0.5rem 0; overflow-wrap: anywhere; }
+.board-page .board-column li p { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0 0; }
+.board-page .board-waiting { font-weight: 600; }
+@media (max-width: 640px) { .board-page .board-columns { flex-direction: column; align-items: stretch; } .board-page .board-column { flex-basis: auto; } }

@@ -71,6 +71,42 @@ const B5_T2_SOURCES = [
     roles: [['database-gate-trusted-self-hosted', '75db62b7b931d08e83f689a9a5023b52b9fcfa6f126e7779bb279855e00c6a80'],
       ['database-gate-untrusted-hosted', 'e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132']], ordinary: false },
 ];
+// Whimwren 改名 B7 (pre-registration): seven gated workflows will route to the self-hosted runner label `whimwren` instead
+// of `clued`; nothing else in them changes. Each is one more later, additive Source, registered before the workflow PR
+// installs it; the three ordinary-CI ones also carry one more catalogue row each (its frozen gate is the label-swapped one).
+const B7_LABEL_SOURCES = [
+  { file: '.github/workflows/design-refs.yml', before: '0d5575fdabf9f2e811b893d6a09eb4b36d2e7600',
+    after: '4b352f2e22f71942f8e6fe3786f4ecba6006eefe', sha256: '277c589b58f29c467d8203e21e6e4344e12a44364e9404095350b759a77b27b6',
+    roles: [['design-refs-trusted-self-hosted', 'b48e1469ed8465a842ad7fb2500520065654b45a7eb5ba52785733cf636d4ce5'],
+      ['design-refs-untrusted-hosted', '7b6618632196ea0b9e89a001a8ff126b8248ffb7c6d03920546c0f002ebfcc09']], ordinary: false },
+  { file: '.github/workflows/information-flow-e2e.yml', before: 'e92668850d704659d94974bd1a09f8de532648f7',
+    after: '5d46d256ee9a63594b1c7e624bfb4049ef6ad230', sha256: '0f89704d62a4706f80687f3b6846607bf645c96bf693941d0a3639a6b0265175',
+    roles: [['e2e-trusted-self-hosted', '269972f0a958ed2bfec1b9198cf1959198a4229eff9fb48ace395fc9cf8a3b94'],
+      ['e2e-untrusted-hosted', 'c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be']], ordinary: true },
+  { file: '.github/workflows/model-program-m2-scoped-consumer.yml', before: 'da6c77d5758f8f3e7a124fc3ab667fceebe235f8',
+    after: '5625caa83d644a841709cca0c63f4d414ca6796e', sha256: '4eaa036b5e6d6f45e4326f1a76062acbbf4cccdbad892e946e83e368b7a439fc',
+    roles: [['trusted-windows', 'c361ef077b1eaef7574155923671c9e42752de94236f894d226e62b8b00e0791'],
+      ['untrusted-linux', '64d577a93366bfde9622d48c8c4f59171181dd8770dc3be93c27a890afbae2e6']], ordinary: false },
+  { file: '.github/workflows/public-mcp-behavior.yml', before: '5a195fab7a261032b0d0db6b23000a8f83da2315',
+    after: '491cd992ff9af50b9719f3223c9c1dc766fdf79c', sha256: '063bf1e4becc2c262f56b878e6f07dea52f408a11c6fb5157bb379c9cf9849f1',
+    roles: [['trusted-self-hosted', '1955d3eb0046f9d4a01a1593458937e1af421603c54155f0aa720e83b1817405'],
+      ['untrusted-hosted', '3ab59bf3f6e283edced790b12e9319f6849bf0164d6335197b7e9b9379728325']], ordinary: true },
+  { file: '.github/workflows/public-mcp-protocol.yml', before: 'eafe179711b488aa38b5087b1b0f78df295134b3',
+    after: '22ad7cb87dc883511795767dc150734f282e3581', sha256: 'b58b17a892e9772e143d33a716f4a932ad0ff220aa73cc615142463bd95c13ce',
+    roles: [['trusted-self-hosted', 'bf4ce1e742b2a8a3eac070c1775b4ce38775608c9ce46494dc99a5d40bad5c73'],
+      ['untrusted-hosted', '8c956fe1951f6171c904392fcc0dd706c21a23782fdaa3d709ed31ea36033fcf']], ordinary: true },
+  { file: '.github/workflows/whimwren-cloud-node22-install.yml', before: 'a80815dab8ff6a154ed69b653bf71cee633a85fd',
+    after: 'a5760f281438c4fce2e56f12485926a633b0aea9', sha256: 'bb5a5e8724913cfa3bedc4bc8d3f7ec2a2379407f692905e7278a146d36e249e',
+    roles: [['trusted-self-hosted', '1e304aaafff84c0c04fba24d7f5c01f04c16864ecac239a97a1d9bf3841ff590'],
+      ['untrusted-hosted', '0b4b7f4642e45a54752c012d0794610c64b99612891d6af79e1b2b279176094b']], ordinary: false },
+  { file: '.github/workflows/whimwren-g4-database.yml', before: '19a39f9b6c96324aab975c31b3b238fc742e5ebe',
+    after: '1fc30c08cb6aedb3ad2bb4f3a1fde16d7c61b247', sha256: 'f663ab78b04c452a74e0d90621f2eedef76b8d909e5165f71085dbb3e6aa2383',
+    roles: [['database-gate-trusted-self-hosted', 'f03f7cf82c8b898d66815b91114d838f2b559503c87f950c5fa01c584f429b83'],
+      ['database-gate-untrusted-hosted', 'e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132']], ordinary: false },
+];
+const B7_LABEL_GATE_SHA = 'a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15';
+// The only difference between each installed predecessor and its B7 Source: `clued` -> `whimwren` in a runs-on flow list.
+const b7LabelSwap = text => text.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, '$1whimwren$2');
 function parseYaml(text) {
   assert.equal(require('yaml/package.json').version, '2.9.0', 'the registration parser is lockfile-pinned');
   const doc = yaml.parseDocument(text, { version: '1.2', uniqueKeys: true, strict: true, merge: false });
@@ -173,6 +209,24 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
+  // Whimwren 改名 B7 (pre-registration): each later Source recompiles from its registered text with the locked parser and is
+  // the installed predecessor on disk with only its runs-on label swapped; strip it first.
+  for (const row of B7_LABEL_SOURCES) {
+    const installed = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
+    assert.equal(workflowBlob(installed), row.before, `${row.file} is still its installed predecessor`);
+    const text = source(row.file, row.after);
+    assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
+    assert.equal(text, b7LabelSwap(installed), `${row.file} differs from its predecessor only in the runs-on label`);
+    assert.notEqual(text, installed, row.file); assert.doesNotMatch(text, /^\s*runs-on: .*\bclued\b/m, row.file);
+    const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
+    assert.equal(picked.length, 1, row.file);
+    const roles = rolesBefore.workflows[row.file].sources[row.after];
+    assert.deepEqual(roles.map(role => [role.job_id, role.definition_sha256]), row.roles, row.file);
+    assert.equal(roles.every(role => Object.hasOwn(role, 'definition')), row.ordinary, row.file);
+    assert.deepEqual(compileRegisteredWorkflow(text, { primary_ids: row.roles.map(([job]) => job), parseYaml, accepted_roles: roles }), picked[0], row.file);
+    profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
+    delete rolesBefore.workflows[row.file].sources[row.after];
+  }
   // Whimwren 改名 B5-T2: each later Source is the workflow on disk and recompiles with the locked parser; strip it first.
   for (const row of B5_T2_SOURCES) {
     const text = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
@@ -426,7 +480,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   const anchor = 'const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze(';
   const start = admission.indexOf(anchor) + anchor.length, end = admission.indexOf(']);', start);
   const descriptors = JSON.parse(admission.slice(start, end + 1));
-  assert.equal(descriptors.length, 21);
+  assert.equal(descriptors.length, 24);
   assert.equal(roleDefinitionDigest(descriptors.slice(0, 13)), 'fd91deb730baa43753ecd06acf169f030ea8be747de65613f3da8d774012b95b');
   assert.deepEqual(descriptors.slice(13,15), SOURCES.map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
@@ -458,11 +512,23 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     ],
   });
   // Whimwren 改名 B5-T2: the three ordinary-CI workflows that resolve the cloud app directory follow their installed bytes.
-  assert.deepEqual(descriptors.slice(18), B5_T2_SOURCES.filter(row => row.ordinary).map(row => ({
+  assert.deepEqual(descriptors.slice(18, 21), B5_T2_SOURCES.filter(row => row.ordinary).map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
     gate_sha256: "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
     roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
   })));
+  // Whimwren 改名 B7 (pre-registration): the three ordinary-CI workflows follow their installed bytes with the whimwren label;
+  // the frozen gate is the registered one with the same label swap.
+  assert.deepEqual(descriptors.slice(21), B7_LABEL_SOURCES.filter(row => row.ordinary).map(row => ({
+    file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
+    gate_sha256: B7_LABEL_GATE_SHA,
+    roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
+  })));
+  for (const row of B7_LABEL_SOURCES.filter(row => row.ordinary)) {
+    const gate = text => sha256Hex(workflowJobs(text).find(job => job.name === 'admission-gate').lines.join('\n'));
+    assert.equal(gate(source(row.file, row.before)), 'd6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9', row.file);
+    assert.equal(gate(source(row.file, row.after)), B7_LABEL_GATE_SHA, row.file);
+  }
 });
 
 test('the G4 automation projection refuses missing, duplicate, altered Source or FullRole', () => {

@@ -38,18 +38,20 @@ The inventory currently declares two active physical hosts:
 
 ```text
 company-primary / DESK-W-591
-├─ clued-ci-company-win-01
-├─ clued-ci-company-linux-01
-├─ clued-ci-company-linux-02   (additional Linux slot)
-├─ clued-ci-company-linux-03   (additional Linux slot)
-└─ clued-ci-company-linux-04   (additional Linux slot)
+├─ whimwren-ci-company-win-01
+├─ whimwren-ci-company-linux-01
+├─ whimwren-ci-company-linux-02   (additional Linux slot)
+├─ whimwren-ci-company-linux-03   (additional Linux slot)
+└─ whimwren-ci-company-linux-04   (additional Linux slot)
    capacity: workstation-v1
 
 home-primary / Turing
-├─ clued-ci-home-win-01
-└─ clued-ci-home-linux-01      (retired 2026-10-21; kept offline, not expected)
+├─ whimwren-ci-home-win-01
+└─ whimwren-ci-home-linux-01      (retired 2026-10-21; kept offline, not expected)
    capacity: compact-v1
 ```
+
+Runner names, roots (`C:\whimwren-ci\runner-<slot>`) and Windows service names use the Whimwren prefix. A runner registered before the rename (`clued-ci-<slot>` under `C:\clued-ci`) is retired by `bootstrap-windows-runner.ps1 -ReplaceExisting` (Windows: removal token or service delete, `.env` carried over) or `bootstrap-linux-runner.sh --replace` (Linux: service uninstalled, removal token or local registration moved aside) when the slot is registered again under its new name. Workflows still route on the `clued` label and some still name the old runners until their own change; registration keeps both `whimwren` and `clued` labels.
 
 Runtime online/busy state is intentionally **not** stored in Git. The inventory records desired identity and capabilities; GitHub remains the runtime status surface.
 
@@ -116,7 +118,7 @@ Required:
 - Python 3.12
 - custom labels: `clued,pool-general,trust-internal,site-<site>,cap-python312`
 - Node.js 24 is optional; advertise `cap-node24` only after verification
-- dedicated standard `clued-runner` account and automatic Windows service; the host watchdog reports that service and never starts a personal-account listener
+- dedicated standard `whimwren-runner` account (named `clued-runner` before the Whimwren rename; same account, renamed) and automatic Windows service; the host watchdog reports that service and never starts a personal-account listener
 
 The Windows bootstrap resolves Python and optional Node shims, but is a base installer rather than proof of the final dedicated-account/ACL/disable-update contract. Validate the actual service account and service-visible native runtimes before activation; personal WindowsApps aliases or an interactive terminal are not service evidence.
 
@@ -253,7 +255,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\ci\self-hosted\node-governanc
   -OutputPath "$env:TEMP\node-governance-company-primary.preview.ps1"
 ```
 
-For each primary or additional Linux entry, the renderer uses its explicit `state`; only a missing `state` property inherits `host.state`. It selects entries whose effective state is `active` and refuses the host only when none are selected. Thus `host.state: validated` with an explicit `linux_runner.state: active` permits that entry in a preview; an entry inheriting `validated` remains excluded. This selection rule does not grant activation or deployment authority. Home-primary has had no active Linux runner since `clued-ci-home-linux-01` was retired, and its watchdog must stay stopped. On 2026-10-21 its scheduled task read Disabled, no watchdog process was running, and its Startup launcher had been renamed to `.task-backup` (the HKCU Run entry remains but points at the missing file).
+For each primary or additional Linux entry, the renderer uses its explicit `state`; only a missing `state` property inherits `host.state`. It selects entries whose effective state is `active` and refuses the host only when none are selected. Thus `host.state: validated` with an explicit `linux_runner.state: active` permits that entry in a preview; an entry inheriting `validated` remains excluded. This selection rule does not grant activation or deployment authority. Home-primary has had no active Linux runner since `whimwren-ci-home-linux-01` was retired, and its watchdog must stay stopped. On 2026-10-21 its scheduled task read Disabled, no watchdog process was running, and its Startup launcher had been renamed to `.task-backup` (the HKCU Run entry remains but points at the missing file).
 
 The current main renderer's `-InstallStartup` uses Startup/HKCU Run; it does not install the no-console supervised scheduled task actually deployed on company-primary. PR #615's installer remains unmerged. Deployment must follow runbook section 5, including its restriction on enabling or expanding automatic service suspension before safe draining is implemented. WSL distributions belong to the user's account; SYSTEM is not a substitute.
 
@@ -303,7 +305,7 @@ Do not reuse a retired runner name for a different physical host.
 One mechanism per node (Node Resource Governance v1; standard in `config/node-governance-standard.json`, one file for every node):
 
 - **Declaration**: the host's `governance` block: `drives` (letters), `resident_distro`, `worktrees` (development roots, checked only), `overrides` (numbers of the standard only: `disk`, `budget`, `classes.<class>.<number>`; a node can neither add nor drop a rule). Memory levels stay in the capacity profile.
-- **Task**: `Clued-Node-Governance`, one per node, for the Owner, Limited (it never elevates), at logon and daily 04:00, single instance, from `C:\ProgramData\Clued\node-governance\node-governance.ps1` (rendered by `node-governance/render.ps1 -HostId <host>`; render again after a change of the declaration or the standard and restart the task). Install or migrate with `node-governance/install.ps1 -HostId <host>` (one UAC: folder and ACL, render, register, one read-only round `-DryRun -MaxIterations 1`, and only then retire the old host watchdog and cache maintenance worker and start). `-WhatIf` prints the plan.
+- **Task**: `Whimwren-Node-Governance` (installed as `Clued-Node-Governance` before the Whimwren rename; `install.ps1` retires that one), one per node, for the Owner, Limited (it never elevates), at logon and daily 04:00, single instance, from `C:\ProgramData\Clued\node-governance\node-governance.ps1` (rendered by `node-governance/render.ps1 -HostId <host>`; render again after a change of the declaration or the standard and restart the task). Install or migrate with `node-governance/install.ps1 -HostId <host>` (one UAC: folder and ACL, render, register, one read-only round `-DryRun -MaxIterations 1`, and only then retire the old host watchdog and cache maintenance worker and start). `-WhatIf` prints the plan.
 - **Levels** (every 60 s, per drive, fixed GiB whatever the drive size; a drive may override them under `overrides.drives.<letter>`): green; yellow below 30 GiB (alerts and pressure sweeps only); red below 10 GiB, held until 15 GiB. Yellow or red runs a pressure sweep (at most hourly) of what lives on that drive; red on the drive of the resident CI's WSL disk holds new resident batches; red on the runner disk stops the Linux runners after a pressure sweep (as the watchdog did); C: otherwise only alerts. Low memory stops the Linux runners without a sweep.
 - **Sweeps** (only while no `Runner.Worker` runs, sampled twice): hourly the runners' `_work/_temp` and dangling Docker objects (dangling images, stopped containers older than 24 h, leftover `supabase_*` stacks included, and their unreferenced volumes; a running container is never removed); daily after 04:00 the old checkouts and tool versions, unused images, build cache, package caches above their limits, old temporary files, the scan cache and `fstrim`; on Windows this account's `%TEMP%`, npm/pip/NuGet caches and logs past their days. At most 16 objects and 60 s per call; the rest is debt (alerted after 3 rounds). Never through a link, never off its file system, never under a protected folder. The resident CI's distribution (the companion account's) is not swept here: its archives are the resident executor's own, between batches, and this task only reads the drive of its disk. Archived upgrade generations (class 12, SYSTEM/Administrators only) are pruned by `install.ps1` in its one elevation with the installed resident's tool (three newest plus the current one).
 - **Checks** (daily): a WSL virtual disk swollen past max(20 GB, 25 %) of its file (compaction or, better, a sparse disk: to be measured on CluedDev-Linux first) and development worktrees untouched for 7 days are alerted, not changed.
@@ -327,10 +329,10 @@ Adding a node should not require workflow edits.
 Example desired names:
 
 ```text
-clued-ci-home-win-02
-clued-ci-home-linux-02
-clued-ci-company-win-02
-clued-ci-company-linux-02
+whimwren-ci-home-win-02
+whimwren-ci-home-linux-02
+whimwren-ci-company-win-02
+whimwren-ci-company-linux-02
 ```
 
 The procedure is always:

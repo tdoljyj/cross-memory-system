@@ -8,7 +8,7 @@
 # result (also written to -ResultPath). The elevated part:
 #   1. renders the task's script into C:\ProgramData\Clued\node-governance (render.ps1; ACL: SYSTEM and Administrators
 #      full, the Owner modify, Users read: the resident service and the runners read the status file);
-#   2. registers Clued-Node-Governance for the Owner (at logon and daily at 04:00, Limited: it never needs elevation,
+#   2. registers Whimwren-Node-Governance for the Owner (at logon and daily at 04:00, Limited: it never needs elevation,
 #      so nothing it runs is ever elevated; single instance; restarted on failure), disabled for now;
 #   3. runs ONE read-only round (-DryRun -MaxIterations 1) as the Owner through a one-shot task and reads its status;
 #   4. deletes the archived upgrade generations beyond the three newest and the current one (standard class 12) with the
@@ -17,7 +17,8 @@
 #      this elevation is where it happens (each install or re-install; the companion notifies when more are due);
 #   5. only when that round wrote a status: retires the old mechanisms (the host watchdog's tasks, processes, startup
 #      launchers and files; the cache maintenance worker's task, processes and folder), carries the watchdog's suspend
-#      intent over, enables and starts Clued-Node-Governance. A failed round changes nothing of the old ones.
+#      intent over, enables and starts Whimwren-Node-Governance (a Clued-Node-Governance from before the rename is retired
+#      with the old mechanisms). A failed round changes nothing of the old ones.
 # -WhatIf prints the plan (what it would register and retire on this machine) without elevating or changing anything.
 param(
     [Parameter(Mandatory = $true)]
@@ -30,16 +31,18 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$TaskName = 'Clued-Node-Governance'
-$DryTaskName = 'Clued-Node-Governance-FirstRound'
+$TaskName = 'Whimwren-Node-Governance'
+$DryTaskName = 'Whimwren-Node-Governance-FirstRound'
 $Root = 'C:\ProgramData\Clued\node-governance'
 $Script = Join-Path $Root 'node-governance.ps1'
 $Powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $Renderer = Join-Path $PSScriptRoot 'render.ps1'
 $UserHome = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$((New-Object Security.Principal.NTAccount($TaskUser)).Translate([Security.Principal.SecurityIdentifier]).Value)").ProfileImagePath
 # What node governance v1 replaces (plan section 4, items 1 and 4), found by name or by what the task or process runs.
+# These are the old mechanisms' own names (they only ever existed under them), plus the governance task as it was named
+# before the Whimwren rename: re-running this install on such a node retires Clued-Node-Governance for the new task.
 $Legacy = @{
-    TaskNames = @("Clued-CI-Watchdog-$HostId", 'CluedCache-desk-w-591-owner-builds')
+    TaskNames = @("Clued-CI-Watchdog-$HostId", 'CluedCache-desk-w-591-owner-builds', 'Clued-Node-Governance', 'Clued-Node-Governance-FirstRound')
     Runs = @('watchdog-clued-ci.ps1', 'watchdog-home-runner.ps1', 'launch-host-watchdog.py', 'start-watchdog-', 'resource-maintenance\maintenance.py', '.clued-cache-maintenance')
     Files = @('C:\clued-ci\watchdog-clued-ci.ps1', 'C:\clued-ci\watchdog-home-runner.ps1', "C:\clued-ci\start-watchdog-$HostId.cmd",
         (Join-Path $UserHome "AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Clued-CI-Watchdog-$HostId.cmd"))

@@ -85,7 +85,7 @@ test('both nodes render from the same parts: one standard, one governance block 
   assert.match(company.text, /\$worktreeRoots=@\('C:\\w\\tmp','D:\\w\\tmp'\)/);
   assert.doesNotMatch(home.text, /Invoke-CapacityStep|\$distro=/, 'TURING\'s Linux runner is retired: no runner part');
   assert.match(home.text, /\$residentDistro='Ubuntu-24\.04'/);
-  assert.match(home.text, /\$winService='actions\.runner\.tdoljyj-cross-memory-system\.clued-ci-home-win-01'/);
+  assert.match(home.text, /\$winService='actions\.runner\.tdoljyj-cross-memory-system\.whimwren-ci-home-win-01'/);
   assert.match(company.text, /\$suspendRunnerDisk=10; \$resumeRunnerDisk=15;/, 'the runner disk starts from the standard\'s levels');
   assert.doesNotMatch(company.text + home.text, /Invoke-ResidentSweep|Test-ResidentIdle/, 'the resident distribution is the resident\'s own: only read here');
 });
@@ -429,7 +429,7 @@ test('install.ps1 -WhatIf: one task for the Owner, Limited, a first read-only ro
   const result = powershell(['-File', path.join(HERE, 'install.ps1'), '-HostId', 'company-primary', '-WhatIf']);
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
   const plan = JSON.parse(result.stdout);
-  assert.equal(plan.task, 'Clued-Node-Governance');
+  assert.equal(plan.task, 'Whimwren-Node-Governance');
   assert.equal(plan.runLevel, 'Limited');
   assert.deepEqual(plan.triggers, ['AtLogOn, repeated every minute', 'Daily 04:00']);
   assert.match(plan.firstRound, /-DryRun -MaxIterations 1/);

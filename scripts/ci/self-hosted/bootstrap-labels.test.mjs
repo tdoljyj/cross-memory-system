@@ -105,7 +105,7 @@ test('windows bootstrap prints node-profiles labels for every resident windows r
 });
 
 test('a runner name absent from node-profiles is refused without side effects', () => {
-  const missing = 'clued-ci-other-linux-99';
+  const missing = 'whimwren-ci-other-linux-99';
   const linux = bashLabels(SH, missing);
   assert.notEqual(linux.status, 0, 'bash bootstrap must refuse an unknown runner name');
   if (process.platform === 'win32') {

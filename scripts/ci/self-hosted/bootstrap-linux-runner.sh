@@ -21,7 +21,7 @@ Usage:
 
 A second runner on the same host needs its own --runner-name and --root, for
 example:
-  bootstrap-linux-runner.sh --site company --runner-name clued-ci-company-linux-02 \
+  bootstrap-linux-runner.sh --site company --runner-name whimwren-ci-company-linux-02 \
     --root "$HOME/actions-runner-02"
 
 The registration labels are not given here: they are read from the runner's
@@ -114,7 +114,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$SITE" in home|company|other) ;; *) echo "Invalid site: $SITE" >&2; exit 2 ;; esac
-[ -n "$RUNNER_NAME" ] || RUNNER_NAME="clued-ci-${SITE}-linux-01"
+[ -n "$RUNNER_NAME" ] || RUNNER_NAME="whimwren-ci-${SITE}-linux-01"
 
 labels="$(runner_labels "$RUNNER_NAME")"
 if [ "$PRINT_LABELS" -eq 1 ]; then
@@ -158,6 +158,42 @@ actual="$(sha256sum "$archive" | awk '{print $1}')"
 
 tar xzf "$archive" -C "$ROOT"
 "$ROOT/bin/Runner.Listener" --version | grep -Fx "$RUNNER_VERSION" >/dev/null
+
+# --replace on a configured root (for example the Whimwren rename of clued-ci-company-linux-02): config.sh refuses a
+# configured root, so the runner configured there is retired first: its service stopped and uninstalled (with the
+# containment drop-in), then unregistered with a one-time removal token, or, without one, its local registration files
+# moved aside so the old GitHub registration stays offline until it is removed in Settings > Actions > Runners.
+if [ -f "$ROOT/.runner" ]; then
+  old_unit=""
+  [ -f "$ROOT/.service" ] && old_unit="$(head -n 1 "$ROOT/.service")"
+  (
+    cd "$ROOT"
+    sudo ./svc.sh stop || true
+    sudo ./svc.sh uninstall || true
+  )
+  if [ -n "$old_unit" ] && [ -d "/etc/systemd/system/${old_unit}.d" ]; then
+    sudo rm -f "/etc/systemd/system/${old_unit}.d/20-clued-process-containment.conf"
+    sudo rmdir "/etc/systemd/system/${old_unit}.d" 2>/dev/null || true
+    sudo systemctl daemon-reload
+  fi
+  printf 'Paste a one-time removal token for the runner configured at %s (Enter to skip): ' "$ROOT"
+  IFS= read -r -s removal_token
+  printf '\n'
+  if [ -n "$removal_token" ]; then
+    (
+      cd "$ROOT"
+      ./config.sh remove --token "$removal_token"
+    )
+  else
+    aside="$ROOT/.replaced-$(date +%s)"
+    mkdir -p "$aside"
+    for file in .runner .credentials .credentials_rsaparams .service; do
+      [ -e "$ROOT/$file" ] && mv "$ROOT/$file" "$aside/"
+    done
+    echo "No removal token: the old registration stays on GitHub (offline) until removed in Settings > Actions > Runners; its local files are in $aside."
+  fi
+  unset removal_token
+fi
 
 printf 'Paste the one-time GitHub runner registration token: '
 IFS= read -r -s token
