@@ -61,6 +61,8 @@ Case 'lifecycle:durable cleanup and install readback' {
   $directory = Join-Path $env:TEMP ('clued-lifecycle-test-' + [Guid]::NewGuid().ToString('N'))
   [void][IO.Directory]::CreateDirectory($directory)
   $file = Join-Path $directory 'operation.json'
+  # The return step reads the post-install pause under the product root; keep it in the fixture, never the host's.
+  $FleetResources.ciRoot = Join-Path $directory 'product'
   $context = @{ machine = 'FIXTURE'; operatorSid = 'S-1-5-21-1-2-3-1001'; archiveSha256 = 'a' * 64; acceptanceSha256 = 'b' * 64; action = 'Install' }
   $context.grantId = '71000000-0000-4000-8000-000000000013'
   $context.sourceSha256 = 'e' * 64
@@ -401,7 +403,8 @@ Case 'lifecycle:maintenance RPC status, consent and replay' {
   Yes ($answer.code -ceq 'FLEET_MAINTENANCE_STALE_DRAIN') 'lifecycle:old-delisted-ready-is-refused'
   $wire.mode = 'verify'; $wire.clock = $start.AddMinutes(30)
   $answer = Invoke-FleetMaintenance 'before-return' $ctx -Send $send -Wait $wait -Now $clock
-  Yes ($answer.code -ceq 'FLEET_MAINTENANCE_VERIFY_TIMEOUT' -and $wire.clock -eq $start.AddMinutes(45)) 'lifecycle:post-start-deadline-stays-anchored'
+  # The server's verify_started_at + 45 minutes only alerts; each call waits its own window (a rerun is not refused at once).
+  Yes ($answer.code -ceq 'FLEET_MAINTENANCE_VERIFY_TIMEOUT' -and $wire.clock -eq $start.AddMinutes(75)) 'lifecycle:return-wait-is-this-call-not-the-server-verify-start'
   $wire.mode = 'returned'
   $answer = Invoke-FleetMaintenance 'before-return' $ctx -Send $send -Wait $wait -Now $clock
   Yes ($answer.ok) 'lifecycle:server-returns-node-after-verification'
@@ -446,7 +449,7 @@ Case 'lifecycle:protected journal routing' {
   }
   function Get-FleetManualReinstallRecovery {}
   function Get-FleetInventory { @{ complete = $true; residue = @('directory:resident') } }
-  function Get-FleetNewInstall { $null }
+  function Get-FleetNewInstall { $fixture['newInstall'] }
   function Invoke-FleetCleanupPreflight($context) { $fixture.intent = Read-FleetProgress $file $context }
   function Invoke-FleetLifecycle($context, $mode, $file, $Observe, $Apply, $LockedProgress) {
     $fixture.lifecycleMode = $mode
@@ -463,6 +466,14 @@ Case 'lifecycle:protected journal routing' {
   function Confirm-BootstrapZeroNode { $fixture.confirmations++; $fixture.consent }
   function Add-ProtectedInstallTools($inputs) { $inputs.runner = 'fixture-runner' }
   function Invoke-StageChild($exe, $arguments) {
+    if ($fixture['pauseFile'] -and $arguments -ccontains 'Resume') {
+      # The installed Resume door: record what the cursor said when it was asked, then let the executor lift the pause.
+      $fixture.resumes = 1 + [int]$fixture['resumes']
+      $fixture.resumeArgs = $arguments
+      $fixture.cursorAtResume = if ([IO.File]::Exists($file)) { ([IO.File]::ReadAllText($file) | ConvertFrom-Json).step }
+      [IO.File]::Delete($fixture.pauseFile)
+      return @{ exit = 0; last = @{ status = 'RESUME_REQUESTED_SERVICE_WILL_VERIFY' } }
+    }
     if ($arguments[0] -notlike '*\upgrade.mjs') { throw 'UNEXPECTED_CHILD' }
     $fixture.upgrades++
     @{ exit = 0; last = @{ status = $fixture.upgradeStatus } }
@@ -528,6 +539,9 @@ Case 'lifecycle:protected journal routing' {
   try {
     $Kit = $ReinstallKit
     $residentTree = $directory
+    # Every package tree carries the Resume door the return step and a first install use.
+    [void][IO.Directory]::CreateDirectory((Join-Path $residentTree 'windows'))
+    [IO.File]::WriteAllText((Join-Path $residentTree 'windows\rearm-resident.ps1'), 'fixture Resume door')
     $assets = Join-Path $directory 'assets'
     $protected = @{
       kit = (Copy-ToWork $Kit $assets (Sha256File $Kit)); node = 'fixture-node'
@@ -754,6 +768,48 @@ Case 'lifecycle:protected journal routing' {
       Write-FleetProgress $file $fresh
       Invoke-FixtureRouting $resetRequested
       Yes ($null -eq $fixture['error'] -and $fixture.progress.step -ceq 'install' -and (Read-FleetProgress $file $context).step -ceq 'install') ('lifecycle:terminal-failure-reopens-install:reset=' + $resetRequested + ' (got: ' + $fixture['error'] + ')')
+    }
+
+    # A first install whose launcher ended in its designed post-install pause lifts that pause through the
+    # installed Resume door before the cursor says complete; the server admits the node only once it reports NORMAL.
+    $savedCiRoot = $FleetResources.ciRoot
+    try {
+      [IO.Directory]::Delete($root, $true)
+      [void][IO.Directory]::CreateDirectory($root)
+      $FleetResources.ciRoot = Join-Path $directory 'product'
+      $installedManifest = '3' * 64
+      $packageDoor = Join-Path $residentTree 'windows\rearm-resident.ps1'
+      $installedDoor = Join-Path $FleetResources.ciRoot "resident\resident\$installedManifest\windows\rearm-resident.ps1"
+      $receiptFile = Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json'
+      $pauseFile = Join-Path $FleetResources.ciRoot 'resident\state\PAUSED.json'
+      foreach ($path in @($packageDoor, $installedDoor, $receiptFile, $pauseFile)) { [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path)) }
+      foreach ($path in @($packageDoor, $installedDoor)) { [IO.File]::WriteAllText($path, 'fixture Resume door') }
+      [IO.File]::WriteAllText($receiptFile, (ConvertTo-Json -InputObject @{ residentManifestSha256 = $installedManifest } -Compress))
+      $pauseRequest = '4' * 64
+      [IO.File]::WriteAllText($pauseFile, ('{"source":{"requestSha256":"' + $pauseRequest + '"}}'))
+      $pauseSha = Sha256File $pauseFile
+      $receiptSha = Sha256File $receiptFile
+      $paused = New-FleetProgress $context 'Fresh'; $paused.step = 'launcher'
+      Write-FleetProgress $file $paused
+      $pausedOutput = Join-Path $root ('launcher-' + $paused.operationId + '.jsonl')
+      Add-ResultLine $pausedOutput (ConvertTo-Json -Compress -Depth 5 -InputObject ([ordered]@{
+        contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'; status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'
+        role = 'not-held'; companionHeadless = @{ status = 'COMPANION_HEADLESS_QUALIFIED' }; install = @{ receiptSha256 = $receiptSha }
+        pause = @{ confirmed = $true; requestSha256 = $pauseRequest; paused = @{ sha256 = $pauseSha } } }))
+      $fixture.Clear()
+      $fixture.pauseFile = $pauseFile
+      $PowerShellExe = 'fixture-powershell.exe'
+      $fixture.newInstall = @{ receiptSha256 = $receiptSha; pauseRequestSha256 = $pauseRequest; pauseSha256 = $pauseSha }
+      Invoke-FixtureRouting $false
+      $resumeArgs = @($fixture['resumeArgs'])
+      Yes ($null -eq $fixture['error'] -and $fixture['resumes'] -eq 1 -and $fixture['cursorAtResume'] -ceq 'launcher' -and
+        $resumeArgs.Count -ge 5 -and $resumeArgs[-5] -ceq $installedDoor -and $resumeArgs[-1] -ceq $pauseSha -and
+        -not [IO.File]::Exists($pauseFile) -and -not [IO.File]::Exists($file) -and
+        (Get-Key $fixture.verdict 'status') -ceq 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED') ('lifecycle:fresh-install-resumes-post-install-pause-before-complete (got: ' +
+          $fixture['error'] + '; resumes=' + $fixture['resumes'] + '; paused=' + [IO.File]::Exists($pauseFile) + '; cursor=' + [IO.File]::Exists($file) + ')')
+    } finally {
+      $FleetResources.ciRoot = $savedCiRoot
+      if (-not [IO.Directory]::Exists($root)) { [void][IO.Directory]::CreateDirectory($root) }
     }
 
     $fixture.Clear()
