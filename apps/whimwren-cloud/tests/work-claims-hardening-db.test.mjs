@@ -24,7 +24,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 
 
 test('work claims hardening: glob/glob overlap and pull request binding',
-  { timeout: 300000 }, async () => {
+  { timeout: 420000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-hardening-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
@@ -536,6 +536,35 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', closeoutMigration), 'utf8'));
     assert.deepEqual(await snapshotCallerCatalog(admin), closeoutBefore, 'formal closeout replay preserves definitions and caller ACLs');
     await assertGatewayCloseoutBoundary(admin);
+
+    // --- A claim's later fences are found by the (user, task, fence) index
+    // (20261223202000), not by scanning the whole claim history. ---
+    const historyTasks = (await admin.query(`insert into public.whimwren_memories(user_id,title,content,scope,record_type,status,
+      record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
+      select $1,'history '||g,'fixture','global','task','active',1,'active','global','{"execution_bucket":"next"}','{}','{}',
+        'observed','Synthetic fixture' from generate_series(1,300) g returning id`, [userId])).rows.map((row) => row.id);
+    const historyBinding = (await admin.query(
+      "select id from public.whimwren_agent_bindings where user_id=$1 and agent_name='A'", [userId])).rows[0].id;
+    await admin.query(`insert into whimwren_private.work_claims_v1(user_id,task_id,context_key,holder_binding_id,write_set,
+      fence,expires_at,hard_deadline_at,status,idempotency_key)
+      select $1,t.id,'global',$2,array['history/a'],f,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours',
+        case when f=10 and t.n=1 then 'ACTIVE' else 'RELEASED' end,'history-'||t.n||'-'||f
+      from unnest($3::uuid[]) with ordinality t(id,n) cross join generate_series(1,10) f`,
+      [userId, historyBinding, historyTasks]);
+    await admin.query('analyze whimwren_private.work_claims_v1');
+    const plan = JSON.stringify((await admin.query(`explain (format json) select 1 from whimwren_private.work_claims_v1 n
+      where n.user_id='${userId}' and n.task_id='${historyTasks[0]}' and n.fence>5`)).rows[0]['QUERY PLAN']);
+    assert.match(plan, /work_claims_v1_task_fence_idx/, plan);
+    const sequentialScans = async () => Number((await admin.query(`select coalesce(seq_scan,0) n from pg_stat_xact_user_tables
+      where relid='whimwren_private.work_claims_v1'::regclass`)).rows[0].n);
+    await admin.query('begin');
+    try {
+      const before = await sequentialScans();
+      const current = (await admin.query('select fence from whimwren_private.work_claim_pr_current_v1($1,$2)',
+        [userId, historyTasks[0]])).rows;
+      assert.deepEqual(current.map((row) => Number(row.fence)), [10]);
+      assert.equal(await sequentialScans(), before, 'work_claim_pr_current_v1 scans the whole claim table');
+    } finally { await admin.query('rollback'); }
 
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});

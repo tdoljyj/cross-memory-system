@@ -17,7 +17,34 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // The sealed G6 closeout qualifies its original sources, before these two
 // authorized successors. Keep its real replay and separately prove the current
 // catalog rather than asking the historical seal to accept a changed body.
+// Record lookup by primary key (20261223201000): the definition before that
+// migration is kept as a pg_temp copy, so old and new results can be compared.
+const PK_LOOKUP_MIGRATION = '20261223201000';
+const visibleRefsDefinition = async (admin) => (await admin.query(`select pg_get_functiondef(p.oid) body from pg_proc p
+  join pg_namespace n on n.oid=p.pronamespace
+  where n.nspname='whimwren_private' and p.proname='k_cont_visible_target_refs_v1'`)).rows[0].body;
+// Rows of the record table read by one call: sequential tuples plus index fetches.
+async function recordRowsRead(admin, sql, params) {
+  const counter = async () => Number((await admin.query(`select coalesce(seq_tup_read,0)+coalesce(idx_tup_fetch,0) n
+    from pg_stat_xact_user_tables where relid='public.whimwren_memories'::regclass`)).rows[0].n);
+  await admin.query('begin');
+  try {
+    const before = await counter();
+    await admin.query(sql, params);
+    return (await counter()) - before;
+  } finally { await admin.query('rollback'); }
+}
+// Unrelated tasks of the same user, numbered from..to, then fresh statistics.
+async function seedFillerTasks(admin, userId, from, to) {
+  await admin.query(`insert into public.whimwren_memories(user_id,title,content,scope,record_type,status,
+    record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
+    select $1,'filler '||g,'fixture','global','task','active',1,'active','global','{"execution_bucket":"next"}','{}','{}',
+      'observed','Synthetic fixture' from generate_series($2::int,$3::int) g`, [userId, from, to]);
+  await admin.query('analyze public.whimwren_memories');
+}
+
 async function applyQualifiedMigrations(admin, names) {
+  let oldVisibleRefs;
   const targets = ['public.whimwren_project_mutate(text,jsonb)',
     'public.whimwren_development_owner_v14(jsonb)', 'public.whimwren_authorization_manage_v12(jsonb)'];
   const catalog = async () => fromLegacyDeep((await admin.query(`select p.oid, p.oid::regprocedure::text signature,
@@ -39,6 +66,7 @@ async function applyQualifiedMigrations(admin, names) {
       originalTargets = await catalog();
       assert.equal(originalTargets.length, targets.length);
     }
+    if (!oldVisibleRefs && name >= PK_LOOKUP_MIGRATION) oldVisibleRefs = await visibleRefsDefinition(admin);
     const sql = await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8');
     if (successors.has(name)) assert.equal(crypto.createHash('sha256').update(sql).digest('hex'), successors.get(name));
     try { await admin.query(sql); }
@@ -64,6 +92,7 @@ async function applyQualifiedMigrations(admin, names) {
         false, `${role} cannot directly call private successor helper ${signature}`);
     }
   }
+  return oldVisibleRefs ?? await visibleRefsDefinition(admin);
 }
 
 const uuid = () => crypto.randomUUID();
@@ -86,7 +115,7 @@ async function guardedProjectInsert(admin, owner, sql, values) {
 }
 
 
-test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 180000 }, async () => {
+test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 300000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-k-cont-"));
   const server = newCluster({
     databaseDir: directory,
@@ -110,7 +139,7 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 1800
       create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
-    await applyQualifiedMigrations(admin, (await fs.readdir(path.join(root, "supabase/migrations")))
+    const oldVisibleRefs = await applyQualifiedMigrations(admin, (await fs.readdir(path.join(root, "supabase/migrations")))
       .filter((name) => name.endsWith(".sql")).sort());
     await allowRawTestBindings(admin);
     await allowTestIssuerCredentials(admin);
@@ -488,6 +517,59 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 1800
     // historical closeout replay performed before applying the successors.
     await assertGatewayCloseoutBoundary(admin);
     assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
+
+    // --- Record and evidence refs are looked up by primary key: same answers,
+    // and the rows read do not grow with the size of the record table. ---
+    const head = 'FUNCTION whimwren_private.k_cont_visible_target_refs_v1(';
+    assert.ok(oldVisibleRefs.includes(head));
+    await admin.query(oldVisibleRefs.replace(head, () => 'FUNCTION pg_temp.k_cont_visible_target_refs_v1_old('));
+    const foreignUserId = uuid();
+    await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'k-cont-other@example.invalid',now())",
+      [foreignUserId]);
+    const foreignRecordId = (await admin.query(`insert into public.whimwren_memories(user_id,title,content,scope,record_type,status,
+      record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
+      values($1,'foreign','fixture','global','task','active',1,'active','global','{"execution_bucket":"next"}','{}','{}',
+        'observed','Synthetic fixture') returning id`, [foreignUserId])).rows[0].id;
+    const record = (id) => ({ kind: 'record', id });
+    const evidence = (id) => ({ kind: 'evidence', id });
+    const visible = async (fn, binding, context, refs) => (await admin.query(`select ${fn}($1,$2,$3,$4::jsonb) value`,
+      [userId, binding, context, JSON.stringify(refs)])).rows[0].value;
+    // projectRecordId was merged above; an evidence ref needs a live source record.
+    await admin.query("update public.whimwren_memories set lifecycle_status='active' where id=$1", [projectRecordId]);
+    const same = async (label, context, refs, expected) => {
+      const now = await visible('whimwren_private.k_cont_visible_target_refs_v1', reducedBinding, context, refs);
+      assert.deepEqual(now, await visible('pg_temp.k_cont_visible_target_refs_v1_old', reducedBinding, context, refs), label);
+      assert.deepEqual(now.map((item) => item.id), expected, label);
+    };
+    for (const [label, context, refs, expected] of [
+      ['lower case', projectContext, [record(projectRecordId)], [projectRecordId]],
+      ['upper case', projectContext, [record(projectRecordId.toUpperCase())], [projectRecordId.toUpperCase()]],
+      ['not a uuid', projectContext, [record('------------------------------------'), evidence('not-a-uuid')], []],
+      ['unknown id', projectContext, [record(uuid()), evidence(uuid())], []],
+      ['another user', 'global', [record(foreignRecordId)], []],
+      ['unreadable scope', projectContext, [record(globalRecordId)], []],
+      ['evidence', projectContext, [record(projectRecordId.toUpperCase()), evidence(evidenceId.toUpperCase())],
+        [projectRecordId.toUpperCase(), evidenceId.toUpperCase()]],
+      ['evidence without its record', projectContext, [evidence(evidenceId)], []],
+      ['unlinked evidence', projectContext, [record(projectRecordId), evidence(standaloneEvidenceId)], [projectRecordId]],
+      ['granted', 'global', [record(projectRecordId)], [projectRecordId]],
+    ]) {
+      await same(label, context, refs, expected);
+    }
+    await admin.query('update whimwren_private.authorizations_v12 set revoked_at=clock_timestamp() where binding_id=$1',
+      [reducedBinding]);
+    await same('revoked', 'global', [record(projectRecordId)], []);
+
+    // One call for each of 26 events that reference records and evidence.
+    const eventRefs = Array.from({ length: 26 }, () => [record(projectRecordId), evidence(evidenceId), record(uuid())]);
+    const call = `select whimwren_private.k_cont_visible_target_refs_v1($1,$2,$3,e.refs)
+      from jsonb_array_elements($4::jsonb) e(refs)`;
+    const params = [userId, noAuditBindingId, projectContext, JSON.stringify(eventRefs)];
+    await seedFillerTasks(admin, userId, 1, 500);
+    const small = await recordRowsRead(admin, call, params);
+    await seedFillerTasks(admin, userId, 501, 5000);
+    const large = await recordRowsRead(admin, call, params);
+    assert.ok(large <= small + 100, `k_cont_visible_target_refs_v1 record rows read: ${small} at 500 tasks, ${large} at 5000`);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

@@ -18,9 +18,50 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
+// Record lookup by primary key (20261223201000): the definitions before that
+// migration are kept as pg_temp copies, so old and new results can be compared.
+const PK_LOOKUP_MIGRATION = '20261223201000';
+const PK_LOOKUP_FUNCTIONS = ['work_claim_task', 'currentness_vector'];
+const definitions = async (admin) => {
+  const found = [];
+  for (const name of PK_LOOKUP_FUNCTIONS) {
+    const rows = (await admin.query(`select pg_get_functiondef(p.oid) body from pg_proc p
+      join pg_namespace n on n.oid=p.pronamespace where n.nspname='whimwren_private' and p.proname=$1`, [name])).rows;
+    assert.equal(rows.length, 1, name);
+    found.push({ name, body: rows[0].body });
+  }
+  return found;
+};
+const createOldCopies = async (admin, old) => {
+  for (const { name, body } of old) {
+    const head = `FUNCTION whimwren_private.${name}(`;
+    assert.ok(body.includes(head), name);
+    await admin.query(body.replace(head, () => `FUNCTION pg_temp.${name}_old(`));
+  }
+};
+// Rows of the record table read by one call: sequential tuples plus index fetches.
+async function recordRowsRead(admin, sql, params) {
+  const counter = async () => Number((await admin.query(`select coalesce(seq_tup_read,0)+coalesce(idx_tup_fetch,0) n
+    from pg_stat_xact_user_tables where relid='public.whimwren_memories'::regclass`)).rows[0].n);
+  await admin.query('begin');
+  try {
+    const before = await counter();
+    await admin.query(sql, params);
+    return (await counter()) - before;
+  } finally { await admin.query('rollback'); }
+}
+// Unrelated tasks of the same user, numbered from..to, then fresh statistics.
+async function seedFillerTasks(admin, userId, from, to) {
+  await admin.query(`insert into public.whimwren_memories(user_id,title,content,scope,record_type,status,
+    record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
+    select $1,'filler '||g,'fixture','global','task','active',1,'active','global','{"execution_bucket":"next"}','{}','{}',
+      'observed','Synthetic fixture' from generate_series($2::int,$3::int) g`, [userId, from, to]);
+  await admin.query('analyze public.whimwren_memories');
+}
+
 
 test('work claims: one live claim per task/write set/trigger, progress-gated renewal, fenced takeover',
-  { timeout: 300000 }, async () => {
+  { timeout: 420000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
@@ -44,11 +85,14 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
         $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    let oldDefinitions;
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter((name) => name.endsWith('.sql')).sort()) {
+      if (!oldDefinitions && name >= PK_LOOKUP_MIGRATION) oldDefinitions = await definitions(admin);
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    oldDefinitions ??= await definitions(admin);
     await allowRawTestBindings(admin);
 
     const userId = uuid();
@@ -443,6 +487,118 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', closeoutMigration), 'utf8'));
     assert.deepEqual(await snapshotCallerCatalog(admin), closeoutBefore, 'formal closeout replay preserves definitions and caller ACLs');
     await assertGatewayCloseoutBoundary(admin);
+
+    // --- Task lookups by primary key: same answers, and the rows read do not
+    // grow with the size of the record table. ---
+    await createOldCopies(admin, oldDefinitions);
+    const addProject = async (owner, name) => {
+      const id = uuid();
+      await admin.query('begin');
+      await admin.query('select whimwren_private.authorization_writer_guard_v2($1)', [owner]);
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
+        certainty_status,confirmed_at,lifecycle_status) values($1,$2,$3,$4,$5,'confirmed',now(),'active')`,
+        [id, owner, name, name, `project:${id}`]);
+      await admin.query('commit');
+      return { id, scope: `project:${id}` };
+    };
+    const addRecord = async (owner, project, { type = 'task', lifecycle = 'active', relations = {} } = {}) =>
+      (await admin.query(`insert into public.whimwren_memories(user_id,title,content,scope,project_id,record_type,status,
+        record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
+        values($1,'lookup fixture','fixture',$2,$3,$4,'active',1,$5,$6,$7,$8,'{}','observed','Synthetic fixture') returning id`,
+        [owner, project ? 'project' : 'global', project?.id ?? null, type, lifecycle, project?.scope ?? 'global',
+          type === 'task' ? { execution_bucket: 'next' } : { rationale: 'fixture' }, relations])).rows[0].id;
+    const source = await addProject(userId, 'lookup-source');
+    const readable = await addProject(userId, 'lookup-target');
+    const hidden = await addProject(userId, 'lookup-hidden');
+    const revokedProject = await addProject(userId, 'lookup-revoked');
+    const target = await addRecord(userId, readable);
+    const hiddenTask = await addRecord(userId, hidden);
+    const revokedTask = await addRecord(userId, revokedProject);
+    const note = await addRecord(userId, readable, { type: 'decision' });
+    const closed = await addRecord(userId, readable, { lifecycle: 'completed' });
+    const foreignTask = await addRecord(otherUserId, null);
+    const lookupBinding = (await admin.query(`insert into public.whimwren_agent_bindings
+      (user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      values($1,'synthetic','Lookup reader',$2,array['context:read'],$3) returning id`,
+      [userId, hash(), [source.scope, readable.scope, revokedProject.scope]])).rows[0].id;
+
+    const claimTask = async (fn, scope, id) => {
+      try { return (await admin.query(`select (${fn}($1,$2,$3)).id`, [userId, scope, id])).rows[0].id; }
+      catch (error) { return `${error.code} ${error.message}`; }
+    };
+    for (const [label, scope, id, expected] of [
+      ['lower case', readable.scope, target, target],
+      ['upper case', readable.scope, target.toUpperCase(), target],
+      ['not a uuid', readable.scope, 'not-a-uuid', '22023 work_claim_task_invalid'],
+      ['unknown id', readable.scope, uuid(), '22023 work_claim_task_unavailable'],
+      ['another user', 'global', foreignTask, '22023 work_claim_task_unavailable'],
+      ['another scope', source.scope, target, '22023 work_claim_task_unavailable'],
+      ['not a task', readable.scope, note, '22023 work_claim_task_unavailable'],
+      ['closed task', readable.scope, closed, '22023 work_claim_task_unavailable'],
+    ]) {
+      const now = await claimTask('whimwren_private.work_claim_task', scope, id);
+      assert.equal(now, await claimTask('pg_temp.work_claim_task_old', scope, id), label);
+      assert.equal(now, expected, label);
+    }
+
+    const vector = async (fn, scope) => (await admin.query(`select ${fn}($1,$2,$3) value`,
+      [userId, scope, lookupBinding])).rows[0].value;
+    for (const [label, dependency, found, unknown, revoke] of [
+      ['lower case', target, 1, false],
+      ['upper case', target.toUpperCase(), 1, false],
+      ['not a uuid', 'not-a-uuid', 0, true],
+      ['unknown id', uuid(), 0, true],
+      ['another user', foreignTask, 0, true],
+      ['unreadable scope', hiddenTask, 0, true],
+      ['not a task', note, 0, true],
+      ['granted', revokedTask, 1, false],
+      ['revoked', revokedTask, 0, true, true],
+    ]) {
+      const dependent = await addRecord(userId, source, { relations: { depends_on: [dependency] } });
+      if (revoke) {
+        await admin.query('update public.whimwren_agent_bindings set context_keys=$2 where id=$1',
+          [lookupBinding, [source.scope, readable.scope]]);
+      }
+      const now = await vector('whimwren_private.currentness_vector', source.scope);
+      assert.deepEqual(now, await vector('pg_temp.currentness_vector_old', source.scope), label);
+      assert.equal(now.dependency_sources.length, found, label);
+      assert.equal(now.dependency_unknown, unknown, label);
+      await admin.query('delete from public.whimwren_memories where id=$1', [dependent]);
+    }
+
+    const growth = await addProject(userId, 'lookup-growth-source');
+    for (let index = 0; index < 20; index++) {
+      const dependency = await addRecord(userId, readable);
+      await addRecord(userId, growth, { relations: { depends_on: [dependency] } });
+    }
+    // One dependency that names nothing: the old comparison read every row to learn that.
+    await addRecord(userId, growth, { relations: { depends_on: [uuid()] } });
+    const grownVector = await vector('whimwren_private.currentness_vector', growth.scope);
+    assert.equal(grownVector.dependency_sources.length, 20);
+    assert.equal(grownVector.dependency_unknown, true);
+    // currentness_vector also lists the scope's tasks by (user, canonical_scope),
+    // which this change leaves as it is. A project without tasks runs the same
+    // listings, so the difference is what looking up the dependencies reads.
+    const empty = await addProject(userId, 'lookup-empty');
+    const vectorReads = (scope) => recordRowsRead(admin, 'select whimwren_private.currentness_vector($1,$2,$3)',
+      [userId, scope, lookupBinding]);
+    const names = ['work_claim_task', 'currentness_vector dependency lookups'];
+    // The claimed task is created after each seeding: the lookup stops at the first
+    // match, so a task stored ahead of the unrelated rows would hide the scan.
+    const readsAfterSeeding = async (from, to) => {
+      await seedFillerTasks(admin, userId, from, to);
+      const latest = await addRecord(userId, readable);
+      await admin.query('analyze public.whimwren_memories');
+      return [
+        await recordRowsRead(admin, 'select whimwren_private.work_claim_task($1,$2,$3)', [userId, readable.scope, latest]),
+        await vectorReads(growth.scope) - await vectorReads(empty.scope),
+      ];
+    };
+    const small = await readsAfterSeeding(1, 500);
+    const large = await readsAfterSeeding(501, 5000);
+    const grown = names.map((name, index) => `${name}: ${small[index]} at 500 tasks, ${large[index]} at 5000`);
+    assert.deepEqual(large.map((rows, index) => rows <= small[index] + 100), [true, true],
+      `record rows read, ${grown.join('; ')}`);
 
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
