@@ -1160,3 +1160,96 @@ set session_replication_role = origin;`);
     await removeTestDirectory(directory);
   }
 });
+
+// B8 cloud brand and consent text (task 489152fa): 20261224233000 says Whimwren in the onboarding Project/Decision
+// names (the integration revoke hint is left as it is); 20261224234000 adds the Whimwren onboarding disclosure /3 next to /2 (whose
+// renderers are unchanged, so a /2 attempt still verifies) and has the fresh-reconnect Decision record the Whimwren
+// master and refresh wording. Both run again without a change, in either order.
+const BRAND_TEXT_MIGRATION = '20261224233000_whimwren_b8_cloud_brand_text_v1.sql';
+const CONSENT_TEXT_MIGRATION = '20261224234000_whimwren_b8_cloud_consent_text_v1.sql';
+test('whimwren brand and consent text (20261224233000, 20261224234000): /3 says Whimwren, /2 still verifies', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-consent-text-db-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hex(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(BOOTSTRAP_SQL);
+    const migrations = (await fs.readdir(path.join(root, 'supabase/migrations')))
+      .filter((name) => name.endsWith('.sql')).sort();
+    assert.ok(migrations.includes(BRAND_TEXT_MIGRATION) && migrations.includes(CONSENT_TEXT_MIGRATION));
+    const brand = await fs.readFile(path.join(root, 'supabase/migrations', BRAND_TEXT_MIGRATION), 'utf8');
+    const consent = await fs.readFile(path.join(root, 'supabase/migrations', CONSENT_TEXT_MIGRATION), 'utf8');
+    const render = async (fn, input) => (await admin.query(`select whimwren_private.${fn}($1::jsonb) txt`, [JSON.stringify(input)])).rows[0].txt;
+    const input = { root: { mode: 'new', name: 'Whimwren_资料中心' }, tracks: ['资料', '项目', '归档'], normal_use_requested: true, default_refresh_requested: true };
+    for (const name of migrations) {
+      if (name === BRAND_TEXT_MIGRATION) break;
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    const previous = await render('storage_onboard_master_disclosure_v1', input);
+    const revokeBefore = (await admin.query(`select md5(p.prosrc) m from pg_proc p where p.proname = 'integration_revoke_core_v1'
+      and p.pronamespace = 'whimwren_private'::regnamespace`)).rows[0].m;
+    await admin.query(brand);
+    await admin.query(consent);
+    const body = async (sig) => (await admin.query(`select prosrc from pg_proc where oid = $1::regprocedure`, [sig])).rows[0].prosrc;
+    const state = async () => (await admin.query(`select n.nspname||'.'||p.proname||'('||pg_get_function_identity_arguments(p.oid)||')' k,
+        md5(p.prosrc) v from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('whimwren_private','public')
+      union all select conrelid::regclass::text||'.'||conname, md5(pg_get_constraintdef(oid)) from pg_constraint
+        where connamespace = 'whimwren_private'::regnamespace and contype = 'c' order by 1`)).rows;
+
+    await t.test('/2 renders exactly as before; /3 is the same text in the Whimwren wording', async () => {
+      assert.equal(await render('storage_onboard_master_disclosure_v1', input), previous);
+      assert.match(previous, /^点击“确认并连接 Google Drive”即表示你确认：Clued 使用你/);
+      const current = await render('storage_onboard_master_disclosure_v2', input);
+      assert.doesNotMatch(current, /Clued/);
+      assert.equal(current.replaceAll('Whimwren 使用你', 'Clued 使用你').replaceAll('Whimwren 服务端', 'Clued 服务端')
+        .replaceAll('Whimwren 会在后台', 'Clued 会在后台'), previous);
+    });
+    await t.test('onboarding accepts /3 against the Whimwren text and reads it as full scope, as /2', async () => {
+      const onboard = await body('public.whimwren_storage_onboard_v1(text,jsonb)');
+      assert.match(onboard, /'whimwren\.storage-onboard-disclosure\/3' and p_input->>'disclosure_text' is distinct from\s+whimwren_private\.storage_onboard_master_disclosure_v2\(p_input\)/);
+      assert.match(onboard, /'whimwren\.storage-onboard-disclosure\/2' and p_input->>'disclosure_text' is distinct from\s+whimwren_private\.storage_onboard_master_disclosure_v1\(p_input\)/);
+      const profiles = (await admin.query(`select v, whimwren_private.storage_onboard_view_v1(jsonb_populate_record(null::whimwren_private.storage_onboard_attempts_v1,
+          jsonb_build_object('normal_use_requested', true, 'disclosure_version', v)))->>'requested_scope_profile' p
+        from unnest(array['whimwren.storage-onboard-disclosure/1','whimwren.storage-onboard-disclosure/2','whimwren.storage-onboard-disclosure/3']) v`)).rows;
+      assert.deepEqual(profiles.map((r) => r.p), ['normal', 'full', 'full']);
+      const check = (await admin.query(`select pg_get_constraintdef(oid) d from pg_constraint where conname = 'storage_onboard_attempts_v1_disclosure_version_check'`)).rows[0].d;
+      assert.match(check, /storage-onboard-disclosure\/3/);
+      const activate = await body('whimwren_private.storage_onboard_activate_v1(uuid,whimwren_private.storage_onboard_attempts_v1,whimwren_private.storage_oauth_apps_v1,jsonb)');
+      assert.equal(activate.split("in ('whimwren.storage-onboard-disclosure/2','whimwren.storage-onboard-disclosure/3')").length - 1, 3);
+      assert.match(activate, /'Whimwren 资料中心：'/);
+      assert.match(activate, /作为 Whimwren 资料根/);
+    });
+    await t.test('the reconnect Decision says Whimwren; the integration revoke hint is left as it is', async () => {
+      const lifecycle = await body('public.whimwren_storage_owner_lifecycle_v1(text,jsonb)');
+      assert.match(lifecycle, /whimwren_private\.storage_master_disclosure_v2\(coalesce\(p\.display_name,p\.managed_root\)\)/);
+      assert.match(lifecycle, /允许 Whimwren 在后台自动续签此连接/);
+      assert.doesNotMatch(lifecycle, /允许 Clued|storage_master_disclosure_v1\(/);
+      const master = (await admin.query(`select whimwren_private.storage_master_disclosure_v2('R') txt`)).rows[0].txt;
+      assert.match(master, /Whimwren 服务端将操作限制在这个目录内/);
+      assert.doesNotMatch(master, /Clued/);
+      const revoke = (await admin.query(`select p.prosrc from pg_proc p where p.proname = 'integration_revoke_core_v1'
+        and p.pronamespace = 'whimwren_private'::regnamespace`)).rows[0].prosrc;
+      // Not part of B8-S/T: these two files leave integration_revoke_core_v1 exactly as the chain before them has it.
+      assert.equal(crypto.createHash('md5').update(revoke).digest('hex'), revokeBefore);
+    });
+    await t.test('a second run of either file, in either order, changes nothing', async () => {
+      const first = await state();
+      await admin.query(consent);
+      await admin.query(brand);
+      await admin.query(consent);
+      assert.deepEqual(await state(), first);
+    });
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
+});

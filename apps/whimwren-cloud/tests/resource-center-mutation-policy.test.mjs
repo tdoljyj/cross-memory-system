@@ -870,3 +870,38 @@ test("a file written into an existing status-named folder is allowed; a new stat
     assert.equal(result.error_code, "STATUS_SEMANTIC_DIRECTORY_FORBIDDEN", operation);
   }
 });
+
+// Whimwren rename B8-T: a resource center set up before the rename keeps its old-name navigation entry (folders and
+// files of existing users are never renamed), and one set up after names it Whimwren_资料中心使用前必读.md. Both exact
+// names stay the one maintainable slot under 00_从这里开始 (adopt/replace only); every other name, operation or
+// directory there is still refused.
+test("navigation entry: the old-name and the new-name guide file are both the maintainable slot", () => {
+  const nav = `${profile.managed_root}/00_从这里开始`;
+  for (const name of ["Clued_资料中心使用前必读.md", "Whimwren_资料中心使用前必读.md"]) {
+    const entry = `${nav}/${name}`;
+    const adopt = check({ operation: "adopt", artifact_role: "clued_resource", target_kind: "file", source_path: entry });
+    assert.equal(adopt.status, "allow", JSON.stringify({ name, adopt }));
+    const replace = check({ operation: "replace", artifact_role: "clued_resource", target_kind: "file", destination_path: entry });
+    assert.equal(replace.status, "allow", JSON.stringify({ name, replace }));
+    for (const request of [
+      { operation: "write", target_kind: "file", destination_path: entry },
+      { operation: "create", target_kind: "file", destination_path: entry },
+      { operation: "delete", target_kind: "file", source_path: entry, governance_class: "ordinary" },
+      { operation: "rename", target_kind: "file", source_path: entry, destination_path: `${nav}/x.md` },
+      { operation: "adopt", target_kind: "directory", source_path: entry },
+    ]) {
+      const result = check({ artifact_role: "clued_resource", ...request });
+      assert.equal(result.error_code, "RESOURCE_CENTER_NAVIGATION_ENTRY_PROTECTED", JSON.stringify({ name, request }));
+    }
+  }
+  for (const name of ["whimwren_资料中心使用前必读.md", "Whimwren_资料中心使用前必读_v2.md", "Kooyumi_资料中心使用前必读.md",
+    "Whimwren_资料中心使用前必读.md.bak"]) {
+    for (const request of [
+      { operation: "adopt", source_path: `${nav}/${name}` },
+      { operation: "replace", destination_path: `${nav}/${name}` },
+    ]) {
+      const result = check({ artifact_role: "clued_resource", target_kind: "file", ...request });
+      assert.equal(result.error_code, "RESOURCE_CENTER_NAVIGATION_ENTRY_PROTECTED", JSON.stringify({ name, request }));
+    }
+  }
+});

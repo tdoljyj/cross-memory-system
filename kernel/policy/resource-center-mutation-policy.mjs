@@ -4,7 +4,10 @@ export const RESOURCE_CENTER_POLICY_VERSION = "clued.resource-center-mutation-po
 // "adopt" (P7) registers one existing item where it is: source only, nothing written.
 const MUTATIONS = new Set(["create", "write", "move", "rename", "replace", "delete", "restore", "adopt"]);
 const NAVIGATION_DIRECTORY = "00_从这里开始";
-const NAVIGATION_ENTRY = "Clued_资料中心使用前必读.md";
+// The live navigation entry under 00_从这里开始. A resource center set up after the Whimwren rename names it
+// Whimwren_资料中心使用前必读.md; one set up before keeps Clued_资料中心使用前必读.md (existing folders and files are
+// never renamed), so either exact name is the reserved maintenance slot.
+const NAVIGATION_ENTRIES = new Set(["Whimwren_资料中心使用前必读.md", "Clued_资料中心使用前必读.md"]);
 const DEFAULT_STATUS_DIRECTORY_NAMES = [
   "current",
   "current baseline",
@@ -140,7 +143,7 @@ export function evaluateResourceCenterMutation(input) {
     // require the Host's online authority, registered parent, provider identity,
     // grants and CAS. No caller field or profile allowlist can widen this slot.
     if (segments[0] === NAVIGATION_DIRECTORY) {
-      if (targetKind !== "file" || segments.length !== 2 || segments[1] !== NAVIGATION_ENTRY ||
+      if (targetKind !== "file" || segments.length !== 2 || !NAVIGATION_ENTRIES.has(segments[1]) ||
           (operation !== "adopt" && operation !== "replace")) {
         return deny("RESOURCE_CENTER_NAVIGATION_ENTRY_PROTECTED");
       }
