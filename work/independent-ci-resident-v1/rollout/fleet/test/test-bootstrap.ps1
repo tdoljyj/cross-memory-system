@@ -377,6 +377,63 @@ Case 'lifecycle:upgrader operation heartbeat belongs to the live service child' 
   $service.State = 'Stopped'; $service.ProcessId = 0
   Yes (-not (Test-FleetUpgradeInProgress $answer -Now $clock)) 'lifecycle:stopped-upgrader-can-be-abandoned'
 }
+Case 'lifecycle:reinstall cleanup stops only for a live in-place swap (task 9b1d1e9d)' {
+  . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
+  . ([scriptblock]::Create($functions['Get-Key']))
+  . ([scriptblock]::Create($functions['Stop-StageWithCause']))
+  $kept = $FleetResources.ciRoot
+  $root = Join-Path $env:TEMP ('fleet-upgrade-in-flight-' + [Guid]::NewGuid().ToString('N'))
+  $FleetResources.ciRoot = $root
+  try {
+    $dir = Join-Path $root 'resident\upgrade'
+    $null = [IO.Directory]::CreateDirectory($dir)
+    $statusFile = Join-Path $dir 'status.json'
+    $opId = '93f65562-5419-4ca8-bff0-8783ebb1b0d2'
+    # A fixed past beat, never the real clock (the debt list only sheds): the guard's own Test-FleetUpgradeInProgress
+    # reads the real clock, and every check below only needs the beat to sit in the past.
+    $beat = [DateTimeOffset]::Parse('2026-12-09T00:00:00Z')
+    $service = @{Name='CluedCIUpgrader';State='Running';ProcessId=42}
+    $pulse = @{at=$beat.ToUnixTimeMilliseconds();token='fixture'}
+    function Get-FleetServices { $service }
+    function Read-FleetConnectionJson([string]$file) {
+      if ([IO.Path]::GetFileName($file) -ceq 'holder.json') { return @{pid=84;token='fixture'} }
+      $pulse
+    }
+    function Get-CimInstance { @{ProcessId=84;ParentProcessId=42;CreationDate=$beat.UtcDateTime.AddMinutes(-1)} }
+    # Past the guard the real preflight reads the host; the fixture stops it there.
+    function Get-FleetInventory { throw 'FIXTURE_INVENTORY_REACHED' }
+    function Put-Status([string]$text) { [IO.File]::WriteAllText($statusFile, $text) }
+    function Put-Op([string]$state) {
+      Put-Status ('{"contract":"clued.independent-ci.resident-upgrade-status/1","op":{"opId":"' + $opId + '","state":"' + $state + '"}}')
+    }
+    foreach ($state in @('RUNNING','ROLLING_BACK')) {
+      Put-Op $state
+      Throws { Invoke-FleetCleanupPreflight @{} } ('FLEET_REINSTALL_UPGRADE_IN_PROGRESS:' + $opId + '/' + $state) ('lifecycle:live-' + $state + '-is-not-stopped-halfway')
+    }
+    foreach ($state in @('WAITING_GRANT','WAITING_DRAIN','DEFERRED','SUCCEEDED','ROLLED_BACK_PAUSED')) {
+      Put-Op $state
+      Throws { Invoke-FleetCleanupPreflight @{} } 'FIXTURE_INVENTORY_REACHED' ('lifecycle:' + $state + '-is-superseded-by-the-reinstall')
+    }
+    Put-Status '{"contract":"clued.independent-ci.resident-upgrade-status/1","op":null}'
+    Throws { Invoke-FleetCleanupPreflight @{} } 'FIXTURE_INVENTORY_REACHED' 'lifecycle:idle-upgrader-is-no-obstacle'
+    Put-Status '{"op":'
+    Throws { Invoke-FleetCleanupPreflight @{} } ('FLEET_REINSTALL_UPGRADE_IN_PROGRESS:' + [guid]::Empty.ToString('D') + '/UNREADABLE') 'lifecycle:unreadable-status-with-live-upgrader-refused'
+    Put-Op 'RUNNING'
+    $pulse.token = 'another-holder'
+    Throws { Invoke-FleetCleanupPreflight @{} } ('FLEET_UPGRADER_HEARTBEAT_UNKNOWN:' + $opId + '/RUNNING') 'lifecycle:unproven-upgrader-during-swap-refused'
+    $pulse.token = 'fixture'
+    $service.State = 'Stopped'; $service.ProcessId = 0
+    Throws { Invoke-FleetCleanupPreflight @{} } 'FIXTURE_INVENTORY_REACHED' 'lifecycle:stopped-upgrader-swap-is-stale'
+    Put-Status '{"op":'
+    Throws { Invoke-FleetCleanupPreflight @{} } 'FIXTURE_INVENTORY_REACHED' 'lifecycle:unreadable-status-with-stopped-upgrader-is-stale'
+    [IO.File]::Delete($statusFile)
+    $service.State = 'Running'; $service.ProcessId = 42
+    Throws { Invoke-FleetCleanupPreflight @{} } 'FIXTURE_INVENTORY_REACHED' 'lifecycle:no-status-file-is-no-obstacle'
+  } finally {
+    $FleetResources.ciRoot = $kept
+    if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root, $true) }
+  }
+}
 Case 'lifecycle:Windows registration identifies WSL ownership before cleanup' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
   $operator = 'S-1-5-21-1-2-3-1001'

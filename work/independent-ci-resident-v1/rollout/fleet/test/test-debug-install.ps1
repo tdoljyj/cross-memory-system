@@ -2216,6 +2216,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   function Get-FleetProfileDirectory {}
   function Get-LocalUser {}
   function Assert-FleetLocalPath([string]$path) { throw "access denied: $path" }
+  function Assert-FleetNoUpgradeInFlight {}
   function Get-FleetProductPaths { throw 'INCOMPLETE_INVENTORY_REACHED_CLEANUP' }
   $debugContext = @{debugBaseSha256=('a' * 64)}
   try {
