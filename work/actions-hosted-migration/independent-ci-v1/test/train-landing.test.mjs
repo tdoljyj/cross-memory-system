@@ -1770,3 +1770,39 @@ test('N9: only the newest verdict on S counts; inconclusive checks do not fail t
 // Fable 2026-11-20 三态选路 (补：可绕过字段读不到时, the last word): landingRoute reads main's rules (GET /rules/branches/main, each rule
 // with its ruleset) and this App's own bypass of each of those rulesets (GET /rulesets/{id}: current_user_can_bypass). Without
 // whimwren-train-landed the current path, whatever the bypass state; with it push only when every push condition reads back true.
+
+// Merge train mechanical mode 'on': the step commit is built from the verified delta, and GitHub must arrive at the verified tree.
+test('landing port commitBatchStep: blobs, tree, a two-parent commit and a CAS of the batch temp branch; another tree is refused', async () => {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const tree = sha(70), baseTree = sha(71), blob = sha(72), commit = sha(73);
+  let calls = [], answered = tree;
+  const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
+  const fetchImpl = async (url, o) => {
+    if (url.endsWith('/app')) return reply(200, { id: APP });
+    if (url.includes('/access_tokens')) return reply(201, { token: 't', expires_at: new Date(TRAIN_NOW + 3_000_000).toISOString(),
+      permissions: { ...LANDING_PERMISSIONS, metadata: 'read' }, repositories: [{ id: 11, node_id: 'R_11', full_name: REPO }] });
+    const body = JSON.parse(o.body);
+    calls.push([url.replace('https://api.github.com', '').replace(`/repos/${REPO}`, ''), body]);
+    if (url.endsWith('/git/blobs')) return reply(201, { sha: blob });
+    if (url.endsWith('/git/trees')) return reply(201, { sha: answered });
+    if (url.endsWith('/git/commits')) return reply(201, { sha: commit, tree: { sha: body.tree }, parents: body.parents.map(p => ({ sha: p })) });
+    if (url.endsWith('/graphql')) return reply(200, { data: { updateRefs: { clientMutationId: body.variables.input.clientMutationId } } });
+    if (url.includes('/repos/') && o.method === 'GET') return reply(200, {});
+    throw Error(`unexpected request: ${url}`);
+  };
+  const port = createLandingPort({ repository: REPO, repositoryId: 11, appId: APP, installationId: 22, privateKeyProvider: async () => pem,
+    fetchImpl, clock: () => TRAIN_NOW });
+  const input = { batchId: 'b'.repeat(64), generation: 2, tipOid: sha(74), previous: sha(74), head: sha(75), baseTree, tree,
+    files: [{ path: 'gen/a', mode: '100644', oid: blob, content: Buffer.from('x') }, { path: 'gen/b', deleted: true }],
+    message: 'Merge train batch: #1', effectId: 'e'.repeat(64) };
+  assert.equal(await port.commitBatchStep(input), commit);
+  assert.deepEqual(calls.map(c => c[0]), ['/git/blobs', '/git/trees', '/git/commits', '/graphql']);
+  assert.deepEqual(calls[1][1], { base_tree: baseTree, tree: [{ path: 'gen/a', mode: '100644', type: 'blob', sha: blob },
+    { path: 'gen/b', mode: '100644', type: 'blob', sha: null }] });
+  assert.deepEqual(calls[2][1].parents, [input.previous, input.head]);
+  assert.match(JSON.stringify(calls[3][1]), new RegExp(commit));
+  calls = []; answered = sha(76);
+  await assert.rejects(port.commitBatchStep(input), /LANDING_STEP_UNCONFIRMED:trees/);
+  assert.deepEqual(calls.map(c => c[0]), ['/git/blobs', '/git/trees'], 'nothing is committed or moved');
+});

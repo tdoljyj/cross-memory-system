@@ -87,7 +87,7 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
   for (const name of listed) {
     assert.ok(workflowNames.includes(name), `the train waits for ${name}, which is no workflow's name`);
   }
-  assert.deepEqual(listed, ["whimwren-work-admission", "whimwren-boarding", "whimwren-required-tests", "whimwren-required-tests-windows"]);
+  assert.deepEqual(listed, ["whimwren-work-admission", "whimwren-boarding", "whimwren-required-tests", "whimwren-required-tests-windows", "whimwren-train-mechanical"]);
   // 没有工作流文件还提到脚手架。
   const mentions = files.filter((file) => fs.readFileSync(path.join(workflows, file), "utf8").includes("hosted-required"));
   assert.deepEqual(mentions, []);

@@ -1,3 +1,4 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
 // Merge train: a queued pull request that collides with main only on the plugin's version number and generated files is
 // finished by the train instead of going back to its author (ComponentVersioning v0.5 §2 items 4 and 6; Owner decision
 // 0137a8bc). This file only decides; scripts/ci/train-mechanical-candidate.mjs builds and verifies the tree. Pure.
@@ -40,6 +41,9 @@ const SHA40 = /^[0-9a-f]{40}$/;
 const TRIGGER_OF = Object.freeze({ FRONT_NEEDS_MAIN_MERGE: 'conflict', TRAIN_LANDING_CHECK_FAILED: 'version_collision' });
 export const mechanicalRunName = ({ pr, head, previous, trigger }) => `train-mechanical #${pr} ${head} ${previous} ${trigger}`;
 
+// Mode 'on' has its own run names: they are the attempt count, per pull request over both triggers and all its heads.
+export const mechanicalOnRunName = ({ pr, head, tree, trigger }) => `train-mechanical-on #${pr} ${head} ${tree} ${trigger}`;
+
 // events: the beat's accepted batch_cleanup events. A protected-file return names its files and stays with a person.
 // conflictBases: head -> the step commit that head failed to merge into (absent: the member conflicts with the base itself).
 export function mechanicalCandidates(events, conflictBases = new Map()) {
@@ -67,4 +71,27 @@ export function mechanicalDispatches({ config, candidates, titles }) {
     if (plan.run) seen?.push(name);
     return { ...c, run: plan.run, reason: plan.reason };
   });
+}
+
+// Mode 'on': the candidate travels in the job log (no artifact, so no storage), gzipped and cut into marked lines.
+const CANDIDATE_LINE = /whimwren-candidate (\d+)\/(\d+) ([A-Za-z0-9+/=]+)\r?$/;
+export function encodeCandidateLog(text) {
+  const chunks = gzipSync(Buffer.from(text)).toString('base64').match(/.{1,4000}/g);
+  return chunks.map((chunk, i) => `whimwren-candidate ${i + 1}/${chunks.length} ${chunk}\n`).join('');
+}
+// -> the text of the last complete set in the log (the step that prints it runs after the release commands); null without one.
+export function decodeCandidateLog(log) {
+  let parts = [], found = null;
+  for (const line of String(log).split('\n')) {
+    const match = CANDIDATE_LINE.exec(line);
+    if (!match) continue;
+    const [, at, of, chunk] = match;
+    if (at === '1') parts = [];
+    if (Number(at) !== parts.length + 1) { parts = []; continue; }
+    parts.push(chunk);
+    if (parts.length !== Number(of)) continue;
+    try { found = gunzipSync(Buffer.from(parts.join(''), 'base64'), { maxOutputLength: 32 * 1024 * 1024 }).toString('utf8'); } catch { found = null; }
+    parts = [];
+  }
+  return found;
 }

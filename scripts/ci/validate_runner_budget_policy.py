@@ -414,10 +414,10 @@ LONG_TERM_HOSTED_JOBS = {
         # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
         # B4 批三 PR-α（task f8f08b9f）: workflow_run.workflows lists the three whimwren-* names next to the old ones (was 87f731cd…).
-        "control_sha256": "ce8b5faaa0ae721e925c371826107fb7059510eb446b9067ec0fc1064ba1edec",
+        "control_sha256": "1feb4c89b5416f44949f1fb54c31bf0958a42a990a9fa34850754a63259e378c",
         # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
         "jobs": {
-            "tick": "cf761dccec94f97a878cb22ceacdd32e5dfea883c9d50cd2059f89f9f6f2a85a"
+            "tick": "555c1cabbdcfcbd1cbe88796174aa2ce9dc4ba8b43424884370192d659f76b3b"
         }
     },
     "whimwren-boarding.yml": {

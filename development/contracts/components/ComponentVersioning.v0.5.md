@@ -48,9 +48,23 @@ pull request and trigger. That run has read access only; it builds and checks th
 to its own log. It creates no step commit and moves no ref. A candidate that brings a symlink or submodule entry unlike
 main's is refused (`link_in_tree`) before anything is checked out.
 
-`on` is not wired: the train behaves as in `log`. The step commit of §2 lands with its own pull request, after the
-recorded outcomes agree with what people did. That pull request runs `build` and `verify` in separate jobs, because in
-one job the release scripts of the pull request could alter the recorded line.
+In `on` the train composes with `train-mechanical-on.mjs`: a conflicting or colliding member is checked with `main`'s code
+before anything is dispatched, and the batch stays `forming` while the run is not over; the next tick finds the same run by
+name. The dispatched run takes the `tree` input, is named `train-mechanical-on ...`, prints the candidate into its own job
+log (gzipped, marked lines; no artifact is stored) and wakes the train when it completes. The candidate is only data: the
+tick verifies it with `main`'s code, and the landing port creates the step commit on the batch's temporary branch with the
+App permissions it already has.
+
+The member is returned as before only on a definite answer: a refused check, a candidate that says the release command or
+the verification failed, a refused dispatch, no result after 30 minutes, or the attempt limit. No answer, 429, 5xx, a rate
+limit or a failed fetch leave the member queued and the batch is composed again on a later tick. A run that ends without a
+result is dispatched again. The attempt limit counts the `on` runs of one pull request over both triggers and all its
+heads, among the workflow's last 300 runs.
+
+A batch lease lasts 90 seconds and is not renewed, so the tick fetches the history before it takes one. A lease that still
+runs out only costs that tick: the next one composes the batch again and reads the same run.
+
+The mode stays `log` until the recorded outcomes agree with what people did.
 
 ## 4. Changes to v0.4
 

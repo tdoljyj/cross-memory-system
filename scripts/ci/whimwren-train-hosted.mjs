@@ -33,7 +33,7 @@ import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, whimwrenRpc, executionE
 import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/whimwren-runner-job-started.mjs';
 import { postTrainResults, trainBringUp } from './whimwren-train-bring-up.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
-import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './whimwren-train-flaky.mjs';
+import { readFlakyZip, affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './whimwren-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, isCheckName, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
 import { refreshTrainStatus, sameTrainStatus, trainStatusPlan, trainStatusStale } from './whimwren-train-status.mjs';
 import { createGitHubChecksPort, HOSTED_TRAIN_ACTOR_LOGINS } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
@@ -47,6 +47,9 @@ import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../../work/act
 import { createSharedTrainPorts } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-shared-ports.mjs';
 import { MECHANICAL_CONFIG, MECHANICAL_WORKFLOW, mechanicalCandidates, mechanicalDispatches, parseMechanicalTrainConfig }
   from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical.mjs';
+import { createMechanicalOn } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical-on.mjs';
+import { needsNumber, precheck, treeDelta, verifyCandidate } from './train-mechanical-candidate.mjs';
+import { spawnSync } from 'node:child_process';
 
 export const HOSTED_TRAIN_RPC = VERIFY_RPC;
 // The hosted executor's batch command (甲: one more action of the clued_work_verify_v1 branch; the mode value is hosted_train).
@@ -58,7 +61,7 @@ export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // B4 批三 PR-α（双认）：按工作流 name 触发的新旧名字都列（GitHub 允许列出暂不存在的 name）；旧名到 B8 删。
 // 改名 B7（读侧新旧都认）：准入工作流的新 name whimwren-work-admission 也列上（工作流的 name 仍是旧名，写侧以后再换）。
 export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['whimwren-work-admission', 'whimwren-boarding', 'whimwren-required-tests',
-  'whimwren-required-tests-windows']);
+  'whimwren-required-tests-windows', 'whimwren-train-mechanical']);
 // A node reads this from its stage file train-landing.json; the hosted train has one: push, chained batches up to the limit.
 export const HOSTED_TRAIN_LANDING = Object.freeze({ landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
 // Stage 8 checks once and exits (a node's STAGE8_CHECK_MS is its own bound for the same single look).
@@ -318,7 +321,7 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // releaseStranded（PLAN-train-node-offline-park-20261205 2.3）：被拒作废后撤掉旧 S 上排着的运行，辅助，缺省不撤。
 export async function hostedTrainTick({ transport: given, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
   clock = Date.now, live = () => {}, gate = null, noteReturn = null, bringUp = null, log = null, flakyActions = null, stagingRoute = null,
-  hostedRefused = null, releaseStranded = null, noteConflictReturn = null }) {
+  hostedRefused = null, releaseStranded = null, noteConflictReturn = null, mechanical = null }) {
   const config = given?.config;
   const drifted = new Map(), noted = new Map(), returning = new Map();
   const transport = typeof bringUp === 'function' && typeof given?.command === 'function' ? { ...given, command: async payload => {
@@ -374,6 +377,8 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
     ...(typeof hostedRefused === 'function' ? { hostedRefused } : {}),
     ...(typeof releaseStranded === 'function' ? { releaseStranded } : {}),
+    // 任务 12758e2a：打开档的端口（train-mechanical-on.mjs）；没有它时列车与从前一样。
+    ...(mechanical ? { mechanical } : {}),
     // 读不出的成员：原因写进它 head 上的 whimwren-train-status（覆盖上车门刚记的“已过门”）。
     verifyMember: async input => {
       const decision = await hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input });
@@ -500,14 +505,14 @@ export const HOSTED_TICK_PROGRESS_ACTIONS = Object.freeze(['batch_reserve', 'bat
 // reader（托管兜底）：一拍只读一次的可见性、runner 列表、节点登记（beatFacts），推 S 前判落点用，拍末报告共用；缺省不判落点。
 export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
   executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, clock = Date.now, live = () => {},
-  event = null, status = null, bringUp = null, reader = null, env = process.env, mechanical = null }) {
+  event = null, status = null, bringUp = null, reader = null, env = process.env, mechanical = null, mechanicalOn = null }) {
   try { await recordTrainFlaky({ actions, rpc, repository, log }); }
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   // 循环前打开 transport 一次、各步共用；每步的本步动作记在 stepActions，全拍合并后的动作判 schedule_progress。
   const t = transport ?? (typeof openTransport === 'function' ? await openTransport() : null);
   const progressed = [], steps = [], bringUps = [], beatLines = [];
   const conflictBases = new Map(), mechanicalReturns = new Map();
-  const trainLanding = mechanical && mechanical.mode !== 'off' ? watchConflictBases(landing, conflictBases) : landing;
+  const trainLanding = mechanical?.mode === 'log' ? watchConflictBases(landing, conflictBases) : landing;
   let stepActions = [], stepRejected = [];
   // 块 V1：本拍看到的批视图（按 batchId，取最后一次）与结清事件（退队/回队、对分），拍末对账写列车状态检查用。只记，不改任何请求或回复。
   const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [],
@@ -577,7 +582,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   const gate = ({ pr, headSha, lines, red }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines, red });
   const noteReturn = ({ member, changedFiles }) => observed.returnFiles.set(`${member.pr}@${member.headSha}`,
     Array.isArray(changedFiles) ? changedFiles.filter(file => typeof file === 'string') : []);
-  const noteConflictReturn = mechanical && mechanical.mode !== 'off'
+  const noteConflictReturn = mechanical?.mode === 'log'
     ? ({ member, baseSha, reason }) => mechanicalReturns.set(`${member?.pr}@${member?.headSha}`, { base: baseSha, reason }) : null;
   try {
     let result = null;
@@ -585,6 +590,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       stepActions = [];
       stepRejected = [];
       result = await hostedTrainTick({ transport: watched, github, landing: trainLanding, job, layerOfPaths, executorAppId, boarding, clock, live,
+        mechanical: mechanical?.mode === 'on' ? mechanicalOn : null,
         gate, noteReturn, bringUp, log, flakyActions: actions, stagingRoute, hostedRefused, releaseStranded, noteConflictReturn });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions],
         ...(stepRejected.length ? { rejected: [...stepRejected] } : {}) });
@@ -659,7 +665,8 @@ function watchConflictBases(landing, bases) {
 // 任务 12758e2a（ComponentVersioning v0.5 §2）：本拍被退回给人的撞车成员，各派一次无密钥的试算（只记“本来会怎么处理”，不改
 // 退回本身）。派过几次看该工作流最近 100 次运行名。辅助功能：读不到、派不出只记日志，从不抛。
 async function dispatchMechanical({ actions, config, events, conflictBases, log }) {
-  if (!config || config.mode === 'off') return;
+  // 打开档在组链时当场处理（train-mechanical-on.mjs），这里只服务只记录档。
+  if (!config || config.mode !== 'log') return;
   try {
     const candidates = mechanicalCandidates(events, conflictBases);
     if (!candidates.length) return;
@@ -1106,12 +1113,15 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
   const request = async (route, options = {}) => {
     if (!route.startsWith('/') || route.includes('..')) fail('invalid_actions_route');
     const response = await fetchImpl(`${root}${route}`, { ...options, headers });
-    if (response.status !== 200) throw Object.assign(new Error(`actions_github_${response.status}`), { status: response.status });
+    if (response.status !== 200) throw Object.assign(new Error(`actions_github_${response.status}`), { status: response.status,
+      rateLimited: response.headers?.get?.('x-ratelimit-remaining') === '0' || Boolean(response.headers?.get?.('retry-after')) });
     return response;
   };
   return Object.freeze({
     async getJson(route, { signal } = {}) { return (await request(route, signal ? { signal } : {})).json(); },
-    async download(route) { return Buffer.from(await (await request(route, { redirect: 'follow' })).arrayBuffer()); },
+    async download(route, { signal } = {}) {
+      return Buffer.from(await (await request(route, { redirect: 'follow', ...(signal ? { signal } : {}) })).arrayBuffer());
+    },
     async post(route, body, { signal } = {}) {
       if (!route.startsWith('/') || route.includes('..')) fail('invalid_actions_route');
       const response = await fetchImpl(`${root}${route}`, { method: 'POST', headers,
@@ -1267,6 +1277,49 @@ export function hostedRpcPort({ fetchImpl, env, workspace, sleep, log }) {
   };
 }
 
+// 任务 12758e2a 打开档的本机 git：提交只当数据读（核对用 main 上的本文件旁的代码）。拍的检出是浅的，第一次取时补全历史；
+// 令牌经环境变量给 git，不进命令行和仓库配置。
+export function mechanicalGit(workspace, token) {
+  const git = (args, env = {}) => {
+    const done = spawnSync('git', ['-C', workspace, ...args], { env: { ...process.env, ...env }, encoding: 'utf8', timeout: 120_000 });
+    // A failed fetch is the network's trouble, not the pull request's.
+    if (done.status !== 0) {
+      throw Object.assign(new Error(`mechanical_git_${args[0]}_failed`), { code: `mechanical_git_${args[0]}_failed`,
+        transient: args[0] === 'fetch' });
+    }
+    return done.stdout.trim();
+  };
+  const auth = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` };
+  const fetched = new Set();
+  return Object.freeze({
+    async fetch(shas) {
+      const wanted = [...new Set(shas)].filter(sha => !fetched.has(sha));
+      if (!wanted.length) return;
+      if (!wanted.every(sha => /^[0-9a-f]{40}$/.test(sha))) fail('mechanical_git_fetch_failed');
+      const shallow = git(['rev-parse', '--is-shallow-repository']) === 'true';
+      git(['fetch', '--quiet', '--no-tags', ...(shallow ? ['--unshallow'] : []), 'origin', ...wanted], auth);
+      for (const sha of wanted) fetched.add(sha);
+    },
+    // The history of main once, ahead of any batch lease; later fetches are small.
+    async prepare() {
+      if (git(['rev-parse', '--is-shallow-repository']) === 'true') git(['fetch', '--quiet', '--no-tags', '--unshallow', 'origin', 'main'], auth);
+    },
+    async treeOf(sha) { return git(['rev-parse', `${sha}^{tree}`]); },
+    // Is this commit in main's history as it is now. A commit that is not here at all is not.
+    async onMain(sha) {
+      if (!/^[0-9a-f]{40}$/.test(sha ?? '')) return false;
+      const shallow = git(['rev-parse', '--is-shallow-repository']) === 'true';
+      git(['fetch', '--quiet', '--no-tags', ...(shallow ? ['--unshallow'] : []), 'origin', 'main'], auth);
+      return spawnSync('git', ['-C', workspace, 'merge-base', '--is-ancestor', sha, 'FETCH_HEAD'], { timeout: 120_000 }).status === 0;
+    },
+    async precheck(input) { return precheck(workspace, input); },
+    async needsNumber(input) { return needsNumber(workspace, input); },
+    async verify(input) { return verifyCandidate(workspace, input); },
+    async delta(input) { return treeDelta(workspace, input); },
+  });
+}
+
 // 读不到配置按关。
 function readMechanicalConfig(workspace) {
   try { return parseMechanicalTrainConfig(fs.readFileSync(path.join(workspace, MECHANICAL_CONFIG), 'utf8')); } catch { return null; }
@@ -1297,6 +1350,7 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const job = makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: repository, runId: hostedRunId(env), mode: 'on', onSince: iso(now),
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
   let opened = null, result = null, beatError = null;
+  const mechanical = readMechanicalConfig(workspace);
   // 托管兜底：本拍的只读事实读一次，判落点与拍末报告共用。
   const reader = beatFacts({ env, fetchImpl, repository, repositoryId, appId, key, installationId, clock });
   try {
@@ -1306,7 +1360,8 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
       // 块 A：漂移退回后由同一个执行者 App 带起（update-branch＋证明）；令牌由带起模块自己按需铸（contents、pull_requests、checks 写）。
       bringUp: ({ pr, headSha }) => trainBringUp({ env, fetchImpl, pr, head: headSha, now: clock }),
       // 块 V1：列车状态检查由执行者 App 写（hosted 端口本就带 checks: write）。
-      status: github, mechanical: readMechanicalConfig(workspace) });
+      status: github, mechanical, mechanicalOn: createMechanicalOn({ config: mechanical, git: mechanicalGit(workspace, env.GITHUB_TOKEN),
+        actions, landing, log: line => console.log(line), clock }) });
   } catch (e) { beatError = e; }
   // PR-B：拍末报一次，送不出只记日志；之后照旧抛出本拍的错误或输出本拍结论。
   try {
