@@ -291,6 +291,19 @@ function Test-FleetDeclinedLaunch([string]$operationId) {
   } catch { return $false }
 }
 
+# The one rule for "the owner left and came back" after a declined prompt (entry A's markers here, entry B's window in bootstrap).
+# Before an away mark: 'away' when the desktop is not interactive, the session changed, or the last input is no later than the decline;
+# otherwise 'declined'. After it: 'back' once the desktop is interactive with input later than the away mark; otherwise 'away'.
+function Get-FleetOwnerReturnState($declined, $away, [bool]$interactive, [int]$session, $lastInput) {
+  if ($null -eq $away) {
+    if (-not $interactive -or [int]$declined.sessionId -ne $session -or
+        ($null -ne $lastInput -and [DateTimeOffset]$lastInput -le [DateTimeOffset]$declined.at)) { return 'away' }
+    return 'declined'
+  }
+  if ($interactive -and $null -ne $lastInput -and [DateTimeOffset]$lastInput -gt [DateTimeOffset]$away) { return 'back' }
+  'away'
+}
+
 # $true for an operation that already has a declined marker (its launch stays used up; only a new operation is launched).
 function Update-FleetOwnerReturn {
   $operationId = ''
@@ -302,9 +315,7 @@ function Update-FleetOwnerReturn {
   if (-not [IO.File]::Exists($claim + '.away.json')) {
     $declined = $null
     try { $declined = Read-FleetDeliveryJson ($claim + '.declined.json') 4096 } catch { return $true }
-    $input = Get-FleetLastInputAt
-    $left = -not (Test-FleetInteractiveDesktop) -or ([int]$declined.sessionId -ne $session) -or
-      ($null -ne $input -and $input -le [DateTimeOffset]$declined.at)
+    $left = (Get-FleetOwnerReturnState $declined $null (Test-FleetInteractiveDesktop) $session (Get-FleetLastInputAt)) -ceq 'away'
     # Only a new file: the owner is asked once per decline, never once per run of this task.
     if ($left) { try { Write-FleetOperatorRecord ($claim + '.away.json') @{ operationId = $operationId; sessionId = $session; at = $at } -Create } catch { } }
     return $true
@@ -312,8 +323,7 @@ function Update-FleetOwnerReturn {
   if (-not [IO.File]::Exists($claim + '.return.json')) {
     $away = $null
     try { $away = Read-FleetDeliveryJson ($claim + '.away.json') 4096 } catch { return $true }
-    $input = Get-FleetLastInputAt
-    if ((Test-FleetInteractiveDesktop) -and $null -ne $input -and $null -ne $away -and $input -gt [DateTimeOffset]$away.at) {
+    if ($null -ne $away -and (Get-FleetOwnerReturnState $null ([DateTimeOffset]$away.at) (Test-FleetInteractiveDesktop) $session (Get-FleetLastInputAt)) -ceq 'back') {
       try { Write-FleetOperatorRecord ($claim + '.return.json') @{ operationId = $operationId; sessionId = $session; at = $at } -Create } catch { }
     }
   }
