@@ -138,8 +138,10 @@ export async function hostedVerifyMember({ github, layerOfPaths, repository, mem
 //   - admission: the newest kooyumi-admission-verified check run on the head by the executor App, success;
 //   - each light check of the boarding list (entries grouped by check: one green source suffices): in the newest pull_request run of the entry's workflow on the head, the job of the entry's name, success. A job of a
 //     workflow run is GitHub Actions' (App 15368): an entry naming another App is never met here. A same-named check of another
-//     workflow or another App is not read at all; an entry with parts (matrix part-name prefix, 9fa79920) whose job is not yet done is red
-//     as soon as one of its parts is done and neither success nor skipped（分份红）;
+//     workflow or another App is not read at all; an entry with parts (matrix part-name prefix, 9fa79920) whose aggregate job is not yet
+//     done — or not in the run's job list at all while its parts still run (DESK 12-12: affected-tests only appears once every part is
+//     done) — is red as soon as one of its parts is done and neither success nor skipped（分份红）; an entry without parts whose aggregate
+//     job is absent stays 缺失;
 //   - the PR open and not a draft.
 export function boardingVerdict({ boarding, runs, checks, pull, executorAppId }) {
   const lines = [];
@@ -153,20 +155,24 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
   const byCheck = new Map();
   for (const entry of boarding) byCheck.set(entry.check, [...byCheck.get(entry.check) ?? [], entry]);
   for (const [check, entries] of byCheck) {
-    const jobs = entries.map(entry => {
+    const rows = entries.map(entry => {
       const run = runs?.[entry.workflow];
       if (entry.app !== ACTIONS_APP_ID || run?.event !== 'pull_request' || !Array.isArray(run.jobs)) return null;
       return { entry, run, job: run.jobs.find(job => job?.name === entry.job) ?? null };
-    }).filter(row => row?.job);
-    if (jobs.some(({ job }) => job.status === 'completed' && job.conclusion === 'success')) continue;
-    if (jobs.some(({ job }) => job.status !== 'completed')) {
-      // 9fa79920（框架修订 33）：条目带 parts（分份作业名前缀）、聚合作业还没完成时，同一运行同一最新尝试里已有分份完成且非 success/skipped
+    }).filter(row => row);
+    // 9fa79920 返修（DESK 12-12 实测，运行 48819976600）：聚合作业（affected-tests，needs 所有分份，if: always()）在分份还没跑完时
+    // 不在 GitHub 的作业列表里。聚合缺席 ≠ 条目缺失：运行在（有 jobs 数组、pull_request）而条目带 parts 的，聚合作业缺席时仍按分份判；
+    // 不带 parts 的条目仍要找到聚合作业，否则条目缺失（照旧走“缺失”那一支）。
+    const jobs = rows.filter(row => row.job || (typeof row.entry.parts === 'string' && row.entry.parts));
+    if (jobs.some(({ job }) => job && job.status === 'completed' && job.conclusion === 'success')) continue;
+    if (jobs.some(({ job }) => !job || job.status !== 'completed')) {
+      // 9fa79920（框架修订 33）：条目带 parts（分份作业名前缀）、聚合作业还没完成或缺席时，同一运行同一最新尝试里已有分份完成且非 success/skipped
       // ——聚合规则保证任一分份红聚合必红（测试对照 clued-boarding.yml）——就提前判红；其余分份照跑，运行结束时补齐完整红单。
       // 返修 1：同一检查的多个条目互为替代（merge-admission-policy.mjs:183），只有每个条目都"确定红"才判 failed。
-      // 确定红 = 聚合作业已完成且结论不是 success，或聚合未完成但该条目带 parts 且它自己那次运行里有分份作业已完成且结论不是 success/skipped。
+      // 确定红 = 聚合作业已完成且结论不是 success，或聚合未完成/缺席但该条目带 parts 且它自己那次运行里有分份作业已完成且结论不是 success/skipped。
       // 任一条目未完成且没有红分份，仍写"未完成"。red.jobs 汇总所有红条目。
       const allRed = jobs.every(({ entry, run, job }) => {
-        if (job.status === 'completed' && job.conclusion !== 'success') return true;
+        if (job && job.status === 'completed' && job.conclusion !== 'success') return true;
         if (typeof entry.parts === 'string' && entry.parts) {
           const partsRed = run.jobs.filter(row => row.name.startsWith(entry.parts) && row.status === 'completed' && row.conclusion !== 'success' && row.conclusion !== 'skipped');
           if (partsRed.length > 0) return true;
@@ -183,7 +189,7 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
         let firstRunId = jobs[0].run.runId ?? null;
         let firstAttempt = jobs[0].run.runAttempt ?? null;
         for (const { entry, run, job } of jobs) {
-          if (job.status === 'completed' && job.conclusion !== 'success') {
+          if (job && job.status === 'completed' && job.conclusion !== 'success') {
             firstConclusion = firstConclusion ?? job.conclusion;
             allPartsRed.push({ name: job.name, url: job.url ?? null });
           } else if (typeof entry.parts === 'string' && entry.parts) {
@@ -194,7 +200,7 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
             }
           }
         }
-        const isAllAggregateDone = jobs.every(({ job }) => job.status === 'completed');
+        const isAllAggregateDone = jobs.every(({ job }) => job && job.status === 'completed');
         if (isAllAggregateDone) {
           // All aggregates completed and non-success — standard finished-red path.
           lines.push(`${check} 未通过（${jobs[0].job.conclusion}）`);

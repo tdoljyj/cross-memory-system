@@ -2103,6 +2103,38 @@ test('9fa79920 ⑧ (b) entry A aggregate red-done, entry B running -> failed:fal
   assert.ok(v.lines.some(line => /affected-tests/.test(line) && /未完成/.test(line)), JSON.stringify(v.lines));
 });
 
+// 9fa79920 返修（DESK 12-12 实测，运行 48819976600）：聚合作业 affected-tests（needs 所有分份，if: always()）在分份还没跑完时
+// 不在 GitHub 的作业列表里。聚合缺席 ≠ 条目缺失：带 parts 的条目聚合缺席时仍按分份判（有红分份就早红，否则“未完成”）；
+// 不带 parts 的条目聚合缺席仍写“缺失”。修前红：⑨⑩ 写“affected-tests 缺失”。
+test('9fa79920 ⑨ 聚合作业缺席（真实列表形状）：affected-part-2 已红 -> 仍早红，行文“分份红”，red.jobs 只列红分份', () => {
+  const v = pVerdict(pRun({ 'affected-plan': 'success', 'affected-part-1': 'pending', 'affected-part-2': 'failure', 'affected-part-windows-1': 'success' }));
+  assert.equal(v.failed, true, JSON.stringify(v));
+  assert.ok(v.lines.some(line => /affected-tests/.test(line) && /分份红/.test(line)), JSON.stringify(v.lines));
+  assert.equal(v.red.length, 1);
+  assert.equal(v.red[0].check, 'affected-tests');
+  assert.equal(v.red[0].conclusion, 'failure');
+  assert.deepEqual(v.red[0].jobs.map(job => job.name), ['affected-part-2']);
+  assert.match(v.red[0].jobs[0].url, /\/job\/\d+$/);
+});
+
+test('9fa79920 ⑩ 聚合作业缺席、分份无红（在跑/绿/跳过）-> 仍写“未完成”，不判红', () => {
+  const v = pVerdict(pRun({ 'affected-plan': 'success', 'affected-part-1': 'pending', 'affected-part-2': 'success', 'affected-part-windows-1': 'skipped' }));
+  assert.equal(v.failed, false, JSON.stringify(v));
+  assert.deepEqual(v.red, []);
+  assert.ok(v.lines.some(line => /affected-tests 未完成/.test(line)), JSON.stringify(v.lines));
+});
+
+test('9fa79920 ⑪ 聚合作业缺席且条目不带 parts（gitleaks 缺作业）-> 仍写“缺失”，行为不变', () => {
+  const base = pRun({ 'affected-part-2': 'failure' });
+  const run = { ...base, jobs: base.jobs.filter(job => job.name !== 'gitleaks' && job.name !== 'affected-tests') };
+  const v = hostedEntry.boardingVerdict({ boarding: [{ check: 'gitleaks', workflow: BOARDING_WF, job: 'gitleaks', app: ACTIONS }],
+    runs: { [BOARDING_WF]: run }, executorAppId: EXECUTOR, checks: pChecks,
+    pull: { state: 'open', draft: false, head: { sha: T7_HEAD } } });
+  assert.equal(v.failed, false, JSON.stringify(v));
+  assert.deepEqual(v.red, []);
+  assert.ok(v.lines.some(line => /gitleaks 缺失/.test(line)), JSON.stringify(v.lines));
+});
+
 // T5（任务 caa4e357，设计 §3.1 T5）端到端：上车门判红时 head 上的 kooyumi-train-status 写 completed/failure（boarding_failed，
 // 成员留队），重跑未完成写新的 queued“未完成”，转绿照常组批，读不全不写。运行取 clued-boarding 的第 1 / 2 次尝试
 // （runId 47323013285，#1514 现场的形状：affected-part-6 与 affected-tests 失败）。
