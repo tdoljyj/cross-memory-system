@@ -108,11 +108,12 @@ test('the safe summary excludes identity, verifier and unexpected credential val
 
 
 function statement(source, start) {
-  const begin = source.indexOf(start);
+  // The fixture comes from the historical migrations, written with the old schema name; the live schema is whimwren_private.
+  const begin = source.indexOf(start.replaceAll('whimwren_private.', 'clued_private.'));
   assert.ok(begin >= 0, `missing fixture source: ${start}`);
   const end = source.indexOf('\n);', begin);
   assert.ok(end >= 0, `unterminated fixture table: ${start}`);
-  return source.slice(begin, end + 4);
+  return source.slice(begin, end + 4).replaceAll('clued_private.', 'whimwren_private.');
 }
 
 function functionSource(source, name) {
@@ -120,47 +121,47 @@ function functionSource(source, name) {
   assert.ok(begin >= 0, `missing real function: ${name}`);
   const end = source.indexOf('end $$;', begin);
   assert.ok(end >= 0, `unterminated real function: ${name}`);
-  return source.slice(begin, end + 7);
+  return source.slice(begin, end + 7).replaceAll('clued_private.', 'whimwren_private.');
 }
 
 async function minimalSchema() {
   const issuerMigration = await fs.readFile(path.join(root, 'supabase/migrations/20261009070001_issuer_identity_credentials_v1.sql'), 'utf8');
   const oldMigration = await fs.readFile(path.join(root, 'supabase/migrations/20260907173031_clued_connection_authorization_v12.sql'), 'utf8');
   return [
-    `create schema clued_private; create schema extensions; create extension pgcrypto with schema extensions;
-    create function public.clued_authorization_prepare_v12(text,jsonb) returns jsonb language sql as
+    `create schema whimwren_private; create schema extensions; create extension pgcrypto with schema extensions;
+    create function public.whimwren_authorization_prepare_v12(text,jsonb) returns jsonb language sql as
       $$select jsonb_build_object('synthetic_wrapper_marker','issuer_resolve_identity_compatible_v1')$$;`,
-    statement(oldMigration, 'create table clued_private.authorization_issuers_v12 ('),
-    statement(issuerMigration, 'create table if not exists clued_private.issuer_identities_v1 ('),
-    statement(issuerMigration, 'create table if not exists clued_private.issuer_credentials_v1 ('),
+    statement(oldMigration, 'create table whimwren_private.authorization_issuers_v12 ('),
+    statement(issuerMigration, 'create table if not exists whimwren_private.issuer_identities_v1 ('),
+    statement(issuerMigration, 'create table if not exists whimwren_private.issuer_credentials_v1 ('),
     ...['issuer_identity_provision_v1', 'issuer_identity_guard_v1', 'issuer_credential_guard_v1',
       'issuer_credential_stage_v1', 'issuer_credential_activate_v1', 'issuer_credential_retire_v1']
       .map(name => functionSource(issuerMigration, name)),
-    `create trigger issuer_identity_provision_v1 after insert on clued_private.authorization_issuers_v12
-      for each row execute function clued_private.issuer_identity_provision_v1('authorization');
-    create trigger issuer_identity_immutable_v1 before update or delete on clued_private.issuer_identities_v1
-      for each row execute function clued_private.issuer_identity_guard_v1();
-    create trigger issuer_credential_history_immutable_v1 before update or delete on clued_private.issuer_credentials_v1
-      for each row execute function clued_private.issuer_credential_guard_v1();`,
+    `create trigger issuer_identity_provision_v1 after insert on whimwren_private.authorization_issuers_v12
+      for each row execute function whimwren_private.issuer_identity_provision_v1('authorization');
+    create trigger issuer_identity_immutable_v1 before update or delete on whimwren_private.issuer_identities_v1
+      for each row execute function whimwren_private.issuer_identity_guard_v1();
+    create trigger issuer_credential_history_immutable_v1 before update or delete on whimwren_private.issuer_credentials_v1
+      for each row execute function whimwren_private.issuer_credential_guard_v1();`,
   ].join('\n');
 }
 
 async function seedIssuer(client, identity, issuerResource, verifier) {
-  await client.query('insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,$3)',
+  await client.query('insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,$3)',
     [identity, issuerResource, identity === metadata().identity_key ? 'Kooyumi OAuth issuer' : 'Synthetic issuer fixture']);
-  const { id } = (await client.query("select id from clued_private.issuer_identities_v1 where kind='authorization' and legacy_key=$1", [identity])).rows[0];
+  const { id } = (await client.query("select id from whimwren_private.issuer_identities_v1 where kind='authorization' and legacy_key=$1", [identity])).rows[0];
   if (verifier) {
-    const { generation } = (await client.query('select clued_private.issuer_credential_stage_v1($1,$2) generation', [id, verifier])).rows[0];
-    await client.query('select clued_private.issuer_credential_activate_v1($1,$2)', [id, generation]);
+    const { generation } = (await client.query('select whimwren_private.issuer_credential_stage_v1($1,$2) generation', [id, verifier])).rows[0];
+    await client.query('select whimwren_private.issuer_credential_activate_v1($1,$2)', [id, generation]);
   }
   return id;
 }
 
 async function snapshot(client) {
   return (await client.query(`select jsonb_build_object(
-    'issuers', (select jsonb_agg(to_jsonb(a)||jsonb_build_object('__xmin',a.xmin::text) order by token_hash) from clued_private.authorization_issuers_v12 a),
-    'identities', (select jsonb_agg(to_jsonb(i)||jsonb_build_object('__xmin',i.xmin::text) order by id) from clued_private.issuer_identities_v1 i),
-    'credentials', (select jsonb_agg(to_jsonb(c)||jsonb_build_object('__xmin',c.xmin::text) order by issuer_id,generation) from clued_private.issuer_credentials_v1 c)
+    'issuers', (select jsonb_agg(to_jsonb(a)||jsonb_build_object('__xmin',a.xmin::text) order by token_hash) from whimwren_private.authorization_issuers_v12 a),
+    'identities', (select jsonb_agg(to_jsonb(i)||jsonb_build_object('__xmin',i.xmin::text) order by id) from whimwren_private.issuer_identities_v1 i),
+    'credentials', (select jsonb_agg(to_jsonb(c)||jsonb_build_object('__xmin',c.xmin::text) order by issuer_id,generation) from whimwren_private.issuer_credentials_v1 c)
   ) state`)).rows[0].state;
 }
 
@@ -198,13 +199,13 @@ test('provision SQL enforces ownership, isolated registration and immutable repl
       const client = await fixture();
       const oldBefore = await snapshot(client);
       await client.query(buildProvisionSql(metadata()));
-      const issuer = (await client.query(`select a.*, i.id from clued_private.authorization_issuers_v12 a
-        join clued_private.issuer_identities_v1 i on i.legacy_key=a.token_hash and i.kind='authorization'
+      const issuer = (await client.query(`select a.*, i.id from whimwren_private.authorization_issuers_v12 a
+        join whimwren_private.issuer_identities_v1 i on i.legacy_key=a.token_hash and i.kind='authorization'
         where a.resource=$1`, [resource])).rows;
       assert.equal(issuer.length, 1);
       assert.equal(issuer[0].token_hash, metadata().identity_key);
       assert.equal(issuer[0].revoked_at, null);
-      const credentials = (await client.query('select * from clued_private.issuer_credentials_v1 where issuer_id=$1', [issuer[0].id])).rows;
+      const credentials = (await client.query('select * from whimwren_private.issuer_credentials_v1 where issuer_id=$1', [issuer[0].id])).rows;
       assert.equal(credentials.length, 1);
       assert.equal(credentials[0].generation, '1');
       assert.equal(credentials[0].state, 'active');
@@ -249,17 +250,17 @@ test('provision SQL enforces ownership, isolated registration and immutable repl
         const client = await fixture();
         if (state === 'retired') {
           await client.query(buildProvisionSql(metadata()));
-          const id = (await client.query("select id from clued_private.issuer_identities_v1 where kind='authorization' and legacy_key=$1", [metadata().identity_key])).rows[0].id;
-          await client.query('select clued_private.issuer_credential_retire_v1($1,1)', [id]);
+          const id = (await client.query("select id from whimwren_private.issuer_identities_v1 where kind='authorization' and legacy_key=$1", [metadata().identity_key])).rows[0].id;
+          await client.query('select whimwren_private.issuer_credential_retire_v1($1,1)', [id]);
         } else if (state === 'expired') {
           const id = await seedIssuer(client, metadata().identity_key, resource);
-          await client.query(`insert into clued_private.issuer_credentials_v1
+          await client.query(`insert into whimwren_private.issuer_credentials_v1
             (issuer_id,generation,verifier,state,created_at,activated_at,valid_until)
             values($1,1,$2,'active',clock_timestamp()-interval '2 hours',clock_timestamp()-interval '2 hours',clock_timestamp()-interval '1 hour')`,
           [id, metadata().verifier]);
         } else {
           const id = await seedIssuer(client, metadata().identity_key, resource);
-          await client.query('select clued_private.issuer_credential_stage_v1($1,$2)', [id, metadata().verifier]);
+          await client.query('select whimwren_private.issuer_credential_stage_v1($1,$2)', [id, metadata().verifier]);
         }
         await rejectedWithoutChange(client);
       }
@@ -267,7 +268,7 @@ test('provision SQL enforces ownership, isolated registration and immutable repl
 
     await t.test('activation failure rolls back the newly inserted issuer, identity and staged credential', async () => {
       const client = await fixture();
-      await client.query(`create or replace function clued_private.issuer_credential_activate_v1(p_issuer uuid,p_generation bigint)
+      await client.query(`create or replace function whimwren_private.issuer_credential_activate_v1(p_issuer uuid,p_generation bigint)
         returns void language plpgsql set search_path='' as $$begin
           raise exception 'synthetic_activation_failure' using errcode='40001'; end $$;`);
       await rejectedWithoutChange(client);
@@ -277,9 +278,9 @@ test('provision SQL enforces ownership, isolated registration and immutable repl
       for (const role of ['anon', 'authenticated', 'service_role', 'authenticator']) {
         const client = await fixture();
         const before = await snapshot(client);
-        await client.query(`grant usage on schema clued_private to ${role};
-          grant all on all tables in schema clued_private to ${role};
-          grant execute on all functions in schema clued_private to ${role};
+        await client.query(`grant usage on schema whimwren_private to ${role};
+          grant all on all tables in schema whimwren_private to ${role};
+          grant execute on all functions in schema whimwren_private to ${role};
           set role ${role};`);
         await assert.rejects(client.query(buildProvisionSql(metadata())), error => error.code === '42501');
         await client.query('rollback');

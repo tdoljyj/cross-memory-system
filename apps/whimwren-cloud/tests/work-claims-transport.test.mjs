@@ -570,6 +570,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
     work_claim_profile: { profile_id: 'work-claim-v1-default', lease_seconds: 7200 } };
   const expected = {
     ...resume,
+    whimwren_components: CLUED_COMPONENTS,
     clued_components: CLUED_COMPONENTS,
     authority_capture_completeness: { state: 'unknown', basis: 'server_observes_only_writes_that_reached_clued', independent_of: 'currentness' },
     contract_version: CONTRACT_VERSION,
@@ -623,7 +624,8 @@ test('resume folds in contract_version and the live claims; a failed claims read
       assert.equal(result.contract_version, CONTRACT_VERSION);
       assert.equal(result.agent_contract_sha256, CONTRACT_SHA256);
       assert.equal('active_work_claims' in result, false);
-      assert.deepEqual(result.clued_components, CLUED_COMPONENTS, 'component versions do not depend on the work-claims flag');
+      assert.deepEqual(result.whimwren_components, CLUED_COMPONENTS, 'component versions do not depend on the work-claims flag');
+      assert.deepEqual(result.clued_components, CLUED_COMPONENTS, 'the old field name carries the same versions until readers move');
       assert.equal(calls.length, 1);
     } finally { restore(); }
   }

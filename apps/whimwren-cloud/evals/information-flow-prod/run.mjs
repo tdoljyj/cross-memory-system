@@ -8,9 +8,8 @@
 // run-scoped Context Policy -> compile a pack (live tokenizer measurement)
 // -> Evidence withdrawal -> manifest STALE and recompile excludes the record.
 //
-// Required env: WHIMWREN_E2E_EMAIL, WHIMWREN_E2E_PASSWORD (Whimwren rename: the old CLUED_E2E_EMAIL /
-// CLUED_E2E_PASSWORD are still read when the new one is unset or empty). Optional:
-// CLUED_E2E_BASE_URL (default https://whimwren.com), --evidence-out.
+// Required env: WHIMWREN_E2E_EMAIL, WHIMWREN_E2E_PASSWORD. Optional:
+// WHIMWREN_E2E_BASE_URL (default https://whimwren.com), --evidence-out.
 // Writes are permanent and stay in the test account (Receipts are immutable);
 // each run withdraws its own Evidence so later packs exclude its record.
 import crypto from 'node:crypto';
@@ -25,10 +24,10 @@ const TOKENIZER = { package: 'js-tiktoken', version: '1.0.21', encoding: 'o200k_
   model_mapping: 'gpt-4.1-2025-04-14' };
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
-const email = process.env.WHIMWREN_E2E_EMAIL || process.env.CLUED_E2E_EMAIL;
-const password = process.env.WHIMWREN_E2E_PASSWORD || process.env.CLUED_E2E_PASSWORD;
+const email = process.env.WHIMWREN_E2E_EMAIL;
+const password = process.env.WHIMWREN_E2E_PASSWORD;
 if (!email || !password) throw new Error('WHIMWREN_E2E_EMAIL and WHIMWREN_E2E_PASSWORD are required');
-const base = new URL(process.env.CLUED_E2E_BASE_URL ?? 'https://whimwren.com').origin;
+const base = new URL(process.env.WHIMWREN_E2E_BASE_URL ?? 'https://whimwren.com').origin;
 const supabase = resolveSupabasePublicConfig({});
 const runId = crypto.randomBytes(6).toString('hex');
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');

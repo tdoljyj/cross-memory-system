@@ -46,7 +46,7 @@ test("M-LIVE-01: resume and log transport preserve omitted constraints and separ
   try {
     for (const [tool, pathname, expected] of [
       // BUG-20260924-001 L1: resume reports capture completeness next to currentness.
-      ["clued_session_resume", "/v1/continuity/resume", { ...resume, ...CONTRACT_IDENTITY, clued_components: CLUED_COMPONENTS, authority_capture_completeness: {
+      ["clued_session_resume", "/v1/continuity/resume", { ...resume, ...CONTRACT_IDENTITY, whimwren_components: CLUED_COMPONENTS, clued_components: CLUED_COMPONENTS, authority_capture_completeness: {
         state: "unknown", basis: "server_observes_only_writes_that_reached_clued", independent_of: "currentness" } }],
       ["clued_read_log", "/v1/continuity/log", log],
     ]) {
@@ -178,7 +178,7 @@ test("account HTTP, Binding MCP, and OAuth MCP forward the same history flag to 
 test("G6 closure binds the serving Worker commit on Binding and OAuth paths", async () => {
   const worker = await loadWorker();
   const previousFetch = globalThis.fetch;
-  const previousSha = globalThis.__CLUED_BUILD_SHA__;
+  const previousSha = globalThis.__WHIMWREN_BUILD_SHA__;
   const attestedSha = "a".repeat(40);
   const deployedSha = "b".repeat(40);
   const seen = [];
@@ -195,7 +195,7 @@ test("G6 closure binds the serving Worker commit on Binding and OAuth paths", as
   };
   try {
     for (const sourceSha of [attestedSha, deployedSha]) {
-      globalThis.__CLUED_BUILD_SHA__ = sourceSha;
+      globalThis.__WHIMWREN_BUILD_SHA__ = sourceSha;
       for (const token of [bindingToken, "oauth-access-token"]) {
         const response = await worker.fetch(mcpRequest(token, {
           project_id: "11111111-1111-4111-8111-111111111111",
@@ -209,8 +209,8 @@ test("G6 closure binds the serving Worker commit on Binding and OAuth paths", as
     }
   } finally {
     globalThis.fetch = previousFetch;
-    if (previousSha === undefined) delete globalThis.__CLUED_BUILD_SHA__;
-    else globalThis.__CLUED_BUILD_SHA__ = previousSha;
+    if (previousSha === undefined) delete globalThis.__WHIMWREN_BUILD_SHA__;
+    else globalThis.__WHIMWREN_BUILD_SHA__ = previousSha;
   }
 });
 

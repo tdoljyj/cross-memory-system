@@ -269,9 +269,9 @@ test('release CLI checks projection state before and after deployment', async (t
       assert.equal(result.reads.length, 1);
     }
   });
-  // Whimwren rename: until the delete-old-names change, the old CLUED_ATTESTATION_DATABASE_URL still reaches the gate.
-  await t.test('旧名 CLUED_ATTESTATION_DATABASE_URL 仍被读取', async () => {
-    passed(await run('--pre-deploy', [current()], {}, 'CLUED_ATTESTATION_DATABASE_URL'));
+  // Whimwren rename: the old CLUED_ATTESTATION_DATABASE_URL is no longer read; only the new name reaches the gate.
+  await t.test('旧名 CLUED_ATTESTATION_DATABASE_URL 不再被读取', async () => {
+    blocked(await run('--pre-deploy', [current()], {}, 'CLUED_ATTESTATION_DATABASE_URL'), 'attestation_database_url_missing');
   });
   await t.test('部署后投影追平且无心跳，立即通过', async () => {
     const snapshot = current();

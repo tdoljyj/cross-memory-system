@@ -287,7 +287,7 @@ test('a role Binding names its GitHub secret, and a rotation says which secret t
   const f = fixture(); t.after(() => f.unmount());
   await open(f);
   const legacy = f.nodes('article').find(n => f.text(n).includes('clued-work-admission'));
-  assert.ok(f.text(legacy).includes('GitHub 环境 whimwren-admission 的 secret WHIMWREN_ADMISSION_CLUED_TOKEN'));
+  assert.ok(f.text(legacy).includes('GitHub 环境 whimwren-admission 的 secret WHIMWREN_ADMISSION_TOKEN'));
   const plainCard = f.nodes('article').find(n => f.text(n).includes('CI reader'));
   assert.ok(!f.text(plainCard).includes('令牌存放在'), 'a Binding without a role names no secret');
   f.button('轮换为新令牌', legacy).props.onClick(); f.render();
@@ -306,7 +306,7 @@ test('a role Binding names its GitHub secret, and a rotation says which secret t
   const shown = f.nodes('div').find(n => n.props['aria-label'] === '新令牌');
   const alert = f.nodes('p', shown).find(n => n.props.role === 'alert');
   assert.ok(alert, 'the update reminder stands out');
-  assert.ok(f.text(alert).includes('WHIMWREN_ADMISSION_CLUED_TOKEN'));
+  assert.ok(f.text(alert).includes('WHIMWREN_ADMISSION_TOKEN'));
   assert.ok(f.text(alert).includes('旧令牌'));
 });
 

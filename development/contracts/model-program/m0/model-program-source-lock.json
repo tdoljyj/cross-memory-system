@@ -81,9 +81,14 @@
     },
     {
       "id": "object_authority_registry",
-      "path": "upstream/ObjectAuthorityRegistry_model_program_v1_20260918.json",
-      "sha256": "b89bb15a047cd59390428e86d33e8e2fc59d3a83954c68c2393d0e5b3dc4f3cc",
-      "kind": "EXACT_VENDOR_COPY"
+      "path": "upstream/ObjectAuthorityRegistry_model_program_v1_20260918.whimwren.json",
+      "sha256": "3c6340b20a609cf8822e91cee3b8e880a17f3c618e525238d67ba4feda72ef5c",
+      "kind": "RENAME_ONLY_SUCCESSOR_OF_EXACT_VENDOR_COPY",
+      "predecessor": {
+        "path": "upstream/ObjectAuthorityRegistry_model_program_v1_20260918.json",
+        "sha256": "b89bb15a047cd59390428e86d33e8e2fc59d3a83954c68c2393d0e5b3dc4f3cc",
+        "kind": "EXACT_VENDOR_COPY"
+      }
     },
     {
       "id": "carrier_candidate_input",

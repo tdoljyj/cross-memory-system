@@ -280,12 +280,12 @@ export async function main(argv = process.argv.slice(2)) {
   const head = git(['rev-parse', 'HEAD']);
   const status = git(['status', '--porcelain', '--', 'apps/whimwren-cloud', 'development/contracts/integration-runtime']);
   // On a pull_request run HEAD is GitHub's merge commit, whose second parent is the PR head.
-  const prHead = process.env.CLUED_EVIDENCE_PR_HEAD_SHA || null;
+  const prHead = process.env.WHIMWREN_EVIDENCE_PR_HEAD_SHA || null;
   const prHeadMatches = !prHead || prHead === head || commitParents(git(['cat-file', '-p', 'HEAD']))[1] === prHead;
   // The commit is the evidence's subject: unknown, a dirty tree, or a PR head that is not what ran makes
   // the whole document FAIL, whatever the tests said (§17 item 2).
   const commitProblems = [!head && 'HEAD unknown', status === null && 'tree state unknown',
-    status && 'the tree has uncommitted changes', !prHeadMatches && 'CLUED_EVIDENCE_PR_HEAD_SHA is neither HEAD nor its second parent']
+    status && 'the tree has uncommitted changes', !prHeadMatches && 'WHIMWREN_EVIDENCE_PR_HEAD_SHA is neither HEAD nor its second parent']
     .filter(Boolean);
   if (commitProblems.length) {
     evidence.verdict = 'FAIL';
@@ -304,7 +304,7 @@ export async function main(argv = process.argv.slice(2)) {
     },
     run: {
       started_at: startedAt, finished_at: new Date().toISOString(), node: process.version,
-      property_mode: (process.env.WHIMWREN_INTEGRATION_RUNTIME_PROPERTY_FULL || process.env.CLUED_INTEGRATION_RUNTIME_PROPERTY_FULL) === '1' ? 'nightly' : 'ci',
+      property_mode: process.env.WHIMWREN_INTEGRATION_RUNTIME_PROPERTY_FULL === '1' ? 'nightly' : 'ci',
       files: files.map((f) => ({ path: relativeFile(f), sha256: sha256(fs.readFileSync(f)) })),
     },
     ...evidence,

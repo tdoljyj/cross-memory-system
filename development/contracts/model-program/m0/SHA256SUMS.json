@@ -107,8 +107,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/model-program-source-lock.json",
-      "sha256": "5198d10dca4604151312ad827a9be09b28551a34663d76cdce85b9de7745bff2",
-      "bytes": 6598
+      "sha256": "d98887bad4fd065c5e3da538d30fd48fa8c1fd68048eacd20ca3c8c7470e4fd5",
+      "bytes": 6869
     },
     {
       "path": "development/contracts/model-program/m0/MODEL-SOURCE-POLICY.json",
@@ -147,8 +147,8 @@
     },
     {
       "path": "development/contracts/model-program/m0/registries/VocabularyObjectAuthorityRegistry.json",
-      "sha256": "3245d5b36e7fb66083b71331d278cfcc76bcc6389089593b5e523e4bbdbb8fed",
-      "bytes": 2071
+      "sha256": "0f765b3c4220db6112ca675ee2bc13f21f76604f658e8d1ef2fb3234dc27f69b",
+      "bytes": 2080
     },
     {
       "path": "development/contracts/model-program/m0/release/TierReleaseSourceLock_flagship.json",
@@ -336,6 +336,11 @@
       "bytes": 2412
     },
     {
+      "path": "development/contracts/model-program/m0/upstream/ObjectAuthorityRegistry_model_program_v1_20260918.whimwren.json",
+      "sha256": "3c6340b20a609cf8822e91cee3b8e880a17f3c618e525238d67ba4feda72ef5c",
+      "bytes": 2814
+    },
+    {
       "path": "development/contracts/model-program/m0/upstream/Phase2EntryDevelopmentReadinessDecision_PASS_20260918.json",
       "sha256": "81f671b5e4504111c40826134bf67fc82d699e0a0f7667d67d91973820d6b254",
       "bytes": 4587
@@ -367,8 +372,8 @@
     },
     {
       "path": "scripts/model-program/validate_m0_foundation.py",
-      "sha256": "7aaf6dc5a2bc9d797ed96244c068a7507403a3ab9bb3734fb630069ff3dbb0e0",
-      "bytes": 25900
+      "sha256": "f2475360afb3037047530b0dcdc369b81d1976ad226ea4e610e837229c80eceb",
+      "bytes": 27704
     },
     {
       "path": "tests/fixtures/model-program-m0/fixtures.json",
@@ -382,8 +387,8 @@
     },
     {
       "path": "tests/test_model_program_m0.py",
-      "sha256": "1922d944ed0c06a672e44f22106e8bef1bd72914ef6139be3fc287897b90dadc",
-      "bytes": 1853
+      "sha256": "e7224c59e4529732a891d67e5b0050d1c6cbec318f435047551af40bf7fcde6f",
+      "bytes": 2907
     }
   ]
 }

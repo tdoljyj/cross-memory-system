@@ -158,7 +158,7 @@ export async function readExactRequest(database, requestId) {
   try {
     await database.query("set local statement_timeout = '10000ms'");
     const result = await database.query(
-      'select * from clued_storage_source.authorization_request_snapshot_v2($1::uuid)', [requestId]);
+      'select * from whimwren_storage_source.authorization_request_snapshot_v2($1::uuid)', [requestId]);
     if (result.rows.length !== 1) fail('source_request_mismatch');
     await database.query('commit');
     return result.rows[0];
@@ -213,7 +213,7 @@ async function main() {
   if (args.length === 0 || (args.length === 1 && args[0] === '--help')) {
     console.log('Read-only, secret-filtered registration evidence. Does NOT grant storage access.\n'
       + 'node scripts/storage-client-registration-source.mjs --request-id UUID --expected-request-digest SHA256 --expected-release-sha COMMIT --output NEW_JSON_PATH\n'
-      + 'Run only in the reviewed deployment environment with WHIMWREN_ATTESTATION_DATABASE_URL (or the old CLUED_ATTESTATION_DATABASE_URL), CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.');
+      + 'Run only in the reviewed deployment environment with WHIMWREN_ATTESTATION_DATABASE_URL, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.');
     return;
   }
   const options = {};
@@ -228,8 +228,7 @@ async function main() {
   const releaseSha = readSourceGit(['rev-parse', 'HEAD']);
   if (releaseSha !== options['--expected-release-sha'] || readSourceGit(['status', '--porcelain', '--untracked-files=normal'])) fail('source_checkout_not_reviewed_clean');
   const configuration = JSON.parse(await readFile(resolve(appDirectory, 'wrangler.production.jsonc'), 'utf8'));
-  // Whimwren rename: the new name first, the old one while callers still set it.
-  const databaseUrl = process.env.WHIMWREN_ATTESTATION_DATABASE_URL || process.env.CLUED_ATTESTATION_DATABASE_URL;
+  const databaseUrl = process.env.WHIMWREN_ATTESTATION_DATABASE_URL;
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!databaseUrl || !accountId || !token) fail('source_environment_invalid');
