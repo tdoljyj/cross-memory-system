@@ -137,7 +137,7 @@ test('用例 3：push 触发都有分支过滤且不匹配 clued-test/**；workf
   }
 });
 
-test('用例 2：全仓库只有 clued-targeted-tests.yml 与 clued-boarding.yml 的运行步骤设 CLUED_CI_TARGETED_REMOTE，值是 hosted；两份工作流都不拿令牌', () => {
+test('用例 2：全仓库只有 clued-targeted-tests.yml 与 clued-boarding.yml 的运行步骤设 CLUED_CI_TARGETED_REMOTE，值是 hosted；clued-targeted-tests.yml 不拿令牌，clued-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
   const root = path.join(ROOT, '.github');
   const setters = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath ?? entry.path, entry.name))
@@ -159,7 +159,34 @@ test('用例 2：全仓库只有 clued-targeted-tests.yml 与 clued-boarding.yml
     assert.ok(run, `${id} 有运行步骤`);
     assert.ok(run.includes('\n          CLUED_CI_TARGETED_REMOTE: hosted\n'), `${id} 变量设在运行步骤的 env 里，值 hosted`);
   }
-  assert.doesNotMatch(boarding, /github\.token|GH_TOKEN/, 'clued-boarding.yml 托管作业不拿令牌');
+  // 任务 cebb0699：令牌只防跑候选代码的作业拿到。设 CLUED_CI_TARGETED_REMOTE 的作业整块不见令牌；全文件引用令牌的
+  // 只许 affected-plan 的两步实测秒数（只跑 trusted/ 下的脚本、令牌只在步骤 env、作业令牌只读），别处出现即红。
+  const TOKEN = /github\.token|GH_TOKEN|GITHUB_TOKEN|secrets\./;
+  const boardingJobs = jobs(boarding);
+  const runners = [...boardingJobs].filter(([, block]) => block.includes('CLUED_CI_TARGETED_REMOTE')).map(([id]) => id);
+  assert.deepEqual(runners, ['affected-part', 'affected-part-windows'], '跑候选代码的作业就这两个');
+  for (const id of runners) assert.doesNotMatch(boardingJobs.get(id), TOKEN, `${id}：跑候选代码的作业不拿令牌`);
+  const plan = boardingJobs.get('affected-plan');
+  assert.ok(plan, '有 affected-plan 作业');
+  assert.doesNotMatch(plan, /CLUED_CI_TARGETED_REMOTE/, 'affected-plan 不跑候选代码');
+  assert.deepEqual(childKeys(subBlock(plan, 'permissions') ?? '', 6), ['actions', 'contents'], 'affected-plan 令牌只有两项权限');
+  assert.match(plan, /^ {6}actions: read$/m, 'actions 只读');
+  assert.match(plan, /^ {6}contents: read$/m, 'contents 只读');
+  let rest = boarding;
+  for (const name of ['Measured shard seconds (linux)', 'Measured shard seconds (windows)']) {
+    const step = stepBlock(plan, name);
+    assert.ok(step, `affected-plan 有 ${name}`);
+    const env = subBlock(step, 'env') ?? '';
+    assert.match(env, /^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/m, `${name}：令牌放在步骤 env`);
+    assert.doesNotMatch(step.replace(env, ''), TOKEN, `${name}：令牌只出现在步骤 env`);
+    assert.doesNotMatch(step, /^ {8}uses:|candidate|working-directory/m, `${name}：不用 action、不碰候选检出`);
+    const scripts = [...step.matchAll(/\bnode\s+(\S+)/g)].map((match) => match[1]);
+    assert.ok(scripts.length > 0, `${name}：运行脚本`);
+    for (const script of scripts) assert.match(script, /^trusted\/scripts\//, `${name}：只跑 trusted/ 下的脚本`);
+    assert.ok(rest.includes(step), `${name}：步骤原文可定位`);
+    rest = rest.replace(step, '');
+  }
+  assert.doesNotMatch(rest, TOKEN, 'clued-boarding.yml 别处不引用令牌');
 });
 
 test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 CLUED_CI_TARGETED_REMOTE 是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {

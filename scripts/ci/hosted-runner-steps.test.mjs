@@ -372,3 +372,25 @@ test('任务 ae9796a9：.github 下的 .deb 都经 pinned-deb.mjs 按钉住的 S
   }
   assert.deepEqual(findings, []);
 });
+
+// Task cebb0699（方案 A）：affected-plan 作业为两个平台分别取实测秒数、分别传给 affected-plan.mjs；取不到只退回仓库表。
+test('affected-plan 作业分平台传入实测秒数，取实测只读、不挡上车', () => {
+  const block = jobs(text).get('affected-plan');
+  assert.ok(block, 'clued-boarding.yml 没有 affected-plan 作业');
+  assert.match(block, /permissions:\n      actions: read\n      contents: read\n/, '取运行列表和日志要 actions: read，其余只读');
+  for (const [flavor, workflow] of [['linux', 'clued-required-tests.yml'], ['windows', 'clued-required-tests-windows.yml']]) {
+    const start = block.indexOf(`        id: seconds-${flavor}\n`);
+    assert.ok(start >= 0, `缺 seconds-${flavor} 步骤`);
+    const step = block.slice(start, block.indexOf('\n      - ', start));
+    assert.match(step, /continue-on-error: true/);
+    assert.ok(step.includes(`CLUED_SHARD_WORKFLOW: ${workflow}`), `seconds-${flavor} 读 ${workflow} 的实测`);
+    assert.match(step, /node trusted\/scripts\/ci\/shard-seconds-latest\.mjs/);
+    assert.match(step, /GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
+  }
+  assert.match(block, /SECONDS_LINUX: \$\{\{ steps\.seconds-linux\.outputs\.shard_seconds \}\}/);
+  assert.match(block, /SECONDS_WINDOWS: \$\{\{ steps\.seconds-windows\.outputs\.shard_seconds \}\}/);
+  assert.match(block, /affected-plan\.mjs --platform linux [^\n]*\$\{linux_seconds_args\[@\]\}/);
+  assert.match(block, /affected-plan\.mjs --platform win32 [^\n]*\$\{windows_seconds_args\[@\]\}/);
+  // 受信基线的脚本还没有 --seconds-json 时不传（同 --root 的做法），不让未知参数挡上车。
+  assert.match(block, /grep -q -- "'--seconds-json'" trusted\/scripts\/ci\/affected-plan\.mjs/);
+});

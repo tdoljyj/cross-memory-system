@@ -2,7 +2,8 @@
 // 受影响测试计划：PR 只跑改动波及的测试（规划 PLAN-pr-to-merge-latency-20261202 §2 A1、§3 K7a）。
 // 绝不返回空计划，除非只改了不属于任何套件的文件（mode=empty）。
 // --root 指定被计划的候选工作树（工作流里可信副本对候选树出计划）。
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -175,14 +176,37 @@ export async function affectedPlan({ files, platform = 'linux', root = ROOT, sec
   return { mode, groups, parts, partSeconds: loads, reasons, graphMs };
 }
 
+// 外部实测秒数表（任务 cebb0699）：shard-seconds-latest.mjs 取到的最近一次全绿运行的实测，形状同 CLUED_SHARD_SECONDS_JSON
+// （{"<文件或命令键>": 整数秒}）。文件读不到、是空的或不合形状就是 { table: null, reason }，调用方退回仓库表：辅助功能出错只"不做"。
+export function secondsFromFile(file) {
+  let text;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (error) {
+    return { table: null, reason: `${path.basename(file)} 读不到（${error?.code ?? error?.message ?? error}）` };
+  }
+  if (text.trim() === '') return { table: null, reason: `${path.basename(file)} 是空的（没取到实测）` };
+  const dir = mkdtempSync(path.join(tmpdir(), 'affected-seconds-'));
+  try {
+    const copy = path.join(dir, 'ci-shard-seconds.json');
+    writeFileSync(copy, text); // 用 readShardSeconds 同一套校验，表的含义与仓库表一致
+    const { table, problem } = readShardSeconds(copy);
+    if (problem || table.size === 0) return { table: null, reason: `${path.basename(file)} 不合形状或是空表` };
+    return { table, reason: `${table.size} 个键` };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 export function parseArgs(argv) {
-  const options = { platform: 'linux', filesFrom: null, base: null, root: null };
+  const options = { platform: 'linux', filesFrom: null, base: null, root: null, secondsJson: null };
   for (let at = 0; at < argv.length; at += 1) {
     const arg = argv[at];
     if (arg === '--platform') options.platform = argv[at += 1];
     else if (arg === '--files-from') options.filesFrom = argv[at += 1];
     else if (arg === '--base') options.base = argv[at += 1];
     else if (arg === '--root') options.root = path.resolve(argv[at += 1]);
+    else if (arg === '--seconds-json') options.secondsJson = path.resolve(argv[at += 1]);
     else throw new Error('未知参数：' + arg);
   }
   if (!PLATFORMS.includes(options.platform)) throw new Error('未知平台：' + options.platform);
@@ -200,7 +224,14 @@ async function main(argv) {
   // stdout 只承载计划 JSON（工作流把整段 stdout 当计划解析，Task 1857d234）：计划期间下游的诊断（如选择器对候选缺失文件的
   // ::notice，默认 console.log）一律改写 stderr。
   console.log = console.error;
-  const plan = await affectedPlan({ files, platform, root });
+  // 外部实测表读得到就按它装份，读不到退回候选树的仓库表（原因写 stderr，不挡上车）。
+  let seconds = null;
+  if (options.secondsJson) {
+    const loaded = secondsFromFile(options.secondsJson);
+    seconds = loaded.table;
+    console.log(`affected-plan: ${platform} ` + (seconds ? `按实测秒数装份（${loaded.reason}）` : `没用实测秒数，用仓库表：${loaded.reason}`));
+  }
+  const plan = await affectedPlan({ files, platform, root, seconds });
   const include = [];
   plan.parts.forEach((part, at) => {
     for (const entry of part) {
