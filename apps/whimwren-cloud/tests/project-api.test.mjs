@@ -34,7 +34,7 @@ test("exposes the Project Lifecycle v2 mutation tool and hashes binding credenti
   try {
     const response = await worker.fetch(new Request("https://clued.test/mcp", {
       method: "POST",
-      headers: { authorization: `Bearer clued_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer whimwren_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
         name: "whimwren_project_mutate",
         arguments: { operation: "create", project_schema_version: 2, base_version: null, idempotency_key: "project-0001", mutation: { name: "Clued", progress_status: "not_started", aliases: [] } },
@@ -127,7 +127,7 @@ test("MCP publishes delete and merge and forwards their parameters to the v2 RPC
   };
   const call = async (body) => (await (await worker.fetch(new Request("https://clued.test/mcp", {
     method: "POST",
-    headers: { authorization: `Bearer clued_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer whimwren_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...body }),
   }), env, ctx)).json()).result;
   try {

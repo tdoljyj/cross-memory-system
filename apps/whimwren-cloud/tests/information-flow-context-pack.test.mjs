@@ -25,7 +25,7 @@ const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   PROJECT_VIEWS_V2: 'true',
   ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
 };
-const bindingToken = `clued_bnd_${'i'.repeat(43)}`;
+const bindingToken = `whimwren_bnd_${'i'.repeat(43)}`;
 const encoder = new Tiktoken(o200kBase);
 
 let contextPackModule;
@@ -289,7 +289,7 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
 
 test('policy acceptance schedules the post-commit projection refresh; compiles do not', async () => {
   const worker = await loadContinuityWorker();
-  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
+  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `whimwren_bnd_${'p'.repeat(43)}` };
   await withStorage((rpc) => rpc?.startsWith('whimwren_mcp_projection_refresh') ? { status: 'idle' }
     : rpc === 'whimwren_user_context_pack' ? fakePack() : { status: 'committed', supplemental: { outcome: 'accepted' } },
   async () => {

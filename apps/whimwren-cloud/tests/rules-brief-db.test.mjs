@@ -68,7 +68,7 @@ test('the rules brief is resume read without writing', async (t) => {
     const stranger = await account('stranger@example.invalid');
     // context_keys always holds '*': the itemized grant, not the key list, must decide.
     const connection = async (userId, name, entries) => {
-      const token = `clued_bnd_${crypto.randomBytes(32).toString('base64url')}`;
+      const token = `whimwren_bnd_${crypto.randomBytes(32).toString('base64url')}`;
       const id = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'fixture',$2,$3,array['context:read','context:write','audit:read'],array['*']) returning id`,
       [userId, name, sha256(token)])).rows[0].id;
@@ -231,7 +231,7 @@ test('the rules brief is resume read without writing', async (t) => {
         const prepared = (await page.query('select public.whimwren_authorization_prepare_v12($1,$2) v', [issuer, {
           request_digest: hash(), client_id: 'brief-client', client_name: 'Brief client',
           redirect_uri: 'https://client.example.invalid/callback', resource, requested_scopes: ['context:read'] }])).rows[0].v;
-        const token = `clued_bnd_${crypto.randomBytes(32).toString('base64url')}`;
+        const token = `whimwren_bnd_${crypto.randomBytes(32).toString('base64url')}`;
         const expires = (await admin.query(`select (now()+interval '1 day')::text v`)).rows[0].v;
         await page.query('select public.whimwren_authorization_approve_v12($1,$2,$3,$4,$5,$6) v',
           [issuer, prepared.request_id, prepared.version, JSON.stringify(selected), sha256(token), expires]);
@@ -354,7 +354,7 @@ test('the rules brief is resume read without writing', async (t) => {
 
     await t.test('unknown and revoked connections get an authorization error and no rules', async () => {
       await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [daily.id]);
-      for (const who of [{ token: `clued_bnd_${'z'.repeat(43)}` }, daily]) {
+      for (const who of [{ token: `whimwren_bnd_${'z'.repeat(43)}` }, daily]) {
         const { status, body } = await call(who, { event: 'UserPromptSubmit', client_session_id: 'host-session' });
         assert.equal(status, 403, JSON.stringify(body));
         assert.ok(!JSON.stringify(body).includes('Short global'));

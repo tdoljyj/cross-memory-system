@@ -17,7 +17,7 @@ const request = token => new Request('https://clued.example/mcp', {
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_project_list', arguments: { limit: 10 } } }),
 });
 
-function mutateRequest(token = 'clued_bnd_isolated-fixture') {
+function mutateRequest(token = 'whimwren_bnd_isolated-fixture') {
   return new Request('https://clued.example/mcp', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
@@ -216,7 +216,7 @@ test('a revoked or expired connection stays an HTTP 403 without an OAuth challen
       assert.equal(new URL(url).pathname, '/rest/v1/rpc/whimwren_project_list_v2');
       return Response.json({ code: '42501', message: 'authorization_revoked_or_expired' }, { status: 401 });
     };
-    const response = await handle(request('clued_bnd_isolated-fixture'), env);
+    const response = await handle(request('whimwren_bnd_isolated-fixture'), env);
     assert.equal(response.status, 403);
     assert.equal(response.headers.has('www-authenticate'), false);
     const body = await response.json();
@@ -232,7 +232,7 @@ test('a missing context or action is a tool error that says what to request (Per
   const project = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
   const recordsEnv = { ...env, PROJECT_VIEWS_V2: 'true' };
   const mutate = args => new Request('https://clued.example/mcp', {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'whimwren_record_mutate', arguments: args } }),
   });
   try {
@@ -259,7 +259,7 @@ test('a missing context or action is a tool error that says what to request (Per
     const close = (await (await handle(mutate({ operation: 'close', scope: 'global' }), recordsEnv)).json()).result;
     assert.deepEqual(close.structuredContent.error.suggested_request.resources, ['permission:global/close']);
     // Project lifecycle is not a connection.permission resource: no suggestion is guessed.
-    const projects = (await (await handle(request('clued_bnd_isolated-fixture'), env)).json()).result;
+    const projects = (await (await handle(request('whimwren_bnd_isolated-fixture'), env)).json()).result;
     assert.equal(projects.isError, true);
     assert.equal(projects.structuredContent.error.code, 'resource_action_not_authorized');
     assert.equal('suggested_request' in projects.structuredContent.error, false);
@@ -271,7 +271,7 @@ test('a refused Project mutation says what the Agent can do next', async () => {
   const declared = { operation: 'create', user_confirmed: true,
     recognition: { confidence: 1, reason: 'Please create a project for the sample', source: 'v2_explicit_create' } };
   const mutate = args => new Request('https://clued.example/mcp', {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 23, method: 'tools/call', params: { name: 'whimwren_project_mutate', arguments: args } }),
   });
   try {
@@ -303,7 +303,7 @@ test('a create the Owner did not ask for reaches the Agent as a tool error that 
   globalThis.fetch = async () => Response.json(refusal);
   try {
     const response = await handle(new Request('https://clued.example/mcp', {
-      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 24, method: 'tools/call',
         params: { name: 'whimwren_project_mutate', arguments: { operation: 'create' } } }),
     }), env);
@@ -317,7 +317,7 @@ test('a create the Owner did not ask for reaches the Agent as a tool error that 
 test('the published Project mutation tool is the frozen one, with the Owner declaration', async () => {
   const baseline = JSON.parse(await readFile(new URL('../evals/public-mcp/tools-list.baseline.json', import.meta.url), 'utf8'));
   const response = await handle(new Request('https://clued.example/mcp', {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
   }), env);
   const published = (await response.json()).result.tools.find(tool => tool.name === 'whimwren_project_mutate');
@@ -348,7 +348,7 @@ test('missing credentials challenge before storage; authorized empty list succee
     const denied = await handle(request(), env);
     assert.equal(denied.status, 401);
     assert.equal(calls, 0);
-    const response = await handle(request('clued_bnd_isolated-fixture'), env);
+    const response = await handle(request('whimwren_bnd_isolated-fixture'), env);
     assert.equal(response.status, 200);
     assert.equal(calls, 1);
     assert.deepEqual((await response.json()).result.structuredContent, { projects: [] });
@@ -361,7 +361,7 @@ test('contract-rule rejections return a tool error instead of an HTTP 403', asyn
     for (const message of ['lifecycle_action_cannot_edit_record_content', 'resume_required', 'project_scope_mismatch',
       'checkpoint_event_not_authorized', 'session_context_mismatch', 'decision_event_requires_record']) {
       globalThis.fetch = async () => Response.json({ code: '42501', message }, { status: 401 });
-      const response = await handle(request('clued_bnd_isolated-fixture'), env);
+      const response = await handle(request('whimwren_bnd_isolated-fixture'), env);
       assert.equal(response.status, 200);
       assert.equal(response.headers.has('www-authenticate'), false);
       const { result } = await response.json();
@@ -373,13 +373,13 @@ test('contract-rule rejections return a tool error instead of an HTTP 403', asyn
     }
     globalThis.fetch = async () => Response.json(
       { code: '42501', message: 'lifecycle_action_cannot_edit_record_content' }, { status: 401 });
-    const { result } = await (await handle(request('clued_bnd_isolated-fixture'), env)).json();
+    const { result } = await (await handle(request('whimwren_bnd_isolated-fixture'), env)).json();
     assert.match(result.structuredContent.error.hint, /closure_summary/);
     globalThis.fetch = async () => Response.json({ code: '42501', message: 'session_context_mismatch' }, { status: 401 });
-    const mismatch = (await (await handle(request('clued_bnd_isolated-fixture'), env)).json()).result;
+    const mismatch = (await (await handle(request('whimwren_bnd_isolated-fixture'), env)).json()).result;
     assert.match(mismatch.structuredContent.error.hint, /Omit context_key to use the session's own context/);
     globalThis.fetch = async () => Response.json({ code: '42501', message: 'decision_event_requires_record' }, { status: 401 });
-    const decisionEvent = (await (await handle(request('clued_bnd_isolated-fixture'), env)).json()).result;
+    const decisionEvent = (await (await handle(request('whimwren_bnd_isolated-fixture'), env)).json()).result;
     // 489152fa B8-G: the hint names the public tool; a retired clued_ name would be refused.
   assert.match(decisionEvent.structuredContent.error.hint, /whimwren_record_mutate/);
   assert.doesNotMatch(decisionEvent.structuredContent.error.hint, /(?<![A-Za-z0-9_])clued_/);
@@ -398,7 +398,7 @@ test('a checkpoint covering another context\'s events is a tool error, not a fir
     };
     const response = await handle(new Request('https://clued.example/mcp', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
+      headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
         name: 'whimwren_session_checkpoint', arguments: {
           session_token: 'clued_ses_fixture', base_version: 1, context_key: 'global', snapshot: {},
@@ -425,7 +425,7 @@ test('a malformed resume context_key is a tool error naming the key format', asy
     };
     const response = await handle(new Request('https://clued.example/mcp', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
+      headers: { 'content-type': 'application/json', authorization: 'Bearer whimwren_bnd_isolated-fixture' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
         name: 'whimwren_session_resume', arguments: { context_key: '00000000-0000-4000-8000-000000000000' } } }),
     }), env);
@@ -444,12 +444,12 @@ test('unlisted and authorization denials keep the HTTP 403', async () => {
   try {
     for (const message of ['record_not_authorized', 'context_access_denied', 'some_future_denial']) {
       globalThis.fetch = async () => Response.json({ code: '42501', message }, { status: 401 });
-      const response = await handle(request('clued_bnd_isolated-fixture'), env);
+      const response = await handle(request('whimwren_bnd_isolated-fixture'), env);
       assert.equal(response.status, 403);
       assert.equal((await response.json()).error.message, message);
     }
     globalThis.fetch = async () => Response.json({ code: 'P0001', message: 'resume_required' }, { status: 400 });
-    assert.equal((await handle(request('clued_bnd_isolated-fixture'), env)).status, 400);
+    assert.equal((await handle(request('whimwren_bnd_isolated-fixture'), env)).status, 400);
   } finally { globalThis.fetch = original; }
 });
 
@@ -462,7 +462,7 @@ const recordInput = {
   mutation: { title: 'PRIVATE-TITLE-DO-NOT-ECHO', content: 'PRIVATE-CONTENT-DO-NOT-ECHO',
     type_fields: { execution_bucket: 'later' } }, idempotency_key: 'bug-20261001-001-fixture',
 };
-const recordRequest = (input, token = 'clued_bnd_isolated-fixture') => new Request('https://clued.example/mcp', {
+const recordRequest = (input, token = 'whimwren_bnd_isolated-fixture') => new Request('https://clued.example/mcp', {
   method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
   body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: {
     name: 'whimwren_record_mutate', arguments: input } }),

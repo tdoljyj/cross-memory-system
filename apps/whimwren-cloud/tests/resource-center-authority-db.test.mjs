@@ -42,7 +42,7 @@ import { testStorageConnections } from "./resource-center-storage-connections-db
 import { seedRefreshUpgrade, verifyRefreshUpgrade } from "./resource-center-refresh-upgrade-db.fixture.mjs";
 import { allowRawTestBindings } from "./raw-binding-grants-fixture.mjs";
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
-import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
+import { EXPAND_MIGRATION, legacySkippedMigrations } from './legacy-name-fixture.mjs';
 import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, SCOPE_MIGRATIONS, SEARCH_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, findGatewayCloseoutMigration, setWorkerGatewayCaller, workerGatewayRpc,
   snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
@@ -94,6 +94,9 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
     await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", CREDENTIAL_PREFIX_ISSUE_MIGRATION), "utf8"));
     for (const name of SCOPE_MIGRATIONS) await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", name), "utf8"));
     for (const name of SEARCH_MIGRATIONS) await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", name), "utf8"));
+    // The replay above ran on the old names, where the B8 files after the rename leave the database alone; run them now.
+    const migrationDir = path.join(process.cwd(), "supabase", "migrations");
+    for (const name of await legacySkippedMigrations(migrationDir)) await admin.query(await fs.readFile(path.join(migrationDir, name), "utf8"));
   });
   const gateway = client(), native = client(), ci = client();
   await gateway.connect(); await native.connect(); await ci.connect();

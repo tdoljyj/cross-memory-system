@@ -8,7 +8,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 const worker = await loadContinuityWorker();
 const origin = 'https://clued.example.invalid';
-const token = 'clued_bnd_' + 'a'.repeat(40);
+const token = 'whimwren_bnd_' + 'a'.repeat(40);
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: 'true', WHIMWREN_STORAGE_JOBS_V1: 'true',
   SUPABASE_URL: 'https://db.example.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key' };
 const ref = { connection_id: '20000000-0000-4000-8000-000000000001', job_id: '10000000-0000-4000-8000-000000000001' };
@@ -45,7 +45,7 @@ test('MCP requires an actual Binding transport and rejects caller authority befo
   const before = globalThis.fetch; let count = 0;
   globalThis.fetch = async () => { count++; throw new Error('must not fetch'); };
   try {
-    for (const bearer of ['', 'native-jwt', 'clued_bnd_short', 'service-role']) {
+    for (const bearer of ['', 'native-jwt', 'whimwren_bnd_short', 'service-role']) {
       assert.equal((await (await submit(undefined, env, undefined, bearer)).json()).result.isError, true);
     }
     const inputs = [null, [], { ...ref, mutation, owner_id: ref.job_id }, { ...ref, mutation, action: 'begin' },

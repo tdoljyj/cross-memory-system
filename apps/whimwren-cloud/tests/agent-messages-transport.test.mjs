@@ -14,7 +14,7 @@ const assets = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fet
 const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true', WHIMWREN_AGENT_MESSAGES_V1: 'true' };
 const claimsOnly = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const bindingToken = `clued_bnd_${'m'.repeat(43)}`;
+const bindingToken = `whimwren_bnd_${'m'.repeat(43)}`;
 const oauthToken = 'account-or-legacy-oauth-token';
 const MESSAGE_TOOLS = ['clued_agent_message_send', 'clued_agent_inbox'];
 // 489152fa B6 batch 1: tools/list publishes whimwren_* names; the calls below

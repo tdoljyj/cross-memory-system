@@ -5,7 +5,7 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   SUPABASE_URL: "https://clued.test",
   SUPABASE_PUBLISHABLE_KEY: "anon-test",
-  WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${"p".repeat(43)}`,
+  WHIMWREN_PROJECTION_BUILDER_TOKEN: `whimwren_bnd_${"p".repeat(43)}`,
 };
 
 test("Projection Builder drains CAS conflicts without exposing or inheriting its credential", async () => {
@@ -115,7 +115,7 @@ async function wakeFixture(t, { outcome = { status: "committed" }, onClaim } = {
   });
   async function post(body, pathname = "/mcp") {
     const response = await worker.fetch(new Request(`https://clued.test${pathname}`, { method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer clued_bnd_${"a".repeat(43)}` },
+      headers: { "content-type": "application/json", authorization: `Bearer whimwren_bnd_${"a".repeat(43)}` },
       body: JSON.stringify(body) }), env, { waitUntil: p => pending.push(p) });
     assert.equal(response.status, 200);
     return response.json();

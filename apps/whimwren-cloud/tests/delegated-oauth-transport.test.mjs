@@ -747,7 +747,7 @@ test('refresh token lifetime follows the chosen authorization lifetime, up to 36
 
 test('OAuth MCP wakes the independent projection Builder only after a successful write', async () => {
   const f = fixture(); try {
-    f.env.WHIMWREN_PROJECTION_BUILDER_TOKEN = `clued_bnd_${'p'.repeat(43)}`;
+    f.env.WHIMWREN_PROJECTION_BUILDER_TOKEN = `whimwren_bnd_${'p'.repeat(43)}`;
     const id = await client(f); const token = await approve(f, id, await begin(f, id));
     assert.equal((await f.run('/mcp', call(token.access_token, 'clued_record_list'))).status, 200);
     await Promise.all(f.background);

@@ -67,7 +67,7 @@ test.after(() => rm(directory, { recursive: true, force: true }));
 
 const env = {
   SUPABASE_URL: "https://db.test", SUPABASE_PUBLISHABLE_KEY: "anon-test",
-  WHIMWREN_DB_GATEWAY_TOKEN: "synthetic-gateway", WHIMWREN_PROJECTION_BUILDER_TOKEN: "clued_bnd_synthetic",
+  WHIMWREN_DB_GATEWAY_TOKEN: "synthetic-gateway", WHIMWREN_PROJECTION_BUILDER_TOKEN: "whimwren_bnd_synthetic",
   WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_REFRESH_V1: "true",
   WHIMWREN_STORAGE_JOBS_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true", WHIMWREN_STORAGE_EXECUTOR_V1: "true",
   WHIMWREN_STORAGE_BINARY_V1: "true",

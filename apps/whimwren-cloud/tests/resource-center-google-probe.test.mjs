@@ -192,7 +192,7 @@ test("native HTTP probe route preserves JWT plus fixed issuer and never accepts 
   };
   try {
     assert.equal((await worker.fetch(request({connection_id:f.connection}),{})).status,404);
-    assert.equal((await worker.fetch(request({connection_id:f.connection},"clued_bnd_"+"a".repeat(64)),env)).status,401);
+    assert.equal((await worker.fetch(request({connection_id:f.connection},"whimwren_bnd_"+"a".repeat(64)),env)).status,401);
     assert.equal((await worker.fetch(request({connection_id:f.connection,observation:{}}),env)).status,403);
     assert.equal(f.rpcs.length,0);
     const response=await worker.fetch(request({connection_id:f.connection}),env);

@@ -308,6 +308,10 @@
       "class": "state",
       "reason": "一次性盘点或迁移留档：盘点完成后不再增长"
     },
+    "whimwren_private.credential_upgrades_v2": {
+      "class": "state",
+      "reason": "排队表：凭据从 cv1 转 cv2 的待办，在同一事务提交时处理并删掉，平时为空"
+    },
     "whimwren_private.currentness_transport_attestations": {
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"

@@ -113,7 +113,7 @@ test("one fixture preserves canonical id and conclusion across REST, MCP, UI and
     const mcp = await worker.fetch(new Request("https://clued.test/mcp", {
       method: "POST",
       headers: {
-        authorization: `Bearer clued_bnd_${"x".repeat(43)}`,
+        authorization: `Bearer whimwren_bnd_${"x".repeat(43)}`,
         "content-type": "application/json",
       },
       body: JSON.stringify({
@@ -244,7 +244,7 @@ test("REST and MCP writes delegate to the same canonical database core wrappers"
 
     const mcp = await worker.fetch(new Request("https://clued.test/mcp", {
       method: "POST",
-      headers: { authorization: `Bearer clued_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer whimwren_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: {
         name: "whimwren_record_mutate", arguments: input,
       } }),

@@ -11,7 +11,7 @@ const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
 };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const bindingToken = `clued_bnd_${'m'.repeat(43)}`;
+const bindingToken = `whimwren_bnd_${'m'.repeat(43)}`;
 
 function request(token, name, args = {}) {
   return new Request('https://clued.test/mcp', {

@@ -130,7 +130,7 @@ test("malformed or refused sweep replies are unavailable and dispatch nothing", 
   });
 });
 
-const token = "clued_bnd_" + "a".repeat(40);
+const token = "whimwren_bnd_" + "a".repeat(40);
 const ref = job(1);
 const status = (state, extra = {}) => ({ ...ref, status: state, request_digest: "a".repeat(64), intent_id: null,
   receipt_id: "30000000-0000-4000-8000-000000000001", execution_permitted: false, ...extra });

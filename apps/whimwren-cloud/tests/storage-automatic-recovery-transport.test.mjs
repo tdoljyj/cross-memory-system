@@ -5,7 +5,7 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 import { scopeString } from "../worker/storage-google-scopes.ts";
 
 const worker = await loadContinuityWorker();
-const origin = "https://clued.example.invalid", token = "clued_bnd_" + "a".repeat(40);
+const origin = "https://clued.example.invalid", token = "whimwren_bnd_" + "a".repeat(40);
 
 async function fixture({currentRegistration = false} = {}) {
   const { createStorageCredentialVault } = await import("../worker/storage-credential-vault.ts");

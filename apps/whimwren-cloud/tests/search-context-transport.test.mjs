@@ -13,7 +13,7 @@ const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/,
 const assets = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
 const env = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const bindingToken = `clued_bnd_${'s'.repeat(43)}`;
+const bindingToken = `whimwren_bnd_${'s'.repeat(43)}`;
 
 function mcp(name, args, method = 'tools/call') {
   return new Request('https://clued.test/mcp', {

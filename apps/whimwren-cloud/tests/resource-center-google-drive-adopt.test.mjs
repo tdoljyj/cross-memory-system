@@ -35,7 +35,7 @@ const resolverFor = d => createGoogleDriveProviderIdentityResolver({ managed_roo
   get_file: d.getFile, list_children: d.listChildren, get_sharing: d.getSharing });
 const fileMutation = { operation: "adopt", target_kind: "file", source_path: TRACK + "/manual.pdf", source_file_id: "file" };
 const dirMutation = { operation: "adopt", target_kind: "directory", source_path: TRACK + "/uploads", source_file_id: "dir" };
-const authorized = m => ({ ...m, artifact_role: "clued_resource", artifact_id: null, governance_class: "ordinary", delete_authority: false });
+const authorized = m => ({ ...m, artifact_role: "whimwren_resource", artifact_id: null, governance_class: "ordinary", delete_authority: false });
 
 async function effectFixture(mutation, d = drive()) {
   const events = [];
@@ -66,7 +66,7 @@ test("adoptShape: one existing item by path and Drive ID, nothing else", () => {
 });
 
 test("mutation policy: adopt names a source only, needs no directory semantics and may sit in a status folder", () => {
-  const base = { profile: { managed_root: ROOT, allowed_root_children: ["20_P_产品与体验"] }, artifact_role: "clued_resource",
+  const base = { profile: { managed_root: ROOT, allowed_root_children: ["20_P_产品与体验"] }, artifact_role: "whimwren_resource",
     operation: "adopt", governance_class: "ordinary" };
   assert.equal(evaluateResourceCenterMutation({ ...base, source_path: TRACK + "/manual.pdf" }).status, "allow");
   assert.equal(evaluateResourceCenterMutation({ ...base, source_path: TRACK + "/uploads", target_kind: "directory" }).status, "allow");

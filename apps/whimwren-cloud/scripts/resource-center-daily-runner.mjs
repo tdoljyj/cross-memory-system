@@ -10,6 +10,7 @@ import { createResourceCenterRecoveryStore, createResourceCenterProviderAttemptS
 import { runDailyJob, validateDailyJob, settleDailyJob } from "../../../kernel/host/resource-center-daily-job.mjs";
 import { createResourceCenterWriteClient } from "../../../kernel/host/resource-center-write-client.mjs";
 import { isContractId } from "../../../kernel/policy/resource-center-contract-ids.mjs";
+import { isResourceCenterArtifactRole } from "../../../kernel/policy/resource-center-mutation-policy.mjs";
 import { withResourceCenterLifecycle, openRenewalStore, activeRenewalCredentials, renewResourceCenter, stopResourceCenter, assertResourceCenterNotStopped, guardedResourceCenterFetch, callRenewal } from "../../../kernel/host/resource-center-renewal.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -184,7 +185,8 @@ async function runWithCredentials(c, mode, secrets) {
     const recovery = createResourceCenterRecoveryStore(c.recovery_path);
     const ticket = await recovery.read_recovery(input.request_key);
     if (ticket.job_id !== input.job_id.toLowerCase() || ticket.profile_id !== c.profile.profile_id) fail("DAILY_SETTLEMENT_JOB_MISMATCH");
-    if (ticket.mutation?.artifact_role !== "clued_resource") fail("DAILY_SETTLEMENT_JOB_MISMATCH");
+    // A ticket journalled before the rename carries the old artifact_role; either value names the same job.
+    if (!isResourceCenterArtifactRole(ticket.mutation?.artifact_role)) fail("DAILY_SETTLEMENT_JOB_MISMATCH");
     const { artifact_role: _role, ...originalArguments } = ticket.mutation;
     const originalJob = validateDailyJob({ job_id: ticket.job_id, tool: "whimwren_resource_center_mutate", arguments: originalArguments });
     const inspector = createDailySettlementInspector(secrets.writer);

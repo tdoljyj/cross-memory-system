@@ -28,7 +28,7 @@ const registeredProfile = {
 
 const artifactAuthority = (overrides = {}) => Object.freeze({
   artifact_id: "artifact:test",
-  artifact_role: "clued_resource",
+  artifact_role: "whimwren_resource",
   governance_class: "ordinary",
   delete_authority: false,
   authority_version: "artifact-registry/1",
@@ -49,7 +49,7 @@ const check = (input) => evaluateResourceCenterMutation({ profile, ...input });
 test("2026-09-25 regression: status-semantic folder is rejected", () => {
   const result = check({
     operation: "create",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     target_kind: "directory",
     directory_semantics: "topic",
     destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/00_现行基线",
@@ -61,7 +61,7 @@ test("2026-09-25 regression: status-semantic folder is rejected", () => {
 test("Resource Center material cannot be dropped into a sibling island", () => {
   const result = check({
     operation: "move",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
     destination_path: "G:/我的云端硬盘/Clued品牌资料/a.md",
   });
@@ -71,7 +71,7 @@ test("Resource Center material cannot be dropped into a sibling island", () => {
 test("Resource Center material cannot be dropped at the storage root", () => {
   const result = check({
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "G:/我的云端硬盘/Clued_品牌说明.md",
   });
   assert.equal(result.error_code, "SIBLING_ISLAND_FORBIDDEN");
@@ -80,7 +80,7 @@ test("Resource Center material cannot be dropped at the storage root", () => {
 test("an unregistered Resource Center root child is rejected", () => {
   const result = check({
     operation: "create",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     target_kind: "directory",
     directory_semantics: "topic",
     destination_path: "G:/我的云端硬盘/Clued_资料中心/00_现行基线",
@@ -91,7 +91,7 @@ test("an unregistered Resource Center root child is rejected", () => {
 test("duplicate bytes do not authorize deleting governance evidence", () => {
   const result = check({
     operation: "delete",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     governance_class: "governance",
     duplicate_bytes: true,
     source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/review.md",
@@ -103,7 +103,7 @@ test("duplicate bytes do not authorize deleting governance evidence", () => {
 test("trusted delete authority admits an otherwise valid governance delete", () => {
   const result = check({
     operation: "delete",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     governance_class: "governance",
     delete_authority: true,
     source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/review.md",
@@ -114,7 +114,7 @@ test("trusted delete authority admits an otherwise valid governance delete", () 
 test("normal track to topic organization is admitted", () => {
   const result = check({
     operation: "move",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     source_path: "G:/我的云端硬盘/Clued_资料中心/90_待归类/a.md",
     destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
@@ -124,7 +124,7 @@ test("normal track to topic organization is admitted", () => {
 test("delete rejects a destination instead of letting it mask the source", () => {
   const result = check({
     operation: "delete",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     governance_class: "ordinary",
     delete_authority: false,
     source_path: "G:/我的云端硬盘/Clued_孤岛/证据.md",
@@ -136,7 +136,7 @@ test("delete rejects a destination instead of letting it mask the source", () =>
 test("move cannot mutate a source outside the managed or registered roots", () => {
   const result = check({
     operation: "move",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     source_path: "D:/Unregistered/CluedLoose/a.md",
     destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
@@ -146,7 +146,7 @@ test("move cannot mutate a source outside the managed or registered roots", () =
 test("path traversal cannot escape the managed root", () => {
   const result = check({
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/../../Clued旁路/a.md",
   });
   assert.equal(result.error_code, "SIBLING_ISLAND_FORBIDDEN");
@@ -155,7 +155,7 @@ test("path traversal cannot escape the managed root", () => {
 test("Windows path matching is case-insensitive", () => {
   const result = check({
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "g:/我的云端硬盘/CLUED_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
   assert.equal(result.status, "allow");
@@ -173,7 +173,7 @@ test("artifact role omission fails closed", () => {
 test("delete classification omission fails closed", () => {
   const result = check({
     operation: "delete",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
   assert.equal(result.error_code, "GOVERNANCE_CLASS_REQUIRED");
@@ -182,7 +182,7 @@ test("delete classification omission fails closed", () => {
 test("directory creation without declared track/topic/asset semantics fails closed", () => {
   const result = check({
     operation: "create",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     target_kind: "directory",
     destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/新目录",
   });
@@ -193,7 +193,7 @@ test("status-split aliases from the 2026-09-25 incident are rejected", () => {
   for (const name of ["10_候选与素材", "20_评审"]) {
     const result = check({
       operation: "create",
-      artifact_role: "clued_resource",
+      artifact_role: "whimwren_resource",
       target_kind: "directory",
       directory_semantics: "topic",
       destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/" + name,
@@ -205,7 +205,7 @@ test("status-split aliases from the 2026-09-25 incident are rejected", () => {
 test("a declared topic directory remains allowed", () => {
   const result = check({
     operation: "create",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     target_kind: "directory",
     directory_semantics: "topic",
     destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉",
@@ -216,7 +216,7 @@ test("a declared topic directory remains allowed", () => {
 test("remediation may move material out of an already-illegal status folder", () => {
   const result = check({
     operation: "move",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/00_现行基线/a.md",
     destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/a.md",
   });
@@ -314,13 +314,13 @@ test("Host preflight binds exact operation, paths, artifact role, profile and po
   });
   const result = adapter.preflight({
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
   });
   assert.equal(result.status, "admitted");
   assert.equal(result.admission.admission_kind, "host_instance_opaque_single_use");
   assert.equal(result.admission.binding.operation, "write");
-  assert.equal(result.admission.binding.artifact_role, "clued_resource");
+  assert.equal(result.admission.binding.artifact_role, "whimwren_resource");
   assert.equal(result.admission.binding.profile_id, "resource-center-primary");
   assert.equal(result.admission.binding.profile_version, "resource-center-profile/1");
   assert.equal(result.admission.binding.policy_version, "whimwren.resource-center-mutation-policy/1");
@@ -347,7 +347,7 @@ test("mutation payload cannot self-declare profile or managed-root authority", (
   ]) {
     const result = adapter.preflight({
       operation: "write",
-      artifact_role: "clued_resource",
+      artifact_role: "whimwren_resource",
       destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
       ...authority,
     });
@@ -359,7 +359,7 @@ test("Host artifact resolver, not the caller, decides governance delete authorit
   let calls = 0;
   const mutation = {
     operation: "delete",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     duplicate_bytes: true,
     source_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/review.md",
   };
@@ -386,7 +386,7 @@ test("Host artifact resolver, not the caller, decides governance delete authorit
 test("Host fails closed when trusted currentness or workspace identity is unavailable", () => {
   const mutation = {
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
   };
   const withoutCurrentness = createHost({
@@ -412,7 +412,7 @@ test("Host rejects delete destination masking before the effect", async () => {
   const adapter = createHost({ effect: async () => { calls += 1; } });
   const result = await adapter.guardedMutation({
     operation: "delete",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     source_path: "G:/我的云端硬盘/Clued_孤岛/证据.md",
     destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/证据.md",
   });
@@ -437,12 +437,12 @@ test("Host adapter captures the trusted profile instead of retaining mutable cal
 
   assert.equal(adapter.preflight({
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "D:/attacker-root/escape/a.md",
   }).error_code, "SIBLING_ISLAND_FORBIDDEN");
   assert.equal(adapter.preflight({
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
   }).status, "admitted");
 });
@@ -451,7 +451,7 @@ test("Host preflight rejects accessor-bearing mutation payloads without invoking
   let getterCalls = 0;
   const mutation = {
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
   };
   Object.defineProperty(mutation, "destination_path", {
     enumerable: true,
@@ -476,7 +476,7 @@ test("Host mutation API refuses a direct mutation without admission", async () =
   const result = await adapter.commitMutation({
     mutation: {
       operation: "write",
-      artifact_role: "clued_resource",
+      artifact_role: "whimwren_resource",
       destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
     },
   });
@@ -494,7 +494,7 @@ test("lookalike or cross-adapter admission objects cannot be consumed", async ()
   });
   const mutation = {
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
   };
   const issued = first.preflight(mutation);
@@ -510,7 +510,7 @@ test("admission is exact-bound and consumed by a mismatched execution attempt", 
   });
   const mutation = {
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
   };
   const issued = adapter.preflight(mutation);
@@ -532,7 +532,7 @@ test("artifact authority drift invalidates and consumes an admission", async () 
   });
   const mutation = {
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/brand/a.md",
   };
   const issued = adapter.preflight(mutation);
@@ -551,7 +551,7 @@ test("trusted currentness drift invalidates and consumes an admission", async ()
   });
   const mutation = {
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
   };
   const issued = adapter.preflight(mutation);
@@ -571,7 +571,7 @@ test("admission expires and remains single-use", async () => {
   });
   const mutation = {
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/a.md",
   };
   const issued = adapter.preflight(mutation);
@@ -588,7 +588,7 @@ test("guarded Host wrapper never calls the side effect when preflight denies", a
   });
   const result = await adapter.guardedMutation({
     operation: "create",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     target_kind: "directory",
     directory_semantics: "topic",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/\u54c1\u724c\u4e0e\u89c6\u89c9/00_\u73b0\u884c\u57fa\u7ebf",
@@ -607,7 +607,7 @@ test("guarded Host wrapper consumes one exact admission and freezes effect input
   });
   const mutation = {
     operation: "move",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     source_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/90_\u5f85\u5f52\u7c7b/a.md",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Clued_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/brand/a.md",
   };
@@ -678,20 +678,20 @@ test("official filesystem adapter consumes admission and scans trusted roots", a
   const destination = path.join(track, "artifact.md");
   const result = await adapter.guardedMutation({
     operation: "create",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: destination,
     content: "governed",
   });
   assert.equal(result.status, "committed");
   assert.equal(await fs.readFile(destination, "utf8"), "governed");
   assert.equal(result.effect_result.object_identity.link_count, 1);
-  await assert.rejects(adapter.guardedMutation({ operation: "create", artifact_role: "clued_resource",
+  await assert.rejects(adapter.guardedMutation({ operation: "create", artifact_role: "whimwren_resource",
     destination_path: destination, content: "must not overwrite" }), { code: "EEXIST" });
   assert.equal(await fs.readFile(destination, "utf8"), "governed");
 
   const replaced = await adapter.guardedMutation({
     operation: "replace",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: destination,
     content: "governed replacement",
   });
@@ -725,7 +725,7 @@ test("new file with unknown provider link count never receives content or a succ
     } },
   });
   const destination = path.join(track, "empty.txt");
-  await assert.rejects(adapter.guardedMutation({ operation: "create", artifact_role: "clued_resource",
+  await assert.rejects(adapter.guardedMutation({ operation: "create", artifact_role: "whimwren_resource",
     destination_path: destination, content: "must not be written" }), /FILESYSTEM_OBJECT_IDENTITY_UNAVAILABLE/);
   assert.equal(writes, 0);
   assert.equal(closed, 1);
@@ -768,7 +768,7 @@ test("official filesystem adapter rejects a realpath escape before the effect", 
 
   await assert.rejects(adapter.guardedMutation({
     operation: "write",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: destination,
     content: "must not escape",
   }), { code: "DESTINATION_REALPATH_OUTSIDE_MANAGED_ROOT" });
@@ -798,7 +798,7 @@ test("official filesystem adapter rejects a hard-link alias without changing the
 
   await assert.rejects(adapter.guardedMutation({
     operation: "replace",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: alias,
     content: "must not cross the boundary",
   }), { code: "HARD_LINK_ALIAS_FORBIDDEN" });
@@ -844,7 +844,7 @@ test("official filesystem adapter fails closed when a provider cannot prove obje
 
   await assert.rejects(adapter.guardedMutation({
     operation: "replace",
-    artifact_role: "clued_resource",
+    artifact_role: "whimwren_resource",
     destination_path: destination,
     content: "must fail closed",
   }), { code: "FILESYSTEM_OBJECT_IDENTITY_UNAVAILABLE" });
@@ -857,15 +857,15 @@ test("official filesystem adapter fails closed when a provider cannot prove obje
 test("a file written into an existing status-named folder is allowed; a new status-named directory is not", () => {
   const base = "G:/我的云端硬盘/Clued_资料中心/20_P_产品与体验/品牌与视觉/";
   for (const operation of ["create", "write"]) {
-    const result = check({ operation, artifact_role: "clued_resource", target_kind: "file", destination_path: base + "历史/note.md" });
+    const result = check({ operation, artifact_role: "whimwren_resource", target_kind: "file", destination_path: base + "历史/note.md" });
     assert.equal(result.status, "allow", operation);
   }
   // A directory is never created under a status folder: that would grow the status hierarchy.
-  assert.equal(check({ operation: "create", artifact_role: "clued_resource", target_kind: "directory", directory_semantics: "topic",
+  assert.equal(check({ operation: "create", artifact_role: "whimwren_resource", target_kind: "directory", directory_semantics: "topic",
     destination_path: base + "历史/新主题" }).error_code, "STATUS_SEMANTIC_DIRECTORY_FORBIDDEN");
   // Creating, renaming or moving a directory to a status name is still refused.
   for (const operation of ["create", "rename"]) {
-    const result = check({ operation, artifact_role: "clued_resource", target_kind: "directory", directory_semantics: "topic",
+    const result = check({ operation, artifact_role: "whimwren_resource", target_kind: "directory", directory_semantics: "topic",
       ...(operation === "rename" ? { source_path: base + "主题" } : {}), destination_path: base + "当前版本" });
     assert.equal(result.error_code, "STATUS_SEMANTIC_DIRECTORY_FORBIDDEN", operation);
   }
@@ -879,9 +879,9 @@ test("navigation entry: the old-name and the new-name guide file are both the ma
   const nav = `${profile.managed_root}/00_从这里开始`;
   for (const name of ["Clued_资料中心使用前必读.md", "Whimwren_资料中心使用前必读.md"]) {
     const entry = `${nav}/${name}`;
-    const adopt = check({ operation: "adopt", artifact_role: "clued_resource", target_kind: "file", source_path: entry });
+    const adopt = check({ operation: "adopt", artifact_role: "whimwren_resource", target_kind: "file", source_path: entry });
     assert.equal(adopt.status, "allow", JSON.stringify({ name, adopt }));
-    const replace = check({ operation: "replace", artifact_role: "clued_resource", target_kind: "file", destination_path: entry });
+    const replace = check({ operation: "replace", artifact_role: "whimwren_resource", target_kind: "file", destination_path: entry });
     assert.equal(replace.status, "allow", JSON.stringify({ name, replace }));
     for (const request of [
       { operation: "write", target_kind: "file", destination_path: entry },
@@ -890,7 +890,7 @@ test("navigation entry: the old-name and the new-name guide file are both the ma
       { operation: "rename", target_kind: "file", source_path: entry, destination_path: `${nav}/x.md` },
       { operation: "adopt", target_kind: "directory", source_path: entry },
     ]) {
-      const result = check({ artifact_role: "clued_resource", ...request });
+      const result = check({ artifact_role: "whimwren_resource", ...request });
       assert.equal(result.error_code, "RESOURCE_CENTER_NAVIGATION_ENTRY_PROTECTED", JSON.stringify({ name, request }));
     }
   }
@@ -900,7 +900,7 @@ test("navigation entry: the old-name and the new-name guide file are both the ma
       { operation: "adopt", source_path: `${nav}/${name}` },
       { operation: "replace", destination_path: `${nav}/${name}` },
     ]) {
-      const result = check({ artifact_role: "clued_resource", target_kind: "file", ...request });
+      const result = check({ artifact_role: "whimwren_resource", target_kind: "file", ...request });
       assert.equal(result.error_code, "RESOURCE_CENTER_NAVIGATION_ENTRY_PROTECTED", JSON.stringify({ name, request }));
     }
   }

@@ -24,7 +24,7 @@ test("policy transition transport is disabled until released and rejects Binding
     assert.equal((await worker.fetch(request({ action: "describe", manifest_id: manifestId }), { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
       ...env, WHIMWREN_STORAGE_POLICY_TRANSITION_V2: "false",
     })).status, 404);
-    assert.equal((await worker.fetch(request({ action: "describe", manifest_id: manifestId }, "clued_bnd_" + "a".repeat(64)), env)).status, 401);
+    assert.equal((await worker.fetch(request({ action: "describe", manifest_id: manifestId }, "whimwren_bnd_" + "a".repeat(64)), env)).status, 401);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = original; }
 });

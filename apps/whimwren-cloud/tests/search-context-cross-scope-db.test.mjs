@@ -77,7 +77,11 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
     assert.notEqual(await definition(), before, 'old and new are different functions');
     const header = 'FUNCTION public.whimwren_mcp_search_context(';
     assert.equal(before.split(header).length, 2);
-    await admin.query(before.replace(header, 'FUNCTION public.whimwren_search_context_before_lazy('));
+    // On the complete chain new Bindings are stored as cv2 (20261226015000); the old copy compares them as the live
+    // function does since 20261226003000.
+    const oldCopy = before.replace(header, 'FUNCTION public.whimwren_search_context_before_lazy(');
+    await admin.query(comparesOld ? oldCopy : oldCopy.replaceAll('=whimwren_private.credential_verifier_v1(p_token_hash)',
+      '=any(whimwren_private.credential_verifiers_v2(p_token_hash))'));
     await admin.query(`do $$
       declare r record; old regprocedure:='public.whimwren_search_context_before_lazy(text,jsonb)'::regprocedure;
       begin

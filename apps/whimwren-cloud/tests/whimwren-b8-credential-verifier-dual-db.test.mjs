@@ -74,7 +74,9 @@ test('B8 credential verifier v2 step 1: cv1 and cv2 both accepted everywhere, no
     const state = async () => ({ bodies: await bodies(), checks: await checks(), added: await added() });
     // atThisFile: the state right after this file, before later migrations patch the same functions.
     let before, checksBefore, atThisFile;
+    // Up to this step only: step 2 (20261226015000) and later files change the writers this test checks.
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((n) => n.endsWith('.sql')).sort()) {
+      if (name > MIGRATION) break;
       if (name === MIGRATION) { before = await bodies(); checksBefore = await checks(); }
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }

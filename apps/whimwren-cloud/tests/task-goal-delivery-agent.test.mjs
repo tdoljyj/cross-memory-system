@@ -18,7 +18,7 @@ const env = { PROJECT_VIEWS_V2: 'true', WHIMWREN_DB_GATEWAY_TOKEN: 'fixture-work
   ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
 const context = { waitUntil() {}, passThroughOnException() {} };
 const call = (worker, name, args) => worker.fetch(new Request('https://clued.test/mcp', {
-  method: 'POST', headers: { authorization: `Bearer clued_bnd_${'x'.repeat(43)}`, 'content-type': 'application/json' },
+  method: 'POST', headers: { authorization: `Bearer whimwren_bnd_${'x'.repeat(43)}`, 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
 }), env, context);
 

@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { createResourceCenterHostAdapter } from "./resource-center-mutation-host.mjs";
+import { isResourceCenterArtifactRole } from "../policy/resource-center-mutation-policy.mjs";
 
 const DEFAULT_SCAN_MAX_DEPTH = 8;
 const DEFAULT_SCAN_MAX_ENTRIES = 10_000;
@@ -300,7 +301,7 @@ async function enumerateEntries(filesystem, profile, classifyObservedEntry) {
       let artifactRole;
       if (classifyObservedEntry) {
         artifactRole = await classifyObservedEntry(Object.freeze({ path: entryPath }));
-        if (artifactRole !== undefined && artifactRole !== null && artifactRole !== "clued_resource") {
+        if (artifactRole !== undefined && artifactRole !== null && !isResourceCenterArtifactRole(artifactRole)) {
           fail("BOUNDARY_SCAN_CLASSIFICATION_INVALID", { scan_path: entryPath });
         }
       }

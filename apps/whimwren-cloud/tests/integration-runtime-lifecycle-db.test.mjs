@@ -398,7 +398,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       return id;
     };
     const rawBinding = async (user, { scopes = ['context:read', 'context:write', 'audit:read'], db = admin } = {}) => {
-      const token = `clued_bnd_${crypto.randomBytes(24).toString('hex')}`;
+      const token = `whimwren_bnd_${crypto.randomBytes(24).toString('hex')}`;
       const { rows } = await db.query(`insert into public.whimwren_agent_bindings(user_id, vendor, agent_name, token_hash, scopes)
         values ($1, 'Test', 'raw', $2, $3) returning id`, [user, sha(token), scopes]);
       return { id: rows[0].id, token, hash: sha(token), user };

@@ -29,7 +29,7 @@ export function fixture(options={}){
     provider:'google-drive',provider_subject:'subject',credential_version:1,mutation,
     profile:{registration_status:'registered',profile_id:ids.profile,profile_version:'cloud/1',policy_version:'whimwren.resource-center-mutation-policy/1',
       managed_root:root,allowed_root_children:['track']},root_folder_id:'root',root_parent_id:'parent',scan_roots:[{folder_id:'parent',path:'G:/My Drive'}]};
-  const authority={artifact_id:null,artifact_role:'clued_resource',governance_class:'ordinary',delete_authority:false,
+  const authority={artifact_id:null,artifact_role:'whimwren_resource',governance_class:'ordinary',delete_authority:false,
     authority_version:'authority/1',currentness_identity:'decision/1',workspace_version:'workspace/1'};
   let currentRequest, semanticAttempt;
   const config={clock:()=>now,

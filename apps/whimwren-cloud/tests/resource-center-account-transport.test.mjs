@@ -12,7 +12,7 @@ test("storage account endpoint is disabled by default and rejects Binding tokens
   globalThis.fetch = async () => { calls++; throw new Error("must not fetch"); };
   try {
     assert.equal((await worker.fetch(request({ action: "list" }), {})).status, 404);
-    assert.equal((await worker.fetch(request({ action: "list" }, "clued_bnd_" + "a".repeat(64)), env)).status, 401);
+    assert.equal((await worker.fetch(request({ action: "list" }, "whimwren_bnd_" + "a".repeat(64)), env)).status, 401);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = original; }
 });
@@ -55,7 +55,7 @@ test("owner storage management is native-only and routes to its exact RPC",async
   };
   try {
     assert.equal((await worker.fetch(ownerRequest({action:"connections"}),{})).status,404);
-    assert.equal((await worker.fetch(ownerRequest({action:"connections"},"clued_bnd_"+"a".repeat(64)),env)).status,401);
+    assert.equal((await worker.fetch(ownerRequest({action:"connections"},"whimwren_bnd_"+"a".repeat(64)),env)).status,401);
     assert.equal(calls.length,0);
     const result=await worker.fetch(ownerRequest({action:"connections"}),{ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",...env,WHIMWREN_STORAGE_EXECUTOR_V1:"false"});
     assert.equal(result.status,200);assert.deepEqual(await result.json(),{connections:[],worker_execution_enabled:false});
@@ -106,7 +106,7 @@ test("Agent read-level control is native-only and routes to its exact RPC",async
     method:"POST",headers:{"content-type":"application/json",origin,authorization:"Bearer "+token},body:JSON.stringify(body)});
   try {
     assert.equal((await worker.fetch(readRequest({action:"status"}),{})).status,404);
-    assert.equal((await worker.fetch(readRequest({action:"status"},"clued_bnd_"+"a".repeat(64)),env)).status,401);
+    assert.equal((await worker.fetch(readRequest({action:"status"},"whimwren_bnd_"+"a".repeat(64)),env)).status,401);
     assert.equal(calls.length,0);
     const input={action:"status",connection_id:"20000000-0000-4000-8000-000000000001"};
     const ok=await worker.fetch(readRequest(input),env);
@@ -130,7 +130,7 @@ test("Agent write-level control is native-only and routes to its exact RPC",asyn
     method:"POST",headers:{"content-type":"application/json",origin,authorization:"Bearer "+token},body:JSON.stringify(body)});
   try {
     assert.equal((await worker.fetch(writeRequest({action:"status"}),{})).status,404);
-    assert.equal((await worker.fetch(writeRequest({action:"status"},"clued_bnd_"+"a".repeat(64)),env)).status,401);
+    assert.equal((await worker.fetch(writeRequest({action:"status"},"whimwren_bnd_"+"a".repeat(64)),env)).status,401);
     assert.equal(calls.length,0);
     const input={action:"status",connection_id:"20000000-0000-4000-8000-000000000001"};
     const ok=await worker.fetch(writeRequest(input),env);
@@ -154,7 +154,7 @@ test("trash batch confirmation (StorageFullCapability P5) is native-only and rou
     method:"POST",headers:{"content-type":"application/json",origin,authorization:"Bearer "+token},body:JSON.stringify(body)});
   try {
     assert.equal((await worker.fetch(trashRequest({action:"status"}),{})).status,404);
-    assert.equal((await worker.fetch(trashRequest({action:"status"},"clued_bnd_"+"a".repeat(64)),env)).status,401);
+    assert.equal((await worker.fetch(trashRequest({action:"status"},"whimwren_bnd_"+"a".repeat(64)),env)).status,401);
     assert.equal(calls.length,0);
     const input={action:"status",connection_id:"20000000-0000-4000-8000-000000000001"};
     const ok=await worker.fetch(trashRequest(input),env);
@@ -178,7 +178,7 @@ test("normal-use control (StorageNormalUse §8.2) is native-only and routes to i
     method:"POST",headers:{"content-type":"application/json",origin,authorization:"Bearer "+token},body:JSON.stringify(body)});
   try {
     assert.equal((await worker.fetch(normalRequest({action:"status"}),{})).status,404);
-    assert.equal((await worker.fetch(normalRequest({action:"status"},"clued_bnd_"+"a".repeat(64)),env)).status,401);
+    assert.equal((await worker.fetch(normalRequest({action:"status"},"whimwren_bnd_"+"a".repeat(64)),env)).status,401);
     assert.equal(calls.length,0);
     const input={action:"status",connection_id:"20000000-0000-4000-8000-000000000001"};
     const ok=await worker.fetch(normalRequest(input),env);
@@ -204,7 +204,7 @@ test("budget control (StorageNormalUse §7.3, N4) is native-only and routes to i
     method:"POST",headers:{"content-type":"application/json",origin,authorization:"Bearer "+token},body:JSON.stringify(body)});
   try {
     assert.equal((await worker.fetch(budgetRequest({action:"status"}),{})).status,404);
-    assert.equal((await worker.fetch(budgetRequest({action:"status"},"clued_bnd_"+"a".repeat(64)),env)).status,401);
+    assert.equal((await worker.fetch(budgetRequest({action:"status"},"whimwren_bnd_"+"a".repeat(64)),env)).status,401);
     assert.equal(calls.length,0);
     const input={action:"set",scope:"connection",connection_id:"20000000-0000-4000-8000-000000000001",base_generation:0,
       read_bytes_per_hour:67108864,upload_bytes_per_hour:67108864,idempotency_key:"fixture-budget-key"};

@@ -63,7 +63,7 @@ const assets = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fet
 const production = { ...assets, PROJECT_VIEWS_V2: 'true', P5_TENANT_WRITES: 'false' };
 const enabled = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...production, WHIMWREN_INTEGRATION_RUNTIME_V1: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
-const bindingToken = `clued_bnd_${'b'.repeat(64)}`;
+const bindingToken = `whimwren_bnd_${'b'.repeat(64)}`;
 const tokenHash = crypto.createHash('sha256').update(bindingToken).digest('hex');
 const ID = '11111111-1111-4111-8111-111111111111';
 const REQUEST = '22222222-2222-4222-8222-222222222222';
@@ -499,7 +499,7 @@ test('T-W-5 verify: the Worker injects the transport facts and overwrites a call
   } finally { restore(); }
 });
 
-test('T-W-6 a non-clued_bnd_ token is 403 and no token 401, before any database request', async () => {
+test('T-W-6 a non-whimwren_bnd_ token is 403 and no token 401, before any database request', async () => {
   const { calls, restore } = mockFetch(() => committed());
   try {
     for (const name of TOOLS) {

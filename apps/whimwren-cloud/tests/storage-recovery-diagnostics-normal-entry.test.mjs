@@ -15,7 +15,7 @@ const directory = await mkdtemp(path.join(os.tmpdir(), "storage-normal-recovery-
 await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-cloud-executor.ts", import.meta.url))], outfile: output, bundle: true, platform: "node", format: "esm" });
 stop();
 const { createStorageCloudWorker } = await import(pathToFileURL(output));
-const worker = await loadContinuityWorker(), origin = "https://clued.example.invalid", token = "clued_bnd_" + "a".repeat(40);
+const worker = await loadContinuityWorker(), origin = "https://clued.example.invalid", token = "whimwren_bnd_" + "a".repeat(40);
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "fixed-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true",
   SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "publishable" };
 const ref = { connection_id: randomUUID(), job_id: randomUUID() }, mutation = { operation: "create", target_kind: "file", destination_path: "track/topic/file.md", content: "fixture" };
