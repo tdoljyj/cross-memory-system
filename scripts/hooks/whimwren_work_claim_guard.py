@@ -13,11 +13,13 @@ events, chosen by the payload's hook_event_name:
 * PostToolUse on whimwren_work_claim / renew / takeover / release records the
   returned claim in $CLAUDE_PROJECT_DIR/.whimwren/work-claim.json (gitignored;
   an older checkout's .clued/work-claim.json is read while the new file is absent).
-  On whimwren_session_resume and whimwren_work_renew whose agent_inbox reports
-  unread messages or unanswered requests, it adds a reminder to read them
-  and, when Agent messages are enabled, answer them. Fresh own-session claims
-  near expiry add an Agent renewal reminder, not an Owner extension request;
-  expired leases and actual chain caps remain stops for protected spending.
+  On a successful whimwren_session_resume that lists active claims, this
+  session's recorded claims are updated from the list, or removed when they are
+  no longer listed; other sessions' claims are left alone and a failed read
+  changes nothing. On whimwren_session_resume and whimwren_work_renew whose
+  agent_inbox reports unread messages or unanswered requests, it adds a
+  reminder to read them and, when Agent messages are enabled, answer them.
+  Expired leases and actual chain caps remain stops for protected spending.
 * PreToolUse (Bash and PowerShell, which powershell_command reads as PowerShell)
   blocks the call once per session and kind when no live claim is
   recorded and WHIMWREN_WORK_CLAIM is unset. Kinds: publish (git push, gh pr
@@ -27,11 +29,11 @@ events, chosen by the payload's hook_event_name:
   non-read-only Agent subtask) and edit (Edit, Write or NotebookEdit on a
   repository file). Text inside the quoted arguments of a read-only text
   command (grep, rg, git log, git commit, echo and the like) is data, not a
-  command. Before publishing it checks local live-claim lease and queue
-  readiness. PR bodies and commit messages are explanatory, not authority;
-  Native resolves the PR's Task and exact-head authorization after discovery.
-  A first PR need not already have its future PR binding. Each local finding
-  blocks once per session.
+  command. When this session's own recorded claim has ended and no other own
+  claim is live, edit and publish are blocked every time with what to do next.
+  PR bodies and commit messages are explanatory, not authority; Native resolves
+  the PR's Task and exact-head authorization after discovery.
+  A first PR need not already have its future PR binding.
   Structured repository edits are checked on every attempt for local resource
   coverage, including both ends of a supplied apply_patch move. Missing coverage
   produces the system-generated union for the original holder renewal; an
@@ -73,7 +75,7 @@ _edit_spec = importlib.util.spec_from_file_location("whimwren_holder_edit_resour
 _edit_resources = importlib.util.module_from_spec(_edit_spec)
 _edit_spec.loader.exec_module(_edit_resources)
 
-__version__ = "1.1.15"
+__version__ = "1.1.16"
 
 CLAIM_FILE = Path(".whimwren") / "work-claim.json"
 # Whimwren rename B7: the old .clued/work-claim.json is still read; removed in the final clean-up batch.
@@ -658,27 +660,7 @@ RULE = (
 # A heredoc body is lifted out, so the command line parses and a quoted body can be read.
 HEREDOC_START = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*(['\"]?)(\w+)\2([^\n]*)\n")
 WORD_LINE = re.compile(r"^[ \t]*(\w+)[ \t\r]*$", re.MULTILINE)
-LIFTED = re.compile(r'"?\$\(\s*cat\s+@@heredoc(\d+)@@\s*\)"?')
 REPOSITORY = "tdoljyj/cross-memory-system"  # as clued-work-admission names it
-# gh pr create / gh pr edit options that take a value, and their one-letter forms.
-GH_SHORT_OPTIONS = {"t": "--title", "b": "--body", "F": "--body-file", "B": "--base", "H": "--head", "l": "--label",
-                    "r": "--reviewer", "a": "--assignee", "m": "--milestone", "p": "--project", "R": "--repo",
-                    "T": "--template"}
-GH_VALUE_OPTIONS = set(GH_SHORT_OPTIONS.values()) | {
-    "--recover", "--add-label", "--remove-label", "--add-reviewer", "--remove-reviewer", "--add-assignee",
-    "--remove-assignee", "--add-project", "--remove-project"}
-# Steps that leave every branch where it is. After any other step (a merge, a script, gh pr
-# checkout, a command substitution) a branch may have moved, so a later push is not read.
-STILL_HEAD = {"cd", "echo", "printf", "true", ":", "ls", "pwd", "cat", "grep", "rg", "head", "tail", "wc", "test",
-              "[", "sleep", "date"}
-STILL_HEAD_GIT = {"status", "add", "fetch", "log", "diff", "show", "rev-parse", "remote", "config", "ls-remote",
-                  "ls-files", "merge-base", "describe", "rm", "mv", "restore", "tag", "push"}
-PUSH_VALUE_OPTIONS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
-PUSH_NOT_HEADS = {"--all", "--mirror", "--tags", "--delete", "--prune"}
-# git commit options that take the message from elsewhere or let an editor change it.
-COMMIT_OTHER_MESSAGE = {"--file", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--template",
-                        "--edit", "--trailer"}
-COMMIT_VALUE_OPTIONS = {"--author", "--date", "--cleanup", "--pathspec-from-file"}
 
 
 def tool_suffix(name: str) -> str:
@@ -781,6 +763,56 @@ def record_claim(payload: dict) -> None:
     save_claims(path, claims)
 
 
+def refresh_claims(payload: dict) -> None:
+    """After a successful session_resume that lists active claims, sync this session's recorded claims.
+
+    A claim of this session that the list names has its times updated; one it
+    does not name has ended and is removed. Other sessions' claims are left
+    alone, and a failed or unreadable answer changes nothing.
+    """
+    if tool_suffix(payload.get("tool_name", "")) != "whimwren_session_resume":
+        return
+    session = payload.get("session_id")
+    if not isinstance(session, str) or not session:
+        return
+    response = payload.get("tool_response")
+    if isinstance(response, dict) and response.get("isError") is True:
+        return
+    body = response if isinstance(response, dict) and "active_work_claims" in response else response_body(response)
+    if (not isinstance(body, dict) or body.get("error") or body.get("error_code")
+            or body.get("status") not in (None, "committed", "restored", "ok")
+            or not isinstance(body.get("active_work_claims"), list)):
+        return
+    listed = {item["claim_id"].lower(): item for item in body["active_work_claims"]
+              if isinstance(item, dict) and isinstance(item.get("claim_id"), str)}
+    path = project_dir(payload) / CLAIM_FILE
+    claims = load_claims(claim_file(project_dir(payload)))
+    changed = False
+    for key in list(claims):
+        claim = claims[key]
+        if claim.get("session_id") != session:
+            continue
+        identity = claim.get("claim_id") if isinstance(claim.get("claim_id"), str) else str(key)
+        current = listed.get(identity.lower())
+        if current is None:
+            claims.pop(key)
+            changed = True
+            continue
+        updated = dict(claim)
+        for field in ("status", "expires_at", "fence", "lease_version", "hard_deadline_at", "trigger_refs"):
+            if field in current:
+                updated[field] = current[field]
+        if updated.get("status") not in LIVE_STATUSES:
+            claims.pop(key)
+            changed = True
+            continue
+        if updated != claim:
+            claims[key] = updated
+            changed = True
+    if changed:
+        save_claims(path, claims)
+
+
 def guarded_kind(payload: dict) -> str | None:
     name = payload.get("tool_name", "")
     tool_input = payload.get("tool_input") or {}
@@ -875,364 +907,6 @@ def lift_heredocs(command: str) -> tuple[str, list[str | None]]:
     return "".join(out), bodies
 
 
-def join_lines(text: str) -> str:
-    """The text with each backslash-newline removed, as the shell does outside single quotes."""
-    out, quote, i = [], "", 0
-    while i < len(text):
-        char = text[i]
-        if quote == "'":
-            quote = "" if char == "'" else quote
-        elif char == "\\":
-            if text[i + 1:i + 2] != "\n":
-                out.append(text[i:i + 2])
-            i += 2
-            continue
-        elif char in "'\"" and quote in ("", char):
-            quote = "" if quote else char
-        out.append(char)
-        i += 1
-    return "".join(out)
-
-
-def word_text(text: str, word: tuple, bodies: list[str | None]) -> str | None:
-    """The argument a shell passes for a word, or None when only running something would tell."""
-    start, end, plain, quotes = word
-    raw = text[start:end]
-    if plain:
-        return raw
-    lifted = LIFTED.fullmatch(raw)
-    if lifted and raw.startswith('"') == raw.endswith('"'):
-        index = int(lifted.group(1))
-        return bodies[index] if index < len(bodies) else None
-    if len(quotes) == 1 and quotes[0] == [start, end - 1]:
-        if raw[0] == "'":
-            return raw[1:-1]
-        if not re.search(r"[$`]", raw):
-            return re.sub(r'\\([$`"\\\n])', lambda m: "" if m.group(1) == "\n" else m.group(1), raw[1:-1])
-    return None
-
-
-def git_output(cwd: Path, *args: str) -> str | None:
-    """stdout of a local git command, or None when it fails. Never a network command."""
-    try:
-        result = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True,
-                                encoding="utf-8", errors="replace", timeout=5, stdin=subprocess.DEVNULL,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return result.stdout if result.returncode == 0 else None
-
-
-def repository_of(cwd: Path | None) -> str | None:
-    """The git common directory of cwd: one value for a repository and all its worktrees."""
-    common = (git_output(cwd, "rev-parse", "--git-common-dir") or "").strip() if cwd is not None else ""
-    return os.path.normcase(str((cwd / common).resolve())) if common else None
-
-
-def commit_message(args: list[str | None]) -> str | None:
-    """The message `git commit` with these arguments records, when its -m options alone give it."""
-    parts, i = [], 0
-    while i < len(args):
-        arg = args[i]
-        if arg is None:
-            return None
-        if arg == "--":
-            break
-        name, eq, attached = arg.partition("=")
-        if arg.startswith("--"):
-            if name in COMMIT_OTHER_MESSAGE:
-                return None
-            if name == "--message":
-                if not eq and (i + 1 >= len(args) or args[i + 1] is None):
-                    return None
-                parts.append(attached if eq else args[i + 1])
-                i += 0 if eq else 1
-            elif name in COMMIT_VALUE_OPTIONS and not eq:
-                i += 1
-        elif arg.startswith("-"):
-            for at, flag in enumerate(arg[1:], 1):
-                if flag in "FCcte":
-                    return None
-                if flag == "m":
-                    value = arg[at + 1:] or (args[i + 1] if i + 1 < len(args) else None)
-                    if value is None:
-                        return None
-                    parts.append(value)
-                    i += 0 if arg[at + 1:] else 1
-                    break
-                if flag == "S":
-                    break
-        i += 1
-    return "\n\n".join(parts) if parts else None
-
-
-def push_sources(args: list[str | None]) -> list[str]:
-    """The local refs `git push` with these arguments sends; [] when that is unclear or not a branch push."""
-    positional, i = [], 0
-    while i < len(args):
-        arg = args[i]
-        if arg is None:
-            return []
-        if arg == "--":
-            positional += args[i + 1:]
-            break
-        if arg in PUSH_VALUE_OPTIONS:
-            i += 2
-            continue
-        if arg.partition("=")[0] in PUSH_NOT_HEADS or (arg[:1] == "-" and arg[1:2] != "-" and "d" in arg):
-            return []
-        if not arg.startswith("-"):
-            positional.append(arg)
-        i += 1
-    sources = []
-    for spec in positional[1:] or ["HEAD"]:
-        if spec is None:
-            return []
-        source = spec.lstrip("+").split(":", 1)[0]
-        if source:  # an empty source deletes the remote branch
-            sources.append(source)
-    return sources
-
-
-def head_message(cwd: Path | None, source: str) -> str | None:
-    """`git log -1 --format=%B` of HEAD or a local branch; None for anything else or on failure."""
-    if cwd is None:
-        return None
-    if source in ("HEAD", "@"):
-        ref = "HEAD"
-    elif re.fullmatch(r"[\w./-]+", source) and not source.startswith("-") and ".." not in source:
-        ref = source if source.startswith("refs/heads/") else "refs/heads/" + source
-    else:
-        return None
-    return git_output(cwd, "log", "-1", "--format=%B", ref, "--")
-
-
-def local_path(cwd: Path | None, value: str | None) -> Path | None:
-    """The file a shell in cwd would open for value, or None when the hook cannot tell."""
-    if cwd is None or not value or value[:1] in "-~" or value.startswith(("/dev/", "/proc/")):
-        return None
-    if os.name == "nt" and value[:1] == "/":
-        drive = re.match(r"/([A-Za-z])(?=/|$)", value)
-        if drive is None:
-            return None  # /tmp and the like belong to the POSIX shell's own file system
-        value = drive.group(1) + ":/" + value[3:]
-    return cwd / value
-
-
-def gh_options(args: list[str | None]) -> dict[str, str | None]:
-    """The value options of `gh pr create` / `gh pr edit`, read as gh (pflag) reads them.
-
-    Each value is consumed with its option, so a title such as `-Bdev` is not read
-    as an option; `-bvalue`, `-b=value` and `--body=value` are attached forms. The
-    last value wins; None marks one that is unreadable.
-    """
-    found: dict[str, str | None] = {}
-    i = 0
-    while i < len(args):
-        arg = args[i]
-        i += 1
-        if arg == "--":
-            break
-        if arg is None or arg[:1] != "-" or arg == "-":
-            continue
-        if arg.startswith("--"):
-            name, eq, value = arg.partition("=")
-            if eq:
-                found[name] = value
-            elif name in GH_VALUE_OPTIONS:
-                found[name], i = (args[i] if i < len(args) else None), i + 1
-            continue
-        for at, letter in enumerate(arg[1:], 1):  # a cluster of boolean flags may end in a value flag
-            name = GH_SHORT_OPTIONS.get(letter)
-            if name is not None:
-                value = arg[at + 1:]
-                value = value[1:] if value[:1] == "=" else value
-                if not value:
-                    value, i = (args[i] if i < len(args) else None), i + 1
-                found[name] = value
-                break
-    return found
-
-
-def other_repository(name: str) -> bool:
-    """Whether [HOST/]OWNER/REPO names a repository other than this one."""
-    return "/".join(name.lower().split("/")[-2:]) != REPOSITORY
-
-
-def git_invocation(values: list[str | None], cwd: Path | None) -> tuple[str | None, list[str | None], Path | None]:
-    """(subcommand, its arguments, directory) of a git command, past git's own options."""
-    i = 0
-    while i < len(values) and values[i] is not None and values[i].startswith("-"):
-        if values[i].partition("=")[0] in ("--git-dir", "--work-tree", "--namespace"):
-            return None, [], None
-        if values[i] == "-C":
-            cwd = local_path(cwd, values[i + 1] if i + 1 < len(values) else None)
-        i += 2 if values[i] in ("-C", "-c", "--config-env") else 1
-    return (values[i] if i < len(values) else None), values[i + 1:], cwd
-
-
-ABSENT = object()
-
-
-def pr_body(options: dict[str, str | None], cwd: Path | None, before: str) -> str | None:
-    """The --body or --body-file text of `gh pr create` / `gh pr edit`, when it can be read now."""
-    if "--body" in options:
-        return options["--body"]
-    name = options.get("--body-file", ABSENT)
-    # Stdin, a device and a file this command line writes first cannot be read now.
-    if name is ABSENT or name is None or name in before:
-        return None
-    path = local_path(cwd, name)
-    try:
-        return path.read_text(encoding="utf-8", errors="replace") if path is not None and path.is_file() else None
-    except OSError:
-        return None
-
-
-def bash_publish_texts(command: str, cwd: Path | None, home_dir: Path | None = None,
-                       heredocs: bool = True) -> list[tuple[str, str, str]]:
-    """(where, label, text) for each head commit message and pull request body the command publishes.
-
-    Only top-level simple commands are read. What cannot be read without running
-    the command (an expanded word, an editor, a file it writes first, a push after
-    a step that may move HEAD) is skipped. heredocs=False: a PowerShell command already
-    rewritten by powershell_command, whose `<<` is text.
-    """
-    text, bodies = lift_heredocs(command) if heredocs else (command, [])
-    text = join_lines(text)
-    segments = shell_segments(text)
-    if segments is None:
-        return []
-    found = []
-    moved, pending, pending_dir = False, None, None  # a step may have moved HEAD; a git commit's message
-    home = home_dir or cwd
-    repositories: dict[Path, str | None] = {}
-
-    def ours(where: Path | None) -> bool:
-        """Whether where is in the repository whose claims are recorded (any of its worktrees)."""
-        if where is None or where == home:
-            return where is not None
-        for directory in (home, where):
-            if directory not in repositories:
-                repositories[directory] = repository_of(directory)
-        return repositories[home] is not None and repositories[where] == repositories[home]
-
-    for words, _ in segments:
-        head, index = command_head(text, words)
-        substitutes = any("$(" in text[start:end] or "`" in text[start:end] for start, end, _, _ in words)
-        if head is None and index >= len(words):
-            if substitutes:  # an assignment that runs a command
-                moved, pending = True, None
-            continue
-        values = [word_text(text, word, bodies) for word in words[index + 1:]]
-        sub, args, where = git_invocation(values, cwd) if head == "git" else (None, [], cwd)
-        if head == "cd":
-            cwd = local_path(cwd, values[0] if values else None)
-        elif head == "git" and sub == "commit":
-            moved, pending, pending_dir = True, commit_message(args), where
-        elif head == "git" and sub == "push":
-            if not ours(where):
-                continue  # another repository's claims are not recorded here
-            sources = push_sources(args)
-            if moved:
-                branch = (git_output(where, "symbolic-ref", "--short", "-q", "HEAD") or "").strip()
-                heads = {"HEAD", "@"} | ({branch, "refs/heads/" + branch} if branch else set())
-                if (pending is not None and where == pending_dir and sources
-                        and all(source in heads for source in sources)):
-                    found.append(("commit", "The message of the `git commit` before this push", pending))
-                continue
-            for source in sources:
-                message = head_message(where, source)
-                if message is not None:
-                    found.append(("commit", f"The head commit of {source}", message))
-        elif head == "gh" and values[:2] in (["pr", "create"], ["pr", "edit"]):
-            options = gh_options(values[2:])
-            repository = options.get("--repo", ABSENT)
-            elsewhere = (not ours(cwd) if repository is ABSENT
-                         else repository is None or other_repository(repository))
-            if elsewhere or options.get("--base", "main") != "main":
-                continue  # clued-work-admission judges pull requests into this repository's main only
-            body = pr_body(options, cwd, text[:words[0][0]])
-            if body is not None:
-                found.append(("body", "The pull request body", body))
-            branch = options.get("--head", "HEAD")
-            message = (head_message(cwd, branch)
-                       if values[1] == "create" and not moved and branch and ours(cwd) else None)
-            if message is not None:
-                found.append(("commit", f"The head commit of {branch}", message))
-        elif substitutes or not (head in STILL_HEAD or (head == "git" and sub in STILL_HEAD_GIT and not (
-                sub == "fetch" and any(arg is None or ":" in arg for arg in args)))):
-            moved, pending = True, None
-    return found
-
-
-def publish_texts(payload: dict) -> list[tuple[str, str, str]]:
-    name = payload.get("tool_name", "")
-    tool_input = payload.get("tool_input") or {}
-    if name in SHELL_TOOLS:
-        cwd = Path(payload.get("cwd") or project_dir(payload))
-        command = str(tool_input.get("command", ""))
-        if name == "PowerShell":
-            return bash_publish_texts(powershell_command(command), cwd, project_dir(payload), heredocs=False)
-        return bash_publish_texts(command, cwd, project_dir(payload))
-    field = {"create_pull_request": ("body", "body", "The pull request body"),
-             "push_files": ("message", "commit", "The commit message"),
-             "create_or_update_file": ("message", "commit", "The commit message")}.get(tool_suffix(name))
-    if (field is None or not isinstance(tool_input.get(field[0]), str)
-            or ((tool_input.get("owner") or tool_input.get("repo"))
-                and other_repository(f"{tool_input.get('owner') or ''}/{tool_input.get('repo') or ''}"))
-            or str(tool_input.get("base") or "main") != "main"):
-        return []
-    return [(field[1], field[2], tool_input[field[0]])]
-
-
-# Stage 8 publishes whimwren-merge-slot only for the head of this merge queue
-# (independent-control-checks-v2/publisher.mjs queueHeadReady), and a renewal while a batch
-# runs changes the binding its publishers compare, voiding that batch (Decision b30b1b79,
-# 2026-10-30 #949). So the claim must already be in the queue, with lease enough for one batch.
-MERGE_REF = f"merge:{REPOSITORY}:main"
-BATCH_LEASE_MINUTES = 90
-
-
-def queue_findings(claim_id: str, claim: dict, label: str, now: datetime) -> list[tuple[str, str]]:
-    """(key, reason) when this live claim would stall at stage 8 or need a renewal mid-batch."""
-    findings: list[tuple[str, str]] = []
-    refs = claim.get("trigger_refs")
-    if isinstance(refs, list) and MERGE_REF not in refs:
-        findings.append((f"merge-slot:{claim_id}",
-                         f"{label} names claim {claim_id}, whose trigger_refs lack `{MERGE_REF}`, so stage 8 "
-                         "waits for a merge slot that never comes (RESIDENT_MERGE_QUEUE_NOT_JOINED). Renew it "
-                         f"with that ref added to trigger_refs BEFORE pushing; renewing during the batch voids it. Work that "
-                         "will not merge into main (a draft, another base) can simply retry."))
-    expires = parse_time(claim.get("expires_at"))
-    if expires is not None and (expires - now).total_seconds() < BATCH_LEASE_MINUTES * 60:
-        findings.append((f"lease-short:{claim_id}:{claim.get('expires_at')}",
-                         f"{label} names claim {claim_id}, whose lease ends at {claim.get('expires_at')}, less "
-                         f"than {BATCH_LEASE_MINUTES} minutes from now: one batch can outlast it, and renewing "
-                         "while it runs voids the batch. Renew it with whimwren_work_renew BEFORE pushing."))
-    return findings
-
-
-def publish_findings(payload: dict, claims: dict[str, dict], now: datetime) -> list[tuple[str, str]]:
-    """Pre-publication lease/queue advice; text never chooses an authority.
-
-    The PR may not exist yet. Native resolves its Task after discovery and is
-    the only authority for the claim, scope and exact-head execution checks.
-    """
-    if not publish_texts(payload):
-        return []
-    by_id = {str(key).lower(): claim for key, claim in claims.items()}
-    live = [claim for claim in by_id.values() if is_live(claim, now)]
-    mine = [claim for claim in live if claim.get("session_id") == payload.get("session_id")] or live
-    candidates = [queue_findings(str(claim.get("claim_id")), claim, "This publication", now) for claim in mine]
-    # Several local claims do not let the hook guess which Task owns a PR.
-    # One locally ready claim permits discovery; the complete CI/Native check
-    # still selects and validates the actual current Task and authorization.
-    if not candidates or any(not findings for findings in candidates):
-        return []
-    return list(dict(item for findings in candidates for item in findings).items())
-
-
 def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -> int:
     """Repeated cooperative coverage findings, never a cached Native grant.
 
@@ -1277,7 +951,8 @@ def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -
             public["scope"] = public.pop("context_key")
             public["write_set"] = list(union)
             print("The system generated write_set union preserves all existing PR, planned and typed resources. "
-                  "Re-read Native holder/key/CAS, use fresh real progress and the current private key only in session; "
+                  "Re-read Native holder/key/CAS, use fresh real progress and the current private key: keep it in your "
+                  "own context and compaction summary, copied exactly at every compaction, and nowhere else; "
                   "omit trigger_refs to preserve them. Reverify actual targets and readiness=false after renewal before any write.", file=sys.stderr)
             print("whimwren_work_renew public arguments: " + json.dumps(public, sort_keys=True), file=sys.stderr)
             return 2
@@ -1286,33 +961,49 @@ def check_edit_coverage(payload: dict, claims: dict[str, dict], now: datetime) -
     return 2
 
 
+def expired_block(payload: dict, claims: dict[str, dict], now: datetime) -> str | None:
+    """The blocked message when this session's own claim has ended and no other own claim is live."""
+    session = payload.get("session_id")
+    if not isinstance(session, str) or not session:
+        return None
+    own = [claim for claim in claims.values() if claim.get("session_id") == session]
+    if any(is_live(claim, now) for claim in own):
+        return None
+    ended = []
+    for claim in own:
+        expires = parse_time(claim.get("expires_at"))
+        if claim.get("status") in LIVE_STATUSES and expires is not None and expires <= now:
+            ended.append((expires, claim))
+    if not ended:
+        return None
+    expires, current = max(ended, key=lambda item: item[0])
+    identity = current.get("claim_id")
+    short = identity[:8] if isinstance(identity, str) else str(identity)
+    ended_at = expires.astimezone(timezone.utc).strftime("%H:%MZ")
+    return (f"Blocked: claim {short} ended {ended_at}. If work remains, claim the Task again, "
+            "then authorize your current commit. If it was extended elsewhere, call whimwren_session_resume once.")
+
+
 def check_claim(payload: dict) -> int:
     kind = guarded_kind(payload)
+    now = datetime.now(timezone.utc)
     if kind == "edit":
-        return check_edit_coverage(payload, load_claims(claim_file(project_dir(payload))), datetime.now(timezone.utc))
+        claims = load_claims(claim_file(project_dir(payload)))
+        blocked = expired_block(payload, claims, now)
+        if blocked:
+            print(blocked, file=sys.stderr)
+            return 2
+        return check_edit_coverage(payload, claims, now)
     # Whimwren rename B7: the old CLUED_ name is still read; removed in the final clean-up batch.
     if kind is None or (os.environ.get("WHIMWREN_WORK_CLAIM", "").strip()
                         or os.environ.get("CLUED_WORK_CLAIM", "").strip()):
         return 0
-    now = datetime.now(timezone.utc)
     claims = load_claims(claim_file(project_dir(payload)))
-    try:
-        findings = publish_findings(payload, claims, now) if kind == "publish" else []
-    except Exception:  # an odd command line must never break the session; the claim check still runs
-        findings = []
-    if findings:
-        reasons = [reason for key, reason in findings if first_report(payload, key)]
-        if not reasons:
-            return 0
-        print(
-            "Whimwren work-claim guard (agent-contract §1.7): current local claim readiness needs attention. "
-            "Native resolves PR -> Task -> current claim; body and commit text are explanatory only.\n- "
-            + "\n- ".join(reasons)
-            + "\nResolve the lease or queue condition, then retry. A PR need not already be bound before creation. "
-            "Each finding is reported once per session; WHIMWREN_WORK_CLAIM_GUARD=off turns the guard off.",
-            file=sys.stderr,
-        )
-        return 2
+    if kind == "publish":
+        blocked = expired_block(payload, claims, now)
+        if blocked:
+            print(blocked, file=sys.stderr)
+            return 2
     if any(is_live(c, now) for c in claims.values()):
         return 0
     if not first_report(payload, kind):
@@ -1434,12 +1125,6 @@ def runtime_reminder(payload: dict, now: datetime | None = None) -> str | None:
             messages.append(label + "the service lease has expired. Stop work protected by that lease and re-read the current "
                             "claim/profile before using its lawful recovery route. Do not infer an Owner deadline or ask "
                             "for a routine window extension from this timestamp.")
-        elif (expires - current).total_seconds() <= 900:
-            messages.append(label + "the service lease expires at " + expires.isoformat() + ". Renew it yourself before expiry "
-                            "with whimwren_work_renew, the current fence/lease version and real fresh progress, while the "
-                            "service chain limit permits. Preserve Task costs/failures/CI counts. Ordinary queues and "
-                            "revised estimates do not require an Owner window-extension question. Historical Task metadata "
-                            "and estimates do not establish an Owner hard deadline (agent-contract Appendix A.4).")
     return "\n\n".join(messages) or None
 
 
@@ -1659,6 +1344,7 @@ def main() -> int:
         return check_claim(payload)
     if event == "PostToolUse":
         record_claim(payload)
+        refresh_claims(payload)
         reminders = [value for value in (inbox_reminder(payload), runtime_reminder(payload)) if value]
         if reminders:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse",
