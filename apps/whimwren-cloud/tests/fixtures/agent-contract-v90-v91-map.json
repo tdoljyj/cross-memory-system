@@ -1,0 +1,19 @@
+{
+  "schema": "whimwren.agent-contract-pr-watch-successor/1",
+  "source_version": 90,
+  "target_version": 91,
+  "source_document_normalized_sha256": "ed72422c5c0361d8b286971d0e20dc252306978096b0be989073517f10b852b9",
+  "target_document_normalized_sha256": "582df7fbf8ddadc3a82d48b1a6329e9a5226fc2c32647b7f311bc3541aa79cf6",
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 90",
+      "after": "Contract version: 91"
+    },
+    {
+      "id": "pr-watch",
+      "before": "Read this section before opening or updating a pull request, evaluating admission, or seeking protected-change authorization.",
+      "after": "Read this section before opening or updating a pull request, evaluating admission, or seeking protected-change authorization.\n\n- After you open a pull request, watch it to a result: merged, closed unmerged, or an explicit handover to the Owner. If any channel reports a check went red, handle that failure before other work. If you cannot watch it, write \"这个 PR 没人盯\" in the Task and tell the Owner. Watch with your host's PR subscription as an accelerator plus a low-frequency backstop when your host has it; otherwise run `scripts/whimwren-wait-pr.mjs` as a background command (ships in the Whimwren plugin; hosts without plugin support install the same file locally). The watcher is not a machine hook and costs no model quota while it waits."
+    }
+  ]
+}
