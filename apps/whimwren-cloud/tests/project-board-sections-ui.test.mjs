@@ -15,6 +15,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const READ = 'whimwren_project_board_v1', PARTS = 'whimwren_project_board_sections_v1';
 const SET = 'whimwren_project_board_section_set_v1', KEY = 'whimwren_project_board_key_set_v1';
+const SWITCH = 'whimwren_task_board_switch_v1';
 const JWK = { kty: 'EC', crv: 'P-256', x: 'x'.repeat(43), y: 'y'.repeat(43) };
 const PRINT = createHash('sha256').update(JSON.stringify({ crv: JWK.crv, kty: JWK.kty, x: JWK.x, y: JWK.y })).digest('hex');
 const SHORT = PRINT.slice(0, 16).match(/.{4}/g).join(' ');
@@ -34,7 +35,9 @@ const allowedKey = (extra = {}) => ({ thumbprint: PRINT, label: '书房台式机
 
 function fixture(hash = '') {
   const slots = [], effects = [], calls = [], digests = [];
-  const crypto = { subtle: { digest(...input) { const done = webcrypto.subtle.digest(...input); digests.push(done); return done; } } };
+  let uuids = 0;
+  const crypto = { randomUUID: () => `uuid-${++uuids}`,
+    subtle: { digest(...input) { const done = webcrypto.subtle.digest(...input); digests.push(done); return done; } } };
   let cursor = 0, authCallback, root;
   const equal = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
   const React = {
@@ -302,4 +305,88 @@ test('a broken access link offers no allow button', async () => {
     assert.equal(f.buttons(ALLOW).length, 0);
     assert.equal(f.calls.length, 1);
   }
+});
+
+const SWITCH_CARD = '新看板';
+const item = (title, before, after) => ({ task_id: title, title, before, after,
+  state_changed: before.state !== after.state, level_changed: before.level !== after.level });
+const receipt = (extra = {}) => ok({ status: 'ok', project_id: PROJECT, direction: 'to_new', dry_run: true, switched: false,
+  problems: [], items: [item('不变的任务', { state: 'todo', level: 'P1', section: 'queue' }, { state: 'todo', level: 'P1', section: 'queue' }),
+    item('变了的任务', { state: 'merging', level: null, section: 'queue' }, { state: 'todo', level: 'P2', section: 'queue' })],
+  counts: { tasks: 2, updated: 2, occupancies_added: 1 }, ...extra });
+const change = (direction, dry, key) => [SWITCH, { project_id: PROJECT, direction, dry_run: dry, ...(key ? { idempotency_key: key } : {}) }];
+
+test('switching the board is previewed first, then confirmed, and nothing is asked on load', async () => {
+  const f = await loaded();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.buttons('确认切换').length, 0);
+  f.click('预演切换到新看板', f.section(SWITCH_CARD));
+  assert.deepEqual(args(f, 2), change('to_new', true, 'uuid-1'));
+  await f.answer(2, receipt());
+  const card = () => f.text(f.section(SWITCH_CARD));
+  assert.match(card(), /预演结果（还没有改动任何东西）/);
+  assert.match(card(), /未完成任务 2 条，其中状态或级别会变的 1 条/);
+  assert.match(card(), /补登记正在做的任务 1 条/);
+  assert.match(card(), /变了的任务：等合入、未定级 → 待做、P2/);
+  assert.match(card(), /不变的任务：待做、P1 → 待做、P1/);
+  f.click('确认切换');
+  assert.deepEqual(args(f, 3), change('to_new', false, 'uuid-1'));
+  await f.answer(3, receipt({ dry_run: false, switched: true }));
+  assert.match(card(), /已切换到新看板/);
+  assert.equal(f.buttons('确认切换').length, 0);
+  assert.equal(f.calls[4].name, PARTS);
+  await f.answer(4, boardParts(PARTS_LIST(), { board_state: 'read_only' }));
+  assert.match(f.text(), /只读/);
+  assert.match(card(), /已切换到新看板/);
+});
+
+test('rows that could not be read are all listed and no confirmation is offered', async () => {
+  const f = await loaded(boardParts([part('queue', 0, { title: '任务队列' })]));
+  f.click('预演切换到新看板', f.section(SWITCH_CARD));
+  await f.answer(2, receipt({ problems: [
+    { section_key: 'queue', row: 3, kind: 'columns', text: '| 3 | 坏行 |' },
+    { section_key: 'queue', row: 4, kind: 'level_unknown', text: '紫' },
+    { section_key: 'queue', row: 5, kind: 'no_task', text: '没号的事' },
+    { section_key: 'queue', row: 6, kind: 'task_ambiguous', text: 'aaaaaaaa' },
+    { section_key: 'queue', row: 7, kind: 'task_not_found', text: 'bbbbbbbb' },
+    { kind: 'write_refused', text: 'cccccccc version_conflict' },
+    { kind: 'no_task_sections' }] }));
+  const card = f.text(f.section(SWITCH_CARD));
+  assert.match(card, /有 7 处没读懂或对不上，处理完才能继续/);
+  for (const line of ['🎯 任务队列 第 3 行：列数不对', '第 4 行：级别认不出（紫）', '第 5 行：没有任务号（没号的事）',
+    '第 6 行：短号对上多个任务（aaaaaaaa）', '第 7 行：找不到任务（bbbbbbbb）', '写入被拒绝（cccccccc version_conflict）',
+    '看板里没有任务分段']) assert.ok(card.includes(line), line);
+  assert.equal(f.buttons('确认切换').length, 0);
+});
+
+test('going back is previewed and confirmed the same way, and a refusal is said in plain words', async () => {
+  const f = await loaded(boardParts(PARTS_LIST(), { board_state: 'read_only' }));
+  f.click('预演切换到新看板', f.section(SWITCH_CARD));
+  await f.answer(2, ok({ status: 'rejected', error_code: 'board_already_switched' }));
+  assert.match(f.text(f.section(SWITCH_CARD)), /这个项目已经在用新看板了/);
+  assert.equal(f.buttons('确认切换').length, 0);
+  f.click('预演退回旧看板');
+  assert.deepEqual(args(f, 3), change('to_old', true, 'uuid-2'));
+  await f.answer(3, receipt({ direction: 'to_old', counts: { tasks: 2, occupancies_ended: 2, rows_appended: 3 } }));
+  assert.match(f.text(f.section(SWITCH_CARD)), /结束正在做的任务登记 2 条，旧看板补写 3 行/);
+  f.click('确认退回');
+  assert.deepEqual(args(f, 4), change('to_old', false, 'uuid-2'));
+  // A lost answer is retried with the same key, so it cannot be applied twice.
+  await f.answer(4, { data: null, error: { message: 'boom' } });
+  assert.match(f.text(f.section(SWITCH_CARD)), /没有收到结果/);
+  f.click('确认退回');
+  assert.deepEqual(args(f, 5), change('to_old', false, 'uuid-2'));
+  await f.answer(5, receipt({ direction: 'to_old', dry_run: false, replayed: true,
+    counts: { tasks: 2, occupancies_ended: 2, rows_appended: 3 } }));
+  assert.match(f.text(f.section(SWITCH_CARD)), /已退回旧看板/);
+});
+
+test('a preview can be dropped, and claims that cannot be carried over are named', async () => {
+  const f = await loaded();
+  f.click('预演切换到新看板', f.section(SWITCH_CARD));
+  await f.answer(2, receipt({ claims_without_session: [{ task_id: '变了的任务', holder_label: '书房会话' }] }));
+  assert.match(f.text(f.section(SWITCH_CARD)), /变了的任务（书房会话）/);
+  f.click('不做了');
+  assert.doesNotMatch(f.text(f.section(SWITCH_CARD)), /预演结果/);
+  assert.equal(f.buttons('确认切换').length, 0);
 });

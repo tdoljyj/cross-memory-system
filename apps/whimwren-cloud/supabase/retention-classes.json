@@ -1318,6 +1318,7 @@
     "decision_supersede": "evidence",
     "work_claim": "evidence",
     "task_occupancy_transfer": "evidence",
+    "task_board_switch": "evidence",
     "work_claim_expire": "evidence",
     "work_claim_release": "evidence",
     "work_claim_reject": "evidence",

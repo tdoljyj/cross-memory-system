@@ -1,6 +1,6 @@
 # Whimwren Agent Contract
 
-Contract version: 81
+Contract version: 82
 
 This file is the single normative source for how any Agent, on any Host, uses Whimwren. The Whimwren service serves it at `/whimwren-agent.md`; the `whimwren` Skill, repository `AGENTS.md` files and the MCP server instructions point here instead of restating it. Host- or repository-specific procedures may add steps; they never relax this contract. A working Binding or scope is required for every protected call but is never, by itself, a reason to read or write.
 
@@ -65,6 +65,7 @@ Rules for every capture:
 8. A design records all of its steps. When a design that splits work into steps, or names work it leaves undone, is merged or accepted, create in the same turn a Task for every step and every deferred item that has none (`execution_bucket: later` for those not started), and write each Task ID next to its step or sentence in the document, as `Task \`<first 8 hex digits>\``. A scope the design excludes for good cites the Decision that approved the design. Where the repository runs the `design-refs` check (`scripts/ci/check_design_refs.py`), a pull request whose design document has a step-list item or a sentence with 不做, 暂缓, 未实现, 未做 or 待做 without a Task or Decision ID fails: register the work first, then add the ID. Reword only a sentence that describes how the system behaves, never a deferral, to pass the check.
 9. Release first, then close the Task; when the Owner cancels it, close it at once, then close its pull requests. Before you close a Task that is a step of a design, read the design's remaining steps and deferred items and check that each has a Task, active or done; create any that is missing in the same turn. When a premise of a remaining step changes (an Owner decision, a dependency, a blocker), record the change on that step's Task.
 10. Do not set a Task's `priority` yourself. Priority is computed by the service, and the Owner may override it. Send `priority` only when the Owner explicitly asks for that priority in this conversation, quoting the Owner's words; otherwise omit the field on create and update, even when the work looks urgent. Urgency you judge yourself goes in `execution_bucket` and the Task text, not in `priority`.
+11. The Owner can switch a project from its text board to the task board, and back, on the board page; no Agent connection can. While a project is switched its text board stays read-only: do not reopen it or write progress into it. Take work with `whimwren_work_next` (send `task_id` for a task already chosen) before you claim it, and keep each Task's state in `board_level` (P0 to P3), `board_lane` (queue, later or tool), `board_pause`, `board_waiting` and `board_progress`; set or clear `board_pause` only on the Owner's words. `work_next_not_open` means the project has not switched: work from the board as before. A board level is not a priority: never copy it into `priority` (rule 10).
 
 ## 4. Write discipline
 

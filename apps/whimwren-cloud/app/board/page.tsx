@@ -164,6 +164,43 @@ type Edit = { draft: string; note: string; version: number; latest?: Part; messa
 type History = { list: Version[]; version?: number; body?: string; confirm?: boolean; message: string };
 type KeyLink = { jwk: { kty: string; crv: string; x: string; y: string }; label: string; thumbprint: string };
 
+// Moving a project between the text board and the task board (Task 4a303e9d).
+type Direction = "to_new" | "to_old";
+type Placed = { state: string; level: string };
+type SwitchItem = { id: string; title: string; before: Placed; after: Placed; changed: boolean };
+type Problem = { section: string; row: string; kind: string; text: string };
+type Receipt = { direction: Direction; key: string; done: boolean; problems: Problem[]; items: SwitchItem[];
+  counts: Record<string, number>; claims: { id: string; holder: string }[] };
+
+const STATE_NAMES: Record<string, string> = { todo: "待做", in_progress: "进行中", merging: "等合入", waiting_owner: "等你处理",
+  waiting_dependency: "等前置", paused: "暂停", completed: "已完成" };
+const PROBLEM_NAMES: Record<string, string> = { columns: "列数不对", level_unknown: "级别认不出", no_task: "没有任务号",
+  task_ambiguous: "短号对上多个任务", task_not_found: "找不到任务", write_refused: "写入被拒绝", no_task_sections: "看板里没有任务分段" };
+const SWITCH_REFUSED: Record<string, string> = {
+  board_not_sections: "这个项目的看板还不是分段看板，不能切换。",
+  board_already_switched: "这个项目已经在用新看板了。要换回去请用“预演退回旧看板”。",
+  idempotency_conflict: "这次确认已经用过了，请重新预演。",
+  board_not_switched: "这个项目现在用的还是旧看板，不需要退回。",
+  project_not_found: "找不到这个项目。",
+};
+
+const listOf = (value: unknown): Json[] => Array.isArray(value) ? value.filter(object) : [];
+const placed = (value: unknown): Placed => object(value)
+  ? { state: textOf(value.state), level: textOf(value.level) } : { state: "", level: "" };
+const placedText = (value: Placed) => `${STATE_NAMES[value.state] ?? value.state}、${value.level || "未定级"}`;
+
+function parseReceipt(value: Json, direction: Direction, key: string): Receipt {
+  if (!Array.isArray(value.problems) || !Array.isArray(value.items) || !object(value.counts)) throw new RequestFailure(FAILED);
+  return { direction, key, done: value.status === "ok" && value.dry_run === false,
+    problems: listOf(value.problems).map(item => ({ section: textOf(item.section_key),
+      row: item.row === undefined || item.row === null ? "" : String(item.row), kind: textOf(item.kind), text: textOf(item.text) })),
+    items: listOf(value.items).map(item => ({ id: textOf(item.task_id), title: textOf(item.title),
+      before: placed(item.before), after: placed(item.after),
+      changed: item.state_changed === true || item.level_changed === true })),
+    counts: Object.fromEntries(Object.entries(value.counts).map(([name, count]) => [name, Number(count)])),
+    claims: listOf(value.claims_without_session).map(item => ({ id: textOf(item.task_id), holder: textOf(item.holder_label) })) };
+}
+
 const OPEN_FIRST = ["goals", "pipes", "queue"];
 const PART_NAMES: Record<string, string> = { preamble: "开头说明", tool_backlog: "待办清单" };
 const partName = (part: Part) => part.title ? `${part.emoji} ${part.title}`.trim() : PART_NAMES[part.key] ?? "其他内容";
@@ -241,6 +278,8 @@ function ProjectBoard() {
   const [unlocking, setUnlocking] = useState("");
   const [pending, setPending] = useState(false);
   const [partError, setPartError] = useState("");
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [switchMessage, setSwitchMessage] = useState("");
   const current = useRef<Session | null>(null);
   // Changes with the account and with the project, so late answers are dropped.
   const epoch = useRef(0);
@@ -270,6 +309,7 @@ function ProjectBoard() {
   function forget() {
     setDedicated(null); setOpen({}); setEdits({}); setHistories({}); setLink(null); setColumnsShown(false);
     setRevoking(""); setUnlocking(""); setPending(false); setPartError("");
+    setReceipt(null); setSwitchMessage("");
   }
 
   async function load() {
@@ -442,6 +482,81 @@ function ProjectBoard() {
     if (changed && epoch.current === generation) await readParts([]);
   }
 
+  // A preview writes nothing. Its confirmation carries the same key, so asking again cannot apply it twice.
+  async function switchBoard(direction: Direction, confirmed?: Receipt) {
+    if (pending) return;
+    const generation = epoch.current;
+    setPending(true); setSwitchMessage("");
+    if (!confirmed) setReceipt(null);
+    let changed = false;
+    const key = confirmed?.key ?? crypto.randomUUID();
+    try {
+      const value = await call("whimwren_task_board_switch_v1", { project_id: project, direction, dry_run: !confirmed,
+        idempotency_key: key });
+      if (epoch.current !== generation) return;
+      if (value.status === "ok" || value.error_code === "switch_rows_unread") {
+        const next = parseReceipt(value, direction, key);
+        setReceipt(next);
+        changed = next.done;
+        if (value.status !== "ok") setSwitchMessage("没有执行，什么都没有改动。");
+      } else {
+        setReceipt(null);
+        setSwitchMessage(value.status === "moved" ? "这个项目已合并到另一个项目，请刷新页面。"
+          : SWITCH_REFUSED[textOf(value.error_code)] ?? "没有成功，请重新预演。");
+      }
+    } catch (failure) {
+      if (epoch.current === generation)
+        setSwitchMessage(failure instanceof RequestFailure && failure.message !== FAILED ? failure.message
+          : confirmed ? "没有收到结果。可以再点一次确认，不会重复执行。" : "预演没有成功，请重试。");
+    } finally { if (epoch.current === generation) setPending(false); }
+    if (changed && epoch.current === generation) await readParts([]);
+  }
+
+  function receiptView(value: Receipt, parts: Part[]) {
+    const back = value.direction === "to_old";
+    const changed = value.items.filter(item => item.changed), same = value.items.filter(item => !item.changed);
+    const line = (item: SwitchItem) => <li key={item.id}>
+      <Link href={`/tasks?id=${item.id}`}>{item.title}</Link>：{placedText(item.before)} → {placedText(item.after)}</li>;
+    const where = (problem: Problem) => {
+      const found = parts.find(item => item.key === problem.section);
+      return [found ? partName(found) : "", problem.row && `第 ${problem.row} 行`].filter(Boolean).join(" ");
+    };
+    return <div className="board-latest">
+      <h3>{value.done ? (back ? "已退回旧看板" : "已切换到新看板") : "预演结果（还没有改动任何东西）"}</h3>
+      <p>未完成任务 {value.items.length} 条，其中状态或级别{value.done ? "变了" : "会变"}的 {changed.length} 条。
+        {back ? `结束正在做的任务登记 ${value.counts.occupancies_ended ?? 0} 条，旧看板补写 ${value.counts.rows_appended ?? 0} 行。`
+          : `补登记正在做的任务 ${value.counts.occupancies_added ?? 0} 条。`}</p>
+      {value.problems.length > 0 && <>
+        <p role="alert">有 {value.problems.length} 处没读懂或对不上，处理完才能继续：</p>
+        <ul>{value.problems.map((problem, index) => <li key={index}>
+          {[where(problem), PROBLEM_NAMES[problem.kind] ?? problem.kind].filter(Boolean).join("：")}
+          {problem.text && `（${problem.text}）`}</li>)}</ul>
+      </>}
+      {value.claims.length > 0 && <>
+        <p>下面这些任务有人在做，但认不出是哪个会话，不会登记：</p>
+        <ul>{value.claims.map(claim => <li key={claim.id}>
+          {value.items.find(item => item.id === claim.id)?.title ?? claim.id.slice(0, 8)}（{claim.holder}）</li>)}</ul>
+      </>}
+      {changed.length > 0 && <ul>{changed.map(line)}</ul>}
+      {same.length > 0 && <details><summary>状态和级别不变的任务（{same.length} 条）</summary><ul>{same.map(line)}</ul></details>}
+      {!value.done && value.problems.length === 0 && <button type="button" disabled={pending}
+        onClick={() => void switchBoard(value.direction, value)}>{back ? "确认退回" : "确认切换"}</button>}
+      <button type="button" onClick={() => { setReceipt(null); setSwitchMessage(""); }}>{value.done ? "收起" : "不做了"}</button>
+    </div>;
+  }
+
+  function switchCard(parts: Part[]) {
+    return <section className="board-card" aria-label="新看板">
+      <h2>新看板</h2>
+      <p>新看板按每条任务自己的级别和状态排活；旧看板是手写的文字表格。可以从旧的切到新的，也可以退回。
+        先点预演，只看结果、什么都不改；确认后才真正执行。</p>
+      <button type="button" disabled={pending} onClick={() => void switchBoard("to_new")}>预演切换到新看板</button>
+      <button type="button" disabled={pending} onClick={() => void switchBoard("to_old")}>预演退回旧看板</button>
+      {switchMessage && <p role="alert">{switchMessage}</p>}
+      {receipt && receiptView(receipt, parts)}
+    </section>;
+  }
+
   function actorName(actor: string) {
     if (actor === "owner") return "你（网页）";
     if (actor.startsWith("key:")) return actor.slice(4) || "未知";
@@ -608,6 +723,7 @@ function ProjectBoard() {
       {keyCard()}
       {data.parts.map(item => part(item, writable))}
       {keyList(data.keys)}
+      {switchCard(data.parts)}
       <button type="button" aria-expanded={columnsShown} onClick={() => setColumnsShown(!columnsShown)}>
         {columnsShown ? "收起任务栏目" : "显示任务栏目"}</button>
       {columnsShown && columns(value)}
