@@ -1,4 +1,5 @@
 {
+  "adapter-registry (.) node scripts/ci/check-adapter-registry.mjs --base {base}": 1,
   "apps/whimwren-cloud/tests/adapter-claim-check-db.test.mjs": 12,
   "apps/whimwren-cloud/tests/agent-contract-bootstrap.test.mjs": 1,
   "apps/whimwren-cloud/tests/agent-contract-layering.test.mjs": 1,
@@ -479,6 +480,7 @@
   "scripts/ci/activity-conflict-caller.test.mjs": 1,
   "scripts/ci/affected-plan.test.mjs": 1,
   "scripts/ci/allocation.test.mjs": 1,
+  "scripts/ci/check-adapter-registry.test.mjs": 1,
   "scripts/ci/check-ci-deps-entry.test.mjs": 1,
   "scripts/ci/check-cron-budget.test.mjs": 1,
   "scripts/ci/check-pinned-registries.test.mjs": 13,

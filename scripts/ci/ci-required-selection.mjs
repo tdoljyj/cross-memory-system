@@ -363,6 +363,10 @@ export const SUITES = {
     'pinned-registries': PINNED_REGISTRY_PATHS,
     'mechanical-outputs': GENERATED_OUTPUTS,
     'powershell-count': ['**/*.ps1', 'scripts/ci/check-powershell-count.mjs', 'scripts/ci/check-powershell-count.test.mjs'],
+    // Adapter registry deterministic checks (batch 2b): registered hosts/levels, mirror consistency, core per-host branches.
+    'adapter-registry': ['integrations/**', 'config/adapter-registry.json', 'config/adapter-registry.schema.json',
+      'plugins/**', 'kernel/**', 'apps/whimwren-cloud/worker/**',
+      'scripts/ci/check-adapter-registry.mjs', 'scripts/ci/check-adapter-registry.test.mjs'],
     'cron-budget': ['**/wrangler*.jsonc', '**/migrations/*.sql', 'scripts/ci/check-cron-budget*.mjs', 'scripts/ci/sql-tokens.mjs',
       'scripts/ci/cron-budget-allowlist.json'],
     // Every CI dependency install goes through scripts/ci/ci-deps.mjs (offline; preparing its store is the one networked step).
@@ -566,6 +570,9 @@ export const SUITE_COMMANDS = {
   // Under StrictMode, .Count off a one-item or empty pipeline throws in Windows PowerShell 5.1; this scan takes under a second.
   'powershell-count': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/check-powershell-count.test.mjs'] },
     { cwd: '.', argv: ['node', 'scripts/ci/check-powershell-count.mjs'] }],
+  // Deterministic adapter-registry checks plus warn-only duplication observation; under a second.
+  'adapter-registry': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/check-adapter-registry.test.mjs'] },
+    { cwd: '.', argv: ['node', 'scripts/ci/check-adapter-registry.mjs', '--base', '{base}'] }],
   'cron-budget': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/check-cron-budget.test.mjs'] },
     { cwd: '.', argv: ['node', 'scripts/ci/check-cron-budget.mjs'] }],
   'ci-deps-entry': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/ci-deps.test.mjs', 'scripts/ci/check-ci-deps-entry.test.mjs'] },

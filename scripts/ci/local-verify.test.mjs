@@ -896,7 +896,7 @@ test('--affected selects exactly what the ci-suites job selects, from the select
   const picked = selectAffected(selection, PR_1015_FILES);
   assert.deepEqual(forCheck(picked, 'ci-suites').suites, selection.selectSuites('ci-suites', PR_1015_FILES).suites, 'the same call the workflow makes');
   assert.deepEqual(forCheck(picked, 'ci-suites').suites,
-    ['resident-node', 'resident-python', 'reinstall-python', 'offline-drill', 'source-v2-node', 'source-v2-python', 'fleet-contract', 'fleet-publish-chain', 'components', 'admission-self-tests', 'pinned-registries', 'mechanical-outputs', 'ci-deps-entry', 'selection']);
+    ['resident-node', 'resident-python', 'reinstall-python', 'offline-drill', 'source-v2-node', 'source-v2-python', 'fleet-contract', 'fleet-publish-chain', 'components', 'admission-self-tests', 'pinned-registries', 'mechanical-outputs', 'adapter-registry', 'ci-deps-entry', 'selection']);
   assert.equal(forCheck(picked, 'ci-suites').reason, 'selected by changed paths');
   assert.deepEqual(picked.selections.map((entry) => entry.check), ['ci-suites', 'whimwren-cloud-tests', 'migration-verify']);
   assert.deepEqual(forCheck(picked, 'whimwren-cloud-tests').suites, ['whimwren-cloud']);
@@ -909,7 +909,7 @@ test('--affected selects exactly what the ci-suites job selects, from the select
   assert.deepEqual(picked.suites, [...forCheck(picked, 'ci-suites').suites, 'whimwren-cloud', 'production-schema']);
   // the line CI logs for the check, then why each suite is in
   assert.equal(picked.lines[0],
-    'ci-suites: selected by changed paths; suites: resident-node, resident-python, reinstall-python, offline-drill, source-v2-node, source-v2-python, fleet-contract, fleet-publish-chain, components, admission-self-tests, pinned-registries, mechanical-outputs, ci-deps-entry, selection');
+    'ci-suites: selected by changed paths; suites: resident-node, resident-python, reinstall-python, offline-drill, source-v2-node, source-v2-python, fleet-contract, fleet-publish-chain, components, admission-self-tests, pinned-registries, mechanical-outputs, adapter-registry, ci-deps-entry, selection');
   // the first file of each top-level directory leads, so the resident's own files show too
   assert.ok(picked.lines.some((line) => /^ {2}offline-drill: scripts\/ci\/\S+, work\/independent-ci-resident-v1\/\S+, scripts\/ci\/\S+, \.\.\. \(10 more\)$/.test(line)), picked.lines.join('\n'));
   assert.ok(picked.lines.includes('  components: config/whimwren-components.json'));
