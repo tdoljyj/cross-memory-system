@@ -23,7 +23,7 @@
 
 | 替身 | 替的是什么 | 为什么 | 因此没验到 | 何时可删 |
 |---|---|---|---|---|
-| 服务端与 CI 令牌（`kit.json` 的 `server`；kit 里的 `fleet-node-<v>.first-install-kit.json`、`fleet-node-<v>.first-install.SHA256SUMS`、`fleet-node-<v>.acceptance.json` 三份；`C:\drill\fake\ci-admission.token` = Owner 的演练绑定） | 生产服务端（Release 的首装 kit 里 `record.supabaseUrl`、`record.publishableKey` 两个公开字段）与真节点的 CI 绑定 | 演练不得接触生产；现造的令牌打生产只会被答“未授权”（第 17 代候选包的演练），真令牌又不该出现在演练里 | 生产服务端对本包的应答；带 ci-admission 角色节点的首班车 | 不可删；没验到的部分由真机首装承担 |
+| 服务端与 CI 令牌（`kit.json` 的 `server`；kit 里的 `fleet-node-<v>.first-install-kit.json`、`fleet-node-<v>.first-install.SHA256SUMS`、`fleet-node-<v>.acceptance.json` 三份；`C:\drill\fake\ci-admission.token` = Owner 的演练绑定） | 生产服务端（Release 的首装 kit 里 `record.supabaseUrl`、`record.publishableKey` 两个公开字段）与真节点的 CI 绑定 | 演练不得接触生产；现造的令牌打生产只会被答“未授权”（旧编号版本 17 候选版本的演练），真令牌又不该出现在演练里 | 生产服务端对本包的应答；带 ci-admission 角色节点的首班车 | 不可删；没验到的部分由真机首装承担 |
 | `C:\drill\fake\companion-github.token`（`ghp_CLUEDDRILLFAKE…`，来宾里生成、来宾里读；仅当被演练的包在必需组或可选组列出它时生成并交付，kit 同时登记这一步） | Owner 在凭据窗口给的陪伴 GitHub 经典令牌 | 演练不得使用真凭据 | 令牌被 GitHub 接受；陪伴访问 GitHub 的各个通道 | 不可删；没验到的部分由真机首装后的运行状态承担 |
 | 来宾里的前置下载（包的 `prereq-manifest.json` 每一项：WSL、rootfs、gh、Git for Windows 之外还有 node、python、MinGit、actions-runner、linux-node；kit 的单节点步骤登记“前置由宿主注入替身”） | 来宾按包的前置清单从上游下载每一项前置 | 演练每轮从同样的字节开始；来宾里下载每轮 5.5–7.7 分钟且走外网（Fable 裁定 0e418483 第 3 条） | 来宾从上游下载前置；地址与哈希在建 kit 时由宿主按包的清单验过 | 不可删；没验到的部分由真机首装承担 |
 
@@ -170,14 +170,14 @@ pwsh -NoProfile -File work/independent-ci-resident-v1/drill/drill-vm.ps1 -Versio
 | 通过（无 failure，结论不是 FAIL） | 与上轮相同，不加长（不超过整轮上限） |
 | 停在无进展门槛（`DRILL_GUEST_NO_PROGRESS`） | 拒绝开跑：`DRILL_LADDER_PREVIOUS_NO_PROGRESS`，带卡住的阶段与原因 |
 | 时间线里有阶段失败 | 拒绝开跑：`DRILL_LADDER_PREVIOUS_STAGE_FAILED`，带阶段名与码，先修再跑 |
-| 整轮超时（`DRILL_RUN_TIMEOUT`，前台自停或宿主看门狗报出都算），且上轮限时已到整轮上限（70 分钟） | 拒绝开跑：`DRILL_LADDER_CEILING_EXHAUSTED`，带上轮停在哪一段（`stage`，取时间线的 `abortedIn`，没有则取最后一段）、`reached`、`previousMinutes`、`ceiling` 与回执路径。上限档再跑一轮结果一样（第 16 代 2026.11.24-74bc5ef0：70 分钟在 launcher 段超时，旧规则下一档仍是 70 分钟）；先修，换包后梯度从头算 |
+| 整轮超时（`DRILL_RUN_TIMEOUT`，前台自停或宿主看门狗报出都算），且上轮限时已到整轮上限（70 分钟） | 拒绝开跑：`DRILL_LADDER_CEILING_EXHAUSTED`，带上轮停在哪一段（`stage`，取时间线的 `abortedIn`，没有则取最后一段）、`reached`、`previousMinutes`、`ceiling` 与回执路径。上限档再跑一轮结果一样（旧编号版本 16 2026.11.24-74bc5ef0：70 分钟在 launcher 段超时，旧规则下一档仍是 70 分钟）；先修，换版本后梯度从头算 |
 | 整轮超时（`DRILL_RUN_TIMEOUT`，前台自停或宿主看门狗报出都算），上轮限时未到上限，时间线无失败段、各段结论都是已知值 | 翻倍（10→20→40→70），封顶为整轮上限 70 分钟（保持预算 120 − 等待 40 − 余量 10）；超时落在段内、段间、首装完成后的 A7/A8，或旧 kit 只有阶段日志，都翻倍 |
 | 其他结局（守护因内存等中止、某步自身超时等） | 与上轮相同，不加长（不超过整轮上限） |
 
 拒绝发生在申请暂停接新和开机之前。本轮回执写 `runTimeoutMinutes`，以及 `ladder`：`minutes`、`rule`、`basis`（依据的那份回执路径）、`previousMinutes`、`reached`（上一轮走到的那段及其结论）、`ceiling`。显式给 `-RunTimeoutMinutes` 时不推导，`ladder` 为空。
 
 不带 `-Ladder` 时整轮限时默认 70 分钟，包含来宾开机、A 档步骤及观测采集，可用 `-RunTimeoutMinutes` 指定。当班时须已有
-`S0-clean-os`，脚本通过已安装代次的 `rearm-tool.mjs` 申请 `drill` 暂停接新，最多等 40 分钟让在跑批次结束。
+`S0-clean-os`，脚本通过已安装版本的 `rearm-tool.mjs` 申请 `drill` 暂停接新，最多等 40 分钟让在跑批次结束。
 保持预算为 40 分钟加整轮限时再加 10 分钟，超过 120 分钟会拒绝开机。开机前和运行中均检查宿主状态与内存。
 来宾按同一截止时间自关机，重启后沿用截止时间。脚本确认关机并还原检查点后请求恢复接新，未确认时保持到期自解。
 

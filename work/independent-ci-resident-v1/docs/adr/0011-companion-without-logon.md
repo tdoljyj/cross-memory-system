@@ -1,6 +1,6 @@
 # ADR 0011：companion 不靠交互登录
 
-- 状态：已决定；第 29 代已实施（[ADR 0022](0022-companion-headless-implementation.md)），未安装。装好之前 companion 仍然是 AtLogOn 触发、Interactive 令牌；上线须整套重装，步骤见 [`../../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md`](../../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md)。
+- 状态：已决定；旧编号版本 29 已实施（[ADR 0022](0022-companion-headless-implementation.md)），未安装。装好之前 companion 仍然是 AtLogOn 触发、Interactive 令牌；上线须整套重装，步骤见 [`../../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md`](../../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md)。
 - 日期：2026-11-07
 - Owner Decision：`9dc130c7` 第 3 项（M5 采用 B2）、第 4 项（companion 改用细粒度 GitHub 令牌）
 - 关联：

@@ -1,8 +1,8 @@
 # ADR 0021：trivy 扫描结果缓存默认打开
 
-- 状态：生效（第 28 代，未安装）
+- 状态：生效（旧编号版本 28，未安装）
 - 日期：2026-11-08
-- Owner Decision：M4 本身是 `9e2511fe` 第 5 项；在第 28 代打开 trivy 缓存由 Owner 批准（第 28 代任务）。
+- Owner Decision：M4 本身是 `9e2511fe` 第 5 项；在旧编号版本 28打开 trivy 缓存由 Owner 批准（旧编号版本 28任务）。
 - 档案：冻结 DESIGN §68（M4，按代码树缓存扫描结果），其中 §68.4 原来写的是“字段缺失等于关”。
 - 代码：`CI/worker/scan-result-cache-v1/cache.mjs#cacheSettings`、`DEFAULT_CACHE_ROOT`。
 - 测试：`CI/test/scan-result-cache.test.mjs`。“policy switch off … no field at all is on (gen 28)” 一例在旧代码上失败。
@@ -66,4 +66,4 @@ worker unit 的视图（§70.3）里，状态根是 `ReadWritePaths`，缓存根
   - 整套重装时在 `trivy.json` 里写 `{enabled: false, root: …}`。
 
   无论哪种，直接删掉缓存目录都安全，之后只是未命中、照旧真跑。
-- §68.4 的“新 Source 装上而策略不加这个字段时，行为与今天完全相同”从第 28 代起不再成立，以本文为准。
+- §68.4 的“新 Source 装上而策略不加这个字段时，行为与今天完全相同”从旧编号版本 28起不再成立，以本文为准。

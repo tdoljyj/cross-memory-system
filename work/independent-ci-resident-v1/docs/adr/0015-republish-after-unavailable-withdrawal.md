@@ -1,6 +1,6 @@
 # ADR 0015：写后核对读不到而撤回的扫描检查，可以在同一 head 上重新发布
 
-- 状态：生效（第 28 代，未安装）
+- 状态：生效（旧编号版本 28，未安装）
 - 日期：2026-11-08
 - 缺陷：`664cc8eb`（现场 #1037 head `26ac75e4`，2026-11-07 16:22，常驻回执 3826–3827）
 - 代码：`CI/src/staged-check-publisher-v2.mjs`（`publish`、`revoke`、`MAX_REPUBLICATIONS`、`republicationKey`）、`CI/src/withdrawal-text.mjs#withdrawnForUnavailability`、`CI/runtime/one-shot-v2.mjs`、`CI/src/resident-v2/stage-inputs.mjs`、`CI/src/resident-v2/stage-fact.mjs`、`R/src/engine-windows.mjs#parseStageOutcome`、`R/src/executor.mjs#publicationRetryable`

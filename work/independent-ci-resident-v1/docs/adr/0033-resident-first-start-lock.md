@@ -13,22 +13,22 @@
 
 | 时间（北京） | 事实 | 出处 |
 |---|---|---|
-| 01:38:31.064 | 第 1 代执行器（pid 3832）确认停止 | 回执 `00000626-service-stop` |
+| 01:38:31.064 | 升级序号 1 的执行器（pid 3832）确认停止 | 回执 `00000626-service-stop` |
 | 01:38:38.125 | SwapBroker 启动 | Application 日志 |
 | 01:38:38.405 | `CluedCIResident` 7023（1064）与 7031：“60000 毫秒内重新启动” | System 日志 |
 | 01:39:38.272 | 升级代理的 `StartServices` 以 `RESIDENT_START_TIMEOUT` 结束 | `Windows PowerShell` 日志 403；`090-start.result.json` |
-| 01:39:38.605 | SCM 重启的第 2 代执行器（pid 23604）接管旧锁 | `locks\stale-…173938603Z`、`holder.json` |
-| 01:39:38.800 | 第 2 代 `service-start`，`generation: 2` | 回执 `00000627` |
+| 01:39:38.605 | SCM 重启的升级序号 2 的执行器（pid 23604）接管旧锁 | `locks\stale-…173938603Z`、`holder.json` |
+| 01:39:38.800 | 升级序号 2 的 `service-start`，`upgradeOrdinal: 2` | 回执 `00000627` |
 | 01:39:38.805 | 被回滚的 stop 停掉 | 回执 `00000628` |
 
 由此确定的事：
 
-1. **第 2 代没有坏。** 两代的常驻代码只差 `tools/build-package.mjs`，`service-main.mjs` 与 `node.exe` 的哈希相同；第二次启动拿到了锁并写了回执。
+1. **升级序号 2 的安装没有坏。** 两个升级序号的常驻代码只差 `tools/build-package.mjs`，`service-main.mjs` 与 `node.exe` 的哈希相同；第二次启动拿到了锁并写了回执。
 2. **第一次启动是瞬时失败**：没有 `service-start` 回执，pid 3832 的旧锁原样留到 01:39:38.603 才被改名，所以执行器死在取锁或更早。
 3. **回滚是差 0.3 秒造成的。** SCM 的失败重启间隔是 60 秒（`install-resident.ps1` 的 `restart/60000`），升级代理等 `running` 也是 60 秒（`upgrade-apply.ps1` 的 `Wait-ServiceState … 60`）。重启后的那次启动成功了，但晚了 0.3 秒。
 4. **第一次为什么退出，现场没有留下。** `service-main.mjs` 把异常吞成退出码 4，服务宿主不接执行器的输出，回执还没开始写。
 
-第 4 点只能给出候选，**不是实证**：前任退出只有 7 秒，旧锁里的 pid 3832 被别的进程拿去了，而执行器锁把“任何活着的 pid”都算作持有者，于是 `EXECUTOR_ALREADY_RUNNING`。支持它的事实：本机实测，400 个刚退出的 pid 里有 46 个在 10 秒内被复用，最快 1.3 秒；在一次性目录里用第 2 代入口和策略、预置“7 秒前、pid 仍活”的锁，得到与现场相同的特征（退出码 4、零输出、无回执、锁原样）；伴随进程早就为同一类问题改过（`companion-main.mjs` 的 `companionProcessAlive`）。另一个同样留不下痕迹的候选是接管时改名被扫描器短暂占住（`EPERM`/`EBUSY`）。
+第 4 点只能给出候选，**不是实证**：前任退出只有 7 秒，旧锁里的 pid 3832 被别的进程拿去了，而执行器锁把“任何活着的 pid”都算作持有者，于是 `EXECUTOR_ALREADY_RUNNING`。支持它的事实：本机实测，400 个刚退出的 pid 里有 46 个在 10 秒内被复用，最快 1.3 秒；在一次性目录里用升级序号 2 的入口和策略、预置“7 秒前、pid 仍活”的锁，得到与现场相同的特征（退出码 4、零输出、无回执、锁原样）；伴随进程早就为同一类问题改过（`companion-main.mjs` 的 `companionProcessAlive`）。另一个同样留不下痕迹的候选是接管时改名被扫描器短暂占住（`EPERM`/`EBUSY`）。
 
 ## 2. 决定
 
@@ -71,7 +71,7 @@
 
 **`start` 步的等待与 SCM 的重启间隔相同，任何一次瞬时的首次启动失败都必然变成回滚。** 这在冻结通道里（`windows/upgrade-apply.ps1` 的 `Invoke-StartServices`），本次不改；本次只是把已知的瞬时失败来源从常驻一侧消掉。下一次通道变更（整套重装）必须一并修：
 
-1. **以目标代的 `service-start` 回执为准**（回执体的 `generation` 等于目标代），不以 SCM 的 `running` 为准。`running` 只说明宿主的 `OnStart` 返回了：执行器随后立刻退出时，轮询既可能错过那一瞬间的 `running`（本次），也可能正好看到它而把一个已经死掉的服务判成启动成功。
+1. **以目标升级序号的 `service-start` 回执为准**（回执体的 `upgradeOrdinal` 等于目标升级序号），不以 SCM 的 `running` 为准。`running` 只说明宿主的 `OnStart` 返回了：执行器随后立刻退出时，轮询既可能错过那一瞬间的 `running`（本次），也可能正好看到它而把一个已经死掉的服务判成启动成功。
 2. **期限要长于 SCM 的重启间隔**（现在是 60 秒，期限至少 180 秒），或者见到 `stopped` 就自己再发一次 `sc start`。
 3. 失败时把 `state\start-refused.json` 的内容带进 `090-start.result.json` 的 `detail`。
 
@@ -79,6 +79,6 @@
 
 ## 5. 上线
 
-常驻一侧的改动，不动通道：出新包后两台仍走通用升级（`rollout/fleet/upgrade.mjs`），先 DESK 后 TURING。注意这次修复装在**新一代**里：从第 1 代升到它的那一次启动，取锁的已经是新代码。
+常驻一侧的改动，不动通道：出新包后两台仍走通用升级（`rollout/fleet/upgrade.mjs`），先 DESK 后 TURING。注意这次修复装在**新版本**里：从升级序号 1 升到它的那一次启动，取锁的已经是新代码。
 
 服务账户（`NT SERVICE\CluedCIResident`）下 `Get-CimInstance Win32_Process` 是否可用，本分支没有在真机上验证（节点只读）。查询失败时按“读不到”处理，即维持原来的拒绝，并且现在会留下 `start-refused.json`。

@@ -66,7 +66,7 @@ clued-runner、clued-control 名下的计划任务，非提权看不到（任务
 - 节点档案变了 → `nodeProfileSha256` 变 → policy、record（`acceptance.json`）、升级代理配置的 `ownerSid` 全变。冻结通道发现 `policy.companion.userSid ≠ config.ownerSid` 或档案哈希不同就拒绝（`CHANNEL_CHANGE_NEEDS_REINSTALL`）。
 - 常驻目录的 ACL 是安装时写的，升级通道不改 ACL。
 - formal-spool 的 ACL 要跟着换（本文 §7）。
-- 所以：照第 29 代的 R 类流程整套重装，配置复用 `D:\w\gen30-package\reinstall-config.desk-w-591.g30.json`（TURING：`C:\w\turing-gen30-package` 下的同名配置），只加 `operatorSid` 和 `companionAccount.wslVhdxDirectory`，并把 `config\node-profile.<node>.json` 的两项换成步骤 P 打印的值。
+- 所以：照旧编号版本 29的 R 类流程整套重装，配置复用 `D:\w\gen30-package\reinstall-config.desk-w-591.g30.json`（TURING：`C:\w\turing-gen30-package` 下的同名配置），只加 `operatorSid` 和 `companionAccount.wslVhdxDirectory`，并把 `config\node-profile.<node>.json` 的两项换成步骤 P 打印的值。
 
 ## 6. 发行版迁移
 

@@ -63,7 +63,7 @@
 | **常驻执行器** `CluedCIResident` | `NT SERVICE\CluedCIResident` 虚拟账户，Session 0，非管理员，只保留 `SeChangeNotifyPrivilege`，按服务 SID 封掉出站 | 全部调度决定：读触发、排队、预留、驱动各段、分类失败、归档、写账本和回执、写状态 | 联网、读秘密、加载用户目录里的代码、对 runner 服务有任何权限 | `src/service-main.mjs`、`src/executor.mjs`、`windows/ResidentServiceHost.cs` |
 | **交换代理** `CluedCISwapBroker` | LocalSystem | 把 runner 服务的二进制路径在"原始"和"已安装、哈希在白名单里的通用助手"之间切换，带 nonce 启动一次，等它停下再换回；Owner 中止时向这一次交换的助手发一次 SCM 停止 | 改账户、启动类型、依赖、DACL；运行白名单外的东西；杀进程 | `windows/SwapBroker.cs`、`CI/resident-v2/windows/ResidentScmV2.cs` |
 | **通用助手** | 以 runner 服务的账户 `.\clued-control` 运行 | 读 App 私钥和 ci-admission token；对 GitHub、KooYomi 做全部实时核验和发布 | 加载 `<root>\source\<ciSourceManifestSha256>\` 以外的代码 | `CI/resident-v2/`（`invoke-stage.mjs`、`FormalPublicBoundaryV2.cs`、`entry-runtime.mjs`） |
-| **companion** | Owner 本人，计划任务 `\Clued\CluedCIResidentCompanion`，不提权。现装版本 AtLogOn 触发、Interactive 令牌；第 29 代（ADR 0022，未安装）改为密码登录、会话 0，由监督进程 `bin\CluedCompanionSupervisor.exe` 拉起 | WSL 保活；用 Owner 的 git 凭据打 bundle；在两端 spool 之间搬运 bridge 记录；启动固定的 Linux unit；轮询 PR；写 PR 页面状态；发节点心跳；搬运升级信箱 | 任何授权判断；任意命令（只有固定 argv）；写执行器的 `state\` 和 `owner\` | `src/companion-main.mjs`、`src/companion.mjs` 等，见 §9 |
+| **companion** | Owner 本人，计划任务 `\Clued\CluedCIResidentCompanion`，不提权。现装版本 AtLogOn 触发、Interactive 令牌；旧编号版本 29（ADR 0022，未安装）改为密码登录、会话 0，由监督进程 `bin\CluedCompanionSupervisor.exe` 拉起 | WSL 保活；用 Owner 的 git 凭据打 bundle；在两端 spool 之间搬运 bridge 记录；启动固定的 Linux unit；轮询 PR；写 PR 页面状态；发节点心跳；搬运升级信箱 | 任何授权判断；任意命令（只有固定 argv）；写执行器的 `state\` 和 `owner\` | `src/companion-main.mjs`、`src/companion.mjs` 等，见 §9 |
 | **Linux unit** | WSL 内 root，systemd oneshot 模板，沙箱加固 | `clued-ci-worker@`（扫描 worker）、`clued-ci-wsprep@`（建工作区）、`clued-ci-archive@`（归档）；每个都由 root 自己实测前提 | 让 PR 内容驱动执行代码 | `linux/systemd/`、`linux/bin/clued-ci-resident-linux` |
 | **升级代理** `CluedCIUpgrader` | LocalSystem | 原地升级：暂存、停服、切换、启动、校验，失败自动回滚 | 在没有 Owner Grant 的情况下改任何东西 | `upgrader/src/`、`windows/UpgraderServiceHost.cs`、`windows/upgrade-apply.ps1` |
 | **服务端（KooYomi / Native）** | Supabase 上的 RPC，用每节点的 ci-admission Binding 调用 | 准入评估、合并队列（车头、touch、adopt、return、保活）、角色持有、心跳与自动接班看门狗、Grant | — | `apps/clued-cloud/supabase/migrations/`（不在本目录） |
@@ -192,7 +192,7 @@ Linux 段（2/4/6）额外经过：
 3. 版本兜底：两侧不一致时报 `UPGRADE_VERSION_SKEW`；
 4. companion 的泵：在两端 formal-spool 之间搬运 issue → challenge → response → result，并启动 worker unit。
 
-trivy 的扫描结果缓存（M4，DESIGN §68）：同一棵树、同样的工具与数据已经真跑并签过名的成功结论，在 24 小时内直接复用，不再启动三个扫描器容器；准入、扫描许可与签名照做。第 28 代起默认打开，根目录 `/var/lib/clued-independent-ci/scan-result-cache`，placement 与 gitleaks 不缓存（[ADR 0021](adr/0021-trivy-scan-result-cache-default-on.md)）。
+trivy 的扫描结果缓存（M4，DESIGN §68）：同一棵树、同样的工具与数据已经真跑并签过名的成功结论，在 24 小时内直接复用，不再启动三个扫描器容器；准入、扫描许可与签名照做。旧编号版本 28起默认打开，根目录 `/var/lib/clued-independent-ci/scan-result-cache`，placement 与 gitleaks 不缓存（[ADR 0021](adr/0021-trivy-scan-result-cache-default-on.md)）。
 
 ### 4.4 第 1 段：准入
 
@@ -283,7 +283,7 @@ attempt 2：
   - PR 看 companion `pr-head` 的实时读：每个批次每 10 分钟一次，排队表出现更新提交或第 10 段车头指向别的 head 时立即读；读不到不结束。
   - 判的地方：停在 A、B 的批次每个 tick（PAUSE 下也判，HALT 下不判）；在途批次在 `before-relay-plan`、`before-workspace`；attempt 2 在预检后读一次。
   - `park.maxMs` 是规则之外的兜底：仍成立却一直不入队、或一直读不到 PR 的批次，最多占停靠名额 24 小时。
-- **读不出**：文件改名留存，换一个新的 `generation` 重建。poller 看到 generation 变了会重新提议所有 PR。
+- **读不出**：文件改名留存，换一个新的 `queue.generation` 重建。poller 看到 `queue.generation` 变了会重新提议所有 PR。
 
 ### 6.2 调度顺序与退避
 
@@ -365,7 +365,7 @@ B 上的第 8 段尝试：
 - **strict 永久开，合并方式只有 merge**（[ADR 0007](adr/0007-strict-permanent.md)）。GitHub 只合入包含 main 尖端 T 的 H，此时 merge(T, H) 的树就是 H 的树，测什么落什么。
 - **全量清扫不挡任何事**（[ADR 0008](adr/0008-full-sweep-audit.md)），每天最多一轮后台审计（`AUDIT_EVERY_MS` 24 小时）。
 - `gate` 模式保留为回退路径：一次 UAC 把策略写成 `train.sweep: "gate"`，回到旧的接管门（DESIGN §65.5）。
-- **落地方式 `train.landing`**（第 28 代，[ADR 0018](adr/0018-bors-landing.md)、[ADR 0019](adr/0019-train-batch-member-chain.md)）：默认 `github-merge`，第 8 段写 `kooyumi-merge-slot` 绿，由 GitHub 合并，和上面说的完全一样。`push` 是 bors 式落地：第 8 段在全部实时准入通过后，把测过的 S 快进推上 main；第 10 段组批（`train.batchMax`，默认 1）、生成累积合并、二分，并 adopt 每个成员。`push` 要求 `sweep` 是 `audit` 或 `off`，并且要先完成 ADR 0018 第 8 节的 App 权限、规则集和工作流前提；Owner 决定按 ADR 0010 的触发条件再打开。代码在 `CI/independent-control-checks-v2/train-landing.mjs`、`train-landing-port.mjs`。
+- **落地方式 `train.landing`**（旧编号版本 28，[ADR 0018](adr/0018-bors-landing.md)、[ADR 0019](adr/0019-train-batch-member-chain.md)）：默认 `github-merge`，第 8 段写 `kooyumi-merge-slot` 绿，由 GitHub 合并，和上面说的完全一样。`push` 是 bors 式落地：第 8 段在全部实时准入通过后，把测过的 S 快进推上 main；第 10 段组批（`train.batchMax`，默认 1）、生成累积合并、二分，并 adopt 每个成员。`push` 要求 `sweep` 是 `audit` 或 `off`，并且要先完成 ADR 0018 第 8 节的 App 权限、规则集和工作流前提；Owner 决定按 ADR 0010 的触发条件再打开。代码在 `CI/independent-control-checks-v2/train-landing.mjs`、`train-landing-port.mjs`。
 
 ### 7.2 车头与 S
 
@@ -407,7 +407,7 @@ B 上的第 8 段尝试：
 
 - 实时读到 strict 为真；
 - 六项检查钉在 App 5368905；
-- holder 和 claim generation 一致；
+- holder 和认领围栏号一致；
 - Source 一致；
 - Native 不是 frozen；
 - ticket、current、settlement 都对得上；
@@ -478,7 +478,7 @@ B 上的第 8 段尝试：
 
 开车头批次前，如果剩余时间小于 `frontBatchBudgetMs` 加一次第 8 段尝试，就不开（`TRAIN_FRONT_BUDGET_SHORT`）。
 
-合并位只由持有者续期和 `touch`（上表的 running/green）推后；`lease_extend` 和 keepalive 只延长租约。认领成为队首到第 10 段开车头之间原先没有延长（ADR 0016 的残余），第 28 代由第 10 段的队位续期补上（[ADR 0017](adr/0017-stage10-front-slot-renewal.md)）。
+合并位只由持有者续期和 `touch`（上表的 running/green）推后；`lease_extend` 和 keepalive 只延长租约。认领成为队首到第 10 段开车头之间原先没有延长（ADR 0016 的残余），旧编号版本 28由第 10 段的队位续期补上（[ADR 0017](adr/0017-stage10-front-slot-renewal.md)）。
 
 ---
 
@@ -565,12 +565,12 @@ P2 的停止路径：经代理写 `.stop`，助手走自己的停止路径（只
 代码：`R/src/companion-main.mjs`（各通道）、`companion.mjs`、`poller.mjs`、`pr-status.mjs`、`node-duty.mjs`、`ruleset-backstop.mjs`、`companion-heartbeat.mjs`、`panel-dispatch.mjs`、`admission-rerun.mjs`、`merge-reconcile.mjs`、`upgrade-mailbox.mjs`、`roles-public.mjs`、`pool-alert.mjs`、`runner.mjs`、`windows/CompanionJobHost.cs`
 档案：DESIGN §16.6、§24–§26、§39、§43、§56.5、§63
 
-companion 单实例锁。现装版本由 Owner 登录时启动；第 29 代起由计划任务的固定动作 `bin\CluedCompanionSupervisor.exe` 按管理员专用的 `config\companion-launch.json` 启动并退避重启（ADR 0022 §4.2）。每个通道有自己的 Runner，一个通道卡住不影响别的通道。每个子进程都建在作业宿主（`bin\CluedCompanionJobHost.exe`）自己的作业对象里，超时后整棵树一起结束。
+companion 单实例锁。现装版本由 Owner 登录时启动；旧编号版本 29起由计划任务的固定动作 `bin\CluedCompanionSupervisor.exe` 按管理员专用的 `config\companion-launch.json` 启动并退避重启（ADR 0022 §4.2）。每个通道有自己的 Runner，一个通道卡住不影响别的通道。每个子进程都建在作业宿主（`bin\CluedCompanionJobHost.exe`）自己的作业对象里，超时后整棵树一起结束。
 
 | 通道 | 周期 | 做什么 |
 |---|---|---|
 | 信箱 | 持续 | 打 bundle（第 0 段）、refs 闸门、建工作区、Linux 归档与静止证明、泵（第 2/4/6 段）、`pr-head` 实时读、内存读数 |
-| 轮询 | 15 秒 | 用 Owner 的 gh 登录，带 ETag 条件请求读 `git/ref/heads/main` 和 open PR（没变就是两次 304，不计速率额度），只提议已跟上 main 的 head；顺带观察停靠批次。读 `status.json` 取排队表代次最多等 5 秒，读不到按“代次未知”走。自己的 Runner：咨询通道里任何一步卡住，都不推迟发现新 head（任务 f79929d9） |
+| 轮询 | 15 秒 | 用 Owner 的 gh 登录，带 ETag 条件请求读 `git/ref/heads/main` 和 open PR（没变就是两次 304，不计速率额度），只提议已跟上 main 的 head；顺带观察停靠批次。读 `status.json` 取排队表标识（`queue.generation`）最多等 5 秒，读不到按“标识未知”走。自己的 Runner：咨询通道里任何一步卡住，都不推迟发现新 head（任务 f79929d9） |
 | 咨询 | 2 秒检查，PR 页面每 1 分钟 | 保留通知；每小时清旧 bundle；写 PR 页面状态（`resident-queue/<node> (info only)`，只读轮询通道的上一轮结果）；每 5 分钟做一次规则集兜底 |
 | 升级信箱 | 5 秒 | 把升级代理的请求交给冻结的 Linux 升级工具；刷新 Linux 版本事实和角色公开副本 |
 | 心跳 | 30 秒检查，每 1 分钟发一次（ADR 0026） | 用本节点专用的心跳令牌上报自身状态（§10.3） |
@@ -587,7 +587,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；第 29 代起�
 - 它对执行器只能"让批次停下或少做"，放行永远由第 1 段和第 8 段的实时核验决定；
 - 恶意的 Owner 会话最多能谎报 Linux 静止，下一批 ws-prep 的 root 预检会拒绝（DESIGN §3.3）。
 
-现在的限制：现装版本的 companion 要靠 Owner 登录才运行（AtLogOn，Interactive），无人登录时冷启动链没有闭合。Owner 已决定改为 B2 方案（[ADR 0011](adr/0011-companion-without-logon.md)），第 29 代已实施，未安装（[ADR 0022](adr/0022-companion-headless-implementation.md)）：
+现在的限制：现装版本的 companion 要靠 Owner 登录才运行（AtLogOn，Interactive），无人登录时冷启动链没有闭合。Owner 已决定改为 B2 方案（[ADR 0011](adr/0011-companion-without-logon.md)），旧编号版本 29已实施，未安装（[ADR 0022](adr/0022-companion-headless-implementation.md)）：
 
 - companion 任务：Owner 本人、密码登录、LUA；触发器只有开机加 30 秒和每 15 分钟一次；SDDL 里 Owner 只有读。密码由 `CluedCompanionTaskRegistrar.exe` 在安全桌面上收取，切换后 8 分钟内由提权一侧实测，不通过就自动退回 InteractiveToken。
 - 通知：节点不弹吐司（框架修订 27，任务 d324c74e）。Owner 该知道的节点告警（内核池到线、节点落后、归档检查）由 companion 心跳载荷的 `alerts` 上云，云端并入 Owner 的同一条网页推送，送达记 `owner_notify_deliveries_v1`；节点失联由云端按心跳新鲜度报。通知队列与吐司脚本已删。`CluedCluedCIResidentNotifier` 仍由冻结的升级通道每代注册，它指向的 `src/notifier-main.mjs` 是立即退出的空壳，随下一次因别的原因必须的重装删注册。
@@ -663,7 +663,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；第 29 代起�
 
 ## 11. 升级与安装
 
-代码：`R/upgrader/src/`（`machine.mjs`、`plan.mjs`、`grant-client.mjs`、`generations.mjs`）、`R/windows/request-upgrade.ps1`、`R/windows/upgrade-apply.ps1`、`R/rollout/`、`R/reinstall/`、`R/tools/build-package.mjs`、`R/windows/install-resident.ps1`、`R/windows/verify-resident.ps1`
+代码：`R/upgrader/src/`（`machine.mjs`、`plan.mjs`、`grant-client.mjs`、`upgrade-ordinals.mjs`）、`R/windows/request-upgrade.ps1`、`R/windows/upgrade-apply.ps1`、`R/rollout/`、`R/reinstall/`、`R/tools/build-package.mjs`、`R/windows/install-resident.ps1`、`R/windows/verify-resident.ps1`
 档案：DESIGN §12、§30、§34、§40、§42、§58、§63
 
 ### 11.1 三类改动
@@ -687,7 +687,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；第 29 代起�
    - 两侧暂存、停服、切换、启动、校验；
    - 用 `owner\` 下的 `resident-upgrade-resume/1` 解除自己的 PAUSE；
    - 保留 3 代。
-4. 失败：停服之后任何一步失败都自动回滚到上一代，结局 `ROLLED_BACK_PAUSED`（保持暂停并通知）。回滚也失败为 `ROLLBACK_FAILED`，需 Owner 提权运行已装副本 `<root>\upgrader\<sha>\windows\upgrade-apply.ps1 -Recover -OpId <opId>`（默认预演，加 `-Apply` 才执行，见 runbook §2.6）。
+4. 失败：停服之后任何一步失败都自动回滚到上一个版本，结局 `ROLLED_BACK_PAUSED`（保持暂停并通知）。回滚也失败为 `ROLLBACK_FAILED`，需 Owner 提权运行已装副本 `<root>\upgrader\<sha>\windows\upgrade-apply.ps1 -Recover -OpId <opId>`（默认预演，加 `-Apply` 才执行，见 runbook §2.6）。
 5. Grant 的批准：
    - 自动审批开关开着时，服务端按高风险规则自动批准，写 `OWNER_GRANT_GIVEN`（principal `owner_auto_approve`）；
    - 当前已上线的迁移是 `20261106100000_resident_upgrade_auto_approve_v1.sql`：**每节点 24 小时自动批一次**，超出转人工；
@@ -783,10 +783,10 @@ companion 单实例锁。现装版本由 Owner 登录时启动；第 29 代起�
 | `train.sweep = gate`（接管全量清扫挡住一切） | 回退路径，平时不用 | DESIGN §65.5 |
 | 车头落后时自动更新分支 | Owner 已决定重新启用合并执行器，只给 BEHIND 的车头做 update-branch，尚未实现 | Decision `78a3052f` 第 2 项 |
 | 升级自动审批每节点每天 6 次 | 已决定，迁移等发布 | Decision `56371a46`，Task `3b4f1f12` |
-| companion 无登录运行（B2） | 第 29 代已实施，未安装；须整套重装 | Decision `9dc130c7` 第 3 项，Task `59f8ef81`，[ADR 0022](adr/0022-companion-headless-implementation.md) |
-| companion 换细粒度 GitHub 令牌 | 第 29 代已实施，未安装；令牌由 Owner 生成并存入 | Decision `9dc130c7` 第 4 项，[ADR 0022](adr/0022-companion-headless-implementation.md) §11 |
+| companion 无登录运行（B2） | 旧编号版本 29已实施，未安装；须整套重装 | Decision `9dc130c7` 第 3 项，Task `59f8ef81`，[ADR 0022](adr/0022-companion-headless-implementation.md) |
+| companion 换细粒度 GitHub 令牌 | 旧编号版本 29已实施，未安装；令牌由 Owner 生成并存入 | Decision `9dc130c7` 第 4 项，[ADR 0022](adr/0022-companion-headless-implementation.md) §11 |
 | 准入票据（M1） | 不做，设计存档 | Decision `9dc130c7` 第 1 项，[ADR 0009](adr/0009-no-admission-ticket.md) |
-| bors 式列车（`train.landing = push`、`batchMax > 1`） | 第 28 代已实现，默认 `github-merge`、1；等 ADR 0010 的触发条件满足、上线前提做完再开 | Task `7d86cf41`，[ADR 0010](adr/0010-bors-preauthorized.md)、[0018](adr/0018-bors-landing.md)、[0019](adr/0019-train-batch-member-chain.md) |
+| bors 式列车（`train.landing = push`、`batchMax > 1`） | 旧编号版本 28已实现，默认 `github-merge`、1；等 ADR 0010 的触发条件满足、上线前提做完再开 | Task `7d86cf41`，[ADR 0010](adr/0010-bors-preauthorized.md)、[0018](adr/0018-bors-landing.md)、[0019](adr/0019-train-batch-member-chain.md) |
 | 备用节点预检（L3） | 评估后不做 | [ADR 0020](adr/0020-standby-prechecks-not-implemented.md) |
 | 三个扫描并行 | 分析结论：常驻层做不到，需要 Source 级多角色扫描段 | DESIGN §45 |
 | 写后失败撤回后重发（方案 A） | 不建议做 | DESIGN §50 |

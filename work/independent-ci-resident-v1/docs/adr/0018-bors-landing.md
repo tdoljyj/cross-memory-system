@@ -1,7 +1,7 @@
 # ADR 0018：bors 式落地——列车自己把测过的提交快进推上 main
 
-- 状态：实现已合入；Owner 于 2026-11-17 13:55 决定按预授权 `9e2511fe` 第 6 项准备启用。仓库侧补齐 §8 的工作流、runner 钩子、守队程序与合同前提，不代表生产已启用。App 权限与规则集就绪后，另行 PR 修改船队统一策略并发通用包；节点安装状态须独立核实。
-- 日期：2026-11-07（设计与实现）；2026-11-08 合入第 28 代
+- 状态：实现已合入；Owner 于 2026-11-17 13:55 决定按预授权 `9e2511fe` 第 6 项准备启用。仓库侧补齐 §8 的工作流、runner 钩子、守队程序与合同前提，不代表生产已启用。App 权限与规则集就绪后，另行 PR 修改船队统一策略并发版本；节点安装状态须独立核实。
+- 日期：2026-11-07（设计与实现）；2026-11-08 合入旧编号版本 28
 - 批量合并开关（PR-4，#1153）曾把 `FLEET_TRAIN` 设为 `landing=push`；#1174 去掉 `landing`，回到默认 `github-merge`、`batchMax` 1（Fable 2026-11-19 批量合并启用设计 §8.3）。2026-11-20 以单独 PR 重开：`FLEET_TRAIN.landing` 恢复为 `push`，`batchMax` 不写、取默认 1（§8 第 7 条）。仓库值改了不等于生产生效，见 §8 第 7 条的发包、升级与主规则集保存。同一 PR 起 `push` 的含义是“具备推送能力”：实际走哪条路由第 8 段每次读线上规则决定（§2 L2 第 7 条三态，Fable 2026-11-20），规则未齐期间走现行合入路径、不停车。
 - Owner Decision：`9e2511fe` 第 6 项；预授权 Task `7d86cf41`（ADR 0010）
 - 来源：分支 `claude/train-bors-chain` 提交 `d1c5174a6`。该分支把本文写成常驻 DESIGN 的 §66，与 main 上冻结档案的 §66（状态里的分段耗时）撞号，而 DESIGN 已在 §70 冻结，所以合入时改为本 ADR。代码注释里的 “ADR 0018 §n” 指本文第 n 节；正文里的 §41、§62、§65 等仍指冻结的 DESIGN。
@@ -20,7 +20,7 @@
 
 ## 详细设计（原 DESIGN 草稿 §66，节号改为本文节号）
 
-**一句话。** 新策略开关 `train.landing: 'github-merge' | 'push'`。`push` 下第 8 段不再写 `kooyumi-merge-slot` 等别人去点合并，而是在原有的全部实时准入都通过之后，用 `PATCH /git/refs/heads/main {sha: S, force: false}` 把它测过的提交 S 直接快进推上 main。GitHub 发现 PR 的 head 已经能从 main 到达，就把 PR 标成已合并；第 10 段核实后照旧 adopt、释放认领。main 只会前进到测过的那个提交上（bors 的 Not Rocket Science Rule）。默认仍是 `github-merge`，即 §65 的 strict 永久开模式，一字不变；回退通过修改 `FLEET_TRAIN` 并发布新的通用包完成。
+**一句话。** 新策略开关 `train.landing: 'github-merge' | 'push'`。`push` 下第 8 段不再写 `kooyumi-merge-slot` 等别人去点合并，而是在原有的全部实时准入都通过之后，用 `PATCH /git/refs/heads/main {sha: S, force: false}` 把它测过的提交 S 直接快进推上 main。GitHub 发现 PR 的 head 已经能从 main 到达，就把 PR 标成已合并；第 10 段核实后照旧 adopt、释放认领。main 只会前进到测过的那个提交上（bors 的 Not Rocket Science Rule）。默认仍是 `github-merge`，即 §65 的 strict 永久开模式，一字不变；回退通过修改 `FLEET_TRAIN` 并发布新版本完成。
 
 ### 1. 现状与为什么要改
 
@@ -38,7 +38,7 @@
 - 落地端口只认两类 ref：`refs/heads/main`（只能 `force:false`）和列车自己的暂存 ref `refs/heads/clued-train/staging`、`refs/heads/clued-train/staging.tmp`（可以强制移动，只用于触发 CI 和生成累积合并）。别的 ref、删除、合并 PR 的 API，端口一律拒绝（`LANDING_REF_REFUSED`），它的令牌也只有 `contents: write`（本文第 4 节）。
 
 **准入不变量 L2（推之前实时准入）。** 推 main 之前，同一次第 8 段运行里、在写 journal 意图之后、PATCH 之前，重新确认（任一条不满足：不推，零副作用）：
-1. §62/§65 已有的全部实时检查原样保留：Native 完整准入（claim 代次、`frozen` 显式拒绝、受保护层的 Owner Grant 绑精确 head、ticket/current/settlement）、strict 实时为真、六项钉在 App 5368905、holder 只有一个且绑这个 PR、Source 一致、strict-front 证明（`strictFrontHeadDecision`）、batch claim 粘性；
+1. §62/§65 已有的全部实时检查原样保留：Native 完整准入（claim 围栏号（fence/epoch）、`frozen` 显式拒绝、受保护层的 Owner Grant 绑精确 head、ticket/current/settlement）、strict 实时为真、六项钉在 App 5368905、holder 只有一个且绑这个 PR、Source 一致、strict-front 证明（`strictFrontHeadDecision`）、batch claim 粘性；
 2. 批的每个成员（本文第 3 节）的 PR 仍然 open、base 是 main、同仓库、head 等于记录的 H_k；**每个骑乘成员各自过一次 Native 完整准入**（同一个 admission 端口、同样的 `factsValid`，`frozen` 显式拒绝），并且它的认领在合并队列里（`mergeQueue.entered`）；
 3. S 的形状：N=1 时 S 的父提交恰好是 [T, H]，树等于 GitHub 试合并的树（与今天相同）；N>1 时 S 沿第一父链正好 N 步回到 T，第 k 步的第二父是 H_k（`batchChainOk`）；
 4. main 当前尖端 == T（读一次；PATCH 的 `force:false` 是最终的原子保证）；
@@ -98,7 +98,7 @@
 ### 6. 落地之后（第 10 段，`push`）
 
 - 每次第 10 段按时间顺序看本节点最近 20 个批记录：main 包含它的 S（`compare` 读出 S 等于 main 或是它的祖先）、还没记为“已 adopt”的，就对它的成员**先骑乘、后车头**逐个处理（审查后改：不再要求“这批的车头就是当前车头”，车头先 adopt 归还位子后崩溃也不会让骑乘成员卡住）：实时读 PR，head 仍是批里的 H_k（已合并，或还开着、GitHub 还没标）才 `adopt(pr, mergeSha: S)`；PR 已换了新 head 的不 adopt（它的认领跟着新 head 继续，审查指出的误 adopt）。每个成员都有了答复，这批才记为已 adopt（`landing-state`），二分同时据此更新一次。决定 `FRONT_ADOPTED`，facts 带 `landing {mainSha, landed, adopted, notMarkedMerged}`。
-- 服务端 `clued_work_claim_adopt_v1` 只按 `bound_pr` 取最新的认领，不核对认领代次与 head（审查第 2 条）。这一步的实时 head 核对挡住了“成员推了新提交”；给 RPC 加 `expected_claim`/`head_sha` 参数要改迁移，列为后续（本文第 9 节）。
+- 服务端 `clued_work_claim_adopt_v1` 只按 `bound_pr` 取最新的认领，不核对认领围栏号与 head（审查第 2 条）。这一步的实时 head 核对挡住了“成员推了新提交”；给 RPC 加 `expected_claim`/`head_sha` 参数要改迁移，列为后续（本文第 9 节）。
 - GitHub 把 PR 标成已合并是异步的。成员 PR 在 adopt 时还没标 merged：照样 adopt（批记录与 main 的祖先关系才是事实），facts 记 `markedMerged: false`；之后读到仍 open 的已落地成员，第 10 段在 facts 的 `landing.notMarkedMerged` 里列出（PR 页面提示，等 Owner 看）。令牌没有 pull_requests write，列车不去关 PR。
 - 车头 PR 已合并但 main 里没有任何本节点批的 S（有人绕过列车合并，或者换班：批记录只在原节点）：仍按 §41.4 的落地树核对（[T, H] 且树等于 S 的树才 adopt，不等就 `TRAIN_LANDED_TREE_MISMATCH` 停车）。`push` 下没有 merge-slot 绿可读，所以换班后新节点会停车等 Owner（失败关闭；审查第 7 条，落地记录跨节点同步列为后续）。
 - 常驻层：车头批次以 `SETTLED` 且 `landed` 结束时立即要一次第 10 段（urgent，受每日上限约束），不必等 10 分钟一轮。
@@ -123,8 +123,8 @@
    > 合入 main 只有两条路：一是经 PR 由 GitHub 合并（`train.landing=github-merge` 时）；二是合并列车以 App 5368905 把它测过、并在推送前逐项实时准入过的提交快进推上 main（`train.landing=push` 时）。main 主规则集的 bypass 名单只含 App 5368905；“main 只许快进”规则集的 bypass 名单为空；其它任何人或自动化都不得直接推 main。
    > 每个进 main 的变更仍必须是一个打开的、准入过的 PR 的 head；变的只是谁执行合并。任何 bypass 名单永不含 Owner、Admin 或任何 Agent 可用的身份；App 5368905 的私钥不得供 Agent 使用，其私钥泄露等同 main 写权限泄露，须立即撤销该 App 的 bypass 和 Contents/Workflows 权限。“main 只许快进”规则集的 bypass 名单始终为空，其它任何人或自动化不得直推 main；该规则集不构成私钥泄露后的写权限隔离。
 6. **合同**：MergeAdmission 与合同草稿写明：`push` 下 PR 不再由人或 auto-merge 合并，列车测过就推；批量时位子之后的骑乘成员随车头一起合入（每个成员都过实时准入，坏的被二分剔除）。
-7. **策略**：`FLEET_TRAIN` 随通用包下发，取代一次 UAC 写策略。先合入仓库侧工作流、runner 钩子和守队程序门控，配好 App 权限、列车暂存与无 bypass 的“main 只许快进”规则集；再以单独 PR 将 `FLEET_TRAIN.landing` 改为 `push`（`batchMax` 先保持 1；2026-11-20 重开即此 PR，`batchMax` 不写，由 `trainBatchMax` 取默认 1），发通用包，先升级待命节点、再升级当班节点并核实两侧同代。之后主规则集的 App bypass 与 `kooyumi-train-landed` 同一次保存。不得以节点本地策略替代通用包，包会重写 train；未完成前保持 `github-merge`。旧代码上线前不能先加它不认识的必需检查，否则全部 `REQUIRED_CHECKS_UNREADABLE` 停靠。
-   2026-11-20 补（Fable 三态选路复核，意图不变：规则与在跑的代码不能错位）：具备推送能力的代码在规则未齐期间走现行路径（§2 L2 第 7 条），所以“未完成前保持 `github-merge`”现在由代码按线上规则自动做到，发包、升级与 Owner 保存之间不再有先后约束。保存主规则集的 App bypass 与 `kooyumi-train-landed`（下称 C）之前，DESK 须核实三条前置（Fable“补：可绕过字段读不到时”；2026-11-21 前置一改口径、改来源，三条与管理员读回统一由只读预检 `rollout/landing-precheck.mjs` 判定，输出 GO 或 NO-GO 加逐项证据）：一、**每项必需检查在 S 上产得出**：名单就是推送在 S 上等的那一批（`train-landing.mjs#externalRequiredChecks`，与 `externalChecksDecision` 同一处筛选）：线上规则里不钉在 App 5368905 的全部必需检查，钉了别的 App 的只认该 App 的检查，没钉的认任何 App 的（2026-11-21 独审 B；原先只取钉在 Actions 15368 的，口径漏了）。在 `clued-train/staging` 最近 10 个不同的 S 上，每一项至少在 2 个 S 上有过 completed success（名字精确匹配，`*-skipped` 不算），且至少 1 个 S 全绿；全绿按推送自己的判法：对该 S 的完整检查清单调 `externalChecksDecision` 返回 null（每项按 id 最新的一次是成功；独审 A），清单分页被截断按不完整处理；不要求连续，直接从 GitHub 读、不读预演记录（防的是某项在 S 上根本产不出——保存 C 后推送会一直等那一项、现行路径又已走不通，只有撤销保存才能恢复；偶发失败由推送路线自己的停靠、补跑、二分处理）；二、**两台节点都已升到认识该检查的这一代**（还在旧代的节点只会走现行路径，C 一保存它就合不进任何东西）：预检 P2 比对本节点 `record\source-manifest.json`（其哈希即节点上报的 Source）与本检出的闭包文件、本检出等于 main、24 小时内有心跳的节点都在这个 Source 上（有心跳却没报 Source 的节点、丢了条目的节点视图都判 NO-GO；独审 C、可选 1 的一半）；并且（2026-11-21 待定点裁定 §3）stage file 是 push：当班节点 status.json 里 `train.enabled` 为 `on`、`train.landing` 为 `push`，第 10 段最近一轮（60 分钟内）带 `landing.route`（保存前恰为 `github-merge`），本检出的 `FLEET_TRAIN.landing` 为 `push`。残余：待命节点的策略读不到，靠“同一 Source”加“main 的 `FLEET_TRAIN` 是 push”推出；三、**可绕过字段读得到**：第 10 段最近一轮写进 status.json 的 `train.last.landing.bypass`（2026-11-21 待定点裁定 §5：不再读回执目录，未提权读不到）里主规则集为 `never`；独立规则集建好之后对它也为 `never`。第三条不满足就不请 Owner 保存，带记录回 Fable。两步的先后：先建独立的“main 只许快进”规则集并读回确认，并**等第 10 段下一轮确认对新建的那份读得到 `never`**（约 10 分钟，不用等车头），再保存 C；DESK 在两步之间与之后各用管理员身份读回一次，内容包括两份规则集的旁路名单（独立规则集为空、主规则集只有 App 5368905），这一核实不交给发布器。改动原因：上次“包先到、规则未到”时列车停车并撤回（#1174）。
+7. **策略**：`FLEET_TRAIN` 随版本下发，取代一次 UAC 写策略。先合入仓库侧工作流、runner 钩子和守队程序门控，配好 App 权限、列车暂存与无 bypass 的“main 只许快进”规则集；再以单独 PR 将 `FLEET_TRAIN.landing` 改为 `push`（`batchMax` 先保持 1；2026-11-20 重开即此 PR，`batchMax` 不写，由 `trainBatchMax` 取默认 1），发版本，先升级待命节点、再升级当班节点并核实两侧同版本。之后主规则集的 App bypass 与 `kooyumi-train-landed` 同一次保存。不得以节点本地策略替代版本里的策略，版本会重写 train；未完成前保持 `github-merge`。旧代码上线前不能先加它不认识的必需检查，否则全部 `REQUIRED_CHECKS_UNREADABLE` 停靠。
+   2026-11-20 补（Fable 三态选路复核，意图不变：规则与在跑的代码不能错位）：具备推送能力的代码在规则未齐期间走现行路径（§2 L2 第 7 条），所以“未完成前保持 `github-merge`”现在由代码按线上规则自动做到，发包、升级与 Owner 保存之间不再有先后约束。保存主规则集的 App bypass 与 `kooyumi-train-landed`（下称 C）之前，DESK 须核实三条前置（Fable“补：可绕过字段读不到时”；2026-11-21 前置一改口径、改来源，三条与管理员读回统一由只读预检 `rollout/landing-precheck.mjs` 判定，输出 GO 或 NO-GO 加逐项证据）：一、**每项必需检查在 S 上产得出**：名单就是推送在 S 上等的那一批（`train-landing.mjs#externalRequiredChecks`，与 `externalChecksDecision` 同一处筛选）：线上规则里不钉在 App 5368905 的全部必需检查，钉了别的 App 的只认该 App 的检查，没钉的认任何 App 的（2026-11-21 独审 B；原先只取钉在 Actions 15368 的，口径漏了）。在 `clued-train/staging` 最近 10 个不同的 S 上，每一项至少在 2 个 S 上有过 completed success（名字精确匹配，`*-skipped` 不算），且至少 1 个 S 全绿；全绿按推送自己的判法：对该 S 的完整检查清单调 `externalChecksDecision` 返回 null（每项按 id 最新的一次是成功；独审 A），清单分页被截断按不完整处理；不要求连续，直接从 GitHub 读、不读预演记录（防的是某项在 S 上根本产不出——保存 C 后推送会一直等那一项、现行路径又已走不通，只有撤销保存才能恢复；偶发失败由推送路线自己的停靠、补跑、二分处理）；二、**两台节点都已升到认识该检查的这一版本**（还在旧版本的节点只会走现行路径，C 一保存它就合不进任何东西）：预检 P2 比对本节点 `record\source-manifest.json`（其哈希即节点上报的 Source）与本检出的闭包文件、本检出等于 main、24 小时内有心跳的节点都在这个 Source 上（有心跳却没报 Source 的节点、丢了条目的节点视图都判 NO-GO；独审 C、可选 1 的一半）；并且（2026-11-21 待定点裁定 §3）stage file 是 push：当班节点 status.json 里 `train.enabled` 为 `on`、`train.landing` 为 `push`，第 10 段最近一轮（60 分钟内）带 `landing.route`（保存前恰为 `github-merge`），本检出的 `FLEET_TRAIN.landing` 为 `push`。残余：待命节点的策略读不到，靠“同一 Source”加“main 的 `FLEET_TRAIN` 是 push”推出；三、**可绕过字段读得到**：第 10 段最近一轮写进 status.json 的 `train.last.landing.bypass`（2026-11-21 待定点裁定 §5：不再读回执目录，未提权读不到）里主规则集为 `never`；独立规则集建好之后对它也为 `never`。第三条不满足就不请 Owner 保存，带记录回 Fable。两步的先后：先建独立的“main 只许快进”规则集并读回确认，并**等第 10 段下一轮确认对新建的那份读得到 `never`**（约 10 分钟，不用等车头），再保存 C；DESK 在两步之间与之后各用管理员身份读回一次，内容包括两份规则集的旁路名单（独立规则集为空、主规则集只有 App 5368905），这一核实不交给发布器。改动原因：上次“包先到、规则未到”时列车停车并撤回（#1174）。
 8. **合并意愿**（审查第 4 条，Owner 决定点）：今天 strict 模式下 PR 要靠 auto-merge（`Clued-Auto-Merge:` 选择加入）或守队程序合并；`push` 下认领进了合并队列就等于要合并，列车测过就推（守队程序 §41.8 本来也会合任何全绿的 PR）。若 Owner 要保留“显式选择加入”，再加一条：骑乘成员和车头都要有选择加入 trailer。
 9. **Native 发布票据**（审查第 4 条）：受保护层的 guarded 发布（`publicationRequired`）今天经 `prepareNativePublication` 拿票据再写 merge-slot 绿。`push` 下骑乘成员凡是 `publicationRequired` 一律不搭车（代码已拒）；车头仍要过 Native 完整准入（含 Owner Grant），但“落地”本身还没有对应的 Native 票据。在 Owner 定义落地票据之前，建议受保护层的车头在 `push` 下也只走 `github-merge`，或由 Owner 确认“完整准入 + Grant”即可落地。
 
@@ -136,9 +136,9 @@
 | `push` 下的 merge-slot 绿、绿色台账的 intent/posted/settled | `push` 下不再产生 | 不发绿就没有要台账和撤销的东西 |
 | 全量扫描（`train-sweep.mjs`、strict lane、§60 范围） | 留；`push` 下建议 `train.sweep: off` | §65.4 的“main 被改写就冻结到 scope all 轮完成”仍依赖它；`gate` 是回到“关 strict 列车”的唯一路径（§65.5）。`push` 稳定运行 30 天、Owner 放弃关 strict 之后再拆 |
 | 撤绿与台账（§41.3、pending-revocations） | 留 | `github-merge`（回退路径）下仍发 merge-slot 绿；strict-front 证明要求“没有待确认撤销” |
-| 单绿证明 / strict-front 证明（§62.1） | 留 | 第 8 段的实时准入（holder、claim 代次、Source、strict、frozen）就是通过 `strictFrontHeadDecision` 做的，推 main 前照样要它 |
+| 单绿证明 / strict-front 证明（§62.1） | 留 | 第 8 段的实时准入（holder、claim 围栏号、Source、strict、frozen）就是通过 `strictFrontHeadDecision` 做的，推 main 前照样要它 |
 | §41.4 落地树核对 | 留（双保险） | 只在“车头被别人合并、main 里没有本节点的 S”时才走到 |
-| 以后拆（`push` 稳定后、下面的后续一步之后） | — | `gate` 模式与接管门（§41/§60–§62.4）、strict lane（第 16 代）、全量扫描的审计轮、绿色台账与撤销（若 Owner 放弃 `github-merge` 回退）、`frontBind`/让位等只为 merge-slot 绿服务的调度 |
+| 以后拆（`push` 稳定后、下面的后续一步之后） | — | `gate` 模式与接管门（§41/§60–§62.4）、strict lane（旧编号版本 16）、全量扫描的审计轮、绿色台账与撤销（若 Owner 放弃 `github-merge` 回退）、`frontBind`/让位等只为 merge-slot 绿服务的调度 |
 
 **后续（审查带出的）**：adopt RPC 加 `expected_claim`/`head_sha`（迁移）；落地记录同步到服务端或 KooYomi，换班后新节点能 adopt；落地的 Native 票据（上面第 9 条）；Actions 检查按工作流与 head_branch 核对来源（今天只按 App 15368 认名字，与 GitHub 自己的必需检查同样的信任）。
 
@@ -166,7 +166,7 @@
 | 2 | 阻断 | adopt 只按 `bound_pr` 取认领，成员换 head 会被误 adopt | adopt 前实时核对 PR head 仍是批里的 H_k，换了就不 adopt（本文第 6 节，测试覆盖）；RPC 加参数列为后续 |
 | 3 | 重要 | App 5368905 私钥泄露等同 main 写权限泄露 | 立即撤 bypass 和 Contents/Workflows 权限；“只许快进”规则集 bypass 为空，但 S 自带工作流，三项 Actions 检查不能隔离持钥者（本文第 8 节第 5 条） |
 | 4 | 重要 | 绕过了 Native 发布票据与 auto-merge 选择加入 | guarded 骑乘成员不搭车（代码）；车头的落地票据、合并意愿列为 Owner 决定点（本文第 8 节第 8、9 条） |
-| 5 | 重要 | 骑乘成员准入：frozen、`requireQueueHead:false`、认领代次、顺序 | 显式拒 frozen、`requireQueueHead:false`、认领 id 必须等于批记录的、必须在合并队列里（代码、测试）；代次（fence/epoch）组批时读不到，残余；顺序按 PR 号的残余见本文第 11 节 |
+| 5 | 重要 | 骑乘成员准入：frozen、`requireQueueHead:false`、认领围栏号、顺序 | 显式拒 frozen、`requireQueueHead:false`、认领 id 必须等于批记录的、必须在合并队列里（代码、测试）；围栏号（fence/epoch）组批时读不到，残余；顺序按 PR 号的残余见本文第 11 节 |
 | 6 | 重要 | 二分会把车头的两次机会用完 | 多人批失败不计车头次数（本文第 3 节，端到端测试） |
 | 7 | 重要 | 崩溃或换班后 adopt 卡住 | 先骑乘后车头、以“main 含 S”为准（本文第 6 节）；换班后失败关闭停车、落地记录同步列为后续 |
 | 8 | 重要 | S 上 CI 的可信度、工作流基线、并发组 | “最新一次按 id”已实现；工作流细节写进上线前提 4b；来源核对列为后续 |

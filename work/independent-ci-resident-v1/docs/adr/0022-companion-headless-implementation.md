@@ -1,8 +1,8 @@
 # ADR 0022：companion 不靠登录的实施——密码登录的计划任务、监督进程、通知拆分与新升级通道
 
-- 状态：已实施（第 29 代，未安装）。只能随一次整套重装（R 类：Decision + UAC + Grant）装上，不能走原地升级（本文 §4.0）。装好后 companion 任务先是 InteractiveToken 加监督进程，Owner 在安全桌面输一次密码之后才切成密码登录。
+- 状态：已实施（旧编号版本 29，未安装）。只能随一次整套重装（R 类：Decision + UAC + Grant）装上，不能走原地升级（本文 §4.0）。装好后 companion 任务先是 InteractiveToken 加监督进程，Owner 在安全桌面输一次密码之后才切成密码登录。
 - 补记（2026-11-08）：DESK 现场 Owner 是管理员，密码登录拿到完整令牌，supervisor 拒绝运行；M5 按 Decision `085e7f75` 暂停，之后 Owner 决定改走 M5-b（本文 §3 方案 A、§9），实施见 [ADR 0023](0023-companion-own-account.md)。本文的监督进程、注册程序、待验收标记、回退任务和升级通道原样沿用。
-- 日期：2026-11-07（设计）；2026-11-08（实施与三轮独立审核）；第 29 代合入
+- 日期：2026-11-07（设计）；2026-11-08（实施与三轮独立审核）；旧编号版本 29合入
 - Owner Decision：`9dc130c7` 第 3 项（M5 采用 B2）、第 4 项（companion 改用细粒度 GitHub 令牌）；`ad709155`（批准本次修改升级器 `upgrader/src/machine.mjs`、`windows-port.mjs`）
 - 关联：[ADR 0011](0011-companion-without-logon.md)（决定）；Task `59f8ef81`；优化方案 Task `bf57ff10` 的 M5
 - 来源：设计稿 `e19dbb41`、实现分支 `claude/companion-headless-impl` 提交 `1af0910bd`。该分支把本文写成常驻 DESIGN 的 §65，与 main 上冻结档案的 §65（strict 永久开模式）撞号，而 DESIGN 已在 §70 冻结，所以合入时改为本 ADR。代码注释里的 “ADR 0022 §n” 指本文第 n 节；正文里的 §8.4、§24、§41.6a 等仍指冻结的 DESIGN。
@@ -148,7 +148,7 @@
   - 通知任务能读 `State` 和 `LastTaskResult`；
   - 需要手动拉起时，从提权窗口操作。
   - 相应地，`replace-heartbeat-token.ps1` 的提示要改成“在提权窗口里重启任务”。
-- **动作固定**：`<root>\bin\CluedCompanionSupervisor.exe "<root>"`，不含代际哈希。
+- **动作固定**：`<root>\bin\CluedCompanionSupervisor.exe "<root>"`，不含升级序号目录名。
 - **锁定的账**：
   - 计数在最后一次失败后经过一个观察窗口（10 分钟）清零。
   - 自动触发里只有开机和每 15 分钟一次两类，间隔都大于观察窗口。同一窗口里最多有：开机 1 次、重复 1 次、SYSTEM 升级器重启 1 次、Owner 提权手动运行若干次。
@@ -160,7 +160,7 @@
 
 - 编译：随安装编译进管理员专用的 `bin\`，做法与作业宿主（§24）相同：`/noconfig`、引用写全路径、`winexe`。
 - **launch 文件**：只读管理员专用的 `config\companion-launch.json`。
-  - 合同 `clued.independent-ci.companion-launch/1`，有界，键固定：`generation`、`nodeExe` 及其 sha256、`entry` 及其 sha256、`configSha256`。
+  - 合同 `clued.independent-ci.companion-launch/1`，有界，键固定：`upgradeOrdinal`、`nodeExe` 及其 sha256、`entry` 及其 sha256、`configSha256`。
   - 写入方（安装器、新的升级通道）用“临时文件 + `MoveFileEx(REPLACE_EXISTING|WRITE_THROUGH)`”原子替换。
   - 监督进程读取时：
     - 用 `FILE_FLAG_OPEN_REPARSE_POINT` 打开，拒绝重解析点；
@@ -178,7 +178,7 @@
   - 监督进程用 `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)`，只引用系统 DLL。
 - **重启**：
   - 子进程退出后依次等 5、10、20、40 秒，之后每次 60 秒，永不放弃；连续运行满 10 分钟后退避清零。
-  - **launch 文件的 `generation` 变了就立即启动**，不退避，这样升级时等新进程的时限够用。新通道的等待时限也从 30 秒放宽到 90 秒。
+  - **launch 文件的 `upgradeOrdinal` 变了就立即启动**，不退避，这样升级时等新进程的时限够用。新通道的等待时限也从 30 秒放宽到 90 秒。
   - 退出码和时刻记进 `%LOCALAPPDATA%\CluedIndependentCI\supervisor.json`，至多 50 条。这个文件只是给人看的，没有任何判断依赖它。
 - **令牌自检**：
   - 监督进程启动时读自己的令牌。`TokenElevationType` 为 Full，或 Administrators 处于启用状态（不是 deny-only），就以 `SUPERVISOR_ELEVATED_TOKEN_REFUSED` 退出。
@@ -241,11 +241,11 @@
   - 升级、回滚、Recover 都把 `register-companion-task` 换成 `write-companion-launch`：
     1. 原子替换 launch 文件；
     2. 结束 companion 的 node 子进程和作业宿主（沿用 `Get-CompanionProcesses` 的循环），**不碰任务本身**；
-    3. 监督进程看到新的 `generation` 后立即拉起；
+    3. 监督进程看到新的 `upgradeOrdinal` 后立即拉起；
     4. 在 90 秒内核对新进程的命令行（`--config-sha256`、`resident\<sha>`）。
   - 如果监督进程本身不在（任务没运行），由 SYSTEM `Run` 任务。密码任务可以这样运行，不需要密码。
   - 发现任务定义不是本文 §4.1 的定义时，**不重注册**，只记 `COMPANION_TASK_NEEDS_OWNER`，服务一侧照常完成升级。
-  - 回滚也一样，只写回上一代的 launch 文件。
+  - 回滚也一样，只写回上一个版本的 launch 文件。
   - 通知任务照常重注册。
 - **verify-resident.ps1**：
   - 核对：任务定义（LogonType=1、RunLevel=0、主体、固定动作、两个触发器、没有 RestartOnFailure、SDDL 中 Owner 为 FR）、launch 文件和两个目标文件的哈希、通知任务、锁定余量。
@@ -336,7 +336,7 @@ Q1 或 Q2 不成立，就不发 B2，改走 M5-b 或 D2，并重新设计。
   - 改密码但不复位，然后重启：`LastTaskResult=0x8007052E`；两小时内事件 4740 为 0，4625 至多每 15 分钟 1 次；登录后看到通知；`-CompanionCredential` 之后 5 分钟内有心跳。
   - **在 Owner 会话里连续 `schtasks /run` 10 次**：被拒绝（没有执行权），账户不会被锁。
   - GitHub 令牌被撤销：companion 照常运行，按现有分类报 `BUNDLE_UNAVAILABLE`。
-- **T5 升级、回滚、Recover 之后**：任务的 XML 哈希不变，仍是密码模式；新代际在 90 秒内运行。
+- **T5 升级、回滚、Recover 之后**：任务的 XML 哈希不变，仍是密码模式；新装的版本在 90 秒内运行。
 - **T6 复位中途被打断**：在第 5 步关掉窗口，然后运行 verify：先按标记退回，任务回到 InteractiveToken。
 - **T7 快速启动**：关机再开机，不登录，≤ 20 分钟能执行。
 - **T8 安全**：
@@ -389,7 +389,7 @@ Q1 或 Q2 不成立，就不发 B2，改走 M5-b 或 D2，并重新设计。
 | MAJOR | Owner 有 FRFX，能反复 Run 来锁住账户；锁定的账没有和阈值比较 | 接受。SDDL 中 Owner 改为 FR；去掉 LogonTrigger；verify 同时比较阈值和窗口；T4 加连续 Run 的用例 |
 | MAJOR | 复位中断会停在没验收过的状态，验收信号可伪造 | 接受。加管理员专用的待验收标记，verify 和下一次复位先退回；改由提权一侧核对；写明伪造的后果只影响可用性 |
 | MINOR | 事实错误：`Run()` 在 `Invoke-RestartCompanion`；密码存在任务计划程序凭据库而不是 LSA 秘密；漏了 `owner\train-review` | 已改正（本文 §1、本文 §3、本文 §2） |
-| MINOR | 升级器只等 30 秒，退避最长 60 秒 | 换代时立即启动；新通道等 90 秒 |
+| MINOR | 升级器只等 30 秒，退避最长 60 秒 | 升级序号变化时立即启动；新通道等 90 秒 |
 | MINOR | 缺 `0x8007052F`、`0x80070530` | 已补上 |
 | MINOR | 密码过期，以及 TURING 账户 | verify 记 `PasswordExpires`；预检拒绝 Microsoft 账户 |
 | MINOR | docker 是哪一个 | Q1 写明是发行版里的 `docker.service`，不是 Docker Desktop |
@@ -411,12 +411,12 @@ Q1 或 Q2 不成立，就不发 B2，改走 M5-b 或 D2，并重新设计。
 
 **与设计稿不同或补充的地方**
 
-1. status 字段放在 `executor.companion.firstBeatAfterServiceStartMs`，不是顶层 `companion`：顶层多一个键会让旧代际的读者（回滚后的 companion）整份拒收。
+1. status 字段放在 `executor.companion.firstBeatAfterServiceStartMs`，不是顶层 `companion`：顶层多一个键会让旧版本的读者（回滚后的 companion）整份拒收。
 2. verify 把 InteractiveToken 加监督进程的定义也算合格（安装后、退回后都是它），锁定余量只在密码模式下判不通过。否则一次退回之后，每次升级的 Verify 都会失败并回滚。
 3. launch 文件比本文 §4.2 多三个固定键：`ghConfigDir`、`homeDir`、`pathDirs`，供监督进程设置 companion 专用的 `GH_CONFIG_DIR`、`HOME` 和 `PATH`。`HOME` 是因为 `build-bundle.ps1` 会删掉 git 的全部 `GIT_*` 变量，`home\.gitconfig` 只能经 `HOME` 生效。
 4. launch 文件和目标文件的所有者接受 Administrators 或 SYSTEM：升级通道以 SYSTEM 写它。写权限只许 SYSTEM、Administrators、TrustedInstaller。
 5. 原子替换用 `ReplaceFile`（`[IO.File]::Replace`），它保留被替换文件的 ACL；第一次创建用 `MoveFile`。
-6. 代际记录的 `companionTaskArguments` 现在存的是 node.exe 之后的 companion 参数（由 launch 文件推出），回执的 `companionTaskAction` 是 `{ node.exe, 这串参数 }`。
+6. 升级序号记录的 `companionTaskArguments` 现在存的是 node.exe 之后的 companion 参数（由 launch 文件推出），回执的 `companionTaskAction` 是 `{ node.exe, 这串参数 }`。
 7. 提权一侧验收里的“Linux 侧事实”取 `upgrade\mailbox\responses\version-facts.json` 在切换开始后被重写过（companion 启动即以 root 跑一次只读工具）。
 8. 令牌直接写进专用目录的 `hosts.yml`，不用 `gh auth login`：gh 的凭据管理器条目按“主机 + 账号”区分，与 `GH_CONFIG_DIR` 无关，同一账号再登录会动到 Owner 和 Agent 共用的那一条。companion 只认 `ghp_` 开头的经典令牌，读不到专用配置就不启动。
 9. 只读探针不能自己开一个密码登录的会话（那要密码），所以后台那一半读 companion 在会话 0 里记下的 `companion-session.json`（boot_id、docker）和 `supervisor.json`（会话号）；切换前显示 `not-yet`。真正的现场核对是切换本身：8 分钟内不通过就自动退回。
