@@ -46,7 +46,7 @@ test("implements MCP initialization and continuity tool discovery", async () => 
   assert.equal(anonymousInitialize.status, 401);
   assert.match(
     anonymousInitialize.headers.get("www-authenticate") ?? "",
-    /^Bearer realm="Clued", resource_metadata=/,
+    /^Bearer realm="Whimwren", resource_metadata=/,
   );
 
   const initialize = await worker.fetch(
@@ -127,7 +127,7 @@ test("publishes vendor-neutral agent instructions", async () => {
   assert.match(response.headers.get("content-type") ?? "", /^text\/markdown/);
   const markdown = await response.text();
   assert.match(markdown, /whimwren_session_resume/);
-  assert.match(markdown, /dedicated BeamingFace Binding/);
+  assert.match(markdown, /dedicated Whimwren Binding/);
   // 489152fa B8-H: the legacy paths are gone; continuity no longer handles the legacy path; the Worker entry falls through to ordinary unknown-path handling.
   for (const path of ["/clued-agent.md", "/.well-known/clued-continuity"]) {
     const legacy = await worker.fetch(new Request("https://clued.test" + path), env, ctx);
@@ -241,7 +241,7 @@ test("rejects MCP memory access without a scoped binding token", async () => {
     ctx,
   );
   assert.equal(response.status, 401);
-  assert.match(response.headers.get("www-authenticate") ?? "", /Clued/);
+  assert.match(response.headers.get("www-authenticate") ?? "", /Whimwren/);
 });
 
 test("the retired binding issuance route issues nothing and points to /oauth/connections", async () => {

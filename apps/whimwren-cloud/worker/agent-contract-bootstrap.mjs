@@ -39,7 +39,7 @@ function responseFor(bootstrap, contract, markdown, part, parts) {
       // 489152fa B8-G: the public tool name; clued_agent_bootstrap is retired.
       ? `call whimwren_agent_bootstrap with part=${part + 1}`
       : `last part; concatenate all ${parts} parts in order`;
-    content.push({ type: "text", text: `Part ${part} of ${parts} of the Clued Agent Contract; ${next}.` });
+    content.push({ type: "text", text: `Part ${part} of ${parts} of the Whimwren Agent Contract; ${next}.` });
   }
   return {
     content,

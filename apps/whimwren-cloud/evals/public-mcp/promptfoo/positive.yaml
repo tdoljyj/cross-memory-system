@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
-description: Clued public MCP five-case deterministic positive acceptance
+description: Whimwren public MCP five-case deterministic positive acceptance
 providers:
   - id: mcp
     label: clued-isolated-authenticated

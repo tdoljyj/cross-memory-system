@@ -85,7 +85,7 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
   for (const name of ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_takeover']) {
     assert.deepEqual(byName[name]._meta['clued/requiredScopes'], ['context:write'], name);
     assert.equal(byName[name].annotations.readOnlyHint, false, name);
-    assert.match(byName[name].description, /Required Clued scope: context:write\.$/);
+    assert.match(byName[name].description, /Required Whimwren scope: context:write\.$/);
   }
   assert.equal(byName.clued_work_takeover.annotations.destructiveHint, true, 'takeover supersedes another claim');
   assert.equal(byName.clued_work_claim.annotations.idempotentHint, true);

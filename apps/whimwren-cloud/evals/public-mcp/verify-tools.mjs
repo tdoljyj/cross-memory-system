@@ -40,7 +40,7 @@ for (const tool of tools) {
   // 489152fa B6 batch 1: the public boundary lists whimwren_* names only.
   assert.match(tool.name, /^whimwren_/, `${tool.name}: published tool names must use the whimwren_ prefix`);
   assert.equal(typeof tool.description, "string", `${tool.name}: description missing`);
-  assert.match(tool.description, /Required Clued scope|no authenticated Clued scope/i, `${tool.name}: scope statement missing`);
+  assert.match(tool.description, /Required Whimwren scope|no authenticated Whimwren scope/i, `${tool.name}: scope statement missing`);
   assert.equal(tool.inputSchema?.type, "object", `${tool.name}: inputSchema must be an object schema`);
   assert.equal(tool.outputSchema?.type, "object", `${tool.name}: outputSchema must be an object schema`);
   for (const hint of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"]) {

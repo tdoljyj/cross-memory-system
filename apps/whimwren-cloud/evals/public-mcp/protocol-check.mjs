@@ -37,7 +37,7 @@ const anonymousInitialize = await fetch(url, {
   }),
 });
 assert.equal(anonymousInitialize.status, 401);
-assert.match(anonymousInitialize.headers.get("www-authenticate") ?? "", /^Bearer realm="Clued", resource_metadata=/);
+assert.match(anonymousInitialize.headers.get("www-authenticate") ?? "", /^Bearer realm="Whimwren", resource_metadata=/);
 
 const initialize = await rpc(1, "initialize", {
   protocolVersion: "2025-06-18",
@@ -64,8 +64,8 @@ const protectedCall = await rpc(4, "tools/call", {
   arguments: { context_key: "accept-pos-project" },
 }, false);
 assert.equal(protectedCall.status, 401);
-assert.match(protectedCall.headers.get("www-authenticate") ?? "", /^Bearer realm="Clued", resource_metadata=/);
-assert.match((await protectedCall.json()).error.message, /Authorize with Whimwren OAuth or a Clued Binding Token/);
+assert.match(protectedCall.headers.get("www-authenticate") ?? "", /^Bearer realm="Whimwren", resource_metadata=/);
+assert.match((await protectedCall.json()).error.message, /Authorize with Whimwren OAuth or a Whimwren Binding Token/);
 
 // 489152fa B8-G: the old public clued_ tool names are retired. With a Binding,
 // clued_session_resume must be refused exactly like an arbitrary unknown name
