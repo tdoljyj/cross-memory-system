@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 受影响测试计划：PR 只跑改动波及的测试（规划 PLAN-pr-to-merge-latency-20261202 §2 A1、§3 K7a）。
 // 绝不返回空计划，除非只改了不属于任何套件的文件（mode=empty）。
+// --root 指定被计划的候选工作树（工作流里可信副本对候选树出计划）。
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -143,13 +144,14 @@ export async function affectedPlan({ files, platform = 'linux', root = ROOT, sec
   return { mode, groups, parts, reasons, graphMs };
 }
 
-function parseArgs(argv) {
-  const options = { platform: 'linux', filesFrom: null, base: null };
+export function parseArgs(argv) {
+  const options = { platform: 'linux', filesFrom: null, base: null, root: null };
   for (let at = 0; at < argv.length; at += 1) {
     const arg = argv[at];
     if (arg === '--platform') options.platform = argv[at += 1];
     else if (arg === '--files-from') options.filesFrom = argv[at += 1];
     else if (arg === '--base') options.base = argv[at += 1];
+    else if (arg === '--root') options.root = path.resolve(argv[at += 1]);
     else throw new Error('未知参数：' + arg);
   }
   if (!PLATFORMS.includes(options.platform)) throw new Error('未知平台：' + options.platform);
@@ -157,12 +159,14 @@ function parseArgs(argv) {
 }
 
 async function main(argv) {
-  const { platform, filesFrom, base } = parseArgs(argv);
+  const options = parseArgs(argv);
+  const { platform, filesFrom, base } = options;
+  const root = options.root ?? ROOT;
   const lines = filesFrom
     ? readFileSync(filesFrom, 'utf8')
-    : execFileSync('git', ['diff', '--name-only', `${base ?? 'origin/main'}...HEAD`], { cwd: ROOT, encoding: 'utf8' });
+    : execFileSync('git', ['diff', '--name-only', `${base ?? 'origin/main'}...HEAD`], { cwd: root, encoding: 'utf8' });
   const files = lines.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const plan = await affectedPlan({ files, platform });
+  const plan = await affectedPlan({ files, platform, root });
   const include = [];
   plan.parts.forEach((part, at) => {
     for (const entry of part) include.push({ part: at + 1, suite: entry.suite, files: entry.files ?? '*' });

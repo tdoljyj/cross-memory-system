@@ -233,12 +233,13 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
   // Left out: the hard cap is 120. A byte order mark is not an error (review NIT-1).
   assert.equal(loadPolicy(mutate((d) => { delete d.merge_slot_hard_cap_minutes; })).policy.merge_slot_hard_cap_minutes, 120);
   assert.deepEqual(loadPolicy(`\uFEFF${COMPATIBILITY_POLICY_TEXT}`).errors, []);
-  // \u620A\u2032: the boarding list. Left out: the default (clued-boarding.yml's three light jobs and, in the cutover, the scaffold's); a
+  // \u620A\u2032: the boarding list. Left out: the default (clued-boarding.yml's four light jobs — K7b adds affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1 — and, in the cutover, the scaffold's); a
   // list given replaces it; a malformed one fails the file.
   assert.deepEqual(loadPolicy(mutate((d) => { delete d.boarding; })).policy.boarding, BOARDING_DEFAULT);
   assert.deepEqual(BOARDING_DEFAULT.map((e) => `${e.check}@${e.workflow}#${e.job}/${e.app}`), [
     "gitleaks@.github/workflows/clued-boarding.yml#gitleaks/15368", "trivy@.github/workflows/clued-boarding.yml#trivy/15368",
     "contract-placement@.github/workflows/clued-boarding.yml#contract-placement/15368",
+    "affected-tests@.github/workflows/clued-boarding.yml#affected-tests/15368",
     "gitleaks@.github/workflows/hosted-required.yml#hosted-gitleaks/15368", "trivy@.github/workflows/hosted-required.yml#hosted-trivy/15368",
     "contract-placement@.github/workflows/hosted-required.yml#hosted-contract-placement/15368"]);
   const own = [{ check: "gitleaks", workflow: ".github/workflows/clued-boarding.yml", job: "gitleaks", app: 15368 }];
@@ -253,6 +254,27 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
   assert.deepEqual([missing.state, missing.errors], ["frozen", [`${POLICY_PATH} cannot be read: ENOENT`]]);
   assert.match(resolveMode({ env: {}, workspace: undefined }).errors[0], /GITHUB_WORKSPACE is not set/);
   assert.deepEqual(ROW_COLUMNS, ["work_claim", "owner_grant", "up_to_date", "merge_slot", "reruns_per_head", "auto_merge"]);
+});
+
+// K7b guard (PLAN-pr-to-merge-latency-20261202 §2 A1, design line 189/196): the boarding checks' names and the ruleset's required
+// names are disjoint — no boarding check or job equals a required name or starts with "required name-" (a shard like
+// ci-suites-shard-1 collides too). The required names are the train's (the S stage, PLAN line 194), written out here: no scripts/ci
+// constant lists all five (clued-train-*.mjs, merge-admission-policy.mjs and ci-required-selection.mjs each name only some of them).
+const RULESET_REQUIRED_NAMES = ["ci-suites", "clued-cloud-tests", "migration-verify", "ci-suites-windows", "kooyumi-train-landed"];
+
+test("boarding: no check or job of BOARDING_DEFAULT collides with a ruleset required name (K7b guard)", () => {
+  for (const entry of BOARDING_DEFAULT) {
+    for (const [column, value] of [["check", entry.check], ["job", entry.job]]) {
+      for (const required of RULESET_REQUIRED_NAMES) {
+        assert.ok(value !== required && !value.startsWith(`${required}-`),
+          `boarding ${column} "${value}" collides with required name "${required}" (or its shard prefix)`);
+      }
+    }
+  }
+  const affected = BOARDING_DEFAULT.filter((entry) => entry.check === "affected-tests");
+  assert.equal(affected.length, 1, "BOARDING_DEFAULT holds exactly one affected-tests entry (K7b)");
+  assert.equal(affected[0].workflow, ".github/workflows/clued-boarding.yml",
+    "affected-tests boards on clued-boarding.yml, never on a ruleset workflow");
 });
 
 // ---------------------------------------------------------------------------
