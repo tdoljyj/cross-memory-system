@@ -697,11 +697,7 @@ function Get-FleetEntryFunctions([string]$path) {
 
 function Get-FleetManualReinstallRecovery($context, [string]$entryScript, [switch]$CheckActiveStage) {
   $journal = Join-Path $FleetResources.journalRoot 'operation.json'
-  $progress = try {
-    Assert-FleetLocalPath $journal
-    Assert-FleetDeliveryTrust $journal
-    Read-FleetProgress $journal $context
-  } catch { $null }
+  $progress = Read-FleetManualRecoveryProgress $journal $context ${function:Assert-FleetDeliveryTrust}
   if ($progress -and $progress.mode -cin @('Fresh','Reinstall') -and -not (Get-Key $progress 'debugBaseSha256')) {
     if (Get-Key $progress 'recoveryApprovalSha256') { throw 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED' }
     if ($CheckActiveStage) {
