@@ -15,7 +15,7 @@ using Microsoft.Win32.SafeHandles;
 // The canonical hash is the existing C1a SHA256(canonical(node) UTF8), without a trailing LF.
 // Shared by the controller helper and the broker's read-only diagnostic. Check under the caller's own token.
 internal static class RenewalKeyAccessV2 {
-    internal const string Name="Clued-CI-Node-Identity-v1";
+    internal const string Name="Whimwren-CI-Node-Identity-v1";
     internal static readonly string[] Providers={"Microsoft Platform Crypto Provider","Microsoft Software Key Storage Provider"};
     internal const CngKeyOpenOptions Flags=CngKeyOpenOptions.MachineKey|CngKeyOpenOptions.Silent;
     internal static bool Absent(int error) {
@@ -48,33 +48,22 @@ internal static class RenewalKeyAccessV2 {
 }
 public sealed class NodeProfileV2 {
  public const string Contract="whimwren.independent-ci.node-profile/1";
- // B7 rename: profiles written before the rename carry the clued name; both are read.
- public const string LegacyContract="clued.independent-ci.node-profile/1";
- // B7 delta 1s (FABLE revision 41): the install root is the root this assembly sits under (the Whimwren root, or the
- // legacy root); a build or test under neither (the pure harness) keeps the legacy root, exactly as before. Both roots
- // are recognised as protected install roots; a third one is not.
- public const string LegacyInstallRoot="C:\\ProgramData\\CluedIndependentCI",RenamedInstallRoot="C:\\ProgramData\\WhimwrenIndependentCI";
- public static readonly string[] InstallRoots={LegacyInstallRoot,RenamedInstallRoot};
- public static readonly string InstallRoot=OwnInstallRoot();
+ // Whimwren rename, round C: no installed record carries the name of before the rename, so only this name is read.
+ // Whimwren rename, round C: one install root (the old root of B7 delta 1s exists on no node); it is the only protected install root.
+ public const string InstallRoot="C:\\ProgramData\\WhimwrenIndependentCI";
+ public static readonly string[] InstallRoots={InstallRoot};
  public static readonly string FixedResidentRoot=InstallRoot+"\\resident";
- static string OwnInstallRoot(){
-  string b="";try{b=AppDomain.CurrentDomain.BaseDirectory??"";}catch{}
-  return NormalizedPath(b).Contains("whimwrenindependentci")?RenamedInstallRoot:LegacyInstallRoot;
- }
- static string NormalizedPath(string p){return (p??"").Replace('/','\\').ToLowerInvariant();}
  static readonly string[] ProfileKeys={"contract","nodeName","hostname","ownerSid","ownerProfileDirectory","controllerSid","runnerService","mutationMutex","wslDistribution"};
  public static string[] Keys {get{return(string[])ProfileKeys.Clone();}}
  public readonly string NodeName,Hostname,OwnerSid,OwnerProfileDirectory,ControllerSid,RunnerService,MutationMutex,WslDistribution,CanonicalJson,Sha256,ControlBrandName,ControllerAccount;
  static readonly Regex Sid=new Regex(@"\AS-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z",RegexOptions.CultureInvariant);
  static NodeProfileV2 current;static string currentAcceptance;static readonly object Gate=new object();
- // B7 control-machine rename, step 1 (twin of prepare-record.mjs CONTROL_NAMES): {brand, controller account, runner service
- // prefix, mutex prefix}. The live control nodes run the Clued row until their reinstall; a node installed with the Whimwren
- // names is accepted too. A profile is all one brand: its runner service and its mutex name the same row, and that row's
- // account is the controller account every reader holds the record and the carrier service to.
- public const string LegacyControlBrand="clued";
+ // Twin of prepare-record.mjs CONTROL_NAMES: {brand, controller account, runner service prefix, mutex prefix}. Whimwren
+ // rename, round C: the control nodes run the Whimwren row and it is the only one. A profile is all one brand: its runner
+ // service and its mutex name the same row, and that row's account is the controller account every reader holds the record
+ // and the carrier service to.
  static readonly string[][] ControlNameRows={
-  new[]{"whimwren","whimwren-control","actions.runner.tdoljyj-cross-memory-system.whimwren-ci-","Global\\WhimwrenControlControllerMutationV1-"},
-  new[]{"clued","clued-control","actions.runner.tdoljyj-cross-memory-system.clued-ci-","Global\\CluedControlControllerMutationV1-"}};
+  new[]{"whimwren","whimwren-control","actions.runner.tdoljyj-cross-memory-system.whimwren-ci-","Global\\WhimwrenControlControllerMutationV1-"}};
  public static string ControlBrand(string runnerService,string mutationMutex,string host,string rid){
   if(runnerService==null||mutationMutex==null||host==null||rid==null)return null;
   foreach(string[] r in ControlNameRows)
@@ -102,7 +91,7 @@ public sealed class NodeProfileV2 {
  public static NodeProfileV2 FromDictionary(Dictionary<string,object> v){
   if(v==null||v.Count!=Keys.Length)Deny("NODE_PROFILE_FIELDS_REQUIRED");
   foreach(string k in Keys)if(!v.ContainsKey(k)||!(v[k] is string))Deny("NODE_PROFILE_FIELDS_REQUIRED");
-  if((string)v["contract"]!=Contract&&(string)v["contract"]!=LegacyContract)Deny("NODE_PROFILE_FIELDS_REQUIRED");
+  if((string)v["contract"]!=Contract)Deny("NODE_PROFILE_FIELDS_REQUIRED");
   string name=(string)v["nodeName"],host=(string)v["hostname"],owner=(string)v["ownerSid"],controller=(string)v["controllerSid"];
   var a=Sid.Match(owner);var c=Sid.Match(controller);ulong rid;
   if(!Match(name,@"\A[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z")||!Match(host,@"\A[A-Z0-9](?:[A-Z0-9-]{0,13}[A-Z0-9])?\z")||!a.Success||!c.Success||owner==controller||!UInt64.TryParse(c.Groups[1].Value,NumberStyles.None,CultureInfo.InvariantCulture,out rid)||rid<1000

@@ -176,7 +176,7 @@ test('batch-route.json (bc982192): only the exact record reads push; missing, ov
   const variants = ['{"contract":"whimwren.independent-ci.stage-batch-route/1","batchRoute":"github-merge"}',
     '{"batchRoute":"push","contract":"whimwren.independent-ci.stage-batch-route/1"}', `${B.stageBatchRouteText('push')}
 `,
-    '{"contract":"clued.independent-ci.stage-batch-route/2","batchRoute":"push"}', ' '.repeat(300), 'not json', ''];
+    '{"contract":"whimwren.independent-ci.stage-batch-route/2","batchRoute":"push"}', ' '.repeat(300), 'not json', ''];
   for (const v of variants) assert.equal(B.parseStageBatchRoute(Buffer.from(v)), null, v.slice(0, 40));
   assert.equal(B.parseStageBatchRoute(null), null);
   const dir = await tempDir(t);
@@ -217,7 +217,7 @@ test('invoke-stage: a refusal before the stage inputs (no stage, no role, nothin
   assert.equal((await run(f, 1, fakeBroker(f, { receipt: refusedReceipt, outcome: pre }))).failure_code, 'STAGE_CHILD_REFUSED');
   assert.equal(outcomeFailureCode({ ...pre, mayHavePublished: false }, 3), 'PUBLICATION_BLOCKED');
   // the exact bytes runEntry's writeOutcome writes when the plan never loaded are that accepted shape
-  const nonce = hex(16), receiptsRoot = await tempDir(t, 'clued-v2-outcome-');
+  const nonce = hex(16), receiptsRoot = await tempDir(t, 'whimwren-v2-outcome-');
   await writeOutcome({ receiptsRoot, nonce, plan: null, jobIds: [], result: { status: 'BLOCKED', reason: 'ENTRY_OUTSIDE_HELD_SOURCE_REFUSED', sideEffects: 0 } });
   const written = JSON.parse(await fs.readFile(path.join(receiptsRoot, `outcome-${nonce}.json`), 'utf8'));
   assert.ok(validateOutcome(written, { nonce, plan: { stage: 3, entryRole: 'check-publisher' } }), JSON.stringify(written));
@@ -227,7 +227,7 @@ test('invoke-stage: a refusal before the stage inputs (no stage, no role, nothin
 });
 
 test('every v2 entry finds the same Source root whatever its depth (the check-publisher is one level shallower)', { skip: process.platform !== 'win32' && 'Windows paths' }, () => {
-  const root = 'C:\\ProgramData\\CluedIndependentCI\\resident\\source\\' + 'a'.repeat(64);
+  const root = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\source\\' + 'a'.repeat(64);
   for (const [role, rel] of Object.entries(ENTRY_V2)) {
     const url = pathToFileURL(path.join(root, ...rel.split('/'))).href;
     assert.equal(sourceRootOfModule(url), root, role);
@@ -280,7 +280,7 @@ test('invoke-stage: a publisher stage needs the ready-marked signed result for e
   const envelope = signResult(job, f.rec.signer);
   const wrapper = Buffer.from(canonical({ contract: RESULT_WRAPPER_CONTRACT_V2, domain: 'production', envelope }));
   await fs.writeFile(path.join(f.roots.spoolRoot, 'incoming', 'result.json'), wrapper);
-  await fs.writeFile(path.join(f.roots.spoolRoot, 'incoming', 'result.ready.json'), JSON.stringify({ bytes: wrapper.length, contract: 'clued.independent-ci.complete-public-file/1', sha256: hash(wrapper) }));
+  await fs.writeFile(path.join(f.roots.spoolRoot, 'incoming', 'result.ready.json'), JSON.stringify({ bytes: wrapper.length, contract: 'whimwren.independent-ci.complete-public-file/1', sha256: hash(wrapper) }));
   assert.equal(canonical(JSON.parse((await readSpoolResult(f.roots.spoolRoot, job)).toString())), canonical(envelope));
   const fact = await run(f, 3, fakeBroker(f));
   assert.equal(fact.state, 'FORMAL_CHILD_COMPLETED_ORIGINAL_STOPPED_NO_QUALIFICATION');
@@ -345,7 +345,7 @@ test('stage-fact catalogue: every mapped code is catalogued; transient codes are
 
 test('invoker rejects a cross-profile sealed plan before creating stage inputs or a broker request', async t => {
   const f = await fixture(t);
-  const other = fixtureRecord({ node: { ...f.rec.inputs.node, nodeName: 'other-node', hostname: 'OTHER-NODE', mutationMutex: 'Global\\CluedControlControllerMutationV1-OTHER-NODE-1015' } });
+  const other = fixtureRecord({ node: { ...f.rec.inputs.node, nodeName: 'other-node', hostname: 'OTHER-NODE', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-OTHER-NODE-1015' } });
   const fact = await run(f, 1, fakeBroker(f), { recordDocs: other.docs });
   assert.equal(fact.failure_code, 'STAGE_PACKAGE_REFUSED');
   assert.deepEqual(await fs.readdir(f.roots.stageRoot), []);

@@ -6,7 +6,7 @@ Every check runs the node's real tools or reads its real files, non-elevated, an
               every field the template reads; no upgrade op recorded; upgraderService = the service's presence
   verify      the INSTALLED verify-resident.ps1, real run against the installed receipt: VERIFIED, or PARTIALLY (admin-only parts)
   status      state/status.json, upgrade/status.json, upgrade/current.json: the fields and contracts the template and prep.py read
-  upgrader    an installed CluedCIUpgrader must be stopped through SCM by the template's quiesce (never killed)
+  upgrader    an installed WhimwrenCIUpgrader must be stopped through SCM by the template's quiesce (never killed)
   linux       the Linux version facts (Windows side) agree with the upgrade ordinal record; the configuration's root-made copies of the
               installed Linux resident manifest and roles-v3 are the installed ones (facts: manifestSha256, roles policy/qualification)
   pins        the package's Linux resident manifest: the installed shape, its source-v2 pins = the NEW commit's files (linux-pins.py check)
@@ -28,21 +28,17 @@ import base64, binascii, datetime, hashlib, importlib.util, json, os, re, shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 def node_brand():
-    """B7-4b: the node's brand, read from the object itself (this script's own location), never from a switch: under
-    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
-    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+    """The node's brand. Whimwren rename, round C: the old install root exists on no node, so it is always whimwren."""
+    return 'whimwren'
 
 
 def node_name(name, brand):
-    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
-    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
-    if brand == 'whimwren':
-        return name
-    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+    """The installed name: one spelling only (Whimwren rename, round C)."""
+    return name
 
 
 BS = chr(92)
-ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
+ROOT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'resident'])
 # B7-delta1 (task 489152fa): this tool still takes the old CI root only (ROOT, the default of --root). Dual acceptance of the new root (the
 # installed node under either CI root) is left to delta2; no second root is compared here yet.
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
@@ -53,7 +49,7 @@ FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/2'
 # LEGACY transition entries (naming PR-C, task b886f783; PR-G deletes them): a node installed before the rename has its facts (/1), its
 # companion roles copy (/1) and the Windows record (resident-generation/1) naming the upgrade ordinal 'generation'. They are read as the
 # new names so the checks below see one shape; a document of the new contract that still carries the old key is refused as unknown.
-LEGACY_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1'
+LEGACY_FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/1'
 LEGACY_ROLES_PUBLIC_CONTRACT = 'whimwren.independent-ci.linux-roles-public/1'
 LEGACY_ORDINAL_RECORD_CONTRACT = 'whimwren.independent-ci.resident-generation/1'
 ORDINAL_RECORD_CONTRACT = 'whimwren.independent-ci.resident-upgrade-ordinal/1'
@@ -276,7 +272,7 @@ class Host:
         """Existing frozen, root-only read command: no signing, staging, lock or mailbox writes. The installed tool is at upgrade-v2; a node
         installed before the rename has it at upgrade-v1 (LEGACY transition entry), which is tried only when upgrade-v2 does not exist
         (python cannot open it: no output at all), never when upgrade-v2 ran and refused."""
-        for tool in ('/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux', '/opt/clued-independent-ci/upgrade-v1/bin/clued-ci-upgrade-linux'):
+        for tool in ('/opt/whimwren-independent-ci/upgrade-v2/bin/whimwren-ci-upgrade-linux', '/opt/whimwren-independent-ci/upgrade-v1/bin/whimwren-ci-upgrade-linux'):
             p = subprocess.run(['wsl.exe', '-d', distribution, '-u', 'root', '--exec', '/usr/bin/env', '-i',
                                 'PATH=/usr/bin:/bin', 'HOME=/root', 'LANG=C', 'LC_ALL=C', 'GIT_NO_REPLACE_OBJECTS=1',
                                 '/usr/bin/python3.12', '-I', tool, 'version-facts'], capture_output=True, timeout=90)
@@ -635,7 +631,7 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
         # No installed manifest to compare the shape with (above). What can be checked here is: every external pin of the package's
         # manifest is either a source-v2 file with the new commit's bytes or the node's toolchain node with the configured hash. The
         # same rule, against the live host and for every entry, is Linux phase A's (RESIDENT_PINS_NOT_THE_NEW_SOURCE).
-        sv2, node_path, bad = '/opt/clued-independent-ci/source-v2/', '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node', []
+        sv2, node_path, bad = '/opt/whimwren-independent-ci/source-v2/', '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node', []
         external = read_json(os.path.join(pkg_dir, 'linux', 'manifest.json'))['files'][4:]
         for f in external:
             path, rel = f.get('installedPath', ''), f.get('installedPath', '')[len(sv2):]
@@ -663,13 +659,13 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
     probe = ("import json,os,subprocess,sys\n"
              "env={'PATH':'/usr/bin:/bin','LANG':'C','LC_ALL':'C','GIT_OPTIONAL_LOCKS':'0','GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null'}\n"
              "p=subprocess.run(['/usr/bin/python3','-I']+sys.argv[1:5],capture_output=True,text=True,env=env)\n"
-             "q2={r:os.path.isfile('/etc/clued-independent-ci/roles-v3/'+r+'.qualification.json') for r in ('gitleaks','trivy','contract-placement')}\n"
+             "q2={r:os.path.isfile('/etc/whimwren-independent-ci/roles-v3/'+r+'.qualification.json') for r in ('gitleaks','trivy','contract-placement')}\n"
              "print(json.dumps({'checkHostExit':p.returncode,'checkHost':p.stdout.strip()[-800:],'v2Qualifications':q2}))")
     if companion:   # not visible to the Owner's WSL; launch phase A runs check-host.py as root before anything changes
         checks['linuxHost'] = dict(DEFERRED_HOST_PROBE)
     else:
         # the live installed role policies (the derivation keeps their host pins), not the Windows copy (review 2)
-        code, out, err = host.wsl_python(cfg['linux']['distribution'], ['-c', probe, to_wsl(os.path.join(HERE, 'linux', 'tools', 'check-host.py')), '/etc/clued-independent-ci/roles-v3',
+        code, out, err = host.wsl_python(cfg['linux']['distribution'], ['-c', probe, to_wsl(os.path.join(HERE, 'linux', 'tools', 'check-host.py')), '/etc/whimwren-independent-ci/roles-v3',
                                          lh['toolchainNodeSha256'], lh['resultPublicKeySha256']], user='root')
         hp = last_json(out) or {}
         checks['linuxHost'] = {'exit': code, **hp, 'configured': lh, 'stderr': err[-300:]}
@@ -710,7 +706,7 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
             # The same derive-roles.py with this Windows Python on the companion's public copy (checked above), no WSL. Its private
             # temporary directory (the six files, the tool's create-only output) is removed afterwards.
             role_user, git = 'windows-non-elevated-operator', shutil.which('git')
-            tmp = tempfile.mkdtemp(prefix='clued-rehearsal-roles-')
+            tmp = tempfile.mkdtemp(prefix='whimwren-rehearsal-roles-')
             try:
                 os.mkdir(os.path.join(tmp, 'installed'))
                 for name, data in role_files.items():
@@ -725,7 +721,7 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
             finally:
                 remove_tree(tmp)
         else:
-            out_dir = '/tmp/clued-rehearsal-roles-' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + os.urandom(4).hex()
+            out_dir = '/tmp/whimwren-rehearsal-roles-' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + os.urandom(4).hex()
             # review 1-9: role derivation must really run as a normal user. An
             # explicit existing rehearsalUser avoids changing a root-default distro.
             role_user = cfg['linux'].get('rehearsalUser')

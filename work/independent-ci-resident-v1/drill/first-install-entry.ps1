@@ -4,11 +4,11 @@ param([string]$From, [string]$Kit, [string]$Fake, [string]$Work, [string]$Versio
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 # B7-4b: the node's brand is read off the guest's install root, never a switch; the code writes the Whimwren name and
-# the old Clued name is derived. The root named here is the old one until the root switch (PR-delta).
-function Get-EntryNodeBrand([string]$Path) { if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }; return 'clued' }
+# the pre-rename name is derived. The root named here is the old one until the root switch (PR-delta).
+function Get-EntryNodeBrand([string]$Path) { return 'whimwren' }
 function EntryNodeName([string]$Name) {
-  if ((Get-EntryNodeBrand 'C:\ProgramData\CluedIndependentCI\resident') -eq 'whimwren') { return $Name }
-  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+  if ((Get-EntryNodeBrand 'C:\ProgramData\WhimwrenIndependentCI\resident') -eq 'whimwren') { return $Name }
+  return $Name
 }
 
 function Get-EntryProperty($Object, [string]$Name) {
@@ -44,7 +44,7 @@ function ConvertTo-FirstInstallEntryResult($Terminal, [int]$ExitCode, [string]$T
 
 # Fixed names expected by first-install-host.ps1. These refs are synthetic, registered nowhere.
 function ConvertTo-FirstInstallPublic($Public) {
-  if ([string](Get-EntryProperty $Public 'contract') -cne 'clued.drill.fake-credentials/1') { throw 'DRILL_FAKE_CONTRACT_REFUSED' }
+  if ([string](Get-EntryProperty $Public 'contract') -cne 'whimwren.drill.fake-credentials/1') { throw 'DRILL_FAKE_CONTRACT_REFUSED' }
   foreach ($key in @('ciPrincipalBindingId', 'ciPrincipalRoleRef', 'ciPrincipalQualificationRef')) {
     $g = [guid]::Empty
     if (-not [guid]::TryParse([string](Get-EntryProperty $Public $key), [ref]$g) -or $g -eq [guid]::Empty) { throw 'DRILL_FAKE_PUBLIC_REFUSED' }
@@ -58,7 +58,7 @@ function ConvertTo-FirstInstallPublic($Public) {
 function Assert-FirstInstallGuest {
   $me = [Security.Principal.WindowsIdentity]::GetCurrent()
   $machine = Get-CimInstance Win32_ComputerSystem
-  if ($env:COMPUTERNAME -cne 'CLUED-DRILL' -or $machine.Model -cne 'Virtual Machine' -or $machine.Manufacturer -cne 'Microsoft Corporation' -or
+  if ($env:COMPUTERNAME -cne 'WHIMWREN-DRILL' -or $machine.Model -cne 'Virtual Machine' -or $machine.Manufacturer -cne 'Microsoft Corporation' -or
       $me.Name.Split('\')[-1] -cne 'drill' -or -not (New-Object Security.Principal.WindowsPrincipal($me)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'DRILL_ENTRY_NOT_THE_ELEVATED_GUEST' }
   if ($From -cne 'C:\drill\from' -or $Kit -cne 'C:\drill\kit' -or $Fake -cne 'C:\drill\fake' -or $Work -cne 'C:\drill\work') { throw 'DRILL_ENTRY_GUEST_PATH_REFUSED' }
 }
@@ -90,7 +90,7 @@ function Set-EntryServerBlackhole([string]$HostsFile = '', [scriptblock]$Resolve
   $server = Get-EntryProperty $manifest 'server'
   $hosts = @(Get-EntryProperty $server 'blackholeHosts' | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
   $address = [string](Get-EntryProperty $server 'supabaseUrl')
-  if ($null -eq $server -or [string](Get-EntryProperty $server 'contract') -cne 'clued.drill.server-stand-in/1' -or $hosts.Count -lt 1 -or
+  if ($null -eq $server -or [string](Get-EntryProperty $server 'contract') -cne 'whimwren.drill.server-stand-in/1' -or $hosts.Count -lt 1 -or
       $address -cnotmatch '^https://([a-z0-9]+\.supabase\.co)$') { throw 'DRILL_ENTRY_SERVER_STAND_IN_MISSING' }
   $drillHost = $Matches[1]
   foreach ($h in $hosts) { if ($h -cnotmatch '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$' -or $h -ceq $drillHost) { throw 'DRILL_ENTRY_SERVER_STAND_IN_MISSING' } }
@@ -98,7 +98,7 @@ function Set-EntryServerBlackhole([string]$HostsFile = '', [scriptblock]$Resolve
   $named = [string](Get-EntryProperty (Get-EntryProperty $firstKit 'record') 'supabaseUrl')
   if ($named -cne $address) { throw 'DRILL_ENTRY_SERVER_IS_PRODUCTION' }
   if (-not $HostsFile) {
-    if ($env:COMPUTERNAME -cne 'CLUED-DRILL') { throw 'DRILL_ENTRY_NOT_THE_ELEVATED_GUEST' }   # never another machine's hosts file
+    if ($env:COMPUTERNAME -cne 'WHIMWREN-DRILL') { throw 'DRILL_ENTRY_NOT_THE_ELEVATED_GUEST' }   # never another machine's hosts file
     $HostsFile = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
   }
   if ($null -eq $Resolve) { $Resolve = { param($n) try { @([Net.Dns]::GetHostAddresses($n) | ForEach-Object { $_.IPAddressToString }) } catch { @() } } }
@@ -327,8 +327,8 @@ function Write-EntryStageTimings([string]$Output, $Measurements, [string]$WorkRo
 # (Application log, its service name as source) and the Service Control Manager's System events since the entry started. Bounded:
 # 64 KiB of each file, 1 MiB for the whole snapshot. Never a secret: a list that names a
 # secrets or credentials directory, or a file that is not .json, is refused whole, and a wildcard that reaches one reads nothing there.
-$script:EntryFailureFilesContract = 'clued.drill.guest-failure-files/1'
-$script:EntryFailureSnapshotContract = 'clued.drill.resident-failure-snapshot/1'
+$script:EntryFailureFilesContract = 'whimwren.drill.guest-failure-files/1'
+$script:EntryFailureSnapshotContract = 'whimwren.drill.resident-failure-snapshot/1'
 $script:EntryFailureFileBytes = 64KB
 $script:EntryFailureTotalBytes = 1MB
 $script:EntryFailureEventMax = 50
@@ -336,9 +336,9 @@ $script:EntryFailureEventChars = 300
 $script:EntryFailureMatchMax = 200
 $script:EntryFailureSiblingMax = 50
 $script:EntryFailureSiblingChars = 120
-# users: the profiles, for the companion account's own supervisor.json (first-install-host.ps1 names the account clued-companion; a profile
+# users: the profiles, for the companion account's own supervisor.json (first-install-host.ps1 names the account whimwren-companion; a profile
 # directory may carry a suffix, so the list names it with a *).
-$script:EntryFailureRoots = @{ ci = 'C:\ProgramData\CluedIndependentCI'; work = $null; users = 'C:\Users' }   # work: the bootstrap's work directory, known once it is made
+$script:EntryFailureRoots = @{ ci = 'C:\ProgramData\WhimwrenIndependentCI'; work = $null; users = 'C:\Users' }   # work: the bootstrap's work directory, known once it is made
 
 function Test-EntryFailureSecretSegment([string]$Segment) { $Segment -match '^(secrets|credentials)$' }
 
@@ -429,7 +429,7 @@ function Read-EntryScmEvents([DateTimeOffset]$Since, [int]$Max) {
 # service name (first-install-host.ps1: the runner service, this prefix and the node's name), unregistered, so the event's text is its
 # insertion string, not a rendered message; it is named by its source. Newest first, at most $Max. Never throws: an Application log that
 # cannot be read is one record saying so, and the SCM events are read all the same.
-$script:EntryHelperEventSourcePrefix = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-'
+$script:EntryHelperEventSourcePrefix = 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-'
 function Read-EntryHelperEvents([DateTimeOffset]$Since, [int]$Max, [scriptblock]$Query = { param($xpath) Get-WinEvent -LogName Application -FilterXPath $xpath -ErrorAction Stop }) {
   $xpath = "*[System[TimeCreated[@SystemTime>='" + $Since.UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture) + "']]]"
   try {
@@ -464,7 +464,7 @@ $script:EntryFailureEventReader = {
 $script:EntryTaskSchedulerLogName = 'Microsoft-Windows-TaskScheduler/Operational'
 $script:EntryTaskFolder = '\' + (EntryNodeName 'Whimwren') + '\'
 $script:EntryCompanionTaskNames = @('WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionWslImport', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentNotifier' | ForEach-Object { $script:EntryTaskFolder + (EntryNodeName $_) })
-$script:EntryCompanionAccount = 'clued-companion'
+$script:EntryCompanionAccount = 'whimwren-companion'
 $script:EntryLogonFields = @('TargetUserSid', 'TargetUserName', 'TargetLogonId', 'LogonType', 'LogonProcessName', 'AuthenticationPackageName', 'ProcessName', 'Status', 'SubStatus', 'FailureReason')
 $script:EntryGuestProcessNames = @('wsl.exe', 'wslhost.exe', 'wslservice.exe', 'wslrelay.exe', 'vmmem', 'vmmemWSL', 'vmwp.exe', 'taskhostw.exe', (EntryNodeName 'WhimwrenCompanionSupervisor.exe'), 'node.exe')
 $script:EntryTaskEngineEventIds = @(104, 311, 314, 317)
@@ -544,7 +544,7 @@ function Read-EntryWslService([scriptblock]$Query = { Get-Service -Name WslServi
 # did not end done, each on its own (one that cannot be read is named unreadable with its error, never taking the others with it, never
 # changing the entry's result), and never a credential (events by fixed fields only; the probe account's password lives in this process's
 # memory only, while the probe runs):
-#   probes    (third layer, run first so its own events are in the logs read after it) six tasks in \CluedDrillProbe\, each cmd.exe /c
+#   probes    (third layer, run first so its own events are in the logs read after it) six tasks in \WhimwrenDrillProbe\, each cmd.exe /c
 #             exit 0, run at once and watched 30 seconds, 60 seconds for all of it; see Invoke-EntryProbes
 #   evidence  (second layer) the 15 minutes before the snapshot: the scheduler's whole Operational log, the User Profile Service log, the
 #             Application log's profile events and errors, the System log's errors, clock and power events, the companion account's
@@ -619,7 +619,7 @@ $script:EntryEvidenceReaders = [ordered]@{
   systemEvents = { param([DateTimeOffset]$w) Read-EntryWindowEvents 'System' ('*[System[' + (Get-EntryEventSinceXPath $w) + " and ((Level=1 or Level=2 or Level=3) or (Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=1) or Provider[@Name='Microsoft-Windows-Kernel-Power'])]]") 100 }
   securityLogons = { param([DateTimeOffset]$w) [ordered]@{ items = @(Get-EntryWinEvents 'Security' (Get-EntrySecurityEventsXPath $w) 100 | Select-Object -First 100 | ForEach-Object { ConvertFrom-EntryLogonEvent $_ $script:EntrySecurityFields }) } }
   hiveKeys = { param([DateTimeOffset]$w) $names = @(Get-EntryHiveNames | ForEach-Object { [string]$_ } | Select-Object -First $script:EntryHiveNameMax)
-    [ordered]@{ names = $names; cluedP1 = @($names | Where-Object { $_ -like 'clued-p1-*' }) } }
+    [ordered]@{ names = $names; whimwrenP1 = @($names | Where-Object { $_ -like 'whimwren-p1-*' }) } }
   profileList = { param([DateTimeOffset]$w) $sid = [string](Get-EntryAccountSid $script:EntryCompanionAccount)
     $v = Get-EntryRegistryValues ('SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $sid) @('State', 'RefCount', 'Flags', 'ProfileImagePath')
     [ordered]@{ sid = $sid; present = ($null -ne $v); values = $v } }
@@ -655,24 +655,24 @@ function Read-EntryEvidence([DateTimeOffset]$Window, $Readers = $script:EntryEvi
   $out
 }
 
-# The third layer: six probe tasks, each C:\Windows\System32\cmd.exe /c exit 0, in their own folder \CluedDrillProbe\ (nothing under
-# \Clued\ is touched, so the product's end is never changed and the drill is never "saved" by a probe; it runs only after the first
+# The third layer: six probe tasks, each C:\Windows\System32\cmd.exe /c exit 0, in their own folder \WhimwrenDrillProbe\ (nothing under
+# \Whimwren\ is touched, so the product's end is never changed and the drill is never "saved" by a probe; it runs only after the first
 # install has stopped):
 #   P1  SYSTEM, service account, Run                      can the scheduler start anything on demand now
 #   P2  the entry's account (drill), S4U, Run             can a non-SYSTEM batch task start in session 0
 #   P3  the companion account, S4U, Run                   can this account (its profile, its rights) start
 #   P4  the companion account, S4U, RunEx ignoring the constraints (TASK_RUN_IGNORE_CONSTRAINTS 2)    P3 but for the constraints
-#   P5  a new local account clued-drill-probe, password, Run    does a password task start on this guest at all
+#   P5  a new local account whimwren-drill-probe, password, Run    does a password task start on this guest at all
 #   P6  the same account, password, RunEx ignoring the constraints    K3 (FABLE-drill-companion-k3-20261124 section 5): P5 queued beside
 #       P6 ran is a password task held by a start constraint outside its XML (experiments R1/R3), not by its account or its definition
-# P2-P6 take the Settings of the guest's own \Clued\CluedCIResidentCompanion (settings: companion), the defaults when it cannot be read
+# P2-P6 take the Settings of the guest's own \Whimwren\WhimwrenCIResidentCompanion (settings: companion), the defaults when it cannot be read
 # (settings: default); P1 the defaults. All six are run at once and watched together for 30 seconds (each second the task's state, its
 # instances and its last result), 60 seconds for all of it: past that the rest is given up, and the tasks, the folder and the account are
 # removed in any case. Each probe's outcome: ran (event 129, or ready again with result 0 after it was seen started), queued, failed:<the
 # failure event's id, or the last result>, logon-refused (0x80070569: the account may not log on as a batch job: no conclusion, never
 # read as queued), not-registered. The password: random, made here, given to the account and the registration only, never written.
-$script:EntryProbeFolder = 'CluedDrillProbe'
-$script:EntryProbeAccount = 'clued-drill-probe'
+$script:EntryProbeFolder = 'WhimwrenDrillProbe'
+$script:EntryProbeAccount = 'whimwren-drill-probe'
 $script:EntryProbeLimitSeconds = 60
 $script:EntryProbeWatchSeconds = 30
 $script:EntryProbeLogonRefused = '0x80070569'
@@ -686,11 +686,11 @@ $script:EntryProbePlan = @(
   @{ id = 'P6'; principal = 'probe-account'; logon = 'password'; run = 'run-ignore-constraints' })
 $script:EntryProbeAccounts = @{
   New = { param([string]$Name, [string]$Password)
-    [void](New-LocalUser -Name $Name -Password (ConvertTo-SecureString -String $Password -AsPlainText -Force) -AccountNeverExpires -PasswordNeverExpires -Description 'Clued drill probe: removed when the probe ends' -ErrorAction Stop) }
+    [void](New-LocalUser -Name $Name -Password (ConvertTo-SecureString -String $Password -AsPlainText -Force) -AccountNeverExpires -PasswordNeverExpires -Description 'Whimwren drill probe: removed when the probe ends' -ErrorAction Stop) }
   Remove = { param([string]$Name) if ($null -ne (Get-LocalUser -Name $Name -ErrorAction SilentlyContinue)) { Remove-LocalUser -Name $Name -ErrorAction Stop } }
 }
 # Only ever on the drill guest: anywhere else the probe does nothing at all.
-function Test-EntryProbeHost { $env:COMPUTERNAME -ceq 'CLUED-DRILL' }
+function Test-EntryProbeHost { $env:COMPUTERNAME -ceq 'WHIMWREN-DRILL' }
 function New-EntryProbePassword {
   $b = New-Object byte[] 24; $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
   try { $rng.GetBytes($b) } finally { $rng.Dispose() }
@@ -706,7 +706,7 @@ function Get-EntryProbeEventsXPath([string]$TaskPath, [DateTimeOffset]$Since) { 
 function Read-EntryProbeEvents([string]$TaskPath, [DateTimeOffset]$Since) { @(Get-EntryWinEvents $script:EntryTaskSchedulerLogName (Get-EntryProbeEventsXPath $TaskPath $Since) 100 | ForEach-Object { [int]$_.Id }) }
 function New-EntryProbeTaskXml($Probe, [string]$UserId, $Settings, [string]$Version) {
   $logon = switch ($Probe.logon) { 's4u' { '<LogonType>S4U</LogonType>' } 'password' { '<LogonType>Password</LogonType>' } default { '' } }
-  $xml = '<?xml version="1.0" encoding="UTF-16"?><Task version="' + $Version + '" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Description>Clued drill probe ' + $Probe.id +
+  $xml = '<?xml version="1.0" encoding="UTF-16"?><Task version="' + $Version + '" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Description>Whimwren drill probe ' + $Probe.id +
     ': removed when the probe ends</Description></RegistrationInfo><Principals><Principal id="Author"><UserId>' + [Security.SecurityElement]::Escape($UserId) + '</UserId>' + $logon +
     '<RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled></Settings><Actions Context="Author"><Exec><Command>C:\Windows\System32\cmd.exe</Command><Arguments>/c exit 0</Arguments></Exec></Actions></Task>'
   if ($null -eq $Settings) { return $xml }
@@ -931,7 +931,7 @@ function Import-EntryBootstrap([string]$Assets, [string]$ReleaseVersion) {
   function Stop-Bootstrap([string]$step, [string]$code, $detail) { throw ($code + $(if ($null -ne $detail) { ':' + (@($detail) -join ',') } else { '' })) }
 }
 
-# This is the README section 5 exception for CLUED-DRILL only. No accepted file is rewritten.
+# This is the README section 5 exception for WHIMWREN-DRILL only. No accepted file is rewritten.
 # Load the accepted bootstrap's helpers, keeping its asset/prerequisite/check/prepare/launcher order.
 function Invoke-FirstInstallAccepted([string]$Assets, [string]$Payload, [string]$FakeInputs, [string]$Output, [string]$ReleaseVersion) {
   . Import-EntryBootstrap $Assets $ReleaseVersion
@@ -1031,7 +1031,7 @@ function Invoke-FirstInstallAccepted([string]$Assets, [string]$Payload, [string]
     $ds = New-Object Security.AccessControl.DirectorySecurity
     $credentialSddl = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
     $ds.SetSecurityDescriptorSddlForm($credentialSddl)
-    $hostStage = Join-Path 'C:\Windows\Temp' ('clued-drill-host-' + [guid]::NewGuid().ToString('N'))
+    $hostStage = Join-Path 'C:\Windows\Temp' ('whimwren-drill-host-' + [guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($hostStage, $ds)
     $hostArchive = Copy-ToWork $localArchive $hostStage $archiveHash
     Enter-EntryPhase $measurements $phase 'unpack'
@@ -1132,7 +1132,7 @@ function Invoke-FirstInstallAccepted([string]$Assets, [string]$Payload, [string]
     }
     if ($hostStage) {
       $resolved = [IO.Path]::GetFullPath($hostStage)
-      if (-not $resolved.StartsWith('C:\Windows\Temp\clued-drill-host-', [StringComparison]::OrdinalIgnoreCase)) { throw 'DRILL_HOST_STAGE_PATH_REFUSED' }
+      if (-not $resolved.StartsWith('C:\Windows\Temp\whimwren-drill-host-', [StringComparison]::OrdinalIgnoreCase)) { throw 'DRILL_HOST_STAGE_PATH_REFUSED' }
       Remove-Item -LiteralPath $resolved -Recurse -Force
     }
   }

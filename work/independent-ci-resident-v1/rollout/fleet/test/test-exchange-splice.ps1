@@ -3,7 +3,7 @@
   (package-lifecycle.ps1) asks the compiled broker (--renew-ci-once) until it stops, writing into a real install progress record
   (bootstrap.ps1's own writer, taken by AST). Only the wait between two asks is replaced: Wait-FleetConnectionExchangeRetry records the
   seconds, reads the progress head the way DESK does, and tells the caller over -Control (which approves the request at the second
-  wait) instead of sleeping. Run by apps/clued-cloud/tests/ci-connection-renew-splice.test.mjs, which owns the database, the Worker,
+  wait) instead of sleeping. Run by apps/whimwren-cloud/tests/ci-connection-renew-splice.test.mjs, which owns the database, the Worker,
   the HTTP edge and the broker build; this script prints one SPLICE-RESULT line that the caller checks.
 #>
 param([Parameter(Mandatory = $true)][string]$Broker,

@@ -1,6 +1,6 @@
 # 原地升级与滚动升级工具（rollout/）
 
-节点可用已装的 `CluedCIUpgrader` 原地升级，失败自动回退。正式封存舰队按服务端的当班、后备与摘牌状态轮换，步骤见[运维手册 §5.1](../docs/runbook.md#51-当班包不合格或无法核实)。
+节点可用已装的 `WhimwrenCIUpgrader` 原地升级，失败自动回退。正式封存舰队按服务端的当班、后备与摘牌状态轮换，步骤见[运维手册 §5.1](../docs/runbook.md#51-当班包不合格或无法核实)。
 
 ## 1. 边界
 
@@ -26,7 +26,7 @@ powershell -NoProfile -File rollout\build-upgrade.ps1 -Config ... -Commit ... -I
 ## 3. 预检：`precheck.mjs`
 
 ```
-node rollout\precheck.mjs --root C:\ProgramData\CluedIndependentCI\resident --package <包目录> --package-sha <hex> --acceptance <uuid> --installed-package <现装包目录>
+node rollout\precheck.mjs --root C:\ProgramData\WhimwrenIndependentCI\resident --package <包目录> --package-sha <hex> --acceptance <uuid> --installed-package <现装包目录>
 ```
 
 - 包里带的升级代理副本与已装的不同：`PRECHECK_REFUSED` / `UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL`，与现装包逐文件比较，列出变化（`changedFrozenFiles`）。冻结的 Linux 升级工具、签名器和工具清单与现装包不同，或工具不是 version facts 里的 `upgradeToolSha256`，同样是通道变更。
@@ -39,7 +39,7 @@ node rollout\precheck.mjs --root C:\ProgramData\CluedIndependentCI\resident --pa
 
 ```
 node rollout\rollout.mjs plan    --out rollout.json --decision <uuid> --package <node>=<dir> [--package <node>=<dir> ...]
-node rollout\rollout.mjs observe --root C:\ProgramData\CluedIndependentCI\resident --out observation.<node>.json      # 每个节点上各跑一次
+node rollout\rollout.mjs observe --root C:\ProgramData\WhimwrenIndependentCI\resident --out observation.<node>.json      # 每个节点上各跑一次
 node rollout\rollout.mjs next    --plan rollout.json --observation observation.<node>.json [...]
 ```
 

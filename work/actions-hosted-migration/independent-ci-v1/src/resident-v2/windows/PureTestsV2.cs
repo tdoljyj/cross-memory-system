@@ -15,14 +15,14 @@ public static class PureTestsV2 {
  static void ProfileCases(Dictionary<string,object> fixture){
   var vectors=fixture["nodeProfileVectors"]as object[];Yes(vectors!=null&&vectors.Length>=20,"shared-profile-vectors-present");
   foreach(object item in vectors){var row=(Dictionary<string,object>)item;var node=row["node"]as Dictionary<string,object>;
-   if((bool)row["accepted"]){var p=NodeProfileV2.FromDictionary(node);Yes(p.CanonicalJson==(string)row["canonicalJson"],"profile-JS-canonical");Yes(p.Sha256==(string)row["sha256"],"profile-JS-hash");Yes(!p.CanonicalJson.EndsWith("\n"),"profile-no-LF");Yes(p.ControllerAccount==(p.RunnerService.StartsWith("actions.runner.tdoljyj-cross-memory-system.whimwren-ci-",StringComparison.Ordinal)?"whimwren-control":"clued-control")&&p.ControlBrandName==p.ControllerAccount.Replace("-control",""),"profile-controller-account-of-brand");}
+   if((bool)row["accepted"]){var p=NodeProfileV2.FromDictionary(node);Yes(p.CanonicalJson==(string)row["canonicalJson"],"profile-JS-canonical");Yes(p.Sha256==(string)row["sha256"],"profile-JS-hash");Yes(!p.CanonicalJson.EndsWith("\n"),"profile-no-LF");Yes(p.ControllerAccount==(p.RunnerService.StartsWith("actions.runner.tdoljyj-cross-memory-system.whimwren-ci-",StringComparison.Ordinal)?"whimwren-control":"whimwren-control")&&p.ControlBrandName==p.ControllerAccount.Replace("-control",""),"profile-controller-account-of-brand");}
    else{string code=null;try{NodeProfileV2.FromDictionary(node);}catch(InvalidOperationException e){code=e.Message;}Yes(code==(string)row["code"],"profile-shared-refusal");}
   }
   var actual=NodeProfileV2.FromDictionary((Dictionary<string,object>)fixture["node"]);Yes(actual.Sha256==(string)fixture["nodeProfileSha256"],"fixture-profile-JS-hash");
   var plans=(object[])fixture["plans"];string acceptance=(string)((Dictionary<string,object>)plans[0])["acceptanceSha256"];
   NodeProfileV2.BindForProcess(actual,acceptance);
   Yes(FormalPublicBoundaryV2.Controller==actual.ControllerSid&&FormalPublicBoundaryV2.OwnerUser==actual.OwnerSid&&FormalScmPidHandshakeV2.Controller==actual.ControllerSid,"all-controller-owner-consumers");
-  Yes(ResidentScmV2.Name==actual.RunnerService&&CluedWindowsFormalEntryV2.ServiceName==actual.RunnerService&&ResidentScmV2.MutationMutexName==actual.MutationMutex,"service-mutex-profile");
+  Yes(ResidentScmV2.Name==actual.RunnerService&&WhimwrenWindowsFormalEntryV2.ServiceName==actual.RunnerService&&ResidentScmV2.MutationMutexName==actual.MutationMutex,"service-mutex-profile");
   var changed=new Dictionary<string,object>((Dictionary<string,object>)fixture["node"]);changed["nodeName"]="changed-profile";var other=NodeProfileV2.FromDictionary(changed);
   Refuse(()=>NodeProfileV2.BindForProcess(other,acceptance),"no-process-profile-rebind");Refuse(()=>NodeProfileV2.BindForProcess(actual,new string('e',64)),"no-process-acceptance-rebind");
   string[] keys=NodeProfileV2.Keys;keys[0]="modified";Yes(NodeProfileV2.Keys[0]=="contract","no-mutable-key-array");
@@ -63,7 +63,7 @@ public static class PureTestsV2 {
     var extra=new Dictionary<string,object>(plan);extra["currentClaim"]="x";Refuse(()=>FormalPublicBoundaryV2.PlanStage(extra),"plan-extra-field");}
    // 3. command line: fixed node, installed Source root, exact two arguments
    string nonce=new string('a',32),sha=new string('b',64),root=FormalPublicBoundaryV2.SourceBase+"\\"+new string('c',64);
-   Yes(FormalPublicBoundaryV2.CommandFor("control-checks",root,nonce,sha)=="\"C:\\ProgramData\\CluedIndependentCI\\resident\\runtime\\node.exe\" \""+root+"\\work\\actions-hosted-migration\\independent-ci-v1\\src\\independent-control-checks-v2\\startup.mjs\" --run --stage "+nonce+" --config-sha256 "+sha,"command");
+   Yes(FormalPublicBoundaryV2.CommandFor("control-checks",root,nonce,sha)=="\"C:\\ProgramData\\WhimwrenIndependentCI\\resident\\runtime\\node.exe\" \""+root+"\\work\\actions-hosted-migration\\independent-ci-v1\\src\\independent-control-checks-v2\\startup.mjs\" --run --stage "+nonce+" --config-sha256 "+sha,"command");
    Refuse(()=>FormalPublicBoundaryV2.CommandFor("control-checks",root,"x",sha),"command-nonce");Refuse(()=>FormalPublicBoundaryV2.RelativeEntryForRole("../x"),"entry-role");
    // 4. S3 ownership / writer model
    string stage=FormalPublicBoundaryV2.StageRoot+"\\"+nonce+"\\jobs.json",record=FormalPublicBoundaryV2.Record+"\\acceptance.json",state=FormalPublicBoundaryV2.Receipts+"\\x.json",incoming=FormalPublicBoundaryV2.Incoming+"\\result.json",outgoing=FormalPublicBoundaryV2.Outgoing+"\\issue.json";
@@ -81,19 +81,19 @@ public static class PureTestsV2 {
    Yes(FormalPublicBoundaryV2.RelativeEntryForRole("train-maintenance").EndsWith("src/independent-control-checks-v2/train-maintenance.mjs"),"train-entry");
    Yes(FormalPublicBoundaryV2.StageRole.Length==12&&FormalPublicBoundaryV2.StageMilliseconds[9]==300000&&FormalPublicBoundaryV2.SelectedJobRoles(10,new object[]{new Dictionary<string,object>{{"role","train-run"}}})[0]=="train-run","train-row");
    Yes(FormalPublicBoundaryV2.RelativeEntryForRole("role-probe").EndsWith("src/resident-v2/role-probe-entry.mjs")&&FormalPublicBoundaryV2.SelectedJobRoles(11,new object[]{new Dictionary<string,object>()})[0]=="role-probe-run","probe-entry-row");
-   var probe=new Dictionary<string,object>{{"contract","clued.independent-ci.role-probe-run/1"},{"id",new string('a',64)},{"repo","tdoljyj/cross-memory-system"},{"runId",new string('a',16)+"-"+new string('b',12)},{"sourceManifestSha256",new string('c',64)},{"nodeProfileSha256",new string('d',64)},{"createdAt","2026-10-25T00:00:00.000Z"}};
+   var probe=new Dictionary<string,object>{{"contract","whimwren.independent-ci.role-probe-run/1"},{"id",new string('a',64)},{"repo","tdoljyj/cross-memory-system"},{"runId",new string('a',16)+"-"+new string('b',12)},{"sourceManifestSha256",new string('c',64)},{"nodeProfileSha256",new string('d',64)},{"createdAt","2026-10-25T00:00:00.000Z"}};
    probe["id"]=FormalPublicBoundaryV2.RoleProbeRunId(probe);FormalPublicBoundaryV2.ValidateRoleProbeRun(probe,new string('c',64),(string)probe["runId"],new string('d',64));n++;
    var probePr=new Dictionary<string,object>(probe);probePr["pr"]=1;Refuse(()=>FormalPublicBoundaryV2.ValidateRoleProbeRun(probePr,new string('c',64),(string)probe["runId"],new string('d',64)),"probe-no-pr");
    Refuse(()=>FormalPublicBoundaryV2.ValidateRoleProbeRun(probe,new string('c',64),(string)probe["runId"],new string('e',64)),"probe-profile-pin");
    Refuse(()=>FormalPublicBoundaryV2.ValidateJobV2(probe,"role-probe-run",new string('c',64)),"probe-no-formal-job");
    // Generation 12 (resident DESIGN 56.2): role-probe-run/2 carries only watchPr, bound into the id; /1 stays exactly as above.
-   var watch=new Dictionary<string,object>(probe);watch["contract"]="clued.independent-ci.role-probe-run/2";watch["watchPr"]=884;watch["id"]=FormalPublicBoundaryV2.RoleProbeRunId(watch);
+   var watch=new Dictionary<string,object>(probe);watch["contract"]="whimwren.independent-ci.role-probe-run/2";watch["watchPr"]=884;watch["id"]=FormalPublicBoundaryV2.RoleProbeRunId(watch);
    Yes((string)watch["id"]!=(string)probe["id"],"watch-id-differs");FormalPublicBoundaryV2.ValidateRoleProbeRun(watch,new string('c',64),(string)watch["runId"],new string('d',64));n++;
    var watchMoved=new Dictionary<string,object>(watch);watchMoved["watchPr"]=885;Refuse(()=>FormalPublicBoundaryV2.ValidateRoleProbeRun(watchMoved,new string('c',64),(string)watch["runId"],new string('d',64)),"watch-id-binds-pr");
    foreach(object bad in new object[]{0,-1,10000000000L,"884"}){var w=new Dictionary<string,object>(watch);w["watchPr"]=bad;Refuse(()=>{w["id"]=FormalPublicBoundaryV2.RoleProbeRunId(w);FormalPublicBoundaryV2.ValidateRoleProbeRun(w,new string('c',64),(string)watch["runId"],new string('d',64));},"watch-pr-range");}
    var watchNoPr=new Dictionary<string,object>(watch);watchNoPr.Remove("watchPr");Refuse(()=>FormalPublicBoundaryV2.ValidateRoleProbeRun(watchNoPr,new string('c',64),(string)watch["runId"],new string('d',64)),"watch-needs-pr");
    var v1Pr=new Dictionary<string,object>(probe);v1Pr["watchPr"]=884;Refuse(()=>FormalPublicBoundaryV2.ValidateRoleProbeRun(v1Pr,new string('c',64),(string)probe["runId"],new string('d',64)),"v1-no-watch-pr");
-   var watchV3=new Dictionary<string,object>(watch);watchV3["contract"]="clued.independent-ci.role-probe-run/3";Refuse(()=>FormalPublicBoundaryV2.ValidateRoleProbeRun(watchV3,new string('c',64),(string)watch["runId"],new string('d',64)),"watch-contract-fixed");
+   var watchV3=new Dictionary<string,object>(watch);watchV3["contract"]="whimwren.independent-ci.role-probe-run/3";Refuse(()=>FormalPublicBoundaryV2.ValidateRoleProbeRun(watchV3,new string('c',64),(string)watch["runId"],new string('d',64)),"watch-contract-fixed");
    foreach(object o in (object[])fixture["trainRuns"]){var run=(Dictionary<string,object>)o;string trId=(string)run["runId"],tm=(string)run["sourceManifestSha256"];
     Yes(FormalPublicBoundaryV2.TrainRunId(run)==(string)run["id"],"train-run-id");FormalPublicBoundaryV2.ValidateTrainRun(run,tm,trId);
     var on=new Dictionary<string,object>(run);on["mode"]="on";Refuse(()=>FormalPublicBoundaryV2.ValidateTrainRun(on,tm,trId),"train-run-on-without-since");
@@ -149,27 +149,27 @@ public static class PureTestsV2 {
    Refuse(()=>ResidentScmV2.ValidateServiceSecurity(sdb("O:"+FormalPublicBoundaryV2.OwnerUser+"G:SYD:(A;;CCLCSWRPWPDTLOCRRC;;;SY)")),"service-owner-user-owner");
    var bad2=new RawSecurityDescriptor("O:SYG:SYD:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;RPWP;;;"+FormalPublicBoundaryV2.ResidentSid+")");var bb=new byte[bad2.BinaryLength];bad2.GetBinaryForm(bb,0);Refuse(()=>ResidentScmV2.ValidateServiceSecurity(bb),"service-resident-right");
    // 8. child environment: fixed 8 variables, v2 provider, no proxy/NODE_OPTIONS
-   string env=CluedWindowsFormalEntryV2.ChildEnvironment();Yes(env.Split(new[]{'\0'},StringSplitOptions.RemoveEmptyEntries).Length==8&&env.Contains("CLUED_EXECUTION_PROVIDER=independent-ci-resident-v2")&&!env.Contains("NODE_OPTIONS")&&env.EndsWith("\0\0"),"env");
-   Yes(CluedWindowsFormalEntryV2.SafeFailure("ok code")=="ONE_SHOT_OPERATION_UNCONFIRMED"&&CluedWindowsFormalEntryV2.SafeFailure("FIXED_CHILD_TIMEOUT")=="FIXED_CHILD_TIMEOUT","safe-failure");
+   string env=WhimwrenWindowsFormalEntryV2.ChildEnvironment();Yes(env.Split(new[]{'\0'},StringSplitOptions.RemoveEmptyEntries).Length==8&&env.Contains("WHIMWREN_EXECUTION_PROVIDER=independent-ci-resident-v2")&&!env.Contains("NODE_OPTIONS")&&env.EndsWith("\0\0"),"env");
+   Yes(WhimwrenWindowsFormalEntryV2.SafeFailure("ok code")=="ONE_SHOT_OPERATION_UNCONFIRMED"&&WhimwrenWindowsFormalEntryV2.SafeFailure("FIXED_CHILD_TIMEOUT")=="FIXED_CHILD_TIMEOUT","safe-failure");
    // 9. a refusal before the boundary is ready (no receipt, the SCM exit code only) also leaves one Application event: the code, the
    //    path being opened, the stage. Best effort: a writer that fails or throws changes nothing. The writer is stood in, so no event,
    //    and the stop comes from the boundary's own checkpoint, before its first CreateFileW, so no host path is opened.
    var stopped=new FormalPublicBoundaryV2(()=>{throw new InvalidOperationException("PURE_STOP_BEFORE_OPEN");});
    Refuse(()=>stopped.Validate(new string('a',32),new string('b',64)),"preflight-stopped-at-first-open");
    Yes(stopped.LastOpenPath=="C:\\"&&stopped.Stage==0,"preflight-last-open-path-is-the-one-being-opened");
-   var seen=new List<string>();var standing=CluedWindowsFormalEntryV2.PreflightEventWriter;
+   var seen=new List<string>();var standing=WhimwrenWindowsFormalEntryV2.PreflightEventWriter;
    try{
-    CluedWindowsFormalEntryV2.PreflightEventWriter=(source,text)=>{seen.Add(source+"|"+text);return true;};
-    Yes(CluedWindowsFormalEntryV2.ReportRefusedBeforeReady(false,"PURE_STOP_BEFORE_OPEN",stopped),"preflight-event-written");
-    Yes(seen.Count==1&&seen[0]==CluedWindowsFormalEntryV2.ServiceName+"|formal helper refused before ready: code=PURE_STOP_BEFORE_OPEN path=C:\\ stage=0","preflight-event-source-is-service-text-is-code-path-stage");
-    Yes(!CluedWindowsFormalEntryV2.ReportRefusedBeforeReady(true,"FIXED_NODE_EXIT_NONZERO",stopped)&&!CluedWindowsFormalEntryV2.ReportRefusedBeforeReady(false,null,stopped)&&seen.Count==1,"no-event-once-ready-or-without-refusal");
-    Yes(CluedWindowsFormalEntryV2.ReportRefusedBeforeReady(false,"EXACT_NONCE_AND_CONFIG_REQUIRED",new FormalPublicBoundaryV2(()=>{}))&&seen.Count==2&&seen[1].EndsWith("code=EXACT_NONCE_AND_CONFIG_REQUIRED path=none stage=0"),"preflight-event-before-any-open");
-    CluedWindowsFormalEntryV2.PreflightEventWriter=(source,text)=>{throw new UnauthorizedAccessException("PURE_EVENT_LOG_DENIED");};
-    Yes(!CluedWindowsFormalEntryV2.ReportRefusedBeforeReady(false,"PURE_STOP_BEFORE_OPEN",stopped),"preflight-event-writer-throws-nothing-escapes");
-    CluedWindowsFormalEntryV2.PreflightEventWriter=(source,text)=>false;
-    Yes(!CluedWindowsFormalEntryV2.ReportRefusedBeforeReady(false,"PURE_STOP_BEFORE_OPEN",stopped),"preflight-event-writer-fails-nothing-escapes");
-    Yes(!CluedWindowsFormalEntryV2.ReportRefusedBeforeReady(false,"PURE_STOP_BEFORE_OPEN",null),"preflight-event-without-boundary-nothing-escapes");
-   }finally{CluedWindowsFormalEntryV2.PreflightEventWriter=standing;stopped.Dispose();}
+    WhimwrenWindowsFormalEntryV2.PreflightEventWriter=(source,text)=>{seen.Add(source+"|"+text);return true;};
+    Yes(WhimwrenWindowsFormalEntryV2.ReportRefusedBeforeReady(false,"PURE_STOP_BEFORE_OPEN",stopped),"preflight-event-written");
+    Yes(seen.Count==1&&seen[0]==WhimwrenWindowsFormalEntryV2.ServiceName+"|formal helper refused before ready: code=PURE_STOP_BEFORE_OPEN path=C:\\ stage=0","preflight-event-source-is-service-text-is-code-path-stage");
+    Yes(!WhimwrenWindowsFormalEntryV2.ReportRefusedBeforeReady(true,"FIXED_NODE_EXIT_NONZERO",stopped)&&!WhimwrenWindowsFormalEntryV2.ReportRefusedBeforeReady(false,null,stopped)&&seen.Count==1,"no-event-once-ready-or-without-refusal");
+    Yes(WhimwrenWindowsFormalEntryV2.ReportRefusedBeforeReady(false,"EXACT_NONCE_AND_CONFIG_REQUIRED",new FormalPublicBoundaryV2(()=>{}))&&seen.Count==2&&seen[1].EndsWith("code=EXACT_NONCE_AND_CONFIG_REQUIRED path=none stage=0"),"preflight-event-before-any-open");
+    WhimwrenWindowsFormalEntryV2.PreflightEventWriter=(source,text)=>{throw new UnauthorizedAccessException("PURE_EVENT_LOG_DENIED");};
+    Yes(!WhimwrenWindowsFormalEntryV2.ReportRefusedBeforeReady(false,"PURE_STOP_BEFORE_OPEN",stopped),"preflight-event-writer-throws-nothing-escapes");
+    WhimwrenWindowsFormalEntryV2.PreflightEventWriter=(source,text)=>false;
+    Yes(!WhimwrenWindowsFormalEntryV2.ReportRefusedBeforeReady(false,"PURE_STOP_BEFORE_OPEN",stopped),"preflight-event-writer-fails-nothing-escapes");
+    Yes(!WhimwrenWindowsFormalEntryV2.ReportRefusedBeforeReady(false,"PURE_STOP_BEFORE_OPEN",null),"preflight-event-without-boundary-nothing-escapes");
+   }finally{WhimwrenWindowsFormalEntryV2.PreflightEventWriter=standing;stopped.Dispose();}
    Console.WriteLine("{\"status\":\"PURE_V2_PASS\",\"assertions\":"+n+"}");return 0;
   }catch(Exception e){Console.WriteLine("{\"status\":\"PURE_V2_FAIL\",\"message\":\""+e.Message.Replace("\"","'")+"\"}");return 1;}
  }

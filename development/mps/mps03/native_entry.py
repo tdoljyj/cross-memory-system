@@ -127,8 +127,8 @@ class NativeHandler(BaseHTTPRequestHandler):
             return ('<section><h2>External changes</h2><p>GitHub changes cannot be verified right now. '
                     'Whimwren still uses the adopted commit shown below; no external change has been accepted.</p>'
                     f'<p>Whimwren adopted commit: <code>{html.escape(adopted)}</code></p></section>')
-        if (observed.get("clued_adopted_exact_commit") != adopted
-                or observed.get("clued_adoption_id") != current.get("adoption_id")):
+        if (observed.get("whimwren_adopted_exact_commit") != adopted
+                or observed.get("whimwren_adoption_id") != current.get("adoption_id")):
             return '<section><h2>External changes</h2><p>Whimwren changed while this page loaded. Reload to compare again.</p></section>'
         provider=html.escape(str(observed.get("provider_exact_commit", "")))
         adopted_html=html.escape(adopted)

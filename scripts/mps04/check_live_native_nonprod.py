@@ -112,13 +112,13 @@ def _assert_open_observation(observation: dict, object_id: str,
                              expected_b: str, ref: str) -> None:
     if (observation.get("ok") is not True
             or observation.get("object_id") != object_id
-            or observation.get("clued_adopted_exact_commit") != A
+            or observation.get("whimwren_adopted_exact_commit") != A
             or observation.get("provider_exact_commit") != expected_b
             or observation.get("repository") != REPOSITORY
             or observation.get("ref") != ref
             or observation.get("ancestry") != "ahead"
             or observation.get("drift") is not True
-            or observation.get("clued_current_changed") is not False
+            or observation.get("whimwren_current_changed") is not False
             or observation.get("persistence") != "REGISTERED_CANONICAL_OBSERVATION"
             or observation.get("status") != "OPEN"
             or observation.get("adoptable") is not True
@@ -187,15 +187,15 @@ def main() -> None:
         observation = _http(base + f"/v1/objects/{OBJECT}/provider-observation", token=token)
         after = _current(password)
         if (after != before or observation.get("ok") is not True
-                or observation.get("clued_adopted_exact_commit") != A
+                or observation.get("whimwren_adopted_exact_commit") != A
                 or observation.get("provider_exact_commit") != expected_b
                 or observation.get("repository") != REPOSITORY
                 or observation.get("ref") != ref
                 or observation.get("ancestry") != "ahead"
                 or observation.get("drift") is not True
-                or observation.get("clued_revision_id") != before[1]
-                or observation.get("clued_adoption_id") != before[2]
-                or observation.get("clued_current_changed") is not False
+                or observation.get("whimwren_revision_id") != before[1]
+                or observation.get("whimwren_adoption_id") != before[2]
+                or observation.get("whimwren_current_changed") is not False
                 or observation.get("persistence") != "REGISTERED_CANONICAL_OBSERVATION"):
             raise RuntimeError("LIVE_D007_IDENTITY_OR_CURRENT_GUARD_FAILED")
         _assert_open_observation(observation, OBJECT, expected_b, ref)
@@ -256,7 +256,7 @@ def main() -> None:
         ignored_current = _http(base + f"/v1/objects/{ignored_id}", token=token)
         if (ignored.get("ok") is not True or ignored.get("status") != "IGNORED"
                 or ignored.get("object_id") != ignored_id
-                or ignored.get("clued_current_changed") is not False
+                or ignored.get("whimwren_current_changed") is not False
                 or ignored_retry != ignored
                 or ignored_current.get("body", {}).get("adopted_exact_commit") != A
                 or ignored_current.get("revision_id") != ignored_object.get("revision_id")

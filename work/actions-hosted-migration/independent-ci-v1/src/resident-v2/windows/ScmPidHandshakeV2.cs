@@ -1,6 +1,6 @@
 // Source v2 SCM PID handshake (DESIGN S1, S2). Same protocol as v1 ScmPidHandshake.cs, but the
-// event is created by CluedCISwapBroker (LocalSystem) instead of the Owner's elevated token:
-//   owner SYSTEM; SYSTEM and Administrators FullControl; clued-control Synchronize only.
+// event is created by WhimwrenCISwapBroker (LocalSystem) instead of the Owner's elevated token:
+//   owner SYSTEM; SYSTEM and Administrators FullControl; whimwren-control Synchronize only.
 // The resident account has no access to it at all (it never needs one). No scheduling, argv,
 // secret or receipt-derived PID.
 public static class FormalScmPidHandshakeV2 {
@@ -13,7 +13,7 @@ public static class FormalScmPidHandshakeV2 {
  public static bool ValidNonce(string nonce){if(nonce==null||nonce.Length!=32)return false;foreach(char c in nonce)if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;return true;}
  public static string NameForNonce(string nonce){
   if(!ValidNonce(nonce))Deny("FIXED_SCM_ACK_NONCE_REQUIRED");
-  return "Global\\CluedFormalScmPidAckV2-tdoljyj-cross-memory-system-"+nonce;
+  return "Global\\WhimwrenFormalScmPidAckV2-tdoljyj-cross-memory-system-"+nonce;
  }
  public static uint ObservedRunningPid(uint state,uint pid){if(state!=4||pid==0)Deny("INDEPENDENT_SCM_RUNNING_PID_REQUIRED");return pid;}
  public static void ValidateSecurity(byte[] bytes){
@@ -39,7 +39,7 @@ public static class FormalScmPidHandshakeV2 {
   bool created;var handle=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,NameForNonce(nonce),out created,ManagementSecurity());
   try{if(!created)Deny("EXISTING_SCM_ACK_OBJECT_REFUSED");ValidateSecurity(handle.GetAccessControl().GetSecurityDescriptorBinaryForm());if(handle.WaitOne(0))Deny("SCM_ACK_MUST_BEGIN_UNSIGNALED");return handle;}catch{handle.Dispose();throw;}
  }
- // Helper side (clued-control): wait until the broker observed this exact service PID running.
+ // Helper side (whimwren-control): wait until the broker observed this exact service PID running.
  public static void WaitForIndependentObservation(string nonce,System.DateTimeOffset runtimeDeadline,System.Action check){
   System.Threading.EventWaitHandle handle;
   try{handle=System.Threading.EventWaitHandle.OpenExisting(NameForNonce(nonce),System.Security.AccessControl.EventWaitHandleRights.Synchronize);}catch{Deny("FIXED_BROKER_CREATED_SCM_ACK_UNAVAILABLE");return;}

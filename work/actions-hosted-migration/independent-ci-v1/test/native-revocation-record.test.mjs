@@ -13,7 +13,7 @@ test('ordinary records stay unqualified for the new maintenance role',()=>{
 });
 test('an existing exact Source qualification reference is hash-bound into the accepted record without issuing a new one',()=>{
  const inputs=recordInputs(),files=sourceFiles(),ordinary=validateRecordV2(docs(assembleRecord(inputs,files)));
- const q={contract:'clued.independent-ci.revocation-maintenance-qualification/1',qualificationRef:'receipt:'+randomUUID(),
+ const q={contract:'whimwren.independent-ci.revocation-maintenance-qualification/1',qualificationRef:'receipt:'+randomUUID(),
   sourceManifestSha256:ordinary.config.sourceManifestSha256,allowWhileHalted:false,validUntil:null};
  const result=assembleRecord({...inputs,revocationMaintenanceQualification:q},files),record=validateRecordV2(docs(result));
  assert.deepEqual(revocationQualification(record),q);assert.notEqual(record.hashes.acceptanceSha256,ordinary.hashes.acceptanceSha256);
@@ -21,7 +21,7 @@ test('an existing exact Source qualification reference is hash-bound into the ac
 });
 test('malformed, expired, extra-field or another Source qualification does not produce a maintenance-qualified record',()=>{
  const inputs=recordInputs(),files=sourceFiles(),ordinary=validateRecordV2(docs(assembleRecord(inputs,files)));
- const base={contract:'clued.independent-ci.revocation-maintenance-qualification/1',qualificationRef:'receipt:'+randomUUID(),
+ const base={contract:'whimwren.independent-ci.revocation-maintenance-qualification/1',qualificationRef:'receipt:'+randomUUID(),
   sourceManifestSha256:ordinary.config.sourceManifestSha256,allowWhileHalted:false,validUntil:null};
  for(const edit of [q=>q.qualificationRef='unverified-label',q=>q.validUntil='2020-01-01T00:00:00.000Z',q=>q.extra=true]){
   const q=structuredClone(base);edit(q);assert.throws(()=>validateRecordInputs({...inputs,revocationMaintenanceQualification:q}));

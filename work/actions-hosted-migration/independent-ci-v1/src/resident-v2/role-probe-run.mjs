@@ -1,11 +1,11 @@
 // C2: one role read, outside a batch, evaluation or publication (a /2 watch names one PR, compared locally only). Pure wire contract.
 import { createHash } from 'node:crypto';
-export const ROLE_PROBE_RUN_CONTRACT = 'clued.independent-ci.role-probe-run/1';
+export const ROLE_PROBE_RUN_CONTRACT = 'whimwren.independent-ci.role-probe-run/1';
 // Generation 12 (resident DESIGN 56.2), the queue watch: /2 adds watchPr, one PR of this repository whose batch rests at parking
 // point B waiting for the merge queue. The probe's one holders read then also says whether the single live slot holder is bound
 // to exactly that PR (ROLE_PROBE_HELD_WATCHED_HEAD): one bit about the resident's own PR, never a holder list. A run without a
 // watch keeps /1 byte for byte.
-export const ROLE_PROBE_RUN_CONTRACT_WATCH = 'clued.independent-ci.role-probe-run/2';
+export const ROLE_PROBE_RUN_CONTRACT_WATCH = 'whimwren.independent-ci.role-probe-run/2';
 export const ROLE_PROBE_RUN_FIELDS = Object.freeze(['contract', 'id', 'repo', 'runId', 'sourceManifestSha256', 'nodeProfileSha256', 'createdAt']);
 export const ROLE_PROBE_RUN_FIELDS_WATCH = Object.freeze([...ROLE_PROBE_RUN_FIELDS, 'watchPr']);
 export const ROLE_PROBE_REASONS = Object.freeze({ held: 'ROLE_PROBE_HELD', 'not-held': 'ROLE_PROBE_NOT_HELD',

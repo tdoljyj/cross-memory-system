@@ -15,7 +15,7 @@
 |---|---|---|
 | 01:38:31.064 | 升级序号 1 的执行器（pid 3832）确认停止 | 回执 `00000626-service-stop` |
 | 01:38:38.125 | SwapBroker 启动 | Application 日志 |
-| 01:38:38.405 | `CluedCIResident` 7023（1064）与 7031：“60000 毫秒内重新启动” | System 日志 |
+| 01:38:38.405 | `WhimwrenCIResident` 7023（1064）与 7031：“60000 毫秒内重新启动” | System 日志 |
 | 01:39:38.272 | 升级代理的 `StartServices` 以 `RESIDENT_START_TIMEOUT` 结束 | `Windows PowerShell` 日志 403；`090-start.result.json` |
 | 01:39:38.605 | SCM 重启的升级序号 2 的执行器（pid 23604）接管旧锁 | `locks\stale-…173938603Z`、`holder.json` |
 | 01:39:38.800 | 升级序号 2 的 `service-start`，`upgradeOrdinal: 2` | 回执 `00000627` |
@@ -81,4 +81,4 @@
 
 常驻一侧的改动，不动通道：出新包后两台仍走通用升级（`rollout/fleet/upgrade.mjs`），先 DESK 后 TURING。注意这次修复装在**新版本**里：从升级序号 1 升到它的那一次启动，取锁的已经是新代码。
 
-服务账户（`NT SERVICE\CluedCIResident`）下 `Get-CimInstance Win32_Process` 是否可用，本分支没有在真机上验证（节点只读）。查询失败时按“读不到”处理，即维持原来的拒绝，并且现在会留下 `start-refused.json`。
+服务账户（`NT SERVICE\WhimwrenCIResident`）下 `Get-CimInstance Win32_Process` 是否可用，本分支没有在真机上验证（节点只读）。查询失败时按“读不到”处理，即维持原来的拒绝，并且现在会留下 `start-refused.json`。

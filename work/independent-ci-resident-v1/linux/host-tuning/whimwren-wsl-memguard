@@ -1,5 +1,5 @@
 #!/usr/bin/python3.12 -I
-"""One pass of the WSL memory guard (Task 7c2e4386), run every 60 s by clued-wsl-memguard.timer as root.
+"""One pass of the WSL memory guard (Task 7c2e4386), run every 60 s by whimwren-wsl-memguard.timer as root.
 
 Every Windows->WSL hv_sock channel needs one free block of the ring order (order 7 with the 212992-byte socket
 defaults, order 5 with the host-tuning drop-in). An allocation fails only when no zone can supply such a block
@@ -10,7 +10,7 @@ only churn the running scans; one that got the count back over the threshold sta
 count is still low it drops clean page cache (echo 1: never slab, dirty or mapped pages) and compacts again, at
 most once every DROP_INTERVAL seconds. Times are CLOCK_BOOTTIME, and /run is per boot, so they never jump.
 
-It only writes /proc/sys/vm/compact_memory and drop_caches and its own files under /run/clued-wsl-memguard; it
+It only writes /proc/sys/vm/compact_memory and drop_caches and its own files under /run/whimwren-wsl-memguard; it
 starts, stops or reads nothing of the resident CI. It prints one JSON line when it acted, and one status line
 every REPORT_INTERVAL seconds so the observation period shows how close the count runs to the threshold.
 """
@@ -20,17 +20,13 @@ import sys
 import time
 
 def node_brand():
-    """B7-4b: the node's brand, read from the object itself (where this guard is installed), never from a switch: under
-    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
-    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+    """The node's brand. Whimwren rename, round C: the old install root exists on no node, so it is always whimwren."""
+    return 'whimwren'
 
 
 def node_name(name, brand):
-    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
-    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
-    if brand == 'whimwren':
-        return name
-    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+    """The installed name: one spelling only (Whimwren rename, round C)."""
+    return name
 
 
 BRAND = node_brand()
@@ -48,7 +44,7 @@ HVS_MIN, HVS_MAX = 6 * PAGE, 64 * PAGE
 
 
 def ring_order(rmem, wmem):
-    """Same arithmetic as clued-wsl-host-tuning: each direction clamped to 6..64 pages, one allocation."""
+    """Same arithmetic as whimwren-wsl-host-tuning: each direction clamped to 6..64 pages, one allocation."""
     def one(buf):
         return -(-min(max(buf, HVS_MIN), HVS_MAX) // PAGE)
     return (one(rmem) + one(wmem) - 1).bit_length()

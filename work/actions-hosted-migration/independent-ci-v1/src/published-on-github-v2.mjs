@@ -32,7 +32,7 @@ export const HEAD_INTERRUPTED_ON_GITHUB = 'HEAD_INTERRUPTED_ON_GITHUB';
 // The scanner publisher's reason for it (its reasons are lower case; stage-fact.mjs maps both spellings).
 export const ROLE_ALREADY_ON_GITHUB_REASON = 'role_already_on_github';
 // Every required check but whimwren-work-admission: the role checks and the control pair (design J2).
-// Whimwren rename B7 step 3: the control pair under its new name only (the old kooyumi- names are not this App's checks).
+// Whimwren rename B7 step 3: the control pair under its new name only (the pre-rename- names are not this App's checks).
 export const PUBLISHED_ROLE_CHECK_NAMES = Object.freeze(['gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot']);
 
 const SHA = /^[a-f0-9]{40}$/;

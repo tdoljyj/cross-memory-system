@@ -111,14 +111,13 @@ export async function runCacheContainer({ spec, docker, dockerRootDirectory, dea
   finally {
     if (touched) try {
       const removed = await docker(['rm', '--force', id ?? name]);
-      // Both labels are inventoried: containers created under the legacy clued.verify.nonce label
-      // (before the rename) must be swept too, or they stay as orphans forever.
+      // The nonce label is inventoried (Whimwren rename, round C: one label).
       const sweep = await sweepNonceContainers(docker, request.nonce);
       const named = await docker(['container', 'ls', '--all', '--no-trunc', '--filter', `name=^/${name}$`, '--format', '{{.ID}}']);
       cleanupConfirmed = [removed, named].every(good) && sweep.ok && named.stdout.trim() === '';
     } catch { cleanupConfirmed = false; }
   }
-  return { contract: 'clued.independent-ci.trivy-cache-execution/1', requestSha256: digest(request), nonce: request.nonce,
+  return { contract: 'whimwren.independent-ci.trivy-cache-execution/1', requestSha256: digest(request), nonce: request.nonce,
     touched,
     outcome: reason || !cleanupConfirmed ? 'unknown' : state.ExitCode === 0 ? 'success' : 'failure', reason,
     exitCode: state?.ExitCode ?? null, containerId: id, imageId: image?.imageId ?? null, cleanupConfirmed,

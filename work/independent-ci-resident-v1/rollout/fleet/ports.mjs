@@ -2,7 +2,7 @@
 // account has no Python). Each one keeps the original's inputs, checks, refusal codes and output bytes; the differential tests
 // (test/ports.test.mjs) run the original next to the port on the same fixtures and compare byte for byte.
 //   nodeInputs          reinstall/tools/node-inputs.py#derive and its output bytes
-//   deriveRole          linux/bin/clued-ci-upgrade-linux#derive_role (frozen; the Linux stage recomputes it: ROLES_DERIVED_MISMATCH)
+//   deriveRole          linux/bin/whimwren-ci-upgrade-linux#derive_role (frozen; the Linux stage recomputes it: ROLES_DERIVED_MISMATCH)
 //   canonicalBytes      the same tool's canonical_bytes
 //   rolesDerived        rollout/tools/roles-derived.py with the companion's roles-public.json copy (no configured-directory fallback:
 //                       a node has no root export; a missing or other-upgrade ordinal copy is refused with the notice's code)
@@ -49,15 +49,15 @@ export function nodeInputs({ policy, companion, profile, profileSha256, decision
   return { policy: p, companion: c, policyBytes: out(p), companionBytes: out(c) };
 }
 
-// ---------------------------------------------------------------- clued-ci-upgrade-linux (frozen) and roles-derived.py
-export const TOOL_PATH = 'work/independent-ci-resident-v1/linux/bin/whimwren-ci-upgrade-linux';  // B7: the repository name (installed: clued-ci-upgrade-linux)
+// ---------------------------------------------------------------- whimwren-ci-upgrade-linux (frozen) and roles-derived.py
+export const TOOL_PATH = 'work/independent-ci-resident-v1/linux/bin/whimwren-ci-upgrade-linux';  // B7: the repository name (installed: whimwren-ci-upgrade-linux)
 const CI = 'work/actions-hosted-migration/independent-ci-v1/';
 export const SOURCE_KEYS = Object.freeze(['sourceManifestSha256', 'entrySha256', 'qualificationSha256', 'workerSha256', 'proofSha256', 'jobSha256', 'sourceAcceptanceRef']);
 export const PIN_FILES = Object.freeze({ qualificationSha256: CI + 'worker/qualification-v2.mjs', workerSha256: CI + 'src/worker-v2.mjs',
   proofSha256: CI + 'src/proof.mjs', jobSha256: CI + 'src/job-v2.mjs' });
 export const BIND = Object.freeze(['runtimeIdentity', 'sourceManifestSha256', 'image', 'entrySha256', 'qualificationSha256', 'executionMode', 'workerSha256', 'proofSha256',
   'jobSha256', 'nodeExecutable', 'keyId', 'hostAcceptanceRef', 'sourceAcceptanceRef']);
-export const TRUSTED_SOURCE = '/opt/clued-independent-ci/source-v2';
+export const TRUSTED_SOURCE = '/opt/whimwren-independent-ci/source-v2';
 const SAFE = /^[A-Za-z0-9_.@+-]+(\/[A-Za-z0-9_.@+-]+)*$/;
 const TOOL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

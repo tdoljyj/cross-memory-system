@@ -57,16 +57,10 @@ if '--fleet-continue' in sys.argv[1:]:
     _cspec = importlib.util.spec_from_file_location('fleet_continue', os.path.join(HERE, 'continue.py'))
     _continue = importlib.util.module_from_spec(_cspec); _cspec.loader.exec_module(_continue)
     sys.exit(_continue.main(sys.argv[1:]))
-# B7-4b: the node's brand is read off its root, never a switch; the code writes the Whimwren name and the old Clued name
-# is derived. Until the root switch the root is the old one, so the derived names are today's, byte for byte.
-WHIMWREN_ROOT_MARKERS = ('whimwrenindependentci', 'whimwren-independent-ci')
 def brand_of_root(root):
-    p = (root or '').replace('\\', '/').lower()
-    return 'whimwren' if any(m in p for m in WHIMWREN_ROOT_MARKERS) else 'clued'
+    return 'whimwren'   # Whimwren rename, round C: the old install root exists on no node
 def node_name(name, brand):
-    if brand == 'whimwren':
-        return name
-    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+    return name   # one spelling only (Whimwren rename, round C)
 FLEET_PLAN = os.path.abspath(sys.argv[sys.argv.index('--fleet-plan') + 1]) if '--fleet-plan' in sys.argv[1:-1] else None
 PLAN = None
 if FLEET_PLAN:
@@ -126,7 +120,7 @@ if FLEET_PLAN:
     assert FIRST is None or (isinstance(FIRST, dict) and set(FIRST) == {'factsSha256', 'operatorSid', 'wslVhdxDirectory', 'kitSha256'}
                              and all(isinstance(FIRST[k], str) and re.fullmatch(r'[0-9a-f]{64}', FIRST[k]) for k in ('factsSha256', 'kitSha256'))
                              and rconfig.USER_SID.fullmatch(FIRST['operatorSid'] or '') and rconfig.VHDX_DIR.fullmatch(FIRST['wslVhdxDirectory'] or '')), 'FLEET_PLAN_FIRST_INSTALL'
-    FIRST_DIR = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'first-install'])
+    FIRST_DIR = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'first-install'])
     _fp = lambda v, keys: isinstance(v, dict) and set(v) == keys and isinstance(v['target'], str) and isinstance(v['fingerprint'], str) and re.fullmatch(r'[0-9a-f]{64}', v['fingerprint'])
     _UUID = r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
     assert (isinstance(_S, dict) and set(_S) == {'source', 'upgradeToken', 'heartbeatToken'} and _S['source'] == ('first-install' if FIRST else 'installed') and _fp(_S['upgradeToken'], {'target', 'fingerprint'})
@@ -178,22 +172,19 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = 'a4641b7fe655285855ad42ac1a7587c38d537b3fbb275137ada7bd90e6521bb9'   # B7: control rename step 1, whimwren_ci_connection_self_v1 and both heartbeat token prefixes
+TEMPLATE_SHA = '0d5ad565cf48a0544a359eb18774f0016df9dd0d2736c4bddb2245a5248b0dfa'   # B7 resident names in template.ps1; previous a4641b7f… (control rename step 1, whimwren_ci_connection_self_v1 and both heartbeat token prefixes)
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
-LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
-NODE_BRAND = brand_of_root(LIVE_ROOT)   # the install root above decides the brand; old root until PR-delta
-NEW_ROOT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'resident'])
-# B7-delta1 (task 489152fa): the installed root and the target root are two answers. A fleet plan names both (installedRoot, targetRoot);
-# the legacy configuration (no plan) has one root, LIVE_ROOT. Today both are LIVE_ROOT; the target root is not switched yet.
+LIVE_ROOT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'resident'])
+NODE_BRAND = brand_of_root(LIVE_ROOT)
+# Whimwren rename, round C: one root. A fleet plan names both roots (installedRoot, targetRoot); each is LIVE_ROOT, any other is refused.
 INSTALLED_ROOT = (PLAN.get('installedRoot') or LIVE_ROOT) if FLEET_PLAN else LIVE_ROOT
 TARGET_ROOT = (PLAN.get('targetRoot') or LIVE_ROOT) if FLEET_PLAN else LIVE_ROOT
-assert INSTALLED_ROOT in (LIVE_ROOT, NEW_ROOT) and TARGET_ROOT in (LIVE_ROOT, NEW_ROOT), ('FLEET_PLAN_ROOTS_REFUSED', INSTALLED_ROOT, TARGET_ROOT)
-assert TARGET_ROOT == LIVE_ROOT, ('TARGET_ROOT_NOT_THE_LIVE_ROOT_YET', TARGET_ROOT)
+assert INSTALLED_ROOT == LIVE_ROOT and TARGET_ROOT == LIVE_ROOT, ('FLEET_PLAN_ROOTS_REFUSED', INSTALLED_ROOT, TARGET_ROOT)
 INSTALLED_CI = BS.join(INSTALLED_ROOT.split(BS)[:-1])
 TARGET_CI = BS.join(TARGET_ROOT.split(BS)[:-1])
 TEMPLATE_ROOT = LIVE_ROOT
-TEMPLATE_CI = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
+TEMPLATE_CI = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI'])
 SPOOL = BS.join([TEMPLATE_CI, 'formal-spool'])
 ARCHIVE_REASON = 'v1-leftover-none-r4'
 ARCHIVE_KEY = hashlib.sha256(b'whimwren.independent-ci.v1-leftover/r4').hexdigest()
@@ -245,7 +236,7 @@ with open(INSTALLED_LINUX_MANIFEST or os.path.join(PKG, 'linux', 'manifest.json'
 assert pkg['linux']['manifestSha256'] == hashlib.sha256(package_linux_manifest).hexdigest()
 _a, _b = json.loads(package_linux_manifest), json.loads(installed_linux_manifest)
 assert FLEET_PLAN or (_a['contract'] == _b['contract'] and len(_a['files']) == len(_b['files']) and [f['installedPath'] for f in _a['files']] == [f['installedPath'] for f in _b['files']]), 'PACKAGE_LINUX_MANIFEST_NOT_THE_INSTALLED_SHAPE'
-_SV2, _TREE = '/opt/clued-independent-ci/source-v2/', os.path.join(R4, 'tree-' + COMMIT[:8])
+_SV2, _TREE = '/opt/whimwren-independent-ci/source-v2/', os.path.join(R4, 'tree-' + COMMIT[:8])
 for _f, _g in ([] if FLEET_PLAN else zip(_a['files'][4:], _b['files'][4:])):
     if _f['installedPath'].startswith(_SV2):
         _rel = _f['installedPath'][len(_SV2):]
@@ -313,7 +304,7 @@ if FLEET_PLAN:
     assert _WIN.fullmatch(_L['outDir']) and _L['outDir'].lower() == _to_win(_wsl_out).lower(), ('FLEET_PLAN_OUT_DIR_NOT_THE_SCRIPTS', _wsl_out)
     # the launcher makes it, elevated, under the CI root: no part of its path is the Owner's
     # B7-delta1: the out directory is under a CI root (new or old: the launcher requires the TARGET CI root, today the old one)
-    assert re.fullmatch(r'C:\\ProgramData\\(?:Clued|Whimwren)IndependentCI\\reinstall-linux-out-[0-9a-f]{32}', _to_win(_wsl_out)) and _L['outDir'] == _to_win(_wsl_out) and not os.path.lexists(_L['outDir']), ('FLEET_PLAN_OUT_DIR_NOT_A_NEW_ONE_UNDER_THE_CI_ROOT', _L['outDir'])
+    assert re.fullmatch(r'C:\\ProgramData\\WhimwrenIndependentCI\\reinstall-linux-out-[0-9a-f]{32}', _to_win(_wsl_out)) and _L['outDir'] == _to_win(_wsl_out) and not os.path.lexists(_L['outDir']), ('FLEET_PLAN_OUT_DIR_NOT_A_NEW_ONE_UNDER_THE_CI_ROOT', _L['outDir'])
     _T = _L['timeoutSeconds']
     assert all(type(_T[_k]) is int and 1 <= _T[_k] <= 86400 for _k in ('A', 'B')), 'FLEET_PLAN_TIMEOUTS'
     _account_file, _wsl_file = os.path.join(LIVE_ROOT, 'install', 'companion-account.json'), os.path.join(LIVE_ROOT, 'install', 'companion-wsl.json')
@@ -458,7 +449,7 @@ if not FLEET_PLAN:   # the generic node package: the node's assembly built this 
 # ---- r4.1 C1: every *Script path of the built companion config is a file of this package's installed Source ----
 comp = json.load(open(os.path.join(PKG, 'config', 'companion.json'), encoding='utf8'))
 targets = {f['target']: f for f in pkg['files']}
-SRC_PREFIX = 'C:' + BS + 'ProgramData' + BS + 'CluedIndependentCI' + BS + 'resident' + BS + 'source' + BS + pkg['ciSourceManifestSha256'] + BS
+SRC_PREFIX = 'C:' + BS + 'ProgramData' + BS + 'WhimwrenIndependentCI' + BS + 'resident' + BS + 'source' + BS + pkg['ciSourceManifestSha256'] + BS
 script_paths = []
 def walk(v, at):
     if isinstance(v, dict):
@@ -474,7 +465,7 @@ for at, pth in script_paths:
     assert tgt in targets and os.path.isfile(os.path.join(PKG, *targets[tgt]['path'].split('/'))), ('COMPANION_SCRIPT_NOT_IN_PACKAGE', at, pth)
 
 # ---- r5 S3 (review d-m1): every absolute path in config/*.json and record/*.json ----
-RES_ROOT = 'C:' + BS + 'ProgramData' + BS + 'CluedIndependentCI' + BS + 'resident' + BS
+RES_ROOT = 'C:' + BS + 'ProgramData' + BS + 'WhimwrenIndependentCI' + BS + 'resident' + BS
 target_dirs = set()
 for tg in targets:
     parts = tg.split(BS)
@@ -599,7 +590,7 @@ if FIRST:   # nothing installed: its root must not exist (Linux A and the launch
     installed_receipt_sha = installed_resident = u_sha = halt_sha = halt_doc = newest_key = paused_sha = None
     halt_present = halt_accepted = paused_present = False
     terminal_evidence = {'key': None, 'relativeDirectory': '', 'terminalSha256': None, 'backfillManifestSha256': None}
-    PARENT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
+    PARENT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI'])
     parent_before = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '(Get-Acl -LiteralPath $env:R41_PARENT).Sddl'],
                                    capture_output=True, text=True, env=dict(os.environ, R41_PARENT=PARENT)).stdout.strip()
     quiet = {'firstInstall': True, 'residentRootExists': os.path.lexists(LIVE_ROOT)}
@@ -626,7 +617,7 @@ if not FIRST:
     halt_sha = sha(os.path.join(LIVE_ROOT, 'state', 'HALT.json')) if halt_present else None
     halt_doc = json.load(open(os.path.join(LIVE_ROOT, 'state', 'HALT.json'), encoding='utf-8-sig')) if halt_present else None
     halt_accepted = bool(halt_present and ACCEPT_HALT and halt_sha == ACCEPT_HALT)
-    PARENT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
+    PARENT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI'])
     parent_before = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '(Get-Acl -LiteralPath $env:R41_PARENT).Sddl'],
                                    capture_output=True, text=True, env=dict(os.environ, R41_PARENT=PARENT)).stdout.strip()
     paused_present = os.path.exists(os.path.join(LIVE_ROOT, 'state', 'PAUSED.json'))
@@ -658,7 +649,7 @@ if not FLEET_PLAN and not linux_live: refusals.append('FINAL_NEEDS_LINUX_EVIDENC
 if not token_file_present: refusals.append('UPGRADE_TOKEN_FILE_MISSING')
 if HB and not hb_file_present: refusals.append('HEARTBEAT_TOKEN_FILE_MISSING')
 if not FLEET_PLAN and not facts_sha: refusals.append('FINAL_NEEDS_LINUX_VERSION_FACTS')
-# r7: CluedCIUpgrader is expected here (the r5c2 install); uninstall-resident.ps1 stops and deletes it, the after-uninstall check stays
+# r7: WhimwrenCIUpgrader is expected here (the r5c2 install); uninstall-resident.ps1 stops and deletes it, the after-uninstall check stays
 R5C_REPORT = {'packageContract': pkg['contract'], 'upgraderManifestSha256': UPG_SECTION['manifestSha256'], 'upgraderTargets': len(upg_targets), 'upgraderConfig': ucfg,
               'upgraderConfigSha256': ucfg_entry[0]['sha256'], 'tokenFile': TOKEN_FILE, 'tokenFilePresent': token_file_present, 'tokenTarget': TOKEN_TARGET,
               'linuxManifestSha256': pkg['linux']['manifestSha256'], 'linuxVersionFacts': FACTS, 'linuxVersionFactsSha256': facts_sha,
@@ -812,17 +803,6 @@ lines += [
 ]
 assert template.count('#PINS#') == 1
 text = template.replace('#PINS#', '\n'.join(lines))
-# B7-delta1 (task 489152fa): the template's four root literals are the old root. A plan naming another one (the new root, or the installed
-# node found under it) replaces exactly that line; today both are the old root, so the text is the template's own bytes.
-def _root_line(text, name, old, new):
-    if new == old:
-        return text
-    was = '$' + name + ' = ' + q(old)
-    assert text.count(was) == 1, ('TEMPLATE_ROOT_LINE_NOT_ONE', name)
-    return text.replace(was, '$' + name + ' = ' + q(new))
-for _n, _old, _new in (('InstalledRoot', TEMPLATE_ROOT, INSTALLED_ROOT), ('TargetRoot', TEMPLATE_ROOT, TARGET_ROOT),
-                       ('InstalledCiRoot', TEMPLATE_CI, INSTALLED_CI), ('TargetCiRoot', TEMPLATE_CI, TARGET_CI)):
-    text = _root_line(text, _n, _old, _new)
 data = text.encode('utf-8')
 assert not data.startswith(b'\xef\xbb\xbf') and b'\r' not in data
 kind = 'final' if FINAL else 'DRAFT'

@@ -7,8 +7,8 @@
       "template_id": "m1-structured-generate-json-v1",
       "version": "1",
       "capability": "structured_generate",
-      "content": "You are operating as a non-authoritative Clued model provider.\nReturn only one JSON value that conforms to the supplied output schema.\nDo not execute tools, access external resources, mutate state, grant authority, or invent canonical facts.\nIf the requested output cannot be produced within the supplied evidence and schema, return an abstention-shaped value when the schema permits it; otherwise the harness must treat the response as invalid.\nInput:\n{{input_text}}\nOutput schema:\n{{output_schema_json}}\n",
-      "template_sha256": "sha256:9bfbbe579c31d52f51e2f15330b306de901e096931c83f074bd7373c8025c804",
+      "content": "You are operating as a non-authoritative Whimwren model provider.\nReturn only one JSON value that conforms to the supplied output schema.\nDo not execute tools, access external resources, mutate state, grant authority, or invent canonical facts.\nIf the requested output cannot be produced within the supplied evidence and schema, return an abstention-shaped value when the schema permits it; otherwise the harness must treat the response as invalid.\nInput:\n{{input_text}}\nOutput schema:\n{{output_schema_json}}\n",
+      "template_sha256": "sha256:387a31eef00e862b5c962c6ef165b9a33d015dcfb93c5616b61acc38cdf0f975",
       "authority_effect": "NONE"
     }
   ]

@@ -319,7 +319,7 @@ where r.object_id={_t('oid')} and r.revision_id={_t('rid')}
         sql=f"""
 begin;
 select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
-  'clued-mps-request:'||{_t('domain')}||':'||{_t('principal')}||':'||{_t('request_id')},0));
+  'whimwren-mps-request:'||{_t('domain')}||':'||{_t('principal')}||':'||{_t('request_id')},0));
 create temp table _mps03_create_input(
   authority_domain_id text, principal text, request_id text, user_id uuid,
   native_principal text, agent_principal text, content jsonb,
@@ -504,9 +504,9 @@ commit;
              "observation":json.dumps(observed,ensure_ascii=False,separators=(",",":"))},
         )
         registered["object_id"] = object_id
-        registered["clued_revision_id"] = current.get("revision_id")
-        registered["clued_adoption_id"] = current.get("adoption_id")
-        registered["clued_current_changed"] = False
+        registered["whimwren_revision_id"] = current.get("revision_id")
+        registered["whimwren_adoption_id"] = current.get("adoption_id")
+        registered["whimwren_current_changed"] = False
         return registered
 
     def ignore_provider_observation(self, token: str, object_id: str,

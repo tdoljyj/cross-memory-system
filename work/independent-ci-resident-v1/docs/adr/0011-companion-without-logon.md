@@ -16,7 +16,7 @@ companion 必须以 Owner 身份运行，原因有两个：
 - WSL 发行版按 Windows 用户注册，Session 0 的服务账户访问不到；
 - bundle 要用 Owner 自己的 git 凭据。
 
-现在它是计划任务 `\Clued\CluedCIResidentCompanion`，AtLogOn 触发，用 Interactive 令牌。Owner 没登录时（重启后、注销后），三个服务都在运行，companion 却不在。结果是：
+现在它是计划任务 `\Whimwren\WhimwrenCIResidentCompanion`，AtLogOn 触发，用 Interactive 令牌。Owner 没登录时（重启后、注销后），三个服务都在运行，companion 却不在。结果是：
 
 - 执行器以 `COMPANION_NOT_READY` 推迟一切；
 - 从冷启动到能干活，没有时间上界。
@@ -34,7 +34,7 @@ companion 必须以 Owner 身份运行，原因有两个：
 ## 理由
 
 - 目标是"升级 0 次人工、重启不靠登录"（Task `bf57ff10`），节点重启后无人值守地恢复是它的前提。
-- 同类做法已经在 DESK 的缓存维护任务上验证过（Decision `62922cfe`：用保存密码的 clued-runner 计划任务）。
+- 同类做法已经在 DESK 的缓存维护任务上验证过（Decision `62922cfe`：用保存密码的 whimwren-runner 计划任务）。
 - 细粒度令牌把 companion 能对 GitHub 做的事，收窄到本仓库的读操作和少数固定的写操作。
 
 ## 后果

@@ -32,10 +32,10 @@ function corruptHive() {
   return b;
 }
 
-// DESK 12-10 现场（C:\ProgramData\CluedIndependentCI\resident\install 只剩三份；父目录本进程列不了）。
+// DESK 12-10 现场（C:\ProgramData\WhimwrenIndependentCI\resident\install 只剩三份；父目录本进程列不了）。
 function siteOf(t) {
   const root = tempDir(t, 'fleet-facts-');
-  const ciRoot = path.join(root, 'ci'), journalRoot = path.join(root, 'journal'), profile = path.join(root, 'Users', 'clued-companion');
+  const ciRoot = path.join(root, 'ci'), journalRoot = path.join(root, 'journal'), profile = path.join(root, 'Users', 'whimwren-companion');
   const install = path.join(ciRoot, 'resident', 'install');
   fs.mkdirSync(install, { recursive: true });
   fs.mkdirSync(journalRoot, { recursive: true });
@@ -46,7 +46,7 @@ function siteOf(t) {
   // 坏的 NTUSER.DAT（头块完好、hive bin 是垃圾）：真实的 RegLoadAppKey 只读试载给 1009；配置目录里留着一个数据盘 .vhdx。
   fs.writeFileSync(path.join(profile, 'NTUSER.DAT'), corruptHive());
   fs.writeFileSync(path.join(profile, 'AppData', 'Local', 'wsl', 'data', 'ext4.vhdx'), 'x');
-  // 父目录（ci 根）不可列：生产里非提权进程读 C:\ProgramData\CluedIndependentCI 被拒。
+  // 父目录（ci 根）不可列：生产里非提权进程读 C:\ProgramData\WhimwrenIndependentCI 被拒。
   const fsImpl = { ...fsp, readdir: async (dir, ...rest) => {
     if (path.resolve(dir) === path.resolve(ciRoot)) { const e = new Error('EPERM: operation not permitted, scandir'); e.code = 'EPERM'; throw e; }
     return fsp.readdir(dir, ...rest);
@@ -57,24 +57,24 @@ function siteOf(t) {
 // 已装 package-lifecycle.ps1 的替身：Get-FleetNodeFacts、试载、扫盘、装载器用真函数（按 AST 从已装文件取出），只把要现场账户与服务的几项换成固定值。
 function lifecycleStandIn(site) {
   const file = path.join(site.root, 'package-lifecycle.ps1');
-  fs.writeFileSync(file, `\ufeff$FleetResources = [ordered]@{ ciRoot = ${psq(site.ciRoot)}; journalRoot = ${psq(site.journalRoot)}; account = 'clued-companion'
-  services = @('CluedCIResident'); firewallRules = @('CluedCIResident-BlockOutbound') }
+  fs.writeFileSync(file, `\ufeff$FleetResources = [ordered]@{ ciRoot = ${psq(site.ciRoot)}; journalRoot = ${psq(site.journalRoot)}; account = 'whimwren-companion'
+  services = @('WhimwrenCIResident'); firewallRules = @('WhimwrenCIResident-BlockOutbound') }
 ${load(LIFECYCLE, ['Initialize-FleetHiveLoader', 'Invoke-FleetRegLoadAppKey', 'Get-FleetProfileVhdxScan', 'Get-FleetFactsList', 'Get-FleetFactsCode', 'Get-FleetNodeFacts'])}
 function Get-FleetInventory($Diagnostics, $OperatorSid) {
   # 现场：伴随账户的库原件与副本都 1009，Get-FleetInventory 记成 companionHiveUnloadable；操作者的库同样 1009（PR-B (a)：读的是传入的 operatorSid）。
-  @{ complete = $false; residue = @('account:clued-companion'); unknown = @('OPERATOR_WSL'); companionWslFailure = $null; companionWsl = $null
+  @{ complete = $false; residue = @('account:whimwren-companion'); unknown = @('OPERATOR_WSL'); companionWslFailure = $null; companionWsl = $null
     operatorSid = $OperatorSid; operatorWslFailure = $(if ($OperatorSid) { 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' } else { 'FLEET_WSL_OWNER_SID_REFUSED' })
     companionSid = ${psq(COMPANION)}; wsl = @(); companionHiveUnloadable = @{ sid = ${psq(COMPANION)}; profileDirectory = ${psq(site.profile)}
       evidence = [ordered]@{ originalRc = 1009; retryRc = 1009; copyRc = 1009; refusalClass = 'HIVE_CORRUPT' } } }
 }
 function Get-FleetProfileDirectory([string]$sid) { if ($sid -cne ${psq(COMPANION)}) { throw 'WRONG_SID' }; ${psq(site.profile)} }
-function Get-FleetCompanionAccountFacts([string]$sid) { @{ comment = 'Clued Independent CI companion'; administrator = $false; local = $true; caller = $false } }
+function Get-FleetCompanionAccountFacts([string]$sid) { @{ comment = 'Whimwren Independent CI companion'; administrator = $false; local = $true; caller = $false } }
 function Get-FleetCompanionProfilePin([string]$sid) { ${psq(site.profile)} }
 function Test-FleetHiveLoaded([string]$sid, [string]$profile) { $false }
 function Assert-FleetNoUpgradeInFlight { }
-function Get-FleetServices { @([pscustomobject]@{ Name = 'CluedCIResident' }, [pscustomobject]@{ Name = 'CluedCISwapBroker' }) }
-function Assert-FleetServiceOwnership($service) { if ($service.Name -ceq 'CluedCISwapBroker') { throw 'FLEET_SERVICE_IMAGE_REFUSED' } }
-function Get-FleetFirewallRules { @([pscustomobject]@{ Name = 'CluedCIResident-BlockOutbound' }) }
+function Get-FleetServices { @([pscustomobject]@{ Name = 'WhimwrenCIResident' }, [pscustomobject]@{ Name = 'WhimwrenCISwapBroker' }) }
+function Assert-FleetServiceOwnership($service) { if ($service.Name -ceq 'WhimwrenCISwapBroker') { throw 'FLEET_SERVICE_IMAGE_REFUSED' } }
+function Get-FleetFirewallRules { @([pscustomobject]@{ Name = 'WhimwrenCIResident-BlockOutbound' }) }
 function Assert-FleetFirewallOwnership($rule) { }
 `);
   return file;
@@ -93,16 +93,16 @@ test('采集器：12-10 现场形状（库 1009、配置目录里有 .vhdx、ins
   // 只读试载：真实 RegLoadAppKey 对坏库的返回值
   assert.deepEqual({ ...facts.hive }, { ok: true, code: null, sid: COMPANION, profileDirectory: site.profile, rc: 1009 }, JSON.stringify(facts.hive));
   assert.deepEqual(facts.inventory.companionHiveUnloadable, { sid: COMPANION, profileDirectory: site.profile, originalRc: 1009, retryRc: 1009, copyRc: 1009, refusalClass: 'HIVE_CORRUPT' });
-  assert.deepEqual([facts.inventory.ok, facts.inventory.companionSid, facts.inventory.residue], [true, COMPANION, ['account:clued-companion']]);
+  assert.deepEqual([facts.inventory.ok, facts.inventory.companionSid, facts.inventory.residue], [true, COMPANION, ['account:whimwren-companion']]);
   // PR-B (a)：Broker 以 SYSTEM 跑，探针读安装记的操作者（companion-account.json 的 operatorSid），不是自己的 S-1-5-18
   assert.deepEqual([facts.inventory.operatorSid, facts.inventory.operatorWslFailure, facts.inventory.unknown],
     [OPERATOR, 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE', ['OPERATOR_WSL']], JSON.stringify(facts.inventory));
   assert.deepEqual(facts.profileVhdx, { ok: true, code: null, complete: true, paths: [path.join(site.profile, 'AppData', 'Local', 'wsl', 'data', 'ext4.vhdx')] });
-  assert.deepEqual(facts.companionAccount, { ok: true, code: null, comment: 'Clued Independent CI companion', administrator: false, local: true, caller: false });
+  assert.deepEqual(facts.companionAccount, { ok: true, code: null, comment: 'Whimwren Independent CI companion', administrator: false, local: true, caller: false });
   assert.deepEqual(facts.profilePin, { ok: true, code: null, profileDirectory: site.profile });
   assert.deepEqual(facts.hiveLoaded, { ok: true, code: null, loaded: false });
-  assert.deepEqual(facts.ownership, { services: [{ name: 'CluedCIResident', ok: true, code: null }, { name: 'CluedCISwapBroker', ok: false, code: 'FLEET_SERVICE_IMAGE_REFUSED' }],
-    firewall: [{ name: 'CluedCIResident-BlockOutbound', ok: true, code: null }] });
+  assert.deepEqual(facts.ownership, { services: [{ name: 'WhimwrenCIResident', ok: true, code: null }, { name: 'WhimwrenCISwapBroker', ok: false, code: 'FLEET_SERVICE_IMAGE_REFUSED' }],
+    firewall: [{ name: 'WhimwrenCIResident-BlockOutbound', ok: true, code: null }] });
   assert.deepEqual(facts.upgrade, { ok: true, code: null, state: null, opId: null, inFlight: false });
   // install 只剩三份，带内容哈希；backfill 的 sources 是空的
   assert.deepEqual(facts.install.files.map(f => f.name), ['backfill-manifest.json', 'companion-account.json', 'install-receipt.json']);
@@ -197,14 +197,14 @@ test('采集器：探针结果不是对象（数组、标量、空）记 PROBE_F
 test('采集器：inventory.wsl 单元素有内容时仍是长度 1 的数组，字段完整', { skip }, async t => {
   const site = siteOf(t);
   const file = path.join(site.root, 'package-lifecycle.ps1');
-  fs.writeFileSync(file, `\ufeff$FleetResources = [ordered]@{ ciRoot = ${psq(site.ciRoot)}; journalRoot = ${psq(site.journalRoot)}; account = 'clued-companion'
-  services = @('CluedCIResident'); firewallRules = @('CluedCIResident-BlockOutbound') }
+  fs.writeFileSync(file, `\ufeff$FleetResources = [ordered]@{ ciRoot = ${psq(site.ciRoot)}; journalRoot = ${psq(site.journalRoot)}; account = 'whimwren-companion'
+  services = @('WhimwrenCIResident'); firewallRules = @('WhimwrenCIResident-BlockOutbound') }
 ${load(LIFECYCLE, ['Initialize-FleetHiveLoader', 'Invoke-FleetRegLoadAppKey', 'Get-FleetProfileVhdxScan', 'Get-FleetFactsList', 'Get-FleetFactsCode', 'Get-FleetNodeFacts'])}
 function Get-FleetInventory($Diagnostics, $OperatorSid) {
   # 现场有一份伴随 WSL：单元素、有内容（单元素数组塌成对象的防线就在这）。
   @{ complete = $true; residue = @(); unknown = @(); companionWslFailure = $null; companionWsl = $null
     operatorSid = $OperatorSid; operatorWslFailure = $null
-    companionSid = ${psq(COMPANION)}; wsl = @(@{ name = 'clued-ci'; kind = 'wsl2'; ownerSid = ${psq(COMPANION)}; basePath = ${psq(site.profile)} })
+    companionSid = ${psq(COMPANION)}; wsl = @(@{ name = 'whimwren-ci'; kind = 'wsl2'; ownerSid = ${psq(COMPANION)}; basePath = ${psq(site.profile)} })
     companionHiveUnloadable = $null }
 }
 function Get-FleetProfileDirectory([string]$sid) { if ($sid -cne ${psq(COMPANION)}) { throw 'WRONG_SID' }; ${psq(site.profile)} }
@@ -219,7 +219,7 @@ function Get-FleetFirewallRules { @() }
     runProbe: powershellProbe({ tempDir: tempDir(t, 'fleet-facts-probe-') }), now: () => NOW, fsImpl: site.fsImpl });
   assert.ok(Array.isArray(facts.inventory.wsl), `wsl 必须是数组，实得 ${JSON.stringify(facts.inventory.wsl)}`);
   assert.equal(facts.inventory.wsl.length, 1);
-  assert.deepEqual(facts.inventory.wsl[0], { name: 'clued-ci', kind: 'wsl2', ownerSid: COMPANION, basePath: site.profile });
+  assert.deepEqual(facts.inventory.wsl[0], { name: 'whimwren-ci', kind: 'wsl2', ownerSid: COMPANION, basePath: site.profile });
 });
 
 // 已装 package-lifecycle.ps1 只定义 Get-FleetNodeFacts（返回固定的哨兵值）：探针各节必须带出它的事实。

@@ -53,7 +53,7 @@
 //      kept, other bytes refused, never replaced: the release workflow's fleet-accept mode reads it from the Release, PLAN-accept-binding-
 //      20261125 section 3), then into --out. Files are written whole or not at all.
 // seal (never touches a node or takes a kit; PLAN-accept-auto-seal-20261125 2.2): the Owner's acceptance is one fleet.accept Grant the Owner
-//   approves on the Clued confirm page, never a sentence in a chat and never a Decision written by hand (--decision-record is gone: USAGE).
+//   approves on the Whimwren confirm page, never a sentence in a chat and never a Decision written by hand (--decision-record is gone: USAGE).
 //   First everything seal refuses on its own (the request and the acceptance it becomes, fleetRefs naming the drill's stand-in among it,
 //   --drill-receipt, the commit on main, checkRequestOnRelease, the request asset on the Release), so the Owner is never asked
 //   for what would be refused. Then the acceptance door (accept-door.mjs; PLAN-accept-binding-20261125: no token on this machine) is read
@@ -936,7 +936,7 @@ async function previousSeal({ ghCommand, repo, tags, version, stage, deps, timeo
   const answer = readAnswer(await (deps.readStatus ?? statusReader())(resource, { timeoutMs: timeoutMs?.() }), { resource, requestSha256 });
   check(answer.kind === 'accepted', 'PREPARE_SEALED_TEMPLATE_REFUSED');
   const published = await readFile(await downloadAsset(ghCommand, repo, tag, `${tag}.acceptance.json`, stage));
-  // a template sealed before the rename carries the clued name: the published file says which of the two it is
+  // a template sealed before the rename carries the pre-rename name: the published file says which of the two it is
   const candidates = acceptanceCandidatesOf(request, { decision: answer.grantId, receipt: answer.receiptId, acceptedAt: answer.acceptedAt }).map(acceptanceBytes);
   const acceptance = candidates.find(b => published.equals(b)) ?? candidates[0];
   check(published.equals(acceptance) && (versionOrderOf(request.version) < 25 || sha(acceptance) === answer.sealedAcceptanceSha256),
@@ -1827,7 +1827,7 @@ export async function seal(options) {
         next: answer.kind === 'expired' ? 'the request ran out: the same seal again opens a new one'
           : 'the Owner rejected this candidate, which is final (never asked again); nothing was written: to accept, publish a new version' };
     }
-    // a version the door sealed before the rename keeps its clued bytes (the sealed hash names them); a new seal writes whimwren
+    // the candidate whose bytes the door sealed (the sealed hash names them); a new seal writes whimwren
     const candidates = acceptanceCandidatesOf(r, { decision: answer.grantId, receipt: answer.receiptId, acceptedAt: answer.acceptedAt });
     const a = candidates.find(c => answer.sealedAcceptanceSha256 != null && sha(acceptanceBytes(c)) === answer.sealedAcceptanceSha256) ?? candidates[0];
     check(!namesDrillReserved(a), 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN', { grant: answer.grantId, receipt: answer.receiptId });

@@ -227,13 +227,13 @@ import fs from 'node:fs';
 import {{ UpgradeLane }} from '{src}/companion.mjs';
 import {{ UpgradeMailbox, UPGRADE_TOOL_PATH }} from '{src}/upgrade-mailbox.mjs';
 const [mailbox, roles, factsJson] = process.argv.slice(2);
-const cfg = {{ wslExe: 'C:\\\\Windows\\\\System32\\\\wsl.exe', distribution: 'CluedResident-Linux' }};
+const cfg = {{ wslExe: 'C:\\\\Windows\\\\System32\\\\wsl.exe', distribution: 'WhimwrenResident-Linux' }};
 const reads = [];
 const run = async a => {{
   const linux = a.slice(a.indexOf('LC_ALL=C') + 1);
   if (a[3] !== '--user' || a[4] !== 'root') return {{ code: 1, stdout: '' }};
   if (linux[0] === UPGRADE_TOOL_PATH && linux[1] === 'version-facts') return {{ code: 0, stdout: JSON.stringify({{ ...JSON.parse(factsJson), observedAt: new Date().toISOString() }}) + '\\n' }};
-  if (linux[0] === '/usr/bin/base64' && linux[1] === '-w' && linux[2] === '0' && linux[3] === '--' && linux[4].startsWith('/etc/clued-independent-ci/roles-v3/')) {{
+  if (linux[0] === '/usr/bin/base64' && linux[1] === '-w' && linux[2] === '0' && linux[3] === '--' && linux[4].startsWith('/etc/whimwren-independent-ci/roles-v3/')) {{
     reads.push(linux[4]);
     return {{ code: 0, stdout: fs.readFileSync(roles + '/' + linux[4].split('/').pop()).toString('base64') }};
   }}

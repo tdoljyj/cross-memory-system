@@ -1,7 +1,7 @@
 // K3 (task 87d330d0, 2026-11-24; FABLE-drill-companion-k3-20261124 sections 1, 2.1, 9 T7-T9): on the drill guest a task whose principal
 // is not a service account is held by a start constraint outside its XML: a plain Run (and its own time trigger) leaves it queued
 // (325 -> 110 -> 325, state 2), while RunEx with TASK_RUN_IGNORE_CONSTRAINTS (2) starts it in 0.4 s. So every start of the companion's
-// tasks ignores the constraints, and a SYSTEM task (\Clued\CluedCIResidentCompanionStart, one fixed PowerShell line calling the same
+// tasks ignores the constraints, and a SYSTEM task (\Whimwren\WhimwrenCIResidentCompanionStart, one fixed PowerShell line calling the same
 // RunEx(2): companion-headless.ps1 $CompanionStartTaskAction) starts it on boot and every 15 minutes. This file holds:
 //   T7  no PowerShell file of the resident starts a task with a plain Run, Start-ScheduledTask or schtasks /Run without /I, except the
 //       listed places (each says why); every RunEx of a product file is RunEx($null, 2, 0, $null)
@@ -141,11 +141,11 @@ function New-FakeTask([string]$name, [bool]$enabled) {
   $task | Add-Member ScriptMethod RunEx { param($params, $flags, $session, $user) if ($this.Enabled) { $this.State = 4 } }
   $task
 }
-$prefix = 'CluedCIResidentCompanion'
+$prefix = 'WhimwrenCIResidentCompanion'
 # B7-4b: template.ps1 names the node's services and tasks from its brand variables (NodeName of the Whimwren literal);
-# this host is the old (Clued) one, so the harness stands those variables in with the old names.
-$TaskFolder = '\Clued\'; $TaskCompanion = $prefix; $TaskCompanionStart = $prefix + 'Start'; $TaskCompanionFallback = $prefix + 'Fallback'
-$SvcResident = 'CluedCIResident'; $SvcBroker = 'CluedCISwapBroker'; $SvcUpgrader = 'CluedCIUpgrader'
+# this host is the old (Whimwren) one, so the harness stands those variables in with the old names.
+$TaskFolder = '\Whimwren\'; $TaskCompanion = $prefix; $TaskCompanionStart = $prefix + 'Start'; $TaskCompanionFallback = $prefix + 'Fallback'
+$SvcResident = 'WhimwrenCIResident'; $SvcBroker = 'WhimwrenCISwapBroker'; $SvcUpgrader = 'WhimwrenCIUpgrader'
 $script:main = New-FakeTask $prefix $true
 $script:k3 = New-FakeTask ($prefix + 'Start') $true
 $script:fallback = New-FakeTask ($prefix + 'Fallback') $false
@@ -215,17 +215,17 @@ function Stop-ScheduledTask { [void]$global:K3Log.Add('stop-scheduledtask') }
 
 test('T8: the reinstall launcher starts the companion task with RunEx($null, 2, 0, $null), never a plain Run or Start-ScheduledTask', opts, () => {
   const got = ps(path.join(RES, 'reinstall', 'launcher', 'template.ps1'), ['Start-CompanionTask'], `${FAKE_SCHEDULER}
-# B7-4b: the brand-named task folder and task name of an old (Clued) host, as template.ps1 derives them.
-$TaskFolder = '\\Clued\\'; $TaskCompanion = 'CluedCIResidentCompanion'
+# B7-4b: the brand-named task folder and task name of an old (Whimwren) host, as template.ps1 derives them.
+$TaskFolder = '\\Whimwren\\'; $TaskCompanion = 'WhimwrenCIResidentCompanion'
 Start-CompanionTask
 [ordered]@{ log = @($global:K3Log) } | ConvertTo-Json -Compress`);
-  assert.deepEqual(got.log, ['new-object:-ComObject Schedule.Service', 'connect', 'folder:\\Clued', 'task:CluedCIResidentCompanion',
+  assert.deepEqual(got.log, ['new-object:-ComObject Schedule.Service', 'connect', 'folder:\\Whimwren', 'task:WhimwrenCIResidentCompanion',
     'runex params=null flags=2 session=0 user=null']);
 });
 
 test('T9: the uninstall deletes the start task (when there is one) before it stops and deletes the companion task', () => {
   const text = fs.readFileSync(path.join(RES, 'windows', 'uninstall-resident.ps1'), 'utf8');
-  // B7-4: the tasks are enumerated in $TaskNames over both task folders (\Whimwren\ and the old \Clued\), the start task
+  // B7-4: the tasks are enumerated in $TaskNames over the task folder \Whimwren\, the start task
   // first; the loop guards the deletion on the task existing (an interactive-definition node has none), stops it and
   // removes it, and runs before the resident directory is renamed.
   const start = text.indexOf("'WhimwrenCIResidentCompanionStart'");
@@ -266,7 +266,7 @@ $edits = [ordered]@{
   'triggers-off' = { param($f) $f.triggers[0].enabled = $false }
   'start-when-available' = { param($f) $f.startWhenAvailable = $false }; 'multiple-instances' = { param($f) $f.multipleInstances = 0 }
   batteries = { param($f) $f.stopOnBatteries = $true }; 'time-limit' = { param($f) $f.executionTimeLimit = 'PT0S' }
-  'action-arguments' = { param($f) $f.actions[0].arguments = '/Run /I /TN "\\Clued\\CluedCIResidentCompanion"' }
+  'action-arguments' = { param($f) $f.actions[0].arguments = '/Run /I /TN "\\Whimwren\\WhimwrenCIResidentCompanion"' }
   'action-path' = { param($f) $f.actions[0].path = 'C:\\Windows\\System32\\schtasks.exe' }; 'action-two' = { param($f) $f.actions += $f.actions[0] }
   sddl = { param($f) $f.dacl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)' }; 'sddl-unprotected' = { param($f) $f.dacl = 'D:(A;;FA;;;SY)(A;;FA;;;BA)' }
   'sddl-spelled' = { param($f) $f.dacl = 'D:P(A;;0x1f01ff;;;SY)(A;;0x1f01ff;;;BA)' }
@@ -284,7 +284,7 @@ $cases | ConvertTo-Json -Depth 4 -Compress`);
   assert.deepEqual(got['sddl-spelled'], [], 'the same ACEs spelled as a mask (as the Task Scheduler may read them back) pass');
 });
 
-test('T9: the start task is read from \\Clued\\CluedCIResidentCompanionStart; not found is absent, access denied is unreadable', opts, () => {
+test('T9: the start task is read from \\Whimwren\\WhimwrenCIResidentCompanionStart; not found is absent, access denied is unreadable', opts, () => {
   const got = psLoad([ACTION, { script: VERIFY, names: ['NodeName', 'Get-NodeBrand', 'Read-CompanionStartTaskFacts', 'Get-CompanionStartTaskProblems'], vars: ['Root', 'Brand'] }], `
 function New-Trigger($type, $delay, $interval) { $t = [pscustomobject]@{ Type = $type; Delay = $delay; Enabled = $true; Repetition = [pscustomobject]@{ Interval = $interval; Duration = '' } }; $t }
 $def = [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = 'S-1-5-18'; LogonType = 5; RunLevel = 1 }
@@ -305,8 +305,8 @@ $r = [ordered]@{}
 foreach ($m in @('present', 'notFound', 'denied')) { $script:mode = $m; $f = Read-CompanionStartTaskFacts; $r[$m] = @(Get-CompanionStartTaskProblems $f) }
 $r.folder = $script:folderAsked; $r.task = $script:asked
 $r | ConvertTo-Json -Depth 4 -Compress`);
-  assert.equal(got.folder, '\\Clued');
-  assert.equal(got.task, 'CluedCIResidentCompanionStart');
+  assert.equal(got.folder, '\\Whimwren');
+  assert.equal(got.task, 'WhimwrenCIResidentCompanionStart');
   assert.deepEqual(got.present, []);
   assert.deepEqual(got.notFound, ['absent']);
   assert.deepEqual(got.denied, ['unreadable']);
@@ -354,7 +354,7 @@ $folder | Add-Member -MemberType ScriptMethod -Name GetTask -Value { param($n)
   New-FakeTask $n }
 $svc = [pscustomobject]@{}
 $svc | Add-Member -MemberType ScriptMethod -Name Connect -Value { }
-$svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if ($p -cne '\\Clued') { throw 'UNEXPECTED_FOLDER' }; $folder }
+$svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if ($p -cne '\\Whimwren') { throw 'UNEXPECTED_FOLDER' }; $folder }
 $svc | Add-Member -MemberType ScriptMethod -Name NewTask -Value { param($f) New-FakeDefinition }
 function New-Object { $svc }
 `;
@@ -368,7 +368,7 @@ $after = @(Get-CompanionStartTaskProblems (Read-CompanionStartTaskFacts))
 [ordered]@{ before = $before; after = $after; name = $script:registered.name; logonType = $script:registered.logonType; dacl = $script:tasks[$script:registered.name].dacl
   action = [ordered]@{ path = $script:registered.definition.Actions[0].Path; arguments = $script:registered.definition.Actions[0].Arguments } } | ConvertTo-Json -Depth 4 -Compress`);
   assert.deepEqual(got.before, ['absent']);
-  assert.equal(got.name, 'CluedCIResidentCompanionStart');
+  assert.equal(got.name, 'WhimwrenCIResidentCompanionStart');
   assert.equal(got.logonType, 5);
   assert.deepEqual(got.after, [], `verify reads what the switch registered (action ${JSON.stringify(got.action)}, DACL ${got.dacl}) with no problem`);
 });
@@ -384,10 +384,10 @@ $t = $seed.Triggers.Create(1); $t.StartBoundary = '2026-01-01T00:00:00'; $t.Repe
 $seed.Settings.MultipleInstances = 2; $seed.Settings.ExecutionTimeLimit = 'PT1M'; $seed.Settings.StartWhenAvailable = $true
 $seed.Settings.DisallowStartIfOnBatteries = $false; $seed.Settings.StopIfGoingOnBatteries = $false
 $a = $seed.Actions.Create(0); $a.Path = $CompanionStartTaskAction.path; $a.Arguments = $CompanionStartTaskAction.arguments
-$null = $folder.RegisterTaskDefinition('CluedCIResidentCompanionStart', $seed, 6, $null, $null, 5, 'D:P(A;;FA;;;SY)(A;;FA;;;BA)')
-$r = [ordered]@{ seeded = $script:tasks['CluedCIResidentCompanionStart'].dacl; before = @(Get-CompanionStartTaskProblems (Read-CompanionStartTaskFacts)) }
+$null = $folder.RegisterTaskDefinition('WhimwrenCIResidentCompanionStart', $seed, 6, $null, $null, 5, 'D:P(A;;FA;;;SY)(A;;FA;;;BA)')
+$r = [ordered]@{ seeded = $script:tasks['WhimwrenCIResidentCompanionStart'].dacl; before = @(Get-CompanionStartTaskProblems (Read-CompanionStartTaskFacts)) }
 $r.check = Test-CompanionStartTask 'password' $true
-$r.dacl = $script:tasks['CluedCIResidentCompanionStart'].dacl
+$r.dacl = $script:tasks['WhimwrenCIResidentCompanionStart'].dacl
 $r.after = @(Get-CompanionStartTaskProblems (Read-CompanionStartTaskFacts))
 $r | ConvertTo-Json -Depth 4 -Compress`);
   assert.equal(got.seeded, 'D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;SY)', 'the fake stores the old way as the guest did');
@@ -404,7 +404,7 @@ function Read-CompanionStartTaskFacts { [void]$script:log.Add('read'); if ($scri
 function Register-CompanionStartTask { [void]$script:log.Add('register'); if ($script:registerThrows) { throw 'COMPANION_START_TASK_REGISTER_FAILED' } }
 $absent = [ordered]@{ exists = $false; readable = $true }
 $denied = [ordered]@{ exists = $null; readable = $false }
-$wrong = ${GOOD}; $wrong.actions[0].arguments = '/Run /TN "\\Clued\\CluedCIResidentCompanion"'
+$wrong = ${GOOD}; $wrong.actions[0].arguments = '/Run /TN "\\Whimwren\\WhimwrenCIResidentCompanion"'
 function Case([string]$mode, [bool]$asSystem, $reads, [bool]$registerThrows = $false) {
   $script:log.Clear(); $script:reads = @($reads); $script:registerThrows = $registerThrows
   $r = Test-CompanionStartTask $mode $asSystem

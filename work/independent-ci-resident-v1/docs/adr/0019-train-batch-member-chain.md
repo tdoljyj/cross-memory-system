@@ -48,7 +48,7 @@ ADR 0018 第 3 节已经实现了组批、累积合并、二分和推 main，但
 - `ls-remote` 的模式按尾部匹配，名字恰好像 `refs/heads/refs/pull/<n>/head` 的分支也会列出来：这种行跳过，只认要的名字（审查第 7 条；否则任何能建分支的人都能让链批次被拒）。PR head 读失败按网络步骤在脚本内重试；它不在 companion 的 `BUNDLE_NETWORK_STEPS` 里，持续失败算作普通的 `BUNDLE_UNAVAILABLE`（与 `fetch-test` 相同）。
 - PowerShell 读顶层字段名不区分大小写（`"Members"` 它也认），Python 区分；更严的一侧把关，不构成绕过（审查第 8 条）。
 - **“每个 H 都是队列里经过准入的 head”在各层的含义。** 两个工具按设计只读 git（companion 只有 Owner 的只读 git 凭据，root 不联网），看不到认领、合并队列和 Native。所以准入本身由有这些信息的两段负责，工具负责“链上的每个 H 正是那份准入名单里的、此刻的那个 head”：
-  1. 第 10 段组批时只挑当前 head 上有 App 5368905 最新一次 `kooyumi-work-admission` 成功（第 1 段准入、Native 绑定认领）的 PR（ADR 0018 第 3 节），名单进 `openFrontBatch.members`；
+  1. 第 10 段组批时只挑当前 head 上有 App 5368905 最新一次 `whimwren-work-admission` 成功（第 1 段准入、Native 绑定认领）的 PR（ADR 0018 第 3 节），名单进 `openFrontBatch.members`；
   2. 两个工具核对链上的第二父恰好是这份名单、按这个顺序，每个 H 是活着的分支尖端、是 GitHub 上该 PR 号此刻的 head（换了 head、关了分支、名单写错 PR 号，都拒）；
   3. 第 8 段推 main 前对每个成员实时过 Native 完整准入、要求 `mergeQueue.entered`、head 仍是记录的 H（ADR 0018 第 2 节 L2 第 2 条，不变）。
   常驻层没有再按自己的账本核一遍“成员准入过”：成员可能是另一个节点的第 1 段准入的（换班），本节点账本里没有，那样会把正常批次挡死；它只核形状与主体一致。
@@ -57,7 +57,7 @@ ADR 0018 第 3 节已经实现了组批、累积合并、二分和推 main，但
 
 - **谁判断。** 常驻层的 `engine-windows.mjs#batchChainSupported()`，因为它既是写描述符的一方，又能读到已装 Source 和两侧的版本事实：
   1. 已装 Source v2（`<root>\source\<ciSourceManifestSha256>\…\resident-v2\`，批次开始前 `sourceIntegrity` 按清单逐字节核过）里，`build-bundle.ps1`、`prepare-workspaces.py`、`invoke-stage.mjs` 各含一个固定字面量（`BATCH_CHAIN_SOURCE_MARKERS`：`$ChainContract='…/4'`、`DESCRIPTOR_CHAIN_CONTRACT = '…/4'`、`export const TRAIN_LANDING_CHAIN_ARG = 'chain';`）。与 §56.2 的 `queueWatchSupported` 同一做法：明确的答案（都读到，或文件不存在）在引擎生命期内保留；别的读失败（杀毒、备份占用）当“否”，5 分钟后再读。
-  2. 两侧是同一版本：版本视图（`status.mjs#versionsView` → `upgrade-mailbox.mjs#consistent`，即 Linux 版本事实的本机升级序号、Source 清单、Linux 清单与 `current.json` 相同、`pinsOk`、事实不超过 15 分钟）`consistent === true`，并且 Linux 一侧的 Source 清单就是本节点 policy 的那个。Linux root 跑的 `prepare-workspaces.py` 来自 `/opt/clued-independent-ci/source-v2`，它运行时还会核对 `HEAD == sourceCommit`；同一版本的 Linux 归档工具 `clued-ci-resident-linux` 认得 `/4`。这一半每次都现读。
+  2. 两侧是同一版本：版本视图（`status.mjs#versionsView` → `upgrade-mailbox.mjs#consistent`，即 Linux 版本事实的本机升级序号、Source 清单、Linux 清单与 `current.json` 相同、`pinsOk`、事实不超过 15 分钟）`consistent === true`，并且 Linux 一侧的 Source 清单就是本节点 policy 的那个。Linux root 跑的 `prepare-workspaces.py` 来自 `/opt/whimwren-independent-ci/source-v2`，它运行时还会核对 `HEAD == sourceCommit`；同一版本的 Linux 归档工具 `whimwren-ci-resident-linux` 认得 `/4`。这一半每次都现读。
   没有版本端口、视图读不到或为 null/false、Source 不同：否。
   前提（审查第 10 条）：它读的是 `paths.sourceRoot` 下的 `build-bundle.ps1`，companion 配置的 `bundleScript` 按 §33 指向同一个 `source\<ciSourceManifestSha256>\`；万一 companion 留在旧 Source，旧脚本对 `/4` 是 `DESCRIPTOR_REFUSED`，只会拒不会放。
 - **怎么传。** 只在第 10 段、`push`、`batchMax > 1` 时，常驻层把 `--train-landing push:<n>` 改成 `push:<n>:chain`（`stageArgs`）。Source 的调用器 `invoke-stage.mjs#parseLandingArg` 认得 `:chain`，写进阶段文件 `train-landing.json` 一个只在为真时才出现的键 `batchChain: true`（不为真时字节与 ADR 0018 完全相同）。第 8 段永远拿不到 `:chain`（它不组批）。旧的调用器不认 `:chain`，但常驻层只在读到新调用器的字面量后才发，所以不会出现新常驻层配旧 Source 时第 10 段整段被拒。
@@ -73,13 +73,13 @@ ADR 0018 第 3 节已经实现了组批、累积合并、二分和推 main，但
 
 - `/3` 的全部核对原样：`[T, H]` 父提交、单一测试 ref、main == base、ref 表、审阅提交、新鲜度、回执绑定。新增的只有拒绝（`/3` 不许带链字段）。
 - `/4` 比 `/3` 多核：每一步父提交、成员名单、S 的树、成员尖端、PR head、回执里的链。`/4` 仍有 `/3` 的每一项（S 由测试 ref 按 SHA 取来、main == T、ref 表等于 ls-remote……）。
-- 链式的 S 要通过任一侧，必须同时满足“描述符是 /4、名单与链完全一致”；名单只来自第 10 段（Source，clued-control 进程），常驻层只搬运、核形状；第 8 段推 main 前仍逐个实时准入（L2 不变），推的仍只是这个 S（L1 不变）。
+- 链式的 S 要通过任一侧，必须同时满足“描述符是 /4、名单与链完全一致”；名单只来自第 10 段（Source，whimwren-control 进程），常驻层只搬运、核形状；第 8 段推 main 前仍逐个实时准入（L2 不变），推的仍只是这个 S（L1 不变）。
 - 判断依据失败一律回到一批一个，从不放大批次。
 
 ### 6. 改了什么（代码）
 
 - **Source v2**：`resident-v2/build-bundle.ps1`（`Chain-Of`、`Chain-Ok`、`Split-Pull-Heads`，Build-Store 的链核对，回执两字段）、`resident-v2/prepare-workspaces.py`（`chain_members_ok`、`chain_ok`、`member_tips_ok`、`check_chain`，回执绑定）、`resident-v2/invoke-stage.mjs`（`:chain`）、`independent-control-checks-v2/train-landing.mjs`（去掉常量，阶段文件的 `batchChain`，`effectiveBatchMax` 只看阶段文件）、`train-maintenance.mjs`（`openFrontBatch.members`，去掉注入参数）、`train-facts.mjs`（`members` 的形状）。C# 边界不动（作业 id 不变）。
-- **常驻层**：`engine-windows.mjs`（`DESCRIPTOR_CHAIN_CONTRACT`、`batchChainSupported`、`stageArgs`、`derive` 写 `/4`）、`train.mjs`（`openFrontBatchOf` 带成员、`chainOfFront`）、`executor.mjs`（回执带成员、`drive` 传链、车头次数只数单独的批、成员走了按被取代释放并拿掉 S）、`companion.mjs`（`TRAIN_BATCH_MEMBER_MOVED`）、`linux/bin/clued-ci-resident-linux`（归档认 `/4`，id 公式不变）。
+- **常驻层**：`engine-windows.mjs`（`DESCRIPTOR_CHAIN_CONTRACT`、`batchChainSupported`、`stageArgs`、`derive` 写 `/4`）、`train.mjs`（`openFrontBatchOf` 带成员、`chainOfFront`）、`executor.mjs`（回执带成员、`drive` 传链、车头次数只数单独的批、成员走了按被取代释放并拿掉 S）、`companion.mjs`（`TRAIN_BATCH_MEMBER_MOVED`）、`linux/bin/whimwren-ci-resident-linux`（归档认 `/4`，id 公式不变）。
 - **Source v2 组批**：`train-landing.mjs#readBatchChain` 可带 `steps`，`train-maintenance.mjs#composeBatch` 传入每次合并返回的提交（审查第 3 条）。
 - `upgrader/src/` 与三个冻结 Linux 文件（`linux/upgrade-v1/…`）一字未动；升级代理的传递导入（canonical、store、inbox、intake-pause、upgrade-mailbox、instance-lock）也没动。
 
@@ -95,7 +95,7 @@ ADR 0018 第 3 节已经实现了组批、累积合并、二分和推 main，但
 
 ### 8. 上线要求
 
-1. **新版本原地升级**（不需要整套重装：`upgrader/src` 与冻结 Linux 文件未变）。这个版本同时带：新的 Source 清单（`ciSourceManifestSha256`：两个工具、调用器、第 10 段）、新的常驻清单（`residentManifestSha256`）、新的 Linux 清单（`clued-ci-resident-linux` 与 `/opt/.../source-v2`）。policy 里的两个清单哈希随这个版本重签，`FLEET_TRAIN` 随版本下发，取代一次 UAC 写策略；按通用升级流程先待命、后当班，核实两侧同版本。
+1. **新版本原地升级**（不需要整套重装：`upgrader/src` 与冻结 Linux 文件未变）。这个版本同时带：新的 Source 清单（`ciSourceManifestSha256`：两个工具、调用器、第 10 段）、新的常驻清单（`residentManifestSha256`）、新的 Linux 清单（`whimwren-ci-resident-linux` 与 `/opt/.../source-v2`）。policy 里的两个清单哈希随这个版本重签，`FLEET_TRAIN` 随版本下发，取代一次 UAC 写策略；按通用升级流程先待命、后当班，核实两侧同版本。
 2. **重签的角色**：Linux 三个角色 gitleaks、trivy、contract-placement 随新 Source 清单在切代时由 Linux 侧重新派生、重签 policy 与 qualification（每一代都做；§63 装上后打包不再需要 UAC 导出角色副本，没装时仍按 §57.7 导出一次）。Windows 一侧没有新的签名角色；App 权限、规则集不变（ADR 0018 第 8 节的前提照旧）。
 3. **策略**：先按 ADR 0018 §8 配齐前提并通过版本启用 `FLEET_TRAIN.landing: push`；待单 PR 落地稳定、`status` 里版本一致之后，再以单独 PR 将 `FLEET_TRAIN.batchMax` 改成 3，随下一个版本下发，不直接写节点 policy。顺序反了也安全：常驻层读不到 `/4` 字面量或版本不一致时只发 `push:3`，第 10 段一批一个。
 4. 第一批多 PR 批次跑完后核对：常驻层 outbox 里该批的 `descriptor.json` 是 `/4`，bundle 回执有 `chainMembers`，Linux ws-prep 回执 `RESIDENT_WORKSPACES_PREPARED`，main 一次前进到 S。

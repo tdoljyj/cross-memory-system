@@ -1,6 +1,6 @@
 {
   "contract": "whimwren.independent-ci.retention-cases/1",
-  "comment": "DESIGN §35; node governance v1 (archive_success 14 days, archive_failure 30 days). now defaults to 0 (no age deletes). One rule, two implementations: src/retention.mjs#planRetention and clued-ci-resident-linux#plan_retention are both held to these cases (test/retention.test.mjs, test/test_linux_tool.py). Entries default to isDir true, links 0, complete true. rule: classBudgetBytes 100, minKeepPerClass 2, maxDeletesPerPass 16 unless a case says otherwise.",
+  "comment": "DESIGN §35; node governance v1 (archive_success 14 days, archive_failure 30 days). now defaults to 0 (no age deletes). One rule, two implementations: src/retention.mjs#planRetention and whimwren-ci-resident-linux#plan_retention are both held to these cases (test/retention.test.mjs, test/test_linux_tool.py). Entries default to isDir true, links 0, complete true. rule: classBudgetBytes 100, minKeepPerClass 2, maxDeletesPerPass 16 unless a case says otherwise.",
   "rule": { "classBudgetBytes": 100, "minKeepPerClass": 2, "maxDeletesPerPass": 16, "maxAgeDays": { "success": 14, "failure": 30 } },
   "cases": [
     {

@@ -135,7 +135,7 @@ test('gitleaks v4 prepare: either accepted config version passes its pin checks;
       roles: { gitleaks: { containerCommand: { image: gitleaksV4.IMAGE, scanner: 'gitleaks', executable: '/usr/bin/gitleaks', cwd: '/input', args: [...gitleaksV4.SCAN_ARGS] },
         sourceFiles: [...sourceFiles, { path: GITLEAKS, sha256: sha256(workflow) }] } } }));
     const job = makeJobV2({ repo: REPO, pr: 884, headSha: head, baseSha: base, testSha: head, role: 'gitleaks', sourceManifestSha256: sha256(bytes), createdAt: FIXED_ISO, attempt: 1 });
-    const snapshot = { contract: 'clued.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: FIXED_ISO, refs: [{ name: 'refs/heads/main', objectSha: base }] };
+    const snapshot = { contract: 'whimwren.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: FIXED_ISO, refs: [{ name: 'refs/heads/main', objectSha: base }] };
     try {
       await gitleaksV4.prepareRequiredHistory({ job, sourceManifestBytes: bytes, expectedSourceManifestSha256: sha256(bytes), trustedSourceDirectory: source,
         gitDirectory: store, remoteSnapshot: snapshot, outputDirectory: path.join(run, 'history'), gitExecutable: GIT, expectedGitSha256: gitSha, now: FIXED_NOW });

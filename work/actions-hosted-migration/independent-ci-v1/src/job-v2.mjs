@@ -1,5 +1,5 @@
 // Source v2 job contract (claim decoupling A-strict, DESIGN S6). Pure data: no I/O, no network,
-// no credential. v1 (`clued.independent-ci.job/1`, src/queue.mjs) stays untouched for the existing
+// no credential. v1 (`whimwren.independent-ci.job/1`, src/queue.mjs) stays untouched for the existing
 // installation; the two contracts never mix, every v2 consumer refuses a v1 job and vice versa.
 //
 // Identity = content + attempt. The work claim is NOT part of a job any more: it is resolved live

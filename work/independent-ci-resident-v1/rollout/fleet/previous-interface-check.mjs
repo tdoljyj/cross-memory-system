@@ -237,7 +237,7 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
   // The isolated cluster and the previous contract receive no publisher credentials or database configuration. The
   // The npm store name (WHIMWREN_CI_NPM_CACHE, old CLUED_CI_NPM_CACHE) and the local-verify names are only where the dependency store and local-verify's cache are (paths), so
   // the replay reads what the node already holds. Whimwren 改名 B7: the local-verify names are WHIMWREN_LOCAL_VERIFY_HOME and
-  // WHIMWREN_DEV_ROOT now (the old CLUED_ ones still count); the previous tree is code from before the rename that reads only
+  // WHIMWREN_DEV_ROOT now (the pre-rename ones still count); the previous tree is code from before the rename that reads only
   // the old names, so a new name the node sets is passed on under the old one too, unless the node sets that itself.
   const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL|WHIMWREN_CI_NPM_CACHE|CLUED_CI_NPM_CACHE|WHIMWREN_LOCAL_VERIFY_HOME|WHIMWREN_DEV_ROOT|CLUED_LOCAL_VERIFY_HOME|CLUED_DEV_ROOT|WHIMWREN_LOCAL_SUITE_FULL_OUTPUT|CLUED_LOCAL_SUITE_FULL_OUTPUT)$/i;
   // The replay reads the selector's full output (ℹ summaries, failing block), so it declares it explicitly: the entry's

@@ -58,9 +58,7 @@ export const POLICY_CONTRACT_V9 = 'whimwren.independent-ci.resident-policy/9';
 // /10 (generation 13, DESIGN §57.1, Owner Decision 2907d858): /9 and roleProbe.interruptedMax, the role probes (a queue watch is one)
 // interrupted in a row (a restart or a power cut in the middle of one) after which the executor HALTs; fewer are recovered by itself.
 export const POLICY_CONTRACT_V10 = 'whimwren.independent-ci.resident-policy/10';
-// B7 rename: a /10 policy written before the rename (published packages, installed nodes) carries the clued name; both are read.
-export const POLICY_CONTRACT_V10_LEGACY = 'clued.independent-ci.resident-policy/10';
-const V10_CONTRACTS = Object.freeze([POLICY_CONTRACT_V10, POLICY_CONTRACT_V10_LEGACY]);
+const V10_CONTRACTS = Object.freeze([POLICY_CONTRACT_V10]);
 export const POLICY_CONTRACT = POLICY_CONTRACT_V7;
 export const POLICY_CONTRACTS = Object.freeze([POLICY_CONTRACT_V7, POLICY_CONTRACT_V8, POLICY_CONTRACT_V9, ...V10_CONTRACTS]);
 // The contracts that carry breaker.network (/9 and later).
@@ -146,7 +144,7 @@ export function validatePolicy(p) {
   check(p.linux.distribution === node.wslDistribution, 'POLICY_DISTRIBUTION_FIXED');
   // B7-4b: the installed unit names follow the node's brand; the policy takes either spelling of the prefix, with each
   // field still pinned to its own kind.
-  const unitNameIs = (v, kind) => new RegExp(`^(?:whimwren|clued)-ci-${kind}@\\.service$`).test(v ?? '');
+  const unitNameIs = (v, kind) => new RegExp(`^whimwren-ci-${kind}@\\.service$`).test(v ?? '');
   check(unitNameIs(p.linux.workerUnit, 'worker') && unitNameIs(p.linux.wsprepUnit, 'wsprep')
     && unitNameIs(p.linux.archiveUnit, 'archive'), 'POLICY_UNIT_NAMES_FIXED');
   // No general automatic retry: only the one bounded attempt 2 of attempts.mjs exists.

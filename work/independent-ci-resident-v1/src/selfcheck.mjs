@@ -1,6 +1,6 @@
 // The node proves for itself that its Linux execution side is used once and thrown away (DESIGN §70.7, Task 4a).
 //
-// The root tool's `selfcheck` (linux/bin/clued-ci-resident-linux) runs, between batches only, the rehearsal probe of §70.7 (the worker unit's
+// The root tool's `selfcheck` (linux/bin/whimwren-ci-resident-linux) runs, between batches only, the rehearsal probe of §70.7 (the worker unit's
 // own view settings handed to systemd-run, view-check inside) and counts the labelled containers (must be 0). The companion carries its
 // one JSON answer into upgrade\mailbox\responses\selfcheck.json (replaced whole), the same lane that keeps the version facts, so the same
 // generic package brings the check to every node after an install or an upgrade and nobody runs it by hand. The resident reads the file

@@ -5,7 +5,7 @@
   "owner_rule": {"decision_id": "07696647-1557-4b0d-9eed-c1f698f4b011", "version": 1, "receipt_id": "7313df9c-b97f-4d90-beb6-f43d32cf469c"},
   "consumers": ["split_mapping", "dataset_split", "dataset_foundation", "adopted_definition"],
   "envelope_schema": "whimwren.model-m2-scoped-consumer-envelope/1",
-  "source_lock_sha256": "8780055e39f00ba8308d4ecdc00f5523186d0803e466baf371105cb1c863f472",
+  "source_lock_sha256": "14ae2316f870112a03d55a9fba1f03a1669dcb2c0f4337a88b70afe7bb962be6",
   "preparation_contract_sha256": "00652644c94974c908f5e5cde1ae9cdc7c87308e8aad89a8bb79e76f3553c85d",
   "preparer_sha256": "c8b8b4d877542e11f2b2eff40cbf81973af62ee47552e98de3ec7b36ef897ad0",
   "fixture_root": "tests/fixtures/model-stage-admission/pr441-e76a7",

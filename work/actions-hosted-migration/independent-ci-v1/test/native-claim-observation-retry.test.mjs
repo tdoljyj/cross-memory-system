@@ -1,4 +1,4 @@
-// The protected observation's bounded retry (KooYomi Task a3ad42a9; runtime/one-shot-v2.mjs#protectedAuthority).
+// The protected observation's bounded retry (Whimwren Task a3ad42a9; runtime/one-shot-v2.mjs#protectedAuthority).
 // #916 stage 5 (2026-10-23 09:48:16Z) and #895 stage 3 (2026-10-21 17:26Z) each lost a head to one Native verify
 // request that did not answer: native_claim_observation_unconfirmed, PUBLICATION_BLOCKED, burned. A timeout, a network
 // failure or a 5xx/429 answer is now sent again after 1, 2 and 4 s within 30 s; a refusal never is; nothing is
@@ -492,7 +492,7 @@ test('recovery: a genuine 30000ms exhaustion continues only the current publishe
   assert.equal(await r.journal.read(r.key).then(x => x.state), 'settled');
 });
 
-// CI run 44895513321 (clued-company-win-01) had the test above red (0 !== 30000) while it was green here: the fixture signed the
+// CI run 44895513321 (whimwren-company-win-01) had the test above red (0 !== 30000) while it was green here: the fixture signed the
 // result with the real clock and the publisher judged it with the fake one, so a host whose setup took over a second refused the
 // proof before any observation (task ce2e5c1a step 2). Under a wall clock that runs 2 s per read the verdict is the same.
 test('recovery: a genuine 30000ms exhaustion settles the same when the wall clock runs fast (a slow host)', async t => {
@@ -566,7 +566,7 @@ test('recovery: refuses a new K or Check without the explicit 2000ms post-write 
   assert.equal(await r.journal.read(r.key), null);
 });
 
-// CI run 44925431128 (clued-company-win-01) had the test above red (prReads 0 !== 2, 2242ms) while it was green here: same root
+// CI run 44925431128 (whimwren-company-win-01) had the test above red (prReads 0 !== 2, 2242ms) while it was green here: same root
 // as the 30000ms case, the result signed by the real clock and judged by the fake one, so the proof was refused before the
 // boundary read (task ce2e5c1a step 2). Under a wall clock that runs 2 s per read the window verdict is the same.
 test('recovery: the 2000ms post-write reserve refusal is the same when the wall clock runs fast (a slow host)', async t => {

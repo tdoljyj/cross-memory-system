@@ -674,7 +674,7 @@ class RoleProbeExactTokenTests(unittest.TestCase):
                          (reviewed.ROLE_PROBE_BLOB['blob'], reviewed.ROLE_PROBE_BLOB['sha256'], reviewed.ROLE_PROBE_BLOB['bytes']))
         spec = reviewed.ROLE_PROBE_FINDINGS[self.FINGERPRINT]
         self.assertEqual((finding['span_bytes_lf'], finding['span_sha256_lf']), (spec['span_bytes'], spec['span_sha256']))
-        self.assertIsNone(re.search(r'clued_bnd_fixture[0-9]', text))
+        self.assertIsNone(re.search(r'(?:whimwren|clued)_bnd_fixture[0-9]', text))
         self.assertNotIn('"Secret"', text)
         self.assertNotIn('"Match"', text)
 
@@ -1034,7 +1034,8 @@ class PublicRecoveryBatchKeyTests(unittest.TestCase):
 
     def test_genuine_credential_variants_do_not_gain_the_public_kind(self):
         original = re.search(r"\$BatchKey = '([^']+)'", self.blob).group(1)
-        for replacement in ['clued_bnd_' + 'A' * 40, 'sk_live_' + 'A' * 32, 'A' * 64]:
+        # Binding 令牌新发 whimwren_bnd_，旧前缀 clued_bnd_ 停用前仍有效：两种都不能被当成公开批次键。
+        for replacement in ['whimwren_bnd_' + 'A' * 40, 'clued_bnd_' + 'A' * 40, 'sk_live_' + 'A' * 32, 'A' * 64]:
             with self.subTest(), self.assertRaises(ValueError):
                 reviewed.verify_public_batch_key(ROOT, reviewed.PUBLIC_BATCH_FINGERPRINT,
                                                  self.blob.replace(original, replacement))

@@ -1,6 +1,6 @@
 // The ACCEPT step of an in-place upgrade, run beforehand, read-only and NON-elevated (DESIGN §42.3.2, Task 018da927).
 //
-//   node rollout/precheck.mjs --root C:\ProgramData\CluedIndependentCI\resident --package <dir> --package-sha <hex> --acceptance <uuid>
+//   node rollout/precheck.mjs --root C:\ProgramData\WhimwrenIndependentCI\resident --package <dir> --package-sha <hex> --acceptance <uuid>
 //        [--installed-package <dir>]
 //
 // It decides with the code the node will decide with. Every package carries the upgrader copy it was built with (package
@@ -15,7 +15,7 @@
 //      Owner-readable installed policy instead.
 // A slot the Owner's session cannot read (admin-only, e.g. helpers\controller-formal-generic-v2.exe) is listed and given a stand-in
 // hash so that the rest is still checked: PRECHECK_PASS_EXCEPT_UNREADABLE_SLOTS. The upgrader runs as LocalSystem and reads it.
-// The Linux half: the frozen upgrade tool, the signer and their manifest (clued-ci-upgrade-linux UPGRADE_FILES) must be the installed
+// The Linux half: the frozen upgrade tool, the signer and their manifest (whimwren-ci-upgrade-linux UPGRADE_FILES) must be the installed
 // package's bytes, and the tool the one the node's version facts name; else the Linux stage refuses with the same code after the Grant.
 // The node values the upgrader reads from its admin-only upgrader.json are taken from the installed policy, which is written from the
 // same node profile (residual: if the two ever diverged, the node could answer differently; plan.mjs policy-node).
@@ -41,8 +41,8 @@ const STAND_IN = 'f'.repeat(64);
 const ZERO_UUID = '00000000-0000-4000-8000-000000000000';
 const sha = b => createHash('sha256').update(b).digest('hex');
 const execFileP = promisify(execFile);
-const LINUX_TOOL = 'linux/upgrade-v2/bin/clued-ci-upgrade-linux';
-const LINUX_FROZEN = Object.freeze([LINUX_TOOL, 'linux/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'linux/upgrade-v2/manifest.json']);
+const LINUX_TOOL = 'linux/upgrade-v2/bin/whimwren-ci-upgrade-linux';
+const LINUX_FROZEN = Object.freeze([LINUX_TOOL, 'linux/upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs', 'linux/upgrade-v2/manifest.json']);
 const OP_MOVING = ['WAITING_GRANT', 'WAITING_DRAIN', 'DEFERRED', 'RUNNING', 'ROLLING_BACK'];
 
 // M5-b relay parents (6c536c8c): on a node whose companion runs as its own account (install\companion-account.json), the two fixed
@@ -92,8 +92,8 @@ const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.e
 export const WINDOWS_POWERSHELL_MODULES = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules';
 export async function readSddl(dir) {
   const { stdout, stderr } = await execFileP(POWERSHELL, powershellArgs('-Command',
-    "$ErrorActionPreference='Stop'; (Get-Acl -LiteralPath $env:CLUED_RELAY_PARENT).Sddl"),
-  { windowsHide: true, timeout: 60_000, env: { ...process.env, PSModulePath: WINDOWS_POWERSHELL_MODULES, CLUED_RELAY_PARENT: dir } });
+    "$ErrorActionPreference='Stop'; (Get-Acl -LiteralPath $env:WHIMWREN_RELAY_PARENT).Sddl"),
+  { windowsHide: true, timeout: 60_000, env: { ...process.env, PSModulePath: WINDOWS_POWERSHELL_MODULES, WHIMWREN_RELAY_PARENT: dir } });
   const sddl = stdout.trim();
   if (stderr.trim() !== '' || !sddl.startsWith('O:')) throw new Error('RELAY_PARENT_SDDL_UNREADABLE');
   return sddl;

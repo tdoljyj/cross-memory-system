@@ -11,7 +11,7 @@ spec = importlib.util.spec_from_file_location('rconfig', os.path.join(RE, 'tools
 rconfig = importlib.util.module_from_spec(spec); spec.loader.exec_module(rconfig)
 sha = lambda b: hashlib.sha256(b).hexdigest()
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
-NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
+NODE = '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node'
 FACTS = ('prCannotReadSignerKey', 'noControllerMounts', 'noCredentials', 'networkDisabled', 'cleanupQualified')
 
 DRIVER = r"""
@@ -56,10 +56,10 @@ class SignFirst(unittest.TestCase):
         return json.loads(r.stdout)
 
     def policy(self, role, key_id, runtime, manifest, ref):
-        return {'schema': 'independent-ci.linux-policy.v3', 'role': role, 'formalEnabled': True, 'signingKeyFile': '/etc/clued-independent-ci/verify-result-key.pem',
-                'publicKeyFile': '/etc/clued-independent-ci/verify-result-public.pem', 'nodeExecutable': NODE, 'runtimeIdentity': runtime,
+        return {'schema': 'independent-ci.linux-policy.v3', 'role': role, 'formalEnabled': True, 'signingKeyFile': '/etc/whimwren-independent-ci/verify-result-key.pem',
+                'publicKeyFile': '/etc/whimwren-independent-ci/verify-result-public.pem', 'nodeExecutable': NODE, 'runtimeIdentity': runtime,
                 'sourceManifestSha256': manifest, 'image': 'img@sha256:' + '1' * 64, 'entrySha256': '2' * 64, 'qualificationSha256': '3' * 64,
-                'executionMode': 'scanner', 'entryFile': '/opt/clued-independent-ci/source-v2/entry.mjs', 'workerSha256': '4' * 64, 'proofSha256': '5' * 64, 'jobSha256': '6' * 64, 'keyId': key_id,
+                'executionMode': 'scanner', 'entryFile': '/opt/whimwren-independent-ci/source-v2/entry.mjs', 'workerSha256': '4' * 64, 'proofSha256': '5' * 64, 'jobSha256': '6' * 64, 'keyId': key_id,
                 'hostAcceptanceRef': ref, 'sourceAcceptanceRef': ref}
 
     def payload(self, pol, pub_sha, qualified_at):
@@ -103,7 +103,7 @@ class SignFirst(unittest.TestCase):
 
     def test_a_policy_only_value_changed_from_the_template_is_refused(self):
         def entry(role, pol, pay):
-            pol['entryFile'] = '/opt/clued-independent-ci/source-v2/other.mjs'
+            pol['entryFile'] = '/opt/whimwren-independent-ci/source-v2/other.mjs'
         self.assertEqual(self.node('first', self.build(entry))['code'], 'POLICY_DIFFERS_FROM_THE_TEMPLATE_OUTSIDE_NODE_AND_RECORD_VALUES')
 
     def test_another_signer_than_the_configured_one_is_refused(self):
@@ -155,7 +155,7 @@ class FirstInstallConfigFromFacts(unittest.TestCase):
         self.m = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.m)
         cfg = json.load(open(os.path.join(RE, 'config', 'new-node.example.json'), encoding='utf-8'))
         cfg['nodeRecord'] = {}
-        cfg['signer'] = {'keyId': 'new-node-first-run-20261030', 'runtimeId': 'NEW-NODE-cluedresident-independent-ci-v1'}
+        cfg['signer'] = {'keyId': 'new-node-first-run-20261030', 'runtimeId': 'NEW-NODE-whimwrenresident-independent-ci-v1'}
         self.cfg = cfg
 
     def tearDown(self):
@@ -183,7 +183,7 @@ class FirstInstallConfigFromFacts(unittest.TestCase):
         self.assertEqual(cfg['linux']['host'], {'toolchainNodeSha256': 'b' * 64, 'resultPublicKeySha256': sha(self.PEM.encode())})
 
     def test_refusals(self):
-        for facts, code in ((self.facts(linuxCiPresent=['/opt/clued-independent-ci/source-v2']), 'NODE_HAS_AN_INSTALLED_LINUX_CI'),
+        for facts, code in ((self.facts(linuxCiPresent=['/opt/whimwren-independent-ci/source-v2']), 'NODE_HAS_AN_INSTALLED_LINUX_CI'),
                             (self.facts(dockerActive=False), 'HOST_NOT_READY'),
                             (self.facts(toolchainNode={'present': False}), 'TOOLCHAIN_NODE_MISSING_OR_UNPROTECTED'),
                             (self.facts(resultKey={'present': True, 'protected': False}), 'RESULT_KEY_MISSING_OR_UNPROTECTED'),

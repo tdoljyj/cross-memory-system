@@ -1,8 +1,8 @@
-// Mailbox between the CluedCIResident service (writes requests, reads responses) and the companion
+// Mailbox between the WhimwrenCIResident service (writes requests, reads responses) and the companion
 // in the Owner's non-elevated logon session (reads requests, writes responses). Both directions are
 // create-only files with exact shapes. Neither side treats the other's records as authority:
 // the companion only transports and starts fixed, installed units; every Linux unit re-checks its own
-// preconditions as root, and every Windows stage re-checks its own facts as clued-control.
+// preconditions as root, and every Windows stage re-checks its own facts as whimwren-control.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -134,7 +134,7 @@ export function validateRequest(v) {
 const PROOF_KEYS = ['linuxUnitsInactive', 'containersZero'];
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const codeOrNull = c => c === null || (typeof c === 'string' && CODE.test(c));
-// The exact shape of an archive-prune answer's facts (clued-ci-resident-linux archive-prune), at most 16 deletions per pass.
+// The exact shape of an archive-prune answer's facts (whimwren-ci-resident-linux archive-prune), at most 16 deletions per pass.
 export function validatePrune(p) {
   const code = 'MAILBOX_RESPONSE_PRUNE_REFUSED';
   exactKeys(p, ['rule', 'refused', 'classes', 'protected', 'deferred', 'deleted', 'deletedBytes', 'stopped', ...(p.warnings === undefined ? [] : ['warnings'])], code);

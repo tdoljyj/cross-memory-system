@@ -6,22 +6,22 @@
 # exact refs, only 100644/100755 blobs, hooks off) and creates root:root 0700 workspaces.
 # PR content is never executed by this unit.
 [Unit]
-Description=Clued independent CI workspace preparation %i
+Description=Whimwren independent CI workspace preparation %i
 
 [Service]
 Type=oneshot
 User=root
 Group=root
 UMask=0077
-ExecStartPre=/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux guard --unit wsprep --instance %i
-ExecStart=/usr/bin/env -i PATH=/usr/bin:/bin HOME=/root LANG=C LC_ALL=C /usr/bin/python3.12 -I /opt/clued-independent-ci/source-v2/work/actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-workspaces.py --batch %i
+ExecStartPre=/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux guard --unit wsprep --instance %i
+ExecStart=/usr/bin/env -i PATH=/usr/bin:/bin HOME=/root LANG=C LC_ALL=C /usr/bin/python3.12 -I /opt/whimwren-independent-ci/source-v2/work/actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-workspaces.py --batch %i
 TimeoutStartSec=infinity
 Restart=no
 KillMode=control-group
 SendSIGKILL=no
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/clued-independent-ci
+ReadWritePaths=/var/lib/whimwren-independent-ci
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

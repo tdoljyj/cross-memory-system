@@ -141,7 +141,7 @@ test('the skip option and its conclusion value are gone: from drill/, the parame
 
 // ---------------------------------------------------------------- M5
 
-const sidHash = createHash('sha1').update(Buffer.from('CLUEDCIRESIDENT', 'utf16le')).digest();
+const sidHash = createHash('sha1').update(Buffer.from('WHIMWRENCIRESIDENT', 'utf16le')).digest();
 const serviceSid = 'S-1-5-80-' + Array.from({ length: 5 }, (_, i) => sidHash.readUInt32LE(4 * i)).join('-');
 const PROFILE = { ownerSid: 'S-1-5-21-1-2-3-101', controllerSid: 'S-1-5-21-1-2-3-102' };
 const routeHost = () => /const\s+string\s+Route\s*=\s*"https:\/\/([^/"]+)\//.exec(fs.readFileSync(path.join(resident, 'windows', 'SwapBroker.cs'), 'utf8'))[1];

@@ -21,7 +21,7 @@ const skip = process.platform === 'win32' ? false : 'the service entry runs on W
 const runOnce = (root, pin) => main(['--root', root, '--policy-sha256', pin, '--once'], { readProcess: async () => null });
 
 test('PR-A frozen surface: the six verify conditions of the frozen upgrader hold on the slimmed resident', { skip }, async t => {
-  const root = await tempRoot(t, 'clued-freeze-plane-');
+  const root = await tempRoot(t, 'whimwren-freeze-plane-');
   const policy = Buffer.from(JSON.stringify(rawPolicy()));
   const pin = sha256(policy);
   await fs.mkdir(path.join(root, 'config'), { recursive: true });

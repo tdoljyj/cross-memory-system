@@ -1,4 +1,4 @@
-// Layer B of the 11-19 ruling (Clued Task fe8a2cbf; "补：测试守卫判据"): under a test marker the request writers of rearm-tool.mjs
+// Layer B of the 11-19 ruling (Whimwren Task fe8a2cbf; "补：测试守卫判据"): under a test marker the request writers of rearm-tool.mjs
 // write only inside the temporary directory, judged by file system identity; anything they cannot place there is refused.
 // Every run here goes to the REPOSITORY copy of the tool. "Outside the temporary directory" is a scratch folder made in this
 // working tree (and removed after); the production root is never named, opened or resolved.
@@ -70,8 +70,8 @@ const shortName = p => {
 };
 
 test('inside the temporary directory a marked run writes as before', async t => {
-  const root = await residentRoot(await tempRoot(t, 'clued-guard-tmp-'));
-  for (const markers of [{ NODE_TEST_CONTEXT: 'child-v8' }, { CLUED_UNDER_TEST: '1' }]) {
+  const root = await residentRoot(await tempRoot(t, 'whimwren-guard-tmp-'));
+  for (const markers of [{ NODE_TEST_CONTEXT: 'child-v8' }, { WHIMWREN_UNDER_TEST: '1' }]) {
     const r = await run(envWith(markers), 'request-intake-pause', '--root', root, '--reason', 'r');
     assert.equal(r.out.status, 'INTAKE_PAUSE_REQUESTED_SERVICE_WILL_HOLD_NEW_BATCHES', JSON.stringify(markers));
   }
@@ -87,10 +87,10 @@ test('outside the temporary directory every writing mode refuses under either ma
   // the intake pause, so the count is four and the shadow mark is gone.
   assert.ok(modes.includes('request-intake-pause') && modes.includes('request-resume') && modes.length >= 4, modes.join(','));
   // the incident's own command first
-  for (const markers of [{ NODE_TEST_CONTEXT: 'child-v8' }, { CLUED_UNDER_TEST: '1' }]) {
+  for (const markers of [{ NODE_TEST_CONTEXT: 'child-v8' }, { WHIMWREN_UNDER_TEST: '1' }]) {
     assert.deepEqual(await run(envWith(markers), 'request-intake-pause', '--root', root, '--holder', 'drill', '--reason', 'first-install drill', '--minutes', '120'), REFUSED);
   }
-  const env = envWith({ CLUED_UNDER_TEST: '1' });
+  const env = envWith({ WHIMWREN_UNDER_TEST: '1' });
   for (const mode of modes.filter(m => m !== 'inspect')) {
     assert.deepEqual(await run(env, mode, '--root', root, ...ARGS), REFUSED, mode);
     assert.deepEqual(await run(env, mode, '--root', root), REFUSED, `${mode} bare: the guard comes before any other check`);
@@ -103,7 +103,7 @@ test('outside the temporary directory every writing mode refuses under either ma
 test('a junction in the temporary directory that leads outside it is refused, as --root and as a write folder', { skip: !windows && 'junctions are Windows only' }, async t => {
   const dir = await scratch(t); if (!dir) return;
   const live = await residentRoot(dir);
-  const tmp = await tempRoot(t, 'clued-guard-tmp-');
+  const tmp = await tempRoot(t, 'whimwren-guard-tmp-');
   const env = envWith({ NODE_TEST_CONTEXT: 'child-v8' });
   // --root itself is the junction
   await fs.symlink(live, path.join(tmp, 'via-junction'), 'junction');
@@ -122,7 +122,7 @@ test('a junction in the temporary directory that leads outside it is refused, as
 test('other spellings of a folder outside: device prefixes, UNC, 8.3 name: all refused', { skip: !windows && 'Windows paths' }, async t => {
   const dir = await scratch(t); if (!dir) return;
   const root = await residentRoot(dir);
-  const env = envWith({ CLUED_UNDER_TEST: '1' });
+  const env = envWith({ WHIMWREN_UNDER_TEST: '1' });
   const spellings = [`\\\\?\\${root}`, `\\\\.\\${root}`];
   const unc = `\\\\localhost\\${root[0]}$${root.slice(2)}`;
   try { await fs.access(unc); spellings.push(unc); } catch { t.diagnostic(`UNC case skipped: ${unc} is not reachable on this machine (no administrative share)`); }
@@ -133,9 +133,9 @@ test('other spellings of a folder outside: device prefixes, UNC, 8.3 name: all r
 });
 
 test('the temporary directory in another spelling (device prefix, 8.3 name) is still inside: the judgment does not read text', { skip: !windows && 'Windows paths' }, async t => {
-  const parent = await tempRoot(t, 'clued-guard-long-name-tmp-');
+  const parent = await tempRoot(t, 'whimwren-guard-long-name-tmp-');
   const root = await residentRoot(parent);
-  const env = envWith({ CLUED_UNDER_TEST: '1' });
+  const env = envWith({ WHIMWREN_UNDER_TEST: '1' });
   const spellings = [`\\\\?\\${root}`];
   const short = shortName(parent);
   if (short) spellings.push(path.join(short, 'resident')); else t.diagnostic('8.3 case skipped: this volume gives no short names');
@@ -157,7 +157,7 @@ test('the judgment: no marker touches nothing; under a marker any failure to res
   assert.equal(underTest({}), false);
   assert.equal(underTest({ NODE_TEST_CONTEXT: '' }), false);
   assert.equal(underTest({ NODE_TEST_CONTEXT: 'child' }), true);
-  assert.equal(underTest({ CLUED_UNDER_TEST: '1' }), true);
+  assert.equal(underTest({ WHIMWREN_UNDER_TEST: '1' }), true);
   // Whimwren 改名 B4：新名 WHIMWREN_UNDER_TEST 也是标记，旧名照认。
   assert.equal(underTest({ WHIMWREN_UNDER_TEST: '1' }), true);
   assert.equal(underTest({ WHIMWREN_UNDER_TEST: '' }), false);
@@ -171,7 +171,7 @@ test('the judgment: no marker touches nothing; under a marker any failure to res
   // Absolute on this platform: Z:\T on Windows, /T elsewhere (Z: need not exist: every access goes to the stubs).
   const R = s => (windows ? `Z:${s.split('/').join('\\')}` : s);
   const base = { [R('/T')]: [1n, 10n], [R('/T/fixture')]: [1n, 11n], [R('/W')]: [1n, 20n], [R('/W/scratch')]: [1n, 21n], [R('/')]: [1n, 1n] };
-  const opts = (stub, env = { CLUED_UNDER_TEST: '1' }) => ({ env, tmpdir: () => R('/T'), ...stub });
+  const opts = (stub, env = { WHIMWREN_UNDER_TEST: '1' }) => ({ env, tmpdir: () => R('/T'), ...stub });
   // no marker: true, and nothing asked
   calls.length = 0;
   assert.equal(writableUnderTest(R('/W/scratch'), opts(fsStub({ ids: base }), {})), true);
@@ -246,7 +246,7 @@ try { Assert-NotUnderTest; 'PASSED' } catch { $_.Exception.Message }`, envWith(m
     return r.stdout.trim();
   };
   assert.equal(run({ NODE_TEST_CONTEXT: 'child-v8' }), REFUSED_UNDER_TEST);
-  assert.equal(run({ CLUED_UNDER_TEST: '1' }), REFUSED_UNDER_TEST);
+  assert.equal(run({ WHIMWREN_UNDER_TEST: '1' }), REFUSED_UNDER_TEST);
   assert.equal(run({}), 'PASSED');
-  assert.equal(run({ CLUED_UNDER_TEST: '' }), 'PASSED');
+  assert.equal(run({ WHIMWREN_UNDER_TEST: '' }), 'PASSED');
 });

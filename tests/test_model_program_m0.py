@@ -50,6 +50,6 @@ class ModelProgramM0Tests(unittest.TestCase):
     def test_unknown_validator_fails_closed(self):
         good,code=m.run_case({'validator':'does_not_exist','input':{}})
         self.assertFalse(good)
-        self.assertEqual(code,'CLUED_MODEL_M0_UNKNOWN_VALIDATOR')
+        self.assertEqual(code,'WHIMWREN_MODEL_M0_UNKNOWN_VALIDATOR')
 
 if __name__=='__main__': unittest.main()

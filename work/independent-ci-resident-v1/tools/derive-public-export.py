@@ -26,8 +26,8 @@ Refusals exit 2 with `REFUSED <CODE>[: detail]` on stderr; nothing here reads C:
 import argparse, base64, datetime as dt, hashlib, json, os, re, shutil, sys
 from pathlib import Path
 
-DEFAULT_FACTS = r'C:\ProgramData\CluedIndependentCI\resident\upgrade\mailbox\responses\version-facts.json'
-DEFAULT_CURRENT = r'C:\ProgramData\CluedIndependentCI\resident\upgrade\current.json'
+DEFAULT_FACTS = r'C:\ProgramData\WhimwrenIndependentCI\resident\upgrade\mailbox\responses\version-facts.json'
+DEFAULT_CURRENT = r'C:\ProgramData\WhimwrenIndependentCI\resident\upgrade\current.json'
 DEADLINE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
 LITERAL_RE = re.compile(r'DEADLINE=datetime\.datetime\((\d+),(\d+),(\d+),(\d+),(\d+)(?:,(\d+))?,tzinfo=datetime\.timezone\.utc\)')
 LOADER_RE = re.compile(r"'-EncodedCommand','([A-Za-z0-9+/=]+)'")

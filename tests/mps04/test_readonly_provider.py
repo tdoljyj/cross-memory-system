@@ -35,19 +35,19 @@ class ProviderCandidate(unittest.TestCase):
     def test_d007_reports_exact_a_and_b_source_without_adoption(self):
         provider, calls = self.provider()
         observed = provider.observe(A)
-        self.assertEqual(observed["clued_adopted_exact_commit"], A)
+        self.assertEqual(observed["whimwren_adopted_exact_commit"], A)
         self.assertEqual(observed["provider_exact_commit"], B)
         self.assertTrue(observed["drift"])
         self.assertEqual(observed["ancestry"], "ahead")
         self.assertEqual(observed["persistence"], "NOT_REGISTERED_CANDIDATE_ONLY")
-        self.assertFalse(observed["clued_current_changed"])
+        self.assertFalse(observed["whimwren_current_changed"])
         self.assertEqual(calls, [
             "/repos/tdoljyj/cross-memory-system/branches/main",
             f"/repos/tdoljyj/cross-memory-system/compare/{A}...{B}",
         ])
         current = {"body": {"repository": EXPECTED_PROVIDER_REPOSITORY,
                             "adopted_exact_commit": A}, "adoption_id": "adopt_a"}
-        observed["clued_adoption_id"] = "adopt_a"
+        observed["whimwren_adoption_id"] = "adopt_a"
         view = NativeHandler.__new__(NativeHandler)
         view.client = type("Client", (), {"provider_observation": lambda self, oid: observed})()
         panel = view._provider_panel(OID, current)
@@ -158,8 +158,8 @@ class ProviderCandidate(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(registrations, [])
         observed = store.provider_observation("native-allowed", OID)
-        self.assertEqual(observed["clued_revision_id"], "rev_a")
-        self.assertEqual(observed["clued_adoption_id"], "adopt_a")
+        self.assertEqual(observed["whimwren_revision_id"], "rev_a")
+        self.assertEqual(observed["whimwren_adoption_id"], "adopt_a")
         self.assertEqual(observed["persistence"], "REGISTERED_CANONICAL_OBSERVATION")
         self.assertEqual(len(registrations), 1)
         self.assertEqual(registrations[0][1]["oid"], OID)
@@ -251,7 +251,7 @@ class ProviderCandidate(unittest.TestCase):
         provider, _ = self.provider()
         observed = provider.observe(A)
         observed.update({
-            "clued_adoption_id": "adopt_a",
+            "whimwren_adoption_id": "adopt_a",
             "observation_id": "pob_" + "1" * 32,
             "persistence": "REGISTERED_CANONICAL_OBSERVATION",
             "status": "OPEN",
@@ -300,7 +300,7 @@ class ProviderCandidate(unittest.TestCase):
         self.assertIn("cannot be verified", view._provider_panel(OID, current))
         provider, _ = self.provider()
         stale = provider.observe(A)
-        stale["clued_adoption_id"] = "another_adoption"
+        stale["whimwren_adoption_id"] = "another_adoption"
         view.client = type("Client", (), {"provider_observation": lambda self, oid: stale})()
         self.assertIn("Reload to compare again", view._provider_panel(OID, current))
 

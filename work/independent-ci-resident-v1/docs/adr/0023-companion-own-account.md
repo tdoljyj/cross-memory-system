@@ -2,7 +2,7 @@
 
 - 状态：已实施（分支 `claude/m5b-companion-account`，本地提交，未推送、未安装）。只能随一次整套重装（R 类）装上（本文 §5）。独立审核 r1 FAIL，已全部修（本文 §12），待复审。
 - 日期：2026-11-08
-- Owner Decision：`085e7f75`（M5 暂停；“M5-b 另排整块做”）之后，Owner 2026-11-08 决定“现在就做”，方案为 M5-b 专用账户。关联 `df898128`（supervisor 降权，已被审查否决，本文不做）、`be883bf8`/`62922cfe`/`bd594042`（clued-runner 的批处理登录与保存密码任务）。
+- Owner Decision：`085e7f75`（M5 暂停；“M5-b 另排整块做”）之后，Owner 2026-11-08 决定“现在就做”，方案为 M5-b 专用账户。关联 `df898128`（supervisor 降权，已被审查否决，本文不做）、`be883bf8`/`62922cfe`/`bd594042`（whimwren-runner 的批处理登录与保存密码任务）。
 - 关联：[ADR 0022](0022-companion-headless-implementation.md) §3 方案 A、§9（本文是它的实施）；注册程序修复 `claude/companion-registrar-retry` `70e3b176c`（已合并进本分支）。
 - 运维手册：[`../../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md`](../../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md) 第 9 节。
 
@@ -10,10 +10,10 @@
 
 - **背景**：2026-11-08 07:00Z DESK 现场，M5（ADR 0022，B2）的密码任务已能注册并运行，但 Owner `DESK-W-591\Windows` 是管理员，非交互的密码登录拿到的是未经 UAC 过滤的完整令牌，supervisor 按设计拒绝（`SUPERVISOR_ELEVATED_TOKEN_REFUSED`）。降权方案被审查否决。剩下的路是 ADR 0022 §3 方案 A：companion 用一个**非管理员**账户运行。
 - **决定**：
-  1. 每台节点新建本地账户 `clued-companion`（不复用 clued-runner / clued-control，本文 §2）。
+  1. 每台节点新建本地账户 `whimwren-companion`（不复用 whimwren-runner / whimwren-control，本文 §2）。
   2. 节点档案的 `ownerSid` / `ownerProfileDirectory` 改为这个账户的 SID 和档案目录（键名不变，本文 §3）。Owner 本人成为安装的 **operator**，记在 `install\companion-account.json`。
   3. 账户密码是随机的，**没有任何人输入、看到或知道**：注册程序每次切换生成一个新的，设到账户上，同一块内存交给任务计划程序，然后清零（本文 §4）。
-  4. 常驻 WSL 发行版从 Owner 名下移到这个账户名下：先移动 `ext4.vhdx`（DESK 移到 `D:\clued-resident\wsl\CluedResident-Linux`，C: 回收约 61 GB；TURING 在 C: 内改名），再以该账户身份 `wsl --import-in-place`，最后删掉 Owner 名下的注册项（不用 `--unregister`，它会删文件）（本文 §6）。
+  4. 常驻 WSL 发行版从 Owner 名下移到这个账户名下：先移动 `ext4.vhdx`（DESK 移到 `D:\whimwren-resident\wsl\WhimwrenResident-Linux`，C: 回收约 61 GB；TURING 在 C: 内改名），再以该账户身份 `wsl --import-in-place`，最后删掉 Owner 名下的注册项（不用 `--unregister`，它会删文件）（本文 §6）。
   5. 冻结通道 `upgrade-apply.ps1`、`upgrader/src` 一个字节都不改；它们按节点档案工作，档案指向新账户之后，行为自然正确（本文 §7）。
 - **Owner 要做的**：每台两次 UAC、**零次输密码**——步骤 P（建账户、存令牌，一次 UAC）和重装启动器（一次 UAC）；中间是 Agent 的打包和 Owner 以前就要做的 Linux A/B（本文 §8）。
 - **代价**：桌面通知不再显示（本文 §10 第 1 项）；Owner 和 Agent 不再能直接进常驻发行版的 root，改用 `rearm-resident.ps1 -CompanionRootShell`（提权，一次 UAC，不要密码）；今后重装的 Linux A/B 也要经它运行。
@@ -23,24 +23,24 @@
 | 项 | DESK-W-591 | TURING |
 |---|---|---|
 | Owner | `Windows` …-1000，Administrators | `Chase` …-1001（档案 `C:\Users\17531`），Administrators |
-| clued-runner | …-1005，非管理员；运行 runner 服务 `clued-ci-company-win-01`（执行 GitHub Actions 的 PR 作业）；`be883bf8` 给了 SeBatchLogonRight；`62922cfe`/`bd594042`：它名下有保存密码的维护任务 `\CluedCache-desk-w-591-windows-runner-caches` | …-1013，非管理员；运行 `clued-ci-home-win-01` |
-| clued-control | …-1007 = 节点档案 `controllerSid`；运行 `clued-ci-company-win-02`（trusted-main 控制），能读 App 私钥和 ci-admission 令牌 | …-1015 = `controllerSid` |
+| whimwren-runner | …-1005，非管理员；运行 runner 服务 `whimwren-ci-company-win-01`（执行 GitHub Actions 的 PR 作业）；`be883bf8` 给了 SeBatchLogonRight；`62922cfe`/`bd594042`：它名下有保存密码的维护任务 `\WhimwrenCache-desk-w-591-windows-runner-caches` | …-1013，非管理员；运行 `whimwren-ci-home-win-01` |
+| whimwren-control | …-1007 = 节点档案 `controllerSid`；运行 `whimwren-ci-company-win-02`（trusted-main 控制），能读 App 私钥和 ci-admission 令牌 | …-1015 = `controllerSid` |
 | 其他非管理员账户 | CodexSandboxOffline/Online | CodexSandboxOffline/Online、Tdoljyj（…-1008） |
-| `clued-companion` | 无 | 无 |
-| 常驻发行版 | `CluedResident-Linux`，Owner 名下，`C:\Users\Windows\WSL\CluedResident-Linux\ext4.vhdx` 61.4 GB，DefaultUid 0 | `Ubuntu-24.04`，Owner 名下，`C:\Users\17531\AppData\Local\wsl\{7483e0fe-…}\ext4.vhdx` 239 GB，DefaultUid 1000；它也是 TURING 唯一的通用发行版 |
-| Owner 名下其他发行版 | CluedCI-Linux（D:）、CluedDev-Linux（D:）、docker-desktop | docker-desktop |
+| `whimwren-companion` | 无 | 无 |
+| 常驻发行版 | `WhimwrenResident-Linux`，Owner 名下，`C:\Users\Windows\WSL\WhimwrenResident-Linux\ext4.vhdx` 61.4 GB，DefaultUid 0 | `Ubuntu-24.04`，Owner 名下，`C:\Users\17531\AppData\Local\wsl\{7483e0fe-…}\ext4.vhdx` 239 GB，DefaultUid 1000；它也是 TURING 唯一的通用发行版 |
+| Owner 名下其他发行版 | WhimwrenCI-Linux（D:）、WhimwrenDev-Linux（D:）、docker-desktop | docker-desktop |
 | 磁盘 | C: 剩 46 GB（96%）；D: 剩 2.4 TB | C: 剩 12.8 GB；D: 剩 27 GB |
 | 内存 / `.wslconfig` | 64 GB；28GB / 16 CPU / 8GB swap | 16 GB；6GB / 3 CPU / 2GB swap |
 | WSL | 2.7.13 | — |
 
-clued-runner、clued-control 名下的计划任务，非提权看不到（任务的 SDDL 不给 Owner 读）。步骤 P 的脚本在同一次提权里只读导出它们，写进日志（本文 §8 第 1 步），不再单独弹框。
+whimwren-runner、whimwren-control 名下的计划任务，非提权看不到（任务的 SDDL 不给 Owner 读）。步骤 P 的脚本在同一次提权里只读导出它们，写进日志（本文 §8 第 1 步），不再单独弹框。
 
-## 2. 新建 `clued-companion`，不复用现有账户
+## 2. 新建 `whimwren-companion`，不复用现有账户
 
-- **clued-runner 不行**：它执行 GitHub Actions 的 PR 作业，作业代码来自仓库的分支。companion 如果用它，PR 作业就能拿到常驻发行版的 root、companion 的 GitHub 令牌和 `mailbox\responses` 的写权限，比今天（Owner 会话）还差。另外它名下的维护任务（`62922cfe`）存着它的密码，本文的随机密码每次切换都会改掉这个密码，维护任务就会登录失败。
-- **clued-control 不行**：它是 trusted-main 控制账户，能读 App 私钥和 ci-admission 令牌；把 companion 并进去等于把出网的 companion 和这两把秘密放在一个身份里。Source v2 也要求 `ownerSid ≠ controllerSid`（`validateNodeProfile`）。
+- **whimwren-runner 不行**：它执行 GitHub Actions 的 PR 作业，作业代码来自仓库的分支。companion 如果用它，PR 作业就能拿到常驻发行版的 root、companion 的 GitHub 令牌和 `mailbox\responses` 的写权限，比今天（Owner 会话）还差。另外它名下的维护任务（`62922cfe`）存着它的密码，本文的随机密码每次切换都会改掉这个密码，维护任务就会登录失败。
+- **whimwren-control 不行**：它是 trusted-main 控制账户，能读 App 私钥和 ci-admission 令牌；把 companion 并进去等于把出网的 companion 和这两把秘密放在一个身份里。Source v2 也要求 `ownerSid ≠ controllerSid`（`validateNodeProfile`）。
 - **新账户的权限最小**：只在 Users 组；只有 SeBatchLogonRight（密码任务的批处理登录）；拒绝网络登录和远程桌面登录（`SeDenyNetworkLogonRight`、`SeDenyRemoteInteractiveLogonRight`）；不出现在登录界面；密码永不过期、账户自己不能改。保留本地交互登录权，只为 `-CompanionRootShell`（`CreateProcessWithLogonW` 是交互登录）。
-- **对现有维护任务没有影响**：不碰 clued-runner、clued-control 的密码、组、权利和任务。
+- **对现有维护任务没有影响**：不碰 whimwren-runner、whimwren-control 的密码、组、权利和任务。
 
 ## 3. 节点档案：`ownerSid` 改指 companion 账户（键名不变）
 
@@ -71,7 +71,7 @@ clued-runner、clued-control 名下的计划任务，非提权看不到（任务
 ## 6. 发行版迁移
 
 Fleet 首装的 Linux A/B 仍在操作者预备的专用发行版执行。若源是
-`wsl-first-install\CluedResident-Linux`，伴随切换由 WSL 导出 tar，在目标目录记录归档
+`wsl-first-install\WhimwrenResident-Linux`，伴随切换由 WSL 导出 tar，在目标目录记录归档
 SHA-256，并由伴随账户持有只读句柄校验后导入 WSL 2。沿用下方的批处理登录、启动探针、
 DefaultUid 和伴随验收。验收成功后，只注销记录绑定的操作者源登记并清除归档。中断按
 `archive-ready`、`imported`、`forgotten`、`qualified` 续跑。此路径只操作该专用发行版。
@@ -88,10 +88,10 @@ DefaultUid 和伴随验收。验收成功后，只注销记录绑定的操作者
   5. `imported`：运行导入任务。它的脚本以账户身份 `wsl --import-in-place`；失败时只有在发行版已注册且能启动（被打断的上一次已经导入）时才算成功；再写回 DefaultUid。脚本只在走完（complete）时以专用码 `0x434C4901`（`RegistrarCore.ImportDoneExitCode`）退出；结果不是这个码（含任务计划在实例没跑时留下的 0）就报 `WSL_IMPORT_FAILED:<码>`，实例排队 120 秒没起报 `WSL_IMPORT_FAILED:not-started`，等待中读不出任务报 `WSL_IMPORT_FAILED:unreadable`，都退回，Owner 的注册项还在（任务 87d330d0）。
   6. `forgotten`：导入返回专用成功码之后才删 Owner 名下的注册键（`DefaultDistribution` 指向它时一并删）。删时出错报 `COMPANION_WSL_FORGET_FAILED`，重跑从这里续做。
   7. 运行 companion 任务，8 分钟内由提权一侧验收（与 ADR 0022 相同）。通过：`qualified`，删标记和回退任务。不通过：任务退回该账户的交互定义（账户从不交互登录，companion 停着，服务只推迟，不烧任何 head），报告原因。
-  - **启动一律忽略约束（K3，任务 87d330d0）**：第 11 轮演练来宾上没有任何用户会话，账户口令任务的普通 `Run` 和它自己的触发器都只排队（State 2、没有引擎、LastTaskResult 0），`RunEx($null, 2, 0, $null)`（TASK_RUN_IGNORE_CONSTRAINTS）才起。所以 companion 任务和一次性导入任务的每一次按需启动都用 `RunEx(2)`（`Start-CompanionTask`、`Invoke-CompanionWslImportTask`）；定时启动另由一个 SYSTEM 起动任务 `\Clued\CluedCIResidentCompanionStart` 负责：开机后 30 秒、每 15 分钟，动作只有一行固定的 PowerShell：以 COM 对 `\Clued\CluedCIResidentCompanion` 调 `RunEx($null, 2, 0, $null)`（`schtasks /Run /I` 只在约束解除之后测过，不用），SDDL 只给 SY 与 BA，不带输入、不落凭据；companion 任务是 IgnoreNew，已经在跑时这一脚被丢掉。起动任务跟口令定义同生同灭：两条切换路径在注册程序成功之后、第一次启动之前登记（失败报 `COMPANION_START_TASK_REGISTER_FAILED` 并按现有路径退回），每次退回交互定义（`Invoke-CompanionFallback`）时删除，卸载时一并删除。口令定义自带的两个触发器原样保留（冻结通道校验它们）。判“起没起”只看实例：有实例 State=4 或 EnginePID≠0 才算起来过，从不看任务的 State（RunEx 的实例结束后，旧的排队实例还在，任务 State 回到 2）。
+  - **启动一律忽略约束（K3，任务 87d330d0）**：第 11 轮演练来宾上没有任何用户会话，账户口令任务的普通 `Run` 和它自己的触发器都只排队（State 2、没有引擎、LastTaskResult 0），`RunEx($null, 2, 0, $null)`（TASK_RUN_IGNORE_CONSTRAINTS）才起。所以 companion 任务和一次性导入任务的每一次按需启动都用 `RunEx(2)`（`Start-CompanionTask`、`Invoke-CompanionWslImportTask`）；定时启动另由一个 SYSTEM 起动任务 `\Whimwren\WhimwrenCIResidentCompanionStart` 负责：开机后 30 秒、每 15 分钟，动作只有一行固定的 PowerShell：以 COM 对 `\Whimwren\WhimwrenCIResidentCompanion` 调 `RunEx($null, 2, 0, $null)`（`schtasks /Run /I` 只在约束解除之后测过，不用），SDDL 只给 SY 与 BA，不带输入、不落凭据；companion 任务是 IgnoreNew，已经在跑时这一脚被丢掉。起动任务跟口令定义同生同灭：两条切换路径在注册程序成功之后、第一次启动之前登记（失败报 `COMPANION_START_TASK_REGISTER_FAILED` 并按现有路径退回），每次退回交互定义（`Invoke-CompanionFallback`）时删除，卸载时一并删除。口令定义自带的两个触发器原样保留（冻结通道校验它们）。判“起没起”只看实例：有实例 State=4 或 EnginePID≠0 才算起来过，从不看任务的 State（RunEx 的实例结束后，旧的排队实例还在，任务 State 回到 2）。
 - **退回原状**：`rearm-resident.ps1 -CompanionWslRestore`。先停 companion，vhdx 按记录移回原位置（跨卷时同样经 `.partial` 两边校验），Owner 的注册键不在就从导出的 `.reg` 导回。账户名下那条注册之后指向不存在的文件，无害，删账户时随档案一起删掉。
-- **WSL 虚拟机按用户分**：账户有自己的 WSL VM 和 `.wslconfig`（步骤 P 写，只在没有时写）。DESK 建议 16GB / 8 CPU / 4GB swap（Owner 的 VM 仍跑 CluedCI-Linux 和 CluedDev-Linux，28GB 上限；64 GB 内存够两者同时用），TURING 用 6GB / 3 CPU / 2GB（迁移之后 Owner 名下只剩 docker-desktop）。
-- **TURING 的特殊情况**：`Ubuntu-24.04` 是 TURING 唯一的通用发行版，迁走之后 Owner 和 TURING 的 Agent 都不能再直接 `wsl` 进去（只能 `-CompanionRootShell`）。如果那里还有别的用途（家里 Linux runner 单元、日常开发），要先由 TURING 一侧只读确认，或者改为先建一个专用的常驻发行版（像 DESK 的 `CluedResident-Linux`，按 reinstall README 第 8c 节首装），这是另一块工作。D: 只剩 27 GB，TURING 的 vhdx 只能留在 C:，这次**不回收** TURING 的 C:。
+- **WSL 虚拟机按用户分**：账户有自己的 WSL VM 和 `.wslconfig`（步骤 P 写，只在没有时写）。DESK 建议 16GB / 8 CPU / 4GB swap（Owner 的 VM 仍跑 WhimwrenCI-Linux 和 WhimwrenDev-Linux，28GB 上限；64 GB 内存够两者同时用），TURING 用 6GB / 3 CPU / 2GB（迁移之后 Owner 名下只剩 docker-desktop）。
+- **TURING 的特殊情况**：`Ubuntu-24.04` 是 TURING 唯一的通用发行版，迁走之后 Owner 和 TURING 的 Agent 都不能再直接 `wsl` 进去（只能 `-CompanionRootShell`）。如果那里还有别的用途（家里 Linux runner 单元、日常开发），要先由 TURING 一侧只读确认，或者改为先建一个专用的常驻发行版（像 DESK 的 `WhimwrenResident-Linux`，按 reinstall README 第 8c 节首装），这是另一块工作。D: 只剩 27 GB，TURING 的 vhdx 只能留在 C:，这次**不回收** TURING 的 C:。
 
 ## 7. 权限与冻结通道
 
@@ -117,7 +117,7 @@ DefaultUid 和伴随验收。验收成功后，只注销记录绑定的操作者
 0. **决定**（Owner，一次）：接受本文（新账户、档案改指、随机密码、发行版迁移、TURING 的 §6 情况、§10 的缺口），写一条 Decision；批准两台的整套重装（R 类：Decision + Grant）。
 1. **步骤 P（第一次 UAC，不输密码）**：先在 GitHub 生成 companion 的经典令牌（只勾 `repo`），点复制；然后在自己的提权窗口运行
    `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <包>\windows\prepare-companion-account.ps1 -LogDirectory <目录> -RegistrarSha256 <Agent 给的哈希>`。
-   它建账户（或只核对已有的）、授权、建档案、隐藏登录图标、写账户的 `.wslconfig`、把剪贴板里的令牌存进账户档案并 `-Check`，同时只读导出 clued-runner / clued-control / 新账户名下的计划任务、相关用户权利和 Owner 的 WSL 注册，全部写进一个日志。屏幕上和日志里没有令牌、没有密码。看到 `COMPANION_ACCOUNT_PREPARED` 即可关窗口。
+   它建账户（或只核对已有的）、授权、建档案、隐藏登录图标、写账户的 `.wslconfig`、把剪贴板里的令牌存进账户档案并 `-Check`，同时只读导出 whimwren-runner / whimwren-control / 新账户名下的计划任务、相关用户权利和 Owner 的 WSL 注册，全部写进一个日志。屏幕上和日志里没有令牌、没有密码。看到 `COMPANION_ACCOUNT_PREPARED` 即可关窗口。
 2. **Agent**：读日志，把 `nodeProfile` 两项写进 `config\node-profile.<node>.json`，在重装配置里加 `operatorSid`（Owner 的 SID）和 `companionAccount.wslVhdxDirectory`，提交、走 CI 合入，`build.ps1 -Final` 打包，`rehearse.py` 预演，W1 暂停旧常驻。
 3. **Linux A、B**（Owner，和以往一样以 root 在**自己名下**的发行版里运行，不需要 UAC）：迁移在最后一步才发生，所以这一步照旧。
 4. **重装启动器（第二次 UAC，不输密码）**：最后一步是 `rearm-resident.ps1 -CompanionAccount -WslVhdxDirectory <dir>`，自动迁移发行版、注册任务、验收。结果在 `W\launch\terminal.json` 的 `companionHeadless.status`：`COMPANION_HEADLESS_QUALIFIED` 即完成。
@@ -149,7 +149,7 @@ DefaultUid 和伴随验收。验收成功后，只注销记录绑定的操作者
 | 级别 | 意见 | 处理 |
 |---|---|---|
 | BLOCKER B1 | 安装的 `source-v2-acl` 仍以 `-OwnerSid $OwnerSid`（账户）调 Source 的 `migrate-acl.ps1 -Apply`，它要求当前用户等于 `-OwnerSid`，重装中途停摆 | 改传 operator；测试从安装脚本的 AST 取出这一步原样执行，配一个按 Source 第 49 行规则拒绝的假 `migrate-acl.ps1` |
-| MAJOR M1 | vhdx 已存在的上级目录不校验，PR 作业可抢先建 `D:\clued-resident\wsl` | `Get-CompanionDirAclProblem` / `Assert-CompanionVhdxParents`：所有者和条目规则，新建的读回核对；目标目录本身同样核对 |
+| MAJOR M1 | vhdx 已存在的上级目录不校验，PR 作业可抢先建 `D:\whimwren-resident\wsl` | `Get-CompanionDirAclProblem` / `Assert-CompanionVhdxParents`：所有者和条目规则，新建的读回核对；目标目录本身同样核对 |
 | MAJOR M2 | root-shell 设了新密码但注册失败时，任务留着旧密码 | `RegistrarFlow.PasswordFlow`：设密码之后任何注册失败都立即退回交互定义，返回 `ROOT_SHELL_TASK_NOT_UPDATED_PARKED` 等明确的码；register-account 同样 |
 | MAJOR M3 | 复制一半失败留下不完整的 `ext4.vhdx` | 先写 `.partial`，异常即删，哈希一致才改名；上次残留的 `.partial` 重跑时删掉 |
 | MAJOR M4 | 注册键记录不全、只在内存、导入前就删，不能续做、不能退回 | 阶段记录、`reg export` 完整导出、导入返回专用成功码之后才删、`-CompanionWslRestore` |

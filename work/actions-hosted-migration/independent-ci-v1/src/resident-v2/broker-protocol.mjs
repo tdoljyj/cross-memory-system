@@ -1,5 +1,5 @@
-// Swap broker request/response contracts (DESIGN S1). The resident (NT SERVICE\CluedCIResident)
-// writes a request; CluedCISwapBroker (LocalSystem, independent-ci-resident-v1/windows/SwapBroker.cs)
+// Swap broker request/response contracts (DESIGN S1). The resident (NT SERVICE\WhimwrenCIResident)
+// writes a request; WhimwrenCISwapBroker (LocalSystem, independent-ci-resident-v1/windows/SwapBroker.cs)
 // answers. The broker parses the same five request fields with the same bounds; this module is the
 // resident side and the offline reference. Pure.
 import { HEX64, NONCE32, STAGES_V2, STAGE_MARGIN_MS } from './layout.mjs';

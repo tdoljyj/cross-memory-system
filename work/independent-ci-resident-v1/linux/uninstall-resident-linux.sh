@@ -2,40 +2,38 @@
 # Owner uninstall of the Linux half (DRAFT). Run as root. Keeps all evidence.
 #   uninstall-resident-linux.sh --plan
 #   uninstall-resident-linux.sh --apply PLAN_SHA256 [--restore-wsl-conf]
-# Refuses while any clued-ci unit is active. Unit files and the tool are renamed into
-# /var/lib/clued-independent-ci/resident-uninstalled-<UTC>/ (never deleted); state, receipts and
+# Refuses while any whimwren-ci unit is active. Unit files and the tool are renamed into
+# /var/lib/whimwren-independent-ci/resident-uninstalled-<UTC>/ (never deleted); state, receipts and
 # archives stay where they are. /etc/wsl.conf is restored from the saved copy only with
 # --restore-wsl-conf (the current file is renamed, not removed), followed by an Owner wsl --shutdown.
 #
 # Upgrade channel (task 018da927): a full reinstall is the only way the frozen channel changes, and it numbers the
 # upgrade ordinals from 1 again on both halves. So the uninstall also moves, never deletes, into the same evidence directory
 # the upgrade channel (the ordinal layout; the layout before the ordinal rename is gone from every node, naming task b886f783 PR-G):
-#   /opt/clued-independent-ci/upgrade-v2           -> <kept>/upgrade-v2      (the frozen tool, signer and manifest)
-#   /opt/clued-independent-ci/upgrade-ordinals     -> <kept>/upgrade-ordinals (parked upgrade ordinals, o<N>)
-#   /opt/clued-independent-ci/archive              -> <kept>/opt-archive     (retention archive)
-#   /opt/clued-independent-ci/.next-*              -> <kept>/next/           (leftover staging)
-#   /var/lib/clued-independent-ci/resident/upgrade -> <kept>/upgrade-state   (current.json, o<N>.json, given-up/)
-#   /var/lib/clued-independent-ci/resident/{install-plan.json,upgrade-v2-install-plan.json} -> <kept>/  (the install
+#   /opt/whimwren-independent-ci/upgrade-v2           -> <kept>/upgrade-v2      (the frozen tool, signer and manifest)
+#   /opt/whimwren-independent-ci/upgrade-ordinals     -> <kept>/upgrade-ordinals (parked upgrade ordinals, o<N>)
+#   /opt/whimwren-independent-ci/archive              -> <kept>/opt-archive     (retention archive)
+#   /opt/whimwren-independent-ci/.next-*              -> <kept>/next/           (leftover staging)
+#   /var/lib/whimwren-independent-ci/resident/upgrade -> <kept>/upgrade-state   (current.json, o<N>.json, given-up/)
+#   /var/lib/whimwren-independent-ci/resident/{install-plan.json,upgrade-v2-install-plan.json} -> <kept>/  (the install
 #     writes its saved plans create-only, so a reinstall needs them out of the way)
 # The live Source (source-v2, roles-v3, formal-source-manifest-v2.json) stays: it belongs to the Source v2 install.
 # After a reinstall, install-resident-linux.sh --apply-upgrade-v2 and --adopt-upgrade-ordinal 1 record what is live as o1.
 set -euo pipefail
 export PATH=/usr/bin:/bin LANG=C LC_ALL=C
-CI_OPT=/opt/clued-independent-ci
+CI_OPT=/opt/whimwren-independent-ci
 OPT=$CI_OPT/resident-v1
-STATE=/var/lib/clued-independent-ci
+STATE=/var/lib/whimwren-independent-ci
 UNIT_DIR=/etc/systemd/system
-# B7 (task 6e111142): the node identities are renamed Clued -> Whimwren (systemd units, binaries, the resident's distro).
-# This uninstall enumerates BOTH name sets, so a host installed before the rename and a host installed after it are both
-# cleaned: the units of either name are moved into the kept directory (never deleted), and so are the directories that hold
-# the resident's own binaries (resident-v1/bin and upgrade-v2/bin, whatever name the binaries inside carry). Nothing is
-# named here for the resident's binaries on their own: linux/bin/clued-ci-install-source-v2 is run once from the package and
-# never installed, and linux/bin/clued-runner-slots is sent to the slot's distribution by the Windows side (not a file here).
+# The resident's systemd units (Whimwren rename, round C: one name set) are moved into the kept directory (never deleted),
+# and so are the directories that hold the resident's own binaries (resident-v1/bin and upgrade-v2/bin). Nothing is
+# named here for the resident's binaries on their own: linux/bin/whimwren-ci-install-source-v2 is run once from the package and
+# never installed, and linux/bin/whimwren-runner-slots is sent to the slot's distribution by the Windows side (not a file here).
 # Only what the resident itself installed is removed. The host's GitHub runner stays untouched (DESIGN.md:927): its hook
 # folder under /opt (scripts/runner/install-hook-loader.mjs), its runner units and its shared WSL distro
 # are never moved, deleted or unregistered here.
-UNITS="whimwren-ci-worker@.service whimwren-ci-wsprep@.service whimwren-ci-archive@.service clued-ci-worker@.service clued-ci-wsprep@.service clued-ci-archive@.service"
-UNIT_PATTERNS="clued-ci-*@*.service whimwren-ci-*@*.service"
+UNITS="whimwren-ci-worker@.service whimwren-ci-wsprep@.service whimwren-ci-archive@.service"
+UNIT_PATTERNS="whimwren-ci-*@*.service"
 UPG=$CI_OPT/upgrade-v2
 ORDS=$CI_OPT/upgrade-ordinals
 ARCH=$CI_OPT/archive
@@ -77,7 +75,7 @@ main() {
   plan_sha=$(printf '%s' "$plan_text" | sha256sum | cut -d' ' -f1)
   if [ "${1:-}" = --plan ]; then printf '%s\n' "$plan_text"; echo "{\"status\":\"DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN\",\"planSha256\":\"$plan_sha\"}"; exit 0; fi
   [ "${1:-}" = --apply ] && [ "${2:-}" = "$plan_sha" ] || { echo '{"status":"REFUSED","code":"PLAN_CHANGED_SINCE_REVIEW"}'; exit 1; }
-  [ -z "$active" ] || { echo '{"status":"REFUSED","code":"CLUED_CI_UNIT_ACTIVE"}'; exit 1; }
+  [ -z "$active" ] || { echo '{"status":"REFUSED","code":"WHIMWREN_CI_UNIT_ACTIVE"}'; exit 1; }
   keep=$STATE/resident-uninstalled-$(date -u +%Y%m%dT%H%M%SZ)
   install -d -o root -g root -m 0700 "$keep" "$keep/units"
   for u in $UNITS; do

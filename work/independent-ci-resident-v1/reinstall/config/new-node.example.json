@@ -14,9 +14,9 @@
   "nodeExe": "C:\\Users\\owner-b\\AppData\\Local\\Temp\\s34-reinstall\\package\\s34-resident-package-r1\\runtime\\node.exe",
   "policyInput": "C:\\Users\\owner-b\\AppData\\Local\\Temp\\s34-reinstall\\r4-work\\build-inputs\\policy.r4.input.json",
   "companionInput": "C:\\Users\\owner-b\\AppData\\Local\\Temp\\s34-reinstall\\r4-work\\build-inputs\\companion.r41.input.json",
-  "upgradeTokenFile": "C:\\Users\\Windows\\clued-secrets\\resident-upgrade.token",
+  "upgradeTokenFile": "C:\\Users\\Windows\\whimwren-secrets\\resident-upgrade.token",
   "runner": {
-    "binary": "\"C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe\"",
+    "binary": "\"C:\\ProgramData\\WhimwrenControl\\runner\\bin\\RunnerService.exe\"",
     "sddl": "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)"
   },
   "launcher": {
@@ -25,7 +25,7 @@
     "w1PauseReason": "reinstall-w1-before-linux-switch"
   },
   "linux": {
-    "distribution": "CluedResident-Linux",
+    "distribution": "WhimwrenResident-Linux",
     "installedManifest": "C:\\Users\\owner-b\\AppData\\Local\\Temp\\s34-reinstall\\r8-work\\installed\\resident-v1-manifest.json",
     "installedRoles": null,
     "host": {
@@ -35,7 +35,7 @@
   },
   "signer": {
     "keyId": "REPLACE_WITH_node-first-run-yyyymmdd",
-    "runtimeId": "REPLACE_WITH_NODE-cluedresident-independent-ci-v1"
+    "runtimeId": "REPLACE_WITH_NODE-whimwrenresident-independent-ci-v1"
   },
   "secretTargetsExist": [true, true]
 }

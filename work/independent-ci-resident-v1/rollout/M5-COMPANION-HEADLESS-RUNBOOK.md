@@ -2,7 +2,7 @@
 
 适用：DESK-W-591 先，TURING 后。每台各做一遍。
 
-> **2026-11-08 起改走 M5-b（ADR 0023）：companion 用专用的非管理员账户 `clued-companion`，Owner 不输任何密码。** 第 1–8 节是 B2（Owner 自己的密码）的做法，Owner 是管理员的节点上走不通（supervisor 拒绝完整令牌）；现在照**第 9 节**做。第 0 节的安全规则、第 5 节的排查表仍然适用。
+> **2026-11-08 起改走 M5-b（ADR 0023）：companion 用专用的非管理员账户 `whimwren-companion`，Owner 不输任何密码。** 第 1–8 节是 B2（Owner 自己的密码）的做法，Owner 是管理员的节点上走不通（supervisor 拒绝完整令牌）；现在照**第 9 节**做。第 0 节的安全规则、第 5 节的排查表仍然适用。
 
 本轮代码只在分支上，**没有在任何机器上安装或切换**。下面的步骤都要等 Owner 批准整套重装（R 类）之后才做。
 
@@ -11,10 +11,10 @@
 ## 0. 安全规则（先读，必须遵守）
 
 1. Windows 密码**只在安全桌面上的 Windows 凭据框里输入**。
-   - 安全桌面：屏幕整体变暗，和 UAC 提示是同一个画面，标题是 “Clued companion”，用户名已预填。
+   - 安全桌面：屏幕整体变暗，和 UAC 提示是同一个画面，标题是 “Whimwren companion”，用户名已预填。
    - 前提：这个提示框是你**自己刚启动的提权命令**弹出来的，而且你刚点过 UAC。
 2. 在普通桌面上（屏幕没变暗）弹出的任何“请输入密码”的框，一律当作伪造，直接关掉。
-3. Clued 的通知**从不**叫你输入密码或令牌。通知只给出一个码和本手册的章节号。
+3. Whimwren 的通知**从不**叫你输入密码或令牌。通知只给出一个码和本手册的章节号。
    - 通知队列里如果有要密码的文字，通知程序会拦下，改为显示“拦下一条可疑通知”。
 4. GitHub 令牌只由你本人复制、粘贴。Agent 不运行 `-Login`，也看不到令牌。
 
@@ -43,7 +43,7 @@
 
 1. 打开 https://github.com/settings/tokens/new （Settings → Developer settings → Personal access tokens → **Tokens (classic)** → Generate new token (classic)）。
 2. 填写：
-   - Note：`clued-companion-desk`（TURING 用 `clued-companion-turing`）。
+   - Note：`whimwren-companion-desk`（TURING 用 `whimwren-companion-turing`）。
    - Expiration：由你决定。到期后 companion 会拒绝启动（失败关闭），照第 4.2 节换新令牌即可。
    - Select scopes：**只勾 `repo`**（它会自动带上下面几项子权限），其余一律不勾。
 3. 点 **Generate token**。看到以 `ghp_` 开头的令牌后，点复制按钮。**不要关这个页面**，等下一步存好再关。
@@ -60,7 +60,7 @@ powershell.exe -NoProfile -File <仓库或安装包>\work\independent-ci-residen
 
 - 脚本从剪贴板读令牌，检查格式（必须是 `ghp_` 开头、共 40 个字符），写入 companion 自己的配置目录，然后清空剪贴板。
 - 看到的结果：`"status": "COMPANION_GH_LOGIN_STORED"`，以及令牌长度。屏幕上不会出现令牌本身。
-- 存放位置：`%LOCALAPPDATA%\CluedIndependentCI\companion-gh\`。
+- 存放位置：`%LOCALAPPDATA%\WhimwrenIndependentCI\companion-gh\`。
   - `gh\hosts.yml`：令牌。
   - `home\.gitconfig`：让 git 的凭据助手指向这份配置。
   - 文件夹 ACL 是保护的，只有 SYSTEM、Administrators 和你本人。
@@ -95,14 +95,14 @@ powershell.exe -NoProfile -File <同上路径>\companion-gh-login.ps1 -Check
 1. 照 R 类流程批准本次重装（见第 7 节“需要的批准项”）。
 2. 用**你自己的提权窗口**运行重装启动器（点一次 UAC）。
 3. 启动器前面的步骤和以往一样。最后一步是 `rearm-resident.ps1 -CompanionHeadless`：
-   - 屏幕变暗，出现标题为 “Clued companion” 的 Windows 凭据框，用户名已填好。
+   - 屏幕变暗，出现标题为 “Whimwren companion” 的 Windows 凭据框，用户名已填好。
    - 输入**你的 Windows 密码**，点“确定”。
 4. 之后什么都不用做。脚本会在提权一侧验收，最多 8 分钟。
    - 结果在 `W\launch\terminal.json` 的 `companionHeadless.status`：
      - `COMPANION_HEADLESS_QUALIFIED`：完成。
      - `COMPANION_HEADLESS_FELL_BACK`：没通过，已自动退回原来的登录方式。节点照常工作（和今天一样依赖登录）。原因在 `stdout` 里的 `result.failed`。处理后按第 3 节重做。
      - `COMPANION_HEADLESS_PREFLIGHT_REFUSED`：前提不满足，什么都没改。原因在 `result.preflight.refusals`。
-5. 中途窗口被关、机器重启、脚本出错：不用管。切换一开始就登记了一个只做回退的 SYSTEM 任务（`\Clued\CluedCIResidentCompanionFallback`），它在开机时运行，并从开始后第 16 分钟起每 15 分钟运行一次：只有当没验收完的切换已超过 15 分钟、**而且**那个切换窗口已经不在了（关掉、重启、出错），才退回原来的登录方式，然后删掉自己。所以凭据框开着多久都没关系。它做了什么写在 `C:\ProgramData\CluedIndependentCI\resident\install\companion-headless-fallback.json`。提权运行 verify、或再运行一次切换，也会先做同样的退回。
+5. 中途窗口被关、机器重启、脚本出错：不用管。切换一开始就登记了一个只做回退的 SYSTEM 任务（`\Whimwren\WhimwrenCIResidentCompanionFallback`），它在开机时运行，并从开始后第 16 分钟起每 15 分钟运行一次：只有当没验收完的切换已超过 15 分钟、**而且**那个切换窗口已经不在了（关掉、重启、出错），才退回原来的登录方式，然后删掉自己。所以凭据框开着多久都没关系。它做了什么写在 `C:\ProgramData\WhimwrenIndependentCI\resident\install\companion-headless-fallback.json`。提权运行 verify、或再运行一次切换，也会先做同样的退回。
 
 ---
 
@@ -111,13 +111,13 @@ powershell.exe -NoProfile -File <同上路径>\companion-gh-login.ps1 -Check
 先查已安装的代码目录名：
 
 ```powershell
-(Get-Content C:\ProgramData\CluedIndependentCI\resident\install\install-receipt.json -Raw | ConvertFrom-Json).residentManifestSha256
+(Get-Content C:\ProgramData\WhimwrenIndependentCI\resident\install\install-receipt.json -Raw | ConvertFrom-Json).residentManifestSha256
 ```
 
 在**你自己的提权窗口**里（点 UAC）执行，把 `<sha>` 换成上面的结果：
 
 ```powershell
-powershell.exe -NoProfile -NonInteractive -File C:\ProgramData\CluedIndependentCI\resident\resident\<sha>\windows\rearm-resident.ps1 -CompanionHeadless
+powershell.exe -NoProfile -NonInteractive -File C:\ProgramData\WhimwrenIndependentCI\resident\resident\<sha>\windows\rearm-resident.ps1 -CompanionHeadless
 ```
 
 看到安全桌面凭据框就输入密码。结果是一行 JSON：`"status": "COMPANION_HEADLESS_QUALIFIED"` 表示完成。
@@ -133,7 +133,7 @@ powershell.exe -NoProfile -NonInteractive -File C:\ProgramData\CluedIndependentC
 重设：提权窗口，同第 3 节，把 `-CompanionHeadless` 换成 `-CompanionCredential`：
 
 ```powershell
-powershell.exe -NoProfile -NonInteractive -File C:\ProgramData\CluedIndependentCI\resident\resident\<sha>\windows\rearm-resident.ps1 -CompanionCredential
+powershell.exe -NoProfile -NonInteractive -File C:\ProgramData\WhimwrenIndependentCI\resident\resident\<sha>\windows\rearm-resident.ps1 -CompanionCredential
 ```
 
 在安全桌面上输入**新**密码。看到 `COMPANION_HEADLESS_QUALIFIED` 即完成。
@@ -141,12 +141,12 @@ powershell.exe -NoProfile -NonInteractive -File C:\ProgramData\CluedIndependentC
 ### 4.2 GitHub 令牌到期或要换
 
 1. 照 1.3 生成新令牌（或在令牌页面点 Regenerate），复制。
-2. 普通窗口：`companion-gh-login.ps1 -Login`，然后 `-Check`（同 1.4、1.5）。脚本在已安装的目录里也有：`C:\ProgramData\CluedIndependentCI\resident\resident\<sha>\windows\companion-gh-login.ps1`。
+2. 普通窗口：`companion-gh-login.ps1 -Login`，然后 `-Check`（同 1.4、1.5）。脚本在已安装的目录里也有：`C:\ProgramData\WhimwrenIndependentCI\resident\resident\<sha>\windows\companion-gh-login.ps1`。
 3. 让 companion 读到新令牌：提权窗口执行
 
    ```powershell
-   Stop-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion'
-   Start-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion'
+   Stop-ScheduledTask -TaskPath '\Whimwren\' -TaskName 'WhimwrenCIResidentCompanion'
+   Start-ScheduledTask -TaskPath '\Whimwren\' -TaskName 'WhimwrenCIResidentCompanion'
    ```
 
 ### 4.3 手动退回原来的登录方式
@@ -173,7 +173,7 @@ powershell.exe -NoProfile -NonInteractive -File C:\ProgramData\CluedIndependentC
 普通窗口即可（提权运行时会多读两个进程的真实令牌）：
 
 ```powershell
-powershell.exe -NoProfile -File C:\ProgramData\CluedIndependentCI\resident\resident\<sha>\windows\probe-companion-headless.ps1
+powershell.exe -NoProfile -File C:\ProgramData\WhimwrenIndependentCI\resident\resident\<sha>\windows\probe-companion-headless.ps1
 ```
 
 - 它只读、不写任何东西，不需要密码。
@@ -186,8 +186,8 @@ powershell.exe -NoProfile -File C:\ProgramData\CluedIndependentCI\resident\resid
 
 ### 5.2 给人看的记录
 
-- `%LOCALAPPDATA%\CluedIndependentCI\supervisor.json`：监督进程的会话号、最近 50 次退出、最近一次拒绝的码。
-- `%LOCALAPPDATA%\CluedIndependentCI\companion-session.json`：companion 每次启动时看到的 WSL boot_id 和 docker 状态。
+- `%LOCALAPPDATA%\WhimwrenIndependentCI\supervisor.json`：监督进程的会话号、最近 50 次退出、最近一次拒绝的码。
+- `%LOCALAPPDATA%\WhimwrenIndependentCI\companion-session.json`：companion 每次启动时看到的 WSL boot_id 和 docker 状态。
 - 都只是给人看的，没有任何判断依赖它们。
 
 ---
@@ -202,7 +202,7 @@ powershell.exe -NoProfile -File C:\ProgramData\CluedIndependentCI\resident\resid
 | T2 注销 | companion 运行时注销，再登录 | companion PID 不变（探针 `background.companionProcesses`），心跳空档 < 30 秒，正在跑的批次不受影响；再登录后没有第二个 companion，通知被显示并清空 |
 | T3 崩溃 | 提权窗口按 PID 结束 companion 的 node（探针里那个 PID，**不要按名字杀**）；连续结束 6 次；再结束监督进程 | 10 秒内拉起；退避封顶 60 秒、不放弃；结束监督进程后 companion 随之结束，15 分钟内由重复触发拉起；期间服务只推迟，不烧 head |
 | T4 凭据失效 | 改 Windows 密码但不重设，重启 | `LastTaskResult=0x8007052E`；两小时内事件 4740 为 0，4625 至多每 15 分钟 1 次；登录后看到通知；`-CompanionCredential` 后 5 分钟内有心跳 |
-| T4b 反复运行 | **普通窗口**连续执行 10 次 `schtasks /run /tn \Clued\CluedCIResidentCompanion` | 每次都“拒绝访问”，这个任务不会因此产生失败登录 |
+| T4b 反复运行 | **普通窗口**连续执行 10 次 `schtasks /run /tn \Whimwren\WhimwrenCIResidentCompanion` | 每次都“拒绝访问”，这个任务不会因此产生失败登录 |
 | T4c 令牌撤销 | 在 GitHub 上撤销 companion 的令牌 | companion 照常运行，打包按现有分类报 `BUNDLE_UNAVAILABLE`；换令牌按第 4.2 节 |
 | T5 升级之后 | 下一次原地升级、回滚、Recover 之后 | 任务的 XML 哈希不变（verify 的 `companion-task` 仍为 `password`）；新装的版本 90 秒内运行 |
 | T6 中途打断 | 第 3 节运行到“验收中”时关掉窗口（另做一次：验收中重启；再做一次：在凭据框停留 20 分钟再输入） | 前两种：标记超过 15 分钟后的下一次回退任务运行（每 15 分钟，或开机后 2 分钟）把任务改回 InteractiveToken，标记和回退任务都消失；或者 15 分钟后**提权**运行 verify，记 `STALE_MARKER_FELL_BACK`。第三种：窗口一直开着，回退任务不动它，切换正常完成 |
@@ -238,29 +238,29 @@ T8 里的 junction 测试需要提权的测试机，不在生产节点上做。
 
 ### 9.1 一次性决定（Owner）
 
-写一条 Decision：接受 ADR 0023（新账户 `clued-companion`、节点档案的 `ownerSid` 改指它、随机密码无人知晓、常驻发行版移到它名下、§10 的已知缺口），批准两台的整套重装（R 类）。
+写一条 Decision：接受 ADR 0023（新账户 `whimwren-companion`、节点档案的 `ownerSid` 改指它、随机密码无人知晓、常驻发行版移到它名下、§10 的已知缺口），批准两台的整套重装（R 类）。
 
 ### 9.2 步骤 P：建账户、存令牌（第一次 UAC）
 
-1. 浏览器打开 https://github.com/settings/tokens/new （Tokens (classic)），Note 填 `clued-companion-desk`（TURING：`clued-companion-turing`），只勾 `repo`，生成，点复制按钮。页面先别关。
+1. 浏览器打开 https://github.com/settings/tokens/new （Tokens (classic)），Note 填 `whimwren-companion-desk`（TURING：`whimwren-companion-turing`），只勾 `repo`，生成，点复制按钮。页面先别关。
 2. 用“以管理员身份运行”打开 PowerShell（点 UAC），执行（路径用 Agent 给的包目录，Agent 同时给出这个脚本和 `CompanionTaskRegistrar.cs` 的 SHA-256，执行前可以 `Get-FileHash` 对一下）：
 
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <包>\work\independent-ci-resident-v1\windows\prepare-companion-account.ps1 -LogDirectory C:\Users\<你>\clued-m5b-logs -RegistrarSha256 <Agent 给的 64 位哈希>
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <包>\work\independent-ci-resident-v1\windows\prepare-companion-account.ps1 -LogDirectory C:\Users\<你>\whimwren-m5b-logs -RegistrarSha256 <Agent 给的 64 位哈希>
    ```
 
    TURING 加 `-WslMemory 6GB -WslProcessors 3 -WslSwap 2GB`。`-RegistrarSha256` 是提交的清单给 `CompanionTaskRegistrar.cs` 钉住的哈希，文件不一致脚本就拒绝（`REGISTRAR_SOURCE_NOT_THE_PINNED_ONE`），什么都不改。
 
 3. 看到 `"status": "COMPANION_ACCOUNT_PREPARED"` 就完成了，可以关掉窗口和 GitHub 页面。脚本已经清掉剪贴板（和它的历史）。
    - `COMPANION_ACCOUNT_PREPARED_TOKEN_PENDING`：账户建好了，但剪贴板里不是经典令牌。重新复制令牌，在提权窗口里只跑这一步：
-     `powershell.exe -NoProfile -File <包>\...\windows\companion-gh-login.ps1 -Login -ProfileDirectory C:\Users\clued-companion -AccountSid <日志里的 sid>`。
-   - 日志里没有令牌、没有密码，只有账户的 SID、档案目录，和只读导出的 clued-runner / clued-control / 新账户名下的计划任务、相关用户权利、你名下的 WSL 注册。把日志路径告诉 Agent。
+     `powershell.exe -NoProfile -File <包>\...\windows\companion-gh-login.ps1 -Login -ProfileDirectory C:\Users\whimwren-companion -AccountSid <日志里的 sid>`。
+   - 日志里没有令牌、没有密码，只有账户的 SID、档案目录，和只读导出的 whimwren-runner / whimwren-control / 新账户名下的计划任务、相关用户权利、你名下的 WSL 注册。把日志路径告诉 Agent。
 
 ### 9.3 Agent 的部分（不需要你）
 
 - 把日志的 `nodeProfile.ownerSid`、`nodeProfile.ownerProfileDirectory` 写进 `config/node-profile.<node>.json`；重装配置（DESK：`D:\w\gen30-package\reinstall-config.desk-w-591.g30.json` 的副本）加：
   - `"operatorSid": "<你的 SID>"`（DESK：`S-1-5-21-858977881-4031698862-3006450925-1000`；TURING：`S-1-5-21-1173730660-3877291096-655431861-1001`）；
-  - `"companionAccount": { "wslVhdxDirectory": "D:\\clued-resident\\wsl\\CluedResident-Linux" }`（TURING：`"C:\\clued-resident\\wsl\\Ubuntu-24.04"`）。
+  - `"companionAccount": { "wslVhdxDirectory": "D:\\whimwren-resident\\wsl\\WhimwrenResident-Linux" }`（TURING：`"C:\\whimwren-resident\\wsl\\Ubuntu-24.04"`）。
 - 提交、CI、合入；`build.ps1 -Final`、`rehearse.py`、W1 暂停旧常驻、生成 Linux 脚本——和旧编号版本 29 重装一样。
 
 ### 9.4 重装（Linux A/B 照旧，然后第二次 UAC）
@@ -275,7 +275,7 @@ T8 里的 junction 测试需要提权的测试机，不在生产节点上做。
 3. 结果在 `W\launch\terminal.json` 的 `companionHeadless.status`：
    - `COMPANION_HEADLESS_QUALIFIED`：完成。
    - `COMPANION_HEADLESS_FELL_BACK` / `..._FAILED`：没通过，companion 停着（服务只推迟，另一台接班）。原因在 `stdout` 的 `result.failed`。处理后在提权窗口重跑：
-     `powershell.exe -NoProfile -NonInteractive -File C:\ProgramData\CluedIndependentCI\resident\resident\<sha>\windows\rearm-resident.ps1 -CompanionAccount -WslVhdxDirectory <dir>`。
+     `powershell.exe -NoProfile -NonInteractive -File C:\ProgramData\WhimwrenIndependentCI\resident\resident\<sha>\windows\rearm-resident.ps1 -CompanionAccount -WslVhdxDirectory <dir>`。
      不带 `-WslVhdxDirectory` 也行：按 `install\companion-wsl.json` 记下的阶段续做，不会重复复制。导入失败报 `WSL_IMPORT_FAILED:<码>`，你名下的注册项还在。
    - `COMPANION_HEADLESS_PREFLIGHT_REFUSED`：前提不满足，什么都没改，原因在 `result.preflight.refusals`。
 
@@ -283,11 +283,11 @@ T8 里的 junction 测试需要提权的测试机，不在生产节点上做。
 
 | 要做的 | 命令（提权窗口，`<sha>` 见第 3 节） |
 |---|---|
-| 进常驻发行版的 root | `rearm-resident.ps1 -CompanionRootShell`：弹出一个以 `clued-companion` 身份运行的 `wsl --user root` 控制台。不要密码；它顺便换一个新随机密码（companion 不受影响） |
+| 进常驻发行版的 root | `rearm-resident.ps1 -CompanionRootShell`：弹出一个以 `whimwren-companion` 身份运行的 `wsl --user root` 控制台。不要密码；它顺便换一个新随机密码（companion 不受影响） |
 | 任务结果是登录失败码（`0x8007052E` 等） | `rearm-resident.ps1 -CompanionCredential`：换一个新随机密码并验收 |
-| 换 GitHub 令牌 | 复制新令牌，`companion-gh-login.ps1 -Login -ProfileDirectory C:\Users\clued-companion -AccountSid <sid>`，再按第 4.2 节第 3 步重启任务 |
+| 换 GitHub 令牌 | 复制新令牌，`companion-gh-login.ps1 -Login -ProfileDirectory C:\Users\whimwren-companion -AccountSid <sid>`，再按第 4.2 节第 3 步重启任务 |
 | 停掉 companion | `rearm-resident.ps1 -CompanionInteractive`（任务改为账户的交互定义，账户从不登录，所以就停着） |
-| 看 companion 的日志、`supervisor.json` | 都在 `C:\Users\clued-companion\AppData\Local\CluedIndependentCI\`，要提权才能读；只读探针 `probe-companion-headless.ps1` 也要提权运行 |
+| 看 companion 的日志、`supervisor.json` | 都在 `C:\Users\whimwren-companion\AppData\Local\WhimwrenIndependentCI\`，要提权才能读；只读探针 `probe-companion-headless.ps1` 也要提权运行 |
 | 发行版退回你名下 | `rearm-resident.ps1 -CompanionWslRestore`（有切换正在进行时拒绝；报 `WSL_VHDX_STILL_IN_USE` 就重启后再跑，见 T13）：先停 companion（任务改为账户的交互定义），vhdx 移回记录里的原位置（跨卷时同样经 `.partial` 两边校验），你名下的注册项不在就从导出的 `.reg` 导回。账户名下那条注册此后指向不存在的文件，无害 |
 | 整体退回你自己的账户 | 先 `-CompanionWslRestore`；再用改动前的节点档案整套重装；最后删账户：`remove-companion-account.ps1 -LogDirectory <目录> -RegistrarSha256 <哈希>`（提权；只删 prepare 建的账户，companion 任务还用它时拒绝；去掉三项权利、档案（含它的 WSL 注册和 `.wslconfig`）、账户和登录界面隐藏项） |
 
@@ -302,7 +302,7 @@ T8 里的 junction 测试需要提权的测试机，不在生产节点上做。
 | T5 | 下一次原地升级之后 | verify 的 `companion-task` 仍为 `password`，`companion-account` 通过；新装的版本 90 秒内运行。升级回执里 `companionTask.needsOwner` 可能为 true：冻结通道按文本比较任务的 DACL，任务计划程序读回的是 `D:PAI(...)`（ADR 0022 的已知现象，只是备注，不阻止升级） |
 | T6 | 切换验收中关窗口 / 重启 | 15 分钟后回退任务把任务退回账户的交互定义；重跑 `-CompanionAccount` 续做 |
 | T7 | 关机再开机，不登录 | ≤ 20 分钟能执行 |
-| T8 | 普通窗口里试：写 `mailbox\responses`、读 `secrets\heartbeat`、`wsl -d <D>`、`schtasks /run /tn \Clued\CluedCIResidentCompanion` | 全部拒绝（发行版不在你名下：“找不到分发”） |
+| T8 | 普通窗口里试：写 `mailbox\responses`、读 `secrets\heartbeat`、`wsl -d <D>`、`schtasks /run /tn \Whimwren\WhimwrenCIResidentCompanion` | 全部拒绝（发行版不在你名下：“找不到分发”） |
 | T9 | `-CompanionRootShell` | 弹出的控制台里 `id` 为 root，`cat /proc/sys/kernel/random/boot_id` 与 companion 记下的 `companion-session.json` 相同（同一个 VM） |
 | T10 | 切换前先确认（review r1 m10）：你自己的普通窗口里 `wsl -d <D> --exec sleep 600` 跑着，另开提权窗口 `wsl --terminate <D>` | 普通窗口里那个进程随之结束，`wsl -l -v` 显示 Stopped（提权的 terminate 停得掉不提权的实例）。停不掉就先在普通窗口里自己 `wsl --terminate <D>` 再切换 |
 | T11 | 切换后（review r1 m11）：你自己的普通窗口里 `wsl -l -v`、`wsl -d <D> --exec true` | 列表里没有 `<D>`，第二条报“找不到分发”（WSL 服务没有缓存旧注册）。还能看到时 `wsl --shutdown` 只关你自己的 VM 后再查 |
@@ -322,7 +322,7 @@ M5-b 的账户导入、root shell、companion 运行时、只读探测和 v4 rel
 
 普通 `-CompanionAccount` 仍只停止本发行版，不因磁盘被占用就静默停止其他 CI。若返回 `WSL_VM_SHUTDOWN_REQUIRES_MAINTENANCE`，说明单发行版停止后独占打开 VHDX 未成功；同一个 WSL 2 虚拟机里的其他发行版可能仍持有磁盘。这不是“再等120秒就一定释放”的证据。
 
-维护窗口需要明确覆盖本调用能影响的全部 WSL 发行版，包含仍运行的 CluedCI-Linux。沿原流程先确认相关 CI 无执行、暂停并保留证据；精确包/Grant及维护范围审定后，由原管理员 operator 在安装副本执行同一 `-CompanionAccount` 命令并加 `-CompanionWslVmShutdown`。此参数只允许账户切换，不能用于普通启动、升级或任意其它 rearm 请求；它不是自动判定全体 CI 空闲的证明。不要在普通开发或未确定其它发行版用途时使用。
+维护窗口需要明确覆盖本调用能影响的全部 WSL 发行版，包含仍运行的 WhimwrenCI-Linux。沿原流程先确认相关 CI 无执行、暂停并保留证据；精确包/Grant及维护范围审定后，由原管理员 operator 在安装副本执行同一 `-CompanionAccount` 命令并加 `-CompanionWslVmShutdown`。此参数只允许账户切换，不能用于普通启动、升级或任意其它 rearm 请求；它不是自动判定全体 CI 空闲的证明。不要在普通开发或未确定其它发行版用途时使用。
 
 该路径先记录完整运行发行版清单，调用固定的 `wsl --shutdown`，核对退出码及停止后清单，再独占打开目标 VHDX，才允许原有复制/移动/校验步骤。枚举未知、停机失败/超时、仍有运行发行版或磁盘仍被占用均拒绝移动并保留 Owner 注册和原文件；已复制阶段恢复也会再次确认释放和原源文件 SHA 后才删除原源文件。`install/companion-wsl.json` 的 `vhdxRelease` 记录这次维护动作，不充当业务/生产授权。
 

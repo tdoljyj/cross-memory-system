@@ -10,7 +10,7 @@ public static class SupervisorPureTests {
   static int n = 0;
   static void Ok(bool c, string what) { n++; if (!c) { Console.Out.WriteLine("{\"status\":\"SUPERVISOR_PURE_FAIL\",\"at\":\"" + what + "\"}"); Environment.Exit(1); } }
   static string Refusal(Action a) { try { a(); return null; } catch (SupervisorRefusal r) { return r.Code; } }
-  const string Root = @"C:\ProgramData\CluedIndependentCI\resident";
+  const string Root = @"C:\ProgramData\WhimwrenIndependentCI\resident";
   const string Profile = @"C:\Users\Windows";
   static string H(char c) { return new string(c, 64); }
   static string Launch(string patchKey, string patchValue) {
@@ -22,8 +22,8 @@ public static class SupervisorPureTests {
     v["entry"] = "\"" + (Root + @"\resident\" + H('b') + @"\src\companion-main.mjs").Replace(@"\", @"\\") + "\"";
     v["entrySha256"] = "\"" + H('c') + "\"";
     v["configSha256"] = "\"" + H('d') + "\"";
-    v["ghConfigDir"] = "\"" + (Profile + @"\AppData\Local\CluedIndependentCI\companion-gh\gh").Replace(@"\", @"\\") + "\"";
-    v["homeDir"] = "\"" + (Profile + @"\AppData\Local\CluedIndependentCI\companion-gh\home").Replace(@"\", @"\\") + "\"";
+    v["ghConfigDir"] = "\"" + (Profile + @"\AppData\Local\WhimwrenIndependentCI\companion-gh\gh").Replace(@"\", @"\\") + "\"";
+    v["homeDir"] = "\"" + (Profile + @"\AppData\Local\WhimwrenIndependentCI\companion-gh\home").Replace(@"\", @"\\") + "\"";
     v["pathDirs"] = "[\"C:\\\\Program Files\\\\GitHub CLI\",\"C:\\\\Program Files\\\\Git\\\\cmd\"]";
     if (patchKey != null) { if (patchValue == null) v.Remove(patchKey); else v[patchKey] = patchValue; }
     List<string> rows = new List<string>();
@@ -65,11 +65,11 @@ public static class SupervisorPureTests {
     Ok(ParseRefusal(Launch("upgradeOrdinal", "0")) == "LAUNCH_FILE_UPGRADE_ORDINAL", "launch-upgrade-ordinal-zero");
     Ok(ParseRefusal(Launch("upgradeOrdinal", "\"3\"")) == "LAUNCH_FILE_UPGRADE_ORDINAL", "launch-upgrade-ordinal-string");
     Ok(ParseRefusal(Launch("nodeExe", "\"C:\\\\Temp\\\\node.exe\"")) == "LAUNCH_FILE_NODE", "launch-node-elsewhere");
-    Ok(ParseRefusal(Launch("entry", "\"C:\\\\ProgramData\\\\CluedIndependentCI\\\\resident\\\\resident\\\\x\\\\src\\\\companion-main.mjs\"")) == "LAUNCH_FILE_ENTRY", "launch-entry-shape");
-    Ok(ParseRefusal(Launch("entry", "\"C:\\\\ProgramData\\\\CluedIndependentCI\\\\resident\\\\resident\\\\" + H('b') + "\\\\src\\\\evil.mjs\"")) == "LAUNCH_FILE_ENTRY", "launch-entry-other-file");
+    Ok(ParseRefusal(Launch("entry", "\"C:\\\\ProgramData\\\\WhimwrenIndependentCI\\\\resident\\\\resident\\\\x\\\\src\\\\companion-main.mjs\"")) == "LAUNCH_FILE_ENTRY", "launch-entry-shape");
+    Ok(ParseRefusal(Launch("entry", "\"C:\\\\ProgramData\\\\WhimwrenIndependentCI\\\\resident\\\\resident\\\\" + H('b') + "\\\\src\\\\evil.mjs\"")) == "LAUNCH_FILE_ENTRY", "launch-entry-other-file");
     Ok(ParseRefusal(Launch("entrySha256", "\"" + H('C') + "\"")) == "LAUNCH_FILE_HASH", "launch-hash-upper-case");
     Ok(ParseRefusal(Launch("ghConfigDir", "\"C:\\\\Users\\\\Windows\\\\.config\\\\gh\"")) == "LAUNCH_FILE_GH_CONFIG", "launch-gh-config-elsewhere");
-    Ok(ParseRefusal(Launch("homeDir", "\"C:\\\\Users\\\\Other\\\\AppData\\\\Local\\\\CluedIndependentCI\\\\companion-gh\\\\home\"")) == "LAUNCH_FILE_GH_CONFIG", "launch-home-other-profile");
+    Ok(ParseRefusal(Launch("homeDir", "\"C:\\\\Users\\\\Other\\\\AppData\\\\Local\\\\WhimwrenIndependentCI\\\\companion-gh\\\\home\"")) == "LAUNCH_FILE_GH_CONFIG", "launch-home-other-profile");
     Ok(ParseRefusal(Launch("pathDirs", "[\"C:\\\\a;C:\\\\b\"]")) == "LAUNCH_FILE_PATH_DIRS", "launch-path-dir-semicolon");
     Ok(ParseRefusal(Launch("pathDirs", "[\"relative\"]")) == "LAUNCH_FILE_PATH_DIRS", "launch-path-dir-relative");
     Ok(ParseRefusal("not json") == "LAUNCH_FILE_NOT_JSON", "launch-not-json");
@@ -119,7 +119,7 @@ public static class SupervisorPureTests {
     Ok(exits.Count == 50 && (int)exits[0]["i"] == 10, "exits-bounded");
 
     // a real junction on the way is refused (mklink /J needs no elevation)
-    string tmp = Path.Combine(Path.GetTempPath(), "clued-sup-test-" + Guid.NewGuid().ToString("N"));
+    string tmp = Path.Combine(Path.GetTempPath(), "whimwren-sup-test-" + Guid.NewGuid().ToString("N"));
     string real = Path.Combine(tmp, "real"), fakeRoot = Path.Combine(tmp, "root");
     Directory.CreateDirectory(Path.Combine(real, "x"));
     Directory.CreateDirectory(fakeRoot);
@@ -137,19 +137,19 @@ public static class SupervisorPureTests {
     }
 
     // B7-4b gamma-a (PLAN-489152fa-B7-4b section 3.1): one name rule per brand. The machine names are written once, as the
-    // Whimwren name; NodeName derives the old name for brand "clued" and leaves the name for "whimwren". The brand of the
-    // running program is read from where it sits (this scratch directory: "clued"), so the Whimwren names are the ones a root
-    // under ...\WhimwrenIndependentCI\ carries and the Clued names the ones an old node carries.
+    // Whimwren name; NodeName leaves the name as written (round C: one spelling). The brand of the
+    // running program is read from where it sits (this scratch directory: "whimwren"), so the names are the ones a root
+    // under ...\WhimwrenIndependentCI\ carries.
     string[] both = { "WhimwrenIndependentCI", "WhimwrenCompanionSupervisor.exe", "Whimwren", "WhimwrenCIResidentCompanion", @"C:\ProgramData\WhimwrenIndependentCI\resident" };
     foreach (string nm in both) {
       Ok(SupervisorCore.NodeName(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
-      Ok(SupervisorCore.NodeName(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+      Ok(SupervisorCore.NodeName(nm, "whimwren") == nm, "brand-whimwren-derives:" + nm);
     }
-    string runningBrand = SupervisorCore.NodeName("WhimwrenIndependentCI", null) == "WhimwrenIndependentCI" ? "whimwren" : "clued";
+    string runningBrand = SupervisorCore.NodeName("WhimwrenIndependentCI", null) == "WhimwrenIndependentCI" ? "whimwren" : "whimwren";
     Ok(SupervisorCore.FixedRoot == SupervisorCore.NodeName(@"C:\ProgramData\WhimwrenIndependentCI\resident", runningBrand), "fixed-root-follows-the-running-brand:" + runningBrand);
     // the gh login folder is the profile's AppData\Local\<brand>IndependentCI\companion-gh: this process's brand accepted (launch-valid
     // above), the other brand's refused.
-    string otherLocal = runningBrand == "whimwren" ? "CluedIndependentCI" : "WhimwrenIndependentCI";
+    string otherLocal = runningBrand == "whimwren" ? "WhimwrenIndependentCI" : "WhimwrenIndependentCI";
     Ok(ParseRefusal(Launch("ghConfigDir", "\"" + (Profile + @"\AppData\Local\" + otherLocal + @"\companion-gh\gh").Replace(@"\", @"\\") + "\"")) == "LAUNCH_FILE_GH_CONFIG", "launch-gh-config-other-brand-refused");
     Ok(ParseRefusal(Launch("homeDir", "\"" + (Profile + @"\AppData\Local\" + otherLocal + @"\companion-gh\home").Replace(@"\", @"\\") + "\"")) == "LAUNCH_FILE_GH_CONFIG", "launch-home-other-brand-refused");
 

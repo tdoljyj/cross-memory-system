@@ -55,9 +55,9 @@ def complete_linux_b():
     form, = (a.value for n in tree.body if isinstance(n, ast.If) and isinstance(n.test, ast.Name) and n.test.id == 'FLEET'
              for a in n.body if isinstance(a, ast.Assign) and isinstance(a.targets[0], ast.Name) and a.targets[0].id == 'FORM')
     tail = next(ast.literal_eval(v) for k, v in zip(form.keys, form.values) if k.value == 'B_DONE')
-    tail = tail.replace('/var/lib/clued-independent-ci/resident/upgrade/o1.json', '"$SOURCE/var/lib/clued-independent-ci/resident/upgrade/o1.json"')
-    tail = tail.replace('/etc/clued-independent-ci/formal-source-manifest-v2.json', '"$SOURCE/etc/clued-independent-ci/formal-source-manifest-v2.json"')
-    base = Path(source['prefix']) / 'root' / ('clued-ci-first-install-' + commit[:8])
+    tail = tail.replace('/var/lib/whimwren-independent-ci/resident/upgrade/o1.json', '"$SOURCE/var/lib/whimwren-independent-ci/resident/upgrade/o1.json"')
+    tail = tail.replace('/etc/whimwren-independent-ci/formal-source-manifest-v2.json', '"$SOURCE/etc/whimwren-independent-ci/formal-source-manifest-v2.json"')
+    base = Path(source['prefix']) / 'root' / ('whimwren-ci-first-install-' + commit[:8])
     base.mkdir(parents=True)
     git_core = subprocess.check_output(['git', '--exec-path'], text=True).strip()
     bash = find_git_bash(git_core, os.environ.get('ProgramFiles'))
@@ -70,7 +70,7 @@ def complete_linux_b():
 write(source['source'] + '/.git/HEAD', (commit + '\n').encode())
 write(source['manifest'], (package / 'record/source-manifest.json').read_bytes())
 write(source['resident'] + '/manifest.json', (package / 'linux/manifest.json').read_bytes())
-write(source['prefix'] + '/opt/x', (package / 'linux/bin/clued-ci-resident-linux').read_bytes())
+write(source['prefix'] + '/opt/x', (package / 'linux/bin/whimwren-ci-resident-linux').read_bytes())
 for unit in tool.UNITS:
     write(source['units'] + '/' + unit, unit.encode())
 for role in tool.ROLES:
@@ -92,10 +92,10 @@ shutil.copytree(source['prefix'], target['prefix'])
 with patch.object(tool, 'fs_id', return_value='2222'):
     before = tool.version_facts(target, host)
     assert before['pinsOk'] and before['liveMatchesCurrent'] is False
-    if command != ['--distribution', 'CluedResident-Linux', '--exec', '/bin/true']:
-        args = ['--distribution', 'CluedResident-Linux', '--user', 'root', '--exec', '/usr/bin/python3.12', '-I', '-B']
+    if command != ['--distribution', 'WhimwrenResident-Linux', '--exec', '/bin/true']:
+        args = ['--distribution', 'WhimwrenResident-Linux', '--user', 'root', '--exec', '/usr/bin/python3.12', '-I', '-B']
         assert command[:-1] == args, command
-        rel = Path(command[-1]).relative_to('/opt/clued-independent-ci/source-v2/work/independent-ci-resident-v1')
+        rel = Path(command[-1]).relative_to('/opt/whimwren-independent-ci/source-v2/work/independent-ci-resident-v1')
         finish = runpy.run_path(str(resident / rel))['finish_import']
         def refused(windows_current):
             record = Path(tool.ordinal_record_path(target, 1))

@@ -580,7 +580,7 @@ test('work admission v2: safeToRerun only for a first-admission boundary refusal
     const x = await run({ answer: () => ({ ...blocked('full_admission_rejected'), diagnostic: { reasonCodes } }) });
     assert.deepEqual([x.status, x.reason, x.sideEffects, x.safeToRerun], ['BLOCKED', 'full_admission_rejected', 0, true], reasonCodes.join());
     // through the entry's real outcome record and the stage fact's view of it
-    const written = await writeOutcome({ receiptsRoot: await tempDir(t, 'clued-no-role-'), nonce: randomUUID().replace(/-/g, ''), plan: { stage: 1, entryRole: 'work-admission' }, jobIds: [], result: x });
+    const written = await writeOutcome({ receiptsRoot: await tempDir(t, 'whimwren-no-role-'), nonce: randomUUID().replace(/-/g, ''), plan: { stage: 1, entryRole: 'work-admission' }, jobIds: [], result: x });
     const facts = outcomeFacts(written);
     assert.deepEqual([facts.safeToRerun, facts.sideEffects, facts.mayHavePublished, facts.diagnostic.reasonCodes.includes('admission_binding_required')], [true, 0, false, true], reasonCodes.join());
     assert.equal(outcomeFailureCode(written, 1), 'NODE_ROLE_NOT_HELD', reasonCodes.join());

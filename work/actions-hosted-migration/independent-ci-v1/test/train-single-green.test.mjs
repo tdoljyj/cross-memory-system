@@ -74,9 +74,9 @@ function proven(now, claimId) {
   const since = iso(now - 20 * 60_000);
   return {
     holders: { onDuty: true, holders: [{ claimId, taskId: claimId, boundPrs: [`${REPO}#${PR}`], prs: [PR], boundPr: `${REPO}#${PR}`, pr: PR, mergeSlotUntil: iso(now + 600_000), takenAt: since, ciState: 'running', ciHeadSha: HEAD, hardCapUntil: iso(now + 3600_000) }] },
-    proof: { contract: 'clued.independent-ci.train-sweep-proof/1', writtenAt: iso(now - 60_000), runId: '0123456789abcdef-0123456789ab', mode: 'on', pr: PR, headSha: HEAD, claimId, since,
+    proof: { contract: 'whimwren.independent-ci.train-sweep-proof/1', writtenAt: iso(now - 60_000), runId: '0123456789abcdef-0123456789ab', mode: 'on', pr: PR, headSha: HEAD, claimId, since,
       mainSha: BASE, clean: true, unconfirmed: 0, fullSweepSinceOn: true, slotHardCapMinutes: 120, sweepFreshMs: 900_000, prUpdatedCursor: iso(now - 61_000) },
-    front: { contract: 'clued.independent-ci.train-front-batch/1', writtenAt: iso(now - 60_000), runId: '0123456789abcdef-0123456789ab', pr: PR, headSha: HEAD, baseSha: BASE, testSha: S, testTree: S_TREE,
+    front: { contract: 'whimwren.independent-ci.train-front-batch/1', writtenAt: iso(now - 60_000), runId: '0123456789abcdef-0123456789ab', pr: PR, headSha: HEAD, baseSha: BASE, testSha: S, testTree: S_TREE,
       claimId, since, attempt: 1 },
     pulls: { complete: true, pulls: [{ number: PR, updatedAt: iso(now - 10_000) }, { number: 700, updatedAt: iso(now - 120_000) }], newest: iso(now - 10_000) },
   };
@@ -108,9 +108,9 @@ async function stage8(t, { trainMode = 'on', trainModeUnreadable = false, testSh
 const code8 = r => outcomeFailureCode({ status: r.status, reason: r.reason, sideEffects: r.sideEffects, mayHavePublished: false }, 8);
 
 test('train mode channel: the resident writes one exact record into the stage directory; anything else is off', async t => {
-  assert.equal(stageTrainModeText('on'), '{"contract":"clued.independent-ci.stage-train-mode/1","trainMode":"on"}');
+  assert.equal(stageTrainModeText('on'), '{"contract":"whimwren.independent-ci.stage-train-mode/1","trainMode":"on"}');
   for (const mode of ['off', 'shadow', 'on']) assert.equal(parseStageTrainMode(Buffer.from(stageTrainModeText(mode))), mode);
-  for (const bytes of [null, Buffer.from(''), Buffer.from('{"trainMode":"on"}'), Buffer.from(stageTrainModeText('on') + '\n'), Buffer.from('{"contract":"clued.independent-ci.stage-train-mode/1","trainMode":"ON"}'),
+  for (const bytes of [null, Buffer.from(''), Buffer.from('{"trainMode":"on"}'), Buffer.from(stageTrainModeText('on') + '\n'), Buffer.from('{"contract":"whimwren.independent-ci.stage-train-mode/1","trainMode":"ON"}'),
     Buffer.from(' ' + stageTrainModeText('on'))]) assert.equal(parseStageTrainMode(bytes), 'off');
   assert.throws(() => stageTrainModeText('maybe'), { code: 'TRAIN_MODE_REFUSED' });
   const dir = await tempDir(t);

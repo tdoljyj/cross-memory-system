@@ -34,7 +34,7 @@ const retryAfter = (last, source) => last.source !== source && typeof last.code 
   : last.code === 'RENEW_PENDING_APPROVAL' && retrySeconds(last.retryAfterSeconds) ? last.retryAfterSeconds * 1000
   : last.waiting || HOURLY.includes(last.code) ? HOUR : last.code === 'RENEW_BUSY' ? 120_000 : DAY;
 const validTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
-const serviceHash = createHash('sha1').update(Buffer.from('CLUEDCIRESIDENT', 'utf16le')).digest();
+const serviceHash = createHash('sha1').update(Buffer.from('WHIMWRENCIRESIDENT', 'utf16le')).digest();
 const residentSid = 'S-1-5-80-' + Array.from({length:5}, (_,i)=>serviceHash.readUInt32LE(4*i)).join('-');
 
 export async function writeObservation(file, value) {

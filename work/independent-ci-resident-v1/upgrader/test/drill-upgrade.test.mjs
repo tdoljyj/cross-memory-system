@@ -4,7 +4,7 @@
 //     validators, keeps state\PAUSED.json, state\status.json and a real receipt chain; the upgrader reads it through the real
 //     file-based ResidentPort;
 //   - the SCM and upgrade-apply.ps1 as one JSON file (fixtures.mjs FakeWindows);
-//   - the companion's upgrade-mailbox lane with a JS stand-in of clued-ci-upgrade-linux behind it, through the real
+//   - the companion's upgrade-mailbox lane with a JS stand-in of whimwren-ci-upgrade-linux behind it, through the real
 //     UpgradeMailbox / LinuxPort / responseFromTool (B3's Python tool needs a whole fake Linux host with a signer and a Source v2
 //     bundle; its own tests, test/test_upgrade_linux.py, cover it);
 //   - the Grant door, approved or rejected on "the page".
@@ -40,7 +40,7 @@ const MIN = 60_000;
 // ---- packages ----
 
 async function buildPackages(t, count) {
-  const root = await tempDir(t, 'clued-drill-pkg-');
+  const root = await tempDir(t, 'whimwren-drill-pkg-');
   const node = path.join(root, 'node.exe');
   await fs.writeFile(node, 'not really node');
   const record = path.join(root, 'record');
@@ -148,7 +148,7 @@ class LinuxToolStandIn {
     this.quiescent = true;
     this.retained = [];
   }
-  // A refusal as clued-ci-upgrade-linux prints it (main(): the detailed code, and the A8 class code the upgrader acts on).
+  // A refusal as whimwren-ci-upgrade-linux prints it (main(): the detailed code, and the A8 class code the upgrader acts on).
   refuse(sub, code, upgradeCode) { return this.out(1, { status: 'REFUSED', sub, code, upgradeCode, detail: {} }); }
   async state() { return JSON.parse(await fs.readFile(this.file, 'utf8')); }
   async save(s) { await fs.writeFile(this.file, canonicalJson(s) + '\n'); }
@@ -218,7 +218,7 @@ class DrillCompanion {
 // ---- one node ----
 
 async function makeNode(t, shared, { failVerify = () => false } = {}) {
-  const root = await tempDir(t, 'clued-drill-root-');
+  const root = await tempDir(t, 'whimwren-drill-root-');
   const clock = fakeClock(T0);
   const [base] = shared.pkgs;
   await installUpgradeOrdinal1(root, base, { upgraderManifest: base.manifest.upgrader.manifestSha256, nodeProfile: base.manifest.nodeProfileSha256, nodeIdentity: base.manifest.nodeIdentitySha256 });

@@ -23,7 +23,7 @@ const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.e
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-probe-test-'));
 after(() => removeTestDirectory(tmp));
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
-const ownMutexes = `$script:Drill.HostMutex = ${q(`Local\\CluedDrillProbeTest-${path.basename(tmp)}-host`)}; $script:Drill.BootMutex = ${q(`Local\\CluedDrillProbeTest-${path.basename(tmp)}-boot`)}`;
+const ownMutexes = `$script:Drill.HostMutex = ${q(`Local\\WhimwrenDrillProbeTest-${path.basename(tmp)}-host`)}; $script:Drill.BootMutex = ${q(`Local\\WhimwrenDrillProbeTest-${path.basename(tmp)}-boot`)}`;
 function ps(expr) {
   const r = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
     `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $ProgressPreference='SilentlyContinue'; . ${q(script)}; ${ownMutexes}; ConvertTo-Json -Depth 12 -Compress -InputObject $(${expr})`], { encoding: 'utf8', timeout: 120000 });
@@ -72,7 +72,7 @@ test('a reference or path that is not of the expected shape is refused before an
 
 test('the file inventory is one file in drill/, read by the drill, and always names the pinned python', opts, () => {
   const doc = JSON.parse(fs.readFileSync(filesList, 'utf8'));
-  assert.equal(doc.contract, 'clued.drill.guest-probe-files/1');
+  assert.equal(doc.contract, 'whimwren.drill.guest-probe-files/1');
   assert.ok(Array.isArray(doc.paths) && doc.paths.includes('/usr/bin/python3.12'));
   assert.equal(arr(ps(`@(Read-DrillProbeFiles)`)).includes('/usr/bin/python3.12'), true);
   // the drill reads it from the one place, whatever the host's working directory
@@ -80,7 +80,7 @@ test('the file inventory is one file in drill/, read by the drill, and always na
   // a damaged inventory is refused by name (the caller then records "not run"), never read as an empty one
   const bad = path.join(tmp, 'bad-files.json'); fs.writeFileSync(bad, '{"contract":"x","paths":["/usr/bin/python3.12"]}');
   assert.equal(ps(`try { Read-DrillProbeFiles ${q(bad)}; 'read' } catch { (Get-DrillCode $_).code }`), 'DRILL_PROBE_FILES_REFUSED');
-  fs.writeFileSync(bad, '{"contract":"clued.drill.guest-probe-files/1","paths":[]}');
+  fs.writeFileSync(bad, '{"contract":"whimwren.drill.guest-probe-files/1","paths":[]}');
   assert.equal(ps(`try { Read-DrillProbeFiles ${q(bad)}; 'read' } catch { (Get-DrillCode $_).code }`), 'DRILL_PROBE_FILES_REFUSED');
 });
 
@@ -139,20 +139,20 @@ const runGuest = (wslCmd, env = '') => ps(`${env}
 test('the guest side runs every command apart, as root, with a clean environment, and keeps each answer raw', opts, () => {
   const w = fakeWsl('guest-ok');
   const r = runGuest(w.cmd);
-  assert.equal(r.schema, 'clued.drill.guest-probe/1');
-  assert.equal(r.distribution, 'CluedResident-Linux');
+  assert.equal(r.schema, 'whimwren.drill.guest-probe/1');
+  assert.equal(r.distribution, 'WhimwrenResident-Linux');
   assert.equal(r.at, undefined, 'no clock read in the guest: the host stamps the record');
   const ids = r.commands.map(x => x.id);
   const DOCKER = ['docker-driver', 'docker-driver-status', 'docker-info-json', 'docker-image-ls', 'docker-image-inspect-all'];
   const SYSTEM = ['systemd-failed', 'systemd-is-system-running', 'systemd-version', 'runner-service-enabled', 'guest-nproc', 'guest-meminfo', 'guest-uname',
-    'systemd-verify:clued-ci-worker@.service', 'systemd-verify:clued-ci-wsprep@.service', 'systemd-verify:clued-ci-archive@.service'];
+    'systemd-verify:whimwren-ci-worker@.service', 'systemd-verify:whimwren-ci-wsprep@.service', 'systemd-verify:whimwren-ci-archive@.service'];
   // the readings a docker stuck in activating cannot hold up come first; every docker command last (review F2)
   assert.deepEqual(ids, ['guest-boot', 'file:/usr/bin/python3.12', 'file:/usr/bin/gitleaks', ...SYSTEM, ...DOCKER, `image:sha256:${HEX_A}`, `image:sha256:${HEX_B}`]);
   assert.ok(r.commands.every(x => x.exit === 0 && x.error === null && typeof x.stdout === 'string' && x.stdout.startsWith('ANSWER')));
   const calls = w.calls();
   assert.equal(calls.length, ids.length);
   for (const a of calls) {
-    assert.deepEqual(a.slice(0, 5), ['-d', 'CluedResident-Linux', '-u', 'root', '--exec']);
+    assert.deepEqual(a.slice(0, 5), ['-d', 'WhimwrenResident-Linux', '-u', 'root', '--exec']);
     assert.deepEqual(a.slice(5, 9), ['/usr/bin/env', '-i', 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', 'LANG=C']);
   }
   assert.deepEqual(calls[ids.indexOf(`image:sha256:${HEX_A}`)].slice(-2), ['_', `sha256:${HEX_A}`], 'a reference travels as an argument');
@@ -169,7 +169,7 @@ test('one command failing, or wsl itself missing, stops nothing and throws nothi
   assert.equal(r.commands.filter(x => x.exit === 0).length, ids.length - 1);
   const none = runGuest(path.join(tmp, 'no-such-wsl.exe'));
   const idsNone = commandsOf().map(x => x.id);
-  assert.equal(none.schema, 'clued.drill.guest-probe/1');
+  assert.equal(none.schema, 'whimwren.drill.guest-probe/1');
   assert.equal(none.commands.length, idsNone.length);
   assert.ok(none.commands.every(x => x.exit === null && typeof x.error === 'string' && x.error.length > 0), 'each one says why it did not answer');
 });
@@ -190,7 +190,7 @@ function guestWork(name, files) {
 }
 const LAUNCHER_FAILED = JSON.stringify({ exit: 1, terminal: { status: 'BOOTSTRAP_REFUSED', code: 'LAUNCHER_STAGE_FAILED' } });
 const ENTRY_LOG = { 'first-install.stdout.log': '{"name":"prepare","result":"ok","rejectCode":null,"detail":null}\r\n' };
-const PROBE = { schema: 'clued.drill.guest-probe/1', distribution: 'CluedResident-Linux',
+const PROBE = { schema: 'whimwren.drill.guest-probe/1', distribution: 'WhimwrenResident-Linux',
   commands: [{ id: 'docker-driver', script: 's', args: [], exit: 0, error: null, stdout: '"overlayfs"\n', stderr: '' }] };
 // A stub for Invoke-DrillGuest: every file reader runs over the directory (the stage files, the entry log, the probe's own spool), the probe
 // call is answered by $probeAnswer; $failStep names a step whose guest cannot be reached.
@@ -356,7 +356,7 @@ test('a probe cut by its outer bound keeps what the guest had spooled; a guest t
   assert.equal(probe.code, 'DRILL_GUEST_STEP_TIMEOUT', 'the cut is named');
   assert.equal(probe.partial, true);
   const got = readJson(path.join(runDir, 'stage-evidence.json'))['guest-probe'];
-  assert.equal(got.schema, 'clued.drill.guest-probe/1');
+  assert.equal(got.schema, 'whimwren.drill.guest-probe/1');
   assert.equal(got.partial, true);
   assert.equal(got.cutLines, 1, 'a line cut mid-write is counted, never read');
   assert.deepEqual(got.commands, [L1, L2]);
@@ -376,16 +376,16 @@ test('every reading the two inventories name is in the probe, and the main probe
   assert.match(text['docker-info-json'], /docker info --format '\{\{json \.\}\}'/);
   assert.match(text['docker-image-inspect-all'], /docker image ls -aq --no-trunc/);
   for (const field of ['\\.Id', 'json \\.RepoDigests', '\\.Os', 'json \\.Config\\.Env', 'json \\.Config\\.Volumes']) assert.match(text['docker-image-inspect-all'], new RegExp(field));
-  assert.match(text['runner-service-enabled'], /systemctl is-enabled --quiet actions\.runner\.tdoljyj-cross-memory-system\.clued-ci-home-linux-01\.service; echo "is-enabled-exit=\$\?"/);
+  assert.match(text['runner-service-enabled'], /systemctl is-enabled --quiet actions\.runner\.tdoljyj-cross-memory-system\.whimwren-ci-home-linux-01\.service; echo "is-enabled-exit=\$\?"/);
   assert.match(text['systemd-is-system-running'], /systemctl is-system-running/);
   assert.match(text['systemd-version'], /systemctl --version/);
   assert.equal(text['guest-nproc'], 'nproc');
   assert.match(text['guest-meminfo'], /MemTotal\|SwapTotal.*\/proc\/meminfo/);
   assert.equal(text['guest-uname'], 'uname -r');
   for (const u of ['worker', 'wsprep', 'archive']) {
-    const x = c.find(y => y.id === `systemd-verify:clued-ci-${u}@.service`);
+    const x = c.find(y => y.id === `systemd-verify:whimwren-ci-${u}@.service`);
     assert.ok(x); assert.match(x.script, /systemd-analyze verify "\$1"; echo "verify-exit=\$\?"/);
-    assert.deepEqual(x.args, [`/etc/systemd/system/clued-ci-${u}@.service`]);
+    assert.deepEqual(x.args, [`/etc/systemd/system/whimwren-ci-${u}@.service`]);
   }
   for (const x of c.filter(y => y.id.startsWith('file:'))) assert.match(x.script, /stat -c '%U:%G:%a:%F' -- "\$p"/, 'owner, group, mode and type of every inventory path');
   for (const x of c) assert.doesNotMatch(x.script, /systemctl (start|restart|stop|reset-failed)/, `${x.id} does not change anything`);
@@ -393,10 +393,10 @@ test('every reading the two inventories name is in the probe, and the main probe
 
 test('the inventory holds the 23 paths of the first offline inventory and the 8 of the second', opts, () => {
   const paths = arr(ps(`@(Read-DrillProbeFiles)`));
-  for (const p of ['/usr/bin/python3.12', '/usr/bin/git', '/usr/bin/docker', '/run/docker.sock', '/etc/docker/daemon.json', '/var/lib/clued-independent-ci-trivy-cache',
-    '/etc/systemd/system/clued-ci-worker@.service', '/var/lib/clued-independent-ci/resident/upgrade/o1.json',
-    '/usr/bin/systemd-run', '/usr/bin/systemd-analyze', '/usr/bin/systemctl', '/etc/wsl.conf', '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux',
-    '/opt/clued-independent-ci/resident-v1/manifest.json', '/var/lib/clued-independent-ci/formal-spool/incoming', '/var/lib/clued-independent-ci/formal-spool/outgoing']) {
+  for (const p of ['/usr/bin/python3.12', '/usr/bin/git', '/usr/bin/docker', '/run/docker.sock', '/etc/docker/daemon.json', '/var/lib/whimwren-independent-ci-trivy-cache',
+    '/etc/systemd/system/whimwren-ci-worker@.service', '/var/lib/whimwren-independent-ci/resident/upgrade/o1.json',
+    '/usr/bin/systemd-run', '/usr/bin/systemd-analyze', '/usr/bin/systemctl', '/etc/wsl.conf', '/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux',
+    '/opt/whimwren-independent-ci/resident-v1/manifest.json', '/var/lib/whimwren-independent-ci/formal-spool/incoming', '/var/lib/whimwren-independent-ci/formal-spool/outgoing']) {
     assert.ok(paths.includes(p), p);
   }
   assert.equal(paths.length, 31);
@@ -423,17 +423,17 @@ test('the late probe is the one command that starts a unit: a rejected worker in
   assert.equal(c.length, 1);
   assert.equal(c[0].id, 'trivy-cache-by-rejected-worker');
   const s = c[0].script;
-  const marks = ['stat -c', 'systemctl start "clued-ci-worker@${n}.service"', 'systemctl reset-failed "clued-ci-worker@${n}.service"'].map(x => s.indexOf(x));
+  const marks = ['stat -c', 'systemctl start "whimwren-ci-worker@${n}.service"', 'systemctl reset-failed "whimwren-ci-worker@${n}.service"'].map(x => s.indexOf(x));
   const lastStat = s.lastIndexOf('stat -c');
   assert.ok(marks[0] >= 0 && marks[0] < marks[1] && marks[1] < lastStat && lastStat < marks[2], 'before, start, after, reset');
-  assert.match(s, /d=\/var\/lib\/clued-independent-ci-trivy-cache/);
+  assert.match(s, /d=\/var\/lib\/whimwren-independent-ci-trivy-cache/);
   assert.match(s, /timeout 60 systemctl start/);
   assert.deepEqual(c[0].args, ['r8-probe-rejected']);
   assert.ok(!commandsOf().some(x => x.id === c[0].id), 'not among the main probe commands');
 });
 
 test('the late probe is merged into stage-evidence.json when it exists, kept apart when it does not, and never throws', opts, () => {
-  const LATE = { schema: 'clued.drill.guest-probe/1', distribution: 'CluedResident-Linux', commands: [{ id: 'trivy-cache-by-rejected-worker', exit: 0, stdout: 'root:root:700:directory\n' }] };
+  const LATE = { schema: 'whimwren.drill.guest-probe/1', distribution: 'WhimwrenResident-Linux', commands: [{ id: 'trivy-cache-by-rejected-worker', exit: 0, stdout: 'root:root:700:directory\n' }] };
   const stubLate = (answer) => `function Invoke-DrillGuest { param($Credential, $Script, $ArgumentList, $TimeoutMinutes, $Code, $Step, [switch]$Restartable)
     if ($Step -ceq 'guest-probe-late') { ${answer} } else { throw 'unexpected step' } }`;
   const withEvidence = path.join(tmp, 'late-with'); fs.mkdirSync(withEvidence, { recursive: true });

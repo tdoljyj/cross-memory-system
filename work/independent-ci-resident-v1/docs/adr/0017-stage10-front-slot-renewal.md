@@ -29,7 +29,7 @@
 1. holders 正好一个，并且已经绑定到本仓库的 PR。Native 的 touch 按 `bound_pr` 匹配，未绑定的队首走 §62.4 的绑定路径。
 2. PR 开着、没有合并、head 已知。
 3. head 上没有绿：
-   - GitHub 上没有 App 5368905 的 `kooyumi-merge-slot` 成功；
+   - GitHub 上没有 App 5368905 的 `whimwren-merge-slot` 成功；
    - Native 的 CI 状态不是这个 head 的 green。第 8 段的 30 分钟 green 时钟是留给合并的，touch running 会把它换掉。
 4. 二者满足其一：
    - **车头批次在跑或停靠**：本节点这个 head、这个认领的最新车头批次，执行器还没报告结束（没有对应的 frontOutcome），而且 Native 的 CI 时钟正跑在这个 head 上；

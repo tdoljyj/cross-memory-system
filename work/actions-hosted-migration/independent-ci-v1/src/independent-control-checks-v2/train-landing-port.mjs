@@ -203,7 +203,7 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
         || !['activate', 'stage', 'land', 'invalidate'].includes(transition)
         || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(createdAt ?? '') || !Number.isFinite(Date.parse(createdAt))) fail('LANDING_REF_REFUSED');
       const bearer = await credential();
-      const identity = { name: 'BeamingFace Merge Train', email: 'beamingface-merge-train@users.noreply.github.com', date: createdAt };
+      const identity = { name: 'Whimwren Merge Train', email: 'whimwren-merge-train@users.noreply.github.com', date: createdAt };
       const r = await send(`${root}/git/commits`, 'POST', bearer, {
         author: identity, committer: identity, message: `whimwren-train/2 ${transition} ${effectId}`, tree: treeOid, parents: [parentOid],
       });

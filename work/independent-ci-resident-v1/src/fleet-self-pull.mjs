@@ -96,7 +96,7 @@ export function acceptanceFromTarget(target, bytes) {
   const at = Date.parse(target.accepted_at);
   const acceptedAt = new Date(Math.floor(at / 1000) * 1000).toISOString().replace('.000Z', 'Z');
   // B7 rename: the sealed hash says which name a sealed version's acceptance carries; an unsealed version (before order 25) was
-  // published before the rename, so its acceptance carries the clued name its own package reads.
+  // published before the rename, so its acceptance carries the pre-rename name its own package reads.
   const [current, legacy] = acceptanceCandidatesOf(r, { decision: target.grant_id, receipt: target.receipt_id, acceptedAt });
   const acceptance = !needsSeal(target) ? legacy : [current, legacy].find(a => sha256(acceptanceBytes(a)) === target.acceptance_sha256);
   check(acceptance, 'FLEET_ACCEPTANCE_SEAL_MISMATCH');
@@ -388,7 +388,7 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
 }
 
 export function residentSelfPull({ root, repository, clock = Date.now,
-  deliveryRoot = process.platform === 'win32' && !process.env.WHIMWREN_UNDER_TEST && !process.env.CLUED_UNDER_TEST && !process.env.NODE_TEST_CONTEXT
+  deliveryRoot = process.platform === 'win32' && !process.env.WHIMWREN_UNDER_TEST && !process.env.NODE_TEST_CONTEXT
     ? DELIVERY_ROOT : null,
   submit = (id, payload) => dropFleetRequest(root, id, payload) }) {
   const at = (...parts) => path.join(root, ...parts);

@@ -35,7 +35,7 @@ P1b 的内核兼容核对不可省略：已知内核上的成功不外推到公�
 
 在 Owner 会话里用 `wsl -d <发行版> -u root` 运行，发行版取该节点档案的 `wslDistribution`（TURING 是 `Ubuntu-24.04`）。时间窗口由协调会话排。
 
-B7 改名：本目录的文件名已是 whimwren-*；装到节点上的名字（`/etc/sysctl.d/`、`/usr/local/lib/`、`/var/lib/` 下和单元名）随节点品牌（`node_name`），旧根 `/opt/clued-independent-ci` 下仍是 clued-*，所以下文命令里的安装路径照旧。已装好的节点不用重装。
+B7 改名：本目录的文件名已是 whimwren-*；装到节点上的名字（`/etc/sysctl.d/`、`/usr/local/lib/`、`/var/lib/` 下和单元名）随节点品牌（`node_name`），旧根 `/opt/whimwren-independent-ci` 下仍是 whimwren-*，所以下文命令里的安装路径照旧。已装好的节点不用重装。
 
 | 文件 | sha256 |
 |---|---|
@@ -44,8 +44,8 @@ B7 改名：本目录的文件名已是 whimwren-*；装到节点上的名字（
 
 1. 复制到 root 目录，核对上表哈希。`PKG` 是本目录在 WSL 里的路径；哈希不一致就停下。
    ```
-   S=/var/lib/clued-wsl-host-tuning/staging-$(date -u +%Y%m%dT%H%M%SZ)
-   install -d -o root -g root -m 0700 /var/lib/clued-wsl-host-tuning "$S"
+   S=/var/lib/whimwren-wsl-host-tuning/staging-$(date -u +%Y%m%dT%H%M%SZ)
+   install -d -o root -g root -m 0700 /var/lib/whimwren-wsl-host-tuning "$S"
    install -o root -g root -m 0700 "$PKG/whimwren-wsl-host-tuning" "$S/"
    install -o root -g root -m 0600 "$PKG/60-whimwren-ci-hvsock-memory.conf" "$S/"
    sha256sum "$S"/*
@@ -54,7 +54,7 @@ B7 改名：本目录的文件名已是 whimwren-*；装到节点上的名字（
    - 输出的 `planSha256` 必须等于 Whimwren 里 Owner 批准时记下的值，`bootOverrides` 必须为空。
    - 不一致就不要 apply：说明计划绑定的现值、文件状态或开机覆盖情况已经变了，要重新审批。
 3. 生效：`... apply --conf "$S/60-whimwren-ci-hvsock-memory.conf" --plan <已批准的 planSha256>`。以下情况会拒绝：
-   - `CI_UNIT_ACTIVE`：此刻有 `clued-ci-*` 或 `whimwren-ci-*` 单元在运行。它只看这一瞬间的 Linux 单元，看不到批次里 Windows 侧的阶段，也看不到检查之后才启动的单元，所以窗口仍要由协调会话排。
+   - `CI_UNIT_ACTIVE`：此刻有 `whimwren-ci-*` 或 `whimwren-ci-*` 单元在运行。它只看这一瞬间的 Linux 单元，看不到批次里 Windows 侧的阶段，也看不到检查之后才启动的单元，所以窗口仍要由协调会话排。
    - `DROP_IN_DIFFERS_OWNER_DECIDES`：目标位置已有内容不同的文件。
    - `KEY_OVERRIDDEN_AT_BOOT`：排在后面的 sysctl 文件显式设了同一键，或者有键名完全相同的 `-key` 行，开机时会覆盖或取消这里的设置。通配项不会覆盖显式键，不算。
    - `PREVIOUS_APPLY_NOT_ROLLED_BACK`：上一次 apply 没做完。先用那次的保存文件回退。
@@ -72,7 +72,7 @@ B7 改名：本目录的文件名已是 whimwren-*；装到节点上的名字（
 
 ## 内存守护（可选，与上面的配置分开批准）
 
-`clued-wsl-memguard` 每 60 秒运行一次，批次进行中也照常运行：
+`whimwren-wsl-memguard` 每 60 秒运行一次，批次进行中也照常运行：
 - 先按当前的 `net.core` 值算出 hv_sock 环形缓冲的阶数，再把各 zone 中不小于这个阶数的空闲块加起来。分配要在所有 zone 都凑不出块时才会失败，所以只看合计。
 - 合计少于 64 块时执行一次 `compact_memory`。如果 5 分钟内上一次整理只多出不到 8 块、而且之后仍低于 64 块，这一遍就跳过整理，免得对正在跑的扫描反复做无效的全量整理。上一次整理把合计拉回到 64 块以上的，下一次照常整理，不升级成丢缓存。
 - 还不够时执行 `drop_caches=1`（只丢干净的页缓存，不碰 slab、脏页和被映射的页），然后再整理一次。丢缓存最多 5 分钟一次，而且先写时间戳再丢。
@@ -84,7 +84,7 @@ B7 改名：本目录的文件名已是 whimwren-*；装到节点上的名字（
 
 | 文件 | 安装位置 | sha256 |
 |---|---|---|
-| `whimwren-wsl-memguard` | `/usr/local/lib/clued-wsl-host-tuning/`（0755） | `1d7f2c1420f938986a14794934f4533aeab7192f1175fb5e0e6492b4e61c9a2b` |
+| `whimwren-wsl-memguard` | `/usr/local/lib/whimwren-wsl-host-tuning/`（0755） | `1d7f2c1420f938986a14794934f4533aeab7192f1175fb5e0e6492b4e61c9a2b` |
 | `whimwren-wsl-memguard.service` | `/etc/systemd/system/`（0644） | `df73066d7cdb6d0e5c1254462359797fc963406827213f6fe2857264fe644592` |
 | `whimwren-wsl-memguard.timer` | `/etc/systemd/system/`（0644） | `f43a942ac473938b8f3d10d5b2fa79b96bcdb16d32286c9a9cd4638ce6cc4321` |
 
@@ -98,7 +98,7 @@ B7 改名：本目录的文件名已是 whimwren-*；装到节点上的名字（
 5. 回退：`guard-rollback --saved <guard-apply 输出的 saved>`。
    - 有文件被改过就拒绝，什么都不动。
    - 否则把定时器恢复到 apply 前记录的状态（原来没装就停用），执行 `reset-failed`，再把它装的文件移进状态目录；保存文件随后退役。
-6. 平时查看：`journalctl -u clued-wsl-memguard.service --since <时间>`。
+6. 平时查看：`journalctl -u whimwren-wsl-memguard.service --since <时间>`。
 
 ## 判定
 

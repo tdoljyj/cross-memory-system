@@ -1,7 +1,7 @@
 #!/bin/bash
-# First install, host preparation of the resident distribution (CluedResident-Linux), ROOT, idempotent: every step that is already
+# First install, host preparation of the resident distribution (WhimwrenResident-Linux), ROOT, idempotent: every step that is already
 # as wanted is only checked. Run by windows/first-install-host.ps1 (elevated, P1) through
-#   wsl.exe -d CluedResident-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=C LC_ALL=C HOME=/root \
+#   wsl.exe -d WhimwrenResident-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=C LC_ALL=C HOME=/root \
 #       /usr/bin/bash --noprofile --norc <this file> <debs dir> <debs list> <toolchain node tarball> <toolchain node sha256>
 # It makes the host reinstall/linux/first-install.py's phase A expects (host_ready): systemd as PID 1, cgroup v2, docker.service active
 # with the CONTAINERD image store, /usr/bin/python3.12 and /usr/bin/git, the toolchain node at its fixed path with the pinned sha256.
@@ -24,18 +24,14 @@
 # must name the containerd snapshotter.
 #
 # Exit 0 and last line {"status":"LINUX_HOST_READY",...}; exit 2 and {"status":"RESTART_THIS_DISTRIBUTION"} when systemd was just
-# enabled (P1 then restarts ONLY this distribution, `wsl -t CluedResident-Linux`, never `wsl --shutdown`, and runs this again);
+# enabled (P1 then restarts ONLY this distribution, `wsl -t WhimwrenResident-Linux`, never `wsl --shutdown`, and runs this again);
 # exit 1 and {"status":"REFUSED","code":...,"tail":...} otherwise (tail: the last lines the failing command wrote, JSON-escaped).
 set -euo pipefail
 umask 022
 # B7-4b: the node's own name. Names written below are in the new spelling (whimwren-*); a node under the old root keeps
-# the old clued spelling, derived here. The brand is read from this script's own location, never from a switch.
-case "${BASH_SOURCE[0]:-}" in /opt/whimwren-independent-ci/*) NODE_BRAND=whimwren ;; *) NODE_BRAND=clued ;; esac
-nodeName() {  # nodeName <name written as whimwren-*> [brand]
-  local n=$1 b=${2:-$NODE_BRAND}
-  if [ "$b" = whimwren ]; then printf '%s' "$n"; return 0; fi
-  printf '%s' "$n" | sed -e 's/Whimwren/Clued/g' -e 's/whimwren/clued/g' -e 's/WHIMWREN/CLUED/g'
-}
+# the pre-rename spelling, derived here. The brand is read from this script's own location, never from a switch.
+NODE_BRAND=whimwren   # Whimwren rename, round C: the old install root exists on no node, so a name has one spelling only
+nodeName() { printf '%s' "$1"; }  # nodeName <name> [brand]: the name as written
 refuse() { echo "{\"status\":\"REFUSED\",\"code\":\"$1\"}"; exit 1; }
 # a refusal with the failing command's output tail (stderr and stdout, 25 lines), escaped for JSON
 refuse_tail() {
@@ -51,7 +47,7 @@ DEBS=$1; LIST=$2; NODE_TGZ=$3; NODE_SHA=$4
 [ -f "$LIST" ] && [ ! -L "$LIST" ] || refuse DEBS_LIST_MISSING
 [ -f "$NODE_TGZ" ] && [ ! -L "$NODE_TGZ" ] || refuse TOOLCHAIN_NODE_TARBALL_MISSING
 export DEBIAN_FRONTEND=noninteractive
-NODE=/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node
+NODE=/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node
 DAEMON=/etc/docker/daemon.json
 # the boot clock step 4 waits on
 UPTIME=/proc/uptime
@@ -67,7 +63,7 @@ if [ "$(cat /proc/1/comm)" != systemd ]; then
       printf '[boot]\nsystemd=true\n' > /etc/wsl.conf
     fi
   fi
-  echo '{"status":"RESTART_THIS_DISTRIBUTION","windows":"wsl -t CluedResident-Linux","never":"wsl --shutdown"}'; exit 2
+  echo '{"status":"RESTART_THIS_DISTRIBUTION","windows":"wsl -t WhimwrenResident-Linux","never":"wsl --shutdown"}'; exit 2
 fi
 # 2. cgroup v2 (unified hierarchy)
 [ -e /sys/fs/cgroup/cgroup.controllers ] || refuse CGROUP_V2_REQUIRED
@@ -79,7 +75,7 @@ grep -qvE '^[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9._+~-]{0,200}\.deb$' "$LIST" && r
 (cd "$DEBS" && sha256sum --quiet --strict -c "$LIST") >"$LOG" 2>&1 || refuse_tail DEBS_NOT_THE_PINNED_FILES "$LOG"
 mapfile -t FILES < <(cut -d' ' -f3- "$LIST")
 # the runner slots' rootless-docker packages (the manifest's target "runner-host": uidmap, slirp4netns, rootlesskit and their
-# libraries) are not this distribution's: linux/bin/clued-runner-slots --prepare-host installs them into the slot's own distribution
+# libraries) are not this distribution's: linux/bin/whimwren-runner-slots --prepare-host installs them into the slot's own distribution
 # (cbe653ca step 4; test_runner_slot_linux.py and test-bootstrap.ps1 hold this list equal to the manifest's)
 RUNNER_HOST_PACKAGES=(libslirp0 libsubid4 rootlesskit slirp4netns uidmap)
 KEEP=()
@@ -169,12 +165,12 @@ else
   found=$(find "$T" -path '*/bin/node' -type f)
   [ "$(printf '%s\n' "$found" | grep -c .)" = 1 ] || { rm -rf "$T"; refuse TOOLCHAIN_NODE_NOT_ONE_IN_THE_TARBALL; }
   [ "$(sha256sum "$found" | cut -d' ' -f1)" = "$NODE_SHA" ] || { rm -rf "$T"; refuse TOOLCHAIN_NODE_NOT_THE_PINNED_ONE; }
-  [ -e /var/lib/clued-independent-ci ] || install -d -o root -g root -m 0700 /var/lib/clued-independent-ci
-  install -d -o root -g root -m 0755 /var/lib/clued-independent-ci/toolchain-build-legacy-v1
+  [ -e /var/lib/whimwren-independent-ci ] || install -d -o root -g root -m 0700 /var/lib/whimwren-independent-ci
+  install -d -o root -g root -m 0755 /var/lib/whimwren-independent-ci/toolchain-build-legacy-v1
   install -o root -g root -m 0755 "$found" "$NODE"
   rm -rf "$T"
 fi
-for d in /var/lib/clued-independent-ci /var/lib/clued-independent-ci/toolchain-build-legacy-v1; do
+for d in /var/lib/whimwren-independent-ci /var/lib/whimwren-independent-ci/toolchain-build-legacy-v1; do
   [ -d "$d" ] && [ ! -L "$d" ] && [ "$(stat -c %u "$d")" = 0 ] && [ $(( 0$(stat -c %a "$d") & 022 )) = 0 ] || refuse "TOOLCHAIN_DIRECTORY_NOT_ROOT_PROTECTED:$d"
 done
 [ ! -L "$NODE" ] && [ "$(stat -c %u "$NODE")" = 0 ] && [ $(( 0$(stat -c %a "$NODE") & 022 )) = 0 ] || refuse TOOLCHAIN_NODE_NOT_ROOT_PROTECTED

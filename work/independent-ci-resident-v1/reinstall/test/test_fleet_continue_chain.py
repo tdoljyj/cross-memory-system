@@ -229,7 +229,7 @@ class Chain(unittest.TestCase):
         base.ContinueGenerator.parses(self, data)
 
     def test_cut_off_inside_the_uninstall_with_services_deleted_and_no_rename_is_resume_pys_finish(self):
-        for services in (NONE, dict(ALL, CluedCIUpgrader=False)):   # all deleted: finished elevated; some still there: Step-FinishUninstall stops on them
+        for services in (NONE, dict(ALL, WhimwrenCIUpgrader=False)):   # all deleted: finished elevated; some still there: Step-FinishUninstall stops on them
             with self.subTest(services=services):
                 self.tearDown_scene()
                 data, facts = self.cut_off(services)
@@ -248,8 +248,8 @@ class Chain(unittest.TestCase):
         self.assertEqual((caught.exception.code, caught.exception.detail), ('PRIOR_UNINSTALL_NOT_RESUMES_CASE', 'PRIOR_PREFLIGHT_NOT_THE_ORIGINAL_PINS'))
 
     def test_cut_off_inside_the_uninstall_in_any_other_state_is_refused_with_what_was_seen(self):
-        for services, root, kw, code in ((dict(ALL, CluedCIResident=None), True, {}, 'PRIOR_LAUNCH_CUT_OFF_INSIDE_THE_UNINSTALL_STATE_UNKNOWN'),   # not known
-                                         (dict(NONE, CluedCIUpgrader=True), False, {}, 'PRIOR_LAUNCH_CUT_OFF_INSIDE_THE_UNINSTALL_STATE_UNKNOWN'),   # renamed, a service still there
+        for services, root, kw, code in ((dict(ALL, WhimwrenCIResident=None), True, {}, 'PRIOR_LAUNCH_CUT_OFF_INSIDE_THE_UNINSTALL_STATE_UNKNOWN'),   # not known
+                                         (dict(NONE, WhimwrenCIUpgrader=True), False, {}, 'PRIOR_LAUNCH_CUT_OFF_INSIDE_THE_UNINSTALL_STATE_UNKNOWN'),   # renamed, a service still there
                                          (NONE, False, {'kept_name': 'resident-uninstalled-20261112T080000Z-0123456789ab'}, 'PRIOR_LAUNCH_CUT_OFF_INSIDE_THE_UNINSTALL_STATE_UNKNOWN'),   # renamed before this launch
                                          (NONE, False, {'dry_run': DRY_RUN.replace(b'"executorAlive": false', b'"executorAlive": true')}, 'PRIOR_UNINSTALL_DRY_RUN_REFUSED')):
             with self.subTest(code=code, root=root, kw=sorted(kw)):

@@ -19,7 +19,7 @@ import sys
 from unittest.mock import patch
 
 launcher = sys.argv[1]
-work = Path(r'C:\clued-ci\runner\_work\_temp\reinstall')
+work = Path(r'C:\whimwren-ci\runner\_work\_temp\reinstall')
 plan_file = work / 'install-plan.json'
 sys.argv = [launcher, r'D:\resident-fixture', 'sddl', 'generate.py', '--fleet-plan', str(plan_file), '--check']
 fixture_reads = [
@@ -38,7 +38,7 @@ for original in (work, plan_file, str(plan_file).upper()):
     assert mapped is original, f'测试工作路径被重写: {original} -> {mapped}'
 
 sibling = Path(str(work) + '-other') / 'install-plan.json'
-expected = work / 'host-fixture' / 'clued-ci' / sibling.relative_to(r'C:\clued-ci')
+expected = work / 'host-fixture' / 'whimwren-ci' / sibling.relative_to(r'C:\whimwren-ci')
 assert fixture_path(sibling) == expected, '同名前缀的相邻目录仍应映射到隔离夹具'
 `, launcher], { encoding: 'utf8' });
   assert.equal(check.status, 0, check.error?.message ?? check.stderr);

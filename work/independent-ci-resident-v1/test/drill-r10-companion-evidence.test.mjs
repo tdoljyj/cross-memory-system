@@ -61,7 +61,7 @@ test('G2: the companion tasks\' events: since the entry started, at most 50 of 3
     $read = Read-EntryTaskEvents ${SINCE} 50 { param($x) $script:asked = $x; $events }
     [ordered]@{ asked = $script:asked; read = $read; none = (Read-EntryTaskEvents ${SINCE} 50 ${noMatch}); denied = (Read-EntryTaskEvents ${SINCE} 50 ${denied}) }`);
   assert.equal(got.asked, "*[System[TimeCreated[@SystemTime>='2026-11-24T08:51:23.000Z']]] and *[EventData[" +
-    ['CluedCIResidentCompanion', 'CluedCIResidentCompanionWslImport', 'CluedCIResidentCompanionFallback', 'CluedCIResidentNotifier'].map(t => `Data[@Name='TaskName']='\\Clued\\${t}'`).join(' or ') + ']]');
+    ['WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionWslImport', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentNotifier'].map(t => `Data[@Name='TaskName']='\\Whimwren\\${t}'`).join(' or ') + ']]');
   assert.equal(got.read.state, 'read');
   assert.equal(got.read.items.length, 50);
   assert.deepEqual({ ...got.read.items[0], message: undefined }, { at: '2026-11-24T09:40:00.0000000+00:00', id: 101, activityId: '0b5e2f3a-1111-2222-3333-444455556666', message: undefined });
@@ -75,19 +75,19 @@ test('G2: the companion account\'s logons and refused logons, by their named fie
   const ev = (id, data) => `$(& { $e = [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:01Z'; Id = ${id}; xmlText = ${q(`<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><EventID>${id}</EventID></System><EventData>${Object.entries(data).map(([k, v]) => `<Data Name="${k}">${v}</Data>`).join('')}</EventData></Event>`)} }
     $e | Add-Member -MemberType ScriptMethod -Name ToXml -Value { $this.xmlText }; $e })`;
   const got = ps(`$script:asked = $null
-    $logon = ${ev(4624, { SubjectUserSid: 'S-1-5-18', SubjectUserName: 'CLUED-DRILL$', TargetUserSid: 'S-1-5-21-1-2-3-1002', TargetUserName: 'clued-companion', TargetLogonId: '0x2a6f1', LogonType: '4', LogonProcessName: 'Advapi  ', AuthenticationPackageName: 'Negotiate', ProcessName: 'C:\\Windows\\System32\\svchost.exe', IpAddress: '-', ElevatedToken: '%%1843' })}
-    $refused = ${ev(4625, { TargetUserSid: 'S-1-0-0', TargetUserName: 'clued-companion', Status: '0xc000006d', SubStatus: '0xc000006a', FailureReason: '%%2313', LogonType: '4', IpAddress: '-' })}
+    $logon = ${ev(4624, { SubjectUserSid: 'S-1-5-18', SubjectUserName: 'WHIMWREN-DRILL$', TargetUserSid: 'S-1-5-21-1-2-3-1002', TargetUserName: 'whimwren-companion', TargetLogonId: '0x2a6f1', LogonType: '4', LogonProcessName: 'Advapi  ', AuthenticationPackageName: 'Negotiate', ProcessName: 'C:\\Windows\\System32\\svchost.exe', IpAddress: '-', ElevatedToken: '%%1843' })}
+    $refused = ${ev(4625, { TargetUserSid: 'S-1-0-0', TargetUserName: 'whimwren-companion', Status: '0xc000006d', SubStatus: '0xc000006a', FailureReason: '%%2313', LogonType: '4', IpAddress: '-' })}
     $read = Read-EntryLogonEvents ${SINCE} 50 { param($x) $script:asked = $x; $logon; $refused }
     [ordered]@{ asked = $script:asked; read = $read; none = (Read-EntryLogonEvents ${SINCE} 50 ${noMatch}); denied = (Read-EntryLogonEvents ${SINCE} 50 ${denied}) }`);
-  assert.equal(got.asked, "*[System[(EventID=4624 or EventID=4625) and TimeCreated[@SystemTime>='2026-11-24T08:51:23.000Z']]] and *[EventData[Data[@Name='TargetUserName']='clued-companion']]");
+  assert.equal(got.asked, "*[System[(EventID=4624 or EventID=4625) and TimeCreated[@SystemTime>='2026-11-24T08:51:23.000Z']]] and *[EventData[Data[@Name='TargetUserName']='whimwren-companion']]");
   assert.deepEqual(got.read, { state: 'read', error: null, items: [
-    { at: '2026-11-24T09:40:01.0000000+00:00', id: 4624, TargetUserSid: 'S-1-5-21-1-2-3-1002', TargetUserName: 'clued-companion', TargetLogonId: '0x2a6f1', LogonType: '4',
+    { at: '2026-11-24T09:40:01.0000000+00:00', id: 4624, TargetUserSid: 'S-1-5-21-1-2-3-1002', TargetUserName: 'whimwren-companion', TargetLogonId: '0x2a6f1', LogonType: '4',
       LogonProcessName: 'Advapi', AuthenticationPackageName: 'Negotiate', ProcessName: 'C:\\Windows\\System32\\svchost.exe' },
-    { at: '2026-11-24T09:40:01.0000000+00:00', id: 4625, TargetUserSid: 'S-1-0-0', TargetUserName: 'clued-companion', Status: '0xc000006d', SubStatus: '0xc000006a', FailureReason: '%%2313', LogonType: '4' }] });
+    { at: '2026-11-24T09:40:01.0000000+00:00', id: 4625, TargetUserSid: 'S-1-0-0', TargetUserName: 'whimwren-companion', Status: '0xc000006d', SubStatus: '0xc000006a', FailureReason: '%%2313', LogonType: '4' }] });
   assert.deepEqual(got.none, { state: 'read', error: null, items: [] });
   assert.deepEqual(got.denied, { state: 'unreadable', error: 'denied', items: [] });
   // the account is the one the host creates
-  assert.match(fs.readFileSync(hostScript, 'utf8'), /\$CompanionAccountName = 'clued-companion'/);
+  assert.match(fs.readFileSync(hostScript, 'utf8'), /\$CompanionAccountName = 'whimwren-companion'/);
 });
 
 test('G2: the event queries are accepted by the event log as written (put to the Application log: read-only, no match needed)', opts, () => {
@@ -103,12 +103,12 @@ test('G2: the event queries are accepted by the event log as written (put to the
 test('G2 (review M1): a task engine event without a TaskName (311, 104) reaches the snapshot, on its own 50', opts, () => {
   const out = path.join(tmp, 'g2-engine'); fs.mkdirSync(out, { recursive: true });
   const list = path.join(tmp, 'g2-engine-list.json');
-  write(list, JSON.stringify({ contract: 'clued.drill.guest-failure-files/1', files: [{ root: 'ci', path: 'none\\x.json' }] }));
+  write(list, JSON.stringify({ contract: 'whimwren.drill.guest-failure-files/1', files: [{ root: 'ci', path: 'none\\x.json' }] }));
   const got = ps(`$script:asked = New-Object Collections.ArrayList
     $log = @(
-      [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:02Z'; Id = 311; ActivityId = $null; TaskName = $null; Message = 'Task Scheduler failed to start task engine "S-1-5-21-1-2-3-1002:CLUED-DRILL\\clued-companion:Password:" process due to an error occurring in "LUAIsElevatedToken". Command="taskhostw.exe". Error Value: 2147943726.' },
-      [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:01Z'; Id = 104; ActivityId = $null; TaskName = $null; Message = 'Task Scheduler failed to log on "CLUED-DRILL\\clued-companion". Failure occurred in "LogonUserExEx".' },
-      [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:00Z'; Id = 325; ActivityId = $null; TaskName = '\\Clued\\CluedCIResidentCompanion'; Message = 'Task Scheduler queued instance of task "\\Clued\\CluedCIResidentCompanion".' })
+      [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:02Z'; Id = 311; ActivityId = $null; TaskName = $null; Message = 'Task Scheduler failed to start task engine "S-1-5-21-1-2-3-1002:WHIMWREN-DRILL\\whimwren-companion:Password:" process due to an error occurring in "LUAIsElevatedToken". Command="taskhostw.exe". Error Value: 2147943726.' },
+      [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:01Z'; Id = 104; ActivityId = $null; TaskName = $null; Message = 'Task Scheduler failed to log on "WHIMWREN-DRILL\\whimwren-companion". Failure occurred in "LogonUserExEx".' },
+      [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T09:40:00Z'; Id = 325; ActivityId = $null; TaskName = '\\Whimwren\\WhimwrenCIResidentCompanion'; Message = 'Task Scheduler queued instance of task "\\Whimwren\\WhimwrenCIResidentCompanion".' })
     function Get-WinEvent([string]$LogName, [string]$FilterXPath, $ErrorAction) { [void]$script:asked.Add($LogName)
       if ($LogName -cne $script:EntryTaskSchedulerLogName) { throw 'not stood in' }
       $log | Where-Object { if ($FilterXPath.Contains("Data[@Name='TaskName']")) { $null -ne $_.TaskName -and $FilterXPath.Contains("'" + $_.TaskName + "'") } else { $FilterXPath.Contains('EventID=' + $_.Id) } } }
@@ -122,18 +122,19 @@ test('G2 (review M1): a task engine event without a TaskName (311, 104) reaches 
   assert.deepEqual(s.guest.taskEvents.items.map(e => e.id), [325]);
   assert.equal(s.guest.engineEvents.state, 'read');
   assert.deepEqual(s.guest.engineEvents.items.map(e => [e.id, e.at]), [[311, '2026-11-24T09:40:02.0000000+00:00'], [104, '2026-11-24T09:40:01.0000000+00:00']]);
-  assert.match(s.guest.engineEvents.items[0].message, /clued-companion:Password.*taskhostw\.exe/);
+  assert.match(s.guest.engineEvents.items[0].message, /whimwren-companion:Password.*taskhostw\.exe/);
 });
 
 test('G2: the memory, the processes (sorted, at most 50) and the WslService service, each with its own error', opts, () => {
   const got = ps(`$script:filter = $null
     $procs = @([pscustomobject]@{ Name = 'vmmemWSL'; ProcessId = 9000; ParentProcessId = 4; SessionId = 0; CreationDate = [datetime]'2026-11-24T09:00:00Z'; WorkingSetSize = 2147483648 },
-      [pscustomobject]@{ Name = 'CluedCompanionSupervisor.exe'; ProcessId = 812; ParentProcessId = 1200; SessionId = 0; CreationDate = [datetime]'2026-11-24T09:40:05Z'; WorkingSetSize = 10485760 }) +
+      [pscustomobject]@{ Name = 'WhimwrenCompanionSupervisor.exe'; ProcessId = 812; ParentProcessId = 1200; SessionId = 0; CreationDate = [datetime]'2026-11-24T09:40:05Z'; WorkingSetSize = 10485760 }) +
       @(1..60 | ForEach-Object { [pscustomobject]@{ Name = 'node.exe'; ProcessId = 7000 - $_; ParentProcessId = 812; SessionId = 0; CreationDate = $null; WorkingSetSize = 1024 } })
     [ordered]@{
       memory = (Read-EntryGuestMemory { [pscustomobject]@{ TotalVisibleMemorySize = 8388608; FreePhysicalMemory = 204800; TotalVirtualMemorySize = 9437184; FreeVirtualMemory = 307200 } })
       noMemory = (Read-EntryGuestMemory { throw (New-Object UnauthorizedAccessException 'denied') })
       processes = (Read-EntryGuestProcesses 50 { param($f) $script:filter = $f; $procs })
+      allProcesses = (Read-EntryGuestProcesses 100 { param($f) $procs })
       noProcesses = (Read-EntryGuestProcesses 50 { param($f) throw (New-Object UnauthorizedAccessException 'denied') })
       filter = $script:filter
       wsl = (Read-EntryWslService { [pscustomobject]@{ Status = 'Running'; StartType = 'Automatic' } })
@@ -141,12 +142,16 @@ test('G2: the memory, the processes (sorted, at most 50) and the WslService serv
       wqlAccepted = $(try { [void]@(Get-CimInstance -ClassName Win32_Process -Filter (Get-EntryGuestProcessFilter) -ErrorAction Stop); $true } catch { [string]$_.Exception.Message }) }`);
   assert.deepEqual(got.memory, { state: 'read', error: null, totalVisibleKb: 8388608, freePhysicalKb: 204800, totalVirtualKb: 9437184, freeVirtualKb: 307200 });
   assert.deepEqual(got.noMemory, { state: 'unreadable', error: 'denied' });
-  assert.equal(got.filter, ['wsl.exe', 'wslhost.exe', 'wslservice.exe', 'wslrelay.exe', 'vmmem', 'vmmemWSL', 'vmwp.exe', 'taskhostw.exe', 'CluedCompanionSupervisor.exe', 'node.exe'].map(n => `Name='${n}'`).join(' OR '));
+  assert.equal(got.filter, ['wsl.exe', 'wslhost.exe', 'wslservice.exe', 'wslrelay.exe', 'vmmem', 'vmmemWSL', 'vmwp.exe', 'taskhostw.exe', 'WhimwrenCompanionSupervisor.exe', 'node.exe'].map(n => `Name='${n}'`).join(' OR '));
   assert.equal(got.wqlAccepted, true, 'WMI accepts the filter as written');
   assert.equal(got.processes.state, 'read');
   assert.equal(got.processes.items.length, 50);
-  assert.deepEqual(got.processes.items[0], { name: 'CluedCompanionSupervisor.exe', pid: 812, parentPid: 1200, sessionId: 0, created: '2026-11-24T09:40:05.0000000+00:00', workingSetKb: 10240 });
-  assert.deepEqual(got.processes.items.slice(1, 3).map(p => [p.name, p.pid, p.created]), [['node.exe', 6940, null], ['node.exe', 6941, null]]);
+  // sorted by name, then pid: node.exe (60) < vmmemWSL < WhimwrenCompanionSupervisor.exe, so the first 50 are node.exe and the cap cuts the rest
+  assert.deepEqual(got.processes.items.slice(0, 2).map(p => [p.name, p.pid, p.created]), [['node.exe', 6940, null], ['node.exe', 6941, null]]);
+  assert.deepEqual([got.processes.items[49].name, got.processes.items[49].pid], ['node.exe', 6989]);
+  assert.equal(got.allProcesses.items.length, 62);
+  assert.deepEqual(got.allProcesses.items.slice(60).map(p => p.name), ['vmmemWSL', 'WhimwrenCompanionSupervisor.exe']);
+  assert.deepEqual(got.allProcesses.items[61], { name: 'WhimwrenCompanionSupervisor.exe', pid: 812, parentPid: 1200, sessionId: 0, created: '2026-11-24T09:40:05.0000000+00:00', workingSetKb: 10240 });
   assert.deepEqual(got.noProcesses, { state: 'unreadable', error: 'denied', items: [] });
   assert.deepEqual(got.wsl, { state: 'read', error: null, status: 'Running', startType: 'Automatic' });
   assert.deepEqual(got.noWsl, { state: 'unreadable', error: 'no WslService' });
@@ -176,7 +181,7 @@ test('G3: the guest\'s account is in the snapshot and counted within its 1 MiB b
   const ci = path.join(tmp, 'g3', 'ci');
   for (const n of ['a', 'b', 'c']) write(path.join(ci, 'big', `${n}.json`), n.repeat(60_000));
   const list = path.join(tmp, 'g3', 'list.json');
-  write(list, JSON.stringify({ contract: 'clued.drill.guest-failure-files/1', files: [{ root: 'ci', path: 'big\\*.json' }] }));
+  write(list, JSON.stringify({ contract: 'whimwren.drill.guest-failure-files/1', files: [{ root: 'ci', path: 'big\\*.json' }] }));
   const run = (name, reader) => {
     const out = path.join(tmp, 'g3', name); fs.mkdirSync(out, { recursive: true });
     ps(`Write-EntryFailureSnapshot ${q(out)} ${q(list)} @{ ci = ${q(ci)} } ${SINCE} ([ordered]@{ status = 'FIRST_INSTALL_STOPPED'; stopCode = 'LAUNCHER_STOPPED:COMPANION' }) { param($s, $m) @() } ${reader}`);
@@ -202,9 +207,9 @@ test('G4: the list brings back the companion switch\'s answer, its install recor
   write(path.join(ci, 'resident', 'install', 'companion-headless-pending.json'), '{"mode":"account"}');
   write(path.join(ci, 'resident', 'install', 'companion-account.json'), '{"companionSid":"S-1-5-21-1-2-3-1002"}');
   write(path.join(ci, 'resident', 'install', 'companion-build-0123', 'x.json'), '{"code":"NOT-A-RECORD"}');
-  write(path.join(users, 'clued-companion', 'AppData', 'Local', 'CluedIndependentCI', 'supervisor.json'), '{"code":"SUPERVISOR_TOKEN_REFUSED"}');
-  write(path.join(users, 'clued-companion.CLUED-DRILL', 'AppData', 'Local', 'CluedIndependentCI', 'supervisor.json'), '{"code":"SUPERVISOR_CHILD_EXITED"}');
-  write(path.join(users, 'Owner', 'AppData', 'Local', 'CluedIndependentCI', 'supervisor.json'), '{"code":"NOT-THE-COMPANION"}');
+  write(path.join(users, 'whimwren-companion', 'AppData', 'Local', 'WhimwrenIndependentCI', 'supervisor.json'), '{"code":"SUPERVISOR_TOKEN_REFUSED"}');
+  write(path.join(users, 'whimwren-companion.WHIMWREN-DRILL', 'AppData', 'Local', 'WhimwrenIndependentCI', 'supervisor.json'), '{"code":"SUPERVISOR_CHILD_EXITED"}');
+  write(path.join(users, 'Owner', 'AppData', 'Local', 'WhimwrenIndependentCI', 'supervisor.json'), '{"code":"NOT-THE-COMPANION"}');
   const out = path.join(root, 'out'); fs.mkdirSync(out, { recursive: true });
   ps(`Write-EntryFailureSnapshot ${q(out)} ${q(listFile)} @{ ci = ${q(ci)}; work = ${q(work)}; users = ${q(users)} } ${SINCE} ([ordered]@{ status = 'FIRST_INSTALL_STOPPED'; stopCode = 'x' }) { param($s, $m) @() } { param($s, $m) [ordered]@{} }`);
   const s = JSON.parse(fs.readFileSync(path.join(out, 'resident-failure-snapshot.json'), 'utf8'));
@@ -213,8 +218,8 @@ test('G4: the list brings back the companion switch\'s answer, its install recor
     ['work', 'prepare\\launch-20261124T085123Z\\companion-headless.stdout.json', { status: 'COMPANION_HEADLESS_FELL_BACK', result: { qualification: { supervisorCounts: '0,0' } } }],
     ['ci', 'resident\\install\\companion-account.json', { companionSid: 'S-1-5-21-1-2-3-1002' }],
     ['ci', 'resident\\install\\companion-headless-pending.json', { mode: 'account' }],
-    ['users', 'clued-companion\\AppData\\Local\\CluedIndependentCI\\supervisor.json', { code: 'SUPERVISOR_TOKEN_REFUSED' }],
-    ['users', 'clued-companion.CLUED-DRILL\\AppData\\Local\\CluedIndependentCI\\supervisor.json', { code: 'SUPERVISOR_CHILD_EXITED' }]]);
+    ['users', 'whimwren-companion\\AppData\\Local\\WhimwrenIndependentCI\\supervisor.json', { code: 'SUPERVISOR_TOKEN_REFUSED' }],
+    ['users', 'whimwren-companion.WHIMWREN-DRILL\\AppData\\Local\\WhimwrenIndependentCI\\supervisor.json', { code: 'SUPERVISOR_CHILD_EXITED' }]]);
   assert.doesNotMatch(JSON.stringify(s), /NOT-THE-COMPANION|NOT-A-RECORD/, 'no other account\'s profile, nothing inside a build directory');
   // on the guest the profiles are C:\Users
   assert.equal(ps('$script:EntryFailureRoots.users'), 'C:\\Users');

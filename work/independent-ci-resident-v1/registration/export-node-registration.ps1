@@ -17,7 +17,7 @@
 #                           never left with one key. It is a key operation: run it only in an install wave the Owner approved.
 #   -SelfTest               creates the two keys the way init-keys does (Get-KeyProviders, New-NodeKey; -KeyProvider as there,
 #                           software when not given) but in the current user's store (no elevation) under names only this run uses
-#                           (Clued-SelfTest-<role>-<guid>), deletes them again before it exits, and prints their public JWKs and
+#                           (Whimwren-SelfTest-<role>-<guid>), deletes them again before it exits, and prints their public JWKs and
 #                           origins, one signature and the parsed list parameters, so the tests check the real providers, the blob
 #                           conversion and the argument handling. The node's keys and the machine store are never touched.
 #
@@ -37,12 +37,11 @@ param(
   [int]$MemoryLimitMb = -1,
   [switch]$PublisherRequested,
   [switch]$ScanSigningRequested,
-  # B7-delta1 (task 489152fa): empty means "the installed resident's record, looked for under the new root first and the old root
-  # second" (Resolve-SourceManifest, beside the export-node-registration.mjs order). An explicit path is used as given, and a path
-  # under any third root is never tried.
+  # empty means "the installed resident's record" (Resolve-SourceManifest, as export-node-registration.mjs). An explicit path is
+  # used as given; no other root is tried.
   [string]$SourceManifest = '',
   [string]$SourceCommit,
-  [string]$Out = 'clued-node-registration.json',
+  [string]$Out = 'whimwren-node-registration.json',
   [string]$ReportOut,
   [string]$Node = 'node',
   [switch]$FactsOnly,
@@ -55,7 +54,7 @@ function Fail([string]$Code, [string]$Detail) { [Console]::Error.WriteLine("${Co
 trap { Fail 'INTERNAL' $_.Exception.Message }
 Add-Type -AssemblyName System.Core
 
-$KeyNames = [ordered]@{ identity = 'Clued-CI-Node-Identity-v1'; encryption = 'Clued-CI-Node-Encryption-v1' }
+$KeyNames = [ordered]@{ identity = 'Whimwren-CI-Node-Identity-v1'; encryption = 'Whimwren-CI-Node-Encryption-v1' }
 $TpmProviderName = 'Microsoft Platform Crypto Provider'
 # BCRYPT_ECCKEY_BLOB magics (bcrypt.h): ECDSA public P-256 'ECS1', ECDH public P-256 'ECK1'.
 $Magic = @{ identity = [uint32]0x31534345; encryption = [uint32]0x314B4345 }
@@ -169,14 +168,14 @@ if ($SelfTest) {
     foreach ($keyRole in $KeyNames.Keys) {
       $errors = @()
       foreach ($entry in @(Get-KeyProviders $keyRole $selfProvider)) {
-        $selfName = 'Clued-SelfTest-' + $keyRole + '-' + [Guid]::NewGuid().ToString('N')
+        $selfName = 'Whimwren-SelfTest-' + $keyRole + '-' + [Guid]::NewGuid().ToString('N')
         try { $key = New-NodeKey $keyRole $entry $selfName ([System.Security.Cryptography.CngKeyCreationOptions]::None) }
         catch { $errors += "$($entry[1]): $($_.Exception.Message)"; continue }
         $selfKeys += $key; $names += $selfName; $made[$keyRole] = $key; $origins[$keyRole] = $entry[1]; break
       }
       if (-not $made.ContainsKey($keyRole)) { throw "KEY_CREATE_FAILED: $($keyRole): $($errors -join '; ')" }
     }
-    $message = [Text.Encoding]::UTF8.GetBytes('clued-ci-node-registration self-test')
+    $message = [Text.Encoding]::UTF8.GetBytes('whimwren-ci-node-registration self-test')
     $ecdsa = New-Object System.Security.Cryptography.ECDsaCng $made.identity
     $ecdsa.HashAlgorithm = [System.Security.Cryptography.CngAlgorithm]::Sha256
     $answer = [ordered]@{
@@ -280,7 +279,7 @@ $facts = [ordered]@{
 $factsJson = $facts | ConvertTo-Json -Depth 5 -Compress
 if ($FactsOnly) { $factsJson; exit 0 }
 
-if ([string]::IsNullOrEmpty($BindingId)) { Fail 'USAGE' '-BindingId is required (the connection id of the node''s BeamingFace connection)' }
+if ([string]::IsNullOrEmpty($BindingId)) { Fail 'USAGE' '-BindingId is required (the connection id of the node''s Whimwren connection)' }
 if ($SlotCount -lt 1) { Fail 'USAGE' '-SlotCount is required (1..64)' }
 $nodeCommand = Get-Command $Node -ErrorAction SilentlyContinue
 if ($null -eq $nodeCommand) { Fail 'NODE_MISSING' "Node.js not found as '$Node'; pass -Node <path to node.exe>" }
@@ -294,10 +293,9 @@ foreach ($item in $Exclusion) { $arguments += @('--exclusion', $item) }
 if ($MemoryLimitMb -ge 0) { $arguments += @('--memory-limit-mb', [string]$MemoryLimitMb) }
 if ($PublisherRequested) { $arguments += '--publisher-requested' }
 if ($ScanSigningRequested) { $arguments += '--scan-signing-requested' }
-# B7-delta1 (task 489152fa): the two roots the installed resident's record may be under, new root first. Only these two are tried; the
-# old root is the fallback when neither file exists, so the refusal names the documented path (SOURCE_UNAVAILABLE, nothing guessed).
-$SourceManifestCandidates = @('C:\ProgramData\WhimwrenIndependentCI\resident\record\source-manifest.json',
-  'C:\ProgramData\CluedIndependentCI\resident\record\source-manifest.json')
+# The installed resident's record (Whimwren rename, round C: one root). When it is missing the refusal names this path
+# (SOURCE_UNAVAILABLE, nothing guessed).
+$SourceManifestCandidates = @('C:\ProgramData\WhimwrenIndependentCI\resident\record\source-manifest.json')
 function Resolve-SourceManifest([string]$Given, [string[]]$Candidates) {
   if ($Given) { return $Given }
   foreach ($candidate in $Candidates) { if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate } }
@@ -310,7 +308,7 @@ foreach ($argument in $arguments) {
   if ($argument -match '"' -or $argument -match '\\$') { Fail 'USAGE' "a value may not contain a double quote or end with a backslash: $argument" }
 }
 $code = 2
-$factsFile = Join-Path ([IO.Path]::GetTempPath()) ("clued-node-facts-" + [guid]::NewGuid().ToString('N') + '.json')
+$factsFile = Join-Path ([IO.Path]::GetTempPath()) ("whimwren-node-facts-" + [guid]::NewGuid().ToString('N') + '.json')
 [IO.File]::WriteAllText($factsFile, $factsJson, (New-Object System.Text.UTF8Encoding $false))
 try {
   & $nodeCommand.Source @arguments --facts $factsFile

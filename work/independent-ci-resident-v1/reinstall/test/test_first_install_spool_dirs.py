@@ -19,8 +19,8 @@ FIRST_INSTALL = HERE.parent / 'linux' / 'first-install.py'
 PREPARE = HERE.parents[1].parent / 'actions-hosted-migration' / 'independent-ci-v1' / 'src' / 'resident-v2' / 'prepare-workspaces.py'
 # Required by wsprep but made by another named step, not by the first install's run-root loop.
 MADE_ELSEWHERE = {
-    '/opt/clued-independent-ci/source-v2': 'clued-ci-install-source-v2 --apply (clones it, makes the tree root-owned; first install checks HEAD, B6)',
-    '/opt/clued-independent-ci/source-v2/.git': 'clued-ci-install-source-v2 --apply (the clone)',
+    '/opt/whimwren-independent-ci/source-v2': 'whimwren-ci-install-source-v2 --apply (clones it, makes the tree root-owned; first install checks HEAD, B6)',
+    '/opt/whimwren-independent-ci/source-v2/.git': 'whimwren-ci-install-source-v2 --apply (the clone)',
 }
 
 

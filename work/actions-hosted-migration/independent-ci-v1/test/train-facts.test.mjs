@@ -184,7 +184,7 @@ test('shadow records are create-only and validated; the stage-10 outcome carries
   await assert.rejects(store.append(job.runId, f), e => e.code === 'EEXIST');
   await assert.rejects(store.append(job.runId, { ...f, mode: 'off' }), e => e.code === 'invalid_train_facts');
   // facts /2: shadow acts on nothing; a front batch exists only in on and only as OPEN_FRONT_BATCH
-  assert.equal(f.contract, 'clued.independent-ci.train-facts/2');
+  assert.equal(f.contract, 'whimwren.independent-ci.train-facts/2');
   const batch = { pr: 910, headSha: H, baseSha: T, testSha: S, testTree: TREE, claimId: CLAIM, since: '2026-10-23T05:00:00.000Z', attempt: 1 };
   for (const bad of [{ ...f, decision: 'TRAIN_REVOKE_UNCONFIRMED' }, { ...f, actions: { ...f.actions, keptAlive: 1 } }, { ...f, sweep: { ...f.sweep, revoked: 1 } },
     { ...f, openFrontBatch: batch }, { ...f, mode: 'on', decision: 'OPEN_FRONT_BATCH' }, { ...f, mode: 'revoke-only', decision: 'REVOKE_ONLY_DONE', actions: { ...f.actions, touchedRunning: true } },
@@ -228,8 +228,8 @@ test('shadow records are create-only and validated; the stage-10 outcome carries
 });
 
 // The production ports (github.mjs, merge-slot-native.mjs) under a fetch that answers only reads: every GitHub call is a
-// GET except the installation-token mint, and the one KooYomi call is the read-only holders RPC (review of 3c-1, m6).
-test('wiring: the real GitHub and KooYomi ports, a fetch that refuses every write', async () => {
+// GET except the installation-token mint, and the one Whimwren call is the read-only holders RPC (review of 3c-1, m6).
+test('wiring: the real GitHub and Whimwren ports, a fetch that refuses every write', async () => {
   const { generateKeyPairSync } = await import('node:crypto');
   const { createGitHubChecksPort } = await import('../src/github.mjs');
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });

@@ -27,8 +27,8 @@ FACTS = {'contract': 'whimwren.independent-ci.linux-version-facts/2', 'upgradeOr
 LINUX_DONE = ['output', 'package', 'stage', 'windows-preflight-before-linux', 'tokens-carried', 'file-locks', 'linux-A', 'linux-B', 'linux-output-checked']
 UNINSTALLED = LINUX_DONE + ['uninstall-preflight', 'parent-acl-checked', 'quiesce', 'uninstall', 'preflight']
 # stand-ins, assembled here so that no scanner reads a literal token
-UPGRADE = 'clued' + '_bnd_' + 'Kept123_-' * 5
-HEARTBEAT = 'clued' + '_hbt_' + 'k' * 43
+UPGRADE = 'whimwren' + '_bnd_' + 'Kept123_-' * 5
+HEARTBEAT = 'whimwren' + '_hbt_' + 'k' * 43
 
 
 def run_process_pids(produced, launch='launch'):
@@ -223,7 +223,7 @@ class ContinueGenerator(unittest.TestCase):
         again = sha((live / 'state/PAUSED.json').read_bytes())
         self.assertEqual((facts['mode'], facts['priorStopCode'], facts['w1PausedAgainSha256'], asked), ('before-uninstall', 'RUNNER_SERVICE_NOT_AS_REVIEWED', again, [(reason, str(live))]))
         self.assertNotEqual(again, sha(first))
-        self.assertEqual(json.loads((live / 'requests' / os.listdir(live / 'requests')[0]).read_bytes()), {'contract': 'clued.independent-ci.resident-pause/1', 'reason': reason})
+        self.assertEqual(json.loads((live / 'requests' / os.listdir(live / 'requests')[0]).read_bytes()), {'contract': 'whimwren.independent-ci.resident-pause/1', 'reason': reason})
         text = data.decode('utf-8')
         self.assertIn("\n$InstalledPausedSha256 = '" + again + "'", text); self.assertNotIn(sha(first), text)
         self.assertIn(CONTINUE.NEW_BEFORE + '  Step-UninstallPreflight\n', text.split('#region main', 1)[1])
@@ -469,7 +469,7 @@ $ContinuePriorProgress = $c.progress; $ContinuePriorPid = $(if ($c.priorIsThisPr
 $ContinuePriorProcessStart = $(if ($c.priorIsThisProcess) { [Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().ToString('o') } else { '2026-11-12T09:00:00.0000000Z' })
 $ContinueLinuxFrom = $c.linuxFrom; $ContinueLastRunDirectory = $c.lastRun
 $ContinuePriorPins = [ordered]@{}; foreach ($p in $c.priorPins.PSObject.Properties) { $ContinuePriorPins[$p.Name] = [string]$p.Value }
-function Get-ScState([string]$name) { [ordered]@{ name = $name; gone = ($c.servicesPresent -notcontains $name); state = $(if ($name -ceq 'CluedCIResident') { $script:residentState } else { 4 }) } }
+function Get-ScState([string]$name) { [ordered]@{ name = $name; gone = ($c.servicesPresent -notcontains $name); state = $(if ($name -ceq 'WhimwrenCIResident') { $script:residentState } else { 4 }) } }
 if ($c.mode -ceq 'inside') { $ResumePriorRoot = $c.resumePrior; $ResumeOriginalLauncherSha256 = '8' * 64; $ResumeUninstallPlanSha256 = '6' * 64 }   # resume.py's pins: an inside-uninstall continuation's only
 $ContinueAfterInstallFrom = $c.from
 $PauseReason = 'reinstall pause'; $Sc = 'Invoke-FakeSc'; $script:residentState = [int]$c.residentState; $script:scCalls = @(); $script:finish = $null; $script:originalPause = 0
@@ -605,7 +605,7 @@ class ContinueStep(unittest.TestCase):
                 ('CONTINUE_PRIOR_EVIDENCE_CHANGED', lambda s: (s.prior / 'linux-version-facts.json').write_bytes(json.dumps(dict(FACTS, x=1)).encode()), {}),
                 ('CONTINUE_PRIOR_EVIDENCE_CHANGED', lambda s: (s.prior / 'terminal.json').unlink(), {}),
                 ('CONTINUE_NODE_NOT_UNINSTALLED', lambda s: (s.ci / 'resident').mkdir(), {}),
-                ('CONTINUE_NODE_NOT_UNINSTALLED', None, {'servicesPresent': ['CluedCIUpgrader']}),
+                ('CONTINUE_NODE_NOT_UNINSTALLED', None, {'servicesPresent': ['WhimwrenCIUpgrader']}),
                 ('CONTINUE_KEPT_ROOT_NOT_THE_NEWEST', lambda s: (s.ci / 'resident-uninstalled-20261112T100001Z-bbbbbbbbbbbb').mkdir(), {}),
                 ('CONTINUE_KEPT_ROOT_NOT_THE_PRIOR_UNINSTALLS', lambda s: (s.kept / 'install' / 'install-receipt.json').write_bytes(b'{"receipt":2}'), {}),
                 ('CONTINUE_KEPT_ROOT_NOT_THE_PRIOR_UNINSTALLS', lambda s: (s.kept / 'install' / 'uninstall-receipt.json').unlink(), {}),
@@ -627,7 +627,7 @@ class ContinueStep(unittest.TestCase):
         self.assertNotIn(os.path.join('stage', 'linux-version-facts.phase-B.json'), produced)
 
     def test_a_kept_token_that_is_not_the_receipts_stops_and_leaves_no_copy(self):
-        other = 'clued' + '_bnd_' + 'Z' * 40
+        other = 'whimwren' + '_bnd_' + 'Z' * 40
         r, _ = self.stops('CARRIED_TOKEN_FINGERPRINT_MISMATCH', lambda s: (s.kept / 'secrets' / 'resident-upgrade.token').write_text(other, encoding='ascii'))
         self.assertEqual(r['carried']['removed'], True)
         r, _ = self.stops('INSTALLED_TOKEN_NOT_A_PLAIN_FILE', lambda s: (s.kept / 'secrets' / 'heartbeat' / 'ci-node-heartbeat.token').unlink())

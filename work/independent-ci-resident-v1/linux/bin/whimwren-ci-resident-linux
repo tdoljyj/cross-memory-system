@@ -1,7 +1,7 @@
 #!/usr/bin/python3.12 -I
 """Resident independent CI, Linux side (DRAFT). Installed root:root 0755 as
-/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux and pinned, with every file it
-guards, in /opt/clued-independent-ci/resident-v1/manifest.json (installedPath + sha256).
+/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux and pinned, with every file it
+guards, in /opt/whimwren-independent-ci/resident-v1/manifest.json (installedPath + sha256).
 
 Sub-commands (all print one JSON object; exit 0 only on success):
   guard --unit worker|wsprep|archive --instance <id>   ExecStartPre of the three template units
@@ -81,30 +81,26 @@ import time
 
 
 def node_brand():
-    """B7-4b: the node's brand, read from the object itself (this file's location or the install root it names), never
-    from a switch: under /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
-    return 'whimwren' if any(str(p or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') for p in (__file__, globals().get('OPT'))) else 'clued'
+    """The node's brand. Whimwren rename, round C: the old install root exists on no node, so it is always whimwren."""
+    return 'whimwren'
 
 
 def node_name(name, brand):
-    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
-    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
-    if brand == 'whimwren':
-        return name
-    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+    """The installed name: one spelling only (Whimwren rename, round C)."""
+    return name
 
 
-STATE = '/var/lib/clued-independent-ci'
+STATE = '/var/lib/whimwren-independent-ci'
 SPOOL = f'{STATE}/formal-spool'
 RESIDENT_STATE = f'{STATE}/resident'
-OPT = '/opt/clued-independent-ci/resident-v1'
-DESCRIPTORS = '/mnt/c/ProgramData/CluedIndependentCI/resident/outbox'
+OPT = '/opt/whimwren-independent-ci/resident-v1'
+DESCRIPTORS = '/mnt/c/ProgramData/WhimwrenIndependentCI/resident/outbox'
 BATCH_ID = re.compile(r'^[0-9a-f]{16}-[0-9a-f]{12}$')
 JOB_ID = re.compile(r'^[0-9a-f]{64}$')
 REASON = re.compile(r'^[a-z0-9][a-z0-9-]{0,39}$')
 # F5 (B7-4b): a node installs its units as <node name>-ci-*@.service; a unit of either name counts (an old node keeps
-# the clued name until it is reinstalled, and a reinstalled node may briefly hold both).
-UNIT = re.compile(r'^((?:whimwren|%s)-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service)\s+\S+\s+(\S+)\s+(\S+)' % node_name('whimwren', 'clued'))
+# the whimwren name until it is reinstalled, and a reinstalled node may briefly hold both).
+UNIT = re.compile(r'^(whimwren-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service)\s+\S+\s+(\S+)\s+(\S+)')
 SYSTEMCTL = '/usr/bin/systemctl'
 DOCKER = '/usr/bin/docker'
 FSTRIM = '/usr/sbin/fstrim'
@@ -118,8 +114,8 @@ LINUX_PROTOCOL = {
 }
 MAX_LEAF = 1 << 20
 MAX_TREE = 1_000_000
-KEEP_FILE = '/mnt/c/ProgramData/CluedIndependentCI/resident/owner/retention-keep.json'
-SETTINGS_FILE = '/mnt/c/ProgramData/CluedIndependentCI/resident/owner/retention-settings.json'
+KEEP_FILE = '/mnt/c/ProgramData/WhimwrenIndependentCI/resident/owner/retention-keep.json'
+SETTINGS_FILE = '/mnt/c/ProgramData/WhimwrenIndependentCI/resident/owner/retention-settings.json'
 KEEP_CONTRACT = 'whimwren.independent-ci.archive-retention-keep/1'
 PRUNE_CONTRACT = 'whimwren.independent-ci.linux-archive-prune/1'
 SLIM_CONTRACT = 'whimwren.independent-ci.resident-linux-archive-slim/1'
@@ -752,9 +748,9 @@ def verify_pins(manifest):
 
 # Every container any role creates carries a verify label (verify-worker.mjs#createArguments, formal-trivy-v3/docker.mjs);
 # B7-4/B7-5 rename: new containers carry whimwren.verify.nonce only, containers written before the rename carry
-# clued.verify.nonce. Both names are inventoried, one read per label, and the ids are merged: a container of either name
+# whimwren.verify.nonce. Both names are inventoried, one read per label, and the ids are merged: a container of either name
 # is never invisible to the guard, the sweep or the quiescence read (full ids).
-NONCE_LABELS = ('clued.verify.nonce', 'whimwren.verify.nonce')
+NONCE_LABELS = ('whimwren.verify.nonce',)
 NONCE_LIST = ['ps', '--all', '--no-trunc', '--filter', f'label={NONCE_LABELS[0]}', '--format', '{{.ID}} {{.State}}']
 # docker ANDs several --filter label= of one ps call, so "either label" needs one read per label.
 NONCE_LISTS = [NONCE_LIST] + [['ps', '--all', '--no-trunc', '--filter', f'label={label}', '--format', '{{.ID}} {{.State}}']
@@ -765,7 +761,7 @@ CONTAINER_ID = re.compile(r'^[0-9a-f]{64}$')
 SWEEP_CONTRACT = 'whimwren.independent-ci.resident-linux-container-sweep/1'
 VIEW_CONTRACT = 'whimwren.independent-ci.worker-view-check/1'
 MAX_DOCKER_OUT = 1 << 20
-TRIVY_CACHE = '/var/lib/clued-independent-ci-trivy-cache'
+TRIVY_CACHE = '/var/lib/whimwren-independent-ci-trivy-cache'
 WORKER_UNIT_FILE = '/etc/systemd/system/' + node_name('whimwren-ci-worker@.service', node_brand())
 # The [Service] settings that build the worker's file-system view; view-properties hands exactly these to systemd-run.
 # StateDirectory= is one of them: it creates the trivy cache root (TRIVY_CACHE) and is what keeps it writable under ProtectSystem=strict.
@@ -897,7 +893,7 @@ def view_facts(job_id, entries, writable):
     want(hidden('/mnt') and hidden('/run/WSL'), 'WINDOWS_PATHS_VISIBLE')
     want(not writable(f'{STATE}/toolchain-build-legacy-v1'), 'TOOLCHAIN_WRITABLE')
     want(not writable(SPOOL) and not writable(f'{STATE}/workspaces'), 'VIEW_ROOT_WRITABLE')
-    want(not writable('/etc/clued-independent-ci') and not writable(OPT), 'TRUSTED_TREE_WRITABLE')
+    want(not writable('/etc/whimwren-independent-ci') and not writable(OPT), 'TRUSTED_TREE_WRITABLE')
     want(writable(STATE), 'STATE_ROOT_NOT_WRITABLE')  # formal-role.lock (Source SERIAL_LOCK) is created here
     for p in (f'{SPOOL}/incoming', f'{SPOOL}/outgoing', f'{STATE}/runs', f'{STATE}/workspaces/{job_id}'):
         if entries(p) is not None:
@@ -915,7 +911,7 @@ SELFCHECK_FAILURE = re.compile(r'^[A-Z][A-Z0-9_]{2,59}(:[A-Za-z0-9/._-]{1,120})?
 def view_probe(props, run_view):
     """DESIGN 70.7: the worker unit's own view settings handed to systemd-run, running view-check inside it. A failure carries the
     check's own codes (never free text); a probe that could not run is a failure too, never a pass."""
-    argv = [SYSTEMD_RUN, '--wait', '--pipe', '--collect', *props, f'{OPT}/bin/clued-ci-resident-linux', 'view-check', '--instance', SELFCHECK_JOB]
+    argv = [SYSTEMD_RUN, '--wait', '--pipe', '--collect', *props, f'{OPT}/bin/whimwren-ci-resident-linux', 'view-check', '--instance', SELFCHECK_JOB]
     try:
         code, out = run_view(argv)
     except subprocess.TimeoutExpired:
@@ -981,7 +977,7 @@ def unit_name(kind, instance):
 
 def list_units():
     # F5: both unit names are listed, so a unit of either name is seen while nodes move to the Whimwren root.
-    code, out = run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', node_name('whimwren-ci-*@*.service', 'clued'), 'whimwren-ci-*@*.service'])
+    code, out = run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', 'whimwren-ci-*@*.service'])
     need(code == 0, 'SYSTEMCTL_LIST_UNCONFIRMED')
     return out
 
@@ -1017,7 +1013,7 @@ def worker_processes():
             cmd = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\0', b' ')
         except OSError:
             continue
-        if b'linux-worker.mjs' in cmd or b'/var/lib/clued-independent-ci/runs/' in cmd:
+        if b'linux-worker.mjs' in cmd or b'/var/lib/whimwren-independent-ci/runs/' in cmd:
             hits.append(int(pid))
     return hits
 
@@ -1107,7 +1103,7 @@ def main(argv):
         unit, inst = args.get('--unit'), args.get('--instance', '')
         parsed = parse_instance(unit, inst)
         verify_pins(json.load(open(f'{OPT}/manifest.json')))
-        need(not other_units_quiet(list_units(), unit_name(unit, inst)), 'ANOTHER_CLUED_CI_UNIT_ACTIVE')
+        need(not other_units_quiet(list_units(), unit_name(unit, inst)), 'ANOTHER_WHIMWREN_CI_UNIT_ACTIVE')
         if unit == 'worker':
             issue = json.load(open(f'{SPOOL}/incoming/issue.json'))
             need(issue.get('job', {}).get('id') == parsed['jobId'], 'WORKER_INSTANCE_NOT_THE_ISSUED_JOB')

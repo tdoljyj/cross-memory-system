@@ -26,7 +26,7 @@ if ($InheritedPipeProbe) {
     Microsoft.PowerShell.Utility\New-Object -TypeName $TypeName
   }
   $CompanionInjectVariables = '^M5B_TEST_UNUSED$'
-  function Get-CluedMachineWslClient { [pscustomobject]@{ path = 'C:\Program Files\WSL\wsl.exe' } } # transport fixture only; no WSL process
+  function Get-WhimwrenMachineWslClient { [pscustomobject]@{ path = 'C:\Program Files\WSL\wsl.exe' } } # transport fixture only; no WSL process
   . ([scriptblock]::Create($definitions['Invoke-CompanionWslControl']))
   $r = Invoke-CompanionWslControl 'list-running'
   # The branch, not an elapsed time: an unfinished result carrying the client's exit code (the fake's 0) is the bounded stream drain;
@@ -62,9 +62,9 @@ Check (Refuses { Assert-CompanionWslVhdxReleased 'C:\fixture\ext4.vhdx' } 'WSL_V
 Check (-not (@($script:calls) -contains 'shutdown')) 'default-no-shutdown-transport-call'
 
 Reset-Case; $script:free.Enqueue($false); $script:free.Enqueue($true)
-$script:responses.Enqueue((Reply "CluedCI-Linux`r`n")); $script:responses.Enqueue((Reply)); $script:responses.Enqueue((Reply))
+$script:responses.Enqueue((Reply "WhimwrenCI-Linux`r`n")); $script:responses.Enqueue((Reply)); $script:responses.Enqueue((Reply))
 $r = Assert-CompanionWslVhdxReleased 'C:\fixture\ext4.vhdx' -AllowVmShutdown
-Check ($r.vmShutdown -and $r.beforeRunning.Count -eq 1 -and $r.beforeRunning[0] -ceq 'CluedCI-Linux' -and $r.afterRunning.Count -eq 0) 'explicit-maintenance-records-the-other-distro-and-confirmed-empty-vm'
+Check ($r.vmShutdown -and $r.beforeRunning.Count -eq 1 -and $r.beforeRunning[0] -ceq 'WhimwrenCI-Linux' -and $r.afterRunning.Count -eq 0) 'explicit-maintenance-records-the-other-distro-and-confirmed-empty-vm'
 Check ((@($script:calls) -join ',') -ceq 'exclusive:2,list-running,shutdown,list-running,exclusive:120') 'shutdown-and-native-result-before-exclusive-file-proof'
 
 foreach ($bad in @((Reply '' 5), (Reply '' 0 $false), (Reply "unexpected header:`r`n"))) {
@@ -74,11 +74,11 @@ foreach ($bad in @((Reply '' 5), (Reply '' 0 $false), (Reply "unexpected header:
 }
 
 Reset-Case; $script:free.Enqueue($false)
-$script:responses.Enqueue((Reply 'CluedCI-Linux')); $script:responses.Enqueue((Reply '' 7))
+$script:responses.Enqueue((Reply 'WhimwrenCI-Linux')); $script:responses.Enqueue((Reply '' 7))
 Check (Refuses { Assert-CompanionWslVhdxReleased 'C:\fixture\ext4.vhdx' -AllowVmShutdown } 'WSL_VM_SHUTDOWN_FAILED') 'nonzero-shutdown-is-not-file-release'
 
 Reset-Case; $script:free.Enqueue($false)
-$script:responses.Enqueue((Reply)); $script:responses.Enqueue((Reply)); $script:responses.Enqueue((Reply 'CluedCI-Linux'))
+$script:responses.Enqueue((Reply)); $script:responses.Enqueue((Reply)); $script:responses.Enqueue((Reply 'WhimwrenCI-Linux'))
 Check (Refuses { Assert-CompanionWslVhdxReleased 'C:\fixture\ext4.vhdx' -AllowVmShutdown } 'WSL_VM_NOT_STOPPED') 'surviving-or-restarted-distro-refuses-the-move'
 
 Reset-Case; $script:free.Enqueue($false); $script:free.Enqueue($false)

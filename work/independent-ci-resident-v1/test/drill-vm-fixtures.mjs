@@ -43,7 +43,7 @@ export const PRODUCTION_GATEWAY = 'gateway.prodfixture.example';
 export const RECORD_NAMES = { scope: 'project:fixture-scope', repository: 'fixture-owner/fixture-repo' };
 export const DRILL_SERVER = { contract: 'clued.drill.server/1', project: 'fixture-drill-project', supabaseUrl: 'https://drillfixture000000000.supabase.co', publishableKey: 'sb_publishable_drilltest',
   // every https host the package's archive names is one or the other, or no kit (review M1): the service's own beyond the record's
-  // database (cut off in the guest), and the others (not Clued's)
+  // database (cut off in the guest), and the others (not Whimwren's)
   blackholeHosts: [PRODUCTION_GATEWAY], allowedHosts: ['api.github.com'],
   // the session pooler the host's sync connects through (never in the kit: the guest does not use it)
   poolerHost: 'aws-0-fixture-region-1.pooler.supabase.com' };
@@ -55,7 +55,7 @@ export const bindingPs = `(New-Object System.Management.Automation.PSCredential 
 // runs. Every fixture that loads drill-vm.ps1 swaps in names of this test run's own right after loading it; the PowerShell processes one
 // test starts (a host and the watchdog it launches) load the same fixture, so they still share them.
 // (The same for the host's cache of the drill server's public key, drill-vm.ps1 -ServerKey: no fixture writes the host's own.)
-// The Owner's drill binding is read from the host (D:\\clued-drill, Get-DrillCredential -Binding): a fixture never reads that one. Every
+// The Owner's drill binding is read from the host (D:\\whimwren-drill, Get-DrillCredential -Binding): a fixture never reads that one. Every
 // fixture that loads drill-vm.ps1 points the script at this test run's own, a fixture binding written on first use.
 // Before any boot the host asks the drill's server itself (Assert-DrillServerReady: the sync receipt, the role probe). No fixture reaches
 // a server: every fixture's call is the offline half of that tool (the kit against its Release), unless a test gives its own answer.
@@ -69,7 +69,7 @@ const offlineSync = `$script:Drill.ServerDatabaseCredential = ${q(path.join(tmp,
   $script:RealSyncDrillServer = \${function:Sync-DrillServer}
   function Sync-DrillServer([string]$From, [string]$Version, [switch]$Rebuild) { ${q(JSON.stringify(SYNCED))} | ConvertFrom-Json }`;
 const fixtureBinding = `$script:Drill.BindingCredential = ${q(path.join(tmp, 'fixture-drill-binding.clixml'))}; if (-not (Test-Path -LiteralPath $script:Drill.BindingCredential)) { ${bindingPs} | Export-Clixml -LiteralPath $script:Drill.BindingCredential }; $script:Drill.ServerKeyFile = ${q(path.join(tmp, 'fixture-drill-server.local.json'))}; ${offlineServer}; ${offlineSync}`;
-export const ownMutexes = `$script:Drill.HostMutex = ${q(`Local\\CluedDrillTest-${path.basename(tmp)}-host`)}; $script:Drill.BootMutex = ${q(`Local\\CluedDrillTest-${path.basename(tmp)}-boot`)}; ${fixtureBinding}`;
+export const ownMutexes = `$script:Drill.HostMutex = ${q(`Local\\WhimwrenDrillTest-${path.basename(tmp)}-host`)}; $script:Drill.BootMutex = ${q(`Local\\WhimwrenDrillTest-${path.basename(tmp)}-boot`)}; ${fixtureBinding}`;
 // The fixtures' one time (task ce2e5c1a step 2): a host status is written at T0, and Get-DrillTime answers T0 in every ps() snippet
 // that does not define its own, so what a fixture writes reads the same whenever the snippet runs. A snippet that needs time to pass
 // defines Get-DrillTime itself.
@@ -113,7 +113,7 @@ export function firstInstallAssets(label, { candidate = false, credentialFiles =
       { name: 'gh', fileName: 'gh.msi', sha256: sha('gh'), bytes: 2 }, { name: 'git-for-windows', fileName: 'git.exe', sha256: sha('git'), bytes: 3 }
     ].filter(i => !dropManifest.includes(i.name)), debs: [{ fileName: 'docker.deb', sha256: sha('deb'), bytes: 3 }] })) })),
     ...(credentialFiles === null ? [] : [{ path: 'tree/work/independent-ci-resident-v1/windows/credential-files.json', data: Buffer.isBuffer(credentialFiles) ? credentialFiles : Buffer.from(credentialFiles) }]),
-    // the package's own code names the production gateway and a host that is not Clued's (SwapBroker.cs Route; any case)
+    // the package's own code names the production gateway and a host that is not Whimwren's (SwapBroker.cs Route; any case)
     { path: 'tree/work/independent-ci-resident-v1/windows/SwapBroker.cs', data: Buffer.from(`const string Route = "https://${PRODUCTION_GATEWAY}/v1/ci/node/renew"; // HTTPS://API.GitHub.com/x\n`) },
     ...tarExtra,
     { path: 'universal-manifest.json', data: Buffer.from(JSON.stringify({ contract: 'whimwren.independent-ci.fleet-universal/1', version, commit: 'c'.repeat(40), files: [] })) }]);
@@ -130,7 +130,7 @@ export function firstInstallAssets(label, { candidate = false, credentialFiles =
   { decision: U(7), receipt: U(8), acceptedAt: '2026-01-01T00:00:00Z' })));
   fs.writeFileSync(path.join(root, 'images', image), 'fake image fixture');
   const prereq = path.join(root, 'prereq.json');
-  fs.writeFileSync(prereq, JSON.stringify({ contract: 'clued.drill.prereq/1',
+  fs.writeFileSync(prereq, JSON.stringify({ contract: 'whimwren.drill.prereq/1',
     wsl: { path: 'wsl.msi', sha256: sha('wsl') }, rootfs: { path: 'ubuntu.wsl', sha256: sha('rootfs') },
     debs: [{ path: 'docker.deb', sha256: sha('deb') }], tools: [{ path: 'gh.msi', sha256: sha('gh') }, { path: 'git.exe', sha256: sha('git') }] }));
   for (const [name, bytes] of [['wsl.msi', 'wsl'], ['ubuntu.wsl', 'rootfs'], ['docker.deb', 'deb'], ['gh.msi', 'gh'], ['git.exe', 'git']]) fs.writeFileSync(path.join(root, name), bytes);
@@ -150,8 +150,8 @@ export function gateActions(statuses, { running = true, memory = '64GB' } = {}) 
 }
 
 // What the injected sender is handed for one request, the executable first: forward slashes, so the JS template carries the paths intact.
-export const intakeArgv = (verb, minutes) => ['C:/clued-drill-test-nowhere/node.exe', 'C:/clued-drill-test-nowhere/rearm-tool.mjs', `request-intake-${verb}`,
-  '--root', 'C:/clued-drill-test-nowhere', '--holder', 'drill', '--reason', 'first-install drill', ...(minutes === undefined ? [] : ['--minutes', String(minutes)])].join('|');
+export const intakeArgv = (verb, minutes) => ['C:/whimwren-drill-test-nowhere/node.exe', 'C:/whimwren-drill-test-nowhere/rearm-tool.mjs', `request-intake-${verb}`,
+  '--root', 'C:/whimwren-drill-test-nowhere', '--holder', 'drill', '--reason', 'first-install drill', ...(minutes === undefined ? [] : ['--minutes', String(minutes)])].join('|');
 
 // Fable ruling 0e418483 "drill memory root" 2.3 (G1): the armed guard releases the runner distribution's file cache while the host is
 // below production's resume line (10 GiB) and above its pause line (6 GiB, the abort, unchanged), at most once every 120 seconds, each
@@ -307,9 +307,9 @@ export function m5DrillReceipt(name, paths, { checker = 'FAIL', missing = ['prob
 }
 
 // Fable ruling 11-19 section 2.2: there is no "not evaluated counts" exit. The applicability test read a hard-coded archive path
-// (windows/ci-connection-renew.contract.json) that 3bc571a6 does not have (its contract is under apps/clued-cloud/worker/), so the drill
+// (windows/ci-connection-renew.contract.json) that 3bc571a6 does not have (its contract is under apps/whimwren-cloud/worker/), so the drill
 // of a package WITH the renewal skipped M5 silently. M5 is now collected for every package and the conclusion requires M5 = PASS.
-export const RENEWAL_3BC571A6 = ['tree/apps/clued-cloud/worker/ci-connection-renew.contract.json', 'tree/work/independent-ci-resident-v1/src/connection-renewal.mjs',
+export const RENEWAL_3BC571A6 = ['tree/apps/whimwren-cloud/worker/ci-connection-renew.contract.json', 'tree/work/independent-ci-resident-v1/src/connection-renewal.mjs',
   'tree/work/independent-ci-resident-v1/windows/SwapBroker.cs', 'tree/work/independent-ci-resident-v1/windows/BrokerPureTests.cs'];
 
 // Fable ruling 11-19 renew-key section 4.3: a candidate's receipt is final BEFORE the Owner accepts. Its A5 is judged in the guest at
@@ -372,7 +372,7 @@ export const candidateStubs = `
     function Test-DrillPackageDir { @{ tar = 'unused'; candidate = $true } }
     function Get-DrillReleaseFiles { @('unused') }
     function Assert-DrillHost { throw (New-DrillError 'TEST_REACHED_HOST_GATE') }
-    # never the real host hold, whatever the code does (Clued Task fe8a2cbf)
+    # never the real host hold, whatever the code does (Whimwren Task fe8a2cbf)
     function Invoke-DrillWithHostHold { throw (New-DrillError 'TEST_REACHED_HOST_HOLD') }
     function Get-DrillIntakeTool { throw (New-DrillError 'TEST_REACHED_HOST_HOLD') }
     function Assert-DrillKitCredentialsBound { }
@@ -505,10 +505,10 @@ export const bootWaitWorld = (frees) => `${preBootWorld()}
     function Start-Sleep { param([int]$Seconds, [int]$Milliseconds)
       if ($Seconds) { $script:slept.Add($Seconds); $script:mono += $Seconds } else { Microsoft.PowerShell.Utility\\Start-Sleep -Milliseconds $Milliseconds } }
     $script:intake = [Collections.Generic.List[string]]::new()
-    $env:CLUED_UNDER_TEST = '1'
+    $env:WHIMWREN_UNDER_TEST = '1'
     $script:DrillIntakeSender = { param($Tool, $Verb, $Minutes, $Arguments) $script:intake.Add($Verb)
       @{ exit = 0; stdout = $(if ($Verb -ceq 'pause') { '{"status":"INTAKE_PAUSE_REQUESTED_SERVICE_WILL_HOLD_NEW_BATCHES"}' } else { '{"status":"INTAKE_RESUME_REQUESTED"}' }) } }
-    function Get-DrillIntakeTool { @{ root = 'C:/clued-drill-test-nowhere'; node = 'C:/clued-drill-test-nowhere/node.exe'; tool = 'C:/clued-drill-test-nowhere/rearm-tool.mjs' } }
+    function Get-DrillIntakeTool { @{ root = 'C:/whimwren-drill-test-nowhere'; node = 'C:/whimwren-drill-test-nowhere/node.exe'; tool = 'C:/whimwren-drill-test-nowhere/rearm-tool.mjs' } }
     function Read-DrillPrereq { param($Dir) @{ sha256 = 'prereq' } }
     $script:Drill.IntakeWaitMinutes = 0
     $script:jobAfter = 0`;
@@ -528,7 +528,7 @@ export function kitDir(name, mutate = (k) => k) {
   const dir = path.join(tmp, name); fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'entry.ps1'), 'param() "{}"');
   fs.writeFileSync(path.join(dir, 'tools', 'a.bin'), 'a');
-  const kit = mutate({ contract: 'clued.drill.first-install-kit/1',
+  const kit = mutate({ contract: 'whimwren.drill.first-install-kit/1',
     files: [{ path: 'entry.ps1', sha256: sha('param() "{}"') }, { path: 'tools\\a.bin', sha256: sha('a') }],
     entry: { file: 'entry.ps1', arguments: ['-From', '{from}', '-Fake', '{fake}', '-Version', '{version}'] },
     timeoutMinutes: 120, perNodeSteps: ['reinstall/README.md 8c step 2 (root, WSL)'], prereqSha256: 'e'.repeat(64) });
@@ -539,7 +539,7 @@ export function kitDir(name, mutate = (k) => k) {
 export function prereqDir(name, mutate = (p) => p) {
   const dir = path.join(tmp, name); fs.mkdirSync(path.join(dir, 'debs'), { recursive: true });
   const put = (rel, body) => { fs.writeFileSync(path.join(dir, rel), body); return sha(body); };
-  const p = mutate({ contract: 'clued.drill.prereq/1', distribution: 'CluedResident-Linux',
+  const p = mutate({ contract: 'whimwren.drill.prereq/1', distribution: 'WhimwrenResident-Linux',
     wsl: { path: 'wsl.2.7.13.0.x64.msi', sha256: put('wsl.2.7.13.0.x64.msi', 'msi'), url: 'https://github.com/microsoft/WSL/releases/download/2.7.13/wsl.2.7.13.0.x64.msi', version: '2.7.13.0' },
     rootfs: { path: 'ubuntu-24.04.5-wsl-amd64.wsl', sha256: put('ubuntu-24.04.5-wsl-amd64.wsl', 'rootfs'), url: 'https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5-wsl-amd64.wsl' },
     debs: [{ path: 'debs\\docker.io_29.1.3_amd64.deb', sha256: put('debs/docker.io_29.1.3_amd64.deb', 'deb'), url: 'http://archive.ubuntu.com/ubuntu/pool/universe/d/docker.io-app/docker.io_29.1.3_amd64.deb' }] }, dir, put);
@@ -586,7 +586,7 @@ export const WSL_COLD_START = JSON.stringify({ at: '2026-11-21T03:00:00Z', shutd
 // K3 (task 87d330d0): the companion up by itself after the reboot, nobody logged on -- all five, under the password definition
 export const COMPANION_AFTER_BOOT = { boot: '2026-11-16T02:45:00Z', definition: 'password', interactiveSessions: 0,
   startTask: { lastRun: '2026-11-16T02:45:40Z', lastResult: 0 }, companionState: 4, companionInstances: [{ state: 4, enginePid: 4120 }],
-  supervisors: [{ pid: 4120, owner: 'clued-companion', created: '2026-11-16T02:45:41Z' }], errors: {} };
+  supervisors: [{ pid: 4120, owner: 'whimwren-companion', created: '2026-11-16T02:45:41Z' }], errors: {} };
 export function evidence(over = {}) {
   const status = { writtenAt: '2026-11-16T02:59:50Z', node: { mode: 'STANDBY' }, executor: { state: 'PAUSED' }, paused: true, current: null, queue: { live: 0 }, halt: null,
     versions: { selfcheck: { result: 'PASS', observedAt: '2026-11-16T02:50:00Z' } } };
@@ -640,7 +640,7 @@ export const probeNative = `$native = { param($exe, $argv, $secs, $enc)
 
 export const startedAt = '2026-11-16T02:00:00Z';
 export const readbackRow = { nodes_changed: 0, failover_marked: 0, roles_changed: 0, bindings_created: 0, drill_liveness: 0, live_sources: [S] };
-export const readbackFor = (row = readbackRow, start = startedAt) => ({ contract: 'clued.drill.production-readback/1', startedAt: start, row });
+export const readbackFor = (row = readbackRow, start = startedAt) => ({ contract: 'whimwren.drill.production-readback/1', startedAt: start, row });
 export function finalize(name, fields, row = readbackRow) {
   const receipt = { contract: 'whimwren.independent-ci.drill-receipt/1', startedAt, evidence: { localSource: S },
     failure: null, restoredToCheckpoint: true, conclusion: 'PENDING_PRODUCTION_READBACK', m5: { result: 'PASS' }, ...fields };

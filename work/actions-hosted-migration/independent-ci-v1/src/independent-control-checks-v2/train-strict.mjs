@@ -4,10 +4,10 @@ import { digest } from '../proof.mjs';
 import { createSweeper, incrementalSweep, fullSweepSegment, MAX_REVOKES_PER_RUN, SWEEP_BUDGET_MS, revokeGreens } from './train-sweep.mjs';
 import { ScanProgress } from './train-scan-progress.mjs';
 
-export const STRICT_PROOF_CONTRACT = 'clued.independent-ci.train-strict-coverage-proof/1';
-export const STRICT_ROUND_CONTRACT = 'clued.independent-ci.train-strict-coverage-round/1';
-export const STRICT_READINESS_CONTRACT = 'clued.independent-ci.train-strict-readiness/1';
-export const STRICT_FRONT_PROOF_CONTRACT = 'clued.independent-ci.train-strict-front-proof/1';
+export const STRICT_PROOF_CONTRACT = 'whimwren.independent-ci.train-strict-coverage-proof/1';
+export const STRICT_ROUND_CONTRACT = 'whimwren.independent-ci.train-strict-coverage-round/1';
+export const STRICT_READINESS_CONTRACT = 'whimwren.independent-ci.train-strict-readiness/1';
+export const STRICT_FRONT_PROOF_CONTRACT = 'whimwren.independent-ci.train-strict-front-proof/1';
 export const STRICT_FRONT_READINESS_CONTRACT = 'whimwren.independent-ci.train-strict-front-readiness/1';
 export const STRICT_SCOPE_VERSION = 'gen15-all-current/1';
 export const STRICT_AUTHORITY_BINDING = 'stage8-native-current';
@@ -124,7 +124,7 @@ export function validTrainProviderBudget(b, now) {
   const resource = r => r === null || exact(r, ['limit', 'remaining', 'resetAt']) && count(r.limit) && r.limit > 0 && count(r.remaining)
     && r.remaining <= r.limit && iso(r.resetAt);
   if (!exact(b, ['contract', 'state', 'requests', 'restRequests', 'graphqlRequests', 'rest', 'graphql', 'retryAt', 'observedAt', 'extraSlicesAllowed'])
-    || b.contract !== 'clued.independent-ci.train-provider-budget/1' || !['ok', 'low', 'unknown'].includes(b.state)
+    || b.contract !== 'whimwren.independent-ci.train-provider-budget/1' || !['ok', 'low', 'unknown'].includes(b.state)
     || !['requests', 'restRequests', 'graphqlRequests'].every(k => count(b[k])) || b.requests !== b.restRequests + b.graphqlRequests
     || !resource(b.rest) || !resource(b.graphql) || !(b.retryAt === null || iso(b.retryAt)) || !(b.observedAt === null || iso(b.observedAt))
     || typeof b.extraSlicesAllowed !== 'boolean' || b.extraSlicesAllowed !== (b.state === 'ok') || (b.state !== 'unknown' && b.observedAt === null)) return false;
@@ -132,11 +132,11 @@ export function validTrainProviderBudget(b, now) {
     && b.retryAt === null && [b.rest, b.graphql].every(r => r !== null && Date.parse(r.resetAt) > now && r.remaining > Math.ceil(r.limit / 2));
 }
 export function validSweepProgress(p) {
-  return exact(p, ['contract', 'roundId', 'scope', 'required', 'advanced', 'token', 'at']) && p.contract === 'clued.independent-ci.train-sweep-progress/1'
+  return exact(p, ['contract', 'roundId', 'scope', 'required', 'advanced', 'token', 'at']) && p.contract === 'whimwren.independent-ci.train-sweep-progress/1'
     && HEX.test(p.roundId ?? '') && ['all', 'current'].includes(p.scope) && p.required === true && typeof p.advanced === 'boolean' && HEX.test(p.token ?? '') && iso(p.at);
 }
 export function sweepProgress({ identity, scope = identity.scope ?? 'all', startedAt, nextPage, nextIndex, revoked, continuation = null, advanced, at }) {
-  return { contract: 'clued.independent-ci.train-sweep-progress/1', roundId: digest({ identity, startedAt }), scope, required: true, advanced,
+  return { contract: 'whimwren.independent-ci.train-sweep-progress/1', roundId: digest({ identity, startedAt }), scope, required: true, advanced,
     token: digest({ nextPage, nextIndex, revoked, continuation }), at };
 }
 

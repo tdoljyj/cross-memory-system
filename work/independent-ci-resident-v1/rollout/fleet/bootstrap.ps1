@@ -27,7 +27,7 @@
        only its kit-pinned executable crosses into the protected stage. Python, Git and the runner are expanded in the admin-only cache;
     3. the archive's tree/ (Windows' own tar.exe, which cannot write a name outside ASCII: the package builder refuses such a path,
        universal.mjs UNIVERSAL_TREE_PATH_NOT_ASCII; install.mjs checks its own bytes against the archive, so the tool is not trusted);
-    4. a node with C:\ProgramData\CluedIndependentCI\resident\install\install-receipt.json: install.mjs prepare, then the launcher;
+    4. a node with C:\ProgramData\WhimwrenIndependentCI\resident\install\install-receipt.json: install.mjs prepare, then the launcher;
        a node that needs host preparation (fresh install or clean reinstall):
          a. install.mjs first-install-check, NOT elevated: the acceptance, the archive's and the kit's sha256 held to it, the kit read
             whole, every role image asset there; its output (kit sha256, toolchain node sha256, the registrar's pin in the archive's
@@ -41,7 +41,7 @@
   -Reset (a first install only, no resident on the host): the install stage runs first-install-host.ps1 -Reset, which removes what this
   host preparation made and nothing else.
   -StaleReinstall (an ELEVATED window; a node whose debug installation a formal upgrade has replaced): after steps 1-3 it copies
-  the node's present facts into C:\ProgramData\CluedFleetDebug\recovery\<operation>\approval.json and the assets into its assets\
+  the node's present facts into C:\ProgramData\WhimwrenFleetDebug\recovery\<operation>\approval.json and the assets into its assets\
   (New-FleetStaleReinstallApproval, in package-lifecycle.ps1; everything that differs is refused at once, before anything is written), then runs that copy
   of this file with -StaleReinstallApproval, the formal lane, whose checks are the ones that decide. -ZeroNodeConsent is the
   operator's consent to CI being unavailable when this is the only healthy node. Interrupted: the same command again.
@@ -65,16 +65,14 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Web.Extensions   # JavaScriptSerializer (Windows PowerShell 5.1 does not load it by itself)
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
-$CredentialDirectory = 'C:\ProgramData\CluedIndependentCI\first-install\credentials'
+$CredentialDirectory = 'C:\ProgramData\WhimwrenIndependentCI\first-install\credentials'
 $WorkParent = 'C:\ProgramData\WhimwrenBootstrap'
 $ProtectedToolCache = 'C:\ProgramData\WhimwrenBootstrapTools'
-$FleetDebugRoot = 'C:\ProgramData\CluedFleetDebug'
+$FleetDebugRoot = 'C:\ProgramData\WhimwrenFleetDebug'
 $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $TarExe = 'C:\Windows\System32\tar.exe'
 $Resident = 'tree/work/independent-ci-resident-v1'
 $PrereqContract = 'whimwren.independent-ci.fleet-node-prereq-manifest/1'
-# B7 rename: a manifest published before the rename carries the clued name; both are read.
-$PrereqLegacyContract = 'clued.independent-ci.fleet-node-prereq-manifest/1'
 $PrereqNames = @('node', 'python', 'git', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows', 'pwsh')
 $AdminOnlySddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 $InstallProgressRoot = 'C:\ProgramData\WhimwrenInstallProgress'
@@ -82,12 +80,12 @@ $FleetDeliveryEntry = 'C:\ProgramData\WhimwrenFleetDelivery\interactive.ps1'   #
 $HostLimitSeconds = 4 * 3600      # P1: Windows features, WSL, accounts, the distribution, docker in it
 $LauncherLimitSeconds = 6 * 3600  # Linux A (1800 s) + B (7200 s) + runner-quiet wait + verify, with margin
 # B7-4b: the node's brand is read off the CI root, never a switch (the same rule as package-lifecycle.ps1, kept local
-# here so bootstrap does not depend on that file being loaded). Code writes the Whimwren name; the old Clued one comes
+# here so bootstrap does not depend on that file being loaded). Code writes the Whimwren name; the pre-rename one comes
 # from this derivation. Until the root switch the CI root is the old one and every name here is today's, byte for byte.
-function Get-BootstrapNodeBrand([string]$Path) { if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }; return 'clued' }
+function Get-BootstrapNodeBrand([string]$Path) { return 'whimwren' }
 function BootstrapNodeName([string]$Name) {
   if ((Get-BootstrapNodeBrand ([string]$FleetResources.ciRoot)) -eq 'whimwren') { return $Name }
-  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+  return $Name
 }
 
 # ------------------------------------------------------------------ pure functions (test/test-bootstrap.ps1 runs them)
@@ -160,7 +158,7 @@ function Get-DeliveryReadyProblems([string]$dir, [string]$version, [hashtable]$h
 #   install). Every item's shape is checked whatever the run.
 function Test-PrereqManifest($m, [string[]]$needed = $PrereqNames, [bool]$debsNeeded = $true) {
   $codes = @()
-  if ((Get-Key $m 'contract') -cnotin @($PrereqContract, $PrereqLegacyContract) -or $null -eq (Get-Key $m 'items')) { return , @('PREREQ_MANIFEST_SHAPE') }
+  if ((Get-Key $m 'contract') -cnotin @($PrereqContract) -or $null -eq (Get-Key $m 'items')) { return , @('PREREQ_MANIFEST_SHAPE') }
   $names = @()
   foreach ($i in @($m['items'])) {
     if ($i -isnot [Collections.IDictionary]) { $codes += 'PREREQ_ITEM_SHAPE'; continue }
@@ -348,7 +346,7 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0, [int]$listLimit
       $configSha = Get-Key $launch 'configSha256'
       $entry = Get-Key $launch 'entry'
       $nodeExe = Get-Key $launch 'nodeExe'
-      $fixed = 'C:\ProgramData\CluedIndependentCI\resident'
+      $fixed = 'C:\ProgramData\WhimwrenIndependentCI\resident'
       $kept['launch'] = [ordered]@{
         upgradeOrdinal = $(if (($upgradeOrdinal -is [int] -or $upgradeOrdinal -is [long]) -and $upgradeOrdinal -gt 0) { $upgradeOrdinal })
         configSha256 = $(if ($configSha -is [string] -and $configSha -cmatch '^[0-9a-f]{64}\z') { $configSha })
@@ -789,7 +787,7 @@ function Get-FleetManualReinstallRecovery($context, [string]$entryScript, [switc
     if (Get-Key $progress 'recoveryApprovalSha256') { throw 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED' }
     if ($CheckActiveStage) {
       try {
-        $running = [Threading.Mutex]::OpenExisting('Global\CluedIndependentCI.PackageLifecycle', 'Synchronize')
+        $running = [Threading.Mutex]::OpenExisting('Global\WhimwrenIndependentCI.PackageLifecycle', 'Synchronize')
         $running.Dispose()
         throw 'FLEET_REINSTALL_IN_PROGRESS'
       } catch [Threading.WaitHandleCannotBeOpenedException] {
@@ -2389,7 +2387,7 @@ function Read-FleetStaleReinstallApproval([string]$path, [string]$operator) {
 function Assert-FleetStaleReinstallArguments([bool]$admin, [bool]$debugRound) {
   if (-not $StaleReinstall) { return }
   if (-not $admin -or $debugRound -or $Stage -or $DebugFrom -or $DebugBase -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or
-      $StaleReinstallApproval -or $Action -cne 'Install' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+      $StaleReinstallApproval -or $Action -cne 'Install' -or $env:WHIMWREN_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
     throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED'
   }
 }
@@ -2444,7 +2442,7 @@ function Read-FleetStaleReinstallJournal([string]$file, $context) {
   $record = Read-FleetRecoveryEvidence $file 4096 -Optional
   if (-not $record) { return }
   $value = $record.value
-  if ((Get-Key $value 'contract') -cne 'clued.fleet.lifecycle-progress/1' -or (Get-Key $value 'operationId') -cnotmatch '^[0-9a-f]{32}$') {
+  if ((Get-Key $value 'contract') -cne 'whimwren.fleet.lifecycle-progress/1' -or (Get-Key $value 'operationId') -cnotmatch '^[0-9a-f]{32}$') {
     throw 'FLEET_PROGRESS_REFUSED'
   }
   foreach ($key in @('machine','operatorSid')) {
@@ -3023,7 +3021,7 @@ function Invoke-Stage {
       $mutexAcl.AddAccessRule($rule)
     }
     $created = $false
-    $lock = [Threading.Mutex]::new($false, 'Global\CluedIndependentCI.PackageLifecycle', [ref]$created, $mutexAcl)
+    $lock = [Threading.Mutex]::new($false, 'Global\WhimwrenIndependentCI.PackageLifecycle', [ref]$created, $mutexAcl)
     try { $locked = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { throw 'FLEET_INSTALL_ALREADY_RUNNING' }
     # the install progress record (README 5.2)
@@ -3033,7 +3031,7 @@ function Invoke-Stage {
     Assert-FleetStaleReinstallArguments $true $false
     if ($StaleReinstallApproval) {
       if ($DebugBase -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or $Action -cne 'Install' -or
-          $LifecycleMode -cne 'Reinstall' -or $Stage -cne 'install' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+          $LifecycleMode -cne 'Reinstall' -or $Stage -cne 'install' -or $env:WHIMWREN_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
         throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED'
       }
       $recoveryRecord = Read-FleetStaleReinstallApproval $StaleReinstallApproval $me.User.Value
@@ -3044,7 +3042,7 @@ function Invoke-Stage {
           $FirstInstallSumsSha256 -cne $approval.firstInstallSumsSha256) { throw 'FLEET_STALE_REINSTALL_ASSETS_CHANGED' }
     }
     if ($ReinstallOperation) {
-      if ($Reset -or $Action -cne 'Install' -or $LifecycleMode -cne 'Reinstall' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+      if ($Reset -or $Action -cne 'Install' -or $LifecycleMode -cne 'Reinstall' -or $env:WHIMWREN_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
         throw 'FLEET_REINSTALL_ARGUMENT_REFUSED'
       }
       Assert-FleetDeliveryTrust 'C:\ProgramData\WhimwrenFleetDelivery'
@@ -3362,7 +3360,7 @@ function Invoke-Stage {
         }
         if ($delivery -and ($context.bindingId -cne $delivery.bindingId -or $context.bindingGeneration -ne $delivery.bindingGeneration -or
             $context.nodeConnection.nodeId -cne $delivery.nodeId)) { throw 'FLEET_REINSTALL_BINDING_CHANGED' }
-        if (-not $DebugBase -and -not $delivery -and -not $recoveryRecord -and -not $env:WHIMWREN_UNDER_TEST -and -not $env:CLUED_UNDER_TEST -and -not $env:NODE_TEST_CONTEXT) {
+        if (-not $DebugBase -and -not $delivery -and -not $recoveryRecord -and -not $env:WHIMWREN_UNDER_TEST -and -not $env:NODE_TEST_CONTEXT) {
           # An explicitly restarted bootstrap can finish the very same operation
           # after the old resident and its probe have already been removed.
           $resultRoot = 'C:\ProgramData\WhimwrenFleetDelivery'
@@ -3632,7 +3630,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   Assert-FleetStaleReinstallArguments $admin $DebugRound.IsPresent
   if ($StaleReinstallApproval) {
     if (-not $admin -or $DebugRound -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or $Action -cne 'Install' -or
-        $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED' }
+        $env:WHIMWREN_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED' }
     $approval = (Read-FleetStaleReinstallApproval $StaleReinstallApproval $id.User.Value).value
     $tag = 'fleet-node-' + $approval.targetFingerprint.version
     $formalSums = Join-Path $script:From "$tag.first-install.SHA256SUMS"
@@ -3649,7 +3647,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   $operator = $id.User.Value
   $delivery = $null
   if ($ReinstallOperation) {
-    if ($Reset -or $Action -cne 'Install' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { Stop-Bootstrap 'arguments' 'FLEET_REINSTALL_ARGUMENT_REFUSED' $null }
+    if ($Reset -or $Action -cne 'Install' -or $env:WHIMWREN_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { Stop-Bootstrap 'arguments' 'FLEET_REINSTALL_ARGUMENT_REFUSED' $null }
     Assert-FleetDeliveryTrust 'C:\ProgramData\WhimwrenFleetDelivery'
     Assert-FleetDeliveryTrust $FleetDeliveryEntry
     . (Get-FleetEntryFunctions $FleetDeliveryEntry)

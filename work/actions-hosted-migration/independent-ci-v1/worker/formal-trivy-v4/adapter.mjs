@@ -203,7 +203,7 @@ export function createFixtureTrivyAdapter({ docker, cache, checksPin, admissionP
 export function cacheRefusal(cache, subject, observedAt) {
   const clean = cache?.status === 'BLOCKED', reason = typeof cache?.reason === 'string' && cache.reason ? cache.reason : 'CACHE_PREPARATION_REFUSED';
   return freeze({ clean, file: clean ? 'cache-blocked.json' : 'uncertain.json',
-    record: { contract: 'clued.independent-ci.formal-trivy-cache-refusal/1', subject, cacheStatus: String(cache?.status), reason,
+    record: { contract: 'whimwren.independent-ci.formal-trivy-cache-refusal/1', subject, cacheStatus: String(cache?.status), reason,
       phase: typeof cache?.phase === 'string' ? cache.phase : null,
       cacheContainerRuns: Array.isArray(cache?.observations) ? cache.observations.length : null, snapshotRemoved: clean, observedAt },
     result: { status: clean ? 'BLOCKED' : 'UNCERTAIN', reason, sideEffectsMayHaveStarted: !clean, snapshotRetained: !clean,
@@ -215,7 +215,7 @@ export function cacheRefusal(cache, subject, observedAt) {
 // is never stored. A failed store writes its reason (result-cache-store.json) and never changes the signed result.
 async function finishObservation({ run, job, observation, result, resultCache, write }) {
   await write(path.join(run, 'observation.json'), observation);
-  const facts = { contract: 'clued.independent-ci.scan-result-cache-run/1', subject: subjectOf(job), enabled: resultCache.enabled,
+  const facts = { contract: 'whimwren.independent-ci.scan-result-cache-run/1', subject: subjectOf(job), enabled: resultCache.enabled,
     keySha256: result.resultCache?.keySha256 ?? null, lookup: result.resultCache?.lookup ?? 'SCAN_RESULT_CACHE_DISABLED',
     cacheHit: observation.cacheHit ? { keySha256: observation.cacheHit.keySha256, recordSha256: observation.cacheHit.recordSha256,
       originalObservationSha256: observation.cacheHit.originalObservationSha256 } : null, observationSha256: digest(observation) };
@@ -225,7 +225,7 @@ async function finishObservation({ run, job, observation, result, resultCache, w
   return async signed => {
     const stored = signed?.observation && digest(signed.observation) === observationSha256 && signed.envelope?.payload?.executionObservationSha256 === observationSha256
       ? await resultCache.store(key, observation, signed.envelope) : { stored: false, reason: 'SCAN_RESULT_CACHE_SIGNED_RESULT_MISMATCH' };
-    try { await write(path.join(run, 'result-cache-store.json'), { contract: 'clued.independent-ci.scan-result-cache-store/1', subject: subjectOf(job),
+    try { await write(path.join(run, 'result-cache-store.json'), { contract: 'whimwren.independent-ci.scan-result-cache-store/1', subject: subjectOf(job),
       keySha256: key.keySha256, observationSha256, ...stored }); } catch {}
     return stored;
   };
@@ -252,7 +252,7 @@ export function createFormalTrivyAdapter({ admissionPort, scanStartPort, nativeS
       const prepared = await prepareContainerWorkerJob({ job, workspace: candidate, trustedSourceDirectory: config.trustedSourceDirectory,
         sourceManifestBytes, expectedSourceManifestSha256: config.sourceManifestSha256, gitExecutable: config.gitExecutable });
       run = path.join(config.runsRoot, 'trivy-' + randomBytes(32).toString('hex')); await fsp.mkdir(run, { mode: 0o700 });
-      await durableNew(path.join(run, 'intent.json'), { contract: 'clued.independent-ci.formal-trivy-intent/2', subject: subjectOf(job),
+      await durableNew(path.join(run, 'intent.json'), { contract: 'whimwren.independent-ci.formal-trivy-intent/2', subject: subjectOf(job),
         requestSha256: digest(prepared), preAdmissionSha256: before.observationSha256, automaticRetryAllowed: false });
       snapshot = path.join(run, 'repo'); snapshotReady = true; const files = await snapshotTree(candidate, snapshot);
       const inputInventory = { complete: true, candidateTreeSha: prepared.candidateTreeSha, paths: files.map(file => file.path), files };

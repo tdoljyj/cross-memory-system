@@ -83,7 +83,7 @@ export function executionSummary(job,prepared,selfTest,plan,o,request,context){
     Date.parse(o.cleanupObservedAt)>=Date.parse(o.finishedAt)&&Date.parse(o.cleanupObservedAt)<=Date.parse(request.deadline),'ACTUAL_HISTORY_EXIT_AND_WHOLE_CONTAINER_CLEANUP_REQUIRED');
   for(const k of ['stdout','stderr'])check(HASH.test(o.attached.logs?.[k]?.sha256??'')&&Number.isSafeInteger(o.attached.logs[k].bytes)&&
     o.attached.logs[k].bytes>=0&&o.attached.logs[k].truncated===false,'BOUNDED_HISTORY_LOG_DIGEST_REQUIRED');
-  return deepFreeze({contract:'clued.independent-ci.formal-scanner-observation/2',domain:'production-observation',fixture:false,profile:'required-gitleaks-history/1',
+  return deepFreeze({contract:'whimwren.independent-ci.formal-scanner-observation/2',domain:'production-observation',fixture:false,profile:'required-gitleaks-history/1',
     subject:subjectOf(job),sourceManifestSha256:job.sourceManifestSha256,sourceSha:prepared.sourceSha,nonce:request.nonce,
     requestSha256:digest(request),historyPackSha256:prepared.packedHistorySha256,remoteRefsSha256:prepared.remoteSnapshotSha256,
     selfTestReportSha256:digest(selfTest),reviewedIgnoreSha256:selfTest.ignore_sha256,requiredHistoricalExceptions:REVIEWED_COMMITS.findings,
@@ -130,7 +130,7 @@ export function createFormalGitleaksAdapter({admissionPort,remoteRefsPort,scanSt
       await refsInStore({job,remoteSnapshot:remote,gitDirectory:cache,gitExecutable:config.gitExecutable,expectedGitSha256:config.gitExecutableSha256,now:refsAt});
       run=path.join(config.runsRoot,'gitleaks-'+job.id);await fsp.mkdir(run,{mode:0o700});runCreated=true;mayHaveStarted=true;
       const nonce=randomBytes(32).toString('hex');
-      await durableNew(path.join(run,'intent.json'),{contract:'clued.independent-ci.formal-gitleaks-intent/2',subject:subjectOf(job),nonce,admissionSha256:before.observationSha256,automaticRetryAllowed:false});
+      await durableNew(path.join(run,'intent.json'),{contract:'whimwren.independent-ci.formal-gitleaks-intent/2',subject:subjectOf(job),nonce,admissionSha256:before.observationSha256,automaticRetryAllowed:false});
       const prepared=await prepareRequiredHistory({job,sourceManifestBytes,expectedSourceManifestSha256:config.sourceManifestSha256,
         trustedSourceDirectory:config.trustedSourceDirectory,gitDirectory:cache,remoteSnapshot:remote,outputDirectory:path.join(run,'history'),
         gitExecutable:config.gitExecutable,expectedGitSha256:config.gitExecutableSha256,now:refsAt});

@@ -1,12 +1,12 @@
 # Simulated native ports. No service manager, scheduler, WSL or network is used.
-$fixtureRoot = Join-Path $env:TEMP ('clued-clean-reinstall-' + [Guid]::NewGuid().ToString('N'))
+$fixtureRoot = Join-Path $env:TEMP ('whimwren-clean-reinstall-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($fixtureRoot)
 try {
   $FleetResources.ciRoot = Join-Path $fixtureRoot 'product'
   $FleetResources.controlRoot = Join-Path $fixtureRoot 'control'
   $FleetResources.journalRoot = $fixtureRoot
   function Assert-FleetJournalRoot([string]$root) { [void][IO.Directory]::CreateDirectory($root) }
-  $files = @('resident\upgrade\current.json','resident\state\old.json','wsl\CluedResident-Linux\ext4.vhdx',
+  $files = @('resident\upgrade\current.json','resident\state\old.json','wsl\WhimwrenResident-Linux\ext4.vhdx',
     'secrets\ci-admission.token','secrets\ci-admission.connection.json','another-product\keep') + @($FleetResources.stagedTokens.Keys)
   function Put-Fixture([string]$file) {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
@@ -16,7 +16,7 @@ try {
   Put-Fixture (Join-Path $FleetResources.controlRoot $FleetResources.controlKey)
   $operator = 'S-1-5-21-1-2-3-1001'; $companion = 'S-1-5-21-1-2-3-1002'
   $dedicated = @{ name = $FleetResources.distribution; kind = 'dedicated'; ownerSid = $companion
-    id = '{11111111-1111-4111-8111-111111111111}'; basePath = (Join-Path $FleetResources.ciRoot 'wsl\CluedResident-Linux') }
+    id = '{11111111-1111-4111-8111-111111111111}'; basePath = (Join-Path $FleetResources.ciRoot 'wsl\WhimwrenResident-Linux') }
   $shared = @{ name = $FleetResources.sharedDistribution; kind = 'shared-candidate'; ownerSid = $operator
     id = '{22222222-2222-4222-8222-222222222222}'; basePath = (Join-Path $fixtureRoot 'shared') }
   $fixtureMachine = @{
@@ -96,7 +96,7 @@ try {
     if ($ClassName -cne 'Win32_Process') { throw 'FIXTURE_HOST_PROBE_REFUSED' }
     $fixtureMachine.order.Add('readback-writers')
   }
-  function Get-NetFirewallServiceFilter { param($ErrorAction) process { @{ Service = 'CluedCIResident' } } }
+  function Get-NetFirewallServiceFilter { param($ErrorAction) process { @{ Service = 'WhimwrenCIResident' } } }
   function Disable-NetFirewallRule { param($InputObject, $ErrorAction) $fixtureMachine.order.Add('disable-firewall') }
   function Remove-NetFirewallRule { param($InputObject, $ErrorAction) $fixtureMachine.firewall = $false; $fixtureMachine.order.Add('delete-firewall') }
   function Test-FleetResidentRootAce { $fixtureMachine.acl }

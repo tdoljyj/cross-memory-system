@@ -11,7 +11,7 @@
     * an elevated token of the Owner's own account (UAC: the one prompt of this install);
     * -ExpectedPlanSha256 equal to the plan computed now (any host or package change since the
       reviewed dry run refuses the install);
-    * the runner service Stopped/Manual on its original binary under .\clued-control.
+    * the runner service Stopped/Manual on its original binary under .\whimwren-control.
 
   Package handling (independent review M1): package-manifest.json is read ONCE; its bytes are hashed
   and parsed from that same buffer. Every file is read into memory, hashed, compared with the
@@ -27,7 +27,7 @@
   the formal qualification refs. No role is assumed: a new connection is not marked with ci-admission, so a node installed on one
   is STANDBY until the role probe says otherwise. -AppPrivateKeyFile and -CiAdmissionTokenFile are optional. A given file is read
   once and its fingerprint computed with the package's pinned runtime\node.exe; it must equal the record's pin (a mismatch refuses
-  the install before anything is written), and exactly those bytes are placed, create-only, readable by .\clued-control only.
+  the install before anything is written), and exactly those bytes are placed, create-only, readable by .\whimwren-control only.
   The package directory is usually writable by non-admins and node.exe loads DLLs from its own directory first, so the elevated
   process never runs anything from it: node.exe and the reviewed tool are read once, hash-checked against the manifest, and the
   SAME bytes are written into a directory this script creates itself (random name under C:\Windows\Temp, owner Administrators,
@@ -37,22 +37,22 @@
   This script never deletes the file you downloaded; delete it yourself afterwards.
 
   Nothing existing is overwritten, deleted or re-ACLed, with two exceptions: one read-only ACE is APPENDED to the existing CI root
-  C:\ProgramData\CluedIndependentCI (step parent-acl, DESIGN.md section 33; the plan shows the DACL it expects), and the DACL of
-  C:\ProgramData\CluedIndependentCI\state is this install's rule (step state-parent-acl, r13): made when missing, the controller's write on
+  C:\ProgramData\WhimwrenIndependentCI (step parent-acl, DESIGN.md section 33; the plan shows the DACL it expects), and the DACL of
+  C:\ProgramData\WhimwrenIndependentCI\state is this install's rule (step state-parent-acl, r13): made when missing, the controller's write on
   state itself made inherit-only, any other writer refused. The runner service is NOT modified: its
-  configuration is changed only by CluedCISwapBroker (LocalSystem), which can switch the binary path
+  configuration is changed only by WhimwrenCISwapBroker (LocalSystem), which can switch the binary path
   between the original and an installed, allow-listed helper and nothing else (review M2).
   The Linux half is linux/install-resident-linux.sh, run separately as root.
 
   In-place upgrade channel (Task 018da927): the package is /4 and carries the upgrader (package section `upgrader`, targets under
   upgrader\, accepted ONLY by this fresh install). The plan (/9) adds the upgrader and upgrade ordinal 1; the steps add upgrader-files,
-  upgrader-host (UpgraderServiceHost.cs compiled into upgrader\bin), upgrader-service (CluedCIUpgrader: LocalSystem, delayed-auto,
+  upgrader-host (UpgraderServiceHost.cs compiled into upgrader\bin), upgrader-service (WhimwrenCIUpgrader: LocalSystem, delayed-auto,
   SeChangeNotifyPrivilege only, the services' DACL) and, after the receipt (/7) is written, upgrade-ordinal-1 (upgrade-ordinals\o1\ordinal.json
   and upgrade\current.json; nothing is moved). The directories of the channel (upgrader\, upgrade\ with its inbox and mailbox,
   upgrade-ordinals\, archive\, secrets\) are created with their final ACLs like every other. -UpgradeTokenFile (optional) is this node's own
   resident-upgrade connection token (never the ci-admission token): read once, fingerprinted like the ci-admission token, placed
   create-only at secrets\resident-upgrade.token readable by SYSTEM and Administrators only. Every later version comes through
-  CluedCIUpgrader (windows\request-upgrade.ps1); a reinstall is needed only when the channel itself changes.
+  WhimwrenCIUpgrader (windows\request-upgrade.ps1); a reinstall is needed only when the channel itself changes.
 
   Node heartbeat (merge train step 3c-2b, DESIGN.md section 41.6a): -HeartbeatTokenFile (optional) is this node's heartbeat-only
   connection token from /bindings (it can call the heartbeat function and nothing else; never the ci-admission or the
@@ -60,13 +60,13 @@
   resident\secrets\heartbeat\ci-node-heartbeat.token in a folder made only then, SYSTEM and Administrators full control, the Owner
   read-only (the companion in the Owner's session reads it), nobody else. Without it nothing about the companion changes.
   -HeartbeatBindingId (optional, a UUID, only together with -HeartbeatTokenFile) is that heartbeat connection's id (shown when the
-  token is issued on KooYomi's /oauth/connections), for information only: the plan and the receipt record it and the result prints a
+  token is issued on Whimwren's /oauth/connections), for information only: the plan and the receipt record it and the result prints a
   note (heartbeatNextStep) that the connection was linked to this node when the token was issued (the Owner picks the node in that
   issuance's two-step confirmation; there is no separate linking step). The install makes no network call for it and uses no token
   for it (merge train step 2b review; task 53326f79 PR-C repair).
 
   M5, the companion without the Owner's log-on (ADR 0022 section 4): the companion task's action is the fixed supervisor
-  bin\CluedCompanionSupervisor.exe "<root>" (compiled here with the task registrar bin\CluedCompanionTaskRegistrar.exe, step
+  bin\WhimwrenCompanionSupervisor.exe "<root>" (compiled here with the task registrar bin\WhimwrenCompanionTaskRegistrar.exe, step
   companion-supervisor); which upgrade ordinal it starts is config\companion-launch.json (step companion-launch, upgrade ordinal 1). The task is
   registered here with the Owner's interactive token and no password (step companion-task: the node works as before even if nothing
   more is done); the notifier task shows the companion's queued notifications at log-on (step notifier-task). The switch to the password
@@ -79,7 +79,7 @@ param(
   [Parameter(Mandatory)][string]$PackageRoot,
   [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectedPackageManifestSha256,
   [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-\d+-\d+-\d+-\d+$')][string]$OwnerSid,
-  [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-\d+-\d+-\d+-\d+$')][string]$ControllerSid, # .\clued-control
+  [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-\d+-\d+-\d+-\d+$')][string]$ControllerSid, # .\whimwren-control
   # M5-b (ADR 0023): the Owner who runs this install when the node profile's ownerSid is the companion's own non-administrator account;
   # omitted, the Owner is ownerSid (the companion runs as the Owner).
   [ValidatePattern('^S-1-5-21-\d+-\d+-\d+-\d+$')][string]$OperatorSid,
@@ -107,27 +107,18 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'   # no user module directory (review M1)
-# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
-# the object is read from where it lives and the old name is derived. One copy per script, held identical by
-# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
-function NodeName([string]$name, [string]$brand) {
-  if ($brand -ceq 'whimwren') { return $name }
-  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
-  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
-  return $name
-}
-function Get-NodeBrand([string]$path) {
-  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
-  return 'clued'
-}
-# The brand this package installs for: the root the running package copy sits under (a new root: whimwren; an old node: clued).
+# Whimwren rename, round C: the old install root exists on no node, so a machine name has one spelling only. NodeName and
+# the brand helper stay as the call seam the code below uses; they return the name as written and 'whimwren'.
+function NodeName([string]$name, [string]$brand) { return $name }
+function Get-NodeBrand([string]$path) { return 'whimwren' }
+# The brand this package installs for: the root the running package copy sits under (always whimwren: the old root exists on no node, round C).
 $Brand = Get-NodeBrand $PSScriptRoot
 # B7-delta1 (task 489152fa): -TargetCiRoot says which CI root this install is for (the launcher stages the package outside the root
-# it installs into, so the copy's own path would say clued on every run). Not given: the brand above, as before. Only the two CI
+# it installs into, so the copy's own path would say whimwren on every run). Not given: the brand above, as before. Only the two CI
 # roots are accepted: the new one, and the old one derived through NodeName; any other path is refused before anything is read.
 if ($TargetCiRoot) {
   $TargetCiRoot = $TargetCiRoot.TrimEnd('\')
-  $CiRootNames = @((NodeName 'C:\ProgramData\WhimwrenIndependentCI' 'whimwren'), (NodeName 'C:\ProgramData\WhimwrenIndependentCI' 'clued'))
+  $CiRootNames = @((NodeName 'C:\ProgramData\WhimwrenIndependentCI' 'whimwren'), (NodeName 'C:\ProgramData\WhimwrenIndependentCI' 'whimwren'))
   if ($CiRootNames -cnotcontains $TargetCiRoot) { throw ('TARGET_CI_ROOT_REFUSED: ' + $TargetCiRoot) }
   $Brand = Get-NodeBrand (Join-Path $TargetCiRoot 'resident')
 }
@@ -143,13 +134,13 @@ $ServiceName = NodeName 'WhimwrenCIResident' $Brand
 $BrokerName = NodeName 'WhimwrenCISwapBroker' $Brand
 $RunnerSlotsName = NodeName 'WhimwrenRunnerSlots' $Brand   # the runner slot supervisor (RunnerSlotSupervisor.cs)
 $RunnerService = $null   # the node profile's runnerService (Get-PackageNodeProfile, below)
-$OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'
+$OriginalBinary = '"C:\ProgramData\WhimwrenControl\runner\bin\RunnerService.exe"'
 $Sc = 'C:\Windows\System32\sc.exe'
 $Csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 # upgrader\<64 hex>\... and upgrader\{config,runtime,bin}\<name>: the upgrader's own files, accepted only by this fresh install (018da927).
 $TargetShape = '^(?:(?:resident|source|upgrader)\\[0-9a-f]{64}(?:\\[A-Za-z0-9_.@-]+)+|(?:config|runtime|bin|helpers|record)\\[A-Za-z0-9_.@-]+|upgrader\\(?:config|runtime|bin)\\[A-Za-z0-9_.@-]+)$'
 # Source v2 (DESIGN S5, S12): the claim-free install record goes to record\ (admin-only; read by the
-# resident's derivation and by the generic helper as clued-control), the CI Source to
+# resident's derivation and by the generic helper as whimwren-control), the CI Source to
 # source\<ciSourceManifestSha256>\ (the directory the generic helper loads code from), and the ONE generic
 # helper is compiled here from that installed Source and pinned in config\broker.json.
 $GenericHelper = 'controller-formal-generic-v2.exe'
@@ -158,7 +149,7 @@ $GenericHelper = 'controller-formal-generic-v2.exe'
 $CompanionJobHost = NodeName 'WhimwrenCompanionJobHost.exe' $Brand
 $SourceV2Windows = 'work\actions-hosted-migration\independent-ci-v1\src\resident-v2\windows'
 # Where the runtime reads the two controller secrets (runtime/protected-files.mjs APP_KEY_FILE; resident-v2/entry-runtime.mjs).
-$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
+$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
 function Assert-CiInstallBaseline([string]$ciRoot) {
   $file = Join-Path $ciRoot 'secrets\ci-admission.connection.json'
   try { [void][IO.File]::GetAttributes($file) }
@@ -273,7 +264,7 @@ function Invoke-CompileRecipe([string]$compiler, [string]$fw, [string]$binOut, [
       $hashes[($pair[0] + 'Sha256')] = Sha256File $exe
     }
     $helper = Join-Path $helpersOut $GenericHelper
-    & $compiler /nologo /noconfig /target:winexe /platform:x64 /optimize+ /main:CluedWindowsFormalEntryV2 "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $helper) (Join-Path $v2 'FormalPublicBoundaryV2.cs') (Join-Path $v2 'FormalSession0V2.cs') (Join-Path $v2 'ScmPidHandshakeV2.cs') (Join-Path $v2 'NodeProfileV2.cs') | Out-Null
+    & $compiler /nologo /noconfig /target:winexe /platform:x64 /optimize+ /main:WhimwrenWindowsFormalEntryV2 "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $helper) (Join-Path $v2 'FormalPublicBoundaryV2.cs') (Join-Path $v2 'FormalSession0V2.cs') (Join-Path $v2 'ScmPidHandshakeV2.cs') (Join-Path $v2 'NodeProfileV2.cs') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'GENERIC_HELPER_COMPILE_FAILED' }
     $hashes.genericHelperSha256 = Sha256File $helper
     # The companion's job host (DESIGN section 24), with the generic helper's flags (winexe: never a console window of its own).
@@ -316,23 +307,10 @@ function Test-CompanionTaskDacl([string]$dacl, [string]$ownerSid) {
 function Get-CompanionLaunchArguments([string]$root, [string]$residentSha, [string]$configSha) {
   '"' + (Join-Path $root ('resident\' + $residentSha + '\src\companion-main.mjs')) + '" --root "' + $root + '" --config-sha256 ' + $configSha
 }
-# The companion's own gh login (Owner decision): <profile>\AppData\Local\CluedIndependentCI\companion-gh\{gh,home}.
+# The companion's own gh login (Owner decision): <profile>\AppData\Local\WhimwrenIndependentCI\companion-gh\{gh,home}.
 function Get-CompanionGhDirs([string]$profileDir) {
   $base = Join-Path $profileDir ('AppData\Local\' + (NodeName 'WhimwrenIndependentCI' $Brand) + '\companion-gh')
   [ordered]@{ base = $base; gh = (Join-Path $base 'gh'); home = (Join-Path $base 'home') }
-}
-# B7-4b section 2.2 B (last row): the Owner's gh login of an old node lives in %LOCALAPPDATA%\CluedIndependentCI\companion-gh.
-# A new install (whimwren brand) moves it in place before the companion launch file names the new folder, when the new
-# folder does not exist yet: the Owner keeps the gh login and signs in again for nothing.
-function Move-LegacyCompanionGhDirs([string]$profileDir) {
-  if ($Brand -cne 'whimwren') { return $false }
-  $new = (Get-CompanionGhDirs $profileDir).base
-  $old = Join-Path $profileDir ('AppData\Local\' + (NodeName 'WhimwrenIndependentCI' 'clued') + '\companion-gh')
-  if (-not (Test-Path -LiteralPath $old -PathType Container) -or (Test-Path -LiteralPath $new)) { return $false }
-  $parent = Split-Path -Parent $new
-  if (-not (Test-Path -LiteralPath $parent -PathType Container)) { [void][IO.Directory]::CreateDirectory($parent) }
-  [IO.Directory]::Move($old, $new)
-  return $true
 }
 # The directories the child's PATH adds to the system ones: gh's (companion.json ghExe) and Git for Windows' cmd (build-bundle.ps1 $Git).
 function Get-CompanionPathDirs([string]$ghExe) { @((Split-Path -Parent $ghExe), 'C:\Program Files\Git\cmd') }
@@ -457,7 +435,7 @@ function Invoke-CompanionSupervisorCompile([string]$compiler, [string]$fw, [stri
 }
 
 # ---- The upgrader (018da927; shared with verify-resident.ps1) ----
-# CluedCIUpgrader's command line: UpgraderServiceHost.exe ROOT CONFIG_SHA NODE NODE_SHA ENTRY ENTRY_SHA (UpgraderServiceHost.cs UpgraderArgs).
+# WhimwrenCIUpgrader's command line: UpgraderServiceHost.exe ROOT CONFIG_SHA NODE NODE_SHA ENTRY ENTRY_SHA (UpgraderServiceHost.cs UpgraderArgs).
 function Get-UpgraderBinPath([string]$root, [string]$configSha, [string]$nodeSha, [string]$manifestSha, [string]$entrySha) {
   '"' + (Join-Path $root 'upgrader\bin\UpgraderServiceHost.exe') + '" "' + $root + '" ' + $configSha + ' "' + (Join-Path $root 'upgrader\runtime\node.exe') + '" ' + $nodeSha + ' "' + (Join-Path $root ('upgrader\' + $manifestSha + '\upgrader\src\upgrader-main.mjs')) + '" ' + $entrySha
 }
@@ -507,15 +485,14 @@ $NodeProfileKeys = @('contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfi
 # .NET regex differs from JS here: `$` also matches before a final newline and `\d` matches any Unicode digit, so every
 # pattern is anchored with \z and spells digits [0-9]. The shared cases (independent-ci-v1/test/fixtures/
 # node-profile-cases.json) hold both validators to the same answers and refusal codes.
-# B7 control-machine rename, step 1: the controller's Windows names per brand, the rows of Source
-# resident-v2/prepare-record.mjs CONTROL_NAMES (brand, controller account, runner service prefix, mutex prefix). The live
-# control nodes run the Clued row until their reinstall; a node installed with the Whimwren names is accepted too. A profile is
-# all one brand: its runner service and its mutex name the same row, and that row's account is its controller account.
+# The controller's Windows names per brand, the rows of Source resident-v2/prepare-record.mjs CONTROL_NAMES (brand,
+# controller account, runner service prefix, mutex prefix). Whimwren rename, round C: the control nodes run the Whimwren
+# row and it is the only one. A profile is all one brand: its runner service and its mutex name the same row, and that
+# row's account is its controller account.
 # The rows live inside the function so a harness that loads Assert-NodeProfile needs only this one function besides it.
 function Get-ControlNames($n, $rid) {
   $rows = @(
-    @('whimwren', 'whimwren-control', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', 'Global\WhimwrenControlControllerMutationV1-'),
-    @('clued', 'clued-control', 'actions.runner.tdoljyj-cross-memory-system.clued-ci-', 'Global\CluedControlControllerMutationV1-'))
+    , @('whimwren', 'whimwren-control', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', 'Global\WhimwrenControlControllerMutationV1-'))
   if ($null -eq $rid -or $n.runnerService -isnot [string] -or $n.mutationMutex -isnot [string]) { return $null }
   foreach ($row in $rows) {
     if ($n.runnerService.StartsWith($row[2], [StringComparison]::Ordinal) -and $n.runnerService.Substring($row[2].Length) -cmatch '^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z' -and
@@ -523,7 +500,7 @@ function Get-ControlNames($n, $rid) {
   }
   return $null
 }
-# The controller account of a profile Assert-NodeProfile accepted (clued-control on the live nodes).
+# The controller account of a profile Assert-NodeProfile accepted (whimwren-control on the live nodes).
 function Get-ControllerAccount($n) {
   $rid = if ($n.controllerSid -cmatch '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z') { $Matches[1] } else { $null }
   $row = Get-ControlNames $n $rid
@@ -533,7 +510,7 @@ function Get-ControllerAccount($n) {
 function Assert-NodeProfile($n) {
   $names = @(if ($n -is [pscustomobject]) { $n.PSObject.Properties.Name })
   if ($names.Count -ne $NodeProfileKeys.Count -or @($NodeProfileKeys | Where-Object { $names -cnotcontains $_ -or $n.$_ -isnot [string] }).Count -ne 0 -or
-    $n.contract -cnotin @('whimwren.independent-ci.node-profile/1', 'clued.independent-ci.node-profile/1')) { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
+    $n.contract -cnotin @('whimwren.independent-ci.node-profile/1')) { throw 'NODE_PROFILE_FIELDS_REQUIRED' }
   $sid = '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-([0-9]{1,10})\z'
   $rid = if ($n.controllerSid -cmatch $sid) { $Matches[1] } else { $null }
   if ($n.nodeName -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z' -or
@@ -625,12 +602,12 @@ function Get-PackageNodeIdentity {
 
 # ---- The App private key and the ci-admission token (design v0.4 sections 7.1, 7.2; DESIGN.md section 30) ----
 # Both are optional install parameters: the Owner downloaded the key on THIS machine and made the connection here; neither value
-# ever passes through an Agent, chat, KooYomi, the repository or a drive, and the plan and receipt keep fingerprints only. A supplied
+# ever passes through an Agent, chat, Whimwren, the repository or a drive, and the plan and receipt keep fingerprints only. A supplied
 # file is read ONCE into memory (a regular file, no link, bounded), its fingerprint is computed by the package's pinned
 # runtime\node.exe running the package's reviewed tools\secret-fingerprint.mjs (both hash-checked and HELD OPEN, so neither can change
 # before or while it runs; the secret goes to it on stdin), and it must equal the record's pin: a mismatch refuses the install before
 # anything is written. Exactly the fingerprinted bytes are then placed, create-only, with their final security descriptor: owner
-# Administrators, protected DACL, SYSTEM and Administrators full, .\clued-control read only. An existing target is never
+# Administrators, protected DACL, SYSTEM and Administrators full, .\whimwren-control read only. An existing target is never
 # overwritten and nothing is deleted (the downloaded copy is the Owner's to delete). The formulas are the runtime's own
 # (resident-v2/entry-runtime.mjs#controllerPrincipal), so what matches here is what the runtime accepts.
 function Get-SecretFileSddl([string]$controllerSid) { 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;' + $controllerSid + ')' }
@@ -639,7 +616,7 @@ function Get-SecretDirectorySddl([string]$controllerSid) { 'O:BAG:BAD:P(A;OICI;F
 # A directory this script creates for the fingerprint check: random name, owner Administrators, protected DACL (SYSTEM and Administrators
 # only, inherited by what is put in it). Nobody else can create, enter, rename or delete it, so what is copied into it is what runs.
 # $leaf is only for tests; the production name is random. Returns the path.
-function New-SecretWorkDirectory([string]$parent, [string]$sddl, [string]$leaf = ('clued-secret-check-' + [guid]::NewGuid().ToString('N'))) {
+function New-SecretWorkDirectory([string]$parent, [string]$sddl, [string]$leaf = ('whimwren-secret-check-' + [guid]::NewGuid().ToString('N'))) {
   $path = Join-Path $parent $leaf
   if (Test-Path -LiteralPath $path) { throw 'SECRET_WORK_DIRECTORY_EXISTS' }
   $acl = New-Object Security.AccessControl.DirectorySecurity
@@ -720,7 +697,7 @@ function Get-SecretsPlan {
       if ($dirExists -and (((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw ($prefix + '_TARGET_DIRECTORY_REFUSED') }
       if (-not $dirExists) {
         # Only the secrets folder of the CI install is made here (create-only, admin write, controller read); the controller's own
-        # tree (CluedControl\trusted) belongs to the controller install and must already be there.
+        # tree (WhimwrenControl\trusted) belongs to the controller install and must already be there.
         if ($name -cne 'ciToken' -or -not (Test-Path -LiteralPath (Split-Path -Parent $dir) -PathType Container)) { throw ($prefix + '_TARGET_DIRECTORY_MISSING') }
         $entry.createsDirectory = $true; $entry.directorySddl = (Get-SecretDirectorySddl $ControllerSid)
       }
@@ -777,10 +754,10 @@ function Assert-ProtectedCiReinstall([switch]$Commit) {
     $wrote = $true
     # Use the same same-directory atomic move as the Broker. ReplaceFile can
     # merge ACL control flags; the staged record already has the verified DACL.
-    if (-not ('CluedCiReinstallRecordMove' -as [type])) {
+    if (-not ('WhimwrenCiReinstallRecordMove' -as [type])) {
       Add-Type -TypeDefinition @'
 using System.Runtime.InteropServices;
-public static class CluedCiReinstallRecordMove {
+public static class WhimwrenCiReinstallRecordMove {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
   private static extern bool MoveFileExW(string source, string destination, uint flags);
   public static bool Replace(string source, string destination) {
@@ -794,7 +771,7 @@ public static class CluedCiReinstallRecordMove {
     Assert-CiReinstallBrokerStopped $Sc
     Assert-CiRenewalIdle $CiRoot
     $null = Read-CiReinstallSnapshot $CiRoot $ControllerSid $proof.oldIdentitySha256 $connection
-    if (-not [CluedCiReinstallRecordMove]::Replace($temp, $target)) { throw 'CI_CONNECTION_INSTALL_REPLACE_FAILED' }
+    if (-not [WhimwrenCiReinstallRecordMove]::Replace($temp, $target)) { throw 'CI_CONNECTION_INSTALL_REPLACE_FAILED' }
     $back = Read-CiReinstallSnapshot $CiRoot $ControllerSid $IdentitySha256 $connection -AfterReanchor
     if ($back.digest -cne $proof.newRecordSha256 -or (Get-Acl -LiteralPath $target).GetSecurityDescriptorSddlForm('Access') -cne $dacl) {
       throw 'CI_CONNECTION_INSTALL_READBACK_CHANGED'
@@ -854,7 +831,7 @@ function Assert-Owner {
   }
   if ($OwnerSid -cne $Node.ownerSid -or $ControllerSid -cne $Node.controllerSid) { throw 'NODE_PROFILE_ACCOUNTS_MISMATCH' }
   # The ACL plan grants the record, source, stage and work directories to this SID and every runtime reader trusts the
-  # record's value, so it must be the real local controller account of this host (.\clued-control on the live nodes: the profile's
+  # record's value, so it must be the real local controller account of this host (.\whimwren-control on the live nodes: the profile's
   # brand, Get-ControllerAccount), not only the value the profile names.
   $controllerActual = try { (New-Object Security.Principal.NTAccount([Environment]::MachineName, (Get-ControllerAccount $Node))).Translate([Security.Principal.SecurityIdentifier]).Value } catch { $null }
   if ($controllerActual -cne $Node.controllerSid) { throw 'NODE_CONTROLLER_ACCOUNT_MISMATCH' }
@@ -877,7 +854,7 @@ function Read-RunnerState {
 # log on as a service, granted directly or through a local group (DESK-W-591, 2026-10-30: SCM 7041, then the role probe HALTed with
 # ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED). SeDenyServiceLogonRight overrides it (review 2). $inf: `secedit /export /areas USER_RIGHTS`;
 # $groupMembers: group SID -> member SIDs. secedit writes a local account or group by name (TURING, 2026-10-31:
-# `SeServiceLogonRight = clued-runner,clued-control,*S-1-5-80-0,*S-1-5-83-0`); $nameSids: name -> SID, $null when it did not
+# `SeServiceLogonRight = whimwren-runner,whimwren-control,*S-1-5-80-0,*S-1-5-83-0`); $nameSids: name -> SID, $null when it did not
 # resolve. An unresolved name never grants the right, and in the deny line it counts as a deny (fail closed).
 function Test-ServiceLogonRight([string]$inf, [string]$sid, $groupMembers, $nameSids) {
   $holds = {
@@ -899,7 +876,7 @@ function Test-ServiceLogonRight([string]$inf, [string]$sid, $groupMembers, $name
 # The export goes to a new directory that only SYSTEM and Administrators can touch (review 2: not one the Owner's medium-integrity
 # processes could swap or rewrite).
 function Read-ServiceLogonRight([string]$sid) {
-  $dir = Join-Path 'C:\Windows\Temp' ('clued-rights-' + [Guid]::NewGuid().ToString('N'))
+  $dir = Join-Path 'C:\Windows\Temp' ('whimwren-rights-' + [Guid]::NewGuid().ToString('N'))
   try {
     $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
     [void][IO.Directory]::CreateDirectory($dir, $ds)
@@ -936,7 +913,7 @@ function Get-AclPlan([string]$res) {
   $op = if ($operator -cne $OwnerSid) { "(A;OICI;$rx;;;$operator)" } else { '' }
   $opDrop = if ($operator -cne $OwnerSid) { "(A;;$drop;;;$operator)(A;OIIO;0x120089;;;$operator)" } else { '' }
   [ordered]@{
-    # The generic helper (as clued-control) opens every parent of its inputs with READ_CONTROL before it reads
+    # The generic helper (as whimwren-control) opens every parent of its inputs with READ_CONTROL before it reads
     # them (FormalPublicBoundaryV2.Parents); this folder only, no inheritance, no access to any content.
     ''                  = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)(A;;0x120080;;;$ControllerSid)$op"
     'bin'               = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"
@@ -944,7 +921,7 @@ function Get-AclPlan([string]$res) {
     'install'           = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"                 # install records: only admins write
     'owner'             = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"                 # Owner requests: only the elevated Owner (BA) creates
     # DESIGN.md section 41.7/41.9 step 3: the Owner's train-shadow review mark (rearm-tool mark-train-shadow-reviewed). Stage 10 prunes
-    # train-shadow only after it (Source v2 state-retention.mjs, as clued-control), so clued-control reads this folder, and only this one.
+    # train-shadow only after it (Source v2 state-retention.mjs, as whimwren-control), so whimwren-control reads this folder, and only this one.
     # Accepted residual (review R3 MINOR 7): unlike owner\, the unelevated Owner may write here, so any process of the Owner's session
     # (an Agent too) could write the mark; the worst it does is start the 90-day pruning of train-shadow records early (none is older
     # than 90 days at step 9), never a green, a revocation or a batch.
@@ -955,7 +932,7 @@ function Get-AclPlan([string]$res) {
     'stage'             = "$base(A;OICI;$mod;;;$res)(A;OICI;$rx;;;$ControllerSid)"           # sealed per-stage inputs (resident writes, helper reads)
     'bundles'           = "$base(A;OICI;$rx;;;$res)(A;OICI;$mod;;;$OwnerSid)$op"               # companion bundles (Owner's git credential), read by ws-prep
     'resident'          = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"
-    'runtime'           = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)(A;OICI;$rx;;;$ControllerSid)$op"   # the generic helper (clued-control) runs this node (FormalPublicBoundaryV2.Node)
+    'runtime'           = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)(A;OICI;$rx;;;$ControllerSid)$op"   # the generic helper (whimwren-control) runs this node (FormalPublicBoundaryV2.Node)
     'state'             = "$base(A;OICI;$mod;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"
     'work'              = "$base(A;OICI;$mod;;;$res)(A;OICI;$rx;;;$ControllerSid)(A;OICI;$rx;;;$OwnerSid)$op"
     'outbox'            = "$base(A;OICI;$mod;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"
@@ -973,7 +950,7 @@ function Get-AclPlan([string]$res) {
     'mailbox'           = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"
     'mailbox\requests'  = "$base(A;OICI;$mod;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"
     'mailbox\responses' = "$base(A;OICI;$rx;;;$res)(A;OICI;$mod;;;$OwnerSid)$op"            # responses + companion heartbeat
-    # ---- The in-place upgrade channel (018da927, A6). CluedCIUpgrader runs as LocalSystem: SY full (base) is its only write. ----
+    # ---- The in-place upgrade channel (018da927, A6). WhimwrenCIUpgrader runs as LocalSystem: SY full (base) is its only write. ----
     'upgrader'                  = "$base"                                                 # its code, node, host and config: SYSTEM and Administrators only
     'secrets'                   = "$base"                                                 # resident-upgrade.token: SYSTEM and Administrators only
     'upgrade'                   = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"      # current.json, status.json, ops, staged (the Owner's WSL reads staged)
@@ -1027,7 +1004,7 @@ function Set-CompanionSpoolAcl([string]$path, [string]$operator, [string]$accoun
 # One program run as LocalSystem through a one-shot task (SYSTEM, highest; no password), its stdout into a new folder that only SYSTEM
 # and Administrators can touch; the task and the folder are removed. Returns exit (the task's last result) and stdout.
 function Invoke-AsSystemOnce([string]$exe, [string[]]$arguments) {
-  $dir = Join-Path 'C:\Windows\Temp' ('clued-system-' + [Guid]::NewGuid().ToString('N'))
+  $dir = Join-Path 'C:\Windows\Temp' ('whimwren-system-' + [Guid]::NewGuid().ToString('N'))
   $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
   [void][IO.Directory]::CreateDirectory($dir, $ds)
   $name = (NodeName 'WhimwrenCIInstallSystemOnce-' $Brand) + [Guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -1058,8 +1035,8 @@ function Invoke-AsSystemOnce([string]$exe, [string[]]$arguments) {
 # ---- The CI root's READ_CONTROL entry for the resident service (DESIGN.md section 33, first HALT of 2026-10-29) ----
 # The resident service runs the Windows spool archive (resident-v2/archive-windows-spool.ps1), which loads the node profile through
 # NodeProfileV2.LoadProtectedProfile: that opens EVERY ancestor directory of the profile with CreateFileW access 0x20080
-# (READ_CONTROL | FILE_READ_ATTRIBUTES), C:\ProgramData\CluedIndependentCI included. The v1 one-shot install gave that folder to SYSTEM,
-# Administrators, clued-control and (by hand, DESIGN.md section 8.3) the Owner, and nothing to the service SID, so the archive refused and
+# (READ_CONTROL | FILE_READ_ATTRIBUTES), C:\ProgramData\WhimwrenIndependentCI included. The v1 one-shot install gave that folder to SYSTEM,
+# Administrators, whimwren-control and (by hand, DESIGN.md section 8.3) the Owner, and nothing to the service SID, so the archive refused and
 # the first batch close HALTed. The service gets exactly the Owner's entry: 0x120080 on this folder only (no inheritance), no data
 # right and no write right. It is the one ACE this script appends to an existing directory; the plan shows the DACL it expects, the
 # step refuses if the DACL changed since the plan, and the result is read back with every earlier ACE kept.
@@ -1157,7 +1134,7 @@ function Get-CompanionRelayParentsPlan($residentParent) {
 # ---- <CiRoot>\state, the parent of Source v2's state\v2 (Fable ruling 0e418483 r13, option wu; DESIGN.md section 8) ----
 # The generic helper opens state (FormalPublicBoundaryV2.Parents of StateV2) and refuses any "allow, not inherit-only" ACE on it that can
 # write, delete, delete a child, change permissions or take ownership, of anyone but SYSTEM, Administrators and TrustedInstaller
-# (DangerFor and WriterAllowed: clued-control may write only below state\v2). When this install did not make state, migrate-acl.ps1's
+# (DangerFor and WriterAllowed: whimwren-control may write only below state\v2). When this install did not make state, migrate-acl.ps1's
 # CreateDirectory(state\v2) did, and Windows PowerShell 5.1 gives that intermediate folder the same DACL, the controller's modify entry
 # included: the r13 HALT. So this rule owns state's DACL: the install's step state-parent-acl (before source-v2-acl) and
 # verify-resident.ps1 run as SYSTEM by an upgrade (Invoke-StateParentEnsure, these functions by name) run it; nothing else makes state.
@@ -1561,9 +1538,9 @@ if (-not $Apply) {
 if (-not $elevated) { throw 'ELEVATED_OWNER_TOKEN_REQUIRED' }
 if ($ExpectedPlanSha256 -cne $planSha) { throw 'PLAN_CHANGED_SINCE_REVIEW' }
 if ($plan.openBatches -ne 0) { throw 'INSTALL_REQUIRES_NO_OPEN_BATCH_REARM_FIRST' }
-# An installed resident is upgraded in place by CluedCIUpgrader (windows\request-upgrade.ps1, one Owner approval on the Grant page);
+# An installed resident is upgraded in place by WhimwrenCIUpgrader (windows\request-upgrade.ps1, one Owner approval on the Grant page);
 # this script installs only a fresh one (the uninstall comes first when the upgrade channel itself changes).
-if ($plan.rootExists -or $plan.servicesExist) { throw 'FRESH_INSTALL_REQUIRED_UPGRADE_THROUGH_CLUEDCIUPGRADER_REQUEST_UPGRADE' }
+if ($plan.rootExists -or $plan.servicesExist) { throw 'FRESH_INSTALL_REQUIRED_UPGRADE_THROUGH_WHIMWRENCIUPGRADER_REQUEST_UPGRADE' }
 if ($CarriedCiPlan) { Assert-ProtectedCiReinstall }
 if ($plan.upgrader.token.targetExists) { throw 'UPGRADE_TOKEN_TARGET_EXISTS_NOT_OVERWRITTEN' }
 $r = $plan.runnerBefore
@@ -1701,12 +1678,12 @@ Step 'services' {
   $script:receipt.brokerBinaryPath = $bbin; $script:receipt.residentBinaryPath = $bin
 }
 # 4b. Outbound network block scoped to the resident's service SID (review MINOR-5). It covers the service's
-#     node processes (they carry the service SID); the companion (Owner) and the runner (clued-control) are
+#     node processes (they carry the service SID); the companion (Owner) and the runner (whimwren-control) are
 #     not affected. It is enforced only while Windows Firewall is on; verify-resident.ps1 checks both.
 Step 'resident-firewall' {
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\NetSecurity.psd1'
   if (Get-NetFirewallRule -Name $FirewallRuleName -ErrorAction SilentlyContinue) { throw 'FIREWALL_RULE_EXISTS' }
-  $null = New-NetFirewallRule -Name $FirewallRuleName -DisplayName 'Clued CI resident: no outbound network' -Direction Outbound -Action Block -Service $ServiceName -Profile Any -Enabled True
+  $null = New-NetFirewallRule -Name $FirewallRuleName -DisplayName 'Whimwren CI resident: no outbound network' -Direction Outbound -Action Block -Service $ServiceName -Profile Any -Enabled True
   $rule = Get-NetFirewallRule -Name $FirewallRuleName; $filter = $rule | Get-NetFirewallServiceFilter
   if ([string]$rule.Direction -cne 'Outbound' -or [string]$rule.Action -cne 'Block' -or [string]$rule.Enabled -cne 'True' -or $filter.Service -cne $ServiceName) { throw 'FIREWALL_RULE_READBACK_MISMATCH' }
   $script:receipt.firewallRule = $FirewallRuleName
@@ -1748,7 +1725,6 @@ Step 'companion-launch' {
   $ghExe = [string]((Get-Content -LiteralPath (Join-Path $Root 'config\companion.json') -Raw | ConvertFrom-Json).ghExe)
   if ($ghExe -cnotmatch '^[A-Z]:\\[^"''\r\n;]+\\gh\.exe\z') { throw 'COMPANION_CONFIG_GH_EXE_REFUSED' }
   if (Test-Path -LiteralPath (Join-Path $Root 'config\companion-launch.json')) { throw 'COMPANION_LAUNCH_EXISTS' }
-  $null = Move-LegacyCompanionGhDirs $Node.ownerProfileDirectory
   $json = Get-CompanionLaunchJson $Root 1 $plan.nodeSha256 $plan.residentManifestSha256 $entrySha $plan.companionConfigSha256 $Node.ownerProfileDirectory (Get-CompanionPathDirs $ghExe)
   $script:receipt.companionLaunchSha256 = Write-CompanionLaunch $Root $json
   $script:receipt.companionTaskAction = [ordered]@{ path = (Join-Path $Root 'runtime\node.exe'); arguments = $plan.companionLaunch.arguments }
@@ -1828,7 +1804,7 @@ Step 'node-secrets' {
     $script:receipt.heartbeatToken = [ordered]@{ target = $ht.target; placed = $did; fingerprint = $(if ($did) { $ht.fingerprint } else { $null }); bindingId = $(if ($did) { $ht.bindingId } else { $null }) }
   } finally { Clear-SecretBytes }
 }
-# 6c. The runner slot supervisor (task cbe653ca step 3): CluedRunnerSlots, LocalSystem, compiled from the installed resident copy
+# 6c. The runner slot supervisor (task cbe653ca step 3): WhimwrenRunnerSlots, LocalSystem, compiled from the installed resident copy
 #     (RunnerSlotSupervisor.cs with CompanionJobHost.cs). It does nothing while no slot is on (the upgrade ordinal's runner-slot.mjs decides);
 #     the receipt pins the exe and its two sources (rollout/fleet/upgrade.mjs runnerSlotSourcesSha256 reads the same lines).
 Step 'runner-slots' {
@@ -1844,7 +1820,7 @@ Step 'runner-slots' {
   $script:receipt['runnerSlotSupervisorSha256'] = Sha256File $exe
   $script:receipt['runnerSlotSupervisorSourceSha256'] = Sha256Text ('RunnerSlotSupervisor.cs ' + (Sha256File $sup) + "`nCompanionJobHost.cs " + (Sha256File $job) + "`n")
   # The slots root: SYSTEM and Administrators only (each job root under it gets its own ACL from the supervisor); kept across reinstalls.
-  $slots = 'C:\clued-ci\slots'
+  $slots = 'C:\whimwren-ci\slots'
   if (-not (Test-Path -LiteralPath $slots)) { New-DirectoryWithAcl $slots 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
   $bin = '"' + $exe + '" "' + $Root + '"'
   $null = Invoke-Sc 'RUNNER_SLOT_SERVICE_CREATE_FAILED' @('create', $RunnerSlotsName, 'binPath=', $bin.Replace('"', '\"'), 'start=',
@@ -1856,7 +1832,7 @@ Step 'runner-slots' {
   $null = Invoke-Sc 'RUNNER_SLOT_SERVICE_SDSET_FAILED' @('sdset', $RunnerSlotsName, $plan.services.broker.sddl)
   $have = ConvertFrom-ScPrivs (Invoke-Sc 'SERVICE_QPRIVS_FAILED' @('qprivs', $RunnerSlotsName, '8192'))
   if (($have -join '/') -cne ((@($RunnerSlotsPrivileges) | Sort-Object -CaseSensitive) -join '/')) { throw ('SERVICE_PRIVILEGES_READBACK_MISMATCH:' + $RunnerSlotsName) }
-  # The three deny-write entries for clued-runner (Windows\Temp, ProgramData, Users\Public); uninstall-resident.ps1 removes them.
+  # The three deny-write entries for whimwren-runner (Windows\Temp, ProgramData, Users\Public); uninstall-resident.ps1 removes them.
   $deny = (& $exe --deny-machine-writes add | Out-String)
   if ($LASTEXITCODE -ne 0) { throw ('RUNNER_SLOT_DENY_WRITES_FAILED:' + $deny.Trim()) }
   $script:receipt.runnerSlots = [ordered]@{ service = $RunnerSlotsName; binaryPath = $bin; slotsRoot = $slots; requiredPrivileges = $have

@@ -38,11 +38,11 @@ test('the drill kit names the drill server in the two public fields and nothing 
   assert.equal(release.record.supabaseUrl, PRODUCTION_SERVER.supabaseUrl, 'the Release directory is not touched');
   // the kit's record of the stand-in: both hashes, what was replaced, the production host to cut off
   const s = kit.server;
-  assert.equal(s.contract, 'clued.drill.server-stand-in/1'); assert.equal(s.project, DRILL_SERVER.project); assert.equal(s.supabaseUrl, DRILL_SERVER.supabaseUrl);
+  assert.equal(s.contract, 'whimwren.drill.server-stand-in/1'); assert.equal(s.project, DRILL_SERVER.project); assert.equal(s.supabaseUrl, DRILL_SERVER.supabaseUrl);
   assert.deepEqual(s.replaced, ['record.publishableKey', 'record.supabaseUrl']);
   assert.equal(s.releaseFirstInstallKitSha256, sha(releaseBytes)); assert.equal(s.firstInstallKitSha256, sha(drillBytes));
   // cut off in the guest: the Release record's database and the service hosts the package's own code names (review M1); the rest the
-  // archive names are the registered ones that are not Clued's
+  // archive names are the registered ones that are not Whimwren's
   assert.deepEqual(s.blackholeHosts, [PRODUCTION_GATEWAY, hostOf(PRODUCTION_SERVER.supabaseUrl)].sort());
   assert.deepEqual(s.allowedHosts, ['api.github.com']);
   assert.deepEqual(s.files, { firstInstallKit: names.kit, firstInstallSums: names.sums, acceptance: names.acceptance });
@@ -78,7 +78,7 @@ test('no kit when the drill server is production, has no publishable key yet, or
 });
 
 // Review M1: a host the package's own code names is reached whatever the record says (SwapBroker posts its renew probe to a constant).
-test('every https host the archive names is cut off or registered as not Clued\'s: one that is neither, and no kit', async () => {
+test('every https host the archive names is cut off or registered as not Whimwren\'s: one that is neither, and no kit', async () => {
   const entry = text => ({ tarExtra: [{ path: 'tree/work/independent-ci-resident-v1/upgrader/src/extra.mjs', data: Buffer.from(text) }] });
   const f = firstInstallAssets('server-host-unlisted', entry('export const door = "https://Unlisted.ProdFixture.example:8443/v1/door";\n'));
   prepareFrom({ ...f, out: f.from });

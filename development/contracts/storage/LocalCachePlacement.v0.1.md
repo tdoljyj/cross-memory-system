@@ -30,7 +30,7 @@ Program、账号权限系统、缓存清理器或业务记忆双写。
 缓存边界内的独立目录。不要把某 Windows 用户名、安装包 ID、盘符或批准的
 物理路径写成所有端默认值。跨设备使用同一账号规则，不复制本机配置或凭据。
 
-复用 `config/clued-endpoint-trust.json` 中独立 Owner/Scope 信任及既有 endpoint
+复用 `config/whimwren-endpoint-trust.json` 中独立 Owner/Scope 信任及既有 endpoint
 配置，绑定单一账号和明确环境；不是多账号共享目录。环境隔离尚无机器证据时，
 不得宣称已具备多环境自动隔离。路径登记还要明确模块、数据类和负责组件。
 
@@ -48,7 +48,7 @@ Generation 指纹、关闭安全软件、扩大解释器访问或改 ACL 来获�
 | 目标隔离、原子切换、并发与防倒退 | 既有 isolated mirror coordinator 与 request verification context |
 | 所有者、Manifest 和源身份 | 独立 endpoint trust、内容哈希、版本化来源与实际路径身份 |
 | 备份保留、最低恢复副本和保留阻止 | `config/whimwren-local-mirror-backup-policy.json` |
-| 替换/no-op/清理审计 | 既有 `clued.local-mirror-audit.v1` |
+| 替换/no-op/清理审计 | 既有 `whimwren.local-mirror-audit.v1`（改名前写的策略沿用旧名 `clued.local-mirror-audit.v1`） |
 
 不在此复制保留数值，也不另设一套参数：实际政策版本和原配置是验收对象。
 现有备份数量/年龄政策不等于总字节硬限额。必须观察源/镜像/候选/备份的空间

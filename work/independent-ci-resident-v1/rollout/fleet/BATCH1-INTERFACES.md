@@ -39,7 +39,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\install.m
      --artifact <tar> --artifact-sha <hex> --acceptance <acceptance.json> --work <新目录>
 ```
 
-（第 8 节：没有任何节点参数，根目录固定为 `C:\ProgramData\CluedIndependentCI\resident`。解包前先 `Get-FileHash` 核 tar，解包用 Python `tarfile`，见 `README.md` 第 5 节。W1 暂停由 `prepare` 在 rehearse、prep 之后、generate 之前完成，结果写进 plan 的 `w1Paused: {sha256, reason}`。）
+（第 8 节：没有任何节点参数，根目录固定为 `C:\ProgramData\WhimwrenIndependentCI\resident`。解包前先 `Get-FileHash` 核 tar，解包用 Python `tarfile`，见 `README.md` 第 5 节。W1 暂停由 `prepare` 在 rehearse、prep 之后、generate 之前完成，结果写进 plan 的 `w1Paused: {sha256, reason}`。）
 
 - 先核 tar 的 sha256 与接受文件的 `archive_sha256`，再安全解包、逐文件核 `universal-manifest.json`。
 - 节点身份只从本机读：`install\install-receipt.json`、`record\*`、`config\policy.json`、`config\companion.json`、`install\companion-account.json`、`upgrade\mailbox\responses\version-facts.json`、`roles-public.json`、runner 服务的现场 binPath 与 SDDL（只读）。不需要按节点的配置文件。
@@ -94,7 +94,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\install.m
 - `publish.mjs prepare` / `seal`（README 第 4 节）：接受前建 Release、出接受请求并挂 kit（`--workflow` 下运行）；接受后上传接受文件（`seal`）。
 - 节点取包：`gh release download fleet-node-<version> --repo tdoljyj/cross-memory-system --pattern "fleet-node-<version>.*" --dir <新目录>`，然后由 `install.mjs prepare` 核哈希。
 - 已并入 Linux 工具修复 ee68029c（合并提交 af02e893）；组件版本在最后统一用 `scripts/ci/component-version-integration.py --base 94d7e0346 --write` 重算。
-- 文档：`R/rollout/fleet/README.md`（通用重装操作说明），`R/reinstall/README.md` §7 指向它。另写一份 CluedDev-Linux 上验证真实 `statvfs` / `FS_IOC_GETVERSION` 与逐条目挂载检查的命令，只写不跑，交协调者。
+- 文档：`R/rollout/fleet/README.md`（通用重装操作说明），`R/reinstall/README.md` §7 指向它。另写一份 WhimwrenDev-Linux 上验证真实 `statvfs` / `FS_IOC_GETVERSION` 与逐条目挂载检查的命令，只写不跑，交协调者。
 
 ## 6. fleetRefs 字段清单（块 1 填写）
 
@@ -124,7 +124,7 @@ record 各文件：`source-manifest.json` 全体逐字节相同；`installation.
    块 1 的 `--fleet-plan/--installed-*/--node-linux` 形式作废。
 2. **install-plan.json 增加字段**（generate.py 必须读、缺了拒绝）：
    - `linux.outDir`（Windows 路径）；
-   - （已被第 8.1 节取代：令牌从现装节点带入，不再有令牌文件参数。）`secrets`：`{ "upgradeTokenFile": <路径>, "heartbeatTokenFile": <路径或 null>, "heartbeatBindingId": <uuid 或 null> }`。install.mjs 读已装 `install\install-receipt.json` 的 `upgradeToken`、`heartbeatToken`（placed、bindingId）；令牌源文件由 `--upgrade-token-file`、`--heartbeat-token-file` 给出，缺省 `%USERPROFILE%\clued-secrets\resident-upgrade.token`、`...\ci-node-heartbeat.token`。回执写着已装心跳令牌而文件不存在 → prepare 拒绝 `HEARTBEAT_TOKEN_FILE_MISSING`（不再静默不带心跳）；升级令牌同理 `UPGRADE_TOKEN_FILE_MISSING`。install.mjs 只查文件是否存在，从不读内容。
+   - （已被第 8.1 节取代：令牌从现装节点带入，不再有令牌文件参数。）`secrets`：`{ "upgradeTokenFile": <路径>, "heartbeatTokenFile": <路径或 null>, "heartbeatBindingId": <uuid 或 null> }`。install.mjs 读已装 `install\install-receipt.json` 的 `upgradeToken`、`heartbeatToken`（placed、bindingId）；令牌源文件由 `--upgrade-token-file`、`--heartbeat-token-file` 给出，缺省 `%USERPROFILE%\whimwren-secrets\resident-upgrade.token`、`...\ci-node-heartbeat.token`。回执写着已装心跳令牌而文件不存在 → prepare 拒绝 `HEARTBEAT_TOKEN_FILE_MISSING`（不再静默不带心跳）；升级令牌同理 `UPGRADE_TOKEN_FILE_MISSING`。install.mjs 只查文件是否存在，从不读内容。
    - `reasons`：`{ "pause", "rearm", "w1Pause" }`，固定为 `fleet-node-reinstall-<version>` 系列。
 3. **launcher 字段**：generate.py 生成时 `launcher` 为 null；launcher 只钉“生成时的 plan 哈希”，运行时不读 plan。prepare 结束后写回最终 plan（带 launcher），这是给人看的记录，不参与运行。
 4. **超时**：A=1800 秒、B=7200 秒，写在 plan 里。
@@ -139,7 +139,7 @@ record 各文件：`source-manifest.json` 全体逐字节相同；`installation.
      "upgradeToken":   { "target": <回执 upgradeToken.target>, "fingerprint": <回执值> },
      "heartbeatToken": null | { "target": <回执 heartbeatToken.target>, "fingerprint": <回执值>, "bindingId": <回执值或 null> } }
    ```
-   prepare（非提权）只读回执；回执里令牌未 placed、字段缺失或有歧义 → 拒绝并写明缺什么（`INSTALLED_UPGRADE_TOKEN_UNKNOWN`、`INSTALLED_HEARTBEAT_TOKEN_UNKNOWN`）。launcher 在 UAC 内、卸载之前，把这两个现装令牌复制到只给 SYSTEM 和 Administrators 的 `C:\ProgramData\CluedIndependentCI\reinstall-carry-<32hex>\`，按回执的 fingerprint 规则核对（不符即停：`CARRIED_TOKEN_FINGERPRINT_MISMATCH`），把副本路径交给 `install-resident.ps1 -UpgradeTokenFile / -HeartbeatTokenFile / -HeartbeatBindingId`；该目录用完一律删除（成功、失败都删），未能删掉的由下次运行清扫。令牌内容从不进日志、计划或输出。
+   prepare（非提权）只读回执；回执里令牌未 placed、字段缺失或有歧义 → 拒绝并写明缺什么（`INSTALLED_UPGRADE_TOKEN_UNKNOWN`、`INSTALLED_HEARTBEAT_TOKEN_UNKNOWN`）。launcher 在 UAC 内、卸载之前，把这两个现装令牌复制到只给 SYSTEM 和 Administrators 的 `C:\ProgramData\WhimwrenIndependentCI\reinstall-carry-<32hex>\`，按回执的 fingerprint 规则核对（不符即停：`CARRIED_TOKEN_FINGERPRINT_MISMATCH`），把副本路径交给 `install-resident.ps1 -UpgradeTokenFile / -HeartbeatTokenFile / -HeartbeatBindingId`；该目录用完一律删除（成功、失败都删），未能删掉的由下次运行清扫。令牌内容从不进日志、计划或输出。
 2. **不依赖已装包目录。** prepare 不再要求任何开发工作区路径。已装 Linux manifest 的字节在 Windows 侧不存在（只有 `version-facts.json` 里的哈希），所以：
    - 外部钉值的路径与顺序从包内 unit 文件推出（块 1 最初的做法）；
    - rehearse 在 fleet 模式下把“已装 Linux manifest 与副本一致”这项延后到 Linux A（与 companion 节点 linuxHost 延后同理），记 `deferredTo: linux-phase-a`，不算 finding；

@@ -10,10 +10,10 @@
   },
   "prerequisite": {
     "m1_03_closeout_ref": "../evidence/M1ExperimentProfile003ExecutionCloseout_20260918.json",
-    "required_result": "PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED"
+    "required_result": "PASS / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED"
   },
   "binding_identity": {
-    "program": "CLUED-FIRST-PARTY-MODEL",
+    "program": "WHIMWREN-FIRST-PARTY-MODEL",
     "stage": "M1",
     "task": "M1-04",
     "revision": "v1.0.1",
@@ -21,36 +21,36 @@
     "model_revision": "2fc06364715b967f1860aea9cf38778875588b17",
     "runtime_revision": "bdcbaaf6e7520b68c8c60ff724c67409970d70e1"
   },
-  "binding_identity_sha256": "sha256:4c341f30c6fbaca6f3c36dbb99ae507d5ce084db645efbdf34aebc80c786baa8",
+  "binding_identity_sha256": "sha256:585f945dafdefe2e2e65058d221ab77ff7afe6a7c7919dcf1ff5869991a41f30",
   "upstream_contracts": {
     "model_invocation_request": {
       "path": "protocol/continuity/v1/schemas/model/model-invocation-request.schema.json",
-      "git_blob_sha1": "60fc35b058d1bcf1d44ad0d0d6f6b29701508e6d",
-      "sha256": "fac4a5f615345219d2954cbff12593b1b36e6a3f64067eeebc69837011805f90",
-      "schema_id": "urn:clued:schema:model-invocation-request:v2"
+      "git_blob_sha1": "54df6a1161b8581f4a471ff3afdb8ccd30e13f93",
+      "sha256": "934b55fc964941674c3128d6744c3994aac602dc947d8a659bdcb6e27e5c0e9a",
+      "schema_id": "urn:whimwren:schema:model-invocation-request:v2"
     },
     "model_invocation_result": {
       "path": "protocol/continuity/v1/schemas/model/model-invocation-result.schema.json",
-      "git_blob_sha1": "b3fb5de5723ff26d0996db34cd520d7efa2a1950",
-      "sha256": "06c7a9bea5c31ca3081e3494d0e0d72705187fe6cbe2c7dfd411076825baa8f4",
-      "schema_id": "urn:clued:schema:model-invocation-result:v2"
+      "git_blob_sha1": "8dcbae176bf16284c06c6fd5777e8c1f45b4b9a9",
+      "sha256": "f37258510e1cee488ba548068b6a9741ede7cf132d3da3f404f4ab12d031ed90",
+      "schema_id": "urn:whimwren:schema:model-invocation-result:v2"
     },
     "model_output_candidate": {
       "path": "protocol/continuity/v1/schemas/model/model-output-candidate.schema.json",
-      "git_blob_sha1": "a51f5357e1f718d2577b0840a721c8f9b7def156",
-      "sha256": "9ffeb07de9ca926b850578882f080d7184015ea95051f4aaf055e5ad44c542ad",
-      "schema_id": "urn:clued:schema:model-output-candidate:v2"
+      "git_blob_sha1": "2a23798d1398d07ee8a7487a9d4cee610f0abca6",
+      "sha256": "281c34904f5fe78a2a1bcd9c6f2acaea4c2fbaa94604fa3352c688652abc6f0b",
+      "schema_id": "urn:whimwren:schema:model-output-candidate:v2"
     },
     "provider_descriptor": {
       "path": "protocol/continuity/v1/schemas/model/provider-descriptor.schema.json",
-      "git_blob_sha1": "67ebfe614d1441787f62c7a47f7bd490f7b08178",
-      "sha256": "c72c70fa6631b5097924d2a15250c750658cb8ede715afe6291d6c7655f9d426",
-      "schema_id": "urn:clued:schema:model-provider-descriptor:v2"
+      "git_blob_sha1": "78df2437e4890b4ca0308ad646497f59d4c264a1",
+      "sha256": "9bb2b2a51edaeae2a2a4a8f32863923d87a6a90c1d8e73cfbf518553157ff8fb",
+      "schema_id": "urn:whimwren:schema:model-provider-descriptor:v2"
     },
     "model_capability_profile": {
       "path": "protocol/continuity/v1/profiles/model-capability.profile.json",
-      "git_blob_sha1": "329e2cf52758617e57308c3ee43c9d44cdceb28d",
-      "sha256": "dfce996a3c90c0c0a138c307e1e8753011f24443cc54f0b91e5abf30c1426121"
+      "git_blob_sha1": "91d9adae92d8cadf6643a22dabf126bd847eace6",
+      "sha256": "5985470e1525a034f7045212904da6ed89b2383d3589c7255f18a6e20b542049"
     },
     "complete_call": {
       "path": "development/contracts/model-program/m0/schemas/CompleteCall.schema.json",

@@ -3,7 +3,7 @@
   - CompanionJobHost.cs is compiled with the in-box csc, with the install's flags, into the NEW scratch directory
     given by the caller;
   - the host refuses malformed arguments before it starts anything (exit 120 and its report line);
-  - test/job-host.test.mjs runs with CLUED_JOB_HOST_EXE set to the compiled host, which adds the live cases: output and
+  - test/job-host.test.mjs runs with WHIMWREN_JOB_HOST_EXE set to the compiled host, which adds the live cases: output and
     exit code pass through, arguments arrive exactly, a child and its grandchildren (also a detached one) past the limit
     or left behind are ended, a process outside the job lives on, and a git fetch hanging on a silent local server is
     ended whole at the limit. -Wsl adds the companion's real wsl, powershell and git chains (needs Ubuntu-24.04).
@@ -64,7 +64,7 @@ foreach ($file in @('uninstall-resident.ps1')) {
 
 # 1. Compile exactly as install-resident.ps1 does (winexe: never a console window of its own).
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
-$hostExe = Join-Path $Scratch 'CluedCompanionJobHost.exe'
+$hostExe = Join-Path $Scratch 'WhimwrenCompanionJobHost.exe'
 & (Join-Path $fw 'csc.exe') /nologo /noconfig /target:winexe /platform:x64 /optimize+ "/reference:$($fw)System.dll" ('/out:' + $hostExe) (Join-Path $here 'CompanionJobHost.cs') | Out-Null
 Yes ($LASTEXITCODE -eq 0) 'compile'
 
@@ -90,16 +90,16 @@ foreach ($case in @(
   $r = Invoke-Host $case[1]
   Yes ($r.code -eq 120) ('refused-exit:' + $case[0])
   $line = @($r.stderr.Trim() -split "`n")[-1]
-  Yes ($line -match '^clued-job-host \S+ \{.*"started":false.*\}$') ('refused-report:' + $case[0])
+  Yes ($line -match '^whimwren-job-host \S+ \{.*"started":false.*\}$') ('refused-report:' + $case[0])
   Yes ($r.stdout.Length -eq 0) ('refused-silent:' + $case[0])
 }
 $ok = Invoke-Host @($nonce, '5000', $node, '-e', 'process.stdout.write(process.argv.slice(1).join(''|''));process.exit(9)', 'x y', 'z')
 Yes ($ok.code -eq 9 -and $ok.stdout -ceq 'x y|z') 'pass-through'
-Yes ((@($ok.stderr.Trim() -split "`n")[-1]) -match ('^clued-job-host ' + $nonce + ' \{.*"started":true.*"timedOut":false,"exitCode":9.*"treeZero":true\}$')) 'pass-through-report'
+Yes ((@($ok.stderr.Trim() -split "`n")[-1]) -match ('^whimwren-job-host ' + $nonce + ' \{.*"started":true.*"timedOut":false,"exitCode":9.*"treeZero":true\}$')) 'pass-through-report'
 
 # 3. The node suite with the live cases against the compiled host.
-$env:CLUED_JOB_HOST_EXE = $hostExe
-$env:CLUED_JOB_HOST_WSL = $(if ($Wsl) { '1' } else { '0' })
+$env:WHIMWREN_JOB_HOST_EXE = $hostExe
+$env:WHIMWREN_JOB_HOST_WSL = $(if ($Wsl) { '1' } else { '0' })
 $suite = Join-Path (Split-Path -Parent $here) 'test\job-host.test.mjs'
 $suiteRun = Invoke-NativeChild $node @('--test', $suite) 3600 (New-Object Text.UTF8Encoding($false))
 $lines = @(([string]$suiteRun.stdout + "`n" + [string]$suiteRun.stderr) -split "`r?`n")
@@ -111,7 +111,7 @@ Yes ((Skipped ($lines -join "`n")) -eq $(if ($Wsl) { 0 } else { 1 })) 'live-case
 #    scheduled task), so every inner host must create its child inside that job's hierarchy.
 $nested = Invoke-Host @('fedcba9876543210fedcba9876543210', '600000', $node, '--test', '--test-name-pattern=^live', $suite)
 Yes ($nested.code -eq 0) ('nested-suite:' + (($nested.stdout -split "`n" | Select-Object -Last 30) -join "`n"))
-Yes ((@($nested.stderr.Trim() -split "`n")[-1]) -match '^clued-job-host fedcba9876543210fedcba9876543210 \{.*"timedOut":false,"exitCode":0.*"treeZero":true\}$') 'nested-outer-report'
+Yes ((@($nested.stderr.Trim() -split "`n")[-1]) -match '^whimwren-job-host fedcba9876543210fedcba9876543210 \{.*"timedOut":false,"exitCode":0.*"treeZero":true\}$') 'nested-outer-report'
 Yes ((Skipped $nested.stdout) -eq $(if ($Wsl) { 0 } else { 1 })) 'nested-live-cases-ran'
 $n++
 [pscustomobject]@{ status = 'COMPANION_JOB_HOST_OFFLINE_PASS'; checks = $n; wsl = [bool]$Wsl; hostRead = $false; hostWrite = $false } | ConvertTo-Json -Compress

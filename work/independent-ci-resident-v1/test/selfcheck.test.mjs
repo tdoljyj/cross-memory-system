@@ -17,11 +17,11 @@ import { TEST_NODE, TEST_NODE_SHA, rawPolicy, tempRoot } from './helpers.mjs';
 const T0 = Date.parse('2026-11-15T08:00:00Z');
 const policy = validatePolicy(rawPolicy());
 const cfg = validateCompanionConfig({ contract: COMPANION_CONFIG_CONTRACT, node: TEST_NODE, nodeProfileSha256: TEST_NODE_SHA, wslExe: 'C:\\Windows\\System32\\wsl.exe',
-  powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', relayScript: 'C:\\ProgramData\\CluedIndependentCI\\resident\\source\\x\\relay-public.ps1',
-  bundleScript: 'C:\\ProgramData\\CluedIndependentCI\\resident\\source\\x\\build-bundle.ps1', windowsSpool: 'C:\\ProgramData\\CluedIndependentCI\\formal-spool',
-  distribution: 'Ubuntu-24.04', bridgeManifestSha256: '9'.repeat(64), linuxTool: '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux' });
+  powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', relayScript: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\source\\x\\relay-public.ps1',
+  bundleScript: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\source\\x\\build-bundle.ps1', windowsSpool: 'C:\\ProgramData\\WhimwrenIndependentCI\\formal-spool',
+  distribution: 'Ubuntu-24.04', bridgeManifestSha256: '9'.repeat(64), linuxTool: '/opt/whimwren-independent-ci/resident-v1/bin/whimwren-ci-resident-linux' });
 
-// What the real tool prints for the two states it can answer with (linux/bin/clued-ci-resident-linux#selfcheck).
+// What the real tool prints for the two states it can answer with (linux/bin/whimwren-ci-resident-linux#selfcheck).
 const done = (view = {}, containers = {}) => ({ contract: LINUX_SELFCHECK_CONTRACT, at: new Date(T0).toISOString(), state: 'DONE',
   view: { ok: true, code: null, failures: [], ...view }, containers: { count: 0, code: null, ...containers } });
 const busy = { contract: LINUX_SELFCHECK_CONTRACT, at: new Date(T0).toISOString(), state: 'BUSY' };

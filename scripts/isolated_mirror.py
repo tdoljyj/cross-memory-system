@@ -33,7 +33,7 @@ from verification_context import (
 
 
 BACKUP_POLICY_CONTRACT = "whimwren.local-mirror-backup-policy.v1"
-AUDIT_CONTRACT = "clued.local-mirror-audit.v1"
+AUDIT_CONTRACT = "whimwren.local-mirror-audit.v1"
 BACKUP_RECORD_CONTRACT = "whimwren.local-mirror-backup-record.v1"
 BACKUP_CONTROL_CONTRACT = "whimwren.local-mirror-backup-control.v1"
 BACKUP_RECORD_FILENAME = ".whimwren-backup-record.json"
@@ -48,6 +48,9 @@ LEGACY_BACKUP_RECORD_FILENAME = ".clued-backup-record.json"
 LEGACY_BACKUP_CONTROL_FILENAME = ".clued-backup-control.json"
 LEGACY_SWITCH_JOURNAL_CONTRACT = "clued.local-mirror-switch-journal.v1"
 LEGACY_BACKUP_POLICY_CONTRACT = "clued.local-mirror-backup-policy.v1"
+# A policy written before the rename names the old audit contract; its events keep that name.
+LEGACY_AUDIT_CONTRACT = "clued.local-mirror-audit.v1"
+AUDIT_CONTRACTS = frozenset({AUDIT_CONTRACT, LEGACY_AUDIT_CONTRACT})
 BACKUP_POLICY_CONTRACTS = frozenset({BACKUP_POLICY_CONTRACT, LEGACY_BACKUP_POLICY_CONTRACT})
 BACKUP_RECORD_CONTRACTS = frozenset({BACKUP_RECORD_CONTRACT, LEGACY_BACKUP_RECORD_CONTRACT})
 BACKUP_CONTROL_CONTRACTS = frozenset({BACKUP_CONTROL_CONTRACT, LEGACY_BACKUP_CONTROL_CONTRACT})
@@ -255,7 +258,7 @@ class BackupPolicy:
             or values.minimum_verified_lkg > values.max_retained_backups
             or values.legal_hold_blocks_deletion is not True
             or values.erasure_mode != "delete-if-eligible"
-            or values.audit_contract != AUDIT_CONTRACT
+            or values.audit_contract not in AUDIT_CONTRACTS
         ):
             raise MirrorError("backup policy values invalid")
         return values

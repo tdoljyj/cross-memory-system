@@ -16,13 +16,13 @@
        Owner's existing companion token when there is a classic one (companion-gh-login.ps1 -CopyFromOwner), else from the clipboard
        (-Login), then -Check; skipped when neither holds a classic token (then run that step alone later, also elevated);
     6. read-only facts for the Agent: the account's facts (registrar account-facts), the scheduled tasks whose principal is one of the
-       local service accounts (clued-runner, clued-control, the new account), the user-rights lines that name them (secedit export into a
+       local service accounts (whimwren-runner, whimwren-control, the new account), the user-rights lines that name them (secedit export into a
        protected temporary folder), and this user's WSL registrations.
   Exit 0 and status COMPANION_ACCOUNT_PREPARED: the log's nodeProfile lines (ownerSid, ownerProfileDirectory) are this machine's facts
   for its own install record; the repository holds no node's profile.
 
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File prepare-companion-account.ps1 -LogDirectory <folder> -RegistrarSha256 <sha>
-      -GhExe <the installed companion.json ghExe> [-AccountName clued-companion] [-WslMemory 16GB -WslProcessors 8 -WslSwap 4GB]
+      -GhExe <the installed companion.json ghExe> [-AccountName whimwren-companion] [-WslMemory 16GB -WslProcessors 8 -WslSwap 4GB]
   -AccountOnly: steps 1-4 and 6, never step 5 (the first install: the host preparation's credentials step gives the account its token,
   with the other credentials; "package branch, two points" B1). Its status is then COMPANION_ACCOUNT_PREPARED, never ..._TOKEN_PENDING.
   -RegistrarSha256: the SHA-256 the commit's resident manifest pins for windows/CompanionTaskRegistrar.cs (the Agent gives it with the
@@ -31,7 +31,7 @@
   The roll-back is remove-companion-account.ps1.
 #>
 [CmdletBinding()]
-param([ValidatePattern('^[a-z][a-z0-9-]{2,19}$')][string]$AccountName = 'clued-companion',
+param([ValidatePattern('^[a-z][a-z0-9-]{2,19}$')][string]$AccountName = 'whimwren-companion',
   [Parameter(Mandatory)][string]$LogDirectory,
   [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$RegistrarSha256,
   [ValidatePattern('^[0-9]{1,3}GB$')][string]$WslMemory = '16GB', [ValidateRange(1, 64)][int]$WslProcessors = 8, [ValidatePattern('^[0-9]{1,3}GB$')][string]$WslSwap = '4GB',
@@ -40,26 +40,17 @@ param([ValidatePattern('^[a-z][a-z0-9-]{2,19}$')][string]$AccountName = 'clued-c
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
-# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
-# the object is read from where it lives and the old name is derived. One copy per script, held identical by
-# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
-function NodeName([string]$name, [string]$brand) {
-  if ($brand -ceq 'whimwren') { return $name }
-  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
-  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
-  return $name
-}
-function Get-NodeBrand([string]$path) {
-  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
-  return 'clued'
-}
-# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+# Whimwren rename, round C: the old install root exists on no node, so a machine name has one spelling only. NodeName and
+# the brand helper stay as the call seam the code below uses; they return the name as written and 'whimwren'.
+function NodeName([string]$name, [string]$brand) { return $name }
+function Get-NodeBrand([string]$path) { return 'whimwren' }
+# The brand of this copy: the root it was installed under (always whimwren: the old root exists on no node, round C).
 $Brand = Get-NodeBrand $PSCommandPath
 $CompanionRegistrarExe = NodeName 'WhimwrenCompanionTaskRegistrar.exe' $Brand
 $Framework = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
 $Csc = $Framework + 'csc.exe'
 $PrepSddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
-$ServiceAccounts = @('clued-runner', 'clued-control')
+$ServiceAccounts = @('whimwren-runner', 'whimwren-control')
 
 # The .wslconfig of the companion's account (pure).
 function Get-CompanionWslConfig([string]$memory, [int]$processors, [string]$swap) { "[wsl2]`r`nmemory=$memory`r`nprocessors=$processors`r`nswap=$swap`r`n" }
@@ -83,7 +74,7 @@ function Invoke-PrepRegistrar([string]$exe, [string[]]$arguments) {
 # A field of what ConvertFrom-Json gave, $null when absent (strict mode reads no missing property).
 function Get-PrepField($o, [string]$name) { if ($null -ne $o -and $o.PSObject.Properties[$name]) { $o.PSObject.Properties[$name].Value } else { $null } }
 # Fable renew-key ruling, supplement "service logon grant": a local account's right to log on as a service (the first install's
-# clued-control, -ServiceLogonSid), by the registrar's grant -- the one that gives the companion its batch logon -- and judged by the result:
+# whimwren-control, -ServiceLogonSid), by the registrar's grant -- the one that gives the companion its batch logon -- and judged by the result:
 # the account's rights read back must hold it. Two steps, each its own function. Returns the outcome; never throws, the caller decides.
 function Invoke-PrepGrantServiceLogon([string]$exe, [string]$sid) { (Invoke-PrepRegistrar $exe @('grant-service-logon', $sid)) | ConvertFrom-Json }
 function Read-PrepAccountRights([string]$exe, [string]$sid) { (Invoke-PrepRegistrar $exe @('account-facts', $sid)) | ConvertFrom-Json }
@@ -171,7 +162,7 @@ function Get-PrepareOutput($log, [string]$logFile) {
   [ordered]@{ status = $log.status; log = $logFile; nodeProfile = $log.nodeProfile; error = $(if ($log.Contains('error')) { $log.error } else { $null }); steps = $log.steps }
 }
 function New-PrepDirectory {
-  $dir = Join-Path 'C:\Windows\Temp' ('clued-prep-' + [Guid]::NewGuid().ToString('N'))
+  $dir = Join-Path 'C:\Windows\Temp' ('whimwren-prep-' + [Guid]::NewGuid().ToString('N'))
   $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm($PrepSddl)
   [void][IO.Directory]::CreateDirectory($dir, $ds)
   $dir
@@ -246,7 +237,7 @@ try {
   if ([string]$prep.code -cne 'ACCOUNT_PREPARED') { throw ('ACCOUNT_NOT_PREPARED:' + [string]$prep.code) }
   $sid = [string]$prep.sid; $profileDir = [string]$prep.profileDirectory
   if ($profileDir -cnotmatch '^C:\\Users\\[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z') { throw 'PROFILE_DIRECTORY_REFUSED' }
-  # 2b. The first install's clued-control: its right to log on as a service, granted and read back (the caller judges the outcome).
+  # 2b. The first install's whimwren-control: its right to log on as a service, granted and read back (the caller judges the outcome).
   if ($ServiceLogonSid) { $log.steps.serviceLogon = Grant-PrepServiceLogon $exe $ServiceLogonSid }
   # 3. Not on the sign-in screen (it never signs in interactively; the root shell uses its own logon).
   $ul = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'

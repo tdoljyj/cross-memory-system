@@ -29,7 +29,7 @@ def main():
     if (observed["provider_exact_commit"] != expected_head
             or observed["ancestry"] != "ahead"
             or not observed["drift"]
-            or observed["clued_current_changed"]
+            or observed["whimwren_current_changed"]
             or observed["persistence"] != "NOT_REGISTERED_CANDIDATE_ONLY"):
         raise SystemExit("GitHub source identity or read-only boundary changed")
     print(json.dumps({
@@ -40,7 +40,7 @@ def main():
         "provider_exact_commit": expected_head,
         "ancestry": observed["ancestry"],
         "observation_digest": observed["observation_digest"],
-        "clued_current_changed": False,
+        "whimwren_current_changed": False,
     }, sort_keys=True))
 
 

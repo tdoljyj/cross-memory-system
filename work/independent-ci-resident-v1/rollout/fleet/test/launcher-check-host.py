@@ -37,7 +37,7 @@ plan = json.loads(Path(plan_file).read_bytes())
 work = Path(plan_file).parent
 package = Path(plan['packageDir'])
 node = json.loads((package / 'record' / 'acceptance.json').read_bytes())['node']
-live = r'C:\ProgramData\CluedIndependentCI'
+live = r'C:\ProgramData\WhimwrenIndependentCI'
 live_resident = live + r'\resident'
 parent_sddl = 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)'
 resident_sid = 'S-1-5-80-1-2-3-4-5'
@@ -89,7 +89,7 @@ def fixture_path(file):
     if name.lower() in host_locations:
         return host_locations[name.lower()]
     for prefix, target in ((live_resident, Path(root)), (live, host_files),
-                           (r'C:\clued-ci', host_files / 'clued-ci')):
+                           (r'C:\whimwren-ci', host_files / 'whimwren-ci')):
         if name.lower() == prefix.lower() or name.lower().startswith(prefix.lower() + '\\'):
             return target / name[len(prefix):].lstrip('\\')
     return file
@@ -113,7 +113,7 @@ def reviewed_dry_run():
         'rootExists': False, 'servicesExist': False, 'openBatches': 0, 'residentSid': resident_sid,
         'residentManifestSha256': manifest['residentManifestSha256'],
         'ciSourceManifestSha256': manifest['ciSourceManifestSha256'],
-        'upgrader': {'service': 'CluedCIUpgrader', 'account': 'LocalSystem',
+        'upgrader': {'service': 'WhimwrenCIUpgrader', 'account': 'LocalSystem',
                      'manifestSha256': manifest['upgrader']['manifestSha256'],
                      'configSha256': files[r'upgrader\config\upgrader.json'],
                      'token': {'target': live_resident + r'\secrets\resident-upgrade.token',
@@ -129,7 +129,7 @@ def reviewed_dry_run():
 
 
 def host_query(argv, **kwargs):
-    if argv == [sc, 'query', 'CluedCIUpgrader']:
+    if argv == [sc, 'query', 'WhimwrenCIUpgrader']:
         return subprocess.CompletedProcess(argv, 0, b'')
     if argv == [sc, 'sdshow', node['runnerService']]:
         return subprocess.CompletedProcess(argv, 0, sddl)

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const SOURCE_ROOTS = ['scripts', 'work', 'apps/clued-cloud/worker', 'apps/clued-cloud/app', 'apps/clued-cloud/scripts', 'kernel', '.github'];
+const SOURCE_ROOTS = ['scripts', 'work', 'apps/whimwren-cloud/worker', 'apps/whimwren-cloud/app', 'apps/whimwren-cloud/scripts', 'kernel', '.github'];
 const CODE = /\.(mjs|cjs|js|ts|tsx|ps1|psm1|py|yml|yaml)$/;
 const SKIP_DIR = new Set(['node_modules', 'test', 'tests', 'dist', '.git', 'generated']);
 const OLD_FLAG = ['github', 'state'].join('_');

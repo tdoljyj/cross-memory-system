@@ -56,7 +56,7 @@ export function fullAdmissionFailureV2(facts) {
 //     github_transport_unconfirmed (withdrawal-text.mjs#verificationUnavailable, the read-retry set);
 //   - a bare network failure (read-retry.mjs#networkFault) or a timeout;
 //   - scripts/ci/whimwren-work-admission.mjs: githubJson's "GitHub API <route> returned 502" and the Native RPC's
-//     "Clued <rpc> returned 503" or "... returned 503: <detail>" (describe(): the status, then ": " and the details).
+//     "Whimwren <rpc> returned 503" or "... returned 503: <detail>" (describe(): the status, then ": " and the details).
 //   - the Native PR binding resolver reports the HTTP status on its typed refusal and keeps its stable error code.
 // Anything else (a credential refused, 401, 403, 404, 429, an evaluator fault) is not.
 const RETURNED_5XX = / returned (?:500|502|503|504)(?::|$)/;
@@ -209,10 +209,9 @@ export function createFullAdmissionPortV2({ protectedConfig, tokenProvider, mode
           || !fresh(observation.observedAt, recorderReturnedAt) || typeof observation.observationRef !== 'string' || !observation.observationRef
           || typeof baseRecorder?.newId !== 'function' || typeof baseRecorder?.record !== 'function') return blocked('full_admission_observer_unknown');
         const env = { GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: credentials.githubToken,
-          // Whimwren 改名 B4: the Supabase address and key under both names (the admission script reads the new one first once
-          // it knows it, the old one until then).
-          CLUED_CONTEXT_READ_TOKEN: credentials.ciAdmissionToken, WHIMWREN_SUPABASE_URL: config.supabaseUrl, CLUED_SUPABASE_URL: config.supabaseUrl,
-          WHIMWREN_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, CLUED_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, ...Object.fromEntries(VARIABLES.map(name => [name, mode.exists ? mode.value : ''])) };
+          // Whimwren 改名：the admission script reads the WHIMWREN_ names first (renamedSetting), so only those are set.
+          WHIMWREN_CONTEXT_READ_TOKEN: credentials.ciAdmissionToken, WHIMWREN_SUPABASE_URL: config.supabaseUrl,
+          WHIMWREN_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, ...Object.fromEntries(VARIABLES.map(name => [name, mode.exists ? mode.value : ''])) };
         phase = 'pull_request'; if (prResult.status === 'rejected') throw prResult.reason;
         const pr = prResult.value;
         if (!samePr(pr, job, null, routePush)) return blocked('full_admission_subject_changed');

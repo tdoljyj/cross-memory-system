@@ -17,7 +17,7 @@ function compile(root, cs, exe) {
 }
 
 async function makeSupervisor(t, instrument) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-supervisor-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-supervisor-'));
   // CloseHandle(job) ends the child asynchronously; Windows can still hold its image at test teardown.
   t.after(() => removeTestDirectory(root));
   const bin = path.join(root, 'bin');
@@ -26,7 +26,7 @@ async function makeSupervisor(t, instrument) {
   const original = await fs.readFile(new URL('../windows/CompanionSupervisor.cs', import.meta.url), 'utf8');
   // 只把安装位置、诊断和权限环境换成非提权夹具。争锁仍使用真正的 Windows 文件句柄。
   // B7-4b: FixedRoot is written as the Whimwren name and derived by NodeName from the program's directory; the fixture
-  // points it at its own temp root (which carries no Whimwren root, so the brand stays clued, the names Clued*).
+  // points it at its own temp root (which carries no Whimwren root, so the brand stays whimwren, the names Whimwren*).
   const fixture = original.replace(/public static readonly string FixedRoot = NodeName\(@"[^"]+"\);/, () => 'public static readonly string FixedRoot = @"' + root + '";')
     .replace('string refusal = TokenRefusal();', 'string refusal = null;')
     .replace('if (why != null) throw new SupervisorRefusal(why);', '')
@@ -84,7 +84,7 @@ async function makeRunningFixture(t) {
   compile(root, childSource, nodeExe);
   await fs.writeFile(entry, '// fixture\n');
   const digest = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex');
-  const profile = 'C:\\Users\\Fixture\\AppData\\Local\\CluedIndependentCI\\companion-gh';
+  const profile = 'C:\\Users\\Fixture\\AppData\\Local\\WhimwrenIndependentCI\\companion-gh';
   const spec = JSON.stringify({
     contract: 'whimwren.independent-ci.companion-launch/1', upgradeOrdinal: 1,
     nodeExe, nodeExeSha256: await digest(nodeExe), entry, entrySha256: await digest(entry),

@@ -2,9 +2,9 @@
 """The Linux runner slots (cbe653ca step 4; PLAN-cbe653ca-jit-runner-20261211 §2.2 Linux, §2.3, §2.5 items 2-3;
 PLAN-cbe653ca-s4-blockers-20261211 items 2-4, 7-9).
 
-Root's verbs in the slot's distribution (node-profiles.json linux_runner.distro), the Linux half of CluedRunnerSlots
+Root's verbs in the slot's distribution (node-profiles.json linux_runner.distro), the Linux half of WhimwrenRunnerSlots
 (windows/RunnerSlotSupervisor.cs). The generation installs nothing of this file into any distribution: src/runner-slot.mjs sends its
-bytes on stdin through `CluedRunnerSlots.exe --operator-wsl` (wsl.exe in the Owner's session: WSL distributions are per user)
+bytes on stdin through `WhimwrenRunnerSlots.exe --operator-wsl` (wsl.exe in the Owner's session: WSL distributions are per user)
     wsl.exe --distribution <distro> --user root --exec /usr/bin/python3.12 -I -c <LINUX_LOADER> <sha256> <verb> [slot]
 and the fixed loader keeps them, when their sha256 is the one in argv, as <state>/tool-<sha256> (tool_path) and runs that file with
 the verb and the rest of stdin. Each verb answers one JSON line on stdout:
@@ -22,7 +22,7 @@ the verb and the rest of stdin. Each verb answers one JSON line on stdout:
   --rootless-child           (rootlesskit's child, in its namespaces) the parent's /run/docker leftovers cleared, then dockerd
   --mirror                   (the transient registry mirror unit, MIRROR_UNIT) the docker.io pull-through proxy on 198.18.0.1
 
-One job (--launch): the fixed user runner-<slot> (never in docker or sudo; created in its own group only, with subordinate ids), a
+One job (--launch): the fixed user runner-<slot without its whimwren- prefix> (never in docker or sudo; created in its own group only, with subordinate ids), a
 fresh job root <state>/<slot>/<sequence> holding its home, work, TEMP, the rootless docker data-root, the npm cache's upper layer
 (overlay on the shared read-only lower) and the hook's App key, the runner body hard-linked in; then a systemd-run transient unit
 (KillMode=control-group, ProtectSystem=strict, ProtectHome=tmpfs, PrivateTmp=yes, ReadWritePaths=<job root>) as that user, which
@@ -47,17 +47,13 @@ import time
 
 
 def node_brand():
-    """B7-4b: the node's brand, read from the object itself (where this tool lives), never from a switch: under
-    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
-    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+    """The node's brand. Whimwren rename, round C: the old install root exists on no node, so it is always whimwren."""
+    return 'whimwren'
 
 
 def node_name(name, brand):
-    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
-    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
-    if brand == 'whimwren':
-        return name
-    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+    """The installed name: one spelling only (Whimwren rename, round C)."""
+    return name
 
 
 JIT_VARIABLE = 'ACTIONS_RUNNER_INPUT_JITCONFIG'
@@ -65,7 +61,7 @@ LAUNCH_CONTRACT = 'whimwren.independent-ci.runner-slot-launch/1'
 REPORT_CONTRACT = 'whimwren.independent-ci.runner-slot-report/1'
 STATE_CONTRACT = 'whimwren.independent-ci.runner-slot-old-service/1'
 SERVICE_PREFIX = 'actions.runner.tdoljyj-cross-memory-system.'
-SLOT_RE = re.compile(r'\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}\Z')
+SLOT_RE = re.compile(r'\Awhimwren-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}\Z')
 # Whimwren rename B4: the hook settings are read under WHIMWREN_RUNNER_HOOK_ as well as the old CLUED_RUNNER_HOOK_
 HOOK_RE = re.compile(r'\A(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_|WHIMWREN_RUNNER_HOOK_)[A-Z0-9_]+\Z')
 JIT_RE = re.compile(r'\A[A-Za-z0-9+/=_-]+\Z')
@@ -144,7 +140,9 @@ class Refusal(Exception):
 def slot_user(slot):
     if not isinstance(slot, str) or not SLOT_RE.match(slot):
         raise Refusal('RUNNER_SLOT_LAUNCH_SLOT')
-    user = 'runner-' + slot
+    # B7: with the brand in the slot name, 'runner-' + the whole name would pass useradd's 32, so the user is
+    # runner-ci-<node>-linux-NN: the slot name without its brand.
+    user = 'runner-' + slot[len('whimwren-'):]
     if len(user) > USER_NAME_MAX:
         raise Refusal('RUNNER_SLOT_USER_NAME_TOO_LONG')
     return user
@@ -225,10 +223,10 @@ def unit_main():
     deadline = time.monotonic() + DOCKERD_START_SECONDS
     while not os.path.exists(socket):
         if dockerd.poll() is not None:
-            print('clued-runner-slots: rootless dockerd ended before its socket, exit', dockerd.returncode, file=sys.stderr)
+            print('whimwren-runner-slots: rootless dockerd ended before its socket, exit', dockerd.returncode, file=sys.stderr)
             return 70
         if time.monotonic() > deadline:
-            print('clued-runner-slots: rootless dockerd gave no socket in', DOCKERD_START_SECONDS, 's', file=sys.stderr)
+            print('whimwren-runner-slots: rootless dockerd gave no socket in', DOCKERD_START_SECONDS, 's', file=sys.stderr)
             return 71
         time.sleep(0.5)
     rc = subprocess.run(runner_argv(lay), env=runner_process_environment(lay, environment), cwd=lay['jobRoot'], stdin=subprocess.DEVNULL).returncode
@@ -503,7 +501,7 @@ def mirror_link_argvs():
 
 
 def mirror_argv(state=STATE):
-    return ['/usr/bin/docker', 'run', '--rm', '--name', node_name('whimwren-registry-mirror', node_brand()), '--label', 'clued.role=registry-mirror',
+    return ['/usr/bin/docker', 'run', '--rm', '--name', node_name('whimwren-registry-mirror', node_brand()), '--label', 'whimwren.role=registry-mirror',
             '--publish', f'{MIRROR_ADDRESS}:{MIRROR_PORT}:5000', '--volume', f'{state}/mirror/docker.io:/var/lib/registry',
             '--env', 'REGISTRY_PROXY_REMOTEURL=' + MIRROR_REMOTE, MIRROR_IMAGE]
 
@@ -526,7 +524,7 @@ def mirror_main():
     for i, argv in enumerate(mirror_link_argvs()):
         # the link may be there from before (a mirror that ended without its ExecStopPost)
         if subprocess.run(argv).returncode != 0 and i > 0:
-            print('clued-runner-slots: the mirror address is not set up:', ' '.join(argv), file=sys.stderr)
+            print('whimwren-runner-slots: the mirror address is not set up:', ' '.join(argv), file=sys.stderr)
             return 1
     os.makedirs(f'{STATE}/mirror/docker.io', mode=0o700, exist_ok=True)
     command = mirror_argv()

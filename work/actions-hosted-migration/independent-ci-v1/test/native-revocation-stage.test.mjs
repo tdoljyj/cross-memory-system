@@ -15,10 +15,10 @@ import { NATIVE_RECEIPT_CONTRACT_V2 } from '../src/resident-v2/stage-fact.mjs';
 import { BROKER_RESPONSE_CONTRACT, validateBrokerRequest } from '../src/resident-v2/broker-protocol.mjs';
 import { NOW, fixtureRecord, tempDir } from './resident-v2-fixtures.mjs';
 const key='a'.repeat(64),runId=key.slice(0,16)+'-'+'b'.repeat(12);
-const summary=pending=>({contract:'clued.independent-ci.revocation-maintenance-facts/1',pending,reconciled:2,notSent:1,acknowledged:1,complete:pending===0});
+const summary=pending=>({contract:'whimwren.independent-ci.revocation-maintenance-facts/1',pending,reconciled:2,notSent:1,acknowledged:1,complete:pending===0});
 function qualify(rec){
   const accepted=JSON.parse(rec.docs['acceptance.json']),config=JSON.parse(rec.docs['installation.json']);
-  accepted.revocationMaintenanceQualification={contract:'clued.independent-ci.revocation-maintenance-qualification/1',qualificationRef:'receipt:11111111-2222-4333-8444-555555555555',
+  accepted.revocationMaintenanceQualification={contract:'whimwren.independent-ci.revocation-maintenance-qualification/1',qualificationRef:'receipt:11111111-2222-4333-8444-555555555555',
     sourceManifestSha256:config.sourceManifestSha256,allowWhileHalted:false,validUntil:null};
   config.acceptanceSha256=hash(canonical(accepted));
   return {...rec,docs:{...rec.docs,'acceptance.json':Buffer.from(canonical(accepted)),'installation.json':Buffer.from(canonical(config))}};
@@ -38,7 +38,7 @@ function broker(f,{pending=0,badJob=false,badHash=false,tree=true}={}){
       validateBrokerRequest(request,NOW);assert.equal(request.stage,12);
       const plan=JSON.parse(await fs.readFile(path.join(f.roots.stageRoot,request.nonce,'formal-service-entry.json'),'utf8'));
       const inputs=await loadStageInputs({nonce:request.nonce,configSha256:request.configSha256,entryRole:'revocation-maintenance',recordDocs:f.rec.docs,stageRoot:f.roots.stageRoot,now:NOW});
-      assert.equal(inputs.resultEnvelope,null);assert.equal(inputs.jobs[0].contract,'clued.independent-ci.revocation-maintenance-run/1');
+      assert.equal(inputs.resultEnvelope,null);assert.equal(inputs.jobs[0].contract,'whimwren.independent-ci.revocation-maintenance-run/1');
       const outcome=await writeOutcome({receiptsRoot:f.roots.receiptsRoot,nonce:request.nonce,plan,jobIds:[badJob?'f'.repeat(64):inputs.jobs[0].id],clock:()=>NOW,
         result:{status:pending?'PENDING':'REVOCATION_MAINTENANCE',sideEffects:4,revocation:summary(pending)}});
       const outcomeBytes=Buffer.from(canonical(outcome)+'\n');
@@ -60,7 +60,7 @@ async function invoke(f,handler){let now=NOW;return invokeRevocationMaintenance(
 test('stage12 run is domain-separated and rejects scanner/role-probe identities and extra authority',()=>{
   const job=makeRevocationRun({repo:'tdoljyj/cross-memory-system',runId,sourceManifestSha256:key,nodeProfileSha256:'c'.repeat(64),createdAt:new Date(NOW).toISOString()});
   assert.equal(job.id,revocationRunId(job));
-  for(const edit of [j=>j.contract='clued.independent-ci.role-probe-run/1',j=>j.claim_id='fake',j=>j.nodeProfileSha256='d'.repeat(64),j=>j.repo='other/repo']){
+  for(const edit of [j=>j.contract='whimwren.independent-ci.role-probe-run/1',j=>j.claim_id='fake',j=>j.nodeProfileSha256='d'.repeat(64),j=>j.repo='other/repo']){
     const bad=structuredClone(job);edit(bad);assert.throws(()=>validateRevocationRun(bad));
   }
   assert.equal(stageByNumber(12).runMilliseconds,300000);assert.equal(stageByNumber(10).runMilliseconds,300000);assert.equal(stageByNumber(11).runMilliseconds,60000);

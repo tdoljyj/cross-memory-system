@@ -35,7 +35,7 @@ const claim = (o = {}) => ({ claimId: randomUUID(), fence: 3, epoch: 1, expiresA
 const PACKET = { complete: true, paths: ['a.txt'] };
 // Explicit offline Native boundary; no production caller flag is added.
 const runIssuer = options => runActualIssuer({ scanStart: async ({ job, executionId }) => ({ status: 'committed', contract: 'clued.ci-scan-start-grant/2', launch_allowed: true, execution_id: executionId, receipt_id: randomUUID(), repository_id: 1334673495, head_sha: job.headSha, role: job.role, provider: 'independent-controller', start_requested_at: new Date().toISOString(), test_sha: job.testSha, attempt: job.attempt }), nativeScanStartRequired: true, ...options });
-const refsSnapshot = (now = Date.now()) => ({ contract: 'clued.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: iso(now), refs: [{ name: 'refs/heads/main', objectSha: BASE }] });
+const refsSnapshot = (now = Date.now()) => ({ contract: 'whimwren.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: iso(now), refs: [{ name: 'refs/heads/main', objectSha: BASE }] });
 
 function setup({ attempt = 1 } = {}) {
   const fx = fixtureRecord({}, { paths: REQUIRED_SOURCE_PATHS });
@@ -68,7 +68,7 @@ test('gitleaks signed result v4 binds the exact 737/106/177/130 proof and reject
   const { jobs, signer, record } = setup(), job = jobs.gitleaks, c = claim(), now = Date.now();
   const issue = makeIssue(job, facts(job, c), refsSnapshot(), { sourceAcceptanceRef: record.accepted.sourceAcceptanceRef,
     hostQualificationRef: record.accepted.hostQualificationRef, expiresAt: iso(now + 600000) });
-  const observation = { contract: 'clued.independent-ci.formal-scanner-observation/2', domain: 'production-observation', fixture: false,
+  const observation = { contract: 'whimwren.independent-ci.formal-scanner-observation/2', domain: 'production-observation', fixture: false,
     profile: 'required-gitleaks-history/1', subject: Object.fromEntries(['id', 'repo', 'pr', 'headSha', 'baseSha', 'role', 'sourceManifestSha256', 'attempt'].map(k => [k, job[k]])),
     sourceManifestSha256: job.sourceManifestSha256, sourceSha: 'c'.repeat(40), requiredHistoricalExceptions: 737,
     reviewedHistoryProof: { ...REVIEWED_HISTORY_PROOF }, startedAt: iso(now - 5000), finishedAt: iso(now - 1000), exitCode: 0, conclusion: 'success',
@@ -111,7 +111,7 @@ test('protocol v4: issue -> challenge -> response round trip; a moved claim gene
   const refsCh = makeChallenge(issue, 'remote-refs', 2);
   assert.ok(validateResponse(issue, refsCh, makeResponse(issue, refsCh, null, refsSnapshot())));
   assert.throws(() => makeChallenge(makeIssue(jobs.trivy, facts(jobs.trivy, c), null, ctx), 'remote-refs', 1), { code: 'BRIDGE_CHALLENGE_ACTION_REQUIRED' });
-  const v1 = { ...job, contract: 'clued.independent-ci.job/1', claimId: c.claimId, fence: 3, epoch: 1 };
+  const v1 = { ...job, contract: 'whimwren.independent-ci.job/1', claimId: c.claimId, fence: 3, epoch: 1 };
   assert.throws(() => makeIssue(v1, facts(job, c), refsSnapshot(), ctx), { code: 'BRIDGE_FIXED_JOB_REQUIRED' });
   assert.throws(() => makeIssue(jobs['work-admission'], facts(jobs['work-admission'], c), null, ctx), { code: 'BRIDGE_FIXED_JOB_REQUIRED' });
   const b = makeBlocked(issue, 'REMOTE_REFS_CHANGED_SINCE_BUNDLE');
@@ -178,8 +178,8 @@ test('signed result v4: the wrapper binds the issue, the v2 subject and the obse
   assert.equal(verified.payload.conclusion, 'success');
   const changed = { ...wrapper, observation: { ...wrapper.observation, sourceSha: 'd'.repeat(40) } };
   assert.throws(() => verifySignedBridgeResult({ issue, wrapper: changed, signers: record.signers }), { code: 'SIGNED_FORMAL_OBSERVATION_CHANGED' });
-  assert.throws(() => verifySignedBridgeResult({ issue, wrapper: { ...wrapper, contract: 'clued.independent-ci.protected-job-result/1' }, signers: record.signers }), { code: 'SIGNED_BRIDGE_RESULT_BINDING_REQUIRED' });
-  const v1Obs = { ...trivyObservation(job), contract: 'clued.independent-ci.formal-scanner-observation/1' };
+  assert.throws(() => verifySignedBridgeResult({ issue, wrapper: { ...wrapper, contract: 'whimwren.independent-ci.protected-job-result/1' }, signers: record.signers }), { code: 'SIGNED_BRIDGE_RESULT_BINDING_REQUIRED' });
+  const v1Obs = { ...trivyObservation(job), contract: 'whimwren.independent-ci.formal-scanner-observation/1' };
   assert.throws(() => observationFacts(issue, v1Obs), { code: 'ACTUAL_FORMAL_PROFILE_REQUIRED' });
 });
 
@@ -196,7 +196,7 @@ test('trivy observation /3: per-scanner pre/post admission hashes required; triv
   const carried = { ...observation, scans: observation.scans.map((s, i) => i ? { ...s, preAdmissionSha256: observation.scans[i - 1].postAdmissionSha256 } : s) };
   const asked = { ...observation, scans: observation.scans.map((s, i) => i ? { ...s, preAdmissionSha256: hex(32) } : s) };
   for (const o of [carried, asked]) assert.ok(observationFacts(issue, o));
-  const v2 = { ...observation, contract: 'clued.independent-ci.formal-scanner-observation/2' };
+  const v2 = { ...observation, contract: 'whimwren.independent-ci.formal-scanner-observation/2' };
   assert.throws(() => observationFacts(issue, v2), { code: 'ACTUAL_FORMAL_PROFILE_REQUIRED' });
   assert.throws(() => verifySignedBridgeResult({ issue, wrapper: { ...wrapper, observation: v2 }, signers: record.signers }), { code: 'ACTUAL_FORMAL_PROFILE_REQUIRED' });
   assert.throws(() => validateCleanupObservation(job, v2), { code: 'ACTUAL_ROLE_CLEANUP_UNCONFIRMED' });
@@ -213,7 +213,7 @@ test('trivy observation /3: per-scanner pre/post admission hashes required; triv
 // versions (fixture bytes, never the working tree) in role policy v3 and in the v4 signed result.
 function placementObservation(job, workflowSha256) {
   const now = Date.now(), log = () => ({ sha256: hex(32), bytes: 10, truncated: false });
-  return { contract: 'clued.independent-ci.formal-check-observation/2', domain: 'production-observation', fixture: false, profile: 'required-contract-placement/1',
+  return { contract: 'whimwren.independent-ci.formal-check-observation/2', domain: 'production-observation', fixture: false, profile: 'required-contract-placement/1',
     subject: Object.fromEntries(['id', 'repo', 'pr', 'headSha', 'baseSha', 'role', 'sourceManifestSha256', 'attempt'].map(k => [k, job[k]])),
     sourceSha: 'c'.repeat(40), sourceTreeSha: 'd'.repeat(40), candidateTreeSha: 'e'.repeat(40), sourceManifestSha256: job.sourceManifestSha256, workflowSha256,
     image: 'sha256:' + hex(32), imageId: 'sha256:' + hex(32), runtimeIdentity: 'turing-linux', hostAcceptanceRef: randomUUID(), sourceAcceptanceRef: randomUUID(),
@@ -249,13 +249,13 @@ test('placement (Source v2): policy v3 and the v4 signed result accept both revi
 
 // ---- the Windows issuer engine against a simulated Linux party over fixture mailboxes ----
 async function spool(t) {
-  const root = await tempDir(t, 'clued-v2-spool-');
+  const root = await tempDir(t, 'whimwren-v2-spool-');
   for (const d of ['incoming', 'outgoing']) await fs.mkdir(path.join(root, d));
   return root;
 }
 async function put(root, name, bytes) {
   await fs.writeFile(path.join(root, 'incoming', `${name}.json`), bytes, { flag: 'wx' });
-  await fs.writeFile(path.join(root, 'incoming', `${name}.ready.json`), canonical({ bytes: bytes.length, contract: 'clued.independent-ci.complete-public-file/1', sha256: sha(bytes) }), { flag: 'wx' });
+  await fs.writeFile(path.join(root, 'incoming', `${name}.ready.json`), canonical({ bytes: bytes.length, contract: 'whimwren.independent-ci.complete-public-file/1', sha256: sha(bytes) }), { flag: 'wx' });
 }
 // The simulated Linux side reads a bridge file the way the real one does (mailbox.mjs#read): only once its complete-public-file marker is
 // complete, then exactly the bytes the marker names. The issuer creates a file before it writes its bytes (mailbox.mjs#exclusive), so a
@@ -734,7 +734,7 @@ test('trivy v4: a BLOCKED cache is a clean blocked record under its own reason; 
   assert.equal(blocked.file, 'cache-blocked.json');
   assert.equal(isCleanBlocked(blocked.result), true);
   assert.equal(cleanBlockedReason(blocked.result.reason), 'EROFS');
-  assert.deepEqual(blocked.record, { contract: 'clued.independent-ci.formal-trivy-cache-refusal/1', subject, cacheStatus: 'BLOCKED',
+  assert.deepEqual(blocked.record, { contract: 'whimwren.independent-ci.formal-trivy-cache-refusal/1', subject, cacheStatus: 'BLOCKED',
     reason: 'EROFS', phase: 'PREPARATION', cacheContainerRuns: 0, snapshotRemoved: true, observedAt: at });
   canonical(blocked.record); // the run-directory record is always serialisable, whatever the cache returned
   const unnamed = cacheRefusal({ status: 'BLOCKED' }, subject, at);
@@ -772,8 +772,8 @@ test('qualification v2 and role policy v3 (S6, S10): no claim anywhere, the pinn
   assert.match(FIXED_ROLE_POLICIES.trivy, /roles-v3\/trivy\.json$/);
   // the full policy shape: claim-bound or wrong-node policies are refused before anything else is read
   const shape = { ...config, dockerExecutable: '/usr/bin/docker', dockerEndpoint: 'unix:///run/docker.sock', keyId: 'k', gitExecutable: '/usr/bin/git', entryFile: '/opt/x/linux-worker.mjs',
-    sourceManifestFile: '/etc/clued-independent-ci/formal-source-manifest-v2.json', publicKeyFile: '/etc/clued-independent-ci/result.pub', qualificationFile: '/etc/clued-independent-ci/q.json',
-    signingKeyFile: '/etc/clued-independent-ci/result.key', workspaceRoot: '/var/lib/clued-independent-ci/workspaces', runsRoot: '/var/lib/clued-independent-ci/runs', trustedSourceDirectory: '/opt/clued-independent-ci/source-v2' };
+    sourceManifestFile: '/etc/whimwren-independent-ci/formal-source-manifest-v2.json', publicKeyFile: '/etc/whimwren-independent-ci/result.pub', qualificationFile: '/etc/whimwren-independent-ci/q.json',
+    signingKeyFile: '/etc/whimwren-independent-ci/result.key', workspaceRoot: '/var/lib/whimwren-independent-ci/workspaces', runsRoot: '/var/lib/whimwren-independent-ci/runs', trustedSourceDirectory: '/opt/whimwren-independent-ci/source-v2' };
   assert.doesNotThrow(() => validatePolicyShape(shape));
   assert.throws(() => validatePolicyShape({ ...shape, currentClaim: claim() }), { code: 'CLAIM_BOUND_POLICY_REFUSED' });
   assert.throws(() => validatePolicyShape({ ...shape, nodeExecutable: '/opt/actions-runner/externals/node24/bin/node' }), { code: 'PINNED_TOOLCHAIN_NODE_REQUIRED' });
@@ -794,7 +794,7 @@ test('worker-v2 and the placement container entry accept only job contract v2 (a
   assert.ok(validateEntryJob(jobs['contract-placement']));
   assert.throws(() => validateEntryJob({ ...jobs['contract-placement'], attempt: 3 }), { code: 'EXACT_PLACEMENT_JOB_REQUIRED' });
   assert.throws(() => validateEntryJob({ ...jobs['contract-placement'], id: 'f'.repeat(64) }), { code: 'EXACT_PLACEMENT_JOB_REQUIRED' });
-  const v1 = { ...jobs.trivy, contract: 'clued.independent-ci.job/1', claimId: randomUUID(), fence: 1, epoch: 1 };
+  const v1 = { ...jobs.trivy, contract: 'whimwren.independent-ci.job/1', claimId: randomUUID(), fence: 1, epoch: 1 };
   assert.equal((await runWorkerJob({ job: v1 })).reason, 'INVALID_JOB');
   assert.equal((await runWorkerJob({ job: jobs.trivy })).reason, 'RUNTIME_UNQUALIFIED');
 });
@@ -819,7 +819,7 @@ import { refsInStore } from '../worker/formal-gitleaks-v4/required-history/prepa
 const GIT = [String.raw`C:\Program Files\Git\mingw64\libexec\git-core\git.exe`, '/usr/bin/git']
   .find(file => { try { const s = fsSync.lstatSync(file); return s.isFile() && s.nlink === 1; } catch { return false; } }) ?? null;
 test('refsInStore: every fresh ref tip, head and base must already be in the workspace store, else REMOTE_REFS_CHANGED_SINCE_BUNDLE', { skip: !GIT && 'no single-link git executable' }, async t => {
-  const dir = await tempDir(t, 'clued-v2-refs-');
+  const dir = await tempDir(t, 'whimwren-v2-refs-');
   const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_AUTHOR_NAME: 'ci', GIT_AUTHOR_EMAIL: 'ci@example.invalid', GIT_COMMITTER_NAME: 'ci', GIT_COMMITTER_EMAIL: 'ci@example.invalid' };
   const git = (...a) => { const r = spawnSync(GIT, a, { cwd: dir, env }); if (r.status !== 0) throw new Error(String(r.stderr)); return String(r.stdout).trim(); };
   git('init', '-q', '-b', 'main', '.');
@@ -829,7 +829,7 @@ test('refsInStore: every fresh ref tip, head and base must already be in the wor
   const head = git('rev-parse', 'HEAD');
   const gitSha = sha(await fs.readFile(GIT));
   const job = batchJobsV2({ repo: REPO, pr: 888, headSha: head, baseSha: base, testSha: head, sourceManifestSha256: 'e'.repeat(64), createdAt: iso(Date.now() - 1000), attempt: 1 }).gitleaks;
-  const snapshot = extra => ({ contract: 'clued.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: iso(Date.now()), refs: [{ name: 'refs/heads/main', objectSha: base }, { name: 'refs/heads/pr', objectSha: head }, ...extra] });
+  const snapshot = extra => ({ contract: 'whimwren.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: iso(Date.now()), refs: [{ name: 'refs/heads/main', objectSha: base }, { name: 'refs/heads/pr', objectSha: head }, ...extra] });
   const store = path.join(dir, '.git');
   assert.deepEqual(await refsInStore({ job, remoteSnapshot: snapshot([]), gitDirectory: store, gitExecutable: GIT, expectedGitSha256: gitSha }), { tips: 2, refs: 2 });
   await assert.rejects(refsInStore({ job, remoteSnapshot: snapshot([{ name: 'refs/heads/pushed-later', objectSha: '1'.repeat(40) }]), gitDirectory: store, gitExecutable: GIT, expectedGitSha256: gitSha }), { code: 'REMOTE_REFS_CHANGED_SINCE_BUNDLE' });

@@ -55,7 +55,7 @@ test('prep telemetry: real git success and failure are timed without retaining t
 $Git=(Get-Command git.exe).Source;$Root=Split-Path -Parent $env:BUNDLE_TEST_TOOL
 $GitTimings=New-Object 'Collections.Generic.List[object]'
 $version=Invoke-Git 'version' @('--version')
-$reason=$null;try{$null=Invoke-Git 'invalid-option' @('--invalid-clued-timing-test')}catch{$reason=$_.Exception.Message}
+$reason=$null;try{$null=Invoke-Git 'invalid-option' @('--invalid-whimwren-timing-test')}catch{$reason=$_.Exception.Message}
 @{version=$version.Trim();reason=$reason;timing=(Build-Timing 100)}|ConvertTo-Json -Depth 6 -Compress`);
   assert.match(result.version, /^git version /);
   assert.equal(result.reason, 'GIT_STEP_FAILED');

@@ -58,7 +58,7 @@ test('job /3: the placement container derives the same id and refuses /2', () =>
 });
 
 test('job /3: the placement container builds and checks the tested commit S, against the base T (3b review m3)', () => {
-  const tools = Object.fromEntries(['node', 'python', 'git', 'esbuildJs', 'esbuildBinary'].map((k, i) => [k, { path: `/usr/local/clued/${k}`, sha256: String(i).repeat(64) }]));
+  const tools = Object.fromEntries(['node', 'python', 'git', 'esbuildJs', 'esbuildBinary'].map((k, i) => [k, { path: `/usr/local/whimwren/${k}`, sha256: String(i).repeat(64) }]));
   const job = makeJobV2({ ...base, testSha: S, role: 'contract-placement' });
   const byId = Object.fromEntries(fixedCommands(job, tools).map(c => [c.id, c.args]));
   assert.ok(byId['actual-bootstrap-build'].includes(`--define:__CLUED_BUILD_SHA__=${JSON.stringify(S)}`));

@@ -41,7 +41,7 @@ test('M5-b harness accepts a PowerShell child that is slow to start', () => {
 });
 
 test('M5-b decoded task action sends every WSL token with unquoted leading options', { skip: !windows }, async t => {
-  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-m5b-argv-'));
+  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-m5b-argv-'));
   try {
     const csc = path.join(framework, 'csc.exe');
     const dumpSource = path.join(scratch, 'Dump.cs'), dump = path.join(scratch, 'dump.exe');
@@ -50,19 +50,19 @@ using System;
 using System.Web.Script.Serialization;
 public static class Dump {
   public static int Main() {
-    string vhdx = @"D:\clued-resident\wsl\M5TestDistro\ext4.vhdx";
+    string vhdx = @"D:\whimwren-resident\wsl\M5TestDistro\ext4.vhdx";
     string action = RegistrarCore.ImportArguments("M5TestDistro", vhdx, 1000);
     string max = @"D:\"; for (int i=0; i<15; i++) max += new string('a',64) + @"\"; max += "ext4.vhdx";
     string archiveHash = new string('b',64);
     string fallback = RegistrarCore.FixedRoot + @"\install\companion-build-" + new string('c', 32) + @"\companion-wsl-import-fallback.json";
-    string archiveAction = RegistrarCore.ImportArguments("CluedResident-Linux", max, 4294967295L, archiveHash, fallback);
+    string archiveAction = RegistrarCore.ImportArguments("WhimwrenResident-Linux", max, 4294967295L, archiveHash, fallback);
     string[] refused = { @"D:\has space\ext4.vhdx", @"D:\has'quote\ext4.vhdx", @"D:\has\""quote\ext4.vhdx", @"D:\x&y\ext4.vhdx" };
     foreach (string p in refused) {
       try { RegistrarCore.ImportScript("M5TestDistro",p,1000); return 3; } catch (ArgumentException) { }
     }
     Console.Write(new JavaScriptSerializer().Serialize(new {
       action = action, program = RegistrarCore.ImportScript("M5TestDistro",vhdx,1000), vhdx = vhdx,
-      archiveAction = archiveAction, archiveProgram = RegistrarCore.ImportScript("CluedResident-Linux", max, 4294967295L, archiveHash),
+      archiveAction = archiveAction, archiveProgram = RegistrarCore.ImportScript("WhimwrenResident-Linux", max, 4294967295L, archiveHash),
       archiveCommandLength = archiveAction.Length + RegistrarCore.PowerShellExe.Length + 3,
       maxCommandLength = RegistrarCore.ImportArguments(new string('a',64),max,4294967295L,null,fallback).Length + RegistrarCore.PowerShellExe.Length + 3
     }));
@@ -103,7 +103,7 @@ public static class Receiver {
     if (tail.StartsWith("\"")) return 91;
     if (a.Length==1 && a[0]=="--version") return 31;
     if (a.Length==1 && a[0]=="--status") return 32;
-    if (a.Length==3 && a[0]=="--import-in-place" && a[1]=="M5TestDistro" && a[2]==@"D:\clued-resident\wsl\M5TestDistro\ext4.vhdx") return 33;
+    if (a.Length==3 && a[0]=="--import-in-place" && a[1]=="M5TestDistro" && a[2]==@"D:\whimwren-resident\wsl\M5TestDistro\ext4.vhdx") return 33;
     if (a.Length==4 && a[0]=="--distribution" && a[1]=="M5TestDistro" && a[2]=="--exec" && a[3]=="/bin/true") return 34;
     return 93;
   }
@@ -143,7 +143,7 @@ foreach ($f in $functions) {
 function Write-Diag { }
 $script:r = [ordered]@{phase='starting';commands=@()}
 $wsl = [string]$c.receiver; $dir = [string]$c.scratch
-$distro = 'M5TestDistro'; $vhdx = 'D:\clued-resident\wsl\M5TestDistro\ext4.vhdx'
+$distro = 'M5TestDistro'; $vhdx = 'D:\whimwren-resident\wsl\M5TestDistro\ext4.vhdx'
 $calls = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Extent.Text -cmatch '^\$(?:null|import|probe) = Invoke-IW '},$true))
 if ($calls.Count -ne 4) { throw 'GENERATED_TASK_CALLS_MISSING' }
 foreach ($call in $calls) { . ([scriptblock]::Create($call.Extent.Text)) }
@@ -165,7 +165,7 @@ $r | ConvertTo-Json -Depth 6 -Compress
     }
   } finally {
     assert.ok(path.resolve(scratch).startsWith(path.resolve(os.tmpdir()) + path.sep));
-    assert.ok(path.basename(scratch).startsWith('clued-m5b-argv-'));
+    assert.ok(path.basename(scratch).startsWith('whimwren-m5b-argv-'));
     await removeTestDirectory(scratch);
   }
 });

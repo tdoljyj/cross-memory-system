@@ -11,18 +11,18 @@
 #   install-resident-linux.sh --adopt-upgrade-ordinal 1 PACKAGE_MANIFEST_SHA256  record what is live as upgrade ordinal 1 (moves nothing)
 #
 # Upgrade channel (task 018da927, spec B3; part of a full reinstall only, never changed by an in-place upgrade):
-#   /opt/clued-independent-ci/upgrade-v2/{bin/clued-ci-upgrade-linux, bin/clued-ci-sign-qualification-v2.mjs, manifest.json}
+#   /opt/whimwren-independent-ci/upgrade-v2/{bin/whimwren-ci-upgrade-linux, bin/whimwren-ci-sign-qualification-v2.mjs, manifest.json}
 #     root: directories 0755, the tool 0755, the signer and manifest.json 0644, from PACKAGE_DIR/upgrade-v2/... (the package's linux/ directory), create-only; manifest.json
 #     (whimwren.independent-ci.linux-upgrade-tool-manifest/1) pins both bin files at their installed paths.
-#   --adopt-upgrade-ordinal 1 runs the installed tool's `adopt`: it writes /var/lib/clued-independent-ci/resident/upgrade/{o1.json,
+#   --adopt-upgrade-ordinal 1 runs the installed tool's `adopt`: it writes /var/lib/whimwren-independent-ci/resident/upgrade/{o1.json,
 #     current.json} (identities of what is live now) and moves nothing.
 # Changes (all create-only; nothing existing is deleted or rewritten except /etc/wsl.conf, whose
 # original bytes are first copied to /etc/wsl.conf.before-resident-<UTC> and which is then replaced
 # atomically by rename):
-#   /var/lib/clued-independent-ci/resident-staging.<random>/            root 0700, the copy that is installed (kept)
-#   /opt/clued-independent-ci/resident-v1/{bin/clued-ci-resident-linux,manifest.json}  root 0755/0644
-#   /etc/systemd/system/clued-ci-{worker,wsprep,archive}@.service                     root 0644, never enabled
-#   /var/lib/clued-independent-ci/resident/install-plan.json                          the reviewed plan
+#   /var/lib/whimwren-independent-ci/resident-staging.<random>/            root 0700, the copy that is installed (kept)
+#   /opt/whimwren-independent-ci/resident-v1/{bin/whimwren-ci-resident-linux,manifest.json}  root 0755/0644
+#   /etc/systemd/system/whimwren-ci-{worker,wsprep,archive}@.service                     root 0644, never enabled
+#   /var/lib/whimwren-independent-ci/resident/install-plan.json                          the reviewed plan
 #   /etc/wsl.conf: only when systemd is not enabled yet. If a [boot] section already exists without
 #     systemd=true, the script refuses (the Owner edits it); it never merges sections.
 # After a wsl.conf change the Owner runs `wsl --shutdown` once; --continue-after-boot then checks
@@ -42,24 +42,20 @@ set -o noclobber
 umask 022
 export PATH=/usr/bin:/bin LANG=C LC_ALL=C
 
-# B7-4b: the node's own name. Installed names are written in the new spelling (whimwren-*); the old clued spelling is
+# B7-4b: the node's own name. Installed names are written in the new spelling (whimwren-*); the pre-rename spelling is
 # derived by this one rule for a node under the old root. The brand is read from this script's own location, never
-# from a switch: under /opt/whimwren-independent-ci/ it is whimwren, otherwise clued.
-case "${BASH_SOURCE[0]:-}" in /opt/whimwren-independent-ci/*) NODE_BRAND=whimwren ;; *) NODE_BRAND=clued ;; esac
-nodeName() {  # nodeName <name written as whimwren-*> [brand]
-  local n=$1 b=${2:-$NODE_BRAND}
-  if [ "$b" = whimwren ]; then printf '%s' "$n"; return 0; fi
-  printf '%s' "$n" | sed -e 's/Whimwren/Clued/g' -e 's/whimwren/clued/g' -e 's/WHIMWREN/CLUED/g'
-}
+# from a switch: under /opt/whimwren-independent-ci/ it is whimwren, otherwise whimwren.
+NODE_BRAND=whimwren   # Whimwren rename, round C: the old install root exists on no node, so a name has one spelling only
+nodeName() { printf '%s' "$1"; }  # nodeName <name> [brand]: the name as written
 
-OPT=/opt/clued-independent-ci/resident-v1
-STATE=/var/lib/clued-independent-ci
+OPT=/opt/whimwren-independent-ci/resident-v1
+STATE=/var/lib/whimwren-independent-ci
 # The installed unit names follow the brand; the package's own unit file names (FILES below) never change.
 UNITS="$(nodeName whimwren-ci-worker@.service) $(nodeName whimwren-ci-wsprep@.service) $(nodeName whimwren-ci-archive@.service)"
-FILES="bin/clued-ci-resident-linux manifest.json systemd/clued-ci-worker@.service systemd/clued-ci-wsprep@.service systemd/clued-ci-archive@.service"
+FILES="bin/whimwren-ci-resident-linux manifest.json systemd/whimwren-ci-worker@.service systemd/whimwren-ci-wsprep@.service systemd/whimwren-ci-archive@.service"
 SAVED=$STATE/resident/install-plan.json
-UPG=/opt/clued-independent-ci/upgrade-v2
-UPG_FILES="upgrade-v2/bin/clued-ci-upgrade-linux upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs upgrade-v2/manifest.json"
+UPG=/opt/whimwren-independent-ci/upgrade-v2
+UPG_FILES="upgrade-v2/bin/whimwren-ci-upgrade-linux upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs upgrade-v2/manifest.json"
 UPG_SAVED=$STATE/resident/upgrade-v2-install-plan.json
 UPG_CURRENT=$STATE/resident/upgrade/current.json
 SELF_SHA256=$(sha256sum "${BASH_SOURCE[0]}" | cut -d' ' -f1)
@@ -92,8 +88,8 @@ listed_files_ok() {
 # (the staged copy before the install, / after it).
 upgrade_manifest_ok() {
   python3.12 -I -c 'import json,hashlib,sys
-base=sys.argv[1].rstrip("/"); m=json.load(open(base+"/upgrade-v2/manifest.json" if base else "/opt/clued-independent-ci/upgrade-v2/manifest.json"))
-want={"/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux","/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs"}
+base=sys.argv[1].rstrip("/"); m=json.load(open(base+"/upgrade-v2/manifest.json" if base else "/opt/whimwren-independent-ci/upgrade-v2/manifest.json"))
+want={"/opt/whimwren-independent-ci/upgrade-v2/bin/whimwren-ci-upgrade-linux","/opt/whimwren-independent-ci/upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs"}
 fs=m.get("files")
 ok=m.get("contract")=="whimwren.independent-ci.linux-upgrade-tool-manifest/1" and isinstance(fs,list) and sorted(f.get("installedPath") for f in fs)==sorted(want)
 src=lambda p: p if base=="" else base+"/upgrade-v2/bin/"+p.rsplit("/",1)[1]
@@ -133,11 +129,11 @@ stage_copy() {
 }
 
 # B7-4b: one package unit file installed under the node's own name: its Description and its install root carry the brand,
-# every other byte is the package file's own (on a clued node the written bytes are the package file's, byte for byte).
+# every other byte is the package file's own (on a whimwren node the written bytes are the package file's, byte for byte).
 install_unit() {
   local src=$1 dst=$2
-  sed -e "s#^Description=Clued #Description=$(nodeName Whimwren) #" \
-      -e "s#/opt/clued-independent-ci/#/opt/$(nodeName whimwren-independent-ci)/#g" "$src" > "$dst"
+  sed -e "s#^Description=Whimwren #Description=$(nodeName Whimwren) #" \
+      -e "s#/opt/whimwren-independent-ci/#/opt/$(nodeName whimwren-independent-ci)/#g" "$src" > "$dst"
   chown root:root "$dst"
   chmod 0644 "$dst"
 }
@@ -154,14 +150,14 @@ stage_copy_upgrade() {
 }
 
 # Host packages (Owner 12-07): Ubuntu's own unattended-upgrades keeps this distribution on its security updates; nothing is held.
-# The role policies' docker and git pins follow the root-protected files (clued-ci-upgrade-linux live_host_pins, qualification-v2.mjs
+# The role policies' docker and git pins follow the root-protected files (whimwren-ci-upgrade-linux live_host_pins, qualification-v2.mjs
 # packageOwnedPins). The daily run is skipped while a container runs, so a docker.io update does not restart dockerd under a job.
 # Local files only, no network. Best effort: a host this cannot configure still installs.
 host_packages() {
   apt-mark unhold docker.io containerd runc >/dev/null 2>&1 || true
   install -d -o root -g root -m 0755 /etc/apt/apt.conf.d /etc/systemd/system/apt-daily-upgrade.service.d || return 0
-  printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' >| /etc/apt/apt.conf.d/52clued-host-packages || return 0
-  printf '%s\n' '[Service]' "ExecCondition=/bin/sh -c '! /usr/bin/docker ps -q 2>/dev/null | grep -q .'" >| /etc/systemd/system/apt-daily-upgrade.service.d/clued-idle.conf || return 0
+  printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' >| /etc/apt/apt.conf.d/52whimwren-host-packages || return 0
+  printf '%s\n' '[Service]' "ExecCondition=/bin/sh -c '! /usr/bin/docker ps -q 2>/dev/null | grep -q .'" >| /etc/systemd/system/apt-daily-upgrade.service.d/whimwren-idle.conf || return 0
   systemctl daemon-reload || true
   systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
 }
@@ -177,7 +173,7 @@ continue_after_boot() {
   host_packages
   for u in $UNITS; do systemd-analyze verify "/etc/systemd/system/$u" >/dev/null; done
   python3.12 -I -c 'import json,hashlib,sys
-m=json.load(open("/opt/clued-independent-ci/resident-v1/manifest.json"))
+m=json.load(open("/opt/whimwren-independent-ci/resident-v1/manifest.json"))
 sys.exit(any(hashlib.sha256(open(f["installedPath"],"rb").read()).hexdigest()!=f["sha256"] for f in m["files"]))' || refuse RESIDENT_LINUX_PIN_CHANGED
   echo "{\"status\":\"RESIDENT_LINUX_INSTALLED\",\"planSha256\":\"$want\"}"
 }
@@ -207,9 +203,9 @@ main() {
       install -d -o root -g root -m 0700 $STATE/resident
       printf '{"planSha256":"%s","boot":"%s","manifestSha256":"%s","installScriptSha256":"%s","staging":"%s"}\n' "$sha" "$(boot_state)" "$(sha256sum "$st/manifest.json" | cut -d' ' -f1)" "$SELF_SHA256" "$st" > "$SAVED"   # noclobber: create-only
       install -d -o root -g root -m 0755 "$OPT" "$OPT/bin"
-      install -o root -g root -m 0755 "$st/bin/clued-ci-resident-linux" "$OPT/bin/clued-ci-resident-linux"
+      install -o root -g root -m 0755 "$st/bin/whimwren-ci-resident-linux" "$OPT/bin/whimwren-ci-resident-linux"
       install -o root -g root -m 0644 "$st/manifest.json" "$OPT/manifest.json"
-      for u in $UNITS; do install_unit "$st/systemd/$(nodeName "$u" clued)" "/etc/systemd/system/$u"; done
+      for u in $UNITS; do install_unit "$st/systemd/$(nodeName "$u" whimwren)" "/etc/systemd/system/$u"; done
       if [ "$(boot_state)" != enabled ]; then
         stamp=$(date -u +%Y%m%dT%H%M%SZ)
         new=/etc/wsl.conf.resident-new-$stamp
@@ -241,8 +237,8 @@ main() {
       upgrade_manifest_ok "$st" || refuse UPGRADE_TOOL_MANIFEST_REFUSED
       printf '{"planSha256":"%s","manifestSha256":"%s","installScriptSha256":"%s","staging":"%s"}\n' "$sha" "$(sha256sum "$st/upgrade-v2/manifest.json" | cut -d' ' -f1)" "$SELF_SHA256" "$st" > "$UPG_SAVED"   # noclobber: create-only
       install -d -o root -g root -m 0755 "$UPG" "$UPG/bin"
-      install -o root -g root -m 0755 "$st/upgrade-v2/bin/clued-ci-upgrade-linux" "$UPG/bin/clued-ci-upgrade-linux"
-      install -o root -g root -m 0644 "$st/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs" "$UPG/bin/clued-ci-sign-qualification-v2.mjs"
+      install -o root -g root -m 0755 "$st/upgrade-v2/bin/whimwren-ci-upgrade-linux" "$UPG/bin/whimwren-ci-upgrade-linux"
+      install -o root -g root -m 0644 "$st/upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs" "$UPG/bin/whimwren-ci-sign-qualification-v2.mjs"
       install -o root -g root -m 0644 "$st/upgrade-v2/manifest.json" "$UPG/manifest.json"
       upgrade_manifest_ok "" || refuse UPGRADE_TOOL_PIN_CHANGED
       echo "{\"status\":\"UPGRADE_TOOL_INSTALLED\",\"planSha256\":\"$sha\",\"next\":\"--adopt-upgrade-ordinal 1 <packageManifestSha256>\"}"
@@ -252,7 +248,7 @@ main() {
       [[ "${3:-}" =~ ^[0-9a-f]{64}$ ]] || refuse PACKAGE_MANIFEST_SHA256_REQUIRED
       upgrade_manifest_ok "" || refuse UPGRADE_TOOL_PIN_CHANGED
       # The frozen tool records the live identities as upgrade ordinal 1 (o1.json, current.json); nothing is moved.
-      python3.12 -I "$UPG/bin/clued-ci-upgrade-linux" adopt --upgrade-ordinal 1 --package "$3"
+      python3.12 -I "$UPG/bin/whimwren-ci-upgrade-linux" adopt --upgrade-ordinal 1 --package "$3"
       ;;
     *) refuse MODE_REQUIRED ;;
   esac

@@ -10,7 +10,7 @@ $here=$PSScriptRoot;$src=Split-Path -Parent $here;$ci=Split-Path -Parent (Split-
 $fw='C:\Windows\Microsoft.NET\Framework64\v4.0.30319\';$csc=Join-Path $fw 'csc.exe'
 foreach($f in @(@(Get-ChildItem -LiteralPath $here -Filter *.ps1)+@(Get-ChildItem -LiteralPath $src -Filter *.ps1))){$t=$null;$e=$null;[void][Management.Automation.Language.Parser]::ParseFile($f.FullName,[ref]$t,[ref]$e);if($e.Count){throw ('PS51_SOURCE_PARSE_FAILED:'+$f.Name)}}
 $refs=@("/reference:$($fw)System.dll","/reference:$($fw)System.Core.dll","/reference:$($fw)System.Web.Extensions.dll")
-& $csc /nologo /noconfig /target:winexe /platform:x64 /main:CluedWindowsFormalEntryV2 $refs ("/out:"+(Join-Path $Scratch 'controller-formal-generic-v2.exe')) (Join-Path $here 'FormalPublicBoundaryV2.cs') (Join-Path $here 'FormalSession0V2.cs') (Join-Path $here 'ScmPidHandshakeV2.cs') (Join-Path $here 'NodeProfileV2.cs') | Out-Null
+& $csc /nologo /noconfig /target:winexe /platform:x64 /main:WhimwrenWindowsFormalEntryV2 $refs ("/out:"+(Join-Path $Scratch 'controller-formal-generic-v2.exe')) (Join-Path $here 'FormalPublicBoundaryV2.cs') (Join-Path $here 'FormalSession0V2.cs') (Join-Path $here 'ScmPidHandshakeV2.cs') (Join-Path $here 'NodeProfileV2.cs') | Out-Null
 if($LASTEXITCODE -ne 0){throw 'GENERIC_HELPER_COMPILE_FAILED'}
 & $csc /nologo /noconfig /target:exe /platform:x64 /main:PureTestsV2 $refs ("/out:"+(Join-Path $Scratch 'pure-v2.exe')) (Join-Path $here 'FormalPublicBoundaryV2.cs') (Join-Path $here 'FormalSession0V2.cs') (Join-Path $here 'ScmPidHandshakeV2.cs') (Join-Path $here 'NodeProfileV2.cs') (Join-Path $here 'ResidentScmV2.cs') (Join-Path $here 'PureTestsV2.cs') | Out-Null
 if($LASTEXITCODE -ne 0){throw 'PURE_HARNESS_COMPILE_FAILED'}

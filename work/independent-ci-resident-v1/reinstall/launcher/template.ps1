@@ -31,7 +31,7 @@ elevated Windows PowerShell 5.1 started with no profile loaded. Without -RunAppr
     is found only after B), then B's evidence and version facts are checked by rule (they cannot be pinned: they hold
     signatures and times) and only then the uninstall preflight and everything above. On a companion-account node (M5-b) each script runs
     as that account through the NEW package's registrar (root-run), elsewhere directly as this elevated Owner. The tokens are the
-    installed ones: copied before the uninstall into C:\ProgramData\CluedIndependentCI\reinstall-carry-<32hex> (SYSTEM and
+    installed ones: copied before the uninstall into C:\ProgramData\WhimwrenIndependentCI\reinstall-carry-<32hex> (SYSTEM and
     Administrators only), checked against the install receipt's fingerprints, given to the installer and deleted on every way out of this run (a cut-off run's are deleted by the next run's first step).
 Every stop writes the raw values to W\launch (terminal.json detail and the *-report.json files).
 #>
@@ -68,30 +68,20 @@ if ($DebugRetry) {
     else { $LaunchOutPin + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) }
 }
 $PackageRoot = $PackageRootPin   # P1: pinned package directory
-# B7-delta1 (task 489152fa): the installed root and the target root are two answers, and so are their CI roots. Every read of the
-# installed node (its receipt, state, pause, uninstall script, locks, processes) is under $InstalledRoot; everything installed,
-# verified, written or read back as the new node is under $TargetRoot. Today both are the old root (the switch is a later step), so
-# every value here is unchanged; generate.py writes both pairs from the install plan (installedRoot, targetRoot).
-$InstalledRoot = 'C:\ProgramData\CluedIndependentCI\resident'
-$TargetRoot = 'C:\ProgramData\CluedIndependentCI\resident'
-$InstalledCiRoot = 'C:\ProgramData\CluedIndependentCI'
-$TargetCiRoot = 'C:\ProgramData\CluedIndependentCI'
+# Every read of the installed node (its receipt, state, pause, uninstall script, locks, processes) is under $InstalledRoot; everything
+# installed, verified, written or read back as the new node is under $TargetRoot. Whimwren rename, round C: both are the one root.
+$InstalledRoot = 'C:\ProgramData\WhimwrenIndependentCI\resident'
+$TargetRoot = 'C:\ProgramData\WhimwrenIndependentCI\resident'
+$InstalledCiRoot = 'C:\ProgramData\WhimwrenIndependentCI'
+$TargetCiRoot = 'C:\ProgramData\WhimwrenIndependentCI'
 $CiSweepParents = @($InstalledCiRoot) + @($TargetCiRoot | Where-Object { $_ -cne $InstalledCiRoot })   # the two CI roots the sweep loops walk (one entry while they are the same directory)
-# B7-delta1: the spool the INSTALLED node is read from before the uninstall is its own CI root's; the spool the new node gets (the
-# baseline the installer's migrate-acl needs, Step-Preflight after the uninstall) is the target CI root's. Today the same directory.
+# The spool the installed node is read from before the uninstall, and the one the new node gets (the same directory).
 $InstalledSpool = Join-Path $InstalledCiRoot 'formal-spool'
 $Spool = Join-Path $TargetCiRoot 'formal-spool'
-# B7-4b: the node's brand is read off the resident root, never a switch. The code writes the Whimwren name; the old Clued
-# name is derived by NodeName. Until the root switch the root above is the old one and every name below is today's.
-function Get-NodeBrand([string]$Path) {
-  if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }
-  return 'clued'
-}
-function NodeName([string]$Name, [string]$Brand) {
-  if ($Brand -eq 'whimwren') { return $Name }
-  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
-}
-$NodeBrand = Get-NodeBrand $TargetRoot   # the brand of the node being installed (today the same root as the installed one)
+# Whimwren rename, round C: one spelling of every node name (NodeName is the identity).
+function Get-NodeBrand([string]$Path) { return 'whimwren' }
+function NodeName([string]$Name, [string]$Brand) { return $Name }
+$NodeBrand = Get-NodeBrand $TargetRoot
 $SvcResident = NodeName 'WhimwrenCIResident' $NodeBrand
 $SvcBroker = NodeName 'WhimwrenCISwapBroker' $NodeBrand
 $SvcUpgrader = NodeName 'WhimwrenCIUpgrader' $NodeBrand
@@ -758,10 +748,9 @@ function Get-ProtectedDirAclRefusals([string]$path, $ds) {
 # Identical to Get-DaclPart in install-resident.ps1, verify-resident.ps1 and uninstall-resident.ps1 (b099ecff):
 # sc.exe sdshow also prints the SACL ("S:...") when the caller may read it (elevated); only the DACL is compared.
 function Get-DaclPart([string]$sd) { $t = ([string]$sd).Trim(); $i = $t.IndexOf('D:'); if ($i -lt 0) { return $t }; $t = $t.Substring($i); $j = $t.IndexOf('S:'); if ($j -ge 0) { $t = $t.Substring(0, $j) }; $t }
-# B7 control rename, step 1: the controller account follows the pinned runner service's brand (node-profile.mjs CONTROL_NAMES):
-# whimwren-control for a whimwren-ci- carrier, clued-control (every node today) otherwise.
+# The controller account the pinned runner service runs as (Whimwren rename, round C: one account on every node).
 function Get-RunnerState {
-  $controllerAccount = if ($RunnerService.StartsWith('actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', [StringComparison]::Ordinal)) { 'whimwren-control' } else { 'clued-control' }
+  $controllerAccount = 'whimwren-control'
   $qc = & $Sc qc $RunnerService | Out-String; $q = & $Sc queryex $RunnerService | Out-String; $sd = (& $Sc sdshow $RunnerService | Out-String).Trim()
   $flags = [ordered]@{ originalBinary = [bool]($qc -match ('BINARY_PATH_NAME\s*:\s*' + [regex]::Escape($RunnerBinary) + '\s*(\r?\n|$)')); manual = [bool]($qc -match 'START_TYPE\s*:\s*3\s')
     controller = [bool]($qc -match ('SERVICE_START_NAME\s*:\s*(\.|' + [regex]::Escape($NodeHostname) + ')\\' + [regex]::Escape($controllerAccount) + '\s')); stoppedPid0 = [bool]($q -match 'STATE\s*:\s*1\s' -and $q -match 'PID\s*:\s*0\b'); sddl = ((Get-DaclPart $sd) -ceq $RunnerSddl) }
@@ -824,7 +813,7 @@ function Get-SpoolLeftovers([string]$spool) {
 # than incoming, outgoing and archive|failed|completed-* directories. A remainder makes every later
 # completed-protocol archive of the resident (success-close, between-roles-N) refuse, so it is checked here.
 function Get-SpoolRemainder([string]$spool, $found) {
-  $keep = '^(?:[0-9a-f]{64}\.json(?:\.lock|\.[0-9a-f-]{36}\.tmp)?|observations\.jsonl|active\.lock\.clued-[a-z0-9-]+\.bak)$'
+  $keep = '^(?:[0-9a-f]{64}\.json(?:\.lock|\.[0-9a-f-]{36}\.tmp)?|observations\.jsonl|active\.lock\.whimwren-[a-z0-9-]+\.bak)$'
   $rem = @()
   foreach ($folder in @('incoming', 'outgoing')) { foreach ($e in [IO.Directory]::GetFileSystemEntries((Join-Path $spool $folder))) {
     $leaf = [IO.Path]::GetFileName($e); if ($found.Contains($folder + '/' + $leaf)) { continue }
@@ -1229,9 +1218,9 @@ function Test-OldRootQuiet {
   $r
 }
 # r4.1 C2 (root cause 2): NodeProfileV2.cs:138-139 opens every parent of resident\record\acceptance.json (C:\, C:\ProgramData,
-# C:\ProgramData\CluedIndependentCI, ...\resident, ...\resident\record) with 0x20080 (READ_CONTROL|READ_ATTRIBUTES) before it
+# C:\ProgramData\WhimwrenIndependentCI, ...\resident, ...\resident\record) with 0x20080 (READ_CONTROL|READ_ATTRIBUTES) before it
 # reads the node profile; archive-windows-spool.ps1:82 does this as the resident service. Every parent grants the service that
-# read except C:\ProgramData\CluedIndependentCI (no ACE for it; C:\ and C:\ProgramData via BUILTIN\Users 0x1200a9; resident and
+# read except C:\ProgramData\WhimwrenIndependentCI (no ACE for it; C:\ and C:\ProgramData via BUILTIN\Users 0x1200a9; resident and
 # record via the service SID 0x1200a9). One this-folder-only Allow ACE fixes it; it passes NodeProfileV2.ValidateBootstrapAcl
 # (no delete/WRITE_DAC/WRITE_OWNER/write right). Idempotent: an ACL already equal to the pinned "after" is accepted unchanged.
 # Anything else (other than exactly before or exactly after) refuses before anything is written.
@@ -1324,10 +1313,10 @@ function Step-WaitRunnerQuiet {
   $r
 }
 # R5/F2 (from r3, unchanged): after install + verify and BEFORE the companion starts: one ordinary pause request,
-# contract clued.independent-ci.resident-pause/1 with exactly {contract, reason}, written create-only into this run's
+# contract whimwren.independent-ci.resident-pause/1 with exactly {contract, reason}, written create-only into this run's
 # admin-only staging directory with the DACL a request in requests\ inherits ($PauseRequestDacl), read back, closed and
 # only then moved atomically into requests\. Confirmed when state\PAUSED.json names this request's sha256 within
-# $PauseWaitSeconds. Not confirmed, or verify not passed: CluedCIResident is stopped and the companion is not started. Verify not passed:
+# $PauseWaitSeconds. Not confirmed, or verify not passed: WhimwrenCIResident is stopped and the companion is not started. Verify not passed:
 # stopped at once, without a request.
 function Find-PauseRequest([string]$name) {
   $f = [ordered]@{ pendingInRequests = $false; archived = @() }
@@ -1345,7 +1334,7 @@ function Step-PauseAfterInstall([bool]$verified) {
   # Verify not passed (r9, task 0e418483): the ending is the same whether the pause is confirmed or not (the resident is stopped below), so
   # no request is posted and nothing is waited for: request stays null, waitSeconds 0, and the resident does not run on meanwhile.
   if ($verified) { try {
-    $body = $U8.GetBytes('{"contract":"clued.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}')
+    $body = $U8.GetBytes('{"contract":"whimwren.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}')
     $rnd = New-Object byte[] 6; $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); try { $rng.GetBytes($rnd) } finally { $rng.Dispose() }
     $name = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()).ToString('0000000000000') + '-' + ([BitConverter]::ToString($rnd)).Replace('-', '').ToLowerInvariant() + '.json'
     $r.request = $name; $r.requestSha256 = Sha256Bytes $body
@@ -1570,7 +1559,7 @@ function Step-Uninstall {
   $av = Parse-Json $a.stdout; $kept = [string](Get-Key $av 'keptAt')
   $report['apply'] = [ordered]@{ exit = $a.exit; status = (Get-Key $av 'status'); keptAt = $kept; stdout = (Tail $a.stdout); stderr = (Tail $a.stderr) }
   # B7-delta1: an uninstall of either CI root keeps its root under that root: both prefixes are accepted, and nothing else is.
-  if ($a.exit -ne 0 -or (Get-Key $av 'status') -cne 'RESIDENT_UNINSTALLED_EVIDENCE_KEPT' -or $kept -cnotmatch '^(?:C:\\ProgramData\\(?:Clued|Whimwren)IndependentCI)\\resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}$' -or ((Split-Path -Parent $kept) -cne $InstalledCiRoot -and (Split-Path -Parent $kept) -cne $TargetCiRoot)) {
+  if ($a.exit -ne 0 -or (Get-Key $av 'status') -cne 'RESIDENT_UNINSTALLED_EVIDENCE_KEPT' -or $kept -cnotmatch '^(?:C:\\ProgramData\\WhimwrenIndependentCI)\\resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}$' -or ((Split-Path -Parent $kept) -cne $InstalledCiRoot -and (Split-Path -Parent $kept) -cne $TargetCiRoot)) {
     $report['after'] = [ordered]@{ residentRootExists = [IO.Directory]::Exists($InstalledRoot); services = @((Get-ScState $SvcResident), (Get-ScState $SvcBroker)); processesUnderRoot = @(Get-ProcessesUnderRoot) }
     Stop-Launch 'UNINSTALL_NOT_COMPLETED' $report
   }
@@ -1636,7 +1625,7 @@ function Step-Rearm {
   $r
 }
 # M5 (ADR 0022 section 4.4): the last step. The installed, package-pinned rearm-resident.ps1 -CompanionHeadless: preflight, pending
-# marker, the credential box on the secure desktop (CluedCompanionTaskRegistrar.exe; the password goes from there to the Task Scheduler
+# marker, the credential box on the secure desktop (WhimwrenCompanionTaskRegistrar.exe; the password goes from there to the Task Scheduler
 # and nowhere else), the elevated side's qualification for up to 8 minutes, and the fall-back to the interactive token when it does not
 # pass. A failure is recorded; the node then runs as before the switch (interactive token) and the Owner can run the step again.
 # M5-b (ADR 0023): the account switch's record (install\companion-wsl.json and the owner registration export it names) is the

@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-stage-admission-impact-matrix/1",
+  "schema_version": "whimwren.model-stage-admission-impact-matrix/1",
   "contract_ref": "StageAdmissionSuccessor.v0.1.json",
   "original_task_id": "1502fd80-8ff8-4adc-b4f5-da6d462f4f8a",
   "owner_decision_id": "07696647-1557-4b0d-9eed-c1f698f4b011",

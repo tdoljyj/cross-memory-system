@@ -15,7 +15,7 @@ import { cloudPathOnDisk } from '../../src/cloud-app-dir.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 // The cloud app from whichever directory this checkout has (B5, the app's move).
 const REPO_ROOT = path.resolve(here, '../../../..');
-const appPath = file => path.join(REPO_ROOT, ...cloudPathOnDisk(REPO_ROOT, `apps/clued-cloud/${file}`).split('/'));
+const appPath = file => path.join(REPO_ROOT, ...cloudPathOnDisk(REPO_ROOT, `apps/whimwren-cloud/${file}`).split('/'));
 const PAGE = appPath('app/ci-nodes/page.tsx');
 // A fresh key pair the registration RPC accepts, as init-keys makes them: about one random pair in 6,500 has a coordinate the RPC
 // refuses, and a test that needs a good key must not fail on it (generation 11: the flaky random-key case).
@@ -133,11 +133,11 @@ test('refusals: private key fields, same key twice, off-curve points, missing So
 });
 
 test('canonical JSON and fingerprints are byte-identical to the stage-1 Worker candidate', async t => {
-  // Transpiled with the app's own TypeScript (apps/clued-cloud/node_modules); skipped where the app's dependencies are not installed.
+  // Transpiled with the app's own TypeScript (apps/whimwren-cloud/node_modules); skipped where the app's dependencies are not installed.
   const app = appPath('');
   let ts;
   try { ts = createRequire(path.join(app, 'package.json'))('typescript'); }
-  catch { t.skip('apps/clued-cloud dependencies are not installed (npm ci there to run this check)'); return; }
+  catch { t.skip('apps/whimwren-cloud dependencies are not installed (npm ci there to run this check)'); return; }
   const source = fs.readFileSync(path.join(app, 'worker/ci-scheduling-v1.ts'), 'utf8');
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   const worker = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));

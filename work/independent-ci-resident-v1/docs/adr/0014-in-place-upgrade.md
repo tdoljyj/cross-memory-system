@@ -15,7 +15,7 @@
 
 ## 决定
 
-- 每个节点装一个升级代理 `CluedCIUpgrader`，以 LocalSystem 运行。它只认 Owner 在 Whimwren 上对精确包哈希的批准（Grant 资源为 `ci-resident:<node>/<包 sha>`）。
+- 每个节点装一个升级代理 `WhimwrenCIUpgrader`，以 LocalSystem 运行。它只认 Owner 在 Whimwren 上对精确包哈希的批准（Grant 资源为 `ci-resident:<node>/<包 sha>`）。
 - 升级流程：
   1. ACCEPT；
   2. 取得 Grant；

@@ -3,18 +3,15 @@
 import { check, digest, HEX64 } from './canonical.mjs';
 
 export const NODE_PROFILE_CONTRACT = 'whimwren.independent-ci.node-profile/1';
-// B7 rename: profiles written before the rename (installed records, published packages) carry the clued name; both are read.
-export const NODE_PROFILE_CONTRACT_LEGACY = 'clued.independent-ci.node-profile/1';
-export const NODE_PROFILE_CONTRACTS = Object.freeze([NODE_PROFILE_CONTRACT, NODE_PROFILE_CONTRACT_LEGACY]);
+// Whimwren rename, round C: no installed record carries the name of before the rename, so only the Whimwren name is read.
+export const NODE_PROFILE_CONTRACTS = Object.freeze([NODE_PROFILE_CONTRACT]);
 export const NODE_PROFILE_KEYS = Object.freeze(['contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfileDirectory', 'controllerSid', 'runnerService', 'mutationMutex', 'wslDistribution']);
 const SID = /^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-(\d{1,10})$/;
-// B7 control-machine rename, step 1: the controller's Windows names, one row per brand; the same rows as Source
-// resident-v2/prepare-record.mjs#CONTROL_NAMES (independent-ci-v1/test/resident-v2-node-profile.test.mjs holds them equal). The live control nodes run
-// the Clued row until their reinstall; a profile is all one brand (its runner service and its mutex name the same row).
-export const LEGACY_CONTROL_BRAND = 'clued';
+// The controller's Windows names, one row per brand; the same rows as Source resident-v2/prepare-record.mjs#CONTROL_NAMES
+// (independent-ci-v1/test/resident-v2-node-profile.test.mjs holds them equal). Whimwren rename, round C: the control nodes run
+// the Whimwren row and it is the only one; a profile is all one brand (its runner service and its mutex name the same row).
 export const CONTROL_NAMES = Object.freeze({
   whimwren: Object.freeze({ controllerAccount: 'whimwren-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-', mutationMutexPrefix: 'Global\\WhimwrenControlControllerMutationV1-' }),
-  clued: Object.freeze({ controllerAccount: 'clued-control', runnerServicePrefix: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-', mutationMutexPrefix: 'Global\\CluedControlControllerMutationV1-' }),
 });
 const RUNNER_SUFFIX = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 export function controlBrandOf(n) {

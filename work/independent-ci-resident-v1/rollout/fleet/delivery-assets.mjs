@@ -1,9 +1,9 @@
 import { check, HEX64, sha256 } from '../../src/canonical.mjs';
 
 export const KIT_CONTRACT = 'whimwren.independent-ci.fleet-node-first-install-kit/1';
-// B7 rename: Releases published before the rename carry the clued name; new documents are written with whimwren, both are read.
-export const KIT_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-first-install-kit/1';
-export const KIT_CONTRACTS = Object.freeze([KIT_CONTRACT, KIT_CONTRACT_LEGACY]);
+// Whimwren rename, round C: only the Whimwren name is read, as a new node reads only it (install.mjs KIT_CONTRACTS); a kit
+// under the name of before the rename is refused.
+export const KIT_CONTRACTS = Object.freeze([KIT_CONTRACT]);
 export const NODE_ENTRY = Object.freeze(Object.fromEntries(
   ['bootstrap.ps1', 'prereq-manifest.json'].map(name => [name, `tree/work/independent-ci-resident-v1/rollout/fleet/${name}`]),
 ));

@@ -70,7 +70,7 @@ test('the request shapes: a holder, 1 to 120 minutes, a reason, its own time and
     ['holder with capitals', { ...ok, holder: 'Owner' }], ['holder too long', { ...ok, holder: 'a'.repeat(33) }], ['no reason', { ...ok, reason: '' }],
     ['reason too long', { ...ok, reason: 'x'.repeat(201) }], ['bad nonce', { ...ok, nonce: 'zz' }], ['bad time', { ...ok, requestedAt: 'soon' }],
     ['extra key', { ...ok, by: 'S-1-5-21-1-2-3-1001' }], ['resume with minutes', { ...ok, contract: INTAKE_RESUME_CONTRACT }],
-    ['another contract', { ...ok, contract: 'clued.independent-ci.resident-pause/1' }], ['null', null], ['array', []],
+    ['another contract', { ...ok, contract: 'whimwren.independent-ci.resident-pause/1' }], ['null', null], ['array', []],
   ]) assert.equal(codeOf(() => validateIntakeRequest(v)), 'INTAKE_REQUEST_REFUSED', name);
   assert.throws(() => intakePauseRequest({ minutes: 121, reason: 'r' }), { code: 'INTAKE_REQUEST_REFUSED' }, 'the tool refuses what the executor would');
 });

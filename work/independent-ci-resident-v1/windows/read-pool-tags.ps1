@@ -15,10 +15,10 @@ Set-StrictMode -Version 2
 
 try {
   if ([IntPtr]::Size -ne 8) { exit 1 }   # the layouts below are the 64-bit ones
-  $name = New-Object Reflection.AssemblyName 'CluedPoolReading'
+  $name = New-Object Reflection.AssemblyName 'WhimwrenPoolReading'
   $assembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly($name, [Reflection.Emit.AssemblyBuilderAccess]::Run)
-  $module = $assembly.DefineDynamicModule('CluedPoolReading')
-  $type = $module.DefineType('CluedPoolReadingNative', [Reflection.TypeAttributes]'Public, Abstract, Sealed')
+  $module = $assembly.DefineDynamicModule('WhimwrenPoolReading')
+  $type = $module.DefineType('WhimwrenPoolReadingNative', [Reflection.TypeAttributes]'Public, Abstract, Sealed')
   $m1 = $type.DefinePInvokeMethod('NtQuerySystemInformation', 'ntdll.dll', [Reflection.MethodAttributes]'Public, Static, PinvokeImpl',
     [Reflection.CallingConventions]::Standard, [int], [Type[]]@([int], [IntPtr], [int], [int].MakeByRefType()),
     [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)

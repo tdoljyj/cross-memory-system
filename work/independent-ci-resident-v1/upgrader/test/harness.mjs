@@ -17,14 +17,14 @@ export function crashPlan(at = 0) {
 
 // The packages, built once per test file when shared (they are only read).
 export async function makePackages(t, { packages = ['n2'], packageOptions = {}, base = 'n1' } = {}) {
-  const pkgRoot = await tempDir(t, 'clued-upg-pkg-');
+  const pkgRoot = await tempDir(t, 'whimwren-upg-pkg-');
   const pkgs = { [base]: await buildTestPackage(path.join(pkgRoot, base), { tag: base }) };
   for (const tag of packages) pkgs[tag] = await buildTestPackage(path.join(pkgRoot, tag), { tag, ...(packageOptions[tag] ?? {}) });
   return pkgs;
 }
 
 export async function makeEnv(t, { packages = ['n2'], residentOptions = {}, windowsOptions = {}, linuxOptions = {}, doorOptions = {}, configOver = {}, packageOptions = {}, base = 'n1', shared = null, residentRoot, installedIdentity } = {}) {
-  const root = residentRoot ?? await tempDir(t, 'clued-upg-root-');
+  const root = residentRoot ?? await tempDir(t, 'whimwren-upg-root-');
   const clock = fakeClock(T0);
   const pkgs = shared ?? await makePackages(t, { packages, packageOptions, base });
   await installUpgradeOrdinal1(root, pkgs[base], { nodeIdentity: installedIdentity });

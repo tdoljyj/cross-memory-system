@@ -93,12 +93,12 @@ function inspect(kind, location, target, code, detail) {
 // into the same directory, so a machine fetches a pinned file once, whichever of the two needs it first. The elevated lanes' cache is
 // admin-only (the hard-link source of elevated installs) and stays theirs: publish never elevates.
 export const PREREQ_CACHE_ROOT = 'C:\\ProgramData\\WhimwrenBootstrap\\prereq';
-// The guarded prereq step's cache root override (task e4117208 T4): CLUED_FLEET_PREREQ_CACHE_ROOT, honoured only when its real
+// The guarded prereq step's cache root override (task e4117208 T4): WHIMWREN_FLEET_PREREQ_CACHE_ROOT, honoured only when its real
 // location is under the real temp dir (a rehearsal's override). Unset or empty: null, and PREREQ_CACHE_ROOT stands. A value that
 // cannot be had, or whose real location falls outside (a link under the temp dir pointing out included), is null too: a
 // production mis-setting falls back to the default instead of refusing the publish over it.
 export function prereqCacheRootFromEnv(env = process.env) {
-  const value = env.CLUED_FLEET_PREREQ_CACHE_ROOT;
+  const value = env.WHIMWREN_FLEET_PREREQ_CACHE_ROOT;
   if (typeof value !== 'string' || !value) return null;
   const tmp = realpathSync(os.tmpdir());
   const wanted = path.resolve(value);
@@ -202,7 +202,7 @@ export async function fetchCandidatePrerequisites(manifest, { root = PREREQ_CACH
 // The manifest's files, each checked to be pinned: { item, kind, key } in manifest order, the items before the debs.
 function prereqFiles(manifest) {
   const items = manifest?.items, debs = manifest?.debs;
-  check(['whimwren.independent-ci.fleet-node-prereq-manifest/1', 'clued.independent-ci.fleet-node-prereq-manifest/1'].includes(manifest?.contract) && Array.isArray(items) &&
+  check(['whimwren.independent-ci.fleet-node-prereq-manifest/1'].includes(manifest?.contract) && Array.isArray(items) &&
     items.length === Object.keys(kinds).length && Array.isArray(debs) && debs.length > 0, 'PREPARE_PREREQ_MANIFEST_REFUSED');
   const names = new Set(), files = new Set(), packages = new Set();
   const filesToCheck = [];

@@ -2,20 +2,11 @@
 param([switch]$VerifyInstalledEntry, [string]$ExpectedOperatorSid, [string]$ExpectedEntrySha256)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
-# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
-# the object is read from where it lives and the old name is derived. One copy per script, held identical by
-# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
-function NodeName([string]$name, [string]$brand) {
-  if ($brand -ceq 'whimwren') { return $name }
-  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
-  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
-  return $name
-}
-function Get-NodeBrand([string]$path) {
-  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
-  return 'clued'
-}
-# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+# Whimwren rename, round C: the old install root exists on no node, so a machine name has one spelling only. NodeName and
+# the brand helper stay as the call seam the code below uses; they return the name as written and 'whimwren'.
+function NodeName([string]$name, [string]$brand) { return $name }
+function Get-NodeBrand([string]$path) { return 'whimwren' }
+# The brand of this copy: the root it was installed under (always whimwren: the old root exists on no node, round C).
 $Brand = Get-NodeBrand $PSCommandPath
 $FleetDeliveryRoot = 'C:\ProgramData\WhimwrenFleetDelivery'
 $FleetResidentRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
@@ -24,7 +15,7 @@ $FleetReinstallFolder = NodeName 'Whimwren' $Brand
 $FleetDeliveryPowerShell = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $FleetReinstallExecutable = 'C:\Windows\System32\conhost.exe'
 $FleetReinstallArguments = '--headless ' + $FleetDeliveryPowerShell + ' -NoProfile -ExecutionPolicy Bypass -File ' + (Join-Path $FleetDeliveryRoot 'interactive.ps1')
-$FleetDeliveryResidentSid = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
+$FleetDeliveryResidentSid = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447'
 
 function Get-FleetDeliveryAcl([string]$operator, [bool]$claims) {
   $opMask = if ($claims) { '0x1301bf' } else { '0x1200a9' }
@@ -114,7 +105,7 @@ function Assert-FleetReinstallEntry([string]$operator, [string]$expectedSha256, 
 }
 
 function Install-FleetReinstallEntry([string]$operator, [string]$scriptPath) {
-  if ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT -or $operator -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') {
+  if ($env:WHIMWREN_UNDER_TEST -or $env:NODE_TEST_CONTEXT -or $operator -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') {
     throw 'FLEET_REINSTALL_INSTALL_REFUSED'
   }
   $claims = Join-Path $FleetDeliveryRoot 'claims'
@@ -205,7 +196,7 @@ function Test-FleetRollbackFailedHold([string]$root) {
     $reason = [string]$hold.source.reason
     $match = [regex]::Match($reason, '\Aresident-upgrade ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}) [1-9][0-9]{0,2}\z')
     if (-not $match.Success) { return $false }
-    $canonical = '{"contract":"clued.independent-ci.resident-pause/1","reason":"' + $reason + '"}' + [char]10
+    $canonical = '{"contract":"whimwren.independent-ci.resident-pause/1","reason":"' + $reason + '"}' + [char]10
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $digest = -join ($sha.ComputeHash((New-Object Text.UTF8Encoding($false)).GetBytes($canonical)) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
     if (([string]$hold.source.requestSha256) -cne $digest) { return $false }
@@ -235,12 +226,12 @@ function Test-FleetOwnInstallHold([string]$root) {
 }
 
 function Add-FleetInteractiveDesktopType {
-  if ('CluedFleetInteractiveDesktop' -as [type]) { return }
+  if ('WhimwrenFleetInteractiveDesktop' -as [type]) { return }
   Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
-public static class CluedFleetInteractiveDesktop {
+public static class WhimwrenFleetInteractiveDesktop {
     [DllImport("wtsapi32.dll", SetLastError=true)]
     static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int type, out IntPtr data, out int bytes);
     [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr data);
@@ -275,14 +266,14 @@ public static class CluedFleetInteractiveDesktop {
 
 function Test-FleetInteractiveDesktop {
   Add-FleetInteractiveDesktopType
-  [CluedFleetInteractiveDesktop]::Active([Diagnostics.Process]::GetCurrentProcess().SessionId)
+  [WhimwrenFleetInteractiveDesktop]::Active([Diagnostics.Process]::GetCurrentProcess().SessionId)
 }
 
 # The last input in this session as a UTC time, or $null when Windows cannot say: a guess never becomes an away/return mark.
 function Get-FleetLastInputAt {
   Add-FleetInteractiveDesktopType
   try {
-    $ms = [CluedFleetInteractiveDesktop]::LastInputMilliseconds()
+    $ms = [WhimwrenFleetInteractiveDesktop]::LastInputMilliseconds()
     if ($ms -lt 0) { return $null }
     [DateTimeOffset]::UtcNow.AddMilliseconds(-[double]$ms)
   } catch { return $null }
@@ -448,7 +439,7 @@ function Assert-FleetReinstallLaunchPermit($delivery, $request, [DateTimeOffset]
 }
 
 function Invoke-FleetInteractiveReinstall {
-  if ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { return }
+  if ($env:WHIMWREN_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { return }
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
   if ((New-Object Security.Principal.WindowsPrincipal($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { return }
   if (-not [IO.File]::Exists((Join-Path $FleetDeliveryRoot 'pending.json'))) { return }

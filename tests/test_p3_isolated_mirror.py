@@ -83,7 +83,7 @@ def contextual_validator(root: Path, *, context=None, boundary="repository_snaps
 
 
 def write_policy(path: Path, *, maximum=3, maximum_age=604800, minimum_lkg=1,
-                 contract="whimwren.local-mirror-backup-policy.v1"):
+                 contract="whimwren.local-mirror-backup-policy.v1", audit_contract="whimwren.local-mirror-audit.v1"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
         "contract": contract,
@@ -93,7 +93,7 @@ def write_policy(path: Path, *, maximum=3, maximum_age=604800, minimum_lkg=1,
         "minimum_verified_lkg": minimum_lkg,
         "legal_hold_blocks_deletion": True,
         "erasure_mode": "delete-if-eligible",
-        "audit_contract": "clued.local-mirror-audit.v1",
+        "audit_contract": audit_contract,
     }, indent=2) + "\n", encoding="utf-8")
 
 
@@ -137,10 +137,10 @@ def make_capsule(
         "manifest_sha256": sha256_file(manifest_path),
     }, indent=2) + "\n", encoding="utf-8")
     (root / "VERSION").write_text("Whimwren-v1.6\n", encoding="utf-8")
-    trust = root / "config" / "clued-endpoint-trust.json"
+    trust = root / "config" / "whimwren-endpoint-trust.json"
     trust.parent.mkdir(parents=True, exist_ok=True)
     trust.write_text(json.dumps({
-        "contract": "clued.endpoint-trust.v1",
+        "contract": "whimwren.endpoint-trust.v1",
         "snapshot_trust": {
             "expected_owner_ref": OWNER,
             "expected_bundle_scope": SCOPE,
@@ -156,7 +156,7 @@ def context_for(capsule: Path, remote_head: str, repository_root: Path | None = 
         pointer_path=capsule / "artifacts" / "clued-two-level-snapshots" / "current.json",
         version_path=capsule / "VERSION",
         remote_head=remote_head,
-        endpoint_trust=EndpointTrust.load(capsule / "config" / "clued-endpoint-trust.json"),
+        endpoint_trust=EndpointTrust.load(capsule / "config" / "whimwren-endpoint-trust.json"),
     )
 
 
@@ -173,7 +173,7 @@ def recovery_validator_for(capsule: Path):
                 pointer_path=None,
                 version_path=capsule / "VERSION",
                 remote_head=expected["remote_head"],
-                endpoint_trust=EndpointTrust.load(capsule / "config" / "clued-endpoint-trust.json"),
+                endpoint_trust=EndpointTrust.load(capsule / "config" / "whimwren-endpoint-trust.json"),
                 allow_authoritative=False,
             )
         elif state["expected_sha256"] != expected_sha256:
@@ -1363,7 +1363,20 @@ class BackupPolicyRenameTests(unittest.TestCase):
     def test_committed_policy_uses_the_new_contract(self):
         payload = json.loads(POLICY_PATH.read_text(encoding="utf-8"))
         self.assertEqual(payload["contract"], "whimwren.local-mirror-backup-policy.v1")
+        self.assertEqual(payload["audit_contract"], "whimwren.local-mirror-audit.v1")
         isolated_mirror.BackupPolicy.load(POLICY_PATH)
+
+    def test_both_audit_contract_names_load_and_others_are_refused(self):
+        for audit in ("whimwren.local-mirror-audit.v1", "clued.local-mirror-audit.v1"):
+            with self.subTest(audit=audit), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "policy.json"
+                write_policy(path, audit_contract=audit)
+                self.assertEqual(isolated_mirror.BackupPolicy.load(path).audit_contract, audit)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "policy.json"
+            write_policy(path, audit_contract="other.local-mirror-audit.v1")
+            with self.assertRaises(isolated_mirror.MirrorError):
+                isolated_mirror.BackupPolicy.load(path)
 
     def test_both_contract_names_load_and_others_are_refused(self):
         for contract in ("whimwren.local-mirror-backup-policy.v1", "clued.local-mirror-backup-policy.v1"):
@@ -1398,9 +1411,13 @@ class EndpointTrustRenameTests(unittest.TestCase):
 
     def _repo_with(self, root: Path, trust_name: str) -> str:
         make_capsule(root, snapshot="snap_rename", canonical=1, build_epoch="2026-12-25T00:00:00Z", content="rename")
-        legacy = root / "config" / "clued-endpoint-trust.json"
-        if trust_name != "config/clued-endpoint-trust.json":
-            legacy.rename(root / trust_name)
+        current = root / "config" / "whimwren-endpoint-trust.json"
+        if trust_name != "config/whimwren-endpoint-trust.json":
+            # A head made before the rename: the old file name and the old contract.
+            payload = json.loads(current.read_text(encoding="utf-8"))
+            payload["contract"] = "clued.endpoint-trust.v1"
+            (root / trust_name).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            current.unlink()
         subprocess.run(["git", "init", "-q", str(root)], check=True)
         subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
         subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",

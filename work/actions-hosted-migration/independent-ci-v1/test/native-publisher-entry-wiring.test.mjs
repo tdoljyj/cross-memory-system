@@ -40,7 +40,7 @@ function entryFacade({ports,jobs,journal,record,nonce}) {
  // Local fixture metadata only; real entries already hold the accepted record
  // and source-bound jobs from loadStageInputs.
  const fixtureRecord={...record,config:{...record.config,sourceManifestSha256:jobs[0].sourceManifestSha256},
-  accepted:{...record.accepted,revocationMaintenanceQualification:{contract:'clued.independent-ci.revocation-maintenance-qualification/1',
+  accepted:{...record.accepted,revocationMaintenanceQualification:{contract:'whimwren.independent-ci.revocation-maintenance-qualification/1',
    qualificationRef:'receipt:'+randomUUID(),sourceManifestSha256:jobs[0].sourceManifestSha256,allowWhileHalted:false,validUntil:null}}};
  return publicationControllerGithub({ports,jobs,journal,args:{nonce,configSha256:digest(plan)},record:fixtureRecord,plan});
 }
@@ -602,7 +602,7 @@ test('scanner publication through the actual entry adapter retains signed eviden
 // Production activation preflight for work_claim_execution_policy_v1. See
 // WorkClaimAdmission.v0.1.md. Run as a hard assertion when qualifying activation.
 test('Native active activation requires pending, verification, success readback, then ticket settlement', {
-  todo: process.env.CLUED_TEST_NATIVE_ACTIVE_ACTIVATION !== '1' && 'Native active is outside the staged release',
+  todo: process.env.WHIMWREN_TEST_NATIVE_ACTIVE_ACTIVATION !== '1' && 'Native active is outside the staged release',
 }, async t => {
   const f = await fixture(t);
   const result = await publishActiveScanner(f);

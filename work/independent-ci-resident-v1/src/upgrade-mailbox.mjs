@@ -3,7 +3,7 @@
 // A mailbox of its own, apart from the resident's (mailbox.mjs needs a batchId in every request): upgrade\mailbox\requests\
 // is written by the upgrader (SYSTEM), read by the companion in the Owner's session; upgrade\mailbox\responses\ is written
 // by the companion and read by the upgrader and the resident. The companion only carries a request to the one frozen root
-// tool (/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux) with the fixed argv built here and hands its one
+// tool (/opt/whimwren-independent-ci/upgrade-v2/bin/whimwren-ci-upgrade-linux) with the fixed argv built here and hands its one
 // line of JSON back as is: no path, command or script travels in a request, and every argument is checked by kind.
 //
 // Every later companion must answer /1 exactly as here (compatibility duty, spec A7): the upgrader that reads it is frozen
@@ -45,8 +45,8 @@ export const UPGRADE_TOOL_SUBCOMMANDS = Object.freeze({
   'linux-version-facts': 'version-facts', 'linux-upgrade-stage': 'stage', 'linux-upgrade-switch': 'switch',
   'linux-upgrade-rollback': 'rollback', 'linux-upgrade-verify': 'verify', 'linux-upgrade-retain': 'retain',
 });
-export const UPGRADE_TOOL_PATH = '/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux';
-export const UPGRADE_STAGED_PREFIX = '/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade/staged/';
+export const UPGRADE_TOOL_PATH = '/opt/whimwren-independent-ci/upgrade-v2/bin/whimwren-ci-upgrade-linux';
+export const UPGRADE_STAGED_PREFIX = '/mnt/c/ProgramData/WhimwrenIndependentCI/resident/upgrade/staged/';
 
 export const UPGRADE_REQUEST_MAX_BYTES = 2048;
 export const UPGRADE_RESULT_MAX_BYTES = 64 * 1024;

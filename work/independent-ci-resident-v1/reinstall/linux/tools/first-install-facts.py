@@ -6,15 +6,15 @@ Owner returns it as a file, tools/first-install-config.py turns it and the node'
 import hashlib, json, os, stat, subprocess
 
 CONTRACT = 'whimwren.independent-ci.linux-first-install-facts/1'
-NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
-PUB = '/etc/clued-independent-ci/verify-result-public.pem'
-KEY = '/etc/clued-independent-ci/verify-result-key.pem'
+NODE = '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node'
+PUB = '/etc/whimwren-independent-ci/verify-result-public.pem'
+KEY = '/etc/whimwren-independent-ci/verify-result-key.pem'
 EXES = {'docker': '/usr/bin/docker', 'git': '/usr/bin/git'}
 # what a node with a Linux CI already has; a first install needs every one absent (first-install.py phase A checks it again)
-CI_PATHS = ['/opt/clued-independent-ci/source-v2', '/opt/clued-independent-ci/resident-v1', '/opt/clued-independent-ci/upgrade-v2',
-            '/etc/clued-independent-ci/roles-v3',
-            '/etc/clued-independent-ci/formal-source-manifest-v2.json', '/var/lib/clued-independent-ci/resident/source-v2-install-receipt.json',
-            '/var/lib/clued-independent-ci/resident/upgrade/current.json']
+CI_PATHS = ['/opt/whimwren-independent-ci/source-v2', '/opt/whimwren-independent-ci/resident-v1', '/opt/whimwren-independent-ci/upgrade-v2',
+            '/etc/whimwren-independent-ci/roles-v3',
+            '/etc/whimwren-independent-ci/formal-source-manifest-v2.json', '/var/lib/whimwren-independent-ci/resident/source-v2-install-receipt.json',
+            '/var/lib/whimwren-independent-ci/resident/upgrade/current.json']
 
 
 def protected(p):

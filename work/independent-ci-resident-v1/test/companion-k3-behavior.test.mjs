@@ -24,7 +24,7 @@ function run(exe, args, extra = {}) {
 }
 // one scratch directory per name under one temporary directory, removed after the file
 async function scratch(name) {
-  if (!headlessTmp) headlessTmp = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-k3-behavior-'));
+  if (!headlessTmp) headlessTmp = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-k3-behavior-'));
   const dir = path.join(headlessTmp, name);
   await fs.mkdir(dir, { recursive: true });
   return dir;
@@ -57,8 +57,8 @@ ${body}`;
 // after Run every GetTask throws; instancesFail: GetInstances always throws.
 // K3 (task 87d330d0, drill r11 repro): Run always queues (State 2, an instance 2 with no engine, LastTaskResult 0: what the guest showed);
 // only RunEx with flag 2 (ignore constraints) follows $script:seq, and with runExQueues not even that. The companion task
-// (CluedCIResidentCompanion) is the same stand-in. NewTask and RegisterTaskDefinition keep what was registered ($script:registered);
-// startRegisterFails: registering CluedCIResidentCompanionStart throws. runExThrows: RunEx throws a COMException 0x80070005.
+// (WhimwrenCIResidentCompanion) is the same stand-in. NewTask and RegisterTaskDefinition keep what was registered ($script:registered);
+// startRegisterFails: registering WhimwrenCIResidentCompanionStart throws. runExThrows: RunEx throws a COMException 0x80070005.
 const fakeScheduler = (seq, { absent = false, readFailAfter = -1, instancesFail = false, runExQueues = false, startRegisterFails = false, runExThrows = false } = {}) => `
 $script:ms = 0; $script:runAt = -1; $script:deleted = $false; $script:sleeps = 0
 $script:readFailAfter = ${readFailAfter}; $script:instancesFail = ${instancesFail ? '$true' : '$false'}
@@ -95,11 +95,11 @@ $script:task | Add-Member -MemberType ScriptMethod -Name Stop -Value { param($f)
 $script:folder = [pscustomobject]@{}
 $script:folder | Add-Member -MemberType ScriptMethod -Name GetTask -Value { param($n)
   if ($script:runAt -ge 0 -and $script:readFailAfter -ge 0 -and (Get-FakeNow) -ge $script:readFailAfter) { throw (Microsoft.PowerShell.Utility\\New-Object Runtime.InteropServices.COMException 'task unreadable') }
-  if ($n -ceq 'CluedCIResidentCompanion') { return $script:task }
-  if (${absent ? '$true' : '$false'} -or $script:deleted -or $n -cne 'CluedCIResidentCompanionWslImport') { throw (Microsoft.PowerShell.Utility\\New-Object Runtime.InteropServices.COMException 'not found') }; $script:task }
-$script:folder | Add-Member -MemberType ScriptMethod -Name DeleteTask -Value { param($n, $f) if ($n -ceq 'CluedCIResidentCompanionWslImport') { $script:deleted = $true }; [void]$script:log.Add('delete:' + $n + '@' + (Get-FakeNow)) }
+  if ($n -ceq 'WhimwrenCIResidentCompanion') { return $script:task }
+  if (${absent ? '$true' : '$false'} -or $script:deleted -or $n -cne 'WhimwrenCIResidentCompanionWslImport') { throw (Microsoft.PowerShell.Utility\\New-Object Runtime.InteropServices.COMException 'not found') }; $script:task }
+$script:folder | Add-Member -MemberType ScriptMethod -Name DeleteTask -Value { param($n, $f) if ($n -ceq 'WhimwrenCIResidentCompanionWslImport') { $script:deleted = $true }; [void]$script:log.Add('delete:' + $n + '@' + (Get-FakeNow)) }
 $script:folder | Add-Member -MemberType ScriptMethod -Name RegisterTaskDefinition -Value { param($n, $d, $flags, $user, $password, $logonType, $sddl)
-  if ($script:startRegisterFails -and $n -ceq 'CluedCIResidentCompanionStart') { throw (Microsoft.PowerShell.Utility\\New-Object Runtime.InteropServices.COMException 'access denied') }
+  if ($script:startRegisterFails -and $n -ceq 'WhimwrenCIResidentCompanionStart') { throw (Microsoft.PowerShell.Utility\\New-Object Runtime.InteropServices.COMException 'access denied') }
   [void]$script:log.Add('register:' + $n)
   $script:registered[$n] = [ordered]@{ principal = $d.Principal; settings = $d.Settings; triggers = @($d.TriggerList); actions = @($d.ActionList); flags = $flags; user = $user; password = $password; logonType = $logonType; sddl = $sddl; setSecurity = @() }
   $t = [pscustomobject]@{ Name = $n }; $t | Add-Member -MemberType ScriptMethod -Name SetSecurityDescriptor -Value { param($sd, $f) $script:registered[$this.Name].setSecurity += ,@($sd, $f) }; $t }
@@ -110,7 +110,7 @@ $script:svc | Add-Member -MemberType ScriptMethod -Name NewTask -Value { param($
   $d.Triggers = [pscustomobject]@{ list = $d.TriggerList }; $d.Triggers | Add-Member -MemberType ScriptMethod -Name Create -Value { param($type) $x = @{ Type = $type; Repetition = @{} }; [void]$this.list.Add($x); $x }
   $d.Actions = [pscustomobject]@{ list = $d.ActionList }; $d.Actions | Add-Member -MemberType ScriptMethod -Name Create -Value { param($type) $x = @{ Type = $type }; [void]$this.list.Add($x); $x }
   $d }
-$script:svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if ($p -cne '\\Clued') { throw 'UNEXPECTED_FOLDER' }; $script:folder }
+$script:svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if ($p -cne '\\Whimwren') { throw 'UNEXPECTED_FOLDER' }; $script:folder }
 function New-Object { param([Parameter(Position = 0)][string]$TypeName, [Parameter(Position = 1)][object[]]$ArgumentList, [string]$ComObject)
   if ($ComObject) { if ($ComObject -cne 'Schedule.Service') { throw 'UNEXPECTED_COM' }; return $script:svc }
   if ($null -eq $ArgumentList) { Microsoft.PowerShell.Utility\\New-Object -TypeName $TypeName } else { Microsoft.PowerShell.Utility\\New-Object -TypeName $TypeName -ArgumentList $ArgumentList } }
@@ -150,10 +150,10 @@ function Write-CompanionPending { }
 function Stop-CompanionTask { }
 function Get-CompanionProcessTree { [ordered]@{ supervisors = @(); children = @() } }
 function Wait-CompanionTaskNotRunning { }
-function Invoke-CompanionWslMove([string]$root) { $rec = [ordered]@{ contract = $CompanionWslContract; stage = 'moved'; imported = $false; distro = 'CluedResident-Linux'; target = 'D:\\clued-resident\\wsl\\CluedResident-Linux\\ext4.vhdx'
+function Invoke-CompanionWslMove([string]$root) { $rec = [ordered]@{ contract = $CompanionWslContract; stage = 'moved'; imported = $false; distro = 'WhimwrenResident-Linux'; target = 'D:\\whimwren-resident\\wsl\\WhimwrenResident-Linux\\ext4.vhdx'
   ownerRegistration = [ordered]@{ guid = '{g1}'; values = [ordered]@{ DefaultUid = 1000 } } }; Write-CompanionWslRecord $root $rec; $rec }
 function Invoke-CompanionRegistrar { [void]$script:log.Add('registrar'); '{"code":"REGISTERED"}' }
-function Get-WslRegistrations { @([ordered]@{ guid = '{g1}'; name = 'CluedResident-Linux' }) }
+function Get-WslRegistrations { @([ordered]@{ guid = '{g1}'; name = 'WhimwrenResident-Linux' }) }
 function Remove-CompanionLxssKey([string]$guid) { [void]$script:log.Add('remove-key:' + $guid) }
 function Get-CompanionLxssDefault { '{g1}' }
 function Remove-CompanionLxssDefault { [void]$script:log.Add('remove-default') }
@@ -163,10 +163,10 @@ function Get-CompanionTaskRunFacts { [ordered]@{ state = 3 } }
 function Start-CompanionTask { [void]$script:log.Add('run-companion') }
 function Wait-CompanionQualified { $null }
 function Get-CompanionTaskFacts { [ordered]@{ mode = 'password'; problems = @() } }
-$r = Invoke-CompanionAccountSwitch ${psq(root)} ([pscustomobject]@{ ownerSid = 'S-1-5-21-1-2-3-1001'; wslDistribution = 'CluedResident-Linux' }) 'D:\\clued-resident\\wsl\\CluedResident-Linux' 'account'
+$r = Invoke-CompanionAccountSwitch ${psq(root)} ([pscustomobject]@{ ownerSid = 'S-1-5-21-1-2-3-1001'; wslDistribution = 'WhimwrenResident-Linux' }) 'D:\\whimwren-resident\\wsl\\WhimwrenResident-Linux' 'account'
 $record = Read-CompanionWslRecord ${psq(root)}
 [ordered]@{ failed = $r.failed; fellBack = $r.fellBack; qualified = $r.qualified; importResult = $r.importResult; importWatch = $r['importWatch']
-  log = @($script:log); stage = [string]$record.stage; imported = [bool]$record.imported; start = $script:registered['CluedCIResidentCompanionStart'] } | ConvertTo-Json -Depth 8 -Compress`;
+  log = @($script:log); stage = [string]$record.stage; imported = [bool]$record.imported; start = $script:registered['WhimwrenCIResidentCompanionStart'] } | ConvertTo-Json -Depth 8 -Compress`;
 
 test('伴随任务仍在排队时拒绝交接 WSL 发行版', { skip: !windows }, () => {
   const got = headlessPs(fakeScheduler(R11_QUEUED, { runExQueues: true }) + `
@@ -184,7 +184,7 @@ test('WSL 交接拒绝无记录的磁盘和其他账户的交接记录', { skip:
   await fs.writeFile(path.join(target, 'ext4.vhdx'), 'fixture');
   const got = headlessPs(`
 $root = ${psq(root)}; $target = ${psq(target)}
-$sid = 'S-1-5-21-1-2-3-1001'; $distro = 'CluedResident-Linux'
+$sid = 'S-1-5-21-1-2-3-1001'; $distro = 'WhimwrenResident-Linux'
 function Get-WslRegistrations { @() }
 function Read-Move { try { $null = Invoke-CompanionWslMove $root $distro $target $sid; 'accepted' } catch { $_.Exception.Message } }
 $orphan = Read-Move
@@ -199,7 +199,7 @@ $wrongAccount = Read-Move
 test('首装源盘仍挂载时，伴随切换续跑并在核验后注销源登记', { skip: !windows }, async () => {
   const dir = await scratch('locked-first-install');
   const root = path.join(dir, 'resident');
-  const source = path.join(dir, 'wsl-first-install', 'CluedResident-Linux', 'ext4.vhdx');
+  const source = path.join(dir, 'wsl-first-install', 'WhimwrenResident-Linux', 'ext4.vhdx');
   const target = path.join(dir, 'target');
   await fs.mkdir(path.join(root, 'install'), { recursive: true });
   await fs.mkdir(path.dirname(source), { recursive: true });
@@ -209,7 +209,7 @@ test('首装源盘仍挂载时，伴随切换续跑并在核验后注销源登�
   const got = headlessPs(stubs + `
 $root = ${psq(root)}; $source = ${psq(source)}; $target = ${psq(target)}
 $script:log = New-Object Collections.ArrayList
-$distro = 'CluedResident-Linux'; $sid = 'S-1-5-21-1-2-3-1001'
+$distro = 'WhimwrenResident-Linux'; $sid = 'S-1-5-21-1-2-3-1001'
 $script:registration = [ordered]@{ guid='{00000000-0000-4000-8000-000000000001}'; name=$distro; basePath=(Split-Path -Parent $source); values=@{DefaultUid=1000} }
 function Get-WslRegistrations { if ($null -ne $script:registration) { $script:registration } }
 function Export-CompanionLxssKey($guid, $file) { [IO.File]::WriteAllText($file, $guid) }
@@ -217,7 +217,7 @@ function Invoke-CompanionWslTerminate { }
 function Assert-CompanionVhdxParents($dir) { [void][IO.Directory]::CreateDirectory($dir); ,@($dir) }
 function Set-CompanionWslArchiveAcl { }
 function Get-CompanionFileSha256Unbuffered($file) { Get-CompanionFileSha256 $file }
-function Get-CluedMachineWslClient { @{path='mock-wsl.exe'} }
+function Get-WhimwrenMachineWslClient { @{path='mock-wsl.exe'} }
 function Invoke-NativeChild($exe, $arguments) {
   if ($exe -cne 'mock-wsl.exe' -or $arguments[1] -cne $distro) { throw 'WRONG_WSL_SUBJECT' }
   switch -CaseSensitive ($arguments[0]) {
@@ -269,7 +269,7 @@ try {
 async function archiveSwitch(name, { free, otherRefusal = false, wslExport = '@{exit=0; timedOut=$false; stderr=\'\'}', length = 1000 }) {
   const dir = await scratch(name);
   const root = path.join(dir, 'resident');
-  const source = path.join(dir, 'wsl-first-install', 'CluedResident-Linux', 'ext4.vhdx');
+  const source = path.join(dir, 'wsl-first-install', 'WhimwrenResident-Linux', 'ext4.vhdx');
   const target = path.join(dir, 'target');
   await fs.mkdir(path.join(root, 'install'), { recursive: true });
   await fs.mkdir(path.dirname(source), { recursive: true });
@@ -280,7 +280,7 @@ async function archiveSwitch(name, { free, otherRefusal = false, wslExport = '@{
 ` + stubs + `
 $root = ${psq(root)}; $source = ${psq(source)}; $target = ${psq(target)}
 $script:log = New-Object Collections.ArrayList
-$distro = 'CluedResident-Linux'; $sid = 'S-1-5-21-1-2-3-1001'
+$distro = 'WhimwrenResident-Linux'; $sid = 'S-1-5-21-1-2-3-1001'
 $script:registration = [ordered]@{ guid='{00000000-0000-4000-8000-000000000001}'; name=$distro; basePath=(Split-Path -Parent $source); values=@{DefaultUid=1000} }
 $script:encoding = 'none'
 function Get-WslRegistrations { if ($null -ne $script:registration) { $script:registration } }
@@ -294,7 +294,7 @@ function Invoke-CompanionWslTerminate { }
 function Assert-CompanionVhdxParents($dir) { [void][IO.Directory]::CreateDirectory($dir); ,@($dir) }
 function Set-CompanionWslArchiveAcl { }
 function Get-CompanionFileSha256Unbuffered($file) { Get-CompanionFileSha256 $file }
-function Get-CluedMachineWslClient { @{path='mock-wsl.exe'} }
+function Get-WhimwrenMachineWslClient { @{path='mock-wsl.exe'} }
 function Invoke-NativeChild($exe, $arguments, $seconds = 3600, $encoding = $null) {
   switch -CaseSensitive ($arguments[0]) {
     '--export' { [void]$script:log.Add('export'); $script:encoding = $(if ($null -eq $encoding) { 'none' } else { $encoding.WebName }); $r = ${wslExport}
@@ -355,7 +355,7 @@ test('伴随切换回读本轮备用诊断，并拒绝旧诊断和未许可字�
       'Set-StrictMode -Version Latest',
       "$fallback = Join-Path $dir 'companion-wsl-import-fallback.json'",
       "$primary = Join-Path $dir 'companion-wsl-import-result.json'",
-      "$distro = 'CluedResident-Linux'",
+      "$distro = 'WhimwrenResident-Linux'",
       "$since = [DateTimeOffset]'2026-11-28T16:21:51Z'",
       "$record = @{ contract='whimwren.independent-ci.companion-wsl-import-result/1'; vhdx=(Join-Path $dir 'ext4.vhdx');",
       "  distro=$distro; startedAt=$since.AddSeconds(-1).ToString('o'); phase='decode'; exitCode=11; refusal=$null;",
@@ -379,7 +379,7 @@ test('伴随切换回读本轮备用诊断，并拒绝旧诊断和未许可字�
 test('T1 import (drill r11): an instance queued for 120 s is not-started, stopped, and its task deleted; no exit code is read', { skip: !windows }, () => {
   const got = headlessPs(fakeScheduler(R11_QUEUED, { runExQueues: true }) + importCall);
   assert.equal(got.r, 'not-started', `drill r11 sequence returned ${JSON.stringify(got.r)} (${got.type}); log ${got.log.join(',')}`);
-  assert.deepEqual(got.log.slice(1), ['stop:0@120000', 'delete:CluedCIResidentCompanionWslImport@120000'], 'stopped at 120 s, then the task deleted');
+  assert.deepEqual(got.log.slice(1), ['stop:0@120000', 'delete:WhimwrenCIResidentCompanionWslImport@120000'], 'stopped at 120 s, then the task deleted');
   assert.equal(got.sleeps, 240, 'a read every 500 ms on the fake clock, no real wait');
   assert.equal(got.watch.startedAfterMs, null); assert.equal(got.watch.endedAfterMs, null);
   assert.deepEqual(got.watch.returned, { instanceGuid: '{95BCDEC3-0000-4000-8000-000000000001}', state: 2, enginePid: 0 });
@@ -395,7 +395,7 @@ $script:clock = 0
 $r = Invoke-CompanionWslImportTask -Service { $script:svc } -Sleep { $script:clock += 500; $script:ms = $script:clock; if ($script:clock -gt 1800000) { throw 'FAKE_CLOCK_RUNAWAY' } } -Now { $script:clock }
 [ordered]@{ r = $r; log = @($script:log) } | ConvertTo-Json -Compress`);
   assert.equal(got.r, 'not-started');
-  assert.deepEqual(got.log.slice(1), ['stop:0@120000', 'delete:CluedCIResidentCompanionWslImport@120000']);
+  assert.deepEqual(got.log.slice(1), ['stop:0@120000', 'delete:WhimwrenCIResidentCompanionWslImport@120000']);
 });
 
 test('T2 switch (drill r11): not-started fails the import, keeps the Owner registration and the record at moved, and falls back', { skip: !windows }, async () => {
@@ -405,7 +405,7 @@ test('T2 switch (drill r11): not-started fails the import, keeps the Owner regis
   assert.ok(!got.log.some(l => l.startsWith('remove-key') || l === 'remove-default'), `the Owner's registration was removed: ${got.log.join(',')}`);
   assert.equal(got.stage, 'moved'); assert.equal(got.imported, false);
   assert.ok(got.log.includes('fallback') && got.fellBack === true, 'back to the interactive definition');
-  assert.ok(got.log.indexOf('stop:0@120000') >= 0 && got.log.indexOf('stop:0@120000') < got.log.indexOf('delete:CluedCIResidentCompanionWslImport@120000'));
+  assert.ok(got.log.indexOf('stop:0@120000') >= 0 && got.log.indexOf('stop:0@120000') < got.log.indexOf('delete:WhimwrenCIResidentCompanionWslImport@120000'));
   assert.equal(got.importWatch.startedAfterMs, null, 'the watch travels in the switch result');
 });
 
@@ -415,12 +415,12 @@ test('T3 import: queued 3 s, then ran and ended with the program\'s own code: su
   assert.equal(got.type, 'Int64');
   assert.equal(got.watch.startedAfterMs, 3000); assert.equal(got.watch.endedAfterMs, 5000);
   assert.deepEqual(got.watch.transitions.map(x => [x.ms, x.state, x.lastTaskResult]), [[500, 2, 0], [3000, 4, 267009], [5000, 3, IMPORT_DONE]]);
-  assert.deepEqual(got.log, [RUNEX, 'delete:CluedCIResidentCompanionWslImport@5000'], 'nothing stopped');
+  assert.deepEqual(got.log, [RUNEX, 'delete:WhimwrenCIResidentCompanionWslImport@5000'], 'nothing stopped');
   const root = await switchRoot('t3');
   const sw = headlessPs(fakeScheduler(queuedThenRan(IMPORT_DONE)) + accountSwitch(root));
   assert.equal(sw.failed, null, `log ${sw.log.join(',')}`); assert.equal(sw.qualified, true);
   assert.equal(sw.stage, 'qualified'); assert.equal(sw.imported, true);
-  assert.ok(sw.log.indexOf('delete:CluedCIResidentCompanionWslImport@5000') < sw.log.indexOf('remove-key:{g1}'), sw.log.join(','));
+  assert.ok(sw.log.indexOf('delete:WhimwrenCIResidentCompanionWslImport@5000') < sw.log.indexOf('remove-key:{g1}'), sw.log.join(','));
   assert.equal(sw.importWatch.startedAfterMs, 3000);
 });
 
@@ -443,7 +443,7 @@ test('T5 switch: the program\'s failure code 3 is WSL_IMPORT_FAILED:3, the key k
 test('T6 import: an instance that keeps running is stopped at 600 s (timeout); a missing task is not-registered', { skip: !windows }, () => {
   const got = headlessPs(fakeScheduler(`@{ state = 4; result = 267009; inst = @(,@(4, 77)) }`) + importCall);
   assert.equal(got.r, 'timeout', `returned ${JSON.stringify(got.r)}; log ${got.log.join(',')}`);
-  assert.deepEqual(got.log, [RUNEX, 'stop:0@600000', 'delete:CluedCIResidentCompanionWslImport@600000']);
+  assert.deepEqual(got.log, [RUNEX, 'stop:0@600000', 'delete:WhimwrenCIResidentCompanionWslImport@600000']);
   assert.equal(got.watch.startedAfterMs, 500);
   const none = headlessPs(fakeScheduler(R11_QUEUED, { absent: true }) + importCall);
   assert.equal(none.r, 'not-registered'); assert.deepEqual(none.log, []);
@@ -479,7 +479,7 @@ test('R1 import: the wait runs on a monotonic clock; no wall clock is read, so a
   const got = headlessPs(fakeScheduler(queuedThenRan(IMPORT_DONE)) + importCall);
   assert.equal(got.r, IMPORT_DONE, `returned ${JSON.stringify(got.r)}; log ${got.log.join(',')}`);
   assert.equal(got.watch.startedAfterMs, 3000); assert.equal(got.watch.endedAfterMs, 5000);
-  assert.deepEqual(got.log, [RUNEX, 'delete:CluedCIResidentCompanionWslImport@5000']);
+  assert.deepEqual(got.log, [RUNEX, 'delete:WhimwrenCIResidentCompanionWslImport@5000']);
   // the import and its clock, as written in companion-headless.ps1: no *-Date command and no static Now/UtcNow anywhere in
   // them (a wall-clock step cannot reach what never reads the wall clock); the defaults: the monotonic clock and a 500 ms sleep
   const clock = headlessPs(`$ast = [Management.Automation.Language.Parser]::ParseFile(${psq(headless)}, [ref]$null, [ref]$null)
@@ -502,7 +502,7 @@ $a = Get-CompanionMonotonicMs; $b = Get-CompanionMonotonicMs
 test('R2 import: a failed read while waiting stops the instance, deletes the task and is unreadable; the switch falls back, the key kept', { skip: !windows }, async () => {
   const got = headlessPs(fakeScheduler(R11_QUEUED, { readFailAfter: 1500 }) + importCall);
   assert.equal(got.r, 'unreadable', `returned ${JSON.stringify(got.r)}; log ${got.log.join(',')}`);
-  assert.deepEqual(got.log, [RUNEX, 'stop:0@1500', 'delete:CluedCIResidentCompanionWslImport@1500'], 'stopped, then the task deleted');
+  assert.deepEqual(got.log, [RUNEX, 'stop:0@1500', 'delete:WhimwrenCIResidentCompanionWslImport@1500'], 'stopped, then the task deleted');
   assert.equal(got.watch.why, 'unreadable'); assert.equal(got.watch.error, 'COMException:0x80004005', 'the innermost exception, not PowerShell\'s wrapper');
   assert.equal(got.watch.endedAfterMs, null);
   const root = await switchRoot('r2');
@@ -511,7 +511,7 @@ test('R2 import: a failed read while waiting stops the instance, deletes the tas
   assert.ok(!sw.log.some(l => l.startsWith('remove-key') || l === 'remove-default'), `the Owner's registration was removed: ${sw.log.join(',')}`);
   assert.equal(sw.stage, 'moved'); assert.equal(sw.imported, false);
   assert.ok(sw.log.includes('fallback') && sw.fellBack === true, 'back to the interactive definition');
-  assert.ok(sw.log.indexOf('stop:0@1500') >= 0 && sw.log.indexOf('stop:0@1500') < sw.log.indexOf('delete:CluedCIResidentCompanionWslImport@1500'), sw.log.join(','));
+  assert.ok(sw.log.indexOf('stop:0@1500') >= 0 && sw.log.indexOf('stop:0@1500') < sw.log.indexOf('delete:WhimwrenCIResidentCompanionWslImport@1500'), sw.log.join(','));
   assert.equal(sw.importWatch.why, 'unreadable');
 });
 
@@ -523,7 +523,7 @@ test('R3 import: instances never readable: ended (not queued, not running, run, 
   assert.equal(got.watch.startedAfterMs, null); assert.equal(got.watch.endedAfterMs, 2000);
   assert.equal(got.watch.why, 'ended:instances-unreadable'); assert.equal(got.watch.instancesUnreadable, 4);
   assert.deepEqual(got.watch.transitions.map(x => [x.ms, x.state, x.lastTaskResult, x.instances]), [[500, 2, 0, null], [1000, 4, 267009, null], [2000, 3, IMPORT_DONE, null]]);
-  assert.deepEqual(got.log, [RUNEX, 'delete:CluedCIResidentCompanionWslImport@2000']);
+  assert.deepEqual(got.log, [RUNEX, 'delete:WhimwrenCIResidentCompanionWslImport@2000']);
   const root = await switchRoot('r3');
   const sw = headlessPs(fakeScheduler(ran, { instancesFail: true }) + accountSwitch(root));
   assert.equal(sw.failed, null, `log ${sw.log.join(',')}`); assert.equal(sw.imported, true);
@@ -531,7 +531,7 @@ test('R3 import: instances never readable: ended (not queued, not running, run, 
   const queued = headlessPs(fakeScheduler(R11_QUEUED, { instancesFail: true }) + importCall);
   assert.equal(queued.r, 'not-started');
   assert.equal(queued.watch.why, 'not-started:instances-unreadable');
-  assert.deepEqual(queued.log, [RUNEX, 'stop:0@120000', 'delete:CluedCIResidentCompanionWslImport@120000']);
+  assert.deepEqual(queued.log, [RUNEX, 'stop:0@120000', 'delete:WhimwrenCIResidentCompanionWslImport@120000']);
   // ended with a failure code: never success, as before (not-started, nothing seen running), and why
   const failed = headlessPs(fakeScheduler(`if ($t -lt 1000) { @{ state = 2; result = 0; inst = @(,@(2, 0)) } } else { @{ state = 3; result = 3; inst = @() } }`, { instancesFail: true }) + importCall);
   assert.equal(failed.r, 'not-started');
@@ -542,13 +542,13 @@ test('R3 import: instances never readable: ended (not queued, not running, run, 
 });
 
 // K3 (FABLE-drill-companion-k3-20261124.md, task 87d330d0): every start of the companion account's tasks ignores constraints (RunEx flag
-// 2), and a SYSTEM task \Clued\CluedCIResidentCompanionStart starts the password definition at boot and every 15 minutes.
-const START = 'CluedCIResidentCompanionStart';
+// 2), and a SYSTEM task \Whimwren\WhimwrenCIResidentCompanionStart starts the password definition at boot and every 15 minutes.
+const START = 'WhimwrenCIResidentCompanionStart';
 
 test('K3 T1 import: the import task is started with RunEx(ignore constraints) and ends with the program\'s code; no plain Run', { skip: !windows }, () => {
   const got = headlessPs(fakeScheduler(ranAtOnce(IMPORT_DONE)) + importCall);
   assert.equal(got.r, IMPORT_DONE, `returned ${JSON.stringify(got.r)}; log ${got.log.join(',')}`);
-  assert.deepEqual(got.log, [RUNEX, 'delete:CluedCIResidentCompanionWslImport@1000'], 'one RunEx, flag 2, session 0, user $null; no Run');
+  assert.deepEqual(got.log, [RUNEX, 'delete:WhimwrenCIResidentCompanionWslImport@1000'], 'one RunEx, flag 2, session 0, user $null; no Run');
   assert.equal(got.watch.startedAfterMs, 500); assert.equal(got.watch.why, 'ended');
 });
 
@@ -558,7 +558,7 @@ test('K3 T2 switch: with RunEx the import runs, the record goes through imported
   assert.equal(got.failed, null, `log ${got.log.join(',')}`); assert.equal(got.qualified, true);
   assert.equal(got.stage, 'qualified'); assert.equal(got.imported, true);
   assert.equal(got.importResult, IMPORT_DONE); assert.equal(got.importWatch.startedAfterMs, 500);
-  assert.ok(got.log.indexOf('delete:CluedCIResidentCompanionWslImport@1000') < got.log.indexOf('remove-key:{g1}'), got.log.join(','));
+  assert.ok(got.log.indexOf('delete:WhimwrenCIResidentCompanionWslImport@1000') < got.log.indexOf('remove-key:{g1}'), got.log.join(','));
   assert.ok(!got.log.includes('run'), 'no plain Run');
 });
 
@@ -578,7 +578,7 @@ test('K3 T4 start task: registered after the import and the Owner\'s key are don
   assert.ok(reg >= 0, `not registered: ${got.log.join(',')}`);
   // review K3 item 4: never before the import (a quarter-hour tick would start the companion early and IgnoreNew drop the qualification's
   // start), always before the first start
-  assert.ok(reg > got.log.indexOf('delete:CluedCIResidentCompanionWslImport@1000') && reg > got.log.indexOf('remove-key:{g1}') && reg < got.log.indexOf('run-companion'),
+  assert.ok(reg > got.log.indexOf('delete:WhimwrenCIResidentCompanionWslImport@1000') && reg > got.log.indexOf('remove-key:{g1}') && reg < got.log.indexOf('run-companion'),
     `registered out of place: ${got.log.join(',')}`);
   assert.ok(!got.log.some(l => l.startsWith('delete:' + START)), 'a qualified switch keeps it');
   const st = got.start;
@@ -590,7 +590,7 @@ test('K3 T4 start task: registered after the import and the Owner\'s key are don
   assert.deepEqual(st.settings, { MultipleInstances: 2, ExecutionTimeLimit: 'PT1M', StartWhenAvailable: true, DisallowStartIfOnBatteries: false, StopIfGoingOnBatteries: false });
   // the one fixed PowerShell line (repro 2026-11-24: schtasks /Run /I was not shown to start it while the constraint holds)
   assert.deepEqual(st.actions, [{ Type: 0, Path: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-    Arguments: `-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$s = New-Object -ComObject 'Schedule.Service'; $s.Connect(); $null = $s.GetFolder('\\Clued').GetTask('CluedCIResidentCompanion').RunEx($null, 2, 0, $null)"` }]);
+    Arguments: `-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$s = New-Object -ComObject 'Schedule.Service'; $s.Connect(); $null = $s.GetFolder('\\Whimwren').GetTask('WhimwrenCIResidentCompanion').RunEx($null, 2, 0, $null)"` }]);
   // no parameters, idempotent (create or update), a failure is the one code
   const again = headlessPs(fakeScheduler(R11_QUEUED) + `Register-CompanionStartTask; Register-CompanionStartTask
 $failed = try { $script:startRegisterFails = $true; Register-CompanionStartTask; 'NO_THROW' } catch { $_.Exception.Message }
@@ -642,12 +642,12 @@ test('K3 T7 import: started is an instance running or with an engine, never the 
   const got = headlessPs(fakeScheduler(stale) + importCall);
   assert.equal(got.r, IMPORT_DONE, `returned ${JSON.stringify(got.r)}; log ${got.log.join(',')}`);
   assert.equal(got.watch.startedAfterMs, 500); assert.equal(got.watch.endedAfterMs, 2000); assert.equal(got.watch.why, 'ended');
-  assert.deepEqual(got.log, [RUNEX, 'delete:CluedCIResidentCompanionWslImport@2000']);
+  assert.deepEqual(got.log, [RUNEX, 'delete:WhimwrenCIResidentCompanionWslImport@2000']);
   // the task says running (4) but no instance runs or has an engine: never started, so not-started at 120 s
   const ghost = headlessPs(fakeScheduler(`@{ state = 4; result = 0; inst = @(,@(2, 0)) }`) + importCall);
   assert.equal(ghost.r, 'not-started', `returned ${JSON.stringify(ghost.r)}; log ${ghost.log.join(',')}`);
   assert.equal(ghost.watch.startedAfterMs, null);
-  assert.deepEqual(ghost.log, [RUNEX, 'stop:0@120000', 'delete:CluedCIResidentCompanionWslImport@120000']);
+  assert.deepEqual(ghost.log, [RUNEX, 'stop:0@120000', 'delete:WhimwrenCIResidentCompanionWslImport@120000']);
   // ended fast (between two looks) with a failure code: an end, the code reported
   const fast = headlessPs(fakeScheduler(`if ($t -lt 400) { @{ state = 4; result = 267009; inst = @(,@(4, 7)) } } else { @{ state = 3; result = 3; inst = @() } }`) + importCall);
   assert.equal(fast.r, 3); assert.equal(fast.watch.startedAfterMs, null); assert.equal(fast.watch.endedAfterMs, 500);
@@ -660,7 +660,7 @@ test('K3 T7 import: started is an instance running or with an engine, never the 
 const startFires = when => `
 $script:companionUp = $false; $script:fired = $false
 function Invoke-FakeSleep { param([int]$Milliseconds) $script:sleeps++; $script:ms += $Milliseconds; if ($script:ms -gt 1800000) { throw 'FAKE_CLOCK_RUNAWAY' }
-  if ('${when}' -ceq 'sleep' -and -not $script:fired -and $script:registered.ContainsKey('CluedCIResidentCompanionStart')) { $script:fired = $true; $script:companionUp = $true; [void]$script:log.Add('start-task-fired') } }
+  if ('${when}' -ceq 'sleep' -and -not $script:fired -and $script:registered.ContainsKey('WhimwrenCIResidentCompanionStart')) { $script:fired = $true; $script:companionUp = $true; [void]$script:log.Add('start-task-fired') } }
 $script:realRegisterStart = \${function:Register-CompanionStartTask}
 function Register-CompanionStartTask { & $script:realRegisterStart
   if ('${when}' -ceq 'register' -and -not $script:fired) { $script:fired = $true; $script:companionUp = $true; [void]$script:log.Add('start-task-fired') } }
@@ -677,7 +677,7 @@ test('K3 T8 switch: the start task firing on its own never takes the qualificati
     assert.ok(got.log.includes('run-companion'), `${when}: log ${got.log.join(',')}`);
     // never during the import: the import's RunEx and its task's delete come before the start task exists
     const reg = got.log.indexOf('register:' + START);
-    assert.ok(reg > got.log.indexOf('delete:CluedCIResidentCompanionWslImport@1000') && reg > got.log.indexOf('remove-key:{g1}'), `${when}: ${got.log.join(',')}`);
+    assert.ok(reg > got.log.indexOf('delete:WhimwrenCIResidentCompanionWslImport@1000') && reg > got.log.indexOf('remove-key:{g1}'), `${when}: ${got.log.join(',')}`);
     // whatever it started is stopped before the qualification's start
     assert.ok(got.log.lastIndexOf('stop-companion') > reg && got.log.lastIndexOf('stop-companion') < got.log.indexOf('run-companion'), `${when}: ${got.log.join(',')}`);
   }
@@ -686,7 +686,7 @@ test('K3 T8 switch: the start task firing on its own never takes the qualificati
 test('K3 T9 import: a RunEx that throws is run-failed with its HRESULT, the task deleted, never thrown; the switch falls back, the key kept', { skip: !windows }, async () => {
   const got = headlessPs(fakeScheduler(R11_QUEUED, { runExThrows: true }) + importCall);
   assert.equal(got.r, 'run-failed:0x80070005', `returned ${JSON.stringify(got.r)}; log ${got.log.join(',')}`);
-  assert.equal(got.log[0], 'runex-threw'); assert.ok(got.log.some(l => l.startsWith('delete:CluedCIResidentCompanionWslImport@')), got.log.join(','));
+  assert.equal(got.log[0], 'runex-threw'); assert.ok(got.log.some(l => l.startsWith('delete:WhimwrenCIResidentCompanionWslImport@')), got.log.join(','));
   assert.ok(!got.log.some(l => l.startsWith('stop:')), 'nothing ran, nothing to stop');
   assert.equal(got.watch.why, 'run-failed'); assert.equal(got.watch.error, 'COMException:0x80070005'); assert.equal(got.sleeps, 0);
   const root = await switchRoot('k3-t9');

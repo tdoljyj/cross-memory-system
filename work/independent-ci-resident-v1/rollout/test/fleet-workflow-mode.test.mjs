@@ -125,7 +125,7 @@ test('工作流模式：main 已前进（compare=behind）——prepare 让给�
 
 test('工作流模式：publish 遇到让路就原样返回，不进接受门；门没有当场批就只读一次（wait=0），本机模式照旧等', async () => {
   const sealed = [];
-  const seal = async options => { sealed.push(options.wait); return { status: 'FLEET_ACCEPTANCE_WAITING_OWNER', confirmUrl: 'https://kooyumi.pixelgrav.com/confirm/x' }; };
+  const seal = async options => { sealed.push(options.wait); return { status: 'FLEET_ACCEPTANCE_WAITING_OWNER', confirmUrl: 'https://whimwren.com/confirm/x' }; };
   const prepared = { request: 'r.json', requestSha256: 'a'.repeat(64) };
   const base = { commit: COMMIT_B, dir: 'D:/agent-temp/51776de0/no-such-build', out: 'out' };
   const superseded = await publishCommit({ ...base, deps: { workflowMode: true, prepareCommit: async () => ({ status: 'FLEET_RELEASE_SUPERSEDED', commit: COMMIT_B }),

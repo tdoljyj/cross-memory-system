@@ -66,7 +66,7 @@ $staged = Join-Path $Stage 'linux-version-facts.phase-B.json'
   report = $(if ([IO.File]::Exists((Join-Path $Out 'linux-report.json'))) { Get-Content -LiteralPath (Join-Path $Out 'linux-report.json') -Raw | ConvertFrom-Json } else { $null }) } | ConvertTo-Json -Compress -Depth 8
 '''
 EVIDENCE = ('source: reinstall-linux-B (root, Owner)\npackage: %s\ncapturedAt: 2026-11-12T10:00:00Z\n'
-            'command: /usr/bin/sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json\nexit: 0\nsha256: %s\n' % (PACKAGE, SOURCE))
+            'command: /usr/bin/sha256sum /etc/whimwren-independent-ci/formal-source-manifest-v2.json\nexit: 0\nsha256: %s\n' % (PACKAGE, SOURCE))
 FACTS = {'contract': 'whimwren.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'staged': None, 'ciSourceManifestSha256': SOURCE,
          'manifestSha256': LINUX_MANIFEST, 'pinsOk': True, 'sourceCommit': 'f' * 40}
 E_NAME, F_NAME = 'linux-live-manifest.20261112T100000Z.txt', 'linux-version-facts.20261112T100000Z.json'
@@ -228,7 +228,7 @@ class FleetLinuxSteps(unittest.TestCase):
         without = lambda k: {x: v for x, v in FACTS.items() if x != k}
         for bad in (changed(upgradeOrdinal=2), changed(upgradeOrdinal='1'), changed(upgradeOrdinal=True), changed(staged={'upgradeOrdinal': 2}), changed(staged=False), without('staged'),
                     changed(ciSourceManifestSha256='e' * 64), changed(manifestSha256='e' * 64), changed(pinsOk=False), changed(pinsOk='true'), changed(pinsOk=1), without('pinsOk'),
-                    changed(contract='clued.independent-ci.linux-version-facts/1'), without('contract'), without('upgradeOrdinal')):
+                    changed(contract='whimwren.independent-ci.linux-version-facts/1'), without('contract'), without('upgradeOrdinal')):
             self.assertEqual(self.rules(facts=bad), ['LINUX_VERSION_FACTS_NOT_THIS_PACKAGE'], bad)
         self.assertEqual(self.rules(raw=json.dumps(FACTS).replace('"upgradeOrdinal": 1,', '"upgradeOrdinal": 1.0,')), ['LINUX_VERSION_FACTS_NOT_THIS_PACKAGE'])
         for raw in ('', 'not json', '[]', '"x"', 'null'):
@@ -405,17 +405,17 @@ class FleetPlanChecks(unittest.TestCase):
         (d / 'x' / 'R' / 'registration').mkdir(); shutil.copy2(ROOT.parent / 'registration' / 'export-node-registration.ps1', d / 'x' / 'R' / 'registration')
         self.generate = d / 'x' / 'R' / 'reinstall' / 'launcher' / 'generate.py'
         text = self.generate.read_text(encoding='utf-8')
-        live = "LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])"
+        live = "LIVE_ROOT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'resident'])"
         self.assertEqual(text.count(live), 1)
         self.live = d / 'live'; (self.live / 'install').mkdir(parents=True)
         self.generate.write_text(text.replace(live, 'LIVE_ROOT = ' + repr(str(self.live))), encoding='utf-8')
         self.commit = '1' * 40
         self.pkg = d / 'pkg'
-        self.node = {'nodeName': 'node-a', 'hostname': 'NODE-A', 'ownerSid': self.OWNER, 'controllerSid': self.CONTROL, 'runnerService': 'clued-fixture-no-such-service', 'wslDistribution': 'D'}
+        self.node = {'nodeName': 'node-a', 'hostname': 'NODE-A', 'ownerSid': self.OWNER, 'controllerSid': self.CONTROL, 'runnerService': 'whimwren-fixture-no-such-service', 'wslDistribution': 'D'}
         self.files = {'resident/windows/install-resident.ps1': b"$OriginalBinary = '\"C:\\r\\RunnerService.exe\"'\n", 'resident/windows/verify-resident.ps1': b'v', self.CI + 'migrate-acl.ps1': b'm', self.CI + 'acl-model.json': b'{}',
                       'resident/windows/companion-headless.ps1': b'function New-CompanionBuildFromPackage([string]$root) { }\n', 'resident/windows/CompanionTaskRegistrar.cs': b'ParseRootRun(string[] args)\n',
                       'linux/manifest.json': b'{"contract":"x","files":[]}', 'record/source-manifest.json': json.dumps({'sourceSha': self.commit}).encode(), 'record/acceptance.json': json.dumps({'node': self.node}).encode()}
-        self.ind, self.out = d / 'in', Path('C:/ProgramData/CluedIndependentCI') / ('reinstall-linux-out-' + '4' * 32)
+        self.ind, self.out = d / 'in', Path('C:/ProgramData/WhimwrenIndependentCI') / ('reinstall-linux-out-' + '4' * 32)
         self.old_manifest = '6' * 64
         self.scripts = {k: self.script() for k in ('A', 'B', 'BResume')}
 
@@ -458,7 +458,7 @@ class FleetPlanChecks(unittest.TestCase):
     def companion(self, account=None, wsl=None):
         (self.live / 'install' / 'companion-account.json').write_text(json.dumps(account or {'contract': 'whimwren.independent-ci.companion-account/1', 'companionSid': self.OWNER, 'operatorSid': self.OPERATOR}), encoding='utf-8')
         (self.live / 'install' / 'companion-wsl.json').write_text(json.dumps(wsl or {'contract': 'whimwren.independent-ci.companion-wsl/1', 'stage': 'qualified', 'distro': 'D', 'companionSid': self.OWNER,
-                                                                                    'target': 'D:\\clued-resident\\wsl\\D\\ext4.vhdx'}), encoding='utf-8')
+                                                                                    'target': 'D:\\whimwren-resident\\wsl\\D\\ext4.vhdx'}), encoding='utf-8')
         return lambda plan: plan.update(companionAccount=True)
 
     def test_a_plan_of_this_package_passes_every_plan_check(self):
@@ -488,7 +488,7 @@ class FleetPlanChecks(unittest.TestCase):
         # an out directory in the Owner's work directory (or anywhere but a new one under the CI root) is refused: the launcher makes it
         good = dict(self.scripts); self.out = self.d / 'linux-out'; self.scripts = {k: self.script() for k in ('A', 'B', 'BResume')}
         self.assertIn('FLEET_PLAN_OUT_DIR_NOT_A_NEW_ONE_UNDER_THE_CI_ROOT', self.run_plan())
-        self.out = Path('C:/ProgramData/CluedIndependentCI') / ('reinstall-linux-out-' + '4' * 32); self.scripts = good
+        self.out = Path('C:/ProgramData/WhimwrenIndependentCI') / ('reinstall-linux-out-' + '4' * 32); self.scripts = good
 
     def test_secrets_reasons_and_launcher_come_from_the_plan_only(self):
         uuid = '11111111-1111-4111-8111-111111111111'
@@ -522,11 +522,11 @@ class FleetPlanChecks(unittest.TestCase):
         a = ('#!/bin/bash\nDRAFT=0\nW=%s\nO=%s\nBASE=/root/x\nrefuse "NOT_A_FIRST_INSTALL:$p"\n' % (self.wsl(self.ind), self.wsl(self.out))).encode()
         b = ('#!/bin/bash\nDRAFT=0\nW=%s\nO=%s\nBASE=/root/x\necho LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1\n' % (self.wsl(self.ind), self.wsl(self.out))).encode()
         self.scripts = {'A': a, 'B': b, 'BResume': b}
-        vhdx = 'C:\\ProgramData\\CluedIndependentCI\\wsl\\D'
+        vhdx = 'C:\\ProgramData\\WhimwrenIndependentCI\\wsl\\D'
         raw = json.dumps({'contract': 'whimwren.independent-ci.first-install-facts/1', 'node': self.node, 'operatorSid': self.OPERATOR,
                           'companionWsl': {'distribution': 'D', 'vhdxDirectory': vhdx}}).encode()
         (self.d / 'first-install').mkdir(exist_ok=True); (self.d / 'first-install' / 'facts.json').write_bytes(raw)
-        cred = 'C:\\ProgramData\\CluedIndependentCI\\first-install\\credentials\\'
+        cred = 'C:\\ProgramData\\WhimwrenIndependentCI\\first-install\\credentials\\'
         def change(plan):
             plan.update(firstInstall={'factsSha256': hashlib.sha256(raw).hexdigest(), 'operatorSid': self.OPERATOR, 'wslVhdxDirectory': vhdx, 'kitSha256': '9' * 64},
                         expectedInstalledLinux=None, w1Paused=None, reasons={'pause': 'fleet-node-reinstall-x', 'rearm': 'fleet-node-reinstall-x'},
@@ -566,7 +566,7 @@ class FleetPlanChecks(unittest.TestCase):
 class ExpectedPlanEncoding(unittest.TestCase):
     """DESK 2026-11-12: the installer's dry run carried the Chinese system's access-denied message in carryForwardPreview; Windows
     PowerShell 5.1 wrote it to the redirected stdout in code page 936 and generate.py (UTF-8) stopped with UnicodeDecodeError."""
-    MESSAGE = '\u5bf9\u8def\u5f84\u201cC:\\ProgramData\\CluedIndependentCI\\secrets\u201d\u7684\u8bbf\u95ee\u88ab\u62d2\u7edd\u3002'
+    MESSAGE = '\u5bf9\u8def\u5f84\u201cC:\\ProgramData\\WhimwrenIndependentCI\\secrets\u201d\u7684\u8bbf\u95ee\u88ab\u62d2\u7edd\u3002'
 
     def test_localized_system_text_reaches_the_generator_as_utf8(self):
         self.assertNotEqual(self.MESSAGE.encode('gbk'), self.MESSAGE.encode('utf-8'))   # the message is one both code pages can write, differently
@@ -575,7 +575,7 @@ class ExpectedPlanEncoding(unittest.TestCase):
             # a stand-in installer: the real parameters, and the dry run's shape with a localized refusal as the preview
             fake = ("param([string]$PackageRoot, [string]$ExpectedPackageManifestSha256, [string]$OwnerSid, [string]$ControllerSid, [string]$OperatorSid, [switch]$StartAfterInstall)\n"
                     "$m = -join ([char[]]@(" + ', '.join(str(ord(c)) for c in self.MESSAGE) + "))\n"
-                    "[ordered]@{ status = 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN'; planSha256 = ('a' * 64); plan = [ordered]@{ rootExists = (Test-Path -LiteralPath 'C:\\ProgramData\\CluedIndependentCI\\resident') }; carryForwardPreview = $m } | ConvertTo-Json -Depth 4\n")
+                    "[ordered]@{ status = 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN'; planSha256 = ('a' * 64); plan = [ordered]@{ rootExists = (Test-Path -LiteralPath 'C:\\ProgramData\\WhimwrenIndependentCI\\resident') }; carryForwardPreview = $m } | ConvertTo-Json -Depth 4\n")
             (windows / 'install-resident.ps1').write_text(fake, encoding='ascii')
             sid = 'S-1-5-21-1-2-3-1001'
             p = subprocess.run([str(POWERSHELL), '-NoProfile', '-NonInteractive', '-File', str(ROOT / 'launcher' / 'expected-plan.ps1'), '-View', 'post-uninstall', '-PackageRoot', str(Path(directory) / 'pkg'),
@@ -641,8 +641,8 @@ class CarriedTokens(unittest.TestCase):
     """The installed tokens carried into the reinstall (BATCH1-INTERFACES.md section 8): the template's own functions on stand-in
     token files in a temporary directory. No real secret, no elevation, nothing outside the temporary directory."""
     # fixtures only, assembled here so that no scanner reads a literal token; the shapes are secret-fingerprint.mjs's
-    UPGRADE = 'clued' + '_bnd_' + 'Abc123_-' * 5
-    HEARTBEAT = 'clued' + '_hbt_' + 'h' * 43
+    UPGRADE = 'whimwren' + '_bnd_' + 'Abc123_-' * 5
+    HEARTBEAT = 'whimwren' + '_hbt_' + 'h' * 43
 
     @staticmethod
     def fingerprint(kind, token):
@@ -695,7 +695,7 @@ class CarriedTokens(unittest.TestCase):
         self.assertEqual({k: (v['leaf'], v['sha256']) for k, v in r['copies'].items()}, {'upgradeToken': ('resident-upgrade.token', hashlib.sha256(upgrade).hexdigest()),
                                                                                           'heartbeatToken': ('ci-node-heartbeat.token', hashlib.sha256(heartbeat).hexdigest())})
         self.assertEqual((r['removedAfter'], r['leftAfter'], r['credentialsLeft']), (True, 0, False), 'the host preparation\'s tokens go with the copies (review L3)')
-        r, _, _ = self.carry(first_install=True, upgrade=('clued' + '_bnd_' + 'Z' * 40).encode())
+        r, _, _ = self.carry(first_install=True, upgrade=('whimwren' + '_bnd_' + 'Z' * 40).encode())
         self.assertEqual((r['stopped']['code'], r['stopped']['detail']['token'], r['left']), ('CARRIED_TOKEN_FINGERPRINT_MISMATCH', 'upgradeToken', []))
         self.assertIs(r['credentialsLeft'], False, 'refused: the tokens are removed all the same (review L3)')
 
@@ -704,7 +704,7 @@ class CarriedTokens(unittest.TestCase):
         self.assertIsNone(r['stopped']); self.assertEqual(list(r['copies']), ['upgradeToken'])
 
     def test_a_token_that_is_not_the_receipts_stops_and_leaves_no_copy(self):
-        other = ('clued' + '_bnd_' + 'Z' * 40).encode()
+        other = ('whimwren' + '_bnd_' + 'Z' * 40).encode()
         for kw, token in ((dict(upgrade=other), 'upgradeToken'), (dict(pins={'heartbeatFingerprint': 'e' * 64}), 'heartbeatToken'), (dict(upgrade=self.HEARTBEAT.encode()), 'upgradeToken'),
                           (dict(heartbeat=(self.HEARTBEAT + 'x').encode()), 'heartbeatToken'), (dict(upgrade=b'\xff\xfe not text'), 'upgradeToken'), (dict(upgrade=b''), 'upgradeToken'),
                           (dict(upgrade=self.UPGRADE.encode() + b' ' * 5000), 'upgradeToken')):

@@ -100,7 +100,7 @@ test('binding: the statement must say exactly this job and this signed result', 
   assert.throws(() => checkStatementBinding(moved, { job: f.job }), /provenance_subject_mismatch/);
 });
 
-test('binding: legacy urn:clued: builder ids stay verifiable; unrelated prefixes are still refused (B8-N dual recognition)', () => {
+test('binding: legacy urn:whimwren: builder ids stay verifiable; unrelated prefixes are still refused (B8-N dual recognition)', () => {
   const f = fixture(), st = buildStatement({ job: f.job, envelope: f.envelope, observation: f.observation });
   const legacy = structuredClone(st);
   legacy.predicate.runDetails.builder.id = st.predicate.runDetails.builder.id.replace('urn:whimwren:', 'urn:clued:');
@@ -147,7 +147,7 @@ test('generating the attestation changes nothing of the existing formats: the si
 });
 
 async function emitted(t, role = 'trivy') {
-  const f = fixture(role), dir = await tempDir(t, 'clued-prov-'), publicKey = createPublicKey(f.keys.publicKeyPem);
+  const f = fixture(role), dir = await tempDir(t, 'whimwren-prov-'), publicKey = createPublicKey(f.keys.publicKeyPem);
   const ports = { loadPolicy: async () => ({ config: { ...f.config, signingKeyFile: '/fixture/key' }, publicKey: f.keys.publicKeyPem }), readKey: async () => f.keys.privateKey.export({ type: 'pkcs8', format: 'pem' }), dir, prepareDir: async d => fs.mkdir(d, { recursive: true }) };
   const issue = { job: f.job }, signed = { envelope: f.envelope };
   const out = await emitProvenance(null, issue, f.observation, signed, ports);

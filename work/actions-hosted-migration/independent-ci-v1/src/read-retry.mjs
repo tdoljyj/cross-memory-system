@@ -33,8 +33,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 // readPost (generation 11, resident DESIGN 55): a POST that is a read by its exact URL and body (the caller decides; the controller
 // names the Native verify RPC without an action or with a listed read-only action), repeated like a GET. Every other POST/PATCH passes
 // through untouched, as before.
-export const READ_REQUEST_DEADLINE = Symbol.for('clued-read-request-deadline');
-export const READ_REQUEST_GUARD = Symbol.for('clued-read-request-guard');
+export const READ_REQUEST_DEADLINE = Symbol.for('whimwren-read-request-deadline');
+export const READ_REQUEST_GUARD = Symbol.for('whimwren-read-request-guard');
 const READ_REQUEST_NO_RETRY = Symbol.for('clued-read-request-no-retry');
 export function withReadRetry(fetchImpl, { delaysMs = READ_RETRY_DELAYS_MS, budgetMs = READ_RETRY_BUDGET_MS, attemptTimeoutMs = 30_000, sleep = wait, live = () => {}, onRetry = () => {}, deadlineAt = () => null, resetOn = () => false, readPost = () => false, now = () => Date.now() } = {}) {
   if (typeof fetchImpl !== 'function' || !Array.isArray(delaysMs) || !delaysMs.every(ms => Number.isSafeInteger(ms) && ms > 0)

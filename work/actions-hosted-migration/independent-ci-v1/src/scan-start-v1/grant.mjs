@@ -57,7 +57,7 @@ export function requireFreshScanStartGrant(job, grant, now = Date.now()) {
 // is installed together with the activation sets this to true; nothing at
 // run time can switch it.
 export const NATIVE_SCAN_START_REQUIRED = false;
-const LOCAL_CONTRACT = 'clued.ci-scan-start-not-required/1';
+const LOCAL_CONTRACT = 'whimwren.ci-scan-start-not-required/1';
 const LOCAL_FIELDS = ['contract', 'native', 'execution_id', 'head_sha', 'role'];
 export function localScanStart(job, executionId) {
   try {

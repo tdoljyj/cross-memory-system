@@ -1741,7 +1741,7 @@ const trainLayer = paths => (paths.some(p => p.startsWith('scripts/ci/')) ? 'pro
 
 test('叠批块 2 ①：两个受保护 PR 路径不相交 -> 一拍成 2 成员批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
-  const w = trainWorld({ app: TRAIN_EXECUTOR, paths: { 41: [PROTECTED_X], 42: [PROTECTED_Y, 'apps/clued-cloud/lib/pr-42.ts'] },
+  const w = trainWorld({ app: TRAIN_EXECUTOR, paths: { 41: [PROTECTED_X], 42: [PROTECTED_Y, 'apps/whimwren-cloud/lib/pr-42.ts'] },
     headFiles: { 41: { [PROTECTED_X]: 'blob h41' }, 42: { [PROTECTED_Y]: 'blob h42' } } });
   assert.deepEqual(await trainHostedTick(w, [], { layerOfPaths: trainLayer }), { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
   assert.deepEqual(w.effects.batches, [[41, 42]]);

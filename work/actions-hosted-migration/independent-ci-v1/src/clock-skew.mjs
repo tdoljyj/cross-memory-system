@@ -1,6 +1,6 @@
 // Clock skew (Decision 1100a0ed). freshStamp: a stamp of this host (or of the Windows side read by the Linux worker,
 // admission-facts-v2.mjs) may read up to CLOCK_SKEW_MS in the checking host's future; freshness stays at most
-// maxAgeMs: now - stamped in [-CLOCK_SKEW_MS, maxAgeMs]. KooYomi's own stamps are never compared with a local clock:
+// maxAgeMs: now - stamped in [-CLOCK_SKEW_MS, maxAgeMs]. Whimwren's own stamps are never compared with a local clock:
 // serverAnswerCurrent below. The bridge v4 protocol keeps its own issuedAt/expiresAt rules (unchanged here).
 export const CLOCK_SKEW_MS = 5000;
 export const FRESH_MS = 30_000;
@@ -12,7 +12,7 @@ export function freshStamp(stampedMs, now, maxAgeMs = FRESH_MS) {
 // A time stamped elsewhere that must not lie in this host's future (beyond the skew).
 export const notFuture = (stampedMs, now) => Number.isFinite(stampedMs) && stampedMs <= now + CLOCK_SKEW_MS;
 
-// A KooYomi answer used as live authority, with no comparison across clocks (Decision 1100a0ed: DESK passed and
+// A Whimwren answer used as live authority, with no comparison across clocks (Decision 1100a0ed: DESK passed and
 // failed the same input within 0.36 s). Its age is bounded by this host's monotonic clock: verified_at lies inside the
 // call, so now - sentMono bounds it (at most maxAgeMs). The lease is compared server time to server time: expires_at -
 // verified_at must outlast that age plus LEASE_MARGIN_MS. verified_at is checked for form only. Returns the names of

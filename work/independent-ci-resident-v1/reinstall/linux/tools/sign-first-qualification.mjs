@@ -8,7 +8,7 @@
 // keyId, runtimeIdentity, resultPublicKeySha256 (first-node-facts), and a Source pin derive-roles repinned from the commit. Image,
 // isolation facts and everything else are the template's.
 //
-//   /var/lib/clued-independent-ci/toolchain-build-legacy-v1/node sign-first-qualification.mjs --in DIR --out NEW_DIR
+//   /var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node sign-first-qualification.mjs --in DIR --out NEW_DIR
 //       --template DIR --template-public FILE --template-public-sha256 HEX --key-id ID --runtime-id ID
 import fs from 'node:fs';
 import path from 'node:path';

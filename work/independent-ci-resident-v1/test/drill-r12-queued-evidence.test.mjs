@@ -4,7 +4,7 @@
 //        errors, the companion account's logon sessions in the Security log, the loaded hives, its ProfileList entry, whether its
 //        NTUSER.DAT is held, the Windows build, the logon sessions, the power state, six services, the running tasks, the account's
 //        processes); a reader that throws leaves that part unreadable, the others read, the entry's result unchanged
-//   T10  the probe tasks P1-P5 in \CluedDrillProbe\ (SYSTEM, the entry's account by S4U, the companion by S4U, the same ignoring the
+//   T10  the probe tasks P1-P5 in \WhimwrenDrillProbe\ (SYSTEM, the entry's account by S4U, the companion by S4U, the same ignoring the
 //        constraints, a new account by password): each ran, queued, failed:<event> or logon-refused; a registration that throws, a run
 //        past 60 seconds and a removal that fails never throw, and the snapshot is written
 //   T11  no password in the snapshot (the probe account's password is a sentinel here); the snapshot stays within 1 MiB
@@ -54,26 +54,26 @@ const evidenceStandIns = `
   $script:asked = New-Object Collections.ArrayList; $script:eventsBroken = $false; $script:eventCount = $null; $script:eventText = $null   # the entry runs strict
   function New-FakeEvent($id, $log, $message) { $e = [pscustomobject]@{ TimeCreated = [datetime]'2026-11-24T12:05:00Z'; Id = $id; LevelDisplayName = 'Information'; Level = 4
       ProviderName = ('provider of ' + $log); ThreadId = 1234; ActivityId = [guid]'0b5e2f3a-1111-2222-3333-444455556666'; Message = $message
-      xmlText = ('<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><EventData><Data Name="TargetUserName">clued-companion</Data><Data Name="TargetLogonId">0x2a6f1</Data><Data Name="SubjectUserName">CLUED-DRILL$</Data><Data Name="SubjectLogonId">0x3e7</Data><Data Name="LogonType">4</Data><Data Name="IpAddress">-</Data></EventData></Event>') }
+      xmlText = ('<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><EventData><Data Name="TargetUserName">whimwren-companion</Data><Data Name="TargetLogonId">0x2a6f1</Data><Data Name="SubjectUserName">WHIMWREN-DRILL$</Data><Data Name="SubjectLogonId">0x3e7</Data><Data Name="LogonType">4</Data><Data Name="IpAddress">-</Data></EventData></Event>') }
     $e | Add-Member -MemberType ScriptMethod -Name ToXml -Value { $this.xmlText }; $e }
   function Get-EntryWinEvents([string]$LogName, [string]$XPath, [int]$Max) { [void]$script:asked.Add(@('events', $LogName, $XPath, $Max))
     if ($script:eventsBroken) { throw (New-Object UnauthorizedAccessException 'events denied') }
     $n = $(if ($null -ne $script:eventCount) { $script:eventCount } else { 2 })
     @($(if ($n -gt 0) { 1..$n }) | ForEach-Object { New-FakeEvent (100 + $_) $LogName $(if ($script:eventText) { $script:eventText } else { 'event ' + $_ + ' of ' + $LogName }) } | Select-Object -First $Max) }
-  function Get-EntryHiveNames { [void]$script:asked.Add(@('hives')); @('.DEFAULT', 'S-1-5-18', 'S-1-5-21-1-2-3-1002', 'clued-p1-0123456789abcdef0123456789abcdef') }
+  function Get-EntryHiveNames { [void]$script:asked.Add(@('hives')); @('.DEFAULT', 'S-1-5-18', 'S-1-5-21-1-2-3-1002', 'whimwren-p1-0123456789abcdef0123456789abcdef') }
   function Get-EntryAccountSid([string]$Name) { [void]$script:asked.Add(@('sid', $Name)); 'S-1-5-21-1-2-3-1002' }
   function Get-EntryRegistryValues([string]$SubKey, [string[]]$Names) { [void]$script:asked.Add(@('registry', $SubKey, ($Names -join ',')))
-    $v = [ordered]@{}; foreach ($n in $Names) { $v[$n] = $(switch ($n) { 'State' { 0 } 'RefCount' { 1 } 'Flags' { 0 } 'ProfileImagePath' { 'C:\\Users\\clued-companion' } 'CurrentBuild' { '26100' } 'UBR' { 2314 } 'DisplayVersion' { '24H2' } 'EditionID' { 'Professional' } }) }; $v }
+    $v = [ordered]@{}; foreach ($n in $Names) { $v[$n] = $(switch ($n) { 'State' { 0 } 'RefCount' { 1 } 'Flags' { 0 } 'ProfileImagePath' { 'C:\\Users\\whimwren-companion' } 'CurrentBuild' { '26100' } 'UBR' { 2314 } 'DisplayVersion' { '24H2' } 'EditionID' { 'Professional' } }) }; $v }
   function Test-EntryFileShareRead([string]$Path) { [void]$script:asked.Add(@('share', $Path)); [ordered]@{ opened = $false; error = 'The process cannot access the file because it is being used by another process.' } }
   function Get-EntryCim([string]$Class) { [void]$script:asked.Add(@('cim', $Class))
     switch ($Class) {
       'Win32_LogonSession' { @([pscustomobject]@{ LogonId = '999'; LogonType = 0; StartTime = [datetime]'2026-11-24T11:00:00Z' }, [pscustomobject]@{ LogonId = '173809'; LogonType = 4; StartTime = [datetime]'2026-11-24T12:06:00Z' }, [pscustomobject]@{ LogonId = '5000'; LogonType = 4; StartTime = $null }) }
-      'Win32_LoggedOnUser' { @([pscustomobject]@{ Antecedent = [pscustomobject]@{ Name = 'clued-companion' }; Dependent = [pscustomobject]@{ LogonId = '173809' } }, [pscustomobject]@{ Antecedent = [pscustomobject]@{ Name = 'SYSTEM' }; Dependent = [pscustomobject]@{ LogonId = '999' } }) }
+      'Win32_LoggedOnUser' { @([pscustomobject]@{ Antecedent = [pscustomobject]@{ Name = 'whimwren-companion' }; Dependent = [pscustomobject]@{ LogonId = '173809' } }, [pscustomobject]@{ Antecedent = [pscustomobject]@{ Name = 'SYSTEM' }; Dependent = [pscustomobject]@{ LogonId = '999' } }) }
       'Win32_Battery' { @() }
       default { throw ('not stood in: ' + $Class) } } }
   function Get-EntryAcLine { 'Online' }
   function Get-EntryServiceFacts([string]$Name) { if ($Name -ceq 'TimeBrokerSvc') { throw (New-Object InvalidOperationException 'no such service') }; [ordered]@{ status = 'Running'; startType = 'Automatic' } }
-  function Get-EntryRunningTasks { @(1..60 | ForEach-Object { [pscustomobject]@{ Path = ('\\Clued\\Task' + $_); State = 4; EnginePID = 4000 + $_ } }) }
+  function Get-EntryRunningTasks { @(1..60 | ForEach-Object { [pscustomobject]@{ Path = ('\\Whimwren\\Task' + $_); State = 4; EnginePID = 4000 + $_ } }) }
   function Get-EntryAccountProcesses([string]$Account) { [void]$script:asked.Add(@('processes', $Account)); @(1..25 | ForEach-Object { [pscustomobject]@{ Name = 'cmd'; Id = 600 + $_; SessionId = 0; StartTime = [datetime]'2026-11-24T12:06:01Z' } }) }`;
 
 test('T9: the second layer: every part read through its own reader, in the 15 minutes before the snapshot, each bounded', opts, () => {
@@ -90,26 +90,26 @@ test('T9: the second layer: every part read through its own reader, in the 15 mi
     ['Microsoft-Windows-User Profile Service/Operational', `*[System[${since}]]`, 150],
     ['Application', `*[System[Provider[@Name='Microsoft-Windows-User Profiles Service'] or ((Level=1 or Level=2 or Level=3) and ${since})]]`, 100],
     ['System', `*[System[${since} and ((Level=1 or Level=2 or Level=3) or (Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=1) or Provider[@Name='Microsoft-Windows-Kernel-Power'])]]`, 100],
-    ['Security', `*[System[(EventID=4624 or EventID=4625 or EventID=4634 or EventID=4647 or EventID=4648 or EventID=4672) and ${since}]] and *[EventData[Data[@Name='TargetUserName']='clued-companion' or Data[@Name='SubjectUserName']='clued-companion']]`, 100]]);
+    ['Security', `*[System[(EventID=4624 or EventID=4625 or EventID=4634 or EventID=4647 or EventID=4648 or EventID=4672) and ${since}]] and *[EventData[Data[@Name='TargetUserName']='whimwren-companion' or Data[@Name='SubjectUserName']='whimwren-companion']]`, 100]]);
   // an event: time, id, level, provider, thread, activity, 300 characters of its message
   assert.deepEqual(got.e.schedulerAll.items[0], { at: '2026-11-24T12:05:00.0000000+00:00', id: 101, level: 'Information', provider: 'provider of Microsoft-Windows-TaskScheduler/Operational',
     threadId: 1234, activityId: '0b5e2f3a-1111-2222-3333-444455556666', message: 'event 1 of Microsoft-Windows-TaskScheduler/Operational' });
   // a Security event: its named fields only, with the logon id it is paired by
-  assert.deepEqual(got.e.securityLogons.items[0], { at: '2026-11-24T12:05:00.0000000+00:00', id: 101, TargetUserName: 'clued-companion', TargetLogonId: '0x2a6f1', LogonType: '4',
-    SubjectUserName: 'CLUED-DRILL$', SubjectLogonId: '0x3e7' });
-  assert.deepEqual(got.e.hiveKeys, { state: 'read', error: null, names: ['.DEFAULT', 'S-1-5-18', 'S-1-5-21-1-2-3-1002', 'clued-p1-0123456789abcdef0123456789abcdef'], cluedP1: ['clued-p1-0123456789abcdef0123456789abcdef'] });
-  assert.deepEqual(got.e.profileList, { state: 'read', error: null, sid: 'S-1-5-21-1-2-3-1002', present: true, values: { State: 0, RefCount: 1, Flags: 0, ProfileImagePath: 'C:\\Users\\clued-companion' } });
-  assert.deepEqual(got.e.ntuserDat, { state: 'read', error: null, path: 'C:\\Users\\clued-companion\\NTUSER.DAT', opened: false, openError: 'The process cannot access the file because it is being used by another process.' });
+  assert.deepEqual(got.e.securityLogons.items[0], { at: '2026-11-24T12:05:00.0000000+00:00', id: 101, TargetUserName: 'whimwren-companion', TargetLogonId: '0x2a6f1', LogonType: '4',
+    SubjectUserName: 'WHIMWREN-DRILL$', SubjectLogonId: '0x3e7' });
+  assert.deepEqual(got.e.hiveKeys, { state: 'read', error: null, names: ['.DEFAULT', 'S-1-5-18', 'S-1-5-21-1-2-3-1002', 'whimwren-p1-0123456789abcdef0123456789abcdef'], whimwrenP1: ['whimwren-p1-0123456789abcdef0123456789abcdef'] });
+  assert.deepEqual(got.e.profileList, { state: 'read', error: null, sid: 'S-1-5-21-1-2-3-1002', present: true, values: { State: 0, RefCount: 1, Flags: 0, ProfileImagePath: 'C:\\Users\\whimwren-companion' } });
+  assert.deepEqual(got.e.ntuserDat, { state: 'read', error: null, path: 'C:\\Users\\whimwren-companion\\NTUSER.DAT', opened: false, openError: 'The process cannot access the file because it is being used by another process.' });
   assert.deepEqual(got.e.osVersion, { state: 'read', error: null, values: { CurrentBuild: '26100', UBR: 2314, DisplayVersion: '24H2', EditionID: 'Professional' } });
   assert.deepEqual(got.e.logonSessions, { state: 'read', error: null, byType: { 0: 1, 4: 2 }, companion: [{ logonId: '173809', type: 4, start: '2026-11-24T12:06:00.0000000+00:00' }] });
   assert.deepEqual(got.e.power, { state: 'read', error: null, batteries: 0, acLine: 'Online' });
   assert.deepEqual(got.e.services.items.map(s => [s.name, s.status, s.error]), [['Schedule', 'Running', null], ['ProfSvc', 'Running', null], ['UserManager', 'Running', null],
     ['SystemEventsBroker', 'Running', null], ['TimeBrokerSvc', null, 'no such service'], ['seclogon', 'Running', null]]);
   assert.equal(got.e.runningTasks.items.length, 50);
-  assert.deepEqual(got.e.runningTasks.items[0], { path: '\\Clued\\Task1', state: 4, enginePid: 4001 });
+  assert.deepEqual(got.e.runningTasks.items[0], { path: '\\Whimwren\\Task1', state: 4, enginePid: 4001 });
   assert.equal(got.e.companionProcesses.items.length, 20);
   assert.deepEqual(got.e.companionProcesses.items[0], { name: 'cmd', pid: 601, sessionId: 0, start: '2026-11-24T12:06:01.0000000+00:00' });
-  assert.deepEqual(got.asked.filter(a => ['sid', 'share', 'processes'].includes(a[0])), [['sid', 'clued-companion'], ['share', 'C:\\Users\\clued-companion\\NTUSER.DAT'], ['processes', 'clued-companion']]);
+  assert.deepEqual(got.asked.filter(a => ['sid', 'share', 'processes'].includes(a[0])), [['sid', 'whimwren-companion'], ['share', 'C:\\Users\\whimwren-companion\\NTUSER.DAT'], ['processes', 'whimwren-companion']]);
   assert.deepEqual(got.asked.filter(a => a[0] === 'registry').map(a => a[1]), ['SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\S-1-5-21-1-2-3-1002', 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion']);
 });
 
@@ -148,11 +148,11 @@ test('T9: the event queries are accepted by the event log as written (put to the
   assert.deepEqual(got, ['accepted', 'accepted', 'accepted', 'accepted', 'accepted']);
 });
 
-// The Task Scheduler stood in: a service with \Clued (holding the companion's definition, whose Settings the probes take) and the probe
+// The Task Scheduler stood in: a service with \Whimwren (holding the companion's definition, whose Settings the probes take) and the probe
 // folder, made and removed. Each probe task behaves by its plan: ran (running at once, ready two seconds later, result 0), queued (state 2,
 // one instance queued, no engine, result 0: the default a queued instance reads), failed (ready again, result 0x80070002), logon-refused
 // (the registration refused 0x80070569), register-throws. The clock moves only when the probe sleeps.
-const COMPANION_XML = `<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Principals><Principal id="Author"><UserId>S-1-5-21-1-2-3-1002</UserId><LogonType>Password</LogonType></Principal></Principals><Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><Priority>5</Priority><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable></Settings><Actions Context="Author"><Exec><Command>C:\\ProgramData\\CluedIndependentCI\\supervisor.exe</Command></Exec></Actions></Task>`;
+const COMPANION_XML = `<?xml version="1.0" encoding="UTF-16"?><Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Principals><Principal id="Author"><UserId>S-1-5-21-1-2-3-1002</UserId><LogonType>Password</LogonType></Principal></Principals><Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><Priority>5</Priority><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable></Settings><Actions Context="Author"><Exec><Command>C:\\ProgramData\\WhimwrenIndependentCI\\supervisor.exe</Command></Exec></Actions></Task>`;
 const fakeScheduler = ({ plan, companionXml = COMPANION_XML, failDelete = false, step = 1, guard = true }) => `
   $script:probeFake = [pscustomobject]@{ plan = ${'@{' + Object.entries(plan).map(([k, v]) => `${k} = '${v}'`).join('; ') + '}'}; log = (New-Object Collections.ArrayList); xml = @{}; tasks = @{}; tick = 0
     companionXml = ${companionXml === null ? '$null' : q(companionXml)}; probeFolder = $false; failDelete = $${failDelete} }
@@ -175,7 +175,7 @@ const fakeScheduler = ({ plan, companionXml = COMPANION_XML, failDelete = false,
   function New-FakeFolder($path) {
     $f = [pscustomobject]@{ path = $path }
     $f | Add-Member -MemberType ScriptMethod -Name GetTask -Value { param($n) [void]$script:probeFake.log.Add('get-task ' + $this.path + '\\' + $n)
-      if ($this.path -ceq '\\Clued' -and $n -ceq 'CluedCIResidentCompanion' -and $null -ne $script:probeFake.companionXml) { return [pscustomobject]@{ Xml = $script:probeFake.companionXml } }
+      if ($this.path -ceq '\\Whimwren' -and $n -ceq 'WhimwrenCIResidentCompanion' -and $null -ne $script:probeFake.companionXml) { return [pscustomobject]@{ Xml = $script:probeFake.companionXml } }
       throw (New-Object IO.FileNotFoundException 'The system cannot find the file specified.') }
     $f | Add-Member -MemberType ScriptMethod -Name CreateFolder -Value { param($n) [void]$script:probeFake.log.Add('create-folder ' + $n); $script:probeFake.probeFolder = $true; New-FakeFolder ('\\' + $n) }
     $f | Add-Member -MemberType ScriptMethod -Name DeleteFolder -Value { param($n, $flags) [void]$script:probeFake.log.Add('delete-folder ' + $n); if ($script:probeFake.failDelete) { throw 'folder removal refused' }; $script:probeFake.probeFolder = $false }
@@ -191,13 +191,13 @@ const fakeScheduler = ({ plan, companionXml = COMPANION_XML, failDelete = false,
   $script:service = [pscustomobject]@{}
   $script:service | Add-Member -MemberType ScriptMethod -Name Connect -Value { [void]$script:probeFake.log.Add('connect') }
   $script:service | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) [void]$script:probeFake.log.Add('get-folder ' + $p)
-    if ($p -ceq '\\CluedDrillProbe' -and -not $script:probeFake.probeFolder) { throw (New-Object IO.FileNotFoundException 'The system cannot find the file specified.') }
+    if ($p -ceq '\\WhimwrenDrillProbe' -and -not $script:probeFake.probeFolder) { throw (New-Object IO.FileNotFoundException 'The system cannot find the file specified.') }
     New-FakeFolder $p }
   $script:probeAccounts = @{ New = { param($n, $p) [void]$script:accounts.Add('new ' + $n + ' ' + $(if ($p -ceq ${q(SENTINEL)}) { 'sentinel' } else { 'other' })) }; Remove = { param($n) [void]$script:accounts.Add('remove ' + $n) } }
   $script:probeEvents = { param($taskPath, $since) [void]$script:probeFake.log.Add('events ' + $taskPath + ' ' + $since.ToString('o'))
-    switch ($taskPath) { '\\CluedDrillProbe\\P1' { if ($script:probeFake.plan['P1'] -ceq 'ran') { @(100, 129, 102) } else { @() } } default { if ($script:probeFake.plan[$taskPath.Split('\\')[-1]] -ceq 'failed') { @(100, 101) } else { @() } } } }
+    switch ($taskPath) { '\\WhimwrenDrillProbe\\P1' { if ($script:probeFake.plan['P1'] -ceq 'ran') { @(100, 129, 102) } else { @() } } default { if ($script:probeFake.plan[$taskPath.Split('\\')[-1]] -ceq 'failed') { @(100, 101) } else { @() } } } }
   ${guard ? 'function Test-EntryProbeHost { $true }' : '# the real Test-EntryProbeHost'}
-  $script:EntryProbeRunner = { Invoke-EntryProbes -Service $script:service -Accounts $script:probeAccounts -Sleep { $script:probeFake.tick++; $script:clock = $script:clock.AddSeconds(${step}) } -Now { $script:clock } -NewPassword { ${q(SENTINEL)} } -Events $script:probeEvents -EntryUser 'CLUED-DRILL\\drill' }`;
+  $script:EntryProbeRunner = { Invoke-EntryProbes -Service $script:service -Accounts $script:probeAccounts -Sleep { $script:probeFake.tick++; $script:clock = $script:clock.AddSeconds(${step}) } -Now { $script:clock } -NewPassword { ${q(SENTINEL)} } -Events $script:probeEvents -EntryUser 'WHIMWREN-DRILL\\drill' }`;
 
 test('T10: five probes, each its own answer: ran, queued, failed:<event>, ran ignoring the constraints, logon-refused', opts, () => {
   const got = ps(`${fakeScheduler({ plan: { P1: 'ran', P2: 'queued', P3: 'failed', P4: 'ran', P5: 'logon-refused', P6: 'logon-refused' } })}
@@ -218,17 +218,17 @@ test('T10: five probes, each its own answer: ran, queued, failed:<event>, ran ig
   assert.deepEqual(r.probes[1].instances, [{ state: 2, enginePid: 0 }], 'the queued one: its instance as last read');
   assert.equal(r.probes[1].lastTaskResult, '0x00000000');
   const log = got.log.filter(l => !l.startsWith('events ') && !l.startsWith('get-'));
-  assert.deepEqual(log, ['connect', 'create-folder CluedDrillProbe',
-    'register P1 flags=6 user=SYSTEM password=none logon=5', 'register P2 flags=6 user=CLUED-DRILL\\drill password=none logon=2',
-    `register P3 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\clued-companion password=none logon=2`,
-    `register P4 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\clued-companion password=none logon=2`,
-    `register P5 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\clued-drill-probe password=sentinel logon=1`,
-    `register P6 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\clued-drill-probe password=sentinel logon=1`,
+  assert.deepEqual(log, ['connect', 'create-folder WhimwrenDrillProbe',
+    'register P1 flags=6 user=SYSTEM password=none logon=5', 'register P2 flags=6 user=WHIMWREN-DRILL\\drill password=none logon=2',
+    `register P3 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\whimwren-companion password=none logon=2`,
+    `register P4 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\whimwren-companion password=none logon=2`,
+    `register P5 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\whimwren-drill-probe password=sentinel logon=1`,
+    `register P6 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\whimwren-drill-probe password=sentinel logon=1`,
     'run P1', 'run P2', 'run P3', 'runex P4 flags=2',
-    'stop P2', 'delete-task P1', 'delete-task P2', 'delete-task P3', 'delete-task P4', 'delete-folder CluedDrillProbe']);
-  assert.ok(got.log.includes('get-task \\Clued\\CluedCIResidentCompanion'), 'the companion\'s own definition was read for its Settings');
+    'stop P2', 'delete-task P1', 'delete-task P2', 'delete-task P3', 'delete-task P4', 'delete-folder WhimwrenDrillProbe']);
+  assert.ok(got.log.includes('get-task \\Whimwren\\WhimwrenCIResidentCompanion'), 'the companion\'s own definition was read for its Settings');
   assert.equal(got.folder, false, 'the probe folder is gone');
-  assert.deepEqual(got.accounts, ['remove clued-drill-probe', 'new clued-drill-probe sentinel', 'remove clued-drill-probe']);
+  assert.deepEqual(got.accounts, ['remove whimwren-drill-probe', 'new whimwren-drill-probe sentinel', 'remove whimwren-drill-probe']);
   // the queued probe kept the full 30 seconds of watching; the clock only moves when the probe sleeps
   assert.equal(r.watchedSeconds, 30);
   // every task: cmd.exe /c exit 0; P1 the default settings as SYSTEM, the others the companion's Settings
@@ -263,8 +263,8 @@ test('T10: a registration that throws, no companion definition, removals that fa
   assert.equal(slow.r.timedOut, true);
   assert.ok(slow.r.watchedSeconds < 60, `watched ${slow.r.watchedSeconds}`);
   assert.deepEqual(slow.r.probes.map(p => p.outcome), ['queued', 'queued', 'queued', 'queued', 'queued', 'queued']);
-  assert.deepEqual(slow.log.filter(l => /^(stop|delete)/.test(l)), [...PROBES.map(p => 'stop ' + p), ...PROBES.map(p => 'delete-task ' + p), 'delete-folder CluedDrillProbe']);
-  assert.deepEqual(slow.accounts.at(-1), 'remove clued-drill-probe');
+  assert.deepEqual(slow.log.filter(l => /^(stop|delete)/.test(l)), [...PROBES.map(p => 'stop ' + p), ...PROBES.map(p => 'delete-task ' + p), 'delete-folder WhimwrenDrillProbe']);
+  assert.deepEqual(slow.accounts.at(-1), 'remove whimwren-drill-probe');
 
   // a scheduler that cannot even be reached: the probes are failed, by name, never a throw
   const unreachable = ps(`function Test-EntryProbeHost { $true }
@@ -281,7 +281,7 @@ test('T10: off the drill guest the probe does nothing at all, the stand-ins unto
   assert.equal(got.host, false, 'this machine is not the drill guest');
   assert.deepEqual([got.r.state, got.r.error], ['not-run', 'not the drill guest']);
   assert.deepEqual([got.log, got.accounts], [[], []]);
-  assert.match(fs.readFileSync(entryScript, 'utf8'), /function Test-EntryProbeHost \{ \$env:COMPUTERNAME -ceq 'CLUED-DRILL' \}/);
+  assert.match(fs.readFileSync(entryScript, 'utf8'), /function Test-EntryProbeHost \{ \$env:COMPUTERNAME -ceq 'WHIMWREN-DRILL' \}/);
 });
 
 // The entry's own Get-FirstInstallEntryResult, as drill-r9-entry.test.mjs drives it: the guest check, the release check and the first
@@ -290,7 +290,7 @@ function guest(name) {
   const root = path.join(tmp, name), ci = path.join(root, 'ci'), work = path.join(root, 'bootstrap'), kitDir = path.join(root, 'kit'), out = path.join(root, 'out'), users = path.join(root, 'Users');
   for (const d of [ci, work, kitDir, out, users]) fs.mkdirSync(d, { recursive: true });
   write(path.join(ci, 'resident', 'state', 'status.json'), '{"executor":{"state":"HALTED"}}');
-  write(path.join(ci, 'wsl', 'CluedResident-Linux', 'companion-wsl-import-result.json'), '{"contract":"whimwren.independent-ci.companion-wsl-import-result/1","phase":"complete","exitCode":0}');
+  write(path.join(ci, 'wsl', 'WhimwrenResident-Linux', 'companion-wsl-import-result.json'), '{"contract":"whimwren.independent-ci.companion-wsl-import-result/1","phase":"complete","exitCode":0}');
   write(path.join(kitDir, 'guest-failure-files.json'), fs.readFileSync(listFile, 'utf8'));
   return { ci, work, kitDir, out, users };
 }
@@ -316,7 +316,7 @@ test('T9/T10: a stopped first install: the probes, then the second layer, in the
     ${fakeScheduler({ plan: { P1: 'ran', P2: 'ran', P3: 'queued', P4: 'ran', P5: 'ran', P6: 'ran' } })}
     $script:EntryEvidenceReaders['power'] = { param($w) throw 'power reader broke' }
     $script:afterProbes = $null; $script:innerScheduler = $script:EntryEvidenceReaders['schedulerAll']
-    $script:EntryEvidenceReaders['schedulerAll'] = { param($w) $script:afterProbes = ($script:probeFake.log -ccontains 'delete-folder CluedDrillProbe'); $script:evidenceWindow = $w; & $script:innerScheduler $w }`,
+    $script:EntryEvidenceReaders['schedulerAll'] = { param($w) $script:afterProbes = ($script:probeFake.log -ccontains 'delete-folder WhimwrenDrillProbe'); $script:evidenceWindow = $w; & $script:innerScheduler $w }`,
     extra: "[ordered]@{ afterProbes = $script:afterProbes; window = $(if ($script:evidenceWindow) { $script:evidenceWindow.ToString('o') } else { $null }) }" }));
   got.base = got; got.afterProbes = got.extra.afterProbes; got.window = got.extra.window;
   assert.deepEqual([got.base.result.status, got.base.result.stopCode], ['FIRST_INSTALL_STOPPED', 'LAUNCHER_STOPPED:COMPANION_HEADLESS_FELL_BACK'], 'the entry\'s result is its own');
@@ -356,7 +356,7 @@ test('T10 (K3): P6, the probe account\'s password task by RunEx(2), beside P5 by
     ${fakeScheduler({ plan: { P1: 'ran', P2: 'ran', P3: 'queued', P4: 'ran', P5: 'queued', P6: 'ran' } })}`, extra: '@($script:probeFake.log)' }));
   assert.deepEqual([got.result.status, got.result.stopCode], ['FIRST_INSTALL_STOPPED', 'LAUNCHER_STOPPED:COMPANION_HEADLESS_FELL_BACK']);
   const log = got.extra;
-  assert.ok(log.includes(`register P6 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\clued-drill-probe password=sentinel logon=1`), 'P6: the probe account, its password');
+  assert.ok(log.includes(`register P6 flags=6 user=${process.env.COMPUTERNAME ?? ''}\\whimwren-drill-probe password=sentinel logon=1`), 'P6: the probe account, its password');
   assert.ok(log.includes('run P5') && log.includes('runex P6 flags=2'), 'P5 by Run, P6 by RunEx ignoring the constraints');
   assert.ok(log.includes('delete-task P6'), 'P6 removed like the others');
   const text = fs.readFileSync(path.join(g.out, 'resident-failure-snapshot.json'), 'utf8');

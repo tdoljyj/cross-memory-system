@@ -18,9 +18,9 @@ import re
 import stat
 import sys
 
-OPT = '/opt/clued-independent-ci'
-STATE = '/var/lib/clued-independent-ci/resident'
-WINDOWS = '/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade'
+OPT = '/opt/whimwren-independent-ci'
+STATE = '/var/lib/whimwren-independent-ci/resident'
+WINDOWS = '/mnt/c/ProgramData/WhimwrenIndependentCI/resident/upgrade'
 # B7-delta1 (task 489152fa): this tool still reads one Windows root only (WINDOWS, the default of --windows). Dual acceptance of the new
 # root (the installed resident under either CI root) is left to delta2; no second root is looked at here yet.
 GROUPS = {'upgrade-v2': (OPT + '/upgrade-v2', 'upgrade-v2'),
@@ -141,9 +141,9 @@ def capture_locked(plan_text, facts, groups, windows):
     fields = parse_plan(plan_text)
     # The ordinal is named 'upgradeOrdinal' by the facts /2 and current /2, 'generation' by the facts /1 and current /1 of a node installed
     # before the rename (LEGACY transition entry, read for good): the contract says which, never both.
-    legacy = facts.get('contract') == 'clued.independent-ci.linux-version-facts/1'
+    legacy = facts.get('contract') == 'whimwren.independent-ci.linux-version-facts/1'
     key = 'generation' if legacy else 'upgradeOrdinal'
-    need(facts.get('contract') in ('clued.independent-ci.linux-version-facts/1', 'whimwren.independent-ci.linux-version-facts/2') and
+    need(facts.get('contract') in ('whimwren.independent-ci.linux-version-facts/1', 'whimwren.independent-ci.linux-version-facts/2') and
          type(facts.get(key)) is int and facts[key] > 0 and
          'staged' in facts and facts['staged'] is None and facts.get('pinsOk') is True, 'HISTORY_FACTS_NOT_SETTLED')
     ordinal = facts[key]
@@ -202,7 +202,7 @@ def main(argv):
     elif argv[0] in ('verify-live', 'verify-kept'):
         kept = argv[2] if len(argv) == 3 else None
         need((argv[0] == 'verify-live' and kept is None) or
-             (argv[0] == 'verify-kept' and kept is not None and re.fullmatch(r'/var/lib/clued-independent-ci/resident-uninstalled-[0-9TZ]+', kept)), 'HISTORY_KEPT_PATH')
+             (argv[0] == 'verify-kept' and kept is not None and re.fullmatch(r'/var/lib/whimwren-independent-ci/resident-uninstalled-[0-9TZ]+', kept)), 'HISTORY_KEPT_PATH')
         verify(read_json(argv[1], MAX_SNAPSHOT_BYTES), kept)
     else:
         raise ValueError('HISTORY_USAGE')

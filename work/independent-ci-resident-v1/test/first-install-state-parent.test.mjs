@@ -1,6 +1,6 @@
-// r13 HALT (Fable ruling 0e418483, option 戊): the first install made C:\ProgramData\CluedIndependentCI\state only as a side effect of
+// r13 HALT (Fable ruling 0e418483, option 戊): the first install made C:\ProgramData\WhimwrenIndependentCI\state only as a side effect of
 // migrate-acl.ps1's CreateDirectory("state\v2", ds), and Windows PowerShell 5.1 gives the intermediate folder the same DACL, so state itself
-// carried (A;OICI;0x1301bf;;;clued-control): the generic helper's Validate (FormalPublicBoundaryV2.cs:270, the Parents chain of StateV2)
+// carried (A;OICI;0x1301bf;;;whimwren-control): the generic helper's Validate (FormalPublicBoundaryV2.cs:270, the Parents chain of StateV2)
 // refused it with UNTRUSTED_PUBLIC_MUTATION_RIGHT_REFUSED before ready, and the first role probe HALTed. The fix: install-resident.ps1's
 // rule state-parent-acl owns state's DACL (step before source-v2-acl; verify-resident.ps1 runs the same rule as SYSTEM in an upgrade).
 // End to end on an offline fixture under TEMP, real files only (the shared fixture, first-install-fixture.mjs): the host
@@ -14,7 +14,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { COMPANION, CONTROLLER, INSTALL, MIGRATE, OPERATOR, POWERSHELL, PRELUDE as BASE, RESIDENT, SIX_CHAINS, STRANGER, ciRoot, formalBoundary, load, ps, psLiteral, skip, tempDir } from './first-install-fixture.mjs';
 
-const STATE = 'C:\\ProgramData\\CluedIndependentCI\\state';
+const STATE = 'C:\\ProgramData\\WhimwrenIndependentCI\\state';
 // the shared prelude (first-install-fixture.mjs: $webExt, $me, Set-Dacl, Dacl, Restore-Mine) and:
 // state's DACL as the fixture reads it: the fixture account's own entries taken out by SID (Windows writes the built-in Administrator as
 // LA, not as its SID), the rest compared by the installer's own Get-DaclShape (the order of the entries is not what the DACL grants, and

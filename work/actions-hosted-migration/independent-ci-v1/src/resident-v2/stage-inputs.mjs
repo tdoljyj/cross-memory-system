@@ -1,4 +1,4 @@
-// Stage inputs of the four Source v2 node entries (run by the generic helper as clued-control):
+// Stage inputs of the four Source v2 node entries (run by the generic helper as whimwren-control):
 //   node <entry> --run --stage <nonce> --config-sha256 <sha>
 // The generic helper (FormalPublicBoundaryV2.cs) already verified the same files by handle; the entry
 // re-verifies them in its own process before using any byte (defence in depth, same as v1 where both
@@ -102,7 +102,7 @@ export async function writeOutcome({ receiptsRoot = STATE_V2.receipts, nonce, pl
   const outcome = { contract: OUTCOME_CONTRACT, nonce, stage: plan?.stage ?? null, entryRole: plan?.entryRole ?? null, jobIds: Array.isArray(jobIds) ? jobIds : [],
     status, reason: typeof r.reason === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(r.reason) ? r.reason : null, sideEffects,
     // Anything but a clean BLOCKED with zero side effects may have published. Stage 10 facts with zero side effects
-    // (shadow mode writes nothing to GitHub or KooYomi) are the other clean ending; in on and revoke-only mode (DESIGN §41.3,
+    // (shadow mode writes nothing to GitHub or Whimwren) are the other clean ending; in on and revoke-only mode (DESIGN §41.3,
     // §41.4) facts /2 with side effects are a normal ending that may have published (stage-fact.mjs accepts exactly
     // mayHavePublished === sideEffects > 0 there, and shadow only with zero).
     mayHavePublished: !((status === 'BLOCKED' || (plan?.entryRole === 'train-maintenance' && status === 'TRAIN_FACTS')) && sideEffects === 0), diagnostic: sanitizeAdmissionDiagnosticV2(r.admissionDiagnostic),

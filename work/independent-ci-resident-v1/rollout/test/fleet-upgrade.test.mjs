@@ -229,9 +229,9 @@ test('fleet upgrade: safe to run again, and the nodes it cannot take in place go
 
   // an operation the upgrader still owns: not requested twice (and nothing is read or written beyond the status)
   await fs.writeFile(at('upgrade', 'status.json'), JSON.stringify({ contract: 'whimwren.independent-ci.resident-upgrade-status/2', writtenAt: new Date().toISOString(),
-    op: { opId: randomUUID(), state: 'WAITING_GRANT', phase: 'grant', code: null, grant: { confirmUrl: 'https://kooyumi.pixelgrav.com/confirm/x' } } }));
+    op: { opId: randomUUID(), state: 'WAITING_GRANT', phase: 'grant', code: null, grant: { confirmUrl: 'https://whimwren.com/confirm/x' } } }));
   const busy = await upgrade(w, n, { request: q.request });
-  assert.deepEqual([busy.status, busy.op.state, busy.op.confirmUrl, q.calls.length], ['FLEET_NODE_UPGRADE_IN_PROGRESS', 'WAITING_GRANT', 'https://kooyumi.pixelgrav.com/confirm/x', 0]);
+  assert.deepEqual([busy.status, busy.op.state, busy.op.confirmUrl, q.calls.length], ['FLEET_NODE_UPGRADE_IN_PROGRESS', 'WAITING_GRANT', 'https://whimwren.com/confirm/x', 0]);
   await fs.rm(at('upgrade', 'status.json'));
 
   // through the command line (as on a node): the reinstall hint is part of the answer
@@ -443,7 +443,7 @@ test('fleet upgrade: writes nothing but its work directory and the Owner\'s .wsl
   assert.deepEqual([r.wslCapacity?.status, r.wslCapacity?.from, r.wslCapacity?.to], ['written', '28GB', '17GB'], JSON.stringify(r.wslCapacity));
   const after = new Map([...await snapshot(n.dir), ...await snapshot(home)]);
   const touched = [...new Set([...before.keys(), ...after.keys()])].filter(f => before.get(f) !== after.get(f));
-  const allowed = f => f.startsWith(workDir + path.sep) || f === wslconfig || (path.dirname(f) === home && path.basename(f).startsWith('.wslconfig.clued-backup-'));
+  const allowed = f => f.startsWith(workDir + path.sep) || f === wslconfig || (path.dirname(f) === home && path.basename(f).startsWith('.wslconfig.whimwren-backup-'));
   assert.deepEqual(touched.filter(f => !allowed(f)), [], 'written outside the work directory and the .wslconfig');
   assert.ok(touched.includes(wslconfig) && touched.includes(r.wslCapacity.backup));
   assert.equal(await fs.readFile(wslconfig, 'utf8'), '[wsl2]\r\nmemory=17GB\r\nprocessors=16\r\n\r\n[experimental]\r\nsparseVhd=true\r\n');
@@ -512,7 +512,7 @@ test('第 24 代包缺少监督器证明时沿用其冻结通道', async t => {
 
 test('已钉监督器 EXE 摘要不符时拒绝升级，零投递', async t => {
   const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet);
-  await fs.writeFile(path.join(n.root, 'bin', 'CluedCompanionSupervisor.exe'), 'fixture changed');
+  await fs.writeFile(path.join(n.root, 'bin', 'WhimwrenCompanionSupervisor.exe'), 'fixture changed');
   const q = requester();
   const r = await upgrade(w, n, { request: q.request });
   assert.deepEqual([r.status, r.code, q.calls.length],

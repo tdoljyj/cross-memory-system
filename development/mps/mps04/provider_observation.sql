@@ -79,7 +79,7 @@ declare
   v_current_content jsonb;
   v_repository text := p_observation->>'repository';
   v_ref text := p_observation->>'ref';
-  v_a text := p_observation->>'clued_adopted_exact_commit';
+  v_a text := p_observation->>'whimwren_adopted_exact_commit';
   v_b text := p_observation->>'provider_exact_commit';
   v_ancestry text := p_observation->>'ancestry';
   v_source_digest text := p_observation->>'observation_digest';
@@ -107,7 +107,7 @@ begin
      or v_source_digest is null or v_source_digest !~ '^[0-9a-f]{64}$'
      or jsonb_typeof(p_observation->'changed_file_sample') <> 'array'
      or jsonb_array_length(p_observation->'changed_file_sample') > 10
-     or coalesce((p_observation->>'clued_current_changed')::boolean,true)
+     or coalesce((p_observation->>'whimwren_current_changed')::boolean,true)
      or p_observation->>'persistence' <> 'NOT_REGISTERED_CANDIDATE_ONLY'
      or coalesce((p_observation->>'drift')::boolean,false) <> (v_a <> v_b)
      or ((v_a = v_b) <> (v_ancestry = 'identical')) then
@@ -120,7 +120,7 @@ begin
 
   v_source_identity := jsonb_build_object(
     'repository',v_repository,'ref',v_ref,
-    'clued_adopted_exact_commit',v_a,'provider_exact_commit',v_b,
+    'whimwren_adopted_exact_commit',v_a,'provider_exact_commit',v_b,
     'ancestry',v_ancestry);
   if clued_private.mps_json_v1_sha256(v_source_identity) is distinct from v_source_digest then
     raise exception 'MPS04_PROVIDER_OBSERVATION_DIGEST_MISMATCH' using errcode='22023';
@@ -154,7 +154,7 @@ begin
     'observed_adoption_id',v_current_adoption_id);
   v_registration_digest := clued_private.mps_json_v1_sha256(v_registration_identity);
   perform pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended('clued-mps04-observation:'||p_object_id||':'||v_registration_digest,0));
+    pg_catalog.hashtextextended('whimwren-mps04-observation:'||p_object_id||':'||v_registration_digest,0));
   select * into v_existing from clued_private.mps_provider_observations o
    where o.object_id=p_object_id and o.registration_digest=v_registration_digest;
   if found then
@@ -281,13 +281,13 @@ begin
   if v_observation.status='IGNORED' then
     return jsonb_build_object('ok',true,'status','IGNORED','observation_id',p_observation_id,
       'object_id',v_observation.object_id,'request_id',v_observation.decision_request_id,
-      'clued_current_changed',false);
+      'whimwren_current_changed',false);
   end if;
   update clued_private.mps_provider_observations set status='IGNORED',
     decided_by_principal=p_native_principal_id,decision_request_id=p_request_id,decided_at=now()
    where observation_id=p_observation_id and object_id=p_object_id;
   return jsonb_build_object('ok',true,'status','IGNORED','observation_id',p_observation_id,
-    'object_id',v_observation.object_id,'request_id',p_request_id,'clued_current_changed',false);
+    'object_id',v_observation.object_id,'request_id',p_request_id,'whimwren_current_changed',false);
 end;
 $mps04$;
 

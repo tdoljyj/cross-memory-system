@@ -22,7 +22,7 @@ import {loadFixedRolePolicy,takeFinishedRolePolicy} from '../formal-fixed-role-p
 import {validateCacheHitEvidence,verifyOriginalEnvelope,cacheHitMarker} from '../scan-result-cache-v1/cache.mjs';
 import {takeAcceptedBridgeContext} from './boundary.mjs';
 import {validateIssue,digest} from './protocol.mjs';
-export const RESULT_WRAPPER_CONTRACT_V2='clued.independent-ci.protected-job-result/2';
+export const RESULT_WRAPPER_CONTRACT_V2='whimwren.independent-ci.protected-job-result/2';
 const fail=code=>{throw Object.assign(new Error(code),{code});},check=(v,c)=>{if(!v)fail(c);};
 // Pure time boundary; this never creates an actual context or signing right.
 export function validateSigningTimes(issue,qualification,now=Date.now()){
@@ -32,7 +32,7 @@ export function validateSigningTimes(issue,qualification,now=Date.now()){
 }
 export function observationFacts(issue,o,now=Date.now()){
   const gl=issue.job.role==='gitleaks',placement=issue.job.role==='contract-placement',sha=v=>/^[a-f0-9]{64}$/.test(v??'');
-  check(o?.contract===(placement?'clued.independent-ci.formal-check-observation/2':gl?'clued.independent-ci.formal-scanner-observation/2':TRIVY_OBSERVATION_CONTRACT)&&o.domain==='production-observation'&&o.fixture===false&&o.formalEligible===false&&o.qualificationIssued===false&&o.checksWritten===false&&
+  check(o?.contract===(placement?'whimwren.independent-ci.formal-check-observation/2':gl?'whimwren.independent-ci.formal-scanner-observation/2':TRIVY_OBSERVATION_CONTRACT)&&o.domain==='production-observation'&&o.fixture===false&&o.formalEligible===false&&o.qualificationIssued===false&&o.checksWritten===false&&
     canonical(o.subject)===canonical(subjectOfV2(issue.job))&&o.sourceManifestSha256===issue.job.sourceManifestSha256&&
     o.profile===(gl?'required-gitleaks-history/1':placement?'required-contract-placement/1':'required-trivy-three-scanners/1')&&/^[a-f0-9]{40}$/.test(o.sourceSha??''),'ACTUAL_FORMAL_PROFILE_REQUIRED');
   const hit=Object.hasOwn(o,'cacheHit');if(hit)validateCacheHitEvidence(o.cacheHit,issue.job.role,o);

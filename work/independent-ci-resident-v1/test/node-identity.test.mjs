@@ -81,8 +81,8 @@ test('validateNodeIdentity refuses a changed, extended or reshaped identity', ()
 
 // The real Source record assembler (test-only import; the resident never imports Source): two nodes, two records.
 test('identities derived from really assembled install records (NODE-B profile, company profile) match their inputs', () => {
-  const company = nodeProfile({ nodeName: 'company', hostname: 'COMPANY-PC', mutationMutex: 'Global\\CluedControlControllerMutationV1-COMPANY-PC-1015',
-    runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-node-a', wslDistribution: 'Ubuntu-24.04' });
+  const company = nodeProfile({ nodeName: 'company', hostname: 'COMPANY-PC', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-COMPANY-PC-1015',
+    runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-node-a', wslDistribution: 'Ubuntu-24.04' });
   const out = [];
   for (const profile of [turingProfile, company]) {
     const fx = fixtureRecord({ node: profile });

@@ -1,6 +1,6 @@
 // The drill host keeps the test project in step with production (FABLE-drill-test-project-sync-20261124.md, the ruling "PR-A
 // implementation report", sections 1 and 5): before any boot it takes the production applied list the latest successful release run on
-// main exported (clued-production-applied-<run>), and runs the sync script (apps/clued-cloud/scripts/drill-test-sync.mjs) with the test
+// main exported (whimwren-production-applied-<run>), and runs the sync script (apps/whimwren-cloud/scripts/drill-test-sync.mjs) with the test
 // database's password, which the Owner handed over once in the Windows credential dialog (-ServerDatabaseCredential). A list that is
 // not there, a password that is not there or not taken, a test project that is not a prefix of production, a checkout without the
 // sync's tools: each stops the drill before any boot with its own code. -SyncServer [-Rebuild] is the same sync on its own.
@@ -69,10 +69,10 @@ test('the production list is the latest successful release run\'s on main, downl
     assert.equal(list[list.indexOf(flag) + 1], value, flag);
   }
   assert.ok(g.calls.some(a => a[0] === 'run' && a[1] === 'download' && a.includes('whimwren-production-applied-9001')), JSON.stringify(g.calls));
-  // a run from before the rename exported its list as clued-production-applied-<run>: read under that name
+  // round C: a run that exported its list only under the pre-rename name clued-production-applied-<run> is no longer read
   const before = gh({ runs: [{ databaseId: 8001, headSha: 'c'.repeat(40) }], artifacts: { 8001: [{ name: 'clued-production-applied-8001', expired: false }] } });
-  assert.equal((await listIn(path.join(tmp, 'list-before-rename'), before)).run, 8001);
-  assert.ok(before.calls.some(a => a[0] === 'run' && a[1] === 'download' && a.includes('clued-production-applied-8001')), JSON.stringify(before.calls));
+  await assert.rejects(listIn(path.join(tmp, 'list-before-rename'), before), { message: 'DRILL_SERVER_PRODUCTION_LIST_MISSING:no-artifact' });
+  assert.ok(!before.calls.some(a => a[0] === 'run' && a[1] === 'download'), JSON.stringify(before.calls));
   // the same run again: the host's copy, nothing downloaded
   const again = gh();
   assert.deepEqual(await listIn(cacheDir, again), { ...first, cached: true });
@@ -94,7 +94,7 @@ test('DRILL_SERVER_PRODUCTION_LIST_MISSING: no successful release run, no list e
   assert.equal(await missing(gh({ runs: [] })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING');
   assert.equal(await missing(gh({ artifacts: { 9001: [] } })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING');
   assert.equal(await missing(gh({ artifacts: { 9001: [{ name: 'whimwren-production-applied-9001', expired: true }] } })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING');
-  assert.equal(await missing(gh({ artifacts: { 9001: [{ name: 'clued-production-applied-9001', expired: true }] } })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING');
+  assert.equal(await missing(gh({ artifacts: { 9001: [{ name: 'whimwren-production-applied-9001', expired: true }] } })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING');
   for (const text of ['not json', appliedText(9001, { contract: 'other' }), appliedText(9001, { run_id: '1' }), appliedText(9001, { applied: [] })]) {
     assert.equal(await missing(gh({ files: { 9001: text } })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING', text);
   }
@@ -199,7 +199,7 @@ test('-ServerDatabaseCredential stores the test database password the dialog gav
   assert.equal(r.status, 'reached');
   const source = fs.readFileSync(new URL('../drill/drill-vm.ps1', import.meta.url), 'utf8');
   const reader = source.slice(source.indexOf('function Read-DrillServerDatabaseFromDialog'), source.indexOf('function Save-DrillServerDatabaseCredential'));
-  assert.match(reader, /CluedDrillCredUi/); assert.doesNotMatch(reader, /Get-Credential|Read-Host/);
+  assert.match(reader, /WhimwrenDrillCredUi/); assert.doesNotMatch(reader, /Get-Credential|Read-Host/);
 });
 
 test('DRILL_SERVER_DATABASE_CREDENTIAL_MISSING: no password handed over, and nothing is asked of GitHub or the database', { skip: !windows }, () => {
@@ -269,7 +269,7 @@ test('DRILL_SERVER_SYNC_TOOL_MISSING: a checkout without the sync script; the re
   // the real script (offline: a list that is not there stops it before the password is read or any connection is made): without the
   // app's node_modules it says SYNC_TOOL_MISSING, with them PRODUCTION_LIST_MISSING; the host reads either as the script's code
   const repository = fileURLToPath(new URL('../../..', import.meta.url));
-  const real = path.join(repository, ...cloudPathOnDisk(repository, 'apps/clued-cloud/scripts/drill-test-sync.mjs').split('/'));
+  const real = path.join(repository, ...cloudPathOnDisk(repository, 'apps/whimwren-cloud/scripts/drill-test-sync.mjs').split('/'));
   const gone = syncWorld('real-script', { list: `@{ exit = 0; stdout = ${q(JSON.stringify({ run: 9001, file: path.join(tmp, 'no-such-list.json'), cached: false }))}; stderr = '' }` });
   const answer = ps(`${gone.setup}; try { Sync-DrillServer ${q(gone.from)} '1.2.3' | Out-Null; $null } catch { (Get-DrillCode $_).code }`);
   assert.ok(['DRILL_SERVER_SYNC_TOOL_MISSING', 'DRILL_SERVER_PRODUCTION_LIST_MISSING'].includes(answer), String(answer));

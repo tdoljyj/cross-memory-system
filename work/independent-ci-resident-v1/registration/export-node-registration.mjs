@@ -26,22 +26,11 @@ import { fileURLToPath } from 'node:url';
 import { RegistrationError, buildRegistration, check, databaseRefuses, jwkFromPublicPem, keyFingerprint, sourceFromManifest, validateFacts }
   from './registration-core.mjs';
 
-export const LINUX_KEY_DIR = '/etc/clued-ci-node/keys';
-// B7-delta1 (task 489152fa): the installed resident's record is read from the new root when one is installed there, else from the old
-// root (the same order as rollout/fleet/install.mjs resolveInstalledRoot). A third root is not this tool's resident: no path is guessed.
-export const WINDOWS_SOURCE_MANIFEST_OLD = 'C:\\ProgramData\\CluedIndependentCI\\resident\\record\\source-manifest.json';
-export const WINDOWS_SOURCE_MANIFEST_NEW = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\record\\source-manifest.json';
-export const WINDOWS_SOURCE_MANIFESTS = Object.freeze([WINDOWS_SOURCE_MANIFEST_NEW, WINDOWS_SOURCE_MANIFEST_OLD]);
-// The old root's path, kept as the default of --source-manifest's documented value; the read itself is resolved (below).
-export const WINDOWS_SOURCE_MANIFEST = WINDOWS_SOURCE_MANIFEST_OLD;
-// pickInstalledManifest: the first candidate the caller says exists (order: new root, old root), else null. Pure for the tests.
-export function pickInstalledManifest(candidates, exists) {
-  check(Array.isArray(candidates) && candidates.length > 0, 'SOURCE_UNAVAILABLE', 'no candidate manifest');
-  for (const file of candidates) if (exists(file)) return file;
-  return null;
-}
+export const LINUX_KEY_DIR = '/etc/whimwren-ci-node/keys';
+// The installed resident's record (Whimwren rename, round C: one root). No other path is guessed.
+export const WINDOWS_SOURCE_MANIFEST = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\record\\source-manifest.json';
 export function resolveWindowsSourceManifest(exists = f => fs.existsSync(f)) {
-  return pickInstalledManifest(WINDOWS_SOURCE_MANIFESTS, exists);
+  return exists(WINDOWS_SOURCE_MANIFEST) ? WINDOWS_SOURCE_MANIFEST : null;
 }
 export const KEY_FILES = Object.freeze({ identity: ['identity.key.pem', 'identity.pub.pem'], encryption: ['encryption.key.pem', 'encryption.pub.pem'] });
 
@@ -198,8 +187,7 @@ export function resolveSource(options, platform) {
     check(/^[0-9a-f]{40}$/.test(options['source-commit']), 'SOURCE_UNAVAILABLE', '--source-commit must be 40 lowercase hex');
     return { commit: options['source-commit'], manifestSha256: null };
   }
-  // B7-delta1: on Windows the installed resident's record is looked for under the new root first, then the old root (two roots, one
-  // answer). A missing record on both is still SOURCE_UNAVAILABLE: nothing is guessed and no third path is tried.
+  // on Windows the installed resident's record; a missing record is SOURCE_UNAVAILABLE: nothing is guessed.
   const manifest = options['source-manifest'] ?? (platform === 'win32' ? resolveWindowsSourceManifest() : null);
   check(manifest, 'SOURCE_UNAVAILABLE', 'pass --source-manifest <record/source-manifest.json> or --source-commit <40-hex>; nothing is guessed');
   return sourceFromManifest(readOnlyFile(manifest, 'SOURCE_UNAVAILABLE'));
@@ -253,7 +241,7 @@ export function main(argv, io = { stdout: process.stdout, stderr: process.stderr
       return 0;
     }
     const result = exportRegistration(options);
-    const out = options.out ?? 'clued-node-registration.json';
+    const out = options.out ?? 'whimwren-node-registration.json';
     const reportOut = options['report-out'] ?? out.replace(/\.json$/i, '') + '.qualification.json';
     writeOutputs(result, out, reportOut);
     io.stdout.write(`registration: ${path.resolve(out)}\nqualification report: ${path.resolve(reportOut)}\n`

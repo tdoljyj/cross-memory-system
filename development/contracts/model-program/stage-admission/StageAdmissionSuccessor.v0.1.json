@@ -1,7 +1,7 @@
 {
-  "schema_version": "clued.model-program-stage-admission-successor/1",
+  "schema_version": "whimwren.model-program-stage-admission-successor/1",
   "contract_id": "MODEL-STAGE-ADMISSION-SUCCESSOR-v0.1-20261007",
-  "program_id": "CLUED-FIRST-PARTY-MODEL",
+  "program_id": "WHIMWREN-FIRST-PARTY-MODEL",
   "status": "OWNER_ADOPTED_DIRECTION_IMPLEMENTATION_CANDIDATE",
   "qualification": "NOT_ISSUED",
   "authority_effect": "NONE_FROM_THIS_ARTIFACT",

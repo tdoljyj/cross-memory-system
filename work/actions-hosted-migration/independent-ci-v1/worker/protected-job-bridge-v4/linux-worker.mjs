@@ -1,6 +1,6 @@
 // Fixed Linux side (Source v2 port of protected-job-bridge-v3/linux-worker.mjs; DESIGN S6, S7, S10).
 // No GitHub/Native credential, API client or Check writer. Started only by systemd
-// (clued-ci-worker@<jobId>.service, ExecStart = the pinned toolchain node, S10).
+// (whimwren-ci-worker@<jobId>.service, ExecStart = the pinned toolchain node, S10).
 // Changes against v3: no currentClaim (the claim generation travels inside the issue's admission facts and
 // every callback must keep it, protocol.mjs), v4/v2 adapters, role policy v3, and the clean-blocked path:
 // an adapter that ended BLOCKED before any scanner touched the PR (before preparing it, or trivy's clean cache

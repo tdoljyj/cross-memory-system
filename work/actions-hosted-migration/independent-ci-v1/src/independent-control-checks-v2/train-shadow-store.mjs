@@ -1,5 +1,5 @@
 // Shadow records (resident quota redesign phase 2, step 3c-1; design v0.5 §6 step 4; DESIGN §21.2 item 5): one
-// create-only file per stage-10 run under state\v2\train-shadow (clued-control only, acl-model.json). The step-4
+// create-only file per stage-10 run under state\v2\train-shadow (whimwren-control only, acl-model.json). The step-4
 // statistics (front green to merge, the second place's wait, front first-run failures, heads per PR, how long GitHub
 // takes to recompute a test merge after main moved) are computed offline from these records, never by the executor.
 // Step 3c-2b: the record of every mode (facts /2: shadow, on, revoke-only), including the shadow sweeps' would-revoke,

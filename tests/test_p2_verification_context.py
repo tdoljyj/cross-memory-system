@@ -104,7 +104,7 @@ class VerificationContextFixture(unittest.TestCase):
 
     def _write_trust(self, owner="owner_fixture", scope="tenant_fixture"):
         self.trust_path.write_text(json.dumps({
-            "contract": "clued.endpoint-trust.v1",
+            "contract": "whimwren.endpoint-trust.v1",
             "snapshot_trust": {
                 "expected_owner_ref": owner,
                 "expected_bundle_scope": scope,
@@ -483,7 +483,7 @@ class EvidenceAuthorityNegativeTests(VerificationContextFixture):
         ):
             with self.subTest(trust=trust):
                 self.trust_path.write_text(json.dumps({
-                    "contract": "clued.endpoint-trust.v1",
+                    "contract": "whimwren.endpoint-trust.v1",
                     "snapshot_trust": trust,
                 }), encoding="utf-8")
                 with self.assertRaisesRegex(VerificationContextError, "Owner Ref or Bundle Scope missing"):

@@ -1,18 +1,32 @@
-// The scan-start registry: registry.json, frozen bytes. Native scan-start binds every permission to the
-// sha256 of these exact bytes (entry-runtime.mjs; the policy's registry_sha256), so they never change.
-// It was built for the hosted relay, which is removed (DESIGN §76, §77); its builder and specs went with it.
-// What stays is the validation of the frozen document, for the offline scan-start cutover plan
-// (work/independent-ci-resident-v1/qualification/scan-start-cutover-plan.mjs). Pure validation, no I/O.
+// The scan-start registry. registry-v3.json is the current document (B7 rename: Whimwren names, the same
+// pins), derived from the frozen registry.json by derive-registry-v3.mjs. Native scan-start binds every
+// permission to the sha256 of registry-v3.json's exact bytes (entry-runtime.mjs; the policy's registry_sha256).
+// registry.json (/2, the old Clued names) stays byte for byte as history: the offline cutover plan still reads
+// it from frozen commits. It was built for the hosted relay, which is removed (DESIGN §76, §77); its builder and
+// specs went with it. What stays is the validation of both documents, for entry-runtime and the offline
+// scan-start cutover plan (work/independent-ci-resident-v1/qualification/scan-start-cutover-plan.mjs). Pure validation, no I/O.
 import { digest } from '../proof.mjs';
 
 const REGISTRY_CONTRACT = 'whimwren.independent-ci.hosted-relay-registry/1';
+// History only: the frozen registry.json.
 export const REGISTRY_CONTRACT_V2 = 'clued.independent-ci.hosted-relay-registry/2';
-const SCAN_START_WORKFLOW_GATE = Object.freeze({ contract: 'clued.ci-scan-start-workflow-gate/1',
+export const REGISTRY_CONTRACT_V3 = 'whimwren.independent-ci.hosted-relay-registry/3';
+// The gate the v3 document names. Contract and endpoint carry the new names; the step, the script path
+// (scripts/ci, renamed with B4) and its pin, and the OIDC audience the script requests stay as pinned.
+export const SCAN_START_WORKFLOW_GATE = Object.freeze({ contract: 'whimwren.ci-scan-start-workflow-gate/1',
   stepName: 'Acquire one-time scan permission', scriptPath: 'scripts/ci/clued-scan-start.mjs',
   scriptSha256: '02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1',
-  endpoint: 'https://kooyumi.pixelgrav.com/v1/ci/scan-start', audience: 'clued-ci-scan-start-v1' });
+  endpoint: 'https://whimwren.com/v1/ci/scan-start', audience: 'clued-ci-scan-start-v1' });
+// The same gate under its old names, exactly as the frozen registry.json (/2) pins it.
+export const SCAN_START_WORKFLOW_GATE_LEGACY = Object.freeze({ ...SCAN_START_WORKFLOW_GATE,
+  contract: 'clued.ci-scan-start-workflow-gate/1', endpoint: 'https://kooyumi.pixelgrav.com/v1/ci/scan-start' });
 const RELAY_ISSUER = 'https://token.actions.githubusercontent.com';
-const RELAY_AUDIENCE = 'clued-hosted-relay-v1';
+// The relay audience and annotation title: the old name in /1 and /2, the new name in /3.
+const RELAY_AUDIENCE_LEGACY = 'clued-hosted-relay-v1';
+export const RELAY_AUDIENCE_V3 = 'whimwren-hosted-relay-v1';
+// generatedBy: /1 and /2 name the removed hosted-relay builder; /3 names its derivation script.
+const REGISTRY_GENERATED_BY_LEGACY = 'work/actions-hosted-migration/independent-ci-v1/src/hosted-relay-v1/build-registry.mjs';
+export const REGISTRY_V3_GENERATED_BY = 'work/actions-hosted-migration/independent-ci-v1/src/scan-start-v1/derive-registry-v3.mjs';
 const HOSTED_APP_ID = 15368; // GitHub Actions
 const PUBLISHER_APP_ID = 5368905;
 export const REPOSITORY = 'tdoljyj/cross-memory-system';
@@ -57,14 +71,14 @@ export const safeRepoPath = value => typeof value === 'string' && value.length >
   && !value.split('/').some(part => part === '' || part === '.' || part === '..');
 const sortedUnique = list => Array.isArray(list) && list.every((value, index) => index === 0 || list[index - 1] < value);
 
-function common(value, code) {
+function common(value, code, audience) {
   insist(value.repository === REPOSITORY && value.repositoryId === REPOSITORY_ID, code, 'repository');
   insist(value.repositoryOwner === REPOSITORY.split('/')[0], code, 'repositoryOwner');
   insist(value.repositoryOwnerId === null || positive(value.repositoryOwnerId), code, 'repositoryOwnerId');
   insist(value.baseRef === 'main' && value.eventName === 'pull_request' && value.runnerEnvironment === 'github-hosted', code, 'event');
   insist(value.expectedSubject === null || value.expectedSubject === `repo:${REPOSITORY}:pull_request`, code, 'expectedSubject');
   insist(value.hostedAppId === HOSTED_APP_ID && value.publisherAppId === PUBLISHER_APP_ID, code, 'apps');
-  insist(value.issuer === RELAY_ISSUER && value.audience === RELAY_AUDIENCE && value.annotationTitle === RELAY_AUDIENCE, code, 'oidc');
+  insist(value.issuer === RELAY_ISSUER && value.audience === audience && value.annotationTitle === audience, code, 'oidc');
   insist(Number.isSafeInteger(value.iatSkewSeconds) && value.iatSkewSeconds >= 0 && value.iatSkewSeconds <= 300, code, 'iatSkewSeconds');
   insist(typeof value.requireCheckRunIdClaim === 'boolean', code, 'requireCheckRunIdClaim');
   // The two forbidden sets are fixed minimums: every .github change and .gitattributes (E3).
@@ -94,9 +108,9 @@ function names(roles, code) {
   }
 }
 
-function scanStartV2(value, code) {
-  insist(exact(value.scanStart, Object.keys(SCAN_START_WORKFLOW_GATE))
-    && Object.keys(SCAN_START_WORKFLOW_GATE).every(k => value.scanStart[k] === SCAN_START_WORKFLOW_GATE[k]), code, 'scanStart');
+function scanStartGate(value, code, gate) {
+  insist(exact(value.scanStart, Object.keys(gate))
+    && Object.keys(gate).every(k => value.scanStart[k] === gate[k]), code, 'scanStart');
   insist(value.requireCheckRunIdClaim === true, code, 'requireCheckRunIdClaim.v2');
   insist(Object.keys(value.roles).sort().join('|') === 'gitleaks|trivy', code, 'scanStart.roles');
   for (const [role, entry] of Object.entries(value.roles)) {
@@ -111,14 +125,14 @@ const validated = new WeakMap();
 // Returns a frozen copy; registryDigestOf() then gives its structural digest.
 export function validateRegistry(registry, { domain } = {}) {
   const code = 'RELAY_REGISTRY_INVALID';
-  const v2 = registry?.contract === REGISTRY_CONTRACT_V2;
-  insist(exact(registry, v2 ? [...REGISTRY_KEYS, 'scanStart'] : REGISTRY_KEYS) && (v2 || registry.contract === REGISTRY_CONTRACT), code, 'shape');
+  const v2 = registry?.contract === REGISTRY_CONTRACT_V2, v3 = registry?.contract === REGISTRY_CONTRACT_V3, gated = v2 || v3;
+  insist(exact(registry, gated ? [...REGISTRY_KEYS, 'scanStart'] : REGISTRY_KEYS) && (gated || registry.contract === REGISTRY_CONTRACT), code, 'shape');
   insist(['production', 'fixture'].includes(registry.domain), code, 'domain');
   if (domain !== undefined) insist(registry.domain === domain, 'RELAY_REGISTRY_DOMAIN_MISMATCH', registry.domain);
-  // The frozen document names the builder that made it (since removed).
-  insist(registry.generatedBy === 'work/actions-hosted-migration/independent-ci-v1/src/hosted-relay-v1/build-registry.mjs', code, 'generatedBy');
+  // /1 and /2 name the builder that made them (since removed); /3 names the script that derives it from /2.
+  insist(registry.generatedBy === (v3 ? REGISTRY_V3_GENERATED_BY : REGISTRY_GENERATED_BY_LEGACY), code, 'generatedBy');
   insist(SHA1.test(registry.sourceCommit) && SHA1.test(registry.sourceTree) && SHA256.test(registry.specSha256), code, 'source');
-  common(registry, code);
+  common(registry, code, v3 ? RELAY_AUDIENCE_V3 : RELAY_AUDIENCE_LEGACY);
   for (const [role, entry] of Object.entries(registry.roles)) {
     const inputPin = Object.hasOwn(ROLE_INPUT_PINS, role) && Object.hasOwn(entry, ROLE_INPUT_PINS[role].field) ? ROLE_INPUT_PINS[role] : null;
     insist(exact(entry, inputPin ? [...ROLE_KEYS, inputPin.field] : ROLE_KEYS), code, `${role}.shape`);
@@ -139,7 +153,7 @@ export function validateRegistry(registry, { domain } = {}) {
     insist(entry.closureSha256 === closureDigest(entry.closure, entry.mustNotExist, entry.forbiddenChangePrefixes), code, `${role}.closureSha256`);
   }
   names(registry.roles, code);
-  if (v2) scanStartV2(registry, code);
+  if (gated) scanStartGate(registry, code, v3 ? SCAN_START_WORKFLOW_GATE : SCAN_START_WORKFLOW_GATE_LEGACY);
   const frozen = deepFreeze(structuredClone(registry));
   validated.set(frozen, digest(frozen));
   return frozen;

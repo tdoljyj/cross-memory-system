@@ -1,6 +1,6 @@
 # Shared with RegistrarCore.MachineWslClientScript; tests hold the resolver identical.
 # Definitions only. No WSL command, installation or account change occurs here.
-function Get-CluedMachineWslClient {
+function Get-WhimwrenMachineWslClient {
   try { foreach ($m in @('Management', 'Security', 'Utility')) { Import-Module ('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.' + $m + '\Microsoft.PowerShell.' + $m + '.psd1') -ErrorAction Stop } } catch { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
   $p = 'C:\Program Files\WSL\wsl.exe'
   foreach ($v in @('C:\', 'C:\Program Files', 'C:\Program Files\WSL', $p)) {

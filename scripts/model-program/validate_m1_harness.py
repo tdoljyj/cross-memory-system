@@ -19,11 +19,11 @@ FIXTURES = ROOT / "tests/fixtures/model-program-m1-harness/fixtures.json"
 HARN = ROOT / "scripts/model-program/m1_invocation_harness.py"
 
 EXPECTED_UPSTREAM = {
-    "model_invocation_request": ("protocol/continuity/v1/schemas/model/model-invocation-request.schema.json", "fac4a5f615345219d2954cbff12593b1b36e6a3f64067eeebc69837011805f90"),
-    "model_invocation_result": ("protocol/continuity/v1/schemas/model/model-invocation-result.schema.json", "06c7a9bea5c31ca3081e3494d0e0d72705187fe6cbe2c7dfd411076825baa8f4"),
-    "model_output_candidate": ("protocol/continuity/v1/schemas/model/model-output-candidate.schema.json", "9ffeb07de9ca926b850578882f080d7184015ea95051f4aaf055e5ad44c542ad"),
-    "provider_descriptor": ("protocol/continuity/v1/schemas/model/provider-descriptor.schema.json", "c72c70fa6631b5097924d2a15250c750658cb8ede715afe6291d6c7655f9d426"),
-    "model_capability_profile": ("protocol/continuity/v1/profiles/model-capability.profile.json", "dfce996a3c90c0c0a138c307e1e8753011f24443cc54f0b91e5abf30c1426121"),
+    "model_invocation_request": ("protocol/continuity/v1/schemas/model/model-invocation-request.schema.json", "934b55fc964941674c3128d6744c3994aac602dc947d8a659bdcb6e27e5c0e9a"),
+    "model_invocation_result": ("protocol/continuity/v1/schemas/model/model-invocation-result.schema.json", "f37258510e1cee488ba548068b6a9741ede7cf132d3da3f404f4ab12d031ed90"),
+    "model_output_candidate": ("protocol/continuity/v1/schemas/model/model-output-candidate.schema.json", "281c34904f5fe78a2a1bcd9c6f2acaea4c2fbaa94604fa3352c688652abc6f0b"),
+    "provider_descriptor": ("protocol/continuity/v1/schemas/model/provider-descriptor.schema.json", "9bb2b2a51edaeae2a2a4a8f32863923d87a6a90c1d8e73cfbf518553157ff8fb"),
+    "model_capability_profile": ("protocol/continuity/v1/profiles/model-capability.profile.json", "5985470e1525a034f7045212904da6ed89b2383d3589c7255f18a6e20b542049"),
     "complete_call": ("development/contracts/model-program/m0/schemas/CompleteCall.schema.json", "511c8478a3f253286f9958af9b5a49e047efa594c3bba2bc6c72f288fb539aeb"),
 }
 

@@ -162,6 +162,6 @@
   "memory_paths_read": false,
   "model_or_generation_calls": 0,
   "repository": "tdoljyj/cross-memory-system",
-  "schema": "clued.m2-frozen-source-closure/1",
+  "schema": "whimwren.m2-frozen-source-closure/1",
   "source_role": "SourceCopiedRead"
 }

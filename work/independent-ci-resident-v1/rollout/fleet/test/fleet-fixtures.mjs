@@ -57,7 +57,7 @@ export function git(cwd, ...args) {
 export function profileOf(letter) {
   const name = `fixture-${letter}`, host = `FIXTURE-${letter.toUpperCase()}`;
   return nodeProfile({ nodeName: name, hostname: host, ownerSid: `S-1-5-21-1-2-3-${2000 + letter.charCodeAt(0)}`, ownerProfileDirectory: `C:\\Users\\owner-${letter}`,
-    runnerService: `actions.runner.tdoljyj-cross-memory-system.clued-ci-${name}`, mutationMutex: `Global\\CluedControlControllerMutationV1-${host}-1015` });
+    runnerService: `actions.runner.tdoljyj-cross-memory-system.whimwren-ci-${name}`, mutationMutex: `Global\\WhimwrenControlControllerMutationV1-${host}-1015` });
 }
 
 // The checkout's universal subset (tracked files and this assembler's untracked ones), as one commit. No node profile:
@@ -88,9 +88,9 @@ export function fleetFacts() {
 }
 
 function rolePolicy(role, letter, fleet, installedCi, { toolchainSha = hex(32), resultPublicKeySha256 = hex(32), image = hex(32) } = {}) {
-  const p = { schema: 'independent-ci.linux-policy.v3', role, formalEnabled: true, runtimeIdentity: `fixture-${letter}-runtime`, keyId: 'fixture-key', workspaceRoot: '/var/lib/clued-independent-ci/workspaces', runsRoot: '/var/lib/clued-independent-ci/runs',
+  const p = { schema: 'independent-ci.linux-policy.v3', role, formalEnabled: true, runtimeIdentity: `fixture-${letter}-runtime`, keyId: 'fixture-key', workspaceRoot: '/var/lib/whimwren-independent-ci/workspaces', runsRoot: '/var/lib/whimwren-independent-ci/runs',
     image: `sha256:${image}`, executionMode: role === 'contract-placement' ? 'node-entry' : 'scanner', dockerExecutable: '/usr/bin/docker', dockerExecutableSha256: hex(32),
-    nodeExecutable: '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node', nodeExecutableSha256: toolchainSha, gitExecutable: '/usr/bin/git', gitExecutableSha256: hex(32),
+    nodeExecutable: '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node', nodeExecutableSha256: toolchainSha, gitExecutable: '/usr/bin/git', gitExecutableSha256: hex(32),
     cpus: new PyFloat(1.5), entryFile: `${TRUSTED_SOURCE}/${ENTRY}`, trustedSourceDirectory: TRUSTED_SOURCE, hostAcceptanceRef: fleet.hostQualificationRef,
     sourceAcceptanceRef: fleet.sourceAcceptanceRef, sourceManifestSha256: installedCi, entrySha256: hex(32), qualificationSha256: hex(32), workerSha256: hex(32),
     proofSha256: hex(32), jobSha256: hex(32) };
@@ -135,7 +135,7 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
   await fs.mkdir(path.dirname(pkgDir), { recursive: true });
   const built = await buildPackage({ out: pkgDir, policyFile: path.join(d, 'in', 'policy.json'), companionFile: path.join(d, 'in', 'companion.json'), nodeExe: path.join(d, 'in', 'node.exe'),
     recordDir: record, sourceRoot: CHECKOUT, sourceFiles: ['work/actions-hosted-migration/independent-ci-v1/src/resident-v2/derive-batch.mjs'],
-    linuxExternalPins: [{ installedPath: `${TRUSTED_SOURCE}/${ENTRY}`, sha256: hex(32) }, { installedPath: '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node', sha256: toolchainSha }],
+    linuxExternalPins: [{ installedPath: `${TRUSTED_SOURCE}/${ENTRY}`, sha256: hex(32) }, { installedPath: '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node', sha256: toolchainSha }],
     sourceV2: { commit: 'c'.repeat(40), bundle: path.join(d, 'in', 'old.bundle'), rolesDerivedSha256: { gitleaks: hex(32), trivy: hex(32), 'contract-placement': hex(32) } } });
   const mBytes = await fs.readFile(path.join(pkgDir, 'package-manifest.json'));
   const m = JSON.parse(mBytes.toString('utf8'));
@@ -170,17 +170,17 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
   const receiptFile = path.join(root, 'install', 'install-receipt.json');
   const receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8'));
   const supervisor = Buffer.from('offline fixture supervisor');
-  await put(path.join(root, 'bin', 'CluedCompanionSupervisor.exe'), supervisor);
+  await put(path.join(root, 'bin', 'WhimwrenCompanionSupervisor.exe'), supervisor);
   receipt.companionSupervisorSha256 = sha(supervisor);
   receipt.companionSupervisorSourceSha256 = sha(await fs.readFile(new URL('../../../windows/CompanionSupervisor.cs', import.meta.url)));
   // the runner slot supervisor (cbe653ca step 3) as install-resident.ps1 step runner-slots pins it
   const slots = Buffer.from('offline fixture runner slot supervisor');
-  await put(path.join(root, 'bin', 'CluedRunnerSlots.exe'), slots);
+  await put(path.join(root, 'bin', 'WhimwrenRunnerSlots.exe'), slots);
   receipt.runnerSlotSupervisorSha256 = sha(slots);
   receipt.runnerSlotSupervisorSourceSha256 = runnerSlotSourcesSha256(await fs.readFile(new URL('../../../windows/RunnerSlotSupervisor.cs', import.meta.url)),
     await fs.readFile(new URL('../../../windows/CompanionJobHost.cs', import.meta.url)));
-  receipt.upgradeToken = { target: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\resident-upgrade.token', placed: true, fingerprint: hex(32) };
-  if (heartbeat) receipt.heartbeatToken = { target: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\heartbeat\\ci-node-heartbeat.token', placed: true, fingerprint: hex(32), bindingId: randomUUID() };
+  receipt.upgradeToken = { target: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\secrets\\resident-upgrade.token', placed: true, fingerprint: hex(32) };
+  if (heartbeat) receipt.heartbeatToken = { target: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\secrets\\heartbeat\\ci-node-heartbeat.token', placed: true, fingerprint: hex(32), bindingId: randomUUID() };
   const receiptBytes = Buffer.from(JSON.stringify(receipt));
   await fs.writeFile(receiptFile, receiptBytes);
   const currentFile = path.join(root, 'upgrade', 'current.json');

@@ -80,7 +80,7 @@ export function machineWslValidationArgv(helper) {
   check(typeof helper === 'string' && /^[\x20-\x26\x28-\x7e]+$/.test(helper), 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
   const code = "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false); "
     + "$env:PSModulePath='C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules'; "
-    + `try { . '${helper}'; Get-CluedMachineWslClient | ConvertTo-Json -Compress } catch { `
+    + `try { . '${helper}'; Get-WhimwrenMachineWslClient | ConvertTo-Json -Compress } catch { `
     + "$c=[string]$_.Exception.Message; if($c -cnotmatch '^WSL_MACHINE_CLIENT_[A-Z_]{1,60}$'){$c='WSL_MACHINE_CLIENT_UNREADABLE'}; "
     + "[ordered]@{status='REFUSED';code=$c}|ConvertTo-Json -Compress; exit 3 }";
   return powershellArgv(POWERSHELL, '-EncodedCommand', Buffer.from(code, 'utf16le').toString('base64'));

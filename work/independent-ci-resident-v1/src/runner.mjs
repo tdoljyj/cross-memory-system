@@ -4,7 +4,7 @@
 // runner stays "busy" until the child exits, so no new work starts on top of it.
 //
 // The companion's runners take a job host instead (DESIGN §24, Task 8e1f07d3): every child is started by
-// bin\CluedCompanionJobHost.exe (windows/CompanionJobHost.cs), which creates it suspended inside a job object of its own
+// bin\WhimwrenCompanionJobHost.exe (windows/CompanionJobHost.cs), which creates it suspended inside a job object of its own
 // and, once the child has exited or outlived its time limit, terminates and drains exactly that job. The tree it ends is
 // therefore never unknown, and a timed-out child no longer keeps the companion busy. The service's runner keeps the rule
 // above unchanged: its Windows proofs (windowsTreeZero) rest on it.
@@ -30,7 +30,7 @@ const MAX_OUTPUT = 4 * 1024 * 1024;
 // job object, and the kernel ends every process still in it (KILL_ON_JOB_CLOSE): still only the tree that host started.
 // B7-4b: the job host's file name in the resident root's bin directory follows the node's brand, read off the root; the
 // default root is the old one until PR-delta, so JOB_HOST_EXE keeps that spelling for callers without a root.
-export const jobHostExeOf = (root = 'C:\\ProgramData\\CluedIndependentCI\\resident') => nodeName('WhimwrenCompanionJobHost.exe', brandOfRoot(root));
+export const jobHostExeOf = (root = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident') => nodeName('WhimwrenCompanionJobHost.exe', brandOfRoot(root));
 export const JOB_HOST_EXE = jobHostExeOf(); // compiled at install
 export const JOB_HOST_REPORT_CONTRACT = 'whimwren.independent-ci.companion-job-host-report/1';
 export const JOB_HOST_GRACE_MS = 60_000;
@@ -47,7 +47,7 @@ const count = v => v === null || (Number.isSafeInteger(v) && v >= 0 && v <= 0xff
 // The host's report: the last line on its stderr, for exactly this nonce, in exactly the host's shape. null otherwise.
 export function parseJobHostReport(stderrTail, nonce) {
   const lines = String(stderrTail).replace(/\r?\n$/, '').split(/\r?\n/);
-  const m = /^clued-job-host ([0-9a-f]{32}) (\{.*\})$/.exec(lines[lines.length - 1] ?? '');
+  const m = /^whimwren-job-host ([0-9a-f]{32}) (\{.*\})$/.exec(lines[lines.length - 1] ?? '');
   if (!m || m[1] !== nonce) return null;
   let v;
   try { v = JSON.parse(m[2]); } catch { return null; }
@@ -62,7 +62,7 @@ export function parseJobHostReport(stderrTail, nonce) {
   return v;
 }
 // The report line is the host's, not the child's: it is taken off the stderr the caller sees.
-const withoutReport = (stderr, nonce) => stderr.replace(new RegExp(`\\r?\\n?clued-job-host ${nonce} \\{[^\\n]*\\}\\r?\\n?$`), '');
+const withoutReport = (stderr, nonce) => stderr.replace(new RegExp(`\\r?\\n?whimwren-job-host ${nonce} \\{[^\\n]*\\}\\r?\\n?$`), '');
 
 export class Runner {
   // jobHost: the absolute path of the installed job host (companion only), or null for the service's direct children.
@@ -131,7 +131,7 @@ export class Runner {
     }
     const nonce = this.nonce();
     return new Promise(resolve => {
-      const env = measureHost ? { ...this.env, CLUED_QUIESCENCE_TIMING: '1' } : this.env;
+      const env = measureHost ? { ...this.env, WHIMWREN_QUIESCENCE_TIMING: '1' } : this.env;
       const child = this.spawnImpl(this.jobHost, [nonce, String(timeoutMs), ...argv], { shell: false, windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'] });
       this.outstanding.add(child);
       let stdout = '';

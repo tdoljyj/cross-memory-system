@@ -11,7 +11,7 @@ import { createMergeSlotNative } from './merge-slot-native.mjs';
 import { TRAIN_FAILURE, TRAIN_PROBE_FIELDS, TRAIN_PROTOCOL_VERSION } from '../merge-train-v2-contract.mjs';
 import { STATE_V2 } from '../resident-v2/layout.mjs';
 
-export const STAGE_TRAIN_MODE_CONTRACT = 'clued.independent-ci.stage-train-mode/1';
+export const STAGE_TRAIN_MODE_CONTRACT = 'whimwren.independent-ci.stage-train-mode/1';
 export const STAGE_TRAIN_MODE_FILE = 'train-mode.json';
 // The stages that read it.
 export const TRAIN_MODE_STAGES = Object.freeze([1, 8]);
@@ -108,7 +108,7 @@ async function sharedTrainPort({ command, config, repositoryId, sourceManifestSh
 }
 
 // The legacy ports stages 1, 8 and 10 need with the train on (§41.2, §41.4), built only then: the merge-slot port with the node's CI
-// token (holders, touch), the sweep proof store (state\v2\train-sweep, clued-control only; loaded only then; one that
+// token (holders, touch), the sweep proof store (state\v2\train-sweep, whimwren-control only; loaded only then; one that
 // cannot be opened is no proof) and GitHub's PRs by updated time. Off and shadow: none, nothing is loaded.
 export async function trainPortsV2({ trainMode, record, fetchImpl, nativeToken, github, sweepDir = STATE_V2.trainSweep, openStore = null, queueReturn = false,
   nativeCommand, repositoryId, sourceManifestSha256 }) {

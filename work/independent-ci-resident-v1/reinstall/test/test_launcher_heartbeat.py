@@ -10,8 +10,8 @@ RE = os.path.dirname(HERE)
 TEMPLATE = os.path.join(RE, 'launcher', 'template.ps1')
 POWERSHELL = os.path.join(os.environ.get('SystemRoot', 'C:\\Windows'), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 BS = chr(92)
-UT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident', 'secrets', 'resident-upgrade.token'])
-HD = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident', 'secrets', 'heartbeat'])
+UT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'resident', 'secrets', 'resident-upgrade.token'])
+HD = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'resident', 'secrets', 'heartbeat'])
 HT = HD + BS + 'ci-node-heartbeat.token'
 BID = '3b0c8a7e-1111-4222-8333-444455556666'
 
@@ -46,7 +46,7 @@ $apply = if ($R5c.applyPlanSha256) { @(Get-InstallArgs -Apply) } else { @() }
 def plans(hb_supplied, binding=None, hb_target=HT, with_hb=True):
     up = {'target': UT, 'supplied': False, 'targetExists': False, 'sddl': 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)', 'fingerprint': None, 'verified': False}
     hb = {'target': HT, 'supplied': False, 'targetExists': False, 'directory': HD, 'directorySddl': 'DS', 'sddl': 'FS', 'fingerprint': None, 'verified': False, 'bindingId': None}
-    plan = {'contract': 'whimwren.independent-ci.resident-install-plan/9', 'secretsFingerprintDirectory': None, 'upgrader': {'service': 'CluedCIUpgrader', 'token': up}}
+    plan = {'contract': 'whimwren.independent-ci.resident-install-plan/9', 'secretsFingerprintDirectory': None, 'upgrader': {'service': 'WhimwrenCIUpgrader', 'token': up}}
     if with_hb:
         plan['heartbeatToken'] = hb
     no = {'status': 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN', 'planSha256': 'a' * 64, 'plan': plan}

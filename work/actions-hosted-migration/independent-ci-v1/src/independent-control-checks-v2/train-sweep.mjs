@@ -5,7 +5,7 @@
 //     baseSha or the check's `main@<T>`, is not main's tip: a green without main@T counts as moved); every success on
 //     the front's current head when an accepted revoke-head request is given.
 //   Incremental sweep (every run): this node's ledgered heads whose last phase is posted, settled or merged; the heads of
-//     the KooYomi publication stream (every node's publications); every pull updated since the cursor: its head, all its
+//     the Whimwren publication stream (every node's publications); every pull updated since the cursor: its head, all its
 //     commits, the before/after of its force pushes. No truncation: a bound reached is an incomplete sweep.
 //   Full sweep (segmented over runs, cursor in train-sweep-store.mjs): every pull of the listing, oldest first. A round of
 //     scope 'all' reads every pull the same as above. GraphQL inventories and per-head judgments can resume within a PR. A
@@ -41,7 +41,7 @@ export function countedGithub(github) {
   return { github: Object.freeze(port), counter };
 }
 
-// The publication stream's heads (KooYomi work_claim_publications_v1 through the Native verify action revocations_list,
+// The publication stream's heads (Whimwren work_claim_publications_v1 through the Native verify action revocations_list,
 // the channel stage 12 already uses): every page, complete or refused. command: entry-runtime controllerPorts native.command.
 export function publicationHeads({ command, scope, repository }) {
   return Object.freeze({ async heads() {

@@ -30,7 +30,7 @@ class PgBridgeStaticBinding(unittest.TestCase):
             "mps_commit_mutation",
         ]:
             self.assertIn(name,src)
-        self.assertIn("clued-mps-request:",src)
+        self.assertIn("whimwren-mps-request:",src)
         self.assertIn("'operation','create'",src)
         self.assertIn("mps03_create_bootstrap",src)
         self.assertIn("v_existing_content is distinct from v_in.content",src)

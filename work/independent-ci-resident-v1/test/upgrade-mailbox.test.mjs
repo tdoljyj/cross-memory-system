@@ -85,7 +85,7 @@ test('the companion maps a tool run to an answer: its own code, its JSON, or a f
   const r = upgradeMailboxRequest({ kind: 'linux-upgrade-stage', opId: OP, args: ARGS['linux-upgrade-stage'] }, clockAt(T0));
   const ok = responseFromTool(r, { exit: 0, stdout: 'noise\n{"status":"staged","upgradeOrdinal":4}\n' }, clockAt(T0));
   assert.equal(ok.ok, true); assert.deepEqual(ok.result, { status: 'staged', upgradeOrdinal: 4 }); assert.deepEqual(ok.tool, { exit: 0, status: 'staged' });
-  // The root tool's own refusal format (clued-ci-upgrade-linux main()): the detailed code stays in the result, the answer
+  // The root tool's own refusal format (whimwren-ci-upgrade-linux main()): the detailed code stays in the result, the answer
   // carries the A8 class code (upgradeCode), and only a code of this channel.
   const refused = responseFromTool(r, { exit: 1, stdout: '{"status":"REFUSED","sub":"stage","code":"LINUX_MANIFEST_MISMATCH","upgradeCode":"UPGRADE_LINUX_STAGE_REFUSED","detail":{}}' }, clockAt(T0));
   assert.equal(refused.ok, false); assert.equal(refused.code, 'UPGRADE_LINUX_STAGE_REFUSED'); assert.equal(refused.result.code, 'LINUX_MANIFEST_MISMATCH');
@@ -162,10 +162,10 @@ test('upgrade-resume request and the lenient upgrade status reader', () => {
   assert.throws(() => validateUpgradeResume({ ...v, by: 'S-1' }), { code: 'OWNER_REQUEST_REFUSED' });
   assert.throws(() => validateUpgradeResume({ ...v, upgradeOrdinal: 0 }), { code: 'OWNER_REQUEST_REFUSED' });
   const status = { contract: UPGRADE_STATUS_CONTRACT, writtenAt: new Date(T0).toISOString(), upgraderPid: 1, current: { upgradeOrdinal: 3, packageManifestSha256: H('a') },
-    op: { opId: OP, state: 'WAITING_GRANT', phase: 'grant', phaseSince: new Date(T0).toISOString(), code: null, grant: { confirmUrl: `https://kooyumi.pixelgrav.com/confirm/${OP}` }, pausedBy: null },
+    op: { opId: OP, state: 'WAITING_GRANT', phase: 'grant', phaseSince: new Date(T0).toISOString(), code: null, grant: { confirmUrl: `https://whimwren.com/confirm/${OP}` }, pausedBy: null },
     recent: [], upgradeOrdinals: [] };
   const parsed = parseUpgradeStatus(Buffer.from(JSON.stringify(status)));
-  assert.equal(parsed.op.confirmUrl, `https://kooyumi.pixelgrav.com/confirm/${OP}`);
+  assert.equal(parsed.op.confirmUrl, `https://whimwren.com/confirm/${OP}`);
   assert.equal(parsed.current.upgradeOrdinal, 3);
   const bad = parseUpgradeStatus(Buffer.from(JSON.stringify({ ...status, op: { ...status.op, grant: { confirmUrl: 'javascript:alert(1)' }, state: 'BOGUS' } })));
   assert.equal(bad.op, null);

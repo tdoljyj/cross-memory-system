@@ -38,7 +38,7 @@ if($errors.Count){throw 'TEMPLATE_PARSE'}
 $fn=@($ast.FindAll({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Step-CompanionHeadless'},$false))[0]
 . ([scriptblock]::Create($fn.Extent.Text))
 $InstalledRoot=$Root;$TargetRoot=$Root;$ResidentManifestSha256='a'*64;$RearmSha256='b'*64;$PackageManifestSha256='c'*64;$CiSourceManifestSha256='d'*64
-$NodeName='Fixture';$OperatorSid='S-1-5-21-1-2-3-1001';$OwnerSid='S-1-5-21-1-2-3-1002';$RunnerService='Runner';$RunnerBinary='fixture';$RunnerSddl='D:P(A;;FA;;;SY)';$MaintenanceWslDistribution='CluedLinux';$StageParent=$Root
+$NodeName='Fixture';$OperatorSid='S-1-5-21-1-2-3-1001';$OwnerSid='S-1-5-21-1-2-3-1002';$RunnerService='Runner';$RunnerBinary='fixture';$RunnerSddl='D:P(A;;FA;;;SY)';$MaintenanceWslDistribution='WhimwrenLinux';$StageParent=$Root
 $CompanionWslVhdxDirectory='C:\Vhd';$MaintenanceHostDropPin='C:\PrivateDrop';$CompanionMaintenance=$Case -cne 'default'
 $helper=Join-Path $Root ('resident\'+$ResidentManifestSha256+'\windows\companion-maintenance.ps1')
 $MaintenanceHelperSha256=(Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -85,17 +85,17 @@ class Fixture {
  static List<Process> children=new List<Process>();
  static void Start(string exe,string cmd){SI si=new SI();si.cb=Marshal.SizeOf(si);PI pi;if(!CreateProcessW(exe,new StringBuilder(cmd),IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,Path.GetDirectoryName(exe),ref si,out pi))throw new Exception("FIXTURE_START");CloseHandle(pi.t);CloseHandle(pi.p);children.Add(Process.GetProcessById(pi.id));}
  static int Main(){try{
-  string root=Environment.GetEnvironmentVariable("CLUED_FIXTURE_ROOT"),baseDir=Environment.GetEnvironmentVariable("CLUED_FIXTURE_BASE"),mode=Environment.GetEnvironmentVariable("CLUED_FIXTURE_MODE");
+  string root=Environment.GetEnvironmentVariable("WHIMWREN_FIXTURE_ROOT"),baseDir=Environment.GetEnvironmentVariable("WHIMWREN_FIXTURE_BASE"),mode=Environment.GetEnvironmentVariable("WHIMWREN_FIXTURE_MODE");
   string client=Path.Combine(baseDir,@"machine binaries\wsl.exe"),host=Path.Combine(baseDir,@"machine binaries\wslhost.exe"),console=Path.Combine(baseDir,@"machine binaries\conhost.exe");
   string role=Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location).ToLowerInvariant();
   string consoleCmd=@"\??\C:\WINDOWS\system32\conhost.exe 0x4";
   if(mode=="console-command")consoleCmd+=" --anything";
-  if(role=="cluedcompanionsupervisor"){
+  if(role=="whimwrencompanionsupervisor"){
    string node=Path.Combine(root,@"runtime\node.exe");Start(node,"\""+node+"\"");if(mode=="console-parent")Start(console,consoleCmd);
   } else if(role=="node"){
-   string cmd="\""+client+"\" --distribution CluedLinux --exec /bin/sleep infinity";
+   string cmd="\""+client+"\" --distribution WhimwrenLinux --exec /bin/sleep infinity";
    if(mode=="keepalive-command")cmd="\""+client+"\" --distribution Other --exec /bin/sleep infinity";
-   if(mode=="quoted-option")cmd="\""+client+"\" \"--distribution\" CluedLinux --exec /bin/sleep infinity";
+   if(mode=="quoted-option")cmd="\""+client+"\" \"--distribution\" WhimwrenLinux --exec /bin/sleep infinity";
    Start(client,cmd);if(mode!="console-parent")Start(console,consoleCmd);
    if(mode=="extra-gh") {string gh=Path.Combine(baseDir,@"machine binaries\gh.exe");Start(gh,"\""+gh+"\" --private-fixture-argument DO_NOT_LOG_THIS_FIXTURE_ARGUMENT");}
   } else if(role=="wsl"){
@@ -119,7 +119,7 @@ $env:PSModulePath='C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 $script:fixtureClient=Join-Path $ClientDirectory 'wsl.exe';$script:fixtureHost=Join-Path $ClientDirectory 'wslhost.exe';$script:fixtureConsole=Join-Path $ClientDirectory 'conhost.exe'
 $nativeRead=${function:Read-CompanionMaintenanceBytes}
 function Read-CompanionMaintenanceBytes([string]$Path,[int]$Maximum=1048576,[switch]$Live,[string]$OwnerSid,[switch]$PrivateDrop,[switch]$AllowReadOnlyOthers,[switch]$MachineImage,[switch]$SystemConsoleImage){return ,(& $script:nativeRead $Path $Maximum -Live:$Live)}
-function Assert-CompanionMaintenanceSource {return @{companionSupervisorSha256=(Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes (Join-Path $Root 'bin\CluedCompanionSupervisor.exe')));upgrader=@{nodeSha256=(Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes (Join-Path $Root 'runtime\node.exe')))}}}
+function Assert-CompanionMaintenanceSource {return @{companionSupervisorSha256=(Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes (Join-Path $Root 'bin\WhimwrenCompanionSupervisor.exe')));upgrader=@{nodeSha256=(Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes (Join-Path $Root 'runtime\node.exe')))}}}
 function Get-CompanionMaintenanceWslClient {return @{path=$script:fixtureClient;sha256=(Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes $script:fixtureClient));signerThumbprint=('A'*40);host=@{path=$script:fixtureHost;sha256=(Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes $script:fixtureHost));signerThumbprint=('A'*40)};console=@{path=$script:fixtureConsole;sha256=(Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes $script:fixtureConsole));signerThumbprint=('B'*40)}}}
 function Get-CompanionMaintenanceTargetRegistration($Subject){return @{distroId='{11111111-1111-1111-1111-111111111111}';companionSid=$Subject.companionSid;distribution=$Subject.wslDistribution;vhdxPath=$Subject.targetVhdxPath}}
 function Get-CompanionMaintenanceTokenFacts([string]$Root,[long]$ProcessId,$Receipt){$p=Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId='+$ProcessId);return @{code='TOKEN_FACTS';pid=$ProcessId;userSid='fixture-sid';sessionId=0;imagePath=[string]$p.ExecutablePath;elevationType=3;adminsPresent=$false;adminsDenyOnly=$false}}
@@ -131,7 +131,7 @@ function Wait-CompanionMaintenanceTreeSample {$script:elapsed+=31}
 # Await only creation of this fixture tree; this is not a quiescence claim.
 $timer=[Diagnostics.Stopwatch]::StartNew()
 while($timer.Elapsed.TotalSeconds -lt 8){$rows=Get-CompanionMaintenanceProcesses $Root;if(@($rows|Where-Object{$_.image -ceq $script:fixtureHost}).Count -eq 1 -and @($rows|Where-Object{$_.image -ceq $script:fixtureConsole}).Count -ge 3){break};Start-Sleep -Milliseconds 50}
-try{$verified=Get-CompanionMaintenanceVerifiedCompanionTree $Root @{companionSid='fixture-sid';wslDistribution='CluedLinux';targetVhdxPath='C:\Fixture\ext4.vhdx'} ([DateTimeOffset]::MinValue);@{accepted=$true;count=$verified.Count;roles=@($verified|ForEach-Object{$_.role});tokenAuthenticationFixture=$true;sessionZeroObserved=$false}|ConvertTo-Json -Depth 5 -Compress}
+try{$verified=Get-CompanionMaintenanceVerifiedCompanionTree $Root @{companionSid='fixture-sid';wslDistribution='WhimwrenLinux';targetVhdxPath='C:\Fixture\ext4.vhdx'} ([DateTimeOffset]::MinValue);@{accepted=$true;count=$verified.Count;roles=@($verified|ForEach-Object{$_.role});tokenAuthenticationFixture=$true;sessionZeroObserved=$false}|ConvertTo-Json -Depth 5 -Compress}
 catch{@{accepted=$false;code=$_.Exception.Message;commandReads=$script:commandReads;tokenAuthenticationFixture=$true;sessionZeroObserved=$false}|ConvertTo-Json -Compress}
 '''
 
@@ -294,7 +294,7 @@ function Invoke-CompanionMaintenance([string]$Root,$ExpectedSubject,[string]$Hos
 class CompanionMaintenanceNativeTree(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory(prefix='clued-native-tree-')
+        cls.tmp = tempfile.TemporaryDirectory(prefix='whimwren-native-tree-')
         cls.base = Path(cls.tmp.name)
         cls.root = cls.base / 'resident'
         cls.client_dir = cls.base / 'machine binaries'
@@ -310,7 +310,7 @@ class CompanionMaintenanceNativeTree(unittest.TestCase):
                                    '/out:' + str(seed), str(source)], capture_output=True, text=True, timeout=30)
         if compiled.returncode != 0:
             raise RuntimeError(compiled.stdout + compiled.stderr)
-        for path in (cls.root / 'bin/CluedCompanionSupervisor.exe', cls.root / 'runtime/node.exe',
+        for path in (cls.root / 'bin/WhimwrenCompanionSupervisor.exe', cls.root / 'runtime/node.exe',
                      cls.client_dir / 'wsl.exe', cls.client_dir / 'wslhost.exe', cls.client_dir / 'conhost.exe', cls.client_dir / 'gh.exe'):
             shutil.copyfile(seed, path)
         cls.driver = cls.base / 'driver.ps1'
@@ -324,8 +324,8 @@ class CompanionMaintenanceNativeTree(unittest.TestCase):
         release = self.base / 'release'
         if release.exists():
             release.unlink()
-        env = dict(os.environ, CLUED_FIXTURE_ROOT=str(self.root), CLUED_FIXTURE_BASE=str(self.base), CLUED_FIXTURE_MODE=mode)
-        process = subprocess.Popen([str(self.root / 'bin/CluedCompanionSupervisor.exe')], env=env)
+        env = dict(os.environ, WHIMWREN_FIXTURE_ROOT=str(self.root), WHIMWREN_FIXTURE_BASE=str(self.base), WHIMWREN_FIXTURE_MODE=mode)
+        process = subprocess.Popen([str(self.root / 'bin/WhimwrenCompanionSupervisor.exe')], env=env)
         try:
             result = subprocess.run([str(PS), '-NoProfile', '-NonInteractive', '-File', str(self.driver),
                                      str(BASE / 'windows/companion-maintenance.ps1'), str(self.root), str(self.client_dir), mode],

@@ -186,7 +186,7 @@ test('gh or Git for Windows missing from the package prerequisite manifest: no k
 // name of the required group and every optional name decided "give" -- from the one decision table both read.
 test('the kit registers a stand-in step for every name the drill makes, required or optional, from the one decision table', opts, () => {
   const inputs = { payloads: { 'release-pins.json': Buffer.from('{}'), 'first-install-entry.ps1': Buffer.from('entry') },
-    prereqBytes: Buffer.from('{"contract":"clued.drill.prereq/1"}\r\n') };
+    prereqBytes: Buffer.from('{"contract":"whimwren.drill.prereq/1"}\r\n') };
   const { companionToken, ...noCompanion } = PACKAGE_CREDENTIALS.required;
   const optionalCompanion = { required: noCompanion, optional: { ...PACKAGE_CREDENTIALS.optional, companionToken: 'companion-github.token' } };
   const steps = c => drillKitManifest({ ...inputs, credentials: c }).perNodeSteps;
@@ -214,7 +214,7 @@ test('the kit registers a stand-in step for every name the drill makes, required
 // ordinal and case-sensitive. A name the table spells otherwise is no decision at either end: the run refuses it, the kit registers nothing.
 test('the decision table is looked up ordinally and case-sensitively at both ends', opts, () => {
   const inputs = { payloads: { 'release-pins.json': Buffer.from('{}'), 'first-install-entry.ps1': Buffer.from('entry') },
-    prereqBytes: Buffer.from('{"contract":"clued.drill.prereq/1"}\r\n') };
+    prereqBytes: Buffer.from('{"contract":"whimwren.drill.prereq/1"}\r\n') };
   const respelt = { ...PACKAGE_CREDENTIALS, required: { ...PACKAGE_CREDENTIALS.required, companionToken: 'Companion-GitHub.token' } };
   assert.deepEqual(planOf(respelt), { code: 'DRILL_CREDENTIAL_REQUIRED_NOT_MADE', detail: 'Companion-GitHub.token' });
   assert.equal(drillKitManifest({ ...inputs, credentials: respelt }).perNodeSteps.length, 4);

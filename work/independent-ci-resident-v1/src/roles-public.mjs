@@ -1,7 +1,7 @@
 // The public copy of the live Linux role files (Task 3ea699f6, DESIGN §63).
 //
 // Every generation re-derives and re-signs the three role policies and their signed qualifications under
-// /etc/clued-independent-ci/roles-v3 (root, 0700/0600). The next upgrade package is built against them byte for byte
+// /etc/whimwren-independent-ci/roles-v3 (root, 0700/0600). The next upgrade package is built against them byte for byte
 // (rollout/tools/roles-derived.py checks each one against the node's own Linux version facts), so before this copy existed the
 // Owner had to run a root export with UAC once per generation and node, on top of the upgrade approval.
 //
@@ -19,7 +19,7 @@ import { TEMP_PREFIX, exists, nonce, readBounded } from './store.mjs';
 
 export const ROLES_PUBLIC_CONTRACT = 'whimwren.independent-ci.linux-roles-public/2';
 export const ROLES_PUBLIC_FILE = 'roles-public.json';
-export const ROLES_PUBLIC_LINUX_DIR = '/etc/clued-independent-ci/roles-v3';
+export const ROLES_PUBLIC_LINUX_DIR = '/etc/whimwren-independent-ci/roles-v3';
 export const ROLES_PUBLIC_ROLES = Object.freeze(['gitleaks', 'trivy', 'contract-placement']);
 // file name -> the facts field that names its sha256
 export const ROLES_PUBLIC_NAMES = Object.freeze(ROLES_PUBLIC_ROLES.flatMap(r => [`${r}.json`, `${r}.qualification.json`]));

@@ -155,9 +155,9 @@ class Units(unittest.TestCase):
         # first resident trivy job ended EROFS before any container (2026-10-21, batch ed9dc331). The worker unit creates
         # that root itself (StateDirectory=, root:root 0700; test_trivy_cache_root.py), so it is never optional and no other
         # unit names it.
-        for name, paths, state in (('whimwren-ci-worker@.service', ['/var/lib/clued-independent-ci'], ['clued-independent-ci-trivy-cache']),
-                                   ('whimwren-ci-wsprep@.service', ['/var/lib/clued-independent-ci'], []),
-                                   ('whimwren-ci-archive@.service', ['/var/lib/clued-independent-ci'], [])):
+        for name, paths, state in (('whimwren-ci-worker@.service', ['/var/lib/whimwren-independent-ci'], ['whimwren-independent-ci-trivy-cache']),
+                                   ('whimwren-ci-wsprep@.service', ['/var/lib/whimwren-independent-ci'], []),
+                                   ('whimwren-ci-archive@.service', ['/var/lib/whimwren-independent-ci'], [])):
             unit = (R / 'linux' / 'systemd' / name).read_text(encoding='utf8')
             self.assertRegex(unit, r'(?m)^ProtectSystem=strict$', name)
             self.assertEqual(re.findall(r'(?m)^ReadWritePaths=(.+)$', unit), [' '.join(paths)], name)
@@ -211,7 +211,7 @@ BASH = find_bash()
 @unittest.skipIf(BASH is None, 'no usable bash (the WSL launcher in System32 is not one)')
 class LinuxInstaller(unittest.TestCase):
     SCRIPT = R / 'linux' / 'install-resident-linux.sh'
-    FILES = ['bin/clued-ci-resident-linux', 'manifest.json', 'systemd/clued-ci-worker@.service', 'systemd/clued-ci-wsprep@.service', 'systemd/clued-ci-archive@.service']
+    FILES = ['bin/whimwren-ci-resident-linux', 'manifest.json', 'systemd/whimwren-ci-worker@.service', 'systemd/whimwren-ci-wsprep@.service', 'systemd/whimwren-ci-archive@.service']
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

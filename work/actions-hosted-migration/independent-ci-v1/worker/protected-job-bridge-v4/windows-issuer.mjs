@@ -1,5 +1,5 @@
 // Scanner-issuer entry of Source v2 (stages 2, 4, 6; DESIGN S6, S7, S11, S12). Run only by the generic
-// helper as clued-control:  node windows-issuer.mjs --run --stage <nonce> --config-sha256 <sha>
+// helper as whimwren-control:  node windows-issuer.mjs --run --stage <nonce> --config-sha256 <sha>
 // Only this protected Windows side opens App/Native credentials. No Checks, merge, deployment or
 // credential forwarding to a Linux mailbox. Port of protected-job-bridge-v3/windows-issuer.mjs:
 //   - inputs come from the sealed stage directory and the held claim-free record (runEntry);
@@ -31,7 +31,7 @@ const STALE_ADMISSION='full_admission_observation_expired',UNAVAILABLE_ADMISSION
 // Transient admission refusals, where no gate said no: entry n is the wait after the n-th evaluation of one admission
 // before the next, complete one (one counter for both reasons; no entry left = give up). Stale (a slow host outran the
 // 30 s freshness bound): again at once, three evaluations at most. Unavailable (full-admission-v2.mjs caught an
-// exception, mostly a failed GitHub or KooYomi call): after 1, 2 and 4 s, four at most (PR #894 stage 6, 2026-10-21:
+// exception, mostly a failed GitHub or Whimwren call): after 1, 2 and 4 s, four at most (PR #894 stage 6, 2026-10-21:
 // one failed call in a callback round ended UNCERTAIN and HALTed the resident).
 const RETRY_WAITS_MS=new Map([[STALE_ADMISSION,[0,0]],[UNAVAILABLE_ADMISSION,[1000,2000,4000]]]);
 const fail=code=>{throw Object.assign(new Error(code),{code});},check=(v,c)=>{if(!v)fail(c);};

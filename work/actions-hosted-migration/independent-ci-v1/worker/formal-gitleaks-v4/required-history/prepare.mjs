@@ -92,7 +92,7 @@ export async function noLinks(filename, walk = false) {
   return path.resolve(filename);
 }
 export function validateRemoteSnapshot(value, job, now = Date.now()) {
-  check(plain(value) && value.contract === 'clued.independent-ci.remote-heads-tags/1' && value.repository === job.repo
+  check(plain(value) && value.contract === 'whimwren.independent-ci.remote-heads-tags/1' && value.repository === job.repo
     && value.complete === true && value.observedAt <= new Date(now).toISOString() && now - Date.parse(value.observedAt) >= 0
     && now - Date.parse(value.observedAt) <= 30000 && Array.isArray(value.refs) && value.refs.length > 0 && value.refs.length <= 10000,
   'FRESH_COMPLETE_REMOTE_REFS_REQUIRED');
@@ -272,7 +272,7 @@ export async function prepareRequiredHistory({ job, sourceManifestBytes, expecte
   // Explicitly restore the public read bits after creation; umask077 must not
   // make this non-secret bind-mounted scanner config root-only.
   await fsp.chmod(safeGitConfig, 0o444);
-  const prepared = { contract: 'clued.independent-ci.required-gitleaks-input/2', subject: subjectOf(job),
+  const prepared = { contract: 'whimwren.independent-ci.required-gitleaks-input/2', subject: subjectOf(job),
     sourceSha: manifest.sourceSha, sourceManifestSha256: expectedSourceManifestSha256, remoteSnapshotSha256: digest(remoteSnapshot),
     refs, refScope: 'fresh-remote-heads-tags-plus-current-head', headSha: job.headSha, baseSha: job.baseSha,
     packTipScope: 'refs-plus-current-head-plus-pinned-reviewed-commits', reviewedCommitCount: reviewedCommits.length,
@@ -287,7 +287,7 @@ export async function prepareRequiredHistory({ job, sourceManifestBytes, expecte
 }
 
 export async function requiredScannerPlan(prepared, selfTestReport) {
-  check(prepared?.contract === 'clued.independent-ci.required-gitleaks-input/2', 'PREPARED_HISTORY_REQUIRED');
+  check(prepared?.contract === 'whimwren.independent-ci.required-gitleaks-input/2', 'PREPARED_HISTORY_REQUIRED');
   check(completedSelfTests.get(selfTestReport) === digest(prepared), 'ACTUAL_TRUSTED_SELF_TEST_OBSERVATION_REQUIRED');
   validateSelfTestReport(selfTestReport);
   await noLinks(prepared.repository, true); await noLinks(prepared.reviewedIgnore); await noLinks(prepared.safeGitConfig);
@@ -332,7 +332,7 @@ export function validateSelfTestReport(selfTestReport) {
 export function reviewedSelfTestPlan(prepared, { node, python, git, docker, dockerRootDirectory = '/var/lib/docker' }) {
   for (const tool of [node, python, git, docker]) check(tool && path.isAbsolute(tool.path) && HASH.test(tool.sha256 ?? ''), 'FIXED_RUNTIME_PINS_REQUIRED');
   check(docker.path === '/usr/bin/docker', 'NATIVE_DOCKER_ONLY');
-  return { contract: 'clued.independent-ci.required-gitleaks-self-test/1', prepared, node, python, git, docker,
+  return { contract: 'whimwren.independent-ci.required-gitleaks-self-test/1', prepared, node, python, git, docker,
     shimFile: fileURLToPath(new URL('./selftest-shim.mjs', import.meta.url)), dockerRootDirectory,
     argv: ['-I', '-S', prepared.trustedHelper, '--config', path.join(prepared.repository, '.gitleaks.toml'), '--output', prepared.reviewedIgnore, '--self-test'],
     sourceCandidateOnly: true, formalEligible: false };
@@ -352,7 +352,7 @@ export function trustedSelfTestInvocation(plan) {
 // Explicit runtime operation, never called during preparation or offline tests.
 // It runs only the pinned trusted Python helper; the PR supplies no executable.
 export async function runReviewedSelfTest(plan) {
-  check(process.platform === 'linux' && process.getuid?.() === 0 && plan?.contract === 'clued.independent-ci.required-gitleaks-self-test/1', 'PROTECTED_LINUX_SELF_TEST_REQUIRED');
+  check(process.platform === 'linux' && process.getuid?.() === 0 && plan?.contract === 'whimwren.independent-ci.required-gitleaks-self-test/1', 'PROTECTED_LINUX_SELF_TEST_REQUIRED');
   for (const tool of [plan.node, plan.python, plan.git, plan.docker]) {
     await noLinks(tool.path); check(await fileHash(tool.path) === tool.sha256, 'SELF_TEST_RUNTIME_PIN_CHANGED');
     for (let cursor = tool.path; ; cursor = path.dirname(cursor)) {
@@ -369,7 +369,7 @@ export async function runReviewedSelfTest(plan) {
   const bin = path.join(root, 'bin'), temp = path.join(root, 'tmp'), templates = path.join(root, 'templates');
   for (const directory of [bin, temp, templates]) await fsp.mkdir(directory, { mode: 0o700 });
   const configuration = path.join(root, 'shim.json');
-  await writeOnce(configuration, canonical({ contract: 'clued.independent-ci.gitleaks-self-test-shim/1', prepared: plan.prepared,
+  await writeOnce(configuration, canonical({ contract: 'whimwren.independent-ci.gitleaks-self-test-shim/1', prepared: plan.prepared,
     git: plan.git, docker: plan.docker, root, temp, templates, dockerRootDirectory: plan.dockerRootDirectory,
     deadline: new Date(Date.now() + 1200000).toISOString() }));
   const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";

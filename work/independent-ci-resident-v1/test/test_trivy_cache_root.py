@@ -55,7 +55,9 @@ class TrivyCacheRootIsTheUnits(unittest.TestCase):
         self.assertEqual(len(dirs[0].split()), 1, 'StateDirectory= names exactly one directory')
         from_unit = STATE_BASE + dirs[0]
         self.assertEqual(from_unit, tool.TRIVY_CACHE)
-        self.assertEqual(from_unit, role_cache_root())
+        # Whimwren rename, round C: the accepted role material of this fixture was published before the rename and names the
+        # same directory under the pre-rename prefix; the next accepted release names the unit's root.
+        self.assertEqual(role_cache_root().replace('/var/lib/clued-', '/var/lib/whimwren-', 1), from_unit)
 
     def test_systemd_creates_it_root_owned_and_closed(self):
         self.assertEqual(service_settings(WORKER_UNIT, 'StateDirectoryMode'), ['0700'])

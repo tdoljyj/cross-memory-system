@@ -17,10 +17,10 @@ import {validateScanStartGrant} from '../../src/scan-start-v1/grant.mjs';
 import {CLOCK_SKEW_MS} from '../../src/clock-skew.mjs';
 
 export const MAX_BYTES=1048576;
-export const ISSUE_CONTRACT='clued.independent-ci.protected-job-issue/2';
-export const CHALLENGE_CONTRACT='clued.independent-ci.protected-job-challenge/2';
-export const RESPONSE_CONTRACT='clued.independent-ci.protected-job-response/3';
-export const BLOCKED_CONTRACT='clued.independent-ci.protected-job-blocked/1';
+export const ISSUE_CONTRACT='whimwren.independent-ci.protected-job-issue/2';
+export const CHALLENGE_CONTRACT='whimwren.independent-ci.protected-job-challenge/2';
+export const RESPONSE_CONTRACT='whimwren.independent-ci.protected-job-response/3';
+export const BLOCKED_CONTRACT='whimwren.independent-ci.protected-job-blocked/1';
 // One callback round (challenge -> relay -> Windows admission + refs -> relay -> response). 30 s was too tight
 // on TURING: measured 34 s and about 47 s round trips, the Windows step alone up to about 30 s (PR #889 stage 2,
 // 2026-10-21, Owner decision dd7378d2). Every round still re-runs the admission and the refs check. The relay alone

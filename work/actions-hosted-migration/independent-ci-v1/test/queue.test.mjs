@@ -22,7 +22,7 @@ function job(obs, role = 'unit') {
   value.id = jobId(value); return value;
 }
 async function fixture(t, limits = {}) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-independent-queue-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-independent-queue-'));
   let now = initialTime;
   const queue = await PersistentQueue.open({ directory, limits, clock: () => now });
   t.after(async () => { await queue.close(); await removeTestDirectory(directory); });
@@ -123,7 +123,7 @@ test('clock regression, observation TTL and a full journal fail closed', async t
   assert.equal(await queue.claim({ workerId: 'worker' }), null);
   advance(-30_002);
   await assert.rejects(queue.reconcileExpired(), { code: 'queue_clock_regressed' });
-  const limitedDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-independent-limit-'));
+  const limitedDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-independent-limit-'));
   const limited = await PersistentQueue.open({ directory: limitedDirectory, clock: () => initialTime, limits: { maxJournalBytes: 100 } });
   try {
     await assert.rejects(limited.observe(obs), { code: 'journal_limit' });
@@ -132,7 +132,7 @@ test('clock regression, observation TTL and a full journal fail closed', async t
 });
 
 test('killed real coordinator recovers its lock but never re-executes an orphaned lease', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-independent-crash-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-independent-crash-'));
   const moduleUrl = new URL('../src/queue.mjs', import.meta.url).href;
   const obs = observation(initialTime), value = job(obs);
   const program = `import {PersistentQueue} from ${JSON.stringify(moduleUrl)};

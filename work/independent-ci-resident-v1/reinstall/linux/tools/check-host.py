@@ -10,8 +10,8 @@ Exit 0 and HOST_PINS_AS_DERIVED, else REFUSED with the differing values.
 import hashlib, json, os, re, stat, sys
 
 ROLES_IN, NODE_SHA, PUB_SHA = sys.argv[1:4]
-NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
-PUB = '/etc/clued-independent-ci/verify-result-public.pem'
+NODE = '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node'
+PUB = '/etc/whimwren-independent-ci/verify-result-public.pem'
 
 
 def refuse(code, **d):

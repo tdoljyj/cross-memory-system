@@ -56,7 +56,7 @@ function sleeper(t) {
 
 // A root with the installed policy and the lock a predecessor wrote `agoMs` ago under `pid` (holder and liveness, same boot).
 async function rootWithLock(t, pid, agoMs = 7000) {
-  const root = await tempRoot(t, 'clued-start-lock-');
+  const root = await tempRoot(t, 'whimwren-start-lock-');
   const policy = Buffer.from(JSON.stringify(rawPolicy()));
   await fs.mkdir(path.join(root, 'config'), { recursive: true });
   await fs.writeFile(path.join(root, 'config', 'policy.json'), policy);

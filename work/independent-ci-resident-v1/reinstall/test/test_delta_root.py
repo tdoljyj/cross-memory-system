@@ -95,12 +95,12 @@ class TestTemplateRoots(unittest.TestCase):
         self.assertEqual(TEMPLATE.count('$ResidentRoot'), 0, 'the single resident root variable is gone')
 
     def test_template_declares_both_ci_parents(self):
-        self.assertRegex(TEMPLATE, r"(?m)^\$InstalledCiRoot = 'C:\\ProgramData\\CluedIndependentCI'")
-        self.assertRegex(TEMPLATE, r"(?m)^\$TargetCiRoot = 'C:\\ProgramData\\CluedIndependentCI'")
+        self.assertRegex(TEMPLATE, r"(?m)^\$InstalledCiRoot = 'C:\\ProgramData\\WhimwrenIndependentCI'")
+        self.assertRegex(TEMPLATE, r"(?m)^\$TargetCiRoot = 'C:\\ProgramData\\WhimwrenIndependentCI'")
 
     def test_template_installed_and_target_roots(self):
-        self.assertRegex(TEMPLATE, r"(?m)^\$InstalledRoot = 'C:\\ProgramData\\CluedIndependentCI\\resident'")
-        self.assertRegex(TEMPLATE, r"(?m)^\$TargetRoot = 'C:\\ProgramData\\CluedIndependentCI\\resident'")
+        self.assertRegex(TEMPLATE, r"(?m)^\$InstalledRoot = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident'")
+        self.assertRegex(TEMPLATE, r"(?m)^\$TargetRoot = 'C:\\ProgramData\\WhimwrenIndependentCI\\resident'")
 
 
 class TestEvidencePattern(unittest.TestCase):
@@ -110,12 +110,12 @@ class TestEvidencePattern(unittest.TestCase):
         ok = None
         for p in pats:
             rx = re.compile(p)   # the PowerShell single-quoted text is a regular expression as it stands (\\ is one backslash)
-            if rx.match('C:\\ProgramData\\CluedIndependentCI\\resident-uninstalled-20261219T010203Z-0123456789ab'):
+            if rx.match('C:\\ProgramData\\WhimwrenIndependentCI\\resident-uninstalled-20261219T010203Z-0123456789ab'):
                 ok = rx
         self.assertIsNotNone(ok, 'a pattern accepts the old prefix')
         self.assertTrue(ok.match('C:\\ProgramData\\WhimwrenIndependentCI\\resident-uninstalled-20261219T010203Z-0123456789ab'))
         for bad in ('C:\\ProgramData\\OtherIndependentCI\\resident-uninstalled-20261219T010203Z-0123456789ab',
-                    'C:\\ProgramData\\CluedIndependentCI\\resident',
+                    'C:\\ProgramData\\WhimwrenIndependentCI\\resident',
                     'C:\\ProgramData\\WhimwrenIndependentCI\\resident-uninstalled-20261219T010203Z-0123456789a'):
             self.assertIsNone(ok.match(bad), bad)
 
@@ -143,10 +143,10 @@ class TestLinuxOutUnderTargetRoot(unittest.TestCase):
 
     def test_generate_out_dir_pattern(self):
         self.assertIn('reinstall-linux-out-[0-9a-f]{32}', GENERATE)
-        self.assertNotIn(r"r'C:\\\\ProgramData\\\\CluedIndependentCI\\\\reinstall-linux-out-[0-9a-f]{32}'", GENERATE)
+        self.assertNotIn(r"r'C:\\\\ProgramData\\\\WhimwrenIndependentCI\\\\reinstall-linux-out-[0-9a-f]{32}'", GENERATE)
 
     def test_continue_install_parent_compare(self):
-        self.assertRegex(CONTINUE_PS1, r'\$TargetCiRoot|C:\\\\ProgramData\\\\(?:Clued|Whimwren)IndependentCI')
+        self.assertRegex(CONTINUE_PS1, r'\$TargetCiRoot|C:\\\\ProgramData\\\\WhimwrenIndependentCI')
 
 
 class TestSpoolBaselineRoots(unittest.TestCase):
@@ -193,10 +193,9 @@ class TestCarryCiAdmission(unittest.TestCase):
         # the cross-root guard names both roots and compares them
         self.assertRegex(body, r'\$InstalledRoot -cne \$TargetRoot|\$InstalledCiRoot -cne \$TargetCiRoot')
 
-    def test_generate_writes_both_root_pairs(self):
-        # the template carries the four definitions; generate.py replaces each one when the plan names another root
-        for name in ('InstalledRoot', 'TargetRoot', 'InstalledCiRoot', 'TargetCiRoot'):
-            self.assertIn("('%s'" % name, GENERATE, name)
+    def test_generate_refuses_another_root_and_the_template_names_the_four(self):
+        # Whimwren rename, round C: one root; generate.py refuses a plan naming another, the template carries the four definitions
+        self.assertIn("assert INSTALLED_ROOT == LIVE_ROOT and TARGET_ROOT == LIVE_ROOT, ('FLEET_PLAN_ROOTS_REFUSED'", GENERATE)
         for name in ('$InstalledRoot = ', '$TargetRoot = ', '$InstalledCiRoot = ', '$TargetCiRoot = '):
             self.assertIn(name, TEMPLATE, name)
 
@@ -221,10 +220,10 @@ class TestNewRootBaseline(unittest.TestCase):
         self.assertLess(TEMPLATE.find('$null = Step-TargetRootBaseline'), TEMPLATE.find('$Stage = Step-Stage $buffers $StageSddl'))
 
 
-OLD_CI = 'C:\\ProgramData\\CluedIndependentCI'
+OLD_CI = 'C:\\ProgramData\\WhimwrenIndependentCI'
 NEW_CI = 'C:\\ProgramData\\WhimwrenIndependentCI'
-APP_KEY = 'C:\\ProgramData\\CluedControl\\trusted\\controller-checks-app.pem'
-FIRST_INSTALL_DIR = 'C:\\ProgramData\\CluedIndependentCIFirstInstall'
+APP_KEY = 'C:\\ProgramData\\WhimwrenControl\\trusted\\controller-checks-app.pem'
+FIRST_INSTALL_DIR = 'C:\\ProgramData\\WhimwrenIndependentCIFirstInstall'
 
 
 class TestRunParentAndCarryTokenSource(unittest.TestCase):
@@ -238,9 +237,9 @@ $step = & $fn 'Step-CarryTokens'
 $srcNode = @($step.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$src' }, $true))
 if ($srcNode.Count -ne 1) { throw ('SRC_ASSIGNMENT_NOT_ONE:' + $srcNode.Count) }
 $srcText = $srcNode[0].Extent.Text
-$OLD = 'C:\ProgramData\CluedIndependentCI'; $NEW = 'C:\ProgramData\WhimwrenIndependentCI'
-$APPKEY = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'
-$FIRST = 'C:\ProgramData\CluedIndependentCIFirstInstall'
+$OLD = 'C:\ProgramData\WhimwrenIndependentCI'; $NEW = 'C:\ProgramData\WhimwrenIndependentCI'
+$APPKEY = 'C:\ProgramData\WhimwrenControl\trusted\controller-checks-app.pem'
+$FIRST = 'C:\ProgramData\WhimwrenIndependentCIFirstInstall'
 $cases = @(
   @{ name = 'same-root'; installed = ($OLD + '\resident'); target = ($OLD + '\resident'); targetCi = $OLD; first = $false },
   @{ name = 'other-root'; installed = ($OLD + '\resident'); target = ($NEW + '\resident'); targetCi = $NEW; first = $false },
@@ -324,7 +323,7 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ('delta-baseline-' + [Guid]::NewGuid
 try {
   $s = Get-CiRootBaselineSddl $OperatorSid $ControllerSid
   # today's node: the target CI root and its folders exist; its ACLs are the installed node's
-  $root = Join-Path $tmp 'CluedIndependentCI'
+  $root = Join-Path $tmp 'WhimwrenIndependentCI'
   [void][IO.Directory]::CreateDirectory($root)
   foreach ($rel in @('formal-spool', 'formal-spool\outgoing', 'formal-spool\incoming', 'secrets')) { [void][IO.Directory]::CreateDirectory((Join-Path $root $rel)) }
   Set-Dacl $root ((Get-DaclOnly ([string]$s['root'])) + $Own + '(A;;0x120080;;;' + $CompanionSid + ')')
@@ -431,7 +430,7 @@ $real = [ordered]@{ target = $TargetCiRoot; carry = $CarryParent; installed = $I
 $elevated = (New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 # the same relation, on directories this process can make: the tool's target CI root IS its carry parent
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('delta-out-' + [Guid]::NewGuid().ToString('N'))
-$base = Join-Path $tmp 'CluedIndependentCI'
+$base = Join-Path $tmp 'WhimwrenIndependentCI'
 [void][IO.Directory]::CreateDirectory($base)
 $TargetCiRoot = $base; $InstalledCiRoot = $base; $CarryParent = $base
 $FleetCompanionAccount = $false; $OwnerSid = $null

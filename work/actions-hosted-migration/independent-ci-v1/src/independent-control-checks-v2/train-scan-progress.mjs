@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { canonical } from '../proof.mjs';
 
-export const SCAN_CONTRACT = 'clued.independent-ci.train-scan-progress/1';
+export const SCAN_CONTRACT = 'whimwren.independent-ci.train-scan-progress/1';
 export const MAX_SCAN_ITEMS = 10_000;
 export const scanDigest = value => createHash('sha256').update(canonical(value)).digest('hex');
 const fail = code => { throw Object.assign(new Error(code), { code }); };

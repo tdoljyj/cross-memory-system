@@ -17,10 +17,10 @@ const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.e
 const skip = process.platform === 'win32' ? false : 'the C# boundary is compiled with the Windows in-box csc';
 const tail = (s, n = 6000) => (String(s ?? '').length > n ? String(s).slice(-n) : String(s ?? ''));
 // a child of `node --test` must not think it reports to this runner, and carries the test marker itself
-const childEnv = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; e.CLUED_UNDER_TEST = '1'; return e; };
+const childEnv = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; e.WHIMWREN_UNDER_TEST = '1'; return e; };
 
 test('src/resident-v2/windows/test-pure-v2.ps1: the C# boundary compiles and passes the pure checks (the shared train-run table among them)', { skip, timeout: 900_000 }, t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-pure-v2-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-pure-v2-'));
   t.after(() => removeTestDirectory(root));
   const scratch = path.join(root, 'scratch'); // a new directory, as the script requires
   const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-Scratch', scratch, '-Node', process.execPath],

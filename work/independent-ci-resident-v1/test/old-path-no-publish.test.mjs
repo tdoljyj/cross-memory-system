@@ -26,7 +26,7 @@ async function walk(dir) {
 const runOnce = (root, pin) => main(['--root', root, '--policy-sha256', pin, '--once'], { readProcess: async () => null });
 
 test('PR-A behaviour: a PR head in inbox\\ opens no ledger entry, asks the companion for no bundle and publishes no check', { skip }, async t => {
-  const root = await tempRoot(t, 'clued-old-path-');
+  const root = await tempRoot(t, 'whimwren-old-path-');
   const policy = Buffer.from(JSON.stringify(rawPolicy()));
   await fs.mkdir(path.join(root, 'config'), { recursive: true });
   await fs.writeFile(path.join(root, 'config', 'policy.json'), policy);

@@ -43,13 +43,13 @@ foreach ($name in @('Get-DaclPart', 'Get-RunnerState', 'Wait-RunnerState')) {
 }
 $RunnerService = $(if ($c.PSObject.Properties.Name -ccontains 'service') { $c.service } else { 'actions.runner.fixture' }); $RunnerBinary = '"C:\actions-runner\bin\RunnerService.exe"'; $NodeHostname = 'FIXTURE'
 $RunnerSddl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)'
-$account = $(if ($c.PSObject.Properties.Name -ccontains 'account') { $c.account } else { 'clued-control' })
+$account = $(if ($c.PSObject.Properties.Name -ccontains 'account') { $c.account } else { 'whimwren-control' })
 $script:readings = 0
 function FakeSc([string]$verb) {
   if ($verb -ceq 'qc') { $script:readings++ }
   $swapped = $script:readings -le $c.swapped
   if ($verb -ceq 'sdshow') { return 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)' }
-  $binary = $(if ($swapped) { '"C:\ProgramData\CluedIndependentCI\resident\helpers\controller-formal-generic-v2.exe" --acceptance-sha256 31ca' } else { $RunnerBinary })
+  $binary = $(if ($swapped) { '"C:\ProgramData\WhimwrenIndependentCI\resident\helpers\controller-formal-generic-v2.exe" --acceptance-sha256 31ca' } else { $RunnerBinary })
   if ($verb -ceq 'qc') { return "SERVICE_NAME: x`r`n        START_TYPE         : 3   DEMAND_START`r`n        BINARY_PATH_NAME   : $binary`r`n        SERVICE_START_NAME : .\$account`r`n" }
   if ($swapped) { "        STATE              : 4  RUNNING `r`n        PID                : 36964`r`n" } else { "        STATE              : 1  STOPPED `r`n        PID                : 0`r`n" }
 }
@@ -124,12 +124,9 @@ class LauncherServiceState(unittest.TestCase):
         self.assertRegex(template, r'(?m)^\$RunnerSettleSeconds = [0-9]+ ')
 
     def test_the_runner_check_takes_the_controller_account_of_the_runner_services_brand(self):
-        # B7 control rename, step 1: a clued-ci- (or any other) carrier runs as clued-control, as every node does today; a whimwren-ci-
-        # carrier as whimwren-control. The other brand's account is not the controller.
+        # Whimwren rename, round C: the carrier runs as whimwren-control; any other account is not the controller.
         whimwren = 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture'
-        clued = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture'
-        for service, account, controller in ((clued, 'clued-control', True), (clued, 'whimwren-control', False),
-                                             (whimwren, 'whimwren-control', True), (whimwren, 'clued-control', False)):
+        for service, account, controller in ((whimwren, 'whimwren-control', True), (whimwren, 'other-control', False)):
             r = self.runner(swapped=0, seconds=0, service=service, account=account)
             self.assertEqual((r['firstFlags']['controller'], r['first']), (controller, controller), (service, account))
 

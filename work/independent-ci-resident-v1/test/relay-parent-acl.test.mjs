@@ -18,14 +18,14 @@ const windows = process.platform === 'win32';
 const skip = windows ? false : 'the NTFS ACL steps run on the Windows host only';
 const tail = (s, n = 6000) => (String(s ?? '').length > n ? String(s).slice(-n) : String(s ?? ''));
 // a child of `node --test` must not think it reports to this runner, and carries the test marker itself (as test/fleet-node-fixtures.mjs)
-const childEnv = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; e.WHIMWREN_UNDER_TEST = '1'; e.CLUED_UNDER_TEST = '1'; return e; };
+const childEnv = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; e.WHIMWREN_UNDER_TEST = '1'; return e; };
 
 // The ensure script refuses an elevated administrator (NON_ELEVATED_TEST_REQUIRED, its line 8): it tests the ACL a standard
 // user gets, so its name says so and a host that cannot give it (WHIMWREN_CI_HOST_LACKS, old name CLUED_CI_HOST_LACKS) does not run it (task 04f9b91b).
 for (const [file, status, needs = ''] of [['test-companion-relay-parent-acl.ps1', 'COMPANION_RELAY_PARENT_TEMP_PASS'],
   ['test-verify-relay-parents-ensure.ps1', 'VERIFY_RELAY_PARENTS_ENSURE_TEMP_PASS', ' [needs:non-elevated]']]) {
   test(`windows/${file}: passes on real NTFS in a new temporary scratch${needs}`, { skip, timeout: 900_000 }, (t) => {
-    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-relay-parent-'));
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-relay-parent-'));
     t.after(() => removeTestDirectory(parent));
     const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(RES, 'windows', file), '-Scratch', path.join(parent, 'scratch')],
       { cwd: RES, env: childEnv(), encoding: 'utf8', maxBuffer: 1 << 26, windowsHide: true, timeout: 850_000 });

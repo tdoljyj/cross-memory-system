@@ -9,12 +9,9 @@ import {createHash,createPrivateKey,createPublicKey,sign,verify} from 'node:cryp
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
 const SELF=fileURLToPath(import.meta.url),REPO='tdoljyj/cross-memory-system',SHA=/^[a-f0-9]{64}$/,SHA40=/^[a-f0-9]{40}$/;
-// B7 delta 1s (FABLE revision 41): this file is installed on its own at /opt/<root>/verify-worker.mjs, so the root rule is
-// kept local (the twin of resident-v2/layout.mjs#brandOfPath): the Whimwren root when this copy sits under it, else the
-// legacy root exactly as before (a development tree, a test).
-const NEW_ROOT=/whimwrenindependentci|whimwren-independent-ci/i.test(SELF.replace(/\\/g,'/'));
-const OPT_ROOT=NEW_ROOT?'/opt/whimwren-independent-ci':'/opt/clued-independent-ci';
-const ETC_ROOT=NEW_ROOT?'/etc/whimwren-independent-ci':'/etc/clued-independent-ci';
+// This file is installed on its own at /opt/whimwren-independent-ci/verify-worker.mjs (Whimwren rename, round C: one root).
+const OPT_ROOT='/opt/whimwren-independent-ci';
+const ETC_ROOT='/etc/whimwren-independent-ci';
 export const ENTRY=OPT_ROOT+'/verify-worker.mjs';
 export const CONFIG=ETC_ROOT+'/verify-once.json';
 export const KEY=ETC_ROOT+'/verify-result-key.pem';
@@ -23,17 +20,15 @@ const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const IMAGE=/^(?:sha256:[a-f0-9]{64}|[a-z0-9][a-z0-9._/:\-]*@sha256:[a-f0-9]{64})$/;
 const SCANNERS={gitleaks:'/usr/bin/gitleaks',trivy:'/usr/local/bin/trivy'};
 // B7-5 container label rename (whimwren rename map): new containers carry only the whimwren.verify.*
-// labels; every cleanup inventory asks for BOTH the new and the legacy clued.verify.* label, so a
+// labels; every cleanup inventory asks for BOTH the new and the pre-rename label, so a
 // container written before the rename can never become a permanent orphan.
 export const VERIFY_NONCE_LABEL='whimwren.verify.nonce';
 export const VERIFY_EXECUTION_LABEL='whimwren.verify.execution';
-export const LEGACY_VERIFY_NONCE_LABEL='clued.verify.nonce';
-export const LEGACY_VERIFY_EXECUTION_LABEL='clued.verify.execution';
-// The value-less label filters: "any container that carries either nonce label" (trivy cache probe).
-export const NONCE_LABEL_FILTERS=Object.freeze([`label=${VERIFY_NONCE_LABEL}`,`label=${LEGACY_VERIFY_NONCE_LABEL}`]);
-// The exact-nonce label filters: "any container created for this nonce, under either label".
-export const nonceLabelFilters=nonce=>[`label=${VERIFY_NONCE_LABEL}=${nonce}`,`label=${LEGACY_VERIFY_NONCE_LABEL}=${nonce}`];
-// Lists the containers of a nonce under both labels. ok is true only when every query succeeded and
+// The value-less label filter: "any container that carries the nonce label" (trivy cache probe).
+export const NONCE_LABEL_FILTERS=Object.freeze([`label=${VERIFY_NONCE_LABEL}`]);
+// The exact-nonce label filter: "any container created for this nonce".
+export const nonceLabelFilters=nonce=>[`label=${VERIFY_NONCE_LABEL}=${nonce}`];
+// Lists the containers of a nonce under the label. ok is true only when every query succeeded and
 // every one of them came back empty.
 export async function sweepNonceContainers(docker,nonce){
   const outputs=[];
@@ -67,7 +62,7 @@ export function validateConfig(c,now=Date.now()){
   const fields=['contract','enabled','observationOnly','ownerDecisionRef','ownerReceiptRef','acceptedAt','expiresAt','controllerConfigSha256','sourceCommit','sourceBundleSha256',
     'sourceManifestSha256','sourceManifestFile','sourceDirectory','workspaceRoot','stateRoot','spoolRoot','keyId','resultPublicKeySha256','imageDigest','isolationScanner','dockerRootDirectory',
     'node','docker','git','workerModule','entrySha256','roles','jobSha256','currentClaim','limits'];
-  if(!exact(c,fields)||c.contract!=='clued.independent-ci.linux-verify-once/1'||c.enabled!==true||c.observationOnly!==true||
+  if(!exact(c,fields)||c.contract!=='whimwren.independent-ci.linux-verify-once/1'||c.enabled!==true||c.observationOnly!==true||
     !boundedText(c.ownerDecisionRef)||!boundedText(c.ownerReceiptRef)||!(Date.parse(c.acceptedAt)<=now)||!(Date.parse(c.expiresAt)>now)||
     Date.parse(c.expiresAt)-Date.parse(c.acceptedAt)>86400000||!SHA40.test(c.sourceCommit)||
     !['controllerConfigSha256','sourceBundleSha256','sourceManifestSha256','resultPublicKeySha256','entrySha256'].every(k=>SHA.test(c[k]))||
@@ -89,7 +84,7 @@ export function validateConfig(c,now=Date.now()){
   return c;
 }
 export function validateRequest(r,c,phase,now=Date.now()){
-  if(!exact(r,REQUEST)||r.contract!=='clued.independent-ci.verify-spool-request/1'||r.domain!=='first-run-observation'||r.observationOnly!==true||r.phase!==phase||
+  if(!exact(r,REQUEST)||r.contract!=='whimwren.independent-ci.verify-spool-request/1'||r.domain!=='first-run-observation'||r.observationOnly!==true||r.phase!==phase||
     !['isolation','admitted-pr'].includes(phase)||!UUID.test(r.executionId)||!SHA.test(r.nonce)||r.repository!==REPO||r.ownerDecisionRef!==c.ownerDecisionRef||
     r.configSha256!==c.controllerConfigSha256||r.sourceCommit!==c.sourceCommit||r.sourceBundleSha256!==c.sourceBundleSha256||
     r.sourceManifestSha256!==c.sourceManifestSha256||r.resultKeyId!==c.keyId||r.resultKeyBoundary!=='owner-wsl-administrator'||r.imageDigest!==c.imageDigest||
@@ -99,7 +94,7 @@ export function validateRequest(r,c,phase,now=Date.now()){
     if(r.job!==null||r.admissionObservationSha256!==null||r.isolationProbe!=='fixed-container-boundary-and-whole-tree-cleanup')deny('FIXED_ISOLATION_REQUEST_REQUIRED');
   }else{
     const j=r.job,fields=['contract',...SUBJECT,'createdAt'];
-    if(!exact(j,fields)||j.contract!=='clued.independent-ci.job/1'||!SHA.test(j.id)||j.repo!==REPO||!positive(j.pr)||!SHA40.test(j.headSha)||!SHA40.test(j.baseSha)||
+    if(!exact(j,fields)||j.contract!=='whimwren.independent-ci.job/1'||!SHA.test(j.id)||j.repo!==REPO||!positive(j.pr)||!SHA40.test(j.headSha)||!SHA40.test(j.baseSha)||
       !UUID.test(j.claimId)||!positive(j.fence)||!positive(j.epoch)||!c.roles.includes(j.role)||j.sourceManifestSha256!==c.sourceManifestSha256||j.attempt!==1||
       !(Date.parse(j.createdAt)<=now)||digest(j)!==c.jobSha256||!SHA.test(r.admissionObservationSha256)||r.isolationProbe!==null||
       ['claimId','fence','epoch'].some(k=>j[k]!==c.currentClaim[k])||Date.parse(r.deadline)>Date.parse(c.currentClaim.expiresAt))deny('FINITE_ADMITTED_JOB_REFUSED');
@@ -182,8 +177,7 @@ export async function observeUnsignedContainer(c,r,plan,docker,{signal}={}){
   finally{
     if(touched)try{
       const removed=await docker(['rm','--force',containerId??name]);
-      // Both labels are inventoried: containers created under the legacy clued.verify.nonce label
-      // (before the rename) must be swept too, or they stay as orphans forever.
+      // The nonce label is inventoried (Whimwren rename, round C: one label).
       const sweep=await sweepNonceContainers(docker,r.nonce);
       const named=await docker(['container','ls','--all','--no-trunc','--filter',`name=^/${name}$`,'--format','{{.ID}}']);
       cleanup=[removed,named].every(v=>v.code===0&&!v.timedOut&&!v.overflow&&!v.error)&&sweep.ok&&named.stdout.trim()==='';
@@ -248,7 +242,7 @@ export function unsignedSpoolPayload(c,r,o,cleanup){
   if(o.complete!==true||o.cleanupConfirmed!==true||!cleanup.temporaryWorkspaceRemoved||!SHA.test(o.containerId??'')||
     !o.finishedAt||o.attached?.timedOut||o.attached?.overflow||o.attached?.error||!o.state||!o.isolation||
     Date.parse(cleanup.observedAt)>Date.parse(r.deadline))deny('COMPLETE_ACTUAL_OBSERVATION_REQUIRED');
-  return {contract:'clued.independent-ci.verify-spool-result/1',domain:'first-run-observation',observationOnly:true,
+  return {contract:'whimwren.independent-ci.verify-spool-result/1',domain:'first-run-observation',observationOnly:true,
     executionId:r.executionId,nonce:r.nonce,requestSha256:digest(r),phase:r.phase,sourceBundleSha256:r.sourceBundleSha256,sourceManifestSha256:r.sourceManifestSha256,
     subject:subject(r.job),resultKeyBoundary:'owner-wsl-administrator',qualificationIssued:false,startedAt:o.startedAt,finishedAt:o.finishedAt,
     runtime:{platform:'linux',engine:'native-linux-docker',imageDigest:r.imageDigest,containerId:o.containerId},
@@ -264,14 +258,14 @@ export async function signActualObservation(c,r,o,cleanup,publicKey){
   const payload=unsignedSpoolPayload(c,r,o,cleanup),bytes=await readProtected(KEY,16384,{privateFile:true});
   let key;try{key=createPrivateKey(bytes);}finally{bytes.fill(0);}
   if(key.asymmetricKeyType!=='ed25519'||!createPublicKey(key).export({format:'der',type:'spki'}).equals(createPublicKey(publicKey).export({format:'der',type:'spki'})))deny('RESULT_SIGNER_MISMATCH');
-  return {contract:'clued.independent-ci.verify-spool-envelope/1',keyId:c.keyId,payload,signature:sign(null,Buffer.from(canonical(payload)),key).toString('base64url')};
+  return {contract:'whimwren.independent-ci.verify-spool-envelope/1',keyId:c.keyId,payload,signature:sign(null,Buffer.from(canonical(payload)),key).toString('base64url')};
 }
 async function requirePreviousIsolation(c,publicKey){
   const request=JSON.parse(await readProtected(path.join(c.spoolRoot,'isolation-request.json')));
   // The earlier request may now be completed, so its original time/TTL is
   // checked using its signed execution time below, not extended or refreshed.
   const e=JSON.parse(await readProtected(path.join(c.spoolRoot,'results/isolation-result.json'))),p=e.payload;
-  if(e.contract!=='clued.independent-ci.verify-spool-envelope/1'||e.keyId!==c.keyId||p?.contract!=='clued.independent-ci.verify-spool-result/1'||p.domain!=='first-run-observation'||
+  if(e.contract!=='whimwren.independent-ci.verify-spool-envelope/1'||e.keyId!==c.keyId||p?.contract!=='whimwren.independent-ci.verify-spool-result/1'||p.domain!=='first-run-observation'||
     p.phase!=='isolation'||p.nonce!==request.nonce||p.executionId!==request.executionId||p.requestSha256!==digest(request)||p.subject!==null||p.qualificationIssued!==false||
     p.sourceBundleSha256!==c.sourceBundleSha256||p.sourceManifestSha256!==c.sourceManifestSha256||p.runtime?.imageDigest!==c.imageDigest||p.process?.exitCode!==0||
     p.process.timedOut!==false||p.process.signal!==null||p.cleanup?.complete!==true||p.cleanup.wholeProcessTreeStopped!==true||p.cleanup.temporaryWorkspaceRemoved!==true||
@@ -286,7 +280,7 @@ export async function executePhase(phase){
   const r=validateRequest(JSON.parse(await readProtected(path.join(c.spoolRoot,`${base}-request.json`))),c,phase);
   if(phase==='admitted-pr')await requirePreviousIsolation(c,publicKey);
   const lock=path.join(c.stateRoot,`${base}.intent.json`);
-  await durableExclusive(lock,{contract:'clued.independent-ci.verify-intent/1',phase,nonce:r.nonce,executionId:r.executionId,requestSha256:digest(r),sourceBundleSha256:c.sourceBundleSha256});
+  await durableExclusive(lock,{contract:'whimwren.independent-ci.verify-intent/1',phase,nonce:r.nonce,executionId:r.executionId,requestSha256:digest(r),sourceBundleSha256:c.sourceBundleSha256});
   const workspace=path.join(c.stateRoot,`workspace-${r.nonce}`);await fsp.mkdir(workspace,{mode:0o755});
   let observation=null,workspaceRemoved=false,plan;
   const controller=new AbortController(),abort=()=>controller.abort();process.once('SIGINT',abort);process.once('SIGTERM',abort);

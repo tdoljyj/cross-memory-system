@@ -14,13 +14,13 @@
   recorded (it was never modified), then rename the whole resident directory to
   resident-uninstalled-<UTC>-<hex>. Ledger, receipts, archives, inbox history, owner requests and
   install records all stay, byte for byte. The Linux half is linux/uninstall-resident-linux.sh.
-  The upgrade channel (018da927): WhimwrenCIUpgrader (and the old CluedCIUpgrader) is stopped first (its host ends the upgrader at a
+  The upgrade channel (018da927): WhimwrenCIUpgrader is stopped first (its host ends the upgrader at a
   step boundary, at most 60 s) and deleted with the other two; an upgrade that is RUNNING or ROLLING_BACK (upgrade\status.json)
   refuses the uninstall. Its journal, upgrade-ordinals, archive and token stay inside the renamed directory.
   M5 (ADR 0022 section 4.4): the companion task's running instance is stopped first (the supervisor, and with its job object the
-  companion), then both tasks are deleted (\Whimwren\WhimwrenCIResidentCompanion and \Whimwren\WhimwrenCIResidentNotifier; the old
-  \Clued\CluedCIResidentCompanion and \Clued\CluedCIResidentNotifier too); the password the Task Scheduler stored for the companion task
-  is deleted with it. K3: the SYSTEM start task \Whimwren\WhimwrenCIResidentCompanionStart (and the old \Clued\ name), when there is one,
+  companion), then both tasks are deleted (\Whimwren\WhimwrenCIResidentCompanion and \Whimwren\WhimwrenCIResidentNotifier)
+ ; the password the Task Scheduler stored for the companion task
+  is deleted with it. K3: the SYSTEM start task \Whimwren\WhimwrenCIResidentCompanionStart , when there is one,
   is deleted before all of them.
 #>
 [CmdletBinding()]
@@ -35,20 +35,14 @@ function Get-CompanionWslUnfinished([string]$root) {
   if (@('qualified', 'restored') -ccontains [string]$r.stage) { return $null }
   [string]$r.stage
 }
-# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
-# the object is read from where it lives and the old name is derived from it. One copy per script, held identical by
-# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
-function NodeName([string]$name, [string]$brand) {
-  if ($brand -ceq 'whimwren') { return $name }
-  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
-  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
-  return $name
-}
+# Whimwren rename, round C: the old install root exists on no node, so a machine name has one spelling only. NodeName and
+# the brand helper stay as the call seam the code below uses; they return the name as written and 'whimwren'.
+function NodeName([string]$name, [string]$brand) { return $name }
 # N2/N10 (section 3.3): the runner slot supervisor is paired with its brand, once per brand: its own helper exe gives the
 # old runner service back (one --old-service and at most one --old-service-restore per service), and the machine-wide
 # deny-write entries are removed once for the whole uninstall. Only the one slot root the helper accepts is passed.
 function Invoke-RunnerSlotCleanup([string]$Root, [string]$Sc, [string[]]$Brands) {
-  $slotsRoot = 'C:\clued-ci\slots'
+  $slotsRoot = 'C:\whimwren-ci\slots'
   $present = @(foreach ($b in @($Brands)) { $e = Join-Path $Root ('bin\' + (NodeName 'WhimwrenRunnerSlots.exe' $b)); if (Test-Path -LiteralPath $e) { $e } })
   $used = @()
   foreach ($b in @($Brands)) {
@@ -79,32 +73,31 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'   # no user module directory (review M1)
 Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks\ScheduledTasks.psd1'
-# B7 (task 6e111142): the node identities were renamed Clued -> Whimwren (services, scheduled tasks, firewall rule,
+# B7 (task 6e111142): the node identities were renamed to Whimwren (services, scheduled tasks, firewall rule,
 # install directory, runner slot helper, the resident's own WSL distro). A host installed before the
-# rename still carries the Clued names, so this uninstall enumerates BOTH name lists and removes every item of either;
+# rename still carries the Whimwren names, so this uninstall enumerates BOTH name lists and removes every item of either;
 # a new install writes only the Whimwren names. Evidence stays as it always did.
 # Only what the resident itself installed is removed. The host's GitHub runner stays untouched (DESIGN section 927): its
-# hook folder (C:\ProgramData\Clued/WhimwrenRunnerHook, scripts/runner/install-hook-loader.mjs), its local accounts
-# (clued-runner) and the shared runner distro (CluedCI-Linux) are never deleted, moved or unregistered here.
+# hook folder (C:\ProgramData\Whimwren/WhimwrenRunnerHook, scripts/runner/install-hook-loader.mjs), its local accounts
+# (whimwren-runner) and the shared runner distro (WhimwrenCI-Linux) are never deleted, moved or unregistered here.
 $CiRoot = 'C:\ProgramData\WhimwrenIndependentCI'
-$LegacyCiRoot = 'C:\ProgramData\CluedIndependentCI'
-$Root = Join-Path $(if (Test-Path -LiteralPath (Join-Path $CiRoot 'resident') -PathType Container) { $CiRoot } else { $LegacyCiRoot }) 'resident'
-# B7-4b: the brands a host may carry side by side (an old install, a new install, both during a transition). Every name
+$Root = Join-Path $CiRoot 'resident'
+# B7-4b: the brands a host may carry (round C: whimwren only; the old root exists on no node). Every name
 # below is written once, as the Whimwren name, and derived for each brand through NodeName.
-$Brands = @('whimwren', 'clued')
+$Brands = @('whimwren')
 $ServiceNames = @(foreach ($b in $Brands) { foreach ($n in @('WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader', 'WhimwrenRunnerSlots')) { NodeName $n $b } })
 $TaskFolders = @(foreach ($b in $Brands) { '\' + (NodeName 'Whimwren' $b) + '\' })
 $TaskNames = @(foreach ($b in $Brands) { foreach ($n in @('WhimwrenCIResidentCompanionStart', 'WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentNotifier', 'WhimwrenCIFleetReinstall')) { NodeName $n $b } })
 $FirewallRuleNames = @(foreach ($b in $Brands) { NodeName 'WhimwrenCIResident-BlockOutbound' $b })
-# The resident's OWN WSL distro only (scripts/ci/self-hosted/node-profiles.json resident_distro = CluedResident-Linux, plus its
-# new name). The shared Windows-node runner distro CluedCI-Linux belongs to the host's GitHub runner and is never unregistered.
-$WslDistros = @('WhimwrenResident-Linux', 'CluedResident-Linux')
+# The resident's OWN WSL distro only (scripts/ci/self-hosted/node-profiles.json resident_distro = WhimwrenResident-Linux, plus its
+# new name). The shared Windows-node runner distro WhimwrenCI-Linux belongs to the host's GitHub runner and is never unregistered.
+$WslDistros = @('WhimwrenResident-Linux')
 if (-not ([IO.Path]::GetFullPath($PSCommandPath)).StartsWith((Join-Path $Root 'resident\'), [StringComparison]::OrdinalIgnoreCase)) { throw 'RUN_THE_INSTALLED_COPY' }
 $Sc = 'C:\Windows\System32\sc.exe'
 # This node's runner service: the installed record's node profile (record\acceptance.json `node`, admin-only, validated by
 # the install; design section 9 C1), held to its fixed shape before it reaches sc.exe.
 $Runner = [string](([IO.File]::ReadAllText((Join-Path $Root 'record\acceptance.json'), (New-Object Text.UTF8Encoding($false, $true))) | ConvertFrom-Json).node.runnerService)
-if ($Runner -cnotmatch '^actions\.runner\.tdoljyj-cross-memory-system\.(?:clued|whimwren)-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z') { throw 'INSTALLED_NODE_PROFILE_REFUSED' }
+if ($Runner -cnotmatch '^actions\.runner\.tdoljyj-cross-memory-system\.whimwren-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z') { throw 'INSTALLED_NODE_PROFILE_REFUSED' }
 function Sha256Text([string]$t) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($t)))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() } }
 # The upgrade op the upgrader reports (upgrade\status.json, A5): only RUNNING and ROLLING_BACK have side effects in flight.
 function Get-UpgradeOpState {
@@ -136,7 +129,7 @@ $plan = [ordered]@{
   upgraderService = [bool](@($ServiceNames | Where-Object { $_ -like '*Upgrader' } | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | Where-Object { $_ }).Count)
   upgradeOpState = (Get-UpgradeOpState)
   executorAlive = (ExecutorAlive)
-  runnerOriginalStopped = ($qc -match 'C:\\ProgramData\\(?:Clued|Whimwren)Control\\runner\\bin\\RunnerService\.exe') -and ((& $Sc queryex $Runner | Out-String) -match 'STATE\s*:\s*1\s')
+  runnerOriginalStopped = ($qc -match 'C:\\ProgramData\\WhimwrenControl\\runner\\bin\\RunnerService\.exe') -and ((& $Sc queryex $Runner | Out-String) -match 'STATE\s*:\s*1\s')
   runnerSddlUnchanged = ((Get-DaclPart (& $Sc sdshow $Runner | Out-String)) -ceq $installed.runnerSddlUnchanged)
   renameTo = 'resident-uninstalled-<UTC>-<hex>'
   wslDistros = $WslDistros
@@ -158,7 +151,7 @@ if (@('RUNNING', 'ROLLING_BACK', 'unreadable') -ccontains $plan.upgradeOpState) 
 $wslUnfinished = Get-CompanionWslUnfinished $Root
 if ($null -ne $wslUnfinished) { throw ('COMPANION_WSL_MOVE_UNFINISHED:' + $wslUnfinished) }
 
-# The upgrader first (either name), so nothing starts an upgrade step while the services go: its host asks it to stop at a step
+# The upgrader first, so nothing starts an upgrade step while the services go: its host asks it to stop at a step
 # boundary and ends its job after 60 s (UpgraderServiceHost.cs); every step is journaled and is never repeated blindly.
 if ($plan.upgraderService) {
   foreach ($name in @($ServiceNames | Where-Object { $_ -like '*Upgrader' })) {
@@ -169,12 +162,12 @@ if ($plan.upgraderService) {
   }
 }
 
-# The runner slot supervisor (task cbe653ca), either name: stopped first (its job ends the slot's node child and any job runner),
+# The runner slot supervisor (task cbe653ca): stopped first (its job ends the slot's node child and any job runner),
 # then the slot's old runner service is given back when the supervisor disabled it. Only the one slot root the helper accepts is
-# passed, C:\clued-ci\slots: the helper pins its root there (RunnerSlotCore.SlotsRoot) and refuses any other root with
+# passed, C:\whimwren-ci\slots: the helper pins its root there (RunnerSlotCore.SlotsRoot) and refuses any other root with
 # RUNNER_SLOT_USAGE, which would abort the uninstall on the first call. The three
 # deny-write entries for the runner account are removed. The helper binary is probed under both names: a node installed before the
-# rename has only bin\CluedRunnerSlots.exe, a node installed after it only bin\WhimwrenRunnerSlots.exe; with both present both are used.
+# rename has only bin\WhimwrenRunnerSlots.exe, a node installed after it only bin\WhimwrenRunnerSlots.exe; with both present both are used.
 Invoke-RunnerSlotCleanup -Root $Root -Sc $Sc -Brands $Brands
 foreach ($name in @($ServiceNames | Where-Object { $_ -like '*Resident' })) { & $Sc stop $name | Out-Null }   # the host writes STOP-REQUESTED; the executor exits between batches
 $deadline = (Get-Date).AddMinutes(10)
@@ -184,11 +177,11 @@ foreach ($name in $ServiceNames) {
   if ($name -like '*Upgrader' -and -not $plan.upgraderService) { continue }
   if (Get-Service -Name $name -ErrorAction SilentlyContinue) { & $Sc delete $name | Out-Null }
 }
-# K3 (task 87d330d0): the SYSTEM start task (\Whimwren\WhimwrenCIResidentCompanionStart, and the old \Clued\ name, RunEx ignoring
+# K3 (task 87d330d0): the SYSTEM start task (\Whimwren\WhimwrenCIResidentCompanionStart, RunEx ignoring
 # constraints every 15 minutes and on boot; only beside the password definition) goes first, so nothing starts the companion again
 # while it is stopped and deleted.
 # M5: end the supervisor's instance first (its job object ends the companion), then delete both tasks; the companion task's stored
-# password goes with its definition. Both task folders (\Whimwren\ and the old \Clued\) and both name lists are enumerated.
+# password goes with its definition. The task folder \Whimwren\ and its name list are enumerated.
 foreach ($folder in $TaskFolders) {
   foreach ($task in $TaskNames) {
     if (-not (Get-ScheduledTask -TaskPath $folder -TaskName $task -ErrorAction SilentlyContinue)) { continue }
@@ -207,7 +200,7 @@ $retire = Join-Path $Root 'config\companion-supervisor-retired'
 # The companion runs as conhost --headless -> node (install-resident.ps1 Get-CompanionAction); ending or
 # unregistering its task ends conhost, not node. With both services stopped only the companion can still run
 # the installed node copy, so every such process is stopped before the resident directory is renamed. The companion's
-# job hosts (bin\CluedCompanionJobHost.exe, DESIGN section 24) end with node's job, but asynchronously: they are waited for too.
+# job hosts (bin\WhimwrenCompanionJobHost.exe, DESIGN section 24) end with node's job, but asynchronously: they are waited for too.
 Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
 $installed = @((Join-Path $Root 'runtime\node.exe'), (Join-Path $Root 'upgrader\runtime\node.exe'))
 $procNames = @('node.exe')
@@ -225,7 +218,7 @@ Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\Ne
 foreach ($rule in $FirewallRuleNames) { Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
 # Only what the resident itself installed goes with it. The host's GitHub runner stays untouched (DESIGN section 927): its hook
 # folder (C:\ProgramData\WhimwrenRunnerHook / C:\ProgramData\CluedRunnerHook, scripts/runner/install-hook-loader.mjs, holds the
-# runner hooks and app.pem), its local accounts (whimwren-runner / clued-runner) and the shared runner distro CluedCI-Linux are
+# runner hooks and app.pem), its local accounts (whimwren-runner / whimwren-runner) and the shared runner distro WhimwrenCI-Linux are
 # never removed, moved or unregistered here; install-resident.ps1 never created any of them.
 # The resident's own WSL distro (node-profiles.json resident_distro, old and new name; its systemd units and binaries go with
 # the distro) is unregistered. wsl.exe prints UTF-16LE through PowerShell 5.1, so the NULs come off every line before the name

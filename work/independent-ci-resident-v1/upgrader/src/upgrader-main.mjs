@@ -1,4 +1,4 @@
-// CluedCIUpgrader's entry (spec B1): node upgrader-main.mjs --root <resident root> --config-sha256 <sha of upgrader.json>
+// WhimwrenCIUpgrader's entry (spec B1): node upgrader-main.mjs --root <resident root> --config-sha256 <sha of upgrader.json>
 //
 // Started by UpgraderServiceHost (LocalSystem, frozen with this code). One instance at a time (upgrade\lock\). Each pass:
 // read the upgrade inbox (new upgrade or cancel requests), move the one active operation as far as it goes without waiting,

@@ -182,7 +182,7 @@ test('broker protocol: five fields, bounded deadline, exact response, ok implies
   assert.equal(validateBrokerResponse(ok, randomUUID()), null);
 });
 
-test('layout: the resident virtual account SID is the SCM service SID of CluedCIResident', () => {
+test('layout: the resident virtual account SID is the SCM service SID of WhimwrenCIResident', () => {
   assert.equal(serviceSid('TrustedInstaller'), 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464');
   assert.match(RESIDENT_SID, /^S-1-5-80-\d+-\d+-\d+-\d+-\d+$/);
 });

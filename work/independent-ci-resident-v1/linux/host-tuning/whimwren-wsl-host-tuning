@@ -18,7 +18,7 @@ UNCERTAIN. The drop-in (60-whimwren-ci-hvsock-memory.conf; installed under the n
 Sub-commands (each prints one JSON object; exit 0 only on success):
   plan --conf FILE                    read-only: live values, target values, drop-in state, boot overrides,
                                       planSha256
-  apply --conf FILE --plan SHA256     root: refuses while a clued-ci unit runs, when another sysctl file would
+  apply --conf FILE --plan SHA256     root: refuses while a whimwren-ci unit runs, when another sysctl file would
                                       override a key at boot, or when an earlier apply was not rolled back;
                                       saves the live values and the existing hv_sock devices, creates the drop-in
                                       (create-only, never overwritten) and writes the values to /proc/sys
@@ -46,17 +46,13 @@ import subprocess
 import sys
 
 def node_brand():
-    """B7-4b: the node's brand, read from the object itself (where this tool lives), never from a switch: under
-    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
-    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+    """The node's brand. Whimwren rename, round C: the old install root exists on no node, so it is always whimwren."""
+    return 'whimwren'
 
 
 def node_name(name, brand):
-    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
-    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
-    if brand == 'whimwren':
-        return name
-    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+    """The installed name: one spelling only (Whimwren rename, round C)."""
+    return name
 
 
 BRAND = node_brand()
@@ -82,7 +78,7 @@ REAL = {
 APPLY_ORDER = ('vm.watermark_boost_factor', 'vm.watermark_scale_factor', 'net.core.rmem_default', 'net.core.wmem_default')
 ROLLBACK_ORDER = ('vm.watermark_scale_factor', 'vm.watermark_boost_factor', 'net.core.rmem_default', 'net.core.wmem_default')
 GUARD_SERVICE, GUARD_TIMER = node_name('whimwren-wsl-memguard.service', BRAND), node_name('whimwren-wsl-memguard.timer', BRAND)
-GUARD_CONTRACT = 'clued.wsl-host-tuning-guard-previous/1'
+GUARD_CONTRACT = 'whimwren.wsl-host-tuning-guard-previous/1'
 MAX_GUARD_FILE = 65536
 SYSTEMCTL = '/usr/bin/systemctl'
 ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C', 'LC_ALL': 'C'}
@@ -94,11 +90,11 @@ BOUNDS = {'net.core.rmem_default': (HVS_MIN, HVS_MAX), 'net.core.wmem_default': 
 KEYS = tuple(BOUNDS)
 MAX_CONF = 4096
 MAX_SAVED = 65536
-SAVED_CONTRACT = 'clued.wsl-host-tuning-previous/2'
+SAVED_CONTRACT = 'whimwren.wsl-host-tuning-previous/2'
 DEVICE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 CONF_LINE = re.compile(r'^([a-z_.]+)\s*=\s*([0-9]{1,7})$')
-# F5 (B7-4b): a running unit of either installed name (clued on an old node, whimwren on a reinstalled one) blocks tuning.
-CI_UNIT = re.compile(r'^((?:whimwren|%s)-ci-[a-z]+@\S+\.service)\s+\S+\s+(\S+)\s+(\S+)' % node_name('whimwren', 'clued'))
+# F5 (B7-4b): a running whimwren-ci-* unit (round C: the only installed name) blocks tuning.
+CI_UNIT = re.compile(r'^(whimwren-ci-[a-z]+@\S+\.service)\s+\S+\s+(\S+)\s+(\S+)')
 BINARY = getattr(os, 'O_BINARY', 0)  # 0 on Linux; keeps the offline tests on Windows byte-exact
 
 
@@ -605,7 +601,7 @@ def run_systemctl(*args):
 
 def list_units():
     # F5: both unit names are listed, so an active unit of either name is seen.
-    r = subprocess.run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', node_name('whimwren-ci-*', 'clued'), 'whimwren-ci-*'], env=ENV, capture_output=True, text=True, timeout=30, check=False)
+    r = subprocess.run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', node_name('whimwren-ci-*', 'whimwren'), 'whimwren-ci-*'], env=ENV, capture_output=True, text=True, timeout=30, check=False)
     need(r.returncode == 0, 'SYSTEMCTL_LIST_UNCONFIRMED')
     return r.stdout
 

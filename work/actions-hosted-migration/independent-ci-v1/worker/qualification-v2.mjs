@@ -3,7 +3,7 @@
 //     no claim deadline bounds the qualification; the live claim reaches the Linux side only inside the
 //     complete Native admission facts relayed by the Windows issuer (bridge v4);
 //   - S10: the Node runtime that loads the policy must be the pinned toolchain Node, the same path the
-//     systemd worker unit and the relay use (/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node);
+//     systemd worker unit and the relay use (/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node);
 //   - the signed qualification is schema v2: it pins this file, worker-v2.mjs, proof.mjs and job-v2.mjs
 //     (no queue.mjs, no generic launcher), and `expiresAt` may be null = valid until the Source changes
 //     (every pinned byte and the Source manifest hash are bound; Owner decision 1b5d3687);

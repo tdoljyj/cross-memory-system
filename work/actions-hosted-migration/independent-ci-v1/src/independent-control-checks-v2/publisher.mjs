@@ -7,7 +7,7 @@
 //     the batch claim is the queue head, the merge slot is held for this base and still valid — only then
 //     does it publish both checks. If the window min(45 min merge slot, claim lease, install validUntil,
 //     stage cap) ends first, it stops cleanly with RESIDENT_QUEUE_HEAD_NOT_REACHED and publishes nothing.
-//     The observations are read-only. Renewing the claim / merge slot (clued_work_renew) stays the claim holder's job
+//     The observations are read-only. Renewing the claim / merge slot (whimwren_work_renew) stays the claim holder's job
 //     (agent contract A.6). Generation 12 (resident DESIGN 56.4): the only writes besides the pair are two CI-door actions
 //     (claim-assist-native.mjs), each after an observation that passed: joining the claim to the merge queue and extending
 //     its lease; a join is followed by one more observation, which may come after the window, and a ready head then
@@ -907,7 +907,7 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
       const observed = await readback(job, externalId, stored.details.checkRunId, 'success');
       const after = await boundary(job);
       check(after.bindingSha256 === before.bindingSha256, 'CONTROL_CONSUMER_AUTHORITY_CHANGED'); assertLive(); check(fresh(after.facts, clock()), 'CONTROL_CONSUMPTION_EXPIRED');
-      const proof = freeze({ contract: 'clued.independent-ci.control-consumption/2', domain, producer: 'independent-control-checks-v2', subject: subjectOfV2(job), claim: claimGeneration(batchClaim),
+      const proof = freeze({ contract: 'whimwren.independent-ci.control-consumption/2', domain, producer: 'independent-control-checks-v2', subject: subjectOfV2(job), claim: claimGeneration(batchClaim),
         definition: definitionFor(job), check: structuredClone(observed), effectKey: key, journalRevision: stored.revision, bindingSha256: after.bindingSha256, sourceBindingSha256: after.sourceBindingSha256,
         nativeObservationBeforeSha256: before.facts.observationSha256, nativeObservationAfterSha256: after.facts.observationSha256, observedAt: after.facts.observedAt, claimExpiresAt: after.facts.claimExpiresAt,
         mergeSlot: structuredClone(after.facts.mergeSlot), mergeQueueHead: after.facts.mergeQueueHead, productionAuthorized: production, qualificationIssued: false, nativeTicketIssued: false });

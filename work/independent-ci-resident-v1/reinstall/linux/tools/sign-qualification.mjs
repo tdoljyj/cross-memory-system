@@ -1,7 +1,7 @@
 // Reinstall of a node (one path for every node; Source v1 is retired and phase A moves any leftover of it aside). Root, Linux, the
 // pinned toolchain node: sign the three runtime qualifications v2 of the new Source with the node's EXISTING result key. It reads the
 // private key itself and never prints, copies or logs it. The lineage is the node's installed, signed v2 qualifications:
-//   - the INSTALLED, signed v2 qualification of the same role (/etc/clued-independent-ci/roles-v3, read before phase B moves it aside)
+//   - the INSTALLED, signed v2 qualification of the same role (/etc/whimwren-independent-ci/roles-v3, read before phase B moves it aside)
 //     verifies against the node's public key and names that key, and the new payload is that payload with only the Source values
 //     derive-roles changes (sourceManifestSha256, the two refs, the five Source pins) and qualifiedAt different: same image, key,
 //     runtime identity, isolation facts and everything else;
@@ -11,7 +11,7 @@
 //     check-host.py / first-node-facts.py, phase A's own decision) and a policy pin that is not the live file's sha256 is refused.
 // canonicalJson, ROLES and FIXED are shared with sign-first-qualification.mjs (a first install).
 //
-//   /var/lib/clued-independent-ci/toolchain-build-legacy-v1/node sign-qualification.mjs --in DIR --out NEW_DIR
+//   /var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node sign-qualification.mjs --in DIR --out NEW_DIR
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
@@ -33,9 +33,9 @@ function liveHostSha(file) {
   return sha256(fs.readFileSync(file));
 }
 export const FIXED = Object.freeze({
-  key: '/etc/clued-independent-ci/verify-result-key.pem',
-  pub: '/etc/clued-independent-ci/verify-result-public.pem',
-  node: '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node',
+  key: '/etc/whimwren-independent-ci/verify-result-key.pem',
+  pub: '/etc/whimwren-independent-ci/verify-result-public.pem',
+  node: '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node',
   liveSha: liveHostSha,
 });
 // Byte-identical to worker-v2.mjs#canonicalJson (what loadQualifiedPolicyV2 verifies the signature over).
@@ -46,7 +46,7 @@ export function canonicalJson(value) {
   return JSON.stringify(value);
 }
 
-export const INSTALLED_V2 = '/etc/clued-independent-ci/roles-v3';
+export const INSTALLED_V2 = '/etc/whimwren-independent-ci/roles-v3';
 const FACTS = ['prCannotReadSignerKey', 'noControllerMounts', 'noCredentials', 'networkDisabled', 'cleanupQualified'];
 const BIND = ['runtimeIdentity', 'sourceManifestSha256', 'image', 'entrySha256', 'qualificationSha256', 'executionMode', 'workerSha256', 'proofSha256',
   'jobSha256', 'nodeExecutable', 'keyId', 'hostAcceptanceRef', 'sourceAcceptanceRef'];

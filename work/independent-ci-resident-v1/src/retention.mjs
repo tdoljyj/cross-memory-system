@@ -3,11 +3,11 @@
 // 1. The 50 GB reminder (unchanged): when what the archives keep exceeds the policy threshold the service writes ONE
 //    reminder receipt per day. Measured: the Windows spool archives (formal-spool\archive-*, failed-*), the resident's own
 //    derived batch packages (work\) and companion bundles (bundles\), and, through the companion, the Linux spool archives
-//    (clued-ci-resident-linux archive-usage). An unreadable entry makes the measurement incomplete; an incomplete
+//    (whimwren-ci-resident-linux archive-usage). An unreadable entry makes the measurement incomplete; an incomplete
 //    measurement can still remind (never the other way round), and says so.
 //
 // 2. The retention rule (§35; Node Resource Governance Standard v1, config/node-governance-standard.json archive_success /
-//    archive_failure): per spool (Windows here, Linux in clued-ci-resident-linux archive-prune, the same rule), the
+//    archive_failure): per spool (Windows here, Linux in whimwren-ci-resident-linux archive-prune, the same rule), the
 //    success class (archive-*, completed-*) keeps 14 days and the failure class (failed-*: failures, HALTs, Owner aborts)
 //    30 days, each at most its newest 20 GiB, never fewer than its newest 10 directories; beyond that the oldest are
 //    deleted. Archives the Owner lists in the keep list (resident\owner\retention-keep.json: the archives an open Task, Bug
@@ -24,7 +24,7 @@
 // for its whole timeout (archive-usage: 3 minutes) and the service loop with it.
 //
 // The merge train's state (step 3c-2b, DESIGN §41.7) is not pruned here: state\v2\train-shadow, train-sweep, green-ledger\closed
-// and the month segments of state\v2\receipts are clued-control's (the service may only read state\v2\receipts), so stage 10
+// and the month segments of state\v2\receipts are whimwren-control's (the service may only read state\v2\receipts), so stage 10
 // prunes and segments them itself (Source v2 resident-v2/state-retention.mjs; its pass records in state\v2\receipts\retention\).
 // The resident's own receipt chain is never deleted: it is closed by month (receipts.mjs), which keeps its start bounded.
 import fs from 'node:fs/promises';
@@ -40,7 +40,7 @@ const DAY = 86_400_000;
 const GIB = 1024 ** 3;
 // The standard's numbers (held equal to config/node-governance-standard.json by test/retention.test.mjs).
 export const RETENTION_RULE = Object.freeze({ classBudgetBytes: 20 * GIB, minKeepPerClass: 10, maxDeletesPerPass: 16, maxAgeDays: Object.freeze({ success: 14, failure: 30 }) });
-// The archive kinds the archive tools create (src/archive.mjs, resident-v2/archive-windows-spool.ps1, clued-ci-resident-linux);
+// The archive kinds the archive tools create (src/archive.mjs, resident-v2/archive-windows-spool.ps1, whimwren-ci-resident-linux);
 // any other name below the spool root is never considered for deletion. The length bound keeps a pass's answer within the
 // mailbox's 4 KB.
 export const ARCHIVE_NAME = /^(archive|completed|failed)-[0-9A-Za-z-]{1,90}$/;

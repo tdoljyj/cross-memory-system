@@ -5,7 +5,7 @@
 #   wsl -d <distribution> -u root -- /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C /usr/bin/bash --noprofile --norc make-result-key.sh
 set -euo pipefail
 umask 077
-D=/etc/clued-independent-ci
+D=/etc/whimwren-independent-ci
 K=$D/verify-result-key.pem
 P=$D/verify-result-public.pem
 refuse() { echo "{\"status\":\"REFUSED\",\"code\":\"$1\"}"; exit 1; }

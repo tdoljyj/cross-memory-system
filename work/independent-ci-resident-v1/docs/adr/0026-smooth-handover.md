@@ -3,8 +3,8 @@
 - 状态：已实现（分支 `claude/smooth-node-handover`，未安装；服务端迁移未上线）
 - 日期：2026-11-12
 - Owner Decision：Owner 2026-11-12 的要求（“丝滑一点，否则一台出问题要等好久”；探测约 1 分钟、保留“先收旧、至少等 5 分钟、再给新”）。失联判定：Owner 2026-11-12 最终定为 5 分钟（Decision `b2e25a57` v3），仅替代 `199cf3de`（[ADR 0013](0013-multi-node-failover.md)）中的失联时长（30 分钟），该 Decision 的其余条件不变。失联接班不再重复等 5 分钟（安静的旧持有者，见决定第 6 条）：Owner 2026-11-12 要求，故障接班压到约 5–6 分钟且安全不退化。
-- 代码：`src/role-probe.mjs`、`src/companion-heartbeat.mjs`、`src/node-duty.mjs`（`dutyCut`）、`src/pr-status.mjs`、`src/companion-main.mjs`；服务端迁移 `apps/clued-cloud/supabase/migrations/20261112130500_ci_failover_fast_v1.sql`；页面 `apps/clued-cloud/app/bindings/failover/page.tsx`
-- 测试：`test/handover-timing.test.mjs`（端到端时序）、`test/role-probe.test.mjs`、`test/node-mode.test.mjs`、`test/node-duty.test.mjs`、`test/companion-heartbeat.test.mjs`；`apps/clued-cloud/tests/merge-train-failover-db.test.mjs`、`merge-train-failover-ui.test.mjs`
+- 代码：`src/role-probe.mjs`、`src/companion-heartbeat.mjs`、`src/node-duty.mjs`（`dutyCut`）、`src/pr-status.mjs`、`src/companion-main.mjs`；服务端迁移 `apps/whimwren-cloud/supabase/migrations/20261112130500_ci_failover_fast_v1.sql`；页面 `apps/whimwren-cloud/app/bindings/failover/page.tsx`
+- 测试：`test/handover-timing.test.mjs`（端到端时序）、`test/role-probe.test.mjs`、`test/node-mode.test.mjs`、`test/node-duty.test.mjs`、`test/companion-heartbeat.test.mjs`；`apps/whimwren-cloud/tests/merge-train-failover-db.test.mjs`、`merge-train-failover-ui.test.mjs`
 
 ## 适用范围
 

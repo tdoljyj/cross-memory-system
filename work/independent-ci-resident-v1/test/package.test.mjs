@@ -47,18 +47,18 @@ test('the install package is assembled create-only, pins every file and binds po
   Object.assign(companionInput.companion, { node: profile, nodeProfileSha256: nodeProfileSha256(profile), distribution: profile.wslDistribution });
   const policyFile = path.join(root, 'policy.json'), companionFile = path.join(root, 'companion.json');
   await fs.writeFile(policyFile, JSON.stringify(policyInput)); await fs.writeFile(companionFile, JSON.stringify(companionInput));
-  const pins = [{ installedPath: '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node', sha256: 'c'.repeat(64) }];
+  const pins = [{ installedPath: '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node', sha256: 'c'.repeat(64) }];
   const sourceFiles = ['work/actions-hosted-migration/independent-ci-v1/src/resident-v2/derive-batch.mjs', ...BRIDGE_FILES.map(n => `${BRIDGE}/${n}`)];
   const r = await buildPackage({ out, policyFile, companionFile, nodeExe: node,
     recordDir: record, sourceRoot: REPO_ROOT, sourceFiles, linuxExternalPins: pins });
   assert.equal(r.ciSourceManifestSha256, fx.recordManifest.sourceManifestSha256);
   const linux = JSON.parse(await fs.readFile(path.join(out, 'linux', 'manifest.json'), 'utf8'));
   assert.ok(linux.files.every(f => f.installedPath.startsWith('/')), 'Linux pins name installed paths');
-  assert.ok(linux.files.some(f => f.installedPath === '/etc/systemd/system/clued-ci-worker@.service'));
+  assert.ok(linux.files.some(f => f.installedPath === '/etc/systemd/system/whimwren-ci-worker@.service'));
   assert.ok(linux.files.some(f => f.installedPath.endsWith('/node')), 'external entry points are pinned too');
-  assert.ok(!linux.files.some(f => f.installedPath.endsWith('clued-ci-install-source-v2')), 'the one-time Source v2 installer is not a unit-guard pin');
+  assert.ok(!linux.files.some(f => f.installedPath.endsWith('whimwren-ci-install-source-v2')), 'the one-time Source v2 installer is not a unit-guard pin');
   assert.match(r.linuxSourceV2InstallerSha256, /^[0-9a-f]{64}$/);
-  assert.equal(r.linuxSourceV2InstallerSha256, sha256(await fs.readFile(path.join(out, 'linux', 'bin', 'clued-ci-install-source-v2'))));
+  assert.equal(r.linuxSourceV2InstallerSha256, sha256(await fs.readFile(path.join(out, 'linux', 'bin', 'whimwren-ci-install-source-v2'))));
   assert.equal(r.packageManifestSha256, sha256(await fs.readFile(path.join(out, 'package-manifest.json'))));
   const pkg = JSON.parse(await fs.readFile(path.join(out, 'package-manifest.json'), 'utf8'));
   const shape = /^(?:(?:resident|source)\\[0-9a-f]{64}(?:\\[A-Za-z0-9_.@-]+)+|(?:config|runtime|bin|helpers|record)\\[A-Za-z0-9_.@-]+)$/;
@@ -130,8 +130,8 @@ async function inputs(t) {
   await fs.writeFile(policyFile, JSON.stringify(policyInput)); await fs.writeFile(companionFile, JSON.stringify(companionInput));
   const upgraderConfigFile = path.join(root, 'upgrader.json');
   await fs.writeFile(upgraderConfigFile, JSON.stringify({ contract: UPGRADER_CONFIG_CONTRACT, node: profile.nodeName, nodeProfileSha256: nodeProfileSha256(profile), ownerSid: profile.ownerSid,
-    root: 'C:\\ProgramData\\CluedIndependentCI\\resident', supabaseUrl: 'https://example.invalid', publishableKey: 'sb_publishable_test', confirmOrigin: 'https://example.invalid',
-    tokenFile: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\resident-upgrade.token', timeouts: {}, keepUpgradeOrdinals: 3 }));
+    root: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident', supabaseUrl: 'https://example.invalid', publishableKey: 'sb_publishable_test', confirmOrigin: 'https://example.invalid',
+    tokenFile: 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\secrets\\resident-upgrade.token', timeouts: {}, keepUpgradeOrdinals: 3 }));
   const bundle = path.join(root, 'source.bundle');
   await fs.writeFile(bundle, 'a git bundle stand-in');
   return { root, node, record, profile, policyInput, policyFile, companionFile, upgraderConfigFile, bundle };
@@ -263,18 +263,19 @@ test('policy: a /10 policy without a train block passes validatePolicy', async t
   assert.doesNotThrow(() => validatePolicy(v10));
 });
 
-// B7 rename: a /10 policy and a companion configuration written before the rename (installed nodes, published packages) carry the clued
-// names; both still validate, the policy with its /10 roleProbe, while the examples (what is written now) carry whimwren.
-test('policy and companion configuration: the clued names of before the rename are still read', async () => {
+// Whimwren rename, round C: no node carries a policy or companion configuration of before the rename, so only the Whimwren
+// contract names are read; the pre-rename names are refused like any other unknown contract.
+test('policy and companion configuration: only the Whimwren contract names are read, the pre-rename ones are refused', async () => {
   const policy = JSON.parse(await fs.readFile(path.join(HERE, 'config', 'policy.v10.example.json'), 'utf8'));
   assert.equal(policy.contract, 'whimwren.independent-ci.resident-policy/10');
-  const old = validatePolicy({ ...policy, contract: 'clued.independent-ci.resident-policy/10' });
-  assert.deepEqual(old.roleProbe, validatePolicy(policy).roleProbe);
+  assert.ok(validatePolicy(policy).roleProbe, 'the /10 policy keeps its roleProbe');
+  assert.throws(() => validatePolicy({ ...policy, contract: 'clued.independent-ci.resident-policy/10' }), { code: 'POLICY_KEYS_INVALID' });
   assert.throws(() => validatePolicy({ ...policy, contract: 'whimwren.independent-ci.resident-policy/11' }));
   const companion = JSON.parse(await fs.readFile(path.join(HERE, 'config', 'companion.example.json'), 'utf8')).companion;
   assert.equal(companion.contract, 'whimwren.independent-ci.resident-companion-config/2');
   const { validateCompanionConfig } = await import('../src/companion.mjs');
-  assert.equal(validateCompanionConfig({ ...companion, contract: 'clued.independent-ci.resident-companion-config/2' }).contract, 'clued.independent-ci.resident-companion-config/2');
+  assert.equal(validateCompanionConfig(companion).contract, 'whimwren.independent-ci.resident-companion-config/2');
+  assert.throws(() => validateCompanionConfig({ ...companion, contract: 'clued.independent-ci.resident-companion-config/2' }), { code: 'COMPANION_CONFIG_CONTRACT_INVALID' });
   assert.throws(() => validateCompanionConfig({ ...companion, contract: 'whimwren.independent-ci.resident-companion-config/3' }), { code: 'COMPANION_CONFIG_CONTRACT_INVALID' });
 });
 
@@ -334,9 +335,9 @@ test('package /4: layout, state compatibility, acceptance, the Linux section wit
   assert.equal(pkg.linux.manifestSha256, sha256(await fs.readFile(path.join(out, 'linux', 'manifest.json'))));
   assert.deepEqual(pkg.linux.sourceV2, { commit: 'f'.repeat(40), bundlePath: 'linux/source-v2/source.bundle', bundleSha256: sha256(await fs.readFile(i.bundle)), rolesDerivedSha256: roles });
   const listed = pkg.linux.files.map(f => f.path).sort();
-  assert.deepEqual(listed, ['linux/bin/clued-ci-install-source-v2', 'linux/bin/clued-ci-resident-linux', 'linux/manifest.json', 'linux/systemd/clued-ci-archive@.service',
-    'linux/systemd/clued-ci-worker@.service', 'linux/systemd/clued-ci-wsprep@.service', 'linux/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs',
-    'linux/upgrade-v2/bin/clued-ci-upgrade-linux', 'linux/upgrade-v2/manifest.json']);
+  assert.deepEqual(listed, ['linux/bin/whimwren-ci-install-source-v2', 'linux/bin/whimwren-ci-resident-linux', 'linux/manifest.json', 'linux/systemd/whimwren-ci-archive@.service',
+    'linux/systemd/whimwren-ci-worker@.service', 'linux/systemd/whimwren-ci-wsprep@.service', 'linux/upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs',
+    'linux/upgrade-v2/bin/whimwren-ci-upgrade-linux', 'linux/upgrade-v2/manifest.json']);
   for (const f of pkg.linux.files) {
     const b = await fs.readFile(path.join(out, ...f.path.split('/')));
     assert.deepEqual([sha256(b), b.length], [f.sha256, f.bytes], f.path);
@@ -344,7 +345,7 @@ test('package /4: layout, state compatibility, acceptance, the Linux section wit
   // the frozen Linux upgrade tool and the signer: the repository's bytes, pinned at their installed paths
   const tool = JSON.parse(await fs.readFile(path.join(out, 'linux', 'upgrade-v2', 'manifest.json'), 'utf8'));
   assert.equal(tool.contract, 'whimwren.independent-ci.linux-upgrade-tool-manifest/1');
-  assert.deepEqual(tool.files.map(f => f.installedPath).sort(), ['/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', '/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux']);
+  assert.deepEqual(tool.files.map(f => f.installedPath).sort(), ['/opt/whimwren-independent-ci/upgrade-v2/bin/whimwren-ci-sign-qualification-v2.mjs', '/opt/whimwren-independent-ci/upgrade-v2/bin/whimwren-ci-upgrade-linux']);
   assert.equal(r.linuxSignerSha256, sha256(await fs.readFile(path.join(HERE, 'linux', 'bin', 'whimwren-ci-sign-qualification-v2.mjs'))));
   assert.equal(r.linuxUpgradeToolSha256, sha256(await fs.readFile(path.join(HERE, 'linux', 'bin', 'whimwren-ci-upgrade-linux'))));
   // the upgrader section: its manifest over the copy, the same as computed from this tree, its own code and the resident modules it imports only
@@ -405,8 +406,8 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
     { path: 'rollout/fleet/fetch.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/fetch.mjs' },
     { path: 'rollout/fleet/tar.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/tar.mjs' },
     { path: 'rollout/fleet/package-lifecycle.ps1', source: 'work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1' },
-    // cbe653ca 第 4 步卡点 A、B：Linux 槽的工具与槽档案随本代走（runner-slot.mjs 按相对路径读，CluedRunnerSlots --operator-wsl 读档案）
-    { path: 'linux/bin/clued-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/whimwren-runner-slots' },
+    // cbe653ca 第 4 步卡点 A、B：Linux 槽的工具与槽档案随本代走（runner-slot.mjs 按相对路径读，WhimwrenRunnerSlots --operator-wsl 读档案）
+    { path: 'linux/bin/whimwren-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/whimwren-runner-slots' },
     { path: 'scripts/ci/self-hosted/node-profiles.json', source: 'scripts/ci/self-hosted/node-profiles.json' },
   ];
   assert.deepEqual(packageTool.RESIDENT_EXTERNAL, external);
@@ -440,7 +441,7 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
     // runner-slot.mjs 读的两个相对路径（工具、槽档案）在打出的包里都有，且就是本代的源文件
     const entry = await fs.readFile(path.join(HERE, 'src', 'runner-slot.mjs'), 'utf8');
     const wanted = [...entry.matchAll(/own\('\.\.\/([^']+)'/g)].map(m => m[1]);
-    assert.deepEqual(wanted, ['linux/bin/clued-runner-slots', 'scripts/ci/self-hosted/node-profiles.json']);
+    assert.deepEqual(wanted, ['linux/bin/whimwren-runner-slots', 'scripts/ci/self-hosted/node-profiles.json']);
     for (const p of wanted) {
       const row = manifest.files.find(f => f.path === p);
       assert.ok(row, `包内有 ${p}`);
@@ -460,10 +461,12 @@ test('升级器副本与节点本机升级序号改名后的冻结通道（命�
   // B7-4b：冻结通道只按 PLAN 2.2“Windows 冻结通道”改 upgrade-apply.ps1 与 upgrader/src/plan.mjs（generated slots 按根品牌推出），
   // machine.mjs 等其余闭包文件不动；随重装上线，上一个值 bced58a1…。
   // B7-4b γ r3：upgrade-apply.ps1 的 Get-CompanionLaunchFacts / Invoke-RestartCompanion 取任务文件夹改按品牌推出
-  //（GetFolder('\' + (NodeName 'Whimwren' $Brand))，旧根逐字仍是 '\Clued'）；上一个值 bcb3eed3…。
+  //（GetFolder('\' + (NodeName 'Whimwren' $Brand))，旧根逐字仍是 '\Whimwren'）；上一个值 bcb3eed3…。
   // B7 常驻程序合约名改 whimwren.independent-ci.*：闭包里的合约名随之改，现无节点装着常驻程序（12-25 核过），随重装上线；上一个值 c7cc4bdb…。
   // B7 已发布版本里的 8 个合约名新写 whimwren、读时新旧都认（闭包里只有 upgrade-apply.ps1 的节点档案读取改成新旧都认），同样随重装上线；上一个值 01b2822a…。
-  assert.equal(manifestSha256, 'c9126dcfc6940ca3d6210cac87420703a595888184477b3340ddf7f4265df003');
+  // B7 常驻程序目录改名（服务、任务、日志、环境变量名改 Whimwren；安装根和包内 Linux 布局名不动），现无节点装着常驻程序，随重装上线；上一个值 c9126dcf…；upgrade-apply.ps1 里的 C:\ProgramData\WhimwrenControl 随安装根留旧名后又重算一次。
+  // B7 改名第三轮：安装根改 WhimwrenIndependentCI、删掉旧根迁移和旧名兜底（现无节点装着常驻程序），随重装上线；上一个值 2e2c9385…。
+  assert.equal(manifestSha256, 'a8643b38211437f3962281246b5ac09ded3afe791e0312345361a24ede569c05');
 });
 
 // f3333ba4: store.mjs is in the frozen upgrader copy, so this lands with the reinstall of naming PR-C. readBounded allocates the file's own

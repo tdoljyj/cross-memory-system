@@ -10,7 +10,7 @@
 // 封存舰队等待服务端完成交班、后备验证和摘牌。没有封存历史时，旧流程先升级备班，
 // 再在已允许的停机窗口内升级当班。
 //
-// Nothing here admits anything: the Owner's Grant on the KooYomi page (one per node and package, resource ci-resident:<node>/<sha>)
+// Nothing here admits anything: the Owner's Grant on the Whimwren page (one per node and package, resource ci-resident:<node>/<sha>)
 // admits each upgrade. This tool only says what is due.
 import fs from 'node:fs/promises';
 import path from 'node:path';

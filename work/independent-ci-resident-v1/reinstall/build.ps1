@@ -3,7 +3,7 @@
 #   powershell -NoProfile -File build.ps1 -Config <reinstall-config.json> -Commit <40hex> [-Tag t] [-PackageOnly] [-CiPrincipalQualificationRef <uuid>] [-HostQualificationRef <uuid>]
 #        [-Final -DecisionRef <uuid> -ReceiptRef <uuid> -AcceptedAt <ISO Z> -Rehearsal <rehearsal report> [-LinuxEvidence <file> -LinuxVersionFacts <file> [-LinuxAdoptedPackage <dir>]]]
 # Owner acceptance: ONE decision names every acceptance reference (sourceAcceptanceRef, hostQualificationRef, ownerAuthorizationRef,
-# ownerPackageAcceptanceRef, publisherQualificationRef, ownerDecisionRef) and its KooYomi receipt names installationReceiptRef and
+# ownerPackageAcceptanceRef, publisherQualificationRef, ownerDecisionRef) and its Whimwren receipt names installationReceiptRef and
 # ownerReceiptRef; ciPrincipalQualificationRef is -CiPrincipalQualificationRef, else the base record's (the same connection only);
 # hostQualificationRef is -HostQualificationRef when the Owner decided the node's Linux host qualification separately (a first install,
 # README section 8c), else the decision. Without

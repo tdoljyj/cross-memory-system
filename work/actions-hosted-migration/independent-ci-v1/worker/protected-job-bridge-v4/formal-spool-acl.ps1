@@ -9,15 +9,15 @@ param([Parameter(Mandatory=$true)][string]$LiteralTarget, [Parameter(Mandatory=$
   [switch]$RelayReadOutgoing, [switch]$ReadFile, [string]$SecretRoot,
   [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedNodeProfileSha256)
 $ErrorActionPreference = 'Stop'
-# B7 delta 1s (FABLE revision 41): the install root this Source copy sits in (the legacy root under neither).
-$CiRoot=if($PSScriptRoot -match '(?i)WhimwrenIndependentCI'){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
+# The install root (Whimwren rename, round C: one root).
+$CiRoot='C:\ProgramData\WhimwrenIndependentCI'
 $NodeLease=$null
 Add-Type -Path (Join-Path $PSScriptRoot '..\..\src\resident-v2\windows\NodeProfileV2.cs') -ReferencedAssemblies @('System.dll','System.Core.dll','System.Web.Extensions.dll')
-# Source v2 (DESIGN S3): NT SERVICE\CluedCIResident holds exactly the masks resident-v2/acl-model.json adds
+# Source v2 (DESIGN S3): NT SERVICE\WhimwrenCIResident holds exactly the masks resident-v2/acl-model.json adds
 # (list/traverse + add-subdirectory on the spool, list/traverse + delete-child on incoming/outgoing, read on
 # their files). Those exact grants are the only extra allowance; any other right for it, or any other SID, is
 # still WRITABLE_ANCESTOR_REFUSED. The resident can archive (rename) records, never create one.
-$ResidentSid = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
+$ResidentSid = 'S-1-5-80-642663610-3801659025-165086513-464666502-2648882447'
 # Hold every ancestor against rename/replacement. Read only the handle whose
 # owner/DACL/type/path have actually been checked; return no diagnostics/bytes on refusal.
 Add-Type -TypeDefinition @'
@@ -26,7 +26,7 @@ using System.IO;
 using System.Text;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
-public static class CluedRuntimeRead {
+public static class WhimwrenRuntimeRead {
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
   static extern SafeFileHandle CreateFileW(string p,uint a,uint s,IntPtr x,uint c,uint f,IntPtr t);
   [DllImport("kernel32.dll", SetLastError=true)]
@@ -114,8 +114,8 @@ try {
     [Security.AccessControl.FileSystemRights]::TakeOwnership -bor [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles
   foreach ($item in $chain) {
     $isLeaf = [string]::Equals($item,$target,[StringComparison]::OrdinalIgnoreCase)
-    $h = [CluedRuntimeRead]::Open($item,($ReadFile -and $isLeaf)); $held.Add($h)
-    $security = [CluedRuntimeRead]::Security($h)
+    $h = [WhimwrenRuntimeRead]::Open($item,($ReadFile -and $isLeaf)); $held.Add($h)
+    $security = [WhimwrenRuntimeRead]::Security($h)
     $raw = New-Object Security.AccessControl.RawSecurityDescriptor($security,0)
     if ($null -eq $raw.DiscretionaryAcl) { throw 'NULL_DACL_REFUSED' }
     $acl = New-Object Security.AccessControl.FileSecurity
@@ -143,7 +143,7 @@ try {
     }
   }
   }
-  if ($ReadFile) { [Console]::Out.Write([Convert]::ToBase64String([CluedRuntimeRead]::Read($held[$held.Count-1]))) }
+  if ($ReadFile) { [Console]::Out.Write([Convert]::ToBase64String([WhimwrenRuntimeRead]::Read($held[$held.Count-1]))) }
   exit 0
 } catch { exit 2 }
 finally { foreach ($handle in $held) { $handle.Dispose() }; if($null -ne $NodeLease){$NodeLease.Dispose()} }

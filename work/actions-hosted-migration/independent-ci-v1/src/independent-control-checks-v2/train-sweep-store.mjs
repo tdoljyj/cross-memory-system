@@ -1,11 +1,11 @@
 // Sweep records of stage 10 (step 3c-2b; DESIGN §41.2, §41.3, §41.6): create-only files under state\v2\train-sweep
-// (clued-control only, acl-model.json). Same write discipline as the green ledger and the shadow records: written whole
+// (whimwren-control only, acl-model.json). Same write discipline as the green ledger and the shadow records: written whole
 // under a temporary name, synced, hard-linked into place (a link never replaces a file), the temporary name removed.
-//   proof-<ms>-<runId>-<nonce>.json       clued.independent-ci.train-sweep-proof/1: what one run proved about the front
+//   proof-<ms>-<runId>-<nonce>.json       whimwren.independent-ci.train-sweep-proof/1: what one run proved about the front
 //                                         (stage 8's trainHeadReady reads the newest: INTERFACES §4)
-//   full-<mode>-<ms>-<runId>-<nonce>.json clued.independent-ci.train-full-sweep/1: the incremental cursor and the
+//   full-<mode>-<ms>-<runId>-<nonce>.json whimwren.independent-ci.train-full-sweep/1: the incremental cursor and the
 //                                         segmented full sweep of one mode (shadow sweeps never count for on)
-//   front-<ms>-<runId>-<nonce>.json       clued.independent-ci.train-front-batch/1: one front batch this node opened
+//   front-<ms>-<runId>-<nonce>.json       whimwren.independent-ci.train-front-batch/1: one front batch this node opened
 //                                         (at most two per head, §41.4; T, S and S's tree for the landing check)
 //   strict-proof-<ms>-<runId>-<nonce>.json limited non-front coverage; never a v1 full-sweep proof or cross-epoch authority
 //   strict-round-<ms>-<runId>-<nonce>.json independent coverage cursor, including unresolved two-readback revocations
@@ -14,7 +14,7 @@
 //                                         an old count without IDs stays latched until a real complete all round
 //   landing-batch-<ms>-<runId>-<nonce>.json whimwren.independent-ci.train-landing-batch/1 (push mode, resident ADR 0018 §3): one batch
 //                                         this node opened: T, S, S's tree and the members in batch order (the front first)
-//   landing-state-<ms>-<runId>-<nonce>.json clued.independent-ci.train-landing-state/1: the riders kept out (bad heads), the bisection
+//   landing-state-<ms>-<runId>-<nonce>.json whimwren.independent-ci.train-landing-state/1: the riders kept out (bad heads), the bisection
 //                                         suspect, the batches whose members were all adopted and the failures already handled
 // Legacy readers take the newest valid record and count unreadable names (`torn`; `refused` for newer proofs/fronts).
 // Strict readers refuse a torn record at or after the newest valid timestamp, and refuse contradictory valid records
@@ -28,18 +28,18 @@ import { MAX_BAD, MAX_ADOPTED, BATCH_MAX_LIMIT } from './train-landing.mjs';
 import { STRICT_PROOF_CONTRACT, STRICT_ROUND_CONTRACT, STRICT_FRONT_PROOF_CONTRACT, validateStrictProof, validateStrictRound, validateStrictFrontProof, sameStrictIdentity } from './train-strict.mjs';
 import { SCAN_CONTRACT, validateScanProgress } from './train-scan-progress.mjs';
 
-export const SWEEP_PROOF_CONTRACT = 'clued.independent-ci.train-sweep-proof/1';
-export const FULL_SWEEP_CONTRACT = 'clued.independent-ci.train-full-sweep/1';
-export const FRONT_BATCH_CONTRACT = 'clued.independent-ci.train-front-batch/1';
-export const PENDING_REVOCATIONS_CONTRACT = 'clued.independent-ci.pending-revocations/1';
+export const SWEEP_PROOF_CONTRACT = 'whimwren.independent-ci.train-sweep-proof/1';
+export const FULL_SWEEP_CONTRACT = 'whimwren.independent-ci.train-full-sweep/1';
+export const FRONT_BATCH_CONTRACT = 'whimwren.independent-ci.train-front-batch/1';
+export const PENDING_REVOCATIONS_CONTRACT = 'whimwren.independent-ci.pending-revocations/1';
 export const LANDING_BATCH_CONTRACT = 'whimwren.independent-ci.train-landing-batch/1';
-export const LANDING_STATE_CONTRACT = 'clued.independent-ci.train-landing-state/1';
+export const LANDING_STATE_CONTRACT = 'whimwren.independent-ci.train-landing-state/1';
 // Review 3 medium 1: when stage 10 saw the merge slot of a front head go green, so the 60-minute wait keeps its one start when a later round
 // cannot read the checks.
-export const SLOT_GREEN_CONTRACT = 'clued.independent-ci.train-slot-green/1';
+export const SLOT_GREEN_CONTRACT = 'whimwren.independent-ci.train-slot-green/1';
 export const SLOT_GREEN_FIELDS = Object.freeze(['contract', 'writtenAt', 'runId', 'pr', 'headSha', 'slotGreenAt']);
 // Review 4 medium 2: when this node first saw a head at the front, the 60 minutes' start when no merge-slot time is known.
-export const FRONT_SEEN_CONTRACT = 'clued.independent-ci.train-front-seen/1';
+export const FRONT_SEEN_CONTRACT = 'whimwren.independent-ci.train-front-seen/1';
 export const FRONT_SEEN_FIELDS = Object.freeze(['contract', 'writtenAt', 'runId', 'pr', 'headSha', 'seenAt']);
 export const LANDING_BATCH_FIELDS = Object.freeze(['contract', 'writtenAt', 'runId', 'frontPr', 'frontHeadSha', 'baseSha', 'testSha', 'testTree', 'attempt', 'members']);
 export const LANDING_STATE_FIELDS = Object.freeze(['contract', 'writtenAt', 'runId', 'bad', 'suspect', 'adopted', 'handled']);

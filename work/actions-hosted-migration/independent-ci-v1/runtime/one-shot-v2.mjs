@@ -1,4 +1,4 @@
-// Check-publisher entry of Source v2 (stages 3, 5, 7), run by the generic helper as clued-control:
+// Check-publisher entry of Source v2 (stages 3, 5, 7), run by the generic helper as whimwren-control:
 //   node one-shot-v2.mjs --run --stage <nonce> --config-sha256 <sha>
 // One signed scanner result (copied by the resident from the spool into this stage's own input
 // directory) -> one independently verified check publication (staged-check-publisher-v2.mjs).
@@ -46,7 +46,7 @@ export function protectedFactsFromVerify({ job, batchClaim, body, status, config
     claim: { claimId: claim.claim_id, fence: claim.fence, epoch: claim.execution_epoch }, executionPolicy: body.execution_policy, guarded: effectiveGuard(body.execution_policy, claim.lease_key_required) };
 }
 
-// Bounded retry of the verify request (KooYomi Task a3ad42a9; the issuer's RETRY_WAITS_MS, resident DESIGN §7.8). A
+// Bounded retry of the verify request (Whimwren Task a3ad42a9; the issuer's RETRY_WAITS_MS, resident DESIGN §7.8). A
 // request that timed out or failed on the network, or that Native answered 5xx or 429 (the anon role's 3 s statement
 // timeout is a 500/57014), is sent again after 1, 2 and 4 s, and only while the wait still leaves a short attempt
 // before OBSERVE_BUDGET_MS from the first request (monotonic time; the changed-paths read before it has its own

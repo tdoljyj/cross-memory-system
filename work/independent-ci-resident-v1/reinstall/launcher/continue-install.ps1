@@ -11,15 +11,9 @@
 # Every continuation also writes into its own launch directory what a later continuation reads (linux-report.json, uninstall-report.json,
 # the post-install reports it carried), so that a continuation can be continued in turn from its own launch directory alone.
 # B7-4b: the node's brand is read off the resident root, never a switch; the code writes the Whimwren name and the old
-# Clued name is derived. The root is the old one until the root switch (PR-delta).
-function Get-NodeBrand([string]$Path) {
-  if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }
-  return 'clued'
-}
-function NodeName([string]$Name, [string]$Brand) {
-  if ($Brand -eq 'whimwren') { return $Name }
-  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
-}
+# Whimwren name is derived. The root is the old one until the root switch (PR-delta).
+function Get-NodeBrand([string]$Path) { return 'whimwren' }
+function NodeName([string]$Name, [string]$Brand) { return $Name }
 function Get-ContinueNodeBrand { Get-NodeBrand ([string]$InstalledRoot) }
 function Get-ContinueUninstallProcesses {
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
@@ -317,7 +311,7 @@ function Step-ContinueAfterInstall {
 # fixed too: a pause in force that names it is this step already done, and no second request is written. Anything else: the launcher's
 # own Step-PauseAfterInstall, unchanged.
 function Step-ContinuePauseAfterInstall([bool]$verified) {
-  $want = Sha256Bytes ($U8.GetBytes('{"contract":"clued.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}'))
+  $want = Sha256Bytes ($U8.GetBytes('{"contract":"whimwren.independent-ci.resident-pause/1","reason":"' + $PauseReason + '"}'))
   $pausedFile = Join-Path $InstalledRoot 'state\PAUSED.json'
   $named = try { if ([IO.File]::Exists($pausedFile)) { [string](Get-Key (Get-Key (Parse-Json ([IO.File]::ReadAllText($pausedFile))) 'source') 'requestSha256') } else { $null } } catch { $null }
   if (-not ($verified -and $named -ceq $want)) { return (Step-PauseAfterInstall $verified) }

@@ -30,7 +30,7 @@
       "object_type": "ModelInvocationRequest",
       "adapter_version": "m1-static-v1",
       "attempt_id": "att_m1_static_001",
-      "binding_ref": "sha256:4c341f30c6fbaca6f3c36dbb99ae507d5ce084db645efbdf34aebc80c786baa8",
+      "binding_ref": "sha256:585f945dafdefe2e2e65058d221ab77ff7afe6a7c7919dcf1ff5869991a41f30",
       "budgets": {
         "currency": "USD",
         "currency_exponent": 2,
@@ -73,7 +73,7 @@
       "security_profile_id": "m1-static-no-exec",
       "step_deadline": "2026-09-19T00:00:00Z",
       "subject_ref": "sha256:d5a1dc19c0240652c691797b2c1de593419aef5849c10d34730941e99b7524c0",
-      "template_hash": "sha256:9bfbbe579c31d52f51e2f15330b306de901e096931c83f074bd7373c8025c804",
+      "template_hash": "sha256:387a31eef00e862b5c962c6ef165b9a33d015dcfb93c5616b61acc38cdf0f975",
       "training_mode": "none",
       "training_opt_in_receipt_ref": null
     }
@@ -132,7 +132,7 @@
         "scrub_wall_clock_budget_ms": 0,
         "validation_budget_ms": 100
       },
-      "request_digest": "sha256:6bb6b5a338136eb70e5af216200216fa095eededd8d3999690972432cafc4fe3",
+      "request_digest": "sha256:8597926c5df50ab27a2a1e288b1a86afe3fa20f607d3298ca39736f392445d2d",
       "response_summary": "Static harness fixture only; no model execution occurred.",
       "result_id": "res_m1_static_001",
       "retention_mode": "ephemeral",
@@ -144,7 +144,7 @@
       "started_at": "2026-09-18T09:45:00Z",
       "stop_reason": null,
       "subject_projection": "sha256:d5a1dc19c0240652c691797b2c1de593419aef5849c10d34730941e99b7524c0",
-      "template_hash": "sha256:9bfbbe579c31d52f51e2f15330b306de901e096931c83f074bd7373c8025c804",
+      "template_hash": "sha256:387a31eef00e862b5c962c6ef165b9a33d015dcfb93c5616b61acc38cdf0f975",
       "training_mode": "none",
       "usage": {
         "cost_minor_units": 0,
@@ -162,7 +162,7 @@
       "adapter_version": "m1-static-v1",
       "attempt_id": "att_m1_static_001",
       "authority": "NON_AUTHORITATIVE_CANDIDATE",
-      "binding_ref": "sha256:4c341f30c6fbaca6f3c36dbb99ae507d5ce084db645efbdf34aebc80c786baa8",
+      "binding_ref": "sha256:585f945dafdefe2e2e65058d221ab77ff7afe6a7c7919dcf1ff5869991a41f30",
       "candidate_id": "cand_m1_static_001",
       "canonical_status": "NOT_CANONICAL",
       "capability": "structured_generate",
@@ -173,7 +173,7 @@
       "immutability": "IMMUTABLE_APPEND_ONLY",
       "input_digest": "sha256:3c7686ce0091272427265406b6a321ea1c8e209e74f8f24cb781330b09cf951c",
       "invocation_id": "inv_m1_static_001",
-      "invocation_result_digest": "sha256:e0b2603ebd77ce0399e82a0d5a91bc1af7dd83ab8fdc3cd5e793c744c4e1dbb2",
+      "invocation_result_digest": "sha256:a368982d769bbace6c8825d804cc5467329d7f1eaf53b96e938eb8761dcf0c9c",
       "invocation_result_id": "res_m1_static_001",
       "lifecycle_projection_authority": "EVENT_DECISION_RECEIPT_ONLY",
       "model_id": "qwen-qwen3.5-0.8b",
@@ -194,7 +194,7 @@
       "schema_version": "2.0",
       "scope_digest": "sha256:60f9791f21972e25f9207096dc784f885e6567c1d37a2a661ba553fd078924c8",
       "subject_ref": "sha256:d5a1dc19c0240652c691797b2c1de593419aef5849c10d34730941e99b7524c0",
-      "template_hash": "sha256:9bfbbe579c31d52f51e2f15330b306de901e096931c83f074bd7373c8025c804",
+      "template_hash": "sha256:387a31eef00e862b5c962c6ef165b9a33d015dcfb93c5616b61acc38cdf0f975",
       "training_mode": "none"
     }
   },

@@ -11,7 +11,7 @@ import { tempDir } from './resident-v2-fixtures.mjs';
 const ADMISSION = Object.freeze({ stage: 1, entryRole: 'work-admission' });
 async function carried(t, result, plan = ADMISSION) {
   const nonce = randomUUID().replace(/-/g, '');
-  const written = await writeOutcome({ receiptsRoot: await tempDir(t, 'clued-settled-merged-'), nonce, plan, jobIds: [], result });
+  const written = await writeOutcome({ receiptsRoot: await tempDir(t, 'whimwren-settled-merged-'), nonce, plan, jobIds: [], result });
   assert.equal(validateOutcome(written, { nonce, plan }), written, 'the record is a bound outcome');
   return { written, facts: outcomeFacts(written) };
 }

@@ -1,9 +1,9 @@
-// Entry point of the companion. M5 (ADR 0022): the scheduled task "\Clued\CluedCIResidentCompanion" (principal = the Owner,
+// Entry point of the companion. M5 (ADR 0022): the scheduled task "\Whimwren\WhimwrenCIResidentCompanion" (principal = the Owner,
 // RunLevel LeastPrivilege; a password logon at boot and every 15 minutes, or, before the switch and after a fall-back, the Owner's
-// interactive token at log-on) runs bin\CluedCompanionSupervisor.exe, which starts this entry with a whitelisted environment and
+// interactive token at log-on) runs bin\WhimwrenCompanionSupervisor.exe, which starts this entry with a whitelisted environment and
 // restarts it. Code and config live in the admin-only resident directory: the Owner can read and run them but not change them.
 //
-//   node companion-main.mjs --root C:\ProgramData\CluedIndependentCI\resident --config-sha256 <sha>
+//   node companion-main.mjs --root C:\ProgramData\WhimwrenIndependentCI\resident --config-sha256 <sha>
 import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -311,9 +311,9 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   check(os.hostname().toUpperCase() === cfg.node.hostname && sameProfile, 'COMPANION_NODE_IDENTITY_CHANGED');
   // One companion per node (Task 42fe5ae4): op 8e3b3e1b's rollback started one more every minute and all of them served the
   // same mailboxes. Refreshed every minute while the lanes run.
-  const instanceLock = await acquireCompanionLock(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-lock'),
+  const instanceLock = await acquireCompanionLock(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'WhimwrenIndependentCI', 'companion-lock'),
     values.root);
-  const relayLog = createRelayLog({ dir: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-log') });
+  const relayLog = createRelayLog({ dir: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'WhimwrenIndependentCI', 'companion-log') });
   // Windows 子进程会继承 supervisor 的 BelowNormal。在创建 Runner 前将当前进程设为 Normal。
   if (process.platform === 'win32') {
     const normal = os.constants.priority.PRIORITY_NORMAL;
@@ -353,7 +353,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   const alertSources = [];
   const heartbeat = companionHeartbeat({ root: values.root, nodeName: cfg.node.nodeName, ghExe: raw.ghExe, repo: raw.repo,
     runner: heartbeatRunner, runHandover: (a, o) => advisory.run(a, o),
-    storeFile: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-heartbeat.json'), alertSources });
+    storeFile: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'WhimwrenIndependentCI', 'companion-heartbeat.json'), alertSources });
   const mailbox = await Mailbox.open(path.join(values.root, 'mailbox'), Date.now);
   // pr-head (phase 2): the run queue's live PR read runs in the mailbox lane, like every other service request.
   const companion = new Companion({ cfg, mailbox, run: (a, o) => runner.run(a, o), fileExists: exists, sleep, clock: Date.now,
@@ -384,7 +384,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   const panelDispatch = validatePanelDispatchConfig(raw.panelDispatch).enabled && raw.repo === PANEL_REPO
     ? new PanelDispatcher({ nodeName: cfg.node.nodeName, repo: raw.repo, ghExe: raw.ghExe, clock: Date.now, run: (a, o) => panelRunner.run(a, o), readStatus: () => readStatus(values.root),
       notify: async () => {}, trainProtocolVersion: null, dispatchTrainEffect,   // its notices stay on the node (Owner 12-10); null: never a plain POST (the default 1 would send)
-      state: await PanelDispatchState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-panel-dispatch.json')) })
+      state: await PanelDispatchState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'WhimwrenIndependentCI', 'companion-panel-dispatch.json')) })
     : null;
   // The merge reconcile lane went with the old road (PR-A): it scheduled and judged merge work on the PR page.
   // The same holds for the train-front main merge (DESIGN §80) and the admission re-run lane (DESIGN §56.5): both are gone.
@@ -406,7 +406,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   // M5 (ADR 0022 §6 Q1, Q2): the WSL instance this session sees, for the Owner's read-only probe. In the background; never blocks.
   sessionFacts({ wsl: (...l) => [cfg.wslExe, '--distribution', cfg.distribution, '--user', 'root', '--exec', '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin', 'LANG=C', 'LC_ALL=C', ...l],
     run: (a, o) => upgradeRunner.run(a, o) })
-    .then(f => writeSessionFacts(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI'), { ...f, wslClient })).catch(() => {});
+    .then(f => writeSessionFacts(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'WhimwrenIndependentCI'), { ...f, wslClient })).catch(() => {});
   // Only now, with a usable job host and every part of the companion set up: a companion whose job host cannot start a
   // child, or whose set-up failed, sends no heartbeat, so the service starts no batch (DESIGN §24; design r3 review MINOR 1;
   // r3 implementation review MAJOR 2). The beat stops with the lanes; the entry below exits outright, so no timer keeps a

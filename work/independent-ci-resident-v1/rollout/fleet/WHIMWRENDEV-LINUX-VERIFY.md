@@ -1,8 +1,8 @@
-# CluedDev-Linux 上验证 Linux 升级工具的真实 statvfs、FS_IOC_GETVERSION 与逐条目挂载检查
+# WhimwrenDev-Linux 上验证 Linux 升级工具的真实 statvfs、FS_IOC_GETVERSION 与逐条目挂载检查
 
-对象：`R/linux/bin/clued-ci-upgrade-linux`（ee68029c 修复，本分支合并提交 af02e893）。`R = work/independent-ci-resident-v1`。
+对象：`R/linux/bin/whimwren-ci-upgrade-linux`（ee68029c 修复，本分支合并提交 af02e893）。`R = work/independent-ci-resident-v1`。
 
-**状态：只写不跑。协调者同意后才跑。** 只在非生产发行版 `CluedDev-Linux` 里跑，不碰生产发行版，不碰 `/opt/clued-independent-ci`、`/etc/clued-independent-ci` 的真实目录；所有演练树都在 `$W`（发行版里的临时目录，ext4）下，用工具自己的 `paths(prefix)` 把 `/` 换成这个前缀。
+**状态：只写不跑。协调者同意后才跑。** 只在非生产发行版 `WhimwrenDev-Linux` 里跑，不碰生产发行版，不碰 `/opt/whimwren-independent-ci`、`/etc/whimwren-independent-ci` 的真实目录；所有演练树都在 `$W`（发行版里的临时目录，ext4）下，用工具自己的 `paths(prefix)` 把 `/` 换成这个前缀。
 
 ## 工具里要验证的三处
 
@@ -20,32 +20,32 @@
 
 ```powershell
 wsl.exe -l -v
-wsl.exe -d CluedDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c 'cat /etc/os-release | head -2; ls -d /opt/clued-independent-ci /etc/clued-independent-ci 2>&1; python3.12 -V'
+wsl.exe -d WhimwrenDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c 'cat /etc/os-release | head -2; ls -d /opt/whimwren-independent-ci /etc/whimwren-independent-ci 2>&1; python3.12 -V'
 ```
 
-- 做什么：列出发行版，确认目标就是 CluedDev-Linux，并确认里面没有生产布局，有 python3.12。
-- 预期：列表里有 `CluedDev-Linux`；两个 `ls -d` 都输出 `No such file or directory`；`Python 3.12.x`。
-- 通过：三项都满足。只要 `/opt/clued-independent-ci` 存在或名字不对，就停，不继续。
+- 做什么：列出发行版，确认目标就是 WhimwrenDev-Linux，并确认里面没有生产布局，有 python3.12。
+- 预期：列表里有 `WhimwrenDev-Linux`；两个 `ls -d` 都输出 `No such file or directory`；`Python 3.12.x`。
+- 通过：三项都满足。只要 `/opt/whimwren-independent-ci` 存在或名字不对，就停，不继续。
 
-以下命令都在发行版里以 root 运行，写成 `wsl.exe -d CluedDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C /usr/bin/bash --noprofile --norc -c '<命令>'`，或先进入发行版。
+以下命令都在发行版里以 root 运行，写成 `wsl.exe -d WhimwrenDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C /usr/bin/bash --noprofile --norc -c '<命令>'`，或先进入发行版。
 
 ## 1. 准备：工具副本与临时目录
 
 ```bash
 W=$(mktemp -d /root/cdv.XXXXXX) && echo "$W" && df -T "$W" | tail -1
-mkdir -p "$W/tool" && cp /mnt/d/w/fleet-b1/work/independent-ci-resident-v1/linux/bin/clued-ci-upgrade-linux "$W/tool/" && sha256sum "$W/tool/clued-ci-upgrade-linux"
+mkdir -p "$W/tool" && cp /mnt/d/w/fleet-b1/work/independent-ci-resident-v1/linux/bin/whimwren-ci-upgrade-linux "$W/tool/" && sha256sum "$W/tool/whimwren-ci-upgrade-linux"
 ```
 
 - 做什么：在发行版自己的磁盘上建临时目录，复制工具（路径按实际检出位置调整）。
 - 预期：`df -T` 的类型列是 `ext4`；打印出工具的 sha256。
-- 通过：类型是 ext4（不是 9p、overlay、tmpfs）；sha256 与 `sha256sum R/linux/bin/clued-ci-upgrade-linux`（Windows 侧或 git 里）一致。
+- 通过：类型是 ext4（不是 9p、overlay、tmpfs）；sha256 与 `sha256sum R/linux/bin/whimwren-ci-upgrade-linux`（Windows 侧或 git 里）一致。
 
 之后每个 python 片段都先加载工具（等同测试里的加载方式）：
 
 ```bash
 cat > "$W/load.py" <<'PY'
 import importlib.machinery, importlib.util, os, sys
-_l = importlib.machinery.SourceFileLoader('upgrade_linux', os.environ['W'] + '/tool/clued-ci-upgrade-linux')
+_l = importlib.machinery.SourceFileLoader('upgrade_linux', os.environ['W'] + '/tool/whimwren-ci-upgrade-linux')
 tool = importlib.util.module_from_spec(importlib.util.spec_from_loader('upgrade_linux', _l)); _l.exec_module(tool)
 PY
 export W; PY="python3.12 -I"
@@ -59,7 +59,7 @@ $PY -c "import os, sys; sys.path.insert(0, os.environ['W']); from load import to
 ```bash
 $PY -c "
 import os, sys; sys.path.insert(0, os.environ['W']); from load import tool
-for p in ('/', os.environ['W'], os.environ['W'] + '/tool/clued-ci-upgrade-linux', '/dev/shm', '/proc', '/mnt/c'):
+for p in ('/', os.environ['W'], os.environ['W'] + '/tool/whimwren-ci-upgrade-linux', '/dev/shm', '/proc', '/mnt/c'):
     print(p, tool.fs_id(p), os.statvfs(p).f_fsid)
 "
 stat -f -c '%i %T' / /dev/shm /proc
@@ -82,9 +82,9 @@ print(tool.fs_id('/nonexistent-x'))"
 在 Windows（非提权）：
 
 ```powershell
-wsl.exe -d CluedDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c "python3.12 -I -c \"import os;print(format(os.statvfs('/').f_fsid,'x'), os.stat('/').st_dev)\""
-wsl.exe --terminate CluedDev-Linux
-wsl.exe -d CluedDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c "python3.12 -I -c \"import os;print(format(os.statvfs('/').f_fsid,'x'), os.stat('/').st_dev)\""
+wsl.exe -d WhimwrenDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c "python3.12 -I -c \"import os;print(format(os.statvfs('/').f_fsid,'x'), os.stat('/').st_dev)\""
+wsl.exe --terminate WhimwrenDev-Linux
+wsl.exe -d WhimwrenDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/bash --noprofile --norc -c "python3.12 -I -c \"import os;print(format(os.statvfs('/').f_fsid,'x'), os.stat('/').st_dev)\""
 ```
 
 - 做什么：终止并重启发行版（虚拟机重新挂载 ext4.vhdx），比较前后根文件系统的 fsid 与 st_dev。`--terminate` 只终止这一个发行版。
@@ -168,15 +168,15 @@ for name, _, _ in tool.ITEMS: print(name, os.lstat(tool.live_item(P, name)).st_d
 ### 4b. 一个目录条目被另一个文件系统盖住
 
 ```bash
-mount -t tmpfs tmpfs "$W/root/opt/clued-independent-ci/source-v2"
-stat -c '%n %d' "$W/root/opt/clued-independent-ci/source-v2" "$W/root/opt/clued-independent-ci"
+mount -t tmpfs tmpfs "$W/root/opt/whimwren-independent-ci/source-v2"
+stat -c '%n %d' "$W/root/opt/whimwren-independent-ci/source-v2" "$W/root/opt/whimwren-independent-ci"
 $PY -c "
 import os, sys; sys.path.insert(0, os.environ['W']); from load import tool
 P = tool.paths(os.environ['W'] + '/root')
 try: tool.same_device(P); print('NOT REFUSED')
 except tool.Refused as e: print('refused', e.code)
 "
-umount "$W/root/opt/clued-independent-ci/source-v2"
+umount "$W/root/opt/whimwren-independent-ci/source-v2"
 ```
 
 - 预期：`stat` 显示 source-v2 与其父目录的设备号不同；python 输出 `refused CROSS_DEVICE_LAYOUT`。
@@ -185,22 +185,22 @@ umount "$W/root/opt/clued-independent-ci/source-v2"
 ### 4c. 一个文件条目被 bind 挂载（manifest 与一个 unit）
 
 ```bash
-echo y > /dev/shm/cdv-manifest && mount --bind /dev/shm/cdv-manifest "$W/root/etc/clued-independent-ci/formal-source-manifest-v2.json"
+echo y > /dev/shm/cdv-manifest && mount --bind /dev/shm/cdv-manifest "$W/root/etc/whimwren-independent-ci/formal-source-manifest-v2.json"
 $PY -c "
 import os, sys; sys.path.insert(0, os.environ['W']); from load import tool
 P = tool.paths(os.environ['W'] + '/root')
 try: tool.same_device(P); print('NOT REFUSED')
 except tool.Refused as e: print('refused', e.code)
 "
-umount "$W/root/etc/clued-independent-ci/formal-source-manifest-v2.json"
-echo y > /dev/shm/cdv-unit && mount --bind /dev/shm/cdv-unit "$W/root/etc/systemd/system/clued-ci-worker@.service"
+umount "$W/root/etc/whimwren-independent-ci/formal-source-manifest-v2.json"
+echo y > /dev/shm/cdv-unit && mount --bind /dev/shm/cdv-unit "$W/root/etc/systemd/system/whimwren-ci-worker@.service"
 $PY -c "
 import os, sys; sys.path.insert(0, os.environ['W']); from load import tool
 P = tool.paths(os.environ['W'] + '/root')
 try: tool.same_device(P); print('NOT REFUSED')
 except tool.Refused as e: print('refused', e.code)
 "
-umount "$W/root/etc/systemd/system/clued-ci-worker@.service"; rm -f /dev/shm/cdv-manifest /dev/shm/cdv-unit
+umount "$W/root/etc/systemd/system/whimwren-ci-worker@.service"; rm -f /dev/shm/cdv-manifest /dev/shm/cdv-unit
 ```
 
 - 预期：两次都输出 `refused CROSS_DEVICE_LAYOUT`。
@@ -221,7 +221,7 @@ tool.same_device(tool.paths(os.environ['W'] + '/root')); print('ok again')"
 ### 4e. 条目缺失不报错
 
 ```bash
-rmdir "$W/root/opt/clued-independent-ci/resident-v1" && $PY -c "
+rmdir "$W/root/opt/whimwren-independent-ci/resident-v1" && $PY -c "
 import os, sys; sys.path.insert(0, os.environ['W']); from load import tool
 tool.same_device(tool.paths(os.environ['W'] + '/root')); print('missing item ignored')"
 ```

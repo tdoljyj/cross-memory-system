@@ -31,7 +31,7 @@ export const BATCH_MAX_LIMIT = 5;
 // here: the resident says so in the stage file (batchChain, resident engine-windows.mjs#batchChainSupported: the installed Source's
 // build-bundle.ps1, prepare-workspaces.py and invoke-stage.mjs carry /4, and both sides run the same generation). No batchChain, or a
 // stage file that cannot be read: one PR per batch whatever batchMax says (fail closed).
-export const STAGE_TRAIN_LANDING_CONTRACT = 'clued.independent-ci.stage-train-landing/1';
+export const STAGE_TRAIN_LANDING_CONTRACT = 'whimwren.independent-ci.stage-train-landing/1';
 export const STAGE_TRAIN_LANDING_FILE = 'train-landing.json';
 export const TRAIN_LANDING_STAGES = Object.freeze([8, 10]);
 // The train's own refs (ADR 0018 §2 L1): main only ever fast-forward; these two may be moved by force (CI trigger, cumulative merge).

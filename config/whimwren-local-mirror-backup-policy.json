@@ -6,5 +6,5 @@
   "minimum_verified_lkg": 1,
   "legal_hold_blocks_deletion": true,
   "erasure_mode": "delete-if-eligible",
-  "audit_contract": "clued.local-mirror-audit.v1"
+  "audit_contract": "whimwren.local-mirror-audit.v1"
 }

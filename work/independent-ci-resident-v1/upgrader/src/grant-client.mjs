@@ -1,4 +1,4 @@
-// The KooYomi Grant door for one upgrade (spec A2), called like scripts/ci/clued-release-grant.mjs: POST to the database's
+// The Whimwren Grant door for one upgrade (spec A2), called like scripts/ci/clued-release-grant.mjs: POST to the database's
 // PostgREST endpoint of clued_owner_grant_door_consume_v1 with the PUBLIC publishable key and the SHA-256 of this node's own
 // resident-upgrade token. The only host ever called is the configured supabaseUrl; the token is read from its admin-only
 // file for each call and never written, logged or kept.
@@ -40,7 +40,7 @@ export function grantClient({ supabaseUrl, publishableKey, confirmOrigin, tokenF
     try {
       response = await fetchImpl(endpoint, {
         method: 'POST',
-        headers: { apikey: publishableKey, authorization: `Bearer ${publishableKey}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'clued-resident-upgrader' },
+        headers: { apikey: publishableKey, authorization: `Bearer ${publishableKey}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'whimwren-resident-upgrader' },
         body: JSON.stringify({ p_token_hash: hash, p_input: input }),
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         redirect: 'error',
