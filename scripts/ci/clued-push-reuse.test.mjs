@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { prepare, identity, freshPortMap } from './clued-g4-fresh-start.mjs';
 const { evaluatePush, validateEvidence, testedTreeReport, isolatedConfig, readReportZip, TARGETS, REPORT_NAME } = await import(process.env.CLUED_PUSH_REUSE_TEST_MODULE_PATH ?
   pathToFileURL(process.env.CLUED_PUSH_REUSE_TEST_MODULE_PATH).href : new URL('./clued-push-reuse.mjs', import.meta.url));
@@ -263,4 +264,48 @@ test('PORT7: selected-block evidence remains bounded and malformed or stale proo
   }
   // Historical fixed-block evidence retains its original source/identity gates.
   assert.equal(validateEvidence(proof()).run_heavy, false);
+});
+
+// V15: the report is an auxiliary artifact. Any refusal or error in the CLI only skips it (exit 0, written=false).
+function runReportCli(actor) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-report-cli-'));
+  try {
+    const eventPath = path.join(dir, 'event.json'), out = path.join(dir, 'output'), report = path.join(dir, 'report.json');
+    fs.writeFileSync(eventPath, JSON.stringify({ pull_request: { number: 1663, user: { login: 'owner' },
+      head: { sha: H, repo: { full_name: 'owner/repo' } } } }));
+    fs.writeFileSync(out, '');
+    const modulePath = process.env.CLUED_PUSH_REUSE_TEST_MODULE_PATH || fileURLToPath(new URL('./clued-push-reuse.mjs', import.meta.url));
+    const result = spawnSync(process.execPath, [modulePath, '--report'], { cwd: dir, encoding: 'utf8', env: { ...process.env,
+      GITHUB_EVENT_NAME: 'pull_request', GITHUB_ACTOR: actor, GITHUB_REPOSITORY_OWNER: 'owner', GITHUB_REPOSITORY: 'owner/repo',
+      REUSE_WORKFLOW: 'clued-g4-database.yml', GITHUB_SHA: C, GITHUB_RUN_ID: '48769464253', GITHUB_RUN_ATTEMPT: '1',
+      GITHUB_EVENT_PATH: eventPath, REUSE_REPORT_PATH: report, GITHUB_OUTPUT: out } });
+    return { status: result.status, text: result.stdout + result.stderr, written: fs.existsSync(report), output: fs.readFileSync(out, 'utf8') };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('report CLI: the bot actor only skips the report instead of failing the job', () => {
+  const r = runReportCli('clued-admission[bot]');
+  assert.equal(r.status, 0, r.text);
+  assert.equal(r.written, false);
+  assert.match(r.output, /written=false/);
+  assert.match(r.text, /report_context/);
+});
+
+test('report CLI: any other unexpected error is also only skipped', () => {
+  const r = runReportCli('owner'); // cwd is not a git repository, so git rev-parse throws a plain Error
+  assert.equal(r.status, 0, r.text);
+  assert.equal(r.written, false);
+  assert.match(r.output, /written=false/);
+});
+
+test('workflow wiring: the upload runs only when a report was written and never fails the job', () => {
+  // G4 only: the IFE2E trusted job admits the owner alone, so the bot never reaches its report step.
+  for (const name of ['clued-g4-database.yml']) {
+    const text = fs.readFileSync(fixtureFile(`.github/workflows/${name}`), 'utf8');
+    const record = text.slice(text.indexOf('- name: Record the actual PR test tree'), text.indexOf('- name: Upload the actual PR test tree'));
+    const upload = text.slice(text.indexOf('- name: Upload the actual PR test tree')).split('\n\n')[0];
+    assert.match(record, /id: tested-tree/, name);
+    assert.match(upload, /if: success\(\) && github\.event_name == 'pull_request' && steps\.tested-tree\.outputs\.written == 'true'/, name);
+    assert.match(upload, /continue-on-error: true/, name);
+  }
 });

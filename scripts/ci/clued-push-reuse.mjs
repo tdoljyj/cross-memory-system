@@ -160,8 +160,17 @@ export function testedTreeReport(env, event, git = (...args) => {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.includes('--report')) {
-    const report = testedTreeReport(process.env, JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')));
-    fs.writeFileSync(process.env.REUSE_REPORT_PATH, JSON.stringify(report) + '\n');
+    // V15: the report is auxiliary. Any refusal or error only skips it (no file, written=false, exit 0); the test
+    // steps before this one decide the job, and a missing report only makes the push re-run the heavy work.
+    let written = false;
+    try {
+      const report = testedTreeReport(process.env, JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')));
+      fs.writeFileSync(process.env.REUSE_REPORT_PATH, JSON.stringify(report) + '\n');
+      written = true;
+    } catch (error) {
+      process.stdout.write(`::notice title=tested-tree report skipped::${error?.code ?? error?.message ?? error?.name}\n`);
+    }
+    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `written=${written}\n`);
   } else {
     const result = await evaluatePush(process.env);
     if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `run_heavy=${result.run_heavy}\n`);
