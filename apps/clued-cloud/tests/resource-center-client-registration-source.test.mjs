@@ -325,7 +325,7 @@ test('production capture workflow is owner-only on main and cannot qualify or mu
   const steps = workflow.split(/^      - /m);
   for (const [name, condition] of [
     ...['Install embedded PostgreSQL ICU compatibility runtime', 'Verify projection and MTPE behavior',
-      'Build exact Worker source', 'Verify and build Kooyumi Connect release source',
+      'Build exact Worker source', 'Verify and build Whimwren Connect release source',
       'Verify database prerequisites and record projection state'].map(name => [name, `${workerPreflight} || ${deployOrRelease}`]),
     ...['Check Cloudflare deployment credential', 'Deploy Clued production Worker',
       'Verify exact live commit and currentness transport', 'Verify projection currentness after deployment']

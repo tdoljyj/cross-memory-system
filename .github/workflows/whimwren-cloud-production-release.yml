@@ -839,19 +839,19 @@ jobs:
         # Builds the main Worker and the PDF extractor Worker (dist/pdf-extractor),
         # and fails if the main Worker's bundle contains pdf.js.
         run: npm run build
-      - name: Verify and build Kooyumi Connect release source
+      - name: Verify and build Whimwren Connect release source
         if: ${{ (inputs.mode == 'preflight' && inputs.fleet_release_run == '') || inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
         run: |
           set -euo pipefail
           node --test tests/oauth-origin.test.mjs
-          node --check ../kooyumi-connect/worker.mjs
-          node --test ../kooyumi-connect/tests/*.test.mjs
+          node --check ../whimwren-connect/worker.mjs
+          node --test ../whimwren-connect/tests/*.test.mjs
           mkdir -p .sites-runtime/release-evidence
-          node ../kooyumi-connect/build-release.mjs \
-            --out-dir "$RUNNER_TEMP/kooyumi-connect-build" \
+          node ../whimwren-connect/build-release.mjs \
+            --out-dir "$RUNNER_TEMP/whimwren-connect-build" \
             --evidence-out .sites-runtime/release-evidence/connect-build.json
-          node --check "$RUNNER_TEMP/kooyumi-connect-build/worker.mjs"
+          node --check "$RUNNER_TEMP/whimwren-connect-build/worker.mjs"
       - name: Verify database prerequisites and record projection state
         if: ${{ (inputs.mode == 'preflight' && inputs.fleet_release_run == '') || inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
@@ -1066,7 +1066,7 @@ jobs:
       # The existing service binding already names whimwren-cloud. Publish Connect only
       # after the main application's exact commit, contract and PDF binding pass.
       # The same commit's Owner Grant above covers this explicit release cohort.
-      - name: Deploy Kooyumi Connect Worker
+      - name: Deploy Whimwren Connect Worker
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
         env:
@@ -1082,11 +1082,11 @@ jobs:
         run: |
           set -euo pipefail
           "$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs take-predecessor-routes --record .sites-runtime/release-evidence/worker-versions.json
-          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy "$RUNNER_TEMP/kooyumi-connect-build/worker.mjs" --config ../kooyumi-connect/wrangler.production.jsonc --no-bundle --keep-vars
-      - name: Verify Kooyumi Connect production release
+          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy "$RUNNER_TEMP/whimwren-connect-build/worker.mjs" --config ../whimwren-connect/wrangler.production.jsonc --no-bundle --keep-vars
+      - name: Verify Whimwren Connect production release
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 4
-        run: node ../kooyumi-connect/verify-production.mjs --evidence-out .sites-runtime/release-evidence/connect-postflight.json
+        run: node ../whimwren-connect/verify-production.mjs --evidence-out .sites-runtime/release-evidence/connect-postflight.json
       # Calls the unchanged gate's --post-deploy until one Cron period plus two
       # minutes has passed, while its only findings are a backlog; a failed
       # job, a digest mismatch or a stalled call ends it at once. The step

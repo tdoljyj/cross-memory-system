@@ -32,7 +32,7 @@ export const successorOf = (name) => Object.keys(PREDECESSORS).find((key) => PRE
 const DOMAIN_SUCCESSOR = 'whimwren-cloud';
 const ROUTE_SUCCESSOR = 'whimwren-connect';
 
-const CONNECT_WRANGLER = fileURLToPath(new URL('../../kooyumi-connect/wrangler.production.jsonc', import.meta.url));
+const CONNECT_WRANGLER = fileURLToPath(new URL('../../whimwren-connect/wrangler.production.jsonc', import.meta.url));
 const API_DEFAULT = 'https://api.cloudflare.com/client/v4';
 const TIMEOUT_MS = 30_000;
 

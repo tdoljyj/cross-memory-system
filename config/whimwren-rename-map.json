@@ -356,6 +356,32 @@
    "reason": "钉住的历史工作流原文（source_yaml 与旧 blob 的哈希）：字节按原样保留，里面的旧变量名、旧环境名是历史事实，改了会让门禁对不上。B8 归档时一起处理"
   },
   {
+   "id": "b6-connect-dir",
+   "action": "rename",
+   "batch": "B6",
+   "status": "done",
+   "files": [
+    "**"
+   ],
+   "token": "(?:.*/)?kooyumi-connect(?:/.*)?",
+   "switch": "可改",
+   "cutover": "PR-4 同一个 PR 里 git mv apps/kooyumi-connect → apps/whimwren-connect，并改完仓库里所有引用路径；旧目录名不许回仓库",
+   "reason": "连接器目录名 apps/kooyumi-connect → apps/whimwren-connect"
+  },
+  {
+   "id": "b8-connect-legacy-names",
+   "action": "rename",
+   "batch": "B8",
+   "status": "coexisting",
+   "files": [
+    "apps/whimwren-connect/**"
+   ],
+   "token": "clued_connect_rcpt_|[xX]-[cC]lued-(?:[cC]onnect-proxy|host|activation)|\\.well-known/clued-connect-activation",
+   "switch": "可改",
+   "cutover": "能不断开：PR-4 起新名 whimwren_connect_rcpt_、x-whimwren-* 已发，旧名留在 worker.mjs 顶部常量表的 legacy 数组里照认照发；B8 删旧只改这张表",
+   "reason": "connect 的旧回执前缀和旧入站/响应头（常量表 legacy 条目），B8 删旧"
+  },
+  {
    "id": "b4-github-vars",
    "action": "rename",
    "batch": "B4",
@@ -423,7 +449,7 @@
    "cutover": "同一个 PR 里改路径和所有引用",
    "reason": "技能路径的引用",
    "files_exclude": [
-    "apps/kooyumi-connect/**",
+    "apps/whimwren-connect/**",
     "development/contracts/**/*.md",
     "docs/**/*.md",
     "scripts/ci/clued-gated-proof-profiles.json",
@@ -632,14 +658,14 @@
    "batch": "B6",
    "status": "pending",
    "files": [
-    "apps/kooyumi-connect/**",
+    "apps/whimwren-connect/**",
     "integrations/**",
     "plugins/**",
     ".claude-plugin/**"
    ],
    "token": ".*",
    "switch": "需重装",
-   "cutover": "Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装",
+   "cutover": "目录改名（apps/kooyumi-connect → apps/whimwren-connect）已由 b6-connect-dir 在 PR-4 标 done；品牌正文（BeamingFace、KooYomi）和安装包（插件名 clued、zip 名）仍 pending，归 PR-5；Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装",
    "reason": "安装侧配置，含连接页下发的 Claude 插件包（包里技能路径跟插件名一起在 B6 改）"
   },
   {
