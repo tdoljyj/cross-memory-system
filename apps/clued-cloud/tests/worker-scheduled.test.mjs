@@ -54,6 +54,7 @@ await build({
         "./delegated-oauth": "export function delegatedOAuthEnabled() {} export function handleDelegatedOAuth() {}",
         "./storage-read-pdf-client": "export function createPdfExtractorCheckGate() {} export const PDF_EXTRACTOR_CHECK_PATH = '/check';",
         "./web-origin-routing.mjs": "export function routeStorageOrigin() {} export function routeWebOrigin() {}",
+        "./legacy-usage-count": "export function countLegacyOriginRequest() {}",
         "./oauth-origin.mjs": "export function selectOAuthOrigin() {} export class OAuthOriginConfigurationError extends Error {}",
       }[args.path];
       assert.ok(inert, `unmocked entry dependency: ${args.path}`);

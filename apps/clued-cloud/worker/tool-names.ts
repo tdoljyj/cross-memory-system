@@ -35,6 +35,13 @@ export function registerPublicToolNames(names: Iterable<string>) {
   publicToolPattern = null;
 }
 
+/** True only for a clued_ tool name the continuity handler registered. Used by
+ * the B8-G0 count-only logs: client text that is not a registered tool name (a
+ * typo, free text, a clued_-prefixed credential) is never logged verbatim. */
+export function isKnownLegacyToolName(name: unknown): name is string {
+  return typeof name === "string" && knownToolNames.has(name);
+}
+
 function wholeWordPattern(): RegExp | null {
   if (!knownToolNames.size) return null;
   publicToolPattern ??= new RegExp(

@@ -8,6 +8,7 @@ import { storageConnectionsTool } from './storage-connections';
 import { OWNER_REQUEST_TOOL } from './owner-requests';
 import { permissionDenial, permissionDenialResult } from './permission-guidance';
 import { canonicalToolName } from './tool-names';
+import { countLegacyToolNameUse } from './legacy-usage-count';
 import { BND_HEX_RE, ISSUED_BINDING_TOKEN_PREFIX } from './credential-prefix';
 import { mcpProfileEmailSnapshot, mcpProfileTool, type McpProfile } from './mcp-profile';
 
@@ -326,6 +327,9 @@ async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthPr
       // checks, so whimwren_X gets exactly the clued_X decision (and the denial
       // names the canonical tool).
       const name = canonicalToolName(params?.name);
+      // 489152fa B8-G0 只计数观察；本请求随后在本函数末尾转给 handleContinuityRequest，
+      // 同一次调用会在 MCP 入口再记一条（两条事件对应一次调用，读日志时知悉）。
+      countLegacyToolNameUse(params?.name, "delegated_scope_check");
       const required = requiredToolScopes(String(name), (params?.arguments || {}) as Json);
       // A tool error, not an HTTP 403: Hosts drop the body of a 403, and the
       // Agent needs it to ask the Owner for the missing permission.
