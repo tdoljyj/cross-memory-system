@@ -318,9 +318,9 @@
     {
       "id": "script.whimwren-plugin-bundle",
       "kind": "script",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "description": "Build and verify the private registered Whimwren App plugin with the canonical Skill; no direct MCP or new account connection.",
-      "root": "plugins/kooyumi",
+      "root": "plugins/whimwren",
       "files": [
         "**/*"
       ],

@@ -7,7 +7,7 @@ files it shares with the rest of this repository. This script makes those
 copies; `--check` fails when a copy differs from its source, so the plugin
 never ships a Skill or hook that the repository has since changed.
 
-Sources (left) and their copies under integrations/claude-code/clued/ (right):
+Sources (left) and their copies under integrations/claude-code/whimwren/ (right):
   skills/whimwren/**                    -> skills/whimwren/**
   scripts/hooks/run_python.sh        -> hooks/run_python.sh
   scripts/hooks/clued_capture_guard.py -> hooks/clued_capture_guard.py
@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "integrations" / "claude-code" / "clued"
+PLUGIN = ROOT / "integrations" / "claude-code" / "whimwren"
 
 # (source relative to ROOT, copy relative to PLUGIN); a directory is copied whole.
 COPIES = [

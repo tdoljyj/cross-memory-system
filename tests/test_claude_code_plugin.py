@@ -1,8 +1,9 @@
-"""Tests for the private Clued plugin for Claude Code (integrations/claude-code/clued, Task 67c97003)."""
+"""Tests for the private Whimwren plugin for Claude Code (integrations/claude-code/whimwren, Task 67c97003)."""
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "integrations" / "claude-code" / "clued"
+PLUGIN = ROOT / "integrations" / "claude-code" / "whimwren"
 MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"
 BUILD = ROOT / "scripts" / "build_claude_code_plugin.py"
 
@@ -42,7 +43,8 @@ class PluginLayoutTest(unittest.TestCase):
 
     def test_manifest(self) -> None:
         manifest = load(PLUGIN / ".claude-plugin" / "plugin.json")
-        self.assertEqual(manifest["name"], "clued")
+        self.assertEqual(manifest["name"], "whimwren")
+        self.assertEqual(manifest["displayName"], "Whimwren")
         # No version on purpose: Claude Code then versions the install by commit, so a rebuilt
         # Skill or guard reaches existing installs; a pinned version would hide it until someone
         # raised it by hand.
@@ -56,9 +58,39 @@ class PluginLayoutTest(unittest.TestCase):
 
     def test_marketplace_lists_the_plugin(self) -> None:
         market = load(MARKETPLACE)
-        self.assertEqual(market["name"], "clued-private")
-        entries = {p["name"]: p for p in market["plugins"]}
-        self.assertEqual((ROOT / entries["clued"]["source"]).resolve(), PLUGIN.resolve())
+        self.assertEqual(market["name"], "whimwren-private")
+        # One entry only, named by the manifest (single source), no leftover old-name entry.
+        self.assertEqual(len(market["plugins"]), 1)
+        entry = market["plugins"][0]
+        self.assertEqual(entry["name"], load(PLUGIN / ".claude-plugin" / "plugin.json")["name"])
+        self.assertEqual((ROOT / entry["source"]).resolve(), PLUGIN.resolve())
+
+    def test_readme_commands_match_manifest(self) -> None:
+        name = load(PLUGIN / ".claude-plugin" / "plugin.json")["name"]
+        market = load(MARKETPLACE)["name"]
+        readme = (PLUGIN / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"/plugin install {name}@{market}", readme)
+        self.assertIn(f"/plugin marketplace update {market}", readme)
+        self.assertIn(f"/{name}:{name}", readme)
+
+    def test_old_directory_gone(self) -> None:
+        self.assertFalse((ROOT / "integrations" / "claude-code" / "clued").exists())
+
+    def test_no_old_names_on_install_side(self) -> None:
+        # Mechanical copies follow their sources (not renamed in this batch): skills/** and the
+        # two script copies under hooks/. B8 tightens this once the sources are renamed.
+        old = re.compile(r"clued|kooyumi|kooyomi|beamingface", re.I)
+        # README keeps the old install command once (migration note) and the guard switch
+        # CLUED_CAPTURE_GUARD, which follows the source script. hooks.json names the source
+        # guard file clued_capture_guard.py, renamed together with its source.
+        allowed = ("clued@clued-private", "CLUED_CAPTURE_GUARD", "clued_capture_guard.py", "test_clued_components.py")
+        copies = {PLUGIN / "hooks" / "clued_capture_guard.py", PLUGIN / "hooks" / "run_python.sh"}
+        files = [MARKETPLACE] + [p for p in PLUGIN.rglob("*") if p.is_file()
+                                 and (PLUGIN / "skills") not in p.parents and p not in copies]
+        for path in files:
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if old.search(line) and not any(a in line for a in allowed):
+                    self.fail(f"{path.relative_to(ROOT)}:{number} keeps an old name: {line.strip()}")
 
     @unittest.skipUnless(shutil.which("claude"), "Claude Code CLI not installed")
     def test_claude_validates_plugin_and_marketplace(self) -> None:

@@ -1,0 +1,17 @@
+{
+  "name": "dev-6a9f92f8ec908191a9ef87838c60177f",
+  "version": "1.0.8",
+  "description": "Whimwren app connection for Codex",
+  "author": {
+    "name": "Whimwren"
+  },
+  "apps": "./.app.json",
+  "interface": {
+    "displayName": "Whimwren",
+    "shortDescription": "Connect to Whimwren",
+    "longDescription": "Connect Codex to the existing registered app for Whimwren using its authenticated account connection. The Whimwren Skill is installed and enabled separately.",
+    "developerName": "Whimwren",
+    "category": "Other",
+    "capabilities": []
+  }
+}

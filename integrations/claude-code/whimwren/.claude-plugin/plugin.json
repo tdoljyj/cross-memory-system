@@ -1,0 +1,14 @@
+{
+  "name": "whimwren",
+  "displayName": "Whimwren",
+  "description": "Whimwren for Claude Code (private trial): the Whimwren Skill and the Stop hook that reminds the agent to record outcomes in Whimwren and checkpoint. Uses your existing Whimwren connector; it does not add one.",
+  "author": {
+    "name": "Whimwren"
+  },
+  "repository": "https://github.com/tdoljyj/cross-memory-system",
+  "keywords": [
+    "whimwren",
+    "memory",
+    "continuity"
+  ]
+}

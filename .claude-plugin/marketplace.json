@@ -1,14 +1,14 @@
 {
-  "name": "clued-private",
+  "name": "whimwren-private",
   "owner": {
     "name": "tdoljyj"
   },
-  "description": "Private BeamingFace plugins for trial. Not published.",
+  "description": "Private Whimwren plugins for trial. Not published.",
   "plugins": [
     {
-      "name": "clued",
-      "source": "./integrations/claude-code/clued",
-      "description": "The BeamingFace Skill and the BeamingFace capture Stop hook for Claude Code and Cowork."
+      "name": "whimwren",
+      "source": "./integrations/claude-code/whimwren",
+      "description": "The Whimwren Skill and the Whimwren capture Stop hook for Claude Code and Cowork."
     }
   ]
 }
