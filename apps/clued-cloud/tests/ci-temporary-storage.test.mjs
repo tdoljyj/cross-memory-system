@@ -629,7 +629,8 @@ test("backup cleanup retains verified evidence and refuses a producer it cannot 
 
 test("ICU downloads in both workflows clean their own job package on installer failure", { skip: process.platform !== "linux" }, () => fixture(({ base, root }) => {
   const bin = path.join(base, "bin"); mkdirSync(bin);
-  mockCommand(bin, "curl", 'printf fixture-package > "$2"');
+  // The step fetches through scripts/ci/pinned-deb.mjs (node <script> <name> <out>); stand in for it.
+  mockCommand(bin, "node", 'printf fixture-package > "$3"');
   mockCommand(bin, "sudo", "exit 42");
   for (const name of ["clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml"]) {
     const workflow = parse(readFileSync(new URL("../../../.github/workflows/" + name, import.meta.url), "utf8"));

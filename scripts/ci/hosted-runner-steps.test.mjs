@@ -242,106 +242,6 @@ test('上车门 gitleaks 在旧 base 下 PR 带假密钥则红', { skip: noBash 
   assert.match(r.out, /gitleaks exited 1/);
 });
 
-// 任务 9037d5d5：Linux 的 Prepare declared Git 原先把 archive.ubuntu.com / security.ubuntu.com 写死，绕开托管 runner 自带的就近镜像，
-// run 46426199994 十个 Linux 分片全卡在公网主站 InRelease。各套件的仓库地址改从 runner 自己的 apt 源配置读（deb822 的
-// ubuntu.sources 或旧式 sources.list），读不到才回落主站。这一步原文真跑：/etc/apt/ 换成假目录，apt-get、apt-cache、dpkg-deb
-// 换成桩，看写进 sources.list 的是什么；版本校验、signed-by、Error-Mode=any、只 download 不 install 照旧。
-const KEYRING = '/usr/share/keyrings/ubuntu-archive-keyring.gpg';
-function prepareGitRun(etc) {
-  const block = [...jobs(SELF_HOSTED).values()].find(b => b.includes('- &prepare-linux-git\n'));
-  assert.ok(block, '没有作业定义 &prepare-linux-git');
-  const { run } = stepOf(block.replace('- &prepare-linux-git\n        name:', '- name:'), 'Prepare declared Git');
-  const root = mkdtempSync(path.join(tmpdir(), 'clued-hosted-apt-mirror-'));
-  try {
-    const apt = path.join(root, 'etc-apt');
-    for (const [file, body] of Object.entries(etc)) {
-      mkdirSync(path.dirname(path.join(apt, file)), { recursive: true });
-      writeFileSync(path.join(apt, file), body);
-    }
-    mkdirSync(path.join(root, 'trusted', 'config'), { recursive: true });
-    writeFileSync(path.join(root, 'trusted', 'config', 'ci-toolchain.json'), '{ "linux": { "git": "2.43.0" } }\n');
-    mkdirSync(path.join(root, 'temp'));
-    const capture = fwd(path.join(root, 'captured'));
-    const stubs = `
-apt-get() {
-  case "$1" in
-    update) [[ "$*" == 'update -o APT::Update::Error-Mode=any' ]] || return 9; cp sources.list '${capture}.sources'; cp "$APT_CONFIG" '${capture}.conf' ;;
-    download) [[ $# == 2 ]] || return 9; echo "$2" > '${capture}.download'; : > git_2.43.0-1ubuntu1_amd64.deb ;;
-    *) return 9 ;;
-  esac
-}
-apt-cache() { echo '  Candidate: 1:2.43.0-1ubuntu1'; }
-dpkg-deb() { mkdir -p package/usr/bin; printf '#!/bin/sh\\necho "git version 2.43.0"\\n' > package/usr/bin/git; chmod +x package/usr/bin/git; }
-`;
-    const real = run.split('/etc/apt/').length - 1;
-    const script = run.replaceAll('/etc/apt/', `${fwd(apt)}/`);
-    const r = spawnSync(BASH, ['--noprofile', '--norc', '-eo', 'pipefail', '-c', stubs + script], {
-      cwd: root, encoding: 'utf8',
-      env: { ...process.env, RUNNER_TEMP: fwd(path.join(root, 'temp')), GITHUB_PATH: fwd(path.join(root, 'github-path')) },
-    });
-    const read = suffix => existsSync(`${capture}${suffix}`) ? readFileSync(`${capture}${suffix}`, 'utf8') : null;
-    return { real, status: r.status, out: `${r.stdout}${r.stderr}`, sources: read('.sources'), conf: read('.conf'), download: read('.download') };
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-}
-const debLines = (main, updates, security) => [
-  `deb [signed-by=${KEYRING}] ${main} noble main`,
-  `deb [signed-by=${KEYRING}] ${updates} noble-updates main`,
-  `deb [signed-by=${KEYRING}] ${security} noble-security main`,
-];
-const sourceLines = r => (r.sources ?? '').split('\n').filter(Boolean);
-function assertPrepared(r) {
-  assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /^git version 2\.43\.0$/m);
-  assert.equal(r.download, 'git=1:2.43.0-1ubuntu1\n', '只 download 声明版本的包');
-  assert.match(r.conf, /^Dir::Etc::sourceparts "-";$/m, '仍只用本步写的 sources.list，不读系统源目录');
-}
-
-test('Linux 的 Git 准备步骤从 runner 的 apt 源配置读镜像，不再只认写死的 archive.ubuntu.com', { skip: noBash }, () => {
-  // GitHub 托管 runner 的 deb822 样式：主套件指 runner 的镜像列表，安全套件另一个地址；deb-src 段和停用段不算。
-  const r = prepareGitRun({
-    'sources.list.d/ubuntu.sources': [
-      'Types: deb-src', 'URIs: http://src.example.invalid/ubuntu/', 'Suites: noble noble-updates noble-security', 'Components: main', '',
-      'Types: deb', 'URIs: http://disabled.example.invalid/ubuntu/', 'Suites: noble noble-updates noble-security', 'Components: main',
-      'Enabled: no', '',
-      '# comment', 'Types: deb', 'URIs: mirror+file:/etc/apt/apt-mirrors.txt', 'Suites: noble noble-updates noble-backports',
-      'Components: main restricted universe multiverse', `Signed-By: ${KEYRING}`, '',
-      'Types: deb', 'URIs: http://azure.archive.ubuntu.com/ubuntu/', 'Suites: noble-security',
-      'Components: main restricted universe multiverse', `Signed-By: ${KEYRING}`, '',
-    ].join('\n'),
-    'sources.list': '# Ubuntu sources have moved to /etc/apt/sources.list.d/ubuntu.sources\n',
-  });
-  assert.ok(r.real >= 2, `这一步要读 runner 的 /etc/apt/ 源配置（ubuntu.sources 与 sources.list），现只出现 ${r.real} 处`);
-  assertPrepared(r);
-  assert.doesNotMatch(r.sources, /archive\.ubuntu\.com\/ubuntu |security\.ubuntu\.com/, 'runner 配了镜像就不该再直连公网主站');
-  assert.deepEqual(sourceLines(r), debLines('mirror+file:/etc/apt/apt-mirrors.txt', 'mirror+file:/etc/apt/apt-mirrors.txt',
-    'http://azure.archive.ubuntu.com/ubuntu/'));
-});
-
-test('Linux 的 Git 准备步骤兼容旧式 sources.list，主套件与安全套件各取各的地址', { skip: noBash }, () => {
-  const r = prepareGitRun({
-    'sources.list': [
-      '# deb http://commented.example.invalid/ubuntu/ noble main',
-      'deb-src http://src.example.invalid/ubuntu/ noble main',
-      `deb [arch=amd64 signed-by=${KEYRING}] http://azure.archive.ubuntu.com/ubuntu/ noble main restricted`,
-      'deb http://azure.archive.ubuntu.com/ubuntu/ noble-updates main restricted',
-      'deb http://security.example.invalid/ubuntu/ noble-security main',
-      '',
-    ].join('\n'),
-  });
-  assertPrepared(r);
-  assert.deepEqual(sourceLines(r), debLines('http://azure.archive.ubuntu.com/ubuntu/', 'http://azure.archive.ubuntu.com/ubuntu/',
-    'http://security.example.invalid/ubuntu/'));
-});
-
-test('Linux 的 Git 准备步骤在 runner 没配 Ubuntu 源时回落公网主站', { skip: noBash }, () => {
-  const r = prepareGitRun({});
-  assertPrepared(r);
-  assert.deepEqual(sourceLines(r), debLines('https://archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu',
-    'https://security.ubuntu.com/ubuntu'));
-});
-
 // ---- 任务 5f2ab233（PLAN-main-git-pin-20261201 3.1、3.3、3.5）：丁′ 把公开仓库的 main 推送重套件落到托管机，
 // 两份重套件工作流却没有“按声明装 Git”，选择器入口核主次版本不符拒跑（运行 46533609046、46533608992）。托管机上
 // 先装声明的 Git，步骤与本工作流逐字相同（只多托管条件，节点跳过、入口核对兜底）；Windows 托管作业进程是提权管理员，
@@ -413,4 +313,62 @@ test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 CLUED_CI_H
   const lacks = (environment) => Function('runner', `return (${value});`)({ environment });
   assert.equal(lacks('github-hosted'), 'non-elevated');
   assert.equal(lacks('self-hosted'), '');
+});
+
+// 任务 ae9796a9：CI 里装或解的 .deb 只认 config/ci-toolchain.json 钉住的 SHA-256（scripts/ci/pinned-deb.mjs 取包）。
+// 原先 libicu60 从 archive.ubuntu.com 的 pool 直接下了就 dpkg -i，Git 取 noble-updates 当时的候选（修订号会移动）。
+// .github 下哪一步直接下 .deb、用 apt 装或下包，或装、解 .deb 却不经 pinned-deb.mjs，即红。
+test('任务 ae9796a9：.github 下的 .deb 都经 pinned-deb.mjs 按钉住的 SHA-256 取，不直接从可变上游下包', () => {
+  // 先去掉注释行再判：注释里提到 pinned-deb.mjs 不算经它取包，注释里的命令也不算命令。
+  const verdict = (step) => {
+    const body = step.replace(/^\s*#.*$/gm, '');
+    return {
+      fetch: /\bapt(?:-get)?\b[^\n;&|]*\s(?:install|download)\b|\b(?:curl|wget)\b[^\n]*\.deb\b|ubuntu\.com\/ubuntu\/pool\//.test(body),
+      dpkg: /\bdpkg(?:-deb)?\b[^\n;&|]*\s(?:-[A-Za-z]*[iIxXR][A-Za-z]*|--install|--extract|--vextract|--raw-extract|--unpack)\b/.test(body)
+        && !body.includes('scripts/ci/pinned-deb.mjs'),
+    };
+  };
+  // 内联样例：选项夹在命令与动词之间、注释提路径都要命中；查询类命令不误报。防判定改回只认紧邻写法。
+  const samples = [
+    ['sudo apt-get install -y git', { fetch: true, dpkg: false }],
+    ['sudo apt-get -y install x', { fetch: true, dpkg: false }],
+    ['sudo apt-get -qq install x', { fetch: true, dpkg: false }],
+    ['apt-get -o Dir=x download git', { fetch: true, dpkg: false }],
+    ['curl -fsSLO https://example.invalid/a.deb', { fetch: true, dpkg: false }],
+    ['wget http://archive.ubuntu.com/ubuntu/pool/main/i/icu/x', { fetch: true, dpkg: false }],
+    ['sudo dpkg -i a.deb', { fetch: false, dpkg: true }],
+    ['sudo dpkg -x a.deb out', { fetch: false, dpkg: true }],
+    ['sudo dpkg --extract a.deb out', { fetch: false, dpkg: true }],
+    ['sudo dpkg --force-confold -i a.deb', { fetch: false, dpkg: true }],
+    ['dpkg-deb -R a b', { fetch: false, dpkg: true }],
+    ['dpkg-deb --raw-extract a b', { fetch: false, dpkg: true }],
+    ['sudo dpkg --unpack a.deb', { fetch: false, dpkg: true }],
+    ['# 包由 scripts/ci/pinned-deb.mjs 取\nsudo dpkg -i a.deb', { fetch: false, dpkg: true }],
+    ['node scripts/ci/pinned-deb.mjs libicu60 "$RUNNER_TEMP"\nsudo dpkg -i "$RUNNER_TEMP"/libicu60.deb', { fetch: false, dpkg: false }],
+    ['dpkg -l | grep libicu', { fetch: false, dpkg: false }],
+    ['dpkg --audit', { fetch: false, dpkg: false }],
+    ['dpkg --print-architecture', { fetch: false, dpkg: false }],
+    ['dpkg-query -W -f=\'${Version}\' git', { fetch: false, dpkg: false }],
+    ['sudo apt-get update', { fetch: false, dpkg: false }],
+    ['apt-cache policy git', { fetch: false, dpkg: false }],
+    ['  # sudo apt-get install -y git\n  # sudo dpkg -i a.deb', { fetch: false, dpkg: false }],
+  ];
+  for (const [step, expected] of samples) assert.deepEqual(verdict(step), expected, `样例判错：${JSON.stringify(step)}`);
+
+  const root = fileURLToPath(new URL('../../.github/', import.meta.url));
+  const findings = [];
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !/\.ya?ml$/.test(entry.name)) continue;
+    const file = path.join(entry.parentPath ?? entry.path, entry.name);
+    const rel = path.relative(root, file).replaceAll('\\', '/');
+    const steps = readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
+      .split(/\n {4,}- (?=&|(?:name|uses|run|if|id|shell|env|with|timeout-minutes|working-directory|continue-on-error):)/);
+    for (const step of steps) {
+      const name = /^(?:&\S+\n\s+)?name: (.+)$/m.exec(step)?.[1] ?? step.split('\n')[0];
+      const { fetch, dpkg } = verdict(step);
+      if (fetch) findings.push(`${rel}「${name}」：直接从上游下包`);
+      if (dpkg) findings.push(`${rel}「${name}」：装或解 .deb 却不经 scripts/ci/pinned-deb.mjs`);
+    }
+  }
+  assert.deepEqual(findings, []);
 });
