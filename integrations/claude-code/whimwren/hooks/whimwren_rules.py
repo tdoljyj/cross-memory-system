@@ -525,6 +525,16 @@ def read_text(path: str) -> str:
         return ""
 
 
+# The Host stops a hook after 30 seconds, and a stopped hook checks nothing: past this many
+# seconds since the start, no further session or subagent transcript is opened.
+STARTED = time.monotonic()
+READ_SECONDS = 15
+
+
+def out_of_time() -> bool:
+    return time.monotonic() - STARTED > READ_SECONDS
+
+
 # One hook run looks at the same session several times.
 @lru_cache(maxsize=2)
 def session_entries(transcript: str) -> list:
@@ -555,6 +565,45 @@ def mentions(transcript: str, needle: str) -> bool:
     if not transcript:
         return False
     return needle in tail_text(transcript)[0] or any(needle in text for text in subagent_texts(transcript))
+
+
+@lru_cache(maxsize=None)
+def file_receipts(file: Path) -> tuple:
+    """The committed record writes in one subagent transcript. Only the lines of those calls are parsed."""
+    try:
+        data = guard.tail_bytes(file)[0]
+    except OSError:
+        return ()
+    names = [name.encode() for name in guard.RECORD_WRITE_TOOLS]
+    if not any(name in data for name in names):
+        return ()
+    entries, calls = [], []
+    for line in data.split(b"\n"):
+        if any(name in line for name in names) or any(call in line for call in calls):
+            for entry in guard.parse_entries(line.decode("utf-8", "replace")):
+                entries.append(entry)
+                calls += [str(block.get("id")).encode() for block in blocks(entry) if block.get("type") == "tool_use"]
+    return tuple(committed_writes(entries))
+
+
+def early_receipts(transcript: str, since: float | None = None):
+    """(input, result text) of the subagents' committed record writes, the latest file first, when
+    session_entries leaves some of them out. They only show that something was written: where
+    they stand against the rest of the session is not known, so they are not merged into it.
+    A file last written before `since` is skipped."""
+    files = []
+    try:
+        for file in Path(transcript).with_suffix("").joinpath("subagents").glob("agent-*.jsonl"):
+            info = file.stat()
+            files.append((info.st_mtime, info.st_size, file))
+    except (OSError, ValueError):
+        pass
+    if not files or not (tail_text(transcript)[1] or sum(size for _, size, _ in files) > guard.tail_limit()):
+        return
+    for changed, _, file in sorted(files, key=lambda item: item[0], reverse=True):
+        if out_of_time() or (since is not None and changed < since):
+            return
+        yield from file_receipts(file)
 
 
 def blocks(entry: dict) -> list:
@@ -642,7 +691,7 @@ def check_source(transcript: str, prompt_id: str, quote: str) -> str:
         seen.add(verdict)
     text, partial = tail_text(transcript)
     first = re.search(r'"promptId"\s*:\s*"([^"]*)"', text)
-    if partial and (first is None or first[1] == prompt_id):
+    if partial and (not prompt_id or first is None or first[1] == prompt_id):
         # The message may begin in the part that was not read: do not call it someone else's.
         seen = {"unknown" if verdict == "not_human" else verdict for verdict in seen}
     for verdict in ("human", "unknown", "not_human"):
@@ -653,8 +702,17 @@ def check_source(transcript: str, prompt_id: str, quote: str) -> str:
 
 # --- settling ----------------------------------------------------------------
 
-def settled_in(rid: str, transcript: str, last_message: str = "") -> bool:
+def settled_in(item: Retention, transcript: str, last_message: str = "") -> bool:
     """A committed receipt, or the agent's own mark, in one session."""
+    if marked_or_written(item.rid, transcript, last_message):
+        return True
+    kept = guard.parse_time(item.head.get("time"))
+    return any(item.rid in guard.input_text(tool_input) or item.rid in body
+               for tool_input, body in early_receipts(transcript, kept))
+
+
+def marked_or_written(rid: str, transcript: str, last_message: str) -> bool:
+    """settled_in, from the part of the session that session_entries reads."""
     if rid not in last_message and not mentions(transcript, rid):
         return False
     entries = session_entries(transcript)
@@ -684,23 +742,42 @@ def settled_in(rid: str, transcript: str, last_message: str = "") -> bool:
     return False
 
 
-def settle(item: Retention, current: tuple = ("", ""), last_message: str = "") -> str:
-    """Delete the retention when it is settled. Returns "settled", or for one that stays
-    the source verdict of a quote ("human" or "unknown"; "memory" for a memory write)."""
-    pairs = item.sessions()
-    if current[0] and current not in pairs:
-        pairs.append(current)
-    for session, transcript in pairs:
-        if settled_in(item.rid, transcript, last_message if session == current[0] else ""):
+def settle(items: list, current: tuple = ("", ""), last_message: str = "") -> list:
+    """Delete the retentions that are settled. Returns (retention, verdict) for the others:
+    the source verdict of a quote ("human" or "unknown"), "memory" for a memory write, or
+    "unread" when there was no time left to read every session it was in.
+
+    Session by session, the current one first: a long one takes seconds to read, and
+    several retentions often share it."""
+    sessions = {current[1]: current[0]} if current[0] else {}
+    for item in items:
+        sessions.update((transcript, session) for session, transcript in item.sessions() if transcript not in sessions)
+    verdicts = {}
+    for transcript, session in sessions.items():
+        late = out_of_time()
+        for item in items:
+            here = transcript == item.head.get("transcript", "")
+            if verdicts.get(item.rid) == "settled" or not (
+                    here or session == current[0] or (session, transcript) in item.sessions()):
+                continue
+            if late:
+                verdicts[item.rid] = "unread"
+                continue
+            if settled_in(item, transcript, last_message if session == current[0] else ""):
+                verdicts[item.rid] = "settled"
+            elif out_of_time():  # the search for its receipt may have stopped early
+                verdicts[item.rid] = "unread"
+            elif here and item.kind == "quote" and verdicts.get(item.rid) != "unread":
+                verdict = check_source(transcript, item.head.get("prompt_id", ""), item.text)
+                verdicts[item.rid] = "settled" if verdict == "not_human" else verdict
+    left = []
+    for item in items:
+        verdict = verdicts.get(item.rid)
+        if verdict == "settled":
             item.delete()
-            return "settled"
-    if item.kind != "quote":
-        return "memory"
-    verdict = check_source(item.head.get("transcript", ""), item.head.get("prompt_id", ""), item.text)
-    if verdict == "not_human":
-        item.delete()
-        return "settled"
-    return verdict
+        else:
+            left.append((item, verdict or ("unknown" if item.kind == "quote" else "memory")))
+    return left
 
 
 # --- delivery of the fetched rules -------------------------------------------
@@ -839,19 +916,14 @@ def carry(data: Path, session: str, transcript: str, skip: str, room: int) -> st
     head = ("Whimwren 长期规矩：本机还有没结清的留存，请一并处理。同一句话既有原话类又有本机记忆类的，只写一条，"
             "另一条记“已有”。跨会话补写按 user_explicit 写时，注明原会话号和时间。")
     lines, left, size = [], 0, len(head) + len(HOW) + 200
-    owed = []
-    for item in retentions(data):
-        if item.rid != skip:
-            verdict = settle(item, (session, transcript))
-            if verdict != "settled":
-                owed.append((item, verdict))
+    owed = settle([item for item in retentions(data) if item.rid != skip], (session, transcript))
     # What the Owner is verified to have typed goes first, unverifiable quotes last: those
     # never settle by themselves and would otherwise fill the room for good. Oldest first
     # within each group.
     rank = {"human": 0, "memory": 1}
     for item, verdict in sorted(owed, key=lambda pair: rank.get(pair[1], 2)):
         text = carried_entry(data, item, verdict) + mask_note(item)
-        if size + len(text) > room:
+        if verdict == "unread" or size + len(text) > room:
             left += 1
             continue
         size += len(text) + 1
@@ -902,6 +974,15 @@ def on_prompt(payload: dict) -> dict | None:
         return first
 
     first_seen = update_state(session, begin)
+    absent = None
+    if not switched_off("DELIVERY"):  # before other sessions are read: only the last two stay in memory
+        try:
+            entries = session_entries(transcript)
+            # On the first message the rules are being fetched right now: the Stop check covers it.
+            if any(entry.get("type") == "assistant" for entry in entries):
+                absent = missing_rules(entries)
+        except Exception:
+            pass
     parts, new_id = [], ""
     if not switched_off("CAPTURE"):
         try:
@@ -931,16 +1012,11 @@ def on_prompt(payload: dict) -> dict | None:
                     parts.append(text)
             except Exception:
                 pass
-    if not switched_off("DELIVERY"):
-        try:
-            entries = session_entries(transcript)
-            # On the first message the rules are being fetched right now: the Stop check covers it.
-            if any(entry.get("type") == "assistant" for entry in entries):
-                key = missing_rules(entries)
-                if key and update_state(session, lambda state: note_missing(state, key)):
-                    parts.append(MISSING)
-        except Exception:
-            pass
+    try:
+        if absent and update_state(session, lambda state: note_missing(state, absent)):
+            parts.append(MISSING)
+    except Exception:
+        pass
     if not parts:
         return None
     return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
@@ -957,11 +1033,14 @@ def stop_findings(payload: dict) -> list:
     last = str(payload.get("last_assistant_message") or "")
     data = data_dir(session)
     found = []
-    for item in retentions(data):
-        if not item.involves(session):
-            continue
-        verdict = settle(item, (session, transcript), last)
-        if verdict == "settled" or item.head.get("blocked"):
+    state = load_state(session)
+    # Only where the prompt hook runs, which is where the rules are fetched. Before settling,
+    # which may read other sessions, while this one is still in memory.
+    absent = (missing_rules(session_entries(transcript))
+              if state.get("carried") and not switched_off("DELIVERY") else None)
+    for item, verdict in settle([item for item in retentions(data) if item.involves(session)],
+                                (session, transcript), last):
+        if verdict == "unread" or item.head.get("blocked"):
             continue
         rid = item.rid
         if verdict == "memory":
@@ -973,12 +1052,8 @@ def stop_findings(payload: dict) -> list:
             f"- {what}（留存号 {rid}，原会话号 {item.head.get('session')}）。{note}写进 Whimwren（type_fields.rule_ref: {rid}，"
             f"幂等键 {item.head.get('session')}:rule-{rid}:record），或在回复里写 [whimwren-rule {rid} 已有：<记录号>]、"
             f"[whimwren-rule {rid} 一次性：<理由>]（标记不要包反引号或代码块）。")))
-    state = load_state(session)
-    # Only where the prompt hook runs, which is where the rules are fetched.
-    if state.get("carried") and not switched_off("DELIVERY"):
-        key = missing_rules(session_entries(transcript))
-        if key and key not in state.get("missing", []):
-            found.append((f"rules-delivery:{key}", "- " + MISSING))
+    if absent and absent not in state.get("missing", []):
+        found.append((f"rules-delivery:{absent}", "- " + MISSING))
     # A Stop that a hook already continued is not held again: where marking "blocked" cannot
     # be written, the session could otherwise never end. Settling above still happens.
     return [] if payload.get("stop_hook_active") else found
@@ -1070,10 +1145,10 @@ def is_pointer(line: str) -> bool:
     return len(line) <= 300 and RECORD_ID.search(line) is not None
 
 
-def has_receipt(entries: list, lines: list) -> bool:
-    """Committed writes of this session (or a subagent) that every one of these lines corresponds to."""
+def has_receipt(writes: list, lines: list) -> bool:
+    """Whether every one of these lines corresponds to one of the committed writes."""
     ids, stored = set(), []
-    for tool_input, body in committed_writes(entries):
+    for tool_input, body in writes:
         ids |= receipt_ids(guard.result_body(body)) | receipt_ids({"record_id": tool_input.get("record_id")})
         stored.append(norm(guard.input_text(tool_input)))
     return all(any(record in line for record in ids)
@@ -1101,7 +1176,8 @@ def on_pretool(payload: dict) -> dict | None:
     session = str(payload.get("session_id") or "")
     transcript = str(payload.get("transcript_path") or "")
     entries = session_entries(transcript)
-    if has_receipt(entries, owed):
+    writes = list(committed_writes(entries))
+    if has_receipt(writes, owed) or has_receipt([*writes, *early_receipts(transcript)], owed):
         return None
     if not connected(entries):
         text = "\n".join(lines)
