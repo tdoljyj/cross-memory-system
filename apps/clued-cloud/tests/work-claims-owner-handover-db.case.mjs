@@ -23,7 +23,7 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 const nowEpoch = () => Math.floor(Date.now() / 1000);
 const fresh = (sub, session = 'sess-owner') =>
   ({ sub, role: 'authenticated', session_id: session, aal: 'aal1', amr: [{ method: 'password', timestamp: nowEpoch() }] });
-const KEY = /^clued_lk_[0-9a-f]{64}$/;
+const KEY = /^whimwren_lk_[0-9a-f]{64}$/;
 
 
 test('work claims: holder labels, the Owner list and the Owner handover to a new session',

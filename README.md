@@ -12,7 +12,7 @@ Whimwren 是一个让人发现有趣内容、好用应用和新玩法的数字�
 
 当前品牌名称为 **Whimwren**（原 BeamingFace、Clued）。新域名定为 whimwren.com，尚未绑定上线；上一版品牌域名 [beamingface.com](https://beamingface.com) 与 [dev.beamingface.com](https://dev.beamingface.com) 也只是配置目标，未核验上线。上一版品牌材料见[品牌展示与更名规范 v0.4（BeamingFace，固定，Google Drive）](https://drive.google.com/file/d/1g7G1OPK_CLT4f39whfWyIcQzVm0ygeP5/view)。文档改名不代表新域名已经绑定或上线。
 
-`Kooyumi` / `KooYomi` / `Clued` / `clued` 仍保留在技术兼容标识中，包括目录和包名、Skill/MCP 工具名、RPC/Schema、协议字串、存储键、旧接口与域名、正式工作流、版本标签及历史原件。其中目录和包名、工具名、RPC/Schema、协议字串、存储键和工作流会按批次改为 `whimwren`，改完之前照旧可用；旧接口与域名在新入口跑通后才撤下；版本标签、历史原件、固定版本的披露和确认摘要不改；GitHub 仓库标识仍为 `cross-memory-system`。上一次更名见品牌更名说明 `docs/maintenance/beamingface-branding.md`。
+`Kooyumi` / `KooYomi` / `Clued` / `clued` 仍保留在技术兼容标识中，包括目录和包名、Skill/MCP 工具名、RPC/Schema、协议字串、存储键、旧接口与域名、正式工作流、版本标签及历史原件。其中目录和包名、工具名、RPC/Schema、协议字串、存储键和工作流会按批次改为 `whimwren`，改完之前照旧可用；旧接口与域名在新入口跑通后才撤下；版本标签、历史原件、固定版本的披露和确认摘要不改；GitHub 仓库标识仍为 `cross-memory-system`。上一次更名见[品牌更名说明](./archive/docs/maintenance/beamingface-branding.md)。
 
 ## Use Whimwren / 使用 Whimwren
 

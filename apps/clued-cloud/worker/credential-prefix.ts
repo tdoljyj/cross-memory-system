@@ -1,16 +1,16 @@
-/** 489152fa B6 PR-3a: single source for the credential prefixes the Worker checks.
+/** 489152fa B6 PR-3a + PR-3b: single source for the credential prefixes the Worker uses.
  *
  * Every Worker-side check accepts both the old `clued_` prefix and the new
- * `whimwren_` prefix, so PR-3b can switch issuance without a validation gap.
- * Issuance is untouched here (delegated-oauth.ts still issues `clued_bnd_`).
- * At B8 dropping the old prefix is an edit to this one file plus the two
- * database check regexes, not a repository-wide search.
+ * `whimwren_` prefix (PR-3a); from PR-3b on the delegated-OAuth Binding secret
+ * the Worker issues and the published `binding_token_prefix` are `whimwren_bnd_`.
+ * The old prefix stays accepted until B8, so dropping it is an edit to this one
+ * file plus the two database check regexes, not a repository-wide search.
  */
 
 /** Accepted Binding-token prefixes, new first. */
 export const BINDING_TOKEN_PREFIXES = ["whimwren_bnd_", "clued_bnd_"] as const;
-/** The prefix still issued in this release (PR-3b switches it). */
-export const ISSUED_BINDING_TOKEN_PREFIX = "clued_bnd_";
+/** The prefix the Worker issues from PR-3b on (delegated-oauth.ts, discovery metadata). */
+export const ISSUED_BINDING_TOKEN_PREFIX = "whimwren_bnd_";
 
 /** A Binding token used as an Authorization bearer (32+ base64url/hex chars). */
 export const BND_TOKEN_RE = /^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{32,}$/;
@@ -42,19 +42,27 @@ export const P5_SESSION_RE = new RegExp(P5_SESSION_PATTERN);
  *  N5 of the PR-3a plan scans the migrations against this inventory so a new
  *  prefix cannot appear unclassified. */
 export const CREDENTIAL_PREFIX_CLASSES = {
-  /** Checked as both prefixes by PR-3a (database ses/lk regexes, Worker bnd/p5s).
-   *  `bnd` also covers the headless issuance (20261004120000:261), whose issued
-   *  prefix stays `clued_bnd_` until the node side accepts both (B7). */
+  /** Agent-side credentials: checked as both prefixes since PR-3a, issued as
+   *  `whimwren_` from PR-3b (ses, lk, p5s in the database, delegated bnd in the
+   *  Worker). `bnd` also covers the headless issuance (20261004120000:261),
+   *  whose issued prefix stays `clued_bnd_` until the node side accepts both. */
   dualAccepted: ["ses", "lk", "bnd", "p5s"],
   /** Issued and checked on the node side only; dual acceptance arrives with B7. */
   nodeSidePendingB7: ["ci", "hbt", "hbc", "brl", "brh", "rfo"],
-  /** Short-lived one-time tokens; renamed in PR-3c / B8 (not in PR-3a). */
-  oneTimePendingB8: ["inv", "cft", "cpt", "cwt", "wce", "ogr", "wcm", "wch", "oaa", "srp", "apc"],
+  /** One-time short commands switched to `whimwren_` by PR-3c in the same
+   *  migration as PR-3b (no consumer pins the old prefix). */
+  oneTimeRenamed: ["wch", "ogr", "apc"],
+  /** One-time tokens still on `clued_`: a consumer outside the PR-3c change
+   *  set pins the old prefix (inv, srp) or an existing assertion does
+   *  (cft, cpt, cwt, wce, wcm); `oaa` has no live issuing function left
+   *  (replaced by 20261013023000). They move in B8. */
+  oneTimePendingB8: ["inv", "cft", "cpt", "cwt", "wce", "wcm", "srp", "oaa"],
 } as const;
 
 /** All 21 database-issued credential prefixes, classified. */
 export const CREDENTIAL_PREFIXES: readonly string[] = [
   ...CREDENTIAL_PREFIX_CLASSES.dualAccepted,
   ...CREDENTIAL_PREFIX_CLASSES.nodeSidePendingB7,
+  ...CREDENTIAL_PREFIX_CLASSES.oneTimeRenamed,
   ...CREDENTIAL_PREFIX_CLASSES.oneTimePendingB8,
 ];

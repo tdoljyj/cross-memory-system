@@ -3,6 +3,8 @@
 // plus the resume fold-in. Behind WHIMWREN_WORK_CLAIMS_V1 so that deploying the
 // Worker before the migration is applied changes nothing.
 
+import { LEASE_KEY_PATTERN } from "./credential-prefix";
+
 export interface WorkClaimFeatureEnv {
   WHIMWREN_WORK_CLAIMS_V1?: string;
 }
@@ -51,7 +53,7 @@ const holderLabel = {
 const holderClient = { type: "string", minLength: 1, maxLength: 80, description: "Your client, as people know it: Claude Code, Codex, ChatGPT, claude.ai… Self-reported." } as const;
 const holderSessionTitle = { type: "string", minLength: 1, maxLength: 200, description: "Your session's title as the Owner sees it in your client, when you can read it. Self-reported." } as const;
 const leaseKey = {
-  type: "string", pattern: "^clued_lk_[0-9a-f]{64}$",
+  type: "string", pattern: LEASE_KEY_PATTERN,
   description: "The claim's current private lease key. Required for verify_edit, offer_handover, authorize_head and every renew/release after a handover, even on the same Binding. Keep it only in this session. Never send it to another Agent or put it in a file, commit, pull request, Record, Event, Receipt, checkpoint or log.",
 } as const;
 
@@ -59,7 +61,7 @@ const headAuthorization = {
   action: { type: "string", enum: ["authorize_head", "prepare_handover", "offer_handover", "accept_handover", "cancel_handover", "finish_handover"], description: "Optional command through the existing authenticated RPC. For a page-free handover, the receiver prepares and keeps receiver_key private; the holder offers with its current lease_key; the receiver accepts with request_id and receiver_key. Only a public request_id is communicated. These commands do not spend a renewal. No Task, production or broader connection permission is granted." },
   request_id: uuid,
   delivery_id: uuid,
-  receiver_key: { type: "string", pattern: "^clued_lk_[0-9a-f]{64}$", description: "Private receiving capability from prepare_handover. Keep only in this session; never send it to another Agent, or put it in a file, record, Event, Receipt, checkpoint or log." },
+  receiver_key: { type: "string", pattern: LEASE_KEY_PATTERN, description: "Private receiving capability from prepare_handover. Keep only in this session; never send it to another Agent, or put it in a file, record, Event, Receipt, checkpoint or log." },
   repository: { type: "string", pattern: "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$" },
   head_sha: { type: "string", pattern: "^[0-9a-f]{40}$", description: "Full exact commit SHA. No wildcard or future head is authorized." },
   target_branch: { type: "string", minLength: 1, maxLength: 200, pattern: "^\\S+$", description: "Omit it for a pull request: the server decides the branch a pull request merges into (main). Any other branch, such as the PR's own head branch, is refused with work_claim_target_branch_not_served. For a workflow dispatch, the exact ref the workflow runs on." },

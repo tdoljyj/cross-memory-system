@@ -387,7 +387,7 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       const old = r, oldEpoch = r.claim.execution_epoch;
       // f6c8dcd7（PLAN-f6c8dcd7-A2 §3、§6，方案 A）：网页交接当场签发新钥匙、当场出交接文字，不再等撤销旧准入。
       const handed = committed(await handover());
-      assert.match(handed.lease_key, /^clued_lk_[0-9a-f]{64}$/, 'the handover text and its key are handed over on the spot');
+      assert.match(handed.lease_key, /^whimwren_lk_[0-9a-f]{64}$/, 'the handover text and its key are handed over on the spot');
       assert.equal(handed.execution_epoch, oldEpoch + 1); assert.equal(handed.claim.fence, old.claim.fence + 1);
       r = { claim: handed.claim, lease_key: handed.lease_key };
       for (const [number, head] of heads) {

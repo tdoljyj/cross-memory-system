@@ -1,6 +1,6 @@
 # Whimwren continuity and memory contract (v1.6)
 
-The current product brand is Whimwren. Existing Clued/clued protocol, Skill, schema, component, repository and storage identifiers keep working until their rename batch lands; see the earlier branding note `docs/maintenance/beamingface-branding.md` for the previous rename.
+The current product brand is Whimwren. Existing Clued/clued protocol, Skill, schema, component, repository and storage identifiers keep working until their rename batch lands; see [the earlier branding note](archive/docs/maintenance/beamingface-branding.md) for the previous rename.
 
 This repository follows `Clued_单一数据源与两级五视图架构方案_v1.6`.
 

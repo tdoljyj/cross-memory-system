@@ -27,6 +27,8 @@ const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 
 const disabled = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `clued_bnd_${'w'.repeat(43)}`;
+// 489152fa B6 PR-3a/3b: worker/credential-prefix.ts LEASE_KEY_PATTERN, old and new prefix
+const LEASE_KEY_PATTERN = '^(?:whimwren_lk_[0-9a-f]{64}|clued_lk_[0-9a-f]{64})$';
 const oauthToken = 'account-or-legacy-oauth-token';
 const WORK_TOOLS = ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_verify', 'clued_work_takeover'];
 // 489152fa B6 batch 1: tools/list publishes whimwren_* names; tools/call keeps
@@ -121,14 +123,19 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
   // Existing renewal/release compatibility remains; only the explicit holder
   // edit branch adds the private key to verification, never normal or resolve.
   for (const name of ['clued_work_renew', 'clued_work_release']) {
-    assert.equal(byName[name].inputSchema.properties.lease_key.pattern, '^clued_lk_[0-9a-f]{64}$', name);
+    // 489152fa B6 PR-3a/3b: the published pattern accepts the old and new prefix
+    assert.equal(byName[name].inputSchema.properties.lease_key.pattern, LEASE_KEY_PATTERN, name);
     const required=name==='clued_work_renew'?normal.required:byName[name].inputSchema.required;
     assert.ok(!required.includes('lease_key'), name);
   }
   for (const name of ['clued_work_claim', 'clued_work_takeover']) {
     assert.equal(byName[name].inputSchema.properties.lease_key, undefined, name);
   }
-  assert.equal(verifySchema.properties.lease_key.pattern,'^clued_lk_[0-9a-f]{64}$');
+  assert.equal(verifySchema.properties.lease_key.pattern, LEASE_KEY_PATTERN);
+  // the issued lease key from PR-3b on is whimwren_lk_, the old one stays valid
+  assert.equal(new RegExp(verifySchema.properties.lease_key.pattern).test(`whimwren_lk_${'a'.repeat(64)}`), true);
+  assert.equal(new RegExp(verifySchema.properties.lease_key.pattern).test(`clued_lk_${'a'.repeat(64)}`), true);
+  assert.equal(new RegExp(verifySchema.properties.lease_key.pattern).test(`whimwren_lk_${'a'.repeat(63)}`), false);
   for(const branch of verifySchema.anyOf.slice(0,2)) assert.equal(branch.properties.lease_key,false);
   assert.ok(byName.clued_work_renew.inputSchema.properties.holder_session_ref);
   // The self-reported holder label (migration 20261005200000) on claim, takeover and renew.

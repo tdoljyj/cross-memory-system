@@ -138,7 +138,7 @@ test('handed-over claim: exact head authorization requires the new private key, 
     // 用例 1：第一次调用就 committed 且带钥匙；没有 pending 的 outbox 行；execution_epoch 只加 1（capture 的
     // new.execution_handover_pending:=true 承重：若它没把 pending 置真，这次交接会再触发一次 epoch+1，delivery 的 epoch 过期）。
     const completed=(await native.query('select public.whimwren_work_claim_handover_v1($1::jsonb) v',[handoverInput])).rows[0].v;
-    assert.equal(completed.status,'committed');assert.match(completed.lease_key,/^clued_lk_[0-9a-f]{64}$/);
+    assert.equal(completed.status,'committed');assert.match(completed.lease_key,/^whimwren_lk_[0-9a-f]{64}$/);
     assert.equal(completed.execution_epoch,3);assert.equal(completed.claim.fence,current.fence+1);
     assert.equal((await admin.query('select execution_epoch from whimwren_private.work_claims_v1 where claim_id=$1',[claim.claim_id])).rows[0].execution_epoch,'3',
       'the handover bumped the epoch exactly once');
@@ -345,7 +345,7 @@ test('no-page handover: private receiving proof, default On, Off enforced, no id
       /revoked|authorized|binding/);
     const prepareKey=uuid();
     const prepared=await renew({action:'prepare_handover',idempotency_key:prepareKey,holder_label:'receiver',holder_session_ref:'receiver'});
-    assert.equal(prepared.status,'committed');assert.match(prepared.receiver_key,/^clued_lk_[0-9a-f]{64}$/);
+    assert.equal(prepared.status,'committed');assert.match(prepared.receiver_key,/^whimwren_lk_[0-9a-f]{64}$/);
     const replay=await renew({action:'prepare_handover',idempotency_key:prepareKey,holder_label:'receiver',holder_session_ref:'receiver'});
     assert.equal(replay.request_id,prepared.request_id);assert.equal(replay.receiver_key_unavailable,true);assert.equal('receiver_key' in replay,false);
     assert.equal((await renew({action:'accept_handover',request_id:prepared.request_id,receiver_key:prepared.receiver_key})).error_code,'work_claim_handover_not_offered');
@@ -359,7 +359,7 @@ test('no-page handover: private receiving proof, default On, Off enforced, no id
       pr_number:9,head_sha:'a'.repeat(40),target_branch:'main',idempotency_key:uuid()});
     assert.equal(authorizedBefore.status,'committed',JSON.stringify(authorizedBefore));
     const accepted=await renew({action:'accept_handover',request_id:prepared.request_id,receiver_key:prepared.receiver_key});
-    assert.equal(accepted.status,'committed');assert.match(accepted.lease_key,/^clued_lk_[0-9a-f]{64}$/);
+    assert.equal(accepted.status,'committed');assert.match(accepted.lease_key,/^whimwren_lk_[0-9a-f]{64}$/);
     assert.equal(accepted.claim.claim_id,claim.claim_id);assert.equal(accepted.claim.fence,claim.fence+1);
     assert.equal(accepted.claim.holder_session_ref,'receiver');assert.equal(accepted.execution_epoch,2);
     // f6c8dcd7（§6 用例 2）：接收方的 transferred renew（accept_handover）当场拿到钥匙；epoch 只加 1，没有待办要等。

@@ -60,6 +60,9 @@ const ROOT_ID = "drive-root-id";
 const TRACK = ROOT + "/20_P_产品与体验";
 const TRACK_ID = "drive-track-id";
 const tokenHash = crypto.createHash("sha256").update("clued_rcb_test_token").digest("hex");
+// B6 PR-3b (20261219020000): rewrites function bodies installed by the authorization successors,
+// so it cannot run in the main replay loop; it runs once in qualifyCurrentCallers after them.
+const CREDENTIAL_PREFIX_ISSUE_MIGRATION = "20261219020000_whimwren_credential_prefix_issue_v1.sql";
 
 // The imported resource fixtures retain historical upgrade and retired-alias
 // assertions. Close that history with the actual current G6 migration, then
@@ -86,6 +89,9 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
       await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", EXPAND_MIGRATION), "utf8"));
       await assertGatewayCloseoutBoundary(admin);
     }
+    // B6 PR-3b: 20261219020000 rewrites the function bodies the authorization successors above
+    // install ('clued_apc_' -> 'whimwren_apc_'), so it runs only here, after them, and once (on the new names).
+    await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", CREDENTIAL_PREFIX_ISSUE_MIGRATION), "utf8"));
   });
   const gateway = client(), native = client(), ci = client();
   await gateway.connect(); await native.connect(); await ci.connect();
@@ -239,7 +245,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         const closeout = await findGatewayCloseoutMigration(process.cwd());
         const closeoutSql = await fs.readFile(path.join(migrationDir, closeout), "utf8");
         let refreshUpgrade;
-        for (const name of (await fs.readdir(migrationDir)).filter((name) => name.endsWith(".sql") && name !== closeout && name !== EXPAND_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+        for (const name of (await fs.readdir(migrationDir)).filter((name) => name.endsWith(".sql") && name !== closeout && name !== EXPAND_MIGRATION && name !== CREDENTIAL_PREFIX_ISSUE_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
           signal.throwIfAborted();
           try {
             if (!legacyExpiry && name === "20260927145426_resource_center_default_refresh_consent_v1.sql") {
@@ -302,6 +308,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
     });
 
     if (legacyExpiry) {
+      // legacy-expiry 变体不跑本迁移；未 expand 旧名库上的签发由 credential-prefix-db.test.mjs 的旧名客户端用例覆盖
       // Each registered fixture prepares its own account data from the shared
       // user, project and Decision seeded above.
       for (const run of Object.values(LEGACY_EXPIRY_FIXTURES)) {

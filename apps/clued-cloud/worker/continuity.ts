@@ -1,7 +1,7 @@
 import { projectRpcByTool, projectTools } from "./projects";
 // 489152fa B6 PR-3a: every Binding-token prefix check reads the shared rule
 // (old `clued_bnd_` and new `whimwren_bnd_`) from credential-prefix.ts.
-import { BINDING_TOKEN_PREFIXES, hasBindingTokenPrefix, isBindingToken } from "./credential-prefix";
+import { BINDING_TOKEN_PREFIXES, ISSUED_BINDING_TOKEN_PREFIX, hasBindingTokenPrefix, isBindingToken } from "./credential-prefix";
 import { createNativeReadTrace, type NativeReadTrace } from "./native-read-trace";
 import { withCanonicalMcpError } from "./mcp-error-envelope";
 import { handleMcpProfile, mcpProfileTool, McpProfileError, type McpProfile } from "./mcp-profile";
@@ -319,7 +319,7 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
         consent_path: `${origin}/oauth/consent`,
         dynamic_client_registration: true,
       },
-      binding_token_prefix: "clued_bnd_",
+      binding_token_prefix: ISSUED_BINDING_TOKEN_PREFIX,
       binding_token_prefixes_accepted: [...BINDING_TOKEN_PREFIXES],
       token_storage: "hash-only",
       binding_policy: "one independent, revocable, least-privilege binding per authorization instance",

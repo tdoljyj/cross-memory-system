@@ -20,6 +20,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261009070002_worker_gateway_transition_v1.sql';
 const CLOCK_MIGRATION = '20261011113259_merge_admission_measurement_clock_target_v1.sql';
 const CLOCK_SOURCE_SHA256 = 'a895a6593187dc0dd48e79c9f997929fca5ba8ca5033fd3ed8a869f88dbc9bd3';
+// B6 PR-3b (20261219020000): rewrites function bodies installed by the authorization successors
+// ('clued_apc_' -> 'whimwren_apc_'), so it cannot run in the later-migrations loop; it runs once
+// after the authorization successors and the rename expand.
+const CREDENTIAL_PREFIX_ISSUE_MIGRATION = '20261219020000_whimwren_credential_prefix_issue_v1.sql';
 const role = 'clued_worker_gateway';
 const hex = () => crypto.randomBytes(32).toString('hex');
 const priorGrants = `select p.oid::regprocedure::text signature, p.proowner::regrole::text owner,
@@ -496,7 +500,7 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       // Install accepted independent successors before measuring the authorization pair.
       // Their Native RPC additions must be in the exact baseline, not ignored by it.
       // the two authorization successors replay on their old names, before the rename expand
-      for (const name of migrations.filter(n=>n>CLOSEOUT_MIGRATION&&n!==EXPAND_MIGRATION&&!AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(n))) {
+      for (const name of migrations.filter(n=>n>CLOSEOUT_MIGRATION&&n!==EXPAND_MIGRATION&&n!==CREDENTIAL_PREFIX_ISSUE_MIGRATION&&!AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(n))) {
         try {
           const laterSql=await fs.readFile(path.join(root,'supabase/migrations',name),'utf8');
           if(name===CLOCK_MIGRATION) await applyClockFixtureCapability(admin,migrator,caller,laterSql);
@@ -517,6 +521,9 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       for (const name of triggers) await admin.query(`alter event trigger ${name} disable`);
       try { await migrator.query(await fs.readFile(path.join(root,'supabase/migrations',EXPAND_MIGRATION),'utf8')); }
       finally { for (const name of triggers) await admin.query(`alter event trigger ${name} enable`); }
+      // B6 PR-3b (20261219020000): the apc issuer is installed by the authorization successors above,
+      // so the credential prefix issue migration runs only here, after them and the expand, and once.
+      await migrator.query(await fs.readFile(path.join(root,'supabase/migrations',CREDENTIAL_PREFIX_ISSUE_MIGRATION),'utf8'));
     });
     // Task 0acec439 (PLAN-projection-watchdog-20261204 §3, T3): with every
     // migration applied, the retired heartbeat RPC no longer exists, and nothing
