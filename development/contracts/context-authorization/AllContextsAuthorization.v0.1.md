@@ -2,7 +2,7 @@
 
 状态：r2 已通过产品与安全独立审核；r3 仅补原 Task 引用；r4 按 Owner Decision v6 将原内容范围名称统一为当时的“个人记录”；r5 按 [ScopeModel.v0.1](ScopeModel.v0.1.md) §1.2 改名为“日常”，按个人资料、日常、各项目的顺序展示；两次改名都不改变授权集合、操作或限制。原 r2 字节及审核绑定保存在 evidence/AcceptedPlanR2.v1.json；名称差异须独立核对，尚未发布本轮授权修复。
 
-Owner 来源：Clued Decision `1b609e13-9b44-47fb-90a1-89a74bf9875e` v6；执行复用 Task `d5dee826-27d7-452b-8948-48fe8ae8a961`。工程基线 main `f890a19da620bcd60efa20d44a0a78f9099c95bf`，受查部署 `8f960b5541e29ad279d4976f5c366ea4e1297ad4`。本合同是 `PermissionSimplification.v0.1` 的限定后继，不改其历史同意，不改数据身份、命名完整性固定来源或 Canonical 资格。
+Owner 来源：Whimwren Decision `1b609e13-9b44-47fb-90a1-89a74bf9875e` v6；执行复用 Task `d5dee826-27d7-452b-8948-48fe8ae8a961`。工程基线 main `f890a19da620bcd60efa20d44a0a78f9099c95bf`，受查部署 `8f960b5541e29ad279d4976f5c366ea4e1297ad4`。本合同是 `PermissionSimplification.v0.1` 的限定后继，不改其历史同意，不改数据身份、命名完整性固定来源或 Canonical 资格。
 
 ## 1. 统一概念与界面
 
@@ -31,8 +31,8 @@ OAuth 与 Headless 共用范围／动作计算模块和同一选择规则：首�
 | 简单选择 | 提交预览及精确结果 |
 |---|---|
 | 指定范围 → 只勾个人资料 → 只读 | `scope/profile/canonical/read`；日常、项目、上下文均无授权 |
-| 指定范围 → Clued 项目只勾“项目正式记录” → 可编辑 | `scope/project:<Clued UUID>/canonical/{read,write}`；该项目用途上下文及以后新建资源均无授权 |
-| 指定范围 → Clued 项目只勾“验收上下文 · 测试环境” → 可编辑 | `context/<精确 Context UUID>/test/{read,write}`；项目正式记录、预览和生产环境均无授权，未来新建同名测试上下文也无授权 |
+| 指定范围 → Whimwren 项目只勾“项目正式记录” → 可编辑 | `scope/project:<Whimwren UUID>/canonical/{read,write}`；该项目用途上下文及以后新建资源均无授权 |
+| 指定范围 → Whimwren 项目只勾“验收上下文 · 测试环境” → 可编辑 | `context/<精确 Context UUID>/test/{read,write}`；项目正式记录、预览和生产环境均无授权，未来新建同名测试上下文也无授权 |
 
 上述动作仍受实际客户端 scope 约束。没有请求 read/write 时不得选择可编辑；缺写入请求时简单模式只提供只读，高级只显示真实可申请的剩余动作。空选择禁止预览／批准。
 

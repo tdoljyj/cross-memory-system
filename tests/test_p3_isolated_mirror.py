@@ -35,7 +35,7 @@ from verification_context import EndpointTrust, PathIdentity, RequestVerificatio
 
 
 SYNC_PATH = ROOT / "sync-memory.py"
-POLICY_PATH = ROOT / "config" / "clued-local-mirror-backup-policy.json"
+POLICY_PATH = ROOT / "config" / "whimwren-local-mirror-backup-policy.json"
 OWNER = "owner_fixture"
 SCOPE = "fixture-user"
 
@@ -1369,3 +1369,32 @@ if __name__ == "__main__":
             time.sleep(float(sys.argv[4]))
     else:
         unittest.main()
+
+
+class EndpointTrustRenameTests(unittest.TestCase):
+    """The capsule reads the trust policy under either name and keeps it under the new one."""
+
+    def _repo_with(self, root: Path, trust_name: str) -> str:
+        make_capsule(root, snapshot="snap_rename", canonical=1, build_epoch="2026-12-25T00:00:00Z", content="rename")
+        legacy = root / "config" / "clued-endpoint-trust.json"
+        if trust_name != "config/clued-endpoint-trust.json":
+            legacy.rename(root / trust_name)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "commit", "-q", "-m", "capsule"], check=True)
+        return subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def test_both_names_extract_to_the_new_name(self):
+        sync = load_sync_module()
+        for name in ("config/whimwren-endpoint-trust.json", "config/clued-endpoint-trust.json"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp) / "repo"
+                repo.mkdir()
+                sha = self._repo_with(repo, name)
+                with mock.patch.object(sync, "REPO", repo):
+                    out = sync.extract_snapshot_capsule(sha, Path(tmp) / "capsule")
+                self.assertTrue((out / "config" / "whimwren-endpoint-trust.json").is_file())
+                self.assertFalse((out / "config" / "clued-endpoint-trust.json").exists())
+                EndpointTrust.load(out / "config" / "whimwren-endpoint-trust.json")

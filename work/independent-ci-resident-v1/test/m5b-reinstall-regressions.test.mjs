@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const windows = process.platform === 'win32';
 const source = fileURLToPath(new URL('../windows/CompanionTaskRegistrar.cs', import.meta.url));
@@ -69,7 +70,7 @@ after(async () => {
   const tools = await fixturePromise;
   const expected = path.resolve(os.tmpdir()) + path.sep;
   assert.ok(path.resolve(tools.dir).startsWith(expected) && path.basename(tools.dir).startsWith('clued-m5b-import-'));
-  await fs.rm(tools.dir, { recursive: true, force: true });
+  await removeTestDirectory(tools.dir);
 });
 
 function run(exe, args, extra = {}, spawn = spawnSync) {

@@ -9,6 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as selfcheck from '../../src/selfcheck.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const resident = fileURLToPath(new URL('../../', import.meta.url));
 const checkout = path.resolve(resident, '..', '..');
@@ -79,7 +80,7 @@ test('bootstrap.ps1 的过期重装批准：接受新旧写法和 100 位版本�
   for (const version of REFUSED.filter(v => !v.includes('\n'))) assert.equal(answers[version], false, version);
 });
 
-test('package-lifecycle.ps1 的调试上下文：基准接受文件为新旧写法和 100 位版本时通过，非规范写法拒绝', { skip: process.platform !== 'win32' }, () => {
+test('package-lifecycle.ps1 的调试上下文：基准接受文件为新旧写法和 100 位版本时通过，非规范写法拒绝', { skip: process.platform !== 'win32' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-package-version-'));
   try {
     const hex = c => c.repeat(64);
@@ -109,7 +110,7 @@ test('package-lifecycle.ps1 的调试上下文：基准接受文件为新旧写�
     const answers = Object.fromEntries([].concat(pwsh(script)).map(r => [r.version, r.ok]));
     for (const version of SPELLED) assert.equal(answers[version], true, version);
     for (const version of REFUSED.filter(v => !v.includes('\n'))) assert.equal(answers[version], false, version);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTestDirectory(dir); }
 });
 
 // task b886f783 PR-B（方案 §3、§4.2）：新版本串 v<ts>，旧 g 串只读兼容；各处字面量副本与 selfcheck 的两个语法体一致。

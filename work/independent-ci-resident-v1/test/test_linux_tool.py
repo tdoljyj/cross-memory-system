@@ -47,7 +47,7 @@ class Instances(unittest.TestCase):
 
 class Archive(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         r = pathlib.Path(self.tmp.name)
         (r / 'formal-spool' / 'incoming').mkdir(parents=True)
         (r / 'formal-spool' / 'outgoing').mkdir(parents=True)
@@ -205,7 +205,7 @@ class Retention(unittest.TestCase):
     CASES = json.loads((HERE / 'fixtures' / 'retention-cases.json').read_text(encoding='utf-8'))
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = pathlib.Path(self.tmp.name)
 
     def tearDown(self):
@@ -345,7 +345,7 @@ class Retention(unittest.TestCase):
         result = tool.apply_archive(str(r), plan)
         self.assertEqual((result['deleted'], result['slimmed']), (0, []))
         self.assertTrue((r / plan['target'] / f'workspace-{JOB}' / 'candidate' / 'src' / 'big.txt').exists())
-        other = tempfile.TemporaryDirectory()
+        other = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(other.cleanup)
         self.root = pathlib.Path(other.name)
         r2 = self._batch_scene(with_git=False)
@@ -366,7 +366,7 @@ class WorkspaceSweep(unittest.TestCase):
     OLD, JOB1, BATCH = 'a' * 64, 'b' * 64, '0123456789abcdef-0123456789ab'
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.state = pathlib.Path(self.tmp.name)
 
     def tearDown(self):

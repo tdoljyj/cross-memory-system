@@ -10,6 +10,7 @@ import { PACKAGE_CONTRACT, WINDOWS_LAYOUT } from '../src/package.mjs';
 import { GENERATED_SLOTS, RECEIPT_SLOT } from '../src/plan.mjs';
 import { UPGRADE_REQUEST_CONTRACT } from '../src/request.mjs';
 import { U } from '../src/codes.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 export const NODE = 'fixture-node';
 export const OWNER_SID = 'S-1-5-21-1-2-3-1001';
@@ -24,7 +25,7 @@ export const json = v => Buffer.from(canonicalJson(v) + '\n', 'utf8');
 
 export async function tempDir(t, prefix = 'clued-upgrader-') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   return dir;
 }
 

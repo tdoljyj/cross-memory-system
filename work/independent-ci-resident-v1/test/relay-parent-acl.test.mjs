@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const RES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -25,7 +26,7 @@ for (const [file, status, needs = ''] of [['test-companion-relay-parent-acl.ps1'
   ['test-verify-relay-parents-ensure.ps1', 'VERIFY_RELAY_PARENTS_ENSURE_TEMP_PASS', ' [needs:non-elevated]']]) {
   test(`windows/${file}: passes on real NTFS in a new temporary scratch${needs}`, { skip, timeout: 900_000 }, (t) => {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-relay-parent-'));
-    t.after(() => { try { fs.rmSync(parent, { recursive: true, force: true }); } catch { /* the scratch is the temporary directory's */ } });
+    t.after(() => removeTestDirectory(parent));
     const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(RES, 'windows', file), '-Scratch', path.join(parent, 'scratch')],
       { cwd: RES, env: childEnv(), encoding: 'utf8', maxBuffer: 1 << 26, windowsHide: true, timeout: 850_000 });
     assert.ifError(r.error);

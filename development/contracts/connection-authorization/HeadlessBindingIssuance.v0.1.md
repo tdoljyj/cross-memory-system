@@ -1,10 +1,10 @@
 # 无头 Binding 签发 v0.1
 
-Owner Decision `6e0371e3`，Task `364212a1`。迁移 `apps/clued-cloud/supabase/migrations/20261004120000_headless_binding_issuance.sql`、`20261004170000_headless_legacy_binding_revoke.sql`。
+Owner Decision `6e0371e3`，Task `364212a1`。迁移 `apps/whimwren-cloud/supabase/migrations/20261004120000_headless_binding_issuance.sql`、`20261004170000_headless_legacy_binding_revoke.sql`。
 
 ## 用途
 
-给不能走 OAuth 的客户端（CI、runner、脚本）签发它自己的 Whimwren Binding 令牌。Claude、ChatGPT 这类支持 MCP OAuth 的客户端照旧在客户端里连接，OAuth 路径（`clued_authorization_prepare/approve/deny/manage_v12`、`/oauth/consent`、`worker/delegated-oauth.ts`）没有改动。
+给不能走 OAuth 的客户端（CI、runner、脚本）签发它自己的 Whimwren Binding 令牌。Claude、ChatGPT 这类支持 MCP OAuth 的客户端照旧在客户端里连接，OAuth 路径（`whimwren_authorization_prepare/approve/deny/manage_v12`、`/oauth/consent`、`worker/delegated-oauth.ts`）没有改动。
 
 ## 规则
 
@@ -19,7 +19,7 @@ Owner Decision `6e0371e3`，Task `364212a1`。迁移 `apps/clued-cloud/supabase/
 
 ## 令牌能用在哪里
 
-- REST：`Authorization: Bearer <令牌>` 调用 `https://clued.pixelgrav.com/v1/…`。
+- REST：`Authorization: Bearer <令牌>` 调用 `https://whimwren.com/v1/…`。
 - 数据库 RPC：客户端仍提交 `p_token_hash = sha256(token)`；数据库按带域的 `cv1:` 校验值认证 Binding，并复核其角色、授权、撤销和有效期。C1阶段2生效后，CI/钩子直接走 publishable key/anon 的范围仅为实际 CI/钩子源码核定的公开 RPC 集合；当前为精确CI8，G6不在其中。其他 Worker manifest 内的 Binding RPC 经 Worker 以 `clued_worker_gateway` JWT 运输，不向无头客户端发放该 JWT，也不因持有 Binding 令牌而允许直调全部 public RPC。REST仍使用原始 Binding bearer，生产 `/mcp` 仍只接受当前OAuth访问令牌；Native签发/撤销仍只接受 Owner 的直接登录会话。
 - `/mcp` 在生产由 OAuth 提供方接管，只接受 OAuth 访问令牌；MCP 客户端请用 OAuth 连接。
 
@@ -30,5 +30,5 @@ Owner Decision `6e0371e3`，Task `364212a1`。迁移 `apps/clued-cloud/supabase/
 ## 上线后
 
 1. 生产迁移和 Worker 发布按 Owner 授权流程进行。
-2. 用新工具轮换现有手工创建的 CI Binding（`clued-work-admission`、`clued-release` 等），更新对应 GitHub environment secret（Task `364212a1` 第 5 步）。
-3. 用已连接的 Claude 和 ChatGPT 各做一次 `clued_session_resume`，并新增一个 OAuth 连接，确认 OAuth 不受影响（Task `364212a1` 验收条件）。
+2. 用新工具轮换现有手工创建的 CI Binding（`whimwren-work-admission`、`whimwren-release` 等），更新对应 GitHub environment secret（Task `364212a1` 第 5 步）。
+3. 用已连接的 Claude 和 ChatGPT 各做一次 `whimwren_session_resume`，并新增一个 OAuth 连接，确认 OAuth 不受影响（Task `364212a1` 验收条件）。

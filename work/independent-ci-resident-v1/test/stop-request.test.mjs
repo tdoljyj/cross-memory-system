@@ -9,6 +9,7 @@ import { STOP_REQUEST_CONTRACT, STOP_REQUEST_MAX_BYTES, classifyStopRequest, sto
 import { serviceLoop } from '../src/service-main.mjs';
 import { uptimeMs } from '../src/instance-lock.mjs';
 import { tempRoot } from './helpers.mjs';
+import { deleteInTest } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const HOUR = 3_600_000;
 const NOW = 4 * 60_000; // four minutes after this boot
@@ -143,14 +144,14 @@ test('any read error other than "not there" is honoured as a stop', async t => {
 test('a failure receipt that fails does not hide the rename error', async t => {
   const f = await setup(t, { receipts: { append: async type => { if (type.endsWith('-failed')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); } } });
   await fs.writeFile(f.stopFile, request(5 * HOUR));
-  await fs.rm(f.locks, { recursive: true });
+  await deleteInTest(f.locks);
   await assert.rejects(f.check(), { code: 'STOP_REQUEST_RENAME_FAILED' });
 });
 
 test('a rename that fails is thrown, after a receipt that the request is still in place', async t => {
   const f = await setup(t);
   await fs.writeFile(f.stopFile, request(5 * HOUR));
-  await fs.rm(f.locks, { recursive: true });
+  await deleteInTest(f.locks);
   await assert.rejects(f.check(), { code: 'STOP_REQUEST_RENAME_FAILED' });
   await fs.access(f.stopFile);
   assert.deepEqual(f.receipts.map(r => [r.type, r.body.failureCode, r.body.errno]),

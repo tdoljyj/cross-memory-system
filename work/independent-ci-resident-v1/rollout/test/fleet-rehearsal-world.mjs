@@ -17,6 +17,7 @@ import { migrationTreeDigest } from '../fleet/previous-interface-check.mjs';
 import { releaseAssets } from '../fleet/test/delivery-release-fixture.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../src/fleet-acceptance.mjs';
 import { cloudPathOnDisk } from '../../src/cloud-app-dir.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const run = promisify(execFile);
 export const ROLLOUT = fileURLToPath(new URL('../', import.meta.url));
@@ -330,7 +331,7 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   const closers = [];
   // the database fixture's own cleanup removes its directory; it has to run after the cluster stopped, whatever order the runner calls hooks in
   const fixtureHooks = [];
-  t.after(async () => { for (const close of closers.reverse()) await close().catch(() => {}); for (const hook of fixtureHooks.reverse()) await hook(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }).catch(() => {}); });
+  t.after(async () => { for (const close of closers.reverse()) await close().catch(() => {}); for (const hook of fixtureHooks.reverse()) await hook(); await removeTestDirectory(root); });
   const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
   const g = await gitWorld(root, { checkout });

@@ -1,11 +1,11 @@
 {
-  "schema_version": "clued.multitrack-repository-projection-contract/1",
-  "contract_id": "CLUED-MULTITRACK-REPOSITORY-PROJECTION-CONTRACT-v0.1-20260916",
+  "schema_version": "whimwren.multitrack-repository-projection-contract/1",
+  "contract_id": "WHIMWREN-MULTITRACK-REPOSITORY-PROJECTION-CONTRACT-v0.1-20260916",
   "status": "IMPLEMENTATION_CONTRACT_CANDIDATE",
   "authority_effect": "NONE",
-  "purpose": "Validate a repository-side, read-only projection of a Clued Current Governance Inventory / Priority Snapshot without creating a second Canonical Store.",
+  "purpose": "Validate a repository-side, read-only projection of a Whimwren Current Governance Inventory / Priority Snapshot without creating a second Canonical Store.",
   "canonical_boundary": {
-    "online_canonical_store": "authenticated Clued service backed by Supabase",
+    "online_canonical_store": "authenticated Whimwren service backed by Supabase",
     "repository_projection_authority": false,
     "business_write_target": false,
     "reverse_write": "FORBIDDEN"

@@ -44,9 +44,9 @@ Required work:
 
 At minimum the successor affects:
 
-- `apps/clued-cloud/worker/projects.ts`
-- `apps/clued-cloud/worker/continuity.ts`
-- `apps/clued-cloud/app/page.tsx`
+- `apps/whimwren-cloud/worker/projects.ts`
+- `apps/whimwren-cloud/worker/continuity.ts`
+- `apps/whimwren-cloud/app/page.tsx`
 - Project/Record Supabase migrations and successor RPC definitions
 - `scripts/user-memory-bundle.mjs`
 - `scripts/two-level-snapshot.mjs`

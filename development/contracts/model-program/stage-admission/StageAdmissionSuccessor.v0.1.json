@@ -13,7 +13,7 @@
     "owner_decision_version": 1,
     "owner_receipt_id": "7313df9c-b97f-4d90-beb6-f43d32cf469c",
     "receipt_reference_state": "EXACT_CANONICAL_ID_REPORTED_BY_ROOT; NOT_A_RUNTIME_PERMISSION",
-    "source": "AUTHENTICATED_CLUED_DECISION_REFERENCED_BY_ORIGINAL_TASK",
+    "source": "AUTHENTICATED_WHIMWREN_DECISION_REFERENCED_BY_ORIGINAL_TASK",
     "scope": "Stage-admission contract engineering and exact Profile preparation only; no training, native experiment, model evaluation, deployment or release authority",
     "no_replacement_task": true,
     "canonical_resolution_required_before_effects": true

@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const windows = process.platform === 'win32';
 const opts = { skip: !windows };
@@ -21,7 +22,7 @@ const bootstrap = fileURLToPath(new URL('../rollout/fleet/bootstrap.ps1', import
 const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-r4-test-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => removeTestDirectory(tmp));
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
 // Dot-source the drill (definitions only) and print the expression's value as JSON.

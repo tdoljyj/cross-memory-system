@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { gunzipSync } from 'node:zlib';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const windows = process.platform === 'win32';
 const framework = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319';
@@ -165,6 +166,6 @@ $r | ConvertTo-Json -Depth 6 -Compress
   } finally {
     assert.ok(path.resolve(scratch).startsWith(path.resolve(os.tmpdir()) + path.sep));
     assert.ok(path.basename(scratch).startsWith('clued-m5b-argv-'));
-    await fs.rm(scratch, { recursive: true, force: true });
+    await removeTestDirectory(scratch);
   }
 });

@@ -16,8 +16,8 @@ This candidate contains no production schema apply, Worker deployment, release, 
 
 ## Candidate surfaces
 
-- additive migration: `apps/clued-cloud/supabase/migrations/20260924120000_project_lifecycle_successor_v2.sql`
-- read-only production inventory: `apps/clued-cloud/supabase/preflight/project_lifecycle_v2_inventory.sql`
+- additive migration: `apps/whimwren-cloud/supabase/migrations/20260924120000_project_lifecycle_successor_v2.sql`
+- read-only production inventory: `apps/whimwren-cloud/supabase/preflight/project_lifecycle_v2_inventory.sql`
 - Project Lifecycle v2 Worker REST/MCP routing and frozen tools baseline
 - one-list account UI with independent Project progress
 - Canonical Export v2, User Memory Bundle v2 and Snapshot v6

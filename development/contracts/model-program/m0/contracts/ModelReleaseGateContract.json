@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-release-gate-contract/2",
+  "schema_version": "whimwren.model-release-gate-contract/2",
   "status": "M0_EXACT_BOUND",
   "authority_owner": "KERNEL_ONLY",
   "gate_registry_ref": "../registries/GateDefinitionRegistry.json",

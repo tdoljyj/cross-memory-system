@@ -1,6 +1,6 @@
 {
-  "schema_version": "clued.model-m1-device-runtime-matrix/1",
-  "record_id": "CLUED-MODEL-M1-DEVICE-RUNTIME-MATRIX-v1-20260918",
+  "schema_version": "whimwren.model-m1-device-runtime-matrix/1",
+  "record_id": "WHIMWREN-MODEL-M1-DEVICE-RUNTIME-MATRIX-v1-20260918",
   "stage_id": "MODEL-PROGRAM-M1",
   "task_id": "M1-00",
   "status": "PREPARATION_COMPLETE / EFFECTFUL_DEVICE_EXECUTION_BLOCKED_PENDING_PHYSICAL_DEVICE_READBACK",

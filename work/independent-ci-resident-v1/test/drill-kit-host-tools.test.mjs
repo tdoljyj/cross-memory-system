@@ -13,10 +13,11 @@ import test from 'node:test';
 import zlib from 'node:zlib';
 import { makeDrillKit, prepareFrom } from '../drill/make-drill-kit.mjs';
 import { writeTar } from '../rollout/fleet/tar.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const sha = b => createHash('sha256').update(b).digest('hex');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-kit-host-tools-'));
-test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+test.after(() => removeTestDirectory(tmp));
 
 const PYTHON = Buffer.from('the fleet pinned python3.12, 3.12.3-1ubuntu0.17\n');
 const OLD_PYTHON = Buffer.from('the rootfs python3.12, 3.12.3-1ubuntu0.16\n');

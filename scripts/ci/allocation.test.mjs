@@ -1,11 +1,12 @@
 // 算力分配（任务 0365176c，规划 PLAN-targeted-balanced-allocation-20261130 第 2 节、第 6 节第 3 步②⑤）：
 // placement 只查表；作业级判断与选机都是纯函数，夹具里的节点一律用假名，源码里不许出现任何登记节点的名字。
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 // 模块在用例里加载：修前它不存在，各条用例各自红。
@@ -69,7 +70,7 @@ test('提交C①place：私有 staging → 三组节点标签且不读网络；s
   assert.equal(placeOutputs({ event: 'pull_request', ref: 'refs/pull/9/merge', actor: 'o', visibility: 'public' }).run, false);
   // 入口：私有 staging 推送跑一遍 main，fetch 替身（参数与全局）一次都不被调用。
   const dir = mkdtempSync(path.join(tmpdir(), 'clued-place-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, 'event.json');
   const outputPath = path.join(dir, 'output');
   writeFileSync(eventPath, JSON.stringify({ repository: { visibility: 'private', default_branch: 'main' } }));
@@ -298,7 +299,7 @@ function stagingGithub(workflow, { stagingRun = (run) => run, jobs = (list) => l
 async function runPlace(t, workflow, { ref = 'refs/heads/main', actor = 'clued-admission[bot]', ...github } = {}) {
   const { main } = await import('./clued-place.mjs');
   const dir = mkdtempSync(path.join(tmpdir(), 'c2-place-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, 'event.json');
   const outputPath = path.join(dir, 'output');
   writeFileSync(eventPath, JSON.stringify({ repository: { visibility: 'public', default_branch: 'main' } }));

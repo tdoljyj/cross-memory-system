@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fakeTime, prepWorld } from '../fleet/test/publish-fixtures.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 test('工作流模式：ghCommand.token 以 GH_TOKEN 交给 gh，其余令牌变量照旧去掉', async t => {
   const w = await prepWorld(t);
@@ -263,7 +264,7 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
   env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
 const tagWorld = (t, { tagged }) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-tag-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const origin = path.join(dir, 'origin.git'), work = path.join(dir, 'work');
   git(dir, 'init', '--bare', origin);
   git(dir, 'clone', origin, work);

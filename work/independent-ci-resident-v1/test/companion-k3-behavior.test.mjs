@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const windows = process.platform === 'win32';
 const source = fileURLToPath(new URL('../windows/CompanionTaskRegistrar.cs', import.meta.url));
@@ -39,7 +40,7 @@ const headless = fileURLToPath(new URL('../windows/companion-headless.ps1', impo
 const IMPORT_DONE = 0x434C4901; // RegistrarCore.ImportDoneExitCode / $CompanionImportDoneExitCode (1129072897)
 const psq = s => `'${String(s).replace(/'/g, "''")}'`;
 let headlessTmp;
-after(async () => { if (headlessTmp) await fs.rm(headlessTmp, { recursive: true, force: true }); });
+after(async () => { if (headlessTmp) await removeTestDirectory(headlessTmp); });
 
 function headlessPs(body) {
   const command = `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $ProgressPreference = 'SilentlyContinue'; $ErrorActionPreference = 'Stop'

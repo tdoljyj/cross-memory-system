@@ -10,13 +10,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { TREE_PREFIXES, isExcludedFromTree } from '../rollout/fleet/universal.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const RES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GL = path.join(RES, 'windows', 'companion-gh-login.ps1');
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const skip = process.platform === 'win32' ? false : 'Windows PowerShell 5.1 runs on Windows only';
 const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
-const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => removeTestDirectory(d)); return d; };
 const FAKE = `ghp_${'Fake0'.repeat(7)}F`;   // the classic shape, 36 characters after ghp_; made up
 const GH = 'C:\\Program Files\\GitHub CLI\\gh.exe';
 

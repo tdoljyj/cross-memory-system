@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registerHooks } from 'node:module';
 import { stageBatchRouteText, STAGE_BATCH_ROUTE_FILE } from '../src/independent-control-checks-v2/batch-route.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const STOP = 'fixture_route_observed';
 const entries = {
@@ -32,7 +33,7 @@ const replaced = stage => new Map([
 
 for (const stage of [1, 8]) test(`bc982192 stage ${stage} entry: batch-route.json in the stage directory -> the ports${stage === 8 ? ' and the publisher' : ''} get push; none -> null`, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'batch-route-startup-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(root));
   const seen = [];
   let dir = null;
   const fixture = {

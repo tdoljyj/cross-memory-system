@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as selection from './ci-required-selection.mjs';
 import { executeSuite } from './ci-required-selection.mjs';
 import { failureFingerprint } from './ci-test-failures-reporter.mjs';
+import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const SUITE = 'source-v2-node';
 const DIR = 'work/actions-hosted-migration/independent-ci-v1/test';
@@ -48,8 +49,8 @@ function checkout(t, files, { changed = {} } = {}) {
   const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-flaky-')));
   // A test process a killed runner left may hold the directory for a moment.
   // On Windows it can outlive the retries (P kills its runner: EPERM, main c3d1d714e run 46623968630); a temp
-  // directory that cannot be removed yet is not the test's result, so it is left to the temp area, not thrown.
-  t.after(() => { try { rmSync(root, { recursive: true, force: true, maxRetries: 10 }); } catch {} });
+  // directory that cannot be removed yet is not the test's result, so removeTestDirectory logs it and does not throw.
+  t.after(() => removeTestDirectory(root));
   const write = (entries) => {
     for (const [file, text] of Object.entries(entries)) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -464,11 +465,11 @@ test('quarantine ①: a test that ran again green writes its fingerprint and war
     fingerprint: fingerprintOf('flaky one'), sha: 'c'.repeat(40), run_id: '777', run_attempt: '1', warning });
 });
 
-test('quarantine ①: a listed test that fails every time passes its command with a warning, is not run again and is recorded', (t) => {
+test('quarantine ①: a listed test that fails every time passes its command with a warning, is not run again and is recorded', async (t) => {
   const { root, base, runsOf } = checkout(t, suite({ 'always': true }));
   const red = run(root, base);
   assert.equal(red.status, 1, `off the list it blocks:\n${red.out}`);
-  rmSync(path.join(root, RECORD_DIR), { recursive: true, force: true });
+  await deleteInTest(path.join(root, RECORD_DIR));
   const { status, lines, calls, out } = run(root, base, { quarantine: [listed('always')] });
   assert.equal(status, 0, out);
   assert.equal(calls.length, 1, `a listed failure alone is not run again:\n${out}`);
@@ -517,7 +518,7 @@ test('quarantine ③: the list read: an unreachable or undeployed read is an emp
   const { readQuarantine, readQuarantineFile, withQuarantine } = selection;
   assert.equal(typeof readQuarantine, 'function', 'the job reads the list');
   const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-quarantine-')));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const configFile = path.join(dir, 'supabase-public-config.ts');
   writeFileSync(configFile, '    return { url: "https://db.example.test", key: "sb_publishable_testkey" };\n');
   const entry = listed('always');
@@ -578,7 +579,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENTRY_LIST_URL = 'https://quarantine.example.test';
 function entryCheckout(t) {
   const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-quarantine-entry-')));
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
+  t.after(() => removeTestDirectory(root));
   const put = (file, text) => {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
@@ -603,8 +604,8 @@ globalThis.fetch = async (url) => {
   const env = { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '1', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp };
   for (const name of ['NODE_TEST_CONTEXT', 'NODE_OPTIONS', 'GITHUB_EVENT_PATH', 'GITHUB_EVENT_NAME', 'GITHUB_REF', 'GITHUB_OUTPUT',
     'GITHUB_STEP_SUMMARY', 'CI_SELECTED_LANES', LIST_VARIABLE, LEGACY_LIST_VARIABLE, 'WHIMWREN_CI_CANDIDATE_PASS', 'CLUED_CI_CANDIDATE_PASS']) delete env[name];
-  return (args, entries) => {
-    rmSync(path.join(temp, RECORD_DIR), { recursive: true, force: true });
+  return async (args, entries) => {
+    await deleteInTest(path.join(temp, RECORD_DIR));
     const ran = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(root, '.network/answer-list.mjs')).href,
       path.join(root, 'scripts/ci/ci-required-selection.mjs'), ...args, '--root', root],
       { cwd: root, env: { ...env, FIXTURE_QUARANTINE_ENTRIES: JSON.stringify(entries) }, encoding: 'utf8' });
@@ -613,12 +614,12 @@ globalThis.fetch = async (url) => {
 }
 
 for (const args of [['--run', 'retrigger-counter'], ['--run-selected', 'ci-suites']]) {
-  test(`quarantine ① through the real entry ${args[0]}: a listed test that fails every time passes the job with a warning and is recorded`, (t) => {
+  test(`quarantine ① through the real entry ${args[0]}: a listed test that fails every time passes the job with a warning and is recorded`, async (t) => {
     const entry = entryCheckout(t);
     const file = 'scripts/ci/retrigger-counter.test.mjs';
-    const off = entry(args, []);
+    const off = await entry(args, []);
     assert.equal(off.status, 1, `off the list it blocks:\n${off.out}`);
-    const held = entry(args, [listed('always', { file, suite: 'retrigger-counter' })]);
+    const held = await entry(args, [listed('always', { file, suite: 'retrigger-counter' })]);
     assert.match(held.out, /^隔离名单 1 条$/m, `the entry reads the list at the job's start:\n${held.out}`);
     assert.equal(held.status, 0, held.out);
     assert.ok(held.out.includes(`::warning title=retrigger-counter quarantined::${file} :: always fingerprint=${fingerprintOf('always')}`), held.out);

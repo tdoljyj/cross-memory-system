@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLOCK_LOCK_FIX, scanClockLock, shownFinding, testFilesIn } from './clock-lock.mjs';
+import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shown = (f, base = path.join(here, '..')) => shownFinding(f, base);
@@ -18,7 +19,7 @@ test('the resident suite: no fixture reads the real clock when its file loads, o
 
 // The scanner itself, shape by shape: what it stops, and what it lets through.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clock-lock-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => removeTestDirectory(tmp));
 const scan = (name, files) => {
   const dir = path.join(tmp, name, 'test'); fs.mkdirSync(dir, { recursive: true });
   for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), text);

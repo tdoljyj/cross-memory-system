@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { cloudPathIn } from "./cloud-app.mjs";
 
 import { ACTIONS, DOOR_FUNCTION, commitResource, doorInput, explain, main, migrationResources, renderSummary } from "./clued-release-door.mjs";
+import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPT = fs.readFileSync(path.join(ROOT, "scripts/ci/clued-release-door.mjs"), "utf8");
@@ -137,7 +138,7 @@ test("release door v1: main prints the input, reports the answer and exits 0 onl
     assert.equal(await main(["report", "--mode", "deploy", "--error-file", errorFile], base, io("")), 1);
     assert.match(fs.readFileSync(summary, "utf8"), DOOR_MISSING);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    await removeTestDirectory(dir);
   }
 });
 

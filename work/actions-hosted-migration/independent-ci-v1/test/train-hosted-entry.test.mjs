@@ -61,6 +61,7 @@ import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_T
   hostedTrainSource, hostedTrainTick, openHostedTransport } from '../../../../scripts/ci/clued-train-hosted.mjs';
 
 import { ROOT, REPO, REPOSITORY_ID, APP, ACTIONS, MAIN_RS, FF_RS, EXECUTOR, NOW, SOURCE, POLICY, TENANT, PROJECT, NODE, QUALIFICATION, SCOPE, iso, sha, flakyZip, T, G0, MEMBERS, ACTIONS_CHECKS, rulesFor, BOARDING_WF, lightJobs, boardingRun, world, trainJob, clock, nodeTick, hostedTick, nodeBeat } from './train-world.mjs';
+import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 test('PR-D ① probe 答 ok 但 execution_start_error 非空：openHostedTransport 拒绝且点名该原因', async () => {
   const rpc = async (name, input) => {
@@ -956,7 +957,7 @@ test('PR-B 一拍末报一次：私有待命也报，可见性取事件、合格
     { id: 3, name: 'not-registered', status: 'online', busy: false, labels: labels('windows') },
   ];
   const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? process.env.TMPDIR ?? '/tmp', 'beat-event-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const event = path.join(dir, 'event.json');
   fs.writeFileSync(event, JSON.stringify({ repository: { full_name: REPO, visibility: 'private' } }));
   const w = hostedMainWorld({ fleet: [{ name: host.hostname.toUpperCase(), in_shift: true }, { name: 'elsewhere', in_shift: false }], runners,
@@ -3201,7 +3202,7 @@ async function fallbackRunners({ windows = true, linux = true } = {}) {
 // 一拍入口的只读读取：事件文件给可见性，假 GitHub 给 runner 列表（执行者 App 铸只读 administration 的令牌再读）。requests 记下它发的请求。
 function fallbackReader(t, { visibility = 'private', runners = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? process.env.TMPDIR ?? '/tmp', 'beat-route-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTestDirectory(dir));
   const event = path.join(dir, 'event.json');
   fs.writeFileSync(event, JSON.stringify({ repository: { full_name: REPO, visibility } }));
   const requests = [];
