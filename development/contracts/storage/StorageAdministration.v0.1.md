@@ -8,7 +8,7 @@ Baseline: 289a325332e9c4d8084550cb66194b6a28fb4f20 (PR #373).
 The deployed qualification and transition-manifest functions require the global
 `platform_admin_v13` designation. Production has no such designation. Bootstrapping
 it would also grant unrelated platform powers. Introduce a separate storage-only
-designation for the existing verified Clued account; no new human account,
+designation for the existing verified Whimwren account; no new human account,
 credential, device grant or ordinary Agent administration endpoint is needed.
 
 The designation names the accountable existing subject. Possession of that user's

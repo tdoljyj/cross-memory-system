@@ -1,9 +1,9 @@
-# ADR-EA-001：合并准入采用「路径分级 × 全局状态」策略表，保留 GitHub strict，用 Clued 合并队列 + GitHub auto-merge 取代 Agent 轮询合并位
+# ADR-EA-001：合并准入采用「路径分级 × 全局状态」策略表，保留 GitHub strict，用 Whimwren 合并队列 + GitHub auto-merge 取代 Agent 轮询合并位
 
 > 状态：**Accepted（Owner 2026-10-08 接受，Decision `d130195e`；接受的内容为 commit `33d858b1`）**
 > 日期：2026-10-08
 > 范围：`tdoljyj/cross-memory-system` 发往 `main` 的 pull request 的准入、合并串行化与模式切换。
-> 决策对象：[MergeAdmission.v0.1.md](MergeAdmission.v0.1.md)（规范，Accepted）。研究报告与数据在 Google Drive 资料中心 `10_E_工程与平台/CI基础设施/`（报告 v0.1 候选 r2，文件 ID `1ETCsBd1ol9f_lIMNbxn1z7ph7H8JYUxJ`，SHA-256 `63a2b6d1bb9980e9ca07fc78ebd996a4c7ddad77a4ef0fa50e44a476aa2d8903`；三轮独立复审记录文件 ID `14TuVeFBnzebmJR7ErXYuj5lxxcQYIpi0`，SHA-256 `a1e575ed126dd36aaedb71ca6182033bf11fa1397daa447569ae1922a48c7228`；Clued Note `7bea039d`）。
+> 决策对象：[MergeAdmission.v0.1.md](MergeAdmission.v0.1.md)（规范，Accepted）。研究报告与数据在 Google Drive 资料中心 `10_E_工程与平台/CI基础设施/`（报告 v0.1 候选 r2，文件 ID `1ETCsBd1ol9f_lIMNbxn1z7ph7H8JYUxJ`，SHA-256 `63a2b6d1bb9980e9ca07fc78ebd996a4c7ddad77a4ef0fa50e44a476aa2d8903`；三轮独立复审记录文件 ID `14TuVeFBnzebmJR7ErXYuj5lxxcQYIpi0`，SHA-256 `a1e575ed126dd36aaedb71ca6182033bf11fa1397daa447569ae1922a48c7228`；Whimwren Note `7bea039d`）。
 > 来源：Owner Decision `8e767ed8`（先研究写方案；模式切换形态）、`f303f861`（P0-1 四项；按本 ADR 修订后由 `610eeaaa` 替换）、Task `ada1334c`；接受：Decision `d130195e`。
 > 放置说明：仓库没有统一的 ADR 目录（现有 ADR 分散在 `docs/clued-two-level-views/`、`docs/history/`、`docs/r3-gate*/`），本 ADR 与它所解释的合同放在同一目录，便于同一个 PR 评审；Owner 可在接受时指定搬移。
 
@@ -17,7 +17,7 @@
 2. **执行规则从常量 + 分支改为声明式策略表**：三层路径（受保护 / 普通代码 / 文档合同草案）× 三个全局状态（normal / frozen / efficiency），六列（认领、Owner 授权、是否含 main tip、合并位、每 head 重跑、auto-merge）。策略文件 `config/merge-admission-policy.json` 本身是受保护路径。
 3. **受保护层是代码常量基线，任何状态不放松**；状态与文件只能对其他层生效，或对所有层加严（frozen）。配置解析失败、状态未知一律按 frozen（fail closed）。
 4. **GitHub 规则集的 `strict` 保持开启**；必需检查列表不随状态变；状态只改检查内部判定。
-5. **合并位改为 Clued 侧 FIFO 合并队列**：入队一次即排队，不再每 10 分钟轮询；位的时效绑 CI 运行状态（由默认分支上持 ci-admission Binding 的 job 上报），45 分钟改为兜底；CI 失败自动出队；队列头用 GitHub 原生 auto-merge 合并，Owner 批准仍在前；执行器为队列头并入 main 作为可选的第五步。
+5. **合并位改为 Whimwren 侧 FIFO 合并队列**：入队一次即排队，不再每 10 分钟轮询；位的时效绑 CI 运行状态（由默认分支上持 ci-admission Binding 的 job 上报），45 分钟改为兜底；CI 失败自动出队；队列头用 GitHub 原生 auto-merge 合并，Owner 批准仍在前；执行器为队列头并入 main 作为可选的第五步。
 6. **每个当前 head 允许一次「Re-run all jobs」**（确认 `f303f861` 第 2 项），取代授权后关闭重开；「Re-run failed jobs」仍拒绝。
 7. **`normal` 下三层都强制认领、都要求合并位**（修正 `f303f861` 第 3 项：strict 开启时任何一层的插队都让队列头白跑一轮自托管 CI，而取位只是一次续期）；`efficiency` 状态保留原第 3 项的形态（普通层与文档层认领提示、免合并位）供 Owner 选用，代价是这两层缺认领的 PR 不计量、可能白跑 CI。
 8. **不采用第三方合并队列**（GitHub 原生队列不可用；Mergify、Trunk、Aviator 等不采用）；批量测试与失败二分推迟到 v0.2，由度量触发评估。
@@ -49,11 +49,11 @@
 ## 5. 接受条件
 
 - fresh-context 独立复审：BLOCKER 0、MAJOR 0（MINOR 可随接受一起修）。
-- Owner 的 Clued Decision 指向 Drive 报告的精确文件 ID + 本 ADR 与合同所在的仓库 commit。
+- Owner 的 Whimwren Decision 指向 Drive 报告的精确文件 ID + 本 ADR 与合同所在的仓库 commit。
 - 接受后：MergeAdmission.v0.1 状态改为 Accepted（一个 PR），再按其 §13 逐步实施，每步单独授权。
 
 ## 6. 关联
 
 - 合同：[MergeAdmission.v0.1.md](MergeAdmission.v0.1.md)、[WorkClaimAdmission.v0.1.md](WorkClaimAdmission.v0.1.md)、[GenericWorkClaim.v0.1.md](GenericWorkClaim.v0.1.md)、[GitConnectorWriteContract.v0.1.md](../repository/GitConnectorWriteContract.v0.1.md)。
-- Clued：Decision `8e767ed8`、`f303f861` → `610eeaaa`、`22c20e14`（准入自检死锁只用临时放行解锁）、`d130195e`（接受）、Task `ada1334c`；实施 Task 见 MergeAdmission §13 表。
+- Whimwren：Decision `8e767ed8`、`f303f861` → `610eeaaa`、`22c20e14`（准入自检死锁只用临时放行解锁）、`d130195e`（接受）、Task `ada1334c`；实施 Task 见 MergeAdmission §13 表。
 - 代码：`scripts/ci/clued-work-admission.mjs`、`.github/workflows/clued-work-admission*.yml`、迁移 `20261006120000_work_claims_merge_slot.sql`。

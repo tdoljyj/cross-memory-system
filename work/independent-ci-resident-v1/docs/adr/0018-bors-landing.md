@@ -141,7 +141,7 @@
 | §41.4 落地树核对 | 留（双保险） | 只在“车头被别人合并、main 里没有本节点的 S”时才走到 |
 | 以后拆（`push` 稳定后、下面的后续一步之后） | — | `gate` 模式与接管门（§41/§60–§62.4）、strict lane（旧编号版本 16）、全量扫描的审计轮、绿色台账与撤销（若 Owner 放弃 `github-merge` 回退）、`frontBind`/让位等只为 merge-slot 绿服务的调度 |
 
-**后续（审查带出的）**：adopt RPC 加 `expected_claim`/`head_sha`（迁移）；落地记录同步到服务端或 KooYomi，换班后新节点能 adopt；落地的 Native 票据（上面第 9 条）；Actions 检查按工作流与 head_branch 核对来源（今天只按 App 15368 认名字，与 GitHub 自己的必需检查同样的信任）。
+**后续（审查带出的）**：adopt RPC 加 `expected_claim`/`head_sha`（迁移）；落地记录同步到服务端或 Whimwren，换班后新节点能 adopt；落地的 Native 票据（上面第 9 条）；Actions 检查按工作流与 head_branch 核对来源（今天只按 App 15368 认名字，与 GitHub 自己的必需检查同样的信任）。
 
 **后续一步（批量真正上生产）**：描述符 /4 带成员链；`build-bundle.ps1` 接受“第一父链 N 步回到 T、第二父依次是成员 head”的 S；`prepare-workspaces.py#test_parents_ok` 同样改；装好后 `BATCH_CHAIN_INSTALLED = true`。**这几项已由 ADR 0019 完成**（常量换成已装事实；C# 边界不用改：作业 id 不变，`PureTestsV2.cs` 不核对父提交）。仍未做：骑乘成员的顺序改由常驻层按第 1 段读到的合并队列位置给出（今天按 PR 号，见本文第 11 节）。
 

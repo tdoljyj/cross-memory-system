@@ -1,6 +1,6 @@
 # Node registration export
 
-Produces the public material a node needs to be registered on the BeamingFace **CI nodes** page (`/ci-nodes`, unified scheduling
+Produces the public material a node needs to be registered on the Whimwren **CI nodes** page (`/ci-nodes`, unified scheduling
 stage 1, Task `98dbf336`; this tool is Task `c9673047`). It works the same way for any number of nodes (Decision `d6eef30e`): run it once
 on each node, paste each node's document, and the Owner approves each node on the page.
 
@@ -130,7 +130,7 @@ Owner's approval and the later qualification decide what a node may do.
 
 ## Registering on `/ci-nodes`
 
-1. Get the **connection id** (`binding_id`, a UUID) of the node's BeamingFace connection and pass it as `-BindingId` /
+1. Get the **connection id** (`binding_id`, a UUID) of the node's Whimwren connection and pass it as `-BindingId` /
    `--binding-id`. The page accepts only a live connection of this account that has `context:read` and is listed when you read the
    state; it refuses any other id. Today neither `/ci-nodes` nor `/bindings` displays connection ids, and the resident install record
    does not hold one: take it from where the connection was issued (the person or Agent who created it). A connection picker on the

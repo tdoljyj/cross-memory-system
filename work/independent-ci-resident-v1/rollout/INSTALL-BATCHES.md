@@ -27,7 +27,7 @@ Consequences:
 | `5bf421b0` | `ResidentScmV2.cs` `InstallTimeIdentityAllowed` (PR #976, merged) | U (Source v2 Windows C#) | DESK/TURING redo DRAFT with the new C, Owner accepts C/S, Grant | code done; the rest is the acceptance sequence |
 | `3da6fd81`, `f0194b75` | launcher/verify fixes for Chinese Windows, empty live ledger | T (+U for `verify-resident.ps1`) | next reinstall launcher | already in the tree at old-numbered version 7 (PR #982); open: Restart Manager covers files, not directory handles |
 | `1abde401` | `windows/replace-heartbeat-token.ps1` | U | Owner runs it elevated, no reinstall | needs a token issued with `f2e9a8c6` to be useful |
-| `f2e9a8c6` | Clued server: `ci:heartbeat` scope (migration, OAuth, front end) | not resident | separate PR, independent review (auth core) | blocks issuing heartbeat-only connections; unrelated to the install classes |
+| `f2e9a8c6` | Whimwren server: `ci:heartbeat` scope (migration, OAuth, front end) | not resident | separate PR, independent review (auth core) | blocks issuing heartbeat-only connections; unrelated to the install classes |
 | `c59e697c` / gen 8 | three scans in parallel (`src/executor.mjs`) | U | in-place | other session |
 | `1e05b2d8` | production scan-start cutover (resident back to Native mode, takeover/upgrade rotation) | U (+ Owner-run activation) | in-place + Native activation | other session; keep it in the SAME Grant as the scans |
 | `867250db`, `4d3aaa64`, `8e1f07d3`, `576231fa` | old-numbered version 6/7 fixes | U | installed with old-numbered versions 6/7 | done once those versions are installed |
@@ -48,13 +48,13 @@ Why not simply "one reinstall for everything now": a reinstall also drains and r
 
 ## 4. Process
 
-1. One list (this file or its KooYomi copy), one row per pending change: task id, files, class, which node(s), blocking dependency, status. A change is added when its PR is opened, not when it merges.
+1. One list (this file or its Whimwren copy), one row per pending change: task id, files, class, which node(s), blocking dependency, status. A change is added when its PR is opened, not when it merges.
 2. Class is computed from the diff, not from the task text: any path in the class-R column of section 1 → R. (A small script over `git diff --name-only <installed>..<candidate>` against the frozen set is the obvious automation; not built here.)
 3. Before a batch is announced: list contents by row, the class, what the Owner must do (Decision / UAC / Grant), the rollback story, and the verification that will be run.
-4. After a batch: record the installed version, package hash, the result (`verify-resident`), and move rows to done. The list in KooYomi must match what is installed (acceptance of 09052ffe).
+4. After a batch: record the installed version, package hash, the result (`verify-resident`), and move rows to done. The list in Whimwren must match what is installed (acceptance of 09052ffe).
 
 ## 5. Confirm before cutting a batch
 
 * The classes in section 2 are tentative. Confirm each against the actual diff (section 4.2), especially the rows marked "confirm".
 * Whether the scan-start cutover (`1e05b2d8`) needs a policy/config change that is class R is not known from the task text.
-* The KooYomi copy of this list is for the Owner/coordinator to publish; this session does not write to KooYomi.
+* The Whimwren copy of this list is for the Owner/coordinator to publish; this session does not write to Whimwren.

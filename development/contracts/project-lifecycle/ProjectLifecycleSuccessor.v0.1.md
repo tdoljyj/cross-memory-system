@@ -8,7 +8,7 @@ Does not yet supersede: deployed v1 database/API compatibility fields until migr
 
 A Project is either recognized/created as a Project or it is not. `unconfirmed / confirmed` must not remain a user-facing or Canonical business lifecycle classification.
 
-- When Clued determines that an item is a Project, it creates a Project automatically.
+- When Whimwren determines that an item is a Project, it creates a Project automatically.
 - Users may also create, rename, correct, merge, split, archive or delete/dismiss Projects through the applicable governed operation.
 - Recognition confidence is backend metadata/evidence, not a Project lifecycle state.
 - Work progress remains independent: `not_started / active / paused / completed / archived` (subject to the existing terminal-operation contract).

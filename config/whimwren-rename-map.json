@@ -1,0 +1,577 @@
+{
+ "schema": "whimwren.rename-map/1",
+ "about": "Whimwren 改名映射表（Task 489152fa，B1）。每一处旧名按行的顺序找第一条命中的行：keep 保留原样；rename 写明哪一批改（batch）、切换方式（switch：可改 / 不可改 / 需重装 / 需 Owner / 需单独发布）、能否不断开切换（cutover）。一批改完后把它的行标 done，覆盖检查就不许旧名回来。files 是仓库路径模式，token 是对整个标识符的正则（自动加 ^ 和 $）。改名规则见 config/whimwren-brand.json 的 case_rule；写了 to 的行以 to 为准。检查：node scripts/whimwren-rename-coverage.mjs",
+ "rows": [
+  {
+   "id": "keep-rename-tooling",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "config/whimwren-brand.json",
+    "config/whimwren-rename-map.json",
+    "scripts/whimwren-rename-coverage.mjs",
+    "scripts/whimwren-rename-coverage.test.mjs",
+    "docs/maintenance/whimwren-rename.md"
+   ],
+   "token": ".*",
+   "reason": "改名工具本身：词表、映射表、覆盖检查和说明要写出旧名字才能认出它们；改名做完（B8）后删掉或挪进 archive/"
+  },
+  {
+   "id": "keep-artifacts",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "artifacts/**"
+   ],
+   "token": ".*",
+   "reason": "已发布快照与验收证据，按原字节保存。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；其中 artifacts/clued-two-level-snapshots 是记忆发布的现行指针，挪不动，已报 Owner"
+  },
+  {
+   "id": "keep-memory",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "memory/**"
+   ],
+   "token": ".*",
+   "reason": "历史记忆事件与对象。Owner 12-15（c95ead5e）要挪进归档，但挪不动：memory/ 是现行记忆导出，sync-memory.py 和已装客户端按这个路径取，已报 Owner"
+  },
+  {
+   "id": "keep-history-docs",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "docs/history/**"
+   ],
+   "token": ".*",
+   "reason": "历史文档。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
+  },
+  {
+   "id": "keep-legacy",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "legacy/**"
+   ],
+   "token": ".*",
+   "reason": "旧引擎封存代码。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
+  },
+  {
+   "id": "keep-applied-migrations",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/{clued,whimwren}-cloud/supabase/migrations/**"
+   ],
+   "token": ".*",
+   "reason": "已应用的数据库迁移：生产库逐个校验，字节不改；新名字由新迁移引入（B5）。Owner 12-15（c95ead5e）要挪进归档，但挪不动：它是新库重放的唯一现行链，迁移账本、本地迁移、生产 schema 校验和发布流程都按 supabase/migrations 路径读，已报 Owner"
+  },
+  {
+   "id": "keep-gitleaksignore",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    ".gitleaksignore"
+   ],
+   "token": ".*",
+   "reason": "按历史提交记下的指纹。Owner 12-15（c95ead5e）要挪进归档，但挪不动：gitleaks 只在仓库根按文件名读它，已报 Owner"
+  },
+  {
+   "id": "keep-derived-evidence",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "development/authority-index/**",
+    "development/projections/**",
+    "development/contracts/**/evidence/**"
+   ],
+   "token": ".*",
+   "reason": "派生索引、投影和合同证据，被哈希钉住。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；其中 development/projections/multitrack 有 CI 在读，挪不动，已报 Owner"
+  },
+  {
+   "id": "keep-stage-docs",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "docs/execution-plans/**",
+    "docs/r3-gate0/**",
+    "docs/r3-gate1/**",
+    "docs/r3-gate3/**",
+    "docs/r5.1/**",
+    "docs/r5-kernel/**",
+    "docs/clued-two-level-views/**"
+   ],
+   "token": ".*",
+   "reason": "阶段性执行计划与 Gate 验收材料，保留原文。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
+  },
+  {
+   "id": "keep-history-work",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "work/**"
+   ],
+   "token": ".*",
+   "reason": "已结束的工作目录，只作追溯；仍被 CI 引用的三个工作目录不在此行。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明",
+   "files_exclude": [
+    "work/independent-ci-resident-v1/**",
+    "work/actions-hosted-migration/**",
+    "work/ci-required-tests-v1/**"
+   ]
+  },
+  {
+   "id": "keep-change-records",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "docs/maintenance/beamingface-branding.md",
+    "docs/maintenance/kooyumi-ci-check-cutover.md"
+   ],
+   "token": ".*",
+   "reason": "记录过去一次改名或切换的原文，改了会把历史写错。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
+  },
+  {
+   "id": "keep-refs-to-kept-paths",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "**"
+   ],
+   "token": "(?:.*/)?(?:artifacts/clued-[A-Za-z0-9_.-]+|docs/clued-two-level-views)(?:/.*)?",
+   "reason": "指向保留路径（artifacts/clued-*、docs/clued-two-level-views）的引用：那些路径挪进 archive/ 时一起改"
+  },
+  {
+   "id": "b4-check-names",
+   "action": "rename",
+   "batch": "B4",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "kooyumi-(?:work-admission|merge-slot|admission-verified)|clued-(?:cloud-tests|required-tests|merge-slot|work-admission)",
+   "switch": "需 Owner",
+   "cutover": "能不断开：新检查名先和旧名一起发，Owner 把 ruleset 必需检查换成新名后，再停旧名",
+   "reason": "必需检查名（ruleset 按名字认）"
+  },
+  {
+   "id": "b4-train-branch",
+   "action": "rename",
+   "batch": "B4",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "(?:refs/heads/)?clued-train/staging(?:-hosted)?",
+   "switch": "需 Owner",
+   "cutover": "要改（Owner 12-15，c95ead5e）；改名时合并列车停一拍",
+   "reason": "合并列车用的分支名"
+  },
+  {
+   "id": "b5-db-functions",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "switch": "需单独发布",
+   "cutover": "D5：数据库函数和表一起放最后、单独一次发布；调用方在同一次发布里换",
+   "reason": "数据库函数（RPC）名，带版本后缀"
+  },
+  {
+   "id": "b7-node-identities",
+   "action": "rename",
+   "batch": "B7",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "(?:.*[\\\\/])?Clued(?:IndependentCI|CI[A-Za-z0-9-]*|Resident[A-Za-z0-9-]*|Companion[A-Za-z0-9]*|Dev-Linux|Linux|RunnerSlots|RunnerHook|SpoolArchive[A-Za-z0-9]*|RehearsalLocks|MachineWslClient|Session0Scm[A-Za-z0-9]*|WindowsFormalEntry[A-Za-z0-9]*|RootUacControl[0-9]*|NodeAuthority[0-9]*|LocalTransport[0-9]*|Qualification[0-9]+|CacheQualification[0-9]+|FleetDelivery)(?:[./\\\\-].*)?",
+   "switch": "需重装",
+   "cutover": "不能热切换：节点上的计划任务、服务、安装目录按名字注册，要卸旧装新（节点重装要 Owner 在场点 UAC）。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）",
+   "reason": "节点上注册的任务、服务和目录名"
+  },
+  {
+   "id": "b7-github-apps",
+   "action": "rename",
+   "batch": "B7",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "clued-admission(?:-[a-z]+)?|clued-ci-checks[a-z0-9-]*|kooyumi-train(?:-[a-z]+)?",
+   "switch": "需 Owner",
+   "cutover": "GitHub App 改名后登录名会变，检查名和 ruleset 要同步。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）",
+   "reason": "GitHub App 名和它们发的检查名"
+  },
+  {
+   "id": "b7-runner-labels",
+   "action": "rename",
+   "batch": "B7",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "clued-production-publisher-v1|clued-controller-windows-v1",
+   "switch": "需重装",
+   "cutover": "runner 标签在节点注册时写死，要重新注册节点",
+   "reason": "自托管 runner 标签"
+  },
+  {
+   "id": "b6-mcp-tools",
+   "action": "rename",
+   "batch": "B6",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "(?:mcp__[A-Za-z]+__)?clued_(?:account_profile|agent_bootstrap|agent_inbox|agent_message_send|append_event|audit_receipts|canonical_export|context|context_pack|currentness_g6_gate|decision_supersede|event_append|event_carrier_transition|evidence_ingest|full_global_reconcile|import_log|intake_list|intake_submit|intake_withdraw|integration_declare|integration_identity_update|integration_install|integration_report|integration_revoke|integration_status|integration_verify|knowledge_propose|model_dataset_split_bootstrap_commit|model_dataset_split_bootstrap_readiness|model_dataset_split_bootstrap_request|model_dataset_split_owner_anchor_refs|model_dataset_split_prepare_plan|model_dataset_split_resolve_refs|model_dataset_split_verify|model_dataset_split_verify_successor|model_reference_owner_approval_refs|mtpe_owner_pin|mtpe_snapshot|mtpe_validate|owner_request|project_list|project_mutate|projection_rebuild|read_log|record_list|record_mutate|script_identity_register|search_context|session_checkpoint|session_reconcile|session_resume|storage_browse|storage_connections|storage_inspect|storage_read|storage_submit|storage_trash_batch|storage_upload_begin|work_claim|work_release|work_renew|work_takeover|work_verify)",
+   "switch": "需 Owner",
+   "cutover": "能不断开：D7 新的 whimwren_* 为主名，tools/call 在删旧入口（B8）前继续接受旧名",
+   "reason": "连接器对外的工具名",
+   "to": "whimwren_*（旧名并存到 B8）"
+  },
+  {
+   "id": "b6-connector-name",
+   "action": "rename",
+   "batch": "B6",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "mcp__(?:Clued|clued|Kooyumi|kooyumi)__.*|mcp__(?:Clued|clued)",
+   "switch": "需重装",
+   "cutover": "能不断开：新连接器地址上线后，Claude 和 Codex 端重新装一次；D3 一个连接器多个地址",
+   "reason": "Claude/Codex 里的连接器名"
+  },
+  {
+   "id": "b6-domains",
+   "action": "rename",
+   "batch": "B6",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": ".*(?:clued|kooyumi|kooyomi|beamingface)[a-z0-9-]*\\.(?:pixelgrav\\.com|com|app|dev)(?:[/:?#].*)?",
+   "switch": "需 Owner",
+   "cutover": "能不断开：whimwren.com 上线并验证后再切，旧域名留到 B8 删旧入口（D4 删前 Owner 确认一次）",
+   "reason": "对外域名和网址",
+   "to": "对外域名改到 whimwren.com（Decision 3671583f；具体子域在 B6 按 D3 定），不是把子域名机械替换"
+  },
+  {
+   "id": "b6-served-paths",
+   "action": "rename",
+   "batch": "B6",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "(?:.*/)?(?:\\.well-known/clued-[a-z-]+|clued-agent\\.md)",
+   "switch": "需 Owner",
+   "cutover": "能不断开：新路径和旧路径同时提供，旧路径留到 B8 删旧入口",
+   "reason": "服务对外提供的固定网址路径（合同、发现文档）"
+  },
+  {
+   "id": "b6-credential-prefixes",
+   "action": "rename",
+   "batch": "B6",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "clued_(?:bnd|lk|ses|pat|oat|grt|rt|at)_.*",
+   "switch": "需单独发布",
+   "cutover": "能不断开：新签发用新前缀，旧前缀的凭据到期或删旧入口前继续认",
+   "reason": "凭据和令牌前缀"
+  },
+  {
+   "id": "b5-db-identifiers",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "(?:public\\.)?clued_(?:private|control|public)(?:\\..*)?|public\\.clued_.*",
+   "switch": "需单独发布",
+   "cutover": "D5：数据库改名放最后、单独一次发布，要备份和回滚窗口（Owner 定时间）",
+   "reason": "数据库 schema、表、函数名"
+  },
+  {
+   "id": "b4-github-vars",
+   "action": "rename",
+   "batch": "B4",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "(?:vars|secrets)\\.(?:CLUED|KOOYUMI)_[A-Z0-9_]+",
+   "switch": "需 Owner",
+   "cutover": "Owner 12-15 定：B4 时写一次性工作流，在 GitHub 内部把约 24 个旧名变量和密钥的值原样抄到新名下，值不经过 agent；它用的令牌由 Owner 建并批准。抄完工作流切到新名，再删旧名",
+   "reason": "GitHub 仓库变量和密钥"
+  },
+  {
+   "id": "b8-protocol-ids",
+   "action": "rename",
+   "batch": "B8",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "urn:clued:.*|x-clued-.*",
+   "switch": "需 Owner",
+   "cutover": "已写进记录、收据的协议标识不能直接换：要发新协议版本、旧值继续认。改前请 Owner 定",
+   "reason": "协议 URN 和扩展字段名"
+  },
+  {
+   "id": "b3-skill-dir",
+   "action": "rename",
+   "batch": "B3",
+   "status": "pending",
+   "files": [
+    "skills/clued/**"
+   ],
+   "token": ".*",
+   "switch": "需重装",
+   "cutover": "仓库内路径先改；装在 claude.ai 和 Claude Code 的技能要在 B6 重装后才换名",
+   "reason": "技能目录和技能名",
+   "to": "skills/whimwren/"
+  },
+  {
+   "id": "b3-skill-refs",
+   "action": "rename",
+   "batch": "B3",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "(?:.*/)?skills/clued(?:/.*)?|skill\\.clued(?:\\..*)?",
+   "switch": "可改",
+   "cutover": "同一个 PR 里改路径和所有引用",
+   "reason": "技能路径的引用",
+   "files_exclude": [
+    "docs/**/*.md"
+   ]
+  },
+  {
+   "id": "b3-components-ids",
+   "action": "rename",
+   "batch": "B3",
+   "status": "pending",
+   "files": [
+    "config/clued-components.json",
+    "scripts/clued_components.py",
+    "scripts/update_clued_skills.py",
+    "tests/test_clued_components.py",
+    "scripts/test_update_clued_skills.py",
+    "plugins/kooyumi/**",
+    "scripts/ci/**"
+   ],
+   "token": "clued\\.components/1|script\\.kooyumi-plugin-bundle",
+   "switch": "可改",
+   "cutover": "同一个 PR 里改登记表、读它的脚本和测试",
+   "reason": "组件登记表的 schema 和组件 id"
+  },
+  {
+   "id": "b3-version",
+   "action": "rename",
+   "batch": "B3",
+   "status": "pending",
+   "files": [
+    "VERSION",
+    "scripts/ci/clued_release_tags.py",
+    "scripts/ci/test_clued_release_tags.py",
+    "config/clued-components.json"
+   ],
+   "token": "Clued-v[0-9.]*",
+   "switch": "可改",
+   "cutover": "版本号前缀改名，已经打过的旧标签不动",
+   "reason": "版本号前缀",
+   "to": "Whimwren-v…"
+  },
+  {
+   "id": "b3-claude-settings",
+   "action": "rename",
+   "batch": "B3",
+   "status": "pending",
+   "files": [
+    ".claude/settings.json"
+   ],
+   "token": "__clued_work_|__clued_session_resume",
+   "switch": "可改",
+   "cutover": "钩子同时认新旧前缀，旧前缀到 B8 再删",
+   "reason": "Claude Code 钩子的匹配式"
+  },
+  {
+   "id": "b2-doc-brand",
+   "action": "rename",
+   "batch": "B2",
+   "status": "pending",
+   "files": [
+    "*.md",
+    "docs/*.md",
+    "docs/maintenance/**/*.md",
+    "docs/engineering/**/*.md",
+    "development/**/*.md",
+    "protocol/**/*.md",
+    "skills/**/*.md",
+    "integrations/**/*.md",
+    "plugins/**/*.md",
+    "apps/**/*.md",
+    "scripts/**/*.md",
+    "cloud/**/*.md",
+    "kernel/**/*.md",
+    "evals/**/*.md",
+    "tests/**/*.md",
+    ".github/**/*.md",
+    "work/**/*.md"
+   ],
+   "token": "Clued|BeamingFace|KooYomi|Kooyumi|KooYumi|Beamingface",
+   "switch": "可改",
+   "cutover": "纯文字，随时可改",
+   "reason": "当前文档和合同里的品牌名",
+   "to": "Whimwren"
+  },
+  {
+   "id": "b8-doc-identifiers",
+   "action": "rename",
+   "batch": "B8",
+   "status": "pending",
+   "files": [
+    "*.md",
+    "docs/*.md",
+    "docs/maintenance/**/*.md",
+    "docs/engineering/**/*.md",
+    "development/**/*.md",
+    "protocol/**/*.md",
+    "skills/**/*.md",
+    "integrations/**/*.md",
+    "plugins/**/*.md",
+    "apps/**/*.md",
+    "scripts/**/*.md",
+    "cloud/**/*.md",
+    "kernel/**/*.md",
+    "evals/**/*.md",
+    "tests/**/*.md",
+    ".github/**/*.md",
+    "work/**/*.md"
+   ],
+   "token": ".*",
+   "switch": "可改",
+   "cutover": "文档里引用的路径、工具名、变量名：等所指的东西在各自那一批改名后，再统一改文档",
+   "reason": "文档里的标识符引用"
+  },
+  {
+   "id": "b4-ci",
+   "action": "rename",
+   "batch": "B4",
+   "status": "pending",
+   "files": [
+    ".github/**",
+    "scripts/ci/**",
+    ".gitattributes",
+    "config/merge-admission-policy.json",
+    "config/ci-toolchain.json",
+    "config/ci-resource-maintenance.json",
+    "tests/fixtures/**"
+   ],
+   "token": ".*",
+   "switch": "需 Owner",
+   "cutover": "工作流文件名、检查名、环境名：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期",
+   "reason": "CI 工作流、检查和脚本",
+   "files_exclude": [
+    "scripts/ci/self-hosted/**"
+   ]
+  },
+  {
+   "id": "b7-node-code",
+   "action": "rename",
+   "batch": "B7",
+   "status": "pending",
+   "files": [
+    "work/independent-ci-resident-v1/**",
+    "scripts/runner/**",
+    "scripts/ci/self-hosted/**"
+   ],
+   "token": ".*",
+   "switch": "需重装",
+   "cutover": "节点包随节点重装一起换。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）",
+   "reason": "节点和 runner 上装的代码"
+  },
+  {
+   "id": "b6-app-brand",
+   "action": "rename",
+   "batch": "B6",
+   "status": "pending",
+   "files": [
+    "apps/**",
+    "cloud/**"
+   ],
+   "token": "Clued|BeamingFace|KooYomi|Kooyumi|KooYumi|Beamingface",
+   "switch": "可改",
+   "cutover": "网页和服务里给人看的品牌字，跟域名和连接器切换一起发布",
+   "reason": "产品界面上的品牌名",
+   "to": "Whimwren"
+  },
+  {
+   "id": "b5-cloud",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "apps/**",
+    "cloud/**"
+   ],
+   "token": ".*",
+   "switch": "需单独发布",
+   "cutover": "应用目录、Worker、包名：新 Worker 部署验证后切流量，旧的留到 B8",
+   "reason": "云端应用与 Worker"
+  },
+  {
+   "id": "b6-install",
+   "action": "rename",
+   "batch": "B6",
+   "status": "pending",
+   "files": [
+    "integrations/**",
+    "plugins/**",
+    ".claude-plugin/**"
+   ],
+   "token": ".*",
+   "switch": "需重装",
+   "cutover": "Claude 插件市场、Codex、claude.ai 技能按名字安装，要在新连接器上线后重装",
+   "reason": "安装侧配置"
+  },
+  {
+   "id": "b8-repo-code",
+   "action": "rename",
+   "batch": "B8",
+   "status": "pending",
+   "files": [
+    "scripts/**",
+    "kernel/**",
+    "tests/**",
+    "evals/**",
+    "development/**",
+    "protocol/**",
+    "config/**",
+    "docs/**",
+    "skills/**",
+    "work/actions-hosted-migration/**",
+    "work/ci-required-tests-v1/**",
+    "*.py",
+    "*.toml",
+    ".gitleaks.toml",
+    ".gitignore",
+    ".claude/**",
+    "SECURITY.md",
+    "VERSION"
+   ],
+   "token": ".*",
+   "switch": "可改",
+   "cutover": "仓库内部代码名：D1 全改，无兼容期（D2）；收尾前逐目录核对是否仍在用，改名随引用一起",
+   "reason": "仓库内部代码与配置"
+  }
+ ]
+}

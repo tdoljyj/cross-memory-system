@@ -198,7 +198,7 @@ powershell.exe -NoProfile -File C:\ProgramData\CluedIndependentCI\resident\resid
 
 | # | 怎么做 | 通过的样子 |
 |---|---|---|
-| T1 无人登录冷启动 | 重启，**不登录**；10 分钟后从另一台机器看 KooYomi 节点心跳，或之后登录再看 `status.json` 的 `executor.companion.firstBeatAfterServiceStartMs` | 首次心跳在服务启动后 ≤ 10 分钟；期间由另一节点推一个小 PR，本节点在无人登录时完整跑完一个批次 |
+| T1 无人登录冷启动 | 重启，**不登录**；10 分钟后从另一台机器看 Whimwren 节点心跳，或之后登录再看 `status.json` 的 `executor.companion.firstBeatAfterServiceStartMs` | 首次心跳在服务启动后 ≤ 10 分钟；期间由另一节点推一个小 PR，本节点在无人登录时完整跑完一个批次 |
 | T2 注销 | companion 运行时注销，再登录 | companion PID 不变（探针 `background.companionProcesses`），心跳空档 < 30 秒，正在跑的批次不受影响；再登录后没有第二个 companion，通知被显示并清空 |
 | T3 崩溃 | 提权窗口按 PID 结束 companion 的 node（探针里那个 PID，**不要按名字杀**）；连续结束 6 次；再结束监督进程 | 10 秒内拉起；退避封顶 60 秒、不放弃；结束监督进程后 companion 随之结束，15 分钟内由重复触发拉起；期间服务只推迟，不烧 head |
 | T4 凭据失效 | 改 Windows 密码但不重设，重启 | `LastTaskResult=0x8007052E`；两小时内事件 4740 为 0，4625 至多每 15 分钟 1 次；登录后看到通知；`-CompanionCredential` 后 5 分钟内有心跳 |

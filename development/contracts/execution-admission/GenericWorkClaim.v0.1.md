@@ -28,13 +28,13 @@
 （a42e0150）列车 v2 起合入结算只由列车 claim_adopt 与 webhook pr_end 做；GitHub clued-work-adopt 作业与 --mode adopt 已删。
     - Agent 合同 18：§1.7 加多份模式说明，错误表加 `copy_not_adopted`、`work_claim_copies_full`。
     - Worker 已发布，合同 18 经 `/clued-agent.md` 与 resume 的 `contract_version` 下发。
-- 第 4 步（Owner 2026-10-03 选定，Task `ae40c8fe`，已上线，后续由合同 17 取代）：Agent 合同 16，§1.7 写明 `write_set` 的类型资源（`storage:`、`repo:`、`record:`）、Clued 存储写入检查认领与 `work_claim` 用法，错误表加入存储门卫的拒绝码；`clued_work_claim` 的 `write_set` 说明同步。resume 返回的认领仍是原样的 `write_set`，未另加资源 kind 字段（kind 已在条目前缀中）。合并与 Worker 发布各需 Owner 授权。
+- 第 4 步（Owner 2026-10-03 选定，Task `ae40c8fe`，已上线，后续由合同 17 取代）：Agent 合同 16，§1.7 写明 `write_set` 的类型资源（`storage:`、`repo:`、`record:`）、Whimwren 存储写入检查认领与 `work_claim` 用法，错误表加入存储门卫的拒绝码；`clued_work_claim` 的 `write_set` 说明同步。resume 返回的认领仍是原样的 `write_set`，未另加资源 kind 字段（kind 已在条目前缀中）。合并与 Worker 发布各需 Owner 授权。
 - §10 次数与花费上限（2026-10-03，Decision `136a000e`，Task `c8778299`）：取代 v1 的每 Task 每 24 小时 10 次与每认领 20 个 head。第 1 步（令牌桶）迁移 `20261003050000_work_claims_rate_buckets.sql`、测试 `apps/clued-cloud/tests/work-claims-rate-buckets-db.test.mjs`（Decision `d3d0bbe8`，Task `00af11e4`），已应用 clued-prod（2026-10-03，生产版本 `20261003051745`）。第 3 步（合同 15 与认领工具说明）：Decision `c1fe7cca`，Task `12a42be8`。被拒回执补全（续期、接管前置检查与幂等重放的拒绝）：迁移 `20261003070000_work_claims_reject_receipts_renew_takeover.sql`、测试 `apps/clued-cloud/tests/work-claims-reject-receipts-db.test.mjs`（Decision `bd4243b6`，Task `91272c5d`），已应用 clued-prod（2026-10-03，生产版本 `20261003063641`）。第 2 步（GitHub CI 按 Task 计量，Task `bb9f1e36`）：迁移 `20261003180000_work_claims_task_ci_metering.sql`、测试 `apps/clued-cloud/tests/work-claims-ci-metering-db.test.mjs`；verify 带 `pr_ref` 与 `head_sha` 时，每个新 head 记一行 `work_claim_door_usage_v1`（门口 `github-ci`），该 Task 任意 24 小时内最多 40 个，超出判 `task_ci_head_cap_reached` 并给出 `ci_retry_after`；profile 的 `max_heads_per_claim` 换成 `github_ci_heads_per_task_24h`。同一迁移顺带修好旧豁免状态函数对已删参数的读取（Task `6414f530`）。合同 21 写明到上限后换认领无用。生产应用与 Worker 发布由 Owner 另行授权。
 - §10.8 续接（2026-10-06，Owner Decision `754dff5d`，Task `a881f82b`）：迁移 `20261006180000_work_claims_continuation.sql`、测试 `apps/clued-cloud/tests/work-claims-continuation-db.test.mjs`。合同与工具说明（Task `5966ce77`）、生产应用（Task `aec7f28f`）各需 Owner 授权。
 日期：2026-10-02
 Task：`52739939`（Global）。Owner 决定：门卫原则见 Task `52739939` v3，四条规则见 Decision `2a7391ff`，三条待定见 Decision `357fce4f`（§9）。
 前置：[WorkClaimAdmission.v0.1.md](WorkClaimAdmission.v0.1.md)（v1 认领、准入检查与 GitHub 门口，已在生产生效）。本文只写在 v1 之上要扩什么，v1 已有的租约、fence、续期进展、幂等规则原样沿用，不重复；v1 的次数上限由 §10 候选取代。
-后续：官方托管 Clued GitHub App（Task `4d694640`）是本文 §3 中 GitHub 门口的产品化传话口，按本文接口实现。
+后续：官方托管 Whimwren GitHub App（Task `4d694640`）是本文 §3 中 GitHub 门口的产品化传话口，按本文接口实现。
 
 ---
 
@@ -43,7 +43,7 @@ Task：`52739939`（Global）。Owner 决定：门卫原则见 Task `52739939` v
 v1 的领取本身就与 GitHub 无关，但它声明的范围只能是仓库路径，能强制它的只有 GitHub 合并与 Claude Code 钩子。要服务各种职业、各种任务的用户，需要做三件事，且只做这三件：
 
 1. **资源**：`write_set` 从仓库路径推广到任意资源（`kind:value`），旧的裸路径照常有效。
-2. **门卫**：判定只有一个（`clued_work_verify` 的推广），Clued 自己的写工具是默认门口，零配置；Clued 管不到的地方只装传话口。
+2. **门卫**：判定只有一个（`clued_work_verify` 的推广），Whimwren 自己的写工具是默认门口，零配置；Whimwren 管不到的地方只装传话口。
 3. **模式**：独占（默认）、拆分（v1 已可用）、多份（新增，Owner 开启，写回即采纳）。
 
 用户侧的结果：只用一个 Agent 的用户感觉不到这套机制；多个 Agent 撞到同一份资源时，后来的那个被拦下，并被告知谁在做、什么时候到期。
@@ -55,7 +55,7 @@ v1 的领取本身就与 GitHub 无关，但它声明的范围只能是仓库路
 **范围**
 - 资源标识、规范化与相交规则（§2）。
 - 唯一判定与门口分层（§3）。
-- 默认门口（Clued 写工具）的拦截规则（§4）。
+- 默认门口（Whimwren 写工具）的拦截规则（§4）。
 - 领取模式：独占、拆分、多份（§5）。
 - 用户无感的行为约定（§6）。
 - 与 v1 的兼容和分步实施（§7）。
@@ -63,8 +63,8 @@ v1 的领取本身就与 GitHub 无关，但它声明的范围只能是仓库路
 **非目标**
 - 不新建任务系统：认领仍挂在已有 Canonical Task 上。
 - 不做语义去重、标题相似度（Decision `2a7391ff`）：冲突仍按资源标识确定性判定（v1 §4.3 原则不变）。
-- 不替代各门口自有的授权：例如 Clued 存储的 Owner 授权等级、GitHub ruleset。门卫只回答"这件事有没有和别人撞"，不回答"你有没有权限做"。
-- 不保护 Clued 和传话口都看不到的写入（§8）。
+- 不替代各门口自有的授权：例如 Whimwren 存储的 Owner 授权等级、GitHub ruleset。门卫只回答"这件事有没有和别人撞"，不回答"你有没有权限做"。
+- 不保护 Whimwren 和传话口都看不到的写入（§8）。
 
 ---
 
@@ -78,7 +78,7 @@ v1 的领取本身就与 GitHub 无关，但它声明的范围只能是仓库路
 | --- | --- | --- | --- |
 | （无前缀，旧格式） | 仓库相对路径 | `apps/clued-cloud/**` | GitHub 合并、Claude Code 钩子 |
 | `repo` | `<owner>/<name>/<仓库相对路径>` | `repo:tdoljyj/cross-memory-system/apps/**` | GitHub 合并、Claude Code 钩子 |
-| `storage` | `<connection_id>/<登记根下路径>` | `storage:2f1c…/客户/合同/**` | Clued 存储写工具 |
+| `storage` | `<connection_id>/<登记根下路径>` | `storage:2f1c…/客户/合同/**` | Whimwren 存储写工具 |
 | `record` | `<canonical record id>` | `record:52739939-a719-…` | `clued_record_mutate`（见 §4.3） |
 | 其他 kind | 由对应门口定义 | `calendar:…`、`mail-thread:…`、`customer:…` | 该门口上线时登记 |
 
@@ -109,7 +109,7 @@ v1 的领取本身就与 GitHub 无关，但它声明的范围只能是仓库路
 
 ### 3.1 唯一判定
 
-判定逻辑、认领数据、Receipt 都只在 Clued 数据库里，只有一份。v1 的 `clued_work_verify_v1` 推广为：
+判定逻辑、认领数据、Receipt 都只在 Whimwren 数据库里，只有一份。v1 的 `clued_work_verify_v1` 推广为：
 
 ```
 work_claim_gate(user, door, resources[], claim_id?, mode)
@@ -126,22 +126,22 @@ work_claim_gate(user, door, resources[], claim_id?, mode)
 
 | 门口 | 位置 | 模式 | 现状 |
 | --- | --- | --- | --- |
-| Clued 写工具（默认门口） | Worker 与数据库，写入事务内 | `collision_only`（Decision `2a7391ff` 第 1 条） | 存储已实施（§7.2 第 2 步），未上生产 |
+| Whimwren 写工具（默认门口） | Worker 与数据库，写入事务内 | `collision_only`（Decision `2a7391ff` 第 1 条） | 存储已实施（§7.2 第 2 步），未上生产 |
 | GitHub 合并：本仓库 | 传话口：`clued-work-admission` + `clued-admission` App + 必需检查 | `require_claim` | 已生效 |
-| GitHub 合并：其他用户 | 传话口：官方托管 Clued GitHub App（Task `4d694640`） | 默认 `collision_only`，仓库可切到 `require_claim`（Owner 已定，§9 第 3 条） | 未实施 |
+| GitHub 合并：其他用户 | 传话口：官方托管 Whimwren GitHub App（Task `4d694640`） | 默认 `collision_only`，仓库可切到 `require_claim`（Owner 已定，§9 第 3 条） | 未实施 |
 | Host 本地（Claude Code） | 传话口：PreToolUse 钩子 | 只提示和拦一次（L3） | 已生效，可关 |
 
 **传话口**指：它不保存认领、不含规则，只把"谁要动哪些资源"交给 §3.1 的判定，再把结果转成那扇门能懂的形式（GitHub 的检查结论、钩子的拦截）。
 
-**收回原则**：一件写入能经 Clued 写工具完成的，优先让它走 Clued，而不是再给外部门口装传话口。
+**收回原则**：一件写入能经 Whimwren 写工具完成的，优先让它走 Whimwren，而不是再给外部门口装传话口。
 
 ---
 
-## 4. 默认门口：Clued 写工具
+## 4. 默认门口：Whimwren 写工具
 
 ### 4.1 拦截规则（`collision_only`）
 
-Agent 经 Clued 写入时，门卫只拦撞车（Decision `2a7391ff` 第 1 条）：
+Agent 经 Whimwren 写入时，门卫只拦撞车（Decision `2a7391ff` 第 1 条）：
 
 - 没有人领这份资源：直接写，不要求先领。只用一个 Agent 的用户完全无感。
 - 别人的活认领（ACTIVE 或 DRAINING、未过期）覆盖这份资源：拒绝，返回 `work_claim_conflict` 和冲突认领的 Task、持有者、到期时间、重叠的资源。不排队、不重试。
@@ -151,7 +151,7 @@ Agent 经 Clued 写入时，门卫只拦撞车（Decision `2a7391ff` 第 1 条�
 
 另一个 Binding 只有出示认领的私有租约钥匙（`lease_key`，迁移 `20261005190000`，WorkClaimAdmission §4.4）才能续期或释放它；续期会把认领转到出示方的 Binding。钥匙只在认领与接管的回答里出现一次，其他 Binding 从活跃列表、resume、冲突或回执里都拿不到。
 
-### 4.2 Clued 存储（首个默认门口）
+### 4.2 Whimwren 存储（首个默认门口）
 
 `clued_storage_submit` 与 `clued_storage_trash_batch` 在建 job 之前、同一事务内调用门卫：
 
@@ -184,16 +184,16 @@ Record 已经有 CAS（`base_version`）：两个 Agent 同时改同一条 Recor
 ### 5.3 多份（赛马、会审）
 
 **开启**（Decision `2a7391ff` 第 4 条）：只有 Owner 能把一个 Task 设为多份。
-- 走 Native account-session RPC（Clued 页面或 Owner 登录态），与 Information Flow 的 Owner 确认面同一类（[NativeWriteSurfaces.v0.1.md](../information-flow/NativeWriteSurfaces.v0.1.md)）；不提供 MCP 工具，Agent 用 Binding 开不了。
+- 走 Native account-session RPC（Whimwren 页面或 Owner 登录态），与 Information Flow 的 Owner 确认面同一类（[NativeWriteSurfaces.v0.1.md](../information-flow/NativeWriteSurfaces.v0.1.md)）；不提供 MCP 工具，Agent 用 Binding 开不了。
 - Task 上记录 `claim_mode = {mode: "multi", copies: N, enabled_by_receipt}`。
 
 **份数**（Decision `2a7391ff` 第 3 条，Owner 原话"要看连接了几个 agent 才能给个比较合理的数字"）：
-- Owner 开启时页面给出建议值：最近 7 天连接过 Clued 的**不同 Agent 宿主**数（按 client registration 计，Claude、Codex、ChatGPT 等各算一个），至少 2。
+- Owner 开启时页面给出建议值：最近 7 天连接过 Whimwren 的**不同 Agent 宿主**数（按 client registration 计，Claude、Codex、ChatGPT 等各算一个），至少 2。
 - Owner 可在 2 到硬上限之间改选。硬上限 = 每 Task 每 24 小时最多 10 次新认领（v1 `max_claims_per_task_24h`）；§10 实施后改为 Task 令牌桶容量（8）。同一宿主开多个并行会话也可以各占一份，所以建议值只是建议，不是限制。
 
 **并存**：
 - 多份 Task 允许最多 N 个活认领同时存在，每个带 `copy_index`（1..N）。它们之间不因"同一 Task"或资源相交而冲突；与其他 Task 的认领照常冲突。
-- 每份在自己的**草稿区**里产出：GitHub 上是各自的分支和 PR；Clued 存储里是该份专属的草稿路径（建议 `…/_copies/<task>/<copy_index>/`，由认领时声明）。写草稿区按普通规则过门卫，不算写回。
+- 每份在自己的**草稿区**里产出：GitHub 上是各自的分支和 PR；Whimwren 存储里是该份专属的草稿路径（建议 `…/_copies/<task>/<copy_index>/`，由认领时声明）。写草稿区按普通规则过门卫，不算写回。
 
 **采纳**（Decision `2a7391ff` 第 2 条，写回即采纳）：
 - 写回 = 一份产出写入该 Task 的**共享资源**（Owner 开启多份时在页面填写，随 `claim_mode` 记录；GitHub 上即合并进 main）。
@@ -212,9 +212,9 @@ Record 已经有 CAS（`base_version`）：两个 Agent 同时改同一条 Recor
 ## 6. 用户无感
 
 - **自动领取**：Agent 开始一件会写入的工作时自己领、结束时自己释放（v1 合同 §1.7 已要求）；用户不需要做任何事。
-- **撞车提示**：被拒时，Clued 返回的信息足够让 Agent 用一句话告诉用户：哪件任务、哪个 Agent、改的是什么、什么时候到期；Agent 不得换标题、换 Task 重试（v1 规则）。
+- **撞车提示**：被拒时，Whimwren 返回的信息足够让 Agent 用一句话告诉用户：哪件任务、哪个 Agent、改的是什么、什么时候到期；Agent 不得换标题、换 Task 重试（v1 规则）。
 - **到期即放**：持有者失联时认领按租约到期，资源自动放开，不需要用户清理。
-- **门口不需要配置**：默认门口在 Clued 里；只有用户要让 GitHub 也强制时，才装官方 App 并勾一个必需检查。
+- **门口不需要配置**：默认门口在 Whimwren 里；只有用户要让 GitHub 也强制时，才装官方 App 并勾一个必需检查。
 
 ---
 
@@ -237,7 +237,7 @@ Record 已经有 CAS（`base_version`）：两个 Agent 同时改同一条 Recor
 ### 7.2 分步（每步单独请 Owner 授权）
 
 1. 资源模型与相交（Task `e9a10dbb`）：规范化、相交、kind 登记表与测试。不接门口，行为不变。
-2. 默认门口（Task `b244a345`）：Clued 存储写工具接入 `collision_only`。生产迁移与 Worker 发布各需 Owner 授权。
+2. 默认门口（Task `b244a345`）：Whimwren 存储写工具接入 `collision_only`。生产迁移与 Worker 发布各需 Owner 授权。
 3. 多份模式（Task `5d379c50`）：`claim_mode`、Native 开启页、`copy_index`、`work_claim_adopt`，以及准入 workflow 的合并后采纳运行。
 4. 合同与提示（Task `ae40c8fe`）：agent-contract 新版本、resume 返回的认领带资源 kind。
 5. 官方托管 GitHub App（Task `4d694640`）：按 §3 实现 GitHub 门口传话口。
@@ -246,8 +246,8 @@ Record 已经有 CAS（`base_version`）：两个 Agent 同时改同一条 Recor
 
 ## 8. 不保护什么（随实施声明原样保留）
 
-- v1 §4.7 列出的全部（Host 在首次调用 Clued 前的模型 token、本机 install/build/test、不经 Clued 也不开 PR 的工作、ruleset 被临时关闭期间、管理员直连路径）。
-- 不经过 Clued 写工具、也没有传话口的写入：Agent 直接用其他连接器改文档、发邮件、改日程，门卫看不见。
+- v1 §4.7 列出的全部（Host 在首次调用 Whimwren 前的模型 token、本机 install/build/test、不经 Whimwren 也不开 PR 的工作、ruleset 被临时关闭期间、管理员直连路径）。
+- 不经过 Whimwren 写工具、也没有传话口的写入：Agent 直接用其他连接器改文档、发邮件、改日程，门卫看不见。
 - `collision_only` 门口下，两个都**没有**认领的 Agent 同时写同一份资源：门卫放行两者，由资源自身的版本机制（Drive revision、Record CAS）兜底。
 - 多份模式在 GitHub 上：从第一份合并到采纳记录完成之间合并的第二份（§5.3）。
 - 判定只在门口调用时成立；认领之后的过期、被接管，只影响之后的写入。
@@ -334,8 +334,8 @@ Owner 定的原则：规则要能支撑不同宿主的习惯，要成本低、�
 | 门口 | 单位 | 范围与窗口 | 上限（建议） | 说明 |
 | --- | --- | --- | --- | --- |
 | GitHub CI 重任务 | 放行的不同 PR head | 每 Task、任意 24 小时 | 40 | 取代每认领 20 个 head：分成几次认领都合并计。同一 head 重跑与每小时复核不重复计。历史最多 7 个 |
-| Clued 存储读取 | 字节与次数 | 每 Binding、滚动 1 小时 | 沿用 N4 现值 | 已在生产（`20260930200000_storage_read_budget_n4.sql`），只登记、不改 |
-| Clued 存储写入 | — | — | 不另计 | 每次写入已经过 Owner 授权等级与批量确认 |
+| Whimwren 存储读取 | 字节与次数 | 每 Binding、滚动 1 小时 | 沿用 N4 现值 | 已在生产（`20260930200000_storage_read_budget_n4.sql`），只登记、不改 |
+| Whimwren 存储写入 | — | — | 不另计 | 每次写入已经过 Owner 授权等级与批量确认 |
 | Canonical Record | — | — | 不计 | 写入便宜，有 CAS |
 | 以后的门口（日历、邮件、外部 API 等） | 上线时登记 | 上线时登记 | 上线时登记 | 未登记计量的门口必须明确写"不计量"，不能默认不限 |
 
@@ -352,7 +352,7 @@ Owner 定的原则：规则要能支撑不同宿主的习惯，要成本低、�
 
 - 一个循环如果每次间隔超过 1 小时，Task 桶拦不住它；这样每天最多二十几次，花费有限，由被拒回执和 Owner 查看发现。
 - 模型 token 仍然看不见。令牌桶只限制开工速度，不计 token。
-- Agent 不认领直接干活：与 v1 相同，只有门口（GitHub 合并、CI 重任务、Clued 写工具）拦得住。
+- Agent 不认领直接干活：与 v1 相同，只有门口（GitHub 合并、CI 重任务、Whimwren 写工具）拦得住。
 - 参数是按 2026-10-01 到 10-03 的数据定的，样本小；上线后按被拒回执调整。
 - 对抗性耗尽（复审 7）：令牌桶按「诚实并发」设计。任一 Binding 可以反复认领并释放别人的 Task，耗尽该 Task 的桶（8 个，每小时补 1 个）；同一 Binding 的会话也可以用不同的 `holder_session_ref` 占满该 Binding 的 10 个活认领。只能事后从回执发现。
 
@@ -421,5 +421,5 @@ Owner 定的原则：规则要能支撑不同宿主的习惯，要成本低、�
 **分步（每步单独请 Owner 授权）**：
 
 1. 迁移与 DB 测试（Task `a881f82b`）：本 PR。把这个 DB 测试加进 CI 要改受保护的工作流，另开小 PR 做（Task `6970b90a`）。
-2. 合同 §1.7 与 `clued_work_claim` / `clued_work_release` 工具说明（Task `5966ce77`）：合同 37 与 Clued Skill 1.0.9 写明续接条件、按步认领时以 completed 释放并带这一步自己的 `evidence_ref`、15 分钟内认领下一步，以及拒绝里的 `continuation.reason`；Worker 发布后下发。
+2. 合同 §1.7 与 `clued_work_claim` / `clued_work_release` 工具说明（Task `5966ce77`）：合同 37 与 Whimwren Skill 1.0.9 写明续接条件、按步认领时以 completed 释放并带这一步自己的 `evidence_ref`、15 分钟内认领下一步，以及拒绝里的 `continuation.reason`；Worker 发布后下发。
 3. 生产应用迁移（Task `aec7f28f`）。只改数据库，不用发布 Worker；回答里新增的字段原样透传。

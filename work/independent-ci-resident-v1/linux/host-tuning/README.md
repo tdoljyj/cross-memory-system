@@ -49,7 +49,7 @@ P1b 的内核兼容核对不可省略：已知内核上的成功不外推到公�
    sha256sum "$S"/*
    ```
 2. 只读看计划：`python3.12 -I -B "$S/clued-wsl-host-tuning" plan --conf "$S/60-clued-ci-hvsock-memory.conf"`。
-   - 输出的 `planSha256` 必须等于 KooYomi 里 Owner 批准时记下的值，`bootOverrides` 必须为空。
+   - 输出的 `planSha256` 必须等于 Whimwren 里 Owner 批准时记下的值，`bootOverrides` 必须为空。
    - 不一致就不要 apply：说明计划绑定的现值、文件状态或开机覆盖情况已经变了，要重新审批。
 3. 生效：`... apply --conf "$S/60-clued-ci-hvsock-memory.conf" --plan <已批准的 planSha256>`。以下情况会拒绝：
    - `CI_UNIT_ACTIVE`：此刻有 `clued-ci-*` 单元在运行。它只看这一瞬间的 Linux 单元，看不到批次里 Windows 侧的阶段，也看不到检查之后才启动的单元，所以窗口仍要由协调会话排。

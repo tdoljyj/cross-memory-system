@@ -3634,7 +3634,7 @@ function clockTree(t, { grow }) {
 // The real command line. Its other commands need the whole repository: the loader answers them as passed without running
 // them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives). pass names
 // the commands answered so; the one a case judges stays out of it (the ledger check needs apps/clued-cloud, which these trees lack).
-function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
+function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|clued-release-door|whimwren-rename-coverage|runner_budget_policy|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const loader = path.join(dir, 'loader.mjs');
@@ -3775,7 +3775,7 @@ function coverageTree(t, { orphan }) {
 }
 
 test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the coverage check; the same tree without it passes', (t) => {
-  const pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|test-clock-scan|ledger:verify|node-version-vocabulary/;
+  const pass = /main-entry-realpath|test-output-capture|clued-release-door|whimwren-rename-coverage|runner_budget_policy|test-clock-scan|ledger:verify|node-version-vocabulary/;
   // Green first: the fixture alone passes, so the red below is the orphan's, not an incomplete tree's.
   const clean = coverageTree(t, { orphan: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
@@ -3822,7 +3822,7 @@ function vocabularyTree(t, { forbidden }) {
 }
 
 test('62b35764 prepush: a forbidden word in a scanned file is a red 1 naming the vocabulary test; the same tree without it passes; no --base is not a red', (t) => {
-  const pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|check-tests-covered|test-clock-scan|ledger:verify/;
+  const pass = /main-entry-realpath|test-output-capture|clued-release-door|whimwren-rename-coverage|runner_budget_policy|check-tests-covered|test-clock-scan|ledger:verify/;
   const clean = vocabularyTree(t, { forbidden: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
   assert.equal(green.status, 0, green.text);
