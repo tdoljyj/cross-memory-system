@@ -13,7 +13,7 @@ test('N7 uses the same packaged registration script for preserved preflight and 
   fs.writeFileSync(path.join(dir, 'facts.json'), '{}');
   fs.writeFileSync(path.join(dir, 'tool.exe'), '');
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
-    items: ['ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows'].map(name => ({
+    items: ['ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows', 'pwsh'].map(name => ({
       name, fileName: name, sha256: 'a'.repeat(64), version: '2.6.0.0',
     })),
     debs: [{ fileName: 'fixture.deb', sha256: 'a'.repeat(64), bytes: 1 }],
@@ -32,6 +32,7 @@ $Tree = ${psLiteral(dir)}; $FirstDir = $Tree; $PrereqDirectory = $Tree
 $PrereqManifest = Join-Path $Tree 'manifest.json'
 $Kit = $PrereqManifest
 $GitExe = Join-Path $Tree 'tool.exe'
+$PwshExe = $GitExe
 $BootstrapNodeExe = $GitExe
 $CiRoot = Join-Path $Tree 'ci'
 $VhdxDirectory = Join-Path $Tree 'companion-wsl'

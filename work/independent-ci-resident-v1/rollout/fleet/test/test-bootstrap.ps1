@@ -2136,7 +2136,7 @@ Case 'first-install:stage failure keeps the original refusal' {
 foreach ($a in $ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] }, $false)) {
   if ($a.Left.Extent.Text -cin @('$PrereqContract', '$PrereqNames', '$PowerShellExe', '$WorkParent')) { . ([scriptblock]::Create($a.Extent.Text)) }
 }
-Yes ($PrereqContract -ceq 'clued.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqNames.Count -eq 9 -and $PrereqNames -ccontains 'wsl' -and $PrereqNames -ccontains 'gh' -and $PrereqNames -ccontains 'git-for-windows') 'constants'
+Yes ($PrereqContract -ceq 'clued.independent-ci.fleet-node-prereq-manifest/1' -and $PrereqNames.Count -eq 10 -and $PrereqNames -ccontains 'wsl' -and $PrereqNames -ccontains 'gh' -and $PrereqNames -ccontains 'git-for-windows' -and $PrereqNames -ccontains 'pwsh') 'constants'
 $text = [IO.File]::ReadAllText($file)
 $js = New-Object Web.Script.Serialization.JavaScriptSerializer; $js.MaxJsonLength = [int]::MaxValue   # reads lines longer than the default 2,097,152
 $h1 = 'a' * 64; $h2 = 'b' * 64; $h3 = 'c' * 64; $img = 'd' * 64
@@ -2304,6 +2304,13 @@ $wslItem = @($committed['items'] | Where-Object { $_['name'] -ceq 'wsl' })[0]
 Yes ($wslItem['sha256'] -ceq 'a3505a50f4cc585551d11d9de824ba4375448d7a68f2e71d3fb315fa986fc754' -and $wslItem['version'] -ceq '2.7.13.0' -and $wslItem['kind'] -ceq 'msi') 'prereq:wsl-msi-pinned'
 Yes (@($committed['debs']).Count -eq 21 -and @($committed['debs'] | Where-Object { [string]$_['sha256'] -cnotmatch '^[0-9a-f]{64}$' }).Count -eq 0 -and @($committed['debs'] | Where-Object { $_['package'] -ceq 'docker.io' }).Count -eq 1 -and @($committed['debs'] | Where-Object { [string]$_['package'] -cmatch '^(lib)?python3\.12' -and [string]$_['version'] -ceq '3.12.3-1ubuntu0.17' }).Count -eq 5) 'prereq:21-debs-pinned'
 Yes ($null -eq (Get-Key $committed 'aptPins')) 'prereq:no-apt-resolution'
+# 4d2db214: PowerShell 7's MSI is one more pinned item, installed in the host preparation's one UAC (first-install-host.ps1, tools step)
+$pwshItems = @($committed['items'] | Where-Object { $_['name'] -ceq 'pwsh' })
+$pwshCodes = Test-PrereqManifest $committed $PrereqNames $true
+Yes ($pwshCodes.Count -eq 0 -and $pwshItems.Count -eq 1 -and $pwshItems[0]['kind'] -ceq 'msi' -and $pwshItems[0]['version'] -ceq '7.6.11' -and
+  $pwshItems[0]['sha256'] -ceq '630c66f5d33cc658b30a3d1df597da9a02324a8704f4a912d20a99a09ab9db87' -and $pwshItems[0]['bytes'] -eq 118083584 -and
+  $pwshItems[0]['fileName'] -ceq 'PowerShell-7.6.11-win-x64.msi' -and
+  $pwshItems[0]['url'] -ceq 'https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.msi') ('prereq:pwsh-msi-pinned ' + ($pwshCodes -join ',') + ' items=' + $pwshItems.Count)
 # Measured from the pinned ZIPs, including directory entries and the archive's top-level directory (DESK, 2026-11-17).
 # Use the bootstrap's default root and stop after the path budget check, before touching the cache on disk.
 Case 'cache:default-Windows-path-budget' {

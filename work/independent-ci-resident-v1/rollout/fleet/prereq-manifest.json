@@ -97,6 +97,17 @@
       "sha256": "af12577d0fdff74243a5988197aa49b957d5044edc17004f6ddf0768996f1dca",
       "bytes": 65388144,
       "pinSource": "GitHub release asset digest (sha256); Authenticode Valid, CN=Johannes Schindelin (DESK, 2026-11-20)"
+    },
+    {
+      "name": "pwsh",
+      "use": "PowerShell 7 at C:\\Program Files\\PowerShell\\7 (an operator workstation tool, e.g. the DESK's PowerShell tool; node CI does not use it): installed by first-install-host.ps1 (msiexec /i /qn /norestart ADD_PATH=1) when 7\\pwsh.exe is absent, then it must exist",
+      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.msi",
+      "fileName": "PowerShell-7.6.11-win-x64.msi",
+      "kind": "msi",
+      "version": "7.6.11",
+      "sha256": "630c66f5d33cc658b30a3d1df597da9a02324a8704f4a912d20a99a09ab9db87",
+      "bytes": 118083584,
+      "pinSource": "GitHub release asset digest (sha256), PowerShell v7.6.11 (DESK, 2026-12-11)"
     }
   ],
   "debs": [

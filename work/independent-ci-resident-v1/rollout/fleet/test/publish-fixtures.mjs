@@ -17,14 +17,14 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const VERSION = '2026.11.12-1', TAG = `fleet-node-${VERSION}`, COMMIT = 'a1'.repeat(20);
 const FLEET = 'tree/work/independent-ci-resident-v1/rollout/fleet/';
 const BOOTSTRAP = Buffer.from('# bootstrap.ps1 of the accepted commit\r\nparam([string]$From)\r\n');
-// A prerequisite manifest of the bootstrap's shape (nine items, one deb), each file a few bytes: publish takes them by sha256 from a
+// A prerequisite manifest of the bootstrap's shape (ten items, one deb), each file a few bytes: publish takes them by sha256 from a
 // content-addressed cache (<root>/<sha256>/<fileName>) a case points deps.prereqCacheRoot at; no real archive check ever reads them.
 const prereqPin = (fields, fileName) => {
   const body = Buffer.from(`fixture prerequisite ${fileName}\n`);
   return { ...fields, fileName, sha256: sha(body), bytes: body.length, body };
 };
 const PREREQ_PINS = [...[['node', 'zip'], ['python', 'zip'], ['git', 'zip'], ['ubuntu-rootfs', 'wsl'], ['actions-runner', 'zip'],
-  ['linux-node', 'tar.xz'], ['wsl', 'msi'], ['gh', 'msi'], ['git-for-windows', 'exe']].map(([name, kind]) => prereqPin({ name, kind,
+  ['linux-node', 'tar.xz'], ['wsl', 'msi'], ['gh', 'msi'], ['git-for-windows', 'exe'], ['pwsh', 'msi']].map(([name, kind]) => prereqPin({ name, kind,
   url: `https://prereq.example/${name}.bin`, ...(kind === 'zip' ? { maxEntryPathLength: 20 } : {}), ...(name === 'wsl' ? { version: '2.6.1.0' } : {}) },
   `${name}.bin`)), prereqPin({ package: 'fixture-deb', version: '1.0', url: 'https://snapshot.ubuntu.com/ubuntu/20260101T000000Z/pool/main/f/fixture-deb/fixture-deb_1.0_amd64.deb' }, 'fixture-deb_1.0_amd64.deb')];
 const pinOnly = ({ body, ...item }) => item;

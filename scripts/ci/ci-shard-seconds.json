@@ -599,6 +599,7 @@
   "work/independent-ci-resident-v1/test/drill-vm-part4.test.mjs": 1,
   "work/independent-ci-resident-v1/test/env-failure.test.mjs": 1,
   "work/independent-ci-resident-v1/test/first-install-chain.test.mjs": 1,
+  "work/independent-ci-resident-v1/test/first-install-host-pwsh.test.mjs": 1,
   "work/independent-ci-resident-v1/test/first-install-node-key-flow.test.mjs": 1,
   "work/independent-ci-resident-v1/test/first-install-r5-defects.test.mjs": 1,
   "work/independent-ci-resident-v1/test/first-install-r5-host-prep.test.mjs": 1,
