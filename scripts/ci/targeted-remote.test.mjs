@@ -139,38 +139,42 @@ test('用例 3：push 触发都有分支过滤且不匹配 whimwren-test/**；wo
   }
 });
 
-test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boarding.yml 的运行步骤设 CLUED_CI_TARGETED_REMOTE，值是 hosted；whimwren-targeted-tests.yml 不拿令牌，whimwren-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
+test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boarding.yml 的运行步骤设 WHIMWREN_CI_TARGETED_REMOTE（过渡期旧名 CLUED_ 并存），值是 hosted；whimwren-targeted-tests.yml 不拿令牌，whimwren-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
   const root = path.join(ROOT, '.github');
   const setters = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath ?? entry.path, entry.name))
-    .filter((file) => readFileSync(file, 'utf8').includes('CLUED_CI_TARGETED_REMOTE'))
+    .filter((file) => /(?:WHIMWREN|CLUED)_CI_TARGETED_REMOTE/.test(readFileSync(file, 'utf8')))
     .map((file) => path.relative(root, file).replaceAll('\\', '/')).sort();
   assert.deepEqual(setters, ['workflows/whimwren-boarding.yml', 'workflows/' + WORKFLOW]);
+  // Whimwren 改名 B4：新名先设，旧名留给改名前的可信基线入口；两个名字各设一处。
+  const NAMES = ['WHIMWREN_CI_TARGETED_REMOTE', 'CLUED_CI_TARGETED_REMOTE'];
   const text = readWorkflow(WORKFLOW);
   const step = stepBlock(jobs(text).get('hosted'), 'Run the named files');
   assert.ok(step, '有运行步骤');
-  assert.ok(step.includes('\n          CLUED_CI_TARGETED_REMOTE: hosted\n'), '变量设在运行步骤的 env 里，值 hosted');
-  assert.equal(text.split('CLUED_CI_TARGETED_REMOTE').length, 2, 'whimwren-targeted-tests.yml 整份只设一处');
+  for (const name of NAMES) {
+    assert.ok(step.includes(`\n          ${name}: hosted\n`), `${name} 设在运行步骤的 env 里，值 hosted`);
+    assert.equal(text.split(name).length, 2, `whimwren-targeted-tests.yml 整份只设一处 ${name}`);
+  }
   assert.doesNotMatch(text, /github\.token|GH_TOKEN/, '托管作业不拿令牌');
   // K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）：whimwren-boarding.yml 的 affected-part 与 affected-part-windows
   // 两个运行步骤各设一处，值都是 hosted；设置方就这两个文件。
   const boarding = readWorkflow('whimwren-boarding.yml');
-  assert.equal(boarding.split('CLUED_CI_TARGETED_REMOTE').length, 3, 'whimwren-boarding.yml 整份只设两处');
+  for (const name of NAMES) assert.equal(boarding.split(name).length, 3, `whimwren-boarding.yml 整份只设两处 ${name}`);
   for (const id of ['affected-part', 'affected-part-windows']) {
     const run = stepBlock(jobs(boarding).get(id), 'Run the affected files');
     assert.ok(run, `${id} 有运行步骤`);
-    assert.ok(run.includes('\n          CLUED_CI_TARGETED_REMOTE: hosted\n'), `${id} 变量设在运行步骤的 env 里，值 hosted`);
+    for (const name of NAMES) assert.ok(run.includes(`\n          ${name}: hosted\n`), `${id} ${name} 设在运行步骤的 env 里，值 hosted`);
   }
   // 任务 cebb0699：令牌只防跑候选代码的作业拿到。设 CLUED_CI_TARGETED_REMOTE 的作业整块不见令牌；全文件引用令牌的
   // 只许 affected-plan 的两步实测秒数（只跑 trusted/ 下的脚本、令牌只在步骤 env、作业令牌只读），别处出现即红。
   const TOKEN = /github\.token|GH_TOKEN|GITHUB_TOKEN|secrets\./;
   const boardingJobs = jobs(boarding);
-  const runners = [...boardingJobs].filter(([, block]) => block.includes('CLUED_CI_TARGETED_REMOTE')).map(([id]) => id);
+  const runners = [...boardingJobs].filter(([, block]) => /(?:WHIMWREN|CLUED)_CI_TARGETED_REMOTE/.test(block)).map(([id]) => id);
   assert.deepEqual(runners, ['affected-part', 'affected-part-windows'], '跑候选代码的作业就这两个');
   for (const id of runners) assert.doesNotMatch(boardingJobs.get(id), TOKEN, `${id}：跑候选代码的作业不拿令牌`);
   const plan = boardingJobs.get('affected-plan');
   assert.ok(plan, '有 affected-plan 作业');
-  assert.doesNotMatch(plan, /CLUED_CI_TARGETED_REMOTE/, 'affected-plan 不跑候选代码');
+  assert.doesNotMatch(plan, /(?:WHIMWREN|CLUED)_CI_TARGETED_REMOTE/, 'affected-plan 不跑候选代码');
   assert.deepEqual(childKeys(subBlock(plan, 'permissions') ?? '', 6), ['actions', 'contents'], 'affected-plan 令牌只有两项权限');
   assert.match(plan, /^ {6}actions: read$/m, 'actions 只读');
   assert.match(plan, /^ {6}contents: read$/m, 'contents 只读');
@@ -191,20 +195,24 @@ test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boardi
   assert.doesNotMatch(rest, TOKEN, 'whimwren-boarding.yml 别处不引用令牌');
 });
 
-test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 CLUED_CI_TARGETED_REMOTE 是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {
+test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 WHIMWREN_CI_TARGETED_REMOTE（旧名 CLUED_ 兜底）是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'targeted-actions-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const env = { ...process.env, GITHUB_ACTIONS: 'true', RUNNER_TEMP: temp };
-  for (const name of ['NODE_TEST_CONTEXT', 'CLUED_CI_TARGETED_REMOTE', 'CLUED_CI_HOST_LACKS', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT', 'GH_TOKEN']) delete env[name];
+  for (const name of ['NODE_TEST_CONTEXT', 'WHIMWREN_CI_TARGETED_REMOTE', 'CLUED_CI_TARGETED_REMOTE', 'WHIMWREN_CI_HOST_LACKS',
+    'CLUED_CI_HOST_LACKS', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT', 'GH_TOKEN']) delete env[name];
   const run = (args, extra = {}) => spawnSync(process.execPath, ['scripts/ci/ci-required-selection.mjs', '--run-files', 'powershell-count',
     'scripts/ci/check-powershell-count.test.mjs', ...args], { cwd: ROOT, encoding: 'utf8', env: { ...env, ...extra } });
   const refused = run(['--only-named']);
   assert.equal(refused.status, 2);
   assert.match(refused.stdout + refused.stderr, /GITHUB_ACTIONS/);
-  assert.equal(run(['--only-named'], { CLUED_CI_TARGETED_REMOTE: 'anywhere' }).status, 2, '不认识的去向不放行');
-  const widened = run([], { CLUED_CI_TARGETED_REMOTE: 'hosted' });
+  assert.equal(run(['--only-named'], { WHIMWREN_CI_TARGETED_REMOTE: 'anywhere' }).status, 2, '不认识的去向不放行');
+  assert.equal(run(['--only-named'], { WHIMWREN_CI_TARGETED_REMOTE: 'anywhere', CLUED_CI_TARGETED_REMOTE: 'hosted' }).status, 2, '新名非空就用新名');
+  const widened = run([], { WHIMWREN_CI_TARGETED_REMOTE: 'hosted' });
   assert.equal(widened.status, 2, '托管作业只跑点名文件，不扩展影响范围');
-  const named = run(['--only-named'], { CLUED_CI_TARGETED_REMOTE: 'hosted' });
+  const legacy = run(['--only-named'], { CLUED_CI_TARGETED_REMOTE: 'hosted' });
+  assert.equal(legacy.status, 0, `旧名兜底照样放行\n${legacy.stdout}${legacy.stderr}`);
+  const named = run(['--only-named'], { WHIMWREN_CI_TARGETED_REMOTE: 'hosted' });
   const output = named.stdout + named.stderr;
   assert.equal(named.status, 0, output);
   assert.match(output, /::group::powershell-count: \(\.\) node .*check-powershell-count\.test\.mjs/);

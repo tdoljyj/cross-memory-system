@@ -868,9 +868,9 @@ test('monoSeconds：锁片全满兜底——第三超长单元及其余单元照
   }
 });
 
-// 任务 33670baf 块 A（修前必红用例 1）：上车门的整跑项 --run <suite> --shard i/n 按 CLUED_SHARD_SECONDS_JSON 分片，
+// 任务 33670baf 块 A（修前必红用例 1）：上车门的整跑项 --run <suite> --shard i/n 按 WHIMWREN_SHARD_SECONDS_JSON 分片，
 // 与 affected-plan 装份用的是同一张表；修前 --run 不读它，按仓库表分，跑的文件集不同。
-test('--run --shard packs by CLUED_SHARD_SECONDS_JSON, the table the plan packed by', async (t) => {
+test('--run --shard packs by WHIMWREN_SHARD_SECONDS_JSON, the table the plan packed by', async (t) => {
   const { root, dir, change } = candidateSelector(t);
   const names = ['a', 'b', 'c', 'd', 'e', 'f'];
   const files = names.map((name) => `scripts/ci/shard-env-${name}.test.mjs`);
@@ -895,7 +895,7 @@ test('--run --shard packs by CLUED_SHARD_SECONDS_JSON, the table the plan packed
   const expected = planned(tableFile);
   assert.notDeepEqual(expected, planned(null), 'the fixture table must pack differently from the checked-in one');
   const run = spawnSync(process.execPath, [path.join(dir, 'ci-required-selection.mjs'), '--run', 'retrigger-counter', '--root', root, '--shard', '1/2'],
-    { env: { ...childEnv(), GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp, CLUED_SHARD_SECONDS_JSON: JSON.stringify(table) },
+    { env: { ...childEnv(), GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp, WHIMWREN_SHARD_SECONDS_JSON: JSON.stringify(table) },
       encoding: 'utf8', cwd: root });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const ran = [...run.stdout.matchAll(/^ran (shard-env-[a-f]\.test\.mjs)\r?$/gm)].map((match) => match[1]).sort();
@@ -944,10 +944,10 @@ test('每个 soloShard 套件的文件键都在仓库秒数表中（任务 493d9
   assert.ok(Object.values(SUITE_COMMANDS).flat().some((command) => command.soloShard), 'fleet-publish-chain 声明了 soloShard');
 });
 
-test('shardSecondsFileFromEnv：CLUED_SHARD_SECONDS_JSON 为空时也打印来源与键数一行（任务 493d9237）', () => {
+test('shardSecondsFileFromEnv：WHIMWREN_SHARD_SECONDS_JSON 为空时也打印来源与键数一行（任务 493d9237）', () => {
   for (const value of [undefined, '', '  ']) {
     const lines = [];
-    assert.equal(selection.shardSecondsFileFromEnv({ CLUED_SHARD_SECONDS_JSON: value }, os.tmpdir(), (line) => lines.push(line)), selection.SHARD_SECONDS_PATH);
+    assert.equal(selection.shardSecondsFileFromEnv({ WHIMWREN_SHARD_SECONDS_JSON: value }, os.tmpdir(), (line) => lines.push(line)), selection.SHARD_SECONDS_PATH);
     assert.equal(lines.length, 1, String(value));
     assert.match(lines[0], /^shard seconds: 来源=仓库表, 键数=\d+$/);
   }

@@ -239,10 +239,11 @@ test('paths, keys and the environment the commands get', () => {
   const env = testEnvironment({ Path: 'C:\\bin', HOME: '/h', TEMP: '/t', LC_ALL: 'C', HTTPS_PROXY: 'p', GITHUB_TOKEN: 'secret', SUPABASE_URL: 's',
     CLUED_HOME: 'c', NODE_OPTIONS: '--x', CI: 'true' }, { CI_BASE_SHA: 'm' }, 'linux');
   // Codex review of 2ee162c2, high 1: local-verify's commands get the selector's test environment, fake identity included.
-  const identity = new Set([...Object.keys(selection.fakeIdentityEnv('d')), 'CLUED_UNDER_TEST']);
+  const identity = new Set([...Object.keys(selection.fakeIdentityEnv('d')), 'WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST']);
   const own = (vars) => Object.fromEntries(Object.entries(vars).filter(([name]) => !identity.has(name)));
   assert.deepEqual(own(env), { Path: 'C:\\bin', HOME: '/h', TEMP: '/t', LC_ALL: 'C', HTTPS_PROXY: 'p', CI_BASE_SHA: 'm' });
   assert.equal(env.GITHUB_TOKEN, selection.FAKE_GITHUB_TOKEN);
+  assert.equal(env.WHIMWREN_UNDER_TEST, '1');
   assert.equal(env.CLUED_UNDER_TEST, '1');
   assert.equal(env.GIT_CONFIG_NOSYSTEM, '1');
   assert.deepEqual(own(testEnvironment({ TEMP: '/t' }, {}, 'win32')), { TEMP: '/t', PYTHONUTF8: '1' }, "Windows Python in UTF-8 mode, like the runners' locale");
@@ -256,7 +257,7 @@ test("runCommands lists unit tests and runs every command with the test environm
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.writeFileSync(path.join(root, 'scripts', 'select-tests.mjs'), `import { writeFileSync } from 'node:fs';
 writeFileSync('listing-env.json', JSON.stringify({ pat: process.env.GITHUB_PAT_TOKEN ?? null, gh: process.env.GH_TOKEN ?? null,
-  marker: process.env.CLUED_UNDER_TEST ?? null, nosystem: process.env.GIT_CONFIG_NOSYSTEM ?? null }));
+  marker: process.env.WHIMWREN_UNDER_TEST ?? null, nosystem: process.env.GIT_CONFIG_NOSYSTEM ?? null }));
 console.log('tests/a.test.mjs');
 `);
   const saved = process.env.GITHUB_PAT_TOKEN;
@@ -274,6 +275,7 @@ console.log('tests/a.test.mjs');
   assert.equal(seen.length, 1);
   assert.deepEqual(['GITHUB_PAT_TOKEN', 'ANTHROPIC_API_KEY'].filter((name) => name in seen[0]), [], 'the command');
   assert.equal(seen[0].GH_TOKEN, fake);
+  assert.equal(seen[0].WHIMWREN_UNDER_TEST, '1');
   assert.equal(seen[0].CLUED_UNDER_TEST, '1');
 });
 

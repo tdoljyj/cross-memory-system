@@ -304,7 +304,7 @@ export async function main(argv = process.argv.slice(2)) {
     },
     run: {
       started_at: startedAt, finished_at: new Date().toISOString(), node: process.version,
-      property_mode: process.env.CLUED_INTEGRATION_RUNTIME_PROPERTY_FULL === '1' ? 'nightly' : 'ci',
+      property_mode: (process.env.WHIMWREN_INTEGRATION_RUNTIME_PROPERTY_FULL || process.env.CLUED_INTEGRATION_RUNTIME_PROPERTY_FULL) === '1' ? 'nightly' : 'ci',
       files: files.map((f) => ({ path: relativeFile(f), sha256: sha256(fs.readFileSync(f)) })),
     },
     ...evidence,

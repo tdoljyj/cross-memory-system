@@ -128,9 +128,9 @@ test('train v2: final test failure has a verdict, while a recovered test or a ti
   assert.equal(failed.status, 1, failed.out);
   assert.equal(failed.calls.length, 2, failed.out);
   assert.match(failed.out, verdict);
-  const trusted = run(stable.root, stable.base, { hostEnv: { ...hostEnv, CLUED_TRAIN_TERMINAL_EXIT: '1' } });
+  const trusted = run(stable.root, stable.base, { hostEnv: { ...hostEnv, WHIMWREN_TRAIN_TERMINAL_EXIT: '1' } });
   assert.equal(trusted.status, 86, trusted.out);
-  const childExit = run(stable.root, stable.base, { hostEnv: { ...hostEnv, CLUED_TRAIN_TERMINAL_EXIT: '1' },
+  const childExit = run(stable.root, stable.base, { hostEnv: { ...hostEnv, WHIMWREN_TRAIN_TERMINAL_EXIT: '1' },
     spawn: () => ({ status: 86 }) });
   assert.equal(childExit.status, 1, childExit.out);
   assert.doesNotMatch(childExit.out, verdict);
@@ -371,11 +371,11 @@ test('P: a run again without a summary in its report leaves the command red', (t
 });
 
 // Task 04f9b91b (FABLE-hosted-windows-suites §2.3) with the run again in full: a host that lacks a capability
-// (CLUED_CI_HOST_LACKS) runs neither the first run nor the run again of a [needs:<capability>] test. Here the marked test
+// (WHIMWREN_CI_HOST_LACKS) runs neither the first run nor the run again of a [needs:<capability>] test. Here the marked test
 // fails every time it runs, so a run again without the skip pattern fails on it and keeps the command red.
-test('Q: with CLUED_CI_HOST_LACKS, the run again in full carries the same skip pattern as the first run', (t) => {
+test('Q: with WHIMWREN_CI_HOST_LACKS, the run again in full carries the same skip pattern as the first run', (t) => {
   const { root, base, runsOf } = checkout(t, suite({ 'flaky one': [1], 'needs what this host lacks [needs:non-elevated]': true }));
-  const { status, calls, out } = run(root, base, { hostEnv: { CLUED_CI_HOST_LACKS: 'non-elevated' } });
+  const { status, calls, out } = run(root, base, { hostEnv: { WHIMWREN_CI_HOST_LACKS: 'non-elevated' } });
   assert.equal(calls.length, 2, `the suite run and one run of the same command:\n${out}`);
   const skips = calls.map((args) => args.filter((arg) => arg.startsWith('--test-skip-pattern')));
   assert.equal(skips[0].length, 1, `the first run skips the marked test: ${calls[0].join(' ')}`);

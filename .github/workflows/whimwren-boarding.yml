@@ -438,6 +438,8 @@ jobs:
         timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_SHARD_WORKFLOW: whimwren-required-tests.yml
           CLUED_SHARD_WORKFLOW: whimwren-required-tests.yml
         run: |
           if [ -f trusted/scripts/ci/shard-seconds-latest.mjs ]; then node trusted/scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
@@ -447,6 +449,8 @@ jobs:
         timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_SHARD_WORKFLOW: whimwren-required-tests-windows.yml
           CLUED_SHARD_WORKFLOW: whimwren-required-tests-windows.yml
         run: |
           if [ -f trusted/scripts/ci/shard-seconds-latest.mjs ]; then node trusted/scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
@@ -498,7 +502,7 @@ jobs:
               }
               const parts = [...new Set(include.map((entry) => entry.part))].sort((a, b) => a - b);
               // The measured table the plan packed by (task 33670baf): the suite shards of each part pack by the same one
-              // (CLUED_SHARD_SECONDS_JSON); empty when it packed by the checked-in table, which the parts then use too.
+              // (WHIMWREN_SHARD_SECONDS_JSON); empty when it packed by the checked-in table, which the parts then use too.
               const seconds = plan.seconds && typeof plan.seconds === "object" && !Array.isArray(plan.seconds) ? JSON.stringify(plan.seconds) : "";
               fs.appendFileSync(process.env.GITHUB_OUTPUT, name + "=" + JSON.stringify(parts) + "\n"
                 + name + "_plan=" + JSON.stringify(include) + "\n" + name + "_seconds=" + seconds + "\n");
@@ -684,9 +688,13 @@ jobs:
           PLAN: ${{ needs.affected-plan.outputs.linux_plan }}
           PART: ${{ matrix.part }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.linux_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.linux_seconds }}
           PYTHONDONTWRITEBYTECODE: "1"
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_CI_TARGETED_REMOTE: hosted
           CLUED_CI_TARGETED_REMOTE: hosted
         run: |
           set -euo pipefail
@@ -889,12 +897,17 @@ jobs:
           PLAN: ${{ needs.affected-plan.outputs.windows_plan }}
           PART: ${{ matrix.part }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.windows_seconds }}
           CLUED_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.windows_seconds }}
           PYTHONDONTWRITEBYTECODE: "1"
+          WHIMWREN_UNDER_TEST: "1"
           CLUED_UNDER_TEST: "1"
+          WHIMWREN_CI_TARGETED_REMOTE: hosted
           CLUED_CI_TARGETED_REMOTE: hosted
           # This runner's job process is an elevated administrator (whimwren-targeted-tests.yml): the entry sends no file
           # with a [needs: mark here, and a missed one is skipped visibly.
+          WHIMWREN_CI_HOST_LACKS: non-elevated
           CLUED_CI_HOST_LACKS: non-elevated
         run: |
           $ErrorActionPreference = 'Stop'

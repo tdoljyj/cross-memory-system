@@ -39,7 +39,7 @@ function fixture(t, files) {
 
 const suiteEnv = (root) => {
   const env = { ...process.env, RUNNER_TEMP: path.join(root, 'tmp') };
-  for (const name of ['NODE_TEST_CONTEXT', 'GITHUB_STEP_SUMMARY', 'CI_BASE_SHA', 'CLUED_CI_HOST_LACKS']) delete env[name];
+  for (const name of ['NODE_TEST_CONTEXT', 'GITHUB_STEP_SUMMARY', 'CI_BASE_SHA', 'WHIMWREN_CI_HOST_LACKS', 'CLUED_CI_HOST_LACKS']) delete env[name];
   return env;
 };
 
@@ -397,7 +397,7 @@ test('4: every command keeps its command line byte for byte and runs with the li
     limited(calls[i]);
   });
   // A host that lacks a capability and a lane keep their switches, and nothing else is added; under --shard as without.
-  const lane = recorded('selection', { env: { CLUED_CI_HOST_LACKS: 'non-elevated' }, shard: { index: 1, total: 1, lane: true, concurrency: 3 } });
+  const lane = recorded('selection', { env: { WHIMWREN_CI_HOST_LACKS: 'non-elevated' }, shard: { index: 1, total: 1, lane: true, concurrency: 3 } });
   assert.equal(lane.length, 1);
   const original = expanded('selection', SUITE_COMMANDS.selection[0]);
   assert.deepEqual(withoutReporter(lane[0].argv), [...original.slice(0, 2), '--test-skip-pattern=\\[needs:(?:non-elevated)\\]',

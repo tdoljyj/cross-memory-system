@@ -30,12 +30,18 @@
 // variables. A file the tokenizer cannot read is refused at or above the
 // threshold and passes with a warning below it.
 // There is no option to change the threshold. Exit 0 pass, 1 refused, 2 usage.
+// At or above WARNING_BYTES (80%) one ::warning:: line is printed; the exit code is unaffected.
+//
+// judgeRewrites (Task 204962b1) is the static check migration-size-gate.test.mjs runs on new migrations: an UPDATE
+// without WHERE on a permanent table leaves a dead copy of every row, so the same file has to CLUSTER that table
+// afterwards. It reads top-level SQL, DO bodies and literal EXECUTE (also the literal format of EXECUTE format).
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { sqlTokens } from '../../../scripts/ci/sql-tokens.mjs';
 
 const LIMIT_BYTES = 500 * 1024 * 1024;
 export const THRESHOLD_BYTES = Math.floor(LIMIT_BYTES * 0.85);
+export const WARNING_BYTES = Math.floor(LIMIT_BYTES * 0.8);
 
 const SHRINK_LINE = /^\s*--\s*clued-release:\s*shrink\s+(\S.*?)\s*$/;
 // The declaration counts only as a full-line comment before the first
@@ -228,7 +234,101 @@ export function judgeMigration(text) {
   }
 }
 
-const USAGE = 'usage: node scripts/migration-size-gate.mjs --size-bytes <n> --files <a.sql,b.sql>';
+// One part of a name. `%I`, `%s` and `%1$I` of a format literal read as `%`: the name is not in the file.
+function namePart(tokens, at) {
+  const token = tokens[at];
+  if (isCode(token, '%')) return { name: '%', next: at + (isCode(tokens[at + 2], '$') ? 4 : 2) };
+  const word = token?.kind === 'identifier' || (isCode(token) && /^[a-z_]/i.test(token.value));
+  return word ? { name: token.value, next: at + 1 } : null;
+}
+
+// A table name at `index`: [only] [schema.]table. Unquoted words are already lower case.
+function tableAt(tokens, index) {
+  const first = namePart(tokens, isCode(tokens[index], 'only') ? index + 1 : index);
+  if (!first) return null;
+  const second = isCode(tokens[first.next], '.') ? namePart(tokens, first.next + 1) : null;
+  return second
+    ? { table: { schema: first.name, name: second.name }, next: second.next }
+    : { table: { name: first.name }, next: first.next };
+}
+
+// Where a name has no schema on one side, the table names alone are compared.
+const sameTable = (a, b) => a.name === b.name && (!a.schema || !b.schema || a.schema === b.schema);
+
+// `update <table> [*] [[as] alias] set` is an UPDATE statement, wherever it stands (also inside a WITH); `for update`,
+// `before update on`, `grant update` and `on conflict do update set` do not have that form.
+function updateAt(tokens, index) {
+  const target = tableAt(tokens, index + 1);
+  if (!target || target.table.name === 'set') return null;
+  let at = target.next;
+  if (isCode(tokens[at], '*')) at += 1;
+  if (isCode(tokens[at], 'as')) at += 2;
+  else if (!isCode(tokens[at], 'set')) at += 1;
+  return isCode(tokens[at], 'set') ? { table: target.table, set: at } : null;
+}
+
+// A WHERE of this statement itself, not of a subquery: up to its `;` or the parenthesis that closes a WITH query.
+function hasWhere(tokens, from) {
+  let depth = 0;
+  for (let index = from; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (!isCode(token)) continue;
+    if (token.value === '(' || token.value === '[') depth += 1;
+    else if (token.value === ')' || token.value === ']') depth -= 1;
+    if (depth < 0 || (depth === 0 && token.value === ';')) return false;
+    if (depth === 0 && token.value === 'where') return true;
+  }
+  return false;
+}
+
+// In file order: `temps` collects temporary tables, `events` the unfiltered updates and the clusters.
+function walkRewrites(tokens, temps, events) {
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (isLiteral(token) && bodyOfDo(tokens, index)) {
+      walkRewrites(sqlTokens(literalText(token), token.line), temps, events);
+      continue;
+    }
+    if (token.kind !== 'code') continue;
+    if (token.value === 'update') {
+      const update = updateAt(tokens, index);
+      if (update && !hasWhere(tokens, update.set)) {
+        const head = tokens.slice(index, Math.min(statementEnd(tokens, index), index + 10));
+        events.push({ table: update.table, line: token.line, statement: render(head) });
+      }
+    } else if (token.value === 'temp' || token.value === 'temporary') {
+      if (!isCode(tokens[index + 1], 'table')) continue;
+      const created = tableAt(tokens, isCode(tokens[index + 2], 'if') ? index + 5 : index + 2);
+      if (created) temps.add(created.table.name);
+    } else if (token.value === 'cluster' && atStatementStart(tokens, index)) {
+      let at = index + 1;
+      if (isCode(tokens[at], '(')) {
+        while (at < tokens.length && !isCode(tokens[at], ')')) at += 1;
+        at += 1;
+      }
+      if (isCode(tokens[at], 'verbose')) at += 1;
+      const target = tableAt(tokens, at);
+      if (target) events.push({ table: target.table, cluster: true });
+    } else if (token.value === 'execute' && atStatementStart(tokens, index)) {
+      // execute '…' and execute format('…', …): the literal holds the statement.
+      const at = isCode(tokens[index + 1], 'format') && isCode(tokens[index + 2], '(') ? index + 3 : index + 1;
+      if (isLiteral(tokens[at])) walkRewrites(sqlTokens(literalText(tokens[at]), tokens[at].line, true), temps, events);
+    }
+  }
+}
+
+// Every UPDATE without WHERE on a permanent table that no later CLUSTER of the same table follows.
+export function judgeRewrites(text) {
+  const temps = new Set();
+  const events = [];
+  walkRewrites(sqlTokens(String(text)), temps, events);
+  const temporary = ({ schema, name }) => schema === 'pg_temp' || (!schema && temps.has(name));
+  return events.filter((event, index) => !event.cluster && !temporary(event.table)
+    && !events.slice(index + 1).some((later) => later.cluster && sameTable(later.table, event.table)))
+    .map(({ table, line, statement }) => ({ table: table.schema ? `${table.schema}.${table.name}` : table.name, line, statement }));
+}
+
+const USAGE ='usage: node scripts/migration-size-gate.mjs --size-bytes <n> --files <a.sql,b.sql>';
 
 function parseArguments(argv) {
   const values = {};
@@ -263,6 +363,7 @@ export function main(argv, { log = console.log, error = console.error } = {}) {
   }
   const at = size >= THRESHOLD_BYTES;
   const where = `库 ${size} 字节，阈值 ${THRESHOLD_BYTES} 字节（500 MB 的 85%）`;
+  if (size >= WARNING_BYTES) log(`::warning title=容量门::库 ${size} 字节，已到 500 MB 的 80%（${WARNING_BYTES} 字节）`);
   const refused = [];
   for (const { file, shrink, additions, error: unreadable } of judged) {
     if (unreadable) {

@@ -1947,19 +1947,20 @@ test('a suite stops at its first failing command and reports a command that did 
   assert.throws(() => executeSuite('nope', { root: ROOT, spawn, log }), /unknown suite/);
 });
 
-// Clued Task fe8a2cbf (ruling 11-19, layer B): every suite command runs with CLUED_UNDER_TEST=1, Python and PowerShell
-// suites too, so the installed request tools can tell a test from the operator; the caller's env object is not changed.
-test('every suite command runs with the test marker CLUED_UNDER_TEST=1', () => {
+// Clued Task fe8a2cbf (ruling 11-19, layer B): every suite command runs with WHIMWREN_UNDER_TEST=1 (and, while installed
+// tools predate the rename, the old CLUED_UNDER_TEST=1), Python and PowerShell suites too, so the installed request tools can
+// tell a test from the operator; the caller's env object is not changed.
+test('every suite command runs with the test marker WHIMWREN_UNDER_TEST=1 and the old CLUED_UNDER_TEST=1', () => {
   const seen = [];
   const spawn = (command, args, options) => {
-    seen.push(options.env.CLUED_UNDER_TEST);
+    seen.push(`${options.env.WHIMWREN_UNDER_TEST}/${options.env.CLUED_UNDER_TEST}`);
     return { status: 0 };
   };
   const env = { CI_BASE_SHA: 'b', KEEP: 'x' };
   assert.equal(executeSuite('components', { root: ROOT, env, spawn, log }), 0);
-  assert.equal(executeSuite('resident-python', { root: ROOT, env: { CLUED_UNDER_TEST: '' }, spawn, log }), 0);
+  assert.equal(executeSuite('resident-python', { root: ROOT, env: { WHIMWREN_UNDER_TEST: '', CLUED_UNDER_TEST: '' }, spawn, log }), 0);
   assert.ok(seen.length >= 3);
-  assert.deepEqual([...new Set(seen)], ['1']);
+  assert.deepEqual([...new Set(seen)], ['1/1']);
   assert.deepEqual(env, { CI_BASE_SHA: 'b', KEEP: 'x' });
 });
 
@@ -1968,13 +1969,14 @@ test('the marker is set before any child process: the run flags mark the environ
   for (const flag of ['--run', '--run-selected']) {
     const env = {};
     selection.markTestRun(['x', flag, 'suite'], env);
+    assert.equal(env.WHIMWREN_UNDER_TEST, '1', flag);
     assert.equal(env.CLUED_UNDER_TEST, '1', flag);
   }
   const plain = {};
   selection.markTestRun(['--check', 'ci-suites'], plain);
   assert.deepEqual(plain, {}, '--check runs no suite and is left as it is');
   let seen;
-  const files = selection.unitTestFiles(ROOT, (command, args, options) => { seen = options.env?.CLUED_UNDER_TEST; return { status: 0, stdout: 'tests/a.test.mjs\n' }; });
+  const files = selection.unitTestFiles(ROOT, (command, args, options) => { seen = options.env?.WHIMWREN_UNDER_TEST; return { status: 0, stdout: 'tests/a.test.mjs\n' }; });
   assert.deepEqual(files, ['tests/a.test.mjs']);
   assert.equal(seen, '1');
 });
@@ -2159,14 +2161,15 @@ test('a run whose identity directory cannot be made does not start', (t) => {
 });
 
 // Codex review 4: the required checks start the TRUSTED BASE's selector, which may predate the marker: every workflow step that
-// runs suites through it sets CLUED_UNDER_TEST itself.
-test('every workflow step that runs suites through the selector sets CLUED_UNDER_TEST', () => {
+// runs suites through it sets the marker itself: WHIMWREN_UNDER_TEST, and the old CLUED_UNDER_TEST for a base that predates it.
+test('every workflow step that runs suites through the selector sets WHIMWREN_UNDER_TEST and CLUED_UNDER_TEST', () => {
   let steps = 0;
   for (const name of readdirSync(inRoot('.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f))) {
     const text = readFileSync(inRoot('.github', 'workflows', name), 'utf8');
     for (const step of text.split(/\n(?=\s*- (?:name|uses|id):)/)) {
       if (!/ci-required-selection\.mjs --run|"\$SELECTOR" --run/.test(step)) continue;
       steps += 1;
+      assert.match(step, /\n\s+WHIMWREN_UNDER_TEST: "1"\n/, `${name}: ${step.trim().split('\n')[0]}`);
       assert.match(step, /\n\s+CLUED_UNDER_TEST: "1"\n/, `${name}: ${step.trim().split('\n')[0]}`);
     }
   }
@@ -3049,7 +3052,7 @@ SUITE_COMMANDS['retrigger-counter'] = [{ cwd: '.', argv: ['node', '-e', "require
   const run = (args, base) => {
     const env = { ...process.env, GITHUB_ACTIONS: 'true' };
     for (const name of ['NODE_TEST_CONTEXT', 'CI_BASE_SHA', 'GITHUB_EVENT_NAME', 'GITHUB_EVENT_PATH', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY',
-      'CLUED_CI_HOST_LACKS']) delete env[name];
+      'WHIMWREN_CI_HOST_LACKS', 'CLUED_CI_HOST_LACKS']) delete env[name];
     if (base !== undefined) env.CI_BASE_SHA = base;
     return spawnSync(process.execPath, [selector, ...args, '--root', root], { env, encoding: 'utf8' });
   };
@@ -3239,10 +3242,10 @@ function testsThatRan(t, switches) {
   return readFileSync(ranFile, 'utf8').split('\n').filter(Boolean).sort();
 }
 
-test('CLUED_CI_HOST_LACKS=non-elevated: the [needs:non-elevated] tests and their subtests do not run; the others do', (t) => {
+test('WHIMWREN_CI_HOST_LACKS=non-elevated: the [needs:non-elevated] tests and their subtests do not run; the others do', (t) => {
   const plain = hostLacksArgv({});
   assert.equal(plain.status, 0);
-  const lacking = hostLacksArgv({ CLUED_CI_HOST_LACKS: 'non-elevated' });
+  const lacking = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: 'non-elevated' });
   assert.equal(lacking.status, 0, lacking.lines.join('\n'));
   assert.equal(lacking.calls.length, plain.calls.length);
   const [argv] = lacking.calls;
@@ -3260,34 +3263,42 @@ test('CLUED_CI_HOST_LACKS=non-elevated: the [needs:non-elevated] tests and their
   assert.deepEqual(testsThatRan(t, []), ['child of the marked parent', 'marked child', 'marked parent', 'unmarked child', 'unmarked parent', 'words only']);
 });
 
-test('CLUED_CI_HOST_LACKS reaches every node --test command of a suite, the resident one included; unset or empty changes none', () => {
+test('WHIMWREN_CI_HOST_LACKS reaches every node --test command of a suite, the resident one included; unset or empty changes none', () => {
   const plain = hostLacksArgv({}, 'resident-node');
-  const empty = hostLacksArgv({ CLUED_CI_HOST_LACKS: '' }, 'resident-node');
+  const empty = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: '' }, 'resident-node');
   assert.deepEqual(empty.calls, plain.calls, 'an empty value is no capability missing');
   assert.ok(plain.calls.length > 0 && plain.calls.every((argv) => !argv.some((arg) => arg.startsWith('--test-skip-pattern'))));
-  const lacking = hostLacksArgv({ CLUED_CI_HOST_LACKS: 'non-elevated' }, 'resident-node');
+  const lacking = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: 'non-elevated' }, 'resident-node');
   assert.equal(lacking.calls.length, plain.calls.length);
   for (const argv of lacking.calls) assert.equal(argv.filter((arg) => arg.startsWith('--test-skip-pattern')).length, 1, argv.slice(0, 4).join(' '));
+  // Whimwren 改名 B4：旧名 CLUED_CI_HOST_LACKS 兜底，新名为空时也用旧名。
+  for (const env of [{ CLUED_CI_HOST_LACKS: 'non-elevated' }, { WHIMWREN_CI_HOST_LACKS: '', CLUED_CI_HOST_LACKS: 'non-elevated' }]) {
+    assert.deepEqual(hostLacksArgv(env, 'resident-node').calls, lacking.calls, JSON.stringify(env));
+  }
 });
 
-test('a CLUED_CI_HOST_LACKS value the entry does not know runs nothing (exit 2) and names the known ones', async () => {
+test('a WHIMWREN_CI_HOST_LACKS value the entry does not know runs nothing (exit 2) and names the known ones', async () => {
   for (const value of ['tpm', 'non-elevated,tpm', 'Non-Elevated']) {
-    const { status, calls, lines } = hostLacksArgv({ CLUED_CI_HOST_LACKS: value });
+    const { status, calls, lines } = hostLacksArgv({ WHIMWREN_CI_HOST_LACKS: value });
     assert.equal(status, 2, `${value}: ${lines.join('\n')}`);
     assert.deepEqual(calls, [], `${value}: no command starts`);
-    assert.ok(lines.some((line) => line.includes('CLUED_CI_HOST_LACKS') && line.includes('non-elevated')), lines.join('\n'));
+    assert.ok(lines.some((line) => line.includes('WHIMWREN_CI_HOST_LACKS') && line.includes('non-elevated')), lines.join('\n'));
   }
+  // The refusal names the variable it read: an old-name value is named by its old name.
+  const legacy = hostLacksArgv({ CLUED_CI_HOST_LACKS: 'tpm' });
+  assert.equal(legacy.status, 2);
+  assert.ok(legacy.lines.some((line) => line.includes('CLUED_CI_HOST_LACKS=tpm')), legacy.lines.join('\n'));
   // The job step (--run-selected) refuses before any suite, and says so in the step summary.
   const ran = [];
   const summary = [];
-  const status = await runSelected(['retrigger-counter'], { root: ROOT, env: { CLUED_CI_HOST_LACKS: 'tpm' }, log,
+  const status = await runSelected(['retrigger-counter'], { root: ROOT, env: { WHIMWREN_CI_HOST_LACKS: 'tpm' }, log,
     run: async (id) => { ran.push(id); return 0; }, summary: (text) => summary.push(text) });
   assert.equal(status, 2);
   assert.deepEqual(ran, []);
-  assert.match(summary.join(''), /CLUED_CI_HOST_LACKS/);
+  assert.match(summary.join(''), /WHIMWREN_CI_HOST_LACKS/);
   // A known value: the summary says what does not run on this host, and the suites run.
   const okSummary = [];
-  assert.equal(await runSelected(['retrigger-counter'], { root: ROOT, env: { CLUED_CI_HOST_LACKS: 'non-elevated' }, log,
+  assert.equal(await runSelected(['retrigger-counter'], { root: ROOT, env: { WHIMWREN_CI_HOST_LACKS: 'non-elevated' }, log,
     run: async () => 0, summary: (text) => okSummary.push(text) }), 0);
   assert.match(okSummary.join(''), /\[needs:non-elevated\]/);
 });
@@ -3304,8 +3315,18 @@ const UNDET_MISSING = UNDET_FILES[2];
 
 const UNDET_SHA = 'c'.repeat(40);
 
+// Whimwren 改名 B4: a job variable is read under its new name when that is non-empty, else under the old one.
+test('renamedSetting reads WHIMWREN_<name> when it is non-empty, otherwise the old CLUED_<name>', () => {
+  for (const [env, value, name] of [[{ WHIMWREN_TRAIN_TERMINAL_EXIT: '1', CLUED_TRAIN_TERMINAL_EXIT: '0' }, '1', 'WHIMWREN_TRAIN_TERMINAL_EXIT'],
+    [{ WHIMWREN_TRAIN_TERMINAL_EXIT: '', CLUED_TRAIN_TERMINAL_EXIT: '1' }, '1', 'CLUED_TRAIN_TERMINAL_EXIT'],
+    [{ CLUED_TRAIN_TERMINAL_EXIT: '1' }, '1', 'CLUED_TRAIN_TERMINAL_EXIT'], [{}, undefined, 'CLUED_TRAIN_TERMINAL_EXIT']]) {
+    assert.equal(selection.renamedSetting(env, 'TRAIN_TERMINAL_EXIT'), value, JSON.stringify(env));
+    assert.equal(selection.settingName(env, 'TRAIN_TERMINAL_EXIT'), name, JSON.stringify(env));
+  }
+});
+
 const UNDET_STAGING = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_SHA: UNDET_SHA,
-  CLUED_TRAIN_TERMINAL_EXIT: '1' };
+  WHIMWREN_TRAIN_TERMINAL_EXIT: '1' };
 
 function undetFixture(t, { trusted = [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], candidate, present }) {
   const { root, change } = candidateSelector(t);
@@ -3764,6 +3785,7 @@ test('runPrepush: 0 when all pass; 1 naming the failed tests of a red command; 3
 test('--run-prepush marks its environment as a test run, and needs --root', () => {
   const env = {};
   selection.markTestRun(['--run-prepush', '--root', '.'], env);
+  assert.equal(env.WHIMWREN_UNDER_TEST, '1');
   assert.equal(env.CLUED_UNDER_TEST, '1');
   const missing = spawnSync(process.execPath, [inRoot('scripts/ci/ci-required-selection.mjs'), '--run-prepush'], { encoding: 'utf8' });
   assert.equal(missing.status, 2, `${missing.stdout}${missing.stderr}`);
