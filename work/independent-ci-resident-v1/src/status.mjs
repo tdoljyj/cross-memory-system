@@ -438,10 +438,6 @@ export function parseVersions(v) {
     upgrade: u ? { opId: u.opId, state: u.state, phase: typeof u.phase === 'string' && PHASE.test(u.phase) ? u.phase : null, since: isoMs(u.since),
       code: codeOrNull(u.code), confirmUrl: typeof u.confirmUrl === 'string' && CONFIRM_URL.test(u.confirmUrl) ? u.confirmUrl : null } : null,
   };
-  // Older in-process notification consumers read generation. The JSON projection
-  // exposes the renamed field only.
-  Object.defineProperty(view, 'generation', { value: view.localInstallGeneration });
-  if (view.linux) Object.defineProperty(view.linux, 'generation', { value: view.linux.localInstallGeneration });
   return view;
 }
 
