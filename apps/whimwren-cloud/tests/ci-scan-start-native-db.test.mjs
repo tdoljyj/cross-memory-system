@@ -127,7 +127,7 @@ test('physical scan-start Native K: real transactions, exact existing authority 
       const names=async role=>(await admin.query(`select p.oid::regprocedure::text s from pg_proc p where p.pronamespace='public'::regnamespace
         and ($2 or p.proname not like 'clued\\_%') and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role,await legacy()])).rows.map(r=>r.s.replace(/^public\./,''));
       // 后续迁移各自显式登记新增的网关签名。
-      assert.deepEqual(await names('clued_worker_gateway'),[...WORKER_SIGNATURES.filter(s=>!RETIRED_WORKER_SIGNATURES.map(r=>'whimwren_'+r.slice(6)).includes(s)),...newGateway,...CI_NODE_GATEWAY_SIGNATURES,
+      assert.deepEqual(await names('whimwren_worker_gateway'),[...WORKER_SIGNATURES.filter(s=>!RETIRED_WORKER_SIGNATURES.map(r=>'whimwren_'+r.slice(6)).includes(s)),...newGateway,...CI_NODE_GATEWAY_SIGNATURES,
         WORKER_DUE_SIGNATURE,PR_MERGED_EVENT_SIGNATURE,HOSTED_RPC_SIGNATURE,...RENEW_SIGNATURES,...OWNER_NOTIFY_GATEWAY_SIGNATURES,...SCRIPT_IDENTITY_SIGNATURES,...PROJECT_BOARD_SIGNATURES,RULES_BRIEF_SIGNATURE,RESPONSE_REMINDERS_SIGNATURE,BOARD_READ_SIGNATURE,WORK_NEXT_SIGNATURE].sort());
       const anon=(await admin.query(`select p.oid::regprocedure::text s from pg_proc p where p.pronamespace='public'::regnamespace and p.prosecdef
         and ($1 or p.proname not like 'clued\\_%') and has_function_privilege('anon',p.oid,'EXECUTE') order by 1`,[await legacy()])).rows.map(r=>r.s.replace(/^public\./,''));
@@ -148,7 +148,7 @@ test('physical scan-start Native K: real transactions, exact existing authority 
         assert.equal((await admin.query('select has_function_privilege($1,$2,\'EXECUTE\') b',[role,'public.'+name])).rows[0].b,false);
       for(const table of ['ci_scan_start_keys_v1','ci_scan_start_policies_v1']){
         const row=(await admin.query('select relrowsecurity from pg_class where oid=$1::regclass',['whimwren_private.'+table])).rows[0];assert.equal(row.relrowsecurity,true);
-        assert.equal((await admin.query('select has_table_privilege(\'clued_worker_gateway\',$1,\'SELECT\') b',['whimwren_private.'+table])).rows[0].b,false);
+        assert.equal((await admin.query('select has_table_privilege(\'whimwren_worker_gateway\',$1,\'SELECT\') b',['whimwren_private.'+table])).rows[0].b,false);
       }
     });
     await t.test('server-owned frozen closure is closed, bounded, unique, safe and tied to workflow pins',async()=>{
@@ -285,7 +285,7 @@ test('physical scan-start Native K: real transactions, exact existing authority 
       assert.equal(key,'PRIMARY KEY (repository_id, head_sha, test_sha, attempt, role)');
       await assert.rejects(()=>admin.query("update whimwren_private.ci_scan_start_keys_v1 set state='start_requested'"),/CI_SCAN_START_IMMUTABLE/);
       await assert.rejects(()=>admin.query('delete from whimwren_private.ci_scan_start_keys_v1'),/CI_SCAN_START_IMMUTABLE/);
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway']){
         assert.equal((await admin.query("select has_function_privilege($1,'whimwren_private.ci_scan_start_local_v1(text,jsonb)','EXECUTE') b",[role])).rows[0].b,false);
       }
       assert.equal((await local({...first,execution_id:uuid()})).launch_allowed,false);assert.equal(await count(),1);

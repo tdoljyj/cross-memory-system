@@ -198,7 +198,8 @@ async function fixture({admin,connect,json,proofs}){
     changed_paths:['fixture/file'],source_manifest_sha256:source,registry_sha256:registry,workflow_path:roles.gitleaks.workflow_path,workflow_blob:workflowBlob,
     workflow_sha256:workflowSha,run_id:'1234567',run_attempt:2,token_sha256:digest('ephemeral-jwt'),claims_sha256:digest('verified-claims'),
     verified_at:new Date().toISOString(),expires_at:new Date(Date.now()+120000).toISOString(),...data});
-  const hosted=data=>json(gateway,'select public.whimwren_ci_scan_start_hosted_v1($1::jsonb) v',[data]);
+  // The role is taken on every call: later migrations replace the gateway role.
+  const hosted=async data=>{await setWorkerGatewayCaller(gateway);return json(gateway,'select public.whimwren_ci_scan_start_hosted_v1($1::jsonb) v',[data]);};
   // The controller side as installed: the actual port, Native over the command door, the adapter's Native-mode check.
   const native={command:input=>verify(input),
     async current(identity,m){const b=await verify({scope:m.scope,claim_id:identity.claim.claim_id,head_sha:identity.job.headSha,base_sha:identity.job.baseSha,changed_paths:m.paths});

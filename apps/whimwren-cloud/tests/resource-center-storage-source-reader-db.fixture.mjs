@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-const ROLE = "clued_storage_source_reader_v2";
+const ROLE = "whimwren_storage_source_reader_v2";
 const API = "whimwren_storage_source.authorization_request_snapshot_v2(uuid)";
 
 // Run only in resource-center-authority-db.test.mjs's disposable PostgreSQL.

@@ -211,7 +211,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const grants = await entryGrants(sig);
       assert.deepEqual([grants.anon, grants.authenticated, grants.service_role, grants.definer], [...expected, true], sig);
       assert.deepEqual(grants.config, ['search_path=""'], sig);
-      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway',$1::regprocedure,'execute') gateway",[sig])).rows[0].gateway, sig === 'public.whimwren_context_pack(text,jsonb)');
+      assert.equal((await admin.query("select has_function_privilege('whimwren_worker_gateway',$1::regprocedure,'execute') gateway",[sig])).rows[0].gateway, sig === 'public.whimwren_context_pack(text,jsonb)');
     }
     assert.deepEqual((await admin.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
       where n.nspname='public' and p.proname like 'whimwren\\_context\\_polic%' order by 1`)).rows.map((row) => row.proname),
@@ -226,8 +226,8 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     const gateway = server.getPgClient();
     clients.push(gateway);
     await gateway.connect();
-    await gateway.query('set session authorization authenticator; set role clued_worker_gateway');
-    await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
+    await gateway.query('set session authorization authenticator; set role whimwren_worker_gateway');
+    await gateway.query(`select set_config('request.jwt.claims','{"role":"whimwren_worker_gateway"}',false)`);
     const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.whimwren.test',
       WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };

@@ -64,7 +64,7 @@ test('formal target clock: current full chain, complete atomic publisher install
       assert.deepEqual((await db.query("select oid::regprocedure::text signature,proacl::text acl from pg_proc where pronamespace='public'::regnamespace order by 1")).rows,publicBefore);
       const registration=(await db.query('select * from whimwren_private.merge_measurement_clock_registration_v1')).rows[0];
       assert.equal(registration.source_version,'20261011113259');assert.equal(registration.trusted_registry_accepted,false);assert.equal(registration.transport_connected,false);
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])assert.equal((await db.query("select has_function_privilege($1,'whimwren_private.clock_source_page_candidate_v1(text,jsonb)','EXECUTE') v",[role])).rows[0].v,false);
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])assert.equal((await db.query("select has_function_privilege($1,'whimwren_private.clock_source_page_candidate_v1(text,jsonb)','EXECUTE') v",[role])).rows[0].v,false);
     });
     // Replay any later current migration after the clock source, preserving
     // full-chain order rather than making this test a permanently frozen base.
@@ -78,7 +78,7 @@ test('formal target clock: current full chain, complete atomic publisher install
     const append=async(r,key,client=db,context='global')=>client.query("select whimwren_private.merge_measurement_append_v1($1,$2,'admission_receipt',$3,'{}')",[r.user,context,key]);
     const epoch=async(r,client=db)=>(await client.query("select whimwren_private.clock_source_epoch_candidate_v1($1,'merge:owner/repo:main') v",[r.user])).rows[0].v;
     const seal=async(r,e,client=db)=>(await client.query('select whimwren_private.clock_source_seal_candidate_v1($1,$2) v',[r.user,e.epoch_id])).rows[0].v;
-    const page=async(r,z,input={})=>{await db.query("select set_config('request.jwt.claims','{\"role\":\"clued_worker_gateway\"}',false)");
+    const page=async(r,z,input={})=>{await db.query("select set_config('request.jwt.claims','{\"role\":\"whimwren_worker_gateway\"}',false)");
       try{return (await db.query('select whimwren_private.clock_source_page_candidate_v1($1,$2) v',[r.token,{seal_id:z.seal_id,...input}])).rows[0].v;}
       finally{await db.query("select set_config('request.jwt.claims','{}',false)");}};
     const all=async(r,z)=>{const out=[];let after=0;for(let n=0;n<1000;n++){const p=await page(r,z,{limit:1,after_sequence:after});out.push(p);if(p.status!=='ok'||!p.has_more)return out;after=p.next_sequence;}throw Error('page cap');};
@@ -105,7 +105,7 @@ test('formal target clock: current full chain, complete atomic publisher install
     await t.test('current C1 audit signature remains compatible and cannot publicly execute UUID clock cores',async()=>{
       const r=await make();await db.query('begin');
       try{const result=await agent(r,'whimwren_mcp_audit_receipts',{context_key:'global',measurement:{limit:1}});assert.equal(result.status,'ok');
-        await db.query('set role clued_worker_gateway');await assert.rejects(db.query("select whimwren_private.clock_source_epoch_candidate_v1($1,'merge:owner/repo:main')",[r.user]),/permission denied/);
+        await db.query('set role whimwren_worker_gateway');await assert.rejects(db.query("select whimwren_private.clock_source_epoch_candidate_v1($1,'merge:owner/repo:main')",[r.user]),/permission denied/);
       }finally{await db.query('rollback');await db.query('reset role');}
     });
     await t.test('unrelated hidden context needs no broad scope; a hidden same-queue member remains unknown',async()=>{

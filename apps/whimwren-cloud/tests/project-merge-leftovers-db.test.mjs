@@ -114,6 +114,8 @@ before(async () => {
     if (name === CV1_STOP) await testCredentialsToCv2(admin, [allToken]);
     await apply(name);
   }
+  // The later migrations replace the gateway role, so the caller takes it again.
+  await setWorkerGatewayCaller(gateway);
   await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'other@example.invalid',now())`, [stranger]);
   await binding(['*'], { user: stranger, token: strangerToken });
 });

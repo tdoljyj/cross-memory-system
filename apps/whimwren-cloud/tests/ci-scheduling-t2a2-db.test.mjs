@@ -61,10 +61,10 @@ test('unified scheduling 2A (T2A-2): lease-next, sweep, phase moves, liveness, p
         'ci_job_lease_sweep_account_v1(uuid)', 'ci_job_fit_v1(whimwren_private.ci_jobs_v1,whimwren_private.ci_nodes_v1,timestamp with time zone,text)',
         'ci_phase_move_unmet_v1(uuid,uuid,integer,integer)', 'ci_phase_moves_view_v1(uuid,uuid)', 'ci_node_live_v1(uuid)',
         'ci_admission_issue_valid_v1(uuid,whimwren_private.work_claim_execution_admissions_v1,uuid)', 'ci_node_available_v1(jsonb,timestamp with time zone)'])
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'])
           assert.equal((await one(`select has_function_privilege($1,'whimwren_private.${fn}','execute') x`, [role])).x, false, fn + ' ' + role);
       for (const fn of ['whimwren_ci_phase_confirmation_issue_v1(jsonb)', 'whimwren_ci_phase_apply_v1(jsonb)'])
-        for (const [role, allowed] of [['anon', false], ['authenticated', true], ['service_role', false], ['clued_worker_gateway', false]])
+        for (const [role, allowed] of [['anon', false], ['authenticated', true], ['service_role', false], ['whimwren_worker_gateway', false]])
           assert.equal((await one(`select has_function_privilege($1,'public.${fn}','execute') x`, [role])).x, allowed, fn + ' ' + role);
       assert.equal((await one("select to_regprocedure('whimwren_private.ci_t2a2_patch_v1(text,text,text)') p")).p, null);
       assert.match((await one("select pg_get_constraintdef(oid) d from pg_constraint where conname='ci_publish_keys_v1_check_name_check'")).d, /kooyumi-work-admission/);

@@ -71,7 +71,7 @@ test('cv1 stop: only cv2 credentials are accepted afterwards, no row changes, an
     const resolve = (proof) => admin.query(`select (whimwren_private.resolve_binding($1,'context:read','global')).id`, [proof]);
     const present = (proof) => admin.query(`select whimwren_private.issuer_resolve_identity_v1($1,'authorization') r`, [proof]);
     const functions = async () => Object.fromEntries((await admin.query(`select p.oid::regprocedure::text sig, pg_get_functiondef(p.oid) def,
-        array(select r.rolname from pg_roles r where r.rolname in ('anon','authenticated','service_role','clued_worker_gateway','whimwren_worker_gateway')
+        array(select r.rolname from pg_roles r where r.rolname in ('anon','authenticated','service_role','whimwren_worker_gateway')
           and has_function_privilege(r.oid,p.oid,'EXECUTE') order by 1) callers
       from pg_proc p where p.pronamespace in ('public'::regnamespace,'whimwren_private'::regnamespace) and p.prokind='f'`))
       .rows.map((r) => [r.sig, { def: r.def, callers: r.callers }]));

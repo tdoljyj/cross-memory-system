@@ -234,7 +234,7 @@ test('legacy directory: real P5 attempts and independent before recovery',{timeo
     assert.equal((await f.recover()).status,'resolved');
    });
   }});
-  for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])for(const helper of [
+  for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])for(const helper of [
    'whimwren_private.storage_legacy_directory_candidate_v1(whimwren_private.storage_jobs_v1)',
    'whimwren_private.storage_legacy_directory_reconcile_v1(text,jsonb)',
    'whimwren_private.storage_legacy_create_absent_candidate_v1(whimwren_private.storage_jobs_v1)',

@@ -303,7 +303,7 @@ test('定向测试准入按节点登记签发：完整迁移链和匿名 RPC', a
   });
 
   await t.test('10 只有匿名入口可调；签发函数和准入表不对任何角色开放', async () => {
-    const roles = ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'];
+    const roles = ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'];
     for (const role of roles) {
       const acl = (await f.admin.query(`select
         has_function_privilege($1,'public.whimwren_ci_targeted_admission_v1(text,jsonb)','EXECUTE') entry,

@@ -163,7 +163,7 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
   });
   await t.test("retired jobs_v2 and project aliases stay inaccessible to every API role after closeout", async () => {
     for (const signature of ["public.whimwren_storage_jobs_v2(text,jsonb)", "public.whimwren_project_mutate(text,jsonb)"]) {
-      for (const role of ["anon", "authenticated", "service_role", "clued_worker_gateway"])
+      for (const role of ["anon", "authenticated", "service_role", "whimwren_worker_gateway"])
         assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') yes", [role, signature])).rows[0].yes, false);
     }
     await assert.rejects(gateway.query("select public.whimwren_storage_jobs_v2($1,'{}'::jsonb)", [proof]), /permission denied/);
@@ -1009,8 +1009,8 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       const gatewayToken = "synthetic-resource-center-authority-worker-gateway";
       const gateway = server.getPgClient();
       await gateway.connect();
-      await gateway.query("set session authorization authenticator; set role clued_worker_gateway");
-      await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
+      await gateway.query("set session authorization authenticator; set role whimwren_worker_gateway");
+      await gateway.query(`select set_config('request.jwt.claims','{"role":"whimwren_worker_gateway"}',false)`);
       const workerEnv = { SUPABASE_URL: "https://storage.whimwren.test",
         WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
         ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } };

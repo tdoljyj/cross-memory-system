@@ -177,7 +177,7 @@ test('权限：函数和表只给该给的角色，旧名已删', async () => {
     const acl = (await admin.query(`select has_function_privilege('anon',$1,'EXECUTE') anon,
       has_function_privilege('authenticated',$1,'EXECUTE') authenticated,
       has_function_privilege('service_role',$1,'EXECUTE') service,
-      has_function_privilege('clued_worker_gateway',$1,'EXECUTE') gateway`, [`public.whimwren_${name}(jsonb)`])).rows[0];
+      has_function_privilege('whimwren_worker_gateway',$1,'EXECUTE') gateway`, [`public.whimwren_${name}(jsonb)`])).rows[0];
     const web = WEB.includes(name);
     assert.deepEqual(acl, { anon: false, authenticated: web, service: false, gateway: !web }, name);
     const old = `public.${`whimwren_${name}`.replace('whimwren_', 'clued_')}(jsonb)`;

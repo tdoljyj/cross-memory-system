@@ -50,6 +50,32 @@ const noteNewValues = v => { if (typeof v === 'string') { for (const value of LE
   else if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) Object.values(v).forEach(noteNewValues); };
 const legacyValues = v => typeof v === 'string' ? (sentNewValues.has(LEGACY_VALUES.get(v)) ? LEGACY_VALUES.get(v) : v) : Array.isArray(v) ? v.map(legacyValues)
   : v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, legacyValues(x)])) : v;
+// The four database roles are renamed apart from the schema: the whimwren_ ones arrive with the role successor
+// migrations, after the expand; a later migration drops the clued_ ones. A database stopped between the
+// two only has clued_ roles, and a suite that replays an old migration on the full chain only has whimwren_ ones.
+// So a statement that fails only because one spelling does not exist is run again with the other.
+const ROLE_NAMES = 'worker_gateway|release_turing|storage_source_reader_v2|storage_source_runtime_v2';
+const missingRole = new RegExp(`^role "(clued|whimwren)_(?:${ROLE_NAMES})" does not exist$`);
+const mentionsRole = new RegExp(`\\b(?:clued|whimwren)_(?:${ROLE_NAMES})\\b`);
+async function otherRoleSpelling(run, q, args) {
+  const sql = typeof q === 'string' ? q : q.text;
+  if (!mentionsRole.test(sql) && !mentionsRole.test(JSON.stringify(args ?? null))) return run(q, args);
+  // Inside a transaction the failed statement must be undone before the retry; outside one the savepoint is refused and nothing needs it.
+  const saved = await run('savepoint role_spelling').then(() => true, () => false);
+  const done = () => saved ? run('release savepoint role_spelling').catch(() => {}) : undefined;
+  try { const r = await run(q, args); await done(); return r; }
+  catch (error) {
+    // 22023 is what SET ROLE raises for a missing role, 42704 everything else.
+    const from = (error?.code === '42704' || error?.code === '22023') && missingRole.exec(error.message)?.[1];
+    if (!from) throw error;
+    if (saved) await run('rollback to savepoint role_spelling');
+    const to = from === 'clued' ? 'whimwren' : 'clued';
+    const swap = v => v.replace(new RegExp(`\\b${from}_(${ROLE_NAMES})\\b`, 'g'), `${to}_$1`);
+    const r = await run(typeof q === 'string' ? swap(q) : { ...q, text: swap(q.text) }, args && mapDeep(args, swap));
+    await done();
+    return r;
+  }
+}
 export function legacyNameClient(client) {
   const query = client.query.bind(client);
   let expanded = false;
@@ -63,7 +89,8 @@ export function legacyNameClient(client) {
     if (!expanded) {
       try { expanded = (await query('select to_regnamespace($1) is not null e', ['whimwren_private'])).rows[0].e; } catch { /* aborted transaction: keep the last answer */ }
     }
-    if (expanded || sql.includes('$expand$')) return query(q, args);
+    if (sql.includes('$expand$')) return query(q, args);
+    if (expanded) return otherRoleSpelling(query, q, args);
     noteNewValues(args);
     const text = toLegacy(sql);
     let r;

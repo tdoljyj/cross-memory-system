@@ -162,7 +162,7 @@ test('same-node rebind authorization, CAS, replay, duty, links and expiry remind
   try {
     await t.test('only authenticated Native fresh account sessions; private surfaces and ledgers are closed', async () => {
       const x = await setup();
-      for (const role of ['anon', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'service_role', 'whimwren_worker_gateway']) {
         const c = await f.connect(role);
         await assert.rejects(() => c.query('select public.whimwren_ci_node_binding_rebind_confirmation_issue_v1($1)', [x.choices]), /permission denied/);
         await assert.rejects(() => c.query('select public.whimwren_ci_node_binding_rebind_apply_v1($1)', [{}]), /permission denied/);
@@ -170,7 +170,7 @@ test('same-node rebind authorization, CAS, replay, duty, links and expiry remind
       for (const extra of [{ client_id: 'oauth-client' }, { session_id: uuid() }, { amr: [{ method: 'password', timestamp: 1 }] }])
         await assert.rejects(() => issue(x, {}, f.claims(f.user, f.session, extra)), /direct_human_session_required|storage_native_session_required|CI_NATIVE_SESSION_REQUIRED|reauthentication_required/);
       await assert.rejects(() => issue(x, {}, f.claims(f.other, f.session)), /owned_binding_required|storage_native_session_required|CI_NODE_NOT_FOUND|CI_NATIVE_SESSION_REQUIRED|CI_PROJECT_UNAVAILABLE/);
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         for (const fn of ['ci_node_rebind_view_v1(uuid,uuid,jsonb)', 'ci_node_rebind_lock_v1(uuid,uuid,jsonb)', 'ci_connection_expiry_remind_v1()'])
           assert.equal((await sql('select has_function_privilege($1,$2,\'execute\') x', [role, 'whimwren_private.' + fn])).x, false);
         for (const table of ['ci_node_binding_rebinds_v1', 'ci_connection_expiry_reminders_v1'])

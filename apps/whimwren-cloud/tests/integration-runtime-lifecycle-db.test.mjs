@@ -142,7 +142,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const { rows } = await admin.query(`select p.oid::regprocedure::text f,
           bool_or(has_function_privilege(r.rolname, p.oid, 'execute')) any_execute
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','whimwren_worker_gateway','clued_p5_gateway')) r
         where (n.nspname = 'whimwren_private' and p.proname like 'integration\\_%')
            or (n.nspname = 'public' and (p.proname like 'clued\\_integration\\_%'
                or p.proname in ('whimwren_user_integration_v1', 'whimwren_admin_integration_v1')))
@@ -187,7 +187,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     const executors = async () => (await admin.query(`select p.proname, array_agg(r.rolname order by r.rolname) filter (where
         has_function_privilege(r.rolname, p.oid, 'execute')) roles
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
+      cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','whimwren_worker_gateway','clued_p5_gateway')) r
       where n.nspname = 'public' and p.proname = any($1)
       group by p.proname order by p.proname`, [[...BINDING_RPCS, 'whimwren_user_integration_v1', 'whimwren_admin_integration_v1']])).rows;
 
@@ -233,7 +233,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         const gwCall = async (db, name, binding, input) => {
           if (db === admin) return workerGatewayRpc(gw, name, binding.hash, input);
           const prior = (await db.query("select current_setting('role') role,current_setting('request.jwt.claims',true) claims")).rows[0];
-          await db.query("select set_config('role','clued_worker_gateway',false),set_config('request.jwt.claims','{\"role\":\"clued_worker_gateway\"}',false)");
+          await db.query("select set_config('role','whimwren_worker_gateway',false),set_config('request.jwt.claims','{\"role\":\"whimwren_worker_gateway\"}',false)");
           try { return (await db.query(`select public.${name}($1,$2::jsonb) r`, [binding.hash, JSON.stringify(input)])).rows[0].r; }
           finally { await db.query("select set_config('role',$1,false),set_config('request.jwt.claims',$2,false)", [prior.role, prior.claims ?? '']); }
         };
@@ -397,7 +397,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const rows = await executors();
       assert.equal(rows.length, BINDING_RPCS.length + 2);
       for (const row of rows) {
-        assert.deepEqual(row.roles, row.proname.startsWith('whimwren_integration_') ? ['clued_worker_gateway'] : ['authenticated'], row.proname);
+        assert.deepEqual(row.roles, row.proname.startsWith('whimwren_integration_') ? ['whimwren_worker_gateway'] : ['authenticated'], row.proname);
       }
     });
 
@@ -479,7 +479,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     };
     const rpc = async (client, name, binding, input) => client===admin
       ? workerGatewayRpc(gateway,name,binding.hash ?? binding,input)
-      : requestRole(client,'clued_worker_gateway',async() => (await client.query(`select public.${name}($1, $2::jsonb) r`,[binding.hash ?? binding,JSON.stringify(input)])).rows[0].r);
+      : requestRole(client,'whimwren_worker_gateway',async() => (await client.query(`select public.${name}($1, $2::jsonb) r`,[binding.hash ?? binding,JSON.stringify(input)])).rows[0].r);
     const asUser = async (fn, user, input, claims = {}) => {
       await admin.query('begin');
       await admin.query('set local role authenticated');

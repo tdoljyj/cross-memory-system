@@ -363,7 +363,7 @@ test('a PR end releases its claim; terminal admission is gone', { timeout: 30000
         const attr=(await admin.query(`select prosecdef,provolatile,proconfig,proacl::text acl from pg_proc
           where oid='whimwren_private.work_claim_verify_before_main_merge_v1(text,jsonb)'::regprocedure`)).rows[0];
         assert.deepEqual(attr,{prosecdef:true,provolatile:'v',proconfig:['search_path=""'],acl:'{postgres=X/postgres}'});
-        for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+        for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])
           assert.equal((await admin.query('select has_function_privilege($1,$2,\'execute\') allowed',
             [role,'whimwren_private.work_claim_verify_before_main_merge_v1(text,jsonb)'])).rows[0].allowed,false);
       });

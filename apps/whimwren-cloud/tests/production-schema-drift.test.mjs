@@ -598,11 +598,11 @@ test('a pending migration that refuses any privilege on any sequence fails on th
     return runCheck({ repository: repo, snapshot: snapshotFor(repo), catalogSql });
   };
   // The predicate is the one in 20261009070002_worker_gateway_transition_v1.sql and 20261010161848_worker_gateway_closeout_v1.sql.
-  const refuse = (from) => `create role clued_worker_gateway nologin;
+  const refuse = (from) => `create role whimwren_worker_gateway nologin;
 do $check$ declare found text; begin
   select string_agg(c.oid::regclass::text, ',') into found from ${from}
     where case when c.relkind='S' then
-      pg_catalog.has_sequence_privilege('clued_worker_gateway',c.oid,'USAGE,SELECT,UPDATE') else false end;
+      pg_catalog.has_sequence_privilege('whimwren_worker_gateway',c.oid,'USAGE,SELECT,UPDATE') else false end;
   if found is not null then raise exception 'worker_gateway_role_unexpected_privileges' using errcode='42501', detail=found; end if;
 end $check$;
 `;

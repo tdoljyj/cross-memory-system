@@ -164,12 +164,12 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.equal(native.owner, 'postgres');
       assert.equal(native.prosecdef, true);
       assert.deepEqual(native.proconfig, ['search_path=""']);
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed", [role, signature])).rows[0].allowed,
           role === 'authenticated', role);
       }
       assert.equal((await admin.query(`select count(*)::int as count from pg_proc
-        where pronamespace='public'::regnamespace and has_function_privilege('clued_worker_gateway',oid,'EXECUTE')`)).rows[0].count, 80);
+        where pronamespace='public'::regnamespace and has_function_privilege('whimwren_worker_gateway',oid,'EXECUTE')`)).rows[0].count, 80);
     });
 
     await t.test('cutover advances and enqueues the dedicated Frontier currentness revision', async () => {
@@ -478,7 +478,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       await assertGatewayCloseoutBoundary(admin);
       assert.ok((await admin.query("select to_regclass('whimwren_private.storage_master_controls_v1') as table_id")).rows[0].table_id);
       const signature='public.whimwren_storage_owner_lifecycle_v1(text,jsonb)';
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])
         assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed",[role,signature])).rows[0].allowed,role==='authenticated',role);
     });
     await t.test('work-claim handover follows the real deferred gateway/storage dependencies without changing caller grants',async()=>{
@@ -489,9 +489,9 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.ok((await admin.query("select to_regclass('whimwren_private.work_claim_activation_drains_v1') as table_id")).rows[0].table_id);
       assert.equal((await admin.query('select whimwren_private.work_claim_execution_enabled_v1() as active')).rows[0].active,false);
       const signature='whimwren_private.work_claim_ci_command_v1(text,jsonb)';
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])
         assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed",[role,signature])).rows[0].allowed,false,role);
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])
         assert.equal((await admin.query("select has_function_privilege($1,'whimwren_private.work_claim_execution_activate_v1(text)','EXECUTE') as allowed",[role])).rows[0].allowed,false,role);
     });
     await t.test('authorization successors follow every deferred prerequisite and qualify the actual current caller catalog',async()=>{
@@ -520,7 +520,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         'the actual deferred I9 module is installed');
       const worker=(await admin.query("select pg_get_functiondef('whimwren_private.ii_priv_storage_cloud_worker_v2(text,jsonb)'::regprocedure) as body")).rows[0].body;
       assert.ok(worker.includes('storage_conflict_assert_v1'),'the actual Worker load contains the I9 admission guard');
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway']){
         assert.equal((await admin.query("select has_table_privilege($1,'whimwren_private.storage_conflict_isolations_v1','SELECT,INSERT,UPDATE,DELETE') as allowed",[role])).rows[0].allowed,false,role);
         for(const signature of ['whimwren_private.storage_conflict_sweep_v1()','whimwren_private.storage_conflict_require_scheduler_v1()'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed",[role,signature])).rows[0].allowed,false,role+' '+signature);
@@ -561,13 +561,13 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       for(const helper of helpers){
         assert.equal(helper.owner,'postgres',helper.signature);assert.equal(helper.prosecdef,true,helper.signature);
         assert.deepEqual(helper.proconfig,['search_path=""'],helper.signature);
-        for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+        for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed",[role,helper.signature])).rows[0].allowed,false,helper.signature+' '+role);
       }
       const table='whimwren_private.storage_registration_checks_v1';
       const sidecar=(await admin.query('select pg_get_userbyid(relowner) owner,relrowsecurity from pg_class where oid=$1::regclass',[table])).rows[0];
       assert.equal(sidecar.owner,'postgres');assert.equal(sidecar.relrowsecurity,true);
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])
         assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') allowed",[role,table])).rows[0].allowed,false,table+' '+role);
     });
     await t.test('semantic recovery installs after the real gateway and I9 prerequisites without widening caller access', async () => {
@@ -578,7 +578,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       for (const table of ['storage_semantic_attempts_v1', 'storage_semantic_verifications_v1']) {
         const signature = 'whimwren_private.' + table;
         assert.equal((await admin.query('select relrowsecurity enabled from pg_class where oid=$1::regclass', [signature])).rows[0].enabled, true);
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'])
           assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') allowed", [role, signature])).rows[0].allowed, false);
       }
     });
@@ -593,26 +593,26 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       await applyMigration(storageRecoveryReaderMigration);
       assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
       await assertGatewayCloseoutBoundary(admin);
-      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','whimwren_private.storage_recovery_reader_v1(text,uuid,uuid,uuid)','execute') allowed")).rows[0].allowed, false);
+      assert.equal((await admin.query("select has_function_privilege('whimwren_worker_gateway','whimwren_private.storage_recovery_reader_v1(text,uuid,uuid,uuid)','execute') allowed")).rows[0].allowed, false);
       assert.equal((await admin.query(`select bool_and(not has_function_privilege(role_name,signature,'execute')) denied
-        from (values('anon'),('authenticated'),('service_role'),('clued_worker_gateway')) roles(role_name)
+        from (values('anon'),('authenticated'),('service_role'),('whimwren_worker_gateway')) roles(role_name)
         cross join (values('whimwren_private.storage_recovery_reader_refresh_v1(uuid,uuid,uuid,uuid,boolean,uuid,uuid,text)'),
           ('whimwren_private.storage_recovery_refresh_input_guard_v1(jsonb)')) helpers(signature)`)).rows[0].denied,true);
-      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','whimwren_private.storage_recovery_client_input_guard_v1(jsonb)','execute') allowed")).rows[0].allowed, false);
+      assert.equal((await admin.query("select has_function_privilege('whimwren_worker_gateway','whimwren_private.storage_recovery_client_input_guard_v1(jsonb)','execute') allowed")).rows[0].allowed, false);
     });
     await t.test('Native predecessor recovery listing follows the read-connection migration with unchanged caller grants', async () => {
       const before = await snapshotAuthorizationCallerBoundary(admin);
       await applyMigration(storageRecoveryNativeMigration);
       assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
       await assertGatewayCloseoutBoundary(admin);
-      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','whimwren_private.storage_recovery_native_visible_v1(uuid,uuid,uuid,text)','execute') allowed")).rows[0].allowed, false);
+      assert.equal((await admin.query("select has_function_privilege('whimwren_worker_gateway','whimwren_private.storage_recovery_native_visible_v1(uuid,uuid,uuid,text)','execute') allowed")).rows[0].allowed, false);
     });
     await t.test('legacy directory before recovery installs after I9 and the actual reader without widening callers', async () => {
       const before = await snapshotAuthorizationCallerBoundary(admin);
       await applyMigration(storageLegacyDirectoryMigration);
       assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
       await assertGatewayCloseoutBoundary(admin);
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'])
         assert.equal((await admin.query("select has_function_privilege($1,'whimwren_private.storage_legacy_directory_reconcile_v1(text,jsonb)','execute') allowed", [role])).rows[0].allowed, false);
     });
     await t.test('current registration installs after its actual issuer, master and legacy dependencies with unchanged callers', async () => {
@@ -636,7 +636,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         // authority/registry helpers remain definers. Both stay owner-only.
         assert.equal(helper.prosecdef, helper.proname !== 'storage_current_registration_node_v1', helper.signature);
         assert.deepEqual(helper.proconfig, ['search_path=""'], helper.signature);
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, helper.signature])).rows[0].allowed, false, helper.signature+' '+role);
       }
       for (const table of ['whimwren_private.storage_current_registration_results_v1', 'whimwren_private.storage_registration_artifact_permits_v1']) {
@@ -646,7 +646,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
           not exists(select 1 from pg_policy p where p.polrelid=c.oid) no_policies
           from pg_class c where c.oid=$1::regclass`, [table])).rows[0];
         assert.deepEqual(catalog, {owner:'postgres',relrowsecurity:true,owner_only:true,no_column_grants:true,no_policies:true}, table);
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
           assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') allowed", [role, table])).rows[0].allowed, false, table+' '+role);
           assert.equal((await admin.query("select has_any_column_privilege($1,$2,'SELECT,INSERT,UPDATE,REFERENCES') allowed", [role, table])).rows[0].allowed, false, table+' '+role);
         }
@@ -666,7 +666,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       await assertGatewayCloseoutBoundary(admin);
       const nativeSignatures = ['public.whimwren_imprint_bulk_preview_v1(jsonb)', 'public.whimwren_imprint_bulk_status_v1()',
         'public.whimwren_imprint_bulk_mutate_v1(jsonb,text)'];
-      for (const signature of nativeSignatures) for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+      for (const signature of nativeSignatures) for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'])
         assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, signature])).rows[0].allowed, role === 'authenticated');
       const helpers = (await admin.query(`select proname,oid::regprocedure::text signature,pg_get_userbyid(proowner) owner,prosecdef,proconfig
         from pg_proc where pronamespace='whimwren_private'::regnamespace and proname like 'imprint_bulk_%' order by proname`)).rows;
@@ -674,7 +674,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       for (const helper of helpers) {
         assert.equal(helper.owner, 'postgres'); assert.deepEqual(helper.proconfig, ['search_path=""']);
         assert.equal(helper.prosecdef, helper.proname !== 'imprint_bulk_domains_v1');
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, helper.signature])).rows[0].allowed, false);
       }
       for (const table of ['imprint_bulk_batches_v1', 'imprint_bulk_items_v1', 'imprint_bulk_proof_key_v1']) {
@@ -698,7 +698,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.deepEqual(helpers.map(row => row.proname), [...names].sort());
       for (const helper of helpers) {
         assert.equal(helper.owner, 'postgres');assert.equal(helper.prosecdef, true);assert.deepEqual(helper.proconfig, ['search_path=""']);
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, helper.signature])).rows[0].allowed, false);
       }
     });
@@ -751,7 +751,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.ok(abort.includes('r.object_id=p.claim_id::text and r.metadata'),'the real text receipt comparison is repaired');
       // 20261113090000 removed the UUID-principal verify clone the lint repair also patched: scan start calls the live verifier.
       assert.equal((await admin.query("select to_regprocedure('whimwren_private.ci_scan_start_verify_principal_v1(uuid,jsonb)') p")).rows[0].p,null);
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway'])
         for(const signature of ['whimwren_private.work_claim_independent_abort_v1(text,jsonb)'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed",[role,signature])).rows[0].allowed,false,role+' '+signature);
     });
@@ -1076,7 +1076,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         const id = await make();
         await assert.rejects(admin.query(coreSql, [owner, command('delete', id, 1)]), /authorization_early_writer_guard_required/);
         const signature = 'whimwren_private.project_merge_apply_v1(uuid,uuid,jsonb,public.whimwren_audit_receipts,public.whimwren_projects)';
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, signature])).rows[0].allowed, false, role);
       });
     });

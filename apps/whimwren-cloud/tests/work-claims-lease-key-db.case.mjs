@@ -249,7 +249,7 @@ test('work claims: a private lease key lets another Binding of the same user ren
     }
 
     // --- Nobody but the definer can call the helpers. ---
-    for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+    for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
       for (const fn of ['work_claim_lease_key_hash_v1', 'work_claim_lease_key_issue_v1',
         'work_claim_with_lease_key_v1', 'work_claim_lease_access_v1']) {
         const allowed = (await admin.query(`select bool_or(has_function_privilege($1,p.oid,'execute')) v
@@ -266,7 +266,7 @@ test('work claims: a private lease key lets another Binding of the same user ren
       }
     }
     for (const fn of ['whimwren_work_claim_v1', 'whimwren_work_renew_v1', 'whimwren_work_release_v1', 'whimwren_work_takeover_v1']) {
-      assert.equal((await admin.query(`select has_function_privilege('clued_worker_gateway',$1::regprocedure,'execute') v`,
+      assert.equal((await admin.query(`select has_function_privilege('whimwren_worker_gateway',$1::regprocedure,'execute') v`,
         [`public.${fn}(text,jsonb)`])).rows[0].v, true, `gateway cannot execute ${fn}`);
     }
     // The real formal migration is installed by the full chain and replays

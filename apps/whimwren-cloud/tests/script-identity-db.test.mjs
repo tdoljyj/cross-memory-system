@@ -197,11 +197,11 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
       for (const sig of ['public.whimwren_script_identity_trust_v1(uuid,text)', 'public.whimwren_script_identity_rpc_v1(uuid,text,text,jsonb)',
         'public.whimwren_script_identity_register_v1(text,jsonb)']) {
         const acl = (await admin.query(`select r,has_function_privilege(r,$1,'EXECUTE') ok
-          from unnest(array['anon','authenticated','service_role','clued_worker_gateway']) r`, [sig])).rows.map(x => [x.r, x.ok]);
-        assert.deepEqual(acl, [['anon', false], ['authenticated', false], ['service_role', false], ['clued_worker_gateway', true]], sig);
+          from unnest(array['anon','authenticated','service_role','whimwren_worker_gateway']) r`, [sig])).rows.map(x => [x.r, x.ok]);
+        assert.deepEqual(acl, [['anon', false], ['authenticated', false], ['service_role', false], ['whimwren_worker_gateway', true]], sig);
       }
       for (const sig of ['whimwren_private.script_identity_apply_v1(uuid,uuid)', 'whimwren_private.script_identity_thumbprint_v1(jsonb)'])
-        assert.equal(await count(`select count(*) n from unnest(array['anon','authenticated','service_role','clued_worker_gateway']) r
+        assert.equal(await count(`select count(*) n from unnest(array['anon','authenticated','service_role','whimwren_worker_gateway']) r
           where has_function_privilege(r,$1,'EXECUTE')`, [sig]), 0, sig);
       // DESK 的连接器走委托 OAuth：whimwren_oauth_call 把同名工具交给同一个登记函数。
       assert.match((await one(`select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) d`)).d,

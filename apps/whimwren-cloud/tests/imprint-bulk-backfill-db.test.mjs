@@ -240,7 +240,7 @@ test('bounded Native first batch: preview, eligibility fences, durable receipts 
       const result = await preview({}, isolated.client); assert.equal(result.counts.total, 7);
       assert.equal(result.counts.ineligible, 6); assert.equal(result.counts.ready, 1);
       await comparePreview(isolated.id);
-      for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['authenticated', 'anon', 'service_role', 'whimwren_worker_gateway']) {
         for (const signature of ['public.whimwren_imprint_bulk_preview_v1(jsonb)', 'public.whimwren_imprint_bulk_status_v1()', 'public.whimwren_imprint_bulk_mutate_v1(jsonb,text)'])
           assert.equal((await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') v", [role, signature])).rows[0].v, role === 'authenticated');
         for (const table of ['imprint_bulk_batches_v1', 'imprint_bulk_items_v1'])
@@ -293,7 +293,7 @@ test('bounded Native first batch: preview, eligibility fences, durable receipts 
       await org(first.items[0].record_id, first.items[0].record_version, 0, [], isolated.client);
       await assert.rejects(previewPage({ proof: first.proof }, isolated.client), error => error.code==='PT409' && error.message==='bulk_preview_changed');
       assert.equal((await mutate({ action: 'begin', selection: {}, digest: complete.digest, proof: complete.proof, items: complete.items }, isolated.client)).error_code, 'bulk_preview_changed');
-      for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['authenticated', 'anon', 'service_role', 'whimwren_worker_gateway']) {
         assert.equal((await admin.query("select has_table_privilege($1,'whimwren_private.imprint_bulk_proof_key_v1','select,insert,update,delete') v", [role])).rows[0].v, false);
         for (const signature of ['whimwren_private.imprint_bulk_seal_v1(jsonb)', 'whimwren_private.imprint_bulk_unseal_v1(uuid,jsonb)'])
           assert.equal((await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') v", [role, signature])).rows[0].v, false);
@@ -362,7 +362,7 @@ test('bounded Native first batch: preview, eligibility fences, durable receipts 
         const signature = 'whimwren_private.' + name + '(uuid,jsonb,integer,boolean,integer)';
         assert.equal((await admin.query('select provolatile from pg_proc where oid=$1::regprocedure', [signature])).rows[0].provolatile,
           name === 'imprint_bulk_preview_inventory_v1' ? 's' : 'v', 'timing must not alter the stable inventory snapshot contract');
-        for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway'])
+        for (const role of ['authenticated', 'anon', 'service_role', 'whimwren_worker_gateway'])
           assert.equal((await admin.query('select has_function_privilege($1,$2::regprocedure,\'execute\') v', [role, signature])).rows[0].v, false);
       }
     });

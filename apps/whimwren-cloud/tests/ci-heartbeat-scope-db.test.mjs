@@ -103,13 +103,13 @@ test('ci:heartbeat: Owner-only issuance, alone, unreachable by every existing in
         `select has_function_privilege($1,$2::regprocedure,'execute') v`, [role, signature])).rows[0].v;
       for (const fn of ['public.whimwren_headless_heartbeat_binding_confirmation_issue_v1(jsonb)', 'public.whimwren_headless_heartbeat_binding_issue_v1(jsonb)']) {
         assert.deepEqual([await can('anon', fn), await can('authenticated', fn), await can('service_role', fn),
-          await can('clued_worker_gateway', fn)], [false, true, false, false], fn);
+          await can('whimwren_worker_gateway', fn)], [false, true, false, false], fn);
         await assert.rejects(() => anon.query(`select ${fn.replace('(jsonb)', '')}($1)`, [{}]), /permission denied/);
       }
       for (const fn of ['whimwren_private.ci_heartbeat_token_hash_v1(text)', 'whimwren_private.resolve_heartbeat_binding_v1(text)',
         'whimwren_private.binding_has_only_heartbeat_scope_v1(public.whimwren_agent_bindings)',
         'whimwren_private.headless_heartbeat_binding_view_v1(jsonb)']) {
-        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+        for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
           assert.equal(await can(role, fn), false, `${role} ${fn}`);
         }
       }

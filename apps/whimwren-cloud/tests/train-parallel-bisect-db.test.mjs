@@ -125,7 +125,7 @@ test('己″ 服务端：并行二分函数不对任何 API 角色开放，且�
     'whimwren_private.ci_train_batch_bisect_parallel_v1(whimwren_private.ci_nodes_v1,whimwren_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)'
   ) is not null present`);
   assert.equal(present, true, '并行二分函数不存在');
-  for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+  for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
     const { f } = await d.one(d.admin, `select has_function_privilege($1,
       'whimwren_private.ci_train_batch_bisect_parallel_v1(whimwren_private.ci_nodes_v1,whimwren_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)',
       'EXECUTE') f`, [role]);

@@ -325,14 +325,14 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
       ()=>admin.query("create or replace function whimwren_private.model_domain_bootstrap_exact_plan_candidate() returns jsonb language sql immutable set search_path='' as $$ select '{}'::jsonb $$"),
       commitBootstrap,/MODEL_DOMAIN_EXACT_PLAN_NOT_INSTALLED/);
     await t.test('public wrapper ACLs preserve authenticated Native and service separation',async()=>{
-      const acl=(await admin.query("select has_function_privilege('anon','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') commit,has_function_privilege('clued_worker_gateway','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') gateway,has_function_privilege('authenticated','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') human,has_function_privilege('service_role','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') service,has_function_privilege('anon','whimwren_private.model_domain_bootstrap_claim_candidate(text,public.whimwren_agent_bindings,uuid[])','EXECUTE') claim")).rows[0];
+      const acl=(await admin.query("select has_function_privilege('anon','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') commit,has_function_privilege('whimwren_worker_gateway','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') gateway,has_function_privilege('authenticated','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') human,has_function_privilege('service_role','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') service,has_function_privilege('anon','whimwren_private.model_domain_bootstrap_claim_candidate(text,public.whimwren_agent_bindings,uuid[])','EXECUTE') claim")).rows[0];
       assert.deepEqual(acl,{commit:false,gateway:true,human:false,service:false,claim:false});
       assert.equal(await countBootstrap(),0);assert.equal(await bootstrapUses(),0);
     });
 
     const acl=(await admin.query(`select
       has_function_privilege('anon','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') verify,
-      has_function_privilege('clued_worker_gateway','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') gateway,
+      has_function_privilege('whimwren_worker_gateway','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') gateway,
       has_function_privilege('anon','whimwren_private.model_domain_normalize_row_successor(public.whimwren_agent_bindings,public.whimwren_memories)','EXECUTE') normal,
       has_function_privilege('authenticated','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') human,
       has_function_privilege('service_role','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') service`)).rows[0];

@@ -52,13 +52,13 @@ async function applyQualifiedMigrations(admin, names) {
   assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
   assert.equal(legacyDigest((await admin.query("select prosrc from pg_proc where oid='public.whimwren_project_mutate(text,jsonb)'::regprocedure")).rows[0].prosrc),
     '64503257b828c3dcf1405fc378a9d297faf559cec29a373e77e5013e2eb76262', 'retired alias keeps its sealed business body');
-  for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+  for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
     assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_project_mutate(text,jsonb)','EXECUTE') allowed", [role])).rows[0].allowed,
       false, role + ' cannot execute the retired alias');
   }
   for (const signature of ['whimwren_private.authorization_writer_guard_v2(uuid)',
     'whimwren_private.authorization_writer_require_v2(uuid)', 'whimwren_private.authorization_sources_view_v2(uuid)']) {
-    for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+    for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
       assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0].allowed,
         false, `${role} cannot directly call private successor helper ${signature}`);
     }
@@ -111,10 +111,10 @@ test('Authorization closeout: new resources and interrupted multi-step work', { 
     // The full migration set supplies C1's gateway role and RPC grants. Binding
     // calls use its real authenticator path; consent and revoke stay human APIs.
     const gateway = server.getPgClient(); clients.push(gateway); await gateway.connect();
-    await gateway.query('set session authorization authenticator; set role clued_worker_gateway');
-    await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
+    await gateway.query('set session authorization authenticator; set role whimwren_worker_gateway');
+    await gateway.query(`select set_config('request.jwt.claims','{"role":"whimwren_worker_gateway"}',false)`);
     assert.deepEqual((await gateway.query('select session_user, current_user')).rows[0],
-      { session_user: 'authenticator', current_user: 'clued_worker_gateway' });
+      { session_user: 'authenticator', current_user: 'whimwren_worker_gateway' });
     const rpc = async (db, name, args) => (await db.query('select public.' + name + '(' + args.map((_, index) => '$' + (index + 1)).join(',') + ') value', args.map(value => Array.isArray(value) ? JSON.stringify(value) : value))).rows[0].value;
     const denied = promise => assert.rejects(promise, error => ['42501', '28000'].includes(error.code));
     const prepare = () => rpc(owner, 'whimwren_authorization_prepare_v12', [issuer, { request_digest: hash(), client_id: 'same-closeout-client', client_name: 'Local closeout', redirect_uri: 'https://client.example.invalid/callback', resource, requested_scopes: ['context:read', 'context:write'] }]);

@@ -115,7 +115,7 @@ test('G4 type repairs preserve ordinary verification, abort replay and all autho
     await t.test('owners, ACLs, SECURITY DEFINER, search_path, public/core verification and Source guard remain identical',async()=>{
       assert.deepEqual(await metadata(PRINCIPAL),principalMetadata);assert.deepEqual(await metadata(ABORT),abortMetadata);
       for(const [signature,body,meta] of guarded){assert.equal(await definition(signature),body);assert.deepEqual(await metadata(signature),meta);}
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway']){
         const client=await f.connect(role);
         await assert.rejects(()=>client.query('select whimwren_private.ci_scan_start_verify_principal_v1($1,$2::jsonb)',[binding,input]),{code:'42501'});
         await assert.rejects(()=>client.query('select whimwren_private.work_claim_independent_abort_v1($1,$2::jsonb)',[token,request]),{code:'42501'});

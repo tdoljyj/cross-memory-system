@@ -95,15 +95,15 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
     const disconnect=async connection=>{const c=await row(connection);return (await native.query('select public.whimwren_storage_owner_manage_v2($1::jsonb) v',[JSON.stringify({action:'disconnect',connection_id:connection,base_version:Number(c.version),idempotency_key:id()})])).rows[0].v;};
     await t.test('gateway stays 80; only authenticated can call; live Native session and active issuer both mandatory',async()=>{
       await assertGatewayCloseoutBoundary(db);
-      for(const role of ['anon','service_role','clued_worker_gateway'])assert.equal((await db.query('select has_function_privilege($1,$2,\'EXECUTE\') v',[role,rpcName])).rows[0].v,false);
+      for(const role of ['anon','service_role','whimwren_worker_gateway'])assert.equal((await db.query('select has_function_privilege($1,$2,\'EXECUTE\') v',[role,rpcName])).rows[0].v,false);
       await assert.rejects(call({action:'list'},native,sha(id())),e=>e.code==='42501');
       await login(native,owner,id());await assert.rejects(listing(),e=>e.code==='42501');await login(native);
       assert.deepEqual((await listing()).connections,[]);
-      const wrong=server.getPgClient();clients.push(wrong);await wrong.connect();await wrong.query('set role clued_worker_gateway');await login(wrong);
-      await db.query('grant execute on function public.whimwren_storage_owner_lifecycle_v1(text,jsonb) to clued_worker_gateway');
+      const wrong=server.getPgClient();clients.push(wrong);await wrong.connect();await wrong.query('set role whimwren_worker_gateway');await login(wrong);
+      await db.query('grant execute on function public.whimwren_storage_owner_lifecycle_v1(text,jsonb) to whimwren_worker_gateway');
       try{await assert.rejects(call({action:'list'},wrong),e=>e.code==='42501');}
-      finally{await db.query('revoke execute on function public.whimwren_storage_owner_lifecycle_v1(text,jsonb) from clued_worker_gateway');}
-      await native.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:owner,role:'clued_worker_gateway',session_id:session})]);
+      finally{await db.query('revoke execute on function public.whimwren_storage_owner_lifecycle_v1(text,jsonb) from whimwren_worker_gateway');}
+      await native.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:owner,role:'whimwren_worker_gateway',session_id:session})]);
       await assert.rejects(listing(),e=>e.code==='42501');await login(native);
     });
     await t.test('reconnect retry successor pins exact source and Native ACL; replay is unchanged and drift makes no DDL changes',async()=>{
@@ -606,7 +606,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
       assert.equal((await db.query('select count(*)::int n from whimwren_private.storage_read_receipts_v1')).rows[0].n,before);
       assert.equal((await db.query('select proof_hash from whimwren_private.storage_refresh_demand_proofs_v1 where connection_id=$1',[r.connection])).rows[0].proof_hash,sha(current.proof));
       await assert.rejects(prepare(otherSession),e=>e.code==='42501');
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+      for(const role of ['anon','authenticated','service_role','whimwren_worker_gateway']){
         assert.equal((await db.query('select has_function_privilege($1,$2,\'EXECUTE\') permitted',[role,
           'whimwren_private.storage_demand_prepare_v1(text,uuid,text,text,uuid,jsonb)'])).rows[0].permitted,false);
         assert.equal((await db.query('select has_table_privilege($1,$2,\'SELECT\') permitted',[role,
@@ -671,7 +671,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
         await db.query('savepoint old_identity');await assert.rejects(call(input,db,proof),e=>e.code==='42501');await db.query('rollback to savepoint old_identity');
         await db.query("reset role");
         const expiry=(await db.query("select clock_timestamp()+interval '1 hour' expiry")).rows[0].expiry.toISOString();
-        await db.query("set local role clued_worker_gateway");
+        await db.query("set local role whimwren_worker_gateway");
         const observed=(await db.query('select public.whimwren_storage_refresh_worker_v1($1,$2::jsonb) v',
           [rotated,JSON.stringify({action:'observe_credential',proof:current.proof,credential_version:current.credential_version,expires_at:expiry})])).rows[0].v;
         assert.equal(observed.status,'current');

@@ -482,7 +482,7 @@ test('owner-declared project operations and owner-confirmed merge', async (t) =>
     await t.test('the new private functions are not callable by API roles', async () => {
       const rows = (await admin.query(`select p.proname,
           (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute')
-           or has_function_privilege('service_role',p.oid,'execute') or has_function_privilege('clued_worker_gateway',p.oid,'execute')) exposed
+           or has_function_privilege('service_role',p.oid,'execute') or has_function_privilege('whimwren_worker_gateway',p.oid,'execute')) exposed
         from pg_proc p where p.pronamespace='whimwren_private'::regnamespace
           and (p.proname like 'project_owner\\_%' or p.proname like 'project_merge\\_%') and p.proname not like 'project_owner_create%'
         order by 1`)).rows;

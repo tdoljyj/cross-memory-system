@@ -219,7 +219,7 @@ test('Native imprint query scope preserves lawful Owner source scope and all iso
       const missing = await connect('authenticated', { role: 'authenticated' });
       await assert.rejects(read(projectInput, oauth), /direct_human_session_required/);
       await assert.rejects(read(projectInput, missing), /direct_human_session_required/);
-      for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['authenticated', 'anon', 'service_role', 'whimwren_worker_gateway']) {
         assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_imprint_read_v1(jsonb)','execute') value", [role])).rows[0].value, role === 'authenticated');
         if (role !== 'authenticated') await assert.rejects(read(projectInput, await connect(role, claims(owner))), /permission denied for function whimwren_imprint_read_v1/);
       }
@@ -239,7 +239,7 @@ test('Native imprint query scope preserves lawful Owner source scope and all iso
       assert.deepEqual(new Set((await strict()).records.map(row => row.id)), new Set([globalTask, projectTask]));
       await assert.rejects(read({ view: 'all', scope: foreignScope, include_history: true }), /imprint_scope_not_found/);
       assert.deepEqual((await read({ id: globalTask, include_history: true }, stranger)).records, []);
-      for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['authenticated', 'anon', 'service_role', 'whimwren_worker_gateway']) {
         assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_imprint_read_v1(jsonb)','execute') value", [role])).rows[0].value, role === 'authenticated');
       }
       await assertGatewayCloseoutBoundary(admin);

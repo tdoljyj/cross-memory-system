@@ -115,7 +115,7 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     await assertGatewayCloseoutBoundary(admin);
     for (const name of ['whimwren_priority_overview_v1', 'whimwren_priority_custom_set_v1', 'whimwren_priority_custom_undo_v1']) {
       const acl = (await admin.query(`select has_function_privilege('anon',$1,'EXECUTE') anon,
-        has_function_privilege('clued_worker_gateway',$1,'EXECUTE') gateway,
+        has_function_privilege('whimwren_worker_gateway',$1,'EXECUTE') gateway,
         has_function_privilege('authenticated',$1,'EXECUTE') authenticated`, [`public.${name}(jsonb)`])).rows[0];
       assert.deepEqual(acl, { anon: false, gateway: false, authenticated: true }, name);
     }

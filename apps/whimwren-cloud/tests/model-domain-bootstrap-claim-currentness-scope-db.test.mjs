@@ -74,8 +74,8 @@ test('Bootstrap claim admits a Global intent only with the same Binding actual G
       await db.query('begin');
       try {
         await db.query("select set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)",
-          [owner, JSON.stringify({ sub: owner, role: 'clued_worker_gateway' })]);
-        await db.query('set local role clued_worker_gateway');
+          [owner, JSON.stringify({ sub: owner, role: 'whimwren_worker_gateway' })]);
+        await db.query('set local role whimwren_worker_gateway');
         const result = (await db.query('select public.' + name + '($1,$2) v', [credential, input])).rows[0].v;
         await db.query('commit'); return result;
       } catch (error) { await db.query('rollback'); throw error; }
@@ -189,7 +189,7 @@ test('Bootstrap claim admits a Global intent only with the same Binding actual G
       assert.deepEqual(await helper(), { claim_id: claimId, fence: ownClaim.claim.fence });
       assert.deepEqual(await acl(), originalAcl);
       assert.equal(await definition('public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)'), originalCommit);
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         assert.equal((await db.query('select has_function_privilege($1,$2,\'EXECUTE\') v', [role, signature])).rows[0].v, false);
       }
       await assert.rejects(db.query(successorText), /BOOTSTRAP_CLAIM_CONTEXT_SOURCE_CHANGED/);

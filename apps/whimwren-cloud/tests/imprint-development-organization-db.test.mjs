@@ -282,7 +282,7 @@ test('Development Imprint: exact Owner namespace, shared Canonical tasks, immuta
       await assert.rejects(call(delegated, 'whimwren_development_imprint_read_v1', { context_id: context }), /direct_human_session_required/);
       await assert.rejects(set(input(candidate, ['work'], 3), delegated), /direct_human_session_required/);
       await assert.rejects(set({ ...input(candidate, ['work'], 3), body: { overwritten: true } }), /development_imprint_organization_input_invalid/);
-      for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['authenticated', 'anon', 'service_role', 'whimwren_worker_gateway']) {
         for (const signature of ['public.whimwren_development_imprint_read_v1(jsonb)', 'public.whimwren_development_imprint_organization_set_v1(jsonb,text)']) {
           assert.equal((await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') v", [role, signature])).rows[0].v, role === 'authenticated');
         }
@@ -424,7 +424,7 @@ test('Development Imprint: exact Owner namespace, shared Canonical tasks, immuta
       const settled = await org(textField.result.id);
       await admin.query('update whimwren_private.development_operations_v14 set result=result where id=$1', [textField.operation_id]);
       assert.deepEqual(await org(textField.result.id), settled, 'settled operation updates do not classify twice');
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         assert.equal((await admin.query("select has_function_privilege($1,'whimwren_private.imprint_auto_context_create_v1()','execute') v", [role])).rows[0].v, false);
       }
     });
@@ -512,7 +512,7 @@ test('Development Imprint: exact Owner namespace, shared Canonical tasks, immuta
       finally { await human.query('rollback'); }
       assert.equal((await currentRaw(source)).association_version, 0);
       assert.equal((await admin.query('select count(*) n from public.whimwren_audit_receipts where id=$1', [receipt])).rows[0].n, '0');
-      for (const role of ['anon', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'service_role', 'whimwren_worker_gateway']) {
         assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_imprint_association_set_v1(jsonb,text)','execute') v", [role])).rows[0].v, false);
       }
       for (const signature of ['public.whimwren_imprint_read_before_associations_v1(jsonb)', 'public.whimwren_development_imprint_read_before_associations_v1(jsonb)',

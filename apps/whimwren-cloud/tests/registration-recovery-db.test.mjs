@@ -40,14 +40,14 @@ test("registration recovery: real PostgreSQL boundary, CAS, receipts and unchang
   for(const name of ["storage_registration_recovery_v1","storage_cloud_before_registration_v1"]){
    const row=(await db.query("select prosecdef,proconfig,pg_get_userbyid(proowner) owner from pg_proc where oid=$1::regprocedure",["whimwren_private."+name+"(text,jsonb)"])).rows[0];
    assert.equal(row.prosecdef,true);assert.deepEqual(row.proconfig,['search_path=""']);assert.equal(row.owner,"postgres");
-   for(const role of ["anon","authenticated","service_role","clued_worker_gateway"])
+   for(const role of ["anon","authenticated","service_role","whimwren_worker_gateway"])
     assert.equal((await db.query("select has_function_privilege($1,$2,'EXECUTE') ok",[role,"whimwren_private."+name+"(text,jsonb)"])).rows[0].ok,false);
   }
   for(const entry of (await db.query("select oid::regprocedure::text signature,prosecdef,proconfig,pg_get_userbyid(proowner) owner from pg_proc where pronamespace='whimwren_private'::regnamespace and (proname like 'storage_registration_%' or proname in ('storage_delivery_issuer_compatible_v1','storage_job_status_before_registration_v1','storage_queue_before_registration_v1'))")).rows){
    assert.equal(entry.prosecdef,true);assert.deepEqual(entry.proconfig,['search_path=""']);assert.equal(entry.owner,"postgres");
-   for(const role of ["anon","authenticated","service_role","clued_worker_gateway"])assert.equal((await db.query("select has_function_privilege($1,$2,'EXECUTE') ok",[role,entry.signature])).rows[0].ok,false,entry.signature+" "+role);
+   for(const role of ["anon","authenticated","service_role","whimwren_worker_gateway"])assert.equal((await db.query("select has_function_privilege($1,$2,'EXECUTE') ok",[role,entry.signature])).rows[0].ok,false,entry.signature+" "+role);
   }
-  for(const role of ["anon","authenticated","service_role","clued_worker_gateway"])assert.equal((await db.query("select has_table_privilege($1,'whimwren_private.storage_registration_checks_v1','SELECT,INSERT,UPDATE,DELETE') ok",[role])).rows[0].ok,false);
+  for(const role of ["anon","authenticated","service_role","whimwren_worker_gateway"])assert.equal((await db.query("select has_table_privilege($1,'whimwren_private.storage_registration_checks_v1','SELECT,INSERT,UPDATE,DELETE') ok",[role])).rows[0].ok,false);
   const before=(await db.query("select pg_get_functiondef('whimwren_private.storage_cloud_before_registration_v1(text,jsonb)'::regprocedure) body")).rows[0].body;
   assert.match(before,/storage_cloud_job_current_v2/);assert.match(before,/cloud_runtime/);assert.match(before,/storage_cloud_credential_changed/);
   assert.match(before,/resource_center_decision_current_v1/);assert.match(before,/storage_cloud_job_mutation_v2/);

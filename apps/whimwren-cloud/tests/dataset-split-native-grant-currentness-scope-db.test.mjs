@@ -77,7 +77,7 @@ test('Native Owner validates a Project Task with a registered Global intent thro
         return v;
       } catch (e) { if (!inside) await db.query('rollback'); throw e; }
     }
-    const rpc = (name, input) => call('clued_worker_gateway', 'select public.' + name + '($1,$2) v', [token, input]);
+    const rpc = (name, input) => call('whimwren_worker_gateway', 'select public.' + name + '($1,$2) v', [token, input]);
     const native = (name, input, sub = owner, inside = false) => call('authenticated', 'select public.' + name + '($1) v', [input], sub, inside);
     assert.equal((await rpc('whimwren_project_mutate_v2', { operation: 'create', canonical_project_id: PROJECT,
       project_schema_version: 2, base_version: null, idempotency_key: uid(), mutation: {

@@ -211,7 +211,7 @@ test('Native source/history search: real revisions, exact qualifications, full m
       await assert.rejects(read({ scope: 'project:' + foreignProject, query: '绿色方案', include_history: true }), /imprint_scope_not_found/);
       const oauth = await actor(owner, { client_id: 'synthetic-oauth' });
       await assert.rejects(revision({ record_id: id, record_version: version, historical_record_version: 1, scope: 'global' }, oauth), /direct_human_session_required/);
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         if (!(await admin.query('select exists(select 1 from pg_roles where rolname=$1) yes', [role])).rows[0].yes) continue;
         const permissions = (await admin.query(`select has_table_privilege($1,'whimwren_private.imprint_record_history_v1','select') s,
           has_table_privilege($1,'whimwren_private.imprint_record_history_v1','insert') i,

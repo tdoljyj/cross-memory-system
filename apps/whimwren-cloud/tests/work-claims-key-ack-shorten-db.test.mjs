@@ -240,7 +240,7 @@ test('work claims: key ack, key_unconfirmed exposure and holder lease shortening
       'a refused shortening changes nothing');
 
     // ---- 7. helper functions stay private ----
-    for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+    for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
       const allowed = (await admin.query(`select bool_or(has_function_privilege($1,p.oid,'execute')) v
         from pg_proc p join pg_namespace n on n.oid=p.pronamespace
         where n.nspname='whimwren_private' and p.proname in ('work_claim_key_ack_v1','work_claim_shorten_lease_v1',

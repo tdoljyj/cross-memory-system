@@ -384,7 +384,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     // The real Worker handler runs; only the PostgREST hop is replaced by a shim
     // that executes each RPC as the role PostgREST would use: an account JWT
     // as `authenticated` with its claims, the synthetic Worker credential as
-    // the real `clued_worker_gateway` role. Unknown Authorization fails closed.
+    // the real `whimwren_worker_gateway` role. Unknown Authorization fails closed.
     const worker = await loadContinuityWorker();
     const gatewayToken = 'synthetic-information-flow-worker-gateway';
     const gateway = server.getPgClient();
@@ -392,7 +392,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     await gateway.connect();
     await gateway.query('set session authorization authenticator');
     await setWorkerGatewayCaller(gateway);
-    await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
+    await gateway.query(`select set_config('request.jwt.claims','{"role":"whimwren_worker_gateway"}',false)`);
     const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.whimwren.test',
       WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
@@ -639,7 +639,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
         has_function_privilege('anon',p.oid,'execute') anon,
         has_function_privilege('authenticated',p.oid,'execute') authenticated,
         has_function_privilege('service_role',p.oid,'execute') service_role,
-        has_function_privilege('clued_worker_gateway',p.oid,'execute') gateway
+        has_function_privilege('whimwren_worker_gateway',p.oid,'execute') gateway
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
       where n.nspname='public' and (p.proname like 'whimwren\\_%intake\\_%' or p.proname like 'whimwren\\_%knowledge\\_%'
         or p.proname like 'whimwren\\_%context\\_pack') order by 1`)).rows;

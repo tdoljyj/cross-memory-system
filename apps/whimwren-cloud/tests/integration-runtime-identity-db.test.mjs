@@ -239,7 +239,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
           (select count(*) from pg_policies p where p.schemaname = 'whimwren_private' and p.tablename = c.relname) policies,
           bool_or(has_table_privilege(r.rolname, c.oid, 'select,insert,update,delete,truncate,references,trigger')) any_privilege
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','whimwren_worker_gateway','clued_p5_gateway')) r
         where n.nspname = 'whimwren_private' and c.relname = any($1) group by c.oid, c.relname, c.relkind, c.relrowsecurity,
           c.relacl, c.relowner order by c.relname`, [TABLES]);
       assert.deepEqual(rows.map((r) => r.relname), [...TABLES].sort());
@@ -259,7 +259,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const { rows } = await admin.query(`select p.oid::regprocedure::text f,
           bool_or(has_function_privilege(r.rolname, p.oid, 'execute')) any_execute
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','whimwren_worker_gateway','clued_p5_gateway')) r
         where (n.nspname = 'whimwren_private' and p.proname like 'integration\\_%')
            or (n.nspname = 'public' and (p.proname like 'clued\\_integration\\_%' or p.proname = 'whimwren_user_integration_v1'))
         group by p.oid`);
@@ -276,7 +276,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     const executors = async () => (await admin.query(`select p.proname, array_agg(r.rolname order by r.rolname) filter (where
         has_function_privilege(r.rolname, p.oid, 'execute')) roles
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
+      cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','whimwren_worker_gateway','clued_p5_gateway')) r
       where n.nspname = 'public' and p.proname = any($1)
       group by p.proname order by p.proname`, [[...BINDING_RPCS, 'whimwren_user_integration_v1']])).rows;
 
@@ -305,7 +305,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const rows = await executors();
       assert.equal(rows.length, BINDING_RPCS.length + 1);
       for (const row of rows) {
-        assert.deepEqual(row.roles, row.proname === 'whimwren_user_integration_v1' ? ['authenticated'] : ['clued_worker_gateway'], row.proname);
+        assert.deepEqual(row.roles, row.proname === 'whimwren_user_integration_v1' ? ['authenticated'] : ['whimwren_worker_gateway'], row.proname);
       }
     });
 
@@ -342,7 +342,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     };
     const rpc = async (client, name, binding, input) => client===admin
       ? workerGatewayRpc(gateway,name,binding.hash ?? binding,input)
-      : requestRole(client,'clued_worker_gateway',async() => (await client.query(`select public.${name}($1, $2::jsonb) r`,[binding.hash ?? binding,JSON.stringify(input)])).rows[0].r);
+      : requestRole(client,'whimwren_worker_gateway',async() => (await client.query(`select public.${name}($1, $2::jsonb) r`,[binding.hash ?? binding,JSON.stringify(input)])).rows[0].r);
     const native = async (client, user, input) => {
       await client.query('begin');
       await client.query('set local role authenticated');

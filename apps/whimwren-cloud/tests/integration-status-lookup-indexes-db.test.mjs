@@ -153,7 +153,7 @@ test('Integration status: scaled latest evidence preserves results and uses bind
         from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','whimwren_private')) functions,
       (select jsonb_object_agg(c.relname,coalesce(c.relacl::text,'')) from pg_class c
         where c.oid in ('public.whimwren_audit_receipts'::regclass,'public.whimwren_continuity_sessions'::regclass)) table_acls,
-      (select rolconfig from pg_roles where rolname='clued_worker_gateway') gateway_config,
+      (select rolconfig from pg_roles where rolname='whimwren_worker_gateway') gateway_config,
       current_setting('lock_timeout') lock_timeout, current_setting('statement_timeout') statement_timeout`)).rows[0];
     const catalogBefore = await catalog();
     const sql = await fs.readFile(path.join(root, 'supabase/migrations', MIGRATION), 'utf8');

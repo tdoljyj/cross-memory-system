@@ -117,11 +117,11 @@ for (const scene of ['boundaries','consume-race']) test(`Native correction (${sc
     // The fixed Native correction now also requires the actual exclusive
     // execution candidate. Seed it through the real G6 claim RPC after
     // closeout, with all three fixed Record targets; no gate is weakened.
-    const ownClaim=await roleCall('clued_worker_gateway','select public.whimwren_work_claim_v1($1,$2) v',
+    const ownClaim=await roleCall('whimwren_worker_gateway','select public.whimwren_work_claim_v1($1,$2) v',
       [token,{scope,task_id:TASK,holder_label:'Synthetic same-Binding correction holder',
         holder_client:'isolated Node test',holder_session_ref:'same-binding-correction-'+uid(),
         write_set:Object.values(plan.targets).map(id=>'record:'+id),idempotency_key:'same-binding-claim-'+uid()}],
-      {...claims(),role:'clued_worker_gateway'});
+      {...claims(),role:'whimwren_worker_gateway'});
     assert.equal(ownClaim.status,'committed');
     await db.query(await fs.readFile(path.join(app,'supabase/migrations',candidateFile),'utf8'));
 

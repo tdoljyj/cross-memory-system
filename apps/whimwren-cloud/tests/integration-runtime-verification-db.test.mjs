@@ -150,7 +150,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
           (select count(*) from pg_policies p where p.schemaname = 'whimwren_private' and p.tablename = c.relname) policies,
           bool_or(has_table_privilege(r.rolname, c.oid, 'select,insert,update,delete,truncate,references,trigger')) any_privilege
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','whimwren_worker_gateway','clued_p5_gateway')) r
         where n.nspname = 'whimwren_private' and c.relname = any($1)
         group by c.oid, c.relname, c.relrowsecurity, c.relacl, c.relowner order by c.relname`, [PR3_TABLES]);
       assert.deepEqual(rows.map((r) => r.relname), PR3_TABLES);
@@ -171,7 +171,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       const { rows } = await admin.query(`select p.oid::regprocedure::text f,
           bool_or(has_function_privilege(r.rolname, p.oid, 'execute')) any_execute
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','whimwren_worker_gateway','clued_p5_gateway')) r
         where (n.nspname = 'whimwren_private' and p.proname like 'integration\\_%')
            or (n.nspname = 'public' and (p.proname like 'clued\\_integration\\_%'
                or p.proname in ('whimwren_user_integration_v1', 'whimwren_admin_integration_v1')))
@@ -271,7 +271,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     };
     const rpc = async (client, name, binding, input) => client===admin
       ? workerGatewayRpc(gateway,name,binding.hash ?? binding,input)
-      : requestRole(client,'clued_worker_gateway',async() => (await client.query(`select public.${name}($1, $2::jsonb) r`,[binding.hash ?? binding,JSON.stringify(input)])).rows[0].r);
+      : requestRole(client,'whimwren_worker_gateway',async() => (await client.query(`select public.${name}($1, $2::jsonb) r`,[binding.hash ?? binding,JSON.stringify(input)])).rows[0].r);
     const asUser = async (fn, user, input, claims = {}) => {
       await admin.query('begin');
       await admin.query('set local role authenticated');
@@ -363,12 +363,12 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       const { rows } = await admin.query(`select p.proname, array_agg(r.rolname order by r.rolname) filter (where
           has_function_privilege(r.rolname, p.oid, 'execute')) roles
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','whimwren_worker_gateway','clued_p5_gateway')) r
         where n.nspname = 'public' and p.proname = any($1)
         group by p.proname order by p.proname`, [[...BINDING_RPCS, 'whimwren_user_integration_v1', 'whimwren_admin_integration_v1']]);
       assert.equal(rows.length, BINDING_RPCS.length + 2);
       for (const row of rows) {
-        assert.deepEqual(row.roles, row.proname.startsWith('whimwren_integration_') ? ['clued_worker_gateway'] : ['authenticated'], row.proname);
+        assert.deepEqual(row.roles, row.proname.startsWith('whimwren_integration_') ? ['whimwren_worker_gateway'] : ['authenticated'], row.proname);
       }
     });
 

@@ -203,7 +203,7 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
       'work_claim_ci_lease_extend_v1', 'work_claim_ci_keep_merge_ref_v1', 'work_claim_ci_extended_to_v1']) {
       assert.equal((await admin.query(`select count(*)::int n from pg_proc where pronamespace='whimwren_private'::regnamespace
         and proname=$1`, [fn])).rows[0].n, 1, fn);
-      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      for (const role of ['anon', 'authenticated', 'service_role', 'whimwren_worker_gateway']) {
         const allowed = (await admin.query(`select bool_or(has_function_privilege($1,p.oid,'execute')) v from pg_proc p
           where p.pronamespace='whimwren_private'::regnamespace and p.proname=$2`, [role, fn])).rows[0].v;
         assert.equal(allowed, false, `${role} can execute ${fn}`);
