@@ -209,3 +209,48 @@ test('护栏：队空且无事可做仍是 NO_FRONT', async t => {
   assert.equal(result.stage10, 'NO_FRONT');
   assert.equal(hostedEntry.hostedTickFailure(result), null);
 });
+
+// C11（任务 8cc0bb57，PLAN-8cc0bb57-c11-20261212）：成员在 waiting_checks 期间被撤回准入（work_claim_head_authorizations_v1.revoked_at）。
+// 服务端对这批除豁免命令（batch_acquire、batch_release、batch_cleanup 等）外一律答 ci_work_lease_stale，批清理放行；
+// 成团前的队列视图则把被撤回的成员滤掉。期望：这一拍自己发 batch_cleanup 清批、不判红，下一拍剩下的成员重新成团。
+// 修前红：不发 cleanup，landing_prepare 被拒这一拍 hostedTickFailure 是 BLOCKED:LEASE_STALE，下一拍批仍占着、不重组。
+test('C11 waiting_checks 里一个成员被撤回准入：S 全绿后落地被拒 ci_work_lease_stale，这一拍清批不判红，下一拍剩下的成员重新成团', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [revoked, kept] = MEMBERS;
+  const w = world({ app: EXECUTOR });
+  await beatOf(w);
+  const firstBatch = w.batch.batchId;
+  assert.ok(firstBatch);
+  assert.deepEqual(w.batch.members.map(m => m.pr), [revoked.pr, kept.pr]);
+  w.finish(w.refs.staging, 'green');
+  // 服务端：被撤回的成员除豁免命令外一律 ci_work_lease_stale；队列视图（成团前）把被撤回的成员滤掉。
+  const exempt = ['batch_acquire', 'landing_reconcile', 'landing_invalidate', 'batch_release', 'batch_cleanup', 'staging_publish'];
+  // 服务端按批成员判：只拒携带 firstBatch batchId 的非豁免命令，或 members 含被撤回成员的非豁免命令；
+  // 清批后同拍给剩下成员重新成团的 batch_reserve 不能被拒（否则拍内永远重组不了，护栏之外的判红只是测试自己造的）。
+  const rpcWrap = async command => {
+    if (command.action === 'work_pending') {
+      const reply = await w.server(command);
+      // 服务端的队列视图（20261202120000_train_hosted_queue_v1.sql）里被撤回准入的成员根本不入视图，剩下的在视图内连续编号；
+      // 把原名次挖空（首位 position=2）会被客户端当成 POSITION_GAP（train-maintenance.mjs:424 要求首位 position===1），
+      // 那是替身造出来的假等待，不是产品行为。
+      const queue = reply.queue.filter(m => m.pr !== revoked.pr).map((m, i) => ({ ...m, position: i + 1 }));
+      return { ...reply, queue };
+    }
+    const batchCommand = /^(batch_|staging_|landing_|required_run)/.test(command.action) && !exempt.includes(command.action)
+      && command.action !== 'batch_read';
+    const carriesRevoked = batchCommand
+      && (command.batchId === firstBatch || command.members?.some(m => m.pr === revoked.pr) === true);
+    if (carriesRevoked) return { status: 'rejected', error_code: 'ci_work_lease_stale', reason: 'ci_work_lease_stale' };
+  };
+  const cleanupsBefore = w.effects.cleanups.length;
+  const stale = await beatOf(w, { rpcWrap });
+  assert.equal(w.effects.cleanups.length, cleanupsBefore + 1, `本拍应发一次 batch_cleanup：${JSON.stringify(w.effects.cleanups)} ${JSON.stringify(stale)}`);
+  assert.ok(!['FRONT_NEEDS_MAIN_MERGE', 'OWNER_REVIEW_REQUIRED'].includes(w.effects.cleanups.at(-1)[0]), JSON.stringify(w.effects.cleanups));
+  assert.equal(hostedEntry.hostedTickFailure(stale), null, String(hostedEntry.hostedTickFailure(stale)));
+  assert.deepEqual(w.effects.main, [], 'main 不动');
+  const next = await beatOf(w, { rpcWrap });
+  assert.deepEqual(w.effects.batches.at(-1), [kept.pr], `下一拍剩下的成员重新成团：${JSON.stringify(w.effects.batches)}`);
+  assert.notEqual(w.batch?.batchId, firstBatch);
+  assert.equal(hostedEntry.hostedTickFailure(next), null, String(hostedEntry.hostedTickFailure(next)));
+  assert.deepEqual(w.effects.main, [], 'main 不动');
+});

@@ -205,6 +205,13 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
       const successorRefOid = await marker(batch, refs.generationRefOid, effectId, 'land');
       const result = await call('landing_prepare', { ...handle(batch), generationRefOid: refs.generationRefOid, successorRefOid,
         evidence_digest: digest(evidence), requiredRunsSha256: evidence.requiredRunsSha256 });
+      // C11（8cc0bb57）：落地准备被拒且是 ci_work_lease_stale —— 这一批的成员在 waiting_checks 期间被撤回准入（服务端按批成员判，
+      // 除豁免命令外一律该拒）。用 readBatch 刚持有的租约整批清理（batch_cleanup 豁免，reason 不带 blockedMember）；
+      // 受理（state==='invalidated'）回 { state: 'cleaned' } 让 landOneV2 等下一拍重新成团，不判红；清理也被拒则照旧回 null，不吞错。
+      if (result?.status === 'rejected' && result.error_code === 'ci_work_lease_stale') {
+        const cleanup = await call('batch_cleanup', { ...handle(batch), reason: 'PR_NOT_OPEN_OR_CHANGED', observedBaseSha: refs.mainSha });
+        return cleanup?.state === 'invalidated' ? { state: 'cleaned' } : null;
+      }
       return result.effect_key === effectId ? { state: result.state, intent: landingIntent(result) } : null;
     },
     async authorizeLandingSend(intent, evidence) {
