@@ -19,7 +19,7 @@ test('scope names and descriptions are the designed ones', () => {
   assert.deepEqual([...names.PERSONAL_SCOPE_IDS], ['profile', 'global']);
   assert.deepEqual(JSON.parse(JSON.stringify(names.SCOPE_DESCRIPTIONS)), {
     profile: { zh: '你的身份、偏好、长期背景，以及你对 AI 的要求。', en: 'Your identity, preferences, background, and how you want AI to work with you.' },
-    global: { zh: '不属于任何项目的待办、想法和决定，以及各项目的先后安排。', en: 'To-dos, ideas and decisions outside any project, plus priorities across projects.' },
+    global: { zh: '不属于任何项目的任务、想法和决定，以及各项目的先后安排。', en: 'Tasks, ideas and decisions outside any project, plus priorities across projects.' },
     project: { zh: '该项目的目标、任务、决定和进展。', en: "This project's goals, tasks, decisions and progress." },
   });
   assert.equal(names.isNamedScope('project:x'), false);
