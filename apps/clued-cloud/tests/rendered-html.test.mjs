@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-test("production build includes the BeamingFace account entry", async () => {
+test("production build includes the Whimwren account entry", async () => {
   // The vinext bundle imports cloudflare:workers and cannot run in Node's ESM
   // loader. The build gate emits the server bundle; this verifies that its
   // compiled account entry still contains the expected content.
@@ -15,7 +15,7 @@ test("production build includes the BeamingFace account entry", async () => {
   ].join("\n");
   assert.ok(/Good finds\./i.test(built));
   assert.ok(/Happy faces\./i.test(built));
-  assert.ok(/BeamingFace/.test(built));
+  assert.ok(/Whimwren/.test(built));
   assert.doesNotMatch(built, /Clued by Pixel Gravity/i);
 });
 

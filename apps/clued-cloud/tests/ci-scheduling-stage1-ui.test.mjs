@@ -151,7 +151,7 @@ test('retired/revoked nodes offer no replacement; server connection reminders ar
 
 test('Native CI page makes no protected call while signed out and keeps the phase boundary visible', t => {
   const f = fixture(); t.after(() => f.unmount()); f.emit(null, 'INITIAL_SESSION');
-  assert.equal(f.calls.length, 0); assert.ok(f.text().includes('登录 BeamingFace'));
+  assert.equal(f.calls.length, 0); assert.ok(f.text().includes('登录 Whimwren'));
   assert.ok(f.text().includes('准备阶段 · 尚未启用调度'));
 });
 

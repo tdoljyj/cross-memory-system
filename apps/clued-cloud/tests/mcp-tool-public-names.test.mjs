@@ -111,7 +111,7 @@ test("T3 tools/call accepts whimwren_ and clued_ names identically", async () =>
     assert.equal(legacy.status, 200, `${sample.name}: legacy call must be served`);
     assert.equal(modern.status, 200, `${sample.name}: public call must be served, not 404 Unknown`);
     const text = JSON.stringify(modern.envelope);
-    assert.doesNotMatch(text, /Unknown BeamingFace continuity tool/, sample.name);
+    assert.doesNotMatch(text, /Unknown Whimwren continuity tool/, sample.name);
     assert.ok(legacy.calls.length > 0, `${sample.name}: the legacy call must reach the database`);
     assert.deepEqual(modern.calls, legacy.calls, `${sample.name}: both names must send the same upstream RPC`);
     for (const call of modern.calls) {
@@ -127,7 +127,7 @@ test("T3 tools/call accepts whimwren_ and clued_ names identically", async () =>
   assert.equal(bootstrapModern.status, 200, "whimwren_agent_bootstrap must be served");
   const profileModern = await callRaw("whimwren_account_profile", { ctx: authCtx() });
   assert.equal(profileModern.status, 200, "whimwren_account_profile must be served when authenticated");
-  assert.doesNotMatch(JSON.stringify(profileModern.envelope), /Unknown BeamingFace continuity tool/);
+  assert.doesNotMatch(JSON.stringify(profileModern.envelope), /Unknown Whimwren continuity tool/);
 });
 
 // T5: a whimwren_ write tool that succeeds wakes the projection refresh;
@@ -163,6 +163,6 @@ test("T7 unknown public names are still unknown", async () => {
     const before = await callRaw(legacy);
     assert.equal(modern.status, before.status);
     assert.equal(modern.status, 404);
-    assert.match(JSON.stringify(modern.envelope), /Unknown BeamingFace continuity tool\./);
+    assert.match(JSON.stringify(modern.envelope), /Unknown Whimwren continuity tool\./);
   }
 });

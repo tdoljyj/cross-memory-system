@@ -85,7 +85,7 @@ test('signed out: no calls, a link to sign in', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   f.emit('INITIAL_SESSION', null);
   assert.equal(f.calls.length, 0);
-  assert.ok(f.text().includes('登录 BeamingFace'));
+  assert.ok(f.text().includes('登录 Whimwren'));
 });
 
 test('marking ci-admission takes a purpose, is two steps, and starts 5 minutes later', async t => {
