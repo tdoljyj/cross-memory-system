@@ -66,7 +66,7 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     const executor = await row();
     assert.equal(executor.binding_id, anchor);
     assert.equal((await hosted(claims())).result?.status, 'ok');
-    assert.equal(await audits(), 1, '剩余过半不再延');
+    assert.equal(await audits(), 1, '一天内不再延');
     // 到期时刻已过、清扫还没来：带证明的调用照通并续上，随后的清扫不吊销它。
     await remaining('-1 minute');
     const late = await hosted(claims());
@@ -89,5 +89,22 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     assert.equal((await hosted(claims(), 'clued_record_mutate')).error_code, 'HOSTED_IDENTITY_RPC');
     assert.ok(await days() < 2, '被拒的调用不续期');
     assert.equal(await audits(), 2);
+  });
+
+  await t.test('④ 剩 20 天（生产现状）：下一次调用即续到 30 天；一天内不再延，满一天再延', async () => {
+    await remaining('20 days');
+    const n = await audits(), v = await version();
+    const first = await hosted(claims());
+    assert.deepEqual([first.hosted_identity, first.result?.status], ['ok', 'ok'], JSON.stringify(first));
+    assert.ok(first.extended_to, '剩 20 天这次就该续');
+    assert.ok(await days() > 29.9);
+    assert.deepEqual([await audits(), await version()], [n + 1, v + 1]);
+    assert.equal((await hosted(claims())).extended_to, null, '刚续过不再写');
+    await remaining('29 days 1 hour');
+    assert.equal((await hosted(claims())).extended_to, null, '距上次顺延不满一天不写');
+    await remaining('28 days 23 hours');
+    assert.ok((await hosted(claims())).extended_to, '满一天就续');
+    assert.ok(await days() > 29.9);
+    assert.deepEqual([await audits(), await version()], [n + 2, v + 2]);
   });
 });
