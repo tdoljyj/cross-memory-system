@@ -53,7 +53,7 @@ test('合入成功：update-branch 带 expected_head_sha，核过合并提交后
   assert.deepEqual(gh.of('PUT', '/update-branch').map(c => c.body), [{ expected_head_sha: HEAD }]);
   const [check] = gh.of('POST', '/check-runs');
   assert.deepEqual([check.body.name, check.body.head_sha, check.body.status, check.body.conclusion, check.body.external_id],
-    ['kooyumi-main-merge', MERGED, 'completed', 'success', `main-merge:1:${PR}:${HEAD}:${MAIN}`]);
+    ['whimwren-main-merge', MERGED, 'completed', 'success', `main-merge:1:${PR}:${HEAD}:${MAIN}`]);
   // 令牌：只要带起用的三项权限；之后的读写都用它（不是 JWT）。
   const [mint] = gh.of('POST', '/access_tokens');
   assert.deepEqual(mint.body, { repositories: ['repo'], permissions: { ...BRING_UP_PERMISSIONS } });
