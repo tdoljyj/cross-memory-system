@@ -563,7 +563,7 @@ test('33670baf 两种分份作业的 Run 步从 affected-plan 的输出拿秒数
 });
 
 // #1660 那次 Windows 实测表（675 键，摘要 f19584f6f700，shard-seconds-latest 取自 staging 运行 48739612040 及之前）里，
-// 这 9 个整跑套件用到的 221 个键。
+// 这 9 个整跑套件用到的 220 个键。
 const under = (prefix, names) => Object.fromEntries(Object.entries(names).map(([name, value]) => [`${prefix}${name}.test.mjs`, value]));
 const SECONDS_1660_WIN = {
   ...under('work/independent-ci-resident-v1/rollout/test/', {
@@ -584,7 +584,7 @@ const SECONDS_1660_WIN = {
     'first-install-host-pwsh': 2, 'first-install-node-key-flow': 3, 'first-install-r5-defects': 20,
     'first-install-r5-host-prep': 15, 'first-install-r5-launcher': 46, 'first-install-r5-node-key': 1,
     'first-install-state-parent': 16, 'first-install-switch': 16, 'fleet-facts-wiring': 6, 'fleet-facts': 8,
-    'fleet-lag-alert': 1, 'fleet-node-children-1': 3, 'fleet-node-children-2': 123, 'fleet-node-children-3': 59,
+    'fleet-node-children-1': 3, 'fleet-node-children-2': 123, 'fleet-node-children-3': 59,
     'fleet-node-children': 1, 'fleet-node-powershell': 104, 'fleet-wsl-capacity': 1, 'install-progress': 10,
     'instance-lock': 1, 'intake-pause': 2, 'launcher-verify-not-passed': 19, 'linux-quiescence-deadline': 1,
     'linux-quiescence-jobs': 1, 'm5b-import-argv': 2, 'm5b-reinstall-regressions': 4, mailbox: 1,

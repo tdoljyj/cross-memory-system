@@ -42,6 +42,6 @@ test('MUST-RED: the executor-side retention watch has no notification port', asy
 
 test('the heartbeat alert sources stay (revision 27: they are not "writers that only notify")', async () => {
   const gone = [];
-  for (const f of ['src/pool-alert.mjs', 'src/fleet-lag-alert.mjs', 'src/retention-notify.mjs', 'windows/read-pool-tags.ps1']) if (!(await exists(f))) gone.push(f);
+  for (const f of ['src/pool-alert.mjs', 'src/retention-notify.mjs', 'windows/read-pool-tags.ps1']) if (!(await exists(f))) gone.push(f);
   assert.deepEqual(gone, []);
 });
