@@ -6,7 +6,7 @@
   - 登记了 `repo`、`storage`、`record` 三个 kind，当前只有"认领时冲突"这一个门口。
   - 只含裸路径的写集判定结果与 v1 完全相同。
   - verify 的覆盖判定保持字面：裸路径只被裸路径覆盖，`repo:` 不覆盖。GitHub 门口在第 5 步知道仓库身份后再放开。
-  - kind 至少两个字符：单个字母加冒号（`C:/Clued/...`）是 Windows 盘符，按裸路径处理（生产里已有这种写集）。根目录文件名以两个以上字符加冒号开头（如 `ab:foo`）的变更路径会被当作未登记的 kind，verify 报错，按 fail closed 处理。
+  - kind 至少两个字符：单个字母加冒号（`C:/Whimwren/...`）是 Windows 盘符，按裸路径处理（生产里已有这种写集）。根目录文件名以两个以上字符加冒号开头（如 `ab:foo`）的变更路径会被当作未登记的 kind，verify 报错，按 fail closed 处理。
   - 已应用 clued-prod（2026-10-02，生产版本 `20261002181833`）。
 - 第 2 步（Owner 2026-10-03 选定，Decision `6214c17f`，Task `b244a345`）：迁移 `20261003080000_work_claims_storage_door.sql`，Worker `worker/storage-agent-tools.ts` 与 `worker/continuity.ts`，测试 `apps/whimwren-cloud/tests/resource-center-storage-work-claim-db.fixture.mjs` 与 `resource-center-agent-tools.test.mjs`。PR #518 合并，已应用 clued-prod（2026-10-03，生产版本 `20261003071945`），Worker 已发布（release run 37106011605）。与 §4.2 的不同与补充：
   - 门卫是 `clued_private.work_claim_gate_v1`（§3.1 的判定，`mode` 支持 `collision_only` 与 `require_claim`），被拒时返回 `{status:"rejected", error_code, ...}` 而不抛异常，并写一条 `WORK_CLAIM_REJECTED` 回执（`attempted_operation` 为 `clued-storage:storage_submit` 或 `clued-storage:storage_trash_batch`）。

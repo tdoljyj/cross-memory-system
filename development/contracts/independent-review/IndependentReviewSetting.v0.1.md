@@ -8,7 +8,7 @@ One account setting, **独立审核自动授权** (the independent-review permis
 |---|---|---|
 | `clued_independent_review_setting_v1` | `{}` | effective enabled flag, version, default marker and last change Receipt |
 | `clued_independent_review_setting_set_v1` | `{enabled: boolean, base_version: integer}` | committed change, no-op or version conflict with current state |
-| existing `clued_session_resume` | existing authorized inputs | `independent_review` with current account policy |
+| existing `whimwren_session_resume` | existing authorized inputs | `independent_review` with current account policy |
 | existing checkpoint renewal | existing checkpoint inputs | `session_renewal.independent_review` with current policy |
 
 The two settings RPCs are Native direct-account calls, protected by `authorization_owner_v12`; a Binding, delegated OAuth login, caller-supplied account ID or other account cannot change this account's setting. The private table has RLS and no client grants. Helpers are private and have no client EXECUTE grant. The Agent can observe its authenticated account policy through its already authorized restore; no new MCP tool or reconnection is needed.

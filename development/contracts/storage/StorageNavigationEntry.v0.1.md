@@ -6,8 +6,10 @@ Canonical decision, a grant or proof that a production update completed.
 
 ## Reserved target
 
-`00_从这里开始/Clued_资料中心使用前必读.md`, relative to the authenticated
+`00_从这里开始/Whimwren_资料中心使用前必读.md`, relative to the authenticated
 connection's managed root, is the single existing live navigation projection.
+A root set up before the rename keeps its existing
+`00_从这里开始/Clued_资料中心使用前必读.md`; the policy accepts either name as that entry.
 Its stable filename is a layout rule, not an account or provider identifier.
 It points to authoritative material and cannot itself replace Canonical truth.
 

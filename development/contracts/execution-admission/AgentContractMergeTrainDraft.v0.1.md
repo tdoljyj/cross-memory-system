@@ -64,5 +64,5 @@ The links to `#appendix-a3` and `#appendix-a5` in the proposed text point at the
 
 1. Independent review of this draft together with MergeAdmission v0.2 (rule `01d4ba7d`).
 2. Owner acceptance of the text, recorded as a Decision.
-3. Owner Grant for the publication; Whimwren publishes the new version, and `config/clued-components.json` and the served `/clued-agent.md` follow the normal contract release path.
+3. Owner Grant for the publication; Whimwren publishes the new version, and `config/clued-components.json` and the served `/whimwren-agent.md` follow the normal contract release path.
 4. Only then does the Owner turn `strict` off (design step 7).

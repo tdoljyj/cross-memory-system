@@ -1,6 +1,6 @@
 # Host Capability Snapshot 2026-10-07
 
-Plugin line S3 (Task `9966975d`, Owner Decisions `e577beb6` and `bfc51984`). This is a Qualification input in the sense of Cross-Host v0.2.6 §2.4 and §55.1. It is a dated record of what the Hosts' public documentation said on 2026-10-07. It is **not** Clued Core semantics and **not** a Qualification result: every row still has to be confirmed by a run on the real surface (§23, §41.0 S3). It succeeds the 2026-09-24 snapshot in baseline §55.1 and the `capability_snapshot_ref 'v0.2.6 §55.1 2026-09-24'` on the registry's host rows.
+Plugin line S3 (Task `9966975d`, Owner Decisions `e577beb6` and `bfc51984`). This is a Qualification input in the sense of Cross-Host v0.2.6 §2.4 and §55.1. It is a dated record of what the Hosts' public documentation said on 2026-10-07. It is **not** Whimwren Core semantics and **not** a Qualification result: every row still has to be confirmed by a run on the real surface (§23, §41.0 S3). It succeeds the 2026-09-24 snapshot in baseline §55.1 and the `capability_snapshot_ref 'v0.2.6 §55.1 2026-09-24'` on the registry's host rows.
 
 Marks follow §24.1 and §25.3:
 - `SUPPORTED`: the documentation says so and the S3 run still has to confirm it.
@@ -10,7 +10,7 @@ Marks follow §24.1 and §25.3:
 
 ## Anthropic
 
-| Surface | Remote MCP (Clued connector) | Skills | Hooks (H1) | Sub-agents | Plugin |
+| Surface | Remote MCP (Whimwren connector) | Skills | Hooks (H1) | Sub-agents | Plugin |
 |---|---|---|---|---|---|
 | Web Chat | SUPPORTED: custom connector by URL (Customize > Connectors), Streamable HTTP, OAuth. One custom connector on Free; Team and Enterprise owners add it, members connect. | SUPPORTED (code execution on) | UNSUPPORTED: plugin hooks are ignored in chat | UNSUPPORTED | CONDITIONAL: paid plans; chat loads skills, commands and remote MCP from a plugin |
 | Desktop Chat | SUPPORTED: same account connectors as web | SUPPORTED | UNSUPPORTED | UNSUPPORTED | CONDITIONAL: as web |
