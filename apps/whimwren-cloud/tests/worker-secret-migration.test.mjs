@@ -195,11 +195,12 @@ test('text vars are skipped whether the config carries their old or their new na
 // B6 PR-6b adds WHIMWREN_COM_OAUTH_ORIGIN (the whimwren.com issuer origin), making it twelve.
 // B8-I (489152fa) retires WHIMWREN_OAUTH_ORIGIN and WHIMWREN_ALT_OAUTH_ORIGIN (the parked pixelgrav.com issuers): ten.
 // Contract v81 (a8bc51fa) adds WHIMWREN_RESPONSE_REMINDERS_V1 (key reminders in responses): eleven.
-test('readVarNames reads exactly the real wrangler.production.jsonc eleven text vars', () => {
+// Task 1f0a73f9 (M2 issuance) adds WHIMWREN_MODEL_M2_ISSUANCE_V1 (production M2 qualification issuer switch): twelve.
+test('readVarNames reads exactly the real wrangler.production.jsonc twelve text vars', () => {
   const names = readVarNames(fileURLToPath(new URL('../wrangler.production.jsonc', import.meta.url)));
   assert.deepEqual(names.slice().sort(), ['PROJECT_VIEWS_V2',
     'WHIMWREN_COM_OAUTH_ORIGIN', 'WHIMWREN_DELEGATED_OAUTH_V12', 'WHIMWREN_DEVELOPMENT_CONTEXT_V14', 'WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1',
-    'WHIMWREN_MODEL_DOMAIN_SOURCE_V1', 'WHIMWREN_OWNER_NOTIFY_WAKE_URL',
+    'WHIMWREN_MODEL_DOMAIN_SOURCE_V1', 'WHIMWREN_MODEL_M2_ISSUANCE_V1', 'WHIMWREN_OWNER_NOTIFY_WAKE_URL',
     'WHIMWREN_OWNER_REQUESTS_V1', 'WHIMWREN_RESPONSE_REMINDERS_V1', 'WHIMWREN_STORAGE_BINARY_V1', 'WHIMWREN_WEB_ORIGINS']);
 });
 
