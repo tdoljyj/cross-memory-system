@@ -91,10 +91,23 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件改成 whimwren-tested-tree.json，同一 PR 登记一个；
   // IFE2E 的临时文件与工件名改成 whimwren-tested-tree*，先预登记一个，工作流 PR 再装上它。
   // External2 退役删了两个交接工作流（共三个 Source）和三份 native617 待审 Source：盘上少 6 个，放回后是退役前的 80 个。
-  assert.equal(sources(decoded).length,74);
+  // Whimwren 改名 B4（预登记）：五个门控工作流只改作业变量名（CLUED_* -> WHIMWREN_*），先预登记五个，工作流 PR 再装上。
+  assert.equal(sources(decoded).length,79);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  // Whimwren 改名 B4（预登记）：五个后来的 Source，登记时工作流还没改（盘上仍是各自已装的前一版）；先剥掉，再往前投历史。
+  for(const [file,before,blob] of [['.github/workflows/contract-placement.yml','3640f0895cc72caffb8b2bc0c1df21b76b4b5340','0f00c642b813551f15a7617a5af50397b66f4528'],
+    ['.github/workflows/gitleaks.yml','c7e58a7a1e9bc383aac38105fd14639498bffdc2','e17e18a6fc581e47e42884119a0a4fe4ad8cc64c'],
+    ['.github/workflows/trivy.yml','c4b2a0b5d26c77c42dd4dcceb7393f467a608921','1f7382c531bbd20e3a67fea71c05cce9a2033b87'],
+    ['.github/workflows/whimwren-g4-database.yml','0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07','1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c'],
+    ['.github/workflows/information-flow-e2e.yml','1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e','b94079eb97311d200158836f79da672af3565747']]) {
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),before,file);
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob]),file);
+    delete oldRoles.workflows[file].sources[blob];
+  }
   restoreRetiredExternal2(original,oldRoles);
   assert.equal(sources(original).length,80);
   // Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 改名版已在盘上（预登记过），它的前一版（5d46d256）仍登记着；先剥掉。

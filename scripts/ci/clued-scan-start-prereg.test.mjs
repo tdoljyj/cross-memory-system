@@ -319,6 +319,40 @@ const step3Unrename = text => B7_STEP3_JOB_NAMES.reduce((t, row) => t.replace(`\
 const readPreStep3 = file => step3Unrename(envUnrename(file, gateUnrename(file, readDisk(file))));
 // The workflow on disk as it was before B7 moved it to the whimwren label (the history blocks below bind to these bytes).
 const preB7 = file => b7LabelUnswap(readPreStep3(file));
+// Whimwren 改名 B4（预登记）：五个门控工作流只改作业变量名，别的字节不变：门里的 CLUED_ADMISSION_GATE_SOURCE /
+// _WAIT_SECONDS 只设新名 WHIMWREN_*（IFE2E 的门没有这两行，不动）；contract-placement 作业和 IFE2E 的“Isolate local
+// Supabase ports”一步先设新名、旧名照设（行内脚本仍读旧名）。每个都是预登记的后一个 Source，盘上仍是已装的前一版；
+// gitleaks / trivy / IFE2E 另各有一条普通 CI 目录行（gitleaks / trivy 的冻结门是 3f48159e… 的改名版）。
+const B4_ENV_GATE = [["          CLUED_ADMISSION_GATE_SOURCE:", "          WHIMWREN_ADMISSION_GATE_SOURCE:"],
+  ["          CLUED_ADMISSION_GATE_WAIT_SECONDS:", "          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:"]];
+const b4Both = (key, value) => [`          CLUED_${key}: ${value}\n`, `          WHIMWREN_${key}: ${value}\n          CLUED_${key}: ${value}\n`];
+const B4_ENV_SOURCES = [
+  { file: '.github/workflows/contract-placement.yml', before: '3640f0895cc72caffb8b2bc0c1df21b76b4b5340',
+    after: '0f00c642b813551f15a7617a5af50397b66f4528', sha256: '8b105a255724073920855af6d5eb3776692f433afa587cc3eba6fc6e19788c93',
+    swaps: [...B4_ENV_GATE, b4Both('AUTOMATION_SELF_HOSTED', '${{ needs.admission-gate.outputs.automation_self_hosted }}')],
+    gate: '9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5',
+    roles: [['contract-placement', 'ca5a266ac5533bbf114f48a5c93a4e2792c64b651607bd581c9ef7846b52606c']], definitions: true, ordinary: false },
+  { file: '.github/workflows/gitleaks.yml', before: 'c7e58a7a1e9bc383aac38105fd14639498bffdc2',
+    after: 'e17e18a6fc581e47e42884119a0a4fe4ad8cc64c', sha256: '59cd67f72d6eda22ad4d5d454b4021f148da0536f7085976e8b9434055cfbb08',
+    swaps: B4_ENV_GATE, gate: '9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5',
+    roles: [['gitleaks-trusted-self-hosted', '26b339bf5c61c0b9b570e8a598c91c7ce9ef63bbb567da4f8dc05bd0ec6cb14d']], definitions: true, ordinary: true },
+  { file: '.github/workflows/trivy.yml', before: 'c4b2a0b5d26c77c42dd4dcceb7393f467a608921',
+    after: '1f7382c531bbd20e3a67fea71c05cce9a2033b87', sha256: '980dcc442258cc1dbd08d729c58fe434a67fed35e53a67848c80799efdb40162',
+    swaps: B4_ENV_GATE, gate: '9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5',
+    roles: [['trivy-trusted-self-hosted', '26234638a1899a84b554e69665d78d4c3b878802837cfa8782419fde1b535f0b']], definitions: true, ordinary: true },
+  { file: '.github/workflows/whimwren-g4-database.yml', before: '0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07',
+    after: '1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c', sha256: 'a2bc218e7de4f77ac09672c53a18f537364935b026862c5d7fc5b07c76480400',
+    swaps: B4_ENV_GATE, gate: '104912c7993d76961b6ba08a56e51adaf39ad8f7a2408ef1c5e9e10e9d4143a9',
+    roles: [['database-gate-trusted-self-hosted', '61079f470b47262efefe7c19bc4146f8d9c5e4a1b45756a26321a7d62f8082fb'],
+      ['database-gate-untrusted-hosted', 'e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132']], definitions: false, ordinary: false },
+  { file: '.github/workflows/information-flow-e2e.yml', before: '1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e',
+    after: 'b94079eb97311d200158836f79da672af3565747', sha256: 'c1ad41cf047e86d37752589c49f6f8302925a3919efb1d5a03e53e55ce0ae5e0',
+    swaps: [b4Both('IFE2E_RUN_ID', '${{ github.run_id }}')], gate: 'a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15',
+    roles: [['e2e-trusted-self-hosted', 'c63bf2e736ef040af138199c343c7079b1f40aa8aa75a9c516713c8026191822'],
+      ['e2e-untrusted-hosted', 'c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be']], definitions: true, ordinary: true },
+];
+const b4EnvRename = (text, row) => row.swaps.reduce((t, [from, to]) => {
+  assert.equal(t.split(from).length, 2, `${row.file}: ${from}`); return t.replace(from, to); }, text);
 function parseYaml(text) {
   assert.equal(require('yaml/package.json').version, '2.9.0', 'the registration parser is lockfile-pinned');
   const doc = yaml.parseDocument(text, { version: '1.2', uniqueKeys: true, strict: true, merge: false });
@@ -421,6 +455,24 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
+  // Whimwren 改名 B4（预登记）：每个后一个 Source 用锁定解析器从登记簿文本复编译，就是盘上已装的前一版只改了作业变量名；先剥掉。
+  for (const row of B4_ENV_SOURCES) {
+    const installed = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
+    assert.equal(workflowBlob(installed), row.before, `${row.file} is still its installed predecessor`);
+    const text = source(row.file, row.after);
+    assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
+    assert.equal(text, b4EnvRename(installed, row), `${row.file} differs from its predecessor only in the env names`);
+    assert.doesNotMatch(text, /^\s*CLUED_ADMISSION_GATE_/m, row.file);
+    assert.equal(sha256Hex(workflowJobs(text).find(job => job.name === 'admission-gate').lines.join('\n')), row.gate, row.file);
+    const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
+    assert.equal(picked.length, 1, row.file);
+    const roles = rolesBefore.workflows[row.file].sources[row.after];
+    assert.deepEqual(roles.map(role => [role.job_id, role.definition_sha256]), row.roles, row.file);
+    assert.equal(roles.every(role => Object.hasOwn(role, 'definition')), row.definitions, row.file);
+    assert.deepEqual(compileRegisteredWorkflow(text, { primary_ids: row.roles.map(([job]) => job), parseYaml, accepted_roles: roles }), picked[0], row.file);
+    profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
+    delete rolesBefore.workflows[row.file].sources[row.after];
+  }
   // External2 退役：先把这个 PR 删掉的条目原样放回，回到退役前那一版，下面各段照旧往前投。
   restoreRetiredExternal2(profileBefore, rolesBefore);
   // Whimwren 改名 B7: bind each native617 pending Source to the workflow on disk, then project it back to its clued-label
@@ -967,7 +1019,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   const anchor = 'const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze(';
   const start = admission.indexOf(anchor) + anchor.length, end = admission.indexOf(']);', start);
   const descriptors = JSON.parse(admission.slice(start, end + 1));
-  assert.equal(descriptors.length, 27);
+  assert.equal(descriptors.length, 30);
   assert.equal(roleDefinitionDigest(descriptors.slice(0, 13)), 'fd91deb730baa43753ecd06acf169f030ea8be747de65613f3da8d774012b95b');
   assert.deepEqual(descriptors.slice(13,15), SOURCES.map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
@@ -1020,6 +1072,16 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   assert.deepEqual(descriptors[26], { file: B7_TAIL_IFE2E.file, predecessor_blob: B7_TAIL_IFE2E.before,
     candidate_blob: B7_TAIL_IFE2E.after, candidate_sha256: B7_TAIL_IFE2E.sha256, gate_sha256: B7_TAIL_IFE2E.gate,
     roles: B7_TAIL_IFE2E.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })) });
+  // Whimwren 改名 B4（预登记）：gitleaks / trivy / IFE2E 的作业变量改名版各跟在已装的前一版后面；gitleaks / trivy 的冻结门是改名版。
+  assert.deepEqual(descriptors.slice(27), B4_ENV_SOURCES.filter(row => row.ordinary).map(row => ({
+    file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
+    gate_sha256: row.gate, roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
+  })));
+  for (const row of B4_ENV_SOURCES.filter(row => row.ordinary)) {
+    const gate = text => sha256Hex(workflowJobs(text).find(job => job.name === 'admission-gate').lines.join('\n'));
+    assert.equal(gate(source(row.file, row.before)), row.file === B7_TAIL_IFE2E.file ? B7_TAIL_IFE2E.gate : GATE_SHA, row.file);
+    assert.equal(gate(source(row.file, row.after)), row.gate, row.file);
+  }
   for (const row of B7_STEP3_SCAN_START.rows) {
     const gate = text => sha256Hex(workflowJobs(text).find(job => job.name === 'admission-gate').lines.join('\n'));
     assert.equal(gate(source(row.file, row.before)), GATE_SHA, row.file);
