@@ -1274,7 +1274,7 @@ test("runner hook (Decision d8bc893c): with its read-only App configured, the ho
 
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
 test("the hook component is the file runners load from main; the earlier immutable sources stay for their pins", () => {
-  assert.equal(COMPONENT_VERSION, "1.0.10");
+  assert.equal(COMPONENT_VERSION, "1.0.11");
   const manifest = JSON.parse(fs.readFileSync(new URL("../../config/clued-components.json", import.meta.url), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-job-started");
   assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["clued-runner-job-started.mjs"], "clued-runner-job-started.mjs"]);
@@ -1733,6 +1733,34 @@ test('丁′③PR 路由：改了工作流的 PR head 凭 kooyumi-admission-veri
   assert.match(result.reason, /hosted admission 90: succeeded/);
   const red = { ...nativeScript(), [HOSTED_ADMISSION]: { body: { total_count: 1, check_runs: [hostedCheck({ external_id: 'pr:10:run:777' })] } } };
   assert.equal((await run({}, red)).result.allow, false);
+});
+
+// 任务 9280bdc2（PLAN-9280bdc2-runner-refuse-20261216 §3–4）：托管准入检查从 12-16 起 external_id 带 :publication:<uuid> 后缀
+// （发方 clued-work-admission.mjs:3991；读方 EXTERNAL_ID 第 3214 行接受它）。钩子的 hostedAdmissionCheck 绑定正则也要接受这个可选后缀；
+// 后缀格式错、别的 PR 号仍不认，结论仍须 success。时间一律用注入时钟（本文件在 config/test-clock-debt.txt）。
+const HOSTED_SUFFIX_OBSERVED = Date.parse(RUN_CREATED) + 1_000;
+const PUBLICATION = 'b17dc473-4c5a-4f6b-8d7e-9a0b1c2d3e4f';
+const hostedDecideAt = (check) => decide({ env: env(),
+  fetchImpl: fakeFetch({ [RUN]: thisRun(), ...nativeScript(), [NATIVE]: { body: { total_count: 0, check_runs: [] } },
+    [HOSTED_ADMISSION]: { body: { total_count: 1, check_runs: [check] } } }).fetchImpl,
+  readFile: (p) => (p === '/token' ? 'ghp_read\n' : prEvent()), now: () => HOSTED_SUFFIX_OBSERVED, sleep: async () => {} });
+
+test('任务 9280bdc2：带 :publication:<uuid> 后缀的托管准入 success 认作该 PR 的准入', async () => {
+  const result = await hostedDecideAt(hostedCheck({ external_id: `pr:9:run:777:publication:${PUBLICATION}` }));
+  assert.equal(result.allow, true, result.reason);
+  assert.match(result.reason, /hosted admission 90: succeeded/);
+  // 后缀格式不对的不认。
+  for (const external_id of [`pr:9:run:777:publication:${PUBLICATION.slice(0, -1)}`, `pr:9:run:777:publication:${PUBLICATION.toUpperCase()}`,
+    'pr:9:run:777:publication:', 'pr:9:run:777:publication:not-a-uuid', `pr:9:run:777:publication:${PUBLICATION}:extra`, `pr:9:run:777:publication-${PUBLICATION}`]) {
+    const bad = await hostedDecideAt(hostedCheck({ external_id }));
+    assert.equal(bad.allow, false, external_id);
+  }
+  // 别的 PR 号带后缀也不认。
+  const other = await hostedDecideAt(hostedCheck({ external_id: `pr:10:run:777:publication:${PUBLICATION}` }));
+  assert.equal(other.allow, false, '别的 PR 号带后缀');
+  // 后缀认了，结论仍须 success。
+  const red = await hostedDecideAt(hostedCheck({ external_id: `pr:9:run:777:publication:${PUBLICATION}`, conclusion: 'failure' }));
+  assert.equal(red.allow, false, '带后缀但结论 failure');
 });
 
 // Targeted-test admission (PLAN-targeted-balanced-allocation-20261130 §12.1, Decision d4d78dc5; V7's second kind of

@@ -326,7 +326,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const HOOK_VERSION = "native-admission-no-wait-v1";
-export const COMPONENT_VERSION = "1.0.10";
+export const COMPONENT_VERSION = "1.0.11";
 
 // Transient reads (see the header).
 export const READ_ATTEMPTS = 3;
@@ -581,7 +581,9 @@ export async function hostedAdmissionCheck(fetchImpl, token, repository, headSha
     if (page === 10 || body.check_runs.length === 0) throw new Error("Hosted admission checks are incomplete.");
   }
   const observed = typeof observedAt === "function" ? observedAt() : observedAt;
-  const boundTo = (check) => /^pr:([1-9][0-9]{0,9}):run:[1-9][0-9]{0,19}$/.exec(String(check?.external_id ?? ""))?.[1];
+  // 任务 9280bdc2（PLAN-9280bdc2-runner-refuse-20261216 §3）：托管准入检查自 12-16 起带 :publication:<uuid> 后缀；与
+  // scripts/ci/clued-work-admission.mjs 的 EXTERNAL_ID 同形。结论仍须 success。
+  const boundTo = (check) => /^pr:([1-9][0-9]{0,9}):run:[1-9][0-9]{0,19}(?::publication:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/.exec(String(check?.external_id ?? ""))?.[1];
   const newest = checks.filter(check => check?.name === HOSTED_ADMISSION_CHECK && check.head_sha === headSha
     && Number(check.app?.id) === HOSTED_ADMISSION_APP_ID && boundTo(check) === String(prNumber))
     .sort((a, b) => Number(b.id) - Number(a.id))[0] ?? null;
