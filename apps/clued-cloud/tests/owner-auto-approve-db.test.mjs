@@ -114,11 +114,14 @@ test('owner auto-approval: the switch approves requests at once, never connectio
     assert.equal(list.auto_approve.expires_at, null);
     assert.equal((await admin.query(`select count(*)::int n from clued_private.owner_auto_approve_settings_v1
       where user_id=$1`, [userId])).rows[0].n, 0, 'reading a default does not create a setting or receipt');
-    const excluded = ['connection.permission', 'model.dataset_split.bootstrap', 'model.dataset_split.producer', 'model.dataset_split.recognize',
-      'model.dataset_split.verify'];
+    // f7d96f7b：清单随迁移走——ci.hosted_identity 仍永不自动（20261206090000）；ci.connection_renew 与 fleet.accept 并入自动
+    // （20261207010000），script.identity 登记即自动（20261212000000）。
+    const excluded = ['ci.hosted_identity', 'connection.permission', 'model.dataset_split.bootstrap', 'model.dataset_split.producer',
+      'model.dataset_split.recognize', 'model.dataset_split.verify'];
     assert.deepEqual(list.auto_approve.excluded.map((x) => x.action), excluded);
     assert.deepEqual(list.auto_approve.covers,
-      ['ci.resident_upgrade', 'migration.production', 'release.production', 'repo.protected_change', 'work_claim.extra_claims']);
+      ['ci.connection_renew', 'ci.resident_upgrade', 'fleet.accept', 'migration.production', 'release.production',
+        'repo.protected_change', 'script.identity', 'work_claim.extra_claims']);
     const defaultGrant = committed(await ask({ action: 'release.production', resources: [sha('0')] }));
     assert.equal(defaultGrant.request.status, 'approved_once');
     const policy = (await admin.query(`select s.policy_source,s.token_id,s.expires_at,r.metadata

@@ -177,6 +177,9 @@ const AUTHORIZATION_DB_TESTS = [
   'work-claims-release-pr-open-db',
   // Script identity: a script's P-256 key registered under its anchoring connection, used through /script-identity/v1 (7a226a65).
   'script-identity-db',
+  // f7d96f7b：入口拒跑，纳入必需套件。这两个数据库套件不在任何必需套件清单里，--run-files 一直抛 suite does not run，
+  // 豁免表（ci-uncovered-tests.json）里记着它们的过时期望；它们测的函数仍在用，纳入 production-schema 执行，期望随本批改。
+  'ci-admission-handover-db', 'owner-auto-approve-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
 // What those tests read besides the migrations: their shared test helpers, the worker code some of them bundle, the
 // Resource Center host and policy modules, the context compiler and the vendored Information Flow and DatasetSplit

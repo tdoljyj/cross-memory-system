@@ -1326,6 +1326,13 @@ test('a node script command takes its script and its test file operands, nothing
     { runs: [one.argv], matched: ['scripts/ci/check-cron-budget.mjs'], accepts: ['scripts/ci/check-cron-budget.mjs'] });
 });
 
+// f7d96f7b：这两个数据库套件曾不在任何必需套件里，--run-files 抛 suite does not run；现在由 production-schema 执行。
+test('交接与自动批准两个数据库套件由 production-schema 执行', () => {
+  for (const file of ['apps/clued-cloud/tests/ci-admission-handover-db.test.mjs', 'apps/clued-cloud/tests/owner-auto-approve-db.test.mjs']) {
+    assert.deepEqual(selectSuites('migration-verify', [file], 'linux').suites, ['production-schema'], file);
+  }
+});
+
 // Every database test, like every other test file, runs in a required suite or is listed in ci-uncovered-tests.json with its
 // kind, reason and Task: check-tests-covered.mjs (its test runs in clued-cloud) checks it; the database exemptions moved there.
 

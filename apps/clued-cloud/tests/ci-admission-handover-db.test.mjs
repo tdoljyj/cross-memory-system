@@ -82,6 +82,13 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     };
     for (const name of ['turing', 'company', 'envci', 'parking', 'parking2', 'spare', 'gone', 'reader']) await bind(name, ['context:read']);
     await bind('claude', ['context:read', 'context:write']);
+    // f7d96f7b: the pre-migration release-door holder gets its own Binding. The install that
+    // 20261119130000_release_door_db_identity_v1.sql runs in its transaction (:267 calling
+    // release_door_install_v1, revoking every live release-door role row and the Bindings holding
+    // them at :237-238) would revoke claude, and 20261211120000_binding_role_release_door_retire_v1.sql
+    // then retires the role; claude must stay live for the worker calls below, so it can no longer
+    // double as the release-door fixture.
+    await bind('release', ['context:read']);
     await bind('writer', ['context:write']);
     await bind('foreign', ['context:read'], stranger);
     for (const name of ['a', 'b']) await bind('second-' + name, ['context:read'], stranger);
@@ -90,11 +97,13 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
       values($1,null,'global','binding_role_set','binding_role','fixture',1,'{}'::jsonb) returning id`, [user])).rows[0].id;
 
     // --- Production before the migration: one live ci-admission holder, an
-    // ended one, and a release door (a role the retirement migration
-    // 20261211120000 later deletes, rows and all). ---
+    // ended one, and a release door (its own Binding: the identity install in
+    // 20261119130000 revokes every Binding holding the live release-door role,
+    // and the retirement migration 20261211120000 then deletes the rows, all
+    // of them). ---
     await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
       values($1,$2,'ci-admission',now()-interval '30 days',$3),($1,$4,'release-door',now()-interval '20 days',$5)`,
-    [owner, ids.turing, await receipt(), ids.claude, await receipt()]);
+    [owner, ids.turing, await receipt(), ids.release, await receipt()]);
     await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,revoked_at,revoked_receipt_id)
       values($1,$2,'ci-admission',now()-interval '40 days',$3,now()-interval '31 days',$4)`,
     [owner, ids.gone, await receipt(), await receipt()]);
@@ -135,11 +144,29 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
       'clued_binding_roles_list_v1(jsonb)', 'clued_headless_binding_confirmation_issue_v1(jsonb)', 'clued_headless_binding_issue_v1(jsonb)',
       'clued_headless_binding_list_v1(jsonb)', 'clued_headless_binding_revoke_v1(jsonb)',
       'clued_private.binding_role_admits_v1(clued_agent_bindings,text)', 'clued_private.binding_role_change_check_v1(clued_agent_bindings,text,boolean,jsonb)',
-      'clued_private.binding_role_handover_check_v1(clued_agent_bindings,clued_agent_bindings)',
       'clued_private.binding_role_handover_view_v1(clued_agent_bindings,clued_agent_bindings)',
       'clued_private.binding_role_holders_v1(uuid,text,uuid[])', 'clued_private.binding_role_resident_held_v1(uuid,uuid[])',
       'clued_private.headless_binding_view_before_sources_v2(uuid,jsonb)',
       'clued_private.work_claim_verify_before_execution_v1(text,jsonb)',
+      // f7d96f7b: snapshot updated to the readers the migrations below added (each body mentions binding_roles_v1, the pg_proc
+      // query above is the evidence). binding_role_handover_check_v1 left the list in 20261127210000.
+      // 20261116090000 (work_claim_main_merge_authorization_v1):
+      'clued_private.work_claim_carry_main_merge_v1(text,jsonb)',
+      // 20261118010000 (ci_node_binding_rebind_v1):
+      'clued_private.ci_connection_expiry_targets_v1(uuid)', 'clued_private.ci_node_rebind_view_v1(uuid,uuid,jsonb,boolean)',
+      // 20261119033000 (ci_connection_renew_v1):
+      'clued_ci_connection_renew_v1(jsonb)', 'clued_private.ci_node_rebind_commit_v1(uuid,uuid,jsonb,clued_agent_bindings,timestamp with time zone,jsonb,text,text)',
+      'clued_private.ci_rebind_ready_v1(uuid,uuid,clued_private.ci_nodes_v1,clued_agent_bindings)',
+      // 20261127210000 (fleet_sealed_source_rule_v1): fleet_handover_check_v1 is created from binding_role_handover_check_v1's
+      // former body (:250-255), which read the table; binding_role_handover_check_v1 itself becomes a one-line delegation to it
+      // (:257-260) and so no longer mentions binding_roles_v1.
+      'clued_private.fleet_fail_holder_v1(uuid,uuid,text,uuid)', 'clued_private.fleet_handover_check_v1(clued_agent_bindings,clued_agent_bindings,text)',
+      'clued_private.fleet_maintenance_request_v1(uuid,uuid,jsonb)', 'clued_private.fleet_reinstall_pause_v1(uuid,uuid,uuid)',
+      'clued_private.fleet_restore_resident_duty_v1(uuid,uuid,uuid,uuid,timestamp with time zone)',
+      // 20261130150000 (train_executor_v1):
+      'clued_private.ci_train_executor_binding_v1(uuid,uuid)',
+      // 20261205200000 (ci_rotated_node_connection_v1):
+      'clued_private.binding_node_use_v1(uuid)',
       // 20261105160000 (unified scheduling 2A): the command door, the independent publication commands, verify, the
       // Owner Grant admission door, admission validity and the Stage 1 publisher check no longer read the table
       // themselves; they ask ci_duty_admits_v1, which asks binding_role_in_force_v1 (checked below).
@@ -169,6 +196,44 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
 
     // --- Callers. ---
     const anon = await connect('anon');
+    // f7d96f7b: a ci-admission handover target, or a resident-node mark, must be a node fit to take
+    // over (20261114120000_ci_admission_target_fit_v1.sql:57-79 ci_admission_target_require_v1,
+    // introduced by ac3187b63; since 20261127210000_fleet_sealed_source_rule_v1.sql:228-260 the
+    // handover check calls fleet_target_require_v1, and 20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql:56-80
+    // keeps the same refusals): the target needs a live node, heard within target_heartbeat_minutes
+    // (5 minutes, 20261112130500_ci_failover_fast_v1.sql:48-50) and reporting a Source the fleet
+    // accepts. Every Binding this test hands over to or marks resident-node therefore gets a stage-1
+    // node row (project + disposition + node with a JWK, as in binding-role-single-reader-db.test.mjs:127-158)
+    // and one heartbeat through the CI command door ci_node_heartbeat, all reporting the same Source.
+    const jwk = () => ({ kty: 'EC', crv: 'P-256', x: crypto.randomBytes(32).toString('base64url'), y: crypto.randomBytes(32).toString('base64url') });
+    const NODE_SOURCE = hash();
+    const nodeProjects = {};
+    const ciNode = async (name, user = owner) => {
+      if (!nodeProjects[user]) {
+        const project = uuid();
+        nodeProjects[user] = project;
+        // One transaction, as in binding-role-single-reader-db.test.mjs:130-136: the deferred
+        // project_lifecycle_v2_flag_consistent trigger (20260924120000_project_lifecycle_successor_v2.sql:81-94)
+        // binds project_recognized_v2 to the disposition row at commit.
+        await admin.query('begin');
+        await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+          values($1,$2,$3,$3,$4,2,true)`, [project, user, 'handover-' + project, 'project:' + project]);
+        await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
+          recognition_confidence,recognition_source,basis,disposition_hash)
+          values($1,$2,'recognized_project','Synthetic isolated database fixture',1,'v2_explicit_create','{}',$3)`, [project, user, hash()]);
+        await admin.query('commit');
+      }
+      await admin.query(`insert into clued_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,
+        identity_public_jwk,encryption_public_jwk,identity_fingerprint,encryption_fingerprint,registration_digest,idempotency_key)
+        values($1,$2,$3,$4,'{}'::jsonb,$5,$6,$7,$8,$9,$10,$11)`,
+      [user, nodeProjects[user], ids[name], name.toUpperCase(), hash(), jwk(), jwk(), hash(), hash(), hash(), uuid()]);
+      const v = (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens[name],
+        { scope: 'global', action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held',
+          ci_source_manifest_sha256: NODE_SOURCE, service_running: true, snapshot_age_seconds: 5 }])).rows[0].v;
+      assert.equal(v.status, 'ok', name + ' heartbeat: ' + JSON.stringify(v));
+    };
+    for (const who of ['company', 'spare']) await ciNode(who);
+    for (const who of ['second-a', 'second-b']) await ciNode(who, stranger);
     const gateway = await connect();
     await setWorkerGatewayCaller(gateway);
     const human = await connect('authenticated');
@@ -213,8 +278,25 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     const claim = committed(await workerGatewayRpc(gateway, 'clued_work_claim_v1', tokens.claude,
       { scope: 'global', idempotency_key: uuid(), task_id: task, write_set: ['fixture/**'], holder_session_ref: 'session-a' }));
     let head = 100;
+    const PR_REF = 'o/r#1';
+    const PR_HEAD = 'e'.repeat(40);
+    const claimRow = (await admin.query('select task_id,fence,lease_version from clued_private.work_claims_v1 where claim_id=$1', [claim.claim.claim_id])).rows[0];
+    committed(await workerGatewayRpc(gateway, 'clued_work_renew_v1', tokens.claude, { action: 'authorize_head', scope: 'global',
+      claim_id: claim.claim.claim_id, fence: Number(claimRow.fence), lease_version: Number(claimRow.lease_version),
+      progress_ref: 'head:' + PR_HEAD, repository: 'o/r', head_sha: PR_HEAD, target_branch: 'main',
+      idempotency_key: uuid(), lease_key: claim.lease_key }));
+    await admin.query(`insert into clued_private.work_claim_pr_task_bindings_v1(user_id,repo_id,pr_number,task_id,status)
+      values($1,'o/r',1,$2,'active')`, [owner, claimRow.task_id]);
+    // f7d96f7b: a verify that carries a pr_ref goes through the PR-task binding gate of
+    // 20261108161615_work_claim_pr_task_binding_v1.sql (:229-251: a read-only resolve must
+    // answer binding_status='bound' for exactly this claim, else REJECTED). That gate is
+    // caller-independent, so the fixture above binds o/r#1 to the claim and authorizes its
+    // head (work_claim_pr_authorization_v1, same file :394-402, matches repository,
+    // head_sha, target_branch and pr_ref exactly). A claim-only input skips the gate and is
+    // ADMITTED for every Binding (20261003200000_work_claims_binding_roles.sql:255-263),
+    // which is what the REFUSED assertions below test.
     const verify = async (who) => (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens[who],
-      { scope: 'global', claim_id: claim.claim.claim_id, pr_ref: 'o/r#1', head_sha: sha(++head) }])).rows[0].v;
+      { scope: 'global', claim_id: claim.claim.claim_id, pr_ref: PR_REF, head_sha: PR_HEAD, base_sha: 'b'.repeat(40), target_branch: 'main' }])).rows[0].v;
     const verdict = async (who) => { const v = await verify(who); return [v.verdict, v.reasons]; };
     const ADMITTED = ['ADMITTED', []];
     const REFUSED = ['REJECTED', ['admission_binding_required']];
@@ -424,6 +506,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     // --- Two resident-node marks at once: the role's lock lets one through. ---
     committed(await setRole('second-a', 'ci-admission', false, undefined, fresh(stranger)));
     await bind('second-c', ['context:read'], stranger);
+    await ciNode('second-c', stranger);
     const first = issued(await issueRole('second-b', 'ci-admission', true, 'resident-node', fresh(stranger)));
     const second = issued(await issueRole('second-c', 'ci-admission', true, 'resident-node', fresh(stranger)));
     const humanA = await connect('authenticated');
@@ -448,6 +531,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     committed(await setRole('second-b', 'ci-admission', false, undefined, fresh(stranger)));
     committed(await setRole('second-c', 'ci-admission', true, 'other', fresh(stranger)));
     for (const name of ['second-d', 'second-e']) await bind(name, ['context:read'], stranger);
+    for (const name of ['second-d', 'second-e']) await ciNode(name, stranger);
     const mark = issued(await issueRole('second-e', 'ci-admission', true, 'resident-node', fresh(stranger)));
     const move = issued(await issueHandover('second-c', 'second-d', fresh(stranger)));
     await humanA.query('begin');
@@ -486,11 +570,20 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
       idempotency_key: uuid(), lease_key: guarded.lease_key }));
     await admin.query("update clued_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",
       ['f'.repeat(40)]);
+    // f7d96f7b: resolve_pr (20261108161615_work_claim_pr_task_binding_v1.sql:417-421) requires
+    // base_sha and target_branch on every PR lookup, so the guarded verify input carries them.
     const wanted = { scope: 'global', claim_id: guarded.claim.claim_id, pr_ref: 'owner/repository#7', head_sha: 'a'.repeat(40),
-      target_branch: 'main', changed_paths: ['guarded/file'] };
+      base_sha: 'b'.repeat(40), target_branch: 'main', changed_paths: ['guarded/file'] };
     const guardedVerify = async (who) => (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens[who], wanted])).rows[0].v;
     const observe = async () => (await anon.query('select public.clued_work_verify_v1(null,$1) v', [{ action: 'execution_current',
       repository: 'owner/repository', head_sha: wanted.head_sha, pr_ref: wanted.pr_ref, target_branch: 'main' }])).rows[0].v;
+    // f7d96f7b: only the ci holder's write resolve_pr_claim activates the relation
+    // (20261108161615:440 can_write, :507-509 work_claim_pr_bind_v1); a read-only verify
+    // then sees it bound. Sibling: work-claims-handover-execution-db.test.mjs:103-105.
+    const resolved = (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens.company,
+      { action: 'resolve_pr_claim', scope: 'global', pr_ref: wanted.pr_ref, head_sha: wanted.head_sha,
+        base_sha: wanted.base_sha, target_branch: 'main' }])).rows[0].v;
+    assert.equal(resolved.binding_status, 'bound', JSON.stringify(resolved));
     let v = await guardedVerify('company');
     assert.deepEqual([v.verdict, v.execution_authorized], ['ADMITTED', true], JSON.stringify(v));
     assert.equal((await admin.query(`select ci_binding_id from clued_private.work_claim_execution_admissions_v1

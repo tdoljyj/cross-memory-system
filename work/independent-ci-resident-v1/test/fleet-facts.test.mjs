@@ -140,6 +140,28 @@ test('采集器：探针收到 companion-account.json 的 operatorSid；读不�
   assert.equal(FLEET_FACTS_COLLECTOR_VERSION, 2, 'inventory 多了 operatorSid、operatorWslFailure：采集器 v2');
 });
 
+test('采集器：inventory.operatorSidSource 说明 operatorSid 从哪来（record 记录值 / missing 没记 / malformed 记了但不是 S-1-5-21），探针失败时也带', async t => {
+  const site = siteOf(t);
+  const account = path.join(site.install, 'companion-account.json');
+  const ok = async runProbe => collectFleetFacts({ ciRoot: site.ciRoot, journalRoot: site.journalRoot, lifecycle: 'x.ps1', runProbe, now: () => NOW, fsImpl: site.fsImpl });
+  const seen = [];
+  const probe = async (lifecycle, options) => { seen.push(options.operatorSid); return { inventory: { ok: true, code: null, complete: true } }; };
+  const sources = [];
+  sources.push((await ok(probe)).inventory.operatorSidSource);
+  fs.writeFileSync(account, JSON.stringify({ operatorSid: 'S-1-5-18' }));
+  sources.push((await ok(probe)).inventory.operatorSidSource);
+  fs.writeFileSync(account, JSON.stringify({ companionSid: COMPANION }));
+  sources.push((await ok(probe)).inventory.operatorSidSource);
+  fs.rmSync(account);
+  sources.push((await ok(probe)).inventory.operatorSidSource);
+  assert.deepEqual(sources, ['record', 'malformed', 'missing', 'missing']);
+  assert.deepEqual(seen, [OPERATOR, '', '', ''], '非法值不传给探针');
+  fs.writeFileSync(account, JSON.stringify({ operatorSid: 'S-1-5-18' }));
+  const failed = await ok(async () => { throw new Error('boom'); });
+  assert.equal(failed.inventory.ok, false);
+  assert.equal(failed.inventory.operatorSidSource, 'malformed', '探针失败也留下 operatorSid 来源');
+});
+
 test('采集器：探针跑不起来只记码，文件事实照采', async t => {
   const site = siteOf(t);
   fs.writeFileSync(path.join(site.journalRoot, 'operation.json'), '{"opId":"x","phase":"install"}');

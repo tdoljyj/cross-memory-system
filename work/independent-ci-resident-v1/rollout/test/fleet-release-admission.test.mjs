@@ -637,6 +637,32 @@ test('账本中的后项已应用而前项缺失时拒绝续跑', () => {
     interfaces: { train: false, landing: true, delivery: false, pendingDelivery: false, deliveryRecipients: false, deliveryPeerRecipients: false } }), { code: 'FLEET_MIGRATION_DEPENDENCY_MISMATCH' });
 });
 
+// 任务 aca4ffd1：清单顺序校验。清单必须按版本升序，每条 requires 的版本必须小于依赖方；违反一次报全，不在第一项就抛。
+const manifestRows = JSON.parse(readFileSync(new URL('../fleet/release-migrations.json', import.meta.url), 'utf8'));
+const planFromRows = rows => releaseRequirements('a'.repeat(40), file => file === 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json'
+  ? Buffer.from(JSON.stringify(rows)) : readFileSync(new URL(file, root)));
+test('aca4ffd1：当前真实清单按版本升序，requires 都指向更小版本，准入通过', () => {
+  const plan = planOf('a'.repeat(40));
+  assert.equal(plan.length, manifestRows.length);
+  const versions = plan.map(row => row.version);
+  assert.deepEqual(versions, [...versions].sort());
+  const byFile = new Map(plan.map(row => [row.file, row]));
+  for (const row of plan) for (const dep of row.requires) assert.ok(byFile.get(dep).version < row.version, `${row.file} requires ${dep}`);
+});
+test('aca4ffd1：清单乱序或 requires 指向更大版本，抛 FLEET_MIGRATION_REQUIREMENTS_REFUSED，各项违反一次列全', () => {
+  const [first, second, third, ...rest] = manifestRows;
+  assert.deepEqual(third.requires, []);
+  assert.ok(first.file < second.file && second.file < third.file);
+  // third（版本更大）排到最前：first 成了乱序；first 还 requires third（出现过，旧检查放行，但版本更大）。两项违反都要列出。
+  const rows = [third, { ...first, requires: [third.file] }, second, ...rest];
+  assert.throws(() => planFromRows(rows), error => {
+    assert.equal(error.code, 'FLEET_MIGRATION_REQUIREMENTS_REFUSED');
+    assert.deepEqual(error.detail.checks.map(check => [check.code, check.field]),
+      [['MIGRATION_ORDER', first.file], ['MIGRATION_REQUIRES_NOT_EARLIER', first.file]], JSON.stringify(error.detail));
+    return true;
+  });
+});
+
 // 25282558：新迁移 20261212010000 单独登记、配新探针 residentHeartbeat；旧探针 deliveryResidentRows、nodeFacts 不得因新函数体而变，
 // 否则生产（旧两条已登记、函数体还没有 lastHeartbeatAt）读回旧探针为 false，与账本 true 相悖，发布在迁移前就被拒而自锁。
 test('25282558：生产现状快照（旧迁移已登记、新迁移未登记）只缺新迁移一条，不因旧探针不符而拒', () => {
