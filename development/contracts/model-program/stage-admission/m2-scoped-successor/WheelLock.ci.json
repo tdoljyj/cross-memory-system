@@ -72,5 +72,5 @@
   ],
   "python": "3.12",
   "runtime_permission": "NORMAL_ENGINEERING_SCHEMA_ONLY_NOT_MODEL_BACKEND",
-  "schema": "clued.m2-scoped-consumer-ci-wheel-lock/1"
+  "schema": "whimwren.m2-scoped-consumer-ci-wheel-lock/1"
 }

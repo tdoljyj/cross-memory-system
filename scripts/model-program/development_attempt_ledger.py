@@ -89,7 +89,7 @@ def reserve_once(directory, reservation, *, before_create, verify_created):
         require(_root(root)[1] == identity, "LEDGER_IDENTITY_CHANGED")
         require(verify_created(fd, str(target)) is None, "CREATED_OBJECT_CHECK_RESULT")
         require(before_create() is None, "HOST_STOP_GUARD_RESULT")
-        raw = (json.dumps({**reservation, "schema": "clued.model-attempt-reservation/1",
+        raw = (json.dumps({**reservation, "schema": "whimwren.model-attempt-reservation/1",
                           "status": "SPENT_BEFORE_MODEL_LOAD", "max_attempts": 1,
                           "retries_allowed": False}, ensure_ascii=False, sort_keys=True,
                          separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")

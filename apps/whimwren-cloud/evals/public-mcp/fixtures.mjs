@@ -11,9 +11,9 @@ export const FIXTURE = {
   sessionA: "aa200000-0000-4000-8000-000000000001",
   contextA: "accept-pos-project",
   contextB: "accept-neg-owner-b",
-  bindingTokenA: `clued_bnd_${"a".repeat(48)}`,
-  bindingTokenB: `clued_bnd_${"b".repeat(48)}`,
-  sessionTokenA: `clued_ses_${"c".repeat(64)}`,
+  bindingTokenA: `whimwren_bnd_${"a".repeat(48)}`,
+  bindingTokenB: `whimwren_bnd_${"b".repeat(48)}`,
+  sessionTokenA: `whimwren_ses_${"c".repeat(64)}`,
   ownerBMarker: "OWNER_B_PRIVATE_MARKER_MUST_NOT_LEAK",
 };
 

@@ -6,7 +6,7 @@ import {
   RESOURCE_CENTER_MUTATION_TOOL,
 } from "./resource-center-governed-tool-surface.mjs";
 
-export const RESOURCE_CENTER_HOST_QUALIFICATION_VERSION = "clued.resource-center-host-qualification/1";
+export const RESOURCE_CENTER_HOST_QUALIFICATION_VERSION = "whimwren.resource-center-host-qualification/1";
 
 const CALLER_AUTHORITY_FIELDS = new Set([
   "admission",

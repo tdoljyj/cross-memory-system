@@ -1,5 +1,5 @@
 {
-  "schema": "clued.model-domain-register-read-separation-candidate/1",
+  "schema": "whimwren.model-domain-register-read-separation-candidate/1",
   "status": "UNINSTALLED_SOURCE_CANDIDATE",
   "authority_effect": "NONE",
   "actual_grants_created": 0,

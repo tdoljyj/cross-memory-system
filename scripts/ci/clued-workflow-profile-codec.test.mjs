@@ -136,10 +136,11 @@ test('all original sources and complete successors roundtrip without losing byte
     assert.equal(oldRoles.workflows[G4_FILE].sources[G4_PREFIX_BLOB].length,2,G4_FILE);
     delete oldRoles.workflows[G4_FILE].sources[G4_PREFIX_BLOB];
   }
-  // Whimwren 改名 B8-J（预登记）：两个 public-mcp 工作流的令牌前缀改名版，盘上文件仍是它的前一版；先剥掉。
+  // Whimwren 改名 B8-J：两个 public-mcp 工作流的令牌前缀改名版在盘上，它的前一版（B7 标签那一版）仍登记着；先剥掉。
   for(const [file,before,blob] of [['.github/workflows/public-mcp-behavior.yml','491cd992ff9af50b9719f3223c9c1dc766fdf79c','ee63d664323e425fe05e6e7ec7dc647515893682'],
     ['.github/workflows/public-mcp-protocol.yml','22ad7cb87dc883511795767dc150734f282e3581','901528fa81d97734e12def329bddaf3a42868cd3']]) {
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),before,file);
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    assert.equal(workflowBlob(readDisk(file)),before,file);
     const picked=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob);
     assert.equal(picked.length,1,file);assert.equal(workflowBlob(fixturePrefixUnswap(picked[0].source_yaml)),before,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);

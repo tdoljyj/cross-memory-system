@@ -317,19 +317,21 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "public-mcp-behavior.yml": {
+        # Whimwren 改名 B8-J: the fixture tokens use the whimwren_ prefixes (was untrusted-hosted 6ec4efb4…; control unchanged).
         # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control 3cfab338…、untrusted-hosted c8abc2a9…）。
         "control_sha256": "9c2b51b172f4c601cc1c8686eb8aad308aa7ed25c2e3398de327659ac6e2a971",
         "jobs": {
-            "untrusted-hosted": "6ec4efb4b92f5ecf133cc00ed65db10c54b5aeaa18b1b61ad91d8dddf0d823d7"
+            "untrusted-hosted": "0987680517edffef31251614961316588b8d227a63ceb11cbb8ceaff29ba5f44"
         }
     },
     "public-mcp-protocol.yml": {
+        # Whimwren 改名 B8-J: the fixture tokens use the whimwren_ prefixes (was untrusted-hosted 6b78baea…; control unchanged).
         # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control 64e5fdc0…、untrusted-hosted 4eb7e6e6…）。
         # Whimwren rename B8-H: the job probes /.well-known/whimwren-continuity (was clued-continuity, removed);
         # control unchanged (64e5fdc0…); job 8f3caece… -> 4eb7e6e6….
         "control_sha256": "5f688237f879292b2872cfafaf1f141d915153cee292b161208eba874a1abe68",
         "jobs": {
-            "untrusted-hosted": "6b78baea89ba3ee2ff51015eff1e44c3a45d200e5e9a173841520945f1e3a358"
+            "untrusted-hosted": "94bba35c8f9ece638430a4993525dbb125f981f8c37d71af40457cafcc7e1a07"
         }
     },
 }

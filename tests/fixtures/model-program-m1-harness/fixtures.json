@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.model-m1-harness-fixtures/1",
+  "schema_version": "whimwren.model-m1-harness-fixtures/1",
   "positive_request": {
     "mode": "STATIC_VALIDATE_ONLY",
     "adapter_id": "m1-qwen35-08b-llamacpp-v1",

@@ -623,7 +623,7 @@ def integration_plan(base_ref: str, root: Path = ROOT, *, expected_head: str | N
             snapshot["files"].append([name, hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()])
         rows.append({"id": component["id"], "base_version": prior["version"] if prior else None, "version": version})
     state = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
-    return {"schema": "clued.component-integration/2", "base_commit": base, "head_commit": head,
+    return {"schema": "whimwren.component-integration/2", "base_commit": base, "head_commit": head,
             "input_state_sha256": state, "components": rows}
 
 
