@@ -296,7 +296,7 @@ if ($ImportedReinstall) {
     $null = [IO.Directory]::CreateDirectory($directory)
   }
   [IO.File]::WriteAllText($disk, 'fixture-disk')
-  $record = @{contract='clued.independent-ci.companion-wsl/1'; stage='imported'; imported=$true; archiveSha256=('a'*64);
+  $record = @{contract='whimwren.independent-ci.companion-wsl/1'; stage='imported'; imported=$true; archiveSha256=('a'*64);
     target=$disk; companionSid=$fixtureCompanionSid; distro=$FleetResources.distribution}
   [IO.File]::WriteAllText($recordFile, (ConvertTo-JsonLine $record))
   $registration = @{id='{71000000-0000-4000-8000-000000000008}'; name=$record.distro; basePath=$target}
@@ -1705,7 +1705,7 @@ if ($CleanupCompleteResume) {
   [void][IO.Directory]::CreateDirectory($shared)
   $sharedDisk = Join-Path $shared 'ext4.vhdx'
   [IO.File]::WriteAllText($sharedDisk, 'shared')
-  $record = @{contract='clued.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$sid
+  $record = @{contract='whimwren.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$sid
     distro=$FleetResources.distribution; target=$disk}
   $ctx = @{machine='FIXTURE'; operatorSid=$operator; archiveSha256=('a'*64); acceptanceSha256=('b'*64)
     action='Install'; debugBaseSha256=('c'*64); sourceSha256=('d'*64)}
@@ -2062,7 +2062,7 @@ if ($CarryShape) {
   [void][IO.Directory]::CreateDirectory($carry)
   $binding = '71000000-0000-4000-8000-000000000001'
   $sid = 'S-1-5-21-1-2-3-1002'
-  $record = @{contract='clued.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$sid
+  $record = @{contract='whimwren.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$sid
     distro=$FleetResources.distribution; target=(Join-Path $Work 'disk\ext4.vhdx')}
   $saved = @{nodeRecord=@{ciPrincipalBindingId=$binding; ciTokenPinSha256=('a'*64)}; companionWsl=@{stage='qualified'}}
   $file = Join-Path $carry 'metadata.json'
@@ -2098,10 +2098,10 @@ if ($HostTarget) {
   $SecretTargets = @{ciToken=(Join-Path $Work 'unused')}
   $custom = Join-Path $Work 'external\CluedResident-Linux'
   [void][IO.Directory]::CreateDirectory($custom)
-  $record = @{contract='clued.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$companionSid
+  $record = @{contract='whimwren.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$companionSid
     distro=$Distribution; target=(Join-Path $custom 'ext4.vhdx')}
   $diagnostic = Join-Path $custom 'companion-wsl-import-result.json'
-  $diagnosticRecord = @{contract='clued.independent-ci.companion-wsl-import-result/1'; distro=$Distribution
+  $diagnosticRecord = @{contract='whimwren.independent-ci.companion-wsl-import-result/1'; distro=$Distribution
     vhdx=$record.target; identity=@{sid=$companionSid}}
   [IO.File]::WriteAllText($diagnostic, (ConvertTo-JsonLine $diagnosticRecord))
   function Get-HostElevatedOperator { $operator }
@@ -3252,7 +3252,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
       [IO.File]::WriteAllText($disk, 'fixture-only')
       $recordFile = Join-Path $FleetResources.ciRoot 'resident\install\companion-wsl.json'
       [void][IO.Directory]::CreateDirectory((Split-Path -Parent $recordFile))
-      [IO.File]::WriteAllText($recordFile, (ConvertTo-Json -Compress -InputObject @{ contract = 'clued.independent-ci.companion-wsl/1'; stage = 'qualified'
+      [IO.File]::WriteAllText($recordFile, (ConvertTo-Json -Compress -InputObject @{ contract = 'whimwren.independent-ci.companion-wsl/1'; stage = 'qualified'
         companionSid = $script:rbSid; distro = $FleetResources.distribution; target = $disk }))
       try {
         $context = New-RbContext
@@ -3335,7 +3335,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $companionSid = 'S-1-5-21-1-2-3-1002'
   $targetDir = Join-Path $Work 'external\CluedResident-Linux'
   $disk = Join-Path $targetDir 'ext4.vhdx'
-  $record = @{contract='clued.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$companionSid
+  $record = @{contract='whimwren.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$companionSid
     distro=$FleetResources.distribution; target=$disk}
   $live = Join-Path $FleetResources.ciRoot 'resident\install'
   $kept = Join-Path $FleetResources.ciRoot 'resident-uninstalled-20261128T210000Z-abcd\install'
@@ -3420,7 +3420,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   }
   $badRecords = @(
     @{companionSid=$operator}, @{distro='Unrelated'}, @{target=(Join-Path $targetDir '..\ext4.vhdx')},
-    @{contract='clued.independent-ci.companion-wsl/2'}, @{stage='unknown-stage'})
+    @{contract='whimwren.independent-ci.companion-wsl/2'}, @{stage='unknown-stage'})
   foreach ($bad in $badRecords) {
     $invalid = $record.Clone()
     foreach ($k in $bad.Keys) { $invalid[$k] = $bad[$k] }
@@ -3437,7 +3437,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
     Assert-Test ($facts.complete -and @($facts.unknown).Count -eq 0 -and $null -eq $facts.companionWsl -and
       [IO.File]::Exists($disk)) ('BAD_LIVE_RECORD_MISSING_FIELD_USED_KEPT_FALLBACK: ' + $missing)
   }
-  [IO.File]::WriteAllText($liveRecord, '{"contract":"clued.independent-ci.companion-wsl/1",')
+  [IO.File]::WriteAllText($liveRecord, '{"contract":"whimwren.independent-ci.companion-wsl/1",')
   $facts = Get-FleetInventory
   Assert-Test ($facts.complete -and @($facts.unknown).Count -eq 0 -and $null -eq $facts.companionWsl -and
     [IO.File]::Exists($disk)) 'BAD_JSON_RECORD_USED_KEPT_FALLBACK'

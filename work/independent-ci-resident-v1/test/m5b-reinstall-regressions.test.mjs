@@ -276,7 +276,7 @@ test('首装导入任务验证 tar 摘要，再以 WSL 2 导入并确认可启�
 test('M5-b import failure records bounded separate exit/output and exact subject [needs:non-elevated]', { skip: !windows }, async t => {
   const { result, diagnostic: d, uidFile } = await execute(t);
   assert.equal(result.status, 3);
-  assert.equal(d.contract, 'clued.independent-ci.companion-wsl-import-result/1');
+  assert.equal(d.contract, 'whimwren.independent-ci.companion-wsl-import-result/1');
   assert.equal(d.distro, 'M5TestDistro');
   assert.equal(d.exitCode, 3);
   assert.ok(Date.parse(d.finishedAt) >= Date.parse(d.startedAt));

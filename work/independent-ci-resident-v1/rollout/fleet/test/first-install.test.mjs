@@ -136,7 +136,7 @@ test('debug prepare consumes the committed archive and produces the real install
   const site = await freshSite(t, w, f => ({ companionWsl: { ...f.companionWsl, vhdxDirectory: directory } }));
   const factsFile = path.join(site.ciRoot, 'first-install', 'facts.json');
   const preserved = path.join(site.d, 'preserved-connection.json');
-  const wslRecord = { contract: 'clued.independent-ci.companion-wsl/1', stage: 'qualified',
+  const wslRecord = { contract: 'whimwren.independent-ci.companion-wsl/1', stage: 'qualified',
     companionSid: site.facts.node.ownerSid, distro: site.facts.node.wslDistribution, target: directory + '\\ext4.vhdx' };
   const check = ['first-install-facts-check', '--facts', factsFile];
   await assert.rejects(main(check, { hostname: () => HOST }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
@@ -625,7 +625,7 @@ test('prepare is not run on a node that already runs this version (the template\
 // changed on one side alone turns one of the two suites red.
 test('companion WSL record: every case of the shared table gives the same mismatch items here and in the PowerShell judgement', async () => {
   const table = readJson(fileURLToPath(new URL('./companion-wsl-record-cases.json', import.meta.url)));
-  assert.equal(table.contract, 'clued.independent-ci.companion-wsl-record-cases/1');
+  assert.equal(table.contract, 'whimwren.independent-ci.companion-wsl-record-cases/1');
   assert.ok(table.cases.length > 0, 'the table names no case');
   for (const c of table.cases) {
     const record = { ...table.base, ...(c.set ?? {}) };

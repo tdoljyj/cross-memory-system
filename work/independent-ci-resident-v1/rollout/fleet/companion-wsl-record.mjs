@@ -15,7 +15,7 @@ export const COMPANION_TARGET = /^([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-
 // first-install readings take any stage the writer can leave as a location hint.
 export function companionWslMismatches(record, sid, distribution, { requireQualified = false } = {}) {
   const items = [];
-  if (record?.contract !== 'clued.independent-ci.companion-wsl/1') items.push('contract');
+  if (record?.contract !== 'whimwren.independent-ci.companion-wsl/1') items.push('contract');
   if (typeof record?.stage !== 'string' || !COMPANION_WSL_STAGES.includes(record.stage) || (requireQualified && record.stage !== 'qualified')) items.push('stage');
   if (record?.companionSid !== sid) items.push('companionSid');
   if (typeof distribution !== 'string' || !distribution || record?.distro !== distribution) items.push('distro');

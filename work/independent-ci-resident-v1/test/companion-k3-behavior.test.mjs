@@ -356,7 +356,7 @@ test('伴随切换回读本轮备用诊断，并拒绝旧诊断和未许可字�
       "$primary = Join-Path $dir 'companion-wsl-import-result.json'",
       "$distro = 'CluedResident-Linux'",
       "$since = [DateTimeOffset]'2026-11-28T16:21:51Z'",
-      "$record = @{ contract='clued.independent-ci.companion-wsl-import-result/1'; vhdx=(Join-Path $dir 'ext4.vhdx');",
+      "$record = @{ contract='whimwren.independent-ci.companion-wsl-import-result/1'; vhdx=(Join-Path $dir 'ext4.vhdx');",
       "  distro=$distro; startedAt=$since.AddSeconds(-1).ToString('o'); phase='decode'; exitCode=11; refusal=$null;",
       "  file=$null; registration=$null; commands=@(); error=@{type='FormatException'; hresult='0x80131537'; message='fixture-private-value'};",
       "  diagnosticError=@{type='UnauthorizedAccessException'; hresult='0x80070005'} }",

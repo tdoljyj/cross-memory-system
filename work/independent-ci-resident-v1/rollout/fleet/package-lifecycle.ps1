@@ -1756,7 +1756,7 @@ $FleetCompanionWslStages = @('new', 'exported', 'archive-ready', 'copied', 'move
 function Get-FleetCompanionWslRecordMismatch($record, [string]$sid, [string]$distribution) {
   $items = [Collections.Generic.List[string]]::new()
   $value = Get-Key $record 'contract'
-  if ($value -isnot [string] -or $value -cne 'clued.independent-ci.companion-wsl/1') { $items.Add('contract') }
+  if ($value -isnot [string] -or $value -cne 'whimwren.independent-ci.companion-wsl/1') { $items.Add('contract') }
   $value = Get-Key $record 'stage'
   if ($value -isnot [string] -or $FleetCompanionWslStages -cnotcontains $value) { $items.Add('stage') }
   $value = Get-Key $record 'companionSid'

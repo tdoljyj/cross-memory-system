@@ -444,6 +444,16 @@ test('install.ps1 -WhatIf: one task for the Owner, Limited, a first read-only ro
   assert.match(text, /\$f\.StartsWith\(\$ResidentRoot \+ '\\'/, 'the elevated generation tool runs only from the resident\'s admin-only root');
 });
 
+test('install.ps1 enable and start: ends the earlier instance (task and its powershell) and waits for the new one to write the status', () => {
+  const text = fs.readFileSync(path.join(HERE, 'install.ps1'), 'utf8');
+  const start = text.slice(text.indexOf("Step 'enable and start'"));
+  assert.match(start, /Stop-Process -Id \$p\.ProcessId/, 'an instance still running the earlier script is stopped by process id, not only its conhost');
+  assert.doesNotMatch(text, /Stop-Process\s+-Name|taskkill/i, 'never by image name');
+  assert.ok(start.indexOf('Stop-Process -Id') < start.indexOf('Start-ScheduledTask'), 'earlier instances end before the new one starts');
+  assert.match(start, /LastWriteTimeUtc -gt \$startedAt/, 'the status must be written by the new instance');
+  assert.match(start, /whimwren\.node-governance-status\/1/, 'and carry the current status contract');
+});
+
 test('install.ps1 Get-GenerationTool: finds the renamed tool, falls back to the old name on a not-yet-reinstalled node, and only ever inside the resident root', { skip }, (t) => {
   const text = fs.readFileSync(path.join(HERE, 'install.ps1'), 'utf8');
   const fn = text.match(/function Get-GenerationTool \{[\s\S]*?\r?\n\}/)?.[0];

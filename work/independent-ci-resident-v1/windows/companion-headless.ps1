@@ -888,7 +888,7 @@ function Invoke-CompanionHeadless([string]$root, $node, [string]$mode) {
 $CompanionAccountFile = 'install\companion-account.json'
 $CompanionAccountContract = 'clued.independent-ci.companion-account/1'
 $CompanionWslFile = 'install\companion-wsl.json'
-$CompanionWslContract = 'clued.independent-ci.companion-wsl/1'
+$CompanionWslContract = 'whimwren.independent-ci.companion-wsl/1'
 $CompanionImportTaskName = NodeName 'WhimwrenCIResidentCompanionWslImport' $Brand
 # The import program's exit code when, and only when, it reached its complete branch: RegistrarCore.ImportDoneExitCode, tests hold the two
 # equal (task 87d330d0). No queued, cancelled or stopped instance and no Task Scheduler status (0x413xx, 0x8004xxxx) gives it; an instance
@@ -1503,7 +1503,7 @@ function Read-CompanionImportDiagnosticFile([string]$file, [string]$directory, [
     if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0 -or $item.Length -gt 65536) { return }
     $record = [IO.File]::ReadAllText($file) | ConvertFrom-Json
     $started = [DateTimeOffset]::MinValue
-    if ($record.contract -cne 'clued.independent-ci.companion-wsl-import-result/1' -or $record.distro -cne $distro -or
+    if ($record.contract -cne 'whimwren.independent-ci.companion-wsl-import-result/1' -or $record.distro -cne $distro -or
         $record.vhdx -ine (Join-Path $directory 'ext4.vhdx') -or
         -not [DateTimeOffset]::TryParse([string]$record.startedAt, [ref]$started) -or $started -lt $since) { return }
     $phases = @('starting','diagnostic-write','decode','identity','archive-validation','client-validation','version','status','import','probe','registration','default_uid','complete')

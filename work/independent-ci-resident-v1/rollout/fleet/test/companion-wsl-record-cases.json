@@ -1,12 +1,12 @@
 {
-  "contract": "clued.independent-ci.companion-wsl-record-cases/1",
+  "contract": "whimwren.independent-ci.companion-wsl-record-cases/1",
   "note": "One table for both judgements: package-lifecycle.ps1 Get-FleetCompanionWslRecordMismatch and install.mjs companionWslMismatches. A record that does not differ in a case is carried as a location hint; one that differs is ignored. Mismatch item names are listed in the fixed order contract, stage, companionSid, distro, target, sid; both sides compare the sorted set.",
   "distribution": "Ubuntu-24.04-clued-ci",
   "sid": "S-1-5-21-1-2-3-1002",
   "operatorSid": "S-1-5-21-1-2-3-1001",
   "target": "C:\\CluedResident\\CluedResident-Linux\\ext4.vhdx",
   "base": {
-    "contract": "clued.independent-ci.companion-wsl/1",
+    "contract": "whimwren.independent-ci.companion-wsl/1",
     "stage": "qualified",
     "companionSid": "S-1-5-21-1-2-3-1002",
     "distro": "Ubuntu-24.04-clued-ci",
@@ -22,7 +22,7 @@
     { "name": "stage-imported", "set": { "stage": "imported" }, "remove": [], "mismatches": [] },
     { "name": "stage-forgotten", "set": { "stage": "forgotten" }, "remove": [], "mismatches": [] },
     { "name": "stage-restored", "set": { "stage": "restored" }, "remove": [], "mismatches": [] },
-    { "name": "contract-other", "set": { "contract": "clued.independent-ci.companion-wsl/2" }, "remove": [], "mismatches": ["contract"] },
+    { "name": "contract-other", "set": { "contract": "whimwren.independent-ci.companion-wsl/2" }, "remove": [], "mismatches": ["contract"] },
     { "name": "stage-unknown", "set": { "stage": "bogus" }, "remove": [], "mismatches": ["stage"] },
     { "name": "sid-rebuilt", "set": { "companionSid": "S-1-5-21-1-2-3-1001" }, "remove": [], "mismatches": ["companionSid"] },
     { "name": "distro-other", "set": { "distro": "Unrelated" }, "remove": [], "mismatches": ["distro"] },

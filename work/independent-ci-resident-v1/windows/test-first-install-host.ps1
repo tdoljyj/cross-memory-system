@@ -210,7 +210,7 @@ if ([IO.File]::ReadAllText($installMjs).Contains('first-install-facts-check')) {
     $reinstallFacts.companionWsl.vhdxDirectory = 'D:\clued-resident\wsl\CluedResident-Linux'
     [IO.File]::WriteAllText($draft, $js.Serialize($reinstallFacts))
     $PreservedConnectionFile = $draft + '.preserved'
-    $importedRecord = @{contract='clued.independent-ci.companion-wsl/1'; stage='imported'; imported=$true; archiveSha256=('a'*64);
+    $importedRecord = @{contract='whimwren.independent-ci.companion-wsl/1'; stage='imported'; imported=$true; archiveSha256=('a'*64);
       companionSid=$companion; distro=$Distribution; target=($reinstallFacts.companionWsl.vhdxDirectory + '\ext4.vhdx')}
     [IO.File]::WriteAllText($PreservedConnectionFile, $js.Serialize(@{companionWsl=$importedRecord}))
     $ResumePreservedConnection = $false; $DebugDiagnostics = $false

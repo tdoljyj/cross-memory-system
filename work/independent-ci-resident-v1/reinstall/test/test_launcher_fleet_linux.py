@@ -457,7 +457,7 @@ class FleetPlanChecks(unittest.TestCase):
 
     def companion(self, account=None, wsl=None):
         (self.live / 'install' / 'companion-account.json').write_text(json.dumps(account or {'contract': 'clued.independent-ci.companion-account/1', 'companionSid': self.OWNER, 'operatorSid': self.OPERATOR}), encoding='utf-8')
-        (self.live / 'install' / 'companion-wsl.json').write_text(json.dumps(wsl or {'contract': 'clued.independent-ci.companion-wsl/1', 'stage': 'qualified', 'distro': 'D', 'companionSid': self.OWNER,
+        (self.live / 'install' / 'companion-wsl.json').write_text(json.dumps(wsl or {'contract': 'whimwren.independent-ci.companion-wsl/1', 'stage': 'qualified', 'distro': 'D', 'companionSid': self.OWNER,
                                                                                     'target': 'D:\\clued-resident\\wsl\\D\\ext4.vhdx'}), encoding='utf-8')
         return lambda plan: plan.update(companionAccount=True)
 
@@ -556,7 +556,7 @@ class FleetPlanChecks(unittest.TestCase):
         yes = self.companion()
         self.assertIn('FLEET_PLAN_COMPANION_ACCOUNT_NOT_AS_INSTALLED', self.run_plan())   # the records are there, the plan says no
         self.assertIn('COMPANION_ACCOUNT_RECORD_REFUSED', self.run_plan(self.companion(account={'contract': 'clued.independent-ci.companion-account/1', 'companionSid': self.OPERATOR, 'operatorSid': self.OPERATOR})))
-        self.assertIn('COMPANION_WSL_RECORD_REFUSED', self.run_plan(self.companion(wsl={'contract': 'clued.independent-ci.companion-wsl/1', 'stage': 'moved', 'distro': 'D', 'companionSid': self.OWNER, 'target': 'D:\\w\\ext4.vhdx'})))
+        self.assertIn('COMPANION_WSL_RECORD_REFUSED', self.run_plan(self.companion(wsl={'contract': 'whimwren.independent-ci.companion-wsl/1', 'stage': 'moved', 'distro': 'D', 'companionSid': self.OWNER, 'target': 'D:\\w\\ext4.vhdx'})))
         self.companion()
         self.files['resident/windows/CompanionTaskRegistrar.cs'] = b'// an older registrar\n'
         self.assertIn('PACKAGE_HAS_NO_ROOT_RUN_REGISTRAR', self.run_plan(yes))
