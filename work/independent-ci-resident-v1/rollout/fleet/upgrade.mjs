@@ -50,7 +50,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CLOSURE, PREPARE_RECORD, RESIDENT, universalFilesSha256 } from './facts.mjs';
-import { DEFAULT_ROOT, FLEET_REF_KEYS, FORMAL_ROLES, OWN_MODULES, configInputsFor, defaultHostname, linuxExternalPins, readArchive, readNode,
+import { DEFAULT_ROOT, FLEET_REF_KEYS, FORMAL_ROLES, OWN_MODULES, configInputsFor, defaultHostname, judgeNode, linuxExternalPins, readArchive, readNodeFacts,
   recordInputsFor, validateAcceptance } from './install.mjs';
 import { Refused, TOOL_PATH, rolesDerived } from './ports.mjs';
 import { pyCanonical, pyDumps } from './pyjson.mjs';
@@ -225,15 +225,15 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
     }
   }
 
-  // 3. the node, as a reinstall reads it; an upgrade also needs its two sides to be one Source
-  let node;
-  try {
-    node = await readNode({ root, now });
-  } catch (error) {
+  // 3. the node, as a reinstall reads it (readNodeFacts, judgeNode); an upgrade also needs its two sides to be one Source. The first need
+  // decides, as readNode's one error did: a node this upgrade cannot confirm goes to the reinstall, told every need at once (detail.needs)
+  const { needs, node } = judgeNode(await readNodeFacts({ root }), { now });
+  if (needs.length) {
+    const { error } = needs[0];
     if (error instanceof SyntaxError || error?.code === 'ENOENT' || /^(NODE_|LINUX_VERSION_FACTS_)/.test(error?.code ?? '')) {
-      return route('NODE_INSTALLED_GENERATION_UNCONFIRMED');
+      return route('NODE_INSTALLED_GENERATION_UNCONFIRMED', { ...base, detail: { needs: needs.map(({ code, detail }) => ({ code, detail })) } });
     }
-    throw error;
+    throw Object.assign(error, { needs: needs.map(({ code, detail }) => ({ code, detail })) });
   }
   need(acceptance.repository === node.inst.repository, 'FLEET_ACCEPTANCE_NOT_THIS_REPOSITORY', { accepted: acceptance.repository, installed: node.inst.repository });
   if (node.facts.ciSourceManifestSha256 !== node.current.ciSourceManifestSha256 || node.facts.generation !== node.current.linux?.generation) {

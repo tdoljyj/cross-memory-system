@@ -196,7 +196,7 @@ function Invoke-LaunchStep([string]$__lsName) {
   finally {
     $script:LaunchStepDepth--
     $__lsCode = $Progress['rejectCode']; $__lsDetail = $Progress['detail']; $Progress['rejectCode'] = $null; $Progress['detail'] = $null
-    if ($null -ne $__lsThrown) { $__lsCode = ($__lsThrown -split ':', 2)[0]; if ($__lsCode -cnotmatch '^[A-Z][A-Z0-9_]{1,90}$') { $__lsCode = 'LAUNCHER_EXCEPTION' } }
+    if ($null -ne $__lsThrown) { $__lsCode = ($__lsThrown -split ':', 2)[0]; if ($__lsCode -cnotmatch '^[A-Z][A-Z0-9_]{1,90}(?:;[A-Z][A-Z0-9_]{1,90})*$') { $__lsCode = 'LAUNCHER_EXCEPTION' } }
     Write-StepLine $__lsName $(if ($__lsCode) { 'failed' } else { 'ok' }) $__lsCode $__lsDetail
   }
 }
@@ -810,7 +810,7 @@ function Step-Preflight {
   $tk = Test-TokenPlan $d.stdout; $report['upgradeTokenPlan'] = $tk; foreach ($q in @($tk.codes)) { $codes.Add($q) }   # r5c
   $report['codes'] = @($codes)
   Write-Json 'preflight-report.json' $report
-  if ($codes.Count) { Stop-Launch $codes[0] $report }
+  if ($codes.Count) { Stop-Launch (@($codes | Select-Object -Unique) -join ';') $report }
   $Done.Add('preflight')
   $found.Count -gt 0
 }
@@ -1348,7 +1348,7 @@ function Step-UninstallPreflight {
   if ($LinuxVersionFactsSha256 -and (Get-FileSha $LinuxVersionFactsSource) -cne $LinuxVersionFactsSha256) { $codes.Add('LINUX_VERSION_FACTS_CHANGED_BEFORE_UNINSTALL') }   # r5c review: before anything changes
   $report['codes'] = @($codes)
   Write-Json 'uninstall-preflight-report.json' $report
-  if ($codes.Count) { Stop-Launch $codes[0] $report }
+  if ($codes.Count) { Stop-Launch (@($codes | Select-Object -Unique) -join ';') $report }
   $Done.Add('uninstall-preflight')
 }
 # Quiesce before the uninstall: the installed uninstall stops the services and renames the root right away,
@@ -1980,7 +1980,7 @@ function Step-WindowsPreflightBeforeLinux {
   $carryNow = Test-CurrentRootCarryShape; $report['currentRootCarryShape'] = $carryNow; foreach ($q in @($carryNow.codes)) { $codes.Add($q) }
   $report['codes'] = @($codes)
   Write-Json 'windows-preflight-before-linux-report.json' $report
-  if ($codes.Count) { Stop-Launch $codes[0] $report }
+  if ($codes.Count) { Stop-Launch (@($codes | Select-Object -Unique) -join ';') $report }
   $Done.Add('windows-preflight-before-linux')
 }
 # The tokens of the reinstalled node are the INSTALLED ones (no token file of the Owner's is named anywhere): before the uninstall retires
@@ -2269,7 +2269,7 @@ function Step-FirstInstallPreflight {
   } catch { $report['error'] = $_.Exception.GetType().Name }
   if (-not $report.directoryOk) { $report.codes += 'FIRST_INSTALL_CREDENTIAL_DIRECTORY_NOT_ADMIN_ONLY' }
   Write-Json 'first-install-preflight-report.json' $report
-  if (@($report.codes).Count) { Stop-Launch $report.codes[0] $report }
+  if (@($report.codes).Count) { Stop-Launch (@($report.codes | Select-Object -Unique) -join ';') $report }
   $Done.Add('first-install-preflight')
 }
 # The first install's Windows side, read-only and complete, before Linux A (review H1): the runner as reviewed (waited for, as the
@@ -2284,7 +2284,7 @@ function Step-FirstInstallWindowsPreflight {
   $sec = Test-SecretsAsVerify; $report['secretsAsVerify'] = $sec; foreach ($q in @($sec.codes)) { $codes.Add($q) }
   $report['codes'] = @($codes)
   Write-Json 'first-install-windows-preflight-report.json' $report
-  if ($codes.Count) { Stop-Launch $codes[0] $report }
+  if ($codes.Count) { Stop-Launch (@($codes | Select-Object -Unique) -join ';') $report }
   $script:FirstInstallPreflightResult = Step-Preflight
   $Done.Add('first-install-windows-preflight')
 }
@@ -2379,7 +2379,7 @@ function Step-LinuxRoot {
     if (-not [DateTimeOffset]::TryParse([string]$seen, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$sample) -or
         ($now - $sample).TotalMinutes -gt 15 -or ($sample - $now).TotalMinutes -gt 5) { $codes += 'LINUX_VERSION_FACTS_NOT_FRESH' }
   }
-  if ($codes.Count) { $report.codes = @($codes); Write-Json 'linux-report.json' $report; Stop-Launch $codes[0] $report }
+  if ($codes.Count) { $report.codes = @($codes); Write-Json 'linux-report.json' $report; Stop-Launch (@($codes | Select-Object -Unique) -join ';') $report }
   # exactly the bytes that passed the rules, kept in this run's admin-only staging for verify
   $staged = Join-Path $Stage 'linux-version-facts.phase-B.json'; Write-New $staged $fb
   Write-New (Join-Path $Out 'linux-live-manifest.txt') $eb; Write-New (Join-Path $Out 'linux-version-facts.json') $fb

@@ -202,81 +202,157 @@ async function readOrNull(file) {
   try { return await fs.readFile(file); } catch (e) { if (e?.code === 'ENOENT') return null; throw e; }
 }
 
-export async function readNode({ root, now = Date.now() }) {
+// Read, then judge (25282558, PLAN-ringwalk section 3). readNodeFacts reads the node's raw inputs (src/fleet-facts.mjs READ_NODE_INPUTS)
+// and judges nothing; judgeNode is a pure function of those facts that answers every need at once, so a node with three faults is told
+// three, not the first. readNode is the two in a row: it throws the first need's own error, as it always has, carrying all of them
+// (error.needs). The reads stay in readNode's body because test/fleet-facts.test.mjs checks READ_NODE_INPUTS against that body.
+export async function readNode({ root, now = Date.now(), factsOnly = false }) {
   const at = (...p) => path.join(root, ...p);
-  const receiptBytes = await readOrNull(at('install', 'install-receipt.json'));
-  need(receiptBytes !== null, 'NODE_HAS_NO_INSTALL_FIRST_INSTALL_PATH', 'no install\\install-receipt.json: prepareInstall takes its first-install branch (readFreshNode)');
-  const identity = fleetInstallIdentity(receiptBytes, await fs.readFile(at('upgrade', 'current.json')));
-  need(identity !== null, 'NODE_RECEIPT_NOT_THE_CURRENT_GENERATION');
-  const { receipt, current } = identity;
-  // the installed record: its manifest's hashes and the receipt's
-  const raw = Object.fromEntries(await Promise.all(RECORD_FILES.map(async n => [n, await fs.readFile(at('record', n))])));
-  const rm = jsonOf(raw['record-manifest.json']);
-  for (const [n, e] of Object.entries(rm.files ?? {})) need(Object.hasOwn(raw, n) && sha(raw[n]) === e?.sha256, 'NODE_RECORD_FILE_CHANGED', n);
-  need(sha(raw['acceptance.json']) === receipt.acceptanceSha256 && sha(raw['installation.json']) === receipt.installationSha256
-    && sha(raw['source-manifest.json']) === current.ciSourceManifestSha256 && rm.sourceManifestSha256 === current.ciSourceManifestSha256, 'NODE_RECORD_NOT_THE_INSTALLED_GENERATION');
-  const [acc, inst, man, signers] = ['acceptance.json', 'installation.json', 'source-manifest.json', 'signers.json'].map(n => jsonOf(raw[n]));
-  const profile = acc.node;
-  const profileSha256 = sha(Buffer.from(pyCanonical(profile), 'utf8'));
-  need(profileSha256 === rm.nodeProfileSha256 && profileSha256 === receipt.nodeProfileSha256, 'NODE_PROFILE_NOT_THE_RECORDS');
-  // the installed configuration
-  const policyBytes = await fs.readFile(at('config', 'policy.json'));
-  const companionBytes = await fs.readFile(at('config', 'companion.json'));
-  need(sha(policyBytes) === receipt.policySha256 && sha(policyBytes) === current.policySha256, 'NODE_POLICY_NOT_THE_INSTALLED_ONE');
-  need(receipt.companionConfigSha256 === undefined || sha(companionBytes) === receipt.companionConfigSha256, 'NODE_COMPANION_CONFIG_NOT_THE_INSTALLED_ONE');
-  const policy = pyLoads(policyBytes.toString('utf8').replace(/^\uFEFF/, ''));
-  const companion = pyLoads(companionBytes.toString('utf8').replace(/^\uFEFF/, ''));
-  need(pyEqual(policy.node, pyLoads(pyCanonical(profile))), 'NODE_POLICY_NOT_THE_RECORDS_NODE');
-  const nodeExe = at('runtime', 'node.exe');
-  const nodeExeSha256 = sha(await fs.readFile(nodeExe));
-  need(nodeExeSha256 === inst.controllerNodeSha256, 'NODE_RUNTIME_NOT_THE_RECORDS', { runtime: nodeExeSha256, record: inst.controllerNodeSha256 });
-  // a companion-account node (M5-b): the companion runs as the profile's ownerSid; the Owner who clicks UAC is operatorSid
-  const caBytes = await readOrNull(at('install', 'companion-account.json'));
-  let companionAccount = null;
-  if (caBytes !== null) {
-    const ca = jsonOf(caBytes);
-    need(ca?.contract === 'clued.independent-ci.companion-account/1' && ca.companionSid === profile.ownerSid && USER_SID.test(ca.companionSid ?? '')
-      && USER_SID.test(ca.operatorSid ?? '') && ca.operatorSid !== ca.companionSid, 'NODE_COMPANION_ACCOUNT_REFUSED');
-    // the resident distribution registered to that account: its ext4.vhdx directory (the configuration's companionAccount.wslVhdxDirectory)
-    // the record is the node's own state: the live one, else the newest kept root's (a reinstall before the launcher carried it lost it;
-    // the launcher carries it back from the same place: template.ps1 Step-CarryCompanionWslRecord)
-    let cwBytes = await readOrNull(at('install', 'companion-wsl.json'));
-    if (cwBytes === null) {
-      const parent = path.dirname(root);
-      // the kept roots: the parent's listing where this (non-elevated) process may list it, and those the installed backfill manifest names
-      const named = ((await readOrNull(at('install', 'backfill-manifest.json')))?.toString('utf8').match(/resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+/g)) ?? [];
-      const kept = [...new Set([...(await fs.readdir(parent).catch(() => [])), ...named])].filter(n => /^resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+$/.test(n)).sort().reverse();
-      for (const n of kept) { cwBytes = await readOrNull(path.join(parent, n, 'install', 'companion-wsl.json')); if (cwBytes !== null) break; }
+  const f = { root, receiptBytes: await readOrNull(at('install', 'install-receipt.json')) };
+  if (f.receiptBytes !== null) {
+    f.currentBytes = await readOrNull(at('upgrade', 'current.json'));
+    f.raw = Object.fromEntries(await Promise.all(RECORD_FILES.map(async n => [n, await readOrNull(at('record', n))])));
+    f.policyBytes = await readOrNull(at('config', 'policy.json'));
+    f.companionBytes = await readOrNull(at('config', 'companion.json'));
+    f.nodeExe = at('runtime', 'node.exe');
+    const nodeExeBytes = await readOrNull(f.nodeExe);
+    f.nodeExeSha256 = nodeExeBytes === null ? null : sha(nodeExeBytes);
+    // a companion-account node (M5-b): the companion runs as the profile's ownerSid; the Owner who clicks UAC is operatorSid
+    f.caBytes = await readOrNull(at('install', 'companion-account.json'));
+    if (f.caBytes !== null) {
+      // the resident distribution registered to that account: its ext4.vhdx directory (the configuration's companionAccount.wslVhdxDirectory)
+      // the record is the node's own state: the live one, else the newest kept root's (a reinstall before the launcher carried it lost it;
+      // the launcher carries it back from the same place: template.ps1 Step-CarryCompanionWslRecord)
+      f.cwBytes = await readOrNull(at('install', 'companion-wsl.json'));
+      f.cwFrom = f.cwBytes === null ? null : 'live';
+      if (f.cwBytes === null) {
+        const parent = path.dirname(root);
+        // the kept roots: the parent's listing where this (non-elevated) process may list it, and those the installed backfill manifest names
+        const listing = await fs.readdir(parent).catch(() => null);
+        const named = ((await readOrNull(at('install', 'backfill-manifest.json')))?.toString('utf8').match(/resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+/g)) ?? [];
+        const kept = [...new Set([...(listing ?? []), ...named])].filter(n => /^resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+$/.test(n)).sort().reverse();
+        for (const n of kept) { f.cwBytes = await readOrNull(path.join(parent, n, 'install', 'companion-wsl.json')); if (f.cwBytes !== null) { f.cwFrom = n; break; } }
+        f.cwSearch = { parentListable: listing !== null, named, kept };
+      }
     }
-    need(cwBytes !== null, 'NODE_COMPANION_WSL_RECORD_REFUSED', 'no install\companion-wsl.json, live or kept');
-    const target = companionWslDirectory(jsonOf(cwBytes), ca.companionSid, policy?.linux?.distribution, 'NODE_COMPANION_WSL_RECORD_REFUSED', { requireQualified: true });
-    companionAccount = { companionSid: ca.companionSid, operatorSid: ca.operatorSid, wslVhdxDirectory: target };
+    const responses = at('upgrade', 'mailbox', 'responses');
+    f.factsBytes = await readOrNull(path.join(responses, 'version-facts.json'));
+    f.rolesPublicBytes = await readOrNull(path.join(responses, 'roles-public.json'));
+    f.pausedBytes = await readOrNull(at('state', 'PAUSED.json'));
+  }
+  if (factsOnly) return f;
+  const { needs, node } = judgeNode(f, { now });
+  if (needs.length) throw Object.assign(needs[0].error, { needs: needs.map(({ code, detail }) => ({ code, detail })) });
+  return node;
+}
+
+export const readNodeFacts = ({ root }) => readNode({ root, factsOnly: true });
+
+const missingInput = file => Object.assign(new Error(`ENOENT: no such file or directory, open '${file}'`), { code: 'ENOENT', syscall: 'open', path: file });
+
+// Every need of the node read as readNodeFacts read it, in the order readNode always checked them. A check that depends on an input an
+// earlier check refused is skipped (its answer would only repeat that refusal); every independent one still runs. Each need keeps the
+// error the check raised (a Refused, a missing input, an unreadable file) so readNode throws exactly what it threw before.
+export function judgeNode(f, { now = Date.now() } = {}) {
+  const needs = [];
+  const check = fn => {
+    try { fn(); return true; } catch (error) { needs.push({ code: error?.code ?? error?.name ?? 'ERROR', detail: error?.detail ?? error?.message, error }); return false; }
+  };
+  const input = (bytes, ...p) => { if (bytes === null || bytes === undefined) throw missingInput(path.join(f.root, ...p)); return bytes; };
+  if (!check(() => need(f.receiptBytes !== null, 'NODE_HAS_NO_INSTALL_FIRST_INSTALL_PATH', 'no install\\install-receipt.json: prepareInstall takes its first-install branch (readFreshNode)'))) {
+    return { needs, node: null };
+  }
+  let receipt = null, current = null;
+  check(() => {
+    const identity = fleetInstallIdentity(f.receiptBytes, input(f.currentBytes, 'upgrade', 'current.json'));
+    need(identity !== null, 'NODE_RECEIPT_NOT_THE_CURRENT_GENERATION');
+    ({ receipt, current } = identity);
+  });
+  // the installed record: its manifest's hashes and the receipt's
+  const raw = f.raw;
+  let rm = null, acc = null, inst = null, man = null, signers = null, profile = null, profileSha256 = null;
+  if (check(() => { for (const n of RECORD_FILES) input(raw[n], 'record', n); rm = jsonOf(raw['record-manifest.json']); })) {
+    for (const [n, e] of Object.entries(rm.files ?? {})) check(() => need(Object.hasOwn(raw, n) && sha(raw[n]) === e?.sha256, 'NODE_RECORD_FILE_CHANGED', n));
+    if (current) {
+      check(() => need(sha(raw['acceptance.json']) === receipt.acceptanceSha256 && sha(raw['installation.json']) === receipt.installationSha256
+        && sha(raw['source-manifest.json']) === current.ciSourceManifestSha256 && rm.sourceManifestSha256 === current.ciSourceManifestSha256, 'NODE_RECORD_NOT_THE_INSTALLED_GENERATION'));
+    }
+    if (check(() => { [acc, inst, man, signers] = ['acceptance.json', 'installation.json', 'source-manifest.json', 'signers.json'].map(n => jsonOf(raw[n])); profile = acc.node; })) {
+      profileSha256 = sha(Buffer.from(pyCanonical(profile), 'utf8'));
+      if (receipt) check(() => need(profileSha256 === rm.nodeProfileSha256 && profileSha256 === receipt.nodeProfileSha256, 'NODE_PROFILE_NOT_THE_RECORDS'));
+    }
+  }
+  // the installed configuration
+  let policy = null, companion = null;
+  const { policyBytes, companionBytes } = f;
+  if (check(() => { input(policyBytes, 'config', 'policy.json'); input(companionBytes, 'config', 'companion.json'); })) {
+    if (current) {
+      check(() => need(sha(policyBytes) === receipt.policySha256 && sha(policyBytes) === current.policySha256, 'NODE_POLICY_NOT_THE_INSTALLED_ONE'));
+      check(() => need(receipt.companionConfigSha256 === undefined || sha(companionBytes) === receipt.companionConfigSha256, 'NODE_COMPANION_CONFIG_NOT_THE_INSTALLED_ONE'));
+    }
+    if (check(() => {
+      policy = pyLoads(policyBytes.toString('utf8').replace(/^\uFEFF/, ''));
+      companion = pyLoads(companionBytes.toString('utf8').replace(/^\uFEFF/, ''));
+    }) && profileSha256 !== null) check(() => need(pyEqual(policy.node, pyLoads(pyCanonical(profile))), 'NODE_POLICY_NOT_THE_RECORDS_NODE'));
+  }
+  const { nodeExe, nodeExeSha256 } = f;
+  if (check(() => input(nodeExeSha256, 'runtime', 'node.exe')) && inst) {
+    check(() => need(nodeExeSha256 === inst.controllerNodeSha256, 'NODE_RUNTIME_NOT_THE_RECORDS', { runtime: nodeExeSha256, record: inst.controllerNodeSha256 }));
+  }
+  // a companion-account node (M5-b): its record names the profile's owner, its WSL record the distribution's directory
+  let companionAccount = null;
+  if (f.caBytes !== null && profileSha256 !== null) {
+    let ca = null;
+    if (check(() => {
+      ca = jsonOf(f.caBytes);
+      need(ca?.contract === 'clued.independent-ci.companion-account/1' && ca.companionSid === profile.ownerSid && USER_SID.test(ca.companionSid ?? '')
+        && USER_SID.test(ca.operatorSid ?? '') && ca.operatorSid !== ca.companionSid, 'NODE_COMPANION_ACCOUNT_REFUSED');
+      need(f.cwBytes !== null, 'NODE_COMPANION_WSL_RECORD_REFUSED', 'no install\\companion-wsl.json, live or kept');
+    }) && policy !== null) {
+      check(() => {
+        const target = companionWslDirectory(jsonOf(f.cwBytes), ca.companionSid, policy?.linux?.distribution, 'NODE_COMPANION_WSL_RECORD_REFUSED', { requireQualified: true });
+        companionAccount = { companionSid: ca.companionSid, operatorSid: ca.operatorSid, wslVhdxDirectory: target };
+      });
+    }
   }
   // the Linux half, from its own record: the companion's version facts (a settled generation, at most an hour old) and roles-v3 copy.
   // DESIGN section 73: it need not be the generation current.json names. A launch that stopped after Linux B leaves the Linux side at
   // that package and the Windows side at the one before it; the reinstall replaces both, each from what it is now (Linux A compares
   // the live host with expectedInstalledLinux as root), so no stop can leave a node this command cannot describe.
-  const responses = at('upgrade', 'mailbox', 'responses');
-  const factsBytes = await fs.readFile(path.join(responses, 'version-facts.json'));
-  let facts;
-  try { facts = pyLoads(new TextDecoder('utf-8', { fatal: true }).decode(factsBytes)); } catch { throw new Refused('LINUX_VERSION_FACTS_REFUSED'); }
-  need(facts?.contract === 'clued.independent-ci.linux-version-facts/1' && facts.staged === null && facts.pinsOk === true, 'LINUX_VERSION_FACTS_NOT_A_SETTLED_GENERATION');
-  need(Number.isSafeInteger(facts.generation) && facts.generation >= 1 && HEX64.test(facts.manifestSha256 ?? '') && HEX64.test(facts.ciSourceManifestSha256 ?? ''), 'LINUX_VERSION_FACTS_REFUSED');
-  need(typeof facts.observedAt === 'string' && Math.abs(now - Date.parse(facts.observedAt)) <= FACTS_MAX_AGE_MS, 'LINUX_VERSION_FACTS_NOT_FRESH', { observedAt: facts.observedAt });
-  const copy = companionCopy(await readOrNull(path.join(responses, 'roles-public.json')), facts.generation);
+  const { factsBytes } = f;
+  let facts = null;
   const roles = {};
-  for (const role of FORMAL_ROLES) {
-    need(sha(copy[`${role}.json`]) === facts.roles?.[role]?.policySha256 && sha(copy[`${role}.qualification.json`]) === facts.roles?.[role]?.qualificationSha256,
-      'INSTALLED_ROLES_COPY_NOT_CURRENT', { role });
-    const q = pyLoads(copy[`${role}.qualification.json`].toString('utf8'));
-    need(exact(q, ['payload', 'signature']), 'INSTALLED_QUALIFICATION_REFUSED', { role });
-    roles[role] = { policyBytes: copy[`${role}.json`], qualificationBytes: copy[`${role}.qualification.json`], policy: pyLoads(copy[`${role}.json`].toString('utf8')), payload: q.payload };
+  let linuxHost = null;
+  if (check(() => {
+    input(factsBytes, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
+    try { facts = pyLoads(new TextDecoder('utf-8', { fatal: true }).decode(factsBytes)); } catch { throw new Refused('LINUX_VERSION_FACTS_REFUSED'); }
+  })) {
+    check(() => need(facts?.contract === 'clued.independent-ci.linux-version-facts/1' && facts.staged === null && facts.pinsOk === true, 'LINUX_VERSION_FACTS_NOT_A_SETTLED_GENERATION'));
+    const named = check(() => need(Number.isSafeInteger(facts?.generation) && facts.generation >= 1 && HEX64.test(facts.manifestSha256 ?? '') && HEX64.test(facts.ciSourceManifestSha256 ?? ''), 'LINUX_VERSION_FACTS_REFUSED'));
+    check(() => need(typeof facts?.observedAt === 'string' && Math.abs(now - Date.parse(facts.observedAt)) <= FACTS_MAX_AGE_MS, 'LINUX_VERSION_FACTS_NOT_FRESH', { observedAt: facts?.observedAt }));
+    let copy = null;
+    if (named && check(() => { copy = companionCopy(f.rolesPublicBytes, facts.generation); })) {
+      for (const role of FORMAL_ROLES) {
+        check(() => {
+          need(sha(copy[`${role}.json`]) === facts.roles?.[role]?.policySha256 && sha(copy[`${role}.qualification.json`]) === facts.roles?.[role]?.qualificationSha256,
+            'INSTALLED_ROLES_COPY_NOT_CURRENT', { role });
+          const q = pyLoads(copy[`${role}.qualification.json`].toString('utf8'));
+          need(exact(q, ['payload', 'signature']), 'INSTALLED_QUALIFICATION_REFUSED', { role });
+          roles[role] = { policyBytes: copy[`${role}.json`], qualificationBytes: copy[`${role}.qualification.json`], policy: pyLoads(copy[`${role}.json`].toString('utf8')), payload: q.payload };
+        });
+      }
+    }
+    if (FORMAL_ROLES.every(r => roles[r])) {
+      // the node's Linux host facts the root scripts pin (were the configuration's linux.host): the toolchain node every role runs, the result key
+      const toolchain = [...new Set(FORMAL_ROLES.map(r => roles[r].policy.nodeExecutable === TOOLCHAIN_NODE ? roles[r].policy.nodeExecutableSha256 : null))];
+      const ok = check(() => need(toolchain.length === 1 && HEX64.test(toolchain[0] ?? ''), 'NODE_TOOLCHAIN_NODE_NOT_ONE_VALUE', { toolchain }));
+      const keys = [...new Set(FORMAL_ROLES.map(r => roles[r].payload.resultPublicKeySha256))];
+      if (check(() => need(keys.length === 1 && HEX64.test(keys[0] ?? ''), 'NODE_RESULT_KEY_NOT_ONE_VALUE')) && ok) {
+        linuxHost = { toolchainNodeSha256: toolchain[0], resultPublicKeySha256: keys[0] };
+      }
+    }
   }
-  // the node's Linux host facts the root scripts pin (were the configuration's linux.host): the toolchain node every role runs, the result key
-  const toolchain = [...new Set(FORMAL_ROLES.map(r => roles[r].policy.nodeExecutable === TOOLCHAIN_NODE ? roles[r].policy.nodeExecutableSha256 : null))];
-  need(toolchain.length === 1 && HEX64.test(toolchain[0] ?? ''), 'NODE_TOOLCHAIN_NODE_NOT_ONE_VALUE', { toolchain });
-  const keys = [...new Set(FORMAL_ROLES.map(r => roles[r].payload.resultPublicKeySha256))];
-  need(keys.length === 1 && HEX64.test(keys[0] ?? ''), 'NODE_RESULT_KEY_NOT_ONE_VALUE');
+  if (needs.length) return { needs, node: null };
   // the installed Linux generation Linux A finds (section 8.2): the version facts. The installed Linux manifest's bytes are not on the
   // Windows side; A compares the live one with this hash as root. The Linux side's Source manifest is the Windows record's only while the
   // two sides are one package (linuxMan; null otherwise: its bytes are then on the Linux side alone and A reads them there).
@@ -284,13 +360,11 @@ export async function readNode({ root, now = Date.now() }) {
   const linuxMan = facts.ciSourceManifestSha256 === current.ciSourceManifestSha256 ? man : null;
   // a reinstall's W1 pause an earlier launch left in force (it stopped after Linux A began, or was cut off): this launch's W1 is that
   // pause, under its own reason, so a stopped launch never needs a person to lift a pause before the next prepare (section 7 step 4).
-  const pausedBytes = await readOrNull(at('state', 'PAUSED.json'));
   let installedW1Reason = null;
-  try { installedW1Reason = pausedBytes === null ? null : jsonOf(pausedBytes)?.source?.reason ?? null; } catch { installedW1Reason = null; }
+  try { installedW1Reason = f.pausedBytes === null ? null : jsonOf(f.pausedBytes)?.source?.reason ?? null; } catch { installedW1Reason = null; }
   if (!(typeof installedW1Reason === 'string' && W1_REASON.test(installedW1Reason))) installedW1Reason = null;
-  return { root, receipt, current, raw, rm, acc, inst, man, signers, profile, profileSha256, policy, companion, policyBytes, companionBytes, nodeExe, nodeExeSha256, companionAccount,
-    facts, factsBytes, roles, linuxHost: { toolchainNodeSha256: toolchain[0], resultPublicKeySha256: keys[0] }, expectedInstalledLinux, linuxMan, installedW1Reason,
-    distribution: policy?.linux?.distribution };
+  return { needs, node: { root: f.root, receipt, current, raw, rm, acc, inst, man, signers, profile, profileSha256, policy, companion, policyBytes, companionBytes, nodeExe, nodeExeSha256,
+    companionAccount, facts, factsBytes, roles, linuxHost, expectedInstalledLinux, linuxMan, installedW1Reason, distribution: policy?.linux?.distribution } };
 }
 
 // ---------------------------------------------------------------- stage 3: inputs from the node's values and the fleet's

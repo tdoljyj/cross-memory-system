@@ -2338,6 +2338,53 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   }
 }
 
+# 25282558 case B: the DESK node as found on 2026-12-10. Both hives answer RegLoadAppKey 1009 (the operator's makes the inventory
+# incomplete; the companion's is the rebuild fact), the companion profile holds a .vhdx, the install directory has only its three
+# files (no companion-wsl.json) and nothing else is named. Every collector is stubbed: one throw must carry the hive item and the
+# VHDX item together (the hive item used to be thrown first and the rebuild judgement, VHDX_IN_PROFILE among it, never ran).
+& {
+  $companionSid = 'S-1-5-21-1-2-3-1002'
+  $profileDir = 'C:\Users\' + $FleetResources.account
+  $vhdx = $profileDir + '\AppData\Local\Packages\CanonicalGroupLimited.Ubuntu\LocalState\ext4.vhdx'
+  $kept = $script:FleetHiveUnloadable
+  $script:FleetHiveUnloadable = @{}
+  function Assert-FleetNoUpgradeInFlight {}
+  function Get-FleetServices {}
+  function Get-FleetTasks {}
+  function Get-FleetFirewallRules {}
+  function Assert-FleetLocalPath {}
+  function Get-FleetPathItem {}
+  function Get-FleetProductPaths { @() }
+  function Get-FleetResidentRootAceRules {}
+  function Save-FleetConnectionCarriers {}
+  function Get-LocalUser { @{ Name = $FleetResources.account; SID = @{ Value = $companionSid } } }
+  function Get-FleetProfileDirectory([string]$sid) { if ($sid -ceq $companionSid) { $profileDir } else { 'C:\Users\fixture-operator' } }
+  function Get-FleetWslInventory([string]$sid, [string]$profile) {
+    $script:FleetHiveUnloadable[$sid] = @{ sid = $sid; profileDirectory = $profile
+      evidence = @{ originalRc = 1009; retryRc = 1009; copyRc = 1009; refusalClass = 'REG_LOAD_APP_KEY_1009' } }
+  }
+  function Read-FleetCompanionWslRecord {}
+  function Read-FleetCompanionProfileRebuildRecord {}
+  function Get-FleetCompanionAccountFacts { @{ comment = (Get-FleetCompanionPrepareCommentPrefix) + ' fixture'; administrator = $false; local = $true; caller = $false } }
+  function Get-FleetCompanionProfilePin { '' }
+  function Test-FleetHiveLoaded { $false }
+  function Get-FleetProfileVhdxScan { @{ complete = $true; paths = @($vhdx) } }
+  function Test-FleetCompanionGhCarriage { $true }
+  $context = @{ rebuildCompanionProfile = { throw 'NOT_REACHED' }; checkCompanionGhOffline = { throw 'NOT_REACHED' } }
+  try {
+    $null = Invoke-FleetCleanupPreflight $context
+    throw 'RINGWALK_B_ACCEPTED'
+  } catch {
+    if ($_.Exception.Message -ceq 'RINGWALK_B_ACCEPTED') { throw }
+    $codes = @($_.Exception.Data['FleetRefusalCodes'])
+    Assert-Test (@($codes | Where-Object { $_ -clike '*FLEET_WSL_OWNER_HIVE_UNAVAILABLE*' }).Count -eq 1 -and
+      @($codes | Where-Object { $_ -clike '*VHDX_IN_PROFILE*' }).Count -eq 1) ('RINGWALK_B_NOT_ONE_ANSWER: ' + $_.Exception.Message)
+    $failure = Get-StageFailure 'install' $_.Exception
+    Assert-Test ($failure.code -ceq 'FLEET_CLEANUP_PREFLIGHT_REFUSED:FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE;COMPANION_PROFILE_REBUILD_REFUSED:VHDX_IN_PROFILE') ('RINGWALK_B_CODE: ' + $failure.code)
+    Assert-Test (@($failure.refusals).Count -eq 2) ('RINGWALK_B_REFUSALS: ' + (@($failure.refusals) -join ' | '))
+  } finally { $script:FleetHiveUnloadable = $kept }
+}
+
 # The companion hive is loaded privately in-process with RegLoadAppKey (DESK-W-591, 2026-12-09/10: inside the
 # elevated install stage reg.exe load failed three times where a separate elevated run of the same function passed,
 # and the reg.exe child layer could not be named; it is gone now). This fixture loads a real hive and needs no

@@ -256,6 +256,41 @@ $codes | ConvertTo-Json -Compress
   for (const name of ['path', 'space', 'ok']) assert.ok(!('step' in read(name)), `${name}: ${JSON.stringify(read(name))}`);
 });
 
+// 启动器一次报全时停机码是 `;` 连接的多码（template.ps1 的 stdout 加重抛）。fleet 的答复要保留全部码：stderr 与 terminal.json
+// 两条来源都不得降为 STAGE_CHILD_FAILED（任务 25282558 返修，审查发现 1.4）。
+const MULTI = 'LIVE_LINUX_SOURCE_NOT_THIS_RECORD;LINUX_ADOPTED_ANOTHER_PACKAGE;LINUX_VERSION_FACTS_NOT_THIS_PACKAGE';
+
+test('启动器多码停机时 fleet 答复保留全部码', { skip }, t => {
+  const root = tempDir(t, 'stage-multi-');
+  const child = path.join(root, 'launcher.ps1');
+  fs.writeFileSync(child, `[Console]::Out.WriteLine('${JSON.stringify({ status: 'STOPPED', code: MULTI })}')
+throw '${MULTI}'
+`);
+  const out = name => path.join(root, `${name}.jsonl`);
+  const result = ps(`${PRELUDE}
+${load(BOOTSTRAP, ['Get-Key', 'Get-LastJsonLine', 'ConvertTo-FleetCommandLine', 'Invoke-StageChild', 'Set-FleetChildEnvironment', 'Add-ResultLine', 'ConvertTo-JsonLine', 'ConvertTo-PlainData', 'Get-StageChildCode', 'Protect-FleetDebugText', 'Add-StageChildFailure'])}
+$DebugBase = $null
+$run = Invoke-StageChild ${psLiteral(POWERSHELL)} @('-NoProfile', '-NonInteractive', '-File', ${psLiteral(child)}) 0 $null @{}
+$stderrCode = $run.stderrCode
+$viaStderr = Add-StageChildFailure $run 'launcher' ${psLiteral(out('stderr'))}
+$run.stderrCode = $null
+$viaTerminal = Add-StageChildFailure $run 'launcher' ${psLiteral(out('terminal'))}
+[ordered]@{ exit = $run.exit; stderrCode = $stderrCode; viaStderr = $viaStderr; viaTerminal = $viaTerminal } | ConvertTo-Json -Compress
+`);
+  const read = name => JSON.parse(fs.readFileSync(out(name), 'utf8').trim().split(/\r?\n/).at(-1));
+  assert.deepEqual(result, { exit: 1, stderrCode: MULTI, viaStderr: MULTI, viaTerminal: MULTI });
+  assert.equal(read('stderr').code, MULTI);
+  assert.equal(read('terminal').code, MULTI);
+});
+
+test('安装进度记录的码接受启动器多码', { skip }, () => {
+  const result = ps(`${PRELUDE}
+${load(BOOTSTRAP, ['Get-InstallProgressCode'])}
+[ordered]@{ multi = (Get-InstallProgressCode ${psLiteral(MULTI)}); single = (Get-InstallProgressCode 'A_X:detail') } | ConvertTo-Json -Compress
+`);
+  assert.deepEqual(result, { multi: MULTI, single: 'A_X' });
+});
+
 test('保留连接预检调用的包内脚本位置被记录为文件名和行号', { skip }, t => {
   const root = tempDir(t, 'preserved-position-');
   const child = path.join(root, 'fail.ps1');
