@@ -509,12 +509,18 @@ export function installedSecretsOf(receipt, renewed) {
 // node's, from its role policies): the same paths and order on every node.
 // B7-4b: the unit file names of the Linux resident follow the node's brand, read off the node root (never a switch). The
 // Whimwren spelling is the literal; the old root gives the old names byte for byte until the root switch (PR-delta).
-export const linuxUnits = (root = DEFAULT_ROOT) => Object.freeze(['whimwren-ci-worker@.service', 'whimwren-ci-wsprep@.service', 'whimwren-ci-archive@.service']
-  .map(u => nodeName(u, brandOfRoot(root))));
+const LINUX_UNIT_FILES = Object.freeze(['whimwren-ci-worker@.service', 'whimwren-ci-wsprep@.service', 'whimwren-ci-archive@.service']);
+export const linuxUnits = (root = DEFAULT_ROOT) => Object.freeze(LINUX_UNIT_FILES.map(u => nodeName(u, brandOfRoot(root))));
+// B7: the tree's unit files carry the repository's own (whimwren-*) names whatever the node's brand; a tree from before that rename
+// still has them under the installed names.
+const treeUnitFile = (residentTree, index, unit) => {
+  const renamed = path.join(residentTree, 'linux', 'systemd', LINUX_UNIT_FILES[index]);
+  return fsSync.existsSync(renamed) ? renamed : path.join(residentTree, 'linux', 'systemd', unit);
+};
 export function linuxExternalPins({ residentTree, readTreeFile, toolchainNodeSha256, root = DEFAULT_ROOT }) {
   const pins = [];
-  for (const unit of linuxUnits(root)) {
-    const text = fsSync.readFileSync(path.join(residentTree, 'linux', 'systemd', unit), 'utf8');
+  for (const [index, unit] of linuxUnits(root).entries()) {
+    const text = fsSync.readFileSync(treeUnitFile(residentTree, index, unit), 'utf8');
     for (const line of text.split(/\r?\n/).filter(l => l.startsWith('ExecStart='))) {
       for (const tok of line.slice('ExecStart='.length).split(/\s+/)) {
         let pin = null;

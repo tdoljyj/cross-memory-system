@@ -19,7 +19,9 @@ before, and the answer carries a "notice" that says so. Either way every byte is
 """
 import base64, binascii, datetime, hashlib, importlib.machinery, importlib.util, json, os, re, subprocess, sys
 
-TOOL = 'work/independent-ci-resident-v1/linux/bin/clued-ci-upgrade-linux'
+TOOL = 'work/independent-ci-resident-v1/linux/bin/whimwren-ci-upgrade-linux'
+# A commit from before the B7 rename has the same frozen tool under its old name.
+TOOL_BEFORE_RENAME = 'work/independent-ci-resident-v1/linux/bin/clued-ci-upgrade-linux'
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
 FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2'
 FACTS_MAX_AGE = datetime.timedelta(hours=1)   # the companion rewrites them every 5 minutes
@@ -39,6 +41,8 @@ def refuse(code, **detail):
 def load_tool(tree, installed_sha):
     """The commit's frozen tool, loaded (which executes it) only once its bytes are known to be the installed tool's."""
     path = os.path.join(tree, *TOOL.split('/'))
+    if not os.path.exists(path):
+        path = os.path.join(tree, *TOOL_BEFORE_RENAME.split('/'))
     tool_sha = hashlib.sha256(open(path, 'rb').read()).hexdigest()
     if tool_sha != installed_sha:
         refuse('LINUX_UPGRADE_TOOL_IS_NOT_THE_INSTALLED_ONE', tree=tool_sha, installed=installed_sha)

@@ -22,7 +22,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 test('the admission script and the runner hook read the application public Supabase default', () => {
   const { url, key } = resolveSupabasePublicConfig({});
   assert.deepEqual(resolvePublicSupabaseConfig({}, ROOT), { url, key, source: PUBLIC_CONFIG_SOURCE });
-  // The runner hook's size limit and pattern (scripts/runner/clued-runner-job-started.mjs, decideWithCurrentEpoch).
+  // The runner hook's size limit and pattern (scripts/runner/whimwren-runner-job-started.mjs, decideWithCurrentEpoch).
   // It measures the GitHub contents API's base64, which ends every line of up to 60 characters (the last included) with a newline.
   // PUBLIC_CONFIG_SOURCE 是逻辑名（旧前缀），文件按检出里实际的应用目录读（B5-M）。
   const text = readFileSync(path.join(ROOT, cloudPathIn(ROOT, PUBLIC_CONFIG_SOURCE)), 'utf8');

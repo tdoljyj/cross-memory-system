@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
-loader = importlib.machinery.SourceFileLoader('resident_linux', str(HERE.parent / 'linux' / 'bin' / 'clued-ci-resident-linux'))
+loader = importlib.machinery.SourceFileLoader('resident_linux', str(HERE.parent / 'linux' / 'bin' / 'whimwren-ci-resident-linux'))
 spec = importlib.util.spec_from_loader('resident_linux', loader)
 tool = importlib.util.module_from_spec(spec)
 loader.exec_module(tool)
@@ -407,7 +407,7 @@ class WorkspaceSweep(unittest.TestCase):
         self.assertEqual((outside / 'precious').read_text(), 'keep')
 
     def test_runs_in_the_quiet_pass_only_and_never_blocks_it(self):
-        src = (HERE.parent / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf-8')
+        src = (HERE.parent / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf-8')
         block = src[src.index("    if cmd == 'archive-prune':"):src.index("    raise Refused('COMMAND_REFUSED')")]
         self.assertLess(block.index("if q['linuxUnitsInactive'] and q['containersZero']:"), block.index('sweep_stale_workspaces('))
         self.assertLess(block.index('sweep_stale_workspaces('), block.index('else:'))
@@ -433,7 +433,7 @@ class Trim(unittest.TestCase):
         self.assertEqual(tool.trim_root(missing), {'exit': None, 'error': 'FileNotFoundError'})
 
     def test_only_after_a_quiet_pass(self):
-        src = (HERE.parent / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf-8')
+        src = (HERE.parent / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf-8')
         block = src[src.index("    if cmd == 'archive-prune':"):src.index("    raise Refused('COMMAND_REFUSED')")]
         self.assertLess(block.index("if q['linuxUnitsInactive'] and q['containersZero']:"), block.index('trim = trim_root()'))
         self.assertLess(block.index('trim = trim_root()'), block.index('else:'))

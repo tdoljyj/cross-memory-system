@@ -1,4 +1,4 @@
-"""Tests for scripts/hooks/clued_capture_guard.py (Claude Code Stop hook)."""
+"""Tests for scripts/hooks/whimwren_capture_guard.py (Claude Code Stop hook)."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOK = ROOT / "scripts" / "hooks" / "clued_capture_guard.py"
+HOOK = ROOT / "scripts" / "hooks" / "whimwren_capture_guard.py"
 
 
 def human(text: str, uuid: str) -> dict:
@@ -676,7 +676,7 @@ class SettingsRegistrationTest(unittest.TestCase):
     def test_project_settings_register_the_stop_hook(self):
         settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
         commands = [hook["command"] for group in settings["hooks"]["Stop"] for hook in group["hooks"]]
-        self.assertTrue(any("scripts/hooks/clued_capture_guard.py" in command for command in commands))
+        self.assertTrue(any("scripts/hooks/whimwren_capture_guard.py" in command for command in commands))
 
 
 if __name__ == "__main__":

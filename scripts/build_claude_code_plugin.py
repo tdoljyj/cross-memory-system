@@ -10,7 +10,7 @@ never ships a Skill or hook that the repository has since changed.
 Sources (left) and their copies under integrations/claude-code/whimwren/ (right):
   skills/whimwren/**                    -> skills/whimwren/**
   scripts/hooks/run_python.sh        -> hooks/run_python.sh
-  scripts/hooks/clued_capture_guard.py -> hooks/clued_capture_guard.py
+  scripts/hooks/whimwren_capture_guard.py -> hooks/whimwren_capture_guard.py
 
 Only files git tracks are copied, so an untracked draft or a .DS_Store in the
 source never reaches the plugin; on the plugin side __pycache__ and .DS_Store
@@ -37,7 +37,7 @@ PLUGIN = ROOT / "integrations" / "claude-code" / "whimwren"
 COPIES = [
     ("skills/whimwren", "skills/whimwren"),
     ("scripts/hooks/run_python.sh", "hooks/run_python.sh"),
-    ("scripts/hooks/clued_capture_guard.py", "hooks/clued_capture_guard.py"),
+    ("scripts/hooks/whimwren_capture_guard.py", "hooks/whimwren_capture_guard.py"),
 ]
 
 

@@ -16,7 +16,7 @@ const RUN = [step('Set up job', 'success'), step('Run tests', 'failure')];
 test('the failure classifier is one protected module: the gate re-exports it, the companion and the runner hook copy it byte for byte', async () => {
   const classifier = text => text.replaceAll('\r\n', '\n').match(/^export const SETUP_STEPS[\s\S]*?^export function jobFailureKind[\s\S]*?^}/m)?.[0];
   const [gate, copy, hook] = await Promise.all(['../../../scripts/ci/clued-work-admission.mjs', '../src/env-failure.mjs',
-    '../../../scripts/runner/clued-runner-job-started.mjs'].map(async file => classifier(await fs.readFile(new URL(file, import.meta.url), 'utf8'))));
+    '../../../scripts/runner/whimwren-runner-job-started.mjs'].map(async file => classifier(await fs.readFile(new URL(file, import.meta.url), 'utf8'))));
   assert.equal(gate, undefined, 'the gate keeps no copy');
   assert.ok(copy.includes('export function jobFailureKind') && copy.length > 1500);
   assert.equal(hook, copy);

@@ -139,7 +139,7 @@ test('runSlot: a carrier body that cannot be prepared leaves the old service run
 const LINUX_SLOT = 'clued-ci-company-linux-01';
 const LINUX_SERVICE = `actions.runner.tdoljyj-cross-memory-system.${LINUX_SLOT}.service`;
 const LINUX_HOOKS = ['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh', 'CLUED_RUNNER_HOOK_ENFORCE=1'];
-const TOOL_BYTES = await fs.readFile(new URL('../linux/bin/clued-runner-slots', import.meta.url));
+const TOOL_BYTES = await fs.readFile(new URL('../linux/bin/whimwren-runner-slots', import.meta.url));
 const TOOL_SHA = createHash('sha256').update(TOOL_BYTES).digest('hex');
 const verbOf = args => args[args.indexOf('-c') + 3];
 const framed = bytes => { const h = Buffer.alloc(8); h.writeBigUInt64BE(BigInt(bytes.length)); return Buffer.concat([h, bytes]); };

@@ -10,17 +10,19 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { LOADER_VERSION, gitBlobSha, load, proxyBootstrapArguments } from "./clued-runner-hook-loader.mjs";
+import { LOADER_VERSION, gitBlobSha, load, proxyBootstrapArguments } from "./whimwren-runner-hook-loader.mjs";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const API = "https://api.github.com/repos/o/r";
-const CONTENTS = `${API}/contents/scripts/runner/clued-runner-job-started.mjs?ref=main`;
+const CONTENTS = `${API}/contents/scripts/runner/whimwren-runner-job-started.mjs?ref=main`;
+// B7 rename: main from before the rename has the hook only under its old name.
+const OLD_CONTENTS = `${API}/contents/scripts/runner/clued-runner-job-started.mjs?ref=main`;
 const env = (overrides = {}) => ({ CLUED_RUNNER_HOOK_REPOSITORY: "o/r", CLUED_RUNNER_HOOK_TOKEN_FILE: "/token",
   CLUED_RUNNER_HOOK_ENFORCE: "true", GITHUB_REPOSITORY: "o/r", ...overrides });
 // GitHub's contents reply: base64 in lines of 60, and the blob id of the bytes.
 const contents = (source, overrides = {}) => {
   const bytes = Buffer.from(source);
-  return { status: 200, body: { type: "file", encoding: "base64", path: "scripts/runner/clued-runner-job-started.mjs",
+  return { status: 200, body: { type: "file", encoding: "base64", path: "scripts/runner/whimwren-runner-job-started.mjs",
     content: bytes.toString("base64").replace(/.{60}/g, "$&\n"), sha: gitBlobSha(bytes), ...overrides } };
 };
 // A stand-in hook: records each run, prints its version line as the real hook does.
@@ -92,7 +94,7 @@ test("integrity: bytes that are not the blob GitHub names, or a reply that is no
     const r = await run({ [CONTENTS]: reply });
     assert.equal(r.code, 1, label);
     assert.deepEqual(r.runs, [], label);
-    assert.match(r.lines.at(-1), /^::error title=Clued runner check::clued-runner-hook-loader: REFUSE .* \[loader 1\.0\.0\]$/, label);
+    assert.match(r.lines.at(-1), /^::error title=Clued runner check::clued-runner-hook-loader: REFUSE .* \[loader 1\.1\.0\]$/, label);
   }
 });
 
@@ -106,11 +108,12 @@ test("reads: network faults and 500-504 are tried again (3 attempts, 2 s and 5 s
   assert.deepEqual([always.code, always.sleeps, contentCalls(always.calls).length], [1, [2000, 5000], 3]);
   assert.match(always.lines.at(-1), /returned 503/);
   for (const status of [401, 403, 404, 429]) {
-    const r = await run({ [CONTENTS]: { status } });
-    assert.deepEqual([status, r.code, r.sleeps, contentCalls(r.calls).length], [status, 1, [], 1]);
+    // A 404 on the new name is asked once more under the old name (B7 rename), which answers 404 here too.
+    const r = await run({ [CONTENTS]: { status }, [OLD_CONTENTS]: { status: 404 } });
+    assert.deepEqual([status, r.code, r.sleeps, contentCalls(r.calls).length], [status, 1, [], status === 404 ? 2 : 1]);
   }
   // Not enforced: the same failure only warns.
-  const advisory = await run({ [CONTENTS]: { status: 404 } }, { CLUED_RUNNER_HOOK_ENFORCE: "" });
+  const advisory = await run({ [CONTENTS]: { status: 404 }, [OLD_CONTENTS]: { status: 404 } }, { CLUED_RUNNER_HOOK_ENFORCE: "" });
   assert.equal(advisory.code, 0);
   assert.match(advisory.lines.at(-1), /^::warning title=Clued runner check \(not enforced\)::clued-runner-hook-loader: WOULD REFUSE/);
 });
@@ -166,12 +169,14 @@ test("proxy: the loader restarts itself with Node's proxy support; a runtime wit
 // A real process, as a runner starts it: the loader installed under the hook's own name (wrappers, settings and keys unchanged),
 // GitHub answered by a preloaded stand-in for fetch that serves this checkout's hook as main's. The real hook runs from memory.
 test("process: the installed loader runs this checkout's hook; its clued-r9-pre-job source_sha256 is that file's", { timeout: 60_000 }, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-hook-loader-"));
+  // A host installed before the B7 rename keeps the clued- names; a host installed after it has the whimwren- names.
+  for (const name of ["clued-runner-job-started", "whimwren-runner-job-started"]) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-hook-loader-"));
   try {
-    const hookFile = path.join(HERE, "clued-runner-job-started.mjs");
+    const hookFile = path.join(HERE, "whimwren-runner-job-started.mjs");
     const hook = fs.readFileSync(hookFile);
-    fs.copyFileSync(path.join(HERE, "clued-runner-hook-loader.mjs"), path.join(dir, "clued-runner-job-started.mjs"));
-    fs.copyFileSync(path.join(HERE, "clued-runner-job-started.sh"), path.join(dir, "clued-runner-job-started.sh"));
+    fs.copyFileSync(path.join(HERE, "whimwren-runner-hook-loader.mjs"), path.join(dir, `${name}.mjs`));
+    fs.copyFileSync(path.join(HERE, "whimwren-runner-job-started.sh"), path.join(dir, `${name}.sh`));
     fs.writeFileSync(path.join(dir, "token"), "ghs_read\n");
     const reply = JSON.stringify(contents(hook).body);
     fs.writeFileSync(path.join(dir, "stub.mjs"), `const reply = ${JSON.stringify(reply)};
@@ -180,8 +185,8 @@ globalThis.fetch = async (url) => String(url) === ${JSON.stringify(CONTENTS)} ? 
       CLUED_RUNNER_HOOK_REPOSITORY: "o/r", CLUED_RUNNER_HOOK_TOKEN_FILE: path.join(dir, "token"), CLUED_RUNNER_HOOK_ENFORCE: "true",
       CLUED_RUNNER_HOOK_NODE: process.execPath, GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main",
       GITHUB_WORKFLOW_REF: "o/r/.github/workflows/heartbeat.yml@refs/heads/main", GITHUB_RUN_ID: "555", GITHUB_RUN_ATTEMPT: "1", GITHUB_JOB: "beat" };
-    const starts = [[process.execPath, [path.join(dir, "clued-runner-job-started.mjs")]]];
-    if (process.platform !== "win32") starts.push(["sh", [path.join(dir, "clued-runner-job-started.sh")]]);
+    const starts = [[process.execPath, [path.join(dir, `${name}.mjs`)]]];
+    if (process.platform !== "win32") starts.push(["sh", [path.join(dir, `${name}.sh`)]]);
     const sha = createHash("sha256").update(hook).digest("hex");
     const version = /export const HOOK_VERSION = "([^"]+)";/.exec(hook.toString("utf8"))[1];
     for (const [command, args] of starts) {
@@ -194,16 +199,38 @@ globalThis.fetch = async (url) => String(url) === ${JSON.stringify(CONTENTS)} ? 
       assert.match(child.stdout, new RegExp(`clued-runner-hook: ALLOW push on main \\[hook ${version}\\]`));
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+// B7 rename: the hook's new name first; main from before the rename (404 there) is read under the old name, which main keeps
+// as an exact copy for the loaders 1.0.0 still installed. Any other failure on the new name refuses, without trying the old one.
+test("hook name: whimwren-runner-job-started.mjs first, clued-runner-job-started.mjs only after a 404", async () => {
+  const x = hookSource("X");
+  const old = { ...contents(x), body: { ...contents(x).body, path: "scripts/runner/clued-runner-job-started.mjs" } };
+  const fallback = await run({ [CONTENTS]: { status: 404, body: { message: "Not Found" } }, [OLD_CONTENTS]: old });
+  assert.equal(fallback.code, 0, fallback.lines.join("\n"));
+  assert.deepEqual(contentCalls(fallback.calls).map((c) => c.url), [CONTENTS, OLD_CONTENTS]);
+  assert.deepEqual(fallback.runs.map((r) => r.version), ["X"]);
+  const both = await run({ [CONTENTS]: contents(x), [OLD_CONTENTS]: old });
+  assert.deepEqual(contentCalls(both.calls).map((c) => c.url), [CONTENTS]);
+  const denied = await run({ [CONTENTS]: { status: 403, body: null }, [OLD_CONTENTS]: old });
+  assert.equal(denied.code, 1);
+  assert.deepEqual(contentCalls(denied.calls).map((c) => c.url), [CONTENTS]);
+  const swapped = await run({ [CONTENTS]: old });
+  assert.equal(swapped.code, 1, "the reply must name the path that was asked for");
+  const neither = await run({ [CONTENTS]: { status: 404, body: null }, [OLD_CONTENTS]: { status: 404, body: null } });
+  assert.equal(neither.code, 1);
+  assert.equal(neither.runs.length, 0);
 });
 
 // The loader is the one file that is still installed on runners: changing its bytes is a deliberate decision (a new version and a
 // new pin here), never a side effect.
-const LOADER_SHA256 = "de10d6bc74f8d965ab86190c87949248295896f9bb6fbab0dc774333f0d1c978";
+const LOADER_SHA256 = "89b3b816d8661de617e014086a4ddee3557fcc56f8a64da04b0fe03b72a09819";
 test("the loader's bytes are pinned, and its component version is the one it prints", () => {
-  const bytes = fs.readFileSync(path.join(HERE, "clued-runner-hook-loader.mjs"));
+  const bytes = fs.readFileSync(path.join(HERE, "whimwren-runner-hook-loader.mjs"));
   assert.equal(createHash("sha256").update(bytes).digest("hex"), LOADER_SHA256);
   const manifest = JSON.parse(fs.readFileSync(path.join(HERE, "../../config/clued-components.json"), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-loader");
-  assert.deepEqual([component?.version, component?.files], [LOADER_VERSION, ["clued-runner-hook-loader.mjs"]]);
+  assert.deepEqual([component?.version, component?.files], [LOADER_VERSION, ["whimwren-runner-hook-loader.mjs"]]);
   assert.ok(bytes.length < 12_000, "the loader stays small");
 });

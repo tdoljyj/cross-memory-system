@@ -20,8 +20,8 @@ import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 R = HERE.parent
-TOOL = R / 'linux' / 'bin' / 'clued-ci-upgrade-linux'
-SIGNER = R / 'linux' / 'bin' / 'clued-ci-sign-qualification-v2.mjs'
+TOOL = R / 'linux' / 'bin' / 'whimwren-ci-upgrade-linux'
+SIGNER = R / 'linux' / 'bin' / 'whimwren-ci-sign-qualification-v2.mjs'
 loader = importlib.machinery.SourceFileLoader('upgrade_linux', str(TOOL))
 spec = importlib.util.spec_from_loader('upgrade_linux', loader)
 tool = importlib.util.module_from_spec(spec)
@@ -949,7 +949,7 @@ class Primitives(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout)['code'], 'ROOT_LINUX_REQUIRED')
 
     def test_quiescence_is_the_resident_tool_copy(self):
-        res = (R / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf-8')
+        res = (R / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf-8')
         up = TOOL.read_text(encoding='utf-8')
         body = re.search(r'def quiescence\(self_unit=None\):\n(?:    .*\n)+', res).group(0)
         self.assertIn(body, up)

@@ -32,6 +32,7 @@
 // (--upgrader-config, clued.independent-ci.resident-upgrader-config/1).
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HEX40, HEX64, UUID, canonicalJson, check, sha256 } from '../src/canonical.mjs';
@@ -61,16 +62,28 @@ export const RESIDENT_EXTERNAL = Object.freeze([
   Object.freeze({ path: 'rollout/fleet/package-lifecycle.ps1', source: 'work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1' }),
   // The Linux slot tool and the slot profiles (cbe653ca step 4, blockers A and B): runner-slot.mjs reads both by these relative paths,
   // and the slot supervisor reads the profiles from resident\scripts\ci\self-hosted.
-  Object.freeze({ path: 'linux/bin/clued-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/clued-runner-slots' }),
+  Object.freeze({ path: 'linux/bin/clued-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/whimwren-runner-slots' }),
   Object.freeze({ path: 'scripts/ci/self-hosted/node-profiles.json', source: 'scripts/ci/self-hosted/node-profiles.json' }),
 ]);
+// B7 rename: an external source's name before the rename, read from a commit that predates it (a previous package's tree, a
+// checkout of an older commit). Only a source that is missing under its new name is taken under its old one.
+export const RESIDENT_EXTERNAL_LEGACY = Object.freeze(new Map([
+  ['work/independent-ci-resident-v1/linux/bin/whimwren-runner-slots', 'work/independent-ci-resident-v1/linux/bin/clued-runner-slots'],
+]));
 // listed: the resident tree's walked paths. Returns [{ path, file }] with file the absolute source under the checkout of `base`.
 // A source under the cloud app (written in its old form) is read from whichever app directory that checkout has (B5).
 export function residentExternal(listed, base = HERE) {
   for (const e of RESIDENT_EXTERNAL) check(!listed.includes(e.path), 'PACKAGE_RESIDENT_DUPLICATE', e.path);
   const root = path.resolve(base, '..', '..');
-  return RESIDENT_EXTERNAL.map(e => ({ path: e.path, file: path.resolve(root, ...cloudPathOnDisk(root, e.source).split('/')) }));
+  const onDisk = e => { const p = cloudPathOnDisk(root, e.source);
+    const legacy = RESIDENT_EXTERNAL_LEGACY.get(e.source);
+    return legacy && !existsSync(path.resolve(root, ...p.split('/'))) && existsSync(path.resolve(root, ...legacy.split('/'))) ? legacy : p; };
+  return RESIDENT_EXTERNAL.map(e => ({ path: e.path, file: path.resolve(root, ...onDisk(e).split('/')) }));
 }
+// B7 rename: the repository's linux/ files are named whimwren-*; inside a package they keep the clued- names the frozen Linux
+// upgrade tool installed on every node reads (RESIDENT_FILES, UPGRADE_FILES, IGNORED_FILES of linux/bin/*-ci-upgrade-linux) and the
+// installers copy from. The package layout changes only with the install-root move (PR-delta), on a full reinstall.
+export const repoLinuxPath = rel => rel.replace(/(^|\/)clued-/, '$1whimwren-');
 const LINUX_FILES = [
   ['bin/clued-ci-resident-linux', '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux'],
   ['systemd/clued-ci-worker@.service', '/etc/systemd/system/clued-ci-worker@.service'],
@@ -111,7 +124,7 @@ export const UPGRADER_CONFIG_CONTRACT = 'clued.independent-ci.resident-upgrader-
 export const LINUX_UPGRADE_TOOL_MANIFEST_CONTRACT = 'clued.independent-ci.linux-upgrade-tool-manifest/1';
 export const LINUX_UPGRADE_V2 = '/opt/clued-independent-ci/upgrade-v2';
 // The frozen Linux upgrade tool and the qualification signer (B3): repository file -> package path under linux/upgrade-v2/bin/.
-export const LINUX_UPGRADE_FILES = Object.freeze([['bin/clued-ci-upgrade-linux', 'clued-ci-upgrade-linux'], ['bin/clued-ci-sign-qualification-v2.mjs', 'clued-ci-sign-qualification-v2.mjs']]);
+export const LINUX_UPGRADE_FILES = Object.freeze([['bin/whimwren-ci-upgrade-linux', 'clued-ci-upgrade-linux'], ['bin/whimwren-ci-sign-qualification-v2.mjs', 'clued-ci-sign-qualification-v2.mjs']]);
 export const LINUX_ROLES = Object.freeze(['gitleaks', 'trivy', 'contract-placement']);
 export const SOURCE_V2_BUNDLE = 'linux/source-v2/source.bundle';
 // The upgrader's frozen copy: its own code, its entry for upgrade-apply.ps1 (B2), and the resident modules its code imports.
@@ -237,7 +250,7 @@ export async function buildPackage({ out, policyFile, companionFile, nodeExe, re
   const runtime = await copyNew(nodeExe, path.join(out, 'runtime', 'node.exe'));
   // Linux half: installed paths, plus the external entry points the units execute.
   const linuxEntries = [];
-  for (const [rel, installedPath] of LINUX_FILES) linuxEntries.push({ path: rel, installedPath, ...await copyNew(path.join(HERE, 'linux', rel), path.join(out, 'linux', rel)) });
+  for (const [rel, installedPath] of LINUX_FILES) linuxEntries.push({ path: rel, installedPath, ...await copyNew(path.join(HERE, 'linux', ...repoLinuxPath(rel).split('/')), path.join(out, 'linux', rel)) });
   for (const p of linuxExternalPins) {
     check(typeof p.installedPath === 'string' && p.installedPath.startsWith('/') && !p.installedPath.split('/').includes('..') && HEX64.test(p.sha256), 'PACKAGE_LINUX_PIN_REFUSED');
     linuxEntries.push({ path: null, installedPath: p.installedPath, sha256: p.sha256, bytes: null });
@@ -245,7 +258,7 @@ export async function buildPackage({ out, policyFile, companionFile, nodeExe, re
   await writeJson(path.join(out, 'linux', 'manifest.json'), { contract: 'clued.independent-ci.resident-linux-manifest/2', files: linuxEntries.map(({ installedPath, sha256: s }) => ({ installedPath, sha256: s })) });
   // The Linux half of the Source v2 install (bin/clued-ci-install-source-v2) is run once by root from this
   // reviewed copy, never installed or pinned by the unit guard; its hash is reported for the Owner's review.
-  const sourceV2Installer = await copyNew(path.join(HERE, 'linux', 'bin', 'clued-ci-install-source-v2'), path.join(out, 'linux', 'bin', 'clued-ci-install-source-v2'));
+  const sourceV2Installer = await copyNew(path.join(HERE, 'linux', 'bin', 'whimwren-ci-install-source-v2'), path.join(out, 'linux', 'bin', 'clued-ci-install-source-v2'));
   // Package /4: the frozen Linux upgrade tool and the signer (installed once by root with install-resident-linux.sh --apply-upgrade-v2,
   // pinned by their own manifest), and the accepted Source v2 bundle the tool's stage clones from.
   const upgradeTool = [];

@@ -26,7 +26,7 @@ def load(name, path):
     return module
 
 
-tool = load('resident_linux_priv', R / 'linux' / 'bin' / 'clued-ci-resident-linux')
+tool = load('resident_linux_priv', R / 'linux' / 'bin' / 'whimwren-ci-resident-linux')
 wsprep = load('prepare_workspaces_priv', CI / 'src' / 'resident-v2' / 'prepare-workspaces.py')
 BATCH = '0123456789abcdef-0123456789ab'
 
@@ -109,7 +109,7 @@ class ArchiveDescriptor(unittest.TestCase):
                 tool.descriptor_job_ids(raw, BATCH)
 
     def test_the_descriptor_is_read_through_one_no_follow_handle(self):
-        text = (R / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf8')
+        text = (R / 'linux' / 'bin' / 'whimwren-ci-resident-linux').read_text(encoding='utf8')
         body = text[text.index('def read_descriptor_bytes'):text.index('def stat_regular')]
         self.assertIn("O_NOFOLLOW", body)
         self.assertIn('os.fstat(fd)', body)
@@ -118,7 +118,7 @@ class ArchiveDescriptor(unittest.TestCase):
 
 class Units(unittest.TestCase):
     def test_wsprep_and_archive_units_bound_capabilities_syscalls_and_namespaces(self):
-        for name in ('clued-ci-wsprep@.service', 'clued-ci-archive@.service'):
+        for name in ('whimwren-ci-wsprep@.service', 'whimwren-ci-archive@.service'):
             unit = (R / 'linux' / 'systemd' / name).read_text(encoding='utf8')
             caps = re.search(r'^CapabilityBoundingSet=(.+)$', unit, re.M).group(1).split()
             self.assertEqual(sorted(caps), ['CAP_CHOWN', 'CAP_DAC_OVERRIDE', 'CAP_DAC_READ_SEARCH', 'CAP_FOWNER'], name)
@@ -129,7 +129,7 @@ class Units(unittest.TestCase):
 
     def test_wsprep_reallows_exactly_chown_after_the_privileged_deny(self):
         # prepare-workspaces.py new_dir() chowns to root:root; @privileged contains @chown (host EPERM, 2026-10-21).
-        unit = (R / 'linux' / 'systemd' / 'clued-ci-wsprep@.service').read_text(encoding='utf8')
+        unit = (R / 'linux' / 'systemd' / 'whimwren-ci-wsprep@.service').read_text(encoding='utf8')
         filters = re.findall(r'(?m)^SystemCallFilter=(.+)$', unit)
         self.assertEqual(filters, ['@system-service', '~@privileged @resources @mount @debug @module @reboot @swap @clock @cpu-emulation @obsolete @raw-io', '@chown'])
 
@@ -139,9 +139,9 @@ class Units(unittest.TestCase):
         # first resident trivy job ended EROFS before any container (2026-10-21, batch ed9dc331). The worker unit creates
         # that root itself (StateDirectory=, root:root 0700; test_trivy_cache_root.py), so it is never optional and no other
         # unit names it.
-        for name, paths, state in (('clued-ci-worker@.service', ['/var/lib/clued-independent-ci'], ['clued-independent-ci-trivy-cache']),
-                                   ('clued-ci-wsprep@.service', ['/var/lib/clued-independent-ci'], []),
-                                   ('clued-ci-archive@.service', ['/var/lib/clued-independent-ci'], [])):
+        for name, paths, state in (('whimwren-ci-worker@.service', ['/var/lib/clued-independent-ci'], ['clued-independent-ci-trivy-cache']),
+                                   ('whimwren-ci-wsprep@.service', ['/var/lib/clued-independent-ci'], []),
+                                   ('whimwren-ci-archive@.service', ['/var/lib/clued-independent-ci'], [])):
             unit = (R / 'linux' / 'systemd' / name).read_text(encoding='utf8')
             self.assertRegex(unit, r'(?m)^ProtectSystem=strict$', name)
             self.assertEqual(re.findall(r'(?m)^ReadWritePaths=(.+)$', unit), [' '.join(paths)], name)

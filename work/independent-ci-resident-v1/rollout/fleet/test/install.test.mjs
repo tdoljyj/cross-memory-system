@@ -158,7 +158,7 @@ test('universal: two builds of one commit, the same tar; the reinstall subset, n
     'reinstall/launcher/expected-plan.ps1', 'reinstall/launcher/continue.py', 'reinstall/launcher/continue-install.ps1', 'reinstall/tools/file-locks.ps1',
     'reinstall/tools/ledger-evidence.py',
     'reinstall/linux/assemble.py', 'reinstall/linux/tools/derive-roles.py', 'reinstall/tools/check-record.mjs', 'reinstall/tools/rconfig.py', 'reinstall/rehearse.py',
-    'upgrader/src/package.mjs', 'linux/bin/clued-ci-upgrade-linux', 'config/policy.example.json', 'tools/build-package.mjs', 'src/canonical.mjs']) {
+    'upgrader/src/package.mjs', 'linux/bin/whimwren-ci-upgrade-linux', 'config/policy.example.json', 'tools/build-package.mjs', 'src/canonical.mjs']) {
     assert.ok(names.has(`tree/${R}/${p}`), p);
   }
   assert.ok(names.has('tree/work/actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-record.mjs'));
@@ -580,7 +580,7 @@ test('ports: the upgrader configuration is upgrader-config.py\'s bytes; the rein
   const manifestBytes = Buffer.from(files['source-manifest.json']);
   const readTreeFile = rel => fsSync.readFileSync(path.join(CHECKOUT, ...rel.split('/')));
   const mine = rolesDerivedReinstall({ node, newManifestBytes: manifestBytes, readTreeFile });
-  const frozen = rolesDerived({ toolBytes: await fs.readFile(path.join(RES, 'linux', 'bin', 'clued-ci-upgrade-linux')), readSourceFile: readTreeFile, manifestBytes,
+  const frozen = rolesDerived({ toolBytes: await fs.readFile(path.join(RES, 'linux', 'bin', 'whimwren-ci-upgrade-linux')), readSourceFile: readTreeFile, manifestBytes,
     ciSha: sha(manifestBytes), factsBytes: await fs.readFile(path.join(w.a.root, 'upgrade', 'mailbox', 'responses', 'version-facts.json')),
     rolesPublic: await fs.readFile(path.join(w.a.root, 'upgrade', 'mailbox', 'responses', 'roles-public.json')) });
   assert.deepEqual(mine, frozen.rolesDerivedSha256);

@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RO = os.path.dirname(HERE)
 RES = os.path.dirname(RO)
 TOOLS = os.path.join(RO, 'tools')
-TOOL = os.path.join(RES, 'linux', 'bin', 'clued-ci-upgrade-linux')
+TOOL = os.path.join(RES, 'linux', 'bin', 'whimwren-ci-upgrade-linux')
 sha = lambda b: hashlib.sha256(b).hexdigest()
 
 
@@ -96,7 +96,7 @@ class RolesDerived(unittest.TestCase):
             self.commit[v] = fx.git('rev-parse', 'HEAD', cwd=self.repo)
         # the commit's tree holds the frozen tool where the package build takes it from
         self.tree = os.path.join(self.d, 'tree')
-        fx.write(os.path.join(self.tree, 'work', 'independent-ci-resident-v1', 'linux', 'bin', 'clued-ci-upgrade-linux'), open(TOOL, 'rb').read())
+        fx.write(os.path.join(self.tree, 'work', 'independent-ci-resident-v1', 'linux', 'bin', 'whimwren-ci-upgrade-linux'), open(TOOL, 'rb').read())
         # root's copy of the installed roles-v3 (Source A) and the node's version facts
         self.roles = os.path.join(self.d, 'roles-v3'); os.makedirs(self.roles)
         manifest_a = fx.source_manifest(self.commit['A'], 'A')

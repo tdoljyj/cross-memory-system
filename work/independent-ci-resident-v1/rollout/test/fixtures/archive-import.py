@@ -33,7 +33,7 @@ if sys.argv[1:2] == ['--find-git-bash']:
 resident = Path(__file__).resolve().parents[3]
 work, package, windows = map(Path, sys.argv[1:4])
 command = json.loads(sys.argv[4])
-loader = importlib.machinery.SourceFileLoader('upgrade_linux', str(resident / 'linux/bin/clued-ci-upgrade-linux'))
+loader = importlib.machinery.SourceFileLoader('upgrade_linux', str(resident / 'linux/bin/whimwren-ci-upgrade-linux'))
 tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
 loader.exec_module(tool)
 host = type('FixtureHost', (), {'as_root': False, 'now': lambda self: '2026-11-01T08:00:00Z'})()

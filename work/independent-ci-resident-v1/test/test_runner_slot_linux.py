@@ -35,7 +35,7 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 R = HERE.parent
 REPO = R.parent.parent
-TOOL = R / 'linux' / 'bin' / 'clued-runner-slots'
+TOOL = R / 'linux' / 'bin' / 'whimwren-runner-slots'
 
 
 def load(name, path):

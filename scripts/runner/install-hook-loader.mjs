@@ -4,10 +4,11 @@
 // a machine name. B7 (task 6e111142): the folder was renamed Clued -> Whimwren; a host not reinstalled yet still has the old
 // folder (/opt/clued-runner-hook, C:\ProgramData\CluedRunnerHook) and is given the loader there. Run as root (Linux) or elevated
 // (Windows): the hook's folder is read-only for the runner accounts.
-//   node install-hook-loader.mjs --loader <clued-runner-hook-loader.mjs> --sha256 <hex> [--result <file>]   install (idempotent)
+//   node install-hook-loader.mjs --loader <whimwren-runner-hook-loader.mjs> --sha256 <hex> [--result <file>]   install (idempotent)
 //   node install-hook-loader.mjs --rollback [--result <file>]                                             put .prev back
-// Install: the loader's bytes must be the expected sha256, or nothing is touched. The installed clued-runner-job-started.mjs is
-// kept as clued-runner-job-started.mjs.prev, then overwritten in place (owner, mode and ACL stay the file's; wrappers, settings,
+// Install: the loader's bytes must be the expected sha256, or nothing is touched. The installed hook file (whimwren-runner-job-started.mjs
+// on a host set up after the B7 rename, else clued-runner-job-started.mjs: whichever the host's wrappers run, never renamed here) is
+// kept as <that name>.prev, then overwritten in place (owner, mode and ACL stay the file's; wrappers, settings,
 // keys and services are not touched, no restart). Self-check: the file's sha256 is the expected one and it imports as the loader.
 // A failed self-check puts .prev back. Already the loader: nothing is done. One JSON line says what happened.
 import { createHash } from "node:crypto";
@@ -26,6 +27,11 @@ export function hookDirFor(platform, exists = fs.existsSync) {
   return legacy && exists(legacy) && !exists(dir) ? legacy : dir;
 }
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+// The installed hook's file name: the new name where the host has it, else the name of a host installed before the rename.
+export const HOOK_FILES = ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"];
+export function hookFileIn(dir, exists = fs.existsSync) {
+  return path.join(dir, HOOK_FILES.find((name) => exists(path.join(dir, name))) ?? HOOK_FILES[0]);
+}
 
 // The installed file imports as the loader (its version), without running it: import.meta.main is false under import().
 function selfCheck(file, expected) {
@@ -40,7 +46,7 @@ function selfCheck(file, expected) {
 }
 
 export function install({ dir, loaderFile, expected, rollback = false }) {
-  const target = path.join(dir, "clued-runner-job-started.mjs");
+  const target = hookFileIn(dir);
   const prev = `${target}.prev`;
   if (!fs.existsSync(target)) return { status: "REFUSED", why: `${target} does not exist: this host has no hook to replace` };
   if (rollback) {

@@ -20,12 +20,12 @@ import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 R = HERE.parent
-loader = importlib.machinery.SourceFileLoader('resident_linux_trivy_cache', str(R / 'linux' / 'bin' / 'clued-ci-resident-linux'))
+loader = importlib.machinery.SourceFileLoader('resident_linux_trivy_cache', str(R / 'linux' / 'bin' / 'whimwren-ci-resident-linux'))
 spec = importlib.util.spec_from_loader('resident_linux_trivy_cache', loader)
 tool = importlib.util.module_from_spec(spec)
 loader.exec_module(tool)
 
-WORKER_UNIT = (R / 'linux' / 'systemd' / 'clued-ci-worker@.service').read_text(encoding='utf8')
+WORKER_UNIT = (R / 'linux' / 'systemd' / 'whimwren-ci-worker@.service').read_text(encoding='utf8')
 ACCEPTED = R / 'rollout' / 'fleet' / 'test' / 'fixtures' / 'fleet-node-2026.11.19-78ad314b.acceptance.json'
 STATE_BASE = '/var/lib/'   # systemd's StateDirectory= base for a system unit
 

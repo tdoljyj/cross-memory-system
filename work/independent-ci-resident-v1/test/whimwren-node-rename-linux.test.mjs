@@ -87,8 +87,8 @@ const INPUTS = ["whimwren-ci-worker@.service", "whimwren-ci-wsprep@.service", "w
 const EXPECT_CLUED = ["clued-ci-worker@.service", "clued-ci-wsprep@.service", "clued-ci-archive@.service", "clued-ci-registry-mirror.service", "CluedCI", "clued-runner-slots", "CLUED_CI", "no-brand-here"];
 
 test("nodeName: every python copy gives the old name for the old brand and the name as written for the new one", async () => {
-  const py = ["linux/bin/clued-ci-resident-linux", "linux/bin/clued-ci-upgrade-linux", "linux/bin/clued-runner-slots", "linux/host-tuning/clued-wsl-host-tuning",
-    "linux/host-tuning/clued-wsl-memguard", "reinstall/linux/first-install.py", "reinstall/linux/prep.py", "reinstall/rehearse.py"];
+  const py = ["linux/bin/whimwren-ci-resident-linux", "linux/bin/whimwren-ci-upgrade-linux", "linux/bin/whimwren-runner-slots", "linux/host-tuning/whimwren-wsl-host-tuning",
+    "linux/host-tuning/whimwren-wsl-memguard", "reinstall/linux/first-install.py", "reinstall/linux/prep.py", "reinstall/rehearse.py"];
   for (const rel of py) {
     const src = read(rel);
     assert.match(src, /^def node_name\(name, brand\)/m, `${rel} carries the inline node_name(name, brand)`);
