@@ -175,6 +175,27 @@ public static class BrokerPureTests
         catch(BrokerRefusal e) { Yes(e.Code=="RENEW_GATEWAY_REFUSED","non-reason text keeps the old code"); }
     }
 
+    // c2c9b2eb: a background probe must not skip its round while another probe holds the renewal lock; it waits
+    // for the holder, and gives up only when the broker is stopping. Mirrors the removed RenewalTests case.
+    static int probeBusy;
+    static void BackgroundProbeWaitsForBusyHolder() {
+        probeBusy=1;
+        using(var stopped=new System.Threading.ManualResetEvent(false)) {
+            var holder=new System.Threading.Thread(delegate() {
+                System.Threading.Thread.Sleep(3*SwapBroker.RequestPollMs);
+                System.Threading.Interlocked.Exchange(ref probeBusy,0);
+            });
+            holder.Start();
+            Yes(SwapBroker.AcquireProbe(ref probeBusy,stopped) && probeBusy==1,"background probe must wait for the busy holder, not skip the round");
+            holder.Join();
+            // No more waiting once the service stops; a free lock is taken at once.
+            stopped.Set();
+            Yes(!SwapBroker.AcquireProbe(ref probeBusy,stopped) && probeBusy==1,"a stopping broker stops waiting");
+            probeBusy=0;
+            Yes(SwapBroker.AcquireProbe(ref probeBusy,stopped) && probeBusy==1,"a free lock is taken at once");
+        }
+    }
+
     public static int Main(string[] args)
     {
         // efe16194 T8: the C# reason of the hold-after-install for each version (null: not this node's own hold, refused as before).
@@ -385,6 +406,7 @@ public static class BrokerPureTests
             Yes(StopRequest.Decide(1, 0, 77, 60) == "HELPER_ALREADY_STOPPING", "decide-stopped");
             Yes(StopRequest.Decide(7, 77, 77, 60) == "BROKER_STOP_NOT_THIS_HELPER", "decide-paused");
             FleetDelistCarriesServerReasons();
+            BackgroundProbeWaitsForBusyHolder();
             Console.WriteLine("{\"status\":\"BROKER_PURE_PASS\",\"assertions\":" + n + "}");
             return 0;
         }
