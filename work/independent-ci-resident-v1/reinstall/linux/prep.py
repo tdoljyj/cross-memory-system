@@ -606,10 +606,6 @@ bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan-upgrade-v1
 [ "$(printf '%s' "$(plan_after_uninstall "$B0T/upgrade-plan.stdout.txt")" | sha256sum | cut -d' ' -f1)" = "$UPG_PLAN" ] || {{ cat "$B0T/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_NOT_AS_GENERATED; }}
 quiet_and_installed
 $CLEAN $PY -I "$STG/tools/check-host-r4.py" "$STG/roles-in" "$NODE_SHA" "$PUB_SHA" > "$STG/host-B0.stdout.json" || {{ cat "$STG/host-B0.stdout.json"; refuse HOST_PINS_CHANGED; }}
-# r8 (task d81efffe): the live pins above are only worth something while nothing takes /usr/bin/git out from under them: hold it against
-# a package update exactly as first-host-prep.sh does on a fresh node (local selection only, no network), before anything is written.
-apt-mark -o DPkg::Lock::Timeout=120 hold git >/dev/null || refuse APT_MARK_HOLD_FAILED
-apt-mark showhold | grep -qx git || refuse APT_MARK_HOLD_FAILED
 # B1 [PRIVATE KEY]: sign the three qualifications v2 (the tool reads the key itself, adds only qualifiedAt, verifies, writes create-only)
 $CLEAN "$NODE" "$STG/tools/{SIGNER}" --in "$STG/roles-in" --out "$STG/roles-signed" > "$STG/sign.stdout.json" || {{ cat "$STG/sign.stdout.json"; refuse SIGNING_FAILED; }}
 grep -q QUALIFICATIONS_V2_SIGNED "$STG/sign.stdout.json" || refuse SIGNING_FAILED
