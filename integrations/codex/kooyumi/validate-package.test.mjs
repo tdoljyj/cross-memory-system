@@ -87,7 +87,7 @@ test("manifest direct MCP and Skill dependencies fail validation", async (t) => 
 
 test("an extra bundled Skill fails the exact package inventory", async (t) => {
   const root = await fixture(t);
-  await mkdir(join(root, "skills/clued"), { recursive: true });
-  await writeFile(join(root, "skills/clued/SKILL.md"), "---\nname: clued\ndescription: Fixture only\n---\n");
+  await mkdir(join(root, "skills/whimwren"), { recursive: true });
+  await writeFile(join(root, "skills/whimwren/SKILL.md"), "---\nname: whimwren\ndescription: Fixture only\n---\n");
   await assert.rejects(validatePackage(root, "1.0.7"), /Package file set/);
 });

@@ -26,9 +26,9 @@ class BundleTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.repository = self.directory / "repo"
         self.plugin = self.repository / "plugins/kooyumi"
-        self.skill = self.repository / "skills/clued"
+        self.skill = self.repository / "skills/whimwren"
         self.plugin.mkdir(parents=True)
-        shutil.copytree(bundle.REPOSITORY_ROOT / "skills/clued", self.skill)
+        shutil.copytree(bundle.REPOSITORY_ROOT / "skills/whimwren", self.skill)
         for name in bundle.METADATA_FILES:
             target = self.plugin / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -58,7 +58,7 @@ class BundleTests(unittest.TestCase):
         with zipfile.ZipFile(first) as archive:
             self.assertEqual(archive.namelist(), list(bundle.ARCHIVE_FILES))
             for name in bundle.SKILL_FILES:
-                self.assertEqual(archive.read("skills/clued/" + name), (self.skill / name).read_bytes())
+                self.assertEqual(archive.read("skills/whimwren/" + name), (self.skill / name).read_bytes())
             for entry in archive.infolist():
                 self.assertEqual(entry.date_time, bundle.TIMESTAMP)
                 self.assertEqual(entry.external_attr, bundle.MODE)
@@ -94,7 +94,7 @@ class BundleTests(unittest.TestCase):
             bundle.source_files()
 
     def test_unwanted_mcp_marketplace_and_skill_copies_are_rejected(self):
-        for name in [".mcp.json", "mcp.json", "marketplace.json", "skills/clued/SKILL.md"]:
+        for name in [".mcp.json", "mcp.json", "marketplace.json", "skills/whimwren/SKILL.md"]:
             with self.subTest(name=name):
                 extra = self.plugin / name
                 extra.parent.mkdir(parents=True, exist_ok=True)
@@ -140,7 +140,7 @@ class BundleTests(unittest.TestCase):
             bundle.check_archive(archive)
         reference.write_bytes(original)
         files = bundle.source_files()
-        files["skills/clued/SKILL.md"] += b"\nArchive-only tampering\n"
+        files["skills/whimwren/SKILL.md"] += b"\nArchive-only tampering\n"
         tampered = self.directory / "tampered.zip"
         tampered.write_bytes(bundle.zip_bytes(files))
         with self.assertRaisesRegex(bundle.BundleError, "archive_source_mismatch"):
@@ -228,7 +228,7 @@ class ReleaseGateTests(unittest.TestCase):
             import clued_components
         finally:
             sys.path.pop(0)
-        with patch.object(clued_components, "unreleased_change", lambda *_: "skill.clued 1.0.25: its files differ"):
+        with patch.object(clued_components, "unreleased_change", lambda *_: "skill.whimwren 1.0.25: its files differ"):
             with self.assertRaisesRegex(bundle.BundleError, "skill_changed_without_version"):
                 bundle.build_archive(self.directory / "out.zip")
         self.assertFalse((self.directory / "out.zip").exists())

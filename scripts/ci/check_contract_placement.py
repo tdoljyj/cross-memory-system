@@ -21,8 +21,12 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "config/clued-components.json"
+# The pre-split layout (contract inside the Skill) only exists in history, under the Skill's old path.
 LEGACY = "skills/clued/references/agent-contract.md"
 COPY = "integrations/claude-code/clued/skills/clued/references/agent-contract.md"
+# Whimwren rename (Task 489152fa): base trees before the rename carry the old schema and Skill identity.
+SCHEMAS = {"clued.components/1", "whimwren.components/1"}
+SKILLS = {"skill.whimwren": "skills/whimwren", "skill.clued": "skills/clued"}
 NEW = "protocol/agent/agent-contract.md"
 BUDGET_BYTES = 76_000
 PRODUCTION_BOOTSTRAP = "https://clued.pixelgrav.com/v1/continuity/bootstrap"
@@ -66,7 +70,7 @@ def components(tree: dict[str, Blob]) -> dict[str, dict]:
     if blob is None or blob.mode not in REGULAR:
         raise ValueError("component manifest missing or not a regular file")
     manifest = json.loads(blob.data)
-    if manifest.get("schema") != "clued.components/1" or not isinstance(manifest.get("components"), list):
+    if manifest.get("schema") not in SCHEMAS or not isinstance(manifest.get("components"), list):
         raise ValueError("invalid component manifest schema")
     result = {}
     for component in manifest["components"]:
@@ -79,9 +83,9 @@ def components(tree: dict[str, Blob]) -> dict[str, dict]:
         if "root" in component:
             normalized_root(component["root"])
         result[component["id"]] = component
-    skill = result.get("skill.clued", {})
-    if skill.get("kind") != "skill" or skill.get("root") != "skills/clued":
-        raise ValueError("skill.clued must have kind skill and exact root skills/clued")
+    present = [identity for identity in SKILLS if identity in result]
+    if len(present) != 1 or result[present[0]].get("kind") != "skill" or result[present[0]].get("root") != SKILLS[present[0]]:
+        raise ValueError("skill.whimwren must have kind skill and exact root skills/whimwren")
     contract = result.get("agent-contract", {})
     if contract.get("kind") != "contract" or "root" not in contract:
         raise ValueError("agent-contract component missing or not a rooted contract")

@@ -135,7 +135,7 @@ def make_capsule(
         "snapshot_version": snapshot,
         "manifest_sha256": sha256_file(manifest_path),
     }, indent=2) + "\n", encoding="utf-8")
-    (root / "VERSION").write_text("Clued-v1.6\n", encoding="utf-8")
+    (root / "VERSION").write_text("Whimwren-v1.6\n", encoding="utf-8")
     trust = root / "config" / "clued-endpoint-trust.json"
     trust.parent.mkdir(parents=True, exist_ok=True)
     trust.write_text(json.dumps({

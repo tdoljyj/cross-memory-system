@@ -905,7 +905,7 @@ class AgentInboxTest(unittest.TestCase):
         stop = [hook["command"] for group in hooks["Stop"] for hook in group["hooks"]]
         self.assertTrue(any(command.endswith('clued_work_claim_guard.py"') for command in stop))
         resume = [hook["command"] for group in hooks["PostToolUse"]
-                  if group["matcher"] == "mcp__.*__clued_session_resume" for hook in group["hooks"]]
+                  if group["matcher"] == "mcp__.*__(clued|whimwren)_session_resume" for hook in group["hooks"]]
         self.assertTrue(any(command.endswith('clued_work_claim_guard.py"') for command in resume))
 
 

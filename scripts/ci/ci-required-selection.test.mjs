@@ -1120,7 +1120,7 @@ test('a change to a file a pinned registry holds runs the pinned-registry check'
     'apps/clued-cloud/app/supabase-public-config.ts', 'config/clued-components.json', 'scripts/clued_components.py',
     'protocol/agent/agent-contract.md', 'apps/clued-cloud/worker/generated/pdf-cmaps.ts', 'apps/clued-cloud/scripts/generate-pdf-cmaps.mjs',
     'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/20261016124233_imprint_auto_domains_v1.sql',
-    'scripts/build_claude_code_plugin.py', 'skills/clued/SKILL.md', 'integrations/claude-code/clued/skills/clued/SKILL.md']) {
+    'scripts/build_claude_code_plugin.py', 'skills/whimwren/SKILL.md', 'integrations/claude-code/clued/skills/whimwren/SKILL.md']) {
     assert.ok(selectSuites('ci-suites', [file]).suites.includes('pinned-registries'), file);
   }
   assert.equal(selectSuites('ci-suites', ['docs/README.md']).suites.includes('pinned-registries'), false);

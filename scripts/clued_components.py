@@ -46,7 +46,7 @@ MANIFEST = Path("config/clued-components.json")
 GENERATED = Path("apps/clued-cloud/worker/generated/components.ts")
 GENERATED_VERSIONS = re.compile(r"CLUED_COMPONENT_VERSIONS[^=]*=\s*(\{.*?\});", re.DOTALL)
 MECHANICAL_FILES = Path("config/clued-mechanical-files.json")
-SCHEMA = "clued.components/1"
+SCHEMA = "whimwren.components/1"
 SKIP_PARTS = {"__pycache__", ".DS_Store"}
 VERSION_TEXT = re.compile(r"^\d+(?:\.\d+)*$")
 
@@ -208,6 +208,20 @@ def base_manifest(ref: str, root: Path = ROOT) -> dict | None:
     return data
 
 
+def renamed_to(before: dict, data: dict, old: dict) -> str | None:
+    """A new id that took over a removed one unchanged in kind, root and files (Whimwren rename, Task 489152fa)."""
+    for component in data["components"]:
+        if component["id"] in old:
+            continue
+        if all(component.get(key) == before.get(key) for key in ("kind", "root", "files")):
+            try:
+                if compare_versions(component["version"], before["version"]) >= 0:
+                    return component["id"]
+            except ValueError:
+                continue
+    return None
+
+
 def against_base(data: dict, base: dict, root: Path | None = None) -> list[str]:
     problems = []
     old = by_id(base)
@@ -224,6 +238,8 @@ def against_base(data: dict, base: dict, root: Path | None = None) -> list[str]:
     for removed in sorted(set(old) - set(by_id(data))):
         # Retired: allowed only together with every file it covered.
         if root is not None and not component_files(root / old[removed].get("root", "."), old[removed].get("files", [])):
+            continue
+        if renamed_to(old[removed], data, old):
             continue
         problems.append(f"{removed}: removed from the manifest")
     return problems
@@ -516,7 +532,10 @@ def integration_plan(base_ref: str, root: Path = ROOT, *, expected_head: str | N
     if len(current) != len(data["components"]):
         raise ValueError("component integration refuses duplicate components")
     # A component retires only together with every file it covered (nothing it shipped is left unversioned).
+    # A renamed id (same kind, root and files under a new id) is not a removal (Whimwren rename, Task 489152fa).
     for cid in sorted(set(old) - set(current)):
+        if renamed_to(old[cid], data, old):
+            continue
         if component_files(root / old[cid].get("root", "."), old[cid].get("files", [])):
             raise ValueError(f"{cid}: a component is removed only together with all its files")
     rows, snapshot = [], {"manifest": data, "files": []}

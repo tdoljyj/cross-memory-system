@@ -15,7 +15,22 @@
       "mcp__Clued__clued_work_claim",
       "mcp__Clued__clued_work_renew",
       "mcp__Clued__clued_work_release",
-      "mcp__Clued__clued_work_verify"
+      "mcp__Clued__clued_work_verify",
+      "mcp__Whimwren__whimwren_session_resume",
+      "mcp__Whimwren__whimwren_session_reconcile",
+      "mcp__Whimwren__whimwren_session_checkpoint",
+      "mcp__Whimwren__whimwren_record_list",
+      "mcp__Whimwren__whimwren_context",
+      "mcp__Whimwren__whimwren_context_pack",
+      "mcp__Whimwren__whimwren_search_context",
+      "mcp__Whimwren__whimwren_read_log",
+      "mcp__Whimwren__whimwren_record_mutate",
+      "mcp__Whimwren__whimwren_agent_message_send",
+      "mcp__Whimwren__whimwren_agent_inbox",
+      "mcp__Whimwren__whimwren_work_claim",
+      "mcp__Whimwren__whimwren_work_renew",
+      "mcp__Whimwren__whimwren_work_release",
+      "mcp__Whimwren__whimwren_work_verify"
     ]
   },
   "hooks": {
@@ -65,7 +80,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__.*__clued_work_(claim|renew|takeover|release)",
+        "matcher": "mcp__.*__(clued|whimwren)_work_(claim|renew|takeover|release)",
         "hooks": [
           {
             "type": "command",
@@ -75,7 +90,7 @@
         ]
       },
       {
-        "matcher": "mcp__.*__clued_session_resume",
+        "matcher": "mcp__.*__(clued|whimwren)_session_resume",
         "hooks": [
           {
             "type": "command",

@@ -2,7 +2,7 @@
 
 Private trial, not published (Task `67c97003`, plugin line S3). It carries:
 
-- the BeamingFace Skill (`skills/clued`), invoked as `/clued:clued` or picked up by its description;
+- the BeamingFace Skill (`skills/whimwren`), invoked as `/clued:clued` or picked up by its description;
 - the BeamingFace capture guard as a Stop hook: when the agent is about to stop with an
   Owner decision, a merged PR or a BeamingFace write that has no record or checkpoint after
   it, the stop is blocked once with the reason (agent contract §3 and §5).
@@ -28,8 +28,8 @@ same guard. Set `CLUED_CAPTURE_GUARD=off` to turn it off anywhere.
 
 ## Maintaining
 
-`skills/clued` and the two hook scripts are copies of the tracked sources
-(`skills/clued`, `scripts/hooks/`). After changing a source, run
+`skills/whimwren` and the two hook scripts are copies of the tracked sources
+(`skills/whimwren`, `scripts/hooks/`). After changing a source, run
 `python3 scripts/build_claude_code_plugin.py` and commit the copies; `--check` fails
 when a copy is stale, and `tests/test_clued_components.py` runs it on every pull request.
 `plugin.json` has no `version` on purpose: Claude Code versions the install by commit,

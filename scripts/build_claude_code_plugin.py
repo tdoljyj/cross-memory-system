@@ -8,7 +8,7 @@ copies; `--check` fails when a copy differs from its source, so the plugin
 never ships a Skill or hook that the repository has since changed.
 
 Sources (left) and their copies under integrations/claude-code/clued/ (right):
-  skills/clued/**                    -> skills/clued/**
+  skills/whimwren/**                    -> skills/whimwren/**
   scripts/hooks/run_python.sh        -> hooks/run_python.sh
   scripts/hooks/clued_capture_guard.py -> hooks/clued_capture_guard.py
 
@@ -35,7 +35,7 @@ PLUGIN = ROOT / "integrations" / "claude-code" / "clued"
 
 # (source relative to ROOT, copy relative to PLUGIN); a directory is copied whole.
 COPIES = [
-    ("skills/clued", "skills/clued"),
+    ("skills/whimwren", "skills/whimwren"),
     ("scripts/hooks/run_python.sh", "hooks/run_python.sh"),
     ("scripts/hooks/clued_capture_guard.py", "hooks/clued_capture_guard.py"),
 ]

@@ -95,6 +95,13 @@ class CaptureGuardTest(GuardHarness):
             call("c1", CHECKPOINT), result("c1", {"status": "committed", "version": 2})]
         self.assertEqual(self.run_hook(entries).returncode, 0)
 
+    def test_whimwren_named_write_and_checkpoint_pass(self):
+        # Whimwren rename (Task 489152fa): the new tool names settle an outcome like the old ones.
+        entries = self.merge_turn() + [
+            call("w1", "mcp__Whimwren__whimwren_record_mutate", ABOUT_PR_7), result("w1", COMMITTED),
+            call("c1", "mcp__Whimwren__whimwren_session_checkpoint"), result("c1", {"status": "committed", "version": 2})]
+        self.assertEqual(self.run_hook(entries).returncode, 0)
+
     def test_rejected_write_does_not_settle_an_outcome(self):
         rejected = {"status": "rejected", "error": {"code": "record_version_conflict"}}
         entries = self.merge_turn() + [call("w1", MUTATE, ABOUT_PR_7), result("w1", rejected)]

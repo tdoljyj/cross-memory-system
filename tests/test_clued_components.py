@@ -65,7 +65,7 @@ class RepositoryManifestTest(unittest.TestCase):
 
     def test_skill_and_contract_are_listed(self):
         ids = {c["id"] for c in cc.load_manifest(ROOT)["components"]}
-        self.assertTrue({"skill.clued", "agent-contract", "mcp.server", "hook.version-check"} <= ids)
+        self.assertTrue({"skill.whimwren", "agent-contract", "mcp.server", "hook.version-check"} <= ids)
 
     def test_claude_code_plugin_copies_are_current(self):
         # The private Claude Code plugin ships copies of the Skill and the capture guard
@@ -192,6 +192,16 @@ class CheckTest(unittest.TestCase):
         problems = cc.against_base(data, base)
         self.assertIn("svc: version went down from 0.2.0 to 0.1.0", problems)
         self.assertIn("gone: removed from the manifest", problems)
+
+    def test_renamed_id_with_same_root_and_files_is_not_a_removal(self):
+        data = cc.load_manifest(self.repo.dir)
+        base = copy.deepcopy(data)
+        old = copy.deepcopy(data["components"][0])
+        old["id"] = "old-name"
+        base["components"][0] = old
+        self.assertEqual(cc.against_base(data, base), [])
+        data["components"][0]["root"] = "elsewhere"
+        self.assertIn("old-name: removed from the manifest", cc.against_base(data, base))
 
     def test_generated_module_must_match(self):
         write(self.repo.dir / cc.GENERATED,
@@ -437,6 +447,23 @@ class AutomaticIntegrationTest(unittest.TestCase):
                          {"pkg": "1.0.0", "tool": "2", "svc": "0.1.0"})
         self.assertNotIn("changes", plan)
         self.assertEqual(cc.check(self.repo.dir, self.base), [])
+
+    def test_integration_treats_a_renamed_id_as_the_same_component(self):
+        # Whimwren rename (Task 489152fa): a new id with the same kind, root and files keeps the old one's files covered.
+        data = cc.load_manifest(self.repo.dir)
+        for component in data["components"]:
+            if component["id"] == "tool":
+                component["id"] = "tool-renamed"
+        cc.save_manifest(data, self.repo.dir)
+        self.commit("rename tool")
+        self.assertIn("tool-renamed", {x["id"] for x in cc.integration_plan(self.base, self.repo.dir)["components"]})
+        for component in data["components"]:
+            if component["id"] == "tool-renamed":
+                component["files"] = component["files"] + ["missing.py"]
+        cc.save_manifest(data, self.repo.dir)
+        self.commit("renamed id now covers other files")
+        with self.assertRaisesRegex(ValueError, "tool: a component is removed only together with all its files"):
+            cc.integration_plan(self.base, self.repo.dir)
 
     def test_component_retires_only_together_with_all_its_files(self):
         data = cc.load_manifest(self.repo.dir)

@@ -33,18 +33,18 @@ class UnifiedSkillInstallationTests(unittest.TestCase):
 
     def test_check_missing_target_does_not_create_files(self):
         result = updater.update(self.target, check=True)
-        self.assertEqual(result['clued']['status'], 'DIFFERENT')
+        self.assertEqual(result['whimwren']['status'], 'DIFFERENT')
         self.assertFalse(self.target.exists())
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_install_is_complete_and_repeated_update_is_a_noop(self):
         result = updater.update(self.target)
-        self.assertEqual(result['clued']['status'], 'UPDATED')
-        self.assertEqual(updater.hashes(self.target / 'clued'), self.wanted)
-        self.assertEqual([p.relative_to(self.target).as_posix() for p in self.target.rglob('SKILL.md')], ['clued/SKILL.md'])
+        self.assertEqual(result['whimwren']['status'], 'UPDATED')
+        self.assertEqual(updater.hashes(self.target / 'whimwren'), self.wanted)
+        self.assertEqual([p.relative_to(self.target).as_posix() for p in self.target.rglob('SKILL.md')], ['whimwren/SKILL.md'])
         before = {p: p.stat().st_mtime_ns for p in self.root.rglob('*')}
         result = updater.update(self.target)
-        self.assertEqual(result['clued']['status'], 'MATCH')
+        self.assertEqual(result['whimwren']['status'], 'MATCH')
         self.assertEqual({p: p.stat().st_mtime_ns for p in self.root.rglob('*')}, before)
 
     def test_migration_preserves_all_originals_and_unrelated_skills(self):
@@ -54,7 +54,7 @@ class UnifiedSkillInstallationTests(unittest.TestCase):
         unrelated = self.fixture('unrelated')
         unrelated_before = updater.hashes(unrelated)
         result = updater.update(self.target)
-        self.assertEqual(updater.hashes(self.target / 'clued'), self.wanted)
+        self.assertEqual(updater.hashes(self.target / 'whimwren'), self.wanted)
         for name, expected in before.items():
             backup = Path(result[name]['backup'])
             self.assertEqual(updater.hashes(backup), expected)
@@ -70,7 +70,7 @@ class UnifiedSkillInstallationTests(unittest.TestCase):
         self.fixture('clued-user')
         before = updater.hashes(self.target)
         result = updater.update(self.target, check=True)
-        self.assertEqual(result['clued']['status'], 'MATCH')
+        self.assertEqual(result['whimwren']['status'], 'MATCH')
         self.assertEqual(result['clued-user']['status'], 'DIFFERENT')
         self.assertEqual(updater.hashes(self.target), before)
 
@@ -81,7 +81,7 @@ class UnifiedSkillInstallationTests(unittest.TestCase):
         actual_rename = Path.rename
 
         def fail_activation(path, destination):
-            if path.name == 'clued' and path.parent.name.startswith('stage-'):
+            if path.name == 'whimwren' and path.parent.name.startswith('stage-'):
                 raise OSError('injected activation failure')
             return actual_rename(path, destination)
 
@@ -98,7 +98,7 @@ class UnifiedSkillInstallationTests(unittest.TestCase):
 
         def changed_copy(source, destination, *args, **kwargs):
             result = actual_copy(source, destination, *args, **kwargs)
-            if Path(destination).name == 'clued':
+            if Path(destination).name == 'whimwren':
                 (Path(destination) / 'unexpected.txt').write_text('changed', encoding='utf-8')
             return result
 
@@ -106,7 +106,7 @@ class UnifiedSkillInstallationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Source changed during copy'):
                 updater.update(self.target)
         self.assertEqual(updater.hashes(self.target), before)
-        self.assertFalse((self.target / 'clued').exists())
+        self.assertFalse((self.target / 'whimwren').exists())
 
     def test_repository_source_cannot_be_an_installation_target(self):
         with self.assertRaisesRegex(ValueError, 'separate from repository sources'):
@@ -118,8 +118,8 @@ class ReleasedVersionTests(unittest.TestCase):
     (claude.ai, Codex) compares only the number, so the installer refuses Skill files that differ from what their
     version meant when it was released: the same number with other content would look current everywhere."""
 
-    MANIFEST = {"schema": "clued.components/1", "components": [{
-        "id": "skill.clued", "kind": "skill", "version": "1.0.0", "root": "skills/clued", "files": ["**/*"],
+    MANIFEST = {"schema": "whimwren.components/1", "components": [{
+        "id": "skill.whimwren", "kind": "skill", "version": "1.0.0", "root": "skills/whimwren", "files": ["**/*"],
         "version_marker": {"file": "SKILL.md", "pattern": '  version: "{version}"'}}]}
 
     def setUp(self):
@@ -131,7 +131,7 @@ class ReleasedVersionTests(unittest.TestCase):
         shutil.copyfile(Path(__file__).with_name('clued_components.py'), scripts / 'clued_components.py')
         (self.repository / 'config').mkdir()
         (self.repository / 'config/clued-components.json').write_text(json.dumps(self.MANIFEST), encoding='utf-8')
-        self.skill = self.repository / 'skills/clued'
+        self.skill = self.repository / 'skills/whimwren'
         self.skill.mkdir(parents=True)
         (self.skill / 'SKILL.md').write_text('---\nname: clued\nmetadata:\n  version: "1.0.0"\n---\nbody\n', encoding='utf-8')
         self.git('init', '-q', '-b', 'main')
@@ -151,23 +151,23 @@ class ReleasedVersionTests(unittest.TestCase):
 
     def test_same_version_with_other_files_is_not_installed(self):
         target = Path(self.temporary.name) / 'skills'
-        self.assertEqual(updater.update(target)['clued']['status'], 'UPDATED')
+        self.assertEqual(updater.update(target)['whimwren']['status'], 'UPDATED')
         (self.skill / 'SKILL.md').write_text('---\nname: clued\nmetadata:\n  version: "1.0.0"\n---\nchanged\n', encoding='utf-8')
         self.commit('edit the Skill without a version')
         other = Path(self.temporary.name) / 'other'
-        with self.assertRaisesRegex(ValueError, r'skill\.clued 1\.0\.0: its files differ from version 1\.0\.0 as released'):
+        with self.assertRaisesRegex(ValueError, r'skill\.whimwren 1\.0\.0: its files differ from version 1\.0\.0 as released'):
             updater.update(other)
         self.assertFalse(other.exists())
-        self.assertEqual(updater.update(target, check=True)['clued']['status'], 'DIFFERENT', '--check still reports')
-        subprocess.run([sys.executable, 'scripts/clued_components.py', 'bump', 'skill.clued', '1.0.1'],
+        self.assertEqual(updater.update(target, check=True)['whimwren']['status'], 'DIFFERENT', '--check still reports')
+        subprocess.run([sys.executable, 'scripts/clued_components.py', 'bump', 'skill.whimwren', '1.0.1'],
                        cwd=self.repository, check=True, capture_output=True)
         self.commit('release 1.0.1')
-        self.assertEqual(updater.update(other)['clued']['status'], 'UPDATED')
+        self.assertEqual(updater.update(other)['whimwren']['status'], 'UPDATED')
 
     def test_an_uncommitted_version_is_not_installed(self):
-        subprocess.run([sys.executable, 'scripts/clued_components.py', 'bump', 'skill.clued', '1.0.1'],
+        subprocess.run([sys.executable, 'scripts/clued_components.py', 'bump', 'skill.whimwren', '1.0.1'],
                        cwd=self.repository, check=True, capture_output=True)
-        with self.assertRaisesRegex(ValueError, r'skill\.clued 1\.0\.1 is in no commit'):
+        with self.assertRaisesRegex(ValueError, r'skill\.whimwren 1\.0\.1 is in no commit'):
             updater.update(Path(self.temporary.name) / 'skills')
 
 if __name__ == '__main__':

@@ -1,27 +1,27 @@
 {
-  "schema": "clued.components/1",
-  "about": "Every self-developed BeamingFace component and its version. Content-bound: scripts/clued_components.py check fails when a component's files change without a version bump. The service reports these versions in /.well-known/clued-continuity and clued_session_resume; scripts/hooks/clued_version_check.py compares them with this machine. Task 6dfd7560.",
+  "schema": "whimwren.components/1",
+  "about": "Every self-developed Whimwren component and its version. Content-bound: scripts/clued_components.py check fails when a component's files change without a version bump. The service reports these versions in /.well-known/clued-continuity and clued_session_resume; scripts/hooks/clued_version_check.py compares them with this machine. Task 6dfd7560.",
   "components": [
     {
       "id": "product",
       "kind": "product",
       "version": "1.6",
-      "description": "BeamingFace product version (root VERSION).",
+      "description": "Whimwren product version (root VERSION).",
       "root": ".",
       "files": [
         "VERSION"
       ],
       "version_marker": {
         "file": "VERSION",
-        "pattern": "Clued-v{version}"
+        "pattern": "Whimwren-v{version}"
       }
     },
     {
-      "id": "skill.clued",
+      "id": "skill.whimwren",
       "kind": "skill",
-      "version": "1.0.25",
-      "description": "The BeamingFace Skill package (SKILL.md, agents/ and references/), installed on Claude, Codex and other hosts.",
-      "root": "skills/clued",
+      "version": "1.0.26",
+      "description": "The Whimwren Skill package (SKILL.md, agents/ and references/), installed on Claude, Codex and other hosts.",
+      "root": "skills/whimwren",
       "files": [
         "**/*"
       ],
@@ -34,7 +34,7 @@
       "id": "agent-contract",
       "kind": "contract",
       "version": "67",
-      "description": "BeamingFace Agent Contract, served at /clued-agent.md.",
+      "description": "Whimwren Agent Contract, served at /clued-agent.md.",
       "root": "protocol/agent",
       "files": [
         "agent-contract.md"
@@ -48,7 +48,7 @@
       "id": "mcp.server",
       "kind": "service",
       "version": "0.9.19",
-      "description": "BeamingFace MCP/HTTP service (Cloudflare Worker clued-cloud); serverInfo.version and kernel_version. The deployed build is identified by source_commit.",
+      "description": "Whimwren MCP/HTTP service (Cloudflare Worker clued-cloud); serverInfo.version and kernel_version. The deployed build is identified by source_commit.",
       "root": "apps/clued-cloud",
       "files": [
         "worker/**/*",
@@ -87,7 +87,7 @@
       "id": "hook.capture-guard",
       "kind": "hook",
       "version": "1.0.4",
-      "description": "Claude Code Stop hook enforcing BeamingFace capture.",
+      "description": "Claude Code Stop hook enforcing Whimwren capture.",
       "root": "scripts/hooks",
       "files": [
         "clued_capture_guard.py"
@@ -184,7 +184,7 @@
       "id": "script.update-clued-skills",
       "kind": "script",
       "version": "1.0.2",
-      "description": "Installer for the BeamingFace Skill on Codex endpoints.",
+      "description": "Installer for the Whimwren Skill on Codex endpoints.",
       "root": "scripts",
       "files": [
         "update_clued_skills.py"
@@ -316,10 +316,10 @@
       }
     },
     {
-      "id": "script.kooyumi-plugin-bundle",
+      "id": "script.whimwren-plugin-bundle",
       "kind": "script",
-      "version": "1.0.2",
-      "description": "Build and verify the private registered BeamingFace App plugin with the canonical Skill; no direct MCP or new account connection.",
+      "version": "1.0.3",
+      "description": "Build and verify the private registered Whimwren App plugin with the canonical Skill; no direct MCP or new account connection.",
       "root": "plugins/kooyumi",
       "files": [
         "**/*"

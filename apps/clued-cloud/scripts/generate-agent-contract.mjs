@@ -28,8 +28,8 @@ export async function renderAgentContractModule() {
 
 export async function renderComponentsModule() {
   const manifest = JSON.parse(await readFile(componentsSource, "utf8"));
-  if (manifest.schema !== "clued.components/1" || !Array.isArray(manifest.components)) {
-    throw new Error("config/clued-components.json is not a clued.components/1 manifest");
+  if (manifest.schema !== "whimwren.components/1" || !Array.isArray(manifest.components)) {
+    throw new Error("config/clued-components.json is not a whimwren.components/1 manifest");
   }
   const versions = Object.fromEntries(manifest.components.map((c) => [c.id, String(c.version)]));
   if (!versions["mcp.server"]) throw new Error("config/clued-components.json has no mcp.server component");
