@@ -11,8 +11,9 @@ under the compatible registration name Kooyumi for
 `https://kooyumi.pixelgrav.com/mcp`. The package display brand is Whimwren; that
 label does not rename the external registration, and the alias key in `.app.json`
 stays `kooyumi` until the new app is registered in Codex (the alias, registration name and
-domain change together with the new app id). Existing `clued_*` tool names
-and canonical account IDs remain unchanged.
+domain change together with the new app id). MCP tool names are `whimwren_*`;
+the retired `clued_*` names are refused as unknown tools. Canonical account IDs
+remain unchanged.
 
 ## Clean package and installation
 

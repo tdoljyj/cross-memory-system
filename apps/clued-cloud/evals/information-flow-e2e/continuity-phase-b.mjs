@@ -58,7 +58,7 @@ try {
     undefined, { extract: (b) => ({ count: b?.candidates?.length }) });
   r.check('08.a.native_pending', '(a) the owner sees exactly the phase A pending candidates', expected.native_pending,
     sortRows((nativeList.body?.candidates ?? []).map(pendingRow)));
-  const agentList = await r.tool(B, 'clued_intake_list', { scope, status: 'pending', limit: 200 },
+  const agentList = await r.tool(B, 'whimwren_intake_list', { scope, status: 'pending', limit: 200 },
     { extract: (b) => ({ count: b?.candidates?.length }) });
   r.check('08.a.agent_pending', '(a) the Binding sees exactly its phase A pending candidates', expected.agent_pending,
     sortRows((agentList.structured?.candidates ?? []).map(pendingRow)));
@@ -66,7 +66,7 @@ try {
     { extract: packExtract });
   r.check('08.b.revalidate', '(b) the stored manifest revalidates VALID with the recomputed digest equal to D8',
     [200, 'VALID', expected.pack_digest], [revalidated.status, revalidated.body?.revalidation, revalidated.body?.pack_digest]);
-  const recompiled = await r.tool(B, 'clued_context_pack', { scope, task_class: expected.task_class },
+  const recompiled = await r.tool(B, 'whimwren_context_pack', { scope, task_class: expected.task_class },
     { extract: packExtract });
   const pack = recompiled.structured;
   r.check('08.c.recompile', '(c) the Binding recompile returns D8 and reuses manifest M8',

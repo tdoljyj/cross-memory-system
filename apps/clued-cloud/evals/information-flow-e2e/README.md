@@ -35,7 +35,7 @@ production access, no deploy, no model or provider calls.
   a transport read route exists the pass observation is the transport read and
   an observer read only corroborates it: candidate status and "one row per
   key" through `GET /v1/intake` (`scope`, `submission_id`, `tier`) or MCP
-  `clued_intake_list` (E2E-02, E2E-07, E2E-15), Record bodies through the
+  `whimwren_intake_list` (E2E-02, E2E-07, E2E-15), Record bodies through the
   Native export route (E2E-10). The observer alone covers internal state with
   no transport read of that fact: the stored status of a rejected Receipt and
   Receipt counts (E2E-02 iii, E2E-07, E2E-15; `/v1/continuity/audit` needs a

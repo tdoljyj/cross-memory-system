@@ -98,7 +98,7 @@ import {
   type IntegrationToolName,
 } from "./integrations";
 import { measurePack } from "./context-pack";
-import { canonicalToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
+import { canonicalToolName, PUBLIC_TOOL_PREFIX, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
 import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./served-paths.mjs";
 import { countLegacyToolNameUse, countLegacyServedPath } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
@@ -326,29 +326,31 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
       binding_policy: "one independent, revocable, least-privilege binding per authorization instance",
       scopes: ALL_SCOPES,
     },
+    // 489152fa B8-G: the tool names an Agent is told to call are the public
+    // whimwren_* names; the retired clued_* names are refused as unknown tools.
     lifecycle: {
       required: true,
-      start: "clued_session_resume",
-      reconcile_when_required: "clued_session_reconcile",
+      start: publicToolName("clued_session_resume"),
+      reconcile_when_required: publicToolName("clued_session_reconcile"),
       contract: { version: AGENT_CONTRACT_VERSION, url: `${origin}${AGENT_CONTRACT_PATH}` },
       durable_changes: {
         condition: "authorized_business_change_only",
         capture: "material_outcomes_in_same_turn_before_reporting",
-        records: "clued_record_mutate",
-        decisions: "clued_decision_supersede",
-        extension_events: "clued_event_append",
-        legacy_event_adapter: "clued_append_event",
+        records: publicToolName("clued_record_mutate"),
+        decisions: publicToolName("clued_decision_supersede"),
+        extension_events: publicToolName("clued_event_append"),
+        legacy_event_adapter: publicToolName("clued_append_event"),
         duplicate_event_after_canonical_mutation: false,
       },
-      end: "clued_session_checkpoint",
+      end: publicToolName("clued_session_checkpoint"),
       checkpoint_condition: "supported_authorized_and_admitted_session",
       session_ttl_seconds: 3600,
       conflict_policy: "optimistic-version-check",
       idempotency: "required for durable writes",
     },
     capabilities: {
-      import_log: "clued_import_log",
-      read_log: "clued_read_log",
+      import_log: publicToolName("clued_import_log"),
+      read_log: publicToolName("clued_read_log"),
       search_mode: "deterministic-lexical",
       semantic_recall: false,
       continuity_hardening: {
@@ -1832,8 +1834,12 @@ const projectionWriteTools = new Set<string>([
   ...[...storageAgentTools, storageUploadBeginTool].filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name),
 ]);
 
+// 489152fa B8-G: tools/call passes the already canonical internal clued_X name;
+// a public whimwren_X name maps to it. canonicalToolName is not applied to an
+// internal name, because a public clued_X name is retired and maps to no tool.
 export function isProjectionWriteTool(name: unknown) {
-  return typeof name === "string" && projectionWriteTools.has(canonicalToolName(name) as string);
+  if (typeof name !== "string") return false;
+  return projectionWriteTools.has(name.startsWith(PUBLIC_TOOL_PREFIX) ? canonicalToolName(name) as string : name);
 }
 
 // 489152fa B6 batch 1: publication-boundary text rename. Only whole words of
@@ -2376,7 +2382,9 @@ function requestRuleRejection(error: unknown) {
   const details = error.details as Record<string, unknown> | null | undefined;
   if (details?.code !== "42501") return null;
   if (!Object.prototype.hasOwnProperty.call(REQUEST_RULE_REJECTIONS, error.message)) return null;
-  const hint = REQUEST_RULE_REJECTIONS[error.message];
+  // 489152fa B8-G: a hint names the public whimwren_* tool, never a retired clued_ name.
+  const rawHint = REQUEST_RULE_REJECTIONS[error.message];
+  const hint = rawHint ? publicToolText(rawHint) : rawHint;
   return {
     status: "rejected",
     error: {
@@ -2559,7 +2567,7 @@ async function callTool(
     } catch (error) {
       // Fixed codes only: a denied or unknown Binding and a database failure read the same.
       const code = error instanceof StorageConnectionsError ? error.code : "storage_connections_unavailable";
-      const result = { error: code, message: storageConnectionsMessages[code] };
+      const result = { error: code, message: publicToolText(storageConnectionsMessages[code]) };
       return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
     }
   }
@@ -2630,7 +2638,7 @@ async function callTool(
       }
       const pathCode = storagePathCode(error);
       const message = error instanceof Error ? error.message : "";
-      const result = pathCode ? { error: pathCode, message: storagePathMessages[pathCode] }
+      const result = pathCode ? { error: pathCode, message: publicToolText(storagePathMessages[pathCode]) }
         : message === "storage_trash_batch_item_unavailable"
           ? { error: "storage_trash_batch_item_unavailable", message: "An item does not match a Whimwren-registered item that can be moved to (or out of) the trash at that path, Drive file ID and version. Stat each item again; leave out the root, tracks, non-empty directories and governance files without delete authority." }
           : message === "storage_trash_batch_pending_limit"
@@ -2681,19 +2689,19 @@ async function callTool(
       // A refused path is a fixed code decided before any job exists (Worker syntax or database canonicalization).
       const pathCode = storagePathCode(error);
       if (pathCode) {
-        const result = { error: pathCode, message: storagePathMessages[pathCode] };
+        const result = { error: pathCode, message: publicToolText(storagePathMessages[pathCode]) };
         return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
       }
       // The trash limit (StorageFullCapability §3.4 item 4) is a fixed refusal decided before any job exists.
       const destructiveCode = storageDestructiveCode(error);
       if (destructiveCode) {
-        const result = { error: destructiveCode, message: storageDestructiveMessages[destructiveCode] };
+        const result = { error: destructiveCode, message: publicToolText(storageDestructiveMessages[destructiveCode]) };
         return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
       }
       // Adopt (P7): the full-scope requirement and an already registered item are fixed refusals before any job exists.
       const adoptCode = storageAdoptCode(error);
       if (adoptCode) {
-        const result = { error: adoptCode, message: storageAdoptMessages[adoptCode] };
+        const result = { error: adoptCode, message: publicToolText(storageAdoptMessages[adoptCode]) };
         return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
       }
       // No provider, issuer, credentials, paths or database diagnostics in errors.
@@ -2974,8 +2982,8 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "Whimwren Continuity", version: KERNEL_VERSION },
           instructions:
-            publicToolText(`Whimwren (formerly Clued) is the service brand; the existing Clued connector, tool names, scopes and compatibility descriptions remain available. Read the full BeamingFace Agent Contract through clued_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}${AGENT_CONTRACT_PATH}, and follow it. An installed Clued Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of Whimwren (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if Whimwren cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`) +
-            " Tool names are published as whimwren_*: a clued_X name in the Agent Contract, an installed Skill or older text is the same tool, and the old name stays callable until it is retired.",
+            publicToolText(`Whimwren (formerly Clued) is the service brand. Read the full BeamingFace Agent Contract through clued_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}${AGENT_CONTRACT_PATH}, and follow it. An installed Clued Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of Whimwren (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if Whimwren cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`) +
+            " Tool names are published as whimwren_*: a clued_X name in an installed Skill or older text means the tool whimwren_X; call it by its whimwren_ name, because clued_X names are retired and refused as unknown tools.",
         }),
         200,
         corsHeaders(request),
@@ -2993,10 +3001,11 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
         ? [...tools, publicMcpProfileTool] : tools }), 200, corsHeaders(request));
     }
     if (rpc.method === "tools/call") {
-      // 489152fa B6 batch 1: both entry names canonicalize by syntax before any
-      // branch; tools/call(whimwren_X) behaves exactly like tools/call(clued_X).
+      // 489152fa B6 batch 1 / B8-G: the public whimwren_X name canonicalizes by
+      // syntax to the internal clued_X before any branch; a public clued_X name
+      // is retired and canonicalizes to no tool, so it is refused as unknown.
       const name = canonicalToolName(rpc.params?.name) as string | undefined;
-      // 489152fa B8-G0 只计数观察：旧 clued_ 名用量；不改行为。
+      // 489152fa B8-G0 只计数观察：旧 clued_ 名用量（B8-G 后这些调用按未知工具被拒，仍只计数）。
       countLegacyToolNameUse(rpc.params?.name, "mcp_tools_call");
       const args = rpc.params?.arguments;
       if (name === mcpProfileTool.name && ctx?.authenticatedMcpAccount) {

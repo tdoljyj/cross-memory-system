@@ -34,7 +34,7 @@ export async function run(ctx, r) {
   const pending = await submitNative(r, U, scope, 'seg_s6_e14', [item('e14', 'fact')]);
   r.alias('C14', pending.ids.item_e14);
   await acceptPolicy(r, U, policyDoc('e14.check', [scope], { allowed_record_types: ['note'] }));
-  const before = (await r.tool(B, 'clued_context_pack', { scope, task_class: 'e14.check' }, { extract: packExtract }))
+  const before = (await r.tool(B, 'whimwren_context_pack', { scope, task_class: 'e14.check' }, { extract: packExtract }))
     .structured;
   checkPack(r, '14.before', before);
   const item14 = before?.pack?.items?.find((row) => row.canonical_id === noteId);
@@ -45,7 +45,7 @@ export async function run(ctx, r) {
     { extract: (b) => ({ statuses: b?.candidates?.map((c) => c.status) }) });
   const stateBefore = (await r.observe('invalidation/candidate/policy state', stateSql, [U.userId]))[0];
 
-  const forged = await r.tool(B, 'clued_event_append', { idempotency_key: key('forged'), event_schema_version: 1,
+  const forged = await r.tool(B, 'whimwren_event_append', { idempotency_key: key('forged'), event_schema_version: 1,
     event_type: 'extension:information_flow:evidence_withdrawn', event_scope: 'global', audit_visibility: 'work_log',
     target_refs: [{ kind: 'system', id: `evidence_withdrawal:${evidence}` }],
     change_summary: { evidence_id: evidence, record_id: noteId, forged_by: 'ife2e' } },
@@ -64,7 +64,7 @@ export async function run(ctx, r) {
   r.check('14.candidates_unchanged', 'candidate statuses are unchanged (via transport)',
     (listBefore.body?.candidates ?? []).map((c) => [c.id, c.status, c.version]),
     (listAfter.body?.candidates ?? []).map((c) => [c.id, c.status, c.version]));
-  const again = (await r.tool(B, 'clued_context_pack', { scope, task_class: 'e14.check' }, { extract: packExtract }))
+  const again = (await r.tool(B, 'whimwren_context_pack', { scope, task_class: 'e14.check' }, { extract: packExtract }))
     .structured;
   checkPack(r, '14.after', again);
   r.check('14.policy_usable', 'the policy is still usable: same digest, manifest reused', [before?.pack_digest, true],

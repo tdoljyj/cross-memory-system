@@ -231,7 +231,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       [id])).rows[0].version);
     const issuerAudit = async () => Number((await admin.query(`select count(*) n from clued_private.authorization_audit_v12
       where operation = 'revoke_issuer'`)).rows[0].n);
-    const install = (accessToken, intent, extra = {}) => mcp(accessToken, 'clued_integration_install', {
+    const install = (accessToken, intent, extra = {}) => mcp(accessToken, 'whimwren_integration_install', {
       request_key: key('request-key'), intent, host: 'test.complete', host_surface: 'default', adapter_family: 'test-adapter',
       adapter_version: '1.0.0', installation_phase: 'COMPLETED', idempotency_key: key('bind'), ...extra });
     // A fresh ACTIVE Integration on its own DCR client: install, one resume after the link, A-class verification,
@@ -244,9 +244,9 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       assert.equal(installed.result.status, 'committed', JSON.stringify(installed.result));
       const id = installed.result.supplemental.integration_id;
       assert.equal((await evaluate(id)).integration_state, 'VERIFYING');
-      const resumed = await mcp(tokens.access_token, 'clued_session_resume', { context_key: 'global', client_session_id: key('session') });
+      const resumed = await mcp(tokens.access_token, 'whimwren_session_resume', { context_key: 'global', client_session_id: key('session') });
       assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
-      const verified = await mcp(tokens.access_token, 'clued_integration_verify', { kind: 'canonical_baseline',
+      const verified = await mcp(tokens.access_token, 'whimwren_integration_verify', { kind: 'canonical_baseline',
         idempotency_key: key('verify'), integration_id: id, base_version: await version(id) });
       assert.equal(verified.result.status, 'committed', JSON.stringify(verified.result));
       assert.equal(verified.result.supplemental.result, 'PASS', JSON.stringify(verified.result.supplemental));
@@ -254,7 +254,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
         where integration_id = $1 order by verified_at desc limit 1`, [id])).rows[0]?.checks;
       assert.ok(JSON.stringify(checks ?? {}).includes('2025-06-18'), 'the Worker-observed protocol version was recorded');
       assert.equal((await evaluate(id)).integration_state, 'ACTIVE');
-      const status = await mcp(tokens.access_token, 'clued_integration_status', { integration_id: id });
+      const status = await mcp(tokens.access_token, 'whimwren_integration_status', { integration_id: id });
       assert.equal(status.status, 200, JSON.stringify(status.body));
       return { clientId, tokens, id };
     };
@@ -275,7 +275,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       assert.equal(evaluation.integration_state, 'REVOKED');
       assert.equal(evaluation.facts.revocation_source, 'CONNECTION_USER_REVOKE');
       assert.equal(await version(id), v0, 'derived at read time: no Integration write');
-      assert.ok((await mcp(tokens.access_token, 'clued_integration_status', { integration_id: id })).status >= 400,
+      assert.ok((await mcp(tokens.access_token, 'whimwren_integration_status', { integration_id: id })).status >= 400,
         'the revoked token no longer reaches the Worker');
 
       // the same client re-authorizes on the consent page: a new Binding, refused for this Integration
@@ -309,14 +309,14 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
         const next = await rotated.json();
         assert.notEqual(next.refresh_token, refresh);
         refresh = next.refresh_token;
-        assert.equal((await mcp(next.access_token, 'clued_integration_status', { integration_id: id })).status, 200);
+        assert.equal((await mcp(next.access_token, 'whimwren_integration_status', { integration_id: id })).status, 200);
       }
       assert.equal((await evaluate(id)).integration_state, 'ACTIVE');
 
       // the Clued authorization expires: the provider refuses the token and the refresh, nothing is revoked
       await admin.query(`update clued_private.authorizations_v12 set expires_at = clock_timestamp() - interval '1 second'
         where binding_id = $1`, [tokens.bindingId]);
-      const expiredCall = await mcp(tokens.access_token, 'clued_integration_status', { integration_id: id });
+      const expiredCall = await mcp(tokens.access_token, 'whimwren_integration_status', { integration_id: id });
       assert.ok(expiredCall.status >= 400, String(expiredCall.status));
       const expiredRefresh = await run('/oauth/token', form({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId, resource }));
       assert.ok(expiredRefresh.status >= 400, String(expiredRefresh.status));
@@ -334,7 +334,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       try {
         assert.equal(await grantRows(), 0, 'expired: evicted');
         assert.ok((await run('/oauth/token', form({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId, resource }))).status >= 400);
-        assert.ok((await mcp(tokens.access_token, 'clued_integration_status', { integration_id: id })).status >= 400);
+        assert.ok((await mcp(tokens.access_token, 'whimwren_integration_status', { integration_id: id })).status >= 400);
       } finally { Date.now = previousNow; }
       assert.deepEqual(env.OAUTH_KV.deletes.slice(deletes).filter((name) => name.includes(grantId)), [],
         'the cleanup is eviction, not a delete through the revocation hook');

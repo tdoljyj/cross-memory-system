@@ -185,7 +185,7 @@ test('W6 clued_script_identity_register：schema 拒收带 d 的 JWK，并映射
   };
   try {
     const result = (await (await worker.fetch(rpcRequest(bindingToken, 'tools/call',
-      { name: 'clued_script_identity_register', arguments: args }), enabled, ctx)).json()).result;
+      { name: 'whimwren_script_identity_register', arguments: args }), enabled, ctx)).json()).result;
     assert.equal(result.isError, false, JSON.stringify(result));
     assert.equal(result.structuredContent.status, 'registered');
     const hit = calls.find(c => c.rpc === 'whimwren_script_identity_register_v1');
@@ -193,12 +193,12 @@ test('W6 clued_script_identity_register：schema 拒收带 d 的 JWK，并映射
     assert.deepEqual(hit.body.p_input, args);
     assert.match(hit.body.p_token_hash, /^[0-9a-f]{64}$/);
     const oauth = (await (await worker.fetch(rpcRequest('account-or-legacy-oauth-token', 'tools/call',
-      { name: 'clued_script_identity_register', arguments: args }), enabled, ctx)).json()).result;
+      { name: 'whimwren_script_identity_register', arguments: args }), enabled, ctx)).json()).result;
     assert.equal(oauth.isError, false, JSON.stringify(oauth));
     assert.deepEqual([calls.at(-1).rpc, calls.at(-1).body.p_tool], ['clued_oauth_call', 'clued_script_identity_register']);
     const before = calls.length;
     const hidden = await worker.fetch(rpcRequest(bindingToken, 'tools/call',
-      { name: 'clued_script_identity_register', arguments: args }), disabled, ctx);
+      { name: 'whimwren_script_identity_register', arguments: args }), disabled, ctx);
     const text = await hidden.text();
     assert.ok(hidden.status === 404 || /disabled/.test(text), text);
     assert.equal(calls.length, before, 'work claims off: nothing reaches the database');

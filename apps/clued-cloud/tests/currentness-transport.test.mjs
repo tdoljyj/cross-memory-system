@@ -4,6 +4,10 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { loadContinuityWorker as loadWorker } from "./worker-continuity-loader.mjs";
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 // Task 6dfd7560: every resume reports the component versions the build was made from.
 const CLUED_COMPONENTS = {
   schema: "whimwren.components/1",
@@ -69,7 +73,7 @@ function mcpRequest(token, input, name = "clued_record_list") {
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify({
       jsonrpc: "2.0", id: 1, method: "tools/call",
-      params: { name, arguments: input },
+      params: { name: publicName(name), arguments: input },
     }),
   });
 }

@@ -15,7 +15,7 @@ export const A03 = Object.freeze({
   inspectorInternalPort: 6403,
   subject: "e9dc13e7-41b0-421b-bfa3-07890675e92d",
   oauthScopes: Object.freeze(["openid", "email", "profile"]),
-  tool: "clued_project_list",
+  tool: "whimwren_project_list",
 });
 
 export function validateAuthorizationRequest(value) {

@@ -145,7 +145,7 @@ test("serves MCP bootstrap without a binding token", async () => {
         jsonrpc: "2.0",
         id: 21,
         method: "tools/call",
-        params: { name: "clued_agent_bootstrap", arguments: {} },
+        params: { name: "whimwren_agent_bootstrap", arguments: {} },
       }),
     }),
     env,
@@ -234,7 +234,7 @@ test("rejects MCP memory access without a scoped binding token", async () => {
         jsonrpc: "2.0",
         id: 3,
         method: "tools/call",
-        params: { name: "clued_session_resume", arguments: {} },
+        params: { name: "whimwren_session_resume", arguments: {} },
       }),
     }),
     env,
@@ -300,7 +300,7 @@ test("forwards MCP calls as token-hash RPCs", async () => {
           id: 4,
           method: "tools/call",
           params: {
-            name: "clued_session_resume",
+            name: "whimwren_session_resume",
             arguments: { context_key: "clued" },
           },
         }),
@@ -352,12 +352,12 @@ test("reports authority capture separately from currentness on resume and reconc
   };
 
   try {
-    const resumed = await call("clued_session_resume", { context_key: "global" });
+    const resumed = await call("whimwren_session_resume", { context_key: "global" });
     assert.deepEqual(resumed.authority_capture_completeness, expected);
-    const reconciled = await call("clued_session_reconcile", { session_token: "clued_ses_x", context_key: "global" });
+    const reconciled = await call("whimwren_session_reconcile", { session_token: "clued_ses_x", context_key: "global" });
     assert.equal(reconciled.currentness_state, "CURRENT");
     assert.deepEqual(reconciled.authority_capture_completeness, expected);
-    const searched = await call("clued_search_context", { query: "x" });
+    const searched = await call("whimwren_search_context", { query: "x" });
     assert.equal("authority_capture_completeness" in searched, false);
   } finally {
     globalThis.fetch = originalFetch;
@@ -390,7 +390,7 @@ test("forwards Supabase OAuth MCP calls through the authenticated dispatcher", a
           id: 5,
           method: "tools/call",
           params: {
-            name: "clued_session_resume",
+            name: "whimwren_session_resume",
             arguments: { context_key: "global" },
           },
         }),

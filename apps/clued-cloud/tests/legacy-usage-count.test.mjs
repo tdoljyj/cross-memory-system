@@ -211,8 +211,8 @@ async function callTool(name) {
   } finally { mock.restore(); }
 }
 
-// Worker 级：一次旧名 tools/call 恰好一条计数，新名零条，两者上游 RPC 与响应一致。
-test("worker counts one legacy_tool_name_call per clued_ tools/call and none for whimwren_", async () => {
+// Worker 级：一次旧名 tools/call 恰好一条计数，新名零条；旧名按未知工具拒绝（B8-G）。
+test("worker counts one legacy_tool_name_call per refused clued_ tools/call and none for whimwren_", async () => {
   const original = console.warn;
   const legacyLogs = [];
   const modernLogs = [];
@@ -224,15 +224,19 @@ test("worker counts one legacy_tool_name_call per clued_ tools/call and none for
   let modernCall;
   try { modernCall = await callTool("whimwren_session_resume"); }
   finally { console.warn = original; }
-  assert.equal(legacyCall.status, 200, "the legacy name must be served");
+  // 489152fa B8-G：旧名已退役，按未知工具拒绝（404、无上游 RPC），但仍计数一条。
+  const unknownCall = await callTool("nonexistent_tool");
+  assert.equal(legacyCall.status, 404, "the retired legacy name must be refused");
+  assert.deepEqual(legacyCall.envelope, unknownCall.envelope, "the retired name is refused like an unknown name");
+  assert.deepEqual(legacyCall.calls, [], "the retired name must not reach the database");
   assert.equal(modernCall.status, 200, "the public name must be served");
+  assert.ok(modernCall.calls.length > 0, "the public name reaches the database");
   const legacyCounted = legacyLogs.filter(log => log.event === "legacy_tool_name_call");
   const modernCounted = modernLogs.filter(log => log.event === "legacy_tool_name_call");
   assert.equal(legacyCounted.length, 1, "one legacy call, one count");
   assert.equal(legacyCounted[0].tool, "clued_session_resume");
   assert.equal(legacyCounted[0].entry, "mcp_tools_call");
   assert.deepEqual(modernCounted, [], "the public name is not legacy usage");
-  assert.deepEqual(modernCall.calls, legacyCall.calls, "both names must send the same upstream RPC");
   assert.equal(JSON.stringify(legacyLogs).includes(oauthToken), false, "the access token must never be logged");
 });
 

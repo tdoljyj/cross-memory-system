@@ -9,6 +9,10 @@ import { build, stop } from 'esbuild';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { validateAgentContractResponse } from '../scripts/render-agent-contract-budget.mjs';
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const wireName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 // S2c Integration Runtime PR-5 (IntegrationRuntime v0.1.8 §12, §13.8 T-W-1…6): the Worker surface behind
 // WHIMWREN_INTEGRATION_RUNTIME_V1 — tools/list, bootstrap, REST, Binding-channel dispatch and the §11.1 error
 // rendering. Every RPC is mocked here; the database side is covered by the integration-runtime-*-db suites
@@ -32,7 +36,8 @@ const MODEL_READ_TOOLS = ['clued_model_reference_owner_approval_refs', 'clued_mo
 const MODEL_BOOTSTRAP = 'clued_model_dataset_split_bootstrap_request';
 const MODEL_BOOTSTRAP_COMMIT = 'clued_model_dataset_split_bootstrap_commit';
 // 489152fa B6 batch 1: tools/list publishes whimwren_* names; the clued_*
-// constants above compare through this conversion (tools/call keeps clued_*).
+// constants above compare through this conversion (489152fa B8-G: tools/call
+// takes the public name too, see wireName above).
 const publicName = (name) => 'whimwren_' + name.slice('clued_'.length);
 const publicNames = (names) => names.map(publicName);
 const ordinaryBaseline = baseline.tools.filter((tool) => !MODEL_READ_TOOLS.map(publicName).includes(tool.name));
@@ -70,7 +75,7 @@ const rpcRequest = (body, headers = {}, token = bindingToken) => new Request('ht
 });
 const listTools = async (env) => (await (await (await loadContinuityWorker()).fetch(rpcRequest({ method: 'tools/list' }), env, ctx)).json()).result.tools;
 const callTool = async (env, name, args = {}, { headers, token } = {}) => {
-  const response = await (await loadContinuityWorker()).fetch(rpcRequest({ method: 'tools/call', params: { name, arguments: args } }, headers, token), env, ctx);
+  const response = await (await loadContinuityWorker()).fetch(rpcRequest({ method: 'tools/call', params: { name: wireName(name), arguments: args } }, headers, token), env, ctx);
   return { status: response.status, body: await response.json() };
 };
 const rest = async (env, method, pathname, { body, token = 'account-jwt', headers = {} } = {}) => {
@@ -303,7 +308,8 @@ test('T-W-2 flag off: bootstrap carries no integration_runtime key; /v1/integrat
         facts_schema: 'clued.integration-facts.v1',
         capability_vocabulary: ['context.read', 'context.write', 'audit.read', 'project.read', 'project.write', 'evidence.write',
           'development_history.read'],
-        tools: TOOLS,
+        // 489152fa B8-G: the bootstrap names the public tool names an Agent can call.
+        tools: publicNames(TOOLS),
         states: ['INSTALL_PENDING', 'INSTALLED', 'AUTH_PENDING', 'VERIFYING', 'ACTIVE', 'DEGRADED', 'BLOCKED', 'REAUTH_REQUIRED',
           'INCOMPATIBLE', 'REVOKED'],
       });
@@ -417,7 +423,8 @@ test('T-W-4 every 42501 code in the Integration migrations is exactly one class,
     }
     // every rule code, both transports: the same request_rule shape and hint
     for (const code of rules) {
-      const hint = integrations.INTEGRATION_REQUEST_RULE_REJECTIONS[code];
+      // 489152fa B8-G: a hint names the public whimwren_* tool, never a retired clued_ name.
+      const hint = integrations.INTEGRATION_REQUEST_RULE_REJECTIONS[code]?.replace(/(?<![A-Za-z0-9_])clued_(?=integration_)/g, 'whimwren_');
       const error = { code, category: 'request_rule', message: RULE_MESSAGE, ...(hint ? { hint } : {}) };
       reply = () => Response.json({ code: '42501', message: code }, { status: 401 });
       const raisedResult = await callTool(enabled, 'clued_integration_status', args);

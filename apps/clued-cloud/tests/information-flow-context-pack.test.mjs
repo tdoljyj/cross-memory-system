@@ -258,7 +258,7 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
       const envelope = await (await worker.fetch(new Request('https://clued.test/mcp', {
         method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-          params: { name: 'clued_context_pack', arguments: { scope: 'global', task_class: 'x' } } }),
+          params: { name: 'whimwren_context_pack', arguments: { scope: 'global', task_class: 'x' } } }),
       }), env, {})).json();
       const structured = envelope.result.structuredContent;
       assert.equal(structured.measurement.status, 'measured', token);
@@ -270,7 +270,7 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
       const envelope = await (await worker.fetch(new Request('https://clued.test/mcp', {
         method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-          params: { name: 'clued_context_pack', arguments: { scope: 'global' } } }),
+          params: { name: 'whimwren_context_pack', arguments: { scope: 'global' } } }),
       }), env, {})).json();
       assert.deepEqual([envelope.result.structuredContent.error_code, envelope.result.structuredContent.reason,
         envelope.result.isError], ['CONTEXT_INSUFFICIENT', 'token_budget_exceeded', true]);
@@ -279,7 +279,7 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
       const envelope = await (await worker.fetch(new Request('https://clued.test/mcp', {
         method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-          params: { name: 'clued_context_pack', arguments: { scope: 'global' } } }),
+          params: { name: 'whimwren_context_pack', arguments: { scope: 'global' } } }),
       }), env, {})).json();
       assert.deepEqual([envelope.result.structuredContent.error_code, envelope.result.isError],
         ['CONTEXT_PACK_INTEGRITY', true]);

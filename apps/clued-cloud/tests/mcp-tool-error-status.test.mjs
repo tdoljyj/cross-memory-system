@@ -6,6 +6,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, stop } from 'esbuild';
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 // BUG-20261007-001: a write the database rejected or failed comes back as an M1
 // envelope ({status, error_code}, HTTP 200, no `error` field). Over MCP it must be
 // a tool error, as it already is on REST (m1HttpStatus) and on the storage,
@@ -37,7 +41,7 @@ async function callTool(name, args, rpcBody) {
     globalThis.fetch = async () => Response.json(rpcBody);
     const response = await handle(new Request('https://clued.example/mcp', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
     }), env);
     assert.equal(response.status, 200);
     return (await response.json()).result;

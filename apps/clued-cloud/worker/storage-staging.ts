@@ -31,6 +31,7 @@ import { connectionIdSchema } from "./storage-connections";
 import { binaryUploadTarget, firstChunkCheck, validateStagedContent, BINARY_UPLOAD_MAX_BYTES,
   BINARY_INLINE_MAX_BYTES } from "../../../kernel/host/resource-center-storage-binary.mjs";
 import { storagePathMessages, storagePathSyntaxValid, type StoragePathCode } from "./storage-agent-tools";
+import { publicToolText } from "./tool-names";
 
 type Data = Record<string, unknown>;
 export const STAGING_CHUNK = 64 * 1024;
@@ -557,7 +558,8 @@ const uploadMessage: Record<StorageUploadCode, string> = {
   storage_upload_unavailable: "Storage upload unavailable.",
   ...storagePathMessages,
 };
-export function uploadErrorBody(code: StorageUploadCode) { return { error: code, message: uploadMessage[code] }; }
+// 489152fa B8-G: the message names the public whimwren_* tool, never a retired clued_ name.
+export function uploadErrorBody(code: StorageUploadCode) { return { error: code, message: publicToolText(uploadMessage[code]) }; }
 
 export async function handleStagingPut(request: Request, runtime: StagingRuntime | null, stagingId: string): Promise<Response> {
   const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };

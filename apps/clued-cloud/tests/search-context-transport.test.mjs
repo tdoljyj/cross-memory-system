@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 // Search re-review (Task f46591b2): clued_search_context's input refusals
 // (SQLSTATE 22023, HTTP 400 from PostgREST) reach the Agent as tool errors
 // with a fixed message, not as a transport failure.
@@ -15,7 +19,7 @@ function mcp(name, args, method = 'tools/call') {
   return new Request('https://clued.test/mcp', {
     method: 'POST',
     headers: { authorization: `Bearer ${bindingToken}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: method === 'tools/call' ? { name, arguments: args } : {} }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: method === 'tools/call' ? { name: publicName(name), arguments: args } : {} }),
   });
 }
 function mockFetch(reply) {

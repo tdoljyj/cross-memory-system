@@ -8,6 +8,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 // BUG-20261008-001 (Clued Task f7a4dd7d): queued jobs whose one dispatch was lost
 // or refused. Synthetic RPCs only; no database, Drive or credential.
 const worker = await loadContinuityWorker();
@@ -133,7 +137,7 @@ const status = (state, extra = {}) => ({ ...ref, status: state, request_digest: 
 const toolEnv = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true", SUPABASE_URL: env.SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
 const call = async (name, args, ctx) => (await (await worker.fetch(new Request("https://clued.example.invalid/mcp", { method: "POST",
   headers: { "content-type": "application/json", origin: "https://clued.example.invalid", authorization: "Bearer " + token },
-  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }), toolEnv, ctx)).json()).result;
+  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: publicName(name), arguments: args } }) }), toolEnv, ctx)).json()).result;
 const mutation = { operation: "create", target_kind: "file", destination_path: "track/topic/example.md", content: "fixture" };
 
 test("a submit on a stuck root is a fixed storage_root_busy refusal and dispatches nothing", async () => {

@@ -323,12 +323,13 @@ async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthPr
     if (Array.isArray(payload)) return json({ error: 'batch_not_supported' }, 400);
     if (payload && typeof payload === 'object' && payload.jsonrpc === '2.0' && payload.method === 'tools/call') {
       const params = payload.params as Json | undefined;
-      // 489152fa B6 batch 1: canonicalize by syntax before the scope and denial
-      // checks, so whimwren_X gets exactly the clued_X decision (and the denial
-      // names the canonical tool).
+      // 489152fa B6 batch 1 / B8-G: canonicalize by syntax before the scope and
+      // denial checks, so whimwren_X gets the decision of the internal clued_X
+      // tool (and the denial names the canonical tool). A public clued_X name is
+      // retired: it canonicalizes to no tool and is refused like any unknown name.
       const name = canonicalToolName(params?.name);
-      // 489152fa B8-G0 只计数观察；本请求随后在本函数末尾转给 handleContinuityRequest，
-      // 同一次调用会在 MCP 入口再记一条（两条事件对应一次调用，读日志时知悉）。
+      // 489152fa B8-G0 只计数观察。B8-G 后旧 clued_ 名在此即按未知工具被拒、不再转给
+      // handleContinuityRequest，所以委托入口的一次旧名调用只记这一条。
       countLegacyToolNameUse(params?.name, "delegated_scope_check");
       const required = requiredToolScopes(String(name), (params?.arguments || {}) as Json);
       // A tool error, not an HTTP 403: Hosts drop the body of a 403, and the

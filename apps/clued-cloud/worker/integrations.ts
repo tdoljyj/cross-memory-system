@@ -6,6 +6,8 @@
 // The database grants no EXECUTE on these RPCs until a separately authorized flag-enabling migration
 // (§5.13, OQ-21), so with the flag off they are unreachable both here and through PostgREST.
 
+import { publicToolName, publicToolText } from "./tool-names";
+
 const uuidPattern = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
 const idempotencyKeySchema = { type: "string", minLength: 8, maxLength: 160 } as const;
 const integrationIdSchema = { type: "string", pattern: uuidPattern } as const;
@@ -344,7 +346,8 @@ export function integrationRuleEnvelope(result: unknown, rules: Readonly<Record<
     return { status: "rejected", error: { code, category: "conflict", retryable: true }, ...keep };
   }
   if (Object.prototype.hasOwnProperty.call(rules, code)) {
-    const hint = rules[code];
+    // 489152fa B8-G: the hint names the public whimwren_* tool, never a retired clued_ name.
+    const hint = rules[code] ? publicToolText(rules[code] as string) : rules[code];
     return { status: "rejected", error: { code, category: "request_rule", message: RULE_MESSAGE, ...(hint ? { hint } : {}) }, ...keep };
   }
   return result;
@@ -363,7 +366,8 @@ export function integrationBootstrap() {
     derivation_contract: "clued.integration-derivation.v1",
     facts_schema: "clued.integration-facts.v1",
     capability_vocabulary: INTEGRATION_CAPABILITY_VOCABULARY,
-    tools: integrationTools.map((tool) => tool.name),
+    // 489152fa B8-G: the public names an Agent calls; the clued_* names are retired.
+    tools: integrationTools.map((tool) => publicToolName(tool.name)),
     states: INTEGRATION_STATES,
   };
 }

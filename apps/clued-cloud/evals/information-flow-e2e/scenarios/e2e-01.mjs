@@ -46,7 +46,7 @@ export async function run(ctx, r) {
   const init = await r.mcp(B, 'initialize', { protocolVersion: '2025-06-18', capabilities: {},
     clientInfo: { name: 'ife2e-agent', version: '1.0.0' } }, { extract: (b) => ({ protocol: b?.result?.protocolVersion }) });
   r.check('01.mcp_initialize', 'the Agent initializes an MCP session', 200, init.status);
-  const packed = await r.tool(B, 'clued_context_pack', { scope, task_class: 'e2e.01' }, { extract: packExtract });
+  const packed = await r.tool(B, 'whimwren_context_pack', { scope, task_class: 'e2e.01' }, { extract: packExtract });
   const pack = packed.structured;
   if (checkPack(r, '01', pack)) {
     const itemsOut = pack.pack.items;

@@ -36,7 +36,7 @@ test("exposes the Project Lifecycle v2 mutation tool and hashes binding credenti
       method: "POST",
       headers: { authorization: `Bearer clued_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
-        name: "clued_project_mutate",
+        name: "whimwren_project_mutate",
         arguments: { operation: "create", project_schema_version: 2, base_version: null, idempotency_key: "project-0001", mutation: { name: "Clued", progress_status: "not_started", aliases: [] } },
       } }),
     }), env, ctx);

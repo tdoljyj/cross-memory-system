@@ -14,7 +14,7 @@ const { handleContinuityRequest: handle } = await import(pathToFileURL(path.join
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", SUPABASE_URL: 'https://storage.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key' };
 const request = token => new Request('https://clued.example/mcp', {
   method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_project_list', arguments: { limit: 10 } } }),
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_project_list', arguments: { limit: 10 } } }),
 });
 
 function mutateRequest(token = 'clued_bnd_isolated-fixture') {
@@ -22,7 +22,7 @@ function mutateRequest(token = 'clued_bnd_isolated-fixture') {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 19, method: 'tools/call', params: {
-      name: 'clued_record_mutate', arguments: { operation: 'update', scope: 'global' },
+      name: 'whimwren_record_mutate', arguments: { operation: 'update', scope: 'global' },
     } }),
   });
 }
@@ -233,7 +233,7 @@ test('a missing context or action is a tool error that says what to request (Per
   const recordsEnv = { ...env, PROJECT_VIEWS_V2: 'true' };
   const mutate = args => new Request('https://clued.example/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'clued_record_mutate', arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'whimwren_record_mutate', arguments: args } }),
   });
   try {
     for (const message of ['binding_not_authorized', 'resource_action_not_authorized']) {
@@ -317,7 +317,9 @@ test('contract-rule rejections return a tool error instead of an HTTP 403', asyn
     assert.match(mismatch.structuredContent.error.hint, /Omit context_key to use the session's own context/);
     globalThis.fetch = async () => Response.json({ code: '42501', message: 'decision_event_requires_record' }, { status: 401 });
     const decisionEvent = (await (await handle(request('clued_bnd_isolated-fixture'), env)).json()).result;
-    assert.match(decisionEvent.structuredContent.error.hint, /clued_record_mutate/);
+    // 489152fa B8-G: the hint names the public tool; a retired clued_ name would be refused.
+  assert.match(decisionEvent.structuredContent.error.hint, /whimwren_record_mutate/);
+  assert.doesNotMatch(decisionEvent.structuredContent.error.hint, /(?<![A-Za-z0-9_])clued_/);
     assert.match(decisionEvent.structuredContent.error.hint, /Do not resend it as another event type/);
   } finally { globalThis.fetch = original; }
 });
@@ -335,7 +337,7 @@ test('a checkpoint covering another context\'s events is a tool error, not a fir
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-        name: 'clued_session_checkpoint', arguments: {
+        name: 'whimwren_session_checkpoint', arguments: {
           session_token: 'clued_ses_fixture', base_version: 1, context_key: 'global', snapshot: {},
           summary: 's', next_action: 'n',
           coverage: { mode: 'explicit', contexts: ['global'], tracks: ['t'], event_ids: [7] } } } }),
@@ -362,7 +364,7 @@ test('a malformed resume context_key is a tool error naming the key format', asy
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer clued_bnd_isolated-fixture' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-        name: 'clued_session_resume', arguments: { context_key: '00000000-0000-4000-8000-000000000000' } } }),
+        name: 'whimwren_session_resume', arguments: { context_key: '00000000-0000-4000-8000-000000000000' } } }),
     }), env);
     assert.equal(response.status, 200);
     assert.equal(response.headers.has('www-authenticate'), false);
@@ -400,7 +402,7 @@ const recordInput = {
 const recordRequest = (input, token = 'clued_bnd_isolated-fixture') => new Request('https://clued.example/mcp', {
   method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
   body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: {
-    name: 'clued_record_mutate', arguments: input } }),
+    name: 'whimwren_record_mutate', arguments: input } }),
 });
 
 async function recordRejection(input) {

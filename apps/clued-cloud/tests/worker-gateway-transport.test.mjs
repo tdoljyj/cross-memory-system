@@ -91,7 +91,7 @@ test('explicit user and P5 JWT failures remain 401 and P5 keeps its separate cre
     const request = new Request('https://clued.test/mcp', { method: 'POST',
       headers: { authorization: `Bearer ${binding}`, 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-        params: { name: 'clued_p5_session_open', arguments: {} } }) });
+        params: { name: 'whimwren_p5_session_open', arguments: {} } }) });
     const p5 = await worker.fetch(request, { ...env, WHIMWREN_DB_GATEWAY_TOKEN: undefined,
       P5_TENANT_WRITES: 'true', WHIMWREN_P5_GATEWAY_TOKEN: 'test-p5-gateway-jwt' }, ctx);
     assert.equal(p5.status, 401);

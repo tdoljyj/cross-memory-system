@@ -84,8 +84,9 @@ const results = flags.full_matrix.map((item: Record<(typeof FLAGS)[number], bool
     + (item.WHIMWREN_INTEGRATION_RUNTIME_V1 ? 7 : 0)
     + (item.PROJECT_VIEWS_V2 && item.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? 7 : 0);
   assert.equal(tools.length, independentCount, "five-flag count differs from independent legacy plus seven-readonly counts");
-  // 489152fa B6 batch 1: tools/list publishes whimwren_* names; the clued_*
-  // constants compare through the canonical/public name conversion.
+  // 489152fa B6 batch 1 / B8-G: tools/list publishes whimwren_* names only; the
+  // internal clued_* constants compare through canonicalToolName (whimwren_X ->
+  // internal clued_X). A listed clued_* name would canonicalize to no tool.
   const modelTools = tools.filter((tool) => isModelDomainTool(canonicalToolName(tool.name) as string));
   assert.deepEqual(modelTools.map((tool) => canonicalToolName(tool.name)),
     item.PROJECT_VIEWS_V2 && item.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? READ_MODEL_TOOLS : [],

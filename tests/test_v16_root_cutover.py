@@ -63,7 +63,7 @@ class V16RootCutover(unittest.TestCase):
             if isinstance(name, str) and name.endswith(".md"):
                 self.assertNotIn(f"`memory/{name}`", agents)
         self.assertIn("only online Canonical Store", agents)
-        self.assertIn("clued_record_mutate", agents)
+        self.assertIn("whimwren_record_mutate", agents)
         self.assertIn("business-memory push path must fail closed", agents)
 
 

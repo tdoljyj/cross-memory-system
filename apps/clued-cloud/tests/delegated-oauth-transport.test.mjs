@@ -9,6 +9,10 @@ import { build, stop } from 'esbuild';
 import { selectOAuthOrigin } from '../worker/oauth-origin.mjs';
 import { resolveSupabasePublicConfig } from '../app/supabase-public-config.ts';
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 // Real pinned OAuth provider and application transport; fake DB is deliberately
 // limited to HTTP wiring. SQL authorization is tested separately on PostgreSQL.
 const dir = await mkdtemp(path.join(os.tmpdir(), 'clued-oauth-transport-'));
@@ -160,7 +164,7 @@ async function approve(f, clientId, flow, days = 1, requestOrigin = origin, extr
   return await token.json();
 }
 const call = (token, name, args = { record_type: 'state' }) => ({ method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
-  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }) });
 
 test('consent forwards independent future policies and exact current environment actions without rewriting the selection', async () => {
   // The controlled DB only checks HTTP wiring here; the PostgreSQL suite proves eligibility and enforcement.
@@ -192,7 +196,7 @@ test('consent forwards independent future policies and exact current environment
 const profileUserId = '10000000-0000-4000-8000-000000000001';
 const profileOtherUserId = '10000000-0000-4000-8000-000000000002';
 const profileRpc = args => ({ jsonrpc: '2.0', id: 'profile-fixture', method: 'tools/call',
-  params: { name: 'clued_account_profile', ...(args === undefined ? {} : { arguments: args }) } });
+  params: { name: 'whimwren_account_profile', ...(args === undefined ? {} : { arguments: args }) } });
 const mcpRequest = (token, payload, headers = {}) => ({ method: 'POST', headers: {
   Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers,
 }, body: JSON.stringify(payload) });
@@ -676,7 +680,7 @@ test('profile transport preserves Origin and JSON-RPC validation and refuses eve
     const cases = [
       [profileRpc({}), { Origin: 'https://attacker.example' }, 403],
       [{ ...profileRpc({}), jsonrpc: '1.0' }, {}, 400],
-      [{ jsonrpc: '2.0', id: 1, params: { name: 'clued_account_profile' } }, {}, 400],
+      [{ jsonrpc: '2.0', id: 1, params: { name: 'whimwren_account_profile' } }, {}, 400],
       [[profileRpc({})], {}, 400],
       [[profileRpc({}), { jsonrpc: '2.0', id: 2, method: 'tools/list' }], {}, 400],
     ];
@@ -781,7 +785,7 @@ test('real OAuth MCP storage tools retain live Binding and separate storage gran
     const id = await client(f), flow = await begin(f, id), token = await approve(f, id, flow);
     const ref = { connection_id: '20000000-0000-4000-8000-000000000001', job_id: '10000000-0000-4000-8000-000000000001' };
     const mutation = { operation: 'create', target_kind: 'file', destination_path: 'G:/My Drive/Clued_资料中心/track/topic/test.md', content: 'fixture' };
-    const storageCall = (access, name, args) => ({ ...call(access, name), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    const storageCall = (access, name, args) => ({ ...call(access, name), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }) });
     // Actual provider issued a context:write token, but no storage grant exists.
     let response = await f.run('/mcp', storageCall(token.access_token, 'clued_storage_submit', { ...ref, mutation }));
     assert.equal(response.status, 200); assert.equal((await response.json()).result.isError, true);
@@ -824,7 +828,7 @@ test('real OAuth MCP clued_storage_browse reaches the read evaluator with any me
     assert.equal(refresh.status, 200); const narrowed = await refresh.json();
     const bindingHash = [...f.bindings.keys()][0];
     const browse = access => ({ ...call(access, 'clued_storage_browse'), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-      params: { name: 'clued_storage_browse', arguments: { connection_id: '20000000-0000-4000-8000-000000000001', operation: 'list' } } }) });
+      params: { name: 'whimwren_storage_browse', arguments: { connection_id: '20000000-0000-4000-8000-000000000001', operation: 'list' } } }) });
     const reads = () => f.calls.filter(x => x.name === 'whimwren_storage_read_v1');
     for (const access of [token.access_token, narrowed.access_token]) {
       const before = reads().length;
@@ -984,7 +988,7 @@ test('a read-only connection can ask for a connection permission', async () => {
     const id = await client(f); const token = await approve(f, id, await begin(f, id));
     for (const row of f.bindings.values()) row.scopes = ['context:read'];
     const ask = (args) => ({ ...call(token.access_token, 'clued_owner_request'),
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_owner_request', arguments: args } }) });
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_owner_request', arguments: args } }) });
     await scopeDenied(await f.run('/mcp', ask({ action: 'release.production', resources: ['repo:o/n/abc'], idempotency_key: 'release-key-1' })));
     assert.equal(f.calls.some(c => c.name === 'whimwren_owner_request_v1'), false);
     await f.run('/mcp', ask({ action: 'connection.permission', resources: ['permission:global/write'], idempotency_key: 'permission-key-1' }));
@@ -1116,18 +1120,32 @@ test('a rejected Worker JWT leaves the OAuth refresh token usable after gateway 
   } finally { globalThis.fetch = originalFetch; }
 });
 
-// 489152fa B6 batch 1 T4: the delegated OAuth entry canonicalizes by syntax too —
-// the scope check and the continuity dispatch treat whimwren_X exactly like clued_X.
-test('T4 delegated OAuth tools/call accepts whimwren_ names identically', async () => {
+// 489152fa B6 batch 1 T4 / B8-G: the delegated OAuth entry canonicalizes by syntax —
+// whimwren_X reaches the internal clued_X, and the retired public clued_X name is
+// refused at the scope check exactly like a name that was never a tool.
+test('T4 delegated OAuth tools/call serves whimwren_ names and refuses retired clued_ names as unknown', async () => {
   const f = fixture(); try {
     const id = await client(f), token = await approve(f, id, await begin(f, id));
-    const legacyCallsBefore = f.calls.length;
-    const legacy = await profileRpc(f.run, token.access_token, 'clued_account_profile', {});
-    assert.ok(legacy, 'the old name keeps working');
-    const legacyCalls = f.calls.slice(legacyCallsBefore);
     const modernBefore = f.calls.length;
-    const modern = await profileRpc(f.run, token.access_token, 'whimwren_account_profile', {});
-    assert.ok(modern, 'the public name must be served, not refused');
-    assert.deepEqual(modern, legacy, 'both names must publish the same profile');
+    const modern = await f.run('/mcp', call(token.access_token, 'whimwren_record_list'));
+    assert.equal(modern.status, 200, 'the public name must be served, not refused');
+    assert.notEqual((await modern.json()).result?.isError, true, 'the public name must be served, not refused');
+    assert.equal(f.calls.slice(modernBefore).some(c => c.name === 'clued_record_list'), true);
+    const outcome = async (name) => {
+      const before = f.calls.length;
+      // The raw name goes on the wire here (call() would send the public name).
+      const raw = { ...call(token.access_token, name), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name, arguments: { record_type: 'state' } } }) };
+      const response = await f.run('/mcp', raw);
+      const text = await response.text();
+      return { status: response.status, body: text.replaceAll(name, '<name>'),
+        forwarded: f.calls.slice(before).some(c => c.name === 'clued_record_list') };
+    };
+    const retired = await outcome('clued_record_list');
+    const unknown = await outcome('nonexistent_tool');
+    assert.equal(retired.status >= 400 || JSON.parse(retired.body).result?.isError === true, true,
+      'the retired name must not be served');
+    assert.equal(retired.forwarded, false, 'the retired name must not reach the record list');
+    assert.deepEqual(retired, unknown, 'the retired name must be refused exactly like an unknown name');
   } finally { globalThis.fetch = originalFetch; }
 });

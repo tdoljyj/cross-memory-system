@@ -26,7 +26,7 @@ for (const route of ['/v1/development', '/mcp']) {
     globalThis.fetch = async () => Response.json({ status: 'ok', records: [{ id: 'record-reference', body: payload, content_hash: 'approved-hash' }] });
     try {
       const input = { op: 'record_list', mode: 'development_history', context_id: 'context-reference' };
-      const response = await handle(make(route, route === '/mcp' ? { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_context', arguments: input } } : input), env);
+      const response = await handle(make(route, route === '/mcp' ? { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_context', arguments: input } } : input), env);
       assert.equal(response.status, 200);
       const returned = await response.json();
       const result = route === '/mcp' ? returned.result.structuredContent : returned;
@@ -40,7 +40,7 @@ test('independent revoked MCP call never returns a successful old package', asyn
   const original = globalThis.fetch;
   globalThis.fetch = async () => Response.json({ code: '42501', message: 'context_access_denied' }, { status: 403 });
   try {
-    const response = await handle(make('/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'clued_context', arguments: { op: 'record_list', mode: 'development_history' } } }), env);
+    const response = await handle(make('/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whimwren_context', arguments: { op: 'record_list', mode: 'development_history' } } }), env);
     const body = await response.json();
     assert.ok(body.error || body.result?.isError === true);
     assert.equal(body.result?.structuredContent?.records, undefined);

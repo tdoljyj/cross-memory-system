@@ -3,6 +3,10 @@ import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { sanitizeCluedResult } from '../worker/result-sanitization.ts';
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 // Task 0c0367c7: exercise the real transport boundary, rather than a copy of
 // its private sanitizer. IDs below are synthetic, distinct fixture identities.
 const USER = '90000000-0000-4000-8000-000000000001';
@@ -46,7 +50,7 @@ function request(spec, transport) {
       method: 'POST',
       headers: { authorization: `Bearer ${bindingToken}`, 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-        params: { name: spec.tool, arguments: spec.args } }),
+        params: { name: publicName(spec.tool), arguments: spec.args } }),
     });
   }
   return new Request(`https://clued.test${spec.path}`, {

@@ -28,7 +28,7 @@ async function call(args, { env = { ...base, ...reads, ...writes }, reply = () =
   try {
     const response = await worker.fetch(new Request(origin + "/mcp", { method: "POST",
       headers: { "content-type": "application/json", origin, ...(bearer ? { authorization: "Bearer " + bearer } : {}) },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "clued_storage_connections", arguments: args } }) }), env);
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whimwren_storage_connections", arguments: args } }) }), env);
     if (response.status !== 200) return { status: response.status, calls };
     const result = (await response.json()).result;
     return { calls, isError: result.isError, value: result.structuredContent, cache: response.headers.get("cache-control") };
