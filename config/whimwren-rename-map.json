@@ -160,7 +160,7 @@
    ],
    "token": "kooyumi-(?:work-admission|merge-slot|admission-verified)|clued-(?:cloud-tests|required-tests|merge-slot|work-admission)",
    "switch": "需 Owner",
-   "cutover": "能不断开：新检查名先和旧名一起发，Owner 把 ruleset 必需检查换成新名后，再停旧名",
+   "cutover": "能不断开：新检查名先和旧名一起发，Owner 把 ruleset 必需检查换成新名后，再停旧名。B4-2 起 clued-cloud-tests 停发，只发 whimwren-cloud-tests（规则集必需检查已换成新名，过渡镜像作业已删）；kooyumi-work-admission / kooyumi-merge-slot / kooyumi-admission-verified 与 clued-train-hosted 的旧名仍在，双发/双认留到 B7",
    "reason": "必需检查名（ruleset 按名字认）"
   },
   {
@@ -337,16 +337,35 @@
    "reason": "数据库 schema、表、函数名"
   },
   {
+   "id": "keep-ci-pinned-histories",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/ci/clued-control-workflow-sources.json",
+    "scripts/ci/clued-production-publisher-sources.json",
+    "scripts/ci/clued-gated-proof-profiles.json",
+    "scripts/ci/clued-gated-proof-role-specs.json",
+    "scripts/ci/clued-merge-reconcile-source.json",
+    "scripts/ci/clued-handover-external-source-pins.json",
+    "scripts/ci/clued-non-pr-control-sources.json",
+    "scripts/ci/clued-publisher-qualification-sources.json",
+    "scripts/ci/clued-standard-runner-actor-sources.json",
+    "scripts/ci/clued-reader-budget-cache.test.mjs"
+   ],
+   "token": ".*",
+   "reason": "钉住的历史工作流原文（source_yaml 与旧 blob 的哈希）：字节按原样保留，里面的旧变量名、旧环境名是历史事实，改了会让门禁对不上。B8 归档时一起处理"
+  },
+  {
    "id": "b4-github-vars",
    "action": "rename",
    "batch": "B4",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
    "token": "(?:vars|secrets)\\.(?:CLUED|KOOYUMI)_[A-Z0-9_]+",
    "switch": "需 Owner",
-   "cutover": "Owner 12-15 定：B4 时写一次性工作流，在 GitHub 内部把约 24 个旧名变量和密钥的值原样抄到新名下，值不经过 agent；它用的令牌由 Owner 建并批准。抄完工作流切到新名，再删旧名",
+   "cutover": "Owner 12-15 定：B4 时写一次性工作流，在 GitHub 内部把约 24 个旧名变量和密钥的值原样抄到新名下，值不经过 agent；它用的令牌由 Owner 建并批准。抄完工作流切到新名，再删旧名。B4-2 起 `.github/**` 已全用新名（whimwren-secrets-copy.yml 已删）；仍命中旧名的三类是故意留的：钉住历史（keep-ci-pinned-histories 那一行）、反例测试（clued-production-publisher-source.test.mjs 等）、应用的 config.vars.KOOYUMI_OAUTH_ORIGIN，留到 B8；旧名变量/密钥的值本次不删",
    "reason": "GitHub 仓库变量和密钥"
   },
   {
@@ -557,7 +576,7 @@
    ],
    "token": ".*",
    "switch": "需 Owner",
-   "cutover": "检查名、环境名、变量与密钥名、工作流 name 字段：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期。工作流文件名拆到 b4-workflow-filenames",
+   "cutover": "检查名、环境名、变量与密钥名、工作流 name 字段：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期。工作流文件名拆到 b4-workflow-filenames。B4-2 已切环境名（whimwren-admission / whimwren-release / whimwren-ci-jit）、secret/var 名、必需检查名 whimwren-cloud-tests；工作流文件名（B8）、env 里的局部名、`_CLUED_TOKEN` 字面仍留",
    "reason": "CI 工作流、检查和脚本",
    "files_exclude": [
     "scripts/ci/self-hosted/**"

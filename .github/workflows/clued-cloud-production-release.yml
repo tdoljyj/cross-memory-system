@@ -107,15 +107,18 @@ on:
         type: string
         default: ''
     secrets:
-      CLUED_PRODUCTION_BACKUP_KEY:
+      # Whimwren rename B4-2: the declared names are the whimwren-release environment's (WHIMWREN_*); the caller
+      # clued-migrate-on-main.yml passes them under these keys (was CLUED_PRODUCTION_BACKUP_KEY / CLUED_ATTESTATION_DATABASE_URL_V2 /
+      # CLUED_MIGRATION_DATABASE_URL / CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2).
+      WHIMWREN_PRODUCTION_BACKUP_KEY:
         required: true
-      CLUED_ATTESTATION_DATABASE_URL_V2:
+      WHIMWREN_ATTESTATION_DATABASE_URL_V2:
         required: true
-      CLUED_MIGRATION_DATABASE_URL:
+      WHIMWREN_MIGRATION_DATABASE_URL:
         required: true
       # Task 57445713 (PLAN-57445713-3c-open §B3): only the automatic release call passes the deploy token; the migrate
       # call does not, so it is optional here.
-      CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2:
+      WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2:
         required: false
 
 permissions:
@@ -212,7 +215,7 @@ jobs:
     # OwnerCredential §6.1: CLUED_MIGRATION_DATABASE_URL lives in this
     # environment (Owner setting: deployment branches main only). Its database
     # login is also the release identity: only it may call the release door.
-    environment: clued-release
+    environment: whimwren-release
     defaults:
       run:
         working-directory: apps/clued-cloud
@@ -355,7 +358,7 @@ jobs:
         working-directory: .
         env:
           NODE_OPTIONS: ''
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           FLEET_INTERFACE_RESULT: ${{ needs.previous-interfaces.outputs.evidence }}
         run: |
           set -euo pipefail
@@ -365,14 +368,14 @@ jobs:
         if: ${{ !cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs read
       - name: Verify the missing fleet migration list
         if: ${{ inputs.mode == 'migrate' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
           MIGRATIONS: ${{ inputs.migrations }}
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs before-migrate
@@ -380,7 +383,7 @@ jobs:
         if: ${{ inputs.mode != 'source-capture' && (inputs.mode != 'preflight' || inputs.fleet_release_run == '') }}
         timeout-minutes: 1
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: |
           test -n "$CLUED_ATTESTATION_DATABASE_URL"
       - name: Check least-privilege source credentials
@@ -388,9 +391,9 @@ jobs:
         env:
           # b9f75f0e: no dependency or earlier step may preload code into the token check.
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_STORAGE_SOURCE_DATABASE_URL }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_STORAGE_SOURCE_CLOUDFLARE_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_STORAGE_SOURCE_DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_STORAGE_SOURCE_CLOUDFLARE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           test -n "$CLUED_ATTESTATION_DATABASE_URL"
           test -n "$CLOUDFLARE_API_TOKEN"
@@ -398,13 +401,13 @@ jobs:
       - name: Check production backup encryption credential
         if: ${{ inputs.mode == 'backup' || inputs.mode == 'migrate' }}
         env:
-          CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}
+          CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
         run: test -n "$CLUED_PRODUCTION_BACKUP_KEY"
       - name: Verify backup and migration database identity
         if: ${{ inputs.mode == 'migrate' }}
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
         run: |
           node -e 'const fs=require("node:fs"),ref="ccxsikzwxlolxqlosril"; function identity(raw){let u;try{u=new URL(raw);}catch{throw new Error("Invalid production database URL");} if(!["postgres:","postgresql:"].includes(u.protocol)||u.pathname!=="/postgres"||[...u.searchParams.keys()].some(k=>["host","hostaddr","port","dbname","database","user","service","servicefile"].includes(k.toLowerCase()))) throw new Error("Unsupported production database routing"); const direct=u.hostname==="db."+ref+".supabase.co"&&(!u.port||u.port==="5432"),pool=/^[a-z0-9-]+\.pooler\.supabase\.com$/.test(u.hostname)&&["5432","6543"].includes(u.port)&&decodeURIComponent(u.username).split(".").at(-1)===ref; if(!direct&&!pool) throw new Error("Production backup and migration target mismatch");return "supabase:"+ref+":postgres";} const a=identity(process.env.CLUED_ATTESTATION_DATABASE_URL),b=identity(process.env.CLUED_MIGRATION_DATABASE_URL); if(a!==b) throw new Error("Production backup and migration target mismatch");fs.appendFileSync(process.env.GITHUB_ENV,"CLUED_PRODUCTION_DATABASE_IDENTITY="+a+"\n");'
       # Capacity gate (FABLE-prod-db-shrink-v2-20261124 §8): at or above 85% of
@@ -417,7 +420,7 @@ jobs:
         if: ${{ inputs.mode == 'migrate' }}
         timeout-minutes: 5
         env:
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           MIGRATIONS: ${{ inputs.migrations }}
         run: |
           set -euo pipefail
@@ -443,8 +446,8 @@ jobs:
         id: pre_migration_backup
         if: ${{ inputs.mode == 'backup' || inputs.mode == 'migrate' }}
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
-          CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
         run: |
           set -euo pipefail
           evidence_dir=.sites-runtime/release-evidence
@@ -526,7 +529,7 @@ jobs:
       - name: Record migration database login role
         if: ${{ inputs.mode == 'migrate' }}
         env:
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
           test -n "$CLUED_MIGRATION_DATABASE_URL"
@@ -577,7 +580,7 @@ jobs:
         id: apply_migrations
         if: ${{ inputs.mode == 'migrate' }}
         env:
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           MIGRATIONS: ${{ inputs.migrations }}
           CLUED_CONFIRM_ORIGIN: https://kooyumi.pixelgrav.com
         run: |
@@ -718,7 +721,7 @@ jobs:
         if: ${{ !cancelled() && inputs.mode == 'migrate' && inputs.fleet_release_run != '' && (steps.apply_migrations.outcome == 'success' || steps.apply_migrations.outcome == 'failure') }}
         timeout-minutes: 3
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs after-migrate
       # The first step checks the public Release assets and prepares the request
@@ -749,7 +752,7 @@ jobs:
         working-directory: .
         env:
           NODE_OPTIONS: ''
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           CLUED_CONFIRM_ORIGIN: https://kooyumi.pixelgrav.com
         run: |
           set -euo pipefail
@@ -801,9 +804,9 @@ jobs:
           # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_STORAGE_SOURCE_DATABASE_URL }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_STORAGE_SOURCE_CLOUDFLARE_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_STORAGE_SOURCE_DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_STORAGE_SOURCE_CLOUDFLARE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
           REQUEST_ID: ${{ inputs.source_request_id }}
           REQUEST_DIGEST: ${{ inputs.source_request_digest }}
         run: |
@@ -857,7 +860,7 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: |
           mkdir -p .sites-runtime/release-evidence
           node scripts/production-release-gate.mjs --pre-deploy \
@@ -871,8 +874,8 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: no dependency or earlier step may preload code into the token check.
           NODE_OPTIONS: ''
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
@@ -890,8 +893,8 @@ jobs:
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           GH_TOKEN: ${{ github.token }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json'
       # Before the grant and the first change to the Workers: the version each one
       # serves and the commit the public edge serves (main /healthz, Connect
@@ -911,8 +914,8 @@ jobs:
           # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs record --mode "$RELEASE_MODE" --out .sites-runtime/release-evidence/worker-versions.json'
       # Task 6794b63f: the record leaves the runner before the grant and every deploy, under one fixed name, so a run
       # cut off later (runner lost, force-cancelled) is recovered without it: clued-cloud-release-recover.yml and the
@@ -945,7 +948,7 @@ jobs:
           # Steps before this one ran dependency code (npm ci, tests, build);
           # none of it may preload code into the grant check.
           NODE_OPTIONS: ''
-          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           CLUED_CONFIRM_ORIGIN: https://kooyumi.pixelgrav.com
         run: |
           set -euo pipefail
@@ -969,8 +972,8 @@ jobs:
           # lockfile-installed CLI; nothing resolves through PATH or npx.
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           # The Worker's producer and consumer bindings need the queue before deploy.
@@ -992,8 +995,8 @@ jobs:
           # lockfile-installed CLI; nothing resolves through PATH or npx.
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         # StorageNormalUse §4.5 (Owner decision 7210e5a5): clued-storage-pdf parses
         # PDFs in its own isolate. It has no bindings, vars or secrets and no public
         # route, and is deployed first because the main Worker's PDF_EXTRACTOR
@@ -1003,14 +1006,14 @@ jobs:
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 8
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           BASH_ENV: ''
           # b9f75f0e: node and wrangler are pinned to the captured binary and the
           # lockfile-installed CLI; nothing resolves through PATH or npx.
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: '"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.production.jsonc --keep-vars'
       - name: Wait until production serves this commit
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
@@ -1038,8 +1041,8 @@ jobs:
           # lockfile-installed CLI; nothing resolves through PATH or npx.
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: >-
           "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy "$RUNNER_TEMP/kooyumi-connect-build/worker.mjs"
           --config ../kooyumi-connect/wrangler.production.jsonc --no-bundle --keep-vars
@@ -1059,7 +1062,7 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: >-
           node scripts/projection-postflight.mjs
           --evidence-out .sites-runtime/release-evidence/production-postflight.json
@@ -1108,7 +1111,7 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: node scripts/verify-currentness-transport.mjs --production --evidence-out .sites-runtime/release-evidence/currentness-attestation.json
       - name: Report an unconfirmed G6 attestation
         if: ${{ failure() && steps.g6.outcome == 'failure' }}
@@ -1172,7 +1175,7 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
           NODE_OPTIONS: ''
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: |
           set -euo pipefail
           test -n "$CLUED_ATTESTATION_DATABASE_URL"
@@ -1211,7 +1214,7 @@ jobs:
     # The steps' own timeouts (71) plus five minutes for the runner's set-up and post steps.
     timeout-minutes: 77
     # The deploy token is this environment's secret (deployment branches main only).
-    environment: clued-release
+    environment: whimwren-release
     permissions:
       contents: read
     defaults:
@@ -1257,8 +1260,8 @@ jobs:
           # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs rollback --from .sites-runtime/release-evidence/worker-versions.json --out .sites-runtime/release-evidence/worker-rollback.json'
       - name: Preserve rollback evidence
         if: ${{ always() }}

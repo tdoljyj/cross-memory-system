@@ -249,7 +249,7 @@ test('Connect joins the existing main production release after its Grant and mai
   assert.match(job.if, /github\.ref == 'refs\/heads\/main'/);
   assert.match(job.if, /github\.actor == github\.repository_owner/);
   assert.match(job.if, /github\.triggering_actor == github\.repository_owner/);
-  assert.equal(job.environment, 'clued-release');
+  assert.equal(job.environment, 'whimwren-release');
   assert.equal(job.defaults.run['working-directory'], 'apps/clued-cloud');
   // Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 3): a dispatched or pushed release holds the workflow's group, so
   // the rollback job after the release job is inside the lock too; a called migrate keeps the release job's own group (a
@@ -274,8 +274,8 @@ test('Connect joins the existing main production release after its Grant and mai
   assert.match(deploy.run, /node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy "\$RUNNER_TEMP\/kooyumi-connect-build\/worker\.mjs"/);
   assert.match(deploy.run, /"\$CLUED_NODE_BIN"/);
   assert.match(deploy.run, /--config \.\.\/kooyumi-connect\/wrangler\.production\.jsonc --no-bundle --keep-vars/);
-  assert.equal(deploy.env.CLOUDFLARE_API_TOKEN, '${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
-  assert.equal(deploy.env.CLOUDFLARE_ACCOUNT_ID, '${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}');
+  assert.equal(deploy.env.CLOUDFLARE_API_TOKEN, '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
+  assert.equal(deploy.env.CLOUDFLARE_ACCOUNT_ID, '${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}');
   assert.equal(deploy['continue-on-error'], undefined);
   const preserved = steps.find(step => step.name === 'Preserve release evidence').with.path;
   assert.match(preserved, /connect-build\.json\n/);

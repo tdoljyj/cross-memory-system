@@ -95,7 +95,7 @@
      },
      {
       "id": 470000000011,
-      "name": "clued-cloud-tests",
+      "name": "whimwren-cloud-tests",
       "run_id": 47000000001,
       "run_attempt": 1,
       "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",

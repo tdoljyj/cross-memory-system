@@ -116,16 +116,21 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "clued-ci-health.yml": {
+        # Whimwren rename B4-2: the analysis-mode variable reads vars.WHIMWREN_CI_HEALTH_ANALYSIS_MODE (was
+        # vars.CLUED_CI_HEALTH_ANALYSIS_MODE). The control digest is unchanged (still dc029a09…); it is the job
+        # deterministic-health-check whose fingerprint changed (job was 3021fc04…).
         "control_sha256": "dc029a094415fa75df866e17c6cdbfbf1ee4615d4dd2f06bf4bd9ea0ce654a7e",
         "jobs": {
-            "deterministic-health-check": "3021fc047cdd2e92cc24c82ff6474a8927bda39401a82bde646d99165b232f74"
+            "deterministic-health-check": "4d520541ed1f2bde7bac035ba94dbcab8e01dfb6040676f7f90cba0da5158669"
         }
     },
     "clued-ci-usage-report.yml": {
         # Task f44b11aa: the operation input and the R9 steps are gone; narrowing only (was ed91c4fd… / 6ac8b9c3…).
+        # Whimwren rename B4-2: environment whimwren-admission and secrets WHIMWREN_MEASURE_APP_ID / _KEY (was clued-admission /
+        # CLUED_MEASURE_APP_ID / _KEY; was 65fbc398…). Controls unchanged.
         "control_sha256": "dc9dc527a9ab5cd1d6d188d14fc6eb04b3f21b121d825c6f53becbd79f0796f0",
         "jobs": {
-            "report": "65fbc39886537a7566b6a64c16d4fa1fb06dded95fbff0094a7964d2535121a0"
+            "report": "b145a12b45f410cc5773d2eb350597988dde6d82d256d40c30b835f279c9c2a5"
         }
     },
     "clued-cloud-node22-install.yml": {
@@ -151,35 +156,47 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "clued-information-flow-prod-e2e.yml": {
+        # Whimwren rename B4-2: repository secrets WHIMWREN_E2E_EMAIL / WHIMWREN_E2E_PASSWORD (was CLUED_E2E_EMAIL /
+        # CLUED_E2E_PASSWORD; was 2fa9c38c…); controls unchanged.
         "control_sha256": "96fc9ec774d4036aa6b6f193ee8fd018bdf21cea202abb19bbb1fe5aed824ffc",
         "jobs": {
-            "prod-e2e": "2fa9c38cc009657327bc8abd5197867c5985f692baf5083c6ec0169def092a86"
+            "prod-e2e": "4eda950061945bf80691c014da3a74ad36b644a95fcce663355b8ae150f71e8a"
         }
     },
     "clued-integration-runtime-config.yml": {
+        # Whimwren rename B4-2: environment whimwren-release with WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 /
+        # WHIMWREN_CLOUDFLARE_ACCOUNT_ID / WHIMWREN_ATTESTATION_DATABASE_URL_V2 (was clued-release / CLUED_*; was e3e3db05…);
+        # controls unchanged.
         "control_sha256": "60cb97eee0f4626df176349b1b82fc6ef4fc9f15558cb0ffeb10a49f17396114",
         "jobs": {
-            "configure": "e3e3db055cdff88f387a25a8d582657062a3a87c88dc3e201ac6507b10962e4f"
+            "configure": "7aa2b8140531d138cf9b6367467f91e43664f75f54aa3f37eece357f372678b5"
         }
     },
     "clued-release-tags.yml": {
+        # Whimwren rename B4-2: environment whimwren-release and secret WHIMWREN_RELEASE_TAG_TOKEN (was clued-release /
+        # CLUED_RELEASE_TAG_TOKEN; was ad92b07a…); controls unchanged.
         "control_sha256": "9b7e2644922cb6ae03d647fdc39b22a80c266a5d3e52856798085539448b5f6c",
         "jobs": {
-            "tag": "ad92b07a5be4301e0b66c2d6fabc2721a40836453ab3d2e9899ba96c7d60600c"
+            "tag": "0399258317e14720c86e0e55be7373576198dc0413529ef98cd8e8d51d87ca4a"
         }
     },
     "clued-storage-executor-window.yml": {
+        # Whimwren rename B4-2: the three jobs run in whimwren-release with WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 and
+        # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was 9a31d618… / 91ae0392… / 7c62fb1e…);
+        # controls unchanged.
         "control_sha256": "a850514ebf24062b46e80cda78e360f86133433ff3b4f69cd49651d828718ad3",
         "jobs": {
-            "open-window": "9a31d618435274bf03b1e1f124c2dced55fe6b2e4cf3bda248b357d9722fb45a",
-            "open": "91ae039261c9b2e3859197c2e7ecdd46e2ff43b7dd4a33f60f7f567da4192893",
-            "close": "7c62fb1eca30e411c7574d80b0c7b941297f5c1d64b097d3ae226b4d5fce23ac"
+            "open-window": "f985fecb46cff3e66c94a65a02e277e13baf6297e76b62bc9c95dbbd4d1f508a",
+            "open": "4714fa06b61b1aa2742c3644091956bd10fcc5213fe393a027715110784a5437",
+            "close": "f41369727c188bf85516c671842dda64e02af33c7497c01564a3765a28fae6d3"
         }
     },
     "clued-storage-read-config.yml": {
+        # Whimwren rename B4-2: configure runs in whimwren-release with WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 and
+        # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was 3eae19b6…); controls unchanged.
         "control_sha256": "946abfede4bad3c8ae99113b5086e602ae997bc3aff6b0e670993d0e0801cc1e",
         "jobs": {
-            "configure": "3eae19b64efda785730509f28bcdd5752a16721f8d2b5eedeb38fa50d3a7375a"
+            "configure": "e35ba851a1c5ae770396978f994d21cbe63a364f5521aca7c173401b5443bf88"
         }
     },
     "clued-work-admission.yml": {
@@ -343,9 +360,11 @@ HOSTED_SCAFFOLD_JOBS = {
         # 写状态 issue，不带 environment、不碰凭据；新 release 作业是本地调用（LOCAL_CALL_JOBS）
         # （was control 277e9255…, plan da61b685…）。
         # 任务 51776de0：加 fleet 调用（LOCAL_CALL_JOBS），控制段变（was control 30c1de07…）。
+        # Whimwren rename B4-2: plan reads WHIMWREN_ATTESTATION_DATABASE_URL_V2 in whimwren-release (was
+        # CLUED_ATTESTATION_DATABASE_URL_V2 in clued-release; was plan 1f92fab3…); controls and halt keep their bytes.
         "control_sha256": "0213bae5aa5de28ab7c6e9a098557548a50ba4403efb97b593188d135f39b224",
         "jobs": {
-            "plan": "1f92fab39cedc663b50509ba44ce52508eaad90157b5ce92c9f70b8a80ca18f3",
+            "plan": "a8037c574a6a0ff0676452176deda47958b7fd4e2046870248b8364e0e5cf414",
             "halt": "f379a6944dad161da4a3593e6a46c5edfeea45a785906ce0817a070a04bc9452"
         }
     },
@@ -382,9 +401,7 @@ LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
                             "clued-cloud-release-recover.yml": "ubuntu-24.04",
                             # Task 51776de0 (PLAN-51776de0-prB-20261214 1): the fleet publish called workflow, on the release job's image.
-                            "clued-fleet-publish.yml": "ubuntu-24.04",
-                            # Task 489152fa (PLAN-489152fa-B4-runner-20261216, revision 39): the one-off secret copy, B4-2 deleted with the file.
-                            "whimwren-secrets-copy.yml": "ubuntu-24.04"}
+                            "clued-fleet-publish.yml": "ubuntu-24.04"}
 # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): one job of a long-term hosted workflow on another hosted label: the
 # affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
 # Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
@@ -401,11 +418,13 @@ LONG_TERM_HOSTED_JOBS = {
     # clued-migrate-on-main.yml (the fleet job, LOCAL_CALL_JOBS): plan decides, previous-interfaces replays, fleet-publish
     # builds, tags, uploads and seals in the clued-release environment.
     "clued-fleet-publish.yml": {
-        "control_sha256": "4c06011d0f591574b2d3faeca411c4503efa6693a74f7b040d9a43619ae71cf3",
+        # Whimwren rename B4-2: the called workflow declares the WHIMWREN_* secret keys and its jobs run in
+        # whimwren-release (was control 4c06011d…, plan 10633820…, fleet-publish 1bcae28c…; previous-interfaces keeps its bytes).
+        "control_sha256": "deac1b685d8a96fc1d66f0bb509810c2b4e0afec38acd1710fc5a212e116f50e",
         "jobs": {
-            "plan": "10633820f62b50b8415afd200e78acdc60002683eb69d3595b9e134e41cda543",
+            "plan": "38bad9abdbcd9c00ce6384b22a85e36e619aa754813a0e123c324ca65681857c",
             "previous-interfaces": "4cd59b6e8167ae7581a4f4f2b510741496eba3defc73faa23b105ba65acbd827",
-            "fleet-publish": "1bcae28cc819a24804246b06f7dec4f6a89291cad293686f30fbb424612a9ed1"
+            "fleet-publish": "83b660a5eaa8dc6eb5bef908e584382d00234aaf541a26230b2379dadb727fb4"
         }
     },
     "clued-train-hosted.yml": {
@@ -416,8 +435,10 @@ LONG_TERM_HOSTED_JOBS = {
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
         "control_sha256": "dc44e31ead6537582b6fb9d8b19c7d4e20c46995422a220d765fb33afeb289a7",
         # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
+        # Whimwren rename B4-2: tick 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_* 密钥（was clued-admission /
+        # CLUED_ADMISSION_*；was 3d34b02f…）；控制段不变。
         "jobs": {
-            "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2"
+            "tick": "0274fb53bd75a07bb847d1e8992df1cf3970f7366aa6348c008dd9d91c3331e3"
         }
     },
     "clued-boarding.yml": {
@@ -464,8 +485,11 @@ LONG_TERM_HOSTED_JOBS = {
     "clued-cloud-release-recover.yml": {
         "control_sha256": "d6e79bbfe75a9d93c79ca0abda47307b9ef4be652a47e9b90ea58c81f1a38a2b",
         "jobs": {
+            # Whimwren rename B4-2: recover runs in whimwren-release with secrets WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 and
+            # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was ef039510…); controls, decide and halt
+            # keep their bytes.
             "decide": "55f16337c61faac5bd18ea3511724f87fec39296ce994083cec92a086e5cc722",
-            "recover": "ef039510065b20fd9463940166068fc125d63d5efda27becf5dc9e32a27dd29e",
+            "recover": "5ac67118c90d67112efb4d84769484384fc56e76fed59b710a1f3f5d98de7e8d",
             "halt": "a27d186544bd480410962336b7647e05b89f184aa52df0f14cffe1dfe22d53e0"
         }
     },
@@ -475,17 +499,6 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "af59ecb4f8d137cdf752ae62fa20e5024462fd3e560e9e3107eef3955dca8e86",
         "jobs": {
             "scan": "5e7f7f963038aae4719ec4200574a74a7be40aeb6ddc4502acea2f6844043ddf"
-        }
-    },
-    # Task 489152fa（PLAN-489152fa-B4-runner-20261216，修订 39）：一次性抄值，B4-2 随文件删。
-    # 12-17：gh secret list 没有 --name-only，改用 --json name --jq，四个作业指纹随之更新。
-    "whimwren-secrets-copy.yml": {
-        "control_sha256": "1b8f267be7fa947d74abfd49dfbccf1d4ea2904ebbb5123c000dcb663d72c3ea",
-        "jobs": {
-            "copy-admission": "82fc83195a346114786006549d9506790a638cd31d442b7ae148e61b601668e9",
-            "copy-ci-jit": "9a8e50f2c053ca9f5c9aa2306ccc27f07d9563c13326614d673e5ded0a75fc7a",
-            "copy-release": "89e341957bde8fca38ebfbd4d3cddd36fbdd0c12beb5dfc37008f7b311069021",
-            "copy-repository": "6c3bf8479450c56a0e4a0a3004b545e3846d95b49bbe872d3be894ec05824fde"
         }
     }
 }
@@ -502,10 +515,12 @@ LOCAL_CALL_JOBS = {
     # Task 6794b63f：被调的 release 作业要读 Actions（取上一次发布的版本记录），migrate、release 两个调用加
     # actions: read，控制段不变（was migrate e9685421… / release 3866910b…）。
     "clued-migrate-on-main.yml": {
+        # Whimwren rename B4-2: the three calls pass the WHIMWREN_* secret keys (was migrate ac83f2dc…, release 633a5b68…,
+        # fleet 36604c9a…); the control section keeps its bytes.
         "control_sha256": "0213bae5aa5de28ab7c6e9a098557548a50ba4403efb97b593188d135f39b224",
-        "jobs": {"migrate": "ac83f2dcc5912146038584deb7d7d887a531c40d90441689159d56d9aaca0f6d",
-                 "release": "633a5b68071d80319f274f1a5188aaa08fddbd5453968778e9cc59bed04d5af5",
-                 "fleet": "36604c9adb984fe0daa6a8635ef11a19833a22a0ddbd7e19e57056ca75cca5c4"},
+        "jobs": {"migrate": "7ea29d4543efc7bcc4eb931e22c41b56b549e78c89855d8e72b162c984562fcb",
+                 "release": "afe8867fc361f4318d9109196500b61b45e750fa7b20da5e8989cc5176510b9d",
+                 "fleet": "ae5da2517f4b26d4748e3b624f9dda902ef46572a36d5b4c9f4ec69995fe70f3"},
         "calls": {"migrate": "./.github/workflows/clued-cloud-production-release.yml",
                   "release": "./.github/workflows/clued-cloud-production-release.yml",
                   "fleet": "./.github/workflows/clued-fleet-publish.yml"},
@@ -556,24 +571,29 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 由 source_yaml 派生的控制/作业哈希；重钉只经 `node scripts/ci/clued-publisher-source-pins.mjs --write`。
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
+ # Whimwren rename B4-2：verify-and-attest 在 whimwren-release 环境、读 WHIMWREN_ATTESTATION_DATABASE_URL_V2（was
+ # clued-release / CLUED_ATTESTATION_DATABASE_URL_V2；was workflow 386e8673…、job 4b64c8fd…）。predecessor 逐字不动。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
                                                   'predecessor_commit': 'f163587c6cad935b85d69f9d660ea26e29910239',
-                                                  'workflow_sha256': '386e8673097fc9379e8d14f39799653a7c2879735556b7c3a8155048d54c5d18',
+                                                  'workflow_sha256': '9b309c438fac181e914047e64e8d7e9e29aa2f6c1b502dfa9671dfe2c84a4f74',
                                                   'predecessor': {'control_sha256': '3e5d2cc28b9b03d5a806d76ef8c80175ccbc502da0d6a5ca733c62482fcfb491',
                                                                   'jobs': {'verify-and-attest': 'e0a688288499912e2827283a5f0551ef8de109f5dfc5303b054a55ce852d601f'}},
                                                   'successor': {'control_sha256': '3e5d2cc28b9b03d5a806d76ef8c80175ccbc502da0d6a5ca733c62482fcfb491',
-                                                                'jobs': {'verify-and-attest': '4b64c8fd8c2ef03a8f84b1acd44e147083134d549a953104013bb9e39cea37c1'}}},
+                                                                'jobs': {'verify-and-attest': '98610a8726075a4caeefbe6927a79ea664dfa8d00cfe25997fff073f8c9dfef9'}}},
  # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
  # 调 Clued；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
 # Task a42e0150：合入结算只归列车 claim_adopt 与 webhook pr_end，clued-work-adopt 作业与 closed 触发删除，债务减一个作业
 # （workflow was 19f3c47d…，control was d9d0caee…，clued-work-admission was 250ee13b…：其后的 adopt 注释随作业删去）。
+ # Whimwren rename B4-2：clued-work-admission 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_CLUED_TOKEN 与
+ # WHIMWREN_ADMISSION_APP_ID / APP_KEY、vars.WHIMWREN_MERGE_ADMISSION_STATE（was clued-admission / CLUED_*；
+ # was workflow 74f8256c…、job ec1bdfaf…）。predecessor 逐字不动。
  'clued-work-admission.yml': {'kind': 'legacy',
                               'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
-                              'workflow_sha256': '74f8256c847b8066f16e564da7382443ded7b9197928fa2f305f93362440ba58',
+                              'workflow_sha256': '01afe77c38a8a39a81823968c15a1af1198ec119e54b11299d5534a45649c5bf',
                               'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',
                                               'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392'}},
                               'successor': {'control_sha256': 'bd993abb9e0acc5e8ec1bd874f096c7ea3f0e4ba5c5c4b3c8275ea0159b57bff',
-                                            'jobs': {'clued-work-admission': 'ec1bdfaf0cd8c8eaf8974102d44c2d1d7cd1efa5601a17dce0831dea04d77ed6'}}}}
+                                            'jobs': {'clued-work-admission': 'c36a41c94bcc3d4b30db53ba658e85ab17e7f75d2a17b1ec9277c15471f37fb7'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a
