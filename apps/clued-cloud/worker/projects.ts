@@ -4,12 +4,12 @@ export const projectTools = [
   {
     name: "clued_project_mutate",
     description:
-      "Create, update, complete, archive, or restore one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. Project merge writes are not enabled.",
+      "Create, update, complete, archive, restore, delete, or merge one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. delete hides the Project, can be undone with restore, and keeps its name reserved. merge folds canonical_project_id into target_project_id, needs both base_version and target_base_version, and cannot be undone.",
     inputSchema: {
       type: "object",
       required: ["operation", "project_schema_version", "idempotency_key"],
       properties: {
-        operation: { type: "string", enum: ["create", "update", "complete", "archive", "restore"] },
+        operation: { type: "string", enum: ["create", "update", "complete", "archive", "restore", "delete", "merge"] },
         canonical_project_id: { type: "string", format: "uuid" },
         project_schema_version: { type: "integer", const: 2 },
         base_version: { anyOf: [{ type: "integer", minimum: 1 }, { type: "null" }] },
@@ -26,6 +26,9 @@ export const projectTools = [
           },
           additionalProperties: false,
         },
+        target_project_id: { type: "string", format: "uuid" },
+        target_base_version: { type: "integer", minimum: 1 },
+        merge_reason: { type: "string", minLength: 1, maxLength: 500 },
       },
       additionalProperties: false,
     },

@@ -1,0 +1,19 @@
+{
+  "schema": "clued.agent-contract-project-delete-merge-successor/1",
+  "source_version": 68,
+  "target_version": 69,
+  "source_document_normalized_sha256": "d991be54eec4c344357425f21e6bc48f6ad7ee2ac2ca8ee9dd3d2694274ba3ce",
+  "target_document_normalized_sha256": "ad641d595738a435fbbf34ec40a75ffcce62162aae0af598d6dd2c9af93cd5af",
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 68",
+      "after": "Contract version: 69"
+    },
+    {
+      "id": "line-70",
+      "before": "1. Write once with `whimwren_record_mutate`; use `whimwren_decision_supersede` for replacement, `whimwren_project_mutate` for explicit Project create, update, complete, archive or restore (merge writes are disabled), `whimwren_evidence_ingest` for sources and `whimwren_event_append` for extension Events. The database transaction creates the Canonical entity + Event + Receipt; do not append a second event to mirror that write, and never dual-write Markdown. The legacy `whimwren_append_event` adapter is not a mandatory session step. It rejects `decision`, `correction` and `retraction` Events with `decision_event_requires_record`: write those as records (§3), never as another event type. Never use it for progress notes or other non-authoritative records: its `action`, `failure` and `blocker` Events become active truth carriers that shadow State and Task reads until they are materialized into a record or an Owner-approved resolution retires them. Use a `note` record or a `whimwren_event_append` extension Event instead. An Event never records an Owner decision. When an active carrier withholds a current read, `whimwren_record_list` returns `withheld_by_active_events` and `whimwren_session_resume` returns `blocking_event_carriers`; each names the Event and the exact call that clears it. Follow one of those resolutions; do not rebuild the current view from history (§2.2).",
+      "after": "1. Write once with `whimwren_record_mutate`; use `whimwren_decision_supersede` for replacement, `whimwren_project_mutate` for explicit Project create, update, complete, archive, restore, delete (reversible with restore) or merge (into `target_project_id`; cannot be undone), `whimwren_evidence_ingest` for sources and `whimwren_event_append` for extension Events. The database transaction creates the Canonical entity + Event + Receipt; do not append a second event to mirror that write, and never dual-write Markdown. The legacy `whimwren_append_event` adapter is not a mandatory session step. It rejects `decision`, `correction` and `retraction` Events with `decision_event_requires_record`: write those as records (§3), never as another event type. Never use it for progress notes or other non-authoritative records: its `action`, `failure` and `blocker` Events become active truth carriers that shadow State and Task reads until they are materialized into a record or an Owner-approved resolution retires them. Use a `note` record or a `whimwren_event_append` extension Event instead. An Event never records an Owner decision. When an active carrier withholds a current read, `whimwren_record_list` returns `withheld_by_active_events` and `whimwren_session_resume` returns `blocking_event_carriers`; each names the Event and the exact call that clears it. Follow one of those resolutions; do not rebuild the current view from history (§2.2)."
+    }
+  ]
+}

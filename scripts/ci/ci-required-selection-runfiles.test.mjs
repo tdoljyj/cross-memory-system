@@ -295,9 +295,9 @@ test('--run-files plans a file once when an old tree command lists it too', (t) 
 
 test('run-files: a unittest module name counts as its file, so the components tests can be named by path', () => {
   const { calls, spawn } = spawnRecorder();
-  assert.equal(executeSuite('components', { root: ROOT, env: {}, spawn, log, files: ['tests/test_clued_version_check.py'] }), 0);
+  assert.equal(executeSuite('components', { root: ROOT, env: {}, spawn, log, files: ['tests/test_whimwren_version_check.py'] }), 0);
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].args.slice(-3), ['-m', 'unittest', 'tests.test_clued_version_check']);
+  assert.deepEqual(calls[0].args.slice(-3), ['-m', 'unittest', 'tests.test_whimwren_version_check']);
 });
 
 // --run-files: point-in-time reproduction of named test files through the same suite command.

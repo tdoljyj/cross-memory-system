@@ -755,6 +755,314 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         for(const signature of ['whimwren_private.work_claim_independent_abort_v1(text,jsonb)'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed",[role,signature])).rows[0].allowed,false,role+' '+signature);
     });
+    await t.test('Project delete and merge run through the v2 mutation core (ad79a32e)', async (s) => {
+      const owner = uuid(), stranger = uuid();
+      await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'delmerge-owner@example.invalid',now()),($2,'delmerge-stranger@example.invalid',now())", [owner, stranger]);
+      const guarded = async (client, user, sql, args) => {
+        await client.query('begin');
+        try {
+          await client.query('select whimwren_private.authorization_writer_guard_v2($1)', [user]);
+          await client.query('select whimwren_private.authorization_writer_lock_fanout_v2($1)', [user]);
+          const value = (await client.query(sql, args)).rows[0].v;
+          await client.query('commit');
+          return value;
+        } catch (error) {
+          await client.query('rollback');
+          throw error;
+        }
+      };
+      const coreSql = 'select whimwren_private.project_mutation_core_v2($1,null,$2,whimwren_private.m1_sha256($2)) v';
+      const mutate = (input, user = owner, client = admin) => guarded(client, user, coreSql, [user, input]);
+      const command = (operation, id, base, extra = {}) => ({ operation, canonical_project_id: id, project_schema_version: 2,
+        base_version: base, idempotency_key: uuid(), ...extra });
+      const merge = (source, sourceBase, target, targetBase, extra = {}) => command('merge', source, sourceBase,
+        { target_project_id: target, target_base_version: targetBase, ...extra });
+      const committed = async (input, user = owner) => {
+        const result = await mutate(input, user);
+        assert.equal(result.status, 'committed', JSON.stringify(result));
+        return result;
+      };
+      const make = async ({ name = 'p-' + uuid(), status = 'active', aliases = [], user = owner } = {}) => {
+        const id = uuid();
+        await committed(command('create', id, null, { mutation: { name, progress_status: status, aliases } }), user);
+        return id;
+      };
+      const row = async (id) => (await admin.query('select * from public.whimwren_projects where id=$1', [id])).rows[0];
+      const rows = async (...ids) => (await admin.query('select to_jsonb(p) j from public.whimwren_projects p where id=any($1::uuid[]) order by id', [ids])).rows.map((r) => r.j);
+      const version = async (id) => Number((await row(id)).version);
+      const rejects = async (input, pattern, ...untouched) => {
+        const before = await rows(...untouched);
+        const result = await mutate(input);
+        assert.equal(result.status, 'rejected', JSON.stringify(result));
+        assert.match(String(result.error_code), pattern);
+        assert.deepEqual(await rows(...untouched), before, 'a rejected command changes neither row');
+      };
+      const listed = async (input = {}) => (await admin.query('select whimwren_private.project_list_v2_for_owner($1,$2) v', [owner, input])).rows[0].v.projects.map((p) => p.id);
+      const note = (projectId) => guarded(admin, owner,
+        'select whimwren_private.record_mutation_core($1,null,$2,whimwren_private.m1_sha256($2)) v',
+        [owner, { operation: 'create', id: uuid(), record_type: 'note', record_schema_version: 1,
+          lifecycle_status: 'active', scope: `project:${projectId}`, idempotency_key: uuid(), authority: 'user_explicit',
+          user_confirmed: true, confidence_reason: 'delete/merge fixture', source_refs: [], source_unavailable_reason: 'Synthetic fixture',
+          mutation: { title: 'Note', content: 'Note', type_fields: { note_kind: 'fixture' }, relations: {} } }]);
+      const event = async (result) => (await admin.query('select canonical_event_type,target_refs,event_scope,origin_scope from public.whimwren_context_events where id=$1::bigint', [result.event_ids[0]])).rows[0];
+
+      await s.test('delete hides the Project, keeps its progress and replays by key', async () => {
+        const id = await make({ status: 'paused' });
+        const input = command('delete', id, 1);
+        const result = await committed(input);
+        const stored = await row(id);
+        assert.equal(Number(stored.version), 2);
+        assert.ok(stored.dismissed_at);
+        assert.equal(stored.progress_status, 'paused');
+        assert.equal(stored.closed_at, null);
+        assert.equal((await event(result)).canonical_event_type, 'project_deleted');
+        assert.equal((await listed()).includes(id), false);
+        assert.equal((await listed({ include_dismissed: true })).includes(id), true);
+        const replay = await mutate(input);
+        assert.equal(replay.receipt_id, result.receipt_id);
+        assert.equal(await version(id), 2);
+        await rejects(command('delete', id, 2), /dismissed_project_read_only/i, id);
+        await rejects(command('delete', id, 1), /project_version_conflict/i, id);
+      });
+
+      await s.test('a deleted Project is read only until restore', async () => {
+        const name = 'deleted-' + uuid();
+        const id = await make({ name }), other = await make();
+        await committed(command('delete', id, 1));
+        await rejects(command('update', id, 2, { mutation: { summary: 'no' } }), /dismissed_project_read_only/i, id);
+        await rejects(command('complete', id, 2), /dismissed_project_read_only/i, id);
+        await rejects(command('archive', id, 2), /dismissed_project_read_only/i, id);
+        await rejects(merge(id, 2, other, 1), /dismissed_project_read_only/i, id, other);
+        await rejects(merge(other, 1, id, 2), /dismissed_project_read_only/i, id, other);
+        const denied = await note(id);
+        assert.equal(denied.status, 'rejected', JSON.stringify(denied));
+        assert.match(String(denied.error_code), /project_not_active/i);
+        const duplicate = await mutate(command('create', uuid(), null, { mutation: { name, progress_status: 'active', aliases: [] } }));
+        assert.equal(duplicate.status, 'rejected', 'a deleted Project still owns its name');
+        assert.match(String(duplicate.error_code), /duplicate|unique/i);
+        await committed(command('restore', id, 2));
+        assert.equal((await note(id)).status, 'committed');
+      });
+
+      await s.test('restore undoes one layer at a time', async () => {
+        const paused = await make({ status: 'paused' });
+        await committed(command('delete', paused, 1));
+        const restored = await committed(command('restore', paused, 2));
+        assert.equal(restored.supplemental.project.progress_status, 'paused');
+        assert.equal((await row(paused)).dismissed_at, null);
+        assert.equal((await event(restored)).canonical_event_type, 'project_restored');
+        const done = await make();
+        await committed(command('complete', done, 1, { mutation: { closure_summary: 'done' } }));
+        const closedAt = (await row(done)).closed_at;
+        await committed(command('delete', done, 2));
+        await committed(command('restore', done, 3));
+        let stored = await row(done);
+        assert.equal(stored.progress_status, 'completed');
+        assert.equal(stored.dismissed_at, null);
+        assert.deepEqual(stored.closed_at, closedAt);
+        await committed(command('restore', done, 4));
+        stored = await row(done);
+        assert.equal(stored.progress_status, 'active');
+        assert.equal(stored.closed_at, null);
+      });
+
+      await s.test('merge moves identity to the target in one receipt', async () => {
+        const sourceName = 'merge-source-' + uuid(), targetName = 'merge-target-' + uuid();
+        const source = await make({ name: sourceName, status: 'not_started', aliases: ['Shared Alias', 'source only', targetName] });
+        const target = await make({ name: targetName, aliases: ['shared-alias'] });
+        const result = await committed(merge(source, 1, target, 1, { merge_reason: ' duplicate project ' }));
+        const s1 = await row(source), t1 = await row(target);
+        assert.equal(s1.lifecycle_status, 'merged');
+        assert.equal(s1.merged_into_project_id, target);
+        assert.ok(s1.dismissed_at);
+        assert.ok(s1.closed_at);
+        assert.equal(s1.progress_status, 'archived');
+        assert.equal(s1.closed_reason, 'duplicate project');
+        assert.equal(Number(s1.version), 2);
+        assert.equal(Number(t1.version), 2);
+        assert.equal(Number(t1.merge_generation), 1);
+        assert.equal(t1.progress_status, 'active');
+        assert.equal(t1.dismissed_at, null);
+        assert.deepEqual(t1.aliases, ['shared-alias', sourceName, 'source only']);
+        assert.equal(s1.receipt_id, result.receipt_id);
+        assert.equal(t1.receipt_id, result.receipt_id);
+        assert.equal(result.supplemental.project.id, target);
+        assert.equal(result.supplemental.source_project.id, source);
+        // The result envelope carries no base_versions; both bases are on the immutable Receipt row.
+        assert.deepEqual((await admin.query('select base_versions from public.whimwren_audit_receipts where id=$1', [result.receipt_id])).rows[0].base_versions,
+          { [source]: 1, [target]: 1 });
+        assert.deepEqual(result.committed_versions, { [source]: 2, [target]: 2 });
+        const logged = await event(result);
+        assert.equal(logged.canonical_event_type, 'project_merged');
+        assert.deepEqual(logged.target_refs.map((ref) => [ref.role, ref.id]), [['source', source], ['target', target]]);
+        assert.equal(logged.event_scope, `project:${target}`);
+        assert.equal(logged.origin_scope, `project:${source}`);
+        assert.equal((await listed({ include_dismissed: true })).includes(source), false);
+        await make({ name: sourceName });
+        for (const input of [command('restore', source, 2), command('delete', source, 2),
+          command('update', source, 2, { mutation: { summary: 'no' } }), merge(source, 2, target, 2)])
+          await rejects(input, /merged_project_read_only/i, source, target);
+        const third = await make();
+        await rejects(merge(third, 1, source, 2), /merged_project_read_only/i, source, third);
+      });
+
+      await s.test('a chain of merges resolves to the final Project', async () => {
+        const a = await make(), b = await make(), c = await make();
+        await committed(merge(a, 1, b, 1));
+        await committed(merge(b, 2, c, 1));
+        assert.equal((await admin.query('select whimwren_private.m1_effective_project($1,$2) v', [owner, a])).rows[0].v, c);
+      });
+
+      await s.test('terminal Projects merge only as the plan allows', async () => {
+        const open = await make(), done = await make(), done2 = await make(), archived = await make();
+        await committed(command('complete', done, 1));
+        await committed(command('complete', done2, 1));
+        await committed(command('archive', archived, 1));
+        await rejects(merge(open, 1, done, 2), /merge_target_terminal/i, open, done);
+        await rejects(merge(done, 2, archived, 2), /merge_terminal_status_mismatch/i, done, archived);
+        await committed(merge(done, 2, done2, 2));
+        await committed(merge(archived, 2, open, 1));
+      });
+
+      await s.test('refused merges leave both rows untouched', async () => {
+        const source = await make(), target = await make();
+        await rejects(merge(source, 9, target, 1), /project_version_conflict/i, source, target);
+        await rejects(merge(source, 1, target, 9), /project_version_conflict/i, source, target);
+        await rejects(merge(source, 1, source, 1), /merge_same_project/i, source);
+        await rejects(merge(source, 1, source.toUpperCase(), 1), /merge_same_project/i, source);
+        const foreign = await make({ user: stranger });
+        await rejects(merge(source, 1, foreign, 1), /project_not_found/i, source, foreign);
+        await rejects(merge(source, 1, uuid(), 1), /project_not_found/i, source);
+        const full = await make({ aliases: Array.from({ length: 20 }, (_, i) => 'alias ' + i) });
+        await rejects(merge(source, 1, full, 1), /merge_alias_limit_exceeded/i, source, full);
+      });
+
+      await s.test('two active Now tasks do not block a merge', async () => {
+        const source = await make(), target = await make();
+        const nowTask = (projectId) => guarded(admin, owner,
+          'select whimwren_private.record_mutation_core($1,null,$2,whimwren_private.m1_sha256($2)) v',
+          [owner, { operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
+            scope: `project:${projectId}`, idempotency_key: uuid(), authority: 'observed', confidence_reason: 'delete/merge fixture',
+            source_refs: [], source_unavailable_reason: 'Synthetic fixture',
+            mutation: { title: 'Now task', content: 'fixture', type_fields: { execution_bucket: 'now' }, relations: {} } }]);
+        const ids = [];
+        for (const projectId of [source, target]) {
+          const result = await nowTask(projectId);
+          assert.equal(result.status, 'committed', JSON.stringify(result));
+          ids.push(result.target_refs[0].id);
+        }
+        await committed(merge(source, 1, target, 1));
+        const action = (await admin.query('select whimwren_private.authoritative_current_action_v1($1,$2) v', [owner, `project:${target}`])).rows[0].v;
+        // The current action reader matches canonical_scope exactly, so the merged source's Task keeps its own
+        // scope and is not counted into the target: the target shows its own Task and raises no multiple_now.
+        assert.equal(action.status, 'RESOLVED', JSON.stringify(action));
+        assert.deepEqual(action.source_refs.map((ref) => ref.id), [ids[1]]);
+        assert.equal(action.notices, undefined, JSON.stringify(action));
+      });
+
+      await s.test('parameters are validated per operation', async () => {
+        const source = await make(), target = await make();
+        await rejects(command('update', source, 1, { mutation: {}, target_project_id: target }), /merge_parameters_merge_only/i, source);
+        await rejects(command('delete', source, 1, { merge_reason: 'x' }), /merge_parameters_merge_only/i, source);
+        await rejects(command('delete', source, 1, { mutation: { summary: 'x' } }), /project_mutation_not_allowed/i, source);
+        await rejects(merge(source, 1, target, 1, { mutation: { summary: 'x' } }), /project_mutation_not_allowed/i, source, target);
+        await rejects(command('merge', source, 1, { target_base_version: 1 }), /target_project_id_required/i, source);
+        await rejects(command('merge', source, 1, { target_project_id: target }), /positive_target_base_version_required/i, source, target);
+        await rejects(merge(source, 1, target, 1, { merge_reason: '  ' }), /invalid_merge_reason/i, source, target);
+        await rejects(merge(source, 1, target, 1, { merge_reason: 'x'.repeat(501) }), /invalid_merge_reason/i, source, target);
+      });
+
+      await s.test('a Project carrying a live CI node is neither deleted nor merged away', async () => {
+        const source = await make(), target = await make();
+        const bindingId = (await admin.query("insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','CI node fixture',$2,array['context:read'],array['*']) returning id", [owner, hash()])).rows[0].id;
+        const nodeId = (await admin.query(`insert into whimwren_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,
+          identity_public_jwk,encryption_public_jwk,identity_fingerprint,encryption_fingerprint,state,registration_digest,idempotency_key)
+          values($1,$2,$3,'fixture node','{}',$4,'{}','{}',$5,$6,'active','fixture','ci-node-fixture') returning node_id`,
+        [owner, source, bindingId, hash(), hash(), hash()])).rows[0].node_id;
+        await rejects(command('delete', source, 1), /project_has_active_ci/i, source);
+        await rejects(merge(source, 1, target, 1), /project_has_active_ci/i, source, target);
+        await admin.query("update whimwren_private.ci_nodes_v1 set state='retired' where node_id=$1", [nodeId]);
+        await committed(command('delete', source, 1));
+      });
+
+      const registerRepository = (projectId, repositoryId) => admin.query(`insert into whimwren_private.ci_quota_counters_v1(
+          user_id,project_id,row_kind,metric,subject_key,unit_key,amount,repository_id,repository_name,accepted_ref)
+          values($1,$2,'repo_registration','repository',$3,'registration',0,$4,'fixture/repository','refs/heads/main')`,
+      [owner, projectId, 'repo:' + repositoryId, repositoryId]);
+
+      await s.test('a Project with a CI repository registration cannot be merged away', async () => {
+        const source = await make(), target = await make();
+        await registerRepository(source, 7001);
+        await rejects(merge(source, 1, target, 1), /^project_has_ci_repository$/, source, target);
+      });
+
+      await s.test('a Project with a CI repository registration can still be deleted, or receive a merge', async () => {
+        const registered = await make(), source = await make();
+        await registerRepository(registered, 7002);
+        await committed(merge(source, 1, registered, 1));
+        await committed(command('delete', registered, 2));
+        await committed(command('restore', registered, 3));
+      });
+
+      await s.test('a self merge is refused however the source id is written', async () => {
+        const id = await make();
+        const self = { target_project_id: id, target_base_version: 1 };
+        for (const written of [id.replaceAll('-', ''), id.replaceAll('-', '').toUpperCase(), '{' + id + '}'])
+          await rejects(command('merge', written, 1, self), /^merge_same_project$/, id);
+        const malformed = await mutate(command('merge', 'not-a-uuid', 1, self)).catch((error) => ({ message: error.message }));
+        assert.notEqual(malformed.status, 'committed');
+        assert.match(JSON.stringify(malformed), /invalid input syntax for type uuid/);
+      });
+
+      await s.test('another user Project is not found as the source of delete or merge', async () => {
+        const foreign = await make({ user: stranger }), target = await make();
+        await rejects(command('delete', foreign, 1), /^project_not_found$/, foreign);
+        await rejects(merge(foreign, 1, target, 1), /^project_not_found$/, foreign, target);
+      });
+
+      await s.test('a connection authorized only for the target does not see the source records', async () => {
+        const source = await make(), target = await make();
+        const written = async (projectId) => {
+          const result = await note(projectId);
+          assert.equal(result.status, 'committed', JSON.stringify(result));
+          return result.target_refs[0].id;
+        };
+        const sourceNote = await written(source), targetNote = await written(target);
+        await committed(merge(source, 1, target, 1));
+        const token = hash();
+        await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+          values($1,'synthetic','target only fixture',$2,array['context:read'],$3)`, [owner, token, [`project:${target}`]]);
+        const gateway = server.getPgClient(); clients.push(gateway); await gateway.connect();
+        const list = (projectId) => workerGatewayRpc(gateway, 'whimwren_record_list', token,
+          { level: 'project', project_id: projectId, record_type: 'note', limit: 200 });
+        const seen = JSON.stringify(await list(target));
+        assert.ok(seen.includes(targetNote), seen);
+        assert.equal(seen.includes(sourceNote), false, seen);
+        await assert.rejects(list(source), /binding_not_authorized/);
+      });
+
+      await s.test('crossed concurrent merges commit exactly once without deadlock', async () => {
+        const a = await make(), b = await make();
+        const connect = async () => {
+          const client = server.getPgClient(); clients.push(client); await client.connect();
+          await client.query("set statement_timeout='20s'");
+          return client;
+        };
+        const [one, two] = [await connect(), await connect()];
+        const results = await Promise.all([mutate(merge(a, 1, b, 1), owner, one), mutate(merge(b, 1, a, 1), owner, two)]);
+        assert.deepEqual(results.map((r) => r.status).sort(), ['committed', 'rejected'], JSON.stringify(results));
+        const stored = await rows(a, b);
+        assert.equal(stored.filter((p) => p.merged_into_project_id).length, 1);
+      });
+
+      await s.test('writer guard stays required and the merge function is private', async () => {
+        const id = await make();
+        await assert.rejects(admin.query(coreSql, [owner, command('delete', id, 1)]), /authorization_early_writer_guard_required/);
+        const signature = 'whimwren_private.project_merge_apply_v1(uuid,uuid,jsonb,public.whimwren_audit_receipts,public.whimwren_projects)';
+        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+          assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, signature])).rows[0].allowed, false, role);
+      });
+    });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
