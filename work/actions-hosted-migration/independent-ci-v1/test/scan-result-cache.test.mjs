@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {randomUUID,generateKeyPairSync,sign} from 'node:crypto';
+import {randomUUID,generateKeyPairSync,sign,createHash} from 'node:crypto';
 import {makeJobV2} from '../src/job-v2.mjs';
 import {canonical,digest} from '../src/proof.mjs';
 import {ENVELOPE_CONTRACT_V2} from '../src/proof-v2.mjs';
@@ -23,7 +23,7 @@ import {placementResultKey,validateAdmission as placementAdmission,WORKFLOW_SHA2
 import {fixedCommands,LIMITS as PLACEMENT_LIMITS} from '../worker/formal-contract-placement-v2/container-entry.mjs';
 import {observationFacts,resultPayload,verifySignedBridgeResult,RESULT_WRAPPER_CONTRACT_V2} from '../worker/protected-job-bridge-v4/signed-result.mjs';
 import {makeIssue,makeResponse,encode,decode} from '../worker/protected-job-bridge-v4/protocol.mjs';
-import {protectedPath} from '../worker/qualification-v2.mjs';
+import {protectedPath,packageOwnedPins} from '../worker/qualification-v2.mjs';
 import {provenanceEnvelope} from '../worker/protected-job-bridge-v4/provenance-emit.mjs';
 import {buildStatement,validateStatementV1,checkStatementBinding} from '../src/provenance-v1/statement.mjs';
 import {verifyDsse} from '../src/provenance-v1/dsse.mjs';
@@ -72,6 +72,21 @@ function signedResult(issue,observation,key=KEYS.privateKey,keyId=SIGNER.keyId){
   const envelope={contract:ENVELOPE_CONTRACT_V2,keyId,payload,signature:sign(null,Buffer.from(canonical(payload)),key).toString('base64url')};
   return {contract:RESULT_WRAPPER_CONTRACT_V2,domain:'production',issueSha256:digest(issue),envelope,observation};
 }
+
+test('d81efffe: a package update of docker or git is out of date, not drift; the pins a role runs with are the live root-protected files', async () => {
+  const files = { '/usr/bin/docker': Buffer.from('docker after a security update'), '/usr/bin/git': Buffer.from('git after a security update') };
+  const hex = b => createHash('sha256').update(b).digest('hex');
+  const config = { dockerExecutable: '/usr/bin/docker', dockerExecutableSha256: 'a'.repeat(64), gitExecutable: '/usr/bin/git', gitExecutableSha256: 'b'.repeat(64) };
+  const seen = [];
+  const pins = await packageOwnedPins(config, { protect: async f => { seen.push(f); }, read: async f => files[f] });
+  assert.deepEqual(pins, { dockerExecutableSha256: hex(files['/usr/bin/docker']), gitExecutableSha256: hex(files['/usr/bin/git']) });
+  assert.deepEqual(seen, ['/usr/bin/docker', '/usr/bin/git']);
+  // tampering: a file root does not protect is refused with the path rule's own code
+  await assert.rejects(packageOwnedPins(config, { protect: async () => { throw Object.assign(new Error('UNPROTECTED_PATH'), { code: 'UNPROTECTED_PATH' }); }, read: async f => files[f] }),
+    { code: 'UNPROTECTED_PATH' });
+  // a policy without a pin is still not a qualified policy
+  await assert.rejects(packageOwnedPins({ ...config, gitExecutableSha256: undefined }, { protect: async () => {}, read: async f => files[f] }), { code: 'RUNTIME_SOURCE_DRIFT' });
+});
 
 // ---- trivy -------------------------------------------------------------------------------------------------------------
 const KEY_CONTEXT={policyImage:IMAGE,dockerExecutableSha256:hex('7')};

@@ -46,6 +46,20 @@ const BIND = ['runtimeIdentity', 'sourceManifestSha256', 'image', 'entrySha256',
 export const SOURCE_KEYS = Object.freeze(['sourceManifestSha256', 'entrySha256', 'qualificationSha256', 'workerSha256', 'proofSha256', 'jobSha256', 'sourceAcceptanceRef']);
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const check = (ok, code) => { if (!ok) fail(code); };
+// The host pins a package update moves (apt owns docker and git): exempt from the lineage comparison, held to the live root-protected
+// file instead (first-node-facts.py's rule). A test gives its own reader as fixed.liveSha.
+export const HOST_PINS = Object.freeze([['dockerExecutable', 'dockerExecutableSha256'], ['gitExecutable', 'gitExecutableSha256']]);
+function liveHostSha(file) {
+  let cur = '/';
+  for (const part of file.split('/').filter(Boolean)) {
+    cur = path.join(cur, part);
+    const s = fs.lstatSync(cur, { throwIfNoEntry: false });
+    check(s !== undefined && !s.isSymbolicLink() && s.uid === 0 && !(s.mode & 0o022), 'HOST_BINARY_NOT_ROOT_PROTECTED');
+  }
+  const s = fs.lstatSync(file);
+  check(s.isFile() && s.nlink === 1, 'HOST_BINARY_NOT_ROOT_PROTECTED');
+  return sha256(fs.readFileSync(file));
+}
 const sha256 = b => createHash('sha256').update(b).digest('hex');
 // Byte-identical to worker-v2.mjs#canonicalJson (what loadQualifiedPolicyV2 verifies the signature over).
 export function canonicalJson(value) {
@@ -85,7 +99,15 @@ export function signAll({ keyPem, pubPem, v1Dir, inDir, outDir, now = new Date()
         && v2.payload.schema === 'independent-ci.runtime-qualification.v2' && v2.payload.fixture === false && v2.payload.role === role
         && v2.payload.resultPublicKeySha256 === pubSha && v2.payload.isolation === payload.isolation && FACTS.every(k => v2.payload[k] === true)
         && BIND.every(k => v2.payload[k] === oldPolicy[k]), 'V2_QUALIFICATION_FACTS_REFUSED');
-      check(oldPolicy.schema === 'independent-ci.linux-policy.v3' && oldPolicy.role === role && sameExcept(policy, oldPolicy, SOURCE_KEYS), 'POLICY_DIFF_OUTSIDE_SOURCE_BINDING');
+      const liveSha = fixed.liveSha ?? liveHostSha;
+      // A pin the derivation carries unchanged is the installed policy's own host fact; a pin that MOVES is only the live
+      // root-protected file's sha (a test supplies its own reader as fixed.liveSha).
+      for (const [exe, pin] of HOST_PINS) {
+        check(typeof policy[exe] === 'string' && policy[exe] === oldPolicy[exe], 'HOST_PIN_NOT_LIVE');
+        if (policy[pin] !== oldPolicy[pin]) check(liveSha(policy[exe]) === policy[pin], 'HOST_PIN_NOT_LIVE');
+      }
+      check(oldPolicy.schema === 'independent-ci.linux-policy.v3' && oldPolicy.role === role
+        && sameExcept(policy, oldPolicy, [...SOURCE_KEYS, ...HOST_PINS.map(([, pin]) => pin)]), 'POLICY_DIFF_OUTSIDE_SOURCE_BINDING');
       check(sameExcept(payload, v2.payload, [...SOURCE_KEYS, 'qualifiedAt']), 'PAYLOAD_DIFF_OUTSIDE_SOURCE_BINDING');
       prepared.push({ role, policyBytes, payloadBytes, payload });
       continue;

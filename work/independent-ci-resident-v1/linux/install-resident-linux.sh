@@ -132,6 +132,19 @@ stage_copy_upgrade() {
   echo "$st"
 }
 
+# Host packages (Owner 12-07): Ubuntu's own unattended-upgrades keeps this distribution on its security updates; nothing is held.
+# The role policies' docker and git pins follow the root-protected files (clued-ci-upgrade-linux live_host_pins, qualification-v2.mjs
+# packageOwnedPins). The daily run is skipped while a container runs, so a docker.io update does not restart dockerd under a job.
+# Local files only, no network. Best effort: a host this cannot configure still installs.
+host_packages() {
+  apt-mark unhold docker.io containerd runc >/dev/null 2>&1 || true
+  install -d -o root -g root -m 0755 /etc/apt/apt.conf.d /etc/systemd/system/apt-daily-upgrade.service.d || return 0
+  printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' >| /etc/apt/apt.conf.d/52clued-host-packages || return 0
+  printf '%s\n' '[Service]' "ExecCondition=/bin/sh -c '! /usr/bin/docker ps -q 2>/dev/null | grep -q .'" >| /etc/systemd/system/apt-daily-upgrade.service.d/clued-idle.conf || return 0
+  systemctl daemon-reload || true
+  systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
+}
+
 continue_after_boot() {
   local want=$1
   grep -q "\"planSha256\":\"$want\"" "$SAVED" || refuse SAVED_PLAN_MISMATCH
@@ -140,6 +153,7 @@ continue_after_boot() {
   [ -e /sys/fs/cgroup/cgroup.controllers ] || refuse CGROUP_V2_REQUIRED_OWNER_DECISION
   systemctl is-active --quiet docker.service || refuse DOCKER_NOT_A_SYSTEMD_SERVICE_OWNER_DECISION
   systemctl daemon-reload
+  host_packages
   for u in $UNITS; do systemd-analyze verify "/etc/systemd/system/$u" >/dev/null; done
   python3.12 -I -c 'import json,hashlib,sys
 m=json.load(open("/opt/clued-independent-ci/resident-v1/manifest.json"))
