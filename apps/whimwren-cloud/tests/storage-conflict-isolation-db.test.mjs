@@ -111,9 +111,9 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    await db.query('select public.test_storage_publication_v1($1,$2)',['create table public.test_successful_storage_ddl(id integer)','active-publication']);
    assert.equal((await db.query("select to_regclass('public.test_successful_storage_ddl') is not null ready")).rows[0].ready,true);
    assert.equal((await db.query("select count(*)::int n from public.test_storage_publication_ledger where version='active-publication'")).rows[0].n,1);
-   const workflow=await fs.readFile(path.resolve(cloud,'../../.github/workflows/whimwren-cloud-production-release.yml'),'utf8'),execute=workflow.indexOf('            execute s;'),scheduler=workflow.indexOf('              perform clued_private.storage_conflict_require_scheduler_v1();',execute),ledger=workflow.indexOf('            insert into supabase_migrations.schema_migrations(',scheduler),commit=workflow.indexOf('          commit;',ledger);
+   const workflow=await fs.readFile(path.resolve(cloud,'../../.github/workflows/whimwren-cloud-production-release.yml'),'utf8'),execute=workflow.indexOf('            execute s;'),scheduler=workflow.indexOf('              perform whimwren_private.storage_conflict_require_scheduler_v1();',execute),ledger=workflow.indexOf('            insert into supabase_migrations.schema_migrations(',scheduler),commit=workflow.indexOf('          commit;',ledger);
    assert.ok(execute>workflow.indexOf('-c "begin;')&&scheduler>execute&&ledger>scheduler&&commit>ledger,'actual publisher orders execute → readiness → ledger → commit');
-   assert.match(workflow.slice(execute,ledger),/if to_regprocedure\('clued_private\.storage_conflict_require_scheduler_v1\(\)'\) is not null then/);assert.doesNotMatch(workflow.slice(execute,ledger),/\bcommit\s*;/i);
+   assert.match(workflow.slice(execute,ledger),/if to_regprocedure\('whimwren_private\.storage_conflict_require_scheduler_v1\(\)'\) is not null then/);assert.doesNotMatch(workflow.slice(execute,ledger),/\bcommit\s*;/i);
   });
   await allowTestIssuerCredentials(db);
   await allowRawTestBindings(db);

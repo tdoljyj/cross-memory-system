@@ -169,7 +169,9 @@ const MAIN_REF = `${API}/git/ref/heads/main`;
 const GENERATION_REF = API + '/git/ref/heads/clued-train/generation';
 const REPAIR_ACTOR = { id: 54321, login: 'train-repair[bot]', type: 'Bot' };
 const REPO_MODE = `${API}/actions/variables?`;
-const ENVIRONMENT_MODE = `${API}/environments/clued-admission/variables?`;
+const ENVIRONMENT_MODE = `${API}/environments/whimwren-admission/variables?`;
+// B4：旧环境 clued-admission 已删，钩子不再读它；这个地址只用来证明钩子不去碰它。
+const OLD_ENVIRONMENT_MODE = `${API}/environments/clued-admission/variables?`;
 const modeVariables = value => ({ body: { total_count: value === undefined ? 0 : 1,
   variables: value === undefined ? [] : [{ name: 'CLUED_MERGE_ADMISSION_STATE', value }] } });
 const repairVariables = { body: { total_count: 1, variables: [{ name: 'CLUED_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }] } };
@@ -236,38 +238,36 @@ test('train v2: frozen admission prevents staging even with a green member check
   assert.match(result.reason, /mode is unreadable/);
 });
 
-// B4：准入状态、恢复账号两个仓库变量和准入环境都先认新名（WHIMWREN_ / whimwren-admission），旧名兜底；
-// 两个环境缺一个（404）照常读，两个都缺按读不到拒；列车协议版本两个名字都认。
-const NEW_ENVIRONMENT_MODE = `${API}/environments/whimwren-admission/variables?`;
+// B4：准入状态、恢复账号两个仓库变量先认新名（WHIMWREN_），旧名兜底；准入环境只读 whimwren-admission
+// （旧环境 clued-admission 2026-12-26 已删），环境缺了（404）按读不到拒；列车协议版本两个名字都认。
 const named = (name, value) => ({ body: { total_count: 1, variables: [{ name, value }] } });
 const missing = { status: 404, body: { message: 'Not Found' } };
-test('B4 admission names: the new environment and variable names first, the old ones as fallback', async () => {
+test('B4 admission names: the new variable names first, the old ones as fallback; only the new environment is read', async () => {
   for (const script of [
-    { [NEW_ENVIRONMENT_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen'), [ENVIRONMENT_MODE]: missing },
-    { [NEW_ENVIRONMENT_MODE]: named('CLUED_MERGE_ADMISSION_STATE', 'frozen'), [ENVIRONMENT_MODE]: missing },
     { [ENVIRONMENT_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen') },
+    { [ENVIRONMENT_MODE]: named('CLUED_MERGE_ADMISSION_STATE', 'frozen') },
     { [REPO_MODE]: { body: { total_count: 2, variables: [{ name: 'WHIMWREN_MERGE_ADMISSION_STATE', value: 'frozen' },
       { name: 'CLUED_MERGE_ADMISSION_STATE', value: 'normal' }] } } },
-    { [NEW_ENVIRONMENT_MODE]: modeVariables(), [ENVIRONMENT_MODE]: missing, [REPO_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen') },
+    { [ENVIRONMENT_MODE]: modeVariables(), [REPO_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen') },
   ]) {
     const { result } = await stagingRun(script);
     assert.equal(result.allow, false, JSON.stringify(Object.keys(script)));
     assert.match(result.reason, /frozen/);
   }
-  // The new environment wins over the old one and over the repository.
-  const first = await stagingRun({ [NEW_ENVIRONMENT_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'normal'),
-    [ENVIRONMENT_MODE]: named('CLUED_MERGE_ADMISSION_STATE', 'frozen') });
+  // The environment wins over the repository.
+  const first = await stagingRun({ [ENVIRONMENT_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'normal'),
+    [REPO_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen') });
   assert.equal(first.result.allow, true, first.result.reason);
-  // Only the new environment exists: read normally; the old one's 404 is no failure.
-  const onlyNew = await stagingRun({ [NEW_ENVIRONMENT_MODE]: modeVariables(), [ENVIRONMENT_MODE]: missing });
-  assert.equal(onlyNew.result.allow, true, onlyNew.result.reason);
-  assert.ok(onlyNew.calls.some(call => call.url.startsWith(NEW_ENVIRONMENT_MODE)));
-  // Neither environment: the mode cannot be established, as before when the one environment was missing.
-  const neither = await stagingRun({ [NEW_ENVIRONMENT_MODE]: missing, [ENVIRONMENT_MODE]: missing });
-  assert.equal(neither.result.allow, false);
-  assert.match(neither.result.reason, /mode is unreadable/);
-  // Another failure of the new environment's read is never taken for a missing environment.
-  const broken = await stagingRun({ [NEW_ENVIRONMENT_MODE]: { status: 403, body: null } });
+  // The old environment is never read, even when something answers there.
+  const oldIgnored = await stagingRun({ [ENVIRONMENT_MODE]: modeVariables(), [OLD_ENVIRONMENT_MODE]: named('CLUED_MERGE_ADMISSION_STATE', 'frozen') });
+  assert.equal(oldIgnored.result.allow, true, oldIgnored.result.reason);
+  assert.ok(!oldIgnored.calls.some(call => call.url.startsWith(OLD_ENVIRONMENT_MODE)));
+  // The environment missing: the mode cannot be established.
+  const gone = await stagingRun({ [ENVIRONMENT_MODE]: missing });
+  assert.equal(gone.result.allow, false);
+  assert.match(gone.result.reason, /mode is unreadable/);
+  // Another failure of the environment's read is never taken for a missing environment.
+  const broken = await stagingRun({ [ENVIRONMENT_MODE]: { status: 403, body: null } });
   assert.equal(broken.result.allow, false);
   assert.match(broken.result.reason, /mode is unreadable/);
 });
@@ -1453,7 +1453,7 @@ test("runner hook App settings: new WHIMWREN_ names first, old CLUED_ names stil
 
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
 test("the hook component is the file runners load from main; the earlier immutable sources stay for their pins", () => {
-  assert.equal(COMPONENT_VERSION, "1.0.14");
+  assert.equal(COMPONENT_VERSION, "1.0.15");
   const manifest = JSON.parse(fs.readFileSync(new URL("../../config/whimwren-components.json", import.meta.url), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-job-started");
   assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["whimwren-runner-job-started.mjs"], "whimwren-runner-job-started.mjs"]);

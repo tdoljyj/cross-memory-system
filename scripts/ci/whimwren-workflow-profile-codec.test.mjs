@@ -57,7 +57,16 @@ const g4PrefixUnrename=text=>G4_PREFIX_SWAPS.reduce((t,[now,old,count])=>{assert
 // Whimwren 改名 B4（PR-2）：十个门控工作流已换成 PR-1 预登记的终版字节（fixtures/whimwren-b4-gated-safe-rename.json 的 after）；
 // 往前投历史先换回预登记时盘上已装的前一版（before，从 Git 对象取），再走下面原来的还原链。
 const B4_SAFE_RENAME_ROWS=JSON.parse(fs.readFileSync(new URL('./fixtures/whimwren-b4-gated-safe-rename.json',import.meta.url),'utf8')).rows;
-const readRepoWorkflow=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
+// Whimwren 改名 B4（第三轮预登记）：四个门控工作流的下一版已登记（fixtures/whimwren-b4-relay-audience-prereg.json）。
+// installed=false 时盘上仍是 before；装上后（true）先按逐字替换倒回 before（PR-2 装上的那一版），再走下面的还原链。
+const B4_R3=JSON.parse(fs.readFileSync(new URL('./fixtures/whimwren-b4-relay-audience-prereg.json',import.meta.url),'utf8'));
+const readR3Unwound=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8'),row=B4_R3.rows.find(r=>r.file===file);
+  if(!row)return text;
+  assert.equal(workflowBlob(text),B4_R3.installed?row.after:row.before,`${file}: disk generation`);
+  if(!B4_R3.installed)return text;
+  const before=row.swaps.reduce((t,[from,to,count])=>{assert.equal(t.split(to).length,count+1,`${file}: ${to}`);return t.split(to).join(from);},text);
+  assert.equal(workflowBlob(before),row.before,file);return before;};
+const readRepoWorkflow=file=>{const text=readR3Unwound(file);
   const row=B4_SAFE_RENAME_ROWS.find(r=>r.file===file);
   if(!row||workflowBlob(text)!==row.after)return text;
   const before=execFileSync('git',['cat-file','blob',row.before],{cwd:fileURLToPath(new URL('../../',import.meta.url)),encoding:'utf8',maxBuffer:4*1024*1024});
@@ -132,10 +141,20 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B8-J 预登记了两个（public-mcp 两个工作流的测试令牌前缀改成 whimwren_*）。
   // Whimwren 改名 B4（PR-1 预登记）：十个门控工作流在改名 PR 后的最终字节（门里改读新路径的评估器、引用的脚本改成
   // whimwren-*，再加文件内安全改名），先预登记十个，改名 PR 再装上（下面先剥掉，还是 82 个）。
-  assert.equal(sources(decoded).length,92);
+  // Whimwren 改名 B4（第三轮预登记）：四个门控工作流的下一版（中继受众、gitleaks 标记两种名、__WHIMWREN_BUILD_SHA__），
+  // 先预登记四个，工作流 PR 再装上（下面先剥掉，还是 92 个）。
+  assert.equal(sources(decoded).length,96);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  for(const row of B4_R3.rows){
+    assert.equal(workflowBlob(readR3Unwound(row.file)),row.before,row.file);
+    assert.equal(original.workflows[row.file].accepted_sources.filter(source=>source.workflow_blob===row.after).length,1,row.file);
+    original.workflows[row.file].accepted_sources=original.workflows[row.file].accepted_sources.filter(source=>source.workflow_blob!==row.after);
+    assert.equal(oldRoles.workflows[row.file].sources[row.after].length,row.roles.length,row.file);
+    delete oldRoles.workflows[row.file].sources[row.after];
+  }
+  assert.equal(sources(original).length,92);
   // Whimwren 改名 B4（预登记）：十个后来的 Source，登记时工作流还没改（盘上仍是各自已装的前一版）；先剥掉，再往前投历史。
   for(const [file,before,blob] of [
     ['.github/workflows/contract-placement.yml','0f00c642b813551f15a7617a5af50397b66f4528','08754d49dec6ba5534ed5e6a80a489d6c3c92433'],
@@ -149,7 +168,7 @@ test('all original sources and complete successors roundtrip without losing byte
     ['.github/workflows/whimwren-cloud-node22-install.yml','3c36e3128fa5e7acd44224195f3c8330906edb7b','b2d4248d0cbd7bfe99de6261e8eeac96302ab01d'],
     ['.github/workflows/whimwren-g4-database.yml','7ad3cadd18fa88404b6c71785ea40459c7fe4061','4a150bb96cee7ee14038c91d7daeb4a9d2cef23b']]) {
     // Whimwren 改名 B4（PR-2）：盘上已是预登记的终版；换回前一版就是 before。
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    assert.equal(workflowBlob(readR3Unwound(file)),blob,file);
     assert.equal(workflowBlob(readRepoWorkflow(file)),before,file);
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);

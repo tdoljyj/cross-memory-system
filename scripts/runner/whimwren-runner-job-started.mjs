@@ -330,7 +330,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const HOOK_VERSION = "native-admission-no-wait-v1";
-export const COMPONENT_VERSION = "1.0.14";
+export const COMPONENT_VERSION = "1.0.15";
 
 // Transient reads (see the header).
 export const READ_ATTEMPTS = 3;
@@ -676,7 +676,8 @@ export const isTrainActor = (actor) => TRAIN_ACTOR_IDS.includes(actor?.id) || TR
 // Whimwren 改名（B4）：仓库变量和准入环境先认新名，旧名兜底（映射表 b4-admission-variables）。旧名在 B4 收尾 PR 删。
 export const ADMISSION_STATE_VARIABLES = Object.freeze(['WHIMWREN_MERGE_ADMISSION_STATE', 'CLUED_MERGE_ADMISSION_STATE']);
 export const TRAIN_REPAIR_ACTOR_VARIABLES = Object.freeze(['WHIMWREN_TRAIN_REPAIR_ACTOR_ID', 'CLUED_TRAIN_REPAIR_ACTOR_ID']);
-export const ADMISSION_ENVIRONMENTS = Object.freeze(['whimwren-admission', 'clued-admission']);
+// B4：旧环境 clued-admission 已于 2026-12-26 删除（用户批准），只读新环境 whimwren-admission。
+export const ADMISSION_ENVIRONMENTS = Object.freeze(['whimwren-admission']);
 const firstVariable = (variables, names) => names.map(name => variables.get(name)).find(value => value !== undefined);
 // Protocol 2 activates this protected Git ref before its first staging push.
 // This installed standalone hook reads it with its existing Contents read scope.
