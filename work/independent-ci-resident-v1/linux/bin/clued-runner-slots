@@ -79,9 +79,9 @@ IP = '/usr/sbin/ip'
 PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 # The runner package of scripts/ci/self-hosted/node-profiles.json (runner_package; test_runner_slot_linux.py holds them equal); the old
 # service's directory keeps the archive it was installed from (scripts/runner/bootstrap-linux-runner.sh).
-RUNNER_VERSION = '2.337.0'
+RUNNER_VERSION = '2.339.1'
 RUNNER_ARCHIVE = f'actions-runner-linux-x64-{RUNNER_VERSION}.tar.gz'
-RUNNER_ARCHIVE_SHA256 = '70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613'
+RUNNER_ARCHIVE_SHA256 = '54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f'
 BODY_COMPLETE = node_name('.whimwren-body-complete', node_brand())
 PRIVILEGED_GROUPS = ('docker', 'sudo', 'admin', 'wheel', 'root')
 USER_NAME_MAX = 32   # useradd's limit

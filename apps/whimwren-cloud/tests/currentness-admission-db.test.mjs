@@ -9,7 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
-import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, SCOPE_READ_MIGRATION, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, setWorkerGatewayCaller, workerGatewayRpc, CLOSEOUT_MIGRATION, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
+import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, SCOPE_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, setWorkerGatewayCaller, workerGatewayRpc, CLOSEOUT_MIGRATION, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
@@ -49,7 +49,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     // Hold the authorization successors and the rename expand back: they are replayed in
     // production order (successors on the old names, then the expand). Replaying the
     // successors after the expand would add a foreign key to the authorizations_v12 view.
-    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql') && name !== CLOSEOUT_MIGRATION && name !== EXPAND_MIGRATION && name !== CREDENTIAL_PREFIX_ISSUE_MIGRATION && name !== SCOPE_READ_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql') && name !== CLOSEOUT_MIGRATION && name !== EXPAND_MIGRATION && name !== CREDENTIAL_PREFIX_ISSUE_MIGRATION && !SCOPE_MIGRATIONS.includes(name) && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
@@ -554,7 +554,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     // B6 PR-3b (20261219020000): the apc issuer is installed by the authorization successors above,
     // so the credential prefix issue migration runs only here, after them and the expand, and once.
     await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', CREDENTIAL_PREFIX_ISSUE_MIGRATION), 'utf8'));
-    await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', SCOPE_READ_MIGRATION), 'utf8'));
+    for (const name of SCOPE_MIGRATIONS) await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8'));
 
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isScopeNames, requireScopeNames } from './scope-names-fixture.mjs';
 
 const compile = path => ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
@@ -29,6 +30,7 @@ function fixture(compiled) {
   vm.runInNewContext(compiled, { exports, require(name) {
     if (name === 'react') return React;
     if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }), Fragment: 'fragment' };
+    if (isScopeNames(name)) return requireScopeNames(name);
     if (name.endsWith('/supabase-browser')) return { supabase };
     if (name.endsWith('.css')) return {};
     if (name === 'next/link') return { __esModule: true, default: 'a' };

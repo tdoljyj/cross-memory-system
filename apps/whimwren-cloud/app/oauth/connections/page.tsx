@@ -6,6 +6,7 @@ import { supabase } from "../../supabase-browser";
 import Link from "next/link";
 import HeadlessBindings from "./headless";
 import { ALL_CONTEXTS, FUTURE_PROJECT_CONTEXTS, authorizationDisplayOrder, isFuturePolicy, isMacro, operationSummary, resourceTitle, type Resource } from '../../../lib/context-authorization';
+import { describeScope, scopeName } from '../../../lib/scope-names';
 
 const API = "/oauth/connections/api";
 // Headless Bindings share the v12 authorization table; they are listed and
@@ -600,6 +601,7 @@ export default function OAuthConnectionsPage() {
                 <div><dt>范围</dt><dd>{rangeName(binding)}</dd></div>
                 <div><dt>操作权限</dt><dd>{binding.coverage?.status === 'restricted' || binding.coverage?.status === 'unknown' ? '自定义／受限' : operationSummary(binding.grants.filter(grant => !isMacro(grant)), binding.selection_format !== 'sources_v1')}</dd></div>
               </dl>
+              {!binding.grants.some(grant => grant.resource_kind === 'scope' && (grant.resource_id === 'profile' || grant.resource_id === ALL_CONTEXTS)) && <p className="oauth-copy">{`未授权${scopeName('profile')}。需要补充时，请让当前客户端重新申请授权，并在 Whimwren 确认页勾选${scopeName('profile')}。`}</p>}
               {!binding.grants.some(grant => grant.resource_kind === 'context' || grant.resource_id === ALL_CONTEXTS || grant.resource_id === FUTURE_PROJECT_CONTEXTS) && <p className="oauth-copy">原授权尚不包含项目上下文。需要扩大时，请让当前客户端重新申请授权，并在 Whimwren 确认页核对新增范围与限制。</p>}
               {binding.coverage && binding.coverage.status !== 'complete' && binding.coverage.differences.length > 0 && <details><summary>实际权限差异／限制</summary><pre>{JSON.stringify(binding.coverage.differences, null, 2)}</pre></details>}
               {binding.selection_format === 'sources_v1' && <section aria-label="授权来源"><h3>逐项收窄授权来源</h3><p>只修改勾选来源；派生资源不是另一次独立授权。原授权不会因删掉新策略而被误删。</p>
@@ -618,6 +620,7 @@ export default function OAuthConnectionsPage() {
                 <legend style={{ fontSize: 12, overflowWrap: "anywhere" }}>
                   {grantTitle(grant)}
                 </legend>
+                {grant.resource_kind === 'scope' && describeScope(grant.resource_id) && <p className="oauth-copy">{describeScope(grant.resource_id)}</p>}
                 {grant.resource_id === ALL_PROJECTS && <p className="oauth-copy">以后新建的项目自动包含在内。这里的勾选同时作用于下面没有单独列出的每个项目。</p>}
                 {grant.effective_actions && grant.resource_id !== ALL_PROJECTS && <p className="oauth-copy">当前实际可用：{grant.effective_actions.length ? grant.effective_actions.map(action => actionLabels[action] || action).join("、") : "无可用操作"}</p>}
                 {grant.limits && <details><summary>保留的读取和写入限制</summary><pre>{JSON.stringify(grant.limits, null, 2)}</pre></details>}

@@ -25,11 +25,11 @@ param(
     [string]$WindowsLogonAccount,
 
     [Parameter(Mandatory = $false)]
-    [string]$RunnerVersion = '2.337.0',
+    [string]$RunnerVersion = '2.339.1',
 
     [Parameter(Mandatory = $false)]
     [ValidatePattern('^[a-fA-F0-9]{64}$')]
-    [string]$RunnerSha256 = '1150692afa94e71f872017e254ea55b6eece1eece3fe7e3a6d4c93d0a1b85cfc',
+    [string]$RunnerSha256 = 'f9db00513c1fd98332b2a58c3a4ddc9598074e90f729f465c71a3057048ec54d',
 
     [switch]$RunAsService,
     [switch]$ReplaceExisting,

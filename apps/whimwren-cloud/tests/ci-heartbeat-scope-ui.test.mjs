@@ -6,19 +6,21 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isScopeNames, requireScopeNames } from './scope-names-fixture.mjs';
 
 const transpile = (path, jsx = false) => ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true,
     ...(jsx ? { jsx: ts.JsxEmit.ReactJSX } : {}) } }).outputText;
-const authExports = {}; vm.runInNewContext(transpile('../lib/context-authorization.ts'), { exports: authExports });
+const authExports = {}; vm.runInNewContext(transpile('../lib/context-authorization.ts'), { exports: authExports, require: requireScopeNames });
 const CONTROLS_SOURCE = transpile('../lib/context-authorization-controls.tsx', true);
 const consentExports = {};
 vm.runInNewContext(transpile('../app/oauth/consent/consent-selection.ts'), { exports: consentExports,
-  require(id) { if (id.endsWith('/context-authorization')) return authExports; throw Error(id); } });
+  require(id) { if (isScopeNames(id)) return requireScopeNames(id); if (id.endsWith('/context-authorization')) return authExports; throw Error(id); } });
 function authorizationImport(name) {
+  if (isScopeNames(name)) return requireScopeNames(name);
   if (name.endsWith('/context-authorization')) return authExports;
   if (name.endsWith('/context-authorization-controls')) { const exports = {};
-    vm.runInNewContext(CONTROLS_SOURCE, { exports, require(id) { if (id === './context-authorization') return authExports;
+    vm.runInNewContext(CONTROLS_SOURCE, { exports, require(id) { if (isScopeNames(id)) return requireScopeNames(id); if (id === './context-authorization') return authExports;
       if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }; throw Error(id); } }); return exports;
   }
   return null;

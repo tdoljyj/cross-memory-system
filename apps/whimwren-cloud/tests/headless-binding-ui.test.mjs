@@ -5,13 +5,15 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isScopeNames, requireScopeNames } from './scope-names-fixture.mjs';
 const AUTH_SOURCE = ts.transpileModule(readFileSync(new URL('../lib/context-authorization.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const CONTROLS_SOURCE = ts.transpileModule(readFileSync(new URL('../lib/context-authorization-controls.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true } }).outputText;
-const authExports = {}; vm.runInNewContext(AUTH_SOURCE, { exports: authExports });
+const authExports = {}; vm.runInNewContext(AUTH_SOURCE, { exports: authExports, require: requireScopeNames });
 function authorizationImport(name) {
+  if (isScopeNames(name)) return requireScopeNames(name);
   if (name.endsWith('/context-authorization')) return authExports;
   if (name.endsWith('/context-authorization-controls')) { const exports = {};
-    vm.runInNewContext(CONTROLS_SOURCE, { exports, require(id) { if (id === './context-authorization') return authExports;
+    vm.runInNewContext(CONTROLS_SOURCE, { exports, require(id) { if (isScopeNames(id)) return requireScopeNames(id); if (id === './context-authorization') return authExports;
       if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }; throw Error(id); } }); return exports;
   }
   return null;
@@ -104,7 +106,7 @@ test('issuing is two steps and the token is shown once', async t => {
   f.nodes('input').find(n => n.props.maxLength === 80).props.onChange({ target: { value: '  Nightly script ' } });
   f.nodes('select')[0].props.onChange({ target: { value: '90' } });
   f.render();
-  checkbox(f, '个人记录', '读取').props.onChange({ target: { checked: true } });
+  checkbox(f, '日常', '读取').props.onChange({ target: { checked: true } });
   f.render();
   checkbox(f, 'Alpha', '新增和修改').props.onChange({ target: { checked: true } });
   f.render();
@@ -121,7 +123,7 @@ test('issuing is two steps and the token is shown once', async t => {
   await f.settle();
   const panel = f.nodes('section').find(n => n.props['aria-label'] === '确认签发');
   assert.ok(f.text(panel).includes('签发后 90 天'));
-  assert.ok(f.text(panel).includes('个人记录：读取；Alpha：新增和修改'));
+  assert.ok(f.text(panel).includes('日常：读取；Alpha：新增和修改'));
   assert.ok(f.nodes('button').filter(n => ['轮换为新令牌', '撤销'].includes(f.text(n))).every(n => n.props.disabled),
     'nothing else starts while a confirmation waits');
   f.button('确认签发', panel).props.onClick();
@@ -159,7 +161,7 @@ test('rotating the legacy CI Binding names it and shows the moving role', async 
   assert.ok(f.nodes('div', rotating).some(n => n.props['aria-label'] === '轮换表单'), 'form inside the clicked card');
   assert.ok(!f.nodes('button', rotating).some(n => f.text(n) === '轮换为新令牌'));
   assert.equal(f.nodes('div').filter(n => n.props['aria-label'] === '签发表单').length, 0, 'no second form at the top');
-  checkbox(f, '个人记录', '读取').props.onChange({ target: { checked: true } }); f.render();
+  checkbox(f, '日常', '读取').props.onChange({ target: { checked: true } }); f.render();
   f.button('预览').props.onClick();
   assert.deepEqual(plain(f.calls[1].args.p_input), { label: 'clued-work-admission', days: 30, replaces_binding_id: 'b-legacy',
     selected: [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] }] });
@@ -180,10 +182,10 @@ test('rotating a headless Binding starts from its current grants; revoking uses 
   await open(f);
   const head = f.nodes('article').find(n => f.text(n).includes('CI reader'));
   f.button('轮换为新令牌', head).props.onClick(); f.render();
-  assert.equal(checkbox(f, '个人记录', '读取').props.checked, true);
-  assert.equal(checkbox(f, '个人记录', '新增和修改').props.checked, false);
+  assert.equal(checkbox(f, '日常', '读取').props.checked, true);
+  assert.equal(checkbox(f, '日常', '新增和修改').props.checked, false);
   f.button('改为签发新令牌').props.onClick(); f.render();
-  assert.equal(checkbox(f, '个人记录', '读取').props.checked, false);
+  assert.equal(checkbox(f, '日常', '读取').props.checked, false);
   f.button('撤销', head).props.onClick();
   assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_authorization_manage_v12',
     { p_input: { op: 'revoke', binding_id: 'b-head', base_version: 2 } }]);
@@ -200,6 +202,17 @@ test('a replaced Binding shows when it retires, cannot be rotated again, and can
   const legacy = f.nodes('article')[0];
   assert.ok(f.text(legacy).includes('已被替换'));
   assert.deepEqual(f.nodes('button', legacy).map(n => f.text(n)), ['撤销']);
+});
+
+test('a headless token without the profile scope says so and how to add it; one that has it, or cannot be rotated, does not', async t => {
+  const f = fixture(); t.after(() => f.unmount());
+  const grant = resource_id => ({ resource_kind: 'scope', resource_id, environment: 'canonical', actions: ['read'] });
+  await open(f, [ROWS[0], { ...ROWS[0], binding_id: 'b-profile', grants: [grant('global'), grant('profile')] },
+    { ...ROWS[0], binding_id: 'b-all', grants: [grant('contexts:*')] }, { ...ROWS[0], binding_id: 'b-node', node_use: 'ci' },
+    { ...ROWS[1], binding_id: 'b-unknown' }]);
+  const says = id => f.text(f.nodes('article').find(a => f.text(a).includes(id))).includes('未授权个人资料');
+  assert.deepEqual(['b-head', 'b-profile', 'b-all', 'b-node', 'b-unknown'].map(says), [true, false, false, false, false]);
+  assert.ok(f.text(f.nodes('article')[0]).includes('轮换为新令牌，并勾选个人资料'));
 });
 
 test('a node connection has no rotate button and says how it is replaced', async t => {
@@ -258,7 +271,7 @@ test('a refusal is shown in plain words', async t => {
   const f = fixture(); t.after(() => f.unmount());
   await open(f);
   f.nodes('input').find(n => n.props.maxLength === 80).props.onChange({ target: { value: 'x' } });
-  checkbox(f, '个人记录', '查看审计回执').props.onChange({ target: { checked: true } }); f.render();
+  checkbox(f, '日常', '查看审计回执').props.onChange({ target: { checked: true } }); f.render();
   f.button('预览').props.onClick();
   f.calls[1].resolve({ data: { status: 'rejected', error_code: 'headless_binding_role_scope_missing' }, error: null }); await f.settle();
   assert.ok(f.text().includes('新令牌需要保留对应权限（CI 准入要读取）'));
@@ -276,7 +289,7 @@ test('a role Binding names its GitHub secret, and a rotation says which secret t
   const plainCard = f.nodes('article').find(n => f.text(n).includes('CI reader'));
   assert.ok(!f.text(plainCard).includes('令牌存放在'), 'a Binding without a role names no secret');
   f.button('轮换为新令牌', legacy).props.onClick(); f.render();
-  checkbox(f, '个人记录', '读取').props.onChange({ target: { checked: true } }); f.render();
+  checkbox(f, '日常', '读取').props.onChange({ target: { checked: true } }); f.render();
   f.button('预览').props.onClick();
   f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'clued_hbc_r', view_digest: 'r'.repeat(64),
     confirmation_view: { label: 'clued-work-admission', days: 30, selected: [], replaces: { binding_id: 'b-legacy',

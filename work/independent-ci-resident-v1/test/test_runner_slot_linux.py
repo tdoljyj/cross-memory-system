@@ -670,6 +670,16 @@ class Pins(unittest.TestCase):
         self.assertEqual(slots.RUNNER_ARCHIVE_SHA256, pkg['linux_x64_sha256'])
         self.assertEqual(slots.RUNNER_ARCHIVE, f"actions-runner-linux-x64-{pkg['version']}.tar.gz")
 
+    def test_manifest_windows_runner_pin_is_node_profiles_own(self):
+        profiles = json.loads((REPO / 'scripts' / 'ci' / 'self-hosted' / 'node-profiles.json').read_text(encoding='utf-8'))
+        pkg = profiles['runner_package']
+        m = json.loads((R / 'rollout' / 'fleet' / 'prereq-manifest.json').read_text(encoding='utf-8'))
+        item = next(i for i in m['items'] if i['name'] == 'actions-runner')
+        version = pkg['version']
+        self.assertEqual(item['url'], 'https://github.com/actions/runner/releases/download/'
+                         f'v{version}/actions-runner-win-x64-{version}.zip')
+        self.assertEqual(item['sha256'], pkg['windows_x64_sha256'])
+
     def test_rootless_host_packages_are_the_manifests_runner_host_debs(self):
         # Ubuntu's rootlesskit at the same snapshot.ubuntu.com timestamp as every prerequisite .deb (docker-ce-rootless-extras is on
         # download.docker.com); installed into the slot's distribution by --prepare-host, not by first-host-prep (the resident's)

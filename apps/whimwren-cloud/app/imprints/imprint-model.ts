@@ -20,8 +20,8 @@ export type ReadInput = {
 export type ReadPage = { records: ImprintRecord[]; page: { next_cursor: number | null; complete: boolean }; coverage?: Json;
   read_semantics?: "qualified_saved_latest" | "strict_current"; selection_complete?: boolean };
 export const VIEW_LABELS: Record<Locale, Record<ImprintView, string>> = {
-  "zh-CN": { all: "全部", task: "任务", decision: "决策", daily: "日常", work: "工作", learning: "学习", creation: "创作", interest: "兴趣" },
-  en: { all: "All", task: "Tasks", decision: "Decisions", daily: "Daily life", work: "Work", learning: "Learning", creation: "Creation", interest: "Interests" },
+  "zh-CN": { all: "全部", task: "任务", decision: "决策", daily: "生活", work: "工作", learning: "学习", creation: "创作", interest: "兴趣" },
+  en: { all: "All", task: "Tasks", decision: "Decisions", daily: "Life", work: "Work", learning: "Learning", creation: "Creation", interest: "Interests" },
 };
 export const object = (value: unknown): value is Json => !!value && typeof value === "object" && !Array.isArray(value);
 export const uuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

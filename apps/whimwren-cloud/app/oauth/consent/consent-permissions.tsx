@@ -1,6 +1,7 @@
 "use client";
 import { type ReactNode } from 'react';
 import { ACTION_LABELS } from '../../../lib/context-authorization';
+import { scopeDescription } from '../../../lib/scope-names';
 import { actionsForShortcut, applyShortcut, changeTarget, sameActions, selectAction, selectGroups, selectedCount, totalCount,
   type ConsentModel, type ConsentSelection, type PermissionGroup, type Shortcut } from './consent-selection';
 import styles from './consent.module.css';
@@ -111,7 +112,7 @@ export default function ConsentPermissions({ model, selection, busy, notice, onS
           const group = model.byId[id];
           const profile = group.resource?.resource_id === 'profile';
           return collapsible(group.title, [id], permissionGroup(id, true), {
-            key: id, description: profile ? '你的身份、偏好和长期背景。' : '不属于具体项目的待办、笔记和想法，例如购物清单、随手灵感。',
+            key: id, description: scopeDescription(profile ? 'profile' : 'global'),
             descriptionId: profile ? 'consent-profile-description' : 'consent-global-description',
           });
         })}
@@ -121,7 +122,7 @@ export default function ConsentPermissions({ model, selection, busy, notice, onS
             <p className={styles['selected-future-note']}>未来项目记录用于以后新建的自有项目；未来项目上下文包括新项目的上下文，以及已有自有项目以后新增的上下文。两类默认权限与现有内容的例外独立。</p>
             {model.futureIds.map(id => permissionGroup(id, true))}
           </>, { description: '仅包含自有项目及项目内新增的上下文，不含共享或受邀内容。' })}
-        </>, { activate: 'projects', description: '围绕具体项目保存的目标、任务、决策和进展，例如一个产品的开发记录。', descriptionId: 'consent-projects-description' })}
+        </>, { activate: 'projects', description: scopeDescription('project'), descriptionId: 'consent-projects-description' })}
       </div>
     </div>
     {notice && <p className="oauth-note" role="status">{notice}</p>}

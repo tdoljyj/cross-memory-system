@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { object, type ImprintRecord, type Locale } from "./imprint-model";
 import { ImprintFailure, prepareWrite, readImprints, setAssociation, type NativeRpc, type PreparedWrite } from "./imprint-client";
 import { associationInput, type AssociationRead } from "./imprint-associations";
+import { isNamedScope, scopeName } from "../../lib/scope-names";
 import { suggestImprintOrganization, type ImprintSuggestions } from "./imprint-suggestions";
 import { extractionInput, extractionTexts, extractionStatus, issueExtraction, prepareExtraction, promoteExtraction, promotionInput,
   type ExtractionCandidate, type ExtractionConfirmation } from "./imprint-extraction";
@@ -85,7 +86,7 @@ function ExtractionSession({ record, rpc, locale, contextId, scopeLabel, onCommi
   const typeFields = mutation && object(mutation.type_fields) ? mutation.type_fields : null;
   const confirmedScope = confirmation ? String(confirmation.confirmation_view.scope) : "";
   const confirmedScopeLabel = scopeLabel && confirmedScope === record.scope ? scopeLabel
-    : confirmedScope === "global" ? (zh ? "个人记录" : "Personal records") : confirmedScope === "profile" ? (zh ? "个人资料" : "Profile")
+    : isNamedScope(confirmedScope) ? scopeName(confirmedScope, zh ? "zh" : "en")
       : confirmedScope.startsWith("project:") ? `${zh ? "项目" : "Project"} · ${confirmedScope.slice(8)}` : zh ? "范围待核对" : "Scope requires review";
   return <details className="imprints-editor"><summary>{zh ? "从原文提取任务或决策" : "Extract tasks or decisions from the original"}</summary>
     <p>{zh ? "逐条核对片段，再确认是否另建任务或决策。说明文字继续保留在原文；已有条目可用上方“查找并关联已有条目”。" : "Review each fragment before creating a task or decision. Explanation stays in the original. Use Find and associate above for existing records."}</p>

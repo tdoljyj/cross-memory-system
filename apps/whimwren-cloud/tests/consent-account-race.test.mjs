@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isScopeNames, requireScopeNames } from './scope-names-fixture.mjs';
 
 function compile(relative) {
   return ts.transpileModule(readFileSync(new URL(relative, import.meta.url), 'utf8'), {
@@ -45,6 +46,7 @@ function fixture(source = 'consent', extraAuth = {}) {
     vm.runInNewContext(sources[key], { ...environment, exports, require(name) {
       if (name === 'react') return React;
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'fragment' };
+      if (isScopeNames(name)) return requireScopeNames(name);
       if (name.endsWith('/context-authorization')) return load('authorization');
       if (name === './consent-selection') return load('selection');
       if (name === './consent-permissions') return load('permissions');
@@ -84,8 +86,8 @@ test('new tree preserves lifetime and sends exact edited permissions with reques
   const f = await ready(t);
   f.checkbox('全部权限').props.onChange({ target: { checked: false } }); f.render();
   assert.equal(f.button('允许所选权限').props.disabled, true);
-  f.checkbox('个人记录 · 读取').props.onChange({ target: { checked: true } }); f.render();
-  f.checkbox('个人记录 · 读取').props.onChange({ target: { checked: true } }); f.render();
+  f.checkbox('日常 · 读取').props.onChange({ target: { checked: true } }); f.render();
+  f.checkbox('日常 · 读取').props.onChange({ target: { checked: true } }); f.render();
   const select = f.nodes('select')[0];
   assert.equal(select.props.value, 30); assert.deepEqual(f.nodes('option', select).map(n => n.props.value), [1, 7, 30, 90, 365]);
   select.props.onChange({ target: { value: '365' } }); f.render(); f.button('允许所选权限').props.onClick(); await f.settle();
@@ -98,19 +100,19 @@ test('late account A GET cannot overwrite B identity or B edited permissions', a
   f.emit('INITIAL_SESSION', session('A')); f.runTimers(); f.emit('SIGNED_IN', session('B')); f.runTimers();
   assert.equal(f.requests[0].options.signal.aborted, true);
   f.respond(1, details('B')); await f.settle();
-  f.checkbox('个人记录 · 读取').props.onChange({ target: { checked: false } }); f.render();
+  f.checkbox('日常 · 读取').props.onChange({ target: { checked: false } }); f.render();
   f.respond(0, details('A')); await f.settle();
   assert.ok(!f.text().includes('A@example.test')); assert.ok(f.text().includes('B@example.test'));
-  assert.equal(f.checkbox('个人记录 · 读取').props.checked, false);
+  assert.equal(f.checkbox('日常 · 读取').props.checked, false);
   f.button('允许所选权限').props.onClick(); await f.settle();
   assert.deepEqual(JSON.parse(f.requests[2].options.body).selected.map(n => n.resource_id).sort(), ['owned-project-contexts:future', 'owned-project-records:future']);
 });
 
 test('same-account token refresh preserves choice; account change aborts a late POST redirect', async t => {
   const f = await ready(t);
-  f.checkbox('个人记录 · 读取').props.onChange({ target: { checked: false } }); f.render();
+  f.checkbox('日常 · 读取').props.onChange({ target: { checked: false } }); f.render();
   f.emit('TOKEN_REFRESHED', { ...session('A'), access_token: 'fixture-refreshed-A' });
-  assert.equal(f.checkbox('个人记录 · 读取').props.checked, false); assert.equal(f.requests.length, 1);
+  assert.equal(f.checkbox('日常 · 读取').props.checked, false); assert.equal(f.requests.length, 1);
   f.button('允许所选权限').props.onClick(); await f.settle();
   assert.equal(f.requests[1].options.headers.Authorization, 'Bearer fixture-refreshed-A');
   f.emit('SIGNED_IN', session('B')); f.runTimers(); assert.equal(f.requests[1].options.signal.aborted, true);

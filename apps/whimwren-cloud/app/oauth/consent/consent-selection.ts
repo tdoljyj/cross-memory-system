@@ -1,4 +1,5 @@
 import { ALL_CONTEXTS, ALL_PROJECTS, ENVIRONMENT_LABELS, resourceKey, type Resource } from '../../../lib/context-authorization';
+import { scopeName } from '../../../lib/scope-names';
 
 export type Shortcut = 'read' | 'write' | 'all';
 export const FUTURE_PROJECT_RECORDS = 'owned-project-records:future';
@@ -60,7 +61,7 @@ export function consentModel(rows: Resource[]): ConsentModel {
     if (!actions.length) continue;
     const projectTitle = row.project_name || (!context ? row.name : undefined) || '项目（名称暂不可用）';
     const contextName = row.context_name || row.name;
-    const title = personal ? row.resource_id === 'profile' ? '个人资料' : '个人记录'
+    const title = personal ? scopeName(row.resource_id === 'profile' ? 'profile' : 'global')
       : context ? `${contextName && contextName !== projectTitle ? contextName : '上下文'} · ${ENVIRONMENT_LABELS[row.environment] || row.environment}` : '项目记录';
     groups.push({ id, title, resourceName: personal ? title : `${projectTitle} ${title}`, context, actions, resource: row });
     if (!personal) {

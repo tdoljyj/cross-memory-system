@@ -115,5 +115,5 @@ test('registration invokes only existing identity service, never a memory write 
   f.nodes('input')[0].props.onChange({target:{value:'new-developer@example.test'}});f.nodes('input')[1].props.onChange({target:{value:'fixture-password'}});f.render();
   await f.nodes('form')[0].props.onSubmit({preventDefault(){}});await f.settle();
   assert.equal(calls.length,1);assert.equal(calls[0].options.emailRedirectTo,'https://clued.example.test/oauth/projects');
-  assert.equal(f.requests.length,0);assert.ok(f.text().includes('不会自动创建个人记忆'));
+  assert.equal(f.requests.length,0);assert.ok(f.text().includes('不会自动创建任何记录'));
 });
