@@ -148,10 +148,10 @@ export default function WorkClaimsPage() {
     const stillCurrent = () => epoch.current === generation && loadSerial.current === serial;
     setWorking(true); setError(""); setHandoverSetting(null);
     try {
-      const listed = rpc("clued_work_claims_owner_list_v1", withEnded ? { ended_within_hours: ENDED_HOURS } : {});
+      const listed = rpc("whimwren_work_claims_owner_list_v1", withEnded ? { ended_within_hours: ENDED_HOURS } : {});
       // Settings may be unavailable during a staged rollout. Their read must
       // never hold the existing claim list or Task links behind it.
-      void rpc("clued_work_free_handover_setting_v1", {}).then(setting => {
+      void rpc("whimwren_work_free_handover_setting_v1", {}).then(setting => {
         if (!stillCurrent()) return;
         if (typeof setting.enabled !== "boolean" || !Number.isSafeInteger(setting.version)) throw new Error("setting unknown");
         setHandoverSetting({ enabled: setting.enabled, version: Number(setting.version), available: setting.available === true });
@@ -177,7 +177,7 @@ export default function WorkClaimsPage() {
     const generation = epoch.current;
     setWorking(true); setError("");
     try {
-      const value = await rpc("clued_work_free_handover_setting_set_v1",
+      const value = await rpc("whimwren_work_free_handover_setting_set_v1",
         { enabled, base_version: handoverSetting.version });
       if (epoch.current !== generation) return;
       if (typeof value.enabled !== "boolean" || !Number.isSafeInteger(value.version)) {
@@ -198,7 +198,7 @@ export default function WorkClaimsPage() {
     const generation = epoch.current;
     setWorking(true); setError("");
     try {
-      const value = await rpc("clued_work_claim_handover_v1", { action: "collect", delivery_id: pendingHandover.delivery_id });
+      const value = await rpc("whimwren_work_claim_handover_v1", { action: "collect", delivery_id: pendingHandover.delivery_id });
       if (epoch.current !== generation) return;
       if (value.status === "pending") { setNotice("仍在撤销旧会话的执行准入。"); return; }
       if (value.status !== "committed" || typeof value.lease_key !== "string" || !object(value.claim)
@@ -215,7 +215,7 @@ export default function WorkClaimsPage() {
     const generation = epoch.current;
     setWorking(true); setError(""); setNotice(""); setHanded(null);
     try {
-      const value = await rpc("clued_work_claim_handover_confirmation_issue_v1", { claim_id: claimId });
+      const value = await rpc("whimwren_work_claim_handover_confirmation_issue_v1", { claim_id: claimId });
       if (epoch.current !== generation) return;
       if (value.status !== "issued" || typeof value.confirmation_token !== "string" || typeof value.view_digest !== "string"
         || typeof value.expires_at !== "string" || !object(value.confirmation_view)) {
@@ -237,7 +237,7 @@ export default function WorkClaimsPage() {
     const generation = epoch.current;
     setWorking(true); setError(""); setIssued(null);
     try {
-      const value = await rpc("clued_work_claim_handover_v1",
+      const value = await rpc("whimwren_work_claim_handover_v1",
         { confirmation_token: target.confirmation_token, view_digest: target.view_digest });
       if (epoch.current !== generation) return;
       if (value.status === "pending" && typeof value.delivery_id === "string" && typeof value.receipt_id === "string") {

@@ -54,7 +54,7 @@ const state = (enabled, version, extra = {}) => ({ data: { status: 'ok', enabled
 
 async function open(f, initial = state(true, 0)) {
   f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_agent_messages_setting_v1', { p_input: {} }]);
+  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['whimwren_agent_messages_setting_v1', { p_input: {} }]);
   f.calls[0].resolve(initial); await f.settle();
 }
 
@@ -71,7 +71,7 @@ test('a new account shows the default, on; turning it off sends the version show
   assert.ok(f.text().includes('已打开（默认）'));
   assert.ok(f.text().includes('Agent 改不了'));
   f.button('关闭 Agent 消息').props.onClick();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_agent_messages_setting_set_v1',
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_agent_messages_setting_set_v1',
     { p_input: { enabled: false, base_version: 0 } }]);
   f.render();
   assert.ok(f.nodes('button').every(n => n.props.disabled), 'no second change while one is in flight');
@@ -92,7 +92,7 @@ test('a stale page is told so and shows the current setting', async t => {
   f.calls[1].resolve({ data: { status: 'rejected', error_code: 'agent_messages_setting_version_conflict',
     current: { enabled: false, version: 1 } }, error: null });
   await f.settle();
-  assert.equal(f.calls[2].name, 'clued_agent_messages_setting_v1', 'the setting is read again');
+  assert.equal(f.calls[2].name, 'whimwren_agent_messages_setting_v1', 'the setting is read again');
   f.calls[2].resolve(state(false, 1)); await f.settle();
   assert.ok(f.text().includes('被改过'), 'the conflict message stays after the reload');
   assert.ok(f.text().includes('已关闭'));
@@ -113,5 +113,5 @@ test('switching accounts drops the previous account’s setting', async t => {
   assert.ok(f.text().includes('已关闭'));
   f.emit('SIGNED_IN', session('someone-else'));
   assert.ok(!f.text().includes('已关闭'));
-  assert.equal(f.calls.at(-1).name, 'clued_agent_messages_setting_v1');
+  assert.equal(f.calls.at(-1).name, 'whimwren_agent_messages_setting_v1');
 });

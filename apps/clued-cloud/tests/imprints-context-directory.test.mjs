@@ -135,7 +135,7 @@ test('actual selected directory passes exactly its owned project/context/session
   const selected = f.panels()[0]; assert.equal(selected.key, 'A:' + CA);
   assert.equal(selected.props.session.access_token, 'fixture-A'); assert.equal(selected.props.developmentContextId, CA);
   assert.deepEqual(plain(selected.props.projects), [{ id: PA, name: 'Private Alpha project' }]);
-  assert.equal(f.rpc[0].name, 'clued_development_imprint_read_v1'); assert.equal(f.rpc[0].args.p_input.context_id, CA);
+  assert.equal(f.rpc[0].name, 'whimwren_development_imprint_read_v1'); assert.equal(f.rpc[0].args.p_input.context_id, CA);
   assert.equal(f.rpc[0].headers.Authorization, 'Bearer fixture-A');
   await f.respondRpc(0, imprint()); assert.ok(f.text().includes('ALPHA BODY'));
   const scope = f.nodes('select').find(node => node.props['aria-label'] === '查询范围');
@@ -209,5 +209,5 @@ test('Dev scope option is limited to current context and exact project in both r
   const scope = f.nodes('select').find(node => node.props['aria-label'] === 'Search scope'); assert.ok(scope);
   assert.equal(scope.props.value, 'all'); assert.deepEqual(f.nodes('option', scope).map(node => node.props.value), ['all', 'project:' + PA]);
   assert.equal(f.text(f.nodes('option', scope)[0]), 'Current context');
-  assert.equal(f.rpc[0].args.p_input.scope, 'all'); assert.equal(f.rpc[0].name, 'clued_development_imprint_read_v1');
+  assert.equal(f.rpc[0].args.p_input.scope, 'all'); assert.equal(f.rpc[0].name, 'whimwren_development_imprint_read_v1');
 });

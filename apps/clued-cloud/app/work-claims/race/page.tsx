@@ -111,7 +111,7 @@ export default function WorkClaimRacePage() {
     const generation = epoch.current;
     setWorking(true); setError("");
     try {
-      const value = await rpc("clued_work_claim_multi_confirmation_issue_v1",
+      const value = await rpc("whimwren_work_claim_multi_confirmation_issue_v1",
         { task_id: taskId.trim().toLowerCase(), scope: scope.trim(), copies: copyCount, shared_resources: sharedList });
       if (epoch.current !== generation) return;
       if (value.status !== "issued" || typeof value.confirmation_token !== "string" || typeof value.view_digest !== "string"
@@ -135,7 +135,7 @@ export default function WorkClaimRacePage() {
     const generation = epoch.current;
     setWorking(true); setError(""); setPending(target); setIssued(null);
     try {
-      const value = await rpc("clued_work_claim_multi_enable_v1",
+      const value = await rpc("whimwren_work_claim_multi_enable_v1",
         { confirmation_token: target.confirmation_token, view_digest: target.view_digest });
       if (epoch.current !== generation) return;
       const enabled = object(value.race) ? value.race : {};
