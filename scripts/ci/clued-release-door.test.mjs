@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { cloudPathIn } from "./cloud-app.mjs";
 
 import { ACTIONS, DOOR_FUNCTION, commitResource, doorInput, explain, main, migrationResources, renderSummary } from "./clued-release-door.mjs";
 
@@ -141,7 +142,7 @@ test("release door v1: main prints the input, reports the answer and exits 0 onl
 // token, advisory switch, grant script and "release-door" binding role are gone
 // from tracked files. Every hit is reported at once as file:line:word.
 const RETIRED_WORDS = ["CLUED_RELEASE_GRANT_ENFORCE", "CLUED_RELEASE_TOKEN", "clued-release-grant", "发布门口", "'release-door'"];
-const RETIRED_EXEMPT_PREFIXES = [
+const RAW_EXEMPT_PREFIXES = [
   "apps/clued-cloud/supabase/migrations/", // history, never rewritten
   "apps/clued-cloud/supabase/ledger/",
   "apps/clued-cloud/supabase/production-schema/", // production catalog snapshot (role check constraint, migration-owned)
@@ -152,7 +153,7 @@ const RETIRED_EXEMPT_PREFIXES = [
   "archive/docs/clued-two-level-views/",
   "scripts/ci/fixtures/", // frozen profile snapshots
 ];
-const RETIRED_EXEMPT_FILES = [
+const RAW_EXEMPT_FILES = [
   "config/clued-handover-external-acceptance.json", // hash-pinned
   "scripts/ci/clued-handover-external-source-pins.json",
   "scripts/ci/clued-control-workflow-source.mjs", // frozen source snapshots
@@ -171,6 +172,9 @@ const RETIRED_EXEMPT_FILES = [
 ];
 
 test("release door v1: no tracked file still names the retired token, switch, grant script or release-door role", () => {
+  // Whimwren 改名 B5-T1 过渡：豁免里的应用路径按检出里实际的目录认（apps/clued-cloud ↔ apps/whimwren-cloud）。
+  const RETIRED_EXEMPT_PREFIXES = RAW_EXEMPT_PREFIXES.map((entry) => cloudPathIn(ROOT, entry));
+  const RETIRED_EXEMPT_FILES = RAW_EXEMPT_FILES.map((entry) => cloudPathIn(ROOT, entry));
   for (const exempt of [...RETIRED_EXEMPT_PREFIXES, ...RETIRED_EXEMPT_FILES]) {
     assert.ok(fs.existsSync(path.join(ROOT, exempt)), `exempt path does not exist: ${exempt}`);
   }

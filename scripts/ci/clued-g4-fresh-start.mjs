@@ -4,8 +4,10 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:net';
+import { CLOUD_APP_DIRS, cloudAppDir } from './cloud-app.mjs';
 
-const CONFIG = 'apps/clued-cloud/supabase/config.toml';
+// Whimwren 改名 B5-T1 过渡：云端应用目录按检出根取实际存在的那个（apps/whimwren-cloud 优先，否则 apps/clued-cloud）。
+const configIn = (app) => `${app}/supabase/config.toml`;
 const SOCKET = 'unix:///var/run/docker.sock';
 const SHA = /^[a-f0-9]{40}$/;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -176,7 +178,7 @@ export function requireUnused({ labelledContainers, labelledVolumes, volumeNames
 
 export function verifySourceState(marker, state) {
   need(marker.prepared === true && state.head === marker.checkout_sha, 'fresh_checkout_changed');
-  need(state.dirty.trim() === `M ${CONFIG}`, 'fresh_other_tracked_changes');
+  need(CLOUD_APP_DIRS.some((app) => state.dirty.trim() === `M ${configIn(app)}`), 'fresh_other_tracked_changes');
 }
 
 export function verifyContainer(marker, container, volumeLabels) {
@@ -233,7 +235,7 @@ export function verifyPreparedConfiguration(source, actual, env, marker = readMa
     JSON.stringify(marker.ports) === JSON.stringify(freshPortMap(source, marker.port_base)), 'fresh_configuration_changed');
   return marker;
 }
-function configAt(root) { return path.join(root, CONFIG); }
+function configAt(root) { return path.join(root, configIn(cloudAppDir(root))); }
 
 function requireLocal(env, runtime) {
   // Any absolute unix socket is local by definition (a one-shot slot's rootless dockerd); tcp/ssh never is.
@@ -272,8 +274,8 @@ export async function prepare(env = process.env, overrides) {
   const root = git('rev-parse', '--show-toplevel').trim();
   need(git('rev-parse', 'HEAD').trim() === id.checkout_sha &&
     git('status', '--porcelain', '--untracked-files=no').trim() === '', 'fresh_clean_source_required');
-  need(!fs.existsSync(path.join(root, 'apps/clued-cloud/supabase/.temp/project-ref')), 'fresh_linked_project_refused');
-  const source = git('show', `HEAD:${CONFIG}`);
+  need(!fs.existsSync(path.join(root, cloudAppDir(root), 'supabase/.temp/project-ref')), 'fresh_linked_project_refused');
+  const source = git('show', `HEAD:${configIn(cloudAppDir(root))}`);
   need(fs.readFileSync(configAt(root), 'utf8') === source, 'fresh_config_source_changed');
   freshConfig(source, env);
   const filter = `label=com.supabase.cli.project=${id.project}`;
@@ -303,7 +305,7 @@ export async function prepare(env = process.env, overrides) {
   // The shared daemon lock remains held by this workflow through start and
   // verify. Other G4 runners cannot choose the released sockets before Docker
   // publishes them; outbound ephemeral allocation cannot select this block.
-  const migrations = migrationSources(path.join(root, 'apps/clued-cloud/supabase/migrations'));
+  const migrations = migrationSources(path.join(root, cloudAppDir(root), 'supabase/migrations'));
   const marker = { schema: 'clued.g4.fresh-start/2', ...id, prepared: false, daemon_id: daemon,
     port_base: base, ports, port_policy: policy, source_config_sha256: hash(source), config_sha256: hash(config), migrations };
   // An attempt's prior marker is never silently reused, nor is any old volume deleted.
@@ -325,7 +327,7 @@ export function verifyConfiguration(env, overrides) {
   need(marker.daemon_id === daemon, 'fresh_docker_identity_changed');
   verifySourceState(marker, { head: git('rev-parse', 'HEAD').trim(),
     dirty: git('status', '--porcelain', '--untracked-files=no') });
-  const source = git('show', `HEAD:${CONFIG}`);
+  const source = git('show', `HEAD:${configIn(cloudAppDir(root))}`);
   verifyPreparedConfiguration(source, fs.readFileSync(configAt(root), 'utf8'), env, marker);
   need(env.CLUED_G4_FRESH_PROJECT === marker.project, 'fresh_cleanup_target_missing');
   return { root, marker };
@@ -340,7 +342,7 @@ export function verify(env = process.env, overrides) {
   need(ids.length > 0 && ids.length <= 512 && ids.every(value => /^[0-9a-f]{64}$/.test(value)), 'fresh_started_inventory_unknown');
   const actualPorts = publishedPorts(docker('inspect', '--format', '{{json .NetworkSettings.Ports}}', ...ids));
   need([...actualPorts].every(port => Object.values(marker.ports).includes(port)), 'fresh_unmapped_host_port');
-  const sources = migrationSources(path.join(root, 'apps/clued-cloud/supabase/migrations'));
+  const sources = migrationSources(path.join(root, cloudAppDir(root), 'supabase/migrations'));
   need(JSON.stringify(sources) === JSON.stringify(marker.migrations), 'fresh_migration_bytes_changed');
   const database = `supabase_db_${marker.project}`;
   const inspect = '{"name":{{json .Name}},"project":{{json (index .Config.Labels "com.supabase.cli.project")}},"mounts":{{json .Mounts}}}';

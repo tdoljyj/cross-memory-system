@@ -9,8 +9,9 @@ import {CONTROL_WORKFLOW_FILES,CONTROL_WORKFLOW_SOURCE_PATH,DISPATCHER_CHOICE_SO
   compileControlWorkflowSource,registeredControlWorkflowSource,registeredControlWorkflowTransition} from './clued-control-workflow-source.mjs';
 import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 import {verifyReconcileSource} from './clued-merge-reconcile-source.mjs';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 
-const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+const yaml=createRequire(cloudPackageJson())('yaml');
 const root=new URL('../../',import.meta.url),file=DISPATCHER_CHOICE_SOURCE.file;
 const load=()=>JSON.parse(fs.readFileSync(new URL('../../'+CONTROL_WORKFLOW_SOURCE_PATH,import.meta.url)));
 const text=()=>load().workflows[file].sources.at(-1).source_yaml;

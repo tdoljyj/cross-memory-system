@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cloudAppPath } from '../cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..', '..');
@@ -15,7 +16,7 @@ const worker = () => import('./worker.ts');
 
 const NOW = Date.parse('2026-12-11T04:00:00.000Z');
 const REAL = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
-const RENEW = JSON.parse(readFileSync(path.join(ROOT, 'apps/clued-cloud/worker/ci-connection-renew.contract.json'), 'utf8'));
+const RENEW = JSON.parse(readFileSync(cloudAppPath(ROOT, 'worker/ci-connection-renew.contract.json'), 'utf8'));
 const [OWNER, REPO] = REAL.repository.split('/');
 const API = 'https://api.github.com';
 const APP_ID = '123456';

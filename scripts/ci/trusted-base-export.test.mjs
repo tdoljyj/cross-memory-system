@@ -10,9 +10,10 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const yaml = createRequire(path.join(root, 'apps/clued-cloud/package.json'))('yaml');
+const yaml = createRequire(cloudPackageJson())('yaml');
 const workflow = (name) => yaml.parse(readFileSync(path.join(root, '.github/workflows', name), 'utf8'));
 const linux = workflow('whimwren-required-tests.yml');
 const windows = workflow('whimwren-required-tests-windows.yml');

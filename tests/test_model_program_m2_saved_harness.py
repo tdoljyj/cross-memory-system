@@ -37,7 +37,7 @@ def case(slot_id, executor="A", *, group="fixed-workflow"):
     snapshot, binding, split, consumer = EXAMPLES.fixture()
     binding["model_ref"] = "SPECIFICATION_EXAMPLE:executor-" + executor
     controls = {key: "SPECIFICATION_EXAMPLE:" + key for key in CONTROL_ROLES}
-    slot = {"slot_id": slot_id, "suite_ref": "SPECIFICATION_EXAMPLE:Clued Core",
+    slot = {"slot_id": slot_id, "suite_ref": "SPECIFICATION_EXAMPLE:Whimwren Core",
         "workflow_ref": "SPECIFICATION_EXAMPLE:decision.semantic_relation",
         "comparison_group": group, "controls": controls, "binding": copy.deepcopy(binding),
         "split": copy.deepcopy(split), "consumer": copy.deepcopy(consumer),

@@ -5,6 +5,8 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+# Whimwren 改名 B5-T1 过渡：云端应用取检出里实际存在的目录（apps/whimwren-cloud 优先，否则 apps/clued-cloud）。
+CLOUD = next((ROOT / d for d in ('apps/whimwren-cloud', 'apps/clued-cloud') if (ROOT / d).is_dir()), ROOT / 'apps/clued-cloud')
 SPEC = importlib.util.spec_from_file_location('naming_semantic_scanner', ROOT / 'scripts/clued-naming-surface-inventory.py')
 scanner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(scanner)
@@ -19,7 +21,7 @@ def observe(text, path='apps/example/worker.ts', **kwargs):
 class SemanticSurfaceTests(unittest.TestCase):
     def test_actual_worker_routes_and_scopes_are_observed(self):
         path = 'apps/clued-cloud/worker/continuity.ts'
-        result = observe((ROOT / path).read_text(encoding='utf-8'), path)
+        result = observe((CLOUD / 'worker/continuity.ts').read_text(encoding='utf-8'), path)
         names = {r['current_name'] for r in result['records']}
         self.assertTrue({'/v1/projects', '/healthz', '/mcp', '/api/bindings',
                          'context:read', 'context:write', 'audit:read', 'clued_mcp_restore'} <= names)
@@ -128,11 +130,11 @@ request(scope=record.scope)
         self.assertEqual(len(result['unresolved']), 1)
 
     def test_actual_inline_schemas_keep_enum_names_and_constraint_pattern(self):
-        p5 = observe((ROOT / 'apps/clued-cloud/worker/p5.ts').read_text(encoding='utf-8'))
+        p5 = observe((CLOUD / 'worker/p5.ts').read_text(encoding='utf-8'))
         names = {r['current_name'] for r in p5['records']}
         self.assertTrue({'owner', 'admin', 'editor', 'reader', 'denied', 'canonical:read', 'project:write'} <= names)
         self.assertFalse(any(r['rule_id'] == 'role_capability_scope' for r in p5['unresolved']))
-        records = observe((ROOT / 'apps/clued-cloud/worker/records.ts').read_text(encoding='utf-8'))
+        records = observe((CLOUD / 'worker/records.ts').read_text(encoding='utf-8'))
         self.assertTrue(any(r['surface_kind'] == 'name_constraint_pattern' and r['extraction'] == 'pattern' for r in records['records']))
 
     def test_compound_capability_keys_are_not_a_json_string_name(self):

@@ -769,7 +769,7 @@ class RoleProbeSelfTestRegressionTests(unittest.TestCase):
                 return result(args, 1, values)
             self.fail('Unexpected extra detector call')
 
-        with tempfile.TemporaryDirectory(prefix='clued-role-probe-self-test-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='whimwren-role-probe-self-test-') as temporary:
             fake_root = Path(temporary) / 'helper-temp'
             with patch.object(reviewed.shutil, 'which', return_value=docker), \
                     patch.object(reviewed.tempfile, 'mkdtemp', side_effect=lambda **kwargs: str(fake_root.mkdir() or fake_root)), \

@@ -7,9 +7,16 @@ apps/clued-cloud/worker/continuity.ts:generic-api-key:25
 apps/clued-cloud/app/page.tsx:generic-api-key:8
 apps/clued-cloud/app/page.tsx:generic-api-key:9
 apps/clued-cloud/app/oauth/consent/page.tsx:generic-api-key:13
+# Whimwren 改名 B5-T1 过渡：同一批文件挪到 apps/whimwren-cloud 后的路径（gitleaks 的忽略表不认通配）。
+apps/whimwren-cloud/worker/continuity.ts:generic-api-key:2
+apps/whimwren-cloud/worker/continuity.ts:generic-api-key:25
+apps/whimwren-cloud/app/page.tsx:generic-api-key:8
+apps/whimwren-cloud/app/page.tsx:generic-api-key:9
+apps/whimwren-cloud/app/oauth/consent/page.tsx:generic-api-key:13
 
 # EX-04: synthetic pgTAP idempotency fixture, not a credential.
 apps/clued-cloud/supabase/tests/m1_runtime_contracts.test.sql:generic-api-key:65
+apps/whimwren-cloud/supabase/tests/m1_runtime_contracts.test.sql:generic-api-key:65
 
 # EX-05..06: validation error-code constant, current and historical paths.
 archive/legacy/local-memory-engine-vnext2/clued/cloud_data/lifecycle.py:generic-api-key:106

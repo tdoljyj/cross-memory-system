@@ -113,15 +113,25 @@ export { globToRegExp };
 export const PUBLIC_CONFIG_SOURCE = "apps/clued-cloud/app/supabase-public-config.ts";
 export const VERIFY_RPC = "whimwren_work_verify_v1";
 
+// B5-T1 过渡：与 cloud-app.mjs 的 cloudPathIn 同义，在此内联而不 import，免得 Source v2 钉住的源码闭包多一个文件。
+function publicConfigFileIn(workspace) {
+  const rest = PUBLIC_CONFIG_SOURCE.slice("apps/clued-cloud".length);
+  const moved = "apps/whimwren-cloud" + rest;
+  return fs.existsSync(path.join(workspace, "apps/whimwren-cloud")) ? moved : PUBLIC_CONFIG_SOURCE;
+}
+
 export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFileSync) {
   const url = (env.CLUED_SUPABASE_URL ?? "").trim();
   const key = (env.CLUED_SUPABASE_PUBLISHABLE_KEY ?? "").trim();
   if (url && key) return { url: url.replace(/\/$/, ""), key, source: "env" };
   if (url || key) throw new Error("CLUED_SUPABASE_URL and CLUED_SUPABASE_PUBLISHABLE_KEY must be set together.");
   if (!workspace) throw new Error(`GITHUB_WORKSPACE is not set; cannot read ${PUBLIC_CONFIG_SOURCE}.`);
-  const text = readFile(path.join(workspace, PUBLIC_CONFIG_SOURCE), "utf8");
+  // B5-T1 过渡：应用目录在 apps/clued-cloud 或 apps/whimwren-cloud（cloud-app.mjs，先新后旧）；读工作区里实际在的那个，
+  // 返回的 source 仍是逻辑名 PUBLIC_CONFIG_SOURCE（规范形）。
+  const file = publicConfigFileIn(workspace);
+  const text = readFile(path.join(workspace, file), "utf8");
   const match = /return \{ url: "(https:\/\/[^"]+)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
-  if (!match) throw new Error(`${PUBLIC_CONFIG_SOURCE} has no recognizable public default; set CLUED_SUPABASE_URL and CLUED_SUPABASE_PUBLISHABLE_KEY.`);
+  if (!match) throw new Error(`${file} has no recognizable public default; set CLUED_SUPABASE_URL and CLUED_SUPABASE_PUBLISHABLE_KEY.`);
   return { url: match[1].replace(/\/$/, ""), key: match[2], source: PUBLIC_CONFIG_SOURCE };
 }
 

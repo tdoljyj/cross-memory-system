@@ -4,6 +4,7 @@ import { restoreRetiredEntries, PR_ERA_REQUIRED_TESTS } from './fixtures/retired
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 import {
   gateConditionHolds, gateFindings, registeredBootstrapOrdinarySuccessor,
   sha256Hex, workflowFindings, workflowJobs,
@@ -18,7 +19,7 @@ import {
 // Copied byte-for-byte from Git 956078fcec98844ab9be05e857fe4f53b3372fc4.
 // CI uses these local fixtures; it need not fetch that future commit.
 const ROOT = new URL('../../', import.meta.url);
-const require = createRequire(new URL('apps/clued-cloud/package.json', ROOT));
+const require = createRequire(cloudPackageJson());
 const yaml = require('yaml');
 const load = name => JSON.parse(fs.readFileSync(new URL(`scripts/ci/${name}`, ROOT), 'utf8'));
 const profiles = parseWorkflowProfiles(fs.readFileSync(new URL('scripts/ci/clued-gated-proof-profiles.json', ROOT)));

@@ -94,8 +94,10 @@ def integrate_candidate(root: Path, base: str, head: str, *, write: bool = False
     components._git_output(root, ["merge-base", "--is-ancestor", base, head])
     if not (root / "scripts/ci/check-pinned-registries.mjs").is_file():
         raise ValueError("candidate lacks pinned-registry verification")
+    # Whimwren 改名 B5-T1 过渡：云端应用的生成器按检出里实际存在的应用目录（apps/whimwren-cloud 或 apps/clued-cloud）找。
+    app = components.cloud_app_dir(root)
     generators = [
-        ["node", "apps/clued-cloud/scripts/generate-agent-contract.mjs"],
+        ["node", f"{app}/scripts/generate-agent-contract.mjs"],
         [sys.executable, "scripts/build_claude_code_plugin.py"],
         ["node", "scripts/ci/clued-control-source-pins.mjs", "--base", base, "--write"],
         ["node", "scripts/ci/clued-merge-reconcile-source-build.mjs"],
@@ -110,7 +112,7 @@ def integrate_candidate(root: Path, base: str, head: str, *, write: bool = False
         for command in generators:
             if (root / command[1]).is_file():
                 _command(root, command)
-        agent_generator = root / "apps/clued-cloud/scripts/generate-agent-contract.mjs"
+        agent_generator = root / app / "scripts/generate-agent-contract.mjs"
         if agent_generator.is_file():
             _command(root, ["node", agent_generator.relative_to(root).as_posix()])
         if _state(root) == previous:
@@ -171,7 +173,9 @@ def audit(root: Path, base: str, *, install=_npm_ci) -> dict:
     with tempfile.TemporaryDirectory(prefix="mechanical-outputs-") as temp:
         tree = Path(temp) / "candidate"
         components._git_output(root, ["worktree", "add", "--detach", "--quiet", str(tree), head])
-        modules, target = root / "apps/clued-cloud/node_modules", tree / "apps/clued-cloud/node_modules"
+        # B5-T1 过渡：候选与一次性工作树都按各自实际存在的应用目录（同一个提交，两边相同）。
+        app = components.cloud_app_dir(tree)
+        modules, target = root / components.cloud_app_dir(root) / "node_modules", tree / app / "node_modules"
         try:
             if modules.is_dir():
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -179,8 +183,8 @@ def audit(root: Path, base: str, *, install=_npm_ci) -> dict:
                     subprocess.run(["cmd", "/c", "mklink", "/J", str(target), str(modules)], check=True, capture_output=True)
                 else:
                     target.symlink_to(modules, target_is_directory=True)
-            elif (tree / "apps/clued-cloud/package-lock.json").is_file():
-                install(tree / "apps/clued-cloud")
+            elif (tree / app / "package-lock.json").is_file():
+                install(tree / app)
             report = integrate_candidate(tree, base, head, write=True)
             return {"check": "mechanical-outputs", "status": "ok", "base_commit": base, "head_commit": head,
                     "outputs": sorted(report["output_sha256"])}

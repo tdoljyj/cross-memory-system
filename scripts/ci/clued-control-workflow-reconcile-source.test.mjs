@@ -13,8 +13,9 @@ import {CONTROL_WORKFLOW_FILES,CONTROL_WORKFLOW_SOURCE_PATH,MERGE_RECONCILE_CONT
   compileControlWorkflowSource,registeredControlWorkflowSource,registeredControlWorkflowTransition} from './clued-control-workflow-source.mjs';
 import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 import {gateFindings,workflowFindings} from './clued-work-admission.mjs';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 
-const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+const yaml=createRequire(cloudPackageJson())('yaml');
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const historical=(blob,sha)=>{
   const bytes=execFileSync('git',['cat-file','blob',blob],{cwd:root,maxBuffer:4*1024*1024});

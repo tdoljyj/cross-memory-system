@@ -4,13 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {verifyReconcileSource,SOURCE_FILE,WORKFLOW_FILE,canonical,hash} from './clued-merge-reconcile-source.mjs';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 
 // 已审定的候选工作流摘要，原样内联自 merge-reconcile-config.mjs#MERGE_RECONCILE_WORKFLOW_SHA256（该模块随执行器删除；
 // 常驻已不再装载这份配置，测试只借这个常量钉住 Source）。
 const MERGE_RECONCILE_WORKFLOW_SHA256='b45ee6a0ebf62cc7ea716b9ab58c037db7eb41b159fa2ab62a6969874640f2d9';
 
 const root=path.resolve(new URL('../../',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'));
-const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+const yaml=createRequire(cloudPackageJson())('yaml');
 const raw=()=>fs.readFileSync(path.join(root,WORKFLOW_FILE),'utf8');
 
 test('registered complete Source and Role match the fixed self-owned default-branch controller',()=>{

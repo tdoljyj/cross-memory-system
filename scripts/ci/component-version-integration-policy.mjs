@@ -6,6 +6,12 @@
 // Native reads the same bytes, published by CI admission; nothing here deploys SQL.
 import fs from 'node:fs';
 import path from 'node:path';
+// B5-T1 过渡：与 cloud-app.mjs 的 canonicalCloudPath 同义（新前缀改写成旧前缀），在此内联而不 import，
+// 免得 Source v2 钉住的源码闭包（clued-work-admission.mjs 引入本文件）多一个文件。
+const canonicalCloudPath = (file) => {
+  const text = String(file).replaceAll('\\', '/');
+  return text === 'apps/whimwren-cloud' || text.startsWith('apps/whimwren-cloud/') ? 'apps/clued-cloud' + text.slice('apps/whimwren-cloud'.length) : text;
+};
 
 export const POLICY = 'config/clued-mechanical-files.json';
 const fail = message => { throw new Error(message); };
@@ -36,9 +42,11 @@ export function parseMechanicalPolicy(text) {
   return policy;
 }
 
-export const isMechanicalPath = (policy, p) => policy.mechanical_paths.some(pattern => p === pattern
+// Whimwren 改名 B5-T1 过渡：清单按旧前缀 apps/clued-cloud 写；新位置 apps/whimwren-cloud 下的同一文件按规范形（旧前缀）比较。
+const matchesMechanical = (policy, p) => policy.mechanical_paths.some(pattern => p === pattern
   || (pattern.endsWith('/**') && p.startsWith(pattern.slice(0, -2))));
-export const isMarkerPath = (policy, p) => (policy.marker_paths ?? []).includes(p);
+export const isMechanicalPath = (policy, p) => matchesMechanical(policy, p) || matchesMechanical(policy, canonicalCloudPath(p));
+export const isMarkerPath = (policy, p) => (policy.marker_paths ?? []).includes(p) || (policy.marker_paths ?? []).includes(canonicalCloudPath(p));
 
 // The version-marker lines components declare for one file (config/clued-components.json).
 export function markerPatterns(manifestText, file) {
@@ -47,7 +55,7 @@ export function markerPatterns(manifestText, file) {
     const m = c?.version_marker;
     if (!m || typeof m.file !== 'string' || typeof m.pattern !== 'string') continue;
     const root = c.root ?? '.';
-    if ((root === '.' ? m.file : `${root}/${m.file}`) !== file) continue;
+    if (canonicalCloudPath(root === '.' ? m.file : `${root}/${m.file}`) !== canonicalCloudPath(file)) continue;
     const [head, tail, extra] = m.pattern.split('{version}');
     if (tail === undefined || extra !== undefined) fail('component marker must have one {version}');
     const esc = v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -15,6 +15,9 @@ import { until } from './test-clock-guard.mjs';
 import { REQUIRED_RUNS_ON } from './allocation.mjs';
 import { ROOT, TARGET_ACCEPTANCE, TARGET_EXPANSIONS, TARGET_FLEET, TARGET_PUBLISH_FIXTURE, TARGET_RETRIGGER, TARGET_RESIDENT, asQuarantine, candidateSelector, childEnv, copyToolchain, fixtureBase, fixtureGit, fixtureWrite, log, packedCommand, pidAlive, targetShard, waitForSlotFixture, withListedFiles } from './ci-required-selection-fixtures.mjs';
 import { setTimeout as realDelay } from 'node:timers/promises';
+import { canonicalCloudPath, cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
+// 仓库里的文件按检出实际的应用目录读：apps/clued-cloud/** 与 apps/whimwren-cloud/** 哪个在读哪个（其余路径原样）。
+const inRoot = (...parts) => path.join(ROOT, cloudPathIn(ROOT, path.posix.join(...parts.map((part) => String(part).split(path.sep).join('/')))));
 
 // Rework 09841669 point 2 (留债): the real timer and the slot fixture live in this listed test file again, so the clock
 // guard sees every wait. delay/slotFixture moved back from ci-required-selection-fixtures.mjs and the slot cases from
@@ -80,9 +83,9 @@ function slotFixture(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-slots-test-'));
   const children = [];
   const changes = new EventEmitter();
-  const selector = path.join(ROOT, 'scripts/ci/ci-required-selection.mjs');
-  const slotModule = pathToFileURL(path.join(ROOT, 'scripts/ci/local-suite-slots.mjs')).href;
-  const plannerModule = pathToFileURL(path.join(ROOT, 'scripts/ci/check-tests-covered.mjs')).href;
+  const selector = inRoot('scripts/ci/ci-required-selection.mjs');
+  const slotModule = pathToFileURL(inRoot('scripts/ci/local-suite-slots.mjs')).href;
+  const plannerModule = pathToFileURL(inRoot('scripts/ci/check-tests-covered.mjs')).href;
   const loader = path.join(dir, 'loader.mjs');
   writeFileSync(loader, `import { registerHooks } from 'node:module';
     import { existsSync } from 'node:fs';
@@ -418,7 +421,7 @@ test('run-files 11: a local run links the application dependencies a fresh check
     extraFiles: { 'apps/clued-cloud/package.json': packageJson, 'apps/clued-cloud/package-lock.json': lock,
       [file]: "import assert from 'node:assert/strict';\nimport value from 'fixture-dep';\nassert.equal(value, 42);\n" } });
   assert.deepEqual(await run.done, [0, null], run.output());
-  assert.equal(realpathSync(path.join(run.root, 'apps/clued-cloud/node_modules')), realpathSync(path.join(ready, 'node_modules')));
+  assert.equal(realpathSync(cloudAppPath(run.root, 'node_modules')), realpathSync(path.join(ready, 'node_modules')));
 });
 
 test('共享发布夹具改成进程内模式，只点发布分片也必须执行验收子进程测试并返回失败（#1363）',
@@ -809,7 +812,7 @@ test('four local runs started together hold at most two slots; the other two que
 test('列车 v2 的未签名写拒绝和单目标未结批约束由正式数据库套件执行', () => {
   const files = SUITE_COMMANDS['production-schema'].flatMap(({ argv }) => argv).filter(arg => arg.endsWith('.test.mjs'));
   for (const name of ['未签名的 Binding 无法领用或绕过首次入队闸口', '目标分支只有一个未结束批次，按作用域隔离']) {
-    assert.ok(files.some(file => readFileSync(path.join(ROOT, 'apps/clued-cloud', file), 'utf8').includes(name)), name);
+    assert.ok(files.some(file => readFileSync(cloudAppPath(ROOT, file), 'utf8').includes(name)), name);
   }
 });
 
@@ -877,7 +880,7 @@ for (const file of ['apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json'
 // 丁′ (PLAN-cicd-endstate-v3-20261130 2.2): the G3 lost-run dispatch and the admission gate are gone with the PR run; the
 // required jobs run only on main and S pushes, where place routes them (allocation.test.mjs ②).
 test('丁′ required-tests has no lost-run dispatch, no PR trigger and no gate; its heavy jobs follow place', () => {
-  const text = readFileSync(path.join(ROOT, '.github/workflows/whimwren-required-tests.yml'), 'utf8');
+  const text = readFileSync(inRoot('.github/workflows/whimwren-required-tests.yml'), 'utf8');
   assert.match(text, /\non:\n  push:\n    branches: \[main, clued-train\/staging, clued-train\/staging-hosted, whimwren-train\/staging, whimwren-train\/staging-hosted\]\n\n/);
   assert.doesNotMatch(text, /\n  (?:workflow_dispatch|pull_request|pull_request_target):|\n  admission-gate:\n/);
   for (const name of ['clued-cloud-tests', 'ci-suites', 'migration-verify']) {
@@ -888,7 +891,7 @@ test('丁′ required-tests has no lost-run dispatch, no PR trigger and no gate;
 
 const requiredWorkflowJobs = (ids = ['clued-cloud-tests', 'ci-suites', 'migration-verify', 'ci-suites-windows']) =>
   ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']
-  .flatMap((file) => [...readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8')
+  .flatMap((file) => [...readFileSync(inRoot('.github/workflows', file), 'utf8')
     .replaceAll('\r\n', '\n').matchAll(/^  ([a-z][a-z-]+):\n((?:.*\n)*?)(?=^  [a-z][a-z-]+:\n|(?![\s\S]))/gm)]
     .filter(([, id]) => ids.includes(id)));
 
@@ -907,15 +910,15 @@ test('all four trusted exports use the same three directories and cover their ru
     const action = /uses: \.\/trusted\/([^\s]+)/.exec(job);
     assert.ok(action, `${id}: temporary storage action must come from the trusted tree`);
     const actionFile = `${action[1]}/action.yml`;
-    const actionSource = readFileSync(path.join(ROOT, actionFile), 'utf8');
+    const actionSource = readFileSync(inRoot(actionFile), 'utf8');
     const actionScripts = [...actionSource.matchAll(/\$(?:env:)?GITHUB_ACTION_PATH\/([\w./-]+)/g)]
       .map(([, file]) => `${action[1]}/${file}`);
     const files = [
-      ...closure([path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), REPORTER_PATH]),
+      ...closure([inRoot('scripts/ci/ci-required-selection.mjs'), REPORTER_PATH]),
       'config/clued-mechanical-files.json', actionFile, ...actionScripts,
     ];
     for (const file of files) {
-      assert.ok(existsSync(path.join(ROOT, file)), `${id}: runtime file ${file} exists`);
+      assert.ok(existsSync(inRoot(file)), `${id}: runtime file ${file} exists`);
       assert.ok(directories.some((directory) => file.startsWith(`${directory}/`)), `${id}: archive includes ${file}`);
     }
   }
@@ -940,7 +943,7 @@ test('the migration candidate checkout fetches full history', () => {
 // train-base, so the candidate checkout must hold it; a depth-2 clone has no origin/main and the step fails. Only the
 // other events may stay shallow. The expression is evaluated, not matched, so any job that adds train-base is covered.
 test('every Linux required job with train-base checks the candidate out with full history for a dispatch and a staging push', () => {
-  const text = readFileSync(path.join(ROOT, '.github/workflows/whimwren-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const text = readFileSync(inRoot('.github/workflows/whimwren-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
   const jobs = [...text.matchAll(/^  ([a-z][a-z-]+):\n((?:.*\n)*?)(?=^  [a-z][a-z-]+:\n|(?![\s\S]))/gm)]
     .filter(([, , job]) => job.includes('        id: train-base\n'));
   assert.deepEqual(jobs.map(([, id]) => id), ['clued-cloud-tests', 'ci-suites', 'migration-verify']);
@@ -966,7 +969,7 @@ test('every Linux required job with train-base checks the candidate out with ful
 // Task b2ef1d21: npm ci does not retry a download reset mid-transfer (ECONNRESET), so the two jobs that installed with a bare
 // npm ci failed on a network blip. Both install through the one entry, scripts/ci/ci-deps.mjs, as ci-suites does.
 test('clued-cloud-tests and migration-verify install from the lockfile through ci-deps.mjs, not a bare npm ci', () => {
-  const text = readFileSync(path.join(ROOT, '.github/workflows/whimwren-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const text = readFileSync(inRoot('.github/workflows/whimwren-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
   for (const id of ['clued-cloud-tests', 'migration-verify']) {
     const start = text.indexOf('\n  ' + id + ':\n');
     assert.ok(start >= 0, id + ': job found');
@@ -993,7 +996,7 @@ test('every selectable suite has commands, every command directory and named tes
   assert.deepEqual([...ids].sort(), Object.keys(SUITE_COMMANDS).sort());
   for (const [id, commands] of Object.entries(SUITE_COMMANDS)) {
     for (const command of commands) {
-      const cwd = path.join(ROOT, command.cwd);
+      const cwd = inRoot(command.cwd);
       assert.ok(existsSync(cwd), `${id}: ${command.cwd}`);
       const argv = expandArgv(command.argv, { cwd, root: ROOT, base: 'abc', report: '/tmp/r.json', listUnit: () => ['tests/a.test.mjs'] });
       for (const arg of argv.filter((value) => /\.(?:mjs|py)$/.test(value) && !value.includes('*') && value !== 'tests/a.test.mjs')) {
@@ -1073,7 +1076,7 @@ const filesUnder = (dir) => {
       if (entry.isDirectory()) { if (entry.name !== 'node_modules') walk(file); } else if (/\.(?:mjs|js|cjs)$/.test(entry.name)) out.push(file);
     }
   };
-  walk(path.join(ROOT, dir));
+  walk(inRoot(dir));
   return out;
 };
 
@@ -1083,7 +1086,7 @@ test('every Node suite runs when any file its tests reach through imports change
     'offline-drill': filesUnder('work/independent-ci-resident-v1'),
     'source-v2-node': filesUnder('work/actions-hosted-migration/independent-ci-v1'),
     'admission-self-tests': SUITE_COMMANDS['admission-self-tests'][0].argv.filter((arg) => arg.endsWith('.mjs'))
-      .map((file) => path.join(ROOT, file)),
+      .map((file) => inRoot(file)),
   };
   const missing = [];
   for (const [id, files] of Object.entries(entries)) {
@@ -1156,7 +1159,7 @@ test('the coverage, real-clock debt and schema drift checks take the base from t
   assert.deepEqual(drift[0].argv.slice(0, 5), ['node', 'scripts/production-schema-drift.mjs', 'check', '--base', '{base}']);
   const base = 'b'.repeat(40);
   for (const command of [...takesBase('clued-cloud'), ...drift]) {
-    const options = { cwd: path.join(ROOT, command.cwd), root: ROOT, report: 'r.json' };
+    const options = { cwd: inRoot(command.cwd), root: ROOT, report: 'r.json' };
     const argv = expandArgv(command.argv, { ...options, base });
     assert.equal(argv[argv.indexOf('--base') + 1], base, argv.join(' '));
     assert.throws(() => expandArgv(command.argv, options), /CI_BASE_SHA is required/, 'no base: the suite fails, it never guesses');
@@ -1251,7 +1254,7 @@ test('a change to a file the node-version naming test scans selects the resident
       assert.ok(selectSuites('ci-suites', [file], platform).suites.includes('resident-node'), `${file} on ${platform}`);
     }
   }
-  const listed = SUITE_COMMANDS['resident-node'].flatMap(({ cwd, argv }) => (cwd === resident ? expandArgv(argv, { cwd: path.join(ROOT, cwd) }) : []));
+  const listed = SUITE_COMMANDS['resident-node'].flatMap(({ cwd, argv }) => (cwd === resident ? expandArgv(argv, { cwd: inRoot(cwd) }) : []));
   assert.ok(listed.includes('test/node-version-vocabulary.test.mjs'));
 });
 
@@ -1286,7 +1289,7 @@ test('the database tests of the retired connection-authorization workflow run in
   const files = productionSchemaFiles();
   for (const file of moved) {
     assert.ok(files.includes(file), `${file} runs in production-schema`);
-    assert.ok(existsSync(path.join(ROOT, file)), `${file} exists`);
+    assert.ok(existsSync(inRoot(file)), `${file} exists`);
     assert.deepEqual(selectSuites('migration-verify', [file], 'linux').suites, ['production-schema'], file);
   }
   for (const input of ['apps/clued-cloud/worker/continuity.ts', 'apps/clued-cloud/tests/resource-center-oauth-db.fixture.mjs',
@@ -1309,7 +1312,7 @@ test('every file a moved database test imports selects production-schema', () =>
   const seen = new Set();
   const roots = [...SUITE_COMMANDS['production-schema'].find(({ argv }) => argv.includes('--test-force-exit')).argv.filter((arg) => arg.endsWith('.test.mjs')).map((arg) => `apps/clued-cloud/${arg}`),
     'apps/clued-cloud/tests/integration-runtime-derivation-db.test.mjs', 'apps/clued-cloud/tests/db-security-hygiene-db.test.mjs'];
-  const pending = roots.map((file) => path.join(ROOT, file));
+  const pending = roots.map((file) => inRoot(file));
   while (pending.length > 0) {
     const file = pending.pop();
     if (seen.has(file) || !existsSync(file)) continue;
@@ -1332,7 +1335,7 @@ test('production-schema runs the real database checks last, selected by the file
   for (const file of ['apps/clued-cloud/scripts/verify-production-backup-scope.mjs', 'apps/clued-cloud/tests/production-backup-scope-db.test.mjs',
     'scripts/ci/clued-real-database.mjs', 'scripts/ci/clued-real-database.test.mjs', 'scripts/ci/clued-g4-fresh-start.mjs',
     'scripts/ci/clued-local-migrate.mjs', 'apps/clued-cloud/supabase/tests/m1_runtime_contracts.test.sql']) {
-    assert.ok(existsSync(path.join(ROOT, file)), `${file} exists`);
+    assert.ok(existsSync(inRoot(file)), `${file} exists`);
     assert.deepEqual(selectSuites('migration-verify', [file], 'linux').suites, ['production-schema'], file);
   }
 });
@@ -1378,18 +1381,18 @@ test('单独改发布、构建、节点入口或迁移文件都执行真实舰�
 // 2f404059：交付主文件只在 Linux 的 production-schema 跑，文件里按 win32 注册的安装器用例在 CI 上从没执行过。拆出的 Windows
 // 文件由 fleet-contract（win32）执行；主文件留给上一代回放，不再按平台注册；每个文件只在一个平台、一个套件执行一次。
 test('Windows 安装器用例拆到 fleet-contract 执行，交付主文件留在 production-schema 且不按平台注册（2f404059）', () => {
-  const delivery = 'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs';
-  const windows = 'apps/clued-cloud/tests/fleet-installer-windows-db.test.mjs';
-  const shared = 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs';
+  const delivery = cloudPathIn(ROOT, 'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs');
+  const windows = cloudPathIn(ROOT, 'apps/clued-cloud/tests/fleet-installer-windows-db.test.mjs');
+  const shared = cloudPathIn(ROOT, 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs');
   assert.deepEqual([...selection.planFiles('fleet-contract', { root: ROOT, files: [windows] }).named], [windows]);
   assert.deepEqual([...selection.planFiles('production-schema', { root: ROOT, files: [delivery] }).named], [delivery]);
   for (const input of ['work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1', windows, shared]) {
     assert.ok(selectSuites('ci-suites', [input], 'win32').suites.includes('fleet-contract'), input);
   }
   assert.deepEqual(selectSuites('migration-verify', [shared], 'linux').suites, ['production-schema']);
-  assert.doesNotMatch(readFileSync(path.join(ROOT, delivery), 'utf8'), /process\.platform/);
+  assert.doesNotMatch(readFileSync(inRoot(delivery), 'utf8'), /process\.platform/);
   const runners = (file) => Object.entries(SUITE_COMMANDS).filter(([, commands]) => commands.some(({ cwd, argv }) =>
-    argv.some((arg) => path.posix.join(cwd, arg) === file))).map(([id]) => id);
+    argv.some((arg) => cloudPathIn(ROOT, path.posix.join(cwd, arg)) === file))).map(([id]) => id);
   assert.deepEqual(runners(windows), ['fleet-contract']);
   assert.deepEqual(runners(delivery), ['production-schema']);
   assert.deepEqual(suitePlatforms('fleet-contract'), ['win32']);
@@ -1405,7 +1408,7 @@ test('单独改 bootstrap 或安装入口会执行 Windows 舰队安装前置检
     assert.ok(suites.includes('resident-node'), input);
   }
   assert.ok(SUITE_COMMANDS['resident-node'].some(({ cwd, argv }) =>
-    cwd === resident && expandArgv(argv, { cwd: path.join(ROOT, cwd) }).includes(testFile)), testFile);
+    cwd === resident && expandArgv(argv, { cwd: inRoot(cwd) }).includes(testFile)), testFile);
 });
 
 test('a migration selects the production-schema check; ordinary documentation selects only the application check', (t) => {
@@ -1476,7 +1479,7 @@ for (const [actions, cpus, concurrency] of [[true, 16, 4], [false, 16, 2], [true
     t.mock.method(os, 'availableParallelism', () => cpus);
     const unit = SUITE_COMMANDS['clued-cloud'].find((command) => command.known === 'clued-cloud');
     assert.deepEqual(unit.argv.slice(0, 3), ['node', 'scripts/run-tests.mjs', '--test']);
-    const argv = selection.commandArgv(unit, { cwd: path.join(ROOT, unit.cwd), root: ROOT, hosted: actions,
+    const argv = selection.commandArgv(unit, { cwd: inRoot(unit.cwd), root: ROOT, hosted: actions,
       listUnit: () => ['tests/u.test.mjs'] });
     assert.deepEqual(argv.filter((arg) => arg.startsWith('--test-concurrency')), [`--test-concurrency=${concurrency}`]);
     assert.equal(selection.testConcurrency(cpus), Math.max(2, Math.min(4, Math.floor(cpus / 4))));
@@ -1669,15 +1672,15 @@ function appDependencyFindings(file, text) {
   return findings;
 }
 
-const workflowFiles = () => readdirSync(path.join(ROOT, '.github', 'workflows')).filter((name) => /\.ya?ml$/.test(name)).sort()
+const workflowFiles = () => readdirSync(inRoot('.github', 'workflows')).filter((name) => /\.ya?ml$/.test(name)).sort()
   .map((name) => `.github/workflows/${name}`);
 
 test('every job of any workflow that can run a suite needing application dependencies installs them first, every time, and sets the marker', () => {
-  const findings = workflowFiles().flatMap((file) => appDependencyFindings(file, readFileSync(path.join(ROOT, file), 'utf8')));
+  const findings = workflowFiles().flatMap((file) => appDependencyFindings(file, readFileSync(inRoot(file), 'utf8')));
   assert.deepEqual(findings, []);
   // The guard sees the jobs, and each way to break the step is a finding.
   const file = '.github/workflows/whimwren-required-tests.yml';
-  const text = readFileSync(path.join(ROOT, file), 'utf8');
+  const text = readFileSync(inRoot(file), 'utf8');
   const step = `      - name: ${APP_DEPS_STEP}\n`;
   assert.ok(text.includes(step));
   const broken = (edit) => appDependencyFindings('w', edit(text)).map((finding) => finding.split(': ').slice(1).join(': '));
@@ -1722,7 +1725,7 @@ test('every job of any workflow that can run a suite needing application depende
   assert.deepEqual(appDependencyFindings('p.yml', planned('ubuntu-24.04', '--run "$suite" --root .')),
     [`p.yml part: can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`]);
   // Each way to break the boarding form is a finding, on both affected parts.
-  const boarding = readFileSync(path.join(ROOT, '.github/workflows/whimwren-boarding.yml'), 'utf8');
+  const boarding = readFileSync(inRoot('.github/workflows/whimwren-boarding.yml'), 'utf8');
   const parts = (t) => appDependencyFindings('b', t).map((finding) => finding.split(': ').slice(1).join(': '));
   const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
   assert.equal(boarding.split(planStep).length - 1, 2, 'both affected parts install');
@@ -1744,7 +1747,7 @@ test('every job of any workflow that can run a suite needing application depende
 // is held to the one rule above whatever the variable is called or where it comes from; the rule also fails a step that can
 // fail silently (continue-on-error) or be skipped (a condition on the step that selects), and reads the suite the run reads.
 test('a job that takes its suite from a variable is held to the same application dependency rule as one that names it', () => {
-  const targeted = readFileSync(path.join(ROOT, '.github/workflows/whimwren-targeted-tests.yml'), 'utf8');
+  const targeted = readFileSync(inRoot('.github/workflows/whimwren-targeted-tests.yml'), 'utf8');
   const msgs = (t) => appDependencyFindings('t.yml', t).map((finding) => finding.split(': ').slice(1).join(': '));
   assert.deepEqual(msgs(targeted), []);
   const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
@@ -1801,7 +1804,7 @@ test('--run=$s and two spaces before the suite are variables', () => {
 // condition that holds in every run, or a run that legitimately skips it is never qualified (Codex review of 10399304, high 2).
 test('the required primaries have no conditional step that a run can skip, except where the execution proof expects it', () => {
   const file = '.github/workflows/whimwren-required-tests.yml';
-  const jobs = workflowJobs(readFileSync(path.join(ROOT, file), 'utf8'));
+  const jobs = workflowJobs(readFileSync(inRoot(file), 'utf8'));
   // clued-cloud-tests selects clued-cloud for every change, so its run_clued_cloud condition always holds.
   // These two jobs name their one suite in the workflow (its dependencies, timeout and the execution proof's conditional
   // steps) and run no other: a new suite goes to ci-suites (FABLE-new-suite-run-points-20261121 §2).
@@ -1824,7 +1827,7 @@ test('the required primaries have no conditional step that a run can skip, excep
   const actual = Object.fromEntries(Object.keys(expected).map((name) => [name, Object.fromEntries(jobs.find((job) => job.name === name)
     .steps.filter((step) => step.run !== undefined && step.condition !== null).map((step) => [step.name, step.condition]))]));
   assert.deepEqual(actual, expected);
-  const workflow = readFileSync(path.join(ROOT, file), 'utf8');
+  const workflow = readFileSync(inRoot(file), 'utf8');
   const confirmation = /- name: Confirm merge train test failure\n *if: >-\n *\$\{\{ failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n *github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) \}\}/g;
   assert.equal([...workflow.matchAll(confirmation)].length, 3);
 });
@@ -1847,7 +1850,7 @@ test('H every job that runs the selection keeps its flaky record as its last ste
   const expected = { 'whimwren-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
     'whimwren-required-tests-windows.yml': ['ci-suites-windows'] };
   for (const [file, names] of Object.entries(expected)) {
-    const text = readFileSync(path.join(ROOT, '.github', 'workflows', file), 'utf8');
+    const text = readFileSync(inRoot('.github', 'workflows', file), 'utf8');
     for (const name of names) {
       const start = text.indexOf(`\n  ${name}:\n`);
       assert.ok(start >= 0, `${file} ${name}`);
@@ -1907,7 +1910,7 @@ test('changed files are unknown without a pull request, a token or a readable li
 });
 
 test('expansions refuse empty test lists and a missing or all-zero base commit', () => {
-  const argv = expandArgv(['node', '--test', '{tests:test}'], { cwd: path.join(ROOT, 'work/independent-ci-resident-v1') });
+  const argv = expandArgv(['node', '--test', '{tests:test}'], { cwd: inRoot('work/independent-ci-resident-v1') });
   assert.ok(argv.length > 10);
   assert.ok(argv.slice(2).every((arg) => /^test\/[^/]+\.test\.mjs$/.test(arg)));
   assert.deepEqual(argv.slice(2), [...argv.slice(2)].sort());
@@ -1917,15 +1920,15 @@ test('expansions refuse empty test lists and a missing or all-zero base commit',
   assert.throws(() => expandArgv(['{base}'], { cwd: ROOT, base: '0'.repeat(40) }), /CI_BASE_SHA is required/);
   assert.deepEqual(expandArgv(['{base}', '{report}'], { cwd: ROOT, base: 'b', report: 'r' }), ['b', 'r']);
   // defect 15894c2a review M1: the upgrade precheck and rollout tools' tests run in the resident suites
-  const resident = expandArgv(SUITE_COMMANDS['resident-node'][0].argv, { cwd: path.join(ROOT, 'work/independent-ci-resident-v1') });
+  const resident = expandArgv(SUITE_COMMANDS['resident-node'][0].argv, { cwd: inRoot('work/independent-ci-resident-v1') });
   assert.ok(resident.includes('rollout/test/precheck.test.mjs') && resident.includes('rollout/test/rollout.test.mjs'));
   assert.ok(SUITE_COMMANDS['resident-python'].some((c) => c.argv.join(' ').includes('-s rollout/test -p test_*.py')));
-  const unit = expandArgv(['{unit-tests}'], { cwd: path.join(ROOT, 'apps/clued-cloud') });
+  const unit = expandArgv(['{unit-tests}'], { cwd: cloudAppPath(ROOT) });
   assert.ok(unit.includes('tests/production-schema-drift.test.mjs'));
   // 489152fa B6 PR-4: the connect directory moved to apps/whimwren-connect.
   const connectCommand = SUITE_COMMANDS['clued-cloud'].find((command) => command.argv.some((arg) => arg.startsWith('{tests:../')));
   assert.deepEqual(connectCommand.argv, ['node', '--test', '{tests:../whimwren-connect/tests}']);
-  assert.deepEqual(expandArgv(connectCommand.argv, { cwd: path.join(ROOT, 'apps/clued-cloud') }).slice(2),
+  assert.deepEqual(expandArgv(connectCommand.argv, { cwd: cloudAppPath(ROOT) }).slice(2),
     ['../whimwren-connect/tests/connect-migration.test.mjs', '../whimwren-connect/tests/release.test.mjs',
       '../whimwren-connect/tests/worker-tool-names.test.mjs']);
   assert.equal(connectCommand.argv.join(' ').includes(['kooyumi', 'connect'].join('-')), false, 'the suite no longer names the old connect directory');
@@ -2038,7 +2041,7 @@ test('suite children get only the listed variables and a fake identity: fake Git
     assert.equal(child.prompt, '0');
     // Task 11092b8b (FABLE-no-real-clock-20261122 §2.1, §7.8): the caller's NODE_OPTIONS is not passed; the one a child
     // gets preloads the real-clock guard of this checkout, with the checkout and a record of its own.
-    assert.deepEqual(child.clock, [`--import=${pathToFileURL(path.join(ROOT, 'scripts/ci/test-clock-guard.mjs')).href}`, path.resolve(ROOT)]);
+    assert.deepEqual(child.clock, [`--import=${pathToFileURL(inRoot('scripts/ci/test-clock-guard.mjs')).href}`, path.resolve(ROOT)]);
     assert.equal(child.record, true);
   }
   assert.deepEqual(env, before, "the caller's env is not changed");
@@ -2093,7 +2096,7 @@ test('a proxy variable whose URL carries a user name or password is not passed; 
 
 // Fable ruling 11-20 "补：止血 PR 第四轮": one identity directory per run, randomly named under the run's temporary
 // directory, its place handed to the children in the environment, removed when the run ends, and no ownership check.
-const IDENTITY_SELECTOR = JSON.stringify(pathToFileURL(path.join(ROOT, 'scripts/ci/ci-required-selection.mjs')).href);
+const IDENTITY_SELECTOR = JSON.stringify(pathToFileURL(inRoot('scripts/ci/ci-required-selection.mjs')).href);
 
 const runIdentity = (temp, { fail = false } = {}) => {
   const nested = `import(${IDENTITY_SELECTOR}).then(({ testEnv }) => console.log(testEnv(process.env).GH_CONFIG_DIR));`;
@@ -2148,7 +2151,7 @@ test('a run whose identity directory cannot be made does not start', (t) => {
   writeFileSync(notADirectory, '');
   const fresh = { ...process.env, RUNNER_TEMP: notADirectory };
   delete fresh.CLUED_TEST_IDENTITY_DIR;
-  const run = spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), '--run', 'retrigger-counter', '--root', ROOT],
+  const run = spawnSync(process.execPath, [inRoot('scripts/ci/ci-required-selection.mjs'), '--run', 'retrigger-counter', '--root', ROOT],
     { env: fresh, encoding: 'utf8' });
   assert.equal(run.status, selection.TEST_IDENTITY_EXIT, run.stderr);
   assert.match(run.stderr, /test identity/);
@@ -2159,8 +2162,8 @@ test('a run whose identity directory cannot be made does not start', (t) => {
 // runs suites through it sets CLUED_UNDER_TEST itself.
 test('every workflow step that runs suites through the selector sets CLUED_UNDER_TEST', () => {
   let steps = 0;
-  for (const name of readdirSync(path.join(ROOT, '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f))) {
-    const text = readFileSync(path.join(ROOT, '.github', 'workflows', name), 'utf8');
+  for (const name of readdirSync(inRoot('.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f))) {
+    const text = readFileSync(inRoot('.github', 'workflows', name), 'utf8');
     for (const step of text.split(/\n(?=\s*- (?:name|uses|id):)/)) {
       if (!/ci-required-selection\.mjs --run|"\$SELECTOR" --run/.test(step)) continue;
       steps += 1;
@@ -2173,7 +2176,7 @@ test('every workflow step that runs suites through the selector sets CLUED_UNDER
 // Gap A (FABLE r8 B2): a command a pull request adds to a suite runs in that pull request's required check.
 test('the trusted CLI runs a command added by this PR and its failure fails the suite', (t) => {
   const { root, dir, change } = candidateSelector(t);
-  const trusted = path.join(ROOT, 'scripts/ci/ci-required-selection.mjs');
+  const trusted = inRoot('scripts/ci/ci-required-selection.mjs');
   // As in the required check: the trusted base's selector on the candidate checkout, in Actions (no local slot).
   const run = () => spawnSync(process.execPath, [trusted, '--run', 'retrigger-counter', '--root', root],
     { env: { ...childEnv(), GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40) }, encoding: 'utf8' });
@@ -2235,7 +2238,7 @@ test('candidate commands: no known-failure allowance, nothing outside the checko
 });
 
 // As the required check runs: the trusted selector (given) on the candidate checkout, in Actions (no local slot).
-const runCandidate = (root, id = 'retrigger-counter', trusted = path.join(ROOT, 'scripts/ci/ci-required-selection.mjs')) =>
+const runCandidate = (root, id = 'retrigger-counter', trusted = inRoot('scripts/ci/ci-required-selection.mjs')) =>
   spawnSync(process.execPath, [trusted, '--run', id, '--root', root], { env: { ...childEnv(), GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40) }, encoding: 'utf8' });
 
 const groupLines = (out) => out.split(/\r?\n/).filter((line) => line.startsWith('::group::'));
@@ -2249,8 +2252,8 @@ test('a command added by a module the candidate selector imports runs although t
     const dir = path.join(root, 'scripts/ci');
     mkdirSync(dir, { recursive: true });
     copyToolchain(root);
-    for (const name of SELECTOR_IMPORTS) copyFileSync(path.join(ROOT, 'scripts/ci', name), path.join(dir, name));
-    writeFileSync(path.join(dir, 'ci-required-selection.mjs'), `${readFileSync(path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), 'utf8')}
+    for (const name of SELECTOR_IMPORTS) copyFileSync(inRoot('scripts/ci', name), path.join(dir, name));
+    writeFileSync(path.join(dir, 'ci-required-selection.mjs'), `${readFileSync(inRoot('scripts/ci/ci-required-selection.mjs'), 'utf8')}
 import { ADDED } from './suite-additions.mjs';
 SUITE_COMMANDS['retrigger-counter'].push(...ADDED);
 `);
@@ -2351,7 +2354,7 @@ test('L1: a test file added to a command whose switch takes a separate value run
   // The trusted selector runs as the CLI, before a line appended to it would: its list is edited in place.
   const trusted = candidateSelector(t);
   const entry = "'retrigger-counter': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/retrigger-counter.test.mjs'] }],";
-  const source = readFileSync(path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), 'utf8');
+  const source = readFileSync(inRoot('scripts/ci/ci-required-selection.mjs'), 'utf8');
   assert.ok(source.includes(entry));
   writeFileSync(path.join(trusted.dir, 'ci-required-selection.mjs'),
     source.replace(entry, `'retrigger-counter': [${JSON.stringify(trustedCommand)}],`));
@@ -2484,7 +2487,7 @@ test('a known-failure command adds the trusted reporter, warns on known failures
   let seen;
   const spawn = (command, args) => { seen = args; return { status: 1 }; };
   const report = (events) => () => events.map((event) => JSON.stringify(event)).join('\n');
-  const abs = (file) => path.join(ROOT, file);
+  const abs = (file) => inRoot(file);
   const summary = { type: 'summary', counts: {}, success: false };
   // Its own runner temporary directory: in CI os.tmpdir() is the job's RUNNER_TEMP, whose flaky record is the job's (f44b11aa).
   const env = { RUNNER_TEMP: mkdtempSync(path.join(os.tmpdir(), 'known-reporter-')) };
@@ -2660,7 +2663,7 @@ test('a platform step runs every selected suite, names each result, fails when a
 // file's, as in the job. The tool splits its own path on "/" to find its name, which a Windows path never contains.
 // The job is read from the workflow GitHub runs (.github/workflows): before step 2 of ADR 0032 there was no such
 // workflow, so nothing published ci-suites-windows and this test could not find the job.
-const WINDOWS_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'whimwren-required-tests-windows.yml');
+const WINDOWS_WORKFLOW = inRoot('.github', 'workflows', 'whimwren-required-tests-windows.yml');
 
 function windowsJob() {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
@@ -2740,8 +2743,8 @@ test('a change that breaks only on Windows fails ci-suites-windows and passes th
 // whimwren-required-tests.yml (丁′), and its name is the check's name only when it runs. On a node runner nothing is
 // downloaded; on a hosted machine (place chose it) Node 24 and Python 3.12 are set up first, and only there.
 test('the Windows job of the workflow selects and runs with the trusted selection where place routes it', () => {
-  const live = readFileSync(path.join(ROOT, '.github', 'workflows', 'whimwren-required-tests.yml'), 'utf8');
-  assert.ok(!existsSync(path.join(ROOT, 'work', 'ci-required-tests-v1', 'clued-required-tests-windows.candidate.yml')), 'one copy: the workflow');
+  const live = readFileSync(inRoot('.github', 'workflows', 'whimwren-required-tests.yml'), 'utf8');
+  assert.ok(!existsSync(inRoot('work', 'ci-required-tests-v1', 'clued-required-tests-windows.candidate.yml')), 'one copy: the workflow');
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
   const between = (source, from, to) => source.slice(source.indexOf(from), source.indexOf(to));
   assert.equal(between(text, '  place:\n', '\n\n  # One step selects'), between(live, '  place:\n', '\n\n  clued-cloud-tests:\n'),
@@ -2825,10 +2828,10 @@ test('bors staging, Windows side: T is resolved on main before the trusted selec
 // main, and only T, the root of the member chain, is a trusted base. Each required job's push-baseline step runs here as
 // it does on the runner: its own script, its own shell, a real Git checkout whose origin/main is T and holds this
 // change's scripts/ci/ci-base.mjs and runner hook (the step loads both from main).
-const LINUX_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'whimwren-required-tests.yml');
+const LINUX_WORKFLOW = inRoot('.github', 'workflows', 'whimwren-required-tests.yml');
 
 // 戊′: gitleaks and contract-placement are whimwren-boarding.yml's (on the PR head); its trivy resolves no base.
-const BOARDING_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'whimwren-boarding.yml');
+const BOARDING_WORKFLOW = inRoot('.github', 'workflows', 'whimwren-boarding.yml');
 
 const BASELINE_JOBS = [[LINUX_WORKFLOW, 'clued-cloud-tests'], [LINUX_WORKFLOW, 'ci-suites'], [LINUX_WORKFLOW, 'migration-verify'],
   [BOARDING_WORKFLOW, 'gitleaks'], [BOARDING_WORKFLOW, 'contract-placement'],
@@ -2869,9 +2872,9 @@ function trainCheckout(t) {
   };
   git('init', '-q', '-b', 'work');
   mkdirSync(path.join(dir, 'scripts', 'runner'), { recursive: true });
-  copyFileSync(path.join(ROOT, 'scripts', 'runner', 'clued-runner-job-started.mjs'), path.join(dir, 'scripts', 'runner', 'clued-runner-job-started.mjs'));
+  copyFileSync(inRoot('scripts', 'runner', 'clued-runner-job-started.mjs'), path.join(dir, 'scripts', 'runner', 'clued-runner-job-started.mjs'));
   mkdirSync(path.join(dir, 'scripts', 'ci'), { recursive: true });
-  copyFileSync(path.join(ROOT, 'scripts', 'ci', 'ci-base.mjs'), path.join(dir, 'scripts', 'ci', 'ci-base.mjs'));
+  copyFileSync(inRoot('scripts', 'ci', 'ci-base.mjs'), path.join(dir, 'scripts', 'ci', 'ci-base.mjs'));
   git('add', '-A');
   git('commit', '-q', '-m', 'T');
   const T = git('rev-parse', 'HEAD'), tree = git('rev-parse', 'HEAD^{tree}');
@@ -3008,7 +3011,7 @@ for (const [file, id] of BASELINE_JOBS) {
       for (const suite of baseSuites) {
         let compared = 0;
         for (const command of SUITE_COMMANDS[suite]) {
-          const argv = expandArgv(command.argv, { cwd: path.join(ROOT, command.cwd), root: ROOT, base, report: path.join(repo.dir, 'r.json') });
+          const argv = expandArgv(command.argv, { cwd: inRoot(command.cwd), root: ROOT, base, report: path.join(repo.dir, 'r.json') });
           const at = argv.indexOf('--base');
           if (at < 0) continue;
           assert.equal(argv[at + 1], expected, `${suite}: ${argv.join(' ')}`);
@@ -3033,13 +3036,13 @@ test('in a CI job, --run and --run-selected without a base commit start no comma
   const tools = path.join(dir, 'scripts/ci');
   mkdirSync(tools, { recursive: true });
   copyToolchain(dir);
-  for (const name of SELECTOR_IMPORTS) copyFileSync(path.join(ROOT, 'scripts/ci', name), path.join(tools, name));
+  for (const name of SELECTOR_IMPORTS) copyFileSync(inRoot('scripts/ci', name), path.join(tools, name));
   const tail = `for (const key of Object.keys(SUITES['ci-suites'])) delete SUITES['ci-suites'][key];
 SUITES['ci-suites']['retrigger-counter'] = ['**'];
 delete SUITE_PLATFORMS['retrigger-counter'];
 SUITE_COMMANDS['retrigger-counter'] = [{ cwd: '.', argv: ['node', '-e', "require('node:fs').writeFileSync('started', '')"] }];`;
   const selector = path.join(tools, 'ci-required-selection.mjs');
-  writeFileSync(selector, `${readFileSync(path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), 'utf8')}\n${tail}\n`);
+  writeFileSync(selector, `${readFileSync(inRoot('scripts/ci/ci-required-selection.mjs'), 'utf8')}\n${tail}\n`);
   const root = path.join(dir, 'checkout');
   mkdirSync(root);
   const started = path.join(root, 'started');
@@ -3092,11 +3095,11 @@ test('the release workflow and its grant script select the release door flow dat
 // which clued-cloud runs) was also said to run in no suite.
 test('run-files 13: the entry refuses with its reason and exit 2 a file no suite runs and one only a running test imports', () => {
   const quote = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const { tests } = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/ci-uncovered-tests.json'), 'utf8'));
-  const uncovered = tests.find((entry) => !entry.path.includes('*') && entry.path.endsWith('.test.mjs') && existsSync(path.join(ROOT, entry.path))).path;
+  const { tests } = JSON.parse(readFileSync(inRoot('scripts/ci/ci-uncovered-tests.json'), 'utf8'));
+  const uncovered = cloudPathIn(ROOT, tests.find((entry) => !entry.path.includes('*') && entry.path.endsWith('.test.mjs') && existsSync(inRoot(entry.path))).path);
   const imported = 'scripts/ci/main-entry-realpath.test.mjs';
-  const importer = 'apps/clued-cloud/tests/local-dev-tools.test.mjs';
-  assert.match(readFileSync(path.join(ROOT, importer), 'utf8'), /import '\.\.\/\.\.\/\.\.\/scripts\/ci\/main-entry-realpath\.test\.mjs';/);
+  const importer = cloudPathIn(ROOT, 'apps/clued-cloud/tests/local-dev-tools.test.mjs');
+  assert.match(readFileSync(inRoot(importer), 'utf8'), /import '\.\.\/\.\.\/\.\.\/scripts\/ci\/main-entry-realpath\.test\.mjs';/);
   const run = spawnSync(process.execPath, ['scripts/ci/ci-required-selection.mjs', '--run-files', 'clued-cloud', uncovered, imported],
     { cwd: ROOT, encoding: 'utf8', input: '', timeout: 120_000, env: { ...process.env, GITHUB_ACTIONS: '' } });
   const output = run.stdout + run.stderr;
@@ -3110,7 +3113,7 @@ test('run-files 13: the entry refuses with its reason and exit 2 a file no suite
 // What the entry awaits may never settle (a module cycle, a promise nothing resolves): Node then ends the process with the
 // event loop empty. The entry says so and exits 1, not 13 or 0 with nothing said; a result or an error still decides the exit.
 test('the entry reports an exit before its run settled, and exits with the run\'s result or error otherwise', () => {
-  const entry = pathToFileURL(path.join(ROOT, 'scripts/ci/ci-required-selection.mjs')).href;
+  const entry = pathToFileURL(inRoot('scripts/ci/ci-required-selection.mjs')).href;
   const run = (body) => spawnSync(process.execPath, ['--input-type=module', '-e', `import { runEntry } from ${JSON.stringify(entry)};\n${body}`],
     { encoding: 'utf8', input: '', timeout: 60_000, env: { ...process.env, GITHUB_ACTIONS: '' } });
   const hung = run('runEntry(() => new Promise(() => {}));');
@@ -3135,7 +3138,7 @@ const SPLICE_RUNTIME_INPUTS = ['apps/clued-cloud/worker/ci-connection-renew.cont
 // a new URL('<relative path>', import.meta.url), each resolved from the file's own directory.
 function spliceRuntimeReferences(file) {
   const directory = path.posix.dirname(file);
-  const text = readFileSync(path.join(ROOT, file), 'utf8');
+  const text = readFileSync(inRoot(file), 'utf8');
   const found = new Set();
   for (const match of text.matchAll(/path\.join\(\s*repo\s*,\s*['"]([^'"]+)['"]\s*\)/g)) {
     if (/^(?:apps|work)\//.test(match[1])) found.add(path.posix.normalize(match[1]));
@@ -3162,14 +3165,14 @@ function bundleClosure(entry) {
     seen.add(file);
     if (file.endsWith('.json')) continue; // a bundle emits the JSON, it has no imports of its own
     const directory = path.posix.dirname(file);
-    const text = readFileSync(path.join(ROOT, file), 'utf8');
+    const text = readFileSync(inRoot(file), 'utf8');
     for (const match of [...text.matchAll(/\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/g), ...text.matchAll(/\bimport\s*['"](\.{1,2}\/[^'"]+)['"]/g)]) {
       const base = path.posix.normalize(path.posix.join(directory, match[1]));
       if (base.includes('/node_modules/')) continue;
       const candidates = [base, ...['.ts', '.mjs', '.js', '.json'].map((ext) => base + ext),
         ...['/index.ts', '/index.mjs', '/index.js'].map((ext) => base + ext)];
       const resolved = candidates.find((candidate) => !candidate.endsWith('.d.ts') && !candidate.endsWith('.d.mts')
-        && existsSync(path.join(ROOT, candidate)) && statSync(path.join(ROOT, candidate)).isFile());
+        && existsSync(inRoot(candidate)) && statSync(inRoot(candidate)).isFile());
       if (resolved) pending.push(resolved);
     }
   }
@@ -3648,7 +3651,7 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   assert.ok(Array.isArray(PREPUSH_COMMANDS) && PREPUSH_COMMANDS.length > 0, 'PREPUSH_COMMANDS is exported');
   for (const command of PREPUSH_COMMANDS) {
     for (const arg of command.argv.filter((item) => /\.(?:mjs|py)$/.test(item))) {
-      assert.ok(existsSync(path.join(ROOT, command.cwd, arg)), `${arg} (cwd ${command.cwd}) exists`);
+      assert.ok(existsSync(inRoot(command.cwd, arg)), `${arg} (cwd ${command.cwd}) exists`);
     }
   }
   assert.deepEqual(PREPUSH_COMMANDS[0], { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] });
@@ -3694,10 +3697,10 @@ test('runPrepush: the ledger check is red (1) naming no_final_newline for a new 
   const app = path.join(temp, 'apps/clued-cloud');
   mkdirSync(path.join(app, 'scripts'), { recursive: true });
   for (const file of ['package.json', 'scripts/migration-ledger.mjs', 'scripts/production-release-baseline.json']) {
-    copyFileSync(path.join(ROOT, 'apps/clued-cloud', file), path.join(app, file));
+    copyFileSync(cloudAppPath(ROOT, file), path.join(app, file));
   }
   for (const directory of ['supabase/migrations', 'supabase/ledger']) {
-    cpSync(path.join(ROOT, 'apps/clued-cloud', directory), path.join(app, directory), { recursive: true });
+    cpSync(cloudAppPath(ROOT, directory), path.join(app, directory), { recursive: true });
   }
   spawnSync('git', ['init', '-q', temp]);
   const ledger = SUITE_COMMANDS['clued-cloud'].find((command) => command.argv.join(' ') === 'npm run ledger:verify');
@@ -3762,7 +3765,7 @@ test('--run-prepush marks its environment as a test run, and needs --root', () =
   const env = {};
   selection.markTestRun(['--run-prepush', '--root', '.'], env);
   assert.equal(env.CLUED_UNDER_TEST, '1');
-  const missing = spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), '--run-prepush'], { encoding: 'utf8' });
+  const missing = spawnSync(process.execPath, [inRoot('scripts/ci/ci-required-selection.mjs'), '--run-prepush'], { encoding: 'utf8' });
   assert.equal(missing.status, 2, `${missing.stdout}${missing.stderr}`);
   assert.match(missing.stderr, /--run-prepush --root <tree>/);
 });
@@ -3808,7 +3811,7 @@ test('runPrepush: an earlier red stays 1 when a later command times out, does no
 // grew a listed file's real-clock uses passed every local run and went red only once pushed (twice on 11-30). One command
 // object: --run-prepush runs it against --base, --run-files runs it after the named tests against the run's pinned base.
 const CLOCK_FILES = Object.fromEntries(['test-clock-scan.mjs', 'test-clock-imports.mjs']
-  .map((file) => [`scripts/ci/${file}`, readFileSync(path.join(ROOT, 'scripts/ci', file), 'utf8')]));
+  .map((file) => [`scripts/ci/${file}`, readFileSync(inRoot('scripts/ci', file), 'utf8')]));
 
 // One real-clock use in a test file's text, spelled so that this file's own count does not move.
 const clockUse = (name) => `const ${name} = set${'Interval'}(() => {}, 1000); clear${'Interval'}(${name});\n`;
@@ -3847,7 +3850,7 @@ function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-ca
   const env = { ...process.env, CLUED_TEST_IDENTITY_DIR: dir };
   delete env.GITHUB_ACTIONS;
   delete env.NODE_TEST_CONTEXT;
-  const result = spawnSync(process.execPath, ['--import', pathToFileURL(loader).href, path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'),
+  const result = spawnSync(process.execPath, ['--import', pathToFileURL(loader).href, inRoot('scripts/ci/ci-required-selection.mjs'),
     '--run-prepush', '--root', root, ...extra], { encoding: 'utf8', env });
   return { status: result.status, text: `${result.stdout}${result.stderr}` };
 }
@@ -3936,7 +3939,7 @@ test('7938efeb PR-2 withClockScan: a red run (not interrupted) skips the scan, s
 // a fixture that imports a test runner under a non-test name (#1664) passed every local run and went red a whole CI round.
 // A git tree in which every suite command expands, with the coverage check's own import closure; its first commit is the base.
 const COVERAGE_FILES = ['check-tests-covered.mjs', 'ci-required-selection.mjs', 'test-env.mjs', 'test-clock-scan.mjs',
-  'test-clock-imports.mjs', 'ci-test-failures-reporter.mjs'].map((file) => `scripts/ci/${file}`);
+  'test-clock-imports.mjs', 'ci-test-failures-reporter.mjs', 'cloud-app.mjs'].map((file) => `scripts/ci/${file}`);
 
 const COVERAGE_RED = /prepush 红：\(\.\) node scripts\/ci\/check-tests-covered\.mjs --base [0-9a-f]{40} 退出 1/;
 
@@ -3950,14 +3953,14 @@ function coverageTree(t, { orphan }) {
         if (dir) fixtureWrite(root, path.posix.join(command.cwd, dir, 'a.test.mjs'), '');
         if (arg === '{unit-tests}') {
           for (const script of ['select-tests.mjs', 'run-tests.mjs']) {
-            fixtureWrite(root, path.posix.join(command.cwd, 'scripts', script), readFileSync(path.join(ROOT, 'apps/clued-cloud/scripts', script), 'utf8'));
+            fixtureWrite(root, path.posix.join(command.cwd, 'scripts', script), readFileSync(cloudAppPath(ROOT, 'scripts', script), 'utf8'));
           }
           fixtureWrite(root, path.posix.join(command.cwd, 'tests/u.test.mjs'), '');
         }
       }
     }
   }
-  for (const file of COVERAGE_FILES) fixtureWrite(root, file, readFileSync(path.join(ROOT, file), 'utf8'));
+  for (const file of COVERAGE_FILES) fixtureWrite(root, file, readFileSync(inRoot(file), 'utf8'));
   // A test that imports the selector reaches the runner imports of the copied files: helpers, not misnamed tests.
   fixtureWrite(root, 'scripts/ci/s.test.mjs', "import './ci-required-selection.mjs';\n");
   fixtureGit(root, 'init', '--quiet');
@@ -3996,7 +3999,7 @@ test('62b35764 PREPUSH_COMMANDS: the vocabulary test is in the list and in a dir
   assert.ok(command, 'the vocabulary test is in PREPUSH_COMMANDS');
   assert.equal(command.cwd, 'work/independent-ci-resident-v1');
   const file = command.argv.at(-1);
-  assert.ok(existsSync(path.join(ROOT, command.cwd, file)), `${file} exists`);
+  assert.ok(existsSync(inRoot(command.cwd, file)), `${file} exists`);
   const dirs = SUITE_COMMANDS['resident-node'].flatMap((item) => item.argv.map((arg) => /^\{tests:(.+)\}$/.exec(arg)?.[1]).filter(Boolean));
   assert.ok(dirs.some((dir) => file.startsWith(`${dir}/`)), `${file} is under one of ${dirs.join(', ')}`);
 });
@@ -4006,7 +4009,7 @@ function vocabularyTree(t, { forbidden }) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const resident = 'work/independent-ci-resident-v1';
   const word = `${'gener'}ation`;
-  fixtureWrite(root, `${resident}/test/node-version-vocabulary.test.mjs`, readFileSync(path.join(ROOT, resident, 'test/node-version-vocabulary.test.mjs'), 'utf8'));
+  fixtureWrite(root, `${resident}/test/node-version-vocabulary.test.mjs`, readFileSync(inRoot(resident, 'test/node-version-vocabulary.test.mjs'), 'utf8'));
   fixtureWrite(root, `${resident}/config/naming-vocabulary.json`, JSON.stringify({ contract: 'clued.independent-ci.naming-vocabulary/1', scan: { migrationsFrom: '20261213120001' },
     forbidden: [{ id: 'word', pattern: word, flags: 'i', meaning: 'fixture' }], unrelated: [], legacy: [], pending: {} }));
   fixtureWrite(root, `${resident}/src/a.mjs`, 'export const a = 1;\n');
@@ -4071,7 +4074,7 @@ test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test 
 test('9ec3af0c migration-verify: every file the shard plan packs has a key in ci-shard-seconds.json (a split product is never weighed 1 second)', () => {
   // packShards weighs a file with no key at 1 second and untimed: the files a split leaves (train-executor-db-3/-4 after
   // train-executor-db was cut in four) looked free to the plan while the real run took minutes.
-  const table = new Map(Object.entries(JSON.parse(readFileSync(path.join(ROOT, 'scripts', 'ci', 'ci-shard-seconds.json'), 'utf8'))));
+  const table = new Map(Object.entries(JSON.parse(readFileSync(inRoot('scripts', 'ci', 'ci-shard-seconds.json'), 'utf8'))));
   const plan = selection.planShards('migration-verify', { root: ROOT, env: { CI_BASE_SHA: '1'.repeat(40) }, platform: 'linux', total: 3, seconds: table, log: () => {} });
   const untimed = [...plan.values()].flat().filter((step) => step.accepts?.length > 0).flatMap((step) => step.units).filter((unit) => !unit.timed).map((unit) => unit.key);
   assert.ok([...plan.values()].flat().some((step) => step.accepts?.some((file) => file.endsWith('train-executor-db-4.test.mjs'))), 'the plan lists the split files');
@@ -4108,7 +4111,7 @@ test('0c6f1017 run-files: a suite that does not run the executor still refuses, 
 // every file of the package tree (universal.mjs selectTree, the one rule of what a package holds) and every TOOLS entry selects it, so a file
 // added to the chain later cannot reach main without the rehearsal.
 test('e4117208: fleet-publish-chain is selected by every TOOLS entry and every file selectTree takes, and runs its two solo files', async () => {
-  const fleet = path.join(ROOT, 'work', 'independent-ci-resident-v1', 'rollout', 'fleet');
+  const fleet = inRoot('work', 'independent-ci-resident-v1', 'rollout', 'fleet');
   const { TOOLS, gitTree } = await import(pathToFileURL(path.join(fleet, 'fleet-plan.mjs')).href);
   const { selectTree } = await import(pathToFileURL(path.join(fleet, 'universal.mjs')).href);
   const { listing, read } = await gitTree({ root: ROOT, commit: 'HEAD' });
@@ -4125,7 +4128,7 @@ test('e4117208: fleet-publish-chain is selected by every TOOLS entry and every f
     assert.ok(SUITE_COMMANDS['fleet-publish-chain'].some((command) => command.soloShard && command.perFile && command.argv.some((arg) => path.posix.join(command.cwd, arg) === test)), `the suite runs ${test} as a solo shard`);
   }
   // resident-node's {tests:rollout/test} must not take either of them (the split added the second file).
-  const resident = path.join(ROOT, 'work', 'independent-ci-resident-v1');
+  const resident = inRoot('work', 'independent-ci-resident-v1');
   const expanded = selection.expandArgv(['node', '--test', '{tests:rollout/test}'], { cwd: resident, root: ROOT, base: 'f'.repeat(40), hosted: false });
   // positive control: the directory is expanded to its other test files
   assert.ok(expanded.some((arg) => arg.endsWith('fleet-upgrade.test.mjs')), 'rollout/test expansion includes fleet-upgrade.test.mjs');

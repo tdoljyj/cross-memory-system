@@ -35,6 +35,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { cloudAppPath } from './cloud-app.mjs';
 
 export const INFRASTRUCTURE = 'real_database_infrastructure:';
 const FAILURE = 'real_database:';
@@ -49,7 +50,8 @@ export const BACKUP_IMAGES = Object.freeze([`postgres@${DIGEST}`, `public.ecr.aw
 export const PULL_ATTEMPTS = 3;
 const LOCK_SECONDS = 300;
 const SOCKET = 'unix:///var/run/docker.sock';
-const CONFIG = 'apps/clued-cloud/supabase/config.toml';
+// Whimwren 改名 B5-T1 过渡：配置在本检出里实际存在的云端应用目录下（apps/whimwren-cloud 优先，否则 apps/clued-cloud）。
+const configAt = (root) => cloudAppPath(root, 'supabase', 'config.toml');
 const FRESH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'clued-g4-fresh-start.mjs');
 
 const supabase = (command, env) => ['npx', '--yes', ...(env.HOME ? ['--cache', path.join(env.HOME, '.npm')] : []), '--prefer-offline',
@@ -168,7 +170,7 @@ export async function realDatabase({ argv = process.argv.slice(2), env = process
       infrastructure(`the Docker start lock was not taken in ${LOCK_SECONDS} s (flock ${exitText(flock.status)})`);
       return;
     }
-    config = readFileSync(path.join(root, CONFIG), 'utf8');
+    config = readFileSync(configAt(root), 'utf8');
     marker = path.join(work, `clued-g4-fresh-${id}-1.json`);
     let from = runtime.now();
     at.start = from;
@@ -226,7 +228,7 @@ export async function realDatabase({ argv = process.argv.slice(2), env = process
         infrastructure(`clued-g4-fresh-start.mjs --cleanup ${exitText(cleanup.status)}; what is left is in ${marker}`);
       }
     }
-    if (config !== null) writeFileSync(path.join(root, CONFIG), config);
+    if (config !== null) writeFileSync(configAt(root), config);
     // The marker of a failed cleanup says what is left; otherwise nothing of this run stays behind.
     if (work && !keep) rmSync(work, { recursive: true, force: true });
   }

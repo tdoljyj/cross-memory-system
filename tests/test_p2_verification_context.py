@@ -43,7 +43,7 @@ class FakeClock:
 
 class VerificationContextFixture(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="clued-p2-context-")
+        self.temp = tempfile.TemporaryDirectory(prefix="whimwren-p2-context-")
         self.root = Path(self.temp.name)
         self.repo = self.root / "repo"
         self.bundle = self.repo / "bundle"
@@ -559,7 +559,7 @@ class RealRequestCallChains(unittest.TestCase):
         python_dir = Path(sys.executable).parent
         git_dir = Path(shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe").parent
 
-        with tempfile.TemporaryDirectory(prefix="clued-p2-pwsh-") as temp_name:
+        with tempfile.TemporaryDirectory(prefix="whimwren-p2-pwsh-") as temp_name:
             temp = Path(temp_name)
             repo = temp / "repo"
             repo.mkdir()

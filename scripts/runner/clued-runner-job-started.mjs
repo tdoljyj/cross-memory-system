@@ -1384,6 +1384,7 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
 // The public configuration is read from trusted default-branch contents,
 // never from a pull request's checkout or environment overrides. The query
 // carries no Binding token, private lease key, or admission App credential.
+export const PUBLIC_CONFIG_APPS = Object.freeze(["apps/clued-cloud", "apps/whimwren-cloud"]);
 export async function decideWithCurrentEpoch(options) {
   const { env, readFile = fs.readFileSync, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), timeoutSignal = null } = options;
   const fetchImpl = hookReads({ env, fetchImpl: options.fetchImpl, sleep, now, timeoutSignal });
@@ -1393,7 +1394,14 @@ export async function decideWithCurrentEpoch(options) {
   const repository = env.CLUED_RUNNER_HOOK_REPOSITORY;
   const defaultBranch = (env.CLUED_RUNNER_HOOK_DEFAULT_BRANCH ?? "").trim() || "main";
   const token = await readToken({ env, fetchImpl, readFile, now, repository });
-  const configuration = await github(fetchImpl, token, `/repos/${repository}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=${encodeURIComponent(defaultBranch)}`);
+  // Whimwren 改名 B5-T1 过渡：应用目录将从 apps/clued-cloud 整体挪到 apps/whimwren-cloud。先读旧位置（挪动前只这一次请求），
+  // 默认分支上没有（404）再读新位置；两个位置都没有时照旧拒绝。收尾（B8）时改成只读新位置。
+  let configuration = null;
+  for (const app of PUBLIC_CONFIG_APPS) {
+    configuration = await github(fetchImpl, token, `/repos/${repository}/contents/${app}/app/supabase-public-config.ts?ref=${encodeURIComponent(defaultBranch)}`,
+      { allowMissing: true });
+    if (configuration !== null) break;
+  }
   if (configuration?.type !== "file" || configuration.encoding !== "base64"
     || typeof configuration.content !== "string" || configuration.content.length > 32768)
     throw new Error("Trusted Clued public configuration is unavailable");

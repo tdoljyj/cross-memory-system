@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {assertControllerIdentity} from './clued-merge-reconcile-host.mjs';
 import {readReconcileActivation} from './clued-merge-reconcile-gate.mjs';
+import {cloudAppDir} from './cloud-app.mjs';
 
 export const SOURCE_FILE='scripts/ci/clued-merge-reconcile-source.json';
 export const WORKFLOW_FILE='.github/workflows/whimwren-merge-reconcile.yml';
@@ -15,12 +16,14 @@ const fail=(reason='invalid registration')=>{throw Error('MERGE_RECONCILE_SOURCE
 export const canonical=x=>Array.isArray(x)?x.map(canonical):x!==null&&typeof x==='object'?
   Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
 const directories=['scripts/ci','scripts/runner','.github/workflows','.github/actions/ci-temporary-storage'];
-const individualFiles=['config/merge-admission-policy.json','config/clued-mechanical-files.json',
-  'apps/clued-cloud/app/supabase-public-config.ts','apps/clued-cloud/package.json','apps/clued-cloud/package-lock.json'];
+// Whimwren 改名 B5-T1 过渡：云端应用的三个文件按工作区里实际存在的应用目录取（新目录 apps/whimwren-cloud 优先，否则旧目录）。
+const individualFilesIn=workspace=>{const app=cloudAppDir(workspace);
+  return ['config/merge-admission-policy.json','config/clued-mechanical-files.json',
+    `${app}/app/supabase-public-config.ts`,`${app}/package.json`,`${app}/package-lock.json`];};
 const included=name=>name!==SOURCE_FILE&&/\.(?:mjs|json|py|ps1|yml|yaml|sh|cmd)$/.test(name);
 
 export function sourceClosure(workspace){
-  const files=[];
+  const files=[],individualFiles=individualFilesIn(workspace);
   const walk=dir=>{for(const item of fs.readdirSync(path.join(workspace,dir),{withFileTypes:true})){
     const name=dir+'/'+item.name;
     if(item.isSymbolicLink())fail();
@@ -47,6 +50,7 @@ export function sourceClosure(workspace){
   return files.sort();
 }
 function committedClosure(workspace){
+  const individualFiles=individualFilesIn(workspace);
   // An explicit gitdir also accepts linked worktrees, without discovering a parent checkout.
   const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
   const tree=execFileSync('git',['--no-replace-objects','--git-dir=.git','--work-tree=.','ls-tree','-r','-z','HEAD',

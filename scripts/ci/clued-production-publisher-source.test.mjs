@@ -6,7 +6,8 @@ import {compilePublisherSource,registeredPublisherSource,registeredPublisherTran
   PUBLISHER_SOURCE_SCHEMA,PUBLISHER_LABELS,PUBLISHER_JOB_CONDITION,PUBLISHER_PROBE_LABELS,PUBLISHER_PROBE_CONDITION,PUBLISHER_QUALIFY_CONDITION} from './clued-production-publisher-source.mjs';
 import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 import {workflowJobs,gateFindings} from './clued-work-admission.mjs';
-const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
+const yaml=createRequire(cloudPackageJson())('yaml');
 const parseYaml=text=>{const d=yaml.parseDocument(text,{uniqueKeys:true});if(d.errors.length)throw d.errors[0];return d.toJS({maxAliasCount:0});};
 const file='.github/workflows/whimwren-cloud-production-release.yml';
 const registry=()=>JSON.parse(fs.readFileSync(new URL('./clued-production-publisher-sources.json',import.meta.url),'utf8'));

@@ -9,13 +9,14 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {scannerMatches,assertRegistryScannerClean,REGISTRY_FILES,MAX_LINE_CHARS} from './clued-registry-scan-guard.mjs';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 import {decodeWorkflowProfiles,encodeWorkflowProfiles,parseWorkflowProfiles,serializeWorkflowProfiles,
   registeredWorkflowSource,rolesForSource,roleDefinitionDigest,workflowBlob,
   REQUIRED_TESTS_SOURCE,
   WORKFLOW_PROFILES_MAX_BYTES,WORKFLOW_SOURCE_MAX_BYTES,WORKFLOW_SOURCE_MAX_LINES,
   WORKFLOW_SOURCE_MAX_LINE_BYTES} from './clued-workflow-profile.mjs';
 
-const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url));
+const require=createRequire(cloudPackageJson());
 const yaml=require('yaml');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const read=()=>parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url)));

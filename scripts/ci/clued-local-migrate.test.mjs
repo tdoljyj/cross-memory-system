@@ -6,8 +6,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { withCluster } from '../../apps/clued-cloud/scripts/production-schema-drift.mjs';
-import { md5, migrationsDirectory, readHistoricalThrough, readSqlDirectory } from '../../apps/clued-cloud/scripts/migration-ledger.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cloudAppPath } from './cloud-app.mjs';
+// Whimwren 改名 B5-T1 过渡：从实际存在的云端应用目录加载。
+const cloudScript = (name) => import(pathToFileURL(cloudAppPath(fileURLToPath(new URL('../..', import.meta.url)), 'scripts', name)).href);
+const { withCluster } = await cloudScript('production-schema-drift.mjs');
+const { md5, migrationsDirectory, readHistoricalThrough, readSqlDirectory } = await cloudScript('migration-ledger.mjs');
 import { migrationSources, verifyHistory } from './clued-g4-fresh-start.mjs';
 
 // Loaded by each test that uses it, so that the first test below (what PostgreSQL does with the CLI's shape)
