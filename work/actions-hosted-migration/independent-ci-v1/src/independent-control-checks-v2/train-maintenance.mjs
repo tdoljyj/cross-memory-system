@@ -121,6 +121,13 @@ const AUDIT_RESTART_NOW = Object.freeze(['TRAIN_MAIN_REWRITTEN', 'TRAIN_LEGACY_R
 const freshFull = () => ({ state: 'none', via: null, startedAt: null, completedAt: null, onSince: null, mainSha: null, nextPage: 1, nextIndex: 0, prs: 0, commits: 0,
   heads: 0, revoked: 0, unconfirmed: 0, wouldRevoke: 0, calls: 0, ms: 0, reason: null, scope: 'all', scopeReason: null });
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+// PLAN-85203b96（租约到期另一台接手）。演练：成员 head 提交带这一行 trailer，列车在该批以代次 2 取得后放弃、不归还（租约自然到期，下一拍接手）。
+export const DRILL_TRAILER = 'Clued-Drill: batch-lease-expiry';
+const DRILL_LINE = /^Clued-Drill:[ \t]*batch-lease-expiry[ \t]*$/m;
+// B 项：拍内读到 ci_head_lease_held 带 ci_retry_after，距到期不超过一个批租约（90 秒）时原地等到点再接手，不留给下一次触发（cron 最长 10 分钟）。
+// 到期点还须落在本拍 STAGE_WORK_BEFORE_MS 之内，等完留得下接手后的工作。多等 1 秒：服务端按 expires_at<=t 判到期，防两端钟差。
+export const LEASE_WAIT_MAX_MS = 90_000;
+const LEASE_WAIT_MARGIN_MS = 1_000;
 // While the take-over sweep runs, discover the unique open PR whose Native Task projection
 // names the queue's current claim. Only mode on may auto-bind a uniquely authorized head.
 // At most this many of the most recently updated open PRs into main are read per run.
@@ -261,7 +268,7 @@ const workHandle = ({ work_key, generation, lease_version }) => ({ work_key, gen
 // executorAppId (己′＋乙′, PLAN-cicd-endstate-v3-20261130 §2.2): the App main's rules and the landing route are read as; the node entry
 // leaves it (this App), the train tick (scripts/ci/clued-train-hosted.mjs) passes the hosted admission App.
 async function runSharedTrain({ job, trainV2: train, github, native, landing, trainLanding, admission, live = () => {},
-  clock = Date.now, startedAt, executorAppId = APP_ID }, fx) {
+  clock = Date.now, startedAt, executorAppId = APP_ID, sleep = wait, notice = line => console.log(line) }, fx) {
   validateTrainRun(job);
   const scope = train?.scope;
   let onDuty = false, mainSha = null, rules = null, route = null, appScans = null, openFrontBatch = null;
@@ -320,6 +327,18 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       ...(typeof reason === 'string' && WAIT_REASON_CODE.test(reason) ? { reason } : {}),
       batch: code === 'ACTIVE_BATCH' ? await batchWait(view) : null };
     return facts(running ? 'TRAIN_FRONT_BATCH_RUNNING' : 'TRAIN_QUEUE_WAITING');
+  };
+  // B 项：本拍至多等一次。reply 是 batch_reserve / batch_acquire 的拒绝；等过了返回 true（调用方重读待办、接手）。
+  let leaseWaited = false;
+  const waitLease = async reply => {
+    if (leaseWaited || reply?.status !== 'rejected' || reply.error_code !== 'ci_head_lease_held') return false;
+    const until = Date.parse(reply.ci_retry_after ?? '');
+    if (!Number.isFinite(until) || until - clock() > LEASE_WAIT_MAX_MS || until - startedAt > STAGE_WORK_BEFORE_MS) return false;
+    leaseWaited = true;
+    live();
+    await sleep(Math.max(0, until - clock()) + LEASE_WAIT_MARGIN_MS);
+    live();
+    return true;
   };
   const pendingWork = async () => {
     const pending = await command('work_pending');
@@ -385,23 +404,27 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const dueBatches = pending.work.filter(item => item.action === 'batch_acquire');
     const receiveMax = trainLanding.batchChain === true ? BATCH_MAX_LIMIT : 1;
     const seenBatches = new Set();
+    const takeDue = async () => {
     while (dueBatches.length) {
       const dueBatch = dueBatches.shift();
       if (!HASH.test(dueBatch.batchId ?? '') || !Number.isSafeInteger(dueBatch.member_count)
         || dueBatch.member_count < 1 || dueBatch.member_count > receiveMax || seenBatches.has(dueBatch.batchId)) continue;
       seenBatches.add(dueBatch.batchId);
-      const batch = await command('batch_acquire', { batchId: dueBatch.batchId });
+      let batch = await command('batch_acquire', { batchId: dueBatch.batchId });
+      if (await waitLease(batch)) batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
       lastView = batch;
       if (typeof train.keepMember === 'function') for (const member of sharedTrainMembers(batch.members) ?? []) await train.keepMember(member);
       await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
-        policyVersion: pending.policy_version, clock, live, fx, ready: batch => {
+        policyVersion: pending.policy_version, clock, live, fx, notice, ready: batch => {
           const [front] = batch.members;
           openFrontBatch = { pr: front.pr, headSha: front.headSha, claimId: front.claimId, baseSha: batch.baseSha,
             testSha: batch.testSha, testTree: batch.treeSha, since: isoOf(clock()), attempt: 1,
             ...(batch.members.length > 1 ? { members: batch.members.map(({ pr, headSha }) => ({ pr, headSha })) } : {}) };
         } });
       if (openFrontBatch) return facts('OPEN_FRONT_BATCH');
+      // 演练放弃（processSharedBatch）：批留着不归还，本拍按等待计，不再往下走（接手留给到期后的下一拍）。
+      if (fx.drill) return await waiting('ACTIVE_BATCH');
       const refreshed = await pendingWork();
       if (refreshed.policy_version !== policyVersion) return await waiting('POLICY_CHANGED');
       // 项 A（PLAN-train-f-leftovers-20261203）：循环后按最后一次读到的待办走，不再凡有进展就收手。前批在这一步结清（落地收尾、
@@ -410,6 +433,25 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       pending = refreshed;
       dueBatches.push(...refreshed.work.filter(item => item.action === 'batch_acquire' && !seenBatches.has(item.batchId)));
     }
+    return null;
+    };
+    // B 项（PLAN-85203b96 2.3）：有未结批、待办里没有可接的批，说明批还被别处持着（到期的批待办会列出）。work_pending 不带到期点，读批视图的
+    // expiresAt（与 ci_retry_after 同值）；不超过一个批租约就原地等到点，重读待办，接手。读不到只是不等。
+    if (!dueBatches.length && pending.active_batch) {
+      for (const id of activeIds.slice(0, 2)) {
+        let view = null;
+        try { view = await command('batch_read', { batchId: id }); } catch { view = null; }
+        if (!(await waitLease({ status: 'rejected', error_code: 'ci_head_lease_held', ci_retry_after: view?.expiresAt }))) continue;
+        pending = await pendingWork();
+        if (pending.policy_version !== policyVersion) return await waiting('POLICY_CHANGED');
+        mainSha = (await github.readBranchHead('main')).sha;
+        if (!SHA.test(mainSha ?? '')) { mainSha = null; return facts('TRAIN_SOURCE_UNREADABLE'); }
+        dueBatches.push(...pending.work.filter(item => item.action === 'batch_acquire' && !seenBatches.has(item.batchId)));
+        break;
+      }
+    }
+    const dueTaken = await takeDue();
+    if (dueTaken) return dueTaken;
     const firstQueue = pending.work.find(item => item.action === 'merge_queue_join');
     if (firstQueue) {
       await evaluateSharedQueue({ item: firstQueue, job, github, admission, train, command, live, clock });
@@ -490,11 +532,22 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       return await waiting('QUEUE_BOARDING', { prs: holding });
     if ((await github.readBranchHead('main')).sha !== mainSha) return await waiting('MAIN_MOVED');
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
+    // B 项：有未结批在手、到期点就在 90 秒内：原地等到点，重读待办，接手到期的批（同一次调用）。
+    if (batch?.error_code === 'ci_head_lease_held' && await waitLease(batch)) {
+      pending = await pendingWork();
+      if (pending.policy_version !== policyVersion) return await waiting('POLICY_CHANGED');
+      mainSha = (await github.readBranchHead('main')).sha;
+      if (!SHA.test(mainSha ?? '')) { mainSha = null; return facts('TRAIN_SOURCE_UNREADABLE'); }
+      dueBatches.push(...pending.work.filter(item => item.action === 'batch_acquire' && !seenBatches.has(item.batchId)));
+      const taken = await takeDue();
+      if (taken) return taken;
+      return await waiting('ACTIVE_BATCH');
+    }
     let code = 'ACTIVE_BATCH', view = null;
     if (batch?.batchId === batchKey(mainSha, ready, batch) && batch?.state === 'forming') {
       view = batch;
       await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion: pending.policy_version,
-        clock, live, fx });
+        clock, live, fx, notice });
     } else if (batch?.status === 'rejected' && batch.error_code !== 'ci_head_lease_held') {
       // 任务 92483ad3（PLAN-train-head-rank-stall-20261203 §3.2）：组批被拒不是“在等”，这一拍带原因判红（入口 hostedTickFailure）。
       // 有别的未结批（ci_head_lease_held）才是等待。名次规则改对之后（M/20261204010000）只剩竞态偶发，下一拍重读待办即自愈。
@@ -841,11 +894,28 @@ export async function noteAffectedEscape(train, info) {
   try { await train.noteEscape(info); return true; } catch { return false; }
 }
 
-async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready }) {
+async function drillRequested(members, github) {
+  for (const member of members) {
+    try {
+      const commit = await github.readGitCommit(member.headSha);
+      if (typeof commit?.message === 'string' && DRILL_LINE.test(commit.message)) return true;
+    } catch { /* 读不到按没有 trailer 算 */ }
+  }
+  return false;
+}
+
+async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready, notice = () => {} }) {
   const members = sharedTrainMembers(batch.members);
   const alive = () => { live(); return Date.parse(batch.expiresAt) > clock(); };
   if (!members || !SHA.test(batch.baseSha ?? '') || !Number.isSafeInteger(batch.generation) || batch.generation < 1
     || batch.batchId !== batchKey(batch.baseSha, members, batch) || !alive()) return false;
+  // 演练（PLAN-85203b96 2.2）：经 batch_acquire 第一次重取（代次 2）、且某个成员 head 提交带 trailer：放弃这一批，一次写都不做、不归还，
+  // 租约到期后由下一拍接手（代次 3）。每批最多放弃一次；读不到提交按没有 trailer 算（辅助，出错只是不做）。
+  if (batch.generation === 2 && await drillRequested(members, github)) {
+    fx.drill = { batchId: batch.batchId, generation: batch.generation, expiresAt: batch.expiresAt };
+    notice(`::notice::CLUED_DRILL batch-lease-expiry abandoned batch=${batch.batchId} generation=2 expires_at=${batch.expiresAt}`);
+    return true;
+  }
   const handle = batchHandle(batch);
   const cleanup = (reason, member, extra = {}) => command('batch_cleanup', { ...handle, reason, observedBaseSha: mainSha,
     ...(member ? { blockedMember: member } : {}), ...extra });

@@ -655,7 +655,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       const body = await scoped(`/git/commits/${commitSha}`);
       if (body?.sha !== commitSha || !sha.test(body.tree?.sha ?? '') || !Array.isArray(body.parents) || body.parents.length > 16
         || body.parents.some(parent => !sha.test(parent?.sha ?? ''))) fail('invalid_commit_reply');
-      return { sha: commitSha, tree: body.tree.sha, parents: body.parents.map(parent => parent.sha) };
+      return { sha: commitSha, tree: body.tree.sha, parents: body.parents.map(parent => parent.sha), message: typeof body.message === 'string' ? body.message : null };
     },
     // The rules GitHub applies to one branch (quota phase 2, step 3a: stage 8 reads main's live before writing a
     // green). Metadata read, which every installation token of this port carries. One page; a full page is refused,

@@ -303,11 +303,20 @@ test('己′ ① 唯一执行者：没有节点在班、心跳全停，终版规
   assert.ok(w.log.includes('landing_send') && w.log.includes('landing_reconcile'));
 });
 
-test('己′ ② 两拍同时起：只一拍动手；另一拍读到批被持有、暂存写意图未裁决即退出，不写任何东西', async t => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  // Two ticks started together from an idle train: the server reserves one batch; the other tick's reserve is refused and it exits.
+// PLAN-85203b96 B 项：读到被持有的批、到期点在 90 秒内的拍原地等到点再接手。这里的睡眠是 setTimeout，时钟接管：到点前它不动手，
+// 本函数每让出一次事件循环拨 1 秒，直到 promise 返回。
+async function pumped(t, promise) {
+  let done = false;
+  const out = promise.finally(() => { done = true; });
+  for (let turns = 0; !done && turns < 400; turns++) { await new Promise(resolve => setImmediate(resolve)); t.mock.timers.tick(1_000); }
+  return out;
+}
+
+test('己′ ② 两拍同时起：只一拍动手；另一拍读到批被持有、暂存写意图未裁决，到点前不写任何东西', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
+  // Two ticks started together from an idle train: the server reserves one batch; the other tick's reserve is refused and it waits for the lease (B).
   const together = world({ app: EXECUTOR });
-  const results = await Promise.all([hostedTick(together, [], { strictLog: false }), hostedTick(together, [], { strictLog: false })]);
+  const results = await pumped(t, Promise.all([hostedTick(together, [], { strictLog: false }), hostedTick(together, [], { strictLog: false })]));
   assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }]);
   assert.deepEqual(together.effects.batches, [[41, 42]]);
   assert.equal(together.effects.staging.length, 1);
@@ -328,14 +337,19 @@ test('己′ ② 两拍同时起：只一拍动手；另一拍读到批被持有
   const merges = [];
   const merge = w.landing.mergeIntoBatchTmp;
   w.landing.mergeIntoBatchTmp = async input => { merges.push(input); return merge(input); };
-  const second = await hostedTick(w, [], { strictLog: false });
-  assert.deepEqual(second, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
-  // 任务 889bc340：有批在跑的拍多一次只读 batch_read（读批视图写进 facts.wait.batch），不写任何东西。
+  let secondDone = false;
+  const secondCall = hostedTick(w, [], { strictLog: false }).finally(() => { secondDone = true; });
+  for (let turns = 0; turns < 50 && !w.log.slice(before.log).includes('batch_read'); turns++) await new Promise(resolve => setImmediate(resolve));
+  // 任务 889bc340：有批在跑的拍多一次只读 batch_read（读批视图写进 facts.wait.batch），不写任何东西。B 项：到期点在 90 秒内，本拍停在睡眠里。
+  assert.equal(secondDone, false);
   assert.deepEqual(w.log.slice(before.log), ['role_probe', 'work_pending', 'batch_read']);
   assert.deepEqual([w.effects.batches.length, merges.length, w.effects.staging.length], [before.batches, 0, 0]);
   assert.deepEqual(w.refs, before.refs);
   release();
   assert.deepEqual(await first, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  // 前一拍归还后，第二拍到点接手：批已推过暂存，什么都不再写。
+  assert.deepEqual(await pumped(t, secondCall), { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  assert.deepEqual([w.effects.batches.length, merges.length], [before.batches, 0]);
   assert.equal(w.effects.staging.length, 1);
   assert.equal(w.refs.staging, w.effects.staging[0]);
 });
