@@ -3,6 +3,13 @@
 param([string]$From, [string]$Kit, [string]$Fake, [string]$Work, [string]$Version)
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
+# B7-4b: the node's brand is read off the guest's install root, never a switch; the code writes the Whimwren name and
+# the old Clued name is derived. The root named here is the old one until the root switch (PR-delta).
+function Get-EntryNodeBrand([string]$Path) { if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }; return 'clued' }
+function EntryNodeName([string]$Name) {
+  if ((Get-EntryNodeBrand 'C:\ProgramData\CluedIndependentCI\resident') -eq 'whimwren') { return $Name }
+  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+}
 
 function Get-EntryProperty($Object, [string]$Name) {
   if ($null -eq $Object) { return $null }
@@ -455,10 +462,11 @@ $script:EntryFailureEventReader = {
 #                     session, start, working set
 #   wslService        the WslService service's status now
 $script:EntryTaskSchedulerLogName = 'Microsoft-Windows-TaskScheduler/Operational'
-$script:EntryCompanionTaskNames = @('\Clued\CluedCIResidentCompanion', '\Clued\CluedCIResidentCompanionWslImport', '\Clued\CluedCIResidentCompanionFallback', '\Clued\CluedCIResidentNotifier')
+$script:EntryTaskFolder = '\' + (EntryNodeName 'Whimwren') + '\'
+$script:EntryCompanionTaskNames = @('WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionWslImport', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentNotifier' | ForEach-Object { $script:EntryTaskFolder + (EntryNodeName $_) })
 $script:EntryCompanionAccount = 'clued-companion'
 $script:EntryLogonFields = @('TargetUserSid', 'TargetUserName', 'TargetLogonId', 'LogonType', 'LogonProcessName', 'AuthenticationPackageName', 'ProcessName', 'Status', 'SubStatus', 'FailureReason')
-$script:EntryGuestProcessNames = @('wsl.exe', 'wslhost.exe', 'wslservice.exe', 'wslrelay.exe', 'vmmem', 'vmmemWSL', 'vmwp.exe', 'taskhostw.exe', 'CluedCompanionSupervisor.exe', 'node.exe')
+$script:EntryGuestProcessNames = @('wsl.exe', 'wslhost.exe', 'wslservice.exe', 'wslrelay.exe', 'vmmem', 'vmmemWSL', 'vmwp.exe', 'taskhostw.exe', (EntryNodeName 'WhimwrenCompanionSupervisor.exe'), 'node.exe')
 $script:EntryTaskEngineEventIds = @(104, 311, 314, 317)
 $script:EntryTaskLog = [ordered]@{ state = 'not-asked'; enabledBefore = $null; error = $null }
 
@@ -746,7 +754,7 @@ function Invoke-EntryProbes($Service = $null, [hashtable]$Accounts = $script:Ent
     $Service.Connect()
     $settings = $null; $version = '1.2'
     try {
-      $doc = New-Object Xml.XmlDocument; $doc.LoadXml([string]$Service.GetFolder('\Clued').GetTask('CluedCIResidentCompanion').Xml)
+      $doc = New-Object Xml.XmlDocument; $doc.LoadXml([string]$Service.GetFolder($script:EntryTaskFolder.TrimEnd('\')).GetTask((EntryNodeName 'WhimwrenCIResidentCompanion')).Xml)
       $ns = New-Object Xml.XmlNamespaceManager($doc.NameTable); $ns.AddNamespace('t', 'http://schemas.microsoft.com/windows/2004/02/mit/task')
       $settings = $doc.SelectSingleNode('/t:Task/t:Settings', $ns)
       if ($null -ne $settings) { $result.settings = 'companion'; $v = [string]$doc.DocumentElement.GetAttribute('version'); if ($v -cmatch '^1\.[0-9]$') { $version = $v } }

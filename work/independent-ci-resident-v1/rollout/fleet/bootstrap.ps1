@@ -79,6 +79,14 @@ $InstallProgressRoot = 'C:\ProgramData\CluedInstallProgress'
 $FleetDeliveryEntry = 'C:\ProgramData\CluedFleetDelivery\interactive.ps1'   # the delivery lane's installed entry (one source for its path)
 $HostLimitSeconds = 4 * 3600      # P1: Windows features, WSL, accounts, the distribution, docker in it
 $LauncherLimitSeconds = 6 * 3600  # Linux A (1800 s) + B (7200 s) + runner-quiet wait + verify, with margin
+# B7-4b: the node's brand is read off the CI root, never a switch (the same rule as package-lifecycle.ps1, kept local
+# here so bootstrap does not depend on that file being loaded). Code writes the Whimwren name; the old Clued one comes
+# from this derivation. Until the root switch the CI root is the old one and every name here is today's, byte for byte.
+function Get-BootstrapNodeBrand([string]$Path) { if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }; return 'clued' }
+function BootstrapNodeName([string]$Name) {
+  if ((Get-BootstrapNodeBrand ([string]$FleetResources.ciRoot)) -eq 'whimwren') { return $Name }
+  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+}
 
 # ------------------------------------------------------------------ pure functions (test/test-bootstrap.ps1 runs them)
 # A key of a parsed JSON object, or $null when it is not one (Dictionary's indexer throws on a missing key).
@@ -2537,7 +2545,7 @@ function Test-FleetStaleReinstallRetrySource([string]$root, $context) {
 
 function Assert-FleetStaleReinstallUpgraderStopped {
   # No upgrader service at all (an older upgrade ordinal, or one half removed) is stopped.
-  $upgrader = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIUpgrader' })
+  $upgrader = @(Get-FleetServices | Where-Object { $_.Name -ceq (BootstrapNodeName 'WhimwrenCIUpgrader') })
   if ($upgrader.Count -gt 1 -or ($upgrader.Count -eq 1 -and ($upgrader[0].State -cne 'Stopped' -or $upgrader[0].ProcessId -ne 0))) {
     throw 'FLEET_STALE_REINSTALL_UPGRADER_BUSY'
   }
@@ -2553,7 +2561,7 @@ function Assert-FleetStaleReinstallUpgraderStopped {
 # The SCM has the resident stopped and no executor (the resident runtime's node.exe running the resident tree's
 # src\service-main.mjs) is left running.
 function Test-FleetStaleReinstallResidentStopped {
-  $resident = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIResident' })
+  $resident = @(Get-FleetServices | Where-Object { $_.Name -ceq (BootstrapNodeName 'WhimwrenCIResident') })
   if ($resident.Count -gt 1 -or ($resident.Count -eq 1 -and ($resident[0].State -cne 'Stopped' -or $resident[0].ProcessId -ne 0))) { return $false }
   $tree = Join-Path $FleetResources.ciRoot 'resident\resident\'
   $node = Join-Path $FleetResources.ciRoot 'resident\runtime\node.exe'
@@ -2576,7 +2584,7 @@ function Assert-FleetStaleReinstallResidentStopped {
 function Enter-FleetStaleReinstallFence([string]$residentRoot, $approval, $context, $recoveryFence) {
   $target = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
   if (-not $target.has_other_healthy -and -not $approval.zeroNodeConsent) { throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }
-  $resident = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIResident' })
+  $resident = @(Get-FleetServices | Where-Object { $_.Name -ceq (BootstrapNodeName 'WhimwrenCIResident') })
   if ($resident.Count -gt 1 -or ($resident.Count -eq 1 -and $resident[0].State -cnotin @('Running','Stopped'))) { throw 'FLEET_STALE_REINSTALL_RESIDENT_BUSY' }
   if ($resident.Count) { Assert-FleetServiceOwnership $resident[0] }
   if ($resident.Count -and $resident[0].State -ceq 'Running') {
@@ -2590,7 +2598,7 @@ function Enter-FleetStaleReinstallFence([string]$residentRoot, $approval, $conte
     if ((Get-FleetStaleReinstallNow) -gt $until) { throw 'FLEET_STALE_REINSTALL_RESIDENT_NOT_STOPPED' }
     Wait-FleetStaleReinstallClock 2
   }
-  $upgrader = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIUpgrader' })
+  $upgrader = @(Get-FleetServices | Where-Object { $_.Name -ceq (BootstrapNodeName 'WhimwrenCIUpgrader') })
   if ($upgrader.Count -gt 1 -or ($upgrader.Count -eq 1 -and $upgrader[0].State -cnotin @('Running','Stopped'))) { throw 'FLEET_STALE_REINSTALL_UPGRADER_BUSY' }
   if ($upgrader.Count) { Assert-FleetServiceOwnership $upgrader[0] }
   # The installed upgrader has no lifecycle mutex. Stop its SCM writer gracefully now that the old resident is stopped.
@@ -2625,11 +2633,11 @@ function Exit-FleetStaleReinstallFence([string]$residentRoot, $approval, $recove
   if ($recoveryFence.stoppedByUs -and -not $recoveryFence.cleanupOwned) {
     try {
       Assert-FleetStaleReinstallUpgraderStopped
-      Start-Service -Name 'CluedCIUpgrader' -ErrorAction Stop
+      Start-Service -Name (BootstrapNodeName 'WhimwrenCIUpgrader') -ErrorAction Stop
     } catch { $unconfirmed.Add('FLEET_STALE_REINSTALL_UPGRADER_RESTART_UNCONFIRMED') }
   }
   if ($recoveryFence.residentStoppedByUs -and -not $recoveryFence.cleanupOwned) {
-    try { Start-Service -Name 'CluedCIResident' -ErrorAction Stop }
+    try { Start-Service -Name (BootstrapNodeName 'WhimwrenCIResident') -ErrorAction Stop }
     catch { $unconfirmed.Add('FLEET_STALE_REINSTALL_RESIDENT_RESTART_UNCONFIRMED') }
   }
   if ($verdict -and $unconfirmed.Count) { $verdict['recoveryFenceRelease'] = $unconfirmed -join ',' }

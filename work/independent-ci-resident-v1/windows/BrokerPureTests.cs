@@ -581,6 +581,22 @@ public static class BrokerPureTests
             BackgroundProbeWaitsForBusyHolder();
             RunnerJitCases();
             PeerRequestOver256KiB();
+            // B7-4b gamma-a (PLAN-489152fa-B7-4b section 3.1): one name rule per brand. The machine names are written once, as the
+            // Whimwren name; NodeName derives the old name for brand "clued" and leaves it for "whimwren"; the running program's
+            // brand is read from where it sits (this scratch directory: "clued").
+            var brandRule = typeof(SwapBroker).GetMethod("NodeName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Yes(brandRule != null, "brand-name-rule-present");
+            if (brandRule != null)
+            {
+                Func<string, string, string> N = (nm, b) => (string)brandRule.Invoke(null, new object[] { nm, b });
+                foreach (string nm in new[] { "WhimwrenCISwapBroker", "WhimwrenCompanionSupervisor.exe", "WhimwrenIndependentCI", "Whimwren", @"C:\ProgramData\WhimwrenIndependentCI\resident" })
+                {
+                    Yes(N(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
+                    Yes(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+                }
+                string running = N("WhimwrenCISwapBroker", null);
+                Yes(running == "WhimwrenCISwapBroker" || running == "CluedCISwapBroker", "running-brand-is-one-of-the-two:" + running);
+            }
             Console.WriteLine("{\"status\":\"BROKER_PURE_PASS\",\"assertions\":" + n + "}");
             return 0;
         }

@@ -35,6 +35,46 @@ function Get-CompanionWslUnfinished([string]$root) {
   if (@('qualified', 'restored') -ccontains [string]$r.stage) { return $null }
   [string]$r.stage
 }
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived from it. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+# N2/N10 (section 3.3): the runner slot supervisor is paired with its brand, once per brand: its own helper exe gives the
+# old runner service back (one --old-service and at most one --old-service-restore per service), and the machine-wide
+# deny-write entries are removed once for the whole uninstall. Only the one slot root the helper accepts is passed.
+function Invoke-RunnerSlotCleanup([string]$Root, [string]$Sc, [string[]]$Brands) {
+  $slotsRoot = 'C:\clued-ci\slots'
+  $present = @(foreach ($b in @($Brands)) { $e = Join-Path $Root ('bin\' + (NodeName 'WhimwrenRunnerSlots.exe' $b)); if (Test-Path -LiteralPath $e) { $e } })
+  $used = @()
+  foreach ($b in @($Brands)) {
+    $name = NodeName 'WhimwrenRunnerSlots' $b
+    if ((& $Sc query $name | Out-String) -notmatch 'SERVICE_NAME') { continue }
+    & $Sc stop $name | Out-Null
+    $deadline = (Get-Date).AddSeconds(120)
+    while ((& $Sc queryex $name | Out-String) -notmatch 'STATE\s*:\s*1\s') { if ((Get-Date) -gt $deadline) { throw 'RUNNER_SLOTS_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
+    $exe = Join-Path $Root ('bin\' + (NodeName 'WhimwrenRunnerSlots.exe' $b))
+    if (-not (Test-Path -LiteralPath $exe)) { $exe = if (@($present).Count -gt 0) { [string]$present[0] } else { $null } }
+    if ($null -ne $exe) {
+      $old = (& $exe --old-service $slotsRoot | Out-String) | ConvertFrom-Json
+      if ($LASTEXITCODE -ne 0 -or -not $old.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_UNREAD:' + $old.code) }
+      if ($old.service -and $old.disabledBySupervisor) {
+        $back = (ConvertTo-Json -Compress -InputObject ([ordered]@{ service = [string]$old.service }) | & $exe --old-service-restore $slotsRoot | Out-String) | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or -not $back.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_NOT_RESTORED:' + $back.code) }
+      }
+      if (@($used) -cnotcontains $exe) { $used += $exe }
+    }
+    & $Sc delete $name | Out-Null
+  }
+  if (@($used).Count -gt 0 -and @($present).Count -gt 0) {
+    $deny = (& ([string]$present[0]) --deny-machine-writes remove | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw ('RUNNER_SLOT_DENY_WRITES_NOT_REMOVED:' + $deny.Trim()) }
+  }
+}
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'   # no user module directory (review M1)
@@ -49,10 +89,13 @@ Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks
 $CiRoot = 'C:\ProgramData\WhimwrenIndependentCI'
 $LegacyCiRoot = 'C:\ProgramData\CluedIndependentCI'
 $Root = Join-Path $(if (Test-Path -LiteralPath (Join-Path $CiRoot 'resident') -PathType Container) { $CiRoot } else { $LegacyCiRoot }) 'resident'
-$ServiceNames = @('WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader', 'WhimwrenRunnerSlots', 'CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader', 'CluedRunnerSlots')
-$TaskFolders = @('\Whimwren\', '\Clued\')
-$TaskNames = @('WhimwrenCIResidentCompanionStart', 'WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentNotifier', 'WhimwrenCIFleetReinstall', 'CluedCIResidentCompanionStart', 'CluedCIResidentCompanion', 'CluedCIResidentCompanionFallback', 'CluedCIResidentNotifier', 'CluedCIFleetReinstall')
-$FirewallRuleNames = @('WhimwrenCIResident-BlockOutbound', 'CluedCIResident-BlockOutbound')
+# B7-4b: the brands a host may carry side by side (an old install, a new install, both during a transition). Every name
+# below is written once, as the Whimwren name, and derived for each brand through NodeName.
+$Brands = @('whimwren', 'clued')
+$ServiceNames = @(foreach ($b in $Brands) { foreach ($n in @('WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader', 'WhimwrenRunnerSlots')) { NodeName $n $b } })
+$TaskFolders = @(foreach ($b in $Brands) { '\' + (NodeName 'Whimwren' $b) + '\' })
+$TaskNames = @(foreach ($b in $Brands) { foreach ($n in @('WhimwrenCIResidentCompanionStart', 'WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentNotifier', 'WhimwrenCIFleetReinstall')) { NodeName $n $b } })
+$FirewallRuleNames = @(foreach ($b in $Brands) { NodeName 'WhimwrenCIResident-BlockOutbound' $b })
 # The resident's OWN WSL distro only (scripts/ci/self-hosted/node-profiles.json resident_distro = CluedResident-Linux, plus its
 # new name). The shared Windows-node runner distro CluedCI-Linux belongs to the host's GitHub runner and is never unregistered.
 $WslDistros = @('WhimwrenResident-Linux', 'CluedResident-Linux')
@@ -132,24 +175,7 @@ if ($plan.upgraderService) {
 # RUNNER_SLOT_USAGE, which would abort the uninstall on the first call. The three
 # deny-write entries for the runner account are removed. The helper binary is probed under both names: a node installed before the
 # rename has only bin\CluedRunnerSlots.exe, a node installed after it only bin\WhimwrenRunnerSlots.exe; with both present both are used.
-$slotsExes = @((Join-Path $Root 'bin\WhimwrenRunnerSlots.exe'), (Join-Path $Root 'bin\CluedRunnerSlots.exe') | Where-Object { Test-Path -LiteralPath $_ })
-foreach ($name in @('WhimwrenRunnerSlots', 'CluedRunnerSlots')) {
-  if ((& $Sc query $name | Out-String) -notmatch 'SERVICE_NAME') { continue }
-  & $Sc stop $name | Out-Null
-  $deadline = (Get-Date).AddSeconds(120)
-  while ((& $Sc queryex $name | Out-String) -notmatch 'STATE\s*:\s*1\s') { if ((Get-Date) -gt $deadline) { throw 'RUNNER_SLOTS_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
-  foreach ($slotsExe in $slotsExes) {
-    $old = (& $slotsExe --old-service 'C:\clued-ci\slots' | Out-String) | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0 -or -not $old.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_UNREAD:' + $old.code) }
-    if ($old.service -and $old.disabledBySupervisor) {
-      $back = (ConvertTo-Json -Compress -InputObject ([ordered]@{ service = [string]$old.service }) | & $slotsExe --old-service-restore 'C:\clued-ci\slots' | Out-String) | ConvertFrom-Json
-      if ($LASTEXITCODE -ne 0 -or -not $back.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_NOT_RESTORED:' + $back.code) }
-    }
-    $deny = (& $slotsExe --deny-machine-writes remove | Out-String)
-    if ($LASTEXITCODE -ne 0) { throw ('RUNNER_SLOT_DENY_WRITES_NOT_REMOVED:' + $deny.Trim()) }
-  }
-  & $Sc delete $name | Out-Null
-}
+Invoke-RunnerSlotCleanup -Root $Root -Sc $Sc -Brands $Brands
 foreach ($name in @($ServiceNames | Where-Object { $_ -like '*Resident' })) { & $Sc stop $name | Out-Null }   # the host writes STOP-REQUESTED; the executor exits between batches
 $deadline = (Get-Date).AddMinutes(10)
 while (ExecutorAlive) { if ((Get-Date) -gt $deadline) { throw 'EXECUTOR_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
@@ -181,12 +207,15 @@ $retire = Join-Path $Root 'config\companion-supervisor-retired'
 # The companion runs as conhost --headless -> node (install-resident.ps1 Get-CompanionAction); ending or
 # unregistering its task ends conhost, not node. With both services stopped only the companion can still run
 # the installed node copy, so every such process is stopped before the resident directory is renamed. The companion's
-# job hosts (bin\CluedCompanionJobHost.exe, DESIGN §24) end with node's job, but asynchronously: they are waited for too.
+# job hosts (bin\CluedCompanionJobHost.exe, DESIGN section 24) end with node's job, but asynchronously: they are waited for too.
 Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
-$installed = @((Join-Path $Root 'bin\WhimwrenCompanionSupervisor.exe'), (Join-Path $Root 'bin\CluedCompanionSupervisor.exe'), (Join-Path $Root 'runtime\node.exe'), (Join-Path $Root 'bin\WhimwrenCompanionJobHost.exe'), (Join-Path $Root 'bin\CluedCompanionJobHost.exe'), (Join-Path $Root 'upgrader\runtime\node.exe'), (Join-Path $Root 'bin\WhimwrenRunnerSlots.exe'), (Join-Path $Root 'bin\CluedRunnerSlots.exe'))
+$installed = @((Join-Path $Root 'runtime\node.exe'), (Join-Path $Root 'upgrader\runtime\node.exe'))
+$procNames = @('node.exe')
+foreach ($b in $Brands) { foreach ($n in @('WhimwrenCompanionSupervisor.exe', 'WhimwrenCompanionJobHost.exe', 'WhimwrenRunnerSlots.exe')) { $installed += Join-Path $Root ('bin\' + (NodeName $n $b)); $procNames += NodeName $n $b } }
+$procFilter = @(foreach ($n in $procNames) { "Name='" + $n + "'" }) -join ' OR '
 $until = (Get-Date).AddSeconds(30)
 do {
-  $left = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='node.exe' OR Name='WhimwrenCompanionJobHost.exe' OR Name='WhimwrenCompanionSupervisor.exe' OR Name='WhimwrenRunnerSlots.exe' OR Name='CluedCompanionJobHost.exe' OR Name='CluedCompanionSupervisor.exe' OR Name='CluedRunnerSlots.exe'" | Where-Object { $p = [string]$_.ExecutablePath; @($installed | Where-Object { [string]::Equals($p, $_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 })
+  $left = @(Get-CimInstance -ClassName Win32_Process -Filter $procFilter | Where-Object { $p = [string]$_.ExecutablePath; @($installed | Where-Object { [string]::Equals($p, $_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 })
   foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
   if ($left.Count) { Start-Sleep -Milliseconds 500 }
 } while ($left.Count -and (Get-Date) -lt $until)

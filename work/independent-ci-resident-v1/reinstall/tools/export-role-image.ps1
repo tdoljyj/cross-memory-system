@@ -343,12 +343,16 @@ try {
     $files[$x[0]] = $staged
   }
   $hast = [Management.Automation.Language.Parser]::ParseInput($U8.GetString([IO.File]::ReadAllBytes($files['companion-headless.ps1'])), [ref]$tk, [ref]$er)
-  $want = @('Get-CompanionSha256', 'Invoke-CompanionBinaryCompile', 'Remove-CompanionBuild', 'New-CompanionBuildFromBytes', 'New-CompanionBuildFromPackage')
+  # B7-4b: the build program's name is derived by NodeName (companion-headless.ps1's rule), so the two helpers and the brand of
+  # the node root this tool is exporting for come with the five build functions and the four variables.
+  $want = @('NodeName', 'Get-NodeBrand', 'Get-CompanionSha256', 'Invoke-CompanionBinaryCompile', 'Remove-CompanionBuild', 'New-CompanionBuildFromBytes', 'New-CompanionBuildFromPackage')
   $vars = @('$CompanionBuildPrograms', '$CompanionBuildSddl', '$CompanionFramework', '$CompanionCsc')
   $defs = @($hast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $want -ccontains $n.Name }, $false))
   $asg = @($hast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $vars -ccontains $n.Left.Extent.Text }, $false))
   if ($defs.Count -ne $want.Count -or $asg.Count -ne $vars.Count) { throw 'COMPANION_BUILD_FUNCTIONS_NOT_FOUND' }
-  foreach ($n in @($asg) + @($defs)) { . ([scriptblock]::Create($n.Extent.Text)) }
+  foreach ($n in @($defs)) { . ([scriptblock]::Create($n.Extent.Text)) }
+  $Brand = Get-NodeBrand $ResidentRoot
+  foreach ($n in @($asg)) { . ([scriptblock]::Create($n.Extent.Text)) }
   $b2 = New-CompanionBuildFromPackage $ResidentRoot $files['CompanionTaskRegistrar.cs'] $RegistrarSha256 $installedResident
   $build = [ordered]@{ directory = [string]$b2.directory; exe = [string]$b2.registrar.exe }
   # the root step, by root-run, as a launcher's Linux phase

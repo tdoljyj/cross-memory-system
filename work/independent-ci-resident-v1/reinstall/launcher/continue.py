@@ -58,8 +58,8 @@ _spec = importlib.util.spec_from_file_location('resume', HERE / 'resume.py')
 RESUME = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(RESUME)
 BS = chr(92)
 CI_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
-CONTINUE_FRAGMENT_SHA = 'e34619922207b4fe9c30dbd6f15db2fe11525d02eb955a0c088995da6ff43ce8'   # continue-install.ps1, including the generation 25 connection gate ordering
-FINISH_FRAGMENT_SHA = '2211dce65916ca9acdee4412016f41d6f913a2c1ccc4fa5e9825d6b22ff81ae2'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES)
+CONTINUE_FRAGMENT_SHA = '4de49a467fad8c458bd0e3c50b8f93567b0c4f6b8644a601f9c9a8046d2651d5'   # continue-install.ps1, including the generation 25 connection gate ordering and B7-4b node names
+FINISH_FRAGMENT_SHA = '31610571021b138e32c777a479dd7c452dbe950548fae7222b0b3793e48ea1f4'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES), B7-4b node names
 KEPT = re.compile(r'resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}')
 LINUX_FILES = ['linux-report.json', 'linux-version-facts.json', 'linux-live-manifest.txt']
 AFTER_FILES = ['uninstall-report.json', 'migrate-acl.dry-run.before-uninstall.stdout.json']
@@ -72,7 +72,18 @@ INSIDE_STEPS = ['output', 'package', 'stage', 'windows-preflight-before-linux', 
 POST_INSTALL = ['runner-quiet', 'verify', 'pause', 'companion', 'rearm', 'companion-headless']
 POST_LINES = {'runner-quiet': '  $quiet = ', 'verify': '  $verify = ', 'pause': '  $pause = ', 'companion': '  $companion = ', 'rearm': '  $rearm = '}
 POST_INSTALL_STATUSES = {'R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', 'PAUSE_NOT_CONFIRMED', 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'}
-SERVICES = ['CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader']
+# B7-4b: the three resident services of either brand (a continuation reads a node before or after the rename, and an
+# uninstall removes both). The code writes the Whimwren spelling; the old Clued one is derived by node_name.
+WHIMWREN_ROOT_MARKERS = ('whimwrenindependentci', 'whimwren-independent-ci')
+def brand_of_root(root):
+    p = (root or '').replace('\\', '/').lower()
+    return 'whimwren' if any(m in p for m in WHIMWREN_ROOT_MARKERS) else 'clued'
+def node_name(name, brand):
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+NODE_BRAND = brand_of_root(CI_ROOT)
+SERVICES = [node_name(n, NODE_BRAND) for n in ['WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader']]
 UPTO_LINUX = INSIDE_STEPS[:9]
 # a continuation's own step (the call in #region main -> its mode and the progress record it writes when it completed) and what that record
 # stands for in a later continuation of it: the steps of the original launch it skipped because its prior had done them

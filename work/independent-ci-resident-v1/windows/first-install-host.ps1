@@ -107,17 +107,32 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Web.Extensions   # JavaScriptSerializer (Windows PowerShell 5.1 does not load it by itself)
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
-$CiRoot = 'C:\ProgramData\CluedIndependentCI'
-$ResidentRoot = 'C:\ProgramData\CluedIndependentCI\resident'
-$FirstDir = 'C:\ProgramData\CluedIndependentCI\first-install'
-$CredDir = 'C:\ProgramData\CluedIndependentCI\first-install\credentials'
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
+# The brand of this copy: the root it runs from (a Whimwren root: whimwren; an old node: clued).
+$Brand = Get-NodeBrand $PSCommandPath
+$CiRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI' $Brand
+$ResidentRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
+$FirstDir = NodeName 'C:\ProgramData\WhimwrenIndependentCI\first-install' $Brand
+$CredDir = NodeName 'C:\ProgramData\WhimwrenIndependentCI\first-install\credentials' $Brand
 $ControlRoot = 'C:\ProgramData\CluedControl'
 $OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'   # install-resident.ps1 $OriginalBinary
 $Distribution = 'CluedResident-Linux'
-$VhdxDirectory = 'C:\ProgramData\CluedIndependentCI\wsl\CluedResident-Linux'   # fresh default; reinstall uses the preserved companion record
+$VhdxDirectory = Join-Path $CiRoot ('wsl\' + $Distribution)   # fresh default; reinstall uses the preserved companion record
 # where P1 imports it (the operator's, until the switch): never the switch's target itself, which would make its plan 'forget' (no move,
 # no Set-CompanionVhdxAcl) instead of the move DESK-W-591 took (companion-headless.ps1 Get-CompanionWslMovePlan)
-$ImportDirectory = 'C:\ProgramData\CluedIndependentCI\wsl-first-install\CluedResident-Linux'
+$ImportDirectory = Join-Path $CiRoot ('wsl-first-install\' + $Distribution)
 $CompanionAccountName = 'clued-companion'
 $Wsl = 'C:\Windows\System32\wsl.exe'
 $Sc = 'C:\Windows\System32\sc.exe'
@@ -126,7 +141,7 @@ $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $ExecutionPolicyKey = 'SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell'
 $FactsContract = 'clued.independent-ci.first-install-facts/1'
 # install-resident.ps1 $SecretTargets: placed here, never passed to the installer (a reinstall finds them in place the same way)
-$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = 'C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token' }
+$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
 # The credentials a first install takes, and -CredentialDirectory's fixed input names, are data: windows\credential-files.json next to
 # this script, in the archive under its hash ("credential list source"; contract clued.independent-ci.credential-files/1): required (a
 # run without one stops in the credentials step: CREDENTIAL_MISSING) and optional (a first run without one records none). P1 reads it
@@ -299,11 +314,11 @@ function Test-CiRootHasResidentAce([string]$sddl, [string]$serviceSid) {
 # 'unknown': the companion's registrations could not be read, which is never taken as none).
 function Get-ResidueCodes($observed, [string]$targetDirectory = $VhdxDirectory) {
   $codes = @()
-  foreach ($s in @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')) { if (@($observed.services) -ccontains $s) { $codes += ('SERVICE:' + $s) } }
-  if ($observed.firewallRule) { $codes += 'FIREWALL_RULE:CluedCIResident-BlockOutbound' }
-  if ($observed.companionTask) { $codes += 'SCHEDULED_TASK:\Clued\CluedCIResidentCompanion' }
+  foreach ($s in @((NodeName 'WhimwrenCIResident' $Brand), (NodeName 'WhimwrenCISwapBroker' $Brand), (NodeName 'WhimwrenCIUpgrader' $Brand))) { if (@($observed.services) -ccontains $s) { $codes += ('SERVICE:' + $s) } }
+  if ($observed.firewallRule) { $codes += ('FIREWALL_RULE:' + (NodeName 'WhimwrenCIResident-BlockOutbound' $Brand)) }
+  if ($observed.companionTask) { $codes += ('SCHEDULED_TASK:\' + (NodeName 'Whimwren' $Brand) + '\' + (NodeName 'WhimwrenCIResidentCompanion' $Brand)) }
   if ($observed.residentRoot) { $codes += ('DIRECTORY:' + $ResidentRoot) }
-  if ((Get-Key $observed 'residentAce') -eq $true) { $codes += 'CI_ROOT_RESIDENT_ACE:CluedCIResident' }
+  if ((Get-Key $observed 'residentAce') -eq $true) { $codes += ('CI_ROOT_RESIDENT_ACE:' + (NodeName 'WhimwrenCIResident' $Brand)) }
   foreach ($k in @(Get-Key $observed 'keptRoots' | Where-Object { $_ })) { $codes += ('KEPT_ROOT:' + $k) }
   if ((Get-Key $observed 'vhdxTargetNotEmpty') -eq $true) { $codes += ('DIRECTORY_NOT_EMPTY:' + $targetDirectory) }
   if ((Get-Key $observed 'ciTokenWithoutFacts') -eq $true) { $codes += ('SECRET_NOT_PLACED_BY_THIS_FIRST_INSTALL:' + $SecretTargets['ciToken']) }
@@ -1151,10 +1166,11 @@ function Test-FirstInstallWslTargetResidue([string]$directory, $preservedWsl) {
 
 function Get-ObservedResidue([bool]$factsPresent, [string]$targetDirectory = $VhdxDirectory, $preservedWsl) {
   $sddl = try { (Get-Acl -LiteralPath $CiRoot).Sddl } catch { '' }
-  [ordered]@{ services = @(Get-Service -Name 'CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
-    firewallRule = [bool](Get-NetFirewallRule -Name 'CluedCIResident-BlockOutbound' -ErrorAction SilentlyContinue)
-    companionTask = [bool](Get-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion' -ErrorAction SilentlyContinue); residentRoot = [IO.Directory]::Exists($ResidentRoot)
-    residentAce = ($sddl -and (Test-CiRootHasResidentAce $sddl (Get-ServiceSid 'CluedCIResident')))
+  $residentName = NodeName 'WhimwrenCIResident' $Brand
+  [ordered]@{ services = @(Get-Service -Name $residentName, (NodeName 'WhimwrenCISwapBroker' $Brand), (NodeName 'WhimwrenCIUpgrader' $Brand) -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    firewallRule = [bool](Get-NetFirewallRule -Name (NodeName 'WhimwrenCIResident-BlockOutbound' $Brand) -ErrorAction SilentlyContinue)
+    companionTask = [bool](Get-ScheduledTask -TaskPath ('\' + (NodeName 'Whimwren' $Brand) + '\') -TaskName (NodeName 'WhimwrenCIResidentCompanion' $Brand) -ErrorAction SilentlyContinue); residentRoot = [IO.Directory]::Exists($ResidentRoot)
+    residentAce = ($sddl -and (Test-CiRootHasResidentAce $sddl (Get-ServiceSid $residentName)))
     keptRoots = @($(if ([IO.Directory]::Exists($CiRoot)) { Get-ChildItem -LiteralPath $CiRoot -Directory -Force | Where-Object { $_.Name -like 'resident-uninstalled-*' } | ForEach-Object { $_.Name } }))
     ciTokenWithoutFacts = ([IO.File]::Exists($SecretTargets['ciToken']) -and -not $factsPresent)
     vhdxTargetNotEmpty = (Test-FirstInstallWslTargetResidue $targetDirectory $preservedWsl)

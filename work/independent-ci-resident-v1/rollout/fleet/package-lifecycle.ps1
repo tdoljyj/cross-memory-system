@@ -12,12 +12,23 @@ $FleetProductionRoots = [ordered]@{
 }
 $FleetProductionCiRoot = $FleetProductionRoots.ciRoot
 $FleetRootDefaults = $FleetProductionRoots
+# B7-4b: the node's brand is read off the CI root, never a switch. The code writes the Whimwren name; the old Clued name
+# is derived by NodeName. Until the root switch the CI root is the old one and every name below is today's, byte for byte.
+function Get-NodeBrand([string]$Path) {
+  if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }
+  return 'clued'
+}
+function NodeName([string]$Name, [string]$Brand) {
+  if ($Brand -eq 'whimwren') { return $Name }
+  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+}
 if ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
   $FleetRootDefaults = [ordered]@{}
   @($FleetProductionRoots.Keys) | ForEach-Object {
     $FleetRootDefaults[$_] = Join-Path ([IO.Path]::GetTempPath()) ('clued-fleet-roots-' + $PID + '\' + $_)
   }
 }
+$FleetBrand = Get-NodeBrand ([string]$FleetRootDefaults.ciRoot)
 $FleetResources = [ordered]@{
   ciRoot = $FleetRootDefaults.ciRoot
   controlRoot = $FleetRootDefaults.controlRoot
@@ -25,11 +36,11 @@ $FleetResources = [ordered]@{
   # Admin-only evidence that outlives the round: the journal root and the stage work directory are both removed when
   # the operation completes, and the copied companion hive must survive the profile rebuild that replaces it.
   evidenceRoot = $FleetRootDefaults.evidenceRoot
-  services = @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader', 'CluedRunnerSlots')
+  services = @('WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader', 'WhimwrenRunnerSlots' | ForEach-Object { NodeName $_ $FleetBrand })
   runnerPrefix = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-'
-  taskPath = '\Clued\'
-  tasks = @('CluedCIResidentCompanion', 'CluedCIResidentCompanionStart', 'CluedCIResidentCompanionFallback', 'CluedCIResidentCompanionWslImport', 'CluedCIResidentNotifier', 'CluedCIFleetReinstall')
-  firewallRules = @('CluedCIResident-BlockOutbound')
+  taskPath = '\' + (NodeName 'Whimwren' $FleetBrand) + '\'
+  tasks = @('WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionStart', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentCompanionWslImport', 'WhimwrenCIResidentNotifier', 'WhimwrenCIFleetReinstall' | ForEach-Object { NodeName $_ $FleetBrand })
+  firewallRules = @('WhimwrenCIResident-BlockOutbound' | ForEach-Object { NodeName $_ $FleetBrand })
   account = 'clued-companion'
   controller = 'clued-control'
   machineKeys = @('Clued-CI-Node-Identity-v1', 'Clued-CI-Node-Encryption-v1')
@@ -41,12 +52,12 @@ $FleetResources = [ordered]@{
   keptRootPattern = '^(?:resident-uninstalled-[A-Za-z0-9_-]+|reinstall-(?:carry|linux-out|progress)-[0-9a-f]{32})$'
   admissionAssets = @('secrets\ci-admission.token', 'secrets\ci-admission.connection.json')
   controlKey = 'trusted\controller-checks-app.pem'
-  companionLogin = 'AppData\Local\CluedIndependentCI\companion-gh\gh\hosts.yml'
+  companionLogin = 'AppData\Local\' + (NodeName 'WhimwrenIndependentCI' $FleetBrand) + '\companion-gh\gh\hosts.yml'
   stagedTokens = [ordered]@{
     'resident\secrets\resident-upgrade.token' = 'resident-upgrade.token'
     'resident\secrets\heartbeat\ci-node-heartbeat.token' = 'ci-node-heartbeat.token'
   }
-  sharedLinuxUnits = @('clued-ci-worker@.service', 'clued-ci-archive@.service', 'clued-ci-wsprep@.service')
+  sharedLinuxUnits = @('whimwren-ci-worker@.service', 'whimwren-ci-archive@.service', 'whimwren-ci-wsprep@.service' | ForEach-Object { NodeName $_ $FleetBrand })
   sharedLinuxDirectories = @('/opt/clued-independent-ci', '/etc/clued-independent-ci', '/var/lib/clued-independent-ci')
 }
 
@@ -62,7 +73,7 @@ function Get-FleetTasks {
 function Test-FleetUpgradeInProgress($answer, [scriptblock]$Now = { [DateTimeOffset]::UtcNow }) {
   $id = [guid]::Empty
   if (-not [guid]::TryParse([string]$answer.op.opId, [ref]$id)) { throw 'FLEET_UPGRADER_OPERATION_REFUSED' }
-  $active = @(Get-FleetServices | Where-Object { $_.Name -ieq 'CluedCIUpgrader' -and ($_.State -ine 'Stopped' -or $_.ProcessId -ne 0) })
+  $active = @(Get-FleetServices | Where-Object { $_.Name -ieq (NodeName 'WhimwrenCIUpgrader' $FleetBrand) -and ($_.State -ine 'Stopped' -or $_.ProcessId -ne 0) })
   if ($active.Count -eq 0) { return $false }
   $lock = Join-Path $FleetResources.ciRoot 'resident\upgrade\lock\executor.lock'
   $holder = Read-FleetConnectionJson (Join-Path $lock 'holder.json')
@@ -2014,7 +2025,7 @@ if (( booted )); then
   loaded=$(systemctl list-units --all --no-legend --plain --no-pager "${patterns[@]}")
   mapfile -t instances < <(printf '%s\n' "$loaded" | awk 'NF {print $1}')
   for unit in "${instances[@]}"; do
-    case "$unit" in clued-ci-worker@*.service|clued-ci-archive@*.service|clued-ci-wsprep@*.service) ;; *) exit 12 ;; esac
+    case "$unit" in *-ci-worker@*.service|*-ci-archive@*.service|*-ci-wsprep@*.service) ;; *) exit 12 ;; esac
   done
 fi
 if (( __REMOVE__ )); then
@@ -3227,8 +3238,10 @@ function Restore-FleetWriters($snapshot) {
   $failed = [Collections.Generic.List[string]]::new()
   $live = @{}
   try { foreach ($service in @(Get-FleetServices)) { $live[[string]$service.Name] = $service } } catch { $failed.Add('services-unreadable') }
-  $ordered = @(@($snapshot.services | Where-Object { $_.name -ceq 'CluedCIUpgrader' }) + @($snapshot.services | Where-Object { $_.name -ceq 'CluedCIResident' }) +
-    @($snapshot.services | Where-Object { $_.name -cne 'CluedCIUpgrader' -and $_.name -cne 'CluedCIResident' }))
+  $upgraderName = NodeName 'WhimwrenCIUpgrader' $FleetBrand
+  $residentName = NodeName 'WhimwrenCIResident' $FleetBrand
+  $ordered = @(@($snapshot.services | Where-Object { $_.name -ceq $upgraderName }) + @($snapshot.services | Where-Object { $_.name -ceq $residentName }) +
+    @($snapshot.services | Where-Object { $_.name -cne $upgraderName -and $_.name -cne $residentName }))
   foreach ($row in $ordered) {
     try {
       $now = $live[$row.name]

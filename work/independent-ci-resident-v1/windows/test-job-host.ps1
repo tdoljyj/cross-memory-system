@@ -1,5 +1,5 @@
 <#
-  Offline checks of the companion job host (DESIGN §24, Task 8e1f07d3). Nothing on the host is read or changed:
+  Offline checks of the companion job host (DESIGN section 24, Task 8e1f07d3). Nothing on the host is read or changed:
   - CompanionJobHost.cs is compiled with the in-box csc, with the install's flags, into the NEW scratch directory
     given by the caller;
   - the host refuses malformed arguments before it starts anything (exit 120 and its report line);
@@ -50,9 +50,12 @@ foreach ($file in @('test-job-host.ps1', 'install-resident.ps1', 'verify-residen
 # The installer compiles the host with exactly the flags used below, from the installed resident copy, and pins it; verify checks the pin.
 $install = [IO.File]::ReadAllText((Join-Path $here 'install-resident.ps1'))
 Yes ($install.Contains('& $Csc /nologo /noconfig /target:winexe /platform:x64 /optimize+ "/reference:$($fw)System.dll" ("/out:" + $jobHost) (Join-Path $Root (''resident\'' + $plan.residentManifestSha256 + ''\windows\CompanionJobHost.cs''))')) 'install-compiles-host'
-Yes ($install.Contains('$script:receipt.companionJobHostSha256 = Sha256File $jobHost') -and $install.Contains("`$CompanionJobHost = 'CluedCompanionJobHost.exe'")) 'install-pins-host'
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the host's file name is written once, as the Whimwren name, and derived from the brand.
+Yes ($install.Contains('$script:receipt.companionJobHostSha256 = Sha256File $jobHost') -and $install.Contains("`$CompanionJobHost = NodeName 'WhimwrenCompanionJobHost.exe' `$Brand")) 'install-pins-host'
 Yes ([IO.File]::ReadAllText((Join-Path $here 'verify-resident.ps1')).Contains("Record 'companion-job-host-pin' ((`$receipt.PSObject.Properties.Name -ccontains 'companionJobHostSha256') -and (Test-Path -LiteralPath `$jobHost -PathType Leaf) -and ((Sha256File `$jobHost) -ceq [string]`$receipt.companionJobHostSha256))")) 'verify-checks-host-pin'
-Yes ([IO.File]::ReadAllText((Join-Path $here 'uninstall-resident.ps1')).Contains("(Join-Path `$Root 'bin\CluedCompanionJobHost.exe')")) 'uninstall-waits-for-hosts'
+# B7-4b: the uninstall waits for the job hosts of every brand (each name derived through NodeName from the Whimwren name).
+$uninstallText = [IO.File]::ReadAllText((Join-Path $here 'uninstall-resident.ps1'))
+Yes ($uninstallText.Contains("'WhimwrenCompanionJobHost.exe'") -and $uninstallText.Contains("`$installed += Join-Path `$Root ('bin\' + (NodeName `$n `$b))")) 'uninstall-waits-for-hosts'
 foreach ($file in @('uninstall-resident.ps1')) {
   $tokens = $null; $errors = $null
   [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $here $file), [ref]$tokens, [ref]$errors)

@@ -14,7 +14,10 @@ const code=probe[probe.indexOf('-c')+1];
 const quiet={linuxUnitsInactive:true,containersZero:true};
 const noProof={linuxUnitsInactive:false,containersZero:false};
 const tool='/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux';
+// F5 (B7-4b): the probe lists both brands' units, in the order src/companion.mjs builds them:
+// prefixes ('whimwren-ci-','clued-ci-') outer, kinds ('worker','wsprep','archive') inner.
 const jobsArgv=['/usr/bin/systemctl','list-jobs','--no-legend','--no-pager','--plain','--full',
+  'whimwren-ci-worker@*.service','whimwren-ci-wsprep@*.service','whimwren-ci-archive@*.service',
   'clued-ci-worker@*.service','clued-ci-wsprep@*.service','clued-ci-archive@*.service'];
 
 // Execute the ACTUAL fixed Python program locally, replacing subprocess.run

@@ -60,6 +60,14 @@ param(
 )
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
+# B7-4b: the node's brand is read off the guest's install root, never a switch. The code writes the Whimwren name; the
+# old Clued name is derived by DrillNodeName. The guest root below is the old one until the root switch, so the names
+# the drill probes for are today's, byte for byte.
+function Get-DrillNodeBrand([string]$Path) { if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }; return 'clued' }
+function DrillNodeName([string]$Name) {
+  if ((Get-DrillNodeBrand 'C:\ProgramData\CluedIndependentCI\resident') -eq 'whimwren') { return $Name }
+  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+}
 $script:DrillScriptPath = $PSCommandPath
 $script:HostGuard = $null
 # ladder mode derives the limit only when none was given (Get-DrillLadderStep); the step it took goes into the receipt
@@ -3463,15 +3471,15 @@ $script:GuestReadStatus = {
   $cab = [ordered]@{ boot = $boot; definition = $null; interactiveSessions = $null; interactiveUsers = @(); startTask = $null; companionState = $null
     companionInstances = $null; supervisors = @(); errors = [ordered]@{} }
   $folder = $null
-  try { $svc = New-Object -ComObject Schedule.Service; $svc.Connect(); $folder = $svc.GetFolder('\Clued') } catch { $cab.errors['scheduler'] = [string]$_.Exception.Message }
+  try { $svc = New-Object -ComObject Schedule.Service; $svc.Connect(); $folder = $svc.GetFolder('\' + (DrillNodeName 'Whimwren')) } catch { $cab.errors['scheduler'] = [string]$_.Exception.Message }
   if ($null -ne $folder) {
     try {
-      $t = $folder.GetTask('CluedCIResidentCompanion'); $cab.companionState = [int]$t.State; $lt = [int]$t.Definition.Principal.LogonType
+      $t = $folder.GetTask((DrillNodeName 'WhimwrenCIResidentCompanion')); $cab.companionState = [int]$t.State; $lt = [int]$t.Definition.Principal.LogonType
       $cab.definition = $(if ($lt -eq 1) { 'password' } elseif ($lt -eq 3) { 'interactive' } else { 'logon-type-' + $lt })
       $cab.companionInstances = @(@($t.GetInstances(0)) | Where-Object { $null -ne $_ } | ForEach-Object { [ordered]@{ state = [int]$_.State; enginePid = [int]$_.EnginePID } })
     } catch { $cab.errors['companionTask'] = [string]$_.Exception.Message }
     try {
-      $st = $folder.GetTask('CluedCIResidentCompanionStart'); $last = [DateTime]$st.LastRunTime
+      $st = $folder.GetTask((DrillNodeName 'WhimwrenCIResidentCompanionStart')); $last = [DateTime]$st.LastRunTime
       $cab.startTask = [ordered]@{ lastRun = $(if ($last.Year -lt 2000) { $null } else { ([DateTimeOffset]$last).ToUniversalTime().ToString('o') }); lastResult = ([int64]$st.LastTaskResult -band 0xFFFFFFFFL) }
     } catch { $cab.errors['startTask'] = [string]$_.Exception.Message }
   }
@@ -3515,7 +3523,7 @@ public static class CluedDrillWts {
     $cab.interactiveSessions = $cab.interactiveUsers.Count
   } catch { $cab.errors['sessions'] = [string]$_.Exception.Message }
   try {
-    $cab.supervisors = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='CluedCompanionSupervisor.exe'" -ErrorAction Stop | ForEach-Object {
+    $cab.supervisors = @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='" + (DrillNodeName 'WhimwrenCompanionSupervisor.exe') + "'") -ErrorAction Stop | ForEach-Object {
       $owner = $null; try { $owner = [string](Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction Stop).User } catch { }
       [ordered]@{ pid = [int]$_.ProcessId; owner = $owner; created = $(if ($_.CreationDate) { ([DateTimeOffset][DateTime]$_.CreationDate).ToUniversalTime().ToString('o') } else { $null }) } })
   } catch { $cab.errors['supervisors'] = [string]$_.Exception.Message }
@@ -3609,7 +3617,9 @@ function Read-DrillProbeFiles([string]$File = $script:Drill.ProbeFiles) {
   $paths = @(Get-Prop $doc 'paths' | Where-Object { $null -ne $_ })
   if ($paths.Count -lt 1) { throw (New-DrillError 'DRILL_PROBE_FILES_REFUSED' 'empty') }
   foreach ($p in $paths) { if ($p -isnot [string] -or -not (Test-DrillProbePath $p)) { throw (New-DrillError 'DRILL_PROBE_FILES_REFUSED' 'path') } }
-  return @($paths | Sort-Object -Unique -CaseSensitive)
+  # B7-4b: the inventory writes the Whimwren unit names; the guest's install root gives the brand (DrillNodeName), so the three
+  # unit files it names are the old clued-ci-* ones under today's root, byte for byte, and follow the root when it moves.
+  return @($paths | ForEach-Object { DrillNodeName $_ } | Sort-Object -Unique -CaseSensitive)
 }
 
 # The kit's local image references (sha256:<id>), sorted, once each, from the first-install kit among the release files. Anything that is not
@@ -3680,7 +3690,7 @@ echo '--- boot 0'; timeout -k 3s 35s journalctl -b 0 -o short-monotonic --no-pag
   foreach ($r in @($ImageIds)) { $c.Add((& $one "image:$r" $inspectScript @($r))) }
   return $c.ToArray()
 }
-$script:ProbeUnits = @('clued-ci-worker@.service', 'clued-ci-wsprep@.service', 'clued-ci-archive@.service')
+$script:ProbeUnits = @('whimwren-ci-worker@.service', 'whimwren-ci-wsprep@.service', 'whimwren-ci-archive@.service' | ForEach-Object { DrillNodeName $_ })
 
 # The one command that is not a pure reading (Fable ruling 0e418483 addendum, r8 trivy cache A): after everything else has been decided,
 # start a worker instance the worker's own guard rejects; systemd creates the unit's StateDirectory before ExecStartPre, so the trivy cache
@@ -3688,9 +3698,10 @@ $script:ProbeUnits = @('clued-ci-worker@.service', 'clued-ci-wsprep@.service', '
 # Never part of a verdict; a failure is only recorded.
 $script:ProbeLateInstance = 'r8-probe-rejected'
 function Get-DrillLateProbeCommands {
+  $unit = DrillNodeName 'whimwren-ci-worker'
   $s = @'
-n="$1"; d=/var/lib/clued-independent-ci-trivy-cache; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-before-exit=$?"; timeout 60 systemctl start "clued-ci-worker@${n}.service"; echo "start-exit=$?"; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-after-exit=$?"; systemctl reset-failed "clued-ci-worker@${n}.service"; echo "reset-failed-exit=$?"
-'@.Trim()
+n="$1"; d=/var/lib/clued-independent-ci-trivy-cache; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-before-exit=$?"; timeout 60 systemctl start "__UNIT__@${n}.service"; echo "start-exit=$?"; stat -c '%U:%G:%a:%F' -- "$d"; echo "stat-after-exit=$?"; systemctl reset-failed "__UNIT__@${n}.service"; echo "reset-failed-exit=$?"
+'@.Trim().Replace('__UNIT__', $unit)
   return @([ordered]@{ id = 'trivy-cache-by-rejected-worker'; script = $s; args = [string[]]@($script:ProbeLateInstance) })
 }
 

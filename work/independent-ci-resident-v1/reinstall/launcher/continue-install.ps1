@@ -10,6 +10,17 @@
 # Any doubt stops before anything is written outside this run's own directories; nothing is guessed.
 # Every continuation also writes into its own launch directory what a later continuation reads (linux-report.json, uninstall-report.json,
 # the post-install reports it carried), so that a continuation can be continued in turn from its own launch directory alone.
+# B7-4b: the node's brand is read off the resident root, never a switch; the code writes the Whimwren name and the old
+# Clued name is derived. The root is the old one until the root switch (PR-delta).
+function Get-NodeBrand([string]$Path) {
+  if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }
+  return 'clued'
+}
+function NodeName([string]$Name, [string]$Brand) {
+  if ($Brand -eq 'whimwren') { return $Name }
+  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+}
+function Get-ContinueNodeBrand { Get-NodeBrand ([string]$ResidentRoot) }
 function Get-ContinueUninstallProcesses {
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
   @(Get-CimInstance -ClassName Win32_Process | Where-Object { ([string]$_.CommandLine).IndexOf('\windows\uninstall-resident.ps1', [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { [ordered]@{ pid = [int]$_.ProcessId; name = [string]$_.Name } })
@@ -169,7 +180,7 @@ function Step-ContinueAfterUninstall {
   if ($ContinueKeptRoot -cnotmatch '\\resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}$' -or (Split-Path -Parent $ContinueKeptRoot) -cne (Split-Path -Parent $ResidentRoot)) { & $stop 'CONTINUE_PINS_REFUSED' }
   $prior = Get-ContinuePrior $report $stop
   $report.state['residentRootExists'] = ([IO.Directory]::Exists($ResidentRoot) -or [IO.File]::Exists($ResidentRoot))
-  $report.state['services'] = @((Get-ScState 'CluedCIResident'), (Get-ScState 'CluedCISwapBroker'), (Get-ScState 'CluedCIUpgrader'))
+  $report.state['services'] = @((Get-ScState (NodeName 'WhimwrenCIResident' (Get-ContinueNodeBrand))), (Get-ScState (NodeName 'WhimwrenCISwapBroker' (Get-ContinueNodeBrand))), (Get-ScState (NodeName 'WhimwrenCIUpgrader' (Get-ContinueNodeBrand))))
   if ($report.state['residentRootExists'] -or @($report.state['services'] | Where-Object { -not $_.gone }).Count) { & $stop 'CONTINUE_NODE_NOT_UNINSTALLED' }
   if (-not [IO.Directory]::Exists($ContinueKeptRoot) -or ([IO.File]::GetAttributes($ContinueKeptRoot) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { & $stop 'CONTINUE_KEPT_ROOT_MISSING' }
   $report.keptRoots = @([IO.Directory]::GetDirectories((Split-Path -Parent $ResidentRoot), 'resident-uninstalled-*') | ForEach-Object { [IO.Path]::GetFileName($_) } | Where-Object { $_ -cmatch '^resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}$' } | Sort-Object)
@@ -282,12 +293,12 @@ function Step-ContinueAfterInstall {
     $a['continuedFrom'] = $ContinuePriorRoot; $r['rearm'] = $a
   }
   if ($from -le 2) {
-    $svc = Get-ScState 'CluedCIResident'; $report.state['residentService'] = $svc
+    $svc = Get-ScState (NodeName 'WhimwrenCIResident' (Get-ContinueNodeBrand)); $report.state['residentService'] = $svc
     if ($svc.gone) { & $stop 'CONTINUE_RESIDENT_SERVICE_MISSING' }
     if ($svc.state -eq 1) {
       if (@(([string]$ContinuePriorProgress).Split('|') | Where-Object { $_ -cmatch '^[0-9]{3}-pause-not-confirmed-resident-stopped\.json$' }).Count -ne 1) { & $stop 'CONTINUE_RESIDENT_STOPPED_NOT_BY_THE_PRIOR_LAUNCH' }
-      $report.state['residentStart'] = (& $Sc start CluedCIResident | Out-String).Trim()
-      $report.state['residentStarted'] = Wait-Until { (Get-ScState 'CluedCIResident').state -eq 4 } 120
+      $report.state['residentStart'] = (& $Sc start (NodeName 'WhimwrenCIResident' (Get-ContinueNodeBrand)) | Out-String).Trim()
+      $report.state['residentStarted'] = Wait-Until { (Get-ScState (NodeName 'WhimwrenCIResident' (Get-ContinueNodeBrand))).state -eq 4 } 120
       if (-not $report.state['residentStarted']) { & $stop 'CONTINUE_RESIDENT_NOT_STARTED' }
     }
   }

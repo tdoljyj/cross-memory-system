@@ -26,6 +26,12 @@ const skip = process.platform === 'win32' ? false : 'Windows PowerShell 5.1 runs
 const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
 const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const HEX = c => c.repeat(64);
+// B7-4b: template.ps1 names the services, the tasks and the firewall rule with top-level variables derived from the node brand
+// (lines 83-91: $NodeBrand = Get-NodeBrand $ResidentRoot, then NodeName <Whimwren name> $NodeBrand). The functions taken by AST
+// read them from the script scope, so the brand functions and those assignments come along, after $ResidentRoot is set. The
+// tests' roots are temp paths with no Whimwren root in them: the brand is clued and the names are the old Clued ones.
+const BRAND_FNS = ['Get-NodeBrand', 'NodeName'];
+const BRAND_VARS = ['NodeBrand', 'SvcResident', 'SvcBroker', 'SvcUpgrader', 'FirewallRule', 'TaskFolder', 'TaskCompanion', 'TaskCompanionStart', 'TaskCompanionFallback'];
 
 function ps(command) {
   const env = { ...process.env }; delete env.NODE_TEST_CONTEXT; delete env.PSExecutionPolicyPreference;
@@ -107,11 +113,11 @@ ConvertTo-Json -Depth 5 -Compress -InputObject ([ordered]@{ rootAfterFirst = $ro
 // that makes the resident root while it runs (any step that does, now or later) and one that leaves it alone; the services read through
 // a stand-in Get-Service (the machine running the test is a CI node and has them).
 const LINUX_ROOT = (ci, { rootByA = false, services = [] } = {}) => `${PRELUDE}
-${load(['Sha256Bytes', 'Write-New', 'Write-Json', 'Get-Key', 'Parse-Json', 'Parse-LastLine', 'Tail', 'Get-FileSha', 'Test-FleetLinuxOutput', 'Get-FleetOutFile',
-  'Test-FleetRun', 'Get-FleetRunReport', 'Read-FleetFileChecked', 'Test-FleetRefusedBeforeAnyChange', 'Set-FleetW1PauseKept', 'Step-LinuxRoot'], ['U8', 'Strict8'],
-  ['Get-FirstInstallResidue', 'Test-FirstInstallResiduePresent'])}
 $ci = ${psLiteral(ci)}
 $CarryParent = $ci; $ResidentRoot = Join-Path $ci 'resident'
+${load(['Sha256Bytes', 'Write-New', 'Write-Json', 'Get-Key', 'Parse-Json', 'Parse-LastLine', 'Tail', 'Get-FileSha', 'Test-FleetLinuxOutput', 'Get-FleetOutFile',
+  'Test-FleetRun', 'Get-FleetRunReport', 'Read-FleetFileChecked', 'Test-FleetRefusedBeforeAnyChange', 'Set-FleetW1PauseKept', 'Step-LinuxRoot', ...BRAND_FNS],
+  ['U8', 'Strict8', ...BRAND_VARS], ['Get-FirstInstallResidue', 'Test-FirstInstallResiduePresent'])}
 $Out = Join-Path $ci 'launch'; $Stage = Join-Path $ci 'stage'; $FleetOutDir = Join-Path $ci 'out'
 foreach ($d in @($Out, $Stage, $FleetOutDir)) { [void][IO.Directory]::CreateDirectory($d) }
 $Done = New-Object Collections.Generic.List[string]
@@ -201,7 +207,9 @@ test('N7: the launcher reads the keys with the pinned registration script\'s own
   const regSha = crypto.createHash('sha256').update(fs.readFileSync(REG)).digest('hex');
   const cred = path.join(dir, 'credentials'); fs.mkdirSync(cred);
   const r = ps(`${PRELUDE}
-${load(['Get-Key', 'Sha256Bytes', 'Write-New', 'Write-Json', 'Step-FirstInstallPreflight'], ['U8', 'Strict8'], ['Test-NodeIdentityKeys', 'Get-NodeIdentityKeyCheck', 'Get-FirstInstallResidue', 'Test-FirstInstallResiduePresent'])}
+$Out = ${psLiteral(dir)}; $ResidentRoot = Join-Path $Out 'no-resident'; $FleetFirstInstallDirectory = ${psLiteral(cred)}
+$Done = New-Object Collections.Generic.List[string]
+${load(['Get-Key', 'Sha256Bytes', 'Write-New', 'Write-Json', 'Step-FirstInstallPreflight', ...BRAND_FNS], ['U8', 'Strict8', ...BRAND_VARS], ['Test-NodeIdentityKeys', 'Get-NodeIdentityKeyCheck', 'Get-FirstInstallResidue', 'Test-FirstInstallResiduePresent'])}
 $real = $null; $changed = $null
 if ($Missing -notcontains 'Get-NodeIdentityKeyCheck') {
   $FirstInstallRegistrationScript = ${psLiteral(REG)}; $FirstInstallRegistrationScriptSha256 = ${psLiteral(regSha)}
@@ -211,8 +219,6 @@ if ($Missing -notcontains 'Get-NodeIdentityKeyCheck') {
   # the first install's preflight with the reading stood in: keys missing (what a host whose preparation made none has)
   function Get-NodeIdentityKeyCheck { [ordered]@{ keys = [ordered]@{ identity = $null; encryption = $null }; missing = @('Clued-CI-Node-Identity-v1', 'Clued-CI-Node-Encryption-v1'); code = 'NODE_IDENTITY_KEY_MISSING' } }
 }
-$Out = ${psLiteral(dir)}; $ResidentRoot = Join-Path $Out 'no-resident'; $FleetFirstInstallDirectory = ${psLiteral(cred)}
-$Done = New-Object Collections.Generic.List[string]
 function Get-Service { param([string[]]$Name, $ErrorAction) }
 try { Step-FirstInstallPreflight } catch { if (-not $script:stopped) { throw } }
 $report = Get-Content -LiteralPath (Join-Path $Out 'first-install-preflight-report.json') -Raw | ConvertFrom-Json
@@ -330,10 +336,12 @@ function psLines(command) {
 const READY_A = '{"dockerReady":"active","waitedSeconds":7,"queryFailedSeconds":3,"bootSeconds":42}';
 const READY_B = '{"dockerReady":"active","waitedSeconds":0,"queryFailedSeconds":0,"bootSeconds":1300}';
 const STEP_LINES = (ci) => `${PRELUDE}
+$ci =${psLiteral(ci)}
+$CarryParent = $ci; $ResidentRoot = Join-Path $ci 'resident'
 ${load(['Sha256Bytes', 'Write-New', 'Write-Json', 'Get-Key', 'Parse-Json', 'Parse-LastLine', 'Tail', 'Get-FileSha', 'Test-FleetLinuxOutput', 'Get-FleetOutFile',
   'Test-FleetRun', 'Get-FleetRunReport', 'Read-FleetFileChecked', 'Test-FleetRefusedBeforeAnyChange', 'Set-FleetW1PauseKept', 'Step-LinuxRoot', 'Write-StepLine',
-  'Invoke-LaunchStep', 'Register-LaunchSteps'],
-  ['U8', 'Strict8', 'Progress', 'Done'], ['Get-FirstInstallResidue', 'Test-FirstInstallResiduePresent'])}
+  'Invoke-LaunchStep', 'Register-LaunchSteps', ...BRAND_FNS],
+  ['U8', 'Strict8', 'Progress', 'Done', ...BRAND_VARS], ['Get-FirstInstallResidue', 'Test-FirstInstallResiduePresent'])}
 # the launcher's clock (when the template has one) and the progress handler on $Done, as the template's top level makes them
 foreach ($name in @('LaunchClock')) {
   $a = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] -and $x.Left.Extent.Text -ceq ('$' + $name) }, $false))
@@ -343,8 +351,6 @@ $h = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.PipelineA
 if ($h.Count -ne 1) { throw ('HANDLER_NOT_ONE:' + $h.Count) }
 . ([scriptblock]::Create($h[0].Extent.Text))
 function Stop-Launch([string]$code, $detail) { $script:stopped = $code; throw $code }   # inside a step: that step's end says failed
-$ci =${psLiteral(ci)}
-$CarryParent = $ci; $ResidentRoot = Join-Path $ci 'resident'
 $Out = Join-Path $ci 'launch'; $Stage = Join-Path $ci 'stage'; $FleetOutDir = Join-Path $ci 'out'
 foreach ($d in @($Out, $Stage, $FleetOutDir)) { [void][IO.Directory]::CreateDirectory($d) }
 $FleetFirstInstall = $true; $FleetCompanionAccount = $false; $FleetDistribution = 'D'; $FleetPlanSha256 = ('d' * 64); $FleetWslOutDir = '/mnt/x/out'

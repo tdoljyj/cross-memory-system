@@ -5,7 +5,7 @@
 
 .DESCRIPTION
   Run the INSTALLED copy, always as:
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\ProgramData\CluedIndependentCI\resident\resident\<sha>\windows\rearm-resident.ps1 ...
+    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\ProgramData\<brand>IndependentCI\resident\resident\<sha>\windows\rearm-resident.ps1 ...
 
   Without -Request it only inspects, NOT elevated: it refuses to run elevated, so the node process
   it starts never holds an admin token.
@@ -48,7 +48,7 @@
 
   Residual, unchanged from today: any elevated .NET process of the Owner (including this one and the
   per-batch UAC launch it replaces) inherits the Owner's environment, e.g. COR_ENABLE_PROFILING;
-  DESIGN.md §14 R10.
+  DESIGN.md section 14 R10.
 #>
 [CmdletBinding()]
 param([ValidateSet('Resume')][string]$Request, [ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectedPausedSha256,
@@ -62,7 +62,22 @@ if ($CompanionWslVmShutdown -and -not $CompanionAccount) { throw 'WSL_VM_SHUTDOW
 if (($CompanionMaintenanceContextFile -or $ExpectedCompanionMaintenanceContextSha256) -and
     (-not $CompanionAccount -or -not $CompanionWslVmShutdown -or -not $CompanionMaintenanceContextFile -or -not $ExpectedCompanionMaintenanceContextSha256)) { throw 'ONE_UAC_MAINTENANCE_CONTEXT_PAIR_REQUIRED' }
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'   # no user module directory
-$Root = 'C:\ProgramData\CluedIndependentCI\resident'
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
+# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+$Brand = Get-NodeBrand $PSCommandPath
+$Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 if (-not ([IO.Path]::GetFullPath($PSCommandPath)).StartsWith((Join-Path $Root 'resident\'), [StringComparison]::OrdinalIgnoreCase)) { throw 'RUN_THE_INSTALLED_COPY' }
 $installed = Get-Content -LiteralPath (Join-Path $Root 'install\install-receipt.json') -Raw | ConvertFrom-Json
 if ($installed.residentManifestSha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'INSTALL_RECEIPT_SHAPE_REFUSED' }

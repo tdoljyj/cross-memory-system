@@ -18,6 +18,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { check } from './canonical.mjs';
+import { nodeName } from './node-names.mjs';
 
 export const GIB = 1024 ** 3;
 export const MIB = 1024 ** 2;
@@ -46,7 +47,8 @@ export const READ_TIMEOUT_MS = 60_000;
 export const CODES = Object.freeze({ soft: 'POOL_ALERT_SOFT', hard: 'POOL_ALERT_HARD' });
 export const POOL_READING_CONTRACT = 'clued.independent-ci.pool-reading/1';
 export const POOL_ALERT_STATE_CONTRACT = 'clued.independent-ci.pool-alert-state/1';
-export const poolAlertDir = profileDir => path.join(profileDir, 'AppData', 'Local', 'CluedIndependentCI', 'pool-alert');
+// B7-4b: the alert state's directory under the Owner's profile follows the node's brand; default is the old spelling.
+export const poolAlertDir = (profileDir, brand = 'clued') => path.join(profileDir, 'AppData', 'Local', nodeName('WhimwrenIndependentCI', brand), 'pool-alert');
 
 const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const lastLine = s => String(s ?? '').trim().split(/\r?\n/).at(-1) ?? '';

@@ -244,7 +244,7 @@ public static class RunnerSlotCore {
     for (int i = 0; ok && i < OperatorShape.Length; i++) if (OperatorShape[i] != null && args[2 + i] != OperatorShape[i]) ok = false;
     ok = ok && Plain.IsMatch(args[3]) && args[10].Length > 0 && Hex64.IsMatch(args[11]) && Array.IndexOf(OperatorVerbs, args[12]) >= 0;
     for (int i = 13; ok && i < args.Length; i++) if (!Plain.IsMatch(args[i])) ok = false;
-    string line = ok ? CluedCompanionJobHost.CommandLine(args, 1) : null;
+    string line = ok ? WhimwrenCompanionJobHost.CommandLine(args, 1) : null;
     if (line == null) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_ARGS");
     if (distros == null || !distros.Contains(args[3])) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_DISTRIBUTION");
     return line;
@@ -364,7 +364,7 @@ public static class RunnerSlotNative {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr FindFirstFileW(string name, out FindData data);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool FindNextFileW(IntPtr find, out FindData data);
   [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr find);
-  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateDirectoryW(string path, ref CluedCompanionJobHost.SecurityAttributes security);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateDirectoryW(string path, ref WhimwrenCompanionJobHost.SecurityAttributes security);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateHardLinkW(string link, string existing, IntPtr reserved);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CopyFileW(string from, string to, bool failIfExists);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool MoveFileExW(string from, string to, uint flags);
@@ -374,8 +374,8 @@ public static class RunnerSlotNative {
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string sddl, uint revision, out IntPtr descriptor, IntPtr size);
   [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
-  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, string env, string dir, ref CluedCompanionJobHost.StartupEx si, out CluedCompanionJobHost.ProcessInfo pi);
-  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, string env, string dir, ref CluedCompanionJobHost.StartupEx si, out CluedCompanionJobHost.ProcessInfo pi);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, string env, string dir, ref WhimwrenCompanionJobHost.StartupEx si, out WhimwrenCompanionJobHost.ProcessInfo pi);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, string env, string dir, ref WhimwrenCompanionJobHost.StartupEx si, out WhimwrenCompanionJobHost.ProcessInfo pi);
   [StructLayout(LayoutKind.Sequential)] struct LuidAndAttributes { public long Luid; public uint Attributes; }
   [StructLayout(LayoutKind.Sequential)] struct TokenPrivilege { public uint Count; public LuidAndAttributes Privilege; }
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
@@ -391,8 +391,8 @@ public static class RunnerSlotNative {
 
   // A new directory with its final security descriptor from the start (null: inherited). It must not exist before.
   public static void NewDirectory(string path, string sddl) {
-    CluedCompanionJobHost.SecurityAttributes sa = new CluedCompanionJobHost.SecurityAttributes();
-    sa.Size = (uint)Marshal.SizeOf(typeof(CluedCompanionJobHost.SecurityAttributes));
+    WhimwrenCompanionJobHost.SecurityAttributes sa = new WhimwrenCompanionJobHost.SecurityAttributes();
+    sa.Size = (uint)Marshal.SizeOf(typeof(WhimwrenCompanionJobHost.SecurityAttributes));
     IntPtr sd = IntPtr.Zero;
     try {
       if (sddl != null) { if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out sd, IntPtr.Zero)) throw new SlotRefusal("RUNNER_SLOT_SDDL_REFUSED"); sa.Descriptor = sd; }
@@ -506,49 +506,49 @@ public static class RunnerSlotNative {
     JobRun run = new JobRun();
     IntPtr job = IntPtr.Zero, input = IntPtr.Zero, output = IntPtr.Zero, attributes = IntPtr.Zero, handles = IntPtr.Zero, jobs = IntPtr.Zero;
     bool attributesReady = false;
-    CluedCompanionJobHost.ProcessInfo p = new CluedCompanionJobHost.ProcessInfo();
+    WhimwrenCompanionJobHost.ProcessInfo p = new WhimwrenCompanionJobHost.ProcessInfo();
     try {
-      job = CluedCompanionJobHost.CreateJobObjectW(IntPtr.Zero, null);
+      job = WhimwrenCompanionJobHost.CreateJobObjectW(IntPtr.Zero, null);
       if (job == IntPtr.Zero) throw new SlotRefusal("RUNNER_SLOT_JOB_CREATE_FAILED");
-      CluedCompanionJobHost.Limits limits = new CluedCompanionJobHost.Limits(); limits.Basic.Flags = 0x2000 | 0x400;   // KILL_ON_JOB_CLOSE | DIE_ON_UNHANDLED_EXCEPTION
-      if (!CluedCompanionJobHost.SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(CluedCompanionJobHost.Limits)))) throw new SlotRefusal("RUNNER_SLOT_JOB_LIMIT_FAILED");
+      WhimwrenCompanionJobHost.Limits limits = new WhimwrenCompanionJobHost.Limits(); limits.Basic.Flags = 0x2000 | 0x400;   // KILL_ON_JOB_CLOSE | DIE_ON_UNHANDLED_EXCEPTION
+      if (!WhimwrenCompanionJobHost.SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(WhimwrenCompanionJobHost.Limits)))) throw new SlotRefusal("RUNNER_SLOT_JOB_LIMIT_FAILED");
       if (onJob != null) onJob(job);
-      input = CluedCompanionJobHost.Inheritable(IntPtr.Zero, 0x80000000);
-      CluedCompanionJobHost.SecurityAttributes inherit = new CluedCompanionJobHost.SecurityAttributes();
-      inherit.Size = (uint)Marshal.SizeOf(typeof(CluedCompanionJobHost.SecurityAttributes)); inherit.Inherit = true;
+      input = WhimwrenCompanionJobHost.Inheritable(IntPtr.Zero, 0x80000000);
+      WhimwrenCompanionJobHost.SecurityAttributes inherit = new WhimwrenCompanionJobHost.SecurityAttributes();
+      inherit.Size = (uint)Marshal.SizeOf(typeof(WhimwrenCompanionJobHost.SecurityAttributes)); inherit.Inherit = true;
       // append: FILE_APPEND_DATA | SYNCHRONIZE, OPEN_ALWAYS; else GENERIC_WRITE, CREATE_ALWAYS. Readers may share it.
-      output = CluedCompanionJobHost.CreateFileW(Long(log), append ? 0x00100004u : 0x40000000u, 1 | 2, ref inherit, append ? 4u : 2u, 0x80, IntPtr.Zero);
+      output = WhimwrenCompanionJobHost.CreateFileW(Long(log), append ? 0x00100004u : 0x40000000u, 1 | 2, ref inherit, append ? 4u : 2u, 0x80, IntPtr.Zero);
       if (output == new IntPtr(-1)) { output = IntPtr.Zero; throw new SlotRefusal("RUNNER_SLOT_LOG_NOT_OPENED"); }
       IntPtr size = IntPtr.Zero;
-      CluedCompanionJobHost.InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
+      WhimwrenCompanionJobHost.InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
       if (size == IntPtr.Zero) throw new SlotRefusal("RUNNER_SLOT_ATTRIBUTES_FAILED");
       attributes = Marshal.AllocHGlobal(size);
-      if (!CluedCompanionJobHost.InitializeProcThreadAttributeList(attributes, 2, 0, ref size)) throw new SlotRefusal("RUNNER_SLOT_ATTRIBUTES_FAILED");
+      if (!WhimwrenCompanionJobHost.InitializeProcThreadAttributeList(attributes, 2, 0, ref size)) throw new SlotRefusal("RUNNER_SLOT_ATTRIBUTES_FAILED");
       attributesReady = true;
       handles = Marshal.AllocHGlobal(2 * IntPtr.Size); Marshal.WriteIntPtr(handles, 0, input); Marshal.WriteIntPtr(handles, IntPtr.Size, output);
-      if (!CluedCompanionJobHost.UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x20002), handles, new IntPtr(2 * IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) throw new SlotRefusal("RUNNER_SLOT_HANDLE_LIST_FAILED");
+      if (!WhimwrenCompanionJobHost.UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x20002), handles, new IntPtr(2 * IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) throw new SlotRefusal("RUNNER_SLOT_HANDLE_LIST_FAILED");
       jobs = Marshal.AllocHGlobal(IntPtr.Size); Marshal.WriteIntPtr(jobs, job);
-      if (!CluedCompanionJobHost.UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x2000D), jobs, new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) throw new SlotRefusal("RUNNER_SLOT_JOB_LIST_FAILED");
-      CluedCompanionJobHost.StartupEx start = new CluedCompanionJobHost.StartupEx();
-      start.Basic.Size = (uint)Marshal.SizeOf(typeof(CluedCompanionJobHost.StartupEx)); start.Basic.Flags = 0x100 | 1; start.Basic.Show = 0;
+      if (!WhimwrenCompanionJobHost.UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x2000D), jobs, new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) throw new SlotRefusal("RUNNER_SLOT_JOB_LIST_FAILED");
+      WhimwrenCompanionJobHost.StartupEx start = new WhimwrenCompanionJobHost.StartupEx();
+      start.Basic.Size = (uint)Marshal.SizeOf(typeof(WhimwrenCompanionJobHost.StartupEx)); start.Basic.Flags = 0x100 | 1; start.Basic.Show = 0;
       start.Basic.Desktop = desktop; start.Basic.Input = input; start.Basic.Output = output; start.Basic.Error = output; start.Attributes = attributes;
       // CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW
       uint flags = 4 | 0x400 | 0x80000 | 0x08000000;
       bool created = token == IntPtr.Zero
         ? CreateProcessW(app, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, flags, environment, directory, ref start, out p)
         : CreateProcessAsUserW(token, app, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, flags, environment, directory, ref start, out p);
-      if (!created) { p = new CluedCompanionJobHost.ProcessInfo(); throw new SlotRefusal("RUNNER_SLOT_PROCESS_NOT_CREATED"); }
+      if (!created) { p = new WhimwrenCompanionJobHost.ProcessInfo(); throw new SlotRefusal("RUNNER_SLOT_PROCESS_NOT_CREATED"); }
       bool inJob;
-      if (!CluedCompanionJobHost.IsProcessInJob(p.Process, job, out inJob) || !inJob) { CluedCompanionJobHost.TerminateProcess(p.Process, 120); throw new SlotRefusal("RUNNER_SLOT_JOB_UNCONFIRMED"); }
-      if (CluedCompanionJobHost.ResumeThread(p.Thread) == 0xFFFFFFFF) throw new SlotRefusal("RUNNER_SLOT_RESUME_FAILED");
+      if (!WhimwrenCompanionJobHost.IsProcessInJob(p.Process, job, out inJob) || !inJob) { WhimwrenCompanionJobHost.TerminateProcess(p.Process, 120); throw new SlotRefusal("RUNNER_SLOT_JOB_UNCONFIRMED"); }
+      if (WhimwrenCompanionJobHost.ResumeThread(p.Thread) == 0xFFFFFFFF) throw new SlotRefusal("RUNNER_SLOT_RESUME_FAILED");
       run.Started = true;
-      if (CluedCompanionJobHost.WaitForSingleObject(p.Process, 0xFFFFFFFF) != 0) throw new SlotRefusal("RUNNER_SLOT_WAIT_UNCONFIRMED");
+      if (WhimwrenCompanionJobHost.WaitForSingleObject(p.Process, 0xFFFFFFFF) != 0) throw new SlotRefusal("RUNNER_SLOT_WAIT_UNCONFIRMED");
     } catch (SlotRefusal r) { run.Failure = r.Code; } catch { run.Failure = "RUNNER_SLOT_LAUNCH_UNCONFIRMED"; }
     finally {
       uint active, total;
-      if (job != IntPtr.Zero && p.Process != IntPtr.Zero) run.TreeZero = CluedCompanionJobHost.Drain(job, p.Process, 91, out run.Exit, out run.ExitKnown, out active, out total);
-      else if (job != IntPtr.Zero) { CluedCompanionJobHost.Accounting none; run.TreeZero = CluedCompanionJobHost.Query(job, out none) && none.ActiveProcesses == 0; }
-      if (attributesReady) CluedCompanionJobHost.DeleteProcThreadAttributeList(attributes);
+      if (job != IntPtr.Zero && p.Process != IntPtr.Zero) run.TreeZero = WhimwrenCompanionJobHost.Drain(job, p.Process, 91, out run.Exit, out run.ExitKnown, out active, out total);
+      else if (job != IntPtr.Zero) { WhimwrenCompanionJobHost.Accounting none; run.TreeZero = WhimwrenCompanionJobHost.Query(job, out none) && none.ActiveProcesses == 0; }
+      if (attributesReady) WhimwrenCompanionJobHost.DeleteProcThreadAttributeList(attributes);
       if (attributes != IntPtr.Zero) Marshal.FreeHGlobal(attributes);
       if (handles != IntPtr.Zero) Marshal.FreeHGlobal(handles);
       if (jobs != IntPtr.Zero) Marshal.FreeHGlobal(jobs);
@@ -763,7 +763,7 @@ public static class RunnerSlotOperator {
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, IntPtr info, int length, out int returned);
   [DllImport("userenv.dll", SetLastError = true)] static extern bool CreateEnvironmentBlock(out IntPtr block, IntPtr token, bool inherit);
   [DllImport("userenv.dll", SetLastError = true)] static extern bool DestroyEnvironmentBlock(IntPtr block);
-  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref CluedCompanionJobHost.StartupEx si, out CluedCompanionJobHost.ProcessInfo pi);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref WhimwrenCompanionJobHost.StartupEx si, out WhimwrenCompanionJobHost.ProcessInfo pi);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 
   static string SidOf(IntPtr token) {
@@ -815,35 +815,35 @@ public static class RunnerSlotOperator {
     RunnerSlotNative.EnablePrivileges("SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege");
     IntPtr token = SessionToken(sid), environment = IntPtr.Zero, attributes = IntPtr.Zero, handles = IntPtr.Zero;
     bool attributesReady = false;
-    CluedCompanionJobHost.ProcessInfo p = new CluedCompanionJobHost.ProcessInfo();
+    WhimwrenCompanionJobHost.ProcessInfo p = new WhimwrenCompanionJobHost.ProcessInfo();
     try {
       if (!CreateEnvironmentBlock(out environment, token, false)) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_ENVIRONMENT_FAILED");
-      IntPtr input = CluedCompanionJobHost.Inheritable(CluedCompanionJobHost.GetStdHandle(-10), 0x80000000);
-      IntPtr output = CluedCompanionJobHost.Inheritable(CluedCompanionJobHost.GetStdHandle(-11), 0x40000000);
-      IntPtr error = CluedCompanionJobHost.Inheritable(CluedCompanionJobHost.GetStdHandle(-12), 0x40000000);
+      IntPtr input = WhimwrenCompanionJobHost.Inheritable(WhimwrenCompanionJobHost.GetStdHandle(-10), 0x80000000);
+      IntPtr output = WhimwrenCompanionJobHost.Inheritable(WhimwrenCompanionJobHost.GetStdHandle(-11), 0x40000000);
+      IntPtr error = WhimwrenCompanionJobHost.Inheritable(WhimwrenCompanionJobHost.GetStdHandle(-12), 0x40000000);
       List<IntPtr> list = new List<IntPtr>();
       foreach (IntPtr h in new[] { input, output, error }) if (!list.Contains(h)) list.Add(h);
       IntPtr size = IntPtr.Zero;
-      CluedCompanionJobHost.InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+      WhimwrenCompanionJobHost.InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
       if (size == IntPtr.Zero) throw new SlotRefusal("RUNNER_SLOT_ATTRIBUTES_FAILED");
       attributes = Marshal.AllocHGlobal(size);
-      if (!CluedCompanionJobHost.InitializeProcThreadAttributeList(attributes, 1, 0, ref size)) throw new SlotRefusal("RUNNER_SLOT_ATTRIBUTES_FAILED");
+      if (!WhimwrenCompanionJobHost.InitializeProcThreadAttributeList(attributes, 1, 0, ref size)) throw new SlotRefusal("RUNNER_SLOT_ATTRIBUTES_FAILED");
       attributesReady = true;
       handles = Marshal.AllocHGlobal(list.Count * IntPtr.Size);
       for (int i = 0; i < list.Count; i++) Marshal.WriteIntPtr(handles, i * IntPtr.Size, list[i]);
-      if (!CluedCompanionJobHost.UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x20002), handles, new IntPtr(list.Count * IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) throw new SlotRefusal("RUNNER_SLOT_HANDLE_LIST_FAILED");
-      CluedCompanionJobHost.StartupEx start = new CluedCompanionJobHost.StartupEx();
-      start.Basic.Size = (uint)Marshal.SizeOf(typeof(CluedCompanionJobHost.StartupEx)); start.Basic.Flags = 0x100 | 1; start.Basic.Show = 0;
+      if (!WhimwrenCompanionJobHost.UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x20002), handles, new IntPtr(list.Count * IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) throw new SlotRefusal("RUNNER_SLOT_HANDLE_LIST_FAILED");
+      WhimwrenCompanionJobHost.StartupEx start = new WhimwrenCompanionJobHost.StartupEx();
+      start.Basic.Size = (uint)Marshal.SizeOf(typeof(WhimwrenCompanionJobHost.StartupEx)); start.Basic.Flags = 0x100 | 1; start.Basic.Show = 0;
       start.Basic.Desktop = @"winsta0\default"; start.Basic.Input = input; start.Basic.Output = output; start.Basic.Error = error; start.Attributes = attributes;
       // CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW; it stays in this process's job (the service's)
       if (!CreateProcessAsUserW(token, RunnerSlotCore.WslExe, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, 0x400 | 0x80000 | 0x08000000, environment,
-        Environment.GetFolderPath(Environment.SpecialFolder.System), ref start, out p)) { p = new CluedCompanionJobHost.ProcessInfo(); throw new SlotRefusal("RUNNER_SLOT_OPERATOR_NOT_STARTED"); }
-      if (CluedCompanionJobHost.WaitForSingleObject(p.Process, 0xFFFFFFFF) != 0) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_WAIT_UNCONFIRMED");
+        Environment.GetFolderPath(Environment.SpecialFolder.System), ref start, out p)) { p = new WhimwrenCompanionJobHost.ProcessInfo(); throw new SlotRefusal("RUNNER_SLOT_OPERATOR_NOT_STARTED"); }
+      if (WhimwrenCompanionJobHost.WaitForSingleObject(p.Process, 0xFFFFFFFF) != 0) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_WAIT_UNCONFIRMED");
       uint exit;
-      if (!CluedCompanionJobHost.GetExitCodeProcess(p.Process, out exit)) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_WAIT_UNCONFIRMED");
+      if (!WhimwrenCompanionJobHost.GetExitCodeProcess(p.Process, out exit)) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_WAIT_UNCONFIRMED");
       return (int)exit;
     } finally {
-      if (attributesReady) CluedCompanionJobHost.DeleteProcThreadAttributeList(attributes);
+      if (attributesReady) WhimwrenCompanionJobHost.DeleteProcThreadAttributeList(attributes);
       if (attributes != IntPtr.Zero) Marshal.FreeHGlobal(attributes);
       if (handles != IntPtr.Zero) Marshal.FreeHGlobal(handles);
       if (p.Thread != IntPtr.Zero) CloseHandle(p.Thread);
@@ -854,19 +854,26 @@ public static class RunnerSlotOperator {
   }
 }
 
-public sealed class CluedRunnerSlots : ServiceBase {
+public sealed class WhimwrenRunnerSlots : ServiceBase {
+  // B7-4b (PLAN-489152fa-B7-4b section 3.1): machine names are written once, as the Whimwren name; the brand is read from
+  // the root this program runs in and the old name is derived. One copy per file, held identical by whimwren-node-rename.test.mjs.
+  static string NodeName(string name, string brand = null) {
+    if (brand == null) brand = (AppDomain.CurrentDomain.BaseDirectory ?? string.Empty).IndexOf("\\WhimwrenIndependentCI\\", StringComparison.OrdinalIgnoreCase) >= 0 ? "whimwren" : "clued";
+    if (brand == "whimwren") return name;
+    return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
+  }
   readonly string root;
   readonly ManualResetEvent stopping = new ManualResetEvent(false);
   readonly object gate = new object();
   IntPtr job = IntPtr.Zero;
   Thread loop;
-  public CluedRunnerSlots(string root) { this.root = root; ServiceName = "CluedRunnerSlots"; CanStop = true; CanShutdown = true; AutoLog = false; }
+  public WhimwrenRunnerSlots(string root) { this.root = root; ServiceName = NodeName("WhimwrenRunnerSlots"); CanStop = true; CanShutdown = true; AutoLog = false; }
   protected override void OnStart(string[] args) { loop = new Thread(Loop); loop.IsBackground = true; loop.Start(); }
   protected override void OnStop() { Halt(); }
   protected override void OnShutdown() { Halt(); }
   void Halt() {
     stopping.Set();
-    lock (gate) if (job != IntPtr.Zero) CluedCompanionJobHost.TerminateJobObject(job, 1);
+    lock (gate) if (job != IntPtr.Zero) WhimwrenCompanionJobHost.TerminateJobObject(job, 1);
     if (loop != null) loop.Join(60000);
   }
   void Note(string line) {
@@ -909,7 +916,7 @@ public sealed class CluedRunnerSlots : ServiceBase {
   static int Answer(string json) { Console.Out.WriteLine(json); return json.Contains("\"ok\":true") ? 0 : 1; }
   public static int Main(string[] args) {
     if (args.Length == 1 && !args[0].StartsWith("--")) {
-      ServiceBase.Run(new CluedRunnerSlots(RunnerSlotCore.Normalize(args[0])));
+      ServiceBase.Run(new WhimwrenRunnerSlots(RunnerSlotCore.Normalize(args[0])));
       return 0;
     }
     string verb = args.Length > 0 ? args[0] : "";

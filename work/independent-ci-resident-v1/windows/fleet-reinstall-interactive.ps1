@@ -2,12 +2,28 @@
 param([switch]$VerifyInstalledEntry, [string]$ExpectedOperatorSid, [string]$ExpectedEntrySha256)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
+# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+$Brand = Get-NodeBrand $PSCommandPath
 $FleetDeliveryRoot = 'C:\ProgramData\CluedFleetDelivery'
-$FleetResidentRoot = 'C:\ProgramData\CluedIndependentCI\resident'
-$FleetReinstallTask = 'CluedCIFleetReinstall'
+$FleetResidentRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
+$FleetReinstallTask = NodeName 'WhimwrenCIFleetReinstall' $Brand
+$FleetReinstallFolder = NodeName 'Whimwren' $Brand
 $FleetDeliveryPowerShell = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $FleetReinstallExecutable = 'C:\Windows\System32\conhost.exe'
-$FleetReinstallArguments = '--headless ' + $FleetDeliveryPowerShell + ' -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\CluedFleetDelivery\interactive.ps1'
+$FleetReinstallArguments = '--headless ' + $FleetDeliveryPowerShell + ' -NoProfile -ExecutionPolicy Bypass -File ' + (Join-Path $FleetDeliveryRoot 'interactive.ps1')
 $FleetDeliveryResidentSid = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
 
 function Get-FleetDeliveryAcl([string]$operator, [bool]$claims) {
@@ -63,7 +79,7 @@ function Test-FleetReinstallTaskDefinition($task, [string]$operator, [bool]$allo
 
 function Get-FleetReinstallScheduledTask {
   $scheduler = New-Object -ComObject 'Schedule.Service'; $scheduler.Connect()
-  $scheduler.GetFolder('\Clued').GetTask($FleetReinstallTask)
+  $scheduler.GetFolder('\' + $FleetReinstallFolder).GetTask($FleetReinstallTask)
 }
 
 function Assert-FleetReinstallEntry([string]$operator, [string]$expectedSha256, [switch]$AllowDisabledTask) {
@@ -116,7 +132,7 @@ function Install-FleetReinstallEntry([string]$operator, [string]$scriptPath) {
     [IO.File]::Replace($temp, $entry, [NullString]::Value)
   } else { [IO.File]::Move($temp, $entry) }
   $service = New-Object -ComObject 'Schedule.Service'; $service.Connect()
-  $folder = $service.GetFolder('\Clued')
+  $folder = $service.GetFolder('\' + $FleetReinstallFolder)
   $def = $service.NewTask(0)
   $def.Principal.UserId = $operator; $def.Principal.LogonType = 3; $def.Principal.RunLevel = 0
   $def.Settings.MultipleInstances = 2; $def.Settings.ExecutionTimeLimit = 'PT0S'

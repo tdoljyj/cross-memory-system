@@ -285,6 +285,22 @@ public static class HostPureTests
             Yes(true, "gate-race-200-rounds");
             Yes(ResidentStopGate.ServiceExitCode(0) == 0 && ResidentStopGate.ServiceExitCode(3) == 1064 && ResidentStopGate.ServiceExitCode(4) == 1064 && ResidentStopGate.ServiceExitCode(-1) == 1064, "exit-code-mapping");
 
+            // B7-4b gamma-a (PLAN-489152fa-B7-4b section 3.1): one name rule per brand. The machine names are written once, as the
+            // Whimwren name; NodeName derives the old name for brand "clued" and leaves it for "whimwren"; the running program's
+            // brand is read from where it sits (this scratch directory: "clued").
+            var brandRule = typeof(ResidentServiceHost).GetMethod("NodeName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Yes(brandRule != null, "brand-name-rule-present");
+            if (brandRule != null)
+            {
+                Func<string, string, string> N = (nm, b) => (string)brandRule.Invoke(null, new object[] { nm, b });
+                foreach (string nm in new[] { "WhimwrenCIResident", "WhimwrenCompanionSupervisor.exe", "WhimwrenIndependentCI", "Whimwren", @"C:\ProgramData\WhimwrenIndependentCI\resident" })
+                {
+                    Yes(N(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
+                    Yes(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+                }
+                string running = N("WhimwrenCIResident", null);
+                Yes(running == "WhimwrenCIResident" || running == "CluedCIResident", "running-brand-is-one-of-the-two:" + running);
+            }
             Console.WriteLine("{\"status\":\"HOST_PURE_PASS\",\"assertions\":" + n + "}");
             return 0;
         }

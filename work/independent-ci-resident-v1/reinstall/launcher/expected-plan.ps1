@@ -24,6 +24,16 @@ $ErrorActionPreference = 'Stop'
 # UTF-8, cannot decode (DESK 2026-11-12). UTF-8 without a byte order mark, set before anything is written.
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $root = 'C:\ProgramData\CluedIndependentCI\resident'
+# B7-4b: the node's brand is read off the resident root, never a switch; the code writes the Whimwren name and the old
+# Clued name is derived by NodeName.
+function Get-NodeBrand([string]$Path) {
+  if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }
+  return 'clued'
+}
+function NodeName([string]$Name, [string]$Brand) {
+  if ($Brand -eq 'whimwren') { return $Name }
+  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+}
 $global:R5Secret = @{
   'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem' = ($AppKeyTargetExists -ceq 'true')
   'C:\ProgramData\CluedControl\trusted' = $true   # the controller install's folder (node preparation creates it on every node)
@@ -42,7 +52,10 @@ function global:Test-Path {
 if ($View -ceq 'post-uninstall') {
   function global:Get-Service {
     [CmdletBinding()] param([Parameter(Position = 0)][string[]]$Name)
-    @($Name | Where-Object { @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader') -notcontains $_ } | ForEach-Object { Microsoft.PowerShell.Management\Get-Service -Name $_ -ErrorAction SilentlyContinue })
+    # B7-4b: the three resident services of either brand are hidden after an uninstall; the code writes the Whimwren
+    # spelling and the old Clued one is derived by nodeName.
+    $hidden = @(foreach ($n in @('WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader')) { NodeName $n 'whimwren'; NodeName $n 'clued' })
+    @($Name | Where-Object { $hidden -notcontains $_ } | ForEach-Object { Microsoft.PowerShell.Management\Get-Service -Name $_ -ErrorAction SilentlyContinue })
   }
 }
 $extra = @{}

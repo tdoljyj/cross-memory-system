@@ -59,6 +59,7 @@ import { versionOrderOf, parseInstalledPackage } from '../../src/selfcheck.mjs';
 import { sourceRefsOf } from '../../src/fleet-delivery-evidence.mjs';
 import { ownInstallHold } from '../../src/install-hold.mjs';
 import { readUpgradeOps } from '../../src/upgrade-ops.mjs';
+import { brandOfRoot, nodeName } from '../../src/node-names.mjs';
 import { extractTar } from './tar.mjs';
 import { BUNDLE_NAME, bundleHeads } from './universal.mjs';
 import { defaultWslConfigPath, wslCapacityNotApplied, wslCapacityOfArchive } from './wsl-capacity.mjs';
@@ -180,7 +181,9 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   const receiptBytes = await readOrNull(at('install', 'install-receipt.json'));
   const supervisorSource = byPath.get('tree/' + RESIDENT + '/windows/CompanionSupervisor.cs');
   need(supervisorSource, 'FLEET_ARCHIVE_REFUSED', 'no companion supervisor source');
-  const supervisor = await readOrNull(at('bin', 'CluedCompanionSupervisor.exe'));
+  // B7-4b: the installed executable names follow the node's brand, read off the node root being upgraded.
+  const nodeBrand = brandOfRoot(root);
+  const supervisor = await readOrNull(at('bin', nodeName('WhimwrenCompanionSupervisor.exe', nodeBrand)));
   const receiptMatches = receiptBytes && sha(receiptBytes) === cur.installReceiptSha256;
   if (!receiptMatches) return route('NODE_RECEIPT_NOT_THE_CURRENT_UPGRADE_ORDINAL', base);
   const receipt = parsed(receiptBytes.toString('utf8'));
@@ -206,7 +209,7 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
     need(jobHostSource, 'FLEET_ARCHIVE_REFUSED', 'no companion job host source');
     const slotExePin = receipt.runnerSlotSupervisorSha256;
     if (slotExePin !== undefined) {
-      const slotExe = await readOrNull(at('bin', 'CluedRunnerSlots.exe'));
+      const slotExe = await readOrNull(at('bin', nodeName('WhimwrenRunnerSlots.exe', nodeBrand)));
       if (!HEX64.test(slotExePin) || !slotExe || slotExePin !== sha(slotExe)) return route('RUNNER_SLOT_SUPERVISOR_EXE_CHANGED', base);
     }
     const slotSourcePin = receipt.runnerSlotSupervisorSourceSha256;

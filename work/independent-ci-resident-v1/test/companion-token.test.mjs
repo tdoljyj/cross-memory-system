@@ -27,15 +27,16 @@ function ps(command, { input, args = [], env: extra = {} } = {}) {
   assert.ifError(r.error);
   return { status: r.status, stdout: String(r.stdout ?? ''), stderr: String(r.stderr ?? ''), out: `${r.stdout}\n${r.stderr}` };
 }
+// B7-4b: the brand rule (NodeName, Get-NodeBrand, $Brand) travels with the functions that name a node path.
 const functionsOf = (file, names) => `$tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile(${psLiteral(file)}, [ref]$tokens, [ref]$errors)
-foreach ($name in @(${names.map(psLiteral).join(', ')})) {
+foreach ($name in @(${[...names, 'NodeName', 'Get-NodeBrand'].map(psLiteral).join(', ')})) {
   $f = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
   if ($f.Count -lt 1) { throw ('FUNCTION_MISSING:' + $name) }
   . ([scriptblock]::Create($f[0].Extent.Text))
 }
 foreach ($a in $ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] }, $false)) {
-  if ($a.Left.Extent.Text -ceq '$GithubTokenRx') { . ([scriptblock]::Create($a.Extent.Text)) }
+  if ($a.Left.Extent.Text -cin @('$GithubTokenRx', '$Brand')) { . ([scriptblock]::Create($a.Extent.Text)) }
 }`;
 
 test('the login script without -GhExe is a usage error (no default path)', { skip, timeout: 120_000 }, () => {

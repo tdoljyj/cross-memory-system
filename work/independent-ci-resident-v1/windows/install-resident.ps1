@@ -103,17 +103,32 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'   # no user module directory (review M1)
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
+# The brand this package installs for: the root the running package copy sits under (a new root: whimwren; an old node: clued).
+$Brand = Get-NodeBrand $PSScriptRoot
 if ($PreviewAfterUninstall -and ($Apply -or $HeartbeatTokenFile -or $HeartbeatBindingId)) { throw 'AFTER_UNINSTALL_PREVIEW_READ_ONLY_WITHOUT_HEARTBEAT_INPUT' }
 
 if (-not $OperatorSid) { $OperatorSid = $OwnerSid }
 # M5-b (ADR 0023): the companion runs as its own account ($OwnerSid, the node profile's ownerSid); the Owner ($OperatorSid) keeps what he
 # reads and the requests he drops; what only the companion writes (bundles, responses) and reads (the heartbeat secret) is the account's.
 $AccountNode = $OperatorSid -cne $OwnerSid
-$CiRoot = 'C:\ProgramData\CluedIndependentCI'   # the parent of $Root; it exists before this install (the v1 one-shot install made it)
-$Root = 'C:\ProgramData\CluedIndependentCI\resident'
-$ServiceName = 'CluedCIResident'
-$BrokerName = 'CluedCISwapBroker'
-$RunnerSlotsName = 'CluedRunnerSlots'   # the runner slot supervisor (RunnerSlotSupervisor.cs)
+$CiRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI' $Brand   # the parent of $Root; it exists before this install (the v1 one-shot install made it)
+$Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
+$ServiceName = NodeName 'WhimwrenCIResident' $Brand
+$BrokerName = NodeName 'WhimwrenCISwapBroker' $Brand
+$RunnerSlotsName = NodeName 'WhimwrenRunnerSlots' $Brand   # the runner slot supervisor (RunnerSlotSupervisor.cs)
 $RunnerService = $null   # the node profile's runnerService (Get-PackageNodeProfile, below)
 $OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'
 $Sc = 'C:\Windows\System32\sc.exe'
@@ -125,12 +140,12 @@ $TargetShape = '^(?:(?:resident|source|upgrader)\\[0-9a-f]{64}(?:\\[A-Za-z0-9_.@
 # source\<ciSourceManifestSha256>\ (the directory the generic helper loads code from), and the ONE generic
 # helper is compiled here from that installed Source and pinned in config\broker.json.
 $GenericHelper = 'controller-formal-generic-v2.exe'
-# DESIGN §24 (Task 8e1f07d3): the companion's job host, compiled here from the installed resident copy into bin\ (admin-only,
+# DESIGN section 24 (Task 8e1f07d3): the companion's job host, compiled here from the installed resident copy into bin\ (admin-only,
 # read and run by the Owner). The companion starts every child through it and refuses to start without it.
-$CompanionJobHost = 'CluedCompanionJobHost.exe'
+$CompanionJobHost = NodeName 'WhimwrenCompanionJobHost.exe' $Brand
 $SourceV2Windows = 'work\actions-hosted-migration\independent-ci-v1\src\resident-v2\windows'
 # Where the runtime reads the two controller secrets (runtime/protected-files.mjs APP_KEY_FILE; resident-v2/entry-runtime.mjs).
-$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = 'C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token' }
+$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
 function Assert-CiInstallBaseline([string]$ciRoot) {
   $file = Join-Path $ciRoot 'secrets\ci-admission.connection.json'
   try { [void][IO.File]::GetAttributes($file) }
@@ -169,12 +184,12 @@ $CiReinstallApplyStage = $PSScriptRoot
 $SecretWorkParent = 'C:\Windows\Temp'
 $SecretWorkSddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 # ---- The in-place upgrade channel (Task 018da927) ----
-$UpgraderName = 'CluedCIUpgrader'
+$UpgraderName = NodeName 'WhimwrenCIUpgrader' $Brand
 $UpgraderPrivileges = @('SeChangeNotifyPrivilege')   # LocalSystem cut to SeChangeNotify; UpgraderServiceHost.cs refuses any other at start
-$UpgradeTokenTarget = 'C:\ProgramData\CluedIndependentCI\resident\secrets\resident-upgrade.token'
+$UpgradeTokenTarget = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident\secrets\resident-upgrade.token' $Brand
 $UpgradeTokenSddl = 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)'   # SYSTEM and Administrators only: the upgrader reads it, nobody else
 # The node heartbeat token (DESIGN.md section 41.6a): its own folder, SYSTEM and Administrators full control, the Owner read-only.
-$HeartbeatTokenDirectory = 'C:\ProgramData\CluedIndependentCI\resident\secrets\heartbeat'
+$HeartbeatTokenDirectory = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident\secrets\heartbeat' $Brand
 $HeartbeatTokenTarget = $HeartbeatTokenDirectory + '\ci-node-heartbeat.token'
 function Get-HeartbeatDirectorySddl([string]$owner) { 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $owner + ')' }
 function Get-HeartbeatFileSddl([string]$owner) { 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x120089;;;' + $owner + ')' }
@@ -201,7 +216,7 @@ $ResidentPrivileges = @('SeChangeNotifyPrivilege')
 $BrokerPrivileges = @('SeChangeNotifyPrivilege', 'SeCreateGlobalPrivilege')
 # LoadUserProfile needs backup and restore; CreateProcessAsUser needs assign-primary-token and increase-quota (RunnerSlotSupervisor.cs).
 $RunnerSlotsPrivileges = @('SeAssignPrimaryTokenPrivilege', 'SeBackupPrivilege', 'SeChangeNotifyPrivilege', 'SeIncreaseQuotaPrivilege', 'SeRestorePrivilege')
-$FirewallRuleName = 'CluedCIResident-BlockOutbound'
+$FirewallRuleName = NodeName 'WhimwrenCIResident-BlockOutbound' $Brand
 function Invoke-Sc([string]$failureCode, [string[]]$scArgs) {
   $out = & $Sc @scArgs | Out-String
   if ($LASTEXITCODE -ne 0) { throw ($failureCode + ':' + $LASTEXITCODE) }
@@ -248,7 +263,7 @@ function Invoke-CompileRecipe([string]$compiler, [string]$fw, [string]$binOut, [
     & $compiler /nologo /noconfig /target:winexe /platform:x64 /optimize+ /main:CluedWindowsFormalEntryV2 "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $helper) (Join-Path $v2 'FormalPublicBoundaryV2.cs') (Join-Path $v2 'FormalSession0V2.cs') (Join-Path $v2 'ScmPidHandshakeV2.cs') (Join-Path $v2 'NodeProfileV2.cs') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'GENERIC_HELPER_COMPILE_FAILED' }
     $hashes.genericHelperSha256 = Sha256File $helper
-    # The companion's job host (DESIGN §24), with the generic helper's flags (winexe: never a console window of its own).
+    # The companion's job host (DESIGN section 24), with the generic helper's flags (winexe: never a console window of its own).
     $jobHost = Join-Path $binOut $CompanionJobHost
     & $compiler /nologo /noconfig /target:winexe /platform:x64 /optimize+ "/reference:$($fw)System.dll" ("/out:" + $jobHost) $jobHostCs | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'COMPANION_JOB_HOST_COMPILE_FAILED' }
@@ -258,7 +273,7 @@ function Invoke-CompileRecipe([string]$compiler, [string]$fw, [string]$binOut, [
 }
 # ---- Shared with install-resident.ps1 and upgrade-apply.ps1 (test-companion-headless.ps1 holds the copies identical) ----
 # The companion task's fixed action (ADR 0022 section 4.2): the supervisor, with the root and nothing else.
-function Get-SupervisorAction([string]$root) { [ordered]@{ path = (Join-Path $root 'bin\CluedCompanionSupervisor.exe'); arguments = ('"' + $root + '"') } }
+function Get-SupervisorAction([string]$root) { [ordered]@{ path = (Join-Path $root ('bin\' + (NodeName 'WhimwrenCompanionSupervisor.exe' $Brand))); arguments = ('"' + $root + '"') } }
 # The task's protection: SYSTEM and Administrators full, the Owner read only (ADR 0022 section 4.1).
 function Get-CompanionTaskSddl([string]$ownerSid) { "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;$ownerSid)" }
 # The task's DACL as read back is Get-CompanionTaskSddl's, compared as a security descriptor, not as text: protected (P), and the same
@@ -290,8 +305,21 @@ function Get-CompanionLaunchArguments([string]$root, [string]$residentSha, [stri
 }
 # The companion's own gh login (Owner decision): <profile>\AppData\Local\CluedIndependentCI\companion-gh\{gh,home}.
 function Get-CompanionGhDirs([string]$profileDir) {
-  $base = Join-Path $profileDir 'AppData\Local\CluedIndependentCI\companion-gh'
+  $base = Join-Path $profileDir ('AppData\Local\' + (NodeName 'WhimwrenIndependentCI' $Brand) + '\companion-gh')
   [ordered]@{ base = $base; gh = (Join-Path $base 'gh'); home = (Join-Path $base 'home') }
+}
+# B7-4b section 2.2 B (last row): the Owner's gh login of an old node lives in %LOCALAPPDATA%\CluedIndependentCI\companion-gh.
+# A new install (whimwren brand) moves it in place before the companion launch file names the new folder, when the new
+# folder does not exist yet: the Owner keeps the gh login and signs in again for nothing.
+function Move-LegacyCompanionGhDirs([string]$profileDir) {
+  if ($Brand -cne 'whimwren') { return $false }
+  $new = (Get-CompanionGhDirs $profileDir).base
+  $old = Join-Path $profileDir ('AppData\Local\' + (NodeName 'WhimwrenIndependentCI' 'clued') + '\companion-gh')
+  if (-not (Test-Path -LiteralPath $old -PathType Container) -or (Test-Path -LiteralPath $new)) { return $false }
+  $parent = Split-Path -Parent $new
+  if (-not (Test-Path -LiteralPath $parent -PathType Container)) { [void][IO.Directory]::CreateDirectory($parent) }
+  [IO.Directory]::Move($old, $new)
+  return $true
 }
 # The directories the child's PATH adds to the system ones: gh's (companion.json ghExe) and Git for Windows' cmd (build-bundle.ps1 $Git).
 function Get-CompanionPathDirs([string]$ghExe) { @((Split-Path -Parent $ghExe), 'C:\Program Files\Git\cmd') }
@@ -321,14 +349,16 @@ function Write-CompanionLaunch([string]$root, [string]$json) {
 function Register-CompanionTaskInteractive([string]$root, [string]$ownerSid) {
   $ca = Get-SupervisorAction $root
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $folder = try { $svc.GetFolder('\Clued') } catch { $svc.GetFolder('\').CreateFolder('Clued') }
+  $folderName = NodeName 'Whimwren' $Brand
+  $folder = try { $svc.GetFolder('\' + $folderName) } catch { $svc.GetFolder('\').CreateFolder($folderName) }
   $def = $svc.NewTask(0)
   $def.Principal.UserId = $ownerSid; $def.Principal.LogonType = 3; $def.Principal.RunLevel = 0
   $t = $def.Triggers.Create(9); $t.UserId = $ownerSid
   $def.Settings.MultipleInstances = 2; $def.Settings.ExecutionTimeLimit = 'PT0S'; $def.Settings.DisallowStartIfOnBatteries = $false; $def.Settings.StopIfGoingOnBatteries = $false
   $a = $def.Actions.Create(0); $a.Path = $ca.path; $a.Arguments = $ca.arguments
-  $null = $folder.RegisterTaskDefinition('CluedCIResidentCompanion', $def, 6, $null, $null, 3, (Get-CompanionTaskSddl $ownerSid))
-  $t = $folder.GetTask('CluedCIResidentCompanion')
+  $companionName = NodeName 'WhimwrenCIResidentCompanion' $Brand
+  $null = $folder.RegisterTaskDefinition($companionName, $def, 6, $null, $null, 3, (Get-CompanionTaskSddl $ownerSid))
+  $t = $folder.GetTask($companionName)
   $uid = $t.Definition.Principal.UserId
   $uidSid = if ($uid -match '^S-1-') { $uid } else { (New-Object Security.Principal.NTAccount($uid)).Translate([Security.Principal.SecurityIdentifier]).Value }
   $act = if ($t.Definition.Actions.Count -eq 1) { $t.Definition.Actions.Item(1) } else { $null }
@@ -344,15 +374,17 @@ function Get-NotifierAction([string]$root, [string]$residentSha) {
 function Register-NotifierTask([string]$root, [string]$ownerSid, [string]$residentSha) {
   $ca = Get-NotifierAction $root $residentSha
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $folder = try { $svc.GetFolder('\Clued') } catch { $svc.GetFolder('\').CreateFolder('Clued') }
+  $folderName = NodeName 'Whimwren' $Brand
+  $folder = try { $svc.GetFolder('\' + $folderName) } catch { $svc.GetFolder('\').CreateFolder($folderName) }
   $def = $svc.NewTask(0)
   $def.Principal.UserId = $ownerSid; $def.Principal.LogonType = 3; $def.Principal.RunLevel = 0
   $t = $def.Triggers.Create(9); $t.UserId = $ownerSid
   $def.Settings.MultipleInstances = 2; $def.Settings.ExecutionTimeLimit = 'PT0S'; $def.Settings.DisallowStartIfOnBatteries = $false; $def.Settings.StopIfGoingOnBatteries = $false
   $def.Settings.RestartCount = 3; $def.Settings.RestartInterval = 'PT1M'
   $a = $def.Actions.Create(0); $a.Path = $ca.path; $a.Arguments = $ca.arguments
-  $null = $folder.RegisterTaskDefinition('CluedCIResidentNotifier', $def, 6, $null, $null, 3, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$ownerSid)")
-  $t = $folder.GetTask('CluedCIResidentNotifier')
+  $notifierName = NodeName 'WhimwrenCIResidentNotifier' $Brand
+  $null = $folder.RegisterTaskDefinition($notifierName, $def, 6, $null, $null, 3, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$ownerSid)")
+  $t = $folder.GetTask($notifierName)
   $act = if ($t.Definition.Actions.Count -eq 1) { $t.Definition.Actions.Item(1) } else { $null }
   if (($t.Definition.Principal.RunLevel -ne 0) -or $null -eq $act -or $act.Path -cne $ca.path -or $act.Arguments -cne $ca.arguments) { throw 'NOTIFIER_TASK_READBACK_MISMATCH' }
   $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($t.Xml)))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() }
@@ -361,7 +393,7 @@ function Register-NotifierTask([string]$root, [string]$ownerSid, [string]$reside
 # fall-back, exactly), 'other' (anything else: problems names what differs), or absent. Read-only; the Owner can read it (FR).
 function Get-CompanionTaskFacts([string]$root, [string]$ownerSid) {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $task = try { $svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion') } catch { $null }
+  $task = try { $svc.GetFolder('\' + (NodeName 'Whimwren' $Brand)).GetTask((NodeName 'WhimwrenCIResidentCompanion' $Brand)) } catch { $null }
   if ($null -eq $task) { return [ordered]@{ exists = $false; mode = 'absent'; problems = @('absent'); state = $null; lastTaskResult = $null; logonType = $null; xmlSha256 = $null } }
   $d = $task.Definition; $p = @()
   $uid = [string]$d.Principal.UserId
@@ -401,7 +433,7 @@ function Invoke-CompanionSupervisorCompile([string]$compiler, [string]$fw, [stri
   $hashes = [ordered]@{}
   Push-Location $binOut
   try {
-    foreach ($pair in @(@('CluedCompanionSupervisor.exe', $supervisorCs, 'companionSupervisorSha256'), @('CluedCompanionTaskRegistrar.exe', $registrarCs, 'companionRegistrarSha256'))) {
+    foreach ($pair in @(@((NodeName 'WhimwrenCompanionSupervisor.exe' $Brand), $supervisorCs, 'companionSupervisorSha256'), @((NodeName 'WhimwrenCompanionTaskRegistrar.exe' $Brand), $registrarCs, 'companionRegistrarSha256'))) {
       $exe = Join-Path $binOut $pair[0]
       & $compiler /nologo /noconfig /target:winexe /platform:x64 /optimize+ "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $exe) $pair[1] | Out-Null
       if ($LASTEXITCODE -ne 0) { throw ('COMPANION_SUPERVISOR_COMPILE_FAILED:' + $pair[0]) }
@@ -422,7 +454,7 @@ function Get-UpgradeOrdinalFilesSha256([string]$root) {
   [string[]]$slots = @('config\policy.json', 'config\companion.json', 'config\resident-installed-manifest.json', 'config\source-installed-manifest.json',
     'record\installation.json', 'record\acceptance.json', 'record\source-manifest.json', 'record\signers.json', 'record\record-manifest.json',
     'bin\ResidentServiceHost.cs', 'bin\SwapBroker.cs', 'runtime\node.exe',
-    'bin\ResidentServiceHost.exe', 'bin\SwapBroker.exe', 'bin\CluedCompanionJobHost.exe', 'helpers\controller-formal-generic-v2.exe', 'config\broker.json')
+    'bin\ResidentServiceHost.exe', 'bin\SwapBroker.exe', ('bin\' + $CompanionJobHost), 'helpers\controller-formal-generic-v2.exe', 'config\broker.json')
   [Array]::Sort($slots, [StringComparer]::Ordinal)
   $rows = @(foreach ($s in $slots) {
       $f = Join-Path $root $s
@@ -962,7 +994,7 @@ function Invoke-AsSystemOnce([string]$exe, [string[]]$arguments) {
   $dir = Join-Path 'C:\Windows\Temp' ('clued-system-' + [Guid]::NewGuid().ToString('N'))
   $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
   [void][IO.Directory]::CreateDirectory($dir, $ds)
-  $name = 'CluedCIInstallSystemOnce-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
+  $name = (NodeName 'WhimwrenCIInstallSystemOnce-' $Brand) + [Guid]::NewGuid().ToString('N').Substring(0, 12)
   $t = $null
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
   $folder = $svc.GetFolder('\')
@@ -1415,12 +1447,12 @@ function Build-Plan {
     }
     # M5 (ADR 0022 section 4): the fixed supervisor action, first with the interactive token (no password); the password logon is
     # rearm-resident.ps1 -CompanionHeadless, the reinstall launcher's last step. The Owner may read the task, not run it.
-    companionTask = [ordered]@{ path = '\Clued\'; name = 'CluedCIResidentCompanion'; principal = $OwnerSid; runLevel = 'LeastPrivilege'; trigger = 'AtLogOn'; logonType = 'InteractiveToken'
+    companionTask = [ordered]@{ path = ('\' + (NodeName 'Whimwren' $Brand) + '\'); name = (NodeName 'WhimwrenCIResidentCompanion' $Brand); principal = $OwnerSid; runLevel = 'LeastPrivilege'; trigger = 'AtLogOn'; logonType = 'InteractiveToken'
       sddl = (Get-CompanionTaskSddl $OwnerSid); action = (Get-SupervisorAction $Root); passwordLogon = 'rearm-resident.ps1 -CompanionHeadless (the launcher''s last step)' }
     companionLaunch = [ordered]@{ file = 'config\companion-launch.json'; contract = 'clued.independent-ci.companion-launch/1'; upgradeOrdinal = 1
       arguments = (Get-CompanionLaunchArguments $Root $pkg.residentManifestSha256 (& $find 'config\companion.json'))
       ghConfig = (Get-CompanionGhDirs $Node.ownerProfileDirectory) }
-    notifierTask = [ordered]@{ path = '\Clued\'; name = 'CluedCIResidentNotifier'; principal = $OwnerSid; logonType = 'InteractiveToken'; trigger = 'AtLogOn'; action = (Get-NotifierAction $Root $pkg.residentManifestSha256) }
+    notifierTask = [ordered]@{ path = ('\' + (NodeName 'Whimwren' $Brand) + '\'); name = (NodeName 'WhimwrenCIResidentNotifier' $Brand); principal = $OwnerSid; logonType = 'InteractiveToken'; trigger = 'AtLogOn'; action = (Get-NotifierAction $Root $pkg.residentManifestSha256) }
     startAfterInstall = [bool]$StartAfterInstall
     privilegeBoundary = Get-PrivilegePlan
     # The earlier states are only known after the uninstall renamed the current one, so the plan names the rule, and the
@@ -1680,6 +1712,7 @@ Step 'companion-launch' {
   $ghExe = [string]((Get-Content -LiteralPath (Join-Path $Root 'config\companion.json') -Raw | ConvertFrom-Json).ghExe)
   if ($ghExe -cnotmatch '^[A-Z]:\\[^"''\r\n;]+\\gh\.exe\z') { throw 'COMPANION_CONFIG_GH_EXE_REFUSED' }
   if (Test-Path -LiteralPath (Join-Path $Root 'config\companion-launch.json')) { throw 'COMPANION_LAUNCH_EXISTS' }
+  $null = Move-LegacyCompanionGhDirs $Node.ownerProfileDirectory
   $json = Get-CompanionLaunchJson $Root 1 $plan.nodeSha256 $plan.residentManifestSha256 $entrySha $plan.companionConfigSha256 $Node.ownerProfileDirectory (Get-CompanionPathDirs $ghExe)
   $script:receipt.companionLaunchSha256 = Write-CompanionLaunch $Root $json
   $script:receipt.companionTaskAction = [ordered]@{ path = (Join-Path $Root 'runtime\node.exe'); arguments = $plan.companionLaunch.arguments }
@@ -1765,11 +1798,11 @@ Step 'node-secrets' {
 Step 'runner-slots' {
   $w = Join-Path $Root ('resident\' + $plan.residentManifestSha256 + '\windows')
   $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
-  $exe = Join-Path $Root 'bin\CluedRunnerSlots.exe'
+  $exe = Join-Path $Root ('bin\' + (NodeName 'WhimwrenRunnerSlots.exe' $Brand))
   $sup = Join-Path $w 'RunnerSlotSupervisor.cs'; $job = Join-Path $w 'CompanionJobHost.cs'
   Push-Location (Join-Path $Root 'bin')
   try {
-    & $Csc /nologo /noconfig /target:exe /platform:x64 /optimize+ /main:CluedRunnerSlots "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.ServiceProcess.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $exe) $sup $job | Out-Null
+    & $Csc /nologo /noconfig /target:exe /platform:x64 /optimize+ /main:WhimwrenRunnerSlots "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.ServiceProcess.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $exe) $sup $job | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'RUNNER_SLOT_SUPERVISOR_COMPILE_FAILED' }
   } finally { Pop-Location }
   $script:receipt['runnerSlotSupervisorSha256'] = Sha256File $exe

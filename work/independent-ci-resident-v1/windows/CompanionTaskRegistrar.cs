@@ -77,16 +77,25 @@ using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 public static class RegistrarCore {
-  public const string FixedRoot = @"C:\ProgramData\CluedIndependentCI\resident";
-  public const string TaskFolder = @"\Clued";
-  public const string TaskName = "CluedCIResidentCompanion";
+    // B7-4b (PLAN-489152fa-B7-4b section 3.1): machine names are written once, as the Whimwren name; the brand is read from
+    // the root this program runs in and the old name is derived. One copy per file, held identical by whimwren-node-rename.test.mjs.
+    internal static string NodeName(string name, string brand = null) {
+      if (brand == null) brand = (AppDomain.CurrentDomain.BaseDirectory ?? string.Empty).IndexOf("\\WhimwrenIndependentCI\\", StringComparison.OrdinalIgnoreCase) >= 0 ? "whimwren" : "clued";
+      if (brand == "whimwren") return name;
+      return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
+    }
+    // The machine-wide WSL client resolver's function name follows the node's brand: an old node keeps its old profile script.
+    public static readonly string MachineWslClientName = "Get-" + NodeName("WhimwrenMachineWslClient");
+  public static readonly string FixedRoot = NodeName(@"C:\ProgramData\WhimwrenIndependentCI\resident");
+  public static readonly string TaskFolder = @"\" + NodeName("Whimwren");
+  public static readonly string TaskName = NodeName("WhimwrenCIResidentCompanion");
   public const string Contract = "clued.independent-ci.companion-registrar/1";
   static readonly Regex Sid = new Regex(@"\AS-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\z");
   public static bool ValidSid(string s) { return s != null && Sid.IsMatch(s); }
   // The task's protection (ADR 0022 §4.1): SYSTEM and Administrators full, the Owner read only (no execute: the Owner's session
   // cannot Run it again and again to lock the account; the notifier can still read State and LastTaskResult).
   public static string TaskSddl(string ownerSid) { return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;" + ownerSid + ")"; }
-  public static string SupervisorPath(string root) { return root + @"\bin\CluedCompanionSupervisor.exe"; }
+  public static string SupervisorPath(string root) { return root + @"\bin\" + NodeName("WhimwrenCompanionSupervisor.exe"); }
   public static string SupervisorArguments(string root) { return "\"" + root + "\""; }
   static string X(string s) { return System.Security.SecurityElement.Escape(s); }
   // The password task (ADR 0022 §4.1): a boot trigger 30 s after start and a time trigger repeated every 15 minutes for ever; no
@@ -186,7 +195,7 @@ public static class RegistrarCore {
   // Its password is never typed and never known to anyone: register-account draws a new random one, sets it on the account
   // (NetUserSetInfo level 1003, an administrator may) and hands the same buffer to the Task Scheduler; then it is zeroed.
   public const int RandomPasswordChars = 32;
-  public const string ImportTaskName = "CluedCIResidentCompanionWslImport";
+  public static readonly string ImportTaskName = NodeName("WhimwrenCIResidentCompanionWslImport");
   // The import program exits with this, and only from its complete branch (task 87d330d0, drill r11: an instance that never ran leaves
   // the Task Scheduler's LastTaskResult 0, which was taken for success). No queued, cancelled or stopped instance and no Task Scheduler
   // status (0x413xx, 0x8004xxxx) gives it. companion-headless.ps1 $CompanionImportDoneExitCode; tests hold the two equal.
@@ -195,9 +204,9 @@ public static class RegistrarCore {
   public const string ImportTaskSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
   public const string WslExe = @"C:\Program Files\WSL\wsl.exe";
   public static string TerminateDistributionCommandLine() { return "\"" + WslExe + "\" --terminate CluedResident-Linux"; }
-  public const string MachineWslClientScript = @"# Shared with RegistrarCore.MachineWslClientScript; tests hold the resolver identical.
+  public static readonly string MachineWslClientScript = @"# Shared with RegistrarCore.MachineWslClientScript; tests hold the resolver identical.
 # Definitions only. No WSL command, installation or account change occurs here.
-function Get-CluedMachineWslClient {
+function " + MachineWslClientName + @" {
   try { foreach ($m in @('Management', 'Security', 'Utility')) { Import-Module ('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.' + $m + '\Microsoft.PowerShell.' + $m + '.psd1') -ErrorAction Stop } } catch { throw 'WSL_MACHINE_CLIENT_UNREADABLE' }
   $p = 'C:\Program Files\WSL\wsl.exe'
   foreach ($v in @('C:\', 'C:\Program Files', 'C:\Program Files\WSL', $p)) {
@@ -460,7 +469,7 @@ function Invoke-ImportWsl([string]$phase, [string[]]$arguments, [int]$timeoutMs)
   } catch { $record.file = [ordered]@{ readable = $false; hresult = ('0x{0:X8}' -f $_.Exception.HResult) } }
   __PREPARE_ARCHIVE__
   $record.phase = 'client-validation'
-  try { $record.client = Get-CluedMachineWslClient; $wsl = [string]$record.client.path }
+  try { $record.client = " + MachineWslClientName + @"; $wsl = [string]$record.client.path }
   catch { $record.refusal = if ($_.Exception.Message -cmatch '^WSL_MACHINE_CLIENT_[A-Z_]+$') { $_.Exception.Message } else { 'WSL_MACHINE_CLIENT_UNREADABLE' }; $code = 8; throw }
   $null = Invoke-ImportWsl 'version' @('--version') 15000
   $null = Invoke-ImportWsl 'status' @('--status') 15000
@@ -570,7 +579,7 @@ $code = 6
   // Same read-only trust check as the account's import program. In particular a
   // root-shell refusal happens before drawing or changing any account password.
   public static string MachineWslClientRefusal() {
-    string command = MachineWslClientScript + "\ntry { $null = Get-CluedMachineWslClient; [Console]::Out.Write('WSL_MACHINE_CLIENT_VALID') } catch { $c = $_.Exception.Message; if ($c -cnotmatch '^WSL_MACHINE_CLIENT_[A-Z_]+$') { $c = 'WSL_MACHINE_CLIENT_UNREADABLE' }; [Console]::Out.Write($c); exit 2 }";
+    string command = MachineWslClientScript + "\ntry { $null = " + MachineWslClientName + "; [Console]::Out.Write('WSL_MACHINE_CLIENT_VALID') } catch { $c = $_.Exception.Message; if ($c -cnotmatch '^WSL_MACHINE_CLIENT_[A-Z_]+$') { $c = 'WSL_MACHINE_CLIENT_UNREADABLE' }; [Console]::Out.Write($c); exit 2 }";
     System.Diagnostics.ProcessStartInfo info = new System.Diagnostics.ProcessStartInfo(PowerShellExe,
       "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(command)));
     info.UseShellExecute = false; info.CreateNoWindow = true; info.WorkingDirectory = @"C:\Windows\System32";
@@ -690,7 +699,7 @@ $code = 6
   }
   // capture-file <source> <destination>: <CI root>\reinstall-linux-out-<32hex>\<leaf> into <root>\install\linux-run-<32hex>\captured\<leaf>,
   // the same plain leaf name on both sides. null: refused; else { source, destination }.
-  public const string CiRoot = @"C:\ProgramData\CluedIndependentCI";
+  public static readonly string CiRoot = NodeName(@"C:\ProgramData\WhimwrenIndependentCI");
   static readonly Regex CaptureSource = new Regex(@"\A\\reinstall-linux-out-[0-9a-f]{32}\\([A-Za-z0-9][A-Za-z0-9._-]{0,118}[A-Za-z0-9])\z");
   static readonly Regex CaptureRunSource = new Regex(@"\A\\install\\linux-run-([0-9a-f]{32})\\out\\(stdout\.txt|stderr\.txt)\z");
   static readonly Regex CaptureDestination = new Regex(@"\A\\install\\linux-run-([0-9a-f]{32})\\captured(?:-[0-9a-f]{32})?\\([A-Za-z0-9][A-Za-z0-9._-]{0,118}[A-Za-z0-9])\z");
@@ -808,7 +817,7 @@ public struct ComVariant {
   public static ComVariant Empty() { return new ComVariant(); }
 }
 
-public static class CluedCompanionTaskRegistrar {
+public static class WhimwrenCompanionTaskRegistrar {
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetDefaultDllDirectories(uint flags);
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct CREDUI_INFO { public int cbSize; public IntPtr hwndParent; public string pszMessageText, pszCaptionText; public IntPtr hbmBanner; }
   [DllImport("credui.dll", CharSet = CharSet.Unicode)] static extern int CredUIPromptForWindowsCredentialsW(ref CREDUI_INFO info, int authError, ref uint package, IntPtr inBuf, uint inSize, out IntPtr outBuf, out uint outSize, ref bool save, uint flags);

@@ -19,7 +19,14 @@ using System.Threading;
 
 public sealed class ResidentServiceHost : ServiceBase
 {
-    const string Name = "CluedCIResident";
+    // B7-4b (PLAN-489152fa-B7-4b section 3.1): machine names are written once, as the Whimwren name; the brand is read from
+    // the root this program runs in and the old name is derived. One copy per file, held identical by whimwren-node-rename.test.mjs.
+    static string NodeName(string name, string brand = null) {
+      if (brand == null) brand = (AppDomain.CurrentDomain.BaseDirectory ?? string.Empty).IndexOf("\\WhimwrenIndependentCI\\", StringComparison.OrdinalIgnoreCase) >= 0 ? "whimwren" : "clued";
+      if (brand == "whimwren") return name;
+      return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
+    }
+    static readonly string Name = NodeName("WhimwrenCIResident");
     // Review MAJOR-1: the only privilege the resident needs (`sc privs CluedCIResident SeChangeNotifyPrivilege`).
     public static readonly string[] AllowedPrivileges = { "SeChangeNotifyPrivilege" };
     readonly string root, policySha, nodeExe, entry, nodeSha, entrySha;

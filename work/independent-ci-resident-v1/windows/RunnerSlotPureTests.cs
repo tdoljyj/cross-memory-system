@@ -298,13 +298,29 @@ public static class RunnerSlotPureTests {
     using (Process x = Process.Start(p)) { x.StandardOutput.ReadToEnd(); x.WaitForExit(); return x.ExitCode == 0; }
   }
 
+  // B7-4b gamma-a (PLAN-489152fa-B7-4b section 3.1): one name rule per brand. The machine names are written once, as the
+  // Whimwren name; NodeName derives the old name for brand "clued" and leaves it for "whimwren"; the running program's brand
+  // is read from where it sits (this scratch directory: "clued").
+  static void Brands() {
+    var brandRule = typeof(WhimwrenRunnerSlots).GetMethod("NodeName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+    Check(brandRule != null, "brand-name-rule-present");
+    if (brandRule == null) return;
+    Func<string, string, string> N = (nm, b) => (string)brandRule.Invoke(null, new object[] { nm, b });
+    foreach (string nm in new[] { "WhimwrenRunnerSlots", "WhimwrenRunnerSlots.exe", "WhimwrenIndependentCI", "Whimwren", @"C:\ProgramData\WhimwrenIndependentCI\resident" }) {
+      Check(N(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
+      Check(N(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+    }
+    string running = N("WhimwrenRunnerSlots", null);
+    Check(running == "WhimwrenRunnerSlots" || running == "CluedRunnerSlots", "running-brand-is-one-of-the-two:" + running);
+  }
+
   public static int Main(string[] args) {
     if (args.Length == 2 && args[0] == "--job") {
       string slots = RunnerSlotCore.Normalize(args[1]);
       return RunnerSlotJob.Launch(Console.In.ReadToEnd(), slots, new CurrentUserIdentity(), Console.Out);
     }
     try {
-      Launch(); Environment(); Services(); Security(); Entry(); Small(); Operator(); Files();
+      Launch(); Environment(); Services(); Security(); Entry(); Small(); Operator(); Files(); Brands();
     } catch (Exception e) {
       Console.Out.WriteLine("{\"status\":\"RUNNER_SLOT_PURE_FAIL\",\"assertions\":" + count + ",\"error\":" + new JavaScriptSerializer().Serialize(e.ToString()) + "}");
       return 1;

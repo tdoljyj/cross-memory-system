@@ -39,6 +39,7 @@ import { promisify } from 'node:util';
 const runStatusHost = promisify(execFile);
 import { CODE, HEX40, HEX64, sha256, canonicalJson, check, exactKeys, parseBoundedJson } from './canonical.mjs';
 import { writableUnderTest } from './production-root-guard.mjs';
+import { nodeName } from './node-names.mjs';
 import { nonce, readBounded } from './store.mjs';
 import { HOLDER, INTAKE_HOLDS_MAX } from './intake-pause.mjs';
 // PR-A (task 53326f79, plan S8 癸′-2 2.1): queue.mjs, train.mjs, node-duty.mjs and stage-timing.mjs went with the old road. The two
@@ -500,7 +501,7 @@ async function upgradePackageEvidence(root, { current, status }, policy, now) {
       || terminal.upgradeOrdinal !== current.upgradeOrdinal || !success.includes(terminal.outcome)
       || (status.op && (status.op.opId !== current.opId || status.op.state !== terminal.outcome))
       || status.recent?.some(r => r.opId === current.opId && r.outcome !== terminal.outcome)
-      || receipt.contract !== 'clued.independent-ci.resident-install-receipt/7' || receipt.writtenBy !== 'CluedCIUpgrader' || receipt.upgradeOrdinal !== current.upgradeOrdinal
+      || receipt.contract !== 'clued.independent-ci.resident-install-receipt/7' || ![nodeName('WhimwrenCIUpgrader', 'clued'), nodeName('WhimwrenCIUpgrader', 'whimwren')].includes(receipt.writtenBy) || receipt.upgradeOrdinal !== current.upgradeOrdinal
       || receipt.upgrade?.opId !== current.opId || receipt.upgrade.decisionRef !== plan.acceptanceDecisionRef
       || !UUID.test(terminal.grantId ?? '') || receipt.upgrade.grantId !== terminal.grantId || receipt.packageManifestSha256 !== current.packageManifestSha256
       || manifest.contract !== 'clued.independent-ci.resident-package/4' || manifest.acceptance?.decisionRef !== plan.acceptanceDecisionRef

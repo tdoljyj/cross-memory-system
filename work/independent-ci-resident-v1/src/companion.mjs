@@ -23,6 +23,7 @@ import { TOOL_NOT_RUN, UPGRADE_TIMEOUT_MS, UPGRADE_TOOL_PATH, VERSION_FACTS_REFR
 import { pruneUpgradeMailbox, readRetentionView, retiredIds } from './upgrade-mailbox-retention.mjs';
 import { SELFCHECK_BUSY_RETRY_MS, SELFCHECK_REFRESH_MS, SELFCHECK_TIMEOUT_MS, clearSelfcheckDue, selfcheckDue, selfcheckDocument, writeSelfcheck } from './selfcheck.mjs';
 import { ROLES_PUBLIC_LINUX_DIR, ROLES_PUBLIC_NAMES, ROLES_PUBLIC_TIMEOUT_MS, readRolesPublic, rolePublicBytes, rolesPublicCurrent, rolesPublicDocument, rolesPublicWanted, writeRolesPublic } from './roles-public.mjs';
+import { brandOfRoot, nodeName } from './node-names.mjs';
 
 export const COMPANION_CONFIG_CONTRACT = 'clued.independent-ci.resident-companion-config/2';
 // The Linux side of the Source v2 bridge spool (protected-job-bridge-v4/mailbox.mjs LINUX_ROOT): only its
@@ -40,10 +41,13 @@ export const RELAY_RECORD_PROCESS = 'protected-job-bridge-v4/relay-record.mjs';
 // systemd v255: systemctl-list-jobs.c (four columns; --no-legend is empty for no
 // jobs), core/job.c (the closed type/state sets below). --full prevents ellipses.
 const LINUX_QUIESCENCE_PROBE = String.raw`import json,re,subprocess,sys
+# F5 (B7-4b): a unit of either brand's prefix counts. The new prefix is the literal; the old one is the second entry.
+prefixes=('whimwren-ci-','clued-ci-')
+kinds=('worker','wsprep','archive')
 def collect():
     if len(sys.argv)!=4 or sys.argv[1:3]!=['quiescence','--batch'] or not re.fullmatch(r'[0-9a-f]{16}-[0-9a-f]{12}',sys.argv[3]):
         raise ValueError()
-    jobs=subprocess.run(['/usr/bin/systemctl','list-jobs','--no-legend','--no-pager','--plain','--full','clued-ci-worker@*.service','clued-ci-wsprep@*.service','clued-ci-archive@*.service'],capture_output=True,text=True,timeout=5)
+    jobs=subprocess.run(['/usr/bin/systemctl','list-jobs','--no-legend','--no-pager','--plain','--full']+[p+k+'@*.service' for p in prefixes for k in kinds],capture_output=True,text=True,timeout=5)
     if jobs.returncode!=0 or jobs.stderr or len(jobs.stdout)>262144:
         raise ValueError()
     types={'start','verify-active','stop','reload','reload-or-start','restart','try-restart','try-reload','nop'}
@@ -62,8 +66,8 @@ def collect():
         if re.fullmatch(r'[-A-Za-z0-9:_.@\\]+\.(?:service|socket|target|device|mount|automount|swap|timer|path|slice|scope)',unit) is None:
             raise ValueError()
         seen.add(job)
-        if unit.startswith(('clued-ci-worker@','clued-ci-wsprep@','clued-ci-archive@')):
-            if re.fullmatch(r'clued-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service',unit) is None:
+        if any(unit.startswith(p+k+'@') for p in prefixes for k in kinds):
+            if re.fullmatch(r'(?:whimwren|clued)-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service',unit) is None:
                 raise ValueError()
             quiet=False
     if not quiet:
@@ -205,7 +209,7 @@ export function parseUnitFacts(r) {
 // active or deactivating; failed (kept until reset); an invocation id with a main-process start time. (The pump also counts a
 // challenge it relayed.)
 export const workerRanEvidence = f => !!f && (WORKER_RUNNING_STATES.has(f.activeState) || f.activeState === 'failed' || (f.invocationId !== '' && f.mainStartMonotonic > 0));
-// DESIGN 54: a run again starts the same instance (clued-ci-worker@<jobId>) a second time, and the run before left its facts (failed,
+// DESIGN 54: a run again starts the same instance (the worker unit at <jobId>) a second time, and the run before left its facts (failed,
 // or inactive with its invocation id and start time): they are no evidence for this run. baseline = the facts read before this start;
 // only a change from them counts (a new invocation that started its main process or failed, or a running state). 'unread' (the
 // baseline could not be read): only a running state counts (the pump's records count anyway). null: a first run, as before.
@@ -344,6 +348,8 @@ export const COMPANION_PATH_KEYS = Object.freeze(['wslExe', 'powershellExe', 're
 export const NON_SOURCE_PATH_KEYS = Object.freeze(['wslExe', 'powershellExe', 'windowsSpool']);
 export const SOURCE_SCRIPT_KEYS = Object.freeze(COMPANION_PATH_KEYS.filter(k => !NON_SOURCE_PATH_KEYS.includes(k)));
 export const RESIDENT_INSTALL_ROOT = 'C:\\ProgramData\\CluedIndependentCI\\resident';
+// B7-4b (F5): the worker unit the companion starts and reads is named by the node's brand, read off the install root.
+export const WORKER_UNIT_TEMPLATE = nodeName('whimwren-ci-worker', brandOfRoot(RESIDENT_INSTALL_ROOT));
 const SCRIPT_SEGMENT = /^[A-Za-z0-9_.@-]+$/;
 // The directory the installed CI Source lives in, with its closing backslash (the install puts it at source\<ciSourceManifestSha256>).
 export function sourceDirectory(root, ciSourceManifestSha256) {
@@ -812,17 +818,17 @@ export class Companion {
       check(await relay('SendIssue', 0, { deadline }), 'ISSUE_TRANSFER_UNCONFIRMED');
       // DESIGN 54: before a run again starts the instance a second time, its facts from the run before are the baseline.
       let baseline = null;
-      if (request.again) baseline = parseUnitFacts(await this.runRead(this.a.unitFacts('clued-ci-worker', request.jobId), { timeoutMs: RELAY_CHECK_TIMEOUT_MS }, 'worker-unit-baseline')) ?? 'unread';
+      if (request.again) baseline = parseUnitFacts(await this.runRead(this.a.unitFacts(WORKER_UNIT_TEMPLATE, request.jobId), { timeoutMs: RELAY_CHECK_TIMEOUT_MS }, 'worker-unit-baseline')) ?? 'unread';
       const ranSince = f => workerRanSince(f, baseline);
       await live(); // a cancel that came with the issue transfer starts no worker
       const startCalledAt = this.clock(); // no challenge can exist before the worker was asked to start
-      let start = await this.run(this.a.startNoBlock('clued-ci-worker', request.jobId), { timeoutMs: 30_000 });
+      let start = await this.run(this.a.startNoBlock(WORKER_UNIT_TEMPLATE, request.jobId), { timeoutMs: 30_000 });
       // §44: a start that only ran out of time is never repeated (a second start of an instance that already ran would run the
       // worker again). Only the unit's own facts decide: evidence that this instance has run (the instance carries this job's id
       // and only this pump starts it) makes the start a success; none leaves LINUX_WORKER_START_UNCONFIRMED as before.
       if (start.code !== 0 && timedOutGone(start)) {
         await this.noteRetry('worker-start', 1, 30_000, start);
-        const f = parseUnitFacts(await this.runRead(this.a.unitFacts('clued-ci-worker', request.jobId), { timeoutMs: RELAY_CHECK_TIMEOUT_MS }, 'worker-unit-facts'));
+        const f = parseUnitFacts(await this.runRead(this.a.unitFacts(WORKER_UNIT_TEMPLATE, request.jobId), { timeoutMs: RELAY_CHECK_TIMEOUT_MS }, 'worker-unit-facts'));
         if (ranSince(f)) start = { code: 0 };
       }
       check(start.code === 0, 'LINUX_WORKER_START_UNCONFIRMED');
@@ -834,7 +840,7 @@ export class Companion {
       const observeWorker = async () => {
         if (this.clock() < worker.factsAt) return;
         worker.factsAt = this.clock() + WORKER_FACTS_EVERY_MS;
-        const f = parseUnitFacts(await this.run(this.a.unitFacts('clued-ci-worker', request.jobId), { timeoutMs: RELAY_CHECK_TIMEOUT_MS }));
+        const f = parseUnitFacts(await this.run(this.a.unitFacts(WORKER_UNIT_TEMPLATE, request.jobId), { timeoutMs: RELAY_CHECK_TIMEOUT_MS }));
         if (ranSince(f) || sequence > 1) worker.ran = true;
         // Ended: it ran, and its unit is inactive or failed now. The listing the loop takes next is then final: nobody writes
         // Linux outgoing once the worker is gone.
@@ -913,7 +919,7 @@ export class Companion {
       }
       const until = this.clock() + 30_000, hardUntil = this.clock() + TERMINAL_NOANSWER_CAP_MS;
       for (let look = 0; ; look += 1) {
-        const s = parseUnitFacts(await this.run(this.a.unitFacts('clued-ci-worker', request.jobId), { timeoutMs: 15_000 }));
+        const s = parseUnitFacts(await this.run(this.a.unitFacts(WORKER_UNIT_TEMPLATE, request.jobId), { timeoutMs: 15_000 }));
         if (s && ['inactive', 'failed'].includes(s.activeState)) break;
         // §44: the 30 s are for a unit that was read and is still busy; while the reads themselves get no answer (a loaded wsl.exe
         // takes 25-45 s, so two reads fit in 30 s) the wait goes on, but no longer than TERMINAL_NOANSWER_CAP_MS in all.

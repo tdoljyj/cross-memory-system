@@ -58,15 +58,21 @@ foreach ($file in @('install-resident.ps1', 'verify-resident.ps1', 'rearm-reside
   Yes ($errors.Count -eq 0) ('parse:' + $file)
   foreach ($f in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $functions[$file + ':' + $f.Name] = $f.Extent.Text }
 }
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): install, verify and uninstall write the Whimwren names and derive the old ones from the
+# brand (their inlined NodeName and Get-NodeBrand). Their functions are taken by their own text and run in this scope, so the same
+# two functions and the brand of where this test sits are inlined here. Nothing pins one brand: a copy under a Whimwren root
+# derives the Whimwren names, the checkout derives the Clued ones.
+. ([scriptblock]::Create($functions['install-resident.ps1:NodeName'] + "`n" + $functions['install-resident.ps1:Get-NodeBrand']))
+$Brand = Get-NodeBrand $PSCommandPath
 $OwnerSid = 'S-1-5-21-20-21-22-1001'; $ControllerSid = 'S-1-5-21-20-21-22-1015'
-$ServiceName = 'CluedCIResident'; $ResidentPrivileges = @('SeChangeNotifyPrivilege'); $BrokerPrivileges = @('SeChangeNotifyPrivilege', 'SeCreateGlobalPrivilege')
-$FirewallRuleName = 'CluedCIResident-BlockOutbound'
+$ServiceName = NodeName 'WhimwrenCIResident' $Brand; $ResidentPrivileges = @('SeChangeNotifyPrivilege'); $BrokerPrivileges = @('SeChangeNotifyPrivilege', 'SeCreateGlobalPrivilege')
+$FirewallRuleName = NodeName 'WhimwrenCIResident-BlockOutbound' $Brand
 foreach ($name in @('install-resident.ps1:ConvertFrom-ScPrivs', 'install-resident.ps1:Get-AclPlan', 'install-resident.ps1:Get-PrivilegePlan', 'install-resident.ps1:Invoke-Sc')) {
   Yes ($functions.ContainsKey($name)) ('present:' + $name); . ([scriptblock]::Create($functions[$name]))
 }
 
 # 2. sc qprivs parsing (both copies), exit-code checked sc calls.
-$qprivs = "[SC] QueryServiceConfig2 SUCCESS`r`n`r`nSERVICE_NAME: CluedCISwapBroker`r`n        PRIVILEGES       : SeCreateGlobalPrivilege`r`n                         : SeChangeNotifyPrivilege`r`n"
+$qprivs = "[SC] QueryServiceConfig2 SUCCESS`r`n`r`nSERVICE_NAME: " + (NodeName 'WhimwrenCISwapBroker' $Brand) + "`r`n        PRIVILEGES       : SeCreateGlobalPrivilege`r`n                         : SeChangeNotifyPrivilege`r`n"
 Yes ((ConvertFrom-ScPrivs $qprivs) -join '/' -ceq 'SeChangeNotifyPrivilege/SeCreateGlobalPrivilege') 'qprivs-install'
 Yes (@(ConvertFrom-ScPrivs "[SC] QueryServiceConfig2 SUCCESS`r`n`r`nSERVICE_NAME: x`r`n        PRIVILEGES       :`r`n").Count -eq 0) 'qprivs-none'
 $Sc = 'C:\Windows\System32\cmd.exe'
@@ -78,7 +84,7 @@ $raw = @([regex]::Matches($installText, '& \$Sc (?!@scArgs)([a-z]+)') | ForEach-
 Yes ((@($raw | Where-Object { @('qc', 'queryex', 'sdshow') -cnotcontains $_ }).Count) -eq 0) 'every-mutating-sc-call-is-exit-checked'
 foreach ($call in @("'privs', `$ServiceName", "'privs', `$BrokerName", "'failure', `$BrokerName", "'failureflag', `$BrokerName", "'qprivs'", 'New-NetFirewallRule')) { Yes ($installText.Contains($call)) ('install-has:' + $call) }
 $plan = Get-PrivilegePlan
-Yes ((@($plan.residentPrivileges) -join '/') -ceq 'SeChangeNotifyPrivilege' -and $plan.firewall.direction -ceq 'Outbound' -and $plan.firewall.action -ceq 'Block' -and $plan.firewall.service -ceq 'CluedCIResident') 'privilege-plan'
+Yes ((@($plan.residentPrivileges) -join '/') -ceq 'SeChangeNotifyPrivilege' -and $plan.firewall.direction -ceq 'Outbound' -and $plan.firewall.action -ceq 'Block' -and $plan.firewall.service -ceq $ServiceName) 'privilege-plan'
 
 # 3. Directory ACL plan, ACE by ACE.
 $res = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629'
@@ -129,8 +135,8 @@ Yes (Test-TokenRecord '{"contract":"clued.independent-ci.service-token-privilege
 Yes (-not (Test-TokenRecord '{"contract":"clued.independent-ci.service-token-privileges/1","pid":4,"privileges":["SeChangeNotifyPrivilege","SeImpersonatePrivilege"]}' $ResidentPrivileges)) 'token-impersonate-refused'
 Yes (-not (Test-TokenRecord '{"contract":"x","privileges":["SeChangeNotifyPrivilege"]}' $ResidentPrivileges)) 'token-contract'
 Yes (-not (Test-TokenRecord 'not json' $ResidentPrivileges)) 'token-garbage'
-$root = 'C:\ProgramData\CluedIndependentCI\resident'; $sha = 'a' * 64; $profileSha = 'c' * 64
-$qc = "SERVICE_NAME: CluedCISwapBroker`r`n        BINARY_PATH_NAME   : `"C:\ProgramData\CluedIndependentCI\resident\bin\SwapBroker.exe`" `"C:\ProgramData\CluedIndependentCI\resident`" $sha $profileSha`r`n        SERVICE_START_NAME : LocalSystem`r`n"
+$root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand; $sha = 'a' * 64; $profileSha = 'c' * 64
+$qc = "SERVICE_NAME: " + (NodeName 'WhimwrenCISwapBroker' $Brand) + "`r`n        BINARY_PATH_NAME   : `"$root\bin\SwapBroker.exe`" `"$root`" $sha $profileSha`r`n        SERVICE_START_NAME : LocalSystem`r`n"
 Yes (Test-BrokerBinaryPath $qc $root $sha $profileSha) 'broker-binpath'
 Yes (-not (Test-BrokerBinaryPath $qc $root ('b' * 64) $profileSha)) 'broker-binpath-config-pin'
 Yes (-not (Test-BrokerBinaryPath ($qc.Replace('SwapBroker.exe', 'Other.exe')) $root $sha $profileSha)) 'broker-binpath-exe'
@@ -151,9 +157,9 @@ foreach ($s in @('install-resident.ps1', 'uninstall-resident.ps1')) { Yes ($func
 #     runs under the in-box conhost --headless (the real conhost hands node exactly these arguments); the uninstall stops the
 #     supervisor's instance, deletes both tasks and stops every process of the installed copy before the rename.
 foreach ($name in @('install-resident.ps1:Get-SupervisorAction', 'install-resident.ps1:Get-NotifierAction', 'install-resident.ps1:Get-CompanionLaunchArguments')) { Yes ($functions.ContainsKey($name)) ('present:' + $name); . ([scriptblock]::Create($functions[$name])) }
-$croot = 'C:\ProgramData\CluedIndependentCI\resident'; $rsha = 'a' * 64; $csha = 'b' * 64
+$croot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand; $rsha = 'a' * 64; $csha = 'b' * 64
 $ca = Get-SupervisorAction $croot
-Yes ($ca.path -ceq ($croot + '\bin\CluedCompanionSupervisor.exe') -and $ca.arguments -ceq ('"' + $croot + '"')) 'companion-action-is-the-supervisor'
+Yes ($ca.path -ceq ($croot + '\bin\' + (NodeName 'WhimwrenCompanionSupervisor.exe' $Brand)) -and $ca.arguments -ceq ('"' + $croot + '"')) 'companion-action-is-the-supervisor'
 Yes ((Get-CompanionLaunchArguments $croot $rsha $csha) -ceq ('"' + $croot + '\resident\' + $rsha + '\src\companion-main.mjs" --root "' + $croot + '" --config-sha256 ' + $csha)) 'companion-launch-arguments-shape'
 Yes ($installText.Contains('$a.Path = $ca.path; $a.Arguments = $ca.arguments') -and $installText.Contains('$act.Arguments -cne $ca.arguments')) 'install-registers-and-reads-back-companion-action'
 $na = Get-NotifierAction $croot $rsha
@@ -163,24 +169,28 @@ $killAt = $uninstallText.IndexOf("'COMPANION_STILL_RUNNING_RESIDENT_NOT_RENAMED'
 Yes ($killAt -gt $uninstallText.IndexOf('Unregister-ScheduledTask') -and $killAt -lt $uninstallText.IndexOf('[IO.Directory]::Move($Root')) 'uninstall-stops-companion-before-rename'
 # B7-4: the tasks are enumerated as BOTH folders (\Whimwren\ and the old \Clued\) and BOTH name lists; one loop guards the stop and
 # the unregister on the task existing. The companion and the notifier of either name are in $TaskNames, and the actions are the
-# lines that stop and unregister each enumerated task (not a literal name in a single call).
+# lines that stop and unregister each enumerated task (not a literal name in a single call). B7-4b: both lists are derived per
+# brand through NodeName from the Whimwren names (the $Brands line), so the old names are never written a second time.
 $taskFoldersLine = (@($uninstallText -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('$TaskFolders = @(') }) | Select-Object -First 1)
 $taskNamesLine = (@($uninstallText -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('$TaskNames = @(') }) | Select-Object -First 1)
 $taskLoop = $uninstallText.IndexOf('foreach ($folder in $TaskFolders) {')
 $taskGuard = $uninstallText.IndexOf('if (-not (Get-ScheduledTask -TaskPath $folder -TaskName $task -ErrorAction SilentlyContinue)) { continue }')
 $taskStop = $uninstallText.IndexOf('try { Stop-ScheduledTask -TaskPath $folder -TaskName $task -ErrorAction Stop } catch { }')
 $taskUnreg = $uninstallText.IndexOf('Unregister-ScheduledTask -TaskPath $folder -TaskName $task -Confirm:$false')
-Yes ($null -ne $taskFoldersLine -and $taskFoldersLine.Contains("'\Whimwren\'") -and $taskFoldersLine.Contains("'\Clued\'") -and
-  $null -ne $taskNamesLine -and $taskNamesLine.Contains("'WhimwrenCIResidentCompanion'") -and $taskNamesLine.Contains("'CluedCIResidentCompanion'") -and
-  $taskNamesLine.Contains("'WhimwrenCIResidentNotifier'") -and $taskNamesLine.Contains("'CluedCIResidentNotifier'") -and
+Yes ($null -ne $taskFoldersLine -and $taskFoldersLine.Contains("NodeName 'Whimwren' `$b") -and
+  $null -ne $taskNamesLine -and $taskNamesLine.Contains("'WhimwrenCIResidentCompanion'") -and $taskNamesLine.Contains("'WhimwrenCIResidentNotifier'") -and
+  $taskNamesLine.Contains("'WhimwrenCIResidentCompanionStart'") -and $taskNamesLine.Contains('NodeName $n $b') -and
+  $uninstallText.Contains("`$Brands = @('whimwren', 'clued')") -and
   $taskLoop -gt 0 -and $taskGuard -gt $taskLoop -and $taskStop -gt $taskGuard -and $taskUnreg -gt $taskStop -and $taskUnreg -lt $uninstallText.IndexOf('[IO.Directory]::Move($Root') -and
-  $uninstallText.Contains("Name='CluedCompanionSupervisor.exe'") -and $uninstallText.Contains("Name='WhimwrenCompanionSupervisor.exe'")) 'uninstall-stops-the-supervisor-and-deletes-both-tasks'
+  $uninstallText.Contains("'WhimwrenCompanionSupervisor.exe'") -and $uninstallText.Contains('$procNames += NodeName $n $b') -and $uninstallText.Contains('-Filter $procFilter')) 'uninstall-stops-the-supervisor-and-deletes-both-tasks'
 # K3 (task 87d330d0): the SYSTEM start task (WhimwrenCIResidentCompanionStart, and the old CluedCIResidentCompanionStart) is deleted
 # before the companion is stopped: it is the first entry of the one $TaskNames list the loop walks in order, and verify records it
 # (companion-start-task); test/companion-run-ignores-constraints.test.mjs T9 runs both in CI.
+# B7-4b: the one list holds the Whimwren names; each brand's start task comes before its companion task because the brand loop
+# walks the name list in this order (both brands carry the same order, derived through NodeName).
 $startFirst = $null -ne $taskNamesLine -and $taskNamesLine.IndexOf("'WhimwrenCIResidentCompanionStart'") -ge 0 -and
   $taskNamesLine.IndexOf("'WhimwrenCIResidentCompanionStart'") -lt $taskNamesLine.IndexOf("'WhimwrenCIResidentCompanion'") -and
-  $taskNamesLine.IndexOf("'CluedCIResidentCompanionStart'") -ge 0 -and $taskNamesLine.IndexOf("'CluedCIResidentCompanionStart'") -lt $taskNamesLine.IndexOf("'CluedCIResidentCompanion'")
+  $taskNamesLine.Contains('foreach ($b in $Brands)') -and $taskNamesLine.Contains('NodeName $n $b')
 Yes ($startFirst -and $taskStop -gt $taskLoop -and $taskUnreg -gt $taskStop) 'uninstall-deletes-the-start-task-first'
 Yes ((Get-Content -LiteralPath (Join-Path $here 'verify-resident.ps1') -Raw).Contains('Record ''companion-start-task'' $companionStart.ok $companionStart.detail')) 'verify-records-the-start-task'
 $probeNode = 'C:\Program Files\nodejs\node.exe'
@@ -272,7 +282,9 @@ foreach ($var in @('NodeIdentityRefs', 'NodeIdentityKeys')) {
 foreach ($name in @('Get-NodeIdentity', 'ConvertTo-NodeIdentityCanonical')) { Yes ($functions['install-resident.ps1:' + $name] -ceq $functions['verify-resident.ps1:' + $name]) ('identity-function-identical:' + $name) }
 Yes ($installText -match '(?m)^\$SecretTargets = \[ordered\]@\{[^\r\n]+\}') 'present:SecretTargets'; $targetsLine = $Matches[0]
 Yes ($verifyText.Contains($targetsLine)) 'verify-has-the-same-secret-targets'
-Yes ($targetsLine.Contains("'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'") -and $targetsLine.Contains("'C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token'")) 'secret-targets-are-the-runtime-paths'
+$secretTargets = & ([scriptblock]::Create(($targetsLine -replace '^\$SecretTargets = ', '')))
+$wantedCiToken = $root.Substring(0, $root.Length - '\resident'.Length) + '\secrets\ci-admission.token'
+Yes ($targetsLine.Contains("ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' `$Brand)") -and $secretTargets.appKey -ceq 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem' -and $secretTargets.ciToken -ceq $wantedCiToken) 'secret-targets-are-the-runtime-paths'
 Yes ($NodeIdentityKeys.Count -eq 16 -and $NodeIdentityRefs.Count -eq 7) 'identity-keys'
 
 # 4c-2. The node heartbeat token (merge train step 3c-2b, DESIGN.md section 41.6a): its own folder, SYSTEM and Administrators full
@@ -288,7 +300,7 @@ foreach ($case in @(@((Get-HeartbeatDirectorySddl $hbOwner), 0x1200a9, 'director
   Yes ($by['S-1-5-18'] -eq 0x1F01FF -and $by['S-1-5-32-544'] -eq 0x1F01FF) ('heartbeat-acl-system-admins-full:' + $case[2])
   Yes ($by[$hbOwner] -eq $case[1] -and ($by[$hbOwner] -band 0xD0156) -eq 0) ('heartbeat-acl-owner-read-only:' + $case[2])
 }
-Yes ($installText.Contains('[string]$HeartbeatTokenFile') -and $installText.Contains("`$HeartbeatTokenDirectory = 'C:\ProgramData\CluedIndependentCI\resident\secrets\heartbeat'")) 'heartbeat-parameter-and-folder'
+Yes ($installText.Contains('[string]$HeartbeatTokenFile') -and $installText.Contains("`$HeartbeatTokenDirectory = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident\secrets\heartbeat' `$Brand") -and (NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident\secrets\heartbeat' $Brand) -ceq ($root + '\secrets\heartbeat')) 'heartbeat-parameter-and-folder'
 Yes ($installText.Contains("`$HeartbeatTokenTarget = `$HeartbeatTokenDirectory + '\ci-node-heartbeat.token'")) 'heartbeat-target-is-the-companion-path'
 $hbPlan = $functions['install-resident.ps1:Get-HeartbeatTokenPlan']
 Yes ($hbPlan.Contains("throw 'HEARTBEAT_TOKEN_IS_THE_CI_ADMISSION_TOKEN'") -and $hbPlan.Contains("throw 'HEARTBEAT_TOKEN_IS_THE_UPGRADE_TOKEN'") -and $hbPlan.Contains("throw 'HEARTBEAT_TOKEN_TARGET_EXISTS_NOT_OVERWRITTEN'")) 'heartbeat-plan-refusals'

@@ -27,6 +27,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_DEADLINE_MS, DEFAULT_REPO, fetchFleetReleaseAsset } from '../rollout/fleet/fetch.mjs';
 import { PREREQ_STORE_TAG, prereqStoreName } from '../rollout/fleet/delivery-assets.mjs';
+import { brandOfRoot, nodeName } from './node-names.mjs';
 
 export const JIT_VARIABLE = 'ACTIONS_RUNNER_INPUT_JITCONFIG';
 export const LAUNCH_CONTRACT = 'clued.independent-ci.runner-slot-launch/1';
@@ -41,6 +42,8 @@ export const LINUX_SLOTS_ROOT = '/var/lib/clued-runner-slots';
 export const LINUX_SLOT = /^clued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}$/;
 
 const fail = (code, detail) => { throw Object.assign(new Error(detail ? `${code} ${detail}` : code), { code }); };
+// B7-4b: the slot helper's executable is named by the node's brand, read off the resident root the caller passes.
+const slotsExeOf = root => path.win32.join(root, 'bin', nodeName('WhimwrenRunnerSlots.exe', brandOfRoot(root)));
 
 // Back-off after the n-th failure in a row: 5, 10, 20, 40, then 60 seconds (CompanionSupervisor's).
 export const backoffSeconds = n => (n <= 0 ? 0 : n >= 5 ? 60 : 5 * 2 ** (n - 1));
@@ -172,7 +175,7 @@ function verb(exe, args, input, head) {
 }
 
 export function servicePorts({ root, slotsRoot }) {
-  const slots = path.win32.join(root, 'bin', 'CluedRunnerSlots.exe');
+  const slots = slotsExeOf(root);
   const broker = path.win32.join(root, 'bin', 'SwapBroker.exe');
   const must = (answer, code) => { if (answer?.ok !== true) fail(answer?.code ?? code); return answer; };
   return {
@@ -211,7 +214,7 @@ export function linuxPorts({ root, slot, tool, exec = verb, fetchDeb = null, sto
   if (!LINUX_SLOT.test(slot?.name ?? '') || !DISTRO.test(slot?.distro ?? '')) fail('RUNNER_SLOT_NO_SLOT', JSON.stringify(slot ?? null));
   if (!Buffer.isBuffer(tool) || tool.length === 0) fail('RUNNER_SLOT_TOOL_MISSING');
   const { name, distro } = slot;
-  const exe = path.win32.join(root, 'bin', 'CluedRunnerSlots.exe');
+  const exe = slotsExeOf(root);
   const broker = path.win32.join(root, 'bin', 'SwapBroker.exe');
   const sha = sha256Of(tool);
   const head = framed(tool);
@@ -262,7 +265,7 @@ export async function runLinuxSlots({ root, slots, tool, exec = verb, fetchDeb =
   if (!Buffer.isBuffer(tool) || tool.length === 0 || wanted.length === 0) return [];
   const sha = sha256Of(tool);
   const head = framed(tool);
-  const exe = path.win32.join(root, 'bin', 'CluedRunnerSlots.exe');
+  const exe = slotsExeOf(root);
   const found = [];
   for (const distro of [...new Set(wanted.map(s => s.distro))]) {
     let present = null;

@@ -9,6 +9,7 @@
 // therefore never unknown, and a timed-out child no longer keeps the companion busy. The service's runner keeps the rule
 // above unchanged: its Windows proofs (windowsTreeZero) rest on it.
 import { pinnedNodeProfile } from './node-profile.mjs';
+import { brandOfRoot, nodeName } from './node-names.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 
@@ -27,7 +28,10 @@ const MAX_OUTPUT = 4 * 1024 * 1024;
 // The job host: its own limit bounds the child (CompanionJobHost.cs MinTimeout/MaxTimeout); the runner waits that long
 // plus JOB_HOST_GRACE_MS (the host's drain takes at most 30 s) before it ends the host itself. Ending the host closes its
 // job object, and the kernel ends every process still in it (KILL_ON_JOB_CLOSE): still only the tree that host started.
-export const JOB_HOST_EXE = 'CluedCompanionJobHost.exe'; // in the resident root's bin directory, compiled at install
+// B7-4b: the job host's file name in the resident root's bin directory follows the node's brand, read off the root; the
+// default root is the old one until PR-delta, so JOB_HOST_EXE keeps that spelling for callers without a root.
+export const jobHostExeOf = (root = 'C:\\ProgramData\\CluedIndependentCI\\resident') => nodeName('WhimwrenCompanionJobHost.exe', brandOfRoot(root));
+export const JOB_HOST_EXE = jobHostExeOf(); // compiled at install
 export const JOB_HOST_REPORT_CONTRACT = 'clued.independent-ci.companion-job-host-report/1';
 export const JOB_HOST_GRACE_MS = 60_000;
 // PR 查询窗口较短，仍为 Job Host 保留 30 秒清树和 5 秒余量。

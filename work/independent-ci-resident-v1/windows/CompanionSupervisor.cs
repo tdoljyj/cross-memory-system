@@ -46,7 +46,14 @@ public sealed class LaunchSpec {
 
 // Everything that decides, without touching the host: SupervisorPureTests.cs runs these.
 public static class SupervisorCore {
-  public const string FixedRoot = @"C:\ProgramData\CluedIndependentCI\resident";
+  // B7-4b (PLAN-489152fa-B7-4b section 3.1): machine names are written once, as the Whimwren name; the brand is read from
+  // the root this program runs in and the old name is derived. One copy per file, held identical by whimwren-node-rename.test.mjs.
+  internal static string NodeName(string name, string brand = null) {
+    if (brand == null) brand = (AppDomain.CurrentDomain.BaseDirectory ?? string.Empty).IndexOf("\\WhimwrenIndependentCI\\", StringComparison.OrdinalIgnoreCase) >= 0 ? "whimwren" : "clued";
+    if (brand == "whimwren") return name;
+    return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
+  }
+  public static readonly string FixedRoot = NodeName(@"C:\ProgramData\WhimwrenIndependentCI\resident");
   public const string LaunchContract = "clued.independent-ci.companion-launch/1";
   public static readonly string[] LaunchKeys = { "contract", "upgradeOrdinal", "nodeExe", "nodeExeSha256", "entry", "entrySha256", "configSha256", "ghConfigDir", "homeDir", "pathDirs" };
   static readonly Regex Hex64 = new Regex(@"\A[0-9a-f]{64}\z");
@@ -97,7 +104,7 @@ public static class SupervisorCore {
     if (s.Entry == null || !Regex.IsMatch(s.Entry, @"\A" + Regex.Escape(root) + @"\\resident\\[0-9a-f]{64}\\src\\companion-main\.mjs\z")) throw new SupervisorRefusal("LAUNCH_FILE_ENTRY");
     foreach (string h in new[] { s.NodeExeSha256, s.EntrySha256, s.ConfigSha256 }) if (h == null || !Hex64.IsMatch(h)) throw new SupervisorRefusal("LAUNCH_FILE_HASH");
     if (userProfile == null || !Profile.IsMatch(userProfile)) throw new SupervisorRefusal("SUPERVISOR_PROFILE_UNREADABLE");
-    string gh = userProfile + @"\AppData\Local\CluedIndependentCI\companion-gh";
+    string gh = userProfile + @"\AppData\Local\" + NodeName("WhimwrenIndependentCI") + @"\companion-gh";
     if (!SamePath(s.GhConfigDir, gh + @"\gh") || !SamePath(s.HomeDir, gh + @"\home")) throw new SupervisorRefusal("LAUNCH_FILE_GH_CONFIG");
     object[] dirs = d["pathDirs"] as object[];
     if (dirs == null) { ArrayList al = d["pathDirs"] as ArrayList; if (al != null) dirs = al.ToArray(); }
@@ -195,7 +202,7 @@ public static class SupervisorCore {
 }
 
 // The host side: the token, the files, the child.
-public static class CluedCompanionSupervisor {
+public static class WhimwrenCompanionSupervisor {
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetDefaultDllDirectories(uint flags);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern uint GetFileAttributesW(string name);
@@ -434,7 +441,7 @@ public static class CluedCompanionSupervisor {
   // ---- supervisor.json (people only) ----
   static void Record(List<Dictionary<string, object>> exits, string refusal, int? generation) {
     try {
-      string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CluedIndependentCI");
+      string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), SupervisorCore.NodeName("WhimwrenIndependentCI"));
       Directory.CreateDirectory(dir);
       Dictionary<string, object> v = new Dictionary<string, object>();
       v["contract"] = "clued.independent-ci.companion-supervisor/1";

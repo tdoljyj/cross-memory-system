@@ -20,7 +20,14 @@ using Microsoft.Win32.SafeHandles;
 // The host exits with the child's exit code when the child ended on its own, 121 when it outlived the limit, 120 when no
 // child ran and 122 otherwise; the companion reads the report, not the code. The job closes with the host
 // (KILL_ON_JOB_CLOSE), so a host that is itself ended takes every process of its job with it.
-public static class CluedCompanionJobHost {
+public static class WhimwrenCompanionJobHost {
+    // B7-4b (PLAN-489152fa-B7-4b section 3.1): machine names are written once, as the Whimwren name; the brand is read from
+    // the root this program runs in and the old name is derived. One copy per file, held identical by whimwren-node-rename.test.mjs.
+    static string NodeName(string name, string brand = null) {
+      if (brand == null) brand = (AppDomain.CurrentDomain.BaseDirectory ?? string.Empty).IndexOf("\\WhimwrenIndependentCI\\", StringComparison.OrdinalIgnoreCase) >= 0 ? "whimwren" : "clued";
+      if (brand == "whimwren") return name;
+      return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
+    }
  public const string Contract="clued.independent-ci.companion-job-host-report/1";
  public const uint MinTimeout=1000,MaxTimeout=3600000,DrainWait=30000;
  [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] internal struct Startup {public uint Size;public string Reserved,Desktop,Title;public uint X,Y,XSize,YSize,XChars,YChars,Fill,Flags;public ushort Show,Reserved2;public IntPtr ReservedBytes,Input,Output,Error;}

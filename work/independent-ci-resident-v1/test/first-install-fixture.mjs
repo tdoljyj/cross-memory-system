@@ -88,7 +88,7 @@ function Restore-Tree([string]$root) { if (-not [IO.Directory]::Exists($root)) {
 // entry is added so it can go on and clean up, as migrate-acl.ps1 -OfflineFixtureRoot does for what it makes). Whatever the step calls
 // (Get-CiRootDirectories today, the inline table before r5) is the file's own. Sets $fx, $HostCiRoot, $made (relative paths) and
 // $ciRootStatements (how many statements of the step ran).
-export const ciRoot = (root) => `${load(HOST, ['Get-CiRootDirectories', 'Get-CiRootSddl', 'Get-FirstInstallSddl', 'Get-AdminOnlySddl', 'Get-SecretDirectorySddl'], ['CiRoot', 'FirstDir', 'CredDir', 'SecretTargets'], { optional: true })}
+export const ciRoot = (root) => `${load(HOST, ['NodeName', 'Get-NodeBrand', 'Get-CiRootDirectories', 'Get-CiRootSddl', 'Get-FirstInstallSddl', 'Get-AdminOnlySddl', 'Get-SecretDirectorySddl'], ['Brand', 'CiRoot', 'FirstDir', 'CredDir', 'SecretTargets'], { optional: true })}
 $HostCiRoot = $CiRoot
 $fx = ${psLiteral(root)}
 $operator = ${psLiteral(OPERATOR)}; $controllerSid = ${psLiteral(CONTROLLER)}

@@ -50,8 +50,8 @@
   each time, so a RENEWED token is used by the next beat with no restart. A FIRST token is different: src/companion-main.mjs builds
   the heartbeat lane only if a token can be read when the companion starts, so after adding the first token the companion must be
   restarted. The result says so (companionRestartNeeded). M5 (ADR 0022 section 4.1): the Owner has read only on the task, so the
-  restart is done from an elevated window: Stop-ScheduledTask then Start-ScheduledTask -TaskPath '\Clued\' -TaskName
-  'CluedCIResidentCompanion' (logging off and on no longer restarts a password-logon companion).
+  restart is done from an elevated window: Stop-ScheduledTask then Start-ScheduledTask -TaskPath '\<brand>\' -TaskName
+  '<brand>CIResidentCompanion' (logging off and on no longer restarts a password-logon companion).
   The new connection is linked to its node when the Owner issues it on /oauth/connections (the node is chosen in that two-step
   confirmation); this tool links nothing and makes no network call.
 
@@ -69,7 +69,24 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
-$DefaultRoot = 'C:\ProgramData\CluedIndependentCI\resident'
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
+# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+$Brand = Get-NodeBrand $PSCommandPath
+$CompanionTaskFolder = NodeName 'Whimwren' $Brand
+$CompanionTaskName = NodeName 'WhimwrenCIResidentCompanion' $Brand
+$DefaultRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $ReceiptContract = 'clued.independent-ci.heartbeat-token-replace/1'
 $TokenLength = 53   # 'clued_hbt_' + 43
 # ---- Shared with install-resident.ps1 (test_replace_heartbeat_token.py holds the copies identical) ----
@@ -335,7 +352,7 @@ function Invoke-HeartbeatTokenReplace {
     Write-NewFile $receiptPath ((New-Object Text.UTF8Encoding($false)).GetBytes(($receipt | ConvertTo-Json -Depth 5 -Compress)))
     return [ordered]@{ status = 'HEARTBEAT_TOKEN_PLACED'; opId = $opId; planSha256 = $planSha; replaced = [bool]$plan.targetExists; keptOldCopyAs = $kept
       receipt = $receiptPath; connectionId = $plan.connectionId; companionRestartNeeded = [bool]$plan.companionRestartNeeded; installReceiptUpdated = $false
-      companionRestartHow = $(if ($plan.companionRestartNeeded) { 'elevated window: Stop-ScheduledTask, then Start-ScheduledTask, -TaskPath \Clued\ -TaskName CluedCIResidentCompanion' } else { $null }) }
+      companionRestartHow = $(if ($plan.companionRestartNeeded) { 'elevated window: Stop-ScheduledTask, then Start-ScheduledTask, -TaskPath \' + $CompanionTaskFolder + '\ -TaskName ' + $CompanionTaskName } else { $null }) }
   } finally {
     if ($tmp -and (Test-Path -LiteralPath $tmp)) {
       # Our own half-made copy of the NEW token (never an installed file): zero it, then remove it.

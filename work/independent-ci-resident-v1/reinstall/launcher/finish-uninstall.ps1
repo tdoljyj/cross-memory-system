@@ -1,5 +1,17 @@
 # Source fragment for resume.py, injected into the unchanged reinstall launcher.
 # Defining these functions has no effects. Only the reviewed launcher calls them.
+# B7-4b: the node's brand is read off the resident root, never a switch; the code writes the Whimwren name and the old
+# Clued name is derived. An uninstall removes both brands, so the checks here accept either spelling.
+function Get-NodeBrand([string]$Path) {
+  if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }
+  return 'clued'
+}
+function NodeName([string]$Name, [string]$Brand) {
+  if ($Brand -eq 'whimwren') { return $Name }
+  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+}
+# Both spellings of one node name: the kind the code writes and the old one from NodeName.
+function Get-ResumeNodeName([string]$Name) { @((NodeName $Name 'whimwren'), (NodeName $Name 'clued')) }
 function Assert-ResumeCurrentFactsAndRemovedConfig {
   # Preserve the original pre-uninstall facts check before any rename/write.
   if ($LinuxVersionFactsSha256 -and (Get-FileSha $LinuxVersionFactsSource) -cne $LinuxVersionFactsSha256) {
@@ -8,9 +20,9 @@ function Assert-ResumeCurrentFactsAndRemovedConfig {
   # Enumerate successfully, then select the exact old names. A missing named
   # object is valid; provider, access and transport failures are not absence.
   try { $tasks = @(Get-ScheduledTask -ErrorAction Stop) } catch { throw 'RESUME_TASK_QUERY_UNAVAILABLE' }
-  if (@($tasks | Where-Object { $_.TaskPath -eq '\Clued\' -and $_.TaskName -eq 'CluedCIResidentCompanion' }).Count) { throw 'RESUME_COMPANION_TASK_PRESENT' }
+  if (@($tasks | Where-Object { $_.TaskPath -cin (Get-ResumeNodeName '\Whimwren\') -and $_.TaskName -cin (Get-ResumeNodeName 'WhimwrenCIResidentCompanion') }).Count) { throw 'RESUME_COMPANION_TASK_PRESENT' }
   try { $rules = @(Get-NetFirewallRule -ErrorAction Stop) } catch { throw 'RESUME_FIREWALL_QUERY_UNAVAILABLE' }
-  if (@($rules | Where-Object { $_.Name -eq 'CluedCIResident-BlockOutbound' }).Count) { throw 'RESUME_OLD_FIREWALL_RULE_PRESENT' }
+  if (@($rules | Where-Object { $_.Name -cin (Get-ResumeNodeName 'WhimwrenCIResident-BlockOutbound') }).Count) { throw 'RESUME_OLD_FIREWALL_RULE_PRESENT' }
 }
 
 function Complete-PartialUninstallRename([string]$root, [string]$target, [string]$planSha, [string]$priorSha, [string]$priorKind = 'priorTerminalSha256') {
@@ -88,10 +100,11 @@ function Step-FinishUninstall {
     $upgrade = Parse-Json ([IO.File]::ReadAllText($upgradeFile))
     if ($null -eq $upgrade -or $null -ne (Get-Key $upgrade 'op')) { Stop-Launch 'RESUME_UPGRADE_STATE_REFUSED' $null }
   }
-  $services = @((Get-ScState 'CluedCIResident'), (Get-ScState 'CluedCISwapBroker'), (Get-ScState 'CluedCIUpgrader'))
+  $services = @(@('WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader') | ForEach-Object { Get-ResumeNodeName $_ } | ForEach-Object { Get-ScState $_ })
   if (@($services | Where-Object { $_.nativeExit -ne 1060 -or -not $_.gone }).Count) { Stop-Launch 'RESUME_SERVICES_NOT_ABSENT' $null }
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
-  if (@(Get-CimInstance Win32_Service -Filter "Name='CluedCIResident' OR Name='CluedCISwapBroker' OR Name='CluedCIUpgrader'").Count) { Stop-Launch 'RESUME_CIM_SERVICES_NOT_ABSENT' $null }
+  $serviceFilter = (@('WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader') | ForEach-Object { Get-ResumeNodeName $_ } | ForEach-Object { "Name='$_'" }) -join ' OR '
+  if (@(Get-CimInstance Win32_Service -Filter $serviceFilter).Count) { Stop-Launch 'RESUME_CIM_SERVICES_NOT_ABSENT' $null }
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks\ScheduledTasks.psd1'
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\NetSecurity.psd1'
   Assert-ResumeCurrentFactsAndRemovedConfig
