@@ -337,6 +337,12 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     assert.equal(rolesBefore.workflows[ife2e].sources[ifeSkip].length, 2);
     profileBefore.workflows[ife2e].accepted_sources = profileBefore.workflows[ife2e].accepted_sources.filter(x => x.workflow_blob !== ifeSkip);
     delete rolesBefore.workflows[ife2e].sources[ifeSkip];
+    // 489152fa B8-H: the public-mcp-protocol readiness probe on the renamed continuity path is one more later Source.
+    const pmp = '.github/workflows/public-mcp-protocol.yml', pmpProbe = '4bd82cc6a3862ef6def637b9210cd4759fd8846b';
+    assert.equal(profileBefore.workflows[pmp].accepted_sources.filter(x => x.workflow_blob === pmpProbe).length, 1);
+    assert.equal(rolesBefore.workflows[pmp].sources[pmpProbe].length, 2);
+    profileBefore.workflows[pmp].accepted_sources = profileBefore.workflows[pmp].accepted_sources.filter(x => x.workflow_blob !== pmpProbe);
+    delete rolesBefore.workflows[pmp].sources[pmpProbe];
   }
   stripRegisteredG4NodeSuccessor(profileBefore, rolesBefore);
   stripRegisteredG4AutomationSuccessor(profileBefore, rolesBefore);
@@ -347,7 +353,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   const anchor = 'const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze(';
   const start = admission.indexOf(anchor) + anchor.length, end = admission.indexOf(']);', start);
   const descriptors = JSON.parse(admission.slice(start, end + 1));
-  assert.equal(descriptors.length, 17);
+  assert.equal(descriptors.length, 18);
   assert.equal(roleDefinitionDigest(descriptors.slice(0, 13)), 'fd91deb730baa43753ecd06acf169f030ea8be747de65613f3da8d774012b95b');
   assert.deepEqual(descriptors.slice(13,15), SOURCES.map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
@@ -364,6 +370,18 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     roles: [
       { job_id: "e2e-trusted-self-hosted", definition_sha256: "fbc5be6f77fd0f3d2b68a528485a5a2f71644b2117fafe0a8f55d34b68569fe0" },
       { job_id: "e2e-untrusted-hosted", definition_sha256: "9953c379eaf83bb1ca9d5b194c04b2f095b2ac8b3883ab7455cd39af0c02d8c2" },
+    ],
+  });
+  // 489152fa B8-H: the public-mcp-protocol readiness probe on /.well-known/whimwren-continuity follows the installed cdd4a4a1.
+  assert.deepEqual(descriptors[17], {
+    file: ".github/workflows/public-mcp-protocol.yml",
+    predecessor_blob: "cdd4a4a1e55c3e59b933b8617fdd9c44310f2078",
+    candidate_blob: "4bd82cc6a3862ef6def637b9210cd4759fd8846b",
+    candidate_sha256: "974f04c2718189f7cef884e3ba514435b249b167602eadeb8af610aa971c44e2",
+    gate_sha256: "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
+    roles: [
+      { job_id: "trusted-self-hosted", definition_sha256: "65f4276b32728fc42226d3a4ff3dfb672407443c7fd2c892522d9b7870896fc5" },
+      { job_id: "untrusted-hosted", definition_sha256: "37fae787eccda268563ffccef8c8b46ecf1cf722780836365304be21ebc3d195" },
     ],
   });
 });

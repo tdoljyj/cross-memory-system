@@ -6276,3 +6276,32 @@ test("whimwren B4-2: the B4 new-name mirrors are gone and the cloud-tests verdic
   assert.doesNotMatch(tests, /'clued-cloud-tests' \|\| 'clued-cloud-tests-skipped'/);
   assert.match(tests, /needs: \[place, clued-cloud-tests\]/);
 });
+
+// 489152fa B8-H: the public-mcp-protocol readiness probe on /.well-known/whimwren-continuity (4bd82cc6) is a registered
+// Source whose only predecessor is the installed cdd4a4a1. Without this catalogue row the workflow PR is refused.
+test("489152fa B8-H public-mcp-protocol: the installed cdd4a4a1 to the whimwren-continuity probe 4bd82cc6 passes the gate; every other transition stays refused", async () => {
+  const file = ".github/workflows/public-mcp-protocol.yml", code = `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  // The candidate text comes from the registry, not from the repository file: this holds before and after the workflow itself changes.
+  const probe = registered("4bd82cc6a3862ef6def637b9210cd4759fd8846b");
+  assert.equal(workflowBlob(probe), "4bd82cc6a3862ef6def637b9210cd4759fd8846b");
+  assert.equal(probe.split("/.well-known/whimwren-continuity").length - 1, 2);
+  assert.equal(probe.includes("/.well-known/clued-continuity"), false);
+  const text = { predecessor: registered("cdd4a4a1e55c3e59b933b8617fdd9c44310f2078"), older: registered("c62873ae4a666830d4ea399a06ee426a52bdfb7f"), probe };
+  const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  // Forward: the registered probe bytes replace their installed predecessor.
+  assert.deepEqual(await judge(text.predecessor, text.probe), []);
+  // Nothing else is widened: skipped generation, rollback, unknown bytes, wrong status, unrelated previous_filename.
+  assert.deepEqual(await judge(text.older, text.probe), [code]);
+  assert.deepEqual(await judge(text.probe, text.predecessor), [code]);
+  assert.deepEqual(await judge(text.predecessor, `${text.probe}# unregistered\n`), [code]);
+  assert.deepEqual(await judge(text.predecessor, text.probe, { filename: file, status: "added" }), [code]);
+  assert.deepEqual(await judge(text.predecessor, text.probe, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+});
