@@ -3058,6 +3058,50 @@ test('the entry reports an exit before its run settled, and exits with the run\'
   assert.match(failed.stderr, /^ci-required-selection: no such checkout$/m);
 });
 
+// e6d3a6e6: the splice test (SUITES['ci-suites']['fleet-contract']) loads more at run time than it imports — the renewal
+// contract, the loader that bundles the Worker and the Worker's own database gateway. A pattern-only reading missed them, so a change to
+// those four alone selected no suite. The references are read out of the test files themselves, so a new one fails here.
+const SPLICE_TEST_FILES = ['apps/clued-cloud/tests/ci-connection-renew-splice.test.mjs', 'apps/clued-cloud/tests/worker-continuity-loader.mjs'];
+
+const SPLICE_RUNTIME_INPUTS = ['apps/clued-cloud/worker/ci-connection-renew.contract.json', 'apps/clued-cloud/tests/worker-continuity-loader.mjs',
+  'apps/clued-cloud/worker/continuity.ts', 'apps/clued-cloud/worker/database-gateway.ts'];
+
+// The repository files one of these test files names: a path.join(repo, '<relative path>') literal, a relative import and
+// a new URL('<relative path>', import.meta.url), each resolved from the file's own directory.
+function spliceRuntimeReferences(file) {
+  const directory = path.posix.dirname(file);
+  const text = readFileSync(path.join(ROOT, file), 'utf8');
+  const found = new Set();
+  for (const match of text.matchAll(/path\.join\(\s*repo\s*,\s*['"]([^'"]+)['"]\s*\)/g)) {
+    if (/^(?:apps|work)\//.test(match[1])) found.add(path.posix.normalize(match[1]));
+  }
+  for (const match of text.matchAll(/\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/g)) found.add(path.posix.normalize(path.posix.join(directory, match[1])));
+  for (const match of text.matchAll(/new URL\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g)) {
+    found.add(path.posix.normalize(path.posix.join(directory, match[1])));
+  }
+  return found;
+}
+
+test('e6d3a6e6: every repository file the splice test loads at run time is registered under fleet-contract', () => {
+  const references = new Set(SPLICE_TEST_FILES.flatMap((file) => [...spliceRuntimeReferences(file)]));
+  assert.ok(references.size > 0, 'no reference was read out of the test files: the patterns no longer match');
+  for (const file of SPLICE_RUNTIME_INPUTS.filter((file) => file !== 'apps/clued-cloud/worker/database-gateway.ts')) {
+    assert.ok(references.has(file), `${file} is read by the splice test but the reference patterns did not find it: ${[...references].join(', ')}`);
+  }
+  const patterns = SUITES['ci-suites']['fleet-contract'];
+  // database-gateway.ts is not named by these two files: continuity.ts imports it, and the loader bundles that whole Worker
+  // closure (esbuild entryPoints above), so the test reaches it through the swap of the gateway caller. Its registration is
+  // checked here rather than through the reference patterns.
+  for (const file of SPLICE_RUNTIME_INPUTS) {
+    assert.ok(patterns.some((pattern) => globToRegExp(pattern).test(file)),
+      `${file} is loaded at run time by the splice test but no fleet-contract pattern covers it: ${patterns.join(' ')}`);
+  }
+  for (const file of [...references].sort()) {
+    assert.ok(patterns.some((pattern) => globToRegExp(pattern).test(file)),
+      `${file} is loaded at run time by the splice test but no fleet-contract pattern covers it: ${patterns.join(' ')}`);
+  }
+});
+
 // Task 04f9b91b (FABLE-hosted-windows-suites §2.3): a host says what it lacks (CLUED_CI_HOST_LACKS, set by the hosted
 // workflow only), a test says what it needs in its own name ([needs:<capability>]); the entry adds Node's skip pattern for
 // those names to every node --test command, so neither side lists the other. A run of the real Node test runner on a
