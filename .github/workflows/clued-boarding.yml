@@ -828,6 +828,43 @@ jobs:
             Write-Output "warmed $target from $source ($((Get-Item -LiteralPath $target).Length) bytes)"
           } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
           exit 0
+      # Task 15a422bb: affected-part's two dependency steps, for this platform's plan. fleet-contract (Windows only) runs on
+      # embedded PostgreSQL and needs apps/clued-cloud's dependencies (SUITE_APP_DEPENDENCIES); without these steps it
+      # failed to import embedded-postgres (run 47414219037, job 145325871604). The selection test holds every job that
+      # runs a plan's suites to them. The import takes a file URL: a Windows path is not one.
+      - name: Select the application dependencies the affected suites need
+        id: select
+        shell: bash
+        working-directory: candidate
+        env:
+          PLAN: ${{ needs.affected-plan.outputs.windows_plan }}
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          export PLAN_JSON="$PLAN" PART_JSON="$PART"
+          node --input-type=module -e '
+            const { pathToFileURL } = await import("node:url");
+            const { appDependencies } = await import(pathToFileURL(process.cwd() + "/scripts/ci/ci-required-selection.mjs").href);
+            const part = Number(process.env.PART_JSON);
+            const plan = JSON.parse(process.env.PLAN_JSON).filter((entry) => Number(entry.part) === part);
+            console.log("app_deps=" + JSON.stringify(appDependencies(plan.map((entry) => entry.suite))));
+          ' >> "$GITHUB_OUTPUT"
+      - name: Install the application dependencies the affected suites need
+        shell: bash
+        working-directory: candidate
+        env:
+          APP_DEPS: ${{ steps.select.outputs.app_deps }}
+        run: |
+          set -euo pipefail
+          apps=$(node -e 'for (const a of JSON.parse(process.env.APP_DEPS || "[]")) console.log(a)')
+          if [ -z "$apps" ]; then
+            echo "No selected suite needs application dependencies; nothing installed."
+            exit 0
+          fi
+          for app in $apps; do
+            node scripts/ci/ci-deps.mjs install "$app"
+          done
+          echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Run the affected files
         shell: powershell
         working-directory: candidate
