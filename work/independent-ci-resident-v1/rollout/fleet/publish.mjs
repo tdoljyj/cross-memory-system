@@ -1639,7 +1639,7 @@ export async function seal(options) {
   const idx = await readIndex(index, readInput);
   const at = index === null ? -1 : findRow(idx.lines, r.version);
   check(index === null || at >= 0, 'PUBLISH_INDEX_LACKS_VERSION', r.version);
-  const c = index === null ? [r.version, '', r.archive_sha256, r.commit] : cells(idx.lines[at]);
+  const c = index === null ? [r.version, '', r.archive_sha256, r.commit, '', '', ''] : cells(idx.lines[at]);
   check(r.archive_sha256 === c[2] && r.commit === c[3], 'ACCEPTANCE_NOT_THIS_RELEASE');
   const preflightGh = boundedGh(preflightEnd);
   await checkCommitOnMain(preflightGh, repo, r.commit);

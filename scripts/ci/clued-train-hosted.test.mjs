@@ -462,3 +462,62 @@ test('reconcileTrainStatus：在队、本拍没判门、上一条是 boarding_wa
   assert.deepEqual(out.failures, []);
   assert.deepEqual(out.members, [{ pr: 1684, state: 'boarding_wait', title: existing.title }]);
 });
+
+// 任务 15ffb256：列车 tick 调 hosted_train_command 碰到 500/57014 只发一次就判红。role_probe、work_pending 瞬时错误重放，其余只发一次。
+// 修前：hostedRpcPort、HOSTED_REPLAYABLE 都不存在，T1–T6 全红。
+const rpcEnv = { CLUED_SUPABASE_URL: 'https://x.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', CLUED_CONTEXT_READ_TOKEN: 't' };
+const reply = (status, body) => ({ status, text: async () => JSON.stringify(body), headers: new Headers() });
+const portOf = replies => {
+  const calls = [];
+  const fetchImpl = async (url, init) => { calls.push(JSON.parse(init.body).p_input); return replies[Math.min(calls.length - 1, replies.length - 1)](calls); };
+  const rpc = hostedEntry.hostedRpcPort({ fetchImpl, env: rpcEnv, workspace: null, sleep: async () => {}, log: () => {} });
+  return { rpc, calls };
+};
+const cmd = action => ({ action: 'hosted_train_command', command: { action } });
+const err500 = () => reply(500, { code: '57014', message: 'canceling statement due to statement timeout' });
+
+for (const [n, action] of [['T1', 'work_pending'], ['T2', 'role_probe']]) {
+  test(`${n} ${action} 先回 500 再回 200：返回 200 的 body，fetch 恰好 2 次`, async () => {
+    const { rpc, calls } = portOf([err500, () => reply(200, { status: 'ok', n: 1 })]);
+    assert.deepEqual(await rpc('ci_hosted_train_v1', cmd(action)), { status: 'ok', n: 1 });
+    assert.equal(calls.length, 2);
+  });
+}
+
+test('T3 work_pending 连续 3 次 500：fetch 恰好 3 次，抛 hosted_train_rpc_500', async () => {
+  const { rpc, calls } = portOf([err500]);
+  await assert.rejects(rpc('ci_hosted_train_v1', cmd('work_pending')), { code: 'hosted_train_rpc_500' });
+  assert.equal(calls.length, 3);
+});
+
+test('T4 护栏：写命令回 500 只发 1 次，仍抛错', async () => {
+  for (const action of ['batch_seal', 'batch_reserve', 'staging_send', 'staging_publish', 'landing_send', 'landing_prepare',
+    'claim_adopt', 'beat_report', 'merge_slot_return', 'work_release']) {
+    const { rpc, calls } = portOf([err500]);
+    await assert.rejects(rpc('ci_hosted_train_v1', cmd(action)), { code: 'hosted_train_rpc_500' }, action);
+    assert.equal(calls.length, 1, action);
+  }
+});
+
+test('T5 HOSTED_REPLAYABLE 恰好是 role_probe、work_pending', () => {
+  assert.deepEqual([...hostedEntry.HOSTED_REPLAYABLE], ['role_probe', 'work_pending']);
+});
+
+test('T6 拍级：首个 work_pending 失败一次后恢复，这一拍正常结论，hostedTickFailure 为 null', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ 'affected-tests': 'pending' })];
+  let failed = false, pendingCalls = 0;
+  const fetchImpl = async (url, init) => {
+    const input = JSON.parse(init.body).p_input;
+    if (input.action === 'ci_flaky_pending') return reply(200, { status: 'ok', pending: [] });
+    if (input.command.action === 'work_pending') { pendingCalls += 1; if (!failed) { failed = true; return err500(); } }
+    return reply(200, await w.server(input.command));
+  };
+  const rpc = hostedEntry.hostedRpcPort({ fetchImpl, env: rpcEnv, workspace: null, sleep: async () => {}, log: () => {} });
+  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
+  const result = await hostedEntry.hostedBeat({ transport, github: w.github, landing: w.landing, job: trainJob(SOURCE), layerOfPaths: () => 'code',
+    clock, executorAppId: EXECUTOR, actions: w.flakyActions, rpc, repository: REPO, log: () => {}, env: {} });
+  assert.ok(failed && pendingCalls >= 2);
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});

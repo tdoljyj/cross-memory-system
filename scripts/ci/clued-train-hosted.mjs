@@ -28,7 +28,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
+import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
 import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runner-job-started.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
@@ -1083,6 +1083,28 @@ export async function beatReport({ env, fetchImpl, actions, repository, reposito
   };
 }
 
+// 任务 15ffb256：列车 tick 偶发 500/57014（服务端超时整事务回滚）就判红。只读或幂等的两个调用碰到瞬时错误重放，其余命令仍只发一次。
+// 判定键是 input.command.action（input.action 恒为 hosted_train_command）。重放安全：role_probe 只读；work_pending 的写入
+// （ci_train_policy_invalidate_v1、ci_train_work_v2 版本归一）改好后再来无命中行。
+export const HOSTED_REPLAYABLE = Object.freeze(['role_probe', 'work_pending']);
+export function hostedRpcPort({ fetchImpl, env, workspace, sleep, log }) {
+  return async (name, input) => {
+    const action = input?.command?.action;
+    const once = () => cluedRpc(fetchImpl, env, workspace, name, input);
+    let reply;
+    if (HOSTED_REPLAYABLE.includes(action)) {
+      const opts = { baseMs: retryBaseMs(env?.CLUED_RPC_RETRY_BASE_MS), label: `${name} ${action}` };
+      if (sleep) opts.sleep = sleep;
+      if (log) opts.log = log;
+      const { response, failure } = await withTransientRetry(once, opts);
+      if (failure !== null) throw failure;
+      reply = response;
+    } else reply = await once();
+    if (reply.status !== 200) fail(`hosted_train_rpc_${reply.status}`);
+    return reply.body;
+  };
+}
+
 export async function main({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
   const repository = env.GITHUB_REPOSITORY, repositoryId = Number(env.GITHUB_REPOSITORY_ID), workspace = env.GITHUB_WORKSPACE;
   const appId = Number(env.CLUED_ADMISSION_APP_ID), key = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
@@ -1094,11 +1116,7 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const github = createGitHubChecksPort({ ...app, actionsRequest: actions.getJson, actionsPost: actions.post,
     trainActorLogin: 'clued-admission[bot]' });
   const landing = createLandingPort(app);
-  const rpc = async (name, input) => {
-    const reply = await cluedRpc(fetchImpl, env, workspace, name, input);
-    if (reply.status !== 200) fail(`hosted_train_rpc_${reply.status}`);
-    return reply.body;
-  };
+  const rpc = hostedRpcPort({ fetchImpl, env, workspace });
   // 庚′ 尾段：先给 S 上跑完的运行记不稳账；放在打开托管通道之前，服务端拒列车时也照记。辅助功能出错只能“不做”：只多一行日志。
   const source = hostedTrainSource(workspace);
   const { policy, errors } = readPolicy(workspace);
