@@ -40,12 +40,12 @@ jobs:
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
       - name: Verify the exact reconciliation Source before loading operation credentials
-        run: node scripts/ci/clued-merge-reconcile-source.mjs
+        run: node scripts/ci/whimwren-merge-reconcile-source.mjs
       - name: Re-observe the queue and use the original guarded operations
         env:
           # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
-          WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
+          WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
           WHIMWREN_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           WHIMWREN_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
@@ -53,6 +53,6 @@ jobs:
           WHIMWREN_MERGE_ADMISSION_STATE: ${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}
           CLUED_MERGE_ADMISSION_STATE: ${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-merge-reconcile.mjs
+        run: node scripts/ci/whimwren-merge-reconcile.mjs
       # Evidence stays in the qualified controller's protected local spool.
       # No official Artifact, cache, hosted runner or paid fallback is added.

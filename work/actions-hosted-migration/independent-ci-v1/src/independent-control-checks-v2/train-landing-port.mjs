@@ -36,7 +36,7 @@ function jwt(appId, key, now) {
   return `${input}.${createSign('RSA-SHA256').update(input).sign(key).toString('base64url')}`;
 }
 
-// The hosted train entry (scripts/ci/clued-train-hosted.mjs) lands as the hosted admission App, and only it, and only when it says so.
+// The hosted train entry (scripts/ci/whimwren-train-hosted.mjs) lands as the hosted admission App, and only it, and only when it says so.
 const HOSTED_EXECUTOR_APP = 5164952;
 
 export function createLandingPort({ repository, repositoryId, appId, installationId, privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, timeoutMs = 15_000,

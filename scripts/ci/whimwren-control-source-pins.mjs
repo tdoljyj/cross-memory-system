@@ -9,12 +9,12 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 
-export const CONTROL_SOURCE_MODULE='scripts/ci/clued-control-workflow-source.mjs';
-export const CONTROL_SOURCE_REGISTRY='scripts/ci/clued-control-workflow-sources.json';
-export const MECHANICAL_POLICY='config/clued-mechanical-files.json';
+export const CONTROL_SOURCE_MODULE='scripts/ci/whimwren-control-workflow-source.mjs';
+export const CONTROL_SOURCE_REGISTRY='scripts/ci/whimwren-control-workflow-sources.json';
+export const MECHANICAL_POLICY='config/whimwren-mechanical-files.json';
 export const CONTROL_SOURCE_PIN_FIX='node scripts/ci/whimwren-control-source-pins.mjs --root <checkout> --base <trusted main commit> --write';
 const EXPORT='export const MERGE_RECONCILE_CONTROL_SOURCE=freeze(';
-const PROFILE='scripts/ci/clued-workflow-profile.mjs';
+const PROFILE='scripts/ci/whimwren-workflow-profile.mjs';
 const DEFAULT_ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const refuse=m=>{throw new Error(`control Source pins: ${m}`);};
 const git=(root,args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:4*1024*1024,stdio:['ignore','pipe','pipe']});
@@ -30,8 +30,20 @@ function readPlain(root,name){
   }
   return lf(new TextDecoder('utf-8',{fatal:true}).decode(fs.readFileSync(full)));
 }
-function assertBaseMode(root,base,name){
-  const old=git(root,['ls-tree','-z',base,'--',name]).match(/^([0-9]{6}) blob [a-f0-9]{40}\t[^\0]+\0$/);
+// Whimwren 改名 B4（PR-2）：可信基线可能早于改名，那里这些文件还叫旧名。
+const BEFORE_RENAME=Object.freeze({
+  [CONTROL_SOURCE_MODULE]:'scripts/ci/clued-control-workflow-source.mjs',
+  [CONTROL_SOURCE_REGISTRY]:'scripts/ci/clued-control-workflow-sources.json',
+  [MECHANICAL_POLICY]:'config/clued-mechanical-files.json',
+  [PROFILE]:'scripts/ci/clued-workflow-profile.mjs',
+});
+function basePath(root,base,name){
+  const old=BEFORE_RENAME[name];
+  if(!old||git(root,['ls-tree','-z',base,'--',name])!=='')return name;
+  return old;
+}
+function assertBaseMode(root,base,name,baseName=basePath(root,base,name)){
+  const old=git(root,['ls-tree','-z',base,'--',baseName]).match(/^([0-9]{6}) blob [a-f0-9]{40}\t[^\0]+\0$/);
   const current=git(root,['ls-files','--stage','-z','--',name]).match(/^([0-9]{6}) [a-f0-9]{40} 0\t[^\0]+\0$/);
   if(!old||!current||!['100644','100755'].includes(old[1])||current[1]!==old[1])refuse(`file mode differs from trusted base: ${name}`);
   if(process.platform!=='win32'&&Boolean(fs.statSync(path.join(root,name)).mode&0o111)!==(old[1]==='100755'))refuse(`working file mode differs from trusted base: ${name}`);
@@ -103,7 +115,7 @@ function withoutRegisteredTrainV2(registry,previousShape,nextShape){
   return projected;
 }
 function ensureVersionManifest(manifest,file,text){
-  // A marker file is relative to its component root (e.g. root scripts/ci, file clued-source-only-workflow.mjs).
+  // A marker file is relative to its component root (e.g. root scripts/ci, file whimwren-source-only-workflow.mjs).
   const rows=manifest.components?.filter(c=>typeof c.version_marker?.file==='string'&&path.posix.join(c.root??'.',c.version_marker.file)===file);
   if(rows?.length!==1||rows[0].version!==version(text))refuse(`version/manifest mismatch: ${file}`);
 }
@@ -112,24 +124,33 @@ export async function planControlSourcePins(root=DEFAULT_ROOT,{base}={}){
   root=path.resolve(root);
   if(!/^[a-f0-9]{40}$/.test(base??''))refuse('exact trusted base commit required');
   git(root,['rev-parse','--verify',`${base}^{commit}`]);
-  const before=lf(git(root,['show',`${base}:${CONTROL_SOURCE_MODULE}`]));
-  const beforeRegistry=JSON.parse(git(root,['show',`${base}:${CONTROL_SOURCE_REGISTRY}`]));
+  const before=lf(git(root,['show',`${base}:${basePath(root,base,CONTROL_SOURCE_MODULE)}`]));
+  const beforeRegistry=JSON.parse(git(root,['show',`${base}:${basePath(root,base,CONTROL_SOURCE_REGISTRY)}`]));
   const old=descriptor(before);
-  let policy;try{policy=JSON.parse(git(root,['show',`${base}:${MECHANICAL_POLICY}`]));}catch{refuse('trusted mechanical policy invalid');}
+  let policy;try{policy=JSON.parse(git(root,['show',`${base}:${basePath(root,base,MECHANICAL_POLICY)}`]));}catch{refuse('trusted mechanical policy invalid');}
   const mechanical=controlSourceMechanicalFiles(policy,old.value.implementation_blobs);
   // A pinned module the candidate deleted (External2 retirement) has no file to track: its pin stays historical.
-  const present=name=>git(root,['ls-files','-z','--',name])!=='';
-  for(const name of [CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY,PROFILE,...mechanical.filter(present)])assertBaseMode(root,base,name);
+  // Whimwren 改名 B4（PR-2）：描述里的 pin 键是历史路径；改了名的文件按新路径找，键不改。
+  const tracked=name=>git(root,['ls-files','-z','--',name])!=='';
+  const renamed=name=>name.replace(/(^|\/)clued-([^/]+)$/,'$1whimwren-$2');
+  const currentName=name=>tracked(name)||!tracked(renamed(name))?name:renamed(name);
+  const present=name=>tracked(currentName(name));
+  for(const name of [CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY,PROFILE])assertBaseMode(root,base,name);
+  for(const name of mechanical.filter(present))assertBaseMode(root,base,currentName(name),name);
   const source=readPlain(root,CONTROL_SOURCE_MODULE),registered=readPlain(root,CONTROL_SOURCE_REGISTRY);
   const d=descriptor(source),registry=JSON.parse(registered);
   if(!isDeepStrictEqual(projectedDescriptor(d.value,mechanical),projectedDescriptor(old.value,mechanical)))refuse('frozen descriptor changed beyond mechanical pins');
-  const moduleShape=(text,part)=>withoutVersion(text.slice(0,part.a)+'<registered-descriptor>'+text.slice(part.b));
+  // Whimwren 改名 B4（PR-2）：只把改名带来的两处路径还原成旧名再比形状，别的字节一个不放过。
+  const beforeRenameShape=text=>text
+    .replace("from './whimwren-workflow-profile.mjs';","from './clued-workflow-profile.mjs';")
+    .replace("CONTROL_WORKFLOW_SOURCE_PATH='scripts/ci/whimwren-control-workflow-sources.json';","CONTROL_WORKFLOW_SOURCE_PATH='scripts/ci/clued-control-workflow-sources.json';");
+  const moduleShape=(text,part)=>beforeRenameShape(withoutVersion(text.slice(0,part.a)+'<registered-descriptor>'+text.slice(part.b)));
   const previousShape=moduleShape(before,old),nextShape=moduleShape(source,d);
   const catalogue=previousShape===nextShape?registry:withoutRegisteredTrainV2(registry,previousShape,nextShape);
   if(!isDeepStrictEqual(projectedRegistry(catalogue,d.value.file,mechanical),projectedRegistry(beforeRegistry,old.value.file,mechanical)))refuse('frozen catalogue/Role/workflow/authority changed');
   const entry=initialEntry(registry,d.value.file);
   if(!isDeepStrictEqual(entry.implementation_blobs,d.value.implementation_blobs))refuse('descriptor/catalogue pins disagree');
-  const manifest=JSON.parse(readPlain(root,'config/clued-components.json'));
+  const manifest=JSON.parse(readPlain(root,'config/whimwren-components.json'));
   ensureVersionManifest(manifest,CONTROL_SOURCE_MODULE,source);
   const next=structuredClone(d.value),changes=[];
   for(const name of mechanical){
@@ -139,14 +160,14 @@ export async function planControlSourcePins(root=DEFAULT_ROOT,{base}={}){
       if(candidate!==expected)refuse(`candidate pin is neither trusted nor derived: ${name}`);
       next.implementation_blobs[name]=expected;continue;
     }
-    const current=readPlain(root,name),actual=blob(current);
+    const current=readPlain(root,currentName(name)),actual=blob(current);
     // A pin equal to the file's blob at the trusted base tracks that file; any
     // other pin is a historical snapshot and never moves. A tracking pin moves
     // only with a version-marker change; any other edit leaves it as it was, so
     // implementation logic is never converted into registry metadata.
     const tracking=git(root,['rev-parse',`${base}:${name}`]).trim()===expected;
     if(tracking&&actual!==expected){
-      ensureVersionManifest(manifest,name,current);
+      ensureVersionManifest(manifest,currentName(name),current);
       // The old content comes from an authenticated Git object, never a caller-
       // supplied old string or the mutable candidate's self-reported digest.
       const historical=lf(git(root,['cat-file','blob',expected]));
@@ -161,12 +182,15 @@ export async function planControlSourcePins(root=DEFAULT_ROOT,{base}={}){
   // the candidate contains a compiler successor. Keep the candidate path
   // checks, but never execute its bytes to authenticate historical metadata.
   readPlain(root,PROFILE);
-  const profile=lf(git(root,['show',`${base}:${PROFILE}`]));
-  const profileImport="'./clued-workflow-profile.mjs'";
-  if(source.split(profileImport).length!==2)refuse('one known profile import required');
+  const profile=lf(git(root,['show',`${base}:${basePath(root,base,PROFILE)}`]));
+  // Whimwren 改名 B4（PR-2）：可信基线的编译器可能还从旧名 clued-workflow-profile.mjs 引入。
+  const profileImports=["'./whimwren-workflow-profile.mjs'","'./clued-workflow-profile.mjs'"];
+  if(profileImports.reduce((n,i)=>n+source.split(i).length-1,0)!==1)refuse('one known profile import required');
   const profileUrl='data:text/javascript;base64,'+Buffer.from(profile).toString('base64');
   const trustedCompiler=before.slice(0,old.a)+source.slice(d.a,d.b)+before.slice(old.b);
-  const verified=trustedCompiler.replace(profileImport,JSON.stringify(profileUrl));
+  const baseImport=profileImports.filter(i=>trustedCompiler.split(i).length===2);
+  if(baseImport.length!==1)refuse('one known profile import required');
+  const verified=trustedCompiler.replace(baseImport[0],JSON.stringify(profileUrl));
   const mod=await import('data:text/javascript;base64,'+Buffer.from(verified).toString('base64'));
   const roles=registry.roles?.[d.value.file]?.[entry.workflow_blob];
   const compiled=mod.compileControlWorkflowSource(d.value.file,entry.source_yaml,{parseYaml:()=>entry.workflow_definition,accepted_roles:roles,source_kind:'merge_reconcile_initial'});

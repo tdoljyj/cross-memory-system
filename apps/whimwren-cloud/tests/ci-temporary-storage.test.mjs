@@ -28,8 +28,8 @@ test("sets all temporary variables, preserves existing environment and leaves no
   const values = configureTemporaryStorage({ RUNNER_TEMP: root, GITHUB_ENV: envFile });
   assert.deepEqual(values, {
     TMPDIR: root, TMP: root, TEMP: root,
-    PYTHONPYCACHEPREFIX: path.join(root, "clued-pycache"),
-    WRANGLER_LOG_PATH: path.join(root, "clued-wrangler-logs"),
+    PYTHONPYCACHEPREFIX: path.join(root, "whimwren-pycache"),
+    WRANGLER_LOG_PATH: path.join(root, "whimwren-wrangler-logs"),
   });
   assert.equal(readFileSync(envFile, "utf8"), "EXISTING=preserved\n" + Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(""));
   assert.deepEqual(readdirSync(root), []);
@@ -725,7 +725,7 @@ const lifecycleSubjects = [
   ["trivy.yml", "trivy-trusted-self-hosted", 1, 2],
 ];
 // External2 退役：三个 native617 读守卫工作流和它们的入口脚本、策略文件都已删除。
-const lifecycleClosure = ["scripts/ci/clued-scan-start.mjs"];
+const lifecycleClosure = ["scripts/ci/whimwren-scan-start.mjs"];
 const lifecycleRepository = fileURLToPath(new URL("../../../", import.meta.url));
 const lifecycleCoverage = JSON.parse(readFileSync(new URL("../../../.github/actions/ci-temporary-storage/coverage.json", import.meta.url), "utf8"));
 function lifecycleFixture(name, run) {
@@ -801,7 +801,7 @@ test("producer closure directory aliases cannot borrow an exact lifecycle", () =
   "gitleaks.yml", ({ sourceRoot, check }) => {
     const scripts = path.join(sourceRoot, "scripts"), saved = path.join(sourceRoot, "saved-scripts");
     mkdirSync(path.join(saved, "ci"), { recursive: true });
-    const relative = "ci/clued-scan-start.mjs";
+    const relative = "ci/whimwren-scan-start.mjs";
     writeFileSync(path.join(saved, relative), readFileSync(path.join(scripts, relative)));
     rmSync(scripts, { recursive: true });
     symlinkSync(saved, scripts, process.platform === "win32" ? "junction" : "dir");
@@ -815,11 +815,11 @@ test("scan permission lifecycle retains the real no-clobber RUNNER_TEMP write an
     assert.notEqual(audit.jobs[id].mode, "no-temp-writes");
     const guard = document.jobs[id].steps[1];
     assert.match(guard.run, /set -euC/);
-    assert.match(guard.run, /> "\$RUNNER_TEMP\/clued-scan-start\.mjs"/);
+    assert.match(guard.run, /> "\$RUNNER_TEMP\/whimwren-scan-start\.mjs"/);
     assert.match(guard.run, /sha256sum -c --quiet -/);
-    assert.match(guard.run, /node "\$RUNNER_TEMP\/clued-scan-start\.mjs" --run/);
+    assert.match(guard.run, /node "\$RUNNER_TEMP\/whimwren-scan-start\.mjs" --run/);
     for (const replacement of [guard.run.replace("set -euC", "set -eu"),
-      guard.run.replaceAll("clued-scan-start.mjs", "other-purpose.mjs"),
+      guard.run.replaceAll("whimwren-scan-start.mjs", "other-purpose.mjs"),
       guard.run + "\ncurl https://unreviewed.invalid", guard.run.replace("sha256sum -c --quiet -", "true")]) {
       const changed = structuredClone(document); changed.jobs[id].steps[1].run = replacement;
       assert.match(check(changed).join("\n"), /lifecycle Source/);

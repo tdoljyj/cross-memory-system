@@ -18,7 +18,7 @@
 // install, ends the publication cleanly with role_already_on_github: no K, no effect key, nothing posted or revoked,
 // no HALT. Whatever this journal knows keeps its existing path (a settled key is re-verified; K held by another holder
 // is role_already_published_on_head). A read-back that is not complete refuses (fail closed).
-import { prepareNativePublication, nativePublicationNoPostProof } from '../../../../scripts/ci/clued-independent-publication-port.mjs';
+import { prepareNativePublication, nativePublicationNoPostProof } from '../../../../scripts/ci/whimwren-independent-publication-port.mjs';
 import { canonical, digest } from './proof.mjs';
 import { FRESH_MS, freshStamp, retainedServerAnswerCurrent } from './clock-skew.mjs';
 import { validateJobV2, SCANNER_ROLES_V2, subjectOfV2, scanEffectKeyV2, scanExternalIdV2, sameClaimGeneration, claimGeneration, prBaseAcceptedV2, isTrainFrontJobV2, frontJobIdsV2 } from './job-v2.mjs';
@@ -43,7 +43,7 @@ const testedLineOf = job => scanTestedLine(isTrainFrontJobV2(job) ? job.testSha 
 //     a Native publication's own ledger has one publication per job and is not re-entered here);
 //   - the revoked record says so (details.republishable) and the result says so (republishSafe, the resident's only signal);
 //   - republication n (1..MAX_REPUBLICATIONS) has effect key republicationKey(original, n) and the ORIGINAL external_id: every reader of
-//     the head's checks (GitHub's required checks, stage 8, the merge executor's clued-merge-slot-ci.mjs#independentCheckBindsPullRequest)
+//     the head's checks (GitHub's required checks, stage 8, the merge executor's whimwren-merge-slot-ci.mjs#independentCheckBindsPullRequest)
 //     counts the newest check of the role, and its pinned external_id formats stay as they are. The publisher's own identity reads
 //     (discoverKnown, createOrAdopt) skip the checks it withdrew before (withdrawn: their check ids from the revoked records), so a lost
 //     create answer of a republication is found exactly as a first publication's;

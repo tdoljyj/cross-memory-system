@@ -12,7 +12,7 @@ import { CI_SIGNATURES, setWorkerGatewayCaller, workerGatewayRpc } from './worke
 
 const cloud = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repository = path.resolve(cloud, '../..');
-const policyText = await fs.readFile(path.join(repository, 'config/clued-mechanical-files.json'), 'utf8');
+const policyText = await fs.readFile(path.join(repository, 'config/whimwren-mechanical-files.json'), 'utf8');
 const policy = JSON.parse(policyText);
 const scope = policy.context_keys[0];
 const uuid = () => crypto.randomUUID();
@@ -256,8 +256,8 @@ test('mechanical files do not serialize independent source claims or widen sourc
         assert.ok(otherRepository.reasons.includes('paths_outside_write_set'), 'a qualified project does not exempt a different target repository');
       } finally { await releaseHeld(tokens.A, a); }
       assert.equal((await verify(a.claim.claim_id, artifacts, scope, proven)).verdict, 'REJECTED', 'released claim stays rejected');
-      const covered = committed(await claim(tokens.A, await createTask('explicit runtime coverage'), ['config/clued-components.json']));
-      try { assert.equal((await verify(covered.claim.claim_id, ['config/clued-components.json'])).verdict, 'ADMITTED', 'unproven edits may instead use normal full write-set coverage'); }
+      const covered = committed(await claim(tokens.A, await createTask('explicit runtime coverage'), ['config/whimwren-components.json']));
+      try { assert.equal((await verify(covered.claim.claim_id, ['config/whimwren-components.json'])).verdict, 'ADMITTED', 'unproven edits may instead use normal full write-set coverage'); }
       finally { await release(tokens.A, covered); }
     });
     await t.test('forged or malformed mechanical proofs fail before binding or CI head metering', async () => {
@@ -289,19 +289,19 @@ test('mechanical files do not serialize independent source claims or widen sourc
       } finally { await release(tokens.A, a); }
     });
     await t.test('unqualified context and other repositories retain original conflicts and coverage', async () => {
-      const a = committed(await claim(tokens.A, await createTask('global A', 'global'), ['config/clued-components.json'], { scope: 'global' }));
-      const b = await claim(tokens.B, await createTask('global B', 'global'), ['config/clued-components.json'], { scope: 'global' });
+      const a = committed(await claim(tokens.A, await createTask('global A', 'global'), ['config/whimwren-components.json'], { scope: 'global' }));
+      const b = await claim(tokens.B, await createTask('global B', 'global'), ['config/whimwren-components.json'], { scope: 'global' });
       try { assert.equal(b.error_code, 'work_claim_conflict'); }
       finally { await release(tokens.B, b, 'global'); await release(tokens.A, a, 'global'); }
-      const c = committed(await claim(tokens.A, await createTask('other repo A'), ['repo:other/repo/config/clued-components.json']));
-      const d = await claim(tokens.B, await createTask('other repo B'), ['repo:other/repo/config/clued-components.json']);
+      const c = committed(await claim(tokens.A, await createTask('other repo A'), ['repo:other/repo/config/whimwren-components.json']));
+      const d = await claim(tokens.B, await createTask('other repo B'), ['repo:other/repo/config/whimwren-components.json']);
       try { assert.equal(d.error_code, 'work_claim_conflict'); }
       finally { await release(tokens.B, d); await release(tokens.A, c); }
       const e = committed(await claim(tokens.A, await createTask('global coverage', 'global'), ['src/covered/**'], { scope: 'global' }));
       try { assert.equal((await verify(e.claim.claim_id, artifacts, 'global')).verdict, 'REJECTED'); }
       finally { await release(tokens.A, e, 'global'); }
-      const f = committed(await claim(tokens.A, await createTask('cross context qualified'), ['config/clued-components.json']));
-      const g = await claim(tokens.B, await createTask('cross context global', 'global'), ['config/clued-components.json'], { scope: 'global' });
+      const f = committed(await claim(tokens.A, await createTask('cross context qualified'), ['config/whimwren-components.json']));
+      const g = await claim(tokens.B, await createTask('cross context global', 'global'), ['config/whimwren-components.json'], { scope: 'global' });
       try { assert.equal(g.error_code, 'work_claim_conflict'); }
       finally { await release(tokens.B, g, 'global'); await release(tokens.A, f); }
     });
@@ -322,11 +322,11 @@ test('mechanical files do not serialize independent source claims or widen sourc
       assert.deepEqual((await admin.query('select whimwren_private.work_claim_mechanical_policy_v1() value')).rows[0].value, policy);
       await assert.rejects(() => anon.query('select whimwren_private.work_claim_mechanical_policy_v1()'), /permission denied/);
       await assert.rejects(() => anon.query('select * from whimwren_private.work_claim_mechanical_policy_published_v1'), /permission denied/);
-      await assert.rejects(() => anon.query("select whimwren_private.work_claim_mechanical_path_v1('config/clued-components.json',$1)", [scope]), /permission denied/);
+      await assert.rejects(() => anon.query("select whimwren_private.work_claim_mechanical_path_v1('config/whimwren-components.json',$1)", [scope]), /permission denied/);
       await assert.rejects(() => anon.query('select whimwren_private.work_claim_mechanical_proof_error_v1(null,null)'), /permission denied/);
       // The primitive glob matcher remains a generic matcher: exemption is
       // applied only at qualified claim/verify consumers, never storage gates.
-      assert.equal((await admin.query("select whimwren_private.work_claim_path_covered('config/clued-components.json', array['unrelated']) value")).rows[0].value, false);
+      assert.equal((await admin.query("select whimwren_private.work_claim_path_covered('config/whimwren-components.json', array['unrelated']) value")).rows[0].value, false);
       assert.notDeepEqual((await admin.query("select whimwren_private.work_claim_paths_overlap(array['apps/**'],array['apps/clued-cloud/**']) value")).rows[0].value, []);
     });
   } finally {

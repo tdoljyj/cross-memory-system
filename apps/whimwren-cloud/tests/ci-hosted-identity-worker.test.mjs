@@ -53,7 +53,7 @@ async function call(w, bearer, { rpc = 'whimwren_work_verify_v1', method = 'POST
 }
 
 test('B8-C 双认：回执头新旧两个名字都发且值相同；导出名仍以旧名为准、新名另给', async () => {
-  // 489152fa B8-C: 旧名照发（读侧 scripts/ci/clued-work-admission.mjs 仍按旧名读），新名同时发。
+  // 489152fa B8-C: 旧名照发（读侧 scripts/ci/whimwren-work-admission.mjs 仍按旧名读），新名同时发。
   assert.equal(m.CI_HOSTED_DOOR_HEADER, 'x-clued-hosted-identity');
   assert.equal(m.CI_HOSTED_DOOR_HEADER_CURRENT, 'x-whimwren-hosted-identity');
   assert.deepEqual([...m.CI_HOSTED_DOOR_HEADERS], ['x-whimwren-hosted-identity', 'x-clued-hosted-identity']);

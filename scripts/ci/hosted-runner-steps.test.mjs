@@ -246,7 +246,7 @@ test('上车门 gitleaks 在旧 base 下 PR 带假密钥则红', { skip: noBash 
 // 两份重套件工作流却没有“按声明装 Git”，选择器入口核主次版本不符拒跑（运行 46533609046、46533608992）。托管机上
 // 先装声明的 Git，步骤与本工作流逐字相同（只多托管条件，节点跳过、入口核对兜底）；Windows 托管作业进程是提权管理员，
 // 声明 non-elevated。作业上限不在此调：准入门不许无门控工作流调高节点可达作业的 timeout-minutes
-// （clued-work-admission.mjs self_hosted_timeout_raised_ungated）。
+// （whimwren-work-admission.mjs self_hosted_timeout_raised_ungated）。
 const HOSTED_ONLY = "        if: runner.environment == 'github-hosted'";
 const RUNS_SUITES = /(?:ci-required-selection\.mjs|"\$SELECTOR") --run/;
 // 作业的各步（以 name: 或 uses: 等键开头），YAML 别名换成锚点那一步的原文，锚点标记去掉。

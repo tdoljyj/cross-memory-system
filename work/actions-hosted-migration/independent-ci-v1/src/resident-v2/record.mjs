@@ -56,7 +56,7 @@ export function validateRecordV2(docs, { now = Date.now(), required = [], identi
   if (identity) check(accepted.arch === identity.arch && accepted.controllerAccount === identity.account && /^[A-Za-z0-9-]+$/.test(accepted.hostname ?? '')
     && accepted.hostname.toLowerCase() === String(identity.hostname).toLowerCase(), 'RECORD_HOST_IDENTITY_REQUIRED');
   const pins = validateSourcePinsV2(accepted.sourceFiles, required);
-  check(pins.get('scripts/ci/clued-work-admission.mjs') === config.evaluatorSha256 && pins.get('config/merge-admission-policy.json') === config.policySha256, 'RECORD_EVALUATOR_CHANGED');
+  check(pins.get('scripts/ci/whimwren-work-admission.mjs') === config.evaluatorSha256 && pins.get('config/merge-admission-policy.json') === config.policySha256, 'RECORD_EVALUATOR_CHANGED');
   check(plain(manifest) && manifest.schema === SOURCES_SCHEMA_V2 && manifest.repo === REPO && /^[a-f0-9]{40}$/.test(manifest.sourceSha ?? '')
     && plain(manifest.roles) && Object.keys(CHECKS_V2).every(r => plain(manifest.roles[r]) && canonical(manifest.roles[r].sourceFiles) === canonical(accepted.sourceFiles)
       && manifest.roles[r].controllerRelay?.sourceAcceptanceRef === accepted.sourceAcceptanceRef && manifest.roles[r].controllerRelay?.hostQualificationRef === accepted.hostQualificationRef), 'RECORD_SOURCE_MANIFEST_REQUIRED');

@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {validateTrackedSourceBytes} from '../worker/formal-fixed-role-policy-v3/policy.mjs';
 
 const ROOT=fileURLToPath(new URL('../../../../',import.meta.url));
-const CATALOGUE='scripts/ci/clued-gated-proof-profiles.json';
+const CATALOGUE='scripts/ci/whimwren-gated-proof-profiles.json';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const gitBlob=bytes=>createHash('sha1').update(Buffer.from(`blob ${bytes.length}\0`)).update(bytes).digest('hex');
 const refused={code:'ACTUAL_TRACKED_SOURCE_BYTES_CHANGED'};
@@ -41,7 +41,7 @@ test('only the exact catalogue path allows the 2 MiB inclusive bound',async()=>{
   await atLimit.result;assert.equal(atLimit.reads(),1);
   const overLimit=await verify(CATALOGUE,Buffer.alloc(2097153,32));
   await assert.rejects(overLimit.result,refused);assert.equal(overLimit.reads(),0);
-  for(const path of ['scripts/ci/other.json','scripts/ci/clued-gated-proof-profiles.json.extra','other/clued-gated-proof-profiles.json']){
+  for(const path of ['scripts/ci/other.json','scripts/ci/whimwren-gated-proof-profiles.json.extra','other/whimwren-gated-proof-profiles.json']){
     const ordinary=await verify(path,Buffer.alloc(1048576,32));
     await ordinary.result;assert.equal(ordinary.reads(),1,path);
     const oversized=await verify(path,Buffer.alloc(1048577,32));

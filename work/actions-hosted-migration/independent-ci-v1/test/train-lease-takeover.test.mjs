@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NOW, EXECUTOR, MEMBERS, SCOPE, world, hostedTick } from './train-world.mjs';
-import * as hostedEntry from '../../../../scripts/ci/clued-train-hosted.mjs';
+import * as hostedEntry from '../../../../scripts/ci/whimwren-train-hosted.mjs';
 
 const DRILL = 'Clued-Drill: batch-lease-expiry';
 const two = [MEMBERS[0], MEMBERS[1]];

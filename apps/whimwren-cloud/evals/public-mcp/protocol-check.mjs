@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const components = JSON.parse(fs.readFileSync(
-  new URL("../../../../config/clued-components.json", import.meta.url), "utf8",
+  new URL("../../../../config/whimwren-components.json", import.meta.url), "utf8",
 )).components;
 assert.ok(Array.isArray(components), "component manifest must contain components");
 const mcpComponents = components.filter((component) => component?.id === "mcp.server");

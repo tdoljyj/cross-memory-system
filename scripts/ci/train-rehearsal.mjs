@@ -2,7 +2,7 @@
 //
 // 服务端与 GitHub 用 work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs 的内存假实现（与
 // train-hosted-entry.test.mjs 同一份夹具），Date.now 覆写为虚拟时钟，按真实到达序列逐拍驱动真实入口
-// （scripts/ci/clued-train-hosted.mjs 的 hostedTick）：拍、组批、作废、落地全是生产代码，不设演练专用分支。
+// （scripts/ci/whimwren-train-hosted.mjs 的 hostedTick）：拍、组批、作废、落地全是生产代码，不设演练专用分支。
 //   node scripts/ci/train-rehearsal.mjs [--arrivals 13,56,...] [--ticks cron|self5|event|real] [--scenario base|drift|loss] [--seed 7] [--scale 0] [--trace 0] [--json]
 //     --arrivals  到达分钟序列（默认 12-01 的 29 个，§5.1）
 //     --ticks     拍的来源：cron（现行 cron */10，漏 36%）、self5（固定 5 分钟自续）、event（事件 + 同拍循环 + 截止唤醒）

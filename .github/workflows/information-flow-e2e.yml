@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       admission_run_id:
-        description: Id of a successful clued-work-admission-dispatch run that admitted this workflow and ref
+        description: Id of a successful whimwren-work-admission-dispatch run that admitted this workflow and ref
         required: false
         type: string
   push:
@@ -20,46 +20,32 @@ on:
       - main
     paths:
       - .github/workflows/information-flow-e2e.yml
-      - 'scripts/ci/clued-push-reuse.mjs'
-      - 'scripts/ci/clued-push-reuse.test.mjs'
-      - 'scripts/ci/clued-g4-fresh-start.mjs'
-      - 'scripts/ci/clued-g4-fresh-start.test.mjs'
-      - apps/clued-cloud/supabase/migrations/**
+      - 'scripts/ci/whimwren-push-reuse.mjs'
+      - 'scripts/ci/whimwren-push-reuse.test.mjs'
+      - 'scripts/ci/whimwren-g4-fresh-start.mjs'
+      - 'scripts/ci/whimwren-g4-fresh-start.test.mjs'
       - apps/whimwren-cloud/supabase/migrations/**
-      - apps/clued-cloud/worker/**
       - apps/whimwren-cloud/worker/**
-      - apps/clued-cloud/evals/information-flow-e2e/**
       - apps/whimwren-cloud/evals/information-flow-e2e/**
-      - apps/clued-cloud/evals/public-mcp/worker.ts
       - apps/whimwren-cloud/evals/public-mcp/worker.ts
-      - apps/clued-cloud/tests/information-flow-*.test.mjs
       - apps/whimwren-cloud/tests/information-flow-*.test.mjs
       - development/contracts/information-flow/**
-      - apps/clued-cloud/package.json
       - apps/whimwren-cloud/package.json
-      - apps/clued-cloud/package-lock.json
       - apps/whimwren-cloud/package-lock.json
   pull_request:
     paths:
       - .github/workflows/information-flow-e2e.yml
-      - 'scripts/ci/clued-push-reuse.mjs'
-      - 'scripts/ci/clued-push-reuse.test.mjs'
-      - 'scripts/ci/clued-g4-fresh-start.mjs'
-      - 'scripts/ci/clued-g4-fresh-start.test.mjs'
-      - apps/clued-cloud/supabase/migrations/**
+      - 'scripts/ci/whimwren-push-reuse.mjs'
+      - 'scripts/ci/whimwren-push-reuse.test.mjs'
+      - 'scripts/ci/whimwren-g4-fresh-start.mjs'
+      - 'scripts/ci/whimwren-g4-fresh-start.test.mjs'
       - apps/whimwren-cloud/supabase/migrations/**
-      - apps/clued-cloud/worker/**
       - apps/whimwren-cloud/worker/**
-      - apps/clued-cloud/evals/information-flow-e2e/**
       - apps/whimwren-cloud/evals/information-flow-e2e/**
-      - apps/clued-cloud/evals/public-mcp/worker.ts
       - apps/whimwren-cloud/evals/public-mcp/worker.ts
-      - apps/clued-cloud/tests/information-flow-*.test.mjs
       - apps/whimwren-cloud/tests/information-flow-*.test.mjs
       - development/contracts/information-flow/**
-      - apps/clued-cloud/package.json
       - apps/whimwren-cloud/package.json
-      - apps/clued-cloud/package-lock.json
       - apps/whimwren-cloud/package-lock.json
 
 permissions:
@@ -71,12 +57,12 @@ concurrency:
 
 jobs:
   # Work Claim Admission v0.1 §4.6 L0b: the heavy jobs below run only when
-  # Clued admits this pull request. The gate does not call Clued and gets no
-  # Clued token (this job runs PR code): it waits for the trusted
-  # pull_request_target run of clued-work-admission.yml on this head and reads
+  # Whimwren admits this pull request. The gate does not call Whimwren and gets no
+  # Whimwren token (this job runs PR code): it waits for the trusted
+  # pull_request_target run of whimwren-work-admission.yml on this head and reads
   # its result, always enforced (Merge Admission step 6 retired the advisory
-  # switch CLUED_WORK_ADMISSION_ENFORCE). A hand dispatch needs
-  # admission_run_id from clued-work-admission-dispatch.yml; push events are
+  # enforcement switch). A hand dispatch needs
+  # admission_run_id from whimwren-work-admission-dispatch.yml; push events are
   # admitted. Self-hosted Linux pool, pinned Node (Decision f86179b3).
   admission-gate:
     name: admission-gate
@@ -104,7 +90,7 @@ jobs:
       - id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-work-admission.mjs --mode gate
+        run: node scripts/ci/whimwren-work-admission.mjs --mode gate
 
   push-reuse:
     name: Verify prior PR tested tree
@@ -134,13 +120,13 @@ jobs:
         uses: ./.github/actions/ci-temporary-storage
       - name: Verify duplicate-push proof regressions
         if: github.event_name == 'push'
-        run: node --test scripts/ci/clued-push-reuse.test.mjs
+        run: node --test scripts/ci/whimwren-push-reuse.test.mjs
       - id: reuse
         if: github.event_name == 'push'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REUSE_WORKFLOW: information-flow-e2e.yml
-        run: node scripts/ci/clued-push-reuse.mjs
+        run: node scripts/ci/whimwren-push-reuse.mjs
 
   e2e-trusted-self-hosted:
     needs: [admission-gate, push-reuse]
@@ -165,18 +151,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
       - name: Resolve cloud app directory
         timeout-minutes: 1
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         shell: bash
         run: |
-          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          cloud_app=apps/whimwren-cloud
           echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -197,21 +182,23 @@ jobs:
       - name: Isolate local Supabase ports
         env:
           WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}
-          CLUED_IFE2E_RUN_ID: ${{ github.run_id }}
         run: |
           python3 - <<'PY'
           import os
           import re
           from pathlib import Path
 
-          run_id = int(os.environ['CLUED_IFE2E_RUN_ID'])
+          run_id = int(os.environ['WHIMWREN_IFE2E_RUN_ID'])
           port_base = 45000 + (run_id % 1000) * 10
           config = Path('supabase/config.toml')
           source = config.read_text(encoding='utf-8')
-          project = 'project_id = "clued-cloud"'
-          if source.count(project) != 1:
+          source, count = re.subn(
+              r'(?m)^project_id = "[a-z]+-cloud"$',
+              f'project_id = "whimwren-ife2e-{run_id}"',
+              source,
+          )
+          if count != 1:
               raise RuntimeError('Unexpected Supabase project ID')
-          source = source.replace(project, f'project_id = "clued-ife2e-{run_id}"')
           source, count = re.subn(
               r'(?m)^([ \t]*(?:port|shadow_port)[ \t]*=[ \t]*)5432([0-9])$',
               lambda match: match.group(1) + str(port_base + int(match.group(2))),
@@ -284,7 +271,7 @@ jobs:
         env:
           REUSE_WORKFLOW: information-flow-e2e.yml
           REUSE_REPORT_PATH: ${{ runner.temp }}/whimwren-tested-tree.json
-        run: node ../../scripts/ci/clued-push-reuse.mjs --report
+        run: node ../../scripts/ci/whimwren-push-reuse.mjs --report
         working-directory: ${{ env.CLOUD_APP }}
       - name: Upload the actual PR test tree
         if: success() && github.event_name == 'pull_request' && steps.tested-tree.outputs.written == 'true'
@@ -320,18 +307,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
       - name: Resolve cloud app directory
         timeout-minutes: 1
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs
         shell: bash
         run: |
-          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          cloud_app=apps/whimwren-cloud
           echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

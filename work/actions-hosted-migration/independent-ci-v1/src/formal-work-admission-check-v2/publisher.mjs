@@ -52,7 +52,7 @@
 // never withdrawn: the green did what it was for (the same rule as stage 8's merged-as-tested). Anything else (closed without a
 // merge, merged at another head or on another first parent, squashed, a read that fails, a green that cannot be confirmed) is
 // withdrawn as before. The resident then ends the batch at its next safe point, where the live read shows the PR closed.
-import { prepareNativePublication, nativePublicationNoPostProof, isNativePublicationPort, trainHeadProtocolOf } from '../../../../../scripts/ci/clued-independent-publication-port.mjs';
+import { prepareNativePublication, nativePublicationNoPostProof, isNativePublicationPort, trainHeadProtocolOf } from '../../../../../scripts/ci/whimwren-independent-publication-port.mjs';
 import { randomUUID } from 'node:crypto';
 import { digest } from '../proof.mjs';
 import { freshStamp } from '../clock-skew.mjs';

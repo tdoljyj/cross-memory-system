@@ -1,5 +1,5 @@
 // Merge Admission v0.1 §6: the invariants of the merge admission policy and
-// the table-driven verdicts of clued-work-admission.mjs under it. No network:
+// the table-driven verdicts of whimwren-work-admission.mjs under it. No network:
 // GitHub and Clued are a scripted fetch, the policy files fixed tables
 // (merge-admission-policy.fixtures.mjs). Nothing here reads the repository's
 // policy file, so the admission job can run it on the default branch whatever
@@ -59,7 +59,7 @@ import {
   PROTECTED_PATHS,
   PUBLIC_CONFIG_SOURCE,
   renderSummary,
-} from "./clued-work-admission.mjs";
+} from "./whimwren-work-admission.mjs";
 
 // The contract's §3.1 list, written out once more so that a change to the
 // constant is a change to this test too.

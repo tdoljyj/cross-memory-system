@@ -4,7 +4,7 @@
 // entries, or whose frozen digests describe a catalogue that still had them, read them from here;
 // nothing in this module is an active registration.
 import {execFileSync} from 'node:child_process';
-import {parseWorkflowProfiles} from '../clued-workflow-profile.mjs';
+import {parseWorkflowProfiles} from '../whimwren-workflow-profile.mjs';
 
 export const RETIRED_CATALOGUE_COMMIT='4a3e048579e766d66285246b7fa93cd545514fb3';
 export const RETIRED_CATALOGUE_BLOBS=Object.freeze({profiles:'2a59cc0fee3ea1d62b6e2a18dea41b835184f28f',roles:'e23a3d9f16bd4ac0fa0791175ad070096e0314bf'});

@@ -92,9 +92,8 @@ class PluginLayoutTest(unittest.TestCase):
         # Mechanical copies follow their sources (not renamed in this batch): skills/** and the
         # two script copies under hooks/. B8 tightens this once the sources are renamed.
         old = re.compile(r"clued|kooyumi|kooyomi|beamingface", re.I)
-        # README keeps the old install command once (migration note: clued@clued-private is uninstalled
-        # once) and names the test file tests/test_clued_components.py, which is renamed in another batch.
-        allowed = ("clued@clued-private", "test_clued_components.py")
+        # README keeps the old install command once (migration note: clued@clued-private is uninstalled once).
+        allowed = ("clued@clued-private",)
         copies = {PLUGIN / "hooks" / "whimwren_capture_guard.py", PLUGIN / "hooks" / "run_python.sh"}
         files = [MARKETPLACE] + [p for p in PLUGIN.rglob("*") if p.is_file()
                                  and (PLUGIN / "skills") not in p.parents and p not in copies]

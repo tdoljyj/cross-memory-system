@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location('whimwren_skill_updater', Path(__file__).with_name('update_clued_skills.py'))
+spec = importlib.util.spec_from_file_location('whimwren_skill_updater', Path(__file__).with_name('update_whimwren_skills.py'))
 updater = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(updater)
 
@@ -128,9 +128,9 @@ class ReleasedVersionTests(unittest.TestCase):
         self.repository = Path(self.temporary.name) / 'repo'
         scripts = self.repository / 'scripts'
         scripts.mkdir(parents=True)
-        shutil.copyfile(Path(__file__).with_name('clued_components.py'), scripts / 'clued_components.py')
+        shutil.copyfile(Path(__file__).with_name('whimwren_components.py'), scripts / 'whimwren_components.py')
         (self.repository / 'config').mkdir()
-        (self.repository / 'config/clued-components.json').write_text(json.dumps(self.MANIFEST), encoding='utf-8')
+        (self.repository / 'config/whimwren-components.json').write_text(json.dumps(self.MANIFEST), encoding='utf-8')
         self.skill = self.repository / 'skills/whimwren'
         self.skill.mkdir(parents=True)
         (self.skill / 'SKILL.md').write_text('---\nname: clued\nmetadata:\n  version: "1.0.0"\n---\nbody\n', encoding='utf-8')
@@ -159,13 +159,13 @@ class ReleasedVersionTests(unittest.TestCase):
             updater.update(other)
         self.assertFalse(other.exists())
         self.assertEqual(updater.update(target, check=True)['whimwren']['status'], 'DIFFERENT', '--check still reports')
-        subprocess.run([sys.executable, 'scripts/clued_components.py', 'bump', 'skill.whimwren', '1.0.1'],
+        subprocess.run([sys.executable, 'scripts/whimwren_components.py', 'bump', 'skill.whimwren', '1.0.1'],
                        cwd=self.repository, check=True, capture_output=True)
         self.commit('release 1.0.1')
         self.assertEqual(updater.update(other)['whimwren']['status'], 'UPDATED')
 
     def test_an_uncommitted_version_is_not_installed(self):
-        subprocess.run([sys.executable, 'scripts/clued_components.py', 'bump', 'skill.whimwren', '1.0.1'],
+        subprocess.run([sys.executable, 'scripts/whimwren_components.py', 'bump', 'skill.whimwren', '1.0.1'],
                        cwd=self.repository, check=True, capture_output=True)
         with self.assertRaisesRegex(ValueError, r'skill\.whimwren 1\.0\.1 is in no commit'):
             updater.update(Path(self.temporary.name) / 'skills')

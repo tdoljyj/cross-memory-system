@@ -1,12 +1,12 @@
 # Whimwren Skill：维护与按需更新
 
-Whimwren Skill 的 `whimwren/SKILL.md` 是唯一主动入口；记忆业务与工程维护流程分别维护在同一包的 `references/memory-operations.md` 和 `references/engineering.md` 中，按实际操作加载。版本号写在 `whimwren/SKILL.md` 的 `metadata.version`，与 `config/clued-components.json` 中 `skill.whimwren` 的版本和内容摘要绑定（见下文“组件版本”）。原 `clued`、`clued-developer`、`clued-user`、`clued-continuity` 不再作为主动入口或安装源；它们的 Git 历史及执行计划中的旧验收副本保持原有历史含义，不改写为本次验收。
+Whimwren Skill 的 `whimwren/SKILL.md` 是唯一主动入口；记忆业务与工程维护流程分别维护在同一包的 `references/memory-operations.md` 和 `references/engineering.md` 中，按实际操作加载。版本号写在 `whimwren/SKILL.md` 的 `metadata.version`，与 `config/whimwren-components.json` 中 `skill.whimwren` 的版本和内容摘要绑定（见下文“组件版本”）。原 `clued`、`clued-developer`、`clued-user`、`clued-continuity` 不再作为主动入口或安装源；它们的 Git 历史及执行计划中的旧验收副本保持原有历史含义，不改写为本次验收。
 
 在已核对并对齐远端的授权仓库中，从仓库根目录运行：
 
 ```powershell
-python scripts/update_clued_skills.py
-python scripts/update_clued_skills.py --check
+python scripts/update_whimwren_skills.py
+python scripts/update_whimwren_skills.py --check
 ```
 
 第一条按需安装／更新并退役目标端的旧入口，第二条只检查一致性（内容不一致或旧入口仍存在时退出码 1）。使用可用的 Python 3.12 或更新版本。默认安装到 `$CODEX_HOME/skills`，未设置时为 `~/.codex/skills`；可通过 `--target` 指定隔离测试目录。修改源文件本身不会更新已安装的 Skill。
@@ -23,17 +23,17 @@ Skill 迁移不创建账户、不修改 MCP Binding、不增加权限，也不�
 
 ## 组件版本
 
-Skill、Agent 合同、Claude Code hooks、本地脚本和 MCP 服务的版本统一登记在 `config/clued-components.json`（规则见 `development/contracts/components/ComponentVersioning.v0.4.md`）。版本是有意发布时才升的标签；文件内容的摘要随用随算、不入库（入库的摘要和每个 PR 都要升的版本号会让排队中的 PR 在每次合入后冲突、重生成）。CI 只拒绝版本倒退、版本号与标记不一致、以及重新入库的摘要。
+Skill、Agent 合同、Claude Code hooks、本地脚本和 MCP 服务的版本统一登记在 `config/whimwren-components.json`（规则见 `development/contracts/components/ComponentVersioning.v0.4.md`）。版本是有意发布时才升的标签；文件内容的摘要随用随算、不入库（入库的摘要和每个 PR 都要升的版本号会让排队中的 PR 在每次合入后冲突、重生成）。CI 只拒绝版本倒退、版本号与标记不一致、以及重新入库的摘要。
 
 发布一个组件的新版本：
 
 ```sh
-python3 scripts/clued_components.py bump skill.whimwren 1.1.0   # 升版本并改写 SKILL.md 里的版本号
+python3 scripts/whimwren_components.py bump skill.whimwren 1.1.0   # 升版本并改写 SKILL.md 里的版本号
 node apps/whimwren-cloud/scripts/generate-agent-contract.mjs    # 让服务端报告的新版本号跟上
-python3 scripts/clued_components.py check --base origin/main
+python3 scripts/whimwren_components.py check --base origin/main
 ```
 
-查看本机各组件版本：`python3 scripts/clued_components.py versions`。
+查看本机各组件版本：`python3 scripts/whimwren_components.py versions`。
 
 版本与 git tag：根 `VERSION` 的值就是产品版本 tag 名（如 `Whimwren-v1.6`），指向把 VERSION 改成该值的提交；每次生产发布成功会打 `release/<日期>-r<run 编号>`，说明里写明 VERSION 和各组件版本。两者都由 `whimwren-release-tags` 工作流自动创建，规则见 `ComponentVersioning.v0.2.md` §6。
 

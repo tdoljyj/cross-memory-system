@@ -10,8 +10,11 @@ import { collect, ghReader, main } from './retrigger-counter.mjs';
 import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 // Recorded before the Whimwren rename (B7): replayed under the new check names, the only ones the counter accepts since step 3.
+// Whimwren 改名 B4（PR-2）：计数器只读私钥环境 whimwren-admission；录制（2026-12-10）里的部署记录在旧环境名下，回放时
+// 只把环境名换成新名（登录名 clued-admission[bot] 不动），录制文件本身不改。
 const seed = JSON.parse(String(readFileSync(new URL('./fixtures/retrigger-counter/responses.json', import.meta.url)))
-  .replace(/kooyumi-(work-admission|admission-verified|merge-slot|train-landed|train-status)/g, 'whimwren-$1'));
+  .replace(/kooyumi-(work-admission|admission-verified|merge-slot|train-landed|train-status)/g, 'whimwren-$1')
+  .replace(/("\/environments\/|environment=|"environment":\s*"|"name":\s*")clued-admission(?=["&\/])/g, '$1whimwren-admission'));
 const repo = 'tdoljyj/cross-memory-system';
 const at = (h, m = 0) => '2026-11-16T' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':00Z';
 const options = { repo, since: at(0), until: at(8), retryDelayMs: 0 };
@@ -39,9 +42,9 @@ const stagingRefsOf = branch => '/git/matching-refs/heads/' + branch;
 const classicProtection = '/branches/main/protection';
 const workflowBot = { login: 'github-actions[bot]', type: 'Bot' };
 const admissionBot = { login: 'clued-admission[bot]', type: 'Bot' };
-// Whimwren rename B4-2：列车 App 私钥所在环境新旧两个都读（旧环境的历史时段 + 新环境的 B4-2 起时段）。
-const environment = 'clued-admission';
-const environments = ['clued-admission', 'whimwren-admission'];
+// Whimwren 改名 B4（PR-2）：列车 App 私钥所在环境只读新名。
+const environment = 'whimwren-admission';
+const environments = ['whimwren-admission'];
 const deploymentRoute = env => '/deployments?environment=' + env + '&ref=main';
 const deployments = deploymentRoute(environment);
 const requiredRule = (...contexts) => ({ type: 'required_status_checks', ruleset_id: 10, parameters: {
@@ -897,21 +900,19 @@ test('E1 #1620 原样：落地与暂存推送都在自动发起的持有身份�
   assert.ok(report.executor_runs.some(r => r.run === landingRun && r.job === landingJob && r.manual === false && r.event === 'workflow_run'));
 });
 
-test('B4-2 两个私钥环境都查（分支策略与部署持有时间段），只在新环境的时段同样覆盖落地推送', async () => {
+test('B4 PR-2 只查私钥环境 whimwren-admission（分支策略与部署持有时间段），旧环境 clued-admission 一次都不读', async () => {
   const f = fixture();
   const asked = [], graphql = f.api.graphql;
   f.api.graphql = async (query, variables) => { asked.push(variables.env); return graphql(query, variables); };
-  // 持有作业只在 whimwren-admission：旧环境一条部署记录都没有，落地推送仍须靠新环境的时段被证实。
   const log_url = 'https://github.com/' + repo + '/actions/runs/9001/job/9002';
-  f.set(deployments, []);
-  f.set(deploymentRoute('whimwren-admission'), [{ id: 9201, ref: 'main', environment: 'whimwren-admission', created_at: at(0) }]);
+  f.set(deployments, [{ id: 9201, ref: 'main', environment, created_at: at(0) }]);
   f.set('/deployments/9201/statuses', [{ id: 2, state: 'success', created_at: at(8), log_url }, { id: 1, state: 'in_progress', created_at: at(0), log_url }]);
   const result = await collectWith(f);
-  assert.deepEqual([...new Set(asked)].sort(), [...environments].sort(), '部署持有时间段两个环境各查一遍');
-  assert.deepEqual(f.calls.filter(route => /^\/environments\/[^/]+$/.test(route)).sort(),
-    environments.map(env => '/environments/' + env).sort(), '两个环境的元数据都核');
-  assert.deepEqual(f.calls.filter(route => /^\/environments\/[^/]+\/deployment-branch-policies\?/.test(route)).sort(),
-    environments.map(env => page('/environments/' + env + '/deployment-branch-policies')).sort(), '两个环境的部署分支策略都核');
+  assert.deepEqual([...new Set(asked)], ['whimwren-admission'], '部署持有时间段只查新环境');
+  assert.deepEqual(f.calls.filter(route => /^\/environments\/[^/]+$/.test(route)), ['/environments/whimwren-admission'], '只核新环境的元数据');
+  assert.deepEqual(f.calls.filter(route => /^\/environments\/[^/]+\/deployment-branch-policies\?/.test(route)),
+    [page('/environments/whimwren-admission/deployment-branch-policies')], '只核新环境的部署分支策略');
+  assert.ok(!f.calls.some(route => route.includes('clued-admission')), '旧环境不读');
   assert.deepEqual(result.unverified, []);
   assert.equal(result.prs[0].proven, true);
   assert.equal(result.current_streak, 1);
@@ -993,7 +994,7 @@ test('E5 落地推送时刻不在任何持有身份作业时段内时记 train-a
   assert.deepEqual(pr1620(report).unverified.map(e => [e.kind, e.push, e.reason]), [['executor', 'landing', 'train-app-unverified']]);
 });
 
-test('E6 环境 clued-admission 的部署分支策略不止 main 时报错退出 1', async () => {
+test('E6 环境 whimwren-admission 的部署分支策略不止 main 时报错退出 1', async () => {
   const l = live();
   const policies = livePage(l, '/environments/' + environment + '/deployment-branch-policies');
   policies.branch_policies.push({ id: 2, name: 'release/*', type: 'branch' });
@@ -1002,9 +1003,9 @@ test('E6 环境 clued-admission 的部署分支策略不止 main 时报错退出
   assert.equal(await main(['--since', l.rec.window.since, '--until', l.rec.window.until], { api: l.api, write: line => lines.push(line), log: () => {} }), 1);
   const out = JSON.parse(lines[0]);
   assert.equal(out.status, 'error');
-  assert.match(out.error, /clued-admission.*release\/\*/);
+  assert.match(out.error, /whimwren-admission.*release\/\*/);
   l.rec.get['/environments/' + environment].deployment_branch_policy = { protected_branches: true, custom_branch_policies: false };
-  await assert.rejects(l.collect(), /clued-admission/);
+  await assert.rejects(l.collect(), /whimwren-admission/);
 });
 
 test('E7 暂存规则集旁路为空或只有 5368905 时报错', async () => {
@@ -1020,7 +1021,7 @@ test('E8 规则集旁路有 User 或 RepositoryRole 时报错，并与其他不�
   l.rec.get['/rulesets/24182890'].bypass_actors.push({ actor_id: 1, actor_type: 'User', bypass_mode: 'always' });
   l.rec.get['/rulesets/28466453'].bypass_actors.push({ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' });
   l.rec.get['/environments/' + environment].deployment_branch_policy = null;
-  await assert.rejects(l.collect(), e => ['#24182890 有非 App 旁路：User', '#28466453 有非 App 旁路：RepositoryRole', '环境 clued-admission']
+  await assert.rejects(l.collect(), e => ['#24182890 有非 App 旁路：User', '#28466453 有非 App 旁路：RepositoryRole', '环境 whimwren-admission']
     .every(part => e.message.includes(part)));
 });
 

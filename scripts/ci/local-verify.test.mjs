@@ -900,8 +900,8 @@ test('a command that runs Node tests and runs none is a failure, never a pass', 
 // inputs; a hand-picked suite list left out offline-drill and CI failed there (task 70e5f450).
 const PR_1015_FILES = [
   'apps/clued-cloud/worker/generated/components.ts',
-  'config/clued-components.json',
-  'scripts/ci/clued-independent-publication-port.mjs',
+  'config/whimwren-components.json',
+  'scripts/ci/whimwren-independent-publication-port.mjs',
   'scripts/ci/local-verify-concurrency.test.mjs',
   'scripts/ci/local-verify.mjs',
   'scripts/ci/local-verify.test.mjs',
@@ -927,7 +927,7 @@ test('--affected selects exactly what the ci-suites job selects, from the select
   assert.equal(forCheck(picked, 'ci-suites').reason, 'selected by changed paths');
   assert.deepEqual(picked.selections.map((entry) => entry.check), ['ci-suites', 'clued-cloud-tests', 'migration-verify']);
   assert.deepEqual(forCheck(picked, 'clued-cloud-tests').suites, ['clued-cloud']);
-  const dbInputs = ['scripts/ci/clued-independent-publication-port.mjs', 'work/independent-ci-resident-v1/src/executor.mjs'];
+  const dbInputs = ['scripts/ci/whimwren-independent-publication-port.mjs', 'work/independent-ci-resident-v1/src/executor.mjs'];
   for (const file of dbInputs) {
     assert.ok(PR_1015_FILES.includes(file));
     assert.deepEqual(forCheck(selectAffected(selection, [file]), 'migration-verify').suites, ['production-schema'], file);
@@ -939,7 +939,7 @@ test('--affected selects exactly what the ci-suites job selects, from the select
     'ci-suites: selected by changed paths; suites: resident-node, resident-python, reinstall-python, offline-drill, source-v2-node, source-v2-python, fleet-contract, fleet-publish-chain, components, admission-self-tests, pinned-registries, mechanical-outputs, ci-deps-entry, selection');
   // the first file of each top-level directory leads, so the resident's own files show too
   assert.ok(picked.lines.some((line) => /^ {2}offline-drill: scripts\/ci\/\S+, work\/independent-ci-resident-v1\/\S+, scripts\/ci\/\S+, \.\.\. \(10 more\)$/.test(line)), picked.lines.join('\n'));
-  assert.ok(picked.lines.includes('  components: config/clued-components.json'));
+  assert.ok(picked.lines.includes('  components: config/whimwren-components.json'));
   for (const id of Object.keys(selection.SUITES['ci-suites'])) {
     assert.equal(picked.lines.some((line) => line.startsWith(`  ${id}: `)), forCheck(picked, 'ci-suites').suites.includes(id), `${id} is explained exactly when it is selected`);
   }

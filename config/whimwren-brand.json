@@ -81,7 +81,7 @@
     }
   ],
   "live_pin_registries": [
-    "config/clued-components.json",
+    "config/whimwren-components.json",
     "scripts/ci/source-closure.json"
   ],
   "live_pin_note": "这两份是会随改动重新生成的登记表：被它们钉住的文件改名后跟着重生成即可，不算冻结证据。其余文件里出现某文件当前 SHA-256 的，覆盖检查用 --pins 列出来，改之前要先确认那份钉子是否仍被强制。"

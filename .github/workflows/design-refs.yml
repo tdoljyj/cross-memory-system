@@ -1,5 +1,5 @@
 # Design-gap prevention, rule B (Task b896173e): every step-list item and
-# every deferral sentence in development/contracts/** names its Clued Task or
+# every deferral sentence in development/contracts/** names its Whimwren Task or
 # Decision. See scripts/ci/check_design_refs.py.
 name: design-refs
 
@@ -20,11 +20,11 @@ concurrency:
 
 jobs:
   # Work Claim Admission v0.1 §4.6 L0b: the heavy jobs below run only when
-  # Clued admits this pull request. The gate does not call Clued and gets no
-  # Clued token (this job runs PR code): it waits for the trusted
-  # pull_request_target run of clued-work-admission.yml on this head and reads
+  # Whimwren admits this pull request. The gate does not call Whimwren and gets no
+  # Whimwren token (this job runs PR code): it waits for the trusted
+  # pull_request_target run of whimwren-work-admission.yml on this head and reads
   # its result, always enforced (Merge Admission step 6 retired the advisory
-  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.
+  # enforcement switch); non-PR events are admitted.
   # Self-hosted Linux pool, pinned Node (Decision f86179b3).
   admission-gate:
     name: admission-gate
@@ -52,7 +52,7 @@ jobs:
       - id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-work-admission.mjs --mode gate
+        run: node scripts/ci/whimwren-work-admission.mjs --mode gate
 
   design-refs-trusted-self-hosted:
     name: >-

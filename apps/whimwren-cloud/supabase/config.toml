@@ -59,7 +59,7 @@ max_client_conn = 100
 [db.migrations]
 # Disabled: the Supabase CLI applies no migration (not on start, reset or push). It runs a file as single
 # statements with no transaction block, production runs it as one EXECUTE in one transaction, and the two disagree
-# (a top-level LOCK TABLE fails here with 25P01). scripts/ci/clued-local-migrate.mjs applies the chain in
+# (a top-level LOCK TABLE fails here with 25P01). scripts/ci/whimwren-local-migrate.mjs applies the chain in
 # production's shape after `supabase start` (npm run db:start); tests/migration-ledger.test.mjs holds this.
 enabled = false
 # Specifies an ordered list of schema files, directories, or glob patterns that describe your database.

@@ -1253,7 +1253,7 @@ test('accept-door: the anonymous read is one POST of the resource with the repos
 test('accept-door: the Supabase address and key are the repository\'s one source (apps/clued-cloud/app/supabase-public-config.ts), never the environment; no token anywhere', async t => {
   const door = await import('../accept-door.mjs');
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const { resolvePublicSupabaseConfig } = await import(new URL('../../../../../scripts/ci/clued-work-admission.mjs', import.meta.url));
+  const { resolvePublicSupabaseConfig } = await import(new URL('../../../../../scripts/ci/whimwren-work-admission.mjs', import.meta.url));
   const same = resolvePublicSupabaseConfig({}, path.resolve(here, '../../../../..'));
   assert.deepEqual(door.publicConfigOf(), { url: same.url, key: same.key });
   // an address in the environment (another host answering "accepted") changes nothing
