@@ -301,3 +301,51 @@ $nodeBytes = [IO.File]::ReadAllBytes($tNode); $toolBytes = [IO.File]::ReadAllByt
 function New-WorkDirectory { $d = Join-Path $tDir ('w' + [guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($d); $d }
 'FP=' + (Get-AppKeyFingerprint $secret)`);
 });
+
+// The default decoding of a child's text (9ec8707f): the in-box tools a refusal names (sc, reg, icacls, dism, powercfg, secedit) write
+// their output in the machine's OEM code page; a UTF-8 default turned their Chinese text into replacement characters. The child writes
+// exactly the bytes such a tool writes; the default must give them back as characters, and an explicit $encoding must still win.
+test('Invoke-NativeChild default: OEM-code-page child text decodes to its characters; an explicit encoding still wins', { skip }, (t) => {
+  const dir = tempDir(t, 'oem-stderr-');
+  const script = path.join(dir, 'oem-stderr.ps1'); fs.writeFileSync(script, 'param([string]$B64)\n$ErrorActionPreference = \'Stop\'\n$b = [Convert]::FromBase64String($B64)\n$err = $null\ntry { $err = [Console]::OpenStandardError() } catch { $err = $null }\nif ($null -eq $err -and $null -ne [Console]::Error) { $err = [Console]::Error.BaseStream }\nif ($null -eq $err) { throw \'NO_STDERR_STREAM\' }\n$err.Write($b, 0, $b.Length)\n$err.Flush()\nexit 3\n', 'utf8');
+  // the two texts travel as base64 of UTF-16: PowerShell 5.1 writes its redirected stdout in the console code page, which would turn the
+  // very characters under test into '?' before node ever sees them
+  const r = ps(`$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2.0
+$tokens = $null; $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile(${psLiteral(PREP)}, [ref]$tokens, [ref]$errors)
+$f = @($ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq 'Invoke-NativeChild' }, $true))
+if ($f.Count -ne 1) { throw ('FUNCTION_MISSING:Invoke-NativeChild') }
+. ([scriptblock]::Create($f[0].Extent.Text))
+# first-install-host.ps1's own wrapper passes its encoding down explicitly, so its default must be the same OEM page (9ec8707f review)
+$Utf8 = New-Object Text.UTF8Encoding($false)
+$ast2 = [Management.Automation.Language.Parser]::ParseFile(${psLiteral(path.join(RES, 'windows', 'first-install-host.ps1'))}, [ref]$tokens, [ref]$errors)
+$g = @($ast2.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq 'Invoke-Native' }, $true))
+if ($g.Count -ne 1) { throw ('FUNCTION_MISSING:Invoke-Native') }
+. ([scriptblock]::Create($g[0].Extent.Text))
+$oem = [Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage
+$word = [string][char]0x7248 + [string][char]0x672C   # the same characters m5b-reinstall-regressions.test.mjs checks
+$bytes = [Text.Encoding]::GetEncoding($oem).GetBytes($word)
+if (@($bytes | Where-Object { $_ -lt 0x80 }).Count) { Write-Output ('{\"skipped\":true,\"oem\":' + $oem + '}'); exit 0 }
+$b64 = [Convert]::ToBase64String($bytes)
+$psExe = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+$argv = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ${psLiteral(script)}, $b64)
+$default = Invoke-NativeChild $psExe $argv 120
+$explicit = Invoke-NativeChild $psExe $argv 120 (New-Object Text.UTF8Encoding($false))
+$wrapped = Invoke-Native $psExe $argv 120
+$send = { param($s) [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes([string]$s)) }
+@{ oem = $oem; exit = $default.exit; timedOut = $default.timedOut; text = (& $send $default.stderr); utf8 = (& $send $explicit.stderr); wrapped = (& $send $wrapped.stderr) } | ConvertTo-Json -Compress`);
+  assert.equal(r.status, 0, r.out);
+  const v = JSON.parse(r.lines.at(-1));
+  if (v.skipped) { t.skip(`the machine's OEM code page ${v.oem} cannot carry the test word, so there is nothing to decode here`); return; }
+  const word = String.fromCodePoint(0x7248, 0x672C);
+  const text = Buffer.from(String(v.text), 'base64').toString('utf16le');
+  const utf8 = Buffer.from(String(v.utf8), 'base64').toString('utf16le');
+  assert.equal(v.exit, 3, r.out);
+  assert.equal(v.timedOut, false, r.out);
+  assert.ok(text.includes(word), `the OEM bytes decode back to their characters under the default, got ${JSON.stringify(text)}`);
+  assert.ok(!text.includes('\uFFFD'), r.out);
+  assert.ok(!utf8.includes(word), `the explicit UTF-8 child path still decodes as UTF-8 and not as the OEM page, got ${JSON.stringify(utf8)}`);
+  const wrapped = Buffer.from(String(v.wrapped), 'base64').toString('utf16le');
+  assert.ok(wrapped.includes(word), `first-install-host.ps1 Invoke-Native's default decodes the OEM bytes too, got ${JSON.stringify(wrapped)}`);
+});

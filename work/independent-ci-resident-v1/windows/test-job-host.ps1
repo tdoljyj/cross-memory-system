@@ -18,10 +18,13 @@ $n = 0
 function Yes([bool]$ok, [string]$what) { if (-not $ok) { throw ('FAILED:' + $what) }; $script:n++ }
 # H1, one rule for every child a package script starts (first-install-host.ps1's own; test/native-child.test.mjs holds every copy the same
 # text and no package .ps1 merging a stream into its output): stdout, stderr and the exit code read apart; never an error from stderr.
-function Invoke-NativeChild([string]$exe, [string[]]$arguments, [int]$seconds = 3600, [Text.Encoding]$encoding = (New-Object Text.UTF8Encoding($false)), [bool]$shareConsole = $false, [byte[]]$stdin = $null) {
+function Invoke-NativeChild([string]$exe, [string[]]$arguments, [int]$seconds = 3600, [Text.Encoding]$encoding = ([Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)), [bool]$shareConsole = $false, [byte[]]$stdin = $null) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $exe; $psi.Arguments = (($arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = ($null -ne $stdin); $psi.CreateNoWindow = (-not $shareConsole)
+  # The default decodes with the machine's OEM code page: the in-box children a refusal names (sc, reg, icacls, dism, powercfg, secedit)
+  # write their output there, and a UTF-8 default turned their Chinese text into replacement characters on a code page 936 machine. A
+  # caller whose child writes another code page passes $encoding (node and git write UTF-8; wsl.exe writes UTF-16).
   $psi.StandardOutputEncoding = $encoding; $psi.StandardErrorEncoding = $encoding
   # Windows PowerShell 5.1 (.NET Framework) opens a redirected stdin as a StreamWriter in Console.InputEncoding and writes that
   # encoding's preamble at once: on a UTF-8 console (code page 65001) the child reads a BOM before $stdin (run 44705707829). While the
@@ -95,7 +98,7 @@ Yes ((@($ok.stderr.Trim() -split "`n")[-1]) -match ('^clued-job-host ' + $nonce 
 $env:CLUED_JOB_HOST_EXE = $hostExe
 $env:CLUED_JOB_HOST_WSL = $(if ($Wsl) { '1' } else { '0' })
 $suite = Join-Path (Split-Path -Parent $here) 'test\job-host.test.mjs'
-$suiteRun = Invoke-NativeChild $node @('--test', $suite) 3600
+$suiteRun = Invoke-NativeChild $node @('--test', $suite) 3600 (New-Object Text.UTF8Encoding($false))
 $lines = @(([string]$suiteRun.stdout + "`n" + [string]$suiteRun.stderr) -split "`r?`n")
 Yes ($suiteRun.exit -eq 0) ('node-suite:' + (($lines | Select-Object -Last 30) -join "`n"))
 function Skipped([string]$text) { $m = [regex]::Match($text, '(?m)^\S+ skipped (\d+)\s*$'); if (-not $m.Success) { throw 'FAILED:skipped-count-not-found' }; return [int]$m.Groups[1].Value }
