@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
 import { recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
+import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
 import { BOARDING_COMMENT_MARKER, RELEASE_COMMENT_MARKER, createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import { protectedTrainPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/entry-runtime.mjs';
@@ -183,12 +184,13 @@ export async function hostedBoardMember({ github, comments, boarding, executorAp
   } catch { return { ready: false, boarding: true }; }
   const { lines, failed } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
   const note = async body => { try { await comments?.upsertBoardingComment({ pr: member.pr, body, create: lines.length > 0 }); } catch {} };
+  // lines 随结论带回（块 V1）：入口记进本拍的上车门结论，拍末写进列车状态检查（boarding_wait）；K/ 不读它。
   if (!lines.length) {
     await note(`${BOARDING_COMMENT_MARKER}\n上车门已过（head ${member.headSha.slice(0, 12)}）。`);
-    return { ready: true };
+    return { ready: true, lines };
   }
   await note(boardingBody(member.headSha, lines, failed));
-  return { ready: false, boarding: true };
+  return { ready: false, boarding: true, lines };
 }
 
 // The hosted executor joins no first queue itself: the server queues a member when the hosted admission passes.
@@ -197,8 +199,9 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // One tick: stage 10, then, for a front batch whose S is green, stage 8 (land main), as a node runs them.
 // boarding: the policy's boarding list (merge-admission-policy.mjs, BOARDING_DEFAULT until the policy file names one); comments: the
 // port that writes the boarding comment (null: no comment, the gate decides the same).
+// gate（块 V1）：每判完一个成员的上车门回调一次 { pr, headSha, lines }（lines 空即已过），拍末写列车状态检查用；缺省不回调。
 export async function hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
-  comments = null, clock = Date.now, live = () => {} }) {
+  comments = null, clock = Date.now, live = () => {}, gate = null }) {
   const config = transport?.config;
   if (typeof transport?.command !== 'function' || !config || typeof layerOfPaths !== 'function'
     || !(Number.isSafeInteger(executorAppId) && executorAppId > 0) || !Array.isArray(boarding) || boarding.length === 0)
@@ -209,7 +212,11 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
   // 评论写失败进拍输出（规划第 1 节第 5 条）：不再被 catch {} 吞掉，只记账，不让这一拍抛或变红。
   const commentFailures = [];
   const noteFailure = (pr, e) => commentFailures.push({ pr, reason: String(e?.code ?? e?.message ?? e) });
-  const note = async (pr, body) => { try { await comments?.upsertBoardingComment({ pr, body }); } catch (e) { noteFailure(pr, e); } };
+  // 块 V1（规划 §1.2）：退回评论以 RELEASE_COMMENT_MARKER 开头，必须把这个标记传给端口；端口按 marker 校验正文，不传就按上车门
+  // 标记校验，必抛 invalid_boarding_comment，退回原因写不出去。
+  const note = async (pr, body, marker = BOARDING_COMMENT_MARKER) => {
+    try { await comments?.upsertBoardingComment({ pr, body, marker }); } catch (e) { noteFailure(pr, e); }
+  };
   // 上车门评论的写失败进同一本账；门本身照旧只把评论当帮助（hostedBoardMember 内仍吞掉，不动门）。
   const gateComments = comments && typeof comments.upsertBoardingComment === 'function'
     ? { ...comments, upsertBoardingComment: async input => {
@@ -218,14 +225,20 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
       } } : comments;
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
     verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }),
-    boardMember: input => hostedBoardMember({ github, comments: gateComments, boarding, executorAppId, ...input }),
+    boardMember: async input => {
+      const verdict = await hostedBoardMember({ github, comments: gateComments, boarding, executorAppId, ...input });
+      if (typeof gate === 'function' && Array.isArray(verdict?.lines)) {
+        try { gate({ pr: input.member.pr, headSha: input.member.headSha, lines: [...verdict.lines] }); } catch { /* 只是显示 */ }
+      }
+      return verdict;
+    },
     // 两条退回路都写退回评论，用独立标记（RELEASE_COMMENT_MARKER），不被上车门评论覆盖。
     noteProtectedChanged: ({ member, files }) => note(member.pr, [RELEASE_COMMENT_MARKER,
       `合成时退回（head ${member.headSha.slice(0, 12)}）：受保护文件在 main 上已被改过，合成的 S 中与本 PR head 不同：`,
-      ...files.map(file => `- ${file}`), '', '请合入 main 后推新提交重新入队。'].join('\n')),
+      ...files.map(file => `- ${file}`), '', '请合入 main 后推新提交重新入队。'].join('\n'), RELEASE_COMMENT_MARKER),
     noteMergeConflict: ({ member }) => note(member.pr, [RELEASE_COMMENT_MARKER,
       `合成时退回（head ${member.headSha.slice(0, 12)}）：与 main 或同批前序成员合并冲突。`,
-      '', '请合入 main 后推新提交重新入队。'].join('\n')) };
+      '', '请合入 main 后推新提交重新入队。'].join('\n'), RELEASE_COMMENT_MARKER) };
   const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live, executorAppId });
   const stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
     trainLanding: HOSTED_TRAIN_LANDING, ...executor });
@@ -298,37 +311,173 @@ export const HOSTED_TICK_PROGRESS_ACTIONS = Object.freeze(['batch_reserve', 'bat
   'staging_send', 'landing_send']);
 export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
   executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, comments = null, clock = Date.now, live = () => {},
-  event = null }) {
+  event = null, status = null, runUrl = null }) {
   try { await recordTrainFlaky({ actions, rpc, repository, log }); }
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   // 循环前打开 transport 一次、各步共用；每步的本步动作记在 stepActions，全拍合并后的动作判 schedule_progress。
   const t = transport ?? (typeof openTransport === 'function' ? await openTransport() : null);
   const progressed = [], steps = [], commentFailures = [];
   let stepActions = [];
+  // 块 V1：本拍看到的批视图（按 batchId，取最后一次）与结清事件（退队/回队、对分），拍末对账写列车状态检查用。只记，不改任何请求或回复。
+  const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [] };
+  const remember = view => {
+    if (typeof view?.batchId === 'string' && Array.isArray(view.members)) observed.views.set(view.batchId, structuredClone(view));
+  };
   const watched = t && typeof t.command === 'function' ? { ...t, command: async payload => {
-    try { return await t.command(payload); }
-    finally {
+    const before = typeof payload?.batchId === 'string' ? observed.views.get(payload.batchId) ?? null : null;
+    try {
+      const reply = await t.command(payload);
+      try { observeTrainReply(observed, payload, reply, before, remember); } catch { /* 只是显示 */ }
+      return reply;
+    } finally {
       if (payload?.action) stepActions.push(payload.action);
       if (TRAIN_PROGRESS_ACTIONS.includes(payload?.action)) progressed.push(payload.action);
     }
   } } : t;
+  const gate = ({ pr, headSha, lines }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines });
   try {
     let result = null;
     for (let step = 0; step < HOSTED_TICK_MAX_STEPS; step++) {
       stepActions = [];
-      result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live });
+      result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live,
+        gate });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions] });
+      for (const h of Array.isArray(result.facts?.held) ? result.facts.held : []) observed.held.set(`${h.pr}@${h.headSha}`, h);
+      const front = result.facts?.openFrontBatch;
+      if (result.stage8 === 'SETTLED' && front) observed.landed.push({ kind: 'landed', mainSha: front.testSha,
+        members: Array.isArray(front.members) ? front.members : [{ pr: front.pr, headSha: front.headSha }] });
       if (Array.isArray(result.commentFailures)) commentFailures.push(...result.commentFailures);
       const advanced = stepActions.some(action => HOSTED_TICK_PROGRESS_ACTIONS.includes(action)) || result.stage8 === 'SETTLED';
       if (!advanced || hostedTickFailure(result) !== null) break;
     }
+    // 块 V1：拍末对账写列车状态检查。它是显示不是门：写失败不改本拍结论，只记进 statusFailures，下一拍对账自然补上。
+    const statusFailures = status ? await reconcileTrainStatus({ transport: t, github, status, repository, runUrl, clock,
+      reason: typeof result?.reason === 'string' ? result.reason : null, observed }) : [];
     // 返回最后一步的 result（走到哪、在等什么），steps 记本拍每一步做了什么；评论写失败跨步合并。
-    return { ...result, steps, ...(commentFailures.length ? { commentFailures } : {}) };
+    return { ...result, steps, ...(commentFailures.length ? { commentFailures } : {}), ...(statusFailures.length ? { statusFailures } : {}) };
   } finally {
     await hostedRequeue({ actions, log });
     if (event === 'schedule' && progressed.length)
       log(JSON.stringify({ schedule_progress: '本该触发的事件缺了', actions: [...new Set(progressed)] }));
   }
+}
+
+// 块 V1：一条服务端回复里看到的批视图与结清事件。batch_cleanup 记清掉的那一批（取它清之前的视图）、原因、被挡成员与受保护文件；
+// batch_bisect 记被拆的父批。被拒的回复不算。
+// 返修 R1：合成前退回（K/ train.returnMember：queue_action_acquire purpose merge_slot_return 取得租约，再 merge_slot_return）记成
+// returned 事件（成员）；原因码不在请求里（只有摘要），拍末读 PR 定夺（reconcileTrainStatus）。
+function observeTrainReply(observed, payload, reply, before, remember) {
+  if (!reply || typeof reply !== 'object' || reply.status === 'rejected') return;
+  const action = payload?.action;
+  const result = reply.result && typeof reply.result === 'object' ? reply.result : reply;
+  if (action === 'queue_action_acquire' && payload.purpose === 'merge_slot_return' && result.status === 'leased'
+    && typeof result.work_key === 'string') observed.returning.set(result.work_key, { pr: payload.pr, headSha: payload.head_sha });
+  if (action === 'merge_slot_return' && observed.returning.has(payload.work_key) && result.status !== 'rejected')
+    observed.returned.push(observed.returning.get(payload.work_key));
+  if (action === 'batch_cleanup') {
+    observed.events.push({ kind: 'cleanup', reason: payload.reason ?? null, batch: before ?? { batchId: payload.batchId, members: [] },
+      blocked: payload.blockedMember ?? null, files: Array.isArray(payload.changedFiles) ? [...payload.changedFiles] : [] });
+    if (typeof payload.batchId === 'string') observed.views.delete(payload.batchId);
+  } else if (action === 'batch_bisect' && before) observed.events.push({ kind: 'bisected', batch: before });
+  for (const view of [reply, reply.sibling, reply.successor]) remember(view);
+}
+
+// 块 V1：S 上检查的证据（Actions 的检查，每个名取最新一条，加上批登记的必需运行的检查名）：都已完成即 finished；有不是 success 的即
+// 失败作业（链接是那条检查的页面）；失败用例取失败检查的 failure 级注解中标题含 new failure 的前 20 条。读不出 -> null。
+async function trainEvidence({ github, repository, batch }) {
+  const read = await github.readChecks(batch.testSha);
+  if (read?.complete !== true || !Array.isArray(read.checks)) return null;
+  const latest = new Map();
+  for (const check of read.checks) {
+    if (check?.app?.id !== ACTIONS_APP_ID || typeof check.name !== 'string') continue;
+    const seen = latest.get(check.name);
+    if (!seen || check.id > seen.id) latest.set(check.name, check);
+  }
+  const names = new Set([...latest.keys(), ...(Array.isArray(batch.requiredRuns) ? batch.requiredRuns : []).map(run => run?.checkName)
+    .filter(name => typeof name === 'string')]);
+  const rows = [...names].map(name => latest.get(name) ?? null);
+  const finished = rows.length > 0 && rows.every(check => check?.status === 'completed');
+  const failedRows = rows.filter(check => check?.status === 'completed' && check.conclusion !== 'success');
+  const failures = [];
+  for (const check of failedRows) {
+    if (failures.length >= 20 || check.conclusion !== 'failure' || typeof github.readCheckAnnotations !== 'function') continue;
+    try {
+      const notes = await github.readCheckAnnotations(check.id);
+      for (const note of Array.isArray(notes) ? notes : [])
+        if (note?.annotation_level === 'failure' && /new failure/.test(note.title ?? '') && typeof note.message === 'string')
+          failures.push(note.message.split('\n')[0]);
+    } catch { /* 读不出注解只少列用例 */ }
+  }
+  return { finished, green: finished && failedRows.length === 0, failures: failures.slice(0, 20),
+    failed: failedRows.map(check => ({ name: check.name, checkRunId: check.id,
+      url: typeof check.html_url === 'string' && check.html_url.startsWith('https://github.com/') ? check.html_url
+        : `https://github.com/${repository}/runs/${check.id}` })) };
+}
+
+// 块 V1（规划 §2）：拍末对账。读服务端此刻的队列与未结批，加上本拍看到的结清事件和上车门结论，算出每个成员该有的那条
+// kooyumi-train-status（clued-train-status.mjs#trainStatusPlan），与 head 上现有的最新一条不同才写。从不抛：每个读写失败记一条
+// { pr, reason } 返回（pr 为 null 表示整拍读不出服务端状态）。
+export async function reconcileTrainStatus({ transport, github, status, repository, runUrl = null, clock = Date.now, reason = null,
+  observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [] } }) {
+  const failures = [];
+  const failed = (pr, e) => failures.push({ pr, reason: String(e?.code ?? e?.message ?? e) });
+  try {
+    const call = (action, fields = {}) => transport.command({ ...fields, action, scope: transport.scope?.contextKey,
+      repository: transport.config?.repository ?? repository, protocol_version: TRAIN_PROTOCOL_VERSION });
+    const pending = await call('work_pending');
+    if (pending?.status !== 'ok') fail(`train_status_pending_${pending?.status ?? 'unreadable'}`);
+    const ids = Array.isArray(pending.active_batch_ids) ? pending.active_batch_ids
+      : typeof pending.active_batch_id === 'string' ? [pending.active_batch_id] : [];
+    const batches = [];
+    for (const batchId of ids) {
+      const view = await call('batch_read', { batchId });
+      if (view?.batchId === batchId && Array.isArray(view.members)) batches.push(view);
+    }
+    const events = [...observed.events, ...observed.landed];
+    // 返修 R1：合成前退回的成员，读一次 PR：还开着且 head 没变，是 FRONT_NEEDS_MAIN_MERGE 退回（托管路径合成前退回只有这一种带
+    // head 的原因），按被挡成员退队写；已关或 head 已换（PR_NOT_OPEN_OR_CHANGED）不往旧 head 补写。读不出也不写，只记一条。
+    for (const member of observed.returned ?? []) {
+      try {
+        const pull = await github.readPullRequest(member.pr);
+        if (pull?.state === 'open' && pull.head?.sha === member.headSha)
+          events.push({ kind: 'cleanup', reason: 'FRONT_NEEDS_MAIN_MERGE', batch: { batchId: null, members: [member] }, blocked: member, files: [] });
+      } catch (e) { failed(member.pr, e); }
+    }
+    const evidence = {};
+    const wanted = [...batches.filter(b => b.state === 'waiting_checks'), ...events.flatMap(e => e.kind === 'bisected' ? [e.batch]
+      : e.kind === 'cleanup' && e.reason === 'TRAIN_LANDING_CHECK_FAILED' ? [e.batch] : [])];
+    for (const batch of wanted) {
+      if (!/^[0-9a-f]{40}$/.test(batch?.testSha ?? '') || Object.hasOwn(evidence, batch.testSha)) continue;
+      try { evidence[batch.testSha] = await trainEvidence({ github, repository, batch }); }
+      catch { evidence[batch.testSha] = null; }
+    }
+    const queue = Array.isArray(pending.queue) ? pending.queue : [];
+    const held = [...observed.held.values()];
+    const gates = [...observed.gates.values()].filter(g => g.lines.length > 0);
+    const candidates = new Map();
+    const add = row => { if (Number.isSafeInteger(row?.pr) && /^[0-9a-f]{40}$/.test(row?.headSha ?? '')) candidates.set(`${row.pr}@${row.headSha}`, row); };
+    [...queue, ...held, ...gates, ...batches.flatMap(b => b.members), ...events.flatMap(e => [...(e.members ?? []), ...(e.batch?.members ?? [])])]
+      .forEach(add);
+    const current = {}, previous = {};
+    for (const [key, { pr, headSha }] of candidates) {
+      try {
+        current[key] = await status.readTrainStatus({ pr, headSha });
+        if (current[key]?.text) try { previous[key] = JSON.parse(current[key].text); } catch { /* 读不懂当没有 */ }
+      } catch (e) { current[key] = undefined; failed(pr, e); }
+    }
+    const plan = trainStatusPlan({ repository, at: new Date(clock()).toISOString(), runUrl, queue, held, gates, batches, events, evidence,
+      previous, reason });
+    for (const entry of plan) {
+      const key = `${entry.pr}@${entry.headSha}`;
+      if (!Object.hasOwn(current, key) || current[key] === undefined) continue;
+      if (sameTrainStatus(current[key], entry)) continue;
+      try {
+        await status.upsertTrainStatus({ pr: entry.pr, headSha: entry.headSha, status: entry.status, conclusion: entry.conclusion,
+          title: entry.title, summary: entry.summary, text: entry.text, detailsUrl: entry.detailsUrl, current: current[key] });
+      } catch (e) { failed(entry.pr, e); }
+    }
+  } catch (e) { failed(null, e); }
+  return failures;
 }
 
 // C6 (T1): every tick re-runs the admission run of an open PR whose admission check failed with train_not_queued (same head, at most 3
@@ -420,11 +569,14 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
   const result = await hostedBeat({ actions, rpc, repository, openTransport: () => openHostedTransport({ rpc, repository, repositoryId,
     sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock,
-    event: env.GITHUB_EVENT_NAME ?? null });
+    event: env.GITHUB_EVENT_NAME ?? null,
+    // 块 V1：列车状态检查由执行者 App 写（hosted 端口本就带 checks: write）；不在批时 details_url 指向本拍这次运行。
+    status: github, runUrl: /^[0-9]{1,20}$/.test(env.GITHUB_RUN_ID ?? '')
+      ? `https://github.com/${repository}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT ?? 1}` : null });
   // 拍输出（规划第 1 节第 6 条）：steps 是本拍做了什么，其余是本拍走到哪、在等什么；评论写失败一并列出。
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null,
     ...(Array.isArray(result.steps) ? { steps: result.steps } : {}), ...(result.commentFailures?.length ? { commentFailures: result.commentFailures } : {}),
-    source }));
+    ...(result.statusFailures?.length ? { statusFailures: result.statusFailures } : {}), source }));
   return result;
 }
 
