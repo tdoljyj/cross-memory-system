@@ -1,42 +1,34 @@
-# G5：人工重触发只读计数
+# 计数器的逐 PR 正面证明
 
-根因与证据：`work/independent-ci-resident-v1/src/admission-rerun.mjs:7` 明确自动补跑使用 Owner 的 gh 登录，不能只按 `triggering_actor` 把 User 全部当作人工；该文件 `:285` 将结果写入节点本地状态，`:315` 才把成功结果转为中文提示。`work/independent-ci-resident-v1/src/pr-status.mjs:4`、`:162`、`:569` 证明提示在 commit status 中，不在评论中。修复前缺少将这些分散证据与运行、提交、时间线关联的只读统计入口。背景清单 `D:/w/tmp/PLAN-process-failure-classes-20261116.md:158` 的 G5 要求以自动补跑记录相抵。
+本脚本通过已认证的 `gh` 读取 GitHub。需要 Node.js 24 以上版本和仓库的 Contents、Pull requests、Issues、Actions、Checks、Deployments、Environments 读权限。GitHub 只向有权修改规则集的调用者返回 `bypass_actors`。经典分支保护接口对细粒度凭据要求仓库的 Administration 读权限。旁路名单或经典保护不可读时退出。 [规则集接口](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset) · [经典分支保护接口](https://docs.github.com/en/rest/branches/branch-protection#get-branch-protection)
 
-## 使用
+~~~powershell
+node scripts/ci/retrigger-counter.mjs --since 2026-11-18T00:00:00+08:00 --until 2026-11-19T00:00:00+08:00 --exclude 123 --exclude 456
+~~~
 
-需要现有 Node 与已登录的 `gh`，无需 npm 安装。私有仓库需 Actions、Contents、Pull requests 的只读访问权。脚本只发显式 `gh api --method GET`，不提交、不重跑、不 dispatch，也不读取 companion 私有状态或凭据。
+窗口按 main 活动时间取左闭右开区间。`--exclude` 可重复传入 PR 编号，供 DESK 排除 Dependabot、测试用空 PR 等对象。JSON 会回显排除项，被排除的 PR 仍出现在逐条结果中。
 
-```powershell
-node scripts/ci/retrigger-counter.mjs --repo tdoljyj/cross-memory-system --since 2026-11-16T00:00:00+08:00 --until 2026-11-17T00:00:00+08:00
-```
+## 样本和证明
 
-对确知为自动化专用的 **User** 登录，可重复传 `--automation-actor <login>`；Bot 类型和 `[bot]` 后缀自动识别。不要把 Owner 的共享登录加到该列表，否则会把真正的人工操作也计为自动。
+1. **落地。** 从 main 的仓库活动取样，同一批按第一父链从旧到新排列。各条活动必须相接，最新记录须匹配 main 端点。列车落地同时核对四项。
+   - 列车 App ID 取自 main 生效规则中 `kooyumi-train-landed` 的唯一 App 钉。
+   - Bot 登录取自该 PR 落地 head 上 `app.id` 等于列车 App ID 的检查。取唯一非空 `app.slug`，再加 `[bot]`。检查的名字、状态和结论均不限。此步只用于识别 Bot 登录，准入由流水线校验。slug 缺失或有多个不同值时，仅对应 PR 记 `train-app-unverified`。同批证据给出的登录不一致时，须以各成员自己的检查对上 main 推送者。
+   - main 活动须为 `push`，发起者须为上述 Bot，`after` 为 S。沿 S 的第一父链回到 `before`，每个成员对应的合并提交的第二父须等于该 PR 的落地 head。
+   - 暂存分支活动须显示同一 Bot 在 main 落地之前将暂存分支指到 S。
 
-成功仅输出一行 JSON，退出 0。`counts` 中的 `reruns`、`empty_commits`、`main_merges`、`reopens` 均有 `manual/automatic/unknown/total`；`events` 提供 run:attempt、commit SHA 或 timeline event ID、北京时间、关联 PR 和归因依据；`prs` 提供逐 PR 计数。仓库总数按事件身份去重，同一提交出现在两个 PR 时只计一次，因此逐 PR 数量不应直接相加。
+   页面合并以活动的 `after` 精确查找 PR，记未证实。`kooyumi-train-landed` 是限制页面合并的规则项，列车不会在 S 上发布它。能在节点上驱动 `clued-control` 的人理论上可以让列车代推。
+2. **推送历史。** 逐页检查 PR 分支活动，须从该次 `branch_creation` 连到落地 head。推送数含分支创建与后续每次变更。当分支已删除、来自 fork 或活动保留期不足时，仍须以实际返回的记录核实。
+3. **每次推送。** PR 分支上的 Bot 推送均记未证实。User 内容推送分别检查树发生变化、分支前进且活动不是强推、完整新增提交范围不包含合并提交。创建没有旧分支端点，取本次落地前的 main 对象与第一个 head 的共同祖先作为初始比较基点，缺基点则记未证实。
+4. **规则和 PR 运行。** 读取出数时生效的规则和旁路名单。main 有落地检查钉时逐条核旁路，不符项收集后一次报全并退出：任何非 App 旁路（User、Team、OrganizationAdmin、RepositoryRole、DeployKey）均不符；带落地检查的规则集旁路须恰为列车 App 且为 `always`；暂存分支创建、更新和删除规则所在规则集须含列车 App 的 `always` 旁路，其余 App 旁路允许并写进 `config.staging_extra_bypass`（证明落在推送记录的发起者上，多一个 App 只让结果更严）；其他规则集旁路须为空或恰为列车 App。经典分支保护接口必须明确返回分支未受保护的 `404`。规则不可读时退出。main 缺少落地检查项时输出 `train_landing: "not-enabled"`，照常报告样本，已证实及连续数均为 0。此时 User 的 `pr_merge` 记 `user-action`，`push` 落地记 `train-app-unverified`。按每次推送的 `after` 读取检查和 Actions 运行，包含后来被强推移除的 head。按检查名称、应用 ID 和检查套件 ID 找到承载必需检查的工作流。核对所有额外尝试和 `workflow_dispatch` 的初次发起，分别读取额外尝试的 `triggering_actor` 和首次运行的发起者。必需工作流上的 User 与 Bot 发起都记未证实。非必需工作流（如上车门）只记开始早于落地、发起者不是 Bot 的那些；disposable 工作流第 1 次失败后由 `github-actions[bot]` 自动重跑是正常路径，不记。
+5. **暂存运行。** 从样本的首次推送起读取 `clued-train/staging` 活动，校验活动相接和最新分支端点。沿每个 S 的第一父链走到当时 main 的祖先，按每步第二父关联样本。把暂存分支指到 S 的发起者必须是列车 App。直接按 S 的 SHA 读取运行，包含额外尝试与 dispatch。`batches` 给出关联的必需工作流 push 运行号、暂存 SHA 和样本成员。
+6. **执行者运行。** 列车 App 私钥在环境 `clued-admission`，可被手动派发或重跑的工作流持有，身份本身不算证明。环境须存在且部署分支策略恰为 main，否则与旁路不符项一起报错退出。读取该环境 main 上创建于样本最早推送前 1 小时到最后一次落地之间的部署，从部署状态 `log_url` 取运行号和作业号，`in_progress` 到首个终态为持有身份时段。运行为 `workflow_dispatch` 且发起者是 User，或该作业所在的第 2 次起尝试由 User 发起，即为人工；`schedule`、`workflow_run` 的 `triggering_actor` 继承仓库 Owner，只看 actor 会误判。每次列车推送（main 落地和暂存推送）须落在至少一个持有身份时段内且覆盖它的作业全为自动发起，否则记 `train-app-unverified`。人工发起的持有身份运行与 PR 在途时段（首次推送到落地）相交即记 `user-action`，发起者为仓库 Owner 时进入 `desk_reconciliation`。认不出发起方式的持有身份作业（`log_url` 只到运行层、或发起者既不是 User 也不是 Bot），覆盖列车推送或与在途时段相交，都记 `train-app-unverified`，不当人工干预销账。
+7. **停机与重开。** 读取这些 head 上由仓库 Owner 发布的节点状态，按时间和状态 ID 分段。与 PR 从建立到落地的在途区间相交的 HALT 和时间线里的重开均登记为人工干预。状态 ID 区分同秒、同节点、同码的停机段。
 
-窗口为 `[since, until)`，输入必须带时区，输出为北京时间。失败同样只输出一行 `status:error` JSON，退出 1，不输出部分结果或假零值；不会回显 gh 的原始认证诊断。
+## DESK 对账
 
-## 计数口径与边界
-
-- rerun 按额外 **attempt 次数**，不按有过重跑的 run 个数。读取所有保留 run，再逐次取 attempt 的 `run_started_at` 和 `triggering_actor`；不使用最初的 `created_at` 过滤，以免漏掉窗口前创建、窗口内重跑的运行。`workflow_dispatch` 是新 run，不属于 rerun，本简报要求的四类之外不另计。
-- companion 自动补跑使用现有 `resident-queue/<node> (info only)` status 的“已自动补跑一次必需测试”提示。每个 head 的最早提示，只在其前 15 分钟内恰有一个 `clued-required-tests.yml` 的额外 attempt 时抵扣一次。重复 status 不重复抵扣；历史 attempt 同样参与匹配，旧提示不抵扣新人工操作。多个候选列为未知。此时间关联是现有可见证据下的保守识别规则，不是带签名的 attempt 回执；提示缺失或发布延迟超过 15 分钟时，无法仅凭 GitHub 完美识别共享身份的自动化。没有匹配证据的 User 按人工口径统计，不能据此声称精确还原了真人意图。
-- 空提交按提交者时间入窗，要求恰有一个父提交且两者 tree SHA 相同；根提交、合并提交不算空提交。提交者 Bot/配置身份归自动，身份缺失归未知；GitHub `web-flow` 使用提交作者身份。人工是 GitHub User 身份口径，不能区分同一 User 凭据背后的真人与其它 Agent。
-- 合 main 要求提交出现在 PR commits 列表、恰有两个父提交、标准 merge 信息指明合入默认分支，并核第二父提交是当前默认分支的祖先。普通 feature 合并不算。自定义/本地化合并信息不在此可识别集合内；GitHub API 不保存任意时刻的完整分支引用，当前祖先关系也不能证明过去的引用归属。每条结果的 `basis` 明示所用证据。
-- 重开必须有同一 PR 时间线中先前的 closed 事件，按 reopened 时间计数；关闭可发生在窗口之前。每次关闭后再开均独立计数，不能用当前 PR state 代替历史次数。
-- 提交覆盖当前全部分支，以及窗口内更新的 PR（含关闭/合入、分支已删除但 API 仍能读到的 PR）；已删除且无 PR 的不可达提交、被 force-push 丢弃的旧提交、已删除/超过 GitHub 保留期的 run 无法由这些只读 API 全量恢复。输出 `coverage` 明示边界，不把可见零计数当作全历史零操作的证明。
-- 完整分页并核 Actions `total_count` 和 PR commit 数量。PR commits API 最多 250 条，超过即失败；单列表最多 1000 页、单次最多 20000 个 API 请求、每次 gh 最多 60 秒，触顶均失败，不静默截断。读取的是动态 API 观察值，不是跨接口事务快照；需在目标窗口结束后统计。该工具独立按需运行，不接入准入、合并或发布必经路径。
-
-接口口径参考 [workflow runs/attempts](https://docs.github.com/en/rest/actions/workflow-runs)、[PR commits](https://docs.github.com/en/rest/pulls/pulls#list-commits-on-a-pull-request)、[issue timeline](https://docs.github.com/en/rest/issues/timeline)。
-
-## 本地回归
-
-录制的合成 API 响应在 `fixtures/retrigger-counter/responses.json`，没有真人数据或凭据。测试包含实际 CLI 子进程（仅在测试进程注入假的 gh GET）、共享身份补跑抵扣、历史与歧义提示、分页、跨 PR 去重、时间边界、空树比较、第二父提交核验，以及 API 失败/截断拒绝。
-
-```powershell
-node scripts/ci/ci-required-selection.mjs --run retrigger-counter --root D:/w/tmp/g5-retrigger-counter
-node scripts/ci/ci-required-selection.mjs --run selection --root D:/w/tmp/g5-retrigger-counter
-```
-
-北京时间 2026-11-16：先写测试后运行，缺少实现导致 `ERR_MODULE_NOT_FOUND`、退出 1；补实现后首批 5/5 通过。扩展实际 CLI 测试发现 compare 的 `...` 被路径保护误拦（8/9），修正为只拒绝路径段 `.` / `..`；最终结果见套件输出。入口选择器 39/39 通过；依赖入口 15/15 及其扫描通过（需设置 `CI_BASE_SHA=7fe6eb22d7e5ade299c7d536239b7e86d7cc387a`）。这里记录本地工程验收，不宣称线上窗口或连续 10 个 PR 已验收。
-
-本地提交尚被执行环境文件系统权限阻断：`git add` 无法创建工作区外的 `C:/w/relay-qual-169/combined-source190/.git/worktrees/g5-retrigger-counter/index.lock`，返回 Permission denied。未提权或改权限，HEAD 保持简报基线；改动留在工作区。后续正常本地提交需带 `Clued-Work-Claim: 7d83095f-b6ad-4e58-b57f-fbe85cbc1586`（接续时须重验/重新认领）及末行 `Co-Authored-By: Codex <codex@openai.com>`，不推送。
+- `prs` 给出 `proven`、首次推送和落地时刻、推送次数及逐条未证实项。推送历史无法核实时，时刻和次数为 `null`。可直接用这些字段对账“每 PR ≤2 个 head”和“3 个 PR ≤3 小时”。
+- `executor_runs` 列出窗口内持有列车身份的作业：运行号、作业号、事件、尝试号、是否人工（`null` 为认不出）及北京时间时段。`config.staging_extra_bypass` 列出暂存规则集里列车 App 之外的 App 旁路。
+- 汇总 `unverified` 每项带 PR 编号、原因和证据链接。`workflow-bot-action` 表示落地与暂存证明之外的 Bot 动作，`user-action` 表示 User 发起的落地、暂存变更、额外尝试或 dispatch，`train-app-unverified` 表示缺少列车 App 身份或落地所需的 S 证据。`current_streak` 为窗口末尾连续已证实 PR 的数量，未证实会归零，显式排除项跳过。
+- `desk_reconciliation` 列出以仓库 Owner 身份发起的额外尝试及 dispatch，每项带 PR、运行号、尝试号和 head。带号提示上线前，DESK 可用节点上对应运行号与尝试号的补跑或补发记录逐条销账。这些条目在脚本输出里仍判未证实。未来带号提示由 Owner 登录发布，拥有同一登录的人也能手写同样的状态。
+- GH GET 失败后最多重试三次。运行列表按总数和身份核对，达到 1000 条便报错。活动链断裂、页缺失或无法绑定 PR 时输出 `status: error` 并退出 1，不提供连续数。
+- GitHub 活动的实际保留期尚未验证。`coverage.staging_activity_since` 给出样本的最早推送时刻，分支历史缺失时以创建时刻查询并保留该样本的未证实项。未落地、因流程放弃和重提的 PR 由 DESK 按 Task 对账。空闲停机可能没有 GitHub 状态，宣布满十个前仍需按窗口核对在班节点的 `state/receipts/*-owner-request.json` 中的复位回执。
