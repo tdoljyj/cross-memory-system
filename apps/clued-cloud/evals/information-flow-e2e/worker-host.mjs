@@ -49,7 +49,6 @@ async function start(config) {
     workers: [{
       config: {
         name: 'clued-information-flow-e2e',
-        type: 'worker',
         compatibilityDate: config.compatibilityDate,
         compatibilityFlags: config.compatibilityFlags,
         manifest: {

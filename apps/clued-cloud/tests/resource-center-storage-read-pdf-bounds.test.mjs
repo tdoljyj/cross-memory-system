@@ -257,7 +257,7 @@ test("native workerd: guarded pdf.js reads FlateDecode text and refuses a decode
     format: "esm", write: false, logLevel: "silent", plugins: [pdfDecodeGuardEsbuildPlugin()] });
   stop();
   const runtime = new Miniflare({ host: "127.0.0.1", port: 0, cf: false, telemetry: { enabled: false }, workers: [{
-    config: { name: "pdf-bounds-runtime", type: "worker", compatibilityDate: "2026-08-23", compatibilityFlags: ["nodejs_compat"],
+    config: { name: "pdf-bounds-runtime", compatibilityDate: "2026-08-23", compatibilityFlags: ["nodejs_compat"],
       manifest: { mainModule: "worker.js", modules: { "worker.js": { type: "esm", contents: outputFiles[0].text } } } } }] });
   const read = async pdf => (await runtime.dispatchFetch("http://localhost/", { method: "POST", body: pdf })).json();
   try {

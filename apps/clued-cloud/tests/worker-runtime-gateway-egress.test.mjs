@@ -30,7 +30,7 @@ const secret = randomBytes(32).toString('hex');
 let calls = [];
 let reply = () => Response.json({ status: 'ok' });
 const runtime = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, telemetry: { enabled: false }, workers: [{
-  config: { name: 'gateway-egress-fixture', type: 'worker', compatibilityDate: production.compatibility_date,
+  config: { name: 'gateway-egress-fixture', compatibilityDate: production.compatibility_date,
     compatibilityFlags: production.compatibility_flags,
     manifest: { mainModule: 'worker.js', modules: { 'worker.js': { type: 'esm', contents: readFileSync(path.join(outdir, 'worker.js'), 'utf8') } } },
     env: Object.fromEntries(Object.entries({ SUPABASE_URL: DB, SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key',
