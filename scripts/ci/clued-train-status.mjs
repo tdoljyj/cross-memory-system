@@ -155,7 +155,7 @@ function batchEntry({ repository, batch, evidence, parents, reason }) {
 //   evidence: { [testSha]: { finished, green, failed: [{ name, url }], failures: [string] } }（入口读 S 的检查得出）；
 //   previous: { ['pr@head']: 上一条检查 text 解析出的 JSON }；reason: 本拍的原因码（unjudged 用）。
 // 优先级：本拍末仍在批 > 本拍落地 > 本拍退队 > 上车门未过 > 本拍回队 > 在队。只在队里、本拍没判门、上一条是 boarding_wait 的不改写
-// （门只在组新批时判，开着批的拍不判）。-> [render(...)]，按 PR 号排序。
+// （门只在组新批时判，开着批的拍不判）；本拍判过门且已过门（gates 里 lines 为空）的照写 queued。-> [render(...)]，按 PR 号排序。
 export function trainStatusPlan({ repository, at, runUrl = null, queue = [], held = [], gates = [], batches = [], events = [], evidence = {},
   previous = {}, reason = null }) {
   const context = { repository, at, runUrl };
@@ -205,10 +205,12 @@ export function trainStatusPlan({ repository, at, runUrl = null, queue = [], hel
     const entry = batchEntry({ repository, batch, evidence, parents, reason });
     for (const member of membersOf(batch)) put(member, entry, 5);
   }
+  // 任务 92483ad3（PLAN-train-head-rank-stall-20261203 §3.3）：本拍判过门且已过门（lines 为空）的不跳过，旧的 boarding_wait 刷成 queued。
+  const passed = new Set(gates.filter(gate => memberOf(gate) && Array.isArray(gate.lines) && !gate.lines.length).map(keyOf));
   const out = [];
   for (const [key, entry] of entries) {
     const prev = previous[key] ?? null;
-    if (entry.queueOnly && prev?.state === 'boarding_wait') continue;
+    if (entry.queueOnly && prev?.state === 'boarding_wait' && !passed.has(key)) continue;
     let { runs, failures } = entry;
     if (typeof entry.carry === 'function' && entry.carry(prev) && !hasFailedJobs(runs ?? []) && Array.isArray(prev.runs)) {
       runs = prev.runs;

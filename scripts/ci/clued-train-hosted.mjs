@@ -320,7 +320,8 @@ const TRAIN_PROGRESS_ACTIONS = Object.freeze(['staging_send', 'landing_send']);
 // queue_action_acquire、claim_lease_extend、work_release 与读类不算进展：续租每步都发（train-maintenance.mjs#keepMember 的
 // queue_action_acquire/claim_lease_extend/work_release 三连），算了每拍都会转满 8 步。required_run_recovery_send 也不算：
 // 重跑刚发出，本拍对这批已无事可做；再走一步会在 GitHub 显示第 2 次尝试之前读检查，把旧的那次 cancelled 当成“重跑也无结论”
-// 当拍作废（块 B 的 waiting_checks 新段）。
+// 当拍作废（块 B 的 waiting_checks 新段）。被服务端拒的（回复 status rejected）推进类动作也不算（任务 92483ad3：被拒的
+// batch_reserve 记成进展，一拍转满 8 步而什么都没做）。
 export const HOSTED_TICK_MAX_STEPS = 8;
 export const HOSTED_TICK_PROGRESS_ACTIONS = Object.freeze(['batch_reserve', 'batch_seal', 'batch_cleanup', 'batch_bisect',
   'staging_send', 'landing_send']);
@@ -332,22 +333,28 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   // 循环前打开 transport 一次、各步共用；每步的本步动作记在 stepActions，全拍合并后的动作判 schedule_progress。
   const t = transport ?? (typeof openTransport === 'function' ? await openTransport() : null);
   const progressed = [], steps = [], bringUps = [];
-  let stepActions = [];
+  let stepActions = [], stepRejected = [];
   // 块 V1：本拍看到的批视图（按 batchId，取最后一次）与结清事件（退队/回队、对分），拍末对账写列车状态检查用。只记，不改任何请求或回复。
   const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [],
     returnFiles: new Map(), bringUps: new Map() };
   const remember = view => {
     if (typeof view?.batchId === 'string' && Array.isArray(view.members)) observed.views.set(view.batchId, structuredClone(view));
   };
+  // 任务 92483ad3（PLAN-train-head-rank-stall-20261203 §3.1）：被服务端拒的动作照记进本步 actions，另记进 stepRejected，不算进展。
   const watched = t && typeof t.command === 'function' ? { ...t, command: async payload => {
     const before = typeof payload?.batchId === 'string' ? observed.views.get(payload.batchId) ?? null : null;
+    let rejected = false;
     try {
       const reply = await t.command(payload);
+      rejected = (reply?.result ?? reply)?.status === 'rejected';
       try { observeTrainReply(observed, payload, reply, before, remember); } catch { /* 只是显示 */ }
       return reply;
     } finally {
-      if (payload?.action) stepActions.push(payload.action);
-      if (TRAIN_PROGRESS_ACTIONS.includes(payload?.action)) progressed.push(payload.action);
+      if (payload?.action) {
+        stepActions.push(payload.action);
+        if (rejected) stepRejected.push(payload.action);
+      }
+      if (!rejected && TRAIN_PROGRESS_ACTIONS.includes(payload?.action)) progressed.push(payload.action);
     }
   } } : t;
   const gate = ({ pr, headSha, lines }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines });
@@ -357,9 +364,11 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     let result = null;
     for (let step = 0; step < HOSTED_TICK_MAX_STEPS; step++) {
       stepActions = [];
+      stepRejected = [];
       result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, clock, live,
         gate, noteReturn, bringUp });
-      steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions] });
+      steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions],
+        ...(stepRejected.length ? { rejected: [...stepRejected] } : {}) });
       for (const h of Array.isArray(result.facts?.held) ? result.facts.held : []) observed.held.set(`${h.pr}@${h.headSha}`, h);
       const front = result.facts?.openFrontBatch;
       if (result.stage8 === 'SETTLED' && front) observed.landed.push({ kind: 'landed', mainSha: front.testSha,
@@ -371,7 +380,10 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
         for (const e of observed.events) if (e?.kind === 'cleanup' && e.reason === 'FRONT_NEEDS_MAIN_MERGE' && e.blocked?.pr === b.pr
           && e.blocked?.headSha === b.headSha) e.bringUp = b;
       }
-      const advanced = stepActions.some(action => HOSTED_TICK_PROGRESS_ACTIONS.includes(action)) || result.stage8 === 'SETTLED';
+      // 被拒的不算进展（同一动作本步既有被拒又有受理时，受理的那次照算）。
+      const accepted = [...stepActions];
+      for (const action of stepRejected) accepted.splice(accepted.indexOf(action), 1);
+      const advanced = accepted.some(action => HOSTED_TICK_PROGRESS_ACTIONS.includes(action)) || result.stage8 === 'SETTLED';
       if (!advanced || hostedTickFailure(result) !== null) break;
     }
     // 块 V1：拍末对账写列车状态检查。它是显示不是门：写失败不改本拍结论，只记进 statusFailures，下一拍对账自然补上。
@@ -486,7 +498,8 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
     }
     const queue = Array.isArray(pending.queue) ? pending.queue : [];
     const held = [...observed.held.values()];
-    const gates = [...observed.gates.values()].filter(g => g.lines.length > 0);
+    // 任务 92483ad3（§3.3）：本拍判过的门全部传下去，已过门的（lines 为空）让状态计划把旧的 boarding_wait 刷掉。
+    const gates = [...observed.gates.values()];
     const keyOf = row => `${row.pr}@${row.headSha}`;
     const candidates = new Map();
     const add = row => { if (Number.isSafeInteger(row?.pr) && /^[0-9a-f]{40}$/.test(row?.headSha ?? '')) candidates.set(keyOf(row), row); };

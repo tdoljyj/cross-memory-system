@@ -422,6 +422,10 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     if (batch?.batchId === batchKey(mainSha, ready, batch) && batch?.state === 'forming') {
       await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion: pending.policy_version,
         clock, live, fx });
+    } else if (batch?.status === 'rejected' && batch.error_code !== 'ci_head_lease_held') {
+      // 任务 92483ad3（PLAN-train-head-rank-stall-20261203 §3.2）：组批被拒不是“在等”，这一拍带原因判红（入口 hostedTickFailure）。
+      // 有别的未结批（ci_head_lease_held）才是等待。名次规则改对之后（M/20261204010000）只剩竞态偶发，下一拍重读待办即自愈。
+      fx.stall = `TRAIN_BATCH_RESERVE_REJECTED:${batch.error_code ?? batch.reason ?? 'unknown'}`;
     }
     return waiting();
   } catch (error) {

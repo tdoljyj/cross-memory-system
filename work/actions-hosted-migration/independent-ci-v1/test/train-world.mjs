@@ -430,6 +430,11 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       case 'ci_flaky_record': effects.flaky++; return { status: 'recorded', source: payload.source };
       case 'batch_reserve': {
         if (state.batches.length) return leaseHeld();
+        // 同服务端 clued_private.ci_train_batch_members_v2（M/20261204010000_train_batch_skip_rank_v1.sql 改后）：每个成员在队、
+        // 名次严格递增才收，不要求从第 1 名起；否则 ci_work_lease_stale。真库同规则：apps/clued-cloud/tests/train-executor-db.test.mjs“名次”用例。
+        const ranks = payload.members.map(m => queued.findIndex(q => q.pr === m.pr && q.headSha === m.headSha && q.claimId === m.claimId));
+        if (ranks.some((rank, i) => rank < 0 || i > 0 && rank <= ranks[i - 1]))
+          return { status: 'rejected', error_code: 'ci_work_lease_stale', reason: 'ci_work_lease_stale' };
         const created = make(payload.baseSha, payload.members);
         state.batches.push(created);
         hold(created, true);

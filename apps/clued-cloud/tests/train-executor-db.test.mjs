@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { drill, probe, landReadyBatch, batchOf } from './merge-train-rollout-db.test.mjs';
 import { limits } from './ci-scheduling-stage1-fixture.mjs';
 import { workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
+import { readFile } from 'node:fs/promises';
 
 const leaseOf = ({ work_key, generation, lease_version }) => ({ work_key, generation, lease_version });
 const membersOf = (...items) => items.map(item => ({ pr: item.pr, headSha: item.head_sha, claimId: item.claim_id,
@@ -1283,4 +1284,43 @@ test('C2-b（块 C2）：不带 changedFiles 的退回，release_note.files 为 
   const note = row.release_note;
   assert.deepEqual([note?.disposition, note?.reason, note?.files], ['released', 'FRONT_NEEDS_MAIN_MERGE', []], JSON.stringify(note));
   assert.equal(note?.mainSha, d.sha('base'), JSON.stringify(note));
+});
+
+// 队首名次（任务 92483ad3，PLAN-train-head-rank-stall-20261203 §2 A、§4.1）：batch_reserve 只要求成员在队、名次严格递增，
+// 不要求批首是第 1 名（框架 2.4：没过上车门的队首留在原位、跳过本批）。修前红：只拿第 2 名组批回 ci_work_lease_stale。
+test('名次 ①：队列 [first, second] 都在队，只拿 second 组批得 forming，first 仍是第 1 名', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  await claimed(d, 1787);
+  const second = await claimed(d, 1788);
+  const queue = async () => (await d.command(hx, 'work_pending')).queue.map(entry => [entry.pr, entry.position]);
+  assert.deepEqual(await queue(), [[1787, 1], [1788, 2]]);
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(second) });
+  assert.deepEqual([batch.state, batch.members?.map(member => member.pr)], ['forming', [1788]], JSON.stringify(batch));
+  assert.deepEqual((await queue())[0], [1787, 1], '跳过的队首仍在原位');
+});
+
+// 反向（修前修后都绿）：乱序、成员不在队仍被拒。
+test('名次 ① 反向：乱序 [second, first] 与不在队的成员仍被拒', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const first = await claimed(d, 1787), second = await claimed(d, 1788), third = await claimed(d, 1789);
+  const disorder = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(second, first) });
+  assert.deepEqual([disorder.status, disorder.error_code], ['rejected', 'ci_work_lease_stale'], JSON.stringify(disorder));
+  // 硬期限不足 120 分钟：待办行还在，但不在队列里（M/20261202120000 ci_train_queue_entries_v1）。
+  await setHardDeadline(d, third, 100);
+  assert.deepEqual((await d.command(hx, 'work_pending')).queue.map(entry => entry.pr), [1787, 1788]);
+  const outside = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(second, third) });
+  assert.deepEqual([outside.status, outside.error_code], ['rejected', 'ci_work_lease_stale'], JSON.stringify(outside));
+});
+
+test('名次 ② 迁移重入：同一库再执行一次 20261204010000，ci_train_batch_members_v2 函数体不变', async t => {
+  const { d } = await setup(t);
+  const migration = await readFile(new URL('../supabase/migrations/20261204010000_train_batch_skip_rank_v1.sql', import.meta.url), 'utf8');
+  const body = async () => (await d.one(d.admin, `select pg_get_functiondef(
+    'clued_private.ci_train_batch_members_v2(clued_private.ci_train_batches_v2,text,boolean)'::regprocedure) b`)).b;
+  const before = await body();
+  assert.match(before, /rank is null or rank<=prior_rank then return null/);
+  await d.admin.query(migration);
+  assert.equal(await body(), before, '重入后函数体必须不变');
 });
