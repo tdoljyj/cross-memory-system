@@ -61,7 +61,7 @@
 // but the merge admission policy (merge-admission-policy.mjs and
 // config/merge-admission-policy.json, read from the default branch's
 // checkout). The pull request's paths give its layer (protected, code or
-// docs), the Owner's variable CLUED_MERGE_ADMISSION_STATE the state (normal,
+// docs), the Owner's variable WHIMWREN_MERGE_ADMISSION_STATE (old name CLUED_MERGE_ADMISSION_STATE as fallback) the state (normal,
 // efficiency or frozen), and the two give the rules: whether the claim is
 // enforced or only advised, whether an Owner Grant and the base branch's tip
 // are needed, whether the merge slot is required and whether auto-merge is

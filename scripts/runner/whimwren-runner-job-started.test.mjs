@@ -118,6 +118,8 @@ function fakeFetch(script) {
     const r = key ? (typeof script[key] === "function" ? script[key]() : script[key])
       : /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=(?:whimwren|kooyumi)-/.test(text) ? { body: { total_count: 0, check_runs: [] } }
       : /\/git\/ref\/heads\/whimwren-/.test(text) ? { status: 404, body: { message: "Not Found" } }
+      // B4：新准入环境 whimwren-admission 没登记就按“没有这个环境”回答，旧用例照旧只读旧环境。
+      : /\/environments\/whimwren-admission\/variables\?/.test(text) ? { status: 404, body: { message: "Not Found" } }
       : { status: 500, body: null };
     // a real Response: the hook reads every body with text() (review of 1.0.2, round 2)
     return new Response(r.text ?? JSON.stringify(r.body ?? null), { status: r.status ?? 200 });
@@ -232,6 +234,69 @@ test('train v2: frozen admission prevents staging even with a green member check
   const { result } = await stagingRun({ [ENVIRONMENT_MODE]: { body: { total_count: 2, variables: [] } } });
   assert.equal(result.allow, false);
   assert.match(result.reason, /mode is unreadable/);
+});
+
+// B4：准入状态、恢复账号两个仓库变量和准入环境都先认新名（WHIMWREN_ / whimwren-admission），旧名兜底；
+// 两个环境缺一个（404）照常读，两个都缺按读不到拒；列车协议版本两个名字都认。
+const NEW_ENVIRONMENT_MODE = `${API}/environments/whimwren-admission/variables?`;
+const named = (name, value) => ({ body: { total_count: 1, variables: [{ name, value }] } });
+const missing = { status: 404, body: { message: 'Not Found' } };
+test('B4 admission names: the new environment and variable names first, the old ones as fallback', async () => {
+  for (const script of [
+    { [NEW_ENVIRONMENT_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen'), [ENVIRONMENT_MODE]: missing },
+    { [NEW_ENVIRONMENT_MODE]: named('CLUED_MERGE_ADMISSION_STATE', 'frozen'), [ENVIRONMENT_MODE]: missing },
+    { [ENVIRONMENT_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen') },
+    { [REPO_MODE]: { body: { total_count: 2, variables: [{ name: 'WHIMWREN_MERGE_ADMISSION_STATE', value: 'frozen' },
+      { name: 'CLUED_MERGE_ADMISSION_STATE', value: 'normal' }] } } },
+    { [NEW_ENVIRONMENT_MODE]: modeVariables(), [ENVIRONMENT_MODE]: missing, [REPO_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'frozen') },
+  ]) {
+    const { result } = await stagingRun(script);
+    assert.equal(result.allow, false, JSON.stringify(Object.keys(script)));
+    assert.match(result.reason, /frozen/);
+  }
+  // The new environment wins over the old one and over the repository.
+  const first = await stagingRun({ [NEW_ENVIRONMENT_MODE]: named('WHIMWREN_MERGE_ADMISSION_STATE', 'normal'),
+    [ENVIRONMENT_MODE]: named('CLUED_MERGE_ADMISSION_STATE', 'frozen') });
+  assert.equal(first.result.allow, true, first.result.reason);
+  // Only the new environment exists: read normally; the old one's 404 is no failure.
+  const onlyNew = await stagingRun({ [NEW_ENVIRONMENT_MODE]: modeVariables(), [ENVIRONMENT_MODE]: missing });
+  assert.equal(onlyNew.result.allow, true, onlyNew.result.reason);
+  assert.ok(onlyNew.calls.some(call => call.url.startsWith(NEW_ENVIRONMENT_MODE)));
+  // Neither environment: the mode cannot be established, as before when the one environment was missing.
+  const neither = await stagingRun({ [NEW_ENVIRONMENT_MODE]: missing, [ENVIRONMENT_MODE]: missing });
+  assert.equal(neither.result.allow, false);
+  assert.match(neither.result.reason, /mode is unreadable/);
+  // Another failure of the new environment's read is never taken for a missing environment.
+  const broken = await stagingRun({ [NEW_ENVIRONMENT_MODE]: { status: 403, body: null } });
+  assert.equal(broken.result.allow, false);
+  assert.match(broken.result.reason, /mode is unreadable/);
+});
+
+test('B4 admission names: the recovery actor under the new variable name alone, and first when both are set', async () => {
+  for (const variables of [[{ name: 'WHIMWREN_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }],
+    [{ name: 'WHIMWREN_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }, { name: 'CLUED_TRAIN_REPAIR_ACTOR_ID', value: '1' }]]) {
+    const script = stagingScript();
+    script[REPO_MODE] = { body: { total_count: variables.length, variables } };
+    Object.assign(script[RUN].body, { run_attempt: 2, run_started_at: RUN_STARTED, triggering_actor: REPAIR_ACTOR });
+    script[JOBS(2)] = jobsOf(gateJob({ run_attempt: 2 }));
+    const { result } = await stagingRun(script, { GITHUB_RUN_ATTEMPT: '2', GITHUB_JOB: 'migration-verify' });
+    assert.equal(result.allow, true, result.reason);
+  }
+  const script = stagingScript();
+  script[REPO_MODE] = { body: { total_count: 2, variables: [{ name: 'WHIMWREN_TRAIN_REPAIR_ACTOR_ID', value: '1' },
+    { name: 'CLUED_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }] } };
+  Object.assign(script[RUN].body, { run_attempt: 2, run_started_at: RUN_STARTED, triggering_actor: REPAIR_ACTOR });
+  script[JOBS(2)] = jobsOf(gateJob({ run_attempt: 2 }));
+  assert.equal((await stagingRun(script, { GITHUB_RUN_ATTEMPT: '2', GITHUB_JOB: 'migration-verify' })).result.allow, false);
+});
+
+test('B4 admission names: the train protocol version under the new name alone selects protocol 2', async () => {
+  const { calls } = await stagingRun({}, { CLUED_MERGE_TRAIN_PROTOCOL_VERSION: undefined, WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: '2' });
+  assert.ok(calls.some(call => call.url === GENERATION_REF));
+  const legacy = await stagingRun({ [GENERATION_REF]: { status: 503 }, [REPO_MODE]: { status: 403 }, [ENVIRONMENT_MODE]: { status: 403 } },
+    { CLUED_MERGE_TRAIN_PROTOCOL_VERSION: undefined, WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: undefined });
+  assert.equal(legacy.result.allow, true, legacy.result.reason);
+  assert.ok(!legacy.calls.some(call => call.url === GENERATION_REF));
 });
 
 test('bors staging: admitted current member heads in a chain rooted at live main may run, including reruns', async () => {
@@ -1397,7 +1462,7 @@ test("runner hook App settings: new WHIMWREN_ names first, old CLUED_ names stil
 
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
 test("the hook component is the file runners load from main; the earlier immutable sources stay for their pins", () => {
-  assert.equal(COMPONENT_VERSION, "1.0.12");
+  assert.equal(COMPONENT_VERSION, "1.0.13");
   const manifest = JSON.parse(fs.readFileSync(new URL("../../config/clued-components.json", import.meta.url), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-job-started");
   assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"], "whimwren-runner-job-started.mjs"]);

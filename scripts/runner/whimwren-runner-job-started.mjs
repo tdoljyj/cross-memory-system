@@ -330,7 +330,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const HOOK_VERSION = "native-admission-no-wait-v1";
-export const COMPONENT_VERSION = "1.0.12";
+export const COMPONENT_VERSION = "1.0.13";
 
 // Transient reads (see the header).
 export const READ_ATTEMPTS = 3;
@@ -673,8 +673,11 @@ export const TRAIN_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]
 // RUN.actor.id / triggering_actor.id 是 bot 用户 id（App 5164952 的 bot 337003645；App 5368905 的 bot 用户 id 仓内没有，未核实）。
 export const TRAIN_ACTOR_IDS = Object.freeze([337003645]);
 export const isTrainActor = (actor) => TRAIN_ACTOR_IDS.includes(actor?.id) || TRAIN_LOGINS.includes(actor?.login);
-const ADMISSION_STATE_VARIABLE = 'CLUED_MERGE_ADMISSION_STATE';
-const TRAIN_REPAIR_ACTOR_VARIABLE = 'CLUED_TRAIN_REPAIR_ACTOR_ID';
+// Whimwren 改名（B4）：仓库变量和准入环境先认新名，旧名兜底（映射表 b4-admission-variables）。旧名在 B4 收尾 PR 删。
+export const ADMISSION_STATE_VARIABLES = Object.freeze(['WHIMWREN_MERGE_ADMISSION_STATE', 'CLUED_MERGE_ADMISSION_STATE']);
+export const TRAIN_REPAIR_ACTOR_VARIABLES = Object.freeze(['WHIMWREN_TRAIN_REPAIR_ACTOR_ID', 'CLUED_TRAIN_REPAIR_ACTOR_ID']);
+export const ADMISSION_ENVIRONMENTS = Object.freeze(['whimwren-admission', 'clued-admission']);
+const firstVariable = (variables, names) => names.map(name => variables.get(name)).find(value => value !== undefined);
 // Protocol 2 activates this protected Git ref before its first staging push.
 // This installed standalone hook reads it with its existing Contents read scope.
 // 暂存分支与 generation 引用：新旧名都认（映射表 b4-train-branch 的 whimwren-train/staging(-hosted)，以及协议 2 的 generation
@@ -686,14 +689,17 @@ export const TRAIN_STAGING_REFS = Object.freeze(TRAIN_STAGING_BRANCHES.map(branc
 export const TRAIN_GENERATION_REFS = Object.freeze(['refs/heads/whimwren-train/generation', 'refs/heads/clued-train/generation']);
 
 // Use the same environment-over-repository precedence as Native admission.
-// Only complete inventories establish the default normal mode.
+// Only complete inventories establish the default normal mode. Either admission
+// environment may be missing (404), not both: the new one first, then the old one.
 async function stagingAdmissionConfig(fetchImpl, token, repository) {
-  async function readScope(scope) {
+  async function readScope(scope, { allowMissing = false } = {}) {
     const perPage = 30;
     const variables = new Map();
     let total;
     for (let page = 1; page <= Math.ceil(500 / perPage); page += 1) {
-      const body = await github(fetchImpl, token, `/repos/${repository}/${scope}?per_page=${perPage}&page=${page}`);
+      const body = await github(fetchImpl, token, `/repos/${repository}/${scope}?per_page=${perPage}&page=${page}`,
+        { allowMissing: allowMissing && page === 1 });
+      if (body === null) return null;
       if (!Number.isSafeInteger(body?.total_count) || body.total_count < 0 || body.total_count > 500
         || (total !== undefined && total !== body.total_count)
         || !Array.isArray(body.variables) || body.variables.length > perPage) break;
@@ -708,11 +714,15 @@ async function stagingAdmissionConfig(fetchImpl, token, repository) {
     }
     throw new Error('admission mode inventory is incomplete');
   }
-  const [repoVars, environmentVars] = await Promise.all([
-    readScope('actions/variables'), readScope('environments/clued-admission/variables'),
+  const [repoVars, ...environments] = await Promise.all([
+    readScope('actions/variables'),
+    ...ADMISSION_ENVIRONMENTS.map(name => readScope(`environments/${name}/variables`, { allowMissing: true })),
   ]);
-  const mode = (environmentVars.get(ADMISSION_STATE_VARIABLE) ?? repoVars.get(ADMISSION_STATE_VARIABLE) ?? '').trim() || 'normal';
-  return { frozen: !['normal', 'efficiency'].includes(mode), recoveryActorId: repoVars.get(TRAIN_REPAIR_ACTOR_VARIABLE) };
+  const environmentVars = environments.filter(Boolean);
+  if (environmentVars.length === 0) throw new Error('admission mode inventory is incomplete');
+  const mode = ([...environmentVars, repoVars].map(variables => firstVariable(variables, ADMISSION_STATE_VARIABLES))
+    .find(value => value !== undefined) ?? '').trim() || 'normal';
+  return { frozen: !['normal', 'efficiency'].includes(mode), recoveryActorId: firstVariable(repoVars, TRAIN_REPAIR_ACTOR_VARIABLES) };
 }
 
 // The train's member chain (ADR 0019 §3), one copy for every reader: from S
@@ -785,7 +795,7 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   };
   // Only the installed hook config selects protocol 2. A leftover ref cannot
   // change the protocol of an installation running the compatibility route.
-  const v2 = env.CLUED_MERGE_TRAIN_PROTOCOL_VERSION === '2';
+  const v2 = hookSetting(env, 'WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION', 'CLUED_MERGE_TRAIN_PROTOCOL_VERSION') === '2';
   const generation = v2 ? await readGeneration() : null;
   if (v2 && (!TRAIN_GENERATION_REFS.includes(generation?.ref) || generation?.object?.type !== 'commit'
     || !/^[a-f0-9]{40}$/.test(generation?.object?.sha ?? ''))) return refuse('train generation is unreadable');

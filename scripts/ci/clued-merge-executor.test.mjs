@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { fileURLToPath } from "node:url";
 
-import { EXECUTOR_PERMISSIONS, currentOperationAuthority, executorEntryAllowed, optInSha, renderSummary, runExecutor } from "./clued-merge-executor.mjs";
+import { EXECUTOR_PERMISSIONS, currentOperationAuthority, executorEntryAllowed, optInSha, renderSummary, runExecutor, trainProtocolV2 } from "./clued-merge-executor.mjs";
 import { resolveMode } from "./merge-admission-policy.mjs";
 import { LEGACY_CI_REQUIRED_CHECKS as CI_REQUIRED_CHECKS, HOLDERS_RPC } from "./clued-merge-slot-ci.mjs";
 import { ADMISSION_APP_ID, VERIFY_RPC } from "./clued-work-admission.mjs";
@@ -764,4 +764,13 @@ test("A2 v2: Source v2 admission and scanner checks admit and merge; malformed o
   result = await run(fetch, {}, { admissionMode: async () => LIVE_MODE });
   assert.equal(mergeCall(fetch), undefined);
   assert.notEqual(result.actions[0].action, "merge_pull_request");
+});
+
+// B4：列车协议版本两个名字都认，新名先；都没有或不是 2 时走兼容入口。
+test("B4: the train protocol version under the new name, the old name or both (the new one first)", () => {
+  assert.equal(trainProtocolV2({}), false);
+  assert.equal(trainProtocolV2({ CLUED_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), true);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: " 2 " }), true);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "1", CLUED_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), false);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "", CLUED_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), true);
 });

@@ -7,7 +7,7 @@
 // these fixed tables instead; merge-admission-policy-file.test.mjs, run on
 // pull request heads only (ci-suites admission-self-tests), checks the repository's file.
 
-import { BASELINE, STATE_VARIABLE } from "./merge-admission-policy.mjs";
+import { BASELINE, OLD_STATE_VARIABLE } from "./merge-admission-policy.mjs";
 
 export const DOCS_PATHS = Object.freeze(["docs/**", "development/contracts/**/*.md", "development/authority-index/**/*.md", "*.md",
   "skills/**/*.md"]);
@@ -19,7 +19,8 @@ export const row = (overrides = {}) => ({ work_claim: "enforce", owner_grant: "n
 export const policyText = ({ normal, efficiency, extra = {}, layers = {} }) => JSON.stringify({
   schema: "clued.merge-admission-policy/1",
   version: 1,
-  state_variable: STATE_VARIABLE,
+  // B4：仓库里的策略文件仍写旧名（钉在控制工作流源的退役快照里），改名随删旧名的 PR。
+  state_variable: OLD_STATE_VARIABLE,
   merge_slot_hard_cap_minutes: 120,
   layers: { protected: { paths: [] }, docs: { paths: [...DOCS_PATHS] }, code: { paths: ["**"] }, ...layers },
   rules: {

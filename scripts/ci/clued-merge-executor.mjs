@@ -527,8 +527,12 @@ export function executorEntryAllowed(env, event) {
     && event?.repository?.owner?.login === owner;
 }
 
+// Whimwren 改名（B4）：列车协议版本先认新名，新名为空才读旧名（与 runner 钩子同一规则）。
+export const trainProtocolV2 = (env) =>
+  (String(env.WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION ?? '').trim() || String(env.CLUED_MERGE_TRAIN_PROTOCOL_VERSION ?? '').trim()) === '2';
+
 export async function main(env = process.env, fetchImpl = globalThis.fetch) {
-  const strictEntry = env.CLUED_MERGE_TRAIN_PROTOCOL_VERSION === '2';
+  const strictEntry = trainProtocolV2(env);
   const event = env.GITHUB_EVENT_PATH && (env.GITHUB_EVENT_NAME === 'workflow_dispatch' || strictEntry && env.GITHUB_EVENT_NAME === 'workflow_run')
     ? JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8')) : null;
   if (strictEntry && !executorEntryAllowed(env, event)) {
