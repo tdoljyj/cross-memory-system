@@ -165,9 +165,12 @@ def release(base: str | None = None) -> int:
         main = main_commit(base)
         if main and not contains(main):
             print(f"claude-code plugin: this branch does not contain main ({main[:12]}), which may already use the next "
-                  f"version. Run this and commit: {component['main_release_command']}", file=sys.stderr)
+                  f"version. {whimwren_components.release_step(component)}", file=sys.stderr)
             return 1
         build()
+        note = whimwren_components.untracked_note(component, ROOT)
+        if note:
+            print(f"claude-code plugin:{note}", file=sys.stderr)
         stands = not (main and taken_on_main(component, main)) and (raise_pending() or release_blocker() is None)
     except whimwren_components.BaseRefError as error:
         print(f"claude-code plugin: {error}", file=sys.stderr)
@@ -202,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
         for line in found:
             print(f"claude-code plugin: {line}", file=sys.stderr)
         if found:
-            print("Run: python3 scripts/build_claude_code_plugin.py", file=sys.stderr)
+            print(f"Run: {whimwren_components.host_command('python3 scripts/build_claude_code_plugin.py')}", file=sys.stderr)
             return 1
         blocker = release_blocker() if args.release_check else None
         if blocker:
@@ -214,7 +217,8 @@ def main(argv: list[str] | None = None) -> int:
             except whimwren_components.BaseRefError:
                 pass  # the blocker says so
             print(f"claude-code plugin: {blocker}", file=sys.stderr)
-            print("Run: python3 scripts/build_claude_code_plugin.py --release", file=sys.stderr)
+            print(f"Run: {whimwren_components.host_command('python3 scripts/build_claude_code_plugin.py --release')}",
+                  file=sys.stderr)
             return 1
         print("claude-code plugin: copies match their sources")
         return 0

@@ -7,7 +7,14 @@ automatic actions below. Design: `docs/engineering/shared-rules-memory/README.md
 
 ## Install
 
-In Claude Code (local CLI or desktop app; cloud sessions do not install plugins):
+There is one Whimwren plugin, and its name is `whimwren`; new features are upgrades of it, never a
+second plugin. If your claude.ai account already holds an uploaded `whimwren` (for example only the
+Skill), do not run the commands below: upgrade that copy. Ask Claude to save this version over the
+plugin already in your account, or replace the uploaded copy under Customize > Plugins on claude.ai.
+Claude Code loads one plugin of a name; with both present, the uploaded copy was the one that loaded
+when we tried it.
+
+Otherwise, in Claude Code (local CLI or desktop app; cloud sessions do not install plugins):
 
 ```
 /plugin marketplace add tdoljyj/cross-memory-system
@@ -22,11 +29,6 @@ until you authorize, or after the sign-in expires, your messages go through as u
 the fetch fails with a short notice.
 After an update on `main`, run `/plugin marketplace update whimwren-private` and then
 `/plugin update whimwren@whimwren-private`.
-
-There is one Whimwren plugin, and its name is `whimwren`; new features are upgrades of it, never a
-second plugin. If your claude.ai account already holds an uploaded `whimwren` (for example only the
-Skill), upgrade that copy to this version instead of installing another one beside it: Claude Code
-loads only one plugin of a name, and the account's copy wins.
 
 ## What happens by itself
 
@@ -88,6 +90,9 @@ new one: `/plugin uninstall clued@clued-private`, then the install command above
 that changes a source or a file here commits its change, runs this, and commits the result:
 
     git fetch origin main && git merge origin/main && python3 scripts/build_claude_code_plugin.py --release && node apps/whimwren-cloud/scripts/generate-agent-contract.mjs
+
+On Windows write `python` for `python3`, and use Git Bash or PowerShell 7. If the merge stops on a
+conflict, resolve it, commit, and run the same command again.
 
 It takes `main` in, rebuilds the copies and raises `version` in `plugin.json` when anything changed.
 The pull request checks refuse stale copies, and changed files under a version `main` already has; if

@@ -323,14 +323,37 @@ def against_base(data: dict, base: dict, root: Path | None = None) -> list[str]:
     return problems
 
 
+# Printed before a command and searched for by scripts/ci/check-pinned-registries.mjs: the rest of the line is the command.
+RUN_THIS = "Run this and commit: "
+
+
+def host_command(command: str, platform: str = sys.platform) -> str:
+    """The command as this machine runs it: a Windows Python has no working `python3`."""
+    return re.sub(r"\bpython3(?= )", "python", command) if platform == "win32" else command
+
+
+def release_step(component: dict, platform: str = sys.platform) -> str:
+    """The sentence that tells how to raise a component with `main_release_command`."""
+    shell = "In Git Bash or PowerShell 7 (Windows PowerShell 5.1 has no &&). " if platform == "win32" else ""
+    return f"{shell}{RUN_THIS}{host_command(component['main_release_command'], platform)}"
+
+
+def untracked_note(component: dict, root: Path = ROOT) -> str:
+    """Names the component's files that git does not track, or "". They count as content here but are in no commit,
+    so while they stay no version ever matches."""
+    base = component_base(root, component)
+    tracked = set(str(_git_output(base, ["ls-files", "-z"])).split("\0"))
+    names = [name for name in (path.as_posix() for path in component_files(base, component["files"])) if name not in tracked]
+    return f" Not in git: {', '.join(names)}; commit them, or move them away, first." if names else ""
+
+
 def unraised_on_main(component: dict, base: dict, commit: str, root: Path = ROOT) -> str | None:
     """Why this component may not merge onto `commit` under its version, or None (ComponentVersioning v0.4 section 2.6).
 
     Only for a component with `main_release_command`: its users install it from main, so a merge publishes it, and an
     installed copy is updated only when the version changes. Other components are never asked for a version here."""
-    command = component.get("main_release_command")
     before = by_id(base).get(component["id"])
-    if not command or before is None:
+    if not component.get("main_release_command") or before is None:
         return None
     try:
         if compare_versions(component["version"], before["version"]) != 0:
@@ -340,7 +363,8 @@ def unraised_on_main(component: dict, base: dict, commit: str, root: Path = ROOT
     if committed_digest(commit, component, root) == content_digest(component_base(root, component), component["files"]):
         return None
     return (f"{component['id']}: its files differ from version {component['version']} on main ({commit[:12]}); users install "
-            f"it from main and are updated only when the version changes. Run this and commit: {command}")
+            f"it from main and are updated only when the version changes.{untracked_note(component, root)} "
+            f"{release_step(component)}")
 
 
 def generated_versions(root: Path = ROOT) -> dict | None:
@@ -437,7 +461,7 @@ def unreleased_change(component_id: str, root: Path = ROOT) -> str | None:
         return f"{component_id} {component['version']} is in no commit of this checkout; {bump_hint}"
     if committed_digest(commit, component, root) != content_digest(component_base(root, component), component["files"]):
         return (f"{component_id} {component['version']}: its files differ from version {component['version']} as released "
-                f"in {commit[:12]}; {bump_hint}")
+                f"in {commit[:12]}; {bump_hint}.{untracked_note(component, root)}")
     return None
 
 
