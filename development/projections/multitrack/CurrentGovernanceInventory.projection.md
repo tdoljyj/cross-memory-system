@@ -1,4 +1,4 @@
-# Clued Current Governance Inventory — Repository Projection
+# Whimwren Current Governance Inventory — Repository Projection
 
 > **Repository-side read-only projection. NOT Canonical, NOT Authority, NOT Frozen.**
 
@@ -14,7 +14,7 @@
 
 ## Authority boundary
 
-生产/在线权威仍只来自经认证的 Clued Canonical Store（Supabase-backed service）。本文件、Manifest 与四条 Track JSON 只把治理 Inventory 投影进 Repository，供研发、审查、CI、Agent 路由和零记忆恢复读取；它们不得反向写回业务 Canon，也不得仅凭 Git 状态宣布 Current / Frozen / Authority。
+生产/在线权威仍只来自经认证的 Whimwren Canonical Store（Supabase-backed service）。本文件、Manifest 与四条 Track JSON 只把治理 Inventory 投影进 Repository，供研发、审查、CI、Agent 路由和零记忆恢复读取；它们不得反向写回业务 Canon，也不得仅凭 Git 状态宣布 Current / Frozen / Authority。
 
 ## Projection layout
 
@@ -56,7 +56,7 @@
 
 ## Update protocol
 
-1. 从 Clued Canonical Export / source-bound governance snapshot 获取新来源，不从本 Markdown 手工改业务真相。
+1. 从 Whimwren Canonical Export / source-bound governance snapshot 获取新来源，不从本 Markdown 手工改业务真相。
 2. 生成新的 Manifest + Track shards，并保留稳定 Priority Item ID。
 3. 运行 `python scripts/governance/validate_multitrack_projection.py`。
 4. 通过 PR / Review / CI 更新 Repository。

@@ -1,25 +1,25 @@
-# Clued Continuity 跨厂商导入导出协议 v1
+# Whimwren Continuity 跨厂商导入导出协议 v1
 
 - 协议标识：`clued.continuity-import-export@1.0.0`
 - 状态：`FUTURE_CAPABILITY_CONTRACT`
 - 实现状态：`UNIMPLEMENTED`（仅冻结边界，不声明功能已上线）
-- 适用范围：Clued 原生导出、可移植导出、厂商适配导出、审计导出，以及所有外部来源导入
-- 基线：Clued v1.6 单一 Canonical Store、两级五视图、Event + Receipt、认证与 RLS
+- 适用范围：Whimwren 原生导出、可移植导出、厂商适配导出、审计导出，以及所有外部来源导入
+- 基线：Whimwren v1.6 单一 Canonical Store、两级五视图、Event + Receipt、认证与 RLS
 
 本文使用 **MUST / MUST NOT / SHOULD / MAY** 表示强制、禁止、建议与可选要求。
 
 ## 0. 与现有能力的关系
 
-1. 生产 Supabase（经认证 Clued API/MCP）仍是唯一在线 Canonical Store。
-2. 现有 `clued.user-memory-bundle@1.0.0` 是 Clued 原生单用户结构化 Bundle 的已实现基础；其现有 Schema、导入证据和兼容性不由本文原地改写。
+1. 生产 Supabase（经认证 Whimwren API/MCP）仍是唯一在线 Canonical Store。
+2. 现有 `clued.user-memory-bundle@1.0.0` 是 Whimwren 原生单用户结构化 Bundle 的已实现基础；其现有 Schema、导入证据和兼容性不由本文原地改写。
 3. 仓库 `memory/` 是 Manifest 管理的只读单用户快照/golden sample，不是导入暂存区、运行时多租户数据面或业务写入口。
 4. 本协议冻结的是未来通用能力。除非另有版本化实现与验收证据，不得声称厂商 Adapter、通用两阶段导入、四级导出或补偿回滚已经可用。
-5. 本协议不假设存在行业统一的厂商记忆格式。厂商格式只在 Adapter 边界内出现，Clued 的内部合同保持厂商中立。
+5. 本协议不假设存在行业统一的厂商记忆格式。厂商格式只在 Adapter 边界内出现，Whimwren 的内部合同保持厂商中立。
 
 ## 1. 术语
 
 - **Canonical Store**：唯一在线生产事实源。
-- **Native Bundle**：Clued 版本化的原生结构化可携带快照；现有基础为 `clued.user-memory-bundle@1.0.0`。
+- **Native Bundle**：Whimwren 版本化的原生结构化可携带快照；现有基础为 `clued.user-memory-bundle@1.0.0`。
 - **Source Package**：上传或接收的原始输入，如 ZIP、JSON、Markdown 或厂商导出目录。
 - **Adapter**：只负责识别和解析某一来源格式的边界组件。
 - **Candidate**：尚未获得 Canonical 权威的厂商中立候选项。
@@ -34,7 +34,7 @@
 ### R1. Canonical Store 是唯一生产真相；Native Bundle 是原生可携带格式
 
 1. 任何导出文件、仓库快照、Markdown、厂商包、缓存和索引都 MUST NOT 成为第二个在线事实源。
-2. Native Bundle MUST 是版本化、可校验、在声明范围内可重放的结构化快照；它不是生产权威，也不是 Clued 唯一访问路径。
+2. Native Bundle MUST 是版本化、可校验、在声明范围内可重放的结构化快照；它不是生产权威，也不是 Whimwren 唯一访问路径。
 3. 导入成功后产生的新事实只以 Canonical Store 中已提交的 Canonical 对象、Event 和 Receipt 为准。
 4. 对“无损”的声明只能相对于明确的导出范围和合同字段成立；不得把敏感字段、审计数据或未授权范围的有意省略描述为绝对无损。
 5. `memory/` MUST 保持只读派生物；禁止从 Markdown 或仓库快照反向直写 Canonical Store。
@@ -45,7 +45,7 @@
 
 | 模式 | 主要用途 | 默认可回导性 | 权威性 |
 |---|---|---:|---|
-| Native Bundle | Clued 备份、迁移、确定性重放 | 是，受版本与范围约束 | 非生产权威 |
+| Native Bundle | Whimwren 备份、迁移、确定性重放 | 是，受版本与范围约束 | 非生产权威 |
 | Portable Markdown | 人工阅读、跨工具提示/粘贴 | 否；必须视为有损 | 派生视图 |
 | Vendor Export | 面向指定厂商的兼容包 | 仅在对应 Adapter 合同内 | 派生视图 |
 | Audit Export | 审计、合规、问题复盘 | 默认不得作为当前业务事实回导 | 历史证据 |
@@ -123,7 +123,7 @@ Commit MUST 要求：
 
 ### R7. 原始和修改后的 Bundle 都不能绕过 Import
 
-1. Native Bundle 也必须经过 R4 的 prepare/commit；“Clued 自己导出的”不是跳过认证和校验的理由。
+1. Native Bundle 也必须经过 R4 的 prepare/commit；“Whimwren 自己导出的”不是跳过认证和校验的理由。
 2. 对 Native Bundle，Prepare MUST 校验合同/Schema 版本、Bundle/Manifest 摘要、逐文件哈希、计数、来源版本、scope、subject binding、CAS 和完整性声明。
 3. 对仓库 snapshot，还 MUST 验证 `memory/manifest.json.owner_ref`、`snapshot_version`、`canonical_version`、`baseline_claim`、`source_verification`、`views_complete` 与文件哈希。
 4. 为避免泄露稳定账号标识，便携 Bundle MAY 不内嵌原始 `owner_ref`；此时 owner 绑定必须由认证导出/导入 Receipt 和 `subject_binding` 完成。未绑定包必须明确标记，并在 Commit 前由已认证用户选择目标 owner，禁止推断。
@@ -173,7 +173,7 @@ COMMITTED | PARTIALLY_COMMITTED
 
 ## 4. 互操作边界
 
-1. Clued SHOULD 以 Native Bundle 作为保真度最高的可携带格式，以 Portable Markdown 作为最低共同阅读格式。
+1. Whimwren SHOULD 以 Native Bundle 作为保真度最高的可携带格式，以 Portable Markdown 作为最低共同阅读格式。
 2. Vendor Adapter 是可替换模块；导入、授权、冲突处理、Canonical 写入和审计内核不得按厂商分叉。
 3. Vendor Export 必须发布支持矩阵：可映射字段、丢失字段、长度/数量限制、附件处理、时间语义和回导限制。
 4. “支持某厂商导入/导出”只表示某个已版本化 Adapter 通过验收；不得推导为完整双向、无损或实时同步。

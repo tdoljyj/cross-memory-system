@@ -1,4 +1,4 @@
-# Clued R5 K2 PostgreSQL foundation
+# Whimwren R5 K2 PostgreSQL foundation
 
 This directory contains the candidate Cloud Data Foundation for Gate K2. It is
 not connected to a real Binding and does not change the current production

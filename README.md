@@ -33,7 +33,7 @@ Whimwren 是一个让人发现有趣内容、好用应用和新玩法的数字�
 正式生产运行链的逻辑架构边界为：
 
 ```text
-BeamingFace App / Web / Agent / MCP
+Whimwren App / Web / Agent / MCP
         ↓
 Identity
         ↓
