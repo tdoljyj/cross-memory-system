@@ -14,7 +14,7 @@ import { GATEWAY_ROLE, FLAKY_QUARANTINE_SIGNATURE, assertGatewayCloseoutBoundary
 // PLAN-cicd-endstate-v3-20261130 section 2.2 庚′): the train records each run's "red, then green on the run
 // again" fingerprints; one fingerprint on 3 different days, the last within 3 days, enters the quarantine
 // list and opens a Clued defect; 3 days without a failure releases it and closes the defect. Jobs read the
-// list anonymously. The entries of scripts/ci/ci-known-failures.json are imported once as manual entries.
+// list anonymously. The entries of scripts/ci/ci-known-failures.json at the migration are imported once as manual entries (the snapshot in the migration).
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(root, '..', '..');
@@ -84,8 +84,10 @@ test('ci flaky quarantine: three days in, three quiet days out, a defect each wa
     const defect = async (id) => (await admin.query(`select user_id,canonical_scope,record_type,lifecycle_status,title,content,
       type_fields->>'note_kind' kind from public.clued_memories where id=$1`, [id])).rows[0];
 
-    // --- ④ The import: every entry of the known-failures file is a manual entry, compared one by one. ---
-    const known = JSON.parse(await fs.readFile(path.join(repoRoot, 'scripts/ci/ci-known-failures.json'), 'utf8'));
+    // --- ④ The import: every entry of the snapshot the migration embeds is a manual entry, compared one by one. The file
+    // scripts/ci/ci-known-failures.json is not read: the server's list is the one source, and the file may lose entries. ---
+    const sql = await fs.readFile(path.join(root, 'supabase', 'migrations', MIGRATION), 'utf8');
+    const known = JSON.parse(/\$clued_known_failures\$([\s\S]*?)\$clued_known_failures\$/.exec(sql)[1]);
     const imported = Object.entries(known).flatMap(([suite, entries]) => entries.map((e) => ({ suite, ...e })));
     const first = await list();
     assert.ok(imported.length > 0);
