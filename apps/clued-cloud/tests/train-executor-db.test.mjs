@@ -73,10 +73,6 @@ async function setup(t, { nodes = 1, landingRef = true, activateExecution = true
   await d.hostedConnection();
   const joins = async () => (await d.admin.query(`select pr::int,head_sha,state from clued_private.ci_train_work_v2
     where project_id=$1 and action='merge_queue_join' order by pr`, [d.project])).rows;
-  const setLimit = value => d.admin.query(`insert into clued_private.ci_train_batch_limit_v1 as l
-    (user_id,project_id,repository_id,target_branch,batch_max) values($1,$2,$3,'main',$4)
-    on conflict (user_id,project_id,repository_id,target_branch) do update set batch_max=excluded.batch_max`,
-  [d.user, d.project, d.repositoryId, value]);
   // 节点准入领了没发成：判定已出，租约到期，没有结清的检查。
   async function abandon(node, item) {
     const acquired = await d.command(node, 'head_acquire', item);
@@ -86,7 +82,7 @@ async function setup(t, { nodes = 1, landingRef = true, activateExecution = true
     await d.admin.query(`update clued_private.ci_train_work_v2 set expires_at=clock_timestamp()-interval '1 millisecond'
       where work_key=$1`, [acquired.work_key]);
   }
-  return { d, nodes: fleet, joins, setLimit, abandon };
+  return { d, nodes: fleet, joins, abandon };
 }
 
 // ①
@@ -148,7 +144,7 @@ test('甲′ ②：托管执行者能把队首成员退回（queue_action_acquir
 });
 
 // ④
-test('甲′ ④：模式单值、翻转、停靠计数、重判单、影子一致性、节点在班原因表与函数都不存在；执行者与批上限两张表在', async t => {
+test('甲′ ④：模式单值、翻转、停靠计数、重判单、影子一致性、节点在班原因表与函数都不存在；执行者表在', async t => {
   const d = await drill(t);
   const { rows } = await d.admin.query(`
     select 'table '||c.relname found from pg_class c join pg_namespace s on s.oid=c.relnamespace
@@ -166,13 +162,12 @@ test('甲′ ④：模式单值、翻转、停靠计数、重判单、影子一�
         and a.attrelid in (select c.oid from pg_class c join pg_namespace s on s.oid=c.relnamespace where s.nspname='clued_private')
     order by 1`);
   assert.deepEqual(rows.map(row => row.found), [], '模式、翻转、计数类的表、函数或列仍在');
-  const present = await d.one(d.admin, `select to_regclass('clued_private.ci_train_executor_v1') is not null executor,
-    to_regclass('clued_private.ci_train_batch_limit_v1') is not null batch_limit`);
-  assert.deepEqual(present, { executor: true, batch_limit: true });
+  const present = await d.one(d.admin, `select to_regclass('clued_private.ci_train_executor_v1') is not null executor`);
+  assert.deepEqual(present, { executor: true });
 });
 
 // ⑤
-test('甲′ ⑤：批上限 5 时一个批登记 5 个成员成功，6 个被拒', async t => {
+test('甲′ ⑤：批上限固定 5，一个批登记 5 个成员成功，6 个被拒', async t => {
   const s = await setup(t), { d } = s;
   const hx = await d.hostedExecutor();
   const items = [];
@@ -181,7 +176,6 @@ test('甲′ ⑤：批上限 5 时一个批登记 5 个成员成功，6 个被�
     assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
     items.push(item);
   }
-  await s.setLimit(5);
   assert.equal((await d.command(hx, 'work_pending')).batch_max, 5);
   const five = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(...items.slice(0, 5)) });
   assert.deepEqual([five.state, five.members?.length], ['forming', 5], JSON.stringify(five));
@@ -194,64 +188,131 @@ test('甲′ ⑤：批上限 5 时一个批登记 5 个成员成功，6 个被�
     where project_id=$1 and jsonb_array_length(members)>5`, [d.project])).n, 0);
 });
 
-// 丙′
-test('丙′：连续整批落地 5 批上限 1、2、3、4、5、5；随后顶层批真红 → 2，再红 → 1，再红 → 1', async t => {
-  const s = await setup(t, { nodes: 0 }), { d } = s;
+// D（PLAN-train-f-leftovers-20261203 D 项）：批上限不再自增减，固定 5。修前：新库无行即 1，单成员批真红后减半，三个函数与表都在。
+const redTerminal = run => ({ testSha: run.testSha, checkName: run.checkName, platform: run.platform, policyVersion: run.policyVersion,
+  runId: run.runId, attempt: run.attempt, appId: run.appId, checkRunId: run.checkRunId });
+// 单成员批真红：必需运行终态失败，按批的证据以 TRAIN_LANDING_CHECK_FAILED 清理（退队）。-> { staged, terminal, cleaned }
+async function redSolo(d, hx, item, { baseSha = d.sha('base') } = {}) {
+  const staged = await d.stage(hx, item, { baseSha });
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  assert.ok(acquired.requiredRunsSha256, JSON.stringify(acquired));
+  const terminal = redTerminal(staged.runs[0]);
+  const cleaned = await d.command(hx, 'batch_cleanup', { ...batchOf(acquired), testSha: staged.testSha,
+    evidence_digest: d.digest(`red ${staged.testSha}`), requiredRunsSha256: acquired.requiredRunsSha256, terminal,
+    reason: 'TRAIN_LANDING_CHECK_FAILED', observedBaseSha: baseSha, hard_cap_minutes: 90 });
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  return { staged, terminal, cleaned };
+}
+
+test('D：新库无批上限行时 work_pending.batch_max=5，首批能 batch_reserve 5 个成员', async t => {
+  const { d } = await setup(t, { nodes: 0 });
+  const hx = await d.hostedExecutor();
+  assert.equal((await d.command(hx, 'work_pending')).batch_max, 5);
+  const items = [];
+  for (const pr of [1830, 1831, 1832, 1833, 1834]) {
+    const item = await subject(d, pr);
+    assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+    items.push(item);
+  }
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(...items) });
+  assert.deepEqual([batch.state, batch.members?.length], ['forming', 5], JSON.stringify(batch));
+});
+
+test('D：单成员批真红（TRAIN_LANDING_CHECK_FAILED）后 batch_max 仍为 5；整批落地后也仍为 5', async t => {
+  const { d } = await setup(t, { nodes: 0 });
   const hx = await d.hostedExecutor();
   const limit = async () => (await d.command(hx, 'work_pending')).batch_max;
-  const seen = [await limit()];
-  let base = d.sha('base'), pr = 1800;
-  for (let round = 0; round < 5; round++) {
-    const item = await claimed(d, pr++);
-    const staged = await d.stage(hx, item, { baseSha: base });
-    assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
-    const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
-    await landReadyBatch(d, hx, acquired, staged);
-    base = staged.testSha;
-    seen.push(await limit());
-  }
-  assert.deepEqual(seen, [1, 2, 3, 4, 5, 5], '整批落地 +1、封顶 5');
-  assert.equal(d.github.totals().mainUpdates, 5);
+  const landed = await claimed(d, 1840);
+  const staged = await d.stage(hx, landed);
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  await landReadyBatch(d, hx, acquired, staged);
+  assert.equal(await limit(), 5, '整批落地后');
+  await redSolo(d, hx, await claimed(d, 1841), { baseSha: staged.testSha });
+  assert.equal(await limit(), 5, 'TRAIN_LANDING_CHECK_FAILED 后');
+  assert.equal((await d.one(d.admin, `select count(*)::int n from public.clued_audit_receipts where operation='ci_train_batch_limit'`)).n, 0);
+});
 
-  // 真红：必需运行终态失败，按批的证据发拆半（≥2 成员）或单成员清理（TRAIN_LANDING_CHECK_FAILED）。
-  const red = async (items, { baseSha }) => {
-    const staged = await d.stage(hx, items, { baseSha });
-    const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
-    assert.ok(acquired.requiredRunsSha256, JSON.stringify(acquired));
-    const run = staged.runs[0];
-    const terminal = { testSha: run.testSha, checkName: run.checkName, platform: run.platform, policyVersion: run.policyVersion,
-      runId: run.runId, attempt: run.attempt, appId: run.appId, checkRunId: run.checkRunId };
-    const evidence = { ...batchOf(acquired), testSha: staged.testSha, evidence_digest: d.digest(`red ${staged.testSha}`),
-      requiredRunsSha256: acquired.requiredRunsSha256, terminal };
-    if (items.length > 1) {
-      const split = await d.command(hx, 'batch_bisect', evidence);
-      assert.equal(split.state, 'forming', JSON.stringify(split));
-      assert.equal(split.sibling?.state, 'forming', JSON.stringify(split));
-      // 并行二分拆出前后两半两个子批：都不是顶层批，清掉它们不动上限，也给下一批让出目标。
-      const children = (await d.admin.query('select batch_id,generation::int from clued_private.ci_train_batches_v2 where parent_batch_id=$1 order by batch_id',
-        [staged.batchId])).rows;
-      assert.equal(children.length, 2, JSON.stringify(children));
-      for (const child of children) {
-        const cleaned = await d.command(hx, 'batch_cleanup', { batchId: child.batch_id, generation: child.generation });
-        assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
-      }
-    } else {
-      const cleaned = await d.command(hx, 'batch_cleanup', { ...evidence, reason: 'TRAIN_LANDING_CHECK_FAILED',
-        observedBaseSha: baseSha, hard_cap_minutes: 90 });
-      assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
-    }
-  };
-  const queue = [];
-  for (let i = 0; i < 5; i++) queue.push(await claimed(d, pr++));
-  await red(queue, { baseSha: base });
-  assert.equal(await limit(), 2, '5 真红减半向下取整');
-  await red(queue.slice(0, 2), { baseSha: base });
-  assert.equal(await limit(), 1, '2 真红减半');
-  await red(queue.slice(0, 1), { baseSha: d.sha('moved base after two reds') });
-  assert.equal(await limit(), 1, '最低 1');
-  assert.equal(d.github.totals().mainUpdates, 5, '真红的批没写 main');
-  const receipts = await d.one(d.admin, `select count(*)::int n from public.clued_audit_receipts where operation='ci_train_batch_limit'`);
-  assert.equal(receipts.n, 6, '每次上限变动各一张回执（+1 四次，减半两次；封顶与最低不变不出回执）');
+test('D：批上限的表与 limited/step/read 三个函数都不存在', async t => {
+  const d = await drill(t);
+  const gone = await d.one(d.admin, `select to_regclass('clued_private.ci_train_batch_limit_v1') is null tbl,
+    to_regprocedure('clued_private.ci_train_batch_limited_v1(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)') is null limited,
+    to_regprocedure('clued_private.ci_train_batch_limit_step_v1(clued_private.ci_train_batches_v2,text)') is null step,
+    to_regprocedure('clued_private.ci_train_batch_limit_read_v1(uuid,uuid,bigint,text)') is null read`);
+  assert.deepEqual(gone, { tbl: true, limited: true, step: true, read: true });
+});
+
+// V2（PLAN-train-verdict-on-pr-20261203 §2.7、§4 V2）：work_pending 对托管执行者带回近 24 小时结清的成员，列车拍末据此补写列车状态检查。
+// 修前：没有 settled，release_note 没有批号与失败运行证据。
+test('V2：单成员批真红退队后 work_pending.settled 带回该成员（原因、release_note 带批号、S 与失败运行证据、批的精简视图）；超 24 小时不再带', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1850);
+  const { staged, terminal } = await redSolo(d, hx, item);
+  const pending = await d.command(hx, 'work_pending');
+  const settled = (pending.settled ?? []).filter(row => row.pr === item.pr);
+  assert.equal(settled.length, 1, JSON.stringify(pending.settled));
+  const [row] = settled;
+  assert.deepEqual([row.headSha, row.state, row.reason, row.files], [item.head_sha, 'released', 'TRAIN_LANDING_CHECK_FAILED', []],
+    JSON.stringify(row));
+  assert.deepEqual([row.releaseNote?.batchId, row.releaseNote?.testSha, row.releaseNote?.terminal],
+    [staged.batchId, staged.testSha, terminal], JSON.stringify(row.releaseNote));
+  assert.deepEqual([row.batch?.batchId, row.batch?.testSha, row.batch?.baseSha, row.batch?.members?.map(m => m.pr)],
+    [staged.batchId, staged.testSha, staged.baseSha, [item.pr]], JSON.stringify(row.batch));
+  assert.ok(row.batch.requiredRuns.some(run => run.runId === terminal.runId && run.checkName === terminal.checkName),
+    JSON.stringify(row.batch.requiredRuns));
+  assert.deepEqual(pending.queue.map(entry => entry.pr), [], '退队的成员不在队里');
+  await d.admin.query(`update clued_private.ci_train_work_v2
+    set release_note=jsonb_set(release_note,'{at}',to_jsonb(clock_timestamp()-interval '25 hours'))
+    where pr=$1 and action='merge_queue_join'`, [item.pr]);
+  assert.deepEqual(((await d.command(hx, 'work_pending')).settled ?? []).filter(r => r.pr === item.pr), [], '超 24 小时');
+});
+
+test('V2：随批落地的成员在 work_pending.settled 里为 landed，mainSha 是该批的 S；节点的 work_pending 不带', async t => {
+  const s = await setup(t), { d } = s, [node] = s.nodes;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1860);
+  const staged = await d.stage(hx, item);
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  await landReadyBatch(d, hx, acquired, staged);
+  const settled = ((await d.command(hx, 'work_pending')).settled ?? []).filter(row => row.pr === item.pr);
+  assert.deepEqual(settled.map(row => [row.headSha, row.state, row.mainSha]), [[item.head_sha, 'landed', staged.testSha]],
+    JSON.stringify(settled));
+  const fromNode = await d.command(node, 'work_pending');
+  assert.deepEqual(fromNode.settled ?? [], [], JSON.stringify(fromNode.settled));
+});
+
+// V2 返修 R1：settled 只认本代退队写的留痕。修前：真红退队后重新入队、再经 merge_slot_return 退回（不写留痕），
+// settled 仍带回旧留痕的 TRAIN_LANDING_CHECK_FAILED，列车会在 PR 上补写错误的“已退队”。
+test('V2 R1：真红退队后重新入队、再经 merge_slot_return 退回，settled 不带旧留痕的 TRAIN_LANDING_CHECK_FAILED', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1870);
+  await redSolo(d, hx, item);
+  // 同一 head 重新入队（ci_train_executor_enqueue_v1 的 on conflict：generation 加一、state 回 completed、不清 release_note）。
+  // 修前（R1′）：upsert 改 expires_at=t 而 deadline_at 仍是首次入队时刻，撞 expires_at<=deadline_at，答 not_queued。
+  const requeued = await hostedVerify(d, item);
+  assert.equal(requeued.train_queue, 'queued', JSON.stringify(requeued));
+  assert.deepEqual((await d.command(hx, 'work_pending')).queue.map(entry => entry.pr), [item.pr], '重新入队后在队里');
+  assert.deepEqual((await s.joins()).filter(row => row.pr === item.pr).map(row => row.state), ['completed']);
+  const grant = await d.command(hx, 'queue_action_acquire', { ...item, purpose: 'merge_slot_return' });
+  assert.equal(grant.status, 'leased', JSON.stringify(grant));
+  const returned = await d.command(hx, 'merge_slot_return', { ...leaseOf(grant), evidence_digest: d.digest('PR_NOT_MERGEABLE') });
+  assert.notEqual(returned.status, 'rejected', JSON.stringify(returned));
+  assert.deepEqual((await s.joins()).filter(row => row.pr === item.pr).map(row => row.state), ['released']);
+  const settled = (await d.command(hx, 'work_pending')).settled ?? [];
+  assert.deepEqual(settled.filter(row => row.pr === item.pr && row.reason === 'TRAIN_LANDING_CHECK_FAILED'), [],
+    JSON.stringify(settled));
+});
+
+// V2 返修 R1b：settled 是辅助对账，出错只能“不做”。修前：ci_train_settled_v1 一抛错整个 work_pending 失败。
+test('V2 R1b：ci_train_settled_v1 抛错时 work_pending 仍答 ok，settled 为空数组', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  await d.admin.query(`create or replace function clued_private.ci_train_settled_v1(u uuid,p uuid,repo_id bigint,branch text)
+    returns jsonb language plpgsql set search_path='' as $$ begin raise exception 'settled_probe_failure'; end $$`);
+  const pending = await d.command(hx, 'work_pending').catch(error => ({ thrown: error.message }));
+  assert.deepEqual([pending.status, pending.settled], ['ok', []], JSON.stringify(pending));
 });
 
 // F2（PLAN-train-fail-fast-20261203 第 1.2、3、5 节）：暂存批上分片一红，失败组的汇总作业随即出终结红；这时另一个平台的必需名
@@ -312,7 +373,6 @@ test('F2 ①：只登记了一个平台、终结证据齐，TRAIN_LANDING_CHECK_
 test('F2 ②：只登记了一个平台、终结证据齐，两成员批的 batch_bisect 被接受并拆出两个子批', async t => {
   const s = await setup(t, { nodes: 0 }), { d } = s;
   const hx = await d.hostedExecutor();
-  await s.setLimit(2);
   const staged = await stageLinuxOnly(d, hx, [await claimed(d, 1872), await claimed(d, 1873)]);
   // 修前红：ci_train_run_evidence_v2 要 count(distinct platform)=2，这里答 rejected / ci_effect_unknown。
   const split = await d.command(hx, 'batch_bisect', staged.evidence);
@@ -322,31 +382,25 @@ test('F2 ②：只登记了一个平台、终结证据齐，两成员批的 batc
   assert.equal(children.length, 2, JSON.stringify(children));
 });
 
-test('丙′：队里只有 2 个而上限 4，批为 2 个成员，当拍就开、不等人凑批', async t => {
+test('丙′：队里只有 2 个而上限 5，批为 2 个成员，当拍就开、不等人凑批', async t => {
   const s = await setup(t, { nodes: 0 }), { d } = s;
   const hx = await d.hostedExecutor();
   const items = [await subject(d, 1790), await subject(d, 1791)];
   for (const item of items) assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
-  await s.setLimit(4);
   const pending = await d.command(hx, 'work_pending');
-  assert.deepEqual([pending.batch_max, pending.queue.map(item => item.pr)], [4, [1790, 1791]], JSON.stringify(pending));
+  assert.deepEqual([pending.batch_max, pending.queue.map(item => item.pr)], [5, [1790, 1791]], JSON.stringify(pending));
   const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(...items) });
   assert.deepEqual([batch.state, batch.members?.length], ['forming', 2], JSON.stringify(batch));
 });
 
-test('丙′：批上限行只经批命令事务内的批行锁更新；配置里的 batch_max 不再决定批上限', async t => {
+test('D：配置里的 batch_max 不决定批上限，写 3 仍答 5', async t => {
   const s = await setup(t), { d } = s, [a] = s.nodes;
-  await d.admin.query(`update clued_private.ci_quota_counters_v1 set policy=jsonb_set(policy,'{merge_train_v2,batch_max}','5')
+  await d.admin.query(`update clued_private.ci_quota_counters_v1 set policy=jsonb_set(policy,'{merge_train_v2,batch_max}','3')
     where project_id=$1 and row_kind='pool_policy'`, [d.project]);
-  assert.equal((await d.command(a, 'work_pending')).batch_max, 1, '配置写 5 也只从批上限行读，没有行即 1');
-  const { body } = await d.one(d.admin, `select pg_get_functiondef('clued_private.ci_train_batch_limited_v1(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) body`);
-  assert.match(body, /for update/, '批行锁先于上限行');
-  const grants = await d.one(d.admin, `select count(*)::int n from information_schema.role_table_grants
-    where table_schema='clued_private' and table_name='ci_train_batch_limit_v1' and grantee in ('anon','authenticated','service_role','clued_worker_gateway')`);
-  assert.equal(grants.n, 0);
+  assert.equal((await d.command(a, 'work_pending')).batch_max, 5);
 });
 
-test('H1：一个合格节点都没有、执行开关未启用，托管执行者从入队到批落地全程走通，落地后批上限升到 2', async t => {
+test('H1：一个合格节点都没有、执行开关未启用，托管执行者从入队到批落地全程走通，落地后批上限仍为 5', async t => {
   const { d } = await setup(t, { nodes: 0, activateExecution: false });
   const policy = () => d.one(d.admin, 'select activated_at is not null active from clued_private.work_claim_execution_policy_v1');
   assert.equal((await policy()).active, false);
@@ -365,7 +419,7 @@ test('H1：一个合格节点都没有、执行开关未启用，托管执行者
   const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
   await landReadyBatch(d, hx, acquired, staged);
   assert.equal(d.github.totals().mainUpdates, 1);
-  assert.equal((await d.command(hx, 'work_pending')).batch_max, 2);
+  assert.equal((await d.command(hx, 'work_pending')).batch_max, 5);
 });
 
 test('H3：托管执行者到岗后，判准入通过的同一次调用恰入一条队；再判不增；不通过不入；到岗前不入', async t => {
@@ -701,12 +755,12 @@ test('自建 T1：生产形状下托管执行者首次到达，服务端自建�
   assert.deepEqual([before.pool, before.executor, before.nodes, before.receipts], [2, 1, 1, 2]);
 });
 
-test('自建 T2：自建之后发 work_pending 答 ok、批上限 1，执行开关由服务端自己启用（池策略 mode 仍是 prepared）', async t => {
+test('自建 T2：自建之后发 work_pending 答 ok、批上限 5，执行开关由服务端自己启用（池策略 mode 仍是 prepared）', async t => {
   const p = await production(t);
   assert.equal((await p.command('role_probe')).status, 'ok');
   const pending = await p.command('work_pending', { fields: { scope: p.scope } });
   assert.deepEqual([pending.status, pending.batch_max, pending.active_batch, pending.queue, pending.work],
-    ['ok', 1, false, [], []], JSON.stringify(pending));
+    ['ok', 5, false, [], []], JSON.stringify(pending));
   assert.equal(Object.hasOwn(pending, 'holder_package'), false);
   assert.equal((await p.written()).enabled, true, '执行开关没有随第一条协议 2 命令启用');
   assert.equal((await p.one(`select policy->>'mode' mode from clued_private.ci_quota_counters_v1 where row_kind='pool_policy'`)).mode, 'prepared');
@@ -957,7 +1011,6 @@ test('S2 T14（丙）：第一个的原生条目为 out（不动它的待办行�
   assert.equal(entries[0]?.state, 'out', '前提：第一个的原生条目是 out：' + JSON.stringify(entries));
   assert.ok(entries[1]?.claim_id === second.claim_id && ['head', 'waiting'].includes(entries[1]?.state),
     '前提：第二个的原生条目在后面：' + JSON.stringify(entries));
-  await s.setLimit(2);
   const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(first, second) });
   assert.deepEqual([batch.state, batch.members?.map(member => member.pr)], ['forming', [1787, 1788]],
     JSON.stringify(batch));
@@ -1006,6 +1059,54 @@ test('S4 T5（壬）：FRONT_NEEDS_MAIN_MERGE 退回成员，批作废、该成�
   assert.deepEqual((await s.joins()).map(entry => [entry.pr, entry.state]), [[1787, 'released']]);
   const pending = await d.command(hx, 'work_pending');
   assert.deepEqual(pending.queue, [], JSON.stringify(pending.queue));
+});
+
+// 同一 head 退队后再入队（PLAN-train-requeue-check1-20261203 第 3 节）：复用旧行、换代、期限随入队时刻重置。
+// 修前 on conflict 只写 expires_at 不写 deadline_at，旧行期限还是首次入队时刻，撞 ci_train_work_v2_check1，答 not_queued。
+const joinRowOf = (d, item) => d.one(d.admin, `select generation::int,state,claim_fence::int,
+    expires_at=deadline_at and expires_at=queued_at as same_instant,extract(epoch from queued_at)::float8 as queued_epoch
+  from clued_private.ci_train_work_v2 where claim_id=$1 and pr=$2 and action='merge_queue_join'`, [item.claim_id, item.pr]);
+
+test('重入队 ①：FRONT_NEEDS_MAIN_MERGE 退回后同 head 再准入答 queued，待办行换代、三时刻重置，回到队列并能成批', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const first = await joinRowOf(d, item);
+  assert.deepEqual([first.generation, first.state, first.same_instant], [1, 'completed', true], JSON.stringify(first));
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  const cleaned = await d.command(hx, 'batch_cleanup', { batchId: batch.batchId, generation: batch.generation,
+    reason: 'FRONT_NEEDS_MAIN_MERGE', observedBaseSha: d.sha('base'), blockedMember: membersOf(item)[0] });
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  assert.deepEqual((await s.joins()).map(entry => [entry.pr, entry.state]), [[1787, 'released']]);
+  assert.deepEqual((await d.command(hx, 'work_pending')).queue, [], '前提：退回后队列不含它');
+  const again = await hostedVerify(d, item);
+  assert.deepEqual([again.verdict, again.train_queue], ['ADMITTED', 'queued'], '退回后同 head 再准入没入队：' + JSON.stringify(again));
+  const second = await joinRowOf(d, item);
+  assert.deepEqual([second.generation, second.state, second.same_instant], [2, 'completed', true], JSON.stringify(second));
+  assert.ok(second.queued_epoch > first.queued_epoch, '重入队没排到队尾：' + JSON.stringify([first, second]));
+  assert.equal((await s.joins()).length, 1, '重入队多写了一行');
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.position]), [[1787, 1]], JSON.stringify(pending.queue));
+  // 批键由（基线、成员、源码摘要、策略版本）定：同基线同成员的批已作废，再组必答 ci_head_lease_completed；main 前进后才是新批。
+  const rebatch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('main moved'), members: membersOf(item) });
+  assert.equal(rebatch.state, 'forming', '重入队后组不了批：' + JSON.stringify(rebatch));
+});
+
+test('重入队 ②：待办行仍 completed 但记的认领 fence 是旧值，同 head 再准入答 queued，fence 回现值、换代', async t => {
+  const s = await setup(t), { d } = s;
+  await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const first = await joinRowOf(d, item);
+  await d.admin.query(`update clued_private.ci_train_work_v2 set claim_fence=claim_fence-1
+    where claim_id=$1 and pr=$2 and action='merge_queue_join'`, [item.claim_id, item.pr]);
+  const again = await hostedVerify(d, item);
+  assert.deepEqual([again.verdict, again.train_queue], ['ADMITTED', 'queued'], 'fence 变了的同 head 再准入没入队：' + JSON.stringify(again));
+  const second = await joinRowOf(d, item);
+  assert.deepEqual([second.generation, second.state, second.claim_fence, second.same_instant],
+    [first.generation + 1, 'completed', first.claim_fence, true], JSON.stringify(second));
 });
 
 // S5 用例（PLAN-train-queue-chain-20261202 第 4 节 T6、T17；第 5 节 S5）：落地后收尾不许拒。

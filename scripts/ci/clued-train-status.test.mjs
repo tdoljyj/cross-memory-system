@@ -134,3 +134,21 @@ test('sameTrainStatus：标题、正文、状态、结论、链接或 JSON（at 
   assert.equal(sameTrainStatus({ status: running.status, conclusion: null, title: running.title, summary: running.summary, text: running.text,
     detailsUrl: `https://github.com/${REPO}/actions/runs/1001/attempts/1` }, running), false);
 });
+
+// 块 A 独审返修 4：带起结论的下一步。merged：自动合入、无需动作；unconfirmed（update-branch 已受理、新 head 未确认）：GitHub 正在合入，
+// 新 head 出现后对其授权即可，不写“合入 main 后推新提交”；其余（refused 等）：未成，请合入 main 后推新提交。
+test('块 A 带起结论：merged 无需动作；unconfirmed 写“GitHub 正在合入、对新 head 授权”；refused 写“合入 main 后推新提交”', () => {
+  const next = bringUp => one({ events: [{ kind: 'cleanup', reason: 'FRONT_NEEDS_MAIN_MERGE', batch: { batchId: null, members: [A] }, blocked: A,
+    files: ['scripts/ci/x.mjs'], bringUp: { pr: A.pr, headSha: A.headSha, ...bringUp } }] }).json.next;
+  const merged = next({ result: 'merged', mergedHeadSha: h('d') });
+  assert.match(merged, new RegExp(`已自动把 main 合入本 PR：新 head ${h('d').slice(0, 12)}`));
+  assert.doesNotMatch(merged, /合入 main 后推新提交/);
+  const unconfirmed = next({ result: 'unconfirmed', reason: 'update-branch 已受理，但新 head 没有出现' });
+  assert.match(unconfirmed, /GitHub 已受理合入 main/);
+  assert.match(unconfirmed, /对新 head 授权即可重新入队/);
+  assert.doesNotMatch(unconfirmed, /合入 main 后推新提交/);
+  assert.match(unconfirmed, /scripts\/ci\/x\.mjs/);
+  const refused = next({ result: 'refused', reason: 'update-branch 返回 HTTP 422：merge conflict' });
+  assert.match(refused, /自动合入 main 未成：update-branch 返回 HTTP 422/);
+  assert.match(refused, /请合入 main 后推新提交重新入队/);
+});

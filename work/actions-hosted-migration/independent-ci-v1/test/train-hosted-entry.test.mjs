@@ -1960,6 +1960,79 @@ test('V1 上车门未过：队首 boarding_wait 一次列全缺项，另一成�
   assert.equal(w.statusOf(b.pr, b.headSha)?.json.state, 'in_batch');
 });
 
+// 块 V2（任务 bd07572d，D:/w/tmp/PLAN-train-verdict-on-pr-20261203.md §2.7、§4 V2 行）：自愈。成员结清（退队、落地）那一拍写检查失败，
+// 成员已离队离批，下一拍的队列与未结批里都没有它；服务端 work_pending 带回近 24 小时结清的成员（settled），拍末据此补写。
+// 修前必红：下一拍 head 上没有 released/landed，仍停在上一条（retrying/in_batch）或没有。
+// 判据：补写的内容与当拍应写的一致（同一世界不出错的孪生拍写出的那一条；text 里的 at 不算）。
+const statusContent = check => {
+  if (!check) return null;
+  const { at, ...json } = check.json;
+  return { status: check.status, conclusion: check.conclusion ?? null, details_url: check.details_url ?? null, title: check.output.title,
+    summary: check.output.summary, json };
+};
+
+test('V2 ① 退队那一拍写检查失败：下一拍 head 上出现 released，内容与当拍应写的一致；再下一拍不再写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] }), twin = world({ app: EXECUTOR, members: [m] });
+  for (const x of [w, twin]) await hostedTick(x, [], V1(x));
+  // 对齐块 B 的 R4：终结红当拍踢出，不再先批级重跑。要让退队那一拍之前 head 上是 retrying，第一次用无结论的红（B′ 当拍重跑一次），
+  // 再终结红才踢出；写失败注入在踢出的那一拍。
+  for (const x of [w, twin]) { x.finish(x.refs.staging, 'unsettled'); await hostedTick(x, [], V1(x)); }
+  assert.deepEqual([w.effects.reruns, twin.effects.reruns, w.effects.kicked, twin.effects.kicked], [1, 1, [], []], '无结论的红先重跑一次、未踢出');
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'retrying', JSON.stringify(w.statusOf(m.pr, m.headSha)));
+  for (const x of [w, twin]) x.finish(x.refs.staging, 'red');
+  w.statusPort.failWrites = 1;
+  const failed = await hostedTick(w, [], { ...V1(w), full: true });
+  await hostedTick(twin, [], V1(twin));
+  assert.deepEqual([w.effects.kicked, twin.effects.kicked], [[m.pr], [m.pr]]);
+  assert.deepEqual(failed.statusFailures, [{ pr: m.pr, reason: 'github_http_500' }], JSON.stringify(failed.statusFailures));
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'retrying', '退队那一拍没写成，head 上还是上一条');
+  const expected = statusContent(twin.statusOf(m.pr, m.headSha));
+  assert.equal(expected?.json.state, 'released', JSON.stringify(expected));
+  const next = await hostedTick(w, [], { ...V1(w), full: true });
+  assert.equal(next.statusFailures, undefined, JSON.stringify(next.statusFailures));
+  assert.deepEqual(statusContent(w.statusOf(m.pr, m.headSha)), expected);
+  const writes = w.statusPort.writes;
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.statusPort.writes, writes, '已是 released 的不再写');
+});
+
+test('V2 ② 落地那一拍写检查失败：下一拍 head 上出现 landed，内容与当拍应写的一致', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] }), twin = world({ app: EXECUTOR, members: [m] });
+  for (const x of [w, twin]) await hostedTick(x, [], V1(x));
+  for (const x of [w, twin]) x.finish(x.refs.staging, 'green');
+  w.statusPort.failWrites = 1;
+  const failed = await hostedTick(w, [], { ...V1(w), full: true });
+  await hostedTick(twin, [], V1(twin));
+  assert.deepEqual([w.effects.main.length, twin.effects.main.length], [1, 1]);
+  assert.deepEqual(failed.statusFailures, [{ pr: m.pr, reason: 'github_http_500' }], JSON.stringify(failed.statusFailures));
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'in_batch');
+  const expected = statusContent(twin.statusOf(m.pr, m.headSha));
+  assert.equal(expected?.json.state, 'landed', JSON.stringify(expected));
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(statusContent(w.statusOf(m.pr, m.headSha)), expected);
+});
+
+test('V2 ③ 合成冲突退回那一拍写检查失败：下一拍 head 上出现 released（FRONT_NEEDS_MAIN_MERGE），内容与当拍应写的一致', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] }), twin = world({ app: EXECUTOR, members: [m] });
+  for (const x of [w, twin]) x.landing.mergeIntoBatchTmp = async () => ({ status: 409 });
+  w.statusPort.failWrites = 1;
+  const failed = await hostedTick(w, [], { ...V1(w), full: true });
+  await hostedTick(twin, [], V1(twin));
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', m.pr]], JSON.stringify(w.effects));
+  assert.deepEqual(failed.statusFailures, [{ pr: m.pr, reason: 'github_http_500' }], JSON.stringify(failed.statusFailures));
+  assert.equal(w.statusOf(m.pr, m.headSha), null);
+  const expected = statusContent(twin.statusOf(m.pr, m.headSha));
+  assert.deepEqual([expected?.json.state, expected?.json.reason], ['released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(expected));
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(statusContent(w.statusOf(m.pr, m.headSha)), expected);
+});
+
 // 返修 R1（V1 独立审查）：合成前就被退回的成员（托管路径 pull.mergeable === false -> train.returnMember 走 queue_action_acquire
 // purpose merge_slot_return + merge_slot_return，K/ train-maintenance.mjs#observeSharedMember）。拍末读一次 PR：还开着、head 没变就是
 // released / FRONT_NEEDS_MAIN_MERGE；已关或 head 已换（PR_NOT_OPEN_OR_CHANGED）不写。修前：head 上停在 queued（或一条都没有）。
@@ -2020,4 +2093,279 @@ test('项 A 一次 runSharedTrain 内前批结清后，同一次调用发出 bat
   assert.ok(adopt.actions.includes('batch_reserve'), JSON.stringify(beat.steps));
   assert.equal(w.effects.main.length, 1);
   assert.deepEqual(w.effects.batches, [[41], [42]]);
+});
+
+// 块 A（任务 3f4ec419，D:/w/tmp/PLAN-train-drift-automerge-20261203.md §2；框架修订 17）：受保护文件漂移退回（FRONT_NEEDS_MAIN_MERGE）
+// 后，列车在同一拍用执行者 App 对该 PR 调 update-branch，核对合并提交，发 kooyumi-main-merge 证明；之后准入、授权沿用、入队走
+// 现有链路，全程没有 agent 的动作。带起模块是真实的（scripts/ci/clued-train-bring-up.mjs），跑在 train-world 的假 GitHub 上。
+//   A① 漂移退回后同一拍发 update-branch（expected_head_sha = 旧 head），新 head 上发证明（external_id main-merge:1:<pr>:<旧 head>:<main>）；
+//   A② 新 head 的父不是 [旧 head, main]，或不是 GitHub 签名：不发证明，写明原因；
+//   A③ update-branch 返回 422 或 403：拍不红，成员仍是 released，写明原因，不重试；
+//   A④ 准入先于证明失败：下一拍 hostedRequeue 重跑该 head 的准入（退避同 #1493）；
+//   A⑤ 端到端：两个 PR 改同一受保护文件，先者落地、后者漂移，自动出新 head、沿用授权入队、下一批落地；
+//   A⑥ 防误伤（修前修后都绿）：合成冲突退回不调 update-branch；带起失败不影响同拍其他成员和下一批组批。
+// 修前：入口不认 bringUp 端口，漂移退回后没有任何 update-branch 调用，下一步仍是“合入 main 后推新提交”，后者停在 released。
+// 并入块 C（不写 PR 评论）之后：带起结论不写评论，写在退回成员旧 head 上的 kooyumi-train-status（下一步，releaseNote 读它的 summary）；
+// 原来对退回评论的断言逐条改成对这条检查的同等断言，另加“不写 PR 评论”。带起的触发点改挂在合成后漂移退回的 batch_cleanup
+// （FRONT_NEEDS_MAIN_MERGE 带被挡成员与 changedFiles）上，叠批块 1 的合成前漂移预判退回同样带起（A⑧）；合成冲突退回不带起。
+const driftWorld = (extra = {}) => world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
+  headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' }, ...extra });
+const driftTick = (w, extra = {}) => hostedTick(w, [], { layerOfPaths: layerByPath, bringUp: w.bringUp, full: true, ...V1(w), ...extra });
+// 退回成员旧 head 上 kooyumi-train-status 的 summary（现在、受保护文件、下一步）；块 C 之后带起结论只写在这里。
+const releaseNote = (w, pr, headSha = MEMBERS.find(m => m.pr === pr).headSha) => {
+  const check = w.statusOf(pr, headSha);
+  assert.deepEqual([check?.json.state, check?.json.reason], ['released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  return check.output.summary;
+};
+
+test('A① 漂移退回后同一拍：update-branch（expected_head_sha = 旧 head），新 head 上发 kooyumi-main-merge 证明', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = driftWorld();
+  const result = await driftTick(w);
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', m.pr]], JSON.stringify(w.effects));
+  assert.deepEqual(w.bringUps.puts, [{ pr: m.pr, expected_head_sha: m.headSha }], '退回的同一拍发一次 update-branch');
+  const merged = w.headOf(m.pr);
+  assert.notEqual(merged, m.headSha);
+  assert.deepEqual(w.commits.get(merged).parents, [m.headSha, T]);
+  assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.status, c.conclusion, c.external_id, c.app.id]),
+    [['kooyumi-main-merge', merged, 'completed', 'success', `main-merge:1:${m.pr}:${m.headSha}:${T}`, EXECUTOR]]);
+  assert.deepEqual(result.bringUps, [{ pr: m.pr, headSha: m.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(result.bringUps));
+  assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+  assert.match(releaseNote(w, m.pr), new RegExp(`已自动把 main 合入本 PR：新 head ${merged.slice(0, 12)}`));
+  assert.match(releaseNote(w, m.pr), new RegExp(PROTECTED_FILE.replaceAll('.', '\\.')));
+  assert.doesNotMatch(releaseNote(w, m.pr), /合入 main 后推新提交/);
+  assert.deepEqual([...w.threads.keys()], [], '块 C：不写 PR 评论');
+});
+
+test('A② 新 head 的父不是 [旧 head, main] 或不是 GitHub 签名：不发证明，状态检查写原因', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  for (const [shape, reason] of [[{ parents: [m.headSha, sha('not main')] }, /父提交不是 \[/], [{ parents: [sha('someone else'), T] }, /父提交不是 \[/],
+    [{ signed: false }, /不是 GitHub 签名的合并提交/]]) {
+    const w = driftWorld();
+    Object.assign(w.updateBranch, shape);
+    const result = await driftTick(w);
+    assert.equal(w.bringUps.puts.length, 1, JSON.stringify(shape));
+    assert.deepEqual(w.bringUps.checks, [], '不发证明');
+    assert.equal(result.bringUps?.[0]?.result, 'unattested', JSON.stringify(result.bringUps));
+    assert.match(releaseNote(w, m.pr), /自动合入 main 未成/);
+    assert.match(releaseNote(w, m.pr), reason);
+    assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+  }
+});
+
+test('A③ update-branch 返回 422 或 403：拍不红，成员仍是 released，状态检查写原因，不重试', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  for (const status of [422, 403]) {
+    const w = driftWorld();
+    w.updateBranch.status = status;
+    const result = await driftTick(w, V1(w));
+    assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+    assert.deepEqual(w.effects.returned, [m.pr]);
+    assert.equal(w.headOf(m.pr), m.headSha, 'head 没动');
+    assert.deepEqual(w.bringUps.checks, []);
+    assert.deepEqual(result.bringUps?.map(b => b.result), ['refused'], JSON.stringify(result.bringUps));
+    const check = w.statusOf(m.pr, m.headSha);
+    assert.deepEqual([check?.status, check?.conclusion, check?.json.state, check?.json.reason],
+      ['completed', 'failure', 'released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+    assert.match(releaseNote(w, m.pr), new RegExp(`自动合入 main 未成：update-branch 返回 HTTP ${status}`));
+    assert.match(releaseNote(w, m.pr), /请合入 main 后推新提交重新入队/);
+    const again = await driftTick(w, V1(w));
+    assert.equal(hostedEntry.hostedTickFailure(again), null, JSON.stringify(again));
+    assert.equal(w.bringUps.puts.length, 1, '下一拍不重试');
+  }
+});
+
+// 准入重跑的假 Actions 端口：一个开着的 PR，head 上最新一条准入检查失败（不是 train_not_queued），以及 head 上的 kooyumi-main-merge。
+// finishedAgo：那次准入运行结束到现在的分钟数（updated_at；时钟是 NOW）。
+const proofRequeue = ({ attempt = 1, finishedAgo = 0, proofs = [{ id: 71, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }],
+  admission = { conclusion: 'failure', summary: 'head_authorization_required' } } = {}) => {
+  const HEAD = sha('brought up head');
+  const posts = [];
+  const actions = {
+    async getJson(route) {
+      if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft: false, head: { sha: HEAD } }];
+      if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
+        return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion: admission.conclusion, output: { summary: admission.summary } }] };
+      if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-main-merge&per_page=100`)
+        return { check_runs: proofs.map(proof => ({ name: 'kooyumi-main-merge', head_sha: HEAD, ...proof })) };
+      const page = requeueRunsPage(route, HEAD, [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: attempt,
+        updated_at: iso(NOW - finishedAgo * 60_000) }]);
+      if (page) return page;
+      return assert.fail(`unexpected route ${route}`);
+    },
+    async post(route) { posts.push(route); return {}; },
+  };
+  return { actions, posts };
+};
+
+// 节奏与 train_not_queued 相同（#1493 requeueDue）：前 2 次即刻；第 3 次起按 10→60 分钟指数退避，之后每小时一次，直到 PR 关掉或
+// head 换了（有证明而准入一直失败的 head，如 Grant 被拒、认领已失效，每小时重跑一次准入）。
+test('A④ 准入先于证明失败：head 上有执行者 App 的 kooyumi-main-merge 成功时，hostedRequeue 重跑该 head 的准入，退避同 #1493', async () => {
+  const at = { clock: () => NOW, log: () => {} };
+  const one = proofRequeue();
+  await hostedEntry.hostedRequeue({ actions: one.actions, ...at });
+  assert.deepEqual(one.posts, ['/actions/runs/555/rerun'], '修前：只认 train_not_queued，不重跑');
+  const fresh = proofRequeue({ attempt: 3, finishedAgo: 1 });
+  await hostedEntry.hostedRequeue({ actions: fresh.actions, ...at });
+  assert.deepEqual(fresh.posts, [], '第 3 次尝试刚结束（退避期内）：不重跑');
+  const waited = proofRequeue({ attempt: 3, finishedAgo: 11 });
+  await hostedEntry.hostedRequeue({ actions: waited.actions, ...at });
+  assert.deepEqual(waited.posts, ['/actions/runs/555/rerun'], '第 3 次尝试结束已超过 10 分钟：重跑一次');
+  for (const proofs of [[], [{ id: 71, app: { id: ACTIONS }, status: 'completed', conclusion: 'success' }],
+    [{ id: 71, app: { id: EXECUTOR }, status: 'completed', conclusion: 'failure' }]]) {
+    const none = proofRequeue({ proofs });
+    await hostedEntry.hostedRequeue({ actions: none.actions, log: () => {} });
+    assert.deepEqual(none.posts, [], `没有执行者 App 的成功证明不重跑：${JSON.stringify(proofs)}`);
+  }
+  const passed = proofRequeue({ admission: { conclusion: 'success', summary: 'admitted' } });
+  await hostedEntry.hostedRequeue({ actions: passed.actions, log: () => {} });
+  assert.deepEqual(passed.posts, [], '准入已过不重跑');
+});
+
+test('A⑤ 端到端：两个 PR 改同一受保护文件，先者落地、后者漂移 → 自动出新 head、沿用授权入队、下一批落地，全程只有列车的拍', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, paths: { 41: [PROTECTED_FILE], 42: [PROTECTED_FILE] },
+    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' }, 42: { [PROTECTED_FILE]: 'blob h42' } } });
+  // 只有列车的拍在动：每拍之间 GitHub 把推上去的 S 跑绿；准入由 update-branch 的 synchronize 与列车自己的准入重跑触发（夹具模型）。
+  const results = await driveTicks(w, () => driftTick(w, { actions: w.prActions }), () => 'green', 8);
+  assert.ok(results.every(result => hostedEntry.hostedTickFailure(result) === null), JSON.stringify(results.map(r => [r.stage10, r.stage8, r.reason])));
+  const merged = w.headOf(b.pr);
+  assert.deepEqual(w.effects.cleanups.filter(([reason]) => reason === 'FRONT_NEEDS_MAIN_MERGE'), [['FRONT_NEEDS_MAIN_MERGE', b.pr]], JSON.stringify(w.effects));
+  assert.deepEqual(w.bringUps.puts, [{ pr: b.pr, expected_head_sha: b.headSha }], '修前：后者停在 released，没有 update-branch');
+  assert.notEqual(merged, b.headSha);
+  const landedA = w.effects.main[0];
+  assert.deepEqual(w.commits.get(merged).parents, [b.headSha, landedA], '新 head = GitHub 把落地后的 main 合进旧 head');
+  assert.deepEqual(w.bringUps.checks.map(c => c.external_id), [`main-merge:1:${b.pr}:${b.headSha}:${landedA}`]);
+  // 准入先于证明失败一次（新 head 出现时证明还没发），列车同一拍末重跑它：沿用旧 head 的授权，新 head 入队。
+  assert.deepEqual(w.bringUps.reruns, [{ pr: b.pr, head: merged }]);
+  assert.deepEqual(w.admissionRuns.get(merged), { id: w.admissionRuns.get(merged).id, status: 'completed', conclusion: 'success', run_attempt: 2 });
+  assert.deepEqual(w.effects.batches, [[a.pr], [b.pr], [b.pr]], JSON.stringify(w.effects.batches));
+  assert.equal(w.effects.main.length, 2, JSON.stringify(w.effects));
+  assert.equal(w.refs.main, w.effects.main[1]);
+  assert.deepEqual(w.commits.get(w.refs.main).parents, [landedA, merged], '第二批落地的是新 head');
+  assert.equal(await w.github.readFileBlob(PROTECTED_FILE, w.refs.main), await w.github.readFileBlob(PROTECTED_FILE, merged),
+    '落地内容与新 head（重新问过 Grant 的那份）一致');
+  assert.deepEqual(w.queued, []);
+  assert.equal(w.openBatchCount(), 0);
+});
+
+test('A⑥ 防误伤：合成冲突退回不调 update-branch；带起失败不影响同拍其他成员和下一批组批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const conflict = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  conflict.landing.mergeIntoBatchTmp = async () => ({ status: 409 });
+  const first = await driftTick(conflict);
+  assert.deepEqual(conflict.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(conflict.effects));
+  assert.deepEqual(conflict.bringUps.puts, [], '合成冲突不带起');
+  assert.equal(first.bringUps, undefined);
+  assert.match(releaseNote(conflict, 41), /冲突/);
+  assert.match(releaseNote(conflict, 41), /合入 main 后推新提交/);
+  assert.doesNotMatch(releaseNote(conflict, 41), /自动合入/);
+  assert.deepEqual([...conflict.threads.keys()], [], '块 C：不写 PR 评论');
+
+  // 带起失败（update-branch 422）的同一拍：留下的 #42 照样组批、推暂存；下一拍 S 绿后照样落地。
+  const w = world({ app: EXECUTOR, members: [MEMBERS[1], MEMBERS[0]], paths: { 41: [PROTECTED_FILE] }, behind: [41],
+    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
+  w.updateBranch.status = 422;
+  const second = await driftTick(w);
+  assert.equal(hostedEntry.hostedTickFailure(second), null, JSON.stringify(second));
+  assert.deepEqual(w.effects.returned, [41]);
+  assert.deepEqual(w.effects.batches, [[42, 41], [42]]);
+  assert.equal(w.effects.staging.length, 1);
+  w.finish(w.effects.staging[0], 'green');
+  const third = await driftTick(w);
+  assert.equal(hostedEntry.hostedTickFailure(third), null, JSON.stringify(third));
+  assert.deepEqual(w.effects.main, [w.effects.staging[0]]);
+});
+
+// 块 A 返修（独审）：漂移退回的 batch_cleanup 被服务端接受之后，runTrain 后面再抛错（下一条服务端命令、读 GitHub），带起也必须跑到：
+// 成员此时已是 released，下一拍不会再检测到漂移。修前红：带起写在 runTrain 正常返回之后，一抛就跳过（没有 update-branch、没有证明）。
+// 修后：先带起，再照常抛出，这一拍照旧红；带起结论挂在抛出的错误上（bringUps），入口的拒绝分支把它打进本拍日志；旧 head 上的
+// kooyumi-train-status 由下一拍按 settled 补写，补写时读证明还原带起结论（A⑨；块 C 之后没有退回评论可改）。
+test('A⑦ 漂移退回被接受后 runTrain 抛错：仍带起一次、发证明、结论随抛出的错误带出，这一拍照常抛出', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = driftWorld();
+  const server = w.server;
+  let accepted = false;
+  w.server = async payload => {
+    const reply = await server(payload);
+    if (payload.action === 'batch_cleanup' && payload.reason === 'FRONT_NEEDS_MAIN_MERGE') accepted = true;
+    return reply;
+  };
+  // 共享列车把退回之后的服务端命令、GitHub 读失败都收成结论（runSharedTrain 的 catch），不向外抛；能让 runTrain 在退回被接受之后
+  // 真抛出的只有它不兜的端口：这里用时钟（结论里的 sharedWork 要读它）。
+  const clock = () => { if (accepted) throw Object.assign(new Error('hosted_tick_broken_after_cleanup'), { code: 'hosted_tick_broken_after_cleanup' }); return Date.now(); };
+  let thrown = null;
+  await assert.rejects(driftTick(w, { clock }), error => { thrown = error; return /hosted_tick_broken_after_cleanup/.test(error.message); });
+  assert.equal(accepted, true);
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', m.pr]], JSON.stringify(w.effects));
+  assert.deepEqual(w.bringUps.puts, [{ pr: m.pr, expected_head_sha: m.headSha }], '抛错的这一拍仍发一次 update-branch');
+  const merged = w.headOf(m.pr);
+  assert.notEqual(merged, m.headSha);
+  assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.external_id]),
+    [['kooyumi-main-merge', merged, `main-merge:1:${m.pr}:${m.headSha}:${T}`]]);
+  assert.deepEqual(thrown.bringUps, [{ pr: m.pr, headSha: m.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(thrown.bringUps));
+});
+
+// 块 A 独审返修 1：漂移退回有两条路。有批在跑时（叠批块 1），队里的受保护成员先被预判（checkQueueBehindBatch：测试合并提交的
+// 父恰为 [当前 main, head]、受保护文件与 head 不同），走 merge_slot_return 退回，到不了合成后的 batch_cleanup；前提与戊′ 相同，
+// 同样带起。修前红：预判退回不带起，没有 update-branch，旧 head 上停在“合入 main 后推新提交”；对账见 PR head 已换也不往旧 head 写。
+test('A⑧ 有批在跑时块 1 预判退回（受保护文件漂移）：同一拍 update-branch、新 head 上发证明，旧 head 的下一步写“已自动把 main 合入”', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, queueDuringBatch: true, paths: { [b.pr]: [PROTECTED_FILE] }, behind: [b.pr],
+    headFiles: { [b.pr]: { [PROTECTED_FILE]: 'blob h42' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
+  w.queued.splice(1);
+  await driftTick(w);
+  assert.deepEqual(w.effects.batches, [[a.pr]]);
+  assert.equal(w.batch.state, 'waiting_checks');
+  w.queued.push(b);
+  const result = await driftTick(w);
+  assert.deepEqual(w.effects.returned, [b.pr], JSON.stringify(w.effects));
+  assert.deepEqual(w.effects.cleanups, [], '走的是块 1 预判退回（merge_slot_return），不是合成后的 batch_cleanup');
+  assert.deepEqual(w.effects.batches, [[a.pr]], '批 1 不受影响');
+  assert.equal(w.batch.state, 'waiting_checks');
+  assert.deepEqual(w.bringUps.puts, [{ pr: b.pr, expected_head_sha: b.headSha }], '预判退回的同一拍发一次 update-branch');
+  const merged = w.headOf(b.pr);
+  assert.notEqual(merged, b.headSha);
+  assert.deepEqual(w.commits.get(merged).parents, [b.headSha, T]);
+  assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.status, c.conclusion, c.external_id, c.app.id]),
+    [['kooyumi-main-merge', merged, 'completed', 'success', `main-merge:1:${b.pr}:${b.headSha}:${T}`, EXECUTOR]]);
+  assert.deepEqual(result.bringUps, [{ pr: b.pr, headSha: b.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(result.bringUps));
+  assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+  const note = releaseNote(w, b.pr);
+  assert.match(note, new RegExp(`已自动把 main 合入本 PR：新 head ${merged.slice(0, 12)}`));
+  assert.match(note, new RegExp(PROTECTED_FILE.replaceAll('.', '\\.')));
+  assert.doesNotMatch(note, /合入 main 后推新提交/);
+  assert.deepEqual([...w.threads.keys()], [], '块 C：不写 PR 评论');
+});
+
+// 块 A 独审返修 2：漂移退回并带起的那一拍写检查失败（或 runTrain 抛错、对账整段跳过），下一拍按 settled 补写（块 V2）。补写的退回事件
+// 要还原带起结论：读一次 PR，head 已换、新 head 上有执行者 App 的 kooyumi-main-merge 成功（external_id 的 from 等于旧 head），就是
+// 已带起。修前红：settledEvent 不带带起结论，补写出来的下一步是相反的“合入 main 后推新提交”，且之后不再改。
+test('A⑨ 漂移退回并带起那一拍写检查失败：下一拍补写的下一步是“已自动把 main 合入”，内容与当拍应写的一致', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = driftWorld(), twin = driftWorld();
+  w.statusPort.failWrites = 1;
+  const failed = await driftTick(w);
+  await driftTick(twin);
+  const merged = w.headOf(m.pr);
+  assert.notEqual(merged, m.headSha);
+  assert.deepEqual([failed.bringUps, twin.headOf(m.pr)], [[{ pr: m.pr, headSha: m.headSha, result: 'merged', mergedHeadSha: merged }], merged]);
+  assert.deepEqual(failed.statusFailures, [{ pr: m.pr, reason: 'github_http_500' }], JSON.stringify(failed.statusFailures));
+  assert.equal(w.statusOf(m.pr, m.headSha), null, '退回那一拍没写成');
+  const expected = statusContent(twin.statusOf(m.pr, m.headSha));
+  assert.match(expected?.summary ?? '', new RegExp(`已自动把 main 合入本 PR：新 head ${merged.slice(0, 12)}`), JSON.stringify(expected));
+  const next = await driftTick(w);
+  assert.equal(next.statusFailures, undefined, JSON.stringify(next.statusFailures));
+  assert.doesNotMatch(releaseNote(w, m.pr), /合入 main 后推新提交/);
+  assert.deepEqual(statusContent(w.statusOf(m.pr, m.headSha)), expected);
+  const writes = w.statusPort.writes;
+  await driftTick(w);
+  assert.equal(w.statusPort.writes, writes, '已是 released 的不再写');
 });

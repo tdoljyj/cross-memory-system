@@ -367,7 +367,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
         } });
       if (openFrontBatch) return facts('OPEN_FRONT_BATCH');
       const refreshed = await pendingWork();
-      if (refreshed.policy_version !== policyVersion || refreshed.batch_max < max) return waiting();
+      if (refreshed.policy_version !== policyVersion) return waiting();
       // 项 A（PLAN-train-f-leftovers-20261203）：循环后按最后一次读到的待办走，不再凡有进展就收手。前批在这一步结清（落地收尾、
       // 作废、踢出）时 active_batch 已为假，同一次调用接着组下一批；批仍未结（发起重跑、重跑读不到、推暂存前 main 已动）时
       // active_batch 仍为真，照旧等待。
@@ -379,7 +379,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       await evaluateSharedQueue({ item: firstQueue, job, github, admission, train, command, live, clock });
       if (pending.active_batch) return waiting();
       pending = await pendingWork();
-      if (pending.policy_version !== policyVersion || pending.batch_max < max) return waiting();
+      if (pending.policy_version !== policyVersion) return waiting();
     }
     if (holderPackage?.drainNewBatch === true) return waiting();
     // 叠批块 1（PLAN-train-overlap-batch-20261203 §3，乙′）：有批在跑也核队里的成员，只是不组批。这是提前量，不是放行判定：
