@@ -364,7 +364,7 @@ export function dependencyKey({ lock, packageJson, npmrc = '', nodeVersion = pro
 }
 
 // The environment the suites' commands get: test-env.mjs's rules (the listed variables, the fake identity, the test marker,
-// local-verify's additions), not the caller's tokens or Clued settings.
+// local-verify's additions), not the caller's tokens or Whimwren settings.
 export const testEnvironment = localVerifyEnv;
 
 // A lock is a file that appears with its content at once (written aside, then

@@ -6,10 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Clued Task fe8a2cbf (ruling 11-19, layer B): every suite command, whatever its language, runs with the test marker
+// Whimwren Task fe8a2cbf (ruling 11-19, layer B): every suite command, whatever its language, runs with the test marker
 // WHIMWREN_UNDER_TEST=1 (and the old CLUED_UNDER_TEST=1), so the installed request tools refuse a test aimed at the fixed production root (node --test adds
 // NODE_TEST_CONTEXT on its own; Python and PowerShell suites have only this one). The caller's env is not changed.
-// Clued Task 2ee162c2 (ruling 11-20 §2, a stopgap, not the root fix): the same children get a fake identity, so code under
+// Whimwren Task 2ee162c2 (ruling 11-20 §2, a stopgap, not the root fix): the same children get a fake identity, so code under
 // test that calls the real gh or git finds no real credential by default. A token in the environment comes before any stored
 // gh login; gh's configuration directory is an empty directory; git's global configuration is a file holding only a test
 // identity, the system configuration (where the credential helper is) is off, and git never prompts. It does not stop code
@@ -22,7 +22,7 @@ export const TEST_ENV_VERSION = createHash('sha256').update(readFileSync(fileURL
 export const TEST_ENV_RULES = Object.freeze({
   // The variables a suite's commands get from the caller (ruling 11-20 "补：测试身份根修" §3): what a program needs to run,
   // find its tools, its temporary, home and toolchain directories and the network, and the run's own context. Nothing else
-  // is passed: a token, a credential-bearing setting (GIT_CONFIG_COUNT, an assistant's variables) or a Clued setting the
+  // is passed: a token, a credential-bearing setting (GIT_CONFIG_COUNT, an assistant's variables) or a Whimwren setting the
   // caller has stays out, a new one too. Names, matched whole and in any case.
   keep: Object.freeze([
     'PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'OS', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE',

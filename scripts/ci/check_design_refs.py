@@ -3,7 +3,7 @@
 
 Owner Decision on design-gap prevention (2026-10-03, Task b896173e), rule B:
 in development/contracts/**, each item of a step list and each sentence that
-leaves something undone must carry a Clued Task or Decision ID, so that no
+leaves something undone must carry a Whimwren Task or Decision ID, so that no
 step or deferral lives only in a document.
 
 - A step list is the ordered list (`1.`, `2.`, ...) directly under a heading
@@ -19,8 +19,8 @@ step or deferral lives only in a document.
 
 Frozen documents whose bytes are pinned elsewhere are listed in
 development/contracts/design-refs-exempt.json, with the file that pins them and
-the Decision that froze them where Clued has one, and are not checked; their
-deferrals are tracked in Clued instead. Code blocks, inline code and HTML comments are ignored.
+the Decision that froze them where Whimwren has one, and are not checked; their
+deferrals are tracked in Whimwren instead. Code blocks, inline code and HTML comments are ignored.
 """
 
 from __future__ import annotations
@@ -153,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         print(finding)
     if findings:
         print(f"FAIL: {len(findings)} finding(s) in {CONTRACTS}; add the Task or Decision ID "
-              "(register the work in Clued first), or reword a sentence that only describes behavior.")
+              "(register the work in Whimwren first), or reword a sentence that only describes behavior.")
         return 1
     print(f"PASS: checked {checked} design document(s), {len(exempt)} frozen document(s) exempt")
     return 0

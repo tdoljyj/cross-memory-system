@@ -1,6 +1,6 @@
 # Whimwren Continuity 跨厂商导入导出协议 v1
 
-- 协议标识：`clued.continuity-import-export@1.0.0`
+- 协议标识：`whimwren.continuity-import-export@1.0.0`
 - 状态：`FUTURE_CAPABILITY_CONTRACT`
 - 实现状态：`UNIMPLEMENTED`（仅冻结边界，不声明功能已上线）
 - 适用范围：Whimwren 原生导出、可移植导出、厂商适配导出、审计导出，以及所有外部来源导入
@@ -177,7 +177,7 @@ COMMITTED | PARTIALLY_COMMITTED
 2. Vendor Adapter 是可替换模块；导入、授权、冲突处理、Canonical 写入和审计内核不得按厂商分叉。
 3. Vendor Export 必须发布支持矩阵：可映射字段、丢失字段、长度/数量限制、附件处理、时间语义和回导限制。
 4. “支持某厂商导入/导出”只表示某个已版本化 Adapter 通过验收；不得推导为完整双向、无损或实时同步。
-5. 循环 `Clued -> Vendor -> Clued` 不要求字节相等，但必须满足已声明的语义保真度；所有已知损失都要可见。
+5. 循环 `Whimwren -> Vendor -> Whimwren` 不要求字节相等，但必须满足已声明的语义保真度；所有已知损失都要可见。
 
 ## 5. 最小验收门禁
 

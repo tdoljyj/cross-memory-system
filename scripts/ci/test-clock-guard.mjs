@@ -1,4 +1,4 @@
-// The guard that keeps test code off the real clock (Clued Task 11092b8b; FABLE-no-real-clock-20261122 §2.2, with
+// The guard that keeps test code off the real clock (Whimwren Task 11092b8b; FABLE-no-real-clock-20261122 §2.2, with
 // FABLE-defect-remediation-plan-20261124 §3.4). A test that reads the real time, waits on a real timer or gives a child
 // process a wall-clock limit has a verdict that depends on how loaded the host is: green on a fast machine, red on a slow
 // one, and a red that has nothing to do with the change. The test entry preloads this module into every suite process

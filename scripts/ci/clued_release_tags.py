@@ -9,7 +9,7 @@ whimwren-release-tags workflow:
   VERSION to that value. This is the convention the older `vNext-1.3` and
   `vNext-2.0` tags already follow.
 * Release tag, `release/<YYYY-MM-DD>-r<run number>`, on the commit a successful
-  production deploy (whimwren-cloud-production-release.yml, its "Deploy Clued
+  production deploy (whimwren-cloud-production-release.yml, its "Deploy Whimwren
   production Worker" step) put live. Its message names the VERSION and the
   component versions of config/clued-components.json at that commit, and the
   run.

@@ -105,7 +105,7 @@ class ProductTagTest(unittest.TestCase):
         self.assertEqual(pushed, self.repo.commits["v16"])
 
     def test_version_must_be_a_valid_tag_name(self):
-        self.repo.commit("bad", {"VERSION": "Clued v1.7\n"})
+        self.repo.commit("bad", {"VERSION": "Whimwren v1.7\n"})
         problems = rt.check("HEAD", self.repo.dir)
         self.assertTrue(problems and "not a valid tag name" in problems[0], problems)
 

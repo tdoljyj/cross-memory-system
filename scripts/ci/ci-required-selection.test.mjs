@@ -1522,7 +1522,7 @@ test('outputs name every suite of the check', () => {
   assert.ok(outputLines('ci-suites', { suites: ['offline-drill', 'pinned-registries'] }).includes('app_deps=["apps/clued-cloud"]'));
 });
 
-// Clued Task 10399304: a suite the selection says needs an application's dependencies (SUITE_APP_DEPENDENCIES) is run only
+// Whimwren Task 10399304: a suite the selection says needs an application's dependencies (SUITE_APP_DEPENDENCIES) is run only
 // by a job that installs them first and tells the suite so (APP_DEPS_MARKER). Every workflow GitHub runs is read, so a new
 // suite with such a need, or a suite moved to another job or workflow, cannot run where nothing installs what it needs.
 // The step runs in every run (no if:): a required primary's registered steps must all succeed in the execution proof
@@ -1576,7 +1576,7 @@ function workflowJobs(text) {
   return jobs;
 }
 
-// Clued Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (whimwren-boarding.yml's affected parts:
+// Whimwren Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (whimwren-boarding.yml's affected parts:
 // --run "$suite", --run-files $suite, from the PLAN they read; whimwren-targeted-tests.yml's hosted job: --run-files $env:SUITE,
 // from the dispatch; or an expression in the command, ${{ matrix.suite }}) can run any suite of its platform, so it is held to
 // the step too, whatever the variable is called. Its checkout is the candidate's alone (no trusted copy), so its step is the
@@ -1763,7 +1763,7 @@ test('every job of any workflow that can run a suite needing application depende
   assert.deepEqual(parts(crossed), ['the step that selects (select) reads PLAN=${{ needs.affected-plan.outputs.linux_plan }}, the step that runs does not read it']);
 });
 
-// Clued Task 242c07a6: a job that takes its suite from a variable (--run "$suite", --run-files $env:SUITE, --run "${{ matrix.suite }}")
+// Whimwren Task 242c07a6: a job that takes its suite from a variable (--run "$suite", --run-files $env:SUITE, --run "${{ matrix.suite }}")
 // is held to the one rule above whatever the variable is called or where it comes from; the rule also fails a step that can
 // fail silently (continue-on-error) or be skipped (a condition on the step that selects), and reads the suite the run reads.
 test('a job that takes its suite from a variable is held to the same application dependency rule as one that names it', () => {
@@ -1972,7 +1972,7 @@ test('a suite stops at its first failing command and reports a command that did 
   assert.throws(() => executeSuite('nope', { root: ROOT, spawn, log }), /unknown suite/);
 });
 
-// Clued Task fe8a2cbf (ruling 11-19, layer B): every suite command runs with WHIMWREN_UNDER_TEST=1 (and, while installed
+// Whimwren Task fe8a2cbf (ruling 11-19, layer B): every suite command runs with WHIMWREN_UNDER_TEST=1 (and, while installed
 // tools predate the rename, the old CLUED_UNDER_TEST=1), Python and PowerShell suites too, so the installed request tools can
 // tell a test from the operator; the caller's env object is not changed.
 test('every suite command runs with the test marker WHIMWREN_UNDER_TEST=1 and the old CLUED_UNDER_TEST=1', () => {
@@ -2006,7 +2006,7 @@ test('the marker is set before any child process: the run flags mark the environ
   assert.equal(seen, '1');
 });
 
-// Clued Task 2ee162c2 (ruling 11-20 §2): a suite child runs under a fake identity, whatever the caller's is. The probe is a
+// Whimwren Task 2ee162c2 (ruling 11-20 §2): a suite child runs under a fake identity, whatever the caller's is. The probe is a
 // real child process given the env the selector builds; it reads the GitHub token variables, lists gh's configuration
 // directory and asks the real git which global and system settings it sees.
 const IDENTITY_PROBE = `
@@ -2034,7 +2034,7 @@ test('suite children get only the listed variables and a fake identity: fake Git
   writeFileSync(path.join(owner, 'gitconfig'), '[user]\n\tname = Owner\n\temail = owner@example.com\n[credential]\n\thelper = owner-helper\n');
   const env = { ...process.env, GH_TOKEN: 'owner-token', GITHUB_TOKEN: 'owner-token', GH_ENTERPRISE_TOKEN: 'owner-token',
     GITHUB_ENTERPRISE_TOKEN: 'owner-token', GH_CONFIG_DIR: path.join(owner, 'gh'), GIT_CONFIG_GLOBAL: path.join(owner, 'gitconfig'), CI_BASE_SHA: 'b',
-    // Not listed, so not passed (ruling 11-20 "补：测试身份根修" §3): another token, an assistant's key, a Clued setting, git's
+    // Not listed, so not passed (ruling 11-20 "补：测试身份根修" §3): another token, an assistant's key, a Whimwren setting, git's
     // command-line configuration (a credential helper here), a Node option.
     GITHUB_PAT_TOKEN: 'owner-pat', ANTHROPIC_API_KEY: 'owner-key', CLUED_HOME: owner, GIT_CONFIG_COUNT: '1',
     GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: 'owner-helper', NODE_OPTIONS: '--no-warnings', PYTHONDONTWRITEBYTECODE: '1',

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Merge Admission v0.1 §7.2–§7.4; original executor Tasks 91039d74,
 // 114d43cf, ff476b06 and R1 f52ca0dd. Default-branch code only.
-// Clean executor-managed waiting requests before Clued/proof reads. A cleaned
+// Clean executor-managed waiting requests before Whimwren/proof reads. A cleaned
 // PR is not processed again in this invocation. Manual non-opted auto-merge
 // is left to its Owner. The executor does not create waiting auto requests.
 // For the live FIFO head, the normal platform match-head merge requires
@@ -265,11 +265,11 @@ async function runExecutorCore({ env, fetchImpl, workspace, readPolicyFile = fs.
   for (const scope of scopes) {
     const response = await cluedRpc(fetchImpl, env, workspace, HOLDERS_RPC, { scope, repository });
     if (response.status !== 200 || !response.body || response.body.status !== "ok") {
-      result.errors.push(`Clued ${HOLDERS_RPC} returned ${response.detail}`);
+      result.errors.push(`Whimwren ${HOLDERS_RPC} returned ${response.detail}`);
       continue;
     }
     if (response.body.reason === "admission_binding_required") {
-      result.errors.push(withTokenHint(`Clued ${HOLDERS_RPC}: admission_binding_required`));
+      result.errors.push(withTokenHint(`Whimwren ${HOLDERS_RPC}: admission_binding_required`));
       continue;
     }
     for (const holder of Array.isArray(response.body.holders) ? response.body.holders : []) {

@@ -12,7 +12,7 @@
 //            after the claim got the slot (step 4: an admission check that failed
 //            before, as it does when the head falls behind while the claim
 //            waits in the merge queue, leaves the holder the slot to bring
-//            the default branch in and push; it holds green back); Clued
+//            the default branch in and push; it holds green back); Whimwren
 //            returns the slot at once, and a failing whimwren-merge-slot check is
 //            posted on the head so that auto-merge cannot merge it on a
 //            re-run's green (independent review MAJOR-2).
@@ -29,7 +29,7 @@
 // workflow_run event also fires for workflows a pull request adds or edits,
 // and its name, branch, conclusion and pull requests come from that run. The
 // event is only a signal to look. The pull requests come from the API, the
-// slots from Clued, and the state from the head's check runs (by name and
+// slots from Whimwren, and the state from the head's check runs (by name and
 // app id, as the ruleset reads them, from the live branch rules) and from the runs of the default
 // branch's CI workflows (gitleaks, trivy and the gated workflows) whose file
 // at the head is byte for byte the default branch's (git blob SHA). The
@@ -511,9 +511,9 @@ async function newestSlotCheckGreen(fetchImpl, env, repository, headSha) {
 const notDeployed = (response) => response.status === 404 && response.body && response.body.code === "PGRST202";
 
 function rpcError(name, response) {
-  if (response.status !== 200 || !response.body || typeof response.body !== "object") return `Clued ${name} returned ${response.detail}`;
-  if (response.body.status !== "ok") return `Clued ${name} answered ${response.detail}`;
-  if (response.body.reason === "admission_binding_required") return withTokenHint(`Clued ${name}: admission_binding_required`);
+  if (response.status !== 200 || !response.body || typeof response.body !== "object") return `Whimwren ${name} returned ${response.detail}`;
+  if (response.body.status !== "ok") return `Whimwren ${name} answered ${response.detail}`;
+  if (response.body.reason === "admission_binding_required") return withTokenHint(`Whimwren ${name}: admission_binding_required`);
   return null;
 }
 
@@ -583,12 +583,12 @@ async function reportMergeSlotsCore({ env, event, eventName, fetchImpl, workspac
         refs.add(ref);
       }
       return false;
-    })) { result.errors.push(`Clued ${HOLDERS_RPC}: unsupported or inconsistent Native holder projection`); continue; }
+    })) { result.errors.push(`Whimwren ${HOLDERS_RPC}: unsupported or inconsistent Native holder projection`); continue; }
     for (const holder of holders) {
       const possible = candidates.filter(({ binding }) => binding.scope === scope);
       const selected = selectHolderBinding(holder, possible, repository), pr = selected?.pr;
       const memberCount = possible.filter(({ pr }) => holder.bound_prs.includes(`${repository}#${pr.number}`)).length;
-      if (!selected && memberCount) result.errors.push(`Clued ${HOLDERS_RPC}: Task/current-claim ambiguity or in-flight head changed`);
+      if (!selected && memberCount) result.errors.push(`Whimwren ${HOLDERS_RPC}: Task/current-claim ambiguity or in-flight head changed`);
       result.holders.push({ scope, claim_id: holder.claim_id, task_id: holder.task_id,
         bound_pr: pr ? `${repository}#${pr.number}` : holder.bound_prs.length === 1 ? holder.bound_prs[0] : null,
         bound_prs: holder.bound_prs, open: Boolean(pr),
@@ -650,7 +650,7 @@ async function reportMergeSlotsCore({ env, event, eventName, fetchImpl, workspac
         if (stale) {
           const posted = await postAppCheck({ env, fetchImpl, headSha: pr.head.sha, success: false, prNumber: pr.number,
             name: MERGE_SLOT_CHECK_NAME, title: "Merge slot returned: CI failed",
-            summary: `${seen.reason} on this head, so Clued gave the merge slot back (Merge Admission v0.1 §7.3). `
+            summary: `${seen.reason} on this head, so Whimwren gave the merge slot back (Merge Admission v0.1 §7.3). `
               + "Turn auto-merge off and fix the cause; then take the slot again and push to run this check again. PR prose does not establish claim authority." });
           if (!posted.posted) throw new Error(`the slot was returned but no failing ${MERGE_SLOT_CHECK_NAME} check could be posted: ${posted.error ?? posted.reason}`);
           report.merge_slot_check_run_id = posted.check_run_id;

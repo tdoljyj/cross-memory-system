@@ -1,4 +1,4 @@
-// What the test entry needs around the real-clock guard (test-clock-guard.mjs; Clued Task 11092b8b,
+// What the test entry needs around the real-clock guard (test-clock-guard.mjs; Whimwren Task 11092b8b,
 // FABLE-no-real-clock-20261122 §2, FABLE-defect-remediation-plan-20261124 §3.4). This module never installs the guard:
 // the entry imports it, the suite children get the guard (clockGuardEnv).
 //   clockGuardEnv   the three variables that preload the guard into a suite command and every node it starts.
