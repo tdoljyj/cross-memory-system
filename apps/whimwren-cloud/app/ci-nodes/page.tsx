@@ -91,7 +91,7 @@ const UNMET: Record<string, string> = {
   several_ci_projects: "账户下有多个 CI 项目",
   duty_holder_not_ready: "当班的发布者在本项目还没有资格有效、20 分钟内有心跳的已批准节点",
   publisher_not_ready: "有已批准的发布者节点资格失效或 20 分钟内没有心跳",
-  lease_sweep_not_running: "租约清扫最近 5 分钟没有运行",
+  lease_sweep_not_running: "租约清扫最近 5 分钟没有运行（清扫每 10 分钟一次，几分钟后刷新）",
   phase2_under_3_days: "阶段 2 运行未满 3 天",
   unknown_publication_in_phase2: "阶段 2 期间有结果未知的发布",
   pool_not_drained: "还有在跑的作业或已预留的发布键，请先排空",

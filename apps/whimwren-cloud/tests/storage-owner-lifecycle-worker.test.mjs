@@ -123,7 +123,7 @@ test('fresh reconnect binds the default renewal choice to Native consent; invali
     const r=await f.lifecycle.reconnect(f.owner,value);
     assert.equal(r.refresh_requested,default_refresh);assert.equal(r.refresh_enabled,false,'renewal requires successful Google callback');
     assert.deepEqual(f.calls.find(x=>x.action==='reconnect_begin').confirmation,value.confirmation);
-    assert.deepEqual(f.oauthCalls[0],[r.connection_id,false,'full',{disclosure_version:'clued.storage-master-disclosure/1'}]);
+    assert.deepEqual(f.oauthCalls[0],[r.connection_id,false,'full',{disclosure_version:'whimwren.storage-master-disclosure/1'}]);
     const count=f.calls.length;
     for(const confirmation of [
       {...value.confirmation,default_refresh:'true'},
@@ -150,7 +150,7 @@ test('master reconnect has its own confirmation and requests full Google scope, 
     master_enabled:true,disclosure_version:'clued.storage-master-disclosure/1'}};
   const r=await f.lifecycle.reconnect(f.owner,value);
   assert.notEqual(r.connection_id,f.connection);
-  assert.deepEqual(f.oauthCalls[0],[r.connection_id,false,'full',{disclosure_version:'clued.storage-master-disclosure/1'}]);
+  assert.deepEqual(f.oauthCalls[0],[r.connection_id,false,'full',{disclosure_version:'whimwren.storage-master-disclosure/1'}]);
   assert.deepEqual(f.calls.find(x=>x.action==='reconnect_begin').confirmation,value.confirmation);
   assert.equal('normal_use' in value.confirmation,false);
   assert.equal(f.patches(),0);
@@ -320,7 +320,7 @@ test('V2 explicitly advertised whole Root supports no ETag, one Root PATCH and n
     ?Response.json({files:[{id:'shortcut',name:'External shortcut',mimeType:'application/vnd.google-apps.shortcut',parents:['synthetic-root'],version:'2',trashed:false}],incompleteSearch:false})
     :noEtag(u,init,ctx)});
   const preview=await f.lifecycle.previewDelete(f.owner,f.connection);
-  assert.equal(preview.trash_available,true);assert.equal(preview.confirmation_contract,STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION);
+  assert.equal(preview.trash_available,true);assert.equal(preview.confirmation_contract,"whimwren.storage-owner-confirmation/2");
   assert.equal(preview.confirmation_mode,STORAGE_OWNER_WHOLE_ROOT_MODE);assert.equal(preview.item_count,1);
   const result=await f.lifecycle.delete(f.owner,wholeValue(f));assert.equal(result.root_trashed,true);assert.equal(f.patches(),1);
   const writes=f.provider.filter(r=>r.method!=='GET');assert.equal(writes.length,1);assert.equal(writes[0].method,'PATCH');

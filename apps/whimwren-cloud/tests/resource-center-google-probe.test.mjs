@@ -104,7 +104,7 @@ test("server directory observation uses pinned secret, fixed GET-only batches an
   const f=await fixture(), result=await f.probe.run({connection_id:f.connection});
   const {boundary_observation: boundary,...directory}=result;
   assert.deepEqual(directory,{status:"metadata_observed",attempt_id:f.attempt,receipt_id:f.receipt,execution_permitted:false});
-  assert.equal(boundary.contract,'clued.storage-boundary-observation/1');assert.equal(boundary.status,'clean');
+  assert.equal(boundary.contract,'whimwren.storage-boundary-observation/1');assert.equal(boundary.status,'clean');
   assert.match(boundary.descriptor_sha256,/^[a-f0-9]{64}$/);assert.match(boundary.scan_config_sha256,/^[a-f0-9]{64}$/);
   assert.equal(boundary.unscanned_branches,0);
   assert.equal(f.rpcs[1].observation.boundary_observation,undefined);

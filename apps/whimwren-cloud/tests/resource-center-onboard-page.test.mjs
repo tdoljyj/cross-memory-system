@@ -84,7 +84,7 @@ test("default new root: pre-ticked options, the exact Worker disclosure, one beg
   const confirm=f.button("确认并连接 Google Drive");confirm.props.onClick();confirm.props.onClick();await f.settle();
   assert.equal(f.calls.length,2,"duplicate confirmation dispatches only one begin");
   assert.equal(f.calls[1].url, "/v1/storage/onboard/begin");
-  assert.deepEqual(JSON.parse(f.calls[1].init.body), { ...choice, disclosure_version: "clued.storage-onboard-disclosure/2" });
+  assert.deepEqual(JSON.parse(f.calls[1].init.body), { ...choice, disclosure_version: "whimwren.storage-onboard-disclosure/2" });
   f.respond(1, { authorization_url: "https://accounts.google.com/o/oauth2/v2/auth?client_id=x", onboard_attempt_id: "a" }); await f.settle();
   assert.deepEqual(f.assigned, ["https://accounts.google.com/o/oauth2/v2/auth?client_id=x"]);
   // A refusal shows only the fixed text for its reason.
@@ -100,7 +100,7 @@ test("leaving the onboarding choice unconfirmed sends no permission change, and 
   assert.match(f.text(),/连接完成后，总开关关闭，全部 Agent 文件操作停止/);
   assert.equal(f.calls.length,1,"changing the draft does not grant permissions");
   f.button("确认并连接 Google Drive").props.onClick();await f.settle();
-  const body=JSON.parse(f.calls[1].init.body);assert.equal(body.normal_use,false);assert.equal(body.disclosure_version,"clued.storage-onboard-disclosure/2");
+  const body=JSON.parse(f.calls[1].init.body);assert.equal(body.normal_use,false);assert.equal(body.disclosure_version,"whimwren.storage-onboard-disclosure/2");
   f.respond(1,{status:"completed",receipt_id:"wrong-stage-receipt",master_state:"on",provider_scope_profile:"full"});await f.settle();
   assert.equal(f.assigned.length,0);assert.ok(!f.text().includes("全部 Agent 文件操作已开启"));
 });

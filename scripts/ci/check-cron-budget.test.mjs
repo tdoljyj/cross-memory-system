@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,7 @@ function fixture(t) {
     execFileSync('git', ['add', '--', file], { cwd: root, stdio: 'pipe' });
   }
   write(allowlist, JSON.stringify({ wrangler: [], pgCron: [] }));
-  return { write, run: () => {
+  return { root, write, run: () => {
     const result = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8' });
     assert.ifError(result.error);
     return { status: result.status, output: result.stdout + result.stderr };
@@ -133,4 +133,26 @@ test('the required CI selector runs the budget suite for each input on both plat
       assert.ok(selectSuites('ci-suites', [file], platform).suites.includes('cron-budget'), `${platform}: ${file}`);
     }
   }
+});
+
+// 任务 a1710ee1：四条旧作业的预算例外到期后仍须通过。用仓库里真实的迁移、wrangler 与例外清单，把四条到期日拨到过去。
+test('the real repository passes after the four legacy cron exceptions expire', (t) => {
+  const real = fileURLToPath(new URL('../../', import.meta.url));
+  const repo = fixture(t);
+  const files = execFileSync('git', ['ls-files', '-z', '--', '*wrangler*.jsonc', ':(glob)**/migrations/*.sql'],
+    { cwd: real, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).split('\0').filter(Boolean);
+  // 尚未提交的新迁移也要算进去。
+  files.push(...execFileSync('git', ['ls-files', '-z', '--others', '--exclude-standard', '--', ':(glob)**/migrations/*.sql'],
+    { cwd: real, encoding: 'utf8' }).split('\0').filter(Boolean));
+  for (const file of files) {
+    const target = path.join(repo.root, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, readFileSync(path.join(real, file)));
+  }
+  const data = JSON.parse(readFileSync(path.join(real, allowlist), 'utf8'));
+  assert.equal(data.pgCron.length, 4);
+  for (const row of data.pgCron) row.expiresOn = '2000-01-01';
+  writeFileSync(path.join(repo.root, allowlist), JSON.stringify(data));
+  execFileSync('git', ['add', '-A'], { cwd: repo.root, stdio: 'pipe' });
+  check(repo.run());
 });

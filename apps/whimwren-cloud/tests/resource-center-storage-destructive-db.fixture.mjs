@@ -11,7 +11,7 @@ const CLOUD = "public.whimwren_storage_cloud_worker_router_v2";
 const JOBS = "public.whimwren_storage_jobs_router_v2";
 const WRITE = "public.whimwren_storage_write_access_v1";
 const CONFIRM = "public.whimwren_storage_trash_confirmation_v1";
-const DISCLOSURE = "clued.storage-destructive-disclosure/1";
+const DISCLOSURE = "whimwren.storage-destructive-disclosure/1";
 const SCOPES = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
 const TRACK = "20_P_产品与体验";
 
@@ -253,7 +253,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       assert.equal((await setLevel(target, ["modify"], DISCLOSURE)).status, "committed");
       const stopped = (await admin.query("select p.actions,p.disclosure_version from whimwren_private.storage_connections_v1 c join whimwren_private.storage_account_policies_v2 p on p.id=c.account_policy_id where c.id=$1", [target.connection])).rows[0];
       assert.deepEqual(stopped.actions, ["inspect", "create_file", "create_topic", "modify"]);
-      assert.equal(stopped.disclosure_version, "clued.storage-destructive-disabled/1");
+      assert.equal(stopped.disclosure_version, "whimwren.storage-destructive-disabled/1");
     });
 
     await t.test("trash then untrash a Clued-created file by its Drive ID; the Artifact follows by CAS and nothing is ever deleted", async () => {
