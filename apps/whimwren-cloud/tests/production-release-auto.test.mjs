@@ -740,6 +740,20 @@ test('6794b63f recover and decide: an unreadable Actions API fails without touch
   }
 });
 
+test('6794b63f recover: a failure without GITHUB_ACTIONS emits no ::error annotation', async () => {
+  assert.equal(ENV.GITHUB_ACTIONS, undefined);
+  const errors = [];
+  const originalError = console.error;
+  console.error = (...args) => errors.push(args.join(' '));
+  try {
+    const { code } = await runRecover(fakeActions({ ...oneRecord(lostJobs), failing: '/actions/artifacts?' }), fakeProduction());
+    assert.notEqual(code, 0);
+  } finally {
+    console.error = originalError;
+  }
+  assert.doesNotMatch(errors.join('\n'), /::error/);
+});
+
 // REVIEW-6794b63f §1: GitHub answers a 5xx or a 429, or drops a connection, now and then. As GitHub's own client does
 // (octokit's retry and throttling plugins), each read is retried three times, after Retry-After when GitHub gives one;
 // any other 4xx is GitHub's answer and is not retried. A blip no longer halts the automatic release.
