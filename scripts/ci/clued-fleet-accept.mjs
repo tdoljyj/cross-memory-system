@@ -45,7 +45,7 @@ import { acceptResourceOf, noticeOf, noticeReader, readAnswer, statusReader } fr
 import { migrationTreeDigest, previousContractCheck } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
 import { checkLines, checksOf } from '../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs';
 import { INTERFACES_LABEL } from '../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
-import { deliveryBound, deliverySubject, fleetDeliveryPreflight } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
+import { deliveryBound, deliverySubject, fleetDeliveryPreflight, readFailureDetail } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
 import { verifyDeliveryTree } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-reader.mjs';
 import { deliveryWorkflowPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_REQUEST_MAX_BYTES } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-workflow.mjs';
 import { sourceHashOf, validateAcceptance } from '../../work/independent-ci-resident-v1/rollout/fleet/install.mjs';
@@ -70,6 +70,14 @@ const refuse = (code, detail) => { throw new Error(detail ? `${code}: ${detail}`
 const refuseEach = (code, rows) => {
   const checks = checksOf(rows.map(([ok, field, actual, expected]) => [ok, code, field, actual, expected]));
   if (checks.length) throw new Error([code, ...checkLines(checks)].join('\n'));
+};
+// 53326f79：登记预检的一项不符一行（与 checkLines 同一格式），挂在拒绝码第一行之后。
+const problemLine = problem => {
+  const where = problem.field ?? problem.node ?? problem.id;
+  const head = where ? `${problem.reason} ${where}` : problem.reason;
+  if (problem.actual !== undefined || problem.expected !== undefined) return `${head}: actual ${problem.actual ?? 'null'}, expected ${problem.expected ?? 'null'}`;
+  if (problem.detail !== undefined) return `${head}: ${problem.detail}`;
+  return head;
 };
 
 export function runInputs(env) {
@@ -361,10 +369,8 @@ export async function qualifyDelivery(input, database, clock = Date.now, { inter
   }
   if (!['preflight', 'open', 'confirm'].includes(operation)) refuse('FLEET_DELIVERY_INPUT_REFUSED');
   let last;
-  const readFleetRegistry = async candidate => {
-    last = await read();
-    return deliveryBound(last?.candidate, candidate) ? last : null;
-  };
+  // 53326f79：快照原样交回，candidate 的绑定由 readRegistration 逐字段比对并一次报全；不再在这里吞成 null。
+  const readFleetRegistry = async () => { last = await read(); return last; };
   const result = await fleetDeliveryPreflight({ candidate, readFleetRegistry, clock });
   if (operation === 'preflight') {
     // 暂存端只需判定结果和绑定证据摘要；登记坏行逐行带回（problems），回包本就加密。
@@ -374,7 +380,12 @@ export async function qualifyDelivery(input, database, clock = Date.now, { inter
     return { status, observedAt, registrySha256, residents };
   }
   if (result.status !== 'PASS' || !HEX64.test(last?.snapshotToken ?? '')) {
-    refuse('FLEET_DELIVERY_PREFLIGHT_REFUSED', result.reason ?? result.status);
+    const reason = result.reason ?? result.status;
+    // 53326f79：第一行仍是 FLEET_DELIVERY_PREFLIGHT_REFUSED: <reason>（CLI 注解只取第一行），其后每项不符一行进日志。
+    if (result.problems?.length) {
+      throw new Error([`FLEET_DELIVERY_PREFLIGHT_REFUSED: ${reason}`, ...result.problems.map(problemLine)].join('\n'));
+    }
+    refuse('FLEET_DELIVERY_PREFLIGHT_REFUSED', reason);
   }
   const snapshotToken = last.snapshotToken;
   if (operation === 'open') return database('open', { ...door, delivery: { candidate, snapshotToken } });
@@ -399,19 +410,39 @@ const DELIVERY_DB_FUNCTIONS = {
   record: 'fleet_previous_interface_record_v1',
 };
 const RECORD_FUNCTION = 'clued_private.fleet_previous_interface_record_v1(jsonb)';
+const DB_IMAGE = 'postgres:17-alpine';
+// The image is pulled once per run before the first database call: a hosted runner has no cached copy, and the pull used to happen
+// inside a psql call that carried a hard 30-second timeout (task 53326f79). The step's timeout-minutes is the backstop, not this file.
+const dbImageState = { pulled: false };
+let projectReads = 0;
 
-function psql(env, args, input = '') {
-  return execFileSync('docker', ['run', '--rm', '-i', '--user', `${process.getuid()}:${process.getgid()}`,
-    'postgres:17-alpine', 'psql', env.CLUED_FLEET_DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-X', '-qtA', ...args],
-  { input, encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+function psql(env, args, input = '', { exec = execFileSync } = {}) {
+  // Linux runners have getuid; the guard only lets the call be exercised elsewhere (the CLI itself runs on Linux).
+  const user = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid()}` : '0:0';
+  return exec('docker', ['run', '--rm', '-i', '--user', user,
+    DB_IMAGE, 'psql', env.CLUED_FLEET_DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-X', '-qtA', ...args],
+  { input, encoding: 'utf8', maxBuffer: 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
-function callDeliveryDatabase(env, operation, input) {
+export function callDeliveryDatabase(env, operation, input, { exec = execFileSync, log = console.log, dbImage = dbImageState } = {}) {
   const fn = DELIVERY_DB_FUNCTIONS[operation];
   if (!fn || !env.CLUED_FLEET_DATABASE_URL) refuse('FLEET_DELIVERY_DATABASE_NOT_CONFIGURED');
+  if (!dbImage.pulled) {
+    try {
+      exec('docker', ['pull', DB_IMAGE], { stdio: 'ignore' });
+      dbImage.pulled = true;
+    } catch (error) {
+      // 53326f79 审查第 2 条：拒绝码单独作 message，detail 挂固定分类；readFailureDetail 与预检 catch 都认得它。
+      // 旧写法把分类写进 message，预检 catch 收走时会丢失拒绝码、降级成 read_failed。
+      throw Object.assign(new Error('FLEET_DELIVERY_DB_IMAGE_UNAVAILABLE'),
+        { detail: `image_pull_failed ${readFailureDetail(error)}` });
+    }
+  }
+  // 53326f79：每次库调用前打一行，步骤超时也能看出卡在哪次调用。
+  log(operation === 'project' ? `登记读 ${++projectReads}/2 开始` : `库调用 ${operation} 开始`);
   try {
     // The release that brings the evidence table replays before it is migrated: that run has nothing to record into.
-    if (operation === 'record' && psql(env, ['-c', `select to_regprocedure('${RECORD_FUNCTION}') is not null`]).trim() !== 't') {
+    if (operation === 'record' && psql(env, ['-c', `select to_regprocedure('${RECORD_FUNCTION}') is not null`], '', { exec }).trim() !== 't') {
       return { status: 'unavailable' };
     }
     const answer = psql(env, [
@@ -423,11 +454,13 @@ function callDeliveryDatabase(env, operation, input) {
           raise exception 'fleet_previous_interface_migration_required'; end if;
         end $$`] : []),
       '-c', `select clued_private.${fn}(line::jsonb)::text from door_input`,
-      ...(operation === 'project' ? ['-c', 'commit'] : [])], JSON.stringify(input) + '\n');
+      ...(operation === 'project' ? ['-c', 'commit'] : [])], JSON.stringify(input) + '\n', { exec });
     return JSON.parse(answer.trim());
   } catch (error) {
     const refusal = /^ERROR:\s+(fleet_previous_interface_[a-z_]+)\s*$/m.exec(String(error.stderr ?? ''));
     if (refusal) refuse(`FLEET_DELIVERY_${refusal[1].slice('fleet_'.length).toUpperCase()}`);
+    // 53326f79：抛错前按固定分类（REFUSALS 的连接类、subject 非法、缺函数、镜像拉取失败）挂上 detail；不带连接串和主机名。
+    if (typeof error.detail !== 'string') error.detail = readFailureDetail(error);
     throw error;
   }
 }
@@ -591,7 +624,7 @@ export async function main(argv = process.argv.slice(2), env = process.env,
       io.write(`${INTERFACES_LABEL} ${JSON.stringify({ commit, runId, migrationsSha256, recorded })}\n`);
       return 0;
     } catch (error) {
-      const message = /^FLEET_DELIVERY_[A-Z_]+$/.test(error?.message ?? '') ? error.message : 'FLEET_DELIVERY_DATABASE_REFUSED';
+      const message = /^FLEET_DELIVERY_[A-Z_]+(?:: [A-Z_]+)?$/.test(error?.message ?? '') ? error.message : 'FLEET_DELIVERY_DATABASE_REFUSED';
       io.error(`::error title=上一包接口证据::${message}\n`);
       return 1;
     }
@@ -610,8 +643,13 @@ export async function main(argv = process.argv.slice(2), env = process.env,
         input.delivery.transportKey, input.delivery.candidate.requestSha256) + '\n');
       return 0;
     } catch (error) {
-      const message = /^FLEET_DELIVERY_[A-Z_]+(?:: [A-Z_]+)?$/.test(error?.message ?? '') ? error.message : 'FLEET_DELIVERY_DATABASE_REFUSED';
-      io.error(`::error title=节点交付预检::${message}\n`);
+      // 53326f79 审查第 1 条：第一行通过结构化拒绝正则才输出其余明细行；否则只输出 error.detail
+      // （readFailureDetail 的固定分类），不把原始 message 或 stderr 写进日志——psql 错原文带连接串和主机名。
+      const [first, ...detail] = String(error?.message ?? '').split('\n');
+      const structured = /^FLEET_DELIVERY_[A-Z_]+(?:: [A-Z_]+)?$/.test(first);
+      const annotation = structured ? first : 'FLEET_DELIVERY_DATABASE_REFUSED';
+      const lines = structured ? detail : (typeof error?.detail === 'string' && error.detail !== '' ? [error.detail] : []);
+      io.error(`::error title=节点交付预检::${annotation}\n${lines.map(line => `${line}\n`).join('')}`);
       return 1;
     }
   }

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
-import { buildInput, explain, renderSummary } from './clued-fleet-accept.mjs';
+import { buildInput, callDeliveryDatabase, explain, main as acceptMain, qualifyDelivery, renderSummary } from './clued-fleet-accept.mjs';
 import { noticeOf } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 
 const REPO = 'tdoljyj/cross-memory-system';
@@ -105,4 +105,97 @@ test('门的回答里已经带了通知键时以它为准，另读的通知不�
   const result = explain({ answerText: withKeys, errorText: '', env: {}, notice: notice(null) });
   assert.equal(result.owner_notified_at, at);
   assert.match(renderSummary(result), /已通知/);
+});
+
+// 53326f79（PLAN-53326f79 T5–T7）：candidate 逐字段比对进 problems；delivery 分支注解只取第一行、其余行进日志；
+// psql 不再带写死的 timeout，第一次库调用前单独 docker pull 一次。
+const CANDIDATE = { repository: REPO, scope: 'global', version: 'g000037', commit: COMMIT, archiveSha256: ARCHIVE,
+  sourceSha256: 'd'.repeat(64), requestSha256: REQUEST_SHA, kitSha256: 'e'.repeat(64) };
+const registryDoc = (candidate, overrides = {}) => ({ ...candidate, candidate, repository: candidate.repository, scope: candidate.scope,
+  complete: true, observedAt: '2026-11-25T01:00:00Z', snapshotToken: 'a'.repeat(64), nodes: [], ...overrides });
+
+test('T5 candidate 的 kitSha256 不符时拒绝带逐字段 problems，第一行仍是 FLEET_REGISTRY_INCOMPLETE', async () => {
+  const database = async () => registryDoc({ ...CANDIDATE, kitSha256: 'f'.repeat(64) });
+  const input = { action: 'fleet.accept', delivery: { operation: 'confirm', candidate: CANDIDATE, acceptanceSha256: 'b'.repeat(64),
+    grantId: '11111111-2222-4333-8444-555555555555', receiptId: '22222222-3333-4444-8555-666666666666', acceptedAt: '2026-12-06T19:39:28Z' } };
+  const error = await qualifyDelivery(input, database, () => Date.parse('2026-11-25T01:00:00Z')).then(() => null, e => e);
+  assert.ok(error, '修前 candidate 不符被 readFleetRegistry 吞成无明细的 INCOMPLETE');
+  const [first, ...rest] = String(error.message).split('\n');
+  assert.equal(first, 'FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_REGISTRY_INCOMPLETE');
+  assert.ok(rest.some(line => /FLEET_REGISTRY_CANDIDATE_MISMATCH kitSha256/.test(line)), error.message);
+});
+
+test('T6 delivery 分支的注解只取第一行拒绝码，其余 problem 行进日志', async () => {
+  const input = { action: 'fleet.accept', delivery: { operation: 'open', candidate: CANDIDATE } };
+  const errors = [];
+  const code = await acceptMain(['delivery'], {}, { stdin: JSON.stringify(input), write: () => {}, error: text => errors.push(text) },
+    { database: async () => { throw Object.assign(new Error('docker: Cannot connect to the Docker daemon'), { code: 'ETIMEDOUT' }); } });
+  assert.equal(code, 1);
+  const joined = errors.join('');
+  assert.match(joined, /::error title=节点交付预检::FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_REGISTRY_READ_FAILED/);
+  assert.match(joined, /ETIMEDOUT/);
+});
+
+test('T7 psql 调用不带 timeout 选项，第一次库调用前恰好一次 docker pull，并打登记读开始行', () => {
+  const calls = [], logs = [];
+  const exec = (cmd, args, opts) => {
+    calls.push({ cmd, args, opts });
+    return args[0] === 'pull' ? '' : JSON.stringify({ status: 'ok' });
+  };
+  const env = { CLUED_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' };
+  callDeliveryDatabase(env, 'project', { x: 1 }, { exec, log: text => logs.push(text), dbImage: { pulled: false } });
+  assert.deepEqual(calls[0], { cmd: 'docker', args: ['pull', 'postgres:17-alpine'], opts: { stdio: 'ignore' } });
+  const psqlCalls = calls.slice(1);
+  assert.ok(psqlCalls.length >= 1, JSON.stringify(calls));
+  for (const call of psqlCalls) {
+    assert.equal(call.cmd, 'docker');
+    assert.equal(call.args[0], 'run');
+    // 53326f79：写死的 timeout: 30_000 已去掉，由工作流步骤的 timeout-minutes 兜底。
+    assert.equal(call.opts.timeout, undefined);
+  }
+  assert.equal(calls.filter(c => c.args[0] === 'pull').length, 1);
+  assert.ok(logs.some(line => /登记读 1\/2 开始/.test(line)), logs.join('|'));
+});
+
+// 53326f79 审查第 1、2 条：delivery 分支不把 psql 原文写进日志；镜像拉取的拒绝码端到端报出；同一镜像第二次调用不再 pull。
+test('R1 库调用抛带 psql stderr 的错时，delivery 分支不输出主机名，只输出固定分类', async () => {
+  const input = { action: 'fleet.accept', delivery: { operation: 'open', candidate: CANDIDATE } };
+  const errors = [];
+  const database = async operation => {
+    if (operation === 'project') return registryDoc(CANDIDATE);
+    throw Object.assign(new Error(`Command failed: docker run --rm postgres:17-alpine psql postgresql://user@db.example/db\nconnection to server at "db.example" (10.0.0.1), port 5432 failed`),
+      { stderr: 'connection to server at "db.example" (10.0.0.1), port 5432 failed' });
+  };
+  const code = await acceptMain(['delivery'], {}, { stdin: JSON.stringify(input), write: () => {}, error: text => errors.push(text) },
+    { database, clock: () => Date.parse('2026-11-25T01:00:00Z') });
+  assert.equal(code, 1);
+  const joined = errors.join('');
+  assert.doesNotMatch(joined, /db\.example|10\.0\.0\.1/);
+});
+
+test('R2 镜像拉取失败时 delivery 端到端报出拒绝码与固定分类', async () => {
+  const input = { action: 'fleet.accept', delivery: { operation: 'open', candidate: CANDIDATE } };
+  const errors = [];
+  const exec = (cmd, args) => {
+    if (args[0] === 'pull') throw Object.assign(new Error('Command failed: docker pull postgres:17-alpine'), { status: 1 });
+    return JSON.stringify({ status: 'ok' });
+  };
+  const database = (operation, fields) =>
+    callDeliveryDatabase({ CLUED_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' }, operation, fields, { exec, dbImage: { pulled: false } });
+  const code = await acceptMain(['delivery'], {}, { stdin: JSON.stringify(input), write: () => {}, error: text => errors.push(text) }, { database });
+  assert.equal(code, 1);
+  const joined = errors.join('');
+  assert.match(joined, /image_pull_failed|DB_IMAGE_UNAVAILABLE/);
+  assert.doesNotMatch(joined, /fixture\.invalid/);
+});
+
+test('R3 同一 dbImage 的第二次库调用不再 pull', () => {
+  const calls = [];
+  const exec = (cmd, args) => { calls.push(args); return args[0] === 'pull' ? '' : JSON.stringify({ status: 'ok' }); };
+  const env = { CLUED_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' };
+  const dbImage = { pulled: false };
+  callDeliveryDatabase(env, 'project', { x: 1 }, { exec, log: () => {}, dbImage });
+  callDeliveryDatabase(env, 'project', { x: 1 }, { exec, log: () => {}, dbImage });
+  assert.equal(calls.filter(args => args[0] === 'pull').length, 1);
+  assert.equal(dbImage.pulled, true);
 });
