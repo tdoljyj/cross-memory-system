@@ -3455,7 +3455,7 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   }
   assert.deepEqual(PREPUSH_COMMANDS[0], { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] });
   const budget = SUITE_COMMANDS['runner-budget-policy'];
-  assert.equal(PREPUSH_COMMANDS.length, 3 + selection.REPO_GUARD_TESTS.length + budget.length);
+  assert.equal(PREPUSH_COMMANDS.length, 4 + selection.REPO_GUARD_TESTS.length + budget.length);
   budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[selection.REPO_GUARD_TESTS.length + index], command, 'the same object, not a copy'));
   // Task 77e88395: the real-clock scan, last; the clued-cloud suite's own object, written in one place.
   const scan = selection.CLOCK_SCAN_COMMAND;
@@ -3467,7 +3467,11 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   // Task 137c2c7d: the coverage check, before the scan as in the suite; the clued-cloud suite's own object.
   const coverage = selection.COVERAGE_COMMAND;
   assert.deepEqual(coverage, { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] });
-  assert.equal(PREPUSH_COMMANDS.at(-2), coverage, 'the same object, not a copy');
+  assert.equal(PREPUSH_COMMANDS.at(-3), coverage, 'the same object, not a copy');
+  // Task 62b35764: the node version vocabulary test, after the coverage check and before the scan.
+  const vocabulary = selection.VOCABULARY_COMMAND;
+  assert.deepEqual(vocabulary, { cwd: 'work/independent-ci-resident-v1', needsBase: true, argv: ['node', '--test', 'test/node-version-vocabulary.test.mjs'] });
+  assert.equal(PREPUSH_COMMANDS.at(-2), vocabulary, 'the same object, not a copy');
   const covered = SUITE_COMMANDS['clued-cloud'].filter((command) => command.argv.includes('scripts/ci/check-tests-covered.mjs'));
   assert.equal(covered.length, 1);
   assert.equal(covered[0], coverage, 'the suite holds the same object');
@@ -3630,7 +3634,7 @@ function clockTree(t, { grow }) {
 // The real command line. Its other commands need the whole repository: the loader answers them as passed without running
 // them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives). pass names
 // the commands answered so; the one a case judges stays out of it (the ledger check needs apps/clued-cloud, which these trees lack).
-function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|check-tests-covered|ledger:verify/ } = {}) {
+function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const loader = path.join(dir, 'loader.mjs');
@@ -3771,7 +3775,7 @@ function coverageTree(t, { orphan }) {
 }
 
 test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the coverage check; the same tree without it passes', (t) => {
-  const pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|test-clock-scan|ledger:verify/;
+  const pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|test-clock-scan|ledger:verify|node-version-vocabulary/;
   // Green first: the fixture alone passes, so the red below is the orphan's, not an incomplete tree's.
   const clean = coverageTree(t, { orphan: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
@@ -3784,6 +3788,54 @@ test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the 
   assert.match(red.text, COVERAGE_RED);
   assert.ok(red.text.includes(`check-tests-covered.mjs --base ${orphaned.base} 退出 1`), red.text);
   assert.ok(red.text.includes('u/orphan.mjs: imports a test runner but is not named as a test file'), red.text);
+});
+
+// Task 62b35764 (PLAN-62b35764-1214): the node version vocabulary test was in no pre-push check, so a forbidden word in a
+// scanned file went red a whole CI round (#1757, #1760). It is one command of PREPUSH_COMMANDS: --run-prepush judges it by its
+// exit code, and names it in the "prepush 红：" line, with no parsing of the runner's summary.
+test('62b35764 PREPUSH_COMMANDS: the vocabulary test is in the list and in a directory the resident-node suite runs', () => {
+  const command = selection.PREPUSH_COMMANDS.find((item) => item.argv.some((arg) => arg.endsWith('node-version-vocabulary.test.mjs')));
+  assert.ok(command, 'the vocabulary test is in PREPUSH_COMMANDS');
+  assert.equal(command.cwd, 'work/independent-ci-resident-v1');
+  const file = command.argv.at(-1);
+  assert.ok(existsSync(path.join(ROOT, command.cwd, file)), `${file} exists`);
+  const dirs = SUITE_COMMANDS['resident-node'].flatMap((item) => item.argv.map((arg) => /^\{tests:(.+)\}$/.exec(arg)?.[1]).filter(Boolean));
+  assert.ok(dirs.some((dir) => file.startsWith(`${dir}/`)), `${file} is under one of ${dirs.join(', ')}`);
+});
+
+function vocabularyTree(t, { forbidden }) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-vocabulary-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const resident = 'work/independent-ci-resident-v1';
+  const word = `${'gener'}ation`;
+  fixtureWrite(root, `${resident}/test/node-version-vocabulary.test.mjs`, readFileSync(path.join(ROOT, resident, 'test/node-version-vocabulary.test.mjs'), 'utf8'));
+  fixtureWrite(root, `${resident}/config/naming-vocabulary.json`, JSON.stringify({ contract: 'clued.independent-ci.naming-vocabulary/1', scan: { migrationsFrom: '20261213120001' },
+    forbidden: [{ id: 'word', pattern: word, flags: 'i', meaning: 'fixture' }], unrelated: [], legacy: [], pending: {} }));
+  fixtureWrite(root, `${resident}/src/a.mjs`, 'export const a = 1;\n');
+  for (const file of ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/clued-cloud-production-release.yml', '.github/actions/ci-temporary-storage/coverage.json',
+    'apps/clued-cloud/app/merge-queue/a.mjs', 'apps/clued-cloud/supabase/migrations/README.md']) fixtureWrite(root, file, 'ok\n');
+  fixtureWrite(root, 'apps/clued-cloud/tests/fleet-x.test.mjs', forbidden ? `const x = '${word}';\n` : 'const x = 1;\n');
+  fixtureGit(root, 'init', '--quiet');
+  fixtureGit(root, 'add', '--all');
+  fixtureGit(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '--no-gpg-sign', '-m', 'baseline');
+  return { root, base: fixtureGit(root, 'rev-parse', 'HEAD') };
+}
+
+test('62b35764 prepush: a forbidden word in a scanned file is a red 1 naming the vocabulary test; the same tree without it passes; no --base is not a red', (t) => {
+  const pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|check-tests-covered|test-clock-scan|ledger:verify/;
+  const clean = vocabularyTree(t, { forbidden: false });
+  const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
+  assert.equal(green.status, 0, green.text);
+  assert.doesNotMatch(green.text, /prepush 红：/);
+
+  const dirty = vocabularyTree(t, { forbidden: true });
+  const red = prepushCli(t, dirty.root, ['--base', dirty.base], { pass });
+  assert.equal(red.status, 1, red.text);
+  assert.match(red.text, /prepush 红：\(work\/independent-ci-resident-v1\) node --test test\/node-version-vocabulary\.test\.mjs 退出 1/);
+
+  // The pending check compares with --base; without it the test cannot judge, which is "did not run", never a red.
+  const bare = prepushCli(t, clean.root, [], { pass: new RegExp(`${pass.source}|check-tests-covered|test-clock-scan`) });
+  assert.doesNotMatch(bare.text, /prepush 红：/, bare.text);
 });
 
 test('77e88395 run-files: the named tests pass but a listed file gained a real-clock use → exit 1 with the scan line', async (t) => {
