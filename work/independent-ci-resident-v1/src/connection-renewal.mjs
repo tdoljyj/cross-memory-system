@@ -53,13 +53,16 @@ export async function observeOwnKey(root, companion = false) {
     {windowsHide:true,timeout:10000,maxBuffer:4096});
   return JSON.parse(stdout);
 }
-export function keyCheck(system, resident, controller, companion, profile, now, mode) {
+export function keyCheck(system, resident, controller, companion, profile, now, mode, probedAt) {
   const fresh = (v, maxAge = 3*CHECK_INTERVAL) => typeof v?.at === 'string' && Date.parse(v.at) <= now && now-Date.parse(v.at) <= maxAge;
+  // 控制器观测只在角色探询跑完时写。探询没再跑（暂停、HALT、本进程还没探过），就没有更新的观测可要：已有那份照用。
+  // probedAt：本进程最近一次角色探询的时刻（毫秒）；null 为还没探过；不传（演练）按原规则只看墙上时钟。
+  const covers = probedAt === null || (Number.isFinite(probedAt) && Date.parse(controller?.at) >= probedAt - 3*CHECK_INTERVAL);
   const knownProvider = ['Microsoft Platform Crypto Provider','Microsoft Software Key Storage Provider'].includes(system?.provider);
   const cannotOpen = (v,sid,maxAge) => fresh(v,maxAge) && v.sid===sid && knownProvider
     && [v.tpm,v.software].every(value => value==='DENIED' || value==='ABSENT');
   const checks = {system:fresh(system) && system.sid==='S-1-5-18' && system.code===null && knownProvider,
-    resident:cannotOpen(resident,residentSid), controller:cannotOpen(controller,profile.controllerSid,mode==='ACTIVE' ? Infinity : undefined), companion:cannotOpen(companion,profile.ownerSid),
+    resident:cannotOpen(resident,residentSid), controller:cannotOpen(controller,profile.controllerSid,mode==='ACTIVE' || covers ? Infinity : undefined), companion:cannotOpen(companion,profile.ownerSid),
     companionToken:['DENIED','ABSENT'].includes(companion?.['ci-admission.token']), companionRecord:['DENIED','ABSENT'].includes(companion?.['ci-admission.connection.json'])};
   return {result:Object.values(checks).every(Boolean)?'PASS':'FAIL',...checks};
 }
@@ -79,7 +82,7 @@ export function companionKeyWatch(root, clock = Date.now) {
 // source: this generation's Source digest (policy.ciSourceManifestSha256), the one the fleet upgrade names each generation by.
 // uptime: how long this process has run, on a monotonic clock (the tests inject it). readResponse: reads one Broker answer (tests inject it).
 export function renewalWatch({root, profile, mode, drained, onHandover, source, clock=Date.now, uptime=()=>performance.now(),
-  observe=()=>observeOwnKey(root), readResponse=read}) {
+  observe=()=>observeOwnKey(root), readResponse=read, probedAt=()=>undefined}) {
   if (!HEX64.test(source ?? '')) throw new Error('RENEW_SOURCE_REQUIRED');
   const stateFile=path.join(root,'state','connection-renewal.json');
   let nextCheck=0, book=null;
@@ -115,7 +118,7 @@ export function renewalWatch({root, profile, mode, drained, onHandover, source, 
         read(controller),read(path.join(root,'mailbox','responses','renew-key.json'))]);
       if(r) await writeObservation(path.join(root,'state','renew-key-resident.json'),r);
       const checkedAt=clock();
-      const keys={...keyCheck(system,r,c,h,profile,checkedAt,mode()),systemFailure:system?.failure??null};
+      const keys={...keyCheck(system,r,c,h,profile,checkedAt,mode(),probedAt()),systemFailure:system?.failure??null};
       // 启动宽限内（陪伴观测可能还没写出）的 FAIL 不落账、不推后下次检查，下一拍再查；PASS 立即落账，满一个周期后照旧。
       if (keys.result==='FAIL' && uptime()<CHECK_INTERVAL) nextCheck=0;
       else {
