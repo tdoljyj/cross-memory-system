@@ -449,7 +449,7 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "d6e79bbfe75a9d93c79ca0abda47307b9ef4be652a47e9b90ea58c81f1a38a2b",
         "jobs": {
             "decide": "55f16337c61faac5bd18ea3511724f87fec39296ce994083cec92a086e5cc722",
-            "recover": "2788f89ea97f91664b71a1a89c8246ba3f48dd4a79758115b2c77bea9f88bfdf",
+            "recover": "ef039510065b20fd9463940166068fc125d63d5efda27becf5dc9e32a27dd29e",
             "halt": "a27d186544bd480410962336b7647e05b89f184aa52df0f14cffe1dfe22d53e0"
         }
     },

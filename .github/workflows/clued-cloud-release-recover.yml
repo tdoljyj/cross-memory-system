@@ -65,8 +65,8 @@ jobs:
       group: clued-cloud-production-release
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    # The steps' own timeouts (75) plus five minutes for the runner's set-up and post steps.
-    timeout-minutes: 80
+    # The steps' own timeouts (76) plus five minutes for the runner's set-up and post steps.
+    timeout-minutes: 81
     # The deploy token is this environment's secret (deployment branches main only).
     environment: clued-release
     permissions:
@@ -89,6 +89,13 @@ jobs:
       - name: Configure job temporary storage
         timeout-minutes: 2
         uses: ./.github/actions/ci-temporary-storage
+      # f6100558: before any dependency code runs, resolve node through the clean PATH and write it to a step output
+      # (later steps cannot rewrite outputs; a GITHUB_ENV variable they can). The token step calls "$CLUED_NODE_BIN".
+      - name: Capture the node binary for the token step
+        id: capture-node
+        timeout-minutes: 1
+        run: |
+          printf 'path=%s\n' "$(command -v node)" >> "$GITHUB_OUTPUT"
       - name: Install the recovery dependencies
         timeout-minutes: 20
         # The one install entry, run from the checkout's root as in the release workflow.
@@ -98,10 +105,13 @@ jobs:
         timeout-minutes: 40
         env:
           BASH_ENV: ''
+          # f6100558: node is the binary captured before the install, not a PATH-resolved one.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json
+        run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json'
       - name: Preserve recovery evidence
         if: ${{ always() }}
         timeout-minutes: 5
