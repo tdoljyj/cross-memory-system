@@ -668,7 +668,7 @@ function Get-FleetReinstallEntryEvidence {
     try { $digest = [BitConverter]::ToString($sha.ComputeHash($raw)).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose() }
     $receipt = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([Text.Encoding]::UTF8.GetString($raw))
-    if ($current.contract -cnotin @('clued.independent-ci.resident-upgrade-ordinal/1', 'clued.independent-ci.resident-generation/1') -or
+    if ($current.contract -cne 'clued.independent-ci.resident-upgrade-ordinal/1' -or
         $receipt.contract -cnotmatch '^clued\.independent-ci\.resident-install-receipt/[1-7]$' -or
         $current.installReceiptSha256 -cne $digest) {
       throw 'FLEET_REINSTALL_INSTALL_EVIDENCE_REFUSED'
@@ -706,16 +706,6 @@ function Get-FleetEntryFunctions([string]$path) {
   }
   [scriptblock]::Create(($parts -join [Environment]::NewLine))
 }
-# LEGACY (delete when both nodes are reinstalled): a node installed before the upgrade-ordinal rename writes current.json 'generation'
-# and pending.json 'installGeneration'; this code reinstalls it, so it reads the old key when the new one is absent and refuses both
-# present and different (FLEET_INSTALL_STATE_ORDINAL_CONFLICT).
-function Get-FleetInstalledUpgradeOrdinal($record, [string]$legacyName) {
-  $new = $record.PSObject.Properties['upgradeOrdinal']; $old = $record.PSObject.Properties[$legacyName]
-  if ($new -and $old -and $new.Value -ne $old.Value) { throw 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT' }
-  if ($new) { return $new.Value }
-  if ($old) { return $old.Value }
-  $null
-}
 # 7ff9b7b6: this bootstrap's one check of its Broker delivery (the installed entry is older code). Every mismatch is named at once
 # (Data['problems']); expiry alone is FLEET_REINSTALL_DELIVERY_EXPIRED (retried). After the spent record (-AfterSpent, the UAC
 # answered) expiry is no reason: the protected stage checks the server itself.
@@ -731,7 +721,7 @@ function Get-FleetDeliverySubject([string]$operatorSid, [string]$operationId, [s
   foreach ($t in @(@('contract', { $p.contract -ceq 'clued.independent-ci.fleet-reinstall/1' }), @('operatorSid', { $p.operatorSid -ceq $operatorSid }),
       @('operationId', { $p.operationId -cmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and (-not $operationId -or $p.operationId -ceq $operationId) }),
       @('requestSha256', { $p.requestSha256 -cmatch '^[0-9a-f]{64}$' }), @('version', { $f.version -cmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' }),
-      @('upgradeOrdinal', { (Get-FleetInstalledUpgradeOrdinal $c 'generation') -eq (Get-FleetInstalledUpgradeOrdinal $p 'installGeneration') }), @('installReceiptSha256', { $c.installReceiptSha256 -ceq $p.installReceiptSha256 }),
+      @('upgradeOrdinal', { $co = $c.PSObject.Properties['upgradeOrdinal']; $po = $p.PSObject.Properties['upgradeOrdinal']; $co -and $po -and $co.Value -eq $po.Value }), @('installReceiptSha256', { $c.installReceiptSha256 -ceq $p.installReceiptSha256 }),
       @('from', { -not $has.ContainsKey('from') -or $from -ceq $d }),
       @('bootstrap', { -not $has.ContainsKey('bootstrap') -or $bootstrap -ceq (Join-Path $d ('fleet-node-' + $f.version + '.bootstrap.ps1')) }),
       @('bootstrapSha256', { -not $has.ContainsKey('bootstrap') -or (Sha256File $bootstrap) -ceq $p.bootstrapSha256 }),
@@ -2164,10 +2154,10 @@ function Assert-FleetHistoricalDebugTerminal([string]$prepare, $terminal, $check
 
 function Test-FleetDebugResidentCodeMatch([string]$root, [string]$residentTree) {
   $receipt = Read-FleetInstallReceipt (Join-Path $root 'install\install-receipt.json')
-  $generation = Get-Key $receipt 'residentManifestSha256'
+  $doorSha = Get-Key $receipt 'residentManifestSha256'
   $file = Join-Path $root 'config\resident-installed-manifest.json'
   Assert-FleetLocalPath $file
-  if ($generation -cnotmatch '^[0-9a-f]{64}$' -or (Sha256File $file) -cne $generation) { throw 'FLEET_DEBUG_RESUME_DOOR_CHANGED' }
+  if ($doorSha -cnotmatch '^[0-9a-f]{64}$' -or (Sha256File $file) -cne $doorSha) { throw 'FLEET_DEBUG_RESUME_DOOR_CHANGED' }
   $files = Get-Key (Read-FleetInstallReceipt $file) 'files'
   $source = @($files | Where-Object { (Get-Key $_ 'path') -clike 'src/*' })
   $incoming = @(Get-ChildItem -LiteralPath (Join-Path $residentTree 'src') -Recurse -File -Force -ErrorAction Stop)
@@ -3274,7 +3264,7 @@ function Invoke-Stage {
           $context.previewReceipt = $context.grantId + '.' + $context.acceptanceSha256
           if ($progress.step -cin @('intent','cleanup')) {
             # The delivery entry an installed package registered is checked when it can be read; what an older
-            # generation never wrote, or a half-removed node lost, is no reason to refuse removing it.
+            # version never wrote, or a half-removed node lost, is no reason to refuse removing it.
             $entryEvidence = Get-FleetReinstallEntryEvidence
             if ($entryEvidence -and -not (Get-Key $entryEvidence 'problem')) {
               if ($entryEvidence.operatorSid -cne $context.operatorSid) { throw 'FLEET_REINSTALL_ENTRY_CHECK_FAILED' }

@@ -2,7 +2,7 @@
 // 数据只有一份：config/naming-vocabulary.json（forbidden 禁词、unrelated 无关词、legacy 兼容条目、pending 逐文件现有命中数）。
 // 本文件只做扫描和三条断言；扫描路径按方案 §5.2，不扫目录外。
 //   - pending 是“每阶段还剩哪些旧词”的唯一来源：改掉旧词的 PR 必须同步减少对应条目，否则本测试红。
-//   - “过渡条目在 PR-G 后为空”那条断言由 PR-G 自己写，不在这里。
+//   - “过渡条目为空”那条断言由 PR-G 写在文件末尾：legacy 只剩 permanent 条目。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -241,3 +241,10 @@ test('naming: 未启用的 legacy 条目在自己的 files 里不得有命中', 
 function claimedCount(entry) {
   return scan.claimed.get(entry.id) ?? 0;
 }
+
+// 任务 b886f783 PR-G（方案 §6 S6）：过渡兼容已全部删除，legacy 里只许剩“永久”条目（写在旧 tag、旧证据、旧迁移里的东西不会消失）。
+// 往 legacy 里再放一条删除条件不是“永久”的条目，这条就红：过渡写法没有“暂时留着”这个状态。
+test('naming: 过渡条目为空', () => {
+  const transitional = vocabulary.legacy.filter((entry) => entry.permanent !== true).map((entry) => `${entry.id}：${entry.what}（删除条件：${entry.deleteWhen}）`);
+  assert.equal(transitional.length, 0, [`legacy 里还有 ${transitional.length} 条非永久的过渡条目：`, ...transitional].join('\n'));
+});

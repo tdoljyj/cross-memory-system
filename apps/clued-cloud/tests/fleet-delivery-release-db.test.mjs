@@ -23,10 +23,11 @@ import { removeTestDirectory } from './cluster-cleanup.mjs';
 import { schedulingFixture } from './ci-scheduling-stage1-fixture.mjs';
 import { dbValue, installedSource, migrations, otherProject, owner, primary, project, repo, retired, revoked, scope, seedPreviousSchema, seedSealedPackage, standby, testDelivery } from './fleet-delivery-db-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
-import { installReleaseDoor } from './fleet-delivery-release-db-fixtures.mjs';
+import { installReleaseDoor, withRewrittenProbesReady } from './fleet-delivery-release-db-fixtures.mjs';
 
 const receiptLookupMigration = '20261128170000_audit_receipt_object_lookup_idx.sql';
 
+const REWRITTEN = ['delivery', 'previousInterfaceGate'];
 const legacyReinstallMigration = '20261129172000_fleet_legacy_reinstall_route_v1.sql';
 
 test('真实舰队资产和迁移贯通预检、接受、封存与节点入口', async t => {
@@ -150,7 +151,7 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
       const legacyIndex = plan.findIndex(({ file }) => file === legacyReinstallMigration);
       assert.ok(legacyIndex >= 0, legacyReinstallMigration);
       for (const row of plan.slice(0, legacyIndex)) await record(row);
-      const before = await readSnapshot();
+      const before = withRewrittenProbesReady(plan, legacyIndex, await readSnapshot(), REWRITTEN);
       assert.equal(before.interfaces.legacyReinstallRoute, false);
       assert.deepEqual(missingMigrations(plan, before), plan.slice(legacyIndex).map(row => row.file));
 
@@ -179,10 +180,10 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
       assert.deepEqual(trace(), []);
       assert.equal(await requests(), 0);
     });
-    const recordEvidence = (node, linuxSource, linuxConsistent, acl, generation = 24) => admin.query(`with report as (
+    const recordEvidence = (node, linuxSource, linuxConsistent, acl, version = 'g000024') => admin.query(`with report as (
         select n.node_id,n.user_id,n.version,n.binding_generation,l.heartbeat_sequence,l.last_heartbeat_at,
-          jsonb_build_object('schemaVersion',1,'nodeId',n.node_id,'bindingGeneration',n.binding_generation,
-            'packageGeneration',$6::int,'installGeneration',1,'installReceiptSha256',$2::text,
+          jsonb_build_object('schemaVersion',2,'nodeId',n.node_id,'bindingGeneration',n.binding_generation,
+            'packageVersion',$6::text,'upgradeOrdinal',1,'installReceiptSha256',$2::text,
             'windowsSourceSha256',l.reported_source_sha256,'linuxSourceSha256',$3::text,
             'brokerObservedAt',l.last_heartbeat_at,'linuxObservedAt',l.last_heartbeat_at,
             'upgraderSha256',null,'linuxToolSha256',null,'supervisorSourceSha256',null,'sourceRefsSha256',null,
@@ -194,7 +195,7 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
         select node_id,user_id,version,binding_generation,heartbeat_sequence,last_heartbeat_at,
           encode(extensions.digest(evidence::text,'sha256'),'hex'), evidence from report
         where clued_private.fleet_delivery_evidence_ok_v1(evidence)`,
-      [node, sha(`evidence for ${node}`), linuxSource, linuxConsistent, acl, generation]);
+      [node, sha(`evidence for ${node}`), linuxSource, linuxConsistent, acl, version]);
     await t.test('登记 CAS 忽略过期心跳和混合 Source，拒绝并发登记变化', async () => {
       const input = await w.input('open');
       const candidate = input.delivery.candidate;
@@ -1002,7 +1003,7 @@ test('并发摘牌、精确包验证和单机重装确认', async t => {
     assert.equal((await beat(sha('outside'),true)).status,'ok');
     await tick();
     assert.equal((await call(db.anon,winner,'status')).state,'delisted');
-    await beat(installedSource,true,{packageGeneration:null,linuxSourceSha256:sha('different Linux runtime')});
+    await beat(installedSource,true,{packageVersion:null,linuxSourceSha256:sha('different Linux runtime')});
     const skew = await dbValue(admin,'select clued_private.fleet_node_package_v1($1,$2) v',[owner,nodes[winner]]);
     assert.equal(skew.classification,'outside','两个系统的 Source 已知不同时，不能靠唯一的 Windows Source 归包');
     await beat(installedSource,false);

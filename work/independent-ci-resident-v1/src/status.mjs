@@ -461,18 +461,13 @@ export async function readVersionInputs(root) {
     status: plain(status) && status.contract === UPGRADE_STATUS_CONTRACT ? status : null };
 }
 
-// 已装标记（install-resident.ps1 写）：新名 config\installed-version.json（键 installedVersion）；过渡期旧名 installed-package.json
-// （键 installedPackage）照读，两台重装完成后删（方案 §4.2）。新名在就只看新名，读坏就是读坏，不退到旧名上去。
-const INSTALLED_MARKER_FILES = ['installed-version.json', 'installed-package.json'];
+// 已装标记（install-resident.ps1 写）：config\installed-version.json（键 installedVersion）。读坏就是读坏。
 async function readInstalledPackageEvidence(root) {
-  for (const name of INSTALLED_MARKER_FILES) {
-    try {
-      return { marker: JSON.parse((await readBounded(path.join(root, 'config', name), VERSION_FILE_MAX_BYTES, 'INSTALLED_PACKAGE_REFUSED')).toString('utf8')) };
-    } catch (error) {
-      if (error.code !== 'ENOENT') return { marker: null };
-    }
+  try {
+    return { marker: JSON.parse((await readBounded(path.join(root, 'config', 'installed-version.json'), VERSION_FILE_MAX_BYTES, 'INSTALLED_PACKAGE_REFUSED')).toString('utf8')) };
+  } catch (error) {
+    return error.code === 'ENOENT' ? null : { marker: null };
   }
-  return null;
 }
 
 // A journal and staged package belong to the upgrader. Never follow the operator's packageDirectory.
@@ -539,7 +534,7 @@ async function upgradePackageEvidence(root, { current, status }, policy, now) {
 function currentPackageView(evidence, { current, facts, agreed, policy, policySha256 }) {
   if (evidence === null) return installedPackageView('unmarked');
   const { marker } = evidence;
-  const identity = parseInstalledPackage(marker?.installedVersion ?? marker?.installedPackage);
+  const identity = parseInstalledPackage(marker?.installedVersion);
   const valid = identity && agreed === true && facts.sourceCommit === identity.commit && facts.liveMatchesCurrent !== false
     && facts.staged === null && current.linux.ciSourceManifestSha256 === identity.ciSourceManifestSha256
     && current.ciSourceManifestSha256 === identity.ciSourceManifestSha256 && policy.ciSourceManifestSha256 === identity.ciSourceManifestSha256

@@ -106,10 +106,9 @@ test('换绑或续连接后 qualification_status 为 unverified 的 active 节�
   assert.deepEqual(seen.nodes.map(each => [each.name, each.status, each.qualified]), [['renewed', 'in_shift', true]]);
 });
 
-// 任务 02bdc70a（PLAN-merge-queue-generation-20261204 §2.2）：节点代号只取通用包代号，即派活、接班用的同一判定
-// clued_private.fleet_node_package_v1 的 version。本机升级计数（节点队列视图曾上报的 node.generation，重装归 1；PR-C 起视图表已删）
-// 不是代号；交付证据按 node_id 覆盖写，上一次登记留下的那行不属于当前登记，也不算。
-test('节点代号取通用包代号：不用本机计数、不用旧登记的交付证据', async t => {
+// 任务 02bdc70a（PLAN-merge-queue-generation-20261204 §2.2；PR-G 起版本串）：节点版本只取派活、接班用的同一判定
+// clued_private.fleet_node_package_v1 的 version。本机升级序号不是版本；交付证据按 node_id 覆盖写，上一次登记留下的那行不属于当前登记，也不算。
+test('节点版本取通用判定的版本：不用本机升级序号、不用旧登记的交付证据', async t => {
   const d = await setup(t);
   const desk = await d.addNode('desk');
   const stranger = await d.addNode('stranger');
@@ -133,18 +132,18 @@ test('节点代号取通用包代号：不用本机计数、不用旧登记的�
     [d.user, d.repository, d.digest('archive 36'), d.digest('request 36'), grant, d.uuid(), d.db.binding, d.digest('acceptance 36'),
       s36, d.sha('commit 36')]);
   } finally { await d.admin.query('set session_replication_role=origin'); }
-  // 上一次登记（registration_version 比当前小）留下的交付证据，自报第 35 代。
+  // 上一次登记（registration_version 比当前小）留下的交付证据，自报 g000035。
   await d.admin.query(`insert into clued_private.fleet_node_delivery_evidence_v1(node_id,user_id,registration_version,binding_generation,
       heartbeat_sequence,observed_at,evidence_sha256,evidence)
     select n.node_id,n.user_id,n.version-1,n.binding_generation,l.heartbeat_sequence,l.last_heartbeat_at,$2,$3
     from clued_private.ci_nodes_v1 n join clued_private.ci_node_liveness_v1 l using(node_id,user_id) where n.node_id=$1`,
-  [desk.id, d.digest('stale evidence'), { schemaVersion: 1, nodeId: desk.id, packageGeneration: 35, windowsSourceSha256: s36,
+  [desk.id, d.digest('stale evidence'), { schemaVersion: 2, nodeId: desk.id, packageVersion: 'g000035', windowsSourceSha256: s36,
     linuxSourceSha256: s36 }]);
   const seen = await view(d);
   assert.equal(seen.status, 'ok', JSON.stringify(seen));
-  const generation = Object.fromEntries(seen.nodes.map(node => [node.name, node.generation]));
-  // 对照（保回归）：Source 对不上任何封存包、也没有证据，就没有代号，不猜。
-  assert.deepEqual(generation, { desk: 36, stranger: null }, JSON.stringify(seen.nodes));
+  const versions = Object.fromEntries(seen.nodes.map(node => [node.name, node.version]));
+  // 对照（保回归）：Source 对不上任何封存包、也没有证据，就没有版本，不猜。
+  assert.deepEqual(versions, { desk: 'g000036', stranger: null }, JSON.stringify(seen.nodes));
 });
 
 // 任务 5fb01d08（PLAN-5fb01d08-queue-display-20261211 §三 A）：页面的批号是 PR 上能核对的 S（test_sha），视图要把它交出来；

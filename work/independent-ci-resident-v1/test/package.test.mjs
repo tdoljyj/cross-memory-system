@@ -503,5 +503,4 @@ test('package: the upgrader copy after the upgrade-ordinal rename differs from t
   assert.notEqual(copy.manifestSha256, OLD_UPGRADER_MANIFEST_SHA256, 'the frozen copy changed, so installed old copies cannot be upgraded in place');
   const paths = copy.manifest.files.map(f => f.path);
   assert.ok(paths.includes('upgrader/src/upgrade-ordinals.mjs'), 'upgrade-ordinals.mjs is in the frozen copy');
-  assert.equal(paths.includes('upgrader/src/generations.mjs'), false, 'generations.mjs is gone from the frozen copy');
 });

@@ -97,40 +97,28 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const sha = b => createHash('sha256').update(b).digest('hex');
 const need = (ok, code, detail) => { if (!ok) throw new Refused(code, detail); };
 
-// ---- LEGACY transition entry (naming PR-C, task b886f783; PR-G deletes it once both nodes report evidence v2 on the new layout) ----
-// A node installed before the rename still carries the old names in what it wrote: upgrade\current.json (`generation`, `linux.generation`,
-// contract resident-generation/1) and the Linux version facts (linux-version-facts/1, `generation`, `staged.generation`). The reinstall of
-// that node reads them here, once, and everything after this function (judgeNode, the plan, the Python tools' input copies) sees the new
-// names only. A record that names two different ordinals, or none, is refused before W1 (the node is not described).
-const LEGACY_CURRENT_CONTRACT = 'clued.independent-ci.resident-generation/1';
-const ORDINAL_CURRENT_CONTRACT = 'clued.independent-ci.resident-upgrade-ordinal/1';
-const LEGACY_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1';
+// ---- the installed node's upgrade ordinal (naming PR-G, task b886f783: the reads of the old names are deleted) ----
+// upgradecurrent.json names its ordinal `upgradeOrdinal` and so does its `linux` record; a record without it (or with anything but a positive
+// integer) is refused before W1 (the node is not described). The old key and the old contract are no longer read: both nodes carry the new layout.
 const FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2';
 const isOrdinal = v => Number.isSafeInteger(v) && v >= 1;
-function ordinalOf(obj, where) {
-  const has = k => obj !== null && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, k);
-  const named = ['upgradeOrdinal', 'generation'].filter(has).map(k => obj[k]);
-  need(named.length > 0 && named.every(isOrdinal), 'FLEET_INSTALL_STATE_ORDINAL_INVALID', { where, found: named.length ? named : null });
-  need(named.every(v => v === named[0]), 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT', { where, found: named });
-  return named[0];
+const isRecord = o => o !== null && typeof o === 'object' && !Array.isArray(o);
+function requireOrdinals(current) {
+  need(isRecord(current) && isOrdinal(current.upgradeOrdinal), 'FLEET_INSTALL_STATE_ORDINAL_INVALID', { where: 'current.json', found: isRecord(current) ? (current.upgradeOrdinal ?? null) : null });
+  if (current.linux !== undefined) need(isRecord(current.linux) && isOrdinal(current.linux.upgradeOrdinal), 'FLEET_INSTALL_STATE_ORDINAL_INVALID',
+    { where: 'current.json linux', found: isRecord(current.linux) ? (current.linux.upgradeOrdinal ?? null) : null });
+  return current;
 }
-// current: the parsed upgrade\current.json of the installed node -> { upgradeOrdinal, linuxUpgradeOrdinal (null: no linux record), current (new names only) }
-export function readLegacyInstallState(current) {
-  const upgradeOrdinal = ordinalOf(current, 'current.json');
-  const hasLinux = current.linux !== undefined;
-  const linuxUpgradeOrdinal = hasLinux ? ordinalOf(current.linux, 'current.json linux') : null;
-  const { generation: _g, linux, ...rest } = current;
-  const { generation: _lg, ...linuxRest } = hasLinux ? linux : {};
-  return { upgradeOrdinal, linuxUpgradeOrdinal, current: {
-    ...rest, ...(rest.contract === LEGACY_CURRENT_CONTRACT ? { contract: ORDINAL_CURRENT_CONTRACT } : {}), upgradeOrdinal,
-    ...(hasLinux ? { linux: { ...linuxRest, upgradeOrdinal: linuxUpgradeOrdinal } } : {}) } };
-}
-// facts: the parsed version-facts.json of the Linux half -> the same facts with the new names (a /2 document comes back as it is)
+// ---- LEGACY, permanent (naming PR-G; a sealed kit's bytes never change): the sealed kit of an earlier Release carries its template node's ----
+// Linux version facts as that node wrote them (linux-version-facts/1, `generation`, `staged.generation`). readKit reads them here, once, and the
+// facts and the bytes handed on to the new node are the /2 document. Only the kit reads this; a node's own facts are /2 only.
+const LEGACY_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1';
+// facts: the parsed version-facts.json of the sealed kit's template -> the same facts with the new names (a /2 document comes back as it is)
 export function readLegacyLinuxFacts(facts) {
   if (facts?.contract !== LEGACY_FACTS_CONTRACT) return facts;
   const { generation, staged, ...rest } = facts;
   need(isOrdinal(generation), 'LINUX_VERSION_FACTS_REFUSED', { where: 'version-facts/1 generation' });
-  const stagedNew = staged !== null && typeof staged === 'object' && !Array.isArray(staged) && Object.hasOwn(staged, 'generation')
+  const stagedNew = isRecord(staged) && Object.hasOwn(staged, 'generation')
     ? (({ generation: g, ...r }) => ({ ...r, upgradeOrdinal: g }))(staged) : staged;
   return { ...rest, contract: FACTS_CONTRACT, upgradeOrdinal: generation, staged: stagedNew };
 }
@@ -288,7 +276,7 @@ export function judgeNode(f, { now = Date.now() } = {}) {
     const identity = fleetInstallIdentity(f.receiptBytes, input(f.currentBytes, 'upgrade', 'current.json'));
     need(identity !== null, 'NODE_RECEIPT_NOT_THE_CURRENT_UPGRADE_ORDINAL');
     ({ receipt } = identity);
-    current = readLegacyInstallState(identity.current).current;
+    current = requireOrdinals(identity.current);
   });
   // the installed record: its manifest's hashes and the receipt's
   const raw = f.raw;
@@ -335,17 +323,13 @@ export function judgeNode(f, { now = Date.now() } = {}) {
   // DESIGN section 73: it need not be the upgrade ordinal current.json names. A launch that stopped after Linux B leaves the Linux side at
   // that package and the Windows side at the one before it; the reinstall replaces both, each from what it is now (Linux A compares
   // the live host with expectedInstalledLinux as root), so no stop can leave a node this command cannot describe.
-  let { factsBytes } = f;
+  const { factsBytes } = f;
   let facts = null;
   const roles = {};
   let linuxHost = null;
   if (check(() => {
     input(factsBytes, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
     try { facts = pyLoads(new TextDecoder('utf-8', { fatal: true }).decode(factsBytes)); } catch { throw new Refused('LINUX_VERSION_FACTS_REFUSED'); }
-    if (facts?.contract === LEGACY_FACTS_CONTRACT) {
-      facts = readLegacyLinuxFacts(facts);
-      factsBytes = Buffer.from(pyDumps(facts), 'utf8');
-    }
   })) {
     check(() => need(facts?.contract === 'clued.independent-ci.linux-version-facts/2' && facts.staged === null && facts.pinsOk === true, 'LINUX_VERSION_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL'));
     const named = check(() => need(Number.isSafeInteger(facts?.upgradeOrdinal) && facts.upgradeOrdinal >= 1 && HEX64.test(facts.manifestSha256 ?? '') && HEX64.test(facts.ciSourceManifestSha256 ?? ''), 'LINUX_VERSION_FACTS_REFUSED'));
@@ -822,7 +806,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   const installed = path.join(inputs, 'installed');
   await fs.mkdir(path.join(installed, 'roles-v3'), { recursive: true });
   await writeNew(path.join(installed, 'version-facts.json'), node.factsBytes);
-  // the installed node's current.json with the new names only (readLegacyInstallState): what prep.py and rehearse.py read is never the old shape
+  // the installed node's current.json (new names only, requireOrdinals): what prep.py and rehearse.py read is never the old shape
   await writeNew(path.join(installed, 'current.json'), JSON.stringify(node.current, null, 2) + '\n');
   for (const role of FORMAL_ROLES) {
     await writeNew(path.join(installed, 'roles-v3', `${role}.json`), node.roles[role].policyBytes);
@@ -1011,9 +995,9 @@ export function readKit(bytes) {
   need(exact(t, ['versionFacts', 'roles', 'formalSourceManifest', 'publicKeyPem', 'keyId', 'toolchainNodeSha256']), 'FIRST_INSTALL_KIT_REFUSED', 'template');
   let factsBytes = unb64(t.versionFacts, 'FIRST_INSTALL_KIT_REFUSED', 'versionFacts');
   let facts = pyLoads(factsBytes.toString('utf8'));
-  // LEGACY (naming PR-F, task b886f783; deleted with the legacy entry above): the sealed kit of an earlier Release carries its template node's
-  // facts as that node wrote them (linux-version-facts/1, `generation`), and a sealed kit's bytes never change (PREPARE_SEALED_TEMPLATE_REFUSED).
-  // Read here as readNode reads a node's own: the facts and the bytes handed on to the new node (first-install.py and the launcher assert /2)
+  // LEGACY, permanent (naming PR-F, task b886f783; the entry in config/naming-vocabulary.json): the sealed kit of an earlier Release carries its
+  // template node's facts as that node wrote them (linux-version-facts/1, `generation`), and a sealed kit's bytes never change
+  // (PREPARE_SEALED_TEMPLATE_REFUSED). The facts and the bytes handed on to the new node (first-install.py and the launcher assert /2)
   // are the /2 document. Only the old format is let through; a /1 that is not a settled ordinal is refused below like a /2 that is not.
   if (facts?.contract === LEGACY_FACTS_CONTRACT) {
     try { facts = readLegacyLinuxFacts(facts); } catch (e) { if (e instanceof Refused) throw new Refused('FIRST_INSTALL_KIT_TEMPLATE_NOT_A_SETTLED_UPGRADE_ORDINAL', e.detail); throw e; }

@@ -54,9 +54,10 @@ class History(unittest.TestCase):
                                                'linux': {self.key: 1, 'manifestSha256': 'c' * 64, 'ciSourceManifestSha256': 'b' * 64}})
         self.ords = '' if L else 'o1 o2 '
         self.gens = 'g1 g2 ' if L else ''
+        # The uninstall script's plan no longer has the upgrade-v1 / generations lines (PR-G); the checker still reads a plan that has them.
         lines = ['active=', 'opt=yes', 'units=clued-ci-worker@.service', 'saved-wsl-conf=',
                  'upgrade-v2=' + ('' if L else 'yes'), 'upgrade-ordinals=' + self.ords,
-                 'upgrade-v1=' + ('yes' if L else ''), 'generations=' + self.gens,
+                 *(['upgrade-v1=yes', 'generations=' + self.gens] if L else []),
                  'archive=yes', 'staging=', 'upgrade-state=current.json ' + self.rec1 + ' ' + self.rec2 + ' ',
                  'saved-plans= install-plan.json ' + ('upgrade-v1-install-plan.json' if L else 'upgrade-v2-install-plan.json')]
         self.plan = '\n'.join(lines) + '\n' + json.dumps({'status': 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN',
@@ -152,15 +153,16 @@ class History(unittest.TestCase):
         bash = os.environ.get('CLUED_TEST_BASH') or shutil.which('bash')
         if not bash or (os.name == 'nt' and 'git' not in bash.lower()):
             self.skipTest('needs non-WSL bash')
+        if self.LEGACY:
+            self.skipTest('the uninstall script no longer moves the layout before the ordinal rename (PR-G); the checker still reads it')
         if os.name == 'posix':
             self.write(self.state / 'upgrade/.tool.lock', b'')
         snap = self.capture()
         keep = self.root / 'kept'
         source = ROOT.parent / 'linux/uninstall-resident-linux.sh'
         code = ('source "$1"; CI_OPT="$2/opt/clued-independent-ci"; STATE="$2/var/lib/clued-independent-ci"; '
-                'UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; UPG_V1="$CI_OPT/upgrade-v1"; GENS_V1="$CI_OPT/generations"; ARCH="$CI_OPT/archive"; '
+                'UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; ARCH="$CI_OPT/archive"; '
                 'UPG_STATE="$STATE/resident/upgrade"; SAVED_PLANS="$STATE/resident/install-plan.json $STATE/resident/upgrade-v2-install-plan.json"; '
-                'SAVED_PLANS_V1="$STATE/resident/upgrade-v1-install-plan.json"; '
                 'keep_upgrade_channel "$3"')
         result = subprocess.run([bash, '--noprofile', '--norc', '-c', code, 'x', source.as_posix(), self.root.as_posix(), keep.as_posix()],
                                 capture_output=True, text=True, encoding='utf-8', timeout=30)

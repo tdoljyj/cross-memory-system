@@ -38,13 +38,13 @@ const read = async (filename, limit = SMALL) => {
 
 // d81efffe：已装版本。带外重装（bootstrap -From）不产生 Broker 投递证据链，台账到不了 CURRENT；已装版本以本机版本串为准：
 // install\install-receipt.json（bootstrap 的安装回执）与 config\installed-version.json（首装/升级的已装标记）各带一个已装记录。
-// 过渡期两名都读：旧名 config\installed-package.json 与旧键 installedPackage 照读，两台重装完成后删（方案 §4.2）。
+// 回执的键是 installedPackage（回执合同不改），标记的键是 installedVersion。
 // upgrade\current.json 只有本机升级序号与摘要、没有版本串，不参与。
-const INSTALLED_RECORD_FILES = [['install', 'install-receipt.json'], ['config', 'installed-version.json'], ['config', 'installed-package.json']];
+const INSTALLED_RECORD_FILES = [[['install', 'install-receipt.json'], 'installedPackage'], [['config', 'installed-version.json'], 'installedVersion']];
 async function installedPackageVersion(root) {
-  for (const parts of INSTALLED_RECORD_FILES) {
+  for (const [parts, key] of INSTALLED_RECORD_FILES) {
     const doc = await read(path.join(root, ...parts), 1024 * 1024);
-    const version = (doc?.installedVersion ?? doc?.installedPackage)?.version;
+    const version = doc?.[key]?.version;
     if (versionOrderOf(version) !== null) return version;
   }
   return null;

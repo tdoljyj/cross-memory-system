@@ -1750,21 +1750,17 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
     $fixtureNow = $t0.AddMinutes(1)
     $null = & $publish $t0.AddMinutes(15) 5 $false
     Yes ((Get-FleetReinstallDelivery $operator $ReinstallOperation).operationId -ceq $ReinstallOperation) 'delivery:entry-live-delivery-passes'
-    # LEGACY (delete when both nodes are reinstalled): an old install's current.json 'generation' and pending.json 'installGeneration'
-    # are still read; a record carrying the new key and the old one with different values is refused (named 'upgradeOrdinal').
+    # A record that still has the old keys (current.json 'generation', pending.json 'installGeneration') and no upgradeOrdinal is no longer read: the entry names 'upgradeOrdinal'.
     $pendingFile = Join-Path $FleetDeliveryRoot 'pending.json'; $currentFile = Join-Path $FleetResidentRoot 'upgrade\current.json'
     $p0 = [IO.File]::ReadAllText($pendingFile) | ConvertFrom-Json; $c0 = [IO.File]::ReadAllText($currentFile) | ConvertFrom-Json
     $p0.PSObject.Properties.Remove('upgradeOrdinal'); $p0 | Add-Member -NotePropertyName installGeneration -NotePropertyValue 5
     $c0.PSObject.Properties.Remove('upgradeOrdinal'); $c0 | Add-Member -NotePropertyName generation -NotePropertyValue 5
     & $put $pendingFile $p0; & $put $currentFile $c0
-    Yes ((Get-FleetReinstallDelivery $operator $ReinstallOperation).operationId -ceq $ReinstallOperation) 'delivery:entry-reads-the-legacy-install-keys'
-    $c0 | Add-Member -NotePropertyName upgradeOrdinal -NotePropertyValue 6
-    & $put $currentFile $c0
     $caught = $null
     try { $null = Get-FleetReinstallDelivery $operator $ReinstallOperation } catch { $caught = $_ }
     $named = @(if ($caught -and $caught.Exception.Data.Contains('problems')) { $caught.Exception.Data['problems'] })
     Yes ($null -ne $caught -and $caught.Exception.Message -ceq 'FLEET_REINSTALL_SUBJECT_CHANGED' -and $named -ccontains 'upgradeOrdinal') (
-      "delivery:entry-refuses-conflicting-ordinal-keys (got: $(if ($caught) { $caught.Exception.Message }) [$($named -join ',')])")
+      "delivery:entry-refuses-old-install-keys (got: $(if ($caught) { $caught.Exception.Message }) [$($named -join ',')])")
   } finally {
     $script:Work = $saved.Work; $script:Self = $saved.Self; $script:From = $saved.From
     $script:ReinstallPreflight = $null; $script:ReinstallClaimed = $false; $script:ReinstallFinished = $false

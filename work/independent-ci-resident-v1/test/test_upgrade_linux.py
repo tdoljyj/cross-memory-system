@@ -895,39 +895,38 @@ class ReinstallTests(World):
         self.assertTrue(all(tool.verify(self.P, self.host, 2)['checks'].values()))
 
 
-class UninstallBothLayouts(unittest.TestCase):
-    """Naming PR-C: the uninstall script of the new package moves the upgrade channel of BOTH layouts into the evidence directory
-    (never deletes): upgrade-v1 + generations + upgrade/g<N>.json + upgrade-v1-install-plan.json of a node installed before the rename,
-    and upgrade-v2 + upgrade-ordinals + upgrade/o<N>.json + upgrade-v2-install-plan.json."""
+class UninstallMovesOrdinalLayout(unittest.TestCase):
+    """The uninstall script moves the upgrade channel (upgrade-v2 + upgrade-ordinals + upgrade/o<N>.json + upgrade-v2-install-plan.json)
+    into the evidence directory, never deletes it. The layout before the ordinal rename is gone from every node (naming task b886f783
+    PR-G): the script no longer names it, neither in the plan text nor in the move."""
 
-    def test_the_old_and_the_new_upgrade_layouts_are_both_moved(self):
+    def test_the_upgrade_channel_is_moved_and_the_plan_has_only_the_ordinal_layout(self):
         with tempfile.TemporaryDirectory(prefix='clued-uninst-') as d:
             root = pathlib.Path(d).as_posix()
             opt, state = f'{root}/opt/clued-independent-ci', f'{root}/var/lib/clued-independent-ci/resident'
-            files = ['upgrade-v1/manifest.json', 'generations/g1/resident-v1/x', 'upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1/x',
-                     'archive/next-a/y']
+            files = ['upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1/x', 'archive/next-a/y']
             for rel in files:
                 write(f'{opt}/{rel}', b'x')
-            for rel in ('g1.json', 'o2.json', 'current.json'):
+            for rel in ('o2.json', 'current.json'):
                 write(f'{state}/upgrade/{rel}', b'{}')
-            for rel in ('install-plan.json', 'upgrade-v1-install-plan.json', 'upgrade-v2-install-plan.json'):
+            for rel in ('install-plan.json', 'upgrade-v2-install-plan.json'):
                 write(f'{state}/{rel}', b'{}')
             keep = f'{root}/var/lib/clued-independent-ci/resident-uninstalled-T'
             call = ('source "$1"; CI_OPT="$2/opt/clued-independent-ci"; STATE="$2/var/lib/clued-independent-ci"; '
-                    'UPG_V1="$CI_OPT/upgrade-v1"; GENS_V1="$CI_OPT/generations"; UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; '
+                    'UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; '
                     'ARCH="$CI_OPT/archive"; UPG_STATE="$STATE/resident/upgrade"; '
                     'SAVED_PLANS="$STATE/resident/install-plan.json $STATE/resident/upgrade-v2-install-plan.json"; '
-                    'SAVED_PLANS_V1="$STATE/resident/upgrade-v1-install-plan.json"; '
                     'upgrade_channel_text; keep_upgrade_channel "$3"')
             r = subprocess.run([BASH, '-c', call, 'x', (R / 'linux' / 'uninstall-resident-linux.sh').as_posix(), root, keep], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
-            for line in ('upgrade-v1=yes', 'generations=g1 ', 'upgrade-v2=yes', 'upgrade-ordinals=o1 '):
+            for line in ('upgrade-v2=yes', 'upgrade-ordinals=o1 '):
                 self.assertIn(line, r.stdout)
-            for p in ('upgrade-v1', 'generations', 'upgrade-v2', 'upgrade-ordinals', 'archive'):
+            self.assertEqual([line.split('=')[0] for line in r.stdout.splitlines()],
+                             ['upgrade-v2', 'upgrade-ordinals', 'archive', 'staging', 'upgrade-state', 'saved-plans'])
+            for p in ('upgrade-v2', 'upgrade-ordinals', 'archive'):
                 self.assertFalse(os.path.lexists(f'{opt}/{p}'), f'moved away: {p}')
-            for p in ('upgrade-v1/manifest.json', 'generations/g1/resident-v1/x', 'upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1/x',
-                      'opt-archive/next-a/y', 'upgrade-state/g1.json', 'upgrade-state/o2.json', 'install-plan.json', 'upgrade-v1-install-plan.json',
-                      'upgrade-v2-install-plan.json'):
+            for p in ('upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1/x', 'opt-archive/next-a/y', 'upgrade-state/o2.json',
+                      'install-plan.json', 'upgrade-v2-install-plan.json'):
                 self.assertTrue(os.path.lexists(f'{keep}/{p}'), f'kept, not deleted: {p}')
 
 

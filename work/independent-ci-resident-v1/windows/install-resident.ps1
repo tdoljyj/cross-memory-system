@@ -1819,8 +1819,7 @@ function Write-ResidentInstallReceipt([string]$root, $receipt, $identity, [strin
   $digest = Sha256File $file
   if ($null -ne $identity) {
     # The service can read config but cannot write it or read the administrator-only receipt.
-    # task b886f783 PR-B (plan 4.2): the installed marker is config\installed-version.json with key installedVersion; the old name installed-package.json is no longer written.
-    # Readers accept both names during the transition (old installs keep the old file until reinstalled).
+    # The installed marker is config\installed-version.json with key installedVersion.
     $versionEvidence = [ordered]@{ installedVersion = $identity; packageManifestSha256 = $packageManifestSha; installReceiptSha256 = $digest }
     Write-New (Join-Path $root 'config\installed-version.json') ($encoding.GetBytes(($versionEvidence | ConvertTo-Json -Compress)))
   }
