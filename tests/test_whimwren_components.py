@@ -525,7 +525,8 @@ class ClaudeCodePluginReleaseTest(unittest.TestCase):
         for name in ("scripts/build_claude_code_plugin.py", "scripts/whimwren_components.py"):
             self.write(name, (ROOT / name).read_text(encoding="utf-8"))
         self.write("skills/whimwren/SKILL.md", "skill\n")
-        for name in ("run_python.sh", "whimwren_capture_guard.py", "whimwren_rules.py", "whimwren_rules_words.json",
+        for name in ("run_python.sh", "whimwren_capture_guard.py", "whimwren_decision_reminder.py", "whimwren_key_reminder.py",
+                     "whimwren_key_restore.py", "whimwren_key_state.py", "whimwren_rules.py", "whimwren_rules_words.json",
                      "whimwren_work_claim_guard.py", "whimwren_work_write_set.py"):
             self.write(f"scripts/hooks/{name}", "hook\n")
         self.write(f"{self.PLUGIN}/.claude-plugin/plugin.json", '{\n  "version": "1.0.0",\n  "name": "whimwren"\n}\n')

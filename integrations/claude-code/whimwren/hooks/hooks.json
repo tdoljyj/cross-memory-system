@@ -35,6 +35,31 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "startup|resume|clear|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_key_reminder.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_key_restore.py\"",
+            "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_decision_reminder.py\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -54,6 +79,16 @@
               "client_session_id": "${session_id}"
             },
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_key_reminder.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_decision_reminder.py\"",
+            "timeout": 10
           }
         ]
       }
@@ -100,6 +135,37 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*__whimwren_(work_(claim|renew|takeover|release)|session_resume)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_key_reminder.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*__whimwren_(work_(claim|renew|takeover)|session_(resume|checkpoint)|record_mutate|decision_supersede)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_decision_reminder.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_key_reminder.py\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SubagentStart": [
@@ -114,6 +180,16 @@
               "client_session_id": "${session_id}"
             },
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_key_reminder.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_decision_reminder.py\"",
+            "timeout": 10
           }
         ]
       }

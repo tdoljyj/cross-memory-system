@@ -11,6 +11,8 @@ Sources (left) and their copies under integrations/claude-code/whimwren/ (right)
   skills/whimwren/**                    -> skills/whimwren/**
   scripts/hooks/run_python.sh        -> hooks/run_python.sh
   scripts/hooks/whimwren_capture_guard.py -> hooks/whimwren_capture_guard.py
+  scripts/hooks/whimwren_decision_reminder.py -> hooks/whimwren_decision_reminder.py
+  scripts/hooks/whimwren_key_*.py        -> hooks/whimwren_key_*.py (reminder, restore, state)
   scripts/hooks/whimwren_rules.py        -> hooks/whimwren_rules.py
   scripts/hooks/whimwren_rules_words.json -> hooks/whimwren_rules_words.json
   scripts/hooks/whimwren_work_claim_guard.py -> hooks/whimwren_work_claim_guard.py
@@ -58,6 +60,10 @@ COPIES = [
     ("skills/whimwren", "skills/whimwren"),
     ("scripts/hooks/run_python.sh", "hooks/run_python.sh"),
     ("scripts/hooks/whimwren_capture_guard.py", "hooks/whimwren_capture_guard.py"),
+    ("scripts/hooks/whimwren_decision_reminder.py", "hooks/whimwren_decision_reminder.py"),
+    ("scripts/hooks/whimwren_key_reminder.py", "hooks/whimwren_key_reminder.py"),
+    ("scripts/hooks/whimwren_key_restore.py", "hooks/whimwren_key_restore.py"),
+    ("scripts/hooks/whimwren_key_state.py", "hooks/whimwren_key_state.py"),
     ("scripts/hooks/whimwren_rules.py", "hooks/whimwren_rules.py"),
     ("scripts/hooks/whimwren_rules_words.json", "hooks/whimwren_rules_words.json"),
     ("scripts/hooks/whimwren_work_claim_guard.py", "hooks/whimwren_work_claim_guard.py"),
