@@ -15,7 +15,7 @@ public static class PureTestsV2 {
  static void ProfileCases(Dictionary<string,object> fixture){
   var vectors=fixture["nodeProfileVectors"]as object[];Yes(vectors!=null&&vectors.Length>=20,"shared-profile-vectors-present");
   foreach(object item in vectors){var row=(Dictionary<string,object>)item;var node=row["node"]as Dictionary<string,object>;
-   if((bool)row["accepted"]){var p=NodeProfileV2.FromDictionary(node);Yes(p.CanonicalJson==(string)row["canonicalJson"],"profile-JS-canonical");Yes(p.Sha256==(string)row["sha256"],"profile-JS-hash");Yes(!p.CanonicalJson.EndsWith("\n"),"profile-no-LF");}
+   if((bool)row["accepted"]){var p=NodeProfileV2.FromDictionary(node);Yes(p.CanonicalJson==(string)row["canonicalJson"],"profile-JS-canonical");Yes(p.Sha256==(string)row["sha256"],"profile-JS-hash");Yes(!p.CanonicalJson.EndsWith("\n"),"profile-no-LF");Yes(p.ControllerAccount==(p.RunnerService.StartsWith("actions.runner.tdoljyj-cross-memory-system.whimwren-ci-",StringComparison.Ordinal)?"whimwren-control":"clued-control")&&p.ControlBrandName==p.ControllerAccount.Replace("-control",""),"profile-controller-account-of-brand");}
    else{string code=null;try{NodeProfileV2.FromDictionary(node);}catch(InvalidOperationException e){code=e.Message;}Yes(code==(string)row["code"],"profile-shared-refusal");}
   }
   var actual=NodeProfileV2.FromDictionary((Dictionary<string,object>)fixture["node"]);Yes(actual.Sha256==(string)fixture["nodeProfileSha256"],"fixture-profile-JS-hash");

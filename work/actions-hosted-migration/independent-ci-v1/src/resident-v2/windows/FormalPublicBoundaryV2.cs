@@ -249,7 +249,7 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
   if(Int(config,"appId")!=5368905||Int(config,"installationId")!=172706661||Int(config,"repositoryId")!=1334673495)Deny("FIXED_APP_REPOSITORY_REQUIRED");
   if(Sha(config,"acceptanceSha256")!=AcceptanceHash||Sha(config,"sourceManifestSha256")!=SourceManifestHash||Sha(config,"controllerNodeSha256")!=nodeHash)Deny("INSTALLED_PUBLIC_BINDING_CHANGED");SixChecks(config);
   var accepted=Parse(Read(Record+"\\acceptance.json",AcceptanceHash,true));NoLegacy(accepted);Exact(accepted,"contract","clued.independent-ci.accepted-installation/2");Exact(accepted,"domain","production");
-  True(accepted,"accepted");True(accepted,"workerCannotReadController");Exact(accepted,"hostname",NodeProfileV2.Current.Hostname);Exact(accepted,"platform","win32");Exact(accepted,"arch","x64");Exact(accepted,"controllerAccount","clued-control");
+  True(accepted,"accepted");True(accepted,"workerCannotReadController");Exact(accepted,"hostname",NodeProfileV2.Current.Hostname);Exact(accepted,"platform","win32");Exact(accepted,"arch","x64");Exact(accepted,"controllerAccount",NodeProfileV2.Current.ControllerAccount);
   if(NodeProfileV2.FromDictionary(At(accepted,"node")as Dictionary<string,object>).CanonicalJson!=NodeProfileV2.Current.CanonicalJson)Deny("NODE_PROFILE_ACCEPTANCE_CHANGED");
   if(!(At(accepted,"claimBound") is bool)||(bool)At(accepted,"claimBound"))Deny("CLAIM_FREE_ACCEPTANCE_REQUIRED");
   foreach(string key in new[]{"sourceAcceptanceRef","hostQualificationRef","ownerAuthorizationRef","publisherQualificationRef","ciPrincipalQualificationRef","ownerPackageAcceptanceRef","installationReceiptRef","ownerDecisionRef","ownerReceiptRef"})Ref(accepted,key);

@@ -32,7 +32,14 @@ const g4Unrename=text=>{assert.equal(text.startsWith('name: whimwren-g4-database
 const G4_ART_BLOB='9091ddca2318e7679dfc55d91e2daca22fa682b9';
 const g4ArtUnrename=text=>{const now='          name: whimwren-tested-tree-';assert.equal(text.split(now).length,2,G4_FILE);
   return text.replace(now,'          name: clued-tested-tree-');};
-const readDiskArt=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
+// Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json（两处），
+// 盘上是这一版（0a7c68f1）；改回旧值就是它的前一版（G4_ART_BLOB）。往前比对的各段先还原这两处。
+const G4_TMP_BLOB='0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07';
+const g4TmpUnrename=text=>{const now='${{ runner.temp }}/whimwren-tested-tree.json';assert.equal(text.split(now).length,3,G4_FILE);
+  return text.replaceAll(now,'${{ runner.temp }}/clued-tested-tree.json');};
+const readDiskTmp=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
+  return file===G4_FILE?g4TmpUnrename(text):text;};
+const readDiskArt=file=>{const text=readDiskTmp(file);
   return file===G4_FILE?g4ArtUnrename(text):text;};
 const readDisk=file=>{const text=readDiskArt(file);
   return file===NODE22_FILE?node22Unrename(text):file===G4_FILE?g4Unrename(text):text;};
@@ -63,13 +70,33 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B7 第 3 步又预登记了两个（gitleaks / trivy 的 scan-start 钉住值换成读取方改名那一版）。
   // Whimwren 改名 B7 第 3 步：G4 显示名改成 whimwren-g4-database，同一 PR 登记一个。
   // Whimwren 改名 B7（工件名）：G4 工件名改成 whimwren-tested-tree-，同一 PR 登记一个。
-  assert.equal(sources(decoded).length,78);
+  // Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件改成 whimwren-tested-tree.json，同一 PR 登记一个；
+  // IFE2E 的临时文件与工件名改成 whimwren-tested-tree*，先预登记一个（盘上仍是已装的那一版）。
+  assert.equal(sources(decoded).length,80);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  // Whimwren 改名 B7（收尾，预登记）：IFE2E 的 tested-tree 改名版只在登记簿里，盘上仍是它的前一版；先剥掉。
+  {
+    const file='.github/workflows/information-flow-e2e.yml',blob='1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e';
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),'5d46d256ee9a63594b1c7e624bfb4049ef6ad230',file);
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob]),file);
+    delete oldRoles.workflows[file].sources[blob];
+  }
+  // Whimwren 改名 B7（收尾）：G4 临时文件改名版已在盘上，它的前一版（G4_ART_BLOB）仍登记着；先剥掉。
+  {
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${G4_FILE}`,import.meta.url),'utf8')),G4_TMP_BLOB,G4_FILE);
+    assert.equal(workflowBlob(readDiskTmp(G4_FILE)),G4_ART_BLOB,G4_FILE);
+    assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_TMP_BLOB).length,1,G4_FILE);
+    original.workflows[G4_FILE].accepted_sources=original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob!==G4_TMP_BLOB);
+    assert.ok(Array.isArray(oldRoles.workflows[G4_FILE].sources[G4_TMP_BLOB]),G4_FILE);
+    delete oldRoles.workflows[G4_FILE].sources[G4_TMP_BLOB];
+  }
   // Whimwren 改名 B7（工件名）：G4 工件名改名版已在盘上，它的前一版（G4_LOWER_BLOB）仍登记着；先剥掉。
   {
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${G4_FILE}`,import.meta.url),'utf8')),G4_ART_BLOB,G4_FILE);
+    assert.equal(workflowBlob(readDiskTmp(G4_FILE)),G4_ART_BLOB,G4_FILE);
     assert.equal(workflowBlob(readDiskArt(G4_FILE)),G4_LOWER_BLOB,G4_FILE);
     assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_ART_BLOB).length,1,G4_FILE);
     original.workflows[G4_FILE].accepted_sources=original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob!==G4_ART_BLOB);

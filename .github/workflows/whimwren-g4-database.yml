@@ -289,7 +289,7 @@ jobs:
         if: success() && github.event_name == 'pull_request'
         env:
           REUSE_WORKFLOW: whimwren-g4-database.yml
-          REUSE_REPORT_PATH: ${{ runner.temp }}/clued-tested-tree.json
+          REUSE_REPORT_PATH: ${{ runner.temp }}/whimwren-tested-tree.json
         run: node ../../scripts/ci/clued-push-reuse.mjs --report
         working-directory: ${{ env.CLOUD_APP }}
       - name: Upload the actual PR test tree
@@ -298,7 +298,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: whimwren-tested-tree-whimwren-g4-database.yml-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/clued-tested-tree.json
+          path: ${{ runner.temp }}/whimwren-tested-tree.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

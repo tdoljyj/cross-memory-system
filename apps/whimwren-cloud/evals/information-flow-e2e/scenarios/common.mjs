@@ -39,7 +39,7 @@ export const documentOf = (segmentId, items) => ({ schema_version: 'candidate_in
   items });
 
 export const policyDoc = (taskClass, scopes, overrides = {}) => ({
-  schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: scopes,
+  schema: 'whimwren.context-policy.v1', task_class: taskClass, allowed_scopes: scopes,
   allowed_record_types: ['decision', 'note', 'profile_fact', 'state', 'task'], require_evidence: false,
   fields: { required: ['title'], optional: ['content', 'rationale'] }, max_items: 50, token_budget: 32768,
   tokenizer: TOKENIZER, freshness: { mode: 'current' }, ...overrides,

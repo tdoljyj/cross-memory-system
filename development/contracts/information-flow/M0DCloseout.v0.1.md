@@ -184,7 +184,7 @@ Model extraction (the M0-B prompts) attaches only after OD-1(a) reaches PASS, be
 
 ### 6.1 Context Policy
 
-`clued.context-policy.v1` is a versioned, digest-bound object with these fields:
+`whimwren.context-policy.v1` (until 2026-12-24 `clued.context-policy.v1`, still accepted on input) is a versioned, digest-bound object with these fields:
 
 - `task_class`;
 - allowed scopes and record types;
@@ -215,7 +215,7 @@ The Compiler builds on `scripts/phase2-qualification/minimum-context-compiler`, 
 
 ### 6.3 MSCP
 
-`clued.context-pack.v1` contains:
+`whimwren.context-pack.v1` (until 2026-12-24 `clued.context-pack.v1`) contains:
 
 - policy id and digest;
 - the complete Source Envelope: for each item, Canonical ID, version, scope, type, tier, `writer_principal`, `human_confirmed`, Evidence IDs/hashes, and currentness or lineage status;

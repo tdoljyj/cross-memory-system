@@ -795,7 +795,7 @@ L1 public.clued_agent_bindings            FOR UPDATE / FOR SHARE（按 id 排序
    integration_binding_owners_v1 行 FOR UPDATE（v0.1.4，§5.5 O6）
 L2 clued_private.authorizations_v12       FOR UPDATE / FOR SHARE
 L3 integration_installation_requests_v1   FOR UPDATE
-L4 pg_advisory_xact_lock(hashtextextended('clued.integration.claim:'||domain||':'||claim_key_sha256, 0))
+L4 pg_advisory_xact_lock(hashtextextended('whimwren.integration.claim:'||domain||':'||claim_key_sha256, 0))
    多个 key 时按 (domain, claim_key_sha256) 字典序依次加锁
 L5 integrations_v1                        FOR UPDATE（按 integration_id 排序）
 L6 integration_claims_v1 / integration_connections_v1

@@ -178,7 +178,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = '9ee86807e02cfa95729787440501773a7ff01ea207707ec36de482ffdc860b67'   # B8-J: the carried upgrade token may have either Binding prefix
+TEMPLATE_SHA = 'e94861622cb22bcd6b30ec703398b81831ccd786cb2a320586802e8be07206da'   # B7 control rename step 1: the runner check's controller account follows the runner service's brand
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])

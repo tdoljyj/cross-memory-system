@@ -742,7 +742,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
           [id])).rows[0].input_digest;
         assert.equal(issued.confirmation_view.record_type, recordType, type);
         assert.deepEqual(issued.confirmation_view.mutation.type_fields, { ...typeFields, information_flow: {
-          schema: 'clued.promotion.v1', candidate_id: id, item_type: type, input_digest: inputDigest } }, type);
+          schema: 'whimwren.promotion.v1', candidate_id: id, item_type: type, input_digest: inputDigest } }, type);
         assert.deepEqual([issued.confirmation_view.mutation.title, issued.confirmation_view.mutation.content],
           [item(type, type).summary, item(type, type).claim]);
         assert.equal(issued.confirmation_view.confidence, null, 'the item confidence never reaches the Record');
@@ -893,7 +893,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       assert.deepEqual([kView.record_type, kView.authority, kView.confidence, kView.source_refs, kView.source_unavailable_reason],
         ['note', 'inferred', 0.8, [], 'Derived knowledge; lineage in type_fields.knowledge']);
       assert.deepEqual(kView.mutation.type_fields, { note_kind: 'knowledge', knowledge: {
-        schema: 'clued.knowledge-lineage.v1', rule_id: 'knowledge.consolidate.v1',
+        schema: 'whimwren.knowledge-lineage.v1', rule_id: 'knowledge.consolidate.v1',
         sources: [...knowledgeSources].sort((a, b) => (a.id < b.id ? -1 : 1)), evidence_ids: [], candidate_id: kId } });
       const kPromoted = await post(`/v1/knowledge/candidates/${kId}/promote`, promoteInput('knowledge', kId, kIssued.body));
       assert.equal(kPromoted.status, 200, JSON.stringify(kPromoted.body));

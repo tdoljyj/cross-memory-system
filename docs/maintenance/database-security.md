@@ -221,7 +221,7 @@ stored `token_hash` as `p_token_hash` must be refused.
 The old values are kept in `clued_private.credential_proof_backup_v1`, and the
 rewritten function definitions in `clued_private.credential_function_backup_v1`.
 Both are kept until `delete_after` (seven days); the `pg_cron` job
-`clued-credential-backup-purge` then deletes them. Rollback works only while the
+`whimwren-credential-backup-purge` (`clued-credential-backup-purge` before 20261224238000) then deletes them. Rollback works only while the
 backup exists. Credentials issued after the migration were stored as verifiers
 only, so rollback leaves them unusable; reissue them.
 

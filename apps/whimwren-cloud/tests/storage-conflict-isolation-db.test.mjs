@@ -80,11 +80,11 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
   }
   await t.test('scheduler readiness and publication ledger fail closed together',async()=>{
    const check=()=>db.query('select clued_private.storage_conflict_require_scheduler_v1()');await check();
-   for(const fault of [()=>db.query('drop function cron.schedule(text,text,text)'),()=>db.query("update cron.job set active=false where jobname='clued-storage-i9-conflict'"),()=>db.query("update cron.job set command='select 1' where jobname='clued-storage-i9-conflict'"),()=>db.query("update cron.job set schedule='*/2 * * * *' where jobname='clued-storage-i9-conflict'"),()=>db.query("update cron.job set database='different_database' where jobname='clued-storage-i9-conflict'"),()=>db.query("update cron.job set username='anon' where jobname='clued-storage-i9-conflict'")]){
+   for(const fault of [()=>db.query('drop function cron.schedule(text,text,text)'),()=>db.query("update cron.job set active=false where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set command='select 1' where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set schedule='*/2 * * * *' where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set database='different_database' where jobname='whimwren-storage-i9-conflict'"),()=>db.query("update cron.job set username='anon' where jobname='whimwren-storage-i9-conflict'")]){
     await db.query('begin');try{await fault();await assert.rejects(check(),/storage_conflict_scheduler_required|storage_conflict_scheduler_unconfirmed/);}finally{await db.query('rollback');}
    }
    await db.query('begin');try{
-    await db.query("update cron.job set active=false where jobname='clued-storage-i9-conflict'");
+    await db.query("update cron.job set active=false where jobname='whimwren-storage-i9-conflict'");
     await assert.rejects(db.query('select public.test_storage_publication_v1($1,$2)',['create table public.test_failed_storage_ddl(id integer)','disabled-publication']),/storage_conflict_scheduler_unconfirmed/);
    }finally{await db.query('rollback');}
    assert.equal((await db.query("select to_regclass('public.test_failed_storage_ddl') is null absent")).rows[0].absent,true);
@@ -221,12 +221,12 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
   await t.test('all API roles are denied direct sweep, guards and isolation data',async()=>{
    await assertGatewayCloseoutBoundary(db);
    // 任务 a1710ee1：四条旧作业都是每 10 分钟、分钟错开，每个作业名恰好一行。
-   const jobs=(await db.query("select jobname,schedule,command from cron.job where jobname in ('clued-ci-lease-sweep','clued-ci-admission-failover','clued-binding-expiry-sweep','clued-storage-i9-conflict') and active order by schedule")).rows;
+   const jobs=(await db.query("select jobname,schedule,command from cron.job where jobname in ('whimwren-ci-lease-sweep','whimwren-ci-admission-failover','whimwren-binding-expiry-sweep','whimwren-storage-i9-conflict') and active order by schedule")).rows;
    assert.deepEqual(jobs.map(j=>[j.jobname,j.schedule,j.command]),[
-    ['clued-ci-lease-sweep','1-59/10 * * * *','select whimwren_private.ci_job_lease_sweep_v1()'],
-    ['clued-ci-admission-failover','2-59/10 * * * *','select whimwren_private.ci_admission_failover_tick_v1()'],
-    ['clued-binding-expiry-sweep','3-59/10 * * * *','select whimwren_private.binding_expiry_sweep_v1()'],
-    ['clued-storage-i9-conflict','4-59/10 * * * *','select whimwren_private.storage_conflict_sweep_v1()'],
+    ['whimwren-ci-lease-sweep','1-59/10 * * * *','select whimwren_private.ci_job_lease_sweep_v1()'],
+    ['whimwren-ci-admission-failover','2-59/10 * * * *','select whimwren_private.ci_admission_failover_tick_v1()'],
+    ['whimwren-binding-expiry-sweep','3-59/10 * * * *','select whimwren_private.binding_expiry_sweep_v1()'],
+    ['whimwren-storage-i9-conflict','4-59/10 * * * *','select whimwren_private.storage_conflict_sweep_v1()'],
    ],'DB scheduler registration is mandatory and exact');
    for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
     for(const signature of ['storage_conflict_sweep_v1()','storage_conflict_close_v1(uuid)','storage_conflict_close_candidate_v1(uuid)','storage_conflict_supported_v1(uuid)','storage_conflict_assert_v1(uuid,uuid,jsonb,jsonb)','storage_automatic_reconcile_v1(text,jsonb)','storage_automatic_reconcile_candidate_v1(whimwren_private.storage_jobs_v1)','storage_conflict_load_before_automatic_v1(text,jsonb)'])
