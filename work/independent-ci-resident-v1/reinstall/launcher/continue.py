@@ -263,7 +263,10 @@ def transform(source, block, new_block, extra, mode, start, fragment, finish):
     result = source.replace(block, new_block + extra, 1).replace('#endregion generic', injected + '#endregion generic', 1)
     if old_steps is not None:
         result = result.replace(old_steps, new_steps, 1)
-    head, main = result.split('#region main', 1)
+    marker = re.search(r'(?m)^#region main[ \t]*\r?$', result)   # the marker's own line alone: a comment or string naming it ahead of it must not cut here
+    need(marker is not None, 'CONTINUE_NOT_APPLIED')
+    marker_text = result[marker.start():marker.end()]
+    head, main = result[:marker.start()], result[marker.end():]
     if mode == 'after-install':
         # Carry passed results, but always run the launcher's connection gate before replaying the companion.
         need(start in POST_INSTALL, 'CONTINUE_NOT_APPLIED', start)
@@ -285,7 +288,7 @@ def transform(source, block, new_block, extra, mode, start, fragment, finish):
             lines = [line for line in main.split('\n') if line.startswith(prefix)]
             need(len(lines) == 1, 'PRIOR_LAUNCHER_STEP_BOUNDARY_CHANGED', prefix.strip())
             main = main.replace(lines[0] + '\n', (new + lines[0] if new else lines[0].replace('Step-LinuxRoot', 'Step-ContinueLinuxRoot $continue')) + '\n', 1)
-    result = head + '#region main' + main
+    result = head + marker_text + main
     need(main.count('$continue = Step-Continue') == 1 and 'Step-LinuxRoot' not in main and ('$uninstall = Step-Uninstall' in main) == (mode in ('before-uninstall', 'b-timeout', 'a-timeout'))
          and ('Step-Install' in main) == (mode != 'after-install') and ('function Step-FinishUninstall {' in result) == (mode == 'inside-uninstall'), 'CONTINUE_NOT_APPLIED')
     return result
