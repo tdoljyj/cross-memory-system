@@ -160,7 +160,7 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
     let descriptor;
     try{
       descriptor=structuredClone(await loadJob(ref));
-      if(!isContractId(descriptor?.contract,"clued.storage-job-execution/1") || descriptor.job_id!==ref.job_id || descriptor.connection_id!==ref.connection_id ||
+      if(!isContractId(descriptor?.contract,"whimwren.storage-job-execution/1") || descriptor.job_id!==ref.job_id || descriptor.connection_id!==ref.connection_id ||
         !uuid(descriptor.owner_id) || !/^[0-9a-f]{64}$/.test(descriptor.request_digest??"")) fail("CLOUD_DESCRIPTOR_INVALID");
       if(descriptor.status!=="queued") return {status:"inspection_required",execution_permitted:false};
       if(descriptor.provider!=="google-drive" || typeof descriptor.provider_subject!=="string" || !descriptor.provider_subject ||
@@ -276,7 +276,7 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
         logDiagnostic("deny","UNAUTHORIZED_WORKSPACE_MUTATION");
         return {status:"deny",error_code:"UNAUTHORIZED_WORKSPACE_MUTATION",findings,side_effects:0,execution_permitted:false};
       }
-      const authorityRequest=async input=>({contract:"clued.resource-center-authority/1",policy_version:RESOURCE_CENTER_POLICY_VERSION,
+      const authorityRequest=async input=>({contract:"whimwren.resource-center-authority/1",policy_version:RESOURCE_CENTER_POLICY_VERSION,
         profile_id:profile.profile_id,profile_version:profile.profile_version,mutation:bindResourceCenterMutation(input),
         provider_identity:await resolveProvider({profile,mutation:input})});
       const invoke=async input=>rpc(Object.freeze({...ref,...input}));
@@ -441,12 +441,12 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
         : modify ? createGoogleDriveModifyPostconditionVerifier(verifierConfig)
         : createGoogleDriveCreatePostconditionVerifier({...verifierConfig,require_effect_provider_id:true,
           get_sharing:metadata.getSharing,get_access:metadata.getVersionedAccess});
-      const proofContract=adopt ? "clued.storage-adopt-verified/1"
-        : subtree ? "clued.storage-directory-move-verified/1"
+      const proofContract=adopt ? "whimwren.storage-adopt-verified/1"
+        : subtree ? "whimwren.storage-directory-move-verified/1"
         : destructive ? DESTRUCTIVE_PROOF_CONTRACTS[mutation.operation]
-        : replace ? "clued.storage-replace-verified/1"
-        : modify ? `clued.storage-${mutation.operation}-verified/1`
-        : binary ? "clued.storage-create-verified/3" : "clued.storage-create-verified/2";
+        : replace ? "whimwren.storage-replace-verified/1"
+        : modify ? `whimwren.storage-${mutation.operation}-verified/1`
+        : binary ? "whimwren.storage-create-verified/3" : "whimwren.storage-create-verified/2";
       const host=createResourceCenterOnlineToolHost({trusted_profile:profile,resolve_artifact_online:resolveAuthority,
         mutation_effect:effect,scan_boundary:scan,clock,qualified_operations:modify||replace||destructive||subtree||adopt?[mutation.operation]:["create"],
         prepare_write:async({mutation:input,binding})=>{

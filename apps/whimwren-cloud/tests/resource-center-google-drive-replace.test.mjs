@@ -104,7 +104,7 @@ test("replace records the exact attempt, keeps the head revision, uploads, then 
   const f = effectFixture();
   const result = await f.effect(f.request);
   assert.deepEqual(f.events, ["persist", "keep:rev-1:true", "upload", "keep:rev-0:false"]);
-  assert.deepEqual(f.attempt(), { contract: "clued.storage-replace-attempt/1", intent_id: intent,
+  assert.deepEqual(f.attempt(), { contract: "whimwren.storage-replace-attempt/1", intent_id: intent,
     request_sha256: f.request.admission.binding.request_sha256, profile_id: profile.profile_id, operation: "replace", provider_file_id: "file",
     destination_path: contentMutation.destination_path, parent_id: "track", destination_file_version: "5", content_before: CONTENT_BEFORE,
     pinned_revision_id: "rev-1", previously_kept: false, content_after: contentAfter(NEW), restore_job_id: null, release_revision_ids: ["rev-0"],
@@ -245,7 +245,7 @@ test("the verifier proves the new content, the kept previous revision and the re
   assert.deepEqual({ ...result, verified_proof: undefined }, { path: contentMutation.destination_path, parent_id: "track",
     provider_file_id: "file", provider_file_version: "7", verified_proof: undefined });
   const proof = result.verified_proof;
-  assert.equal(proof.contract, "clued.storage-replace-verified/1");
+  assert.equal(proof.contract, "whimwren.storage-replace-verified/1");
   assert.deepEqual(proof.checks, { identity: true, ancestors: true, stable_state: true, content: true, revision_changed: true,
     previous_revision_kept: true, releases_observed: true });
   assert.deepEqual(proof.content_before, CONTENT_BEFORE); assert.deepEqual(proof.content_after, contentAfter(NEW));

@@ -88,7 +88,7 @@ export function createGoogleDriveAdoptPostconditionVerifier({
     const postcondition = { path: shape.source, parent_id: node.id,
       provider_file_id: shape.source_file_id, provider_file_version: before.source_file_version };
     if (!includeVerifiedProof) return Object.freeze(postcondition);
-    const verifiedProof = Object.freeze({ contract: "clued.storage-adopt-verified/1", ...postcondition, operation: "adopt",
+    const verifiedProof = Object.freeze({ contract: "whimwren.storage-adopt-verified/1", ...postcondition, operation: "adopt",
       target_kind: shape.target_kind, provider_before: structuredClone(before),
       checks: Object.freeze({ identity: true, ancestors: true, stable_state: true, unique_name: true, owned_by_me: true,
         not_shortcut: true, ...(shape.directory ? { sharing_matches_parent: true } : {}) }),

@@ -109,7 +109,7 @@ export function createGoogleDriveModifyPostconditionVerifier({
           const postcondition = { path: shape.destination, parent_id: parent.id,
             provider_file_id: fileId, provider_file_version: seen.file.version };
           if (!includeVerifiedProof) return Object.freeze(postcondition);
-          const verifiedProof = Object.freeze({ contract: `clued.storage-${shape.operation}-verified/1`,
+          const verifiedProof = Object.freeze({ contract: `whimwren.storage-${shape.operation}-verified/1`,
             ...postcondition, operation: shape.operation, source_path: shape.source,
             source_file_version: shape.source_file_version, content: { ...content }, provider_before: structuredClone(before),
             checks: Object.freeze({ identity: true, ancestors: true, stable_state: true, unique_name: true,

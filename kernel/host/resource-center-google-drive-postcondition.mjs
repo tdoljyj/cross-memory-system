@@ -173,12 +173,12 @@ export function createGoogleDriveCreatePostconditionVerifier({
         // This is emitted only after the complete metadata/content/ancestor and
         // uniqueness checks above. The fixed server bridge, never an Agent,
         // may persist it against the original started journal before revoke.
-        const verifiedProof = ref ? Object.freeze({ contract: "clued.storage-create-verified/3",
+        const verifiedProof = ref ? Object.freeze({ contract: "whimwren.storage-create-verified/3",
           ...postcondition, target_kind: "file", size, sha256: digest, mime_type: ref.mime_type,
           provider_before: structuredClone(before),
           checks: Object.freeze({ identity: true, content: true, ancestors: true,
             unique_name: true, stable_version: true, mime_type: true, sha256_checksum: true }) })
-          : Object.freeze({ contract: "clued.storage-create-verified/2",
+          : Object.freeze({ contract: "whimwren.storage-create-verified/2",
           ...postcondition, target_kind: mutation.target_kind, size, sha256: digest,
           ...(sharingDigest ? { provider_sharing_digest: sharingDigest } : {}),
           ...(accessDigest ? { provider_access_digest: accessDigest } : {}),

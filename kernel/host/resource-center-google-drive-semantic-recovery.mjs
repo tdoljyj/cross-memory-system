@@ -4,7 +4,7 @@ import { textCreateMimeType } from "./resource-center-google-drive-create-effect
 import { ancestorChain, walkAncestorChain } from "./resource-center-google-drive-ancestors.mjs";
 import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
-export const GOOGLE_DRIVE_SEMANTIC_ATTEMPT = "clued.storage-semantic-attempt/1";
+export const GOOGLE_DRIVE_SEMANTIC_ATTEMPT = "whimwren.storage-semantic-attempt/1";
 const folder = "application/vnd.google-apps.folder";
 const object = value => !!value && typeof value === "object" && !Array.isArray(value);
 const id = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(value);
@@ -238,7 +238,7 @@ export async function observeGoogleDriveSemanticAttempt({
         ? [original.provider_file_id] : []));
     const outcome = slotsMatch ? classified.outcome : now < semantic.no_effect_after_ms ? "deferred" : "conflict";
     return Object.freeze({ outcome, execution_permitted: false,
-      proof: Object.freeze({ contract: "clued.storage-semantic-observation/1", intent_id: evidence.intent_id,
+      proof: Object.freeze({ contract: "whimwren.storage-semantic-observation/1", intent_id: evidence.intent_id,
         semantic_attempt_receipt_id: semantic.receipt_id, oauth_client_id, observed_at_ms: now,
         first: { state: first.state, provider_file_version: first.provider_file_version },
         second: { state: second.state, provider_file_version: second.provider_file_version },

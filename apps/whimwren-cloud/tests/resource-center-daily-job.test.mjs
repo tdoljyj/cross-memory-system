@@ -29,6 +29,17 @@ test("same job cannot repeat after a successful process restart", async t => {
   assert.equal(f.effects, 1);
   assert.equal((await runDailyJob({ ...f, job: job() })).result.status, "committed");
 });
+test("B8: ledger rows keep the clued id, and a row written under the whimwren id still replays", async t => {
+  const f = await fixture(t), request = job();
+  await runDailyJob({ ...f, job: request });
+  const ledger = path.join(f.state_directory, "jobs.jsonl");
+  const rows = (await fs.readFile(ledger, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  assert.ok(rows.length >= 2 && rows.every(row => row.contract === "clued.resource-center-daily-job/1"));
+  await fs.writeFile(ledger, rows.map(row => JSON.stringify({ ...row, contract: "whimwren.resource-center-daily-job/1" }) + "\n").join(""));
+  const replay = await runDailyJob({ ...f, job: request });
+  assert.equal(replay.replayed, true); assert.equal(replay.contract, "clued.resource-center-daily-job/1");
+  assert.equal(f.effects, 1);
+});
 test("same job ID with changed contents is a conflict and never executes", async t => {
   const f = await fixture(t), request = job();
   await runDailyJob({ ...f, job: request });

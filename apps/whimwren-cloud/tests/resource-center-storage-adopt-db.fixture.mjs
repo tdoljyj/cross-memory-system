@@ -256,8 +256,8 @@ export async function testStorageAdopt(t, admin, server, user, decision) {
       assert.equal(row.governance_class, "ordinary"); assert.equal(row.delete_authority, false); assert.equal(row.provider_sharing_digest, null);
       const m = await journal(job);
       assert.equal(m.state, "committed");
-      assert.equal(m.provider_attempt.contract, "clued.storage-adopt-attempt/1");
-      assert.equal(m.verified_result_v2.proof.contract, "clued.storage-adopt-verified/1");
+      assert.equal(m.provider_attempt.contract, "whimwren.storage-adopt-attempt/1");
+      assert.equal(m.verified_result_v2.proof.contract, "whimwren.storage-adopt-verified/1");
       // §6.3: the settle Receipt names the observation the registration came from.
       const event = (await admin.query("select change_summary from public.whimwren_context_events where receipt_id=$1", [m.receipt_id])).rows[0].change_summary;
       assert.deepEqual(event.adopted, { observed_by: "whimwren.storage-adopt-verified/1", provider_file_id: id, provider_file_version: "7",

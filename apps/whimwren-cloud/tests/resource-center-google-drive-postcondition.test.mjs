@@ -69,7 +69,7 @@ test("opt-in durable proof is emitted only after the exact provider checks", asy
   f.request.effect_result.provider_file_id = "topic";
   const result = await f.verify(f.request);
   assert.deepEqual(result.verified_proof, {
-    contract: "clued.storage-create-verified/2", path: f.request.mutation.destination_path,
+    contract: "whimwren.storage-create-verified/2", path: f.request.mutation.destination_path,
     parent_id: "track", provider_file_id: "topic", provider_file_version: "1", target_kind: "file",
     size: String(Buffer.byteLength(f.request.mutation.content)),
     sha256: createHash("sha256").update(f.request.mutation.content).digest("hex"),
@@ -179,7 +179,7 @@ test("P6.2: a created directory carries its sharing digest only when it equals t
   };
   const same = await run({ get_sharing: async (id) => ({ id, ...sharing }) }, { destination_parent_sharing_digest: parentDigest });
   assert.equal(same.provider_sharing_digest, parentDigest);
-  assert.equal(same.contract, "clued.storage-create-verified/2");
+  assert.equal(same.contract, "whimwren.storage-create-verified/2");
   // Different sharing, another file's sharing, a failed read, no recorded
   // parent digest or no reader: no digest, as before.
   for (const [options, before] of [

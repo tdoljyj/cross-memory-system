@@ -1,5 +1,5 @@
 {
-  "schema": "clued.ci-temporary-storage-coverage/1",
+  "schema": "whimwren.ci-temporary-storage-coverage/1",
   "reviewed_source": "repository candidate; exact commit is bound by its PR",
   "policy": {
     "temporary": "TMPDIR/TMP/TEMP, Python bytecode and Wrangler logs are job-owned; built-in job lifecycle handles hard-kill leftovers subject to permissions.",

@@ -98,7 +98,7 @@ test("the adopt effect records the exact attempt and writes nothing to Drive", a
   const f = await effectFixture(fileMutation);
   const result = await f.effect(f.request);
   assert.deepEqual(f.events, ["identity", "persist"]);
-  assert.deepEqual(f.attempt(), { contract: "clued.storage-adopt-attempt/1", intent_id: intent,
+  assert.deepEqual(f.attempt(), { contract: "whimwren.storage-adopt-attempt/1", intent_id: intent,
     request_sha256: f.request.admission.binding.request_sha256, profile_id: profile.profile_id, operation: "adopt", target_kind: "file",
     provider_file_id: "file", source_path: fileMutation.source_path, provider_file_version: "9", parent_id: "track",
     binding: f.request.admission.binding });
@@ -133,7 +133,7 @@ test("the verifier proves the same item, version, owner and folder; a directory 
     const effect = await f.effect(f.request);
     const verified = await verifierFor(f.d)({ profile, mutation: f.request.mutation, provider_before: f.provider, effect_result: effect });
     const directory = mutation.target_kind === "directory";
-    assert.deepEqual(verified.verified_proof, { contract: "clued.storage-adopt-verified/1", path: mutation.source_path, parent_id: "track",
+    assert.deepEqual(verified.verified_proof, { contract: "whimwren.storage-adopt-verified/1", path: mutation.source_path, parent_id: "track",
       provider_file_id: mutation.source_file_id, provider_file_version: directory ? "4" : "9", operation: "adopt",
       target_kind: mutation.target_kind, provider_before: f.provider,
       checks: { identity: true, ancestors: true, stable_state: true, unique_name: true, owned_by_me: true, not_shortcut: true,

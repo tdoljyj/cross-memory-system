@@ -300,9 +300,9 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       assert.equal((await artifactById(revoked.id)).path, revoked.path, "revoked history keeps its old path");
       assert.equal(await artifact(target, folder.path), undefined);
       const intent = await journal(job);
-      assert.equal(intent.state, "committed"); assert.equal(intent.provider_attempt.contract, "clued.storage-subtree-move-attempt/1");
+      assert.equal(intent.state, "committed"); assert.equal(intent.provider_attempt.contract, "whimwren.storage-subtree-move-attempt/1");
       assert.deepEqual(intent.provider_attempt.subtree_sample, descriptor.subtree_sample);
-      assert.equal(intent.verified_result_v2.proof.contract, "clued.storage-directory-move-verified/1");
+      assert.equal(intent.verified_result_v2.proof.contract, "whimwren.storage-directory-move-verified/1");
       assert.equal(intent.verified_result_v2.proof.checks.subtree, true);
       assert.equal(intent.provider_attempt.descendants.length, 3, "every active registered descendant matched the registry");
       assert.equal(intent.verified_result_v2.proof.descendant_versions.length, 3);
@@ -917,7 +917,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
         [issuer, JSON.stringify({ action: "load", ...job.reference })]), /storage_scheduled_recovery_denied/);
       const descriptor = (await native.query("select public.whimwren_storage_native_recovery_load_v2($1,$2::jsonb) value",
         [issuerSecret, JSON.stringify({ action: "recovery_load", ...job.reference })])).rows[0].value;
-      assert.equal(descriptor.status, "recovery_only"); assert.equal(descriptor.attempt.contract, "clued.storage-subtree-move-attempt/1");
+      assert.equal(descriptor.status, "recovery_only"); assert.equal(descriptor.attempt.contract, "whimwren.storage-subtree-move-attempt/1");
       const patches = storage.patches;
       const metadata = createGoogleDriveMetadataApi({ get_credential: async () => ({ access_token: "fixture-subtree-access", scope: SCOPES }),
         fetch: async (url, init = {}) => { assert.equal(init.method ?? "GET", "GET"); return storage.fetch(url, init); } });

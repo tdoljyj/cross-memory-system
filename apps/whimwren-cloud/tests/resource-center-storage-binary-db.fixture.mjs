@@ -151,7 +151,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.equal(u.hostname, "www.googleapis.com");
       const method = init.method ?? "GET";
       if (method === "POST" || method === "PUT") {
-        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'contract'='clued.resource-center-provider-attempt/1' and provider_attempt->>'provider_file_id'=$1",
+        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'contract'='whimwren.resource-center-provider-attempt/1' and provider_attempt->>'provider_file_id'=$1",
           [method === "PUT" ? pendingSession?.metadata.id : "any"])).rows[0].n;
         if (method === "PUT") assert.equal(recorded, 1, "the exact attempt is durable before the upload");
       }
@@ -507,7 +507,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.equal(storage.files.get(created.provider_file_id).mimeType, "image/png");
       assert.equal(storage.sessions, 0, "multipart, no resumable session");
       const proof = (await journal(job)).verified_result_v2.proof;
-      assert.equal(proof.contract, "clued.storage-create-verified/3"); assert.equal(proof.mime_type, "image/png");
+      assert.equal(proof.contract, "whimwren.storage-create-verified/3"); assert.equal(proof.mime_type, "image/png");
       assert.equal(proof.sha256, sha(bytes)); assert.equal(proof.size, String(bytes.length));
       assert.equal((await journal(job)).provider_attempt.size, String(bytes.length));
       const swept = await staging({ action: "sweep" });
@@ -612,7 +612,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       const { verified_proof: proof, ...postcondition } = await verify({ profile: descriptor.profile, mutation: descriptor.mutation,
         provider_before: descriptor.provider_before, effect_result: { operation: "create", destination_path: descriptor.mutation.destination_path,
           provider_file_id: descriptor.attempt.provider_file_id } });
-      assert.equal(proof.contract, "clued.storage-create-verified/3");
+      assert.equal(proof.contract, "whimwren.storage-create-verified/3");
       const finish = { action: "finalize", intent_id: descriptor.intent_id, base_version: descriptor.version, request_sha256: descriptor.request_sha256,
         idempotency_key: `account-job:${job}:finalize`, postcondition };
       const recorded = await cloud({ action: "verified_record", ...reference, credential_version: descriptor.credential_version, finish, proof });

@@ -124,7 +124,7 @@ export function createGoogleDriveNativeReplaceEffect({
     const head = await getRevision(file.id, pinned);
     if (head?.id !== pinned || typeof head.keepForever !== "boolean") fail("DRIVE_NATIVE_TARGET_MISMATCH");
     const previouslyKept = head.keepForever;
-    const attempt = Object.freeze({ contract: "clued.storage-replace-attempt/1", intent_id: started.intent_id,
+    const attempt = Object.freeze({ contract: "whimwren.storage-replace-attempt/1", intent_id: started.intent_id,
       request_sha256: requestHash, profile_id: profile.profile_id, operation: "replace", provider_file_id: file.id,
       destination_path: shape.destination, parent_id: before.destination_parent_id,
       destination_file_version: shape.destination_file_version, content_before: contentBefore,

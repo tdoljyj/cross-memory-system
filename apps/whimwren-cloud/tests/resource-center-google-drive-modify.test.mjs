@@ -79,7 +79,7 @@ test("rename records the exact attempt, then renames by one PATCH and returns th
   const f = effectFixture(renameMutation);
   const result = await f.effect(f.request);
   assert.deepEqual(f.events, ["persist", "patch"]);
-  assert.deepEqual(f.attempt(), { contract: "clued.storage-modify-attempt/1", intent_id: intent, request_sha256: f.request.admission.binding.request_sha256,
+  assert.deepEqual(f.attempt(), { contract: "whimwren.storage-modify-attempt/1", intent_id: intent, request_sha256: f.request.admission.binding.request_sha256,
     profile_id: profile.profile_id, operation: "rename", provider_file_id: "file", source_path: renameMutation.source_path, source_file_version: "5",
     source_parent_id: "track", destination_path: renameMutation.destination_path, parent_id: "track", target_kind: "file", content: CONTENT,
     binding: f.request.admission.binding });
@@ -141,12 +141,12 @@ test("the verifier proves a rename and a move from metadata, recording a jumped 
   assert.deepEqual(renamed.verified_proof.checks, { identity: true, ancestors: true, stable_state: true, unique_name: true, source_vacated: true,
     content_unchanged: true });
   assert.deepEqual(renamed.verified_proof.content, CONTENT);
-  assert.equal(renamed.verified_proof.contract, "clued.storage-rename-verified/1");
+  assert.equal(renamed.verified_proof.contract, "whimwren.storage-rename-verified/1");
   assert.deepEqual({ ...renamed, verified_proof: undefined }, { path: renameMutation.destination_path, parent_id: "track",
     provider_file_id: "file", provider_file_version: "8", verified_proof: undefined });
   const m = drive(); Object.assign(m.files.get("file"), { parents: ["topic"], version: "12" });
   const moved = await verifier(m)({ profile, mutation: moveMutation, provider_before: before("topic"), effect_result: effectResult(moveMutation, "12") });
-  assert.equal(moved.verified_proof.contract, "clued.storage-move-verified/1"); assert.equal(moved.parent_id, "topic");
+  assert.equal(moved.verified_proof.contract, "whimwren.storage-move-verified/1"); assert.equal(moved.parent_id, "topic");
 });
 
 test("the verifier fails closed on a wrong parent, a changed ancestor, a leftover old name or no change", async () => {

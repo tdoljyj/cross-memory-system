@@ -22,6 +22,22 @@ async function writerIdPrefix(admin) {
     where n.nspname = 'whimwren_private' and p.proname = 'storage_policy_scope_digest_v3'
       and p.prosrc like '%whimwren.storage-account-scope/3%') v`)).rows[0].v ? "whimwren" : "clued";
 }
+// The kernel writes whimwren.* ids. A suite that builds only a pre-rename chain models history, when the writers sent
+// clued.*: such a chain cannot read the new spelling, so every request goes to it in the old spelling, and the replies the kernel reads come back in the new one.
+const WRITER_ID = /^whimwren\.((?:storage|resource-center)-[a-z0-9-]+\/[0-9]+)$/;
+function legacyWriterIds(value) {
+  if (typeof value === "string") return value.replace(WRITER_ID, "clued.$1");
+  if (Array.isArray(value)) return value.map(legacyWriterIds);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, legacyWriterIds(v)]));
+  return value;
+}
+const LEGACY_WRITER_ID = /^clued\.((?:storage|resource-center)-[a-z0-9-]+\/[0-9]+)$/;
+function currentWriterIds(value) {
+  if (typeof value === "string") return value.replace(LEGACY_WRITER_ID, "whimwren.$1");
+  if (Array.isArray(value)) return value.map(currentWriterIds);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, currentWriterIds(v)]));
+  return value;
+}
 export async function testAccountCloud(t, admin, server, user, decision, {handoverOnly=false,demandRenewal=false}={}) {
   const WRITER_IDS = await writerIdPrefix(admin);
   await allowTestIssuerCredentials(admin);
@@ -95,7 +111,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
     } catch (error) { await admin.query("rollback"); throw error; }
     return { ...target, policy };
   };
-  const cloud = async (input, database = caller) => (await database.query(`select ${CLOUD}($1,$2::jsonb) value`, [issuer, JSON.stringify(input)])).rows[0].value;
+  const cloud = async (input, database = caller) => (await database.query(`select ${CLOUD}($1,$2::jsonb) value`, [issuer, JSON.stringify(WRITER_IDS === "clued" ? legacyWriterIds(input) : input)])).rows[0].value;
   const submit = async (target, client, suffix = randomUUID(), extra={}) => {
     const reference = { connection_id: target.connection, job_id: randomUUID() };
     const mutation = { operation: "create", target_kind: "file", destination_path: target.root + `/20_P_产品与体验/${suffix}.txt`, content: "isolated account cloud UTF-8 fixture" };
@@ -173,7 +189,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
         const request = { connection_id, job_id, action, credential_version: loaded.credential_version,
           ...(action === "finalize" ? { finish: { action, ...body } } : body) };
         await observe(request);
-        return cloud(request, database);
+        return WRITER_IDS === "clued" ? currentWriterIds(await cloud(request, database)) : cloud(request, database);
       },
     });
   };
@@ -206,7 +222,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
       provider_before: original.authority_request.provider_identity,
       effect_result: { operation: "create", destination_path: job.mutation.destination_path, provider_file_id: original.provider_attempt.provider_file_id } });
     const { verified_proof: proof, ...postcondition } = verification;
-    assert.equal(proof?.contract, "clued.storage-create-verified/2", "complete proof must come from the real verifier, never fixture-created flags");
+    assert.equal(proof?.contract, "whimwren.storage-create-verified/2", "complete proof must come from the real verifier, never fixture-created flags");
     const record = { action: "verified_record", ...job.reference, credential_version: 1,
       finish: { ...captured.finish, postcondition }, proof };
     return { target, client, job, storage, original, record };

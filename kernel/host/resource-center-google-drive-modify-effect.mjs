@@ -103,7 +103,7 @@ export function createGoogleDriveNativeModifyEffect({
     const file = await sourceFile(before.source_file_id, shape);
     const sourceParent = file.parents[0], destinationParent = before.destination_parent_id, content = contentIdentity(file);
     if ((shape.operation === "rename") !== (sourceParent === destinationParent)) fail("DRIVE_NATIVE_SOURCE_MISMATCH");
-    const attempt = Object.freeze({ contract: "clued.storage-modify-attempt/1", intent_id: started.intent_id,
+    const attempt = Object.freeze({ contract: "whimwren.storage-modify-attempt/1", intent_id: started.intent_id,
       request_sha256: requestHash, profile_id: profile.profile_id, operation: shape.operation,
       provider_file_id: file.id, source_path: shape.source, source_file_version: shape.source_file_version,
       source_parent_id: sourceParent, destination_path: shape.destination, parent_id: destinationParent,

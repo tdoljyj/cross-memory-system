@@ -223,7 +223,7 @@ test('account-policy recovery uses native Owner preflight, read-only descriptor 
       if(body.p_input.action==='verified_inspect')return Response.json({...ref,status:'inspection_required',execution_permitted:false});
       if(body.p_input.action==='verified_record'){
         assert.equal(body.p_input.finish.intent_id,ids.intent);
-        assert.equal(body.p_input.proof.contract,'clued.storage-create-verified/2');
+        assert.equal(body.p_input.proof.contract,'whimwren.storage-create-verified/2');
         return Response.json({status:'verified',intent_id:ids.intent,version:2,verified_receipt_id:ids.receipt,
           verified_digest:'f'.repeat(64),execution_permitted:false});
       }

@@ -152,7 +152,7 @@ function verifierFixture(file, { bytes = pngBytes(2048), mime = "image/png" } = 
 test("create-verified/3: size, sha256 and MIME from the content reference; Drive sha256Checksum must match", async () => {
   const bytes = pngBytes(2048);
   const { verified_proof: proof, ...post } = await verifierFixture({}, { bytes })();
-  assert.equal(proof.contract, "clued.storage-create-verified/3");
+  assert.equal(proof.contract, "whimwren.storage-create-verified/3");
   assert.equal(proof.mime_type, "image/png"); assert.equal(proof.sha256, sha256Hex(bytes)); assert.equal(proof.size, "2048");
   assert.equal(proof.checks.sha256_checksum, true); assert.equal(post.provider_file_id, "generated-id");
   await assert.rejects(verifierFixture({ sha256Checksum: "0".repeat(64) })(), /DRIVE_POSTCONDITION_CONTENT_MISMATCH/);
