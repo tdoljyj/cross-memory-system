@@ -150,3 +150,35 @@ test('节点代号取通用包代号：不用本机计数、不用旧登记的�
   // 对照（保回归）：Source 对不上任何封存包、也没有证据，就没有代号，不猜。
   assert.deepEqual(generation, { desk: 36, stranger: null }, JSON.stringify(seen.nodes));
 });
+
+// 任务 5fb01d08（PLAN-5fb01d08-queue-display-20261211 §三 A）：页面的批号是 PR 上能核对的 S（test_sha），视图要把它交出来；
+// batch_id 仍原样返回，只多一个字段。
+test('视图的批带 test_sha，batch_id 原样返回；还没定 S 的批 test_sha 为 null', async t => {
+  const d = await setup(t);
+  const hx = await d.hostedExecutor();
+  const reply = await d.command(hx, 'beat_report', { report: report() });
+  assert.equal(reply.status, 'ok', JSON.stringify(reply));
+  const batchId = d.digest('d30493a4 batch');
+  const testSha = d.sha('3459992c5428 staging merge');
+  const insert = (id, state, sha, members) => d.admin.query(`insert into clued_private.ci_train_batches_v2(
+    batch_id,user_id,project_id,repository_id,target_branch,base_sha,source_manifest_sha256,policy_version,members,
+    state,node_id,binding_id,binding_generation,key_version,expires_at,receipt_id,test_sha)
+    values($1,$2,$3,$4,'main',$5,$6,'fixture',$7,$8,$9,$10,1,1,clock_timestamp()+interval '1 hour',$11,$12)`,
+  [id, d.user, d.project, d.repositoryId, d.sha('base'), d.digest('source'), JSON.stringify(members), state, hx.id, d.db.binding, d.uuid(), sha]);
+  // 外键指向的回执与节点代次不造，写入时关掉外键触发器（同本文件封存包那一例）。
+  await d.admin.query('set session_replication_role=replica');
+  try { await insert(batchId, 'waiting_checks', testSha, [{ pr: 1682 }, { pr: 1683 }]); }
+  finally { await d.admin.query('set session_replication_role=origin'); }
+  const seen = await view(d);
+  assert.equal(seen.status, 'ok', JSON.stringify(seen));
+  const [batch] = seen.trains[0].batches;
+  assert.equal(batch.test_sha, testSha, JSON.stringify(seen.trains[0].batches));
+  assert.equal(batch.batch_id, batchId);
+  assert.equal(batch.state, 'waiting_checks');
+  assert.deepEqual(batch.members.map(member => member.pr), [1682, 1683]);
+  assert.deepEqual(Object.keys(batch).sort(), ['batch_id', 'checks_started_at', 'members', 'state', 'test_sha']);
+  await d.admin.query(`update clued_private.ci_train_batches_v2 set state='forming',test_sha=null where batch_id=$1`, [batchId]);
+  const forming = (await view(d)).trains[0].batches[0];
+  assert.equal(forming.test_sha, null);
+  assert.equal(forming.batch_id, batchId);
+});
