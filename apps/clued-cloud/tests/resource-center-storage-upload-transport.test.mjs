@@ -318,6 +318,37 @@ test("a transition the database refuses (row already swept as stalled) deletes t
   }
 }));
 
+test("B8-C dual names: the upload token header accepts the new name and the old one, the new name wins, and the client is still told the old name", async () => withDatabase(async db => {
+  const env = baseEnv();
+  const upload = (out, bytes, headers) => worker.fetch(new Request(out.upload_url, { method: "PUT", body: bytes,
+    headers: { "content-type": "image/png", "content-length": String(bytes.length), ...headers } }), env);
+  const bytes = pngBytes(2048);
+  // New name alone works (a client that upgraded sends only x-whimwren-upload-token).
+  const fresh = (await begin(env, bytes)).structuredContent;
+  assert.equal(fresh.required_headers["X-Clued-Upload-Token"], fresh.upload_token, "required_headers still names the old header for un-upgraded clients");
+  assert.equal(Object.keys(fresh.required_headers).some(k => /whimwren/i.test(k)), false);
+  const byNew = await upload(fresh, bytes, { "x-whimwren-upload-token": fresh.upload_token });
+  assert.equal(byNew.status, 200, await byNew.clone().text());
+  assert.equal((await byNew.json()).state, "ready");
+  // Old name alone still works (an un-upgraded client).
+  const legacy = (await begin(env, bytes)).structuredContent;
+  const byOld = await upload(legacy, bytes, { "x-clued-upload-token": legacy.upload_token });
+  assert.equal(byOld.status, 200, await byOld.clone().text());
+  assert.equal((await byOld.json()).state, "ready");
+  // Both given, new name good: the new name decides, the old one is not consulted.
+  const both = (await begin(env, bytes)).structuredContent;
+  const bothOk = await upload(both, bytes, { "x-whimwren-upload-token": both.upload_token, "x-clued-upload-token": "A".repeat(20) + "." + "A".repeat(43) });
+  assert.equal(bothOk.status, 200, await bothOk.clone().text());
+  // Both given, new name bad and old name good: still refused, and the refusal does not burn the URL.
+  const strict = (await begin(env, bytes)).structuredContent;
+  const tampered = strict.upload_token.slice(0, -1) + (strict.upload_token.at(-1) === "A" ? "Q" : "A");
+  const refused = await upload(strict, bytes, { "x-whimwren-upload-token": tampered, "x-clued-upload-token": strict.upload_token });
+  assert.equal(refused.status, 403); assert.equal((await refused.json()).error, "upload_url_invalid");
+  assert.equal(db.rows.get(strict.staging_id).state, "issued", "no claim taken for a refused request");
+  const retry = await upload(strict, bytes, { "x-whimwren-upload-token": strict.upload_token });
+  assert.equal(retry.status, 200, await retry.clone().text());
+}));
+
 test("large uploads stream in pieces; the sweep deletes objects the database lists", async () => withDatabase(async db => {
   const env = baseEnv(); put.env = env;
   const bytes = pngBytes(6 * 1024 * 1024 + 5);

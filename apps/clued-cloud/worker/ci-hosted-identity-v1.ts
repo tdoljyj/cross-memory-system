@@ -8,7 +8,15 @@ import contract from './ci-hosted-identity.contract.json';
 import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } from './database-gateway';
 
 export const CI_HOSTED_RPC_PREFIX = new URL(contract.endpoint).pathname + '/';
+// 489152fa B8-C: every answer carries the door header under both names. The Whimwren name is current;
+// the Clued name stays exported (CI_HOSTED_DOOR_HEADER, read by scripts/ci/clued-work-admission.mjs) and
+// is still sent until B8 removes the legacy entry from this table only.
+export const CI_HOSTED_DOOR_HEADER_CURRENT = 'x-whimwren-hosted-identity';
 export const CI_HOSTED_DOOR_HEADER = 'x-clued-hosted-identity';
+export const CI_HOSTED_DOOR_HEADERS = [CI_HOSTED_DOOR_HEADER_CURRENT, CI_HOSTED_DOOR_HEADER] as const;
+function doorHeaders(): Record<string, string> {
+  return Object.fromEntries(CI_HOSTED_DOOR_HEADERS.map(name => [name, '1']));
+}
 // The usual JWKS client defaults: keys are reused for ten minutes, and an unknown key id asks GitHub again
 // at most once every thirty seconds.
 const JWKS_MAX_AGE_MS = 600000, JWKS_COOLDOWN_MS = 30000;
@@ -24,7 +32,7 @@ export function resetCiHostedKeys(): void { published = null; }
 
 function answer(body: unknown, status: number): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store', pragma: 'no-cache', 'x-content-type-options': 'nosniff',
-    [CI_HOSTED_DOOR_HEADER]: '1' } });
+    ...doorHeaders() } });
 }
 function refuse(code: string, status: number): Response { return answer({ error_code: code }, status); }
 function plain(value: unknown): value is Json {
@@ -107,7 +115,7 @@ export async function handleCiHostedRpcV1(request: Request, env: DatabaseGateway
   if (response.status === 404) return refuse('HOSTED_IDENTITY_NOT_INSTALLED', 404);
   // An error of the inner RPC (a PostgREST error; its transaction rolled back) goes back as it is.
   if (response.status !== 200) return new Response(text, { status: response.status, headers: {
-    'content-type': response.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store', [CI_HOSTED_DOOR_HEADER]: '1' } });
+    'content-type': response.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store', ...doorHeaders() } });
   let envelope: unknown;
   try { envelope = JSON.parse(text); } catch { envelope = null; }
   if (plain(envelope) && envelope['hosted_identity'] === 'ok') return answer(envelope['result'] ?? null, 200);

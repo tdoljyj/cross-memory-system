@@ -6,6 +6,7 @@
   "jwks_uri": "https://token.actions.githubusercontent.com/.well-known/jwks",
   "environment": "clued-admission",
   "door_header": "x-clued-hosted-identity",
+  "door_header_current": "x-whimwren-hosted-identity",
   "not_executed_prefix": "HOSTED_IDENTITY_",
   "rpcs": [
     "clued_owner_grant_admission_door_v1",

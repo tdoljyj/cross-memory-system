@@ -46,6 +46,31 @@ async function call(w, bearer, { rpc = 'clued_work_verify_v1', method = 'POST' }
   return { status: response.status, door: response.headers.get('x-clued-hosted-identity'), body: await response.json() };
 }
 
+test('B8-C 双认：回执头新旧两个名字都发且值相同；导出名仍以旧名为准、新名另给', async () => {
+  // 489152fa B8-C: 旧名照发（读侧 scripts/ci/clued-work-admission.mjs 仍按旧名读），新名同时发。
+  assert.equal(m.CI_HOSTED_DOOR_HEADER, 'x-clued-hosted-identity');
+  assert.equal(m.CI_HOSTED_DOOR_HEADER_CURRENT, 'x-whimwren-hosted-identity');
+  assert.deepEqual([...m.CI_HOSTED_DOOR_HEADERS], ['x-whimwren-hosted-identity', 'x-clued-hosted-identity']);
+  // 契约 json 的两个字段与代码常量一致（door_header 保持旧名）。
+  assert.equal(m.CI_HOSTED_DOOR_HEADER, contract.door_header);
+  assert.equal(m.CI_HOSTED_DOOR_HEADER_CURRENT, contract.door_header_current);
+  const post = (reply, status, headers) => m.handleCiHostedRpcV1(new Request(contract.endpoint + '/clued_work_verify_v1', { method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ p_input: input }) }), env,
+  { fetchImpl: world(reply, status).fetchImpl, now: () => NOW });
+  const good = await token();
+  m.resetCiHostedKeys();
+  // 三个出口：成功答复、拒绝答复、内层报错原样透传。
+  for (const [label, response] of [
+    ['成功', await post({ hosted_identity: 'ok', result: { status: 'ok' } }, 200, { authorization: 'Bearer ' + good })],
+    ['拒绝', await post({ hosted_identity: 'ok', result: null }, 200, {})],
+    ['内层报错透传', await post({ code: 'P0001', message: 'binding_not_found' }, 400, { authorization: 'Bearer ' + good })],
+  ]) {
+    assert.equal(response.headers.get('x-clued-hosted-identity'), '1', label + '：旧名回执头');
+    assert.equal(response.headers.get('x-whimwren-hosted-identity'), '1', label + '：新名回执头');
+    assert.equal(response.headers.get('x-whimwren-hosted-identity'), response.headers.get('x-clued-hosted-identity'), label + '：两个头值相同');
+  }
+});
+
 test('路由：契约里的入口前缀归托管身份门，continuity 把它交给这个门', async () => {
   assert.equal(m.isCiHostedRpcPath('/v1/ci/hosted/rpc/clued_work_verify_v1'), true);
   assert.equal(m.isCiHostedRpcPath('/v1/ci/node'), false);
