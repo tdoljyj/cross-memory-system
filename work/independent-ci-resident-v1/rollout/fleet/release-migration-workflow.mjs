@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ensureDir, readJson, writeNew } from '../../src/store.mjs';
-import { admitFleetRelease, insist, RELEASE_OWNER } from './release-admission.mjs';
+import { admitFleetRelease, checksOf, insist, insistEach, RELEASE_OWNER } from './release-admission.mjs';
 import { INTERFACES_LABEL, missingMigrations, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from './release-migrations.mjs';
 
 const workflow = 'clued-cloud-production-release.yml';
@@ -12,6 +12,7 @@ const workflowPath = `.github/workflows/${workflow}`;
 const runKey = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const runTitle = (mode, key) => `fleet-release-${mode}-${key}`;
 const validId = id => Number.isSafeInteger(id) && id > 0;
+const sha = /^[0-9a-f]{40}$/;
 const pollMs = 5_000;
 const readinessMs = 60_000;
 
@@ -187,10 +188,30 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
     insist(validId(result?.workflow_run_id), 'FLEET_MIGRATION_DISPATCH_UNKNOWN', { key });
     return result.workflow_run_id;
   };
-  const bound = (run, id, mode, key) => insist(run?.id === id && run.path === workflowPath && run.display_title === runTitle(mode, key) &&
-    run.event === 'workflow_dispatch' && run.run_attempt === 1 && run.head_branch === 'main' && run.head_sha === commit &&
-    run.repository?.full_name === repository && run.head_repository?.full_name === repository &&
-    run.actor?.login === RELEASE_OWNER && run.triggering_actor?.login === RELEASE_OWNER, 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', { id });
+  // 运行主体逐项判定（任务 9d29171f）：返回不符的行，空即绑定；wait() 只在终拒时抛 { id, checks }。
+  const changed = 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED';
+  const bound = (run, id, mode, key) => checksOf([
+    [run?.id === id, changed, 'id', run?.id, id],
+    [run?.path === workflowPath, changed, 'path', run?.path, workflowPath],
+    [run?.display_title === runTitle(mode, key), changed, 'display_title', run?.display_title, runTitle(mode, key)],
+    [run?.event === 'workflow_dispatch', changed, 'event', run?.event, 'workflow_dispatch'],
+    [run?.run_attempt === 1, changed, 'run_attempt', run?.run_attempt, 1],
+    [run?.head_branch === 'main', changed, 'head_branch', run?.head_branch, 'main'],
+    [run?.head_sha === commit, changed, 'head_sha', run?.head_sha, commit],
+    [run?.repository?.full_name === repository, changed, 'repository.full_name', run?.repository?.full_name, repository],
+    [run?.head_repository?.full_name === repository, changed, 'head_repository.full_name', run?.head_repository?.full_name, repository],
+    [run?.actor?.login === RELEASE_OWNER, changed, 'actor.login', run?.actor?.login, RELEASE_OWNER],
+    [run?.triggering_actor?.login === RELEASE_OWNER, changed, 'triggering_actor.login', run?.triggering_actor?.login, RELEASE_OWNER],
+  ]);
+  // 头不符这一行分过时与篡改（任务 9d29171f）：best-effort 读 compare/<commit>...<head>，'ahead' 即运行头是候选的后代——main 在准入
+  // 与派发之间前进了（过时）；其他关系记为头变更。读失败只是不分类（relation 为 null），拒绝不变，也不新增拒绝。
+  const classified = (run, checks) => Promise.all(checks.map(async row => {
+    if (row.field !== 'head_sha') return row;
+    const head = run?.head_sha;
+    const relation = typeof head === 'string' && sha.test(head)
+      ? await api(`repos/${repository}/compare/${commit}...${head}`).then(answer => answer?.status ?? null, () => null) : null;
+    return { ...row, code: relation === 'ahead' ? 'FLEET_RELEASE_MAIN_ADVANCED' : 'FLEET_MIGRATION_RUN_HEAD_CHANGED', relation };
+  }));
   // No poll count or wall-clock cap of its own: a bound run is followed until it completes, and its jobs' own timeout-minutes
   // end it (the preflight is the hosted Windows replay job, then the release job; task 976a131c PR-2). A run that never
   // becomes readable is still refused after readinessMs.
@@ -204,10 +225,16 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
       let delay = pollMs;
       try {
         const run = await api(`${base}/runs/${id}`);
-        bound(run, id, mode, key);
-        readyLeft = null;
-        unreadableLeft = null;
-        if (run.status === 'completed') return run;
+        const checks = bound(run, id, mode, key);
+        if (checks.length) {
+          // 主体不符：就绪窗口内照旧下一拍再读；窗口外（或已绑定过）终拒，这时才分类头不符那一行。
+          if (readyLeft === null || readyLeft <= 0) insist(false, changed, { id, checks: await classified(run, checks) });
+          delay = Math.min(pollMs, readyLeft);
+        } else {
+          readyLeft = null;
+          unreadableLeft = null;
+          if (run.status === 'completed') return run;
+        }
       } catch (error) {
         if (error.code === 'FLEET_RELEASE_GITHUB_UNREADABLE') {
           if (unreadableLeft === null) unreadableLeft = readinessMs;
@@ -234,15 +261,19 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
   };
   // One log line, one result item; a line that is absent, duplicated or does not match this run is that item's own refusal.
   // A failed run still contributes both items (the plan's section 3.2: the run conclusion no longer gates reading the log).
+  // 逐项报全（任务 9d29171f）：valid(parsed) 返回 [ok, 字段, 实际, 期望] 行。
   const itemOf = (log, label, id, valid) => {
+    const code = `FLEET_${label === SNAPSHOT_LABEL ? 'MIGRATION' : 'PREVIOUS_INTERFACES'}_READBACK_REFUSED`;
+    const item = rows => {
+      const checks = checksOf(rows.map(([ok, field, actual, expected]) => [ok, code, field, actual, expected]));
+      return checks.length ? { error: { code, detail: { id, checks } } } : null;
+    };
     const lines = log.split(/\r?\n/).filter(line => line.includes(`${label} `));
-    if (lines.length !== 1) return { error: { code: `FLEET_${label === SNAPSHOT_LABEL ? 'MIGRATION' : 'PREVIOUS_INTERFACES'}_READBACK_REFUSED`, detail: { id } } };
+    if (lines.length !== 1) return item([[false, 'lines', lines.length, 1]]);
     let parsed;
-    try { parsed = JSON.parse(lines[0].split(`${label} `)[1]); } catch {
-      return { error: { code: `FLEET_${label === SNAPSHOT_LABEL ? 'MIGRATION' : 'PREVIOUS_INTERFACES'}_READBACK_REFUSED`, detail: { id } } };
-    }
-    return parsed?.commit === commit && parsed.runId === String(id) && valid(parsed) ? { value: parsed }
-      : { error: { code: `FLEET_${label === SNAPSHOT_LABEL ? 'MIGRATION' : 'PREVIOUS_INTERFACES'}_READBACK_REFUSED`, detail: { id } } };
+    try { parsed = JSON.parse(lines[0].split(`${label} `)[1]); } catch { return item([[false, 'json', 'unparseable', 'json']]); }
+    return item([[parsed?.commit === commit, 'commit', parsed?.commit, commit], [parsed?.runId === String(id), 'runId', parsed?.runId, String(id)],
+      ...valid(parsed ?? {})]) ?? { value: parsed };
   };
   const readResult = async (mode, id, key, plan) => {
     const run = await wait(id, mode, key, { newlyDispatched: true });
@@ -250,11 +281,14 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
     const failed = run.conclusion === 'success' ? null
       : { code: 'FLEET_MIGRATION_RUN_FAILED', detail: { id, mode, conclusion: run.conclusion } };
     // The migration-ledger snapshot line: its own item even when the run failed.
-    const migrations = itemOf(log, SNAPSHOT_LABEL, id, parsed => parsed.requirementsSha256 === requirementsDigest(plan));
+    const migrations = itemOf(log, SNAPSHOT_LABEL, id, parsed => [[parsed.requirementsSha256 === requirementsDigest(plan), 'requirementsSha256',
+      parsed.requirementsSha256, requirementsDigest(plan)]]);
     if (mode !== 'preflight') return failed ? { error: failed } : migrations.value ? { runId: migrations.value.runId, snapshot: migrations.value.snapshot }
       : { error: migrations.error };
     // The same run's replay line, recorded or not (the evidence table may not exist yet): its own item too.
-    const interfaces = itemOf(log, INTERFACES_LABEL, id, parsed => /^[0-9a-f]{64}$/.test(parsed.migrationsSha256 ?? '') && typeof parsed.recorded === 'boolean');
+    const interfaces = itemOf(log, INTERFACES_LABEL, id, parsed => [
+      [/^[0-9a-f]{64}$/.test(parsed.migrationsSha256 ?? ''), 'migrationsSha256', parsed.migrationsSha256, '64 lowercase hex'],
+      [typeof parsed.recorded === 'boolean', 'recorded', parsed.recorded, 'boolean']]);
     return { runId: String(id), conclusion: run.conclusion, failed, migrations, interfaces,
       ...(migrations.value ? { snapshot: migrations.value.snapshot } : {}),
       ...(interfaces.value ? { recorded: interfaces.value.recorded } : {}) };
@@ -282,14 +316,28 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
     insist(slots.every((slot, index) => slot === index + 1), 'FLEET_MIGRATION_JOURNAL_REFUSED');
     const last = slots.length;
     if (last) {
-      const marker = await readRecord(path.join(directory, `${last}.json`));
-      insist(runKey.test(marker?.key) && marker.commit === commit && marker.repository === repository &&
-        marker.requirementsSha256 === digest && Array.isArray(marker.missing) && marker.missing.length > 0 &&
-        plan.filter(row => marker.missing.includes(row.file)).map(row => row.file).join(',') === marker.missing.join(','), code);
-      const recorded = await readRecord(path.join(directory, `${last}.run.json`));
+      // 逐项报全（任务 9d29171f），detail.file 指明是哪份记录。
+      const markerFile = path.join(directory, `${last}.json`);
+      const marker = await readRecord(markerFile);
+      const missing = Array.isArray(marker?.missing) ? marker.missing : [];
+      const ordered = plan.filter(row => missing.includes(row.file)).map(row => row.file).join(',');
+      insistEach(code, [
+        [runKey.test(marker?.key), code, 'key', marker?.key, 'run key (uuid)'],
+        [marker?.commit === commit, code, 'commit', marker?.commit, commit],
+        [marker?.repository === repository, code, 'repository', marker?.repository, repository],
+        [marker?.requirementsSha256 === digest, code, 'requirementsSha256', marker?.requirementsSha256, digest],
+        [Array.isArray(marker?.missing) && marker.missing.length > 0, code, 'missing',
+          Array.isArray(marker?.missing) ? `${marker.missing.length} files` : marker?.missing, 'non-empty array'],
+        [ordered === missing.join(','), code, 'missing order', missing.join(','), ordered],
+      ], { file: markerFile });
+      const recordedFile = path.join(directory, `${last}.run.json`);
+      const recorded = await readRecord(recordedFile);
       let id;
       if (recorded) {
-        insist(recorded.key === marker.key && validId(recorded.id), code);
+        insistEach(code, [
+          [recorded.key === marker.key, code, 'key', recorded.key, marker.key],
+          [validId(recorded.id), code, 'id', recorded.id, 'positive safe integer'],
+        ], { file: recordedFile });
         id = recorded.id;
       } else {
         const list = await api(`${base}/workflows/${workflow}/runs?branch=main&head_sha=${commit}&event=workflow_dispatch&per_page=100`);
@@ -315,7 +363,10 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
     },
     migrate: async (missing, plan) => {
       const key = keyOf();
-      insist(attempt?.digest === requirementsDigest(plan) && runKey.test(key), code);
+      insistEach(code, [
+        [attempt?.digest === requirementsDigest(plan), code, 'requirementsSha256', attempt?.digest, requirementsDigest(plan)],
+        [runKey.test(key), code, 'key', key, 'run key (uuid)'],
+      ], { file: attempt ? path.join(attempt.directory, `${attempt.slot}.json`) : null });
       const { directory, slot, digest } = attempt;
       // The create-only, flushed marker is shared by every build on this publisher.
       // If the POST reply is lost, later calls can only rediscover this run by name.

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { PACKAGE_VERSION_BODY } from '../../src/selfcheck.mjs';
-import { insist } from './release-admission.mjs';
+import { insist, insistEach } from './release-admission.mjs';
 
 const rootUrl = new URL('../../../../', import.meta.url);
 const root = fileURLToPath(rootUrl);
@@ -336,8 +336,13 @@ if (import.meta.main) {
   try {
     const env = process.env;
     const phase = process.argv[2];
-    insist(['read', 'before-migrate', 'after-migrate'].includes(phase) && env.GITHUB_SHA === env.EXPECTED_RELEASE_SHA &&
-      /^[1-9][0-9]*$/.test(env.GITHUB_RUN_ID) && env.GITHUB_RUN_ATTEMPT === '1', 'FLEET_MIGRATION_RUN_REFUSED');
+    const refused = 'FLEET_MIGRATION_RUN_REFUSED';   // 逐项报全（任务 9d29171f）
+    insistEach(refused, [
+      [['read', 'before-migrate', 'after-migrate'].includes(phase), refused, 'phase', phase, 'read|before-migrate|after-migrate'],
+      [env.GITHUB_SHA === env.EXPECTED_RELEASE_SHA, refused, 'GITHUB_SHA', env.GITHUB_SHA, env.EXPECTED_RELEASE_SHA],
+      [/^[1-9][0-9]*$/.test(env.GITHUB_RUN_ID), refused, 'GITHUB_RUN_ID', env.GITHUB_RUN_ID, 'positive integer'],
+      [env.GITHUB_RUN_ATTEMPT === '1', refused, 'GITHUB_RUN_ATTEMPT', env.GITHUB_RUN_ATTEMPT, '1'],
+    ]);
     const requirements = releaseRequirements(env.GITHUB_SHA);
     const snapshot = readProduction(requirements, env.CLUED_ATTESTATION_DATABASE_URL);
     const missing = missingMigrations(requirements, snapshot);

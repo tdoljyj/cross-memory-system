@@ -114,6 +114,7 @@ import { deliveryWorkflowClient } from './delivery-workflow.mjs';
 import { findRunByKey, isDispatchKey, refusedNow, runRetried } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
+import { checksOf } from './release-admission.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
 import { readTar } from './tar.mjs';
 import { TRANSPORT, transportAssetNames } from './fetch.mjs';
@@ -1135,7 +1136,13 @@ async function preflightStaged({ candidate, requestBytes, entryBytes, ghCommand,
 async function admitFleetRelease({ repository, commit, admit }) {
   check(typeof admit === 'function', 'FLEET_RELEASE_ADMISSION_UNAVAILABLE');
   const admission = await admit({ repository, commit });
-  check(admission?.status === 'PASS' && admission.repository === repository && admission.commit === commit, 'FLEET_RELEASE_ADMISSION_REFUSED');
+  const refused = 'FLEET_RELEASE_ADMISSION_REFUSED';   // 逐项报全（任务 9d29171f）
+  const checks = checksOf([
+    [admission?.status === 'PASS', refused, 'status', admission?.status, 'PASS'],
+    [admission?.repository === repository, refused, 'repository', admission?.repository, repository],
+    [admission?.commit === commit, refused, 'commit', admission?.commit, commit],
+  ]);
+  check(!checks.length, refused, { checks });
   return admission;
 }
 
@@ -1893,7 +1900,11 @@ export const exitCodeOf = r => (['FLEET_ACCEPTANCE_REJECTED', 'FLEET_ACCEPTANCE_
 // even when main has advanced. A new prepare still needs exact-main admission.
 export async function publishCommit({ commit, dir, out, images, transportBase, prereqDirectory, repo =DEFAULT_REPO, index, wait = WAIT_MAX_MINUTES,
   ghCommand = ['gh'], onPending, onNotice, deps = {} }) {
-  check(REPO.test(repo ?? '') && HEX40.test(commit ?? ''), 'PUBLISH_SUBJECT_REFUSED');
+  const subjectChecks = checksOf([   // 逐项报全（任务 9d29171f）
+    [REPO.test(repo ?? ''), 'PUBLISH_SUBJECT_REFUSED', 'repo', repo, 'owner/name'],
+    [HEX40.test(commit ?? ''), 'PUBLISH_SUBJECT_REFUSED', 'commit', commit, '40 lowercase hex'],
+  ]);
+  check(!subjectChecks.length, 'PUBLISH_SUBJECT_REFUSED', { checks: subjectChecks });
   check(Number.isInteger(wait) && wait >= 1 && wait <= WAIT_MAX_MINUTES, 'USAGE', { wait });
   const build = await fs.stat(dir).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
   let prepared;
@@ -1997,9 +2008,16 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
       const { evidence, error: refused } = await reconciled;
       if (refused) throw refused;   // any production ring not PASS stops here, before any tag, Release or index write
       if (deps.admitRelease || packageGenerationOf(s.version) < STAGED_PREFLIGHT_GENERATION) return evidence;
-      check(HEX64.test(evidence?.requirementsSha256 ?? '') && OPEN_RUN_ID.test(evidence.readRunId ?? '') &&
-        Array.isArray(evidence.dispatched) && (evidence.dispatched.length ? OPEN_RUN_ID.test(evidence.migrationRunId ?? '') : evidence.migrationRunId === null),
-      'FLEET_RELEASE_ADMISSION_REFUSED');
+      // 逐项报全（任务 9d29171f）；dispatched 不是数组时只报它自己，migrationRunId 那一行无从比对。
+      const code = 'FLEET_RELEASE_ADMISSION_REFUSED', dispatched = Array.isArray(evidence?.dispatched) ? evidence.dispatched : null;
+      const checks = checksOf([
+        [HEX64.test(evidence?.requirementsSha256 ?? ''), code, 'requirementsSha256', evidence?.requirementsSha256, '64 lowercase hex'],
+        [OPEN_RUN_ID.test(evidence?.readRunId ?? ''), code, 'readRunId', evidence?.readRunId, 'run id'],
+        [dispatched !== null, code, 'dispatched', evidence?.dispatched, 'array'],
+        [dispatched === null || (dispatched.length ? OPEN_RUN_ID.test(evidence.migrationRunId ?? '') : evidence.migrationRunId === null),
+          code, 'migrationRunId', evidence?.migrationRunId, dispatched?.length ? 'run id' : null],
+      ]);
+      check(!checks.length, code, { checks });
       return { ...evidence, repository: repo, commit, status: 'PASS' };
     };
     return await prepare({ ...options, version: s.version, dir, out, repo, ghCommand, deps: { ...deps, generationTags } }, beforePublish, join);

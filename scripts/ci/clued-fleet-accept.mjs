@@ -43,6 +43,7 @@ import { verifyInterfaceEvidence } from './clued-fleet-interface-evidence.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
 import { acceptResourceOf, noticeOf, noticeReader, readAnswer, statusReader } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { migrationTreeDigest, previousContractCheck } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
+import { checkLines, checksOf } from '../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs';
 import { INTERFACES_LABEL } from '../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 import { deliveryBound, deliverySubject, fleetDeliveryPreflight } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
 import { verifyDeliveryTree } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-reader.mjs';
@@ -65,6 +66,11 @@ const RUN_ID = /^[1-9][0-9]{0,19}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 
 const refuse = (code, detail) => { throw new Error(detail ? `${code}: ${detail}` : code); };
+// 逐项报全（任务 9d29171f）：第一行仍是拒绝码（CLI 注解只取第一行），其后每项不符一行进日志。行是 [ok, 字段, 实际, 期望]。
+const refuseEach = (code, rows) => {
+  const checks = checksOf(rows.map(([ok, field, actual, expected]) => [ok, code, field, actual, expected]));
+  if (checks.length) throw new Error([code, ...checkLines(checks)].join('\n'));
+};
 
 export function runInputs(env) {
   const version = env.FLEET_VERSION ?? "";
@@ -221,9 +227,11 @@ async function readPreviousInterfacePackage(candidate, { fetchImpl = fetch, isPi
       throw error;
     }
     const priorRequest = readRequest(JSON.parse(priorBytes));
-    if (priorRequest.repository !== candidate.repository || priorRequest.version !== version || !isPinned(priorRequest)) {
-      refuse('FLEET_DELIVERY_PREVIOUS_INTERFACE_SUBJECT_REFUSED');
-    }
+    refuseEach('FLEET_DELIVERY_PREVIOUS_INTERFACE_SUBJECT_REFUSED', [
+      [priorRequest.repository === candidate.repository, 'repository', priorRequest.repository, candidate.repository],
+      [priorRequest.version === version, 'version', priorRequest.version, version],
+      [isPinned(priorRequest), 'pinned', false, true],
+    ]);
     const prior = deliverySubject(priorRequest, hash(priorBytes));
     const resource = acceptResourceOf(prior);
     const status = readAnswer(await readStatus(resource), { resource, requestSha256: prior.requestSha256 });
@@ -242,14 +250,21 @@ export const PREFLIGHT_REPLAY = previousContractCheck;
 export async function replayPreviousInterfaces(env, deps = {}) {
   const { replay = PREFLIGHT_REPLAY, clock = Date.now } = deps;
   const repository = env.GITHUB_REPOSITORY ?? '', commit = env.GITHUB_SHA ?? '';
-  if (!REPOSITORY.test(repository) || !COMMIT.test(commit) || !RUN_ID.test(env.GITHUB_RUN_ID ?? '') || env.GITHUB_RUN_ATTEMPT !== '1') {
-    refuse('FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED');
-  }
+  refuseEach('FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED', [
+    [REPOSITORY.test(repository), 'GITHUB_REPOSITORY', repository, 'owner/name'],
+    [COMMIT.test(commit), 'GITHUB_SHA', commit, '40 lowercase hex'],
+    [RUN_ID.test(env.GITHUB_RUN_ID ?? ''), 'GITHUB_RUN_ID', env.GITHUB_RUN_ID, 'positive integer'],
+    [env.GITHUB_RUN_ATTEMPT === '1', 'GITHUB_RUN_ATTEMPT', env.GITHUB_RUN_ATTEMPT, '1'],
+  ]);
   const candidate = { repository, commit };
   const previous = await readPreviousInterfacePackage(candidate, deps);
   const result = await replay({ commit, previous });
-  if (result?.status !== 'PASS' || result.commit !== commit || result.previousCommit !== previous.commit ||
-      !HEX64.test(result.migrationsSha256 ?? '')) refuse('FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED');
+  refuseEach('FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED', [
+    [result?.status === 'PASS', 'status', result?.status, 'PASS'],
+    [result?.commit === commit, 'commit', result?.commit, commit],
+    [result?.previousCommit === previous.commit, 'previousCommit', result?.previousCommit, previous.commit],
+    [HEX64.test(result?.migrationsSha256 ?? ''), 'migrationsSha256', result?.migrationsSha256, '64 lowercase hex'],
+  ]);
   return { contract: 'clued.fleet-previous-interface.v1', status: 'PASS', candidate, previous, migrationsSha256: result.migrationsSha256,
     checkedAt: clock(), workflowCommit: commit, runId: env.GITHUB_RUN_ID };
 }
