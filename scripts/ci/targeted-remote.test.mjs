@@ -1127,6 +1127,27 @@ test('用例 7：谁先开跑的判法与读不到退出码', async () => {
   assert.deepEqual(remoteResult('2026-11-30T01:00:00Z ##[error]checkout failed'), { lines: ['##[error]checkout failed'], status: null });
 });
 
+test('缺陷 1：托管机作业 conclusion 为 success 但日志里没有退出码 → 报成功，不报退出 2', async (t) => {
+  const { RemoteRun } = await remote();
+  // 模拟托管机上作业成功但日志里读不到退出码的情形：没有 clued-targeted-exit 行。
+  const successJob = { id: 5, status: 'completed', conclusion: 'success', runner_name: 'GitHub Actions 3',
+    html_url: 'https://github.test/job/5', labels: ['windows-2025'] };
+  const gh = async () => ({ status: 0, stdout: REMOTE_LOG.replace('clued-targeted-exit 1', ''), stderr: '' });
+  const lines = [];
+  const run = new RemoteRun({ id: 77, url: 'https://github.test/runs/77', sha: SNAP, base: BASE, target: 'hosted',
+    gh: (args) => gh(args), git: async () => ({ status: 0, stdout: '', stderr: '' }), log: (line) => lines.push(line),
+    mustYield: async () => null });
+  // 让 result 先算出来，report 再跑：result 返回 { lines, status: null }，report 应该按 conclusion 算成功。
+  await run.gh(['api', 'foo']); // dummy call to keep structure
+  const result = await run.result(successJob);
+  assert.deepEqual(result, { lines: result.lines, status: null }, '日志里没有退出码');
+  const exit = run.report(successJob, result);
+  assert.equal(exit, 0, '作业 conclusion 为 success，report 返回成功');
+  const text = lines.join('\n');
+  assert.match(text, /成功 —— 定向结果，不是套件结论/);
+  assert.doesNotMatch(text, /退出 2/, '不报退出 2');
+});
+
 test('发起节点自己的 runner 从节点登记读：按主机名找到那台节点的全部 runner 名，没登记的主机为空', async () => {
   const { ownRunnersOf } = await remote();
   const profiles = { hosts: [
