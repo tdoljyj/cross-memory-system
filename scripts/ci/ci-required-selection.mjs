@@ -132,7 +132,8 @@ export const MIGRATION_DB_TESTS = ['apps/whimwren-cloud/tests/ci-scan-start-nati
   'apps/whimwren-cloud/tests/fleet-version-gates-db.test.mjs',
   'apps/whimwren-cloud/tests/fleet-evidence-window-db.test.mjs',
   'apps/whimwren-cloud/tests/credential-prefix-db.test.mjs',
-  'apps/whimwren-cloud/tests/train-capacity-retry-db.test.mjs'];
+  'apps/whimwren-cloud/tests/train-capacity-retry-db.test.mjs',
+  'apps/whimwren-cloud/tests/resume-read-scope-reduction-db.test.mjs'];
 // The database tests whimwren-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
