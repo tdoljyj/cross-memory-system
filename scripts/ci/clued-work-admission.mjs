@@ -769,6 +769,23 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
         "definition_sha256": "9dd1c58aa9a60dce0a079158bd0ce3ac47b93626854c85672e9c217f5a623caf"
       }
     ]
+  },
+  {
+    "file": ".github/workflows/information-flow-e2e.yml",
+    "predecessor_blob": "312e1ef4d963ccf5be13ee9db57b30cdaef6cf99",
+    "candidate_blob": "36d6741c86cf7f1e1658a201d900ed747bf1af94",
+    "candidate_sha256": "fe0d58ce35ff948aca28ddcec6b47fe676323f1e2805941b665086549bfe24c3",
+    "gate_sha256": "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
+    "roles": [
+      {
+        "job_id": "e2e-trusted-self-hosted",
+        "definition_sha256": "fbc5be6f77fd0f3d2b68a528485a5a2f71644b2117fafe0a8f55d34b68569fe0"
+      },
+      {
+        "job_id": "e2e-untrusted-hosted",
+        "definition_sha256": "9953c379eaf83bb1ca9d5b194c04b2f095b2ac8b3883ab7455cd39af0c02d8c2"
+      }
+    ]
   }
 ]);
 const bootstrapOrdinarySame=(a,b)=>roleDefinitionDigest(a)===roleDefinitionDigest(b);
