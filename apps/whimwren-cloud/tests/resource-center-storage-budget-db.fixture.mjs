@@ -116,7 +116,7 @@ export async function testStorageBudget(t, admin, server, mainUser) {
 
     await t.test("status reports the §7.1 defaults, bounds and generation 0 before any change", async () => {
       const value = await status();
-      assert.equal(value.contract, "clued.storage-budget/1"); assert.equal(value.connection_id, connection);
+      assert.equal(value.contract, "whimwren.storage-budget/1"); assert.equal(value.connection_id, connection);
       assert.deepEqual(value.connection, { budget_generation: 0, configured: false, read_bytes_per_hour: 256 * MIB, upload_bytes_per_hour: 256 * MIB });
       assert.deepEqual(value.account, { budget_generation: 0, configured: false, read_bytes_per_hour: GIB, upload_bytes_per_hour: GIB });
       assert.deepEqual(value.bounds, { step_bytes: MIB, connection: { min_bytes: 32 * MIB, max_bytes: 2 * GIB }, account: { min_bytes: 32 * MIB, max_bytes: 8 * GIB } });

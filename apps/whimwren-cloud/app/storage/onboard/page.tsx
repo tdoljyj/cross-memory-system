@@ -6,6 +6,9 @@ import { supabase } from "../../supabase-browser";
 import { acceptPickerToken, DRIVE_FILE_SCOPE, ONBOARD_DEFAULT_ROOT_NAME, ONBOARD_DEFAULT_TRACKS, ONBOARD_DISCLOSURE_VERSION, onboardRootNameValid,
   onboardTracksValid, renderOnboardDisclosure, type OnboardChoice } from "../../../worker/storage-onboard-disclosure";
 
+// Whimwren rename B8: the page writes storage contract ids in their whimwren.<x> form (local; no worker import).
+const renamedContract = (legacy: string): string => "whimwren." + legacy.slice("clued.".length);
+
 // StorageNormalUse.v0.1 N0 (§8.1): new Google Drive connection from this page.
 // The click on “确认并连接 Google Drive” is the Owner's confirmation; the Worker
 // renders the same disclosure from the same choice and binds its SHA-256.
@@ -142,7 +145,7 @@ export default function StorageOnboard() {
     if (operation.current || busy || !ready || !choice) return;
     operation.current = true; setBusy(true);
     try {
-      const result = await post("/v1/storage/onboard/begin", { ...choice, disclosure_version: ONBOARD_DISCLOSURE_VERSION });
+      const result = await post("/v1/storage/onboard/begin", { ...choice, disclosure_version: renamedContract(ONBOARD_DISCLOSURE_VERSION) });
       if (typeof result.authorization_url !== "string") throw new RequestFailure();
       const url = new URL(result.authorization_url);
       if (url.origin !== "https://accounts.google.com" || url.pathname !== "/o/oauth2/v2/auth" || url.username || url.password) throw new RequestFailure();

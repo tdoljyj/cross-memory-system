@@ -7,7 +7,7 @@ import { createStorageCredentialVault, type StorageCredentialContext, type Stora
 import type { StorageDemandResult } from "./storage-demand-refresh";
 import { createStorageFetch } from "./storage-fetch";
 import { scopeProfile } from "./storage-google-scopes";
-import { contractIs } from "./contract-id";
+import { contractIs, renamedContract } from "./contract-id";
 
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);
@@ -185,7 +185,7 @@ export async function createStorageGoogleProbe(config: {
       // Folders outside the root left undescended at the depth or entry
       // bound (Decision 24422a98) are counted, not hidden behind "clean".
       const unscanned = (findings as { partial?: readonly unknown[] }).partial?.length ?? 0;
-      const boundaryObservation = { contract: "clued.storage-boundary-observation/1", status: "clean",
+      const boundaryObservation = { contract: renamedContract("clued.storage-boundary-observation/1"), status: "clean",
         observed_at_ms: checkTime(), policy_version: RESOURCE_CENTER_POLICY_VERSION,
         scanner_contract: "clued.google-drive-boundary/1", digest_format: "sorted-json/1",
         descriptor_sha256: digest(d), scan_config_sha256: digest(scanConfig), unscanned_branches: unscanned };
