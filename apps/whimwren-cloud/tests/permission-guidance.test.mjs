@@ -20,6 +20,7 @@ test('the missing context follows the arguments the database checks', () => {
   assert.deepEqual(resources('whimwren_append_event', { event_scope: `project:${project}` }, ['context:write']), [`permission:project:${project}/write`]);
   assert.deepEqual(resources('whimwren_decision_supersede', { replacement: { scope: `project:${project}` } }, ['context:write']), [`permission:project:${project}/write`]);
   assert.deepEqual(resources('whimwren_record_list', { level: 'project', project_id: project }, ['context:read']), [`permission:project:${project}/read`]);
+  assert.deepEqual(resources('whimwren_board_read', { project_id: project, filter: 'todo' }, ['context:read']), [`permission:project:${project}/read`]);
   assert.deepEqual(resources('whimwren_record_list', { level: 'profile' }, ['context:read']), ['permission:profile/read']);
   assert.deepEqual(resources('whimwren_search_context', {}, ['context:read']), ['permission:global/read']);
   // Search's scope is the search mode, not a context: context_key names it.

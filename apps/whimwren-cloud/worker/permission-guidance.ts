@@ -20,7 +20,8 @@ function contextOf(args: Json, toolName: string): string | null {
   // context: its context is context_key.
   const scope = toolName === 'whimwren_search_context' ? undefined : args.scope;
   const projectId = typeof args.project_id === 'string' ? args.project_id.toLowerCase() : null;
-  if ((args.level === 'project' || scope === 'project') && projectId && UUID.test(projectId)) return `project:${projectId}`;
+  // whimwren_board_read only ever reads the project it names.
+  if ((args.level === 'project' || scope === 'project' || toolName === 'whimwren_board_read') && projectId && UUID.test(projectId)) return `project:${projectId}`;
   if (toolName === 'whimwren_record_list' && args.level === 'profile') return 'profile';
   const replacement = args.replacement && typeof args.replacement === 'object' ? (args.replacement as Json).scope : undefined;
   const named = [scope, args.context_key, args.event_scope, replacement].find(value => value !== undefined && value !== null);
