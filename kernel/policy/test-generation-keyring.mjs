@@ -25,7 +25,7 @@ export class InMemoryTestGenerationKeyRing {
   #dualVerifyThrough = null;
   #destroyed = false;
 
-  constructor({ audiencePrefix = "urn:clued:test:", profileId = "test_generation" } = {}) {
+  constructor({ audiencePrefix = RENAMED_TEST_AUDIENCE_PREFIX, profileId = "test_generation" } = {}) {
     if (profileId !== "test_generation" || audiencePrefix.length < 8) reject("TEST_PROFILE_REQUIRED");
     this.audiencePrefix = audiencePrefix;
     this.profileId = profileId;
