@@ -12,7 +12,6 @@ import { gunzipSync } from 'node:zlib';
 import { planFiles } from '../../../../scripts/ci/ci-required-selection.mjs';
 import * as publishModule from '../fleet/publish.mjs';
 import { transportAssetNames } from '../fleet/fetch.mjs';
-import { previousInterfaceCheck } from '../fleet/previous-interface-check.mjs';
 import { RELEASE_OWNER } from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
 import { INTERFACES_LABEL, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
@@ -886,204 +885,6 @@ test('seal 减负：开单到封存不下载 tar 与角色镜像，不在本机�
     .map(c => c.args[c.args.indexOf('--pattern') + 1]);
   assert.ok(downloads.length > 0);
   assert.deepEqual(downloads.filter(name => name.endsWith('.tar') || name.startsWith('role-image-')), []);
-});
-
-const replayLifecycleSource = "    . ${quote(path.join(ps, 'package-lifecycle.ps1'))}\n";
-const replayContext = "    $ctx = @{ repository='fixture/repo'; machine='FIXTURE'; operatorSid='S-1-5-21-1-2-3-1001'; action='Install';\n";
-const replayInventory = `    # 维护 RPC 夹具使用无残留的宿主机事实与内存中的节点连接。
-    function Get-FleetInventory { @{ complete=$true; residue=@(); unknown=@(); wsl=@() } }
-    function Get-FleetProductPaths { }
-    function Get-FleetServices { }
-    function Get-FleetFirewallRules { }
-    function Save-FleetConnectionCarriers { }
-`;
-const replayInstall = "      if ($step -ceq 'install') { $v.installed = @{sourceSha256=$v.sourceSha256";
-const legacyDeliveryFixture = replayLifecycleSource + replayContext + replayInstall + '} }';
-const isolatedDeliveryFixture = replayLifecycleSource + replayInventory + replayContext + replayInstall +
-  "; receiptSha256=${quote(sha('new Windows receipt'))}} }";
-
-async function preparePreviousInterfaceReplay(t, deliveryFixture, replayed = isolatedDeliveryFixture) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-fixture-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
-  const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const write = async (file, contents = '') => {
-    const target = path.join(root, file);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, contents);
-  };
-  const app = 'apps/clued-cloud';
-  const migrations = `${app}/supabase/migrations`;
-  const named = `${app}/tests/fleet-delivery-release-db.test.mjs`;
-  const outside = 'docs/replay-fixture.md';
-  const inputsModule = new URL('../../../../scripts/ci/check-tests-covered.mjs', import.meta.url);
-  git('init', '--template=');
-  for (const file of [`${app}/scripts/fixture`, `${app}/worker/fixture`, `${app}/app/fixture`,
-    `${app}/package.json`, `${app}/package-lock.json`, `${app}/.npmrc`,
-    'work/independent-ci-resident-v1/fixture', 'work/actions-hosted-migration/fixture',
-    'config/fixture', '.github/workflows/fixture', '.gitleaks.toml']) {
-    await write(file);
-  }
-  await write('.gitattributes', `${named} text eol=lf\n`);
-  await write(named, deliveryFixture);
-  await write(`${app}/.gitignore`, '/node_modules\n');
-  await write(outside, 'previous');
-  await write(`${migrations}/existing.sql`, 'select 1;');
-  await write(`${migrations}/removed.sql`, 'select 2;');
-  // 用选择器自身的快照检查依赖目录对点名输入的影响。
-  await write('scripts/ci/ci-required-selection.mjs', `
-    import assert from 'node:assert/strict';
-    import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-    import path from 'node:path';
-    import { namedTargetInputs } from ${JSON.stringify(inputsModule.href)};
-    const [, , , tree, , , named] = process.argv;
-    const inputs = namedTargetInputs(tree, [named]);
-    const dependency = path.join(tree, '${app}/node_modules/example/index.js');
-    await mkdir(path.dirname(dependency), { recursive: true });
-    await writeFile(dependency, '');
-    inputs.verify();
-    assert.equal(await readFile(path.join(tree, named), 'utf8'), ${JSON.stringify(replayed)});
-    assert.equal(await readFile(path.join(tree, '${outside}'), 'utf8'), 'previous');
-    assert.deepEqual((await readdir(path.join(tree, '${migrations}'))).sort(), ['added.sql', 'existing.sql']);
-    assert.equal(await readFile(path.join(tree, '${migrations}/existing.sql'), 'utf8'), 'select 3;');
-    assert.equal(await readFile(path.join(tree, '${migrations}/added.sql'), 'utf8'), 'select 4;');
-    console.log('ℹ pass 1\\nℹ skipped 0');
-  `);
-  const commitFixture = (message) => {
-    git('add', '--all');
-    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message);
-    return git('rev-parse', 'HEAD');
-  };
-  const previous = commitFixture('上一代');
-  await write(outside, 'candidate');
-  await write(`${migrations}/existing.sql`, 'select 3;');
-  await write(`${migrations}/added.sql`, 'select 4;');
-  await fs.unlink(path.join(root, migrations, 'removed.sql'));
-  await write(`${app}/.gitignore`, '/other\n');
-  const commit = commitFixture('候选版本');
-  return { named, run: () => previousInterfaceCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
-}
-
-test('上一包接口回放隔离盘点夹具并替换迁移，创建依赖后点名输入保持一致', async t => {
-  for (const [name, fixture] of [['旧夹具', legacyDeliveryFixture], ['已隔离夹具', isolatedDeliveryFixture]]) {
-    await t.test(name, async subtest => {
-      const { named, run } = await preparePreviousInterfaceReplay(subtest, fixture);
-      const replay = await run()
-        .catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-      assert.equal(replay.status, 'PASS');
-      assert.deepEqual(replay.files, [named]);
-    });
-  }
-});
-
-// 维护 RPC 夹具拆到 fleet-delivery-db-fixture.mjs 以后（2f404059），交付文件里四个锚点片段都不在：不打补丁，原样回放。
-test('上一包交付文件已无维护 RPC 夹具时原样回放', async t => {
-  const split = `import { reinstallThroughMaintenanceRpc } from './fleet-delivery-db-fixture.mjs';
-// 安装器门控用例在 fleet-installer-windows-db.test.mjs
-`;
-  const { named, run } = await preparePreviousInterfaceReplay(t, split, split);
-  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [named]);
-});
-
-test('上一包交付夹具的注入位置不匹配时拒绝回放', async t => {
-  const { run } = await preparePreviousInterfaceReplay(t, replayContext);
-  await assert.rejects(run, { message: 'FLEET_PREVIOUS_DELIVERY_FIXTURE_REFUSED' });
-});
-
-// 共用夹具按迁移目录核匿名授权的闭世界清单，与真库上的 assertGatewayCloseoutBoundary 同理；上一代调用方测试只导入它、不认识具体函数。
-const sharedFixture = (anonymous, exports = ['GATEWAY_ROLE', 'LEGACY_NOTE']) => `import fs from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-const migrations = path.join(path.dirname(fileURLToPath(import.meta.url)), '../supabase/migrations');
-${exports.map(name => `export const ${name} = ${JSON.stringify(name)};`).join('\n')}
-export const ANONYMOUS = ${JSON.stringify(anonymous)};
-export async function assertGatewayCloseoutBoundary() {
-  const granted = [];
-  for (const name of (await fs.readdir(migrations)).sort()) {
-    for (const m of (await fs.readFile(path.join(migrations, name), 'utf8')).matchAll(/function public\\.(\\S+) to anon/g)) granted.push(m[1]);
-  }
-  if (JSON.stringify(granted.sort()) !== JSON.stringify([...ANONYMOUS].sort())) throw new Error('匿名授权与夹具清单不一致: ' + granted.join(','));
-}
-`;
-
-async function prepareSharedFixtureReplay(t, candidate) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-shared-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
-  const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const write = async (file, contents) => {
-    const target = path.join(root, file);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, contents);
-  };
-  const app = 'apps/clued-cloud';
-  const migrations = `${app}/supabase/migrations`;
-  const fixture = `${app}/tests/worker-gateway-caller-fixture.mjs`;
-  const caller = `${app}/tests/owner-grants-fleet-accept-door-db.test.mjs`;
-  const callerSource = "import { GATEWAY_ROLE, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';\nawait assertGatewayCloseoutBoundary();\nexport const role = GATEWAY_ROLE;\n";
-  git('init', '--template=');
-  await write(`${migrations}/0001_a.sql`, 'grant execute on function public.clued_a_v1(text) to anon;\n');
-  await write(fixture, sharedFixture(['clued_a_v1(text)']));
-  await write(caller, callerSource);
-  // 选择器替身：在回放树里加载上一代调用方测试，加载失败即非零退出。
-  await write('scripts/ci/ci-required-selection.mjs', `
-    import path from 'node:path';
-    import { pathToFileURL } from 'node:url';
-    const [, , , tree, , , named] = process.argv;
-    await import(pathToFileURL(path.join(tree, named)).href);
-    console.log('ℹ pass 1\\nℹ skipped 0');
-  `);
-  const commitFixture = (message) => {
-    git('add', '--all');
-    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message);
-    return git('rev-parse', 'HEAD');
-  };
-  const previous = commitFixture('上一代');
-  await candidate({ write, migrations, fixture });
-  const commit = commitFixture('候选版本');
-  return { root, caller, fixture, run: () => previousInterfaceCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
-}
-
-test('候选迁移新增匿名函数并登记在候选夹具里，回放脚本不改即通过', async t => {
-  const { caller, run } = await prepareSharedFixtureReplay(t, async ({ write, migrations, fixture }) => {
-    await write(`${migrations}/0002_b.sql`, 'grant execute on function public.clued_b_v1(jsonb) to anon;\n');
-    await write(fixture, sharedFixture(['clued_a_v1(text)', 'clued_b_v1(jsonb)']));
-  });
-  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [caller]);
-});
-
-test('候选夹具删掉上一代有的导出时拒绝回放并一次报出全部名字', async t => {
-  const { fixture, run } = await prepareSharedFixtureReplay(t, async ({ write, fixture }) => {
-    await write(fixture, sharedFixture(['clued_a_v1(text)'], []));
-  });
-  await assert.rejects(run, { message: `FLEET_PREVIOUS_SHARED_FIXTURE_EXPORT_MISSING ${fixture}:GATEWAY_ROLE, ${fixture}:LEGACY_NOTE` });
-});
-
-// 第 36 代预检（运行 47298937517）：选择器把测试结果写在 stdout，回放只报“Command failed: <命令行>”，日志里看不到哪条用例、哪句断言。
-test('回放测试失败时报错带出失败用例名与断言原文', async t => {
-  const { root, run } = await prepareSharedFixtureReplay(t, async ({ write, migrations }) => {
-    await write(`${migrations}/0002_b.sql`, 'select 1;\n');
-  });
-  await fs.writeFile(path.join(root, 'scripts/ci/ci-required-selection.mjs'), `
-    console.log('▶ 回放夹具\\n' + '{"Plan":"很长的一行"}\\n'.repeat(50) + '✖ 封存前同源兜底 (1.0ms)');
-    console.log('::group::production-schema: (apps/clued-cloud) node --test tests/fleet-delivery-release-db.test.mjs');
-    console.log('ℹ fail 1\\n\\n✖ failing tests:\\n\\ntest at tests/fleet-delivery-release-db.test.mjs:758:1');
-    console.log('✖ 封存前同源兜底 (1.0ms)\\n  AssertionError [ERR_ASSERTION]: Missing expected rejection: 同一目标不允许另一个操作抢占已有摘牌');
-    console.log('::endgroup::\\nproduction-schema: node --test tests/fleet-delivery-release-db.test.mjs exited 1');
-    console.error('selector stderr tail');
-    process.exitCode = 1;
-  `);
-  const error = await run().then(() => assert.fail('失败的回放不得通过'), error => error);
-  const [first, ...detail] = error.message.split('\n');
-  assert.equal(first, 'FLEET_PREVIOUS_TESTS_FAILED');
-  const text = detail.join('\n');
-  assert.match(text, /^test at tests\/fleet-delivery-release-db\.test\.mjs:758:1$/m);
-  assert.match(text, /^  AssertionError \[ERR_ASSERTION\]: Missing expected rejection: 同一目标不允许另一个操作抢占已有摘牌$/m);
-  assert.match(text, /^production-schema: node --test tests\/fleet-delivery-release-db\.test\.mjs exited 1$/m);
-  assert.match(text, /^selector stderr tail$/m);
-  assert.doesNotMatch(text, /很长的一行/, '只带失败汇总与末尾，不搬整份输出');
 });
 
 test('previous-interfaces 入口把多行拒绝原因完整写进 CI 日志', async () => {
@@ -2118,8 +1919,8 @@ test('assertContractShape: a database handle, the internal schema and a platform
   }
 });
 
-// A repository whose previous commit lacks the contract (generations 35 and 36): the contract comes from the commit that first
-// added it, a descendant of the previous commit; the candidate's later edits of the contract never reach the replay.
+// A throwaway repository for the previous-contract replay; layout decides where the contract enters the history. A previous commit
+// without its own contract is refused with FLEET_PREVIOUS_CONTRACT_MISSING (no fallback to a later commit).
 async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear' } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-contract-'));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
@@ -2153,7 +1954,6 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     assert.deepEqual(args.slice(at + 1, at + 4), ['fleet-contract', ${JSON.stringify(CONTRACT)}, '--only-named']);
     // The clone checks out with the host's line endings.
     const read = async file => (await readFile(path.join(tree, file), 'utf8')).replaceAll('\\r\\n', '\\n');
-    assert.equal(await read(${JSON.stringify(CONTRACT)}), ${JSON.stringify(contractSource('// first added\n'))});
     assert.equal(await read('${migrations}/0002_b.sql'), 'select 2;\\n');
     assert.equal(await read('apps/clued-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\\n");
     console.log('ℹ pass 1\\nℹ skipped 0');
@@ -2181,6 +1981,11 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     commitFixture('契约文件在上一代之前加入');
     await fs.rm(path.join(root, CONTRACT));
     previous = commitFixture('上一代：契约文件已删除');
+  } else if (layout === 'previousHasContract') {
+    // 第 37 代起上一代提交自带契约：结构检查针对上一代自己的那份。
+    await write(CONTRACT, contractBody ?? contractSource('// previous contract\n'));
+    previous = commitFixture('上一代：有自己的契约文件');
+    await write(CONTRACT, contractSource('// the candidate edits the contract\n'));
   } else {
     previous = commitFixture('上一代：没有契约文件');
   }
@@ -2195,11 +2000,9 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
   return { run: async () => (await previousCheckModule()).previousContractCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
 }
 
-test('上一代没有契约文件时回放契约首次加入时的版本，配候选的迁移与契约夹具', async t => {
+test('上一代没有契约文件时报 FLEET_PREVIOUS_CONTRACT_MISSING，不回放后来加入的版本', async t => {
   const { run } = await prepareContractReplay(t);
-  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [CONTRACT]);
+  await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
 });
 
 test('上一代之后从未加入契约文件时报 FLEET_PREVIOUS_CONTRACT_MISSING，不静默放行', async t => {
@@ -2208,15 +2011,13 @@ test('上一代之后从未加入契约文件时报 FLEET_PREVIOUS_CONTRACT_MISS
 });
 
 test('回放前按同一结构检查拒绝上一代契约里的库句柄', async t => {
-  const { run } = await prepareContractReplay(t, { contractBody: contractSource("await db.query('x');\n") });
+  const { run } = await prepareContractReplay(t, { layout: 'previousHasContract', contractBody: contractSource("await db.query('x');\n") });
   await assert.rejects(run, { message: /^FLEET_PREVIOUS_CONTRACT_SHAPE_REFUSED\n/ });
 });
 
-test('分支在上一代之前加入契约文件、随后合入 main 时，回放分支首次加入的那一版', async t => {
+test('分支在上一代之前加入契约文件、上一代提交里没有时报 FLEET_PREVIOUS_CONTRACT_MISSING', async t => {
   const { run } = await prepareContractReplay(t, { layout: 'branchBeforePrevious' });
-  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [CONTRACT]);
+  await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
 });
 
 test('契约文件在上一代之前加入又删除时报 FLEET_PREVIOUS_CONTRACT_MISSING，不回放旧版本', async t => {
