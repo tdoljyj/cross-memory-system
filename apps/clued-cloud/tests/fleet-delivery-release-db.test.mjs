@@ -17,7 +17,9 @@ import { acceptResourceOf, readAnswer } from '../../../work/independent-ci-resid
 import { fleetDeliveryPreflight } from '../../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
 import { firstInstallCheck } from '../../../work/independent-ci-resident-v1/rollout/fleet/install.mjs';
 import { DEFAULT_REPO, seal } from '../../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
-import { missingMigrations, readbackSql, releaseRequirements } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
+import { missingMigrations, readbackSql, releaseRequirements, requirementsDigest, INTERFACES_LABEL, SNAPSHOT_LABEL } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
+import { RELEASE_OWNER } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs';
+import { fleetReleaseWorkflow, reconcileFleetRelease } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migration-workflow.mjs';
 import { sha } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/fleet-fixtures.mjs';
 import { deliveryHeartbeatFixture } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/delivery-heartbeat-fixture.mjs';
 import { fixtureId as id, releaseAssets } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/delivery-release-fixture.mjs';
@@ -2081,5 +2083,78 @@ test('舰队故障交班与安装恢复', async t => {
       assert.deepEqual(await resumedWindow(), []);
     });
     await t.test('DESK 与 TURING 同时重装，排空后有界暂停，两台备班挂牌后自动恢复当班', reinstallTogether);
+  } finally { await db.close(); }
+});
+
+// PLAN-seal-preflight-dryrun-20261204 T5, real database. The preflight run's refused replay no longer hides the ledger that run still
+// read (T4: the read step no longer depends on the replay), so one reconcile tells the publisher both that the replay was refused and
+// which fleet migrations production lacks, and it migrates nothing on a refused replay. Once the same database really has them, the
+// same call passes in the same directory without a rebuild. The registry ring of that one round is pinned with fixtures in the
+// resident suite (T1a/T1b): this file has no publisher build or staging request to judge it against.
+test('真库缺两条迁移时一次对账即报全缺项且不派 migrate，补齐后同一目录同一命令照过', async t => {
+  const db = await seedPreviousSchema(t);
+  const publisherStateDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-publisher-'));
+  t.after(() => fs.rm(publisherStateDirectory, { recursive: true, force: true }));
+  try {
+    const { admin } = db;
+    const root = new URL('../../../', import.meta.url);
+    const commit = 'a'.repeat(40);
+    const plan = releaseRequirements(commit, file => readFileSync(new URL(file, root)));
+    const [lacking, last] = plan.slice(-2);
+    // Everything but those two fleet migrations is really applied, and the migration ledger records exactly what the plan needs.
+    await db.upgrade({ before: lacking.file });
+    await admin.query(`create schema supabase_migrations;
+      create table supabase_migrations.schema_migrations(version text primary key, name text, statements text[])`);
+    const record = async ({ file, name, version }) => {
+      const sql = await fs.readFile(new URL(file, migrations), 'utf8');
+      await admin.query('insert into supabase_migrations.schema_migrations values ($1, $2, array[$3])', [version, name, sql]);
+    };
+    for (const row of plan.slice(0, -2)) await record(row);
+    const readSnapshot = async () => (await admin.query(readbackSql(plan)))[1].rows[0].jsonb_build_object;
+    const before = await readSnapshot();
+    assert.deepEqual(missingMigrations(plan, before), [lacking.file, last.file]);
+    // The real release-migration-workflow; only GitHub is this test's. A refused replay fails the run and records no replay line, but the
+    // log still carries the snapshot line the read-migrations step wrote.
+    const dispatches = [];
+    const key = '11111111-1111-4111-8111-111111111111';
+    const releaseOf = ({ conclusion, replay, snapshot }) => ({ ...fleetReleaseWorkflow({ repository: repo, commit, keyOf: () => key,
+      requirements: async () => plan, pause: async () => {}, publisherStateDirectory,
+      runGh: args => {
+        const reply = value => ({ status: 0, stdout: JSON.stringify(value) });
+        if (args[0] === 'api' && args[1] === 'user') return reply({ login: RELEASE_OWNER });
+        if (args[0] === 'api' && args[2] === 'POST') {
+          const inputs = Object.fromEntries(args.flatMap(value => {
+            const match = /^inputs\[(\w+)\]=(.*)$/.exec(value);
+            return match ? [[match[1], match[2]]] : [];
+          }));
+          dispatches.push(inputs.mode);
+          return reply({ workflow_run_id: 1 });
+        }
+        if (args[0] === 'api' && /\/runs\/1$/.test(args[1])) return reply({ id: 1, display_title: `fleet-release-preflight-${key}`,
+          path: '.github/workflows/clued-cloud-production-release.yml', head_branch: 'main', head_sha: commit,
+          event: 'workflow_dispatch', run_attempt: 1, status: 'completed', conclusion, repository: { full_name: repo },
+          head_repository: { full_name: repo }, actor: { login: RELEASE_OWNER }, triggering_actor: { login: RELEASE_OWNER } });
+        if (args[0] === 'run' && args[1] === 'view') return { status: 0, stdout: [
+          ...(replay ? [`job\tstep\ttime ${INTERFACES_LABEL} ${JSON.stringify(replay)}`] : []),
+          `job\tstep\ttime ${SNAPSHOT_LABEL} ${JSON.stringify({ commit, runId: '1', requirementsSha256: requirementsDigest(plan), snapshot })}`,
+        ].join('\n') + '\n' };
+        throw new Error(`unexpected fixture call: ${args.join(' ')}`);
+      } }), admit: async () => {} });
+    const refused = await reconcileFleetRelease(releaseOf({ conclusion: 'failure', snapshot: before }));
+    assert.deepEqual(refused.rings.admission, { status: 'PASS' });
+    assert.equal(refused.rings['previous-interfaces'].status, 'REFUSED', JSON.stringify(refused.rings['previous-interfaces']));
+    assert.deepEqual(refused.rings.migrations, { status: 'REFUSED', code: 'FLEET_MIGRATION_INCOMPLETE',
+      detail: { missing: [lacking.file, last.file], dispatched: [] } });
+    assert.deepEqual(dispatches, ['preflight'], '回放失败不派 migrate');
+    // The same database brought up to date: the same call, the same directory, no rebuild, and nothing more to migrate.
+    for (const row of [lacking, last]) { await db.migrate(row.file); await record(row); }
+    const after = await readSnapshot();
+    assert.deepEqual(missingMigrations(plan, after), []);
+    const passed = await reconcileFleetRelease(releaseOf({ conclusion: 'success', snapshot: after,
+      replay: { commit, runId: '1', migrationsSha256: 'a'.repeat(64), recorded: true } }));
+    assert.deepEqual(passed.rings, { admission: { status: 'PASS' }, 'previous-interfaces': { status: 'PASS' }, migrations: { status: 'PASS' } });
+    assert.deepEqual(passed.evidence.dispatched, []);
+    assert.equal(passed.evidence.migrationRunId, null);
+    assert.deepEqual(dispatches, ['preflight', 'preflight']);
   } finally { await db.close(); }
 });

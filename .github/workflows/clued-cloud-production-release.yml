@@ -226,6 +226,7 @@ jobs:
           fi
           echo "Release mode: $RELEASE_MODE"
       - name: Admit the exact fleet release commit
+        id: admit
         if: ${{ inputs.fleet_release_run != '' }}
         timeout-minutes: 3
         env:
@@ -236,6 +237,9 @@ jobs:
       # package's tests against this commit's migrations before anything is
       # migrated, without credentials, and records the result for the seal
       # transaction. A failed replay fails the run, so no migration follows.
+      # Reading the migration ledger below does not depend on the replay: a
+      # failed replay must still hand its read-only ledger to the seal, so the
+      # step's condition is admission success and not cancelled.
       - name: Set up Python for interface replay
         if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
@@ -268,7 +272,7 @@ jobs:
           database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/clued-fleet-accept.mjs record-interfaces
       - name: Read the fleet migration prerequisites
-        if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}

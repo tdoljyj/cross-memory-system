@@ -170,13 +170,18 @@ async function fixture(t, options = {}) {
     return prepareCommit({ commit, dir, out: w.out, images: [w.image], index: w.index, ghCommand,
       deps: { ...w.deps, release: { ...release, read }, generationTags } });
   };
+  // The preflight run's own outcome, read directly (PLAN-seal-preflight-dryrun-20261204 T2): the run's conclusion is no longer the
+  // only thing the client looks at, so the snapshot line it logged must come back even when that run failed.
+  const readRelease = async () => fleetReleaseWorkflow({ repository: DEFAULT_REPO, commit, directory: w.build, publisherStateDirectory,
+    runGh, pause: async ms => { pauses.push(ms); }, requirements: planOf,
+    keyOf: () => `00000000-0000-4000-8000-${String(++operations).padStart(12, '0')}` }).read(planOf(commit));
   const noRelease = async () => {
     assert.deepEqual(await w.assets(), []);
     assert.ok(!(await w.calls()).some(({ args }) => args[0] === 'release' && args[1] === 'create'));
     assert.deepEqual(await fs.readFile(w.index), index);
     assert.ok(!effects.some(([effect]) => effect === 'tag'));
   };
-  return { w, commit, plan, effects, settings, prepare, noRelease, runReads, pauses, requests };
+  return { w, commit, plan, effects, settings, prepare, noRelease, readRelease, runReads, pauses, requests };
 }
 
 const fixturePassword = 'fixture!@ secret';
@@ -378,6 +383,15 @@ test('迁移有缺项且备份失败时，正式 prepare 必须零生产写入�
   assert.deepEqual(await fs.readFile(w.index), index);
 });
 
+test('准入环的错误没有 code 时，prepare 的拒绝仍带着原 message', async t => {
+  const w = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
+  const release = { admit: async () => { throw new Error('boom-no-code-admit'); }, requirements: async () => [], read: async () => ({}), migrate: async () => {} };
+  const ghCommand = args => args[1]?.includes('/compare/main...')
+    ? { status: 0, stdout: JSON.stringify({ status: 'identical' }) } : w.gh(args);
+  await assert.rejects(prepareCommit({ commit: w.source.commit, dir: w.build, out: w.out, images: [w.image], index: w.index, ghCommand,
+    deps: { ...w.deps, release } }), error => /boom-no-code-admit/.test(error.message));
+});
+
 test('正式 prepare 一次派发全部迁移缺项，凭同提交回读出包，空缺项直接出包', async t => {
   const w = await fixture(t);
   const published = await w.prepare();
@@ -459,6 +473,21 @@ test('预检运行的上一包回放缺失、失败或不属于该提交时不�
     assert.deepEqual(w.effects.map(([effect]) => effect), effectNames);
     await w.noRelease();
   });
+});
+
+// PLAN-seal-preflight-dryrun-20261204 T2. The run that replays the previous package failed (its replay refused), but it still logged
+// the migration snapshot line, so the ledger it read is there: read must hand back that snapshot and the missing files it implies
+// instead of stopping at the run's conclusion, and a failed replay still dispatches no migrate.
+test('预检运行失败但日志含迁移快照行时，仍交回快照与缺项，不派 migrate、不出包', async t => {
+  const w = await fixture(t, { replay: 'failed' });
+  const observed = await w.readRelease();
+  assert.equal(observed.snapshot.base, true, JSON.stringify(observed));
+  assert.deepEqual(observed.snapshot.applied, []);
+  assert.deepEqual(missingMigrations(w.plan, observed.snapshot), files, '缺项照账本算，不因运行失败而丢');
+  await assert.rejects(w.prepare());
+  assert.deepEqual(w.effects, [['read'], ['read']]);
+  assert.ok(!w.effects.some(([effect]) => effect === 'migrate'), '失败的回放不派 migrate');
+  await w.noRelease();
 });
 
 test('派发回执丢失时保留未决操作，重新发现部分成功的运行后只派剩余项', async t => {

@@ -477,13 +477,14 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # （was c3e4d7fb… / beb096e9… / 9014b376…）。PLAN-migrate-assert-halt-20261201 §2.1：ASSERT 失败与延迟约束
  # 失败同样判停（was 38f02eb5… / 控制段不变 / 92a8235d…）。PLAN-migrate-env-secret-20261201 §2：调用方按同名多传两枚
  # 环境凭据，被调方 workflow_call 声明三枚（was 607f24f1… / efd5a834… / release 作业不变）。
+ # Task 788c2598 PR-2：发布预检不再屏蔽失败（was 2911f204… / 控制段不变 / 57ffb1d8…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '2911f204561e2a8fe703428524da5e4592ecd5f661dc2f6d366a82fdbcdaf69d',
+                                       'workflow_sha256': '9d98fff4ea7322864ece4e798f8e2930ed033834dddd8b323b53a20de798fe84',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609',
-                                                     'jobs': {'release': '57ffb1d8998a6311edbdf7a78fe104fa8efa5ae10485bf69586ab8b3548a9073'}}}}
+                                                     'jobs': {'release': 'f4a7b478d8d1b808c0766c1047e88a5c8cd108e367814614345d978cf4da27c4'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a

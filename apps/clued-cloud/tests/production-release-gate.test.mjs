@@ -579,12 +579,16 @@ test('上一包回放只在发布预检运行的迁移读取前跑一次并落�
   const read = releaseSteps.find(step => step.name === 'Read the fleet migration prerequisites');
   const credentials = /\bsecrets\s*(?:\.|\[)|github\.token/;
   let previous = releaseSteps.indexOf(checkout);
-  for (const step of [python, install, replay, record, read]) {
+  for (const step of [python, install, replay, record]) {
     assert.equal(step?.condition, "inputs.mode == 'preflight' && inputs.fleet_release_run != ''", step?.name);
     const at = releaseSteps.indexOf(step);
     assert.ok(at > previous, step.name);
     previous = at;
   }
+  // Reading the ledger no longer waits on the replay (PLAN-seal-preflight-dryrun-20261204 §3.1): a refused replay still fails the run,
+  // but the ledger it read is handed back in the same round, so this one step's condition is the release gate plus !cancelled().
+  assert.equal(read?.condition, "!cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != ''");
+  assert.ok(releaseSteps.indexOf(read) > previous, read.name);
   for (const step of [python, install, replay]) assert.doesNotMatch(step.text, credentials, step.name);
   assert.match(replay.text, /^ {8}timeout-minutes: 15$/m);
   assert.match(replay.text, /node scripts\/ci\/clued-fleet-accept\.mjs previous-interfaces/);
@@ -600,8 +604,11 @@ test('上一包回放只在发布预检运行的迁移读取前跑一次并落�
   for (const failure of names.slice(0, 4)) {
     const refused = simulateRelease(preflight, failure);
     assert.equal(refused.conclusion, 'failure');
-    assert.ok(!refused.ran.includes(read.name), failure);
+    // Reading the ledger no longer waits on the replay (PLAN-seal-preflight-dryrun-20261204 §3.1, T4): a refused replay, or a failed
+    // record step, still fails the run but the ledger it read is handed back in the same round. Only the release gate blocks the read.
+    assert.ok(refused.ran.includes(read.name), failure);
   }
+  assert.ok(!simulateRelease(preflight, 'Admit the exact fleet release commit').ran.includes(read.name), 'admission');
   const preflightTotal = readonly.steps.reduce((sum, step) => sum + Number(/^ {8}timeout-minutes: (\d+)$/m.exec(step.text)?.[1] ?? 0), 0);
   assert.ok(jobTimeoutMinutes('preflight') >= preflightTotal);
   // Confirmation reads the recorded evidence in the seal transaction: no replay, no replay output.
@@ -1127,6 +1134,32 @@ test('舰队迁移在数据库凭据前核同 SHA，备份失败和准入失败�
   const partial = simulateRelease(mode, apply);
   assert.equal(partial.conclusion, 'failure');
   assert.ok(partial.ran.includes(readback));
+});
+
+// PLAN-seal-preflight-dryrun-20261204 T4. Reading the migration ledger is the only way one round can report what production lacks, so
+// it must not be skipped when the replay refused: the step runs once the release gate passed and it is not cancelled, and the failed
+// replay still fails the job (so no migrate is dispatched). Before the fix the step's `if` named no status function, so the implicit
+// success() dropped it after any earlier failure.
+test('回放失败也照读迁移账本：该步骤依赖准入成功而非回放成功，作业仍判失败', () => {
+  const admission = 'Admit the exact fleet release commit';
+  const replay = 'Replay the previous sealed package interfaces';
+  const read = 'Read the fleet migration prerequisites';
+  const fleet = { fleet_release_run: 'operation', expected_release_sha: 'a'.repeat(40) };
+  const preflight = { ...fleet, mode: 'preflight' };
+  assert.ok(simulateRelease(preflight).ran.includes(read), '准入与回放都成功时读账本');
+  const replayFailed = simulateRelease(preflight, replay);
+  assert.ok(replayFailed.ran.includes(read), '回放失败时仍读迁移账本');
+  assert.equal(replayFailed.conclusion, 'failure', '回放失败时作业仍判失败');
+  const admissionFailed = simulateRelease(preflight, admission);
+  assert.ok(!admissionFailed.ran.includes(read), '准入失败时不读迁移账本');
+  const readStep = releaseSteps.find(step => step.name === read);
+  const admissionStep = releaseSteps.find(step => step.name === admission);
+  assert.ok(readStep, read);
+  assert.ok(admissionStep?.id, '准入步骤需要 id，读账本步骤才能引用它的 outcome');
+  const condition = readStep.condition ?? '';
+  assert.doesNotMatch(readStep.text, /steps\.replay\b/, '读账本不依赖回放步骤的结果');
+  assert.match(condition, new RegExp(`steps\\.${admissionStep.id}\\.outcome == 'success'`), '读账本依赖准入成功');
+  assert.match(condition, /!\s*cancelled\(\)|always\(\)/, '自带状态函数，不靠隐式 success()');
 });
 
 const RELEASE_ORDER = [

@@ -15,33 +15,134 @@ const validId = id => Number.isSafeInteger(id) && id > 0;
 const pollMs = 5_000;
 const readinessMs = 60_000;
 
+// The ring item shapes, identical to the join's five rings (publish.mjs): PASS / REFUSED{code,detail} / NOT_JUDGED{because}.
+const RING_PASS = Object.freeze({ status: 'PASS' });
+const ringRefused = e => ({ status: 'REFUSED', code: e?.code ?? null, ...(e?.detail !== undefined ? { detail: e.detail } : {}),
+  ...(e?.code ? {} : { message: String(e?.message ?? e).slice(0, 300) }) });
+const ringNotJudged = because => ({ status: 'NOT_JUDGED', because });
+
 // The preflight run replays the previous sealed package against this commit before anything is migrated (a failed replay fails
 // that run, so nothing is migrated) and records the result for the seal transaction. The release that brings the evidence table
 // cannot record it before migrating, so one more preflight run replays and records it after the migration.
 export async function reconcileFleetRelease(release) {
-  await release.admit();
-  const requirements = await release.requirements();
-  const first = await release.read(requirements);
-  const missing = missingMigrations(requirements, first.snapshot);
-  let migrationRunId = null;
+  // Never throws for a judged outcome: each ring carries its own verdict and the caller reports them all at once.
+  // Any unexpected error leaves every ring unjudged (because 'admission': nothing of production was read past it).
+  const rings = {}, evidence = { requirementsSha256: null, readRunId: null, migrationRunId: null, interfaceRunId: null, dispatched: null };
+  // An admit failure is the admission ring's own refusal: nothing of production is read past it (framework 2.6 part 2).
+  const admit = async () => {
+    try { await release.admit(); return true; }
+    catch (error) {
+      rings.admission = ringRefused(error);
+      rings['previous-interfaces'] = ringNotJudged('admission');
+      rings.migrations = ringNotJudged('admission');
+      return false;
+    }
+  };
+  if (!(await admit())) return { rings, evidence };
+  rings.admission = RING_PASS;
+  let requirements;
+  try { requirements = await release.requirements(); }
+  catch (error) {
+    // The migration plan itself is unreadable: the migrations ring owns that refusal (ruling 1: code before phase).
+    rings.migrations = ringRefused(error);
+    rings['previous-interfaces'] = ringNotJudged('migrations');
+    return { rings, evidence };
+  }
+  evidence.requirementsSha256 = requirementsDigest(requirements);
+  let first;
+  try { first = await release.read(requirements); }
+  catch (error) {
+    // FLEET_MIGRATION_INCOMPLETE belongs to the migrations ring wherever it appears; any other read refusal is
+    // the replay's own and leaves the migrations it would have read unjudged (ruling item 2 invariant 3).
+    if (error?.code === 'FLEET_MIGRATION_INCOMPLETE') {
+      rings.migrations = ringRefused(error);
+      rings['previous-interfaces'] = ringNotJudged('migrations');
+    } else {
+      rings['previous-interfaces'] = ringRefused(error);
+      rings.migrations = ringNotJudged('previous-interfaces');
+    }
+    return { rings, evidence };
+  }
+  evidence.readRunId = first.runId;
+  // "Ledger readable, missing N, no migrate dispatched because the replay failed": the replay's own refusal is the
+  // previous-interfaces ring, while the migrations ring is really judged (ruling item 1 / T1a).
+  const replayRefused = first.failed ?? (first.recorded === undefined
+    ? (first.interfaces?.error ?? { code: 'FLEET_PREVIOUS_INTERFACES_READBACK_REFUSED', detail: { id: first.runId } }) : null);
+  const ledger = first.migrations ?? (first.snapshot ? { value: first } : null);
+  if (!ledger?.value) {
+    rings['previous-interfaces'] = replayRefused ? ringRefused(replayRefused) : RING_PASS;
+    rings.migrations = ledger?.error ? ringRefused(ledger.error) : ringNotJudged('previous-interfaces');
+    return { rings, evidence };
+  }
+  let missing;
+  try { missing = missingMigrations(requirements, ledger.value.snapshot); }
+  catch (error) {
+    // The snapshot line is there but inconsistent: the migrations ring is really judged, not left unjudged.
+    rings.migrations = ringRefused(error);
+    rings['previous-interfaces'] = replayRefused ? ringRefused(replayRefused) : first.recorded ? RING_PASS : ringNotJudged('migrations');
+    return { rings, evidence };
+  }
+  evidence.dispatched = [];
+  if (replayRefused) {
+    // A failed replay forbids dispatching migrate (unchanged rule), so the known missing rows stay unapplied.
+    rings['previous-interfaces'] = ringRefused(replayRefused);
+    rings.migrations = missing.length ? ringRefused({ code: 'FLEET_MIGRATION_INCOMPLETE', detail: { missing, dispatched: [] } }) : RING_PASS;
+    return { rings, evidence };
+  }
+  rings['previous-interfaces'] = first.recorded ? RING_PASS : ringNotJudged('migrations');
   let interfaceRunId = first.recorded ? first.runId : null;
   if (missing.length) {
-    await release.admit();
-    const applied = await release.migrate(missing, requirements);
-    const remaining = missingMigrations(requirements, applied.snapshot);
-    insist(remaining.length === 0, 'FLEET_MIGRATION_INCOMPLETE', { missing: remaining });
-    migrationRunId = applied.runId;
-    if (interfaceRunId === null) {
-      await release.admit();
-      const again = await release.read(requirements);
-      const left = missingMigrations(requirements, again.snapshot);
-      insist(left.length === 0, 'FLEET_MIGRATION_INCOMPLETE', { missing: left });
-      if (again.recorded) interfaceRunId = again.runId;
+    if (!(await admit())) return { rings, evidence };
+    let applied;
+    try {
+      applied = await release.migrate(missing, requirements);
+      if (applied?.error) applied = { thrown: applied.error };
+      else applied.remaining = missingMigrations(requirements, applied.snapshot);
+    } catch (error) { applied = { thrown: error }; }
+    evidence.dispatched = missing;
+    if (applied.thrown) {
+      rings.migrations = ringRefused(applied.thrown);
+      if (!first.recorded) rings['previous-interfaces'] = ringNotJudged('migrations');
+      return { rings, evidence };
     }
-  }
-  insist(interfaceRunId !== null, 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED');
-  await release.admit();
-  return { requirementsSha256: requirementsDigest(requirements), readRunId: first.runId, migrationRunId, interfaceRunId, dispatched: missing };
+    evidence.migrationRunId = applied.runId;
+    if (applied.remaining.length) {
+      rings.migrations = ringRefused({ code: 'FLEET_MIGRATION_INCOMPLETE', detail: { missing: applied.remaining, dispatched: missing } });
+      if (!first.recorded) rings['previous-interfaces'] = ringNotJudged('migrations');
+      return { rings, evidence };
+    }
+    rings.migrations = RING_PASS;
+    if (interfaceRunId === null) {
+      if (!(await admit())) return { rings, evidence };
+      let again;
+      try { again = await release.read(requirements); }
+      catch (error) {
+        if (error?.code === 'FLEET_MIGRATION_INCOMPLETE') {
+          rings.migrations = ringRefused(error);
+          rings['previous-interfaces'] = ringNotJudged('migrations');
+        } else rings['previous-interfaces'] = ringRefused(error);   // the migration applied: its ring stays PASS
+        return { rings, evidence };
+      }
+      let left;
+      try { left = missingMigrations(requirements, again.snapshot); }
+      catch (error) {
+        rings.migrations = ringRefused(error);
+        rings['previous-interfaces'] = ringNotJudged('migrations');
+        return { rings, evidence };
+      }
+      if (left.length) {
+        rings.migrations = ringRefused({ code: 'FLEET_MIGRATION_INCOMPLETE', detail: { missing: left, dispatched: missing } });
+        rings['previous-interfaces'] = ringNotJudged('migrations');
+        return { rings, evidence };
+      }
+      if (again.recorded) { interfaceRunId = again.runId; rings['previous-interfaces'] = RING_PASS; }
+      else rings['previous-interfaces'] = ringRefused({ code: 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED' });
+    }
+  } else rings.migrations = RING_PASS;
+  if (interfaceRunId === null) rings['previous-interfaces'] = ringRefused({ code: 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED' });
+  else if (!(await admit())) return { rings, evidence };   // the last freshness gate, as before, only on a judged success
+  evidence.interfaceRunId = interfaceRunId;
+  return { rings, evidence };
 }
 
 export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep, keyOf = randomUUID,
@@ -96,24 +197,32 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
     }
     insist(false, 'FLEET_MIGRATION_RUN_UNRESOLVED', { id, key });
   };
+  // One log line, one result item; a line that is absent, duplicated or does not match this run is that item's own refusal.
+  // A failed run still contributes both items (the plan's section 3.2: the run conclusion no longer gates reading the log).
+  const itemOf = (log, label, id, valid) => {
+    const lines = log.split(/\r?\n/).filter(line => line.includes(`${label} `));
+    if (lines.length !== 1) return { error: { code: `FLEET_${label === SNAPSHOT_LABEL ? 'MIGRATION' : 'PREVIOUS_INTERFACES'}_READBACK_REFUSED`, detail: { id } } };
+    let parsed;
+    try { parsed = JSON.parse(lines[0].split(`${label} `)[1]); } catch {
+      return { error: { code: `FLEET_${label === SNAPSHOT_LABEL ? 'MIGRATION' : 'PREVIOUS_INTERFACES'}_READBACK_REFUSED`, detail: { id } } };
+    }
+    return parsed?.commit === commit && parsed.runId === String(id) && valid(parsed) ? { value: parsed }
+      : { error: { code: `FLEET_${label === SNAPSHOT_LABEL ? 'MIGRATION' : 'PREVIOUS_INTERFACES'}_READBACK_REFUSED`, detail: { id } } };
+  };
   const readResult = async (mode, id, key, plan) => {
     const run = await wait(id, mode, key, { newlyDispatched: true });
-    insist(run.conclusion === 'success', 'FLEET_MIGRATION_RUN_FAILED', { id, mode, conclusion: run.conclusion });
     const log = call(['run', 'view', String(id), '--repo', `github.com/${repository}`, '--attempt', '1', '--log']);
-    const lines = log.split(/\r?\n/).filter(line => line.includes(`${SNAPSHOT_LABEL} `));
-    insist(lines.length === 1, 'FLEET_MIGRATION_READBACK_REFUSED', { id });
-    let result;
-    try { result = JSON.parse(lines[0].split(`${SNAPSHOT_LABEL} `)[1]); } catch { insist(false, 'FLEET_MIGRATION_READBACK_REFUSED', { id }); }
-    insist(result?.commit === commit && result.runId === String(id) && result.requirementsSha256 === requirementsDigest(plan),
-      'FLEET_MIGRATION_READBACK_REFUSED', { id });
-    if (mode !== 'preflight') return { runId: result.runId, snapshot: result.snapshot };
-    // The same run's replay, recorded or not (the evidence table may not exist yet).
-    const replays = log.split(/\r?\n/).filter(line => line.includes(`${INTERFACES_LABEL} `));
-    let replay = null;
-    try { if (replays.length === 1) replay = JSON.parse(replays[0].split(`${INTERFACES_LABEL} `)[1]); } catch { replay = null; }
-    insist(replay?.commit === commit && replay.runId === String(id) && /^[0-9a-f]{64}$/.test(replay.migrationsSha256 ?? '') &&
-      typeof replay.recorded === 'boolean', 'FLEET_PREVIOUS_INTERFACES_READBACK_REFUSED', { id });
-    return { runId: result.runId, snapshot: result.snapshot, recorded: replay.recorded };
+    const failed = run.conclusion === 'success' ? null
+      : { code: 'FLEET_MIGRATION_RUN_FAILED', detail: { id, mode, conclusion: run.conclusion } };
+    // The migration-ledger snapshot line: its own item even when the run failed.
+    const migrations = itemOf(log, SNAPSHOT_LABEL, id, parsed => parsed.requirementsSha256 === requirementsDigest(plan));
+    if (mode !== 'preflight') return failed ? { error: failed } : migrations.value ? { runId: migrations.value.runId, snapshot: migrations.value.snapshot }
+      : { error: migrations.error };
+    // The same run's replay line, recorded or not (the evidence table may not exist yet): its own item too.
+    const interfaces = itemOf(log, INTERFACES_LABEL, id, parsed => /^[0-9a-f]{64}$/.test(parsed.migrationsSha256 ?? '') && typeof parsed.recorded === 'boolean');
+    return { runId: String(id), conclusion: run.conclusion, failed, migrations, interfaces,
+      ...(migrations.value ? { snapshot: migrations.value.snapshot } : {}),
+      ...(interfaces.value ? { recorded: interfaces.value.recorded } : {}) };
   };
 
   const code = 'FLEET_MIGRATION_JOURNAL_REFUSED';
