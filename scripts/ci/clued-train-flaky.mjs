@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { VERIFY_RPC } from './clued-work-admission.mjs';
-import { STAGING_REF, TRAIN_STAGING_WORKFLOW_ALIASES } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
+import { STAGING_REF, WHIMWREN_STAGING_REF, TRAIN_STAGING_WORKFLOW_ALIASES } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
 // B4 批三 PR-α（双认）：按运行时新旧两份暂存工作流文件名都查，结果合并（每个运行只在一个文件名下，按 path 过滤掉串门的分页）。
 const STAGING_WORKFLOW_FILES = Object.freeze(Object.values(TRAIN_STAGING_WORKFLOW_ALIASES).flat());
 
@@ -16,7 +16,9 @@ export const FLAKY_ARTIFACT_PREFIX = 'whimwren-flaky-record-';
 export const FLAKY_ARTIFACT_PREFIXES = Object.freeze([FLAKY_ARTIFACT_PREFIX, 'clued-flaky-record-']);
 export const FLAKY_PENDING_ACTION = 'ci_flaky_pending';
 export const FLAKY_RECORD_ACTION = 'ci_flaky_record';
-const STAGING_BRANCH = STAGING_REF.replace(/^heads\//, '');
+// B7-2：节点暂存分支新旧两条都查（新名在前），每条一个运行列表，按 run.id 去重。
+// B7: 旧前缀 clued-train/ 过渡期兼容，列车切换后删
+const STAGING_BRANCHES = Object.freeze([WHIMWREN_STAGING_REF, STAGING_REF].map(ref => ref.replace(/^heads\//, '')));
 const API = 'https://api.github.com';
 const SHA = /^[0-9a-f]{40}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -82,9 +84,10 @@ export async function recordTrainFlaky({ actions, rpc, repository, log }) {
   const getJson = route => actions.getJson(route);
 
   // 1. 两份重套件工作流在 S 上 push 触发、已结束的运行（第一页、默认条数）；每个运行的第 1..run_attempt 次尝试各一个 source。
-  const query = new URLSearchParams({ branch: STAGING_BRANCH, event: 'push', status: 'completed' });
   const attempts = [];
   const seenRuns = new Set();
+  for (const branch of STAGING_BRANCHES) {
+  const query = new URLSearchParams({ branch, event: 'push', status: 'completed' });
   for (const workflow of STAGING_WORKFLOW_FILES) {
     const file = workflow.slice(workflow.lastIndexOf('/') + 1);
     let body;
@@ -96,12 +99,13 @@ export async function recordTrainFlaky({ actions, rpc, repository, log }) {
     }
     if (!Array.isArray(body?.workflow_runs)) throw new Error('flaky_github_runs_unreadable');
     for (const run of body.workflow_runs) {
-      if (run?.path !== workflow || seenRuns.has(run.id) || run.head_branch !== STAGING_BRANCH || run.event !== 'push' || run.status !== 'completed'
+      if (run?.path !== workflow || seenRuns.has(run.id) || run.head_branch !== branch || run.event !== 'push' || run.status !== 'completed'
         || !(Number.isSafeInteger(run.id) && run.id > 0) || !(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0)
         || !SHA.test(run.head_sha ?? '')) continue;
       seenRuns.add(run.id);
       for (let n = 1; n <= run.run_attempt; n++) attempts.push({ run, attempt: n, source: `run:${run.id}:${n}` });
     }
+  }
   }
   const counts = { pending: 0, recorded: 0, replayed: 0, skipped: 0 };
   if (attempts.length) {
@@ -196,9 +200,10 @@ export function logAffectedEscape(log, record) {
 const FAILED_CASES_MAX_ARTIFACTS = 10;
 export async function failedCasesAt({ actions, testSha }) {
   if (!SHA.test(testSha ?? '') || typeof actions?.getJson !== 'function' || typeof actions?.download !== 'function') return [];
-  const query = new URLSearchParams({ branch: STAGING_BRANCH, event: 'push', status: 'completed' });
-  const listings = new Map(), cases = new Map(), budget = { left: FAILED_CASES_MAX_ARTIFACTS };
+  const listings = new Map(), cases = new Map(), budget = { left: FAILED_CASES_MAX_ARTIFACTS }, seenRuns = new Set();
   try {
+  for (const branch of STAGING_BRANCHES) {
+  const query = new URLSearchParams({ branch, event: 'push', status: 'completed' });
   for (const workflow of STAGING_WORKFLOW_FILES) {
     let body;
     try { body = await actions.getJson(`/actions/workflows/${workflow.slice(workflow.lastIndexOf('/') + 1)}/runs?${query}`); }
@@ -208,13 +213,15 @@ export async function failedCasesAt({ actions, testSha }) {
     }
     if (!Array.isArray(body?.workflow_runs)) throw new Error('flaky_github_runs_unreadable');
     for (const run of body.workflow_runs) {
-      if (run?.path !== workflow || run.head_sha !== testSha || run.head_branch !== STAGING_BRANCH || run.event !== 'push'
+      if (run?.path !== workflow || seenRuns.has(run.id) || run.head_sha !== testSha || run.head_branch !== branch || run.event !== 'push'
         || !(Number.isSafeInteger(run.id) && run.id > 0) || !(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0)) continue;
+      seenRuns.add(run.id);
       for (let n = 1; n <= run.run_attempt; n++) {
         for (const e of (await attemptEventsOf(actions, { run, attempt: n }, listings, budget)).filter(event => event.kind === 'failed'))
           cases.set(`${e.suite} ${e.file} ${e.path.join(' ')}`, { suite: e.suite, file: e.file, path: e.path });
       }
     }
+  }
   }
   } catch (error) { if (error === budget) return []; throw error; }
   return [...cases.values()];

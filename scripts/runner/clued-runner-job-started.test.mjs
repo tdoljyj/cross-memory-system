@@ -1959,6 +1959,23 @@ test('B7-1a 暂存引用双认：新分支名 whimwren-train/staging 的 S、新
   assert.ok(calls.some(call => call.url === `${API}/git/ref/heads/${NEW_STAGING}`), '按运行所在的暂存分支读引用');
 });
 
+// B7-2：代次引用先新后旧（与落地端口一致）。两条都在时只读新名；新名不在才读旧名。
+test('B7-2 generation 引用先新后旧：新旧都在只读新名，新名不在才读旧名', async () => {
+  const { TRAIN_GENERATION_REFS } = await import('./clued-runner-job-started.mjs');
+  assert.deepEqual([...TRAIN_GENERATION_REFS], ['refs/heads/whimwren-train/generation', 'refs/heads/clued-train/generation']);
+  const both = stagingScript();
+  both[NEW_GENERATION_REF] = { body: { ref: 'refs/heads/whimwren-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } };
+  const first = await stagingRun(both, {});
+  assert.equal(first.result.allow, true, first.result.reason);
+  assert.ok(first.calls.some(call => call.url === NEW_GENERATION_REF), '先读新名');
+  assert.ok(!first.calls.some(call => call.url === GENERATION_REF), '新名在就不读旧名');
+  const oldOnly = stagingScript();
+  oldOnly[NEW_GENERATION_REF] = { status: 404, body: { message: 'Not Found' } };
+  const second = await stagingRun(oldOnly, {});
+  assert.equal(second.result.allow, true, second.result.reason);
+  assert.ok(second.calls.some(call => call.url === GENERATION_REF), '新名不在时读旧名');
+});
+
 test('B7-1a 暂存引用双认不放到相似引用：whimwren-train/staging.tmp 与 whimwren-train/staging-other 拒，旧前缀的相似引用也拒', async () => {
   for (const ref of [`refs/heads/${NEW_STAGING}.tmp`, 'refs/heads/whimwren-train/staging-other',
     'refs/heads/clued-train/staging.tmp', 'refs/heads/clued-train/staging-other', `refs/heads/${NEW_STAGING_HOSTED}.tmp`]) {

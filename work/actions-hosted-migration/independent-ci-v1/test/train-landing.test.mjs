@@ -47,7 +47,7 @@ function v2World() {
   const remote = multiDutyGitHub(clock);
   const intent = { batchId, effectId, slotId, generation: 1, baseSha: T, testSha: S3, generationRefOid: G,
     landedRefOid: DONE, members, expiresAt: new Date(clock.now() + 90_000).toISOString() };
-  const refs = new Map([[L.MAIN_REF, T], [L.STAGING_REF, T], ['heads/clued-train/generation', G]]);
+  const refs = new Map([[L.MAIN_REF, T], [L.STAGING_REF, T], [L.GENERATION_REF, G]]);
   const tempMerges = [];
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const fetchImpl = async (url, options) => {
@@ -61,7 +61,9 @@ function v2World() {
     if (url.endsWith('/graphql')) {
       if (body.query.includes('query TrainRefs')) return json({ data: { repository: { id: 'R_fixture',
         main: { target: { oid: refs.get(L.MAIN_REF) } },
-        generation: { target: { oid: refs.get('heads/clued-train/generation') } },
+        generation: { target: { oid: refs.get(L.GENERATION_REF) } },
+        // B7-2：readTrainRefs 也读旧名代次引用（不在时 GitHub 回 null）。
+        generationLegacy: refs.has(L.LEGACY_GENERATION_REF) ? { target: { oid: refs.get(L.LEGACY_GENERATION_REF) } } : null,
         staging: { target: { oid: refs.get(L.STAGING_REF) } },
         // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：readTrainRefs 多读这一条；引用不存在时 GitHub 回 null。
         stagingHosted: refs.has(L.STAGING_HOSTED_REF) ? { target: { oid: refs.get(L.STAGING_HOSTED_REF) } } : null,
@@ -103,7 +105,7 @@ function v2World() {
       });
     }
     if (url.endsWith('/merges')) {
-      assert.match(body.base, /^clued-train\/(?:tmp\/|staging\.tmp$)/);
+      assert.match(body.base, /^whimwren-train\/(?:tmp\/|staging\.tmp$)/);
       tempMerges.push(body.base);
       const sha = new Map([[H1, S1], [H2, S2], [H3, S3]]).get(body.head);
       refs.set(`heads/${body.base}`, sha);
@@ -113,7 +115,7 @@ function v2World() {
   };
   const port = createLandingPort({ repository: REPO, repositoryId: scope.repositoryId, appId: APP, installationId: 22,
     privateKeyProvider: async () => privateKey, fetchImpl, clock: clock.now });
-  const readRefs = async () => ({ mainSha: refs.get(L.MAIN_REF), generationRefOid: refs.get('heads/clued-train/generation'),
+  const readRefs = async () => ({ mainSha: refs.get(L.MAIN_REF), generationRefOid: refs.get(L.GENERATION_REF),
     stagingSha: refs.get(L.STAGING_REF) });
   const land = () => L.landTrainIntent({ intent, port, readRefs,
     contains: async (test, main) => test === S3 && main === sha(40), clock: clock.now });
@@ -724,7 +726,7 @@ async function landingTransport(w) {
       : w.port.pointRef(L.STAGING_TMP_REF, T),
     mergeTmp: generation => actual ? w.port.mergeIntoBatchTmp({ batchId, generation, headSha: H1, message: 'fixture' })
       : w.port.mergeIntoTmp(H1, 'fixture'),
-    tempRef: generation => actual ? `heads/clued-train/tmp/${batchId}/${generation}` : L.STAGING_TMP_REF,
+    tempRef: generation => actual ? `heads/whimwren-train/tmp/${batchId}/${generation}` : L.STAGING_TMP_REF,
   };
 }
 
@@ -1326,7 +1328,7 @@ test('landing port: a contents-write token of exactly this repository; main only
   await port.pointRef(L.STAGING_REF, S2);
   assert.deepEqual(calls.at(-1), ['PATCH', `/repos/${REPO}/git/refs/heads/clued-train/staging`, { sha: S2, force: true }]);
   await port.mergeIntoTmp(H1, 'm');
-  assert.deepEqual(calls.at(-1), ['POST', `/repos/${REPO}/merges`, { base: 'clued-train/staging.tmp', head: H1, commit_message: 'm' }]);
+  assert.deepEqual(calls.at(-1), ['POST', `/repos/${REPO}/merges`, { base: 'whimwren-train/staging.tmp', head: H1, commit_message: 'm' }]);
   const n = calls.length;
   for (const ref of ['heads/main', 'heads/other', 'tags/v1', 'heads/clued-train/x']) await assert.rejects(port.pointRef(ref, S1), /LANDING_REF_REFUSED/);
   await assert.rejects(port.fastForwardMain('nope'), /LANDING_REF_REFUSED/);
@@ -1362,7 +1364,7 @@ async function mergePort({ answers, reads = [], tip = T }) {
       return reply(a.status, a.body ?? { message: 'x' });
     }
     if (reads.length) return reply(reads.shift(), { message: 'x' });
-    if (at === '/git/ref/heads/clued-train/staging.tmp') return reply(200, { object: { sha: tip } });
+    if (at === '/git/ref/heads/whimwren-train/staging.tmp') return reply(200, { object: { sha: tip } });
     if (at === `/git/commits/${tip}`) return reply(200, { sha: tip, parents: commits[tip].map(p => ({ sha: p })) });
     throw Error(`unexpected request: ${url}`);
   };
@@ -1455,7 +1457,7 @@ test('landing port: the hosted train executor (hostedExecutor, App 5164952) stag
   assert.deepEqual(await port.prepareBatchTmp({ batchId: 'e'.repeat(64), generation: 1, baseSha: T }), { acknowledged: true });
   assert.deepEqual(calls.at(-1)[2].variables.input,
     { repositoryId: 'R_fixture', clientMutationId: 'e'.repeat(64),
-      refUpdates: [{ name: `refs/heads/clued-train/tmp/${'e'.repeat(64)}/1`, beforeOid: L.ABSENT_OID, afterOid: T, force: false }] });
+      refUpdates: [{ name: `refs/heads/whimwren-train/tmp/${'e'.repeat(64)}/1`, beforeOid: L.ABSENT_OID, afterOid: T, force: false }] });
 });
 
 test('landing port: the two identities are refused in the other mode; a non-train App is refused by requireV2 before anything is sent', async () => {

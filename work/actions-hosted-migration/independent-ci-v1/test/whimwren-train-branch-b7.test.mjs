@@ -36,7 +36,10 @@ test('B7-1d constants: four staging refs by full name, the absent meaning is the
     'refs/heads/whimwren-train/staging', 'refs/heads/whimwren-train/staging-hosted']);
   assert.deepEqual(L.HOSTED_STAGING_FULL_REFS, ['refs/heads/clued-train/staging-hosted', 'refs/heads/whimwren-train/staging-hosted']);
   assert.equal(L.LEGACY_STAGING_FULL_REF, 'refs/heads/clued-train/staging');
-  assert.equal(L.GENERATION_REF, 'heads/clued-train/generation', 'the generation fence keeps its name');
+  // B7-2: the generation fence and the batch tmp refs move to whimwren-train/; the old generation ref is read while it exists.
+  assert.equal(L.GENERATION_REF, 'heads/whimwren-train/generation');
+  assert.equal(L.LEGACY_GENERATION_REF, 'heads/clued-train/generation');
+  assert.equal(L.BATCH_TMP_PREFIX, 'heads/whimwren-train/tmp/');
 });
 
 test('B7-1d landing port: stageIntent pushes the recorded new ref; no stagingRef is the old ref; staging.tmp and others are refused', async () => {
@@ -68,11 +71,45 @@ test('B7-1d landing port: pointRef takes both staging names and both staging.tmp
 
 test('B7-1d landing port: readTrainRefs reads all four staging refs; stagingSha stays the old staging ref', async () => {
   const at = oid => ({ target: { oid } });
-  const { port: p } = port({ graphqlRefs: { main: at(T), generation: at(G), staging: at(S2), stagingHosted: null,
+  const { port: p } = port({ graphqlRefs: { main: at(T), generation: at(G), generationLegacy: null, staging: at(S2), stagingHosted: null,
     stagingWhimwren: at(W), stagingHostedWhimwren: at(WH) } });
   assert.deepEqual(await p.readTrainRefs(), { mainSha: T, generationRefOid: G, stagingSha: S2, stagingHostedSha: L.ABSENT_OID,
     stagingShas: { 'refs/heads/clued-train/staging': S2, 'refs/heads/clued-train/staging-hosted': L.ABSENT_OID,
       'refs/heads/whimwren-train/staging': W, 'refs/heads/whimwren-train/staging-hosted': WH } });
-  const { port: missing } = port({ graphqlRefs: { main: at(T), generation: at(G), staging: at(S2), stagingHosted: null } });
+  const { port: missing } = port({ graphqlRefs: { main: at(T), generation: at(G), generationLegacy: null, staging: at(S2), stagingHosted: null } });
   await assert.rejects(missing.readTrainRefs(), /LANDING_REF_UNCONFIRMED/, 'a reply without the new refs is not a complete read');
+});
+
+// B7-2（列车分支前缀 clued-train/ → whimwren-train/）：代次引用先新后旧，写入跟着读到的那条走；两条都不在即在新名下建；
+// 每批临时引用和 staging.tmp 的写入都在新前缀下。
+test('B7-2 landing port: the generation ref is the new one when present, the old one only while it alone exists', async () => {
+  const at = oid => ({ target: { oid } });
+  const rest = { main: at(T), staging: null, stagingHosted: null, stagingWhimwren: null, stagingHostedWhimwren: null };
+  for (const [generation, generationLegacy, expectOid, expectRef] of [
+    [at(G), null, G, 'refs/heads/whimwren-train/generation'],
+    [null, at(G), G, 'refs/heads/clued-train/generation'],
+    [at(G), at(sha(40)), G, 'refs/heads/whimwren-train/generation'],
+    [null, null, L.ABSENT_OID, 'refs/heads/whimwren-train/generation']]) {
+    const { calls, port: p } = port({ graphqlRefs: { ...rest, generation, generationLegacy } });
+    assert.equal((await p.readTrainRefs()).generationRefOid, expectOid);
+    await p.stageIntent({ testSha: S2, stagingBeforeOid: L.ABSENT_OID, generationRefOid: expectOid, stagedRefOid: STAGED,
+      effectId: 'c'.repeat(64), stagingRef: 'refs/heads/whimwren-train/staging' });
+    assert.deepEqual(calls.at(-1)[2].variables.input.refUpdates.map(u => u.name), ['refs/heads/whimwren-train/staging', expectRef]);
+    await p.activateGeneration({ beforeOid: expectOid === L.ABSENT_OID ? G : expectOid, afterOid: STAGED, effectId: 'd'.repeat(64) });
+    assert.deepEqual(calls.at(-1)[2].variables.input.refUpdates.map(u => u.name), [expectRef]);
+  }
+  const { port: broken } = port({ graphqlRefs: { ...rest, generation: at(G) } });
+  await assert.rejects(broken.readTrainRefs(), /LANDING_REF_UNCONFIRMED/, 'a reply without the old generation field is not a complete read');
+});
+
+test('B7-2 landing port: batch tmp refs and staging.tmp merges are written under whimwren-train/', async () => {
+  const { calls, port: p } = port();
+  const batchId = 'e'.repeat(64);
+  await p.prepareBatchTmp({ batchId, generation: 2, baseSha: T });
+  assert.deepEqual(calls.at(-1)[2].variables.input.refUpdates, [{ name: `refs/heads/whimwren-train/tmp/${batchId}/2`,
+    beforeOid: L.ABSENT_OID, afterOid: T, force: false }]);
+  await p.mergeIntoBatchTmp({ batchId, generation: 2, headSha: S2, message: 'm' });
+  assert.equal(calls.at(-1)[2].base, `whimwren-train/tmp/${batchId}/2`);
+  await p.mergeIntoTmp(S2, 'm');
+  assert.equal(calls.at(-1)[2].base, 'whimwren-train/staging.tmp');
 });
