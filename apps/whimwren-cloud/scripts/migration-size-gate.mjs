@@ -43,7 +43,7 @@ const LIMIT_BYTES = 500 * 1024 * 1024;
 export const THRESHOLD_BYTES = Math.floor(LIMIT_BYTES * 0.85);
 export const WARNING_BYTES = Math.floor(LIMIT_BYTES * 0.8);
 
-const SHRINK_LINE = /^\s*--\s*(?:whimwren|clued)-release:\s*shrink\s+(\S.*?)\s*$/;
+const SHRINK_LINE = /^\s*--\s*whimwren-release:\s*shrink\s+(\S.*?)\s*$/;
 // The declaration counts only as a full-line comment before the first
 // statement (as release-migration-compat.mjs reads `breaking`).
 export function shrinkReason(text) {

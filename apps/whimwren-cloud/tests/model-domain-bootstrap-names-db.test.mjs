@@ -179,7 +179,7 @@ test('DatasetSplit bootstrap writes only new names; Owner anchors stay byte-iden
         whimwren_private.storage_contract_id_v1('clued.storage-account-scope/3') g,
         whimwren_private.storage_contract_id_legacy_v1('whimwren.resource-center-mutation-policy/1') h,
         whimwren_private.storage_contract_id_v1('whimwren.model-program.DatasetSplit') i,
-        whimwren_private.storage_contract_id_v1('clued.model-owner-anchor-refs/1') j,
+        whimwren_private.storage_contract_id_v1('whimwren.model-owner-anchor-refs/1') j,
         whimwren_private.storage_contract_id_v1('clued.independent-ci.job/3') k,
         whimwren_private.storage_contract_id_v1('clued.model-programX') l,
         whimwren_private.storage_contract_id_v1(null) m`)).rows[0];
@@ -187,7 +187,7 @@ test('DatasetSplit bootstrap writes only new names; Owner anchors stay byte-iden
         c: 'whimwren.model-dataset-split-bootstrap-exact/1', d: 'whimwren.model-domain-server-preparation/1',
         e: 'clued.model-program.DatasetSplit', f: 'clued.model-dataset-split-domain-recognition-contract-candidate/1',
         g: 'whimwren.storage-account-scope/3', h: 'clued.resource-center-mutation-policy/1',
-        i: 'whimwren.model-program.DatasetSplit', j: 'clued.model-owner-anchor-refs/1', k: 'clued.independent-ci.job/3',
+        i: 'whimwren.model-program.DatasetSplit', j: 'whimwren.model-owner-anchor-refs/1', k: 'clued.independent-ci.job/3',
         l: 'clued.model-programX', m: null });
     });
 

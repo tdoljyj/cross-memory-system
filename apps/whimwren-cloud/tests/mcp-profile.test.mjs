@@ -103,7 +103,7 @@ test("id-only authenticated accounts are supported without fabricating display f
 test("missing or malformed stable IDs fail closed without any fallback", () => {
   for (const identity of [
     undefined, null, [], new Date(), {}, { id: undefined }, { id: null }, { id: 1 }, { id: "" },
-    { id: "person@example.invalid" }, { id: "clued_bnd_" + "a".repeat(64) },
+    { id: "person@example.invalid" }, { id: "whimwren_bnd_" + "a".repeat(64) },
     { id: "binding-123" }, { id: "00000000-0000-0000-0000-000000000000" },
     { id: "10000000-0000-4000-0000-000000000001" }, { id: " " + userId },
     { userId }, { user_id: userId }, Object.create({ id: userId }),

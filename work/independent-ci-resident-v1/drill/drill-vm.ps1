@@ -1554,7 +1554,7 @@ function New-DrillFakeCredentials {
   $sha = { param([byte[]]$b) $h = [System.Security.Cryptography.SHA256]::Create(); try { $h.ComputeHash($b) } finally { $h.Dispose() } }
   $hex = { param([byte[]]$b) -join ($b | ForEach-Object { $_.ToString('x2') }) }
   $token = { $r = New-Object byte[] 32; $rng.GetBytes($r); 'whimwren_bnd_' + (& $b64url $r) }
-  $pin = { param([string]$t) & $hex (& $sha ([Text.Encoding]::UTF8.GetBytes("clued.independent-ci.ci-binding-pin/1`0" + $t))) }
+  $pin = { param([string]$t) & $hex (& $sha ([Text.Encoding]::UTF8.GetBytes("whimwren.independent-ci.ci-binding-pin/1`0" + $t))) }
   $derLen = { param([int]$n) if ($n -lt 128) { ,([byte[]]@($n)) } else { $l = New-Object System.Collections.Generic.List[byte]; while ($n -gt 0) { $l.Insert(0, [byte]($n -band 0xff)); $n = $n -shr 8 }; $l.Insert(0, [byte](0x80 + $l.Count)); ,($l.ToArray()) } }
   $tlv = { param([byte]$tag, [byte[]]$v) $o = New-Object System.Collections.Generic.List[byte]; $o.Add($tag); $o.AddRange([byte[]](& $derLen $v.Length)); $o.AddRange($v); ,($o.ToArray()) }
   $int = { param([byte[]]$v) $i = 0; while ($i -lt $v.Length - 1 -and $v[$i] -eq 0) { $i++ }; $v = [byte[]]$v[$i..($v.Length - 1)]; if ($v[0] -band 0x80) { $v = [byte[]](@([byte]0) + $v) }; & $tlv 0x02 $v }
@@ -2504,13 +2504,13 @@ function Assert-DrillHost([DateTimeOffset]$HoldUntil = [DateTimeOffset]::MinValu
 
 # The drill's two credentials, one place (D:\whimwren-drill, DPAPI, this Windows user only) and one reader: the guest's administrator (made
 # by the baseline) and, with -Binding, the Owner's drill binding in the drill's server (handed over once: Save-DrillBindingCredential).
-# The binding: user name = the connection id, password = the whimwren_bnd_ (or older clued_bnd_) token (the shape first-install-host.ps1 takes). Missing or of
+# The binding: user name = the connection id, password = the whimwren_bnd_ token (the shape first-install-host.ps1 takes). Missing or of
 # another shape, the drill refuses before any boot; nothing is made in its place.
 function Test-DrillBindingCredential($Credential) {
   if ($Credential -isnot [System.Management.Automation.PSCredential]) { return $false }
   $g = [guid]::Empty
   if ([string]$Credential.UserName -cnotmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or -not [guid]::TryParse([string]$Credential.UserName, [ref]$g) -or $g -eq [guid]::Empty) { return $false }
-  return ($Credential.GetNetworkCredential().Password -cmatch '^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}\z')
+  return ($Credential.GetNetworkCredential().Password -cmatch '^whimwren_bnd_[A-Za-z0-9_-]{8,480}\z')
 }
 # The test project's database password (-ServerDatabaseCredential; the ruling on the PR-A report, section 1: the sync runs on this host
 # and its password is kept where the binding is). User name: postgres.<the project's ref>, the one the session pooler routes by, from
@@ -2536,7 +2536,7 @@ function Get-DrillCredential([switch]$Binding, [switch]$ServerDatabase) {
   if ($Binding) {
     if (-not (Test-Path -LiteralPath $script:Drill.BindingCredential -PathType Leaf)) { throw (New-DrillError 'DRILL_BINDING_CREDENTIAL_MISSING' 'hand the drill binding over once: drill-vm.ps1 -BindingCredential') }
     $b = try { Import-Clixml -LiteralPath $script:Drill.BindingCredential } catch { $null }
-    if (-not (Test-DrillBindingCredential $b)) { throw (New-DrillError 'DRILL_BINDING_CREDENTIAL_REFUSED' 'not a connection id with a whimwren_bnd_ or clued_bnd_ token, or not readable by this Windows user') }
+    if (-not (Test-DrillBindingCredential $b)) { throw (New-DrillError 'DRILL_BINDING_CREDENTIAL_REFUSED' 'not a connection id with a whimwren_bnd_ token, or not readable by this Windows user') }
     return $b
   }
   if (-not (Test-Path -LiteralPath $script:Drill.Credential)) { throw (New-DrillError 'DRILL_GUEST_CREDENTIAL_MISSING') }
@@ -2548,7 +2548,7 @@ function Get-DrillCredential([switch]$Binding, [switch]$ServerDatabase) {
 # never the console's prompt. User name: the connection id; password: the token. Held to its shape, then written where the guest
 # credential is (DPAPI, this Windows user only). The token is never printed, logged or passed on a command line.
 function Read-DrillBindingFromDialog {
-  Read-DrillCredentialFromDialog 'Whimwren drill binding' 'Whimwren drill binding (whimwren-auth-test)' 'User name: the connection id of the drill binding in the TEST project (no ci-admission role). Password: its whimwren_bnd_ (or older clued_bnd_) token. Stored for this Windows user only; never shown.' ([string]$BindingConnection).Trim().ToLowerInvariant() 'DRILL_BINDING_DIALOG'
+  Read-DrillCredentialFromDialog 'Whimwren drill binding' 'Whimwren drill binding (whimwren-auth-test)' 'User name: the connection id of the drill binding in the TEST project (no ci-admission role). Password: its whimwren_bnd_ token. Stored for this Windows user only; never shown.' ([string]$BindingConnection).Trim().ToLowerInvariant() 'DRILL_BINDING_DIALOG'
 }
 # The test project's database password, the same dialog: the user name is filled in (an emptied box falls back to it),
 # the Owner pastes the password reset in the Supabase dashboard (whimwren-auth-test, Database, reset password).
@@ -2603,7 +2603,7 @@ public static class WhimwrenDrillCredUiV2 {
 # $Read: where the credential comes from (the dialog; a test gives its own).
 function Save-DrillBindingCredential([scriptblock]$Read = { Read-DrillBindingFromDialog }) {
   $b = & $Read
-  if (-not (Test-DrillBindingCredential $b)) { throw (New-DrillError 'DRILL_BINDING_CREDENTIAL_REFUSED' 'not a connection id with a whimwren_bnd_ or clued_bnd_ token; nothing was stored') }
+  if (-not (Test-DrillBindingCredential $b)) { throw (New-DrillError 'DRILL_BINDING_CREDENTIAL_REFUSED' 'not a connection id with a whimwren_bnd_ token; nothing was stored') }
   $dir = Split-Path -Parent $script:Drill.BindingCredential
   if (-not (Test-Path -LiteralPath $dir -PathType Container)) { throw (New-DrillError 'DRILL_BINDING_DIRECTORY_MISSING' $dir) }
   $b | Export-Clixml -LiteralPath $script:Drill.BindingCredential -Force

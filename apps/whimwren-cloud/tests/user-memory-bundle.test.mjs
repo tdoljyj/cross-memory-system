@@ -113,8 +113,6 @@ async function rewriteAsHistoricalV1Bundle(outputDirectory) {
   await writeFile(projectsPath, projectsJsonl, "utf8");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   manifest.schema_version = 1;
-  // Every v1 bundle was exported before the rename, under the old contract name.
-  manifest.contract = "clued.user-memory-bundle";
   manifest.contract_version = "1.0.0";
   manifest.bundle_digest = sha256(`${manifest.contract}\n1.0.0\n${projectsJsonl}${recordsJsonl}`);
   manifest.bundle_id = `umb_${manifest.bundle_digest.slice(0, 24)}`;

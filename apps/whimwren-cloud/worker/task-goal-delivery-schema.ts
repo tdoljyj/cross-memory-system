@@ -12,7 +12,7 @@ export const taskWorkflowSchema = {
   required: ["contract", "goal", "scope", "completion_level", "input_versions", "acceptance_mode", "conditions", "deliverables", "delivery_refs"],
   additionalProperties: false,
   properties: {
-    contract: { type: "string", const: "clued.task-goal-delivery/1" },
+    contract: { type: "string", const: "whimwren.task-goal-delivery/1" },
     goal: { type: "string", minLength: 1, maxLength: 4000 },
     scope: { type: "string", minLength: 1, maxLength: 4000 },
     completion_level: { type: "string", enum: ["artifact", "business_effect", "physical_effect"] },

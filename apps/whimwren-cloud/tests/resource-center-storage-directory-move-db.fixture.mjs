@@ -131,7 +131,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       }
       if (init.method === "POST") {
         const raw = init.body, match = /\{[^\r\n]+"appProperties":\{[^\r\n]+\}\}/.exec(raw), metadata = JSON.parse(match?.[0] ?? raw);
-        const attempt = (await admin.query("select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.clued_intent_id])).rows[0].provider_attempt;
+        const attempt = (await admin.query("select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.whimwren_intent_id])).rows[0].provider_attempt;
         const parent = files.get(metadata.parents?.[0]);
         const inherited = metadata.mimeType === FOLDER ? { ...structuredClone(state.newFolderSharing ?? { shared: parent.shared, permissionIds: parent.permissionIds }),
           permissions: structuredClone(parent.permissions) } : {};

@@ -1060,7 +1060,7 @@ test('turn_short is asked only when the hard cap is why: not for a short lease, 
 test('merge-slot-native yieldSlot: the reason is sent only when given, and only turn_short or cannot_land', async () => {
   const { createMergeSlotNative } = await import('../src/independent-control-checks-v2/merge-slot-native.mjs');
   const sent = [];
-  const native = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'clued_bnd_secret',
+  const native = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'whimwren_bnd_secret',
     fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body).p_input); return new Response(JSON.stringify({ status: 'ok', yielded: true }), { status: 200 }); } });
   assert.deepEqual(await native.yieldSlot({ pr: 910, headSha: H }), { onDuty: true, yielded: true });
   assert.deepEqual(await native.yieldSlot({ pr: 910, headSha: H, reason: 'turn_short' }), { onDuty: true, yielded: true });
@@ -1289,7 +1289,7 @@ test('shadow over the real GitHub and Whimwren ports: every GitHub call a read (
     if (u.pathname === `${base}/commits/${H}/check-runs`) return { total_count: 0, check_runs: [] };
     if (u.pathname === `${base}/commits/${OLDH}/check-runs`) return { total_count: 1, check_runs: [{ id: 99, app: { id: 77 }, name: SLOT, head_sha: OLDH, status: 'completed', conclusion: 'success' }] };
   });
-  const native = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'clued_bnd_secret', fetchImpl });
+  const native = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'whimwren_bnd_secret', fetchImpl });
   const store = await TrainSweepStore.open(path.join(await tempDir(t), 'sweep'));
   const job = jobOf({ mode: 'shadow', onSince: null });
   const { facts, sideEffects } = await runTrain({ job, github: port, native, ledger: null, sweepStore: store, publications: { async heads() { return { complete: true, heads: [] }; } }, appId: 77, clock: () => NOW, sleep: async () => {} });

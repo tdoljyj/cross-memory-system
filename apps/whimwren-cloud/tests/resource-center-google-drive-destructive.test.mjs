@@ -73,7 +73,7 @@ test("semantic cloud trash and untrash stamp their only update", async () => {
   for (const mutation of [trashMutation, untrashMutation]) {
     const f = effectFixture(mutation, undefined, { intent_marker: true });
     await f.effect(f.request);
-    assert.deepEqual(f.patched().body.appProperties, { clued_intent_id: intent });
+    assert.deepEqual(f.patched().body.appProperties, { whimwren_intent_id: intent });
     assert.deepEqual(f.events, ["persist", "patch"]);
   }
 });

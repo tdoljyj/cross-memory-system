@@ -31,9 +31,7 @@ try {
   const args = argsOf(process.argv.slice(2));
   if (!args.input || !args["source-root"] || !args.out) throw new Error("--input, --source-root and --out are required");
   const input = JSON.parse(readFileSync(resolve(args.input), "utf8"));
-  // Whimwren rename B7: the old name is still read; removed in the final clean-up batch.
-  const inputSchemas = ["whimwren.v15.v12-build-input/1", "clued.v15.v12-build-input/1"];
-  if (!inputSchemas.includes(input.schema_version) || input.object_type !== "V12BuildInput" || input.clean !== true) throw new Error("invalid build input");
+  if (input.schema_version !== "whimwren.v15.v12-build-input/1" || input.object_type !== "V12BuildInput" || input.clean !== true) throw new Error("invalid build input");
   const artifact = buildDeterministicArtifact({
     files: loadFiles(resolve(args["source-root"]), input.files),
     sourceDateEpoch: input.source_date_epoch,

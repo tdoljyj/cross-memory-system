@@ -164,9 +164,10 @@ async function fixture({admin,connect,json,proofs}){
   assert.equal(made.status,'committed',JSON.stringify(made));
   const claimed=await call('whimwren_work_claim_v1',{scope,task_id:made.target_refs[0].id,idempotency_key:uuid(),write_set:['fixture/**'],holder_session_ref:'scan-batch-key-test'});
   assert.equal(claimed.status,'committed',JSON.stringify(claimed));
-  const claim=claimed.claim,leaseKey=claimed.lease_key??'clued_lk_'+digest('fixture-private-lease');
-  await admin.query(`update whimwren_private.work_claims_v1 set lease_key_required=true,
-    lease_key_hash=whimwren_private.work_claim_lease_key_hash_v1($2) where claim_id=$1`,[claim.claim_id,leaseKey]);
+  const claim=claimed.claim;let leaseKey=claimed.lease_key??'clued_lk_'+digest('fixture-private-lease');
+  const setLeaseKey=async key=>{leaseKey=key;await admin.query(`update whimwren_private.work_claims_v1 set lease_key_required=true,
+    lease_key_hash=whimwren_private.work_claim_lease_key_hash_v1($2) where claim_id=$1`,[claim.claim_id,key]);};
+  await setLeaseKey(leaseKey);
   const epoch=Number((await admin.query('select execution_epoch from whimwren_private.work_claims_v1 where claim_id=$1',[claim.claim_id])).rows[0].execution_epoch);
   await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
     values($1,$2,'ci-admission',clock_timestamp(),$3,clock_timestamp(),'resident-node')`,[user,ciBinding,claimed.receipt_id]);
@@ -215,7 +216,7 @@ async function fixture({admin,connect,json,proofs}){
   const permit=(j,grant)=>{const now=Date.now();
     const windowed=noteScanStartResponseWindow(grant,{issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+60000).toISOString()});
     return scanStartPermission(j,windowed,true,now);};
-  return {authorize,count,keyOf,verify,local,verified,hosted,ask,permit,job};
+  return {setLeaseKey,authorize,count,keyOf,verify,local,verified,hosted,ask,permit,job};
 }
 
 test('Native scan-start K per batch under its qualified Source: front batch and attempt 2 each get their own permission',{timeout:600000},async t=>{
@@ -224,6 +225,10 @@ test('Native scan-start K per batch under its qualified Source: front batch and 
     // Later Native rewrites intentionally invalidate its frozen source guard;
     // the final test below applies those rewrites and checks that refusal.
     await ctx.migrate(name=>name<=MIGRATION);
+    // The real port reads only the grant name that 20270101170000 gave this function.
+    const begin=(await ctx.admin.query(`select pg_get_functiondef(oid) d from pg_proc where proname='ci_scan_start_begin_v1'`)).rows;
+    assert.equal(begin.length,1);
+    await ctx.admin.query(begin[0].d.replaceAll('clued.ci-scan-start-grant/','whimwren.ci-scan-start-grant/'));
     const {authorize,count,keyOf,local,verified,hosted,ask,permit,job}=await fixture(ctx);
     const H=sha('head H'),T=sha('main T'),S=sha('test merge S of T and H'),T2=sha('main T2'),S2=sha('test merge S2 of T2 and H');
     const plain=job({head:H,base:T,testSha:H,attempt:1});
@@ -240,7 +245,7 @@ test('Native scan-start K per batch under its qualified Source: front batch and 
         // Before the fix the front batch already stopped here: Native answered scan_start_already_consumed for H.
         const {executionId,grant}=await ask(j);
         assert.equal(grant.launch_allowed,true,name);assert.equal(grant.execution_id,executionId,name);
-        assert.equal(grant.contract,'clued.ci-scan-start-grant/2',name);
+        assert.equal(grant.contract,'whimwren.ci-scan-start-grant/2',name);
         assert.equal(grant.head_sha,H,name);assert.equal(grant.test_sha,j.testSha,name);assert.equal(grant.attempt,j.attempt,name);assert.equal(grant.role,j.role,name);
         assert.equal(permit(j,grant).execution_id,executionId,name+': the adapter accepts it in Native mode');
         granted.set(name,{job:j,executionId,grant});
@@ -281,7 +286,7 @@ test('Native scan-start K per batch under its qualified Source: front batch and 
       const first=await hosted(verified(H2,T));assert.equal(first.launch_allowed,true,JSON.stringify(first));
       assert.deepEqual(Object.keys(first).sort(),['status','contract','launch_allowed','execution_id','receipt_id','repository_id','head_sha','role','provider','start_requested_at'].sort(),
         'the serving Worker checks this exact /1 shape');
-      assert.equal(first.contract,'clued.ci-scan-start-grant/1');
+      assert.equal(first.contract,'whimwren.ci-scan-start-grant/1');
       assert.deepEqual(await keyOf(first.execution_id),{head_sha:H2,test_sha:H2,attempt:1,role:'gitleaks',provider:'github-actions'});
       await assert.rejects(ask(job({head:H2,base:T,testSha:H2,attempt:1})),{code:'SCAN_START_GRANT_REFUSED'},'plain first K of H2 is the hosted one');
       const f=job({head:H2,base:T,testSha:S3,attempt:1}),{executionId,grant}=await ask(f);
@@ -295,13 +300,13 @@ test('Native scan-start K per batch under its qualified Source: front batch and 
       const legacy=await local(H3,T);assert.equal(legacy.launch_allowed,true,JSON.stringify(legacy));
       // A caller that names neither is an old Source: its grant.mjs knows only /1, so it still gets exactly /1
       // (the K is burned either way; a /2 answer would only stop its launch after the burn).
-      assert.equal(legacy.contract,'clued.ci-scan-start-grant/1');
+      assert.equal(legacy.contract,'whimwren.ci-scan-start-grant/1');
       assert.deepEqual(Object.keys(legacy).sort(),['status','contract','launch_allowed','execution_id','receipt_id','repository_id','head_sha','role','provider','start_requested_at'].sort());
       assert.deepEqual(await keyOf(legacy.execution_id),{head_sha:H3,test_sha:H3,attempt:1,role:'gitleaks',provider:'independent-controller'});
       const explicit=await local(H3,T,{test_sha:H3,attempt:1});assert.equal(explicit.status,'consumed',JSON.stringify(explicit));assert.equal(explicit.execution_id,legacy.execution_id);
       await authorize(H4);
       const first=await local(H4,T,{test_sha:H4,attempt:1});assert.equal(first.launch_allowed,true,JSON.stringify(first));
-      assert.equal(first.contract,'clued.ci-scan-start-grant/2');assert.equal(first.test_sha,H4);assert.equal(first.attempt,1);
+      assert.equal(first.contract,'whimwren.ci-scan-start-grant/2');assert.equal(first.test_sha,H4);assert.equal(first.attempt,1);
       const second=await local(H4,T);assert.equal(second.status,'consumed',JSON.stringify(second));assert.equal(second.execution_id,first.execution_id);
       assert.equal(await count(),before+2);
     });
@@ -367,6 +372,8 @@ test('K rows taken before the migration are carried over as S = H, attempt 1 and
     });
     await t.test('after every later Native rewrite, both providers verify with the live Native verifier: old K rows keep burning, new heads launch',async()=>{
       await ctx.migrate(name=>name>MIGRATION);
+      // 20270101170000: only the current key prefix is accepted from here on.
+      await f.setLeaseKey('whimwren_lk_'+digest('fixture-private-lease'));
       // 20261113090000: no clone of the Native verifier and no source-hash pin remain that a later rewrite could leave stale.
       for(const gone of ['whimwren_private.ci_scan_start_native_source_current_v1()','whimwren_private.ci_scan_start_verify_principal_v1(uuid,jsonb)',
         'whimwren_private.ci_scan_start_verify_core_principal_v1(uuid,jsonb)'])

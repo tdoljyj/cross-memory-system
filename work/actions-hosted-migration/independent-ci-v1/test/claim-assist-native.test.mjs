@@ -13,7 +13,7 @@ const REPO = 'tdoljyj/cross-memory-system';
 const HEAD = 'a'.repeat(40);
 const config = { supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co/', publishableKey: 'sb_publishable_test', scope: 'project:p', repository: REPO };
 const reply = (status, body) => async () => new Response(JSON.stringify(body), { status });
-const port = fetchImpl => createClaimAssistNative({ config, fetchImpl, nativeToken: 'clued_bnd_secret' });
+const port = fetchImpl => createClaimAssistNative({ config, fetchImpl, nativeToken: 'whimwren_bnd_secret' });
 
 test('join and extend are actions of the CI door (whimwren_work_verify_v1): the CI token hash, the scope, the PR ref and the head; never the token itself', async () => {
   const sent = [];
@@ -21,13 +21,13 @@ test('join and extend are actions of the CI door (whimwren_work_verify_v1): the 
   assert.deepEqual(await p.joinQueue({ pr: 884, headSha: HEAD }), { ok: true, joined: true, reason: null, mergeQueue: null });
   assert.deepEqual(await p.extendLease({ pr: 884, headSha: HEAD, minutes: 150 }), { ok: true, extended: true, expiresAt: null, reason: null });
   assert.deepEqual(sent.map(x => x.url), [0, 1].map(() => `https://abcdefghijklmnopqrst.supabase.co/rest/v1/rpc/${DOOR_RPC}`));
-  assert.deepEqual(JSON.parse(sent[0].init.body), { p_token_hash: digest('clued_bnd_secret'), p_input: { action: JOIN_ACTION, scope: 'project:p', pr_ref: `${REPO}#884`, head_sha: HEAD } });
-  assert.deepEqual(JSON.parse(sent[1].init.body), { p_token_hash: digest('clued_bnd_secret'), p_input: { action: EXTEND_ACTION, scope: 'project:p', pr_ref: `${REPO}#884`, head_sha: HEAD, minutes: 150 } });
+  assert.deepEqual(JSON.parse(sent[0].init.body), { p_token_hash: digest('whimwren_bnd_secret'), p_input: { action: JOIN_ACTION, scope: 'project:p', pr_ref: `${REPO}#884`, head_sha: HEAD } });
+  assert.deepEqual(JSON.parse(sent[1].init.body), { p_token_hash: digest('whimwren_bnd_secret'), p_input: { action: EXTEND_ACTION, scope: 'project:p', pr_ref: `${REPO}#884`, head_sha: HEAD, minutes: 150 } });
   assert.deepEqual([JOIN_ACTION, EXTEND_ACTION], ['merge_queue_join', 'lease_extend']);
   // neither action is a read: no layer repeats it
   const isRead = nativeReadPost('https://abcdefghijklmnopqrst.supabase.co');
   for (const x of sent) assert.equal(isRead(x.url, x.init), false);
-  assert.ok(!sent.some(s => s.init.body.includes('clued_bnd_secret')));
+  assert.ok(!sent.some(s => s.init.body.includes('whimwren_bnd_secret')));
   assert.equal(sent[0].init.method, 'POST');
   assert.equal(sent[0].init.redirect, 'error');
 });
@@ -102,9 +102,9 @@ test('round 2: leaseAfter and stage 1 report the lease end Native answered; any 
 test('round 2: the claim-assist POSTs go through the entry fetch once, never retried like a read', async () => {
   const record = { config: { repository: REPO, scope: `project:${randomUUID()}`, supabaseUrl: 'https://example.invalid', publishableKey: 'sb_publishable_test' }, accepted: {}, ciTokenPinSha256: 'a'.repeat(64) };
   let calls = 0;
-  const ports = controllerPorts({ record, appKey: null, nativeToken: 'clued_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log() {},
+  const ports = controllerPorts({ record, appKey: null, nativeToken: 'whimwren_bnd_testtoken', policyText: '{}', sourceRoot: process.cwd(), live() {}, log() {},
     baseFetch: async () => { calls++; return new Response('{"message":"unavailable"}', { status: 503 }); }, readRetry: { sleep: async () => {} } });
-  const p = createClaimAssistNative({ config: record.config, fetchImpl: ports.fetchImpl, nativeToken: 'clued_bnd_testtoken' });
+  const p = createClaimAssistNative({ config: record.config, fetchImpl: ports.fetchImpl, nativeToken: 'whimwren_bnd_testtoken' });
   assert.deepEqual(await p.joinQueue({ pr: 884, headSha: HEAD }), { ok: false, code: 'CLAIM_ASSIST_UNREACHABLE' });
   assert.deepEqual(await p.extendLease({ pr: 884, headSha: HEAD, minutes: 30 }), { ok: false, code: 'CLAIM_ASSIST_UNREACHABLE' });
   assert.equal(calls, 2);

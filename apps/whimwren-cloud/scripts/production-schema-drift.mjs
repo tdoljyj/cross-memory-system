@@ -590,7 +590,7 @@ export function printSummary(report, write = (line) => console.log(line)) {
   if (report.pending_failure) write(`pending migration failed: ${report.pending_failure.file}: ${report.pending_failure.message}`);
   if (report.repository_failure) write(`repository chain failed: ${report.repository_failure.file}: ${report.repository_failure.message}`);
   for (const finding of report.pending_breaking ?? []) {
-    write(`pending migration ${finding.file} breaks the previous Worker (${finding.rule}): ${finding.statement} -- ${finding.reason}; if intended, declare it with "-- clued-release: breaking <reason>" before its first statement`);
+    write(`pending migration ${finding.file} breaks the previous Worker (${finding.rule}): ${finding.statement} -- ${finding.reason}; if intended, declare it with "-- whimwren-release: breaking <reason>" before its first statement`);
   }
   for (const finding of report.pending_references ?? []) {
     write(`pending migration ${finding.file} reads ${finding.key} through "${finding.via}" (${finding.context}); only the repository chain has that column, production lacks it`);

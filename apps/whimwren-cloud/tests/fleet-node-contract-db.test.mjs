@@ -52,7 +52,7 @@ test('fleet node contract: the package clients against the migrations', async t 
     assert.equal(reply.ok, true, JSON.stringify(reply));
     assert.equal(reply.nodeBindingId, f.node.bindingId);
     assert.deepEqual(reply.autoHandovers, []);
-    const refused = await send({ payload }, { token: `clued_bnd_${hex('0', 48)}` });
+    const refused = await send({ payload }, { token: `whimwren_bnd_${hex('0', 48)}` });
     assert.equal(refused.ok, false);
     assert.equal(refused.tokenRefused, true);
   });

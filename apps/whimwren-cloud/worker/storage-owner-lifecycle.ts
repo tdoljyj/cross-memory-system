@@ -2,7 +2,7 @@ import { createStorageCredentialVault, type StorageCredentialContext, type Stora
 import type { StorageDemandResult } from "./storage-demand-refresh";
 import { createStorageFetch } from "./storage-fetch";
 import { MASTER_DISCLOSURE_VERSION, MASTER_RECONNECT_CONFIRMATION, REFRESH_RECONNECT_CONFIRMATION, RECONNECT_REFRESH_DISCLOSURE_VERSION } from "./storage-master-disclosure";
-import { contractIs, currentContractIds } from "./contract-id";
+import { contractIs } from "./contract-id";
 
 // Private Native route composition. Owner comes from requireSupabaseUser, not
 // a browser field; rpc adds SHA256(fixed connector secret) and that user's JWT.
@@ -42,17 +42,13 @@ export type OwnerDeleteInput = { connection_id: string; base_version: number; pr
     metadata_digest?: string; root_version?: string } | { contract: typeof STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION;
     root_folder_id: string; confirmed: true; trash_created_root: true; confirmation_mode: typeof STORAGE_OWNER_WHOLE_ROOT_MODE } };
 
-/** Rows returned before migration 20261227080000 spell this field created_by_clued; both spellings are read, only the new one leaves here. */
-const createdByWhimwren = (v: Data) => v.created_by_whimwren ?? v.created_by_clued;
-
 function descriptor(v: Data, owner: string): Descriptor {
   if (v.owner_id !== owner || !UUID.test(String(v.connection_id)) || !UUID.test(String(v.profile_id)) ||
     ![v.connection_version, v.profile_version, v.credential_version].every(x => Number.isSafeInteger(x) && Number(x) > 0) ||
     !FILE.test(String(v.root_folder_id)) || !FILE.test(String(v.root_parent_id)) ||
     !/^[A-Za-z0-9_-]{1,255}$/.test(String(v.provider_subject)) || !/^[A-Za-z0-9._-]{1,255}$/.test(String(v.oauth_client_id)) ||
-    !object(v.credential_envelope) || typeof createdByWhimwren(v) !== "boolean") deny();
-  const { created_by_clued: _previousName, ...rest } = v;
-  return { ...rest, created_by_whimwren: createdByWhimwren(v), provider: "google-drive" } as unknown as Descriptor;
+    !object(v.credential_envelope) || typeof v.created_by_whimwren !== "boolean") deny();
+  return { ...v, provider: "google-drive" } as unknown as Descriptor;
 }
 function publicResult(v: Data) {
   if (v.status === "uncertain" && UUID.test(String(v.attempt_id)) && v.execution_permitted === false)
@@ -229,11 +225,11 @@ export async function createStorageOwnerLifecycle(configuration: {
           !FILE.test(String(raw.root_folder_id)) || ![raw.version,raw.profile_version].every(v => Number.isSafeInteger(v) && Number(v)>0) ||
           raw.provider !== "google-drive" || !["awaiting_provider","active","reauthorization_required","revoked"].includes(String(raw.state)) ||
           !["legacy","account_policy","revoked"].includes(String(raw.auth_mode)) ||
-          ![createdByWhimwren(raw),raw.root_stopped,raw.normal_use_enabled,raw.refresh_enabled,raw.policy_active,raw.database_execution_enabled,raw.profile_current].every(v=>typeof v === "boolean") ||
+          ![raw.created_by_whimwren,raw.root_stopped,raw.normal_use_enabled,raw.refresh_enabled,raw.policy_active,raw.database_execution_enabled,raw.profile_current].every(v=>typeof v === "boolean") ||
           !Array.isArray(raw.tracks) || raw.tracks.length>32 || !raw.tracks.every(v=>typeof v === "string") || !Array.isArray(raw.actions)) deny();
         // Select safe fields; never spread an RPC descriptor into a response.
         const row = Object.fromEntries(["id","version","provider","state","auth_mode","scope_name","provider_scope_profile","policy_active","actions","database_execution_enabled","profile_current","profile_id","profile_version","project_id","managed_root","root_folder_id","root_parent_id",
-          "root_name","tracks","created_by_whimwren","root_stop_generation","root_stopped","normal_use_enabled","refresh_enabled"].map(k => [k,k === "created_by_whimwren" ? createdByWhimwren(raw) : raw[k]]));
+          "root_name","tracks","created_by_whimwren","root_stop_generation","root_stopped","normal_use_enabled","refresh_enabled"].map(k => [k,raw[k]]));
         const missing = raw.access_digest_missing;
         if (!exact(missing,["count","directories"]) || !Number.isSafeInteger(missing.count) || Number(missing.count)<0 ||
           !Array.isArray(missing.directories) || missing.directories.length>20 || missing.directories.length>Number(missing.count) ||
@@ -273,8 +269,7 @@ export async function createStorageOwnerLifecycle(configuration: {
     },
     async reconnect(owner: string, value: OwnerReconnectInput) {
       ownerValid(owner); input(value, ["connection_id","base_version","profile_version","root_stop_generation","request_id","confirmation"]);
-      // A page loaded before the rename may still send a clued.* id; it is read as its whimwren.* form.
-      const confirmation = currentContractIds(value.confirmation);
+      const confirmation = value.confirmation;
       const refreshConsent = confirmation.contract === REFRESH_RECONNECT_CONFIRMATION;
       const master = refreshConsent || confirmation.contract === MASTER_RECONNECT_CONFIRMATION;
       if (master) {
@@ -326,8 +321,7 @@ export async function createStorageOwnerLifecycle(configuration: {
       ownerValid(owner); const b = budget(); input(value, ["connection_id","base_version","profile_version","request_id","confirmation"]);
       if (typeof value.confirmation.trash_created_root !== "boolean") deny("input_invalid");
       const trash = value.confirmation.trash_created_root;
-      // A page loaded before the rename may still send a clued.* id; it is read as its whimwren.* form.
-      const confirmation = currentContractIds(value.confirmation), whole = confirmation.contract === STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION;
+      const confirmation = value.confirmation, whole = confirmation.contract === STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION;
       if (whole) {
         if (!exact(confirmation,["contract","root_folder_id","confirmed","trash_created_root","confirmation_mode"]) ||
           confirmation.confirmed !== true || confirmation.trash_created_root !== true || confirmation.confirmation_mode !== STORAGE_OWNER_WHOLE_ROOT_MODE) deny("confirmation_required");

@@ -174,7 +174,7 @@ export function createGoogleDriveNativeDestructiveEffect({
       url.searchParams.set("removeParents", sourceParent);
     }
     const body = shape.restore_mode === "suffix" ? { trashed, name: shape.final_name } : { trashed };
-    if (intentMarker) body.appProperties = { clued_intent_id: started.intent_id };
+    if (intentMarker) body.appProperties = { whimwren_intent_id: started.intent_id };
     const result = await patch(url.href, body, admission.expires_at_ms);
     if (result?.id !== file.id || result.name !== shape.final_name || result.trashed !== trashed ||
       !isDeepStrictEqual(result.parents, [finalParent]) || result.mimeType !== file.mimeType ||

@@ -84,9 +84,9 @@ test('B8：现行代码里的旧模式名和旧 RPC 名按真实映射表被拒�
   ], compiled);
   assert.equal(result.regressions.length, 1);
   assert.equal(result.regressions[0].comment, false);
-  // 保留壳只放行它自己这一个名字。
+  // 节点的 Grant 门调用方已用新名，旧名不再放行。
   const door = 'work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
-  assert.equal(classify([{ file: door, token: 'clued_owner_grant_door_consume_v1' }], compiled).regressions.length, 0);
+  assert.equal(classify([{ file: door, token: 'clued_owner_grant_door_consume_v1' }], compiled).regressions.length, 1);
   assert.equal(classify([{ file: door, token: 'clued_x_v1' }], compiled).regressions.length, 1);
 });
 

@@ -251,8 +251,8 @@ test('legacy create: current registration, original unresolved history and no re
    });
    for(const fault of ['missing_intent_tag','wrong_request_tag','wrong_content','wrong_parent','external_name_slot','shared'])await t.test(fault+' never registers or resolves the original isolation',async()=>{
     const f=await make('file');
-    if(fault==='missing_intent_tag')delete f.file.appProperties.clued_intent_id;
-    if(fault==='wrong_request_tag')f.file.appProperties.clued_request_sha256='f'.repeat(64);
+    if(fault==='missing_intent_tag')delete f.file.appProperties.whimwren_intent_id;
+    if(fault==='wrong_request_tag')f.file.appProperties.whimwren_request_sha256='f'.repeat(64);
     if(fault==='wrong_content')f.file.sha256Checksum='f'.repeat(64);
     if(fault==='wrong_parent')f.file.parents=[f.target.rootId];
     if(fault==='external_name_slot')f.storage.files.set('external-'+uuid(),{...f.file,id:'external-object',appProperties:{}});

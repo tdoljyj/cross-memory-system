@@ -197,7 +197,7 @@ test('candidates of a merged source are listed and withdrawn by the source and t
   assert.equal(await candidateStatus(theirs), 'pending');
 });
 
-const workflow = () => ({ contract: 'clued.task-goal-delivery/1', goal: 'Deliver the report', scope: 'Report file only',
+const workflow = () => ({ contract: 'whimwren.task-goal-delivery/1', goal: 'Deliver the report', scope: 'Report file only',
   completion_level: 'artifact', input_versions: [], acceptance_mode: 'machine',
   conditions: [{ id: 'archived', kind: 'file_integrity', text: 'Archived file version', deliverable_id: 'report' }],
   deliverables: [{ id: 'report', label: 'Report', required: true }] });

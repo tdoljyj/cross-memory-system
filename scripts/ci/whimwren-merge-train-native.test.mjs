@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createMergeTrainNativeWriter, MERGE_TRAIN_NATIVE_RPCS, NOT_ON_DUTY, SWEEP_WATERMARK_NOT_DEPLOYED, SWEEP_WATERMARK_NOT_NEWER, SWEEP_WATERMARK_NEWER_EXISTS } from "./whimwren-merge-train-native.mjs";
 
-const REPO = "tdoljyj/cross-memory-system", TOKEN = "clued_bnd_fixture_secret_token";
+const REPO = "tdoljyj/cross-memory-system", TOKEN = "whimwren_bnd_fixture_secret_token";
 const H = "a".repeat(40), M = "b".repeat(40);
 const C1 = "11111111-2222-4333-8444-555555555555", C2 = "66666666-7777-4888-9999-aaaaaaaaaaaa", R1 = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff";
 const reply = (body, status = 200) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

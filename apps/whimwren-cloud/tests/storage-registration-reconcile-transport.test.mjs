@@ -22,7 +22,7 @@ function fixture(mode='refresh_directory'){
   access_digest:null,sharing_digest:null});
  const targetNode=mode==='refresh_directory'?node(target,'G:/Root/assets/Topic'):
   {path:'G:/Root/assets/Topic',provider_file_id:'target',parent_id:'track',target_kind:'directory',mime_type:folder,size:null,sha256:null};
- target.appProperties={clued_intent_id:intent,clued_request_sha256:hash};
+ target.appProperties={whimwren_intent_id:intent,whimwren_request_sha256:hash};
  const plan={contract:'whimwren.storage-registration-plan/1',mode,managed_root:'G:/Root',root_folder_id:'root',root_parent_id:'outside',
   intent_id:intent,request_sha256:hash,parents:[node(root,'G:/Root'),node(track,'G:/Root/assets')],target:targetNode};
  const fetch=async(input,init)=>{
@@ -110,9 +110,9 @@ test('create recovery requires both private tags and exact pinned bytes identity
  const f=fixture('adopt_create');f.target.mimeType='application/zip';f.target.size='2048';f.target.sha256Checksum=hash;
  Object.assign(f.plan.target,{target_kind:'file',mime_type:'application/zip',size:'2048',sha256:hash});
  assert.equal((await f.observe()).second_observation.target.request_tag,hash);
- delete f.target.appProperties.clued_request_sha256;
+ delete f.target.appProperties.whimwren_request_sha256;
  await assert.rejects(f.observe(),/CREATE_IDENTITY_UNPROVEN/);
- f.target.appProperties.clued_request_sha256=hash;f.target.size='2049';
+ f.target.appProperties.whimwren_request_sha256=hash;f.target.size='2049';
  await assert.rejects(f.observe(),/CREATE_IDENTITY_UNPROVEN/);
  f.target.size='2048';f.target.sha256Checksum='b'.repeat(64);
  await assert.rejects(f.observe(),/CREATE_IDENTITY_UNPROVEN/);

@@ -1,5 +1,5 @@
 // The Whimwren Grant door for one upgrade (spec A2), called like scripts/ci/whimwren-release-grant.mjs: POST to the database's
-// PostgREST endpoint of clued_owner_grant_door_consume_v1 with the PUBLIC publishable key and the SHA-256 of this node's own
+// PostgREST endpoint of whimwren_owner_grant_door_consume_v1 with the PUBLIC publishable key and the SHA-256 of this node's own
 // resident-upgrade token. The only host ever called is the configured supabaseUrl; the token is read from its admin-only
 // file for each call and never written, logged or kept.
 //
@@ -12,7 +12,7 @@ import { readBounded } from '../../src/store.mjs';
 import { GRANT_RESOURCE } from './request.mjs';
 import { U } from './codes.mjs';
 
-export const DOOR_RPC = 'clued_owner_grant_door_consume_v1';
+export const DOOR_RPC = 'whimwren_owner_grant_door_consume_v1';
 export const GRANT_ACTION = 'ci.resident_upgrade';
 export const CALL_TIMEOUT_MS = 30_000;
 const CONFIRM_PATH = /^\/confirm\/[0-9a-f-]{36}$/;

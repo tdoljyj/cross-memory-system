@@ -418,7 +418,7 @@ test('control pair v2 (S8): real full admission recognizes a multi-PR Native hea
       head_authorization_id: null, auto_bound: false, receipt_id: null };
     let evaluations = 0;
     const admission = createFullAdmissionPortV2({ protectedConfig: config, clock: () => now,
-      tokenProvider: async () => ({ githubToken: 'gh-fixture', ciAdmissionToken: ['clued', 'bnd', 'fixture123'].join('_'),
+      tokenProvider: async () => ({ githubToken: 'gh-fixture', ciAdmissionToken: ['whimwren', 'bnd', 'fixture123'].join('_'),
         ciPrincipalBindingId: config.ciPrincipalBindingId, ciPrincipalQualificationRef: config.ciPrincipalQualificationRef }),
       modeProvider: async () => ({ complete: true, repository: REPO, variable: 'WHIMWREN_MERGE_ADMISSION_STATE', source: 'github-repository-variables', exists: false, observedAt: iso(now), proofRef: 'mode' }),
       recorderProvider: async () => ({ kind: 'independent-controller', domain: 'fixture', observedAt: iso(now), observationRef: 'obs', recorder: { newId: randomUUID, record() {} } }),

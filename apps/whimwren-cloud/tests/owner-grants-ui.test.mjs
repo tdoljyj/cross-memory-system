@@ -449,7 +449,7 @@ function continuationIssue({ changed = true, ...options } = {}) {
     previous_binding_id: PREVIOUS_BINDING, new_binding_id: binding,
     effect: changed ? 'REAUTHORIZE_CURRENT_CLAIM_HOLDER_ONE_HOUR_SINGLE_USE_KEEP_ORIGINAL_APPROVAL_HISTORY'
       : 'REPLACE_UNUSED_GRANT_WITH_ONE_HOUR_SINGLE_USE_KEEP_ORIGINAL_APPROVAL_HISTORY',
-    binding_continuation: { schema: 'clued.dataset-split-native-binding-continuation.v1', binding_changed: changed,
+    binding_continuation: { schema: 'whimwren.dataset-split-native-binding-continuation.v1', binding_changed: changed,
       previous_binding: { binding_id: PREVIOUS_BINDING, agent_name: 'Codex', vendor: 'OpenAI', revoked: false,
         session_ref: '01a11f76-dbd4-7aa3-b2da-2608cb91c3e9' },
       current_binding: { binding_id: binding, agent_name: 'Codex', vendor: 'OpenAI',

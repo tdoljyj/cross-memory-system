@@ -86,7 +86,7 @@ const ARTIFACT = '99999999-9999-4999-8999-999999999999';
 const RECEIPT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const VERIFIED_RECEIPT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const GOAL = 'a'.repeat(64), DIGEST = 'b'.repeat(64), FILE_SHA = 'c'.repeat(64);
-const definition = (extra = {}) => ({ contract: 'clued.task-goal-delivery/1', goal: '完成约定的调研报告', scope: '20 个工作和个人生活场景',
+const definition = (extra = {}) => ({ contract: 'whimwren.task-goal-delivery/1', goal: '完成约定的调研报告', scope: '20 个工作和个人生活场景',
   completion_level: 'artifact', input_versions: [], acceptance_mode: 'machine',
   conditions: [{ id: 'archived', kind: 'file_integrity', text: '报告已归档并核验', deliverable_id: 'report' }],
   deliverables: [{ id: 'report', label: '调研报告', required: true }], ...extra });
@@ -97,7 +97,7 @@ const proof = (extra = {}) => ({ deliverable_id: 'report', job_id: JOB, status: 
   verified_at: '2026-10-14T13:00:00Z', verification_scope: 'persisted_storage_and_current_registry', ...extra });
 const workflowValue = (extra = {}) => {
   const def = extra.definition ?? definition();
-  return { contract: 'clued.task-goal-delivery/1', goal_version: GOAL, definition: def,
+  return { contract: 'whimwren.task-goal-delivery/1', goal_version: GOAL, definition: def,
     inputs: def.input_versions.map(input => ({ ...input, qualification: input.kind === 'declared' ? 'declared_unverified' : 'verified' })),
     delivery_refs: [], deliveries: def.deliverables.map(file => ({ deliverable_id: file.id, job_id: null, status: 'pending', reason: 'delivery_missing' })),
     completion: { ready_for_acceptance: false, eligible: false, reasons: ['missing_required_delivery'],

@@ -298,7 +298,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
     const call = async (input, c = native) => (await c.query('select public.whimwren_task_goal_delivery_owner_v1($1::jsonb) v',
       [JSON.stringify({ expected_owner_id: owner, ...input })])).rows[0].v;
     const read = async (id) => call({ action: 'read', id });
-    const goal = (overrides = {}) => ({ contract: 'clued.task-goal-delivery/1', goal: 'Deliver the agreed archived report',
+    const goal = (overrides = {}) => ({ contract: 'whimwren.task-goal-delivery/1', goal: 'Deliver the agreed archived report',
       scope: 'Report file only', completion_level: 'artifact', input_versions: [], acceptance_mode: 'machine',
       conditions: [{ id: 'archived', kind: 'file_integrity', text: 'Agreed archived file version', deliverable_id: 'report' }],
       deliverables: [{ id: 'report', label: 'Report', required: true }], ...overrides });

@@ -764,24 +764,22 @@ test('B8: only the whimwren typed MCP endpoint remains', async () => {
 });
 
 // 489152fa B8: the page keeps the user's theme and host choice under whimwren-* keys
-// and reads an old clued-* key once, moving it to the new key.
-test('B8: the Connect page stores whimwren-* preferences and migrates an old clued-* key once', async () => {
+// only; the one-time move of an old clued-* key is over, so such a key is neither read nor touched.
+test('B8: the Connect page stores whimwren-* preferences and ignores an old clued-* key', async () => {
   const f = fixture();
   try {
     const html = await (await f.run('/connect')).text();
     assert.match(html, /localStorage\.setItem\('whimwren-theme',v\)/);
     assert.match(html, /localStorage\.setItem\('whimwren-host',h\)/);
-    assert.equal(/setItem\('clued-/.test(html), false, 'nothing is written under an old key');
-    const source = /function pref\(k\)\{.*?return v\}/.exec(html)?.[0];
+    assert.equal(/clued-(?:theme|host|'\+k)/.test(html), false, 'the page names no old key');
+    const source = /function pref\(k\)\{.*?\}/.exec(html)?.[0];
     assert.ok(source, 'the page declares its preference reader');
     const store = new Map([['clued-theme', 'dark'], ['clued-host', 'Codex'], ['whimwren-host', 'Cursor']]);
     const localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
     const pref = new Function('localStorage', source + '\nreturn pref;')(localStorage);
-    assert.equal(pref('theme'), 'dark', 'an old value is read once as the fallback');
-    assert.equal(store.get('whimwren-theme'), 'dark');
-    assert.equal(store.has('clued-theme'), false, 'the old key is moved, not kept');
-    assert.equal(pref('host'), 'Cursor', 'the new key wins over an old one');
-    assert.equal(store.get('clued-host'), 'Codex', 'an old key is left alone when the new key is set');
+    assert.equal(pref('theme'), null, 'an old value is not read');
+    assert.equal(pref('host'), 'Cursor');
+    assert.deepEqual([...store], [['clued-theme', 'dark'], ['clued-host', 'Codex'], ['whimwren-host', 'Cursor']]);
     assert.equal(pref('missing'), null);
   } finally { globalThis.fetch = originalFetch; }
 });

@@ -35,7 +35,7 @@ test('stage1 effects: exact signed intent, publication recovery and single-consu
     const k=uuid(),external='fixture:'+k;
     const j=await sql('select * from whimwren_private.ci_jobs_v1 where job_id=$1',[id]);
     await admin.query(`insert into whimwren_private.ci_publish_keys_v1(key_id,user_id,project_id,registration_ref,repository_id,head_sha,check_name,app_id,job_id,publisher_node_id,execution_generation,request_digest,external_id,state,reserved_at,landing_deadline_at,observation_1_at)
-      values($1,$2,$3,$4,$5,$6,'kooyumi-merge-slot',5368905,$7,$8,1,$9,$10,$11,clock_timestamp()-interval '10 minutes',clock_timestamp()-interval '5 minutes',case when $12 then clock_timestamp()-interval '31 seconds' end)`,[k,user,project,j.registration_ref,j.repository_id,j.head_sha,id,node,digest('seeded-original-intent'),external,state==='unknown'?'unknown':'reserved',firstObservation]);
+      values($1,$2,$3,$4,$5,$6,'whimwren-merge-slot',5368905,$7,$8,1,$9,$10,$11,clock_timestamp()-interval '10 minutes',clock_timestamp()-interval '5 minutes',case when $12 then clock_timestamp()-interval '31 seconds' end)`,[k,user,project,j.registration_ref,j.repository_id,j.head_sha,id,node,digest('seeded-original-intent'),external,state==='unknown'?'unknown':'reserved',firstObservation]);
     const e=(await sql(`insert into whimwren_private.ci_green_ledger_v1(user_id,project_id,repository_id,head_sha,publish_key_id,job_id,publisher_node_id,state,external_id,landing_deadline_at)
       values($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()-interval '5 minutes')returning entry_id`,[user,project,j.repository_id,j.head_sha,k,id,node,state,external])).entry_id;
     return {key:k,entry:e};

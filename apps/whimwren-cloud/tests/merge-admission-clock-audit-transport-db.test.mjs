@@ -156,7 +156,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Owner-requested project operations (96b52978) only add two lines to the project_lifecycle description; the C1 audit
   // tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before them): e85c075514489e021c886bba4e9a17eae8ec2fe9c27beac324ef9ed102c7ecd9.
-  // Retiring the old Binding token prefix (489152fa B8-J) only refuses a clued_bnd_ bearer like a missing credential;
+  // Retiring the old Binding token prefix (489152fa B8-J) only refuses a whimwren_bnd_ bearer like a missing credential;
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the old prefix was retired): b9e4bd921d03847ca18db573f68465f745a1e3033c10e2d0bc99feb86f36ee51.
   // record_mutate field checks for every operation (Task f0be28e2) change only validateRecordMutationInput and its

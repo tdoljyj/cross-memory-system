@@ -24,8 +24,6 @@ PHASES = {"preflight", "before_observation_open", "observation_opened", "consume
           "before_resume", "running", "before_result"}
 
 BOOTSTRAP_SCHEMA = "whimwren.fixed-development-child-bootstrap/1"
-# 宿主写新名；读侧也认改名前的旧名（按旧 Source 钉住的宿主仍写旧名）。
-BOOTSTRAP_SCHEMAS = (BOOTSTRAP_SCHEMA, "clued.fixed-development-child-bootstrap/1")
 
 
 def _capture_child_job():
@@ -82,7 +80,7 @@ def run_captured_stdio_bootstrap(reader, writer):
     bootstrap = decode(reader.readline(MAX_FRAME_BYTES + 1))
     if (type(bootstrap) is not dict or set(bootstrap) != {"schema", "identity", "plan", "live_pins",
             "output_directory", "output_name", "remaining_seconds"}
-            or bootstrap["schema"] not in BOOTSTRAP_SCHEMAS):
+            or bootstrap["schema"] != BOOTSTRAP_SCHEMA):
         raise ValueError("FIXED_HOST_BOOTSTRAP_FIELDS")
     remaining = bootstrap["remaining_seconds"]
     policy = observed.legacy.development_budget_policy(bootstrap.get("plan", {}))

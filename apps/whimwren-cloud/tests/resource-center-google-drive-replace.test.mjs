@@ -81,7 +81,7 @@ test("semantic replace sends marker and exact replacement bytes in one multipart
     const bytes = Buffer.from(options.body), text = bytes.toString("utf8");
     assert.match(options.headers["content-type"], /^multipart\/related; boundary=/);
     const metadata = JSON.parse(text.split("\r\n\r\n")[1].split("\r\n")[0]);
-    assert.deepEqual(metadata.appProperties, { clued_intent_id: intent });
+    assert.deepEqual(metadata.appProperties, { whimwren_intent_id: intent });
     const start = bytes.indexOf(Buffer.from("Content-Type: text/plain\r\n\r\n")) + Buffer.byteLength("Content-Type: text/plain\r\n\r\n");
     assert.deepEqual(bytes.subarray(start, start + NEW.length), NEW);
     return Response.json(upload(d, NEW));

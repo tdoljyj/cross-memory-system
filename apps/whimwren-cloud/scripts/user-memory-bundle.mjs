@@ -15,8 +15,6 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 export const BUNDLE_CONTRACT = "whimwren.user-memory-bundle";
-// A bundle exported before the rename keeps its own contract name; its digest was computed over that name.
-const READABLE_BUNDLE_CONTRACTS = new Set([BUNDLE_CONTRACT, "clued.user-memory-bundle"]);
 export const BUNDLE_VERSION = "2.0.0";
 export const BUNDLE_SCHEMA_VERSION = 2;
 const READABLE_BUNDLE_VERSIONS = new Map([
@@ -363,7 +361,7 @@ async function parseJsonLines(filePath) {
 export async function validateUserMemoryBundle(bundleDirectory) {
   bundleDirectory = await realpath(bundleDirectory);
   const manifest = JSON.parse(await readFile(await containedPath(bundleDirectory, "manifest.json"), "utf8"));
-  if (!READABLE_BUNDLE_CONTRACTS.has(manifest.contract)) throw new Error("Unsupported bundle contract.");
+  if (manifest.contract !== BUNDLE_CONTRACT) throw new Error("Unsupported bundle contract.");
   const readableContractVersion = READABLE_BUNDLE_VERSIONS.get(manifest.schema_version);
   if (!readableContractVersion) throw new Error("Unsupported bundle schema_version.");
   if (manifest.contract_version !== readableContractVersion) throw new Error("Unsupported bundle contract_version.");

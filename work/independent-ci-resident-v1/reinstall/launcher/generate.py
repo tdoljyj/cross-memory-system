@@ -172,7 +172,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = 'add89219eac63f67259e806faace6db553191e343eae037630b7011624331bba'   # template.ps1 accepts only whimwren.ci.connection-self/1; previous 7e0cab46…
+TEMPLATE_SHA = '9e3c47f65f46575ef394431ef3a8a742f2138e775e1b28a1498c37788fd1a0a1'   # template.ps1 accepts only whimwren_bnd_ connection tokens; previous add89219…
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'resident'])

@@ -134,8 +134,8 @@ test('before any boot: a kit without the server stand-in, a From that is not the
   // the guest receives the kit's three files in place of From's, every other asset From's
   for (const n of Object.values(names)) assert.ok(ok.files.includes(path.join(f.out, n)) && !ok.files.includes(path.join(f.from, n)), n);
   assert.equal(ok.files.length, fs.readdirSync(f.from).length);
-  // a binding of another shape (not a connection id, not a clued_bnd_ token) is refused as it is read
-  for (const [user, token] of [['not-a-uuid', BINDING_TOKEN], [BINDING_ID, 'ghp_notabindingtoken00000000000000000000'], [BINDING_ID, 'clued_bnd_short']]) {
+  // a binding of another shape (not a connection id, not a whimwren_bnd_ token) is refused as it is read
+  for (const [user, token] of [['not-a-uuid', BINDING_TOKEN], [BINDING_ID, 'ghp_notabindingtoken00000000000000000000'], [BINDING_ID, 'whimwren_bnd_short']]) {
     const bad = path.join(tmp, `binding-bad-${sha(user + token).slice(0, 8)}.clixml`);
     ps(`(New-Object System.Management.Automation.PSCredential ${q(user)}, (ConvertTo-SecureString ${q(token)} -AsPlainText -Force)) | Export-Clixml -LiteralPath ${q(bad)}; 'ok'`);
     assert.equal(psCode(`$script:Drill.BindingCredential = ${q(bad)}; Get-DrillCredential -Binding`), 'DRILL_BINDING_CREDENTIAL_REFUSED');
@@ -169,7 +169,7 @@ test('the guest\'s CI token is the drill binding handed in, never one made up; i
   const pub = ps(`New-DrillFakeCredentials ${q(out)} @('ci-admission.token', 'resident-upgrade.token', 'public.json') ${bindingPs}`);
   assert.equal(fs.readFileSync(path.join(out, 'ci-admission.token'), 'utf8'), BINDING_TOKEN);
   assert.equal(pub.ciPrincipalBindingId, BINDING_ID);
-  assert.equal(pub.ciTokenPinSha256, sha(Buffer.concat([Buffer.from('clued.independent-ci.ci-binding-pin/1\0'), Buffer.from(BINDING_TOKEN)])));
+  assert.equal(pub.ciTokenPinSha256, sha(Buffer.concat([Buffer.from('whimwren.independent-ci.ci-binding-pin/1\0'), Buffer.from(BINDING_TOKEN)])));
   assert.doesNotMatch(JSON.stringify(pub), new RegExp(BINDING_TOKEN), 'the public record never carries the token');
   assert.notEqual(fs.readFileSync(path.join(out, 'resident-upgrade.token'), 'utf8'), BINDING_TOKEN, 'the upgrade token stays a made-up one');
   // asked for the CI token without a binding: nothing is made up

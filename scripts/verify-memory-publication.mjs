@@ -4,7 +4,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const SHA = /^[0-9a-f]{40}$/;
-const POINTER_PATH = "artifacts/clued-two-level-snapshots/current.json";
+// Snapshots live in the current folder; the previous folder is read until the published history has moved.
+const SNAPSHOT_ROOTS = ["artifacts/whimwren-two-level-snapshots", "artifacts/clued-two-level-snapshots"];
 const MANIFEST_PATH = "memory/manifest.json";
 
 function fail(code) {
@@ -55,10 +56,19 @@ function treeMap(repo, revision, prefix) {
   return entries;
 }
 
-export function requireAtomicPublication(changedFiles, basePointer, candidatePointer) {
-  const memoryChanged = changedFiles.some((file) => file === "memory" || file.startsWith("memory/"));
-  if (!memoryChanged) return "NOT_APPLICABLE";
-  if (!changedFiles.includes(MANIFEST_PATH) || !changedFiles.includes(POINTER_PATH)) {
+function touchesMemory(changedFiles) {
+  return changedFiles.some((file) => file === "memory" || file.startsWith("memory/"));
+}
+
+function snapshotRoot(repo, revision) {
+  const present = SNAPSHOT_ROOTS.filter((root) => git(repo, ["ls-tree", "--name-only", revision, "--", `${root}/current.json`]).trim());
+  if (present.length !== 1) fail("SNAPSHOT_POINTER_NOT_SINGLE");
+  return present[0];
+}
+
+export function requireAtomicPublication(changedFiles, basePointer, candidatePointer, snapshotsRoot = SNAPSHOT_ROOTS[0]) {
+  if (!touchesMemory(changedFiles)) return "NOT_APPLICABLE";
+  if (!changedFiles.includes(MANIFEST_PATH) || !changedFiles.includes(`${snapshotsRoot}/current.json`)) {
     fail("DIRECT_MEMORY_EDIT_WITHOUT_POINTER_AND_MANIFEST");
   }
   if (candidatePointer.previous_snapshot_version !== basePointer.snapshot_version) {
@@ -67,7 +77,7 @@ export function requireAtomicPublication(changedFiles, basePointer, candidatePoi
   if (candidatePointer.snapshot_version === basePointer.snapshot_version) {
     fail("SNAPSHOT_VERSION_NOT_ADVANCED");
   }
-  const root = `artifacts/clued-two-level-snapshots/${candidatePointer.bundle_path}`;
+  const root = `${snapshotsRoot}/${candidatePointer.bundle_path}`;
   if (!changedFiles.some((file) => file.startsWith(`${root}/`))) fail("PUBLISHED_BUNDLE_NOT_CHANGED");
   return root;
 }
@@ -76,17 +86,18 @@ function main() {
   const { base, candidate, repo } = parseArgs(process.argv.slice(2));
   const changed = git(repo, ["diff", "--name-only", "-z", base, candidate], null)
     .toString("utf8").split("\0").filter(Boolean);
-  const basePointer = JSON.parse(show(repo, base, POINTER_PATH).toString("utf8"));
-  const candidatePointerBytes = show(repo, candidate, POINTER_PATH);
+  if (!touchesMemory(changed)) {
+    console.log(JSON.stringify({ result: "PASS", status: "NOT_APPLICABLE" }));
+    return;
+  }
+  const basePointer = JSON.parse(show(repo, base, `${snapshotRoot(repo, base)}/current.json`).toString("utf8"));
+  const snapshotsRoot = snapshotRoot(repo, candidate);
+  const candidatePointerBytes = show(repo, candidate, `${snapshotsRoot}/current.json`);
   const candidatePointer = JSON.parse(candidatePointerBytes.toString("utf8"));
   if (!/^published\/snap_[0-9a-f]+\/memory$/.test(candidatePointer.bundle_path)) {
     fail("SNAPSHOT_BUNDLE_PATH_INVALID");
   }
-  const bundleRoot = requireAtomicPublication(changed, basePointer, candidatePointer);
-  if (bundleRoot === "NOT_APPLICABLE") {
-    console.log(JSON.stringify({ result: "PASS", status: "NOT_APPLICABLE" }));
-    return;
-  }
+  const bundleRoot = requireAtomicPublication(changed, basePointer, candidatePointer, snapshotsRoot);
   const manifestBytes = show(repo, candidate, MANIFEST_PATH);
   const manifestHash = crypto.createHash("sha256").update(manifestBytes).digest("hex");
   if (candidatePointer.manifest_sha256 !== manifestHash) fail("SNAPSHOT_MANIFEST_DIGEST_MISMATCH");

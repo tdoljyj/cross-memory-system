@@ -209,7 +209,7 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "memory-publication-gate.yml": {
-        "control_sha256": "b268b3d9eaf338e5b21844fa880ce6798d4447cb2bb08b18fc1db33fd86649d3",
+        "control_sha256": "c7009b65c05e9330fddc754c3e902169a0ceb79de902778a869af9918925cc7c",
         "jobs": {
             "untrusted-hosted": "857932fb1712267e116dbe02552fa7242aa1aeedbfee8a758e2ea385cd9a7942"
         }
@@ -464,7 +464,7 @@ LONG_TERM_HOSTED_JOBS = {
     # workflow_run 触发的恢复工作流：decide 只读 Actions 判要不要恢复（无环境、无凭据）；recover 在 whimwren-release 环境、
     # 与发布同一并发组，把生产 Worker 恢复到最新记录；recover 失败时 halt 停自动发布并告知 Owner。
     "whimwren-cloud-release-recover.yml": {
-        "control_sha256": "86bf5d4b03e90aef752b1706da236a8d6e31ba469c0dc5a196f8c290ce4e4983",
+        "control_sha256": "b9cd637aed2d6f70df8b9ba9c7627cf31b6966d0acdd70d776a6c2252ce07055",
         "jobs": {
             "decide": "e86f6e457c2049c683eebcd8a6ebba6692df8601462d81bcdbe924a6b8c2597a",
             "recover": "6981f3ff88314609aacae9b095e346279414fa2bba2985bbcf79ae44747b700f",

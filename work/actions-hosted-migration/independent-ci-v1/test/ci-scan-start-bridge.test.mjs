@@ -23,7 +23,7 @@ test('accepted bridge pins must include both the Native gate implementation and 
   }
 });
 const missing = () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
-const grant = (job, executionId) => ({ status: 'committed', contract: 'clued.ci-scan-start-grant/2', launch_allowed: true,
+const grant = (job, executionId) => ({ status: 'committed', contract: 'whimwren.ci-scan-start-grant/2', launch_allowed: true,
   execution_id: executionId, receipt_id: randomUUID(), repository_id: 1334673495, head_sha: job.headSha, role: job.role,
   provider: 'independent-controller', start_requested_at: new Date().toISOString(), test_sha: job.testSha, attempt: job.attempt });
 function setup(role = 'trivy') {
@@ -45,7 +45,7 @@ test('closed grant binds fixed repo/head/role/provider/execution and rejects rep
   for (const patch of [{ status: 'consumed', launch_allowed: false }, { status: 'rejected', launch_allowed: false },
     { execution_id: randomUUID() }, { head_sha: 'f'.repeat(40) }, { role: 'gitleaks' }, { provider: 'github-actions' },
     { repository_id: 1 }, { launch_allowed: 'true' }, { receipt_id: 'invalid' }, { token: 'SECRET' },
-    { start_requested_at: '2026-11-02T00:00:00.000123+00:00' }, { contract: 'clued.ci-scan-start-grant/1' },
+    { start_requested_at: '2026-11-02T00:00:00.000123+00:00' }, { contract: 'whimwren.ci-scan-start-grant/1' },
     { test_sha: 'c'.repeat(40) }, { test_sha: f.job.headSha.toUpperCase() }, { attempt: 2 }, { attempt: '1' }, { attempt: 0 }]) {
     assert.throws(() => validateScanStartGrant({ ...good, ...patch }, { job: f.job, executionId: id }), { code: 'SCAN_START_GRANT_REFUSED' });
   }

@@ -82,7 +82,7 @@ test('physical scan-start Native K: real transactions, exact existing authority 
     assert.equal(made.status,'committed',JSON.stringify(made));
     const claimed=await call('whimwren_work_claim_v1',{scope,task_id:made.target_refs[0].id,idempotency_key:uuid(),write_set:['fixture/**'],holder_session_ref:'scan-native-test'});
     assert.equal(claimed.status,'committed',JSON.stringify(claimed));
-    const claim=claimed.claim,leaseKey=claimed.lease_key??'clued_lk_'+digest('fixture-private-lease');
+    const claim=claimed.claim,leaseKey=claimed.lease_key??'whimwren_lk_'+digest('fixture-private-lease');
     // Set the synthetic initial claim's private guard before execution activation;
     // the real authorize_head and Native fullVerify remain unmodified and tested.
     await admin.query(`update whimwren_private.work_claims_v1 set lease_key_required=true,
@@ -196,7 +196,7 @@ test('physical scan-start Native K: real transactions, exact existing authority 
       // 20261108090000 (Task dcc53013): only a caller naming S and attempt gets the /2 grant; this one names neither
       // (an old Source, or the hosted entry), so either winner keeps the exact /1 shape its consumer checks.
       assert.deepEqual(Object.keys(won).sort(),['status','contract','launch_allowed','execution_id','receipt_id','repository_id','head_sha','role','provider','start_requested_at'].sort());
-      assert.equal(won.contract,'clued.ci-scan-start-grant/1');assert.match(won.start_requested_at,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+      assert.equal(won.contract,'whimwren.ci-scan-start-grant/1');assert.match(won.start_requested_at,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     });
     await t.test('same UUID, another provider/run/attempt or claim cannot regrant; lost response stays burned',async()=>{
       assert.equal((await local(first)).launch_allowed,false);

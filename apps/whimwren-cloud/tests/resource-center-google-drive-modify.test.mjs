@@ -56,7 +56,7 @@ test("semantic cloud writes put the intent marker in the same single rename/move
     const d = drive(); let body, updates = 0;
     const f = effectFixture(mutation, d, { intent_marker: true, fetch: async (url, options) => {
       updates += 1; body = JSON.parse(options.body);
-      assert.deepEqual(body.appProperties, { clued_intent_id: intent });
+      assert.deepEqual(body.appProperties, { whimwren_intent_id: intent });
       const u = new URL(url), item = d.files.get("file");
       if (body.name) item.name = body.name;
       if (u.searchParams.get("addParents")) item.parents = [u.searchParams.get("addParents")];

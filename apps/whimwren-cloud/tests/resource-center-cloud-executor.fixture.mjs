@@ -86,7 +86,7 @@ export function fixture(options={}){
           // inventing a matching marker for the postcondition observer.
           assert.equal(typeof init.body,'string');
           const metadata=JSON.parse(/\r\n\r\n(\{[^\r\n]*\})\r\n/.exec(init.body)?.[1]??'null');
-          assert.equal(metadata.id,'new-id');assert.equal(metadata.appProperties.clued_intent_id,ids.intent);
+          assert.equal(metadata.id,'new-id');assert.equal(metadata.appProperties.whimwren_intent_id,ids.intent);
           Object.assign(files.get('new-id'),{explicitlyTrashed:false,headRevisionId:'new-revision',
             appProperties:metadata.appProperties});
         }

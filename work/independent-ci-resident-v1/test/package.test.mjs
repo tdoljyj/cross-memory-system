@@ -461,7 +461,8 @@ test('升级器副本与节点本机升级序号改名后的冻结通道（命�
   // B7 常驻程序目录改名（服务、任务、日志、环境变量名改 Whimwren；安装根和包内 Linux 布局名不动），现无节点装着常驻程序，随重装上线；上一个值 c9126dcf…；upgrade-apply.ps1 里的 C:\ProgramData\WhimwrenControl 随安装根留旧名后又重算一次。
   // B7 改名第三轮：安装根改 WhimwrenIndependentCI、删掉旧根迁移和旧名兜底（现无节点装着常驻程序），随重装上线；上一个值 2e2c9385…。
   // B4 改名：闭包里的合约名只剩 whimwren（现无节点装着常驻程序），随重装上线；上一个值 a8643b38…。
-  assert.equal(manifestSha256, 'b6180c60385a19d577e95380c79cd6879db9014121bdeb0d792babce55cacf42');
+  // 改名收尾：upgrader/src/grant-client.mjs 只认新名的授权 RPC whimwren_owner_grant_door_consume_v1（现无节点装着常驻程序），随重装上线；上一个值 b6180c60…。
+  assert.equal(manifestSha256, '04ee77b80fcc8a76852a4c723f835eb2fc07c7cb57c27bb505089e1b45776cb8');
 });
 
 // f3333ba4: store.mjs is in the frozen upgrader copy, so this lands with the reinstall of naming PR-C. readBounded allocates the file's own

@@ -150,7 +150,7 @@ export function createGoogleDriveNativeReplaceEffect({
         { body: replacement, contentType: file.mimeType }, admission.expires_at_ms);
     } else {
       const boundary = `whimwren_${randomUUID()}`, encoder = new TextEncoder();
-      const metadata = { mimeType, ...(intentMarker ? { appProperties: { clued_intent_id: started.intent_id } } : {}) };
+      const metadata = { mimeType, ...(intentMarker ? { appProperties: { whimwren_intent_id: started.intent_id } } : {}) };
       const prefix = encoder.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
         `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`), suffix = encoder.encode(`\r\n--${boundary}--\r\n`);
       const body = new Uint8Array(prefix.byteLength + replacement.byteLength + suffix.byteLength);

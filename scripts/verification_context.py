@@ -35,26 +35,17 @@ CONTEXT_MODES = frozenset({
 VALIDATOR_CONTRACT_VERSION = "whimwren-request-verifier-v1"
 DOCTOR_VERSION = "whimwren-v1.6"
 ENDPOINT_TRUST_CONTRACT = "whimwren.endpoint-trust.v1"
-# Whimwren rename B7: a trust policy written before the rename (an older checkout or snapshot capsule) keeps the old contract.
-LEGACY_ENDPOINT_TRUST_CONTRACT = "clued.endpoint-trust.v1"
-ENDPOINT_TRUST_CONTRACTS = frozenset({ENDPOINT_TRUST_CONTRACT, LEGACY_ENDPOINT_TRUST_CONTRACT})
+ENDPOINT_TRUST_CONTRACTS = frozenset({ENDPOINT_TRUST_CONTRACT})
 SOURCE_FRESHNESS = frozenset({"current", "degraded", "historical"})
 SHA256_CHUNK_SIZE = 1024 * 1024
 MIRROR_GENERATION_CONTRACT = "whimwren.local-mirror-generation.v1"
 MIRROR_GENERATION_FILENAME = ".whimwren-mirror-generation.json"
-# Whimwren rename B7: the old name is still read; removed in the final clean-up batch.
-LEGACY_MIRROR_GENERATION_CONTRACT = "clued.local-mirror-generation.v1"
-LEGACY_MIRROR_GENERATION_FILENAME = ".clued-mirror-generation.json"
-MIRROR_GENERATION_CONTRACTS = frozenset({MIRROR_GENERATION_CONTRACT, LEGACY_MIRROR_GENERATION_CONTRACT})
+MIRROR_GENERATION_CONTRACTS = frozenset({MIRROR_GENERATION_CONTRACT})
 
 
 def mirror_generation_path(root: Path) -> Path:
-    """The Mirror Generation file of root: the new name, else an existing old-name file."""
-    current = root / MIRROR_GENERATION_FILENAME
-    legacy = root / LEGACY_MIRROR_GENERATION_FILENAME
-    if not (current.exists() or current.is_symlink()) and (legacy.exists() or legacy.is_symlink()):
-        return legacy
-    return current
+    """The Mirror Generation file of root."""
+    return root / MIRROR_GENERATION_FILENAME
 
 
 class VerificationContextError(RuntimeError):

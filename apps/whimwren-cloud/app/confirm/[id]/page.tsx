@@ -94,7 +94,7 @@ function bindingContinuation(view: Json, request: Json | null): BindingContinuat
   if (!successor) return null;
   const c = correction.binding_continuation;
   const bad = () => { throw new RequestFailure("接续会话或认领信息不完整、不一致，暂时无法确认。请刷新页面重新核对。"); };
-  if (!object(c) || c.schema !== "clued.dataset-split-native-binding-continuation.v1"
+  if (!object(c) || c.schema !== "whimwren.dataset-split-native-binding-continuation.v1"
     || typeof c.binding_changed !== "boolean" || !object(c.previous_binding) || !object(c.current_binding)
     || !object(c.execution_claim) || !object(c.task) || !object(view.grantee) || !object(view.task)) return bad();
   const previous = c.previous_binding, next = c.current_binding, claim = c.execution_claim, task = c.task;

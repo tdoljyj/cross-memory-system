@@ -23,7 +23,7 @@ const { companionHeartbeat, startCloudHeartbeat } = companionMain;
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const NOW = Date.parse('2026-12-10T02:00:00Z');
 const MIN = 60_000, HOUR = 60 * MIN;
-const TOKEN = 'clued_hbt_FixtureHeartbeatToken0123456789abcdefghijkl';
+const TOKEN = 'whimwren_hbt_FixtureHeartbeatToken0123456789abcdefghijkl';
 const INSTALLATION = { supabaseUrl: 'https://abc123.supabase.co', publishableKey: 'sb_publishable_fixture', scope: 'global' };
 const CFG = Object.freeze({ wslExe: 'C:\\Windows\\System32\\wsl.exe', distribution: 'Ubuntu-24.04', powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' });
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));

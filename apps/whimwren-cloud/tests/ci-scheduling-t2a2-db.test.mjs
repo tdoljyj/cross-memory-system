@@ -67,7 +67,7 @@ test('unified scheduling 2A (T2A-2): lease-next, sweep, phase moves, liveness, p
         for (const [role, allowed] of [['anon', false], ['authenticated', true], ['service_role', false], ['whimwren_worker_gateway', false]])
           assert.equal((await one(`select has_function_privilege($1,'public.${fn}','execute') x`, [role])).x, allowed, fn + ' ' + role);
       assert.equal((await one("select to_regprocedure('whimwren_private.ci_t2a2_patch_v1(text,text,text)') p")).p, null);
-      assert.match((await one("select pg_get_constraintdef(oid) d from pg_constraint where conname='ci_publish_keys_v1_check_name_check'")).d, /kooyumi-work-admission/);
+      assert.match((await one("select pg_get_constraintdef(oid) d from pg_constraint where conname='ci_publish_keys_v1_check_name_check'")).d, /whimwren-work-admission/);
     });
 
     await t.test('phase 1 is unchanged (prepared pool refuses), then G4 1->2: machine checks, Owner ticks, two steps, mode active', async () => {
@@ -419,14 +419,14 @@ test('unified scheduling 2A (T2A-2): lease-next, sweep, phase moves, liveness, p
       const data = check => ({ check_name: check, request_digest: digest('wrong'), nonce_id: crypto.randomUUID(), nonce: 'n'.repeat(43),
         landing_window_seconds: 300, external_facts_digest: digest('facts') });
       const prepare = check => one('select whimwren_private.ci_publish_prepare_v1($1,$2,$3,$4,1,$5::jsonb) v', [user, project, nB, id, JSON.stringify(data(check))]);
-      await assert.rejects(() => prepare('kooyumi-work-admission'), /CI_REQUEST_DIGEST_MISMATCH/);
+      await assert.rejects(() => prepare('whimwren-work-admission'), /CI_REQUEST_DIGEST_MISMATCH/);
       await assert.rejects(() => prepare('whimwren-other'), /CI_PUBLICATION_INPUT_INVALID/);
       await clearQueue();
       // A real reservation by the publisher on duty (phase 2), then the phase-4 rule.
       await f.live(nodeA);
       const reserve = async id => {
         assert.equal((await byId(nodeA, id)).state, 'leased'); await started(nodeA, id);
-        const body = { check_name: 'kooyumi-work-admission', landing_window_seconds: 300, external_facts_digest: digest('facts') };
+        const body = { check_name: 'whimwren-work-admission', landing_window_seconds: 300, external_facts_digest: digest('facts') };
         const d = await m1({ operation: 'publish-reserve', user_id: user, project_id: project, node_id: nodeA, job_id: id, generation: 1, payload: body });
         const n = (await one('select whimwren_private.ci_nonce_issue_v1($1,$2,$3,$4,$5,$6,1) v', [user, project, nodeA, 'publish-reserve', d, id])).v;
         return one('select whimwren_private.ci_publish_prepare_v1($1,$2,$3,$4,1,$5::jsonb) v', [user, project, nodeA, id,
@@ -434,7 +434,7 @@ test('unified scheduling 2A (T2A-2): lease-next, sweep, phase moves, liveness, p
       };
       const reservedJob = await own(); const reserved = (await reserve(reservedJob)).v;
       const key = await one('select check_name,state from whimwren_private.ci_publish_keys_v1 where key_id=$1', [reserved.key_id]);
-      assert.deepEqual([key.check_name, key.state], ['kooyumi-work-admission', 'reserved']);
+      assert.deepEqual([key.check_name, key.state], ['whimwren-work-admission', 'reserved']);
       assert.equal((await job(reservedJob)).state, 'publication_pending');
       await f.modelMode(4);
       await assert.rejects(async () => reserve(await own()), /CI_TRAIN_LEASE_NOT_CURRENT/);

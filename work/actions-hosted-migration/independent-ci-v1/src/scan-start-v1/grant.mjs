@@ -17,7 +17,7 @@ export function validateScanStartGrant(value, { job, executionId, repositoryId =
     check(Reflect.ownKeys(d).length === FIELDS.length && FIELDS.every(k => d[k] && Object.hasOwn(d[k], 'value') && d[k].enumerable));
     const g = Object.fromEntries(FIELDS.map(k => [k, d[k].value]));
     check(job?.repo === 'tdoljyj/cross-memory-system' && typeof executionId === 'string' && UUID.test(executionId)
-      && repositoryId === 1334673495 && g.status === 'committed' && g.contract === 'clued.ci-scan-start-grant/2'
+      && repositoryId === 1334673495 && g.status === 'committed' && g.contract === 'whimwren.ci-scan-start-grant/2'
       && g.launch_allowed === true && g.execution_id === executionId && typeof g.receipt_id === 'string' && UUID.test(g.receipt_id)
       && g.repository_id === repositoryId && typeof job.headSha === 'string' && /^[a-f0-9]{40}$/.test(job.headSha)
       && g.head_sha === job.headSha && ['gitleaks', 'trivy', 'contract-placement'].includes(job.role) && g.role === job.role

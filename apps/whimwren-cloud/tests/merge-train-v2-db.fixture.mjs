@@ -8,7 +8,7 @@ const RPC = new Set([
   'whimwren_work_verify_v1', 'whimwren_work_merge_slot_holders_v1', 'whimwren_work_merge_slot_touch_v1',
   'whimwren_work_claim_adopt_v1', 'whimwren_work_merge_slot_return_v1', 'whimwren_work_pr_lifecycle_report_v1',
 ]);
-const newToken = () => 'clued_bnd_' + randomBytes(32).toString('hex');
+const newToken = () => 'whimwren_bnd_' + randomBytes(32).toString('hex');
 
 export async function mergeTrainTestDatabase(t, { repository, nodeCount = 2 }) {
   assert.ok(Number.isInteger(nodeCount) && nodeCount >= 1 && nodeCount <= 3);

@@ -34,6 +34,6 @@ Wire names (489152fa B8). The built module carries `WHIMWREN_RELEASE_COMMIT` and
 - Inbound `x-whimwren-host` and `x-whimwren-activation` are read under these names only. They are optional installation evidence: a request without them is proxied all the same. The WorkBuddy profile issues only the `x-whimwren-*` names.
 - Plugin download headers are `x-whimwren-plugin-sha256` and `x-whimwren-skill-source-sha256`.
 - Manifest fields and values use `whimwren_` names (`whimwren_installation_contract`, `whimwren_skills`, `whimwren_server_evidence`, …); the rebind evidence names the tool `whimwren_connect_activate`.
-- The Connect page stores `whimwren-theme` and `whimwren-host`, reading an old `clued-*` key once as the fallback and moving it.
+- The Connect page stores `whimwren-theme` and `whimwren-host`.
 
 The Claude plugin package carries the new identity too: plugin `name` `whimwren` (version 0.1.7), `mcpServers.whimwren`, `skills/whimwren/SKILL.md` and `whimwren-carrier.json` with `whimwren_skills_source*`. A package downloaded before keeps its old names on the host that installed it; no client downloaded one in the 30 days before the change. The rebind upstream path is `/.well-known/whimwren-connect-activation/`; whimwren-cloud does not serve that path yet, as it did not serve the old one.

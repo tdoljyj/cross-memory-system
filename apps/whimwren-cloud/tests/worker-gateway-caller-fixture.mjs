@@ -133,9 +133,12 @@ export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
 }
 export async function setWorkerGatewayCaller(client) {
   // A chain stopped part way, or one that applies older migrations after the role successor, grants only the role
-  // from before the rename; once that one is dropped, the new one is the only role there is.
+  // from before the rename. Once 20270101170000 has run, or that role is gone, the new one is the only caller.
   await client.query('reset role');
-  const {rows:[{role}]} = await client.query("select coalesce(to_regrole('clued_worker_gateway'),to_regrole('whimwren_worker_gateway'))::text as role");
+  // Read from the catalog: the session may be a login role with no usage on whimwren_private.
+  const {rows:[{role}]} = await client.query(`select (case when exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
+      where n.nspname='whimwren_private' and p.proname='authorization_writer_gateway_hint_v2' and strpos(p.prosrc,'clued_worker_gateway')=0)
+    then to_regrole('whimwren_worker_gateway') else coalesce(to_regrole('clued_worker_gateway'),to_regrole('whimwren_worker_gateway')) end)::text as role`);
   await client.query('set role '+role);
   await client.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({role})]);
 }
