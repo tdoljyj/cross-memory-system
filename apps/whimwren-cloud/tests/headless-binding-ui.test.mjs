@@ -253,7 +253,7 @@ test('revoking a legacy Binding uses its own RPC and warns about its roles', asy
   assert.equal(f.fetches.length, 0, 'no Worker route');
 });
 
-test('a legacy revoke that Clued refuses is shown in plain words', async t => {
+test('a legacy revoke that Whimwren refuses is shown in plain words', async t => {
   const f = fixture(); t.after(() => f.unmount());
   await open(f);
   const legacy = f.nodes('article').find(n => f.text(n).includes('clued-work-admission'));

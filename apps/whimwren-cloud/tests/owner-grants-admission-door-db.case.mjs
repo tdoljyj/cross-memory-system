@@ -83,7 +83,7 @@ const session = (sub, sessionId = 'sess-main', extra = {}) =>
 
 test('owner grants: the admission door admits a protected commit once per grant and opens a request otherwise',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-owner-grants-admission-door-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-owner-grants-admission-door-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

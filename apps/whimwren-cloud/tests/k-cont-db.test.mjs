@@ -116,7 +116,7 @@ async function guardedProjectInsert(admin, owner, sql, values) {
 
 
 test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-k-cont-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-k-cont-"));
   const server = newCluster({
     databaseDir: directory,
     user: "postgres",
@@ -258,7 +258,7 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 3000
     const audit = await rpc("whimwren_mcp_audit_receipts", { context_key: "global" });
     assert.equal(Array.isArray(audit.session_compliance), true);
     assert.equal(typeof audit.checkpoint_reminder, "boolean");
-    // BUG-20260924-001 L1: zero writes proves only that nothing reached Clued.
+    // BUG-20260924-001 L1: zero writes proves only that nothing reached Whimwren.
     const states = audit.session_compliance.map((session) => session.state);
     assert.equal(states.includes("no_material_changes"), false);
     assert.equal(states.includes("capture_unknown"), true);
@@ -574,7 +574,7 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 3000
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
     const target = path.resolve(directory);
-    if (path.dirname(target) !== path.resolve(os.tmpdir()) || !path.basename(target).startsWith("clued-k-cont-")) throw new Error("Unsafe test cleanup");
+    if (path.dirname(target) !== path.resolve(os.tmpdir()) || !path.basename(target).startsWith("whimwren-k-cont-")) throw new Error("Unsafe test cleanup");
     await removeTestDirectory(target);
   }
 });

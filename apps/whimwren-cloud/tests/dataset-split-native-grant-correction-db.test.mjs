@@ -9,7 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const sourceApp = path.resolve(process.env.CLUED_SYNTHETIC_SOURCE_APP ?? app);
+const sourceApp = path.resolve(process.env.WHIMWREN_SYNTHETIC_SOURCE_APP ?? app);
 const { allowRawTestBindings } = await import(pathToFileURL(path.join(sourceApp,'tests/raw-binding-grants-fixture.mjs')));
 const { AUTHORIZATION_SUCCESSOR_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, findGatewayCloseoutMigration, assertGatewayCloseoutBoundary, snapshotCallerCatalog, replayGatewayCloseout } = await import(pathToFileURL(path.join(sourceApp,'tests/worker-gateway-caller-fixture.mjs')));
 

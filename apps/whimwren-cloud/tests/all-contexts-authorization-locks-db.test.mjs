@@ -22,7 +22,7 @@ const claims = (sub) => ({ sub, role: 'authenticated', session_id: 'locks-db-nat
   amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) - 30 }] });
 
 test('all-contexts real early writer barriers and preserved caller catalog', { timeout: 420000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-all-contexts-locks-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-all-contexts-locks-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: proof(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
   const clients = [];

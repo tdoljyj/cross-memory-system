@@ -8,7 +8,7 @@ import { fileVersion, migrationsDirectory } from '../scripts/migration-ledger.mj
 // whimwren_private.credential_verifier_v1(<proof>) with them, never the proof itself. credential-verifier-db.test.mjs
 // checks the functions as that migration leaves them, and 20261106010000 repeats its pg_proc guard; a function a
 // later migration writes is also checked here, by its source, so the unit suite catches it (20261031080000 created
-// storage_route_destination_v1 with a raw comparison, so no file was ever placed in 90_待归类: Clued Task e21ff6fd,
+// storage_route_destination_v1 with a raw comparison, so no file was ever placed in 90_待归类: Whimwren Task e21ff6fd,
 // fixed by 20261106010000).
 
 const VERIFIER_VERSION = fileVersion('20261008210000_credential_verifier_v1.sql');

@@ -76,7 +76,7 @@ async function migrate(client, sql, before) {
 
 test('storage compaction: memory table and receipt indexes are rewritten without losing anything',
   async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-storage-compact-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-storage-compact-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uuid(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });

@@ -14,7 +14,7 @@ import { GATEWAY_ROLE, FLAKY_QUARANTINE_SIGNATURE, assertGatewayCloseoutBoundary
 // Flaky tests on the server (migration 20261130160000_ci_flaky_quarantine_v1, Task 53bab9eb, plan
 // PLAN-cicd-endstate-v3-20261130 section 2.2 庚′): the train records each run's "red, then green on the run
 // again" fingerprints; one fingerprint on 3 different days, the last within 3 days, enters the quarantine
-// list and opens a Clued defect; 3 days without a failure releases it and closes the defect. Jobs read the
+// list and opens a Whimwren defect; 3 days without a failure releases it and closes the defect. Jobs read the
 // list anonymously. The entries of scripts/ci/ci-known-failures.json at the migration (that file is now deleted) were
 // imported once as manual entries (the snapshot in the migration).
 
@@ -36,7 +36,7 @@ const same = (a, b) => a.suite === b.suite && a.file === b.file && JSON.stringif
   && a.fingerprint === b.fingerprint;
 
 test('ci flaky quarantine: three days in, three quiet days out, a defect each way, read anonymously', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-ci-flaky-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-ci-flaky-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

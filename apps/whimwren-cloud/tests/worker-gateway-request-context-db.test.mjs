@@ -36,7 +36,7 @@ test('temporary gateway probe reports real invoker settings and closes permanent
   { timeout: 240000 }, async t => {
     const sql = name => fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8');
     const [opening, closing] = await Promise.all([sql(openMigration), sql(closeMigration)]);
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-gateway-request-context-'));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-gateway-request-context-'));
     const server = newCluster({ databaseDir: directory, user: 'postgres', password: hash(),
       persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
       onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
@@ -256,7 +256,7 @@ test('temporary gateway probe reports real invoker settings and closes permanent
       for (const db of clients.reverse()) await db.end().catch(() => {});
       await stopCluster(server);
       assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
-      assert.ok(path.basename(directory).startsWith('clued-gateway-request-context-'));
+      assert.ok(path.basename(directory).startsWith('whimwren-gateway-request-context-'));
       try { await removeTestDirectory(directory); }
       catch (error) { if (!failure) throw error; }
     }

@@ -38,7 +38,7 @@ test('unified scheduling 2B: node gateway, qualification, node list, G7/G10 and 
     return new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   const post = async (route, token, body) => {
-    const response = await handleCiNodeGatewayV1(new Request('https://clued.example.test' + route, { method: 'POST',
+    const response = await handleCiNodeGatewayV1(new Request('https://whimwren.example.test' + route, { method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(body) }), env, { fetchImpl });
     return { status: response.status, body: await response.json() };
   };

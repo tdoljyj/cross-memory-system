@@ -358,7 +358,7 @@ export async function rollbackVersions({ recorded, wrangler = npxWrangler, wait 
     throw Object.assign(new Error('recorded Worker versions are not a valid record of this release'), { invalidRecord: true });
   }
   const message = given ?? `Automatic rollback: release ${env.GITHUB_SHA ?? '?'} failed (run ${env.GITHUB_RUN_ID ?? '?'})`;
-  const base = { contract: 'clued.production-worker-rollback.v1', source_commit: env.GITHUB_SHA ?? null };
+  const base = { contract: 'whimwren.production-worker-rollback.v1', source_commit: env.GITHUB_SHA ?? null };
   const mismatches = [];
   // B5a PR-B2: the domains, the routes and the cron go back to the predecessor Workers before any version goes back:
   // the domain already sits on the new Worker, which a version rollback would turn into the 404 shell. A failure here
@@ -549,7 +549,7 @@ const fromRelease = (run, env) => RELEASE_ENTRIES[entryPath(run)] !== undefined 
  */
 export async function recover({ env = process.env, fetchImpl = globalThis.fetch, wrangler = npxWrangler, wait = pause,
   readEdges = readEdgeCommits, windowMs, sleep = pause, onProgress = () => {} } = {}) {
-  const base = { contract: 'clued.production-worker-recover.v1', run_id: env.GITHUB_RUN_ID ?? null };
+  const base = { contract: 'whimwren.production-worker-recover.v1', run_id: env.GITHUB_RUN_ID ?? null };
   const none = (reason, record = null) => ({ ...base, ok: true, status: 'none', reason, record });
   const api = actionsApi(env, fetchImpl, wait);
   const artifacts = [];
@@ -681,7 +681,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
     } catch (error) {
       // Nothing was touched: the Actions API or the record could not be read. Production state is not known.
       const message = error?.message ?? String(error);
-      writeJson(out, { contract: 'clued.production-worker-recover.v1', run_id: env.GITHUB_RUN_ID ?? null, ok: false,
+      writeJson(out, { contract: 'whimwren.production-worker-recover.v1', run_id: env.GITHUB_RUN_ID ?? null, ok: false,
         status: 'unknown', reason: message }, fileSystem);
       const line = `## Recovery of an unfinished release\n\n**Not judged: ${message}. Nothing was rolled back; check production before releasing again.**\n`;
       console.log(line);
@@ -728,7 +728,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
     } catch (error) {
       if (!error?.invalidRecord) throw error;
       // Nothing was rolled back, and nothing can be shown restored: say so on disk.
-      const refused = { contract: 'clued.production-worker-rollback.v1', source_commit: env.GITHUB_SHA ?? null, ok: false,
+      const refused = { contract: 'whimwren.production-worker-rollback.v1', source_commit: env.GITHUB_SHA ?? null, ok: false,
         status: 'not_restored', reason: error.message, finished_at: new Date().toISOString(), workers: [], mismatches: [error.message] };
       writeJson(out, refused, fileSystem);
       const line = `## Automatic Worker rollback\n\n**Not restored: ${error.message}. Nothing was rolled back; check production before releasing again.**\n`;

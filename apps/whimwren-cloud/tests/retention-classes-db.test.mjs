@@ -309,7 +309,7 @@ function receiptWrites(functions) {
 
 
 test('every table the migrations create declares its retention class', { timeout: 300000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-retention-classes-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-retention-classes-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: crypto.randomUUID(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

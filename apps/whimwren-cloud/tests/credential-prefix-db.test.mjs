@@ -43,7 +43,7 @@ function checksOf(defs, kind) {
 }
 
 test('credential prefix acceptance (20261219000000): live ses and lk checks accept both prefixes', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-prefix-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-credential-prefix-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -126,7 +126,7 @@ const ISSUE_MIGRATION = '20261219020000_whimwren_credential_prefix_issue_v1.sql'
 const SWITCHED = ['ses', 'lk', 'p5s', 'wch', 'ogr', 'apc', 'inv', 'cft', 'cpt', 'cwt', 'wce', 'wcm', 'srp', 'ci', 'hbc', 'brl', 'brh'];
 
 test('credential prefix issuance (20261219020000, 20261224231000, 20261225030000, 20261227080000): switched literals, headless bnd and hbt issue whimwren_', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-prefix-issue-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-credential-prefix-issue-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -242,7 +242,7 @@ const p5Literals = (defs) => defs
   .map((row) => row.proname);
 
 test('credential prefix issuance (20261219020000): p5s is skipped only when P5 is absent, and the other five prefixes still switch', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-prefix-p5-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-credential-prefix-p5-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -364,7 +364,7 @@ test('production chain replay (committed snapshot + pending migrations): the iss
 // replays the chain without the expand and runs the issuing migration through that
 // client: the guard must pass and the switched prefixes must still become whimwren_.
 test('credential prefix issuance (20261219020000) through the legacy-name client before the rename expand: no headless bnd false positive, switched literals still issue whimwren_', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-prefix-legacy-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-credential-prefix-legacy-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -466,7 +466,7 @@ const ID_RAW = new RegExp(String.raw`(?<![a-z0-9_.(])(?!(?:not|and|or|is|in|when
   + String.raw`|case\s+${ID_VALUE}\s+when\s+${ID_LITERAL}`, 'g');
 
 test('whimwren contract ids (20261223150000): CHECKs and comparisons accept clued.* and whimwren.*', async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-contract-ids-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-contract-ids-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -664,7 +664,7 @@ const KEPT_SITES = [
 ];
 
 test('whimwren contract ids (20261224210000): writers emit whimwren.*, digests keep stored policies valid', async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-contract-writers-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-contract-writers-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -795,7 +795,7 @@ test('whimwren contract ids (20261224210000): writers emit whimwren.*, digests k
 const MOVE_MIGRATION = '20261224211000_whimwren_b8_cloud_contract_ids_migrate_v1.sql';
 
 test('whimwren contract ids (20261224211000): stored profile ids move, active policy digests stay valid', async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-contract-move-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-contract-move-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -909,7 +909,7 @@ values('33333333-3333-4333-8333-333333333301','22222222-2222-4222-8222-222222220
 set session_replication_role = origin;`;
 
 test('whimwren contract ids (20261224212000): old-name ciphertext of revoked connections and finished attempts is cleared', async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-ciphertext-purge-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-ciphertext-purge-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -1048,7 +1048,7 @@ from (values
 set session_replication_role = origin;`;
 
 test('whimwren contract ids (20261224230000): code names only whimwren.*, historical clued rows still verify', async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-contract-only-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-contract-only-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

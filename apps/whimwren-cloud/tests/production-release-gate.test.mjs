@@ -2127,7 +2127,7 @@ test('migration cannot consume a grant or apply without a successful verified en
   assert.match(steps[backup],/id: pre_migration_backup/);
   assert.match(steps[gate],/BACKUP_OUTCOME: \$\{\{ steps\.pre_migration_backup\.outcome \}\}/);
   const script=/node -e '([^']+)'/.exec(steps[gate])?.[1]; assert.ok(script);
-  const temp=await mkdtemp(path.join(os.tmpdir(),'clued-backup-gate-'));
+  const temp=await mkdtemp(path.join(os.tmpdir(),'whimwren-backup-gate-'));
   const root=path.join(temp,'.sites-runtime/release-evidence');await mkdir(root,{recursive:true});
   const bytes=Buffer.from('synthetic encrypted fixture');
   const manifest={contract:'clued.production-pre-migration-backup.v1',source_commit:'a'.repeat(40),database_project:'clued-prod',database_identity:'supabase:ccxsikzwxlolxqlosril:postgres',
@@ -2144,7 +2144,7 @@ test('migration cannot consume a grant or apply without a successful verified en
     assert.notEqual(run('success'),0);
     await rm(path.join(root,'production-backup-manifest.json'));assert.notEqual(run('success'),0);
   }finally{
-    assert.equal(path.dirname(temp),os.tmpdir());assert.ok(path.basename(temp).startsWith('clued-backup-gate-'));
+    assert.equal(path.dirname(temp),os.tmpdir());assert.ok(path.basename(temp).startsWith('whimwren-backup-gate-'));
     await rm(temp,{recursive:true,force:true});
   }
 });
@@ -2152,7 +2152,7 @@ test('migration cannot consume a grant or apply without a successful verified en
 test('backup identity checks actual trusted connection routing, not a project label',async()=>{
   const step=productionWorkflow.split(/\n      - /).find(s=>s.startsWith('name: Verify backup and migration database identity\n'));
   const script=/node -e '([^']+)'/.exec(step)?.[1];assert.ok(script);
-  const temp=await mkdtemp(path.join(os.tmpdir(),'clued-backup-identity-'));
+  const temp=await mkdtemp(path.join(os.tmpdir(),'whimwren-backup-identity-'));
   const output=path.join(temp,'github-env');
   const direct='postgresql://fixture:synthetic@db.ccxsikzwxlolxqlosril.supabase.co:5432/postgres';
   const pool='postgresql://fixture.ccxsikzwxlolxqlosril:synthetic@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres';
@@ -2168,7 +2168,7 @@ test('backup identity checks actual trusted connection routing, not a project la
       assert.notEqual(run(wrong,pool).status,0);
     }
   }finally{
-    assert.equal(path.dirname(temp),os.tmpdir());assert.ok(path.basename(temp).startsWith('clued-backup-identity-'));
+    assert.equal(path.dirname(temp),os.tmpdir());assert.ok(path.basename(temp).startsWith('whimwren-backup-identity-'));
     await rm(temp,{recursive:true,force:true});
   }
 });
@@ -3340,7 +3340,7 @@ test('each call grants at least every permission the release workflow and its jo
 test('the plan step hands the pending list to the call; a halt, an unreadable halt store or history leaves no list', async () => {
   const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
   const script = caller.jobs.plan.steps.find((step) => step.id === 'plan').run;
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-migrate-plan-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'whimwren-migrate-plan-'));
   try {
     const app = path.join(directory, 'app');
     const appRoot = fileURLToPath(new URL('..', import.meta.url));

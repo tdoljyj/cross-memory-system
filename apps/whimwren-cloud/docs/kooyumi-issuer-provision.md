@@ -1,10 +1,10 @@
-# KooYomi authorization issuer provisioning
+# Alternate authorization issuer provisioning
 
 The release workflow now provisions declared issuers automatically (see [issuer-provision.md](issuer-provision.md)); this manual path remains for recovery by a database operator. The fixed metadata below is the `manual` entry of the kooyumi row in the `ISSUERS` table, looked up by `resource`.
 
 This configures a new technical issuer in the existing Supabase database. It does not migrate accounts, Bindings, Canonical data, Google credentials or the legacy issuer. `scripts/kooyumi-issuer-provision.mjs` is an offline SQL generator: it reads no environment secrets and has no Cloudflare or database transport.
 
-Use the authenticated Cloudflare connector to check Worker `clued-cloud`: the new origin must remain inactive, the legacy origin and `OAUTH_KV` (`d7e56a5789854d42b191333d8b545a97`) must be unchanged, and no other provisioning attempt may be running. The new namespace is `84dba66392314bbf82856574f85122fc`; this procedure does not bind or alter either KV namespace.
+Use the authenticated Cloudflare connector to check Worker `whimwren-cloud`: the new origin must remain inactive, the legacy origin and `OAUTH_KV` (`d7e56a5789854d42b191333d8b545a97`) must be unchanged, and no other provisioning attempt may be running. The new namespace is `84dba66392314bbf82856574f85122fc`; this procedure does not bind or alter either KV namespace.
 
 Inside one approved connector execution, generate fresh random secret `S` and an independent random 64-hex nonsecret identity `I`. Compute `P = lowerhex(SHA256(UTF8(S)))`, then `V = "cv1:" + lowerhex(SHA256(UTF8("clued.credential-verifier.v1:" + P)))`. Require `I != P`. Put only `S` through the official Cloudflare single-secret API into `WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN`; never return, log or persist `S` or `P`. That PUT creates and deploys a Worker version. Do not automatically deploy latest on API errors 10214/10215. Read only allowlisted settings metadata before and after it; do not dump complete settings or read old secrets. Confirm the legacy origin/KV and inactive new origin remain unchanged.
 
@@ -12,9 +12,9 @@ Only after an explicitly successful PUT, save this allowlisted nonsecret recover
 
 ```json
 {
-  "contract": "kooyumi.authorization-issuer-provision/1",
+  "contract": "whimwren.alt-issuer-provision/1",
   "resource": "https://kooyumi.pixelgrav.com/mcp",
-  "worker_name": "clued-cloud",
+  "worker_name": "whimwren-cloud",
   "secret_name": "WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN",
   "old_kv_id": "d7e56a5789854d42b191333d8b545a97",
   "new_kv_id": "84dba66392314bbf82856574f85122fc",
@@ -24,7 +24,7 @@ Only after an explicitly successful PUT, save this allowlisted nonsecret recover
 }
 ```
 
-From `apps/clued-cloud`, generate the transaction and read-only verification statements:
+From `apps/whimwren-cloud`, generate the transaction and read-only verification statements:
 
 ```text
 node scripts/kooyumi-issuer-provision.mjs --summary <metadata.json>

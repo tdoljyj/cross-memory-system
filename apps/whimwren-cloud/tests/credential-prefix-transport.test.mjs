@@ -12,7 +12,7 @@ import { build, stop } from "esbuild";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-credential-prefix-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-credential-prefix-"));
 await build({ entryPoints: [path.join(root, "worker/credential-prefix.ts"), path.join(root, "worker/storage-agent-tools.ts")],
   outdir: directory, bundle: true, platform: "node", format: "esm", outExtension: { ".js": ".mjs" }, logLevel: "silent" });
 stop();
@@ -30,8 +30,8 @@ const allFlags = { ...gateway, PROJECT_VIEWS_V2: "true", WHIMWREN_INTEGRATION_RU
   WHIMWREN_STORAGE_JOBS_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true", WHIMWREN_STORAGE_BINARY_V1: "true" };
 
 async function listTools(worker, env, bearer) {
-  const response = await worker.fetch(new Request("https://clued.example.invalid/mcp", { method: "POST",
-    headers: { "content-type": "application/json", origin: "https://clued.example.invalid", authorization: `Bearer ${bearer}` },
+  const response = await worker.fetch(new Request("https://whimwren.example.invalid/mcp", { method: "POST",
+    headers: { "content-type": "application/json", origin: "https://whimwren.example.invalid", authorization: `Bearer ${bearer}` },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), env, {});
   assert.equal(response.status, 200, "tools/list must be served");
   return (await response.json()).result.tools;
@@ -149,7 +149,7 @@ test("N5 every database-issued credential prefix is classified", async () => {
 // issued and as the only accepted one (B8-J).
 test("N9 discovery metadata publishes whimwren_bnd_ as the issued prefix", async () => {
   const worker = await loadContinuityWorker();
-  const response = await worker.fetch(new Request("https://clued.example.invalid/v1/continuity/bootstrap", { method: "GET" }), allFlags, {});
+  const response = await worker.fetch(new Request("https://whimwren.example.invalid/v1/continuity/bootstrap", { method: "GET" }), allFlags, {});
   assert.equal(response.status, 200, "the bootstrap discovery document must be served");
   const auth = (await response.json()).authentication;
   assert.equal(auth.binding_token_prefix, "whimwren_bnd_", "binding_token_prefix must be the issued prefix");
@@ -175,8 +175,8 @@ async function withStubUpstream(run) {
 
 test("N1 a whimwren_bnd_ Bearer is served on a Binding-only entry and a retired clued_bnd_ Bearer is 401", async () => {
   const worker = await loadContinuityWorker();
-  const call = bearer => new Request("https://clued.example.invalid/mcp", { method: "POST",
-    headers: { "content-type": "application/json", origin: "https://clued.example.invalid", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+  const call = bearer => new Request("https://whimwren.example.invalid/mcp", { method: "POST",
+    headers: { "content-type": "application/json", origin: "https://whimwren.example.invalid", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
       params: { name: "whimwren_p5_session_open", arguments: {} } }) });
   const [modern] = await withStubUpstream(async () => [await worker.fetch(call(publicToken), allFlags, {})]);
@@ -197,11 +197,11 @@ test("N1 a whimwren_bnd_ Bearer is served on a Binding-only entry and a retired 
 test("N2 account-only routes refuse Binding Bearers of either prefix (401) without forwarding them", async () => {
   const worker = await loadContinuityWorker();
   // GET /api/bindings: requireSupabaseUser -> 401 for a Binding token, no upstream call
-  const bindings = bearer => new Request("https://clued.example.invalid/api/bindings", { method: "GET",
-    headers: { origin: "https://clued.example.invalid", authorization: `Bearer ${bearer}` } });
+  const bindings = bearer => new Request("https://whimwren.example.invalid/api/bindings", { method: "GET",
+    headers: { origin: "https://whimwren.example.invalid", authorization: `Bearer ${bearer}` } });
   // POST /v1/context/policies/confirmation: requireNativeBearer -> 401 (and a denial log)
-  const native = bearer => new Request("https://clued.example.invalid/v1/context/policies/confirmation", { method: "POST",
-    headers: { "content-type": "application/json", origin: "https://clued.example.invalid", authorization: `Bearer ${bearer}` },
+  const native = bearer => new Request("https://whimwren.example.invalid/v1/context/policies/confirmation", { method: "POST",
+    headers: { "content-type": "application/json", origin: "https://whimwren.example.invalid", authorization: `Bearer ${bearer}` },
     body: JSON.stringify({}) });
   const [responses, calls] = await withStubUpstream(async calls => [
     await Promise.all([retiredToken, publicToken].flatMap(token => [worker.fetch(bindings(token), allFlags, {}), worker.fetch(native(token), allFlags, {})])), calls]);

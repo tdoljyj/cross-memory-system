@@ -42,7 +42,7 @@ async function migrate(client, text) {
 
 test('retention sweep: stock cleanup in the migration transaction and the daily sweep',
   { timeout: 600000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-retention-sweep-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-retention-sweep-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: uuid(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });

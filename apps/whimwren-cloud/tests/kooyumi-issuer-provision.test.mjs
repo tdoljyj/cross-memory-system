@@ -20,7 +20,7 @@ const oldResource = 'https://clued.pixelgrav.com/mcp';
 const credentialVerifier = proof => 'cv1:' + crypto.createHash('sha256')
   .update('clued.credential-verifier.v1:' + proof).digest('hex');
 const metadata = () => Object.freeze({
-  contract: 'kooyumi.authorization-issuer-provision/1',
+  contract: 'whimwren.alt-issuer-provision/1',
   resource,
   worker_name: 'whimwren-cloud',
   secret_name: 'WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN',
@@ -66,7 +66,7 @@ test('all entry points reject missing, unknown and credential-bearing metadata',
 
 test('deployment identity and independent KV identifiers cannot be substituted', () => {
   const replacements = {
-    contract: ['kooyumi.authorization-issuer-provision/2', ''],
+    contract: ['whimwren.alt-issuer-provision/2', ''],
     resource: [oldResource, resource + '/', "https://x.test/mcp'; select 1; --"],
     worker_name: ['another-worker', ''],
     secret_name: ['WHIMWREN_AUTHORIZATION_ISSUER_TOKEN', ''],
@@ -166,7 +166,7 @@ async function snapshot(client) {
 }
 
 test('provision SQL enforces ownership, isolated registration and immutable replay in local PostgreSQL', { timeout: 120000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kooyumi-provision-test-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-provision-test-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: crypto.randomBytes(32).toString('hex'),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS, '--locale=C'], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -293,7 +293,7 @@ test('provision SQL enforces ownership, isolated registration and immutable repl
     await stopCluster(server);
     const resolved = path.resolve(directory);
     const temporaryRoot = path.resolve(os.tmpdir()) + path.sep;
-    assert.ok(resolved.startsWith(temporaryRoot) && path.basename(resolved).startsWith('kooyumi-provision-test-'));
+    assert.ok(resolved.startsWith(temporaryRoot) && path.basename(resolved).startsWith('whimwren-provision-test-'));
     await removeTestDirectory(resolved);
   }
 });
@@ -301,7 +301,7 @@ test('provision SQL enforces ownership, isolated registration and immutable repl
 // The rename expand leaves views and SQL wrappers under the old names and moves the table, the trigger and the
 // successor to the new ones; the catalog checks in the provision SQL must find the real objects, not the shims.
 test('provision catalog checks find the trigger and successor after the rename expand', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kooyumi-provision-expand-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-provision-expand-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: crypto.randomBytes(32).toString('hex'),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS, '--locale=C'], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -337,7 +337,7 @@ test('provision catalog checks find the trigger and successor after the rename e
     await stopCluster(server);
     const resolved = path.resolve(directory);
     const temporaryRoot = path.resolve(os.tmpdir()) + path.sep;
-    assert.ok(resolved.startsWith(temporaryRoot) && path.basename(resolved).startsWith('kooyumi-provision-expand-'));
+    assert.ok(resolved.startsWith(temporaryRoot) && path.basename(resolved).startsWith('whimwren-provision-expand-'));
     await removeTestDirectory(resolved);
   }
 });

@@ -113,7 +113,7 @@ async function applyClockFixtureCapability(admin, migrator, caller, clockSql) {
 }
 
 test('Worker gateway is additive, least privileged, and still requires a live Binding', { timeout: 600000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-worker-gateway-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-worker-gateway-'));
   const server = newCluster({ databaseDir: directory, user: 'supabase_admin', password: hex(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

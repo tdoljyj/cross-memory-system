@@ -28,7 +28,7 @@ const OWNER_REQUEST_CODE = 'project_create_requires_owner_request';
 const RULE_MIGRATION = '20261225002000_project_owner_create_v1.sql';
 
 test('owner-declared project creation by an authorized connection', async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-project-owner-create-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-project-owner-create-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres', password: proof(),
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });

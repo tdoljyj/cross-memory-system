@@ -17,7 +17,7 @@ const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
 test('Retained T-CUR currentness contracts: supplemental database matrix', { timeout: 240000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-cur-retained-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-cur-retained-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

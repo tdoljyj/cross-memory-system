@@ -21,7 +21,7 @@ const cloud=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const id=()=>crypto.randomUUID(),sha=v=>crypto.createHash('sha256').update(v).digest('hex');
 
 test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts',{timeout:240000},async t=>{
- const dir=await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()),'kooyumi-conflict-db-'));
+ const dir=await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()),'whimwren-conflict-db-'));
  const server=newCluster({databaseDir:dir,user:'postgres',password:sha(id()),persistent:true,
   initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS, '-c', 'listen_addresses=127.0.0.1'],onLog(){},onError(){}});
  const clients=[];let started=false;

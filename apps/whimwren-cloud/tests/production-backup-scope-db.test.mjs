@@ -93,7 +93,7 @@ async function databaseFixture(dir) {
 
 test('actual PostgreSQL backup selection, catalog coverage and migration scope fail closed', { timeout:120000 }, async t => {
   const root = path.resolve(process.env.TMPDIR ?? os.tmpdir());
-  const dir = await fs.mkdtemp(path.join(root,'clued-backup-scope-test-'));
+  const dir = await fs.mkdtemp(path.join(root,'whimwren-backup-scope-test-'));
   let db;
   try {
     db=await databaseFixture(dir); await db.sql(fixtureSql);

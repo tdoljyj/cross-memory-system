@@ -11,7 +11,7 @@ const publicConfigExports = {};
 vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../app/supabase-public-config.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText, { exports: publicConfigExports, URL, Error });
-function fixture(href = 'https://clued.example.test/oauth/account', publicEnv = {}) {
+function fixture(href = 'https://whimwren.example.test/oauth/account', publicEnv = {}) {
   const creations = [], calls = [], changes = [];
   let currentSession = null;
   const browser = { location: { href }, history: { replaceState(_data, _unused, relative) {
@@ -49,8 +49,8 @@ const privateKeyFixture = ['sb', 'secret', 'fixture', 'rejected'].join('_');
 
 test('account, projects and home navigation plus HMR use one instance and one fixed callback policy', () => {
   const f = fixture(); const account = f.evaluate();
-  f.browser.location.href = 'https://clued.example.test/oauth/projects'; const projects = f.evaluate();
-  f.browser.location.href = 'https://clued.example.test/'; const home = f.evaluate();
+  f.browser.location.href = 'https://whimwren.example.test/oauth/projects'; const projects = f.evaluate();
+  f.browser.location.href = 'https://whimwren.example.test/'; const home = f.evaluate();
   for (let i = 0; i < 5; i++) assert.equal(f.evaluate().supabase, account.supabase);
   assert.equal(account.supabase, projects.supabase); assert.equal(projects.supabase, home.supabase);
   assert.equal(f.creations.length, 1);
@@ -70,7 +70,7 @@ test('SSR creates no persistent session or shared browser cache', () => {
 });
 
 test('home recovery tokens are consumed once across repeated effects and module replacement', async () => {
-  const f = fixture('https://clued.example.test/#access_token=fixture-a&refresh_token=fixture-r&type=recovery');
+  const f = fixture('https://whimwren.example.test/#access_token=fixture-a&refresh_token=fixture-r&type=recovery');
   const first = f.evaluate().restoreBrowserSession();
   assert.equal(f.calls.length, 1); assert.equal(f.calls[0].method, 'setSession');
   assert.equal(new URL(f.browser.location.href).hash, '');
@@ -82,7 +82,7 @@ test('home recovery tokens are consumed once across repeated effects and module 
 });
 
 test('projects PKCE callback exchanges once and preserves a separate invitation fragment', async () => {
-  const f = fixture('https://clued.example.test/oauth/projects?code=fixture-code#invite=fixture-invitation');
+  const f = fixture('https://whimwren.example.test/oauth/projects?code=fixture-code#invite=fixture-invitation');
   const entry = f.evaluate(); const result = entry.restoreBrowserSession();
   assert.equal(f.calls[0].method, 'exchangeCodeForSession'); assert.equal(f.calls[0].input, 'fixture-code');
   assert.equal(new URL(f.browser.location.href).searchParams.has('code'), false);
@@ -92,16 +92,16 @@ test('projects PKCE callback exchanges once and preserves a separate invitation 
 });
 
 test('malformed or rejected callback never falls back to a successful identity', async () => {
-  const malformed = fixture('https://clued.example.test/#access_token=fixture-a&type=recovery');
+  const malformed = fixture('https://whimwren.example.test/#access_token=fixture-a&type=recovery');
   const bad = await malformed.evaluate().restoreBrowserSession(); assert.equal(bad.session, null); assert.ok(bad.error); assert.equal(malformed.calls.length, 0);
-  const rejected = fixture('https://clued.example.test/oauth/projects?code=expired'); const result = rejected.evaluate().restoreBrowserSession();
+  const rejected = fixture('https://whimwren.example.test/oauth/projects?code=expired'); const result = rejected.evaluate().restoreBrowserSession();
   rejected.calls[0].resolve({ data: { session: null }, error: new Error('fixture expired code') });
   assert.equal((await result).session, null); assert.ok((await result).error);
 });
 
 test('a different login callback cannot silently reuse a pending identity result', async () => {
-  const f = fixture('https://clued.example.test/oauth/projects?code=first'); const pending = f.evaluate().restoreBrowserSession();
-  f.browser.location.href = 'https://clued.example.test/oauth/projects?code=second';
+  const f = fixture('https://whimwren.example.test/oauth/projects?code=first'); const pending = f.evaluate().restoreBrowserSession();
+  f.browser.location.href = 'https://whimwren.example.test/oauth/projects?code=second';
   const rejected = await f.evaluate().restoreBrowserSession(); assert.equal(rejected.session, null); assert.ok(rejected.error); assert.equal(f.calls.length, 1);
   f.calls[0].resolve(success); await pending;
   assert.equal(new URL(f.browser.location.href).searchParams.get('code'), 'second');

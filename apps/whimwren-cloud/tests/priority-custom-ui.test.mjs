@@ -55,7 +55,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const custom = (priority, version, extra = {}) => ({ record_id: 'r', priority, version, source: null, owner_instruction: null,
   binding_id: null, agent_name: null, updated_at: null, receipt_id: null, undo_available: false, ...extra });
 const item = (id, title, total, points, value, extra = {}) => ({ record_id: id, title, record_type: 'task', lifecycle_status: 'active',
-  scope: 'global', project_name: 'KooYomi', execution_bucket: 'next', updated_at: '2026-10-31T06:00:00Z', legacy_priority: null, ...extra,
+  scope: 'global', project_name: 'Whimwren', execution_bucket: 'next', updated_at: '2026-10-31T06:00:00Z', legacy_priority: null, ...extra,
   automatic: { total, band: 'NORMAL', custom_points: points, candidate_status: 'ACTIVE_READY' }, custom: value });
 const overview = (records = [
   item('task-a', '合并列车排队', 76, 24, custom(80, 1, { source: 'agent_on_owner_request', agent_name: 'Claude Code',

@@ -22,7 +22,7 @@ const renameExpand='20261217000000_whimwren_db_rename_expand_v1.sql';
 const wholeRootMigration='20261010150000_storage_owner_root_trash_scope_v2.sql';
 test('Native owner lifecycle, real migrations and synthetic Google observations',async t=>{
   const tempParent=await fs.realpath(os.tmpdir());
-  const dir=await fs.mkdtemp(path.join(tempParent,'clued-owner-lifecycle-'));
+  const dir=await fs.mkdtemp(path.join(tempParent,'whimwren-owner-lifecycle-'));
   const server=newCluster({databaseDir:dir,user:'postgres',password:sha(id()),persistent:true,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS, '-c', 'listen_addresses=127.0.0.1'],onLog(){},onError(){}});
   const clients=[];let started=false;
@@ -783,7 +783,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
   }finally{
     for(const c of clients)await c.end().catch(()=>{});if(started)await stopCluster(server);
     const actual=await fs.realpath(dir);
-    if(actual!==dir||path.dirname(actual)!==tempParent||!path.basename(actual).startsWith('clued-owner-lifecycle-'))
+    if(actual!==dir||path.dirname(actual)!==tempParent||!path.basename(actual).startsWith('whimwren-owner-lifecycle-'))
       throw new Error('test database directory identity changed; refusing cleanup');
     await removeTestDirectory(actual);
   }

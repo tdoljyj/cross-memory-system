@@ -20,7 +20,7 @@ const owner = '12345678-1234-4567-89ab-123456789abd';
 const session = '12345678-1234-4567-89ab-123456789abe';
 const key = 'a'.repeat(64);
 // 489152fa B6 PR-6a: the input names both callbacks explicitly; direction is gone.
-const metadata = () => ({ contract: 'kooyumi.storage-google-redirect-cutover/2',
+const metadata = () => ({ contract: 'whimwren.storage-google-redirect-cutover/2',
   storage_issuer_id: issuer, from: OLD_CALLBACK, to: NEW_CALLBACK,
   expected_flags: { execution_enabled: false, read_enabled: true, onboard_open: true } });
 const reverse = (input = metadata()) => ({ ...input, from: input.to, to: input.from });
@@ -148,7 +148,7 @@ async function snapshot(client) {
 
 test('forward/reverse SQL enforce callback drainage, exact CAS, operator and history preservation in PostgreSQL',
   { timeout: 120000 }, async t => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kooyumi-storage-redirect-test-'));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-storage-redirect-test-'));
     const server = newCluster({ databaseDir: directory, user: 'postgres',
       password: crypto.randomBytes(32).toString('hex'), persistent: false,
       initdbFlags: [...EPHEMERAL_INITDB_FLAGS, '--locale=C'], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError() {} });
@@ -297,7 +297,7 @@ test('forward/reverse SQL enforce callback drainage, exact CAS, operator and his
 // The rename chain moves the historical table to whimwren_private and later drops the old-name shells; the cutover
 // must act on the real object (operator check, LOCK, FOR UPDATE, UPDATE) after the full migration chain.
 test('cutover SQL works on the full migration chain after the rename expand', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kooyumi-storage-redirect-expand-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-storage-redirect-expand-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres',
     password: crypto.randomBytes(32).toString('hex'), persistent: false,
     initdbFlags: [...EPHEMERAL_INITDB_FLAGS, '--locale=C'], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError() {} });
@@ -340,7 +340,7 @@ test('cutover SQL works on the full migration chain after the rename expand', as
 test('CLI only returns SQL; no arbitrary URL, implicit operation or oversized metadata', async () => {
   assert.equal(await main(['--preflight-sql']), buildPreflightSql());
   for (const args of [[], ['--execute'], ['--preflight-sql','extra'], ['--sql']]) await assert.rejects(main(args));
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kooyumi-redirect-input-test-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-redirect-input-test-'));
   const input = path.join(directory, 'input.json');
   await fs.writeFile(input, JSON.stringify(metadata()), { flag: 'wx' });
   assert.equal(await main(['--sql', input]), buildCutoverSql(metadata()));

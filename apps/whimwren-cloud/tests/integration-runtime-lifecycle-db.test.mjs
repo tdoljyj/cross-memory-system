@@ -46,7 +46,7 @@ const key = (label = 'k') => `${label}-${crypto.randomUUID()}`;
 
 
 test('S2c PR-4: revocation, restore, reauth marks, capability expansion and lifecycle', { timeout: 1_800_000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integration-lifecycle-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-integration-lifecycle-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: sha(uid()), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS, '-c', 'max_connections=40'],
@@ -394,7 +394,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     // ---- fixtures ----------------------------------------------------------------------------
     const newUser = async () => {
       const id = uid();
-      await admin.query('insert into auth.users(id, email) values ($1, $2)', [id, `${id}@clued.test`]);
+      await admin.query('insert into auth.users(id, email) values ($1, $2)', [id, `${id}@whimwren.test`]);
       return id;
     };
     const rawBinding = async (user, { scopes = ['context:read', 'context:write', 'audit:read'], db = admin } = {}) => {
@@ -405,17 +405,17 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     };
     const issuer = sha('integration-lifecycle-issuer');
     await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash, resource, name)
-      values ($1, 'https://clued.test/mcp', 'test issuer')`, [issuer]);
+      values ($1, 'https://whimwren.test/mcp', 'test issuer')`, [issuer]);
     const DEFAULT_ENTRIES = [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read', 'write'] }];
     const oauthBinding = async (user, { client = `client-${uid()}`, scopes = ['context:read', 'context:write'],
       entries = DEFAULT_ENTRIES, db = admin } = {}) => {
       const binding = await rawBinding(user, { scopes, db });
       const request = (await db.query(`insert into whimwren_private.authorization_requests_v12(owner_id, issuer_hash,
           request_digest, client_id, client_name, redirect_uri, resource, requested_scopes, eligible, status, binding_id)
-        values ($1, $2, $3, $4, $4, 'https://host.test/cb', 'https://clued.test/mcp', $5, '[]', 'approved', $6) returning id`,
+        values ($1, $2, $3, $4, $4, 'https://host.test/cb', 'https://whimwren.test/mcp', $5, '[]', 'approved', $6) returning id`,
       [user, issuer, sha(uid()), client, scopes, binding.id])).rows[0].id;
       await db.query(`insert into whimwren_private.authorizations_v12(binding_id, request_id, owner_id, client_id, client_name,
-          resource, expires_at, issuance) values ($1, $2, $3, $4, $4, 'https://clued.test/mcp', now() + interval '20 days', 'oauth')`,
+          resource, expires_at, issuance) values ($1, $2, $3, $4, $4, 'https://whimwren.test/mcp', now() + interval '20 days', 'oauth')`,
       [binding.id, request, user, client]);
       for (const entry of entries) {
         await db.query(`insert into whimwren_private.authorization_entries_v12(binding_id, resource_kind, resource_id,

@@ -11,7 +11,7 @@ import { build, stop } from "esbuild";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
 const workerDirectory = fileURLToPath(new URL("../worker/", import.meta.url));
-const directory = await mkdtemp(path.join(os.tmpdir(), "clued-legacy-usage-count-"));
+const directory = await mkdtemp(path.join(os.tmpdir(), "whimwren-legacy-usage-count-"));
 const output = path.join(directory, "legacy-usage-count.mjs");
 await build({
   stdin: {
@@ -39,7 +39,7 @@ function captureLogs(action) {
   finally { console.warn = original; }
 }
 
-const origin = "https://clued.example.invalid";
+const origin = "https://whimwren.example.invalid";
 const UUID = "40000000-0000-4000-8000-0000000000c1";
 const oauthToken = "test-oauth-access-token";
 

@@ -72,7 +72,7 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
       values($1,$2,$3,false,true,true)`, [key, GOOGLE_CLIENT_ID, OLD_CALLBACK]);
     const redirect = async () => rowsOf(await admin.query(buildPreflightSql()))
       .find((r) => r.redirect_uri !== undefined).redirect_uri;
-    const move = (from, to) => admin.query(buildCutoverSql({ contract: 'kooyumi.storage-google-redirect-cutover/2',
+    const move = (from, to) => admin.query(buildCutoverSql({ contract: 'whimwren.storage-google-redirect-cutover/2',
       storage_issuer_id: issuer, from, to,
       expected_flags: { execution_enabled: false, read_enabled: true, onboard_open: true } }));
     assert.equal(await redirect(), OLD_CALLBACK);

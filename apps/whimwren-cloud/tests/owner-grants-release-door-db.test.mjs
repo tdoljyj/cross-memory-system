@@ -101,7 +101,7 @@ const PROTECTED_ROLES = ['anon', 'authenticated', 'service_role', 'clued_worker_
 
 test('owner grants: the release door is the database login, consumes by action and commit and opens a request otherwise',
   { timeout: 300000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-owner-grants-door-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-owner-grants-door-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

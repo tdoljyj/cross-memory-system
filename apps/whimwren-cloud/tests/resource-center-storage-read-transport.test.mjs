@@ -639,7 +639,7 @@ test("normal use: a normal token with normal/1 reads any in-root text file and G
   assert.equal((await readBody({ object_id: "pdfFile000000001" }, await normalOptions({ drive }))).value.error, "not_found_in_scope");
 });
 
-test("R9: a legacy connection reading a file Clued did not create gets scope_upgrade_required and no body request", async () => {
+test("R9: a legacy connection reading a file Whimwren did not create gets scope_upgrade_required and no body request", async () => {
   const drive = normalTree();
   for (const object_id of ["planBFile0000001", "googleDoc0000001"]) {
     const refused = await readBody({ object_id }, { drive, notAppAuthorized: new Set([object_id]) });

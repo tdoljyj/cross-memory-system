@@ -16,7 +16,7 @@ export const ISSUERS = Object.freeze([
     origin_var: 'WHIMWREN_ALT_OAUTH_ORIGIN', kv_binding: 'WHIMWREN_ALT_OAUTH_KV',
     secret_name: 'WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN',
     manual: Object.freeze({
-      contract: 'kooyumi.authorization-issuer-provision/1',
+      contract: 'whimwren.alt-issuer-provision/1',
       resource: 'https://kooyumi.pixelgrav.com/mcp',
       worker_name: 'whimwren-cloud',
       secret_name: 'WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN',
@@ -38,7 +38,7 @@ export const verifierOf = proof => 'cv1:' + createHash('sha256')
 class OperatorInputError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
-const fail = () => { throw new OperatorInputError('kooyumi_issuer_metadata_invalid'); };
+const fail = () => { throw new OperatorInputError('alt_issuer_metadata_invalid'); };
 
 export function validateMetadata(input) {
   const row = input !== null && typeof input === 'object' ? manualRow(input.resource) : undefined;
@@ -65,22 +65,22 @@ export const PREFLIGHT = `  IF current_user IN ('anon','authenticated','service_
       to_regprocedure('whimwren_private.issuer_credential_stage_v1(uuid,text)'),
       to_regprocedure('whimwren_private.issuer_credential_activate_v1(uuid,bigint)'))
       AND pg_get_userbyid(p.proowner) = current_user AND NOT p.prosecdef) <> 2 THEN
-    RAISE EXCEPTION 'kooyumi_issuer_database_operator_required' USING ERRCODE='42501';
+    RAISE EXCEPTION 'alt_issuer_database_operator_required' USING ERRCODE='42501';
   END IF;
   IF to_regprocedure('public.whimwren_authorization_prepare_v12(text,jsonb)') IS NULL OR
      strpos(pg_get_functiondef(to_regprocedure('public.whimwren_authorization_prepare_v12(text,jsonb)')),
        'issuer_resolve_identity_compatible_v1') IS NOT DISTINCT FROM 0 THEN
-    RAISE EXCEPTION 'kooyumi_issuer_successor_required' USING ERRCODE='55000';
+    RAISE EXCEPTION 'alt_issuer_successor_required' USING ERRCODE='55000';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t
       WHERE t.tgrelid=to_regclass('whimwren_private.authorization_issuers_v12')
         AND t.tgname='issuer_identity_provision_v1' AND t.tgenabled IN ('O','A')
         AND t.tgfoid=to_regprocedure('whimwren_private.issuer_identity_provision_v1()')) THEN
-    RAISE EXCEPTION 'kooyumi_issuer_identity_trigger_required' USING ERRCODE='55000';
+    RAISE EXCEPTION 'alt_issuer_identity_trigger_required' USING ERRCODE='55000';
   END IF;
   IF expected_verifier='cv1:'||encode(extensions.digest(
        'clued.credential-verifier.v1:'||identity_key,'sha256'),'hex') THEN
-    RAISE EXCEPTION 'kooyumi_issuer_identity_is_not_a_credential' USING ERRCODE='22023';
+    RAISE EXCEPTION 'alt_issuer_identity_is_not_a_credential' USING ERRCODE='22023';
   END IF;`;
 
 export function buildProvisionSql(input) {
@@ -92,7 +92,7 @@ export function buildProvisionSql(input) {
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '15s';
-DO $kooyumi_issuer$
+DO $alt_issuer$
 DECLARE
   identity_key constant text := '${m.identity_key}';
   expected_verifier constant text := '${m.verifier}';
@@ -108,7 +108,7 @@ ${PREFLIGHT}
   LOCK TABLE whimwren_private.authorization_issuers_v12 IN SHARE ROW EXCLUSIVE MODE;
   IF EXISTS (SELECT 1 FROM whimwren_private.authorization_issuers_v12
       WHERE resource=target_resource AND token_hash<>identity_key) THEN
-    RAISE EXCEPTION 'kooyumi_issuer_resource_already_registered' USING ERRCODE='40001';
+    RAISE EXCEPTION 'alt_issuer_resource_already_registered' USING ERRCODE='40001';
   END IF;
   SELECT * INTO registered FROM whimwren_private.authorization_issuers_v12
     WHERE token_hash=identity_key FOR UPDATE;
@@ -117,7 +117,7 @@ ${PREFLIGHT}
     -- Never replace a changed, expired, revoked, staged or retired generation.
     IF registered.resource<>target_resource OR registered.name<>'${row.name}'
       OR registered.revoked_at IS NOT NULL THEN
-      RAISE EXCEPTION 'kooyumi_issuer_existing_identity_conflict' USING ERRCODE='40001';
+      RAISE EXCEPTION 'alt_issuer_existing_identity_conflict' USING ERRCODE='40001';
     END IF;
     SELECT id INTO STRICT v_issuer_id FROM whimwren_private.issuer_identities_v1
       WHERE kind='authorization' AND legacy_key=identity_key;
@@ -126,25 +126,25 @@ ${PREFLIGHT}
         AND (c.valid_until IS NULL OR c.valid_until>clock_timestamp());
     IF credential_generation IS NULL OR
       (SELECT count(*) FROM whimwren_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id)<>1 THEN
-      RAISE EXCEPTION 'kooyumi_issuer_existing_credential_conflict' USING ERRCODE='40001';
+      RAISE EXCEPTION 'alt_issuer_existing_credential_conflict' USING ERRCODE='40001';
     END IF;
   ELSE
     IF EXISTS (SELECT 1 FROM whimwren_private.issuer_identities_v1
         WHERE kind='authorization' AND legacy_key=identity_key) THEN
-      RAISE EXCEPTION 'kooyumi_issuer_orphan_identity_conflict' USING ERRCODE='40001';
+      RAISE EXCEPTION 'alt_issuer_orphan_identity_conflict' USING ERRCODE='40001';
     END IF;
     INSERT INTO whimwren_private.authorization_issuers_v12(token_hash,resource,name)
       VALUES(identity_key,target_resource,'${row.name}');
     SELECT id INTO STRICT v_issuer_id FROM whimwren_private.issuer_identities_v1
       WHERE kind='authorization' AND legacy_key=identity_key;
     IF EXISTS (SELECT 1 FROM whimwren_private.issuer_credentials_v1 c WHERE c.issuer_id=v_issuer_id) THEN
-      RAISE EXCEPTION 'kooyumi_issuer_implicit_credential_forbidden' USING ERRCODE='55000';
+      RAISE EXCEPTION 'alt_issuer_implicit_credential_forbidden' USING ERRCODE='55000';
     END IF;
     credential_generation := whimwren_private.issuer_credential_stage_v1(v_issuer_id,expected_verifier);
     PERFORM whimwren_private.issuer_credential_activate_v1(v_issuer_id,credential_generation);
   END IF;
 END
-$kooyumi_issuer$;
+$alt_issuer$;
 COMMIT;
 `;
 }
@@ -190,7 +190,7 @@ async function main(args) {
 
 if (import.meta.main ?? process.argv[1]?.split(/[\\/]/).pop() === decodeURIComponent(import.meta.url.split('/').pop())) {
   main(process.argv.slice(2)).catch(error => {
-    process.stderr.write((error instanceof OperatorInputError ? error.code : 'kooyumi_issuer_input_unreadable') + '\n');
+    process.stderr.write((error instanceof OperatorInputError ? error.code : 'alt_issuer_input_unreadable') + '\n');
     process.exitCode = 1;
   });
 }

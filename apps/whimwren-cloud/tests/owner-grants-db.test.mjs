@@ -82,7 +82,7 @@ const session = (sub, sessionId = 'sess-main', extra = {}) =>
 
 test('owner grants: requests, Native two-step grants, consumption and revocation',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-owner-grants-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-owner-grants-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
@@ -209,7 +209,7 @@ test('owner grants: requests, Native two-step grants, consumption and revocation
     assert.equal((await native('whimwren_owner_request_view_v1', { request_id: request.request_id }, session(otherUser)))
       .error_code, 'owner_request_not_found');
 
-    // --- The page view is rendered by Clued; the Agent note is marked unverified. ---
+    // --- The page view is rendered by Whimwren; the Agent note is marked unverified. ---
     const view = await native('whimwren_owner_request_view_v1', { request_id: request.request_id });
     assert.equal(view.view.action, 'release.production');
     assert.equal(view.view.action_title, '运行生产发布（deploy 模式）');

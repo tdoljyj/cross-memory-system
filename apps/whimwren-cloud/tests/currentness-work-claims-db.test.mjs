@@ -62,7 +62,7 @@ async function seedFillerTasks(admin, userId, from, to) {
 
 test('work claims: one live claim per task/write set/trigger, progress-gated renewal, fenced takeover',
   { timeout: 420000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-work-claims-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
     persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],

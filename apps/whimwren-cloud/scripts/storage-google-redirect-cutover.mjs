@@ -6,7 +6,7 @@ import { ISSUER_SLOTS } from '../worker/oauth-origin.mjs';
 export const VERSION = '1.0.2';
 // 489152fa B6 PR-6a: the input names both endpoints explicitly, so a third callback
 // (whimwren.com) is expressible and a rollback can return to any admitted callback.
-const CONTRACT = 'kooyumi.storage-google-redirect-cutover/2';
+const CONTRACT = 'whimwren.storage-google-redirect-cutover/2';
 export const GOOGLE_CLIENT_ID = '980987540427-hu235tq06q94cak7hsm9a6ds88kvpdig.apps.googleusercontent.com';
 // 489152fa B8-I: the two retired issuer domains are no longer issuer slots, but the stored Google
 // callback may still name one of them, so they stay admitted here, unchanged and in the same
