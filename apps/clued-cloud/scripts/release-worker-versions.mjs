@@ -20,6 +20,9 @@
 //   the grant. recover takes the newest such record of a main release run of this repository, judges that run from the
 //   Actions API alone (needsRecovery), and when it is unsettled and production no longer serves the record, rolls back
 //   to it as rollback does. It runs first in every deploy or release and in clued-cloud-release-recover.yml.
+//   A record written under the predecessor Worker names (before the B5a rename) is judged the same way from its jobs:
+//   settled, it recovers nothing; unsettled, it is refused (never rolled back automatically). rollback takes
+//   current-name records only.
 // decide: whether a completed release run (SOURCE_RUN_ID, SOURCE_RUN_ATTEMPT) needs recovering: needed=true|false.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -68,6 +71,8 @@ const VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const SHA = /^[0-9a-f]{40}$/;
 /** The two public edges a record names and the final reading compares. */
 const EDGE_NAMES = Object.freeze(['whimwren-cloud', 'whimwren-connect']);
+/** The edge names a record written before the B5a rename carries (worker-domain-cutover.mjs). */
+const PREDECESSOR_EDGE_NAMES = Object.freeze(EDGE_NAMES.map(predecessorOf));
 const ATTEMPTS = 3;
 const RETRY_MS = 5_000;
 const COMMAND_TIMEOUT_MS = 30_000;
@@ -268,6 +273,8 @@ export async function recordVersions({ wrangler = npxWrangler, wait = pause, env
 const workerNames = (recorded) => (Array.isArray(recorded?.workers) ? recorded.workers.map((w) => w?.name).join() : null);
 /** B5a PR-B2: a record written before the rename names the three Workers by their predecessor names. */
 const isPredecessorRecord = (recorded) => workerNames(recorded) === PREDECESSOR_WORKERS.join();
+/** The edge names a record carries: the ones of its Workers, so a predecessor record names the predecessor edges. */
+const edgeNamesOf = (recorded) => (isPredecessorRecord(recorded) ? PREDECESSOR_EDGE_NAMES : EDGE_NAMES);
 
 /** Whether a value is a record rollbackVersions can restore. */
 function validRecord(recorded) {
@@ -276,7 +283,7 @@ function validRecord(recorded) {
     !recorded.workers.some((w) => !VERSION_ID.test(w.version_id ?? '')) &&
     !!recorded.edge && typeof recorded.edge === 'object' &&
     // "restored" compares both public edges; a record without both cannot say it.
-    !EDGE_NAMES.some((name) => !recorded.edge[name] || typeof recorded.edge[name] !== 'object');
+    !edgeNamesOf(recorded).some((name) => !recorded.edge[name] || typeof recorded.edge[name] !== 'object');
 }
 
 const edgeMatches = (recorded, served) => SHA.test(recorded?.source_commit ?? '') &&
@@ -285,7 +292,8 @@ const edgeMatches = (recorded, served) => SHA.test(recorded?.source_commit ?? ''
 export async function rollbackVersions({ recorded, wrangler = npxWrangler, wait = pause, env = process.env,
   readEdges = readEdgeCommits, windowMs, sleep = pause, onProgress = () => {}, message: given,
   fetchImpl = globalThis.fetch, restorePredecessorImpl = restorePredecessor }) {
-  if (!validRecord(recorded)) {
+  // Rollback restores the current names only; a predecessor-name record is refused here (recover refuses it too).
+  if (!validRecord(recorded) || isPredecessorRecord(recorded)) {
     throw Object.assign(new Error('recorded Worker versions are not a valid record of this release'), { invalidRecord: true });
   }
   const message = given ?? `Automatic rollback: release ${env.GITHUB_SHA ?? '?'} failed (run ${env.GITHUB_RUN_ID ?? '?'})`;
@@ -505,14 +513,21 @@ export async function recover({ env = process.env, fetchImpl = globalThis.fetch,
     if (!validRecord(record) || record.run_id !== String(runId) || !/^[1-9]\d*$/.test(String(record.run_attempt ?? ''))) {
       throw new Error(`artifact ${artifact.id} is not a Worker record of run ${runId}`);
     }
-    // B5a PR-B2: a record that names the Workers by their predecessor names was written before the rename; it is
-    // stale. Once its run has ended it recovers nothing (no artifact has to be deleted); a run still going fails closed.
-    if (isPredecessorRecord(record)) {
-      if (run.status === 'completed') return none(`artifact ${artifact.id} is a predecessor-name record of run ${runId}`, record);
+    // B5a PR-B2: a record that names the Workers by their predecessor names was written before the rename. It is
+    // judged from its jobs like any record: a run still going (only this run) fails closed; a settled run recovers
+    // nothing (no artifact has to be deleted); an unsettled one is refused and never rolled back automatically.
+    if (isPredecessorRecord(record) && run.status !== 'completed') {
       throw new Error(`artifact ${artifact.id} is a predecessor-name Worker record of run ${runId}, which is still ${run.status}`);
     }
     const { jobs = [] } = await api.json(`/actions/runs/${runId}/attempts/${record.run_attempt}/jobs?per_page=100`);
-    if (!needsRecovery(jobs)) return none(`run ${runId} attempt ${record.run_attempt} settled production itself`, record);
+    if (!needsRecovery(jobs)) {
+      return none(isPredecessorRecord(record)
+        ? `run ${runId} attempt ${record.run_attempt} settled production itself (predecessor-name record, artifact ${artifact.id})`
+        : `run ${runId} attempt ${record.run_attempt} settled production itself`, record);
+    }
+    if (isPredecessorRecord(record)) {
+      throw new Error(`artifact ${artifact.id} is a predecessor-name Worker record of run ${runId}, which did not settle production; it is not rolled back automatically`);
+    }
     // Unsettled. One reading: production may already serve the record (its rollback ran, or a recovery before this).
     const served = [];
     for (const { name } of record.workers) served.push(await readServed(wrangler, name, wait));
