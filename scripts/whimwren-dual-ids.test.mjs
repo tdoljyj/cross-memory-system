@@ -72,7 +72,7 @@ test('writer client sends whimwren ids and reads its reply under either spelling
   let replyContract;
   const sent = [], persisted = [];
   const client = createResourceCenterWriteClient({
-    endpoint: 'https://whimwren.example/v1/resource-center/write', binding_token: `clued_rcw_${'b'.repeat(40)}`,
+    endpoint: 'https://whimwren.example/v1/resource-center/write', binding_token: `whimwren_rcw_${'b'.repeat(40)}`,
     resolve_provider_identity: async () => ({ destination_parent_id: 'parent' }), verify_postcondition: async () => ({}),
     persist_recovery: async ticket => { persisted.push(ticket); },
     fetch: async (_url, options) => {
@@ -130,7 +130,7 @@ test('renewal journal appends the clued state id and reads rows under either spe
 test('renewal request is sent as whimwren.resource-center-renewal/1', async () => {
   const request = { action: 'status', request_id: UUID_ONE };
   let body;
-  await callRenewal(`clued_rcr_${'a'.repeat(64)}`, request, async (_url, options) => {
+  await callRenewal(`whimwren_rcr_${'a'.repeat(64)}`, request, async (_url, options) => {
     body = JSON.parse(options.body);
     return Response.json({ status: 'active' });
   });

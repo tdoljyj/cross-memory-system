@@ -469,7 +469,7 @@ export const storageUploadBeginTool = {
   },
   outputSchema: { type: "object", additionalProperties: true },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  _meta: { "clued/requiredStorageGrant": ["create_file"], "clued/scopeEnforcement": "server-side" },
+  _meta: { "whimwren/requiredStorageGrant": ["create_file"], "whimwren/scopeEnforcement": "server-side" },
 };
 
 export function uploadBeginInput(args: unknown) {

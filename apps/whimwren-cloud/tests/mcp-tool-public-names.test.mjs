@@ -93,8 +93,8 @@ test("T2 published text keeps credential prefixes and _meta keys, drops clued_ t
   }
   assert.match(serialized, /clued_lk_/, "the work-claim credential prefix pattern must remain verbatim");
   assert.match(serialized, /clued_p5s_/, "the P5 credential prefix pattern must remain verbatim");
-  assert.match(serialized, /clued\/requiredScopes/, "_meta scope keys are not tool names");
-  assert.match(serialized, /clued\/scopeEnforcement/);
+  assert.match(serialized, /whimwren\/requiredScopes/, "_meta scope keys are not tool names");
+  assert.match(serialized, /whimwren\/scopeEnforcement/);
 });
 
 // T3: tools/call serves the public whimwren_ names, and the RPC sent upstream

@@ -1502,7 +1502,7 @@
       "storage_account_revoke_client", "storage_account_revoke_connection"],
     "whimwren_private.storage_client_capability_admin_v2": ["storage_client_register_snapshot", "storage_client_qualify",
       "storage_client_revoke", "storage_client_link_request"],
-    "whimwren_private.ii_pub_clued_storage_policy_transition_v2": ["storage_policy_transition", "storage_policy_cancel_queued"],
+    "whimwren_private.ii_pub_whimwren_storage_policy_transition_v2": ["storage_policy_transition", "storage_policy_cancel_queued"],
     "whimwren_private.storage_admin_designate_v2": ["storage_admin_designate", "storage_admin_revoke"],
     "whimwren_private.integration_bind_core_v1": ["integration_adopt_binding", "integration_create_or_bind"],
     "whimwren_private.integration_fact_core_v1": ["integration_report", "integration_fact_set"],

@@ -51,7 +51,7 @@ test('OAuth approval accepts lifetimes up to 365 days and refuses longer ones', 
     await allowTestIssuerCredentials(admin);
 
     const definition = (await admin.query(`select pg_get_functiondef(
-      'whimwren_private.ii_pub_clued_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)'::regprocedure) body`)).rows[0].body;
+      'whimwren_private.ii_pub_whimwren_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)'::regprocedure) body`)).rows[0].body;
     assert.match(definition, /p_expires_at>clock_timestamp\(\)\+interval '365 days'/);
     assert.doesNotMatch(definition, /interval '30 days'/);
     assert.match(definition, /authorization_context_grant_v13/, 'the v13 context-grant adapter is kept');

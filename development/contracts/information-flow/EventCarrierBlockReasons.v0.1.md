@@ -40,11 +40,11 @@ An active `work_log` Event truth carrier (`ACTIVE_UNSTRUCTURED`, `ACTIVE_TYPED` 
     "carrier_state": "ACTIVE_UNSTRUCTURED", "event_version": 812, "transition_version": 1,
     "occurred_at": "…", "summary": "first 200 characters of the Event's title/summary/text",
     "resolutions": [
-      {"action": "materialize", "tool": "clued_record_mutate",
+      {"action": "materialize", "tool": "whimwren_record_mutate",
        "arguments": {"operation": "create", "record_type": "decision", "scope": "global",
          "lifecycle_status": "active",
          "mutation": {"relations": {"materializes_event": {"id": 3951, "version": 812}}}}},
-      {"action": "owner_continuity_resolution", "tool": "clued_event_carrier_transition",
+      {"action": "owner_continuity_resolution", "tool": "whimwren_event_carrier_transition",
        "arguments": {"context_key": "global", "source_event_id": 3951,
          "expected_transition_version": 1, "transition": "resolve"}}
     ]

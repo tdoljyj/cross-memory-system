@@ -596,17 +596,21 @@ test("Worker integration exposes optional Version Metadata, stable affinity, F26
   const mutableResponse = Response.json({ ok: true });
   const first = p6.decorateP6Response(firstRequest, mutableResponse, metadata);
   assert.equal(first, mutableResponse);
-  assert.equal(first.headers.get("clued-version-id"), "version-candidate");
-  const cookie = /clued_version_key=([^;]+)/.exec(first.headers.get("set-cookie") ?? "")?.[1];
+  assert.equal(first.headers.get("whimwren-version-id"), "version-candidate");
+  const cookie = /whimwren_version_key=([^;]+)/.exec(first.headers.get("set-cookie") ?? "")?.[1];
   assert.ok(cookie);
   const second = p6.decorateP6Response(
-    new Request("https://local.invalid/healthz", { headers: { cookie: `clued_version_key=${cookie}` } }),
+    new Request("https://local.invalid/healthz", { headers: { cookie: `whimwren_version_key=${cookie}` } }),
     Response.json({ ok: true }),
     metadata,
   );
-  assert.equal(second.headers.get("clued-version-affinity-source"), "clued_cookie");
-  assert.equal(p6.resolveVersionAffinity(new Request("https://local.invalid", { headers: { cookie: `clued_version_key=${cookie}` } })).key, decodeURIComponent(cookie));
-  assert.equal(p6.resolveVersionAffinity(new Request("https://local.invalid", { headers: { cookie: "clued_version_key=%E0%A4%A" } })).source, "generated_cookie");
+  assert.equal(second.headers.get("whimwren-version-affinity-source"), "whimwren_cookie");
+  assert.equal(p6.resolveVersionAffinity(new Request("https://local.invalid", { headers: { cookie: `whimwren_version_key=${cookie}` } })).key, decodeURIComponent(cookie));
+  assert.equal(p6.resolveVersionAffinity(new Request("https://local.invalid", { headers: { cookie: "whimwren_version_key=%E0%A4%A" } })).source, "generated_cookie");
+  // A browser holding only the pre-rename cookie keeps its key and gets the new cookie once.
+  const previousRequest = new Request("https://local.invalid/healthz", { headers: { cookie: `clued_version_key=${cookie}` } });
+  assert.deepEqual(p6.resolveVersionAffinity(previousRequest), { key: decodeURIComponent(cookie), source: "previous_cookie", set_cookie: true });
+  assert.equal(/whimwren_version_key=([^;]+)/.exec(p6.decorateP6Response(previousRequest, Response.json({ ok: true }), metadata).headers.get("set-cookie") ?? "")?.[1], cookie);
   assert.equal(p6.normalizeScriptVersion({ id: "logpush-version", tag: "candidate" }).version_id, "logpush-version");
   const immutableResponse = Response.redirect("https://local.invalid/next", 302);
   const decoratedRedirect = p6.decorateP6Response(
@@ -615,7 +619,7 @@ test("Worker integration exposes optional Version Metadata, stable affinity, F26
     metadata,
   );
   assert.notEqual(decoratedRedirect, immutableResponse);
-  assert.equal(decoratedRedirect.headers.get("clued-version-id"), "version-candidate");
+  assert.equal(decoratedRedirect.headers.get("whimwren-version-id"), "version-candidate");
 
   const continuity = await bundleWorkerModule("worker/continuity.ts");
   const records = await bundleWorkerModule("worker/records.ts");
@@ -625,13 +629,13 @@ test("Worker integration exposes optional Version Metadata, stable affinity, F26
     { PROJECT_VIEWS_V2: "true", ...metadata },
   );
   const bootstrap = await bootstrapResponse.json();
-  assert.equal(bootstrapResponse.headers.has("clued-version-id"), false);
+  assert.equal(bootstrapResponse.headers.has("whimwren-version-id"), false);
   assert.equal(bootstrap.capabilities.p6_release_control.production_enabled, false);
   assert.equal(bootstrap.capabilities.p6_release_control.version_attribution.version_id, "version-candidate");
   assert.equal(bootstrap.capabilities.p6_release_control.release_profile, "fast-15m-1000-candidate-reads.v2");
   assert.equal(
     bootstrap.capabilities.p6_release_control.latency_measurement_contract,
-    "clued.p6.latency.sequential-mirrored-ab-ba-robust.v2",
+    "whimwren.p6.latency.sequential-mirrored-ab-ba-robust.v2",
   );
   assert.equal(bootstrap.capabilities.p6_release_control.latency_policy.advisory_only_metrics.includes("p99_ratio"), true);
   assert.equal(bootstrap.capabilities.p6_release_control.canary_budget.minimum_total_candidate_requests, 1_000);
@@ -639,7 +643,7 @@ test("Worker integration exposes optional Version Metadata, stable affinity, F26
     new Request("https://local.invalid/v1/continuity/bootstrap"),
     { PROJECT_VIEWS_V2: "true", P6_RELEASE_CONTROL_ENABLED: "true", ...metadata },
   );
-  assert.equal(gatedResponse.headers.get("clued-version-id"), "version-candidate");
+  assert.equal(gatedResponse.headers.get("whimwren-version-id"), "version-candidate");
   for (const surface of ["api", "mcp", "ui_contract"]) {
     recordEvidence("f26_authority_conflict_evidence.jsonl", {
       surface,
@@ -689,9 +693,9 @@ test("Canary state machine holds, stops, auto-rolls back, advances, and never re
   const severeOnce = p6.evaluateCanaryWindow(state, { ...healthy, candidate_5xx_rate: 0.02 });
   assert.equal(severeOnce.action, "STOP");
   assert.equal(p6.evaluateCanaryWindow(severeOnce.next_state, { ...healthy, candidate_5xx_rate: 0.02 }).action, "AUTO_ROLLBACK");
-  assert.equal(p6.P6_CONTRACT, "clued.p6.shadow-canary-publish-rollback.v4");
+  assert.equal(p6.P6_CONTRACT, "whimwren.p6.shadow-canary-publish-rollback.v4");
   assert.equal(p6.P6_RELEASE_PROFILE, "fast-15m-1000-candidate-reads.v2");
-  assert.equal(p6.P6_LATENCY_MEASUREMENT_CONTRACT, "clued.p6.latency.sequential-mirrored-ab-ba-robust.v2");
+  assert.equal(p6.P6_LATENCY_MEASUREMENT_CONTRACT, "whimwren.p6.latency.sequential-mirrored-ab-ba-robust.v2");
   assert.deepEqual(p6.P6_LATENCY_POLICY.advisory_only_metrics, ["p95_ratio", "p99_ratio"]);
   assert.equal(p6.P6_LATENCY_POLICY.minimum_paired_samples_per_endpoint, 20);
   assert.equal(

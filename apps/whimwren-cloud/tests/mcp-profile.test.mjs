@@ -29,8 +29,8 @@ test("profile descriptor has empty input, the official marker and exclusive iden
   assert.deepEqual(mcpProfileTool.securitySchemes, [{ type: "oauth2", scopes: [] }]);
   assert.equal(mcpProfileTool.securitySchemes.some(scheme => scheme.type === "noauth"), false);
   assert.equal(mcpProfileTool._meta["openai/profile"], true);
-  assert.deepEqual(mcpProfileTool._meta["clued/requiredScopes"], []);
-  assert.equal(mcpProfileTool._meta["clued/scopeEnforcement"], "server-side");
+  assert.deepEqual(mcpProfileTool._meta["whimwren/requiredScopes"], []);
+  assert.equal(mcpProfileTool._meta["whimwren/scopeEnforcement"], "server-side");
   assert.deepEqual(mcpProfileTool.annotations, {
     readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
   });

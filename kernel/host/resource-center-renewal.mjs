@@ -76,7 +76,7 @@ export async function openRenewalStore(filename, identity, { seal, unseal }) {
 export function activeRenewalCredentials(state, profileId, now = Date.now()) {
   if (state.phase !== "active" || state.profile_id !== profileId || !uuid(state.grant_id) ||
     !Number.isSafeInteger(state.generation) || state.generation < 0 ||
-    !/^clued_rcr_[a-f0-9]{64}$/.test(state.renewal ?? "") || !Number.isFinite(Date.parse(state.expires_at)) ||
+    !/^(?:whimwren|clued)_rcr_[a-f0-9]{64}$/.test(state.renewal ?? "") || !Number.isFinite(Date.parse(state.expires_at)) ||
     Date.parse(state.expires_at) <= now || Date.parse(state.expires_at) - now > ttl + 60000) fail("DAILY_RENEWAL_NOT_ACTIVE");
   return { profile_id: profileId, reader: state.reader, writer: state.writer, expires_at: state.expires_at };
 }
@@ -111,7 +111,7 @@ export async function stopResourceCenter({ directory, filename, identity, unseal
   const bytes = await fs.readFile(filename, "utf8"), end = bytes.indexOf("\n");
   if (end < 0) fail("DAILY_RENEWAL_STOP_UNCONFIRMED");
   const first = await unseal(bytes.slice(0, end));
-  if (first.sequence !== 0 || !/^clued_rcr_[a-f0-9]{64}$/.test(first.renewal ?? "")) fail("DAILY_RENEWAL_STOP_UNCONFIRMED");
+  if (first.sequence !== 0 || !/^(?:whimwren|clued)_rcr_[a-f0-9]{64}$/.test(first.renewal ?? "")) fail("DAILY_RENEWAL_STOP_UNCONFIRMED");
   const result = await request(first.renewal, { action: "stop", request_id: stopped.request_id });
   if (result.status !== "stopped" || !uuid(result.receipt_id)) fail("DAILY_RENEWAL_STOP_UNCONFIRMED");
   return { status: "stopped", receipt_id: result.receipt_id };
@@ -136,7 +136,7 @@ export async function renewResourceCenter({ store, profile_id: profileId, jobs, 
   if (state.phase === "active") {
     activeRenewalCredentials(state, profileId, now());
     if (Date.parse(state.expires_at) - now() > 2 * 3600000) return { status: "not_due", expires_at: state.expires_at };
-    const next = { reader: "clued_rcb_" + randomBytes(32).toString("hex"), writer: "clued_rcw_" + randomBytes(32).toString("hex"), renewal: "clued_rcr_" + randomBytes(32).toString("hex") };
+    const next = { reader: "whimwren_rcb_" + randomBytes(32).toString("hex"), writer: "whimwren_rcw_" + randomBytes(32).toString("hex"), renewal: "whimwren_rcr_" + randomBytes(32).toString("hex") };
     const exact = { action: "rotate", request_id: randomUUID(), generation: state.generation,
       reader_hash: digest(next.reader), writer_hash: digest(next.writer), renewal_hash: digest(next.renewal) };
     state = { ...state, phase: "pending", next, exact, attempts: 0, retry_after: 0, initiated_at: now() };

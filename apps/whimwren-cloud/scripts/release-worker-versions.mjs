@@ -164,7 +164,7 @@ export async function readEdgeCommits({ fetchImpl = globalThis.fetch } = {}) {
   const [main, connect] = await Promise.all([
     read(async () => {
       const body = await getJson(fetchImpl, live.PRODUCTION_HEALTH_URL);
-      if (body?.status !== 'ok' || body?.service !== 'clued-continuity' || !SHA.test(body?.source_commit ?? '')) {
+      if (body?.status !== 'ok' || !live.HEALTH_SERVICES.includes(body?.service) || !SHA.test(body?.source_commit ?? '')) {
         throw new Error('health endpoint names no trustworthy source commit');
       }
       return { source_commit: body.source_commit };

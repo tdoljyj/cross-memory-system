@@ -139,14 +139,14 @@ export const storageAgentTools = [
       ] } },
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-    _meta: { "clued/requiredStorageGrant": ["create_file, create_topic, modify, overwrite, destructive or modify_subtree"], "clued/scopeEnforcement": "server-side" },
+    _meta: { "whimwren/requiredStorageGrant": ["create_file, create_topic, modify, overwrite, destructive or modify_subtree"], "whimwren/scopeEnforcement": "server-side" },
   },
   {
     name: "whimwren_storage_inspect",
     description: "Read one account storage job's status and receipt using an Owner-granted inspect permission on this client's Binding. A denied or attention_required job may carry a fixed reason_code (for example UNAUTHORIZED_WORKSPACE_MUTATION); details stay with the Owner. A cancelled job with reason_code NO_PROVIDER_ATTEMPT stopped before it changed anything in Drive; one with PROVIDER_EFFECT_ABSENT started but its file never reached Drive. This does not read file contents, resume execution, refresh credentials or clear an unresolved fence. Keep the original job_id after a lost reply.",
     inputSchema: { type: "object", required: ["connection_id", "job_id"], properties: reference, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _meta: { "clued/requiredStorageGrant": ["inspect"], "clued/scopeEnforcement": "server-side" },
+    _meta: { "whimwren/requiredStorageGrant": ["inspect"], "whimwren/scopeEnforcement": "server-side" },
   },
   {
     name: "whimwren_storage_trash_batch",
@@ -161,7 +161,7 @@ export const storageAgentTools = [
           source_file_version: trashVersion, source_file_id: itemFileId } } },
     } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _meta: { "clued/requiredStorageGrant": ["destructive"], "clued/scopeEnforcement": "server-side" },
+    _meta: { "whimwren/requiredStorageGrant": ["destructive"], "whimwren/scopeEnforcement": "server-side" },
   },
 ].map(tool => ({ ...tool, outputSchema: { type: "object", additionalProperties: true } }));
 

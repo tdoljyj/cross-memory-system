@@ -11,7 +11,7 @@ import { describeScope, scopeName } from '../../../lib/scope-names';
 const API = "/oauth/connections/api";
 // Headless Bindings share the v12 authorization table; they are listed and
 // managed in their own section (./headless.tsx), not as OAuth connections.
-const HEADLESS_CLIENT = "clued-headless";
+const HEADLESS_CLIENTS = ["whimwren-headless", "clued-headless"];
 
 type Grant = Resource & {
   resource_kind: "scope" | "context";
@@ -264,7 +264,7 @@ export default function OAuthConnectionsPage() {
         throw new Error("连接服务返回了不完整的状态，请稍后重新读取。");
       }
       if (accountEpoch.current !== epoch || request !== readNumber.current || controller.signal.aborted) return null;
-      const rows: Binding[] = value.bindings.filter((binding: Binding) => binding.client_id !== HEADLESS_CLIENT);
+      const rows: Binding[] = value.bindings.filter((binding: Binding) => !HEADLESS_CLIENTS.includes(binding.client_id));
       if (apply) {
         applyBindings(rows);
         try { await readStorageAccess(who, epoch); } catch { if (accountEpoch.current === epoch) { setStorageAccess({}); setStorageLoaded(false); } }

@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
-const token = "clued_rcb_" + "a".repeat(40);
+const token = "whimwren_rcb_" + "a".repeat(40);
 const contract = "clued.resource-center-authority/1";
 const authority = {
   artifact_id: null, artifact_role: "whimwren_resource",
@@ -91,7 +91,7 @@ test("normal Whimwren Bindings, changed request digests and denied registration 
 test("writer route separates credentials, binds responses and fails closed on transport error", async () => {
   const worker = await loadContinuityWorker();
   const originalFetch = globalThis.fetch;
-  const writerToken = "clued_rcw_" + "w".repeat(40);
+  const writerToken = "whimwren_rcw_" + "w".repeat(40);
   const writeRequest = { action: "inspect", intent_id: "11111111-1111-4111-8111-111111111111",
     request_sha256: "a".repeat(64) };
   const body = { contract: "clued.resource-center-write/1", nonce: request.nonce,

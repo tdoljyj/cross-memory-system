@@ -21,7 +21,7 @@ test("publishes a continuity health contract", async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     status: "ok",
-    service: "clued-continuity",
+    service: "whimwren-continuity",
     version: EXPECTED_MCP_VERSION,
     components: WHIMWREN_COMPONENT_VERSIONS,
     canonicalStore: "supabase",
@@ -348,7 +348,7 @@ test("reports authority capture separately from currentness on resume and reconc
   };
   const expected = {
     state: "unknown",
-    basis: "server_observes_only_writes_that_reached_clued",
+    basis: "server_observes_only_writes_that_reached_whimwren",
     independent_of: "currentness",
   };
 

@@ -94,7 +94,7 @@ T1 不依赖 T2/T3：即使只有 Worker 能调用，读到哈希的人只要再
 1. 新建 `credential_verifier_v1`。
 2. 对 §2.3 每一列执行 `update … set col = whimwren_private.credential_verifier_v1(col) where col ~ '^[0-9a-f]{64}$'`。列名不变、唯一索引不变（映射是单射）。旧 OAuth 绑定里那些没有原始令牌的随机 `token_hash` 也一并变换，结果同样无人能用。
 3. 所有比对处把右侧换成校验值：`token_hash = whimwren_private.credential_verifier_v1(p_token_hash)`、`issuer_hash = whimwren_private.credential_verifier_v1(p_issuer_hash)`。函数用 `pg_get_functiondef` 重写的先例见 `20260922142533_context_v2_frontier_source_contract.sql`；对 5 个解析器和约 35 个内联比对函数，按函数显式重建比全局正则替换更稳。
-4. 所有写入处改写校验值：`clued_authorization_approve_v12` 写入的 `p_binding_hash`、无头签发（库内生成令牌后计算证明值再算校验值）、Resource Center 令牌签发与轮换、集成 `create_or_bind`、发行方行的带外写入运行手册（[connection-authorization-rollout.md](../../../apps/whimwren-cloud/docs/connection-authorization-rollout.md) 与 [resource-center-account-connection.md](../../../docs/maintenance/resource-center-account-connection.md) 改为写 `credential_verifier_v1(sha256(secret))`）。
+4. 所有写入处改写校验值：`whimwren_authorization_approve_v12` 写入的 `p_binding_hash`、无头签发（库内生成令牌后计算证明值再算校验值）、Resource Center 令牌签发与轮换、集成 `create_or_bind`、发行方行的带外写入运行手册（[connection-authorization-rollout.md](../../../apps/whimwren-cloud/docs/connection-authorization-rollout.md) 与 [resource-center-account-connection.md](../../../docs/maintenance/resource-center-account-connection.md) 改为写 `credential_verifier_v1(sha256(secret))`）。
 5. 判定一列是否在范围内的规则：**有函数拿它与调用方提交的哈希参数比对**，就在范围内；若函数先在库内对原始输入求哈希再比对（会话令牌、租约钥匙、确认令牌等），就不在范围内。
 
 ### 4.3 守卫
@@ -107,7 +107,7 @@ T1 不依赖 T2/T3：即使只有 Worker 能调用，读到哈希的人只要再
 
 - Worker、CI、钩子、Console：**零改动**。
 - 冻结合同 IntegrationRuntime v0.1.8 §10.1、§11 写的是「Worker 以 `p_token_hash = sha256(token)` 调用」与「按 `token_hash` 锁定」，仍然成立；只需在 ERRATA 记一条说明存储形式（§10）。
-- 回退：校验值不可逆，所以迁移前把旧值复制到 `clued_private.credential_proof_backup_v1(table_name, row_id, column_name, old_value, delete_after)`，`delete_after = now() + 7 天`，到期由现有清理任务删除。能读这张私有表的人本来就能读整个库，复制不扩大暴露面。回退迁移按备份逐列还原并恢复旧函数定义。
+- 回退：校验值不可逆，所以迁移前把旧值复制到 `whimwren_private.credential_proof_backup_v1(table_name, row_id, column_name, old_value, delete_after)`，`delete_after = now() + 7 天`，到期由现有清理任务删除。能读这张私有表的人本来就能读整个库，复制不扩大暴露面。回退迁移按备份逐列还原并恢复旧函数定义。
 
 ### 4.5 已登录用户对凭据表的直接权限（第 1 步）
 
@@ -129,7 +129,7 @@ Worker 用用户会话直接访问这张表只有两处（`worker/continuity.ts`
 2026-10-09 生产只读核实修正了原计划：
 
 - 两个旧 OAuth 审计 Binding 自 2026-08-29 起未再使用，可以直接撤销。
-- Projection Builder 在用（`projection_refresh_attempts` 已成功 5870 次），而 `clued_private.projection_refresh_builder_binding` 明确要求 Builder Binding **没有** `authorizations_v12` 记录（Builder 的权限来自 `projection_builder_grants`，不受委托授权限制）。所以 Decision `29bff239` 不给 Projection Builder 补 v12 授权（补了会打断投影刷新）。改为：放行规则只留给持有有效 `projection_builder_grants` 的 Binding，并且只放行 `scope` `global` 的只读；其余找不到记录一律拒绝。
+- Projection Builder 在用（`projection_refresh_attempts` 已成功 5870 次），而 `whimwren_private.projection_refresh_builder_binding` 明确要求 Builder Binding **没有** `authorizations_v12` 记录（Builder 的权限来自 `projection_builder_grants`，不受委托授权限制）。所以 Decision `29bff239` 不给 Projection Builder 补 v12 授权（补了会打断投影刷新）。改为：放行规则只留给持有有效 `projection_builder_grants` 的 Binding，并且只放行 `scope` `global` 的只读；其余找不到记录一律拒绝。
 - 仓库中 73 个数据库测试直接插入没有 v12 记录的 Binding，靠这条放行通过；关闭它要同时把这些测试改成带 v12 授权的 Binding。
 
 7b 的实现（Decision `d0458559`，取代上面「改成带 v12 授权的 Binding」与「持有 `projection_builder_grants`」两处细节）：
@@ -259,7 +259,7 @@ CI 与钩子直接调用的函数保留 `anon`（「anon 白名单」）。理�
 6. **合同文字**：跟随 2b 与 C1 第二阶段收口。IntegrationRuntime v0.1.8 字节不变，§5.13、§10.1、§11、§12.3 的授权/存储/运输语义改动只经 ERRATA，并需最终 Owner Decision；同步 HeadlessBindingIssuance「令牌能用在哪里」、WorkClaimAdmission §4.6、OwnerCredential §9、StorageNormalUse §6.2 的措辞。现有 ERRATA 到 004，后继编号提交时复核；可先准备候选，不提前写 `in force`，不把本设计选择当成冻结合同已勘误。归属 Task `9a4d6d2c`。
 7. **关闭「无 v12 授权记录即放行」**（§4.6），分两个 PR，各需 `migration.production` 授权。归属 Task `9a4d6d2c`，依据 Decision `096df8b8`、`5f60b7ba`、`29bff239`。
    - **7a**：迁移 `20261009040000_revoke_legacy_audit_bindings_v1.sql` 撤销 `c0cc5abf`、`b3603c56`（只撤销仍与核实时一致的行），每次撤销记入 `authorization_audit_v12`（operation `legacy_binding_revoke`）。不改测试。
-   - **7b**：迁移 `20261009050000_close_v12_raw_binding_fallback_v1.sql`：`authorization_assert_entry_v12` 找不到 v12 授权时，只按 `clued_private.raw_binding_grants_v1` 放行，迁移只给 Projection Builder 一行（`global` 只读）。直接插入 Binding 的数据库测试改为调用共用工具 `allowRawTestBindings`，guard 测试防止新增测试漏掉。实现细节见 §4.6，依据 Decision `d0458559`。
+   - **7b**：迁移 `20261009050000_close_v12_raw_binding_fallback_v1.sql`：`authorization_assert_entry_v12` 找不到 v12 授权时，只按 `whimwren_private.raw_binding_grants_v1` 放行，迁移只给 Projection Builder 一行（`global` 只读）。直接插入 Binding 的数据库测试改为调用共用工具 `allowRawTestBindings`，guard 测试防止新增测试漏掉。实现细节见 §4.6，依据 Decision `d0458559`。
 
 已完成的第 1、2a、7a/7b 不重做。按原设计与顺序依据 Decision `818a9b05`，2b 与 C1 两阶段实现可并行开发、分别复审；C1 的第 4 步部署验证 → 本次 P0-4 至少 6 小时生产观察且通过 §6.2 的验收门（Decision `23d196f2@1`）→ 第 5 步授权收权严格串行；第 6 步跟随 2b 与第 5 步的实际证据及最终 Owner Decision。开发并行不授予提前轮换、发布或收权。
 

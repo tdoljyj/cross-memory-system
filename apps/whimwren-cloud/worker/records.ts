@@ -16,14 +16,14 @@ export const P6_AUTHORITY_CONFLICT_POLICY = {
 } as const;
 
 export const currentWorkContract = {
-  version: "clued-v1.6-m1-k-cont-project-v2",
+  version: "whimwren-v1.6-m1-k-cont-project-v2",
   read_order: [
     "global_registry_and_priority",
     "project_state_task_decision",
     "log_and_archive_on_demand",
   ],
   current_truth: ["state", "task", "decision"],
-  context_architecture: "clued-context-v2",
+  context_architecture: "whimwren-context-v2",
   standard_work_projection: ["state", "task", "decision", "archive", "log"],
   projection_levels: ["global", "profile", "project"],
   online_authority: "authenticated_canonical_service",

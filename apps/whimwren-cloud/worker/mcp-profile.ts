@@ -28,8 +28,8 @@ export const mcpProfileTool = {
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   _meta: {
     "openai/profile": true,
-    "clued/requiredScopes": [],
-    "clued/scopeEnforcement": "server-side",
+    "whimwren/requiredScopes": [],
+    "whimwren/scopeEnforcement": "server-side",
   },
 } as const;
 

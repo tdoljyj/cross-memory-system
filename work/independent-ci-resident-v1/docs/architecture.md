@@ -474,7 +474,7 @@ B 上的第 8 段尝试：
 | running 时钟 | `touch running` 后最长 90 分钟，受 `slotHardCapMinutes`（默认 120）约束 | 第 10 段 |
 | 第 10 段队位续期 | 已绑定的队首在等车头、或它的车头批次在跑/停靠，队位剩余 < 20 分钟时 `touch running` 一次；每轮最多一次合并位写入（ADR 0017） | `train-maintenance.mjs#renewFrontSlot` |
 | 绿之后的合并时间 | 30 分钟 | 服务端 |
-| 服务端保活 | 延长排队认领，不越过硬截止 | `clued_private.work_claim_merge_queue_keepalive_v1`（CI 命令门操作 `merge_queue_keepalive`） |
+| 服务端保活 | 延长排队认领，不越过硬截止 | `whimwren_private.work_claim_merge_queue_keepalive_v1`（CI 命令门操作 `merge_queue_keepalive`） |
 
 开车头批次前，如果剩余时间小于 `frontBatchBudgetMs` 加一次第 8 段尝试，就不开（`TRAIN_FRONT_BUDGET_SHORT`）。
 
@@ -625,7 +625,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；旧编号版本
 ### 10.1 节点模式
 
 - 启动或复位后是 UNCERTAIN（行为同 STANDBY），角色探测立即到期。
-- 第 11 段只读调用 `clued_work_merge_slot_holders_v1`：
+- 第 11 段只读调用 `whimwren_work_merge_slot_holders_v1`：
   - held → ACTIVE；
   - not-held → STANDBY；
   - uncertain → 保持原模式。

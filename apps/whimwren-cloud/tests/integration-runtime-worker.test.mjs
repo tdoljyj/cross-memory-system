@@ -226,7 +226,7 @@ test('T-W-1 integration rollback preserves the 37-tool source-OFF baseline; the 
 
 test('audit measurement metadata and dispatch preserve the existing gateway and audit authority', async () => {
   const audit=(await listTools(enabled)).find(tool=>tool.name==='whimwren_audit_receipts');
-  assert.deepEqual(audit._meta['clued/requiredScopes'], ['audit:read']);
+  assert.deepEqual(audit._meta['whimwren/requiredScopes'], ['audit:read']);
   assert.deepEqual(audit.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
   const branches=audit.inputSchema.properties.measurement.oneOf;
   assert.equal(branches.length,4,'legacy pages and the three bounded clock operations remain distinct');
@@ -273,13 +273,13 @@ test('Model bootstrap metadata requires all existing prerequisites; positive req
     publicNames([...MODEL_READ_TOOLS.slice(0, 6), MODEL_BOOTSTRAP, MODEL_READ_TOOLS[6], MODEL_BOOTSTRAP_COMMIT]));
   assert.equal(visible.filter((tool) => tool.name === 'whimwren_owner_request').length, 1);
   const bootstrap = visible.find((tool) => tool.name === publicName(MODEL_BOOTSTRAP));
-  assert.deepEqual(bootstrap._meta['clued/requiredScopes'], ['context:read', 'context:write']);
+  assert.deepEqual(bootstrap._meta['whimwren/requiredScopes'], ['context:read', 'context:write']);
   assert.deepEqual(bootstrap.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
-  assert.equal(bootstrap._meta['clued/scopeEnforcement'], 'server-side');
+  assert.equal(bootstrap._meta['whimwren/scopeEnforcement'], 'server-side');
   const writer = visible.find((tool) => tool.name === publicName(MODEL_BOOTSTRAP_COMMIT));
-  assert.deepEqual(writer._meta['clued/requiredScopes'], ['context:read', 'context:write']);
+  assert.deepEqual(writer._meta['whimwren/requiredScopes'], ['context:read', 'context:write']);
   assert.deepEqual(writer.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
-  assert.equal(writer._meta['clued/scopeEnforcement'], 'server-side');
+  assert.equal(writer._meta['whimwren/scopeEnforcement'], 'server-side');
   for (const flag of ['PROJECT_VIEWS_V2', 'WHIMWREN_MODEL_DOMAIN_SOURCE_V1', 'WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1', 'WHIMWREN_OWNER_REQUESTS_V1']) {
     for (const value of [undefined, 'false']) {
       const env = { ...requestFixture };
@@ -351,7 +351,7 @@ test('T-W-3 flag on: the seven tools match §12.2 and every existing tool defini
     const [readOnlyHint, destructiveHint, idempotentHint, openWorldHint] = ANNOTATIONS[name];
     assert.deepEqual(tool.annotations, { readOnlyHint, destructiveHint, idempotentHint, openWorldHint }, name);
     // OQ-12 interim: context:read, server-enforced, and the description says connection-self
-    assert.deepEqual(tool._meta, { 'clued/requiredScopes': ['context:read'], 'clued/scopeEnforcement': 'server-side' }, name);
+    assert.deepEqual(tool._meta, { 'whimwren/requiredScopes': ['context:read'], 'whimwren/scopeEnforcement': 'server-side' }, name);
     assert.match(tool.description, /Connection-self operation/, name);
     assert.match(tool.description, /never reads or writes your Whimwren context\. Required Whimwren scope: context:read\.$/, name);
     assert.equal(tool.inputSchema.type, 'object', name);

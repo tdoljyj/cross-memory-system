@@ -13,7 +13,7 @@ const active={id:"10000000-0000-4000-8000-000000000090",version:4,provider:"goog
   refresh_enabled:true,database_execution_enabled:false,profile_current:true,
   profile_id:"10000000-0000-4000-8000-000000000091",project_id:"10000000-0000-4000-8000-000000000092",
   profile_version:1,root_folder_id:"fixture-root",root_parent_id:"fixture-parent",managed_root:"/registered/fixture-root",
-  created_by_clued:false,root_stopped:false,root_stop_generation:0,normal_use_enabled:false,
+  created_by_whimwren:false,root_stopped:false,root_stop_generation:0,normal_use_enabled:false,
   physical_location:{status:"verified",source:"google_drive_metadata",path:"我的云端硬盘/Whimwren_资料中心",root_name:"Whimwren_资料中心"}};
 const writeStatus=classes=>({active:true,policy_generation:classes.length+1,
   disclosure_version:"whimwren.storage-modify-disclosure/1",overwrite_disclosure_version:"whimwren.storage-overwrite-disclosure/1",classes});

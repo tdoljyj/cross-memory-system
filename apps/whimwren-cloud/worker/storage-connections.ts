@@ -29,7 +29,7 @@ export const storageConnectionsTool = {
     "The list is not an admission: each storage call still checks its own grant. Reads only; writes nothing.",
   inputSchema: { type: "object", additionalProperties: false, properties: {} },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  _meta: { "clued/scopeEnforcement": "server-side" },
+  _meta: { "whimwren/scopeEnforcement": "server-side" },
   outputSchema: { type: "object", additionalProperties: true },
 };
 

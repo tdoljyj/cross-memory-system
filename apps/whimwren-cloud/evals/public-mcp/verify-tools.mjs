@@ -46,8 +46,8 @@ for (const tool of tools) {
   for (const hint of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"]) {
     assert.equal(typeof tool.annotations?.[hint], "boolean", `${tool.name}: ${hint} missing`);
   }
-  assert.ok(Array.isArray(tool._meta?.["clued/requiredScopes"]), `${tool.name}: required scopes metadata missing`);
-  assert.equal(tool._meta?.["clued/scopeEnforcement"], "server-side", `${tool.name}: scope enforcement metadata missing`);
+  assert.ok(Array.isArray(tool._meta?.["whimwren/requiredScopes"]), `${tool.name}: required scopes metadata missing`);
+  assert.equal(tool._meta?.["whimwren/scopeEnforcement"], "server-side", `${tool.name}: scope enforcement metadata missing`);
   assert.equal(internalPattern.test(tool.name), false, `${tool.name}: internal tool name exposed`);
 }
 // No known tool name survives in the old clued_ form as a whole word anywhere in

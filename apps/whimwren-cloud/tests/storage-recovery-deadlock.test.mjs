@@ -63,7 +63,7 @@ test("the absence probe proves absence only from a 404 by ID and an empty tag se
   const proof = await createGoogleDriveCreateAbsenceProbe({ get_credential: credential(), fetch: d.fetch })(target);
   assert.deepEqual(proof, { contract: CREATE_ABSENT_CONTRACT, ...target });
   assert.deepEqual(d.requests.map(r => r.path), [`/drive/v3/files/${FILE}`, "/drive/v3/files"]);
-  assert.equal(d.requests[1].q, `appProperties has { key='clued_intent_id' and value='${INTENT}' }`);
+  assert.equal(d.requests[1].q, `appProperties has { key='whimwren_intent_id' and value='${INTENT}' } or appProperties has { key='clued_intent_id' and value='${INTENT}' }`);
 });
 
 test("a present or tagged file is not absent; errors and partial pages are not proofs", async () => {

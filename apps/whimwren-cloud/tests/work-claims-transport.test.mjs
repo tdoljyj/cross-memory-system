@@ -77,13 +77,13 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
   // Keyed by the canonical internal name so the schema assertions below are unchanged.
   const byName = Object.fromEntries(on.map((tool) => [tool.name.startsWith('whimwren_')
     ? 'clued_' + tool.name.slice('whimwren_'.length) : tool.name, tool]));
-  assert.deepEqual(byName.clued_work_verify._meta['clued/requiredScopes'], ['context:read']);
+  assert.deepEqual(byName.clued_work_verify._meta['whimwren/requiredScopes'], ['context:read']);
   assert.equal(byName.clued_work_verify.annotations.readOnlyHint, false, 'qualified CI resolve can bind a relation');
   assert.equal(byName.clued_work_verify.annotations.idempotentHint, true);
   assert.equal(byName.clued_work_verify.inputSchema.properties.pr_ref.pattern, '^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,10}$');
   assert.equal(byName.clued_work_verify.annotations.destructiveHint, false);
   for (const name of ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_takeover']) {
-    assert.deepEqual(byName[name]._meta['clued/requiredScopes'], ['context:write'], name);
+    assert.deepEqual(byName[name]._meta['whimwren/requiredScopes'], ['context:write'], name);
     assert.equal(byName[name].annotations.readOnlyHint, false, name);
     assert.match(byName[name].description, /Required Whimwren scope: context:write\.$/);
   }
@@ -149,7 +149,7 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
   assert.match(byName.clued_work_claim.description, /lease_key is the claim's private key: keep it in this session only/);
   assert.match(byName.clued_work_claim.description, /A continuation takes none/);
   assert.match(byName.clued_work_release.inputSchema.properties.evidence_ref.description, /continue without a token/);
-  assert.equal(byName.clued_work_claim._meta['clued/scopeEnforcement'], 'server-side');
+  assert.equal(byName.clued_work_claim._meta['whimwren/scopeEnforcement'], 'server-side');
 });
 
 test('verify schema keeps complete Host properties and closed normal/resolve/edit alternatives without a resolve scope default',async()=>{
@@ -574,7 +574,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
     ...resume,
     whimwren_components: WHIMWREN_COMPONENTS,
     clued_components: WHIMWREN_COMPONENTS,
-    authority_capture_completeness: { state: 'unknown', basis: 'server_observes_only_writes_that_reached_clued', independent_of: 'currentness' },
+    authority_capture_completeness: { state: 'unknown', basis: 'server_observes_only_writes_that_reached_whimwren', independent_of: 'currentness' },
     contract_version: CONTRACT_VERSION,
     agent_contract_sha256: CONTRACT_SHA256,
     active_work_claims: claims.active_work_claims,

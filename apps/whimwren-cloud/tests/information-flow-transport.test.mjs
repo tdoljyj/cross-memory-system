@@ -61,7 +61,7 @@ test('the five Information Flow MCP tools are advertised with scopes, and no pro
   assert.ok(!tools.some((tool) => /promot|confirm|reject|polic|withdrawal/.test(tool.name)),
     'confirmation, promotion, policy and Evidence withdrawal stay Native-only');
   const scopes = Object.fromEntries(tools.filter((tool) => informationFlowPublicTools.includes(tool.name))
-    .map((tool) => [tool.name, tool._meta['clued/requiredScopes']]));
+    .map((tool) => [tool.name, tool._meta['whimwren/requiredScopes']]));
   assert.deepEqual(scopes, {
     whimwren_intake_submit: ['context:write'], whimwren_intake_list: ['context:read'],
     whimwren_intake_withdraw: ['context:write'], whimwren_knowledge_propose: ['context:write'],

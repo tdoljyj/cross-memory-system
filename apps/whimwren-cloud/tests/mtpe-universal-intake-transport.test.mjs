@@ -33,14 +33,14 @@ test('MTPE inspection tools are read-only and route Binding/OAuth calls to the s
     assert.ok(tool, `${name} must be advertised`);
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.destructiveHint, false);
-    assert.deepEqual(tool._meta['clued/requiredScopes'], ['context:read']);
+    assert.deepEqual(tool._meta['whimwren/requiredScopes'], ['context:read']);
     assert.deepEqual(tool.inputSchema, { type: 'object', properties: {}, additionalProperties: false });
   }
   const ownerPin = tools.find((item) => item.name === 'whimwren_mtpe_owner_pin');
   assert.ok(ownerPin);
   assert.equal(ownerPin.annotations.readOnlyHint, false);
   assert.equal(ownerPin.annotations.destructiveHint, false);
-  assert.deepEqual(ownerPin._meta['clued/requiredScopes'], ['context:write']);
+  assert.deepEqual(ownerPin._meta['whimwren/requiredScopes'], ['context:write']);
   assert.deepEqual(ownerPin.inputSchema.required,
     ['operation', 'record_id', 'base_version', 'idempotency_key', 'user_confirmed']);
   // A set names the focus it replaces; null means no focus is expected.

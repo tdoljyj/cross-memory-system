@@ -10,7 +10,7 @@ const fail = (code) => { throw new Error(code); };
 /** BUG-20261007-005: GET-only proof that an attempted create never took effect.
  *
  * A create sends its file with the ID it generated and records beforehand, and
- * tags it with appProperties.clued_intent_id. The effect is absent only when
+ * tags it with appProperties.clued_intent_id (whimwren_intent_id once the writers switch). The effect is absent only when
  * Drive answers 404 for that exact ID AND a search for the intent's tag (trashed
  * files included) finds nothing. Any other answer (the file exists, a tagged file
  * exists, an error, a timeout, a partial page, a credential without namespace
@@ -51,7 +51,7 @@ export function createGoogleDriveCreateAbsenceProbe({
     if (exact.status === 200) return null;
     if (exact.status !== 404) fail("DRIVE_ABSENCE_UNPROVEN");
     const tagged = new URL(DRIVE_API);
-    tagged.searchParams.set("q", `appProperties has { key='clued_intent_id' and value='${intentId}' }`);
+    tagged.searchParams.set("q", `appProperties has { key='whimwren_intent_id' and value='${intentId}' } or appProperties has { key='clued_intent_id' and value='${intentId}' }`);
     tagged.searchParams.set("fields", "files(id),nextPageToken,incompleteSearch");
     tagged.searchParams.set("pageSize", "10");
     tagged.searchParams.set("supportsAllDrives", "true");

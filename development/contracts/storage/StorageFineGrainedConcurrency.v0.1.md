@@ -50,7 +50,7 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
 | 改名、文件移动、替换、移入/移出回收站 | 只有「已生效且可核验」 | 改动没落地、被外部同时改动；同上的撤销与变化 |
 | 目录移动 | 从不自动 | 只能 Owner 原生恢复（A 部分不改变） |
 | storage job 中没记录 attempt 的操作；认领（有无 attempt 均可，认领从不写 Drive） | 准入过期 60 秒后由未尝试释放结清（`whimwren_storage_release_unattempted_v1`，最终定义为 `20261002170000…:28-50` 加 `20261002200000_storage_adopt_p7.sql:410-424` 的补丁） | 只覆盖 cloud 写入者的 storage job journal（`authority_snapshot_v2` 非空），由该 OAuth client 的 Worker 调用；连接断开后不覆盖 |
-| 写入者绑定路径（`clued_resource_center_write_v1`：本地原生写入者、文件系统适配器；不经 storage job 的 legacy 写入也归此类） | 无 | attempt 只记在本地恢复存储（`resource-center-recovery-store.mjs:89-92`）或不记录；写入者可显式置 `uncertain`（`20260926160610…:202-207`）；数据库看不到是否已写 Drive |
+| 写入者绑定路径（`whimwren_resource_center_write_v1`：本地原生写入者、文件系统适配器；不经 storage job 的 legacy 写入也归此类） | 无 | attempt 只记在本地恢复存储（`resource-center-recovery-store.mjs:89-92`）或不记录；写入者可显式置 `uncertain`（`20260926160610…:202-207`）；数据库看不到是否已写 Drive |
 
 **cloud storage job 路径**的写入效果在第一次 Drive 写入前把 provider attempt 持久化到数据库（`storage_job_provider_attempt_v*`，只有它们写这一列），执行器代码从不置 `uncertain`（cloud 写入者令牌仍可经写入者 API 置 `uncertain`，这类 journal 归 I9 (b)）；写入者绑定路径没有这个保证（上表）：`start` 之后它写 Drive 时不再查数据库、也不查准入是否过期（`resource-center-write-client.mjs:66-99`），文件系统适配器写本地盘，可能数小时后才经同步到达 Drive。今天对这类 journal 唯一的「无效果」释放 `fenced_no_effect`（`20260926160610…:180-200`）要求写入者绑定已撤销、Owner 证明执行器已终止、并证明终止后 Drive 上不存在。续传会话地址不保存。第 1 步已把恢复退避上限降到 10 分钟加抖动。
 
@@ -90,7 +90,7 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
   - (b) **兜底**：(a) 未释放的其余全部 started/uncertain journal（**目录移动、认领除外**）——cloud 路径已记录 attempt 的、legacy 模式 cloud job（`authority_snapshot_v2` 为空，`20260928072813…:321`）中未记录 attempt 的、以及写入者绑定路径的全部——cloud 路径已记录 attempt 的在 `I2 时间门 + 2 小时` 之后，其余在 `expires_at + 10 分钟 + 2 小时` 之后；写入者绑定路径的 `expires_at` 为 prepare 后 30 秒（`20260926160610…:158`），这一时限只是策略上限，不是 fence（写入者不查准入是否过期；可以接受，因为结论是冲突而非未生效）。到时：若已有 `verified_result_v2`，先按 `settle_verified` 结清（失败则继续）；否则结案为 `conflict`（观察状态记为「未知」），并按 §4.4 写复核标记与隔离记录（写入者绑定路径按 journal 中的目标、源与名称写）。
   - 每个结论有 Receipt 与 Event。目录移动维持 Owner 原生恢复（SFC §6.2），不在 I9 范围内；它占用根目录写锁的时长不受本方案约束（§6、§7 照此限定）。
 - **I10 空摘要不算匹配**：已登记目录的访问摘要为空时，永远不按「访问一致」处理。
-- **路径划分**：本文的「cloud 路径」指 attempt 由数据库记录的 storage job（`storage_job_provider_attempt_v1` 或 v2，含 legacy 模式的 cloud job）；「写入者绑定路径」指经 `clued_resource_center_write_v1` 的本地原生写入者与文件系统适配器，其 attempt 不在数据库。I1、I2 只适用于 cloud 路径；I12 只适用于写入者绑定路径，不涉及共享的 cloud 写入者绑定。
+- **路径划分**：本文的「cloud 路径」指 attempt 由数据库记录的 storage job（`storage_job_provider_attempt_v1` 或 v2，含 legacy 模式的 cloud job）；「写入者绑定路径」指经 `whimwren_resource_center_write_v1` 的本地原生写入者与文件系统适配器，其 attempt 不在数据库。I1、I2 只适用于 cloud 路径；I12 只适用于写入者绑定路径，不涉及共享的 cloud 写入者绑定。
 - **I12 写入者绑定路径的终止门**（两层）：写入者绑定路径的 journal 结案为冲突后，
   - **任何**复核出口（含「已生效 / 登记观察到的文件」与「放弃登记」）都必须先具备：该写入者绑定已撤销；Owner 证明执行器已终止；Owner 证明本地效果已了结（证据 `local_effect_settled_after_termination`）：该操作涉及的**每个**本地路径（源与目标）都已回到写前状态，或同步客户端已停止且本地根目录已与 Drive 对齐；两种情况都还要求同步客户端在该根目录下**没有待同步的变更**（在线并显示已是最新，或已断开账号、丢弃本地状态后重新对齐），且 Drive 观察在此之后作出；「目标路径不存在」只对新建的目标算作回到写前状态。数据库不记录写入者绑定的种类（`resource_center_writer_bindings_v1`，`20260926160610…:268-276`），所以这项证据对写入者绑定路径的**所有**出口一律要求（不经文件系统同步的写入者，Owner 可直接证明「无本地效果」）；出口所依据的 Drive 观察在这些证据之后作出。
   - 得出「不存在 / 未生效」的出口**另需**：终止后 Drive 上不存在（或语义状态等于写前）的证明，即 `fenced_no_effect` 的 `provider_absence_verified_after_termination`。
@@ -106,7 +106,7 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
 - **接入**：为根目录与每个分区写入访问摘要（与登记同一事务，来自接入时同一次 Drive 读取）。
 - **新建目录、目录移动、认领结算**：总是同时记录访问摘要；读取失败时重试，仍失败则该目录标为「摘要缺失」。
 - **现有目录回填**（不是 Owner 对当前分享状态的批准，只是确认「自登记以来没变」）：
-  - 执行者：专用定时任务，调用只授予该任务的 RPC `clued_storage_access_digest_backfill_v1`，每次一个目录。
+  - 执行者：专用定时任务，调用只授予该任务的 RPC `whimwren_storage_access_digest_backfill_v1`，每次一个目录。
   - 读取凭证：该 profile 所属连接的当前有效凭证，要求同一 `owner_id`、连接登记的根目录等于该 profile 的 `root_folder_id`、该根目录没有被拒绝（`storage_client_denies_v2` 与根目录拒绝）、具备读取范围；每次 Drive 请求前检查凭证剩余有效期（≥ 60 秒）。
   - 对象：只回填**既没有访问摘要也没有分享摘要**的目录（实际上是接入时登记的根目录与分区，以及更早的登记）。已有分享摘要的目录不回填，继续按分享摘要匹配，从不降级为按版本；它们的访问摘要只经目录检查或下一次 P6.2 / P7 结算写入。
   - 两段式：先在事务外用**同一次** `files.get`（`fields=id,version,permissions(...)`）读取版本与权限，版本与权限出自同一个响应；再开提交事务，在 advisory lock `owner:root_folder_id` 下复查 `storage_root_quiet_v1`、登记行的行版本（CAS）与读取前记下的登记版本。
@@ -141,7 +141,7 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
 
 - identity 解析对**祖先**输出身份：Drive ID、名称、父 ID、`trashed`，以及按 §4.1 匹配顺序所需的访问摘要或分享摘要；按摘要匹配的祖先不再输出 Drive `version`，也不进入链哈希。两种摘要都没有的祖先保留版本。
 - **目标对象**（替换目标、改名/移动/回收站的源、新建的目标父目录之外的同名检查）保留自身 Drive `version` 作为准入与 Agent 前置条件（`source_file_version` / `destination_file_version`，SFC §6.1 不变）。
-- `workspace_version`、准入绑定、服务端 `clued_resource_center_authority_v1` 与 `resource_center_directory_match_v1` 同步改为按 §4.1 的匹配顺序（访问摘要 → 分享摘要 → 版本）；`provider_version` 改为只覆盖摘要缺失节点的版本（全部有摘要时为固定值 `sha256("clued.provider-version/empty")`，仍是 64 位十六进制，满足 authority 的格式检查）。
+- `workspace_version`、准入绑定、服务端 `whimwren_resource_center_authority_v1` 与 `resource_center_directory_match_v1` 同步改为按 §4.1 的匹配顺序（访问摘要 → 分享摘要 → 版本）；`provider_version` 改为只覆盖摘要缺失节点的版本（全部有摘要时为固定值 `sha256("clued.provider-version/empty")`，仍是 64 位十六进制，满足 authority 的格式检查）。
 - `load` 返回的 descriptor 增加每个祖先的匹配方式（摘要或版本），执行器与服务端按同一份 descriptor 比较，避免两边口径不一。
 - 效果在持久化 attempt 之后的复核按同一规则比较。
 - **祖先链核对**（新建、改名/移动、替换、回收站的 postcondition）：按登记的 Drive ID 从根走到目标父目录，核对每个节点的 `id`、`name`、`parents[0]`、`trashed=false` 与登记身份一致，根目录的 `parents[0]` 等于登记的 `root_parent_id`；开始与结束各核对一次。目标名称的唯一性检查保留；祖先层的同名检查（`PARENT_AMBIGUOUS`）因按 ID 行走而不再需要。
@@ -171,7 +171,7 @@ I2 时间门之前只能得出第一行。I9 保证即使恢复加载被拒，�
 
 - journal 新增终态 `conflict`；作业结案为 `attention_required`，原因 `PROVIDER_STATE_CONFLICT`，Receipt 操作 `storage_conflict_settle`，记录观察到的语义状态（I9 结案时为「未知」）。暂存件删除规则把 `conflict` 视同已结算。根目录写锁随之释放。
 - **复核标记**：已登记对象的登记行标为「需复核」；新建写一条隔离记录（父 ID、名称、预生成 ID）；改名与移动另写一条目标槽隔离记录（目标父 ID、目标名称）。
-- **强制点**：journal `prepare` 与 `clued_resource_center_authority_v1`。所有写入路径（storage job、legacy 的 `clued_resource_center_write_v1`、管理员 RPC、以后新增的路径）都经过这两处；没有经过这两处的写入路径在第 4 步一并改为经过，或停用。命中以下任一情况时拒绝（`storage_object_under_review`）：
+- **强制点**：journal `prepare` 与 `whimwren_resource_center_authority_v1`。所有写入路径（storage job、legacy 的 `whimwren_resource_center_write_v1`、管理员 RPC、以后新增的路径）都经过这两处；没有经过这两处的写入路径在第 4 步一并改为经过，或停用。命中以下任一情况时拒绝（`storage_object_under_review`）：
   - 目标、源命中复核标记；
   - 新建、改名、移动的目标槽（目标父 ID + 名称）命中隔离记录；
   - 目录移动或移入回收站的源是一个子树，子树内有复核标记或隔离记录；

@@ -106,7 +106,7 @@ test('listed with a closed input schema, read-only and context:read', async () =
   assert.equal(tool.inputSchema.additionalProperties, false);
   assert.deepEqual(tool.inputSchema.required, ['event', 'client_session_id']);
   assert.equal(tool.annotations.readOnlyHint, true);
-  assert.deepEqual(tool._meta['clued/requiredScopes'], ['context:read']);
+  assert.deepEqual(tool._meta['whimwren/requiredScopes'], ['context:read']);
   assert.match(tool.description, /Required Whimwren scope: context:read\.$/u);
 });
 

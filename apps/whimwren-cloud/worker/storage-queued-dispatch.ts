@@ -1,11 +1,11 @@
 /**
- * BUG-20261008-001 (Clued Task f7a4dd7d): queued storage jobs are no longer
+ * BUG-20261008-001 (Whimwren Task f7a4dd7d): queued storage jobs are no longer
  * dispatched only once.
  *
  * The Worker dispatches a job once after submit. When that dispatch is lost, or
  * the database refuses its load (for example while an unsettled job fences the
  * root), the job used to stay queued for good. Every ten minutes this run calls
- * `clued_storage_queued_sweep_v1`, which settles text jobs still queued after
+ * `whimwren_storage_queued_sweep_v1`, which settles text jobs still queued after
  * 2 hours as attention_required (reason DISPATCH_NOT_STARTED) and, with the
  * executor switch on, lists queued jobs of quiet roots with backoff. Each listed
  * job is dispatched exactly as after submit: through the job queue when bound,

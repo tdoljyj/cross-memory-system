@@ -4,7 +4,7 @@
  * local pilot credential. Their exported values must stay equal item by item
  * (checked by apps/whimwren-cloud/tests/resource-center-google-scopes.test.mjs).
  *
- * legacy: drive.file + drive.metadata.readonly (bodies of Clued-created files only).
+ * legacy: drive.file + drive.metadata.readonly (bodies of Whimwren-created files only).
  * normal: legacy + drive.readonly (any body under the registered root, enforced
  *         server-side; no read path uses it before N1).
  * full:   normal + drive (StorageFullCapability P7: modify existing files Whimwren

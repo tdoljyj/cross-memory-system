@@ -306,7 +306,7 @@ test("production wiring rejects a mismatched authority reply before touching the
   const host = createResourceCenterOnlineToolHostFromService({
     trusted_profile: profile,
     authority_endpoint: "https://whimwren.example/v1/resource-center/authority",
-    authority_binding_token: `clued_rcb_${"a".repeat(40)}`,
+    authority_binding_token: `whimwren_rcb_${"a".repeat(40)}`,
     resolve_provider_identity: async () => ({
       root_folder_id: "root-id", root_parent_id: "my-drive", root_folder_version: "1",
       source_file_id: null, source_file_version: null,
@@ -343,7 +343,7 @@ test("production wiring consumes admission when the Drive parent version changes
       request_sha256: binding.request_sha256,
     }),
     authority_endpoint: "https://whimwren.example/v1/resource-center/authority",
-    authority_binding_token: `clued_rcb_${"a".repeat(40)}`,
+    authority_binding_token: `whimwren_rcb_${"a".repeat(40)}`,
     resolve_provider_identity: async () => ({
       root_folder_id: "root-id", root_parent_id: "my-drive", root_folder_version: "1",
       source_file_id: null, source_file_version: null,
@@ -389,7 +389,7 @@ test("pinned Drive metadata and Whimwren service compose without exposing author
         : { files: [] } };
     },
     authority_endpoint: "https://whimwren.example/v1/resource-center/authority",
-    authority_binding_token: `clued_rcb_${"a".repeat(40)}`,
+    authority_binding_token: `whimwren_rcb_${"a".repeat(40)}`,
     prepare_write: testReservation,
     commit_post_write: async ({ binding }) => ({
       status: "committed", receipt_id: "00000000-0000-4000-8000-000000000001",
@@ -434,7 +434,7 @@ test("drive.file visibility failure stops the real Host composition before reser
         parents: ["my-drive"], mimeType: "application/vnd.google-apps.folder", version: "1", trashed: false });
     },
     authority_endpoint: "https://whimwren.example/v1/resource-center/authority",
-    authority_binding_token: `clued_rcb_${"a".repeat(40)}`,
+    authority_binding_token: `whimwren_rcb_${"a".repeat(40)}`,
     authority_fetch: async () => { authorityCalls += 1; throw new Error("must not run"); },
     prepare_write: async () => { writes += 1; throw new Error("must not run"); },
     commit_post_write: async () => { writes += 1; throw new Error("must not run"); },
@@ -464,10 +464,10 @@ test("writer client persists before network and can inspect a lost start without
     persist_recovery: async (value) => { await store.persist_recovery(value); ticket = value; },
   };
   assert.throws(() => createResourceCenterWriteClient({ ...bootstrap,
-    binding_token: `clued_rcb_${"a".repeat(40)}` }), /dedicated writer/);
+    binding_token: `whimwren_rcb_${"a".repeat(40)}` }), /dedicated writer/);
   let calls = 0;
   const client = createResourceCenterWriteClient({ ...bootstrap,
-    binding_token: `clued_rcw_${"a".repeat(40)}`,
+    binding_token: `whimwren_rcw_${"a".repeat(40)}`,
     fetch: async (_url, options) => {
       const body = JSON.parse(options.body);
       calls += 1;
@@ -496,7 +496,7 @@ test("writer client persists before network and can inspect a lost start without
   assert.equal((await client.inspect_recovery(await store.read_recovery(ticket.request_key))).status, "started");
   assert.equal(calls, 3);
   await assert.rejects(store.persist_recovery(ticket), /ALREADY_EXISTS/);
-  assert.equal(JSON.stringify(ticket).includes("clued_rcw_"), false);
+  assert.equal(JSON.stringify(ticket).includes("whimwren_rcw_"), false);
   await fs.appendFile(journalPath, '{"partial":');
   await assert.rejects(store.persist_recovery({ ...ticket,
     request_key: "00000000-0000-4000-8000-000000000099" }), /PARTIAL_RECORD/);
@@ -506,7 +506,7 @@ test("writer client persists before network and can inspect a lost start without
 test("writer client rejects substituted replies and unqualified operations", async () => {
   let calls = 0;
   const client = createResourceCenterWriteClient({
-    endpoint: "https://whimwren.example/v1/resource-center/write", binding_token: `clued_rcw_${"a".repeat(40)}`,
+    endpoint: "https://whimwren.example/v1/resource-center/write", binding_token: `whimwren_rcw_${"a".repeat(40)}`,
     resolve_provider_identity: async () => ({}), verify_postcondition: async () => ({}),
     persist_recovery: async () => {},
     fetch: async (_url, options) => {
@@ -577,7 +577,7 @@ test("non-create operation matrix preserves test files without authority, reserv
 test("unavailable durable recovery storage prevents all service calls", async () => {
   let calls = 0;
   const client = createResourceCenterWriteClient({
-    endpoint: "https://whimwren.example/v1/resource-center/write", binding_token: `clued_rcw_${"a".repeat(40)}`,
+    endpoint: "https://whimwren.example/v1/resource-center/write", binding_token: `whimwren_rcw_${"a".repeat(40)}`,
     resolve_provider_identity: async () => ({}), verify_postcondition: async () => ({}),
     persist_recovery: async () => { throw new Error("disk unavailable"); },
     fetch: async () => { calls += 1; throw new Error("must not call"); },

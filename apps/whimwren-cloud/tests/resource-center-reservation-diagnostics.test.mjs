@@ -16,7 +16,7 @@ import { build, stop } from "esbuild";
 
 const authority = { artifact_id: null, artifact_role: "whimwren_resource", governance_class: "ordinary", delete_authority: false,
   authority_version: "test/1", currentness_identity: "test/1", workspace_version: "test/1" };
-const secret = "private provider reply clued_rcw_secret /private/owner/path";
+const secret = "private provider reply whimwren_rcw_secret /private/owner/path";
 
 async function nativeFixture(t, failureStage) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "reservation-diagnostics-"));
@@ -33,7 +33,7 @@ async function nativeFixture(t, failureStage) {
   let failOnce = true;
   const failAt = stage => { if (failureStage === stage && failOnce) { failOnce = false; throw new Error(secret); } };
   const writer = createResourceCenterWriteClient({ endpoint: "https://writer.example.invalid/v1/resource-center/write",
-    binding_token: "clued_rcw_" + "a".repeat(40),
+    binding_token: "whimwren_rcw_" + "a".repeat(40),
     resolve_provider_identity: async () => { failAt("provider_identity"); return {}; }, verify_postcondition: async () => ({}),
     persist_recovery: async ticket => { tickets.push(ticket); failAt("recovery_ticket"); },
     fetch: async (_url, init) => {
@@ -57,7 +57,7 @@ for (const stage of ["provider_identity", "recovery_ticket"]) {
     assert.equal(result.error_code, "DURABLE_WRITE_PREPARATION_FAILED"); assert.equal(result.side_effects, 0);
     assert.deepEqual(result.reservation_diagnostic, { stage, reservation_status: "not_started",
       reason_code: stage === "provider_identity" ? "RESERVATION_PROVIDER_IDENTITY_UNAVAILABLE" : "RESERVATION_RECOVERY_TICKET_UNAVAILABLE" });
-    assert.deepEqual(f.actions, []); assert.doesNotMatch(JSON.stringify(result), /private provider|clued_rcw_|owner\/path/);
+    assert.deepEqual(f.actions, []); assert.doesNotMatch(JSON.stringify(result), /private provider|whimwren_rcw_|owner\/path/);
     await assert.rejects(fs.stat(f.mutation.destination_path), { code: "ENOENT" });
     const next = { ...f.mutation, destination_path: path.join(path.dirname(f.mutation.destination_path), "unrelated-topic") };
     assert.equal((await f.host.callTool(RESOURCE_CENTER_MUTATION_TOOL, next)).status, "committed");
@@ -89,7 +89,7 @@ for (const stage of ["prepare_rpc", "start_rpc"]) {
     const first = await f.host.callTool(RESOURCE_CENTER_MUTATION_TOOL, f.mutation);
     assert.equal(first.error_code, "DURABLE_WRITE_RESERVATION_FAILED");
     assert.equal(first.reservation_diagnostic.stage, stage); assert.equal(first.reservation_diagnostic.reservation_status, "unknown");
-    assert.doesNotMatch(JSON.stringify(first), /private provider|clued_rcw_|owner\/path/); assert.equal(f.tickets.length, 1);
+    assert.doesNotMatch(JSON.stringify(first), /private provider|whimwren_rcw_|owner\/path/); assert.equal(f.tickets.length, 1);
     const actions = [...f.actions];
     assert.equal((await f.host.callTool(RESOURCE_CENTER_MUTATION_TOOL, f.mutation)).error_code, "POST_WRITE_RECONCILIATION_REQUIRED");
     assert.deepEqual(f.actions, actions); await assert.rejects(fs.stat(f.mutation.destination_path), { code: "ENOENT" });
@@ -167,7 +167,7 @@ for (const mode of ["provider_identity", "begin_rpc", "begin_result", "begin_kno
     assert.deepEqual(cloudDispatchOutcome(result), { status: "denied", reason: { code: expectedCode } });
     assert.deepEqual(logs, [{ event: "storage_cloud_prepare_failed", ...result.reservation_diagnostic },
       { event: "storage_cloud_denied", error_code: result.error_code }]);
-    assert.doesNotMatch(JSON.stringify({ result, logs, outcome: cloudDispatchOutcome(result) }), /private provider|clued_rcw_|owner\/path/);
+    assert.doesNotMatch(JSON.stringify({ result, logs, outcome: cloudDispatchOutcome(result) }), /private provider|whimwren_rcw_|owner\/path/);
   });
 }
 

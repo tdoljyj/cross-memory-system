@@ -5,13 +5,10 @@
 // one name. This file is the one place the old clued_ tool prefix stays:
 //   * a public clued_X name in tools/call is still retired (B8-G) and is
 //     refused like any unknown name (canonicalToolName);
-//   * text that still carries an old whole-word tool name (database messages,
-//     two sha256-pinned modules) is published with the whimwren_ name
-//     (publicToolText);
-//   * three boundaries outside this change still speak clued_X: the database
-//     p_tool of whimwren_oauth_call and the tool names compared inside the
-//     sha256-pinned permission-guidance.ts and result-sanitization.ts
-//     (legacyToolName).
+//   * text that still carries an old whole-word tool name (database messages)
+//     is published with the whimwren_ name (publicToolText);
+//   * one boundary still speaks clued_X: the database p_tool of
+//     whimwren_oauth_call (legacyToolName).
 
 export const LEGACY_TOOL_PREFIX = "clued_";
 export const PUBLIC_TOOL_PREFIX = "whimwren_";
@@ -37,10 +34,9 @@ export function publicToolName(name: string): string {
   return name.startsWith(LEGACY_TOOL_PREFIX) ? PUBLIC_TOOL_PREFIX + name.slice(LEGACY_TOOL_PREFIX.length) : name;
 }
 
-/** whimwren_X -> clued_X, only for the boundaries that still compare the old
- * spelling: the database p_tool of whimwren_oauth_call (its CASE list is a
- * database change of its own) and the sha256-pinned permission-guidance.ts and
- * result-sanitization.ts. Anything else passes through unchanged. */
+/** whimwren_X -> clued_X, only for the database p_tool of whimwren_oauth_call
+ * (its CASE list is a database change of its own). Anything else passes
+ * through unchanged. */
 export function legacyToolName<T>(name: T): T | string {
   if (typeof name !== "string" || !name.startsWith(PUBLIC_TOOL_PREFIX)) return name;
   return LEGACY_TOOL_PREFIX + name.slice(PUBLIC_TOOL_PREFIX.length);
