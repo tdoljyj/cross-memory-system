@@ -389,6 +389,7 @@
   "apps/whimwren-cloud/tests/task-owner-detail-ui.test.mjs": 1,
   "apps/whimwren-cloud/tests/test-runner-concurrency.test.mjs": 1,
   "apps/whimwren-cloud/tests/test-temp-lifecycle.test.mjs": 1,
+  "apps/whimwren-cloud/tests/train-capacity-retry-db.test.mjs": 20,
   "apps/whimwren-cloud/tests/train-executor-db-2.test.mjs": 81,
   "apps/whimwren-cloud/tests/train-executor-db-3.test.mjs": 63,
   "apps/whimwren-cloud/tests/train-executor-db-4.test.mjs": 91,
