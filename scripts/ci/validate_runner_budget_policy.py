@@ -242,13 +242,13 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "model-program-m0.yml": {
-        "control_sha256": "db60f42f44c269aeb91702694f3a11ae2e49a92c6c8739e55887028ea842341a",
+        "control_sha256": "a00f38c26a6990451875752edcbaed7d558483d5f4947655a4db89319a5c3527",  # A2/A3 归档挪动后补 paths 过滤项
         "jobs": {
             "validate-untrusted-hosted": "772a3eb010a62b889d18be7da42b7977415ab9f12d7799199e1700384fc711bc"
         }
     },
     "model-program-m1-entry.yml": {
-        "control_sha256": "ff9bfc2d5d6f17c24c43df171cbdb2d4f1a670eabffc434ba0e71b02b25baf0d",
+        "control_sha256": "3c4db4cbfef30a17153f3ea69085ec8a5e4fc4f35f7f02d61f58fd20524365ca",  # A2/A3 归档挪动后补 paths 过滤项
         "jobs": {
             "validate-untrusted-hosted": "1e35ba7c3040ca729c2e4612cc9eab04c3bc6027af92dd322a848b6077b48394"
         }
@@ -260,7 +260,7 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "model-program-m1-package.yml": {
-        "control_sha256": "4669434ea23dca2c32c456496dd8cbb33caf7e8402117b217e24b4f14fd9b31b",
+        "control_sha256": "0afdf4b47cf808edd5bafc4a50e257c4612c60e80cd1c94d6807eae0f767fc9d",  # A2/A3 归档挪动后补 paths 过滤项
         "jobs": {
             "validate-untrusted-hosted": "306e9ad3c4d0f9a5c337c2463af26cdd211ba92f36dc128805bc2317236c7431"
         }

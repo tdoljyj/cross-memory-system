@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - "development/contracts/model-program/m1/**"
+      # B8-A2/A3: m1/evidence/** 已挪到 archive/ 下，原 m1/** 过滤项不再覆盖这几份 evidence；
+      # scripts/model-program/validate_m1_entry_bindings.py:29-33,155-223 仍读它们。
+      - "archive/development/contracts/model-program/m1/evidence/**"
       - "scripts/model-program/validate_m1_entry_bindings.py"
       - "tests/test_model_program_m1_entry.py"
       - ".github/workflows/model-program-m1-entry.yml"

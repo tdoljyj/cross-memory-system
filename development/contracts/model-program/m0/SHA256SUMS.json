@@ -7,8 +7,8 @@
   "files": [
     {
       "path": ".github/workflows/model-program-m0.yml",
-      "sha256": "b6178319529efc17f85df9a85ffb07d38d95c7a3de02b240b09ca094cb5fbbc5",
-      "bytes": 2647
+      "sha256": "96c8ae2489a8326216d9e8d5fae4db194003f0b646e6ec2176aaebbd1e9b1bc8",
+      "bytes": 2815
     },
     {
       "path": "development/contracts/model-program/m0/contracts/BudgetComputeDeadline.contract.json",
@@ -51,12 +51,12 @@
       "bytes": 321
     },
     {
-      "path": "development/contracts/model-program/m0/evidence/PreM0ReceiptCurrentnessCheck.json",
+      "path": "archive/development/contracts/model-program/m0/evidence/PreM0ReceiptCurrentnessCheck.json",
       "sha256": "4bd8afd00890ece3f905a03a379d83f699c280601e11f0e63e0d32d1dbfe403b",
       "bytes": 709
     },
     {
-      "path": "development/contracts/model-program/m0/evidence/ReadinessSourceLockVerification.json",
+      "path": "archive/development/contracts/model-program/m0/evidence/ReadinessSourceLockVerification.json",
       "sha256": "7f66d9d6e5fc5438228326eeaa764878bb643a91d4a5866a066ae252ff71a4d6",
       "bytes": 4240
     },
@@ -367,8 +367,8 @@
     },
     {
       "path": "scripts/model-program/validate_m0_foundation.py",
-      "sha256": "e8930366f335ae29587ef2e2ff80032a8c53eadf5654924d082bdeb83e68b541",
-      "bytes": 25021
+      "sha256": "d9a3e5b8263740a3ee08bec902a323e4f87476a12f6906359fb6c6582f5e649b",
+      "bytes": 25609
     },
     {
       "path": "tests/fixtures/model-program-m0/fixtures.json",

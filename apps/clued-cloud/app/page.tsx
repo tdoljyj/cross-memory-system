@@ -1321,8 +1321,6 @@ export default function Home() {
 
       <footer>
         <span>{t.copyright}</span>
-        <Link href="/privacy">{locale === "zh-CN" ? "隐私政策" : "Privacy Policy"}</Link>
-        <Link href="/terms">{locale === "zh-CN" ? "服务条款" : "Terms of Service"}</Link>
         <a href="/THIRD-PARTY-NOTICES.txt">{locale === "zh-CN" ? "开源许可" : "Open-source licenses"}</a>
         <span>{t.previewStatus}</span>
       </footer>
