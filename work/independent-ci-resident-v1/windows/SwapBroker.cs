@@ -2531,12 +2531,10 @@ internal sealed class RenewalGateway
         return code==null?0:1;
     }
     const string SelfContract="whimwren.ci.connection-self/1";
-    // The database still answers with the earlier name until its final rename migration.
-    const string EarlierSelfContract="clued.ci.connection-self/1";
     Dictionary<string,object> Self(string hash) {
         var reply=post(rpc+"/rest/v1/rpc/whimwren_ci_connection_self_v1",publicKey,
             Renewal.Json(new { p_token_hash=hash, p_input=new {scope=scope} }));
-        Renewal.Require(Renewal.Str(reply,"status")=="ok" && (Renewal.Str(reply,"contract")==SelfContract || Renewal.Str(reply,"contract")==EarlierSelfContract) &&
+        Renewal.Require(Renewal.Str(reply,"status")=="ok" && Renewal.Str(reply,"contract")==SelfContract &&
             reply.ContainsKey("node") && Renewal.Id(Renewal.Str(reply,"binding_id")),"RENEW_CONNECTION_MISMATCH");
         Renewal.Expires(Renewal.Str(reply,"connection_expires_at"));return reply;
     }

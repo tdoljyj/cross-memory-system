@@ -350,6 +350,10 @@ test('历史封存迁移与第 26 代列车', async t => {
     '20261127123000_fleet_previous_interface_gate_v1.sql', sourceRuleMigration]) {
     await admin.query(await fs.readFile(new URL(name, migrations), 'utf8'));
   }
+  // The clients send only the new interface name: bring this historical gate to it, as the later rename migrations do.
+  const gate = await dbValue(admin, "select pg_get_functiondef('whimwren_private.fleet_require_previous_interface_v1'::regproc) v");
+  assert.ok(gate.includes("'clued.fleet-previous-interface.v1'"));
+  await admin.query(gate.replace("'clued.fleet-previous-interface.v1'", "'whimwren.fleet-previous-interface.v1'"));
   assert.equal(await dbValue(admin,'select source_sha256 v from whimwren_private.fleet_accepted_v1 where grant_id=$1',[old.grantId]), null);
   await admin.query(`update whimwren_private.ci_node_liveness_v1 set reported_source_sha256=$1,
     reported_mode=case when node_id=$2 then 'ACTIVE' else 'STANDBY' end where user_id=$3`, [d.source, holder.id, user]);
@@ -550,7 +554,7 @@ test('甲′：摘牌期探测答不合格、同目标可再摘牌、回岗不�
       ['active', d.sha('source'), true, 'unverified'], JSON.stringify(approved));
     const facts = await d.one(admin, `select n.identity_fingerprint,n.encryption_fingerprint,n.profile_sha256,l.list_version::int,l.list_sha256
       from whimwren_private.ci_nodes_v1 n,whimwren_private.ci_node_list_current_v1(n.user_id,n.project_id) l where n.node_id=$1`, [node.id]);
-    const payload = { schema: 'clued.ci-node-qualification/1', report: { schema: 'clued.ci-node-qualification-report/1',
+    const payload = { schema: 'whimwren.ci-node-qualification/1', report: { schema: 'whimwren.ci-node-qualification-report/1',
       tool: { name: 'fixture', version: '1' }, generated_at: (await dbValue(admin, 'select clock_timestamp() v')).toISOString(),
       host: { os: 'windows', tpm_present: false }, keys: { identity_fingerprint: facts.identity_fingerprint,
         encryption_fingerprint: facts.encryption_fingerprint, identity_key_origin: 'software', encryption_key_origin: 'software' },

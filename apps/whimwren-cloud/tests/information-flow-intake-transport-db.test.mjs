@@ -621,7 +621,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       'whimwren_knowledge_propose', 'whimwren_context_pack']) {
       assert.ok(oauthBody.includes(`when '${name}' then return public.${name}(v_binding.token_hash,v_input);`), name);
     }
-    assert.ok(oauthBody.includes("when 'whimwren_mtpe_owner_pin','clued_mtpe_owner_pin' then"), 'existing OAuth cases are preserved');
+    assert.ok(oauthBody.includes("when 'whimwren_mtpe_owner_pin' then"), 'existing OAuth cases are preserved');
     assert.ok(!/promote|confirmation/.test(oauthBody), 'no promotion or confirmation surface is reachable by OAuth');
 
     // Grants: new core functions are private; each entry is callable only by its own principal kind.

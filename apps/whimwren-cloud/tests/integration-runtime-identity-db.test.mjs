@@ -1002,7 +1002,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     await t.test('T-A11-20(d) REBIND_TO_HOLDER clears H\'s reauth marks raised before b\'s grant and keeps later ones', async () => {
       const p = await conflictPair();
       const mark = async (raisedAt) => (await admin.query(`insert into whimwren_private.integration_reauth_marks_v1(integration_id, reason,
-          raised_by, raised_receipt_id, raised_at) values ($1, 'PROVIDER_RECONFIRMATION', 'CLUED', gen_random_uuid(), $2) returning mark_id`,
+          raised_by, raised_receipt_id, raised_at) values ($1, 'PROVIDER_RECONFIRMATION', 'WHIMWREN', gen_random_uuid(), $2) returning mark_id`,
       [p.h, raisedAt])).rows[0].mark_id;
       const early = await mark('2020-01-01T00:00:00Z');
       const late = await mark(new Date(Date.now() + 60_000).toISOString());

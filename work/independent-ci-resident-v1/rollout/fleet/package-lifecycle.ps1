@@ -657,7 +657,7 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
     }
   }
   $registered = Get-Key $self 'node'
-  if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cnotin @('whimwren.ci.connection-self/1','clued.ci.connection-self/1') -or
+  if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'whimwren.ci.connection-self/1' -or
       $null -eq $registered) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
   $connection.nodeId = Get-Key $registered 'node_id'
   $connection.generation = Get-Key $registered 'binding_generation'
@@ -671,7 +671,7 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
 function Read-FleetLiveProbe($connection) {
   $self = Invoke-FleetNodeRpc $connection 'whimwren_ci_connection_self_v1' @{scope=$connection.scope}
   $registered = Get-Key $self 'node'
-  if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cnotin @('whimwren.ci.connection-self/1','clued.ci.connection-self/1') -or
+  if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'whimwren.ci.connection-self/1' -or
       $null -eq $registered) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
   $read = @{ action='fleet_maintenance'; command='status'; scope=$connection.scope
     node_id=(Get-Key $registered 'node_id'); binding_generation=(Get-Key $registered 'binding_generation') }

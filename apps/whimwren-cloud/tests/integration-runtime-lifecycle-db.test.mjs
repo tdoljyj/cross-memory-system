@@ -592,7 +592,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     const opRestore = async (id, binding, extra = {}) => call(operator({ op: 'restore', idempotency_key: key('restore'),
       integration_id: id, base_version: await version(id), new_binding_id: binding.id ?? binding, ...extra }));
     const mark = async (id, extra = {}) => operator({ op: 'reauth_mark', idempotency_key: key('mark'), integration_id: id,
-      base_version: await version(id), reason: 'PROVIDER_RECONFIRMATION', raised_by: 'CLUED', ...extra });
+      base_version: await version(id), reason: 'PROVIDER_RECONFIRMATION', raised_by: 'WHIMWREN', ...extra });
     const clearMark = async (id, markId) => operator({ op: 'reauth_clear', idempotency_key: key('clear'), integration_id: id,
       base_version: await version(id), mark_id: markId, reason: 'operator cleared' });
     const lifecycle = async (user, id, action, extra = {}) => native(user, { op: 'lifecycle', idempotency_key: key('life'),
@@ -2218,13 +2218,13 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal(await state(x.id), 'ACTIVE');
       const k2 = key('mark');
       const m1 = await operator({ op: 'reauth_mark', idempotency_key: k2, integration_id: x.id, base_version: await version(x.id),
-        reason: 'PROVIDER_RECONFIRMATION', raised_by: 'CLUED' });
+        reason: 'PROVIDER_RECONFIRMATION', raised_by: 'WHIMWREN' });
       assert.equal(m1.status, 'committed', JSON.stringify(m1));
       const m2 = await operator({ op: 'reauth_mark', idempotency_key: k2, integration_id: x.id, base_version: Number(m1.committed_versions[x.id]) - 1,
         reason: 'PROVIDER_RECONFIRMATION', raised_by: 'SECURITY' });
       assert.match(m2.error_code ?? '', /IDEMPOTENCY/i, JSON.stringify(m2));
       const m3 = await operator({ op: 'reauth_mark', idempotency_key: k2, integration_id: x.id, base_version: Number(m1.committed_versions[x.id]) - 1,
-        reason: 'PROVIDER_RECONFIRMATION', raised_by: 'CLUED' });
+        reason: 'PROVIDER_RECONFIRMATION', raised_by: 'WHIMWREN' });
       assert.equal(m3.replayed, true);
       assert.equal(m3.receipt_id, m1.receipt_id);
       const r1 = await opRevoke(x.id);

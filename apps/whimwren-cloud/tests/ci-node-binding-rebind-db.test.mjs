@@ -110,7 +110,7 @@ test('expired node connection recovers under the same identity and the heartbeat
     const gateway = await f.connect(); await setWorkerGatewayCaller(gateway);
     // Synthetic verified-Worker input tests the database's generation fence;
     // cryptographic signature checks themselves remain in ci-node-gateway tests.
-    const command = { protocol: 'clued.ci-node-command/1', operation: 'qualification_report', user_id: f.user, project_id: f.project,
+    const command = { protocol: 'whimwren.ci-node-command/1', operation: 'qualification_report', user_id: f.user, project_id: f.project,
       node_id: node.node_id, binding_id: next.binding_id, binding_generation: 1, node_version: Number(before.version), key_version: 1,
       key_fingerprint: before.identity_fingerprint, payload_sha256: digest('{}'), nonce: 'a'.repeat(43), signature: 'a'.repeat(86),
       job_id: null, execution_generation: 0, train_generation: 0, issued_at_ms: Date.now() - 1000, expires_at_ms: Date.now() + 60000 };

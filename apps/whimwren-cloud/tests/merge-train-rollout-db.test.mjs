@@ -52,6 +52,13 @@ export async function drill(t, { through, activateExecution = true } = {}) {
   const db = await schedulingFixture({ tokenHash: digest(primaryToken), through });
   t.after(db.close);
   const { admin, user, project } = db;
+  if (through && through < '20261231150000') {
+    // The Worker sends only the new command protocol: bring this historical function to it, as the later rename migrations do.
+    const { rows: [{ body }] } = await admin.query(
+      "select pg_get_functiondef('public.whimwren_ci_node_command_v1(text,jsonb,jsonb,jsonb)'::regprocedure) body");
+    assert.ok(body.includes("'clued.ci-node-command/1'"));
+    await admin.query(body.replace("'clued.ci-node-command/1'", "'whimwren.ci-node-command/1'"));
+  }
   const atomicLandingQualificationRef = uuid();
   const scope = `project:${project}`;
   const keyScope = { tenantId: user, projectId: project, repositoryId, targetBranch: 'main' };
@@ -132,7 +139,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     const { value: now } = await one(admin, 'select floor(extract(epoch from clock_timestamp())*1000)::float8 value');
     const payload = { protocol_version: TRAIN_PROTOCOL_VERSION, action, repository_id: repositoryId,
       target_branch: 'main', source_manifest_sha256: source, ...fields };
-    const header = { protocol: 'clued.ci-node-command/1', operation: 'merge_train_v2', ...trust.principal,
+    const header = { protocol: 'whimwren.ci-node-command/1', operation: 'merge_train_v2', ...trust.principal,
       node_id: node.id, node_version: trust.node.version, key_version: trust.node.key_version,
       key_fingerprint: trust.node.identity_fingerprint, payload_sha256: digest(api.ciCanonicalJson(payload)),
       nonce: randomBytes(32).toString('base64url'), job_id: null, execution_generation: 0, train_generation: 0,

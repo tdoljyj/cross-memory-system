@@ -13,8 +13,6 @@ import { CI_MAX_PAYLOAD_BYTES, ciCanonicalJson, verifyCiIdentitySignature, verif
 
 export const CI_NODE_COMMAND_PATH = '/v1/ci/node';
 export const CI_NODE_STATUS_PATH = '/v1/ci/node/status';
-// Installed nodes send the old contract name until their package is replaced; the signature covers the name they sent.
-const RENEW_CONTRACTS = new Set<unknown>([renewContract.contract, 'clued.ci-connection-renew/1']);
 export const CI_CONNECTION_RENEW_PATH = new URL(renewContract.endpoint).pathname;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -124,7 +122,7 @@ export async function handleCiConnectionRenew(request: Request, limits: RenewLim
     // A global installation may know only its machine identity and the old proof.
     // All selector keys are still signed; only a probe can ask to resolve them.
     const discover = !yielding && input.new_token_hash === null && input.node_id === null && input.old_binding_id === null && input.generation === null;
-    ensure(RENEW_CONTRACTS.has(input.contract) && (input.kind === 'ci' || input.kind === 'upgrade')
+    ensure(input.contract === renewContract.contract && (input.kind === 'ci' || input.kind === 'upgrade')
       && (!yielding || input.action === 'yield' && input.kind === 'ci' && input.new_token_hash === null)
       && (discover && input.project_id === null || typeof input.project_id === 'string' && UUID.test(input.project_id))
       && (discover || ['node_id','old_binding_id'].every(k => typeof input[k] === 'string' && UUID.test(input[k]))

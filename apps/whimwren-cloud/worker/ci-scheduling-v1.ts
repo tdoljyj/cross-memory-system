@@ -2,8 +2,6 @@
 // CI node gateway (ci-node-gateway-v1.ts), which owns the transport and the database call.
 // A mathematical signature check grants no execution authority and consumes no nonce.
 export const CI_SIGNATURE_PROTOCOL = 'whimwren.ci-node-command/1';
-// Installed nodes sign the old protocol name until their package is replaced; the signature covers the name they sent.
-const CI_SIGNATURE_PROTOCOLS = new Set<unknown>([CI_SIGNATURE_PROTOCOL, 'clued.ci-node-command/1']);
 const MAX_BYTES = 65536;
 // A payload may carry a full 64 KiB sealed-drop ciphertext as base64 (Stage 1 cap).
 export const CI_MAX_PAYLOAD_BYTES = 131072;
@@ -173,7 +171,7 @@ const COMMAND_KEYS = [
 ] as const;
 function command(value: unknown): Command {
   const input = object(value); exact(input, COMMAND_KEYS);
-  if (!CI_SIGNATURE_PROTOCOLS.has(input.protocol) || typeof input.operation !== 'string'
+  if (input.protocol !== CI_SIGNATURE_PROTOCOL || typeof input.operation !== 'string'
     || !OPERATIONS.has(input.operation)) invalid();
   for (const key of ['user_id', 'project_id', 'node_id', 'binding_id']) string(input[key], UUID);
   for (const key of ['binding_generation', 'node_version', 'key_version']) integer(input[key], 1);
