@@ -745,7 +745,14 @@ const STEPS = {
       const archived = await m.ordinals.retain(m.config.keepUpgradeOrdinals, j.plan.toUpgradeOrdinal);
       // The Linux half keeps its own three (linux-upgrade-retain); its failure is recorded, the upgrade is done either way.
       const l = await m.linux.retain({ opId: m.opId, upgradeOrdinal: j.plan.toUpgradeOrdinal }, intent.seq);
-      return okd({ archived: archived.length, linuxRetain: l.ok ? 'ok' : (l.code ?? 'failed') });
+      // The old archives are removed beyond the newest three (task 0c51fb42); a failure is recorded, the upgrade is done either way.
+      let pruned = 0, pruneCode = null;
+      try {
+        const p = await m.ordinals.prune();
+        pruned = p.deleted;
+        pruneCode = p.code;
+      } catch { pruneCode = 'PRUNE_FAILED'; }
+      return okd({ archived: archived.length, linuxRetain: l.ok ? 'ok' : (l.code ?? 'failed'), pruned, pruneCode });
     },
   },
 

@@ -494,7 +494,7 @@ test('linuxFailure: journal-safe values only (other characters become ".", lists
   assert.equal(linuxFailure('x', { result: { detail: { long: 'a'.repeat(200) } } }).toolLong.length, 80);
 });
 
-test('retention: the fourth upgradeOrdinal moves upgradeOrdinal 1 into archive\\ whole, nothing is deleted', async t => {
+test('retention: the fourth upgradeOrdinal moves upgradeOrdinal 1 into archive\\ whole (three or fewer archived are all kept)', async t => {
   const env = await makeEnv(t, { packages: ['n2', 'n3', 'n4'] });
   for (const tag of ['n2', 'n3', 'n4']) {
     const op = await openOp(env, tag);
@@ -505,6 +505,54 @@ test('retention: the fourth upgradeOrdinal moves upgradeOrdinal 1 into archive\\
   assert.deepEqual(await fs.readFile(path.join(env.root, 'archive', 'o1', 'config', 'policy.json')), env.pkgs.n1.files.get('config/policy.json'));
   await fs.access(path.join(env.root, 'archive', 'o1', 'ordinal.json'));
   await fs.access(path.join(env.root, 'resident', env.pkgs.n1.residentSha)); // content-addressed directories stay
+});
+
+// Task 0c51fb42: archive\ keeps the newest three plain upgrade ordinals by mtime (Decision 3457378e); rolled-back archives and links stay.
+const seedArchive = async (env, names) => {
+  const dir = path.join(env.root, 'archive');
+  await fs.mkdir(dir, { recursive: true });
+  for (const [i, name] of names.entries()) {
+    await fs.mkdir(path.join(dir, name));
+    await fs.writeFile(path.join(dir, name, 'ordinal.json'), '{}');
+    const when = new Date(Date.UTC(2026, 0, 1 + i));
+    await fs.utimes(path.join(dir, name), when, when);
+  }
+  return dir;
+};
+
+test('retention: archive\\ keeps the newest three plain upgrade ordinals by mtime; rolled-back archives and links are never touched', async t => {
+  const env = await makeEnv(t);
+  const dir = await seedArchive(env, ['g1', 'o1', 'o2', 'o3', 'o4', 'o5', 'o2-rolled-back-x']);
+  const outsideTarget = path.join(env.root, 'link-target');
+  await fs.mkdir(outsideTarget);
+  await fs.writeFile(path.join(outsideTarget, 'keep.txt'), 'x');
+  await fs.symlink(outsideTarget, path.join(dir, 'o9'), 'junction');
+  const op = await openOp(env, 'n2');
+  const r = await runOp(env, op);
+  assert.equal(r.terminal.outcome, 'SUCCEEDED');
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['o2-rolled-back-x', 'o3', 'o4', 'o5', 'o9']);
+  assert.ok((await fs.lstat(path.join(dir, 'o9'))).isSymbolicLink());
+  await fs.access(path.join(outsideTarget, 'keep.txt'));
+  const detail = (await loadJournal(env, op)).steps.find(s => s.step === 'retention').result.detail;
+  assert.equal(detail.pruned, 3);
+  assert.equal(detail.pruneCode, null);
+});
+
+test('retention: a failing delete is recorded as pruneCode and the upgrade still succeeds', async t => {
+  const env = await makeEnv(t);
+  const dir = await seedArchive(env, ['o1', 'o2', 'o3', 'o4', 'o5']);
+  const real = fs.rm;
+  t.mock.method(fs, 'rm', async (p, ...a) => {
+    if (String(p).startsWith(dir)) throw Object.assign(new Error('denied'), { code: 'EPERM' });
+    return real(p, ...a);
+  });
+  const op = await openOp(env, 'n2');
+  const r = await runOp(env, op);
+  assert.equal(r.terminal.outcome, 'SUCCEEDED');
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['o1', 'o2', 'o3', 'o4', 'o5']);
+  const detail = (await loadJournal(env, op)).steps.find(s => s.step === 'retention').result.detail;
+  assert.equal(detail.pruned, 0);
+  assert.equal(detail.pruneCode, 'EPERM');
 });
 
 test('cancel: only before STAGE; it withdraws the pause and the hold', async t => {

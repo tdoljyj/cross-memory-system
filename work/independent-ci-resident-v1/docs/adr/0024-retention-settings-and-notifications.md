@@ -1,6 +1,6 @@
 # 0024：归档保留配置与正常通知
 
-> 节点资源治理 v1（2026-11-12，Owner 决定）取代本文的 `windows`/`linux` 额度、`emptyKeep` 与 `disk` 字段：数值只来自 `config/node-governance-standard.json`（成功类 14 天、失败类 30 天、各 20 GiB、至少 10 个）；清单缺失或为空＝无额外保护；升级序号清理默认启用（最近 3 个升级序号＋当前）；磁盘由节点治理任务判定，执行器只读其状态文件。设置文件只剩 `upgradeOrdinals.protected`。
+> 节点资源治理 v1（2026-11-12，Owner 决定）取代本文的 `windows`/`linux` 额度、`emptyKeep` 与 `disk` 字段：数值只来自 `config/node-governance-standard.json`（成功类 14 天、失败类 30 天、各 20 GiB、至少 10 个）；清单缺失或为空＝无额外保护；升级序号清理默认启用（最近 3 个升级序号＋当前）；磁盘由节点治理任务判定，执行器只读其状态文件。设置文件只剩 `upgradeOrdinals.protected`。升级器回收上线后，upgradeOrdinals.protected 与维护工具随旧路径一并删除。
 
 状态：本地候选；Task `0ee7142e`。本变更不部署配置、不清理主机数据。
 
@@ -28,4 +28,4 @@
 
 `archive/` 现有 ACL 只有 SYSTEM/Administrators 可写，Owner 只读，服务无访问权。因此服务不巡查该目录；伴随程序仅以 Owner 读权限盘点并通知。维护工具 `node tools/retention-generations.mjs --root <resident-root>` 默认预览；实际删除另需明确 `--apply`、Owner 配置及既有维护身份。工具不提权、不改 ACL，也不启动升级服务。它随仓库交付，不假装已取得运行权限。
 
-额度、空清单策略和升级序号清理启用由 Owner 决定。冻结升级通道保持原样；虚拟盘迁移仍属独立 M5-b 工作。Windows 本地测试与静态复核不替代 Linux CI、正式打包和部署验收。
+额度、空清单策略和升级序号清理启用由 Owner 决定。升级序号归档由升级器在 retention 步骤自行回收（普通序号档按落盘时间留最近 3 个，回退与放弃档不删；Windows 与 Linux 同规则；任务 0c51fb42）；虚拟盘迁移仍属独立 M5-b 工作。Windows 本地测试与静态复核不替代 Linux CI、正式打包和部署验收。

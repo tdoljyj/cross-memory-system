@@ -802,6 +802,27 @@ class RetainTests(World):
         self.assertEqual((code, r['status'], r['upgradeOrdinal'], r['keep'], r['kept']), (0, 'LINUX_RETAINED', 5, 3, [3, 4]))
         self.assertEqual(sorted(os.listdir(self.P['archive'])), sorted(['o1', 'o2'] + [f'next-{op}' for op in ops[:4]]))
 
+    def test_archive_keeps_the_newest_three_plain_upgrade_ordinals(self):
+        """Task 0c51fb42: archive/ is pruned by the tool itself (root): plain o<N> by mtime, newest three; given-up, next and links stay."""
+        arch = self.P['archive']
+        os.makedirs(arch)
+        for i, name in enumerate(['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o3-given-up-op', 'next-op']):
+            os.makedirs(f'{arch}/{name}')
+            write(f'{arch}/{name}/x', b'x')
+            os.utime(f'{arch}/{name}', (1_700_000_000 + i * 100, 1_700_000_000 + i * 100))
+        target = os.path.join(self.root, 'link-target')
+        os.makedirs(target)
+        write(f'{target}/keep', b'x')
+        try:
+            os.symlink(target, f'{arch}/o9')
+            link = ['o9']
+        except (OSError, NotImplementedError):
+            link = []  # a Windows account without the symlink right: the link part is checked on Linux in CI
+        r = tool.retain(self.P, self.host, 3, 1, OP2)
+        self.assertEqual(r['deleted'], 3)
+        self.assertEqual(sorted(os.listdir(arch)), ['next-op', 'o3-given-up-op', 'o4', 'o5', 'o6'] + link)
+        self.assertTrue(os.path.exists(f'{target}/keep'))
+
 
 @unittest.skipIf(BASH is None, 'no usable bash (the WSL launcher in System32 is not one)')
 class ReinstallTests(World):
