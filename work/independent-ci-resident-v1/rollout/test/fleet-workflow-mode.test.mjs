@@ -86,3 +86,58 @@ test('--workflow 只在作业里、有令牌时成立；令牌给 gh、各环进
   assert.equal(typeof deps.admitRelease, 'function');
   assert.equal(fleetDatabaseUrl('postgres://u:p@h/d?uselibpqcompat=true'), 'postgres://u:p@h/d');
 });
+
+// ---- 任务 51776de0 PR-B：工作流模式下 prepare 让路、不等 Owner、退出码只认 SEALED 与 SUPERSEDED ----
+import { prepareCommit, publishCommit } from '../fleet/publish.mjs';
+import * as publishModule from '../fleet/publish.mjs';
+
+const COMMIT_B = 'c'.repeat(40);
+// a gh that answers only the compare of main...commit and refuses everything else (a tag, a Release, a read of the Release all fail loudly)
+const compareOnly = status => { const calls = []; const gh = args => {
+  calls.push(args.join(' '));
+  if (args[0] === 'api' && /\/compare\/main\.\.\./.test(args[1] ?? '')) return { status: 0, stdout: JSON.stringify({ status }), stderr: '' };
+  throw new Error('不得有别的 gh 调用：' + args.join(' '));
+}; return Object.assign(gh, { calls }); };
+
+test('工作流模式：main 已前进（compare=behind）——prepare 让给后一次 push，返回 FLEET_RELEASE_SUPERSEDED，不建 tag 不开单；ahead、diverged 仍拒；本机模式 behind 仍拒', async () => {
+  const gh = compareOnly('behind');
+  const r = await prepareCommit({ commit: COMMIT_B, dir: 'unused', out: 'unused', ghCommand: gh, deps: { workflowMode: true } });
+  assert.equal(r.status, 'FLEET_RELEASE_SUPERSEDED');
+  assert.equal(r.commit, COMMIT_B);
+  assert.equal(gh.calls.length, 1, '只问了一次 main，没有别的写');
+  for (const status of ['ahead', 'diverged']) {
+    await assert.rejects(prepareCommit({ commit: COMMIT_B, dir: 'unused', out: 'unused', ghCommand: compareOnly(status), deps: { workflowMode: true } }),
+      { code: 'FLEET_RELEASE_MAIN_CHANGED' }, status);
+  }
+  await assert.rejects(prepareCommit({ commit: COMMIT_B, dir: 'unused', out: 'unused', ghCommand: compareOnly('behind'), deps: {} }), { code: 'FLEET_RELEASE_MAIN_CHANGED' });
+});
+
+test('工作流模式：publish 遇到让路就原样返回，不进接受门；门没有当场批就只读一次（wait=0），本机模式照旧等', async () => {
+  const sealed = [];
+  const seal = async options => { sealed.push(options.wait); return { status: 'FLEET_ACCEPTANCE_WAITING_OWNER', confirmUrl: 'https://kooyumi.pixelgrav.com/confirm/x' }; };
+  const prepared = { request: 'r.json', requestSha256: 'a'.repeat(64) };
+  const base = { commit: COMMIT_B, dir: 'D:/agent-temp/51776de0/no-such-build', out: 'out' };
+  const superseded = await publishCommit({ ...base, deps: { workflowMode: true, prepareCommit: async () => ({ status: 'FLEET_RELEASE_SUPERSEDED', commit: COMMIT_B }),
+    seal: async () => assert.fail('让路后不得进接受门') } });
+  assert.equal(superseded.status, 'FLEET_RELEASE_SUPERSEDED');
+  const waiting = await publishCommit({ ...base, deps: { workflowMode: true, prepareCommit: async () => prepared, seal } });
+  assert.equal(waiting.status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  await publishCommit({ ...base, deps: { prepareCommit: async () => prepared, seal } });
+  assert.deepEqual(sealed, [0, 1440]);
+});
+
+test('工作流模式：终态只有 SEALED 和 SUPERSEDED 退出码为 0，其余（含 ATTACHED、WAITING_OWNER、空）一律为 1；本机模式的规则不变', () => {
+  const { workflowExitCodeOf, exitCodeOf } = publishModule;
+  assert.equal(typeof workflowExitCodeOf, 'function');
+  for (const status of ['FLEET_ACCEPTANCE_SEALED', 'FLEET_RELEASE_SUPERSEDED']) assert.equal(workflowExitCodeOf({ status }), 0, status);
+  for (const status of ['FLEET_ACCEPTANCE_WAITING_OWNER', 'FLEET_ACCEPTANCE_ATTACHED', 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', 'FLEET_ACCEPTANCE_REJECTED', 'FLEET_ACCEPTANCE_NOT_OPENED', undefined]) {
+    assert.equal(workflowExitCodeOf({ status }), 1, String(status));
+  }
+  assert.equal(workflowExitCodeOf(null), 1);
+  assert.equal(exitCodeOf({ status: 'FLEET_ACCEPTANCE_WAITING_OWNER' }), 0, '本机模式：等 Owner 不是失败');
+  assert.equal(exitCodeOf({ status: 'FLEET_ACCEPTANCE_ATTACHED' }), 0);
+});
+
+test('workflowDeps 标出工作流模式', () => {
+  assert.equal(workflowDeps({}, jobEnv).workflowMode, true);
+});

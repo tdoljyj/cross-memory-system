@@ -1488,13 +1488,19 @@ async function drillCellOf(file, a, readFile) {
 // branch candidates may be built, released, prepared and drilled to probe; seal is where they stop. Asked of GitHub, not of a local clone that
 // may not have fetched: compare main...<commit> is "identical" or "behind" exactly when the commit is main's or one of its ancestors. An
 // answer that cannot be read refuses as well, but only after runRetried has asked again for its whole budget (r3).
-async function checkCommitOnMain(ghCommand, repo, commit, { exact = false } = {}) {
+// `supersede` (the workflow mode, PLAN-51776de0 PR-B): an exact check that finds main already ahead of the commit (status behind: the commit is
+// an ancestor of the tip) returns 'superseded' instead of refusing; the later push of the same chain publishes. ahead and diverged still refuse.
+async function checkCommitOnMain(ghCommand, repo, commit, { exact = false, supersede = false } = {}) {
   const r = await gh(ghCommand, ['api', `repos/${repo}/compare/main...${commit}`], undefined, { step: 'compare-main' });
   let status = null;
   try { status = r.status === 0 ? JSON.parse(r.stdout).status : null; } catch { status = null; }
   check(typeof status === 'string' && ['identical', 'behind', 'ahead', 'diverged'].includes(status), 'SEAL_MAIN_UNREADABLE', { commit, exit: r.status, stderr: r.stderr });
-  if (exact) check(status === 'identical', 'FLEET_RELEASE_MAIN_CHANGED', { commit, status });
-  else check(status === 'identical' || status === 'behind', 'SEAL_COMMIT_NOT_ON_MAIN', { commit, status });
+  if (exact) {
+    check(status === 'identical' || (supersede && status === 'behind'), 'FLEET_RELEASE_MAIN_CHANGED', { commit, status });
+    return status === 'behind' ? 'superseded' : 'identical';
+  }
+  check(status === 'identical' || status === 'behind', 'SEAL_COMMIT_NOT_ON_MAIN', { commit, status });
+  return status;
 }
 
 // The acceptance request on the Release (prepare's step 6, seal's last check before the door): its bytes there, or null when it has none.
@@ -1925,6 +1931,10 @@ export async function seal(options) {
 // The command line's exit code of a seal or prepare that answered: non-zero only for an Owner's rejection, an expired request or a request
 // the workflow did not open (a refusal throws and exits 1 as well); waiting for the Owner is not a failure.
 export const exitCodeOf = r => (['FLEET_ACCEPTANCE_REJECTED', 'FLEET_ACCEPTANCE_NOT_OPENED', SEAL_UNREADABLE].includes(r?.status) ? 1 : 0);
+// The workflow mode's exit code (PLAN-51776de0 PR-B), the one place the rule is written: the job never waits for the Owner, so only a sealed
+// package or a push that yielded to a later one is success; every other end (waiting for the Owner, attached, rejected, nothing) fails the job.
+export const WORKFLOW_SUCCESS = Object.freeze(['FLEET_ACCEPTANCE_SEALED', 'FLEET_RELEASE_SUPERSEDED']);
+export const workflowExitCodeOf = r => (WORKFLOW_SUCCESS.includes(r?.status) ? 0 : 1);
 
 // A completed prepare can resume against its tag, Release and acceptance door
 // even when main has advanced. A new prepare still needs exact-main admission.
@@ -1951,9 +1961,12 @@ export async function publishCommit({ commit, dir, out, images, transportBase, p
     }
   }
   const clock = deps.clock ?? Date.now;
-  prepared ??= await prepareCommit({ commit, dir, out, images, transportBase, prereqDirectory, repo, index, ghCommand, deps, now: clock(), requireDelivery: true });
-  const sealed = await seal({ request: prepared.request, expectedRequestSha256: prepared.requestSha256, repo, index, ghCommand,
-    wait, onPending, onNotice, deps, now: clock() });
+  prepared ??= await (deps.prepareCommit ?? prepareCommit)({ commit, dir, out, images, transportBase, prereqDirectory, repo, index, ghCommand, deps, now: clock(), requireDelivery: true });
+  // main moved on before this push built anything: the later push publishes (workflow mode only; see prepareCommit)
+  if (prepared.status === 'FLEET_RELEASE_SUPERSEDED') return prepared;
+  // the workflow mode never waits for the Owner: the door is read once, and not approved on the spot ends as WAITING_OWNER (a failed job)
+  const sealed = await (deps.seal ?? seal)({ request: prepared.request, expectedRequestSha256: prepared.requestSha256, repo, index, ghCommand,
+    wait: deps.workflowMode ? 0 : wait, onPending, onNotice, deps, now: clock() });
   return { ...sealed, request: prepared.request, requestSha256: prepared.requestSha256,
     ...(prepared.deliveryPreflight ? { preparePreflight: prepared.deliveryPreflight } : {}),
     ...(prepared.migrationAdmission ? { migrationAdmission: prepared.migrationAdmission } : {}),
@@ -1979,7 +1992,8 @@ function releaseRefusalOf({ rings, error }) {
 export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghCommand = ['gh'], deps = {}, requireDelivery = false, ...options }) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(HEX40.test(commit ?? ''), 'COMMIT_MUST_BE_40_LOWERCASE_HEX');
-  await checkCommitOnMain(ghCommand, repo, commit, { exact: true });
+  const onMain = await checkCommitOnMain(ghCommand, repo, commit, { exact: true, supersede: deps.workflowMode === true });
+  if (onMain === 'superseded') return { status: 'FLEET_RELEASE_SUPERSEDED', commit, note: 'main has moved past this commit: the later push publishes' };
   // The production reconcile (release admission, the preflight run, the migrations production lacks, all inside reconcileFleetRelease in
   // their order) depends only on the repository and this exact main commit: it starts here and runs beside the build and prepare's steps
   // 0-3, and prepare's step 4 joins it before any tag, Release or index write, as before (468e0afd A1). Either side failing waits for the
@@ -2172,6 +2186,7 @@ export function workflowDeps(deps = {}, env = process.env) {
   check(env.GITHUB_ACTIONS === 'true' && token, 'FLEET_WORKFLOW_MODE_REFUSED', { actions: env.GITHUB_ACTIONS ?? null, token: token ? 'set' : 'missing' });
   const executor = inProcessWorkflow({ env });
   return { ...deps,
+    workflowMode: true,
     ghCommand: deps.ghCommand ?? Object.assign(['gh'], { token }),
     admitRelease: deps.admitRelease ?? (async ({ repository, commit }) => {
       const subject = fleetSubject({ ...env, GH_TOKEN: token });
@@ -2233,7 +2248,8 @@ if (import.meta.main) {
   const onPending = pending => console.log(JSON.stringify({ status: 'FLEET_ACCEPTANCE_WAITING_OWNER', ...pending }));
   // 通知是否已到的两行告知原样打一行 JSON（PLAN-owner-confirm-notify-20261205 2.4）：只告知，不改退出码。
   const onNotice = notice => console.log(JSON.stringify(notice));
-  main(process.argv.slice(2), { onPending, onNotice }).then(r => { console.log(JSON.stringify(r)); process.exitCode = exitCodeOf(r); }, e => {
+  const exitCode = process.argv.includes('--workflow') ? workflowExitCodeOf : exitCodeOf;
+  main(process.argv.slice(2), { onPending, onNotice }).then(r => { console.log(JSON.stringify(r)); process.exitCode = exitCode(r); }, e => {
     console.log(JSON.stringify({ status: 'FLEET_RELEASE_REFUSED', code: e?.code ?? 'FLEET_RELEASE_FAILED', detail: e?.detail ?? String(e?.message ?? e).slice(0, 300),
       ...(e?.rings ? { rings: e.rings } : {}) }));
     process.exitCode = 1;

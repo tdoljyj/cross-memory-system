@@ -1,0 +1,151 @@
+name: Clued fleet publish
+
+# Task 51776de0 (PLAN-51776de0-prB-20261214, framework revision 38): a push to main that changes the node package publishes the
+# package by itself, in the same run as the migrations and the Worker release. Called by clued-migrate-on-main.yml's `fleet` job
+# only: the called workflow keeps the caller's GITHUB_WORKFLOW_REF, EVENT_NAME, REF, SHA, RUN_ID and RUN_ATTEMPT, so the push-chain
+# subject (release-admission.mjs fleetSubject) is the one the caller's run has, and the Jobs API names this job
+# `fleet / fleet-publish <fleet_key>` (fleet-plan.mjs JOB_PREFIX).
+#
+# plan decides in this workflow (not in the caller's plan job: a failing fleet-plan must not skip the migrations or the Worker
+# release) and runs the migration gate, so a migration still pending does not halt the key. previous-interfaces replays the previous
+# package's node contract on a hosted Windows runner; fleet-publish records that replay, then builds, tags, uploads and seals in one
+# process (publish.mjs --workflow). No concurrency group here: the caller's group holds the whole run (a called workflow's own
+# top-level group is not known to hold for a call). Not waiting for the Owner: anything but a sealed or superseded package ends
+# in failure, which halts this key until a tool or the package changes.
+on:
+  workflow_call:
+    secrets:
+      CLUED_ATTESTATION_DATABASE_URL_V2:
+        required: true
+      CLUED_MIGRATION_DATABASE_URL:
+        required: true
+
+permissions: {}
+
+jobs:
+  plan:
+    name: fleet-plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: clued-release
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      fleet: ${{ steps.fleet_plan.outputs.fleet }}
+      fleet_key: ${{ steps.fleet_plan.outputs.fleet_key }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Plan the fleet package
+        id: fleet_plan
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node work/independent-ci-resident-v1/rollout/fleet/fleet-plan.mjs plan
+      - name: Require the fleet migrations applied
+        if: ${{ steps.fleet_plan.outputs.fleet == 'publish' }}
+        timeout-minutes: 3
+        env:
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          EXPECTED_RELEASE_SHA: ${{ github.sha }}
+        run: node work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs after-migrate
+
+  previous-interfaces:
+    needs: plan
+    if: ${{ needs.plan.outputs.fleet == 'publish' }}
+    runs-on: windows-2025
+    # The steps' own timeouts (62) plus five minutes for the runner's set-up and post steps.
+    timeout-minutes: 67
+    permissions:
+      contents: read
+    outputs:
+      evidence: ${{ steps.replay.outputs.evidence }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Install isolated replay dependencies
+        timeout-minutes: 20
+        shell: bash
+        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
+      - name: Replay the previous sealed package interfaces
+        id: replay
+        timeout-minutes: 30
+        shell: bash
+        env:
+          NODE_OPTIONS: ''
+        run: node scripts/ci/clued-fleet-accept.mjs previous-interfaces
+
+  fleet-publish:
+    # The Jobs API name is `fleet / fleet-publish <key>` (the caller's job id, no name): fleet-plan.mjs reads a failed key from it.
+    name: fleet-publish ${{ needs.plan.outputs.fleet_key }}
+    needs: [plan, previous-interfaces]
+    # A failed replay still runs this job so that it ends in failure and halts the key, instead of being skipped.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && needs.plan.outputs.fleet == 'publish' }}
+    runs-on: ubuntu-24.04
+    environment: clued-release
+    permissions:
+      contents: write
+      checks: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Require the previous package interface replay
+        timeout-minutes: 1
+        env:
+          REPLAY_RESULT: ${{ needs.previous-interfaces.result }}
+        run: |
+          if [ "$REPLAY_RESULT" != success ]; then
+            echo "::error title=上一包接口检查::the previous-interfaces job ended $REPLAY_RESULT; its log says why" >&2
+            exit 1
+          fi
+      - name: Record the previous package interface replay
+        timeout-minutes: 3
+        env:
+          NODE_OPTIONS: ''
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+          FLEET_INTERFACE_RESULT: ${{ needs.previous-interfaces.outputs.evidence }}
+        run: |
+          set -euo pipefail
+          database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/clued-fleet-accept.mjs record-interfaces
+      - name: Build, tag, upload and seal the fleet package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+          NODE_OPTIONS: ''
+        run: node work/independent-ci-resident-v1/rollout/fleet/publish.mjs publish --workflow --commit "$GITHUB_SHA" --dir "$RUNNER_TEMP/fleet-build" --out "$RUNNER_TEMP/fleet-out"

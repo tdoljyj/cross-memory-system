@@ -889,7 +889,7 @@ test("丁′ gate guard: an existing ungated push-only workflow stays admitted w
   // 3) 修前修后都红（守住口子）：head 多一个触发就不再豁免
   for (const extra of ["  pull_request:\n", "  workflow_dispatch:\n"]) {
     const widened = workflow.replace("on:\n  push:\n    branches: [main]\n", `on:\n  push:\n    branches: [main]\n${extra}`);
-    assert.deepEqual(gateFindings(widened, workflow), ["self_hosted_timeout_raised_ungated:migrate", "self_hosted_timeout_raised_ungated:release"], extra);
+    assert.deepEqual(gateFindings(widened, workflow), ["self_hosted_timeout_raised_ungated:migrate", "self_hosted_timeout_raised_ungated:release", "self_hosted_timeout_raised_ungated:fleet"], extra);
   }
 });
 
@@ -2754,7 +2754,7 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
   // Task cbe653ca: the JIT runner deploy reads the Cloudflare token from clued-ci-jit (main only).
   // Task 6794b63f: the release recover job rolls production back under the release lock in clued-release.
-  assert.deepEqual(holders, ["clued-ci-runner-jit-deploy.yml", "clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-cloud-release-recover.yml", "clued-currentness-post-deploy-attestation.yml",
+  assert.deepEqual(holders, ["clued-ci-runner-jit-deploy.yml", "clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-cloud-release-recover.yml", "clued-currentness-post-deploy-attestation.yml", "clued-fleet-publish.yml",
     "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-reconcile.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml",
     "clued-work-admission.yml"]);
 });
