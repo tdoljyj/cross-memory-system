@@ -1610,8 +1610,10 @@ function Receive-Prereq($item, [string]$partial, [long]$offset) {
 }
 
 # Local and downloaded bytes both have to match the pin before this file can be used; so does a file already at the target,
-# which is otherwise removed and fetched again.
-function Get-Prereq($item, [string]$dest, [scriptblock]$waitBeforeRetry = { param($milliseconds) Start-Sleep -Milliseconds $milliseconds }) {
+# which is otherwise removed and fetched again. Downloads try $urls in order, by default the shared Release fleet-prereqs (when
+# the package's repository is known) and then the pinned URL: a source that fails (404, retries spent, other bytes) hands over
+# to the next, and only the last one's failure stops the run.
+function Get-Prereq($item, [string]$dest, [scriptblock]$waitBeforeRetry = { param($milliseconds) Start-Sleep -Milliseconds $milliseconds }, [string[]]$urls = $null) {
   $target = Join-Path $dest $item['fileName']
   $local = Join-Path $script:From $item['fileName']
   $partial = $target + '.part'
@@ -1626,19 +1628,32 @@ function Get-Prereq($item, [string]$dest, [scriptblock]$waitBeforeRetry = { para
       $len = (Get-Item -LiteralPath $partial).Length
     } else {
       [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-      $maxAttempts = 5
-      $attempts = 0
-      $download = @{ state = 'retry'; reason = 'none' }
-      while ($attempts -lt $maxAttempts) {
-        $offset = if ([IO.File]::Exists($partial)) { (Get-Item -LiteralPath $partial).Length } else { 0 }
-        if ($offset -ge [long]$item['bytes']) { [IO.File]::Delete($partial); $offset = 0 }
-        $attempts++
-        $download = Receive-Prereq $item $partial $offset
-        if ($download.state -notin @('retry', 'restart')) { break }
-        if ($download.state -eq 'restart') { [IO.File]::Delete($partial) }
-        if ($attempts -ge $maxAttempts) { break }
-        $delay = [int](1000 * [Math]::Pow(2, $attempts - 1))
-        & $waitBeforeRetry $delay
+      if ($null -eq $urls) {
+        $urls = @([string]$item['url'])
+        $repository = Get-Variable -Name PrereqStoreRepository -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+        if ($repository) { $urls = @((Get-PrereqStoreUrl $repository $item['sha256'])) + $urls }
+      }
+      $tier = 0
+      foreach ($url in $urls) {
+        $tier++
+        $source = @{ url = $url; bytes = $item['bytes']; fileName = $item['fileName']; sha256 = $item['sha256'] }
+        if ($tier -gt 1) { [IO.File]::Delete($partial) }
+        $maxAttempts = 5
+        $attempts = 0
+        $download = @{ state = 'retry'; reason = 'none' }
+        while ($attempts -lt $maxAttempts) {
+          $offset = if ([IO.File]::Exists($partial)) { (Get-Item -LiteralPath $partial).Length } else { 0 }
+          if ($offset -ge [long]$item['bytes']) { [IO.File]::Delete($partial); $offset = 0 }
+          $attempts++
+          $download = Receive-Prereq $source $partial $offset
+          if ($download.state -notin @('retry', 'restart')) { break }
+          if ($download.state -eq 'restart') { [IO.File]::Delete($partial) }
+          if ($attempts -ge $maxAttempts) { break }
+          $delay = [int](1000 * [Math]::Pow(2, $attempts - 1))
+          & $waitBeforeRetry $delay
+        }
+        if ($tier -ge $urls.Count -or ($download.state -eq 'complete' -and (Get-Item -LiteralPath $partial).Length -eq [long]$item['bytes'] -and
+            (Sha256File $partial) -ceq $item['sha256'])) { break }
       }
       if ($download.state -ne 'complete' -and $download.state -ne 'length') {
         $code = if ($download.state -eq 'refused') { 'PREREQ_DOWNLOAD_REFUSED' } else { 'PREREQ_DOWNLOAD_RETRY_EXHAUSTED' }
@@ -1696,6 +1711,12 @@ function Get-InstallPrereq($item, [string]$dest) {
 $ImageStoreTag = 'fleet-role-images'
 function Get-ImageStoreUrl([string]$repository, [string]$sha256) {
   'https://github.com/' + $repository + '/releases/download/' + $ImageStoreTag + '/sha256-' + $sha256 + '.tar.gz'
+}
+# The shared Release that keeps each pinned prerequisite once, by its sha256 (delivery-assets.mjs PREREQ_STORE_TAG and
+# prereqStoreName; rollout/test/fleet-accept-seal.test.mjs holds the two equal). Get-Prereq tries it before a pinned URL.
+$PrereqStoreTag = 'fleet-prereqs'
+function Get-PrereqStoreUrl([string]$repository, [string]$sha256) {
+  'https://github.com/' + $repository + '/releases/download/' + $PrereqStoreTag + '/sha256-' + $sha256
 }
 # The stored file's length (only to resume its download: its bytes are held to the digest), or $null when the store has none (404).
 function Get-ImageStoreLength([string]$url, [scriptblock]$waitBeforeRetry = { param($milliseconds) Start-Sleep -Milliseconds $milliseconds }) {
@@ -1763,7 +1784,7 @@ function Add-StoredRoleImages($firstSums, [string[]]$present, [string]$acceptanc
       $bytes = Get-ImageStoreLength $url
       if ($null -eq $bytes) { continue }
       [void][IO.Directory]::CreateDirectory($cache)
-      $cached = Get-Prereq @{ fileName = $cacheName; sha256 = $digest; bytes = $bytes; url = $url } $cache
+      $cached = Get-Prereq @{ fileName = $cacheName; sha256 = $digest; bytes = $bytes; url = $url } $cache -urls @($url)
     }
     # As Get-Prereq: copy under a temporary name, check the digest, then move into place, so a killed copy never sits under the name.
     $placed = Join-Path $script:From $name
@@ -3712,6 +3733,10 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     try { $pm = $js.DeserializeObject([IO.File]::ReadAllText($prereqFile)); $prereqNamesInDir = @(@(Get-Key $pm 'items') + @(Get-Key $pm 'debs') | Where-Object { $null -ne $_ } | ForEach-Object { [string](Get-Key $_ 'fileName') }) } catch { $prereqNamesInDir = @() }
   }
   $present = Add-StoredRoleImages $firstSums $present (Join-Path $script:From "$t.acceptance.json")
+  # the package's repository (its acceptance, read as Add-StoredRoleImages does): Get-Prereq takes a pin from its fleet-prereqs first
+  $script:PrereqStoreRepository = $null
+  try { $script:PrereqStoreRepository = [string](Get-Key ($js.DeserializeObject([IO.File]::ReadAllText((Join-Path $script:From "$t.acceptance.json")))) 'repository') } catch { }
+  if ($script:PrereqStoreRepository -cnotmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { $script:PrereqStoreRepository = $null }
   if ($DebugRound) {
     if ($version -cnotmatch '^debug-[a-f0-9]{12}$' -or $present -cnotcontains 'debug-base.json' -or $present -cnotcontains "$t.debug.json" -or
         $present -ccontains "$t.acceptance.json") { Stop-Bootstrap 'assets' 'FLEET_DEBUG_INPUT_REFUSED' $null }

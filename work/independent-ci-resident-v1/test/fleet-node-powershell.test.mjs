@@ -245,14 +245,17 @@ function psLines(command) {
 // Dot-source the real prerequisite step without entering install, and substitute a loopback download server.
 const prereqBody = 'pinned prerequisite bytes';
 const prereqHash = createHash('sha256').update(prereqBody).digest('hex');
-async function downloadPrereq(serve, { sha256 = prereqHash, bytes = prereqBody.length, local = false } = {}) {
+// store: the package's repository is known (as bootstrap reads it from the acceptance), and the shared Release fleet-prereqs answers on
+// this loopback server under the path GitHub gives it (Get-PrereqStoreUrl redefined to this host only)
+async function downloadPrereq(serve, { sha256 = prereqHash, bytes = prereqBody.length, local = false, store = false } = {}) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bootstrap-prereq-'));
   const dest = path.join(work, 'dest');
   const waitLog = path.join(work, 'retry-waits.txt');
-  const ranges = [];
+  const ranges = [], paths = [];
   const server = http.createServer((req, res) => {
     ranges.push(req.headers.range ?? null);
-    serve(ranges.length, req.headers.range, res);
+    paths.push(req.url);
+    serve(ranges.length, req.headers.range, res, req.url);
   });
   try {
     fs.mkdirSync(dest);
@@ -264,7 +267,9 @@ async function downloadPrereq(serve, { sha256 = prereqHash, bytes = prereqBody.l
 $ProgressPreference = 'SilentlyContinue'
 . ${psLiteral(boot)} -From ${psLiteral(work)}
 $script:Work = ${psLiteral(work)}
-$item = @{ fileName = 'fixture.zip'; url = 'http://127.0.0.1:${server.address().port}/fixture.zip'; sha256 = '${sha256}'; bytes = ${bytes} }
+${store ? `$script:PrereqStoreRepository = 'tdoljyj/cross-memory-system'
+function Get-PrereqStoreUrl([string]$repository, [string]$sha256) { 'http://127.0.0.1:${server.address().port}/' + $repository + '/releases/download/fleet-prereqs/sha256-' + $sha256 }` : ''}
+$item =@{ fileName = 'fixture.zip'; url = 'http://127.0.0.1:${server.address().port}/fixture.zip'; sha256 = '${sha256}'; bytes = ${bytes} }
 $file = Get-Prereq $item ${psLiteral(dest)} { param($ms) [IO.File]::AppendAllLines(${psLiteral(waitLog)}, [string[]]@($ms)) }
 @{ sha256 = (Sha256File $file); bytes = (Get-Item -LiteralPath $file).Length } | ConvertTo-Json -Compress`;
     const encoded = Buffer.from(command, 'utf16le').toString('base64');
@@ -274,7 +279,7 @@ $file = Get-Prereq $item ${psLiteral(dest)} { param($ms) [IO.File]::AppendAllLin
         (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr }));
     });
     const waits = fs.existsSync(waitLog) ? fs.readFileSync(waitLog, 'utf8').trim().split(/\r?\n/).map(Number) : [];
-    return { ...result, ranges, waits, files: fs.readdirSync(dest), out: `${result.stdout}\n${result.stderr}` };
+    return { ...result, ranges, paths, waits, files: fs.readdirSync(dest), out: `${result.stdout}\n${result.stderr}` };
   } finally {
     if (server.listening) {
       const closed = once(server, 'close');
@@ -393,6 +398,30 @@ test('bootstrap prerequisite publishes a local copy only if both pins match', { 
     ['BOOTSTRAP_REFUSED', 'PREREQ_HASH_MISMATCH', 'fixture.zip', prereqBody.length]);
   assert.deepEqual(invalid.ranges, []);
   assert.deepEqual(invalid.files, []);
+});
+
+// 4d3278dc T4, T5 (PLAN-4d3278dc §3.2): the node takes a prerequisite from the shared Release fleet-prereqs by its digest before the
+// pinned URL, which is only the fallback.
+const storePath = `/tdoljyj/cross-memory-system/releases/download/fleet-prereqs/sha256-${prereqHash}`;
+test('4d3278dc T4: a prerequisite comes from fleet-prereqs while its pinned URL answers 503: the pinned URL is never asked, no wait', { skip }, async () => {
+  const r = await downloadPrereq((_attempt, range, res, url) => url === storePath
+    ? sendPrereq(res, Number(/^bytes=(\d+)-$/.exec(range ?? '')?.[1] ?? 0)) : res.writeHead(503).end(), { store: true });
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.paths, [storePath], r.out);
+  assert.deepEqual(r.waits, [], r.out);
+  assert.deepEqual(JSON.parse(r.stdout), { sha256: prereqHash, bytes: prereqBody.length }, r.out);
+  assert.deepEqual(r.files, ['fixture.zip']);
+});
+
+test('4d3278dc T5: fleet-prereqs without the file (404) hands over to the pinned URL at once', { skip }, async () => {
+  const r = await downloadPrereq((_attempt, _range, res, url) => url === storePath ? res.writeHead(404).end() : sendPrereq(res, 0), { store: true });
+  assert.equal(r.status, 0, r.out);
+  assert.equal(r.paths.at(-1), '/fixture.zip', r.out);
+  assert.equal(r.paths.filter(p => p === '/fixture.zip').length, 1, r.out);
+  assert.ok(r.paths.filter(p => p === storePath).length <= 1, r.out);
+  assert.deepEqual(r.waits, [], r.out);
+  assert.deepEqual(JSON.parse(r.stdout), { sha256: prereqHash, bytes: prereqBody.length }, r.out);
+  assert.deepEqual(r.files, ['fixture.zip']);
 });
 
 test('bootstrap.ps1 and the launcher print their step lines in the host preparation\'s shape', { skip, timeout: 900_000 }, () => {

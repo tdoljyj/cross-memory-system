@@ -461,28 +461,96 @@ test('前置件缺两项时一次报全两项', async t => {
   for (const name of missing) assert.ok(JSON.stringify(error.detail).includes(name), name);
 });
 
-// What each pinned URL answers to prepare's probe (deps.probePrereq): the pinned length, or what `answers` gives for that file name.
-const probeOf = (answers = {}) => async url => {
-  const pin = PREREQ_PINS.find(p => p.url === url);
-  return answers[pin.fileName]?.(pin) ?? { status: 200, bytes: pin.bytes };
+// 4d3278dc (PLAN-4d3278dc §3.2): every pinned URL down, as snapshot.ubuntu.com was on 12-09: a download fails with HTTP 503 (retry: true). `fetched`: every download asked of a pinned URL. The store is w.prereqStore (publish-fixtures.mjs).
+const STORE_TAG = 'fleet-prereqs';
+const deadUrls = () => {
+  const fetched = [];
+  return { fetched,
+    downloadPrereq: async url => { fetched.push(url); throw Object.assign(new Error('HTTP 503'), { code: 'PREPARE_PREREQ_DOWNLOAD_REFUSED', retry: true }); } };
 };
+const storeNames = (pins = PREREQ_PINS) => pins.map(p => `sha256-${p.sha256}`).sort();
 
-test('efd4b58d：缓存齐全但钉住的地址已 404：prepare 拒绝并一次列全', async t => {
+test('4d3278dc T1：缓存齐全、钉住的地址一律 503：照常写出请求；fleet-prereqs 按摘要存齐每个钉值，且在版本 Release 之前建好', async t => {
   const { w, run } = await publishWorld(t);
-  const dead = ['fixture-deb_1.0_amd64.deb', 'python.bin'];
-  const probePrereq = probeOf(Object.fromEntries(dead.map(name => [name, () => ({ status: 404, bytes: null })])));
-  const error = await run({ checkCandidateBytes: prereqBytesAt, probePrereq }, 'prepare').then(() => null, e => e);
-  assert.equal(error?.code, 'PREPARE_PREREQ_URL_UNAVAILABLE');
-  assert.deepEqual(error.detail.failures.map(f => f.asset).sort(), dead);
+  const { fetched, downloadPrereq } = deadUrls();
+  const result = await run({ checkCandidateBytes: prereqBytesAt, downloadPrereq }, 'prepare').catch(e => e);
+  assert.equal(result.status ?? result.code, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(result.detail ?? null));
+  assert.deepEqual(fetched, [], 'no pinned URL is downloaded');
+  const store = w.prereqStore;
+  assert.deepEqual(store.assets.map(a => a.name).sort(), storeNames(), 'exactly one sha256-<pin> per pinned file');
+  for (const p of PREREQ_PINS) assert.ok(store.assets.find(a => a.name === `sha256-${p.sha256}`).body.equals(p.body), p.fileName);
+  assert.equal(store.creates.length, 1);
+  assert.ok(store.creates[0].includes('--latest=false'), store.creates[0].join(' '));
+  const versionCreated = store.events.findIndex(e => e.tag === w.source.release_tag && e.op === 'create');
+  const storeDone = store.events.findLastIndex(e => e.tag === STORE_TAG);
+  assert.ok(storeDone >= 0 && versionCreated > storeDone, JSON.stringify(store.events));
+});
+
+test('4d3278dc T2：缓存为空、fleet-prereqs 里已有每个钉值、钉住的地址一律 503：从存放处取齐进缓存，照常写出请求', async t => {
+  const { w, run } = await publishWorld(t);
+  const prereqCacheRoot = path.join(w.d, 'empty-cache');
+  w.prereqStore.fill();
+  const { fetched, downloadPrereq } = deadUrls();
+  const result = await run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot, downloadPrereq }, 'prepare').catch(e => e);
+  assert.equal(result.status ?? result.code, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(result.detail ?? null));
+  assert.deepEqual(fetched, [], 'no pinned URL is downloaded');
+  assert.deepEqual(await filesUnder(prereqCacheRoot), cachedPins());
+  assert.deepEqual(w.prereqStore.events.filter(e => e.tag === STORE_TAG), [], 'a complete store is left as it is');
+});
+
+test('4d3278dc T3：缓存与 fleet-prereqs 都空、钉住的地址一律 503：拒 PREPARE_PREREQ_UNREADABLE 并一次列全，什么也不建不传', async t => {
+  const { w, run } = await publishWorld(t);
+  const prereqCacheRoot = path.join(w.d, 'empty-cache');
+  const { fetched, downloadPrereq } = deadUrls();
+  const error = await run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot, downloadPrereq }, 'prepare').then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE', JSON.stringify(error?.detail ?? null));
+  assert.deepEqual(error.detail.failures.map(f => f.asset).sort(), PREREQ_PINS.map(p => p.fileName).sort());
+  assert.ok(error.detail.failures.every(f => f.code === 'PREPARE_PREREQ_UNREADABLE'), JSON.stringify(error.detail.failures));
+  assert.equal(fetched.length, PREREQ_PINS.length * 5, 'each pinned URL is tried its five times');
+  assert.deepEqual(w.prereqStore.events, [], 'no Release is created and nothing is uploaded');
+  assert.deepEqual((await w.calls()).filter(c => c.args[0] === 'release' && ['create', 'upload'].includes(c.args[1])), []);
   await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
 });
 
-test('efd4b58d：钉住的地址活着但长度不是钉值：prepare 同样拒绝', async t => {
+// T6: the node (bootstrap.ps1 Get-Prereq) and publish name the store the same way: its tag and asset name are delivery-assets.mjs's
+// two exports, and bootstrap.ps1's literals are held to them here (this file runs in resident-node; entry-docs.test.mjs runs in no suite).
+test('4d3278dc T6：bootstrap.ps1 的 fleet-prereqs 标签与资产名同 delivery-assets.mjs 一致', async () => {
+  const assets = await import('../fleet/delivery-assets.mjs');
+  assert.equal(typeof assets.prereqStoreName, 'function', 'delivery-assets.mjs exports prereqStoreName');
+  const boot = readFileSync(new URL('../fleet/bootstrap.ps1', import.meta.url), 'utf8');
+  assert.equal(/^\$PrereqStoreTag = '([^']+)'$/m.exec(boot)?.[1], assets.PREREQ_STORE_TAG);
+  assert.equal(assets.PREREQ_STORE_TAG, STORE_TAG);
+  const url = /function Get-PrereqStoreUrl\(\[string\]\$repository, \[string\]\$sha256\) \{\s*'https:\/\/github\.com\/' \+ \$repository \+ '\/releases\/download\/' \+ \$PrereqStoreTag \+ '\/([^']*)' \+ \$sha256(?: \+ '([^']*)')?\s*\}/.exec(boot);
+  assert.ok(url, 'bootstrap.ps1 makes the store address in Get-PrereqStoreUrl');
+  const digest = 'd'.repeat(64);
+  assert.equal(`${url[1]}${digest}${url[2] ?? ''}`, assets.prereqStoreName(digest));
+  assert.equal(assets.prereqStoreName(digest), `sha256-${digest}`);
+});
+
+// 4d3278dc: fleet-prereqs is held to the pins, as fleet-role-images is: other bytes under a pin's name are a stale upload, replaced from
+// the cache; other bytes there still after the upload are refused, every such asset at once, before the version's Release is made.
+test('4d3278dc：fleet-prereqs 里某个钉值是别的字节：删掉按缓存重传，读回相符，照常写出请求', async t => {
   const { w, run } = await publishWorld(t);
-  const probePrereq = probeOf({ 'gh.bin': pin => ({ status: 200, bytes: pin.bytes + 1 }) });
-  const error = await run({ checkCandidateBytes: prereqBytesAt, probePrereq }, 'prepare').then(() => null, e => e);
-  assert.equal(error?.code, 'PREPARE_PREREQ_URL_UNAVAILABLE');
-  assert.deepEqual(error.detail.failures.map(f => f.asset), ['gh.bin']);
+  w.prereqStore.fill();
+  const pin = PREREQ_PINS.find(p => p.fileName === 'gh.bin');
+  const stale = w.prereqStore.assets.find(a => a.name === `sha256-${pin.sha256}`);
+  Object.assign(stale, { body: Buffer.alloc(pin.bytes), digest: `sha256:${'0'.repeat(64)}` });
+  const result = await run({ checkCandidateBytes: prereqBytesAt }, 'prepare').catch(e => e);
+  assert.equal(result.status ?? result.code, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(result.detail ?? null));
+  assert.deepEqual(w.prereqStore.assets.map(a => a.name).sort(), storeNames());
+  assert.ok(w.prereqStore.assets.find(a => a.name === stale.name).body.equals(pin.body));
+  assert.deepEqual(w.prereqStore.events.filter(e => e.tag === STORE_TAG), [{ tag: STORE_TAG, op: 'upload', name: stale.name }]);
+});
+
+test('4d3278dc：上传后 fleet-prereqs 读回仍是别的字节：拒 PREPARE_PREREQ_STORE_TAMPERED 并一次列全，不建版本 Release、不写请求', async t => {
+  const { w, run } = await publishWorld(t);
+  const bad = PREREQ_PINS.filter(p => ['gh.bin', 'fixture-deb_1.0_amd64.deb'].includes(p.fileName)).map(p => `sha256-${p.sha256}`).sort();
+  for (const name of bad) w.prereqStore.tampered.add(name);
+  const error = await run({ checkCandidateBytes: prereqBytesAt }, 'prepare').then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_STORE_TAMPERED', JSON.stringify(error?.detail ?? null));
+  assert.deepEqual(error.detail.failures.map(f => f.asset).sort(), bad);
+  assert.ok(error.detail.failures.every(f => f.code === 'PREPARE_PREREQ_STORE_TAMPERED'), JSON.stringify(error.detail.failures));
+  assert.deepEqual(w.prereqStore.events.filter(e => e.tag !== STORE_TAG), [], 'the version Release is not made');
   await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
 });
 
@@ -493,9 +561,8 @@ test('efd4b58d：真实清单的 deb 只钉在同一个 snapshot 时间戳上；
   assert.equal(new Set(stamps).size, 1, 'one timestamp for every deb');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpin'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  // the address rule refuses before any probe or download: neither stand-in is reached
+  // the address rule refuses before any download: the stand-in is not reached
   const refusal = debs => fetchCandidatePrerequisites({ ...manifest, debs }, { root, sleep: async () => {},
-    probe: async () => ({ status: 404, bytes: null }),
     download: async () => { throw Object.assign(new Error('this case has no network'), { retry: false }); } }).then(() => null, e => e);
   const [first, ...rest] = manifest.debs;
   const pool = await refusal([{ ...first, url: first.url.replace(`https://snapshot.ubuntu.com/ubuntu/${stamps[0]}/`, 'http://archive.ubuntu.com/ubuntu/') }, ...rest]);

@@ -28,7 +28,11 @@
 //      decision and receipt, then take its pinned kit and Source references. The kit is interpreted by readKit.
 //   2. Bind those references and the exact published kit bytes to the new request and recompute its Source from the checked archive.
 //   3. Prepare the kit's images. Reuse a previous Release image when its digest was bound by that Release's accepted request, or take --image.
-//   4. ensureRelease: the Release and the index row of this build, as they are found.
+//      Before them every pinned prerequisite is taken into the cache by its sha256: the cache, --prereq-directory, the shared Release
+//      fleet-prereqs (asset sha256-<hex>), then its pinned URL (PLAN-4d3278dc §2.1); what none of the four gives is reported at once.
+//   4. ensurePrereqStore: fleet-prereqs (made with --latest=false when GitHub has none) holds every pin under sha256-<hex>, what it lacks
+//      uploaded from the cache and read back (other bytes there still after the upload: PREPARE_PREREQ_STORE_TAMPERED), before anything of
+//      the version is made. Then ensureRelease: the Release and the index row of this build, as they are found.
 //      - neither: the commit must be on GitHub (gh api repos/<repo>/commits/<commit>: GitHub's "no such commit" is PREPARE_COMMIT_NOT_ON_REMOTE,
 //        any other failure PREPARE_COMMIT_LOOKUP_FAILED, to be run again; nothing written yet);
 //        gh release create fleet-node-<v> <tar> <release.json> SHA256SUMS <bootstrap.ps1> <prereq-manifest.json> --repo <repo>
@@ -103,7 +107,7 @@ import { setTimeout as sleepFor } from 'node:timers/promises';
 import os from 'node:os';
 import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, RELEASE_WORKFLOW, statusReader } from './accept-door.mjs';
 import { checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
-import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, NODE_ENTRY_LIMIT_BEFORE_G37, sumsText } from './delivery-assets.mjs';
+import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, NODE_ENTRY_LIMIT_BEFORE_G37, PREREQ_STORE_TAG, prereqStoreName, sumsText } from './delivery-assets.mjs';
 import { deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
 import { deliveryWorkflowClient } from './delivery-workflow.mjs';
@@ -457,6 +461,63 @@ async function checkCommitOnRemote(ghCommand, repo, commit) {
   let got = null;
   try { got = r.status === 0 ? JSON.parse(r.stdout).sha : null; } catch { got = null; }
   check(got === commit, 'PREPARE_COMMIT_LOOKUP_FAILED', { commit, exit: r.status, stderr: r.stderr, note: 'GitHub did not say whether the commit is there: run the same prepare again' });
+}
+
+// prepare's step 4 before the version's Release (PLAN-4d3278dc §2.1): the shared Release fleet-prereqs holds every pinned prerequisite once,
+// as sha256-<hex>, so a node and the next prepare take it by its digest whatever its pinned URL answers. `pins`: the manifest's items and
+// debs; `fileOf`: a pin's file in this machine's cache (step 3 took each one in, held to its pin). A store GitHub has none of is made; an
+// asset missing, half-written or not the pin is (re)uploaded from the cache, then every pin is read back. A stored asset of other bytes is
+// a stale upload, replaced; other bytes still there after the upload are tampering, refused. Every problem is reported at once.
+async function ensurePrereqStore({ ghCommand, repo, commit, pins, fileOf, stage, verifyMain }) {
+  const tag = PREREQ_STORE_TAG;
+  const dir = path.join(stage, 'prereq-store');
+  const unique = [...new Map(pins.map(p => [p.sha256, p])).values()];
+  // what the store holds of one pin: the asset (or null) and whether it is the pin (GitHub's digest, else downloaded and hashed)
+  const held = async (view, p) => {
+    const name = prereqStoreName(p.sha256);
+    const asset = view?.assets.find(x => x.name === name) ?? null;
+    if (!asset || (typeof asset.state === 'string' && asset.state !== 'uploaded') || asset.size !== p.bytes) return { name, asset, ok: false };
+    const there = assetDigest(asset) ?? await fileSha(await downloadAsset(ghCommand, repo, tag, name, dir));
+    return { name, asset, ok: there === p.sha256, there };
+  };
+  let view = await viewReleaseOrNull(ghCommand, repo, tag);
+  const lacking = [];
+  for (const p of unique) { const h = await held(view, p); if (!h.ok) lacking.push({ p, ...h }); }
+  if (view !== null && lacking.length === 0) return;
+  await verifyMain?.();
+  if (view === null) {
+    const notes = 'Every pinned prerequisite of the universal node packages, once, by its sha256 (asset sha256-<hex>).';
+    const created = await gh(ghCommand, ['release', 'create', tag, '--repo', repo, '--target', commit, '--latest=false', '--title', tag, '--notes', notes],
+      undefined, { step: 'release-create', reconcile: async () => (await viewReleaseOrNull(ghCommand, repo, tag)) !== null });
+    view = await viewReleaseOrNull(ghCommand, repo, tag);
+    check(view !== null, 'PUBLISH_GH_RELEASE_CREATE_FAILED', { release: tag, stderr: created.stderr });
+  }
+  await fs.mkdir(dir, { recursive: true });
+  const failures = [];
+  for (const { p, name } of lacking) {
+    try {
+      const old = view.assets.find(x => x.name === name);
+      if (old) {
+        const gone = await gh(ghCommand, ['api', '-X', 'DELETE', old.apiUrl ?? `repos/${repo}/releases/assets/${old.id}`], undefined, { step: 'release-asset-delete' });
+        check(gone.status === 0, 'PUBLISH_GH_RELEASE_ASSET_DELETE_FAILED', { asset: name, stderr: gone.stderr });
+      }
+      const file = path.join(dir, name);
+      await fs.rm(file, { force: true });
+      await fs.link(fileOf(p), file).catch(() => fs.copyFile(fileOf(p), file));
+      const up = await uploadReleaseAsset({ ghCommand, repo, tag, file, differentCode: 'PREPARE_PREREQ_STORE_TAMPERED' });
+      check(up.status === 0, 'PUBLISH_GH_RELEASE_UPLOAD_FAILED', { asset: name, stderr: up.stderr });
+    } catch (error) {
+      failures.push({ code: error?.code ?? 'PUBLISH_GH_RELEASE_UPLOAD_FAILED', asset: name, fileName: p.fileName, detail: error?.detail ?? error?.message ?? String(error) });
+    }
+  }
+  view = await viewReleaseOrNull(ghCommand, repo, tag);
+  for (const { p, name } of lacking) {
+    if (failures.some(f => f.asset === name)) continue;
+    const h = await held(view, p);
+    if (!h.ok) failures.push({ code: h.asset ? 'PREPARE_PREREQ_STORE_TAMPERED' : 'PUBLISH_RELEASE_ASSET_MISSING', asset: name, fileName: p.fileName,
+      pinned: { sha256: p.sha256, bytes: p.bytes }, stored: h.asset && { state: h.asset.state ?? null, size: h.asset.size, sha256: h.there ?? null } });
+  }
+  check(failures.length === 0, failures[0]?.code, { release: tag, failures });
 }
 
 // prepare's step 4 (see the head of this file): the Release and the index row of this build, made or completed, never guessed. `assets`: the
@@ -1212,13 +1273,25 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     //    every local role image: given, else by the sealed template's pin from this machine's cache (fetched from its Release when missing),
     //    else the previous Release's. One content-addressed cache holds both (candidate-preflight.mjs PREREQ_CACHE_ROOT).
     const cacheRoot = deps.prereqCacheRoot ?? PREREQ_CACHE_ROOT;
-    let prereqAt = null;
+    let prereqAt = null, prereqPins = [];
     if (guarded) {
       let prereqManifest = null;
       try { prereqManifest = JSON.parse(await fs.readFile(entry.find(a => a.name === `${tag}.prereq-manifest.json`).file, 'utf8')); } catch { prereqManifest = null; }
-      prereqAt = await fetchCandidatePrerequisites(prereqManifest, { root: cacheRoot, from: prereqDirectory,
-        ...(deps.downloadPrereq ? { download: deps.downloadPrereq } : {}), ...(deps.probePrereq ? { probe: deps.probePrereq } : {}),
-        sleep: deps.sleep ?? sleepFor });
+      // the shared store's copy of a pin, by its digest (step 4 keeps it complete): false when the store or the asset is not there as pinned
+      let storeView = null;
+      const fromStore = async (item, partial) => {
+        storeView ??= viewReleaseOrNull(ghCommand, repo, PREREQ_STORE_TAG);
+        const name = prereqStoreName(item.sha256);
+        const asset = (await storeView)?.assets.find(x => x.name === name);
+        if (!asset || (typeof asset.state === 'string' && asset.state !== 'uploaded') || asset.size !== item.bytes ||
+          (assetDigest(asset) ?? item.sha256) !== item.sha256) return false;
+        const file = await downloadAsset(ghCommand, repo, PREREQ_STORE_TAG, name, path.join(stage, 'prereq-store-read'), item.sha256);
+        await fs.rename(file, partial).catch(async error => { if (error?.code !== 'EXDEV') throw error; await fs.copyFile(file, partial); });
+        return true;
+      };
+      prereqAt = await fetchCandidatePrerequisites(prereqManifest, { root: cacheRoot, from: prereqDirectory, store: fromStore,
+        ...(deps.downloadPrereq ? { download: deps.downloadPrereq } : {}), sleep: deps.sleep ?? sleepFor });
+      prereqPins = [...prereqManifest.items, ...prereqManifest.debs];
     }
     const given = new Map();
     for (const f of images) { const mm = ROLE_IMAGE.exec(path.basename(f)); check(mm, 'FIRST_INSTALL_IMAGE_FILE_NAME_REFUSED', path.basename(f)); given.set(mm[1], f); }
@@ -1332,6 +1405,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
       }
       await reservePackageGeneration(generationTags, s, verifyMain, { released: viewed !== null });
     }
+    if (guarded) await ensurePrereqStore({ ghCommand, repo, commit: s.commit, pins: prereqPins, fileOf: prereqAt, stage, verifyMain });
     await ensureRelease({ ghCommand, repo, index, s, assets: [...releaseAssets, ...transportAssets], stage, verifyMain });
     lap(4);
     // 5. the directory, the kit and the images in it, what the Release lacks uploaded, the whole request held to the Release (the same check

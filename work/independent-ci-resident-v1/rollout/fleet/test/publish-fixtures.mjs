@@ -97,6 +97,63 @@ function fakeRetry(start = 0) {
 }
 const fakeCommand = (state, env = process.env, retry = fakeRetry()) => Object.assign(
   args => runFakeGh(args, { ...env, FAKE_GH_STATE: state }, { fs: fsSync, path, createHash }), { retry });
+// The shared Release fleet-prereqs beside a case's fake Release (PLAN-4d3278dc §2.1): the fake gh holds one Release's assets, so this
+// in-process store answers every gh call naming that tag (view, create, upload, delete-asset) and every read or DELETE of an asset id it
+// gave (ids below the fake's 900_000_000_000 range); anything else goes to `inner`. `events`: every Release create and upload in order, the
+// store's and the forwarded ones ({ tag, op, name }), so a case can hold the store to being complete before the version's Release is made.
+const PREREQ_STORE = 'fleet-prereqs';
+function withPrereqStore(inner) {
+  // `tampered`: asset names whose every upload GitHub is to keep as other bytes (a store someone else writes to)
+  const store = { exists: false, assets: [], events: [], creates: [], nextId: 700_000_000_000, tampered: new Set() };
+  const answer = (stdout = '', status = 0, stderr = '') => ({ status, stdout, stderr });
+  const put = (name, body) => {
+    store.assets = store.assets.filter(a => a.name !== name);
+    store.assets.push({ id: store.nextId++, name, size: body.length, digest: `sha256:${sha(body)}`, state: 'uploaded', body: Buffer.from(body) });
+  };
+  // every pin of the fixture manifest under sha256-<hex>, as an earlier publish leaves the store
+  store.fill = (pins = PREREQ_PINS) => { store.exists = true; for (const p of pins) put(`sha256-${p.sha256}`, p.body); };
+  const repoOf = args => args[args.indexOf('--repo') + 1];
+  const byId = id => store.assets.find(a => String(a.id) === String(id));
+  const command = (args, timeout) => {
+    if (args[0] === 'release' && args[2] === PREREQ_STORE) {
+      const repo = repoOf(args);
+      if (args[1] === 'create') {
+        if (store.exists) return answer('', 1, 'HTTP 422: Validation Failed (Release.tag_name already_exists)');
+        store.exists = true;
+        store.creates.push(args);
+        store.events.push({ tag: PREREQ_STORE, op: 'create' });
+        return answer(`https://github.com/${repo}/releases/tag/${PREREQ_STORE}`);
+      }
+      if (!store.exists) return answer('', 1, 'release not found');
+      if (args[1] === 'view') {
+        return answer(JSON.stringify({ url: `https://github.com/${repo}/releases/tag/${PREREQ_STORE}`, tagName: PREREQ_STORE,
+          assets: store.assets.map(({ body, ...a }) => ({ ...a, apiUrl: `https://api.github.com/repos/${repo}/releases/assets/${a.id}` })) }));
+      }
+      if (args[1] === 'upload') {
+        const name = path.basename(args[3]);
+        if (store.assets.some(a => a.name === name)) return answer('', 1, 'HTTP 422: Validation Failed (ReleaseAsset.name already_exists)');
+        put(name, store.tampered.has(name) ? Buffer.from(`not ${name}`) : fsSync.readFileSync(args[3]));
+        store.events.push({ tag: PREREQ_STORE, op: 'upload', name });
+        return answer();
+      }
+      if (args[1] === 'delete-asset') { store.assets = store.assets.filter(a => a.name !== args[3]); return answer(); }
+      return answer('', 1, `the fixture store has no ${args[1]}`);
+    }
+    const route = args[0] === 'api' ? String(args.find(x => /\/releases\/assets\/[0-9]+$/.test(String(x))) ?? '') : '';
+    const held = route && byId(route.split('/').pop());
+    if (held) {
+      if (args.includes('DELETE')) { store.assets = store.assets.filter(a => a !== held); return answer(); }
+      const from = Number(/^Range: bytes=(\d+)-$/.exec(String(args.find(x => /^Range: bytes=\d+-$/.test(String(x))) ?? ''))?.[1] ?? 0);
+      if (held.body.length > 0 && from >= held.body.length) return answer('', 1, 'gh: Range Not Satisfiable (HTTP 416)');
+      return answer(held.body.subarray(from));
+    }
+    if (args[0] === 'release' && ['create', 'upload'].includes(args[1])) {
+      store.events.push({ tag: args[2], op: args[1], ...(args[1] === 'upload' ? { name: path.basename(args[3]) } : {}) });
+    }
+    return inner(args, timeout);
+  };
+  return Object.assign(command, { retry: inner.retry, prereqStore: store });
+}
 async function buildReleaseAssets(w) {
   const build = await readBuild(w.build);
   const stage = await fs.mkdtemp(path.join(w.d, 'seed-'));
@@ -173,9 +230,7 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   await fillPrereqCache(prereqCacheRoot);
   // no case reaches the network: a prerequisite the cache lacks is a download that fails
   const downloadPrereq = async url => { throw Object.assign(new Error(`the fixture has no network: ${url}`), { code: 'TEST_NO_NETWORK' }); };
-  // nor does prepare's probe of the pinned URLs: each answers with the length it is pinned to
-  const probePrereq = async url => ({ status: 200, bytes: PREREQ_PINS.find(p => p.url === url)?.bytes ?? null });
-  const deps = { prereqCacheRoot, downloadPrereq, probePrereq, kitOf, readKit: () => ({}), fleetMaterial: async () => ({ formalRoles, installed: { ...carried, ciSourceManifestSha256: templateSource } }),
+  const deps = { prereqCacheRoot, downloadPrereq, kitOf, readKit: () => ({}), fleetMaterial: async () => ({ formalRoles, installed: { ...carried, ciSourceManifestSha256: templateSource } }),
     sourceHash: async args => { s.sourceDrafts.push(args); return { ciSourceManifestSha256: s.sourceOf }; }, readStatus };
   if (version !== VERSION) {
     // A numbered tag no case created reads as a claim made before PARSER_COMMIT (isAncestor false), so the next name is the next number.
@@ -191,7 +246,9 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   // The default exercises subprocess timeouts and environment filtering with fake gh; both shapes carry the fake wait recorder, so a
   // retried call never sleeps for real (PLAN-9a53e7c8 §3.1).
   const fakeRetryOf = fakeRetry();
-  const gh = spawnGh ? Object.assign([process.execPath, w.fake], { retry: fakeRetryOf }) : fakeCommand(w.state, process.env, fakeRetryOf);
+  const gh = spawnGh ? Object.assign([process.execPath, w.fake], { retry: fakeRetryOf }) : withPrereqStore(fakeCommand(w.state, process.env, fakeRetryOf));
+  // the shared prerequisite store of the in-process command (null for the spawned fixture: an unguarded version never reaches it)
+  const prereqStore = gh.prereqStore ?? null;
   // the in-process command's fake wait recorder (null for the spawned fixture, which cannot carry a property)
   const retry = fakeRetryOf;
   const prep = (over = {}) => prepare({ version, dir: w.out, out, images: [image], index: w.index, ghCommand: gh, deps, ...over });
@@ -201,7 +258,7 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   // seal through the door: no Decision record, no Decision, receipt or time anywhere
   const sealDoor = async (over = {}) => seal({ request: requestFile, index: w.index, ghCommand: gh, deps, ...over });
   const sealIt = sealDoor;
-  return { ...w, gh, retry, image, out, s, deps, prep, requestFile, sealIt, sealDoor, door, opens, kitAssets, carried, formalRoles, setState };
+  return { ...w, gh, retry, prereqStore, image, out, s, deps, prep, requestFile, sealIt, sealDoor, door, opens, kitAssets, carried, formalRoles, setState };
 };
 const GRANT = 'a5a5a5a5-1111-4111-8111-0000000000a1', GRANT_RECEIPT = 'b6b6b6b6-2222-4222-8222-0000000000b2';
 const REQUEST_ASSET = `${TAG}.acceptance-request.json`;

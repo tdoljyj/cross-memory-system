@@ -134,38 +134,16 @@ async function downloadPinned(url, file) {
   await pipeline(Readable.fromWeb(response.body), createWriteStream(file));
 }
 
-// What a pinned URL answers now, its body not read: { status, bytes } (bytes: its Content-Length, null when it names none).
-async function probePinned(url) {
-  const response = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(30_000) });
-  const length = response.headers.get('content-length');
-  return { status: response.status, bytes: length === null ? null : Number(length) };
-}
-
-// Why a pinned URL cannot be downloaded from now, or null when it serves the pinned length; retried as a download is (FETCH_ATTEMPTS).
-async function urlUnavailable(item, probe, sleep) {
-  for (let attempt = 1; ; attempt++) {
-    const seen = await probe(item.url).catch(error => ({ status: null, reason: String(error?.cause?.code ?? error?.message ?? error) }));
-    if (seen.status === 200) return seen.bytes === item.bytes ? null : 'Content-Length ' + seen.bytes;
-    const retry = seen.status === null || seen.status >= 500 || seen.status === 408 || seen.status === 429;
-    if (!retry || attempt >= FETCH_ATTEMPTS) return seen.reason ?? 'HTTP ' + seen.status;
-    await sleep(1000 * 2 ** (attempt - 1));
-  }
-}
-
-// Every file the manifest pins, taken into the cache by its sha256 ahead of any slower step: from the cache, from `from` (a directory laid
-// out as bootstrap's -From, debs under debs\) or from its pinned URL. Every pinned URL is probed first, whatever the cache holds: a node
-// whose cache is empty downloads from it, so a URL that no longer serves the pinned length refuses the candidate. Every file that cannot
-// be had is reported at once. The function checkCandidatePrerequisites then locates them with.
+// Every file the manifest pins, taken into the cache by its sha256 ahead of any slower step (PLAN-4d3278dc §2.1): from the cache, from
+// `from` (a directory laid out as bootstrap's -From, debs under debs\), from `store` (the shared Release fleet-prereqs, by the digest:
+// (item, partial) => true when it wrote the stored file to partial, false when the store has none) or from its pinned URL, in that order.
+// A pinned URL is only the last of the four: one that is down refuses nothing a tier before it holds (12-09: snapshot.ubuntu.com down
+// refused every candidate when each URL was probed first). Every file that cannot be had is reported at once, with why the store had
+// none. The function checkCandidatePrerequisites then locates them with.
 export async function fetchCandidatePrerequisites(manifest, { root = PREREQ_CACHE_ROOT, from = null, download = downloadPinned,
-  probe = probePinned, sleep = sleepFor } = {}) {
+  store = null, sleep = sleepFor } = {}) {
   const failures = [];
-  const pinned = prereqFiles(manifest);
-  const unavailable = await Promise.all(pinned.map(({ item }) => urlUnavailable(item, probe, sleep)));
-  for (const [index, { item, kind, key }] of pinned.entries()) {
-    if (unavailable[index]) {
-      failures.push({ code: 'PREPARE_PREREQ_URL_UNAVAILABLE', field: key, asset: item.fileName, url: item.url, reason: unavailable[index] });
-      continue;
-    }
+  for (const { item, kind, key } of prereqFiles(manifest)) {
     const fetchPinned = async partial => {
       for (let attempt = 1; ; attempt++) {
         try { return await download(item.url, partial); } catch (error) {
@@ -174,12 +152,20 @@ export async function fetchCandidatePrerequisites(manifest, { root = PREREQ_CACH
         }
       }
     };
+    let fromStore = null;
+    const fetchStored = async partial => {
+      if (store) {
+        try { if (await store(item, partial)) return; fromStore = 'not in the store'; } catch (error) { fromStore = error?.code ?? error?.message ?? String(error); }
+        await fs.rm(partial, { force: true });
+      }
+      await fetchPinned(partial);
+    };
     const got = await takeByDigest({ root, sha256: item.sha256, bytes: item.bytes, name: item.fileName,
-      local: from && path.join(from, ...(kind === 'deb' ? ['debs'] : []), item.fileName), download: fetchPinned })
+      local: from && path.join(from, ...(kind === 'deb' ? ['debs'] : []), item.fileName), download: fetchStored })
       .catch(error => ({ problem: 'unreadable', reason: error?.code ?? error?.message ?? String(error) }));
     if (got.problem) {
       failures.push({ code: { unreadable: 'PREPARE_PREREQ_UNREADABLE', size: 'PREPARE_PREREQ_SIZE_CHANGED', sha256: 'PREPARE_PREREQ_SHA256_CHANGED' }[got.problem],
-        field: key, asset: item.fileName, ...(got.reason ? { reason: got.reason } : {}) });
+        field: key, asset: item.fileName, ...(got.reason ? { reason: got.reason } : {}), ...(fromStore ? { store: fromStore } : {}) });
     }
   }
   check(failures.length === 0, failures[0]?.code, { failures });

@@ -17,6 +17,13 @@ export function storeAssetName(digest) {
   check(HEX64.test(digest ?? ''), 'FLEET_IMAGE_STORE_NAME_REFUSED');
   return `sha256-${digest}.tar.gz`;
 }
+// Every pinned prerequisite is kept once, by its sha256, in one shared Release (PLAN-4d3278dc §2.1): publish fills it, bootstrap.ps1
+// Get-Prereq reads it before a pinned URL and holds the same two literals (rollout/test/fleet-accept-seal.test.mjs T6 holds them equal).
+export const PREREQ_STORE_TAG = 'fleet-prereqs';
+export function prereqStoreName(digest) {
+  check(HEX64.test(digest ?? ''), 'FLEET_PREREQ_STORE_NAME_REFUSED');
+  return `sha256-${digest}`;
+}
 
 export function localImagesOf(kit) {
   const local = Array.isArray(kit?.images?.local) ? kit.images.local : null;
