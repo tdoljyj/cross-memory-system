@@ -51,7 +51,7 @@ test('OAuth approval accepts lifetimes up to 365 days and refuses longer ones', 
     await allowTestIssuerCredentials(admin);
 
     const definition = (await admin.query(`select pg_get_functiondef(
-      'clued_private.ii_pub_clued_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)'::regprocedure) body`)).rows[0].body;
+      'whimwren_private.ii_pub_clued_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)'::regprocedure) body`)).rows[0].body;
     assert.match(definition, /p_expires_at>clock_timestamp\(\)\+interval '365 days'/);
     assert.doesNotMatch(definition, /interval '30 days'/);
     assert.match(definition, /authorization_context_grant_v13/, 'the v13 context-grant adapter is kept');
@@ -60,7 +60,7 @@ test('OAuth approval accepts lifetimes up to 365 days and refuses longer ones', 
     const issuer = hex();
     const resource = 'https://mcp.example.invalid/mcp';
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'consent@example.invalid',now())`, [userId]);
-    await admin.query(`insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'Test gateway')`, [issuer, resource]);
+    await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'Test gateway')`, [issuer, resource]);
 
     const owner = server.getPgClient();
     clients.push(owner);
@@ -72,12 +72,12 @@ test('OAuth approval accepts lifetimes up to 365 days and refuses longer ones', 
       `select public.${name}(${args.map((_, n) => `$${n + 1}`).join(',')}) value`,
       args.map((arg) => (typeof arg === 'object' && arg !== null ? JSON.stringify(arg) : arg)))).rows[0].value;
     const approveFor = async (lifetimeMs) => {
-      const request = await rpc('clued_authorization_prepare_v12', [issuer, {
+      const request = await rpc('whimwren_authorization_prepare_v12', [issuer, {
         request_digest: hex(), client_id: 'consent-client', client_name: 'Consent test',
         redirect_uri: 'https://client.example.invalid/callback', resource, requested_scopes: ['context:read'] }]);
       const selected = [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] }];
       const expires = new Date(Date.now() + lifetimeMs).toISOString();
-      return { expires, result: rpc('clued_authorization_approve_v12', [issuer, request.request_id, request.version, selected, hex(), expires]) };
+      return { expires, result: rpc('whimwren_authorization_approve_v12', [issuer, request.request_id, request.version, selected, hex(), expires]) };
     };
 
     for (const days of [90, 365]) {

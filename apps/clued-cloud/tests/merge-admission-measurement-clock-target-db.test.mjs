@@ -53,7 +53,7 @@ test('formal target clock: current full chain, complete atomic publisher install
       await db.query("alter table supabase_migrations.schema_migrations add constraint clock_history_failure check(version<>'20261011113259')");
       await assert.rejects(apply(),/clock_history_failure/);await db.query('rollback');
       for(const name of ['merge_clock_samples_candidate_v1','clock_source_epoch_candidate_v1','merge_measurement_clock_registration_v1'])
-        assert.equal((await db.query('select to_regclass($1) v',['clued_private.'+name])).rows[0].v,null);
+        assert.equal((await db.query('select to_regclass($1) v',['whimwren_private.'+name])).rows[0].v,null);
       assert.equal((await db.query("select count(*)::int n from pg_event_trigger where evtname like 'clock_source_%'")).rows[0].n,0);
       await db.query('alter table supabase_migrations.schema_migrations drop constraint clock_history_failure');
     });
@@ -62,9 +62,9 @@ test('formal target clock: current full chain, complete atomic publisher install
       const row=(await db.query("select name,md5(array_to_string(statements,'')) md5 from supabase_migrations.schema_migrations where version='20261011113259'")).rows[0];
       assert.equal(row.name,'merge_admission_measurement_clock_target_v1');assert.equal(row.md5,crypto.createHash('md5').update(sql).digest('hex'));
       assert.deepEqual((await db.query("select oid::regprocedure::text signature,proacl::text acl from pg_proc where pronamespace='public'::regnamespace order by 1")).rows,publicBefore);
-      const registration=(await db.query('select * from clued_private.merge_measurement_clock_registration_v1')).rows[0];
+      const registration=(await db.query('select * from whimwren_private.merge_measurement_clock_registration_v1')).rows[0];
       assert.equal(registration.source_version,'20261011113259');assert.equal(registration.trusted_registry_accepted,false);assert.equal(registration.transport_connected,false);
-      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])assert.equal((await db.query("select has_function_privilege($1,'clued_private.clock_source_page_candidate_v1(text,jsonb)','EXECUTE') v",[role])).rows[0].v,false);
+      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])assert.equal((await db.query("select has_function_privilege($1,'whimwren_private.clock_source_page_candidate_v1(text,jsonb)','EXECUTE') v",[role])).rows[0].v,false);
     });
     // Replay any later current migration after the clock source, preserving
     // full-chain order rather than making this test a permanently frozen base.
@@ -72,24 +72,24 @@ test('formal target clock: current full chain, complete atomic publisher install
     const agent=async(r,name,input)=>{try{return await workerGatewayRpc(db,name,r.token,input);}finally{await db.query('reset role');await db.query("select set_config('request.jwt.claims','{}',false)");}};
     const make=async(contexts=['*'])=>{const r={user:uuid(),token:crypto.randomBytes(32).toString('hex')};
       await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[r.user,r.user+'@example.invalid']);
-      r.binding=(await db.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      r.binding=(await db.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'openai','clock-target DB fixture',$2,array['context:read','context:write','audit:read'],$3) returning id`,[r.user,r.token,contexts])).rows[0].id;
       await append(r,'bootstrap');return r;};
-    const append=async(r,key,client=db,context='global')=>client.query("select clued_private.merge_measurement_append_v1($1,$2,'admission_receipt',$3,'{}')",[r.user,context,key]);
-    const epoch=async(r,client=db)=>(await client.query("select clued_private.clock_source_epoch_candidate_v1($1,'merge:owner/repo:main') v",[r.user])).rows[0].v;
-    const seal=async(r,e,client=db)=>(await client.query('select clued_private.clock_source_seal_candidate_v1($1,$2) v',[r.user,e.epoch_id])).rows[0].v;
+    const append=async(r,key,client=db,context='global')=>client.query("select whimwren_private.merge_measurement_append_v1($1,$2,'admission_receipt',$3,'{}')",[r.user,context,key]);
+    const epoch=async(r,client=db)=>(await client.query("select whimwren_private.clock_source_epoch_candidate_v1($1,'merge:owner/repo:main') v",[r.user])).rows[0].v;
+    const seal=async(r,e,client=db)=>(await client.query('select whimwren_private.clock_source_seal_candidate_v1($1,$2) v',[r.user,e.epoch_id])).rows[0].v;
     const page=async(r,z,input={})=>{await db.query("select set_config('request.jwt.claims','{\"role\":\"clued_worker_gateway\"}',false)");
-      try{return (await db.query('select clued_private.clock_source_page_candidate_v1($1,$2) v',[r.token,{seal_id:z.seal_id,...input}])).rows[0].v;}
+      try{return (await db.query('select whimwren_private.clock_source_page_candidate_v1($1,$2) v',[r.token,{seal_id:z.seal_id,...input}])).rows[0].v;}
       finally{await db.query("select set_config('request.jwt.claims','{}',false)");}};
     const all=async(r,z)=>{const out=[];let after=0;for(let n=0;n<1000;n++){const p=await page(r,z,{limit:1,after_sequence:after});out.push(p);if(p.status!=='ok'||!p.has_more)return out;after=p.next_sequence;}throw Error('page cap');};
     const proof=pages=>integrateClockSourceCandidate(JSON.stringify(pages),JSON.stringify({expectedCatalogDigest:pages[0].epoch.catalog_digest,
       expectedFoundationDigest:pages[0].source_digest,queueRef:'merge:owner/repo:main'}));
-    const issue=async(r,ref='merge:owner/repo:main')=>{const task=await agent(r,'clued_record_mutate',{operation:'create',record_type:'task',record_schema_version:1,lifecycle_status:'active',scope:'global',
+    const issue=async(r,ref='merge:owner/repo:main')=>{const task=await agent(r,'whimwren_record_mutate',{operation:'create',record_type:'task',record_schema_version:1,lifecycle_status:'active',scope:'global',
       idempotency_key:uuid(),authority:'observed',confidence_reason:'DB fixture',source_refs:[],source_unavailable_reason:'synthetic',
       mutation:{title:'Clock-target fixture',content:'fixture',type_fields:{execution_bucket:'next'},relations:{}}});assert.equal(task.status,'committed');
-      const result=await agent(r,'clued_work_claim_v1',{scope:'global',task_id:task.target_refs[0].id,write_set:['fixture/'+uuid()],trigger_refs:[ref],
+      const result=await agent(r,'whimwren_work_claim_v1',{scope:'global',task_id:task.target_refs[0].id,write_set:['fixture/'+uuid()],trigger_refs:[ref],
         idempotency_key:uuid(),holder_label:'clock-target fixture',holder_session_ref:'fixture'});assert.equal(result.status,'committed');return result.claim;};
-    const marker=async(r,client=db)=>client.query(`insert into clued_private.work_claim_merge_queue_v1(user_id,merge_ref,head_left_at,left_queued_at,left_claim_id)
+    const marker=async(r,client=db)=>client.query(`insert into whimwren_private.work_claim_merge_queue_v1(user_id,merge_ref,head_left_at,left_queued_at,left_claim_id)
       values($1,'merge:owner/repo:main',clock_timestamp(),'2000-01-01T00:00:00Z',$2) on conflict(user_id,merge_ref) do update set head_left_at=clock_timestamp()`,[r.user,r.user]);
     await t.test('real complete initial queue state and fixed target pages feed the formal pure reader',async()=>{
       const r=await make(),claim=await issue(r),e=await epoch(r),z=await seal(r,e),p=proof(await all(r,z));
@@ -104,16 +104,16 @@ test('formal target clock: current full chain, complete atomic publisher install
     });
     await t.test('current C1 audit signature remains compatible and cannot publicly execute UUID clock cores',async()=>{
       const r=await make();await db.query('begin');
-      try{const result=await agent(r,'clued_mcp_audit_receipts',{context_key:'global',measurement:{limit:1}});assert.equal(result.status,'ok');
-        await db.query('set role clued_worker_gateway');await assert.rejects(db.query("select clued_private.clock_source_epoch_candidate_v1($1,'merge:owner/repo:main')",[r.user]),/permission denied/);
+      try{const result=await agent(r,'whimwren_mcp_audit_receipts',{context_key:'global',measurement:{limit:1}});assert.equal(result.status,'ok');
+        await db.query('set role clued_worker_gateway');await assert.rejects(db.query("select whimwren_private.clock_source_epoch_candidate_v1($1,'merge:owner/repo:main')",[r.user]),/permission denied/);
       }finally{await db.query('rollback');await db.query('reset role');}
     });
     await t.test('unrelated hidden context needs no broad scope; a hidden same-queue member remains unknown',async()=>{
       const r=await make(['global']);await append(r,'unrelated',db,'project:'+uuid());let e=await epoch(r),z=await seal(r,e),p=await page(r,z);assert.equal(p.status,'ok');
-      const c=await issue(r);await db.query('update clued_private.work_claims_v1 set context_key=$2 where claim_id=$1',[c.claim_id,'project:'+uuid()]);
+      const c=await issue(r);await db.query('update whimwren_private.work_claims_v1 set context_key=$2 where claim_id=$1',[c.claim_id,'project:'+uuid()]);
       e=await epoch(r);z=await seal(r,e);p=await page(r,z);assert.equal(p.status,'NOT_MEASURED');assert.deepEqual(p.events,[]);
     });
-    const rawSignature='clued_private.merge_clock_raw_sample_candidate_v1()',rawOriginal=(await db.query('select pg_get_functiondef($1::regprocedure) v',[rawSignature])).rows[0].v;
+    const rawSignature='whimwren_private.merge_clock_raw_sample_candidate_v1()',rawOriginal=(await db.query('select pg_get_functiondef($1::regprocedure) v',[rawSignature])).rows[0].v;
     const provider=`create or replace function ${rawSignature} returns timestamptz language sql volatile set search_path='' as $$select case
       when coalesce(current_setting('clock_target_fixture.raw_us',true),'')='' then clock_timestamp()
       else 'epoch'::timestamptz+current_setting('clock_target_fixture.raw_us')::bigint*interval '1 microsecond' end $$`;
@@ -134,11 +134,11 @@ test('formal target clock: current full chain, complete atomic publisher install
     });
     await t.test('typed source trigger replacement/restoration stays tainted; failed DDL rolls back',async()=>{
       await db.query('create function public.clock_target_noop() returns trigger language plpgsql as $$begin return new;end $$');
-      const original=(await db.query("select pg_get_triggerdef(oid) v from pg_trigger where tgrelid='clued_private.work_claims_v1'::regclass and tgname='merge_measurement_claims_v1_capture'")).rows[0].v;
+      const original=(await db.query("select pg_get_triggerdef(oid) v from pg_trigger where tgrelid='whimwren_private.work_claims_v1'::regclass and tgname='merge_measurement_claims_v1_capture'")).rows[0].v;
       const r=await make(),c=await issue(r),e=await epoch(r);
-      await db.query('begin');await db.query('alter table clued_private.work_claims_v1 disable trigger merge_measurement_claims_v1_capture');await db.query('rollback');assert.equal((await seal(r,e)).candidate_ready,true);
-      try{await db.query('create or replace trigger merge_measurement_claims_v1_capture after insert or update or delete on clued_private.work_claims_v1 for each row execute function public.clock_target_noop()');
-        await db.query("update clued_private.work_claims_v1 set expires_at=expires_at+interval '1 second' where claim_id=$1",[c.claim_id]);}
+      await db.query('begin');await db.query('alter table whimwren_private.work_claims_v1 disable trigger merge_measurement_claims_v1_capture');await db.query('rollback');assert.equal((await seal(r,e)).candidate_ready,true);
+      try{await db.query('create or replace trigger merge_measurement_claims_v1_capture after insert or update or delete on whimwren_private.work_claims_v1 for each row execute function public.clock_target_noop()');
+        await db.query("update whimwren_private.work_claims_v1 set expires_at=expires_at+interval '1 second' where claim_id=$1",[c.claim_id]);}
       finally{await db.query(original.replace(/^CREATE TRIGGER/,'CREATE OR REPLACE TRIGGER'));}
       const z=await seal(r,e);assert.equal(z.catalog_digest,e.catalog_digest);assert.equal(z.ddl_tainted,true);assert.equal(z.candidate_ready,false);
     });

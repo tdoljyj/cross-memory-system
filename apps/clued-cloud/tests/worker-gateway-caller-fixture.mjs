@@ -12,49 +12,49 @@ export const AUTHORIZATION_SUCCESSOR_MIGRATIONS = [
   '20261015172722_consent_future_owned_policies.sql',
 ];
 export const CI_SIGNATURES = [
-  'clued_owner_grant_admission_door_v1(text,jsonb)', 'clued_owner_grant_door_consume_v1(text,jsonb)',
-  'clued_work_verify_v1(text,jsonb)', 'clued_work_claim_adopt_v1(text,jsonb)',
-  'clued_work_merge_slot_return_v1(text,jsonb)', 'clued_work_claims_active_v1(text,jsonb)',
-  'clued_work_merge_slot_touch_v1(text,jsonb)', 'clued_work_merge_slot_holders_v1(text,jsonb)',
+  'whimwren_owner_grant_admission_door_v1(text,jsonb)', 'whimwren_owner_grant_door_consume_v1(text,jsonb)',
+  'whimwren_work_verify_v1(text,jsonb)', 'whimwren_work_claim_adopt_v1(text,jsonb)',
+  'whimwren_work_merge_slot_return_v1(text,jsonb)', 'whimwren_work_claims_active_v1(text,jsonb)',
+  'whimwren_work_merge_slot_touch_v1(text,jsonb)', 'whimwren_work_merge_slot_holders_v1(text,jsonb)',
 ].sort();
-export const CONNECTION_SELF_SIGNATURE = 'clued_ci_connection_self_v1(text,jsonb)';
+export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
 const cloud = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const transition = await fs.readFile(path.join(cloud,'supabase/migrations/20261009070002_worker_gateway_transition_v1.sql'),'utf8');
-export const WORKER_SIGNATURES = [...transition.matchAll(/'(public\.clued_[a-z0-9_]+\([^']*\))'/g)].map(m=>m[1].replace(/^public\./,'')).sort();
+export const WORKER_SIGNATURES = [...transition.matchAll(/'(public\.clued_[a-z0-9_]+\([^']*\))'/g)].map(m=>m[1].replace(/^public\.clued_/,'whimwren_')).sort();
 assert.equal(WORKER_SIGNATURES.length,80);
 assert.equal(new Set(WORKER_SIGNATURES).size,80);
 // The historical gateway closeout stays exactly 80. Only the explicit later
 // physical-start migration adds these two authenticated serving-Worker doors;
 // it adds no anon/Binding/public definer access.
-export const SCAN_START_GATEWAY_SIGNATURES = ['clued_ci_scan_start_hosted_v1(jsonb)', 'clued_ci_scan_start_policy_v1(jsonb)'].sort();
+export const SCAN_START_GATEWAY_SIGNATURES = ['whimwren_ci_scan_start_hosted_v1(jsonb)', 'whimwren_ci_scan_start_policy_v1(jsonb)'].sort();
 // Unified scheduling 2B (20261106090000) adds the CI node signature gateway's
 // two serving-Worker doors, again for the Worker gateway only.
-export const CI_NODE_GATEWAY_SIGNATURES = ['clued_ci_node_command_v1(text,jsonb,jsonb,jsonb)', 'clued_ci_node_trust_v1(text,uuid)'].sort();
-export const WORKER_DUE_SIGNATURE = 'clued_worker_due_v1(text)';
-export const PR_MERGED_EVENT_SIGNATURE = 'clued_work_pr_merged_event_v1(jsonb)';
+export const CI_NODE_GATEWAY_SIGNATURES = ['whimwren_ci_node_command_v1(text,jsonb,jsonb,jsonb)', 'whimwren_ci_node_trust_v1(text,uuid)'].sort();
+export const WORKER_DUE_SIGNATURE = 'whimwren_worker_due_v1(text)';
+export const PR_MERGED_EVENT_SIGNATURE = 'whimwren_work_pr_merged_event_v1(jsonb)';
 // The resident's PR lifecycle report (20261119140000): one more anon CI door, ci-admission only inside.
-export const PR_LIFECYCLE_REPORT_SIGNATURE = 'clued_work_pr_lifecycle_report_v1(text,jsonb)';
+export const PR_LIFECYCLE_REPORT_SIGNATURE = 'whimwren_work_pr_lifecycle_report_v1(text,jsonb)';
 // Whether a universal node package is accepted (20261125100000): one anon reader, no token, read only.
-export const FLEET_ACCEPT_STATUS_SIGNATURE = 'clued_fleet_accept_status_v1(text)';
+export const FLEET_ACCEPT_STATUS_SIGNATURE = 'whimwren_fleet_accept_status_v1(text)';
 // 定向测试准入（PLAN-targeted-balanced-allocation-20261130 §12.1）：节点连接的匿名入口（20261130153000）。
-export const TARGETED_ADMISSION_SIGNATURE = 'clued_ci_targeted_admission_v1(text,jsonb)';
+export const TARGETED_ADMISSION_SIGNATURE = 'whimwren_ci_targeted_admission_v1(text,jsonb)';
 // The CI flaky quarantine list (20261130160000): one anon reader, no token, read only.
-export const FLAKY_QUARANTINE_SIGNATURE = 'clued_ci_flaky_quarantine_v1()';
+export const FLAKY_QUARANTINE_SIGNATURE = 'whimwren_ci_flaky_quarantine_v1()';
 // The Owner's confirmation notices (20261206100000): two gateway RPCs for the Worker's push sender and one anon reader
 // of the fleet acceptance request's notice, no token, read only.
-export const OWNER_NOTIFY_GATEWAY_SIGNATURES = ['clued_owner_notify_due_v1(text,jsonb)', 'clued_owner_notify_report_v1(text,jsonb)'];
-export const FLEET_ACCEPT_NOTICE_SIGNATURE = 'clued_fleet_accept_notice_v1(text)';
+export const OWNER_NOTIFY_GATEWAY_SIGNATURES = ['whimwren_owner_notify_due_v1(text,jsonb)', 'whimwren_owner_notify_report_v1(text,jsonb)'];
+export const FLEET_ACCEPT_NOTICE_SIGNATURE = 'whimwren_fleet_accept_notice_v1(text)';
 // The fleet version prefix (20261213130000): one anon reader, no token, read only.
-export const FLEET_VERSION_PREFIX_SIGNATURE = 'clued_fleet_version_prefix_v1()';
+export const FLEET_VERSION_PREFIX_SIGNATURE = 'whimwren_fleet_version_prefix_v1()';
 // 新加匿名 RPC 时同一提交里要一起改的地方；匿名授权断言红时整句给出（任务 6f6ed4c3）。
 export const ANON_GRANT_HINT = '匿名角色的函数授权必须与该迁移阶段逐项一致。新加匿名 RPC 时同一提交里一起改：本文件的签名常量、CLOSEOUT_SUCCESSOR_GRANTS 与 anonymous 期望；ci-scan-start-native-db.test.mjs 的 anon 期望；迁移登记进 work/independent-ci-resident-v1/rollout/fleet/release-migrations.json 或在 release-migrations-not-required.json 声明理由；发布包代码点名它的，apps/clued-cloud/tests/fleet-node-contract-db.test.mjs 须经桥调用一次（否则 FLEET_PREVIOUS_CONTRACT_UNEXERCISED）';
 // The connection renewal pair (20261119033000): two gateway RPCs.
-export const RENEW_SIGNATURES = ['clued_ci_connection_renew_trust_v1(uuid,uuid,text,text)', 'clued_ci_connection_renew_v1(jsonb)'];
+export const RENEW_SIGNATURES = ['whimwren_ci_connection_renew_trust_v1(uuid,uuid,text,text)', 'whimwren_ci_connection_renew_v1(jsonb)'];
 // The hosted CI identity door (20261206090000): one more serving-Worker door, for the Worker gateway only.
-export const HOSTED_RPC_SIGNATURE = 'clued_ci_hosted_rpc_v1(jsonb,text,jsonb)';
+export const HOSTED_RPC_SIGNATURE = 'whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)';
 // Script identity (20261212000000): the registration tool's RPC and the /script-identity/v1 door's two, gateway only.
-export const SCRIPT_IDENTITY_SIGNATURES = ['clued_script_identity_register_v1(text,jsonb)',
-  'clued_script_identity_rpc_v1(uuid,text,text,jsonb)', 'clued_script_identity_trust_v1(uuid,text)'];
+export const SCRIPT_IDENTITY_SIGNATURES = ['whimwren_script_identity_register_v1(text,jsonb)',
+  'whimwren_script_identity_rpc_v1(uuid,text,text,jsonb)', 'whimwren_script_identity_trust_v1(uuid,text)'];
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   const names=(await fs.readdir(path.join(cloudRoot,'supabase/migrations'))).filter(n=>n.endsWith('_worker_gateway_closeout_v1.sql'));
@@ -66,9 +66,13 @@ export async function setWorkerGatewayCaller(client) {
   await client.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({role:GATEWAY_ROLE})]);
 }
 export async function workerGatewayRpc(client,name,proof,input) {
-  assert.match(name,/^clued_[a-z0-9_]+$/,'only fixed public RPC names');
+  assert.match(name,/^(clued|whimwren)_[a-z0-9_]+$/,'only fixed public RPC names');
   const signature=name+(input===undefined?'(text)':'(text,jsonb)');
-  assert.ok(WORKER_SIGNATURES.includes(signature),'RPC must be a C1 Worker overload: '+signature);
+  // B5b: a database built before the rename is called by its old clued_ names; the manifest keeps the
+  // new whimwren_ names, so accept the same signature under either name.
+  const legacySignature=signature.replace(/^(?:clued|whimwren)_/, m => m.startsWith('clued_') ? 'whimwren_' : 'clued_');
+  assert.ok(WORKER_SIGNATURES.includes(signature)||WORKER_SIGNATURES.includes(legacySignature),
+    'RPC must be a C1 Worker overload: '+signature);
   await setWorkerGatewayCaller(client);
   const result=input===undefined
     ?await client.query(`select public.${name}($1::text) as value`,[proof])
@@ -80,7 +84,7 @@ export async function snapshotCallerCatalog(db) {
     pg_get_userbyid(p.proowner) owner,p.prosecdef,p.proconfig,p.proacl::text acl,
     encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') source_hash
     from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where (n.nspname='public' and p.proname like 'clued_%') or n.nspname='clued_private'
+    where (n.nspname='public' and (p.proname like 'whimwren\\_%' or (p.proname like 'clued\\_%' and to_regnamespace('whimwren'||'_private') is null))) or n.nspname='whimwren_private'
       or (n.nspname='auth' and p.proname in ('uid','jwt')) order by 1,2`)).rows;
 }
 // The sealed closeout (20261010161848) refuses any caller privilege outside its
@@ -91,10 +95,10 @@ export async function snapshotCallerCatalog(db) {
 // constant.
 export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ...RENEW_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
-  ['public.clued_ci_scan_start_hosted_v1(jsonb)', GATEWAY_ROLE],
-  ['public.clued_ci_scan_start_policy_v1(jsonb)', GATEWAY_ROLE],
-  ['public.clued_ci_node_command_v1(text,jsonb,jsonb,jsonb)', GATEWAY_ROLE],
-  ['public.clued_ci_node_trust_v1(text,uuid)', GATEWAY_ROLE],
+  ['public.whimwren_ci_scan_start_hosted_v1(jsonb)', GATEWAY_ROLE],
+  ['public.whimwren_ci_scan_start_policy_v1(jsonb)', GATEWAY_ROLE],
+  ['public.whimwren_ci_node_command_v1(text,jsonb,jsonb,jsonb)', GATEWAY_ROLE],
+  ['public.whimwren_ci_node_trust_v1(text,uuid)', GATEWAY_ROLE],
   ['public.'+WORKER_DUE_SIGNATURE, GATEWAY_ROLE],
   ['public.' + PR_MERGED_EVENT_SIGNATURE, GATEWAY_ROLE],
   ['public.' + HOSTED_RPC_SIGNATURE, GATEWAY_ROLE],
@@ -133,7 +137,36 @@ export async function withRetiredWorkerStandIns(db, body) {
     if (retired) await db.query('drop function public.' + RETIRED_WORKER_SIGNATURES[0]);
   }
 }
+// whether this database still has the old names (the wrapper in legacy-name-fixture.mjs probes on each query)
+async function isLegacy(db) { await db.query('select 1'); return db.legacyNames?.() ?? false; }
+// The closeout's manifest arrays, read from its own text so that there is one list. Names are given as the closeout writes them (clued_).
+function closeoutManifest(closeoutSql, array) {
+  const body = closeoutSql.match(new RegExp(array + ' text\\[\\]:=array\\[([^\\]]*)\\]'));
+  assert.ok(body, 'the closeout names ' + array);
+  return [...body[1].matchAll(/'(public\.clued_[^']+)'/g)].map(m => m[1]);
+}
+async function revokeCloseoutManifest(db, closeoutSql) {
+  const ci = closeoutManifest(closeoutSql, 'ci_signatures');
+  const revoke = [
+    ...closeoutManifest(closeoutSql, 'expected_signatures').filter(signature => !ci.includes(signature)).map(signature => [signature, 'public,anon,authenticated,service_role']),
+    ...closeoutManifest(closeoutSql, 'legacy_signatures').map(signature => [signature, 'public,anon']),
+  ];
+  assert.ok(revoke.length >= 78, 'the closeout manifest lists the Worker overloads');
+  for (const [signature, roles] of revoke) {
+    // the new name, and the old-name shim where the rename left one; a function the chain has retired is not there to revoke
+    for (const name of [signature.replace(/^public\.clued_/, 'public.whimwren_'), signature]) {
+      const {rows:[row]} = await db.query('select to_regprocedure($1) is not null present', [name]);
+      if (row.present) await db.query(`revoke execute on function ${name} from ${roles}`);
+    }
+  }
+}
 export async function replayGatewayCloseout(db, closeoutSql) {
+  // B5b: the sealed closeout fingerprints function bodies and names, which the rename rewrites, so it can only replay as
+  // written on the old names (the full chain replays it in its own place, before the rename). A test that holds it back and
+  // replays it at the end, after the rename, still needs its effect: the revocations, which are all it changes. They are
+  // applied here from the closeout's own manifest, on the new names and on their old-name shims. What is not repeated is
+  // the closeout's source-bound preflight and its catalog comparison.
+  if (!(await isLegacy(db))) return revokeCloseoutManifest(db, closeoutSql);
   const present = [];
   for (const [signature, role] of CLOSEOUT_SUCCESSOR_GRANTS) {
     const {rows:[row]} = await db.query(`select to_regprocedure($1) is not null
@@ -142,7 +175,7 @@ export async function replayGatewayCloseout(db, closeoutSql) {
   }
   for (const [signature, role] of present) await db.query(`revoke execute on function ${signature} from ${role}`);
   try {
-    return await withRetiredWorkerStandIns(db, () => db.query(closeoutSql));
+    return await withRetiredWorkerStandIns(db, async () => db.query(closeoutSql));
   } finally {
     for (const [signature, role] of present) await db.query(`grant execute on function ${signature} to ${role}`);
   }
@@ -150,16 +183,17 @@ export async function replayGatewayCloseout(db, closeoutSql) {
 export async function assertGatewayCloseoutBoundary(db) {
   const signatures=async(role,definersOnly)=> (await db.query(`select p.oid::regprocedure::text signature
     from pg_proc p where p.pronamespace='public'::regnamespace
-    and ($2::boolean=false or p.prosecdef) and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role,definersOnly])).rows.map(r=>r.signature.replace(/^public\./,''));
-  const successor = (await db.query("select to_regclass('clued_private.ci_scan_start_keys_v1') is not null present")).rows[0].present;
-  const nodeGateway = (await db.query("select to_regclass('clued_private.ci_node_commands_v1') is not null present")).rows[0].present;
+    and ($3 or p.proname not like 'clued\\_%') -- B5b: old-name shims coexist; the boundary is the new names
+    and ($2::boolean=false or p.prosecdef) and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role,definersOnly,await isLegacy(db)])).rows.map(r=>r.signature.replace(/^public\./,''));
+  const successor = (await db.query("select to_regclass('whimwren_private.ci_scan_start_keys_v1') is not null present")).rows[0].present;
+  const nodeGateway = (await db.query("select to_regclass('whimwren_private.ci_node_commands_v1') is not null present")).rows[0].present;
   const dueInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.'+WORKER_DUE_SIGNATURE])).rows[0].present;
   const mergeEventInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PR_MERGED_EVENT_SIGNATURE])).rows[0].present;
-  const renewInstalled = (await db.query("select to_regclass('clued_private.ci_connection_renewals_v1') is not null present")).rows[0].present;
+  const renewInstalled = (await db.query("select to_regclass('whimwren_private.ci_connection_renewals_v1') is not null present")).rows[0].present;
   const ownerNotify = (await db.query('select to_regprocedure($1) is not null present', ['public.' + OWNER_NOTIFY_GATEWAY_SIGNATURES[0]])).rows[0].present;
   const hostedInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.' + HOSTED_RPC_SIGNATURE])).rows[0].present;
   const scriptIdentity = (await db.query('select to_regprocedure($1) is not null present', ['public.' + SCRIPT_IDENTITY_SIGNATURES[1]])).rows[0].present;
-  const retired = (await db.query(`select array(select s from unnest($1::text[]) s where to_regprocedure('public.'||s) is null) retired`,
+  const retired = (await db.query(`select array(select 'whimwren_'||substr(s,7) from unnest($1::text[]) s where to_regprocedure('public.'||s) is null and to_regprocedure('public.whimwren_'||substr(s,7)) is null) retired`,
     [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
   const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
@@ -187,20 +221,20 @@ export async function assertGatewayCloseoutBoundary(db) {
 export async function snapshotAuthorizationCallerBoundary(db) {
   return (await db.query(`select p.oid::text oid,p.oid::regprocedure::text signature,
     pg_get_userbyid(p.proowner) owner,p.prosecdef,p.proconfig,p.proacl::text acl
-    from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'clued_%'
+    from pg_proc p where p.pronamespace='public'::regnamespace and (p.proname like 'whimwren\\_%' or (p.proname like 'clued\\_%' and to_regnamespace('whimwren'||'_private') is null))
     order by signature`)).rows;
 }
 export async function assertAuthorizationSuccessorBoundary(db, before) {
   assert.deepEqual(await snapshotAuthorizationCallerBoundary(db),before,
     'the authorization successors preserve every public RPC OID, owner, definer configuration and ACL');
   await assertGatewayCloseoutBoundary(db);
-  assert.equal((await db.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready,true);
+  assert.equal((await db.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready,true);
   const entrances = [
-    ['public.clued_development_owner_v14(jsonb)','authorization_writer_native_context_v2'],
-    ['public.clued_authorization_manage_v12(jsonb)','authorization_writer_guard_v2'],
-    ['public.clued_user_project_mutate_v2(jsonb,text)','authorization_writer_guard_v2'],
-    ['public.clued_project_mutate_v2(text,jsonb)','authorization_writer_project_hint_v2(p_token_hash,true)'],
-    ['clued_private.ii_pub_clued_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)','authorization_writer_guard_v2'],
+    ['public.whimwren_development_owner_v14(jsonb)','authorization_writer_native_context_v2'],
+    ['public.whimwren_authorization_manage_v12(jsonb)','authorization_writer_guard_v2'],
+    ['public.whimwren_user_project_mutate_v2(jsonb,text)','authorization_writer_guard_v2'],
+    ['public.whimwren_project_mutate_v2(text,jsonb)','authorization_writer_project_hint_v2(p_token_hash,true)'],
+    ['whimwren_private.ii_pub_clued_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)','authorization_writer_guard_v2'],
   ];
   for (const [signature,anchor] of entrances) {
     const row=(await db.query(`select pg_get_userbyid(proowner) owner,prosecdef,proconfig,prosrc
@@ -210,15 +244,15 @@ export async function assertAuthorizationSuccessorBoundary(db, before) {
     assert.deepEqual(row.proconfig,['search_path=""'],signature);
     assert.ok(row.prosrc.includes(anchor),'actual qualified early entrance: '+signature);
   }
-  for (const signature of ['public.clued_authorization_manage_v12(jsonb)',
-    'public.clued_development_owner_v14(jsonb)','public.clued_user_project_mutate_v2(jsonb,text)']) {
+  for (const signature of ['public.whimwren_authorization_manage_v12(jsonb)',
+    'public.whimwren_development_owner_v14(jsonb)','public.whimwren_user_project_mutate_v2(jsonb,text)']) {
     for (const role of ['anon','authenticated','service_role',GATEWAY_ROLE])
       assert.equal((await db.query("select has_function_privilege($1,$2,'EXECUTE') allowed",[role,signature])).rows[0].allowed,
         role==='authenticated',signature+' '+role);
   }
-  for (const signature of ['clued_private.authorization_writer_guard_v2(uuid)',
-    'clued_private.authorization_writer_lock_fanout_v2(uuid,uuid[])',
-    'clued_private.authorization_reduce_sources_v2(uuid,uuid,jsonb,uuid)']) {
+  for (const signature of ['whimwren_private.authorization_writer_guard_v2(uuid)',
+    'whimwren_private.authorization_writer_lock_fanout_v2(uuid,uuid[])',
+    'whimwren_private.authorization_reduce_sources_v2(uuid,uuid,jsonb,uuid)']) {
     for (const role of ['anon','authenticated','service_role',GATEWAY_ROLE])
       assert.equal((await db.query("select has_function_privilege($1,$2,'EXECUTE') allowed",[role,signature])).rows[0].allowed,false,
         'private helper remains unreachable: '+signature+' '+role);

@@ -11,7 +11,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 // Invariants of who holds ci-admission, on the database every migration builds (the required migration-verify check runs
 // this file on every migration change):
-// 1. Whether a Binding's role is in force is read in one place, clued_private.binding_role_in_force_v1 (migration
+// 1. Whether a Binding's role is in force is read in one place, whimwren_private.binding_role_in_force_v1 (migration
 //    20261113100000). A role row that has not started yet (a hand change's delay) is not in force anywhere.
 //    ci-admission-handover-db.test.mjs holds the list of functions that may read binding_roles_v1 and checks that only
 //    that reader compares a start with the clock.
@@ -74,29 +74,29 @@ test('a role row that has not started is in force for neither PR door', { timeou
     const user = uuid();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'role-reader@example.invalid',now())", [user]);
     const token = hash();
-    const ci = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const ci = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','ci',$2,array['context:read'],array['*']) returning id`, [user, token])).rows[0].id;
-    const receipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+    const receipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
       values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [user, ci])).rows[0].id;
     // What a hand change leaves: the new holder's row, starting an hour from now.
-    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+    await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
       values($1,$2,'ci-admission',now(),$3,now()+interval '1 hour','resident-node')`, [user, ci, receipt]);
     const anon = await connect('anon');
-    const resolve = async () => (await anon.query('select public.clued_work_verify_v1($1::text,$2::jsonb) v', [token,
+    const resolve = async () => (await anon.query('select public.whimwren_work_verify_v1($1::text,$2::jsonb) v', [token,
       { action: 'resolve_pr_claim', scope: 'global', pr_ref: 'fixture/role-reader#1', head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40),
         target_branch: 'main', read_only: false }])).rows[0].v;
-    const proofError = async () => (await admin.query(`select clued_private.work_claim_mechanical_proof_error_v1(b,$2::jsonb) e
-      from public.clued_agent_bindings b where b.id=$1`, [ci, { mechanical_policy: {} }])).rows[0].e;
-    const judged = async () => (await admin.query(`select clued_private.binding_role_in_force_v1($1,$2,'ci-admission') in_force,
-      clued_private.ci_duty_admits_v1($1,$2,'issuer_role') issuer`, [user, ci])).rows[0];
+    const proofError = async () => (await admin.query(`select whimwren_private.work_claim_mechanical_proof_error_v1(b,$2::jsonb) e
+      from public.whimwren_agent_bindings b where b.id=$1`, [ci, { mechanical_policy: {} }])).rows[0].e;
+    const judged = async () => (await admin.query(`select whimwren_private.binding_role_in_force_v1($1,$2,'ci-admission') in_force,
+      whimwren_private.ci_duty_admits_v1($1,$2,'issuer_role') issuer`, [user, ci])).rows[0];
 
     // Runs in the required migration-verify check (scripts/ci/ci-required-selection.mjs) on every migration change:
     // a later migration whose function judges a role row's start itself fails there.
     await t.test('after every migration, only binding_role_in_force_v1 compares a role row\'s start with the clock', async () => {
       const judges = (await admin.query(`select p.oid::regprocedure::text sig from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-        where n.nspname in ('public','clued_private') and p.prosrc ~ 'binding_roles_v1'
+        where n.nspname in ('public','whimwren_private') and p.prosrc ~ 'binding_roles_v1'
           and p.prosrc ~ 'effective_at\\s*<=\\s*clock_timestamp\\(\\)' order by 1`)).rows.map((r) => r.sig);
-      assert.deepEqual(judges, ['clued_private.binding_role_in_force_v1(uuid,uuid,text)']);
+      assert.deepEqual(judges, ['whimwren_private.binding_role_in_force_v1(uuid,uuid,text)']);
     });
 
     await t.test('before the row starts: not in force, PR discovery may not write, the mechanical proof gate refuses', async () => {
@@ -108,7 +108,7 @@ test('a role row that has not started is in force for neither PR door', { timeou
     });
 
     await t.test('once the row starts: in force, PR discovery writes, the proof gate goes on to the policy', async () => {
-      await admin.query("update clued_private.binding_roles_v1 set effective_at=now() where binding_id=$1 and revoked_at is null", [ci]);
+      await admin.query("update whimwren_private.binding_roles_v1 set effective_at=now() where binding_id=$1 and revoked_at is null", [ci]);
       assert.deepEqual(await judged(), { in_force: true, issuer: true });
       const started = await resolve();
       assert.equal(started.reason, 'head_authorization_required', JSON.stringify(started));
@@ -128,32 +128,32 @@ test('a ci-admission handover lands only on a node fit to take over; the watchdo
       const user = uuid(), project = uuid();
       await admin.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())', [user, `${label}@example.invalid`]);
       await admin.query('begin');
-      await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
         values($1,$2,$3,$3,$4,2,true)`, [project, user, 'handover-' + project, 'project:' + project]);
-      await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
+      await admin.query(`insert into whimwren_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
         recognition_confidence,recognition_source,basis,disposition_hash)
         values($1,$2,'recognized_project','Synthetic isolated database fixture',1,'v2_explicit_create','{}',$3)`, [project, user, hash()]);
       await admin.query('commit');
       const ids = {}, tokens = {};
       for (const name of names) {
         tokens[name] = hash();
-        ids[name] = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
           values($1,'synthetic',$2,$3,array['context:read'],array['*']) returning id`, [user, name, tokens[name]])).rows[0].id;
-        await admin.query(`insert into clued_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,
+        await admin.query(`insert into whimwren_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,
           identity_public_jwk,encryption_public_jwk,identity_fingerprint,encryption_fingerprint,registration_digest,idempotency_key)
           values($1,$2,$3,$4,'{}'::jsonb,$5,$6,$7,$8,$9,$10,$11)`,
         [user, project, ids[name], name.toUpperCase(), hash(), jwk(), jwk(), hash(), hash(), hash(), uuid()]);
       }
-      const receipt = async () => (await admin.query(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
+      const receipt = async () => (await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
         values($1,null,'global','fixture','fixture','fixture',1,'{}'::jsonb) returning id`, [user])).rows[0].id;
-      await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+      await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
         values($1,$2,'ci-admission',now()-interval '1 day',$3,now()-interval '1 day','resident-node')`, [user, ids[names[0]], await receipt()]);
       // The node's own heartbeat through the CI command door (what the companion sends every minute).
       const beat = async (who, over = {}) => {
         const input = { scope: 'global', action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held',
           ci_source_manifest_sha256: ACCEPTED, service_running: true, snapshot_age_seconds: 5, ...over };
         for (const k of Object.keys(input)) if (input[k] === undefined) delete input[k];
-        const v = (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens[who], input])).rows[0].v;
+        const v = (await anon.query('select public.whimwren_work_verify_v1($1,$2) v', [tokens[who], input])).rows[0].v;
         assert.equal(v.status, 'ok', who + ' ' + JSON.stringify(v));
       };
       const session = uuid();
@@ -165,25 +165,25 @@ test('a ci-admission handover lands only on a node fit to take over; the watchdo
       };
       // The Owner's one-click handover, both steps: the refusal of whichever step refuses, or the committed result.
       const handover = async (from, to) => {
-        const issued = await owner('clued_binding_role_handover_confirmation_issue_v1', { from_binding_id: ids[from], to_binding_id: ids[to] });
+        const issued = await owner('whimwren_binding_role_handover_confirmation_issue_v1', { from_binding_id: ids[from], to_binding_id: ids[to] });
         if (issued.status !== 'issued') return issued;
-        return owner('clued_binding_role_handover_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
+        return owner('whimwren_binding_role_handover_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
       };
-      const holders = async () => (await admin.query(`select b.agent_name from clued_private.binding_roles_v1 r
-        join public.clued_agent_bindings b on b.id=r.binding_id where r.user_id=$1 and r.role='ci-admission' and r.revoked_at is null
+      const holders = async () => (await admin.query(`select b.agent_name from whimwren_private.binding_roles_v1 r
+        join public.whimwren_agent_bindings b on b.id=r.binding_id where r.user_id=$1 and r.role='ci-admission' and r.revoked_at is null
         order by 1`, [user])).rows.map(r => r.agent_name);
       // Time passes for this node: every time on its liveness row moves back, as if those heartbeats had arrived earlier.
       const ago = async (who, minutes) => {
-        const times = (await admin.query(`select column_name c from information_schema.columns where table_schema='clued_private'
+        const times = (await admin.query(`select column_name c from information_schema.columns where table_schema='whimwren_private'
           and table_name='ci_node_liveness_v1' and data_type='timestamp with time zone' order by ordinal_position`)).rows.map(r => r.c);
-        await admin.query(`update clued_private.ci_node_liveness_v1 l set ${times.map(c => `${c}=l.${c}-make_interval(mins=>$2)`).join(',')}
-          from clued_private.ci_nodes_v1 n where n.node_id=l.node_id and n.binding_id=$1`, [ids[who], minutes]);
+        await admin.query(`update whimwren_private.ci_node_liveness_v1 l set ${times.map(c => `${c}=l.${c}-make_interval(mins=>$2)`).join(',')}
+          from whimwren_private.ci_nodes_v1 n where n.node_id=l.node_id and n.binding_id=$1`, [ids[who], minutes]);
       };
       // Marking ci-admission by hand (binding_role_set, both Native steps): the refusal of whichever step refuses, or the result.
       const mark = async (who, purpose) => {
-        const issued = await owner('clued_binding_role_confirmation_issue_v1', { binding_id: ids[who], role: 'ci-admission', enabled: true, purpose });
+        const issued = await owner('whimwren_binding_role_confirmation_issue_v1', { binding_id: ids[who], role: 'ci-admission', enabled: true, purpose });
         if (issued.status !== 'issued') return issued;
-        return owner('clued_binding_role_set_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
+        return owner('whimwren_binding_role_set_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
       };
       return { user, ids, beat, handover, mark, holders, ago, receipt };
     };
@@ -237,7 +237,7 @@ test('a ci-admission handover lands only on a node fit to take over; the watchdo
       await m.beat('former', { mode: 'ACTIVE', probe: 'held' });
       await m.beat('behind', { ci_source_manifest_sha256: BEHIND });
       await m.beat('fit');
-      await admin.query(`update clued_private.binding_roles_v1 set revoked_at=now(),revoked_receipt_id=$2
+      await admin.query(`update whimwren_private.binding_roles_v1 set revoked_at=now(),revoked_receipt_id=$2
         where binding_id=$1 and revoked_at is null`, [m.ids.former, await m.receipt()]);
       for (const purpose of ['resident-node', 'other']) {
         const refused = await m.mark('behind', purpose);
@@ -255,20 +255,20 @@ test('a ci-admission handover lands only on a node fit to take over; the watchdo
       const wd = await account('fit-watchdog', ['holder', 'behind']);
       await wd.beat('holder', { mode: 'ACTIVE', probe: 'held' });
       const anchor = await wd.receipt();
-      await admin.query(`insert into clued_private.ci_failover_settings_v1(user_id,enabled,enabled_at,version,updated_at,receipt_id)
+      await admin.query(`insert into whimwren_private.ci_failover_settings_v1(user_id,enabled,enabled_at,version,updated_at,receipt_id)
         values($1,true,now()-interval '1 hour',1,now()-interval '1 hour',$2)`, [wd.user, anchor]);
-      await admin.query(`insert into clued_private.ci_failover_members_v1(user_id,binding_id,rank,marked_at,receipt_id)
+      await admin.query(`insert into whimwren_private.ci_failover_members_v1(user_id,binding_id,rank,marked_at,receipt_id)
         values($1,$2,1,now()-interval '1 hour',$4),($1,$3,2,now()-interval '1 hour',$4)`, [wd.user, wd.ids.holder, wd.ids.behind, anchor]);
       await wd.ago('holder', 10); // the holder fell silent 10 minutes ago
       await wd.beat('behind', { ci_source_manifest_sha256: BEHIND });
       await wd.beat('behind', { ci_source_manifest_sha256: BEHIND });
-      const outcome = (await admin.query('select clued_private.ci_admission_failover_owner_v1($1) v', [wd.user])).rows[0].v;
+      const outcome = (await admin.query('select whimwren_private.ci_admission_failover_owner_v1($1) v', [wd.user])).rows[0].v;
       assert.equal(outcome.outcome, 'no_target', JSON.stringify(outcome));
       assert.ok(outcome.alert_receipt_id, 'the Owner is alerted');
       assert.ok(outcome.candidates[0].reasons.includes('source_differs_from_holder'), JSON.stringify(outcome.candidates));
       assert.deepEqual(await wd.holders(), ['holder']);
       // The watchdog's own call of the handover core, for an unfit node: refused there too.
-      await assert.rejects(() => admin.query(`select clued_private.binding_role_handover_core_v1($1,$2,$3,null,
+      await assert.rejects(() => admin.query(`select whimwren_private.binding_role_handover_core_v1($1,$2,$3,null,
         '{"receipt_kind":"CI_ADMISSION_AUTO_HANDOVER","principal":"server_watchdog","start":"quiet_holder"}'::jsonb)`,
       [wd.user, wd.ids.holder, wd.ids.behind]), /ci_admission_target_source_not_accepted/);
       assert.deepEqual(await wd.holders(), ['holder']);
@@ -279,11 +279,11 @@ test('a ci-admission handover lands only on a node fit to take over; the watchdo
     await t.test('after a planned handover B -> A, B takes over when A falls silent; an automatic handover is not handed back', async () => {
       const p = await account('planned-then-silent', ['b', 'a']); // b holds
       const anchor = await p.receipt();
-      await admin.query(`insert into clued_private.ci_failover_settings_v1(user_id,enabled,enabled_at,version,updated_at,receipt_id)
+      await admin.query(`insert into whimwren_private.ci_failover_settings_v1(user_id,enabled,enabled_at,version,updated_at,receipt_id)
         values($1,true,now()-interval '1 hour',1,now()-interval '1 hour',$2)`, [p.user, anchor]);
-      await admin.query(`insert into clued_private.ci_failover_members_v1(user_id,binding_id,rank,marked_at,receipt_id)
+      await admin.query(`insert into whimwren_private.ci_failover_members_v1(user_id,binding_id,rank,marked_at,receipt_id)
         values($1,$2,1,now()-interval '1 hour',$4),($1,$3,2,now()-interval '1 hour',$4)`, [p.user, p.ids.a, p.ids.b, anchor]);
-      const tick = async () => (await admin.query('select clued_private.ci_admission_failover_owner_v1($1) v', [p.user])).rows[0].v;
+      const tick = async () => (await admin.query('select whimwren_private.ci_admission_failover_owner_v1($1) v', [p.user])).rows[0].v;
       const reasonsOf = (o, who) => o.candidates.find((c) => c.binding_id === p.ids[who]).reasons;
       await p.beat('b', { mode: 'ACTIVE', probe: 'held' });
       await p.beat('a');
@@ -313,11 +313,11 @@ test('a ci-admission handover lands only on a node fit to take over; the watchdo
     const handedOut = async (label) => {
       const f = await account(label, ['a', 'b']); // a holds, b stands by
       const anchor = await f.receipt();
-      await admin.query(`insert into clued_private.ci_failover_settings_v1(user_id,enabled,enabled_at,version,updated_at,receipt_id)
+      await admin.query(`insert into whimwren_private.ci_failover_settings_v1(user_id,enabled,enabled_at,version,updated_at,receipt_id)
         values($1,true,now()-interval '1 day',1,now()-interval '1 day',$2)`, [f.user, anchor]);
-      await admin.query(`insert into clued_private.ci_failover_members_v1(user_id,binding_id,rank,marked_at,receipt_id)
+      await admin.query(`insert into whimwren_private.ci_failover_members_v1(user_id,binding_id,rank,marked_at,receipt_id)
         values($1,$2,1,now()-interval '1 day',$4),($1,$3,2,now()-interval '1 day',$4)`, [f.user, f.ids.a, f.ids.b, anchor]);
-      const tick = async () => (await admin.query('select clued_private.ci_admission_failover_owner_v1($1) v', [f.user])).rows[0].v;
+      const tick = async () => (await admin.query('select whimwren_private.ci_admission_failover_owner_v1($1) v', [f.user])).rows[0].v;
       const reasonsOf = (o, who) => o.candidates.find((c) => c.binding_id === f.ids[who]).reasons;
       // A falls silent past silence_minutes; B, heard twice meanwhile, takes over.
       await f.beat('a', { mode: 'ACTIVE', probe: 'held' });
@@ -365,13 +365,13 @@ test('a ci-admission handover lands only on a node fit to take over; the watchdo
     await t.test('a holder HALTED for halted_minutes, still heard and healthy, is handed out; its admissions end at once', async () => {
       const h = await account('halted-holder', ['a', 'b']); // a holds, b stands by
       const anchor = await h.receipt();
-      await admin.query(`insert into clued_private.ci_failover_settings_v1(user_id,enabled,enabled_at,version,updated_at,receipt_id)
+      await admin.query(`insert into whimwren_private.ci_failover_settings_v1(user_id,enabled,enabled_at,version,updated_at,receipt_id)
         values($1,true,now()-interval '1 day',1,now()-interval '1 day',$2)`, [h.user, anchor]);
-      await admin.query(`insert into clued_private.ci_failover_members_v1(user_id,binding_id,rank,marked_at,receipt_id)
+      await admin.query(`insert into whimwren_private.ci_failover_members_v1(user_id,binding_id,rank,marked_at,receipt_id)
         values($1,$2,1,now()-interval '1 day',$4),($1,$3,2,now()-interval '1 day',$4)`, [h.user, h.ids.a, h.ids.b, anchor]);
-      const tick = async () => (await admin.query('select clued_private.ci_admission_failover_owner_v1($1) v', [h.user])).rows[0].v;
-      const duty = async (who) => (await admin.query(`select clued_private.binding_role_in_force_v1($1,$2,'ci-admission') in_force,
-        clued_private.ci_duty_admits_v1($1,$2,'duty_role') admits`, [h.user, h.ids[who]])).rows[0];
+      const tick = async () => (await admin.query('select whimwren_private.ci_admission_failover_owner_v1($1) v', [h.user])).rows[0].v;
+      const duty = async (who) => (await admin.query(`select whimwren_private.binding_role_in_force_v1($1,$2,'ci-admission') in_force,
+        whimwren_private.ci_duty_admits_v1($1,$2,'duty_role') admits`, [h.user, h.ids[who]])).rows[0];
       const halted = { mode: 'ACTIVE', probe: 'held', state: 'HALTED', halt: { code: 'STAGE_CHILD_TREE_UNCONFIRMED', at: new Date().toISOString() } };
       await h.beat('a', halted); await h.beat('b');
       await h.ago('a', 4); await h.ago('b', 4);
@@ -390,10 +390,10 @@ test('a ci-admission handover lands only on a node fit to take over; the watchdo
       // the 5 minutes in which an admission answered just before could still land a check.
       assert.deepEqual(await duty('a'), { in_force: false, admits: false });
       assert.deepEqual(await duty('b'), { in_force: false, admits: false });
-      const started = (await admin.query(`select extract(epoch from effective_at-granted_at)::integer s from clued_private.binding_roles_v1
+      const started = (await admin.query(`select extract(epoch from effective_at-granted_at)::integer s from whimwren_private.binding_roles_v1
         where binding_id=$1 and role='ci-admission' and revoked_at is null`, [h.ids.b])).rows[0].s;
       assert.equal(started, 300);
-      assert.equal((await admin.query('select metadata->>\'trigger\' t from public.clued_audit_receipts where id=$1', [o.receipt_id])).rows[0].t, 'halted');
+      assert.equal((await admin.query('select metadata->>\'trigger\' t from public.whimwren_audit_receipts where id=$1', [o.receipt_id])).rows[0].t, 'halted');
     });
   });
 });

@@ -1195,6 +1195,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       }
       assert.deepEqual(after.default_acl, before.default_acl);
       assert.deepEqual(after.roles, before.roles);
+      // the snapshots were taken on the chain up to MIGRATION, before the rename expand: their keys carry the old schema name
       const addedFunctions = Object.keys(after.functions).filter((key) => !(key in before.functions)).sort();
       assert.deepEqual(addedFunctions, PURE.map((fn) => `clued_private.${fn}`).sort());
       const addedRelations = Object.keys(after.relations).filter((key) => !(key in before.relations));
@@ -1210,11 +1211,11 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
           coalesce((select array_agg(distinct a.grantee::regrole::text) from aclexplode(c.relacl) a
             where a.grantee <> c.relowner and a.grantee <> 0), '{}') grantees,
           exists (select 1 from aclexplode(c.relacl) a where a.grantee = 0) public_grant,
-          (select count(*) from pg_policies p where p.schemaname = 'clued_private' and p.tablename = c.relname) policies,
+          (select count(*) from pg_policies p where p.schemaname = 'whimwren_private' and p.tablename = c.relname) policies,
           bool_or(has_table_privilege(r.rolname, c.oid, 'select,insert,update,delete,truncate,references,trigger')) any_privilege
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
         cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
-        where n.nspname = 'clued_private' and c.relname like 'integration\\_%' and c.relkind in ('r', 'S', 'v', 'm', 'p')
+        where n.nspname = 'whimwren_private' and c.relname like 'integration\\_%' and c.relkind in ('r', 'S', 'v', 'm', 'p')
           -- PR-1's own objects; later S2c PRs add tables that their own test files cover (PR-2: integration-runtime-identity-db)
           and (c.relkind <> 'r' or c.relname = any($1))
         group by c.oid, c.relname, c.relkind, c.relrowsecurity, c.relacl, c.relowner order by c.relname`, [TABLES]);
@@ -1228,20 +1229,20 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
         assert.equal(row.any_privilege, false, row.relname);
       }
       // READY profiles are PR-3, not PR-1; no public view (§5.14)
-      assert.equal('clued_private.integration_ready_profiles_v1' in after.relations, false);
+      assert.equal('whimwren_private.integration_ready_profiles_v1' in after.relations, false);
       assert.equal(Number((await admin.query(`select count(*) n from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relname like '%integration%'`)).rows[0].n), 0);
     });
 
-    await t.test('T-S-2 no clued_private.integration_* function is executable by public, anon, authenticated, service_role', async () => {
+    await t.test('T-S-2 no whimwren_private.integration_* function is executable by public, anon, authenticated, service_role', async () => {
       const { rows } = await admin.query(`select p.oid::regprocedure::text fn, p.proacl is null default_acl,
           exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0) public_grant,
           bool_or(has_function_privilege(r.rolname, p.oid, 'execute')) any_role
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
-        where n.nspname = 'clued_private' and p.oid::regprocedure::text = any($1)
-        group by p.oid, p.proacl order by 1`, [PURE.map((fn) => `clued_private.${fn}`)]);
-      assert.deepEqual(rows.map((r) => r.fn), PURE.map((fn) => `clued_private.${fn}`).sort());
+        where n.nspname = 'whimwren_private' and p.oid::regprocedure::text = any($1)
+        group by p.oid, p.proacl order by 1`, [PURE.map((fn) => `whimwren_private.${fn}`)]);
+      assert.deepEqual(rows.map((r) => r.fn), PURE.map((fn) => `whimwren_private.${fn}`).sort());
       for (const row of rows) {
         assert.equal(row.default_acl, false, `${row.fn} keeps the default PUBLIC EXECUTE`);
         assert.equal(row.public_grant, false, row.fn);
@@ -1253,11 +1254,11 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
     await t.test('registries: v1 seeds (§5.1) and scope map v1 (§9.1)', async () => {
       const q = async (sql) => (await admin.query(sql)).rows;
       assert.deepEqual(await q(`select host, tenant_dimension, account_dimension, tenant_evidence_kinds, account_evidence_kinds,
-          first_authorization_required, registry_version from clued_private.integration_hosts_v1 order by host`),
+          first_authorization_required, registry_version from whimwren_private.integration_hosts_v1 order by host`),
         ['anthropic.claude', 'generic.mcp', 'openai.chatgpt'].map((host) => ({ host, tenant_dimension: 'REQUIRED',
           account_dimension: 'REQUIRED', tenant_evidence_kinds: [], account_evidence_kinds: [],
           first_authorization_required: true, registry_version: 1 })));
-      const surfaces = await q(`select host, surface, capability_ceiling, host_features from clued_private.integration_host_surfaces_v1
+      const surfaces = await q(`select host, surface, capability_ceiling, host_features from whimwren_private.integration_host_surfaces_v1
         order by host, surface`);
       assert.deepEqual(surfaces.map((s) => `${s.host}/${s.surface}`), ['anthropic.claude/chat', 'anthropic.claude/claude_code',
         'anthropic.claude/cowork', 'generic.mcp/default', 'openai.chatgpt/codex', 'openai.chatgpt/desktop',
@@ -1269,26 +1270,26 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
           hooks: hostNative, subagents: hostNative }, `${s.host}/${s.surface}`);
       }
       assert.deepEqual(await q(`select provider, connection_dimension, connection_source, host_native
-          from clued_private.integration_providers_v1 order by provider`), [
+          from whimwren_private.integration_providers_v1 order by provider`), [
         { provider: 'clued.binding.v1', connection_dimension: 'REQUIRED', connection_source: 'BINDING_ID', host_native: false },
         { provider: 'clued.oauth.v12', connection_dimension: 'REQUIRED', connection_source: 'OAUTH_V12_CLIENT_ID_SHA256', host_native: false }]);
-      assert.deepEqual(await q(`select domain, max_current_holders from clued_private.integration_binding_domains_v1`),
+      assert.deepEqual(await q(`select domain, max_current_holders from whimwren_private.integration_binding_domains_v1`),
         [{ domain: 'clued.default.v1', max_current_holders: 1 }]);
-      assert.deepEqual((await q(`select capability from clued_private.integration_capability_vocabulary_v1
+      assert.deepEqual((await q(`select capability from whimwren_private.integration_capability_vocabulary_v1
         where vocabulary_version = 1 order by capability collate "C"`)).map((r) => r.capability), ALL);
       assert.deepEqual(await q(`select policy_version, incomplete_identity_ordinary_runtime, qualification_not_evaluated,
           default_recovery_policy, canonical_verification_ttl::text ttl, installation_request_ttl::text request_ttl,
-          preclusion_rule from clued_private.integration_policy_v1`), [{ policy_version: 1,
+          preclusion_rule from whimwren_private.integration_policy_v1`), [{ policy_version: 1,
         incomplete_identity_ordinary_runtime: 'PERMIT', qualification_not_evaluated: 'NON_BLOCKING',
         default_recovery_policy: 'PERMITS_REAUTH', ttl: '30 days', request_ttl: '00:30:00', preclusion_rule: 'ALL_BLOCKING_PREDICATES' }]);
       // the policy block of the golden base is policy v1
       const policy = (await q(`select incomplete_identity_ordinary_runtime, qualification_not_evaluated, preclusion_rule
-        from clued_private.integration_policy_v1 where policy_version = 1`))[0];
+        from whimwren_private.integration_policy_v1 where policy_version = 1`))[0];
       assert.deepEqual({ policy_version: 1, ...policy }, golden.base.policy);
-      assert.equal(Number((await q(`select count(*) n from clued_private.integration_compatibility_rules_v1`))[0].n), 0);
+      assert.equal(Number((await q(`select count(*) n from whimwren_private.integration_compatibility_rules_v1`))[0].n), 0);
       // scope map v1 rows; integration_candidate_v1 carries the same map as a constant
       const map = await q(`select oauth_scope, resource_action, array_agg(capability order by capability collate "C") caps
-        from clued_private.integration_scope_capability_map_v1 where map_version = 1 group by 1, 2 order by 1`);
+        from whimwren_private.integration_scope_capability_map_v1 where map_version = 1 group by 1, 2 order by 1`);
       assert.deepEqual(map, [
         { oauth_scope: 'audit:read', resource_action: 'audit', caps: ['audit.read'] },
         { oauth_scope: 'context:read', resource_action: 'read', caps: ['context.read', 'development_history.read', 'project.read'] },
@@ -1296,21 +1297,21 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       for (const row of map) {
         const facts = merge(golden.base, { oauth_scope_facts: [row.oauth_scope], resource_action_scope_facts: { mode: 'LEGACY_UNRESTRICTED' },
           authorization_state: 'GRANTED_LEGACY' });
-        const cand = (await admin.query(`select clued_private.integration_candidate_v1($1, true, true, true) c`, [facts])).rows[0].c;
+        const cand = (await admin.query(`select whimwren_private.integration_candidate_v1($1, true, true, true) c`, [facts])).rows[0].c;
         assert.deepEqual(cand, row.caps, row.oauth_scope);
       }
       // registries are written only by migrations: no role can write them
       for (const role of ['anon', 'authenticated', 'service_role']) {
-        assert.equal((await admin.query(`select has_table_privilege($1, 'clued_private.integration_policy_v1', 'insert') ok`,
+        assert.equal((await admin.query(`select has_table_privilege($1, 'whimwren_private.integration_policy_v1', 'insert') ok`,
           [role])).rows[0].ok, false);
       }
     });
 
     await t.test('compatibility rules: constraints (§5.1 v0.1.1 MINOR-8, v0.1.2 NIT-3)', async () => {
-      await admin.query(`insert into clued_private.integration_hosts_v1(host, tenant_dimension, account_dimension,
+      await admin.query(`insert into whimwren_private.integration_hosts_v1(host, tenant_dimension, account_dimension,
         first_authorization_required, registry_version, capability_snapshot_ref)
         values ('test.complete', 'NOT_APPLICABLE', 'NOT_APPLICABLE', true, 1, 'test')`);
-      const insert = (values) => admin.query(`insert into clued_private.integration_compatibility_rules_v1(host, adapter_family,
+      const insert = (values) => admin.query(`insert into whimwren_private.integration_compatibility_rules_v1(host, adapter_family,
         min_adapter_version, min_package_version, below_minimum, degraded_mask, registry_version)
         values ('test.complete', $1, $2, $3, $4, $5, $6)`, values);
       await insert(['fam-a', '1.2.0', null, 'HARD_INCOMPATIBLE', null, 1]);
@@ -1329,15 +1330,15 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
         await assert.rejects(insert(values), (error) => error.code === '23514', label);
       }
       await assert.rejects(insert(['fam-a', '1.0', null, 'HARD_INCOMPATIBLE', null, 1]), (error) => error.code === '23505');
-      await assert.rejects(admin.query(`insert into clued_private.integration_compatibility_rules_v1(host, adapter_family,
+      await assert.rejects(admin.query(`insert into whimwren_private.integration_compatibility_rules_v1(host, adapter_family,
         min_adapter_version, below_minimum, registry_version) values ('no.such.host', 'f', '1', 'HARD_INCOMPATIBLE', 1)`),
       (error) => error.code === '23503');
-      await admin.query(`delete from clued_private.integration_compatibility_rules_v1`);
-      await admin.query(`delete from clued_private.integration_hosts_v1 where host = 'test.complete'`);
+      await admin.query(`delete from whimwren_private.integration_compatibility_rules_v1`);
+      await admin.query(`delete from whimwren_private.integration_hosts_v1 where host = 'test.complete'`);
     });
 
     await t.test('integration_version_cmp_v1 compares dotted numeric versions, null otherwise (§5.1)', async () => {
-      const cmp = async (a, b) => (await admin.query('select clued_private.integration_version_cmp_v1($1, $2) c', [a, b])).rows[0].c;
+      const cmp = async (a, b) => (await admin.query('select whimwren_private.integration_version_cmp_v1($1, $2) c', [a, b])).rows[0].c;
       for (const [a, b, expected] of [
         ['1.2', '1.10', -1], ['1.10', '1.2', 1], ['1.2.0', '1.2', 0], ['1.2', '1.2.0.0', 0], ['2', '1.9.9', 1],
         ['01.2', '1.2', 0], ['0.9.9', '1', -1], ['1.0.0.1', '1', 1], ['99999999999999999999.1', '99999999999999999999.2', -1],
@@ -1345,12 +1346,12 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
         [null, '1', null], ['1', null, null], [' 1', '1', null],
       ]) assert.equal(await cmp(a, b), expected, `${a} vs ${b}`);
       const row = (await admin.query(`select provolatile, prosecdef from pg_proc
-        where oid = 'clued_private.integration_version_cmp_v1(text,text)'::regprocedure`)).rows[0];
+        where oid = 'whimwren_private.integration_version_cmp_v1(text,text)'::regprocedure`)).rows[0];
       assert.deepEqual(row, { provolatile: 'i', prosecdef: false });
     });
 
     await t.test('integration_capabilities_valid_v1 uses the vocabulary constant list (§5.1)', async () => {
-      const valid = async (value) => (await admin.query('select clued_private.integration_capabilities_valid_v1($1::text[]) v',
+      const valid = async (value) => (await admin.query('select whimwren_private.integration_capabilities_valid_v1($1::text[]) v',
         [value])).rows[0].v;
       assert.equal(await valid(ALL), true);
       assert.equal(await valid([]), true);
@@ -1361,12 +1362,12 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       assert.equal(await valid(['context:read']), false);
       assert.equal(await valid(['Context.Read']), false);
       const vocabulary = (await admin.query(`select pg_get_constraintdef(oid) d from pg_constraint
-        where conrelid = 'clued_private.integration_capability_vocabulary_v1'::regclass and contype = 'c'`)).rows[0].d;
+        where conrelid = 'whimwren_private.integration_capability_vocabulary_v1'::regclass and contype = 'c'`)).rows[0].d;
       for (const capability of ALL) assert.match(vocabulary, new RegExp(`'${capability.replace('.', '\\.')}'`));
     });
 
     await t.test('integration_ceiling_valid_v1 enforces the authorization ceiling shape (§5.2, §10.3 NIT-2)', async () => {
-      const valid = async (value) => (await admin.query('select clued_private.integration_ceiling_valid_v1($1) v',
+      const valid = async (value) => (await admin.query('select whimwren_private.integration_ceiling_valid_v1($1) v',
         [value === undefined ? null : JSON.stringify(value)])).rows[0].v;
       const entry = { resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read', 'write'] };
       for (const [value, expected, label] of [
@@ -1425,21 +1426,21 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
     const OBLIGATIONS = [
       { id: 'integration_capabilities_valid_v1', rules: CAPABILITIES_RULES, samples: capabilitySamples,
         read: (row) => row.r, rejected: (r) => r === false,
-        evaluate: async (chunk) => (await admin.query(`select clued_private.integration_capabilities_valid_v1(
+        evaluate: async (chunk) => (await admin.query(`select whimwren_private.integration_capabilities_valid_v1(
             case when v is null then null else array(select jsonb_array_elements_text(v)) end) r
           from unnest($1::jsonb[]) with ordinality t(v, i) order by i`, jsonbChunk(chunk))).rows },
       { id: 'integration_timestamp_valid_v1', rules: INSTANT_RULES, samples: instantSamples,
         read: (row) => row.r, rejected: (r) => r === false,
-        evaluate: async (chunk) => (await admin.query(`select clued_private.integration_timestamp_valid_v1(
+        evaluate: async (chunk) => (await admin.query(`select whimwren_private.integration_timestamp_valid_v1(
             case when v is null then null else v #>> '{}' end) r
           from unnest($1::jsonb[]) with ordinality t(v, i) order by i`, jsonbChunk(chunk))).rows },
       { id: 'integration_ceiling_valid_v1', rules: CEILING_RULES, accepts: CEILING_ACCEPTS,
         samples: ceilingSamples, read: (row) => row.r, rejected: (r) => r === false,
-        evaluate: async (chunk) => (await admin.query(`select clued_private.integration_ceiling_valid_v1(v) r
+        evaluate: async (chunk) => (await admin.query(`select whimwren_private.integration_ceiling_valid_v1(v) r
           from unnest($1::jsonb[]) with ordinality t(v, i) order by i`, jsonbChunk(chunk))).rows },
       { id: 'integration_version_cmp_v1', rules: CMP_RULES, accepts: CMP_ACCEPTS, samples: cmpSamples,
         value: cmpOracle, read: (row) => (row.r === null ? null : Number(row.r)), rejected: (r) => r === null,
-        evaluate: async (chunk) => (await admin.query(`select clued_private.integration_version_cmp_v1(a, b) r
+        evaluate: async (chunk) => (await admin.query(`select whimwren_private.integration_version_cmp_v1(a, b) r
           from unnest($1::text[], $2::text[]) with ordinality t(a, b, i) order by i`,
         [chunk.map((s) => s.v[0]), chunk.map((s) => s.v[1])])).rows },
     ];
@@ -1457,12 +1458,12 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
         operator(pg_catalog.<@) array['context.read','context.write','audit.read','project.read',
           'project.write','evidence.write','development_history.read']::text[]) r`)).r, false);
       // instant:null-input — a SQL NULL reaches the cast and returns false without raising
-      assert.equal((await one(`select clued_private.integration_timestamp_valid_v1(null) r`)).r, false);
+      assert.equal((await one(`select whimwren_private.integration_timestamp_valid_v1(null) r`)).r, false);
       assert.equal((await one(`select (null::timestamptz is not null) r`)).r, false);
       // ceiling:null-input — jsonb_object_keys over a SQL NULL aggregates to NULL, which the key-set
       // test rejects; and the type disjunct is NOT equivalent, because jsonb_object_keys raises on
       // a non-object, which is why it stays a rule
-      assert.equal((await one(`select clued_private.integration_ceiling_valid_v1(null) r`)).r, false);
+      assert.equal((await one(`select whimwren_private.integration_ceiling_valid_v1(null) r`)).r, false);
       assert.equal((await one(`select (select array_agg(k) from jsonb_object_keys(null::jsonb) k) is null r`)).r, true);
       await assert.rejects(admin.query(`select 1 from jsonb_object_keys('[]'::jsonb)`),
         (error) => error.code === '22023', 'jsonb_object_keys raises on a non-object');
@@ -1492,7 +1493,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
     });
 
     await t.test('integration_derive_v1 canonicalizes every set: de-duplicated, sorted, both paths', async () => {
-      const sha = async (facts) => (await admin.query('select clued_private.integration_derive_v1($1::jsonb) d',
+      const sha = async (facts) => (await admin.query('select whimwren_private.integration_derive_v1($1::jsonb) d',
         [JSON.stringify(facts)])).rows[0].d.facts_sha256;
       const canonical = await sha(golden.base);
       // the known-names path: the sorted constant list is filtered, so duplicates and order vanish
@@ -1501,7 +1502,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       assert.equal(await sha(merge(golden.base, { oauth_scope_facts: [...golden.base.oauth_scope_facts].reverse() })),
         canonical, 'oauth scopes use the same path with their own constant list');
       // …and it really is the sorted, de-duplicated set, not merely a stable one
-      const derived = (await admin.query('select clued_private.integration_derive_v1($1::jsonb) d',
+      const derived = (await admin.query('select whimwren_private.integration_derive_v1($1::jsonb) d',
         [JSON.stringify(merge(golden.base, { capability_universe: [...ALL, 'context.read'].reverse() }))])).rows[0].d;
       assert.equal(derived.facts_sha256, canonical);
       // the unknown-names path: a set the constant list does not contain is sorted and de-duplicated
@@ -1528,10 +1529,10 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       // here instead of shipping uncovered (Owner Decision 0402d831).
       const { rows: constraints } = await admin.query(`select co.conname, cl.relname from pg_constraint co
         join pg_class cl on cl.oid = co.conrelid join pg_namespace n on n.oid = cl.relnamespace
-        where n.nspname = 'clued_private' and cl.relname = any($1) and co.contype = 'c'
+        where n.nspname = 'whimwren_private' and cl.relname = any($1) and co.contype = 'c'
         order by cl.relname, co.conname`, [TABLES]);
       assert.ok(constraints.length > 0);
-      await admin.query(`insert into clued_private.integration_hosts_v1(host, tenant_dimension, account_dimension,
+      await admin.query(`insert into whimwren_private.integration_hosts_v1(host, tenant_dimension, account_dimension,
         first_authorization_required, registry_version, capability_snapshot_ref)
         values ('test.checks', 'NOT_APPLICABLE', 'NOT_APPLICABLE', true, 1, 'test')`);
       const host = (patch) => ({ table: 'integration_hosts_v1', row: { host: 'test.ok', tenant_dimension: 'REQUIRED',
@@ -1598,7 +1599,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       const covered = new Map();
       for (const [label, { table, row }] of cases) {
         const keys = Object.keys(row);
-        const sql = `insert into clued_private.${table}(${keys.join(', ')}) values (${
+        const sql = `insert into whimwren_private.${table}(${keys.join(', ')}) values (${
           keys.map((_, i) => `$${i + 1}`).join(', ')})`;
         let error = null;
         await admin.query(sql, keys.map((k) => row[k])).catch((e) => { error = e; });
@@ -1607,7 +1608,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
         assert.ok(error.constraint, `${label} names no constraint`);
         if (!covered.has(error.constraint)) covered.set(error.constraint, label);
       }
-      await admin.query(`delete from clued_private.integration_hosts_v1 where host = 'test.checks'`);
+      await admin.query(`delete from whimwren_private.integration_hosts_v1 where host = 'test.checks'`);
       const missing = constraints.filter((c) => !covered.has(c.conname))
         .map((c) => `${c.relname}.${c.conname}`);
       assert.deepEqual(missing, [], `${missing.length} registry CHECK constraint(s) have no negative `
@@ -1619,7 +1620,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
     });
 
     await t.test('§7.1 lexical validation: timestamps are real instants, integers are integers (NIT-1, NIT-2)', async () => {
-      const valid = async (value) => (await admin.query('select clued_private.integration_timestamp_valid_v1($1) v',
+      const valid = async (value) => (await admin.query('select whimwren_private.integration_timestamp_valid_v1($1) v',
         [value])).rows[0].v;
       for (const [value, expected] of [
         ['2026-09-24T12:00:00Z', true], ['2026-09-24T12:00:00.123456+08:00', true],
@@ -1657,7 +1658,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       await admin.query(`create function pg_temp.cast_ok(t text) returns boolean language plpgsql as $fn$
         begin perform t::pg_catalog.timestamptz; return true; exception when others then return false; end $fn$`);
       const sweep = async (values) => (await admin.query(
-        `select v, pg_temp.cast_ok(v) cast_ok, clued_private.integration_timestamp_valid_v1(v) ok,
+        `select v, pg_temp.cast_ok(v) cast_ok, whimwren_private.integration_timestamp_valid_v1(v) ok,
            case when pg_temp.cast_ok(v) then pg_catalog.to_char(v::pg_catalog.timestamptz at time zone 'UTC',
              'YYYY-MM-DD"T"HH24:MI:SS') end utc
          from pg_catalog.unnest($1::text[]) v`, [values])).rows;
@@ -1707,7 +1708,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
         ['2026-09-24T12:00:00+00:60', false], ['2026-09-24T24:00:00.000000Z', false], ['0000-01-01T00:00:00Z', false],
       ]) assert.equal(await valid(value), expected, String(value));
       // a facts document whose as_of or valid_until is well-shaped but not a real instant is C1
-      const codes = async (facts) => (await admin.query('select clued_private.integration_facts_validate_v1($1::jsonb) c',
+      const codes = async (facts) => (await admin.query('select whimwren_private.integration_facts_validate_v1($1::jsonb) c',
         [JSON.stringify(facts)])).rows[0].c;
       assert.deepEqual(await codes(golden.base), []);
       assert.deepEqual(await codes({ ...golden.base, as_of: '2026-13-99T99:99:99Z' }), ['C1_SCHEMA_INVALID']);
@@ -1725,7 +1726,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
         [baseRaw.replace('"policy_version":1,', '"policy_version":1.0,'), 'policy_version 1.0'],
       ]) {
         assert.notEqual(raw, baseRaw, label);
-        const c = (await admin.query('select clued_private.integration_facts_validate_v1($1::jsonb) c', [raw])).rows[0].c;
+        const c = (await admin.query('select whimwren_private.integration_facts_validate_v1($1::jsonb) c', [raw])).rows[0].c;
         assert.deepEqual(c, ['C1_SCHEMA_INVALID'], label);
       }
       // …and the integer spelling still hashes and derives as before
@@ -1741,7 +1742,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       for (const vector of golden.vectors) {
         assert.ok(vector.basis?.includes('§'), `${vector.id} cites its basis`);
         const facts = vectorFacts(vector);
-        const d = (await admin.query('select clued_private.integration_derive_v1($1::jsonb) d', [JSON.stringify(facts)])).rows[0].d;
+        const d = (await admin.query('select whimwren_private.integration_derive_v1($1::jsonb) d', [JSON.stringify(facts)])).rows[0].d;
         const e = vector.expect;
         const label = `${vector.id}: ${JSON.stringify(d)}`;
         assert.equal(d.valid, e.valid, label);
@@ -1777,8 +1778,8 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       for (const code of CODES) assert.ok(invalid.some((v) => v.expect.reason_codes.includes(code)), code);
       for (const vector of invalid) {
         const facts = vectorFacts(vector);
-        const { d, codes } = (await admin.query(`select clued_private.integration_derive_v1($1::jsonb) d,
-          clued_private.integration_facts_validate_v1($1::jsonb) codes`, [JSON.stringify(facts)])).rows[0];
+        const { d, codes } = (await admin.query(`select whimwren_private.integration_derive_v1($1::jsonb) d,
+          whimwren_private.integration_facts_validate_v1($1::jsonb) codes`, [JSON.stringify(facts)])).rows[0];
         assert.deepEqual(codes, vector.expect.reason_codes, vector.id);
         assert.equal(d.valid, false, vector.id);
         assert.equal(d.integration_state, null, vector.id);
@@ -1788,7 +1789,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       }
       // a SQL NULL document and non-object documents are C1 as well
       for (const value of [null, '"facts"', '1', '[]', 'null']) {
-        const d = (await admin.query('select clued_private.integration_derive_v1($1::jsonb) d', [value])).rows[0].d;
+        const d = (await admin.query('select whimwren_private.integration_derive_v1($1::jsonb) d', [value])).rows[0].d;
         assert.deepEqual([d.valid, d.reason_codes, d.integration_state], [false, ['C1_SCHEMA_INVALID'], null], String(value));
       }
       // The predicate vector itself is checked, key by key. PR #340 third delta review MAJOR-1: a
@@ -1802,14 +1803,14 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
         'first_authorization_required', 'ever_authorized', 'verification_eligible', 'crv_valid', 'blocked',
         'candidate_empty', 'lifecycle_ok', 'degraded'];
       const fullVector = Object.fromEntries(VECTOR_KEYS.map((key) => [key, false]));
-      assert.equal((await admin.query('select clued_private.integration_select_state_v1($1::jsonb) s',
+      assert.equal((await admin.query('select whimwren_private.integration_select_state_v1($1::jsonb) s',
         [JSON.stringify(fullVector)])).rows[0].s, 'INSTALL_PENDING', 'the all-false vector is accepted');
       for (const key of VECTOR_KEYS) {
         for (const [vector, label] of [
           [Object.fromEntries(Object.entries(fullVector).filter(([k]) => k !== key)), 'missing'],
           [{ ...fullVector, [key]: 'false' }, 'not a boolean'],
         ]) {
-          await assert.rejects(admin.query('select clued_private.integration_select_state_v1($1::jsonb)',
+          await assert.rejects(admin.query('select whimwren_private.integration_select_state_v1($1::jsonb)',
             [JSON.stringify(vector)]),
           (error) => error.code === '22023' && /integration_predicate_vector_invalid/.test(error.message)
             && error.detail === key, `${key} ${label}`);
@@ -1819,7 +1820,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       // rename on one side cannot leave this list asserting against a key that no longer exists
       // (§8.4 reads a subset of the vector: the candidate list and the predicates §8.3 computes
       // only for other consumers are not part of it)
-      const produced = (await admin.query('select clued_private.integration_predicates_v1($1::jsonb) v',
+      const produced = (await admin.query('select whimwren_private.integration_predicates_v1($1::jsonb) v',
         [JSON.stringify(golden.base)])).rows[0].v;
       for (const key of VECTOR_KEYS) assert.equal(typeof produced[key], 'boolean', `predicates_v1 produces ${key}`);
     });
@@ -1831,39 +1832,39 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       assert.deepEqual(columns, []);
       for (const fn of PURE) {
         const row = (await admin.query(`select provolatile, prosecdef, proconfig from pg_proc where oid = $1::regprocedure`,
-          [`clued_private.${fn}`])).rows[0];
+          [`whimwren_private.${fn}`])).rows[0];
         assert.deepEqual(row, { provolatile: 'i', prosecdef: false, proconfig: ['search_path=""'] }, fn);
       }
       const probe = `integration_pure_probe_${hash().slice(0, 8)}`;
       await admin.query(`create role ${probe} nologin`);
       const readable = (await admin.query(`select count(*) n from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname in ('clued_private', 'public', 'auth') and c.relkind in ('r', 'v', 'm', 'p', 'f')
+        where n.nspname in ('whimwren_private', 'public', 'auth') and c.relkind in ('r', 'v', 'm', 'p', 'f')
           and has_table_privilege($1, c.oid, 'select')`, [probe])).rows[0].n;
       assert.equal(Number(readable), 0, 'the probe role has no table privilege');
-      await admin.query(`grant usage on schema clued_private to ${probe};
-        grant execute on function clued_private.integration_derive_v1(jsonb), clued_private.integration_facts_validate_v1(jsonb),
-          clued_private.integration_predicates_v1(jsonb), clued_private.integration_select_state_v1(jsonb),
-          clued_private.integration_timestamp_valid_v1(text),
-          clued_private.integration_candidate_v1(jsonb, boolean, boolean, boolean) to ${probe}`);
+      await admin.query(`grant usage on schema whimwren_private to ${probe};
+        grant execute on function whimwren_private.integration_derive_v1(jsonb), whimwren_private.integration_facts_validate_v1(jsonb),
+          whimwren_private.integration_predicates_v1(jsonb), whimwren_private.integration_select_state_v1(jsonb),
+          whimwren_private.integration_timestamp_valid_v1(text),
+          whimwren_private.integration_candidate_v1(jsonb, boolean, boolean, boolean) to ${probe}`);
       const probeClient = await connect();
       await probeClient.query(`set role ${probe}`);
-      await assert.rejects(probeClient.query('select count(*) from clued_private.integration_policy_v1'),
+      await assert.rejects(probeClient.query('select count(*) from whimwren_private.integration_policy_v1'),
         (error) => error.code === '42501');
       for (const vector of golden.vectors) {
         const facts = JSON.stringify(vectorFacts(vector));
-        const asProbe = (await probeClient.query('select clued_private.integration_derive_v1($1::jsonb)::text d', [facts])).rows[0].d;
-        const asAdmin = (await admin.query('select clued_private.integration_derive_v1($1::jsonb)::text d', [facts])).rows[0].d;
+        const asProbe = (await probeClient.query('select whimwren_private.integration_derive_v1($1::jsonb)::text d', [facts])).rows[0].d;
+        const asAdmin = (await admin.query('select whimwren_private.integration_derive_v1($1::jsonb)::text d', [facts])).rows[0].d;
         assert.equal(asProbe, asAdmin, vector.id);
       }
       await probeClient.query('reset role');
-      await admin.query(`revoke usage on schema clued_private from ${probe};
-        revoke execute on all functions in schema clued_private from ${probe}; drop role ${probe}`);
+      await admin.query(`revoke usage on schema whimwren_private from ${probe};
+        revoke execute on all functions in schema whimwren_private from ${probe}; drop role ${probe}`);
     });
 
     await t.test('P1 predicate layer: exhaustive 2^22 vectors (T-A7-4, T-A7-6, T-A7-7, T-A7-8)', async () => {
       // T-A7-8 mutation: a copy of the authoritative selector with the VERIFYING / BLOCKED branches swapped
       const source = (await admin.query(`select prosrc from pg_proc
-        where oid = 'clued_private.integration_select_state_v1(jsonb)'::regprocedure`)).rows[0].prosrc;
+        where oid = 'whimwren_private.integration_select_state_v1(jsonb)'::regprocedure`)).rows[0].prosrc;
       const swap = (first, second) => {
         const lines = source.split('\n');
         const i = lines.findIndex((line) => line.includes(`-- branch:${first}`));
@@ -1908,7 +1909,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
           select *, (installed and auth_ok and not b1 and not blocked and lifecycle_ok and not b5 and not b6) eligible
           from consistent),
         res as (
-          select *, clued_private.integration_select_state_v1(v) state, integration_mutation.select_state_swapped(v) mutant,
+          select *, whimwren_private.integration_select_state_v1(v) state, integration_mutation.select_state_swapped(v) mutant,
             integration_mutation.select_state_control(v) control
           from vec, lateral (select jsonb_build_object('revoked', revoked, 'hard_incompatible', hard,
             'credential_lost', credential_lost, 'reauth_recoverable', reauth_recoverable, 'installed', installed,
@@ -1976,7 +1977,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
         d->'effective_capabilities' effective, d->'reason_codes' codes, d->>'facts_sha256' sha,
         d->'predicates' predicates, md5(d::text) digest,
         case when (d->>'valid')::boolean then integration_mutation.select_state_swapped(d->'predicates') end mutant
-      from jsonb_array_elements($1::jsonb) with ordinality x(f, n), lateral (select clued_private.integration_derive_v1(f) d offset 0) y
+      from jsonb_array_elements($1::jsonb) with ordinality x(f, n), lateral (select whimwren_private.integration_derive_v1(f) d offset 0) y
       order by n`, [docs]);
     const rng = mulberry32(SEED ^ 0x5eed);
     // ---- rule coverage (Owner Decision c79a6278-4cfa-478a-aa04-e98ff379c17a) -------------------
@@ -2184,15 +2185,15 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       const base = golden.base;
       const other = { ...base, as_of: '2026-09-25T08:30:00.123456+08:00' };
       const shuffled = permuted(merge(base, { capability_universe: [...ALL, 'context.read'] }), mulberry32(SEED));
-      const [x, y, z] = (await admin.query(`select clued_private.integration_derive_v1($1::jsonb)::text a,
-        clued_private.integration_derive_v1($2::jsonb)::text b, clued_private.integration_derive_v1($3::jsonb)::text c`,
+      const [x, y, z] = (await admin.query(`select whimwren_private.integration_derive_v1($1::jsonb)::text a,
+        whimwren_private.integration_derive_v1($2::jsonb)::text b, whimwren_private.integration_derive_v1($3::jsonb)::text c`,
       [JSON.stringify(base), JSON.stringify(other), JSON.stringify(shuffled)])).rows.map((row) => [row.a, row.b, row.c])[0];
       assert.equal(x, y);
       assert.equal(x, z);
       const sha = (await admin.query(`select encode(sha256(convert_to((($1::jsonb) - 'as_of')::text, 'UTF8')), 'hex') s`,
         [JSON.stringify(base)])).rows[0].s;
       assert.equal(JSON.parse(x).facts_sha256, sha, 'facts_sha256 = sha256((facts − as_of)::text) of the canonical document');
-      const changed = (await admin.query('select clued_private.integration_derive_v1($1::jsonb) d',
+      const changed = (await admin.query('select whimwren_private.integration_derive_v1($1::jsonb) d',
         [JSON.stringify(merge(base, { reauth_marks_open: 0, identity_state: 'INVALID' }))])).rows[0].d;
       assert.notEqual(changed.facts_sha256, JSON.parse(x).facts_sha256);
     });

@@ -27,10 +27,10 @@ test('checkpoint replay binds effective payload and context inside the existing 
   const one=await client(),two=await client();
   const rpc=async(db,name,h,input)=>(await db.query('select public.'+name+'($1,$2) value',[h,input])).rows[0].value;
   const U=uuid(),V=uuid();await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'checkpoint-owner@example.invalid',now()),($2,'checkpoint-other@example.invalid',now())",[U,V]);
-  async function binding(user=U){const h=hash();const b=(await admin.query("insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','checkpoint-test',$2,array['context:read','context:write'],array['global','profile']) returning id",[user,h])).rows[0];return {h,id:b.id};}
+  async function binding(user=U){const h=hash();const b=(await admin.query("insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','checkpoint-test',$2,array['context:read','context:write'],array['global','profile']) returning id",[user,h])).rows[0];return {h,id:b.id};}
   const A=await binding(),B=await binding(),C=await binding(V);
-  const resume=(b,context='global',db=one)=>rpc(db,'clued_mcp_restore',b.h,{context_key:context});
-  const commit=(b,input,db=one)=>rpc(db,'clued_mcp_commit_checkpoint',b.h,input);
+  const resume=(b,context='global',db=one)=>rpc(db,'whimwren_mcp_restore',b.h,{context_key:context});
+  const commit=(b,input,db=one)=>rpc(db,'whimwren_mcp_commit_checkpoint',b.h,input);
   const initial=await resume(A);
   const original={context_key:'global',base_version:initial.version,snapshot:{task:'synthetic',nested:{a:1,b:2}},summary:'synthetic summary',next_action:'synthetic next',idempotency_key:uuid(),session_token:initial.session_token};
   const first=await commit(A,original);assert.equal(first.status,'committed');
@@ -45,9 +45,9 @@ test('checkpoint replay binds effective payload and context inside the existing 
    const session=await resume(A);const invalid=await commit(A,{...original,idempotency_key:uuid(),base_version:null,session_token:session.session_token});
    assert.equal(invalid.status,'committed');legacyNull=invalid;
   });
-  const saved=(await admin.query('select to_jsonb(c) value from public.clued_context_checkpoints c where id=$1',[first.checkpoint_id])).rows[0].value;
-  const savedReceipt=(await admin.query("select to_jsonb(r) value from public.clued_audit_receipts r where operation='checkpoint' and object_id=$1",[first.checkpoint_id])).rows[0].value;
-  const acl=(await admin.query("select proacl::text value from pg_proc where oid='public.clued_mcp_commit_checkpoint(text,jsonb)'::regprocedure")).rows[0].value;
+  const saved=(await admin.query('select to_jsonb(c) value from public.whimwren_context_checkpoints c where id=$1',[first.checkpoint_id])).rows[0].value;
+  const savedReceipt=(await admin.query("select to_jsonb(r) value from public.whimwren_audit_receipts r where operation='checkpoint' and object_id=$1",[first.checkpoint_id])).rows[0].value;
+  const acl=(await admin.query("select proacl::text value from pg_proc where oid='public.whimwren_mcp_commit_checkpoint(text,jsonb)'::regprocedure")).rows[0].value;
   const patch=await fs.readFile(path.join(root,'supabase/migrations',migration),'utf8');await admin.query(patch);
   await t.test('same effective payload replays a legacy checkpoint with a fresh session',async()=>{
    const session=await resume(A);
@@ -56,11 +56,11 @@ test('checkpoint replay binds effective payload and context inside the existing 
   });
   await t.test('changed snapshot, summary, next action, base version and context conflict without writes',async()=>{
    const session=await resume(A);const profile=await resume(A,'profile');
-   const before=(await admin.query("select (select count(*) from public.clued_context_checkpoints) checkpoints,(select count(*) from public.clued_audit_receipts where operation='checkpoint') receipts")).rows[0];
+   const before=(await admin.query("select (select count(*) from public.whimwren_context_checkpoints) checkpoints,(select count(*) from public.whimwren_audit_receipts where operation='checkpoint') receipts")).rows[0];
    for(const change of [{snapshot:{task:'changed'}},{summary:'changed'},{next_action:'changed'},{base_version:first.version},{context_key:'profile',session_token:profile.session_token}]){
     const value=await commit(A,{...original,session_token:session.session_token,...change});assert.equal(value.status,'conflict');assert.equal(value.error,'idempotency_key_conflict');assert.equal(value.checkpoint_id,undefined);
    }
-   assert.deepEqual((await admin.query("select (select count(*) from public.clued_context_checkpoints) checkpoints,(select count(*) from public.clued_audit_receipts where operation='checkpoint') receipts")).rows[0],before);
+   assert.deepEqual((await admin.query("select (select count(*) from public.whimwren_context_checkpoints) checkpoints,(select count(*) from public.whimwren_audit_receipts where operation='checkpoint') receipts")).rows[0],before);
   });
   await t.test('null and negative base versions reject; bigint maximum conflicts without overflow',async()=>{
    const session=await resume(A);
@@ -69,11 +69,11 @@ test('checkpoint replay binds effective payload and context inside the existing 
    const changed=await commit(A,max);assert.equal(changed.status,'conflict');assert.equal(changed.error,'idempotency_key_conflict');
   });
   await t.test('a legacy null-base commit cannot be replayed by inventing version minus one',async()=>{
-   const row=(await admin.query('select * from public.clued_context_checkpoints where id=$1',[legacyNull.checkpoint_id])).rows[0];
+   const row=(await admin.query('select * from public.whimwren_context_checkpoints where id=$1',[legacyNull.checkpoint_id])).rows[0];
    const session=await resume(A);
    const forged=await commit(A,{...original,idempotency_key:row.idempotency_key,base_version:Number(row.version)-1,session_token:session.session_token});
    assert.equal(forged.status,'conflict');assert.equal(forged.error,'idempotency_key_conflict');
-   assert.equal((await admin.query("select metadata->'base_version' value from public.clued_audit_receipts where operation='checkpoint' and object_id=$1",[legacyNull.checkpoint_id])).rows[0].value,null);
+   assert.equal((await admin.query("select metadata->'base_version' value from public.whimwren_audit_receipts where operation='checkpoint' and object_id=$1",[legacyNull.checkpoint_id])).rows[0].value,null);
   });
   await t.test('foreign binding session is denied; legitimate bindings retain separate key namespaces',async()=>{
    const a=await resume(A);await assert.rejects(commit(B,{...original,session_token:a.session_token}),e=>e.code==='42501');
@@ -86,7 +86,7 @@ test('checkpoint replay binds effective payload and context inside the existing 
    const payload={...original,idempotency_key:key,base_version:s1.version};
    const results=await Promise.all([commit(A,{...payload,session_token:s1.session_token},one),commit(A,{...payload,session_token:s2.session_token},two)]);
    assert.deepEqual(results.map(x=>x.status).sort(),['committed','duplicate']);assert.equal(results[0].checkpoint_id,results[1].checkpoint_id);
-   assert.equal((await admin.query('select count(*)::int n from public.clued_context_checkpoints where binding_id=$1 and idempotency_key=$2',[A.id,key])).rows[0].n,1);
+   assert.equal((await admin.query('select count(*)::int n from public.whimwren_context_checkpoints where binding_id=$1 and idempotency_key=$2',[A.id,key])).rows[0].n,1);
   });
   await t.test('concurrent same key across authorized contexts cannot commit twice',async()=>{
    const global=await resume(A,'global',one),profile=await resume(A,'profile',two),key=uuid();
@@ -95,15 +95,15 @@ test('checkpoint replay binds effective payload and context inside the existing 
   });
   await t.test('revoked binding and ended or expired sessions cannot replay',async()=>{
    await assert.rejects(commit(A,original),e=>e.code==='42501');
-   const expired=await resume(A);await admin.query("update public.clued_continuity_sessions set expires_at=now()-interval '1 second' where token_hash=encode(extensions.digest($1,'sha256'),'hex')",[expired.session_token]);
+   const expired=await resume(A);await admin.query("update public.whimwren_continuity_sessions set expires_at=now()-interval '1 second' where token_hash=encode(extensions.digest($1,'sha256'),'hex')",[expired.session_token]);
    await assert.rejects(commit(A,{...original,session_token:expired.session_token}),e=>e.code==='42501');
-   const live=await resume(A);await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1',[A.id]);await assert.rejects(commit(A,{...original,session_token:live.session_token}),e=>e.code==='42501');
+   const live=await resume(A);await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1',[A.id]);await assert.rejects(commit(A,{...original,session_token:live.session_token}),e=>e.code==='42501');
   });
   await t.test('forward migration is repeatable and preserves legacy checkpoint, receipt and grants',async()=>{
    await admin.query(patch);
-   assert.deepEqual((await admin.query('select to_jsonb(c) value from public.clued_context_checkpoints c where id=$1',[first.checkpoint_id])).rows[0].value,saved);
-   assert.deepEqual((await admin.query("select to_jsonb(r) value from public.clued_audit_receipts r where operation='checkpoint' and object_id=$1",[first.checkpoint_id])).rows[0].value,savedReceipt);
-   assert.equal((await admin.query("select proacl::text value from pg_proc where oid='public.clued_mcp_commit_checkpoint(text,jsonb)'::regprocedure")).rows[0].value,acl);
+   assert.deepEqual((await admin.query('select to_jsonb(c) value from public.whimwren_context_checkpoints c where id=$1',[first.checkpoint_id])).rows[0].value,saved);
+   assert.deepEqual((await admin.query("select to_jsonb(r) value from public.whimwren_audit_receipts r where operation='checkpoint' and object_id=$1",[first.checkpoint_id])).rows[0].value,savedReceipt);
+   assert.equal((await admin.query("select proacl::text value from pg_proc where oid='public.whimwren_mcp_commit_checkpoint(text,jsonb)'::regprocedure")).rows[0].value,acl);
   });
  } finally {
   for(const db of clients.reverse())await db.end().catch(()=>{});await stopCluster(server);

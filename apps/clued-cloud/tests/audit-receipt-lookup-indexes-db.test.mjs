@@ -11,9 +11,9 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 // Audit receipt lookups through partial indexes (migration 20261009110000,
-// Task 25af334d). Session compliance in clued_mcp_audit_receipts and the
+// Task 25af334d). Session compliance in whimwren_mcp_audit_receipts and the
 // once-a-minute dedup check of work_claim_reject_log_v1 read
-// public.clued_audit_receipts through the (user_id, context_key, created_at)
+// public.whimwren_audit_receipts through the (user_id, context_key, created_at)
 // index and filtered every receipt of the context on metadata, which timed
 // out at 3 s in production. With a context full of other receipts, both now
 // scan their own index, and their answers are what they were.
@@ -61,11 +61,11 @@ test('audit receipts: session compliance and claim rejection dedup use their par
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
       values($1,'audit-indexes@example.invalid',now())`, [userId]);
     const token = hash();
-    const bindingId = (await admin.query(`insert into public.clued_agent_bindings
+    const bindingId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','audit index test',$2,array['context:read','context:write','audit:read'],array['*'])
       returning id`, [userId, token])).rows[0].id;
-    const otherBindingId = (await admin.query(`insert into public.clued_agent_bindings
+    const otherBindingId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','other binding',$2,array['context:read','context:write'],array['*'])
       returning id`, [userId, hash()])).rows[0].id;
@@ -74,15 +74,15 @@ test('audit receipts: session compliance and claim rejection dedup use their par
     // checkpoint when n%4=0, and has expired when n%5=0. Every session also
     // has a session_renew receipt carrying its session_id, and every seventh an
     // append written by another Binding: neither is counted.
-    await admin.query(`insert into public.clued_continuity_sessions
+    await admin.query(`insert into public.whimwren_continuity_sessions
         (user_id,binding_id,context_key,token_hash,restored_version,client_session_id,started_at,expires_at)
       select $1,$2,'global',encode(extensions.gen_random_bytes(32),'hex'),1,n::text,
         now()-n*interval '1 minute',
         case when n%5=0 then now()-interval '1 second' else now()+interval '1 hour' end
       from generate_series(1,${SESSIONS}) n`, [userId, bindingId]);
-    await admin.query(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,metadata)
+    await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,metadata)
       select $1,b.binding_id,'global',b.operation,'continuity_session',jsonb_build_object('session_id',s.id)
-      from public.clued_continuity_sessions s
+      from public.whimwren_continuity_sessions s
       cross join lateral (
         select $2::uuid binding_id,'append' operation from generate_series(1,s.client_session_id::integer%3)
         union all select $2::uuid,'checkpoint' where s.client_session_id::integer%4=0
@@ -91,17 +91,17 @@ test('audit receipts: session compliance and claim rejection dedup use their par
       where s.user_id=$1 and s.binding_id=$2`, [userId, bindingId, otherBindingId]);
     // The rest of the context: receipts with large metadata, as projection
     // refresh and reconcile receipts are in production.
-    await admin.query(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,metadata,created_at)
+    await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,metadata,created_at)
       select $1,$2,'global',case when n%2=0 then 'projection_refresh' else 'currentness_reconcile' end,'fixture',
         jsonb_build_object('n',n,'detail',repeat(md5(n::text),30)),now()-n*interval '1 second'
       from generate_series(1,${FILLER}) n`, [userId, bindingId]);
     // Earlier claim rejections of other Tasks.
-    await admin.query(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata,created_at)
+    await admin.query(`insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata,created_at)
       select $1,$2,'global','work_claim_reject','work_claim_rejection',gen_random_uuid()::text,1,
         jsonb_build_object('receipt_kind','WORK_CLAIM_REJECTED','error_code','work_claim_conflict','limit',null),
         now()-n*interval '10 minutes'
       from generate_series(1,200) n`, [userId, bindingId]);
-    await admin.query('analyze public.clued_audit_receipts; analyze public.clued_continuity_sessions');
+    await admin.query('analyze public.whimwren_audit_receipts; analyze public.whimwren_continuity_sessions');
 
     const indexScans = async (name) => {
       await admin.query('select pg_stat_force_next_flush()');
@@ -122,7 +122,7 @@ test('audit receipts: session compliance and claim rejection dedup use their par
     // --- Session compliance: same answer, through the session capture index. ---
     const sessionIndex = 'clued_audit_receipts_session_capture_idx';
     const sessionScansBefore = await indexScans(sessionIndex);
-    const audit = (await admin.query('select public.clued_mcp_audit_receipts($1,$2) v',
+    const audit = (await admin.query('select public.whimwren_mcp_audit_receipts($1,$2) v',
       [token, { context_key: 'global', limit: 5 }])).rows[0].v;
     assert.equal(audit.status, 'ok', JSON.stringify(audit).slice(0, 500));
     assert.equal(audit.receipts.length, 5);
@@ -148,11 +148,11 @@ test('audit receipts: session compliance and claim rejection dedup use their par
     // --- Claim rejection dedup: one receipt a minute, through the reject index. ---
     const rejectIndex = 'clued_audit_receipts_work_claim_reject_idx';
     const taskId = uuid();
-    const logReject = (code, detail = {}) => admin.query(`select clued_private.work_claim_reject_log_v1(
-        b,'global',$2,null,'claim',$3,$4) v from public.clued_agent_bindings b where b.id=$1`,
+    const logReject = (code, detail = {}) => admin.query(`select whimwren_private.work_claim_reject_log_v1(
+        b,'global',$2,null,'claim',$3,$4) v from public.whimwren_agent_bindings b where b.id=$1`,
       [bindingId, taskId, code, detail]);
     const rejections = async () => (await admin.query(`select metadata->>'error_code' code,metadata->>'limit' lim
-      from public.clued_audit_receipts where user_id=$1 and operation='work_claim_reject' and object_id=$2
+      from public.whimwren_audit_receipts where user_id=$1 and operation='work_claim_reject' and object_id=$2
       order by created_at,id`, [userId, taskId])).rows.map((row) => `${row.code}/${row.lim}`);
     const rejectScansBefore = await indexScans(rejectIndex);
     const answer = (await logReject('work_claim_conflict')).rows[0].v;
@@ -163,7 +163,7 @@ test('audit receipts: session compliance and claim rejection dedup use their par
     await logReject('work_claim_budget_exhausted', { limit: 'binding_claim_rate' });
     assert.deepEqual(await rejections(), ['work_claim_conflict/null',
       'work_claim_budget_exhausted/task_claim_rate', 'work_claim_budget_exhausted/binding_claim_rate']);
-    await admin.query(`update public.clued_audit_receipts set created_at=created_at-interval '2 minutes'
+    await admin.query(`update public.whimwren_audit_receipts set created_at=created_at-interval '2 minutes'
       where user_id=$1 and operation='work_claim_reject' and object_id=$2`, [userId, taskId]);
     await logReject('work_claim_conflict');
     assert.equal((await rejections()).length, 4);

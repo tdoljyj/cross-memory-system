@@ -74,16 +74,16 @@ test('resident upgrade: approved automatically under the switch, counted by node
     const tokens = {}; const ids = {};
     const bind = async (name, scopes, agentName = name) => {
       tokens[name] = hash();
-      ids[name] = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,array['*']) returning id`, [owner, agentName, tokens[name], scopes])).rows[0].id;
     };
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts
+    const roleReceipt = (await admin.query(`insert into public.whimwren_audit_receipts
       (user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
       values($1,null,'global','binding_role_set','binding_role','fixture',1,'{}'::jsonb) returning id`, [owner])).rows[0].id;
     // Each node's upgrader connection, marked resident-upgrade (the Owner marks it on /bindings).
     for (const node of ['node-a', 'node-b', 'node-c']) {
       await bind(node, ['context:read']);
-      await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+      await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
         values($1,$2,'resident-upgrade',now()-interval '1 day',$3,now()-interval '1 day','unspecified')`, [owner, ids[node], roleReceipt]);
     }
     await bind('plain', ['context:read']);
@@ -98,27 +98,27 @@ test('resident upgrade: approved automatically under the switch, counted by node
     };
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
     const issued = (result) => { assert.equal(result.status, 'issued', JSON.stringify(result)); return result; };
-    const upgrade = async (node, res, opId) => (await anon.query('select public.clued_owner_grant_door_consume_v1($1,$2) v',
+    const upgrade = async (node, res, opId) => (await anon.query('select public.whimwren_owner_grant_door_consume_v1($1,$2) v',
       [tokens[node], { action: ACTION, resources: [res], op_id: opId }])).rows[0].v;
     const approve = async (requestId) => {
-      const token = issued(await native('clued_owner_grant_confirmation_issue_v1', { request_id: requestId, choice: 'once' }));
-      return committed(await native('clued_owner_grant_v1', { confirmation_token: token.confirmation_token, view_digest: token.view_digest }));
+      const token = issued(await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: requestId, choice: 'once' }));
+      return committed(await native('whimwren_owner_grant_v1', { confirmation_token: token.confirmation_token, view_digest: token.view_digest }));
     };
-    const grantRow = async (id) => (await admin.query('select * from clued_private.owner_grants_v1 where id=$1', [id])).rows[0];
-    const receipt = async (id) => (await admin.query('select operation,binding_id,metadata from public.clued_audit_receipts where id=$1', [id])).rows[0];
-    const grantsOf = async (binding) => (await admin.query(`select count(*)::int n from clued_private.owner_grants_v1
+    const grantRow = async (id) => (await admin.query('select * from whimwren_private.owner_grants_v1 where id=$1', [id])).rows[0];
+    const receipt = async (id) => (await admin.query('select operation,binding_id,metadata from public.whimwren_audit_receipts where id=$1', [id])).rows[0];
+    const grantsOf = async (binding) => (await admin.query(`select count(*)::int n from whimwren_private.owner_grants_v1
       where action=$1 and grantee_binding_id=$2`, [ACTION, binding])).rows[0].n;
 
     // --- Registry: automatic, high risk; connection.permission and dataset_split stay manual. ---
-    assert.deepEqual((await admin.query(`select risk,auto_approvable from clued_private.owner_grant_actions where action=$1`, [ACTION])).rows,
+    assert.deepEqual((await admin.query(`select risk,auto_approvable from whimwren_private.owner_grant_actions where action=$1`, [ACTION])).rows,
       [{ risk: 'high', auto_approvable: true }]);
-    const manual = (await admin.query(`select action from clued_private.owner_grant_actions where not auto_approvable order by action`)).rows
+    const manual = (await admin.query(`select action from whimwren_private.owner_grant_actions where not auto_approvable order by action`)).rows
       .map((r) => r.action);
     assert.deepEqual(manual, ['ci.hosted_identity', 'connection.permission', 'fleet.accept', 'model.dataset_split.bootstrap', 'model.dataset_split.producer',
       'model.dataset_split.recognize', 'model.dataset_split.verify']);
-    await assert.rejects(() => admin.query(`update clued_private.owner_grant_actions set auto_approvable=true where action='connection.permission'`),
+    await assert.rejects(() => admin.query(`update whimwren_private.owner_grant_actions set auto_approvable=true where action='connection.permission'`),
       /owner_grant_actions_auto_approvable_check/);
-    let list = await native('clued_owner_grants_list_v1', {});
+    let list = await native('whimwren_owner_grants_list_v1', {});
     assert.equal(list.auto_approve.on, true, 'the switch is on by default');
     assert.ok(list.auto_approve.covers.includes(ACTION));
     assert.deepEqual(list.auto_approve.excluded.map((x) => x.action), manual);
@@ -134,7 +134,7 @@ test('resident upgrade: approved automatically under the switch, counted by node
     assert.equal(g1.token_id, null);
     assert.deepEqual([g1.grantee_binding_id, g1.resources, g1.max_uses, g1.uses], [ids['node-a'], [A1], 1, 1]);
     assert.equal(g1.expires_at.getTime() - g1.granted_at.getTime(), 24 * 3600 * 1000, 'once, 24 hours');
-    const request1 = (await admin.query('select status,grant_id,idempotency_key from clued_private.owner_requests_v1 where id=$1', [g1.request_id])).rows[0];
+    const request1 = (await admin.query('select status,grant_id,idempotency_key from whimwren_private.owner_requests_v1 where id=$1', [g1.request_id])).rows[0];
     assert.deepEqual([request1.status, request1.grant_id, request1.idempotency_key], ['approved_once', g1.id, `resident-upgrade:${op1}`]);
     // Receipts: the switch's grant, the door's use.
     const given = await receipt(g1.receipt_id);
@@ -156,7 +156,7 @@ test('resident upgrade: approved automatically under the switch, counted by node
     assert.deepEqual([r.consumed, r.grant.grant_id, r.grant.receipt_id, r.grant.replayed], [true, g1.id, useReceipt, true]);
     assert.equal(await grantsOf(ids['node-a']), 1);
     // On /grants the request is decided, nothing waits.
-    list = await native('clued_owner_grants_list_v1', {});
+    list = await native('whimwren_owner_grants_list_v1', {});
     assert.ok(!list.pending_requests.some((x) => x.action === ACTION));
 
     // --- The same package again, with a new op: the Owner's (20261107090000). ---
@@ -167,7 +167,7 @@ test('resident upgrade: approved automatically under the switch, counted by node
     assert.equal(await grantsOf(ids['node-a']), 1, 'no second automatic grant');
     r = await upgrade('node-a', A2, op2);
     assert.deepEqual([r.consumed, r.owner_request.status], [false, 'pending'], 'asking again does not approve it either');
-    list = await native('clued_owner_grants_list_v1', {});
+    list = await native('whimwren_owner_grants_list_v1', {});
     assert.ok(list.pending_requests.some((x) => x.request_id === r.owner_request.request_id), 'it waits on /grants');
     const byOwner = await approve(r.owner_request.request_id);
     r = await upgrade('node-a', A2, op2);
@@ -180,18 +180,18 @@ test('resident upgrade: approved automatically under the switch, counted by node
     assert.deepEqual([r.consumed, r.auto_approved], [true, true]);
     // Counted by the node, not the Binding: the Owner unmarks node-b's upgrader and marks a new Binding
     // of node-b; asking for node-b's last package again is the Owner's from it too.
-    await admin.query(`update clued_private.binding_roles_v1 set revoked_at=now(),revoked_receipt_id=$2
+    await admin.query(`update whimwren_private.binding_roles_v1 set revoked_at=now(),revoked_receipt_id=$2
       where binding_id=$1 and role='resident-upgrade'`, [ids['node-b'], roleReceipt]);
     await assert.rejects(upgrade('node-b', resource('node-b', 'e'), uuid()), /owner_grant_door_binding_not_authorized/);
     await bind('node-b-new', ['context:read'], 'node-b');
-    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+    await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
       values($1,$2,'resident-upgrade',now()-interval '1 minute',$3,now()-interval '1 minute','unspecified')`, [owner, ids['node-b-new'], roleReceipt]);
     r = await upgrade('node-b-new', B1, uuid());
     assert.deepEqual([r.consumed, r.owner_request.status], [false, 'pending'], 'a new Binding of node-b waits for the Owner');
     // A request of another node name is not held by node-b's window.
     r = await upgrade('node-c', resource('node-c', 'e'), uuid());
     assert.deepEqual([r.consumed, r.auto_approved], [true, true]);
-    await admin.query(`update clued_private.owner_grants_v1 set granted_at=granted_at-interval '25 hours',
+    await admin.query(`update whimwren_private.owner_grants_v1 set granted_at=granted_at-interval '25 hours',
       expires_at=expires_at-interval '25 hours' where grantee_binding_id=$1`, [ids['node-c']]);
 
     // --- After the Owner's grant, the node's next package is approved automatically again. ---
@@ -201,55 +201,55 @@ test('resident upgrade: approved automatically under the switch, counted by node
     assert.deepEqual([r.consumed, r.auto_approved], [true, true], 'more than one automatic approval in 24 hours');
 
     // --- Switch off: the Owner approves; on again: the same op's waiting request goes through. ---
-    list = await native('clued_owner_grants_list_v1', {});
-    committed(await native('clued_owner_auto_approve_set_v1', { enabled: false, base_version: list.auto_approve.version }));
+    list = await native('whimwren_owner_grants_list_v1', {});
+    committed(await native('whimwren_owner_auto_approve_set_v1', { enabled: false, base_version: list.auto_approve.version }));
     const C1 = resource('node-c', 'a');
     const opC = uuid();
     const cBefore = await grantsOf(ids['node-c']);
     r = await upgrade('node-c', C1, opC);
     assert.deepEqual([r.consumed, r.owner_request.status], [false, 'pending']);
     assert.equal(await grantsOf(ids['node-c']), cBefore);
-    list = await native('clued_owner_grants_list_v1', {});
-    committed(await native('clued_owner_auto_approve_set_v1', { enabled: true, base_version: list.auto_approve.version }));
+    list = await native('whimwren_owner_grants_list_v1', {});
+    committed(await native('whimwren_owner_auto_approve_set_v1', { enabled: true, base_version: list.auto_approve.version }));
     r = await upgrade('node-c', C1, opC);
     assert.deepEqual([r.consumed, r.auto_approved], [true, true]);
 
     // --- Revoked after use: the op's replay is no longer consumed, and nothing new is granted for it. ---
-    committed(await native('clued_owner_grant_revoke_v1', { grant_id: r.grant.grant_id }));
+    committed(await native('whimwren_owner_grant_revoke_v1', { grant_id: r.grant.grant_id }));
     r = await upgrade('node-c', C1, opC);
     assert.deepEqual([r.consumed, r.revoked], [false, true]);
     assert.equal(await grantsOf(ids['node-c']), cBefore + 1);
 
     // --- Rejected and expired requests are never approved automatically. ---
-    await admin.query(`update clued_private.owner_grants_v1 set granted_at=granted_at-interval '25 hours',
+    await admin.query(`update whimwren_private.owner_grants_v1 set granted_at=granted_at-interval '25 hours',
       expires_at=expires_at-interval '25 hours' where action=$1`, [ACTION]);
-    committed(await native('clued_owner_auto_approve_set_v1', { enabled: false,
-      base_version: (await native('clued_owner_grants_list_v1', {})).auto_approve.version }));
+    committed(await native('whimwren_owner_auto_approve_set_v1', { enabled: false,
+      base_version: (await native('whimwren_owner_grants_list_v1', {})).auto_approve.version }));
     const opR = uuid(); const opE = uuid();
     const toReject = (await upgrade('node-b-new', resource('node-b', 'b'), opR)).owner_request;
     const toExpire = (await upgrade('node-b-new', resource('node-b', 'c'), opE)).owner_request;
-    committed(await native('clued_owner_request_reject_v1', { request_id: toReject.request_id }));
-    await admin.query(`update clued_private.owner_requests_v1 set expires_at=greatest(created_at+interval '1 millisecond',clock_timestamp())
+    committed(await native('whimwren_owner_request_reject_v1', { request_id: toReject.request_id }));
+    await admin.query(`update whimwren_private.owner_requests_v1 set expires_at=greatest(created_at+interval '1 millisecond',clock_timestamp())
       where id=$1`, [toExpire.request_id]);
-    committed(await native('clued_owner_auto_approve_set_v1', { enabled: true,
-      base_version: (await native('clued_owner_grants_list_v1', {})).auto_approve.version }));
+    committed(await native('whimwren_owner_auto_approve_set_v1', { enabled: true,
+      base_version: (await native('whimwren_owner_grants_list_v1', {})).auto_approve.version }));
     r = await upgrade('node-b-new', resource('node-b', 'b'), opR);
     assert.deepEqual([r.consumed, r.owner_request.status], [false, 'rejected']);
     r = await upgrade('node-b-new', resource('node-b', 'c'), opE);
     assert.deepEqual([r.consumed, r.owner_request.status], [false, 'expired']);
 
     // --- Only a marked node's upgrader reaches the door: the switch grants nobody else anything. ---
-    const before = (await admin.query(`select count(*)::int n from clued_private.owner_grants_v1 where action=$1`, [ACTION])).rows[0].n;
+    const before = (await admin.query(`select count(*)::int n from whimwren_private.owner_grants_v1 where action=$1`, [ACTION])).rows[0].n;
     for (const who of ['plain', 'claude']) {
       await assert.rejects(upgrade(who, resource(who === 'plain' ? 'plain' : 'claude', 'a'), uuid()),
         (error) => error.code === '42501' && /owner_grant_door_binding_not_authorized/.test(error.message), who);
     }
     await assert.rejects(upgrade('node-b-new', resource('node-a', 'd'), uuid()), /owner_grant_door_resources_invalid/);
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.owner_grants_v1 where action=$1`, [ACTION])).rows[0].n, before);
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.owner_grants_v1 where action=$1`, [ACTION])).rows[0].n, before);
 
     // --- connection.permission and dataset_split stay the Owner's: the registry and the CHECK above; the
     // request path itself is owner-auto-approve-db.test.mjs ("never connection.permission"). ---
-    assert.deepEqual((await native('clued_owner_grants_list_v1', {})).auto_approve.excluded.map((x) => x.action), manual);
+    assert.deepEqual((await native('whimwren_owner_grants_list_v1', {})).auto_approve.excluded.map((x) => x.action), manual);
 
     await assertGatewayCloseoutBoundary(admin);
   } finally {

@@ -58,18 +58,18 @@ test("several now tasks: writes commit and the read surface shows the most recen
     const projectScope = `project:${projectId}`;
     const otherScope = `project:${otherProjectId}`;
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'now@example.invalid',now())`, [userId]);
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
       certainty_status,confirmed_at,lifecycle_status)
       values($1,$3,'Now A','now a',$2,'confirmed',now(),'active'),($4,$3,'Now B','now b',$5,'confirmed',now(),'active')`,
     [projectId, projectScope, userId, otherProjectId, otherScope]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','All scopes',$2,array['context:read','context:write'],array['*'])`, [userId, token]);
     const gateway = server.getPgClient();
     clients.push(gateway);
     await gateway.connect();
     await setWorkerGatewayCaller(gateway);
     const rpc = async (input) =>
-      (await gateway.query("select public.clued_record_mutate($1,$2) value", [token, input])).rows[0].value;
+      (await gateway.query("select public.whimwren_record_mutate($1,$2) value", [token, input])).rows[0].value;
     const create = (scope, bucket) => rpc({
       operation: "create", record_type: "task", record_schema_version: 1, lifecycle_status: "active", scope,
       idempotency_key: uuid(), authority: "observed", confidence_reason: "now conflict fixture",
@@ -91,7 +91,7 @@ test("several now tasks: writes commit and the read surface shows the most recen
       return result.target_refs[0].id;
     };
     const currentAction = async (scope) => (await admin.query(
-      "select clued_private.authoritative_current_action_v1($1,$2) value", [userId, scope])).rows[0].value;
+      "select whimwren_private.authoritative_current_action_v1($1,$2) value", [userId, scope])).rows[0].value;
     const shown = (action) => [action.status, action.source_refs.map((ref) => ref.id),
       (action.notices ?? []).map((notice) => [notice.code, notice.count, notice.record_ids])];
 

@@ -10,6 +10,7 @@ import pg from 'pg';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { assertGatewayCloseoutBoundary, setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { toLegacy } from './legacy-name-fixture.mjs';
 
 // raw-binding-grants: directly inserted Bindings are inert Storage foreign-key
 // fixtures and never authenticate calls; Agent calls use the actual v12 issuer
@@ -56,7 +57,9 @@ async function applyProductionWrappedMigration(admin, name, bytes) {
   await admin.query(sql);
   const recorded = (await admin.query("select md5(array_to_string(statements,'')) digest,statements[1] text from supabase_migrations.schema_migrations where version=$1 and name=$2", [version, short])).rows[0];
   assert.equal(recorded.digest, expected);
-  assert.equal(recorded.text, bytes.toString('utf8'), 'the entire file remains byte-identical through COPY+EXECUTE and ledger');
+  // The ledger row is read back through the legacy-name client of pg-cluster-fixture: before the
+  // rename expand it hands out the new names, the file keeps the old ones (they are the same text).
+  assert.equal(toLegacy(recorded.text), bytes.toString('utf8'), 'the entire file remains byte-identical through COPY+EXECUTE and ledger');
   await admin.query('drop table migration_lines');
 }
 
@@ -93,11 +96,11 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
               await admin.query(bytes.toString('utf8'));
               assert.equal((await admin.query("select exists(select 1 from pg_roles where rolname='clued_worker_gateway') v")).rows[0].v, false);
               for (const table of ['task_goal_delivery_acceptances_v1', 'task_goal_delivery_completion_admissions_v1']) {
-                assert.equal((await admin.query('select relrowsecurity from pg_class where oid=$1::regclass', ['clued_private.' + table])).rows[0].relrowsecurity, true);
-                for (const role of ['anon', 'authenticated', 'service_role']) assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE') v", [role, 'clued_private.' + table])).rows[0].v, false);
+                assert.equal((await admin.query('select relrowsecurity from pg_class where oid=$1::regclass', ['whimwren_private.' + table])).rows[0].relrowsecurity, true);
+                for (const role of ['anon', 'authenticated', 'service_role']) assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE') v", [role, 'whimwren_private.' + table])).rows[0].v, false);
               }
-              for (const role of ['anon', 'authenticated', 'service_role']) assert.equal((await admin.query("select has_function_privilege($1,'public.clued_task_goal_delivery_owner_v1(jsonb)','EXECUTE') v", [role])).rows[0].v, role === 'authenticated');
-              const helpers = (await admin.query("select oid::regprocedure::text signature from pg_proc where pronamespace='clued_private'::regnamespace and proname like 'task_goal_delivery_%'")).rows;
+              for (const role of ['anon', 'authenticated', 'service_role']) assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_task_goal_delivery_owner_v1(jsonb)','EXECUTE') v", [role])).rows[0].v, role === 'authenticated');
+              const helpers = (await admin.query("select oid::regprocedure::text signature from pg_proc where pronamespace='whimwren_private'::regnamespace and proname like 'task_goal_delivery_%'")).rows;
               for (const { signature } of helpers) for (const role of ['anon', 'authenticated', 'service_role']) assert.equal((await admin.query("select has_function_privilege($1,$2::regprocedure,'EXECUTE') v", [role, signature])).rows[0].v, false);
             } finally { await admin.query('rollback'); }
             await assertGatewayCloseoutBoundary(admin);
@@ -106,8 +109,8 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
         }
         else if (name === '20261117102000_task_goal_delivery_reconnect_v1.sql') {
           await suite.test('reconnect forward migration rejects altered source and function authority', async () => {
-            for (const signature of ['clued_private.task_goal_delivery_storage_read_v1(uuid,uuid,uuid,uuid)',
-              'clued_private.task_goal_delivery_file_v1(uuid,text,uuid,jsonb,jsonb,text,boolean)']) {
+            for (const signature of ['whimwren_private.task_goal_delivery_storage_read_v1(uuid,uuid,uuid,uuid)',
+              'whimwren_private.task_goal_delivery_file_v1(uuid,text,uuid,jsonb,jsonb,text,boolean)']) {
               const definition = (await admin.query('select pg_get_functiondef($1::regprocedure) d', [signature])).rows[0].d;
               for (const tamper of [
                 'alter function ' + signature + ' owner to authenticated',
@@ -119,7 +122,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
                 await admin.query('begin');
                 try { await admin.query(tamper); await assert.rejects(() => admin.query(bytes.toString('utf8')), /task_goal_reconnect_(read|file)_source_mismatch/); }
                 finally { await admin.query('rollback'); }
-                assert.equal((await admin.query("select to_regprocedure('clued_private.task_goal_delivery_connection_v1(uuid,uuid,boolean)') is null absent")).rows[0].absent, true);
+                assert.equal((await admin.query("select to_regprocedure('whimwren_private.task_goal_delivery_connection_v1(uuid,uuid,boolean)') is null absent")).rows[0].absent, true);
               }
             }
           });
@@ -142,9 +145,9 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       // order as the Native entrance, including disposable admin seed data.
       await admin.query('begin');
       try {
-        await admin.query('select clued_private.authorization_writer_guard_v2($1)', [user]);
-        await admin.query('select clued_private.authorization_writer_lock_fanout_v2($1)', [user]);
-        const recognized = (await admin.query('select clued_private.project_mutation_core_v2($1,null,$2,clued_private.m1_sha256($2)) v',
+        await admin.query('select whimwren_private.authorization_writer_guard_v2($1)', [user]);
+        await admin.query('select whimwren_private.authorization_writer_lock_fanout_v2($1)', [user]);
+        const recognized = (await admin.query('select whimwren_private.project_mutation_core_v2($1,null,$2,whimwren_private.m1_sha256($2)) v',
           [user, create])).rows[0].v;
         assert.equal(recognized.status, 'committed', JSON.stringify(recognized));
         await admin.query('commit');
@@ -165,7 +168,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
     const scope = 'project:' + project;
     const put = async ({ user = owner, scope: recordScope = scope, kind = 'task', content = 'The single executable Task body', fields } = {}) => {
       const id = uuid();
-      await admin.query('insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason,content_hash) ' +
+      await admin.query('insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason,content_hash) ' +
         "values($1,$2,'Goal fixture',$3,$4,$5,$6,'active',1,'active',$7,$8,'{}','{}','user_explicit','isolated fixture',$9)",
       [id, user, content, recordScope === 'global' ? 'global' : 'project',
         recordScope.startsWith('project:') ? recordScope.slice(8) : null, kind, recordScope,
@@ -179,15 +182,15 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
     // Inert FK Bindings model already-admitted Storage jobs. They grant no execution.
     const bindings = new Map();
     for (const user of [owner, stranger]) {
-      bindings.set(user, (await admin.query("insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','Storage FK fixture',$2,array['context:read'],array['*']) returning id", [user, hash()])).rows[0].id);
+      bindings.set(user, (await admin.query("insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','Storage FK fixture',$2,array['context:read'],array['*']) returning id", [user, hash()])).rows[0].id);
     }
-    const jsonSha = async (j) => (await admin.query('select clued_private.m1_sha256($1::jsonb) h', [JSON.stringify(j)])).rows[0].h;
+    const jsonSha = async (j) => (await admin.query('select whimwren_private.m1_sha256($1::jsonb) h', [JSON.stringify(j)])).rows[0].h;
     const receipt = async (user, op, payload, recordScope, targetRefs = []) => {
-      const r = (await admin.query('select (clued_private.m1_begin_receipt($1,null,$2,$3::jsonb,clued_private.m1_sha256($3::jsonb))).id id',
+      const r = (await admin.query('select (whimwren_private.m1_begin_receipt($1,null,$2,$3::jsonb,whimwren_private.m1_sha256($3::jsonb))).id id',
         [user, op, JSON.stringify(payload)])).rows[0].id;
-      const ev = (await admin.query("select clued_private.m1_append_event_row($1,null,$2,(select canonical_version from public.clued_audit_receipts where id=$2),'extension:task_goal_delivery_fixture:proof',$3::jsonb,$4,null,'{}',$5,(select request_sha256 from public.clued_audit_receipts where id=$2),'success','audit_only','{}','[]',null) id",
+      const ev = (await admin.query("select whimwren_private.m1_append_event_row($1,null,$2,(select canonical_version from public.whimwren_audit_receipts where id=$2),'extension:task_goal_delivery_fixture:proof',$3::jsonb,$4,null,'{}',$5,(select request_sha256 from public.whimwren_audit_receipts where id=$2),'success','audit_only','{}','[]',null) id",
         [user, r, JSON.stringify(targetRefs), recordScope, payload.idempotency_key])).rows[0].id;
-      await admin.query("select clued_private.m1_finish_receipt($1,'committed',$2::jsonb,'{}','{}',array[$3]::text[],'{}',null)",
+      await admin.query("select whimwren_private.m1_finish_receipt($1,'committed',$2::jsonb,'{}','{}',array[$3]::text[],'{}',null)",
         [r, JSON.stringify(targetRefs), ev]);
       return r;
     };
@@ -195,34 +198,34 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
     const registeredRoot = async (p = project, user = owner) => {
       if (roots.has(p)) return roots.get(p);
       const location = '/task-goal-delivery-' + p, decision = decisions.get(p);
-      const registered = (await admin.query('select public.clued_resource_center_admin_v1($1,$2::jsonb) v', [user, JSON.stringify({
+      const registered = (await admin.query('select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v', [user, JSON.stringify({
         action: 'profile_register', project_id: p, profile_version: 'task-goal-fixture/1', source_decision_id: decision,
         managed_root: location, root_folder_id: 'root-' + p, root_parent_id: 'parent-' + p, root_folder_version: '1', idempotency_key: uuid()
       })])).rows[0].v;
       assert.equal(registered.status, 'committed', JSON.stringify(registered));
       const profile = registered.target_refs.find((r) => r.role === 'primary').id;
       const track = '20_P_产品与体验';
-      const trackResult = (await admin.query('select public.clued_resource_center_admin_v1($1,$2) v', [user, {
+      const trackResult = (await admin.query('select public.whimwren_resource_center_admin_v1($1,$2) v', [user, {
         action: 'artifact_register', profile_id: profile, source_decision_id: decision, path: location + '/' + track,
         provider_file_id: 'track-' + p, provider_file_version: '1', target_kind: 'directory', governance_class: 'ordinary',
         delete_authority: false, idempotency_key: uuid()
       }])).rows[0].v;
       assert.equal(trackResult.status, 'committed', JSON.stringify(trackResult));
-      const qualified = (await admin.query('select public.clued_storage_cloud_qualify_v1($1,$2) v', [user, {
+      const qualified = (await admin.query('select public.whimwren_storage_cloud_qualify_v1($1,$2) v', [user, {
         profile_id: profile, base_version: 1, allowed_root_children: [track], source_decision_id: decision, idempotency_key: uuid()
       }])).rows[0].v;
       assert.equal(qualified.status, 'committed', JSON.stringify(qualified));
-      const connection = (await admin.query("insert into clued_private.storage_connections_v1(owner_id,profile_id,profile_version,source_decision_id,decision_version,provider,provider_subject,oauth_client_id,state,credential_version,credential_envelope,receipt_id) values($1,$2,1,$3,1,'google-drive','synthetic-provider','synthetic-client','active',1,'{}',$4) returning id",
+      const connection = (await admin.query("insert into whimwren_private.storage_connections_v1(owner_id,profile_id,profile_version,source_decision_id,decision_version,provider,provider_subject,oauth_client_id,state,credential_version,credential_envelope,receipt_id) values($1,$2,1,$3,1,'google-drive','synthetic-provider','synthetic-client','active',1,'{}',$4) returning id",
         [user, profile, decision, registered.receipt_id])).rows[0].id;
       const policy = uuid();
       await admin.query('begin');
       try {
-        await admin.query("insert into clued_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id) " +
-          "select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,clued_private.storage_policy_scope_digest_v2(c.id),1,c.source_decision_id,c.decision_version,'reviewed_transition','task-goal-fixture/2',c.receipt_id from clued_private.storage_connections_v1 c join clued_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2",
+        await admin.query("insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id) " +
+          "select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,whimwren_private.storage_policy_scope_digest_v2(c.id),1,c.source_decision_id,c.decision_version,'reviewed_transition','task-goal-fixture/2',c.receipt_id from whimwren_private.storage_connections_v1 c join whimwren_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2",
           [policy, connection]);
-        await admin.query("update clued_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, registered.receipt_id]);
-        await admin.query("update clued_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [connection, policy]);
-        await admin.query("insert into clued_private.storage_read_access_v1(owner_id,connection_id,account_policy_id,classes,read_generation,disclosure_version,consent_receipt_id) values($1,$2,$3,array['read'],1,'task-goal-read-fixture/1',$4)", [user, connection, policy, registered.receipt_id]);
+        await admin.query("update whimwren_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, registered.receipt_id]);
+        await admin.query("update whimwren_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [connection, policy]);
+        await admin.query("insert into whimwren_private.storage_read_access_v1(owner_id,connection_id,account_policy_id,classes,read_generation,disclosure_version,consent_receipt_id) values($1,$2,$3,array['read'],1,'task-goal-read-fixture/1',$4)", [user, connection, policy, registered.receipt_id]);
         await admin.query('commit');
       } catch (error) { await admin.query('rollback'); throw error; }
       const value = { location, profile, connection, decision, policy, track, receipt: registered.receipt_id, p, user };
@@ -231,21 +234,21 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
     const approvedClient = async (target, scopes = [scope]) => {
       await allowTestIssuerCredentials(admin);
       const issuer = hash(), resource = 'https://task-goal-fixture.invalid/mcp', token = hash(), clientId = 'goal-client-' + uuid();
-      await admin.query("insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'Goal fixture issuer')", [issuer, resource]);
-      const prepared = (await native.query('select public.clued_authorization_prepare_v12($1,$2) v', [issuer, {
+      await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'Goal fixture issuer')", [issuer, resource]);
+      const prepared = (await native.query('select public.whimwren_authorization_prepare_v12($1,$2) v', [issuer, {
         request_digest: hash(), client_id: clientId, client_name: 'Goal approved Storage fixture',
         redirect_uri: 'https://task-goal-fixture.invalid/callback', resource, requested_scopes: ['context:read','context:write']
       }])).rows[0].v;
-      const approved = (await native.query('select public.clued_authorization_approve_v12($1,$2,$3,$4,$5,$6) v', [issuer,
+      const approved = (await native.query('select public.whimwren_authorization_approve_v12($1,$2,$3,$4,$5,$6) v', [issuer,
         prepared.request_id, prepared.version, JSON.stringify(scopes.map((value) => ({ resource_kind: 'scope', resource_id: value,
           environment: 'canonical', actions: ['read','write','close'] }))), token, new Date(Date.now() + 3 * 3600000).toISOString()])).rows[0].v;
       assert.match(approved.binding_id ?? '', /^[0-9a-f-]{36}$/, JSON.stringify(approved));
-      const lineage = uuid(), digest = (await admin.query('select clued_private.storage_client_request_digest_v2($1) d', [prepared.request_id])).rows[0].d;
-      await admin.query('insert into clued_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)',
+      const lineage = uuid(), digest = (await admin.query('select whimwren_private.storage_client_request_digest_v2($1) d', [prepared.request_id])).rows[0].d;
+      await admin.query('insert into whimwren_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)',
         [lineage, issuer, resource, clientId, digest, target.receipt]);
-      await admin.query('insert into clued_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)',
+      await admin.query('insert into whimwren_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)',
         [prepared.request_id, lineage, digest, target.receipt]);
-      await admin.query('insert into clued_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)', [lineage, target.receipt]);
+      await admin.query('insert into whimwren_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)', [lineage, target.receipt]);
       return { token, id: approved.binding_id, lineage, issuer };
     };
     // Trusted synthetic fixture facts exercise the persisted-proof contract only.
@@ -260,10 +263,10 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
         : { operation: 'create', target_kind: 'file', destination_path: filePath, content };
       const submit = await receipt(user, 'storage_job_submit', { idempotency_key: 'fixture-submit:' + job }, 'project:' + p);
       const requestDigest = await jsonSha({ connection_id: target.connection, mutation });
-      await admin.query('insert into clued_private.storage_jobs_v1(owner_id,job_id,connection_id,binding_id,grant_receipt_id,authorization_version,request_digest,mutation,receipt_id,authority_snapshot_v2) values($1,$2,$3,$4,$5,1,$6,$7,$5,$8)',
+      await admin.query('insert into whimwren_private.storage_jobs_v1(owner_id,job_id,connection_id,binding_id,grant_receipt_id,authorization_version,request_digest,mutation,receipt_id,authority_snapshot_v2) values($1,$2,$3,$4,$5,1,$6,$7,$5,$8)',
         [user, job, target.connection, bindings.get(user), submit, requestDigest, mutation, {}]);
       if (pending) return { ...target, job, filePath, providerId, digest, size };
-      const registered = (await admin.query('select public.clued_resource_center_admin_v1($1,$2::jsonb) v', [user, JSON.stringify({
+      const registered = (await admin.query('select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v', [user, JSON.stringify({
         action: 'artifact_register', profile_id: target.profile, source_decision_id: target.decision, path: filePath,
         provider_file_id: providerId, provider_file_version: '1', target_kind: 'file', governance_class: 'ordinary',
         delete_authority: false, idempotency_key: uuid()
@@ -285,14 +288,14 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       const savedDigest = await jsonSha(saved);
       const verified = await receipt(user, 'storage_verified_record', { idempotency_key: 'storage-verified:' + intent, intent_id: intent, verified_digest: savedDigest }, 'project:' + p);
       const settled = await receipt(user, 'storage_verified_settle', { idempotency_key: 'storage-settle-verified:' + intent, intent_id: intent, verified_digest: savedDigest }, 'project:' + p);
-      await admin.query('insert into clued_private.resource_center_mutations_v1(id,user_id,profile_id,request_key,request_sha256,exact_request,authority_request,authority_result,authority_token_hash,profile_version,source_decision_id,state,version,expires_at,receipt_id,final_result,provider_attempt,provider_attempt_receipt_id,verified_result_v2,verified_receipt_id_v2,verified_digest_v2) ' +
+      await admin.query('insert into whimwren_private.resource_center_mutations_v1(id,user_id,profile_id,request_key,request_sha256,exact_request,authority_request,authority_result,authority_token_hash,profile_version,source_decision_id,state,version,expires_at,receipt_id,final_result,provider_attempt,provider_attempt_receipt_id,verified_result_v2,verified_receipt_id_v2,verified_digest_v2) ' +
         "values($1::uuid,$2,$3,$1::text,$4,$5,$6,$7,$8,1,$9,$17,2,now()+interval '1 hour',$10,$11,$12,$13,$14,$15,$16)",
       [intent, user, target.profile, requestSha, exact, authorityRequest, authorityResult, hash(), target.decision, settled, registered, attempt, attemptReceipt,
         missingProof ? null : saved, missingProof ? null : verified, missingProof ? null : savedDigest, state]);
-      await admin.query('update clued_private.storage_jobs_v1 set intent_id=$3 where owner_id=$1 and job_id=$2', [user, job, intent]);
+      await admin.query('update whimwren_private.storage_jobs_v1 set intent_id=$3 where owner_id=$1 and job_id=$2', [user, job, intent]);
       return { ...target, job, intent, filePath, providerId, digest, size, artifact, verified, settled, saved };
     };
-    const call = async (input, c = native) => (await c.query('select public.clued_task_goal_delivery_owner_v1($1::jsonb) v',
+    const call = async (input, c = native) => (await c.query('select public.whimwren_task_goal_delivery_owner_v1($1::jsonb) v',
       [JSON.stringify({ expected_owner_id: owner, ...input })])).rows[0].v;
     const read = async (id) => call({ action: 'read', id });
     const goal = (overrides = {}) => ({ contract: 'clued.task-goal-delivery/1', goal: 'Deliver the agreed archived report',
@@ -312,13 +315,13 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       goal_version: view.task_workflow.goal_version, completion_digest: view.task_workflow.completion.completion_digest,
       closure_summary: 'The exact agreed archived version passed the current checks.', idempotency_key: uuid() });
     const rejected = (result, code) => assert.deepEqual([result.status, result.error_code], ['rejected', code], JSON.stringify(result));
-    const stored = async (id) => (await admin.query('select * from public.clued_memories where id=$1', [id])).rows[0];
+    const stored = async (id) => (await admin.query('select * from public.whimwren_memories where id=$1', [id])).rows[0];
     const nativeM1 = async (id, mutation, extra = {}) => {
       const t = await stored(id);
       const input = { operation: 'update', id, base_version: t.version, record_type: 'task', record_schema_version: 1,
         scope: t.canonical_scope, lifecycle_status: 'active', authority: 'observed', confidence_reason: 'Isolated M1 test',
         mutation, idempotency_key: uuid(), ...extra };
-      return (await native.query('select public.clued_user_record_mutate($1,$2) v', [input, await jsonSha(input)])).rows[0].v;
+      return (await native.query('select public.whimwren_user_record_mutate($1,$2) v', [input, await jsonSha(input)])).rows[0].v;
     };
 
     await suite.test('legacy Task close unchanged; new loop has exact files and linked M1 receipts', async () => {
@@ -340,12 +343,12 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       const request = completeInput(linked);
       const finished = await call(request); assert.equal(finished.status, 'committed', JSON.stringify(finished));
       assert.equal((await stored(id)).lifecycle_status, 'completed');
-      const adapterReceipt = (await admin.query('select * from public.clued_audit_receipts where id=$1', [finished.receipt_id])).rows[0];
+      const adapterReceipt = (await admin.query('select * from public.whimwren_audit_receipts where id=$1', [finished.receipt_id])).rows[0];
       assert.equal(adapterReceipt.operation_family, 'task_goal_delivery_owner');
       const recordReceiptId = adapterReceipt.target_refs.find((r) => r.kind === 'system' && r.role === 'source').id;
-      const admitted = (await admin.query('select * from clued_private.task_goal_delivery_completion_admissions_v1 where receipt_id=$1', [recordReceiptId])).rows[0];
+      const admitted = (await admin.query('select * from whimwren_private.task_goal_delivery_completion_admissions_v1 where receipt_id=$1', [recordReceiptId])).rows[0];
       assert.equal(admitted.task_id, id); assert.equal(Number(admitted.base_record_version), linked.record_version);
-      const actual = (await admin.query('select * from public.clued_audit_receipts where id=$1', [recordReceiptId])).rows[0];
+      const actual = (await admin.query('select * from public.whimwren_audit_receipts where id=$1', [recordReceiptId])).rows[0];
       assert.deepEqual([actual.status, actual.operation_family, actual.committed_versions[id]], ['committed', 'record_mutation', linked.record_version + 1]);
       assert.equal(actual.event_ids.length, 1);
       const replay = await call(request); assert.deepEqual([replay.status, replay.replayed, replay.receipt_id], ['committed', true, finished.receipt_id]);
@@ -367,8 +370,8 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       assert.equal(accepted.task_workflow.completion.owner_accepted, true);
       assert.ok(!Object.hasOwn(accepted.committed_versions, id));
       const replay = await call(acceptRequest); assert.equal(replay.receipt_id, accepted.receipt_id);
-      const acceptanceRow = (await admin.query('select * from clued_private.task_goal_delivery_acceptances_v1 where receipt_id=$1', [accepted.receipt_id])).rows[0];
-      await assert.rejects(() => admin.query("update clued_private.task_goal_delivery_acceptances_v1 set goal_version=$2 where id=$1", [acceptanceRow.id, hash()]), /audit_immutable/);
+      const acceptanceRow = (await admin.query('select * from whimwren_private.task_goal_delivery_acceptances_v1 where receipt_id=$1', [accepted.receipt_id])).rows[0];
+      await assert.rejects(() => admin.query("update whimwren_private.task_goal_delivery_acceptances_v1 set goal_version=$2 where id=$1", [acceptanceRow.id, hash()]), /audit_immutable/);
       await nativeM1(id, { content: 'New report scope and execution body' });
       const changed = await read(id); assert.notEqual(changed.task_workflow.goal_version, linked.task_workflow.goal_version);
       assert.deepEqual([changed.task_workflow.completion.owner_accepted, changed.task_workflow.deliveries[0].status], [false, 'stale']);
@@ -387,15 +390,15 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
         rejected(await nativeM1(id, mutation, extra), 'task_workflow_marker_immutable');
       }
       rejected(await nativeM1(id, { closure_summary: 'Caller says success' }, { operation: 'close', lifecycle_status: 'completed' }), 'task_completion_checks_failed');
-      await assert.rejects(() => admin.query("update public.clued_memories set lifecycle_status='completed',version=version+1 where id=$1", [id]), /task_completion_requires_m1_receipt/);
-      await assert.rejects(() => admin.query("update public.clued_memories set type_fields=type_fields-'task_workflow' where id=$1", [id]), /marker_immutable/);
-      const foreignPending = (await admin.query("select (clued_private.m1_begin_receipt($1,null,'record_mutation',$2::jsonb,clued_private.m1_sha256($2::jsonb))).id id",
+      await assert.rejects(() => admin.query("update public.whimwren_memories set lifecycle_status='completed',version=version+1 where id=$1", [id]), /task_completion_requires_m1_receipt/);
+      await assert.rejects(() => admin.query("update public.whimwren_memories set type_fields=type_fields-'task_workflow' where id=$1", [id]), /marker_immutable/);
+      const foreignPending = (await admin.query("select (whimwren_private.m1_begin_receipt($1,null,'record_mutation',$2::jsonb,whimwren_private.m1_sha256($2::jsonb))).id id",
         [owner, { idempotency_key: uuid(), operation: 'close', id: uuid(), base_version: 1, lifecycle_status: 'completed', scope }])).rows[0].id;
-      await assert.rejects(() => admin.query("update public.clued_memories set lifecycle_status='completed',version=version+1,receipt_id=$2 where id=$1", [id, foreignPending]), /task_completion_requires_m1_receipt/);
-      await admin.query("update public.clued_memories set type_fields=type_fields||'{\"projection_key\":\"unbound-goal-projection\"}' where id=$1", [id]);
+      await assert.rejects(() => admin.query("update public.whimwren_memories set lifecycle_status='completed',version=version+1,receipt_id=$2 where id=$1", [id, foreignPending]), /task_completion_requires_m1_receipt/);
+      await admin.query("update public.whimwren_memories set type_fields=type_fields||'{\"projection_key\":\"unbound-goal-projection\"}' where id=$1", [id]);
       rejected(await nativeM1(id, { closure_summary: 'Unknown currentness' }, { operation: 'close', lifecycle_status: 'completed' }), 'task_not_current');
       assert.equal((await stored(id)).lifecycle_status, 'active');
-      assert.equal(Number((await admin.query('select count(*) n from clued_private.task_goal_delivery_completion_admissions_v1 where task_id=$1', [id])).rows[0].n), 0,
+      assert.equal(Number((await admin.query('select count(*) n from whimwren_private.task_goal_delivery_completion_admissions_v1 where task_id=$1', [id])).rows[0].n), 0,
         'failed M1 close rolls admission back');
     });
     await suite.test('queued/adopt/missing proof, MIME, file version and business result stay incomplete', async () => {
@@ -410,7 +413,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       assert.equal(linked.task_workflow.deliveries[0].reason, 'delivery_mime_unknown');
       const binId = await put(), binary = await file({ binary: true }); await setGoal(binId, goal({ deliverables: [{ id: 'report', label: 'PDF', required: true, mime_type: 'application/pdf' }] }));
       const binLinked = await bind(binId, binary.job); assert.equal(binLinked.task_workflow.completion.eligible, true, JSON.stringify(binLinked));
-      await admin.query("update clued_private.resource_center_artifacts_v1 set provider_file_version='2',version=version+1 where id=$1", [binary.artifact]);
+      await admin.query("update whimwren_private.resource_center_artifacts_v1 set provider_file_version='2',version=version+1 where id=$1", [binary.artifact]);
       const stale = await read(binId); assert.equal(stale.task_workflow.deliveries[0].status, 'stale');
       rejected(await call({ ...completeInput(stale), completion_digest: binLinked.task_workflow.completion.completion_digest }), 'task_completion_digest_conflict');
       const unsupported = await put(), report = await file(); await setGoal(unsupported, goal({ completion_level: 'business_effect' }));
@@ -418,7 +421,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       assert.ok(draft.task_workflow.completion.reasons.includes('completion_level_unsupported'));
       rejected(await call(completeInput(draft)), 'task_completion_checks_failed');
       const corruptId = await put(), corrupt = await file(); await setGoal(corruptId); await bind(corruptId, corrupt.job);
-      await admin.query("update public.clued_audit_receipts set response_hash=$2 where id=$1", [corrupt.verified, hash()]);
+      await admin.query("update public.whimwren_audit_receipts set response_hash=$2 where id=$1", [corrupt.verified, hash()]);
       assert.equal((await read(corruptId)).task_workflow.deliveries[0].reason, 'delivery_receipt_invalid');
       const mismatchId = await put(), mismatch = await file({ binary: true });
       await setGoal(mismatchId, goal({ deliverables: [{ id: 'report', label: 'Expected ZIP', required: true, mime_type: 'application/zip' }] }));
@@ -468,7 +471,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       const gateway = await connect(); await setWorkerGatewayCaller(gateway);
       const id = await put(), output = await file();
       await setGoal(id, goal({ acceptance_mode: 'owner', conditions: [{ id: 'quality', kind: 'owner_review', text: 'Actual Owner review' }] }));
-      const listing = (await gateway.query('select public.clued_record_list($1,$2::jsonb) v', [token, { level: 'project', project_id: project, record_type: 'task', limit: 200 }])).rows[0].v;
+      const listing = (await gateway.query('select public.whimwren_record_list($1,$2::jsonb) v', [token, { level: 'project', project_id: project, record_type: 'task', limit: 200 }])).rows[0].v;
       const found = listing.records.find((r) => r.id === id);
       assert.ok(found?.task_workflow?.goal_version, JSON.stringify(listing));
       assert.deepEqual(Object.keys(found.task_workflow).sort(), ['definition', 'deliveries', 'delivery_refs', 'goal_version']);
@@ -476,7 +479,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       const workflow = { ...found.task_workflow.definition, delivery_refs: [{ deliverable_id: 'report', job_id: output.job, goal_version: found.task_workflow.goal_version }] };
       const agentMutate = async (mutation, extra = {}) => {
         const t = await stored(id);
-        return (await gateway.query('select public.clued_record_mutate($1,$2::jsonb) v', [token, {
+        return (await gateway.query('select public.whimwren_record_mutate($1,$2::jsonb) v', [token, {
           operation: 'update', id, base_version: t.version, scope, record_type: 'task', record_schema_version: 1,
           lifecycle_status: 'active', authority: 'user_explicit', user_confirmed: true, confidence_reason: 'Synthetic actual-Owner words',
           mutation, idempotency_key: uuid(), ...extra
@@ -502,21 +505,21 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       const gateway = await connect(); await setWorkerGatewayCaller(gateway);
       const marker = 'ExactLocator' + crypto.randomBytes(8).toString('hex');
       const id = await put({ content: marker }), output = await file(); await setGoal(id); await bind(id, output.job);
-      const resumed = (await gateway.query('select public.clued_mcp_restore($1,$2) v', [token, { context_key: scope }])).rows[0].v;
+      const resumed = (await gateway.query('select public.whimwren_mcp_restore($1,$2) v', [token, { context_key: scope }])).rows[0].v;
       assert.ok(resumed.session_token, JSON.stringify(resumed));
-      const search = async () => (await gateway.query('select public.clued_mcp_search_context($1,$2) v', [token,
+      const search = async () => (await gateway.query('select public.whimwren_mcp_search_context($1,$2) v', [token,
         { session_token: resumed.session_token, context_key: scope, query: marker, limit: 5, max_bytes: 4096 }])).rows[0].v;
       const found = (await search()).results.find((x) => x.kind === 'record' && x.id === id);
       assert.ok(found?.task_workflow, JSON.stringify(found));
       assert.deepEqual([found.task_workflow.deliveries[0].path, found.task_workflow.deliveries[0].sha256,
         found.task_workflow.deliveries[0].connection_id], [output.filePath, output.digest, output.connection]);
       const version = found.version;
-      await admin.query("update clued_private.resource_center_artifacts_v1 set provider_file_version='2',version=version+1 where id=$1", [output.artifact]);
+      await admin.query("update whimwren_private.resource_center_artifacts_v1 set provider_file_version='2',version=version+1 where id=$1", [output.artifact]);
       const changed = (await search()).results.find((x) => x.kind === 'record' && x.id === id);
       assert.equal(changed.version, version, 'Artifact change does not alter the Task text-cache signature');
       assert.equal(changed.task_workflow.deliveries[0].status, 'stale', 'locator qualification is freshly derived after authorized cached text lookup');
       const global = await put({ scope: 'global' }), privateFile = await file(); await setGoal(global); await bind(global, privateFile.job);
-      const globalList = (await gateway.query('select public.clued_record_list($1,$2) v', [globalToken, { level: 'global', record_type: 'task' }])).rows[0].v;
+      const globalList = (await gateway.query('select public.whimwren_record_list($1,$2) v', [globalToken, { level: 'global', record_type: 'task' }])).rows[0].v;
       const masked = globalList.records.find((x) => x.id === global).task_workflow.deliveries[0];
       assert.deepEqual(masked, { deliverable_id: 'report', status: 'unknown', reason: 'delivery_unavailable' });
       assert.equal(JSON.stringify(masked).includes(privateFile.filePath), false);
@@ -525,11 +528,11 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       const id = await put(), output = await file(); await setGoal(id); const linked = await bind(id, output.job);
       const locker = await connect(); await locker.query('begin');
       try {
-        await locker.query('select id from clued_private.resource_center_artifacts_v1 where id=$1 for update', [output.artifact]);
+        await locker.query('select id from whimwren_private.resource_center_artifacts_v1 where id=$1 for update', [output.artifact]);
         const started = Date.now();
         rejected(await call(completeInput(linked)), 'task_completion_digest_conflict');
         assert.ok(Date.now() - started < 5000, 'NOWAIT source qualification cannot invert blocking Storage locks');
-        await locker.query("update clued_private.resource_center_artifacts_v1 set provider_file_version='2',version=version+1 where id=$1", [output.artifact]);
+        await locker.query("update whimwren_private.resource_center_artifacts_v1 set provider_file_version='2',version=version+1 where id=$1", [output.artifact]);
         await locker.query('commit');
       } catch (error) { await locker.query('rollback'); throw error; }
       assert.equal((await stored(id)).lifecycle_status, 'active');
@@ -545,15 +548,15 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
         completion_digest: linked.task_workflow.completion.completion_digest, idempotency_key: uuid() });
       assert.equal(accepted.task_workflow.completion.owner_accepted, true);
       const another = await file();
-      const otherArtifactReceipt = (await admin.query('select receipt_id from clued_private.resource_center_artifacts_v1 where id=$1', [another.artifact])).rows[0].receipt_id;
-      await admin.query('update clued_private.resource_center_artifacts_v1 set receipt_id=$2 where id=$1', [output.artifact, otherArtifactReceipt]);
+      const otherArtifactReceipt = (await admin.query('select receipt_id from whimwren_private.resource_center_artifacts_v1 where id=$1', [another.artifact])).rows[0].receipt_id;
+      await admin.query('update whimwren_private.resource_center_artifacts_v1 set receipt_id=$2 where id=$1', [output.artifact, otherArtifactReceipt]);
       const registrationChanged = await read(id);
       assert.equal(registrationChanged.task_workflow.completion.owner_accepted, false);
       assert.equal(registrationChanged.task_workflow.deliveries[0].status, 'stale');
-      await admin.query('update clued_private.resource_center_artifacts_v1 set version=version+1 where id=$1', [input.artifact]);
+      await admin.query('update whimwren_private.resource_center_artifacts_v1 set version=version+1 where id=$1', [input.artifact]);
       assert.equal((await read(id)).task_workflow.inputs[0].qualification, 'unknown');
       const revokedId = await put(), revoked = await file(); await setGoal(revokedId); await bind(revokedId, revoked.job);
-      await admin.query("update clued_private.resource_center_artifacts_v1 set state='revoked' where id=$1", [revoked.artifact]);
+      await admin.query("update whimwren_private.resource_center_artifacts_v1 set state='revoked' where id=$1", [revoked.artifact]);
       assert.equal((await read(revokedId)).task_workflow.deliveries[0].status, 'stale');
     });
     await suite.test('Storage read revocation and every deny mask Agent locators without blocking Task updates', async () => {
@@ -561,16 +564,16 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       await setWorkerGatewayCaller(gateway);
       const marker = 'StorageDenyLocator' + crypto.randomBytes(8).toString('hex');
       const id = await put({ content: marker }), output = await file(); await setGoal(id); await bind(id, output.job);
-      const resumed = (await gateway.query('select public.clued_mcp_restore($1,$2) v', [client.token, { context_key: scope }])).rows[0].v;
-      const listing = async () => (await gateway.query('select public.clued_record_list($1,$2) v', [client.token,
+      const resumed = (await gateway.query('select public.whimwren_mcp_restore($1,$2) v', [client.token, { context_key: scope }])).rows[0].v;
+      const listing = async () => (await gateway.query('select public.whimwren_record_list($1,$2) v', [client.token,
         { level: 'project', project_id: project, record_type: 'task', limit: 200 }])).rows[0].v.records.find((r) => r.id === id);
-      const search = async () => (await gateway.query('select public.clued_mcp_search_context($1,$2) v', [client.token,
+      const search = async () => (await gateway.query('select public.whimwren_mcp_search_context($1,$2) v', [client.token,
         { session_token: resumed.session_token, context_key: scope, query: marker }])).rows[0].v.results.find((r) => r.kind === 'record' && r.id === id);
       const masked = { deliverable_id: 'report', status: 'unknown', reason: 'delivery_unavailable' };
       assert.equal((await listing()).task_workflow.deliveries[0].status, 'verified');
       const mutation = async () => {
         const t = await stored(id);
-        return (await gateway.query('select public.clued_record_mutate($1,$2) v', [client.token, {
+        return (await gateway.query('select public.whimwren_record_mutate($1,$2) v', [client.token, {
           operation: 'update', id, base_version: t.version, scope, record_type: 'task', record_schema_version: 1,
           lifecycle_status: 'active', authority: 'observed', confidence_reason: 'Storage denial does not revoke Canonical Task update',
           mutation: { type_fields: { execution_bucket: 'next' } }, idempotency_key: uuid()
@@ -583,27 +586,27 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
         assert.deepEqual(changed.supplemental.record.task_workflow.deliveries[0], masked);
       };
       const fixtureReceipt = async () => receipt(owner, 'task_storage_deny_fixture', { idempotency_key: uuid() }, scope);
-      await admin.query("update clued_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'",
+      await admin.query("update whimwren_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'",
         [target.connection, await fixtureReceipt()]);
       await assertMasked();
-      const oldGeneration = Number((await admin.query('select max(read_generation) g from clued_private.storage_read_access_v1 where connection_id=$1', [target.connection])).rows[0].g);
-      await admin.query("insert into clued_private.storage_read_access_v1(owner_id,connection_id,account_policy_id,classes,read_generation,disclosure_version,consent_receipt_id) values($1,$2,$3,array['read'],$4,'isolated-restored-read-fixture',$5)",
+      const oldGeneration = Number((await admin.query('select max(read_generation) g from whimwren_private.storage_read_access_v1 where connection_id=$1', [target.connection])).rows[0].g);
+      await admin.query("insert into whimwren_private.storage_read_access_v1(owner_id,connection_id,account_policy_id,classes,read_generation,disclosure_version,consent_receipt_id) values($1,$2,$3,array['read'],$4,'isolated-restored-read-fixture',$5)",
         [owner, target.connection, target.policy, oldGeneration + 1, await fixtureReceipt()]);
       assert.equal((await listing()).task_workflow.deliveries[0].status, 'verified');
       for (const kind of ['class', 'client', 'root']) {
         const deniedReceipt = await fixtureReceipt();
-        if (kind === 'class') await admin.query("insert into clued_private.storage_read_client_denies_v1(owner_id,lineage_id,class,receipt_id) values($1,$2,'read',$3)", [owner, client.lineage, deniedReceipt]);
-        if (kind === 'client') await admin.query('insert into clued_private.storage_client_denies_v2(owner_id,lineage_id,receipt_id) values($1,$2,$3)', [owner, client.lineage, deniedReceipt]);
-        if (kind === 'root') await admin.query("insert into clued_private.storage_root_denies_v2(owner_id,provider,provider_subject,root_folder_id,lineage_id,receipt_id) values($1,'google-drive','synthetic-provider',$2,$3,$4)", [owner, 'root-' + project, client.lineage, deniedReceipt]);
+        if (kind === 'class') await admin.query("insert into whimwren_private.storage_read_client_denies_v1(owner_id,lineage_id,class,receipt_id) values($1,$2,'read',$3)", [owner, client.lineage, deniedReceipt]);
+        if (kind === 'client') await admin.query('insert into whimwren_private.storage_client_denies_v2(owner_id,lineage_id,receipt_id) values($1,$2,$3)', [owner, client.lineage, deniedReceipt]);
+        if (kind === 'root') await admin.query("insert into whimwren_private.storage_root_denies_v2(owner_id,provider,provider_subject,root_folder_id,lineage_id,receipt_id) values($1,'google-drive','synthetic-provider',$2,$3,$4)", [owner, 'root-' + project, client.lineage, deniedReceipt]);
         await assertMasked();
         const clearReceipt = await fixtureReceipt();
-        if (kind === 'class') await admin.query("update clued_private.storage_read_client_denies_v1 set denied=false,generation=generation+1,receipt_id=$3 where owner_id=$1 and lineage_id=$2 and class='read'", [owner, client.lineage, clearReceipt]);
-        if (kind === 'client') await admin.query('update clued_private.storage_client_denies_v2 set denied=false,generation=generation+1,receipt_id=$3 where owner_id=$1 and lineage_id=$2', [owner, client.lineage, clearReceipt]);
-        if (kind === 'root') await admin.query('update clued_private.storage_root_denies_v2 set denied=false,generation=generation+1,receipt_id=$3 where owner_id=$1 and lineage_id=$2', [owner, client.lineage, clearReceipt]);
+        if (kind === 'class') await admin.query("update whimwren_private.storage_read_client_denies_v1 set denied=false,generation=generation+1,receipt_id=$3 where owner_id=$1 and lineage_id=$2 and class='read'", [owner, client.lineage, clearReceipt]);
+        if (kind === 'client') await admin.query('update whimwren_private.storage_client_denies_v2 set denied=false,generation=generation+1,receipt_id=$3 where owner_id=$1 and lineage_id=$2', [owner, client.lineage, clearReceipt]);
+        if (kind === 'root') await admin.query('update whimwren_private.storage_root_denies_v2 set denied=false,generation=generation+1,receipt_id=$3 where owner_id=$1 and lineage_id=$2', [owner, client.lineage, clearReceipt]);
         assert.equal((await listing()).task_workflow.deliveries[0].status, 'verified');
       }
       // Capability withdrawal removes inspect, regardless of Canonical read.
-      await admin.query("update clued_private.storage_client_capabilities_v2 set state='revoked',revoked_at=clock_timestamp(),version=version+1,receipt_id=$2 where lineage_id=$1 and state='active'", [client.lineage, await fixtureReceipt()]);
+      await admin.query("update whimwren_private.storage_client_capabilities_v2 set state='revoked',revoked_at=clock_timestamp(),version=version+1,receipt_id=$2 where lineage_id=$1 and state='active'", [client.lineage, await fixtureReceipt()]);
       await assertMasked();
       // A direct Native Owner still sees their own registered file metadata.
       assert.equal((await read(id)).task_workflow.deliveries[0].status, 'verified');
@@ -642,7 +645,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       assert.equal((await call(completeInput(final))).status, 'committed');
       // Reclamation modifies the current definition only, keeping immutable M1
       // Event/Receipt evidence of all prior bindings and their exact Task CAS.
-      const historical = (await admin.query('select * from public.clued_audit_receipts where id=$1', [before.receipt_id])).rows[0];
+      const historical = (await admin.query('select * from public.whimwren_audit_receipts where id=$1', [before.receipt_id])).rows[0];
       assert.equal(historical.status, 'committed');
       assert.equal(historical.committed_versions[id], Number(before.version));
       assert.equal(historical.event_ids.length, 1);
@@ -670,8 +673,8 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
         assert.equal((await setGoal(id, definition(needsAttachment, true))).status, 'committed');
         assert.equal((await bind(id, required.job)).status, 'committed');
       }
-      await admin.query("delete from clued_private.authorization_entries_v12 where binding_id=$1 and resource_kind='scope' and resource_id=$2", [client.id, sourceScope]);
-      await admin.query("update public.clued_projects set lifecycle_status='completed',progress_status='completed' where id=$1", [otherProject]);
+      await admin.query("delete from whimwren_private.authorization_entries_v12 where binding_id=$1 and resource_kind='scope' and resource_id=$2", [client.id, sourceScope]);
+      await admin.query("update public.whimwren_projects set lifecycle_status='completed',progress_status='completed' where id=$1", [otherProject]);
       const ready = await read(readyId);
       assert.equal(ready.task_workflow.completion.eligible, true, JSON.stringify(ready.task_workflow));
       const attachment = ready.task_workflow.deliveries.find((d) => d.deliverable_id === 'attachment');
@@ -682,7 +685,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
         'an optional item tied to a file_integrity condition remains mandatory');
       const close = async (id) => {
         const t = await stored(id);
-        return (await gateway.query('select public.clued_record_mutate($1,$2) v', [client.token, {
+        return (await gateway.query('select public.whimwren_record_mutate($1,$2) v', [client.token, {
           operation: 'close', id, base_version: t.version, scope: 'global', record_type: 'task', record_schema_version: 1,
           lifecycle_status: 'completed', authority: 'observed', confidence_reason: 'Current required delivery has exact persisted proof',
           mutation: { closure_summary: 'Required report completed; unavailable historical optional attachment is not a condition' },
@@ -704,10 +707,10 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       for (const id of [first, second, third]) { await setGoal(id); await bind(id, output.job); }
       // Existing actual authorization retains Global rights and removes the
       // Project read. No new grant is manufactured by the product code.
-      await admin.query("delete from clued_private.authorization_entries_v12 where binding_id=$1 and resource_kind='scope' and resource_id=$2", [client.id, scope]);
+      await admin.query("delete from whimwren_private.authorization_entries_v12 where binding_id=$1 and resource_kind='scope' and resource_id=$2", [client.id, scope]);
       const close = async (id, status) => {
         const t = await stored(id);
-        return (await gateway.query('select public.clued_record_mutate($1,$2) v', [client.token, {
+        return (await gateway.query('select public.whimwren_record_mutate($1,$2) v', [client.token, {
           operation: 'close', id, base_version: t.version, scope: 'global', record_type: 'task', record_schema_version: 1,
           lifecycle_status: status, authority: 'observed', confidence_reason: 'Global lifecycle fixture',
           mutation: { closure_summary: 'Close without claiming completed file delivery' }, idempotency_key: uuid()
@@ -719,7 +722,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       const updatedGoal = await setGoal(third, goal({ goal: 'Revised goal retains prior file refs as history' }));
       assert.equal(updatedGoal.status, 'committed', JSON.stringify(updatedGoal));
       // Project closure also makes the file's source unavailable to completion.
-      await admin.query("update public.clued_projects set lifecycle_status='completed',progress_status='completed' where id=$1", [project]);
+      await admin.query("update public.whimwren_projects set lifecycle_status='completed',progress_status='completed' where id=$1", [project]);
       assert.equal((await close(third, 'cancelled')).status, 'committed', 'source Project closure cannot trap the existing Global Task');
     });
     await suite.test('a proven Native reconnect preserves the original archived Job and rechecks current access', async () => {
@@ -729,20 +732,20 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
         source_unavailable_reason: 'Synthetic fixture', idempotency_key: uuid(), mutation: { name: 'Reconnect fixture', progress_status: 'active', aliases: [] } };
       await admin.query('begin');
       try {
-        await admin.query('select clued_private.authorization_writer_guard_v2($1)', [owner]);
-        await admin.query('select clued_private.authorization_writer_lock_fanout_v2($1)', [owner]);
-        assert.equal((await admin.query('select clued_private.project_mutation_core_v2($1,null,$2,clued_private.m1_sha256($2)) v', [owner, create])).rows[0].v.status, 'committed');
+        await admin.query('select whimwren_private.authorization_writer_guard_v2($1)', [owner]);
+        await admin.query('select whimwren_private.authorization_writer_lock_fanout_v2($1)', [owner]);
+        assert.equal((await admin.query('select whimwren_private.project_mutation_core_v2($1,null,$2,whimwren_private.m1_sha256($2)) v', [owner, create])).rows[0].v.status, 'committed');
         await admin.query('commit');
       } catch (error) { await admin.query('rollback'); throw error; }
       decisions.set(rp, await put({ scope: rs, kind: 'decision' }));
       const target = await registeredRoot(rp), output = await file({ p: rp });
       const id = await put({ scope: rs }); await setGoal(id); await bind(id, output.job);
       const client = await approvedClient(target, [rs]), gateway = await connect(); await setWorkerGatewayCaller(gateway);
-      const source = (await admin.query('select connection_id,mutation,authority_snapshot_v2 from clued_private.storage_jobs_v1 where job_id=$1', [output.job])).rows[0];
-      const saved = (await admin.query('select verified_result_v2,verified_digest_v2,receipt_id from clued_private.resource_center_mutations_v1 where id=$1', [output.intent])).rows[0];
+      const source = (await admin.query('select connection_id,mutation,authority_snapshot_v2 from whimwren_private.storage_jobs_v1 where job_id=$1', [output.job])).rows[0];
+      const saved = (await admin.query('select verified_result_v2,verified_digest_v2,receipt_id from whimwren_private.resource_center_mutations_v1 where id=$1', [output.intent])).rows[0];
       const next = uuid(), lifecycle = uuid(), requestKey = uuid(), requestDigest = hash(), issuer = hash(), oauth = uuid();
       await allowTestIssuerCredentials(admin);
-      await admin.query("insert into clued_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,read_enabled,execution_enabled) values($1,$2,'https://reconnect.invalid/storage/google/callback',true,true)", [issuer, 'reconnect-' + next]);
+      await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,read_enabled,execution_enabled) values($1,$2,'https://reconnect.invalid/storage/google/callback',true,true)", [issuer, 'reconnect-' + next]);
       const refs = [{ kind: 'system', role: 'primary', id: next }];
       const prepare = await receipt(owner, 'storage_owner_reconnect', { idempotency_key: 'storage-owner:' + requestKey,
         request_digest: requestDigest, connection_id: target.connection }, rs, refs);
@@ -752,31 +755,31 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       const decision = await put({ scope: rs, kind: 'decision' }), policy = uuid();
       await admin.query('begin');
       try {
-      await admin.query("update clued_private.storage_account_policies_v2 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where id=$1", [target.policy, activation]);
-      await admin.query("update clued_private.storage_connections_v1 set state='revoked',auth_mode='revoked',auth_generation=auth_generation+1,revoked_at=clock_timestamp(),version=version+1 where id=$1", [target.connection]);
-      await admin.query("insert into clued_private.storage_connections_v1(id,owner_id,profile_id,profile_version,source_decision_id,decision_version,provider,provider_subject,oauth_client_id,state,credential_version,credential_envelope,receipt_id) values($1,$2,$3,1,$4,1,'google-drive','synthetic-provider',$5,'active',1,'{}',$6)",
+      await admin.query("update whimwren_private.storage_account_policies_v2 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where id=$1", [target.policy, activation]);
+      await admin.query("update whimwren_private.storage_connections_v1 set state='revoked',auth_mode='revoked',auth_generation=auth_generation+1,revoked_at=clock_timestamp(),version=version+1 where id=$1", [target.connection]);
+      await admin.query("insert into whimwren_private.storage_connections_v1(id,owner_id,profile_id,profile_version,source_decision_id,decision_version,provider,provider_subject,oauth_client_id,state,credential_version,credential_envelope,receipt_id) values($1,$2,$3,1,$4,1,'google-drive','synthetic-provider',$5,'active',1,'{}',$6)",
         [next, owner, target.profile, decision, 'reconnect-' + next, prepare]);
-      await admin.query("insert into clued_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id,activation_receipt_id,state) select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,clued_private.storage_policy_scope_digest_v2(c.id),1,c.source_decision_id,c.decision_version,'explicit_restore','reconnect-fixture/1',$3,$4,'active' from clued_private.storage_connections_v1 c join clued_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2", [policy, next, prepare, activation]);
-      await admin.query("update clued_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [next, policy]);
-      await admin.query("insert into clued_private.storage_read_access_v1(owner_id,connection_id,account_policy_id,classes,read_generation,disclosure_version,consent_receipt_id) values($1,$2,$3,array['read'],1,'reconnect-read-fixture/1',$4)", [owner, next, policy, prepare]);
+      await admin.query("insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id,activation_receipt_id,state) select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,whimwren_private.storage_policy_scope_digest_v2(c.id),1,c.source_decision_id,c.decision_version,'explicit_restore','reconnect-fixture/1',$3,$4,'active' from whimwren_private.storage_connections_v1 c join whimwren_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2", [policy, next, prepare, activation]);
+      await admin.query("update whimwren_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [next, policy]);
+      await admin.query("insert into whimwren_private.storage_read_access_v1(owner_id,connection_id,account_policy_id,classes,read_generation,disclosure_version,consent_receipt_id) values($1,$2,$3,array['read'],1,'reconnect-read-fixture/1',$4)", [owner, next, policy, prepare]);
       await admin.query('commit');
       } catch (error) { await admin.query('rollback'); throw error; }
-      await admin.query("insert into clued_private.storage_oauth_attempts_v1(id,connection_id,owner_id,session_id,issuer_hash,connection_version,state_hash,verifier_envelope,expires_at,status,receipt_id,purpose) values($1,$2,$3,$4,$5,1,$6,'{}',now()+interval '1 hour','completed',$7,'connection')",
+      await admin.query("insert into whimwren_private.storage_oauth_attempts_v1(id,connection_id,owner_id,session_id,issuer_hash,connection_version,state_hash,verifier_envelope,expires_at,status,receipt_id,purpose) values($1,$2,$3,$4,$5,1,$6,'{}',now()+interval '1 hour','completed',$7,'connection')",
         [oauth, next, owner, claims.session_id, issuer, hash(), oauthReceipt]);
       const result = { status: 'completed', receipt_id: activation, connection_id: next, old_connection_id: target.connection, profile_id: target.profile, project_id: rp };
       // Merely sharing the root/profile is insufficient.
-      const resolve = async () => (await admin.query('select clued_private.task_goal_delivery_connection_v1($1,$2,false) v', [owner, target.connection])).rows[0].v;
+      const resolve = async () => (await admin.query('select whimwren_private.task_goal_delivery_connection_v1($1,$2,false) v', [owner, target.connection])).rows[0].v;
       assert.equal(await resolve(), null);
-      await admin.query("insert into clued_private.storage_owner_lifecycle_v1(id,owner_id,session_id,issuer_hash,operation,connection_id,connection_version,profile_id,profile_version,root_folder_id,confirmation,request_key,request_digest,new_connection_id,state,expires_at,receipt_id,result) values($1,$2,$3,$4,'reconnect',$5,1,$6,1,$7,'{}',$8,$9,$10,'completed',now()+interval '1 hour',$11,$12)",
+      await admin.query("insert into whimwren_private.storage_owner_lifecycle_v1(id,owner_id,session_id,issuer_hash,operation,connection_id,connection_version,profile_id,profile_version,root_folder_id,confirmation,request_key,request_digest,new_connection_id,state,expires_at,receipt_id,result) values($1,$2,$3,$4,'reconnect',$5,1,$6,1,$7,'{}',$8,$9,$10,'completed',now()+interval '1 hour',$11,$12)",
         [lifecycle, owner, claims.session_id, issuer, target.connection, target.profile, 'root-' + rp, requestKey, requestDigest, next, prepare, result]);
-      await admin.query('insert into clued_private.storage_owner_connection_hidden_v1(connection_id,owner_id,receipt_id) values($1,$2,$3)', [target.connection, owner, activation]);
+      await admin.query('insert into whimwren_private.storage_owner_connection_hidden_v1(connection_id,owner_id,receipt_id) values($1,$2,$3)', [target.connection, owner, activation]);
       assert.equal(await resolve(), next);
       const view = await read(id), delivery = view.task_workflow.deliveries[0];
       assert.equal(view.task_workflow.completion.eligible, true, JSON.stringify(view));
       assert.deepEqual([delivery.job_id, delivery.connection_id, delivery.source_connection_id, delivery.path, delivery.sha256, delivery.receipt_id],
         [output.job, next, target.connection, output.filePath, output.digest, output.settled]);
       const agentRead = async () => {
-        const listing = (await gateway.query('select public.clued_record_list($1,$2::jsonb) v', [client.token, { level: 'project', project_id: rp, record_type: 'task', limit: 200 }])).rows[0].v;
+        const listing = (await gateway.query('select public.whimwren_record_list($1,$2::jsonb) v', [client.token, { level: 'project', project_id: rp, record_type: 'task', limit: 200 }])).rows[0].v;
         return listing.records.find(row => row.id === id);
       };
       assert.deepEqual((await agentRead()).task_workflow.deliveries, view.task_workflow.deliveries);
@@ -784,54 +787,54 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       // expiry. Constructing rows here is confined to the disposable database.
       const expirePolicy = async () => {
         const expired = uuid();
-        await admin.query("update clued_private.storage_account_policies_v2 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where id=$1", [policy, activation]);
-        await admin.query("insert into clued_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id,activation_receipt_id,state,expires_at) select $2,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation+1,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id,activation_receipt_id,'active',clock_timestamp()-interval '1 second' from clued_private.storage_account_policies_v2 where id=$1", [policy, expired]);
-        await admin.query('update clued_private.storage_connections_v1 set account_policy_id=$2,auth_generation=auth_generation+1 where id=$1', [next, expired]);
+        await admin.query("update whimwren_private.storage_account_policies_v2 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where id=$1", [policy, activation]);
+        await admin.query("insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id,activation_receipt_id,state,expires_at) select $2,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation+1,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id,activation_receipt_id,'active',clock_timestamp()-interval '1 second' from whimwren_private.storage_account_policies_v2 where id=$1", [policy, expired]);
+        await admin.query('update whimwren_private.storage_connections_v1 set account_policy_id=$2,auth_generation=auth_generation+1 where id=$1', [next, expired]);
       };
       const cases = [
         ['expired endpoint policy', expirePolicy],
-        ['endpoint source decision revoked', "update public.clued_memories set lifecycle_status='revoked',version=version+1 where id=$1", [decision]],
-        ['account-wide root stopped', "insert into clued_private.storage_root_denies_v2(owner_id,provider,provider_subject,root_folder_id,lineage_id,receipt_id) values($1,'google-drive','synthetic-provider',$2,null,$3)", [owner, 'root-' + rp, activation]],
-        ['incomplete reconnect', "update clued_private.storage_owner_lifecycle_v1 set state='uncertain' where id=$1", [lifecycle]],
-        ['cancelled reconnect', "update clued_private.storage_owner_lifecycle_v1 set result=result||'{\"status\":\"cancelled\"}'::jsonb where id=$1", [lifecycle]],
-        ['wrong owner', 'update clued_private.storage_owner_lifecycle_v1 set owner_id=$2 where id=$1', [lifecycle, stranger]],
-        ['wrong profile', 'update clued_private.storage_owner_lifecycle_v1 set profile_id=$2 where id=$1', [lifecycle, (await registeredRoot(foreignProject, stranger)).profile]],
-        ['wrong root', "update clued_private.storage_owner_lifecycle_v1 set root_folder_id='other-root' where id=$1", [lifecycle]],
-        ['wrong profile version', 'update clued_private.storage_owner_lifecycle_v1 set profile_version=profile_version+1 where id=$1', [lifecycle]],
-        ['wrong provider subject', "update clued_private.storage_connections_v1 set provider_subject='different-account' where id=$1", [next]],
-        ['wrong result identity', "update clued_private.storage_owner_lifecycle_v1 set result=result||jsonb_build_object('old_connection_id',$2::text) where id=$1", [lifecycle, next]],
-        ['cycle', "update clued_private.storage_owner_lifecycle_v1 set new_connection_id=connection_id,result=result||jsonb_build_object('connection_id',connection_id) where id=$1", [lifecycle]],
-        ['revoked endpoint', "update clued_private.storage_connections_v1 set state='revoked',revoked_at=clock_timestamp(),version=version+1 where id=$1", [next]],
-        ['hidden endpoint', 'insert into clued_private.storage_owner_connection_hidden_v1(connection_id,owner_id,receipt_id) values($1,$2,$3)', [next, owner, activation]],
-        ['revoked current policy', "update clued_private.storage_account_policies_v2 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where id=$1", [policy, activation]],
-        ['corrupt activation receipt', 'update public.clued_audit_receipts set response_hash=$2 where id=$1', [activation, hash()]],
-        ['corrupt prepare receipt', 'update public.clued_audit_receipts set response_hash=$2 where id=$1', [prepare, hash()]],
-        ['unfinished OAuth', "update clued_private.storage_oauth_attempts_v1 set status='claimed' where id=$1", [oauth]],
-        ['corrupt OAuth receipt', 'update public.clued_audit_receipts set response_hash=$2 where id=$1', [oauthReceipt, hash()]],
-        ['branch', "insert into clued_private.storage_owner_lifecycle_v1(id,owner_id,session_id,issuer_hash,operation,connection_id,connection_version,profile_id,profile_version,root_folder_id,confirmation,request_key,request_digest,new_connection_id,state,expires_at,receipt_id,result) select $2,owner_id,session_id,issuer_hash,operation,connection_id,connection_version,profile_id,profile_version,root_folder_id,confirmation,$3,request_digest,new_connection_id,state,expires_at,receipt_id,result from clued_private.storage_owner_lifecycle_v1 where id=$1", [lifecycle, uuid(), uuid()]],
+        ['endpoint source decision revoked', "update public.whimwren_memories set lifecycle_status='revoked',version=version+1 where id=$1", [decision]],
+        ['account-wide root stopped', "insert into whimwren_private.storage_root_denies_v2(owner_id,provider,provider_subject,root_folder_id,lineage_id,receipt_id) values($1,'google-drive','synthetic-provider',$2,null,$3)", [owner, 'root-' + rp, activation]],
+        ['incomplete reconnect', "update whimwren_private.storage_owner_lifecycle_v1 set state='uncertain' where id=$1", [lifecycle]],
+        ['cancelled reconnect', "update whimwren_private.storage_owner_lifecycle_v1 set result=result||'{\"status\":\"cancelled\"}'::jsonb where id=$1", [lifecycle]],
+        ['wrong owner', 'update whimwren_private.storage_owner_lifecycle_v1 set owner_id=$2 where id=$1', [lifecycle, stranger]],
+        ['wrong profile', 'update whimwren_private.storage_owner_lifecycle_v1 set profile_id=$2 where id=$1', [lifecycle, (await registeredRoot(foreignProject, stranger)).profile]],
+        ['wrong root', "update whimwren_private.storage_owner_lifecycle_v1 set root_folder_id='other-root' where id=$1", [lifecycle]],
+        ['wrong profile version', 'update whimwren_private.storage_owner_lifecycle_v1 set profile_version=profile_version+1 where id=$1', [lifecycle]],
+        ['wrong provider subject', "update whimwren_private.storage_connections_v1 set provider_subject='different-account' where id=$1", [next]],
+        ['wrong result identity', "update whimwren_private.storage_owner_lifecycle_v1 set result=result||jsonb_build_object('old_connection_id',$2::text) where id=$1", [lifecycle, next]],
+        ['cycle', "update whimwren_private.storage_owner_lifecycle_v1 set new_connection_id=connection_id,result=result||jsonb_build_object('connection_id',connection_id) where id=$1", [lifecycle]],
+        ['revoked endpoint', "update whimwren_private.storage_connections_v1 set state='revoked',revoked_at=clock_timestamp(),version=version+1 where id=$1", [next]],
+        ['hidden endpoint', 'insert into whimwren_private.storage_owner_connection_hidden_v1(connection_id,owner_id,receipt_id) values($1,$2,$3)', [next, owner, activation]],
+        ['revoked current policy', "update whimwren_private.storage_account_policies_v2 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where id=$1", [policy, activation]],
+        ['corrupt activation receipt', 'update public.whimwren_audit_receipts set response_hash=$2 where id=$1', [activation, hash()]],
+        ['corrupt prepare receipt', 'update public.whimwren_audit_receipts set response_hash=$2 where id=$1', [prepare, hash()]],
+        ['unfinished OAuth', "update whimwren_private.storage_oauth_attempts_v1 set status='claimed' where id=$1", [oauth]],
+        ['corrupt OAuth receipt', 'update public.whimwren_audit_receipts set response_hash=$2 where id=$1', [oauthReceipt, hash()]],
+        ['branch', "insert into whimwren_private.storage_owner_lifecycle_v1(id,owner_id,session_id,issuer_hash,operation,connection_id,connection_version,profile_id,profile_version,root_folder_id,confirmation,request_key,request_digest,new_connection_id,state,expires_at,receipt_id,result) select $2,owner_id,session_id,issuer_hash,operation,connection_id,connection_version,profile_id,profile_version,root_folder_id,confirmation,$3,request_digest,new_connection_id,state,expires_at,receipt_id,result from whimwren_private.storage_owner_lifecycle_v1 where id=$1", [lifecycle, uuid(), uuid()]],
       ];
       for (const [label, sql, params] of cases) {
         await admin.query('begin');
         try { if (typeof sql === 'function') await sql(); else await admin.query(sql, params); assert.equal(await resolve(), null, label); }
         finally { await admin.query('rollback'); }
       }
-      const access = async () => (await admin.query('select clued_private.task_goal_delivery_storage_read_v1($1,$2,$3,$4) v', [owner, client.id, target.connection, output.job])).rows[0].v;
+      const access = async () => (await admin.query('select whimwren_private.task_goal_delivery_storage_read_v1($1,$2,$3,$4) v', [owner, client.id, target.connection, output.job])).rows[0].v;
       assert.equal(await access(), true);
       for (const [label, sql, params] of [
-        ['Binding revoked', 'update public.clued_agent_bindings set revoked_at=clock_timestamp() where id=$1', [client.id]],
-        ['read revoked', "update clued_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1", [next, activation]],
-        ['explicit client deny', 'insert into clued_private.storage_client_denies_v2(owner_id,lineage_id,receipt_id) values($1,$2,$3)', [owner, client.lineage, activation]],
-        ['explicit read deny', "insert into clued_private.storage_read_client_denies_v1(owner_id,lineage_id,class,receipt_id) values($1,$2,'read',$3)", [owner, client.lineage, activation]],
-        ['explicit root deny', "insert into clued_private.storage_root_denies_v2(owner_id,provider,provider_subject,root_folder_id,lineage_id,receipt_id) values($1,'google-drive','synthetic-provider',$2,$3,$4)", [owner, 'root-' + rp, client.lineage, activation]],
+        ['Binding revoked', 'update public.whimwren_agent_bindings set revoked_at=clock_timestamp() where id=$1', [client.id]],
+        ['read revoked', "update whimwren_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1", [next, activation]],
+        ['explicit client deny', 'insert into whimwren_private.storage_client_denies_v2(owner_id,lineage_id,receipt_id) values($1,$2,$3)', [owner, client.lineage, activation]],
+        ['explicit read deny', "insert into whimwren_private.storage_read_client_denies_v1(owner_id,lineage_id,class,receipt_id) values($1,$2,'read',$3)", [owner, client.lineage, activation]],
+        ['explicit root deny', "insert into whimwren_private.storage_root_denies_v2(owner_id,provider,provider_subject,root_folder_id,lineage_id,receipt_id) values($1,'google-drive','synthetic-provider',$2,$3,$4)", [owner, 'root-' + rp, client.lineage, activation]],
       ]) {
         await admin.query('begin');
         try { await admin.query(sql, params); assert.equal(await access(), false, label); }
         finally { await admin.query('rollback'); }
       }
       // Reconnect changes no historical bytes, proof, original connection or Receipt.
-      assert.deepEqual((await admin.query('select connection_id,mutation,authority_snapshot_v2 from clued_private.storage_jobs_v1 where job_id=$1', [output.job])).rows[0], source);
-      assert.deepEqual((await admin.query('select verified_result_v2,verified_digest_v2,receipt_id from clued_private.resource_center_mutations_v1 where id=$1', [output.intent])).rows[0], saved);
-      const agentComplete = async () => (await gateway.query('select public.clued_record_mutate($1,$2::jsonb) v', [client.token, {
+      assert.deepEqual((await admin.query('select connection_id,mutation,authority_snapshot_v2 from whimwren_private.storage_jobs_v1 where job_id=$1', [output.job])).rows[0], source);
+      assert.deepEqual((await admin.query('select verified_result_v2,verified_digest_v2,receipt_id from whimwren_private.resource_center_mutations_v1 where id=$1', [output.intent])).rows[0], saved);
+      const agentComplete = async () => (await gateway.query('select public.whimwren_record_mutate($1,$2::jsonb) v', [client.token, {
         operation: 'close', id, base_version: (await stored(id)).version, scope: rs, record_type: 'task', record_schema_version: 1,
         lifecycle_status: 'completed', authority: 'observed', confidence_reason: 'Disposable original proof with current reconnect authorization',
         mutation: { closure_summary: 'Same archived bytes, current reconnect and permissions.' }, idempotency_key: uuid(),
@@ -849,17 +852,17 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
     });
     await suite.test('new private state and helpers have RLS/revokes; gateway fixed surface unchanged', async () => {
       for (const table of ['task_goal_delivery_acceptances_v1', 'task_goal_delivery_completion_admissions_v1']) {
-        const row = (await admin.query("select relrowsecurity from pg_class where oid=$1::regclass", ['clued_private.' + table])).rows[0];
+        const row = (await admin.query("select relrowsecurity from pg_class where oid=$1::regclass", ['whimwren_private.' + table])).rows[0];
         assert.equal(row.relrowsecurity, true);
         for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
-          assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE') v", [role, 'clued_private.' + table])).rows[0].v, false);
+          assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE') v", [role, 'whimwren_private.' + table])).rows[0].v, false);
         }
       }
-      const functions = (await admin.query("select oid::regprocedure::text signature from pg_proc where pronamespace='clued_private'::regnamespace and proname like 'task_goal_delivery_%'")).rows;
+      const functions = (await admin.query("select oid::regprocedure::text signature from pg_proc where pronamespace='whimwren_private'::regnamespace and proname like 'task_goal_delivery_%'")).rows;
       for (const { signature } of functions) for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
         assert.equal((await admin.query("select has_function_privilege($1,$2::regprocedure,'EXECUTE') v", [role, signature])).rows[0].v, false, role + ' ' + signature);
       }
-      const definition = (await admin.query("select pg_get_functiondef('clued_private.record_mutation_core(uuid,uuid,jsonb,text)'::regprocedure) d")).rows[0].d;
+      const definition = (await admin.query("select pg_get_functiondef('whimwren_private.record_mutation_core(uuid,uuid,jsonb,text)'::regprocedure) d")).rows[0].d;
       assert.ok(definition.indexOf('task_goal_delivery_admit_v1') > definition.indexOf("if v_record.version<>v_base"));
       await assertGatewayCloseoutBoundary(admin);
     });

@@ -73,7 +73,7 @@ test('work claims: per-Task and per-Binding rate buckets, exemptions and rejecti
     const bindingIds = {};
     for (const name of ['claude', 'codex']) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,array['context:read','context:write'],array['*']) returning id`,
         [userId, name, tokens[name]])).rows[0].id;
@@ -100,31 +100,31 @@ test('work claims: per-Task and per-Binding rate buckets, exemptions and rejecti
       return (await human.query(`select public.${name}($1) v`, [input])).rows[0].v;
     };
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
-    const createTask = async (title) => committed(await agent('claude', 'clued_record_mutate', {
+    const createTask = async (title) => committed(await agent('claude', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'rate bucket fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = (taskId, who = 'claude', extra = {}) => agent(who, 'clued_work_claim_v1',
+    const claim = (taskId, who = 'claude', extra = {}) => agent(who, 'whimwren_work_claim_v1',
       { scope: 'global', idempotency_key: uuid(), task_id: taskId, write_set: [`buckets/${taskId}`], ...extra });
-    const release = (who, c) => agent(who, 'clued_work_release_v1',
+    const release = (who, c) => agent(who, 'whimwren_work_release_v1',
       { scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome: 'completed' });
-    const level = async (kind, key) => Number((await admin.query(`select clued_private.work_claim_bucket_level_v1(
+    const level = async (kind, key) => Number((await admin.query(`select whimwren_private.work_claim_bucket_level_v1(
         $1,$2,$3,b.capacity,b.refill,clock_timestamp()) v from (select
-          (clued_private.work_claim_profile_v1()->>($2||'_claim_bucket_capacity'))::integer capacity,
-          (clued_private.work_claim_profile_v1()->>($2||'_claim_bucket_refill_seconds'))::integer refill) b`,
+          (whimwren_private.work_claim_profile_v1()->>($2||'_claim_bucket_capacity'))::integer capacity,
+          (whimwren_private.work_claim_profile_v1()->>($2||'_claim_bucket_refill_seconds'))::integer refill) b`,
       [userId, kind, key])).rows[0].v);
-    const age = (kind, key, seconds) => admin.query(`update clued_private.work_claim_rate_buckets_v1
+    const age = (kind, key, seconds) => admin.query(`update whimwren_private.work_claim_rate_buckets_v1
       set updated_at=updated_at-make_interval(secs=>$4) where user_id=$1 and bucket_kind=$2 and key_id=$3`,
       [userId, kind, key, seconds]);
-    const resetBindingBucket = (who) => admin.query(`delete from clued_private.work_claim_rate_buckets_v1
+    const resetBindingBucket = (who) => admin.query(`delete from whimwren_private.work_claim_rate_buckets_v1
       where user_id=$1 and bucket_kind='binding' and key_id=$2`, [userId, bindingIds[who]]);
-    const rejections = (taskId) => admin.query(`select metadata from public.clued_audit_receipts
+    const rejections = (taskId) => admin.query(`select metadata from public.whimwren_audit_receipts
       where user_id=$1 and operation='work_claim_reject' and object_id=$2 order by created_at`, [userId, taskId]);
 
     // --- Profile: buckets replace the 24-hour count. ---
-    const profile = (await admin.query('select clued_private.work_claim_profile_v1() p')).rows[0].p;
+    const profile = (await admin.query('select whimwren_private.work_claim_profile_v1() p')).rows[0].p;
     assert.deepEqual([profile.task_claim_bucket_capacity, profile.task_claim_bucket_refill_seconds,
       profile.binding_claim_bucket_capacity, profile.binding_claim_bucket_refill_seconds,
       profile.max_claims_per_task_24h, profile.github_ci_heads_per_task_24h], [8, 3600, 30, 900, undefined, 40]);
@@ -145,7 +145,7 @@ test('work claims: per-Task and per-Binding rate buckets, exemptions and rejecti
     assert.deepEqual([replay.replayed, replay.claim.claim_id], [true, last.claim_id]);
     // Renewing takes no token either.
     const before = await level('task', stepwise);
-    committed(await agent('claude', 'clued_work_renew_v1', { scope: 'global', claim_id: last.claim_id,
+    committed(await agent('claude', 'whimwren_work_renew_v1', { scope: 'global', claim_id: last.claim_id,
       fence: last.fence, lease_version: last.lease_version, progress_ref: 'renew-1' }));
     assert.ok(Math.abs(await level('task', stepwise) - before) < 0.01);
     committed(await release('claude', last));
@@ -170,7 +170,7 @@ test('work claims: per-Task and per-Binding rate buckets, exemptions and rejecti
     // Two refusals within the minute: one Receipt.
     let logged = (await rejections(stepwise)).rows;
     assert.equal(logged.length, 1, JSON.stringify(logged));
-    await admin.query(`update public.clued_audit_receipts set created_at=created_at-interval '2 minutes'
+    await admin.query(`update public.whimwren_audit_receipts set created_at=created_at-interval '2 minutes'
       where user_id=$1 and operation='work_claim_reject' and object_id=$2`, [userId, stepwise]);
     assert.equal((await claim(stepwise)).limit, 'task_claim_rate');
     assert.equal((await claim(stepwise)).limit, 'task_claim_rate');
@@ -194,9 +194,9 @@ test('work claims: per-Task and per-Binding rate buckets, exemptions and rejecti
     // --- A takeover takes a token too. ---
     const takeoverTask = await createTask('takeover');
     const taken = committed(await claim(takeoverTask)).claim;
-    await admin.query(`update clued_private.work_claims_v1
+    await admin.query(`update whimwren_private.work_claims_v1
       set expires_at=greatest(issued_at,clock_timestamp()-interval '1 second') where claim_id=$1`, [taken.claim_id]);
-    const tookOver = committed(await agent('codex', 'clued_work_takeover_v1',
+    const tookOver = committed(await agent('codex', 'whimwren_work_takeover_v1',
       { scope: 'global', claim_id: taken.claim_id, idempotency_key: uuid() })).claim;
     assert.ok(Math.abs(await level('task', takeoverTask) - 6) < 0.01);
     committed(await release('codex', tookOver));
@@ -218,16 +218,16 @@ test('work claims: per-Task and per-Binding rate buckets, exemptions and rejecti
     // --- An Owner Grant admits a start on a short bucket without taking a
     // token; without one the refusal carries the request. ---
     await resetBindingBucket('claude');
-    const issued = await native('clued_owner_grant_confirmation_issue_v1',
+    const issued = await native('whimwren_owner_grant_confirmation_issue_v1',
       { request_id: refused.owner_request.request_id, choice: 'once' });
     assert.equal(issued.status, 'issued', JSON.stringify(issued));
-    const grant = committed(await native('clued_owner_grant_v1', { confirmation_token: issued.confirmation_token,
+    const grant = committed(await native('whimwren_owner_grant_v1', { confirmation_token: issued.confirmation_token,
       view_digest: issued.view_digest }));
     const tokensBefore = await level('task', stepwise);
     const granted = committed(await claim(stepwise)).claim;
     assert.ok(Math.abs(await level('task', stepwise) - tokensBefore) < 0.01, 'a granted start takes no token');
     const grantedReceipt = (await admin.query(
-      "select metadata from public.clued_audit_receipts where operation='work_claim' and object_id=$1",
+      "select metadata from public.whimwren_audit_receipts where operation='work_claim' and object_id=$1",
       [granted.claim_id])).rows[0].metadata;
     assert.equal(grantedReceipt.owner_grant_id, grant.grant.grant_id);
     committed(await release('claude', granted));
@@ -243,10 +243,10 @@ test('work claims: per-Task and per-Binding rate buckets, exemptions and rejecti
       for (const at of starts) {
         const when = new Date(at * 1000).toISOString();
         const tokensNow = Number((await admin.query(
-          'select clued_private.work_claim_bucket_level_v1($1,$2,$3,$4,$5,$6) v',
+          'select whimwren_private.work_claim_bucket_level_v1($1,$2,$3,$4,$5,$6) v',
           [userId, 'task', key, capacity, refill, when])).rows[0].v);
         if (tokensNow >= 1) {
-          await admin.query('select clued_private.work_claim_bucket_take_v1($1,$2,$3,$4,$5)',
+          await admin.query('select whimwren_private.work_claim_bucket_take_v1($1,$2,$3,$4,$5)',
             [userId, 'task', key, tokensNow, when]);
           admitted += 1;
           lowest = Math.min(lowest, tokensNow - 1);

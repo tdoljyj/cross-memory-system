@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_REPO, prepareCommit } from '../fleet/publish.mjs';
 import * as releaseAdmission from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
-import { missingMigrations, readbackSql, readProduction, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
+import { dualNames, missingMigrations, readbackSql, readProduction, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
 import { prepWorld } from '../fleet/test/publish-fixtures.mjs';
 
 // The migration list comes from the manifest itself, so a new migration needs no edit here.
@@ -876,8 +876,9 @@ test('b886f783 PR-G：20261213120000 登记为必需、排在 PR-D 条目之前�
   assert.ok(probe.includes("clued_private.fleet_version_order_v1(e.evidence->>'packageVersion')::text as held_order,"));
   assert.ok(probe.includes("ci_train_fleet_v1(uuid,uuid)"));
   assert.ok(probe.includes("'版本 '||coalesce(clued_private.fleet_package_label_v1(p.parts[2]),p.parts[2])"));
-  assert.ok(probe.includes("to_regprocedure('clued_private.fleet_package_generation_v1(text)') is null"));
-  assert.ok(probe.includes("to_regprocedure('clued_private.fleet_package_version_v1(numeric)') is null"));
+  // 旧函数已 drop：新名与旧名两处都不存在才为真（B5b 扩展期新旧名并存）。
+  assert.ok(probe.includes("coalesce(to_regprocedure('whimwren_private.fleet_package_generation_v1(text)'), to_regprocedure('clued_private.fleet_package_generation_v1(text)')) is null"));
+  assert.ok(probe.includes("coalesce(to_regprocedure('whimwren_private.fleet_package_version_v1(numeric)'), to_regprocedure('clued_private.fleet_package_version_v1(numeric)')) is null"));
   const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
   // 生产现状：别的迁移都在、旧函数还在。新探针读回假，其余探针（含读过旧函数的 packageTimestamp）读回真，只缺这一条。
   const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file)),
@@ -1107,4 +1108,23 @@ test('b684bc4d：20261213150000 登记为必需，排在清单末尾；生产现
     { code: 'FLEET_MIGRATION_INTERFACE_MISMATCH' });
   const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
   assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
+});
+
+// 库对象改名 B5b：扩展期新旧名并存，探针对每个对象名先认新名、再认旧名，函数体文本旧或新任一出现即真。
+test('B5b：探针同时认旧名（clued_*）与新名（whimwren_*）', () => {
+  const sql = readbackSql(planOf('a'.repeat(40)));
+  assert.match(sql, /coalesce\(to_regprocedure\('whimwren_private\.release_door_v1\(jsonb\)'\), to_regprocedure\('clued_private\.release_door_v1\(jsonb\)'\)\)/);
+  assert.match(sql, /coalesce\(to_regclass\('whimwren_private\.ci_train_batches_v2'\), to_regclass\('clued_private\.ci_train_batches_v2'\)\)/);
+  assert.match(sql, /coalesce\(to_regtype\('whimwren_private\.fleet_accepted_v1'\), to_regtype\('clued_private\.fleet_accepted_v1'\)\)/);
+  assert.match(sql, /coalesce\(to_regprocedure\('public\.whimwren_ci_connection_renew_v1\(jsonb\)'\), to_regprocedure\('public\.clued_ci_connection_renew_v1\(jsonb\)'\)\)/);
+  assert.match(sql, /strpos\(p\.prosrc, \$probe\$declare fresh jsonb:=clued_private\.fleet_delivery_registry_v1\(c\);\$probe\$\) > 0 or strpos\(p\.prosrc, \$probe\$declare fresh jsonb:=whimwren_private\.fleet_delivery_registry_v1\(c\);\$probe\$\) > 0/);
+  // 不含旧名的文本原样不动（'generation' 的“= 0”判断不被误改）。
+  assert.match(sql, /strpos\(p\.prosrc, \$probe\$'generation'\$probe\$\) = 0/);
+  // 角色名本阶段不改名：clued_worker_gateway 只有一支。
+  assert.doesNotMatch(sql, /whimwren_worker_gateway/);
+  for (const [text, expected] of [
+    ["to_regclass('clued_private.x')", "coalesce(to_regclass('whimwren_private.x'), to_regclass('clued_private.x'))"],
+    ["to_regtype('public.clued_a_v1')", "coalesce(to_regtype('public.whimwren_a_v1'), to_regtype('public.clued_a_v1'))"],
+    ["to_regprocedure('pg_catalog.now()')", "to_regprocedure('pg_catalog.now()')"],
+  ]) assert.equal(dualNames(text), expected);
 });

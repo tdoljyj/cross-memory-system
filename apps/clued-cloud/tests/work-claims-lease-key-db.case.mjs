@@ -65,7 +65,7 @@ test('work claims: a private lease key lets another Binding of the same user ren
     const bindingIds = {};
     for (const [name, owner] of [['claude', userId], ['codex', userId], ['stranger', strangerId]]) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,array['context:read','context:write'],array['*']) returning id`,
         [owner, name, tokens[name]])).rows[0].id;
@@ -87,22 +87,22 @@ test('work claims: a private lease key lets another Binding of the same user ren
       assert.deepEqual([result.status, result.error_code], ['rejected', code], JSON.stringify(result));
       return result;
     };
-    const createTask = async (title) => committed(await agent('claude', 'clued_record_mutate', {
+    const createTask = async (title) => committed(await agent('claude', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'lease key fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = (taskId, who = 'claude', extra = {}) => agent(who, 'clued_work_claim_v1',
+    const claim = (taskId, who = 'claude', extra = {}) => agent(who, 'whimwren_work_claim_v1',
       { scope: 'global', idempotency_key: uuid(), task_id: taskId, write_set: [`lease/${taskId}`], ...extra });
-    const renew = (who, c, extra = {}) => agent(who, 'clued_work_renew_v1', { scope: 'global',
+    const renew = (who, c, extra = {}) => agent(who, 'whimwren_work_renew_v1', { scope: 'global',
       claim_id: c.claim_id, fence: c.fence, lease_version: c.lease_version, progress_ref: uuid(), ...extra });
-    const release = (who, c, extra = {}) => agent(who, 'clued_work_release_v1',
+    const release = (who, c, extra = {}) => agent(who, 'whimwren_work_release_v1',
       { scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome: 'completed', ...extra });
-    const takeover = (who, claimId, extra = {}) => agent(who, 'clued_work_takeover_v1',
+    const takeover = (who, claimId, extra = {}) => agent(who, 'whimwren_work_takeover_v1',
       { scope: 'global', claim_id: claimId, idempotency_key: uuid(), ...extra });
     const storedHash = async (claimId) => (await admin.query(
-      'select lease_key_hash from clued_private.work_claims_v1 where claim_id=$1', [claimId])).rows[0].lease_key_hash;
+      'select lease_key_hash from whimwren_private.work_claims_v1 where claim_id=$1', [claimId])).rows[0].lease_key_hash;
     const keys = [];
     const issued = (result) => {
       assert.match(result.lease_key, KEY);
@@ -149,7 +149,7 @@ test('work claims: a private lease key lets another Binding of the same user ren
       moved.claim.holder_binding_id, moved.claim.holder_session_ref],
     [held.claim_id, held.fence, held.lease_version + 1, bindingIds.codex, 'session-new']);
     assert.notEqual(sessionBefore, 'session-new');
-    const renewReceipt = (await admin.query(`select binding_id,metadata from public.clued_audit_receipts
+    const renewReceipt = (await admin.query(`select binding_id,metadata from public.whimwren_audit_receipts
       where id=$1`, [moved.receipt_id])).rows[0];
     assert.deepEqual([renewReceipt.binding_id, renewReceipt.metadata.via_lease_key,
       renewReceipt.metadata.transferred_from_binding], [bindingIds.codex, true, bindingIds.claude]);
@@ -175,7 +175,7 @@ test('work claims: a private lease key lets another Binding of the same user ren
     rejected(await release('codex', held, { lease_key: moved.lease_key }), 'work_claim_not_holder');
     const released = committed(await release('codex', held, { lease_key: back.lease_key }));
     assert.deepEqual([released.claim.status, released.claim.holder_binding_id], ['RELEASED', bindingIds.claude]);
-    const releaseReceipt = (await admin.query('select binding_id,metadata from public.clued_audit_receipts where id=$1',
+    const releaseReceipt = (await admin.query('select binding_id,metadata from public.whimwren_audit_receipts where id=$1',
       [released.receipt_id])).rows[0];
     assert.deepEqual([releaseReceipt.binding_id, releaseReceipt.metadata.via_lease_key], [bindingIds.codex, true]);
     assert.equal(await storedHash(held.claim_id), null);
@@ -185,7 +185,7 @@ test('work claims: a private lease key lets another Binding of the same user ren
     // --- Takeover issues a new key; the replaced claim's key is spent. ---
     const takeTask = await createTask('lease key takeover');
     const old = issued(committed(await claim(takeTask)));
-    await admin.query(`update clued_private.work_claims_v1
+    await admin.query(`update whimwren_private.work_claims_v1
       set expires_at=greatest(issued_at,clock_timestamp()-interval '1 second') where claim_id=$1`, [old.claim.claim_id]);
     // An expired claim moves to nobody: its holder hears work_claim_expired even
     // with the right key, and another Binding's key does not revive it.
@@ -204,7 +204,7 @@ test('work claims: a private lease key lets another Binding of the same user ren
     // --- A claim issued before the key existed behaves as before. ---
     const legacyTask = await createTask('lease key legacy');
     const legacy = issued(committed(await claim(legacyTask)));
-    await admin.query('update clued_private.work_claims_v1 set lease_key_hash=null where claim_id=$1',
+    await admin.query('update whimwren_private.work_claims_v1 set lease_key_hash=null where claim_id=$1',
       [legacy.claim.claim_id]);
     rejected(await renew('codex', legacy.claim, { lease_key: legacy.lease_key }), 'work_claim_not_holder');
     // The holder needs no key for it; one it presents is not checked.
@@ -235,12 +235,12 @@ test('work claims: a private lease key lets another Binding of the same user ren
     for (const c of busy) committed(await release('codex', c));
 
     // --- The key is nowhere but in the answers that issued it. ---
-    const active = await agent('codex', 'clued_work_claims_active_v1', { scope: 'global' });
+    const active = await agent('codex', 'whimwren_work_claims_active_v1', { scope: 'global' });
     const views = JSON.stringify(active);
     const receipts = JSON.stringify((await admin.query(
-      'select metadata from public.clued_audit_receipts where user_id=$1', [userId])).rows);
+      'select metadata from public.whimwren_audit_receipts where user_id=$1', [userId])).rows);
     const events = JSON.stringify((await admin.query(
-      `select to_jsonb(e) r from public.clued_context_events e where e.user_id=$1`, [userId])).rows);
+      `select to_jsonb(e) r from public.whimwren_context_events e where e.user_id=$1`, [userId])).rows);
     for (const key of keys) {
       for (const [where, text] of [['active claims', views], ['receipts', receipts], ['events', events]]) {
         assert.equal(text.includes(key), false, `a lease key appears in ${where}`);
@@ -254,18 +254,18 @@ test('work claims: a private lease key lets another Binding of the same user ren
         'work_claim_with_lease_key_v1', 'work_claim_lease_access_v1']) {
         const allowed = (await admin.query(`select bool_or(has_function_privilege($1,p.oid,'execute')) v
           from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-          where n.nspname='clued_private' and p.proname=$2`, [role, fn])).rows[0].v;
+          where n.nspname='whimwren_private' and p.proname=$2`, [role, fn])).rows[0].v;
         assert.equal(allowed, false, `${role} can execute ${fn}`);
       }
     }
     for (const role of ['anon', 'authenticated', 'service_role']) {
-      for (const fn of ['clued_work_claim_v1', 'clued_work_renew_v1', 'clued_work_release_v1', 'clued_work_takeover_v1']) {
+      for (const fn of ['whimwren_work_claim_v1', 'whimwren_work_renew_v1', 'whimwren_work_release_v1', 'whimwren_work_takeover_v1']) {
         const allowed = (await admin.query(`select has_function_privilege($1,$2::regprocedure,'execute') v`,
           [role, `public.${fn}(text,jsonb)`])).rows[0].v;
         assert.equal(allowed, false, `${role} can execute ${fn}`);
       }
     }
-    for (const fn of ['clued_work_claim_v1', 'clued_work_renew_v1', 'clued_work_release_v1', 'clued_work_takeover_v1']) {
+    for (const fn of ['whimwren_work_claim_v1', 'whimwren_work_renew_v1', 'whimwren_work_release_v1', 'whimwren_work_takeover_v1']) {
       assert.equal((await admin.query(`select has_function_privilege('clued_worker_gateway',$1::regprocedure,'execute') v`,
         [`public.${fn}(text,jsonb)`])).rows[0].v, true, `gateway cannot execute ${fn}`);
     }

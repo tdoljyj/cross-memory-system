@@ -5,7 +5,7 @@ import { schedulingFixture, uuid, digest } from './ci-scheduling-stage1-fixture.
 // 签发心跳令牌即挂到所选节点（Task 53326f79，迁移 20261212070000，方案丙）。
 // PR-C 删掉了换链接的页面和函数，心跳连接只经 ci_node_heartbeat_link_v1 找节点；
 // 链接在签发同一次 Native 确认里建立，换发时旧链接在同一事务里吊销。
-// 全链迁移 + 真实 Native 两步确认 + 与生产相同的心跳入口（clued_work_verify_v1）。
+// 全链迁移 + 真实 Native 两步确认 + 与生产相同的心跳入口（whimwren_work_verify_v1）。
 
 const BEAT = { action: 'ci_node_heartbeat', scope: 'global', state: 'NORMAL', mode: 'STANDBY', service_running: true, snapshot_age_seconds: 0 };
 
@@ -21,12 +21,12 @@ async function fixture() {
   const nodeConnection = async (label) => {
     const step = await issue('binding', { label, days: 30, selected });
     const connection = f.committed(await step.run());
-    const node = f.committed(await f.native('clued_ci_node_registration_v1', { ...f.registration(), binding_id: connection.binding_id, idempotency_key: uuid() }));
+    const node = f.committed(await f.native('whimwren_ci_node_registration_v1', { ...f.registration(), binding_id: connection.binding_id, idempotency_key: uuid() }));
     return { ...connection, node_id: node.node_id };
   };
   const client = await f.connect('anon');
-  const beat = async (token) => (await client.query('select public.clued_work_verify_v1($1,$2) v', [digest(token), BEAT])).rows[0].v;
-  const links = async (node) => (await f.admin.query('select * from clued_private.ci_node_heartbeat_link_v1 where node_binding_id=$1 order by linked_at', [node])).rows;
+  const beat = async (token) => (await client.query('select public.whimwren_work_verify_v1($1,$2) v', [digest(token), BEAT])).rows[0].v;
+  const links = async (node) => (await f.admin.query('select * from whimwren_private.ci_node_heartbeat_link_v1 where node_binding_id=$1 order by linked_at', [node])).rows;
   return { f, issue, nodeConnection, beat, links };
 }
 
@@ -49,7 +49,7 @@ test('签发心跳令牌时选了节点：令牌立刻能为该节点报心跳�
     assert.equal(rows.length, 1);
     assert.equal(rows[0].heartbeat_binding_id, hb.binding_id);
     assert.equal(rows[0].revoked_at, null);
-    const receipt = (await f.admin.query('select metadata from public.clued_audit_receipts where id=$1', [rows[0].linked_receipt_id])).rows[0].metadata;
+    const receipt = (await f.admin.query('select metadata from public.whimwren_audit_receipts where id=$1', [rows[0].linked_receipt_id])).rows[0].metadata;
     assert.equal(receipt.receipt_kind, 'CI_NODE_HEARTBEAT_LINKED');
     assert.equal(receipt.heartbeat.binding_id, hb.binding_id);
     assert.equal(receipt.node.binding_id, node.binding_id);
@@ -86,13 +86,13 @@ test('不选节点：与此前一致，只签发令牌、不建链接；无效�
     const plain = f.committed(await (await issue('heartbeat_binding', { label: 'hb free', days: 30 })).run());
     assert.equal(plain.node_binding_id, null);
     assert.equal((await beat(plain.token)).error_code, 'ci_node_not_registered');
-    assert.equal((await f.admin.query('select count(*)::int n from clued_private.ci_node_heartbeat_link_v1')).rows[0].n, 0);
+    assert.equal((await f.admin.query('select count(*)::int n from whimwren_private.ci_node_heartbeat_link_v1')).rows[0].n, 0);
 
     const node = await nodeConnection('node C');
-    const before = async () => (await f.admin.query('select count(*)::int n from public.clued_agent_bindings')).rows[0].n;
+    const before = async () => (await f.admin.query('select count(*)::int n from public.whimwren_agent_bindings')).rows[0].n;
     const rejects = async (input, label) => {
       const count = await before();
-      const result = await f.native('clued_headless_heartbeat_binding_confirmation_issue_v1', { label: 'hb x', days: 30, ...input });
+      const result = await f.native('whimwren_headless_heartbeat_binding_confirmation_issue_v1', { label: 'hb x', days: 30, ...input });
       assert.equal(result.status, 'rejected', label + ': ' + JSON.stringify(result));
       assert.equal(result.error_code, 'heartbeat_issue_node_invalid', label);
       assert.equal(await before(), count);
@@ -100,12 +100,12 @@ test('不选节点：与此前一致，只签发令牌、不建链接；无效�
     await rejects({ node_binding_id: 'not-a-uuid' }, 'bad uuid');
     await rejects({ node_binding_id: uuid() }, 'unknown binding');
     await rejects({ node_binding_id: plain.binding_id }, 'a connection that is not a node');
-    await f.admin.query("update clued_private.ci_nodes_v1 set state='retired' where node_id=$1", [node.node_id]);
+    await f.admin.query("update whimwren_private.ci_nodes_v1 set state='retired' where node_id=$1", [node.node_id]);
     await rejects({ node_binding_id: node.binding_id }, 'retired node');
     const node2 = await nodeConnection('node D');
-    await f.admin.query('update public.clued_agent_bindings set revoked_at=clock_timestamp() where id=$1', [node2.binding_id]);
+    await f.admin.query('update public.whimwren_agent_bindings set revoked_at=clock_timestamp() where id=$1', [node2.binding_id]);
     await rejects({ node_binding_id: node2.binding_id }, 'revoked node connection');
-    assert.equal((await f.admin.query('select count(*)::int n from clued_private.ci_node_heartbeat_link_v1')).rows[0].n, 0);
+    assert.equal((await f.admin.query('select count(*)::int n from whimwren_private.ci_node_heartbeat_link_v1')).rows[0].n, 0);
   } finally { await f.close(); }
 });
 
@@ -113,9 +113,9 @@ test('两步之间节点退役：第二步拒绝，不建连接也不建链接�
   const { f, issue, nodeConnection, links } = await fixture();
   try {
     const node = await nodeConnection('node E');
-    const bindings = async () => (await f.admin.query('select count(*)::int n from public.clued_agent_bindings')).rows[0].n;
+    const bindings = async () => (await f.admin.query('select count(*)::int n from public.whimwren_agent_bindings')).rows[0].n;
     const step = await issue('heartbeat_binding', { label: 'hb e', days: 30, node_binding_id: node.binding_id });
-    await f.admin.query("update clued_private.ci_nodes_v1 set state='retired' where node_id=$1", [node.node_id]);
+    await f.admin.query("update whimwren_private.ci_nodes_v1 set state='retired' where node_id=$1", [node.node_id]);
     const count = await bindings();
     const result = await step.run();
     assert.equal(result.status, 'rejected', JSON.stringify(result));
@@ -127,7 +127,7 @@ test('两步之间节点退役：第二步拒绝，不建连接也不建链接�
     // 确认令牌按“新心跳连接”这一主题互相顶替，所以确认之后换链接只能来自别的路径（这里直接写表模拟）。
     const other = f.committed(await (await issue('heartbeat_binding', { label: 'hb other', days: 30 })).run());
     const stale = await issue('heartbeat_binding', { label: 'hb f', days: 30, node_binding_id: node2.binding_id });
-    await f.admin.query(`insert into clued_private.ci_node_heartbeat_link_v1(user_id,heartbeat_binding_id,node_binding_id,linked_at,linked_receipt_id)
+    await f.admin.query(`insert into whimwren_private.ci_node_heartbeat_link_v1(user_id,heartbeat_binding_id,node_binding_id,linked_at,linked_receipt_id)
       values($1,$2,$3,clock_timestamp(),$4)`, [f.user, other.binding_id, node2.binding_id, other.receipt_id]);
     const count2 = await bindings();
     const lost = await stale.run();

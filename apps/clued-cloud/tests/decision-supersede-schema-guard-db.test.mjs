@@ -54,7 +54,7 @@ test("decision supersede rejects a replacement without record_schema_version", {
     const userId = uuid();
     const token = hash();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'supersede@example.invalid',now())`, [userId]);
-    const bindingId = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const bindingId = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','All scopes',$2,array['context:read','context:write'],array['*']) returning id`, [userId, token])).rows[0].id;
     const gateway = server.getPgClient();
     clients.push(gateway);
@@ -62,13 +62,13 @@ test("decision supersede rejects a replacement without record_schema_version", {
     await setWorkerGatewayCaller(gateway);
 
     const mutate = async (input) =>
-      (await gateway.query("select public.clued_record_mutate($1,$2) value", [token, input])).rows[0].value;
+      (await gateway.query("select public.whimwren_record_mutate($1,$2) value", [token, input])).rows[0].value;
     const supersedeRpc = async (input) =>
-      (await gateway.query("select public.clued_decision_supersede($1,$2) value", [token, input])).rows[0].value;
+      (await gateway.query("select public.whimwren_decision_supersede($1,$2) value", [token, input])).rows[0].value;
     // The binding RPC entry raises replacement_scope_required before a receipt
     // exists; the core is called directly to prove the receipt-backed rejections.
     const supersedeCore = async (input) =>
-      (await admin.query("select clued_private.decision_supersede_core($1,$2,$3,$4) value",
+      (await admin.query("select whimwren_private.decision_supersede_core($1,$2,$3,$4) value",
         [userId, bindingId, input, hash()])).rows[0].value;
     const createDecision = async () => {
       const result = await mutate({
@@ -91,9 +91,9 @@ test("decision supersede rejects a replacement without record_schema_version", {
       supersede_reason: "schema guard", idempotency_key: uuid(),
     });
     const sourceState = async (id) =>
-      (await admin.query("select lifecycle_status,version from public.clued_memories where id=$1", [id])).rows[0];
+      (await admin.query("select lifecycle_status,version from public.whimwren_memories where id=$1", [id])).rows[0];
     const nullSchemaRows = async () =>
-      Number((await admin.query("select count(*) from public.clued_memories where user_id=$1 and record_schema_version is null", [userId])).rows[0].count);
+      Number((await admin.query("select count(*) from public.whimwren_memories where user_id=$1 and record_schema_version is null", [userId])).rows[0].count);
     const rejected = (result, errorCode) => {
       assert.equal(result.status, "rejected", JSON.stringify(result));
       assert.equal(result.error_code, errorCode, JSON.stringify(result));
@@ -167,10 +167,10 @@ test("decision supersede rejects a replacement without record_schema_version", {
     });
     rejected(update, "invalid_record_schema");
     await assert.rejects(
-      admin.query("select clued_private.m1_validate_record_shape('decision',null,'{\"rationale\":\"x\"}','{}')"),
+      admin.query("select whimwren_private.m1_validate_record_shape('decision',null,'{\"rationale\":\"x\"}','{}')"),
       /invalid_record_schema/);
     await assert.rejects(
-      admin.query("select clued_private.m1_validate_record_shape(null,1,'{\"rationale\":\"x\"}','{}')"),
+      admin.query("select whimwren_private.m1_validate_record_shape(null,1,'{\"rationale\":\"x\"}','{}')"),
       /invalid_record_schema/);
     assert.equal(await nullSchemaRows(), 0);
   } finally {

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { fromLegacyDeep } from './legacy-name-fixture.mjs';
 
 // S2c Integration Runtime PR-3 (IntegrationRuntime v0.1.8 §14.1): A / B verification, READY profiles,
 // integration_ready_project_v1 and its Receipt, declare / report / fact_set. Proves G-A8 (T-A8-1…4), the
@@ -21,12 +22,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261005130000_integration_runtime_verification.sql';
 // the stage C §5.13 grant migration: held back until T-S-2 has checked the S2c-only database (§13.0)
 const GRANTS = '20261005163000_integration_runtime_grants.sql';
-const PR2_RPCS = ['clued_integration_request_open_v1', 'clued_integration_create_or_bind_v1',
-  'clued_integration_identity_update_v1', 'clued_integration_reconcile_request_v1', 'clued_integration_status_v1'];
-const PR3_BINDING_RPCS = ['clued_integration_declare_v1', 'clued_integration_report_v1', 'clued_integration_verify_v1'];
+const PR2_RPCS = ['whimwren_integration_request_open_v1', 'whimwren_integration_create_or_bind_v1',
+  'whimwren_integration_identity_update_v1', 'whimwren_integration_reconcile_request_v1', 'whimwren_integration_status_v1'];
+const PR3_BINDING_RPCS = ['whimwren_integration_declare_v1', 'whimwren_integration_report_v1', 'whimwren_integration_verify_v1'];
 const BINDING_RPCS = [...PR2_RPCS, ...PR3_BINDING_RPCS];
 const PR3_TABLES = ['integration_ready_profiles_v1', 'integration_ready_verifications_v1'];
-const REPLACED = ['clued_integration_status_v1(text,jsonb)', 'clued_user_integration_v1(jsonb)'];
+const REPLACED = ['whimwren_integration_status_v1(text,jsonb)', 'whimwren_user_integration_v1(jsonb)'];
 const FULL = ['audit.read', 'context.read', 'context.write', 'development_history.read', 'evidence.write',
   'project.read', 'project.write'];
 const NON_OPERABLE = ['INSTALL_PENDING', 'INSTALLED', 'AUTH_PENDING', 'VERIFYING', 'BLOCKED', 'REAUTH_REQUIRED',
@@ -85,7 +86,9 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     for (const name of migrations.filter((name) => name < MIGRATION)) await apply(name);
 
     // ---- T-S-3 snapshot around the migration -----------------------------------------------------
-    const snapshot = async () => (await admin.query(`select jsonb_build_object(
+    // The jsonb payload keeps the database's names; translate it like a row string so the
+    // new-name expectations (REPLACED, PR3_TABLES, added functions) keep one spelling.
+    const snapshot = async () => fromLegacyDeep((await admin.query(`select jsonb_build_object(
       'functions', (select jsonb_object_agg(p.oid::regprocedure::text, jsonb_build_object(
           'def', md5(case when p.prokind = 'a' then p.oid::regprocedure::text else pg_get_functiondef(p.oid) end),
           'acl', coalesce(p.proacl::text, ''), 'owner', pg_get_userbyid(p.proowner)))
@@ -109,7 +112,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       'policies', (select jsonb_object_agg(schemaname || '.' || tablename || '.' || policyname,
           jsonb_build_array(permissive, roles, cmd, qual, with_check)) from pg_policies),
       'roles', (select jsonb_object_agg(rolname, jsonb_build_array(rolsuper, rolinherit, rolcanlogin, rolbypassrls))
-        from pg_roles)) s`)).rows[0].s;
+        from pg_roles)) s`)).rows[0].s);
     const before = await snapshot();
     await apply(MIGRATION);
     const after = await snapshot();
@@ -133,10 +136,10 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
         }
       }
       const added = Object.keys(after.relations).filter((name) => !(name in before.relations));
-      assert.deepEqual(added.filter((name) => after.relations[name].kind === 'r').sort(), PR3_TABLES.map((x) => `clued_private.${x}`));
-      for (const name of added) assert.match(name, /^clued_private\.integration_ready_[a-z_]+_v1(_pkey|_latest)?$/, name);
+      assert.deepEqual(added.filter((name) => after.relations[name].kind === 'r').sort(), PR3_TABLES.map((x) => `whimwren_private.${x}`));
+      for (const name of added) assert.match(name, /^whimwren_private\.integration_ready_[a-z_]+_v1(_pkey|_latest)?$/, name);
       for (const name of Object.keys(after.functions).filter((name) => !(name in before.functions))) {
-        assert.match(name, /^(clued_private\.integration_|clued_integration_|clued_admin_integration_v1)/, name);
+        assert.match(name, /^(whimwren_private\.integration_|whimwren_integration_|whimwren_admin_integration_v1)/, name);
       }
       assert.deepEqual(Object.keys(after.policies ?? {}).filter((name) => !(name in (before.policies ?? {}))), []);
     });
@@ -144,11 +147,11 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     await t.test('T-S-1 the PR-3 tables have RLS on, no policy and no privilege for public, anon, authenticated, service_role', async () => {
       const { rows } = await admin.query(`select c.relname, c.relrowsecurity,
           exists (select 1 from aclexplode(c.relacl) a where a.grantee <> c.relowner) any_grantee,
-          (select count(*) from pg_policies p where p.schemaname = 'clued_private' and p.tablename = c.relname) policies,
+          (select count(*) from pg_policies p where p.schemaname = 'whimwren_private' and p.tablename = c.relname) policies,
           bool_or(has_table_privilege(r.rolname, c.oid, 'select,insert,update,delete,truncate,references,trigger')) any_privilege
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
         cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
-        where n.nspname = 'clued_private' and c.relname = any($1)
+        where n.nspname = 'whimwren_private' and c.relname = any($1)
         group by c.oid, c.relname, c.relrowsecurity, c.relacl, c.relowner order by c.relname`, [PR3_TABLES]);
       assert.deepEqual(rows.map((r) => r.relname), PR3_TABLES);
       for (const row of rows) {
@@ -159,7 +162,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       }
       // S2c seeds no production READY profile (§5.1); the only rows are the ones S3 defines
       // (20261007060000_integration_runtime_ready_profiles.sql, tested in integration-runtime-ready-profiles-db).
-      assert.equal(Number((await admin.query(`select count(*) n from clued_private.integration_ready_profiles_v1
+      assert.equal(Number((await admin.query(`select count(*) n from whimwren_private.integration_ready_profiles_v1
         where profile_id !~ '^(anthropic\\.claude|openai\\.chatgpt)\\.[a-z_]+\\.continuity$'`)).rows[0].n), 0,
         'no production READY profile other than the S3 continuity profiles');
     });
@@ -169,14 +172,14 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
           bool_or(has_function_privilege(r.rolname, p.oid, 'execute')) any_execute
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
-        where (n.nspname = 'clued_private' and p.proname like 'integration\\_%')
+        where (n.nspname = 'whimwren_private' and p.proname like 'integration\\_%')
            or (n.nspname = 'public' and (p.proname like 'clued\\_integration\\_%'
-               or p.proname in ('clued_user_integration_v1', 'clued_admin_integration_v1')))
+               or p.proname in ('whimwren_user_integration_v1', 'whimwren_admin_integration_v1')))
         group by p.oid`);
       for (const row of rows) assert.equal(row.any_execute, false, row.f);
-      const publicRpcs = rows.map((row) => row.f).filter((f) => !f.startsWith('clued_private.')).map((f) => f.replace(/\(.*$/, '')).sort();
+      const publicRpcs = rows.map((row) => row.f).filter((f) => !f.startsWith('whimwren_private.')).map((f) => f.replace(/\(.*$/, '')).sort();
       // PR-2 + PR-3 public RPCs; later S2c PRs add theirs, covered by their own test files (PR-4: integration-runtime-lifecycle-db)
-      for (const name of [...BINDING_RPCS, 'clued_user_integration_v1', 'clued_admin_integration_v1']) assert.ok(publicRpcs.includes(name), name);
+      for (const name of [...BINDING_RPCS, 'whimwren_user_integration_v1', 'whimwren_admin_integration_v1']) assert.ok(publicRpcs.includes(name), name);
     });
 
     // the §5.13 target grants: the stage C grant migration itself (§13.0), then the later migrations
@@ -198,26 +201,26 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     };
     const rawBinding = async (user, { scopes = ['context:read', 'context:write', 'audit:read'] } = {}) => {
       const token = `clued_bnd_${crypto.randomBytes(24).toString('hex')}`;
-      const { rows } = await admin.query(`insert into public.clued_agent_bindings(user_id, vendor, agent_name, token_hash, scopes)
+      const { rows } = await admin.query(`insert into public.whimwren_agent_bindings(user_id, vendor, agent_name, token_hash, scopes)
         values ($1, 'Test', 'raw', $2, $3) returning id`, [user, sha(token), scopes]);
       return { id: rows[0].id, token, hash: sha(token), user };
     };
     const issuer = sha('integration-verification-issuer');
-    await admin.query(`insert into clued_private.authorization_issuers_v12(token_hash, resource, name)
+    await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash, resource, name)
       values ($1, 'https://clued.test/mcp', 'test issuer')`, [issuer]);
     const DEFAULT_ENTRIES = [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read', 'write'] }];
     const oauthBinding = async (user, { client = `client-${uid()}`, scopes = ['context:read', 'context:write'],
       entries = DEFAULT_ENTRIES } = {}) => {
       const binding = await rawBinding(user, { scopes });
-      const request = (await admin.query(`insert into clued_private.authorization_requests_v12(owner_id, issuer_hash,
+      const request = (await admin.query(`insert into whimwren_private.authorization_requests_v12(owner_id, issuer_hash,
           request_digest, client_id, client_name, redirect_uri, resource, requested_scopes, eligible, status, binding_id)
         values ($1, $2, $3, $4, $4, 'https://host.test/cb', 'https://clued.test/mcp', $5, '[]', 'approved', $6) returning id`,
       [user, issuer, sha(uid()), client, scopes, binding.id])).rows[0].id;
-      await admin.query(`insert into clued_private.authorizations_v12(binding_id, request_id, owner_id, client_id, client_name,
+      await admin.query(`insert into whimwren_private.authorizations_v12(binding_id, request_id, owner_id, client_id, client_name,
           resource, expires_at, issuance) values ($1, $2, $3, $4, $4, 'https://clued.test/mcp', now() + interval '20 days', 'oauth')`,
       [binding.id, request, user, client]);
       for (const entry of entries) {
-        await admin.query(`insert into clued_private.authorization_entries_v12(binding_id, resource_kind, resource_id,
+        await admin.query(`insert into whimwren_private.authorization_entries_v12(binding_id, resource_kind, resource_id,
             environment, actions) values ($1, $2, $3, $4, $5)`,
         [binding.id, entry.resource_kind, entry.resource_id, entry.environment, entry.actions]);
       }
@@ -225,18 +228,18 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     };
 
     // test-only registry rows (§13.0)
-    await admin.query(`insert into clued_private.integration_hosts_v1(host, tenant_dimension, account_dimension,
+    await admin.query(`insert into whimwren_private.integration_hosts_v1(host, tenant_dimension, account_dimension,
         tenant_evidence_kinds, account_evidence_kinds, first_authorization_required, registry_version, capability_snapshot_ref)
       values ('test.complete', 'NOT_APPLICABLE', 'NOT_APPLICABLE', '{}', '{}', true, 1, 'test'),
              ('test.noauth', 'NOT_APPLICABLE', 'NOT_APPLICABLE', '{}', '{}', false, 1, 'test'),
              ('test.tenant', 'REQUIRED', 'NOT_APPLICABLE', '{TEST_TENANT_ID}', '{}', true, 1, 'test')`);
-    await admin.query(`insert into clued_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
+    await admin.query(`insert into whimwren_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
       select h, 'default', $1::text[], '{"mcp_tools":true,"oauth":true,"hooks":false}', 1
         from unnest(array['test.complete','test.noauth','test.tenant']) h`, [FULL]);
-    await admin.query(`insert into clued_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
+    await admin.query(`insert into whimwren_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
       values ('test.complete', 'narrow', '{context.read,audit.read}', '{"mcp_tools":true}', 1)`);
     const PROFILE = (id, capabilities, rules, { version = 1, qualification = 'ANY', ttl = '1 day' } = {}) => admin.query(
-      `insert into clued_private.integration_ready_profiles_v1(profile_id, profile_version, required_capabilities,
+      `insert into whimwren_private.integration_ready_profiles_v1(profile_id, profile_version, required_capabilities,
          required_qualification, evidence_rules, freshness_ttl) values ($1, $2, $3, $4, $5, $6::interval)`,
       [id, version, capabilities, qualification, JSON.stringify(rules), ttl]);
     const RESUME = { kind: 'resume_after_link' };
@@ -245,7 +248,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     await PROFILE('test.write', ['context.write'], { 'context.write': { kind: 'committed_receipt_after_link', families: ['record_mutation'] } });
     await PROFILE('test.qualified', ['context.read'], { 'context.read': RESUME }, { qualification: 'QUALIFIED' });
     const operatorUser = await newUser();
-    await admin.query('insert into clued_private.platform_admin_v13(subject_id, version) values ($1, 1)', [operatorUser]);
+    await admin.query('insert into whimwren_private.platform_admin_v13(subject_id, version) values ($1, 1)', [operatorUser]);
 
     // ---- channel helpers -------------------------------------------------------------------------
     // Concurrent compound fixtures seed rows and hold locks on their original
@@ -283,40 +286,40 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
         throw error;
       }
     };
-    const native = (user, input) => asUser('clued_user_integration_v1', user, input);
-    const operator = (input, user = operatorUser, claims = {}) => asUser('clued_admin_integration_v1', user, input, claims);
-    const integration = async (id) => (await admin.query('select * from clued_private.integrations_v1 where integration_id = $1', [id])).rows[0];
+    const native = (user, input) => asUser('whimwren_user_integration_v1', user, input);
+    const operator = (input, user = operatorUser, claims = {}) => asUser('whimwren_admin_integration_v1', user, input, claims);
+    const integration = async (id) => (await admin.query('select * from whimwren_private.integrations_v1 where integration_id = $1', [id])).rows[0];
     const version = async (id) => Number((await integration(id)).version);
     const evaluate = async (id, asOf = null) => (await admin.query(
-      'select clued_private.integration_evaluate_v1($1, coalesce($2::timestamptz, clock_timestamp())) e', [id, asOf])).rows[0].e;
+      'select whimwren_private.integration_evaluate_v1($1, coalesce($2::timestamptz, clock_timestamp())) e', [id, asOf])).rows[0].e;
     const install = async (binding, input = {}) => {
-      const opened = await rpc(admin, 'clued_integration_request_open_v1', binding, {
+      const opened = await rpc(admin, 'whimwren_integration_request_open_v1', binding, {
         request_key: key('request'), intent: 'create_or_bind', host: 'test.complete', host_surface: 'default',
         adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED', ...input,
       });
-      const bound = await rpc(admin, 'clued_integration_create_or_bind_v1', binding, { idempotency_key: key('bind'),
+      const bound = await rpc(admin, 'whimwren_integration_create_or_bind_v1', binding, { idempotency_key: key('bind'),
         request_id: opened.request_id, binding_intent: 'CREATE_OR_BIND' });
       assert.equal(bound.status, 'committed', JSON.stringify(bound));
       return bound.supplemental.integration_id;
     };
-    const resume = (binding) => admin.query(`insert into public.clued_continuity_sessions(user_id, binding_id, context_key,
+    const resume = (binding) => admin.query(`insert into public.whimwren_continuity_sessions(user_id, binding_id, context_key,
       token_hash, restored_version) values ($1, $2, 'global', $3, 0)`, [binding.user, binding.id, sha(uid())]);
-    const verify = async (binding, id, input = {}) => rpc(admin, 'clued_integration_verify_v1', binding, {
+    const verify = async (binding, id, input = {}) => rpc(admin, 'whimwren_integration_verify_v1', binding, {
       kind: 'canonical_baseline', idempotency_key: key('verify'), integration_id: id, base_version: await version(id),
       transport: TRANSPORT, ...input });
-    const verifyReady = async (binding, id, profileId, input = {}) => rpc(admin, 'clued_integration_verify_v1', binding, {
+    const verifyReady = async (binding, id, profileId, input = {}) => rpc(admin, 'whimwren_integration_verify_v1', binding, {
       kind: 'ready_profile', idempotency_key: key('ready'), integration_id: id, base_version: await version(id),
       profile_id: profileId, profile_version: 1, ...input });
-    const declare = async (binding, id, input = {}) => rpc(admin, 'clued_integration_declare_v1', binding, {
+    const declare = async (binding, id, input = {}) => rpc(admin, 'whimwren_integration_declare_v1', binding, {
       idempotency_key: key('declare'), integration_id: id, base_version: await version(id), host_surface: 'default',
       declared_capabilities: FULL, host_features: { mcp_tools: true }, adapter_family: 'test-adapter', adapter_version: '1.0.0',
       ...input });
-    const report = async (binding, id, input) => rpc(admin, 'clued_integration_report_v1', binding, {
+    const report = async (binding, id, input) => rpc(admin, 'whimwren_integration_report_v1', binding, {
       idempotency_key: key('report'), integration_id: id, base_version: await version(id), ...input });
     const fact = async (op, id, input) => operator({ op, idempotency_key: key('fact'), integration_id: id,
       base_version: await version(id), ...input });
     const project = async (id, profileId, asOf = null, profileVersion = 1) => (await admin.query(
-      'select clued_private.integration_ready_project_v1($1, $2, $3, coalesce($4::timestamptz, clock_timestamp())) p',
+      'select whimwren_private.integration_ready_project_v1($1, $2, $3, coalesce($4::timestamptz, clock_timestamp())) p',
       [id, profileId, profileVersion, asOf])).rows[0].p;
     const state = async (id) => (await evaluate(id)).integration_state;
     // a fresh ACTIVE Integration: install, one resume after the link, A-class verification
@@ -335,25 +338,25 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     // one committed M1 Receipt of an ordinary tool family by this Binding (server-observable use, §10.8)
     const toolUse = async (binding, family = 'record_mutation') => {
       const input = { idempotency_key: key('use') };
-      const r = (await admin.query(`select (clued_private.m1_begin_receipt($1, $2, $3, $4::jsonb, $5)).id`,
+      const r = (await admin.query(`select (whimwren_private.m1_begin_receipt($1, $2, $3, $4::jsonb, $5)).id`,
         [binding.user, binding.id, family, JSON.stringify(input), sha(uid())])).rows[0].id;
-      await admin.query(`select clued_private.m1_finish_receipt($1, 'committed', '[]', '{}', '{}', '{}', '{}', null)`, [r]);
+      await admin.query(`select whimwren_private.m1_finish_receipt($1, 'committed', '[]', '{}', '{}', '{}', '{}', null)`, [r]);
       return r;
     };
     // a PASS READY row for the current subject, backed by a real Receipt (fixture for states no verify can reach)
-    const passRow = async (id, profile, verifiedAt = null) => (await admin.query(`insert into clued_private.integration_ready_verifications_v1(
+    const passRow = async (id, profile, verifiedAt = null) => (await admin.query(`insert into whimwren_private.integration_ready_verifications_v1(
         integration_id, profile_id, profile_version, result, checks, subject_digest, evidence_sha256, receipt_id, valid_until, verified_at)
-      values ($1, $2, 1, 'PASS', '[]', clued_private.integration_subject_digest_v1($1), $3,
-        (select id from public.clued_audit_receipts order by created_at desc limit 1), clock_timestamp() + interval '1 day',
+      values ($1, $2, 1, 'PASS', '[]', whimwren_private.integration_subject_digest_v1($1), $3,
+        (select id from public.whimwren_audit_receipts order by created_at desc limit 1), clock_timestamp() + interval '1 day',
         coalesce($4::timestamptz, clock_timestamp() - interval '1 minute')) returning verification_id`,
     [id, profile, sha(uid()), verifiedAt])).rows[0].verification_id;
     const rowHash = async (table) => (await admin.query(`select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) h
       from ${table} x`)).rows[0].h;
-    const guarded = async () => Object.fromEntries(await Promise.all(['clued_private.integration_canonical_verifications_v1',
-      'clued_private.integrations_v1', 'clued_private.integration_facts_v1', 'public.clued_agent_bindings',
-      'clued_private.authorizations_v12', 'clued_private.authorization_entries_v12', 'clued_private.integration_connections_v1',
-      'clued_private.integration_binding_owners_v1', 'clued_private.integration_revocations_v1',
-      'clued_private.integration_capability_declarations_v1', 'clued_private.integration_claims_v1'].map(async (table) => [table, await rowHash(table)])));
+    const guarded = async () => Object.fromEntries(await Promise.all(['whimwren_private.integration_canonical_verifications_v1',
+      'whimwren_private.integrations_v1', 'whimwren_private.integration_facts_v1', 'public.whimwren_agent_bindings',
+      'whimwren_private.authorizations_v12', 'whimwren_private.authorization_entries_v12', 'whimwren_private.integration_connections_v1',
+      'whimwren_private.integration_binding_owners_v1', 'whimwren_private.integration_revocations_v1',
+      'whimwren_private.integration_capability_declarations_v1', 'whimwren_private.integration_claims_v1'].map(async (table) => [table, await rowHash(table)])));
 
     // Historical §5.13 is followed by the actual G6 closeout: Binding RPCs use GW, Native remains authenticated.
     await t.test('T-S-2 after the complete migration chain: G6 Binding gateway and Native authenticated only', async () => {
@@ -362,10 +365,10 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
         where n.nspname = 'public' and p.proname = any($1)
-        group by p.proname order by p.proname`, [[...BINDING_RPCS, 'clued_user_integration_v1', 'clued_admin_integration_v1']]);
+        group by p.proname order by p.proname`, [[...BINDING_RPCS, 'whimwren_user_integration_v1', 'whimwren_admin_integration_v1']]);
       assert.equal(rows.length, BINDING_RPCS.length + 2);
       for (const row of rows) {
-        assert.deepEqual(row.roles, row.proname.startsWith('clued_integration_') ? ['clued_worker_gateway'] : ['authenticated'], row.proname);
+        assert.deepEqual(row.roles, row.proname.startsWith('whimwren_integration_') ? ['clued_worker_gateway'] : ['authenticated'], row.proname);
       }
     });
 
@@ -392,27 +395,27 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       const ok = await verify(b, id, { transport: { protocol_version: '2026-07-28', build_sha: null } });
       assert.equal(ok.supplemental.result, 'PASS', JSON.stringify(ok.supplemental.checks));
       assert.equal(ok.supplemental.evaluation.integration_state, 'ACTIVE');
-      const row = (await admin.query(`select * from clued_private.integration_canonical_verifications_v1 where verification_id = $1`,
+      const row = (await admin.query(`select * from whimwren_private.integration_canonical_verifications_v1 where verification_id = $1`,
         [ok.supplemental.verification_id])).rows[0];
       assert.equal(row.verification_class, 'CANONICAL_RUNTIME_BASELINE');
       assert.equal(row.receipt_id, ok.receipt_id);
-      assert.equal(row.connection_id, (await admin.query(`select connection_id from clued_private.integration_connections_v1
+      assert.equal(row.connection_id, (await admin.query(`select connection_id from whimwren_private.integration_connections_v1
         where integration_id = $1 and link_status = 'CURRENT'`, [id])).rows[0].connection_id);
-      assert.equal((await admin.query(`select clued_private.integration_sha256_v1(checks::text) = evidence_sha256 ok
-        from clued_private.integration_canonical_verifications_v1 where verification_id = $1`, [row.verification_id])).rows[0].ok, true);
+      assert.equal((await admin.query(`select whimwren_private.integration_sha256_v1(checks::text) = evidence_sha256 ok
+        from whimwren_private.integration_canonical_verifications_v1 where verification_id = $1`, [row.verification_id])).rows[0].ok, true);
       const days = (new Date(row.valid_until) - new Date(row.verified_at)) / 86_400_000;
       assert.ok(days > 29.99 && days < 30.01, `ttl ${days}`);
-      const receipt = (await admin.query('select operation_family, status from public.clued_audit_receipts where id = $1', [ok.receipt_id])).rows[0];
+      const receipt = (await admin.query('select operation_family, status from public.whimwren_audit_receipts where id = $1', [ok.receipt_id])).rows[0];
       assert.deepEqual(receipt, { operation_family: 'integration_verify_baseline', status: 'committed' });
       assert.equal(Number(ok.committed_versions[id]), await version(id));
       // idempotent replay: same key and payload → the original Receipt, no second row
       const input = { kind: 'canonical_baseline', idempotency_key: key('replay'), integration_id: id, base_version: await version(id), transport: TRANSPORT };
-      const first = await rpc(admin, 'clued_integration_verify_v1', b, input);
-      const rows = Number((await admin.query('select count(*) n from clued_private.integration_canonical_verifications_v1 where integration_id = $1', [id])).rows[0].n);
-      const replay = await rpc(admin, 'clued_integration_verify_v1', b, input);
+      const first = await rpc(admin, 'whimwren_integration_verify_v1', b, input);
+      const rows = Number((await admin.query('select count(*) n from whimwren_private.integration_canonical_verifications_v1 where integration_id = $1', [id])).rows[0].n);
+      const replay = await rpc(admin, 'whimwren_integration_verify_v1', b, input);
       assert.equal(replay.replayed, true);
       assert.equal(replay.receipt_id, first.receipt_id);
-      assert.equal(Number((await admin.query('select count(*) n from clued_private.integration_canonical_verifications_v1 where integration_id = $1', [id])).rows[0].n), rows);
+      assert.equal(Number((await admin.query('select count(*) n from whimwren_private.integration_canonical_verifications_v1 where integration_id = $1', [id])).rows[0].n), rows);
       // CAS: a stale base_version is a conflict (rejected envelope, no row)
       const stale = await verify(b, id, { base_version: 1 });
       assert.equal(stale.status, 'rejected');
@@ -421,12 +424,12 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       const forged = await verify(b, id, { verification_class: 'READY_PROFILE_VERIFICATION' });
       assert.equal(forged.status, 'rejected');
       assert.equal(forged.error_code, 'invalid_verification_input');
-      await expectCode(rpc(admin, 'clued_integration_verify_v1', b, { integration_id: id }), 'invalid_verification_input');
+      await expectCode(rpc(admin, 'whimwren_integration_verify_v1', b, { integration_id: id }), 'invalid_verification_input');
       // 403 class, before any Receipt: another Binding of the owner, another owner
-      const receipts = Number((await admin.query('select count(*) n from public.clued_audit_receipts')).rows[0].n);
+      const receipts = Number((await admin.query('select count(*) n from public.whimwren_audit_receipts')).rows[0].n);
       await expectCode(verify(await oauthBinding(user), id), 'integration_connection_required');
       await expectCode(verify(await oauthBinding(await newUser()), id), 'integration_not_owned');
-      assert.equal(Number((await admin.query('select count(*) n from public.clued_audit_receipts')).rows[0].n), receipts);
+      assert.equal(Number((await admin.query('select count(*) n from public.whimwren_audit_receipts')).rows[0].n), receipts);
     });
 
     await t.test('§10.7 guard: no verification while not eligible, claim-blocked or blocked (§16.3)', async () => {
@@ -434,29 +437,29 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       const blocked = await fact('fact_set', id, { truth_class: 'adapter_state', value: 'BLOCKED', reason: 'test' });
       assert.equal(blocked.status, 'committed', JSON.stringify(blocked));
       assert.equal(await state(id), 'BLOCKED');
-      const rows = Number((await admin.query('select count(*) n from clued_private.integration_canonical_verifications_v1 where integration_id = $1', [id])).rows[0].n);
+      const rows = Number((await admin.query('select count(*) n from whimwren_private.integration_canonical_verifications_v1 where integration_id = $1', [id])).rows[0].n);
       const refused = await verify(binding, id);
       assert.equal(refused.status, 'rejected');
       assert.equal(refused.error_code, 'verification_not_eligible');
       assert.ok(refused.supplemental.blocking.includes('B6_adapter'), JSON.stringify(refused.supplemental));
-      assert.equal(Number((await admin.query('select count(*) n from clued_private.integration_canonical_verifications_v1 where integration_id = $1', [id])).rows[0].n), rows);
+      assert.equal(Number((await admin.query('select count(*) n from whimwren_private.integration_canonical_verifications_v1 where integration_id = $1', [id])).rows[0].n), rows);
       assert.equal(await state(id), 'BLOCKED');
     });
 
     await t.test('T-A8-1 A and B are separate truth classes; normalization and derivation never read READY', async () => {
       const checks = (await admin.query(`select conrelid::regclass::text t, pg_get_constraintdef(oid) d from pg_constraint
-        where conrelid in ('clued_private.integration_canonical_verifications_v1'::regclass,
-          'clued_private.integration_ready_verifications_v1'::regclass) and pg_get_constraintdef(oid) like '%verification_class%'`)).rows;
+        where conrelid in ('whimwren_private.integration_canonical_verifications_v1'::regclass,
+          'whimwren_private.integration_ready_verifications_v1'::regclass) and pg_get_constraintdef(oid) like '%verification_class%'`)).rows;
       const a = checks.filter((c) => c.t.endsWith('canonical_verifications_v1')).map((c) => c.d).join(' ');
       const b = checks.filter((c) => c.t.endsWith('ready_verifications_v1')).map((c) => c.d).join(' ');
       assert.match(a, /CANONICAL_RUNTIME_BASELINE/); assert.doesNotMatch(a, /READY_PROFILE_VERIFICATION/);
       assert.match(b, /READY_PROFILE_VERIFICATION/); assert.doesNotMatch(b, /CANONICAL_RUNTIME_BASELINE/);
-      // every function reachable from the roots (the call closure through clued_private.integration_* names in
+      // every function reachable from the roots (the call closure through whimwren_private.integration_* names in
       // prosrc; PostgreSQL records no table dependency for plpgsql / SQL-string bodies, so pg_depend proves nothing)
       const roots = ['integration_normalize_v1', 'integration_normalize_detail_v1', 'integration_derive_v1',
         'integration_candidate_v1', 'integration_evaluate_v1', 'integration_verify_baseline_core_v1'];
       const sources = Object.fromEntries((await admin.query(`select p.proname, string_agg(p.prosrc, ' ') src from pg_proc p
-        join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'clued_private' and p.proname like 'integration\\_%'
+        join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'whimwren_private' and p.proname like 'integration\\_%'
         group by p.proname`)).rows.map((r) => [r.proname, r.src]));
       const closure = new Set();
       const queue = [...roots];
@@ -465,7 +468,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
         if (closure.has(name)) continue;
         assert.ok(sources[name], `missing ${name}`);
         closure.add(name);
-        for (const m of sources[name].matchAll(/clued_private\.(integration_[a-z0-9_]+)/g)) {
+        for (const m of sources[name].matchAll(/whimwren_private\.(integration_[a-z0-9_]+)/g)) {
           if (sources[m[1]] && !closure.has(m[1])) queue.push(m[1]);
         }
       }
@@ -478,7 +481,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       const { id } = await active();
       const facts = (await evaluate(id)).facts;
       for (const extra of [{ ready: true }, { ready_profile: { id: 'test.read', version: 1 } }, { ready_verification: 'PASS' }]) {
-        const d = (await admin.query('select clued_private.integration_derive_v1($1::jsonb) d', [JSON.stringify({ ...facts, ...extra })])).rows[0].d;
+        const d = (await admin.query('select whimwren_private.integration_derive_v1($1::jsonb) d', [JSON.stringify({ ...facts, ...extra })])).rows[0].d;
         assert.equal(d.valid, false);
         assert.ok(d.reason_codes.includes('C1_SCHEMA_INVALID'), JSON.stringify(d.reason_codes));
         assert.equal(d.integration_state, null);
@@ -494,15 +497,15 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
         assert.equal(result.supplemental.result, profile === 'test.read' ? 'PASS' : 'FAIL');
         assert.deepEqual(result.committed_versions, {});
         assert.deepEqual(await guarded(), before, profile);
-        const receipt = (await admin.query('select operation_family from public.clued_audit_receipts where id = $1', [result.receipt_id])).rows[0];
+        const receipt = (await admin.query('select operation_family from public.whimwren_audit_receipts where id = $1', [result.receipt_id])).rows[0];
         assert.equal(receipt.operation_family, 'integration_verify_ready');
-        const row = (await admin.query('select verification_class, receipt_id from clued_private.integration_ready_verifications_v1 where verification_id = $1',
+        const row = (await admin.query('select verification_class, receipt_id from whimwren_private.integration_ready_verifications_v1 where verification_id = $1',
           [result.supplemental.verification_id])).rows[0];
         assert.deepEqual(row, { verification_class: 'READY_PROFILE_VERIFICATION', receipt_id: result.receipt_id });
       }
       // static: the B-class write function writes none of those tables
       const src = (await admin.query(`select prosrc from pg_proc where proname = 'integration_verify_ready_core_v1'`)).rows[0].prosrc;
-      assert.doesNotMatch(src, /(insert\s+into|update|delete\s+from)\s+(public\.|clued_private\.)?(integration_canonical_verifications_v1|integrations_v1|integration_facts_v1|clued_agent_bindings|authorizations_v12|authorization_entries_v12)\b/i);
+      assert.doesNotMatch(src, /(insert\s+into|update|delete\s+from)\s+(public\.|whimwren_private\.)?(integration_canonical_verifications_v1|integrations_v1|integration_facts_v1|whimwren_agent_bindings|authorizations_v12|authorization_entries_v12)\b/i);
       assert.doesNotMatch(src, /integration_touch_v1|integration_materialize_connection_revoke_v1|integration_write_open_v1/);
       // kind:'ready_profile' with a forged Canonical class is input-invalid
       const before = await guarded();
@@ -544,9 +547,9 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
         BLOCKED: async ({ id }) => fact('fact_set', id, { truth_class: 'adapter_state', value: 'BLOCKED', reason: 'test' }),
         INCOMPATIBLE: async ({ id }) => fact('fact_set', id, { truth_class: 'compatibility_state', value: 'HARD_INCOMPATIBLE', reason: 'test' }),
         VERIFYING: async ({ binding, id }) => declare(binding, id, { adapter_version: '1.1.0' }),
-        REAUTH_REQUIRED: async ({ id }) => admin.query(`insert into clued_private.integration_reauth_marks_v1(integration_id, reason,
+        REAUTH_REQUIRED: async ({ id }) => admin.query(`insert into whimwren_private.integration_reauth_marks_v1(integration_id, reason,
           raised_by, raised_receipt_id) values ($1, 'CREDENTIAL_INVALIDATED', 'SERVER', $2)`, [id, uid()]),
-        REVOKED: async ({ binding }) => admin.query('update public.clued_agent_bindings set revoked_at = now() where id = $1', [binding.id]),
+        REVOKED: async ({ binding }) => admin.query('update public.whimwren_agent_bindings set revoked_at = now() where id = $1', [binding.id]),
       };
       for (const [expected, make] of Object.entries(scenarios)) {
         const fixture = await active();
@@ -591,17 +594,17 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       const { binding, id } = await active();
       await verifyReady(binding, id, 'test.read');
       const asOf = (await admin.query('select clock_timestamp() t')).rows[0].t;
-      const normalized = async () => (await admin.query('select clued_private.integration_normalize_v1($1, $2)::text n', [id, asOf])).rows[0].n;
+      const normalized = async () => (await admin.query('select whimwren_private.integration_normalize_v1($1, $2)::text n', [id, asOf])).rows[0].n;
       const n0 = await normalized();
       const s0 = (await evaluate(id, asOf)).integration_state;
       const check = async (label) => {
         assert.equal(await normalized(), n0, label);
         assert.equal((await evaluate(id, asOf)).integration_state, s0, label);
       };
-      const digest = (await admin.query('select clued_private.integration_subject_digest_v1($1) d', [id])).rows[0].d;
-      const receiptId = (await admin.query(`select id from public.clued_audit_receipts where binding_id = $1 and status = 'committed'
+      const digest = (await admin.query('select whimwren_private.integration_subject_digest_v1($1) d', [id])).rows[0].d;
+      const receiptId = (await admin.query(`select id from public.whimwren_audit_receipts where binding_id = $1 and status = 'committed'
         order by created_at desc limit 1`, [binding.id])).rows[0].id;
-      const insertRow = (profile, result, validUntil, verifiedAt = null) => admin.query(`insert into clued_private.integration_ready_verifications_v1(
+      const insertRow = (profile, result, validUntil, verifiedAt = null) => admin.query(`insert into whimwren_private.integration_ready_verifications_v1(
           integration_id, profile_id, profile_version, result, checks, subject_digest, evidence_sha256, receipt_id, valid_until, verified_at)
         values ($1, $2, 1, $3, '[]', $4, $5, $6, $7, coalesce($8, clock_timestamp())) returning verification_id`,
       [id, profile, result, digest, sha(uid()), receiptId, validUntil, verifiedAt]);
@@ -619,19 +622,19 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       await check('PASS row after as_of');
       rows.push((await insertRow('test.read', 'PASS', new Date(Date.now() - 1000), new Date(Date.now() - 86_400_000))).rows[0].verification_id);
       await check('expired row, verified before as_of');
-      await admin.query(`update clued_private.integration_ready_verifications_v1 set result = 'FAIL', valid_until = clock_timestamp() - interval '1 hour'
+      await admin.query(`update whimwren_private.integration_ready_verifications_v1 set result = 'FAIL', valid_until = clock_timestamp() - interval '1 hour'
         where integration_id = $1 and profile_id = 'test.read'`, [id]);
       await check('existing READY rows modified');
-      await admin.query(`update clued_private.integration_ready_profiles_v1 set freshness_ttl = interval '1 hour',
+      await admin.query(`update whimwren_private.integration_ready_profiles_v1 set freshness_ttl = interval '1 hour',
         required_qualification = 'QUALIFIED' where profile_id = 'test.p4'`);
       await check('modified profile');
-      await admin.query('delete from clued_private.integration_ready_verifications_v1 where verification_id = any($1)', [rows]);
-      await admin.query(`delete from clued_private.integration_ready_profiles_v1 where profile_id = 'test.p4'`);
+      await admin.query('delete from whimwren_private.integration_ready_verifications_v1 where verification_id = any($1)', [rows]);
+      await admin.query(`delete from whimwren_private.integration_ready_profiles_v1 where profile_id = 'test.p4'`);
       await check('deleted rows and profile');
       // status(profiles=[A]) vs status(profiles=[B]): same Canonical state and facts
       await verifyReady(binding, id, 'test.read');
-      const a = await rpc(admin, 'clued_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.read', version: 1 }] });
-      const b = await rpc(admin, 'clued_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.audit', version: 1 }] });
+      const a = await rpc(admin, 'whimwren_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.read', version: 1 }] });
+      const b = await rpc(admin, 'whimwren_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.audit', version: 1 }] });
       assert.notEqual(a.integration.ready[0].ready, b.integration.ready[0].ready);
       assert.equal(a.integration.evaluation.integration_state, b.integration.evaluation.integration_state);
       assert.equal(a.integration.evaluation.facts_sha256, b.integration.evaluation.facts_sha256);
@@ -679,7 +682,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       const s = await native(user, { op: 'status', integration_id: id, profiles: [{ id: 'test.qualified', version: 1 }] });
       assert.equal(s.integration.ready[0].ready, true);
       assert.equal(s.integration.ready[0].ready_verification_evidence_ref.receipt_id,
-        (await admin.query(`select receipt_id from clued_private.integration_ready_verifications_v1 where integration_id = $1
+        (await admin.query(`select receipt_id from whimwren_private.integration_ready_verifications_v1 where integration_id = $1
           and profile_id = 'test.qualified' order by verified_at desc limit 1`, [id])).rows[0].receipt_id);
     });
 
@@ -688,10 +691,10 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       await verifyReady(binding, id, 'test.read');
       const input = { integration_id: id, profiles: [{ id: 'test.read', version: 1 }, { id: 'test.audit', version: 1 }],
         emit_ready_receipt: true, idempotency_key: key('projection') };
-      const first = await rpc(admin, 'clued_integration_status_v1', binding, input);
+      const first = await rpc(admin, 'whimwren_integration_status_v1', binding, input);
       const envelope = first.ready_projection_receipt;
       assert.equal(envelope.status, 'committed', JSON.stringify(envelope));
-      const receipt = (await admin.query('select operation_family, binding_id, target_refs, metadata from public.clued_audit_receipts where id = $1',
+      const receipt = (await admin.query('select operation_family, binding_id, target_refs, metadata from public.whimwren_audit_receipts where id = $1',
         [envelope.receipt_id])).rows[0];
       assert.equal(receipt.operation_family, 'integration_ready_projection');
       assert.equal(receipt.binding_id, binding.id);
@@ -700,25 +703,25 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       assert.ok(receipt.target_refs.some((r) => r.role === 'ready_verification'));
       // a READY verification after the original request: a fresh projection would differ, the replay does not
       await verifyReady(binding, id, 'test.audit');
-      const receipts = Number((await admin.query('select count(*) n from public.clued_audit_receipts')).rows[0].n);
-      const replay = await rpc(admin, 'clued_integration_status_v1', binding, input);
+      const receipts = Number((await admin.query('select count(*) n from public.whimwren_audit_receipts')).rows[0].n);
+      const replay = await rpc(admin, 'whimwren_integration_status_v1', binding, input);
       assert.equal(replay.ready_projection_receipt.replayed, true);
       assert.equal(replay.ready_projection_receipt.receipt_id, envelope.receipt_id);
       assert.deepEqual(replay.integration.ready, first.integration.ready, 'a replay answers with the bound projections');
-      assert.equal(Number((await admin.query('select count(*) n from public.clued_audit_receipts')).rows[0].n), receipts);
+      assert.equal(Number((await admin.query('select count(*) n from public.whimwren_audit_receipts')).rows[0].n), receipts);
       // without the flag: no Receipt; malformed requests are refused before anything is written
-      const plain = await rpc(admin, 'clued_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.read', version: 1 }] });
+      const plain = await rpc(admin, 'whimwren_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.read', version: 1 }] });
       assert.equal(plain.ready_projection_receipt, undefined);
-      await expectCode(rpc(admin, 'clued_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.read', version: 1 }],
+      await expectCode(rpc(admin, 'whimwren_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.read', version: 1 }],
         emit_ready_receipt: true }), 'invalid_ready_profiles');
-      await expectCode(rpc(admin, 'clued_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.read' }] }),
+      await expectCode(rpc(admin, 'whimwren_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.read' }] }),
         'invalid_ready_profiles');
-      await expectCode(rpc(admin, 'clued_integration_status_v1', binding, { integration_id: id,
+      await expectCode(rpc(admin, 'whimwren_integration_status_v1', binding, { integration_id: id,
         profiles: [{ id: 'test.read', version: 1 }, { version: 1, id: 'test.read' }] }), 'invalid_ready_profiles');
-      await expectCode(rpc(admin, 'clued_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.none', version: 1 }] }),
+      await expectCode(rpc(admin, 'whimwren_integration_status_v1', binding, { integration_id: id, profiles: [{ id: 'test.none', version: 1 }] }),
         'ready_profile_unknown');
       await expectCode(project(id, 'test.none'), 'ready_profile_unknown');
-      assert.equal(Number((await admin.query('select count(*) n from public.clued_audit_receipts')).rows[0].n), receipts);
+      assert.equal(Number((await admin.query('select count(*) n from public.whimwren_audit_receipts')).rows[0].n), receipts);
     });
 
     await t.test('§10.6 declare: narrows within the surface ceiling; Host features only as registered', async () => {
@@ -767,7 +770,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       assert.deepEqual(row.authorization_ceiling, before.authorization_ceiling, 'an upgrade never widens the ceiling (§37)');
       assert.equal(e.facts.reauth_marks_open, 0);
       assert.deepEqual(e.facts.oauth_scope_facts, ['context:read', 'context:write']);
-      await admin.query(`insert into clued_private.integration_compatibility_rules_v1(host, adapter_family, min_adapter_version,
+      await admin.query(`insert into whimwren_private.integration_compatibility_rules_v1(host, adapter_family, min_adapter_version,
         below_minimum, registry_version) values ('test.complete', $1, '2.0.0', 'HARD_INCOMPATIBLE', 1)`, [FAMILY]);
       e = await evaluate(id);
       assert.equal(e.facts.compatibility_state.value, 'HARD_INCOMPATIBLE');
@@ -777,7 +780,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       assert.equal(await state(id), 'VERIFYING');
       assert.equal((await verify(binding, id)).supplemental.result, 'PASS');
       assert.equal(await state(id), 'ACTIVE');
-      await admin.query(`insert into clued_private.integration_compatibility_rules_v1(host, adapter_family, min_adapter_version,
+      await admin.query(`insert into whimwren_private.integration_compatibility_rules_v1(host, adapter_family, min_adapter_version,
         below_minimum, degraded_mask, registry_version) values ('test.complete', $1, '3.0.0', 'DEGRADED', '{context.read}', 2)`, [FAMILY]);
       e = await evaluate(id);
       assert.equal(e.integration_state, 'DEGRADED');
@@ -818,7 +821,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       await expectRejected(report(binding, id, { action: 'clear', truth_class: 'host_state' }), 'invalid_integration_report');
       assert.equal((await fact('fact_clear', id, { truth_class: 'host_state' })).status, 'committed');
       assert.equal(await state(id), 'ACTIVE');
-      const rows = (await admin.query(`select source, fact_status from clued_private.integration_facts_v1 where integration_id = $1
+      const rows = (await admin.query(`select source, fact_status from whimwren_private.integration_facts_v1 where integration_id = $1
         and truth_class = 'host_state' order by recorded_at`, [id])).rows;
       assert.deepEqual(rows, [{ source: 'adapter', fact_status: 'CLEARED' }, { source: 'operator', fact_status: 'CLEARED' }]);
       // a narrowing fact past its valid_until is not current truth any more (§7.2)
@@ -843,10 +846,10 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       assert.equal(badSource.error_code, 'invalid_integration_fact');
       const suspended = await fact('fact_set', id, { truth_class: 'qualification_state', value: 'SUSPENDED', reason: 'S3 review' });
       assert.equal(suspended.status, 'committed', JSON.stringify(suspended));
-      const receipt = (await admin.query('select operation_family, user_id, binding_id from public.clued_audit_receipts where id = $1',
+      const receipt = (await admin.query('select operation_family, user_id, binding_id from public.whimwren_audit_receipts where id = $1',
         [suspended.receipt_id])).rows[0];
       assert.deepEqual(receipt, { operation_family: 'integration_fact_set', user_id: user, binding_id: null });
-      const log = (await admin.query(`select actor_kind, source_provenance from clued_private.integration_operation_log_v1 where receipt_id = $1`,
+      const log = (await admin.query(`select actor_kind, source_provenance from whimwren_private.integration_operation_log_v1 where receipt_id = $1`,
         [suspended.receipt_id])).rows[0];
       assert.equal(log.actor_kind, 'operator');
       assert.equal(log.source_provenance.operator_id, operatorUser);
@@ -878,7 +881,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       assert.equal((await integration(late.id)).identity_completeness, 'INCOMPLETE');
       const h0 = await evaluate(holder.id);
       assert.equal(h0.integration_state, 'ACTIVE');
-      const update = await rpc(admin, 'clued_integration_identity_update_v1', late.binding.hash, { idempotency_key: key(),
+      const update = await rpc(admin, 'whimwren_integration_identity_update_v1', late.binding.hash, { idempotency_key: key(),
         integration_id: late.id, base_version: await version(late.id), tenant: tenant('T1') });
       assert.equal(update.status, 'committed', JSON.stringify(update));
       assert.equal(update.supplemental.identity_claim_state, 'CLAIM_CONFLICT');
@@ -913,10 +916,10 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
         assert.deepEqual(e.effective_capabilities, []);
         assert.equal((await project(late.id, 'test.read')).ready, false);
       };
-      await rpc(admin, 'clued_integration_identity_update_v1', late.binding.hash, { idempotency_key: key(),
+      await rpc(admin, 'whimwren_integration_identity_update_v1', late.binding.hash, { idempotency_key: key(),
         integration_id: late.id, base_version: await version(late.id), tenant: tenant('C') });
       await chain('CLAIM_CONFLICT');
-      const pending = await rpc(admin, 'clued_integration_reconcile_request_v1', late.binding.hash, { idempotency_key: key(),
+      const pending = await rpc(admin, 'whimwren_integration_reconcile_request_v1', late.binding.hash, { idempotency_key: key(),
         integration_id: late.id, base_version: await version(late.id) });
       assert.equal(pending.status, 'committed', JSON.stringify(pending));
       await chain('PENDING_RECONCILE');
@@ -933,9 +936,9 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
 
     await t.test('§10.1 a PR-3 write on a connection-revoked Integration materializes the revocation; a rejected one leaves none', async () => {
       const revocations = async (id) => (await admin.query(`select revocation_source, receipt_id, revoked_by, adopted_from
-        from clued_private.integration_revocations_v1 where integration_id = $1`, [id])).rows;
+        from whimwren_private.integration_revocations_v1 where integration_id = $1`, [id])).rows;
       const a = await active();
-      await admin.query('update public.clued_agent_bindings set revoked_at = now() where id = $1', [a.binding.id]);
+      await admin.query('update public.whimwren_agent_bindings set revoked_at = now() where id = $1', [a.binding.id]);
       assert.equal(await state(a.id), 'REVOKED');
       assert.deepEqual(await revocations(a.id), [], 'derived REVOKED, not yet materialized');
       const committed = await fact('fact_set', a.id, { truth_class: 'environment_state', value: 'BLOCKED', reason: 'incident' });
@@ -951,7 +954,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       assert.equal(await state(a.id), 'REVOKED');
       // a rejected write rolls its materialization back with it
       const b = await active();
-      await admin.query('update public.clued_agent_bindings set revoked_at = now() where id = $1', [b.binding.id]);
+      await admin.query('update public.whimwren_agent_bindings set revoked_at = now() where id = $1', [b.binding.id]);
       const stale = await operator({ op: 'fact_set', idempotency_key: key(), integration_id: b.id, base_version: (await version(b.id)) - 1,
         truth_class: 'environment_state', value: 'BLOCKED', reason: 'x' });
       assert.equal(stale.error_code, 'integration_version_conflict');
@@ -965,7 +968,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       const block = source.match(/const SUPPORTED_MCP_VERSIONS = \[([^\]]*)\]/);
       assert.ok(block, 'SUPPORTED_MCP_VERSIONS not found in worker/continuity.ts');
       const worker = [...block[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-      const sql = (await admin.query('select clued_private.integration_supported_mcp_versions_v1() v')).rows[0].v;
+      const sql = (await admin.query('select whimwren_private.integration_supported_mcp_versions_v1() v')).rows[0].v;
       assert.deepEqual(sql, worker);
     });
 
@@ -999,12 +1002,12 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       assert.ok(migrations.includes(S3_MIGRATION));
       const { rows } = await admin.query(`select profile_id, profile_version, required_capabilities, required_qualification,
           evidence_rules, extract(epoch from freshness_ttl)::bigint ttl,
-          clued_private.integration_ready_rules_valid_v1(required_capabilities, evidence_rules) rules_valid
-        from clued_private.integration_ready_profiles_v1
+          whimwren_private.integration_ready_rules_valid_v1(required_capabilities, evidence_rules) rules_valid
+        from whimwren_private.integration_ready_profiles_v1
         where profile_id like any (array['anthropic.%', 'openai.%']) order by profile_id`);
       // one profile per surface of the two seeded Hosts (this suite adds test.* hosts of its own)
       const surfaces = (await admin.query(`select host || '.' || surface || '.continuity' id
-        from clued_private.integration_host_surfaces_v1 where host in ('anthropic.claude', 'openai.chatgpt')
+        from whimwren_private.integration_host_surfaces_v1 where host in ('anthropic.claude', 'openai.chatgpt')
         order by 1`)).rows.map((r) => r.id);
       assert.equal(surfaces.length, 7);
       assert.deepEqual(rows.map((r) => r.profile_id), surfaces);

@@ -139,7 +139,7 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     const bindingIds = {};
     for (const name of ['claude', 'codex']) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,array['context:read','context:write'],array['*']) returning id`,
         [userId, name, tokens[name]])).rows[0].id;
@@ -163,23 +163,23 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
       return (await human.query(`select public.${name}($1) v`, [input])).rows[0].v;
     };
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
-    const createTask = async (title) => committed(await agent('claude', 'clued_record_mutate', {
+    const createTask = async (title) => committed(await agent('claude', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'owner grant claims fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = (taskId, who = 'claude') => agent(who, 'clued_work_claim_v1',
+    const claim = (taskId, who = 'claude') => agent(who, 'whimwren_work_claim_v1',
       { scope: 'global', idempotency_key: uuid(), task_id: taskId, write_set: [`grants/${who}/${taskId}`] });
-    const release = (who, c) => agent(who, 'clued_work_release_v1',
+    const release = (who, c) => agent(who, 'whimwren_work_release_v1',
       { scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome: 'abandoned' });
     const fill = async (taskId, who = 'claude', n = 10) => {
       for (let i = 0; i < n; i += 1) committed(await release(who, committed(await claim(taskId, who)).claim));
     };
     const approve = async (input) => {
-      const issued = await native('clued_owner_grant_confirmation_issue_v1', input);
+      const issued = await native('whimwren_owner_grant_confirmation_issue_v1', input);
       assert.equal(issued.status, 'issued', JSON.stringify(issued));
-      return committed(await native('clued_owner_grant_v1',
+      return committed(await native('whimwren_owner_grant_v1',
         { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest }));
     };
     const count = async (table, where, params) =>
@@ -190,10 +190,10 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     const pendingTask = await createTask('pending exemption token');
     await fill(legacyTask);
     await fill(pendingTask);
-    const legacyIssued = await native('clued_work_claim_exemption_confirmation_issue_v1', { task_id: legacyTask, reason: 'legacy' });
-    committed(await native('clued_work_claim_exemption_grant_v1',
+    const legacyIssued = await native('whimwren_work_claim_exemption_confirmation_issue_v1', { task_id: legacyTask, reason: 'legacy' });
+    committed(await native('whimwren_work_claim_exemption_grant_v1',
       { confirmation_token: legacyIssued.confirmation_token, view_digest: legacyIssued.view_digest }));
-    const inFlight = await native('clued_work_claim_exemption_confirmation_issue_v1', { task_id: pendingTask, reason: 'in flight' });
+    const inFlight = await native('whimwren_work_claim_exemption_confirmation_issue_v1', { task_id: pendingTask, reason: 'in flight' });
     assert.equal(inFlight.status, 'issued', JSON.stringify(inFlight));
 
     await apply(migrations.filter((name) => name >= STEP3));
@@ -203,7 +203,7 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     await setWorkerGatewayCaller(workerCaller);
     // From 20261003050000 the cap is the Task's rate bucket: an empty bucket
     // stands for a Task at its cap.
-    const drain = (taskId) => admin.query(`insert into clued_private.work_claim_rate_buckets_v1
+    const drain = (taskId) => admin.query(`insert into whimwren_private.work_claim_rate_buckets_v1
         (user_id,bucket_kind,key_id,tokens,updated_at) values($1,'task',$2,0,clock_timestamp())
       on conflict (user_id,bucket_kind,key_id) do update set tokens=0,updated_at=clock_timestamp()`, [userId, taskId]);
     await drain(legacyTask);
@@ -212,14 +212,14 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     // The legacy exemption still admits its five extra claims, without any request.
     for (let i = 0; i < 5; i += 1) committed(await release('claude', committed(await claim(legacyTask)).claim));
     // A step-1 token issued before the migration can still be confirmed.
-    committed(await native('clued_work_claim_exemption_grant_v1',
+    committed(await native('whimwren_work_claim_exemption_grant_v1',
       { confirmation_token: inFlight.confirmation_token, view_digest: inFlight.view_digest }));
     committed(await release('claude', committed(await claim(pendingTask)).claim));
     // Issuing a new exemption is retired; the refusal points to the grants page.
-    const retired = await native('clued_work_claim_exemption_confirmation_issue_v1', { task_id: legacyTask, reason: 'new' });
+    const retired = await native('whimwren_work_claim_exemption_confirmation_issue_v1', { task_id: legacyTask, reason: 'new' });
     assert.deepEqual([retired.status, retired.error_code, retired.grants_path],
       ['rejected', 'work_claim_exemption_retired', '/grants']);
-    await assert.rejects(() => native('clued_work_claim_exemption_confirmation_issue_v1', { task_id: legacyTask, reason: 'x' },
+    await assert.rejects(() => native('whimwren_work_claim_exemption_confirmation_issue_v1', { task_id: legacyTask, reason: 'x' },
       { ...fresh(userId), client_id: 'oauth-client' }), /direct_human_session_required/);
 
     // --- A Task at the cap: the refusal carries an Owner Request. ---
@@ -231,22 +231,22 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     const request = refused.owner_request;
     assert.deepEqual([request.action, request.resources, request.task_id, request.status, request.confirm_path],
       ['work_claim.extra_claims', [`record:${task}`], task, 'pending', `/confirm/${request.request_id}`]);
-    const requestRow = (await admin.query('select * from clued_private.owner_requests_v1 where id=$1', [request.request_id])).rows[0];
+    const requestRow = (await admin.query('select * from whimwren_private.owner_requests_v1 where id=$1', [request.request_id])).rows[0];
     assert.deepEqual([requestRow.binding_id, requestRow.suggested_expires_seconds, requestRow.suggested_max_uses, requestRow.agent_note],
       [bindingIds.claude, 86400, 5, null]);
-    const requestReceipt = (await admin.query('select * from public.clued_audit_receipts where id=$1', [requestRow.receipt_id])).rows[0];
+    const requestReceipt = (await admin.query('select * from public.whimwren_audit_receipts where id=$1', [requestRow.receipt_id])).rows[0];
     assert.deepEqual([requestReceipt.operation, requestReceipt.metadata.receipt_kind, requestReceipt.metadata.origin],
       ['owner_request_create', 'OWNER_REQUEST_CREATED', 'work_claim_budget_exhausted']);
     // Retrying reuses the pending request; another Binding gets its own.
     assert.equal((await claim(task)).owner_request.request_id, request.request_id);
-    assert.equal(await count('clued_private.owner_requests_v1', 'task_id=$1 and binding_id=$2', [task, bindingIds.claude]), 1);
+    assert.equal(await count('whimwren_private.owner_requests_v1', 'task_id=$1 and binding_id=$2', [task, bindingIds.claude]), 1);
     const codexRefused = await claim(task, 'codex');
     assert.equal(codexRefused.error_code, 'work_claim_budget_exhausted');
     assert.notEqual(codexRefused.owner_request.request_id, request.request_id);
     // An Agent cannot approve its own request.
-    await assert.rejects(() => anon.query('select public.clued_owner_grant_v1($1)',
+    await assert.rejects(() => anon.query('select public.whimwren_owner_grant_v1($1)',
       [{ confirmation_token: 'x', view_digest: 'x' }]), /permission denied/);
-    await assert.rejects(() => anon.query('select public.clued_owner_grant_confirmation_issue_v1($1)',
+    await assert.rejects(() => anon.query('select public.whimwren_owner_grant_confirmation_issue_v1($1)',
       [{ request_id: request.request_id }]), /permission denied/);
 
     // --- "Only this once": exactly one more claim, then a fresh request. ---
@@ -254,11 +254,11 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     assert.equal(once.grant.max_uses, 1);
     const admitted = committed(await claim(task)).claim;
     const admittedReceipt = (await admin.query(
-      "select metadata from public.clued_audit_receipts where operation='work_claim' and object_id=$1",
+      "select metadata from public.whimwren_audit_receipts where operation='work_claim' and object_id=$1",
       [admitted.claim_id])).rows[0].metadata;
     assert.deepEqual([admittedReceipt.owner_grant_id, admittedReceipt.owner_grant_use, admittedReceipt.exemption_id],
       [once.grant.grant_id, 1, undefined]);
-    assert.equal(await count('public.clued_audit_receipts', "operation='owner_grant_use' and object_id=$1",
+    assert.equal(await count('public.whimwren_audit_receipts', "operation='owner_grant_use' and object_id=$1",
       [once.grant.grant_id]), 1);
     committed(await release('claude', admitted));
     const again = await claim(task);
@@ -277,22 +277,22 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     // Four claims and one takeover use the five; the next takeover is refused.
     for (let i = 0; i < 4; i += 1) committed(await release('claude', committed(await claim(task)).claim));
     const lastClaim = committed(await claim(task)).claim;
-    await admin.query(`update clued_private.work_claims_v1
+    await admin.query(`update whimwren_private.work_claims_v1
       set expires_at=greatest(issued_at,clock_timestamp()-interval '1 second') where claim_id=$1`, [lastClaim.claim_id]);
-    const over = await agent('claude', 'clued_work_takeover_v1', { scope: 'global', claim_id: lastClaim.claim_id, idempotency_key: uuid() });
+    const over = await agent('claude', 'whimwren_work_takeover_v1', { scope: 'global', claim_id: lastClaim.claim_id, idempotency_key: uuid() });
     assert.equal(over.error_code, 'work_claim_budget_exhausted', JSON.stringify(over));
-    assert.equal((await admin.query('select uses from clued_private.owner_grants_v1 where id=$1', [grant.grant.grant_id])).rows[0].uses, 5);
+    assert.equal((await admin.query('select uses from whimwren_private.owner_grants_v1 where id=$1', [grant.grant.grant_id])).rows[0].uses, 5);
 
     // --- A takeover consumes a grant too; a revoked grant admits nothing. ---
     const takeoverGrant = await approve({ request_id: over.owner_request.request_id, choice: 'grant' });
-    const takenOver = committed(await agent('claude', 'clued_work_takeover_v1',
+    const takenOver = committed(await agent('claude', 'whimwren_work_takeover_v1',
       { scope: 'global', claim_id: lastClaim.claim_id, idempotency_key: uuid() }));
     const takeoverReceipt = (await admin.query(
-      "select metadata from public.clued_audit_receipts where operation='work_claim_takeover' and object_id=$1",
+      "select metadata from public.whimwren_audit_receipts where operation='work_claim_takeover' and object_id=$1",
       [takenOver.claim.claim_id])).rows[0].metadata;
     assert.equal(takeoverReceipt.owner_grant_id, takeoverGrant.grant.grant_id);
     committed(await release('claude', takenOver.claim));
-    committed(await native('clued_owner_grant_revoke_v1', { grant_id: takeoverGrant.grant.grant_id }));
+    committed(await native('whimwren_owner_grant_revoke_v1', { grant_id: takeoverGrant.grant.grant_id }));
     assert.equal((await claim(task)).error_code, 'work_claim_budget_exhausted');
 
     // A conflict refusal does not use a grant: conflicts are checked first.
@@ -300,10 +300,10 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     await drain(conflictTask);
     const conflictGrant = await approve({ request_id: (await claim(conflictTask)).owner_request.request_id, choice: 'grant' });
     const holder = committed(await claim(conflictTask)).claim;
-    const clash = await agent('claude', 'clued_work_claim_v1',
+    const clash = await agent('claude', 'whimwren_work_claim_v1',
       { scope: 'global', idempotency_key: uuid(), task_id: conflictTask, write_set: ['elsewhere/x'] });
     assert.equal(clash.error_code, 'work_claim_conflict', JSON.stringify(clash));
-    assert.equal((await admin.query('select uses from clued_private.owner_grants_v1 where id=$1',
+    assert.equal((await admin.query('select uses from whimwren_private.owner_grants_v1 where id=$1',
       [conflictGrant.grant.grant_id])).rows[0].uses, 1);
     committed(await release('claude', holder));
     // Qualify the complete current chain's explicit Worker82/CI8 successor.

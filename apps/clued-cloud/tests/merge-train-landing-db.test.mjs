@@ -65,7 +65,7 @@ test('列车 v2：两个节点同时看到新 PR，A 停止推进后 B 通过签
   const shared = createSharedTrainPorts({ transport, config, github: gh, landing: port, clock: d.clock.now });
   assert.equal(await shared.readBatch(expected), null, 'A 仍持有本代，B 未获写权');
   assert.equal(await shared.readBatch({ ...expected, headSha: d.sha('unrelated') }), null);
-  await d.db.admin.query(`update clued_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 millisecond'
+  await d.db.admin.query(`update whimwren_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 millisecond'
     where batch_id=$1 and generation=$2`, [staged.batchId, held.generation]);
   const jobs = ['control-admission', 'control-merge-slot'].map(role => makeJobV2({ ...expected, repo: config.repository, role,
     sourceManifestSha256: d.source, createdAt: new Date(d.clock.now()).toISOString(), attempt: 1 }));
@@ -76,7 +76,7 @@ test('列车 v2：两个节点同时看到新 PR，A 停止推进后 B 通过签
     assert.equal(waiting.reason, 'TRAIN_LANDING_CHECKS_PENDING', JSON.stringify(waiting));
   } finally { await shared.release(); }
   assert.equal(d.github.totals().mainUpdates, 0);
-  const former = await d.one(d.db.admin, 'select state,observation from clued_private.ci_train_landing_v2 where effect_key=$1',
+  const former = await d.one(d.db.admin, 'select state,observation from whimwren_private.ci_train_landing_v2 where effect_key=$1',
     [reserved.effect_key]);
   assert.deepEqual(former, { state: 'revoked', observation: null });
   const oldSend = await d.command(a, 'landing_send', { batchId: staged.batchId, generation: held.generation, effect_key: reserved.effect_key });

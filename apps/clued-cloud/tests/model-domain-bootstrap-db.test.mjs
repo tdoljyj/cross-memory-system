@@ -95,9 +95,9 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     await allowRawTestBindings(admin);
     const userId = uuid(), otherUser = uuid(), token = hash(), otherToken = hash();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'model-fixture@example.invalid',now()),($2,'other-fixture@example.invalid',now())", [userId, otherUser]);
-    const bindingId = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const bindingId = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Model DB fixture',$2,array['context:read','context:write','audit:read'],array['*']) returning id`, [userId, token])).rows[0].id;
-    const otherBindingId=(await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const otherBindingId=(await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Other DB fixture',$2,array['context:read','context:write'],array['*']) returning id`, [userId, otherToken])).rows[0].id;
 
     let faultTransaction=false,lastNativeTransaction=null;
@@ -128,29 +128,29 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     }
     const rpc = async (name,input,tk=token) =>
       (await roleCall(GATEWAY_ROLE,'select public.'+name+'($1,$2) value',[tk,input])).rows[0].value;
-    const project = await rpc('clued_project_mutate_v2',{operation:'create',canonical_project_id:projectId,
+    const project = await rpc('whimwren_project_mutate_v2',{operation:'create',canonical_project_id:projectId,
       project_schema_version:2,base_version:null,idempotency_key:uuid(),
       mutation:{name:'Synthetic model fixture',progress_status:'active',aliases:[]}});
     assert.equal(project.status,'committed',JSON.stringify(project));
-    await admin.query(`insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status,
+    await admin.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,
       record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
       values($1,$2,'Synthetic model fixture task','Ephemeral DB test only','project',$3,'task','active',1,'active',$4,
       '{"execution_bucket":"next"}','{}','{}','observed','DB fixture')`, [taskId,userId,projectId,scope]);
     const principal = {subject_id:userId,binding_id:bindingId};
     const native = async (name,input) => (await roleCall('authenticated','select public.'+name+'($1) value',[input])).rows[0].value;
     const ref = async id => {
-      const m = (await admin.query('select id,version,content_hash from public.clued_memories where id=$1',[id])).rows[0];
+      const m = (await admin.query('select id,version,content_hash from public.whimwren_memories where id=$1',[id])).rows[0];
       return {id:m.id,version:Number(m.version),content_hash:m.content_hash};
     };
     async function record(type,authority,typeFields) {
       const id = uuid();
-      const result = await rpc('clued_record_mutate',{operation:'create',id,record_type:type,record_schema_version:1,
+      const result = await rpc('whimwren_record_mutate',{operation:'create',id,record_type:type,record_schema_version:1,
         lifecycle_status:'active',scope,idempotency_key:uuid(),authority,user_confirmed:authority==='user_explicit',
         confidence_reason:'Synthetic isolated DB fixture',source_refs:[],source_unavailable_reason:
           authority==='observed'?'Synthetic isolated PostgreSQL fixture; fictional source projections with no external evidence':null,
         mutation:{title:'Synthetic '+type+' fixture',content:'No real dataset or model content',type_fields:typeFields,relations:{}}});
       assert.equal(result.status,'committed',JSON.stringify(result));
-      assert.equal((await admin.query('select count(*)::int n from public.clued_memories where id=$1 and user_id=$2',[id,userId])).rows[0].n,1);
+      assert.equal((await admin.query('select count(*)::int n from public.whimwren_memories where id=$1 and user_id=$2',[id,userId])).rows[0].n,1);
       return id;
     }
 
@@ -168,16 +168,16 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
       domain_recognition:{contract_id:P.domain.contract_id,contract_version:P.domain.version,contract_sha256:P.contract_sha256,subject,owner_adoption:P.domain.owner_adoption,
       permission_record_ref:permissionRef,producer_registration_ref:producerRef,producer:{service:'clued-cloud/supabase'},effect:P.domain.effect}});
     const recognitionRef=await ref(recognitionId);
-    const recognitionReceipt=(await admin.query('select receipt_id from public.clued_memories where id=$1',[recognitionId])).rows[0].receipt_id;
+    const recognitionReceipt=(await admin.query('select receipt_id from public.whimwren_memories where id=$1',[recognitionId])).rows[0].receipt_id;
     const input={permission_record_ref:permissionRef,producer_registration_ref:producerRef,recognition_record_ref:recognitionRef,recognition_receipt_id:recognitionReceipt};
-    const verify=(i=input,tk=token)=>rpc('clued_model_dataset_split_verify_successor_candidate',i,tk);
-    const normalize=async id=>(await admin.query(`select clued_private.model_domain_normalize_row_successor(b,m) value
-      from public.clued_agent_bindings b,public.clued_memories m where b.id=$1 and m.id=$2`,[bindingId,id])).rows[0].value;
+    const verify=(i=input,tk=token)=>rpc('whimwren_model_dataset_split_verify_successor_candidate',i,tk);
+    const normalize=async id=>(await admin.query(`select whimwren_private.model_domain_normalize_row_successor(b,m) value
+      from public.whimwren_agent_bindings b,public.whimwren_memories m where b.id=$1 and m.id=$2`,[bindingId,id])).rows[0].value;
     await t.test('genuine M1 chains privately normalize all three actor-free rows without persistent identity',async()=>{
       for(const [id,key] of [[producerId,'domain_producer'],[permissionId,'domain_permission'],[recognitionId,'domain_recognition']]){
         const got=await normalize(id);assert.equal(got.record_currentness,'CURRENT');assert.equal(got.content_hash,got.recomputed_server_content_hash);
         const actual=got.type_fields[key];assert.deepEqual(key==='domain_recognition'?{subject_id:actual.producer.subject_id,binding_id:actual.producer.binding_id}:actual.principal,principal);
-        const persistent=(await admin.query('select type_fields,content from public.clued_memories where id=$1',[id])).rows[0];
+        const persistent=(await admin.query('select type_fields,content from public.whimwren_memories where id=$1',[id])).rows[0];
         assert.ok(!JSON.stringify(persistent).includes(userId));assert.ok(!JSON.stringify(persistent).includes(bindingId));
       }
     });
@@ -190,43 +190,43 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     // Genuine local M1 Owner-like Decision exercises the general private chain.
     // Its arbitrary ID/hash never replaces fixed b8/46 selectors or constants.
     const ownerLikeId=await record('decision','user_explicit',{rationale:'Fictional isolated Owner-chain regression'});
-    const ownerReceipt=(await admin.query('select receipt_id from public.clued_memories where id=$1',[ownerLikeId])).rows[0].receipt_id;
-    const ownerChain=async (readBinding=bindingId)=>(await admin.query(`select clued_private.model_domain_owner_chain_successor(b,m) value
-      from public.clued_agent_bindings b,public.clued_memories m where b.id=$1 and m.id=$2`,[readBinding,ownerLikeId])).rows[0].value;
+    const ownerReceipt=(await admin.query('select receipt_id from public.whimwren_memories where id=$1',[ownerLikeId])).rows[0].receipt_id;
+    const ownerChain=async (readBinding=bindingId)=>(await admin.query(`select whimwren_private.model_domain_owner_chain_successor(b,m) value
+      from public.whimwren_agent_bindings b,public.whimwren_memories m where b.id=$1 and m.id=$2`,[readBinding,ownerLikeId])).rows[0].value;
     await t.test('Owner M1 chain preserves historical writer Binding across current same-owner readers',async()=>{
       const historical=await ownerChain();assert.equal(historical.receipt.id,ownerReceipt);assert.equal(historical.event.actor_binding_ref,bindingId);
       const reader=otherBindingId; // Hold the fixture's actual inserted identity, independent of credential storage form.
       assert.notEqual(reader,bindingId);assert.deepEqual(await ownerChain(reader),historical);
     });
-    await fault('Owner helper direct anon execution denied',async()=>{},()=>roleCall('anon','select clued_private.model_domain_owner_chain_successor(null,null)'),/42501/);
-    await fault('Owner Receipt must be committed',()=>admin.query("update public.clued_audit_receipts set status='rejected' where id=$1",[ownerReceipt]),()=>ownerChain(),/OWNER_M1_RECEIPT_TARGET_VERSION_INVALID/);
-    await fault('Owner Receipt exact target required',()=>admin.query("update public.clued_audit_receipts set target_refs='[]' where id=$1",[ownerReceipt]),()=>ownerChain(),/OWNER_M1_RECEIPT_TARGET_VERSION_INVALID/);
-    await fault('Owner Receipt exact committed version required',()=>admin.query('update public.clued_audit_receipts set committed_versions=jsonb_build_object($2::text,2) where id=$1',[ownerReceipt,ownerLikeId]),()=>ownerChain(),/OWNER_M1_RECEIPT_TARGET_VERSION_INVALID/);
-    await fault('Owner Event actor must match Receipt writer Binding',()=>admin.query('update public.clued_context_events set actor_binding_ref=null where receipt_id=$1',[ownerReceipt]),()=>ownerChain(),/OWNER_M1_EVENT_ACTOR_TRANSACTION_INVALID/);
-    await fault('Owner Event actor user must match actual owner',()=>admin.query('update public.clued_context_events set actor_user_id=$2 where receipt_id=$1',[ownerReceipt,otherUser]),()=>ownerChain(),/OWNER_M1_EVENT_ACTOR_TRANSACTION_INVALID/);
-    await fault('Owner Event success required',()=>admin.query("update public.clued_context_events set result='failure' where receipt_id=$1",[ownerReceipt]),()=>ownerChain(),/OWNER_M1_EVENT_ACTOR_TRANSACTION_INVALID/);
-    await fault('Owner Event and Receipt Canonical versions must agree',()=>admin.query('update public.clued_context_events set committed_canonical_version=committed_canonical_version+1 where receipt_id=$1',[ownerReceipt]),()=>ownerChain(),/OWNER_M1_EVENT_ACTOR_TRANSACTION_INVALID/);
-    const rehash=id=>admin.query(`update public.clued_memories m set content_hash=clued_private.m1_record_content_hash(
+    await fault('Owner helper direct anon execution denied',async()=>{},()=>roleCall('anon','select whimwren_private.model_domain_owner_chain_successor(null,null)'),/42501/);
+    await fault('Owner Receipt must be committed',()=>admin.query("update public.whimwren_audit_receipts set status='rejected' where id=$1",[ownerReceipt]),()=>ownerChain(),/OWNER_M1_RECEIPT_TARGET_VERSION_INVALID/);
+    await fault('Owner Receipt exact target required',()=>admin.query("update public.whimwren_audit_receipts set target_refs='[]' where id=$1",[ownerReceipt]),()=>ownerChain(),/OWNER_M1_RECEIPT_TARGET_VERSION_INVALID/);
+    await fault('Owner Receipt exact committed version required',()=>admin.query('update public.whimwren_audit_receipts set committed_versions=jsonb_build_object($2::text,2) where id=$1',[ownerReceipt,ownerLikeId]),()=>ownerChain(),/OWNER_M1_RECEIPT_TARGET_VERSION_INVALID/);
+    await fault('Owner Event actor must match Receipt writer Binding',()=>admin.query('update public.whimwren_context_events set actor_binding_ref=null where receipt_id=$1',[ownerReceipt]),()=>ownerChain(),/OWNER_M1_EVENT_ACTOR_TRANSACTION_INVALID/);
+    await fault('Owner Event actor user must match actual owner',()=>admin.query('update public.whimwren_context_events set actor_user_id=$2 where receipt_id=$1',[ownerReceipt,otherUser]),()=>ownerChain(),/OWNER_M1_EVENT_ACTOR_TRANSACTION_INVALID/);
+    await fault('Owner Event success required',()=>admin.query("update public.whimwren_context_events set result='failure' where receipt_id=$1",[ownerReceipt]),()=>ownerChain(),/OWNER_M1_EVENT_ACTOR_TRANSACTION_INVALID/);
+    await fault('Owner Event and Receipt Canonical versions must agree',()=>admin.query('update public.whimwren_context_events set committed_canonical_version=committed_canonical_version+1 where receipt_id=$1',[ownerReceipt]),()=>ownerChain(),/OWNER_M1_EVENT_ACTOR_TRANSACTION_INVALID/);
+    const rehash=id=>admin.query(`update public.whimwren_memories m set content_hash=whimwren_private.m1_record_content_hash(
       m.record_type,m.canonical_scope,m.lifecycle_status,m.title,m.content,m.type_fields,m.relations,m.source_refs,
       m.source_unavailable_reason,m.authority,m.observed_at,m.closed_at,m.confidence,m.confidence_reason) where id=$1`,[id]);
-    await fault('generic permission cannot read private normalizer',async()=>{},()=>roleCall('anon','select clued_private.model_domain_normalize_row_successor(null,null)'),/42501/);
-    await fault('wrong M1 Receipt actor denied',()=>admin.query('update public.clued_audit_receipts set binding_id=null where id=$1',[recognitionReceipt]),()=>normalize(recognitionId),/PRIVATE_MODEL_M1_TRANSACTION_NOT_BOUND/);
-    await fault('wrong M1 Event actor denied',()=>admin.query('update public.clued_context_events set actor_binding_ref=null where receipt_id=$1',[recognitionReceipt]),()=>normalize(recognitionId),/PRIVATE_MODEL_M1_EVENT_ACTOR_NOT_BOUND/);
-    await fault('server hash corruption cannot become a local body-hash alias',()=>admin.query("update public.clued_memories set content_hash=repeat('f',64) where id=$1",[producerId]),()=>normalize(producerId),/PRIVATE_MODEL_SERVER_CONTENT_HASH_INVALID/);
-    await fault('missing actor-free identity marker denied',async()=>{await admin.query("update public.clued_memories set type_fields=type_fields-'identity_binding' where id=$1",[producerId]);await rehash(producerId);},()=>normalize(producerId),/ACTOR_FREE_DOMAIN_IDENTITY_BINDING_REQUIRED/);
-    await fault('persisted principal denied even with real full hash',async()=>{await admin.query("update public.clued_memories set type_fields=jsonb_set(type_fields,'{domain_permission,principal}',$2,true) where id=$1",[permissionId,JSON.stringify(principal)]);await rehash(permissionId);},()=>normalize(permissionId),/PRIVATE_IDENTITY_MUST_NOT_BE_PERSISTED/);
-    await fault('unknown top-level Actor slot denied',async()=>{await admin.query("update public.clued_memories set type_fields=type_fields||jsonb_build_object('actor_user_id',$2::text) where id=$1",[producerId,userId]);await rehash(producerId);},()=>normalize(producerId),/ACTOR_FREE_DOMAIN_TEMPLATE_SHAPE_REQUIRED/);
-    await fault('normalization cannot erase a substituted persistent producer',async()=>{await admin.query("update public.clued_memories set type_fields=jsonb_set(type_fields,'{domain_recognition,producer}','{\"service\":\"forged\"}',true) where id=$1",[recognitionId]);await rehash(recognitionId);},()=>normalize(recognitionId),/ACTOR_FREE_RECOGNITION_PRODUCER_SHAPE_REQUIRED/);
-    await fault('normalization cannot erase unknown producer fields',async()=>{await admin.query("update public.clued_memories set type_fields=jsonb_set(type_fields,'{domain_recognition,producer}','{\"service\":\"clued-cloud/supabase\",\"verified\":true}',true) where id=$1",[recognitionId]);await rehash(recognitionId);},()=>normalize(recognitionId),/ACTOR_FREE_RECOGNITION_PRODUCER_SHAPE_REQUIRED/);
+    await fault('generic permission cannot read private normalizer',async()=>{},()=>roleCall('anon','select whimwren_private.model_domain_normalize_row_successor(null,null)'),/42501/);
+    await fault('wrong M1 Receipt actor denied',()=>admin.query('update public.whimwren_audit_receipts set binding_id=null where id=$1',[recognitionReceipt]),()=>normalize(recognitionId),/PRIVATE_MODEL_M1_TRANSACTION_NOT_BOUND/);
+    await fault('wrong M1 Event actor denied',()=>admin.query('update public.whimwren_context_events set actor_binding_ref=null where receipt_id=$1',[recognitionReceipt]),()=>normalize(recognitionId),/PRIVATE_MODEL_M1_EVENT_ACTOR_NOT_BOUND/);
+    await fault('server hash corruption cannot become a local body-hash alias',()=>admin.query("update public.whimwren_memories set content_hash=repeat('f',64) where id=$1",[producerId]),()=>normalize(producerId),/PRIVATE_MODEL_SERVER_CONTENT_HASH_INVALID/);
+    await fault('missing actor-free identity marker denied',async()=>{await admin.query("update public.whimwren_memories set type_fields=type_fields-'identity_binding' where id=$1",[producerId]);await rehash(producerId);},()=>normalize(producerId),/ACTOR_FREE_DOMAIN_IDENTITY_BINDING_REQUIRED/);
+    await fault('persisted principal denied even with real full hash',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_permission,principal}',$2,true) where id=$1",[permissionId,JSON.stringify(principal)]);await rehash(permissionId);},()=>normalize(permissionId),/PRIVATE_IDENTITY_MUST_NOT_BE_PERSISTED/);
+    await fault('unknown top-level Actor slot denied',async()=>{await admin.query("update public.whimwren_memories set type_fields=type_fields||jsonb_build_object('actor_user_id',$2::text) where id=$1",[producerId,userId]);await rehash(producerId);},()=>normalize(producerId),/ACTOR_FREE_DOMAIN_TEMPLATE_SHAPE_REQUIRED/);
+    await fault('normalization cannot erase a substituted persistent producer',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_recognition,producer}','{\"service\":\"forged\"}',true) where id=$1",[recognitionId]);await rehash(recognitionId);},()=>normalize(recognitionId),/ACTOR_FREE_RECOGNITION_PRODUCER_SHAPE_REQUIRED/);
+    await fault('normalization cannot erase unknown producer fields',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_recognition,producer}','{\"service\":\"clued-cloud/supabase\",\"verified\":true}',true) where id=$1",[recognitionId]);await rehash(recognitionId);},()=>normalize(recognitionId),/ACTOR_FREE_RECOGNITION_PRODUCER_SHAPE_REQUIRED/);
     await fault('empty Native permissions block source before any Canonical rows',async()=>{},verify,/INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS/);
     await fault('caller authority fields rejected',async()=>{},()=>verify({...input,verified:true}),/CALLER_CONTEXT_OR_UNKNOWN_FIELD/);
     async function nativeGrant(action,r){
-      const requested=await rpc('clued_owner_request_v1',{scope,action,resources:['record:'+r.id+'@'+r.version+'#'+r.content_hash],task_id:taskId,
+      const requested=await rpc('whimwren_owner_request_v1',{scope,action,resources:['record:'+r.id+'@'+r.version+'#'+r.content_hash],task_id:taskId,
         suggested_grant:{expires_seconds:3600},idempotency_key:'successor-'+uuid(),agent_note:'Fictional isolated PostgreSQL test'});
       assert.equal(requested.status,'committed',JSON.stringify(requested));
-      const issued=await native('clued_owner_grant_confirmation_issue_v1',{request_id:requested.request.request_id,choice:'grant',expires_seconds:3600});
+      const issued=await native('whimwren_owner_grant_confirmation_issue_v1',{request_id:requested.request.request_id,choice:'grant',expires_seconds:3600});
       assert.equal(issued.status,'issued',JSON.stringify(issued));const issueTransaction=lastNativeTransaction;
-      const granted=await native('clued_owner_grant_v1',{confirmation_token:issued.confirmation_token,view_digest:issued.view_digest});
+      const granted=await native('whimwren_owner_grant_v1',{confirmation_token:issued.confirmation_token,view_digest:issued.view_digest});
       assert.equal(granted.status,'committed',JSON.stringify(granted));assert.notEqual(lastNativeTransaction,issueTransaction);
       nativeTransactionProof.push({issue_transaction:issueTransaction,consume_transaction:lastNativeTransaction});return granted.grant.grant_id;
     }
@@ -235,19 +235,19 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     // No synthetic hash overwrite, M1 helper replacement, fake canonical Owner
     // or success-shaped source DTO is used to manufacture a full-source positive.
     await fault('real M1 plus Native approvals still fail without exact Canonical Owner anchors',async()=>{},verify,/SUCCESSOR_FIXED_OWNER_SOURCE_NOT_CURRENT/);
-    await fault('corrupt Native receipt provenance rejected before records',()=>admin.query("update public.clued_audit_receipts set metadata=metadata||'{\"principal\":\"forged\"}' where id=(select receipt_id from clued_private.owner_grants_v1 where id=$1)",[grantIds[0]]),verify,/SOURCE_NATIVE_CONFIRMATION_NOT_EXACT/);
-    await fault('revoked same-Binding grant rejected before records',()=>admin.query('update clued_private.owner_grants_v1 set revoked_at=clock_timestamp() where id=$1',[grantIds[0]]),verify,/INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS/);
+    await fault('corrupt Native receipt provenance rejected before records',()=>admin.query("update public.whimwren_audit_receipts set metadata=metadata||'{\"principal\":\"forged\"}' where id=(select receipt_id from whimwren_private.owner_grants_v1 where id=$1)",[grantIds[0]]),verify,/SOURCE_NATIVE_CONFIRMATION_NOT_EXACT/);
+    await fault('revoked same-Binding grant rejected before records',()=>admin.query('update whimwren_private.owner_grants_v1 set revoked_at=clock_timestamp() where id=$1',[grantIds[0]]),verify,/INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS/);
     await fault('another Binding cannot borrow current Native grants',async()=>{},()=>verify(input,otherToken),/INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS/);
 
     // New exact installation candidate: real schema/M1/Native primitives only.
     // Never synthesize the fixed b8/46 full-source positive or overwrite hashes.
-    const exactPlan=(await admin.query('select clued_private.model_domain_bootstrap_exact_plan_candidate() value')).rows[0].value;
+    const exactPlan=(await admin.query('select whimwren_private.model_domain_bootstrap_exact_plan_candidate() value')).rows[0].value;
     const frozen=JSON.parse(exactPlan.raw_utf8);
     const bootstrapInput={...frozen.targets,...frozen.owner_anchor_refs,idempotency_key:frozen.idempotency_key,immutable_plan_resource:exactPlan.source_resource};
-    const commitBootstrap=(i=bootstrapInput,tk=token)=>rpc('clued_model_dataset_split_bootstrap_commit_candidate',i,tk);
-    const readiness=(i={},tk=token)=>rpc('clued_model_dataset_split_bootstrap_readiness_candidate',i,tk);
+    const commitBootstrap=(i=bootstrapInput,tk=token)=>rpc('whimwren_model_dataset_split_bootstrap_commit_candidate',i,tk);
+    const readiness=(i={},tk=token)=>rpc('whimwren_model_dataset_split_bootstrap_readiness_candidate',i,tk);
     await t.test('stored credential verifier cannot authenticate a Model source RPC',async()=>{
-      const stored=(await admin.query('select token_hash from public.clued_agent_bindings where id=$1',[bindingId])).rows[0].token_hash;
+      const stored=(await admin.query('select token_hash from public.whimwren_agent_bindings where id=$1',[bindingId])).rows[0].token_hash;
       assert.match(stored,/^cv1:[0-9a-f]{64}$/);assert.notEqual(stored,token);
       await assert.rejects(readiness({},stored),e=>e.code==='28000' && e.message==='invalid_binding_or_context');
     });
@@ -261,7 +261,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
         final_recognizer_server_ref:ownerSources.final_recognizer_server_ref}:null);
     });
     const countBootstrap=async()=>{
-      const row=(await admin.query('select count(*)::int n from public.clued_memories where id=any($1::uuid[])',[Object.values(frozen.targets)])).rows[0];
+      const row=(await admin.query('select count(*)::int n from public.whimwren_memories where id=any($1::uuid[])',[Object.values(frozen.targets)])).rows[0];
       return row.n;
     };
     await t.test('no Native bootstrap grant means no three M1 projections',async()=>{
@@ -278,19 +278,19 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
       ...Object.values(frozen.owner_anchor_refs).map(r=>'record:'+r.id+'@'+r.version+'#'+r.content_hash),
       ...Object.values(frozen.targets).map(id=>'record:'+id),exactPlan.source_resource
     ];
-    const requested=await rpc('clued_owner_request_v1',{scope,action:'model.dataset_split.bootstrap',resources,task_id:taskId,
+    const requested=await rpc('whimwren_owner_request_v1',{scope,action:'model.dataset_split.bootstrap',resources,task_id:taskId,
       suggested_grant:{expires_seconds:3600,max_uses:1},idempotency_key:'bootstrap-fixture-'+uuid(),agent_note:'Fictional isolated PostgreSQL test; no service approval'});
     assert.equal(requested.status,'committed',JSON.stringify(requested));
-    const issued=await native('clued_owner_grant_confirmation_issue_v1',{request_id:requested.request.request_id,choice:'grant',expires_seconds:3600,max_uses:1});
+    const issued=await native('whimwren_owner_grant_confirmation_issue_v1',{request_id:requested.request.request_id,choice:'grant',expires_seconds:3600,max_uses:1});
     assert.equal(issued.status,'issued',JSON.stringify(issued));const bootstrapIssueTransaction=lastNativeTransaction;
-    const granted=await native('clued_owner_grant_v1',{confirmation_token:issued.confirmation_token,view_digest:issued.view_digest});
+    const granted=await native('whimwren_owner_grant_v1',{confirmation_token:issued.confirmation_token,view_digest:issued.view_digest});
     assert.equal(granted.status,'committed',JSON.stringify(granted));assert.notEqual(lastNativeTransaction,bootstrapIssueTransaction);
     const bootstrapGrant=granted.grant.grant_id;
-    const ownClaim=await rpc('clued_work_claim_v1',{scope,task_id:taskId,holder_label:'Fictional atomic bootstrap fixture',
+    const ownClaim=await rpc('whimwren_work_claim_v1',{scope,task_id:taskId,holder_label:'Fictional atomic bootstrap fixture',
       holder_client:'isolated Node test',holder_session_ref:'fixture-'+uuid(),write_set:Object.values(frozen.targets).map(id=>'record:'+id),
       idempotency_key:'bootstrap-claim-'+uuid()});
     assert.equal(ownClaim.status,'committed',JSON.stringify(ownClaim));
-    const bootstrapUses=async()=>(await admin.query('select uses from clued_private.owner_grants_v1 where id=$1',[bootstrapGrant])).rows[0].uses;
+    const bootstrapUses=async()=>(await admin.query('select uses from whimwren_private.owner_grants_v1 where id=$1',[bootstrapGrant])).rows[0].uses;
     await t.test('exact independent Native grant and own claim still cannot replace fixed Canonical Owner sources',async()=>{
       assert.equal(await bootstrapUses(),0);
       await assert.rejects(commitBootstrap(),e=>/OWNER_FULL_CONTRACT_OR_LEGACY_SERVER_REF_UNRESOLVED/.test(e.message));
@@ -299,9 +299,9 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     // These mutate only isolated fixture grants, never live permission or
     // fixed Canonical Owner hashes. Each denial leaves all target rows absent.
     for (const [name,setup] of [
-      ['bootstrap rejects an already consumed one-use Native grant',()=>admin.query('update clued_private.owner_grants_v1 set uses=1 where id=$1',[bootstrapGrant])],
-      ['bootstrap rejects a Native grant longer than one hour',()=>admin.query("update clued_private.owner_grants_v1 set expires_at=granted_at+interval '2 hours' where id=$1",[bootstrapGrant])],
-      ['bootstrap rejects an expired Native grant',()=>admin.query("update clued_private.owner_grants_v1 set granted_at=clock_timestamp()-interval '2 hours',expires_at=clock_timestamp()-interval '1 hour' where id=$1",[bootstrapGrant])],
+      ['bootstrap rejects an already consumed one-use Native grant',()=>admin.query('update whimwren_private.owner_grants_v1 set uses=1 where id=$1',[bootstrapGrant])],
+      ['bootstrap rejects a Native grant longer than one hour',()=>admin.query("update whimwren_private.owner_grants_v1 set expires_at=granted_at+interval '2 hours' where id=$1",[bootstrapGrant])],
+      ['bootstrap rejects an expired Native grant',()=>admin.query("update whimwren_private.owner_grants_v1 set granted_at=clock_timestamp()-interval '2 hours',expires_at=clock_timestamp()-interval '1 hour' where id=$1",[bootstrapGrant])],
     ]) {
       await fault(name,setup,commitBootstrap,/EXACT_SINGLE_USE_NATIVE_BOOTSTRAP_WRITE_GRANT_REQUIRED/);
       assert.equal(await countBootstrap(),0);assert.equal(await bootstrapUses(),0);
@@ -310,30 +310,30 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
       const replacement={...exactPlan,raw_utf8:exactPlan.raw_utf8+' '};
       replacement.source_sha256=crypto.createHash('sha256').update(replacement.raw_utf8).digest('hex');
       const literal=JSON.stringify(replacement).replaceAll("'","''");
-      await admin.query("create or replace function clued_private.model_domain_bootstrap_exact_plan_candidate() returns jsonb language sql immutable set search_path='' as $$ select '"+literal+"'::jsonb $$");
+      await admin.query("create or replace function whimwren_private.model_domain_bootstrap_exact_plan_candidate() returns jsonb language sql immutable set search_path='' as $$ select '"+literal+"'::jsonb $$");
     },commitBootstrap,/MODEL_DOMAIN_EXACT_PLAN_ARTIFACT_BINDING_INVALID/);
     await fault('bootstrap cannot use a different immutable Git plan',async()=>{},()=>commitBootstrap({...bootstrapInput,immutable_plan_resource:exactPlan.source_resource.replace('8a975c42','8a975c43')}),/EXACT_SINGLE_USE_NATIVE_BOOTSTRAP_WRITE_GRANT_REQUIRED/);
     await fault('bootstrap cannot use old source read grants as independent write authority',
-      ()=>admin.query('update clued_private.owner_grants_v1 set revoked_at=clock_timestamp() where id=$1',[bootstrapGrant]),commitBootstrap,/EXACT_SINGLE_USE_NATIVE_BOOTSTRAP_WRITE_GRANT_REQUIRED/);
+      ()=>admin.query('update whimwren_private.owner_grants_v1 set revoked_at=clock_timestamp() where id=$1',[bootstrapGrant]),commitBootstrap,/EXACT_SINGLE_USE_NATIVE_BOOTSTRAP_WRITE_GRANT_REQUIRED/);
     await fault('bootstrap needs current claim coverage for all three exact new Record IDs',
-      ()=>admin.query("update clued_private.work_claims_v1 set write_set=array['record:'||$2::text] where claim_id=$1",[ownClaim.claim.claim_id,taskId]),commitBootstrap,/BOOTSTRAP_TASK_FENCE_OR_WRITE_SET_NOT_ADMITTED/);
+      ()=>admin.query("update whimwren_private.work_claims_v1 set write_set=array['record:'||$2::text] where claim_id=$1",[ownClaim.claim.claim_id,taskId]),commitBootstrap,/BOOTSTRAP_TASK_FENCE_OR_WRITE_SET_NOT_ADMITTED/);
     await fault('bootstrap rejects a draining claim before any Canonical write',
-      ()=>admin.query("update clued_private.work_claims_v1 set status='DRAINING' where claim_id=$1",[ownClaim.claim.claim_id]),commitBootstrap,/BOOTSTRAP_CURRENT_OWN_TASK_CLAIM_REQUIRED/);
+      ()=>admin.query("update whimwren_private.work_claims_v1 set status='DRAINING' where claim_id=$1",[ownClaim.claim.claim_id]),commitBootstrap,/BOOTSTRAP_CURRENT_OWN_TASK_CLAIM_REQUIRED/);
     await fault('bootstrap refuses a corrupt installed plan without consuming Native use',
-      ()=>admin.query("create or replace function clued_private.model_domain_bootstrap_exact_plan_candidate() returns jsonb language sql immutable set search_path='' as $$ select '{}'::jsonb $$"),
+      ()=>admin.query("create or replace function whimwren_private.model_domain_bootstrap_exact_plan_candidate() returns jsonb language sql immutable set search_path='' as $$ select '{}'::jsonb $$"),
       commitBootstrap,/MODEL_DOMAIN_EXACT_PLAN_NOT_INSTALLED/);
     await t.test('public wrapper ACLs preserve authenticated Native and service separation',async()=>{
-      const acl=(await admin.query("select has_function_privilege('anon','public.clued_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') commit,has_function_privilege('clued_worker_gateway','public.clued_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') gateway,has_function_privilege('authenticated','public.clued_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') human,has_function_privilege('service_role','public.clued_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') service,has_function_privilege('anon','clued_private.model_domain_bootstrap_claim_candidate(text,public.clued_agent_bindings,uuid[])','EXECUTE') claim")).rows[0];
+      const acl=(await admin.query("select has_function_privilege('anon','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') commit,has_function_privilege('clued_worker_gateway','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') gateway,has_function_privilege('authenticated','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') human,has_function_privilege('service_role','public.whimwren_model_dataset_split_bootstrap_commit_candidate(text,jsonb)','EXECUTE') service,has_function_privilege('anon','whimwren_private.model_domain_bootstrap_claim_candidate(text,public.whimwren_agent_bindings,uuid[])','EXECUTE') claim")).rows[0];
       assert.deepEqual(acl,{commit:false,gateway:true,human:false,service:false,claim:false});
       assert.equal(await countBootstrap(),0);assert.equal(await bootstrapUses(),0);
     });
 
     const acl=(await admin.query(`select
-      has_function_privilege('anon','public.clued_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') verify,
-      has_function_privilege('clued_worker_gateway','public.clued_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') gateway,
-      has_function_privilege('anon','clued_private.model_domain_normalize_row_successor(public.clued_agent_bindings,public.clued_memories)','EXECUTE') normal,
-      has_function_privilege('authenticated','public.clued_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') human,
-      has_function_privilege('service_role','public.clued_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') service`)).rows[0];
+      has_function_privilege('anon','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') verify,
+      has_function_privilege('clued_worker_gateway','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') gateway,
+      has_function_privilege('anon','whimwren_private.model_domain_normalize_row_successor(public.whimwren_agent_bindings,public.whimwren_memories)','EXECUTE') normal,
+      has_function_privilege('authenticated','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') human,
+      has_function_privilege('service_role','public.whimwren_model_dataset_split_verify_successor_candidate(text,jsonb)','EXECUTE') service`)).rows[0];
     assert.deepEqual(acl,{verify:false,gateway:true,normal:false,human:false,service:false});
     assert.equal(nativeTransactionProof.length,3);
     await t.test('full-chain G6 replay preserves exact caller boundary and catalog',async()=>{

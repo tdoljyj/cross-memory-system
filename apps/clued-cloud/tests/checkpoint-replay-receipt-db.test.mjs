@@ -25,22 +25,22 @@ test('checkpoint replay returns its unique original Receipt without changing sto
   for(const name of names)await admin.query(await fs.readFile(path.join(root,'supabase/migrations',name),'utf8'));
   const db=server.getPgClient();clients.push(db);await db.connect();await db.query('set role anon');
   const U=uuid(),h=hash();await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'receipt-owner@example.invalid',now())",[U]);
-  const binding=(await admin.query("insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','receipt-test',$2,array['context:read','context:write'],array['global','profile']) returning id",[U,h])).rows[0].id;
+  const binding=(await admin.query("insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','receipt-test',$2,array['context:read','context:write'],array['global','profile']) returning id",[U,h])).rows[0].id;
   const rpc=async(name,input)=>(await db.query('select public.'+name+'($1,$2) value',[h,input])).rows[0].value;
-  const resume=(context='global')=>rpc('clued_mcp_restore',{context_key:context});
-  const commit=input=>rpc('clued_mcp_commit_checkpoint',input);
-  const state=async()=>(await admin.query("select jsonb_build_object('checkpoints',(select count(*) from public.clued_context_checkpoints),'checkpoint_receipts',(select count(*) from public.clued_audit_receipts where operation='checkpoint'),'streams',(select jsonb_agg(to_jsonb(s) order by s.user_id,s.context_key) from public.clued_context_streams s),'heads',(select jsonb_agg(to_jsonb(h) order by h.user_id,h.context_key) from public.clued_context_heads h)) value")).rows[0].value;
-  const functionSecurity=async()=>(await admin.query("select proacl::text,prosecdef,proconfig from pg_proc where oid='public.clued_mcp_commit_checkpoint(text,jsonb)'::regprocedure")).rows[0];
+  const resume=(context='global')=>rpc('whimwren_mcp_restore',{context_key:context});
+  const commit=input=>rpc('whimwren_mcp_commit_checkpoint',input);
+  const state=async()=>(await admin.query("select jsonb_build_object('checkpoints',(select count(*) from public.whimwren_context_checkpoints),'checkpoint_receipts',(select count(*) from public.whimwren_audit_receipts where operation='checkpoint'),'streams',(select jsonb_agg(to_jsonb(s) order by s.user_id,s.context_key) from public.whimwren_context_streams s),'heads',(select jsonb_agg(to_jsonb(h) order by h.user_id,h.context_key) from public.whimwren_context_heads h)) value")).rows[0].value;
+  const functionSecurity=async()=>(await admin.query("select proacl::text,prosecdef,proconfig from pg_proc where oid='public.whimwren_mcp_commit_checkpoint(text,jsonb)'::regprocedure")).rows[0];
   const session=await resume();
   const original={context_key:'global',base_version:session.version,snapshot:{synthetic:'receipt'},summary:'synthetic summary',next_action:'synthetic next',idempotency_key:uuid(),session_token:session.session_token};
   const first=await commit(original);assert.equal(first.status,'committed');assert.ok(first.receipt_id);
   await t.test('deployed predecessor counterexample: duplicate omits the persisted original Receipt id',async()=>{
    const fresh=await resume();const replay=await commit({...original,session_token:fresh.session_token});
    assert.equal(replay.status,'duplicate');assert.equal(replay.checkpoint_id,first.checkpoint_id);assert.equal(replay.receipt_id,undefined);
-   assert.equal((await admin.query("select id from public.clued_audit_receipts where operation='checkpoint' and object_id=$1",[first.checkpoint_id])).rows[0].id,first.receipt_id);
+   assert.equal((await admin.query("select id from public.whimwren_audit_receipts where operation='checkpoint' and object_id=$1",[first.checkpoint_id])).rows[0].id,first.receipt_id);
   });
-  const savedCheckpoint=(await admin.query('select to_jsonb(c) value from public.clued_context_checkpoints c where id=$1',[first.checkpoint_id])).rows[0].value;
-  const savedReceipt=(await admin.query('select to_jsonb(r) value from public.clued_audit_receipts r where id=$1',[first.receipt_id])).rows[0].value;
+  const savedCheckpoint=(await admin.query('select to_jsonb(c) value from public.whimwren_context_checkpoints c where id=$1',[first.checkpoint_id])).rows[0].value;
+  const savedReceipt=(await admin.query('select to_jsonb(r) value from public.whimwren_audit_receipts r where id=$1',[first.receipt_id])).rows[0].value;
   const security=await functionSecurity();
   const patch=await fs.readFile(path.join(root,'supabase/migrations',migration),'utf8');await admin.query(patch);
   await t.test('legacy result replays with its exact original Receipt through each new valid session',async()=>{
@@ -55,7 +55,7 @@ test('checkpoint replay returns its unique original Receipt without changing sto
    const written=await commit(input);assert.equal(written.status,'committed');assert.ok(written.receipt_id);
    const again=await resume();const before=await state();const replay=await commit({...input,session_token:again.session_token});
    assert.equal(replay.status,'duplicate');assert.equal(replay.receipt_id,written.receipt_id);assert.equal(replay.checkpoint_id,written.checkpoint_id);
-   assert.equal((await admin.query("select count(*)::int n from public.clued_audit_receipts where operation='checkpoint' and object_id=$1",[written.checkpoint_id])).rows[0].n,1);
+   assert.equal((await admin.query("select count(*)::int n from public.whimwren_audit_receipts where operation='checkpoint' and object_id=$1",[written.checkpoint_id])).rows[0].n,1);
    assert.deepEqual(await state(),before);
   });
   await t.test('changed effective fields remain conflict and cannot disclose a Receipt reference',async()=>{
@@ -71,8 +71,8 @@ test('checkpoint replay returns its unique original Receipt without changing sto
    const fresh=await resume();
    for(const receiptCount of [0,2]){
     const key=uuid();
-    const checkpoint=(await admin.query("insert into public.clued_context_checkpoints(user_id,binding_id,context_key,version,snapshot,summary,next_action,last_event_id,idempotency_key) values($1,$2,'global',$3,$4,$5,$6,0,$7) returning id",[U,binding,100+receiptCount,original.snapshot,original.summary,original.next_action,key])).rows[0].id;
-    for(let i=0;i<receiptCount;i++)await admin.query("insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata) values($1,$2,'global','checkpoint','checkpoint',$3,$4,$5)",[U,binding,checkpoint,100+receiptCount,{base_version:original.base_version}]);
+    const checkpoint=(await admin.query("insert into public.whimwren_context_checkpoints(user_id,binding_id,context_key,version,snapshot,summary,next_action,last_event_id,idempotency_key) values($1,$2,'global',$3,$4,$5,$6,0,$7) returning id",[U,binding,100+receiptCount,original.snapshot,original.summary,original.next_action,key])).rows[0].id;
+    for(let i=0;i<receiptCount;i++)await admin.query("insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata) values($1,$2,'global','checkpoint','checkpoint',$3,$4,$5)",[U,binding,checkpoint,100+receiptCount,{base_version:original.base_version}]);
     const before=await state();const result=await commit({...original,idempotency_key:key,session_token:fresh.session_token});
     assert.equal(result.status,'conflict');assert.equal(result.error,'idempotency_key_conflict');assert.equal(result.receipt_id,undefined);
     assert.deepEqual(await state(),before);
@@ -80,8 +80,8 @@ test('checkpoint replay returns its unique original Receipt without changing sto
   });
   await t.test('repeatable forward migration leaves old checkpoint, original Receipt and grants unchanged',async()=>{
    await admin.query(patch);
-   assert.deepEqual((await admin.query('select to_jsonb(c) value from public.clued_context_checkpoints c where id=$1',[first.checkpoint_id])).rows[0].value,savedCheckpoint);
-   assert.deepEqual((await admin.query('select to_jsonb(r) value from public.clued_audit_receipts r where id=$1',[first.receipt_id])).rows[0].value,savedReceipt);
+   assert.deepEqual((await admin.query('select to_jsonb(c) value from public.whimwren_context_checkpoints c where id=$1',[first.checkpoint_id])).rows[0].value,savedCheckpoint);
+   assert.deepEqual((await admin.query('select to_jsonb(r) value from public.whimwren_audit_receipts r where id=$1',[first.receipt_id])).rows[0].value,savedReceipt);
    assert.deepEqual(await functionSecurity(),security);
   });
  } finally {

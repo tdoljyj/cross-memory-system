@@ -48,13 +48,13 @@ test('repository paths of a claim with a live head authorization do not block an
     const tokens = {}, ids = {};
     for (const [name, scopes] of [['A', ['context:read', 'context:write']], ['B', ['context:read', 'context:write']],
       ['C', ['context:read', 'context:write']], ['ci', ['context:read']]]) {
-      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.clued_agent_bindings
+      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic',$2,$3,$4,'{*}') returning id`,
         [user, name, tokens[name], scopes])).rows[0].id;
     }
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+    const roleReceipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
       values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [user, ids.ci])).rows[0].id;
-    await admin.query("insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)", [user, ids.ci, roleReceipt]);
+    await admin.query("insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)", [user, ids.ci, roleReceipt]);
     const anon = server.getPgClient(); clients.push(anon); await anon.connect(); await anon.query('set role anon');
     const gateway = server.getPgClient(); clients.push(gateway); await gateway.connect(); await setWorkerGatewayCaller(gateway);
     const call = async (who, name, input) => CI_SIGNATURES.includes(name + '(text,jsonb)')
@@ -67,36 +67,36 @@ test('repository paths of a claim with a live head authorization do not block an
       assert.equal(r.conflicts[0].claim_id, holder.claim.claim_id);
       return r.conflicts[0].overlap;
     };
-    const task = async who => committed(await call(who, 'clued_record_mutate', {
+    const task = async who => committed(await call(who, 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active', scope: 'global',
       idempotency_key: uuid(), authority: 'observed', confidence_reason: 'isolated binding fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title: uuid(), content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = async (who, write_set, extra = {}) => call(who, 'clued_work_claim_v1', {
+    const claim = async (who, write_set, extra = {}) => call(who, 'whimwren_work_claim_v1', {
       task_id: extra.task_id ?? await task(who), scope: 'global', write_set, holder_label: 'delivered paths fixture',
       holder_session_ref: uuid(), idempotency_key: uuid(), ...extra });
-    const authorize = (who, r, sha, pr) => call(who, 'clued_work_renew_v1', {
+    const authorize = (who, r, sha, pr) => call(who, 'whimwren_work_renew_v1', {
       scope: 'global', action: 'authorize_head', claim_id: r.claim.claim_id, fence: r.claim.fence,
       lease_version: r.claim.lease_version, lease_key: r.lease_key, repository: repo, head_sha: sha,
       target_branch: 'main', pr_number: pr, idempotency_key: uuid() });
-    const widen = (who, r, write_set) => call(who, 'clued_work_renew_v1', { scope: 'global', claim_id: r.claim.claim_id,
+    const widen = (who, r, write_set) => call(who, 'whimwren_work_renew_v1', { scope: 'global', claim_id: r.claim.claim_id,
       fence: r.claim.fence, lease_version: r.claim.lease_version, lease_key: r.lease_key, progress_ref: 'widen',
       write_set, idempotency_key: uuid() });
-    const resolve = (pr, sha) => call('ci', 'clued_work_verify_v1', {
+    const resolve = (pr, sha) => call('ci', 'whimwren_work_verify_v1', {
       action: 'resolve_pr_claim', pr_ref: `${repo}#${pr}`, head_sha: sha, base_sha: base, target_branch: 'main' });
-    const verify = (r, pr, sha, changed_paths) => call('ci', 'clued_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id,
+    const verify = (r, pr, sha, changed_paths) => call('ci', 'whimwren_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id,
       pr_ref: `${repo}#${pr}`, head_sha: sha, base_sha: base, target_branch: 'main', changed_paths });
-    const releaseRequest = (who, r) => call(who, 'clued_work_release_v1', { scope: 'global', claim_id: r.claim.claim_id,
+    const releaseRequest = (who, r) => call(who, 'whimwren_work_release_v1', { scope: 'global', claim_id: r.claim.claim_id,
       fence: r.claim.fence, lease_key: r.lease_key, outcome: 'abandoned' });
     const release = async (who, r) => committed(await releaseRequest(who, r));
     const releaseHeld = async (who, r) => {
       const result = await releaseRequest(who, r);
       assert.deepEqual([result.status, result.error_code], ['rejected', 'work_claim_release_pr_open']);
-      await admin.query(`update clued_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
+      await admin.query(`update whimwren_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
         expires_at=clock_timestamp()+interval '1 hour' where claim_id=$1`, [r.claim.claim_id]);
       return release(who, r);
     };
-    const writeSet = async r => (await admin.query('select write_set from clued_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0].write_set;
+    const writeSet = async r => (await admin.query('select write_set from whimwren_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0].write_set;
     // A delivered claim: write set claimed, then one head of PR n authorized by its holder.
     const delivered = async (who, write_set, pr, extra) => {
       const r = committed(await claim(who, write_set, extra)), sha = head();
@@ -162,17 +162,17 @@ test('repository paths of a claim with a live head authorization do not block an
 
     await t.test('6: control. Every authorization of A revoked: the same file conflicts again', async () => {
       const a = await delivered('A', ['d6/hot.mjs'], 106);
-      await admin.query('update clued_private.work_claim_head_authorizations_v1 set revoked_at=clock_timestamp() where claim_id=$1', [a.claim.claim_id]);
+      await admin.query('update whimwren_private.work_claim_head_authorizations_v1 set revoked_at=clock_timestamp() where claim_id=$1', [a.claim.claim_id]);
       assert.deepEqual(conflict(await claim('B', ['d6/hot.mjs']), a).paths, ['d6/hot.mjs']);
       // An authorization of an earlier execution epoch is not a delivery either (the epoch trigger revokes them; both are required).
-      await admin.query('update clued_private.work_claim_head_authorizations_v1 set revoked_at=null where claim_id=$1', [a.claim.claim_id]);
-      await admin.query('alter table clued_private.work_claims_v1 disable trigger work_claim_execution_epoch_v1');
+      await admin.query('update whimwren_private.work_claim_head_authorizations_v1 set revoked_at=null where claim_id=$1', [a.claim.claim_id]);
+      await admin.query('alter table whimwren_private.work_claims_v1 disable trigger work_claim_execution_epoch_v1');
       try {
-        await admin.query('update clued_private.work_claims_v1 set execution_epoch=execution_epoch+1 where claim_id=$1', [a.claim.claim_id]);
+        await admin.query('update whimwren_private.work_claims_v1 set execution_epoch=execution_epoch+1 where claim_id=$1', [a.claim.claim_id]);
         assert.deepEqual(conflict(await claim('B', ['d6/hot.mjs']), a).paths, ['d6/hot.mjs']);
-        await admin.query('update clued_private.work_claims_v1 set execution_epoch=execution_epoch-1 where claim_id=$1', [a.claim.claim_id]);
+        await admin.query('update whimwren_private.work_claims_v1 set execution_epoch=execution_epoch-1 where claim_id=$1', [a.claim.claim_id]);
       } finally {
-        await admin.query('alter table clued_private.work_claims_v1 enable trigger work_claim_execution_epoch_v1');
+        await admin.query('alter table whimwren_private.work_claims_v1 enable trigger work_claim_execution_epoch_v1');
       }
       await releaseHeld('A', a);
     });

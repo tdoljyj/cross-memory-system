@@ -56,10 +56,10 @@ test("task depends_on accepts only readable tasks of the same user", { timeout: 
     const projectScope = `project:${projectId}`;
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
       values($1,'dependency@example.invalid',now()),($2,'other@example.invalid',now())`, [userId, otherUserId]);
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
       certainty_status,confirmed_at,lifecycle_status) values($1,$2,'Dependency','dependency',$3,'confirmed',now(),'active')`,
     [projectId, userId, projectScope]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','All scopes',$2,array['context:read','context:write'],array['*']),
             ($1,'synthetic','Project only',$3,array['context:read','context:write'],array[$5]),
             ($4,'synthetic','Other user',$6,array['context:read','context:write'],array['*'])`,
@@ -69,7 +69,7 @@ test("task depends_on accepts only readable tasks of the same user", { timeout: 
     await gateway.connect();
     await setWorkerGatewayCaller(gateway);
     const rpc = async (token, input) =>
-      (await gateway.query("select public.clued_record_mutate($1,$2) value", [token, input])).rows[0].value;
+      (await gateway.query("select public.whimwren_record_mutate($1,$2) value", [token, input])).rows[0].value;
     const create = (token, scope, recordType, typeFields, relations = {}) => rpc(token, {
       operation: "create", record_type: recordType, record_schema_version: 1, lifecycle_status: "active", scope,
       idempotency_key: uuid(), authority: "observed", confidence_reason: "dependency guard fixture",
@@ -119,7 +119,7 @@ test("task depends_on accepts only readable tasks of the same user", { timeout: 
     // A record that already holds a bad dependency can still be edited and
     // closed while the write leaves depends_on alone.
     const legacy = committed(await create(allToken, "global", "task", task));
-    await admin.query(`update public.clued_memories set relations=jsonb_build_object('depends_on',jsonb_build_array($2::text))
+    await admin.query(`update public.whimwren_memories set relations=jsonb_build_object('depends_on',jsonb_build_array($2::text))
       where id=$1`, [legacy, decision]);
     committed(await update(allToken, "global", legacy, 1, { content: "edited", relations: { related: [decision] } }));
     committed(await rpc(allToken, {

@@ -60,19 +60,19 @@ export async function drill(t, { through, activateExecution = true } = {}) {
   const transport = await db.connect();
   await setWorkerGatewayCaller(transport);
   const anon = await db.connect('anon');
-  const fleet = await db.native('clued_ci_nodes_v1', { project_id: project });
-  const pool = await db.native('clued_ci_pool_confirmation_issue_v1', { project_id: project, base_version: fleet.pool.version,
+  const fleet = await db.native('whimwren_ci_nodes_v1', { project_id: project });
+  const pool = await db.native('whimwren_ci_pool_confirmation_issue_v1', { project_id: project, base_version: fleet.pool.version,
     repository: { id: repositoryId, name: repository }, limits: limits(), accepted_ref: 'fixture-pool-acceptance' });
   assert.equal(pool.status, 'issued', JSON.stringify(pool));
-  db.committed(await db.native('clued_ci_pool_apply_v1', { confirmation_token: pool.confirmation_token, view_digest: pool.view_digest }));
+  db.committed(await db.native('whimwren_ci_pool_apply_v1', { confirmation_token: pool.confirmation_token, view_digest: pool.view_digest }));
   await db.modelMode();
   // 生产现场这一行是空的；activateExecution:false 保持原样，由协议 2 的命令入口自己启用。
-  if (activateExecution) await admin.query(`update clued_private.work_claim_execution_policy_v1
+  if (activateExecution) await admin.query(`update whimwren_private.work_claim_execution_policy_v1
     set activated_at=clock_timestamp(),qualification_commit=$1 where singleton`, [sha('source')]);
   const head = (pr = 1788) => ({ pr, head_sha: sha(`s7-head-${pr}`), claim_id: db.claim.claim_id,
     claim_fence: Number(db.claim.fence), execution_epoch: Number(db.claim.execution_epoch) });
   async function authorize(subject) {
-    db.committed(await workerGatewayRpc(db.gateway, 'clued_work_renew_v1', db.token, {
+    db.committed(await workerGatewayRpc(db.gateway, 'whimwren_work_renew_v1', db.token, {
       scope, action: 'authorize_head', claim_id: subject.claim_id, fence: subject.claim_fence, lease_version: db.claim.lease_version,
       ...(db.claimResult.lease_key ? { lease_key: db.claimResult.lease_key } : {}), repository,
       head_sha: subject.head_sha, target_branch: 'main', pr_number: subject.pr, idempotency_key: uuid(),
@@ -85,32 +85,32 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     const { kty, crv, x, y } = pair.publicKey.export({ format: 'jwk' });
     const token = legacy ? primaryToken : randomBytes(32).toString('hex');
     const tokenHash = digest(token);
-    const binding = legacy ? db.binding : (await one(admin, `insert into public.clued_agent_bindings
+    const binding = legacy ? db.binding : (await one(admin, `insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic',$2,$3,array['context:read'],array['*']) returning id`, [user, name, tokenHash])).id;
-    const { node_id: id } = db.committed(await db.native('clued_ci_node_registration_v1', {
+    const { node_id: id } = db.committed(await db.native('whimwren_ci_node_registration_v1', {
       ...db.registration(), name, binding_id: binding, identity_public_jwk: { kty, crv, x, y },
     }));
     await db.approve(id);
-    await admin.query(`update clued_private.ci_nodes_v1 set qualification_status='verified',
+    await admin.query(`update whimwren_private.ci_nodes_v1 set qualification_status='verified',
       qualification_verified_at=now(),qualification_expires_at=now()+interval '1 hour',
       eligible_until=now()+interval '1 hour',hardening_observed=true where node_id=$1`, [id]);
     await db.live(id);
-    if (legacy) await admin.query(`update clued_private.work_claim_independent_consumer_v1
+    if (legacy) await admin.query(`update whimwren_private.work_claim_independent_consumer_v1
       set activated_at=clock_timestamp(),qualification_commit=$1,source_manifest_sha256=$2,ci_principal_binding_id=$3 where singleton`,
     [sha('source'), source, binding]);
     return { id, binding, local, pair, token, tokenHash };
   }
   async function enableV2({ landingRef = true } = {}) {
     // 只设定隔离库切换后的配置，排空和拒写由真实发布入口判定。
-    await admin.query(`update clued_private.ci_quota_counters_v1 set policy=policy||$2::jsonb
+    await admin.query(`update whimwren_private.ci_quota_counters_v1 set policy=policy||$2::jsonb
       where project_id=$1 and row_kind='pool_policy'`, [project, { signature_gateway_active: true,
       merge_train_v2: { source_manifest_sha256: source, source_commit: sha('source'), policy_version: policyVersion, stop_scope: 'none',
         staging_actor_id: 501, ...(landingRef ? { atomic_landing_qualification_ref: atomicLandingQualificationRef } : {}) } }]);
   }
-  // 托管执行者：托管连接经 clued_work_verify_v1 的 hosted_train_command 发与节点相同的命令，不经签名网关。
+  // 托管执行者：托管连接经 whimwren_work_verify_v1 的 hosted_train_command 发与节点相同的命令，不经签名网关。
   // 托管连接：ci-admission、用途为“其他”。夹具的主连接默认是“常驻节点”用途，当托管连接用之前先改过来。
-  const hostedConnection = () => admin.query(`update clued_private.binding_roles_v1 set purpose='other'
+  const hostedConnection = () => admin.query(`update whimwren_private.binding_roles_v1 set purpose='other'
     where binding_id=$1 and role='ci-admission' and revoked_at is null`, [db.binding]);
   async function hostedExecutor(trainSource = digest('hosted train source')) {
     await hostedConnection();
@@ -126,7 +126,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
         command: { protocol_version: TRAIN_PROTOCOL_VERSION, action, scope, repository, repository_id: repositoryId,
           target_branch: 'main', source_manifest_sha256: node.source, ...fields } });
     }
-    const { value: trust } = await one(transport, 'select public.clued_ci_node_trust_v1($1,$2) value', [node.tokenHash, node.id]);
+    const { value: trust } = await one(transport, 'select public.whimwren_ci_node_trust_v1($1,$2) value', [node.tokenHash, node.id]);
     const { value: now } = await one(admin, 'select floor(extract(epoch from clock_timestamp())*1000)::float8 value');
     const payload = { protocol_version: TRAIN_PROTOCOL_VERSION, action, repository_id: repositoryId,
       target_branch: 'main', source_manifest_sha256: source, ...fields };
@@ -146,11 +146,11 @@ export async function drill(t, { through, activateExecution = true } = {}) {
         assert.equal(endpoint.origin, 'https://db.example.test');
         const input = JSON.parse(options.body);
         if (endpoint.pathname === '/rest/v1/rpc/clued_ci_node_trust_v1') {
-          const { value } = await one(transport, 'select public.clued_ci_node_trust_v1($1,$2) value', [input.p_token_hash, input.p_node_id]);
+          const { value } = await one(transport, 'select public.whimwren_ci_node_trust_v1($1,$2) value', [input.p_token_hash, input.p_node_id]);
           return Response.json(value);
         }
         assert.equal(endpoint.pathname, '/rest/v1/rpc/clued_ci_node_command_v1');
-        const { value } = await one(transport, 'select public.clued_ci_node_command_v1($1,$2,$3,$4) value',
+        const { value } = await one(transport, 'select public.whimwren_ci_node_command_v1($1,$2,$3,$4) value',
           [input.p_token_hash, input.p_command, input.p_payload, input.p_verified]);
         return Response.json(value);
       },
@@ -159,7 +159,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     return data.result ?? data;
   }
   async function protectedTransport(node) {
-    const { value: trust } = await one(transport, 'select public.clued_ci_node_trust_v1($1,$2) value', [node.tokenHash, node.id]);
+    const { value: trust } = await one(transport, 'select public.whimwren_ci_node_trust_v1($1,$2) value', [node.tokenHash, node.id]);
     const config = { repository, repositoryId, scope, sourceManifestSha256: source, mergeTrainProtocolVersion: 2,
       mergeTrainNode: { nodeId: node.id, tenantId: user, projectId: project, keyFingerprint: trust.node.identity_fingerprint,
         atomicLandingQualificationRef } };
@@ -175,11 +175,11 @@ export async function drill(t, { through, activateExecution = true } = {}) {
           async fetchImpl(rpc, options) {
             const input = JSON.parse(options.body);
             if (new URL(rpc).pathname.endsWith('/clued_ci_node_trust_v1')) {
-              const { value } = await one(transport, 'select public.clued_ci_node_trust_v1($1,$2) value', [input.p_token_hash, input.p_node_id]);
+              const { value } = await one(transport, 'select public.whimwren_ci_node_trust_v1($1,$2) value', [input.p_token_hash, input.p_node_id]);
               return Response.json(value);
             }
             try {
-              const { value } = await one(transport, 'select public.clued_ci_node_command_v1($1,$2,$3,$4) value',
+              const { value } = await one(transport, 'select public.whimwren_ci_node_command_v1($1,$2,$3,$4) value',
                 [input.p_token_hash, input.p_command, input.p_payload, input.p_verified]);
               if (value.status !== 'committed') t.diagnostic(input.p_payload.action + ': ' + value.error_code);
               return Response.json(value);
@@ -193,7 +193,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     return { config, transport: { ...transportPort, command: input => transportPort.command({ repository_id: repositoryId,
       target_branch: 'main', source_manifest_sha256: source, ...input }) } };
   }
-  const legacy = async (node, input) => (await one(anon, 'select public.clued_work_verify_v1($1,$2) value',
+  const legacy = async (node, input) => (await one(anon, 'select public.whimwren_work_verify_v1($1,$2) value',
     [node.tokenHash, { scope, ...input }])).value;
   function checkFor(subject) { return { appId, headSha: subject.head_sha, externalId: `s7-work-admission-${subject.pr}` }; }
   const checks = new Map();
@@ -421,7 +421,7 @@ rolloutTest('片 7：数据库排空后旧包迟到，已排空票和新旧包�
   assert.ok(prepared.publicationId, '先真实取得旧票');
   const drained = await runtime.reconcileStopped(prepared.key);
   assert.equal(drained.status, 'NOT_SENT');
-  const closed = await d.one(d.db.admin, `select state from clued_private.work_claim_publications_v1 where publication_id=$1`, [prepared.publicationId]);
+  const closed = await d.one(d.db.admin, `select state from whimwren_private.work_claim_publications_v1 where publication_id=$1`, [prepared.publicationId]);
   assert.notEqual(closed.state, 'open');
   await d.enableV2();
   const late = await legacyPublisher(d, old, subject);
@@ -462,7 +462,7 @@ rolloutTest('片 7：同一节点回滚到旧协议重连，接手只读回原�
   const rollback = await legacyPublisher(d, writer, subject);
   await assert.rejects(rollback.runtime.prepare(rollback.context), { code: 'independent_publication_not_sent' });
   assert.equal(rollback.replies.at(-1)?.errorCode, TRAIN_FAILURE.LEASE_STALE.native);
-  await d.db.admin.query(`update clued_private.ci_train_work_v2 set expires_at=clock_timestamp()-interval '1 millisecond'
+  await d.db.admin.query(`update whimwren_private.ci_train_work_v2 set expires_at=clock_timestamp()-interval '1 millisecond'
     where work_key=$1`, [effect.work_key]);
   const adopted = await d.command(reader, 'head_acquire', subject);
   assert.equal(adopted.generation, acquired.generation + 1);
@@ -488,7 +488,7 @@ rolloutTest('片 7：S 等 CI 时重装，空本机目录从共享批接回原 S
   const staged = await d.joinAndStage(original, subject);
   assert.equal(await requiredRunDecision(d, staged, false), landing.TRAIN_LANDING_CHECKS_PENDING);
   const replacement = await d.addNode('reinstalled');
-  await d.db.admin.query('update public.clued_agent_bindings set revoked_at=clock_timestamp() where id=$1', [original.binding]);
+  await d.db.admin.query('update public.whimwren_agent_bindings set revoked_at=clock_timestamp() where id=$1', [original.binding]);
   assert.notEqual(original.local, replacement.local);
   const resumed = await d.command(replacement, 'batch_acquire', { batchId: staged.batchId });
   assert.equal(resumed.generation, staged.generation + 1);
@@ -516,7 +516,7 @@ rolloutTest('片 7：1→2→3→1→0→1，零容量保留共享批，再入�
   const a = await d.addNode('a');
   const subject = d.head();
   await d.authorize(subject);
-  const setRunning = async (node, running) => d.db.admin.query(`update clued_private.ci_node_liveness_v1
+  const setRunning = async (node, running) => d.db.admin.query(`update whimwren_private.ci_node_liveness_v1
     set reported_service_running=$2 where node_id=$1`, [node.id, running]);
   const capacity = async (nodes, n) => {
     const projections = await Promise.all(nodes.map(node => probe(d, node)));
@@ -540,7 +540,7 @@ rolloutTest('片 7：1→2→3→1→0→1，零容量保留共享批，再入�
   const refused = await d.command(c, 'batch_acquire', { batchId: staged.batchId });
   assert.equal(refused.error_code, 'CI_NODE_NOT_ELIGIBLE');
   assert.deepEqual(d.github.effects(), before);
-  await d.db.admin.query(`update clued_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 millisecond'
+  await d.db.admin.query(`update whimwren_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 millisecond'
     where batch_id=$1`, [staged.batchId]);
   await setRunning(a, true);
   await capacity([a, b, c], 1);
@@ -561,13 +561,13 @@ rolloutTest('片 7：main 已动但远端代次证据不全，保留已发落地
   const staged = await d.joinAndStage(a, subject);
   const acquired = await d.command(a, 'batch_acquire', { batchId: staged.batchId });
   const { intent, send } = await sendLandingIntent(d, a, acquired, staged);
-  const original = await d.one(d.db.admin, 'select intent,state from clued_private.ci_train_landing_v2 where effect_key=$1', [send.effect_key]);
+  const original = await d.one(d.db.admin, 'select intent,state from whimwren_private.ci_train_landing_v2 where effect_key=$1', [send.effect_key]);
   assert.equal(original.state, 'sent', '远端发出前，数据库已登记原意图');
   d.github.arm('main CAS', { loseReply: true });
   let remote;
   await assert.rejects(d.github.write('main CAS', () => (remote = { mainSha: intent.testSha, generationRefOid: intent.landedRefOid }),
     after => ['mainUpdates', after.mainSha, a.id]), /远端写入后丢弃回复/);
-  await d.db.admin.query(`update clued_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 millisecond'
+  await d.db.admin.query(`update whimwren_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 millisecond'
     where batch_id=$1`, [staged.batchId]);
   const replacement = await d.command(b, 'batch_acquire', { batchId: staged.batchId });
   const recovery = { ...send, generation: replacement.generation };
@@ -582,7 +582,7 @@ rolloutTest('片 7：main 已动但远端代次证据不全，保留已发落地
     containsTestSha: true, evidence_digest: d.digest(JSON.stringify(refs)) } });
   assert.equal(disagreement.error_code, TRAIN_FAILURE.LANDING_REF_MISMATCH.native);
   assert.equal((await d.command(b, 'landing_send', recovery)).error_code, TRAIN_FAILURE.EFFECT_UNKNOWN.native);
-  assert.deepEqual(await d.one(d.db.admin, 'select intent,state from clued_private.ci_train_landing_v2 where effect_key=$1', [send.effect_key]),
+  assert.deepEqual(await d.one(d.db.admin, 'select intent,state from whimwren_private.ci_train_landing_v2 where effect_key=$1', [send.effect_key]),
     { intent: original.intent, state: 'unknown' });
   assert.equal(d.github.requests().filter(row => row.operation === 'main CAS').length, 1);
 });

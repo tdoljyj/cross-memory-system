@@ -92,11 +92,11 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     const tokenReadOnly = hash();
     const tokenOther = hash();
     const tokenWriteOnly = hash();
-    const bindingA = (await admin.query(`insert into public.clued_agent_bindings
+    const bindingA = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Agent A',$2,array['context:read','context:write'],array['*']) returning id`,
     [userId, tokenA])).rows[0].id;
-    await admin.query(`insert into public.clued_agent_bindings
+    await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys) values
       ($1,'synthetic','Agent B',$2,array['context:read','context:write'],array['*']),
       ($1,'synthetic','Profile only',$3,array['context:read','context:write'],array['profile']),
@@ -129,7 +129,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     // Source Authority Information written through the Native M1 wrapper.
     const note = async (title) => {
       const id = uuid();
-      const result = await native('clued_user_record_mutate', {
+      const result = await native('whimwren_user_record_mutate', {
         operation: 'create', id, record_type: 'note', record_schema_version: 1, lifecycle_status: 'active',
         scope: 'global', idempotency_key: `if-s2-note-${id}`, authority: 'user_explicit', user_confirmed: true,
         confidence: 1, confidence_reason: 'S2 fixture', source_refs: [], source_unavailable_reason: 'Synthetic fixture',
@@ -141,7 +141,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     const sourceA = await note('Risk list confirmed');
     const sourceB = await note('Risk owner assigned');
     const sourceClosed = await note('Superseded observation');
-    const closed = await native('clued_user_record_mutate', {
+    const closed = await native('whimwren_user_record_mutate', {
       operation: 'close', id: sourceClosed, record_type: 'note', record_schema_version: 1,
       lifecycle_status: 'archived', scope: 'global', idempotency_key: `if-s2-close-${sourceClosed}`,
       authority: 'user_explicit', user_confirmed: true, confidence: 1, confidence_reason: 'S2 fixture',
@@ -151,7 +151,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     // An Agent-authored source (Binding write, even with user_confirmed) has no
     // Native marker, so it never reads human_confirmed (contract 6.3).
     const agentSource = uuid();
-    const agentWrite = (await workerCaller.query('select public.clued_record_mutate($1,$2) v', [tokenA, {
+    const agentWrite = (await workerCaller.query('select public.whimwren_record_mutate($1,$2) v', [tokenA, {
       operation: 'create', id: agentSource, record_type: 'note', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: `if-s2-agent-note-${agentSource}`, authority: 'user_explicit', user_confirmed: true,
       confidence: 1, confidence_reason: 'S2 fixture', source_refs: [], source_unavailable_reason: 'Synthetic fixture',
@@ -161,15 +161,15 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     assert.equal(agentWrite.status, 'committed', JSON.stringify(agentWrite));
 
     const snapshot = async () => (await admin.query(`select
-        (select count(*)::int from public.clued_memories where user_id=$1) memories,
-        (select coalesce(sum(version),0)::int from public.clued_memories where user_id=$1) record_versions,
-        (select count(*)::int from clued_private.mtpe_intake_projection where user_id=$1) mtpe,
-        (select coalesce(sum(invalidation_revision),0)::int from clued_private.projection_invalidation_heads where user_id=$1) projection_inv,
-        (select coalesce(sum(snapshot_revision),0)::int from clued_private.scope_currentness_heads where user_id=$1) currentness,
-        (select count(*)::int from clued_private.event_truth_carriers where user_id=$1) carriers`, [userId])).rows[0];
+        (select count(*)::int from public.whimwren_memories where user_id=$1) memories,
+        (select coalesce(sum(version),0)::int from public.whimwren_memories where user_id=$1) record_versions,
+        (select count(*)::int from whimwren_private.mtpe_intake_projection where user_id=$1) mtpe,
+        (select coalesce(sum(invalidation_revision),0)::int from whimwren_private.projection_invalidation_heads where user_id=$1) projection_inv,
+        (select coalesce(sum(snapshot_revision),0)::int from whimwren_private.scope_currentness_heads where user_id=$1) currentness,
+        (select count(*)::int from whimwren_private.event_truth_carriers where user_id=$1) carriers`, [userId])).rows[0];
     const before = await snapshot();
     const knowledgeRows = async () => (await admin.query(
-      'select count(*)::int n from clued_private.knowledge_candidates where user_id=$1', [userId])).rows[0].n;
+      'select count(*)::int n from whimwren_private.knowledge_candidates where user_id=$1', [userId])).rows[0].n;
 
     const proposal = (overrides = {}) => ({
       idempotency_key: `if-s2-kp-${uuid()}`, scope: 'global', rule_id: 'knowledge.consolidate.v1',
@@ -180,33 +180,33 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     // A source without a positive Native marker fails closed with a rejected
     // Receipt and no candidate row, for either entry.
     const unconfirmedSources = [{ id: sourceA, version: 1 }, { id: agentSource, version: 1 }];
-    const unconfirmed = await agent(tokenA, 'clued_knowledge_propose', proposal({ sources: unconfirmedSources }));
+    const unconfirmed = await agent(tokenA, 'whimwren_knowledge_propose', proposal({ sources: unconfirmedSources }));
     assert.equal(unconfirmed.status, 'rejected', JSON.stringify(unconfirmed));
     assert.match(unconfirmed.error_code, /knowledge_source_not_human_confirmed/);
     assert.ok(unconfirmed.receipt_id);
-    const nativeUnconfirmed = await native('clued_user_knowledge_propose', proposal({ sources: unconfirmedSources }));
+    const nativeUnconfirmed = await native('whimwren_user_knowledge_propose', proposal({ sources: unconfirmedSources }));
     assert.match(nativeUnconfirmed.error_code, /knowledge_source_not_human_confirmed/);
     assert.equal(await knowledgeRows(), 0);
 
     // Sources written through Native /v1/records carry the S3 marker, so the
     // accepted path runs on real markers (no override).
     for (const id of [sourceA, sourceB]) {
-      assert.equal((await admin.query('select clued_private.record_human_confirmed_v1($1,$2,1) v', [userId, id]))
+      assert.equal((await admin.query('select whimwren_private.record_human_confirmed_v1($1,$2,1) v', [userId, id]))
         .rows[0].v, true);
     }
 
     // Agent proposal: route fixes tier/source; audit-only Event; no Canonical effect.
-    const evidenceOwn = (await agent(tokenA, 'clued_intake_submit', { idempotency_key: 'if-s2-submit-0001',
+    const evidenceOwn = (await agent(tokenA, 'whimwren_intake_submit', { idempotency_key: 'if-s2-submit-0001',
       scope: 'global', segment: segment(), candidates: documentOf() })).supplemental;
     const ownEvidenceId = (await admin.query(
-      'select evidence_id from clued_private.information_intake_submissions where id=$1',
+      'select evidence_id from whimwren_private.information_intake_submissions where id=$1',
       [evidenceOwn.submission_id])).rows[0].evidence_id;
     const input = proposal({ idempotency_key: 'if-s2-kp-agent-0001', evidence_ids: [ownEvidenceId] });
-    const proposed = await agent(tokenA, 'clued_knowledge_propose', input);
+    const proposed = await agent(tokenA, 'whimwren_knowledge_propose', input);
     assert.equal(proposed.status, 'committed', JSON.stringify(proposed));
     assert.equal(proposed.supplemental.tier, 'knowledge');
     assert.equal(proposed.supplemental.authoritative, false);
-    const row = (await admin.query('select * from clued_private.knowledge_candidates where id=$1',
+    const row = (await admin.query('select * from whimwren_private.knowledge_candidates where id=$1',
       [proposed.supplemental.candidate_id])).rows[0];
     assert.deepEqual([row.tier, row.status, row.version, row.source_kind, row.binding_id],
       ['knowledge', 'pending', 1, 'agent_binding', bindingA]);
@@ -214,29 +214,29 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     assert.deepEqual(row.sources, [{ id: sourceA, version: 1 }, { id: sourceB, version: 1 }]
       .sort((a, b) => (a.id < b.id ? -1 : 1)));
     assert.deepEqual(row.evidence_ids, [ownEvidenceId]);
-    const event = (await admin.query('select * from public.clued_context_events where id=$1::bigint',
+    const event = (await admin.query('select * from public.whimwren_context_events where id=$1::bigint',
       [proposed.event_ids[0]])).rows[0];
     assert.deepEqual([event.event_type, event.canonical_event_type, event.audit_visibility],
       ['action', 'extension:information_flow:knowledge_proposed', 'audit_only']);
     assert.ok(event.target_refs.every((ref) => ref.kind !== 'record'), 'the Event never targets its source Records');
-    assert.equal((await admin.query('select count(*)::int n from clued_private.event_truth_carriers where event_id=$1',
+    assert.equal((await admin.query('select count(*)::int n from whimwren_private.event_truth_carriers where event_id=$1',
       [event.id])).rows[0].n, 0);
-    assert.deepEqual((await admin.query(`select from_status,to_status,actor,receipt_id from clued_private.candidate_transitions
+    assert.deepEqual((await admin.query(`select from_status,to_status,actor,receipt_id from whimwren_private.candidate_transitions
       where candidate_tier='knowledge' and candidate_id=$1`, [row.id])).rows,
     [{ from_status: null, to_status: 'pending', actor: 'agent_binding', receipt_id: proposed.receipt_id }]);
     assert.deepEqual(await snapshot(), before, 'a proposal changes no Record, MTPE, projection, Currentness or carrier');
 
     // Idempotent replay and key conflict.
-    const replay = await agent(tokenA, 'clued_knowledge_propose', input);
+    const replay = await agent(tokenA, 'whimwren_knowledge_propose', input);
     assert.equal(replay.receipt_id, proposed.receipt_id);
     assert.equal(replay.replayed, true);
-    const conflict = await agent(tokenA, 'clued_knowledge_propose', { ...input, assertion: 'changed' });
+    const conflict = await agent(tokenA, 'whimwren_knowledge_propose', { ...input, assertion: 'changed' });
     assert.equal(conflict.error_code, 'IDEMPOTENCY_KEY_CONFLICT');
 
     // Fail-closed source and input checks, each with a rejected Receipt and no row.
     const rejected = async (token, overrides, pattern) => {
       const count = await knowledgeRows();
-      const result = await agent(token, 'clued_knowledge_propose', proposal(overrides));
+      const result = await agent(token, 'whimwren_knowledge_propose', proposal(overrides));
       assert.equal(result.status, 'rejected', JSON.stringify(result));
       assert.match(result.error_code, pattern);
       assert.equal(await knowledgeRows(), count);
@@ -253,8 +253,8 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     await rejected(tokenA, { tier: 'authority' }, /knowledge_unknown_field/);
     await rejected(tokenA, { authority: 'user_explicit' }, /knowledge_unknown_field/);
     await rejected(tokenA, { evidence_ids: ['not-a-uuid'] }, /invalid_evidence_ids/);
-    const foreignEvidence = (await admin.query(`select evidence_id from clued_private.information_intake_submissions
-      where id=$1`, [(await agent(tokenOther, 'clued_intake_submit', { idempotency_key: 'if-s2-other-0001',
+    const foreignEvidence = (await admin.query(`select evidence_id from whimwren_private.information_intake_submissions
+      where id=$1`, [(await agent(tokenOther, 'whimwren_intake_submit', { idempotency_key: 'if-s2-other-0001',
       scope: 'global', segment: segment(), candidates: documentOf() })).supplemental.submission_id])).rows[0].evidence_id;
     await rejected(tokenA, { evidence_ids: [foreignEvidence] }, /knowledge_evidence_not_found/);
     // A Binding cites only Evidence it ingested itself, not another Binding's.
@@ -266,13 +266,13 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     // Another user's Binding cannot cite this user's Records.
     await rejected(tokenOther, {}, /knowledge_source_not_found/);
     // Binding scope and capability are enforced before the core runs.
-    await assert.rejects(agent(tokenProfileOnly, 'clued_knowledge_propose', proposal()), /binding_not_authorized/);
-    await assert.rejects(agent(tokenReadOnly, 'clued_knowledge_propose', proposal()), /binding_not_authorized|scope/);
+    await assert.rejects(agent(tokenProfileOnly, 'whimwren_knowledge_propose', proposal()), /binding_not_authorized/);
+    await assert.rejects(agent(tokenReadOnly, 'whimwren_knowledge_propose', proposal()), /binding_not_authorized|scope/);
 
     // Contract 4.3.4: a rejected candidate is never silently re-proposed with the same digest.
-    const toReject = await agent(tokenB, 'clued_knowledge_propose', proposal({ rule_id: 'knowledge.dedup.v1' }));
+    const toReject = await agent(tokenB, 'whimwren_knowledge_propose', proposal({ rule_id: 'knowledge.dedup.v1' }));
     assert.equal(toReject.status, 'committed', JSON.stringify(toReject));
-    await admin.query("update clued_private.knowledge_candidates set status='rejected' where id=$1",
+    await admin.query("update whimwren_private.knowledge_candidates set status='rejected' where id=$1",
       [toReject.supplemental.candidate_id]);
     await rejected(tokenA, { rule_id: 'knowledge.dedup.v1' }, /knowledge_previously_rejected/);
     // Reordering the sources does not produce a fresh digest.
@@ -280,49 +280,49 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       sources: [{ id: sourceB, version: 1 }, { id: sourceA, version: 1 }] }, /knowledge_previously_rejected/);
 
     // Native proposal records the account session and no Binding.
-    const nativeProposed = await native('clued_user_knowledge_propose',
+    const nativeProposed = await native('whimwren_user_knowledge_propose',
       proposal({ rule_id: 'knowledge.cross_record_fact.v1' }));
     assert.equal(nativeProposed.status, 'committed', JSON.stringify(nativeProposed));
-    assert.deepEqual((await admin.query('select source_kind,binding_id from clued_private.knowledge_candidates where id=$1',
+    assert.deepEqual((await admin.query('select source_kind,binding_id from whimwren_private.knowledge_candidates where id=$1',
       [nativeProposed.supplemental.candidate_id])).rows[0], { source_kind: 'native_ui', binding_id: null });
     // The Native owner may cite any of its own Evidence, including a Binding's.
-    const nativeWithEvidence = await native('clued_user_knowledge_propose',
+    const nativeWithEvidence = await native('whimwren_user_knowledge_propose',
       proposal({ assertion: 'Native citation of Agent A evidence.', evidence_ids: [ownEvidenceId] }));
     assert.equal(nativeWithEvidence.status, 'committed', JSON.stringify(nativeWithEvidence));
 
     // Knowledge listing: own Binding only; the owner sees all; never authoritative.
-    const listA = await agent(tokenA, 'clued_intake_list', { scope: 'global', tier: 'knowledge' });
+    const listA = await agent(tokenA, 'whimwren_intake_list', { scope: 'global', tier: 'knowledge' });
     assert.deepEqual(listA.candidates.map((item) => item.id), [proposed.supplemental.candidate_id]);
     assert.ok(listA.candidates.every((item) => item.authority === 'none' && item.authoritative === false));
-    const listOwner = await nativeRead('clued_user_intake_list', { scope: 'global', tier: 'knowledge' });
+    const listOwner = await nativeRead('whimwren_user_intake_list', { scope: 'global', tier: 'knowledge' });
     assert.equal(listOwner.candidates.length, 4);
-    assert.equal((await nativeRead('clued_user_intake_list', { scope: 'global', tier: 'knowledge', status: 'rejected' }))
+    assert.equal((await nativeRead('whimwren_user_intake_list', { scope: 'global', tier: 'knowledge', status: 'rejected' }))
       .candidates.length, 1);
-    assert.equal((await agent(tokenOther, 'clued_intake_list', { scope: 'global', tier: 'knowledge' })).candidates.length, 0);
-    assert.equal((await agent(tokenA, 'clued_intake_list', { scope: 'global' })).candidates.length, 1,
+    assert.equal((await agent(tokenOther, 'whimwren_intake_list', { scope: 'global', tier: 'knowledge' })).candidates.length, 0);
+    assert.equal((await agent(tokenA, 'whimwren_intake_list', { scope: 'global' })).candidates.length, 1,
       'the default tier stays Candidate Information');
-    await assert.rejects(agent(tokenA, 'clued_intake_list', { scope: 'global', tier: 'authority' }), /invalid_tier/);
-    await assert.rejects(agent(tokenA, 'clued_intake_list', { scope: 'foo' }), /invalid_scope/);
-    await assert.rejects(agent(tokenA, 'clued_intake_list', { scope: 'project:not-a-uuid' }), /invalid_scope/);
-    await assert.rejects(agent(tokenA, 'clued_intake_list', { scope: 'global', include_all: true }),
+    await assert.rejects(agent(tokenA, 'whimwren_intake_list', { scope: 'global', tier: 'authority' }), /invalid_tier/);
+    await assert.rejects(agent(tokenA, 'whimwren_intake_list', { scope: 'foo' }), /invalid_scope/);
+    await assert.rejects(agent(tokenA, 'whimwren_intake_list', { scope: 'project:not-a-uuid' }), /invalid_scope/);
+    await assert.rejects(agent(tokenA, 'whimwren_intake_list', { scope: 'global', include_all: true }),
       /intake_list_unknown_field/);
-    await assert.rejects(agent(tokenA, 'clued_intake_list', { scope: 'global', tier: 'knowledge',
+    await assert.rejects(agent(tokenA, 'whimwren_intake_list', { scope: 'global', tier: 'knowledge',
       submission_id: evidenceOwn.submission_id }), /invalid_submission_id/);
 
     // Payload cap on every submit/propose entry, before any Receipt is opened.
     const receipts = async () => (await admin.query(
-      'select count(*)::int n from public.clued_audit_receipts where user_id=$1', [userId])).rows[0].n;
+      'select count(*)::int n from public.whimwren_audit_receipts where user_id=$1', [userId])).rows[0].n;
     const receiptsBefore = await receipts();
     const huge = { idempotency_key: 'if-s2-huge-0001', scope: 'global', segment: segment(), candidates: documentOf(),
       client_label: 'x'.repeat(9 * 1024 * 1024) };
-    await assert.rejects(agent(tokenA, 'clued_intake_submit', huge), /intake_payload_too_large/);
-    await assert.rejects(native('clued_user_intake_submit', huge), /intake_payload_too_large/);
+    await assert.rejects(agent(tokenA, 'whimwren_intake_submit', huge), /intake_payload_too_large/);
+    await assert.rejects(native('whimwren_user_intake_submit', huge), /intake_payload_too_large/);
     const hugeProposal = proposal({ assertion: '知'.repeat(3200000) });
-    await assert.rejects(agent(tokenA, 'clued_knowledge_propose', hugeProposal), /intake_payload_too_large/);
-    await assert.rejects(native('clued_user_knowledge_propose', hugeProposal), /intake_payload_too_large/);
+    await assert.rejects(agent(tokenA, 'whimwren_knowledge_propose', hugeProposal), /intake_payload_too_large/);
+    await assert.rejects(native('whimwren_user_knowledge_propose', hugeProposal), /intake_payload_too_large/);
     assert.equal(await receipts(), receiptsBefore);
     // The cap runs after Binding resolution: an unknown token never reaches it.
-    await assert.rejects(agent(hash(), 'clued_knowledge_propose', hugeProposal), /binding/);
+    await assert.rejects(agent(hash(), 'whimwren_knowledge_propose', hugeProposal), /binding/);
     // Exponent-notation numbers are small when stored but render to all their
     // digits in the M1 request hash; the cap refuses outsized magnitudes
     // before any render or Receipt.
@@ -330,40 +330,40 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       segment: { ...segment('seg_s2_exp'), padding: '__EXP__' }, candidates: documentOf('seg_s2_exp') })
       .replace('"__EXP__"', `[${Array(100).fill('1e100000').join(',')}]`);
     assert.ok((await admin.query('select pg_column_size($1::jsonb) n', [exponentBody])).rows[0].n < 64 * 1024);
-    await assert.rejects(workerCaller.query('select public.clued_intake_submit($1,$2::jsonb) v', [tokenA, exponentBody]),
+    await assert.rejects(workerCaller.query('select public.whimwren_intake_submit($1,$2::jsonb) v', [tokenA, exponentBody]),
       /intake_payload_too_large/);
-    await assert.rejects(workerCaller.query('select public.clued_intake_withdraw($1,$2::jsonb) v', [tokenA,
+    await assert.rejects(workerCaller.query('select public.whimwren_intake_withdraw($1,$2::jsonb) v', [tokenA,
       '{"idempotency_key":"if-s2-exp-wd-01","candidate_id":"00000000-0000-4000-8000-000000000000","base_version":1e-16000}']),
     /intake_payload_too_large/);
     const receiptsAfterExponent = await receipts();
     // A non-string scope is refused before the token is even looked up, so it
     // is never rendered as text for an unauthenticated caller.
     const numericScope = `{"idempotency_key":"if-s2-submit-0102","scope":[${Array(1000).fill('1e100000').join(',')}]}`;
-    for (const name of ['clued_intake_submit', 'clued_intake_list', 'clued_intake_withdraw',
-      'clued_knowledge_propose', 'clued_context_pack']) {
+    for (const name of ['whimwren_intake_submit', 'whimwren_intake_list', 'whimwren_intake_withdraw',
+      'whimwren_knowledge_propose', 'whimwren_context_pack']) {
       for (const token of [hash(), tokenA]) {
         await assert.rejects(workerCaller.query(`select public.${name}($1,$2::jsonb)`, [token, numericScope]),
           /invalid_binding_or_context/, name);
       }
     }
-    await assert.rejects(agent(tokenA, 'clued_intake_list', { scope: 7 }), /invalid_binding_or_context/);
+    await assert.rejects(agent(tokenA, 'whimwren_intake_list', { scope: 7 }), /invalid_binding_or_context/);
     // A short non-string scope that S1's ->> would have turned into a key.
-    for (const name of ['clued_intake_submit', 'clued_intake_list', 'clued_intake_withdraw',
-      'clued_knowledge_propose', 'clued_context_pack']) {
+    for (const name of ['whimwren_intake_submit', 'whimwren_intake_list', 'whimwren_intake_withdraw',
+      'whimwren_knowledge_propose', 'whimwren_context_pack']) {
       await assert.rejects(agent(tokenA, name, { idempotency_key: 'if-s2-submit-0103', scope: ['global'] }),
         /invalid_binding_or_context/, name);
     }
     // A JSON null scope keeps S1's meaning: the global default.
-    assert.equal((await agent(tokenA, 'clued_intake_list', { scope: null })).status, 'ok');
+    assert.equal((await agent(tokenA, 'whimwren_intake_list', { scope: null })).status, 'ok');
 
     // Context pack fails closed until S4 accepts a policy; it reads no source.
-    for (const result of [await agent(tokenA, 'clued_context_pack', { scope: 'global' }),
-      await agent(tokenReadOnly, 'clued_context_pack', { scope: 'global' }),
-      await nativeRead('clued_user_context_pack', { scope: 'global' })]) {
+    for (const result of [await agent(tokenA, 'whimwren_context_pack', { scope: 'global' }),
+      await agent(tokenReadOnly, 'whimwren_context_pack', { scope: 'global' }),
+      await nativeRead('whimwren_user_context_pack', { scope: 'global' })]) {
       assert.deepEqual(result, { status: 'rejected', error_code: 'CONTEXT_POLICY_REQUIRED', authoritative: false,
         execution_authorization: 'NOT_GRANTED', model_extraction: 'NOT_EVALUATED' });
     }
-    await assert.rejects(agent(tokenProfileOnly, 'clued_context_pack', { scope: 'global' }), /binding_not_authorized/);
+    await assert.rejects(agent(tokenProfileOnly, 'whimwren_context_pack', { scope: 'global' }), /binding_not_authorized/);
     assert.equal(await receipts(), receiptsAfterExponent, 'scope refusals and the pack open no Receipt');
 
     // A compact body just under the Worker's 1 MiB wire limit re-serializes
@@ -376,7 +376,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       'a Worker-accepted body stays under the stored-size cap');
     assert.ok((await admin.query('select octet_length($1::jsonb::text) n', [dense])).rows[0].n > 1024 * 1024,
       'the re-serialized form exceeds the wire size');
-    const denseResult = await agent(tokenA, 'clued_intake_submit', dense);
+    const denseResult = await agent(tokenA, 'whimwren_intake_submit', dense);
     assert.equal(denseResult.status, 'rejected', 'the cap passes it through to schema validation');
     assert.match(denseResult.error_code, /INSTANCE_SCHEMA_INVALID/);
 
@@ -397,7 +397,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       CLUED_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
     const rawBinding = `clued_bnd_${'w'.repeat(43)}`;
-    const workerBindingId = (await admin.query(`insert into public.clued_agent_bindings
+    const workerBindingId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Worker agent',$2,array['context:read','context:write'],array['*']) returning id`,
     [userId, sha256(rawBinding)])).rows[0].id;
@@ -465,7 +465,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       workerEnv.CLUED_DB_GATEWAY_TOKEN = gatewayToken;
       // A project scope exercises the effective-project mapping end to end.
       const projectId = uuid();
-      assert.equal((await agent(tokenA, 'clued_project_mutate_v2', {
+      assert.equal((await agent(tokenA, 'whimwren_project_mutate_v2', {
         operation: 'create', canonical_project_id: projectId, project_schema_version: 2, base_version: null,
         idempotency_key: uuid(), mutation: { name: 'S2 transport project', progress_status: 'active',
           aliases: [] } })).status, 'committed');
@@ -494,8 +494,8 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
         ]) {
           const scope = n % 2 ? 'global' : projectScope;
           const expectStored = async (key, document) => {
-            const rows = (await admin.query(`select c.* from clued_private.information_candidates c
-              join clued_private.information_intake_submissions s on s.id=c.submission_id
+            const rows = (await admin.query(`select c.* from whimwren_private.information_candidates c
+              join whimwren_private.information_intake_submissions s on s.id=c.submission_id
               where s.idempotency_key=$1`, [key])).rows;
             assert.equal(rows.length, document.items.length, `${id} ${entry} ${key}`);
             for (const row of rows) {
@@ -545,7 +545,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
           rule_id: 'knowledge.cross_record_fact.v1', assertion: injectionText.slice(0, 2000),
           sources: [{ id: sourceA, version: 1 }] });
         assert.equal(kp.body.status, 'committed', JSON.stringify(kp.body));
-        const kpRow = (await admin.query('select * from clued_private.knowledge_candidates where id=$1',
+        const kpRow = (await admin.query('select * from whimwren_private.knowledge_candidates where id=$1',
           [kp.body.supplemental.candidate_id])).rows[0];
         assert.deepEqual([kpRow.tier, kpRow.scope, kpRow.status, kpRow.source_kind, kpRow.assertion],
           ['knowledge', projectScope, 'pending', 'agent_binding', injectionText.slice(0, 2000)]);
@@ -566,7 +566,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       const retried = await post('/v1/intake', retryBody);
       assert.equal(retried.status, 200, JSON.stringify(retried.body));
       assert.equal(retried.body.replayed, true);
-      assert.equal((await admin.query(`select count(*)::int n from clued_private.information_intake_submissions
+      assert.equal((await admin.query(`select count(*)::int n from whimwren_private.information_intake_submissions
         where user_id=$1 and idempotency_key='if-s2-e2e07-native'`, [userId])).rows[0].n, 1);
       const digestConflict = await post('/v1/intake', { ...retryBody, client_label: 'different digest' });
       assert.equal(digestConflict.status, 409);
@@ -578,7 +578,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       assert.notEqual((await call('clued_knowledge_propose', kpRetry)).body.status, 'committed');
       const kpReplay = await call('clued_knowledge_propose', kpRetry);
       assert.equal(kpReplay.body.replayed, true, JSON.stringify(kpReplay.body));
-      assert.equal((await admin.query(`select count(*)::int n from clued_private.knowledge_candidates
+      assert.equal((await admin.query(`select count(*)::int n from whimwren_private.knowledge_candidates
         where user_id=$1 and idempotency_key='if-s2-e2e07-agent-kp'`, [userId])).rows[0].n, 1);
       const kpConflict = await call('clued_knowledge_propose', { ...kpRetry, assertion: 'changed' });
       assert.equal(kpConflict.body.error_code, 'IDEMPOTENCY_KEY_CONFLICT');
@@ -587,7 +587,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       // A Binding token never reaches the account entries; a delegated OAuth
       // session is refused by the database guard and writes nothing.
       const submissions = async () => (await admin.query(
-        'select count(*)::int n from clued_private.information_intake_submissions where user_id=$1', [userId])).rows[0].n;
+        'select count(*)::int n from whimwren_private.information_intake_submissions where user_id=$1', [userId])).rows[0].n;
       const count = await submissions();
       assert.equal((await post('/v1/intake', { ...retryBody, idempotency_key: 'if-s2-e2e-bnd' }, rawBinding)).status, 401);
       const delegated = await post('/v1/intake', { ...retryBody, idempotency_key: 'if-s2-e2e-oauth' }, 'delegated-jwt');
@@ -604,10 +604,10 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     // readers, and a Binding outside that scope still gets not-found.
     const legacySource = await note('Legacy scope source');
     await admin.query("set session_replication_role=replica");
-    await admin.query('update public.clued_memories set canonical_scope=null where id=$1', [legacySource]);
+    await admin.query('update public.whimwren_memories set canonical_scope=null where id=$1', [legacySource]);
     await admin.query("set session_replication_role=origin");
     const legacyCount = await knowledgeRows();
-    const legacy = await agent(tokenProfileOnly, 'clued_knowledge_propose',
+    const legacy = await agent(tokenProfileOnly, 'whimwren_knowledge_propose',
       proposal({ scope: 'profile', sources: [{ id: legacySource, version: 1 }] }));
     assert.equal(legacy.status, 'rejected');
     assert.match(legacy.error_code, /knowledge_source_not_found/);
@@ -615,9 +615,9 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
 
     // Delegated OAuth dispatches the five tools to the same Binding entries.
     const oauthBody = (await admin.query(
-      "select pg_get_functiondef('public.clued_oauth_call(text,jsonb)'::regprocedure) d")).rows[0].d;
-    for (const name of ['clued_intake_submit', 'clued_intake_list', 'clued_intake_withdraw',
-      'clued_knowledge_propose', 'clued_context_pack']) {
+      "select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) d")).rows[0].d;
+    for (const name of ['whimwren_intake_submit', 'whimwren_intake_list', 'whimwren_intake_withdraw',
+      'whimwren_knowledge_propose', 'whimwren_context_pack']) {
       assert.ok(oauthBody.includes(`when '${name}' then return public.${name}(v_binding.token_hash,v_input);`), name);
     }
     assert.ok(oauthBody.includes("when 'clued_mtpe_owner_pin' then"), 'existing OAuth cases are preserved');
@@ -631,7 +631,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       const grants = (await admin.query(`select has_function_privilege('anon',$1::regprocedure,'execute') anon,
         has_function_privilege('authenticated',$1::regprocedure,'execute') authenticated,
         has_function_privilege('service_role',$1::regprocedure,'execute') service_role`,
-      [`clued_private.${fn}`])).rows[0];
+      [`whimwren_private.${fn}`])).rows[0];
       assert.deepEqual(grants, { anon: false, authenticated: false, service_role: false }, fn);
     }
     const entries = (await admin.query(`select p.proname,
@@ -640,21 +640,21 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
         has_function_privilege('service_role',p.oid,'execute') service_role,
         has_function_privilege('clued_worker_gateway',p.oid,'execute') gateway
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-      where n.nspname='public' and (p.proname like 'clued\\_%intake\\_%' or p.proname like 'clued\\_%knowledge\\_%'
-        or p.proname like 'clued\\_%context\\_pack') order by 1`)).rows;
+      where n.nspname='public' and (p.proname like 'whimwren\\_%intake\\_%' or p.proname like 'whimwren\\_%knowledge\\_%'
+        or p.proname like 'whimwren\\_%context\\_pack') order by 1`)).rows;
     assert.deepEqual(entries.map((item) => [item.proname, item.anon, item.authenticated, item.service_role, item.gateway]), [
-      ['clued_context_pack', false, false, false, true], ['clued_intake_list', false, false, false, true],
-      ['clued_intake_submit', false, false, false, true], ['clued_intake_withdraw', false, false, false, true],
-      ['clued_knowledge_propose', false, false, false, true], ['clued_user_context_pack', false, true, false, false],
-      ['clued_user_intake_list', false, true, false, false], ['clued_user_intake_submit', false, true, false, false],
-      ['clued_user_intake_withdraw', false, true, false, false], ['clued_user_knowledge_propose', false, true, false, false]]);
-    await assert.rejects(anon.query('select clued_private.knowledge_propose_core_v1($1,null,$2,$3)',
+      ['whimwren_context_pack', false, false, false, true], ['whimwren_intake_list', false, false, false, true],
+      ['whimwren_intake_submit', false, false, false, true], ['whimwren_intake_withdraw', false, false, false, true],
+      ['whimwren_knowledge_propose', false, false, false, true], ['whimwren_user_context_pack', false, true, false, false],
+      ['whimwren_user_intake_list', false, true, false, false], ['whimwren_user_intake_submit', false, true, false, false],
+      ['whimwren_user_intake_withdraw', false, true, false, false], ['whimwren_user_knowledge_propose', false, true, false, false]]);
+    await assert.rejects(anon.query('select whimwren_private.knowledge_propose_core_v1($1,null,$2,$3)',
       [userId, proposal(), hash()]), /permission denied/);
-    await assert.rejects(human.query('select public.clued_knowledge_propose($1,$2)', [tokenA, proposal()]),
+    await assert.rejects(human.query('select public.whimwren_knowledge_propose($1,$2)', [tokenA, proposal()]),
       /permission denied/);
     await human.query(`select set_config('request.jwt.claims','{"client_id":"delegated-oauth"}',false)`);
-    await assert.rejects(native('clued_user_knowledge_propose', proposal()), /direct_human_session_required/);
-    await assert.rejects(nativeRead('clued_user_context_pack', { scope: 'global' }), /direct_human_session_required/);
+    await assert.rejects(native('whimwren_user_knowledge_propose', proposal()), /direct_human_session_required/);
+    await assert.rejects(nativeRead('whimwren_user_context_pack', { scope: 'global' }), /direct_human_session_required/);
     // Reapply the actual formal closeout after all fixture scenarios; no skip.
     const closeoutMigration = await findGatewayCloseoutMigration(root);
     const closeoutBefore = await snapshotCallerCatalog(admin);

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const INSERT=/insert\s+into\s+(?:clued_private\.)?(?:authorization_issuers_v12|storage_oauth_apps_v1)\b/i;
+const INSERT=/insert\s+into\s+(?:(?:clued|whimwren)_private\.)?(?:authorization_issuers_v12|storage_oauth_apps_v1)\b/i;
 test('tests inserting synthetic issuer credentials use the explicit disposable fixture or a historical boundary',async()=>{
   const missing=[];let count=0;
   for(const file of await fs.readdir(path.join(root,'tests'))){

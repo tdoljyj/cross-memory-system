@@ -74,7 +74,7 @@ test('connection permission requests: ask without the scope, Owner approves once
     const project = uuid();
     const foreign = uuid();
     for (const [id, user, name] of [[project, owner, 'M2'], [foreign, other, 'Not yours']]) {
-      await admin.query('insert into public.clued_projects(id,user_id,name,normalized_name,context_key) values($1,$2,$3,$4,$5)',
+      await admin.query('insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,$3,$4,$5)',
         [id, user, name, name.toLowerCase(), 'project:' + id]);
     }
     const P = 'project:' + project;
@@ -82,13 +82,13 @@ test('connection permission requests: ask without the scope, Owner approves once
     // A delegated connection that can only read the profile, and a raw Binding.
     const tokens = { chatgpt: hash(), raw: hash(), second: hash() };
     const binding = async (name, scopes, keys, entries) => {
-      const id = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      const id = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'OAuth',$2,$3,$4,$5) returning id`, [owner, name, tokens[name], scopes, keys])).rows[0].id;
       if (!entries) return id;
-      await admin.query(`insert into clued_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
+      await admin.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
         values($1,null,$2,$3,$4,'https://clued.example/mcp',now()+interval '30 days','headless')`, [id, owner, name + '-client', name]);
       for (const [resourceId, actions] of entries) {
-        await admin.query(`insert into clued_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
+        await admin.query(`insert into whimwren_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
           values($1,'scope',$2,'canonical',$3)`, [id, resourceId, actions]);
       }
       return id;
@@ -118,7 +118,7 @@ test('connection permission requests: ask without the scope, Owner approves once
     };
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
     const writeOn = (who, context, action = 'write') => admin.query(
-      'select (clued_private.resolve_binding_action_v12($1,$2,$3,$4)).id', [tokens[who], 'context:write', context, action]);
+      'select (whimwren_private.resolve_binding_action_v12($1,$2,$3,$4)).id', [tokens[who], 'context:write', context, action]);
 
     // --- Before: the connection cannot write the project. ---
     await assert.rejects(() => writeOn('chatgpt', P), /binding_not_authorized/);
@@ -126,18 +126,18 @@ test('connection permission requests: ask without the scope, Owner approves once
     // --- A read-only connection asks for write on the project and Global. ---
     const ask = { action: 'connection.permission', resources: [`permission:${P}/write`, 'permission:global/write'],
       idempotency_key: 'chatgpt:m2-write', agent_note: '要把 M2 的安装测试结果记进任务' };
-    const created = committed(await agent('chatgpt', 'clued_owner_request_v1', ask));
+    const created = committed(await agent('chatgpt', 'whimwren_owner_request_v1', ask));
     const request = created.request;
     assert.equal(request.status, 'pending');
     assert.equal(request.action, 'connection.permission');
     assert.equal(request.confirm_path, `/confirm/${request.request_id}`);
-    assert.equal(committed(await agent('chatgpt', 'clued_owner_request_v1', ask)).replayed, true);
+    assert.equal(committed(await agent('chatgpt', 'whimwren_owner_request_v1', ask)).replayed, true);
     // It reads its own request although it cannot read Global.
-    assert.equal((await agent('chatgpt', 'clued_owner_request_status_v1', { request_id: request.request_id })).request.status,
+    assert.equal((await agent('chatgpt', 'whimwren_owner_request_status_v1', { request_id: request.request_id })).request.status,
       'pending');
 
     // --- What cannot be asked. ---
-    const refused = async (input, pattern, who = 'chatgpt') => assert.rejects(() => agent(who, 'clued_owner_request_v1',
+    const refused = async (input, pattern, who = 'chatgpt') => assert.rejects(() => agent(who, 'whimwren_owner_request_v1',
       { action: 'connection.permission', idempotency_key: 'k-' + hash().slice(0, 12), ...input }), pattern);
     await refused({ resources: ['permission:project:not-a-uuid/write'] }, /owner_request_permission_invalid/);
     await refused({ resources: [`permission:${P}/delete`] }, /owner_request_permission_invalid/);
@@ -150,11 +150,11 @@ test('connection permission requests: ask without the scope, Owner approves once
     // A raw Binding has no connection authorization to widen.
     await refused({ resources: [`permission:${P}/write`] }, /binding_not_authorized/, 'raw');
     // Another connection cannot read this connection's request without its own scope.
-    await assert.rejects(() => agent('second', 'clued_owner_request_status_v1', { request_id: request.request_id }),
+    await assert.rejects(() => agent('second', 'whimwren_owner_request_status_v1', { request_id: request.request_id }),
       /binding_not_authorized/);
 
     // --- The Owner's view names each context and action and the connection. ---
-    const view = await native('clued_owner_request_view_v1', { request_id: request.request_id });
+    const view = await native('whimwren_owner_request_view_v1', { request_id: request.request_id });
     assert.equal(view.default_choice, 'once');
     assert.equal(view.view.action_title, '给发起请求的连接加权限');
     assert.deepEqual(view.view.permissions.map(({ context, context_name, action }) => [context, context_name, action]),
@@ -166,21 +166,21 @@ test('connection permission requests: ask without the scope, Owner approves once
     assert.equal(view.view.request.agent_note_unverified, '要把 M2 的安装测试结果记进任务');
 
     // --- Only "once", only for the requester, only from a request. ---
-    assert.equal((await native('clued_owner_grant_confirmation_issue_v1', { request_id: request.request_id, choice: 'grant' }))
+    assert.equal((await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: request.request_id, choice: 'grant' }))
       .error_code, 'owner_grant_choice_invalid');
-    assert.equal((await native('clued_owner_grant_confirmation_issue_v1',
+    assert.equal((await native('whimwren_owner_grant_confirmation_issue_v1',
       { request_id: request.request_id, choice: 'once', grantee: 'any_agent' })).error_code, 'owner_grant_choice_invalid');
-    assert.equal((await native('clued_owner_grant_confirmation_issue_v1',
+    assert.equal((await native('whimwren_owner_grant_confirmation_issue_v1',
       { action: 'connection.permission', resources: [`permission:${P}/write`] })).error_code, 'owner_grant_action_request_only');
 
     // --- Approve: the same connection gains exactly what was asked. ---
-    const issued = await native('clued_owner_grant_confirmation_issue_v1', { request_id: request.request_id, choice: 'once' });
+    const issued = await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: request.request_id, choice: 'once' });
     assert.equal(issued.status, 'issued', JSON.stringify(issued));
     assert.equal(issued.confirmation_view.permissions.length, 2);
-    const given = committed(await native('clued_owner_grant_v1',
+    const given = committed(await native('whimwren_owner_grant_v1',
       { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest }));
     assert.equal(given.grant.action, 'connection.permission');
-    const status = await agent('chatgpt', 'clued_owner_request_status_v1', { request_id: request.request_id });
+    const status = await agent('chatgpt', 'whimwren_owner_request_status_v1', { request_id: request.request_id });
     assert.equal(status.request.status, 'approved_once');
     assert.equal(status.request.grant.uses, 1);
 
@@ -189,53 +189,53 @@ test('connection permission requests: ask without the scope, Owner approves once
     // Nothing beyond the request: no close, no other project, profile unchanged.
     await assert.rejects(() => writeOn('chatgpt', P, 'close'), /resource_action_not_authorized/);
     await assert.rejects(() => writeOn('chatgpt', 'project:' + foreign), /binding_not_authorized/);
-    const row = (await admin.query('select scopes,context_keys from public.clued_agent_bindings where id=$1', [chatgpt])).rows[0];
+    const row = (await admin.query('select scopes,context_keys from public.whimwren_agent_bindings where id=$1', [chatgpt])).rows[0];
     assert.deepEqual(row.scopes, ['context:read', 'context:write']);
     assert.deepEqual(row.context_keys.sort(), ['global', P, 'profile'].sort());
-    assert.deepEqual((await admin.query(`select resource_id,actions from clued_private.authorization_entries_v12
+    assert.deepEqual((await admin.query(`select resource_id,actions from whimwren_private.authorization_entries_v12
       where binding_id=$1 order by resource_id`, [chatgpt])).rows,
     [{ resource_id: 'global', actions: ['write'] }, { resource_id: 'profile', actions: ['read'] },
       { resource_id: P, actions: ['write'] }].sort((a, b) => a.resource_id.localeCompare(b.resource_id)));
     // The connection keeps its expiry; the change is audited and the grant used up.
-    const audit = (await admin.query(`select operation,version from clued_private.authorization_audit_v12
+    const audit = (await admin.query(`select operation,version from whimwren_private.authorization_audit_v12
       where binding_id=$1 order by recorded_at`, [chatgpt])).rows;
     assert.ok(audit.some((row) => row.operation === 'sources_projection' && row.version === '1'));
     assert.deepEqual(audit.filter((row) => row.operation === 'extend'), [{ operation: 'extend', version: '2' }]);
-    assert.equal((await admin.query(`select clued_private.owner_grant_consume_v1($1,$2,'connection.permission',$3,null) v`,
+    assert.equal((await admin.query(`select whimwren_private.owner_grant_consume_v1($1,$2,'connection.permission',$3,null) v`,
       [owner, chatgpt, [`permission:${P}/write`]])).rows[0].v, null);
     // The gateway's status check reports the live scopes.
-    const live = await workerGatewayRpc(workerCaller,'clued_authorization_status_v12',tokens.chatgpt);
+    const live = await workerGatewayRpc(workerCaller,'whimwren_authorization_status_v12',tokens.chatgpt);
     assert.equal(live.active, true);
     assert.deepEqual(live.scopes, ['context:read', 'context:write']);
     // Asking again for what it now has is refused.
     await refused({ resources: [`permission:${P}/write`] }, /owner_request_permission_already_granted/);
 
     // --- A connection revoked before approval gains nothing. ---
-    const pending = committed(await agent('second', 'clued_owner_request_v1',
+    const pending = committed(await agent('second', 'whimwren_owner_request_v1',
       { action: 'connection.permission', resources: [`permission:${P}/read`], idempotency_key: 'second:m2-read' })).request;
-    const late = await native('clued_owner_grant_confirmation_issue_v1', { request_id: pending.request_id, choice: 'once' });
+    const late = await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: pending.request_id, choice: 'once' });
     assert.equal(late.status, 'issued', JSON.stringify(late));
-    await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [second]);
-    const failed = await native('clued_owner_grant_v1', { confirmation_token: late.confirmation_token, view_digest: late.view_digest });
+    await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [second]);
+    const failed = await native('whimwren_owner_grant_v1', { confirmation_token: late.confirmation_token, view_digest: late.view_digest });
     assert.equal(failed.status, 'rejected');
     assert.equal(failed.error_code, 'connection_permission_connection_inactive');
-    assert.equal((await admin.query('select status from clued_private.owner_requests_v1 where id=$1', [pending.request_id]))
+    assert.equal((await admin.query('select status from whimwren_private.owner_requests_v1 where id=$1', [pending.request_id]))
       .rows[0].status, 'pending');
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.owner_grants_v1 where request_id=$1`,
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.owner_grants_v1 where request_id=$1`,
       [pending.request_id])).rows[0].n, 0);
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.authorization_entries_v12
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.authorization_entries_v12
       where binding_id=$1 and resource_id=$2`, [second, P])).rows[0].n, 0);
 
     // --- Agents cannot reach the door or the helpers. ---
     for (const fn of ['connection_permission_apply_v1($1,$2)', 'connection_permission_binding_v1($1)']) {
       const args = fn.includes('$2') ? [owner, uuid()] : [tokens.chatgpt];
-      await assert.rejects(() => anon.query(`select clued_private.${fn}`, args), /permission denied/);
-      await assert.rejects(() => human.query(`select clued_private.${fn}`, args), /permission denied/);
+      await assert.rejects(() => anon.query(`select whimwren_private.${fn}`, args), /permission denied/);
+      await assert.rejects(() => human.query(`select whimwren_private.${fn}`, args), /permission denied/);
     }
     // The complete successor chain keeps the qualified gateway/CI surface;
     // the source-specific old closeout replay was tested at its own boundary.
     await assertGatewayCloseoutBoundary(admin);
-    assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
+    assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => undefined);
     await stopCluster(server);

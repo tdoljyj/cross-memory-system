@@ -6,15 +6,15 @@ import {makeJobV2} from '../../../work/actions-hosted-migration/independent-ci-v
 import {makeIndependentPublicationIdentity} from '../../../scripts/ci/clued-independent-publication-identity.mjs';
 
 const MIGRATION=new URL('../supabase/migrations/20261111064000_ci_database_lint_type_fixes_v1.sql',import.meta.url);
-const PRINCIPAL='clued_private.ci_scan_start_verify_principal_v1(uuid,jsonb)';
-const ABORT='clued_private.work_claim_independent_abort_v1(text,jsonb)';
-const OLD_COMMAND='    return clued_private.work_claim_ci_command_v1(p_binding_id,p_input);';
+const PRINCIPAL='whimwren_private.ci_scan_start_verify_principal_v1(uuid,jsonb)';
+const ABORT='whimwren_private.work_claim_independent_abort_v1(text,jsonb)';
+const OLD_COMMAND='    return whimwren_private.work_claim_ci_command_v1(p_binding_id,p_input);';
 const NEW_COMMAND="    raise exception 'ci_scan_start_verify_action_forbidden' using errcode='22023';";
 const OLD_RECEIPT='r.object_id=p.claim_id and r.metadata';
 const NEW_RECEIPT='r.object_id=p.claim_id::text and r.metadata';
-const GUARDED=['public.clued_work_verify_v1(text,jsonb)',
-  'clued_private.work_claim_verify_before_execution_v1(text,jsonb)',
-  'clued_private.ci_scan_start_native_source_current_v1()'];
+const GUARDED=['public.whimwren_work_verify_v1(text,jsonb)',
+  'whimwren_private.work_claim_verify_before_execution_v1(text,jsonb)',
+  'whimwren_private.ci_scan_start_native_source_current_v1()'];
 const changedOnce=(text,before,after)=>{
   assert.equal(text.split(before).length,2,'one exact source anchor');
   return text.replace(before,after);
@@ -29,9 +29,9 @@ test('G4 type repairs preserve ordinary verification, abort replay and all autho
   const definition=async signature=>(await one('select pg_get_functiondef($1::regprocedure) v',[signature])).v;
   const metadata=async signature=>one(`select proowner::regrole::text owner,proacl::text acl,prosecdef,provolatile,proconfig
     from pg_proc where oid=$1::regprocedure`,[signature]);
-  const receipts=async()=>Number((await one('select count(*) n from public.clued_audit_receipts where user_id=$1',[user])).n);
-  const verify=input=>one('select clued_private.ci_scan_start_verify_principal_v1($1,$2::jsonb) v',[binding,input]).then(r=>r.v);
-  const abort=input=>one('select clued_private.work_claim_independent_abort_v1($1,$2::jsonb) v',[token,input]).then(r=>r.v);
+  const receipts=async()=>Number((await one('select count(*) n from public.whimwren_audit_receipts where user_id=$1',[user])).n);
+  const verify=input=>one('select whimwren_private.ci_scan_start_verify_principal_v1($1,$2::jsonb) v',[binding,input]).then(r=>r.v);
+  const abort=input=>one('select whimwren_private.work_claim_independent_abort_v1($1,$2::jsonb) v',[token,input]).then(r=>r.v);
   const repair=await fs.readFile(MIGRATION,'utf8');
   const input={scope,claim_id:claim.claim_id,changed_paths:['work/ci-scheduling-fixture/lint.mjs']};
   try{
@@ -46,8 +46,8 @@ test('G4 type repairs preserve ordinary verification, abort replay and all autho
       testSha:sha('lint-head'),sourceManifestSha256:digest('lint-source'),role:'gitleaks',attempt:1,createdAt:new Date().toISOString()});
     const identity=makeIndependentPublicationIdentity({job,claim:{claim_id:claim.claim_id,fence:Number(claim.fence),
       execution_epoch:Number(claim.execution_epoch)},controller_id:uuid()});
-    assert.equal((await one('select clued_private.work_claim_independent_identity_valid_v1($1::jsonb) valid',[identity])).valid,true);
-    const publication=(await one(`insert into clued_private.work_claim_publications_v1
+    assert.equal((await one('select whimwren_private.work_claim_independent_identity_valid_v1($1::jsonb) valid',[identity])).valid,true);
+    const publication=(await one(`insert into whimwren_private.work_claim_publications_v1
       (user_id,claim_id,execution_epoch,repository,head_sha,pr_ref,run_id,publication_key,independent_identity)
       values($1,$2,$3,$4,$5,$6,null,$7,$8) returning publication_id`,
       [user,claim.claim_id,claim.execution_epoch,job.repo,job.headSha,job.repo+'#888',identity.publication_key,identity])).publication_id;
@@ -81,7 +81,7 @@ test('G4 type repairs preserve ordinary verification, abort replay and all autho
       for(const action of [null,'','ci_nodes_status','publication_abort_independent','scan_start_independent','unknown'])
         await assert.rejects(()=>verify({...input,action}),{code:'22023',message:'ci_scan_start_verify_action_forbidden'});
       assert.equal(await receipts(),before);
-      assert.equal((await one("select to_regprocedure('clued_private.work_claim_ci_command_v1(uuid,jsonb)') v")).v,null);
+      assert.equal((await one("select to_regprocedure('whimwren_private.work_claim_ci_command_v1(uuid,jsonb)') v")).v,null);
     });
     await t.test('abort uses actual text receipt ids, and a lost response replays the same receipt exactly once',async()=>{
       const before=await receipts(),first=await abort(request);
@@ -89,7 +89,7 @@ test('G4 type repairs preserve ordinary verification, abort replay and all autho
       const second=await abort(request);
       assert.equal(second.status,'committed');assert.equal(second.replayed,true);assert.equal(second.receipt_id,first.receipt_id);
       assert.equal(await receipts(),before+1);
-      const receipt=await one('select object_id,operation,metadata from public.clued_audit_receipts where id=$1',[first.receipt_id]);
+      const receipt=await one('select object_id,operation,metadata from public.whimwren_audit_receipts where id=$1',[first.receipt_id]);
       assert.equal(receipt.object_id,claim.claim_id);assert.equal(receipt.operation,'work_claim_publication_abort_independent');
       assert.equal(receipt.metadata.publication_id,publication);
       await assert.rejects(()=>abort({...request,publisher_stopped:false}),{code:'22023'});
@@ -113,8 +113,8 @@ test('G4 type repairs preserve ordinary verification, abort replay and all autho
       for(const [signature,body,meta] of guarded){assert.equal(await definition(signature),body);assert.deepEqual(await metadata(signature),meta);}
       for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
         const client=await f.connect(role);
-        await assert.rejects(()=>client.query('select clued_private.ci_scan_start_verify_principal_v1($1,$2::jsonb)',[binding,input]),{code:'42501'});
-        await assert.rejects(()=>client.query('select clued_private.work_claim_independent_abort_v1($1,$2::jsonb)',[token,request]),{code:'42501'});
+        await assert.rejects(()=>client.query('select whimwren_private.ci_scan_start_verify_principal_v1($1,$2::jsonb)',[binding,input]),{code:'42501'});
+        await assert.rejects(()=>client.query('select whimwren_private.work_claim_independent_abort_v1($1,$2::jsonb)',[token,request]),{code:'42501'});
       }
       await assert.rejects(()=>admin.query(repair),{code:'55000'});
       assert.equal(await definition(PRINCIPAL),principal);assert.equal(await definition(ABORT),abortDefinition);

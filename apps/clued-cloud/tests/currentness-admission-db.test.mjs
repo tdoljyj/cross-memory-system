@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
 import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, setWorkerGatewayCaller, workerGatewayRpc, CLOSEOUT_MIGRATION, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,7 +42,10 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     // The terminal-source fixture below is a historical v1 Project. Preserve
     // that receipt family, then apply the real closeout before testing G6.
-    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql') && name !== CLOSEOUT_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+    // Hold the authorization successors and the rename expand back: they are replayed in
+    // production order (successors on the old names, then the expand). Replaying the
+    // successors after the expand would add a foreign key to the authorizations_v12 view.
+    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql') && name !== CLOSEOUT_MIGRATION && name !== EXPAND_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
@@ -49,7 +53,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     const userId = uuid();
     const tokenHash = hash();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'admission@example.invalid',now())", [userId]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Currentness admission test',$2,
         array['context:read','context:write','audit:read'],array['global'])`, [userId, tokenHash]);
     const anon = server.getPgClient();
@@ -64,22 +68,22 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     // A global-scope change invalidates both Global projections; admission waits for
     // the refresh Worker. This drains the queue the way the Worker does.
     const workerToken = hash();
-    const workerId = (await admin.query(`insert into public.clued_agent_bindings
+    const workerId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'system','Projection refresh Worker',$2,array['context:read'],array['*']) returning id`,
     [userId, workerToken])).rows[0].id;
-    await admin.query(`insert into clued_private.projection_builder_grants
+    await admin.query(`insert into whimwren_private.projection_builder_grants
       (binding_id,user_id,target_scope,projection_key,granted_by)
       values($1,$2,'global','global.priority_frontier','test-worker'),
             ($1,$2,'global','global.__aggregate__','test-worker')`, [workerId, userId]);
     const worker = async (name, input = {}) => await workerGatewayRpc(workerCaller, name, workerToken, input);
     const drainProjections = async () => {
       for (let round = 0; round < 6; round += 1) {
-        await admin.query(`update clued_private.projection_refresh_jobs set next_attempt_at=now()
+        await admin.query(`update whimwren_private.projection_refresh_jobs set next_attempt_at=now()
           where user_id=$1 and status in ('queued','failed')`, [userId]);
-        const claim = await worker('clued_mcp_projection_refresh_claim');
+        const claim = await worker('whimwren_mcp_projection_refresh_claim');
         if (!claim.lease_id) return;
-        const applied = await worker('clued_mcp_projection_refresh_apply', {
+        const applied = await worker('whimwren_mcp_projection_refresh_apply', {
           projection_key: claim.projection_key, lease_id: claim.lease_id,
           expected_invalidation_revision: claim.expected_invalidation_revision,
           expected_source_vector_digest: claim.expected_source_vector_digest,
@@ -89,27 +93,27 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       throw new Error('projection refresh did not converge');
     };
     const globalProjectionsPending = async () => (await admin.query(`select count(*)::int n
-      from clued_private.projection_invalidation_heads where user_id=$1 and target_scope='global'
+      from whimwren_private.projection_invalidation_heads where user_id=$1 and target_scope='global'
         and invalidation_revision>resolved_through_revision`, [userId])).rows[0].n;
-    const restored = await rpc('clued_mcp_restore', { context_key: 'global', response_view: 'structured' });
+    const restored = await rpc('whimwren_mcp_restore', { context_key: 'global', response_view: 'structured' });
     const session = (await admin.query(`select id,restored_currentness_digest,restored_currentness_vector
-      from public.clued_continuity_sessions where token_hash=encode(extensions.digest($1,'sha256'),'hex')`,
+      from public.whimwren_continuity_sessions where token_hash=encode(extensions.digest($1,'sha256'),'hex')`,
     [restored.session_token])).rows[0];
     assert.equal(session.restored_currentness_vector.schema, 'clued.currentness-vector.v1');
-    await admin.query(`insert into public.clued_context_events
+    await admin.query(`insert into public.whimwren_context_events
       (user_id,context_key,session_id,binding_id,event_type,payload,audit_visibility)
       select $1,'global',$2,s.binding_id,'decision',
         '{"marker":"hidden authority"}'::jsonb,'audit_only'
-      from public.clued_continuity_sessions s where s.id=$2`, [userId, session.id]);
-    const hiddenVector = (await admin.query(`select clued_private.currentness_vector(s.user_id,s.context_key,s.binding_id) vector
-      from public.clued_continuity_sessions s where s.id=$1`, [session.id])).rows[0].vector;
+      from public.whimwren_continuity_sessions s where s.id=$2`, [userId, session.id]);
+    const hiddenVector = (await admin.query(`select whimwren_private.currentness_vector(s.user_id,s.context_key,s.binding_id) vector
+      from public.whimwren_continuity_sessions s where s.id=$1`, [session.id])).rows[0].vector;
     assert.deepEqual(hiddenVector, session.restored_currentness_vector);
-    const hiddenDigest = (await admin.query(`select clued_private.currentness_hash(
-      clued_private.currentness_vector(s.user_id,s.context_key,s.binding_id)) digest
-      from public.clued_continuity_sessions s where s.id=$1`, [session.id])).rows[0].digest;
+    const hiddenDigest = (await admin.query(`select whimwren_private.currentness_hash(
+      whimwren_private.currentness_vector(s.user_id,s.context_key,s.binding_id)) digest
+      from public.whimwren_continuity_sessions s where s.id=$1`, [session.id])).rows[0].digest;
     assert.equal(hiddenDigest, session.restored_currentness_digest);
     // Decision-class Events are rejected by the public adapter; seed a pre-guard row.
-    const event = (await admin.query('select clued_private.clued_mcp_append_event_unguarded($1,$2) value', [tokenHash, {
+    const event = (await admin.query('select whimwren_private.whimwren_mcp_append_event_unguarded($1,$2) value', [tokenHash, {
       context_key: 'global', session_token: restored.session_token, base_version: restored.version,
       event_type: 'decision', payload: { marker: 'new current authority' }, idempotency_key: uuid(),
     }])).rows[0].value;
@@ -120,48 +124,48 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       snapshot: { marker: 'after event' }, summary: 'After event', next_action: 'Reconcile authority', coverage,
       idempotency_key: uuid(),
     };
-    const rejected = await rpc('clued_mcp_commit_checkpoint', checkpoint);
+    const rejected = await rpc('whimwren_mcp_commit_checkpoint', checkpoint);
     assert.deepEqual({ status: rejected.status, error: rejected.error },
       { status: 'conflict', error: 'current_truth_changed_since_resume' });
-    assert.equal((await admin.query('select reconciliation_required from public.clued_continuity_sessions where id=$1', [session.id])).rows[0].reconciliation_required, true);
-    assert.equal((await admin.query('select count(*)::integer n from public.clued_context_checkpoints where session_id=$1', [session.id])).rows[0].n, 0);
-    assert.equal((await admin.query('select count(*)::integer n from public.clued_checkpoint_event_absorptions where event_id=$1', [event.event_id])).rows[0].n, 0);
+    assert.equal((await admin.query('select reconciliation_required from public.whimwren_continuity_sessions where id=$1', [session.id])).rows[0].reconciliation_required, true);
+    assert.equal((await admin.query('select count(*)::integer n from public.whimwren_context_checkpoints where session_id=$1', [session.id])).rows[0].n, 0);
+    assert.equal((await admin.query('select count(*)::integer n from public.whimwren_checkpoint_event_absorptions where event_id=$1', [event.event_id])).rows[0].n, 0);
     // The global decision Event invalidated both Global projections: nothing is
     // admission-eligible until the refresh Worker has rebuilt them.
     assert.equal(await globalProjectionsPending(), 2);
     await drainProjections();
     assert.equal(await globalProjectionsPending(), 0);
-    const reconcile = await rpc('clued_mcp_session_reconcile', {
+    const reconcile = await rpc('whimwren_mcp_session_reconcile', {
       context_key: 'global', session_token: restored.session_token,
     });
     assert.equal(reconcile.receipt_kind, 'CURRENTNESS_ADMISSION');
     assert.equal(reconcile.admission_eligible, true);
     assert.notEqual(reconcile.currentness_vector_digest, session.restored_currentness_digest);
-    const committed = await rpc('clued_mcp_commit_checkpoint', checkpoint);
+    const committed = await rpc('whimwren_mcp_commit_checkpoint', checkpoint);
     assert.equal(committed.status, 'committed');
     const saved = (await admin.query(`select committed_currentness_vector,currentness_admission_status
-      from public.clued_context_checkpoints where id=$1`, [committed.checkpoint_id])).rows[0];
+      from public.whimwren_context_checkpoints where id=$1`, [committed.checkpoint_id])).rows[0];
     assert.equal(saved.currentness_admission_status, 'CURRENT');
     assert.equal(saved.committed_currentness_vector.scope.authority_revision, 1);
-    const nextSession = await rpc('clued_mcp_restore', { context_key: 'global', response_view: 'structured' });
-    const search = await rpc('clued_mcp_search_context', {
+    const nextSession = await rpc('whimwren_mcp_restore', { context_key: 'global', response_view: 'structured' });
+    const search = await rpc('whimwren_mcp_search_context', {
       context_key: 'global', session_token: nextSession.session_token,
       query: 'new current authority', include_history: false,
     });
     assert.ok(search.results.some((row) => row.kind === 'event' &&
       Number(row.id) === Number(event.event_id) &&
       row.source_semantics === 'canonical_material_event'));
-    const carrier = (await admin.query(`select carrier_state from clued_private.event_truth_carriers
+    const carrier = (await admin.query(`select carrier_state from whimwren_private.event_truth_carriers
       where event_id=$1`, [event.event_id])).rows[0];
     assert.equal(carrier.carrier_state, 'ACTIVE_UNSTRUCTURED');
-    const primaryBindingId = (await admin.query(`select id from public.clued_agent_bindings
-      where user_id=$1 and token_hash=clued_private.credential_verifier_v1($2)`, [userId, tokenHash])).rows[0].id;
-    const proofReceiptId = (await admin.query(`insert into public.clued_audit_receipts
+    const primaryBindingId = (await admin.query(`select id from public.whimwren_agent_bindings
+      where user_id=$1 and token_hash=whimwren_private.credential_verifier_v1($2)`, [userId, tokenHash])).rows[0].id;
+    const proofReceiptId = (await admin.query(`insert into public.whimwren_audit_receipts
       (user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
       values($1,$2,'global','continuity_only_resolution_authorized','event',
         $3,1,'{"proof":"verified"}'::jsonb) returning id`,
     [userId, primaryBindingId, String(event.event_id)])).rows[0].id;
-    const resolvedCarrier = await rpc('clued_mcp_event_carrier_transition', {
+    const resolvedCarrier = await rpc('whimwren_mcp_event_carrier_transition', {
       context_key: 'global', source_event_id: event.event_id,
       expected_transition_version: 1, transition: 'resolve',
       proof_receipt_id: proofReceiptId, idempotency_key: uuid(),
@@ -172,15 +176,15 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     // scenario below reconstructs the pre-projection legacy state (a hand-bound
     // Frontier), so detach the system projection's head and binding first; the
     // fence only accepts the single record the projection head points to.
-    await admin.query(`delete from clued_private.projection_record_bindings
+    await admin.query(`delete from whimwren_private.projection_record_bindings
       where user_id=$1 and projection_key='global.priority_frontier'`, [userId]);
-    await admin.query(`delete from clued_private.projection_heads
+    await admin.query(`delete from whimwren_private.projection_heads
       where user_id=$1 and projection_key='global.priority_frontier'`, [userId]);
 
     // T-CUR-28/35/45: a Project terminal source invalidates a preexisting
     // Global frontier; only a separately granted builder can rebuild it.
     const stateId = uuid();
-    const oldFrontier = await rpc('clued_record_mutate', {
+    const oldFrontier = await rpc('whimwren_record_mutate', {
       operation: 'create', id: stateId, record_type: 'state', record_schema_version: 1,
       lifecycle_status: 'active', scope: 'global', idempotency_key: uuid(),
       authority: 'user_explicit', user_confirmed: true, confidence_reason: 'Projection fixture',
@@ -189,24 +193,24 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
         type_fields: { state_kind: 'frontier' }, relations: {} },
     });
     assert.equal(oldFrontier.status, 'committed');
-    await admin.query(`insert into clued_private.projection_record_bindings
+    await admin.query(`insert into whimwren_private.projection_record_bindings
       (record_id,user_id,target_scope,projection_key,projection_owner)
       values($1,$2,'global','global.priority_frontier','fixture_legacy')`, [stateId, userId]);
     const projectId = uuid();
     const projectScope = `project:${projectId}`;
-    await admin.query(`update public.clued_agent_bindings set context_keys=array['global','system:projects']
+    await admin.query(`update public.whimwren_agent_bindings set context_keys=array['global','system:projects']
       where user_id=$1`, [userId]);
-    const legacyProject = async (input) => (await anon.query('select public.clued_project_mutate($1,$2) value', [tokenHash,input])).rows[0].value;
+    const legacyProject = async (input) => (await anon.query('select public.whimwren_project_mutate($1,$2) value', [tokenHash,input])).rows[0].value;
     const createdProject = await legacyProject({
       operation: 'create', canonical_project_id: projectId, project_schema_version: 1,
       idempotency_key: uuid(),
       mutation: { name: 'Released project', certainty_status: 'confirmed', progress_status: 'active' },
     });
     assert.equal(createdProject.status, 'committed');
-    await admin.query(`update public.clued_agent_bindings set context_keys=array['global','system:projects',$2]
+    await admin.query(`update public.whimwren_agent_bindings set context_keys=array['global','system:projects',$2]
       where user_id=$1`, [userId, projectScope]);
     const projectStateId = uuid();
-    const projectState = await rpc('clued_record_mutate', {
+    const projectState = await rpc('whimwren_record_mutate', {
       operation: 'create', id: projectStateId, record_type: 'state', record_schema_version: 1,
       lifecycle_status: 'active', scope: projectScope, idempotency_key: uuid(),
       authority: 'user_explicit', user_confirmed: true, confidence_reason: 'Terminal fixture',
@@ -215,7 +219,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
         type_fields: { state_kind: 'release' }, relations: {} },
     });
     assert.equal(projectState.status, 'committed');
-    const projectStateReceiptId = (await admin.query('select receipt_id from public.clued_memories where id=$1',
+    const projectStateReceiptId = (await admin.query('select receipt_id from public.whimwren_memories where id=$1',
       [projectStateId])).rows[0].receipt_id;
     const completedProject = await legacyProject({
       operation: 'complete', canonical_project_id: projectId, project_schema_version: 1,
@@ -223,25 +227,25 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       mutation: { closure_summary: 'Production deployed', closed_reason: 'Release complete' },
     });
     assert.equal(completedProject.status, 'committed');
-    const terminalReceiptId = (await admin.query('select receipt_id from public.clued_projects where id=$1',
+    const terminalReceiptId = (await admin.query('select receipt_id from public.whimwren_projects where id=$1',
       [projectId])).rows[0].receipt_id;
     await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', await findGatewayCloseoutMigration(root)), 'utf8'));
     await assertGatewayCloseoutBoundary(admin);
-    assert.deepEqual((await rpc('clued_record_list', {
+    assert.deepEqual((await rpc('whimwren_record_list', {
       level: 'global', record_type: 'state',
     })).records, []);
-    assert.equal((await rpc('clued_mcp_currentness_g6_gate', { project_id: projectId })).status,
+    assert.equal((await rpc('whimwren_mcp_currentness_g6_gate', { project_id: projectId })).status,
       'not_ready');
-    const projectOnlyBinding = (await admin.query(`insert into public.clued_agent_bindings
+    const projectOnlyBinding = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Project only',$2,array['context:read'],array[$3])
       returning id`, [userId, hash(), projectScope])).rows[0].id;
-    const projectOnlyBefore = (await admin.query(`select clued_private.currentness_vector($1,$2,$3) value`,
+    const projectOnlyBefore = (await admin.query(`select whimwren_private.currentness_vector($1,$2,$3) value`,
       [userId, projectScope, projectOnlyBinding])).rows[0].value;
     assert.equal(projectOnlyBefore.global_authority_revision, null);
     assert.equal(projectOnlyBefore.authority_unknown, true);
-    const oldFrontierVersion = (await admin.query('select version from public.clued_memories where id=$1', [stateId])).rows[0].version;
-    const changedFrontier = await rpc('clued_record_mutate', {
+    const oldFrontierVersion = (await admin.query('select version from public.whimwren_memories where id=$1', [stateId])).rows[0].version;
+    const changedFrontier = await rpc('whimwren_record_mutate', {
       operation: 'update', id: stateId, record_type: 'state', record_schema_version: 1,
       lifecycle_status: 'active', scope: 'global', base_version: oldFrontierVersion,
       idempotency_key: uuid(), authority: 'user_explicit', user_confirmed: true,
@@ -249,14 +253,14 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       mutation: { content: 'PRODUCTION_DEPLOYED' },
     });
     assert.equal(changedFrontier.status, 'committed');
-    const projectOnlyAfter = (await admin.query(`select clued_private.currentness_vector($1,$2,$3) value`,
+    const projectOnlyAfter = (await admin.query(`select whimwren_private.currentness_vector($1,$2,$3) value`,
       [userId, projectScope, projectOnlyBinding])).rows[0].value;
     assert.deepEqual(projectOnlyAfter, projectOnlyBefore);
     // v2 requires a live Task source and complete source-read capability;
     // this does not weaken the earlier project-only authorization assertions.
-    await admin.query("update public.clued_agent_bindings set context_keys=array['*'] where id=$1", [primaryBindingId]);
+    await admin.query("update public.whimwren_agent_bindings set context_keys=array['*'] where id=$1", [primaryBindingId]);
     const frontierTaskId = uuid();
-    const frontierTask = await rpc('clued_record_mutate', {
+    const frontierTask = await rpc('whimwren_record_mutate', {
       operation: 'create', id: frontierTaskId, record_type: 'task', record_schema_version: 1,
       lifecycle_status: 'active', scope: 'global', idempotency_key: uuid(),
       authority: 'user_explicit', user_confirmed: true, confidence_reason: 'Synthetic Frontier source',
@@ -265,9 +269,9 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
         type_fields: { execution_bucket: 'now' }, relations: {} },
     });
     assert.equal(frontierTask.status, 'committed');
-    const ruleDigest = (await admin.query('select clued_private.frontier_rule_digest_v2() value')).rows[0].value;
-    const frontierVersion = (await admin.query('select version from public.clued_memories where id=$1', [stateId])).rows[0].version;
-    const sourceBinding = await rpc('clued_record_mutate', {
+    const ruleDigest = (await admin.query('select whimwren_private.frontier_rule_digest_v2() value')).rows[0].value;
+    const frontierVersion = (await admin.query('select version from public.whimwren_memories where id=$1', [stateId])).rows[0].version;
+    const sourceBinding = await rpc('whimwren_record_mutate', {
       operation: 'update', id: stateId, record_type: 'state', record_schema_version: 1,
       lifecycle_status: 'active', scope: 'global', base_version: frontierVersion,
       idempotency_key: uuid(), authority: 'user_explicit', user_confirmed: true,
@@ -279,56 +283,56 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     });
     assert.equal(sourceBinding.status, 'committed');
     const bindingId = primaryBindingId;
-    await admin.query(`insert into clued_private.projection_builder_grants
+    await admin.query(`insert into whimwren_private.projection_builder_grants
       (binding_id,user_id,target_scope,projection_key,granted_by)
       values($1,$2,'global','global.priority_frontier','test-admin'),
             ($1,$2,'global','global.__aggregate__','test-admin')`, [bindingId, userId]);
-    const sourceSnapshot = (await admin.query('select clued_private.projection_source_snapshot($1) value', [userId])).rows[0].value;
-    const sourceDigest = (await admin.query('select clued_private.currentness_hash($1::jsonb) value', [sourceSnapshot])).rows[0].value;
+    const sourceSnapshot = (await admin.query('select whimwren_private.projection_source_snapshot($1) value', [userId])).rows[0].value;
+    const sourceDigest = (await admin.query('select whimwren_private.currentness_hash($1::jsonb) value', [sourceSnapshot])).rows[0].value;
     const revisions = (await admin.query(`select projection_key,invalidation_revision
-      from clued_private.projection_invalidation_heads where user_id=$1 and target_scope='global'`, [userId])).rows;
+      from whimwren_private.projection_invalidation_heads where user_id=$1 and target_scope='global'`, [userId])).rows;
     const revision = Object.fromEntries(revisions.map((row) => [row.projection_key, Number(row.invalidation_revision)]));
-    await assert.rejects(() => rpc('clued_mcp_full_global_reconcile', {
+    await assert.rejects(() => rpc('whimwren_mcp_full_global_reconcile', {
       expected_invalidation_revision: revision['global.__aggregate__'],
       expected_source_vector_digest: sourceDigest,
     }), /required_projection_stale/);
-    await assert.rejects(() => rpc('clued_mcp_projection_rebuild', {
+    await assert.rejects(() => rpc('whimwren_mcp_projection_rebuild', {
       projection_key: 'global.priority_frontier', record_id: stateId,
       expected_invalidation_revision: revision['global.priority_frontier'],
       expected_source_vector_digest: '0'.repeat(64),
     }), /projection_source_changed/);
-    const rebuild = await rpc('clued_mcp_projection_rebuild', {
+    const rebuild = await rpc('whimwren_mcp_projection_rebuild', {
       projection_key: 'global.priority_frontier', record_id: stateId,
       expected_invalidation_revision: revision['global.priority_frontier'],
       expected_source_vector_digest: sourceDigest,
     });
     assert.equal(rebuild.status, 'rebuilt');
-    assert.equal((await rpc('clued_record_list', {
+    assert.equal((await rpc('whimwren_record_list', {
       level: 'global', record_type: 'state',
     })).records.length, 1);
-    assert.equal((await admin.query('select content from public.clued_memories where id=$1', [stateId])).rows[0].content,
+    assert.equal((await admin.query('select content from public.whimwren_memories where id=$1', [stateId])).rows[0].content,
       'PRODUCTION_DEPLOYED');
-    await assert.rejects(() => rpc('clued_mcp_full_global_reconcile', {
+    await assert.rejects(() => rpc('whimwren_mcp_full_global_reconcile', {
       expected_invalidation_revision: revision['global.__aggregate__'] - 1,
       expected_source_vector_digest: sourceDigest,
     }), /full_reconcile_cas_conflict/);
-    const full = await rpc('clued_mcp_full_global_reconcile', {
+    const full = await rpc('whimwren_mcp_full_global_reconcile', {
       expected_invalidation_revision: revision['global.__aggregate__'],
       expected_source_vector_digest: sourceDigest,
     });
     assert.equal(full.status, 'reconciled');
-    const gate = await rpc('clued_mcp_currentness_g6_gate', { project_id: projectId });
+    const gate = await rpc('whimwren_mcp_currentness_g6_gate', { project_id: projectId });
     assert.equal(gate.status, 'not_ready');
     assert.ok(gate.missing_requirements.includes('fresh_project_global_receipts'));
 
-    const globalCutover = await rpc('clued_mcp_restore', {
+    const globalCutover = await rpc('whimwren_mcp_restore', {
       context_key: 'global', response_view: 'structured',
     });
-    const cutoverAdmission = await rpc('clued_mcp_session_reconcile', {
+    const cutoverAdmission = await rpc('whimwren_mcp_session_reconcile', {
       context_key: 'global', session_token: globalCutover.session_token,
     });
     assert.equal(cutoverAdmission.admission_eligible, true);
-    const cutoverCheckpoint = await rpc('clued_mcp_commit_checkpoint', {
+    const cutoverCheckpoint = await rpc('whimwren_mcp_commit_checkpoint', {
       context_key: 'global', session_token: globalCutover.session_token,
       base_version: globalCutover.version, snapshot: { release: 'current' },
       summary: 'Fresh Global release checkpoint', next_action: 'Current projection ready',
@@ -336,21 +340,21 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       idempotency_key: uuid(),
     });
     assert.equal(cutoverCheckpoint.status, 'committed');
-    const freshGlobal = await rpc('clued_mcp_restore', {
+    const freshGlobal = await rpc('whimwren_mcp_restore', {
       context_key: 'global', response_view: 'structured',
     });
-    const freshProject = await rpc('clued_mcp_restore', {
+    const freshProject = await rpc('whimwren_mcp_restore', {
       context_key: projectScope, response_view: 'structured',
     });
-    const globalAdmission = await rpc('clued_mcp_session_reconcile', {
+    const globalAdmission = await rpc('whimwren_mcp_session_reconcile', {
       context_key: 'global', session_token: freshGlobal.session_token,
     });
-    const projectAdmission = await rpc('clued_mcp_session_reconcile', {
+    const projectAdmission = await rpc('whimwren_mcp_session_reconcile', {
       context_key: projectScope, session_token: freshProject.session_token,
     });
     assert.equal(globalAdmission.admission_eligible, true);
     assert.equal(projectAdmission.admission_eligible, true);
-    await admin.query(`insert into clued_private.currentness_transport_attestations
+    await admin.query(`insert into whimwren_private.currentness_transport_attestations
       (environment,source_commit,test_digest,all_paths_enforced,evidence,verified_at,verified_by)
       values('production',$1,$2,true,$3::jsonb,now(),'synthetic-test-verifier')`,
     ['a'.repeat(40), 'b'.repeat(64), JSON.stringify({
@@ -360,7 +364,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       live_health_url: 'https://clued.pixelgrav.com/healthz',
       test_files: Array(8).fill('synthetic-fixture'),
     })]);
-    const missingTerminal = await rpc('clued_mcp_currentness_g6_gate', {
+    const missingTerminal = await rpc('whimwren_mcp_currentness_g6_gate', {
       project_id: projectId,
       project_state_receipt_id: projectStateReceiptId,
       project_receipt_id: projectAdmission.currentness_receipt_id,
@@ -370,7 +374,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     });
     assert.equal(missingTerminal.status, 'not_ready');
     assert.ok(missingTerminal.missing_requirements.includes('project_terminal_source_receipts'));
-    const closedGate = await rpc('clued_mcp_currentness_g6_gate', {
+    const closedGate = await rpc('whimwren_mcp_currentness_g6_gate', {
       project_id: projectId,
       __transport_source_commit: 'a'.repeat(40),
       terminal_receipt_id: terminalReceiptId,
@@ -382,7 +386,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     });
     assert.equal(closedGate.status, 'transport_precheck_ready');
     assert.deepEqual(closedGate.missing_requirements, []);
-    const driftedGate = await rpc('clued_mcp_currentness_g6_gate', {
+    const driftedGate = await rpc('whimwren_mcp_currentness_g6_gate', {
       project_id: projectId,
       __transport_source_commit: 'c'.repeat(40),
       terminal_receipt_id: terminalReceiptId,
@@ -394,10 +398,10 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     });
     assert.equal(driftedGate.status, 'not_ready');
     assert.ok(driftedGate.missing_requirements.includes('all_path_checkpoint_enforcement'));
-    await admin.query(`update clued_private.currentness_transport_attestations
+    await admin.query(`update whimwren_private.currentness_transport_attestations
       set evidence=jsonb_set(evidence,'{test_digest}','"unverified"'::jsonb)
       where environment='production'`);
-    const unverifiedGate = await rpc('clued_mcp_currentness_g6_gate', {
+    const unverifiedGate = await rpc('whimwren_mcp_currentness_g6_gate', {
       project_id: projectId,
       terminal_receipt_id: terminalReceiptId,
       project_state_receipt_id: projectStateReceiptId,
@@ -408,23 +412,23 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     });
     assert.equal(unverifiedGate.status, 'not_ready');
     assert.ok(unverifiedGate.missing_requirements.includes('all_path_checkpoint_enforcement'));
-    await admin.query(`update clued_private.currentness_transport_attestations
+    await admin.query(`update whimwren_private.currentness_transport_attestations
       set evidence=jsonb_set(evidence,'{test_digest}',to_jsonb(test_digest))
       where environment='production'`);
 
     // T-CUR-38: a mutation holding the user currentness lock commits before
     // the competing checkpoint evaluates its vector; no partial checkpoint.
-    const raceSession = await rpc('clued_mcp_restore', {
+    const raceSession = await rpc('whimwren_mcp_restore', {
       context_key: 'global', response_view: 'structured',
     });
     const revisionBeforeRace = Number((await admin.query(`select snapshot_revision
-      from clued_private.scope_currentness_heads where user_id=$1 and canonical_scope='global'`,
+      from whimwren_private.scope_currentness_heads where user_id=$1 and canonical_scope='global'`,
     [userId])).rows[0].snapshot_revision);
     await admin.query('begin');
     try {
-      await admin.query(`update public.clued_memories set content='RACE_WINNER',
+      await admin.query(`update public.whimwren_memories set content='RACE_WINNER',
         version=version+1,updated_at=now() where id=$1`, [stateId]);
-      const pendingCheckpoint = rpc('clued_mcp_commit_checkpoint', {
+      const pendingCheckpoint = rpc('whimwren_mcp_commit_checkpoint', {
         context_key: 'global', session_token: raceSession.session_token,
         base_version: raceSession.version, snapshot: { marker: 'old source' },
         summary: 'Concurrent checkpoint', next_action: 'Wait for current truth',
@@ -439,8 +443,8 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       ]);
       assert.deepEqual({ status: raceResult.status, error: raceResult.error },
         { status: 'conflict', error: 'current_truth_changed_since_resume' });
-      assert.equal((await admin.query(`select count(*)::integer n from public.clued_context_checkpoints
-        where session_id=(select id from public.clued_continuity_sessions
+      assert.equal((await admin.query(`select count(*)::integer n from public.whimwren_context_checkpoints
+        where session_id=(select id from public.whimwren_continuity_sessions
           where token_hash=encode(extensions.digest($1,'sha256'),'hex'))`,
       [raceSession.session_token])).rows[0].n, 0);
     } catch (error) {
@@ -448,7 +452,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       throw error;
     }
     const revisionAfterRace = Number((await admin.query(`select snapshot_revision
-      from clued_private.scope_currentness_heads where user_id=$1 and canonical_scope='global'`,
+      from whimwren_private.scope_currentness_heads where user_id=$1 and canonical_scope='global'`,
     [userId])).rows[0].snapshot_revision);
     assert.equal(revisionAfterRace, revisionBeforeRace + 1);
 
@@ -458,16 +462,16 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     const projectC = uuid();
     const scopeB = `project:${projectB}`;
     const scopeC = `project:${projectC}`;
-    await admin.query(`insert into public.clued_projects
+    await admin.query(`insert into public.whimwren_projects
       (id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
       values($1,$3,'Dependency B','dependency b',$4,'confirmed',now()),
             ($2,$3,'Unrelated C','unrelated c',$5,'confirmed',now())`,
     [projectB, projectC, userId, scopeB, scopeC]);
-    await admin.query(`update public.clued_agent_bindings set
+    await admin.query(`update public.whimwren_agent_bindings set
       context_keys=array['global','system:projects',$2,$3,$4]
       where id=$1`, [primaryBindingId, projectScope, scopeB, scopeC]);
     const taskA = uuid();
-    const taskAResult = await rpc('clued_record_mutate', {
+    const taskAResult = await rpc('whimwren_record_mutate', {
       operation: 'create', id: taskA, record_type: 'task', record_schema_version: 1,
       lifecycle_status: 'active', scope: projectScope, idempotency_key: uuid(),
       authority: 'user_explicit', user_confirmed: true, confidence_reason: 'Dependency fixture',
@@ -476,7 +480,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
         type_fields: { execution_bucket: 'next' }, relations: {} },
     });
     assert.equal(taskAResult.status, 'committed');
-    const taskBResult = await rpc('clued_record_mutate', {
+    const taskBResult = await rpc('whimwren_record_mutate', {
       operation: 'create', id: uuid(), record_type: 'task', record_schema_version: 1,
       lifecycle_status: 'active', scope: scopeB, idempotency_key: uuid(),
       authority: 'user_explicit', user_confirmed: true, confidence_reason: 'Dependency fixture',
@@ -486,14 +490,14 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     });
     assert.equal(taskBResult.status, 'committed');
     const readVector = async (scope) => (await admin.query(
-      'select clued_private.currentness_vector($1,$2,$3) value',
+      'select whimwren_private.currentness_vector($1,$2,$3) value',
       [userId, scope, primaryBindingId])).rows[0].value;
     const beforeB = await readVector(scopeB);
     const beforeC = await readVector(scopeC);
     assert.equal(beforeB.dependency_sources.length, 1);
     assert.equal(beforeC.dependency_sources.length, 0);
-    const taskAVersion = (await admin.query('select version from public.clued_memories where id=$1', [taskA])).rows[0].version;
-    const taskAUpdate = await rpc('clued_record_mutate', {
+    const taskAVersion = (await admin.query('select version from public.whimwren_memories where id=$1', [taskA])).rows[0].version;
+    const taskAUpdate = await rpc('whimwren_record_mutate', {
       operation: 'update', id: taskA, record_type: 'task', record_schema_version: 1,
       lifecycle_status: 'active', scope: projectScope, base_version: taskAVersion,
       idempotency_key: uuid(), authority: 'user_explicit', user_confirmed: true,
@@ -504,10 +508,10 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     assert.notDeepEqual(await readVector(scopeB), beforeB);
     assert.deepEqual(await readVector(scopeC), beforeC);
     const beforeGlobalAuthority = await readVector(scopeB);
-    const projectSessionBeforeAuthority = await rpc('clued_mcp_restore', {
+    const projectSessionBeforeAuthority = await rpc('whimwren_mcp_restore', {
       context_key: scopeB, response_view: 'structured',
     });
-    const authorityWrite = await rpc('clued_record_mutate', {
+    const authorityWrite = await rpc('whimwren_record_mutate', {
       operation: 'create', id: uuid(), record_type: 'decision', record_schema_version: 1,
       lifecycle_status: 'active', scope: 'global', idempotency_key: uuid(),
       authority: 'user_explicit', user_confirmed: true, confidence_reason: 'Global authority fixture',
@@ -519,7 +523,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     const afterGlobalAuthority = await readVector(scopeB);
     assert.ok(afterGlobalAuthority.global_authority_revision >
       beforeGlobalAuthority.global_authority_revision);
-    const narrowedCoverage = await rpc('clued_mcp_commit_checkpoint', {
+    const narrowedCoverage = await rpc('whimwren_mcp_commit_checkpoint', {
       context_key: scopeB, session_token: projectSessionBeforeAuthority.session_token,
       base_version: projectSessionBeforeAuthority.version,
       snapshot: { task: 'B' }, summary: 'Old B summary', next_action: 'Old B action',
@@ -541,6 +545,8 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
       await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8'));
     }
     await assertAuthorizationSuccessorBoundary(admin, authorizationBefore);
+    await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', EXPAND_MIGRATION), 'utf8'));
+    await assertGatewayCloseoutBoundary(admin);
 
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});

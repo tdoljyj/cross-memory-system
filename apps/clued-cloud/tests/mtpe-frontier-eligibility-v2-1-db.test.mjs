@@ -51,15 +51,15 @@ test('frontier eligibility v2.1 resolves an empty frontier as NONE and narrows t
     const hostToken = hash();
     const builderToken = hash();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'mtpe-v21@example.invalid',now())", [userId]);
-    await admin.query(`insert into public.clued_agent_bindings
+    await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Host',$2,array['context:read','context:write','audit:read'],array['*'])`,
     [userId, hostToken]);
-    const builderId = (await admin.query(`insert into public.clued_agent_bindings
+    const builderId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'system','MTPE Projection Builder',$2,array['context:read'],array['*']) returning id`,
     [userId, builderToken])).rows[0].id;
-    await admin.query(`insert into clued_private.projection_builder_grants
+    await admin.query(`insert into whimwren_private.projection_builder_grants
       (binding_id,user_id,target_scope,projection_key,granted_by)
       values($1,$2,'global','global.priority_frontier','owner-approved-test'),
             ($1,$2,'global','global.__aggregate__','owner-approved-test')`, [builderId, userId]);
@@ -74,20 +74,20 @@ test('frontier eligibility v2.1 resolves an empty frontier as NONE and narrows t
     await setWorkerGatewayCaller(workerCaller);
     const rpc = async (token, name, input = {}) =>
       await workerGatewayRpc(workerCaller, name, token, input);
-    const write = (input) => rpc(hostToken, 'clued_record_mutate', input);
-    const snapshot = () => rpc(hostToken, 'clued_mcp_mtpe_snapshot');
-    const validate = () => rpc(hostToken, 'clued_mcp_mtpe_validate');
+    const write = (input) => rpc(hostToken, 'whimwren_record_mutate', input);
+    const snapshot = () => rpc(hostToken, 'whimwren_mcp_mtpe_snapshot');
+    const validate = () => rpc(hostToken, 'whimwren_mcp_mtpe_validate');
     const row = (view, id) => view.candidate_universe.find((entry) => entry.record_id === id);
     const frontierProjection = async () => (await admin.query(`select type_fields
-      from public.clued_memories where user_id=$1 and record_type='state'
+      from public.whimwren_memories where user_id=$1 and record_type='state'
         and type_fields->>'projection_key'='global.priority_frontier'`, [userId])).rows[0]?.type_fields;
     const rebuildFrontier = async () => {
-      await admin.query(`update clued_private.projection_refresh_jobs
+      await admin.query(`update whimwren_private.projection_refresh_jobs
         set next_attempt_at=case when projection_key='global.priority_frontier'
           then now() else now()+interval '1 hour' end where user_id=$1`, [userId]);
-      const claim = await rpc(builderToken, 'clued_mcp_projection_refresh_claim');
+      const claim = await rpc(builderToken, 'whimwren_mcp_projection_refresh_claim');
       assert.equal(claim.projection_key, 'global.priority_frontier', JSON.stringify(claim));
-      return rpc(builderToken, 'clued_mcp_projection_refresh_apply', {
+      return rpc(builderToken, 'whimwren_mcp_projection_refresh_apply', {
         projection_key: claim.projection_key, lease_id: claim.lease_id,
         expected_invalidation_revision: claim.expected_invalidation_revision,
         expected_source_vector_digest: claim.expected_source_vector_digest,
@@ -97,7 +97,7 @@ test('frontier eligibility v2.1 resolves an empty frontier as NONE and narrows t
     // Project-scoped fixtures avoid clued_now_global_uidx (one global 'now' Task per user).
     const projectId = uuid();
     const scope = `project:${projectId}`;
-    assert.equal((await rpc(hostToken, 'clued_project_mutate_v2', {
+    assert.equal((await rpc(hostToken, 'whimwren_project_mutate_v2', {
       operation: 'create', canonical_project_id: projectId, project_schema_version: 2,
       idempotency_key: uuid(),
       mutation: { name: 'MTPE Eligibility', progress_status: 'active' },
@@ -118,10 +118,10 @@ test('frontier eligibility v2.1 resolves an empty frontier as NONE and narrows t
 
     const urgent = { criticality: 'CRITICAL', priority: 100, current_frontier_blocking: true,
       downstream_unlock_value: 15, user_product_impact: 15, time_sensitivity: 10 };
-    const g6ActionMissing = async () => (await rpc(hostToken, 'clued_mcp_currentness_g6_gate', {
+    const g6ActionMissing = async () => (await rpc(hostToken, 'whimwren_mcp_currentness_g6_gate', {
       project_id: projectId })).missing_requirements?.includes('authoritative_current_action') ?? false;
     const globalAction = async () => (await admin.query(
-      "select clued_private.authoritative_current_action_v1($1,'global') value", [userId])).rows[0].value;
+      "select whimwren_private.authoritative_current_action_v1($1,'global') value", [userId])).rows[0].value;
 
     // 1. Title fallback: Tasks only, negations are not holds, structured release wins,
     //    and only the hyphenated / underscored do-not-recommend token counts.
@@ -171,7 +171,7 @@ test('frontier eligibility v2.1 resolves an empty frontier as NONE and narrows t
     const rebuilt = await rebuildFrontier();
     assert.equal(rebuilt.status, 'rebuilt', JSON.stringify(rebuilt));
     assert.equal(rebuilt.frontier_status, 'NO_ELIGIBLE_CANDIDATE');
-    const source = (await admin.query('select clued_private.frontier_task_source_v2($1,$2) value',
+    const source = (await admin.query('select whimwren_private.frontier_task_source_v2($1,$2) value',
       [userId, await frontierProjection()])).rows[0].value;
     assert.equal(source.status, 'NONE');
     assert.equal(source.action, null);
@@ -183,19 +183,19 @@ test('frontier eligibility v2.1 resolves an empty frontier as NONE and narrows t
       'a current empty Frontier must not be reported as a missing authoritative action');
     // A newly eligible Task makes the stored empty Frontier stale again.
     const revivedId = await createTask('Newly eligible task', { execution_bucket: 'next' });
-    assert.equal((await admin.query('select clued_private.frontier_task_source_v2($1,$2) value',
+    assert.equal((await admin.query('select whimwren_private.frontier_task_source_v2($1,$2) value',
       [userId, await frontierProjection()])).rows[0].value.status, 'PROJECTION_REQUIRED');
     assert.equal((await rebuildFrontier()).frontier_status, 'SELECTED');
     assert.equal((await frontierProjection()).source_task.id, revivedId);
 
     // 3. The regression suite also passes for a user who already has a global 'now' Task.
-    await admin.query(`insert into public.clued_memories(user_id,title,content,record_type,
+    await admin.query(`insert into public.whimwren_memories(user_id,title,content,record_type,
         record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,
         authority,confidence_reason,content_hash)
       values($1,'Existing global now','fixture','task',1,'active','global',
         '{"execution_bucket":"now"}','{}','{}','observed','existing now fixture',repeat('0',64))`,
     [userId]);
-    const suite = (await admin.query('select clued_private.mtpe_frontier_regression_suite($1) value',
+    const suite = (await admin.query('select whimwren_private.mtpe_frontier_regression_suite($1) value',
       [userId])).rows[0].value;
     assert.equal(suite.status, 'pass', JSON.stringify(suite));
     assert.equal(suite.classification.length, 19);
@@ -210,28 +210,28 @@ test('frontier eligibility v2.1 resolves an empty frontier as NONE and narrows t
       authority: 'observed', confidence_reason: 'Leave no selectable project Task',
       mutation: { closure_summary: 'Done' },
     })).status, 'committed');
-    const restored = await rpc(hostToken, 'clued_mcp_restore', {
+    const restored = await rpc(hostToken, 'whimwren_mcp_restore', {
       context_key: 'global', response_view: 'structured' });
-    const shadowEvent = await rpc(hostToken, 'clued_mcp_append_event', {
+    const shadowEvent = await rpc(hostToken, 'whimwren_mcp_append_event', {
       context_key: 'global', session_token: restored.session_token, base_version: restored.version,
       event_type: 'action', payload: { marker: 'direct work_log action' }, idempotency_key: uuid(),
     });
     assert.equal(shadowEvent.status, 'appended', JSON.stringify(shadowEvent));
-    assert.equal((await admin.query(`select carrier_state from clued_private.event_truth_carriers
+    assert.equal((await admin.query(`select carrier_state from whimwren_private.event_truth_carriers
       where event_id=$1`, [shadowEvent.event_id])).rows[0].carrier_state, 'ACTIVE_UNSTRUCTURED');
     const shadowedSuite = (await admin.query(
-      'select clued_private.mtpe_frontier_regression_suite($1) value', [userId])).rows[0].value;
+      'select whimwren_private.mtpe_frontier_regression_suite($1) value', [userId])).rows[0].value;
     assert.equal(shadowedSuite.status, 'pass', JSON.stringify(shadowedSuite));
     assert.equal(shadowedSuite.end_to_end.find((entry) => entry.case === 'E02 held never selected').got,
       null, 'the shadowed ready control cannot be selected, and that must not fail the gate');
-    assert.equal((await admin.query(`select count(*)::int n from public.clued_memories
+    assert.equal((await admin.query(`select count(*)::int n from public.whimwren_memories
       where user_id=$1 and title like 'MTPE-REG%'`, [userId])).rows[0].n, 0);
 
     // 4. Grants: the suite and the continuity contract are private to the owner role.
     for (const role of ['anon', 'authenticated', 'service_role']) {
-      for (const signature of ['clued_private.mtpe_frontier_regression_suite(uuid)',
-        'clued_private.mtpe_recommendation_hold(jsonb,text)',
-        'clued_private.reconcile_approved_direct_event_continuity_once_v1(uuid,text,uuid,uuid,boolean)']) {
+      for (const signature of ['whimwren_private.mtpe_frontier_regression_suite(uuid)',
+        'whimwren_private.mtpe_recommendation_hold(jsonb,text)',
+        'whimwren_private.reconcile_approved_direct_event_continuity_once_v1(uuid,text,uuid,uuid,boolean)']) {
         assert.equal((await admin.query('select has_function_privilege($1,$2,\'execute\') ok',
           [role, signature])).rows[0].ok, false, `${role} ${signature}`);
       }
@@ -240,17 +240,17 @@ test('frontier eligibility v2.1 resolves an empty frontier as NONE and narrows t
     // 5. The direct-Event continuity contract is bound to its manifest owner and fails
     //    closed when the exact Events are absent or changed; execution needs approval.
     await assert.rejects(() => admin.query(
-      'select clued_private.reconcile_approved_direct_event_continuity_once_v1($1)', [userId]),
+      'select whimwren_private.reconcile_approved_direct_event_continuity_once_v1($1)', [userId]),
     /direct_continuity_owner_invalid/);
     const owner = '2ddd1804-b1e5-4916-89fb-3b87fae11ee6';
     await assert.rejects(() => admin.query(
-      'select clued_private.reconcile_approved_direct_event_continuity_once_v1($1)', [owner]),
+      'select whimwren_private.reconcile_approved_direct_event_continuity_once_v1($1)', [owner]),
     /direct_continuity_source_changed event=1218/);
     await assert.rejects(() => admin.query(
-      'select clued_private.reconcile_approved_direct_event_continuity_once_v1($1,null,null,null,true)',
+      'select whimwren_private.reconcile_approved_direct_event_continuity_once_v1($1,null,null,null,true)',
       [owner]), /direct_continuity_approval_required/);
     await assert.rejects(() => admin.query(
-      `select clued_private.reconcile_approved_direct_event_continuity_once_v1($1,$2,$3,$4,true)`,
+      `select whimwren_private.reconcile_approved_direct_event_continuity_once_v1($1,$2,$3,$4,true)`,
       [owner, '0'.repeat(64), uuid(), uuid()]), /direct_continuity_manifest_digest_mismatch/);
     // Reapply the actual formal closeout after all fixture scenarios; no skip.
     const closeoutMigration = await findGatewayCloseoutMigration(root);

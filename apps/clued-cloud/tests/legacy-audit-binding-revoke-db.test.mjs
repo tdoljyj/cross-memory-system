@@ -57,7 +57,7 @@ test('the two legacy OAuth audit Bindings are revoked and nothing else', { timeo
     const userId = crypto.randomUUID();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'owner@example.invalid',now())`, [userId]);
     const proofs = { audit: hex(), audit6400: hex(), other: hex() };
-    const insert = (id, name, proof, revokedAt = null) => admin.query(`insert into public.clued_agent_bindings
+    const insert = (id, name, proof, revokedAt = null) => admin.query(`insert into public.whimwren_agent_bindings
       (id,user_id,vendor,agent_name,token_hash,scopes,context_keys,revoked_at) values($1,$2,'OAuth',$3,$4,
       array['context:read'],array['system:projects'],$5) returning id`, [id, userId, name, proof, revokedAt]);
     await insert(AUDIT, 'Clued A03 read-only audit', proofs.audit);
@@ -66,12 +66,12 @@ test('the two legacy OAuth audit Bindings are revoked and nothing else', { timeo
     await insert(AUDIT_6400, 'Clued A03 read-only audit (port 6400)', proofs.audit6400, earlier);
     // Same shape, different id: not touched.
     const otherId = (await insert(crypto.randomUUID(), 'Clued A03 read-only audit', proofs.other)).rows[0].id;
-    const resolve = (proof) => admin.query(`select (clued_private.resolve_binding($1,'context:read','system:projects')).id`, [proof]);
+    const resolve = (proof) => admin.query(`select (whimwren_private.resolve_binding($1,'context:read','system:projects')).id`, [proof]);
     assert.equal((await resolve(proofs.audit)).rows[0].id, AUDIT, 'the audit Binding works before the migration');
 
     await admin.query(await sql(MIGRATION));
 
-    const rows = async () => (await admin.query(`select id, revoked_at from public.clued_agent_bindings
+    const rows = async () => (await admin.query(`select id, revoked_at from public.whimwren_agent_bindings
       where id = any($1::uuid[]) order by id`, [[AUDIT, AUDIT_6400, otherId]])).rows;
     const state = Object.fromEntries((await rows()).map((row) => [row.id, row.revoked_at]));
     assert.ok(state[AUDIT] instanceof Date, 'the live audit Binding is revoked');
@@ -81,7 +81,7 @@ test('the two legacy OAuth audit Bindings are revoked and nothing else', { timeo
     assert.equal((await resolve(proofs.other)).rows[0].id, otherId);
 
     const audit = (await admin.query(`select owner_id, binding_id, operation, selected->>'decision' decision
-      from clued_private.authorization_audit_v12 where operation = 'legacy_binding_revoke'`)).rows;
+      from whimwren_private.authorization_audit_v12 where operation = 'legacy_binding_revoke'`)).rows;
     assert.deepEqual(audit, [{ owner_id: userId, binding_id: AUDIT, operation: 'legacy_binding_revoke',
       decision: '29bff239-5bc1-4e4b-9429-b2f81eb0228c' }]);
 
@@ -91,7 +91,7 @@ test('the two legacy OAuth audit Bindings are revoked and nothing else', { timeo
       as $apply$ begin execute s; end $apply$`);
     await admin.query('select pg_temp.apply_once($1)', [await sql(MIGRATION)]);
     assert.deepEqual(await rows(), before);
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.authorization_audit_v12
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.authorization_audit_v12
       where operation = 'legacy_binding_revoke'`)).rows[0].n, 1);
 
     for (const name of migrations.filter((name) => name > MIGRATION)) await admin.query(await sql(name));

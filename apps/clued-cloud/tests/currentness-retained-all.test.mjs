@@ -10,6 +10,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, setWorkerGatewayCaller, workerGatewayRpc, CLOSEOUT_MIGRATION, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
+import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
@@ -40,7 +41,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
-      .filter((name) => name.endsWith('.sql') && name !== CLOSEOUT_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+      .filter((name) => name.endsWith('.sql') && name !== CLOSEOUT_MIGRATION && name < EXPAND_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
       // This matrix deliberately replays historical entrypoints. Apply the
       // formal closeout after that historical phase, then verify its replay.
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
@@ -1436,6 +1437,9 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8'));
     }
     await assertAuthorizationSuccessorBoundary(admin, authorizationBefore);
+    // every historical migration has replayed on its own names; the rename expand comes last
+    await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', EXPAND_MIGRATION), 'utf8'));
+    await assertGatewayCloseoutBoundary(admin);
 
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});

@@ -49,10 +49,10 @@ test("resume pages newest first and a checkpoint can absorb all of its Binding's
     const otherTokenHash = hash();
     const projectContext = `project:${uuid()}`;
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'backlog@example.invalid',now())", [userId]);
-    await admin.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Backlog project','backlog project',$3,'confirmed',now())",
+    await admin.query("insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Backlog project','backlog project',$3,'confirmed',now())",
       [projectContext.slice(8), userId, projectContext]);
     for (const [token, name] of [[tokenHash, "Backlog database test"], [otherTokenHash, "Second client"]]) {
-      await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,array['context:read','context:write','audit:read'],array['global',$4])`,
         [userId, name, token, projectContext]);
     }
@@ -66,12 +66,12 @@ test("resume pages newest first and a checkpoint can absorb all of its Binding's
     const call = async (token, name, input) =>
       await workerGatewayRpc(workerCaller,name,token,input);
     const rpc = (name, input) => call(tokenHash, name, input);
-    const checkpoint = (session, base, eventIds, extra = {}, key = uuid(), token = tokenHash) => call(token, "clued_mcp_commit_checkpoint", {
+    const checkpoint = (session, base, eventIds, extra = {}, key = uuid(), token = tokenHash) => call(token, "whimwren_mcp_commit_checkpoint", {
       context_key: "global", session_token: session, base_version: base,
       snapshot: { stage: "backlog" }, summary: "Backlog fixture checkpoint.", next_action: "Continue.",
       idempotency_key: key, coverage: { mode: "explicit", contexts: ["global"], tracks: ["backlog"], event_ids: eventIds, ...extra },
     });
-    const append = (session, base, marker, token = tokenHash) => call(token, "clued_mcp_append_event", {
+    const append = (session, base, marker, token = tokenHash) => call(token, "whimwren_mcp_append_event", {
       context_key: "global", session_token: session, base_version: base,
       event_type: "note", payload: { marker }, idempotency_key: uuid(),
     });
@@ -79,21 +79,21 @@ test("resume pages newest first and a checkpoint can absorb all of its Binding's
     // Global writes invalidate the Global projections; admission waits for the
     // refresh Worker, drained here the way currentness-admission-db does.
     const workerToken = hash();
-    const workerId = (await admin.query(`insert into public.clued_agent_bindings
+    const workerId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'system','Projection refresh Worker',$2,array['context:read'],array['*']) returning id`,
     [userId, workerToken])).rows[0].id;
-    await admin.query(`insert into clued_private.projection_builder_grants
+    await admin.query(`insert into whimwren_private.projection_builder_grants
       (binding_id,user_id,target_scope,projection_key,granted_by)
       values($1,$2,'global','global.priority_frontier','test-worker'),
             ($1,$2,'global','global.__aggregate__','test-worker')`, [workerId, userId]);
     const drainProjections = async () => {
       for (let round = 0; round < 6; round += 1) {
-        await admin.query(`update clued_private.projection_refresh_jobs set next_attempt_at=now()
+        await admin.query(`update whimwren_private.projection_refresh_jobs set next_attempt_at=now()
           where user_id=$1 and status in ('queued','failed')`, [userId]);
-        const claim = await call(workerToken, "clued_mcp_projection_refresh_claim", {});
+        const claim = await call(workerToken, "whimwren_mcp_projection_refresh_claim", {});
         if (!claim.lease_id) return;
-        const applied = await call(workerToken, "clued_mcp_projection_refresh_apply", {
+        const applied = await call(workerToken, "whimwren_mcp_projection_refresh_apply", {
           projection_key: claim.projection_key, lease_id: claim.lease_id,
           expected_invalidation_revision: claim.expected_invalidation_revision,
           expected_source_vector_digest: claim.expected_source_vector_digest,
@@ -106,7 +106,7 @@ test("resume pages newest first and a checkpoint can absorb all of its Binding's
     await drainProjections();
     const ids = (events) => events.map((event) => Number(event.id));
     const resume = (input = {}, token = tokenHash) =>
-      call(token, "clued_mcp_restore", { context_key: "global", response_view: "structured", ...input });
+      call(token, "whimwren_mcp_restore", { context_key: "global", response_view: "structured", ...input });
 
     // Three events from this Binding and one from another Binding.
     const opened = await resume();
@@ -150,7 +150,7 @@ test("resume pages newest first and a checkpoint can absorb all of its Binding's
     assert.equal(busy.pending_event_count_recent, 24);
     assert.equal(busy.checkpoint_recommended, true);
     assert.equal(busy.checkpoint_recommendation_reason, "recent_pending_event_threshold_reached");
-    await admin.query(`update public.clued_context_events set occurred_at=now()-interval '2 days' where id=any($1::bigint[])`, [bulk]);
+    await admin.query(`update public.whimwren_context_events set occurred_at=now()-interval '2 days' where id=any($1::bigint[])`, [bulk]);
     const aged = await resume();
     assert.equal(aged.pending_event_count, 24);
     assert.equal(aged.pending_event_count_recent, 4);

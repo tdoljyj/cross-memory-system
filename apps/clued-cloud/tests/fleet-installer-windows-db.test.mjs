@@ -14,13 +14,13 @@ test('Windows 清洁重装用真实节点 RPC 等待排空和服务端恢复', a
     await db.upgrade();
     const { admin } = db;
     const pkg = await seedSealedPackage(db, 26, installedSource);
-    await admin.query('delete from clued_private.ci_node_liveness_v1 where node_id=$1', [standby]);
-    await admin.query(`insert into clued_private.fleet_landing_v1(user_id,node_id,effect_key,grant_id,binding_generation,base_sha,test_sha,started_at)
+    await admin.query('delete from whimwren_private.ci_node_liveness_v1 where node_id=$1', [standby]);
+    await admin.query(`insert into whimwren_private.fleet_landing_v1(user_id,node_id,effect_key,grant_id,binding_generation,base_sha,test_sha,started_at)
       values($1,$2,$3,$4,1,$5,$6,clock_timestamp())`,
     [owner, primary, sha('installer drain'), pkg.grantId, 'a'.repeat(40), 'b'.repeat(40)]);
     const tokenHash = sha('fixture-primary');
     await reinstallThroughMaintenanceRpc(t, db, { node: primary, tokenHash, grant: pkg.grantId });
-    const status = await dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v', [tokenHash, {
+    const status = await dbValue(db.anon, 'select public.whimwren_work_verify_v1($1,$2) v', [tokenHash, {
       action: 'fleet_maintenance', command: 'status', scope: 'global', node_id: primary, binding_generation: 1,
     }]);
     assert.equal(status.state, 'returned');
@@ -40,7 +40,7 @@ test('Windows 安装器门控经真实节点 RPC：UAC、唯一节点同意、�
     const bindings = new Map([[primary, id(11)], [standby, id(12)]]);
     const beat = async (node, mode) => {
       const at = await sql(`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') v`);
-      return sql(`select clued_private.ci_node_heartbeat_v1(b,$2) v from public.clued_agent_bindings b where b.id=$1`,
+      return sql(`select whimwren_private.ci_node_heartbeat_v1(b,$2) v from public.whimwren_agent_bindings b where b.id=$1`,
         [bindings.get(node), { action: 'ci_node_heartbeat', scope: 'global', state: 'NORMAL', mode,
           probe: mode === 'ACTIVE' ? 'held' : 'not-held', service_running: true, snapshot_age_seconds: 0,
           ci_source_manifest_sha256: installedSource,
@@ -48,16 +48,16 @@ test('Windows 安装器门控经真实节点 RPC：UAC、唯一节点同意、�
             upgraderSha256: sha('upgrader'), linuxToolSha256: sha('linux tool') },
           fleet_runtime: { idle: true, selfcheckAt: at, failures: [] } }]);
     };
-    const holder = () => sql('select (select binding_id from clued_private.ci_duty_holder_v1($1)) v', [owner]);
-    await admin.query(`insert into clued_private.ci_failover_members_v1 values
+    const holder = () => sql('select (select binding_id from whimwren_private.ci_duty_holder_v1($1)) v', [owner]);
+    await admin.query(`insert into whimwren_private.ci_failover_members_v1 values
       ($1,$2,1,now()-interval '1 hour',$4),($1,$3,2,now()-interval '1 hour',$4)`, [owner, id(11), id(12), pkg.receiptId]);
-    await admin.query(`insert into clued_private.ci_failover_settings_v1 values ($1,true,now()-interval '1 hour',1,now(),$2)`,
+    await admin.query(`insert into whimwren_private.ci_failover_settings_v1 values ($1,true,now()-interval '1 hour',1,now(),$2)`,
       [owner, pkg.receiptId]);
-    await admin.query(`insert into clued_private.ci_duty_answers_v1(user_id,binding_id,at) values($1,$2,now()-interval '1 hour')`, [owner, id(11)]);
+    await admin.query(`insert into whimwren_private.ci_duty_answers_v1(user_id,binding_id,at) values($1,$2,now()-interval '1 hour')`, [owner, id(11)]);
     await beat(primary, 'ACTIVE');
     await beat(standby, 'STANDBY');
     const standbyClient = await db.connect('anon');
-    const nodeRpc = (node, payload) => dbValue(node === primary ? db.anon : standbyClient, 'select public.clued_work_verify_v1($1,$2) v',
+    const nodeRpc = (node, payload) => dbValue(node === primary ? db.anon : standbyClient, 'select public.whimwren_work_verify_v1($1,$2) v',
       [sha(node === primary ? 'fixture-primary' : 'fixture-standby'), { scope: 'global', ...payload }]);
     const operationFor = node => node === primary ? id(741) : id(742);
     const maintain = (node, command, fields) => nodeRpc(node, { action: 'fleet_maintenance', command, node_id: node,
@@ -83,7 +83,7 @@ test('Windows 安装器门控经真实节点 RPC：UAC、唯一节点同意、�
       await assert.rejects(nodeRpc(primary, { ...landing, effect_key: sha('no new work'), command: 'begin', main_sha: landing.base_sha }),
         /fleet_landing_holder_changed/);
       assert.equal((await nodeRpc(primary, { ...landing, command: 'settle', main_sha: landing.test_sha })).settled, true);
-      await assert.rejects(sql('select clued_private.ci_admission_target_require_v1($1,$2) v', [owner, id(12)]), /in_maintenance/);
+      await assert.rejects(sql('select whimwren_private.ci_admission_target_require_v1($1,$2) v', [owner, id(12)]), /in_maintenance/);
     };
     assert.equal((await installerGate(primary, 0, false, true)).code, 'FLEET_MAINTENANCE_UAC_REQUIRED');
     assert.equal((await installerGate(primary, 0, true, false)).code, 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT');

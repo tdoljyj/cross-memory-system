@@ -4,8 +4,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export const BACKUP_SCHEMAS = Object.freeze(['public', 'clued_private', 'clued_watchdog', 'supabase_migrations']);
-const selected = "('public','clued_private','clued_watchdog','supabase_migrations')";
+const LEGACY_BACKUP_SCHEMAS = ['public', 'clued_private', 'clued_watchdog', 'supabase_migrations'];
+export const BACKUP_SCHEMAS = Object.freeze([...LEGACY_BACKUP_SCHEMAS]);
+// After the rename expand the real relations are in whimwren_private / whimwren_watchdog and the old schemas hold
+// shim views only; before it (or before that migration reaches production) the old names are the real ones.
+export function backupSchemas(present = []) {
+  const names = new Set(present);
+  const pick = (before, after) => names.has(after) ? after : before;
+  return ['public', pick('clued_private', 'whimwren_private'), pick('clued_watchdog', 'whimwren_watchdog'), 'supabase_migrations'];
+}
+const selectedFor = schemas => '(' + schemas.map(schema => `'${schema}'`).join(',') + ')';
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const failureMetadata = new WeakMap();
 const diagnosticStages = new Set(['setup','snapshot_begin','snapshot_export','catalog_query','catalog_parse',
@@ -93,7 +101,7 @@ export function sqlstateCollector() {
 // This inventory and pg_dump use one exported READ ONLY snapshot. Definitions
 // stay in process memory; only digests/counts are published. OIDs, rather than
 // names parsed from human-readable TOC tags, bind catalog objects to the dump.
-const objectQueries = [
+const objectQueries = selected => [
   `select 'pg_namespace'::regclass::oid catalog,n.oid,n.nspname schema,'SCHEMA' kind,n.nspname name,
     0::oid parent_oid,true required,null::text definition,null::text relation_kind,0::oid row_type_oid
     from pg_namespace n where n.nspname in ${selected}`,
@@ -148,7 +156,9 @@ const objectQueries = [
     o.${name},0,true,null,null,0 from ${catalog} o join pg_namespace n on n.oid=o.${namespace}
     where n.nspname in ${selected}`),
 ];
-export const BACKUP_INVENTORY_SQL = `with objects as (${objectQueries.join('\nunion all\n')})
+export const backupInventorySql = (schemas = BACKUP_SCHEMAS) => {
+  const selected = selectedFor(schemas);
+  return `with objects as (${objectQueries(selected).join('\nunion all\n')})
   select jsonb_build_object('objects',(select jsonb_agg(to_jsonb(o) || jsonb_build_object('extension_member',
     exists(select 1 from pg_depend d where d.classid=o.catalog and d.objid=o.oid and d.deptype='e'))
     order by o.catalog,o.oid) from objects o),
@@ -156,19 +166,21 @@ export const BACKUP_INVENTORY_SQL = `with objects as (${objectQueries.join('\nun
       case when c.relkind='m' then 'MATERIALIZED VIEW DATA' else 'TABLE DATA' end) order by c.oid),'[]'::jsonb)
       from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ${selected}
       and (c.relkind='r' or (c.relkind='m' and c.relispopulated))))::text`;
+};
+export const BACKUP_INVENTORY_SQL = backupInventorySql();
 
-export function validateInventory(inventory) {
+export function validateInventory(inventory, allowedSchemas = BACKUP_SCHEMAS) {
   assert.ok(Array.isArray(inventory.objects) && Array.isArray(inventory.data), 'Missing snapshot inventory');
   for (const object of inventory.objects) {
     for (const key of ['catalog','oid','parent_oid','row_type_oid']) {
       object[key] = Number(object[key]);
       assert.ok(Number.isSafeInteger(object[key]) && object[key] >= 0, 'Invalid catalog identity');
     }
-    assert.ok(BACKUP_SCHEMAS.includes(object.schema), 'Catalog inventory exceeds selected scope');
+    assert.ok(allowedSchemas.includes(object.schema), 'Catalog inventory exceeds selected scope');
   }
   for (const object of inventory.data) object.oid = Number(object.oid);
   const schemas = inventory.objects.filter(o => o.kind === 'SCHEMA').map(o => o.schema).sort();
-  assert.deepEqual(schemas, [...BACKUP_SCHEMAS].sort(), 'Missing required schema');
+  assert.deepEqual(schemas, [...new Set(allowedSchemas)].sort(), 'Missing required schema');
   assert.ok(!inventory.objects.some(o => o.extension_member), 'Extension-owned scope needs a separately reviewed backup contract');
   const migration = inventory.objects.filter(o => o.schema === 'supabase_migrations');
   const tables = migration.filter(o => o.kind === 'TABLE');
@@ -192,11 +204,11 @@ const tocKinds = ['MATERIALIZED VIEW DATA','TEXT SEARCH CONFIGURATION','TEXT SEA
   'FK CONSTRAINT','FOREIGN TABLE','TABLE ATTACH','INDEX ATTACH','TABLE DATA','SEQUENCE SET','ROW SECURITY',
   'CHECK CONSTRAINT','SEARCHPATH','STDSTRINGS','ENCODING','CONSTRAINT','PROCEDURE','FUNCTION','AGGREGATE','COLLATION',
   'CONVERSION','STATISTICS','DEFAULT','TRIGGER','POLICY','COMMENT','DOMAIN','SCHEMA','SEQUENCE','TABLE','VIEW','TYPE','INDEX','RULE','OPERATOR'];
-function ancillaryIsBound(entry, inventory) {
+function ancillaryIsBound(entry, inventory, schemas = BACKUP_SCHEMAS) {
   if (['ENCODING','STDSTRINGS','SEARCHPATH'].includes(entry.kind)) return entry.oid === 0;
   if (entry.kind === 'COMMENT') {
-    if (/^- SCHEMA (public|clued_private|clued_watchdog|supabase_migrations) /.test(entry.tag)) return true;
-    const schema = BACKUP_SCHEMAS.find(s => entry.tag.startsWith(s + ' '));
+    if (schemas.some(s => entry.tag.startsWith('- SCHEMA ' + s + ' '))) return true;
+    const schema = schemas.find(s => entry.tag.startsWith(s + ' '));
     if (!schema) return false;
     if (schema !== 'supabase_migrations') return true;
     return entry.tag.startsWith(schema + ' TABLE schema_migrations ') ||
@@ -289,8 +301,8 @@ function inlineDefaultIsBound(object,parent,tokens) {
   }
   return false;
 }
-export function verifyArchiveScope(inventory, toc, tableDefinitions) {
-  validateInventory(inventory);
+export function verifyArchiveScope(inventory, toc, tableDefinitions, schemas = BACKUP_SCHEMAS) {
+  validateInventory(inventory, schemas);
   const tableTokens=typeof tableDefinitions==='string'?schemaTokens(tableDefinitions):null;
   const entries = toc.split(/\r?\n/).filter(line => line && !line.startsWith(';')).map(line => {
     const m = /^(\d+); (\d+) (\d+) (.*)$/.exec(line);
@@ -304,7 +316,7 @@ export function verifyArchiveScope(inventory, toc, tableDefinitions) {
     if (entry.catalog !== 0) archiveAssert('TOC_OBJECT_OUTSIDE_SNAPSHOT', known.has(`${entry.catalog}:${entry.oid}`), 'Archive contains an object outside snapshot scope');
     else if (['TABLE DATA','MATERIALIZED VIEW DATA'].includes(entry.kind)) {
       archiveAssert('TOC_DATA_UNEXPECTED', inventory.data.some(o => o.oid === entry.oid && o.kind === entry.kind), 'Archive contains unexpected table data');
-    } else archiveAssert('TOC_METADATA_UNBOUND', ancillaryIsBound(entry, inventory), 'Archive contains unbound metadata');
+    } else archiveAssert('TOC_METADATA_UNBOUND', ancillaryIsBound(entry, inventory, schemas), 'Archive contains unbound metadata');
   }
   for (const object of inventory.objects.filter(o => o.required)) {
     const separate=entries.some(e=>e.catalog===object.catalog&&e.oid===object.oid&&e.kind===object.kind);
@@ -326,7 +338,7 @@ export function verifyArchiveScope(inventory, toc, tableDefinitions) {
     'Archive is missing snapshot table data');
   return {
     contract: 'clued.production-backup-scope.v1', verified: true,
-    scope: ['public','clued_private','clued_watchdog','supabase_migrations.schema_migrations'],
+    scope: schemas.map(s => s === 'supabase_migrations' ? 'supabase_migrations.schema_migrations' : s),
     inventory_sha256: digest(JSON.stringify(inventory)), toc_sha256: digest(toc),
     catalog_objects: inventory.objects.length, required_objects: inventory.objects.filter(o => o.required).length,
     table_data_entries: inventory.data.length,
@@ -334,8 +346,8 @@ export function verifyArchiveScope(inventory, toc, tableDefinitions) {
   };
 }
 
-export const backupDumpArguments = (snapshot, destination) => ['--format=custom','--no-owner','--no-privileges',
-  ...BACKUP_SCHEMAS.map(schema => '--schema=' + schema), '--snapshot=' + snapshot, '--file=' + destination];
+export const backupDumpArguments = (snapshot, destination, schemas = BACKUP_SCHEMAS) => ['--format=custom','--no-owner','--no-privileges',
+  ...schemas.map(schema => '--schema=' + schema), '--snapshot=' + snapshot, '--file=' + destination];
 
 // session.query returns the single text result (or '' for transaction commands).
 // An adapter keeps the production CLI dependency-free and lets regression tests
@@ -350,28 +362,32 @@ export async function createVerifiedBackup({ session, runPg, dumpPath, onDiagnos
     const snapshot = await session.query('SELECT pg_export_snapshot()');
     assert.match(snapshot, /^[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+$/, 'Invalid exported snapshot');
     tracker.success(); tracker.begin('catalog_query');
+    // The rename expand moves the real relations to whimwren_* and leaves old-name views behind: back up whichever
+    // schema of each pair holds the real relations in this snapshot.
+    const present = (await session.query("SELECT coalesce(string_agg(nspname, ',' ORDER BY nspname), '') FROM pg_namespace WHERE nspname IN ('clued_private','clued_watchdog','whimwren_private','whimwren_watchdog')")).split(',').filter(Boolean);
+    const schemas = backupSchemas(present);
     // Match pg_dump's deparser path so custom default functions/types qualify
     // identically. This remains local to the existing READ ONLY transaction.
     await session.query("SET LOCAL search_path = ''");
-    const catalog = await session.query(BACKUP_INVENTORY_SQL);
+    const catalog = await session.query(backupInventorySql(schemas));
     tracker.success(); tracker.begin('catalog_parse');
     const inventory = JSON.parse(catalog);
     tracker.success(); tracker.begin('inventory_validate');
-    validateInventory(inventory);
+    validateInventory(inventory, schemas);
     tracker.success(); tracker.begin('archive_dump');
-    await runPg('pg_dump', backupDumpArguments(snapshot, dumpPath));
+    await runPg('pg_dump', backupDumpArguments(snapshot, dumpPath, schemas));
     tracker.success(); tracker.begin('archive_list');
     const toc = await runPg('pg_restore', ['--list', dumpPath]);
     tracker.success(); tracker.begin('toc_verify');
     let proof;
-    try { proof = verifyArchiveScope(inventory, toc); }
+    try { proof = verifyArchiveScope(inventory, toc, undefined, schemas); }
     catch(error){
       if(backupFailureDiagnostic(error).reason_code!=='TOC_DEFAULT_DEFINITION_REQUIRED')throw error;
       const tables=inventory.objects.filter(o=>o.kind==='TABLE'&&['r','p'].includes(o.relation_kind));
       const definitions=await runPg('pg_restore',['--schema-only','--section=pre-data','--no-owner','--no-privileges',
-        '--file=-',...BACKUP_SCHEMAS.map(schema=>'--schema='+schema),
+        '--file=-',...schemas.map(schema=>'--schema='+schema),
         ...[...new Set(tables.map(o=>o.name))].map(name=>'--table='+name),dumpPath]);
-      proof=verifyArchiveScope(inventory,toc,definitions);
+      proof=verifyArchiveScope(inventory,toc,definitions,schemas);
     }
     tracker.success(); tracker.begin('holder_check');
     await session.query('SELECT 1'); // A lost snapshot holder is a refusal, too.

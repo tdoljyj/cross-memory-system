@@ -5,20 +5,20 @@ import { createHash, randomUUID } from "node:crypto";
 // raw-binding-grants: the calling test (resource-center-authority-db) calls allowRawTestBindings.
 
 const sha = value => createHash("sha256").update(value).digest("hex");
-const JOBS = "public.clued_storage_jobs_router_v2";
-const BATCH = "public.clued_storage_trash_batch_v1";
-const WRITE = "public.clued_storage_write_access_v1";
+const JOBS = "public.whimwren_storage_jobs_router_v2";
+const BATCH = "public.whimwren_storage_trash_batch_v1";
+const WRITE = "public.whimwren_storage_write_access_v1";
 const TRACK = "20_P_产品与体验";
 
 // Generic Work Claim step 2 (migration 20261003080000, GenericWorkClaim §4):
 // clued_storage_submit and clued_storage_trash_batch ask the Work Claim gate
 // (collision_only) after the policy evaluator and replay checks and before
-// anything is created. Claims are rows of clued_private.work_claims_v1; the
+// anything is created. Claims are rows of whimwren_private.work_claims_v1; the
 // storage calls go through the real router and batch RPCs.
 export async function testStorageWorkClaim(t, admin, server, user, decision) {
   await allowTestIssuerCredentials(admin);
   const clients = [], claims = [], session = randomUUID(), clientIssuer = sha(randomUUID()), resource = "https://work-claim.invalid/mcp";
-  const project = (await admin.query("select project_id from public.clued_memories where id=$1", [decision])).rows[0].project_id;
+  const project = (await admin.query("select project_id from public.whimwren_memories where id=$1", [decision])).rows[0].project_id;
   const connect = async role => {
     const database = server.getPgClient(); clients.push(database); await database.connect();
     await database.query("set statement_timeout='10s'");
@@ -30,13 +30,13 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
     await admin.query("insert into auth.sessions(id,user_id) values($1,$2)", [session, user]);
     await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
       [user, JSON.stringify({ sub: user, session_id: session })]);
-    await admin.query("insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'work-claim-fixture')", [clientIssuer, resource]);
+    await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'work-claim-fixture')", [clientIssuer, resource]);
     const oauthClient = `work-claim-${randomUUID()}`;
-    await admin.query("insert into clued_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,execution_enabled) values($1,$2,'https://work-claim.invalid/storage/google/callback',true)",
+    await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,execution_enabled) values($1,$2,'https://work-claim.invalid/storage/google/callback',true)",
       [sha(randomUUID()), oauthClient]);
-    const account = async input => (await native.query("select public.clued_storage_account_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
+    const account = async input => (await native.query("select public.whimwren_storage_account_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
     const register = async input => {
-      const result = (await admin.query("select public.clued_resource_center_admin_v1($1,$2::jsonb) value", [user,
+      const result = (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user,
         JSON.stringify({ source_decision_id: decision, idempotency_key: randomUUID(), ...input })])).rows[0].value;
       assert.equal(result.status, "committed", JSON.stringify(result)); return result;
     };
@@ -46,35 +46,35 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
     await register({ action: "artifact_register", profile_id: profile, path: root + "/" + TRACK, provider_file_id: `wc-track-${suffix}`,
       provider_file_version: "1", target_kind: "directory", governance_class: "ordinary", delete_authority: false });
-    assert.equal((await admin.query("select public.clued_storage_cloud_qualify_v1($1,$2::jsonb) value", [user, JSON.stringify({
+    assert.equal((await admin.query("select public.whimwren_storage_cloud_qualify_v1($1,$2::jsonb) value", [user, JSON.stringify({
       profile_id: profile, base_version: 1, allowed_root_children: [TRACK], source_decision_id: decision, idempotency_key: randomUUID() })])).rows[0].value.status, "committed");
     const connected = await account({ action: "register", profile_id: profile, source_decision_id: decision, idempotency_key: randomUUID() });
     const connection = connected.target_refs.find(ref => ref.role === "primary").id;
-    await admin.query("update clued_private.storage_connections_v1 set state='active',provider_subject='work-claim-subject',oauth_client_id=$2,credential_version=1,credential_envelope='{}' where id=$1",
+    await admin.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='work-claim-subject',oauth_client_id=$2,credential_version=1,credential_envelope='{}' where id=$1",
       [connection, oauthClient]);
     // The writer: a storage client Binding, as the destructive fixture binds one.
     const token = sha(randomUUID()), clientId = `wc-client-${randomUUID()}`;
-    const prepared = (await native.query("select public.clued_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
+    const prepared = (await native.query("select public.whimwren_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
       request_digest: sha(randomUUID()), client_id: clientId, client_name: "Work claim fixture", redirect_uri: "https://work-claim.invalid/client-callback",
       resource, requested_scopes: ["context:write"] })])).rows[0].value;
-    const writer = (await native.query("select public.clued_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value", [clientIssuer,
+    const writer = (await native.query("select public.whimwren_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value", [clientIssuer,
       prepared.request_id, prepared.version, JSON.stringify([{ resource_kind: "scope", resource_id: "project:" + project, environment: "canonical", actions: ["write", "close"] }]),
       token, new Date(Date.now() + 3 * 3600000).toISOString()])).rows[0].value.binding_id;
-    const lineage = randomUUID(), digest = (await admin.query("select clued_private.storage_client_request_digest_v2($1) value", [prepared.request_id])).rows[0].value;
-    await admin.query("insert into clued_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)",
+    const lineage = randomUUID(), digest = (await admin.query("select whimwren_private.storage_client_request_digest_v2($1) value", [prepared.request_id])).rows[0].value;
+    await admin.query("insert into whimwren_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)",
       [lineage, clientIssuer, resource, clientId, digest, connected.receipt_id]);
-    await admin.query("insert into clued_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)",
+    await admin.query("insert into whimwren_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)",
       [prepared.request_id, lineage, digest, connected.receipt_id]);
-    await admin.query("insert into clued_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)", [lineage, connected.receipt_id]);
+    await admin.query("insert into whimwren_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)", [lineage, connected.receipt_id]);
     const policy = randomUUID();
     await admin.query("begin");
-    await admin.query(`insert into clued_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,
+    await admin.query(`insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,
       scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id)
-      select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,clued_private.storage_policy_scope_digest_v2(c.id),1,
+      select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,whimwren_private.storage_policy_scope_digest_v2(c.id),1,
         c.source_decision_id,c.decision_version,'reviewed_transition','work-claim-fixture/2',c.receipt_id
-      from clued_private.storage_connections_v1 c join clued_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`, [policy, connection]);
-    await admin.query("update clued_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, connected.receipt_id]);
-    await admin.query("update clued_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [connection, policy]);
+      from whimwren_private.storage_connections_v1 c join whimwren_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`, [policy, connection]);
+    await admin.query("update whimwren_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, connected.receipt_id]);
+    await admin.query("update whimwren_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [connection, policy]);
     await admin.query("commit");
     // One write level changes per call, each with its own disclosure (as the adopt fixture does).
     for (const level of ["modify", "destructive"]) {
@@ -86,13 +86,13 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
     }
 
     // Claim holders: another Agent's Binding of the same user.
-    const other = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const other = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','other agent',$2,array['context:read','context:write'],array['*']) returning id`, [user, sha(randomUUID())])).rows[0].id;
-    const newTask = async () => (await admin.query(`insert into public.clued_memories(id,user_id,title,content,scope,record_type,status,
+    const newTask = async () => (await admin.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,record_type,status,
         record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
       values($1,$2,'work claim fixture task','fixture','global','task','active',1,'active','global','{"execution_bucket":"next"}','{}','{}','observed','fixture')
       returning id`, [randomUUID(), user])).rows[0].id;
-    const insertClaim = async (writeSet, { holder = other, status = "ACTIVE", seconds = 3600, fence = 1 } = {}) => (await admin.query(`insert into clued_private.work_claims_v1
+    const insertClaim = async (writeSet, { holder = other, status = "ACTIVE", seconds = 3600, fence = 1 } = {}) => (await admin.query(`insert into whimwren_private.work_claims_v1
         (user_id,task_id,context_key,holder_binding_id,holder_session_ref,write_set,fence,issued_at,expires_at,hard_deadline_at,status,idempotency_key)
       values($1,$2,'global',$3,'fixture-session',$4,$5,clock_timestamp()-interval '1 hour',clock_timestamp()+make_interval(secs=>$6),
         clock_timestamp()+interval '1 day',$7,$8) returning *`,
@@ -100,10 +100,10 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
     const claimRow = async (writeSet, options) => { const row = await insertClaim(writeSet, options); claims.push(row.claim_id); return row; };
     const S = `storage:${connection}/`;
     const counts = async () => (await admin.query(`select
-      (select count(*)::int from clued_private.storage_jobs_v1 where connection_id=$1) jobs,
-      (select count(*)::int from clued_private.storage_trash_batches_v1 where connection_id=$1) batches,
-      (select count(*)::int from public.clued_audit_receipts where user_id=$2 and operation='storage_job_submit') submits`, [connection, user])).rows[0];
-    const rejections = async taskId => (await admin.query(`select binding_id,context_key,metadata from public.clued_audit_receipts
+      (select count(*)::int from whimwren_private.storage_jobs_v1 where connection_id=$1) jobs,
+      (select count(*)::int from whimwren_private.storage_trash_batches_v1 where connection_id=$1) batches,
+      (select count(*)::int from public.whimwren_audit_receipts where user_id=$2 and operation='storage_job_submit') submits`, [connection, user])).rows[0];
+    const rejections = async taskId => (await admin.query(`select binding_id,context_key,metadata from public.whimwren_audit_receipts
       where user_id=$1 and operation='work_claim_reject' and object_id=$2 order by created_at`, [user, taskId])).rows;
     const submit = async (mutation, extra = {}, jobId = randomUUID()) => (await caller.query(`select ${JOBS}($1,$2::jsonb) value`,
       [token, JSON.stringify({ action: "submit", connection_id: connection, job_id: jobId, mutation, ...extra })])).rows[0].value;
@@ -115,12 +115,12 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
     const queued = result => { assert.equal(result.status, "queued", JSON.stringify(result)); return result; };
 
     await t.test("Work Claim storage door: the storage kind names this door", async () => {
-      assert.deepEqual((await admin.query("select doors from clued_private.work_claim_resource_kinds where kind='storage'")).rows[0].doors,
+      assert.deepEqual((await admin.query("select doors from whimwren_private.work_claim_resource_kinds where kind='storage'")).rows[0].doors,
         ["claim-conflict", "clued-storage"]);
     });
 
     await t.test("Work Claim storage door: resources of each operation, relative to the registered root", async () => {
-      const of = async m => (await admin.query("select clued_private.work_claim_storage_resources_v1($1,$2,$3::jsonb) v",
+      const of = async m => (await admin.query("select whimwren_private.work_claim_storage_resources_v1($1,$2,$3::jsonb) v",
         [connection, profile, JSON.stringify(m)])).rows[0].v;
       const full = rel => `${root}/${rel}`;
       assert.deepEqual(await of({ operation: "create", target_kind: "file", destination_path: full("t/a b.md") }), [S + "t/a b.md"]);
@@ -203,7 +203,7 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
       // A claim that covers the path but overlaps another live claim (here a narrower one) is refused for the conflict.
       const inner = await claimRow([S + `${TRACK}/mine/inner.md`]);
       assert.equal(refused(await submit(create(`${TRACK}/mine/inner.md`), { work_claim: ref }), "work_claim_conflict").conflicts[0].claim_id, inner.claim_id);
-      await admin.query("update clued_private.work_claims_v1 set status='RELEASED',released_outcome='completed' where claim_id=$1", [mine.claim_id]);
+      await admin.query("update whimwren_private.work_claims_v1 set status='RELEASED',released_outcome='completed' where claim_id=$1", [mine.claim_id]);
       assert.equal(refused(await submit(create(`${TRACK}/mine/e.md`), { work_claim: ref }), "work_claim_not_active").claim_status, "RELEASED");
       assert.deepEqual(await counts(), { ...before, jobs: before.jobs + 1, submits: before.submits + 1 });
       // A missing claim id is logged under that id.
@@ -237,7 +237,7 @@ export async function testStorageWorkClaim(t, admin, server, user, decision) {
     });
   } finally {
     // Later fixtures share this database: end this fixture's claims.
-    await admin.query("update clued_private.work_claims_v1 set status='RELEASED',released_outcome='abandoned' where claim_id=any($1::uuid[]) and status in ('ACTIVE','DRAINING')",
+    await admin.query("update whimwren_private.work_claims_v1 set status='RELEASED',released_outcome='abandoned' where claim_id=any($1::uuid[]) and status in ('ACTIVE','DRAINING')",
       [claims]).catch(() => {});
     for (const client of clients.reverse()) await client.end().catch(() => {});
   }

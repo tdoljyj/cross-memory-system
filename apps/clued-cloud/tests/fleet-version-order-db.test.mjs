@@ -2,7 +2,7 @@
 // 节点交付证据只收 schemaVersion 2，带 packageVersion（字符串，v 加 14 位时间戳，或旧 g 串）；schemaVersion 1（旧数字键）整条拒。
 // 版本比较键 fleet_version_order_v1 给 g、v 两类同一把尺；fleet_version_prefix_v1 只在每台在班节点的最新证据都是 2 时才返回 'v'；
 // 列车节点视图 ci_train_fleet_v1 给 version 文本，页面直接显示它，不再有旧数字字段。
-// 全部走真实心跳入口（clued_work_verify_v1 的 ci_node_heartbeat），库为隔离库，库按文件名顺序重放全部迁移。
+// 全部走真实心跳入口（whimwren_work_verify_v1 的 ci_node_heartbeat），库为隔离库，库按文件名顺序重放全部迁移。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { drill } from './merge-train-rollout-db.test.mjs';
@@ -30,23 +30,23 @@ async function heartbeat(d, node, source, delivery) {
   return d.legacy(node, { action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held', service_running: true,
     snapshot_age_seconds: 0, ci_source_manifest_sha256: source, fleet_delivery: delivery(at), fleet_runtime: { idle: true, selfcheckAt: at } });
 }
-const fleet = async (d, name) => (await d.admin.query('select clued_private.ci_train_fleet_v1($1,null) v', [d.user])).rows[0].v
+const fleet = async (d, name) => (await d.admin.query('select whimwren_private.ci_train_fleet_v1($1,null) v', [d.user])).rows[0].v
   .find(row => row.name === name);
-const order = async (d, version) => (await d.admin.query('select clued_private.fleet_version_order_v1($1)::text v', [version])).rows[0].v;
-const evidenceOk = async (d, evidence) => (await d.admin.query('select clued_private.fleet_delivery_evidence_ok_v1($1::jsonb) v',
+const order = async (d, version) => (await d.admin.query('select whimwren_private.fleet_version_order_v1($1)::text v', [version])).rows[0].v;
+const evidenceOk = async (d, evidence) => (await d.admin.query('select whimwren_private.fleet_delivery_evidence_ok_v1($1::jsonb) v',
   [JSON.stringify(evidence)])).rows[0].v;
 // 服务端不再收 v1，但清理前入库的 v1 行可能还在：直接把已存的证据行改回 v1 形态，读的是同一条已存行。
 const storeV1 = async (d, node, source, order) => {
   const at = await dbNow(d);
-  await d.admin.query('update clued_private.fleet_node_delivery_evidence_v1 set evidence=$2::jsonb where node_id=$1', [node.id, JSON.stringify(v1(node.id, source, at, order))]);
+  await d.admin.query('update whimwren_private.fleet_node_delivery_evidence_v1 set evidence=$2::jsonb where node_id=$1', [node.id, JSON.stringify(v1(node.id, source, at, order))]);
 };
-const prefix = async d => (await d.admin.query('select clued_private.fleet_version_prefix_v1() v')).rows[0].v;
+const prefix = async d => (await d.admin.query('select whimwren_private.fleet_version_prefix_v1() v')).rows[0].v;
 
 test('fleet_version_order_v1：g000040 < g20261212131941 < v20261213093000，旧日期 tag 与非版本串没有键', async t => {
   const d = await setup(t);
-  assert.equal((await d.admin.query(`select pg_typeof(clued_private.fleet_version_order_v1('g000040'))::text v`)).rows[0].v, 'numeric');
+  assert.equal((await d.admin.query(`select pg_typeof(whimwren_private.fleet_version_order_v1('g000040'))::text v`)).rows[0].v, 'numeric');
   const sorted = (await d.admin.query(`select v from unnest(array['v20261213093000','g20261212131941','g000040','g000023','v20261213093001'])
-    v order by clued_private.fleet_version_order_v1(v)`)).rows.map(row => row.v);
+    v order by whimwren_private.fleet_version_order_v1(v)`)).rows.map(row => row.v);
   assert.deepEqual(sorted, ['g000023', 'g000040', 'g20261212131941', 'v20261213093000', 'v20261213093001']);
   assert.equal(await order(d, 'g000040'), '40');
   assert.equal(await order(d, 'g20261212131941'), '20261212131941');
@@ -66,7 +66,7 @@ test('证据 v2：packageVersion 字符串入库，ci_train_fleet_v1 给出 vers
   const source = d.digest('desk source');
   const reply = await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'v20261213093000'));
   assert.equal(reply.status, 'ok', JSON.stringify(reply));
-  const stored = (await d.admin.query('select evidence from clued_private.fleet_node_delivery_evidence_v1 where node_id=$1', [desk.id])).rows[0].evidence;
+  const stored = (await d.admin.query('select evidence from whimwren_private.fleet_node_delivery_evidence_v1 where node_id=$1', [desk.id])).rows[0].evidence;
   assert.equal(stored.schemaVersion, 2);
   assert.equal(stored.packageVersion, 'v20261213093000');
   assert.equal(Object.hasOwn(stored, 'packageGeneration'), false);
@@ -74,7 +74,7 @@ test('证据 v2：packageVersion 字符串入库，ci_train_fleet_v1 给出 vers
   assert.equal(row.version, 'v20261213093000', JSON.stringify(row));
   assert.equal(Object.hasOwn(row, 'generation'), false, '旧数字字段已删，只给 version');
   // 合并排队页的答复把 version 原样带给页面。
-  const seen = await d.db.native('clued_merge_train_view_v1', {});
+  const seen = await d.db.native('whimwren_merge_train_view_v1', {});
   assert.equal(seen.nodes.find(node => node.name === 'desk').version, 'v20261213093000', JSON.stringify(seen.nodes));
 
   // 旧 g 串在 v2 证据里同样收：数字主体不变，旧数字字段仍给数。
@@ -98,7 +98,7 @@ test('证据 v1 被拒：经心跳入口整条拒绝，不入库，不盖掉已�
   })) {
     await assert.rejects(heartbeat(d, desk, source, delivery), /fleet_delivery_evidence_invalid/, name);
   }
-  const stored = (await d.admin.query('select evidence from clued_private.fleet_node_delivery_evidence_v1 where node_id=$1', [desk.id])).rows;
+  const stored = (await d.admin.query('select evidence from whimwren_private.fleet_node_delivery_evidence_v1 where node_id=$1', [desk.id])).rows;
   assert.equal(stored.length, 1);
   assert.equal(stored[0].evidence.schemaVersion, 2);
   assert.equal(stored[0].evidence.packageVersion, 'v20261213093000');
@@ -141,7 +141,7 @@ test('证据校验：只收 schemaVersion 2，旧数字键与混用、坏串一�
   const deskSource = d.digest('desk source');
   await assert.rejects(heartbeat(d, desk, deskSource, deliveredAt => v2(desk.id, deskSource, deliveredAt, 'v2026121309300')),
     /fleet_delivery_evidence_invalid/);
-  assert.equal((await d.admin.query('select count(*)::int n from clued_private.fleet_node_delivery_evidence_v1 where node_id=$1', [desk.id])).rows[0].n, 0);
+  assert.equal((await d.admin.query('select count(*)::int n from whimwren_private.fleet_node_delivery_evidence_v1 where node_id=$1', [desk.id])).rows[0].n, 0);
 });
 
 test('fleet_version_prefix_v1：有一台在班节点已存的最新证据 schemaVersion=1 即 g，全部为 2 才 v', async t => {
@@ -165,7 +165,7 @@ test('fleet_version_prefix_v1：有一台在班节点已存的最新证据 schem
   // 摘除的节点不拦（退役或撤销后不再是列车的节点）。
   const extra = await d.addNode('extra');
   assert.equal(await prefix(d), 'g', '新登记的在班节点还没有证据');
-  await d.admin.query(`update clued_private.ci_nodes_v1 set state='retired' where node_id=$1`, [extra.id]);
+  await d.admin.query(`update whimwren_private.ci_nodes_v1 set state='retired' where node_id=$1`, [extra.id]);
   assert.equal(await prefix(d), 'v');
 });
 
@@ -177,11 +177,11 @@ test('fleet_version_prefix_v1：重新登记后没有新心跳，前缀回到 g�
     const source = d.digest('desk source');
     assert.equal((await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'v20261213093000'))).status, 'ok');
     assert.equal(await prefix(d), 'v', column);
-    await d.admin.query(`update clued_private.ci_nodes_v1 set ${column}=${column}+1 where node_id=$1`, [desk.id]);
+    await d.admin.query(`update whimwren_private.ci_nodes_v1 set ${column}=${column}+1 where node_id=$1`, [desk.id]);
     assert.equal(await prefix(d), 'g', `${column} 变了、新心跳未到：旧证据不算数`);
     // 与节点持有哪个版本的唯一判定同一结论：旧证据下它也读不出版本。
-    assert.equal((await d.admin.query(`select clued_private.fleet_node_package_v1($1,$2)->>'version' v`, [d.user, desk.id])).rows[0].v, null);
-    await d.admin.query(`update clued_private.fleet_node_delivery_evidence_v1 set ${column === 'version' ? 'registration_version' : 'binding_generation'}=
+    assert.equal((await d.admin.query(`select whimwren_private.fleet_node_package_v1($1,$2)->>'version' v`, [d.user, desk.id])).rows[0].v, null);
+    await d.admin.query(`update whimwren_private.fleet_node_delivery_evidence_v1 set ${column === 'version' ? 'registration_version' : 'binding_generation'}=
       ${column === 'version' ? 'registration_version' : 'binding_generation'}+1 where node_id=$1`, [desk.id]);
     assert.equal(await prefix(d), 'v', `${column} 对上了（新证据到了）`);
   }
@@ -196,13 +196,13 @@ test('证据 v2 与封存版本按比较键对上：节点是 current，grantId 
   const seal = async version => {
     const grant = d.uuid(), archive = d.digest(`archive ${version}`), request = d.digest(`request ${version}`);
     await d.admin.query('set session_replication_role=replica');
-    await d.admin.query(`insert into clued_private.release_identity_v1(user_id,repository,anchor_binding_id,receipt_id) values($1,$2,$3,$4)
+    await d.admin.query(`insert into whimwren_private.release_identity_v1(user_id,repository,anchor_binding_id,receipt_id) values($1,$2,$3,$4)
       on conflict do nothing`, [d.user, REPO, d.uuid(), d.uuid()]);
-    await d.admin.query(`insert into clued_private.owner_grants_v1(id,user_id,grantee_binding_id,action,resources,max_uses,granted_at,expires_at,
+    await d.admin.query(`insert into whimwren_private.owner_grants_v1(id,user_id,grantee_binding_id,action,resources,max_uses,granted_at,expires_at,
         request_id,token_id,receipt_id,granted_session_id)
       values($1,$2,$3,'fleet.accept',array[$4::text],1,now(),now()+interval '1 hour',$5,$6,$7,'s')`,
     [grant, d.user, d.uuid(), `fleet-node:${REPO}/${version}/${archive}/${request}`, d.uuid(), d.uuid(), d.uuid()]);
-    await d.admin.query(`insert into clued_private.fleet_accepted_v1(user_id,repository,version,archive_sha256,request_sha256,grant_id,receipt_id,
+    await d.admin.query(`insert into whimwren_private.fleet_accepted_v1(user_id,repository,version,archive_sha256,request_sha256,grant_id,receipt_id,
         binding_id,accepted_at,sealed_at,acceptance_sha256,source_sha256,source_commit)
       values($1,$2,$3,$4,$5,$6,$7,$8,now(),now(),$9,$10,$11)`,
     [d.user, REPO, version, archive, request, grant, d.uuid(), d.uuid(), d.digest(`acceptance ${version}`), source, 'a'.repeat(40)]);
@@ -211,11 +211,11 @@ test('证据 v2 与封存版本按比较键对上：节点是 current，grantId 
   };
   const grant = await seal('v20261213093000');
   assert.equal((await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'v20261213093000'))).status, 'ok');
-  const held = (await d.admin.query('select clued_private.fleet_node_package_v1($1,$2) v', [d.user, desk.id])).rows[0].v;
+  const held = (await d.admin.query('select whimwren_private.fleet_node_package_v1($1,$2) v', [d.user, desk.id])).rows[0].v;
   assert.deepEqual([held.classification, held.grantId, held.version], ['current', grant, 'v20261213093000'], JSON.stringify(held));
   // 证据是别的版本：对不上封存，不是 current；version 仍是证据里的串，不经数字拼回。
   assert.equal((await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'v20261213093001'))).status, 'ok');
-  const other = (await d.admin.query('select clued_private.fleet_node_package_v1($1,$2) v', [d.user, desk.id])).rows[0].v;
+  const other = (await d.admin.query('select whimwren_private.fleet_node_package_v1($1,$2) v', [d.user, desk.id])).rows[0].v;
   assert.notEqual(other.classification, 'current', JSON.stringify(other));
   assert.equal(other.version, 'v20261213093001');
 });
@@ -227,7 +227,7 @@ test('发布探针 fleetVersionV2：迁移应用后读回为真，证据函数�
   await d.admin.query('create schema if not exists supabase_migrations; create table if not exists supabase_migrations.schema_migrations(version text primary key, name text, statements text[])');
   const interfaces = async () => (await d.admin.query(readbackSql(plan)))[1].rows[0].jsonb_build_object.interfaces;
   assert.equal((await interfaces()).fleetVersionV2, true);
-  const body = (await d.admin.query(`select pg_get_functiondef('clued_private.fleet_delivery_evidence_ok_v1(jsonb)'::regprocedure) v`)).rows[0].v;
+  const body = (await d.admin.query(`select pg_get_functiondef('whimwren_private.fleet_delivery_evidence_ok_v1(jsonb)'::regprocedure) v`)).rows[0].v;
   await d.admin.query(body.replaceAll('packageVersion', 'packageVersionX'));
   assert.equal((await interfaces()).fleetVersionV2, false);
 });
@@ -239,15 +239,15 @@ test('发布探针 fleetEvidenceCleanup：迁移应用后读回为真，证据�
   await d.admin.query('create schema if not exists supabase_migrations; create table if not exists supabase_migrations.schema_migrations(version text primary key, name text, statements text[])');
   const interfaces = async () => (await d.admin.query(readbackSql(plan)))[1].rows[0].jsonb_build_object.interfaces;
   assert.equal((await interfaces()).fleetEvidenceCleanup, true);
-  const body = (await d.admin.query(`select pg_get_functiondef('clued_private.fleet_delivery_evidence_ok_v1(jsonb)'::regprocedure) v`)).rows[0].v;
+  const body = (await d.admin.query(`select pg_get_functiondef('whimwren_private.fleet_delivery_evidence_ok_v1(jsonb)'::regprocedure) v`)).rows[0].v;
   await d.admin.query(body.replace(`if e->'schemaVersion' is distinct from '2'::jsonb then`, `if e->'schemaVersion' not in ('1'::jsonb,'2'::jsonb) then`));
   assert.equal((await interfaces()).fleetEvidenceCleanup, false);
 });
 
 // b886f783 PR-D（用例 8）：公开匿名读取只包一层私有判定；只给 anon 执行，其余角色一律 permission denied。
-test('public.clued_fleet_version_prefix_v1：anon 得到 { prefix } 且与私有函数一致；其余角色拒绝', async t => {
+test('public.whimwren_fleet_version_prefix_v1：anon 得到 { prefix } 且与私有函数一致；其余角色拒绝', async t => {
   const d = await setup(t);
-  const anonPrefix = async () => (await d.anon.query('select public.clued_fleet_version_prefix_v1() v')).rows[0].v;
+  const anonPrefix = async () => (await d.anon.query('select public.whimwren_fleet_version_prefix_v1() v')).rows[0].v;
   assert.deepEqual(await anonPrefix(), { prefix: 'g' }, '没有任何证据时是 g');
   const desk = await d.addNode('desk');
   const source = d.digest('desk source');
@@ -257,7 +257,7 @@ test('public.clued_fleet_version_prefix_v1：anon 得到 { prefix } 且与私有
   for (const role of ['authenticated', 'service_role']) {
     await d.admin.query(`set role ${role}`);
     try {
-      await assert.rejects(d.admin.query('select public.clued_fleet_version_prefix_v1()'), /permission denied/);
+      await assert.rejects(d.admin.query('select public.whimwren_fleet_version_prefix_v1()'), /permission denied/);
     } finally { await d.admin.query('reset role'); }
   }
 });

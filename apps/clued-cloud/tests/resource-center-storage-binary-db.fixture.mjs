@@ -7,9 +7,9 @@ import { createGoogleDriveCreatePostconditionVerifier } from "../../../kernel/ho
 import { bodyBytes, bytesContentSource, parseMultipart, pngBytes, pdfBytes } from "./resource-center-storage-binary.fixture.mjs";
 
 const sha = value => createHash("sha256").update(value).digest("hex");
-const CLOUD = "public.clued_storage_cloud_worker_router_v2";
-const JOBS = "public.clued_storage_jobs_router_v2";
-const STAGING = "public.clued_storage_staging_v1";
+const CLOUD = "public.whimwren_storage_cloud_worker_router_v2";
+const JOBS = "public.whimwren_storage_jobs_router_v2";
+const STAGING = "public.whimwren_storage_staging_v1";
 const SCOPES = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/drive.readonly";
 const TRACK = "20_P_产品与体验";
 const STRAY = "90_待归类";
@@ -23,7 +23,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
   await allowTestIssuerCredentials(admin);
   const clients = [], session = randomUUID(), issuer = sha(randomUUID() + randomUUID()), clientIssuer = sha(randomUUID());
   const oauthClient = `binary-exec-${randomUUID()}`, resource = "https://binary-exec.invalid/mcp";
-  const project = (await admin.query("select project_id from public.clued_memories where id=$1", [decision])).rows[0].project_id;
+  const project = (await admin.query("select project_id from public.whimwren_memories where id=$1", [decision])).rows[0].project_id;
   const connect = async role => {
     const database = server.getPgClient(); clients.push(database); await database.connect();
     await database.query("set statement_timeout='10s'");
@@ -34,11 +34,11 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
   await admin.query("insert into auth.sessions(id,user_id) values($1,$2)", [session, user]);
   await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
     [user, JSON.stringify({ sub: user, session_id: session })]);
-  await admin.query("insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'binary-exec-fixture')", [clientIssuer, resource]);
-  await admin.query("insert into clued_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,execution_enabled) values($1,$2,'https://binary-exec.invalid/storage/google/callback',true)", [issuer, oauthClient]);
-  const account = async input => (await native.query("select public.clued_storage_account_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
+  await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'binary-exec-fixture')", [clientIssuer, resource]);
+  await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,execution_enabled) values($1,$2,'https://binary-exec.invalid/storage/google/callback',true)", [issuer, oauthClient]);
+  const account = async input => (await native.query("select public.whimwren_storage_account_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
   const register = async input => {
-    const result = (await admin.query("select public.clued_resource_center_admin_v1($1,$2::jsonb) value", [user,
+    const result = (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user,
       JSON.stringify({ source_decision_id: decision, idempotency_key: randomUUID(), ...input })])).rows[0].value;
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
@@ -51,54 +51,54 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
     for (const name of tracks)
       await register({ action: "artifact_register", profile_id: profile, path: root + "/" + name, provider_file_id: trackIds[name],
         provider_file_version: "1", target_kind: "directory", governance_class: "ordinary", delete_authority: false });
-    const qualified = (await admin.query("select public.clued_storage_cloud_qualify_v1($1,$2::jsonb) value", [user, JSON.stringify({
+    const qualified = (await admin.query("select public.whimwren_storage_cloud_qualify_v1($1,$2::jsonb) value", [user, JSON.stringify({
       profile_id: profile, base_version: 1, allowed_root_children: tracks, source_decision_id: decision, idempotency_key: randomUUID() })])).rows[0].value;
     assert.equal(qualified.status, "committed");
     const connected = await account({ action: "register", profile_id: profile, source_decision_id: decision, idempotency_key: randomUUID() });
     assert.equal(connected.status, "committed");
     const connection = connected.target_refs.find(ref => ref.role === "primary").id;
-    await admin.query("update clued_private.storage_connections_v1 set state='active',provider_subject='binary-exec-subject',oauth_client_id=$2,credential_version=1,credential_envelope='{}' where id=$1", [connection, oauthClient]);
+    await admin.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='binary-exec-subject',oauth_client_id=$2,credential_version=1,credential_envelope='{}' where id=$1", [connection, oauthClient]);
     return { root, rootId, parentId: `bx-parent-${suffix}`, trackId: trackIds[TRACK], trackIds, profile, connection, receipt: connected.receipt_id };
   };
   const bind = async target => {
     const token = sha(randomUUID()), clientId = `bx-client-${randomUUID()}`;
-    const prepared = (await native.query("select public.clued_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
+    const prepared = (await native.query("select public.whimwren_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
       request_digest: sha(randomUUID()), client_id: clientId, client_name: "Binary upload fixture", redirect_uri: "https://binary-exec.invalid/client-callback",
       resource, requested_scopes: ["context:write"] })])).rows[0].value;
-    const approved = (await native.query("select public.clued_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value", [clientIssuer,
+    const approved = (await native.query("select public.whimwren_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value", [clientIssuer,
       prepared.request_id, prepared.version, JSON.stringify([{ resource_kind: "scope", resource_id: "project:" + project, environment: "canonical", actions: ["write", "close"] }]),
       token, new Date(Date.now() + 3 * 3600000).toISOString()])).rows[0].value;
-    const lineage = randomUUID(), digest = (await admin.query("select clued_private.storage_client_request_digest_v2($1) value", [prepared.request_id])).rows[0].value;
-    await admin.query("insert into clued_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)",
+    const lineage = randomUUID(), digest = (await admin.query("select whimwren_private.storage_client_request_digest_v2($1) value", [prepared.request_id])).rows[0].value;
+    await admin.query("insert into whimwren_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)",
       [lineage, clientIssuer, resource, clientId, digest, target.receipt]);
-    await admin.query("insert into clued_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)",
+    await admin.query("insert into whimwren_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)",
       [prepared.request_id, lineage, digest, target.receipt]);
-    await admin.query("insert into clued_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)", [lineage, target.receipt]);
+    await admin.query("insert into whimwren_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)", [lineage, target.receipt]);
     return { token, id: approved.binding_id };
   };
   const activate = async target => {
     const policy = randomUUID(); await admin.query("begin");
     try {
-      await admin.query(`insert into clued_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,
+      await admin.query(`insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,
         scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id)
-        select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,clued_private.storage_policy_scope_digest_v2(c.id),1,
+        select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,whimwren_private.storage_policy_scope_digest_v2(c.id),1,
           c.source_decision_id,c.decision_version,'reviewed_transition','binary-exec-fixture/2',c.receipt_id
-        from clued_private.storage_connections_v1 c join clued_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`, [policy, target.connection]);
-      await admin.query("update clued_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, target.receipt]);
-      await admin.query("update clued_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [target.connection, policy]);
+        from whimwren_private.storage_connections_v1 c join whimwren_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`, [policy, target.connection]);
+      await admin.query("update whimwren_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, target.receipt]);
+      await admin.query("update whimwren_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [target.connection, policy]);
       await admin.query("commit");
     } catch (error) { await admin.query("rollback"); throw error; }
     return { ...target, policy };
   };
   // "Normal use": read access {read, read_content} + normal/1 on a connection Google granted the normal set.
   const normalUse = async (target, { profile = "normal", content = "normal/1", classes = "{read,read_content}" } = {}) => {
-    await admin.query("update clued_private.storage_connections_v1 set provider_scope_profile=$2 where id=$1", [target.connection, profile]);
-    const next = (await admin.query("select coalesce(max(read_generation),0)+1 n from clued_private.storage_read_access_v1 where connection_id=$1", [target.connection])).rows[0].n;
-    await admin.query("update clued_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'", [target.connection, target.receipt]);
-    await admin.query(`insert into clued_private.storage_read_access_v1(owner_id,connection_id,account_policy_id,classes,read_generation,disclosure_version,consent_receipt_id,content_profile)
+    await admin.query("update whimwren_private.storage_connections_v1 set provider_scope_profile=$2 where id=$1", [target.connection, profile]);
+    const next = (await admin.query("select coalesce(max(read_generation),0)+1 n from whimwren_private.storage_read_access_v1 where connection_id=$1", [target.connection])).rows[0].n;
+    await admin.query("update whimwren_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'", [target.connection, target.receipt]);
+    await admin.query(`insert into whimwren_private.storage_read_access_v1(owner_id,connection_id,account_policy_id,classes,read_generation,disclosure_version,consent_receipt_id,content_profile)
       values($1,$2,$3,$4,$5,'clued.storage-normal-use-disclosure/1',$6,$7)`, [user, target.connection, target.policy, classes, next, target.receipt, content]);
   };
-  const gateOff = async target => admin.query("update clued_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'", [target.connection, target.receipt]);
+  const gateOff = async target => admin.query("update whimwren_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'", [target.connection, target.receipt]);
   const setup = async ({ normal = true, tracks } = {}) => {
     const initial = await createRoot({ tracks }), client = await bind(initial), target = await activate(initial);
     if (normal) await normalUse(target);
@@ -123,9 +123,9 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
     destination_path: pathFor(target, name), mime_type: mime, content_sha256: sha(bytes), staging_id: id });
   const submitRaw = async (client, target, mutation, job = randomUUID()) =>
     (await caller.query(`select ${JOBS}($1,$2::jsonb) value`, [client.token, JSON.stringify({ action: "submit", connection_id: target.connection, job_id: job, mutation })])).rows[0].value;
-  const row = async id => (await admin.query("select * from clued_private.storage_staging_v1 where id=$1", [id])).rows[0];
-  const jobRow = async job => (await admin.query("select * from clued_private.storage_jobs_v1 where owner_id=$1 and job_id=$2", [user, job])).rows[0];
-  const journal = async job => (await admin.query("select m.* from clued_private.storage_jobs_v1 j join clued_private.resource_center_mutations_v1 m on m.id=j.intent_id where j.owner_id=$1 and j.job_id=$2", [user, job])).rows[0];
+  const row = async id => (await admin.query("select * from whimwren_private.storage_staging_v1 where id=$1", [id])).rows[0];
+  const jobRow = async job => (await admin.query("select * from whimwren_private.storage_jobs_v1 where owner_id=$1 and job_id=$2", [user, job])).rows[0];
+  const journal = async job => (await admin.query("select m.* from whimwren_private.storage_jobs_v1 j join whimwren_private.resource_center_mutations_v1 m on m.id=j.intent_id where j.owner_id=$1 and j.job_id=$2", [user, job])).rows[0];
   const timeTravel = async (sql, params) => {
     await admin.query("begin"); await admin.query("set local session_replication_role = replica");
     try { await admin.query(sql, params); await admin.query("commit"); } catch (error) { await admin.query("rollback"); throw error; }
@@ -151,7 +151,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.equal(u.hostname, "www.googleapis.com");
       const method = init.method ?? "GET";
       if (method === "POST" || method === "PUT") {
-        const recorded = (await admin.query("select count(*)::int n from clued_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'contract'='clued.resource-center-provider-attempt/1' and provider_attempt->>'provider_file_id'=$1",
+        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'contract'='clued.resource-center-provider-attempt/1' and provider_attempt->>'provider_file_id'=$1",
           [method === "PUT" ? pendingSession?.metadata.id : "any"])).rows[0].n;
         if (method === "PUT") assert.equal(recorded, 1, "the exact attempt is durable before the upload");
       }
@@ -218,7 +218,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
     assert.equal(submitted.status, "queued", JSON.stringify(submitted));
     return { id, job, result: await executor(storage, staged).run({ connection_id: target.connection, job_id: job }) };
   };
-  const artifact = async (target, path) => (await admin.query("select * from clued_private.resource_center_artifacts_v1 where profile_id=$1 and path=$2 and state='active'", [target.profile, path])).rows[0];
+  const artifact = async (target, path) => (await admin.query("select * from whimwren_private.resource_center_artifacts_v1 where profile_id=$1 and path=$2 and state='active'", [target.profile, path])).rows[0];
 
   try {
     await t.test("binary gate at begin: create_file + read access normal/1 + provider_scope_profile normal; types bound to extension", async () => {
@@ -256,7 +256,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.equal((await staging(claimsOf(issued))).state, "receiving");
       await assert.rejects(staging(claimsOf(issued)), /upload_url_used/);
       const late = await staging(beginInput(target, bytes), client.token);
-      await timeTravel("update clued_private.storage_staging_v1 set expires_at=expires_at-interval '11 minutes' where id=$1", [late.staging_id]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set expires_at=expires_at-interval '11 minutes' where id=$1", [late.staging_id]);
       await assert.rejects(staging({ ...claimsOf(late), exp: late.expires_at - 660 }), /staging_expired/);
       const gated = await staging(beginInput(target, bytes), client.token);
       await gateOff(target);
@@ -271,7 +271,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       for (let i = 0; i < 12; i++) issued.push(await staging(input, client.token));
       await assert.rejects(staging(input, client.token), /storage_upload_budget_exhausted/, "12 x 20 MiB + 20 MiB > 256 MiB");
       assert.equal((await staging(claimsOf(issued[0]))).state, "receiving", "one URL received bytes");
-      await timeTravel("update clued_private.storage_staging_v1 set expires_at=clock_timestamp()-interval '1 second' where id = any($1::uuid[])",
+      await timeTravel("update whimwren_private.storage_staging_v1 set expires_at=clock_timestamp()-interval '1 second' where id = any($1::uuid[])",
         [issued.map(x => x.staging_id)]);
       const swept = await staging({ action: "sweep" });
       assert.ok(swept.expired >= 11, "the 11 unused URLs (sweep is issuer-wide)");
@@ -280,7 +280,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       for (let i = 0; i < 11; i++) await staging(input, client.token);
       await assert.rejects(staging(input, client.token), /storage_upload_budget_exhausted/);
       // A reservation outside the rolling hour no longer counts.
-      await timeTravel("update clued_private.storage_staging_v1 set created_at=created_at-interval '2 hours' where binding_id=$1", [client.id]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set created_at=created_at-interval '2 hours' where binding_id=$1", [client.id]);
       assert.equal((await staging(input, client.token)).state, "issued");
     });
 
@@ -306,19 +306,19 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       const consumed = await row(id); assert.equal(consumed.state, "consumed"); assert.equal(consumed.job_id, job);
       assert.equal((await submitRaw(client, target, mutation, job)).replayed, true);
       await assert.rejects(submitRaw(client, target, mutation), /staging_expired/, "single use");
-      const event = (await admin.query("select change_summary from public.clued_context_events where canonical_event_type='extension:storage:job_submitted' and change_summary->>'job_id'=$1", [job])).rows[0];
+      const event = (await admin.query("select change_summary from public.whimwren_context_events where canonical_event_type='extension:storage:job_submitted' and change_summary->>'job_id'=$1", [job])).rows[0];
       assert.equal(event.change_summary.upload_bytes, 3000, "upload bytes are accounted in the submit event");
       // m2: a text create's submit event carries no upload_bytes key at all.
       const textJob = randomUUID();
       assert.equal((await submitRaw(client, target, { operation: "create", target_kind: "file", destination_path: pathFor(target, "t.txt"), content: "x" }, textJob)).status, "queued");
-      const textEvent = (await admin.query("select change_summary from public.clued_context_events where canonical_event_type='extension:storage:job_submitted' and change_summary->>'job_id'=$1", [textJob])).rows[0];
+      const textEvent = (await admin.query("select change_summary from public.whimwren_context_events where canonical_event_type='extension:storage:job_submitted' and change_summary->>'job_id'=$1", [textJob])).rows[0];
       assert.equal(Object.hasOwn(textEvent.change_summary, "upload_bytes"), false);
       // The legacy v1 job path never accepts a staging reference.
-      await assert.rejects(caller.query("select public.clued_storage_jobs_v1($1,$2::jsonb)", [client.token, JSON.stringify({ action: "submit",
+      await assert.rejects(caller.query("select public.whimwren_storage_jobs_v1($1,$2::jsonb)", [client.token, JSON.stringify({ action: "submit",
         connection_id: target.connection, job_id: randomUUID(), mutation })]), /storage_job_input_invalid|denied|mode/);
       // Ready rows expire after one hour unsubmitted.
       const stale = await stage(target, client, bytes, "d.png");
-      await timeTravel("update clued_private.storage_staging_v1 set ready_expires_at=clock_timestamp()-interval '1 second' where id=$1", [stale]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set ready_expires_at=clock_timestamp()-interval '1 second' where id=$1", [stale]);
       await assert.rejects(submitRaw(client, target, binaryMutation(target, stale, bytes, "d.png")), /staging_expired/);
       // The gate is rechecked at submit: a ready row cannot be submitted once normal use is off.
       const ready = await stage(target, client, bytes, "e.png");
@@ -330,7 +330,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
     await t.test("root-relative paths: canonicalized before the digest, relative == full, bad paths refused before any row", async () => {
       // Pure canonicalization on a Windows-style managed root with CJK names.
       const win = "G:/我的云端硬盘/Clued_资料中心";
-      const canonical = async (root, path) => (await admin.query("select clued_private.storage_path_canonical_v1($1,$2) value", [root, path])).rows[0].value;
+      const canonical = async (root, path) => (await admin.query("select whimwren_private.storage_path_canonical_v1($1,$2) value", [root, path])).rows[0].value;
       assert.equal(await canonical(win, "90_待归类/x.md"), win + "/90_待归类/x.md");
       assert.equal(await canonical(win, win + "/90_待归类/x.md"), win + "/90_待归类/x.md", "the full path passes unchanged");
       assert.equal(await canonical(win, "笔记.md"), win + "/笔记.md");
@@ -340,32 +340,32 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       for (const outside of ["G:/我的云端硬盘/Other/x.md", "g:/我的云端硬盘/Clued_资料中心/x.md", "G:/我的云端硬盘/Clued_资料中心_2/x.md", "/x.md", "\\x.md", "C:x.md", "https://drive.google.com/x"]) {
         await assert.rejects(canonical(win, outside), /storage_path_outside_root/, outside);
       }
-      assert.equal((await admin.query("select clued_private.storage_mutation_paths_v1($1,$2,$3::jsonb) value", [sha("nobody"), randomUUID(),
+      assert.equal((await admin.query("select whimwren_private.storage_mutation_paths_v1($1,$2,$3::jsonb) value", [sha("nobody"), randomUUID(),
         JSON.stringify({ destination_path: "a/b.md" })])).rows[0].value.destination_path, "a/b.md", "no root for an unknown connection: left for the policy to deny");
 
       const { target, client, storage } = await setup();
       const relative = `${TRACK}/相对路径.txt`, full = `${target.root}/${relative}`;
       // The root is resolved only for a live storage client Binding: a revoked token gets its
       // path back unchanged (the policy denies it), so path refusals cannot confirm a guessed root.
-      const clientHash = (await admin.query("select token_hash from public.clued_agent_bindings where id=$1", [client.id])).rows[0].token_hash;
+      const clientHash = (await admin.query("select token_hash from public.whimwren_agent_bindings where id=$1", [client.id])).rows[0].token_hash;
       // The column holds the verifier; an internal proof stands in for the client's token here.
-      const pathsFor = async () => (await admin.query("select clued_private.storage_mutation_paths_v1(clued_private.credential_internal_proof_v1($1),$2,$3::jsonb) value",
+      const pathsFor = async () => (await admin.query("select whimwren_private.storage_mutation_paths_v1(whimwren_private.credential_internal_proof_v1($1),$2,$3::jsonb) value",
         [clientHash, target.connection, JSON.stringify({ destination_path: relative })])).rows[0].value.destination_path;
       assert.equal(await pathsFor(), full, "a live storage client Binding resolves the root");
-      await admin.query("update public.clued_agent_bindings set revoked_at=now() where id=$1", [client.id]);
+      await admin.query("update public.whimwren_agent_bindings set revoked_at=now() where id=$1", [client.id]);
       assert.equal(await pathsFor(), relative, "a revoked Binding resolves no root");
-      await admin.query("update public.clued_agent_bindings set revoked_at=null where id=$1", [client.id]);
+      await admin.query("update public.whimwren_agent_bindings set revoked_at=null where id=$1", [client.id]);
       // Drive alignment item 3 (Owner Decision f382c494): a new file the layout does not
       // allow where it was written is placed in 90_待归类 when that track is allowed.
       // An internal proof maps back to the stored verifier only within its own statement's transaction.
-      const placedAs = async (hash, connection, m, internal = false) => (await admin.query(`select clued_private.storage_mutation_paths_v1(${
-        internal ? "clued_private.credential_internal_proof_v1($1)" : "$1"},$2,$3::jsonb) value`, [hash, connection, JSON.stringify(m)])).rows[0].value.destination_path;
+      const placedAs = async (hash, connection, m, internal = false) => (await admin.query(`select whimwren_private.storage_mutation_paths_v1(${
+        internal ? "whimwren_private.credential_internal_proof_v1($1)" : "$1"},$2,$3::jsonb) value`, [hash, connection, JSON.stringify(m)])).rows[0].value.destination_path;
       const placed = m => placedAs(clientHash, target.connection, m, true);
       const file = destination_path => ({ operation: "create", target_kind: "file", destination_path });
       assert.equal(await placed(file("stray.md")), `${target.root}/stray.md`, "a profile without 90_待归类 places nothing");
-      const profileOf = (await admin.query("select profile_id from clued_private.storage_connections_v1 where id=$1", [target.connection])).rows[0].profile_id;
-      const runtime = (await admin.query("select cloud_runtime from clued_private.resource_center_profiles_v1 where id=$1", [profileOf])).rows[0].cloud_runtime;
-      await admin.query("update clued_private.resource_center_profiles_v1 set cloud_runtime=$2::jsonb where id=$1",
+      const profileOf = (await admin.query("select profile_id from whimwren_private.storage_connections_v1 where id=$1", [target.connection])).rows[0].profile_id;
+      const runtime = (await admin.query("select cloud_runtime from whimwren_private.resource_center_profiles_v1 where id=$1", [profileOf])).rows[0].cloud_runtime;
+      await admin.query("update whimwren_private.resource_center_profiles_v1 set cloud_runtime=$2::jsonb where id=$1",
         [profileOf, JSON.stringify({ ...runtime, allowed_root_children: [...runtime.allowed_root_children, "90_待归类"] })]);
       try {
         for (const stray of ["stray.md", "Other/x/stray.md", `${target.root}/stray.md`])
@@ -381,9 +381,9 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
         // When no root resolves, a path under the root is passed on unchanged, so the refusals below are the
         // placement's own answer (a relative path would come back unchanged from path resolution alone).
         const unplaced = `${target.root}/stray.md`;
-        await admin.query("update public.clued_agent_bindings set revoked_at=now() where id=$1", [client.id]);
+        await admin.query("update public.whimwren_agent_bindings set revoked_at=now() where id=$1", [client.id]);
         assert.equal(await placed(file(unplaced)), unplaced, "a revoked Binding resolves no root and places nothing");
-        await admin.query("update public.clued_agent_bindings set revoked_at=null where id=$1", [client.id]);
+        await admin.query("update public.whimwren_agent_bindings set revoked_at=null where id=$1", [client.id]);
         const longName = "n".repeat(1000 - target.root.length - 1 - 3) + ".md";
         await assert.rejects(placed(file(longName)), /storage_path_invalid/);
         // Clued Task e21ff6fd: the stored column is the verifier of the proof. The client's own proof (what the
@@ -392,13 +392,13 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
         assert.equal(await placedAs(clientHash, target.connection, file(unplaced)), unplaced, "the stored verifier is not a proof");
         // Only a live, unexpired authorization of the Binding resolves the root (binding_id is its key: one row).
         for (const [column, value] of [["expires_at", "now()-interval '1 second'"], ["revoked_at", "now()"]]) {
-          const saved = (await admin.query(`select ${column}::text v from clued_private.authorizations_v12 where binding_id=$1`, [client.id])).rows;
+          const saved = (await admin.query(`select ${column}::text v from whimwren_private.authorizations_v12 where binding_id=$1`, [client.id])).rows;
           assert.equal(saved.length, 1, "the Binding has its authorization");
-          await timeTravel(`update clued_private.authorizations_v12 set ${column}=${value} where binding_id=$1`, [client.id]);
+          await timeTravel(`update whimwren_private.authorizations_v12 set ${column}=${value} where binding_id=$1`, [client.id]);
           try {
             assert.equal(await placed(file(unplaced)), unplaced, `an authorization with ${column} set places nothing`);
           } finally {
-            await timeTravel(`update clued_private.authorizations_v12 set ${column}=$2::timestamptz where binding_id=$1`, [client.id, saved[0].v]);
+            await timeTravel(`update whimwren_private.authorizations_v12 set ${column}=$2::timestamptz where binding_id=$1`, [client.id, saved[0].v]);
           }
         }
         assert.equal(await placed(file("stray.md")), `${target.root}/${STRAY}/stray.md`, "restored");
@@ -409,17 +409,17 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
         const stranger = randomUUID();
         await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [stranger, `${stranger}@binary-exec.invalid`]);
         for (const [table, column, id] of [["storage_connections_v1", "owner_id", foreign.connection], ["resource_center_profiles_v1", "user_id", foreign.profile]]) {
-          await timeTravel(`update clued_private.${table} set ${column}=$2 where id=$1`, [id, stranger]);
+          await timeTravel(`update whimwren_private.${table} set ${column}=$2 where id=$1`, [id, stranger]);
           try {
             assert.equal(await placedAs(clientHash, foreign.connection, file(foreignUnplaced), true), foreignUnplaced, `another owner's ${table} places nothing`);
           } finally {
-            await timeTravel(`update clued_private.${table} set ${column}=$2 where id=$1`, [id, user]);
+            await timeTravel(`update whimwren_private.${table} set ${column}=$2 where id=$1`, [id, user]);
           }
           assert.equal(await placedAs(clientHash, foreign.connection, file(foreignUnplaced), true), `${foreign.root}/${STRAY}/stray.md`,
             `${table} restored`);
         }
       } finally {
-        await admin.query("update clued_private.resource_center_profiles_v1 set cloud_runtime=$2::jsonb where id=$1", [profileOf, JSON.stringify(runtime)]);
+        await admin.query("update whimwren_private.resource_center_profiles_v1 set cloud_runtime=$2::jsonb where id=$1", [profileOf, JSON.stringify(runtime)]);
       }
       // End to end with the client's own token on a profile qualified with 90_待归类 (its folder registered, so the
       // account policy covers it): a text job binds the placed path, and a binary upload begins at the placed path,
@@ -455,8 +455,8 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.equal((await submitRaw(client, target, text(relative), job)).replayed, true);
       await assert.rejects(submitRaw(client, target, text(`${TRACK}/other.txt`), job), /storage_job_identity_conflict/);
 
-      const jobs = async () => (await admin.query("select count(*)::int n from clued_private.storage_jobs_v1 where owner_id=$1", [user])).rows[0].n;
-      const receipts = async () => (await admin.query("select count(*)::int n from public.clued_audit_receipts where operation='storage_job_submit'")).rows[0].n;
+      const jobs = async () => (await admin.query("select count(*)::int n from whimwren_private.storage_jobs_v1 where owner_id=$1", [user])).rows[0].n;
+      const receipts = async () => (await admin.query("select count(*)::int n from public.whimwren_audit_receipts where operation='storage_job_submit'")).rows[0].n;
       const before = [await jobs(), await receipts()];
       for (const [bad, code] of [[`${TRACK}/../x.txt`, /storage_path_invalid/], [`${TRACK}//x.txt`, /storage_path_invalid/], [`${TRACK}/x/`, /storage_path_invalid/],
         [target.root, /storage_path_invalid/], ["/elsewhere/Clued_资料中心/x.txt", /storage_path_outside_root/], ["G:/我的云端硬盘/x.txt", /storage_path_outside_root/]]) {
@@ -471,7 +471,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       // Binary: upload_begin with a relative path stores and returns the full path; a relative
       // submit matches it; the real executor commits at the full path (the production failure).
       const bytes = pngBytes(2048);
-      const stagingRows = async () => (await admin.query("select count(*)::int n from clued_private.storage_staging_v1 where connection_id=$1", [target.connection])).rows[0].n;
+      const stagingRows = async () => (await admin.query("select count(*)::int n from whimwren_private.storage_staging_v1 where connection_id=$1", [target.connection])).rows[0].n;
       const rowsBefore = await stagingRows();
       await assert.rejects(staging({ ...beginInput(target, bytes), destination_path: `${TRACK}/../photo.png` }, client.token), /storage_path_invalid/);
       await assert.rejects(staging({ ...beginInput(target, bytes), destination_path: "/elsewhere/photo.png" }, client.token), /storage_path_outside_root/);
@@ -524,12 +524,12 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       const job = randomUUID();
       assert.equal((await submitRaw(client, target, binaryMutation(target, queuedStaging, bytes, "queued.png"), job)).status, "queued");
       const governed = async () => (await admin.query(`select
-          (select to_jsonb(c) from clued_private.storage_connections_v1 c where c.id=$1) connection,
-          (select jsonb_agg(to_jsonb(p) order by p.id) from clued_private.storage_account_policies_v2 p where p.connection_id=$1) policies,
-          (select jsonb_agg(to_jsonb(a) order by a.id) from clued_private.storage_read_access_v1 a where a.connection_id=$1) read_access,
-          (select to_jsonb(j) from clued_private.storage_jobs_v1 j where j.owner_id=$2 and j.job_id=$3) job`, [target.connection, user, job])).rows[0];
+          (select to_jsonb(c) from whimwren_private.storage_connections_v1 c where c.id=$1) connection,
+          (select jsonb_agg(to_jsonb(p) order by p.id) from whimwren_private.storage_account_policies_v2 p where p.connection_id=$1) policies,
+          (select jsonb_agg(to_jsonb(a) order by a.id) from whimwren_private.storage_read_access_v1 a where a.connection_id=$1) read_access,
+          (select to_jsonb(j) from whimwren_private.storage_jobs_v1 j where j.owner_id=$2 and j.job_id=$3) job`, [target.connection, user, job])).rows[0];
       const before = await governed();
-      const budget = async input => (await native.query("select public.clued_storage_budget_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
+      const budget = async input => (await native.query("select public.whimwren_storage_budget_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
       const set = (base, upload) => budget({ action: "set", scope: "connection", connection_id: target.connection, base_generation: base,
         read_bytes_per_hour: 256 * MiB, upload_bytes_per_hour: upload, idempotency_key: randomUUID() });
       assert.equal((await set(0, 32 * MiB)).status, "committed");
@@ -542,7 +542,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       const result = await executor(storage, () => bytes).run({ connection_id: target.connection, job_id: job });
       assert.equal(result.status, "committed", "the queued job still executes");
       // Keep the owner's rolling-hour row and byte counts for later tests unchanged.
-      await timeTravel("update clued_private.storage_staging_v1 set created_at=created_at-interval '2 hours' where binding_id=$1", [client.id]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set created_at=created_at-interval '2 hours' where binding_id=$1", [client.id]);
     });
 
     await t.test("above 5 MiB: one resumable session and one PUT, verified /3", async () => {
@@ -567,7 +567,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.notEqual(refused.status, "committed");
       assert.equal((await jobRow(job)).intent_id, null);
       assert.equal(storage.writes, 0); assert.equal(storage.sessions, 0);
-      await timeTravel("update clued_private.storage_jobs_v1 set created_at=created_at-interval '13 hours' where owner_id=$1 and job_id=$2", [user, job]);
+      await timeTravel("update whimwren_private.storage_jobs_v1 set created_at=created_at-interval '13 hours' where owner_id=$1 and job_id=$2", [user, job]);
       const swept = await staging({ action: "sweep" });
       assert.ok(swept.cancelled_jobs >= 1);
       assert.deepEqual((await jobRow(job)).dispatch_outcome, { status: "denied" });
@@ -595,12 +595,12 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.equal(m.state, "started");
       assert.equal((await staging({ action: "sweep" })).delete.includes(id), false, "an unsettled job keeps its staged object");
       const writes = storage.writes;
-      await admin.query("update clued_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
+      await admin.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
         JSON.stringify({ contract: "clued.storage-credential/1", key_id: "fixture", nonce: "A".repeat(16), ciphertext: "B".repeat(24) })]);
-      await admin.query("update clued_private.resource_center_mutations_v1 set created_at=clock_timestamp()-interval '20 minutes' where id=$1", [m.id]);
-      await admin.query("update public.clued_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [m.provider_attempt_receipt_id]);
+      await admin.query("update whimwren_private.resource_center_mutations_v1 set created_at=clock_timestamp()-interval '20 minutes' where id=$1", [m.id]);
+      await admin.query("update public.whimwren_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [m.provider_attempt_receipt_id]);
       const reference = { connection_id: target.connection, job_id: job };
-      const descriptor = (await caller.query("select public.clued_storage_scheduled_recovery_v2($1,$2::jsonb) value",
+      const descriptor = (await caller.query("select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) value",
         [issuer, JSON.stringify({ action: "load", ...reference })])).rows[0].value;
       assert.equal(descriptor.status, "recovery_only", JSON.stringify(descriptor));
       assert.ok(descriptor.mutation.content_ref);
@@ -642,15 +642,15 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       const { target, client } = await setup();
       const bytes = pngBytes();
       const issued = await staging(beginInput(target, bytes), client.token);
-      await assert.rejects(admin.query("update clued_private.storage_staging_v1 set size=size+1 where id=$1", [issued.staging_id]), /storage_staging_immutable/);
-      await assert.rejects(admin.query("update clued_private.storage_staging_v1 set state='ready' where id=$1", [issued.staging_id]), /storage_staging_immutable|check/);
-      await assert.rejects(admin.query("delete from clued_private.storage_staging_v1 where id=$1", [issued.staging_id]), /storage_staging_immutable/);
+      await assert.rejects(admin.query("update whimwren_private.storage_staging_v1 set size=size+1 where id=$1", [issued.staging_id]), /storage_staging_immutable/);
+      await assert.rejects(admin.query("update whimwren_private.storage_staging_v1 set state='ready' where id=$1", [issued.staging_id]), /storage_staging_immutable|check/);
+      await assert.rejects(admin.query("delete from whimwren_private.storage_staging_v1 where id=$1", [issued.staging_id]), /storage_staging_immutable/);
       await staging(claimsOf(issued));
       // m5: 31 minutes is a slow upload, not a stalled one; the window is 2 hours.
-      await timeTravel("update clued_private.storage_staging_v1 set received_at=clock_timestamp()-interval '31 minutes' where id=$1", [issued.staging_id]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set received_at=clock_timestamp()-interval '31 minutes' where id=$1", [issued.staging_id]);
       await staging({ action: "sweep" });
       assert.equal((await row(issued.staging_id)).state, "receiving");
-      await timeTravel("update clued_private.storage_staging_v1 set received_at=clock_timestamp()-interval '121 minutes' where id=$1", [issued.staging_id]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set received_at=clock_timestamp()-interval '121 minutes' where id=$1", [issued.staging_id]);
       const swept = await staging({ action: "sweep" });
       assert.ok(swept.stalled >= 1);
       const stalled = await row(issued.staging_id);
@@ -667,7 +667,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.equal(first.state, "issued");
       const again = await staging(inline, client.token);
       assert.equal(again.staging_id, first.staging_id); assert.equal(again.state, "issued");
-      assert.equal((await admin.query("select count(*)::int n from clued_private.storage_staging_v1 where binding_id=$1", [client.id])).rows[0].n, 1);
+      assert.equal((await admin.query("select count(*)::int n from whimwren_private.storage_staging_v1 where binding_id=$1", [client.id])).rows[0].n, 1);
       assert.equal((await staging(claimsOf(first))).state, "receiving");
       await staging({ action: "received", staging_id: first.staging_id, outcome: "validating" });
       await staging({ action: "validated", staging_id: first.staging_id, outcome: "ready" });
@@ -676,7 +676,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.equal((await submitRaw(client, target, mutation, job)).status, "queued");
       assert.equal((await staging(inline, client.token)).state, "consumed", "a retry after the submit sees the consumed row");
       assert.equal((await submitRaw(client, target, mutation, job)).replayed, true, "and the submit replays the same job");
-      assert.equal((await admin.query("select count(*)::int n from clued_private.storage_staging_v1 where binding_id=$1", [client.id])).rows[0].n, 1, "no orphan rows");
+      assert.equal((await admin.query("select count(*)::int n from whimwren_private.storage_staging_v1 where binding_id=$1", [client.id])).rows[0].n, 1, "no orphan rows");
       // Other content under the same job_id is refused; once the job exists another Binding cannot
       // stage under its job_id either, while for a job not yet submitted each Binding gets its own row.
       const other = pngBytes(1501);
@@ -699,7 +699,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       const stored = await row(first.staging_id);
       assert.match(stored.key_salt, /^[0-9a-f]{32}$/);
       assert.equal(received.key_salt, stored.key_salt, "receive hands the Worker the row's key_salt");
-      await assert.rejects(admin.query("update clued_private.storage_staging_v1 set key_salt=$2 where id=$1", [first.staging_id, "0".repeat(32)]),
+      await assert.rejects(admin.query("update whimwren_private.storage_staging_v1 set key_salt=$2 where id=$1", [first.staging_id, "0".repeat(32)]),
         /storage_staging_immutable/);
       const otherRow = await staging(beginInput(target, bytes, "k2.png"), client.token);
       assert.notEqual((await row(otherRow.staging_id)).key_salt, stored.key_salt);
@@ -707,12 +707,12 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       await staging({ action: "validated", staging_id: first.staging_id, outcome: "ready" });
       assert.equal((await submitRaw(client, target, binaryMutation(target, first.staging_id, bytes, "k.png"), job)).status, "queued");
       // Simulate the 7-day retention purge of the row (its object gone), then retry the same job.
-      await timeTravel("delete from clued_private.storage_staging_v1 where id=$1", [first.staging_id]);
+      await timeTravel("delete from whimwren_private.storage_staging_v1 where id=$1", [first.staging_id]);
       assert.equal(await row(first.staging_id), undefined);
-      const before = (await admin.query("select count(*)::int n from clued_private.storage_staging_v1 where binding_id=$1", [client.id])).rows[0].n;
+      const before = (await admin.query("select count(*)::int n from whimwren_private.storage_staging_v1 where binding_id=$1", [client.id])).rows[0].n;
       await assert.rejects(staging(inline, client.token), /storage_job_input_invalid/, "a purged inline staging_id is never re-staged");
       assert.equal(await row(first.staging_id), undefined, "no row, no reservation for the refused retry");
-      assert.equal((await admin.query("select count(*)::int n from clued_private.storage_staging_v1 where binding_id=$1", [client.id])).rows[0].n, before);
+      assert.equal((await admin.query("select count(*)::int n from whimwren_private.storage_staging_v1 where binding_id=$1", [client.id])).rows[0].n, before);
     });
 
     await t.test("staging rows per rolling hour are capped per Binding, released rows included", async () => {
@@ -720,11 +720,11 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       const input = beginInput(target, pngBytes(10), "c.png");
       for (let i = 0; i < 60; i++) await staging(input, client.token);
       await assert.rejects(staging(input, client.token), /storage_upload_budget_exhausted/);
-      await timeTravel("update clued_private.storage_staging_v1 set expires_at=clock_timestamp()-interval '1 second' where binding_id=$1", [client.id]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set expires_at=clock_timestamp()-interval '1 second' where binding_id=$1", [client.id]);
       await staging({ action: "sweep" });
-      assert.ok((await admin.query("select bool_and(released_at is not null) v from clued_private.storage_staging_v1 where binding_id=$1", [client.id])).rows[0].v);
+      assert.ok((await admin.query("select bool_and(released_at is not null) v from whimwren_private.storage_staging_v1 where binding_id=$1", [client.id])).rows[0].v);
       await assert.rejects(staging(input, client.token), /storage_upload_budget_exhausted/, "released rows still count toward the row cap");
-      await timeTravel("update clued_private.storage_staging_v1 set created_at=created_at-interval '2 hours' where binding_id=$1", [client.id]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set created_at=created_at-interval '2 hours' where binding_id=$1", [client.id]);
       assert.equal((await staging(input, client.token)).state, "issued");
     });
 
@@ -735,17 +735,17 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       const rejected = await staging(beginInput(target, bytes, "p2.png"), client.token);
       await staging(claimsOf(rejected));
       await staging({ action: "received", staging_id: rejected.staging_id, outcome: "rejected", reason: "digest_mismatch" });
-      await timeTravel("update clued_private.storage_staging_v1 set expires_at=clock_timestamp()-interval '1 second' where id=$1", [unused.staging_id]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set expires_at=clock_timestamp()-interval '1 second' where id=$1", [unused.staging_id]);
       await staging({ action: "sweep" });
       assert.equal((await row(unused.staging_id)).state, "expired");
-      await assert.rejects(admin.query("delete from clued_private.storage_staging_v1 where id=$1", [unused.staging_id]), /storage_staging_immutable/, "too young");
-      await timeTravel("update clued_private.storage_staging_v1 set created_at=created_at-interval '8 days' where id = any($1::uuid[])",
+      await assert.rejects(admin.query("delete from whimwren_private.storage_staging_v1 where id=$1", [unused.staging_id]), /storage_staging_immutable/, "too young");
+      await timeTravel("update whimwren_private.storage_staging_v1 set created_at=created_at-interval '8 days' where id = any($1::uuid[])",
         [[unused.staging_id, rejected.staging_id]]);
       let swept = await staging({ action: "sweep" });
       assert.equal(await row(unused.staging_id), undefined, "expired without bytes: purged");
       assert.ok(await row(rejected.staging_id), "rejected with its object still in R2: kept");
       assert.ok(swept.delete.includes(rejected.staging_id));
-      await assert.rejects(admin.query("delete from clued_private.storage_staging_v1 where id=$1", [rejected.staging_id]), /storage_staging_immutable/);
+      await assert.rejects(admin.query("delete from whimwren_private.storage_staging_v1 where id=$1", [rejected.staging_id]), /storage_staging_immutable/);
       await staging({ action: "object_deleted", staging_ids: [rejected.staging_id] });
       swept = await staging({ action: "sweep" });
       assert.ok(swept.purged >= 1);
@@ -753,20 +753,20 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       // A live row is never purgeable, however old.
       const live = await staging(beginInput(target, bytes, "p3.png"), client.token);
       await staging(claimsOf(live));
-      await timeTravel("update clued_private.storage_staging_v1 set created_at=created_at-interval '8 days' where id=$1", [live.staging_id]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set created_at=created_at-interval '8 days' where id=$1", [live.staging_id]);
       await staging({ action: "sweep" });
       assert.equal((await row(live.staging_id)).state, "receiving");
-      await assert.rejects(admin.query("delete from clued_private.storage_staging_v1 where id=$1", [live.staging_id]), /storage_staging_immutable/);
+      await assert.rejects(admin.query("delete from whimwren_private.storage_staging_v1 where id=$1", [live.staging_id]), /storage_staging_immutable/);
     });
 
     await t.test("the sweep skips staging rows a concurrent transaction holds instead of waiting on them", async () => {
       const { target, client } = await setup();
       const issued = await staging(beginInput(target, pngBytes(), "lock.png"), client.token);
-      await timeTravel("update clued_private.storage_staging_v1 set expires_at=clock_timestamp()-interval '1 second' where id=$1", [issued.staging_id]);
+      await timeTravel("update whimwren_private.storage_staging_v1 set expires_at=clock_timestamp()-interval '1 second' where id=$1", [issued.staging_id]);
       const holder = await connect(null);
       await holder.query("begin");
       try {
-        await holder.query("select 1 from clued_private.storage_staging_v1 where id=$1 for update", [issued.staging_id]);
+        await holder.query("select 1 from whimwren_private.storage_staging_v1 where id=$1 for update", [issued.staging_id]);
         await caller.query("set statement_timeout='3s'");
         const swept = await staging({ action: "sweep" });
         assert.equal(swept.status, "ok");
@@ -779,24 +779,24 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
     await t.test("no live size / sha256 derivation reads mutation.content without a content_ref guard", async () => {
       // Follow the exact private semantic wrapper to the existing two business
       // implementations. Every live layer remains subject to the content guard.
-      let dispatcher = await issuerBusinessDefinition(admin,"clued_private.storage_verified_result_v2(text,jsonb)");
-      const semanticPrevious = "clued_private.storage_semantic_verified_previous_v1(text,jsonb)";
+      let dispatcher = await issuerBusinessDefinition(admin,"whimwren_private.storage_verified_result_v2(text,jsonb)");
+      const semanticPrevious = "whimwren_private.storage_semantic_verified_previous_v1(text,jsonb)";
       if ((await admin.query("select to_regprocedure($1) oid", [semanticPrevious])).rows[0].oid) {
-        assert.match(dispatcher, /clued_private\.storage_semantic_verified_previous_v1\(p_issuer_identity,p_input-'semantic_observation'\)/);
+        assert.match(dispatcher, /whimwren_private\.storage_semantic_verified_previous_v1\(p_issuer_identity,p_input-'semantic_observation'\)/);
         assert.doesNotMatch(dispatcher, /j\.mutation->>'content'/, "the semantic wrapper derives no inline-content digest or size");
         for (const role of ["anon", "authenticated", "service_role", "clued_worker_gateway"]) {
           assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') permitted", [role, semanticPrevious])).rows[0].permitted, false);
         }
         dispatcher = (await admin.query("select pg_get_functiondef($1::regprocedure) body", [semanticPrevious])).rows[0].body;
       }
-      assert.match(dispatcher, /return clued_private\.storage_conflict_verified_v1\(p_issuer_identity,p_input\);/);
-      assert.match(dispatcher, /return clued_private\.storage_verified_before_conflict_v1\(p_issuer_identity,p_input\);/);
+      assert.match(dispatcher, /return whimwren_private\.storage_conflict_verified_v1\(p_issuer_identity,p_input\);/);
+      assert.match(dispatcher, /return whimwren_private\.storage_verified_before_conflict_v1\(p_issuer_identity,p_input\);/);
       assert.doesNotMatch(dispatcher, /j\.mutation->>'content'/, "the router derives no inline-content digest or size");
       const implementations = [
-        ["clued_private.storage_job_provider_attempt_v2(uuid,uuid,text,jsonb)",
-          await issuerBusinessDefinition(admin,"clued_private.storage_job_provider_attempt_v2(uuid,uuid,text,jsonb)")],
+        ["whimwren_private.storage_job_provider_attempt_v2(uuid,uuid,text,jsonb)",
+          await issuerBusinessDefinition(admin,"whimwren_private.storage_job_provider_attempt_v2(uuid,uuid,text,jsonb)")],
       ];
-      for (const signature of ["clued_private.storage_verified_before_conflict_v1(text,jsonb)", "clued_private.storage_conflict_verified_v1(text,jsonb)"]) {
+      for (const signature of ["whimwren_private.storage_verified_before_conflict_v1(text,jsonb)", "whimwren_private.storage_conflict_verified_v1(text,jsonb)"]) {
         implementations.push([signature,(await admin.query("select pg_get_functiondef($1::regprocedure) body",[signature])).rows[0].body]);
       }
       for (const [signature,body] of implementations) {

@@ -35,9 +35,9 @@ test('自建 T3：前置不满足一次列全、什么都不写；非托管连�
   await p.keys(2);
   await refused('项目 2 个', ['project_count']);
   await p.keys(1);
-  await db.admin.query('update public.clued_projects set dismissed_at=clock_timestamp() where id=$1', [db.project]);
+  await db.admin.query('update public.whimwren_projects set dismissed_at=clock_timestamp() where id=$1', [db.project]);
   await refused('项目已撤下', ['project_unavailable']);
-  await db.admin.query('update public.clued_projects set dismissed_at=null where id=$1', [db.project]);
+  await db.admin.query('update public.whimwren_projects set dismissed_at=null where id=$1', [db.project]);
   assert.deepEqual(failures, []);
 
   // 前置全满足，但连接不是托管连接（用途不是“其他”）：照旧拒，不自建。
@@ -55,7 +55,7 @@ test('自建 T3：前置不满足一次列全、什么都不写；非托管连�
   const renamed = await p.command('role_probe', { repository: 'tdoljyj/renamed-repository' });
   assert.deepEqual([renamed.status, renamed.error_code], ['rejected', 'ci_train_v2_not_configured'], JSON.stringify(renamed));
   assert.deepEqual(await p.written(), built);
-  assert.deepEqual((await db.admin.query(`select repository_name from clued_private.ci_quota_counters_v1
+  assert.deepEqual((await db.admin.query(`select repository_name from whimwren_private.ci_quota_counters_v1
     where row_kind='repo_registration'`)).rows, [{ repository_name: LIVE_REPOSITORY }]);
 });
 
@@ -64,7 +64,7 @@ test('自建 T3：池策略 mode 为 prepared 时节点的协议 2 命令仍被�
   const node = await d.addNode('prepared-mode-node');
   await d.enableV2();
   assert.equal((await probe(d, node)).on_duty, true);
-  await d.admin.query(`update clued_private.ci_quota_counters_v1 set policy=policy||'{"mode":"prepared"}'::jsonb
+  await d.admin.query(`update whimwren_private.ci_quota_counters_v1 set policy=policy||'{"mode":"prepared"}'::jsonb
     where project_id=$1 and row_kind='pool_policy'`, [d.project]);
   const refused = await d.command(node, 'role_probe').catch(error => ({ thrown: error.message }));
   assert.notEqual(refused.status, 'ok', JSON.stringify(refused));
@@ -78,24 +78,24 @@ test('自建 T3：池策略 mode 为 prepared 时节点的协议 2 命令仍被�
 // admission_mode 在托管执行者这一侧派生，不再写在配置行里。修前 required_run_register 第一步就被拒（ci_effect_unknown）。
 async function productionClaimed(t, p, pr) {
   const { gateway, token, committed } = p.db;
-  const task = committed(await workerGatewayRpc(gateway, 'clued_record_mutate', token, { operation: 'create', record_type: 'task',
+  const task = committed(await workerGatewayRpc(gateway, 'whimwren_record_mutate', token, { operation: 'create', record_type: 'task',
     record_schema_version: 1, lifecycle_status: 'active', scope: p.scope, idempotency_key: newId(), authority: 'observed',
     confidence_reason: 'synthetic production-shape train fixture', source_refs: [], source_unavailable_reason: 'fixture',
     mutation: { title: `Production-shape train fixture ${pr}`, content: 'Synthetic database fixture only.',
       type_fields: { execution_bucket: 'next' }, relations: {} } })).target_refs[0].id;
-  const claimResult = committed(await workerGatewayRpc(gateway, 'clued_work_claim_v1', token, { scope: p.scope, idempotency_key: newId(),
+  const claimResult = committed(await workerGatewayRpc(gateway, 'whimwren_work_claim_v1', token, { scope: p.scope, idempotency_key: newId(),
     task_id: task, write_set: [`work/production-train-fixture/${pr}/**`], holder_session_ref: `production-train-fixture-${pr}` }));
   const item = { pr, head_sha: sha1(`production-head-${pr}`), claim_id: claimResult.claim.claim_id,
     claim_fence: Number(claimResult.claim.fence), execution_epoch: 0 };
-  const { execution_epoch } = await p.one('select execution_epoch from clued_private.work_claims_v1 where claim_id=$1',
+  const { execution_epoch } = await p.one('select execution_epoch from whimwren_private.work_claims_v1 where claim_id=$1',
     [item.claim_id]);
   item.execution_epoch = Number(execution_epoch);
-  committed(await workerGatewayRpc(gateway, 'clued_work_renew_v1', token, { scope: p.scope, action: 'authorize_head',
+  committed(await workerGatewayRpc(gateway, 'whimwren_work_renew_v1', token, { scope: p.scope, action: 'authorize_head',
     claim_id: item.claim_id, fence: item.claim_fence, lease_version: claimResult.claim.lease_version,
     ...(claimResult.lease_key ? { lease_key: claimResult.lease_key } : {}), repository: LIVE_REPOSITORY, head_sha: item.head_sha,
     target_branch: 'main', pr_number: pr, idempotency_key: newId() }));
   const anon = await p.db.connect('anon');
-  const legacy = async input => (await anon.query('select public.clued_work_verify_v1($1,$2) value',
+  const legacy = async input => (await anon.query('select public.whimwren_work_verify_v1($1,$2) value',
     [p.db.token, { scope: p.scope, ...input }])).rows[0].value;
   const base = { pr_ref: `${LIVE_REPOSITORY}#${pr}`, head_sha: item.head_sha, base_sha: sha1('base'), target_branch: 'main' };
   await legacy({ action: 'resolve_pr_claim', ...base, read_only: false });
@@ -144,7 +144,7 @@ test('PR-B ①a 生产形状自建配置：托管执行者按派生 staging_acto
   const landing = await staged.call('landing_prepare', { ...handle, generationRefOid: staged.generationRefOid,
     successorRefOid: sha1('landed'), evidence_digest: sha256('green evidence'), requiredRunsSha256: read.requiredRunsSha256 });
   assert.equal(landing.state, 'reserved', JSON.stringify(landing));
-  const config = await p.one(`select policy->'merge_train_v2' cfg from clued_private.ci_quota_counters_v1
+  const config = await p.one(`select policy->'merge_train_v2' cfg from whimwren_private.ci_quota_counters_v1
     where project_id=$1 and row_kind='pool_policy'`, [p.db.project]);
   assert.deepEqual(Object.keys(config.cfg).sort(), ['policy_version', 'source_commit', 'source_manifest_sha256', 'stop_scope'],
     JSON.stringify(config.cfg));
@@ -165,7 +165,7 @@ test('PR-B ①b 生产形状自建配置：托管执行者按派生 recovery_act
 });
 
 const nativeEntries = async d => (await d.one(d.admin,
-  'select clued_private.work_claim_merge_queue_current_v1($1,$2) v', [d.user, `merge:${d.repository}:main`])).v.entries;
+  'select whimwren_private.work_claim_merge_queue_current_v1($1,$2) v', [d.user, `merge:${d.repository}:main`])).v.entries;
 
 const deadFirst = entries => ['lapsed', 'out'].includes(entries[0]?.state);
 
@@ -214,7 +214,7 @@ test('S2 T3（丙）：死条目占号时队列只剩第二个且 position=1，b
   // 各自独立认领（夹具主认领是共享的：两个成员共用一条认领只会有一个原生条目）。
   const first = await claimed(d, 1787), second = await claimed(d, 1788);
   await ageSlot(d, first.claim_id);
-  await d.admin.query(`update clued_private.work_claim_head_authorizations_v1 set revoked_at=clock_timestamp()
+  await d.admin.query(`update whimwren_private.work_claim_head_authorizations_v1 set revoked_at=clock_timestamp()
     where claim_id=$1 and head_sha=$2`, [first.claim_id, first.head_sha]);
   const entries = await nativeEntries(d);
   assert.ok(entries.length === 2 && deadFirst(entries),
@@ -232,14 +232,14 @@ test('S2 T14（丙）：第一个的原生条目为 out（不动它的待办行�
   // 各自独立认领（夹具主认领是共享的：两个成员共用一条认领只会有一个原生条目）。
   const first = await claimed(d, 1787), second = await claimed(d, 1788);
   // 直接写原生队列的离队记录把它记成 out：v1 认 left 标记行、v2 认 departed 行，两处都写（不动待办行与认领）。
-  await d.admin.query(`insert into clued_private.work_claim_merge_queue_v1
+  await d.admin.query(`insert into whimwren_private.work_claim_merge_queue_v1
       (user_id,merge_ref,head_left_at,left_queued_at,left_claim_id)
     select user_id,'merge:'||$2||':main',merge_queued_at,merge_queued_at,$1
-      from clued_private.work_claims_v1 where claim_id=$1`, [first.claim_id, d.repository]);
-  await d.admin.query(`insert into clued_private.work_claim_merge_departed_v1
+      from whimwren_private.work_claims_v1 where claim_id=$1`, [first.claim_id, d.repository]);
+  await d.admin.query(`insert into whimwren_private.work_claim_merge_departed_v1
       (user_id,merge_ref,claim_id,queued_at,left_at)
     select user_id,lower('merge:'||$2||':main'),claim_id,merge_queued_at,clock_timestamp()
-      from clued_private.work_claims_v1 where claim_id=$1`, [first.claim_id, d.repository]);
+      from whimwren_private.work_claims_v1 where claim_id=$1`, [first.claim_id, d.repository]);
   const entries = await nativeEntries(d);
   assert.equal(entries[0]?.claim_id, first.claim_id, '前提：原生条目形状不对：' + JSON.stringify(entries));
   assert.equal(entries[0]?.state, 'out', '前提：第一个的原生条目是 out：' + JSON.stringify(entries));
@@ -251,7 +251,7 @@ test('S2 T14（丙）：第一个的原生条目为 out（不动它的待办行�
 });
 
 // S3/S4 用例（PLAN-train-queue-chain-20261202 第 4 节 T4、T8、T5；第 5 节 S3、S4）。
-const queuedAtOf = (d, item) => d.one(d.admin, `select queued_at from clued_private.ci_train_work_v2
+const queuedAtOf = (d, item) => d.one(d.admin, `select queued_at from whimwren_private.ci_train_work_v2
   where claim_id=$1 and pr=$2 and action='merge_queue_join'`, [item.claim_id, item.pr]);
 
 test('S3 T4（丁）：入队后拨旧车头位时钟，同 head 再准入仍答 queued、队列含该成员、queued_at 不变', async t => {
@@ -273,7 +273,7 @@ test('S3 T8（戊）：执行者行不在时准入答 not_queued 且带非空 re
   const s = await setup(t), { d } = s;
   await d.hostedExecutor();
   const item = await subject(d, 1787);
-  await d.admin.query('delete from clued_private.ci_train_executor_v1');
+  await d.admin.query('delete from whimwren_private.ci_train_executor_v1');
   const admitted = await hostedVerify(d, item);
   assert.equal(admitted.train_queue, 'not_queued', JSON.stringify(admitted));
   assert.ok(typeof admitted.reason === 'string' && admitted.reason.length > 0, '缺 reason：' + JSON.stringify(admitted));
@@ -299,7 +299,7 @@ test('S4 T5（壬）：FRONT_NEEDS_MAIN_MERGE 退回成员，批作废、该成�
 // 修前 on conflict 只写 expires_at 不写 deadline_at，旧行期限还是首次入队时刻，撞 ci_train_work_v2_check1，答 not_queued。
 const joinRowOf = (d, item) => d.one(d.admin, `select generation::int,state,claim_fence::int,
     expires_at=deadline_at and expires_at=queued_at as same_instant,extract(epoch from queued_at)::float8 as queued_epoch
-  from clued_private.ci_train_work_v2 where claim_id=$1 and pr=$2 and action='merge_queue_join'`, [item.claim_id, item.pr]);
+  from whimwren_private.ci_train_work_v2 where claim_id=$1 and pr=$2 and action='merge_queue_join'`, [item.claim_id, item.pr]);
 
 test('重入队 ①：FRONT_NEEDS_MAIN_MERGE 退回后同 head 再准入答 queued，待办行换代、三时刻重置，回到队列并能成批', async t => {
   const s = await setup(t), { d } = s;
@@ -334,7 +334,7 @@ test('重入队 ②：待办行仍 completed 但记的认领 fence 是旧值，�
   const item = await subject(d, 1787);
   assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
   const first = await joinRowOf(d, item);
-  await d.admin.query(`update clued_private.ci_train_work_v2 set claim_fence=claim_fence-1
+  await d.admin.query(`update whimwren_private.ci_train_work_v2 set claim_fence=claim_fence-1
     where claim_id=$1 and pr=$2 and action='merge_queue_join'`, [item.claim_id, item.pr]);
   const again = await hostedVerify(d, item);
   assert.deepEqual([again.verdict, again.train_queue], ['ADMITTED', 'queued'], 'fence 变了的同 head 再准入没入队：' + JSON.stringify(again));
@@ -366,7 +366,7 @@ test('S5 T6（辛）：落地后认领已被别的路径结清（RELEASED、证�
   const s = await setup(t), { d } = s;
   const hx = await d.hostedExecutor();
   const item = await claimed(d, 1787);
-  const adopts = await landWithAdoptHook(d, hx, item, () => d.admin.query(`update clued_private.work_claims_v1
+  const adopts = await landWithAdoptHook(d, hx, item, () => d.admin.query(`update whimwren_private.work_claims_v1
     set status='RELEASED',released_outcome='completed',released_evidence_ref=$2 where claim_id=$1`,
     [item.claim_id, `${d.repository}#1787@${d.sha('other merge')}`]));
   assert.deepEqual([adopts[0].status, adopts[0].state, adopts[0].completed], ['committed', 'claim_gone', true], JSON.stringify(adopts[0]));
@@ -378,7 +378,7 @@ test('S5 T17（辛 :577）：认领仍 ACTIVE 但原生收尾答不 ok，claim_a
   const hx = await d.hostedExecutor();
   const item = await claimed(d, 1787);
   // 夹具里造不出第二条当前认领而不触发 claim_changed 分支，直接让本库的原生收尾函数答设计里的拒绝。
-  const adopts = await landWithAdoptHook(d, hx, item, () => d.admin.query(`create or replace function public.clued_work_claim_adopt_v1(p_token_hash text,p_input jsonb)
+  const adopts = await landWithAdoptHook(d, hx, item, () => d.admin.query(`create or replace function public.whimwren_work_claim_adopt_v1(p_token_hash text,p_input jsonb)
     returns jsonb language sql as $$ select jsonb_build_object('status','rejected','error_code','pr_task_current_claim_ambiguous') $$`));
   assert.deepEqual([adopts[0].status, adopts[0].state, adopts[0].completed], ['committed', 'claim_gone', true], JSON.stringify(adopts[0]));
   assert.equal((await d.command(hx, 'work_pending')).active_batch, false);

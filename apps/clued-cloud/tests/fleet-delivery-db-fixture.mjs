@@ -27,11 +27,11 @@ export const sealMigration = '20261127120000_fleet_delivery_seal_v1.sql';
 // an OFF receipt and the settings row with no live policy. A fixture with no release identity yet is
 // left alone; the call is repeated once one exists.
 export async function switchOffAutoApprove(admin) {
-  await admin.query(`with u as (select user_id from clued_private.release_identity_v1),
-    rec as (insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
+  await admin.query(`with u as (select user_id from whimwren_private.release_identity_v1),
+    rec as (insert into public.whimwren_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
       select user_id,null,'global','owner_auto_approve_off','owner_auto_approve',user_id::text,1,
         jsonb_build_object('receipt_kind','OWNER_AUTO_APPROVE_OFF','principal','fixture') from u returning id,user_id)
-    insert into clued_private.owner_auto_approve_settings_v1(user_id,enabled,version,auto_approve_id,receipt_id)
+    insert into whimwren_private.owner_auto_approve_settings_v1(user_id,enabled,version,auto_approve_id,receipt_id)
       select rec.user_id,false,1,null,rec.id from rec
       on conflict(user_id) do update set enabled=false,auto_approve_id=null,receipt_id=excluded.receipt_id`);
 }
@@ -43,7 +43,7 @@ export const installedSource = sha('installed fleet Source');
 export const dbValue = async (client, sql, params) => (await client.query(sql, params)).rows[0].v;
 
 export async function reinstallThroughMaintenanceRpc(t, db, { node, tokenHash, grant, phase }) {
-  const self = await dbValue(db.anon, 'select public.clued_ci_connection_self_v1($1,$2) v', [tokenHash, { scope: 'global' }]);
+  const self = await dbValue(db.anon, 'select public.whimwren_ci_connection_self_v1($1,$2) v', [tokenHash, { scope: 'global' }]);
   assert.equal(self.node.node_id, node);
   const work = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-installer-rpc-'));
   t.after(() => removeTestDirectory(work));
@@ -161,12 +161,12 @@ export async function reinstallThroughMaintenanceRpc(t, db, { node, tokenHash, g
         continue;
       }
       if (input.command === 'delist') assert.equal(input.sole_node_agreed, true);
-      const reply = await dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v', [tokenHash, input]);
+      const reply = await dbValue(db.anon, 'select public.whimwren_work_verify_v1($1,$2) v', [tokenHash, input]);
       events.push(input.command);
       if (input.command === 'status' && reply.state === 'delisted' && !verifyStarted) {
         if (!reply.install_ready) {
           sawWait = true;
-          await db.admin.query("update clued_private.fleet_landing_v1 set settled_at=clock_timestamp() where node_id=$1 and settled_at is null", [node]);
+          await db.admin.query("update whimwren_private.fleet_landing_v1 set settled_at=clock_timestamp() where node_id=$1 and settled_at is null", [node]);
         }
         ready = reply.install_ready;
       }
@@ -174,14 +174,14 @@ export async function reinstallThroughMaintenanceRpc(t, db, { node, tokenHash, g
         assert.deepEqual(events.filter(event => event === 'cleanup' || event === 'install'), ['cleanup', 'install']);
         assert.deepEqual(events.filter(event => event === 'resume'), ['resume'], '回岗前必须经 Resume 门解除安装暂停，且只解除一次');
         verifyStarted = true;
-        await db.admin.query("update clued_private.fleet_maintenance_v1 set verify_started_at=verify_started_at-interval '1 second' where node_id=$1", [node]);
+        await db.admin.query("update whimwren_private.fleet_maintenance_v1 set verify_started_at=verify_started_at-interval '1 second' where node_id=$1", [node]);
         const at = (await dbValue(db.admin, 'select clock_timestamp() v')).toISOString();
-        await dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v', [tokenHash, {
+        await dbValue(db.anon, 'select public.whimwren_work_verify_v1($1,$2) v', [tokenHash, {
           action: 'ci_node_heartbeat', scope: 'global', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held', service_running: true,
           ci_source_manifest_sha256: installedSource, snapshot_age_seconds: 0, fleet_runtime: { idle: true, selfcheckAt: at },
           fleet_delivery: { ...testDelivery(node, installedSource, 26, at), installReceiptSha256: sha(await fs.readFile(receiptFile)) },
         }]);
-        await db.admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [owner]);
+        await db.admin.query('select whimwren_private.fleet_maintenance_tick_v1($1)', [owner]);
       }
       child.stdin.write(JSON.stringify(reply) + '\n');
     }
@@ -255,25 +255,25 @@ export async function seedPreviousSchema(t) {
     for (const name of names.filter(name => name < sealMigration)) await migrate(name);
     await allowRawTestBindings(admin);
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'fleet@example.invalid',now())", [owner]);
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key)
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key)
       values($1,$2,'Fleet','fleet',$3),($4,$2,'Other project','other project',$5)`,
     [project, owner, scope, otherProject, `project:${otherProject}`]);
-    const bind = async (binding, name) => admin.query(`insert into public.clued_agent_bindings
+    const bind = async (binding, name) => admin.query(`insert into public.whimwren_agent_bindings
       (id,user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,$2,'synthetic',$3,$4,array['context:read','context:write'],array['*'])`, [binding, owner, name, sha(name)]);
     const role = async (binding, name) => {
-      const receipt = await dbValue(admin, `insert into public.clued_audit_receipts
+      const receipt = await dbValue(admin, `insert into public.whimwren_audit_receipts
         (user_id,context_key,operation,object_type,object_id,version,metadata)
         values($1,'global','binding_role_set','binding_role',$2,1,'{}') returning id v`, [owner, name]);
-      await admin.query(`insert into clued_private.binding_roles_v1
+      await admin.query(`insert into whimwren_private.binding_roles_v1
         (user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,$3,now(),$4)`, [owner, binding, name, receipt]);
     };
     await bind(id(10), 'fixture-release');
     await installReleaseIdentityFixture(admin, id(10), repo);
     const registerNode = async (node, binding, name, state, home) => {
       await bind(binding, name);
-      if (state === 'revoked') await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [binding]);
-      await admin.query(`insert into clued_private.ci_nodes_v1
+      if (state === 'revoked') await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [binding]);
+      await admin.query(`insert into whimwren_private.ci_nodes_v1
         (node_id,user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,encryption_public_jwk,revoked_at,
          identity_fingerprint,encryption_fingerprint,state,registration_digest,idempotency_key)
         values($1,$2,$3,$4,$5,'{}',$6,'{}','{}',case when $9='revoked' then now() end,$7,$8,$9,$10,$5)`,
@@ -288,11 +288,11 @@ export async function seedPreviousSchema(t) {
       await registerNode(...node);
     }
     await role(id(11), 'ci-admission');
-    const heartbeat = async (node, age = '0 seconds') => admin.query(`insert into clued_private.ci_node_liveness_v1
+    const heartbeat = async (node, age = '0 seconds') => admin.query(`insert into whimwren_private.ci_node_liveness_v1
       (node_id,user_id,last_heartbeat_at,last_sender_binding_id,heartbeat_sequence,reported_mode,reported_state,
        reported_service_running,reported_source_sha256)
       select node_id,user_id,clock_timestamp()-$2::interval,binding_id,1,$3,'NORMAL',true,$4
-      from clued_private.ci_nodes_v1 where node_id=$1
+      from whimwren_private.ci_nodes_v1 where node_id=$1
       on conflict(node_id) do update set last_heartbeat_at=excluded.last_heartbeat_at,
         heartbeat_sequence=ci_node_liveness_v1.heartbeat_sequence+1`,
     [node, age, node === primary ? 'ACTIVE' : 'STANDBY', installedSource]);
@@ -338,43 +338,43 @@ export async function seedSealedPackage({ admin, human }, release, sourceSha256,
   // the door below must open a request, and the Owner's own step must be the one that commits.
   await switchOffAutoApprove(admin);
   const off = await dbValue(admin, `select jsonb_build_object(
-    'enabled',(select p.enabled from clued_private.owner_auto_approve_settings_v1 p),
-    'autoApproveId',(select p.auto_approve_id from clued_private.owner_auto_approve_settings_v1 p),
-    'live',(select s.id from clued_private.owner_auto_approve_live_v1(
-      (select p.user_id from clued_private.owner_auto_approve_settings_v1 p limit 1)) s)) v`);
+    'enabled',(select p.enabled from whimwren_private.owner_auto_approve_settings_v1 p),
+    'autoApproveId',(select p.auto_approve_id from whimwren_private.owner_auto_approve_settings_v1 p),
+    'live',(select s.id from whimwren_private.owner_auto_approve_live_v1(
+      (select p.user_id from whimwren_private.owner_auto_approve_settings_v1 p limit 1)) s)) v`);
   assert.deepEqual(off, { enabled: false, autoApproveId: null, live: null }, 'the switch is off before the door');
   // A number is the old g0000NN serial; a string is a full version (g000025, v20261213093000) used as given.
   const version = typeof release === 'string' ? release : 'g' + String(release).padStart(6, '0');
   const candidate = { version, repository: repo, scope: 'global', commit: sha('commit ' + version).slice(0, 40),
     sourceSha256, archiveSha256: sha(version), requestSha256: sha('request' + version), kitSha256: sha('kit'), ...identity };
   const resource = ['fleet-node:' + repo, version, candidate.archiveSha256, candidate.requestSha256].join('/');
-  const registry = () => dbValue(admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
-  const { request_id } = await dbValue(admin, 'select clued_private.fleet_accept_door_v1($1) v',
+  const registry = () => dbValue(admin, 'select whimwren_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const { request_id } = await dbValue(admin, 'select whimwren_private.fleet_accept_door_v1($1) v',
     [{ action: 'fleet.accept', resources: [resource], delivery: { candidate, snapshotToken: (await registry()).snapshotToken } }]);
-  const issue = await dbValue(human, 'select public.clued_owner_grant_confirmation_issue_v1($1) v', [{ request_id, choice: 'once' }]);
-  const approval = await dbValue(human, 'select public.clued_owner_grant_v1($1) v',
+  const issue = await dbValue(human, 'select public.whimwren_owner_grant_confirmation_issue_v1($1) v', [{ request_id, choice: 'once' }]);
+  const approval = await dbValue(human, 'select public.whimwren_owner_grant_v1($1) v',
     [{ confirmation_token: issue.confirmation_token, view_digest: issue.view_digest }]);
-  const requestRow = await dbValue(admin, 'select to_jsonb(r) v from clued_private.owner_requests_v1 r where id=$1', [request_id]);
+  const requestRow = await dbValue(admin, 'select to_jsonb(r) v from whimwren_private.owner_requests_v1 r where id=$1', [request_id]);
   assert.equal(approval.status, 'committed',
     `approval ${JSON.stringify(approval)} request ${JSON.stringify(requestRow)}`);
-  const record = await dbValue(admin, 'select public.clued_fleet_accept_status_v1($1) v', [resource]);
+  const record = await dbValue(admin, 'select public.whimwren_fleet_accept_status_v1($1) v', [resource]);
   const input = { candidate, acceptanceSha256: sha(version + 'sealed'), grantId: record.grant_id, receiptId: record.receipt_id,
       acceptedAt: new Date(Math.floor(Date.parse(record.accepted_at) / 1000) * 1000).toISOString(),
       snapshotToken: (await registry()).snapshotToken };
-  const sealInput = fields => dbValue(admin, 'select clued_private.fleet_delivery_seal_v1($1) v', [fields]);
+  const sealInput = fields => dbValue(admin, 'select whimwren_private.fleet_delivery_seal_v1($1) v', [fields]);
   if (confirm) return confirm(input, registry, sealInput);
   if (!await dbValue(admin,`select to_regprocedure(
-    'clued_private.fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)') is not null v`)) return sealInput(input);
+    'whimwren_private.fleet_require_previous_interface_v1(jsonb,whimwren_private.fleet_accepted_v1)') is not null v`)) return sealInput(input);
   // 20261212060000 added the order function; a database migrated only to an earlier point still orders by text.
-  const order = await dbValue(admin, `select to_regprocedure('clued_private.fleet_version_order_v1(text)') is not null v`)
-    ? 'coalesce(clued_private.fleet_version_order_v1(version),0)' : 'version';
+  const order = await dbValue(admin, `select to_regprocedure('whimwren_private.fleet_version_order_v1(text)') is not null v`)
+    ? 'coalesce(whimwren_private.fleet_version_order_v1(version),0)' : 'version';
   const previous = await dbValue(admin, `select (select jsonb_build_object('repository',repository,'version',version,
     'commit',source_commit,'archiveSha256',archive_sha256,'requestSha256',request_sha256,'acceptanceSha256',acceptance_sha256)
-    from clued_private.fleet_accepted_v1 where repository=$1 and sealed_at is not null
+    from whimwren_private.fleet_accepted_v1 where repository=$1 and sealed_at is not null
     order by ${order} desc limit 1) v`, [repo]);
   if (previous) return sealInput({ ...input, ...await fixtureInterfaceEvidence(admin, input, previous) });
   // The first seal is historical. It predates the requirement to replay a predecessor.
-  const sealedAt = await dbValue(admin, `update clued_private.fleet_accepted_v1 set sealed_at=clock_timestamp(),
+  const sealedAt = await dbValue(admin, `update whimwren_private.fleet_accepted_v1 set sealed_at=clock_timestamp(),
     acceptance_sha256=$2,source_sha256=$3,source_commit=$4 where grant_id=$1 returning sealed_at v`,
   [input.grantId, input.acceptanceSha256, sourceSha256, candidate.commit]);
   return { status: 'sealed', grantId: input.grantId, receiptId: input.receiptId, acceptanceSha256: input.acceptanceSha256, sealedAt };

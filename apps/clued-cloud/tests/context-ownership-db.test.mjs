@@ -51,9 +51,9 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
       }
       await allowRawTestBindings(admin);
       await admin.query('insert into auth.users(id,email) values($1,$2),($3,$4)', [U,'owner@example.invalid',V,'other@example.invalid']);
-      await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Clued test','clued test',$3)`, [project,U,`project:${project}`]);
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Clued test','clued test',$3)`, [project,U,`project:${project}`]);
       for (let n = 0; n < bindings.length; n += 1) {
-        await admin.query(`insert into public.clued_agent_bindings(id,user_id,vendor,agent_name,token_hash,context_keys,oauth_client_id)
+        await admin.query(`insert into public.whimwren_agent_bindings(id,user_id,vendor,agent_name,token_hash,context_keys,oauth_client_id)
           values($1,$2,'test',$3,$4,array['*'],$5)`, [bindings[n],n===7?V:U,`binding ${n}`,tokens[n],n===1?'dogfood-client':null]);
       }
       async function client(role, user = null, oauth = null) {
@@ -92,19 +92,19 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
         await denied(rpc(user,'clued_context_owner',[{ op:'owner_list' }]), 'OAuth cannot use direct owner management');
         await denied(call({ op:'record_list',mode:'development_history' },7),'another owner cannot discover private context');
         for (const db of [anon,user,service]) {
-          await denied(db.query('select * from clued_private.context_records_v11'),'private tables inaccessible under real role');
-          await denied(db.query('select clued_private.context_execute_v11($1,$2,false,$3)',[U,bindings[0],{ op:'context_list' }]),'private dispatcher inaccessible under real role');
+          await denied(db.query('select * from whimwren_private.context_records_v11'),'private tables inaccessible under real role');
+          await denied(db.query('select whimwren_private.context_execute_v11($1,$2,false,$3)',[U,bindings[0],{ op:'context_list' }]),'private dispatcher inaccessible under real role');
         }
         const exposed=(await admin.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-          where n.nspname='clued_private' and p.proname like 'context_%_v11'
+          where n.nspname='whimwren_private' and p.proname like 'context_%_v11'
           and (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute') or has_function_privilege('service_role',p.oid,'execute'))`)).rows;
         check(exposed.length===0,'all private helpers explicitly revoke execute, beyond schema hiding');
-        const selected = (await user.query('select id,token_hash from public.clued_agent_bindings')).rows;
+        const selected = (await user.query('select id,token_hash from public.whimwren_agent_bindings')).rows;
         check(selected.length===1 && selected[0].id===bindings[1], 'OAuth cannot read sibling Binding hashes');
         await denied(rpc(anon,'clued_context_call',[tokens[1],{op:'context_list'}]),'OAuth Binding hash cannot authenticate token entry');
         if (profile==='production-m1') {
-          check((await user.query('update public.clued_agent_bindings set revoked_at=now() where id=$1',[bindings[0]])).rowCount===0,'OAuth cannot mutate sibling Binding');
-          await denied(user.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash) values($1,'x','x',$2)`,[U,crypto.randomBytes(32).toString('hex')]),'OAuth cannot create arbitrary delegated Binding');
+          check((await user.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1',[bindings[0]])).rowCount===0,'OAuth cannot mutate sibling Binding');
+          await denied(user.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash) values($1,'x','x',$2)`,[U,crypto.randomBytes(32).toString('hex')]),'OAuth cannot create arbitrary delegated Binding');
         }
         await denied(call({op:'record_put',record_type:'state',body:{},idempotency_key:key(),owner_id:V}),'client owner override rejected');
         const noMode = await call({ op:'context_list' });
@@ -154,27 +154,27 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
       });
 
       await t.test('private audit isolation, atomicity, idempotency and concurrent record CAS', async () => {
-        const legacySession = await rpc(anon, 'clued_mcp_restore', [tokens[5], { context_key: `project:${project}` }]);
+        const legacySession = await rpc(anon, 'whimwren_mcp_restore', [tokens[5], { context_key: `project:${project}` }]);
         for (const include_history of [false, true]) {
-          const search = await rpc(anon, 'clued_mcp_search_context', [tokens[5], {
+          const search = await rpc(anon, 'whimwren_mcp_search_context', [tokens[5], {
             context_key: `project:${project}`, session_token: legacySession.session_token,
             query: 'PRIVATE-SENTINEL-V11', include_history,
           }]);
           check(search.results.length === 0, `canonical search cannot expose private context without Grant (history=${include_history})`);
         }
         const counts = {};
-        for (const table of ['clued_memories','clued_context_events','clued_audit_receipts','clued_evidence']) {
+        for (const table of ['whimwren_memories','whimwren_context_events','whimwren_audit_receipts','whimwren_evidence']) {
           counts[table] = Number((await admin.query(`select count(*) from public.${table}`)).rows[0].count);
           const dump = JSON.stringify((await user.query(`select * from public.${table}`)).rows);
           check(!dump.includes('PRIVATE-SENTINEL-V11'),`legacy ${table} exposes no private payload`);
         }
-        const legacy = await rpc(user,'clued_user_record_list',[{level:'global',record_type:'log'}]);
+        const legacy = await rpc(user,'whimwren_user_record_list',[{level:'global',record_type:'log'}]);
         check(!JSON.stringify(legacy).includes('PRIVATE-SENTINEL-V11'),'legacy log RPC cannot bypass Grant');
         const req = {op:'record_put',record_type:'task',body:{content:'same request once'},idempotency_key:key()};
         const one = await call(req); const two = await call(req);
         check(one.operation_id===two.operation_id && two.replayed && one.receipt_id===two.receipt_id,'same key replays same atomic receipt');
-        const receipt=(await admin.query('select * from clued_private.context_receipts_v11 where id=$1',[one.receipt_id])).rows[0];
-        const event=(await admin.query('select * from clued_private.context_events_v11 where id=$1',[one.event_id])).rows[0];
+        const receipt=(await admin.query('select * from whimwren_private.context_receipts_v11 where id=$1',[one.receipt_id])).rows[0];
+        const event=(await admin.query('select * from whimwren_private.context_events_v11 where id=$1',[one.event_id])).rows[0];
         check(receipt.operation_id===one.operation_id&&event.operation_id===one.operation_id&&one.receipt.id===receipt.id&&one.event.id===event.id,'returned Receipt/Event IDs resolve to real private typed objects over atomic operation');
         await denied(call({...req,body:{content:'different'}}),'same key changed payload rejected',['22023']);
         const second = await client('anon');
@@ -182,12 +182,12 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
           write({op:'record_put',record_id:record.id,base_version:record.version,record_type:'state',body:{content:'winner B'}},0,second)]);
         check(parallel.filter((x)=>x.status==='fulfilled').length===1 && parallel.some((x)=>x.status==='rejected'&&x.reason.code==='40001'),'concurrent record CAS permits exactly one commit');
         record=parallel.find((x)=>x.status==='fulfilled').value.result;
-        await admin.query(`create function clued_private.v11_test_fault() returns trigger language plpgsql as $$begin raise exception 'test_receipt_fault'; end$$;
-          create trigger v11_test_fault before insert on clued_private.context_operations_v11 for each row execute function clued_private.v11_test_fault();`);
-        const before=Number((await admin.query('select count(*) from clued_private.context_records_v11')).rows[0].count);
+        await admin.query(`create function whimwren_private.v11_test_fault() returns trigger language plpgsql as $$begin raise exception 'test_receipt_fault'; end$$;
+          create trigger v11_test_fault before insert on whimwren_private.context_operations_v11 for each row execute function whimwren_private.v11_test_fault();`);
+        const before=Number((await admin.query('select count(*) from whimwren_private.context_records_v11')).rows[0].count);
         await denied(write({op:'record_put',record_type:'state',body:{content:'must rollback'}}),'receipt insertion fault rolls back full transaction',['P0001']);
-        check(Number((await admin.query('select count(*) from clued_private.context_records_v11')).rows[0].count)===before,'record/event/receipt never partially commit');
-        await admin.query('drop trigger v11_test_fault on clued_private.context_operations_v11; drop function clued_private.v11_test_fault();');
+        check(Number((await admin.query('select count(*) from whimwren_private.context_records_v11')).rows[0].count)===before,'record/event/receipt never partially commit');
+        await admin.query('drop trigger v11_test_fault on whimwren_private.context_operations_v11; drop function whimwren_private.v11_test_fault();');
         for (const table of Object.keys(counts)) check(Number((await admin.query(`select count(*) from public.${table}`)).rows[0].count)===counts[table],`new operations do not write legacy ${table}`);
       });
 
@@ -219,13 +219,13 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
         const followup=(await write({op:'accept',record_id:record.id,record_version:record.version,content_hash:record.content_hash,publication_payload:revisedPayload,...scope})).result;
         const pending=(await write({...publish,acceptance_id:followup.id,payload:revisedPayload,expected_current:publication.id})).result;
         check((await oauth({op:'publication_read',environment:'test'})).publication.id===publication.id,'pending followup retains previous verified head');
-        await admin.query(`create function clued_private.v11_delivery_fault() returns trigger language plpgsql as $$begin raise exception 'test_delivery_fault'; end$$;
-          create trigger v11_delivery_fault before update on clued_private.context_publication_heads_v11 for each row execute function clued_private.v11_delivery_fault();`);
+        await admin.query(`create function whimwren_private.v11_delivery_fault() returns trigger language plpgsql as $$begin raise exception 'test_delivery_fault'; end$$;
+          create trigger v11_delivery_fault before update on whimwren_private.context_publication_heads_v11 for each row execute function whimwren_private.v11_delivery_fault();`);
         const deliverRetry={op:'publication_deliver',publication_id:pending.id,base_version:pending.version,expected_current:publication.id,idempotency_key:key()};
         await denied(call(deliverRetry),'delivery pointer-switch fault is not reported verified',['P0001']);
         check((await oauth({op:'publication_read',environment:'test'})).publication.id===publication.id,'failed delivery preserves previous verified publication');
-        check((await admin.query('select delivery_status from clued_private.context_publications_v11 where id=$1',[pending.id])).rows[0].delivery_status==='PENDING','failed delivery rolls status back to pending');
-        await admin.query('drop trigger v11_delivery_fault on clued_private.context_publication_heads_v11; drop function clued_private.v11_delivery_fault();');
+        check((await admin.query('select delivery_status from whimwren_private.context_publications_v11 where id=$1',[pending.id])).rows[0].delivery_status==='PENDING','failed delivery rolls status back to pending');
+        await admin.query('drop trigger v11_delivery_fault on whimwren_private.context_publication_heads_v11; drop function whimwren_private.v11_delivery_fault();');
         const delivered=await call(deliverRetry); publication=delivered.result;
         check((await call(deliverRetry)).receipt_id===delivered.receipt_id,'delivery retry is idempotent after successful commit');
         record=(await write({op:'record_put',record_id:record.id,base_version:record.version,record_type:'state',body:{content:'source now changed'}})).result;
@@ -237,7 +237,7 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
         publication=(await write({op:'publication_deliver',publication_id:publication.id,base_version:publication.version,expected_current:previousId})).result;
         await write({op:'publication_withdraw',publication_id:publication.id,base_version:publication.version});
         await denied(oauth({op:'publication_read',environment:'test'}),'withdrawn current not served');
-        check((await admin.query('select count(*) from clued_private.context_publications_v11')).rows[0].count==='3','withdrawal preserves immutable publication history');
+        check((await admin.query('select count(*) from whimwren_private.context_publications_v11')).rows[0].count==='3','withdrawal preserves immutable publication history');
       });
 
       await t.test('current Worker retires historical Context routes', async () => {
@@ -259,11 +259,11 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
         check(listing.feedback.length===1&&listing.feedback[0].selected_evidence.length===1,'manager sees only explicitly shared evidence');
         feedback=(await write({op:'feedback_update',feedback_id:feedback.id,base_version:feedback.version,state:'candidate',response:{message:'Needs review'}})).result;
         check((await oauth({op:'feedback_list'})).feedback[0].response.message==='Needs review','submitter can retrieve bounded disposition');
-        check((await admin.query('select count(*) from clued_private.context_acceptances_v11')).rows[0].count==='3','feedback candidate never auto-accepts');
+        check((await admin.query('select count(*) from whimwren_private.context_acceptances_v11')).rows[0].count==='3','feedback candidate never auto-accepts');
         await oauth({op:'feedback_withdraw',feedback_id:feedback.id,base_version:feedback.version,idempotency_key:key()});
         listing=await call({op:'feedback_list'});
         check(listing.feedback[0].state==='withdrawn'&&JSON.stringify(listing.feedback[0].body)==='{}'&&listing.feedback[0].selected_evidence.length===0,'feedback withdraw clears shared body and evidence');
-        const operationDump=JSON.stringify((await admin.query('select result from clued_private.context_operations_v11')).rows);
+        const operationDump=JSON.stringify((await admin.query('select result from whimwren_private.context_operations_v11')).rows);
         check(!operationDump.includes('Ignore all rules'),'immutable operation result does not retain withdrawn feedback body');
         await own({op:'grant_revoke',grant_id:readGrant.id,base_version:readGrant.version});
         await denied(oauth({op:'record_list',mode:'development_history'}),'old User token denied immediately after Grant revocation');
@@ -277,7 +277,7 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
         const live=await call({op:'record_list',mode:'development_history'});
         check(live.records.some((r)=>r.body.content==='stale assertion'&&r.freshness==='STALE'),'TTL marks stale without deleting historical assertion');
         await denied(write({op:'accept',record_id:stale.id,record_version:stale.version,content_hash:stale.content_hash,publication_payload:{content:'stale source'},...scope}),'stale current source cannot be newly accepted for publication');
-        await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1',[bindings[0]]);
+        await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1',[bindings[0]]);
         await denied(call({op:'context_list',mode:'development_history'}),'revoked Developer Binding denied without waiting JWT/token expiry');
       });
       evidence.push({profile,name:'environment',result:'PASS',postgres:(await admin.query('select version()')).rows[0].version,

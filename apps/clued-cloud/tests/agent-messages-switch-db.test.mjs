@@ -62,7 +62,7 @@ test('agent messages switch: default on, only the signed-in user turns it, off r
     const bindingIds = {};
     for (const [name, owner] of [['claude', userId], ['codex', userId], ['other-a', otherUser], ['other-b', otherUser]]) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,$5) returning id`,
         [owner, name, tokens[name], ['context:read', 'context:write'], ['*']])).rows[0].id;
@@ -85,28 +85,28 @@ test('agent messages switch: default on, only the signed-in user turns it, off r
     };
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
     const rejected = (result, code) => { assert.deepEqual([result.status, result.error_code], ['rejected', code], JSON.stringify(result)); return result; };
-    const send = (who, to, key = uuid(), extra = {}) => agent(who, 'clued_agent_message_send_v1',
+    const send = (who, to, key = uuid(), extra = {}) => agent(who, 'whimwren_agent_message_send_v1',
       { to: { binding_id: bindingIds[to] }, kind: 'info', subject: 'progress', body: 'PR 637 is waiting on CI.', idempotency_key: key, ...extra });
-    const setting = (claims) => native('clued_agent_messages_setting_v1', {}, claims);
-    const turn = (enabled, base_version, claims) => native('clued_agent_messages_setting_set_v1', { enabled, base_version }, claims);
+    const setting = (claims) => native('whimwren_agent_messages_setting_v1', {}, claims);
+    const turn = (enabled, base_version, claims) => native('whimwren_agent_messages_setting_set_v1', { enabled, base_version }, claims);
     const switchReceipts = async (owner = userId) => (await admin.query(
-      `select version,metadata from public.clued_audit_receipts
+      `select version,metadata from public.whimwren_audit_receipts
         where operation='agent_messages_setting_set' and user_id=$1 order by version`, [owner])).rows;
 
     // Nobody but the definer reaches the table or the helpers.
     for (const client of [anon, page]) {
-      await assert.rejects(() => client.query('select * from clued_private.agent_message_settings_v1'), /permission denied/);
-      await assert.rejects(() => client.query('select clued_private.agent_messages_enabled_v1($1)', [userId]), /permission denied/);
+      await assert.rejects(() => client.query('select * from whimwren_private.agent_message_settings_v1'), /permission denied/);
+      await assert.rejects(() => client.query('select whimwren_private.agent_messages_enabled_v1($1)', [userId]), /permission denied/);
     }
 
     // --- Default: on, with no row. A new account needs no setting. ---
     assert.deepEqual(await setting(), { status: 'ok', enabled: true, version: 0, default: true, updated_at: null, receipt_id: null });
-    assert.equal((await agent('claude', 'clued_agent_inbox_summary_v1', {})).agent_messages_enabled, true);
+    assert.equal((await agent('claude', 'whimwren_agent_inbox_summary_v1', {})).agent_messages_enabled, true);
     const before = committed(await send('claude', 'codex', 'claude:before-switch'));
 
     // --- Agents cannot reach the switch: not through a Binding token, not through a delegated login. ---
-    await assert.rejects(() => anon.query('select public.clued_agent_messages_setting_v1($1)', [{}]), /permission denied/);
-    await assert.rejects(() => anon.query('select public.clued_agent_messages_setting_set_v1($1)', [{ enabled: false, base_version: 0 }]), /permission denied/);
+    await assert.rejects(() => anon.query('select public.whimwren_agent_messages_setting_v1($1)', [{}]), /permission denied/);
+    await assert.rejects(() => anon.query('select public.whimwren_agent_messages_setting_set_v1($1)', [{ enabled: false, base_version: 0 }]), /permission denied/);
     await assert.rejects(() => turn(false, 0, human(userId, { client_id: 'oauth-client' })), /direct_human_session_required/);
     await assert.rejects(() => setting(human(userId, { client_id: 'oauth-client' })), /direct_human_session_required/);
     await assert.rejects(() => turn(false, 0, { role: 'authenticated' }), /direct_human_session_required/);
@@ -115,9 +115,9 @@ test('agent messages switch: default on, only the signed-in user turns it, off r
     await assert.rejects(() => turn(false, 0, noSession), /agent_messages_setting_session_required/);
     for (const input of [{ enabled: 'no', base_version: 0 }, { enabled: false }, { enabled: false, base_version: -1 },
       { enabled: false, base_version: 1.5 }, { enabled: false, base_version: 0, extra: 1 }, []]) {
-      await assert.rejects(() => native('clued_agent_messages_setting_set_v1', input), /agent_messages_setting_input_invalid/, JSON.stringify(input));
+      await assert.rejects(() => native('whimwren_agent_messages_setting_set_v1', input), /agent_messages_setting_input_invalid/, JSON.stringify(input));
     }
-    await assert.rejects(() => native('clued_agent_messages_setting_v1', { x: 1 }), /agent_messages_setting_input_invalid/);
+    await assert.rejects(() => native('whimwren_agent_messages_setting_v1', { x: 1 }), /agent_messages_setting_input_invalid/);
     assert.deepEqual(await switchReceipts(), [], 'refused attempts change nothing');
 
     // --- The user turns it off. ---
@@ -139,17 +139,17 @@ test('agent messages switch: default on, only the signed-in user turns it, off r
     // Off: new messages and replies are refused with how_to; the refusal leaves no message.
     const refused = rejected(await send('claude', 'codex'), 'agent_messages_disabled');
     assert.match(refused.how_to, /tell the Owner in one line/);
-    rejected(await agent('codex', 'clued_agent_message_send_v1', { reply_to: before.message.message_id,
+    rejected(await agent('codex', 'whimwren_agent_message_send_v1', { reply_to: before.message.message_id,
       subject: 'ack', body: 'thanks', idempotency_key: uuid() }), 'agent_messages_disabled');
-    assert.equal(Number((await admin.query('select count(*) from clued_private.agent_messages_v1 where user_id=$1', [userId])).rows[0].count), 1);
+    assert.equal(Number((await admin.query('select count(*) from whimwren_private.agent_messages_v1 where user_id=$1', [userId])).rows[0].count), 1);
     // A replay of a send committed before the switch still answers.
     const replay = committed(await send('claude', 'codex', 'claude:before-switch'));
     assert.deepEqual([replay.replayed, replay.message.message_id], [true, before.message.message_id]);
     // Reading is unchanged, and the summary says the switch is off.
-    const read = await agent('codex', 'clued_agent_inbox_v1', { view: 'all' });
+    const read = await agent('codex', 'whimwren_agent_inbox_v1', { view: 'all' });
     assert.equal(read.status, 'ok');
     assert.deepEqual(read.messages.map((m) => m.message_id), [before.message.message_id]);
-    const summary = await agent('codex', 'clued_agent_inbox_summary_v1', {});
+    const summary = await agent('codex', 'whimwren_agent_inbox_summary_v1', {});
     assert.deepEqual([summary.status, summary.agent_messages_enabled], ['ok', false]);
 
     // Another account keeps its own default.
@@ -164,7 +164,7 @@ test('agent messages switch: default on, only the signed-in user turns it, off r
       [[1, 'AGENT_MESSAGES_DISABLED'], [2, 'AGENT_MESSAGES_ENABLED']]);
     assert.deepEqual(await switchReceipts(otherUser), []);
     committed(await send('claude', 'codex'));
-    assert.equal((await agent('codex', 'clued_agent_inbox_summary_v1', {})).agent_messages_enabled, true);
+    assert.equal((await agent('codex', 'whimwren_agent_inbox_summary_v1', {})).agent_messages_enabled, true);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

@@ -239,6 +239,47 @@ test('forward/reverse SQL enforce callback drainage, exact CAS, operator and his
     }
   });
 
+// The expand rename leaves clued_private.storage_oauth_apps_v1 as a view over the real table; the cutover must
+// still act on the real object (operator check, LOCK, FOR UPDATE, UPDATE) after the full migration chain.
+test('cutover SQL works on the full migration chain after the rename expand', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kooyumi-storage-redirect-expand-'));
+  const server = newCluster({ databaseDir: directory, user: 'postgres',
+    password: crypto.randomBytes(32).toString('hex'), persistent: false,
+    initdbFlags: [...EPHEMERAL_INITDB_FLAGS, '--locale=C'], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError() {} });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const db = server.getPgClient(); clients.push(db); await db.connect();
+    await db.query(`CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;
+      CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE authenticator NOLOGIN NOINHERIT;
+      CREATE SCHEMA auth; CREATE SCHEMA extensions; CREATE EXTENSION pgcrypto WITH SCHEMA extensions;
+      CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,email_confirmed_at timestamptz,banned_until timestamptz,deleted_at timestamptz);
+      CREATE FUNCTION auth.uid() returns uuid LANGUAGE sql STABLE AS $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      CREATE FUNCTION auth.jwt() returns jsonb LANGUAGE sql STABLE AS $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      GRANT USAGE ON SCHEMA auth,extensions TO anon,authenticated,service_role;
+      GRANT EXECUTE ON FUNCTION auth.uid(),auth.jwt() TO anon,authenticated,service_role;`);
+    const migrations = (await fs.readdir(path.join(app, 'supabase/migrations'))).filter(name => name.endsWith('.sql')).sort();
+    assert.ok(migrations.includes('20261217000000_whimwren_db_rename_expand_v1.sql'), 'the full chain includes the rename expand');
+    for (const name of migrations) {
+      try { await db.query(await fs.readFile(path.join(app, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    await db.query(`INSERT INTO whimwren_private.issuer_identities_v1(id,kind,legacy_key) VALUES($1,'storage',$2)`, [issuer, key]);
+    await db.query(`INSERT INTO whimwren_private.storage_oauth_apps_v1
+      (issuer_hash,oauth_client_id,redirect_uri,execution_enabled,read_enabled,onboard_open)
+      VALUES($1,$2,$3,false,true,true)`, [key, GOOGLE_CLIENT_ID, OLD_CALLBACK]);
+    await db.query(buildCutoverSql(metadata()));
+    const after = rows(await db.query(buildPreflightSql()));
+    assert.equal(after[0].redirect_uri, NEW_CALLBACK);
+    await db.query(buildCutoverSql({ ...metadata(), direction: 'reverse' }));
+    assert.equal(rows(await db.query(buildPreflightSql()))[0].redirect_uri, OLD_CALLBACK);
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('CLI only returns SQL; no arbitrary URL, implicit operation or oversized metadata', async () => {
   assert.equal(await main(['--preflight-sql']), buildPreflightSql());
   for (const args of [[], ['--execute'], ['--preflight-sql','extra'], ['--sql']]) await assert.rejects(main(args));

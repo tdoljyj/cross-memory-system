@@ -12,6 +12,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import EmbeddedPostgres from 'embedded-postgres';
+import { legacyNameClient } from './legacy-name-fixture.mjs';
 import { EPHEMERAL_INITDB_FLAGS, EPHEMERAL_POSTGRES_FLAGS } from './cluster-cleanup.mjs';
 
 export function newCluster(options = {}) {
@@ -32,6 +33,8 @@ export function newCluster(options = {}) {
     server.start = startWithPgCtl;
     server.stop = stopWithPgCtl;
   }
+  const getPgClient = server.getPgClient.bind(server);
+  server.getPgClient = (...args) => legacyNameClient(getPgClient(...args));
   return server;
 }
 

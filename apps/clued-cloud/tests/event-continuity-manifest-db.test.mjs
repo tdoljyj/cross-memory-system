@@ -14,7 +14,7 @@ import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayClos
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
-const FN = 'clued_private.reconcile_event_continuity_manifest_v1';
+const FN = 'whimwren_private.reconcile_event_continuity_manifest_v1';
 
 test('event continuity manifest resolves only an exact, Owner-approved, unchanged set', { timeout: 240000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-continuity-manifest-'));
@@ -62,13 +62,13 @@ test('event continuity manifest resolves only an exact, Owner-approved, unchange
     const projectScope = `project:${uuid()}`;
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
       values($1,'owner@example.invalid',now()),($2,'other@example.invalid',now())`, [userId, otherUser]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Owner host',$2,array['context:read','context:write'],array['global'])`, [userId, token]);
     const gateway = server.getPgClient();
     clients.push(gateway);
     await gateway.connect();
     await setWorkerGatewayCaller(gateway);
-    const mutate = async (input) => (await gateway.query('select public.clued_record_mutate($1,$2) v', [token, input])).rows[0].v;
+    const mutate = async (input) => (await gateway.query('select public.whimwren_record_mutate($1,$2) v', [token, input])).rows[0].v;
     const decision = async (title, relations = {}) => {
       const result = await mutate({
         operation: 'create', record_type: 'decision', record_schema_version: 1, lifecycle_status: 'active',
@@ -81,23 +81,23 @@ test('event continuity manifest resolves only an exact, Owner-approved, unchange
     };
 
     // Two active unstructured global Events (the 1270/1275 shape) and one of another owner.
-    await admin.query(`insert into public.clued_context_events(id,user_id,binding_id,context_key,event_type,payload,version,audit_visibility,occurred_at)
+    await admin.query(`insert into public.whimwren_context_events(id,user_id,binding_id,context_key,event_type,payload,version,audit_visibility,occurred_at)
       values(9270,$1,null,'global','decision','{"step":"S06.14"}',1,'work_log',now()),
             (9275,$1,null,'global','decision','{"step":"S06.15"}',2,'work_log',now()),
             (9280,$2,null,'global','decision','{"step":"other"}',1,'work_log',now())`, [userId, otherUser]);
-    await admin.query(`insert into clued_private.event_truth_carriers(event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state,event_version)
+    await admin.query(`insert into whimwren_private.event_truth_carriers(event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state,event_version)
       values(9270,$1,'global',array['decision'],'work_log','legacy','ACTIVE_UNSTRUCTURED',1),
             (9275,$1,'global',array['decision'],'work_log','legacy','ACTIVE_UNSTRUCTURED',2),
             (9280,$2,'global',array['decision'],'work_log','legacy','ACTIVE_UNSTRUCTURED',1)`, [userId, otherUser]);
     const payloadSha = async (id) => (await admin.query(`select encode(extensions.digest(convert_to(payload::text,'UTF8'),'sha256'),'hex') h
-      from public.clued_context_events where id=$1`, [id])).rows[0].h;
+      from public.whimwren_context_events where id=$1`, [id])).rows[0].h;
     const eventHash = async (id) => (await admin.query(
-      'select clued_private.currentness_hash(to_jsonb(e)) h from public.clued_context_events e where id=$1', [id])).rows[0].h;
+      'select whimwren_private.currentness_hash(to_jsonb(e)) h from public.whimwren_context_events e where id=$1', [id])).rows[0].h;
     const carrier = async (id) => (await admin.query(
-      'select carrier_state,transition_version::int v from clued_private.event_truth_carriers where event_id=$1', [id])).rows[0];
+      'select carrier_state,transition_version::int v from whimwren_private.event_truth_carriers where event_id=$1', [id])).rows[0];
 
     const pinOf = async (id) => {
-      const row = (await admin.query('select version::int v,content_hash h from public.clued_memories where id=$1', [id])).rows[0];
+      const row = (await admin.query('select version::int v,content_hash h from public.whimwren_memories where id=$1', [id])).rows[0];
       return { id, version: row.v, content_hash: row.h };
     };
     const carrying = await decision('Carried meaning of 9270 and 9275');
@@ -116,7 +116,7 @@ test('event continuity manifest resolves only an exact, Owner-approved, unchange
     const digestOf = async (manifest) => (await run(manifest)).rows[0].r.manifest_digest;
     const approve = async (manifest, count = manifest.events.length) => decision(`Owner approves ${hash().slice(0, 8)}`, {
       manifest_digest: await digestOf(manifest), event_count: String(count), target_state: 'RESOLVED_CONTINUITY_ONLY' });
-    const proofCount = async () => (await admin.query(`select count(*)::int n from public.clued_audit_receipts
+    const proofCount = async () => (await admin.query(`select count(*)::int n from public.whimwren_audit_receipts
       where user_id=$1 and operation='continuity_only_resolution_authorized'`, [userId])).rows[0].n;
     const manifest = await manifestOf([await entry(9270), await entry(9275)]);
 
@@ -167,9 +167,9 @@ test('event continuity manifest resolves only an exact, Owner-approved, unchange
       /continuity_manifest_source_changed event=9280/);
     // Another owner's Record cannot carry this owner's Event.
     const otherToken = hash();
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Other host',$2,array['context:read','context:write'],array['global'])`, [otherUser, otherToken]);
-    const foreign = (await gateway.query('select public.clued_record_mutate($1,$2) v', [otherToken, {
+    const foreign = (await gateway.query('select public.whimwren_record_mutate($1,$2) v', [otherToken, {
       operation: 'create', record_type: 'decision', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', authority: 'user_explicit', user_confirmed: true, idempotency_key: uuid(),
       confidence_reason: 'Synthetic fixture', source_refs: [], source_unavailable_reason: 'fixture',
@@ -193,11 +193,11 @@ test('event continuity manifest resolves only an exact, Owner-approved, unchange
     const withdrawnRecord = await decision('Carrying record whose Evidence is withdrawn');
     const withdrawnPin = await pinOf(withdrawnRecord.id);
     // Throwaway database: a flag row stands in for a full Native withdrawal.
-    await admin.query('alter table clued_private.record_evidence_status drop constraint record_evidence_status_withdrawal_id_fkey');
-    await admin.query('alter table clued_private.record_evidence_status disable trigger user');
-    await admin.query(`insert into clued_private.record_evidence_status(user_id,record_id,record_version,evidence_id,withdrawal_id,flagged_by)
+    await admin.query('alter table whimwren_private.record_evidence_status drop constraint record_evidence_status_withdrawal_id_fkey');
+    await admin.query('alter table whimwren_private.record_evidence_status disable trigger user');
+    await admin.query(`insert into whimwren_private.record_evidence_status(user_id,record_id,record_version,evidence_id,withdrawal_id,flagged_by)
       values($1,$2,$3,$4,$5,'withdrawal')`, [userId, withdrawnRecord.id, withdrawnPin.version, uuid(), uuid()]);
-    await admin.query('alter table clued_private.record_evidence_status enable trigger user');
+    await admin.query('alter table whimwren_private.record_evidence_status enable trigger user');
     await assert.rejects(() => run({ ...manifest, events: [{ ...manifest.events[0], carried_by_records: [withdrawnPin] }] }),
       /continuity_manifest_carrying_record_changed event=9270/);
 
@@ -214,36 +214,36 @@ test('event continuity manifest resolves only an exact, Owner-approved, unchange
     await assert.rejects(() => run(manifest, dry.manifest_digest, approval.id, carrying.receipt, true),
       /continuity_manifest_approval_invalid/);
     // A Receipt that did not come through a Binding cannot stand in for the approval.
-    await admin.query('update public.clued_audit_receipts set binding_id=null where id=$1', [approval.receipt]);
+    await admin.query('update public.whimwren_audit_receipts set binding_id=null where id=$1', [approval.receipt]);
     await assert.rejects(() => run(manifest, dry.manifest_digest, approval.id, approval.receipt, true),
       /continuity_manifest_approval_invalid/);
-    const approvalBinding = (await admin.query('select id from public.clued_agent_bindings where token_hash=clued_private.credential_verifier_v1($1)', [token])).rows[0].id;
-    await admin.query('update public.clued_audit_receipts set binding_id=$1 where id=$2', [approvalBinding, approval.receipt]);
+    const approvalBinding = (await admin.query('select id from public.whimwren_agent_bindings where token_hash=whimwren_private.credential_verifier_v1($1)', [token])).rows[0].id;
+    await admin.query('update public.whimwren_audit_receipts set binding_id=$1 where id=$2', [approvalBinding, approval.receipt]);
     // A project-scope Decision cannot approve global Events.
-    await admin.query('update public.clued_memories set canonical_scope=$1 where id=$2', [projectScope, approval.id]);
+    await admin.query('update public.whimwren_memories set canonical_scope=$1 where id=$2', [projectScope, approval.id]);
     await assert.rejects(() => run(manifest, dry.manifest_digest, approval.id, approval.receipt, true),
       /continuity_manifest_approval_invalid/);
-    await admin.query("update public.clued_memories set canonical_scope='global' where id=$1", [approval.id]);
+    await admin.query("update public.whimwren_memories set canonical_scope='global' where id=$1", [approval.id]);
     // Drift after approval still rejects at execution, and a failed execution writes nothing.
-    await admin.query(`update public.clued_context_events set payload='{"step":"S06.15","edited":true}' where id=9275`);
+    await admin.query(`update public.whimwren_context_events set payload='{"step":"S06.15","edited":true}' where id=9275`);
     await assert.rejects(() => run(manifest, dry.manifest_digest, approval.id, approval.receipt, true),
       /continuity_manifest_source_changed event=9275/);
     assert.equal(await proofCount(), 0);
     assert.deepEqual(await carrier(9270), { carrier_state: 'ACTIVE_UNSTRUCTURED', v: 1 });
-    await admin.query(`update public.clued_context_events set payload='{"step":"S06.15"}' where id=9275`);
+    await admin.query(`update public.whimwren_context_events set payload='{"step":"S06.15"}' where id=9275`);
     assert.equal(await payloadSha(9275), manifest.events[1].payload_sha256);
 
     // 5. An ordinary Canonical write Receipt cannot stand in for the proof on the MCP path.
-    await assert.rejects(() => gateway.query('select public.clued_mcp_event_carrier_transition($1,$2) v', [token, {
+    await assert.rejects(() => gateway.query('select public.whimwren_mcp_event_carrier_transition($1,$2) v', [token, {
       context_key: 'global', transition: 'resolve', source_event_id: 9270, expected_transition_version: 1,
       idempotency_key: uuid(), proof_receipt_id: approval.receipt }]), /continuity_only_proof_required/);
     assert.deepEqual(await carrier(9270), { carrier_state: 'ACTIVE_UNSTRUCTURED', v: 1 });
 
     // 6. The approved exact set resolves; Events and carrying Records stay unchanged.
     const before = { e1: await eventHash(9270), e2: await eventHash(9275),
-      record: (await admin.query('select version,content_hash from public.clued_memories where id=$1', [carrying.id])).rows[0] };
+      record: (await admin.query('select version,content_hash from public.whimwren_memories where id=$1', [carrying.id])).rows[0] };
     const invalidationBefore = (await admin.query(`select invalidation_revision::int n
-      from clued_private.projection_invalidation_heads where user_id=$1 and target_scope='global'
+      from whimwren_private.projection_invalidation_heads where user_id=$1 and target_scope='global'
         and projection_key='global.__aggregate__'`, [userId])).rows[0]?.n ?? 0;
     const done = (await run(manifest, dry.manifest_digest, approval.id, approval.receipt, true)).rows[0].r;
     assert.equal(done.status, 'reconciled', JSON.stringify(done));
@@ -253,9 +253,9 @@ test('event continuity manifest resolves only an exact, Owner-approved, unchange
     assert.deepEqual(await carrier(9280), { carrier_state: 'ACTIVE_UNSTRUCTURED', v: 1 });
     assert.equal(await eventHash(9270), before.e1);
     assert.equal(await eventHash(9275), before.e2);
-    assert.deepEqual((await admin.query('select version,content_hash from public.clued_memories where id=$1', [carrying.id])).rows[0], before.record);
+    assert.deepEqual((await admin.query('select version,content_hash from public.whimwren_memories where id=$1', [carrying.id])).rows[0], before.record);
     const proofs = (await admin.query(`select id,object_id,context_key,version::int v,metadata,related_receipt_id
-      from public.clued_audit_receipts where user_id=$1 and operation='continuity_only_resolution_authorized'
+      from public.whimwren_audit_receipts where user_id=$1 and operation='continuity_only_resolution_authorized'
       order by object_id`, [userId])).rows;
     assert.equal(proofs.length, 2);
     for (const proof of proofs) {
@@ -274,27 +274,27 @@ test('event continuity manifest resolves only an exact, Owner-approved, unchange
       assert.equal(proof.metadata.reason_code, 'CARRIED_BY_DECISION');
       assert.match(proof.metadata.transaction_id, /^[0-9]+$/);
       assert.deepEqual(proof.metadata.carried_by_records, [carryingPin]);
-      const transition = (await admin.query(`select metadata,related_receipt_id from public.clued_audit_receipts
+      const transition = (await admin.query(`select metadata,related_receipt_id from public.whimwren_audit_receipts
         where user_id=$1 and operation='carrier_transition' and object_id=$2`, [userId, proof.object_id])).rows;
       assert.equal(transition.length, 1);
       assert.equal(transition[0].related_receipt_id, proof.id);
       assert.equal(transition[0].metadata.proof_receipt_id, proof.id);
       assert.equal(transition[0].metadata.transaction_id, proof.metadata.transaction_id);
     }
-    const batch = (await admin.query(`select metadata from public.clued_audit_receipts
+    const batch = (await admin.query(`select metadata from public.whimwren_audit_receipts
       where user_id=$1 and operation='event_continuity_manifest_reconcile'`, [userId])).rows;
     assert.equal(batch.length, 1);
     assert.deepEqual(batch[0].metadata.manifest, manifest);
     assert.equal((await admin.query(`select encode(extensions.digest(convert_to($1::jsonb::text,'UTF8'),'sha256'),'hex') d`,
       [batch[0].metadata.manifest])).rows[0].d, dry.manifest_digest, 'the stored manifest reproduces the approved digest');
     const invalidationAfter = (await admin.query(`select invalidation_revision::int n
-      from clued_private.projection_invalidation_heads where user_id=$1 and target_scope='global'
+      from whimwren_private.projection_invalidation_heads where user_id=$1 and target_scope='global'
         and projection_key='global.__aggregate__'`, [userId])).rows[0].n;
     // Carrier transitions also touch currentness, so the revision may move more than once;
     // the function's own invalidation is the last writer of both Global heads.
     assert.ok(invalidationAfter > invalidationBefore, `${invalidationBefore} -> ${invalidationAfter}`);
     for (const key of ['global.priority_frontier', 'global.__aggregate__']) {
-      const head = (await admin.query(`select latest_source_ref r from clued_private.projection_invalidation_heads
+      const head = (await admin.query(`select latest_source_ref r from whimwren_private.projection_invalidation_heads
         where user_id=$1 and target_scope='global' and projection_key=$2`, [userId, key])).rows[0].r;
       assert.equal(head.kind, 'continuity_resolution', key);
       assert.equal(head.manifest_digest, dry.manifest_digest, key);
@@ -308,9 +308,9 @@ test('event continuity manifest resolves only an exact, Owner-approved, unchange
       /continuity_manifest_source_changed event=9270/);
 
     // 8. A typed carrier resolves only when the manifest says it is typed.
-    await admin.query(`insert into public.clued_context_events(id,user_id,binding_id,context_key,event_type,payload,version,audit_visibility,occurred_at)
+    await admin.query(`insert into public.whimwren_context_events(id,user_id,binding_id,context_key,event_type,payload,version,audit_visibility,occurred_at)
       values(9290,$1,null,'global','action','{"typed":true}',3,'work_log',now())`, [userId]);
-    await admin.query(`insert into clued_private.event_truth_carriers(event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state,event_version)
+    await admin.query(`insert into whimwren_private.event_truth_carriers(event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state,event_version)
       values(9290,$1,'global',array['task'],'work_log','direct','ACTIVE_TYPED',3)`, [userId]);
     const typedAsUnstructured = await manifestOf([await entry(9290, { event_type: 'action',
       carrier_source_kind: 'direct', carrier_dimensions: ['task'] })]);
@@ -323,13 +323,13 @@ test('event continuity manifest resolves only an exact, Owner-approved, unchange
     assert.deepEqual(await carrier(9290), { carrier_state: 'RESOLVED_CONTINUITY_ONLY', v: 2 });
 
     // 9. A database without the Evidence status table (before Information Flow S5) still reconciles.
-    await admin.query(`insert into public.clued_context_events(id,user_id,binding_id,context_key,event_type,payload,version,audit_visibility,occurred_at)
+    await admin.query(`insert into public.whimwren_context_events(id,user_id,binding_id,context_key,event_type,payload,version,audit_visibility,occurred_at)
       values(9295,$1,null,'global','decision','{"pre_s5":true}',4,'work_log',now())`, [userId]);
-    await admin.query(`insert into clued_private.event_truth_carriers(event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state,event_version)
+    await admin.query(`insert into whimwren_private.event_truth_carriers(event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state,event_version)
       values(9295,$1,'global',array['decision'],'work_log','legacy','ACTIVE_UNSTRUCTURED',4)`, [userId]);
     const preS5 = await manifestOf([await entry(9295)]);
     const preS5Approval = await approve(preS5);
-    await admin.query('alter table clued_private.record_evidence_status rename to record_evidence_status_absent');
+    await admin.query('alter table whimwren_private.record_evidence_status rename to record_evidence_status_absent');
     assert.equal((await run(preS5)).rows[0].r.status, 'dry_run_ok');
     const preS5Done = (await run(preS5, await digestOf(preS5), preS5Approval.id, preS5Approval.receipt, true)).rows[0].r;
     assert.equal(preS5Done.status, 'reconciled', JSON.stringify(preS5Done));

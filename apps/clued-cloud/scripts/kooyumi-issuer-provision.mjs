@@ -57,20 +57,26 @@ DECLARE
 BEGIN
   IF current_user IN ('anon','authenticated','service_role','authenticator') OR
     (SELECT count(*) FROM pg_proc p WHERE p.oid IN (
-      to_regprocedure('clued_private.issuer_credential_stage_v1(uuid,text)'),
-      to_regprocedure('clued_private.issuer_credential_activate_v1(uuid,bigint)'))
+      coalesce(to_regprocedure('whimwren_private.issuer_credential_stage_v1(uuid,text)'),
+        to_regprocedure('clued_private.issuer_credential_stage_v1(uuid,text)')),
+      coalesce(to_regprocedure('whimwren_private.issuer_credential_activate_v1(uuid,bigint)'),
+        to_regprocedure('clued_private.issuer_credential_activate_v1(uuid,bigint)')))
       AND pg_get_userbyid(p.proowner) = current_user AND NOT p.prosecdef) <> 2 THEN
     RAISE EXCEPTION 'kooyumi_issuer_database_operator_required' USING ERRCODE='42501';
   END IF;
-  IF strpos(pg_get_functiondef(to_regprocedure('public.clued_authorization_prepare_v12(text,jsonb)')),
-       'issuer_resolve_identity_compatible_v1') IS NOT DISTINCT FROM 0 OR
-     to_regprocedure('public.clued_authorization_prepare_v12(text,jsonb)') IS NULL THEN
+  IF coalesce(to_regprocedure('public.whimwren_authorization_prepare_v12(text,jsonb)'),
+       to_regprocedure('public.clued_authorization_prepare_v12(text,jsonb)')) IS NULL OR
+     strpos(pg_get_functiondef(coalesce(to_regprocedure('public.whimwren_authorization_prepare_v12(text,jsonb)'),
+       to_regprocedure('public.clued_authorization_prepare_v12(text,jsonb)'))),
+       'issuer_resolve_identity_compatible_v1') IS NOT DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'kooyumi_issuer_successor_required' USING ERRCODE='55000';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t
-      WHERE t.tgrelid='clued_private.authorization_issuers_v12'::regclass
+      WHERE t.tgrelid=coalesce(to_regclass('whimwren_private.authorization_issuers_v12'),
+            to_regclass('clued_private.authorization_issuers_v12'))
         AND t.tgname='issuer_identity_provision_v1' AND t.tgenabled IN ('O','A')
-        AND t.tgfoid=to_regprocedure('clued_private.issuer_identity_provision_v1()')) THEN
+        AND t.tgfoid=coalesce(to_regprocedure('whimwren_private.issuer_identity_provision_v1()'),
+            to_regprocedure('clued_private.issuer_identity_provision_v1()'))) THEN
     RAISE EXCEPTION 'kooyumi_issuer_identity_trigger_required' USING ERRCODE='55000';
   END IF;
   IF expected_verifier='cv1:'||encode(extensions.digest(

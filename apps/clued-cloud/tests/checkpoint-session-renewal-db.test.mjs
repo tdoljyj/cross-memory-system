@@ -49,10 +49,10 @@ test("a committed checkpoint renews the session without a second resume", { time
     const otherTokenHash = hash();
     const projectContext = `project:${uuid()}`;
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'renewal@example.invalid',now())", [userId]);
-    await admin.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Renewal project','renewal project',$3,'confirmed',now())",
+    await admin.query("insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Renewal project','renewal project',$3,'confirmed',now())",
       [projectContext.slice(8), userId, projectContext]);
     for (const [token, name] of [[tokenHash, "Renewal database test"], [otherTokenHash, "Second client"]]) {
-      await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,array['context:read','context:write','audit:read'],array['global',$4])`,
         [userId, name, token, projectContext]);
     }
@@ -66,12 +66,12 @@ test("a committed checkpoint renews the session without a second resume", { time
     const call = async (token, name, input) =>
       await workerGatewayRpc(workerCaller,name,token,input);
     const rpc = (name, input) => call(tokenHash, name, input);
-    const checkpoint = (session, base, eventIds, key = uuid()) => rpc("clued_mcp_commit_checkpoint", {
+    const checkpoint = (session, base, eventIds, key = uuid()) => rpc("whimwren_mcp_commit_checkpoint", {
       context_key: "global", session_token: session, base_version: base,
       snapshot: { stage: "renewal" }, summary: "Renewal fixture checkpoint.", next_action: "Continue.",
       idempotency_key: key, coverage: { mode: "explicit", contexts: ["global"], tracks: ["renewal"], event_ids: eventIds },
     });
-    const append = (session, base, marker, token = tokenHash) => call(token, "clued_mcp_append_event", {
+    const append = (session, base, marker, token = tokenHash) => call(token, "whimwren_mcp_append_event", {
       context_key: "global", session_token: session, base_version: base,
       event_type: "note", payload: { marker }, idempotency_key: uuid(),
     });
@@ -79,36 +79,36 @@ test("a committed checkpoint renews the session without a second resume", { time
     // Global writes invalidate the Global projections; admission waits for the
     // refresh Worker, drained here the way currentness-admission-db does.
     const workerToken = hash();
-    const workerId = (await admin.query(`insert into public.clued_agent_bindings
+    const workerId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'system','Projection refresh Worker',$2,array['context:read'],array['*']) returning id`,
     [userId, workerToken])).rows[0].id;
-    await admin.query(`insert into clued_private.projection_builder_grants
+    await admin.query(`insert into whimwren_private.projection_builder_grants
       (binding_id,user_id,target_scope,projection_key,granted_by)
       values($1,$2,'global','global.priority_frontier','test-worker'),
             ($1,$2,'global','global.__aggregate__','test-worker')`, [workerId, userId]);
     const drainProjections = async () => {
       for (let round = 0; round < 6; round += 1) {
         // Only fixture scheduling is accelerated; real refresh/lease/CAS gates remain.
-        await admin.query(`update clued_private.projection_refresh_jobs set next_attempt_at='-infinity'::timestamptz
+        await admin.query(`update whimwren_private.projection_refresh_jobs set next_attempt_at='-infinity'::timestamptz
           where user_id=$1 and status in ('queued','retry_wait')`, [userId]);
-        const claim = await call(workerToken, "clued_mcp_projection_refresh_claim", {});
+        const claim = await call(workerToken, "whimwren_mcp_projection_refresh_claim", {});
         if (claim.status === "superseded") continue;
         if (!claim.lease_id) {
           assert.equal(claim.status, "idle", JSON.stringify(claim));
           const pending = await admin.query(`
             select 'visible' as source,projection_key,invalidation_revision::text,resolved_through_revision::text
-            from clued_private.visible_projection_invalidation_heads
+            from whimwren_private.visible_projection_invalidation_heads
             where user_id=$1 and target_scope='global' and invalidation_revision>resolved_through_revision
             union all
             select 'physical' as source,projection_key,invalidation_revision::text,resolved_through_revision::text
-            from clued_private.projection_invalidation_heads
+            from whimwren_private.projection_invalidation_heads
             where user_id=$1 and target_scope='global' and invalidation_revision>resolved_through_revision
             order by source,projection_key`, [userId]);
           assert.deepEqual(pending.rows, [], JSON.stringify({ claim, pending: pending.rows }));
           return;
         }
-        const applied = await call(workerToken, "clued_mcp_projection_refresh_apply", {
+        const applied = await call(workerToken, "whimwren_mcp_projection_refresh_apply", {
           projection_key: claim.projection_key, lease_id: claim.lease_id,
           expected_invalidation_revision: claim.expected_invalidation_revision,
           expected_source_vector_digest: claim.expected_source_vector_digest,
@@ -118,7 +118,7 @@ test("a committed checkpoint renews the session without a second resume", { time
       throw new Error("projection refresh did not converge");
     };
 
-    const constraint = await rpc("clued_record_mutate", {
+    const constraint = await rpc("whimwren_record_mutate", {
       operation: "create", record_type: "decision", record_schema_version: 1, lifecycle_status: "active", scope: "global",
       idempotency_key: uuid(), authority: "user_explicit", user_confirmed: true, confidence_reason: "renewal fixture",
       source_refs: [], source_unavailable_reason: null,
@@ -129,7 +129,7 @@ test("a committed checkpoint renews the session without a second resume", { time
 
     // While the vector is not admission-eligible, the renewal says so, as a
     // fresh resume would.
-    const staleSession = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured" });
+    const staleSession = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "structured" });
     assert.equal(staleSession.currentness_evaluation.reconciliation_required, true);
     const staleCheckpoint = await checkpoint(staleSession.session_token, staleSession.version, []);
     assert.equal(staleCheckpoint.currentness_admission_status, "CONTINUITY_COMMITTED_NOT_CURRENT");
@@ -137,7 +137,7 @@ test("a committed checkpoint renews the session without a second resume", { time
     await drainProjections();
 
     // First checkpoint of a resumed session renews it; the old token ends.
-    const restored = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured" });
+    const restored = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "structured" });
     assert.equal(restored.active_constraints.length, 1);
     const first = await append(restored.session_token, restored.version, "renewal-first");
     const committed = await checkpoint(restored.session_token, first.version, [Number(first.event_id)]);
@@ -159,7 +159,7 @@ test("a committed checkpoint renews the session without a second resume", { time
     // uncovered event and another client's event are both reported.
     const second = await append(renewal.session_token, renewal.version, "renewal-second");
     const uncovered = await append(renewal.session_token, second.version, "renewal-uncovered");
-    const otherSession = await call(otherTokenHash, "clued_mcp_restore", { context_key: "global", response_view: "structured" });
+    const otherSession = await call(otherTokenHash, "whimwren_mcp_restore", { context_key: "global", response_view: "structured" });
     const foreign = await append(otherSession.session_token, otherSession.version, "other-client", otherTokenHash);
     const again = await checkpoint(renewal.session_token, foreign.version, [Number(second.event_id)]);
     assert.equal(again.status, "committed");
@@ -173,7 +173,7 @@ test("a committed checkpoint renews the session without a second resume", { time
 
     // A constraint changed after the session started arrives in full.
     const renewed = again.session_renewal;
-    const updated = await rpc("clued_record_mutate", {
+    const updated = await rpc("whimwren_record_mutate", {
       operation: "update", id: constraintId, base_version: 1, record_type: "decision", record_schema_version: 1,
       lifecycle_status: "active", scope: "global", idempotency_key: uuid(), authority: "user_explicit",
       user_confirmed: true, confidence_reason: "renewal fixture", mutation: { content: "Changed during the session." },
@@ -184,7 +184,7 @@ test("a committed checkpoint renews the session without a second resume", { time
     assert.equal(blocked.error, "current_truth_changed_since_resume");
     assert.equal("session_renewal" in blocked, false);
     await drainProjections();
-    const reconciled = await rpc("clued_mcp_session_reconcile", { context_key: "global", session_token: renewed.session_token });
+    const reconciled = await rpc("whimwren_mcp_session_reconcile", { context_key: "global", session_token: renewed.session_token });
     assert.equal(reconciled.admission_eligible, true, JSON.stringify(reconciled));
     const afterChange = await checkpoint(renewed.session_token, renewed.version, [], "renewal-replay-key");
     assert.equal(afterChange.status, "committed");
@@ -206,23 +206,23 @@ test("a committed checkpoint renews the session without a second resume", { time
     // Binding returns the original checkpoint and no renewal.
     await assert.rejects(checkpoint(renewed.session_token, renewed.version, [], "renewal-replay-key"),
       /resume_required/);
-    const live = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured" });
+    const live = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "structured" });
     const duplicate = await checkpoint(live.session_token, renewed.version, [], "renewal-replay-key");
     assert.equal(duplicate.status, "duplicate");
     assert.equal("session_renewal" in duplicate, false);
 
     // A renewed token stays bound to its Binding and context.
     const latest = afterChange.session_renewal.session_token;
-    await assert.rejects(call(otherTokenHash, "clued_mcp_append_event", {
+    await assert.rejects(call(otherTokenHash, "whimwren_mcp_append_event", {
       context_key: "global", session_token: latest, base_version: afterChange.version,
       event_type: "note", payload: { marker: "wrong-binding" }, idempotency_key: uuid(),
     }), /resume_required/);
-    await assert.rejects(rpc("clued_mcp_append_event", {
+    await assert.rejects(rpc("whimwren_mcp_append_event", {
       context_key: projectContext, session_token: latest, base_version: 0,
       event_type: "note", payload: { marker: "wrong-context" }, idempotency_key: uuid(),
     }), /resume_required/);
 
-    const receipts = (await admin.query(`select metadata from public.clued_audit_receipts
+    const receipts = (await admin.query(`select metadata from public.whimwren_audit_receipts
       where user_id=$1 and operation='session_renew' order by created_at`, [userId])).rows;
     assert.equal(receipts.length, 4);
     assert.equal(receipts[3].metadata.constraints_delivered_count, 1);
@@ -230,7 +230,7 @@ test("a committed checkpoint renews the session without a second resume", { time
 
     // A Binding without Global read renews a project session with only the
     // project's constraints, as its resume would return.
-    const projectConstraint = await rpc("clued_record_mutate", {
+    const projectConstraint = await rpc("whimwren_record_mutate", {
       operation: "create", record_type: "decision", record_schema_version: 1, lifecycle_status: "active",
       scope: projectContext, idempotency_key: uuid(), authority: "user_explicit", user_confirmed: true,
       confidence_reason: "renewal fixture", source_refs: [], source_unavailable_reason: null,
@@ -238,12 +238,12 @@ test("a committed checkpoint renews the session without a second resume", { time
     });
     assert.equal(projectConstraint.status, "committed");
     const projectToken = hash();
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Project-only client',$2,array['context:read','context:write'],array[$3])`,
     [userId, projectToken, projectContext]);
-    const projectSession = await call(projectToken, "clued_mcp_restore", { context_key: projectContext, response_view: "structured" });
+    const projectSession = await call(projectToken, "whimwren_mcp_restore", { context_key: projectContext, response_view: "structured" });
     assert.deepEqual(projectSession.active_constraints.map((item) => item.title), ["Project constraint"]);
-    const projectCheckpoint = await call(projectToken, "clued_mcp_commit_checkpoint", {
+    const projectCheckpoint = await call(projectToken, "whimwren_mcp_commit_checkpoint", {
       context_key: projectContext, session_token: projectSession.session_token, base_version: projectSession.version,
       snapshot: { stage: "renewal" }, summary: "Project renewal.", next_action: "Continue.", idempotency_key: uuid(),
       coverage: { mode: "explicit", contexts: [projectContext], tracks: ["renewal"], event_ids: [] },
@@ -255,12 +255,12 @@ test("a committed checkpoint renews the session without a second resume", { time
 
     // More than 100 new events: counts and the truncation flag stay exact, and
     // another client's event is listed ahead of this Binding's own.
-    const busy = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured" });
+    const busy = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "structured" });
     let busyVersion = busy.version;
     for (let index = 0; index < 101; index += 1) {
       busyVersion = (await append(busy.session_token, busyVersion, `busy-${index}`)).version;
     }
-    const busyOther = await call(otherTokenHash, "clued_mcp_restore", { context_key: "global", response_view: "structured" });
+    const busyOther = await call(otherTokenHash, "whimwren_mcp_restore", { context_key: "global", response_view: "structured" });
     const busyForeign = await append(busyOther.session_token, busyVersion, "busy-foreign", otherTokenHash);
     const busyCheckpoint = await checkpoint(busy.session_token, busyForeign.version, []);
     assert.equal(busyCheckpoint.status, "committed");
@@ -272,17 +272,17 @@ test("a committed checkpoint renews the session without a second resume", { time
 
     // A constraint that becomes visible without changing (here: the Binding
     // gains Global read after its resume) arrives in full.
-    const widened = await call(projectToken, "clued_mcp_restore", { context_key: projectContext, response_view: "structured" });
-    await admin.query("update public.clued_agent_bindings set context_keys=array['global',$2] where token_hash=clued_private.credential_verifier_v1($1)",
+    const widened = await call(projectToken, "whimwren_mcp_restore", { context_key: projectContext, response_view: "structured" });
+    await admin.query("update public.whimwren_agent_bindings set context_keys=array['global',$2] where token_hash=whimwren_private.credential_verifier_v1($1)",
       [projectToken, projectContext]);
-    let widenedCheckpoint = await call(projectToken, "clued_mcp_commit_checkpoint", {
+    let widenedCheckpoint = await call(projectToken, "whimwren_mcp_commit_checkpoint", {
       context_key: projectContext, session_token: widened.session_token, base_version: widened.version,
       snapshot: { stage: "renewal" }, summary: "Widened renewal.", next_action: "Continue.", idempotency_key: uuid(),
       coverage: { mode: "explicit", contexts: [projectContext], tracks: ["renewal"], event_ids: [] },
     });
     if (widenedCheckpoint.status === "conflict") {
-      await call(projectToken, "clued_mcp_session_reconcile", { context_key: projectContext, session_token: widened.session_token });
-      widenedCheckpoint = await call(projectToken, "clued_mcp_commit_checkpoint", {
+      await call(projectToken, "whimwren_mcp_session_reconcile", { context_key: projectContext, session_token: widened.session_token });
+      widenedCheckpoint = await call(projectToken, "whimwren_mcp_commit_checkpoint", {
         context_key: projectContext, session_token: widened.session_token, base_version: widened.version,
         snapshot: { stage: "renewal" }, summary: "Widened renewal.", next_action: "Continue.", idempotency_key: uuid(),
         coverage: { mode: "explicit", contexts: [projectContext], tracks: ["renewal"], event_ids: [] },
@@ -294,8 +294,8 @@ test("a committed checkpoint renews the session without a second resume", { time
 
     // A session without a delivered set or constraint view (created before
     // those migrations) gets every constraint in full, and so does its chain.
-    const legacy = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured" });
-    await admin.query(`update public.clued_continuity_sessions set delivered_constraint_refs=null,constraint_view=null
+    const legacy = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "structured" });
+    await admin.query(`update public.whimwren_continuity_sessions set delivered_constraint_refs=null,constraint_view=null
       where token_hash=encode(extensions.digest($1,'sha256'),'hex')`, [legacy.session_token]);
     const legacyCheckpoint = await checkpoint(legacy.session_token, legacy.version, []);
     assert.equal(legacyCheckpoint.status, "committed");
@@ -306,15 +306,15 @@ test("a committed checkpoint renews the session without a second resume", { time
     assert.ok(legacyCheckpoint.session_renewal.active_constraints_delivered.every((item) => typeof item.content === "string"));
 
     // A chain resumed with constraint_view full keeps that view.
-    const fullChain = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured", constraint_view: "full" });
+    const fullChain = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "structured", constraint_view: "full" });
     assert.equal(fullChain.constraint_view, "full");
     const fullCheckpoint = await checkpoint(fullChain.session_token, fullChain.version, []);
     assert.equal(fullCheckpoint.status, "committed");
     assert.equal(fullCheckpoint.session_renewal.constraint_view, "full");
 
     // A Binding that lost read admission still checkpoints but gets no renewal.
-    const readable = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured" });
-    await admin.query("update public.clued_agent_bindings set scopes=array['context:write','audit:read'] where token_hash=clued_private.credential_verifier_v1($1)", [tokenHash]);
+    const readable = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "structured" });
+    await admin.query("update public.whimwren_agent_bindings set scopes=array['context:write','audit:read'] where token_hash=whimwren_private.credential_verifier_v1($1)", [tokenHash]);
     const writeOnly = await checkpoint(readable.session_token, readable.version, []);
     assert.equal(writeOnly.status, "committed");
     assert.equal(writeOnly.session_renewal, null);

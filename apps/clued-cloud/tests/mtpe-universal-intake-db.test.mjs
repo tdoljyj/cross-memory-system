@@ -59,16 +59,16 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
       ['Host A', hostAToken, ['*']], ['Host B', hostBToken, ['*']],
       ['Limited Host', limitedToken, ['global']],
     ]) {
-      await admin.query(`insert into public.clued_agent_bindings
+      await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,array['context:read','context:write','audit:read'],$4)`,
       [userId, name, token, contexts]);
     }
-    const builderId = (await admin.query(`insert into public.clued_agent_bindings
+    const builderId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'system','MTPE Projection Builder',$2,array['context:read'],array['*']) returning id`,
     [userId, builderToken])).rows[0].id;
-    await admin.query(`insert into clued_private.projection_builder_grants
+    await admin.query(`insert into whimwren_private.projection_builder_grants
       (binding_id,user_id,target_scope,projection_key,granted_by)
       values($1,$2,'global','global.priority_frontier','owner-approved-test'),
             ($1,$2,'global','global.__aggregate__','owner-approved-test')`, [builderId, userId]);
@@ -85,13 +85,13 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
       CI_SIGNATURES.includes(name + '(text,jsonb)')
         ? (await anon.query(`select public.${name}($1,$2) value`, [token,input])).rows[0].value
         : await workerGatewayRpc(workerCaller, name, token, input);
-    const write = (token, input) => rpc(token, 'clued_record_mutate', input);
-    const snapshot = (token = hostAToken) => rpc(token, 'clued_mcp_mtpe_snapshot');
-    const validate = (token = hostAToken) => rpc(token, 'clued_mcp_mtpe_validate');
+    const write = (token, input) => rpc(token, 'whimwren_record_mutate', input);
+    const snapshot = (token = hostAToken) => rpc(token, 'whimwren_mcp_mtpe_snapshot');
+    const validate = (token = hostAToken) => rpc(token, 'whimwren_mcp_mtpe_validate');
 
     const projectId = uuid();
     const projectScope = `project:${projectId}`;
-    assert.equal((await rpc(hostAToken, 'clued_project_mutate_v2', {
+    assert.equal((await rpc(hostAToken, 'whimwren_project_mutate_v2', {
       operation: 'create', canonical_project_id: projectId, project_schema_version: 2,
       idempotency_key: uuid(),
       mutation: { name: 'MTPE Runtime', progress_status: 'active' },
@@ -126,14 +126,14 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
       })).status, 'committed');
     }
     const blockedPinKey = uuid();
-    const blockedPin = await rpc(hostAToken, 'clued_mcp_mtpe_owner_pin', {
+    const blockedPin = await rpc(hostAToken, 'whimwren_mcp_mtpe_owner_pin', {
       operation: 'set', record_id: blockedId, base_version: 1,
       expected_current_focus_id: null,
       idempotency_key: blockedPinKey, user_confirmed: true,
       reason: 'Owner explicitly selected the blocked task',
     });
     assert.equal(blockedPin.status, 'committed');
-    const blockedPinReplay = await rpc(hostBToken, 'clued_mcp_mtpe_owner_pin', {
+    const blockedPinReplay = await rpc(hostBToken, 'whimwren_mcp_mtpe_owner_pin', {
       operation: 'set', record_id: blockedId, base_version: 1,
       expected_current_focus_id: null,
       idempotency_key: blockedPinKey, user_confirmed: true,
@@ -154,17 +154,17 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
       blockedFields.hard_gate_blockers);
 
     // Requirement 14 consumes the MTPE result and preserves the blocked Pin.
-    await admin.query(`update clued_private.projection_refresh_jobs set next_attempt_at=now()
+    await admin.query(`update whimwren_private.projection_refresh_jobs set next_attempt_at=now()
       where user_id=$1`, [userId]);
-    const blockedClaim = await rpc(builderToken, 'clued_mcp_projection_refresh_claim');
+    const blockedClaim = await rpc(builderToken, 'whimwren_mcp_projection_refresh_claim');
     assert.equal(blockedClaim.projection_key, 'global.priority_frontier');
-    const blockedRebuild = await rpc(builderToken, 'clued_mcp_projection_refresh_apply', {
+    const blockedRebuild = await rpc(builderToken, 'whimwren_mcp_projection_refresh_apply', {
       projection_key: blockedClaim.projection_key, lease_id: blockedClaim.lease_id,
       expected_invalidation_revision: blockedClaim.expected_invalidation_revision,
       expected_source_vector_digest: blockedClaim.expected_source_vector_digest,
     });
     assert.equal(blockedRebuild.status, 'rebuilt', JSON.stringify(blockedRebuild));
-    const blockedProjection = (await admin.query(`select type_fields from public.clued_memories
+    const blockedProjection = (await admin.query(`select type_fields from public.whimwren_memories
       where user_id=$1 and record_type='state'
       and type_fields->>'projection_key'='global.priority_frontier'`, [userId])).rows[0].type_fields;
     assert.equal(blockedProjection.source_task.id, blockedId);
@@ -174,7 +174,7 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
     // A later explicit Pin that names the focus it replaces switches the focus
     // without changing either score.
     const beforeReadyScore = first.candidate_universe.find((row) => row.record_id === readyId).algorithm_priority;
-    assert.equal((await rpc(hostBToken, 'clued_mcp_mtpe_owner_pin', {
+    assert.equal((await rpc(hostBToken, 'whimwren_mcp_mtpe_owner_pin', {
       operation: 'set', record_id: readyId, base_version: 1,
       expected_current_focus_id: blockedId,
       idempotency_key: uuid(), user_confirmed: true,
@@ -190,7 +190,7 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
 
     // Cancel the active Pin, then prove a different Host mutation recomputes one
     // stable projection row instead of creating a duplicate wrapper.
-    assert.equal((await rpc(hostAToken, 'clued_mcp_mtpe_owner_pin', {
+    assert.equal((await rpc(hostAToken, 'whimwren_mcp_mtpe_owner_pin', {
       operation: 'cancel', record_id: readyId, base_version: 1,
       idempotency_key: uuid(), user_confirmed: true,
       reason: 'Owner cancels the current focus',
@@ -214,7 +214,7 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
     assert.ok(afterRecompute.candidate_universe.find((row) => row.record_id === blockedId)
       .algorithm_priority < beforeBlockedScore);
     assert.equal((await admin.query(`select count(*)::int n
-      from clued_private.mtpe_intake_projection where user_id=$1 and record_id=$2`,
+      from whimwren_private.mtpe_intake_projection where user_id=$1 and record_id=$2`,
     [userId, blockedId])).rows[0].n, 1);
 
     // Exercise every governed intake kind. Tasks were covered above.
@@ -273,21 +273,21 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
     const mixedSnapshot = await snapshot(hostBToken);
     assert.equal(mixedSnapshot.system_recommended_priority.record_id, incidentId);
     assert.equal(mixedSnapshot.system_recommended_frontier.record_id, readyId);
-    await admin.query(`update clued_private.projection_refresh_jobs set next_attempt_at=now()
+    await admin.query(`update whimwren_private.projection_refresh_jobs set next_attempt_at=now()
       where user_id=$1`, [userId]);
-    const mixedClaim = await rpc(builderToken, 'clued_mcp_projection_refresh_claim');
-    const mixedRebuild = await rpc(builderToken, 'clued_mcp_projection_refresh_apply', {
+    const mixedClaim = await rpc(builderToken, 'whimwren_mcp_projection_refresh_claim');
+    const mixedRebuild = await rpc(builderToken, 'whimwren_mcp_projection_refresh_apply', {
       projection_key: mixedClaim.projection_key, lease_id: mixedClaim.lease_id,
       expected_invalidation_revision: mixedClaim.expected_invalidation_revision,
       expected_source_vector_digest: mixedClaim.expected_source_vector_digest,
     });
     assert.equal(mixedRebuild.status, 'rebuilt', JSON.stringify(mixedRebuild));
-    const mixedProjection = (await admin.query(`select type_fields from public.clued_memories
+    const mixedProjection = (await admin.query(`select type_fields from public.whimwren_memories
       where user_id=$1 and record_type='state'
       and type_fields->>'projection_key'='global.priority_frontier'`, [userId])).rows[0].type_fields;
     assert.equal(mixedProjection.source_task.id, readyId);
 
-    const rejectedNonTaskPin = await rpc(hostAToken, 'clued_mcp_mtpe_owner_pin', {
+    const rejectedNonTaskPin = await rpc(hostAToken, 'whimwren_mcp_mtpe_owner_pin', {
       operation: 'set', record_id: incidentId, base_version: 2,
       expected_current_focus_id: null,
       idempotency_key: uuid(), user_confirmed: true,
@@ -341,7 +341,7 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
         current_frontier_blocking: true, user_product_impact: 15,
       }, relations: {} },
     })).status, 'committed');
-    await admin.query(`update public.clued_memories set
+    await admin.query(`update public.whimwren_memories set
       type_fields=type_fields||jsonb_build_object('execution_intent',jsonb_build_object(
         'id',$2::text,'source_id',$3::text,'source_scope',$4::text,'source_version','1')),
       version=version+1,updated_at=now() where id=$1`,
@@ -352,12 +352,12 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
     assert.equal(staleRow.record_currentness, 'UNKNOWN');
     assert.equal(staleRow.executability, 'BLOCKED_HARD_GATE');
     assert.equal(currentnessSnapshot.system_recommended_frontier.record_id, readyId);
-    await admin.query(`update clued_private.projection_refresh_jobs
+    await admin.query(`update whimwren_private.projection_refresh_jobs
       set next_attempt_at=case when projection_key='global.priority_frontier'
         then now() else now()+interval '1 hour' end where user_id=$1`, [userId]);
-    const currentnessClaim = await rpc(builderToken, 'clued_mcp_projection_refresh_claim');
+    const currentnessClaim = await rpc(builderToken, 'whimwren_mcp_projection_refresh_claim');
     assert.equal(currentnessClaim.projection_key, 'global.priority_frontier');
-    const currentnessRebuild = await rpc(builderToken, 'clued_mcp_projection_refresh_apply', {
+    const currentnessRebuild = await rpc(builderToken, 'whimwren_mcp_projection_refresh_apply', {
       projection_key: currentnessClaim.projection_key, lease_id: currentnessClaim.lease_id,
       expected_invalidation_revision: currentnessClaim.expected_invalidation_revision,
       expected_source_vector_digest: currentnessClaim.expected_source_vector_digest,
@@ -376,12 +376,12 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
         execution_bucket: 'later', governance_profile: 'OUT_OF_GOVERNANCE_PROFILE' }, relations: {} },
     })).status, 'committed');
     assert.equal((await admin.query(`select count(*)::int n
-      from clued_private.mtpe_intake_projection where record_id=$1`, [excludedId])).rows[0].n, 0);
+      from whimwren_private.mtpe_intake_projection where record_id=$1`, [excludedId])).rows[0].n, 0);
 
     // Terminal rows remain auditable, including after a legitimate Decision
     // replacement using the existing successor-side relations.supersedes model.
     const replacementDecisionId = uuid();
-    assert.equal((await rpc(hostAToken, 'clued_decision_supersede', {
+    assert.equal((await rpc(hostAToken, 'whimwren_decision_supersede', {
       source_decisions: [{ id: decisionId, base_version: 1 }],
       supersede_reason: 'Acceptance successor contract', user_confirmed: true,
       idempotency_key: uuid(), replacement: {
@@ -404,22 +404,22 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
       idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'Terminal intake fixture', mutation: { closure_summary: 'Done' },
     })).status, 'committed');
-    assert.equal((await admin.query(`select candidate_status from clued_private.mtpe_intake_projection
+    assert.equal((await admin.query(`select candidate_status from whimwren_private.mtpe_intake_projection
       where user_id=$1 and record_id=$2`, [userId, proposalId])).rows[0].candidate_status, 'TERMINAL');
-    await admin.query(`delete from clued_private.mtpe_intake_projection
+    await admin.query(`delete from whimwren_private.mtpe_intake_projection
       where user_id=$1 and record_id=$2`, [userId, proposalId]);
     assert.equal((await validate()).missing_route, 1);
-    await admin.query('select clued_private.mtpe_sync_record($1)', [proposalId]);
-    await admin.query(`update clued_private.mtpe_intake_projection
+    await admin.query('select whimwren_private.mtpe_sync_record($1)', [proposalId]);
+    await admin.query(`update whimwren_private.mtpe_intake_projection
       set source_record_version=source_record_version-1
       where user_id=$1 and record_id=$2`, [userId, proposalId]);
     assert.equal((await validate()).stale_projection, 1);
-    await admin.query('select clued_private.mtpe_sync_record($1)', [proposalId]);
+    await admin.query('select whimwren_private.mtpe_sync_record($1)', [proposalId]);
 
     // SUPERSEDED without a real owned successor is rejected; an actual
     // successor Record whose relations.supersedes contains the source repairs it.
     const debtId = kindIds.get('technical_debt');
-    await admin.query(`update public.clued_memories set lifecycle_status='superseded',
+    await admin.query(`update public.whimwren_memories set lifecycle_status='superseded',
       status='superseded',relations='{}'::jsonb,version=version+1 where id=$1`, [debtId]);
     assert.equal((await validate()).status, 'fail');
     assert.equal((await validate()).invalid_terminal_successor_binding, 1);
@@ -458,7 +458,7 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
     assertCoverageDenied(await validate(limitedToken), [projectScope]);
 
     const coveringToken = hash();
-    await admin.query(`insert into public.clued_agent_bindings
+    await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Explicit covering Host',$2,array['context:read'],$3)`,
     [userId, coveringToken, ['global', projectScope]]);
@@ -470,34 +470,34 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
 
     // OAuth consent Bindings are judged by their effective per-entry read actions.
     const oauthToken = hash();
-    const oauthBinding = (await admin.query(`insert into public.clued_agent_bindings
+    const oauthBinding = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'OAuth','Consent Host',$2,array['context:read'],$3) returning id`,
     [userId, oauthToken, ['global', projectScope]])).rows[0].id;
     const issuerHash = hash();
-    await admin.query(`insert into clued_private.authorization_issuers_v12(token_hash,resource,name)
+    await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name)
       values($1,'https://mcp.example.invalid/mcp','MTPE issuer')`, [issuerHash]);
-    const requestId = (await admin.query(`insert into clued_private.authorization_requests_v12
+    const requestId = (await admin.query(`insert into whimwren_private.authorization_requests_v12
       (owner_id,issuer_hash,request_digest,client_id,client_name,redirect_uri,resource,requested_scopes,eligible,status)
       values($1,$2,$3,'mtpe-client','MTPE client','https://client.example.invalid/callback',
       'https://mcp.example.invalid/mcp',array['context:read'],'[]'::jsonb,'approved') returning id`,
     [userId, issuerHash, hash()])).rows[0].id;
-    await admin.query(`insert into clued_private.authorizations_v12
+    await admin.query(`insert into whimwren_private.authorizations_v12
       (binding_id,request_id,owner_id,client_id,client_name,resource,expires_at)
       values($1,$2,$3,'mtpe-client','MTPE client','https://mcp.example.invalid/mcp',now()+interval '1 hour')`,
     [oauthBinding, requestId, userId]);
-    await admin.query(`insert into clued_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
+    await admin.query(`insert into whimwren_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
       values($1,'scope','global','canonical',array['read']),($1,'scope',$2,'canonical',array['read'])`,
     [oauthBinding, projectScope]);
     assert.equal((await snapshot(oauthToken)).candidate_universe_digest, hostAView.candidate_universe_digest);
-    await admin.query(`delete from clued_private.authorization_entries_v12
+    await admin.query(`delete from whimwren_private.authorization_entries_v12
       where binding_id=$1 and resource_id=$2`, [oauthBinding, projectScope]);
     assertCoverageDenied(await snapshot(oauthToken), [projectScope]);
 
     // A new Project is never inherited by an explicit grant; '*' keeps its meaning.
     const laterProjectId = uuid();
     const laterScope = `project:${laterProjectId}`;
-    assert.equal((await rpc(hostAToken, 'clued_project_mutate_v2', {
+    assert.equal((await rpc(hostAToken, 'whimwren_project_mutate_v2', {
       operation: 'create', canonical_project_id: laterProjectId, project_schema_version: 2,
       idempotency_key: uuid(),
       mutation: { name: 'MTPE Later', progress_status: 'active' },
@@ -519,7 +519,7 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
 
     // Unknown scope kinds and unscoped sources fail closed unless unrestricted.
     const denial = async (granted, readSet, returned = []) => (await admin.query(
-      'select clued_private.mtpe_read_coverage_denial_v1($1,$2,$3) value',
+      'select whimwren_private.mtpe_read_coverage_denial_v1($1,$2,$3) value',
       [granted, readSet, JSON.stringify(returned)])).rows[0].value;
     assert.equal(await denial(['global'], { scopes: ['global'], unscoped_sources: 0 }), null);
     assert.equal(await denial(null, { scopes: ['workspace:x'], unscoped_sources: 3 }), null);
@@ -532,7 +532,7 @@ test('Universal Intake routes every actionable kind and preserves priority, Owne
       .error.missing_context_keys, [projectScope]);
     assert.equal((await denial(['global'], { scopes: ['global'], unscoped_sources: 0 }, [null]))
       .error.unscoped_sources, 1);
-    await assert.rejects(anon.query('select clued_private.mtpe_read_set_v1($1,$2)', [userId, 'snapshot']),
+    await assert.rejects(anon.query('select whimwren_private.mtpe_read_set_v1($1,$2)', [userId, 'snapshot']),
       /permission denied/);
     // The real formal migration is installed by the full chain and replays
     // unchanged after the original business/concurrency/negative matrix.

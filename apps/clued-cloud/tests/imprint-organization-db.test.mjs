@@ -46,9 +46,9 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
     for (const [id, user] of [[project, owner], [foreignProject, other]]) {
       await admin.query('begin');
       try {
-        await admin.query('select clued_private.authorization_writer_guard_v2($1)', [user]);
-        assert.equal((await admin.query('select clued_private.authorization_writer_guard_held_v2($1) held', [user])).rows[0].held, true);
-        await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key)
+        await admin.query('select whimwren_private.authorization_writer_guard_v2($1)', [user]);
+        assert.equal((await admin.query('select whimwren_private.authorization_writer_guard_held_v2($1) held', [user])).rows[0].held, true);
+        await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key)
           values($1,$2,$3,$3,$4)`, [id, user, `project-${id}`, `project:${id}`]);
         await admin.query('commit');
       } catch (error) { await admin.query('rollback'); throw error; }
@@ -64,13 +64,13 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
     const call = async (client, name, input, receivedHash) => (await client.query(
       `select public.${name}($1${receivedHash === undefined ? '' : ',$2'}) v`,
       receivedHash === undefined ? [JSON.stringify(input)] : [JSON.stringify(input), receivedHash])).rows[0].v;
-    const read = input => call(human, 'clued_imprint_read_v1', input);
-    const source = input => call(human, 'clued_imprint_source_v1', input);
-    const set = (input, client = human) => call(client, 'clued_imprint_organization_set_v1', input, hash(JSON.stringify(input)));
+    const read = input => call(human, 'whimwren_imprint_read_v1', input);
+    const source = input => call(human, 'whimwren_imprint_source_v1', input);
+    const set = (input, client = human) => call(client, 'whimwren_imprint_organization_set_v1', input, hash(JSON.stringify(input)));
     const put = async ({ user = owner, kind = 'note', scope = 'global', lifecycle = 'active',
       status = 'active', schema = 1, content = 'Full original Canonical text', typeFields = {}, relations = {} } = {}) => {
       const id = uuid();
-      await admin.query(`insert into public.clued_memories
+      await admin.query(`insert into public.whimwren_memories
         (id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,
           lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,
           confidence,confidence_reason,content_hash)
@@ -100,9 +100,9 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       record_version: recordVersion, base_version: version, domains, idempotency_key: `imprint:${uuid()}` });
     const snapshot = async () => {
       const result = {};
-      for (const table of ['public.clued_memories', 'clued_private.scope_currentness_heads',
-        'clued_private.projection_invalidation_heads', 'clued_private.event_truth_carriers',
-        'clued_private.native_write_markers']) {
+      for (const table of ['public.whimwren_memories', 'whimwren_private.scope_currentness_heads',
+        'whimwren_private.projection_invalidation_heads', 'whimwren_private.event_truth_carriers',
+        'whimwren_private.native_write_markers']) {
         result[table] = (await admin.query(`select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]') v from ${table} t`)).rows[0].v;
       }
       return result;
@@ -117,7 +117,7 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
         assert.deepEqual(Object.keys(result.committed_versions), [`imprint_organization:${id}`]);
       }
       assert.deepEqual(await snapshot(), before, 'labels must change zero canonical/currentness/confirmation rows');
-      const events = (await admin.query(`select audit_visibility,canonical_event_type from public.clued_context_events
+      const events = (await admin.query(`select audit_visibility,canonical_event_type from public.whimwren_context_events
         where canonical_event_type='extension:imprint:organization_updated'`)).rows;
       assert.equal(events.length, 9);
       assert.ok(events.every(e => e.audit_visibility === 'audit_only'));
@@ -194,13 +194,13 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       assert.ok(terminal.every(id => domain.records.some(r => r.id === id)));
       const independent = await put({ content: 'Independent readable note beside an unknown State' });
       const unknownState = await put({ kind: 'state', typeFields: { state_kind: 'manual', projection_key: 'unbound-native-state' } });
-      const headExisted = (await admin.query(`select exists(select 1 from clued_private.projection_invalidation_heads
+      const headExisted = (await admin.query(`select exists(select 1 from whimwren_private.projection_invalidation_heads
         where user_id=$1 and target_scope='global' and projection_key='global.priority_frontier') v`, [owner])).rows[0].v;
-      await admin.query(`insert into clued_private.projection_invalidation_heads
+      await admin.query(`insert into whimwren_private.projection_invalidation_heads
         (user_id,target_scope,projection_key,invalidation_revision) values($1,'global','global.priority_frontier',1)
         on conflict(user_id,target_scope,projection_key) do nothing`, [owner]);
       try {
-        const gate = (await admin.query(`select clued_private.record_list_core($1,
+        const gate = (await admin.query(`select whimwren_private.record_list_core($1,
           '{"level":"global","record_type":"state","limit":1}'::jsonb,null::text[]) v`, [owner])).rows[0].v;
         assert.equal(gate.current_projection_unavailable, true, 'the original Global aggregate really is unavailable');
         const exact = await read({ id: independent });
@@ -214,35 +214,35 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
         const strict = await read({ view: 'task', id: unknown });
         assert.equal(strict.current_projection_unavailable, true); assert.equal(strict.selection_complete, false);
       } finally {
-        if (!headExisted) await admin.query(`delete from clued_private.projection_invalidation_heads
+        if (!headExisted) await admin.query(`delete from whimwren_private.projection_invalidation_heads
           where user_id=$1 and target_scope='global' and projection_key='global.priority_frontier'`, [owner]);
       }
     });
 
     await t.test('direct Native tenancy and privilege isolation', async () => {
-      assert.deepEqual((await call(stranger, 'clued_imprint_read_v1', { id: task, include_history: true })).records, []);
+      assert.deepEqual((await call(stranger, 'whimwren_imprint_read_v1', { id: task, include_history: true })).records, []);
       assert.equal((await set(await metadata(foreign, ['daily']))).error_code, 'record_not_found');
       assert.equal((await set(await metadata(wrongScope, ['daily']))).error_code, 'record_not_found');
       const delegated = await actor({ ...claims(owner), client_id: 'delegated-oauth-client' });
-      for (const [name, input, digest] of [['clued_imprint_read_v1', {}],
-        ['clued_imprint_organization_set_v1', await metadata(task, ['work'], 3), 'a'.repeat(64)],
-        ['clued_imprint_source_v1', { record_id: task, evidence_id: uuid() }]]) {
+      for (const [name, input, digest] of [['whimwren_imprint_read_v1', {}],
+        ['whimwren_imprint_organization_set_v1', await metadata(task, ['work'], 3), 'a'.repeat(64)],
+        ['whimwren_imprint_source_v1', { record_id: task, evidence_id: uuid() }]]) {
         await assert.rejects(call(delegated, name, input, digest), /direct_human_session_required/);
       }
       const absent = await actor({ role: 'authenticated' });
-      await assert.rejects(call(absent, 'clued_imprint_read_v1', {}), /direct_human_session_required/);
+      await assert.rejects(call(absent, 'whimwren_imprint_read_v1', {}), /direct_human_session_required/);
       await assert.rejects(set({ ...(await metadata(task, ['work'], 3)), content: 'overwrite' }), /imprint_organization_input_invalid/);
-      await assert.rejects(call(human, 'clued_imprint_organization_set_v1', await metadata(task, ['work'], 3), 'wrong'), /imprint_organization_input_invalid/);
+      await assert.rejects(call(human, 'whimwren_imprint_organization_set_v1', await metadata(task, ['work'], 3), 'wrong'), /imprint_organization_input_invalid/);
       for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
-        for (const signature of ['public.clued_imprint_read_v1(jsonb)', 'public.clued_imprint_organization_set_v1(jsonb,text)',
-          'public.clued_imprint_source_v1(jsonb)']) {
+        for (const signature of ['public.whimwren_imprint_read_v1(jsonb)', 'public.whimwren_imprint_organization_set_v1(jsonb,text)',
+          'public.whimwren_imprint_source_v1(jsonb)']) {
           assert.equal((await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') v", [role, signature])).rows[0].v,
             role === 'authenticated', `${role} ${signature}`);
         }
-        assert.equal((await admin.query("select has_table_privilege($1,'clued_private.imprint_organization_v1','select,insert,update,delete') v", [role])).rows[0].v, false);
+        assert.equal((await admin.query("select has_table_privilege($1,'whimwren_private.imprint_organization_v1','select,insert,update,delete') v", [role])).rows[0].v, false);
       }
-      assert.equal((await admin.query("select relrowsecurity from pg_class where oid='clued_private.imprint_organization_v1'::regclass")).rows[0].relrowsecurity, true);
-      for (const signature of ['public.clued_imprint_read_v1(jsonb)', 'public.clued_imprint_source_v1(jsonb)']) {
+      assert.equal((await admin.query("select relrowsecurity from pg_class where oid='whimwren_private.imprint_organization_v1'::regclass")).rows[0].relrowsecurity, true);
+      for (const signature of ['public.whimwren_imprint_read_v1(jsonb)', 'public.whimwren_imprint_source_v1(jsonb)']) {
         assert.equal((await admin.query('select provolatile from pg_proc where oid=$1::regprocedure', [signature])).rows[0].provolatile,
           'v', `${signature} locks the account through authorization_owner_v12 and must remain VOLATILE for PostgREST`);
       }
@@ -250,9 +250,9 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
 
     await t.test('shared active-carrier reasons are preserved without treating a withheld view as empty', async () => {
       const blockedTask = await put({ kind: 'task', typeFields: { execution_bucket: 'later' } });
-      const event = (await admin.query(`insert into public.clued_context_events
+      const event = (await admin.query(`insert into public.whimwren_context_events
         (user_id,context_key,event_type,payload) values($1,'global','blocker','{"title":"Synthetic unresolved blocker"}') returning id`, [owner])).rows[0].id;
-      await admin.query(`insert into clued_private.event_truth_carriers
+      await admin.query(`insert into whimwren_private.event_truth_carriers
         (event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state,event_version)
         values($1,$2,'global',array['task'],'work_log','direct','ACTIVE_UNSTRUCTURED',1)`, [event, owner]);
       const blocked = await read({ id: blockedTask, view: 'task' });
@@ -272,15 +272,15 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       const segment = { schema_version: 'segment_input.v1', segment_id: 'synthetic-segment', reference_time: new Date().toISOString(), timezone: 'Asia/Shanghai',
         messages: [{ message_id: 'm1', evidence_id: 'e1', author_role: 'user', created_at: new Date().toISOString(),
           context_only: false, content: '用户原文。 No inference becomes source text.' }] };
-      const digest = (await admin.query('select clued_private.m1_sha256($1::jsonb) v', [JSON.stringify(segment)])).rows[0].v;
-      const receipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type)
+      const digest = (await admin.query('select whimwren_private.m1_sha256($1::jsonb) v', [JSON.stringify(segment)])).rows[0].v;
+      const receipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type)
         values($1,'fixture','fixture','fixture') returning id`, [owner])).rows[0].id;
-      await admin.query(`insert into public.clued_evidence(id,user_id,evidence_schema_version,evidence_type,storage_ref,content_hash,receipt_id)
+      await admin.query(`insert into public.whimwren_evidence(id,user_id,evidence_schema_version,evidence_type,storage_ref,content_hash,receipt_id)
         values($1,$2,1,'file',$3,$4,$5)`, [evidence, owner, `intake:${submission}`, digest, receipt]);
-      await admin.query(`insert into clued_private.information_intake_submissions
+      await admin.query(`insert into whimwren_private.information_intake_submissions
         (id,user_id,scope,source_kind,segment,segment_sha256,input_digest,evidence_id,receipt_id,idempotency_key)
         values($1,$2,'global','native_ui',$3,$4,$4,$5,$6,$7)`, [submission, owner, segment, digest, evidence, receipt, uuid()]);
-      await admin.query('update public.clued_memories set source_refs=array[$2::uuid] where id=$1', [record, evidence]);
+      await admin.query('update public.whimwren_memories set source_refs=array[$2::uuid] where id=$1', [record, evidence]);
       const input = { record_id: record, evidence_id: evidence };
       const captured = await source(input);
       assert.equal(captured.available, true); assert.deepEqual(captured.segment, segment);
@@ -290,7 +290,7 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
         lifecycle_status: 'active', scope: 'global', id: record, base_version: 1,
         idempotency_key: `imprint-source-version:${uuid()}`, authority: 'user_explicit', user_confirmed: true,
         confidence_reason: 'Synthetic Owner source update', mutation: { content: 'Changed source record body', type_fields: { note_kind: 'log' } } };
-      const changed = await call(human, 'clued_user_record_mutate', mutate, hash(JSON.stringify(mutate)));
+      const changed = await call(human, 'whimwren_user_record_mutate', mutate, hash(JSON.stringify(mutate)));
       assert.equal(changed.status, 'committed', JSON.stringify(changed));
       const stale = await source({ ...input, record_version: 1 });
       assert.equal(stale.available, false); assert.equal(stale.unavailable_reason, 'stale_record_version');
@@ -302,21 +302,21 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
         await assert.rejects(source({ ...input, record_version }), /imprint_source_input_invalid/);
       }
       assert.equal((await source({ record_id: task, evidence_id: evidence })).error_code, 'source_not_found');
-      assert.equal((await call(stranger, 'clued_imprint_source_v1', input)).error_code, 'source_not_found');
-      await admin.query("update public.clued_evidence set content_hash=repeat('0',64) where id=$1", [evidence]);
+      assert.equal((await call(stranger, 'whimwren_imprint_source_v1', input)).error_code, 'source_not_found');
+      await admin.query("update public.whimwren_evidence set content_hash=repeat('0',64) where id=$1", [evidence]);
       assert.equal((await source(input)).error_code, 'source_hash_mismatch');
-      await admin.query("update public.clued_evidence set storage_ref='https://example.invalid/private-original' where id=$1", [evidence]);
+      await admin.query("update public.whimwren_evidence set storage_ref='https://example.invalid/private-original' where id=$1", [evidence]);
       const external = await source(input); assert.equal(external.available, false);
       assert.equal(external.unavailable_reason, 'external_source_content_not_stored');
       assert.equal('content' in external, false); assert.equal(external.evidence.storage_ref, 'https://example.invalid/private-original');
-      await admin.query('update public.clued_evidence set storage_ref=$2,content_hash=$3 where id=$1',
+      await admin.query('update public.whimwren_evidence set storage_ref=$2,content_hash=$3 where id=$1',
         [evidence, `intake:${submission}`, digest]);
-      const issued = await call(human, 'clued_evidence_withdrawal_confirmation_issue_v1',
+      const issued = await call(human, 'whimwren_evidence_withdrawal_confirmation_issue_v1',
         { evidence_id: evidence, base_version: 0, reason: 'Synthetic source withdrawal' });
       assert.equal(issued.status, 'issued', JSON.stringify(issued));
       const withdrawal = { idempotency_key: `imprint-withdraw:${uuid()}`, evidence_id: evidence,
         base_version: 0, confirmation_token: issued.confirmation_token, view_digest: issued.view_digest };
-      const withdrawn = await call(human, 'clued_evidence_withdraw_v1', withdrawal, hash(JSON.stringify(withdrawal)));
+      const withdrawn = await call(human, 'whimwren_evidence_withdraw_v1', withdrawal, hash(JSON.stringify(withdrawal)));
       assert.equal(withdrawn.status, 'committed', JSON.stringify(withdrawn));
       const noCurrentSource = await source(input);
       assert.equal(noCurrentSource.available, false); assert.equal(noCurrentSource.unavailable_reason, 'evidence_withdrawn');
@@ -328,17 +328,17 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       assert.equal(historicalSource.authoritative, false); assert.equal(historicalSource.current_input_eligible, false);
       await assert.rejects(source({ ...input, include_history: 'true' }), /imprint_source_input_invalid/);
       await sourceTest.test('isolation never becomes history, source access or an observable hidden count', async () => {
-        const originalDefinition = (await admin.query("select pg_get_functiondef('clued_private.record_currentness_fence(uuid,uuid,text[])'::regprocedure) v")).rows[0].v;
+        const originalDefinition = (await admin.query("select pg_get_functiondef('whimwren_private.record_currentness_fence(uuid,uuid,text[])'::regprocedure) v")).rows[0].v;
         // The deployed core has no ISOLATED code today. Substitute exact synthetic
         // IDs at this boundary to verify fail-closed future/currentness denials.
-        await admin.query(originalDefinition.replace('clued_private.record_currentness_fence(', 'clued_private.imprint_fixture_original_fence('));
-        await admin.query(`create or replace function clued_private.record_currentness_fence(
+        await admin.query(originalDefinition.replace('whimwren_private.record_currentness_fence(', 'whimwren_private.imprint_fixture_original_fence('));
+        await admin.query(`create or replace function whimwren_private.record_currentness_fence(
           p_user_id uuid,p_record_id uuid,p_authorized_scopes text[])
           returns text language plpgsql stable security definer set search_path='' as $$
           begin
             if $2='${record}'::uuid then return 'ISOLATED'; end if;
             if $2='${terminal[0]}'::uuid then return 'NOT_AUTHORIZED'; end if;
-            return clued_private.imprint_fixture_original_fence($1,$2,$3);
+            return whimwren_private.imprint_fixture_original_fence($1,$2,$3);
           end $$`);
         try {
           for (const id of [record, terminal[0]]) {
@@ -352,7 +352,7 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
           assert.equal((await source(input)).error_code, 'source_not_found');
         } finally {
           await admin.query(originalDefinition);
-          await admin.query('drop function clued_private.imprint_fixture_original_fence(uuid,uuid,text[])');
+          await admin.query('drop function whimwren_private.imprint_fixture_original_fence(uuid,uuid,text[])');
         }
       });
     });
@@ -363,10 +363,10 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
         confidence_reason: 'Synthetic Owner write', source_refs: [], source_unavailable_reason: 'synthetic fixture',
         mutation: { title: 'Automatic purpose fixture', content, type_fields: { note_kind: 'log' } } });
       const id = uuid(), input = create(id, '客户Logo设计方案。\n我正在复习线性代数。');
-      const saved = await call(human, 'clued_user_record_mutate', input, hash(JSON.stringify(input)));
+      const saved = await call(human, 'whimwren_user_record_mutate', input, hash(JSON.stringify(input)));
       assert.equal(saved.status, 'committed', JSON.stringify(saved));
-      const org = async target => (await admin.query('select * from clued_private.imprint_organization_v1 where record_id=$1', [target])).rows[0];
-      const original = (await admin.query('select to_jsonb(m) v from public.clued_memories m where id=$1', [id])).rows[0].v;
+      const org = async target => (await admin.query('select * from whimwren_private.imprint_organization_v1 where record_id=$1', [target])).rows[0];
+      const original = (await admin.query('select to_jsonb(m) v from public.whimwren_memories m where id=$1', [id])).rows[0].v;
       assert.deepEqual((await org(id)).domains, ['creation', 'learning', 'work']);
       assert.equal((await org(id)).receipt_id, saved.receipt_id);
       assert.equal((await org(id)).auto_rules_version, 'imprint-explicit-local.v2');
@@ -380,36 +380,36 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       assert.equal(cleared.status, 'committed', JSON.stringify(cleared));
       assert.equal(replay.receipt_id, cleared.receipt_id); assert.equal(replay.replayed, true);
       assert.deepEqual((await org(id)).domains, []); assert.equal((await org(id)).auto_rules_version, null);
-      assert.deepEqual((await admin.query('select to_jsonb(m) v from public.clued_memories m where id=$1', [id])).rows[0].v, original);
-      await call(human, 'clued_user_record_mutate', input, hash(JSON.stringify(input)));
+      assert.deepEqual((await admin.query('select to_jsonb(m) v from public.whimwren_memories m where id=$1', [id])).rows[0].v, original);
+      await call(human, 'whimwren_user_record_mutate', input, hash(JSON.stringify(input)));
       assert.deepEqual((await org(id)).domains, [], 'source create replay cannot reclassify');
       const update = { ...input, operation: 'update', base_version: 1, idempotency_key: uuid(),
         mutation: { content: '保存用途：家庭预算。' } };
-      assert.equal((await call(human, 'clued_user_record_mutate', update, hash(JSON.stringify(update)))).status, 'committed');
+      assert.equal((await call(human, 'whimwren_user_record_mutate', update, hash(JSON.stringify(update)))).status, 'committed');
       assert.deepEqual((await org(id)).domains, [], 'source update cannot overwrite manual clear');
       assert.deepEqual((await read({ id, view: 'work' })).records, []);
-      assert.deepEqual((await call(stranger, 'clued_imprint_read_v1', { id, view: 'all' })).records, []);
+      assert.deepEqual((await call(stranger, 'whimwren_imprint_read_v1', { id, view: 'all' })).records, []);
       assert.equal((await set(await metadata(id, ['work'], 1, 2))).error_code, 'organization_version_conflict');
       for (const [body, authority] of [['英文电影。', 'user_explicit'], ['“保存用途：工作汇报。”', 'user_explicit'],
         ['客户请求：\n保存用途：工作汇报。', 'user_explicit'], ['保存用途：工作汇报。', 'imported']]) {
         const target = uuid(), request = create(target, body, authority);
-        assert.equal((await call(human, 'clued_user_record_mutate', request, hash(JSON.stringify(request)))).status, 'committed');
+        assert.equal((await call(human, 'whimwren_user_record_mutate', request, hash(JSON.stringify(request)))).status, 'committed');
         assert.equal(await org(target), undefined, body);
       }
       const aborted = uuid(), request = create(aborted, '保存用途：兴趣探索。');
       await human.query('begin');
       try {
-        assert.equal((await call(human, 'clued_user_record_mutate', request, hash(JSON.stringify(request)))).status, 'committed');
-        assert.equal((await human.query('select count(*) n from public.clued_memories where id=$1', [aborted])).rows[0].n, '1');
+        assert.equal((await call(human, 'whimwren_user_record_mutate', request, hash(JSON.stringify(request)))).status, 'committed');
+        assert.equal((await human.query('select count(*) n from public.whimwren_memories where id=$1', [aborted])).rows[0].n, '1');
       } finally { await human.query('rollback'); }
       assert.equal(await org(aborted), undefined);
-      assert.equal((await admin.query('select count(*) n from public.clued_memories where id=$1', [aborted])).rows[0].n, '0');
+      assert.equal((await admin.query('select count(*) n from public.whimwren_memories where id=$1', [aborted])).rows[0].n, '0');
       for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
-        assert.equal((await admin.query("select has_function_privilege($1,'clued_private.imprint_auto_domains_v1(text)','execute') v", [role])).rows[0].v, false);
+        assert.equal((await admin.query("select has_function_privilege($1,'whimwren_private.imprint_auto_domains_v1(text)','execute') v", [role])).rows[0].v, false);
       }
     });
     await t.test('automatic SQL purpose classifier handles multi-use, abstention and bounded input', async () => {
-      const classify = async text => (await admin.query('select clued_private.imprint_auto_domains_v1($1) v', [text])).rows[0].v;
+      const classify = async text => (await admin.query('select whimwren_private.imprint_auto_domains_v1($1) v', [text])).rows[0].v;
       for (const [text, expected] of [
         ['保存用途：工作汇报、课程学习、创作游戏剧情。', ['creation', 'learning', 'work']],
         ['我保存这份资料用于家庭预算。', ['daily']], ['我收藏这篇文章用于兴趣探索。', ['interest']],
@@ -438,17 +438,17 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       idempotency_key: key, owner_text_confirmed: true, source: { source_kind: 'canonical', record_id: id,
         record_version: 1, slot: 'content', start: [...text.slice(0, start)].length,
         end: [...text.slice(0, start + quote.length)].length, quote, text_hash: hash(text), kind } });
-    const extract = (input, client = human) => call(client, 'clued_imprint_extraction_prepare_v1', input, hash(JSON.stringify(input)));
-    const issue = (candidate, fields = { execution_bucket: 'later' }, client = human) => call(client, 'clued_candidate_confirmation_issue_v1', {
+    const extract = (input, client = human) => call(client, 'whimwren_imprint_extraction_prepare_v1', input, hash(JSON.stringify(input)));
+    const issue = (candidate, fields = { execution_bucket: 'later' }, client = human) => call(client, 'whimwren_candidate_confirmation_issue_v1', {
       tier: 'information', candidate_id: candidate.candidate_id, base_version: candidate.candidate_version,
       authority: 'user_explicit', confidence: null, confidence_reason: 'Synthetic Native owner chose this fragment', native_type_fields: fields });
     const promoteInput = view => ({ tier: 'information', candidate_id: view.candidate_id, base_version: view.candidate_version,
       confirmation_token: view.confirmation_token, view_digest: view.view_digest, idempotency_key: uuid() });
-    const promote = (input, client = human) => call(client, 'clued_candidate_promote_v1', input, hash(JSON.stringify(input)));
+    const promote = (input, client = human) => call(client, 'whimwren_candidate_promote_v1', input, hash(JSON.stringify(input)));
     await t.test('mixed extraction: exact Unicode source, distinct repeated spans, semantic dedup and recoverable two-step promotion', async () => {
       const text = '😀说明\r\n周五交方案。\r\n周五交方案。已经决定采用A，因为成本低。', quote = '周五交方案';
       const id = await put({ content: text }), request = extractRequest(id, text, quote), peer = await actor();
-      const original = (await admin.query('select to_jsonb(m) v from public.clued_memories m where id=$1', [id])).rows[0].v;
+      const original = (await admin.query('select to_jsonb(m) v from public.whimwren_memories m where id=$1', [id])).rows[0].v;
       const raced = await Promise.all([extract(request), extract({ ...request, idempotency_key: uuid() }, peer)]);
       assert.ok(raced.every(r => r.status === 'committed'), JSON.stringify(raced));
       const candidate = raced[0].supplemental;
@@ -469,37 +469,37 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       assert.equal((await promote(input)).receipt_id, saved.receipt_id, 'lost promotion response replays one receipt');
       const recovered = (await extract({ ...request, idempotency_key: uuid() })).supplemental;
       assert.equal(recovered.record_id, view.record_id); assert.equal(recovered.candidate_status, 'promoted');
-      assert.equal((await admin.query('select count(*) n from clued_private.candidate_promotions where candidate_id=$1', [candidate.candidate_id])).rows[0].n, '1');
-      assert.equal((await admin.query('select count(*) n from clued_private.native_write_markers where record_id=$1', [view.record_id])).rows[0].n, '0', 'S3 uses candidate_promotions as its provenance marker');
-      assert.equal((await admin.query('select clued_private.record_human_confirmed_v1($1,$2,1) v', [owner, view.record_id])).rows[0].v, true);
-      assert.deepEqual((await admin.query('select to_jsonb(m) v from public.clued_memories m where id=$1', [id])).rows[0].v, original);
+      assert.equal((await admin.query('select count(*) n from whimwren_private.candidate_promotions where candidate_id=$1', [candidate.candidate_id])).rows[0].n, '1');
+      assert.equal((await admin.query('select count(*) n from whimwren_private.native_write_markers where record_id=$1', [view.record_id])).rows[0].n, '0', 'S3 uses candidate_promotions as its provenance marker');
+      assert.equal((await admin.query('select whimwren_private.record_human_confirmed_v1($1,$2,1) v', [owner, view.record_id])).rows[0].v, true);
+      assert.deepEqual((await admin.query('select to_jsonb(m) v from public.whimwren_memories m where id=$1', [id])).rows[0].v, original);
       const decisionQuote = '已经决定采用A，因为成本低', decisionCandidate = (await extract(extractRequest(id, text, decisionQuote, 'decision'))).supplemental;
       const decisionView = await issue(decisionCandidate, { rationale: '成本低' }); assert.equal(decisionView.status, 'issued');
       assert.equal((await promote(promoteInput(decisionView))).supplemental.outcome, 'promoted');
       // First promotion response may be lost and the source edited before retry.
-      await admin.query('update public.clued_memories set content=$2,version=version+1 where id=$1', [id, 'Changed after promotion']);
+      await admin.query('update public.whimwren_memories set content=$2,version=version+1 where id=$1', [id, 'Changed after promotion']);
       assert.equal((await promote(input)).receipt_id, saved.receipt_id);
-      const recoveredStatus = await call(human, 'clued_imprint_extraction_status_v1', { candidate_id: candidate.candidate_id });
+      const recoveredStatus = await call(human, 'whimwren_imprint_extraction_status_v1', { candidate_id: candidate.candidate_id });
       assert.equal(recoveredStatus.extraction.record_id, view.record_id);
       assert.equal(recoveredStatus.extraction.promotion_receipt_id, saved.receipt_id);
       assert.equal(recoveredStatus.extraction.authoritative, false, 'a recovery is not a claim of current Record authority');
       assert.ok(!JSON.stringify(recoveredStatus).includes(quote));
       assert.equal((await issue(candidate)).status, 'rejected', 'status reading cannot bypass source fences');
-      await assert.rejects(call(stranger, 'clued_imprint_extraction_status_v1', { candidate_id: candidate.candidate_id }), /unavailable/);
+      await assert.rejects(call(stranger, 'whimwren_imprint_extraction_status_v1', { candidate_id: candidate.candidate_id }), /unavailable/);
     });
     await t.test('source edits/terminal state block generic S3 issue/consume, burn the presented token and still permit candidate rejection', async () => {
       for (const change of ['edit', 'close']) {
         const text = '我将整理实验报告。', id = await put({ content: text });
         const candidate = (await extract(extractRequest(id, text, text.slice(0, -1)))).supplemental;
         const view = await issue(candidate); assert.equal(view.status, 'issued', JSON.stringify(view));
-        if (change === 'edit') await admin.query('update public.clued_memories set content=$2,version=version+1 where id=$1', [id, 'Updated source']);
-        else await admin.query("update public.clued_memories set lifecycle_status='archived',status='archived',version=version+1 where id=$1", [id]);
+        if (change === 'edit') await admin.query('update public.whimwren_memories set content=$2,version=version+1 where id=$1', [id, 'Updated source']);
+        else await admin.query("update public.whimwren_memories set lifecycle_status='archived',status='archived',version=version+1 where id=$1", [id]);
         assert.equal((await issue(candidate)).status, 'rejected');
         const saved = await promote(promoteInput(view)); assert.equal(saved.status, 'rejected', JSON.stringify(saved));
-        assert.equal((await admin.query('select consumed_at is not null v from clued_private.candidate_confirmation_tokens where id=$1', [view.token_id])).rows[0].v, true);
-        assert.equal((await admin.query('select count(*) n from public.clued_memories where id=$1', [view.record_id])).rows[0].n, '0');
+        assert.equal((await admin.query('select consumed_at is not null v from whimwren_private.candidate_confirmation_tokens where id=$1', [view.token_id])).rows[0].v, true);
+        assert.equal((await admin.query('select count(*) n from public.whimwren_memories where id=$1', [view.record_id])).rows[0].n, '0');
         const reject = { tier: 'information', candidate_id: candidate.candidate_id, base_version: 1, idempotency_key: uuid() };
-        const rejected = await call(human, 'clued_candidate_reject_v1', reject, hash(JSON.stringify(reject)));
+        const rejected = await call(human, 'whimwren_candidate_reject_v1', reject, hash(JSON.stringify(reject)));
         assert.equal(rejected.status, 'committed', JSON.stringify(rejected));
       }
       const text = '我将整理实验报告。', id = await put({ content: text }), request = extractRequest(id, text, text.slice(0, -1));
@@ -508,14 +508,14 @@ test('Native Imprint: one identity, terminal metadata, isolated CAS, source and 
       const candidate = (await extract(request)).supplemental, view = await issue(candidate);
       const malformed = { ...promoteInput(view), surprise: true };
       assert.equal((await promote(malformed)).error_code, 'candidate_promote_unknown_field');
-      assert.equal((await admin.query('select consumed_at is not null v from clued_private.candidate_confirmation_tokens where id=$1', [view.token_id])).rows[0].v, true);
+      assert.equal((await admin.query('select consumed_at is not null v from whimwren_private.candidate_confirmation_tokens where id=$1', [view.token_id])).rows[0].v, true);
       const stale = await actor({ ...claims(owner), amr: [{ method: 'password', timestamp: Math.floor(Date.now()/1000)-3600 }] });
       assert.equal((await issue(candidate, { execution_bucket: 'later' }, stale)).error_code, 'reauthentication_required');
       for (const role of ['anon', 'service_role', 'clued_worker_gateway']) assert.equal((await admin.query(
-        "select has_function_privilege($1,'public.clued_imprint_extraction_prepare_v1(jsonb,text)','execute') v", [role])).rows[0].v, false);
+        "select has_function_privilege($1,'public.whimwren_imprint_extraction_prepare_v1(jsonb,text)','execute') v", [role])).rows[0].v, false);
       for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
-        assert.equal((await admin.query("select has_table_privilege($1,'clued_private.imprint_extractions_v1','select') v", [role])).rows[0].v, false);
-        assert.equal((await admin.query("select has_function_privilege($1,'clued_private.imprint_extraction_source_v1(uuid,jsonb)','execute') v", [role])).rows[0].v, false);
+        assert.equal((await admin.query("select has_table_privilege($1,'whimwren_private.imprint_extractions_v1','select') v", [role])).rows[0].v, false);
+        assert.equal((await admin.query("select has_function_privilege($1,'whimwren_private.imprint_extraction_source_v1(uuid,jsonb)','execute') v", [role])).rows[0].v, false);
       }
     });
   } finally {

@@ -70,7 +70,7 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
       values($1,'roles@example.invalid',now()),($2,'roles-other@example.invalid',now())`, [owner, other]);
     const newProject = async (user, name) => {
       const id = uuid();
-      await admin.query('insert into public.clued_projects(id,user_id,name,normalized_name,context_key) values($1,$2,$3,$4,$5)',
+      await admin.query('insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,$3,$4,$5)',
         [id, user, name, name.toLowerCase(), 'project:' + id]);
       return id;
     };
@@ -79,41 +79,41 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
     const P = (id) => 'project:' + id;
 
     // --- The eligible list offers project:*, named, with the scope actions. ---
-    const eligible = (await admin.query(`select clued_private.authorization_eligible_v12($1,
+    const eligible = (await admin.query(`select whimwren_private.authorization_eligible_v12($1,
       array['context:read','context:write','audit:read']) v`, [owner])).rows[0].v;
     const all = eligible.find((row) => row.resource_id === 'project:*');
     assert.deepEqual(all, { resource_kind: 'scope', resource_id: 'project:*', environment: 'canonical',
       name: '我的全部项目（含以后新建的）', actions: ['read', 'write', 'close', 'restore', 'audit'] });
-    const readOnly = (await admin.query(`select clued_private.authorization_eligible_v12($1,array['context:read']) v`,
+    const readOnly = (await admin.query(`select whimwren_private.authorization_eligible_v12($1,array['context:read']) v`,
       [owner])).rows[0].v;
     assert.deepEqual(readOnly.find((row) => row.resource_id === 'project:*').actions, ['read']);
 
     const tokens = { dev: hash(), reader: hash(), gone: hash() };
     const connect = async (name, scopes, keys, entries) => {
-      const id = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      const id = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'OAuth',$2,$3,$4,$5) returning id`, [owner, name, tokens[name], scopes, keys])).rows[0].id;
       await admin.query('begin');
-      await admin.query(`insert into clued_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
+      await admin.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
         values($1,null,$2,$3,$4,'https://clued.example/mcp',now()+interval '30 days','headless')`, [id, owner, name + '-client', name]);
       for (const [resourceId, actions] of entries) {
-        await admin.query(`insert into clued_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
+        await admin.query(`insert into whimwren_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
           values($1,'scope',$2,'canonical',$3)`, [id, resourceId, actions]);
       }
       // This is an explicitly seeded pre-source Binding. The old deferred
       // projection-entry trigger is retired; fixtures call the source-aware
       // legacy expander under the real early Owner writer guard.
       if (entries.some(([resourceId]) => resourceId === 'project:*')) {
-        await admin.query('select clued_private.authorization_writer_guard_v2($1)', [owner]);
-        await admin.query('select clued_private.authorization_all_projects_expand_v1($1)', [id]);
+        await admin.query('select whimwren_private.authorization_writer_guard_v2($1)', [owner]);
+        await admin.query('select whimwren_private.authorization_all_projects_expand_v1($1)', [id]);
       }
       await admin.query('commit');
       return id;
     };
     const entries = async (binding) => Object.fromEntries((await admin.query(`select resource_id,actions
-      from clued_private.authorization_entries_v12 where binding_id=$1`, [binding])).rows.map((r) => [r.resource_id, r.actions.sort()]));
+      from whimwren_private.authorization_entries_v12 where binding_id=$1`, [binding])).rows.map((r) => [r.resource_id, r.actions.sort()]));
     const can = async (who, context, action = 'write') => {
       try {
-        await admin.query('select (clued_private.resolve_binding_action_v12($1,$2,$3,$4)).id',
+        await admin.query('select (whimwren_private.resolve_binding_action_v12($1,$2,$3,$4)).id',
           [tokens[who], action === 'read' ? 'context:read' : action === 'audit' ? 'audit:read' : 'context:write', context, action]);
         return true;
       } catch (error) {
@@ -127,7 +127,7 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
     const dev = await connect('dev', ['context:read', 'context:write'], ['global', 'project:*'],
       [['global', ['read']], ['project:*', developer]]);
     assert.deepEqual(await entries(dev), { global: ['read'], 'project:*': developer, [P(m2)]: developer });
-    const row = (await admin.query('select scopes,context_keys from public.clued_agent_bindings where id=$1', [dev])).rows[0];
+    const row = (await admin.query('select scopes,context_keys from public.whimwren_agent_bindings where id=$1', [dev])).rows[0];
     assert.deepEqual(row.context_keys, ['*']);
     assert.deepEqual(row.scopes.sort(), ['context:read', 'context:write']);
     for (const action of developer) assert.equal(await can('dev', P(m2), action), true, action);
@@ -145,13 +145,13 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
     // Another user's new project is not.
     const otherLater = await newProject(other, 'Theirs');
     assert.equal((await entries(dev))[P(otherLater)], undefined);
-    const audit = (await admin.query(`select operation from clued_private.authorization_audit_v12
+    const audit = (await admin.query(`select operation from whimwren_private.authorization_audit_v12
       where binding_id=$1 order by recorded_at`, [dev])).rows.map((r) => r.operation);
     assert.ok(audit.includes('sources_projection'), 'legacy project policy uses the same source projection');
 
     // --- A revoked connection gets nothing new. ---
     const gone = await connect('gone', ['context:read'], ['project:*'], [['project:*', ['read']]]);
-    await admin.query('update clued_private.authorizations_v12 set revoked_at=now() where binding_id=$1', [gone]);
+    await admin.query('update whimwren_private.authorizations_v12 set revoked_at=now() where binding_id=$1', [gone]);
     const afterRevoke = await newProject(owner, 'After revoke');
     assert.equal((await entries(gone))[P(afterRevoke)], undefined);
 
@@ -165,8 +165,8 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
         [claims.sub ?? '', JSON.stringify(claims)]);
       return (await human.query(`select public.${name}($1) v`, [input])).rows[0].v;
     };
-    const version = (await admin.query('select version from clued_private.authorizations_v12 where binding_id=$1', [dev])).rows[0].version;
-    await native('clued_authorization_manage_v12', { op: 'reduce', binding_id: dev, base_version: Number(version), selected: [
+    const version = (await admin.query('select version from whimwren_private.authorizations_v12 where binding_id=$1', [dev])).rows[0].version;
+    await native('whimwren_authorization_manage_v12', { op: 'reduce', binding_id: dev, base_version: Number(version), selected: [
       { resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] },
       { resource_kind: 'scope', resource_id: 'project:*', environment: 'canonical', actions: ['read'] }] });
     assert.deepEqual(await entries(dev), { global: ['read'], 'project:*': ['read'], [P(m2)]: ['read'],
@@ -186,10 +186,10 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
     const agent = async (who, name, input) => CI_SIGNATURES.includes(name+'(text,jsonb)')
       ? (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v
       : workerGatewayRpc(workerCaller,name,tokens[who],input);
-    const asked = await agent('reader', 'clued_owner_request_v1', { action: 'connection.permission',
+    const asked = await agent('reader', 'whimwren_owner_request_v1', { action: 'connection.permission',
       resources: ['permission:project:*/developer', 'permission:global/reader'], idempotency_key: 'reader:roles' });
     assert.equal(asked.status, 'committed', JSON.stringify(asked));
-    const issued = await native('clued_owner_grant_confirmation_issue_v1', { request_id: asked.request.request_id, choice: 'once' });
+    const issued = await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: asked.request.request_id, choice: 'once' });
     assert.equal(issued.status, 'issued', JSON.stringify(issued));
     assert.deepEqual(issued.confirmation_view.permissions.map((p) => [p.context, p.context_name, p.action, p.role]), [
       ['global', '个人记录', 'read', 'reader'],
@@ -197,7 +197,7 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
       ['project:*', '我的全部项目（含以后新建的）', 'write', 'developer'],
       ['project:*', '我的全部项目（含以后新建的）', 'close', 'developer'],
       ['project:*', '我的全部项目（含以后新建的）', 'restore', 'developer']]);
-    const given = await native('clued_owner_grant_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
+    const given = await native('whimwren_owner_grant_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
     assert.equal(given.status, 'committed', JSON.stringify(given));
     const granted = await entries(reader);
     assert.deepEqual(granted['project:*'], developer);
@@ -205,17 +205,17 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
     assert.deepEqual(granted.global, ['read']);
     assert.equal(await can('reader', P(later), 'write'), true);
     // Unknown roles and other users' projects are refused.
-    await assert.rejects(() => agent('reader', 'clued_owner_request_v1', { action: 'connection.permission',
+    await assert.rejects(() => agent('reader', 'whimwren_owner_request_v1', { action: 'connection.permission',
       resources: [`permission:${P(m2)}/admin`], idempotency_key: 'reader:bad-role' }), /owner_request_permission_invalid/);
-    await assert.rejects(() => agent('reader', 'clued_owner_request_v1', { action: 'connection.permission',
+    await assert.rejects(() => agent('reader', 'whimwren_owner_request_v1', { action: 'connection.permission',
       resources: [`permission:${P(foreign)}/developer`], idempotency_key: 'reader:foreign' }), /owner_request_permission_not_eligible/);
     // The materializer is not callable from the API roles.
-    await assert.rejects(() => anon.query('select clued_private.authorization_all_projects_expand_v1($1,null)', [dev]),
+    await assert.rejects(() => anon.query('select whimwren_private.authorization_all_projects_expand_v1($1,null)', [dev]),
       /permission denied/);
     // The old closeout source replay was qualified before the successors;
     // new early writers keep the same actual gateway/CI privilege boundary.
     await assertGatewayCloseoutBoundary(admin);
-    assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
+    assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

@@ -68,7 +68,7 @@ test('owner answers: a decided request reaches the session that asked, once, nev
     const bindingIds = {};
     for (const [name, user] of [['claude', userId], ['codex', userId], ['stranger', otherUser]]) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,array['*']) returning id`,
         [user, name, tokens[name], ['context:read', 'context:write']])).rows[0].id;
@@ -94,16 +94,16 @@ test('owner answers: a decided request reaches the session that asked, once, nev
     const ok = (result) => { assert.equal(result.status, 'ok', JSON.stringify(result)); return result; };
     const sha = (c) => `repo:tdoljyj/cross-memory-system/${c.repeat(40)}`;
     const ask = async (input, who = 'claude') =>
-      committed(await agent(who, 'clued_owner_request_v1', { idempotency_key: uuid(), ...input })).request;
+      committed(await agent(who, 'whimwren_owner_request_v1', { idempotency_key: uuid(), ...input })).request;
     const approve = async (requestId, choice) => {
-      const issued = await native('clued_owner_grant_confirmation_issue_v1', { request_id: requestId, choice });
+      const issued = await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: requestId, choice });
       assert.equal(issued.status, 'issued', JSON.stringify(issued));
-      return committed(await native('clued_owner_grant_v1',
+      return committed(await native('whimwren_owner_grant_v1',
         { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest }));
     };
-    const reject = async (requestId) => committed(await native('clued_owner_request_reject_v1', { request_id: requestId }));
-    const summary = async (who, input = {}) => ok(await agent(who, 'clued_agent_inbox_summary_v1', input));
-    const inbox = async (who, input = {}) => ok(await agent(who, 'clued_agent_inbox_v1', input));
+    const reject = async (requestId) => committed(await native('whimwren_owner_request_reject_v1', { request_id: requestId }));
+    const summary = async (who, input = {}) => ok(await agent(who, 'whimwren_agent_inbox_summary_v1', input));
+    const inbox = async (who, input = {}) => ok(await agent(who, 'whimwren_agent_inbox_v1', input));
     const ids = (list) => list.map((a) => a.request_id).sort();
 
     // --- A request the Owner decided before this migration is never an answer. ---
@@ -116,11 +116,11 @@ test('owner answers: a decided request reaches the session that asked, once, nev
     const a = await ask({ action: 'release.production', resources: [sha('a')], session_ref: 'session-1' });
     const b = await ask({ action: 'work_claim.extra_claims', resources: ['record:' + uuid()] });
     const c = await ask({ action: 'release.production', resources: [sha('c')], session_ref: 'session-2' });
-    await assert.rejects(() => agent('claude', 'clued_owner_request_v1', { idempotency_key: uuid(),
+    await assert.rejects(() => agent('claude', 'whimwren_owner_request_v1', { idempotency_key: uuid(),
       action: 'release.production', resources: [sha('d')], session_ref: ' ' }), /owner_request_session_ref_invalid/);
-    await assert.rejects(() => agent('claude', 'clued_owner_request_v1', { idempotency_key: uuid(),
+    await assert.rejects(() => agent('claude', 'whimwren_owner_request_v1', { idempotency_key: uuid(),
       action: 'release.production', resources: [sha('d')], session_ref: 7 }), /owner_request_session_ref_invalid/);
-    assert.deepEqual((await admin.query(`select id,session_ref from clued_private.owner_requests_v1
+    assert.deepEqual((await admin.query(`select id,session_ref from whimwren_private.owner_requests_v1
       where id=any($1) order by session_ref nulls first`, [[a.request_id, b.request_id, c.request_id]])).rows
       .map((r) => [r.id, r.session_ref]),
       [[b.request_id, null], [a.request_id, 'session-1'], [c.request_id, 'session-2']]);
@@ -166,19 +166,19 @@ test('owner answers: a decided request reaches the session that asked, once, nev
     assert.deepEqual(ids(s.owner_answers), [c.request_id], 'b was read by session-1');
 
     // --- Reading the status from the Binding that asked reads the answer; another Binding's read does not. ---
-    ok(await agent('codex', 'clued_owner_request_status_v1', { request_id: c.request_id }));
+    ok(await agent('codex', 'whimwren_owner_request_status_v1', { request_id: c.request_id }));
     assert.equal((await summary('claude', { session_ref: 'session-2' })).owner_answer_count, 1);
-    ok(await agent('claude', 'clued_owner_request_status_v1', { request_id: c.request_id }));
+    ok(await agent('claude', 'whimwren_owner_request_status_v1', { request_id: c.request_id }));
     assert.equal((await summary('claude', { session_ref: 'session-2' })).owner_answer_count, 0);
 
     // --- A renewal's summary (claim_id, no session) uses the claim's session. ---
-    const taskId = committed(await agent('claude', 'clued_record_mutate', {
+    const taskId = committed(await agent('claude', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'answers fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title: 'answers fixture', content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const held = committed(await agent('claude', 'clued_work_claim_v1', { scope: 'global', idempotency_key: uuid(),
+    const held = committed(await agent('claude', 'whimwren_work_claim_v1', { scope: 'global', idempotency_key: uuid(),
       task_id: taskId, write_set: ['tests/answers-fixture.txt'], holder_session_ref: 'session-3' })).claim;
     const e = await ask({ action: 'release.production', resources: [sha('e')], session_ref: 'session-3' });
     const f = await ask({ action: 'release.production', resources: [sha('f')], session_ref: 'session-4' });
@@ -192,11 +192,11 @@ test('owner answers: a decided request reaches the session that asked, once, nev
     ok(await inbox('claude', { session_ref: 'session-4' }));
 
     // --- A bundle is one answer, read as a whole. ---
-    const asked = committed(await agent('claude', 'clued_owner_request_bundle_v1', {
+    const asked = committed(await agent('claude', 'whimwren_owner_request_bundle_v1', {
       idempotency_key: uuid(), session_ref: 'session-5',
       actions: [{ action: 'migration.production', resources: [`${sha('g')}/apps/clued-cloud/supabase/migrations/x.sql`] },
         { action: 'release.production', resources: [sha('g')] }] })).request;
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.owner_requests_v1
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.owner_requests_v1
       where bundle_id=$1 and session_ref='session-5'`, [asked.request_id])).rows[0].n, 2);
     for (const m of asked.bundle) await approve(m.request_id, 'once');
     s = await summary('claude', { session_ref: 'session-5' });
@@ -204,32 +204,32 @@ test('owner answers: a decided request reaches the session that asked, once, nev
     assert.equal(s.owner_answers[0].request_id, asked.request_id, 'shown as its first member');
     assert.deepEqual(s.owner_answers[0].bundle.map((m) => m.status), ['approved_once', 'approved_once']);
     assert.equal((await inbox('claude', { session_ref: 'session-5' })).owner_answers.length, 1);
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.owner_requests_v1
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.owner_requests_v1
       where bundle_id=$1 and answer_seen_at is null`, [asked.request_id])).rows[0].n, 0, 'every member read');
 
     // --- The auto-approval switch already answered in the call: no second answer. ---
-    const issued = await native('clued_owner_auto_approve_confirmation_issue_v1', { expires_seconds: 3600 });
-    committed(await native('clued_owner_auto_approve_on_v1',
+    const issued = await native('whimwren_owner_auto_approve_confirmation_issue_v1', { expires_seconds: 3600 });
+    committed(await native('whimwren_owner_auto_approve_on_v1',
       { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest }));
     const auto = await ask({ action: 'release.production', resources: [sha('h')], session_ref: 'session-6' });
     assert.equal(auto.status, 'approved_once');
     assert.equal(auto.grant.auto_approved, true);
     assert.equal((await summary('claude', { session_ref: 'session-6' })).owner_answer_count, 0);
-    committed(await native('clued_owner_auto_approve_off_v1', {}));
+    committed(await native('whimwren_owner_auto_approve_off_v1', {}));
 
     // --- Answers older than 7 days are no longer shown. ---
     const late = await ask({ action: 'release.production', resources: [sha('i')], session_ref: 'session-7' });
     await reject(late.request_id);
     assert.equal((await summary('claude', { session_ref: 'session-7' })).owner_answer_count, 1);
-    await admin.query(`update clued_private.owner_requests_v1 set decided_at=now()-interval '8 days' where id=$1`,
+    await admin.query(`update whimwren_private.owner_requests_v1 set decided_at=now()-interval '8 days' where id=$1`,
       [late.request_id]);
     assert.equal((await summary('claude', { session_ref: 'session-7' })).owner_answer_count, 0);
 
     // --- The helpers are private. ---
     await assert.rejects(() => anon.query(
-      'select clued_private.owner_answers_take_v1($1,$2,null,5,true)', [userId, bindingIds.claude]), /permission denied/);
+      'select whimwren_private.owner_answers_take_v1($1,$2,null,5,true)', [userId, bindingIds.claude]), /permission denied/);
     await assert.rejects(() => human.query(
-      'select clued_private.owner_answer_count_v1($1,$2,null)', [userId, bindingIds.claude]), /permission denied/);
+      'select whimwren_private.owner_answer_count_v1($1,$2,null)', [userId, bindingIds.claude]), /permission denied/);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

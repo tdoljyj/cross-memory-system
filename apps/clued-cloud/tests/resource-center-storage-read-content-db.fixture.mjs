@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
 const sha = value => createHash("sha256").update(value).digest("hex");
-const READ = "public.clued_storage_read_v1";
-const ACCESS = "public.clued_storage_read_access_v1";
+const READ = "public.whimwren_storage_read_v1";
+const ACCESS = "public.whimwren_storage_read_access_v1";
 const DISCLOSURE = "clued.storage-read-disclosure/1";
 const CONTENT_DISCLOSURE = "clued.storage-read-content-disclosure/1";
 const CHUNK = 262144, MIB = 1024 * 1024, IMAGE = 5 * MIB, BUDGET = 256 * MIB;
@@ -17,7 +17,7 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
   await allowTestIssuerCredentials(admin);
   const clients = [], session = randomUUID(), issuer = sha(randomUUID()), clientIssuer = sha(randomUUID());
   const oauthClient = `read-content-${randomUUID()}`, resource = "https://read-content.invalid/mcp";
-  const project = (await admin.query("select project_id from public.clued_memories where id=$1", [decision])).rows[0].project_id;
+  const project = (await admin.query("select project_id from public.whimwren_memories where id=$1", [decision])).rows[0].project_id;
   const connect = async role => {
     const database = server.getPgClient(); clients.push(database); await database.connect();
     await database.query("set statement_timeout='10s'");
@@ -29,10 +29,10 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
   await admin.query("insert into auth.sessions(id,user_id) values($1,$2)", [session, user]);
   await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
     [user, JSON.stringify({ sub: user, session_id: session })]);
-  await admin.query("insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'read-content-fixture')", [clientIssuer, resource]);
-  await admin.query("insert into clued_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,read_enabled) values($1,$2,'https://read-content.invalid/storage/google/callback',true)", [issuer, oauthClient]);
+  await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'read-content-fixture')", [clientIssuer, resource]);
+  await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,read_enabled) values($1,$2,'https://read-content.invalid/storage/google/callback',true)", [issuer, oauthClient]);
   const register = async input => {
-    const result = (await admin.query("select public.clued_resource_center_admin_v1($1,$2::jsonb) value", [user,
+    const result = (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user,
       JSON.stringify({ source_decision_id: decision, idempotency_key: randomUUID(), ...input })])).rows[0].value;
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
@@ -42,40 +42,40 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
     .target_refs.find(ref => ref.role === "primary").id;
   await register({ action: "artifact_register", profile_id: profile, path: root + "/20_P_产品与体验", provider_file_id: `content-track-${suffix}`,
     provider_file_version: "1", target_kind: "directory", governance_class: "ordinary", delete_authority: false });
-  assert.equal((await admin.query("select public.clued_storage_cloud_qualify_v1($1,$2::jsonb) value", [user, JSON.stringify({
+  assert.equal((await admin.query("select public.whimwren_storage_cloud_qualify_v1($1,$2::jsonb) value", [user, JSON.stringify({
     profile_id: profile, base_version: 1, allowed_root_children: ["20_P_产品与体验"], source_decision_id: decision, idempotency_key: randomUUID() })])).rows[0].value.status, "committed");
-  const connected = (await native.query("select public.clued_storage_account_v1($1::jsonb) value", [JSON.stringify({
+  const connected = (await native.query("select public.whimwren_storage_account_v1($1::jsonb) value", [JSON.stringify({
     action: "register", profile_id: profile, source_decision_id: decision, idempotency_key: randomUUID() })])).rows[0].value;
   assert.equal(connected.status, "committed");
   const connection = connected.target_refs.find(ref => ref.role === "primary").id, receipt = connected.receipt_id;
-  await admin.query("update clued_private.storage_connections_v1 set state='active',provider_subject='content-subject',oauth_client_id=$2,credential_version=1,credential_envelope='{\"sealed\":true}' where id=$1", [connection, oauthClient]);
+  await admin.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='content-subject',oauth_client_id=$2,credential_version=1,credential_envelope='{\"sealed\":true}' where id=$1", [connection, oauthClient]);
   const policy = randomUUID();
   await admin.query("begin");
   try {
-    await admin.query(`insert into clued_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,
+    await admin.query(`insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,
       scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id)
-      select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,clued_private.storage_policy_scope_digest_v2(c.id),1,
+      select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,whimwren_private.storage_policy_scope_digest_v2(c.id),1,
         c.source_decision_id,c.decision_version,'reviewed_transition','read-content-fixture/1',c.receipt_id
-      from clued_private.storage_connections_v1 c join clued_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`, [policy, connection]);
-    await admin.query("update clued_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, receipt]);
-    await admin.query("update clued_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [connection, policy]);
+      from whimwren_private.storage_connections_v1 c join whimwren_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`, [policy, connection]);
+    await admin.query("update whimwren_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, receipt]);
+    await admin.query("update whimwren_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [connection, policy]);
     await admin.query("commit");
   } catch (error) { await admin.query("rollback"); throw error; }
   // A reviewed, qualified client (the P1 fixture shape).
   const bind = async () => {
     const token = sha(randomUUID()), clientId = `content-client-${randomUUID()}`;
-    const prepared = (await native.query("select public.clued_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
+    const prepared = (await native.query("select public.whimwren_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
       request_digest: sha(randomUUID()), client_id: clientId, client_name: "Read content fixture", redirect_uri: "https://read-content.invalid/client-callback",
       resource, requested_scopes: ["context:write"] })])).rows[0].value;
-    const approved = (await native.query("select public.clued_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value", [clientIssuer,
+    const approved = (await native.query("select public.whimwren_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value", [clientIssuer,
       prepared.request_id, prepared.version, JSON.stringify([{ resource_kind: "scope", resource_id: "project:" + project, environment: "canonical", actions: ["write", "close"] }]),
       token, new Date(Date.now() + 3 * 3600000).toISOString()])).rows[0].value;
-    const lineage = randomUUID(), digest = (await admin.query("select clued_private.storage_client_request_digest_v2($1) value", [prepared.request_id])).rows[0].value;
-    await admin.query("insert into clued_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)",
+    const lineage = randomUUID(), digest = (await admin.query("select whimwren_private.storage_client_request_digest_v2($1) value", [prepared.request_id])).rows[0].value;
+    await admin.query("insert into whimwren_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)",
       [lineage, clientIssuer, resource, clientId, digest, receipt]);
-    await admin.query("insert into clued_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)",
+    await admin.query("insert into whimwren_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)",
       [prepared.request_id, lineage, digest, receipt]);
-    await admin.query("insert into clued_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)", [lineage, receipt]);
+    await admin.query("insert into whimwren_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)", [lineage, receipt]);
     return { token, id: approved.binding_id, lineage };
   };
   const access = async input => (await native.query(`select ${ACCESS}($1::jsonb) value`, [JSON.stringify(input)])).rows[0].value;
@@ -98,7 +98,7 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
   // StorageNormalUse §7.2 (20260930200000): extend the reservation of an admitted receipt.
   const reserve = (client, admitted, bytes, database) => call(client, { action: "reserve", connection_id: connection, receipt_id: admitted.receipt_id,
     max_bytes: bytes }, database);
-  const receipts = async () => (await admin.query("select count(*)::int n from clued_private.storage_read_receipts_v1 where connection_id=$1", [connection])).rows[0].n;
+  const receipts = async () => (await admin.query("select count(*)::int n from whimwren_private.storage_read_receipts_v1 where connection_id=$1", [connection])).rows[0].n;
 
   try {
     const client = await bind(), other = await bind();
@@ -114,7 +114,7 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
       assert.equal(enabled.status, "committed", JSON.stringify(enabled));
       const after = await status();
       assert.deepEqual(after.classes, ["read", "read_content"]); assert.equal(after.read_generation, before.read_generation + 1);
-      assert.equal((await admin.query("select disclosure_version from clued_private.storage_read_access_v1 where connection_id=$1 and state='active'", [connection])).rows[0].disclosure_version,
+      assert.equal((await admin.query("select disclosure_version from whimwren_private.storage_read_access_v1 where connection_id=$1 and state='active'", [connection])).rows[0].disclosure_version,
         CONTENT_DISCLOSURE, "the stored disclosure names the text that was shown");
     });
 
@@ -124,7 +124,7 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
       assert.equal(await receipts(), before);
       const admitted = await admit(client);
       assert.equal(admitted.class, "read_content");
-      const row = (await admin.query("select class,operation,object_id,state from clued_private.storage_read_receipts_v1 where id=$1", [admitted.receipt_id])).rows[0];
+      const row = (await admin.query("select class,operation,object_id,state from whimwren_private.storage_read_receipts_v1 where id=$1", [admitted.receipt_id])).rows[0];
       assert.deepEqual(row, { class: "read_content", operation: "read", object_id: "contentFile00001", state: "intent" });
       assert.equal((await finalize(client, admitted, 1234)).state, "finalized");
       assert.equal((await call(client, { action: "admit", connection_id: connection, operation: "list" })).class, "read", "browse keeps the read class");
@@ -154,7 +154,7 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
       }
       const last = await admit(fresh);
       await assert.rejects(reserve(fresh, last, MIB + 1), /storage_read_budget_exhausted/, "an extension past the window is refused");
-      assert.equal((await admin.query("select reserved_bytes from clued_private.storage_read_receipts_v1 where id=$1", [last.receipt_id])).rows[0].reserved_bytes,
+      assert.equal((await admin.query("select reserved_bytes from whimwren_private.storage_read_receipts_v1 where id=$1", [last.receipt_id])).rows[0].reserved_bytes,
         null, "a refused extension changes nothing");
       assert.equal((await reserve(fresh, last, MIB)).reserved_bytes, MIB, "exactly up to the window");
       await finalize(fresh, last, 0);
@@ -176,17 +176,17 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
       const smaller = await reserve(owner, admitted, MIB);
       assert.deepEqual([smaller.extended, smaller.reserved_bytes], [false, 2 * MIB], "a reservation only grows");
       assert.equal((await reserve(owner, admitted, CHUNK)).extended, false);
-      await assert.rejects(admin.query("update clued_private.storage_read_receipts_v1 set reserved_bytes=$2 where id=$1", [admitted.receipt_id, MIB]),
+      await assert.rejects(admin.query("update whimwren_private.storage_read_receipts_v1 set reserved_bytes=$2 where id=$1", [admitted.receipt_id, MIB]),
         /storage_read_receipt_immutable/, "the guard refuses a shrink");
       await finalize(owner, admitted, 1000);
       await assert.rejects(reserve(owner, admitted, 3 * MIB), /storage_read_denied/, "a finalized receipt cannot be extended");
       const browse = await call(owner, { action: "admit", connection_id: connection, operation: "list" });
       await assert.rejects(reserve(owner, browse, 3 * MIB), /storage_read_denied/, "a read-class receipt has no content reservation");
       // A receipt older than a Worker call cannot carry a reservation out of the window.
-      const stale = (await admin.query(`insert into clued_private.storage_read_receipts_v1(owner_id,connection_id,lineage_id,binding_id,account_policy_id,
+      const stale = (await admin.query(`insert into whimwren_private.storage_read_receipts_v1(owner_id,connection_id,lineage_id,binding_id,account_policy_id,
           read_access_id,read_generation,class,operation,object_id,created_at)
         select owner_id,connection_id,lineage_id,binding_id,account_policy_id,read_access_id,read_generation,class,operation,object_id,clock_timestamp()-interval '20 minutes'
-        from clued_private.storage_read_receipts_v1 where id=$1 returning id`, [admitted.receipt_id])).rows[0].id;
+        from whimwren_private.storage_read_receipts_v1 where id=$1 returning id`, [admitted.receipt_id])).rows[0].id;
       await assert.rejects(reserve(owner, { receipt_id: stale }, 2 * MIB), /storage_read_denied/);
     });
 
@@ -200,7 +200,7 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
       await assert.rejects(finalize(owner, image, 2 * MIB + 1), /storage_read_receipt_conflict/, "at most the reservation");
       assert.equal((await finalize(owner, image, 2 * MIB)).state, "finalized");
       const late = await admit(owner);
-      await admin.query("update public.clued_agent_bindings set revoked_at=clock_timestamp() where id=$1", [owner.id]);
+      await admin.query("update public.whimwren_agent_bindings set revoked_at=clock_timestamp() where id=$1", [owner.id]);
       await assert.rejects(reserve(owner, late, 2 * MIB), /storage_read_denied/);
     });
 
@@ -248,7 +248,7 @@ export async function testStorageReadContent(t, admin, server, user, decision) {
         assert.match(String(outcome.error?.message), /storage_read_budget_exhausted/, "an admission cannot pass with a stale sum");
       } catch (error) { await caller.query("rollback").catch(() => {}); throw error; }
       const total = (await admin.query(`select sum(case when state='finalized' then byte_count else coalesce(reserved_bytes,262144) end)::bigint total
-        from clued_private.storage_read_receipts_v1 where binding_id=$1 and class='read_content'`, [racing.id])).rows[0].total;
+        from whimwren_private.storage_read_receipts_v1 where binding_id=$1 and class='read_content'`, [racing.id])).rows[0].total;
       assert.ok(Number(total) <= BUDGET, `the window holds (${total})`);
     });
 

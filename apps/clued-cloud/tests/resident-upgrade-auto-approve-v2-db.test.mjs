@@ -73,15 +73,15 @@ test('resident upgrade: six automatic approvals per node in 24 hours, held after
     const owner = uuid();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'resident-auto-v2@example.invalid',now())`, [owner]);
     const tokens = {}; const ids = {};
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts
+    const roleReceipt = (await admin.query(`insert into public.whimwren_audit_receipts
       (user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
       values($1,null,'global','binding_role_set','binding_role','fixture',1,'{}'::jsonb) returning id`, [owner])).rows[0].id;
     // Each node's upgrader connection, marked resident-upgrade (the Owner marks it on /bindings).
     const bindNode = async (name, node = name) => {
       tokens[name] = hash();
-      ids[name] = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,array['context:read'],array['*']) returning id`, [owner, node, tokens[name]])).rows[0].id;
-      await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+      await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
         values($1,$2,'resident-upgrade',now()-interval '1 day',$3,now()-interval '1 day','unspecified')`, [owner, ids[name], roleReceipt]);
     };
     for (const node of ['node-a', 'node-b', 'node-c', 'node-d', 'node-e']) await bindNode(node);
@@ -95,15 +95,15 @@ test('resident upgrade: six automatic approvals per node in 24 hours, held after
     };
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
     const issued = (result) => { assert.equal(result.status, 'issued', JSON.stringify(result)); return result; };
-    const upgrade = async (name, res, opId) => (await anon.query('select public.clued_owner_grant_door_consume_v1($1,$2) v',
+    const upgrade = async (name, res, opId) => (await anon.query('select public.whimwren_owner_grant_door_consume_v1($1,$2) v',
       [tokens[name], { action: ACTION, resources: [res], op_id: opId }])).rows[0].v;
     const approve = async (requestId) => {
-      const token = issued(await native('clued_owner_grant_confirmation_issue_v1', { request_id: requestId, choice: 'once' }));
-      return committed(await native('clued_owner_grant_v1', { confirmation_token: token.confirmation_token, view_digest: token.view_digest }));
+      const token = issued(await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: requestId, choice: 'once' }));
+      return committed(await native('whimwren_owner_grant_v1', { confirmation_token: token.confirmation_token, view_digest: token.view_digest }));
     };
-    const setSwitch = async (enabled) => committed(await native('clued_owner_auto_approve_set_v1',
-      { enabled, base_version: (await native('clued_owner_grants_list_v1', {})).auto_approve.version }));
-    const autoGrants = async (node) => (await admin.query(`select count(*)::int n from clued_private.owner_grants_v1
+    const setSwitch = async (enabled) => committed(await native('whimwren_owner_auto_approve_set_v1',
+      { enabled, base_version: (await native('whimwren_owner_grants_list_v1', {})).auto_approve.version }));
+    const autoGrants = async (node) => (await admin.query(`select count(*)::int n from whimwren_private.owner_grants_v1
       where action=$1 and auto_approve_id is not null and resources[1] like $2`, [ACTION, `ci-resident:${node}/%`])).rows[0].n;
     const isAuto = (r, what) => assert.deepEqual([r.status, r.consumed, r.auto_approved], ['ok', true, true], `${what}: ${JSON.stringify(r)}`);
     const isHeld = (r, what) => {
@@ -116,7 +116,7 @@ test('resident upgrade: six automatic approvals per node in 24 hours, held after
       assert.equal(isHeld(again, `${what} (asked again)`), requestId);
     };
 
-    assert.deepEqual((await admin.query(`select risk,auto_approvable from clued_private.owner_grant_actions where action=$1`, [ACTION])).rows,
+    assert.deepEqual((await admin.query(`select risk,auto_approvable from whimwren_private.owner_grant_actions where action=$1`, [ACTION])).rows,
       [{ risk: 'high', auto_approvable: true }]);
     await t.test('the migration is in place', () => assert.ok(names.includes(MIGRATION), `${MIGRATION} is in supabase/migrations`));
 
@@ -133,9 +133,9 @@ test('resident upgrade: six automatic approvals per node in 24 hours, held after
       isAuto(await upgrade('node-e', resource('node-e', '1'), uuid()), 'another node');
       // Now: the six grants are 25 hours old, the seventh request 2 hours old (opened 23 hours after them).
       // It was opened inside their 24 hours, so it stays the Owner's however long the upgrader keeps asking.
-      await admin.query(`update clued_private.owner_requests_v1 set created_at=now()-interval '2 hours',
+      await admin.query(`update whimwren_private.owner_requests_v1 set created_at=now()-interval '2 hours',
         expires_at=now()+interval '22 hours' where id=$1`, [seventh]);
-      await admin.query(`update clued_private.owner_grants_v1 set granted_at=now()-interval '25 hours',
+      await admin.query(`update whimwren_private.owner_grants_v1 set granted_at=now()-interval '25 hours',
         expires_at=now()-interval '1 hour' where action=$1 and resources[1] like 'ci-resident:node-a/%'`, [ACTION]);
       await staysHeld('node-a', resource('node-a', '7'), op7, seventh, 'opened inside the window');
       // A request opened after the window is approved automatically again.
@@ -148,7 +148,7 @@ test('resident upgrade: six automatic approvals per node in 24 hours, held after
       isAuto(first, 'first');
       // The door uses an automatic grant in the call that gives it, so an unused one is a fault; the fixture
       // makes it so (the grant's use count back to 0).
-      await admin.query('update clued_private.owner_grants_v1 set uses=0 where id=$1', [first.grant.grant_id]);
+      await admin.query('update whimwren_private.owner_grants_v1 set uses=0 where id=$1', [first.grant.grant_id]);
       const opB = uuid();
       const held = isHeld(await upgrade('node-b', resource('node-b', 'b'), opB), 'after an unused automatic grant');
       await staysHeld('node-b', resource('node-b', 'b'), opB, held, 'after an unused automatic grant');
@@ -167,7 +167,7 @@ test('resident upgrade: six automatic approvals per node in 24 hours, held after
       // the same package: only the latest grant holds the next one.
       await setSwitch(false);
       const between = isHeld(await upgrade('node-c', resource('node-c', 'b'), uuid()), 'with the switch off');
-      committed(await native('clued_owner_request_reject_v1', { request_id: between }));
+      committed(await native('whimwren_owner_request_reject_v1', { request_id: between }));
       await setSwitch(true);
       const opAgain = uuid();
       const held = isHeld(await upgrade('node-c', resource('node-c', 'a'), opAgain), 'the same package again');
@@ -181,7 +181,7 @@ test('resident upgrade: six automatic approvals per node in 24 hours, held after
     await t.test('held when the previous request named the same package', async () => {
       await setSwitch(false);
       const first = isHeld(await upgrade('node-d', resource('node-d', 'a'), uuid()), 'with the switch off');
-      committed(await native('clued_owner_request_reject_v1', { request_id: first }));
+      committed(await native('whimwren_owner_request_reject_v1', { request_id: first }));
       await setSwitch(true);
       assert.equal(await autoGrants('node-d'), 0);
       const opRepeat = uuid();
@@ -194,17 +194,17 @@ test('resident upgrade: six automatic approvals per node in 24 hours, held after
 
     // --- Unchanged: connection.permission and the dataset_split actions stay the Owner's. ---
     await t.test('connection.permission and dataset_split stay manual', async () => {
-      const manual = (await admin.query(`select action from clued_private.owner_grant_actions where not auto_approvable order by action`)).rows
+      const manual = (await admin.query(`select action from whimwren_private.owner_grant_actions where not auto_approvable order by action`)).rows
         .map((r) => r.action);
       assert.deepEqual(manual, ['ci.hosted_identity', 'connection.permission', 'fleet.accept', 'model.dataset_split.bootstrap', 'model.dataset_split.producer',
         'model.dataset_split.recognize', 'model.dataset_split.verify']);
-      await assert.rejects(() => admin.query(`update clued_private.owner_grant_actions set auto_approvable=true where action='connection.permission'`),
+      await assert.rejects(() => admin.query(`update whimwren_private.owner_grant_actions set auto_approvable=true where action='connection.permission'`),
         /owner_grant_actions_auto_approvable_check/);
       // Every automatic grant of this action kept the high-risk rule.
-      const bad = (await admin.query(`select id from clued_private.owner_grants_v1 g where action=$1 and auto_approve_id is not null
+      const bad = (await admin.query(`select id from whimwren_private.owner_grants_v1 g where action=$1 and auto_approve_id is not null
         and not (max_uses=1 and expires_at-granted_at=interval '24 hours' and cardinality(resources)=1 and grantee_binding_id=
-          (select binding_id from clued_private.owner_requests_v1 r where r.id=g.request_id)
-          and resources=(select resources from clued_private.owner_requests_v1 r where r.id=g.request_id))`, [ACTION])).rows;
+          (select binding_id from whimwren_private.owner_requests_v1 r where r.id=g.request_id)
+          and resources=(select resources from whimwren_private.owner_requests_v1 r where r.id=g.request_id))`, [ACTION])).rows;
       assert.deepEqual(bad, []);
     });
   } finally {

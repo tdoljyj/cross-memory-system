@@ -72,19 +72,19 @@ test('ci flaky quarantine: three days in, three quiet days out, a defect each wa
 
     const anon = await connect('anon');
     // What a job reads: PostgREST, anon, no token, no identity needed.
-    const list = async () => (await anon.query('select public.clued_ci_flaky_quarantine_v1() v')).rows[0].v.entries;
+    const list = async () => (await anon.query('select public.whimwren_ci_flaky_quarantine_v1() v')).rows[0].v.entries;
     const listed = async (k) => (await list()).filter((entry) => same(entry, k));
     // What the train records after a run on S: its source, its time and the job records' events.
     const record = async (source, offset, events, now = offset) => (await admin.query(
-      'select clued_private.ci_flaky_record_v1($1,$2) v',
+      'select whimwren_private.ci_flaky_record_v1($1,$2) v',
       [JSON.stringify({ source, at: at(offset), events }), at(now)])).rows[0].v;
     const flaky = (k) => ({ kind: 'flaky', ...k });
     const held = (k) => ({ kind: 'quarantined', ...k });
     const entry = async (k) => (await admin.query(`select entry_id,origin,released_at,defect_record_id,defect_problem
-      from clued_private.ci_flaky_quarantine_v1 where suite=$1 and file=$2 and test_path=$3 and fingerprint=$4
+      from whimwren_private.ci_flaky_quarantine_v1 where suite=$1 and file=$2 and test_path=$3 and fingerprint=$4
       order by entered_at desc limit 1`, [k.suite, k.file, k.path, k.fingerprint])).rows[0];
     const defect = async (id) => (await admin.query(`select user_id,canonical_scope,record_type,lifecycle_status,title,content,
-      type_fields->>'note_kind' kind from public.clued_memories where id=$1`, [id])).rows[0];
+      type_fields->>'note_kind' kind from public.whimwren_memories where id=$1`, [id])).rows[0];
 
     // --- ④ The import: every entry of the snapshot the migration embeds is a manual entry, compared one by one. The list
     // lives on the server only, one source. ---
@@ -98,7 +98,7 @@ test('ci flaky quarantine: three days in, three quiet days out, a defect each wa
     }
     assert.equal(first.length, imported.length, 'nothing but the imported entries before any run');
     assert.deepEqual(Object.keys(first[0]).sort(), ['file', 'fingerprint', 'origin', 'path', 'suite'], 'no defect id or reason in the read');
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.ci_flaky_quarantine_v1
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.ci_flaky_quarantine_v1
       where origin='manual' and reason is not null and defect_record_id is null`)).rows[0].n, imported.length,
     'manual entries keep their reason and open no defect');
 
@@ -112,7 +112,7 @@ test('ci flaky quarantine: three days in, three quiet days out, a defect each wa
     // The identity of 20261119130000, written directly (20261211120000 retired the role it came from).
     const owner = uuid();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'ci-flaky@example.invalid',now())`, [owner]);
-    const release = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const release = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','old-release',$2,array['context:write'],array['*']) returning id`, [owner, hash()])).rows[0].id;
     await installReleaseIdentityFixture(admin, release, REPO);
 
@@ -123,7 +123,7 @@ test('ci flaky quarantine: three days in, three quiet days out, a defect each wa
     assert.deepEqual(await listed(k), [], 'one day is not enough');
     result = await record('run-1', 0, [flaky(k)]);
     assert.equal(result.status, 'replayed', 'a run is recorded once');
-    assert.equal((await admin.query('select count(*)::int n from clued_private.ci_flaky_events_v1 where file=$1', [k.file])).rows[0].n, 1);
+    assert.equal((await admin.query('select count(*)::int n from whimwren_private.ci_flaky_events_v1 where file=$1', [k.file])).rows[0].n, 1);
     await record('run-2', 7 * HOUR, [flaky(k)]);
     assert.deepEqual(await listed(k), [], 'twice on one day is one day');
     // 23:30 Beijing (15:30 UTC) and 00:30 Beijing the next morning (16:30 UTC) are two Beijing days.
@@ -182,15 +182,15 @@ test('ci flaky quarantine: three days in, three quiet days out, a defect each wa
       [{ ...flaky(k), suite: '' }], 'x']) {
       await assert.rejects(() => record(`bad-${uuid()}`, 11 * DAY, events), /ci_flaky_record_input_invalid/);
     }
-    await assert.rejects(() => admin.query('select clued_private.ci_flaky_record_v1($1)', [JSON.stringify({ at: at(0), events: [] })]),
+    await assert.rejects(() => admin.query('select whimwren_private.ci_flaky_record_v1($1)', [JSON.stringify({ at: at(0), events: [] })]),
       /ci_flaky_record_input_invalid/);
 
     // --- The surface: one anonymous reader, named in the boundary fixture; the rest is private. ---
     for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
-      assert.equal((await admin.query(`select has_function_privilege($1,'clued_private.ci_flaky_record_v1(jsonb,timestamptz)','EXECUTE') f`,
+      assert.equal((await admin.query(`select has_function_privilege($1,'whimwren_private.ci_flaky_record_v1(jsonb,timestamptz)','EXECUTE') f`,
         [role])).rows[0].f, false, role);
       for (const table of ['ci_flaky_runs_v1', 'ci_flaky_events_v1', 'ci_flaky_quarantine_v1', 'ci_flaky_quarantine_list_v1']) {
-        assert.equal((await admin.query(`select has_table_privilege($1,$2,'SELECT') t`, [role, `clued_private.${table}`])).rows[0].t,
+        assert.equal((await admin.query(`select has_table_privilege($1,$2,'SELECT') t`, [role, `whimwren_private.${table}`])).rows[0].t,
           false, `${role} ${table}`);
       }
       assert.equal((await admin.query(`select has_function_privilege($1,$2,'EXECUTE') f`, [role, `public.${FLAKY_QUARANTINE_SIGNATURE}`]))

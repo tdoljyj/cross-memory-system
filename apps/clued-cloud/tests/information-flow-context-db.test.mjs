@@ -113,7 +113,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     const tokenA = hash();
     const tokenDoomed = hash();
     const tokenWriteOnly = hash();
-    await admin.query(`insert into public.clued_agent_bindings
+    await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys) values
       ($1,'synthetic','Agent A',$2,array['context:read','context:write'],array['*']),
       ($1,'synthetic','Doomed agent',$3,array['context:read','context:write'],array['*']),
@@ -148,11 +148,11 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     const count = async (table, where = 'true', params = []) =>
       (await admin.query(`select count(*)::int n from ${table} where ${where}`, params)).rows[0].n;
     const confirmed = async (id, version) => (await admin.query(
-      'select clued_private.record_human_confirmed_v1($1,$2,$3) v', [userId, id, version])).rows[0].v;
+      'select whimwren_private.record_human_confirmed_v1($1,$2,$3) v', [userId, id, version])).rows[0].v;
     const writer = async (id, version) => (await admin.query(
-      'select clued_private.record_writer_principal_v1($1,$2,$3) v', [userId, id, version])).rows[0].v;
+      'select whimwren_private.record_writer_principal_v1($1,$2,$3) v', [userId, id, version])).rows[0].v;
     const manifest = async (id) => (await admin.query(
-      'select * from clued_private.context_pack_manifests where id=$1', [id])).rows[0];
+      'select * from whimwren_private.context_pack_manifests where id=$1', [id])).rows[0];
     const noteInput = (id, title, { scope = 'global', content = title, authority = 'user_explicit', sources = [],
       extra = {} } = {}) => ({
       operation: 'create', id, record_type: 'note', record_schema_version: 1, lifecycle_status: 'active', scope,
@@ -164,14 +164,14 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     // ---- M0D-B01: the three new tables are private; helpers are not
     // executable by any role; entries carry exactly the planned grants.
     for (const table of ['native_confirmation_tokens', 'context_policies', 'context_pack_manifests']) {
-      await assert.rejects(anon.query(`select 1 from clued_private.${table}`), /permission denied/);
-      await assert.rejects(human.query(`select 1 from clued_private.${table}`), /permission denied/);
+      await assert.rejects(anon.query(`select 1 from whimwren_private.${table}`), /permission denied/);
+      await assert.rejects(human.query(`select 1 from whimwren_private.${table}`), /permission denied/);
       const meta = (await admin.query(`select c.relrowsecurity rls,
           has_table_privilege('anon',c.oid,'select,insert,update,delete,truncate,references,trigger') anon,
           has_table_privilege('authenticated',c.oid,'select,insert,update,delete,truncate,references,trigger') authenticated,
           has_table_privilege('service_role',c.oid,'select,insert,update,delete,truncate,references,trigger') service_role
         from pg_class c join pg_namespace n on n.oid=c.relnamespace
-        where n.nspname='clued_private' and c.relname=$1`, [table])).rows[0];
+        where n.nspname='whimwren_private' and c.relname=$1`, [table])).rows[0];
       assert.deepEqual(meta, { rls: true, anon: false, authenticated: false, service_role: false }, table);
     }
     const privateFns = ['context_policy_guard_v1()', 'context_pack_manifest_guard_v1()',
@@ -187,15 +187,15 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       'context_policy_lineage_lock_v1(uuid,text)', 'context_policy_confirmation_issue_core_v1(uuid,jsonb)',
       'context_policy_accept_core_v1(uuid,jsonb,text)'];
     const newPrivate = (await admin.query(`select p.oid::regprocedure::text sig from pg_proc p
-      join pg_namespace n on n.oid=p.pronamespace where n.nspname='clued_private'
+      join pg_namespace n on n.oid=p.pronamespace where n.nspname='whimwren_private'
         and (p.proname like 'context\\_%' or p.proname='record_writer_principal_v1')`)).rows.map((row) => row.sig);
-    assert.deepEqual(newPrivate.map((sig) => sig.replace(/^clued_private\./, '')).sort(), [...privateFns].sort(),
+    assert.deepEqual(newPrivate.map((sig) => sig.replace(/^whimwren_private\./, '')).sort(), [...privateFns].sort(),
       'every new private function is listed');
     for (const fn of privateFns) {
       const grants = (await admin.query(`select has_function_privilege('anon',$1::regprocedure,'execute') anon,
         has_function_privilege('authenticated',$1::regprocedure,'execute') authenticated,
         has_function_privilege('service_role',$1::regprocedure,'execute') service_role`,
-      [`clued_private.${fn}`])).rows[0];
+      [`whimwren_private.${fn}`])).rows[0];
       assert.deepEqual(grants, { anon: false, authenticated: false, service_role: false }, fn);
     }
     const entryGrants = async (sig) => (await admin.query(`select has_function_privilege('anon',$1::regprocedure,'execute') anon,
@@ -204,20 +204,20 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       (select prosecdef from pg_proc where oid=$1::regprocedure) definer,
       (select proconfig from pg_proc where oid=$1::regprocedure) config`, [sig])).rows[0];
     for (const [sig, expected] of [
-      ['public.clued_context_policy_confirmation_issue_v1(jsonb)', [false, true, false]],
-      ['public.clued_context_policy_accept_v1(jsonb,text)', [false, true, false]],
-      ['public.clued_context_pack(text,jsonb)', [false, false, false]],
-      ['public.clued_user_context_pack(jsonb)', [false, true, false]]]) {
+      ['public.whimwren_context_policy_confirmation_issue_v1(jsonb)', [false, true, false]],
+      ['public.whimwren_context_policy_accept_v1(jsonb,text)', [false, true, false]],
+      ['public.whimwren_context_pack(text,jsonb)', [false, false, false]],
+      ['public.whimwren_user_context_pack(jsonb)', [false, true, false]]]) {
       const grants = await entryGrants(sig);
       assert.deepEqual([grants.anon, grants.authenticated, grants.service_role, grants.definer], [...expected, true], sig);
       assert.deepEqual(grants.config, ['search_path=""'], sig);
-      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway',$1::regprocedure,'execute') gateway",[sig])).rows[0].gateway, sig === 'public.clued_context_pack(text,jsonb)');
+      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway',$1::regprocedure,'execute') gateway",[sig])).rows[0].gateway, sig === 'public.whimwren_context_pack(text,jsonb)');
     }
     assert.deepEqual((await admin.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-      where n.nspname='public' and p.proname like 'clued\\_context\\_polic%' order by 1`)).rows.map((row) => row.proname),
-    ['clued_context_policy_accept_v1', 'clued_context_policy_confirmation_issue_v1']);
+      where n.nspname='public' and p.proname like 'whimwren\\_context\\_polic%' order by 1`)).rows.map((row) => row.proname),
+    ['whimwren_context_policy_accept_v1', 'whimwren_context_policy_confirmation_issue_v1']);
     const oauthBody = (await admin.query(
-      "select pg_get_functiondef('public.clued_oauth_call(text,jsonb)'::regprocedure) d")).rows[0].d;
+      "select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) d")).rows[0].d;
     assert.ok(!/context_policy/.test(oauthBody), 'no delegated OAuth case reaches policy acceptance');
 
     // ---- Worker transport. Only the PostgREST hop is shimmed.
@@ -236,11 +236,11 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     const rawScoped = `clued_bnd_${'c'.repeat(43)}`;
     const rawNoRead = `clued_bnd_${'w'.repeat(43)}`;
     const rawAuthorized = `clued_bnd_${'v'.repeat(43)}`;
-    const workerBindingId = (await admin.query(`insert into public.clued_agent_bindings
+    const workerBindingId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Worker agent',$2,array['context:read','context:write'],array['*']) returning id`,
     [userId, sha256(rawBinding)])).rows[0].id;
-    await admin.query(`insert into public.clued_agent_bindings (user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Worker agent B',$2,array['context:read','context:write'],array['*']),
             ($1,'synthetic','Write-only worker agent',$3,array['context:write'],array['*'])`,
     [userId, sha256(rawBindingB), sha256(rawNoRead)]);
@@ -315,7 +315,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     };
     const project = async (name) => {
       const id = uuid();
-      const created = await agent(tokenA, 'clued_project_mutate_v2', { operation: 'create', canonical_project_id: id,
+      const created = await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', canonical_project_id: id,
         project_schema_version: 2, base_version: null, idempotency_key: key('proj'), mutation: { name: `S4 ${name}`,
           progress_status: 'active', aliases: [] } });
       assert.equal(created.status, 'committed', JSON.stringify(created));
@@ -355,16 +355,16 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     try {
       // ---- Raw and REST S2 responses stay byte-identical; MCP also carries
       // the canonical code through connector error normalization.
-      for (const result of [await agent(tokenA, 'clued_context_pack', { scope: 'global' }),
-        await nativeOne('clued_user_context_pack', { scope: 'global' })]) {
+      for (const result of [await agent(tokenA, 'whimwren_context_pack', { scope: 'global' }),
+        await nativeOne('whimwren_user_context_pack', { scope: 'global' })]) {
         assert.deepEqual(result, S2_OBJECT);
       }
       await assertMcpPolicyRefusal({ scope: 'global' });
       await assertMcpPolicyRefusal({ scope: 'global', task_class: 'no.policy.yet' });
       const restNoPolicy = await post('/v1/context/pack', { scope: 'global' });
       assert.deepEqual([restNoPolicy.status, restNoPolicy.body], [422, S2_OBJECT]);
-      assert.equal(await count('clued_private.context_pack_manifests'), 0, 'a refused compile stores no manifest');
-      await assert.rejects(agent(tokenWriteOnly, 'clued_context_pack', { scope: 'global' }), /binding_not_authorized/,
+      assert.equal(await count('whimwren_private.context_pack_manifests'), 0, 'a refused compile stores no manifest');
+      await assert.rejects(agent(tokenWriteOnly, 'whimwren_context_pack', { scope: 'global' }), /binding_not_authorized/,
         'a Binding without context:read is denied by resolve_binding');
       const noReadMcp = await call('clued_context_pack', { scope: 'global' }, rawNoRead);
       assert.notEqual(noReadMcp.status, 'ok');
@@ -378,8 +378,8 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
 
       // ---- Policy validation at issue (22023 codes, no token row).
       const issue = async (input, claims = fresh(userId)) =>
-        nativeOne('clued_context_policy_confirmation_issue_v1', input, claims);
-      const tokensBefore = await count('clued_private.native_confirmation_tokens');
+        nativeOne('whimwren_context_policy_confirmation_issue_v1', input, claims);
+      const tokensBefore = await count('whimwren_private.native_confirmation_tokens');
       const base = policyDoc('tc.validate', ['global']);
       const invalid = [
         [{ ...base, surprise: 1 }, 'context_policy_unknown_field'],
@@ -424,7 +424,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
           'context_policy_confirmation_unknown_field']]) {
         assert.equal((await issue(input)).error_code, code);
       }
-      assert.equal(await count('clued_private.native_confirmation_tokens'), tokensBefore, 'no token for invalid input');
+      assert.equal(await count('whimwren_private.native_confirmation_tokens'), tokensBefore, 'no token for invalid input');
       // Normalization, defaults and a digest that is stable under key order.
       const normA = await issue({ policy: { ...base, fields: { optional: ['rationale', 'content'], required: ['title'] } },
         rationale: 'r', base_policy_version: 0 });
@@ -442,7 +442,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         'policy_digest = sha256(serialize(normalized policy))');
       assert.equal(normA.decision_operation, 'create');
       assert.match(normA.confirmation_token, /^clued_cpt_[0-9a-f]{64}$/);
-      assert.ok((await admin.query('select revoked_at from clued_private.native_confirmation_tokens where id=$1',
+      assert.ok((await admin.query('select revoked_at from whimwren_private.native_confirmation_tokens where id=$1',
         [normA.token_id])).rows[0].revoked_at instanceof Date, 'issuing revokes the previous live token');
 
       // ---- Acceptance guard (two-step, Native only).
@@ -467,33 +467,33 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal((await post('/v1/context/policies/confirmation', { policy: guardDoc, rationale: 'r',
         base_policy_version: 0, confirmation_token: 'x' })).status, 422, 'issue and accept are separate requests');
       assert.equal((await issuePolicy(guardDoc, 0, 'delegated-jwt')).status, 403, 'a delegated OAuth session is refused');
-      const receiptsBefore = await count('public.clued_audit_receipts');
-      for (const [name, args] of [['clued_context_policy_accept_v1', [{ idempotency_key: 'if-s4-direct-0001',
+      const receiptsBefore = await count('public.whimwren_audit_receipts');
+      for (const [name, args] of [['whimwren_context_policy_accept_v1', [{ idempotency_key: 'if-s4-direct-0001',
         task_class: 'tc.guard', base_policy_version: 0 }, hash()]],
-      ['clued_context_policy_confirmation_issue_v1', [{ policy: guardDoc, rationale: 'r', base_policy_version: 0 }]]]) {
+      ['whimwren_context_policy_confirmation_issue_v1', [{ policy: guardDoc, rationale: 'r', base_policy_version: 0 }]]]) {
         await assert.rejects(anon.query(`select public.${name}(${args.map((_, i) => `$${i + 1}`).join(',')})`, args),
           (error) => error.code === '42501' && /permission denied/.test(error.message), name);
       }
-      assert.equal(await count('public.clued_audit_receipts'), receiptsBefore, 'no Receipt for a direct anon call');
+      assert.equal(await count('public.whimwren_audit_receipts'), receiptsBefore, 'no Receipt for a direct anon call');
       assert.equal((await issuePolicy(guardDoc, 1)).body.error_code, 'context_policy_version_conflict');
       assert.equal((await issuePolicy(guardDoc, 1)).status, 409);
       // Issue and consume in one transaction are refused and burn the token.
       await as(fresh(userId));
       await human.query('begin');
-      const sameIssued = (await human.query('select public.clued_context_policy_confirmation_issue_v1($1) v',
+      const sameIssued = (await human.query('select public.whimwren_context_policy_confirmation_issue_v1($1) v',
         [{ policy: guardDoc, rationale: 'r', base_policy_version: 0 }])).rows[0].v;
       const sameInput = acceptInput(sameIssued);
-      const sameAccept = (await human.query('select public.clued_context_policy_accept_v1($1,$2) v',
+      const sameAccept = (await human.query('select public.whimwren_context_policy_accept_v1($1,$2) v',
         [sameInput, sha256(JSON.stringify(sameInput))])).rows[0].v;
       await human.query('commit');
       assert.deepEqual([sameAccept.status, sameAccept.error_code], ['rejected', 'confirmation_token_same_request']);
-      const tokenRow = async (id) => (await admin.query('select * from clued_private.native_confirmation_tokens where id=$1',
+      const tokenRow = async (id) => (await admin.query('select * from whimwren_private.native_confirmation_tokens where id=$1',
         [id])).rows[0];
       assert.equal((await tokenRow(sameIssued.token_id)).consume_outcome, 'rejected');
       // Expired token.
       const expiring = (await issuePolicy(guardDoc, 0)).body;
       await admin.query('set session_replication_role=replica');
-      await admin.query(`update clued_private.native_confirmation_tokens
+      await admin.query(`update whimwren_private.native_confirmation_tokens
         set issued_at=clock_timestamp()-interval '10 minutes',expires_at=clock_timestamp()-interval '5 minutes' where id=$1`,
       [expiring.token_id]);
       await admin.query('set session_replication_role=origin');
@@ -527,7 +527,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const foreign = await post('/v1/context/policies', acceptInput(foreignIssued));
       assert.deepEqual([foreign.status, foreign.body.error_code], [403, 'confirmation_token_invalid']);
       assert.equal((await tokenRow(foreignIssued.token_id)).consumed_at, null, 'a foreign token is not touched');
-      assert.equal(await count('clued_private.context_policies'), 0, 'no refused attempt stored a policy');
+      assert.equal(await count('whimwren_private.context_policies'), 0, 'no refused attempt stored a policy');
       // Success.
       const guardIssued = (await issuePolicy(guardDoc, 0)).body;
       const guardInput = acceptInput(guardIssued);
@@ -537,13 +537,13 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.deepEqual([guardOut.outcome, guardOut.task_class, guardOut.policy_version, guardOut.policy_digest,
         guardOut.decision_record_id, guardOut.decision_version],
       ['accepted', 'tc.guard', 1, guardIssued.policy_digest, guardIssued.decision_record_id, 1]);
-      const acceptanceReceipt = (await admin.query('select * from public.clued_audit_receipts where id=$1',
+      const acceptanceReceipt = (await admin.query('select * from public.whimwren_audit_receipts where id=$1',
         [guardAccepted.body.receipt_id])).rows[0];
       assert.deepEqual([acceptanceReceipt.operation_family, acceptanceReceipt.status, acceptanceReceipt.binding_id],
         ['context_policy_accept', 'committed', null]);
       assert.deepEqual(acceptanceReceipt.base_versions, { 'context_policy:tc.guard': 0 });
       assert.deepEqual(acceptanceReceipt.committed_versions, { 'context_policy:tc.guard': 1 });
-      const decision = (await admin.query('select * from public.clued_memories where id=$1',
+      const decision = (await admin.query('select * from public.whimwren_memories where id=$1',
         [guardOut.decision_record_id])).rows[0];
       assert.deepEqual([decision.record_type, decision.version, decision.authority, decision.canonical_scope,
         decision.lifecycle_status, decision.receipt_id],
@@ -551,13 +551,13 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.deepEqual(decision.type_fields, { rationale: 'Owner accepts this policy', context_policy: {
         schema: 'clued.context-policy.v1', task_class: 'tc.guard', policy_version: 1, policy_digest: guardOut.policy_digest } });
       assert.equal(decision.content, serialize(guardIssued.confirmation_view.policy), 'the Decision carries the policy text');
-      const decisionReceipt = (await admin.query('select * from public.clued_audit_receipts where id=$1',
+      const decisionReceipt = (await admin.query('select * from public.whimwren_audit_receipts where id=$1',
         [decision.receipt_id])).rows[0];
       assert.deepEqual([decisionReceipt.operation_family, decisionReceipt.binding_id], ['record_mutation', null]);
       assert.equal(await confirmed(decision.id, 1), true, 'the approving Decision is human_confirmed');
-      assert.equal((await admin.query('select entry from clued_private.native_write_markers where receipt_id=$1',
+      assert.equal((await admin.query('select entry from whimwren_private.native_write_markers where receipt_id=$1',
         [decision.receipt_id])).rows[0].entry, 'context_policy_accept');
-      const policyRow = (await admin.query('select * from clued_private.context_policies where id=$1',
+      const policyRow = (await admin.query('select * from whimwren_private.context_policies where id=$1',
         [guardOut.policy_id])).rows[0];
       assert.deepEqual([policyRow.status, policyRow.policy_version, policyRow.decision_receipt_id, policyRow.acceptance_receipt_id,
         policyRow.token_id, policyRow.accepted_session_id, policyRow.policy_digest],
@@ -566,14 +566,14 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.deepEqual(policyRow.policy, guardIssued.confirmation_view.policy);
       assert.deepEqual([(await tokenRow(guardIssued.token_id)).consume_outcome,
         (await tokenRow(guardIssued.token_id)).consumed_receipt_id], ['committed', guardAccepted.body.receipt_id]);
-      const acceptEvent = (await admin.query('select * from public.clued_context_events where id=$1::bigint',
+      const acceptEvent = (await admin.query('select * from public.whimwren_context_events where id=$1::bigint',
         [guardAccepted.body.event_ids[0]])).rows[0];
       assert.deepEqual([acceptEvent.canonical_event_type, acceptEvent.audit_visibility, acceptEvent.event_scope],
         ['extension:information_flow:context_policy_accepted', 'audit_only', 'global']);
       assert.ok(acceptEvent.target_refs.every((ref) => ref.kind === 'system'));
       assert.ok(!JSON.stringify(acceptEvent).includes(guardIssued.confirmation_token), 'the token never reaches an Event');
-      assert.equal(await count('clued_private.event_truth_carriers', 'event_id=$1', [acceptEvent.id]), 0);
-      assert.equal(await count('clued_private.typed_event_currentness_registry',
+      assert.equal(await count('whimwren_private.event_truth_carriers', 'event_id=$1', [acceptEvent.id]), 0);
+      assert.equal(await count('whimwren_private.typed_event_currentness_registry',
         "event_type like 'extension:information_flow:%'"), 0);
       const guardReplay = await post('/v1/context/policies', guardInput);
       assert.deepEqual([guardReplay.status, guardReplay.body.replayed, guardReplay.body.receipt_id],
@@ -589,7 +589,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
           content: 'x', type_fields: { rationale: 'x', context_policy: { schema: 'clued.context-policy.v1',
             task_class: 'tc.forged', policy_version: 1, policy_digest: 'd'.repeat(64) } }, relations: {} } });
       assert.equal(forgedDecision.status, 'committed', JSON.stringify(forgedDecision));
-      assert.equal(await count('clued_private.context_policies'), 1);
+      assert.equal(await count('whimwren_private.context_policies'), 1);
       await assertMcpPolicyRefusal({ scope: 'global', task_class: 'tc.forged' });
 
       // ---- E2E-01: Native capture -> Candidate -> token -> Authority
@@ -606,8 +606,8 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         confirmation_token: e01View.confirmation_token, view_digest: e01View.view_digest });
       assert.equal(e01Promote.body.supplemental?.outcome, 'promoted', JSON.stringify(e01Promote.body));
       const e01Record = e01View.record_id;
-      const e01Evidence = (await admin.query(`select e.id,e.content_hash,e.size_bytes,s.segment_sha256 from public.clued_evidence e
-        join clued_private.information_intake_submissions s on s.evidence_id=e.id where s.id=$1`,
+      const e01Evidence = (await admin.query(`select e.id,e.content_hash,e.size_bytes,s.segment_sha256 from public.whimwren_evidence e
+        join whimwren_private.information_intake_submissions s on s.evidence_id=e.id where s.id=$1`,
       [e01.body.supplemental.submission_id])).rows[0];
       assert.equal(e01Evidence.content_hash, e01Evidence.segment_sha256, 'server-computed segment hash');
       const e01Policy = await accept(policyDoc('e2e.01', [p1], { require_evidence: true,
@@ -615,7 +615,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const e01Pack = packOk(await call('clued_context_pack', { scope: p1, task_class: 'e2e.01' }), 'E2E-01');
       assert.equal(e01Pack.pack.items.length, 1);
       const e01Item = e01Pack.pack.items[0];
-      const e01Row = (await admin.query('select * from public.clued_memories where id=$1', [e01Record])).rows[0];
+      const e01Row = (await admin.query('select * from public.whimwren_memories where id=$1', [e01Record])).rows[0];
       assert.deepEqual(e01Item, {
         canonical_id: e01Record, version: 1, scope: p1, record_type: 'note', tier: 'authority_information', labels: [],
         writer_principal: 'native_account_session', writer_receipt_id: e01Row.receipt_id, human_confirmed: true,
@@ -666,10 +666,10 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(e01Native.body.pack_text, e01Pack.pack_text, 'Native and Binding with equal scopes: identical bytes');
       assert.equal(e01Native.body.measurement.status, 'measured');
       assert.equal((await manifest(e01Native.body.manifest.id)).principal_kind, 'native_account_session');
-      const e01Direct = await agent(tokenA, 'clued_context_pack', { scope: p1, task_class: 'e2e.01' });
+      const e01Direct = await agent(tokenA, 'whimwren_context_pack', { scope: p1, task_class: 'e2e.01' });
       assert.deepEqual([e01Direct.pack_text, e01Direct.measurement], [e01Pack.pack_text, { status: 'not_measured' }],
         'a direct PostgREST caller gets no measurement');
-      assert.equal(await count('public.clued_audit_receipts', 'user_id=$1 and operation_family like $2',
+      assert.equal(await count('public.whimwren_audit_receipts', 'user_id=$1 and operation_family like $2',
         [userId, 'context_pack%']), 0, 'compiles write no Receipt');
       // A foreign policy id reads like no policy (no existence oracle).
       const otherPolicy = await accept(policyDoc('other.user', ['global']), 0, 'other-jwt');
@@ -691,12 +691,12 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(serPack.measurement.token_count, countTokens(serPack.pack_text),
         'special-token text is counted as ordinary text');
       for (const value of [{ b: [1, { z: null, a: true }], a: 'é"\\\u0002', c: -9007199254740991 }, [], {}, 'x', 0]) {
-        const text = (await admin.query('select clued_private.context_canonical_json_v1($1::jsonb) v',
+        const text = (await admin.query('select whimwren_private.context_canonical_json_v1($1::jsonb) v',
           [JSON.stringify(value)])).rows[0].v;
         assert.equal(`${text}\n`, serialize(value), JSON.stringify(value));
       }
       for (const unsafe of ['1.5', '9007199254740992', '1e30']) {
-        await assert.rejects(admin.query('select clued_private.context_canonical_json_v1($1::jsonb)', [unsafe]),
+        await assert.rejects(admin.query('select whimwren_private.context_canonical_json_v1($1::jsonb)', [unsafe]),
           /context_unsafe_number/, unsafe);
       }
 
@@ -711,7 +711,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(tinyEnvelope.result.isError, true, 'a budget refusal is an MCP tool error');
       const tinyRest = await post('/v1/context/pack', { scope: p1, task_class: 'budget.tiny' });
       assert.deepEqual([tinyRest.status, tinyRest.body.reason], [422, 'token_budget_exceeded']);
-      assert.equal((await agent(tokenA, 'clued_context_pack', { scope: p1, task_class: 'budget.tiny' })).status, 'ok',
+      assert.equal((await agent(tokenA, 'whimwren_context_pack', { scope: p1, task_class: 'budget.tiny' })).status, 'ok',
         'the budget is enforced on the Worker path only (disclosed)');
 
       // ---- Compiler fail-closed cases.
@@ -745,7 +745,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       // serializes to six bytes, so 23 records exceed 1 MiB of pack_text.
       for (let i = 0; i < 23; i += 1) {
         const id = uuid();
-        const big = await native('clued_user_record_mutate', noteInput(id, `Big ${i}`, { scope: pBig,
+        const big = await native('whimwren_user_record_mutate', noteInput(id, `Big ${i}`, { scope: pBig,
           content: `${i}${'\u0001'.repeat(7990)}${i}` }));
         assert.equal(big.status, 'committed', JSON.stringify(big));
       }
@@ -753,7 +753,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       await insufficient('fail.bytes', pBig, 'pack_byte_limit');
       const mismatch = await post('/v1/context/pack', { scope: 'global', task_class: 'e2e.01' });
       assert.deepEqual([mismatch.status, mismatch.body.error_code], [422, 'CONTEXT_POLICY_SCOPE_MISMATCH']);
-      assert.equal(await count('clued_private.context_pack_manifests', 'user_id=$1 and policy_id in (select id from clued_private.context_policies where task_class like $2)',
+      assert.equal(await count('whimwren_private.context_pack_manifests', 'user_id=$1 and policy_id in (select id from whimwren_private.context_policies where task_class like $2)',
         [userId, 'fail.%']), 0, 'no manifest for a refused compile');
 
       // ---- Filter before LIMIT: unreadable rows never consume max_items.
@@ -761,7 +761,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const pVisible = await project('visible');
       for (let i = 0; i < 4; i += 1) await nativeNote(`Hidden ${i}`, { scope: pHidden });
       const visibleIds = [await nativeNote('Visible 0', { scope: pVisible }), await nativeNote('Visible 1', { scope: pVisible })];
-      await admin.query(`insert into public.clued_agent_bindings (user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      await admin.query(`insert into public.whimwren_agent_bindings (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','Scoped agent',$2,array['context:read'],array['global',$3])`, [userId, sha256(rawScoped), pVisible]);
       await accept(policyDoc('limit.check', [pHidden, pVisible], { max_items: 3 }), 0);
       const scopedPack = packOk(await call('clued_context_pack', { scope: pVisible, task_class: 'limit.check' }, rawScoped),
@@ -872,10 +872,10 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.deepEqual(lin1.pack.items.map((row) => row.status.lineage), ['OK']);
       // Review m1: the compile path takes no row locks.
       await admin.query('begin');
-      await admin.query('select 1 from public.clued_memories where id=$1 for update', [ls2]);
+      await admin.query('select 1 from public.whimwren_memories where id=$1 for update', [ls2]);
       await workerCaller.query("set lock_timeout='2s'");
       try {
-        assert.equal((await agent(tokenA, 'clued_context_pack', { scope: pLin, task_class: 'lineage.change' })).status,
+        assert.equal((await agent(tokenA, 'whimwren_context_pack', { scope: pLin, task_class: 'lineage.change' })).status,
           'ok', 'a compile does not wait on source row locks');
       } finally {
         await workerCaller.query('reset lock_timeout');
@@ -908,7 +908,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const shadowSession = await call('clued_session_resume', { context_key: pShadow });
       assert.ok(shadowSession.session_token, JSON.stringify(shadowSession));
       // Decision-class Events are rejected by the public adapter; seed a pre-guard row.
-      assert.equal((await admin.query('select clued_private.clued_mcp_append_event_unguarded($1,$2) value', [sha256(rawBinding),
+      assert.equal((await admin.query('select whimwren_private.whimwren_mcp_append_event_unguarded($1,$2) value', [sha256(rawBinding),
         { context_key: pShadow, session_token: shadowSession.session_token,
           base_version: shadowSession.version, event_type: 'decision', payload: { note: 'Agent decision event' },
           idempotency_key: key('pshadow') }])).rows[0].value.status, 'appended');
@@ -937,7 +937,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       // (4) Defense in depth: an out-of-band edit without a version bump
       // changes the bytes under equal inputs; the old manifest goes stale.
       await admin.query('set session_replication_role=replica');
-      await admin.query("update public.clued_memories set title='Historical note (edited out of band)' where id=$1", [histNote]);
+      await admin.query("update public.whimwren_memories set title='Historical note (edited out of band)' where id=$1", [histNote]);
       await admin.query('set session_replication_role=origin');
       const h3 = packOk(await call('clued_context_pack', { scope: pHist, task_class: 'historical.lifecycle' }), 'hist 3');
       assert.equal(h3.compile_inputs_digest, h2.compile_inputs_digest);
@@ -978,12 +978,12 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const p13 = await project('e2e-13');
       const p13Native = await nativeNote('Native in E2E-13', { scope: p13 });
       const maintenanceId = uuid();
-      await admin.query('select clued_private.record_mutation_with_terminal_guard($1,null,$2,$3)',
+      await admin.query('select whimwren_private.record_mutation_with_terminal_guard($1,null,$2,$3)',
         [userId, noteInput(maintenanceId, 'Maintenance write', { scope: p13 }), hash()]);
       const doomedId = uuid();
-      assert.equal((await agent(tokenDoomed, 'clued_record_mutate', noteInput(doomedId, 'Doomed agent write',
+      assert.equal((await agent(tokenDoomed, 'whimwren_record_mutate', noteInput(doomedId, 'Doomed agent write',
         { scope: p13 }))).status, 'committed');
-      await admin.query('delete from public.clued_agent_bindings where token_hash=clued_private.credential_verifier_v1($1)', [tokenDoomed]);
+      await admin.query('delete from public.whimwren_agent_bindings where token_hash=whimwren_private.credential_verifier_v1($1)', [tokenDoomed]);
       for (const id of [maintenanceId, doomedId]) {
         assert.equal(await confirmed(id, 1), false);
         assert.equal((await writer(id, 1)).writer_principal, 'unknown', id);
@@ -1007,7 +1007,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
           source_unavailable_reason: 'Synthetic fixture', mutation: { title: `Agent knowledge ${label}`, content: 'y',
             type_fields: { note_kind: 'knowledge', knowledge }, relations: {} } });
         assert.equal(written.status, 'committed', JSON.stringify(written));
-        assert.equal((await admin.query('select clued_private.context_knowledge_lineage_v1($1,$2) v',
+        assert.equal((await admin.query('select whimwren_private.context_knowledge_lineage_v1($1,$2) v',
           [userId, JSON.stringify(knowledge.sources)])).rows[0].v, 'knowledge_source_malformed', label);
       }
       await accept(policyDoc('mal.default', [pMal]), 0);
@@ -1055,14 +1055,14 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const p5bNote = await nativeNote('Scope B note', { scope: p5b });
       const issuer = hash();
       const resource = 'https://mcp.example.invalid/mcp';
-      await admin.query("insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'S4 issuer')",
+      await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'S4 issuer')",
         [issuer, resource]);
       const scopeEntry = (id) => ({ resource_kind: 'scope', resource_id: id, environment: 'canonical', actions: ['read'] });
       await as(fresh(userId));
-      const prepared = (await human.query('select public.clued_authorization_prepare_v12($1,$2) v', [issuer, {
+      const prepared = (await human.query('select public.whimwren_authorization_prepare_v12($1,$2) v', [issuer, {
         request_digest: hash(), client_id: 's4-client', client_name: 'S4 client', redirect_uri: 'https://client.example.invalid/cb',
         resource, requested_scopes: ['context:read'] }])).rows[0].v;
-      const approved = (await human.query('select public.clued_authorization_approve_v12($1,$2,$3,$4,$5,$6) v',
+      const approved = (await human.query('select public.whimwren_authorization_approve_v12($1,$2,$3,$4,$5,$6) v',
         [issuer, prepared.request_id, prepared.version, JSON.stringify([scopeEntry(p5a), scopeEntry(p5b)]),
           sha256(rawAuthorized), new Date(Date.now() + 3600000).toISOString()])).rows[0].v;
       await accept(policyDoc('e05.check', [p5a, p5b]), 0);
@@ -1080,7 +1080,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal((await manifest(e05Manifest)).token_measurement, 'not_measured');
       // The owner reduces the Binding (Native authorization management).
       await as(fresh(userId));
-      const manage = async (input) => (await human.query('select public.clued_authorization_manage_v12($1) v',
+      const manage = async (input) => (await human.query('select public.whimwren_authorization_manage_v12($1) v',
         [input])).rows[0].v;
       const authorizationView = async () => (await manage({ op: 'list' })).bindings
         .find((binding) => binding.binding_id === approved.binding_id);
@@ -1093,7 +1093,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(exactSource(p5b).length, 1);
       const [sourceA] = exactSource(p5a), [sourceB] = exactSource(p5b);
       const bindingAndAuthorization = async () => (await admin.query(`select to_jsonb(b) binding,to_jsonb(a) authorization
-        from public.clued_agent_bindings b join clued_private.authorizations_v12 a on a.binding_id=b.id
+        from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id
         where b.id=$1`, [approved.binding_id])).rows[0];
       const beforeFlat = await bindingAndAuthorization();
       await assert.rejects(manage({ op: 'reduce', binding_id: approved.binding_id,
@@ -1143,13 +1143,13 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const e14Before = packOk(await call('clued_context_pack', { scope: p14, task_class: 'e14.check' }), 'E2E-14');
       assert.deepEqual(e14Before.pack.items.map((row) => row.canonical_id), [p14Note]);
       const stateHash = async () => (await admin.query(`select
-          (select md5(coalesce(string_agg(to_jsonb(p)::text,',' order by id),'')) from clued_private.context_policies p) policies,
-          (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from clued_private.information_candidates) info,
-          (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from clued_private.knowledge_candidates) know,
-          (select md5(coalesce(string_agg(id::text||stale::text||version,',' order by id),'')) from clued_private.context_pack_manifests) manifests`))
+          (select md5(coalesce(string_agg(to_jsonb(p)::text,',' order by id),'')) from whimwren_private.context_policies p) policies,
+          (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from whimwren_private.information_candidates) info,
+          (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from whimwren_private.knowledge_candidates) know,
+          (select md5(coalesce(string_agg(id::text||stale::text||version,',' order by id),'')) from whimwren_private.context_pack_manifests) manifests`))
         .rows[0];
       const beforeForged = await stateHash();
-      const e14PolicyId = (await admin.query("select id from clued_private.context_policies where task_class='e14.check'")).rows[0].id;
+      const e14PolicyId = (await admin.query("select id from whimwren_private.context_policies where task_class='e14.check'")).rows[0].id;
       for (const [name, target] of [['evidence_withdrawn', `evidence:${e01Evidence.id}`],
         ['context_policy_accepted', `context_policy:${e14PolicyId}`]]) {
         const forged = await call('clued_event_append', { idempotency_key: key('forged'), event_schema_version: 1,
@@ -1169,9 +1169,9 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const refusedWith = async (reason, taskClass = 'dos.check') =>
         assertMcpPolicyRefusal({ scope: pDos, task_class: taskClass }, reason);
       const decisionOf = async (policyId) => {
-        const row = (await admin.query('select decision_record_id id from clued_private.context_policies where id=$1',
+        const row = (await admin.query('select decision_record_id id from whimwren_private.context_policies where id=$1',
           [policyId])).rows[0];
-        return (await admin.query('select id,version,lifecycle_status from public.clued_memories where id=$1', [row.id])).rows[0];
+        return (await admin.query('select id,version,lifecycle_status from public.whimwren_memories where id=$1', [row.id])).rows[0];
       };
       const dosDoc = policyDoc('dos.check', [pDos]);
       let dos = await accept(dosDoc, 0);
@@ -1225,7 +1225,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
             policy_digest: 'e'.repeat(64) } }, relations: { agent_injected: ['AGENT-INJECTED relation'] } } }));
       assert.equal(bindingEdit.status, 'committed', JSON.stringify(bindingEdit));
       await refusedWith('policy_decision_changed');
-      assert.equal(await count('clued_private.context_policies', "task_class='dos.check' and status='active'"), 1);
+      assert.equal(await count('whimwren_private.context_policies', "task_class='dos.check' and status='active'"), 1);
       dos = await accept(dosDoc, 4);
       assert.equal(dos.issued.decision_operation, 'update');
       // Review m1: fields the agent injected are cleared by the confirmed body.
@@ -1233,14 +1233,14 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         dos.issued.confirmation_view.decision_body.mutation.closure_summary,
         dos.issued.confirmation_view.decision_body.mutation.closed_reason], [null, null, null]);
       assert.ok(!JSON.stringify(dos.issued.confirmation_view).includes('AGENT-INJECTED'));
-      const reaccepted = (await admin.query(`select version,closure_summary,closed_reason,observed_at from public.clued_memories
+      const reaccepted = (await admin.query(`select version,closure_summary,closed_reason,observed_at from public.whimwren_memories
         where id=$1`, [dos.accepted.supplemental.decision_record_id])).rows[0];
       assert.deepEqual([reaccepted.closure_summary, reaccepted.closed_reason, reaccepted.observed_at], [null, null, null],
         'no agent text reaches the human-confirmed Decision version');
       assert.equal(await confirmed(dos.accepted.supplemental.decision_record_id, Number(reaccepted.version)), true);
       // field_mode='replace': keys the Binding injected into type_fields and relations do not survive
       // into the confirmed version (record updates otherwise merge field by field).
-      const reacceptedFields = (await admin.query('select type_fields,relations from public.clued_memories where id=$1',
+      const reacceptedFields = (await admin.query('select type_fields,relations from public.whimwren_memories where id=$1',
         [dos.accepted.supplemental.decision_record_id])).rows[0];
       assert.deepEqual(reacceptedFields.type_fields, dos.issued.confirmation_view.decision_body.mutation.type_fields);
       assert.deepEqual(reacceptedFields.relations, dos.issued.confirmation_view.decision_body.mutation.relations);
@@ -1260,7 +1260,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       packOk(await compileDos(), 'dos v6');
       // (g) Tampered policy document (digest mismatch).
       await admin.query('set session_replication_role=replica');
-      await admin.query(`update clued_private.context_policies set policy=jsonb_set(policy,'{max_items}','1'::jsonb)
+      await admin.query(`update whimwren_private.context_policies set policy=jsonb_set(policy,'{max_items}','1'::jsonb)
         where id=$1`, [dos.policyId]);
       await admin.query('set session_replication_role=origin');
       await refusedWith('policy_digest_mismatch');
@@ -1278,10 +1278,10 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(refused.status, 'rejected', JSON.stringify(refused));
       assert.equal(refused.error.code, 'decision_event_requires_record');
       // Seed the same Event as a pre-guard row to keep exercising the shadow.
-      const shadow = (await admin.query('select clued_private.clued_mcp_append_event_unguarded($1,$2) value',
+      const shadow = (await admin.query('select whimwren_private.whimwren_mcp_append_event_unguarded($1,$2) value',
         [sha256(rawBinding), shadowInput])).rows[0].value;
       assert.equal(shadow.status, 'appended', JSON.stringify(shadow));
-      assert.equal((await admin.query('select clued_private.record_currentness_fence($1,$2,null) f',
+      assert.equal((await admin.query('select whimwren_private.record_currentness_fence($1,$2,null) f',
         [userId, (await decisionOf(dos.policyId)).id])).rows[0].f, 'SHADOWED_BY_ACTIVE_EVENT',
         'the generic fence still shadows the approving Decision');
       packOk(await compileDos(), 'dos v7 under an active global Event');
@@ -1294,25 +1294,25 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     }
 
     // ---- Guard triggers.
-    const anyPolicy = (await admin.query("select id from clued_private.context_policies where status='superseded' limit 1"))
+    const anyPolicy = (await admin.query("select id from whimwren_private.context_policies where status='superseded' limit 1"))
       .rows[0].id;
-    await assert.rejects(admin.query("update clued_private.context_policies set policy_digest=repeat('0',64) where id=$1",
+    await assert.rejects(admin.query("update whimwren_private.context_policies set policy_digest=repeat('0',64) where id=$1",
       [anyPolicy]), /context_policy_immutable/);
-    await assert.rejects(admin.query("update clued_private.context_policies set status='active',superseded_by=null,superseded_at=null,version=version+1 where id=$1",
+    await assert.rejects(admin.query("update whimwren_private.context_policies set status='active',superseded_by=null,superseded_at=null,version=version+1 where id=$1",
       [anyPolicy]), /context_policy_immutable/);
-    const staleManifest = (await admin.query('select id from clued_private.context_pack_manifests where stale limit 1')).rows[0].id;
-    await assert.rejects(admin.query('update clued_private.context_pack_manifests set stale=false,stale_reason=null,stale_at=null where id=$1',
+    const staleManifest = (await admin.query('select id from whimwren_private.context_pack_manifests where stale limit 1')).rows[0].id;
+    await assert.rejects(admin.query('update whimwren_private.context_pack_manifests set stale=false,stale_reason=null,stale_at=null where id=$1',
       [staleManifest]), /context_pack_manifest_immutable/, 'stale never reverts');
-    const liveManifest = (await admin.query('select id from clued_private.context_pack_manifests where not stale limit 1')).rows[0].id;
-    await assert.rejects(admin.query("update clued_private.context_pack_manifests set pack_digest=repeat('0',64) where id=$1",
+    const liveManifest = (await admin.query('select id from whimwren_private.context_pack_manifests where not stale limit 1')).rows[0].id;
+    await assert.rejects(admin.query("update whimwren_private.context_pack_manifests set pack_digest=repeat('0',64) where id=$1",
       [liveManifest]), /context_pack_manifest_immutable/);
-    await assert.rejects(admin.query("update clued_private.context_pack_manifests set stale=true,stale_reason='x',stale_at=now() where id=$1",
+    await assert.rejects(admin.query("update whimwren_private.context_pack_manifests set stale=true,stale_reason='x',stale_at=now() where id=$1",
       [liveManifest]), /context_pack_manifest_immutable/, 'marking stale bumps the row version');
-    const anyToken = (await admin.query("select id from clued_private.native_confirmation_tokens where consume_outcome='committed' limit 1"))
+    const anyToken = (await admin.query("select id from whimwren_private.native_confirmation_tokens where consume_outcome='committed' limit 1"))
       .rows[0].id;
-    await assert.rejects(admin.query("update clued_private.native_confirmation_tokens set view_digest=repeat('0',64) where id=$1",
+    await assert.rejects(admin.query("update whimwren_private.native_confirmation_tokens set view_digest=repeat('0',64) where id=$1",
       [anyToken]), /confirmation_token_immutable/);
-    await assert.rejects(admin.query('update clued_private.native_confirmation_tokens set consumed_at=null,consumed_receipt_id=null,consume_outcome=null where id=$1',
+    await assert.rejects(admin.query('update whimwren_private.native_confirmation_tokens set consumed_at=null,consumed_receipt_id=null,consume_outcome=null where id=$1',
       [anyToken]), /confirmation_token_immutable/);
     // Reapply the actual formal closeout after all fixture scenarios; no skip.
     const closeoutMigration = await findGatewayCloseoutMigration(root);
