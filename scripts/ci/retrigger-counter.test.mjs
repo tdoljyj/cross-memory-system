@@ -852,13 +852,63 @@ test('E9 disposable 工作流第 2 次由 github-actions[bot] 重跑不影响证
   assert.equal(result.current_streak, 1);
 });
 
+// D1–D3、R1–R4（任务 0f4789cf）：部署列表按页码分页，读取期间头部追加会把已读页末尾挤到下一页开头。
+// 把录制的部署页拆成多页回放：原样重复的页首丢掉后照常出数；内容、位置、顺序不符或键不递减仍判读取期间变化。
+function splitDeployments(l, ...parts) {
+  const first = page(deployments);
+  const rows = livePage(l, deployments);
+  const routes = parts.map((_, i) => i ? first + '&page=' + (i + 1) : first);
+  parts.forEach((part, i) => { l.rec.page[routes[i]] = { body: structuredClone(part(rows)), next: routes[i + 1] ?? null }; });
+}
+function countStatusReads(l) {
+  const counts = new Map(), getPage = l.api.getPage;
+  l.api.getPage = async r => {
+    if (/^\/deployments\/\d+\/statuses/.test(r)) counts.set(r, (counts.get(r) ?? 0) + 1);
+    return getPage(r);
+  };
+  return counts;
+}
+
+test('D1–D3 部署列表读取期间头部追加 1 条、2 条或整页重复时丢掉原样重复的页首，结果与原样一致', async () => {
+  const base = live();
+  const baseCounts = countStatusReads(base);
+  const baseline = await base.collect();
+  assert.ok(baseCounts.size > 0 && [...baseCounts.values()].every(n => n === 1));
+  for (const [label, ...parts] of [
+    ['D1 偏移 1 条', rows => rows.slice(0, 3), rows => rows.slice(2)],
+    ['D2 偏移 2 条', rows => rows.slice(0, 3), rows => rows.slice(1)],
+    ['D3 整页重复', rows => rows.slice(0, 3), rows => rows.slice(1, 3), rows => rows.slice(3)],
+  ]) {
+    const l = live();
+    splitDeployments(l, ...parts);
+    const counts = countStatusReads(l);
+    const report = await l.collect();
+    assert.equal(pr1620(report).proven, true, label + JSON.stringify(pr1620(report).unverified));
+    assert.deepEqual(report.executor_runs, baseline.executor_runs, label);
+    assert.deepEqual(counts, baseCounts, label);
+  }
+});
+
+test('R1–R4 部署列表重复条目内容改变、不在页首、与已读尾部顺序不符或键不严格递减时仍判读取期间变化', async () => {
+  for (const [label, second] of [
+    ['R1 重复条目内容改变', rows => [{ ...rows[2], description: 'changed' }, ...rows.slice(3)]],
+    ['R2 重复条目不在页首', rows => [{ ...rows[3], id: rows[2].id - 1 }, ...rows.slice(2)]],
+    ['R3 重复条目与已读尾部顺序不符', rows => [rows[1], ...rows.slice(3)]],
+    ['R4 无重复但键大于上一页末条', rows => [{ ...rows[3], id: rows[2].id + 1 }, ...rows.slice(4)]],
+  ]) {
+    const l = live();
+    splitDeployments(l, rows => rows.slice(0, 3), second);
+    await assert.rejects(l.collect(), /读取期间变化/, label);
+  }
+});
+
 test('同一时刻自动作业与人工持有身份作业同时覆盖某次推送时记未证实', async () => {
   const f = fixture();
   const autoLog = 'https://github.com/' + repo + '/actions/runs/9001/job/9002';
   const manualLog = 'https://github.com/' + repo + '/actions/runs/9003/job/9004';
   const helper = { login: 'helper', type: 'User' };
   f.objects.set('/actions/runs/9003', run(9003, B, { event: 'workflow_dispatch', actor: helper, triggering_actor: helper }));
-  f.set(deployments, [{ id: 9101, ref: 'main', environment, created_at: at(0) }, { id: 9102, ref: 'main', environment, created_at: at(0) }]);
+  f.set(deployments, [{ id: 9102, ref: 'main', environment, created_at: at(0) }, { id: 9101, ref: 'main', environment, created_at: at(0) }]);
   f.set('/deployments/9101/statuses', [{ id: 2, state: 'success', created_at: at(8), log_url: autoLog }, { id: 1, state: 'in_progress', created_at: at(0), log_url: autoLog }]);
   f.set('/deployments/9102/statuses', [{ id: 4, state: 'success', created_at: at(8), log_url: manualLog }, { id: 3, state: 'in_progress', created_at: at(0), log_url: manualLog }]);
   const report = await collectWith(f);

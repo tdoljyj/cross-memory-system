@@ -182,7 +182,15 @@ export async function collect({ repo = REPO, since, until, exclude = [], api = g
     return cache.get(route);
   }
   const listDrift = route => 'API 列表不完整、缺少条目身份或读取期间变化：' + route;
-  async function list(route, { key, id = row => row?.id, limit, countKey = 'total_count', stop, inspect } = {}) {
+  // newestFirst：只追加、按该键严格递减的页码分页列表。读取期间头部追加会把已读页末尾原样挤到下一页开头，
+  // 这段重复丢掉照常读；内容、位置或顺序不符，或拼接后键不严格递减，仍判读取期间变化（任务 0f4789cf）。
+  const appendShift = (rows, raw, identities, ids) => {
+    let shift = 0;
+    while (shift < raw.length && ids.has(identities[shift])) shift++;
+    return shift && JSON.stringify(raw.slice(0, shift)) !== JSON.stringify(rows.slice(-shift)) ? -1 : shift;
+  };
+  const descending = keys => keys.every((value, i) => i === 0 || value < keys[i - 1]);
+  async function list(route, { key, id = row => row?.id, limit, countKey = 'total_count', stop, inspect, newestFirst } = {}) {
     for (let round = 0; round < 3; round++) {
       let path = pageRoute(route), expected;
       const rows = [], visited = new Set(), ids = new Set();
@@ -192,13 +200,16 @@ export async function collect({ repo = REPO, since, until, exclude = [], api = g
         visited.add(path);
         const { body, next } = await read(path, 'getPage');
         if (next !== null && !nonempty(next)) fail('API 缺少分页证据：' + route);
-        const page = key ? body?.[key] : body;
+        const raw = key ? body?.[key] : body;
         const count = limit ? body?.[countKey] : undefined;
-        const identities = Array.isArray(page) ? page.map(id) : [];
+        const identities = Array.isArray(raw) ? raw.map(id) : [];
+        const shift = newestFirst && Array.isArray(raw) ? appendShift(rows, raw, identities, ids) : 0;
+        const page = Array.isArray(raw) ? raw.slice(Math.max(shift, 0)) : raw;
         if (limit && count >= limit) fail('列表达到 ' + limit + ' 条上限，结果可能被截断：' + route);
-        if (!Array.isArray(page) || page.length > 100 || (next && !page.length) ||
+        if (!Array.isArray(raw) || raw.length > 100 || (next && !raw.length) ||
             identities.some(value => !positive(value) && !nonempty(value)) ||
-            new Set(identities).size !== identities.length || identities.some(value => ids.has(value)) ||
+            new Set(identities).size !== identities.length || shift < 0 || identities.slice(shift).some(value => ids.has(value)) ||
+            (newestFirst && !descending([...rows.slice(-1), ...page].map(newestFirst))) ||
             (limit && (!Number.isSafeInteger(count) || count < 0 || (expected !== undefined && count !== expected)))) {
           stable = false;
           break;
@@ -207,7 +218,7 @@ export async function collect({ repo = REPO, since, until, exclude = [], api = g
         inspect?.(body);
         identities.forEach(value => ids.add(value));
         rows.push(...page);
-        path = stop?.(page) ? null : next;
+        path = stop?.(raw) ? null : next;
       }
       if (stable && (expected === undefined || expected === rows.length)) return rows;
     }
@@ -467,7 +478,7 @@ export async function collect({ repo = REPO, since, until, exclude = [], api = g
       // 节点状态会套到所有在途样本，读不全给全部样本各记一条；失败缓存为空，同一路由不重读。
       const statusesRoute = '/commits/' + head + '/statuses';
       const rows = await attempt([...samples.values()], 'node-statuses', statusesRoute, async () =>
-        (await list(statusesRoute)).flatMap(s => {
+        (await list(statusesRoute, { newestFirst: s => s.id })).flatMap(s => {
           const context = NODE_CONTEXT.exec(s.context ?? '');
           if (!context) return [];
           if (!positive(s.id) || !nonempty(s.creator?.login) || typeof s.description !== 'string') fail('节点状态缺少 ID、发布者或描述：' + head);
@@ -650,7 +661,7 @@ export async function collect({ repo = REPO, since, until, exclude = [], api = g
       const runsPrefix = web + '/actions/runs/';
       const jobLink = url => url.startsWith(runsPrefix) ? /^([1-9]\d*)\/job\/([1-9]\d*)$/.exec(url.slice(runsPrefix.length)) : null;
       const jobs = [];
-      for (const d of await list(route, { stop: page => page.some(d => stamp(d.created_at) < from) })) {
+      for (const d of await list(route, { newestFirst: d => d.id, stop: page => page.some(d => stamp(d.created_at) < from) })) {
         const created = stamp(d.created_at);
         if (created < from || created > to) continue;
         if (d.environment !== ENVIRONMENT || d.ref !== MAIN) fail('部署记录与环境或分支不符：' + d.id);
