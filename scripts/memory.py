@@ -29,7 +29,9 @@ from verification_context import (
 REPO = Path(__file__).resolve().parent.parent
 MEMORY = REPO / "memory"
 CURRENT_POINTER = REPO / "artifacts" / "clued-two-level-snapshots" / "current.json"
-ENDPOINT_TRUST_CONFIG = REPO / "config" / "clued-endpoint-trust.json"
+ENDPOINT_TRUST_CONFIG = REPO / "config" / "whimwren-endpoint-trust.json"
+if not ENDPOINT_TRUST_CONFIG.is_file():  # checkouts made before the rename
+    ENDPOINT_TRUST_CONFIG = REPO / "config" / "clued-endpoint-trust.json"
 REQUIRED_GLOBAL = ("state.md", "task.md", "decision.md", "archive.md", "log.md")
 LEGACY_ROOT_NAMES = {
     "画像.md", "状态.md", "待办.md", "决策.md", "归档.md",

@@ -32,7 +32,7 @@ SourceA精确登记前置已在PR #1025合入，main提交为
 这项CI前置与B合入后的专用控制器资格、旧在途对账、账本预置及B运行包启用分别验收。
 
 `companion.mergeReconcile` 与源码 activation 均缺省关闭。本候选以独立伴随 lane 每5分钟唤醒固定
-`clued-merge-reconcile.yml`，不依赖 completion、后续 push 或 GitHub cron。
+`whimwren-merge-reconcile.yml`，不依赖 completion、后续 push 或 GitHub cron。
 唤醒消息只含 UUID，不含 PR/head 或授权；每次仍由原 slot reporter 和 executor
 实时重读 Native、FIFO、Owner、规则、检查及 Source，按原预期 head 执行。
 merge/update/rerun 的发送意图在出站前同步落盘；结果不明时不重复发送。
@@ -43,7 +43,7 @@ activation开启后，所有旧自动executor入口在任何读取或副作用�
 
 工作流只指向专用自托管 Windows 控制器，沿用 `clued-admission` environment、
 原 App 与原生工作流 token，和原执行器共用串行组。新增完整 Source/Role 清单
-`scripts/ci/clued-merge-reconcile-source.json` 只证明受审字节完整性，不授执行、
+`scripts/ci/whimwren-merge-reconcile-source.json` 只证明受审字节完整性，不授执行、
 调度或 Host 权限。不得从普通池标签、匹配 SHA 或测试通过推断主机已合格。
 实际启用先完成原控制器迁移/隔离资格、准确 Source 接受及正常包升级门禁，
 先排空所有旧执行任务并对账手工/自动未知操作，确认入口guard已接受后再激活（Task `3a0e4219`）；
