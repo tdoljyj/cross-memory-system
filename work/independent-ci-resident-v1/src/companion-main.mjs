@@ -25,6 +25,7 @@ import { PANEL_REPO, PanelDispatchState, PanelDispatcher, validatePanelDispatchC
 import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseCiCommandRequest, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
 import { QueueReporter } from './queue-report.mjs';
 import { readFleetDeliveryEvidence } from './fleet-delivery-evidence.mjs';
+import { readFleetFacts } from './fleet-facts.mjs';
 import { ReceiptChain } from './receipts.mjs';
 import { RetentionNotifier } from './retention-notify.mjs';
 import { FleetLagNotifier, fleetLagReader, githubFleetChanges } from './fleet-lag-alert.mjs';
@@ -109,6 +110,7 @@ export function companionHeartbeat({ root, nodeName, ghExe, repo, runner, run = 
   return new CompanionHeartbeat({ nodeName, readInstallation, clock, protocolVersion, handoverClock: () => performance.now(),
     readToken: () => readHeartbeatToken(root, fs, { throwOnReadError: true }), readStatus: () => readStatus(root),
     readDeliveryEvidence: ({ status, now }) => readFleetDeliveryEvidence({ root, status, now }),
+    readFleetFacts: ({ now }) => readFleetFacts({ root, now }),
     isScmBusy: () => runner?.busy === true,
     serviceRunning: async () => {
       const result = await run(scQueryArgv(SC_EXE), { timeoutMs: 15_000 });

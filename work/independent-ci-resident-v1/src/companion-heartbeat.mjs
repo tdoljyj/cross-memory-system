@@ -8,7 +8,7 @@
 // The wire (step 2b, migration 20261031090000_merge_train_failover_v1.sql, clued_private.ci_node_heartbeat_v1): the CI command
 // door action ci_node_heartbeat, POST <supabase>/rest/v1/rpc/clued_work_verify_v1 { p_token_hash: sha256 hex of the token,
 // p_input } with p_input exactly { action, scope (the installed record's), state, mode, probe, [intake_paused_until], halt,
-// ci_source_manifest_sha256, service_running, snapshot_age_seconds, node_name, [fleet_delivery] } (heartbeatPayload; the server refuses any other
+// ci_source_manifest_sha256, service_running, snapshot_age_seconds, node_name, [fleet_delivery], [fleet_runtime], [alerts], [fleet_facts] } (heartbeatPayload; the server refuses any other
 // key). The self-report: the Source the executor actually runs (status versions.windows.ciSourceManifestSha256, never the
 // companion's own configuration), the node mode and the newest probe result, the state (NORMAL, HALTED with its code and time
 // from status.halt and the batch's PR and head from status.current, PAUSED, INTAKE_PAUSED with its end, or UNKNOWN when the
@@ -45,6 +45,7 @@ function operationalIntakePause(pause, protocolVersion = 1) {
   return { until, holders };
 }
 import { fleetEvidencePayload, freshDeliveryTime } from './fleet-delivery-evidence.mjs';
+import { fleetFactsPayload } from './fleet-facts.mjs';
 
 // The CI command door (clued_work_verify_v1 -> work_claim_ci_command_v1) and its heartbeat action.
 export const HEARTBEAT_RPC = 'clued_work_verify_v1';
@@ -73,7 +74,7 @@ export function notifyText(title, body) {
   return clip(`${clip(safe.title, NOTIFY_TEXT_MAX)}\n${clip(safe.body, NOTIFY_TEXT_MAX)}`, NOTIFY_TEXT_MAX);
 }
 export const HEARTBEAT_INPUT_KEYS = Object.freeze(['action', 'scope', 'state', 'mode', 'probe', 'intake_paused_until', 'halt', 'ci_source_manifest_sha256',
-  'service_running', 'snapshot_age_seconds', 'node_name', 'fleet_delivery', 'fleet_runtime', 'alerts']);
+  'service_running', 'snapshot_age_seconds', 'node_name', 'fleet_delivery', 'fleet_runtime', 'alerts', 'fleet_facts']);
 // Node alerts ride the heartbeat to the cloud, which pushes them to the Owner (framework revision 27; Owner 12-10, PLAN-notify-delivery
 // 第三节): the kernel pool lines, the fleet lag and the archive retention checks. kind is the key's own prefix. Every beat carries what
 // is wrong right now, read afresh from the writers' active() (alertSources; PLAN-d324c74e-alerts-remind-20261210 方案丙): the cloud
@@ -130,7 +131,7 @@ const tokenHash = token => createHash('sha256').update(token, 'utf8').digest('he
 // The server's p_input from what the companion sees (exactly the keys ci_node_heartbeat_v1 accepts). status: status.mjs#parseStatus
 // or null; serviceRunning: true | false | null (SCM unreadable: the snapshot's freshness stands in, the server needs a boolean).
 export function heartbeatPayload({ nodeName, scope, status, statusError = false, serviceRunning = null, now, minimumAge = 0,
-  protocolVersion = 1, delivery = null, deliveryNow = now, alerts = [] }) {
+  protocolVersion = 1, delivery = null, deliveryNow = now, alerts = [], facts = null, factsNow = now }) {
   const age = status && Number.isFinite(status.writtenAt) ? Math.max(minimumAge, now - status.writtenAt) : null;
   const fresh = !!status && !statusError && age !== null && age <= SNAPSHOT_FRESH_MS;
   const running = [true, false].includes(serviceRunning) ? serviceRunning : fresh;
@@ -166,12 +167,15 @@ export function heartbeatPayload({ nodeName, scope, status, statusError = false,
       freshDeliveryTime(evidence.brokerObservedAt, deliveryNow) && freshDeliveryTime(evidence.linuxObservedAt, deliveryNow)) p.fleet_delivery = evidence;
   if (p.fleet_delivery && delivery.runtime) p.fleet_runtime = delivery.runtime;
   if (alerts?.length) p.alerts = alerts;
+  // 节点安装事实（fleet-facts.mjs 的契约）：与快照是否可读无关，坏掉的节点最需要它；不合契约或过期就不带。
+  const nodeFacts = fleetFactsPayload(facts, factsNow);
+  if (nodeFacts) p.fleet_facts = nodeFacts;
   return Object.freeze(p);
 }
 
 // What a change means: anything but the snapshot's age (which moves every pass), and of the alerts only which (kind, key) are up: a new
 // or cleared one is sent at once, a standing one rides the regular beat.
-const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null, fleet_delivery: null, fleet_runtime: null,
+const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null, fleet_delivery: null, fleet_runtime: null, fleet_facts: null,
   alerts: (p.alerts ?? []).map(alertId).sort() });
 
 // 用安装身份和交付证据读取的状态字段识别代次。状态只刷新写入时间时，保留同代在途读取。
@@ -307,7 +311,8 @@ const alertId = a => `${a.kind}\n${a.key}`;
 export class CompanionHeartbeat {
   // ports: { nodeName, scope (the installed record's), transport (supabaseHeartbeatTransport or a test double), readToken() -> token
   //   | null, readStatus() -> status (throws when unreadable), serviceRunning() -> true | false | null, clock, alertSources: [() ->
-  //   [{ key, title, body, at }]] (each writer's active(): what is wrong now), memory: { get(key), set(key, value) } (the companion's own store), handover: { ownerLogin(),
+  //   [{ key, title, body, at }]] (each writer's active(): what is wrong now), readFleetFacts({ now }) -> fleet-facts.mjs facts | null
+//   (optional; production: readFleetFacts({ root, now }) over state/fleet-facts.json, carried as fleet_facts), memory: { get(key), set(key, value) } (the companion's own store), handover: { ownerLogin(),
   //   panelIssue() -> number | null, commentExists(issue, marker) -> bool | null, comment(issue, body) -> true (created), false
   //   (rejected), or null (unknown) } (the Owner's gh), handoverOutbox: { load(), save(records) } (production),
   //   handoverClock (monotonic in production), recordDiagnostics(snapshot) (optional, schedules a local save) }
@@ -332,7 +337,7 @@ export class CompanionHeartbeat {
     const pending = new Map(), rejected = new Set();
     let stopped = false, timer, flight = null, lastAttempt = null, lastSucceeded = false;
     let token = null, credentialError = 'NO_TOKEN';
-    let statusSample = null, scmSample = null, deliverySample = null, deliveryGeneration = 0, scmStartedAt = null;
+    let statusSample = null, scmSample = null, deliverySample = null, deliveryGeneration = 0, scmStartedAt = null, factsSample = null;
     let installed = !this.readInstallation;
 
     const stage = (key, code, fields) => this.updateDiagnostics({
@@ -395,6 +400,7 @@ export class CompanionHeartbeat {
         }
       });
       sample('status', LOCAL_SAMPLE_MS, () => this.readStatus(), acceptStatus);
+      if (this.readFleetFacts) sample('facts', LOCAL_SAMPLE_MS, () => this.readFleetFacts({ now: this.clock() }), (value, capture) => { factsSample = { ...capture, value }; });
       if (this.isScmBusy?.()) stage('scm', 'RUNNER_BUSY', { startedAt: this.diagnostics.samples?.scm?.startedAt ?? null,
         busyAgeMs: Math.round(monotonic() - (scmStartedAt ?? monotonic())) });
       else if (!pending.has('scm')) {
@@ -419,8 +425,10 @@ export class CompanionHeartbeat {
       // 同时核对本机读取时间和两端观察时间。
       const delivery = deliverySample && at - deliverySample.started <= NODE_HEARTBEAT_EVERY_MS &&
         deliverySample.value?.installGeneration === status?.versions?.localInstallGeneration ? deliverySample.value : null;
+      const facts = factsSample && at - factsSample.started <= NODE_HEARTBEAT_EVERY_MS ? factsSample.value : null;
       const payload = heartbeatPayload({ nodeName: this.nodeName, scope: this.scope, status, minimumAge,
-        now, protocolVersion: this.protocolVersion, serviceRunning, delivery,
+        now, protocolVersion: this.protocolVersion, serviceRunning, delivery, facts,
+        factsNow: facts ? Math.max(now, factsSample.wallTime + at - factsSample.started) : now,
         deliveryNow: delivery ? Math.max(now, deliverySample.wallTime + at - deliverySample.started) : now, alerts: bare ? [] : this.currentAlerts() });
       if (lastSucceeded && at - lastAttempt < NODE_HEARTBEAT_EVERY_MS && fingerprint(payload) === this.lastFingerprint) return;
       const value = token.value;
@@ -502,8 +510,9 @@ export class CompanionHeartbeat {
     let status = null, statusError = false, running = null;
     try { status = await this.readStatus(); } catch { statusError = true; }
     try { running = await this.serviceRunning(); } catch { running = null; }
+    const facts = this.readFleetFacts ? await Promise.resolve().then(() => this.readFleetFacts({ now })).catch(() => null) : null;
     const input = { nodeName: this.nodeName, scope: this.scope, status, statusError, serviceRunning: running, now,
-      protocolVersion: this.protocolVersion, alerts: this.currentAlerts() };
+      protocolVersion: this.protocolVersion, alerts: this.currentAlerts(), facts };
     let payload = heartbeatPayload(input);
     const changed = this.lastFingerprint !== null && fingerprint(payload) !== this.lastFingerprint;
     // A clock that went back (now < lastSentAt) is due at once: waiting for it to catch up would be silence to the server, whose own

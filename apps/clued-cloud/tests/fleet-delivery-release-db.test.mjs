@@ -23,6 +23,7 @@ import { deliveryHeartbeatFixture } from '../../../work/independent-ci-resident-
 import { fixtureId as id, releaseAssets } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/delivery-release-fixture.mjs';
 import { acceptanceFromTarget, observationOf } from '../../../work/independent-ci-resident-v1/src/fleet-self-pull.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
+import { FLEET_FACTS_CONTRACT, FLEET_FACTS_COLLECTOR_VERSION } from '../../../work/independent-ci-resident-v1/src/fleet-facts.mjs';
 import { removeTestDirectory } from './cluster-cleanup.mjs';
 import { drill as sharedTrainFixture, landReadyBatch } from './merge-train-rollout-db.test.mjs';
 import { schedulingFixture } from './ci-scheduling-stage1-fixture.mjs';
@@ -1992,4 +1993,117 @@ test('真库缺两条迁移时一次对账即报全缺项且不派 migrate，补
     assert.equal(passed.evidence.migrationRunId, null);
     assert.deepEqual(dispatches, ['preflight', 'preflight']);
   } finally { await db.close(); }
+});
+
+// 节点安装事实上云（任务 25282558 第 2 块；设计 D:/w/tmp/PLAN-ringwalk-20261210.md §2「现场状态从哪来：新增上报」、§8「服务端」行）。
+// 心跳可选键 fleet_facts 经真实 Worker 入口进库：合契约的存进 clued_private.fleet_node_facts_v1（每节点最新一行），
+// 不合契约的整拍照收、只是不存；登记快照 fleet_delivery_registry_v1 的节点行带出 facts，快照令牌不随它变。
+
+// DESK 12-10 现场形状的事实（节选；服务端只认 contract / collectorVersion / observedAt，其余原样存）。
+function siteFacts(observedAt, extra = {}) {
+  return {
+    contract: FLEET_FACTS_CONTRACT, collectorVersion: FLEET_FACTS_COLLECTOR_VERSION, observedAt, nodeId: null,
+    inventory: { ok: true, code: null, complete: false, residue: [], unknown: [], companionHiveUnloadable: true },
+    hive: { ok: true, code: null, sid: 'S-1-5-21-1-2-3-1008', profileDirectory: 'C:\\Users\\clued-companion', rc: 1009 },
+    profileVhdx: { ok: true, code: null, complete: true, paths: ['C:\\Users\\clued-companion\\AppData\\Local\\wsl\\data\\ext4.vhdx'] },
+    install: { listable: true, code: null, files: [
+      { name: 'backfill-manifest.json', size: 75, sha256: sha('backfill') },
+      { name: 'companion-account.json', size: 300, sha256: sha('account') },
+      { name: 'install-receipt.json', size: 900, sha256: sha('receipt') }] },
+    keptRoots: { parentListable: false, code: 'EPERM', named: [], roots: [] },
+    ...extra,
+  };
+}
+
+async function factsFleet(t) {
+  const d = await sharedTrainFixture(t);
+  const { admin } = d.db;
+  const holder = await d.addNode('facts-holder', { legacy: true });
+  const standby = await d.addNode('facts-standby');
+  await d.authorize(d.head());
+  await d.enableV2();
+  await installReleaseDoor(d.db);
+  const now = async () => (await dbValue(admin, 'select clock_timestamp() v')).toISOString();
+  async function report(node, mode, extra = {}) {
+    const at = await now();
+    return d.legacy(node, { action: 'ci_node_heartbeat', state: 'NORMAL', mode,
+      probe: mode === 'ACTIVE' ? 'held' : 'not-held', service_running: true, snapshot_age_seconds: 0,
+      ci_source_manifest_sha256: d.source, fleet_delivery: testDelivery(node.id, d.source, 23, at),
+      fleet_runtime: { idle: true, selfcheckAt: at }, ...extra });
+  }
+  const stored = async node => (await admin.query(`select f.heartbeat_sequence,f.collector_version,f.facts_sha256,f.facts,
+      l.heartbeat_sequence as liveness_sequence
+    from clued_private.fleet_node_facts_v1 f join clued_private.ci_node_liveness_v1 l using (node_id,user_id)
+    where f.node_id=$1`, [node.id])).rows;
+  return { d, holder, standby, now, report, stored };
+}
+
+test('心跳可选键 fleet_facts：合契约的存成该节点最新一行，不合契约的整拍照收只是不存，旧拍不覆盖新拍', async t => {
+  const { d, holder, standby, now, report, stored } = await factsFleet(t);
+  const facts = siteFacts(await now());
+  const accepted = await report(holder, 'ACTIVE', { fleet_facts: facts });
+  assert.equal(accepted.status, 'ok', JSON.stringify(accepted));
+  let rows = await stored(holder);
+  assert.equal(rows.length, 1, '合契约的 fleet_facts 没存进 fleet_node_facts_v1');
+  assert.deepEqual(rows[0].facts, facts);
+  assert.equal(rows[0].collector_version, FLEET_FACTS_COLLECTOR_VERSION);
+  assert.match(rows[0].facts_sha256, /^[0-9a-f]{64}$/);
+  assert.equal(String(rows[0].heartbeat_sequence), String(rows[0].liveness_sequence), '存的不是这一拍的序号');
+  const first = rows[0];
+
+  for (const bad of [{ ...facts, contract: 'clued.independent-ci.fleet-facts/0' }, { ...facts, collectorVersion: '1' },
+    { ...facts, observedAt: 'not a time' }, 'facts', [facts]]) {
+    const reply = await report(holder, 'ACTIVE', { fleet_facts: bad });
+    assert.equal(reply.status, 'ok', `不合契约的 fleet_facts 挡了心跳：${JSON.stringify(reply)}`);
+  }
+  rows = await stored(holder);
+  assert.deepEqual(rows[0].facts, first.facts, '不合契约的 fleet_facts 覆盖了上一份');
+  assert.equal(String(rows[0].heartbeat_sequence), String(first.heartbeat_sequence));
+  assert.notEqual(String(rows[0].liveness_sequence), String(first.heartbeat_sequence), '夹具自证：之后的心跳推进了序号');
+
+  const without = await report(standby, 'STANDBY');
+  assert.equal(without.status, 'ok', JSON.stringify(without));
+  assert.deepEqual(await stored(standby), [], '没带 fleet_facts 的节点不该有行');
+
+  const newer = siteFacts(await now(), { progress: { present: false } });
+  await report(holder, 'ACTIVE', { fleet_facts: newer });
+  rows = await stored(holder);
+  assert.deepEqual(rows[0].facts, newer);
+  assert.equal(String(rows[0].heartbeat_sequence), String(rows[0].liveness_sequence));
+
+  await assert.rejects(report(holder, 'ACTIVE', { fleet_facts_extra: true }), /work_claim_ci_command_invalid/, '未知键照旧拒');
+});
+
+test('登记快照的节点行带 facts（值、观测时刻、是否最新一拍），从没报过的是 null，快照令牌不随事实变', async t => {
+  const { d, holder, standby, now, report } = await factsFleet(t);
+  await report(holder, 'ACTIVE');
+  await report(standby, 'STANDBY');
+  await seedSealedPackage(d.db, 25, sha('uninstalled-g25'));
+  await seedSealedPackage(d.db, 27, sha('facts-g27'), { commit: d.sha('source') });
+  const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
+    sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
+  const registry = () => dbValue(d.db.admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const rowOf = (doc, node) => doc.nodes.find(row => row.id === node.id);
+
+  const before = await registry();
+  assert.ok(rowOf(before, holder), JSON.stringify(before.nodes));
+  assert.equal(rowOf(before, holder).facts, null, '从没报过事实的节点 facts 应为 null');
+
+  const facts = siteFacts(await now());
+  await report(holder, 'ACTIVE', { fleet_facts: facts });
+  const carried = await registry();
+  const row = rowOf(carried, holder).facts;
+  assert.ok(row, '登记快照的节点行没带 facts');
+  assert.deepEqual(row.value, facts);
+  assert.equal(Date.parse(row.observedAt), Date.parse(facts.observedAt));
+  assert.ok(Number.isFinite(Date.parse(row.receivedAt)), JSON.stringify(row));
+  assert.match(row.factsSha256, /^[0-9a-f]{64}$/);
+  assert.equal(row.currentHeartbeat, true);
+  assert.equal(rowOf(carried, standby).facts, null);
+  assert.equal(carried.snapshotToken, before.snapshotToken, '事实变了，快照令牌不该变');
+
+  await report(holder, 'ACTIVE');
+  const stale = rowOf(await registry(), holder).facts;
+  assert.deepEqual(stale.value, facts, '没带事实的一拍不该抹掉上一份');
+  assert.equal(stale.currentHeartbeat, false, '之后的心跳没带事实，currentHeartbeat 应为 false');
 });

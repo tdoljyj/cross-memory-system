@@ -355,6 +355,10 @@
       "class": "state",
       "reason": "节点当前交付证据：每节点至多一行，较新的登记、绑定或心跳证据原地更新，节点或用户删除时级联删除，行数随节点数有界"
     },
+    "clued_private.fleet_node_facts_v1": {
+      "class": "state",
+      "reason": "节点最新安装事实：每节点至多一行，较新的心跳原地覆盖，节点或用户删除时级联删除，行数随节点数有界"
+    },
     "clued_private.fleet_previous_interface_evidence_v1": {
       "class": "ledger",
       "reason": "每次发布预检回放上一封存包接口的结果一行，按候选提交、迁移摘要和上一包接受摘要定键，封存事务按键读取，作为发布证据保留"

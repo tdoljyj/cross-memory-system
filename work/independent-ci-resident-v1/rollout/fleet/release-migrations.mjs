@@ -206,6 +206,27 @@ const probes = {
   staleInPlaceReinstall: `(case when to_regtype('clued_private.fleet_maintenance_v1') is not null then
       ${procedure('fleet_reinstall_eligible_v1(clued_private.fleet_maintenance_v1,uuid)', 'boolean',
     bodyContains("((m).method='in_place' and (m).grant_id is distinct from target)"))} else false end)`,
+  // 节点告警随心跳上云：告警行落表，心跳校验 alerts 后写行，每日清理按名找到保留规则。
+  ownerNodeAlerts: `${relation('owner_node_alerts_v1', { id: 'uuid', user_id: 'uuid', node_id: 'uuid', kind: 'text',
+    key: 'text', text: 'text', reported_at: 'timestamptz', created_at: 'timestamptz', last_seen_at: 'timestamptz' })}
+    and ${procedure('owner_node_alert_notice_v1(clued_private.owner_node_alerts_v1)', 'jsonb')}
+    and ${procedure('ci_node_heartbeat_v1(public.clued_agent_bindings,jsonb)', 'jsonb', `p.prosecdef
+      and ${bodyContains("v_alerts jsonb:=p_input->'alerts';")}
+      and ${bodyContains("raise exception 'ci_node_alerts_invalid' using errcode='22023';")}
+      and ${bodyContains('insert into clued_private.owner_node_alerts_v1(user_id,node_id,kind,key,text,reported_at)')}`)}
+    and ${procedure('retention_rule_owner_node_alerts_v1(timestamptz)', 'integer')}`,
+  // 节点安装事实随心跳上云：每节点最新一行落表，心跳收 fleet_facts，登记快照的节点行带 facts。
+  nodeFacts: `${relation('fleet_node_facts_v1', { node_id: 'uuid', user_id: 'uuid', heartbeat_sequence: 'bigint',
+    received_at: 'timestamptz', observed_at: 'timestamptz', collector_version: 'integer',
+    facts_sha256: 'text', facts: 'jsonb' })}
+    and ${procedure('ci_node_heartbeat_v1(public.clued_agent_bindings,jsonb)', 'jsonb', `p.prosecdef
+      and ${bodyContains("v_facts jsonb:=p_input->'fleet_facts';")}
+      and ${bodyContains("p_input:=p_input-'fleet_delivery'-'fleet_runtime'-'alerts'-'fleet_facts';")}
+      and ${bodyContains("v_facts->>'contract'='clued.independent-ci.fleet-facts/1'")}
+      and ${bodyContains('insert into clued_private.fleet_node_facts_v1 as existing')}`)}
+    and ${procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', `p.provolatile = 's' and not p.prosecdef
+      and ${bodyContains("'facts',case when f.node_id is null then null else jsonb_build_object(")}
+      and ${bodyContains('left join clued_private.fleet_node_facts_v1 f on f.user_id=p_owner')}`)}`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {

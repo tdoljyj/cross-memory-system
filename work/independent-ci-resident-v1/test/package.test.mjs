@@ -374,6 +374,7 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
     { path: 'rollout/fleet/delivery-assets.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/delivery-assets.mjs' },
     { path: 'rollout/fleet/fetch.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/fetch.mjs' },
     { path: 'rollout/fleet/tar.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/tar.mjs' },
+    { path: 'rollout/fleet/package-lifecycle.ps1', source: 'work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1' },
     // cbe653ca 第 4 步卡点 A、B：Linux 槽的工具与槽档案随本代走（runner-slot.mjs 按相对路径读，CluedRunnerSlots --operator-wsl 读档案）
     { path: 'linux/bin/clued-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/clued-runner-slots' },
     { path: 'scripts/ci/self-hosted/node-profiles.json', source: 'scripts/ci/self-hosted/node-profiles.json' },
