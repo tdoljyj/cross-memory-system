@@ -438,10 +438,10 @@ LONG_TERM_HOSTED_JOBS = {
             "gitleaks": "500793777df0ebdcd22e47346f930219c106e8908e82dc7cb474a5e84bad20cf",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
-            "affected-plan": "2942608e7808ba9bea44dc172bd7d640c1402766d37afa1f32881f2d0782a4d3",
-            "affected-part": "70465f0205a0f3f240392add593c368423db84926b73e6b79d596e415febe373",
+            "affected-plan": "25dc6d44d9d6c65bafd011997904c277e7239e1e8c27d8970171d970acdbcee9",
+            "affected-part": "fdfb30fc15c88e81287b232c9aea1269304c1b3eaa08b5451f1777de432ec9e3",
             "affected-part-windows": "3e3d143ad8c51639c5a4f2c66c907a3fd025427e07695b42f1dcabbdf9078d9b",
-            "affected-tests": "7969532682a705680ba18b07bd9debf07c8416748ea883aa7e6913f75b319dc1"
+            "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
