@@ -54,6 +54,8 @@ SCOPE_MIGRATIONS.push('20261230101000_response_reminders_v1.sql', '2026123011000
 SCOPE_MIGRATIONS.push('20261231020000_board_read_tool_v1.sql');
 // Taking the next task adds its branch to the same dispatcher.
 SCOPE_MIGRATIONS.push('20261231090000_work_next_v1.sql');
+// Claiming only a task already held calls the board function that step creates.
+SCOPE_MIGRATIONS.push('20261231100000_work_claim_requires_occupancy_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';
