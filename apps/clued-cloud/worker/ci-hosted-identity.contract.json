@@ -9,13 +9,13 @@
   "door_header_current": "x-whimwren-hosted-identity",
   "not_executed_prefix": "HOSTED_IDENTITY_",
   "rpcs": [
-    "clued_owner_grant_admission_door_v1",
-    "clued_owner_grant_door_consume_v1",
-    "clued_work_claim_adopt_v1",
-    "clued_work_claims_active_v1",
-    "clued_work_merge_slot_holders_v1",
-    "clued_work_merge_slot_return_v1",
-    "clued_work_merge_slot_touch_v1",
-    "clued_work_verify_v1"
+    "whimwren_owner_grant_admission_door_v1",
+    "whimwren_owner_grant_door_consume_v1",
+    "whimwren_work_claim_adopt_v1",
+    "whimwren_work_claims_active_v1",
+    "whimwren_work_merge_slot_holders_v1",
+    "whimwren_work_merge_slot_return_v1",
+    "whimwren_work_merge_slot_touch_v1",
+    "whimwren_work_verify_v1"
   ]
 }

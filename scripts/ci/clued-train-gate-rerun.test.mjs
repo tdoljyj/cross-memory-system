@@ -82,7 +82,10 @@ function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.
   const fetchImpl = async (url, init = {}) => {
     const method = init.method ?? 'GET';
     const u = new URL(String(url));
-    if (u.pathname.endsWith('/rest/v1/rpc/clued_work_verify_v1') && method === 'POST') {
+    // 两个真实调用方打同一个假服务端：scripts/runner/clued-runner-job-started.mjs（decideWithCurrentEpoch）仍发旧名
+    // clued_work_verify_v1（B8-R2 的 S1 未改 scripts/runner），clued-work-admission.mjs 与 clued-train-hosted.mjs 已发新名
+    // whimwren_work_verify_v1（VERIFY_RPC / HOSTED_TRAIN_RPC）。两条都按同一桩应答。
+    if ((u.pathname.endsWith('/rest/v1/rpc/whimwren_work_verify_v1') || u.pathname.endsWith('/rest/v1/rpc/clued_work_verify_v1')) && method === 'POST') {
       const input = JSON.parse(String(init.body ?? '{}'))?.p_input ?? null;
       state.epochCalls.push(input);
       return json(typeof executionCurrent === 'function' ? executionCurrent(input) : executionCurrent);

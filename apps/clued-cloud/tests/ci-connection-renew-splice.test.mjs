@@ -153,10 +153,10 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
     t.mock.method(globalThis, 'fetch', async (url, init) => {
       const rpc = new URL(url).pathname.split('/').pop();
       const p = JSON.parse(init.body);
-      if (rpc === 'clued_ci_connection_renew_trust_v1')
+      if (rpc === 'whimwren_ci_connection_renew_trust_v1')
         return Response.json(await gateway('select public.clued_ci_connection_renew_trust_v1($1,$2,$3,$4) v',
           [p.p_project_id, p.p_node_id, p.p_fingerprint, p.p_source]));
-      assert.equal(rpc, 'clued_ci_connection_renew_v1');
+      assert.equal(rpc, 'whimwren_ci_connection_renew_v1');
       return Response.json(await gateway('select public.clued_ci_connection_renew_v1($1) v', [p.p_input]));
     });
 

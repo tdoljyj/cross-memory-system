@@ -15,7 +15,7 @@ import { contractFixture } from './fleet-node-contract-fixture.mjs';
 import { ACCEPT_NOTICE_RPC, VERSION_PREFIX_RPC, acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { heartbeatPayload, supabaseHeartbeatTransport } from '../../../work/independent-ci-resident-v1/src/companion-heartbeat.mjs';
 import { grantClient } from '../../../work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
-import { cluedRpc, ownerReviewDoor } from '../../../scripts/ci/clued-work-admission.mjs';
+import { OWNER_REVIEW_ACTION, cluedRpc, ownerReviewDoor } from '../../../scripts/ci/clued-work-admission.mjs';
 import { createMergeTrainNativeWriter } from '../../../scripts/ci/clued-merge-train-native.mjs';
 import { createMergeSlotNative } from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/merge-slot-native.mjs';
 
@@ -98,6 +98,13 @@ test('fleet node contract: the package clients against the migrations', async t 
     const door = await ownerReviewDoor(f.seams.fetch, env, f.repository, hex('b', 40), null, null, { delays: [] });
     assert.ok(['granted', 'pending'].includes(door.kind), JSON.stringify(door));
     assert.equal(door.resource, `repo:${f.repository}/${hex('b', 40)}`);
+    // An older node still sends the published old name (the merge train inventory names it too); the old-name shim
+    // (20261218000000) answers it with the same door, so the coverage gate sees the old name called.
+    const shim = await cluedRpc(f.seams.fetch, env, null, 'clued_owner_grant_admission_door_v1',
+      { action: OWNER_REVIEW_ACTION, resources: [door.resource] });
+    assert.equal(shim.status, 200, JSON.stringify(shim.body));
+    assert.equal(shim.body.status, 'ok', JSON.stringify(shim.body));
+    assert.equal(shim.body.admitted === true ? 'granted' : 'pending', door.kind);
   });
 
   // The package still names the published old RPC name (the old-name shim answers it); the coverage gate counts that name.

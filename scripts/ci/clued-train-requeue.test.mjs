@@ -119,7 +119,7 @@ const NOT_AUTHORIZED = { status: 'ok', guard_required: true, epoch_current: fals
 test('H1 green admission check, new epoch authorized but not yet admitted: the newest admission run is re-run', async () => {
   const { posts, rpcCalls } = await run({ conclusion: 'success', runs: [attempt(1, 0)], current: NEW_EPOCH });
   assert.deepEqual(posts, RERUN);
-  assert.deepEqual(rpcCalls, [{ name: 'clued_work_verify_v1', input: { action: 'execution_current', repository: 'owner/repository',
+  assert.deepEqual(rpcCalls, [{ name: 'whimwren_work_verify_v1', input: { action: 'execution_current', repository: 'owner/repository',
     head_sha: 'a'.repeat(40), pr_ref: 'owner/repository#7', target_branch: 'main' } }]);
 });
 test('H2 epoch_current, not authorized, no execution_current answer, or no rpc at all: green admission is not re-run', async () => {
@@ -147,7 +147,7 @@ test('H4 a failed admission check keeps its own paths: authorized_current never 
 test('H5 the new-epoch observation asks for the PR base branch, not a hard-coded main', async () => {
   const { posts, rpcCalls } = await run({ conclusion: 'success', runs: [attempt(1, 0)], current: NEW_EPOCH, base: 'release/v2' });
   assert.deepEqual(posts, RERUN);
-  assert.deepEqual(rpcCalls, [{ name: 'clued_work_verify_v1', input: { action: 'execution_current', repository: 'owner/repository',
+  assert.deepEqual(rpcCalls, [{ name: 'whimwren_work_verify_v1', input: { action: 'execution_current', repository: 'owner/repository',
     head_sha: 'a'.repeat(40), pr_ref: 'owner/repository#7', target_branch: 'release/v2' } }]);
 });
 // f6c8dcd7 O-a：pulls 回包里的 base.ref 读不出时不再回退到 main，直接当否（连 execution_current 都不问），与“任何读不出都当否”一致。
@@ -241,7 +241,7 @@ test('H9 one hostedBeat finally runs hostedRequeue and hostedGateRerun: both re-
     else process.env.CLUED_SUPABASE_PUBLISHABLE_KEY = saved.key;
   }
   // hostedRequeue：新 epoch 已授权 → 重跑准入运行 500（execution_current 问的是该 head 的 base.ref）。
-  assert.deepEqual(rpcCalls, [{ name: 'clued_work_verify_v1', input: { action: 'execution_current', repository: REPO, head_sha: HEAD,
+  assert.deepEqual(rpcCalls, [{ name: 'whimwren_work_verify_v1', input: { action: 'execution_current', repository: REPO, head_sha: HEAD,
     pr_ref: `${REPO}#7`, target_branch: 'main' } }]);
   // hostedGateRerun：epoch_current 为真 → 重跑门运行 600，并记一行 gate_rerun rerun。
   assert.deepEqual(posts.filter(p => p === '/actions/runs/600/rerun').length, 1, lines.join('\n'));
