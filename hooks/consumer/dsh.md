@@ -5,7 +5,7 @@
 
 记忆唯一事实源（个人数据仅存 Whimwren 服务端；克隆内 `memory\` 为只读导出快照视图，绝不做写入目标）：
 
-- 个人数据（画像 / 笔记 / 个人决定 / 约束 / 已否决项）：Whimwren global 档，服务端单点读写（见第八节）；git 与本地不存在副本。
+- 个人数据：身份、偏好和对所有 AI 的要求在 Whimwren profile 档；其余非项目内容（笔记 / 个人决定 / 已否决项）在 Whimwren global 档。服务端单点读写（见第八节）；git 与本地不存在副本。
 - 项目数据（项目状态 / 待办 / 项目决定）：Whimwren 对应 project 档；本地读克隆内 `memory\` 只读导出快照视图（经镜像落到端侧 memory 目录）。
 - 旧五文件（画像.md / 状态.md / 决策.md / 待办.md / 归档.md）为已废弃旧路径，不再维护；召回按第二节映射。
 - 召回索引：克隆内 `memory\index.json`（事件元数据快照，按 id 索引；不覆盖第二节映射）。
@@ -25,23 +25,23 @@
 
 ## 二、Recall Planner（最小召回，命中加载时执行）
 
-下表为召回映射（个人类 → Whimwren global；项目类 → 仓库只读导出视图）：
+下表为召回映射（身份、偏好和对所有 AI 的要求 → Whimwren profile；其余非项目内容 → Whimwren global；项目类 → 仓库只读导出视图）：
 
 | 类型 | 内容 | 召回范围（段级，按需只读对应标题段） |
 |---|---|---|
-| L1 Identity | 职业、长期身份、角色 | Whimwren global（个人类，按需读） |
-| L2 Preference | 喜好、审美、工作习惯、工具偏好 | Whimwren global（个人类，按需读） |
+| L1 Identity | 职业、长期身份、角色 | Whimwren profile（按需读） |
+| L2 Preference | 喜好、审美、工作习惯、工具偏好 | Whimwren profile（按需读） |
 | L3 Project | 当前项目、目标、技术栈、长期决策 | 仓库 `memory/` 只读导出快照视图 |
 | L4 History | 过去做过什么、尝试过什么、旧决定 | Whimwren global 历史记录 + 仓库只读归档视图（按需查） |
-| L5 Constraint | 禁止项、预算、必须兼容、已否决方案 | Whimwren global 决定/约束记录（含已否决方案；必读，防复活已否决项） |
+| L5 Constraint | 禁止项、预算、必须兼容、已否决方案 | 对所有 AI 的要求读 Whimwren profile（开始会话时返回索引）；其余读 Whimwren global 决定/约束记录（含已否决方案；必读，防复活已否决项） |
 | L6 Temporary Context | 当前任务/本轮调试 | 不入库、不召回（会话内处理） |
 
-标准召回组合（在研项目或跨多类别）：Whimwren global 画像 + 偏好 + 决定/约束；项目类读仓库导出视图的状态 + 待办。查历史审计细节才按需查归档视图。
+标准召回组合（在研项目或跨多类别）：Whimwren profile 画像 + 偏好 + 对所有 AI 的要求，Whimwren global 决定/约束；项目类读仓库导出视图的状态 + 待办。查历史审计细节才按需查归档视图。
 
 ## 三、读前对齐（仅在命中加载时执行）
 
 1. 运行（T0 绝不触发；命中 T1–T4 时显式声明召回范围，作为「读前判断」的代码锚点）：`python "%USERPROFILE%\.dsh\projects\cross-memory-system\sync-memory.py" pull`（pull = fetch 远端 + 快照校验 + 镜像到端侧 memory 目录 + 钩子投影刷新；脚本退出码非 0 即失败，须告知用户失败原因后再决定继续与否）。
-2. pull 完成后（个人数据不走 git）按第二节映射召回：个人类读 Whimwren global 按需；项目类读仓库导出视图。
+2. pull 完成后（个人数据不走 git）按第二节映射召回：个人类按需读 Whimwren profile 或 global；项目类读仓库导出视图。
 
 缓存语义：代码与导出快照以仓库为真值（读前 pull 即版本校验，不一致必须重取）；个人数据以 Whimwren 服务端为唯一事实源，不存在本地或 git 副本，不参与 pull/push。
 
@@ -56,7 +56,7 @@
 
 ## 四、Memory Change Detector + 写入纪律（按需写入与上传）
 
-- **写入触发**：本轮产生稳定的个人/项目信息（新进展、新决策、新否决、待办变化、用户纠正、T4 明确记忆）才写 Whimwren（个人 → global 档，项目 → project 档）；个人数据不写 git 文件。判定输出：NO_CHANGE / NEW_MEMORY / UPDATE_MEMORY / SUPERSEDE_MEMORY / DELETE_MEMORY。
+- **写入触发**：本轮产生稳定的个人/项目信息（新进展、新决策、新否决、待办变化、用户纠正、T4 明确记忆）才写 Whimwren（身份、偏好和对所有 AI 的要求 → profile 档，其余非项目内容 → global 档，项目 → project 档；没有该档写权限时说明缺哪项权限，不改存别处）；个人数据不写 git 文件。判定输出：NO_CHANGE / NEW_MEMORY / UPDATE_MEMORY / SUPERSEDE_MEMORY / DELETE_MEMORY。
 - **代码/文档上传触发**：仅当本轮实际改动了仓库源代码 / 文档才走 git 收尾（个人数据写入不触发 git 同步）：
   1. 在克隆目录内以 DSH 端身份提交：只 add 实际改动文件 → `git -c user.name="DSH@TURING" -c user.email="tdoljyj@users.noreply.github.com" commit -m "[DSH@TURING] <变更文件清单>"`；
   2. `git push` 后立即用 `git ls-remote origin main` 对比远端真实 commit 确认已推送（勿依赖本地 git status 的 ahead 显示——沙盒 overlay 拦截 tracking ref 写入时本地引用可能失真）。
@@ -96,9 +96,9 @@
 
 ## 八、个人资料同步政策（补编 v2，2026-12-21）
 
-- 唯一事实源与读写模式：个人画像 / 笔记 / 决定等个人数据的唯一事实源 = Whimwren 服务端（个人数据 → global 档，项目数据 → 对应 project 档）；服务端单点读写：agent 经 Owner 授权连接直接读写 Whimwren，不在 git 或本地维护任何个人数据副本（决定 cb44da52-2d36-45fe-b361-f32dfe3d08fb）。
+- 唯一事实源与读写模式：个人画像 / 笔记 / 决定等个人数据的唯一事实源 = Whimwren 服务端（身份、偏好和对所有 AI 的要求 → profile 档，其余非项目内容 → global 档，项目数据 → 对应 project 档）；服务端单点读写：agent 经 Owner 授权连接直接读写 Whimwren，不在 git 或本地维护任何个人数据副本（决定 cb44da52-2d36-45fe-b361-f32dfe3d08fb）。
 - git 边界：git 仓库只存放项目源代码源文件（脚本、文档、测试），不存放个人数据；不做 git 镜像、过渡期双写、个人数据触发式同步（v1 补编的只读镜像 / 双写 / 触发拉回机制作废）。
-- 召回映射：L1 身份 / L2 偏好 / L5 约束等个人类召回来源 = Whimwren global（触发式按需读，禁定时 / 启动自动化）；项目类相关记忆仍按既有 git 流程（仓库 `memory/` 只读导出视图）。
+- 召回映射：L1 身份 / L2 偏好 / 对所有 AI 的 L5 约束，召回来源 = Whimwren profile；其余非项目的历史、决定和约束 = Whimwren global。开始会话时可返回常驻要求的索引，其余个人内容触发式按需读，禁定时自动化；项目类相关记忆仍按既有 git 流程（仓库 `memory/` 只读导出视图）。
 - 写入纪律：个人数据写入只落 Whimwren；git 提交仅用于源代码与项目文档变更（身份 `DSH@TURING`）。
 
 ## 九、钩子投影机制（2026-12-21 补编）

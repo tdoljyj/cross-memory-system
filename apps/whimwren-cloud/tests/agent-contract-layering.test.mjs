@@ -26,6 +26,7 @@ const mainMergeDiscovery = JSON.parse(await readFile(new URL('./fixtures/agent-c
 const prEndReleaseServedOnly = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v65-v66-map.json', import.meta.url), 'utf8'));
 const releasePrOpen = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v66-v67-map.json', import.meta.url), 'utf8'));
 const whimwrenNames = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v67-v68-map.json', import.meta.url), 'utf8'));
+const profileScope = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v69-v70-map.json', import.meta.url), 'utf8'));
 const projectDeleteMerge = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v68-v69-map.json', import.meta.url), 'utf8'));
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 
@@ -55,14 +56,32 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // the served path to /whimwren-agent.md, nothing else. Its map is one whole-line
 // replacement per changed line, each successor line unique in the served text.
 // ad79a32e: v69 makes Project delete and merge public writes; only the version line and the §4 write list move.
+// 7d3fccaf: v70 sends identity, preferences and rules for every AI to the profile scope.
+function v69Source() {
+  assert.equal(profileScope.schema, 'clued.agent-contract-profile-scope-successor/1');
+  assert.equal(profileScope.source_version, 69);
+  assert.equal(profileScope.target_version, 70);
+  assert.deepEqual(profileScope.edits[0], { id: 'version', before: 'Contract version: 69', after: 'Contract version: 70' });
+  assert.equal(profileScope.edits.length, 7);
+  assert.equal(sha256(source), profileScope.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...profileScope.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact profile scope successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), profileScope.source_document_normalized_sha256);
+  return restored;
+}
+
 function v68Source() {
+  const served = v69Source();
   assert.equal(projectDeleteMerge.schema, 'clued.agent-contract-project-delete-merge-successor/1');
   assert.equal(projectDeleteMerge.source_version, 68);
   assert.equal(projectDeleteMerge.target_version, 69);
   assert.deepEqual(projectDeleteMerge.edits[0], { id: 'version', before: 'Contract version: 68', after: 'Contract version: 69' });
   assert.equal(projectDeleteMerge.edits.length, 2);
-  assert.equal(sha256(source), projectDeleteMerge.target_document_normalized_sha256);
-  let restored = source;
+  assert.equal(sha256(served), projectDeleteMerge.target_document_normalized_sha256);
+  let restored = served;
   for (const { id, before, after } of [...projectDeleteMerge.edits].reverse()) {
     assert.equal(restored.split(after).length - 1, 1, `${id}: exact Project delete/merge successor text`);
     restored = restored.replace(after, before);
@@ -510,7 +529,7 @@ test('the mandatory work-claim core remains within 500 words', () => {
   assert.ok(words > 0 && words <= 500, `§1.7 has ${words} words`);
 });
 
-test('all 24 v46 blocks remain in the frozen v47 base after only declared v48-v69 successor edits', () => {
+test('all 24 v46 blocks remain in the frozen v47 base after only declared v48-v70 successor edits', () => {
   assert.equal(map.schema, 'clued.agent-contract-claim-move/1');
   assert.equal(map.blocks.length, 24);
   assert.equal(map.blocks.reduce((count, row) => count + row.reference_edits.length, 0), 9);

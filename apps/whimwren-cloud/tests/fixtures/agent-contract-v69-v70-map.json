@@ -1,0 +1,44 @@
+{
+  "schema": "clued.agent-contract-profile-scope-successor/1",
+  "source_version": 69,
+  "target_version": 70,
+  "source_document_normalized_sha256": "ad641d595738a435fbbf34ec40a75ffcce62162aae0af598d6dd2c9af93cd5af",
+  "target_document_normalized_sha256": "532aa26fc860a5af8aaffc77e68be7ebfeaec78b9ce50f714ecff6aad5bb57dd",
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 69",
+      "after": "Contract version: 70"
+    },
+    {
+      "id": "line-10",
+      "before": "2. A generic task that needs no personal or project context reads nothing. Every other session calls `whimwren_session_resume` first. `context_key` is `global` (default) or `project:<canonical_project_id>`; a development resource UUID is a `context_id`, not a session key.",
+      "after": "2. A generic task that needs no personal or project context reads nothing. Every other session calls `whimwren_session_resume` first. `context_key` is `global` (default), `profile` (the Owner's personal profile) or `project:<canonical_project_id>`; a development resource UUID is a `context_id`, not a session key."
+    },
+    {
+      "id": "line-13",
+      "before": "5. Resume returns resident constraints (`active_constraints`, decisions the Owner marked as standing rules) as an index: `id`, `title`, `scope`, `version`, `updated_at` and a one-line `summary`. `summary_is_full_text: true` means the summary is the whole text. Read the index in full. Before you act in an area a constraint covers, or when its title or summary may bear on your work, read its full text by resuming again with `constraint_ids` (up to 50 ids, returned in full inside the index); do not act on a summary alone. `constraint_view: \"full\"` returns every constraint in full.",
+      "after": "5. Resume returns resident constraints (`active_constraints`, profile facts and decisions the Owner marked as standing rules) as an index: `id`, `title`, `scope`, `version`, `updated_at` and a one-line `summary`. `summary_is_full_text: true` means the summary is the whole text. Read the index in full. Before you act in an area a constraint covers, or when its title or summary may bear on your work, read its full text by resuming again with `constraint_ids` (up to 50 ids, returned in full inside the index); do not act on a summary alone. `constraint_view: \"full\"` returns every constraint in full."
+    },
+    {
+      "id": "line-33",
+      "before": "1. For current work, read Global registry and priority first, then Project State, Task and Decision within authorized scope. Read Log or Archive only when history or evidence is needed. Active Event truth carriers are separate current sources; checkpoint absorption does not retire them. Read profile facts only when identity or preference matters.",
+      "after": "1. For current work, read Global registry and priority first, then Project State, Task and Decision within authorized scope. Read Log or Archive only when history or evidence is needed. Active Event truth carriers are separate current sources; checkpoint absorption does not retire them. Read profile facts only when identity or preference matters; the resident constraint index of §1 is the exception."
+    },
+    {
+      "id": "line-36",
+      "before": "4. Resolve Projects by canonical ID. A mention is not a Project. To find something whose scope you do not know, call `whimwren_search_context` without `context_key` (or with `scope: \"all\"`): it searches Global and every project you may read. A search with no match is not evidence that the record does not exist; say so rather than reporting it as absent.",
+      "after": "4. Resolve Projects by canonical ID. A mention is not a Project. To find something whose scope you do not know, call `whimwren_search_context` without `context_key` (or with `scope: \"all\"`): it searches Global, every project you may read and, with its own read grant, the personal profile. A search with no match is not evidence that the record does not exist; say so rather than reporting it as absent."
+    },
+    {
+      "id": "line-47",
+      "before": "| The Owner states a standing preference or rule | `decision` with `type_fields.constraint: true`, or `profile_fact` | `user_explicit` |",
+      "after": "| The Owner states who they are, a preference, or a rule for every AI | `profile_fact` with `scope: profile`; a standing rule also sets `type_fields.constraint: true`. A preference or rule for one project only is a `decision` in that project, with `type_fields.constraint: true` when it is standing. Without a write grant on that scope, say which grant is missing; do not save it elsewhere | `user_explicit` |"
+    },
+    {
+      "id": "line-118",
+      "before": "5. A checkpoint covers only events of its own `context_key`. Project-scope writes belong to that project's context: resume with `context_key` `project:<id>`, reconcile, and checkpoint there with those writes' event IDs. Global writes are checkpointed in a global session. Never list one context's events in another context's checkpoint; when a context has nothing to absorb, pass an empty `event_ids`.",
+      "after": "5. A checkpoint covers only events of its own `context_key`. Project-scope writes belong to that project's context: resume with `context_key` `project:<id>`, reconcile, and checkpoint there with those writes' event IDs. Global writes are checkpointed in a global session. The `profile` context takes no checkpoint. Never list one context's events in another context's checkpoint; when a context has nothing to absorb, pass an empty `event_ids`."
+    }
+  ]
+}
