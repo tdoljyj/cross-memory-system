@@ -36,7 +36,7 @@ From 2026-11-08 to 2026-11-15, 61 of the 80 merges into `main` changed
 ## 2. Rule
 
 1. A component's version is a release label. It changes only when someone
-   raises it on purpose (`clued_components.py bump`), never automatically and
+   raises it on purpose (`whimwren_components.py bump`), never automatically and
    never as a condition for merging a content change, except under item 6. It
    never goes down.
 2. What a component's files are is their content digest (v0.2 §1 formula),
@@ -65,7 +65,7 @@ A host without a checkout (claude.ai, Codex outside the repository) can only
 compare version numbers. So the scripted Skill publishing entries refuse to
 publish Skill files that differ from what their version meant when it first
 reached the checkout's first-parent history
-(`clued_components.unreleased_change`): `scripts/update_whimwren_skills.py`
+(`whimwren_components.unreleased_change`): `scripts/update_whimwren_skills.py`
 (install, not `--check`) and `plugins/whimwren/build_bundle.py --out`. Same
 number, other content never ships from them; the publisher bumps first. A
 shallow checkout or an uncommitted bump is refused, not guessed. The Claude

@@ -1827,7 +1827,7 @@ Event【提议，OQ-15】：沿用 IF S5 先例，成功的写操作经 `m1_appe
 | `whimwren_integration_verify` | `verify_v1` | false / false / true / true | `kind ∈ {canonical_baseline, ready_profile}`；Worker 注入 `transport` |
 | `whimwren_integration_revoke` | `revoke_self_v1` | false / **true** / true / true | 用户经 Host 发起的 Integration 撤销；总会撤销调用方同一 provider-connection 身份的 Binding；还有其他身份的 Binding 时为部分撤销，并提示由 Owner 在 Whimwren 中撤销整个 Integration（§10.10） |
 
-所需 scope：这些是“连接自身”操作，不读写用户 context。现有 `publicToolPolicies` 只能表达 Whimwren 数据 scope；空数组会被 `publishTool` 描述为“Public metadata call”，这是错误的。【提议】在 S2a 统一注册表中新增策略属性 `connectionSelf: true`，`_meta["clued/requiredScopes"] = []`，`_meta["whimwren/authentication"] = "binding"`；在 S2a 落地前，Integration 工具组使用 `["context:read"]` 作为最小声明，并在描述中写明“connection-self operation”（OQ-12）。
+所需 scope：这些是“连接自身”操作，不读写用户 context。现有 `publicToolPolicies` 只能表达 Whimwren 数据 scope；空数组会被 `publishTool` 描述为“Public metadata call”，这是错误的。【提议】在 S2a 统一注册表中新增策略属性 `connectionSelf: true`，`_meta["whimwren/requiredScopes"] = []`，`_meta["whimwren/authentication"] = "binding"`；在 S2a 落地前，Integration 工具组使用 `["context:read"]` 作为最小声明，并在描述中写明“connection-self operation”（OQ-12）。
 
 ### 12.3 注册方式（与 S2a 统一注册表一致）
 

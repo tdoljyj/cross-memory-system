@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-__version__ = "1.0.7"
+__version__ = "1.0.8"
 
 WRITE_TOOLS = (
     "whimwren_record_mutate",
@@ -649,8 +649,8 @@ def save_reported(path: Path, keys: set[str]) -> None:
 
 
 def main() -> int:
-    # Whimwren rename B7: the old CLUED_ name is still read; removed in the final clean-up batch.
-    switch = os.environ.get("WHIMWREN_CAPTURE_GUARD") or os.environ.get("CLUED_CAPTURE_GUARD", "")
+    # B8: legacy switch fallback removed.
+    switch = os.environ.get("WHIMWREN_CAPTURE_GUARD", "")
     if switch.lower() == "off":
         return 0
     try:

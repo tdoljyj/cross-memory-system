@@ -996,8 +996,8 @@ class HookLauncherTest(unittest.TestCase):
     def test_named_interpreter_is_used_without_probing(self):
         for name in ("python3", "python", "py"):
             self.fake(name, STUB)
-        # Whimwren rename B7: the old CLUED_ name is still read.
-        for variable in ("WHIMWREN_HOOK_PYTHON", "CLUED_HOOK_PYTHON"):
+        # Whimwren hook reads the new interpreter override name.
+        for variable in ("WHIMWREN_HOOK_PYTHON",):
             with self.subTest(variable=variable):
                 result = self.launch(**{variable: sys.executable})
                 self.assertEqual((result.returncode, result.stdout), (3, "PAYLOAD"), result.stderr)

@@ -379,7 +379,7 @@ B 上的第 8 段尝试：
 
 - 只有 on 模式第 10 段的 `OPEN_FRONT_BATCH` 能产生带 S 的排队行（`queue.mjs#offerFront`）；
 - 每个 head 最多两次车头批次（`FRONT_BATCHES_PER_HEAD`）；
-- 车头批次全部本地跑（`RELAY_TRAIN_FRONT_LOCAL`），作业 `job/3` 带 S；bundle 里 S 放在 `refs/clued-test/<S>`。
+- 车头批次全部本地跑（`RELAY_TRAIN_FRONT_LOCAL`），作业 `job/3` 带 S；bundle 里 S 放在 `refs/whimwren-test/<S>`。
 
 ### 7.3 稳态流程
 

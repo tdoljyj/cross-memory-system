@@ -9,7 +9,7 @@ bypass. First occurrence: 2026-10-05, #552 → #553 (Owner Decision `7e006aa4`).
 
 `.github/workflows/whimwren-work-admission.yml` runs on `pull_request_target` and
 checks out the **default branch**. It runs `main`'s copy of
-`scripts/ci/clued-work-admission.test.mjs` (and the other self-tests in that
+`scripts/ci/whimwren-work-admission.test.mjs` (and the other self-tests in that
 step) before it evaluates the claim. When that self-test fails on `main`:
 
 - the admission step is skipped and the clued-admission App posts
@@ -21,7 +21,7 @@ step) before it evaluates the claim. When that self-test fails on `main`:
   so nothing can merge.
 
 Typical cause: a pull request changes something the self-test pins (for example a
-new gated workflow that the hard-coded lists in `clued-work-admission.test.mjs`
+new gated workflow that the hard-coded lists in `whimwren-work-admission.test.mjs`
 do not name). That pull request itself passes, because its admission ran
 `main`'s older self-test.
 
@@ -40,7 +40,7 @@ fails the same tests:
 ```sh
 git fetch origin main
 git worktree add /tmp/main-check origin/main
-cd /tmp/main-check && node --test scripts/ci/clued-work-admission.test.mjs
+cd /tmp/main-check && node --test scripts/ci/whimwren-work-admission.test.mjs
 ```
 
 If `main` passes, the failure belongs to the pull request; do not use this runbook.
