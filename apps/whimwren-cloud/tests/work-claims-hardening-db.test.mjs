@@ -229,27 +229,32 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     assert.equal(await relations(), 0);
     committed(await release(tokens.A, bound));
 
-    // --- Concurrency caps (migration 20261002060001): 3 per session, 10 per
-    // Binding across sessions; a claim without holder_session_ref counts in
+    // --- Concurrency caps (migration 20261002060001): 3 per session, 20 per
+    // Binding across sessions (10 until 20261228010000); a claim without holder_session_ref counts in
     // a group of its own. ---
     const capClaim = async (token, session, label) => call(token, 'whimwren_work_claim_v1', {
       scope: 'global', idempotency_key: uuid(), task_id: await createTask(`cap ${label}`),
       write_set: [`cap/${label}`], ...(session ? { holder_session_ref: session } : {}) });
+    // The Binding cap is what is counted here, not the rate of new claims (30 at once).
+    const refill = () => admin.query("delete from whimwren_private.work_claim_rate_buckets_v1 where user_id=$1 and bucket_kind='binding'", [userId]);
+    await refill();
     const live = [];
     for (let i = 0; i < 3; i += 1) live.push(committed(await capClaim(tokens.A, 's1', `s1-${i}`)).claim);
     let over = await capClaim(tokens.A, 's1', 's1-over');
     assert.equal(over.error_code, 'work_claim_budget_exhausted', JSON.stringify(over));
     assert.deepEqual([over.limit, over.max_active_per_session, over.max_active_per_binding, over.active, over.active_binding],
-      ['max_active_per_session', 3, 10, 3, 3]);
+      ['max_active_per_session', 3, 20, 3, 3]);
     // Another session of the same Binding is not blocked by s1.
-    for (let i = 0; i < 3; i += 1) live.push(committed(await capClaim(tokens.A, 's2', `s2-${i}`)).claim);
-    for (let i = 0; i < 3; i += 1) live.push(committed(await capClaim(tokens.A, 's3', `s3-${i}`)).claim);
+    for (const session of ['s2', 's3', 's4', 's5', 's6']) {
+      for (let i = 0; i < 3; i += 1) live.push(committed(await capClaim(tokens.A, session, `${session}-${i}`)).claim);
+    }
     // Claims without a session share one group of their own.
-    live.push(committed(await capClaim(tokens.A, null, 'none-0')).claim);
-    // Ten live claims on the Binding: an eleventh is refused even from a fresh session.
-    over = await capClaim(tokens.A, 's4', 's4-0');
+    for (let i = 0; i < 2; i += 1) live.push(committed(await capClaim(tokens.A, null, `none-${i}`)).claim);
+    // Twenty live claims on the Binding: a twenty-first is refused even from a fresh session.
+    assert.equal(live.length, 20);
+    over = await capClaim(tokens.A, 's7', 's7-0');
     assert.equal(over.error_code, 'work_claim_budget_exhausted', JSON.stringify(over));
-    assert.deepEqual([over.limit, over.active, over.active_session], ['max_active_per_binding', 10, 0]);
+    assert.deepEqual([over.limit, over.active, over.active_session], ['max_active_per_binding', 20, 0]);
     // Another Binding of the same user has its own budget.
     const other = committed(await capClaim(tokens.B, 's1', 'b-s1')).claim;
     // Releasing one claim of s1 frees a slot for s1 and for the Binding.
@@ -258,7 +263,8 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     for (const c of live) committed(await release(tokens.A, c));
     committed(await release(tokens.B, other));
     const profile = (await admin.query('select whimwren_private.work_claim_profile_v1() p')).rows[0].p;
-    assert.deepEqual([profile.max_active_per_session, profile.max_active_per_binding], [3, 10]);
+    assert.deepEqual([profile.max_active_per_session, profile.max_active_per_binding], [3, 20]);
+    await refill();
 
     // --- The session cap counts only claims in hand (Task e642d087): a claim
     // whose Task has an open PR relation is delivered and waits on the train,
@@ -321,9 +327,13 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     over = await refusedOver('u1', 'u1-over');
     assert.deepEqual([over.limit, over.active, over.delivered, over.active_binding], ['max_active_per_session', 3, 3, 10]);
     // 4. The Binding cap counts delivered claims, 'unknown' ones too: with
-    // ten live claims (three of them 'unknown') an empty session is refused.
+    // twenty live claims (three of them 'unknown') an empty session is refused.
+    const filler = [];
+    for (let i = 0; i < 10; i += 1) filler.push(await handClaim(`f${Math.floor(i / 3)}`, `fill-${i}`));
     over = await refusedOver('x2', 'x2-over');
-    assert.deepEqual([over.limit, over.active, over.active_session], ['max_active_per_binding', 10, 0]);
+    assert.deepEqual([over.limit, over.active, over.active_session], ['max_active_per_binding', 20, 0]);
+    for (const c of filler) committed(await release(tokens.B, c));
+    await refill();
     // 2. A PR that ended no longer delivers its Task. GitHub's closed fact
     // (the resident's reconcile) ends #911 and releases u1-0; a new claim of
     // the same Task is in hand again and counts against u1.
@@ -518,11 +528,12 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     for (let i = 0; i < 3; i += 1) await handClaim('h3', `h3-${i}`);
     const intoHands = await handOver('h3', 'h3');
     assert.equal(intoHands.error_code, 'work_claim_budget_exhausted', JSON.stringify(intoHands));
-    // Ten live claims on B (3 h1 + the two handed over + 3 h3 + 2 h4): an
-    // empty session is still refused by the Binding cap.
-    for (let i = 0; i < 2; i += 1) await handClaim('h4', `h4-${i}`);
-    assert.equal(await liveOnB(), 10);
-    const intoFullBinding = await handOver('h5', 'h5');
+    // Twenty live claims on B (3 h1 + the two handed over + 3 h3 + 12 h4 to
+    // h7): an empty session is still refused by the Binding cap.
+    await refill();
+    for (let i = 0; i < 12; i += 1) await handClaim(`h${4 + Math.floor(i / 3)}`, `h4-${i}`);
+    assert.equal(await liveOnB(), 20);
+    const intoFullBinding = await handOver('h8', 'h8');
     assert.equal(intoFullBinding.error_code, 'work_claim_budget_exhausted', JSON.stringify(intoFullBinding));
 
     // The column is not writable through the client role, and verify is

@@ -101,7 +101,7 @@ function handoverText(claim: Json, key: string, receiptId: string) {
     "lease_key: " + key,
     "先调用 whimwren_work_renew：带上面的 scope、claim_id、fence、lease_version 和 lease_key，progress_ref 用 handover:"
       + receiptId + "，再带上你的 holder_session_ref 和 holder_label。之后每次续租和释放都带最新的 lease_key"
-      + "（换了连接身份时续租会返回新钥匙）。不要把钥匙写进文件、提交、PR、记录或日志。",
+      + "（换了连接身份时续租会返回新钥匙）。钥匙要写在只有你这个会话能看到的地方，就是你自己的上下文和压缩摘要。每次压缩，必须把当前钥匙一字不差写进摘要，不写就会丢。别处一律不写。",
   ].join("\n");
 }
 

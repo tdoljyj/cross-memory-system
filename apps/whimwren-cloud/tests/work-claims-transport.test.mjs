@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
@@ -31,6 +31,7 @@ const bindingToken = `whimwren_bnd_${'w'.repeat(43)}`;
 const LEASE_KEY_PATTERN = '^(?:whimwren_lk_[0-9a-f]{64}|clued_lk_[0-9a-f]{64})$';
 const oauthToken = 'account-or-legacy-oauth-token';
 const WORK_TOOLS = ['whimwren_work_claim', 'whimwren_work_renew', 'whimwren_work_release', 'whimwren_work_verify', 'whimwren_work_takeover'];
+const RESUME_NEXT_STEP = "Claims this session made or took over: renew from 30 minutes before expires_at, as in your notes. A claim in your notes that is not listed has ended: if work remains, claim the Task again before writing. Leave other sessions' claims alone.";
 const require=createRequire(import.meta.url);
 
 function mcp(token, name, args = {}, id = 1) {
@@ -140,7 +141,7 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
       [200, 80, 200], name);
   }
   assert.match(byName.whimwren_work_renew.description, /work_claim_lease_key_required/);
-  assert.match(byName.whimwren_work_claim.description, /lease_key is the claim's private key: keep it in this session only/);
+  assert.match(byName.whimwren_work_claim.description, /lease_key is the claim's private key: keep it in your own context and compaction summary, copied exactly at every compaction, and nowhere else;/);
   assert.match(byName.whimwren_work_claim.description, /A continuation takes none/);
   assert.match(byName.whimwren_work_release.inputSchema.properties.evidence_ref.description, /continue without a token/);
   assert.equal(byName.whimwren_work_claim._meta['whimwren/scopeEnforcement'], 'server-side');
@@ -573,6 +574,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
     agent_contract_sha256: CONTRACT_SHA256,
     active_work_claims: claims.active_work_claims,
     active_work_claim_count: 1,
+    active_work_claims_next_step: RESUME_NEXT_STEP,
     tasks_left_open: claims.tasks_left_open,
     work_claim_profile: claims.work_claim_profile,
   };
@@ -612,6 +614,16 @@ test('resume folds in contract_version and the live claims; a failed claims read
     } finally { restore(); }
   }
 
+  // No live claim: the line is still there, because a claim in the notes that is not listed has ended.
+  {
+    const { restore } = mockFetch(({ rpc }) => Response.json(rpc === 'whimwren_work_claims_active_v1' ? { ...claims, active_work_claims: [] } : resume));
+    try {
+      const response = await worker.fetch(mcp(bindingToken, 'whimwren_session_resume', { context_key: 'global' }), enabled, ctx);
+      const result = (await response.json()).result.structuredContent;
+      assert.deepEqual([result.active_work_claim_count, result.active_work_claims_next_step], [0, RESUME_NEXT_STEP]);
+    } finally { restore(); }
+  }
+
   // Flag off: contract identity remains present and only the restore RPC runs.
   {
     const { calls, restore } = mockFetch(handler);
@@ -641,6 +653,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
       assert.equal(result.structuredContent.contract_version, CONTRACT_VERSION);
       assert.equal(result.structuredContent.active_work_claims, null);
       assert.equal(result.structuredContent.active_work_claims_unavailable, true);
+      assert.equal('active_work_claims_next_step' in result.structuredContent, false, 'a failed read does not say a claim ended');
       assert.equal(result.structuredContent.session_token, 'session-test');
     } finally { restore(); }
   }
@@ -669,4 +682,118 @@ test('reconcile and other tools are not touched by the fold-in', async () => {
     assert.equal('active_work_claims' in result, false);
     assert.equal(calls.length, 1);
   } finally { restore(); }
+});
+
+// ec97b244: the answer that hands out a key says how to keep it and when and how to renew, once.
+const KEY = `whimwren_lk_${'d'.repeat(64)}`;
+// A fixed moment (2030-06-15 12:00Z), never the real clock: the Worker reads Date.now() at call time.
+const NOW_MS = Date.parse('2030-06-15T12:00:00Z');
+const iso = (ms) => new Date(ms).toISOString();
+const clock = (ms) => `${iso(ms).slice(0, 10)} ${iso(ms).slice(11, 16)}Z`;
+const claimArgs = { task_id: '11111111-1111-4111-8111-111111111111', write_set: ['a/b'], idempotency_key: 'k', holder_label: 'test' };
+const renewArgs = { claim_id: '22222222-2222-4222-8222-222222222222', fence: 1, lease_version: 0, progress_ref: 'p' };
+const answered = async (tool, args, answer) => {
+  const worker = await loadContinuityWorker();
+  const { restore } = mockFetch(() => Response.json(answer));
+  try {
+    return (await (await worker.fetch(mcp(bindingToken, tool, args), enabled, ctx)).json()).result.structuredContent;
+  } finally { restore(); }
+};
+const committed = (claim = {}, answer = {}) => {
+  const now = NOW_MS;
+  return { status: 'committed', lease_key: KEY, claim: { claim_id: renewArgs.claim_id, status: 'ACTIVE', fence: 1, renewals: 0,
+    expires_at: iso(now + 2 * 3600_000), hard_deadline_at: iso(now + 24 * 3600_000), ...claim }, ...answer };
+};
+
+test('a new claim answer states the key rule and this lease\'s own renewal times', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const answer = committed();
+  const { next_steps: steps, ...rest } = await answered('whimwren_work_claim', claimArgs, answer);
+  assert.deepEqual(rest, answer, 'the database answer itself is unchanged');
+  assert.equal(steps.length, 5);
+  assert.ok(!steps.join(' ').includes(KEY), 'the guidance never repeats the key');
+  assert.match(steps[0], /^Key: write lease_key only where this session alone can see it: your own context and your compaction summary\./);
+  assert.ok(CONTRACT_SOURCE.includes(steps[0].replace(/^Key: write lease_key/, 'Write `lease_key`')), 'the answer and the contract state the same key rule');
+  const expires = Date.parse(answer.claim.expires_at), from = expires - 30 * 60_000;
+  assert.ok(steps[1].startsWith(`This lease is renewable. It ends ${clock(expires)};`), steps[1]);
+  const fromText = iso(from).slice(0, 10) === iso(expires).slice(0, 10) ? clock(from).slice(11) : clock(from);
+  assert.ok(steps[1].includes(`Renew from ${fromText}, or before a command that would outlast it. 12 renewals left, latest end ${clock(Date.parse(answer.claim.hard_deadline_at))}.`), steps[1]);
+  assert.match(steps[2], /^To renew: whimwren_work_renew with lease_key and a commit SHA or Receipt id never used on this claim\./);
+  assert.match(steps[3], /^Before pushing each commit: whimwren_work_renew action=authorize_head\./);
+  assert.match(steps[4], /^Done or stopping: release the claim\./);
+});
+
+test('the renewal line follows the lease: near its end, across midnight, one left, and not extendable', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const now = NOW_MS, midnight = Math.ceil(now / 86_400_000 + 1) * 86_400_000;
+  let steps = (await answered('whimwren_work_claim', claimArgs, committed({ expires_at: iso(now + 10 * 60_000), renewals: 11 }))).next_steps;
+  assert.match(steps[1], /Renew now, or before a command that would outlast it\. 1 renewal left,/);
+  steps = (await answered('whimwren_work_claim', claimArgs, committed({ expires_at: iso(midnight + 10 * 60_000), hard_deadline_at: iso(midnight + 7_200_000) }))).next_steps;
+  assert.ok(steps[1].includes(`Renew from ${clock(midnight - 20 * 60_000)},`), steps[1]);
+  const deadline = iso(now + 3600_000);
+  for (const claim of [{ expires_at: deadline, hard_deadline_at: deadline }, { renewals: 12 }, { status: 'DRAINING' }]) {
+    steps = (await answered('whimwren_work_claim', claimArgs, committed(claim))).next_steps;
+    assert.equal(steps.length, 4, JSON.stringify(claim));
+    assert.match(steps[1], /and cannot be extended now\./);
+    assert.doesNotMatch(steps.join(' '), /To renew:|is renewable|Renew from/);
+  }
+});
+
+test('only an answer that hands out a key carries the steps; a changed holder must authorize again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const again = /^Earlier authorizations no longer count: authorize your current commit again\. Before pushing each commit/;
+  assert.match((await answered('whimwren_work_takeover', { ...claimArgs, claim_id: renewArgs.claim_id, expected_fence: 1 }, committed({ fence: 2 }))).next_steps[3], again);
+  assert.match((await answered('whimwren_work_claim', claimArgs, committed({ fence: 2 }))).next_steps[3], again);
+  assert.match((await answered('whimwren_work_renew', { ...renewArgs, lease_key: KEY }, committed({}, { transferred: true }))).next_steps[3], again);
+  const { lease_key: _key, ...ordinary } = committed({ renewals: 1 });
+  assert.deepEqual(await answered('whimwren_work_renew', renewArgs, ordinary), ordinary, 'an ordinary renewal repeats nothing');
+});
+
+test('a refusal the holder can act on says what to do; CI checks and lost race copies keep the database answer', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const refused = (error_code, extra = {}) => ({ status: 'rejected', error_code, ...extra });
+  for (const [code, next] of [
+    ['work_claim_lease_key_required', /^Pass the current lease_key .*replay your original .* call unchanged.*wait for the lease to end, then take over\. Do not ask the Owner\.$/],
+    ['work_claim_lease_key_invalid', /^Check for a copy error\./], ['work_claim_expired', /^This claim has ended/], ['work_claim_not_active', /^This claim has ended/],
+    ['work_claim_no_progress', /not in used_progress_refs/], ['work_claim_renewal_budget_exhausted', /^The lease cannot be extended/],
+    ['work_claim_hard_deadline', /^The lease cannot be extended/], ['work_claim_not_holder', /^Not yours: leave it alone\. Yours after a reconnect/],
+  ]) {
+    const answer = refused(code);
+    const { next_step, ...rest } = await answered('whimwren_work_renew', renewArgs, answer);
+    assert.deepEqual(rest, answer, code);
+    assert.match(next_step, next, code);
+  }
+  const release = { claim_id: renewArgs.claim_id, fence: 1, outcome: 'completed', evidence_ref: 'x' };
+  const open = (...prs) => refused('work_claim_release_pr_open', { open_prs: prs });
+  const one = await answered('whimwren_work_release', release, open({ pr_ref: 'o/r#7', served: true }, { pr_ref: 'o/r#8', served: false }));
+  assert.match(one.next_step, /^PR #7 is still open\. Wanted: keep the claim until it merges\./);
+  const two = await answered('whimwren_work_release', release, open({ pr_ref: 'o/r#7', served: true }, { pr_ref: 'o/r#8', served: true }));
+  assert.match(two.next_step, /^PRs #7, #8 are still open\. Wanted: keep the claim until they merge\..*Do not close and reopen them just to release\.$/);
+  // The holder's own edit check answers a verdict with reasons, not status rejected.
+  const verdict = { status: 'ok', verdict: 'REJECTED', holder_edit_authorized: false, reasons: ['work_claim_lease_key_invalid'] };
+  const { next_step: editStep, ...edit } = await answered('whimwren_work_verify', { action: 'verify_edit', scope: 'global',
+    claim_id: renewArgs.claim_id, fence: 1, execution_epoch: 1, lease_version: 1, changed_paths: ['a/b'], lease_key: KEY }, verdict);
+  assert.deepEqual(edit, verdict);
+  assert.match(editStep, /^Check for a copy error\./);
+  for (const [tool, args, answer] of [
+    ['whimwren_work_verify', { claim_id: renewArgs.claim_id, changed_paths: ['a/b'] }, refused('work_claim_expired')],
+    ['whimwren_work_verify', { claim_id: renewArgs.claim_id, changed_paths: ['a/b'] }, verdict],
+    ['whimwren_work_renew', renewArgs, refused('work_claim_not_active', { claim: { copy_index: 2 } })],
+    ['whimwren_work_renew', renewArgs, refused('work_claim_expired', { next_step: 'from the database' })],
+    ['whimwren_work_renew', renewArgs, refused('work_claim_conflict')],
+  ]) assert.deepEqual(await answered(tool, args, answer), answer, `${tool} ${answer.error_code}`);
+});
+
+test('the numbers in the tool texts are the ones the database profile enforces', async () => {
+  const source = readFileSync(new URL('../worker/work-claims.ts', import.meta.url), 'utf8');
+  const limits = Object.fromEntries([...source.match(/WORK_CLAIM_LIMITS = \{([^}]*)\}/)[1].matchAll(/(\w+): (\d+)/g)].map(([, name, value]) => [name, Number(value)]));
+  const directory = new URL('../supabase/migrations/', import.meta.url);
+  const profile = readdirSync(directory).filter((name) => name.endsWith('.sql')).sort()
+    .map((name) => readFileSync(new URL(name, directory), 'utf8')).filter((sql) => /work_claim_profile_v1/.test(sql)).join('\n');
+  for (const [name, value] of Object.entries(limits)) {
+    const values = [...profile.matchAll(new RegExp(`'${name}''?,\\s*(\\d+)`, 'g'))].map(([, found]) => Number(found));
+    assert.equal(values.at(-1), value, name);
+  }
+  assert.equal(Object.keys(limits).length, 5);
+  assert.match(source, new RegExp(`holds at most ${limits.max_active_per_session} claims in hand .* one Binding at most ${limits.max_active_per_binding} live claims`));
 });
