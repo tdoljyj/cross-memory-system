@@ -70,7 +70,10 @@ const ALLOWED={
     // 20261224130000_cron_budget_ten_minute_v1: the cheap "is a failover due" probe.
     'whimwren_private.ci_failover_due_v1',
     // 20261122140000: asks only whether the account has a resident row, never who is on duty.
-    'whimwren_private.work_claim_merge_ref_served_v1'],
+    'whimwren_private.work_claim_merge_ref_served_v1',
+    // 20270102163000_red_pr_report_v1: the scanner's report door asks only whether the calling
+    // Binding holds a live ci-admission row, never who is on duty.
+    'public.whimwren_red_pr_report_v1'],
   // 20261108161615 renamed the adopt/return bodies (with their merge-slot check) to the *_before_pr_task predecessors;
   // the public adopt asks it again before its own copy-ambiguity check (terminal admission removed by 20261113151000).
   // work_claim_merge_queue_yield_v1: added by 20261115150000, redefined by 20261119120000 (public roles revoked).

@@ -763,6 +763,14 @@
       "class": "ledger",
       "reason": "审计记录：只增，作为审计账本保留（谁在何时做了什么）"
     },
+    "whimwren_private.red_pr_owner_notify_settings_v1": {
+      "class": "state",
+      "reason": "红 PR 通知设置：每用户一行，原地更新，随用户数有界"
+    },
+    "whimwren_private.red_pr_states_v1": {
+      "class": "state",
+      "reason": "红 PR 状态：每用户每 PR 一行，原地更新，PR 变绿、不再跟踪或合并即删，随跟踪中的红 PR 数有界"
+    },
     "whimwren_private.release_identity_v1": {
       "class": "state",
       "reason": "登记表或词表：随定义数有界，只在迁移或管理操作时增加"
