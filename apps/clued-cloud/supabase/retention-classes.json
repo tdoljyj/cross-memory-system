@@ -737,6 +737,10 @@
       "class": "state",
       "reason": "当前指针、水位、心跳或计数：每个键一行，原地更新"
     },
+    "clued_private.script_identity_v1": {
+      "class": "state",
+      "reason": "每个锚定连接一行，记脚本公钥与范围，重新登记原地覆盖，行数随连接数有界"
+    },
     "clued_private.search_text_v1": {
       "class": "canonical"
     },
