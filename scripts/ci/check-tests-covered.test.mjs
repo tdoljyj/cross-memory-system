@@ -101,6 +101,51 @@ test('the uncovered table only shrinks against the base: an entry the base does 
     baseline: { base: 'b0', table: { schema: 'clued.ci-uncovered-tests/1', tests: [] } } }).problems, []);
 });
 
+// B8 renames (clued -> whimwren): an entry, or a file under a sealed archive, that git sees as renamed from one of the base
+// (baseline.renames: new path -> old path, readBaseline's git diff -M) is that one; anything beyond the rename still fails.
+test('the uncovered table only shrinks across a rename: a pure rename passes, a rename plus a new entry fails', (t) => {
+  const files = { 't/a.test.mjs': '', 'u/whimwren-b.test.mjs': '', 'u/c.test.mjs': '' };
+  const baseline = { base: 'b1', table: { schema: SHRINKS, tests: [entry('u/clued-b.test.mjs')] },
+    files: ['t/a.test.mjs', 'u/clued-b.test.mjs', 'u/c.test.mjs'], renames: new Map([['u/whimwren-b.test.mjs', 'u/clued-b.test.mjs']]) };
+  const renamed = { 't/a.test.mjs': '', 'u/whimwren-b.test.mjs': '' };
+  assert.deepEqual(fixture(t, renamed, { table: { schema: SHRINKS, tests: [entry('u/whimwren-b.test.mjs')] }, baseline }).problems, []);
+  assert.deepEqual(fixture(t, files, { table: { schema: SHRINKS, tests: [entry('u/c.test.mjs'), entry('u/whimwren-b.test.mjs')] }, baseline }).problems,
+    ['u/c.test.mjs: the base (b1) does not list it; scripts/ci/ci-uncovered-tests.json only shrinks: make a required suite run it']);
+  // Without the rename the same entry is growth, as before.
+  assert.deepEqual(fixture(t, renamed, { table: { schema: SHRINKS, tests: [entry('u/whimwren-b.test.mjs')] }, baseline: { ...baseline, renames: new Map() } }).problems,
+    ['u/whimwren-b.test.mjs: the base (b1) does not list it; scripts/ci/ci-uncovered-tests.json only shrinks: make a required suite run it']);
+  // A sealed archive: a renamed file is the base's file; a new one beside it still fails.
+  const sealedFiles = { 't/a.test.mjs': '', 'old/whimwren-b.test.mjs': '', 'old/new.test.mjs': '' };
+  const table = { schema: SHRINKS, tests: [entry('old/**', { kind: 'archive' })] };
+  assert.deepEqual(fixture(t, sealedFiles, { table, baseline: { base: 'b1', table, files: ['t/a.test.mjs', 'old/clued-b.test.mjs'],
+    renames: new Map([['old/whimwren-b.test.mjs', 'old/clued-b.test.mjs']]) } }).problems,
+  ['old/new.test.mjs: the base (b1) does not have it; the archive old/** is sealed and takes no new test: make a required suite run it']);
+});
+
+test('readBaseline reads the renames from git: a moved or edited-but-paired file is renamed, a copy is not', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tests-covered-renames-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => {
+    const out = spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+    assert.equal(out.status, 0, out.stderr);
+    return out.stdout.trim();
+  };
+  const body = (name) => `import test from '${RUNNER}';\n${Array.from({ length: 20 }, (_, i) => `test('${name} ${i}', () => {});`).join('\n')}\n`;
+  mkdirSync(path.join(root, 'u'), { recursive: true });
+  for (const name of ['clued-a', 'clued-b', 'kooyumi-c']) writeFileSync(path.join(root, `u/${name}.test.mjs`), body(name));
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  git('mv', 'u/clued-a.test.mjs', 'u/whimwren-a.test.mjs');
+  git('mv', 'u/clued-b.test.mjs', 'u/whimwren-b.test.mjs');
+  writeFileSync(path.join(root, 'u/whimwren-b.test.mjs'), body('clued-b').replace("test('clued-b 0'", "test('whimwren-b 0'"));
+  writeFileSync(path.join(root, 'u/whimwren-c.test.mjs'), body('kooyumi-c'));
+  git('add', '-A');
+  assert.deepEqual([...covered.readBaseline(root, base).renames].sort(),
+    [['u/whimwren-a.test.mjs', 'u/clued-a.test.mjs'], ['u/whimwren-b.test.mjs', 'u/clued-b.test.mjs']]);
+});
+
 test('an archive pattern is sealed: a test file the base does not have fails even where the pattern matches it', (t) => {
   const files = { 't/a.test.mjs': '', 'old/b.test.mjs': '', 'old/sub/c.test.mjs': '' };
   const table = { schema: SHRINKS, tests: [entry('old/**', { kind: 'archive' })] };

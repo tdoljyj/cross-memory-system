@@ -25,7 +25,8 @@
 //   - growth against the base (--base, else CI_BASE_SHA, else the newest origin/main commit HEAD contains), read from
 //     git: an entry of ci-uncovered-tests.json the base does not list, once the base's table has SHRINKING_SCHEMA; a
 //     file an archive pattern matches that the base does not have (an archive is sealed: no new test hides under it,
-//     whatever the base's schema); a base it cannot read. The table only shrinks: a file leaves it when a suite runs it.
+//     whatever the base's schema); a base it cannot read. An entry or file git sees as renamed from one of the base
+//     (git diff -M <base>, the old path gone) is that one, not growth. The table only shrinks: a file leaves it when a suite runs it.
 // 子进程助手用 --runtime-reader 上报调用者。实际测试操作数由选择器在派发时核对。
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -35,6 +36,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CI_SCRIPT_TEST_DIRS, SUITE_COMMANDS, SUITES, commandArgv, expandArgv, filterCommand, globToRegExp, hostPlatform,
   requiredCommands, selectSuites, selectWithCandidate, suitePlatforms, unitTestFiles } from './ci-required-selection.mjs';
+import { renamesSince } from './test-clock-scan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT = path.resolve(HERE, '../..');
@@ -1123,7 +1125,8 @@ export function readBaseline(root, base) {
     }
   };
   const files = git(root, ['ls-tree', '-r', '--name-only', '-z', base]).split(' ').filter(Boolean);
-  return { base, table: at(TABLE_PATH), files };
+  // B8 改名：基准到这个检出的改名（新路径 -> 旧路径），旧路径已不在检出里；改名后的条目或文件就是基准里的那一个。
+  return { base, table: at(TABLE_PATH), files, renames: renamesSince(root, base) };
 }
 
 // Entries the base does not have: the uncovered table once its base has the rule.
@@ -1135,7 +1138,7 @@ function growth(table, baseline) {
     const listed = new Set((Array.isArray(baseline.table.tests) ? baseline.table.tests : []).map((entry) => entry?.path));
     for (const entry of Array.isArray(table?.tests) ? table.tests : []) {
       // B8-A3 过渡：同一位置的新旧两条条目互为同义；基准列了其中一条，另一条就不是增长（A1 的位置没有同义条目）。
-      if (typeof entry?.path === 'string' && !locationsOf(entry.path).some((place) => listed.has(place))) {
+      if (typeof entry?.path === 'string' && ![...locationsOf(entry.path), baseline.renames?.get(entry.path)].filter(Boolean).some((place) => listed.has(place))) {
         problems.push(`${entry.path}: ${at} does not list it; ${TABLE_PATH} only shrinks: make a required suite run it`);
       }
     }
@@ -1293,7 +1296,8 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
     }
     if (pattern && baseFiles) {
       // B8-A3 过渡：基准里位于旧位置的文件挪到 archive/ 后仍是同一个文件，不算封存目录里的新测试。
-      for (const file of matches.filter((match) => !locationsOf(match).some((place) => baseFiles.has(place)))) {
+      // B8 改名：基准里的文件改名过来（git diff -M），也不是新测试。
+      for (const file of matches.filter((match) => ![...locationsOf(match), baseline.renames?.get(match)].filter(Boolean).some((place) => baseFiles.has(place)))) {
         problems.push(`${file}: the base (${baseline.base}) does not have it; the archive ${entry.path} is sealed and takes no new test: make a required suite run it`);
       }
     }
