@@ -393,7 +393,7 @@ if ($CompanionResume -or $StaleResume) {
   }
   [void][IO.Directory]::CreateDirectory((Join-Path $root 'config'))
   $candidateSource = Join-Path $roundTree 'src\train-recovery.mjs'
-  $priorSource = "import { appJwt } from '../../../scripts/runner/clued-runner-job-started.mjs';"
+  $priorSource = "import { appJwt } from '../../../scripts/runner/whimwren-runner-job-started.mjs';"
   [IO.File]::WriteAllText($candidateSource, $priorSource)
   $residentManifest = Join-Path $root 'config\resident-installed-manifest.json'
   Save-FixtureJson $residentManifest @{files=@(@{path='src/train-recovery.mjs'; sha256=(Sha256File $candidateSource)})}
@@ -630,7 +630,7 @@ if ($CompanionResume -or $StaleResume) {
         foreach ($name in $mainNames) { [IO.File]::WriteAllText((Join-Path $from $name), ('fixture ' + $name)) }
         [IO.File]::WriteAllText((Join-Path $from "$tag.first-install-kit.json"), '{"record":{"scope":"global"}}')
         $fromAccept = Join-Path $from "$tag.acceptance.json"
-        Save-FixtureJson $fromAccept @{repository='fixture/repo';version='g000034';commit=('7'*40);cluedDecision=$nextGrant;
+        Save-FixtureJson $fromAccept @{repository='fixture/repo';version='g000034';commit=('7'*40);whimwrenDecision=$nextGrant;
           archive_sha256=(Sha256File (Join-Path $from "$tag.tar"));ciSourceManifestSha256=('3'*64)}
         [IO.File]::WriteAllText((Join-Path $from 'SHA256SUMS'),
           (@($mainNames | ForEach-Object { (Sha256File (Join-Path $from $_)) + '  ' + $_ }) -join "`n") + "`n")
@@ -1776,10 +1776,10 @@ if ($ZeroNodeConsentRound) {
   $grant = '00000000-0000-4000-8000-000000000003'
   $drained = '00000000-0000-4000-8000-000000000004'
   $base = [ordered]@{ contract='whimwren.independent-ci.fleet-node-acceptance/1'; repository='fixture/repo'; version='g000029'
-    archive_sha256=('a' * 64); cluedDecision=$grant; fleetRefs=@{sourceAcceptanceRef=$grant}; firstInstallKitSha256=('b' * 64) }
+    archive_sha256=('a' * 64); whimwrenDecision=$grant; fleetRefs=@{sourceAcceptanceRef=$grant}; firstInstallKitSha256=('b' * 64) }
   [IO.File]::WriteAllText($baseFile, ($base | ConvertTo-Json -Compress))
   $round = [ordered]@{ contract='whimwren.independent-ci.fleet-debug-input/1'; repository=$base.repository; version='debug-0123456789ab'
-    archive_sha256=('c' * 64); cluedDecision=$grant; fleetRefs=$base.fleetRefs; firstInstallKitSha256=$base.firstInstallKitSha256
+    archive_sha256=('c' * 64); whimwrenDecision=$grant; fleetRefs=$base.fleetRefs; firstInstallKitSha256=$base.firstInstallKitSha256
     ciSourceManifestSha256=('d' * 64); commit='0123456789ab0123456789ab0123456789ab0123' }
   $case = @{ operation=$null; ready=$false; hasPeer=$false; writes=[Collections.Generic.List[object]]::new() }
   $send = {
@@ -1846,9 +1846,9 @@ if ($ConsentResume) {
   $journal = Join-Path $Work 'operation.json'
   $grant = '00000000-0000-4000-8000-000000000003'
   $base = [ordered]@{ contract='whimwren.independent-ci.fleet-node-acceptance/1'; repository='fixture/repo'; version='g000029'
-    archive_sha256=('a' * 64); cluedDecision=$grant; fleetRefs=@{sourceAcceptanceRef=$grant}; firstInstallKitSha256=('b' * 64) }
+    archive_sha256=('a' * 64); whimwrenDecision=$grant; fleetRefs=@{sourceAcceptanceRef=$grant}; firstInstallKitSha256=('b' * 64) }
   $round = [ordered]@{ contract='whimwren.independent-ci.fleet-debug-input/1'; repository=$base.repository; version='debug-0123456789ab'
-    archive_sha256=('c' * 64); cluedDecision=$grant; fleetRefs=$base.fleetRefs; firstInstallKitSha256=$base.firstInstallKitSha256
+    archive_sha256=('c' * 64); whimwrenDecision=$grant; fleetRefs=$base.fleetRefs; firstInstallKitSha256=$base.firstInstallKitSha256
     ciSourceManifestSha256=('d' * 64); commit='0123456789ab0123456789ab0123456789ab0123'; zeroNodeConsent=$true }
   [IO.File]::WriteAllText($baseFile, ($base | ConvertTo-Json -Compress))
   function Read-FixtureContext {

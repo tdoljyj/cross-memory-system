@@ -8,8 +8,8 @@ import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过
 
 // 已审定的候选工作流摘要，原样内联自 merge-reconcile-config.mjs#MERGE_RECONCILE_WORKFLOW_SHA256（该模块随执行器删除；
 // 常驻已不再装载这份配置，测试只借这个常量钉住 Source）。
-// Whimwren 改名 B4（PR-2）：工作流去掉 WHIMWREN_ADMISSION_CLUED_TOKEN 回退，摘要重钉（原 0c2b7a07…）。
-const MERGE_RECONCILE_WORKFLOW_SHA256='63fab9cae6d748e62fa3a648de8e51a5fc7d19d3de3e640998829f85e1aaeab8';
+// Whimwren 改名 B4：工作流只留 WHIMWREN_* 一套环境变量名，摘要重钉（原 63fab9ca…）。
+const MERGE_RECONCILE_WORKFLOW_SHA256='147c7c77288c3dd5dff66e71c94690067dc4628d1ee3c4c6e8e1c2fab0285eee';
 
 const root=path.resolve(new URL('../../',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'));
 const yaml=createRequire(cloudPackageJson())('yaml');
@@ -24,11 +24,11 @@ test('registered complete Source and Role match the fixed self-owned default-bra
   assert.deepEqual(workflow.on,{workflow_dispatch:{inputs:{reconcile_request_id:{description:'Wake-up identity only; never a PR, head or permission',type:'string',required:true}}}});
   assert.equal(workflow.jobs.reconcile.if,"github.ref == 'refs/heads/main'");
   assert.equal(workflow.jobs.reconcile.environment,'whimwren-admission');
-  assert.deepEqual(workflow.jobs.reconcile.concurrency,{group:'clued-merge-executor','cancel-in-progress':false});
+  assert.deepEqual(workflow.jobs.reconcile.concurrency,{group:'whimwren-merge-executor','cancel-in-progress':false});
   assert.equal(workflow.jobs.reconcile.steps[0].with.ref,'main');
   assert.equal(workflow.jobs.reconcile.steps[0].with['persist-credentials'],false);
   assert.equal(workflow.jobs.reconcile.steps.findIndex(x=>x.run==='node scripts/ci/whimwren-merge-reconcile-source.mjs'),3);
-  assert.equal(workflow.jobs.reconcile.steps.findIndex(x=>x.env?.CLUED_ADMISSION_APP_PRIVATE_KEY),4);
+  assert.equal(workflow.jobs.reconcile.steps.findIndex(x=>x.env?.WHIMWREN_ADMISSION_APP_PRIVATE_KEY),4);
   assert.equal(raw().includes('actions/upload-artifact@'),false);
   assert.equal(raw().includes('actions/cache@'),false);
 });
@@ -54,10 +54,9 @@ test('mechanical policy bytes are part of the complete reconcile Source and cann
 
 // 已删：原用例校验 companion 的 merge-reconcile 配置（merge-reconcile-config.mjs），该配置随常驻执行器一起退役。
 
-test('B4 rename: the registration schema is read under the new name and the old one; any other is refused',()=>{
+test('the registration schema is read under its one name; any other is refused',()=>{
   const as=schema=>(name,encoding)=>name===path.join(root,SOURCE_FILE)
-    ?fs.readFileSync(name,'utf8').replace('"schema": "clued.merge-reconcile-source/1"',`"schema": "${schema}"`):fs.readFileSync(name,encoding);
-  for(const schema of ['whimwren.merge-reconcile-source/1','clued.merge-reconcile-source/1'])
-    assert.equal(verifyReconcileRegistration(root,as(schema)).schema,schema);
+    ?fs.readFileSync(name,'utf8').replace('"schema": "whimwren.merge-reconcile-source/1"',`"schema": "${schema}"`):fs.readFileSync(name,encoding);
+  assert.equal(verifyReconcileRegistration(root,as('whimwren.merge-reconcile-source/1')).schema,'whimwren.merge-reconcile-source/1');
   assert.throws(()=>verifyReconcileRegistration(root,as('other.merge-reconcile-source/1')),/UNQUALIFIED/);
 });

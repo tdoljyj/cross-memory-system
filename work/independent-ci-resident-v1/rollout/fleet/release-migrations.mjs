@@ -19,7 +19,7 @@ const procedure = (name, result, conditions = 'true', returnsSet = false) => `ex
       and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner)))
         where grantee = 0 and privilege_type = 'EXECUTE')
       and not exists (select 1 from pg_roles r
-        where r.rolname in ('anon', 'authenticated', 'service_role', 'clued_worker_gateway')
+        where r.rolname in ('anon', 'authenticated', 'service_role', 'whimwren_worker_gateway')
           and has_function_privilege(r.oid, p.oid, 'EXECUTE')))`;
 const relation = (name, columns) => `exists (select 1 from pg_class c
     where c.oid = to_regclass('whimwren_private.${name}') and c.relkind = 'r'
@@ -48,12 +48,12 @@ const pendingStates = "n.state in ('pending','active','draining')";
 // 20261212080000（b886f783 PR-A2）把 previous-interface 的排序换成比较键；生产早已应用它，探针只认这一种文本。
 const PREVIOUS_BY_ORDER = 'order by coalesce(whimwren_private.fleet_version_order_v1(version),0) desc limit 1;';
 const previousBy = bodyContains(PREVIOUS_BY_ORDER);
-const probeSources = {
+const probes = {
   train: `${relation('ci_train_batches_v2', { batch_id: 'text', state: 'text', test_sha: 'text', tree_sha: 'text', receipt_id: 'uuid' })}
     and ${procedure('ci_train_command_v2(whimwren_private.ci_nodes_v1,text,jsonb)', 'jsonb')}`,
   landing: `${relation('ci_train_landing_receipts_v2', { receipt_id: 'uuid', repository: 'text', effect_id: 'text', intent: 'jsonb', result: 'jsonb' })}
     and ${relation('ci_train_member_receipts_v2', { receipt_id: 'uuid', landing_receipt_id: 'uuid', pr_number: 'bigint', result: 'jsonb' })}
-    and ${procedure('ci_train_record_landing_v2(public.clued_agent_bindings,text,text,jsonb,jsonb)', 'uuid')}`,
+    and ${procedure('ci_train_record_landing_v2(public.whimwren_agent_bindings,text,text,jsonb,jsonb)', 'uuid')}`,
   delivery: `${relation('fleet_accepted_v1', { sealed_at: 'timestamptz', acceptance_sha256: 'text', grant_id: 'uuid', receipt_id: 'uuid',
     accepted_at: 'timestamptz', version: 'text', repository: 'text', archive_sha256: 'text', request_sha256: 'text' })}
     and ${procedure('fleet_delivery_registry_v1(jsonb)', 'jsonb', `p.provolatile = 's' and ${callerCanExecute}`)}
@@ -69,7 +69,7 @@ const probeSources = {
         or ${bodyContains("from whimwren_private.fleet_delivery_recipient_rows_v1(p_owner) n")})
       and ${bodyContains("'acceptance_sha256',a.acceptance_sha256")}`)}
     and exists (select 1 from pg_proc p
-      where p.oid = to_regprocedure('public.clued_ci_connection_renew_v1(jsonb)')
+      where p.oid = to_regprocedure('public.whimwren_ci_connection_renew_v1(jsonb)')
         and ${bodyContains("case when k='ci' and " + pendingStates)}
         and ${bodyContains("'fleet_target',whimwren_private.fleet_node_target_v1(u,n.node_id)")})`,
   deliveryRecipients: procedure('fleet_delivery_registry_v1(jsonb)', 'jsonb', `p.provolatile = 's' and ${callerCanExecute}
@@ -128,7 +128,7 @@ const probeSources = {
       ${procedure('fleet_reinstall_eligible_v1(whimwren_private.fleet_maintenance_v1,uuid)', 'boolean',
     bodyContains("and ((m).method='reinstall' or"))} else false end)
     and exists (select 1 from pg_proc p
-      where p.oid = to_regprocedure('public.clued_ci_connection_renew_v1(jsonb)')
+      where p.oid = to_regprocedure('public.whimwren_ci_connection_renew_v1(jsonb)')
         and ${bodyContains('case when exists(select 1 from whimwren_private.fleet_seals_v1(u))\n          then whimwren_private.fleet_probe_targets_v1(u,n.node_id)')})`,
   // The status reply carries the fleet target and the duty the renewal reports, both read on the spot.
   maintenanceStatusLiveTarget: `${procedure('ci_node_on_duty_v1(uuid,uuid,uuid,uuid)', 'boolean', "p.provolatile = 's'")}
@@ -136,7 +136,7 @@ const probeSources = {
     `${bodyContains("'fleet_target',whimwren_private.fleet_probe_targets_v1(u,n.node_id)->'fleet_update'")}
       and ${bodyContains("'on_duty',whimwren_private.ci_node_on_duty_v1(u,n.project_id,n.node_id,n.binding_id)")}`)}
     and exists (select 1 from pg_proc p
-      where p.oid = to_regprocedure('public.clued_ci_connection_renew_v1(jsonb)')
+      where p.oid = to_regprocedure('public.whimwren_ci_connection_renew_v1(jsonb)')
         and ${bodyContains('whimwren_private.ci_node_on_duty_v1(u,p,n.node_id,old.id)')})`,
   // Batch-level retry with a parallel bisect: the split routine, the unique
   // index pinning at most two open child batches per parent, and the view
@@ -172,22 +172,22 @@ const probeSources = {
     and ${procedure('fleet_delivery_registry_v1(jsonb)', 'jsonb', `p.provolatile = 's' and ${callerCanExecute}
       and ${bodyContains("'nodes',whimwren_private.fleet_delivery_resident_rows_v1(identity.user_id,recipients),")}`)}`,
   // The accept door takes the main commit into the request it opened or found, and the same request answers
-  // anonymously through clued_fleet_accept_notice_v1 for the Owner's notice.
+  // anonymously through whimwren_fleet_accept_notice_v1 for the Owner's notice.
   ownerRequestNotify: `${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}
       and ${bodyContains("or (p_input ? 'commit' and (jsonb_typeof(p_input->'commit') is distinct from 'string'")}
       and ${bodyContains("set subject=jsonb_build_object('commit',p_input->>'commit')")}`)}
-    and to_regprocedure('public.clued_fleet_accept_notice_v1(text)') is not null`,
+    and to_regprocedure('public.whimwren_fleet_accept_notice_v1(text)') is not null`,
   // The hosted train executor: its node row per project, and the test whether a node is that executor.
   trainExecutor: `${relation('ci_train_executor_v1', { user_id: 'uuid', project_id: 'uuid', node_id: 'uuid', receipt_id: 'uuid' })}
     and ${procedure('ci_train_is_executor_v1(uuid)', 'boolean', "p.provolatile = 's' and not p.prosecdef")}`,
   // Targeted-test admissions: the row table, the issuing rule read from the node registration, and the connection's entry.
   targetedAdmission: `${relation('ci_targeted_admissions_v1', { admission_id: 'uuid', user_id: 'uuid', project_id: 'uuid', node_id: 'uuid',
     binding_id: 'uuid', repository_id: 'bigint', repository_name: 'text', head_sha: 'text', issued_at: 'timestamptz' })}
-    and ${procedure('ci_targeted_admission_issue_v1(public.clued_agent_bindings,jsonb)', 'jsonb', `p.provolatile = 'v'
+    and ${procedure('ci_targeted_admission_issue_v1(public.whimwren_agent_bindings,jsonb)', 'jsonb', `p.provolatile = 'v'
       and ${bodyContains("elsif n.state not in ('active','draining') then reasons:=array_append(reasons,'node_not_approved');")}
       and ${bodyContains("if p_input->>'visibility' is distinct from 'private' then")}`)}
     and exists (select 1 from pg_proc p
-      where p.oid = to_regprocedure('public.clued_ci_targeted_admission_v1(text,jsonb)') and p.prosecdef
+      where p.oid = to_regprocedure('public.whimwren_ci_targeted_admission_v1(text,jsonb)') and p.prosecdef
         and has_function_privilege('anon', p.oid, 'EXECUTE')
         and ${bodyContains('return whimwren_private.ci_targeted_admission_issue_v1(b, p_input);')})`,
   // 版本串（任务 d8cca54f，20261205030000）：接受门不限长度、previous-interface 两处按比较键排序。旧版本数字函数已由
@@ -219,7 +219,7 @@ const probeSources = {
   ownerNodeAlerts: `${relation('owner_node_alerts_v1', { id: 'uuid', user_id: 'uuid', node_id: 'uuid', kind: 'text',
     key: 'text', text: 'text', reported_at: 'timestamptz', created_at: 'timestamptz', last_seen_at: 'timestamptz' })}
     and ${procedure('owner_node_alert_notice_v1(whimwren_private.owner_node_alerts_v1)', 'jsonb')}
-    and ${procedure('ci_node_heartbeat_v1(public.clued_agent_bindings,jsonb)', 'jsonb', `p.prosecdef
+    and ${procedure('ci_node_heartbeat_v1(public.whimwren_agent_bindings,jsonb)', 'jsonb', `p.prosecdef
       and ${bodyContains("v_alerts jsonb:=p_input->'alerts';")}
       and ${bodyContains("raise exception 'ci_node_alerts_invalid' using errcode='22023';")}
       and ${bodyContains('insert into whimwren_private.owner_node_alerts_v1(user_id,node_id,kind,key,text,reported_at)')}`)}
@@ -228,10 +228,10 @@ const probeSources = {
   nodeFacts: `${relation('fleet_node_facts_v1', { node_id: 'uuid', user_id: 'uuid', heartbeat_sequence: 'bigint',
     received_at: 'timestamptz', observed_at: 'timestamptz', collector_version: 'integer',
     facts_sha256: 'text', facts: 'jsonb' })}
-    and ${procedure('ci_node_heartbeat_v1(public.clued_agent_bindings,jsonb)', 'jsonb', `p.prosecdef
+    and ${procedure('ci_node_heartbeat_v1(public.whimwren_agent_bindings,jsonb)', 'jsonb', `p.prosecdef
       and ${bodyContains("v_facts jsonb:=p_input->'fleet_facts';")}
       and ${bodyContains("p_input:=p_input-'fleet_delivery'-'fleet_runtime'-'alerts'-'fleet_facts';")}
-      and ${bodyContains("v_facts->>'contract'='clued.independent-ci.fleet-facts/1'")}
+      and ${bodyContains(".independent-ci.fleet-facts/1'")}
       and ${bodyContains('insert into whimwren_private.fleet_node_facts_v1 as existing')}`)}
     and ${procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', `p.provolatile = 's' and not p.prosecdef
       and ${bodyContains("'facts',case when f.node_id is null then null else jsonb_build_object(")}
@@ -276,15 +276,16 @@ const probeSources = {
       and ${bodyContains("'版本 '||coalesce(whimwren_private.fleet_package_label_v1(p.parts[2]),p.parts[2])")})
     and to_regprocedure('whimwren_private.fleet_package_generation_v1(text)') is null
     and to_regprocedure('whimwren_private.fleet_package_version_v1(numeric)') is null`,
-  // 前缀的公开只读入口（任务 b886f783 PR-D）：发布端经匿名通道读 public.clued_fleet_version_prefix_v1()，在班节点都读得出 v 串时给 v，否则 g。
+  // 前缀的公开只读入口（任务 b886f783 PR-D）：发布端经匿名通道读 public.whimwren_fleet_version_prefix_v1()，在班节点都读得出 v 串时给 v，否则 g。
   // 没应用时发布端读不到前缀，只会退回 g，不会出错；登记探针是为了让发布门与迁移一致、列车对账不再报未登记。
   // 匿名入口的取法同 targetedAdmission：definer、匿名可执行；另核其他角色不可执行、函数体包的就是私有判定。
+  // 网关角色先按名字找再问权限：改名前的库还没有这个角色，直接按名字问会报错。
   fleetVersionPrefixPublic: `${procedure('fleet_version_prefix_v1()', 'text', "p.provolatile = 's'")}
     and exists (select 1 from pg_proc p
-      where p.oid = to_regprocedure('public.clued_fleet_version_prefix_v1()') and p.prokind = 'f' and p.prorettype = 'jsonb'::regtype
+      where p.oid = to_regprocedure('public.whimwren_fleet_version_prefix_v1()') and p.prokind = 'f' and p.prorettype = 'jsonb'::regtype
         and p.prosecdef and p.provolatile = 's' and has_function_privilege('anon', p.oid, 'EXECUTE')
         and not has_function_privilege('authenticated', p.oid, 'EXECUTE') and not has_function_privilege('service_role', p.oid, 'EXECUTE')
-        and not has_function_privilege('clued_worker_gateway', p.oid, 'EXECUTE')
+        and not exists (select 1 from pg_roles r where r.rolname = 'whimwren_worker_gateway' and has_function_privilege(r.oid, p.oid, 'EXECUTE'))
         and ${bodyContains('whimwren_private.fleet_version_prefix_v1()')})`,
   // 回岗与维护准入的证据窗口（任务 b684bc4d，20261213150000）：fleet_selfcheck_v1 的 broker、Linux、自检三处新鲜度窗口读 fleet_evidence_max_age_v1()（20 分钟）。
   // 没应用时旧库硬写 5 分钟，回岗证据相位错开就空等或误拒，所以登记为必需。探针读窗口函数的函数体就是 20 分钟（不直接调用，旧库没有该函数时调用会解析报错），
@@ -294,23 +295,26 @@ const probeSources = {
       and ${bodyContains('statement_timestamp()-whimwren_private.fleet_evidence_max_age_v1()')})
     and exists (select 1 from pg_proc p where p.oid = to_regprocedure('whimwren_private.fleet_selfcheck_inline_v1(uuid,uuid,timestamptz)')
       and ${bodyContains('clock_timestamp()-whimwren_private.fleet_evidence_max_age_v1()')})`,
+  // 节点档案名（Whimwren 改名 B8，20261224236000）：下一条迁移把旧函数体存进它建的备份表，所以先登记它。探针看档案检查认新名。
+  nodeProfileId: `exists (select 1 from pg_proc p where p.oid = to_regprocedure('whimwren_private.ci_profile_v1(jsonb)')
+    and ${bodyContains("whimwren.ci-node-profile/1")})`,
+  // 独立 CI 的合约名（Whimwren 改名 B8，20261225020000）：节点和发布端现在只写 whimwren.independent-ci.*。没应用的库只认旧名，
+  // 心跳事实不落表、发布身份和作业合约被拒，所以登记为必需。探针看心跳、发布身份、列车命令和上一版封存回填四处都认新名。
+  ciContractIds: `${[
+    ['ci_node_heartbeat_v1(public.whimwren_agent_bindings,jsonb)', "v_facts->>'contract'='whimwren.independent-ci.fleet-facts/1'"],
+    ['work_claim_independent_identity_valid_v1(jsonb)', "v->>'schema' is distinct from 'whimwren.independent-ci.publication-identity/1'"],
+    ['work_claim_independent_identity_valid_v1(jsonb)', "j->>'contract' is distinct from 'whimwren.independent-ci.job/3'"],
+    ['ci_train_command_v2(whimwren_private.ci_nodes_v1,text,jsonb)',
+      "payload#>>'{independent_identity,job,contract}' is distinct from 'whimwren.independent-ci.job/3'"],
+    ['fleet_backfill_previous_v1(whimwren_private.fleet_accepted_v1,text)',
+      "request->>'contract' is distinct from 'whimwren.independent-ci.fleet-node-acceptance-request/1'"],
+  ].map(([name, text]) => `exists (select 1 from pg_proc p where p.oid = to_regprocedure('whimwren_private.${name}')
+      and ${bodyContains(text)})`).join('\n    and ')}`,
 };
 
-// 库对象改名（B5b 扩展期）：旧名与新名并存。探针对每个对象名先认新名、再认旧名，函数体文本旧文本或改写后的文本任一出现即真；
-// 收缩（B8）之后旧名消失，只剩新名一支。改写规则与迁移 20261216000000_whimwren_db_rename_expand_v1 的函数体改写一致。
-// B7 收尾：上面的探针源文本已直接写 whimwren_private（扩展迁移把 schema 改名并改写了函数体），这一层只再给
-// public.clued_* 这类还没在源文本里换掉的名字补新名一支；whimwren_private 的探针不再认旧名 clued_private。
-// 注意：只有 `strpos(...) > 0` 这种“存在”断言会被扩成新旧两支。`strpos(...) = 0` 这类“缺失”断言不会被改写：expand 之后函数体里的旧名
-// 已全部换成新名，对含 clued_ 的文本，“不含”必然为真，探针对已改写的库永远通过，起不到检查作用。新增缺失断言时要么写成新名，要么不要用它判定。
+// Migrations applied before the Whimwren rename spell the same objects clued_*. The release-list coverage test
+// (production-schema-drift.test.mjs) reads those texts through this, the expand migration's rewrite.
 export const renamed = text => text.replace(/\bclued_(private|storage_source|watchdog)\b/g, 'whimwren_$1').replace(/\bpublic\.clued_/g, 'public.whimwren_');
-export function dualNames(sql) {
-  return sql
-    .replace(/to_reg(procedure|class|type)\('([^']*)'\)/g, (all, kind, name) => renamed(name) === name ? all
-      : `coalesce(to_reg${kind}('${renamed(name)}'), ${all})`)
-    .replace(/strpos\(p\.prosrc, \$probe\$((?:(?!\$probe\$)[\s\S])*)\$probe\$\) > 0/g, (all, code) => renamed(code) === code ? all
-      : `(${all} or strpos(p.prosrc, $probe$${renamed(code)}$probe$) > 0)`);
-}
-const probes = Object.fromEntries(Object.entries(probeSources).map(([name, sql]) => [name, dualNames(sql)]));
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {
   cwd: root, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 4 << 20,
@@ -375,8 +379,8 @@ export function readbackSql(requirements) {
   const versions = quote(requirements.map(row => row.version));
   const interfaces = requirements.map(({ probe }) => `'${probe}', (${probes[probe]})`).join(',\n');
   return `begin isolation level repeatable read read only;
-select jsonb_build_object('base', ${dualNames(`${procedure('release_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}`)}
-    and ${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}`)}`)},
+select jsonb_build_object('base', ${procedure('release_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}`)}
+    and ${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}`)},
   'applied', coalesce((select jsonb_agg(jsonb_build_object('version', version, 'name', name,
     'digest', encode(sha256(convert_to(array_to_string(statements, ''), 'UTF8')), 'hex')) order by version)
     from supabase_migrations.schema_migrations where name in (${names}) or version in (${versions})), '[]'::jsonb),
@@ -455,7 +459,7 @@ if (import.meta.main) {
     ]);
     const requirements = releaseRequirements(env.GITHUB_SHA);
     // Whimwren rename: the new name first, the old one while callers still set it.
-    const snapshot = readProduction(requirements, env.WHIMWREN_ATTESTATION_DATABASE_URL || env.CLUED_ATTESTATION_DATABASE_URL);
+    const snapshot = readProduction(requirements, env.WHIMWREN_ATTESTATION_DATABASE_URL);
     const missing = missingMigrations(requirements, snapshot);
     if (phase === 'before-migrate') insist(missing.length > 0 && missing.join(',') === env.MIGRATIONS, 'FLEET_MIGRATION_PLAN_CHANGED', { missing });
     if (phase !== 'before-migrate') console.log(SNAPSHOT_LABEL, JSON.stringify({ commit: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID,

@@ -40,8 +40,8 @@ export const SOURCES_SCHEMA_V2 = 'independent-ci.sources.v2';
 // a new accepted install record together.
 export const CHECKS_V2 = Object.freeze({
   'gitleaks': { name: 'gitleaks', appId: 5368905 }, 'trivy': { name: 'trivy', appId: 5368905 },
-  'work-admission': { name: 'kooyumi-work-admission', appId: 5368905 }, 'contract-placement': { name: 'contract-placement', appId: 5368905 },
-  'control-admission': { name: 'kooyumi-admission-verified', appId: 5368905 }, 'control-merge-slot': { name: 'kooyumi-merge-slot', appId: 5368905 },
+  'work-admission': { name: 'whimwren-work-admission', appId: 5368905 }, 'contract-placement': { name: 'contract-placement', appId: 5368905 },
+  'control-admission': { name: 'whimwren-admission-verified', appId: 5368905 }, 'control-merge-slot': { name: 'whimwren-merge-slot', appId: 5368905 },
 });
 export const REFS = Object.freeze(['sourceAcceptanceRef', 'hostQualificationRef', 'ownerAuthorizationRef', 'publisherQualificationRef', 'ciPrincipalQualificationRef', 'ownerPackageAcceptanceRef', 'installationReceiptRef']);
 const HASH = /^[a-f0-9]{64}$/, SHA = /^[a-f0-9]{40}$/, UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;

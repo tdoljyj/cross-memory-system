@@ -64,9 +64,9 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
     // （块 0 12-02 23:16 落地、块 G 已落地；规划附录 C 的 PACK=1 分布，卡死 0.02），块 E 的判据按这个口径定。
     const PACKED = scenario !== 'base';
     const model = (name) => (PACKED
-      ? { 'ci-suites': () => tri(7.4, 8.8, 10.6, 17), 'clued-cloud-tests': () => tri(5.5, 6.5, 7.3, 8.6),
+      ? { 'ci-suites': () => tri(7.4, 8.8, 10.6, 17), 'whimwren-cloud-tests': () => tri(5.5, 6.5, 7.3, 8.6),
         'migration-verify': () => tri(8.8, 10.4, 12.5, 20), 'ci-suites-windows': () => tri(7.4, 8.7, 10.5, 19) }
-      : { 'ci-suites': () => tri(18, 20.6, 24, 26.6), 'clued-cloud-tests': () => tri(9, 9.5, 9.9, 10),
+      : { 'ci-suites': () => tri(18, 20.6, 24, 26.6), 'whimwren-cloud-tests': () => tri(9, 9.5, 9.9, 10),
         'migration-verify': () => tri(20, 22.4, 24, 26), 'ci-suites-windows': () => tri(40, 49, 51, 57) })[name]();
     const P_HANG = PACKED ? 0.02 : 7 / 11, P_FLAKY = 0.03, P_BAD = 0.03, HANG_AT = 30.3;
     const members = [];
@@ -75,7 +75,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
     const w = world({ app: EXECUTOR, members, parallel: true, paths, headFiles });
     const bad = new Set(), arrivedAt = new Map(), landedAt = new Map(), kickedAt = new Map();
     // 漂移链：origin[重推 PR] = 原 PR；driftOf[漂移 PR] = 它改了谁的文件；returnedAt/commentsOk 记退回与 head 上写明退回（块 C：
-    // 不再写评论，作者从 kooyumi-train-status 的 released 看到）。
+    // 不再写评论，作者从 whimwren-train-status 的 released 看到）。
     const origin = new Map(), driftOf = new Map(), returnedAt = new Map(), authorDue = new Set();
     let commentsOk = 0, lostEv = 0, redReruns = 0;
     // 事件表：arrive / check / wake / tick，按虚拟时刻取最早。
@@ -177,7 +177,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
       const what = [w.effects.main.length > m0 ? '落地' : '', w.effects.bisects > b0 ? '二分' : '', w.effects.reruns > r0 ? '重跑失败作业' : '',
         w.effects.cleanups.slice(c0).map((c) => '作废:' + c[0]).join(','), w.effects.staging.length > s0 ? '组批推暂存' : ''].filter(Boolean).join('+') || '等待';
       for (const testSha of w.effects.staging.slice(s0)) decide(testSha);
-      // 退回（附录 C）：记退回时刻，退回当刻 head 上的 kooyumi-train-status 是 released 就算 withComment，drift 场景叫作者重推。
+      // 退回（附录 C）：记退回时刻，退回当刻 head 上的 whimwren-train-status 是 released 就算 withComment，drift 场景叫作者重推。
       for (const pr of w.effects.returned.slice(returned0)) {
         returnedAt.set(pr, vnow);
         if (w.statusOf(pr, sha('head ' + pr))?.json.state === 'released') commentsOk++;
@@ -272,7 +272,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
         w.boarding.set(headSha, { runs: [boardingRun()], checks: [{ id: 90000 + pr, name: 'whimwren-admission-verified', head_sha: headSha,
           app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] });
         wantTick(vnow + 5000, 'workflow_run:admission');
-        wantTick(vnow + 13 * MIN, 'workflow_run:clued-boarding(PR)');
+        wantTick(vnow + 13 * MIN, 'workflow_run:whimwren-boarding(PR)');
       } else if (ev.kind === 'check') finishCheck(ev);
       else if (ev.kind === 'wake') { if (wakeAt === ev.t) wantTick(vnow, 'wake:deadline'); }
       else if (ev.kind === 'tick') {
@@ -309,7 +309,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
       const next = lands.find((t) => t > a) ?? vnow;
       ms = Math.max(ms, next - Math.max(a, prevLand));
     }
-    // V3（PLAN-train-verdict-on-pr-20261203 §4）：每个成员的终态在它的 head 上都有一条对应的 kooyumi-train-status（取最新一条）：
+    // V3（PLAN-train-verdict-on-pr-20261203 §4）：每个成员的终态在它的 head 上都有一条对应的 whimwren-train-status（取最新一条）：
     // 落地 completed/success、landed；踢出与退回 completed/failure、released。
     const terminals = [...[...landedAt.keys()].map((pr) => [pr, 'landed', 'success']),
       ...[...kickedAt.keys()].map((pr) => [pr, 'released', 'failure']), ...[...returnedAt.keys()].map((pr) => [pr, 'released', 'failure'])];

@@ -1,6 +1,6 @@
 // 一次性 runner 签发 Worker 的本机引导脚本（任务 cbe653ca PR-0；PLAN-cbe653ca-probeB-auto-20261213 第二节第 3 步；框架修订 36）。
 // Owner 只在本机引导页点三下（GitHub Create、GitHub Install、Cloudflare Create Token）并在 Windows 原生输入框粘贴一次令牌，其余全自动：
-//   token    打开预填的 Cloudflare 创建令牌页，原生输入框读令牌，GET /accounts 读账户 ID，写环境 clued-ci-jit 的 secret 与 var
+//   token    打开预填的 Cloudflare 创建令牌页，原生输入框读令牌，GET /accounts 读账户 ID，写环境 whimwren-ci-jit 的 secret 与 var
 //   deploy   gh workflow run 首次部署（first_deploy=true），轮询到成功
 //   app      本机页 POST manifest 到 GitHub，回调拿 code，换出 App id 与私钥（只在内存），立即写 Worker secret
 //   install  打开 App 安装页，等安装回调
@@ -22,18 +22,18 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CF = 'https://api.cloudflare.com/client/v4';
 const WORKER = 'clued-ci-runner-jit';
 const WORKFLOW = 'whimwren-ci-runner-jit-deploy.yml';
-const ENVIRONMENT = 'clued-ci-jit';
-const TOKEN_SECRET = 'CLUED_CI_JIT_CLOUDFLARE_TOKEN';
-const ACCOUNT_VAR = 'CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID';
+const ENVIRONMENT = 'whimwren-ci-jit';
+const TOKEN_SECRET = 'WHIMWREN_CI_JIT_CLOUDFLARE_TOKEN';
+const ACCOUNT_VAR = 'WHIMWREN_CI_JIT_CLOUDFLARE_ACCOUNT_ID';
 const OWNER_WAIT_MS = 30 * 60 * 1000;
 const DEPLOY_POLLS = 720; // 每 5 秒一次，一小时；工作流自己的超时是 41 分钟。
 const TOKEN_FILE = 'token.enc'; // 状态目录里的令牌密文（当前用户 DPAPI），全流程成功后删掉。
-const PROBE_SECRET = 'CLUED_CI_JIT_PROBE'; // 建 App 前对 Worker secrets 接口的可写探测。
+const PROBE_SECRET = 'WHIMWREN_CI_JIT_PROBE'; // 建 App 前对 Worker secrets 接口的可写探测。
 const PUT_BACKOFF_MS = [1000, 2000, 4000, 8000, 16000, 32000]; // 写 Worker secret 的指数退避，累计约一分钟。
 const CONVERT_BACKOFF_MS = [1000, 2000, 4000, 8000]; // manifest 换 App 的重试（code 一小时有效，重试无妨）。
 
 export function newAppName() {
-  return `${WORKER}-${randomBytes(4).toString('hex')}`; // GitHub App 名全局唯一；随机后缀避开上一次的孤儿 App。
+  return `whimwren-ci-runner-jit-${randomBytes(4).toString('hex')}`; // GitHub App 名全局唯一；随机后缀避开上一次的孤儿 App。
 }
 
 export function buildManifest(port, repoUrl, appName = newAppName()) {
@@ -148,7 +148,7 @@ export async function run(overrides = {}) {
   const deps = {
     fetch: globalThis.fetch, exec: realExec, openUrl: realOpenUrl, readToken: realReadToken, sleep: (ms) => delay(ms),
     encryptToken: realEncryptToken, decryptToken: realDecryptToken,
-    log: (line) => console.log(line), statePath: path.join(process.env.LOCALAPPDATA ?? process.env.TEMP ?? '.', 'clued-ci-jit-bootstrap', 'state.json'),
+    log: (line) => console.log(line), statePath: path.join(process.env.LOCALAPPDATA ?? process.env.TEMP ?? '.', 'whimwren-ci-jit-bootstrap', 'state.json'),
     waitMs: OWNER_WAIT_MS, ...overrides,
   };
   deps.repo ??= repoFromProfiles();
@@ -264,7 +264,7 @@ export async function run(overrides = {}) {
       state.port = server.port; save();
       const manifest = buildManifest(server.port, `https://github.com/${deps.repo}`, appName);
       const appState = randomBytes(16).toString('hex');
-      server.setPage(`<!doctype html><meta charset="utf-8"><title>clued-ci-runner-jit</title>` +
+      server.setPage(`<!doctype html><meta charset="utf-8"><title>whimwren-ci-runner-jit</title>` +
         `<form id="f" method="post" action="https://github.com/settings/apps/new?state=${appState}">` +
         `<input type="hidden" name="manifest" value="${escapeHtml(JSON.stringify(manifest))}"><button>前往 GitHub 创建 App</button></form>` +
         `<script>document.getElementById('f').submit()</script>`);

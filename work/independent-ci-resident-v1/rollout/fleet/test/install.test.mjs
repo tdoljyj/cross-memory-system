@@ -39,7 +39,7 @@ export function acceptanceOf(release, over = {}) {
   const fleetRefs = { sourceAcceptanceRef: decision, hostQualificationRef: randomUUID(), ownerAuthorizationRef: decision, publisherQualificationRef: decision,
     ownerPackageAcceptanceRef: decision, installationReceiptRef: receipt, ownerDecisionRef: decision, ownerReceiptRef: receipt, formalRoles: roles() };
   return { contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: release.source.version, archive_sha256: release.source.archive_sha256,
-    commit: release.source.commit, repository: 'tdoljyj/cross-memory-system', cluedDecision: decision.slice(0, 8), acceptedAt: '2026-11-12T00:00:00Z', fleetRefs, firstInstallKitSha256: 'd'.repeat(64), ...over };
+    commit: release.source.commit, repository: 'tdoljyj/cross-memory-system', whimwrenDecision: decision.slice(0, 8), acceptedAt: '2026-11-12T00:00:00Z', fleetRefs, firstInstallKitSha256: 'd'.repeat(64), ...over };
 }
 
 // The package's Python tools: rehearse.py always a stub (it reads the real C:\ProgramData root and runs the installed tools; a fixture
@@ -478,7 +478,7 @@ test('install refuses: archive sha, acceptance, tampered entry, climbing path, a
     await assert.rejects(run({ artifactPath: path.join(d, 'changed.tar') }), { code: 'FLEET_ARTIFACT_SHA_MISMATCH' });
     await assert.rejects(run({ artifactSha256: 'f'.repeat(64) }), { code: 'FLEET_ARTIFACT_SHA_NOT_THE_ACCEPTED' });
     await assert.rejects(run({ acceptance: { ...w.acceptance, commit: 'e'.repeat(40) } }), { code: 'FLEET_ARCHIVE_NOT_THE_ACCEPTED' });
-    for (const bad of [{ cluedDecision: 'abcdef12' }, { contract: 'x' }, { acceptedAt: '2099-01-01T00:00:00Z' }, { extra: 1 },
+    for (const bad of [{ whimwrenDecision: 'abcdef12' }, { contract: 'x' }, { acceptedAt: '2099-01-01T00:00:00Z' }, { extra: 1 },
       { fleetRefs: { ...w.acceptance.fleetRefs, installationReceiptRef: randomUUID() } }, { fleetRefs: { ...w.acceptance.fleetRefs, ciPrincipalQualificationRef: randomUUID() } }]) {
       assert.throws(() => validateAcceptance({ ...w.acceptance, ...bad }), { code: 'FLEET_ACCEPTANCE_REFUSED' }, JSON.stringify(bad).slice(0, 80));
     }
@@ -688,7 +688,7 @@ test('the target version\'s acceptance without firstInstallKitSha256 is refused 
     validateAcceptance(draft, Date.now(), { draft: true });   // source-hash reads the draft before the kit exists
     validateAcceptance(w.acceptance);
     // B7 rename: an acceptance published before the rename carries the pre-rename name; it is still read
-    assert.equal(validateAcceptance({ ...w.acceptance, contract: 'clued.independent-ci.fleet-node-acceptance/1' }).contract, 'clued.independent-ci.fleet-node-acceptance/1');
+    assert.equal(validateAcceptance({ ...w.acceptance, contract: 'whimwren.independent-ci.fleet-node-acceptance/1' }).contract, 'whimwren.independent-ci.fleet-node-acceptance/1');
   });
 const fixtureCiConnection = node => ({
   state: 'current',

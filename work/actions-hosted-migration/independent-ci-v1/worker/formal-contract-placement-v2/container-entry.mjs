@@ -25,9 +25,9 @@ export function validateTools(tools){
 export function validateEntryJob(job){
   const fields=['contract','id','repo','pr','headSha','baseSha','testSha','role','sourceManifestSha256','createdAt','attempt'];
   const identity=['repo','pr','headSha','baseSha','testSha','sourceManifestSha256','role','attempt'];
-  check(exact(job,fields)&&job.contract==='clued.independent-ci.job/3'&&job.repo==='tdoljyj/cross-memory-system'&&job.role==='contract-placement'&&Number.isSafeInteger(job.attempt)&&job.attempt>=1&&job.attempt<=2&&
+  check(exact(job,fields)&&job.contract==='whimwren.independent-ci.job/3'&&job.repo==='tdoljyj/cross-memory-system'&&job.role==='contract-placement'&&Number.isSafeInteger(job.attempt)&&job.attempt>=1&&job.attempt<=2&&
     Number.isSafeInteger(job.pr)&&job.pr>0&&SHA.test(job.headSha)&&SHA.test(job.baseSha)&&SHA.test(job.testSha)&&HASH.test(job.sourceManifestSha256)&&Number.isFinite(Date.parse(job.createdAt))&&
-    job.id===sha(JSON.stringify(['clued.independent-ci.job/3',...identity.map(k=>job[k])])),'EXACT_PLACEMENT_JOB_REQUIRED');return job;
+    job.id===sha(JSON.stringify(['whimwren.independent-ci.job/3',...identity.map(k=>job[k])])),'EXACT_PLACEMENT_JOB_REQUIRED');return job;
 }
 export function fixedCommands(job,tools){
   validateEntryJob(job);validateTools(tools);

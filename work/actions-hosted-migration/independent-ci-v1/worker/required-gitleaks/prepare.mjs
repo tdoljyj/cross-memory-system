@@ -59,7 +59,7 @@ async function processGit(executable, gitDirectory, args, { stdin = null, output
   const outfile = outputFile ? await fsp.open(outputFile, 'wx', 0o600) : null;
   try {
     return await new Promise((resolve, reject) => {
-      const argv = ['--no-optional-locks', `--git-dir=${gitDirectory}`, '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/nonexistent-clued-hooks', '-c', 'protocol.allow=never', ...args];
+      const argv = ['--no-optional-locks', `--git-dir=${gitDirectory}`, '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/nonexistent-whimwren-hooks', '-c', 'protocol.allow=never', ...args];
       const child = spawn(executable, argv, { shell: false, windowsHide: true, env: environment(alternate), stdio: ['pipe', 'pipe', 'pipe'] });
       const parts = [], hash = createHashForBytes(); let count = 0, refused = null, pending = Promise.resolve();
       const timer = setTimeout(() => { refused = 'GIT_PREPARATION_TIMEOUT'; child.kill('SIGKILL'); }, timeoutMs);

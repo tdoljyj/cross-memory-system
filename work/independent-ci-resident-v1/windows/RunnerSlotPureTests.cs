@@ -49,7 +49,7 @@ public static class RunnerSlotPureTests {
     Dictionary<string, object> env = new Dictionary<string, object>();
     env["TEMP"] = job + @"\_work\_tmp"; env["TMP"] = job + @"\_work\_tmp"; env["RUNNER_TOOL_CACHE"] = Slots + @"\cache\tool";
     env["npm_config_cache"] = job + @"\_work\_npm-cache"; env["ACTIONS_RUNNER_INPUT_JITCONFIG"] = "eyJhIjoxfQ==";
-    env["ACTIONS_RUNNER_HOOK_JOB_STARTED"] = @"C:\whimwren-ci\hooks\started.ps1"; env["CLUED_RUNNER_HOOK_ENFORCE"] = "1";
+    env["ACTIONS_RUNNER_HOOK_JOB_STARTED"] = @"C:\whimwren-ci\hooks\started.ps1"; env["WHIMWREN_RUNNER_HOOK_ENFORCE"] = "1";
     Dictionary<string, object> d = new Dictionary<string, object>();
     d["contract"] = RunnerSlotCore.LaunchContract; d["slot"] = Slot; d["sequence"] = 4; d["body"] = Slots + @"\runner-bin\" + new string('a', 64); d["environment"] = env;
     return d;
@@ -82,8 +82,8 @@ public static class RunnerSlotPureTests {
       new[] { Spec(d => Env(d).Remove("ACTIONS_RUNNER_INPUT_JITCONFIG")), "RUNNER_SLOT_LAUNCH_ENVIRONMENT" },
       new[] { Spec(d => Env(d)["ACTIONS_RUNNER_INPUT_JITCONFIG"] = "a b"), "RUNNER_SLOT_LAUNCH_ENVIRONMENT" },
       new[] { Spec(d => Env(d)["ACTIONS_RUNNER_INPUT_JITCONFIG"] = ""), "RUNNER_SLOT_LAUNCH_ENVIRONMENT" },
-      new[] { Spec(d => Env(d)["CLUED_RUNNER_HOOK_X"] = "a\0b"), "RUNNER_SLOT_LAUNCH_ENVIRONMENT" },
-      new[] { Spec(d => Env(d)["CLUED_RUNNER_HOOK_X"] = 1), "RUNNER_SLOT_LAUNCH_ENVIRONMENT" },
+      new[] { Spec(d => Env(d)["WHIMWREN_RUNNER_HOOK_X"] = "a\0b"), "RUNNER_SLOT_LAUNCH_ENVIRONMENT" },
+      new[] { Spec(d => Env(d)["WHIMWREN_RUNNER_HOOK_X"] = 1), "RUNNER_SLOT_LAUNCH_ENVIRONMENT" },
     };
     foreach (string[] c in refused) { string json = c[0]; Same(c[1], Refusal(() => RunnerSlotCore.ParseLaunch(json, Slots)), "refusal " + c[1] + " " + json); }
     // the same spec is refused against another slots root
@@ -94,11 +94,11 @@ public static class RunnerSlotPureTests {
     Same("\"" + Slots + "\\" + Slot + "\\4\\bin\\Runner.Listener.exe\" run", RunnerSlotCore.CommandLine(Slots + "\\" + Slot + @"\4"), "command line");
     Hashtable account = new Hashtable();
     account["Path"] = @"C:\Windows"; account["USERPROFILE"] = @"C:\Users\whimwren-runner"; account["=C:"] = @"C:\"; account["RUNNER_ALLOW_RUNASROOT"] = "1";
-    account["Actions_Runner_Input_Url"] = "x"; account["npm_config_prefix"] = @"C:\x"; account["NPM_CONFIG_CACHE"] = @"C:\y"; account["CLUED_RUNNER_HOOK_OLD"] = "o"; account["WHIMWREN_RUNNER_HOOK_OLD"] = "o";
+    account["Actions_Runner_Input_Url"] = "x"; account["npm_config_prefix"] = @"C:\x"; account["NPM_CONFIG_CACHE"] = @"C:\y"; account["WHIMWREN_RUNNER_HOOK_OLD"] = "o";
     account["TEMP"] = @"C:\Users\whimwren-runner\AppData\Local\Temp";
     RunnerSlotLaunch s = RunnerSlotCore.ParseLaunch(Spec(d => { }), Slots);
     SortedDictionary<string, string> env = RunnerSlotCore.RunnerEnvironment(account, s.Environment);
-    Same(string.Join(",", new[] { "ACTIONS_RUNNER_HOOK_JOB_STARTED", "ACTIONS_RUNNER_INPUT_JITCONFIG", "CLUED_RUNNER_HOOK_ENFORCE", "npm_config_cache", "Path", "RUNNER_TOOL_CACHE", "TEMP", "TMP", "USERPROFILE" }),
+    Same(string.Join(",", new[] { "ACTIONS_RUNNER_HOOK_JOB_STARTED", "ACTIONS_RUNNER_INPUT_JITCONFIG", "npm_config_cache", "Path", "RUNNER_TOOL_CACHE", "TEMP", "TMP", "USERPROFILE", "WHIMWREN_RUNNER_HOOK_ENFORCE" }),
       string.Join(",", new List<string>(env.Keys).ToArray()), "runner environment keys");
     Same(s.Environment["TEMP"], env["TEMP"], "TEMP from the spec");
     Same(s.Environment["npm_config_cache"], env["npm_config_cache"], "npm cache from the spec");

@@ -1,8 +1,8 @@
 // Merge train (DESIGN §41.4 "谁调用、用哪个令牌", step 3 of §41.1): the Native write port with the CI identity. The
-// resident node's Source v2 entries (stages 1, 8 and 10, run as clued-control) call it with the node's own ci-admission
+// resident node's Source v2 entries (stages 1, 8 and 10, run as whimwren-control) call it with the node's own ci-admission
 // Binding token (`clued_bnd_…`, entry-runtime.mjs#controllerPrincipal); Source B (merge-slot-native.mjs) re-exports it.
 // Existing server functions only, all pinned to the ci-admission role (migration 20261031060000, step 2a).
-// The names below are the whimwren_* ones: migration 20261217000000 renamed every public clued_* function (the old
+// The names below are the whimwren_* ones: migration 20261217000000 renamed every public whimwren_* function (the old
 // names remain only as shims), so the REST path carries the new prefix:
 //   touch      whimwren_work_merge_slot_touch_v1   {scope, pr_ref, head_sha, ci_state, hard_cap_minutes?, reason?}
 //   adopt      whimwren_work_claim_adopt_v1        {scope, pr_ref, merge_sha}

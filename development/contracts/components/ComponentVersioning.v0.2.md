@@ -112,7 +112,7 @@ These describe the released build. A checkout ahead of production is unreleased 
 - **SessionStart**: reads the service's component versions and compares them with this checkout's manifest, and with every installed copy of the Whimwren Skill it finds (`~/.claude/skills/whimwren`, synced claude.ai Skills under `~/.claude/skills/synced/*/whimwren`, `$CODEX_HOME/skills/whimwren`; copies still under the old folder name `clued` are found too). It reports a checkout older than the service, a checkout contract newer than the served one (unreleased work), and a Skill copy that has no version, whose `skill.whimwren` version is older than the latest, or whose files differ from its version. A contract version is never a reason to report a Skill copy; a copy that still holds `references/agent-contract.md` is reported as an older Skill.
 - **PostToolUse on `whimwren_session_resume`**: compares the resume's `clued_components` with the checkout. When the served `contract_version` differs from this checkout's `agent-contract`, it tells the Agent to read the contract through `whimwren_agent_bootstrap` (§2.3) and follow it; it does not tell the Owner to update anything.
 
-The hook adds context and never blocks. `WHIMWREN_VERSION_CHECK=off` disables it; `=offline` skips the service read; `WHIMWREN_ORIGIN` sets the service origin. The old names `CLUED_VERSION_CHECK` and `CLUED_ORIGIN` are still read when the new ones are unset.
+The hook adds context and never blocks. `WHIMWREN_VERSION_CHECK=off` disables it; `=offline` skips the service read; `WHIMWREN_ORIGIN` sets the service origin.
 
 ## 6. Git tags
 
@@ -138,7 +138,7 @@ Hosts other than Claude Code run no hook. On them the Agent compares versions it
 3. (Task `af536fcc`) Move the source to `protocol/agent/agent-contract.md` and update every reader of the old path:
    - generator and verifier: `apps/whimwren-cloud/scripts/generate-agent-contract.mjs`, `apps/whimwren-cloud/scripts/verify-served-agent-contract.mjs`;
    - tests: `apps/whimwren-cloud/tests/k-cont-contract.test.mjs`, `work-claims-transport.test.mjs`, `served-agent-contract.test.mjs`, `stage6-contract.test.mjs` (including its assertion that `SKILL.md` names `agent-contract.md`);
-   - workflow path filters: `.github/workflows/public-mcp-protocol.yml`, `.github/workflows/clued-connection-authorization.yml` (to `protocol/agent/**`);
+   - workflow path filters: `.github/workflows/public-mcp-protocol.yml`, `.github/workflows/whimwren-connection-authorization.yml` (to `protocol/agent/**`);
    - `config/merge-admission-policy.json`: the `!skills/whimwren/references/agent-contract.md` exception and its fixtures in `scripts/ci/merge-admission-policy.fixtures.mjs` and `merge-admission-policy.test.mjs`;
    - hooks and their plugin copies: `scripts/hooks/whimwren_capture_guard.py` (docstring, `OWN_MESSAGE` together with the message it matches, and `tests/test_whimwren_capture_guard.py`), `scripts/hooks/whimwren_work_claim_guard.py`, `scripts/hooks/whimwren_version_check.py` (§5), each with its version raised;
    - docs and Skill: `AGENTS.md`, `apps/whimwren-cloud/AGENTS.md`, `CONTRIBUTING.md`, `skills/README.md` (cites v0.1 and describes the contract comparison this contract removes), `skills/whimwren/SKILL.md` and its references (links to `agent-contract.md`), and the execution note of Decision `f1dbabc4`;

@@ -20,7 +20,7 @@ const VERSION = '2026.11.25-1';
 const TAG = `fleet-node-${VERSION}`;
 const OLD = 'a'.repeat(64);
 const NEW = 'b'.repeat(64);
-const CONFIRM = 'https://clued.example/confirm/0b6f5d1e';
+const CONFIRM = 'https://whimwren.example/confirm/0b6f5d1e';
 const MOVING = ['WAITING_GRANT', 'WAITING_DRAIN', 'DEFERRED', 'RUNNING', 'ROLLING_BACK'];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-accept-'));
 test.after(() => removeTestDirectory(tmp));
@@ -51,7 +51,7 @@ function scene(name, { onDuty = false, ending = 'SUCCEEDED', door = 'pending', o
   const current = path.join(root, 'upgrade', 'current.json'), status = path.join(root, 'upgrade', 'status.json');
   writeJson(current, { upgradeOrdinal: 1, ciSourceManifestSha256: OLD, packageManifestSha256: 'c'.repeat(64), linux: { upgradeOrdinal: 1, ciSourceManifestSha256: OLD } });
   const request = path.join(dir, 'accept', `${TAG}.acceptance-request.json`);
-  const req = { contract: 'clued.independent-ci.fleet-node-acceptance-request/1', version: VERSION, archive_sha256: 'd'.repeat(64), commit: 'e'.repeat(40),
+  const req = { contract: 'whimwren.independent-ci.fleet-node-acceptance-request/1', version: VERSION, archive_sha256: 'd'.repeat(64), commit: 'e'.repeat(40),
     repository: 'tdoljyj/cross-memory-system', ciSourceManifestSha256: NEW, firstInstallKitSha256: 'f'.repeat(64),
     fleetRefs: { sourceAcceptanceRef: randomUUID(), hostQualificationRef: randomUUID(), ownerAuthorizationRef: randomUUID(), publisherQualificationRef: randomUUID(),
       ownerPackageAcceptanceRef: randomUUID(), formalRoles: { 'contract-placement': { keyId: 'k' } } } };
@@ -110,7 +110,7 @@ function scene(name, { onDuty = false, ending = 'SUCCEEDED', door = 'pending', o
       const file = path.join(release, `${TAG}.acceptance.json`);
       const already = fs.existsSync(file);
       if (!already) fs.writeFileSync(file, JSON.stringify(acceptanceOf(req, { decision: grant.grant_id, receipt: grant.receipt_id, acceptedAt: grant.accepted_at }), null, 2) + '\n');
-      return { status: 'FLEET_ACCEPTANCE_SEALED', already, acceptance: file, cluedDecision: grant.grant_id };
+      return { status: 'FLEET_ACCEPTANCE_SEALED', already, acceptance: file, whimwrenDecision: grant.grant_id };
     },
     // upgrade.mjs fetch's answers, read as it reads them (status.json op, current.json); a request is one new file in upgrade\inbox (the
     // installed request-upgrade.ps1: <13-digit ms>-<12 hex>.json), which the upgrader takes on its next pass

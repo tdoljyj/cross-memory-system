@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CHECK_IDS, GENERATED, COMPONENTS_FIX, checkAll, componentsFixes, exitCode, render, resolveBase } from './check-pinned-registries.mjs';
-import { APP_DEPS_MARKER, LEGACY_APP_DEPS_MARKER, PINNED_REGISTRY_PATHS, globToRegExp } from './ci-required-selection.mjs';
+import { APP_DEPS_MARKER, PINNED_REGISTRY_PATHS, globToRegExp } from './ci-required-selection.mjs';
 import { SOURCE_FILE, sourceClosure } from './whimwren-merge-reconcile-source.mjs';
 import { cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 
@@ -16,7 +16,7 @@ const CLI = path.join(here, 'check-pinned-registries.mjs');
 test('component remediation uses the automatic clean-candidate integrator instead of manual version edits', () => {
   assert.match(COMPONENTS_FIX, /component-version-integration\.py/);
   assert.match(COMPONENTS_FIX, /--base.*--expect-head.*--write/);
-  assert.doesNotMatch(COMPONENTS_FIX, /clued_components\.py bump/);
+  assert.doesNotMatch(COMPONENTS_FIX, /whimwren_components\.py bump/);
 });
 
 test('a component published by the merge is fixed by its own command, not by the integrator', () => {
@@ -75,7 +75,7 @@ test('the single generated-file list must parse and tampering fails', async t =>
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const commit = (dir, message) => { git(dir, 'add', '-A'); git(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', message); };
 // The copies never have node_modules, so the job's own app-dependency marker must not leak in (it turns "could not check" into MISSING).
-const cli = (root, ...args) => spawnSync(process.execPath, [CLI, '--root', root, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', [APP_DEPS_MARKER]: '', [LEGACY_APP_DEPS_MARKER]: '' } });
+const cli = (root, ...args) => spawnSync(process.execPath, [CLI, '--root', root, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', [APP_DEPS_MARKER]: '' } });
 // The checks that need no installed dependencies; pdf-cmaps and imprint-rules are "could not check" without npm ci.
 const NO_DEPS = ['reconcile', 'components', 'agent-contract', 'plugin'].flatMap((id) => ['--only', id]);
 const matches = (file) => PINNED_REGISTRY_PATHS.some((p) => globToRegExp(p).test(file));

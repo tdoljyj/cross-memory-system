@@ -11,13 +11,13 @@ const H = '1'.repeat(40), T = '2'.repeat(40), S = '4'.repeat(40);
 const base = { repo: 'tdoljyj/cross-memory-system', pr: 888, headSha: H, baseSha: T, sourceManifestSha256: 'd'.repeat(64), createdAt: '2026-10-23T03:00:00.000Z', attempt: 1 };
 
 test('job /3: the contract and the identity name the tested commit, right after the base', () => {
-  assert.equal(JOB_CONTRACT_V2, 'clued.independent-ci.job/3');
+  assert.equal(JOB_CONTRACT_V2, 'whimwren.independent-ci.job/3');
   assert.deepEqual(IDENTITY_V2, ['repo', 'pr', 'headSha', 'baseSha', 'testSha', 'sourceManifestSha256', 'role', 'attempt']);
   assert.ok(JOB_FIELDS_V2.includes('testSha'));
   // the subject keeps its fields: its id binds S
   assert.ok(!SUBJECT_V2.includes('testSha') && SUBJECT_V2.includes('id'));
   const job = makeJobV2({ ...base, testSha: S, role: 'trivy' });
-  const expected = createHash('sha256').update(JSON.stringify(['clued.independent-ci.job/3', base.repo, 888, H, T, S, base.sourceManifestSha256, 'trivy', 1])).digest('hex');
+  const expected = createHash('sha256').update(JSON.stringify(['whimwren.independent-ci.job/3', base.repo, 888, H, T, S, base.sourceManifestSha256, 'trivy', 1])).digest('hex');
   assert.equal(job.id, expected);
   assert.equal(jobIdV2(job), expected);
 });
@@ -42,7 +42,7 @@ test('job /3: S has no default, and another S is another job', () => {
 test('job /3: a /2 job, a job without S, or with a malformed S is refused', () => {
   const job = makeJobV2({ ...base, testSha: H, role: 'contract-placement' });
   const { testSha, ...withoutS } = job;
-  for (const bad of [withoutS, { ...withoutS, contract: 'clued.independent-ci.job/2' }, { ...job, testSha: 'X'.repeat(40) }, { ...job, testSha: S }, { ...job, testSha: null }])
+  for (const bad of [withoutS, { ...withoutS, contract: 'whimwren.independent-ci.job/2' }, { ...job, testSha: 'X'.repeat(40) }, { ...job, testSha: S }, { ...job, testSha: null }])
     assert.throws(() => validateJobV2(bad), e => e.code === 'invalid_job_v2');
   assert.throws(() => makeJobV2({ ...base, testSha: 'abc', role: 'trivy' }), e => e.code === 'invalid_job_v2');
 });
@@ -52,7 +52,7 @@ test('job /3: the placement container derives the same id and refuses /2', () =>
     const job = makeJobV2({ ...base, testSha, role: 'contract-placement' });
     assert.deepEqual(validateEntryJob(structuredClone(job)), job);
     const { testSha: _s, ...old } = job;
-    assert.throws(() => validateEntryJob({ ...old, contract: 'clued.independent-ci.job/2' }), e => e.code === 'EXACT_PLACEMENT_JOB_REQUIRED');
+    assert.throws(() => validateEntryJob({ ...old, contract: 'whimwren.independent-ci.job/2' }), e => e.code === 'EXACT_PLACEMENT_JOB_REQUIRED');
     assert.throws(() => validateEntryJob({ ...job, testSha: '5'.repeat(40) }), e => e.code === 'EXACT_PLACEMENT_JOB_REQUIRED');
   }
 });

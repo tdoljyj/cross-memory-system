@@ -157,7 +157,7 @@ export const stageByNumber = n => STAGES_V2.find(s => s.number === n) ?? null;
 // resident's stage invoker to turn a stage ending into a stable failure code (S11). Step 3c-2b (DESIGN §41.7): the path stays
 // flat (the open month segment; the generic helper hashes exactly this path); stage 10 later moves the outcomes of past months
 // into receipts\<yyyy-mm>\ under the same name (state-retention.mjs#closeOutcomeMonths).
-export const OUTCOME_CONTRACT = 'clued.independent-ci.entry-outcome/2';
+export const OUTCOME_CONTRACT = 'whimwren.independent-ci.entry-outcome/2';
 export const outcomeFile = nonce => `${STATE_V2.receipts}\\outcome-${nonce}.json`;
 export const nativeReceiptFile = nonce => `${STATE_V2.receipts}\\windows-formal-entry-${nonce}.json`;
 

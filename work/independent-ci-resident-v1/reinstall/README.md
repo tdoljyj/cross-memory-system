@@ -398,6 +398,6 @@ python -I -m unittest discover -s test -p "test_*.py"      # 在 reinstall/ 下�
 
 `qualification/real-upgrade-flow.mjs` 只复放固定 BEFORE `019c1b7719c2b400915d16293e6c4d6e34585efd` 与 AFTER `1cba7ba527dc4755560e05f956c3f888350d3249`，不由普通 `*.test.mjs` 自动发现。它从两个独立、精确且干净的 checkout 动态加载完整 runtime 依赖；不要为运行它把冻结 runtime 复制进当前工具分支。
 
-在 Windows PowerShell 5.1 所在机器上，显式设置 `CLUED_UPGRADE_REPLAY=1`、`WHIMWREN_UPGRADE_BEFORE_REPO` 和 `WHIMWREN_UPGRADE_AFTER_REPO` 为对应 checkout 后，运行 `node --test qualification/real-upgrade-flow.mjs`。缺少 opt-in、平台不符或 checkout 不匹配时直接拒绝，不用 skip 充当通过。可将 `WHIMWREN_UPGRADE_REPORT_DIR` 指向预先建立的独立结果目录以保留公开回执。
+在 Windows PowerShell 5.1 所在机器上，显式设置 `WHIMWREN_UPGRADE_REPLAY=1`、`WHIMWREN_UPGRADE_BEFORE_REPO` 和 `WHIMWREN_UPGRADE_AFTER_REPO` 为对应 checkout 后，运行 `node --test qualification/real-upgrade-flow.mjs`。缺少 opt-in、平台不符或 checkout 不匹配时直接拒绝，不用 skip 充当通过。可将 `WHIMWREN_UPGRADE_REPORT_DIR` 指向预先建立的独立结果目录以保留公开回执。
 
 它只验证历史文件/状态模块及真实 PS5.1 读取器；SCM、任务、Linux、Grant 与 Native 角色仍为替身边界。成功不是当前 Source 接受、主线 portable CI、物理服务升级或自动回滚的通过证明。

@@ -34,7 +34,7 @@ Owner 要求日常可判定的问题由程序检测、修复和验真；Agent �
 
 ## 4. 权限和实现边界
 
-所有新增数据库 helper 均为 `whimwren_private` 内部函数，固定 `search_path=''`，撤销 PUBLIC、anon、authenticated、service_role、clued_worker_gateway 的直接 EXECUTE。不新增公有 RPC、MCP 工具、Gateway allowlist 项、管理会话、凭据或服务端密钥。
+所有新增数据库 helper 均为 `whimwren_private` 内部函数，固定 `search_path=''`，撤销 PUBLIC、anon、authenticated、service_role、whimwren_worker_gateway 的直接 EXECUTE。不新增公有 RPC、MCP 工具、Gateway allowlist 项、管理会话、凭据或服务端密钥。
 
 现有公开 router 继续经过原 issuer proof → 私有 identity router → account-policy execution router。新增动作复用保留的正常 authority 资格源，不能用简化的资格副本替代。`whimwren_resource_center_admin_v1` 的 service-role ACL 不改变；程序仅在受限 private 合成点内部构造唯一的 metadata-only `artifact_update`。
 

@@ -89,6 +89,6 @@ test('the fleet resources name only Whimwren machine resources, written out (no 
   assert.equal(field('distribution'), "'WhimwrenResident-Linux'");
   assert.equal(field('distributionDirectories'), "@('wsl\\WhimwrenResident-Linux', 'wsl-first-install\\WhimwrenResident-Linux')");
   assert.equal(field('taskPath'), "'\\Whimwren\\'");
-  assert.doesNotMatch(block[1], /NodeName|FleetBrand|clued|kooyumi|kooyomi|beamingface/i);
+  assert.doesNotMatch(block[1], /NodeName|FleetBrand|kooyumi|kooyomi|beamingface/i);
   assert.doesNotMatch(text, /\$FleetBrand\b/);
 });

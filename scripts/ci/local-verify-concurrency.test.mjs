@@ -114,20 +114,17 @@ function machine(t) {
   return { home, state, options };
 }
 
-// Whimwren 改名 B4: WHIMWREN_LOCAL_VERIFY_RESOURCES=off turns the resource checks off, and the old CLUED_ name alone still does.
-test('the resource switch: the new name or the old one alone turns the resource checks off', (t) => {
-  for (const name of ['WHIMWREN_LOCAL_VERIFY_RESOURCES', 'CLUED_LOCAL_VERIFY_RESOURCES']) {
-    const { home, state, options } = machine(t);
-    const { sample, ...unsampled } = options;
-    const run = (n) => beginRun(home, { pid: process.pid, now: () => state.time + n });
-    const first = run(0);
-    admitRun(home, first, options);
-    const second = run(1);
-    // With the checks off the sample is endless room, so the second run starts without one look at the machine.
-    admitRun(home, second, { ...unsampled, env: { [name]: 'off' }, wait: () => { throw new Error(`${name}: waited`); } });
-    assert.equal(second.run.state, 'running', name);
-    for (const handle of [first, second]) handle.end();
-  }
+test('the resource switch: WHIMWREN_LOCAL_VERIFY_RESOURCES=off turns the resource checks off', (t) => {
+  const { home, state, options } = machine(t);
+  const { sample, ...unsampled } = options;
+  const run = (n) => beginRun(home, { pid: process.pid, now: () => state.time + n });
+  const first = run(0);
+  admitRun(home, first, options);
+  const second = run(1);
+  // With the checks off the sample is endless room, so the second run starts without one look at the machine.
+  admitRun(home, second, { ...unsampled, env: { WHIMWREN_LOCAL_VERIFY_RESOURCES: 'off' }, wait: () => { throw new Error('waited'); } });
+  assert.equal(second.run.state, 'running');
+  for (const handle of [first, second]) handle.end();
 });
 
 test('the queue: first in line starts when there is room, the others wait and say their position; a place that opens goes to the first', (t) => {
@@ -639,7 +636,7 @@ test('the probes of side-by-side runs see a temporary directory of their own', {
 test('a new dependency store is rebuilt before it is complete and then only read; an old one without the mark is rebuilt in place, once', (t) => {
   const home = tempHome(t);
   const dir = tempHome(t, 'lv-conc-wt');
-  const app = path.join(dir, 'apps', 'clued-cloud');
+  const app = path.join(dir, 'apps', 'whimwren-cloud');
   fs.mkdirSync(app, { recursive: true });
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'a', dependencies: { b: '1.0.0' } }));
   fs.writeFileSync(path.join(app, 'package-lock.json'), '{"lockfileVersion":3}');
@@ -675,7 +672,7 @@ test('a new dependency store is rebuilt before it is complete and then only read
 test('a store marked complete but lacking packages is installed again; an install that still lacks them refuses', async (t) => {
   const home = tempHome(t);
   const dir = tempHome(t, 'lv-conc-wt');
-  const app = path.join(dir, 'apps', 'clued-cloud');
+  const app = path.join(dir, 'apps', 'whimwren-cloud');
   fs.mkdirSync(app, { recursive: true });
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'a', dependencies: { b: '1.0.0' } }));
   fs.writeFileSync(path.join(app, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {},

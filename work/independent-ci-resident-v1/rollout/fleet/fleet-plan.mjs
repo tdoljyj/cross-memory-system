@@ -25,7 +25,7 @@ import { compareVersion, versionOrderOf } from '../../src/selfcheck.mjs';
 const WORKFLOW = 'whimwren-migrate-on-main.yml';
 // the tools a publish runs; a change in one of them is a different publish (the push chain's own publish workflow, the caller that
 // orders it, and the acceptance script; not the Worker release workflow, which a package publish no longer runs)
-export const TOOLS = Object.freeze(['.github/workflows/whimwren-fleet-publish.yml', '.github/workflows/whimwren-migrate-on-main.yml', 'scripts/ci/clued-fleet-accept.mjs']);
+export const TOOLS = Object.freeze(['.github/workflows/whimwren-fleet-publish.yml', '.github/workflows/whimwren-migrate-on-main.yml', 'scripts/ci/whimwren-fleet-accept.mjs']);
 export const JOB_PREFIX = 'fleet / fleet-publish ';
 const API = 'https://api.github.com';
 const sha256 = b => createHash('sha256').update(b).digest('hex');

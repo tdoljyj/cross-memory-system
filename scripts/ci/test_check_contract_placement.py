@@ -182,7 +182,7 @@ class PlacementTests(unittest.TestCase):
 
     def test_opaque_custom_and_plugin_ancestors_fail(self):
         for mode in ("120000", "160000"):
-            for path in ("custom", "integrations/claude-code/clued"):
+            for path in ("custom", "integrations/claude-code/whimwren"):
                 with self.subTest(mode=mode, path=path):
                     head = split(legacy())
                     change_manifest(head, lambda m: m["components"].append({"id": "skill.other", "kind": "skill", "root": "custom/package"}))

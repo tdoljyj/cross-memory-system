@@ -1,6 +1,6 @@
 // Merge Admission v0.1 §6: the invariants of the merge admission policy and
 // the table-driven verdicts of whimwren-work-admission.mjs under it. No network:
-// GitHub and Clued are a scripted fetch, the policy files fixed tables
+// GitHub and Whimwren are a scripted fetch, the policy files fixed tables
 // (merge-admission-policy.fixtures.mjs). Nothing here reads the repository's
 // policy file, so the admission job can run it on the default branch whatever
 // that file says (review MAJOR-1); merge-admission-policy-file.test.mjs checks
@@ -17,7 +17,6 @@ import { removeTestDirectory } from './test-temp-cleanup.mjs';
 import {
   BASELINE,
   BOARDING_DEFAULT,
-  boardingWorkflowsOf,
   CORE_PROTECTED_PATHS,
   effectiveProtectedPaths,
   effectiveRules,
@@ -34,7 +33,6 @@ import {
   resolveMode,
   resolveState,
   ROW_COLUMNS,
-  OLD_STATE_VARIABLE,
   STATE_VARIABLE,
   STATES,
   STRICTNESS,
@@ -189,22 +187,15 @@ test("layers: docs, the agent contract's exception, root Markdown, mixed pull re
   assert.equal(layerOf(["docs/a.md"], null), "code");
 });
 
-// B4：状态变量先认新名，新名为空才读旧名；策略文件的 state_variable 两个名字都认。
-test("B4: the state under the new name, the old name, or both (the new one first)", () => {
+test("the state variable: trimmed, blank and unknown values freeze, and the policy file names this variable only", () => {
   assert.equal(STATE_VARIABLE, "WHIMWREN_MERGE_ADMISSION_STATE");
-  assert.equal(OLD_STATE_VARIABLE, "CLUED_MERGE_ADMISSION_STATE");
-  assert.deepEqual(resolveState({ [OLD_STATE_VARIABLE]: " frozen " }), { state: "frozen", source: OLD_STATE_VARIABLE });
+  assert.deepEqual(resolveState({ [STATE_VARIABLE]: " frozen " }), { state: "frozen", source: STATE_VARIABLE });
   assert.deepEqual(resolveState({ [STATE_VARIABLE]: "efficiency" }), { state: "efficiency", source: STATE_VARIABLE });
-  assert.deepEqual(resolveState({ [STATE_VARIABLE]: "efficiency", [OLD_STATE_VARIABLE]: "frozen" }), { state: "efficiency", source: STATE_VARIABLE });
-  assert.deepEqual(resolveState({ [STATE_VARIABLE]: " ", [OLD_STATE_VARIABLE]: "frozen" }), { state: "frozen", source: OLD_STATE_VARIABLE });
-  const unknown = resolveState({ [STATE_VARIABLE]: "", [OLD_STATE_VARIABLE]: "relaxed" });
+  const unknown = resolveState({ [STATE_VARIABLE]: "relaxed" });
   assert.equal(unknown.state, "frozen");
-  assert.match(unknown.error, /^CLUED_MERGE_ADMISSION_STATE=/);
-  for (const name of [STATE_VARIABLE, OLD_STATE_VARIABLE]) {
-    const doc = JSON.parse(COMPATIBILITY_POLICY_TEXT);
-    doc.state_variable = name;
-    assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, [], name);
-  }
+  assert.match(unknown.error, /^WHIMWREN_MERGE_ADMISSION_STATE=/);
+  assert.equal(JSON.parse(COMPATIBILITY_POLICY_TEXT).state_variable, STATE_VARIABLE);
+  assert.deepEqual(loadPolicy(COMPATIBILITY_POLICY_TEXT).errors, []);
 });
 
 // ---------------------------------------------------------------------------
@@ -226,7 +217,7 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
     "an array": "[]",
     "wrong schema": mutate((d) => { d.schema = "whimwren.merge-admission-policy/2"; }),
     "no version": mutate((d) => { delete d.version; }),
-    "other state variable": mutate((d) => { d.state_variable = "CLUED_WORK_ADMISSION_ENFORCE"; }),
+    "other state variable": mutate((d) => { d.state_variable = "WHIMWREN_WORK_ADMISSION_ENFORCE"; }),
     "hard cap below range": mutate((d) => { d.merge_slot_hard_cap_minutes = 30; }),
     "hard cap not an integer": mutate((d) => { d.merge_slot_hard_cap_minutes = 120.5; }),
     "unknown top-level key": mutate((d) => { d.bypass = true; }),
@@ -258,14 +249,14 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
   // Left out: the hard cap is 120. A byte order mark is not an error (review NIT-1).
   assert.equal(loadPolicy(mutate((d) => { delete d.merge_slot_hard_cap_minutes; })).policy.merge_slot_hard_cap_minutes, 120);
   assert.deepEqual(loadPolicy(`\uFEFF${COMPATIBILITY_POLICY_TEXT}`).errors, []);
-  // \u620A\u2032: the boarding list. Left out: the default (clued-boarding.yml's four light jobs — K7b adds affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1); a
+  // \u620A\u2032: the boarding list. Left out: the default (whimwren-boarding.yml's four light jobs — K7b adds affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1); a
   // list given replaces it; a malformed one fails the file.
   assert.deepEqual(loadPolicy(mutate((d) => { delete d.boarding; })).policy.boarding, BOARDING_DEFAULT);
   assert.deepEqual(BOARDING_DEFAULT.map((e) => `${e.check}@${e.workflow}#${e.job}/${e.app}`), [
-    "gitleaks@.github/workflows/clued-boarding.yml#gitleaks/15368", "trivy@.github/workflows/clued-boarding.yml#trivy/15368",
-    "contract-placement@.github/workflows/clued-boarding.yml#contract-placement/15368",
-    "affected-tests@.github/workflows/clued-boarding.yml#affected-tests/15368"]);
-  const own = [{ check: "gitleaks", workflow: ".github/workflows/clued-boarding.yml", job: "gitleaks", app: 15368 }];
+    "gitleaks@.github/workflows/whimwren-boarding.yml#gitleaks/15368", "trivy@.github/workflows/whimwren-boarding.yml#trivy/15368",
+    "contract-placement@.github/workflows/whimwren-boarding.yml#contract-placement/15368",
+    "affected-tests@.github/workflows/whimwren-boarding.yml#affected-tests/15368"]);
+  const own = [{ check: "gitleaks", workflow: ".github/workflows/whimwren-boarding.yml", job: "gitleaks", app: 15368 }];
   assert.deepEqual(loadPolicy(mutate((d) => { d.boarding = own; })).policy.boarding, own);
   for (const [name, value] of [["empty", []], ["not a list", {}], ["an unknown key", [{ ...own[0], extra: 1 }]],
     ["a workflow elsewhere", [{ ...own[0], workflow: "scripts/x.yml" }]], ["no App", [{ ...own[0], app: 0 }]], ["no job", [{ ...own[0], job: "" }]]]) {
@@ -305,8 +296,8 @@ test("boarding: no check or job of BOARDING_DEFAULT collides with a ruleset requ
   }
   const affected = BOARDING_DEFAULT.filter((entry) => entry.check === "affected-tests");
   assert.equal(affected.length, 1, "BOARDING_DEFAULT holds exactly one affected-tests entry (K7b)");
-  assert.equal(affected[0].workflow, ".github/workflows/clued-boarding.yml",
-    "affected-tests boards on clued-boarding.yml, never on a ruleset workflow");
+  assert.equal(affected[0].workflow, ".github/workflows/whimwren-boarding.yml",
+    "affected-tests boards on whimwren-boarding.yml, never on a ruleset workflow");
 });
 
 // B4 批三 PR-α（4.2）：whimwren-boarding.yml 的 gitleaks/trivy/contract-placement/affected-part-N 满足 BOARDING_DEFAULT——
@@ -318,8 +309,7 @@ test("boarding: whimwren-boarding.yml matches the BOARDING_DEFAULT light jobs th
     const entries = BOARDING_DEFAULT.filter((entry) => entry.check === check);
     assert.equal(entries.length, 1, `${check} entry in BOARDING_DEFAULT`);
     const entry = entries[0];
-    assert.ok(boardingWorkflowsOf(entry).includes(".github/workflows/whimwren-boarding.yml"), `${check} matches whimwren-boarding.yml`);
-    assert.ok(boardingWorkflowsOf(entry).includes(".github/workflows/clued-boarding.yml"), `${check} still matches clued-boarding.yml`);
+    assert.equal(entry.workflow, ".github/workflows/whimwren-boarding.yml", `${check} boards on whimwren-boarding.yml`);
     assert.equal(entry.job, job);
     assert.equal(entry.app, 15368);
     assert.equal(entry.parts, parts);
@@ -327,8 +317,8 @@ test("boarding: whimwren-boarding.yml matches the BOARDING_DEFAULT light jobs th
 });
 
 // 9fa79920 (framework revision 33): the early-red verdict rests on "any part red -> the aggregate is red". The parts prefix of the
-// affected-tests entry is the single source; this keeps it equal to what clued-boarding.yml's affected-tests actually aggregates.
-test("boarding: the affected-tests parts prefix matches clued-boarding.yml's matrix jobs and the aggregate's needs and rule", () => {
+// affected-tests entry is the single source; this keeps it equal to what whimwren-boarding.yml's affected-tests actually aggregates.
+test("boarding: the affected-tests parts prefix matches whimwren-boarding.yml's matrix jobs and the aggregate's needs and rule", () => {
   const text = fs.readFileSync(new URL("../../.github/workflows/whimwren-boarding.yml", import.meta.url), "utf8");
   const prefix = BOARDING_DEFAULT.find((entry) => entry.check === "affected-tests").parts;
   assert.ok(prefix, "affected-tests entry carries parts");
@@ -369,12 +359,12 @@ test("boarding: the affected-tests parts prefix matches clued-boarding.yml's mat
 
 // ---------------------------------------------------------------------------
 // The verdict matrix (§6): (table, state, layer, scenario) -> verdict, through
-// evaluate() with a scripted GitHub and Clued. "A+" admitted with a passing
+// evaluate() with a scripted GitHub and Whimwren. "A+" admitted with a passing
 // whimwren-merge-slot check, "A-" admitted with a failing one, "R:<reason>" not
 // admitted for that first reason. Adding a column or a state adds rows here.
 
 const API = "https://api.test";
-const CLUED = "https://clued.test";
+const WHIMWREN = "https://whimwren.test";
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 const TIP = "7".repeat(40);
@@ -416,7 +406,7 @@ function scriptFor(layer, scenario, { policyFileAtHead = null } = {}) {
   const s = { trailer: true, verdict: "ADMITTED", reasons: [], upToDate: true, grant: true, carried: false, slotHeld: true, autoMerge: null, ...scenario };
   const files = s.files ?? [{ filename: LAYER_FILE[layer], status: "modified" }];
   const calls = [];
-  const pull = { number: 9, body: s.trailer ? `Why\n\nClued-Work-Claim: ${CLAIM}` : "Why", changed_files: files.length, auto_merge: s.autoMerge,
+  const pull = { number: 9, body: s.trailer ? `Why\n\nWhimwren-Work-Claim: ${CLAIM}` : "Why", changed_files: files.length, auto_merge: s.autoMerge,
     head: { sha: HEAD, repo: { full_name: "o/r" } }, base: { sha: BASE, ref: "main" } };
   const claim = { claim_id: CLAIM, task_id: "00000000-0000-4000-8000-000000000901", context_key: "global", execution_epoch: 1, lease_version: 1, execution_handover_pending: false, status: "ACTIVE", fence: 1, expires_at: "2026-10-08T05:00:00Z", write_set: files.map((f) => f.filename),
     trigger_refs: s.slotHeld ? [SLOT] : [], merge_slot_until: "2026-10-08T03:00:00Z",
@@ -440,10 +430,10 @@ function scriptFor(layer, scenario, { policyFileAtHead = null } = {}) {
       status: "completed", conclusion: "success", app: { id: s.historicalCheckApp ?? ADMISSION_APP_ID } }] })],
     ["GET", `${API}/repos/o/r/commits/${HEAD}`, () => ({ sha: HEAD, commit: { message: "x" }, parents: commits[HEAD].map((sha) => ({ sha })) })],
     ["GET", `${API}/repos/o/r/commits/${EARLIER}`, () => ({ sha: EARLIER, commit: { message: "x" }, parents: commits[EARLIER].map((sha) => ({ sha })) })],
-    ["POST", `${CLUED}/rest/v1/rpc/whimwren_work_verify_v1`, (body) => body.p_input.action === "resolve_pr_claim"
+    ["POST", `${WHIMWREN}/rest/v1/rpc/whimwren_work_verify_v1`, (body) => body.p_input.action === "resolve_pr_claim"
       ? bindingReply(body.p_input, claim, s.bindingMissing) : ({ status: "ok", verdict: s.verdict, reasons: s.reasons,
       paths_outside_write_set: s.reasons.includes("paths_outside_write_set") ? [files[0].filename] : [], verified_at: "2026-10-08T02:30:00Z", claim })],
-    ["POST", `${CLUED}/rest/v1/rpc/whimwren_owner_grant_admission_door_v1`, (body) => {
+    ["POST", `${WHIMWREN}/rest/v1/rpc/whimwren_owner_grant_admission_door_v1`, (body) => {
       const granted = body.p_input.resources[0] === `repo:o/r/${EARLIER}` ? s.carried : s.grant;
       return { status: "ok", admitted: granted, grant: granted ? { grant_id: "g-1" } : null, owner_request: granted ? null : { confirm_path: "/owner/confirm/1" } };
     }],
@@ -466,7 +456,7 @@ function scriptFor(layer, scenario, { policyFileAtHead = null } = {}) {
 }
 
 const matrixEnv = (state, extra = {}) => ({ GITHUB_REPOSITORY: "o/r", GITHUB_TOKEN: "ghs_test", GITHUB_API_URL: API, GITHUB_RUN_ID: "9001",
-  CLUED_SUPABASE_URL: CLUED, CLUED_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", CLUED_CONTEXT_READ_TOKEN: "clued_bnd_test",
+  WHIMWREN_SUPABASE_URL: WHIMWREN, WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", WHIMWREN_CONTEXT_READ_TOKEN: "clued_bnd_test",
   [STATE_VARIABLE]: state, ...extra });
 
 async function judge({ table = COMPATIBILITY_POLICY_TEXT, state, layer, scenario, env = {}, readPolicyFile = fixedPolicy(table), policyFileAtHead }) {
@@ -606,11 +596,11 @@ test("compare 404 is the same claim_base_unknown notice in enforced and advise",
   await assert.rejects(judge({ table: RECOMMENDED_POLICY_TEXT, state: "normal", layer: "code", scenario: { claimBaseStatus: 500 } }), /returned 500/);
 });
 
-test("B7 step 3: historical Owner Grant carry-over reads the new admission name only, never an old name or a foreign App", async () => {
-  for (const oldName of ["clued-admission-verified", "kooyumi-admission-verified"]) {
+test("historical Owner Grant carry-over reads the admission check's exact name only, never another name or a foreign App", async () => {
+  for (const otherName of ["other-admission-verified", "whimwren-merge-slot"]) {
     const { outcome } = await judge({ state: "normal", layer: "protected",
-      scenario: { ...SCENARIOS.grant_carried, historicalCheckName: oldName } });
-    assert.equal(outcome.admitted, false, oldName);
+      scenario: { ...SCENARIOS.grant_carried, historicalCheckName: otherName } });
+    assert.equal(outcome.admitted, false, otherName);
   }
   for (const historicalCheckName of ["whimwren-admission-verified"]) {
     const { outcome, calls } = await judge({ state: "normal", layer: "protected",
@@ -674,7 +664,7 @@ test("policy file: a pull request whose head's policy would not load, or that re
     ["removed", change("removed"), null, /^policy_file_removed:config\/merge-admission-policy\.json$/],
     ["renamed away", change("renamed", { filename: "config/old-policy.json", previous_filename: POLICY_PATH }), null, /^policy_file_removed:/],
     ["a new schema before its loader", change("modified"), COMPATIBILITY_POLICY_TEXT.replace("merge-admission-policy/1", "merge-admission-policy/2"),
-      /^policy_file_invalid:policy\.schema: must be clued\.merge-admission-policy\/1$/],
+      /^policy_file_invalid:policy\.schema: must be whimwren\.merge-admission-policy\/1$/],
   ]) {
     const { outcome, calls } = await judge({ state: "normal", layer: "protected", scenario, policyFileAtHead: head });
     assert.deepEqual([outcome.admitted, outcome.verdict], [false, "REJECTED"], name);
@@ -684,12 +674,12 @@ test("policy file: a pull request whose head's policy would not load, or that re
   }
 });
 
-test("the retired switches (Merge Admission step 6): CLUED_WORK_ADMISSION_ENFORCE and CLUED_OWNER_REVIEW_ENFORCE change nothing in any state", async () => {
+test("the retired switches (Merge Admission step 6): WHIMWREN_WORK_ADMISSION_ENFORCE and WHIMWREN_OWNER_REVIEW_ENFORCE change nothing in any state", async () => {
   // Only the policy advises (efficiency, code and docs); the two repository
   // variables are no longer read, whether unset, "false" or "true".
-  for (const off of [{ CLUED_WORK_ADMISSION_ENFORCE: "", CLUED_OWNER_REVIEW_ENFORCE: "" },
-    { CLUED_WORK_ADMISSION_ENFORCE: "false", CLUED_OWNER_REVIEW_ENFORCE: "false" },
-    { CLUED_WORK_ADMISSION_ENFORCE: "true", CLUED_OWNER_REVIEW_ENFORCE: "true" }]) {
+  for (const off of [{ WHIMWREN_WORK_ADMISSION_ENFORCE: "", WHIMWREN_OWNER_REVIEW_ENFORCE: "" },
+    { WHIMWREN_WORK_ADMISSION_ENFORCE: "false", WHIMWREN_OWNER_REVIEW_ENFORCE: "false" },
+    { WHIMWREN_WORK_ADMISSION_ENFORCE: "true", WHIMWREN_OWNER_REVIEW_ENFORCE: "true" }]) {
     for (const state of STATES) {
       for (const layer of LAYERS) {
         for (const scenario of ["claim_missing", "no_grant", "not_up_to_date", "slot_not_held"]) {
@@ -703,7 +693,7 @@ test("the retired switches (Merge Admission step 6): CLUED_WORK_ADMISSION_ENFORC
       }
     }
   }
-  const off = { CLUED_WORK_ADMISSION_ENFORCE: "", CLUED_OWNER_REVIEW_ENFORCE: "" };
+  const off = { WHIMWREN_WORK_ADMISSION_ENFORCE: "", WHIMWREN_OWNER_REVIEW_ENFORCE: "" };
   const claim = await judge({ state: "normal", layer: "protected", scenario: "claim_missing", env: off });
   assert.deepEqual([claim.cell, claim.outcome.verdict], [R("pr_task_binding_unbound"), "REJECTED"]);
   const review = await judge({ state: "normal", layer: "protected", scenario: "no_grant", env: off });
@@ -752,8 +742,8 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   assert.equal(code, 0);
   assert.ok(fs.readFileSync(output("o1"), "utf8").split("\n").includes("admission_mode=efficiency · protected · reruns 1"));
   // Review MINOR-2: a run that fails still reports its mode; frozen is enforced
-  // whatever CLUED_WORK_ADMISSION_ENFORCE says.
-  code = await main(["--mode", "required"], { ...matrixEnv("frozen", { CLUED_WORK_ADMISSION_ENFORCE: "", GITHUB_TOKEN: "" }), ...base,
+  // whatever WHIMWREN_WORK_ADMISSION_ENFORCE says.
+  code = await main(["--mode", "required"], { ...matrixEnv("frozen", { WHIMWREN_WORK_ADMISSION_ENFORCE: "", GITHUB_TOKEN: "" }), ...base,
     GITHUB_OUTPUT: output("o2"), GITHUB_STEP_SUMMARY: output("s2") }, fetchImpl, options);
   assert.equal(code, 1);
   assert.match(fs.readFileSync(output("o2"), "utf8"), /^enforced=true$/m);
@@ -775,7 +765,7 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
       else { publicationInputs.push(input); body = { status: "ok", publication_required: false }; }
     } else if (target.endsWith("/pulls/9")) {
       body = { number: 9, state: "open", head: { sha: HEAD }, base: { sha: BASE, ref: "main" }, changed_files: 1,
-        body: `Clued-Work-Claim: ${CLAIM}` };
+        body: `Whimwren-Work-Claim: ${CLAIM}` };
     } else if (target.includes("/pulls/9/files?")) body = [{ filename: "docs/change.md", status: "modified" }];
     else if (target.endsWith("/installation")) body = { id: 99 };
     else if (target.endsWith("/access_tokens")) { body = { token: "ghs_app" }; status = 201; }
@@ -786,8 +776,8 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
   const pem = privateKey.export({ type: "pkcs8", format: "pem" });
   const appEnv = { GITHUB_REPOSITORY: "o/r", GITHUB_API_URL: API, GITHUB_RUN_ID: "77", GITHUB_TOKEN: "synthetic-gh",
-    CLUED_CONTEXT_READ_TOKEN: "synthetic-clued", CLUED_SUPABASE_URL: "https://supabase.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "synthetic-public",
-    CLUED_ADMISSION_APP_ID: "1", CLUED_ADMISSION_APP_PRIVATE_KEY: pem,
+    WHIMWREN_CONTEXT_READ_TOKEN: "synthetic-whimwren", WHIMWREN_SUPABASE_URL: "https://supabase.test", WHIMWREN_SUPABASE_PUBLISHABLE_KEY: "synthetic-public",
+    WHIMWREN_ADMISSION_APP_ID: "1", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: pem,
     ADMISSION_HEAD_SHA: HEAD, ADMISSION_PR_NUMBER: "9" };
   await appCheck({ env: { ...appEnv, ADMISSION_OUTCOME: "success", ADMISSION_VERDICT: "ADMITTED", ADMISSION_MODE: "normal · code · reruns 0",
     ADMISSION_MERGE_SLOT: "not_required" }, fetchImpl: appFetch, now: () => 1_800_000_000_000 });
@@ -803,15 +793,14 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   assert.equal(posts[0].output.title, "ERROR");
 });
 
-// Whimwren rename B7 step 3 (readers accept only the new names): isCheckName is an exact match, so an old name is refused.
-test("B7 step 3: isCheckName accepts the new name of each check and job only, and refuses the old one", () => {
-  for (const [old, next] of [["kooyumi-work-admission", "whimwren-work-admission"], ["kooyumi-admission-verified", "whimwren-admission-verified"],
-    ["kooyumi-merge-slot", "whimwren-merge-slot"], ["kooyumi-train-landed", "whimwren-train-landed"], ["kooyumi-train-status", "whimwren-train-status"],
-    ["clued-capture-guard-self-hosted-skipped", "whimwren-capture-guard-self-hosted-skipped"],
-    ["clued-cloud-tests-shard-2-of-3", "whimwren-cloud-tests-shard-2-of-3"]]) {
+// isCheckName is an exact match: another product's name for the same check, or a longer name, is refused.
+test("isCheckName accepts the exact name of a check or job only", () => {
+  for (const suffix of ["work-admission", "admission-verified", "merge-slot", "train-landed", "train-status", "capture-guard-self-hosted-skipped",
+    "cloud-tests-shard-2-of-3"]) {
+    const next = `whimwren-${suffix}`;
     assert.equal(isCheckName(next, next), true, next);
-    assert.equal(isCheckName(old, next), false, old);
-    assert.equal(isCheckName(next, old), false, next);
+    assert.equal(isCheckName(`other-${suffix}`, next), false, suffix);
+    assert.equal(isCheckName(next, `other-${suffix}`), false, next);
   }
   assert.equal(isCheckName("whimwren-merge-slot", "whimwren-admission-verified"), false);
   assert.equal(isCheckName("whimwren-train-status-x", "whimwren-train-status"), false);
@@ -819,9 +808,10 @@ test("B7 step 3: isCheckName accepts the new name of each check and job only, an
   assert.equal(isCheckName("constructor", "constructor"), true);
 });
 
-test("B4 rename: the policy schema is read under the new name and the old one", () => {
-  for (const schema of ["whimwren.merge-admission-policy/1", "clued.merge-admission-policy/1"]) {
-    const doc = JSON.parse(COMPATIBILITY_POLICY_TEXT); doc.schema = schema;
-    assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, [], schema);
-  }
+test("the policy schema is read under its one name; another prefix is refused", () => {
+  const doc = JSON.parse(COMPATIBILITY_POLICY_TEXT);
+  assert.equal(doc.schema, "whimwren.merge-admission-policy/1");
+  assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, []);
+  doc.schema = "other.merge-admission-policy/1";
+  assert.deepEqual(loadPolicy(JSON.stringify(doc)).errors, ["policy.schema: must be whimwren.merge-admission-policy/1"]);
 });

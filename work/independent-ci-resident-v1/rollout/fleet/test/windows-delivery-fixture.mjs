@@ -376,8 +376,8 @@ export async function checkPreservedPreflight(t) {
   const candidate = await readBuild(path.dirname(built.tar));
   const request = { ...historicalAcceptance, version, commit, archive_sha256: built.source.archive_sha256 };
   // Generate a test-only acceptance identity. Source data still comes from the exact tar.
-  const acceptance = { ...request, acceptedAt: '2026-11-01T00:00:00Z', cluedDecision: randomUUID(), fleetRefs: { ...request.fleetRefs } };
-  acceptance.fleetRefs.ownerDecisionRef = acceptance.cluedDecision;
+  const acceptance = { ...request, acceptedAt: '2026-11-01T00:00:00Z', whimwrenDecision: randomUUID(), fleetRefs: { ...request.fleetRefs } };
+  acceptance.fleetRefs.ownerDecisionRef = acceptance.whimwrenDecision;
   acceptance.fleetRefs.ownerReceiptRef = acceptance.fleetRefs.installationReceiptRef = randomUUID();
   delete acceptance.deliveryAssetsSha256;
   delete acceptance.ciSourceManifestSha256;
@@ -398,7 +398,7 @@ export async function checkPreservedPreflight(t) {
   assert.equal(acl.result.code, 'FLEET_PRESERVED_CARRIER_REFUSED:ciToken');
   assert.equal(acl.result.exit, 1);
   const previous = { archiveSha256: historicalAcceptance.archive_sha256,
-    acceptanceSha256: await fileSha(path.join(kitDir, acceptanceName)), grantId: historicalAcceptance.cluedDecision };
+    acceptanceSha256: await fileSha(path.join(kitDir, acceptanceName)), grantId: historicalAcceptance.whimwrenDecision };
   const { result } = await readSubject(candidate, acceptance, 'candidate', previous);
   assertPreservedBoundary(result);
 }

@@ -1,8 +1,8 @@
 {
-  "schema": "clued.gitleaks-physical-selftest-record/1",
+  "schema": "whimwren.gitleaks-physical-selftest-record/1",
   "decision": "98fec682",
   "ran_at_utc": "2026-11-04T16:45:30Z",
-  "host": "wsl -d CluedCI-Linux",
+  "host": "wsl -d WhimwrenCI-Linux",
   "image": "ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f",
   "docker_run_options": "run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges (temporary directory, bind mounts read-only)",
   "bytes": {

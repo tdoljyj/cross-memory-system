@@ -45,7 +45,7 @@ def process_reserve(root, started):
 
 class DevelopmentEntryTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get("WHIMWREN_MODEL_SOURCE_TEST_TEMP_ROOT") or os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT"))
+        self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get("WHIMWREN_MODEL_SOURCE_TEST_TEMP_ROOT"))
         self.root = Path(self.tmp.name).resolve()
         self.plan = {"observation_path": str(self.root / "observation.jsonl"),
                      "deadline_monotonic": time.monotonic() + 60,

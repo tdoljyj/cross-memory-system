@@ -17,7 +17,7 @@ const migrations = `${app}/supabase/migrations`;
 export const CONTRACT_FILE = `${app}/tests/fleet-node-contract-db.test.mjs`;
 // 契约的共用夹具（布置、注入点桥、覆盖闸）：回放取候选的，连同它在 tests 目录里的相对导入闭包，以及闭包用到而旧提交没有的仓库文件。
 export const CONTRACT_FIXTURE = `${app}/tests/fleet-node-contract-fixture.mjs`;
-// Whimwren 改名 B8：契约按新名调用，覆盖闸把 clued_X 与 whimwren_X 算作同一接口（只认去前缀后同名），所以回放已封存的
+// Whimwren 改名 B8：契约按新名调用，覆盖闸把旧前缀的同名函数与 whimwren_X 算作同一接口（只认去前缀后同名），所以回放已封存的
 // 契约时，它调旧名或新名都算覆盖；旧名能否应答仍由它自己的调用断言决定，这里不代答。
 export const CONTRACT_SUITE = 'fleet-contract';
 const sha = /^[0-9a-f]{40}$/;
@@ -122,7 +122,7 @@ export async function packageFilesOf(root, commit) {
 // client. Imports: node:*, the package's files (packageFiles, repository paths) and the contract fixture. Every finding at once.
 const SHAPE_RULES = [
   [/\.query\s*\(/g, 'a database handle (.query()'],
-  [/\bclued_private\b/g, 'the internal schema (clued_private)'],
+  [/\bwhimwren_private\b/g, 'the internal schema (whimwren_private)'],
   [/\bdb\s*\.\s*admin\b/g, 'a database handle (db.admin)'],
   [/\b(?:select\s+(?:public\.|to_jsonb\b|\*\s+from\b)|insert\s+into\b|delete\s+from\b|update\s+[a-z_][\w.]*\s+set\b|create\s+(?:or\s+replace\s+)?(?:table|function|role|schema)\b|set\s+(?:local\s+)?role\b|(?:grant|revoke)\s+(?:execute|select|usage|all|insert|update|delete)\b)/gi, 'SQL'],
   [/\bprocess\s*\.\s*platform\b/g, 'a platform branch (process.platform)'],
@@ -237,20 +237,13 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
   // No limit of its own: the workflow step's timeout-minutes and the selector's own hang guard stop a hang. A caller may still pass one.
   const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
   // The isolated cluster and the previous contract receive no publisher credentials or database configuration. The
-  // The npm store name (WHIMWREN_CI_NPM_CACHE, old CLUED_CI_NPM_CACHE) and the local-verify names are only where the dependency store and local-verify's cache are (paths), so
-  // the replay reads what the node already holds. Whimwren 改名 B7: the local-verify names are WHIMWREN_LOCAL_VERIFY_HOME and
-  // WHIMWREN_DEV_ROOT now (the pre-rename ones still count); the previous tree is code from before the rename that reads only
-  // the old names, so a new name the node sets is passed on under the old one too, unless the node sets that itself.
-  const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL|WHIMWREN_CI_NPM_CACHE|CLUED_CI_NPM_CACHE|WHIMWREN_LOCAL_VERIFY_HOME|WHIMWREN_DEV_ROOT|CLUED_LOCAL_VERIFY_HOME|CLUED_DEV_ROOT|WHIMWREN_LOCAL_SUITE_FULL_OUTPUT|CLUED_LOCAL_SUITE_FULL_OUTPUT)$/i;
+  // The npm store name (WHIMWREN_CI_NPM_CACHE) and the local-verify names are only where the dependency store and local-verify's cache are (paths), so
+  // the replay reads what the node already holds.
+  const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL|WHIMWREN_CI_NPM_CACHE|WHIMWREN_LOCAL_VERIFY_HOME|WHIMWREN_DEV_ROOT|WHIMWREN_LOCAL_SUITE_FULL_OUTPUT)$/i;
   // The replay reads the selector's full output (ℹ summaries, failing block), so it declares it explicitly: the entry's
   // teeSuiteOutput then pipes everything through instead of writing a log file and showing only the failure summary.
-  // Whimwren 改名 B4: the full-output switch under both names (the previous tree reads only the old one).
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name))),
-    WHIMWREN_LOCAL_SUITE_FULL_OUTPUT: '1', CLUED_LOCAL_SUITE_FULL_OUTPUT: '1' };
-  for (const [now, old] of [['WHIMWREN_LOCAL_VERIFY_HOME', 'CLUED_LOCAL_VERIFY_HOME'], ['WHIMWREN_DEV_ROOT', 'CLUED_DEV_ROOT'],
-    ['WHIMWREN_CI_NPM_CACHE', 'CLUED_CI_NPM_CACHE']]) {
-    if (env[now] && !env[old]) env[old] = env[now];
-  }
+    WHIMWREN_LOCAL_SUITE_FULL_OUTPUT: '1' };
   const options = { cwd: root, env, ...(signal ? { signal } : {}), windowsHide: true, maxBuffer: 64 * 1024 * 1024 };
   // Progress on stderr, so a slow or stuck replay says which stage it is in.
   const started = Date.now();

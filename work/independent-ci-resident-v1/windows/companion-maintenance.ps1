@@ -491,7 +491,7 @@ function Get-CompanionMaintenanceLocal([string]$Root,$Subject,[string]$PausedHas
   try{foreach($request in @(Get-ChildItem -LiteralPath $requests -Force -ErrorAction Stop)){
     if($request.PSIsContainer -or $request.Name -cnotmatch '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json\z'){throw 'MAINTENANCE_BROKER_REQUESTS_UNKNOWN'}
     $response=Read-CompanionMaintenanceJson ($Root+'\broker\responses\'+$request.Name)
-    Assert-CompanionMaintenanceFields $response @{contract='clued.independent-ci.swap-broker-response/2';requestId=$Matches[1];restored=$true;accountUnchanged=$true;stableAfter=$true;configurationConflict=$false} 'MAINTENANCE_BROKER_REQUESTS_PENDING'
+    Assert-CompanionMaintenanceFields $response @{contract='whimwren.independent-ci.swap-broker-response/2';requestId=$Matches[1];restored=$true;accountUnchanged=$true;stableAfter=$true;configurationConflict=$false} 'MAINTENANCE_BROKER_REQUESTS_PENDING'
   }}finally{$held.Dispose()}
   $processes=Get-CompanionMaintenanceProcesses $Root $TrackedProcesses
   if($Stopped){$processes=Assert-CompanionMaintenanceAllowedProcesses $Root $processes $AllowedProcesses $Subject}

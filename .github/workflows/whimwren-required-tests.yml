@@ -1,12 +1,12 @@
 name: whimwren-required-tests
 
-# Required checks clued-cloud-tests, ci-suites and migration-verify (Task
+# Required checks whimwren-cloud-tests, ci-suites and migration-verify (Task
 # 2a5fdb66; work/ci-required-tests-v1/DESIGN.md). Where they run is the place
 # job's answer (scripts/ci/allocation.mjs): GitHub-hosted for a public
 # repository, the self-hosted Linux pool for a private one.
 #
-# - clued-cloud-tests: lint, migration ledger, typecheck, build and unit tests
-#   of apps/clued-cloud on every change. It replaces clued-cloud-quality-gate.yml,
+# - whimwren-cloud-tests: lint, migration ledger, typecheck, build and unit tests
+#   of apps/clued-cloud on every change. It replaces whimwren-cloud-quality-gate.yml,
 #   which stays disabled: that file is a registered ordinary-CI Source and
 #   still carries a GitHub-hosted job.
 # - ci-suites: resident and Source v2 tests, offline drill, components, runner
@@ -88,10 +88,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          wf="${GITHUB_WORKFLOW_REF%@*}"; export WHIMWREN_SHARD_WORKFLOW="${wf##*/}" CLUED_SHARD_WORKFLOW="${wf##*/}"
+          wf="${GITHUB_WORKFLOW_REF%@*}"; export WHIMWREN_SHARD_WORKFLOW="${wf##*/}"
           if [ -f scripts/ci/shard-seconds-latest.mjs ]; then node scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
 
-  clued-cloud-tests:
+  whimwren-cloud-tests:
     name: ${{ format('whimwren-cloud-tests-shard-{0}', matrix.shard) }}
     needs: place
     if: needs.place.outputs.run == 'true'
@@ -202,7 +202,7 @@ jobs:
           fetch=trusted/scripts/ci/pinned-deb.mjs
           # On the PR introducing the pin the trusted base does not have it yet.
           if [[ ! -e "$fetch" ]]; then fetch=candidate/scripts/ci/pinned-deb.mjs; fi
-          tool=$(mktemp -d "$RUNNER_TEMP/clued-ci-git.XXXXXX")
+          tool=$(mktemp -d "$RUNNER_TEMP/whimwren-ci-git.XXXXXX")
           node "$fetch" git "$tool/git.deb"
           cd "$tool"
           mkdir -p bin
@@ -231,33 +231,34 @@ jobs:
             exit 1
           fi
           echo "selector=$selector" >> "$GITHUB_OUTPUT"
-          node "$selector" --check clued-cloud-tests
+          # The trusted base selector may predate the check's name.
+          check=whimwren-cloud-tests
+          grep -q "^  'whimwren-cloud-tests': {" "$selector" || check=clued-cloud-tests
+          echo "check=$check" >> "$GITHUB_OUTPUT"
+          node "$selector" --check "$check"
       # The runner's persistent ~/.npm serves the lockfile (on a hosted machine setup-node's cache: npm fills it, K8).
       - name: Install from lockfile
-        if: steps.select.outputs.run_clued_cloud == 'true'
+        if: steps.select.outputs.run_whimwren_cloud == 'true' || steps.select.outputs.run_clued_cloud == 'true'
         env:
-          npm_config_logs_dir: ${{ runner.temp }}/clued-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          npm_config_logs_dir: ${{ runner.temp }}/whimwren-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
           node trusted/scripts/ci/ci-deps.mjs install "candidate/$CLOUD_APP"
           cd "candidate/$CLOUD_APP"
           timeout --signal=TERM --kill-after=15s 2m npm rebuild @embedded-postgres/linux-x64
       - name: Lint, ledger, typecheck, build and unit tests
         id: test_verdict
-        if: steps.select.outputs.run_clued_cloud == 'true'
+        if: steps.select.outputs.run_whimwren_cloud == 'true' || steps.select.outputs.run_clued_cloud == 'true'
         env:
-          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
           WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
-          CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
+          CHECK: ${{ steps.select.outputs.check }}
           GITHUB_TOKEN: ${{ github.token }}
-          # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          # Whimwren Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           WHIMWREN_UNDER_TEST: "1"
-          CLUED_UNDER_TEST: "1"
           WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
-          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
-          node "$SELECTOR" --run-selected clued-cloud-tests --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
+          node "$SELECTOR" --run-selected "$CHECK" --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
           terminal=false
           if [ "$status" -eq 86 ]; then terminal=true; fi
           echo "terminal=$terminal" >> "$GITHUB_OUTPUT"
@@ -274,7 +275,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: whimwren-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/clued-flaky-record
+          path: ${{ runner.temp }}/whimwren-flaky-record
           if-no-files-found: ignore
           retention-days: 7
 
@@ -370,7 +371,7 @@ jobs:
           fi
           echo "selector=$selector" >> "$GITHUB_OUTPUT"
           node "$selector" --check ci-suites --root candidate
-      # Clued Task 10399304: the applications whose dependencies the selected suites need (SUITE_APP_DEPENDENCIES in the
+      # Whimwren Task 10399304: the applications whose dependencies the selected suites need (SUITE_APP_DEPENDENCIES in the
       # selection, written as app_deps), installed offline from the runner's store by the trusted ci-deps.mjs. The marker
       # tells those suites a missing dependency is a failure, not a skip. A base selection without app_deps installs nothing.
       # The step runs every time (the execution proof requires each registered step to succeed) and decides from app_deps.
@@ -387,21 +388,16 @@ jobs:
             node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"
           done
           echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
-          echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Run the selected suites
         id: test_verdict
         env:
-          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
           WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
-          CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
           GITHUB_TOKEN: ${{ github.token }}
           PYTHONDONTWRITEBYTECODE: "1"
-          # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          # Whimwren Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           WHIMWREN_UNDER_TEST: "1"
-          CLUED_UNDER_TEST: "1"
           WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
-          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
           node "$SELECTOR" --run-selected ci-suites --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
@@ -421,7 +417,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: whimwren-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/clued-flaky-record
+          path: ${{ runner.temp }}/whimwren-flaky-record
           if-no-files-found: ignore
           retention-days: 7
 
@@ -538,7 +534,7 @@ jobs:
       - name: Install from lockfile
         if: steps.select.outputs.run_production_schema == 'true'
         env:
-          npm_config_logs_dir: ${{ runner.temp }}/clued-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          npm_config_logs_dir: ${{ runner.temp }}/whimwren-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
           node trusted/scripts/ci/ci-deps.mjs install "candidate/$CLOUD_APP"
           cd "candidate/$CLOUD_APP"
@@ -547,16 +543,12 @@ jobs:
         id: test_verdict
         if: steps.select.outputs.run_production_schema == 'true'
         env:
-          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
           WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
-          CLUED_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
           GITHUB_TOKEN: ${{ github.token }}
-          # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          # Whimwren Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           WHIMWREN_UNDER_TEST: "1"
-          CLUED_UNDER_TEST: "1"
           WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
-          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
           node "$SELECTOR" --run-selected migration-verify --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
@@ -586,18 +578,17 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: whimwren-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/clued-flaky-record
+          path: ${{ runner.temp }}/whimwren-flaky-record
           if-no-files-found: ignore
           retention-days: 7
 
-  # The required check whimwren-cloud-tests (Whimwren rename B4-2: the old name clued-cloud-tests is no longer published;
-  # the job id clued-cloud-tests-verdict stays because the runner budget policy reads the verdict id, not the check name):
+  # The required check whimwren-cloud-tests (the job id whimwren-cloud-tests-verdict stays because the runner budget policy reads the verdict id, not the check name):
   # green only when every shard succeeded. A terminal failure in any shard is the
   # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
   # the check run that carries the required name.
-  clued-cloud-tests-verdict:
+  whimwren-cloud-tests-verdict:
     name: ${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && 'whimwren-cloud-tests' || 'whimwren-cloud-tests-skipped' }}
-    needs: [place, clued-cloud-tests]
+    needs: [place, whimwren-cloud-tests]
     if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')
     runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
     timeout-minutes: 5
@@ -608,10 +599,10 @@ jobs:
       - name: Every shard succeeded
         id: test_verdict
         env:
-          RESULT: ${{ needs.clued-cloud-tests.result }}
+          RESULT: ${{ needs.whimwren-cloud-tests.result }}
           REUSE: ${{ needs.place.outputs.reuse }}
           REUSE_SOURCE: ${{ needs.place.outputs.reuse_source }}
-          TERMINAL: ${{ contains(needs.clued-cloud-tests.outputs.*, 'true') }}
+          TERMINAL: ${{ contains(needs.whimwren-cloud-tests.outputs.*, 'true') }}
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}

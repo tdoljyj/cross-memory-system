@@ -1,6 +1,6 @@
 {
   "schema": "whimwren.components/1",
-  "about": "Every self-developed Whimwren component and its version. Content-bound: scripts/whimwren_components.py check fails when a component's files change without a version bump. The service reports these versions in /.well-known/whimwren-continuity and clued_session_resume; scripts/hooks/whimwren_version_check.py compares them with this machine. Task 6dfd7560.",
+  "about": "Every self-developed Whimwren component and its version. Content-bound: scripts/whimwren_components.py check fails when a component's files change without a version bump. The service reports these versions in /.well-known/whimwren-continuity and whimwren_session_resume; scripts/hooks/whimwren_version_check.py compares them with this machine. Task 6dfd7560.",
   "components": [
     {
       "id": "product",
@@ -72,7 +72,7 @@
     {
       "id": "hook.runner-loader",
       "kind": "hook",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "description": "The one file installed on runners (under the hook's name): reads the hook from the protected default branch, checks its blob id, runs it in memory; fail closed.",
       "root": "scripts/runner",
       "files": [
@@ -100,7 +100,7 @@
     {
       "id": "hook.work-claim-guard",
       "kind": "hook",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "description": "Claude Code work-claim hooks.",
       "root": "scripts/hooks",
       "files": [
@@ -238,7 +238,7 @@
     {
       "id": "script.workflow-source-profile",
       "kind": "script",
-      "version": "1.0.10",
+      "version": "1.0.11",
       "description": "Independent changed Source3 component; candidate only until exact accepted source placement.",
       "root": "scripts/ci",
       "files": [
@@ -252,7 +252,7 @@
     {
       "id": "plugin.claude-code",
       "kind": "plugin",
-      "version": "1.0.10",
+      "version": "1.0.11",
       "description": "The Whimwren plugin for Claude Code: connection, Skill and hooks in one install. Users install it from main, so a merge that changes it must raise its version.",
       "main_release_command": "git fetch origin main && git merge origin/main && python3 scripts/build_claude_code_plugin.py --release && node apps/whimwren-cloud/scripts/generate-agent-contract.mjs",
       "root": "integrations/claude-code/whimwren",

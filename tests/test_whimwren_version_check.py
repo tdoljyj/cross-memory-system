@@ -59,7 +59,7 @@ class HookTest(unittest.TestCase):
 
     def run_hook(self, payload: dict, **env: str) -> dict | None:
         environment = {k: v for k, v in os.environ.items()
-                       if k not in {"WHIMWREN_VERSION_CHECK", "WHIMWREN_ORIGIN", "CLUED_VERSION_CHECK", "CLUED_ORIGIN",
+                       if k not in {"WHIMWREN_VERSION_CHECK", "WHIMWREN_ORIGIN",
                                     "CODEX_HOME", "CLAUDE_CONFIG_DIR"}}
         environment.update({"HOME": str(self.home), "USERPROFILE": str(self.home), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}, **env)
         result = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), text=True,
@@ -136,12 +136,10 @@ class HookTest(unittest.TestCase):
     def test_off_prints_nothing(self):
         self.assertIsNone(self.run_hook({"hook_event_name": "SessionStart"}, WHIMWREN_VERSION_CHECK="off"))
 
-    def test_old_variable_names_are_still_read(self):
-        # Whimwren rename B7: the old CLUED_ names are still read; removed in the final clean-up batch.
-        self.assertIsNone(self.run_hook({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="off"))
+    def test_origin_and_offline_settings(self):
         text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_ORIGIN="http://127.0.0.1:9")
         self.assertIn("service: could not read http://127.0.0.1:9", text)
-        text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
+        text = self.context({"hook_event_name": "SessionStart"}, WHIMWREN_VERSION_CHECK="offline")
         self.assertIn("service read skipped (WHIMWREN_VERSION_CHECK=offline)", text)
 
     # PostToolUse on whimwren_session_resume

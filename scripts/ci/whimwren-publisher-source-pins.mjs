@@ -125,7 +125,7 @@ export function publisherSourcePins(root,{write=false}={}){
     // Write and self-check with registeredPublisherSource inside one try: a
     // failed (even partial) write or a failed self-check writes the original
     // bytes back and rethrows, as writeControlSourcePins in
-    // clued-control-source-pins.mjs restores its originals.
+    // whimwren-control-source-pins.mjs restores its originals.
     try{
       fs.writeFileSync(out,next);
       const check=JSON.parse(next);

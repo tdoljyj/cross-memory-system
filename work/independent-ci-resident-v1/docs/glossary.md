@@ -98,8 +98,8 @@
 | **onSince** | 本节点这一段 on 模式职责开始的时刻。它记在回执 `train-duty` 里，重启后照旧。 | `executor.mjs` |
 | **trainUrgent** | 让下一次第 10 段立即到期的内存标志。证明过期、绑定结束、暂停解除后的首轮都会设它。 | `executor.mjs` |
 | **只撤模式（revoke-only）** | PAUSE 或暂停接新期间，第 10 段只撤绿、不开批次。 | `train.mjs#RUN_MODES` |
-| **合并位（merge slot）/ 合并队位** | Whimwren 合并队列里车头的位子：<br>- running：车头批次在跑，时钟最长 90 分钟；<br>- green：第 8 段发了绿，服务端给 30 分钟合并时间；<br>- failed：车头批次最终失败。 | `clued_work_merge_slot_*_v1` |
-| **保活（keepalive）** | 服务端延长排队认领的租约，不越过 24 小时硬截止。 | `clued_work_merge_queue_keepalive_v1` |
+| **合并位（merge slot）/ 合并队位** | Whimwren 合并队列里车头的位子：<br>- running：车头批次在跑，时钟最长 90 分钟；<br>- green：第 8 段发了绿，服务端给 30 分钟合并时间；<br>- failed：车头批次最终失败。 | `whimwren_work_merge_slot_*_v1` |
+| **保活（keepalive）** | 服务端延长排队认领的租约，不越过 24 小时硬截止。 | `whimwren_work_merge_queue_keepalive_v1` |
 | **守队程序** | `.github` 里的合并执行工作流。列车模式下只合车头，只用 merge 方式。 | `scripts/ci/whimwren-merge-executor.mjs` |
 | **bors 式** | 让列车自己把测过的合并提交快进推上 main，支持批量测试、失败二分和并行预测。Owner 已预授权，等触发条件满足再做。 | [ADR 0010](adr/0010-bors-preauthorized.md) |
 
@@ -109,7 +109,7 @@
 |---|---|---|
 | **节点** | 装了一套常驻 CI 的一台 Windows 机器加它的 WSL，例如 `node-a`、`node-b`。设计按任意多个节点来做（Decision `d6eef30e`）。 | `node-profile.mjs` |
 | **当班 / 备用（ACTIVE / STANDBY）** | 节点模式：<br>- ACTIVE：当班，此刻持有服务端的 ci-admission 角色；<br>- STANDBY：备用，不开新批次；<br>- UNCERTAIN：刚启动或复位后还没确认，行为同 STANDBY。<br>角色在服务端，不在安装里。 | `executor.mjs#nodeMode`，`role-probe.mjs` |
-| **角色探测** | 第 11 段只读调用 `clued_work_merge_slot_holders_v1`，判断本节点 held / not-held / uncertain。 | `role-probe.mjs` |
+| **角色探测** | 第 11 段只读调用 `whimwren_work_merge_slot_holders_v1`，判断本节点 held / not-held / uncertain。 | `role-probe.mjs` |
 | **NODE_ROLE_NOT_HELD** | 第 1 段因为本节点不当班而被拒。释放，节点转 STANDBY。 | `failure-table.json` |
 | **心跳** | companion 每 1 分钟用本节点专用的"只能发心跳"令牌上报自身状态，供服务端看门狗判断失联（5 分钟没有心跳算失联，ADR 0026）。 | `companion-heartbeat.mjs` |
 | **自动接班** | 服务端看门狗在当班节点失联、或连续 HALT 满 5 分钟时，把 ci-admission 交给一个健康的、Source 一致的备用节点（Decision `199cf3de`；HALT 一条见迁移 `20261116100000`）。PAUSE 不会触发自动接班。 | [ADR 0013](adr/0013-multi-node-failover.md) |
@@ -158,5 +158,5 @@
 | **requests 目录** | `<root>\requests\`，任何 Owner 会话进程都能新建文件，只收"只能让系统更保守"的请求：暂停、暂停接新、立即探测、撤车头。 | `executor.mjs#takePauseRequests` |
 | **回执链（receipts）** | `state\receipts\` 下按序号哈希串起来的审计记录。每个月封存一次。 | `receipts.mjs` |
 | **status.json** | 执行器状态快照（合同 `/7`），每 15 秒整体重写。它只是视图，执行器的任何决定都不读它。 | `status.mjs` |
-| **App 5368905** | `clued-ci-checks-turing-20261018`，发布六项必需检查和控制检查的 GitHub App，只有 `checks: write`。 | |
-| **App 5164952** | clued-admission App，有 `contents: write`，合并执行器用它做 update-branch。 | |
+| **App 5368905** | `whimwren-ci-checks-turing-20261018`，发布六项必需检查和控制检查的 GitHub App，只有 `checks: write`。 | |
+| **App 5164952** | whimwren-admission App，有 `contents: write`，合并执行器用它做 update-branch。 | |

@@ -33,7 +33,7 @@ export function configureTemporaryStorage(env = process.env) {
     PYTHONPYCACHEPREFIX: path.join(root, "whimwren-pycache"),
     WRANGLER_LOG_PATH: path.join(root, "whimwren-wrangler-logs"),
   };
-  if (env.CI_TEMP_ISOLATE_PROMPTFOO === "true") values.PROMPTFOO_CONFIG_DIR = path.join(root, "clued-promptfoo");
+  if (env.CI_TEMP_ISOLATE_PROMPTFOO === "true") values.PROMPTFOO_CONFIG_DIR = path.join(root, "whimwren-promptfoo");
   else if (env.CI_TEMP_ISOLATE_PROMPTFOO && env.CI_TEMP_ISOLATE_PROMPTFOO !== "false") throw new Error("isolate-promptfoo must be true or false");
   appendFileSync(envFile, Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(""), "utf8");
   return values;

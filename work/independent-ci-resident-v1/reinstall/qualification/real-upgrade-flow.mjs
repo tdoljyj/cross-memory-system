@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const BEFORE = '019c1b7719c2b400915d16293e6c4d6e34585efd';
 const AFTER = '1cba7ba527dc4755560e05f956c3f888350d3249';
-if (process.env.CLUED_UPGRADE_REPLAY !== '1') throw new Error('EXPLICIT_HISTORICAL_REPLAY_REQUIRED');
+if (process.env.WHIMWREN_UPGRADE_REPLAY !== '1') throw new Error('EXPLICIT_HISTORICAL_REPLAY_REQUIRED');
 if (process.platform !== 'win32') throw new Error('HISTORICAL_REPLAY_REQUIRES_WINDOWS_PS51');
 if (!process.env.WHIMWREN_UPGRADE_AFTER_REPO || !process.env.WHIMWREN_UPGRADE_BEFORE_REPO) throw new Error('EXACT_BEFORE_AND_AFTER_REPOSITORIES_REQUIRED');
 const afterRepo = path.resolve(process.env.WHIMWREN_UPGRADE_AFTER_REPO);

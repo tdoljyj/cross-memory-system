@@ -125,7 +125,7 @@ function jobOf(file, id) {
   return end < 0 ? rest : rest.slice(0, end + 1);
 }
 
-test('工作流形状：clued-boarding 的 trivy 作业调用 trivy-new-findings.mjs 按 base/head 判新增，不再对全树用 --exit-code 1', () => {
+test('工作流形状：whimwren-boarding 的 trivy 作业调用 trivy-new-findings.mjs 按 base/head 判新增，不再对全树用 --exit-code 1', () => {
   const job = jobOf(BOARDING, 'trivy');
   // 判定走脚本，脚本从可信的 base 取（base 缺脚本的过渡期才用候选副本）。
   assert.match(job, /git show "\$BASE:scripts\/ci\/trivy-new-findings\.mjs"/);
@@ -140,8 +140,8 @@ test('工作流形状：clued-boarding 的 trivy 作业调用 trivy-new-findings
     assert.ok(line.includes('--format json'), line);
     assert.ok(!line.includes('--exit-code'), line);
   }
-  assert.ok(job.includes('scan "$RUNNER_TEMP/clued-trivy-base" > "$RUNNER_TEMP/clued-trivy-base.json"'), 'base 树扫出 json');
-  assert.ok(job.includes('scan "$RUNNER_TEMP/clued-trivy-snapshot" > "$RUNNER_TEMP/clued-trivy-head.json"'), 'head 树扫出 json');
+  assert.ok(job.includes('scan "$RUNNER_TEMP/whimwren-trivy-base" > "$RUNNER_TEMP/whimwren-trivy-base.json"'), 'base 树扫出 json');
+  assert.ok(job.includes('scan "$RUNNER_TEMP/whimwren-trivy-snapshot" > "$RUNNER_TEMP/whimwren-trivy-head.json"'), 'head 树扫出 json');
   // base 是事件的 base.sha，两个树都快照出来再扫。
   assert.match(job, /BASE: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
   assert.match(job, /git archive "\$BASE"/);

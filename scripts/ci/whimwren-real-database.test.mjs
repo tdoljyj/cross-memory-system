@@ -10,7 +10,7 @@ import test from 'node:test';
 import { BACKUP_IMAGES, CHECKS, CHECK_STEPS, INFRASTRUCTURE, LINT, PGTAP, START, realDatabase } from './whimwren-real-database.mjs';
 
 const CONFIG = 'apps/whimwren-cloud/supabase/config.toml';
-const SOURCE = 'project_id = "clued-cloud"\n';
+const SOURCE = 'project_id = "whimwren-cloud"\n';
 const BACKUP_TEST = 'tests/production-backup-scope-db.test.mjs';
 
 // One run against fakes. fail: step -> exit status; images: which of BACKUP_IMAGES are present; pulls: how many pulls
@@ -102,7 +102,7 @@ test('a passing run: lock, prepare, start, verify, the three checks each say the
   assert.match(result.notices[0], notice());
 });
 
-test('the commands are the Supabase CLI 2.115.0 ones of clued-g4-database.yml, the database started alone', async (t) => {
+test('the commands are the Supabase CLI 2.115.0 ones of whimwren-g4-database.yml, the database started alone', async (t) => {
   const result = await run(t);
   const lint = result.calls.find(({ step }) => step === 'lint').argv;
   assert.deepEqual(lint.slice(0, 2), ['npx', '--yes']);

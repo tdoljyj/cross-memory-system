@@ -5,7 +5,7 @@ import {roleDefinitionDigest,workflowBlob} from './whimwren-workflow-profile.mjs
 
 export const COMPONENT_VERSION='1.0.28';
 export const CONTROL_WORKFLOW_SOURCE_PATH='scripts/ci/whimwren-control-workflow-sources.json';
-export const CONTROL_WORKFLOW_SOURCE_SCHEMA='clued.control-workflow-sources/1';
+export const CONTROL_WORKFLOW_SOURCE_SCHEMA='whimwren.control-workflow-sources/1';
 export const CONTROL_WORKFLOW_SOURCE_COMMIT='080ff04a8109ee74c53f16b79123fd55430cb7be';
 const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;};
 // New exact source candidate only; this does not authorize a hosted run,

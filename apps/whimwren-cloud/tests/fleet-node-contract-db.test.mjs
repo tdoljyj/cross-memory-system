@@ -17,7 +17,7 @@ import { contractFixture } from './fleet-node-contract-fixture.mjs';
 import { ACCEPT_NOTICE_RPC, VERSION_PREFIX_RPC, acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { heartbeatPayload, supabaseHeartbeatTransport } from '../../../work/independent-ci-resident-v1/src/companion-heartbeat.mjs';
 import { grantClient } from '../../../work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
-import { cluedRpc, executionEpochCurrent, ownerReviewDoor } from '../../../scripts/ci/whimwren-work-admission.mjs';
+import { whimwrenRpc, executionEpochCurrent, ownerReviewDoor } from '../../../scripts/ci/whimwren-work-admission.mjs';
 import { createMergeTrainNativeWriter } from '../../../scripts/ci/whimwren-merge-train-native.mjs';
 import { createMergeSlotNative } from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/merge-slot-native.mjs';
 
@@ -95,26 +95,26 @@ test('fleet node contract: the package clients against the migrations', async t 
     assert.deepEqual(await stranger.consume({ opId: randomUUID(), resource }), { kind: 'refused', code: 'UPGRADE_GRANT_BINDING_NOT_AUTHORIZED' });
   });
 
-  await t.test('owner review door (clued-work-admission ownerReviewDoor)', async () => {
-    const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key, CLUED_CONTEXT_READ_TOKEN: f.node.token };
+  await t.test('owner review door (whimwren-work-admission ownerReviewDoor)', async () => {
+    const env = { WHIMWREN_SUPABASE_URL: f.url, WHIMWREN_SUPABASE_PUBLISHABLE_KEY: f.key, WHIMWREN_CONTEXT_READ_TOKEN: f.node.token };
     const door = await ownerReviewDoor(f.seams.fetch, env, f.repository, hex('b', 40), null, null, { delays: [] });
     assert.ok(['granted', 'pending'].includes(door.kind), JSON.stringify(door));
     assert.equal(door.resource, `repo:${f.repository}/${hex('b', 40)}`);
   });
 
   // The hosted identity door lists this read (20261206090000_ci_hosted_identity_v1.sql:177), so the package names it and the
-  // coverage gate holds the contract to calling it: the same shared transport (cluedRpc) the admission script sends its calls
+  // coverage gate holds the contract to calling it: the same shared transport (whimwrenRpc) the admission script sends its calls
   // with, the node's own read-only Binding token, only the scope in the body.
-  await t.test('active work claims read (clued-work-admission cluedRpc)', async () => {
-    const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key, CLUED_CONTEXT_READ_TOKEN: f.node.token };
-    const reply = await cluedRpc(f.seams.fetch, env, null, 'whimwren_work_claims_active_v1', { scope: 'global' });
+  await t.test('active work claims read (whimwren-work-admission whimwrenRpc)', async () => {
+    const env = { WHIMWREN_SUPABASE_URL: f.url, WHIMWREN_SUPABASE_PUBLISHABLE_KEY: f.key, WHIMWREN_CONTEXT_READ_TOKEN: f.node.token };
+    const reply = await whimwrenRpc(f.seams.fetch, env, null, 'whimwren_work_claims_active_v1', { scope: 'global' });
     assert.equal(reply.status, 200, JSON.stringify(reply.body));
     assert.equal(reply.body.status, 'ok');
     assert.equal(reply.body.scope, 'global');
     assert.ok(Array.isArray(reply.body.active_work_claims), JSON.stringify(reply.body.active_work_claims));
   });
 
-  await t.test('merge train writer (clued-merge-train-native)', async () => {
+  await t.test('merge train writer (whimwren-merge-train-native)', async () => {
     const writer = createMergeTrainNativeWriter({ ...config, fetchImpl: f.seams.fetch, nativeToken: f.node.token });
     assert.deepEqual(await writer.touch({ pr: 1, headSha: hex('c', 40), ciState: 'failed' }),
       { onDuty: true, touched: false, until: null, claims: [], returned: false });
@@ -125,8 +125,8 @@ test('fleet node contract: the package clients against the migrations', async t 
 
   // The node's execution check (no token: the door's public observation); the other merge train interfaces are called by the
   // writer above and the holders read below.
-  await t.test('execution epoch read (clued-work-admission executionEpochCurrent)', async () => {
-    const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key };
+  await t.test('execution epoch read (whimwren-work-admission executionEpochCurrent)', async () => {
+    const env = { WHIMWREN_SUPABASE_URL: f.url, WHIMWREN_SUPABASE_PUBLISHABLE_KEY: f.key };
     assert.equal(await executionEpochCurrent(f.seams.fetch, env, null,
       { repository: f.repository, pr_ref: `${f.repository}#1`, head_sha: hex('c', 40), target_branch: 'main' }), true);
   });

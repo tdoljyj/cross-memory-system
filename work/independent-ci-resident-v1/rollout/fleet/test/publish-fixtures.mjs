@@ -239,7 +239,7 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   // versionTags): no case ever reaches the real `git ls-remote` of the product's githubVersionTags, whatever the version under test is.
   {
     // A numbered tag no case created reads as a claim made before PARSER_COMMIT (isAncestor false), so the next name is the next number.
-    const claimOf = tag => ({ contract: 'clued.independent-ci.fleet-package-generation/1', version: tag.slice('fleet-node-'.length),
+    const claimOf = tag => ({ contract: 'whimwren.independent-ci.fleet-node-version-claim/1', version: tag.slice('fleet-node-'.length),
       release_tag: tag, commit: '9'.repeat(40), archive_sha256: '9'.repeat(64) });
     const tags = new Map(['fleet-node-2026.11.26-5444c2ac', 'fleet-node-g000023', 'fleet-node-g000024'].map(name => [name, null]));
     deps.isAncestor = () => false;

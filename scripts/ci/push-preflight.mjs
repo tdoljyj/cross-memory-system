@@ -19,7 +19,7 @@ import { inflateRawSync } from 'node:zlib';
 export const JUNK_PATTERN = /\.log$|(^|\/)(outputs|gitleaks-verification|\.task-evidence|[^/]*-evidence|\.sites-runtime)\/|(^|\/)-o(\.md)?$|(^|\/)[^/]*(-o\.md|\.result\.md)$|(^|\/)(RESULT|REPORT)-[^/]*\.md$/;
 
 // 钉死的 gitleaks：gitleaks 在哪、是什么的唯一来源（任务 ba2837ec）。键是“平台-架构”；官方发行包与包里 exe 的 SHA-256
-// 都钉死（包摘要与官方 checksums.txt 一致）。路径由它推出：<家目录>/.cache/clued-tools/gitleaks-<版本>/<exe>，第一次用时自取。
+// 都钉死（包摘要与官方 checksums.txt 一致）。路径由它推出：<家目录>/.cache/whimwren-tools/gitleaks-<版本>/<exe>，第一次用时自取。
 // 只钉 win32-x64：推送前检查只在 Windows 的发起节点和 DESK 上跑（远端作业不走这里）。
 export const GITLEAKS = {
   version: '8.30.1',
@@ -40,7 +40,7 @@ const digestOf = (file) => { try { return sha256(readFileSync(file)); } catch { 
 // 缓存在家目录下：打包的 Windows 应用看到的 AppData 会被重定向（同 local-verify.mjs 的缓存）。本平台没钉死的为 null。
 export function gitleaksCachePath({ home = os.homedir(), pin = GITLEAKS, platform = process.platform, arch = process.arch } = {}) {
   const asset = assetOf(pin, platform, arch);
-  return asset ? path.join(home, '.cache', 'clued-tools', `gitleaks-${pin.version}`, asset.exe) : null;
+  return asset ? path.join(home, '.cache', 'whimwren-tools', `gitleaks-${pin.version}`, asset.exe) : null;
 }
 
 // 只查不取：缓存里有、摘要对才返回路径，否则 null（测试用，不访问网络）。

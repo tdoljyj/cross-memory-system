@@ -32,7 +32,7 @@ const accept = async (w, over = {}, name = `${TAG}.acceptance.json`) => {
     ownerPackageAcceptanceRef: decision, installationReceiptRef: receipt, ownerDecisionRef: decision, ownerReceiptRef: receipt,
     formalRoles: { gitleaks: {}, trivy: {}, 'contract-placement': {} } };
   await fs.writeFile(file, JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: VERSION, archive_sha256: w.source.archive_sha256,
-    commit: COMMIT, repository: 'tdoljyj/cross-memory-system', ciSourceManifestSha256: '7'.repeat(64), cluedDecision: DECISION, acceptedAt: '2026-11-12T08:00:00Z', firstInstallKitSha256: w.kitSha ?? 'e'.repeat(64),
+    commit: COMMIT, repository: 'tdoljyj/cross-memory-system', ciSourceManifestSha256: '7'.repeat(64), whimwrenDecision: DECISION, acceptedAt: '2026-11-12T08:00:00Z', firstInstallKitSha256: w.kitSha ?? 'e'.repeat(64),
     fleetRefs, ...over }));
   return file;
 };
@@ -89,7 +89,7 @@ test('attach-acceptance refuses a file that is not this release, and leaves inde
     [{ commit: 'b2'.repeat(20) }, 'ACCEPTANCE_NOT_THIS_RELEASE'],
     [{ version: '2026.11.12-2' }, 'ACCEPTANCE_VERSION_MISMATCH'],
     [{ contract: 'x' }, 'ACCEPTANCE_CONTRACT_REFUSED'],
-    [{ cluedDecision: 'nope' }, 'ACCEPTANCE_DECISION_REFUSED'],
+    [{ whimwrenDecision: 'nope' }, 'ACCEPTANCE_DECISION_REFUSED'],
     [{ acceptedAt: '2026-11-12 08:00' }, 'ACCEPTANCE_TIME_REFUSED'],
     [{ fleetRefs: null }, 'ACCEPTANCE_FLEETREFS_REFUSED'],
     // the whole contract every node reads (install.mjs validateAcceptance): repository, ciSourceManifestSha256, exact fleetRefs
@@ -99,8 +99,8 @@ test('attach-acceptance refuses a file that is not this release, and leaves inde
     [{ repository: 'other/repo' }, 'ACCEPTANCE_NOT_THIS_REPOSITORY'],
     // a candidate drill's stand-in acceptance (DRILL_RESERVED) never reaches a Release, whatever else it carries
     ...[{ decision: DRILL_RESERVED.decision, receipt: 'e1e1e1e1-2222-4222-8222-222222222222' }, { decision: `${DECISION}-1111-4111-8111-111111111111`, receipt: DRILL_RESERVED.receipt }]
-      .map(({ decision, receipt }) => [{ cluedDecision: decision, fleetRefs: drillRefs(decision, receipt) }, 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN']),
-    [{ cluedDecision: DRILL_RESERVED.decision.slice(0, 8), fleetRefs: drillRefs(DRILL_RESERVED.decision, 'e1e1e1e1-2222-4222-8222-222222222222') }, 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN'],
+      .map(({ decision, receipt }) => [{ whimwrenDecision: decision, fleetRefs: drillRefs(decision, receipt) }, 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN']),
+    [{ whimwrenDecision: DRILL_RESERVED.decision.slice(0, 8), fleetRefs: drillRefs(DRILL_RESERVED.decision, 'e1e1e1e1-2222-4222-8222-222222222222') }, 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN'],
   ];
   for (const [over, code] of cases) await assert.rejects(attachAcceptance({ ...base, acceptance: await accept(w, over) }), { code });
   await assert.rejects(attachAcceptance({ ...base, acceptance: await accept(w, {}, 'other.json') }), { code: 'ACCEPTANCE_FILE_NAME_REFUSED' });
@@ -141,14 +141,14 @@ test('attach-first-install-kit: the kit, its local role images and one sums file
   assert.equal((await w.calls()).length, n + 1, 'only the view, nothing uploaded');
 });
 
-// Whimwren rename, round C: a kit under the clued contract name of before the rename is refused before anything is uploaded
+// a kit under another contract name is refused before anything is uploaded
 // (a new node reads only the Whimwren name, install.mjs KIT_CONTRACTS)
-test('attach-first-install-kit: a kit under the clued name of before the rename is refused, nothing uploaded', async t => {
+test('attach-first-install-kit: a kit under another contract name is refused, nothing uploaded', async t => {
   const w = await kitWorld(t);
   const kit = JSON.parse(await fs.readFile(w.kit, 'utf8'));
   assert.equal(kit.contract, 'whimwren.independent-ci.fleet-node-first-install-kit/1');
   const n = (await w.calls()).length;
-  await fs.writeFile(w.kit, JSON.stringify({ ...kit, contract: 'clued.independent-ci.fleet-node-first-install-kit/1' }));
+  await fs.writeFile(w.kit, JSON.stringify({ ...kit, contract: 'other.independent-ci.fleet-node-first-install-kit/1' }));
   await assert.rejects(w.attach(), { code: 'FIRST_INSTALL_KIT_CONTRACT_REFUSED' });
   assert.equal((await w.calls()).length, n, 'nothing uploaded');
 });
@@ -218,8 +218,10 @@ test('78ad314b replay: the acceptance file as it was really accepted (nine keys,
   t.after(() => fs.rm(d, { recursive: true, force: true }));
   const name = 'fleet-node-2026.11.19-78ad314b.acceptance.json';
   const file = path.join(d, name);
-  await fs.copyFile(path.join(FIXTURES, name), file);
-  const a = JSON.parse(await fs.readFile(file, 'utf8'));
+  // the recorded file carries the names of its day; what is replayed here is its nine keys under today's names
+  const { cluedDecision, ...recorded } = JSON.parse(await fs.readFile(path.join(FIXTURES, name), 'utf8'));
+  const a = { ...recorded, whimwrenDecision: cluedDecision, contract: 'whimwren.independent-ci.fleet-node-acceptance/1' };
+  await fs.writeFile(file, JSON.stringify(a, null, 2) + '\n');
   assert.equal(Object.keys(a).length, 9);
   assert.ok(!('firstInstallKitSha256' in a));
   const index = path.join(d, 'index.md');
@@ -280,7 +282,7 @@ const noRequest = async w => { await assert.rejects(fs.access(w.requestFile)); }
 const uploadsOf = async w => (await w.calls()).filter(c => c.args[1] === 'upload');
 const b64Of = text => Buffer.from(text).toString('base64');
 
-// ruling test 1 (red before: acceptance-draft refused ACCEPTANCE_REFUSED "cluedDecision")
+// ruling test 1 (red before: acceptance-draft refused ACCEPTANCE_REFUSED "whimwrenDecision")
 test('prepare: no Decision, receipt or time goes in; the request the Owner reviews comes out, with the kit on the Release, the node\'s carried references and the line for the Decision', async t => {
   const w = await prepWorld(t);
   const r = await w.prep();
@@ -289,7 +291,7 @@ test('prepare: no Decision, receipt or time goes in; the request the Owner revie
   const request = JSON.parse(await fs.readFile(w.requestFile, 'utf8'));
   assert.deepEqual(Object.keys(request), ['contract', 'version', 'archive_sha256', 'commit', 'repository', 'ciSourceManifestSha256', 'firstInstallKitSha256', 'fleetRefs']);
   assert.deepEqual(request.fleetRefs, { ...w.carried, formalRoles: w.formalRoles });
-  assert.equal(request.contract, 'clued.independent-ci.fleet-node-acceptance-request/1');
+  assert.equal(request.contract, 'whimwren.independent-ci.fleet-node-acceptance-request/1');
   assert.deepEqual([request.archive_sha256, request.commit, request.ciSourceManifestSha256], [w.source.archive_sha256, COMMIT, 'b'.repeat(64)]);
   const [kit] = await w.kitAssets();
   assert.equal(request.firstInstallKitSha256, kit.sha256, 'the request names the kit on the Release');
@@ -314,7 +316,7 @@ test('prepare: no Decision, receipt or time goes in; the request the Owner revie
     assert.ok(![w.out, w.build].some(dir => path.resolve(d.artifactPath).startsWith(path.resolve(dir))), 'computed on the tar downloaded from the Release');
   }
   for (const d of w.s.sourceDrafts) {
-    assert.equal(d.acceptance.cluedDecision, DRILL_RESERVED.decision);
+    assert.equal(d.acceptance.whimwrenDecision, DRILL_RESERVED.decision);
     assert.ok(!('ciSourceManifestSha256' in d.acceptance));
     assert.equal(d.artifactSha256, w.source.archive_sha256);
   }
@@ -495,7 +497,7 @@ test('seal: the request and the answer of the door; no node asked, only the acce
   assert.equal(r.acceptance, path.join(w.out, `${TAG}.acceptance.json`));
   // the five fields come from the door's answer: grant_id, receipt_id, accepted_at (UTC, to the second)
   assert.deepEqual(a, acceptanceOf(request, { decision: FIX_DECISION, receipt: FIX_RECEIPT, acceptedAt: FIX_ACCEPTED_AT }));
-  assert.deepEqual([a.cluedDecision, a.fleetRefs.ownerDecisionRef, a.fleetRefs.installationReceiptRef, a.fleetRefs.ownerReceiptRef, a.acceptedAt],
+  assert.deepEqual([a.whimwrenDecision, a.fleetRefs.ownerDecisionRef, a.fleetRefs.installationReceiptRef, a.fleetRefs.ownerReceiptRef, a.acceptedAt],
     ['c556370f-b0fc-404b-b164-0f06699e4c7a', 'c556370f-b0fc-404b-b164-0f06699e4c7a', '7ccaefca-5fda-4bc8-9747-2a8101b92342', '7ccaefca-5fda-4bc8-9747-2a8101b92342', '2026-11-19T12:22:39Z']);
   await assert.rejects(fs.access(path.join(w.out, `${TAG}.decision-record.json`)), 'no Decision record next to the request');
   assert.equal((await w.assets()).find(x => x.name === `${TAG}.acceptance.json`).sha256, sha(await fs.readFile(r.acceptance)));
@@ -547,7 +549,7 @@ test('seal refuses a request whose Source is well formed but not the Release tar
     [{ firstInstallKitSha256: 'f'.repeat(64) }, 'ACCEPTANCE_KIT_NOT_THE_ATTACHED'],
     [{ archive_sha256: 'f'.repeat(64) }, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES'],
     [{ commit: 'b2'.repeat(20) }, 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS'],
-    [{ cluedDecision: FIX_DECISION }, 'REQUEST_REFUSED'],
+    [{ whimwrenDecision: FIX_DECISION }, 'REQUEST_REFUSED'],
     [{ fleetRefs: { ...request.fleetRefs, ownerDecisionRef: FIX_DECISION } }, 'REQUEST_REFUSED'],
     [{ ciSourceManifestSha256: 'x' }, 'REQUEST_REFUSED'],
     [{ repository: 'other/repo' }, 'ACCEPTANCE_NOT_THIS_REPOSITORY'],
@@ -913,7 +915,7 @@ test('prepare tells a commit not on the remote (404, or 422 no commit found) fro
 // The Owner's acceptance is one fleet.accept Grant approved on the confirm page. seal never holds a token: it opens the request with one
 // `gh workflow run` of the release workflow's fleet-accept mode (whose database login calls the door) and reads the answer anonymously
 // (public.whimwren_fleet_accept_status_v1); Grant id, receipt id and the time come from that answer only. The Decision record has no way in.
-const tokenVars = () => Object.keys(process.env).filter(k => /TOKEN|CLUED_SUPABASE|CLUED_FLEET/i.test(k));
+const tokenVars = () => Object.keys(process.env).filter(k => /TOKEN|WHIMWREN_SUPABASE|WHIMWREN_FLEET/i.test(k));
 
 test('seal through the door: not approved yet it answers WAITING_OWNER with the link, no workflow run, Release and index untouched; approved, the same call seals with the door\'s three values; again already, the same bytes', async t => {
   const w = await prepWorld(t);
@@ -940,7 +942,7 @@ test('seal through the door: not approved yet it answers WAITING_OWNER with the 
   const bytes = await fs.readFile(path.join(w.out, `${TAG}.acceptance.json`));
   const a = JSON.parse(bytes.toString('utf8'));
   assert.deepEqual(a, acceptanceOf(request, { decision: GRANT, receipt: GRANT_RECEIPT, acceptedAt: '2026-11-25T01:02:03Z' }));
-  assert.deepEqual([a.cluedDecision, a.fleetRefs.ownerDecisionRef, a.fleetRefs.installationReceiptRef, a.fleetRefs.ownerReceiptRef, a.acceptedAt],
+  assert.deepEqual([a.whimwrenDecision, a.fleetRefs.ownerDecisionRef, a.fleetRefs.installationReceiptRef, a.fleetRefs.ownerReceiptRef, a.acceptedAt],
     [GRANT, GRANT, GRANT_RECEIPT, GRANT_RECEIPT, '2026-11-25T01:02:03Z']);
   assert.equal((await w.assets()).find(x => x.name === `${TAG}.acceptance.json`).sha256, sha(bytes));
   await assert.rejects(fs.access(path.join(w.out, `${TAG}.decision-record.json`)), 'no Decision record is written');
@@ -1260,8 +1262,8 @@ test('accept-door: the Supabase address and key are the repository\'s one source
   const same = resolvePublicSupabaseConfig({}, path.resolve(here, '../../../../..'));
   assert.deepEqual(door.publicConfigOf(), { url: same.url, key: same.key });
   // an address in the environment (another host answering "accepted") changes nothing
-  const saved = { CLUED_SUPABASE_URL: process.env.CLUED_SUPABASE_URL, CLUED_SUPABASE_PUBLISHABLE_KEY: process.env.CLUED_SUPABASE_PUBLISHABLE_KEY };
-  process.env.CLUED_SUPABASE_URL = 'https://elsewhere.example'; process.env.CLUED_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_elsewhere';
+  const saved = { WHIMWREN_SUPABASE_URL: process.env.WHIMWREN_SUPABASE_URL, WHIMWREN_SUPABASE_PUBLISHABLE_KEY: process.env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY };
+  process.env.WHIMWREN_SUPABASE_URL = 'https://elsewhere.example'; process.env.WHIMWREN_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_elsewhere';
   t.after(() => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
   const seen = [];
   const read = door.statusReader({ fetchImpl: async (url, init) => { seen.push({ url, init }); return { status: 200, text: async () => '{"status":"none"}' }; } });
@@ -1271,7 +1273,7 @@ test('accept-door: the Supabase address and key are the repository\'s one source
   // a checkout without the file: refused, nothing read
   assert.throws(() => door.publicConfigOf({ root: path.join(os.tmpdir(), 'no-such-checkout-87d330d0') }), { code: 'ACCEPT_DOOR_NOT_CONFIGURED' });
   // the old door's token variable is named nowhere in the resident tree
-  const name = ['CLUED', 'FLEET', 'ACCEPT', 'TOKEN'].join('_');
+  const name = ['WHIMWREN', 'FLEET', 'ACCEPT', 'TOKEN'].join('_');
   const hits = [];
   const walk = dir => {
     for (const e of fsSync.readdirSync(dir, { withFileTypes: true })) {

@@ -8,11 +8,9 @@ import {cloudAppDir} from './cloud-app.mjs';
 
 export const SOURCE_FILE='scripts/ci/whimwren-merge-reconcile-source.json';
 export const WORKFLOW_FILE='.github/workflows/whimwren-merge-reconcile.yml';
-export const SOURCE_SCHEMA='clued.merge-reconcile-source/1';
-// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底；登记表本身仍写旧名，换写新名另一个 PR。
-export const SOURCE_SCHEMAS=Object.freeze(['whimwren.merge-reconcile-source/1',SOURCE_SCHEMA]);
-export const FIXED_WORKFLOW_SHA256='63fab9cae6d748e62fa3a648de8e51a5fc7d19d3de3e640998829f85e1aaeab8';
-export const FIXED_ROLE_SHA256='165a419c20ce08b2903dd3a81b57a0b3b4bfdb0a07dd1262695eb5e1ec70dc3d';
+export const SOURCE_SCHEMA='whimwren.merge-reconcile-source/1';
+export const FIXED_WORKFLOW_SHA256='147c7c77288c3dd5dff66e71c94690067dc4628d1ee3c4c6e8e1c2fab0285eee';
+export const FIXED_ROLE_SHA256='672e5dfdd66f3fd3b67c7a8933ac8e601a5018a0a098c30004c0771be09ea997';
 export const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const fail=(reason='invalid registration')=>{throw Error('MERGE_RECONCILE_SOURCE_UNQUALIFIED: '+reason);};
 export const canonical=x=>Array.isArray(x)?x.map(canonical):x!==null&&typeof x==='object'?
@@ -78,7 +76,7 @@ const required=[WORKFLOW_FILE,'scripts/ci/whimwren-merge-reconcile.mjs','scripts
 // qualification, secret permission or exception to the installed runner hook.
 function readRegistration(workspace,read){
   const source=JSON.parse(read(path.join(workspace,SOURCE_FILE),'utf8'));
-  if(!SOURCE_SCHEMAS.includes(source.schema)||source.repository!=='tdoljyj/cross-memory-system'||source.defaultBranch!=='main'
+  if(source.schema!==SOURCE_SCHEMA||source.repository!=='tdoljyj/cross-memory-system'||source.defaultBranch!=='main'
     ||source.executionAuthority!==false||source.hostQualification!=='separate_required'
     ||source.workflow?.path!==WORKFLOW_FILE||Object.hasOwn(source,'files')
     ||source.runnerHookException!==false||source.dispatchAuthority!==false||source.productionAuthority!==false

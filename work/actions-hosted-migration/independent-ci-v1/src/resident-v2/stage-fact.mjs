@@ -15,7 +15,7 @@ import { admissionVerificationRetryable } from '../withdrawal-text.mjs';
 import { TRAIN_FAILURE } from '../merge-train-v2-contract.mjs';
 
 export const STAGE_FACT_CONTRACT = 'whimwren.independent-ci.resident-stage-fact/2';
-export const NATIVE_RECEIPT_CONTRACT_V2 = 'clued.independent-ci.windows-formal-entry-receipt/2';
+export const NATIVE_RECEIPT_CONTRACT_V2 = 'whimwren.independent-ci.windows-formal-entry-receipt/2';
 export const SUCCESS_STATE = 'FORMAL_CHILD_COMPLETED_ORIGINAL_STOPPED_NO_QUALIFICATION';
 // 协议 2 调度器消费这些结果，协议 1 的 Source 与常驻端继续共用原失败表。
 export const TRAIN_HEAD_STAGE_CODES = Object.freeze([

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RENEWAL_3BC571A6, m5DrillReceipt, notTheDrillsSource, opts, ps, psCode, q, readbackFor, tmp } from './drill-vm-fixtures.mjs';
 
-const CONFIRM = 'https://clued.example/confirm/7c1e0a92';
+const CONFIRM = 'https://whimwren.example/confirm/7c1e0a92';
 const ACCEPT = fileURLToPath(new URL('../rollout/fleet/accept.mjs', import.meta.url));
 const WAITING = JSON.stringify({ status: 'FLEET_ACCEPTANCE_WAITING_OWNER', confirmUrl: CONFIRM, expiresAt: '2026-11-26T03:00:00Z' });
 

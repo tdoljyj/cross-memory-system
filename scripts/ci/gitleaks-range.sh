@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gitleaks over the commits <base>..<head> of one repository, merge commits included, failing closed
-# (FABLE-cicd-simplify-20261122 §3.1, R1). The required gitleaks job of clued-required-tests.yml runs it;
+# (FABLE-cicd-simplify-20261122 §3.1, R1). The required gitleaks job of whimwren-required-tests.yml runs it;
 # the push entry (hooks/push.sh) runs the same three steps and can call this file instead of its own copy.
 #
 #   bash scripts/ci/gitleaks-range.sh <repository> <base> <head> -- <gitleaks command> git <source> [options...]

@@ -201,7 +201,7 @@ test('halted：缺 GH_TOKEN 退出码非 0（USAGE，写明 halted 用法），�
 
 // 任务 51776de0 PR-B：节点版本由新工作流产出，不再由发布工作流产出
 test('节点版本的产出工作流是 whimwren-fleet-publish.yml：改它 fleet_key 变；只改 whimwren-cloud-production-release.yml，key 不变', async () => {
-  assert.deepEqual([...TOOLS], ['.github/workflows/whimwren-fleet-publish.yml', '.github/workflows/whimwren-migrate-on-main.yml', 'scripts/ci/clued-fleet-accept.mjs']);
+  assert.deepEqual([...TOOLS], ['.github/workflows/whimwren-fleet-publish.yml', '.github/workflows/whimwren-migrate-on-main.yml', 'scripts/ci/whimwren-fleet-accept.mjs']);
   const blobs = { 'whimwren-fleet-publish.yml': 'a1', 'whimwren-cloud-production-release.yml': 'r1' };
   const key = async over => (await planFleet({ commit: T, io: { ...world({ edits: SRC }).io,
     tools: async () => TOOLS.map(p => ({ ...blobs, ...over })[p.split('/').pop()] ?? '-') } })).fleet_key;

@@ -114,30 +114,34 @@ test('the contract file holds the shape the replay holds it to (assertContractSh
 });
 
 test('the coverage gate names every package RPC the contract did not call, all at once', async () => {
-  // the surface is the names a migration spells as `function public.<name>(`: the old clued_* names only (the expand migration
-  // 20261217000000 renames them in the catalog), which pinned or inventory files of the package still spell. The contract calls
-  // the new names (rename B8): a whimwren_X call covers the clued_X the package names.
+  // The surface is the names the package spells of the interfaces a migration defines as `function public.<name>(`. The migrations
+  // spell clued_* only (the expand migration 20261217000000 renames them in the catalog); the package spells whimwren_*, and
+  // clued_* where a pinned or inventory file still does. A name counts under either prefix, so a renamed call stays on the surface.
   const { assertExercised, FLEET_PREVIOUS_CONTRACT_UNEXERCISED, packageRpcSurface } = await import('./fleet-node-contract-fixture.mjs');
   const surface = await packageRpcSurface(root);
-  for (const name of ['clued_work_verify_v1', 'clued_fleet_accept_notice_v1', 'clued_owner_grant_door_consume_v1',
-    'clued_work_merge_slot_touch_v1']) assert.ok(surface.includes(name), name);
-  assert.ok(!surface.includes('clued_ci_connection_renew_v1'), 'a schema readback the publisher writes as public.<name> is not a node call');
+  for (const name of ['whimwren_work_verify_v1', 'whimwren_fleet_accept_notice_v1', 'whimwren_owner_grant_door_consume_v1',
+    'whimwren_work_merge_slot_touch_v1', 'whimwren_ci_connection_self_v1']) assert.ok(surface.includes(name), name);
+  for (const name of ['clued_ci_connection_renew_v1', 'whimwren_ci_connection_renew_v1']) assert.ok(!surface.includes(name), 'a schema readback the publisher writes as public.<name> is not a node call');
+  // One interface may be on the surface under both names; the counts below are per interface.
+  const old = name => name.replace(/^whimwren_/, 'clued_');
   const all = new Map(surface.map(name => [name, 1]));
   assert.doesNotThrow(() => assertExercised(surface, all));
+  const missingOf = (...rest) => surface.filter(name => rest.includes(name.replace(/^(?:clued|whimwren)_/, ''))).sort().join(' ');
   const partial = new Map(all);
-  partial.delete('clued_work_merge_slot_touch_v1');
-  partial.set('clued_fleet_accept_notice_v1', 0);
+  for (const name of ['clued_work_merge_slot_touch_v1', 'whimwren_work_merge_slot_touch_v1']) partial.delete(name);
+  partial.set('whimwren_fleet_accept_notice_v1', 0);
   assert.throws(() => assertExercised(surface, partial),
-    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} clued_fleet_accept_notice_v1 clued_work_merge_slot_touch_v1` });
+    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} ${missingOf('fleet_accept_notice_v1', 'work_merge_slot_touch_v1')}` });
   // Rename B8: both sides fold clued_X to whimwren_X, whichever side spells which.
   const renamed = new Map(surface.map(name => [name.replace(/^clued_/, 'whimwren_'), 1]));
   assert.ok([...renamed.keys()].every(name => name.startsWith('whimwren_')), [...renamed.keys()].join(' '));
   assert.doesNotThrow(() => assertExercised(surface, renamed));
+  assert.doesNotThrow(() => assertExercised(surface, new Map(surface.map(name => [old(name), 1]))));
   assert.doesNotThrow(() => assertExercised(['whimwren_work_verify_v1'], new Map([['clued_work_verify_v1', 1]])));
   // Only the same name after the prefix: a really missing interface still fails, whatever near names were called.
   renamed.delete('whimwren_work_merge_slot_touch_v1');
   for (const near of ['work_merge_slot_touch_v1', 'whimwren_work_merge_slot_touch_v2', 'whimwren_merge_slot_touch_v1',
     'whimwren_whimwren_work_merge_slot_touch_v1', 'other_work_merge_slot_touch_v1']) renamed.set(near, 1);
   assert.throws(() => assertExercised(surface, renamed),
-    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} clued_work_merge_slot_touch_v1` });
+    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} ${missingOf('work_merge_slot_touch_v1')}` });
 });

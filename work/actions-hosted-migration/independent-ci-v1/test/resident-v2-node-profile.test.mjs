@@ -156,10 +156,10 @@ test('hold-record.ps1: the record is read and held before the identity check, an
 });
 
 // Whimwren rename, round C: the validators accept the Whimwren controller names the control nodes run (whimwren-ci-home-win-02 on
-// TURING, whimwren-ci-company-win-02; account whimwren-control; mutex Global\WhimwrenControlControllerMutationV1-…) and no other: the
-// Clued row of before the rename is gone, as no node carries it. A profile is all one brand, and the record's controller account is
+// TURING, whimwren-ci-company-win-02; account whimwren-control; mutex Global\WhimwrenControlControllerMutationV1-…) and no other: any
+// other brand is refused. A profile is all one brand, and the record's controller account is
 // that brand's.
-const LEGACY_NODE_PROFILE = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-win-02', mutationMutex: 'Global\\CluedControlControllerMutationV1-FIXTURE-NODE-1015' };
+const OTHER_NODE_PROFILE = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.other-ci-fixture-win-02', mutationMutex: 'Global\\OtherControlControllerMutationV1-FIXTURE-NODE-1015' };
 
 test('control names: the Whimwren row is the only one, and the resident twin carries the same rows', async () => {
   assert.deepEqual(Object.keys(CONTROL_NAMES), ['whimwren']);
@@ -181,20 +181,20 @@ test('control names: today\'s TURING and company profiles resolve to the Whimwre
   }
 });
 
-test('control names: the Clued names of before the rename are refused, whole or mixed, in the profile, the record inputs and the record', () => {
-  const old = nodeProfile(LEGACY_NODE_PROFILE);
-  for (const p of [old, nodeProfile({ runnerService: LEGACY_NODE_PROFILE.runnerService }), nodeProfile({ mutationMutex: LEGACY_NODE_PROFILE.mutationMutex })]) {
+test('control names: names of another brand are refused, whole or mixed, in the profile, the record inputs and the record', () => {
+  const other = nodeProfile(OTHER_NODE_PROFILE);
+  for (const p of [other, nodeProfile({ runnerService: OTHER_NODE_PROFILE.runnerService }), nodeProfile({ mutationMutex: OTHER_NODE_PROFILE.mutationMutex })]) {
     assert.equal(controlBrandOf(p), null);
     assert.equal(controllerAccountOf(p), null);
     assert.throws(() => validateNodeProfile(p), { code: 'NODE_PROFILE_INVALID' });
   }
-  assert.throws(() => validateNodeProfile(nodeProfile({ contract: 'clued.independent-ci.node-profile/1' })), { code: 'NODE_PROFILE_FIELDS_REQUIRED' });
+  assert.throws(() => validateNodeProfile(nodeProfile({ contract: 'other.independent-ci.node-profile/1' })), { code: 'NODE_PROFILE_FIELDS_REQUIRED' });
   for (const bad of [null, {}, nodeProfile({ controllerSid: 'S-1-5-18' }), nodeProfile({ runnerService: 7 })]) assert.equal(controlBrandOf(bad), null);
-  // record inputs: the account must be the profile's brand's, and the old account is no brand's
-  assert.throws(() => validateRecordInputs(recordInputs({ node: old, controllerAccount: 'clued-control' }), NOW));
-  assert.throws(() => validateRecordInputs(recordInputs({ controllerAccount: 'clued-control' }), NOW), { code: 'EXISTING_PUBLIC_IDENTITY_REQUIRED' });
+  // record inputs: the account must be the profile's brand's, and another account is no brand's
+  assert.throws(() => validateRecordInputs(recordInputs({ node: other, controllerAccount: 'other-control' }), NOW));
+  assert.throws(() => validateRecordInputs(recordInputs({ controllerAccount: 'other-control' }), NOW), { code: 'EXISTING_PUBLIC_IDENTITY_REQUIRED' });
   // the install record: an account other than the profile's brand's is refused
-  assert.throws(() => validateRecordV2(rebound(fixtureRecord().files, a => ({ ...a, controllerAccount: 'clued-control' })), { now: NOW }), { code: 'RECORD_NODE_PROFILE_REQUIRED' });
+  assert.throws(() => validateRecordV2(rebound(fixtureRecord().files, a => ({ ...a, controllerAccount: 'other-control' })), { now: NOW }), { code: 'RECORD_NODE_PROFILE_REQUIRED' });
 });
 
 test('control names: the C# and PowerShell twins carry the same rows and take the controller account from the profile', () => {

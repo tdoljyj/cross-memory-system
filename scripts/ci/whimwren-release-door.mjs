@@ -12,7 +12,7 @@
 // covers both (PermissionSimplification §3.3).
 //
 // The door is the database function whimwren_private.release_door_v1(jsonb). Only
-// the database login of the clued-release environment (WHIMWREN_MIGRATION_DATABASE_URL)
+// the database login of the whimwren-release environment (WHIMWREN_MIGRATION_DATABASE_URL)
 // may execute it; it is not on PostgREST and no token names the caller. The
 // workflow calls it through psql, giving this script's input as COPY data, never
 // as SQL text: migrate inside the transaction of its first file, deploy in its
@@ -73,7 +73,7 @@ const REFUSALS = [
   [/release_door_probe_failed/, () => "这条迁移执行后发布门不可用（探门失败），整条迁移已回滚，生产没有变化。修改这条迁移，不要动发布门。"],
   // psql names the schema the call used: the function name alone is matched, so a call through the new schema
   // (whimwren_private, which the workflow uses) and one through the rename's old compatibility schema both read as a missing door.
-  [/\bfunction (?:[a-z_][a-z0-9_]*\.)?release_door_v1\(jsonb\) does not exist|schema "(?:whimwren|clued)_private" does not exist/, () =>
+  [/\bfunction (?:[a-z_][a-z0-9_]*\.)?release_door_v1\(jsonb\) does not exist|schema "(?:whimwren|whimwren)_private" does not exist/, () =>
     // The install branch is gone (Task 57445713); the apply step's ::error says the same words.
     "发布门 whimwren_private.release_door_v1 不在生产库里（WHIMWREN_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。"],
   [/\baccount_not_available\b/, () =>
@@ -124,7 +124,7 @@ export function explain({ mode, answerText, errorText, env }) {
     }
     if (typeof request.confirm_path === "string" && /^\/confirm\/[0-9a-f-]{36}$/.test(request.confirm_path)) {
       // Whimwren rename: the new name first, the old one while callers still set it.
-      result.confirm_url = ((env.WHIMWREN_CONFIRM_ORIGIN || env.CLUED_CONFIRM_ORIGIN) ?? DEFAULT_ORIGIN).replace(/\/$/, "") + request.confirm_path;
+      result.confirm_url = ((env.WHIMWREN_CONFIRM_ORIGIN) ?? DEFAULT_ORIGIN).replace(/\/$/, "") + request.confirm_path;
     }
     result.reason = `没有授权放行这次${WHAT[mode] ?? mode}（自动批准未开或不适用于这次），生产没有变化。` +
       (result.confirm_url ? `请 Owner 打开 ${result.confirm_url} 点一次“批准”，然后重跑本运行。` : "门没有给出确认链接。");

@@ -8,10 +8,10 @@ import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { prepare, identity, freshPortMap } from './whimwren-g4-fresh-start.mjs';
-const { evaluatePush, validateEvidence, testedTreeReport, isolatedConfig, readReportZip, TARGETS, REPORT_NAME } = await import(process.env.CLUED_PUSH_REUSE_TEST_MODULE_PATH ?
-  pathToFileURL(process.env.CLUED_PUSH_REUSE_TEST_MODULE_PATH).href : new URL('./whimwren-push-reuse.mjs', import.meta.url));
+const { evaluatePush, validateEvidence, testedTreeReport, isolatedConfig, readReportZip, TARGETS, REPORT_NAME } = await import(process.env.WHIMWREN_PUSH_REUSE_TEST_MODULE_PATH ?
+  pathToFileURL(process.env.WHIMWREN_PUSH_REUSE_TEST_MODULE_PATH).href : new URL('./whimwren-push-reuse.mjs', import.meta.url));
 // Test hook: WHIMWREN_G4_TEST_REPO_ROOT, else its name from before the rename.
-const testRepoRoot = process.env.WHIMWREN_G4_TEST_REPO_ROOT || process.env.CLUED_G4_TEST_REPO_ROOT;
+const testRepoRoot = process.env.WHIMWREN_G4_TEST_REPO_ROOT;
 const fixtureFile = relative => testRepoRoot ? path.join(testRepoRoot, relative) : new URL('../../' + relative, import.meta.url);
 
 const M = 'a'.repeat(40), H = 'b'.repeat(40), T = 'c'.repeat(40), C = 'd'.repeat(40);
@@ -19,7 +19,7 @@ const file = 'whimwren-g4-database.yml';
 const env = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: M,
   GITHUB_ACTOR: 'owner', GITHUB_REPOSITORY_OWNER: 'owner', GITHUB_REPOSITORY: 'owner/repo',
   GITHUB_TOKEN: 'test-only-placeholder', REUSE_WORKFLOW: file };
-const G4_CONFIG = 'project_id = "clued-cloud"\n[api]\nport = 54321\n[db]\nport = 54322\nshadow_port = 54320\nmajor_version = 17\n[studio]\nport = 54323\n[local_smtp]\nport = 54324\n[analytics]\nport = 54327\n[db.pooler]\nport = 54329\n[edge_runtime]\ninspector_port = 8083\n[db.seed]\nenabled = false\n';
+const G4_CONFIG = 'project_id = "whimwren-cloud"\n[api]\nport = 54321\n[db]\nport = 54322\nshadow_port = 54320\nmajor_version = 17\n[studio]\nport = 54323\n[local_smtp]\nport = 54324\n[analytics]\nport = 54327\n[db.pooler]\nport = 54329\n[edge_runtime]\ninspector_port = 8083\n[db.seed]\nenabled = false\n';
 function proof() {
   return { repository: 'owner/repo', owner: 'owner', sha: M, workflow: file,
     merge: { sha: M, parents: [{ sha: C }, { sha: H }], commit: { tree: { sha: T } } },
@@ -33,7 +33,7 @@ function proof() {
     jobs: { total_count: 1, jobs: [{ run_id: 100, name: TARGETS[file].job, status: 'completed', conclusion: 'success',
       steps: [...TARGETS[file].steps, 'Checkout', 'Set up Node', 'Install', 'Stop runtime', 'Record the actual PR test tree',
         'Upload the actual PR test tree'].map((name) => ({ name, conclusion: 'success' })) }] },
-    report: { schema: 'clued.tested-tree/1', repository: 'owner/repo', workflow: file, run_id: 100, run_attempt: 2,
+    report: { schema: 'whimwren.tested-tree/1', repository: 'owner/repo', workflow: file, run_id: 100, run_attempt: 2,
       pr_number: 12, pr_head_sha: H, checkout_sha: C, github_sha: C, tree: T,
       isolation: { profile: 'fixed-seven-ports/2', run_id: 100, run_attempt: 2,
         source_config_digest: 'sha256:' + '1'.repeat(64), tested_config_digest: 'sha256:' + '2'.repeat(64) } } };
@@ -55,7 +55,7 @@ function zip(value, name = REPORT_NAME, method = 0) {
 function api(p = proof(), overrides = {}, name = file) {
   const bytes = zip(p.report);
   const values = [p.merge, [p.pr], p.pr, p.sourceCommit, { total_count: 1, workflow_runs: [p.run] }, p.jobs,
-    { total_count: 1, artifacts: [{ id: 9, name: `clued-tested-tree-${name}-2`, expired: false,
+    { total_count: 1, artifacts: [{ id: 9, name: `whimwren-tested-tree-${name}-2`, expired: false,
       digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'), workflow_run: { id: 100, head_sha: H } }] }, bytes,
     { total_count: 1, workflow_runs: [p.run] }];
   let count = 0;
@@ -86,10 +86,10 @@ test('a tree-report workflow whose head run is still in flight runs, as before; 
 });
 
 test('the existing executor bot can reuse an Owner PR without widening runner trust', async () => {
-  const p = proof(); p.pr.merged_by = { login: 'clued-admission[bot]', id: 337003645, type: 'Bot' };
-  assert.equal((await evaluatePush({ ...env, GITHUB_ACTOR: 'clued-admission[bot]' }, api(p).fetch)).run_heavy, false);
+  const p = proof(); p.pr.merged_by = { login: 'whimwren-admission[bot]', id: 337003645, type: 'Bot' };
+  assert.equal((await evaluatePush({ ...env, GITHUB_ACTOR: 'whimwren-admission[bot]' }, api(p).fetch)).run_heavy, false);
   p.pr.merged_by.id = 1;
-  assert.equal((await evaluatePush({ ...env, GITHUB_ACTOR: 'clued-admission[bot]' }, api(p).fetch)).run_heavy, true);
+  assert.equal((await evaluatePush({ ...env, GITHUB_ACTOR: 'whimwren-admission[bot]' }, api(p).fetch)).run_heavy, true);
 });
 
 test('closed-PR empty platform association still requires the exact report PR', async () => {
@@ -121,21 +121,6 @@ test('PR, dispatch, untrusted, other branch and unknown target always execute wi
   }
 });
 
-// 双认: every table lookup goes through the registered name, so the renamed file walks the whole chain
-// (gate, merged run, artifact, report) exactly as the old one does; the artifact and report keep the actual name.
-test('双认: the main push of whimwren-g4-database.yml reuses tree-report evidence under the new file name', async () => {
-  const name = 'whimwren-g4-database.yml';
-  const p = proof(); p.workflow = name; p.run.path = `.github/workflows/${name}`; p.report.workflow = name;
-  const fake = api(p, {}, name); const result = await evaluatePush({ ...env, REUSE_WORKFLOW: name }, fake.fetch);
-  assert.equal(result.run_heavy, false); assert.equal(result.qualification, 'PR_EVIDENCE_ONLY');
-  assert.equal(result.current_sha_pass, false); assert.equal(fake.calls.length, 9);
-  assert.ok(fake.calls.some((url) => url.includes(`/actions/workflows/${name}/runs`)), fake.calls.join('\n'));
-  // The artifact and report keep the actual name: a report still naming the old alias never validates under the new one.
-  const stale = proof(); stale.workflow = name; stale.run.path = `.github/workflows/${name}`;
-  stale.report.workflow = 'clued-g4-database.yml';
-  assert.throws(() => validateEvidence(stale), /tested_tree_identity/);
-});
-
 test('wrong source, tree, workflow, attempt, PR or missing actual tests never reuse', () => {
   const mutations = [p => p.merge.parents.pop(), p => p.merge.commit.tree.sha = M,
     p => p.pr.head.repo.full_name = 'fork/repo', p => p.pr.merged_by.login = 'other',
@@ -159,13 +144,11 @@ test('archive parser rejects multiple entries, wrong names, truncated and inflat
   assert.throws(() => readReportZip(Buffer.alloc(10)));
   const two = zip({}); two.writeUInt16LE(2, two.length - 12); assert.throws(() => readReportZip(two));
   assert.throws(() => readReportZip(zip({ value: 'a'.repeat(70000) }, REPORT_NAME, 8)));
-  // 改名过渡：改名前的 PR 运行，工件里的文件名是 clued-tested-tree.json，照样认；新名在前。别的名字、两处名字不一致都不认。
+  // 别的名字、两处名字不一致都不认。
   assert.equal(REPORT_NAME, 'whimwren-tested-tree.json');
-  assert.deepEqual(readReportZip(zip(proof().report, 'clued-tested-tree.json')), proof().report);
-  assert.deepEqual(readReportZip(zip(proof().report, 'clued-tested-tree.json', 8)), proof().report);
   assert.throws(() => readReportZip(zip({}, 'tested-tree.json')));
-  const mixed = zip(proof().report, 'clued-tested-tree.json');
-  mixed.write('whimwren', 30); assert.throws(() => readReportZip(mixed));
+  const mixed = zip(proof().report, 'whimwren-tested-tree.json');
+  mixed.write('otherwre', 30); assert.throws(() => readReportZip(mixed));
 });
 
 // R3b (FABLE-tree-reuse-close-out 12.2 #1): the reads of the tested-tree proof are the step "report".
@@ -196,7 +179,7 @@ test('only the exact registered listener and run-specific project changes qualif
   const prEnv = { ...env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_SHA: C, GITHUB_RUN_ID: '100', GITHUB_RUN_ATTEMPT: '2' };
   const git = (verb, ref) => verb === 'status' ? 'M apps/clued-cloud/supabase/config.toml' :
     verb === 'show' ? source : ref === 'HEAD' ? C : T;
-  const marker = { schema: 'clued.g4.fresh-start/2', ...identity(prEnv), prepared: true, port_base: 17616,
+  const marker = { schema: 'whimwren.g4.fresh-start/2', ...identity(prEnv), prepared: true, port_base: 17616,
     daemon_id: 'fixture-daemon-identity', ports: freshPortMap(source, 17616),
     port_policy: { ephemeral: [32768, 60999], reserved: [] }, migrations: [],
     source_config_sha256: createHash('sha256').update(source).digest('hex'),
@@ -292,23 +275,23 @@ test('PORT7: selected-block evidence remains bounded and malformed or stale proo
 
 // V15: the report is an auxiliary artifact. Any refusal or error in the CLI only skips it (exit 0, written=false).
 function runReportCli(actor) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clued-report-cli-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whimwren-report-cli-'));
   try {
     const eventPath = path.join(dir, 'event.json'), out = path.join(dir, 'output'), report = path.join(dir, 'report.json');
     fs.writeFileSync(eventPath, JSON.stringify({ pull_request: { number: 1663, user: { login: 'owner' },
       head: { sha: H, repo: { full_name: 'owner/repo' } } } }));
     fs.writeFileSync(out, '');
-    const modulePath = process.env.CLUED_PUSH_REUSE_TEST_MODULE_PATH || fileURLToPath(new URL('./whimwren-push-reuse.mjs', import.meta.url));
+    const modulePath = process.env.WHIMWREN_PUSH_REUSE_TEST_MODULE_PATH || fileURLToPath(new URL('./whimwren-push-reuse.mjs', import.meta.url));
     const result = spawnSync(process.execPath, [modulePath, '--report'], { cwd: dir, encoding: 'utf8', env: { ...process.env,
       GITHUB_EVENT_NAME: 'pull_request', GITHUB_ACTOR: actor, GITHUB_REPOSITORY_OWNER: 'owner', GITHUB_REPOSITORY: 'owner/repo',
-      REUSE_WORKFLOW: 'clued-g4-database.yml', GITHUB_SHA: C, GITHUB_RUN_ID: '48769464253', GITHUB_RUN_ATTEMPT: '1',
+      REUSE_WORKFLOW: 'whimwren-g4-database.yml', GITHUB_SHA: C, GITHUB_RUN_ID: '48769464253', GITHUB_RUN_ATTEMPT: '1',
       GITHUB_EVENT_PATH: eventPath, REUSE_REPORT_PATH: report, GITHUB_OUTPUT: out } });
     return { status: result.status, text: result.stdout + result.stderr, written: fs.existsSync(report), output: fs.readFileSync(out, 'utf8') };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 test('report CLI: the bot actor only skips the report instead of failing the job', () => {
-  const r = runReportCli('clued-admission[bot]');
+  const r = runReportCli('whimwren-admission[bot]');
   assert.equal(r.status, 0, r.text);
   assert.equal(r.written, false);
   assert.match(r.output, /written=false/);

@@ -17,12 +17,12 @@ import { headScansOf, ofJobIds } from '../published-on-github-v2.mjs';
 
 export const TRAIN_MODES = Object.freeze(['off', 'shadow', 'on']);
 // resident ADR 0018 §8 item 3 (train-landing.mjs#TRAIN_ONLY_CHECK, inlined: this module stays free of the landing module).
-// Whimwren rename B7 step 3: the seal is pinned under the new name only; the old name kooyumi-train-landed is refused.
+// Whimwren rename B7 step 3: the seal is pinned under the new name only.
 export const TRAIN_ONLY_CHECK = 'whimwren-train-landed';
 export const TRAIN_ONLY_CHECKS = Object.freeze([TRAIN_ONLY_CHECK]);
 export const TRAIN_MODE_DEFAULT = 'off';
 // Whimwren rename B7 step 3: this package publishes the new names, and a reader of a check run or of a ruleset entry accepts
-// only them (the old names kooyumi-work-admission, kooyumi-admission-verified and kooyumi-merge-slot are refused).
+// only them.
 export const REQUIRED_CHECK_NAMES = Object.freeze(['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot']);
 // R3 lean (FABLE-keep-train-replan-20261122 §1.1; resident DESIGN §82 item 1): the three scans may be required from GitHub Actions
 // (integration 15368) instead of this App; the resident then runs no scan of its own for them (executor.mjs#localPlan reads appScans).

@@ -441,7 +441,7 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
       candidate: { repository: REPO, commit: g.head }, checkedAt: (await admin.query('select clock_timestamp() v')).rows[0].v.getTime(), migrationsSha256: migrationTreeDigest(g.head, g.workspace),
       previous: { repository: row.repository, version: row.version, commit: subject.commit, archiveSha256: row.archive_sha256,
         requestSha256: row.request_sha256, acceptanceSha256: row.acceptance_sha256 } };
-    return spawnNode(['node', 'scripts/ci/clued-fleet-accept.mjs', 'record-interfaces'], { FLEET_INTERFACE_RESULT: JSON.stringify(evidence),
+    return spawnNode(['node', 'scripts/ci/whimwren-fleet-accept.mjs', 'record-interfaces'], { FLEET_INTERFACE_RESULT: JSON.stringify(evidence),
       GITHUB_RUN_ID: evidence.runId, WHIMWREN_FLEET_DATABASE_URL: databaseUrl, NODE_OPTIONS: '' });
   };
   return { root, git: g, db, previous, candidate, env, runner, step, stepCommand, spawnNode, lastJson, endpoints, statePath, approve, recordInterfaces,

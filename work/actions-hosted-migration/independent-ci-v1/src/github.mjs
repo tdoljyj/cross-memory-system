@@ -4,13 +4,11 @@ import { collectPRPaths } from '../../../../scripts/ci/whimwren-pr-write-set.mjs
 // module dependency to the legacy v1 Source's frozen closure.
 const READ_REQUEST_DEADLINE = Symbol.for('whimwren-read-request-deadline');
 const READ_REQUEST_GUARD = Symbol.for('whimwren-read-request-guard');
-const READ_REQUEST_NO_RETRY = Symbol.for('clued-read-request-no-retry');
+const READ_REQUEST_NO_RETRY = Symbol.for('whimwren-read-request-no-retry');
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
-// Whimwren 改名（B4）：准入状态变量和准入环境先认新名，旧名兜底；旧名在 B4 收尾 PR 删。
 export const ADMISSION_STATE_VARIABLE = 'WHIMWREN_MERGE_ADMISSION_STATE';
-export const ADMISSION_STATE_VARIABLES = Object.freeze([ADMISSION_STATE_VARIABLE, 'CLUED_MERGE_ADMISSION_STATE']);
-export const ADMISSION_ENVIRONMENTS = Object.freeze(['whimwren-admission', 'clued-admission']);
+export const ADMISSION_ENVIRONMENTS = Object.freeze(['whimwren-admission']);
 // B4 批三 PR-α（双认）：工作流文件不存在时 GitHub 答 404。两种端口报法都认：App 端口抛 code github_http_404，
 // 托管 Actions 端口（whimwren-train-hosted.mjs actionsPort）抛 Error('actions_github_404') 只带 status 404、没有 code。
 const missingWorkflow = error => error?.status === 404
@@ -86,14 +84,13 @@ export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // Whimwren 改名 B7（App 登录名双认）：App 改名不改 id，但 run.actor.login 会跟着变。列车确认 S 运行时按"同一 App 的新旧两个
 // 登录名"认，第三个名字照旧拒。新名按 config/whimwren-rename-map.json 行 b7-github-apps 与 config/whimwren-brand.json 的 case_rule。
 // 节点列车：App 5368905；托管列车（hostedExecutor）：App 5164952。旧名留到 Owner 改完 App 名之后的 B8。
-export const NODE_TRAIN_ACTOR_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', 'whimwren-ci-checks-turing-20261018[bot]']);
-export const HOSTED_TRAIN_ACTOR_LOGINS = Object.freeze(['clued-admission[bot]', 'whimwren-admission[bot]']);
+export const NODE_TRAIN_ACTOR_LOGINS = Object.freeze(['whimwren-ci-checks-turing-20261018[bot]']);
+export const HOSTED_TRAIN_ACTOR_LOGINS = Object.freeze(['whimwren-admission[bot]']);
 const actorLogins = value => (typeof value === 'string' ? [value] : value);
 const validActorLogins = value => Array.isArray(value) && value.length > 0 && value.every(login => typeof login === 'string' && login);
 // 块 V1（任务 ab7ceb75 规划 §2.1）：列车执行者在每个成员 PR head 上维护的一条检查；external_id 带 PR 号与 head（同一提交挂在两个 PR
 // 上时各认各的）。
-// Whimwren rename B7 step 3: TRAIN_STATUS_CHECK_NAME is the name this port posts and the only one it reads back; a status
-// check under the old name kooyumi-train-status is not the train's.
+// TRAIN_STATUS_CHECK_NAME is the name this port posts and the only one it reads back.
 export const TRAIN_STATUS_CHECK_NAME = 'whimwren-train-status';
 export const TRAIN_STATUS_CHECK_NAMES = Object.freeze([TRAIN_STATUS_CHECK_NAME]);
 export const trainStatusExternalId = (pr, headSha) => `clued-train:v1:pr:${pr}:head:${headSha}`;
@@ -272,7 +269,6 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     return request(`${root}${route}`, method, await credential(options?.until ?? null), body, options);
   }
   // 块 V1（规划 §2.1、§2.4）：本 App 在 head 上、名为 whimwren-train-status、external_id 属于这个 PR 的检查里 id 最大的一条，或 null。
-  // 改名 B7 第 3 步：只认新名（TRAIN_STATUS_CHECK_NAME），旧名 kooyumi-train-status 的检查不算。
   async function readTrainStatus({ pr, headSha }) {
     if (!hosted) fail('train_status_not_configured');
     if (!positive(pr) || !sha.test(headSha ?? '')) fail('invalid_train_status');
@@ -368,12 +364,12 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       for (const variable of body.variables) {
         if (typeof variable?.name !== 'string' || seen.has(variable.name)) fail('mode_inventory_unconfirmed');
         seen.add(variable.name);
-        if (ADMISSION_STATE_VARIABLES.includes(variable.name)) {
+        if (variable.name === ADMISSION_STATE_VARIABLE) {
           if (typeof variable.value !== 'string') fail('mode_value_unconfirmed');
           named.set(variable.name, { value: variable.value, updatedAt: variable.updated_at ?? null, name: variable.name });
         }
       }
-      const found = ADMISSION_STATE_VARIABLES.map(name => named.get(name)).find(Boolean) ?? null;
+      const found = named.get(ADMISSION_STATE_VARIABLE) ?? null;
       if (seen.size === expected) return { exists: found !== null, ...(found ?? {}), totalCount: expected };
       if (seen.size > expected || body.variables.length < 100) fail('mode_inventory_incomplete');
     }

@@ -35,9 +35,7 @@
 # distribution once took the host below that. -DataRoot (default: \whimwren-dev on
 # the first fixed drive after the system drive, or the WHIMWREN_DEV_ROOT variable,
 # which local-verify reads too) holds wsl\<Name> and download; -InstallDir and
-# -DownloadDir set either one. Whimwren 改名 B7: until the machine has moved it, the
-# old names still count, as in local-verify: CLUED_DEV_ROOT where WHIMWREN_DEV_ROOT is
-# not set, and \clued-dev on that drive where no fixed drive has a \whimwren-dev.
+# -DownloadDir set either one.
 # Before anything is downloaded or imported, the free
 # space of the target drive is checked (on the system drive the watchdog's 50 GB
 # are kept free on top of -RequiredFreeGB); -AllowSystemDrive lifts the refusal to
@@ -62,20 +60,15 @@ $env:WSL_UTF8 = '1'
 $WatchdogSuspendGB = 50
 $SystemRoot = [IO.Path]::GetPathRoot($env:SystemRoot)
 
-# \whimwren-dev on the first fixed drive after the system drive, or $null. Before the
-# machine has moved it: \clued-dev on that drive, where no fixed drive has a \whimwren-dev.
+# \whimwren-dev on the first fixed drive after the system drive, or $null.
 function Get-DefaultDataRoot {
     if ($env:WHIMWREN_DEV_ROOT) { return $env:WHIMWREN_DEV_ROOT }
-    if ($env:CLUED_DEV_ROOT) { return $env:CLUED_DEV_ROOT }
     $system = $SystemRoot.TrimEnd('\').ToUpperInvariant()
     $drives = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' |
         Where-Object { $_.DeviceID.ToUpperInvariant() -ne $system -and $_.DeviceID -ge 'D:' } |
         Sort-Object DeviceID)
     if (-not $drives) { return $null }
-    $first = $drives[0].DeviceID
-    $moved = $drives | Where-Object { Test-Path -LiteralPath "$($_.DeviceID)\whimwren-dev" }
-    if (-not $moved -and (Test-Path -LiteralPath "$first\clued-dev")) { return "$first\clued-dev" }
-    return "$first\whimwren-dev"
+    return "$($drives[0].DeviceID)\whimwren-dev"
 }
 
 function Get-FreeGB([string]$Path) {
@@ -118,8 +111,7 @@ try {
             if (-not $AllowSystemDrive) {
                 throw 'There is no fixed drive besides the system drive: pass -DataRoot (or set WHIMWREN_DEV_ROOT), or -AllowSystemDrive to use the system drive'
             }
-            $old = Join-Path $env:USERPROFILE 'clued-dev'
-            $DataRoot = if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'whimwren-dev'))) { $old } else { Join-Path $env:USERPROFILE 'whimwren-dev' }
+            $DataRoot = Join-Path $env:USERPROFILE 'whimwren-dev'
         }
     }
     if (-not $InstallDir) { $InstallDir = Join-Path $DataRoot "wsl\$Name" }
@@ -138,11 +130,10 @@ if ($existingBase -and (Test-OnSystemDrive $existingBase)) {
     $target = if ($InstallDir) { $InstallDir } else { '<a folder on another drive>' }
     Write-Warning "$Name keeps its virtual disk on the system drive ($existingBase). Move it when every WSL distribution may stop (wsl --shutdown stops them all, the CI runners' WhimwrenCI-Linux too): wsl --shutdown, then wsl --manage $Name --move $target"
 }
-# local-verify's cache used to live here, on the system drive (named clued-local-verify before the rename)
-foreach ($oldCache in (Join-Path $env:USERPROFILE '.cache\whimwren-local-verify'), (Join-Path $env:USERPROFILE '.cache\clued-local-verify')) {
-    if ((Test-Path -LiteralPath $oldCache) -and -not ((Get-Item -LiteralPath $oldCache -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        Write-Warning "$oldCache is a directory on the system drive (up to 10 GB). local-verify now keeps its cache under the data root (<data root>\cache\whimwren-local-verify); move it there or delete it"
-    }
+# local-verify's cache used to live here, on the system drive
+$oldCache = Join-Path $env:USERPROFILE '.cache\whimwren-local-verify'
+if ((Test-Path -LiteralPath $oldCache) -and -not ((Get-Item -LiteralPath $oldCache -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    Write-Warning "$oldCache is a directory on the system drive (up to 10 GB). local-verify now keeps its cache under the data root (<data root>\cache\whimwren-local-verify); move it there or delete it"
 }
 
 if ($Plan) {
@@ -162,7 +153,7 @@ if ($Plan) {
 $UbuntuBase = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423'
 $RootfsName = 'ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz'
 $RootfsSha256 = '8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea'
-# The version clued-required-tests.yml sets up (actions/setup-node).
+# The version whimwren-required-tests.yml sets up (actions/setup-node).
 $NodeVersion = '24.19.0'
 $NodeBase = "https://nodejs.org/dist/v$NodeVersion"
 $NodeName = "node-v$NodeVersion-linux-x64.tar.xz"

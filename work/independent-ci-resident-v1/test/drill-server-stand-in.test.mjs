@@ -51,7 +51,7 @@ test('the drill kit names the drill server in the two public fields and nothing 
   assert.equal(sums, releaseSums.replace(sha(releaseBytes), sha(drillBytes))); assert.notEqual(sums, releaseSums);
   const acc = JSON.parse(fs.readFileSync(path.join(f.out, names.acceptance))), owners = JSON.parse(fs.readFileSync(path.join(f.from, names.acceptance)));
   assert.equal(acc.firstInstallKitSha256, sha(drillBytes)); assert.equal(acc.archive_sha256, owners.archive_sha256); assert.equal(acc.ciSourceManifestSha256, owners.ciSourceManifestSha256);
-  assert.equal(namesDrillReserved(acc), true, 'a stand-in acceptance never passes for the Owner\'s'); assert.equal(acc.cluedDecision, DRILL_RESERVED.decision);
+  assert.equal(namesDrillReserved(acc), true, 'a stand-in acceptance never passes for the Owner\'s'); assert.equal(acc.whimwrenDecision, DRILL_RESERVED.decision);
   const pins = JSON.parse(fs.readFileSync(path.join(f.out, 'release-pins.json')));
   for (const n of Object.values(names)) {
     const bytes = fs.readFileSync(path.join(f.out, n));
@@ -71,7 +71,7 @@ test('no kit when the drill server is production, has no publishable key yet, or
   assert.ok(!fs.existsSync(f.out), 'refused before the kit is written');
   // the committed drill-server.json is the one source of the drill's server: the test project, never a production address
   const committed = kitModule.readDrillServer({ allowUnset: true, keyFile: path.join(tmp, 'no-such-server-key.json') });
-  assert.equal(committed.project, 'clued-auth-test'); assert.equal(committed.supabaseUrl, 'https://uscrdifznmlvczcekqpw.supabase.co');
+  assert.equal(committed.project, 'whimwren-auth-test'); assert.equal(committed.supabaseUrl, 'https://uscrdifznmlvczcekqpw.supabase.co');
   // the production gateway SwapBroker's renew probe is sent to (SwapBroker.cs Route, not read from the record) is cut off; no host is both
   assert.ok(committed.blackholeHosts.includes('whimwren.com'), JSON.stringify(committed.blackholeHosts));
   assert.deepEqual(committed.blackholeHosts.filter(h => committed.allowedHosts.includes(h)), []);

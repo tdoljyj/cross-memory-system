@@ -4,8 +4,8 @@
 // resident side and the offline reference. Pure.
 import { HEX64, NONCE32, STAGES_V2, STAGE_MARGIN_MS } from './layout.mjs';
 
-export const BROKER_REQUEST_CONTRACT = 'clued.independent-ci.swap-broker-request/2';
-export const BROKER_RESPONSE_CONTRACT = 'clued.independent-ci.swap-broker-response/2';
+export const BROKER_REQUEST_CONTRACT = 'whimwren.independent-ci.swap-broker-request/2';
+export const BROKER_RESPONSE_CONTRACT = 'whimwren.independent-ci.swap-broker-response/2';
 export const REQUEST_FIELDS = Object.freeze(['contract', 'stage', 'nonce', 'deadline', 'configSha256']);
 export const RESPONSE_FIELDS = Object.freeze(['contract', 'requestId', 'ok', 'code', 'started', 'startCallIssued', 'helperPid', 'stoppedInTime',
   'restored', 'accountUnchanged', 'stableBefore', 'stableAfter', 'configurationConflict']);
