@@ -7,7 +7,7 @@ import {verifyReconcileSource,SOURCE_FILE,WORKFLOW_FILE,canonical,hash} from './
 
 // 已审定的候选工作流摘要，原样内联自 merge-reconcile-config.mjs#MERGE_RECONCILE_WORKFLOW_SHA256（该模块随执行器删除；
 // 常驻已不再装载这份配置，测试只借这个常量钉住 Source）。
-const MERGE_RECONCILE_WORKFLOW_SHA256='1eb99883b757ee1ddd505fbbb768cf86abe53734b5aa2386fe53429e1ffcb5f6';
+const MERGE_RECONCILE_WORKFLOW_SHA256='b45ee6a0ebf62cc7ea716b9ab58c037db7eb41b159fa2ab62a6969874640f2d9';
 
 const root=path.resolve(new URL('../../',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'));
 const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
@@ -21,7 +21,7 @@ test('registered complete Source and Role match the fixed self-owned default-bra
   assert.equal(source.executionAuthority,false);assert.equal(source.hostQualification,'separate_required');
   assert.deepEqual(workflow.on,{workflow_dispatch:{inputs:{reconcile_request_id:{description:'Wake-up identity only; never a PR, head or permission',type:'string',required:true}}}});
   assert.equal(workflow.jobs.reconcile.if,"github.ref == 'refs/heads/main'");
-  assert.equal(workflow.jobs.reconcile.environment,'clued-admission');
+  assert.equal(workflow.jobs.reconcile.environment,'whimwren-admission');
   assert.deepEqual(workflow.jobs.reconcile.concurrency,{group:'clued-merge-executor','cancel-in-progress':false});
   assert.equal(workflow.jobs.reconcile.steps[0].with.ref,'main');
   assert.equal(workflow.jobs.reconcile.steps[0].with['persist-credentials'],false);

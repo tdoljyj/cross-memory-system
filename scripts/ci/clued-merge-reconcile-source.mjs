@@ -8,8 +8,8 @@ import {readReconcileActivation} from './clued-merge-reconcile-gate.mjs';
 export const SOURCE_FILE='scripts/ci/clued-merge-reconcile-source.json';
 export const WORKFLOW_FILE='.github/workflows/whimwren-merge-reconcile.yml';
 export const SOURCE_SCHEMA='clued.merge-reconcile-source/1';
-export const FIXED_WORKFLOW_SHA256='1eb99883b757ee1ddd505fbbb768cf86abe53734b5aa2386fe53429e1ffcb5f6';
-export const FIXED_ROLE_SHA256='66f0ab7a81fb3e6c6465d19434dde50474f30907a34593f3f0a2ed45121a2a9f';
+export const FIXED_WORKFLOW_SHA256='b45ee6a0ebf62cc7ea716b9ab58c037db7eb41b159fa2ab62a6969874640f2d9';
+export const FIXED_ROLE_SHA256='721c838295a4fe775b0671d2e2616b4ca0c8f084c766ade0cddc04f2f976e4e0';
 export const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const fail=(reason='invalid registration')=>{throw Error('MERGE_RECONCILE_SOURCE_UNQUALIFIED: '+reason);};
 export const canonical=x=>Array.isArray(x)?x.map(canonical):x!==null&&typeof x==='object'?

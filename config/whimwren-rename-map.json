@@ -407,7 +407,7 @@
    ],
    "token": "(?:vars|secrets)\\.(?:CLUED|KOOYUMI)_[A-Z0-9_]+",
    "switch": "需 Owner",
-   "cutover": "Owner 12-15 定：B4 时写一次性工作流，在 GitHub 内部把约 24 个旧名变量和密钥的值原样抄到新名下，值不经过 agent；它用的令牌由 Owner 建并批准。抄完工作流切到新名，再删旧名。B4-2 起 `.github/**` 已全用新名（whimwren-secrets-copy.yml 已删）；仍命中旧名的三类是故意留的：钉住历史（keep-ci-pinned-histories 那一行）、反例测试（clued-production-publisher-source.test.mjs 等）、应用的 config.vars.KOOYUMI_OAUTH_ORIGIN，留到 B8；旧名变量/密钥的值本次不删",
+   "cutover": "Owner 12-15 定：B4 时写一次性工作流，在 GitHub 内部把约 24 个旧名变量和密钥的值原样抄到新名下，值不经过 agent；它用的令牌由 Owner 建并批准。抄完工作流切到新名，再删旧名。B4-2 起 `.github/**` 大部分已用新名（whimwren-secrets-copy.yml 已删），B4-3 把合并对账和 native617 派发也切了，只剩两个交接资格工作流读 CLUED_ 旧名（见 b4-ci）；仍命中旧名的三类是故意留的：钉住历史（keep-ci-pinned-histories 那一行）、反例测试（clued-production-publisher-source.test.mjs 等）、应用的 config.vars.KOOYUMI_OAUTH_ORIGIN，留到 B8；旧名变量/密钥的值本次不删",
    "reason": "GitHub 仓库变量和密钥"
   },
   {
@@ -618,7 +618,7 @@
    ],
    "token": ".*",
    "switch": "需 Owner",
-   "cutover": "检查名、环境名、变量与密钥名、工作流 name 字段：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期。工作流文件名拆到 b4-workflow-filenames。B4-2 已切环境名（whimwren-admission / whimwren-release / whimwren-ci-jit）、secret/var 名、必需检查名 whimwren-cloud-tests；工作流文件名（B8）、env 里的局部名、`_CLUED_TOKEN` 字面仍留",
+   "cutover": "检查名、环境名、变量与密钥名、工作流 name 字段：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期。工作流文件名拆到 b4-workflow-filenames。B4-2 已切环境名（whimwren-admission / whimwren-release / whimwren-ci-jit）、secret/var 名、必需检查名 whimwren-cloud-tests；工作流文件名（B8）、env 里的局部名、`_CLUED_TOKEN` 字面仍留。B4-3 把 whimwren-merge-reconcile.yml 和 whimwren-native617-admission-dispatch.yml 切到 whimwren-admission 环境和 WHIMWREN_ADMISSION_* 密钥，合并对账的准入状态变量也改读 vars.WHIMWREN_MERGE_ADMISSION_STATE（和准入工作流一致；runner 钩子和独立 CI 常驻进程仍读 clued-admission 环境里的 CLUED_MERGE_ADMISSION_STATE，两处现在都没设，B7 之前要停合并得两处都设），同 PR 重钉对账 Source、非 PR 控制登记、gated-proof 登记；两个交接资格工作流（handover-external-qualification、handover-disposable-idle）仍用 clued-admission / clued-handover-source-only，它们的环境写在 Owner 签过的交接边界里，要重签后才能切；clued-admission 环境上的变量还被 runner 钩子读，删这个环境（B8-O）排在 B7 之后",
    "reason": "CI 工作流、检查和脚本",
    "files_exclude": [
     "scripts/ci/self-hosted/**"

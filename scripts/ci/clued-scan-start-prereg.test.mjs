@@ -166,13 +166,46 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
       for (const entry of catalogue.native617_pending_sources) if (entry.file === W + newName) entry.file = W + oldName;
     }
     const DISPATCH = W + 'whimwren-native617-admission-dispatch.yml';
+    const [entry] = profileBefore.native617_pending_sources.filter(x => x.file === DISPATCH);
+    const [roleEntry] = rolesBefore.native617_pending_sources.filter(x => x.file === DISPATCH);
+    // Whimwren rename B4 environment switch: the dispatch runs in whimwren-admission and reads the token under its
+    // WHIMWREN_ADMISSION_ name. Pin those bytes to disk, then project the pending Source back to the B4-3 bytes below.
+    {
+      const SWITCH_BLOB = 'e680fa39e49324f6ba3b3a66347e596ff9f786b6';
+      const SWITCH_SHA = 'be79147d0e97840313cf68c0802c24eb19d3d1b312968004838df4b5dd3cc40a';
+      const SWITCH_ADMIT = '537f1d9eeda8e9f0dc969054df504ad97bf98eba9019e616bab129d9e52f9a9c';
+      const B43_BLOB = '31402660be7284870384fa1ee95999b51c6d8219';
+      const B43_SHA = '643a79e1658f03eaaada364a98012b9acabecf86aeb0e0d4e1f7281f63098a5e';
+      const B43_ADMIT = '9cfb9fb59855803c42ba4f554be031265e86425eadc1d2ecdbda74fb1e5c2467';
+      assert.equal(workflowBlob(fs.readFileSync(new URL(DISPATCH, ROOT), 'utf8')), SWITCH_BLOB);
+      assert.equal(entry.workflow_blob, SWITCH_BLOB); assert.equal(roleEntry.workflow_blob, SWITCH_BLOB);
+      assert.equal(workflowBlob(entry.source_yaml), SWITCH_BLOB); assert.equal(sha256Hex(entry.source_yaml), SWITCH_SHA);
+      assert.equal(entry.source_sha256, SWITCH_SHA);
+      let b43 = entry.source_yaml;
+      for (const [oldText, newText] of [['`clued-admission` environment', '`whimwren-admission` environment'],
+        ['    environment: clued-admission\n', '    environment: whimwren-admission\n'],
+        ['secrets.CLUED_ADMISSION_CLUED_TOKEN', 'secrets.WHIMWREN_ADMISSION_CLUED_TOKEN']]) {
+        assert.equal(b43.split(newText).length, 2, newText);
+        b43 = b43.replace(newText, oldText);
+      }
+      assert.equal(workflowBlob(b43), B43_BLOB); assert.equal(sha256Hex(b43), B43_SHA);
+      const [role] = roleEntry.roles.filter(r => r.job_id === 'admit');
+      assert.equal(role.definition_sha256, SWITCH_ADMIT);
+      for (const def of [entry.workflow_definition.jobs.admit, role.definition]) {
+        assert.equal(def.environment, 'whimwren-admission'); def.environment = 'clued-admission';
+        const [step] = def.steps.filter(x => x.env?.CLUED_CONTEXT_READ_TOKEN);
+        assert.equal(step.env.CLUED_CONTEXT_READ_TOKEN, '${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}');
+        step.env.CLUED_CONTEXT_READ_TOKEN = '${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}';
+      }
+      assert.equal(roleDefinitionDigest(role.definition), B43_ADMIT);
+      role.definition_sha256 = B43_ADMIT;
+      Object.assign(entry, { workflow_blob: B43_BLOB, source_sha256: B43_SHA, source_yaml: b43 });
+      roleEntry.workflow_blob = B43_BLOB;
+    }
     const CURRENT_BLOB = '31402660be7284870384fa1ee95999b51c6d8219';
     const CURRENT_SHA = '643a79e1658f03eaaada364a98012b9acabecf86aeb0e0d4e1f7281f63098a5e';
     const B42_BLOB = '3ee9720e3816841fc595a3d7977125515d383bf2';
     const B42_SHA = '72144bda60b3701dfaa3bd66591ff79e9308f94661a127a504b6369af46bee48';
-    const [entry] = profileBefore.native617_pending_sources.filter(x => x.file === DISPATCH);
-    const [roleEntry] = rolesBefore.native617_pending_sources.filter(x => x.file === DISPATCH);
-    assert.equal(workflowBlob(fs.readFileSync(new URL(DISPATCH, ROOT), 'utf8')), CURRENT_BLOB);
     assert.equal(entry.workflow_blob, CURRENT_BLOB); assert.equal(roleEntry.workflow_blob, CURRENT_BLOB);
     assert.equal(workflowBlob(entry.source_yaml), CURRENT_BLOB); assert.equal(sha256Hex(entry.source_yaml), CURRENT_SHA);
     assert.equal(entry.source_sha256, CURRENT_SHA);

@@ -9,7 +9,7 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "643a79e1658f03eaaada364a98012b9acabecf86aeb0e0d4e1f7281f63098a5e",
+      "source_sha256": "be79147d0e97840313cf68c0802c24eb19d3d1b312968004838df4b5dd3cc40a",
       "source_yaml_lines": [
 "name: whimwren-native617-admission-dispatch",
 "run-name: admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}",
@@ -25,7 +25,7 @@
 "#      run's id. Its admission-gate admits only when this run succeeded on the",
 "#      default branch within 30 minutes and names that workflow and ref.",
 "#",
-"# The Clued token comes from the `clued-admission` environment, whose",
+"# The Clued token comes from the `whimwren-admission` environment, whose",
 "# deployment branches are limited to main; the job also refuses any other ref.",
 "# Default-branch code only; the dedicated runner stays disabled pending qualification.",
 "",
@@ -97,7 +97,7 @@
 "      (github.ref == 'refs/heads/main')",
 "    runs-on: [self-hosted, Linux, X64, clued, trust-internal, handover-native-control-once]",
 "    timeout-minutes: 5",
-"    environment: clued-admission",
+"    environment: whimwren-admission",
 "    steps:",
 "      # Re-review 4, m6: the default branch as it is now, so a re-run of an",
 "      # old run does not replay that run's older code with today's secrets.",
@@ -119,7 +119,7 @@
 "          ADMIT_CLAIM_ID: ${{ inputs.claim_id }}",
 "          ADMIT_SCOPE: ${{ inputs.scope }}",
 "          CLUED_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}",
-"          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}",
+"          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
 "          GITHUB_TOKEN: ${{ github.token }}",
 "        run: node scripts/ci/clued-work-admission.mjs --mode dispatch-admit",
 "      - name: Export the closed local natural R9 packet",
@@ -135,7 +135,7 @@
 "          retention-days: 90",
 ""
       ],
-      "workflow_blob": "31402660be7284870384fa1ee95999b51c6d8219",
+      "workflow_blob": "e680fa39e49324f6ba3b3a66347e596ff9f786b6",
       "workflow_definition": {
         "jobs": {
           "admission-gate": {
@@ -188,7 +188,7 @@
             "timeout-minutes": 10
           },
           "admit": {
-            "environment": "clued-admission",
+            "environment": "whimwren-admission",
             "if": "needs.admission-gate.outputs.admitted == 'true' && (github.ref == 'refs/heads/main')",
             "name": "clued-native617-admission-dispatch",
             "needs": "admission-gate",
@@ -228,7 +228,7 @@
                   "ADMIT_REF": "${{ inputs.ref }}",
                   "ADMIT_SCOPE": "${{ inputs.scope }}",
                   "ADMIT_WORKFLOW": "${{ inputs.workflow }}",
-                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}",
+                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
                   "CLUED_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
                   "GITHUB_TOKEN": "${{ github.token }}"
                 },
