@@ -444,9 +444,28 @@ jobs:
       # The connection URLs are written for node-postgres, whose sslmode=no-verify
       # (encrypt, do not verify the certificate) libpq rejects; libpq's require
       # means the same, so the libpq tools below get require instead.
+      # Task e21f1d74 (Owner Decision 8c817a8c): when neither the pending migrations
+      # nor those applied since can change existing data, a verified backup from the
+      # last 24 hours stands in for a new full download. Any doubt takes a new one.
+      - name: Reuse a recent verified backup when no existing data changes
+        id: backup_reuse
+        if: ${{ inputs.mode == 'migrate' }}
+        timeout-minutes: 10
+        env:
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+          WHIMWREN_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          MIGRATIONS: ${{ inputs.migrations }}
+        run: node scripts/production-backup-reuse.mjs find
+      # Recorded before the dump, so a later release knows what this backup predates.
+      - name: Record the migration history behind the backup
+        if: ${{ (inputs.mode == 'backup' || inputs.mode == 'migrate') && steps.backup_reuse.outputs.reuse != 'true' }}
+        env:
+          WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+        run: node scripts/production-backup-reuse.mjs history
       - name: Create and verify encrypted pre-migration backup
         id: pre_migration_backup
-        if: ${{ inputs.mode == 'backup' || inputs.mode == 'migrate' }}
+        if: ${{ (inputs.mode == 'backup' || inputs.mode == 'migrate') && steps.backup_reuse.outputs.reuse != 'true' }}
         env:
           # pg_dump needs SELECT on every table in scope. The attestation login is a narrow
           # history-only role (permission denied for table profiles on LOCK TABLE once
@@ -527,8 +546,9 @@ jobs:
         if: ${{ inputs.mode == 'migrate' }}
         env:
           BACKUP_OUTCOME: ${{ steps.pre_migration_backup.outcome }}
+          BACKUP_REUSE: ${{ steps.backup_reuse.outputs.reuse }}
         run: |
-          node -e 'const fs=require("node:fs"),crypto=require("node:crypto"); if(process.env.BACKUP_OUTCOME!=="success") throw new Error("Migration backup did not succeed"); const root=".sites-runtime/release-evidence/",m=JSON.parse(fs.readFileSync(root+"production-backup-manifest.json","utf8")),identity=process.env.WHIMWREN_PRODUCTION_DATABASE_IDENTITY; if(identity!=="supabase:ccxsikzwxlolxqlosril:postgres"||m.database_identity!==identity||m.contract!=="whimwren.production-pre-migration-backup.v1"||m.source_commit!==process.env.GITHUB_SHA||m.database_project!=="whimwren-prod"||m.scope_verification?.verified!==true||!Number.isSafeInteger(m.dump_bytes)||m.dump_bytes<1||!/^[0-9a-f]{64}$/.test(m.dump_sha256)) throw new Error("Unverified migration backup manifest"); const digest=crypto.createHash("sha256").update(fs.readFileSync(root+"whimwren-production-pre-migration.dump.enc")).digest("hex"); if(digest!==m.encrypted_sha256) throw new Error("Encrypted migration backup differs from its manifest");'
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto"); if(process.env.BACKUP_REUSE==="true"){const r=JSON.parse(fs.readFileSync(".sites-runtime/release-evidence/production-backup-reuse.json","utf8")); if(r.contract!=="whimwren.production-backup-reuse.v1"||r.source_commit!==process.env.GITHUB_SHA||r.database_identity!==process.env.WHIMWREN_PRODUCTION_DATABASE_IDENTITY||r.database_identity!=="supabase:ccxsikzwxlolxqlosril:postgres"||!Number.isSafeInteger(r.backup_run_id)||!/^[0-9a-f]{64}$/.test(r.encrypted_sha256)) throw new Error("Unverified backup reuse record"); process.exit(0)} if(process.env.BACKUP_OUTCOME!=="success") throw new Error("Migration backup did not succeed"); const root=".sites-runtime/release-evidence/",m=JSON.parse(fs.readFileSync(root+"production-backup-manifest.json","utf8")),identity=process.env.WHIMWREN_PRODUCTION_DATABASE_IDENTITY; if(identity!=="supabase:ccxsikzwxlolxqlosril:postgres"||m.database_identity!==identity||m.contract!=="whimwren.production-pre-migration-backup.v1"||m.source_commit!==process.env.GITHUB_SHA||m.database_project!=="whimwren-prod"||m.scope_verification?.verified!==true||!Number.isSafeInteger(m.dump_bytes)||m.dump_bytes<1||!/^[0-9a-f]{64}$/.test(m.dump_sha256)) throw new Error("Unverified migration backup manifest"); const digest=crypto.createHash("sha256").update(fs.readFileSync(root+"whimwren-production-pre-migration.dump.enc")).digest("hex"); if(digest!==m.encrypted_sha256) throw new Error("Encrypted migration backup differs from its manifest");'
       # It connects once and records the database login role (a name, not a
       # secret), so a wrong password or host fails here with a clear message.
       # That login is the release identity (release door v1).
@@ -1229,6 +1249,8 @@ jobs:
             apps/whimwren-cloud/.sites-runtime/release-evidence/worker-recover.json
             apps/whimwren-cloud/.sites-runtime/release-evidence/whimwren-production-pre-migration.dump.enc
             apps/whimwren-cloud/.sites-runtime/release-evidence/production-backup-manifest.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/production-backup-history.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/production-backup-reuse.json
             apps/whimwren-cloud/.sites-runtime/release-evidence/production-migrations.json
             apps/whimwren-cloud/.sites-runtime/storage-client-source/registration.json
           if-no-files-found: ignore
