@@ -86,7 +86,7 @@ export async function handleCiHostedRpcV1(request: Request, env: DatabaseGateway
     verified = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', imported, signature, new TextEncoder().encode(head + '.' + body));
   } catch { verified = false; }
   const seconds = now / 1000, exp = claims['exp'], nbf = claims['nbf'];
-  if (!verified || claims['iss'] !== contract.issuer || (claims['aud'] !== contract.audience && claims['aud'] !== contract.next_audience) || typeof exp !== 'number' || exp <= seconds
+  if (!verified || claims['iss'] !== contract.issuer || claims['aud'] !== contract.audience || typeof exp !== 'number' || exp <= seconds
     || (nbf !== undefined && (typeof nbf !== 'number' || nbf > seconds))) return refuse('HOSTED_IDENTITY_TOKEN', 401);
   let input: unknown;
   try {
