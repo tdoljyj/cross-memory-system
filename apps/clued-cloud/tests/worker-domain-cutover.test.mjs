@@ -20,6 +20,9 @@ const CF_BASE = 'https://cf.test/client/v4';
 const ENV = { CLOUDFLARE_API_TOKEN: 'test-token', CLOUDFLARE_ACCOUNT_ID: 'acc', CLOUDFLARE_API_BASE_URL: CF_BASE };
 const cf = (result, status = 200) => reply({ success: status < 300, errors: status < 300 ? [] : [{ code: 1000, message: 'cf error' }],
   result }, status);
+// Task 768bd89f: the real PUT .../schedules answers a body that is not a bare array with 400 / 10026 (production did).
+const cfUnparseable = () => reply({ success: false,
+  errors: [{ code: 10026, message: 'Could not parse request body' }], result: null }, 400);
 
 // ---- 1. an edge still served by the predecessor Worker ----------------------------------------------
 
@@ -242,19 +245,24 @@ const CONNECT_CONFIG = { routes: [{ pattern: 'clued.pixelgrav.com/connect*', zon
 
 function fakeCloudflare({ routes = {}, schedules = {}, secrets = {}, zones = {} } = {}) {
   const calls = [];
+  const writes = [];
   const state = { routes: structuredClone(routes), schedules: structuredClone(schedules), domains: structuredClone(DOMAINS) };
   const fetchImpl = async (url, init = {}) => {
     const method = init.method ?? 'GET';
     calls.push(`${method} ${String(url).slice(CF_BASE.length)}`);
     const at = String(url).slice(CF_BASE.length);
     const body = init.body ? JSON.parse(init.body) : undefined;
+    if (method !== 'GET') writes.push({ method, at, body: init.body });
     if (method === 'GET' && at === '/accounts/acc/workers/domains') return cf(state.domains);
     let m = /^\/accounts\/acc\/workers\/scripts\/([\w-]+)\/schedules$/.exec(at);
     if (m) {
       const script = m[1];
       if (!(script in state.schedules)) return cf(null, 404);
       if (method === 'GET') return cf({ schedules: state.schedules[script].map((cron) => ({ cron })) });
-      state.schedules[script] = (body?.schedules ?? []).map((entry) => entry.cron);
+      // Cloudflare's PUT .../schedules takes a bare JSON array of { cron } (wrangler-dist/cli.js 60964-60966);
+      // anything else is 400 10026, which is what production returned for {"schedules":[]}.
+      if (!Array.isArray(body) || body.some((entry) => typeof entry?.cron !== 'string')) return cfUnparseable();
+      state.schedules[script] = body.map((entry) => entry.cron);
       return cf({});
     }
     m = /^\/accounts\/acc\/workers\/scripts\/([\w-]+)\/secrets$/.exec(at);
@@ -286,7 +294,7 @@ function fakeCloudflare({ routes = {}, schedules = {}, secrets = {}, zones = {} 
     }
     return cf(null, 404);
   };
-  return { fetchImpl, calls, state };
+  return { fetchImpl, calls, writes, state };
 }
 
 const ROUTES = { z1: [{ id: 'r1', pattern: 'clued.pixelgrav.com/connect*', script: 'clued-connect' },
@@ -424,6 +432,34 @@ test('B5a-B2 4: a rollback with a predecessor restores domains, routes and cron 
   assert.equal(failed.workers.every((entry) => entry.action === 'rolled_back'), true);
 });
 
+test('B5a-B2 4b: a rollback with no restore stub really restores the predecessor and then rolls the versions back', async () => {
+  const production = fakeRollbackProduction();
+  const cloud = fakeCloudflare({ routes: { z1: [{ id: 'r1', pattern: 'clued.pixelgrav.com/connect*', script: 'whimwren-connect' }] },
+    schedules: { 'clued-cloud': [], 'clued-connect': [] } });
+  cloud.state.domains = cloud.state.domains.map((entry) => ({ ...entry, service: 'whimwren-cloud' }));
+  const fetchImpl = async (url, init = {}) => {
+    if ((init.method ?? 'GET') === 'PUT') production.order.push(`cloud PUT ${String(url).slice(CF_BASE.length)}`);
+    return cloud.fetchImpl(url, init);
+  };
+  const result = await rollbackVersions({ recorded: rollbackRecord(predecessorHoldings), wrangler: production.wrangler,
+    wait: async () => {}, env: { ...ENV, GITHUB_SHA: HEAD, GITHUB_RUN_ID: '5' }, readEdges: READ_EDGES, windowMs: 0,
+    sleep: async () => {}, fetchImpl });
+  assert.equal(result.status, 'restored');
+  assert.equal(result.ok, true);
+  assert.equal(result.predecessor.ok, true);
+  assert.deepEqual(cloud.state.schedules['clued-cloud'], ['*/10 * * * *']);
+  assert.equal(cloud.state.routes.z1[0].script, 'clued-connect');
+  assert.deepEqual(cloud.state.domains.filter((entry) => entry.service === 'clued-cloud').map((entry) => entry.hostname),
+    ['clued.pixelgrav.com']);
+  // The real restore (no stub) still runs before the three version rollbacks.
+  assert.deepEqual(production.order.slice(0, 3),
+    ['cloud PUT /accounts/acc/workers/scripts/clued-cloud/domains/records',
+      'cloud PUT /zones/z1/workers/routes/r1',
+      'cloud PUT /accounts/acc/workers/scripts/clued-cloud/schedules']);
+  assert.deepEqual(production.order.slice(3),
+    ['rollback whimwren-connect', 'rollback whimwren-cloud', 'rollback whimwren-storage-pdf']);
+});
+
 // ---- 5. take-predecessor-routes and stop-predecessor-cron -------------------------------------------
 
 const routeRecord = (routes) => ({ contract: 'clued.worker-domain-cutover.v1', read_at: '2026-12-17T00:00:00.000Z', scripts: {
@@ -488,6 +524,10 @@ test('B5a-B2 5b: stop-predecessor-cron empties the predecessor schedules and rea
   assert.equal(first.actions.length, 3);
   assert.deepEqual(cloud.calls.filter((call) => call.startsWith('PUT')), [
     'PUT /accounts/acc/workers/scripts/clued-cloud/schedules', 'PUT /accounts/acc/workers/scripts/clued-cloud/schedules']);
+  // Task 768bd89f: stopping sends a bare empty array (not {"schedules":[]}), and the second call is the same.
+  assert.equal(cloud.writes.length, 2);
+  assert.deepEqual(JSON.parse(cloud.writes[0].body), []);
+  assert.deepEqual(JSON.parse(cloud.writes[1].body), []);
 });
 
 test('B5a-B2 5c: restorePredecessor puts domains, then routes, then cron back and reads each back', async () => {
@@ -504,4 +544,27 @@ test('B5a-B2 5c: restorePredecessor puts domains, then routes, then cron back an
   const writes = cloud.calls.filter((call) => call.startsWith('PUT'));
   assert.match(writes[0], /^PUT \/accounts\/acc\/workers\/scripts\/clued-cloud\/domains\/records$/);
   assert.match(writes.at(-1), /^PUT \/accounts\/acc\/workers\/scripts\/clued-cloud\/schedules$/);
+  // Task 768bd89f: the cron comes back as a bare array of { cron }, not wrapped in {"schedules":[...]}.
+  assert.equal(cloud.writes.at(-1).at, '/accounts/acc/workers/scripts/clued-cloud/schedules');
+  assert.deepEqual(JSON.parse(cloud.writes.at(-1).body), [{ cron: '*/10 * * * *' }]);
+  assert.deepEqual(cloud.state.schedules['clued-cloud'], ['*/10 * * * *']);
+});
+
+test('B5a-B2 5d: the fake Cloudflare refuses a schedules body that is not a bare array with 400 / 10026', async () => {
+  const cloud = fakeCloudflare({ schedules: { 'clued-cloud': [] } });
+  const put = (body) => cloud.fetchImpl(`${CF_BASE}/accounts/acc/workers/scripts/clued-cloud/schedules`,
+    { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  // The wrapped bodies the script used to send; the fake refuses them exactly as production did.
+  for (const wrong of [{ schedules: [] }, { schedules: [{ cron: '*/10 * * * *' }] }, { cron: '*/10 * * * *' }]) {
+    const refused = await put(wrong);
+    const payload = await refused.json();
+    assert.equal(refused.status, 400, JSON.stringify(wrong));
+    assert.equal(payload.success, false);
+    assert.equal(payload.errors[0].code, 10026);
+  }
+  assert.deepEqual(cloud.state.schedules['clued-cloud'], []);
+  assert.equal((await put([])).status, 200);
+  assert.deepEqual(cloud.state.schedules['clued-cloud'], []);
+  assert.equal((await put([{ cron: '*/10 * * * *' }])).status, 200);
+  assert.deepEqual(cloud.state.schedules['clued-cloud'], ['*/10 * * * *']);
 });
