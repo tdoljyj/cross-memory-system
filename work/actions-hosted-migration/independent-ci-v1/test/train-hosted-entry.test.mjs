@@ -472,8 +472,10 @@ const layerByPath = paths => (paths.some(p => p.startsWith('scripts/ci/')) ? 'pr
 test('戊′ ① head 上 gitleaks 红、准入绿：不进批（块 C：不写 PR 评论）；过渡期认脚手架 hosted-required 的同名作业', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR });
-  // #41 passed the light checks in the scaffold workflow only (v3 §4.2: a head green there before the cutover boards as it is).
-  w.boarding.get(MEMBERS[0].headSha).runs = [{ path: SCAFFOLD_WF, event: 'pull_request', runNumber: 3, jobs: lightJobs('hosted-') }];
+  // #41 passed the three light checks in the scaffold workflow only (v3 §4.2: a head green there before the cutover boards as it is);
+  // K7b's affected-tests has no scaffold twin, so it comes from clued-boarding.yml.
+  w.boarding.get(MEMBERS[0].headSha).runs = [{ path: SCAFFOLD_WF, event: 'pull_request', runNumber: 3, jobs: lightJobs('hosted-') },
+    { path: BOARDING_WF, event: 'pull_request', runNumber: 4, jobs: [{ name: 'affected-tests', status: 'completed', conclusion: 'success' }] }];
   w.boarding.get(MEMBERS[1].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
   assert.deepEqual(await hostedTick(w, []), { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
   assert.deepEqual(w.effects.batches, [[41]]);

@@ -109,7 +109,10 @@ const rulesFor = app => Object.freeze([
 const BOARDING_WF = '.github/workflows/clued-boarding.yml', SCAFFOLD_WF = '.github/workflows/hosted-required.yml';
 const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
-const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
+// K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): clued-boarding.yml carries a fourth light job, affected-tests, with no hosted twin.
+const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber,
+  jobs: [...lightJobs('', verdicts), ...['affected-tests'].map(name => ({ name, status: verdicts?.[name] === 'pending' ? 'in_progress' : 'completed',
+    conclusion: verdicts?.[name] === 'pending' ? null : verdicts?.[name] ?? 'success' }))] });
 function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false,
   memberBaseSha = null, hiddenBypass = null, held: heldPrs = [], staleMerge = false, adoptRefused = false, extendRefused = false,
   // 本例（12-02 #1469）真实形状的一角：重跑失败作业那一次（attempt 2）被取消，作业没跑起来、无可观察的作业记录，
