@@ -1,0 +1,19 @@
+{
+  "schema": "whimwren.agent-contract-priority-wording-successor/1",
+  "source_version": 79,
+  "target_version": 80,
+  "source_document_normalized_sha256": "282315a4e194461dabbdafb203c799837ea3eb4bbd984e8ad3c18e91d0f90ec2",
+  "target_document_normalized_sha256": "2aafd2c6e302f285db8dc6e9e78a92ebb0cbf585c0b1efb59827420a578e3ff7",
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 79",
+      "after": "Contract version: 80"
+    },
+    {
+      "id": "section-3-rule-10",
+      "before": "9. Release first, then close the Task; when the Owner cancels it, close it at once, then close its pull requests. Before you close a Task that is a step of a design, read the design's remaining steps and deferred items and check that each has a Task, active or done; create any that is missing in the same turn. When a premise of a remaining step changes (an Owner decision, a dependency, a blocker), record the change on that step's Task.",
+      "after": "9. Release first, then close the Task; when the Owner cancels it, close it at once, then close its pull requests. Before you close a Task that is a step of a design, read the design's remaining steps and deferred items and check that each has a Task, active or done; create any that is missing in the same turn. When a premise of a remaining step changes (an Owner decision, a dependency, a blocker), record the change on that step's Task.\n10. Do not set a Task's `priority` yourself. Priority is computed by the service, and the Owner may override it. Send `priority` only when the Owner explicitly asks for that priority in this conversation, quoting the Owner's words; otherwise omit the field on create and update, even when the work looks urgent. Urgency you judge yourself goes in `execution_bucket` and the Task text, not in `priority`."
+    }
+  ]
+}
