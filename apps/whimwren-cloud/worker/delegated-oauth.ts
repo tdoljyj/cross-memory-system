@@ -8,7 +8,6 @@ import { storageConnectionsTool } from './storage-connections';
 import { OWNER_REQUEST_TOOL } from './owner-requests';
 import { permissionDenial, permissionDenialResult } from './permission-guidance';
 import { canonicalToolName } from './tool-names';
-import { countLegacyToolNameUse } from './legacy-usage-count';
 import { BND_HEX_RE, ISSUED_BINDING_TOKEN_PREFIX } from './credential-prefix';
 import { mcpProfileEmailSnapshot, mcpProfileTool, type McpProfile } from './mcp-profile';
 
@@ -329,7 +328,6 @@ async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthPr
       const name = canonicalToolName(params?.name);
       // 489152fa B8-G0 只计数观察。B8-G 后旧 clued_ 名在此即按未知工具被拒、不再转给
       // handleContinuityRequest，所以委托入口的一次旧名调用只记这一条。
-      countLegacyToolNameUse(params?.name, "delegated_scope_check");
       const required = requiredToolScopes(String(name), (params?.arguments || {}) as Json);
       // A tool error, not an HTTP 403: Hosts drop the body of a 403, and the
       // Agent needs it to ask the Owner for the missing permission.

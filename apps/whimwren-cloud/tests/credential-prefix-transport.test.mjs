@@ -81,9 +81,9 @@ test("N3 Binding credential rules accept whimwren_bnd_ only", async () => {
   assert.doesNotMatch(oauth, /`clued_bnd_\$\{/, "no old-prefix issuance literal may remain in delegated-oauth.ts");
 });
 
-// N4: the published lease_key and p5 session patterns accept both prefixes and
-// still refuse 63 hex digits; the storage work_claim code check does the same.
-test("N4 lk and p5s schemas and the storage work_claim check accept both prefixes", async () => {
+// N4: the published lease_key and p5 session patterns accept the whimwren_ prefix
+// only and refuse 63 hex digits; the storage work_claim code check does the same.
+test("N4 lk and p5s schemas and the storage work_claim check accept the whimwren_ prefix only", async () => {
   const worker = await loadContinuityWorker();
   {
     const tools = await listTools(worker, allFlags, publicToken);
@@ -92,12 +92,9 @@ test("N4 lk and p5s schemas and the storage work_claim check accept both prefixe
     const p5 = patterns.filter(pattern => pattern.includes("_p5s_"));
     assert.ok(lk.length >= 1, "the lease_key pattern must be published");
     assert.ok(p5.length >= 1, "the p5 session pattern must be published");
-    // Every published lease_key pattern accepts both prefixes: the old one that
-    // existing keys carry, and whimwren_lk_ which the database issues after
-    // PR-3b (worker/work-claims.ts publishes the shared dual-prefix rule).
     for (const pattern of lk) {
       const rule = new RegExp(pattern);
-      assert.equal(rule.test(`clued_lk_${"a".repeat(64)}`), true, `${pattern} must keep accepting the old prefix`);
+      assert.equal(rule.test(`clued_lk_${"a".repeat(64)}`), false, `${pattern} must refuse the old prefix`);
       assert.equal(rule.test(`whimwren_lk_${"b".repeat(64)}`), true, `${pattern} must accept the new prefix`);
       assert.equal(rule.test(`clued_lk_${"a".repeat(63)}`), false, `${pattern} must refuse 63 hex`);
       assert.equal(rule.test(`whimwren_lk_${"a".repeat(63)}`), false, `${pattern} must refuse 63 hex under the new prefix`);
@@ -105,17 +102,18 @@ test("N4 lk and p5s schemas and the storage work_claim check accept both prefixe
     }
     for (const pattern of p5) {
       const rule = new RegExp(pattern);
-      for (const token of [`clued_p5s_${"a".repeat(64)}`, `whimwren_p5s_${"c".repeat(64)}`]) assert.equal(rule.test(token), true, `${pattern} must accept ${token.slice(0, 13)}`);
+      assert.equal(rule.test(`clued_p5s_${"a".repeat(64)}`), false, `${pattern} must refuse the old prefix`);
+      for (const token of [`whimwren_p5s_${"c".repeat(64)}`]) assert.equal(rule.test(token), true, `${pattern} must accept ${token.slice(0, 13)}`);
       for (const token of [`clued_p5s_${"a".repeat(63)}`, `whimwren_p5s_${"a".repeat(63)}`]) assert.equal(rule.test(token), false, `${pattern} must refuse ${token.slice(0, 15)}`);
     }
   }
   const batch = { connection_id: UUID, batch_id: UUID,
     items: [{ operation: "trash", target_kind: "file", source_path: "note.md", source_file_version: "1", source_file_id: "drive-file-1" }] };
-  for (const key of [`clued_lk_${"a".repeat(64)}`, `whimwren_lk_${"b".repeat(64)}`]) {
+  for (const key of [`whimwren_lk_${"b".repeat(64)}`]) {
     assert.doesNotThrow(() => storage.storageTrashBatchInput({ ...batch, work_claim: { claim_id: UUID, fence: 1, lease_key: key } }),
       `${key.slice(0, 12)}: the storage work_claim check must accept it`);
   }
-  for (const key of [`clued_lk_${"a".repeat(63)}`, `whimwren_lk_${"a".repeat(63)}`, "whimwren_lk_short"]) {
+  for (const key of [`clued_lk_${"a".repeat(64)}`, `whimwren_lk_${"a".repeat(63)}`, "whimwren_lk_short"]) {
     assert.throws(() => storage.storageTrashBatchInput({ ...batch, work_claim: { claim_id: UUID, fence: 1, lease_key: key } }),
       /storage_job_input_invalid/, `${key.slice(0, 14)}: a malformed key must stay refused`);
   }

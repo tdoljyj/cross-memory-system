@@ -190,7 +190,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Task 06f340c3 sends session resume once more after a statement timeout; the C1 audit tool, RPC mapping, error
   // mapping and REST route are unchanged.
   // Prior pin (before the resume retry): 4e6cd3b0b796c04e6f4102618c531294292e4aeb59099b0fc602032191eec998.
-  assert.equal(hash(workerSource),'924e2876fa931536cf0132d85ef9c49113126e7b68e92a4c50a77659e76fbbaa');
+  // Removing the legacy clued_ usage counter only drops its import and calls from continuity.ts.
+  // Prior pin (before the counter was removed): 924e2876fa931536cf0132d85ef9c49113126e7b68e92a4c50a77659e76fbbaa.
+  assert.equal(hash(workerSource),'07cc1f1d07564f076a088d6c267f3a2fbe1b0f032d68e5c6b2efa22f45865176');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

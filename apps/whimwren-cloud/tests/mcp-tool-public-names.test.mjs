@@ -91,8 +91,9 @@ test("T2 published text keeps credential prefixes and _meta keys, drops clued_ t
     const pattern = new RegExp(`(?<![A-Za-z0-9_])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`);
     assert.doesNotMatch(serialized, pattern, `${name}: whole-word clued_ tool name must not survive publication`);
   }
-  assert.match(serialized, /clued_lk_/, "the work-claim credential prefix pattern must remain verbatim");
-  assert.match(serialized, /clued_p5s_/, "the P5 credential prefix pattern must remain verbatim");
+  assert.match(serialized, /whimwren_lk_/, "the work-claim credential prefix pattern must remain verbatim");
+  assert.match(serialized, /whimwren_p5s_/, "the P5 credential prefix pattern must remain verbatim");
+  assert.doesNotMatch(serialized, /clued_(?:lk|p5s)_/, "the pre-rename credential prefixes are no longer published");
   assert.match(serialized, /whimwren\/requiredScopes/, "_meta scope keys are not tool names");
   assert.match(serialized, /whimwren\/scopeEnforcement/);
 });

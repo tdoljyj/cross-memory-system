@@ -27,8 +27,8 @@ const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 
 const disabled = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `whimwren_bnd_${'w'.repeat(43)}`;
-// 489152fa B6 PR-3a/3b: worker/credential-prefix.ts LEASE_KEY_PATTERN, old and new prefix
-const LEASE_KEY_PATTERN = '^(?:whimwren_lk_[0-9a-f]{64}|clued_lk_[0-9a-f]{64})$';
+// worker/credential-prefix.ts LEASE_KEY_PATTERN
+const LEASE_KEY_PATTERN = '^whimwren_lk_[0-9a-f]{64}$';
 const oauthToken = 'account-or-legacy-oauth-token';
 const WORK_TOOLS = ['whimwren_work_claim', 'whimwren_work_renew', 'whimwren_work_release', 'whimwren_work_verify', 'whimwren_work_takeover'];
 const RESUME_NEXT_STEP = "Claims this session made or took over: renew from 30 minutes before expires_at, as in your notes. A claim in your notes that is not listed has ended: if work remains, claim the Task again before writing. Leave other sessions' claims alone.";
@@ -128,9 +128,9 @@ test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with 
     assert.equal(byName[name].inputSchema.properties.lease_key, undefined, name);
   }
   assert.equal(verifySchema.properties.lease_key.pattern, LEASE_KEY_PATTERN);
-  // the issued lease key from PR-3b on is whimwren_lk_, the old one stays valid
+  // only whimwren_lk_ is accepted
   assert.equal(new RegExp(verifySchema.properties.lease_key.pattern).test(`whimwren_lk_${'a'.repeat(64)}`), true);
-  assert.equal(new RegExp(verifySchema.properties.lease_key.pattern).test(`clued_lk_${'a'.repeat(64)}`), true);
+  assert.equal(new RegExp(verifySchema.properties.lease_key.pattern).test(`clued_lk_${'a'.repeat(64)}`), false);
   assert.equal(new RegExp(verifySchema.properties.lease_key.pattern).test(`whimwren_lk_${'a'.repeat(63)}`), false);
   for(const branch of verifySchema.anyOf.slice(0,2)) assert.equal(branch.properties.lease_key,false);
   assert.ok(byName.whimwren_work_renew.inputSchema.properties.holder_session_ref);
