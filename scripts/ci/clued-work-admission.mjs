@@ -950,6 +950,9 @@ export function workflowIsGated(text) {
 // character could hide a whole job from it. Those characters, and the other
 // control characters, are refused anywhere in the file.
 const HIDDEN_LINE_BREAK = /\r(?!\n)|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u0085\u2028\u2029]/;
+// Task 370d9953: the top-level keys GitHub's workflow schema allows, matched
+// case-sensitively after the key's quotes are removed.
+const TOP_LEVEL_WORKFLOW_KEYS = new Set(["name", "run-name", "on", "permissions", "env", "defaults", "concurrency", "jobs"]);
 export function workflowFormFindings(text) {
   const raw = String(text ?? "");
   if (HIDDEN_LINE_BREAK.test(raw)) return ["workflow_not_canonical:line_break"];
@@ -970,10 +973,20 @@ export function workflowFormFindings(text) {
   // Task b5234943, P4: every top-level line is a plain (or simply quoted) key
   // or a bare document marker, so none can be a tagged, anchored, explicit or
   // differently cased second `jobs` key, a merge key or a directive.
+  // Task 370d9953: GitHub's template reader refuses a whole workflow when a
+  // top-level key is defined twice (any spelling, case-insensitively) or is
+  // outside its allow-list, so the gate refuses the same forms: the key must
+  // be one of TOP_LEVEL_WORKFLOW_KEYS, spelled exactly, and given once.
+  const seenTopLevelKeys = new Set();
   lines.forEach((line, i) => {
     if (!/^[^\s#]/.test(line) || i === jobsStart || /^(---|\.\.\.)(\s+#.*|\s*)$/.test(line)) return;
     const key = /^(?:([A-Za-z0-9_-]+)|"([A-Za-z0-9_-]+)"|'([A-Za-z0-9_-]+)'):(?:\s|$)/.exec(line);
-    if (!key || /^jobs$/i.test(key[1] ?? key[2] ?? key[3])) findings.push(`workflow_not_canonical:top_level:${i + 1}`);
+    const name = key ? (key[1] ?? key[2] ?? key[3]) : null;
+    if (!key || /^jobs$/i.test(name) || !TOP_LEVEL_WORKFLOW_KEYS.has(name) || seenTopLevelKeys.has(name)) {
+      findings.push(`workflow_not_canonical:top_level:${i + 1}`);
+      return;
+    }
+    seenTopLevelKeys.add(name);
   });
   let inJob = false;
   const jobNames = new Set();
