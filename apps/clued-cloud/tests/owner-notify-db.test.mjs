@@ -10,8 +10,8 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { GATEWAY_ROLE, assertGatewayCloseoutBoundary, setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
-// 包名显示规则在节点侧只有一处（selfcheck.packageLabelOf），合并队列页锁的是同一个函数：库里的文字要对上它。
-import { packageLabelOf } from '../../../work/independent-ci-resident-v1/src/selfcheck.mjs';
+// 版本显示规则在节点侧只有一处（selfcheck.versionLabelOf），合并队列页锁的是同一个函数：库里的文字要对上它。
+import { versionLabelOf } from '../../../work/independent-ci-resident-v1/src/selfcheck.mjs';
 
 // 通知 Owner 去确认（迁移 20261206100000_owner_request_notify_v1；设计 D:/w/tmp/PLAN-owner-confirm-notify-20261205.md
 // §2.1、§4 第 1 条；逐字改法 PLAN-owner-confirm-notify-20261205-db-edits）：每个要 Owner 点的动作都带三句话，缺一句插不进；
@@ -216,7 +216,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       for (const key of ['why', 'if_approved', 'if_ignored']) assert.ok(notice[key].length > 0, key);
     });
 
-    // 文案按包名显示，不再按“第 N 代”：时间戳包写北京时间（与节点侧 packageLabelOf 一字不差），
+    // 文案按包名显示，不再按“第 N 代”：时间戳包写北京时间（与节点侧 versionLabelOf 一字不差），
     // 旧号写原名，不是包名的版本照旧写原样；任何形状都不出现“代”字。
     await t.test('1b. 通用节点包按包名显示：时间戳写北京时间，旧号写原名，不写第 N 代', async () => {
       const id = uuid();
@@ -227,7 +227,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         'g1000000101000000', 'g' + '1' + '0'.repeat(90) + '0101000000']) {
         notice = await noticeFor({ id, action: ACTION, resources: [resource(version, 'a', 'b')],
           expires_at: '2026-12-06T16:30:00Z' });
-        const label = version.length >= 12 ? packageLabelOf(version) + '（北京时间）' : version;
+        const label = version.length >= 12 ? versionLabelOf(version) + '（北京时间）' : version;
         assert.equal(notice.what, `通用节点包 ${label}`, version);
         assert.equal(notice.what.includes('代'), false, version);
       }

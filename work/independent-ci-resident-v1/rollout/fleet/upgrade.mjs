@@ -55,7 +55,7 @@ import { DEFAULT_ROOT, FLEET_REF_KEYS, FORMAL_ROLES, OWN_MODULES, configInputsFo
 import { Refused, TOOL_PATH, rolesDerived } from './ports.mjs';
 import { pyCanonical, pyDumps } from './pyjson.mjs';
 import { DEFAULT_REPO, fetchPackage } from './fetch.mjs';
-import { packageGenerationOf, parseInstalledPackage } from '../../src/selfcheck.mjs';
+import { versionOrderOf, parseInstalledPackage } from '../../src/selfcheck.mjs';
 import { sourceRefsOf } from '../../src/fleet-delivery-evidence.mjs';
 import { ownInstallHold } from '../../src/install-hold.mjs';
 import { extractTar } from './tar.mjs';
@@ -213,7 +213,7 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   base.capabilities = { companionSupervisor, runnerSlots, complete: companionSupervisor === 'SATISFIED' && runnerSlotsReady };
   if (!runnerSlotsReady) return route('RUNNER_SLOT_SUPERVISOR_NEEDS_REINSTALL', base);
   if (!base.capabilities.complete) {
-    if (packageGenerationOf(acceptance.version) >= 25) return route('COMPANION_SUPERVISOR_NEEDS_REINSTALL', base);
+    if (versionOrderOf(acceptance.version) >= 25) return route('COMPANION_SUPERVISOR_NEEDS_REINSTALL', base);
   }
   let liveFacts = null;
   try { liveFacts = jsonOf(await fs.readFile(at('upgrade', 'mailbox', 'responses', 'version-facts.json'))); } catch { liveFacts = null; }

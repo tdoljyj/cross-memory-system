@@ -25,11 +25,11 @@ def statements():
     return compile(ast.Module(body=picked, type_ignores=[]), 'generate.py', 'exec')
 
 
-def plan(version, generation=None, installed=True):
+def plan(version, installed=True):
     p = {'version': version, 'commit': 'a' * 40, 'archive_sha256': 'b' * 64, 'ciSourceManifestSha256': 'c' * 64}
     if installed:
-        n = int(version[1:]) if version[1:].isdigit() else 0
-        p['installedPackage'] = {'packageGeneration': (n if n < 10 ** 15 else str(n)) if generation is None else generation, 'version': version,
+        # 版本只带串，不再带版本数字副本（task b886f783 PR-B）。
+        p['installedPackage'] = {'version': version,
                                  'releaseTag': 'fleet-node-' + version, 'commit': p['commit'], 'archiveSha256': p['archive_sha256'],
                                  'ciSourceManifestSha256': p['ciSourceManifestSha256']}
     return p
@@ -50,17 +50,12 @@ class PackageVersionSpelling(unittest.TestCase):
             carried = run(plan(version))
             self.assertEqual(json.loads(base64.b64decode(carried))['version'], version, version)
 
-    def test_the_generation_is_a_number_below_1e15_and_a_string_above(self):
-        self.assertEqual(json.loads(base64.b64decode(run(plan('g20261205000900'))))['packageGeneration'], 20261205000900)
-        self.assertEqual(json.loads(base64.b64decode(run(plan('g1000000101000000'))))['packageGeneration'], '1000000101000000')
-        with self.assertRaises(AssertionError):
-            run(plan('g1000000101000000', 1000000101000000))
-
-    def test_a_wrong_number_for_the_version_is_refused(self):
-        for version, generation in (('g20261205000900', 20261205000901), ('g000037', 36), ('g000037', '37')):
-            with self.assertRaises(AssertionError, msg=version) as caught:
-                run(plan(version, generation))
-            self.assertEqual(str(caught.exception), 'FLEET_PLAN_INSTALLED_PACKAGE')
+    def test_the_version_string_is_the_only_spelling(self):
+        carried = json.loads(base64.b64decode(run(plan('v20261213093000'))))
+        self.assertEqual(carried['version'], 'v20261213093000')
+        self.assertNotIn('packageGeneration', carried)
+        for version in ('g20261205000900', 'g1000000101000000'):
+            self.assertNotIn('packageGeneration', json.loads(base64.b64decode(run(plan(version)))))
 
     def test_a_version_that_is_not_a_package_name_carries_no_identity(self):
         for version in ('g000000', 'g1234567', 'g20261305000000', 'g020261205000900', 'g20261205240000', 'debug-0123456789ab', '2026.11.26-5444c2ac'):

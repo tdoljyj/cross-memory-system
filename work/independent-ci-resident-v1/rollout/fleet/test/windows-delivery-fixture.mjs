@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acceptanceBytes } from '../../../src/fleet-acceptance.mjs';
 import { firstInstallCheck, PLAN_CONTRACT, prepareInstall, readArchive, readKit, sourceHashOf } from '../install.mjs';
-import { acceptanceOf, allocatePackageGeneration, readBuild, stageNodeEntry } from '../publish.mjs';
+import { acceptanceOf, allocatePackageVersion, readBuild, stageNodeEntry } from '../publish.mjs';
 import { deliveryAssetManifestName, NODE_ENTRY, sumsText } from '../delivery-assets.mjs';
 import { checkCandidateBytes, checkCandidatePrerequisites } from '../candidate-preflight.mjs';
 import { buildUniversal } from '../universal.mjs';
@@ -158,7 +158,8 @@ foreach ($local in @($localTar, $localKit, $localPrereq)) {
   const plan = JSON.parse(planBytes);
   assert.deepEqual([plan.contract, plan.node, plan.commit, plan.archive_sha256, plan.ciSourceManifestSha256],
     [PLAN_CONTRACT, installed.profile.nodeName, acceptance.commit, acceptance.archive_sha256, acceptance.ciSourceManifestSha256]);
-  assert.equal(plan.installedPackage.packageGeneration, Number(w.version.slice(1)));
+  assert.equal(plan.installedPackage.version, w.version);
+  assert.equal(Object.hasOwn(plan.installedPackage, 'packageGeneration'), false);
   assert.equal(plan.w1Paused, null);
   assert.equal(plan.launcher, null);
   assert.equal(launcherCheck.installPlanSha256, sha(planBytes));
@@ -367,7 +368,7 @@ export async function checkPreservedPreflight(t) {
   const { repo, commit } = formal
     ? { repo: CHECKOUT, commit: git(CHECKOUT, 'rev-parse', 'HEAD').toString().trim() }
     : await fixtureRepo(t);
-  const version = pinnedVersion ?? await allocatePackageGeneration({
+  const version = pinnedVersion ?? await allocatePackageVersion({
     list: async () => git(CHECKOUT, 'tag', '--list', 'fleet-node-*').toString().trim().split(/\r?\n/).filter(Boolean),
     read: async tag => ({ version: tag.slice('fleet-node-'.length), commit: git(CHECKOUT, 'rev-parse', `${tag}^{commit}`).toString().trim() }),
   }, { now: () => Date.parse('2026-12-05T00:00:00Z') });

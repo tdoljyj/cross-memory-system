@@ -831,16 +831,22 @@ function Read-FleetInstalledPackage([string]$receiptSha) {
     $rb = [IO.File]::ReadAllBytes((Join-Path $ResidentRoot 'install\install-receipt.json'))
     if ((Sha256Bytes $rb) -cne $receiptSha) { return $null }
     $receipt = Parse-Json ($Strict8.GetString($rb))
-    $marker = Parse-Json ([IO.File]::ReadAllText((Join-Path $ResidentRoot 'config\installed-package.json'), $Strict8))
+    # b886f783 PR-B: the installed marker is config\installed-version.json (key installedVersion); the old name installed-package.json
+    # (key installedPackage) is read too during the transition. The new file, when present, is the only one looked at.
+    $markerFile = Join-Path $ResidentRoot 'config\installed-version.json'
+    if (-not [IO.File]::Exists($markerFile)) { $markerFile = Join-Path $ResidentRoot 'config\installed-package.json' }
+    $marker = Parse-Json ([IO.File]::ReadAllText($markerFile, $Strict8))
+    $markerId = Get-Key $marker 'installedVersion'
+    if ($null -eq $markerId) { $markerId = Get-Key $marker 'installedPackage' }
     $current = Parse-Json ([IO.File]::ReadAllText((Join-Path $ResidentRoot 'upgrade\current.json'), $Strict8))
     if ((Get-Key $marker 'installReceiptSha256') -cne $receiptSha -or (Get-Key $current 'installReceiptSha256') -cne $receiptSha -or
         (Get-Key $receipt 'packageManifestSha256') -cne $PackageManifestSha256 -or
         (Get-Key $marker 'packageManifestSha256') -cne $PackageManifestSha256 -or
         (Get-Key $current 'packageManifestSha256') -cne $PackageManifestSha256 -or
         (Get-Key $current 'ciSourceManifestSha256') -cne (Get-Key $expected 'ciSourceManifestSha256')) { return $null }
-    foreach ($key in @('packageGeneration', 'version', 'releaseTag', 'commit', 'archiveSha256', 'ciSourceManifestSha256')) {
+    foreach ($key in @('version', 'releaseTag', 'commit', 'archiveSha256', 'ciSourceManifestSha256')) {
       if ((Get-Key (Get-Key $receipt 'installedPackage') $key) -cne (Get-Key $expected $key) -or
-          (Get-Key (Get-Key $marker 'installedPackage') $key) -cne (Get-Key $expected $key)) { return $null }
+          (Get-Key $markerId $key) -cne (Get-Key $expected $key)) { return $null }
     }
     return $expected
   } catch { return $null }

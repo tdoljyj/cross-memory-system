@@ -13,25 +13,26 @@ import * as selfcheck from '../../src/selfcheck.mjs';
 const resident = fileURLToPath(new URL('../../', import.meta.url));
 const checkout = path.resolve(resident, '..', '..');
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-const SPELLED = ['g000037', 'g20261205000900', 'g99991231235959', 'g100000101000000', `g1${'0'.repeat(90)}0101000000`];
-const REFUSED = ['g1000000', 'g000000', 'g20261305000000', 'g020261205000900', 'g20261205240000', 'g00036', 'G20261205000900'];
+const SPELLED = ['g000037', 'g20261205000900', 'g99991231235959', 'g100000101000000', 'v20261213093000', `g1${'0'.repeat(90)}0101000000`];
+const REFUSED = ['g1000000', 'g000000', 'g20261305000000', 'g020261205000900', 'g20261205240000', 'g00036', 'G20261205000900', 'v1234567', 'v123456', 'v100000101000000', 'v02026121309300', 'v20261305000000'];
 
 test('同一正则字面量：fetch.mjs 与 selfcheck.mjs 对同一批写法同判，且语法体一字不差', () => {
   const fetchSource = fs.readFileSync(path.join(resident, 'rollout', 'fleet', 'fetch.mjs'), 'utf8');
   const literal = /const PACKAGE = (\/.*\/);/.exec(fetchSource);
   assert.ok(literal, 'fetch.mjs keeps its own copy (it has no imports)');
-  assert.equal(literal[1], `/^${selfcheck.PACKAGE_VERSION_BODY}$/`);
+  assert.equal(literal[1], `/^(?:${selfcheck.VERSION_BODY}|${selfcheck.LEGACY_VERSION_BODY})$/`);
   const copy = new RegExp(literal[1].slice(1, -1));
   for (const version of [...SPELLED, ...REFUSED]) {
-    assert.equal(copy.test(version), selfcheck.PACKAGE_VERSION.test(version), version);
-    assert.equal(copy.test(version), selfcheck.packageGenerationOf(version) !== null, version);
+    assert.equal(copy.test(version), selfcheck.VERSION.test(version), version);
+    assert.equal(copy.test(version), selfcheck.versionOrderOf(version) !== null, version);
   }
 });
 
 test('各读者的源码带同一语法体（bootstrap、package-lifecycle、install-resident、generate.py）', () => {
-  const body = selfcheck.PACKAGE_VERSION_BODY;
+  const bodies = [selfcheck.VERSION_BODY, selfcheck.LEGACY_VERSION_BODY];
   for (const file of [['rollout', 'fleet', 'bootstrap.ps1'], ['rollout', 'fleet', 'package-lifecycle.ps1'], ['windows', 'install-resident.ps1'], ['reinstall', 'launcher', 'generate.py']]) {
-    assert.ok(fs.readFileSync(path.join(resident, ...file), 'utf8').includes(body), file.join('/'));
+    const source = fs.readFileSync(path.join(resident, ...file), 'utf8');
+    for (const body of bodies) assert.ok(source.includes(body), `${file.join('/')} 缺 ${body[0]}`);
   }
 });
 
@@ -109,5 +110,29 @@ test('package-lifecycle.ps1 的调试上下文：基准接受文件为新旧写�
     for (const version of SPELLED) assert.equal(answers[version], true, version);
     for (const version of REFUSED.filter(v => !v.includes('\n'))) assert.equal(answers[version], false, version);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// task b886f783 PR-B（方案 §3、§4.2）：新版本串 v<ts>，旧 g 串只读兼容；各处字面量副本与 selfcheck 的两个语法体一致。
+test('fleet-package-version：7 份正则字面量与 VERSION_BODY/LEGACY_VERSION_BODY 一致', () => {
+  const bodies = [selfcheck.VERSION_BODY, selfcheck.LEGACY_VERSION_BODY];
+  assert.ok(typeof selfcheck.VERSION_BODY === 'string' && selfcheck.VERSION_BODY.startsWith('v'), 'VERSION_BODY 以 v 开头');
+  assert.ok(typeof selfcheck.LEGACY_VERSION_BODY === 'string' && selfcheck.LEGACY_VERSION_BODY.startsWith('g'), 'LEGACY_VERSION_BODY 以 g 开头');
+  assert.ok(bodies.every(body => body.length > 20), '两个语法体都在');
+  const files = [['rollout', 'fleet', 'fetch.mjs'], ['rollout', 'fleet', 'bootstrap.ps1'], ['rollout', 'fleet', 'package-lifecycle.ps1'],
+    ['windows', 'install-resident.ps1'], ['reinstall', 'launcher', 'generate.py']];
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(resident, ...file), 'utf8');
+    for (const body of bodies) assert.ok(source.includes(body), `${file.join('/')} 缺 ${body[0]} 版语法体`);
+  }
+  // fetch.mjs 不带 import，自己抄一份合起来的双前缀正则，必须与 selfcheck 的 VERSION 同判
+  const fetchSource = fs.readFileSync(path.join(resident, 'rollout', 'fleet', 'fetch.mjs'), 'utf8');
+  const literal = /const PACKAGE = (\/.*\/);/.exec(fetchSource);
+  assert.ok(literal, 'fetch.mjs keeps its own copy (it has no imports)');
+  assert.equal(literal[1], `/^(?:${selfcheck.VERSION_BODY}|${selfcheck.LEGACY_VERSION_BODY})$/`);
+  const copy = new RegExp(literal[1].slice(1, -1));
+  for (const version of ['v20261213093000', 'g20261212131941', 'g000040', 'v1234567', 'v123456', 'g1000000', '2026.11.13-5444c2ac', 'G20261213093000']) {
+    assert.equal(copy.test(version), selfcheck.VERSION.test(version), version);
+    assert.equal(copy.test(version), selfcheck.versionOrderOf(version) !== null, version);
+  }
 });
 

@@ -117,7 +117,7 @@ test('同一 Source 的调试安装仍须投递正式升级', async t => {
   const receiptFile = at('install', 'install-receipt.json'), receipt = await readJson(receiptFile);
   const currentFile = at('upgrade', 'current.json'), cur = await readJson(currentFile);
   cur.policySha256 = receipt.policySha256 = sha(policyBytes);
-  const id = { packageGeneration: 24, version: VERSION, releaseTag: `fleet-node-${VERSION}`, commit: w.commit,
+  const id = { version: VERSION, releaseTag: `fleet-node-${VERSION}`, commit: w.commit,
     ciSourceManifestSha256: w.acceptance.ciSourceManifestSha256, archiveSha256: w.acceptance.archive_sha256 };
   const markInstalled = async identity => {
     const bytes = JSON.stringify({ ...receipt, installedPackage: identity });
@@ -172,7 +172,7 @@ test('fleet upgrade: generation 1 of a universal reinstall, no installed package
     assert.ok(!m.files.some(e => e.target.startsWith('upgrader\\') || e.target.startsWith('secrets\\')), 'not a fresh-install package');
     const policy = await readJson(path.join(r.packageDir, 'config', 'policy.json'));
     assert.deepEqual(policy.ownerAcceptance, { decisionRef: w.acceptance.fleetRefs.ownerDecisionRef,
-      installReceiptRef: w.acceptance.fleetRefs.installationReceiptRef, installedPackage: { version: VERSION, packageGeneration: 24,
+      installReceiptRef: w.acceptance.fleetRefs.installationReceiptRef, installedPackage: { version: VERSION,
         releaseTag: 'fleet-node-' + VERSION, commit: w.commit, ciSourceManifestSha256: w.acceptance.ciSourceManifestSha256,
         archiveSha256: w.acceptance.archive_sha256 } });
     results.push({ n, r, m, call: q.calls[0] });
@@ -198,7 +198,8 @@ test('fleet upgrade: generation 1 of a universal reinstall, no installed package
       current: cur, recent: [{ opId: terminal.opId, outcome: terminal.outcome, code: null, at: terminal.at }] })));
     const policy = await readJson(path.join(n.root, 'config', 'policy.json'));
     const { view } = await readVersionState({ root: n.root, policy, policySha256: cur.policySha256, clock: clock.fn });
-    assert.equal(view.installedPackage.packageGeneration, 24);
+    assert.equal(view.installedPackage.version, VERSION);
+    assert.equal(Object.hasOwn(view.installedPackage, 'packageGeneration'), false);
     assert.equal((await fs.readFile(path.join(n.root, 'state', 'PACKAGE-VERSION.txt'), 'utf8')).split('\r\n')[0], 'g000024');
     // the same command again: done, nothing requested, nothing written
     const q = requester();
@@ -541,7 +542,7 @@ test('T5：本节点自己的装后暂停时转重装 NODE_INSTALL_HOLD_NOT_RETU
   ]) await t.test(name, async t => {
     const n = await nodeSite(t, 'a', w.fleet, { now });
     const receiptFile = path.join(n.root, 'install', 'install-receipt.json');
-    const bytes = JSON.stringify({ ...await readJson(receiptFile), installedPackage: { packageGeneration: 23, version: 'g000023',
+    const bytes = JSON.stringify({ ...await readJson(receiptFile), installedPackage: { version: 'g000023',
       releaseTag: 'fleet-node-g000023', commit: 'a'.repeat(40), ciSourceManifestSha256: n.pkg.ciSource, archiveSha256: 'f'.repeat(64) } });
     await fs.writeFile(receiptFile, bytes);
     const curFile = path.join(n.root, 'upgrade', 'current.json');

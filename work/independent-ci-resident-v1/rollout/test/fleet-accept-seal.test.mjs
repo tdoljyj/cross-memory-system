@@ -217,8 +217,8 @@ test('prepare 发布可复验的运输资产，续跑保持正式 tar、清单�
   await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], other: {
     [oldTag]: [{ name, size: accepted.length, b64: accepted.toString('base64') }]
   } }));
-  const tags = w.deps.generationTags;
-  const deps = { ...w.deps, generationTags: { ...tags, read: tag => tag === oldTag ? {
+  const tags = w.deps.versionTags;
+  const deps = { ...w.deps, versionTags: { ...tags, read: tag => tag === oldTag ? {
     contract: 'clued.independent-ci.fleet-package-generation/1', version: old.source.version, release_tag: oldTag,
     commit: old.source.commit, archive_sha256: old.source.archive_sha256
   } : tags.read(tag) } };
@@ -255,15 +255,15 @@ const fixtureKit = () => ({ record: { repository: 'tdoljyj/cross-memory-system',
 const prepareFixtures = { readKit: fixtureKit, verifyDeliveryTree: () => {}, checkCandidateBytes: () => {}, admitRelease: async subject => ({ ...subject, status: 'PASS' }) };
 
 function gen27Tags(w) {
-  return { ...w.deps.generationTags, list: async () => ['fleet-node-g000025', 'fleet-node-g000026', ...await w.deps.generationTags.list()] };
+  return { ...w.deps.versionTags, list: async () => ['fleet-node-g000025', 'fleet-node-g000026', ...await w.deps.versionTags.list()] };
 }
 
 function fleetProjection(candidate, at, fault) {
   const nodes = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'].map((id, i) => {
     const row = legacyNode(id, i === 0 ? 'DESK' : 'TURING', i === 0 ? 'ACTIVE' : 'STANDBY', at);
     return { ...row, state: 'pending', generation: 26, bindingLive: fault !== 'revoked' || i === 0, evidence: i === 1 ? null : {
-      schemaVersion: 1, nodeId: row.id, registrationVersion: row.registrationVersion, bindingGeneration: row.bindingGeneration,
-      currentHeartbeat: true, packageGeneration: 26, installGeneration: 5, brokerObservedAt: at, linuxObservedAt: at, observedAt: at,
+      schemaVersion: 2, nodeId: row.id, registrationVersion: row.registrationVersion, bindingGeneration: row.bindingGeneration,
+      currentHeartbeat: true, packageVersion: 'g000026', installGeneration: 5, brokerObservedAt: at, linuxObservedAt: at, observedAt: at,
       brokerEvidenceSha256: '1'.repeat(64), linuxFactsSha256: '2'.repeat(64), installReceiptSha256: '3'.repeat(64),
       evidenceSha256: '4'.repeat(64), windowsSourceSha256: row.reportedSourceSha256, linuxSourceSha256: row.reportedSourceSha256,
       linuxReady: true, linuxConsistent: true, operations: true, connectionCarry: true, acl: true, processClearance: true,
@@ -333,7 +333,7 @@ async function publishWorld(t, overrides = {}, build = {}) {
     acceptedAt: new Date(time.now).toISOString() });
   const deps = { ...w.deps, ...prepareFixtures, clock: time.clock, sleep: time.sleep,
     ghCommand: args => args[1]?.includes('/compare/main...') ? { status: 0, stdout: JSON.stringify({ status: mainStatus }) } : w.gh(args),
-    generationTags: gen27Tags(w), onPending: link => links.push(link),
+    versionTags: gen27Tags(w), onPending: link => links.push(link),
     fleetWorkflow: async (operation, candidate, details) => {
       phases.push(operation);
       if (operation === 'preflight') return stagedProjection(operation, candidate, details, time);
@@ -610,8 +610,8 @@ async function templateWorld(t) {
   assert.ok(row);
   await fs.appendFile(w.index, row + '\n');
   const time = fakeTime(new Date(prior.time.now + 60_000).toISOString());
-  const tags = w.deps.generationTags;
-  const generationTags = { ...tags, list: async () => ['fleet-node-g000025', 'fleet-node-g000026', 'fleet-node-g000027', ...await tags.list()] };
+  const tags = w.deps.versionTags;
+  const versionTags = { ...tags, list: async () => ['fleet-node-g000025', 'fleet-node-g000026', 'fleet-node-g000027', ...await tags.list()] };
   const imageDownloads = [];
   const priorAssets = await prior.w.assets();
   const imageAssetId = String(priorAssets.find(a => a.name === `role-image-${IMAGE}.tar.gz`)?.id);
@@ -629,7 +629,7 @@ async function templateWorld(t) {
     return w.gh(args);
   };
   const { kitOf, fleetMaterial, ...rest } = w.deps;
-  const deps = { ...rest, ...prepareFixtures, readStatus: prior.w.deps.readStatus, clock: time.clock, sleep: time.sleep, generationTags,
+  const deps = { ...rest, ...prepareFixtures, readStatus: prior.w.deps.readStatus, clock: time.clock, sleep: time.sleep, versionTags,
     fleetWorkflow: (operation, candidate, details) => stagedProjection(operation, candidate, details, time) };
   const body = await fs.readFile(prior.w.image);
   const prep = (over = {}) => w.prep({ images: [], root: path.join(w.d, 'no-resident'), ghCommand, now: time.now, deps: { ...deps, ...over } });
@@ -752,7 +752,7 @@ test('与构建并行的迁移失败时，零 tag、零 Release、零索引写�
   const dir = path.join(w.d, 'new', 'build');
   const index = await fs.readFile(w.index);
   const claims = [];
-  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const versionTags = { ...deps.versionTags, create: async claim => { claims.push(claim); return deps.versionTags.create(claim); } };
   const release = { admit: async () => {}, requirements: async () => migrationPlan,
     read: async () => ({ runId: '401', recorded: true, snapshot: unmigrated }),
     migrate: async () => { phases.push('migrate'); throw migrationFailed(); } };
@@ -760,7 +760,7 @@ test('与构建并行的迁移失败时，零 tag、零 Release、零索引写�
     await turnsUntil(() => phases.includes('migrate'));
     await fs.cp(w.build, out, { recursive: true });
   };
-  await assert.rejects(run({ admitRelease: undefined, release, buildUniversal, generationTags }, 'publish', dir), { code: 'FLEET_MIGRATION_RUN_FAILED' });
+  await assert.rejects(run({ admitRelease: undefined, release, buildUniversal, versionTags }, 'publish', dir), { code: 'FLEET_MIGRATION_RUN_FAILED' });
   assert.deepEqual(claims, []);
   assert.deepEqual(await w.assets(), []);
   assert.ok(!(await w.calls()).some(({ args }) => args[0] === 'release' && ['create', 'upload'].includes(args[1])));
@@ -810,7 +810,7 @@ test('预检运行失败且登记两处坏行时，一次报全各环：登记�
   const { w, run, phases, deps, time } = await publishWorld(t);
   const index = await fs.readFile(w.index);
   const claims = [];
-  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const versionTags = { ...deps.versionTags, create: async claim => { claims.push(claim); return deps.versionTags.create(claim); } };
   const release = { admit: async () => {}, requirements: async () => migrationPlan,
     read: async () => { phases.push('read'); throw migrationFailed(); },
     migrate: async () => assert.fail('回放失败不派 migrate') };
@@ -818,7 +818,7 @@ test('预检运行失败且登记两处坏行时，一次报全各环：登记�
     phases.push(operation);
     return stagedProjection(operation, candidate, details, time, 'bad-rows');
   };
-  const error = await run({ admitRelease: undefined, release, generationTags, fleetWorkflow }, 'publish').then(() => null, e => e);
+  const error = await run({ admitRelease: undefined, release, versionTags, fleetWorkflow }, 'publish').then(() => null, e => e);
   assert.equal(error?.code, 'FLEET_PREPARE_AND_RELEASE_FAILED', JSON.stringify(error?.detail ?? error?.message));
   const { rings } = error;
   assert.deepEqual(Object.keys(rings ?? {}), ['local', 'admission', 'previous-interfaces', 'migrations', 'registry']);
@@ -890,13 +890,13 @@ test('T1a 回放失败且账本缺两项：一次报全，迁移如实列缺项�
   const { w, run, phases, deps, time } = await publishWorld(t);
   const index = await fs.readFile(w.index);
   const claims = [];
-  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const versionTags = { ...deps.versionTags, create: async claim => { claims.push(claim); return deps.versionTags.create(claim); } };
   const { release, dispatches } = preflightRelease(w, { commit: w.source.commit, snapshot: twoMissing });
   const fleetWorkflow = async (operation, candidate, details) => {
     phases.push(operation);
     return stagedProjection(operation, candidate, details, time, 'bad-rows');
   };
-  const error = await run({ admitRelease: undefined, release, generationTags, fleetWorkflow }, 'publish').then(() => null, e => e);
+  const error = await run({ admitRelease: undefined, release, versionTags, fleetWorkflow }, 'publish').then(() => null, e => e);
   assert.ok(error, '零写入：这一轮必须被拒');
   const { rings } = error;
   assert.deepEqual(Object.keys(rings ?? {}), ['local', 'admission', 'previous-interfaces', 'migrations', 'registry']);
@@ -918,13 +918,13 @@ test('T1b 回放失败但账本齐全：迁移判 PASS，登记同轮判出两�
   const { w, run, phases, deps, time } = await publishWorld(t);
   const index = await fs.readFile(w.index);
   const claims = [];
-  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const versionTags = { ...deps.versionTags, create: async claim => { claims.push(claim); return deps.versionTags.create(claim); } };
   const { release, dispatches } = preflightRelease(w, { commit: w.source.commit, snapshot: twoApplied });
   const fleetWorkflow = async (operation, candidate, details) => {
     phases.push(operation);
     return stagedProjection(operation, candidate, details, time, 'bad-rows');
   };
-  const error = await run({ admitRelease: undefined, release, generationTags, fleetWorkflow }, 'publish').then(() => null, e => e);
+  const error = await run({ admitRelease: undefined, release, versionTags, fleetWorkflow }, 'publish').then(() => null, e => e);
   assert.ok(error, '零写入：这一轮必须被拒');
   const { rings } = error;
   assert.deepEqual(Object.keys(rings ?? {}), ['local', 'admission', 'previous-interfaces', 'migrations', 'registry']);
@@ -953,7 +953,7 @@ test('读迁移计划失败时不压登记环：同轮判出两条坏行，零 t
   const { w, run, phases, deps, time } = await publishWorld(t);
   const index = await fs.readFile(w.index);
   const claims = [];
-  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const versionTags = { ...deps.versionTags, create: async claim => { claims.push(claim); return deps.versionTags.create(claim); } };
   const requirementsFailed = () => Object.assign(new Error('FLEET_RELEASE_GITHUB_UNREADABLE'), { code: 'FLEET_RELEASE_GITHUB_UNREADABLE' });
   const release = { admit: async () => {}, requirements: async () => { throw requirementsFailed(); },
     read: async () => assert.fail('读迁移计划失败不读账本'), migrate: async () => assert.fail('读迁移计划失败不派 migrate') };
@@ -961,7 +961,7 @@ test('读迁移计划失败时不压登记环：同轮判出两条坏行，零 t
     phases.push(operation);
     return stagedProjection(operation, candidate, details, time, 'bad-rows');
   };
-  const error = await run({ admitRelease: undefined, release, generationTags, fleetWorkflow }, 'publish').then(() => null, e => e);
+  const error = await run({ admitRelease: undefined, release, versionTags, fleetWorkflow }, 'publish').then(() => null, e => e);
   const { rings } = error ?? {};
   assert.deepEqual(Object.keys(rings ?? {}), ['local', 'admission', 'previous-interfaces', 'migrations', 'registry']);
   assert.deepEqual([rings.local, rings.admission], [{ status: 'PASS' }, { status: 'PASS' }]);
@@ -1658,10 +1658,10 @@ test('出包前拒绝过期登记及被替换的暂存资产，零正式写入',
     const time = fakeTime('2026-11-27T01:00:00Z');
     const before = await fs.readFile(w.index);
     let tags = 0;
-    const generationTags = { ...gen27Tags(w),
+    const versionTags = { ...gen27Tags(w),
       create: async c => {
       tags++;
-      return w.deps.generationTags.create(c);
+      return w.deps.versionTags.create(c);
     } };
     const fleetWorkflow = async (operation, candidate, details) => {
       assert.equal(candidate.commit, w.source.commit);
@@ -1675,7 +1675,7 @@ test('出包前拒绝过期登记及被替换的暂存资产，零正式写入',
       }
       return w.deps.sourceHash(args);
     };
-    const result = await w.prep({ now: time.now, deps: { ...w.deps, ...prepareFixtures, clock: time.clock, generationTags, fleetWorkflow, sourceHash } })
+    const result = await w.prep({ now: time.now, deps: { ...w.deps, ...prepareFixtures, clock: time.clock, versionTags, fleetWorkflow, sourceHash } })
       .catch(error => error);
     assert.deepEqual({ tags, releases: (await w.calls()).filter(c => c.args[0] === 'release' && c.args[1] === 'create').length,
       opens: (await w.opens()).length }, { tags: 0, releases: 0, opens: 0 });
@@ -1712,7 +1712,7 @@ test('一次发布自动开单和续封，封存前不再自起 project 工作�
       throw new Error('fixture lost the confirmation response');
     };
     const opts = { ...w.deps, ...prepareFixtures, clock: time.clock, sleep: time.sleep, ghCommand: w.gh,
-      generationTags: gen27Tags(w), fleetWorkflow,
+      versionTags: gen27Tags(w), fleetWorkflow,
       admitRelease: async subject => { phases.push('admit'); return { ...subject, status: 'PASS' }; },
       onPending: link => {
         links.push(link);
@@ -1765,7 +1765,7 @@ test('第 27 代部分上传后沿用同一暂存请求、kit 和镜像', async 
     return w.gh(args);
   };
   const prepare = () => w.prep({ ghCommand, now: time.now, deps: { ...w.deps, ...prepareFixtures, clock: time.clock,
-    generationTags: gen27Tags(w), fleetWorkflow: async (phase, candidate, details) => {
+    versionTags: gen27Tags(w), fleetWorkflow: async (phase, candidate, details) => {
       requests.push(candidate.requestSha256);
       return stagedProjection(phase, candidate, details, time);
     } } });
@@ -1792,8 +1792,8 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
   await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], other: {
     [oldTag]: [{ name: `${oldTag}.acceptance.json`, size: accepted.length, b64: accepted.toString('base64') }]
   } }));
-  const tags = w.deps.generationTags;
-  const generationTags = { ...tags, list: async () => ['fleet-node-g000025', oldTag, ...await tags.list()],
+  const tags = w.deps.versionTags;
+  const versionTags = { ...tags, list: async () => ['fleet-node-g000025', oldTag, ...await tags.list()],
     read: name => name === oldTag ? { contract: 'clued.independent-ci.fleet-package-generation/1', version: old.source.version,
       release_tag: oldTag, commit: old.source.commit, archive_sha256: old.source.archive_sha256 } : tags.read(name) };
   const time = fakeTime('2026-11-27T01:00:00Z');
@@ -1840,7 +1840,7 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
   w.door.status = 'none';
   const args = ['--commit', commit, '--dir', w.build, '--out', w.out, '--image', w.image, '--index', w.index, '--transport-base', transportBase];
   const run = (argv = ['publish', ...args, '--wait', '5']) => publishModule.main(argv, {
-    ...w.deps, clock: time.clock, sleep: time.sleep, ghCommand, generationTags,
+    ...w.deps, clock: time.clock, sleep: time.sleep, ghCommand, versionTags,
     release, readKit: () => fixtureKit(), verifyDeliveryTree: () => {}, checkCandidateBytes: () => {},
     fleetWorkflow: async (phase, candidate, details) => {
       if (phase === 'preflight') {
@@ -1904,8 +1904,8 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
 
 test('两台待定节点在心跳中断、代次混合时使用同一 Grant 封存', async t => {
   const w = await prepWorld(t, { version: 'g000026', released: false, spawnGh: false });
-  const listTags = w.deps.generationTags.list;
-  w.deps.generationTags.list = async () => [...await listTags(), 'fleet-node-g000025'];
+  const listTags = w.deps.versionTags.list;
+  w.deps.versionTags.list = async () => [...await listTags(), 'fleet-node-g000025'];
   await w.prep();
   const time = fakeTime('2026-11-25T01:00:01Z');
   const at = '2026-11-25T01:00:00Z';
@@ -2524,7 +2524,7 @@ test('发布收件资格与节点的已装代次和运行证据无关', async ()
   const requirements = { standardReinstall: true };
   const first = legacyNode('11111111-1111-4111-8111-111111111111', 'DESK', 'ACTIVE', at);
   const second = legacyNode('22222222-2222-4222-8222-222222222222', 'TURING', 'STANDBY', at);
-  const withEvidence = row => ({ ...row, evidence: { schemaVersion: 1, nodeId: row.id, packageGeneration: 25, installGeneration: 7,
+  const withEvidence = row => ({ ...row, evidence: { schemaVersion: 2, nodeId: row.id, packageVersion: 'g000025', installGeneration: 7,
     bindingGeneration: row.bindingGeneration, registrationVersion: row.registrationVersion, currentHeartbeat: true,
     observedAt: at, brokerObservedAt: at, linuxObservedAt: at,
     windowsSourceSha256: row.reportedSourceSha256, linuxSourceSha256: row.reportedSourceSha256,

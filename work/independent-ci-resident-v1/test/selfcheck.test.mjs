@@ -229,7 +229,7 @@ test('selfcheck: the file is the canonical document the lane wrote, nothing else
 const FUTURE_YEAR = '1' + '0'.repeat(90);   // 10^90: 91 digits; with the fixed ten the number has 101 digits
 const HUGE = `g${FUTURE_YEAR}0101000000`;
 
-test('代号进位：秒、分、时、日、月、年、闰年与世纪年', async () => {
+test('版本进位：秒、分、时、日、月、年、闰年与世纪年', async () => {
   const { nextPackageVersion } = await import('../src/selfcheck.mjs');
   const ms = 0;   // 1970: always behind these names, so the +1 second carry decides
   for (const [last, next] of [['g20261231235959', 'g20270101000000'], ['g20280228235959', 'g20280229000000'],
@@ -242,87 +242,110 @@ test('代号进位：秒、分、时、日、月、年、闰年与世纪年', as
   assert.equal(nextPackageVersion('g20261205001000', Date.parse('2026-12-04T16:05:00Z')), 'g20261205001001');
 });
 
-test('代号一万年：g99991231235959 加一秒得 g100000101000000，数值在前者之后，generationJson 仍是数字', async () => {
+test('版本一万年：g99991231235959 加一秒得 g100000101000000，比较键在前者之后', async () => {
   const s = await import('../src/selfcheck.mjs');
   assert.equal(s.nextPackageVersion('g99991231235959', 0), 'g100000101000000');
-  assert.equal(s.compareGeneration('g100000101000000', 'g99991231235959'), 1);
-  assert.equal(s.compareGeneration('g99991231235959', 'g100000101000000'), -1);
-  assert.equal(s.compareGeneration('g000037', 'g20261205000900'), -1);
-  assert.equal(typeof s.generationJson(s.packageGenerationOf('g100000101000000')), 'number');
-  assert.equal(s.generationJson(s.packageGenerationOf('g100000101000000')), 100000101000000);
+  assert.equal(s.compareVersion('g100000101000000', 'g99991231235959'), 1);
+  assert.equal(s.compareVersion('g99991231235959', 'g100000101000000'), -1);
+  assert.equal(s.compareVersion('g000037', 'g20261205000900'), -1);
+  assert.equal(s.versionOrderOf('g100000101000000'), 100000101000000n);
 });
 
-test('代号超过 2^53：Number 分不开的两个名字按 BigInt 分得开', async () => {
+test('版本超过 2^53：Number 分不开的两个名字按 BigInt 分得开', async () => {
   const s = await import('../src/selfcheck.mjs');
   const [a, b] = ['g9007200101000000', 'g9007200101000001'];
   assert.equal(Number(a.slice(1)), Number(b.slice(1)));
-  assert.equal(s.compareGeneration(a, b), -1);
-  assert.equal(s.compareGeneration(b, a), 1);
-  assert.equal(s.compareGeneration(a, a), 0);
-  assert.notEqual(s.packageGenerationOf(a), s.packageGenerationOf(b));
+  assert.equal(s.compareVersion(a, b), -1);
+  assert.equal(s.compareVersion(b, a), 1);
+  assert.equal(s.compareVersion(a, a), 0);
+  assert.notEqual(s.versionOrderOf(a), s.versionOrderOf(b));
 });
 
-test('代号超过 10^15：generationJson 给串、generationFromJson 往返、身份与证据序列化不抛错', async () => {
+test('版本超过 10^15：不再有序号副本，身份只带版本串、证据 v2 只带 packageVersion', async () => {
   const s = await import('../src/selfcheck.mjs');
   const { fleetEvidencePayload } = await import('../src/fleet-delivery-evidence.mjs');
   const version = 'g1000000101000000';
-  const generation = s.packageGenerationOf(version);
-  assert.equal(typeof generation, 'bigint');
-  assert.equal(s.generationJson(generation), '1000000101000000');
-  assert.equal(s.generationFromJson(s.generationJson(generation)), generation);
-  assert.equal(s.generationFromJson(s.generationJson(37n)), 37n);
-  for (const bad of ['37', '123456789012345', 1e15, 1.5, 0, -1, null, '01000000101000000', {}]) assert.equal(s.generationFromJson(bad), null, String(bad));
-  const identity = { packageGeneration: s.generationJson(generation), version, releaseTag: `fleet-node-${version}`, commit: 'a'.repeat(40),
+  assert.equal(typeof s.versionOrderOf(version), 'bigint');
+  const identity = { version, releaseTag: `fleet-node-${version}`, commit: 'a'.repeat(40),
     archiveSha256: 'b'.repeat(64), ciSourceManifestSha256: 'c'.repeat(64) };
   const parsed = s.parseInstalledPackage(identity);
   assert.deepEqual(parsed, identity);
   assert.doesNotThrow(() => JSON.stringify(s.installedPackageView('verified', parsed, null)));
-  assert.equal(s.parseInstalledPackage({ ...identity, packageGeneration: 1000000101000000 }), null);
-  const evidence = { schemaVersion: 1, nodeId: '00000000-0000-4000-8000-000000000001', bindingGeneration: 1, installGeneration: 2,
-    packageGeneration: identity.packageGeneration, brokerObservedAt: '2026-12-05T00:00:00Z', linuxObservedAt: '2026-12-05T00:00:00Z' };
+  const evidence = { schemaVersion: 2, nodeId: '00000000-0000-4000-8000-000000000001', bindingGeneration: 1, installGeneration: 2,
+    packageVersion: version, brokerObservedAt: '2026-12-05T00:00:00Z', linuxObservedAt: '2026-12-05T00:00:00Z' };
   for (const key of ['installReceiptSha256', 'windowsSourceSha256', 'linuxSourceSha256', 'brokerEvidenceSha256', 'linuxFactsSha256']) evidence[key] = 'd'.repeat(64);
   const payload = fleetEvidencePayload(evidence);
-  assert.ok(payload, 'a 16-digit generation is carried as a string');
+  assert.ok(payload, '一个 16 位的版本串照带');
   assert.doesNotThrow(() => JSON.stringify(payload));
-  assert.equal(fleetEvidencePayload({ ...evidence, packageGeneration: '37' }), null);
-  // the install counters stay plain numbers (the database seal takes only numbers): a 16-digit string is not one
+  assert.equal(fleetEvidencePayload({ ...evidence, packageVersion: 'g1234567' }), null);
+  // 安装计数器仍是普通数字（数据库封存只收数字）：16 位串不算
   assert.equal(fleetEvidencePayload({ ...evidence, bindingGeneration: '1000000000000000' }), null);
   assert.equal(fleetEvidencePayload({ ...evidence, installGeneration: '1000000000000000' }), null);
 });
 
-test('代号 100 位以上：解析、比较、显示（年份原样）、reasonsOf 摘要、文件名与 resource 正则', async () => {
+test('版本 100 位以上：解析、比较、显示（年份原样）、reasonsOf 摘要、文件名与 resource 正则', async () => {
   const s = await import('../src/selfcheck.mjs');
   const { reasonsOf, W1_REASON } = await import('../rollout/fleet/install.mjs');
   assert.equal(HUGE.length - 1, 101);   // 101 digits after the g
-  assert.equal(s.packageGenerationOf(HUGE), BigInt(HUGE.slice(1)));
-  assert.equal(s.compareGeneration(HUGE, 'g99991231235959'), 1);
-  assert.equal(s.packageLabelOf(HUGE), `${FUTURE_YEAR}-01-01 00:00:00`);
+  assert.equal(s.versionOrderOf(HUGE), BigInt(HUGE.slice(1)));
+  assert.equal(s.compareVersion(HUGE, 'g99991231235959'), 1);
+  assert.equal(s.versionLabelOf(HUGE), `${FUTURE_YEAR}-01-01 00:00:00`);
   const reasons = reasonsOf(HUGE);
   assert.match(reasons.w1Pause, W1_REASON);
   assert.ok(reasons.pause.length < 120);
   assert.notEqual(reasonsOf(`${HUGE.slice(0, -1)}1`).w1Pause, reasons.w1Pause);
   assert.equal(JSON.stringify(reasonsOf('g20261205000900')).includes('h'.repeat(5)), false);
-  assert.ok(new RegExp(`^fleet-node-${s.PACKAGE_VERSION_BODY}\\.acceptance\\.json$`).test(`fleet-node-${HUGE}.acceptance.json`));
-  assert.ok(s.PACKAGE_VERSION.test(HUGE));
+  assert.ok(new RegExp(`^fleet-node-(?:${s.VERSION_BODY}|${s.LEGACY_VERSION_BODY})\\.acceptance\\.json$`).test(`fleet-node-${HUGE}.acceptance.json`));
+  assert.ok(s.VERSION.test(HUGE));
 });
 
-test('代号语法拒收：七位、g000000、月 13、年份前导零、日和时越界、非字符串', async () => {
+test('版本语法拒收：七位、g000000、月 13、年份前导零、日和时越界、非字符串', async () => {
   const s = await import('../src/selfcheck.mjs');
   for (const bad of ['g1234567', 'g000000', 'g20261305000000', 'g020261205000900', 'g20261232000000', 'g20261200000000', 'g20261205240000',
     'g20261205006000', 'g20261205000060', 'g00000101000000', 'g20261205000900\n', 'G20261205000900', 'g', '', null, undefined, 37, {}]) {
-    assert.equal(s.packageGenerationOf(bad), null, String(bad));
+    assert.equal(s.versionOrderOf(bad), null, String(bad));
   }
-  for (const good of ['g000001', 'g000037', 'g999999', 'g20261205000900', 'g99991231235959', 'g100000101000000']) assert.ok(s.packageGenerationOf(good) > 0n, good);
-  assert.throws(() => s.compareGeneration('g1234567', 'g000037'), /PACKAGE_GENERATION_REFUSED/);
+  for (const good of ['g000001', 'g000037', 'g999999', 'g20261205000900', 'g99991231235959', 'g100000101000000']) assert.ok(s.versionOrderOf(good) > 0n, good);
+  assert.throws(() => s.compareVersion('g1234567', 'g000037'), /VERSION_ORDER_REFUSED/);
 });
 
-test('代号显示：时间戳包显示北京时间，编号包显示原名，非法为 null', async () => {
-  const { packageLabelOf, installedPackageView, parseInstalledPackage } = await import('../src/selfcheck.mjs');
-  assert.equal(packageLabelOf('g20261205000900'), '2026-12-05 00:09:00');
-  assert.equal(packageLabelOf('g000037'), 'g000037');
-  assert.equal(packageLabelOf('g1234567'), null);
-  assert.equal(packageLabelOf('g100000101000000'), '10000-01-01 00:00:00');
-  const identity = { packageGeneration: 20261205000900, version: 'g20261205000900', releaseTag: 'fleet-node-g20261205000900', commit: 'a'.repeat(40),
+test('版本显示：时间戳版本显示北京时间，旧编号显示原名，非法为 null', async () => {
+  const { versionLabelOf, installedPackageView, parseInstalledPackage } = await import('../src/selfcheck.mjs');
+  assert.equal(versionLabelOf('g20261205000900'), '2026-12-05 00:09:00');
+  assert.equal(versionLabelOf('g000037'), 'g000037');
+  assert.equal(versionLabelOf('g1234567'), null);
+  assert.equal(versionLabelOf('g100000101000000'), '10000-01-01 00:00:00');
+  const identity = { version: 'g20261205000900', releaseTag: 'fleet-node-g20261205000900', commit: 'a'.repeat(40),
     archiveSha256: 'b'.repeat(64), ciSourceManifestSha256: 'c'.repeat(64) };
   assert.equal(installedPackageView('verified', parseInstalledPackage(identity), null).display, '2026-12-05 00:09:00');
+});
+
+// task b886f783 PR-B（方案 §3、§4.2）：版本串 v<YYYYMMDDHHmmss>，旧 g 串只读兼容；比较键一律现算。
+test('selfcheck：versionOrderOf(v…) > versionOrderOf(g20261212131941)', async () => {
+  const s = await import('../src/selfcheck.mjs');
+  assert.equal(typeof s.versionOrderOf, 'function', 'selfcheck 导出 versionOrderOf');
+  assert.ok(s.versionOrderOf('v20261213093000') > s.versionOrderOf('g20261212131941'));
+  assert.ok(s.versionOrderOf('g20261212131941') > s.versionOrderOf('g000040'));
+  assert.equal(s.versionOrderOf('v20261213093000'), s.versionOrderOf('g20261213093000'));
+  assert.equal(s.versionOrderOf('2026.11.13-5444c2ac'), null);
+  assert.equal(s.versionOrderOf('g1234567'), null);
+  assert.equal(s.isLegacyVersion('g20261212131941'), true);
+  assert.equal(s.isLegacyVersion('v20261213093000'), false);
+  assert.equal(s.compareVersion('v20261213093000', 'g20261212131941'), 1);
+  assert.throws(() => s.compareVersion('v1234567', 'g000037'), /VERSION_ORDER_REFUSED/);
+  assert.equal(typeof s.VERSION_BODY, 'string');
+  assert.equal(typeof s.LEGACY_VERSION_BODY, 'string');
+});
+
+// task b886f783 PR-B 返修 S1：新 v 串只认服务端 20261212060000_fleet_version_v2.sql 的文法（v + 恰好四位年 + 月日时分秒，共 14 位）；
+// 修前 v123456（旧 g 编号文法套到 v 上）与 5 位以上年份的 v 串被客户端接受而服务端拒绝。g 旧串文法不动。
+test('selfcheck：v 串文法与服务端同一个（v123456 修前接受、修后拒绝），g 旧串不变', async () => {
+  const s = await import('../src/selfcheck.mjs');
+  for (const bad of ['v123456', 'v000001', 'v100000101000000', 'v02026121309300', 'v2026121309300', 'v20261305000000', 'v20261213240000']) {
+    assert.equal(s.versionOrderOf(bad), null, bad);
+    assert.equal(s.VERSION.test(bad), false, bad);
+  }
+  assert.equal(s.VERSION_BODY, 'v[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]');
+  assert.ok(s.versionOrderOf('v20261213093000') !== null);
+  for (const legacy of ['g000037', 'g20261212131941', 'g100000101000000']) assert.ok(s.versionOrderOf(legacy) !== null, legacy);
 });

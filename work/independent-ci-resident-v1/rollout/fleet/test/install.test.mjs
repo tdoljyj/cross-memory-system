@@ -141,7 +141,7 @@ test('旧包重装入口把正式包身份带进生成启动器的计划', async
   const result = await prepareInstall({ artifactPath: built.tar, artifactSha256: acceptance.archive_sha256, acceptance, root: node.root,
     workDir: path.join(dir, 'reinstall'), now, python: tools.fn, scm: SCM, wslConfigPath: path.join(dir, '.wslconfig') });
   assert.equal(result.status, 'FLEET_NODE_INSTALL_PREPARED');
-  const identity = { packageGeneration: 23, version: 'g000023', releaseTag: 'fleet-node-g000023', commit: w.commit,
+  const identity = { version: 'g000023', releaseTag: 'fleet-node-g000023', commit: w.commit,
     archiveSha256: acceptance.archive_sha256, ciSourceManifestSha256: acceptance.ciSourceManifestSha256 };
   assert.deepEqual(result.installedPackage, identity);
   assert.deepEqual(readJson(result.installPlan).installedPackage, identity);

@@ -6,14 +6,14 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { buildInput, renderSummary, replayPreviousInterfaces, REQUEST_CONTRACT } from '../../../../scripts/ci/clued-fleet-accept.mjs';
 import { REQUEST_FLEET_REFS } from '../../src/fleet-acceptance.mjs';
-import { packageGenerationOf } from '../../src/selfcheck.mjs';
+import { versionOrderOf } from '../../src/selfcheck.mjs';
 
 const repository = 'acme/widgets';
 const grantId = '11111111-2222-4333-8444-555555555555', receiptId = '11111111-2222-4333-8444-555555555556';
 const candidateCommit = 'c'.repeat(40);
 const chars = 'abcdef0123456789';
 // g000027 起请求带 deliveryAssetsSha256（publish.mjs readRequest）；时间戳都在其后。
-const staged = version => (packageGenerationOf(version) ?? 0n) >= 27n ? { deliveryAssetsSha256: '3'.repeat(64) } : {};
+const staged = version => (versionOrderOf(version) ?? 0n) >= 27n ? { deliveryAssetsSha256: '3'.repeat(64) } : {};
 const numbered = Array.from({ length: 15 }, (_, i) => `g${String(23 + i).padStart(6, '0')}`);   // g000023..g000037
 
 function world(versions, { dead = [] } = {}) {

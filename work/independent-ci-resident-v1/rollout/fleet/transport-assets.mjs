@@ -5,12 +5,12 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { gzip as zip } from 'node:zlib';
 import { TRANSPORT, transportAssetNames } from './fetch.mjs';
-import { packageGenerationOf } from '../../src/selfcheck.mjs';
+import { versionOrderOf } from '../../src/selfcheck.mjs';
 
 const gzip = promisify(zip);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 // The base the publisher chose (publish.mjs transportBaseOf): a package name older than the target.
-const olderPackage = (base, version) => (packageGenerationOf(base) ?? Infinity) < (packageGenerationOf(version) ?? 0n);
+const olderPackage = (base, version) => (versionOrderOf(base) ?? Infinity) < (versionOrderOf(version) ?? 0n);
 
 // Find equal byte ranges even when tar entries or packed Git objects move.
 // A rolling hash locates candidates. Only a byte-for-byte match becomes a COPY.

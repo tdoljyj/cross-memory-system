@@ -61,7 +61,7 @@ import { PIN_FILES, RECORD_FILES, Refused, TRUSTED_SOURCE, companionCopy, nodeIn
 import { pyCanonical, pyDumps, pyEqual, pyLoads } from './pyjson.mjs';
 import { extractTar, readTar } from './tar.mjs';
 import { BUNDLE_NAME, MANIFEST_NAME, UNIVERSAL_CONTRACT, VERSION, bundleHeads, tagOf } from './universal.mjs';
-import { generationJson, packageGenerationOf } from '../../src/selfcheck.mjs';
+import { versionOrderOf } from '../../src/selfcheck.mjs';
 import { fleetInstallIdentity } from '../../src/fleet-delivery-evidence.mjs';
 import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
 import { COMPANION_TARGET, COMPANION_WSL_STAGES, USER_SID, companionWslMismatches, judgeCompanionWslRecord } from './companion-wsl-record.mjs';
@@ -171,10 +171,10 @@ export function readArchive(bytes, artifactSha256, acceptance) {
     need(f && f.sha256 === sha(e.data) && f.bytes === e.data.length, 'FLEET_ARCHIVE_NOT_ITS_MANIFEST', e.path);
   }
   need(universal.version === acceptance.version && universal.commit === acceptance.commit, 'FLEET_ARCHIVE_NOT_THE_ACCEPTED', { version: universal.version, commit: universal.commit });
-  const packageGeneration = packageGenerationOf(universal.version);
-  if (packageGeneration !== null) need(universal.releaseTag === tagOf(universal.version), 'FLEET_ARCHIVE_NOT_THE_ACCEPTED', { releaseTag: universal.releaseTag });
-  const installedPackage = packageGeneration !== null && HEX64.test(acceptance.ciSourceManifestSha256 ?? '') ? {
-    packageGeneration: generationJson(packageGeneration), version: universal.version, releaseTag: universal.releaseTag, commit: universal.commit,
+  const version = versionOrderOf(universal.version) === null ? null : universal.version;
+  if (version !== null) need(universal.releaseTag === tagOf(universal.version), 'FLEET_ARCHIVE_NOT_THE_ACCEPTED', { releaseTag: universal.releaseTag });
+  const installedPackage = version !== null && HEX64.test(acceptance.ciSourceManifestSha256 ?? '') ? {
+    version, releaseTag: universal.releaseTag, commit: universal.commit,
     archiveSha256: artifactSha256, ciSourceManifestSha256: acceptance.ciSourceManifestSha256,
   } : null;
   return { entries, universal, installedPackage };

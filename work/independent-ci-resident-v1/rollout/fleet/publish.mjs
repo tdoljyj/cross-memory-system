@@ -120,7 +120,7 @@ import { readTar } from './tar.mjs';
 import { TRANSPORT, transportAssetNames } from './fetch.mjs';
 import { stageTransport } from './transport-assets.mjs';
 import { buildUniversal, RELEASE_CONTRACT, VERSION, tagOf } from './universal.mjs';
-import { compareGeneration, isTimestampPackage, nextPackageVersion, PACKAGE_VERSION_BODY, packageGenerationOf, packageTitleOf } from '../../src/selfcheck.mjs';
+import { compareVersion, isTimestampVersion, LEGACY_VERSION_BODY, nextPackageVersion, VERSION_BODY, versionOrderOf, versionTitleOf } from '../../src/selfcheck.mjs';
 import { ACCEPTANCE_CONTRACT, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceOf, acceptanceBytes } from '../../src/fleet-acceptance.mjs';
 import { freshDeliveryTime } from '../../src/fleet-delivery-evidence.mjs';
 
@@ -149,10 +149,12 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const HEX40 = /^[0-9a-f]{40}$/;
 const BASELINE_TAG = 'fleet-node-2026.11.26-5444c2ac';
 const BASELINE_COMMIT = '5444c2ac92c93fe271d8a6d29afab86029a4939e';
-const BASELINE_GENERATION = 22;
-export const STAGED_PREFLIGHT_GENERATION = 27;
+const BASELINE_VERSION = 22;
+export const STAGED_PREFLIGHT_VERSION = 27;
 const TAG_PREFIX = 'fleet-node-g';
-const CLAIM_CONTRACT = 'clued.independent-ci.fleet-package-generation/1';
+const CLAIM_CONTRACT = 'clued.independent-ci.fleet-node-version-claim/1';
+// 旧 tag 注释合同：只读兼容，旧 tag 不可改写（方案 §4.2）。
+const LEGACY_CLAIM_CONTRACTS = ['clued.independent-ci.fleet-package-generation/1'];
 const checkout = fileURLToPath(new URL('../../../../', import.meta.url));
 
 // The first commit with the node-side reader of timestamp names (PR-1 of task d8cca54f, merged as #1526). A timestamp name is given
@@ -164,85 +166,88 @@ export const PARSER_COMMIT = '79c6c16cbf2ca4cd5ed58066a41e3144457e42b0';
 async function packageInventory(tags) {
   const names = await tags.list();
   check(Array.isArray(names) && names.includes(BASELINE_TAG) && new Set(names).size === names.length
-    && names.every(n => typeof n === 'string'), 'PUBLISH_GENERATION_INVENTORY_REFUSED');
+    && names.every(n => typeof n === 'string'), 'PUBLISH_VERSION_INVENTORY_REFUSED');
   const versions = names.filter(n => n.startsWith(TAG_PREFIX)).map(n => n.slice('fleet-node-'.length));
-  check(versions.every(v => packageGenerationOf(v) !== null), 'PUBLISH_GENERATION_INVENTORY_REFUSED');
-  versions.sort(compareGeneration);
-  const counted = versions.filter(v => !isTimestampPackage(v));
-  check(counted.every((v, i) => packageGenerationOf(v) === BigInt(BASELINE_GENERATION + i + 1)), 'PUBLISH_GENERATION_INVENTORY_REFUSED');
-  return { versions, counted, stamped: versions.length > counted.length, nextCounted: `g${String(BASELINE_GENERATION + counted.length + 1).padStart(6, '0')}` };
+  check(versions.every(v => versionOrderOf(v) !== null), 'PUBLISH_VERSION_INVENTORY_REFUSED');
+  versions.sort(compareVersion);
+  const counted = versions.filter(v => !isTimestampVersion(v));
+  check(counted.every((v, i) => versionOrderOf(v) === BigInt(BASELINE_VERSION + i + 1)), 'PUBLISH_VERSION_INVENTORY_REFUSED');
+  return { versions, counted, stamped: versions.length > counted.length, nextCounted: `g${String(BASELINE_VERSION + counted.length + 1).padStart(6, '0')}` };
 }
 
 // git merge-base --is-ancestor in this checkout: true, false, or refused when git cannot tell (a commit it does not have).
 function gitIsAncestor(ancestor, commit) {
   const r = spawnSync('git', ['merge-base', '--is-ancestor', ancestor, commit], { cwd: checkout, windowsHide: true, timeout: 60_000 });
   if (r.status === 0 || r.status === 1) return r.status === 0;
-  return fail('PUBLISH_GENERATION_PARSER_UNREADABLE', { ancestor, commit, status: r.status });
+  return fail('PUBLISH_VERSION_PARSER_UNREADABLE', { ancestor, commit, status: r.status });
 }
 
 // The next name: the next number while no timestamp exists and the newest numbered package lacks PARSER_COMMIT; otherwise
 // max(now, newest + 1 second) in Beijing time (selfcheck.mjs nextPackageVersion). Never a number again once a timestamp exists.
-export async function allocatePackageGeneration(tags, { now = Date.now, isAncestor = gitIsAncestor } = {}) {
+export async function allocatePackageVersion(tags, { now = Date.now, isAncestor = gitIsAncestor } = {}) {
   const { versions, counted, stamped, nextCounted } = await packageInventory(tags);
   if (!stamped) {
     if (counted.length === 0) return nextCounted;
     const newest = await tags.read(tagOf(counted.at(-1)));
-    check(HEX40.test(newest?.commit ?? '') && newest.version === counted.at(-1), 'PUBLISH_GENERATION_INVENTORY_REFUSED', counted.at(-1));
+    check(HEX40.test(newest?.commit ?? '') && newest.version === counted.at(-1), 'PUBLISH_VERSION_INVENTORY_REFUSED', counted.at(-1));
     if (!isAncestor(PARSER_COMMIT, newest.commit)) return nextCounted;
   }
   return nextPackageVersion(versions.at(-1), now());
 }
 
 const claimOf = s => ({ contract: CLAIM_CONTRACT, version: s.version, release_tag: s.release_tag, commit: s.commit, archive_sha256: s.archive_sha256 });
-const sameClaim = (a, b) => a && Object.keys(a).length === Object.keys(b).length && Object.entries(b).every(([key, value]) => a[key] === value);
+// 读回的旧 tag 可能写着旧合同；合同名只核“是不是这两种之一”，其余字段逐字比。
+const isClaimContract = contract => contract === CLAIM_CONTRACT || LEGACY_CLAIM_CONTRACTS.includes(contract);
+const sameClaim = (a, b) => a && isClaimContract(a.contract) && Object.keys(a).length === Object.keys(b).length
+  && Object.entries(b).every(([key, value]) => key === 'contract' || a[key] === value);
 
 // Numbered names: as before (the next number, or the same claim again). Timestamp names (PLAN-fleet-generation-timestamp §2.2):
 // a new name must be above every name, is created create-only and read back, and must still be the newest when the inventory is read
-// again; otherwise another publisher's newer name came first and this one is a dead name (PUBLISH_GENERATION_SUPERSEDED), never
+// again; otherwise another publisher's newer name came first and this one is a dead name (PUBLISH_VERSION_SUPERSEDED), never
 // published. A name already there is resumed only when it is the same claim and either still the newest or already has its Release
 // (`released`: a Release is made only after a reservation that passed), so a dead name stays dead when the same prepare runs again.
-export async function reservePackageGeneration(tags, source, verifyMain, { released = false } = {}) {
+export async function reservePackageVersion(tags, source, verifyMain, { released = false } = {}) {
   const claim = claimOf(source);
-  const generation = packageGenerationOf(claim.version);
-  check(generation > BASELINE_GENERATION && claim.release_tag === tagOf(claim.version) && HEX40.test(claim.commit ?? '')
-    && HEX64.test(claim.archive_sha256 ?? ''), 'PUBLISH_GENERATION_CANDIDATE_REFUSED');
+  const order = versionOrderOf(claim.version);
+  check(order > BASELINE_VERSION && claim.release_tag === tagOf(claim.version) && HEX40.test(claim.commit ?? '')
+    && HEX64.test(claim.archive_sha256 ?? ''), 'PUBLISH_VERSION_CANDIDATE_REFUSED');
   const { versions, stamped, nextCounted } = await packageInventory(tags);
-  if (!isTimestampPackage(claim.version)) {
-    if (generation < packageGenerationOf(nextCounted)) {
-      check(sameClaim(await tags.read(claim.release_tag), claim), 'PUBLISH_GENERATION_CONFLICT', claim.release_tag);
+  if (!isTimestampVersion(claim.version)) {
+    if (order < versionOrderOf(nextCounted)) {
+      check(sameClaim(await tags.read(claim.release_tag), claim), 'PUBLISH_VERSION_CONFLICT', claim.release_tag);
       return { already: true };
     }
-    check(claim.version === nextCounted && !stamped, 'PUBLISH_GENERATION_CONFLICT', claim.release_tag);
+    check(claim.version === nextCounted && !stamped, 'PUBLISH_VERSION_CONFLICT', claim.release_tag);
     await verifyMain?.();
-    check(await tags.create(claim), 'PUBLISH_GENERATION_CONFLICT', claim.release_tag);
-    check(sameClaim(await tags.read(claim.release_tag), claim), 'PUBLISH_GENERATION_READBACK_REFUSED', claim.release_tag);
+    check(await tags.create(claim), 'PUBLISH_VERSION_CONFLICT', claim.release_tag);
+    check(sameClaim(await tags.read(claim.release_tag), claim), 'PUBLISH_VERSION_READBACK_REFUSED', claim.release_tag);
     return { already: false };
   }
   const newest = versions.at(-1);
   if (versions.includes(claim.version)) {
-    check(sameClaim(await tags.read(claim.release_tag), claim), 'PUBLISH_GENERATION_CONFLICT', claim.release_tag);
-    check(released || newest === claim.version, 'PUBLISH_GENERATION_SUPERSEDED', { version: claim.version, newest });
+    check(sameClaim(await tags.read(claim.release_tag), claim), 'PUBLISH_VERSION_CONFLICT', claim.release_tag);
+    check(released || newest === claim.version, 'PUBLISH_VERSION_SUPERSEDED', { version: claim.version, newest });
     return { already: true };
   }
-  check(compareGeneration(claim.version, newest) > 0, 'PUBLISH_GENERATION_CONFLICT', { version: claim.version, newest });
+  check(compareVersion(claim.version, newest) > 0, 'PUBLISH_VERSION_CONFLICT', { version: claim.version, newest });
   await verifyMain?.();
-  check(await tags.create(claim), 'PUBLISH_GENERATION_CONFLICT', claim.release_tag);
-  check(sameClaim(await tags.read(claim.release_tag), claim), 'PUBLISH_GENERATION_READBACK_REFUSED', claim.release_tag);
+  check(await tags.create(claim), 'PUBLISH_VERSION_CONFLICT', claim.release_tag);
+  check(sameClaim(await tags.read(claim.release_tag), claim), 'PUBLISH_VERSION_READBACK_REFUSED', claim.release_tag);
   const after = (await packageInventory(tags)).versions.at(-1);
-  check(after === claim.version, 'PUBLISH_GENERATION_SUPERSEDED', { version: claim.version, newest: after });
+  check(after === claim.version, 'PUBLISH_VERSION_SUPERSEDED', { version: claim.version, newest: after });
   return { already: false };
 }
 
 // The delta base of `version`: the newest name below it that has an acceptance (a dead name never has one); null when there is none.
 export async function transportBaseOf(tags, version, isAccepted) {
   const { versions } = await packageInventory(tags);
-  for (const candidate of versions.filter(v => compareGeneration(v, version) < 0).reverse()) {
+  for (const candidate of versions.filter(v => compareVersion(v, version) < 0).reverse()) {
     if (await isAccepted(candidate)) return candidate;
   }
   return null;
 }
 
-function githubGenerationTags(ghCommand, repo) {
+function githubVersionTags(ghCommand, repo) {
   const gitRef = name => `refs/tags/${name}`;
   const api = `repos/${repo}/git`;
   // every read and every write of a generation tag goes through the one executor (§3.1); a 404 (no such ref) is an answer, not a failure
@@ -252,9 +257,9 @@ function githubGenerationTags(ghCommand, repo) {
     try { return JSON.parse(r.stdout); } catch { return null; }
   };
   const read = async name => {
-    const ref = await get([`${api}/ref/tags/${name}`], 'generation-ref');
+    const ref = await get([`${api}/ref/tags/${name}`], 'version-ref');
     if (ref?.ref !== gitRef(name) || ref.object?.type !== 'tag' || !HEX40.test(ref.object.sha ?? '')) return null;
-    const tag = await get([`${api}/tags/${ref.object.sha}`], 'generation-tag');
+    const tag = await get([`${api}/tags/${ref.object.sha}`], 'version-tag');
     if (tag?.sha !== ref.object.sha || tag.tag !== name || tag.object?.type !== 'commit') return null;
     try {
       const claim = JSON.parse(tag.message);
@@ -266,16 +271,16 @@ function githubGenerationTags(ghCommand, repo) {
     const r = await runRetried({ command: ['git'], args: ['ls-remote', '--tags', `https://github.com/${repo}.git`, gitRef(BASELINE_TAG), `${gitRef(TAG_PREFIX)}*`],
       timeout: 120_000, step: 'inventory',
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, sleep: ghCommand?.retry?.sleep ?? null, random: ghCommand?.retry?.random ?? Math.random });
-    check(r.status === 0 && !r.error, 'PUBLISH_GENERATION_INVENTORY_REFUSED');
+    check(r.status === 0 && !r.error, 'PUBLISH_VERSION_INVENTORY_REFUSED');
     const refs = new Map();
     for (const line of String(r.stdout ?? '').split(/\r?\n/).filter(Boolean)) {
       const m = /^([0-9a-f]{40})\trefs\/tags\/(fleet-node-[A-Za-z0-9._+-]+)(\^\{\})?$/.exec(line);
       const name = m && m[2] + (m[3] ?? '');
-      check(m && !refs.has(name), 'PUBLISH_GENERATION_INVENTORY_REFUSED');
+      check(m && !refs.has(name), 'PUBLISH_VERSION_INVENTORY_REFUSED');
       refs.set(name, m[1]);
     }
     check(refs.has(BASELINE_TAG) && (refs.get(`${BASELINE_TAG}^{}`) ?? refs.get(BASELINE_TAG)) === BASELINE_COMMIT,
-      'PUBLISH_GENERATION_INVENTORY_REFUSED', BASELINE_TAG);
+      'PUBLISH_VERSION_INVENTORY_REFUSED', BASELINE_TAG);
     return [...refs.keys()].filter(n => !n.endsWith('^{}'));
   };
   return {
@@ -284,12 +289,12 @@ function githubGenerationTags(ghCommand, repo) {
     async create(claim) {
       // POST git/tags 重发无副作用，直接重试（§3.2）
       const tag = await get(['-X', 'POST', `${api}/tags`, '-f', `tag=${claim.release_tag}`, '-f', `message=${JSON.stringify(claim)}`,
-        '-f', `object=${claim.commit}`, '-f', 'type=commit'], 'generation-tag-object');
-      check(HEX40.test(tag?.sha ?? ''), 'PUBLISH_GENERATION_TAG_OBJECT_FAILED', claim.release_tag);
+        '-f', `object=${claim.commit}`, '-f', 'type=commit'], 'version-tag-object');
+      check(HEX40.test(tag?.sha ?? ''), 'PUBLISH_VERSION_TAG_OBJECT_FAILED', claim.release_tag);
       // 不 move、不 remove；结果不明先读回，再 create-only（§3.2）。同一 claim 算成功，不同就是 CONFLICT。
       const existing = await read(claim.release_tag);
       if (existing !== null) return sameClaim(existing, claim);
-      const ref = await get(['-X', 'POST', `${api}/refs`, '-f', `ref=${gitRef(claim.release_tag)}`, '-f', `sha=${tag.sha}`], 'generation-ref-create');
+      const ref = await get(['-X', 'POST', `${api}/refs`, '-f', `ref=${gitRef(claim.release_tag)}`, '-f', `sha=${tag.sha}`], 'version-ref-create');
       if (ref?.ref === gitRef(claim.release_tag) && ref.object?.sha === tag.sha && ref.object?.type === 'tag') return true;
       // 已存在（422）：读回，同一 claim 也算这次创建成功
       return sameClaim(await read(claim.release_tag), claim);
@@ -308,7 +313,7 @@ export async function readBuild(dir) {
     && releases[0] === `${tagOf(s.version)}.release.json` && release.archive?.name === `${tagOf(s.version)}.tar`, 'PUBLISH_RELEASE_REFUSED');
   const tarBytes = await fs.readFile(path.join(dir, release.archive.name));
   check(sha(tarBytes) === s.archive_sha256 && release.archive.sha256 === s.archive_sha256 && tarBytes.length === release.archive.bytes, 'PUBLISH_ARCHIVE_SHA_MISMATCH');
-  if (packageGenerationOf(s.version) !== null) {
+  if (versionOrderOf(s.version) !== null) {
     check(typeof s.built_at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s.built_at) && Number.isFinite(Date.parse(s.built_at)),
       'PUBLISH_BUILD_TIME_REFUSED');
     readArchive(tarBytes, s.archive_sha256, s);
@@ -612,9 +617,9 @@ async function publishAssets({ ghCommand, repo, index, idx, s, assets, verifyMai
     `resident_manifest_sha256 ${s.resident_manifest_sha256}`,
     `source_manifest_sha256 ${s.source_manifest_sha256}`, `upgrader_manifest_sha256 ${s.upgrader_manifest_sha256}`,
     `bundle_sha256 ${s.bundle_sha256}`, `universal_files_sha256 ${s.universal_files_sha256}`].join('\n');
-  const generation = packageGenerationOf(s.version);
-  const label = generation === null ? s.release_tag : `通用节点包 ${packageTitleOf(s.version)} · ${s.built_at.slice(0, 10)}-${s.commit.slice(0, 8)}`;
-  const target = generation === null ? ['--target', s.commit] : ['--verify-tag'];
+  const order = versionOrderOf(s.version);
+  const label = order === null ? s.release_tag : `通用节点包 ${versionTitleOf(s.version)} · ${s.built_at.slice(0, 10)}-${s.commit.slice(0, 8)}`;
+  const target = order === null ? ['--target', s.commit] : ['--verify-tag'];
   await verifyMain?.();
   // 先建不带资产的 Release（PLAN-9a53e7c8 §3.2）：结果不明先读回，有 Release 就接着用它，绝不建第二次；资产随后逐个上传，从不 --clobber
   const created = await gh(ghCommand, ['release', 'create', s.release_tag, '--repo', repo, ...target, '--title', label, '--notes', notes],
@@ -656,7 +661,7 @@ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const exactKeys = (o, keys) => o !== null && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every(k => Object.hasOwn(o, k));
 
 export function readRequest(r) {
-  const staged = packageGenerationOf(r?.version) >= STAGED_PREFLIGHT_GENERATION;
+  const staged = versionOrderOf(r?.version) >= STAGED_PREFLIGHT_VERSION;
   const keys = staged ? [...REQUEST_KEYS, 'deliveryAssetsSha256'] : REQUEST_KEYS;
   check(exactKeys(r, keys) && r.contract === REQUEST_CONTRACT, 'REQUEST_REFUSED', 'shape');
   check(VERSION.test(r.version ?? '') && HEX64.test(r.archive_sha256 ?? '') && /^[0-9a-f]{40}$/.test(r.commit ?? '') && REPO.test(r.repository ?? '')
@@ -929,9 +934,9 @@ async function previousSeal({ ghCommand, repo, index, version, stage, deps, time
   const { lines } = await readIndex(index, readFile);
   const prior = lines.filter(isRow).map(cells)
     .filter(([value, , , , acceptedAt, grant]) => {
-      const generation = packageGenerationOf(value);
-      return generation >= 23 && generation < packageGenerationOf(version) && acceptedAt && UUID.test(grant ?? '');
-    }).sort((a, b) => compareGeneration(b[0], a[0]))[0];
+      const order = versionOrderOf(value);
+      return order >= 23 && order < versionOrderOf(version) && acceptedAt && UUID.test(grant ?? '');
+    }).sort((a, b) => compareVersion(b[0], a[0]))[0];
   check(prior, 'PREPARE_SEALED_TEMPLATE_MISSING');
   const tag = tagOf(prior[0]);
   const requestBytes = await requestOnRelease({ ghCommand, repo, tag, stage });
@@ -946,7 +951,7 @@ async function previousSeal({ ghCommand, repo, index, version, stage, deps, time
     'PREPARE_SEALED_TEMPLATE_REFUSED');
   const acceptance = acceptanceBytes(acceptanceOf(request, { decision: answer.grantId, receipt: answer.receiptId, acceptedAt: answer.acceptedAt }));
   const published = await readFile(await downloadAsset(ghCommand, repo, tag, `${tag}.acceptance.json`, stage));
-  check(published.equals(acceptance) && (packageGenerationOf(request.version) < 25 || sha(acceptance) === answer.sealedAcceptanceSha256),
+  check(published.equals(acceptance) && (versionOrderOf(request.version) < 25 || sha(acceptance) === answer.sealedAcceptanceSha256),
     'PREPARE_SEALED_TEMPLATE_REFUSED');
   return { tag, request, requestSha256, acceptanceSha256: sha(acceptance), commit: request.commit, version: request.version };
 }
@@ -988,7 +993,7 @@ async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = tr
   try { rel = JSON.parse(relBytes.toString('utf8')); } catch { rel = null; }
   const s = rel?.source;
   check(sums.get(relName) === sha(relBytes) && rel?.contract === RELEASE_CONTRACT && s?.version === request.version && s?.commit === request.commit
-    && (packageGenerationOf(request.version) === null || s.release_tag === tag)
+    && (versionOrderOf(request.version) === null || s.release_tag === tag)
     && s?.archive_sha256 === request.archive_sha256, 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS',
     { request: { version: request.version, commit: request.commit, archive_sha256: request.archive_sha256 }, release: s ? { version: s.version, commit: s.commit, archive_sha256: s.archive_sha256 } : null });
   const digest = assetDigest(assets.find(x => x.name === tarName));
@@ -1123,12 +1128,12 @@ export async function preflightStaged({ candidate, requestBytes, entryBytes, ghC
     'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason: result?.reason ?? 'FLEET_PROJECTION_UNCONFIRMED',
       ...(Array.isArray(result?.problems) ? { problems: result.problems } : {}) });
   const { status, observedAt, registrySha256 } = result;
-  // A resident before generation 37 downloads a reinstall's node entry assets under NODE_ENTRY_LIMIT_BEFORE_G37 and stops for good on a
+  // A resident older than g000037 downloads a reinstall's node entry assets under NODE_ENTRY_LIMIT_BEFORE_G37 and stops for good on a
   // larger one (delivery-assets.mjs). An asset over it is refused while the registry names a node whose resident has reported and whose
-  // package is before generation 37 or not known: every such asset and node at once. A reply without the list is refused too.
+  // The name is below g000037 or not known: every such asset and node at once. A reply without the list is refused too.
   const assets = Object.entries(entryBytes ?? {}).filter(([, bytes]) => bytes > NODE_ENTRY_LIMIT_BEFORE_G37).map(([asset, bytes]) => ({ asset, bytes }));
   if (assets.length) {
-    const nodes = Array.isArray(result.residents) ? result.residents.filter(row => !(packageGenerationOf(row?.version) >= 37n)) : null;
+    const nodes = Array.isArray(result.residents) ? result.residents.filter(row => !(versionOrderOf(row?.version) >= 37n)) : null;
     check(nodes !== null && !nodes.length, 'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate,
       reason: 'FLEET_NODE_ENTRY_OVER_LIMIT_BEFORE_G37', limit: NODE_ENTRY_LIMIT_BEFORE_G37, assets, nodes });
   }
@@ -1159,7 +1164,8 @@ async function readTransportBase({ file, version, tags, ghCommand, repo, stage }
   const tag = tagOf(previous);
   check(path.basename(file) === `${tag}.tar`, 'PUBLISH_TRANSPORT_BASE_VERSION_REFUSED', { base: previous, file: path.basename(file) });
   const pin = await tags.read(tag);
-  check(pin?.contract === CLAIM_CONTRACT && pin.release_tag === tag && pin.version === previous
+  // 占号注释只读新旧两种合同：改名前的旧代 tag 带 fleet-package-generation/1，永久兼容（方案 §4.2）。
+  check(isClaimContract(pin?.contract) && pin.release_tag === tag && pin.version === previous
     && HEX64.test(pin.archive_sha256 ?? '') && HEX40.test(pin.commit ?? ''), 'PUBLISH_TRANSPORT_BASE_TAG_REFUSED', tag);
   const accepted = JSON.parse(await fs.readFile(await downloadAsset(ghCommand, repo, tag, `${tag}.acceptance.json`, stage), 'utf8'));
   check(accepted?.contract === ACCEPTANCE_CONTRACT && accepted.repository === repo && accepted.version === previous
@@ -1183,7 +1189,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
   const { release } = build, s = release.source;
   check(s.version === version, 'PREPARE_BUILD_NOT_THIS_VERSION', s.version);
   const tag = tagOf(version), kitName = `${tag}.first-install-kit.json`;
-  const guarded = packageGenerationOf(version) >= STAGED_PREFLIGHT_GENERATION;
+  const guarded = versionOrderOf(version) >= STAGED_PREFLIGHT_VERSION;
   const requestName = `${tag}.acceptance-request.json`;
   const durable = candidateDirectory(out, tag);
   const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-prepare-'));
@@ -1193,7 +1199,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     await fs.mkdir(entryStage);
     const { sums, entry } = await stageNodeEntry(build, entryStage);
     const entryBytes = Object.fromEntries(await Promise.all(entry.map(async ({ name, file }) => [name, (await fs.stat(file)).size])));
-    const numbered = packageGenerationOf(version) !== null;
+    const numbered = versionOrderOf(version) !== null;
     const [tarAsset, metadataAsset] = await Promise.all(build.assets.slice(0, 2).map(async (asset, i) => {
       if (!numbered) return asset;
       const file = path.join(entryStage, asset.name);
@@ -1216,7 +1222,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
       { version, note: 'the Release holds its acceptance; if the index row is empty, run the same seal again to complete it' });
     check(c === null || (c[4] === '' && c[5] === ''), 'PUBLISH_ACCEPTANCE_INDEX_WITHOUT_ASSET', { version, acceptedAt: c?.[4], decision: c?.[5] });
     const held = guarded ? await readOrNull(path.join(durable, 'candidate.SHA256SUMS')) : null;
-    const generationTags = deps.generationTags ?? githubGenerationTags(ghCommand, repo);
+    const versionTags = deps.versionTags ?? githubVersionTags(ghCommand, repo);
     const transportDigests = new Map();
     let transportAssets = [];
     if (held) {
@@ -1232,7 +1238,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
         }
       }
     } else if (numbered) {
-      const previous = transportBase && await readTransportBase({ file: transportBase, version, tags: generationTags, ghCommand, repo, stage });
+      const previous = transportBase && await readTransportBase({ file: transportBase, version, tags: versionTags, ghCommand, repo, stage });
       transportAssets = await stageTransport({ repository: repo, version, archiveSha256: s.archive_sha256,
         archive: build.tarBytes, previous, stage: entryStage });
       if (guarded) {
@@ -1412,7 +1418,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
         check(freshDeliveryTime(deliveryPreflight.observedAt, (deps.clock ?? Date.now)()),
           'FLEET_DELIVERY_PREFLIGHT_REFUSED', 'FLEET_PROJECTION_EXPIRED');
       }
-      await reservePackageGeneration(generationTags, s, verifyMain, { released: viewed !== null });
+      await reservePackageVersion(versionTags, s, verifyMain, { released: viewed !== null });
     }
     if (guarded) await ensurePrereqStore({ ghCommand, repo, commit: s.commit, pins: prereqPins, fileOf: prereqAt, stage, verifyMain });
     await ensureRelease({ ghCommand, repo, index, s, assets: [...releaseAssets, ...transportAssets], stage, verifyMain });
@@ -1597,7 +1603,7 @@ export async function seal(options) {
     fail('REQUEST_REFUSED', 'not a JSON file');
   }
   readRequest(r);
-  const stagedRelease = packageGenerationOf(r.version) >= STAGED_PREFLIGHT_GENERATION;
+  const stagedRelease = versionOrderOf(r.version) >= STAGED_PREFLIGHT_VERSION;
   const preflightEnd = boundedOpen ? end - OPEN_WAIT_MS - OPEN_RESERVE_MS : end;
   let sealEnd = boundedOpen ? end - OPEN_OUTPUT_MS : end;
   check(expectedRequestSha256 === undefined || sha(requestBytes) === expectedRequestSha256, 'SEAL_REQUEST_NOT_ON_RELEASE');
@@ -1618,10 +1624,10 @@ export async function seal(options) {
   check(r.archive_sha256 === c[2] && r.commit === c[3], 'ACCEPTANCE_NOT_THIS_RELEASE');
   const preflightGh = boundedGh(preflightEnd);
   await checkCommitOnMain(preflightGh, repo, r.commit);
-  if (packageGenerationOf(r.version) !== null) {
+  if (versionOrderOf(r.version) !== null) {
     const claim = claimOf({ ...r, release_tag: tag });
-    const tags = deps.generationTags ?? githubGenerationTags(preflightGh, repo);
-    check(sameClaim(await tags.read(tag), claim), 'PUBLISH_GENERATION_CONFLICT', tag);
+    const tags = deps.versionTags ?? githubVersionTags(preflightGh, repo);
+    check(sameClaim(await tags.read(tag), claim), 'PUBLISH_VERSION_CONFLICT', tag);
   }
   // the file goes up from a directory of its own; it is written next to the request only after the Release and the index hold it
   const stage = packageDir ?? await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-seal-'));
@@ -1640,7 +1646,7 @@ export async function seal(options) {
       release: onRelease === null ? null : sha(onRelease), request: requestSha256, fields: requestFieldsDiffering(onRelease, r),
       note: 'the release workflow reads the request from the Release: run the same prepare again' });
     const candidate = deliverySubject(r, requestSha256);
-    const guarded = packageGenerationOf(r.version) >= 25;
+    const guarded = versionOrderOf(r.version) >= 25;
     const durable = candidateDirectory(path.dirname(request), tag);
     const workflow = limit => deps.fleetWorkflow ?? deliveryWorkflowClient({ runGh: boundedGh(limit), sleep });
     // the Owner's acceptance: one fleet.accept Grant on this request (accept-door.mjs), read anonymously; opened once when the door has none open
@@ -1921,7 +1927,7 @@ export async function publishCommit({ commit, dir, out, images, transportBase, p
   let prepared;
   if (build) {
     const { release: { source } } = await readBuild(dir);
-    check(source.commit === commit && packageGenerationOf(source.version) >= STAGED_PREFLIGHT_GENERATION, 'PREPARE_BUILD_NOT_THIS_COMMIT', source.commit);
+    check(source.commit === commit && versionOrderOf(source.version) >= STAGED_PREFLIGHT_VERSION, 'PREPARE_BUILD_NOT_THIS_COMMIT', source.commit);
     const request = path.join(out, `${source.release_tag}.acceptance-request.json`);
     const bytes = await readOrNull(request);
     if (bytes) {
@@ -1982,7 +1988,7 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
     migrations: ringNotJudged('admission') }, evidence: null, error }))
     .then(outcome => ({ rings: outcome.rings, evidence: outcome.evidence, error: releaseRefusalOf(outcome) }));   // never rejects
   // The registry (step 4) is judged once per prepare: at step 4, or at the join below when another ring refused first.
-  let generation = null, localPassed = false, staged = null, registry = null;
+  let order = null, localPassed = false, staged = null, registry = null;
   const judgeRegistry = args => (registry ??= preflightStaged(args).then(value => ({ value }), error => ({ error })));
   const join = {
     staged: value => { staged = value; },
@@ -1993,10 +1999,10 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
     },
   };
   try {
-    const generationTags = deps.generationTags ?? githubGenerationTags(ghCommand, repo);
+    const versionTags = deps.versionTags ?? githubVersionTags(ghCommand, repo);
     const existing = await fs.stat(dir).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
     if (!existing) {
-      const version = await allocatePackageGeneration(generationTags, { now: deps.clock ?? Date.now, ...(deps.isAncestor ? { isAncestor: deps.isAncestor } : {}) });
+      const version = await allocatePackageVersion(versionTags, { now: deps.clock ?? Date.now, ...(deps.isAncestor ? { isAncestor: deps.isAncestor } : {}) });
       await fs.mkdir(path.dirname(dir), { recursive: true });
       const scratch = await fs.mkdtemp(path.join(path.dirname(dir), '.fleet-build-'));
       const built = path.join(scratch, 'build');
@@ -2007,18 +2013,18 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
         await fs.rm(scratch, { recursive: true, force: true });
       }
     }
-    const meta = (await fs.readdir(dir)).filter(n => new RegExp(`^fleet-node-${PACKAGE_VERSION_BODY}\\.release\\.json$`).test(n));
+    const meta = (await fs.readdir(dir)).filter(n => new RegExp(`^fleet-node-(?:${VERSION_BODY}|${LEGACY_VERSION_BODY})\\.release\\.json$`).test(n));
     check(meta.length === 1, 'PUBLISH_BUILD_DIR_REFUSED');
     const { release } = await readBuild(dir);
     const s = release.source;
-    generation = packageGenerationOf(s.version);
-    check(!requireDelivery || packageGenerationOf(s.version) >= STAGED_PREFLIGHT_GENERATION, 'FLEET_DELIVERY_GENERATION_REFUSED');
-    check(s.commit === commit && packageGenerationOf(s.version) > BASELINE_GENERATION, 'PREPARE_BUILD_NOT_THIS_COMMIT', s.commit);
+    order = versionOrderOf(s.version);
+    check(!requireDelivery || versionOrderOf(s.version) >= STAGED_PREFLIGHT_VERSION, 'FLEET_DELIVERY_VERSION_REFUSED');
+    check(s.commit === commit && versionOrderOf(s.version) > BASELINE_VERSION, 'PREPARE_BUILD_NOT_THIS_COMMIT', s.commit);
     const beforePublish = async () => {
       localPassed = true;
       const { evidence, error: refused } = await reconciled;
       if (refused) throw refused;   // any production ring not PASS stops here, before any tag, Release or index write
-      if (deps.admitRelease || packageGenerationOf(s.version) < STAGED_PREFLIGHT_GENERATION) return evidence;
+      if (deps.admitRelease || versionOrderOf(s.version) < STAGED_PREFLIGHT_VERSION) return evidence;
       // 逐项报全（任务 9d29171f）；dispatched 不是数组时只报它自己，migrationRunId 那一行无从比对。
       const code = 'FLEET_RELEASE_ADMISSION_REFUSED', dispatched = Array.isArray(evidence?.dispatched) ? evidence.dispatched : null;
       const checks = checksOf([
@@ -2031,13 +2037,13 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
       check(!checks.length, code, { checks });
       return { ...evidence, repository: repo, commit, status: 'PASS' };
     };
-    return await prepare({ ...options, version: s.version, dir, out, repo, ghCommand, deps: { ...deps, generationTags } }, beforePublish, join);
+    return await prepare({ ...options, version: s.version, dir, out, repo, ghCommand, deps: { ...deps, versionTags } }, beforePublish, join);
   } catch (error) {
     const { rings: production, evidence, error: releaseError } = await reconciled;
     const judged = registry && await registry;
     // A package before the staged preflight, and a failure past the join (the registry judged and passed, or no ring of the join at
     // fault), are reported as before.
-    if ((generation !== null && generation < STAGED_PREFLIGHT_GENERATION) || (localPassed && error !== releaseError && error !== judged?.error)) {
+    if ((order !== null && order < STAGED_PREFLIGHT_VERSION) || (localPassed && error !== releaseError && error !== judged?.error)) {
       if (!releaseError || releaseError === error) throw error;
       fail('FLEET_PREPARE_AND_RELEASE_FAILED', { prepare: refusalOf(error), release: refusalOf(releaseError) });
     }

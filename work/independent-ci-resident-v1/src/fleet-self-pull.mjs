@@ -11,7 +11,7 @@ import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
 import { readSized } from './read-sized.mjs';
 import { ownInstallHold } from './install-hold.mjs';
-import { packageGenerationOf } from './selfcheck.mjs';
+import { versionOrderOf } from './selfcheck.mjs';
 import { fetchFleetReleaseAsset, restoreTransport, sha256File, TRANSPORT } from '../rollout/fleet/fetch.mjs';
 import { deliveryAssetManifestName, deliveryDigests, IMAGE_STORE_TAG, NODE_ENTRY, storeAssetName } from '../rollout/fleet/delivery-assets.mjs';
 import { readTar } from '../rollout/fleet/tar.mjs';
@@ -30,27 +30,31 @@ const TARGET_FIELDS = ['repository', 'version', 'grant_id', 'receipt_id', 'accep
 export const targetFingerprint = target => Object.fromEntries(TARGET_FIELDS.map(field => [field, target[field] ?? null]));
 export const matchesFleetTarget = (fingerprint, target) => !!target && TARGET_FIELDS.every(field =>
   fingerprint?.[field] === (target[field] ?? null));
-const needsSeal = target => packageGenerationOf(target.version) >= 25n;
+// 版本 ≥ 25 才要封存封条；读不出版本串时按不需要封存（与旧行为一致）。
+const needsSeal = target => (versionOrderOf(target.version) ?? 0n) >= 25n;
 const read = async (filename, limit = SMALL) => {
   try { return JSON.parse(await readBounded(filename, limit, 'FLEET_READ_REFUSED')); }
   catch { return null; }
 };
 
-// d81efffe：已装包名。带外重装（bootstrap -From）不产生 Broker 投递证据链，台账到不了 CURRENT；已装版本以本机包名为准：
-// install\install-receipt.json（bootstrap 的安装回执）与 config\installed-package.json（首装/升级的已装包标记）各带一个
-// installedPackage。upgrade\current.json 只有代次与摘要、没有包名，不参与。
+// d81efffe：已装版本。带外重装（bootstrap -From）不产生 Broker 投递证据链，台账到不了 CURRENT；已装版本以本机版本串为准：
+// install\install-receipt.json（bootstrap 的安装回执）与 config\installed-version.json（首装/升级的已装标记）各带一个已装记录。
+// 过渡期两名都读：旧名 config\installed-package.json 与旧键 installedPackage 照读，两台重装完成后删（方案 §4.2）。
+// upgrade\current.json 只有本机升级序号与摘要、没有版本串，不参与。
+const INSTALLED_RECORD_FILES = [['install', 'install-receipt.json'], ['config', 'installed-version.json'], ['config', 'installed-package.json']];
 async function installedPackageVersion(root) {
-  for (const file of [path.join(root, 'install', 'install-receipt.json'), path.join(root, 'config', 'installed-package.json')]) {
-    const version = (await read(file, 1024 * 1024))?.installedPackage?.version;
-    if (packageGenerationOf(version) !== null) return version;
+  for (const parts of INSTALLED_RECORD_FILES) {
+    const doc = await read(path.join(root, ...parts), 1024 * 1024);
+    const version = (doc?.installedVersion ?? doc?.installedPackage)?.version;
+    if (versionOrderOf(version) !== null) return version;
   }
   return null;
 }
-// 已装达到 version：两者都是包名且已装代次不低于目标代次。读不出包名即按未达到（保守，不收口）。
+// 已装达到目标版本：两者都是版本串且已装版本不低于目标。读不出版本串即按未达到（保守，不收口）。
 async function installedReached(root, version) {
-  const target = packageGenerationOf(version);
+  const target = versionOrderOf(version);
   if (target === null) return false;
-  const installed = packageGenerationOf(await installedPackageVersion(root));
+  const installed = versionOrderOf(await installedPackageVersion(root));
   return installed !== null && installed >= target;
 }
 
@@ -266,7 +270,7 @@ export function companionSelfPull({ root, repository, clock = Date.now, download
       }
       await writeObservation(ready, { grantId: target.grant_id });
       // The pointer is only a lookup hint; the next delta re-hashes the base.
-      if (packageGenerationOf(target.version) !== null) {
+      if (versionOrderOf(target.version) !== null) {
         await writeObservation(basePointer, { repository, version: target.version, request_sha256: target.request_sha256 }).catch(() => {});
       }
       done = targetFingerprint(target);
@@ -340,8 +344,8 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
   }
   // d81efffe 返修：带外重装（bootstrap -From）给不出 Broker 结果、回归回执与投递读回，但给得出本机 Linux 实况。
   // 已有 Broker 结果（reply 非 null）时一律走上面的证据链（缺哪样就停在 VERIFYING），这里不收口；
-  // 带外收口要求已装包名达标，且 reinstallProjection COMPLETE 路径的 Linux 实况条件逐项合格——
-  // 防的是 install-resident.ps1 装包时已把目标版本写进 config\installed-package.json、Linux 还没读回就提前 CURRENT。
+  // 带外收口要求已装版本达标，且 reinstallProjection COMPLETE 路径的 Linux 实况条件逐项合格——
+  // 防的是 install-resident.ps1 装包时已把目标版本写进 config\installed-version.json、Linux 还没读回就提前 CURRENT。
   if (reply === null && installed && await installedReached(root, target.version)) {
     const linux = await read(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'));
     if (linux?.contract === 'clued.independent-ci.linux-version-facts/1' &&
@@ -420,7 +424,7 @@ export function residentSelfPull({ root, repository, clock = Date.now,
     }
     const last = await read(ledger);
     if (last?.reinstall && !matchesFleetTarget(last.targetFingerprint, view?.fleetTarget)) {
-      // d81efffe：台账是旧目标写的。已装包名已达旧台账的 targetVersion（带外重装到位）就收口 CURRENT；
+      // d81efffe：台账是旧目标写的。已装版本已达旧台账的 targetVersion（带外重装到位）就收口 CURRENT；
       // 未达到且 Broker 观测着别的对象时删台账（fleetPullView 对缺失返回 null、不发通知）；
       // 观测暂缺（view 为 null）时照旧保留台账、只去掉 reinstall 字段。
       if (await installedReached(root, last.targetVersion)) {
@@ -437,8 +441,8 @@ export function residentSelfPull({ root, repository, clock = Date.now,
     const maintenance = target.holder_package?.maintenance;
     const projected = await reinstallProjection(root, deliveryRoot, target, clock);
     // d81efffe：到 CURRENT 的路只有两条——reinstallProjection 的 COMPLETE（含其带外路径：无 Broker 结果、
-    // 已装达标且本机 Linux 实况全合格），或根本没有进行中的交付（projected 为 null）且已装包名已达目标。
-    // 返修：VERIFYING 不再只凭原始标记收口——install-resident.ps1 装包时就把目标版本写进 config\installed-package.json，
+    // 已装达标且本机 Linux 实况全合格），或根本没有进行中的交付（projected 为 null）且已装版本已达目标。
+    // 返修：VERIFYING 不再只凭原始标记收口——install-resident.ps1 装包时就把目标版本写进 config\installed-version.json，
     // Linux 读回之前那不是“已核验的已装包事实”；带外收口移进 reinstallProjection，连同 Linux 实况条件一起核。
     if (projected?.phase === 'COMPLETE'
         || (projected === null && await installedReached(root, target.version))) {
