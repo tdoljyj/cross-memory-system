@@ -269,6 +269,9 @@ test("production plaintext backup uses job scratch and retains only its encrypte
   assert.match(step.run, /encrypted_path="\$evidence_dir\/clued-production-pre-migration\.dump\.enc"/);
   assert.match(step.run, /-v "\$backup_tmp:\/backup"/);
   assert.match(step.run, /node scripts\/verify-production-backup-scope\.mjs "\$backup_container" "\$backup_tmp"/);
+  assert.equal(step.env.WHIMWREN_MIGRATION_DATABASE_URL, "${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}");
+  assert.equal(step.env.WHIMWREN_ATTESTATION_DATABASE_URL, undefined);
+  assert.match(step.run, /database_url=\$\(node -e 'const url = new URL\(process\.env\.WHIMWREN_MIGRATION_DATABASE_URL\)/);
   assert.match(step.run, /docker rm -f "\$backup_container"/);
   assert.match(step.run, /"\$scope_proof"/);
   assert.doesNotMatch(step.run, /--table=/);
@@ -639,7 +642,7 @@ test("backup cleanup retains verified evidence and refuses a producer it cannot 
     mkdirSync(cwd);
     const child = spawnSync("bash", ["-c", script], { cwd, encoding: "utf8", env: {
       ...process.env, PATH: bin + ":/usr/bin:/bin", RUNNER_TEMP: root,
-      WHIMWREN_ATTESTATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", WHIMWREN_PRODUCTION_BACKUP_KEY: "fixture-only-key",
+      WHIMWREN_MIGRATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", WHIMWREN_PRODUCTION_BACKUP_KEY: "fixture-only-key",
       GITHUB_SHA: "fixture-source", MOCK_FAILURE: failure, TEST_NODE_BINARY: process.execPath,
     } });
     assert.equal(child.status === 0, failure === "none", child.stderr);
@@ -714,7 +717,7 @@ for (const phase of ["container-start", "encrypt"]) test("backup cancellation du
   mockCommand(bin, "openssl", 'touch "$MOCK_READY"\nsleep 30');
   const child = spawn("bash", ["-c", script], { cwd: base, detached: true, stdio: ["ignore", "ignore", "pipe"], env: {
     ...process.env, PATH: bin + ":/usr/bin:/bin", RUNNER_TEMP: root, MOCK_READY: marker,
-    WHIMWREN_ATTESTATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", WHIMWREN_PRODUCTION_BACKUP_KEY: "fixture-only-key", GITHUB_SHA: "fixture-source",
+    WHIMWREN_MIGRATION_DATABASE_URL: "postgresql://fixture:fixture@invalid.test/db", WHIMWREN_PRODUCTION_BACKUP_KEY: "fixture-only-key", GITHUB_SHA: "fixture-source",
     MOCK_FAILURE: phase, MOCK_REMOVAL_MARKER: removed, TEST_NODE_BINARY: process.execPath,
   } });
   let finished = false, stderr = "";
