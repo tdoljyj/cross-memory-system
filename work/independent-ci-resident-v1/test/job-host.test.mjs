@@ -228,7 +228,7 @@ test('the companion answers a timed-out bundle with its job tree, then answers l
   const quiet = await box.send('linux-quiescence', { batchId: BATCH }, 2 * 60_000);
   const runs = [];
   const run = async (a, o) => {
-    runs.push([a.at(-1), o.timeoutMs]);
+    runs.push([a.includes('-BatchId') ? 'build-bundle' : 'linux-quiescence', o.timeoutMs]);
     if (a.includes('-BatchId')) return { code: null, stdout: '', stderr: '', timedOut: true, tree: 'zero' };
     return { code: 0, stdout: JSON.stringify({ linuxUnitsInactive: true, containersZero: true, pendingJobsQuiet: true }), stderr: '' };
   };
@@ -238,7 +238,10 @@ test('the companion answers a timed-out bundle with its job tree, then answers l
   assert.deepEqual([b.contract, b.ok, b.code, b.jobTree], [RESPONSE_CONTRACT, false, 'BUNDLE_UNAVAILABLE', 'zero']);
   const q = await box.poll(quiet);
   assert.deepEqual([q.ok, q.proof, q.jobTree], [true, { linuxUnitsInactive: true, containersZero: true }, null]);
-  assert.deepEqual(runs.map(r => r[1]), [30 * 60_000, 30_000]);
+  // The probe lane (takeProbes) and the request loop run side by side, so which one calls run first is not fixed (on Linux
+  // the probe does): each kind gets its own limit, once.
+  assert.equal(runs.length, 2);
+  assert.deepEqual(Object.fromEntries(runs), { 'build-bundle': 30 * 60_000, 'linux-quiescence': 30_000 });
 });
 
 test('a relay call past its limit: the pump refuses as before, and its blocked hand-over can now run (no busy runner)', async t => {
