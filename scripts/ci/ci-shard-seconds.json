@@ -407,6 +407,7 @@
   "apps/whimwren-cloud/tests/whimwren-b8-resource-role-dual-db.test.mjs": 45,
   "apps/whimwren-cloud/tests/whimwren-b8-role-successors-db.test.mjs": 60,
   "apps/whimwren-cloud/tests/whimwren-cv1-stop-db.test.mjs": 60,
+  "apps/whimwren-cloud/tests/whimwren-drop-old-roles-db.test.mjs": 60,
   "apps/whimwren-cloud/tests/whimwren-internal-function-names-db.test.mjs": 60,
   "apps/whimwren-cloud/tests/whimwren-internal-strings-db.test.mjs": 60,
   "apps/whimwren-cloud/tests/work-claim-exemption-ui.test.mjs": 1,
