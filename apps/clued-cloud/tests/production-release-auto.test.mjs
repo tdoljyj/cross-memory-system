@@ -13,7 +13,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { RELEASE_INPUTS, isReleaseInput, main as planMain, planRelease } from '../scripts/release-plan.mjs';
-import { HALT_AFTER_ROLLBACKS, HALT_JOB, HALT_STEP, RELEASE_JOB, ROLLBACK_STEP, FIRST_DEPLOY_STEP, STATUS_ISSUE_TITLE,
+import { HALT_AFTER_ROLLBACKS, HALT_JOB, HALT_STEP, RELEASE_JOB, ROLLBACK_JOB, HANDOFF_STEP, ROLLBACK_STEP, FIRST_DEPLOY_STEP, STATUS_ISSUE_TITLE,
   WORKFLOW_FILE, classifyRun, decide, decideHalt, halt as haltRun } from '../scripts/release-halt.mjs';
 import { WRANGLER_CONFIGS } from '../scripts/release-worker-versions.mjs';
 import { compilePublisherSource } from '../../../scripts/ci/clued-production-publisher-source.mjs';
@@ -151,7 +151,9 @@ const RELEASE_JOB_CONDITION = "!cancelled() && github.ref == 'refs/heads/main' &
 
 test('C2-2: the release workflow has no push trigger and no job of its own for the automatic release', () => {
   assert.deepEqual(Object.keys(releaseWorkflow.on).sort(), ['workflow_call', 'workflow_dispatch']);
-  assert.deepEqual(Object.keys(releaseWorkflow.jobs).sort(), ['previous-interfaces', 'release']);
+  // Task 57445713 (方案甲): the rollback runs in its own job after the release job, never on a push of its own.
+  assert.deepEqual(Object.keys(releaseWorkflow.jobs).sort(), ['previous-interfaces', 'release', 'rollback']);
+  assert.equal(releaseWorkflow.jobs.rollback.needs, 'release');
   assert.equal(releaseWorkflow.jobs.release.needs, 'previous-interfaces');
   assert.equal(releaseWorkflow.jobs.release.env, undefined, 'every step still reads inputs.mode');
   assert.doesNotMatch(releaseText, /RELEASE_MODE: \$\{\{ inputs\.mode \|\|/);
@@ -305,16 +307,21 @@ test('every file the Worker sources import is a release input', async () => {
 
 const job = (name, steps) => ({ name, steps: Object.entries(steps).map(([step, conclusion]) => ({ name: step, conclusion })) });
 const GATE_STEP = "Require main's tip with every required check green";
-const releasedRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [ROLLBACK_STEP]: 'skipped' })];
-const rolledBackRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [ROLLBACK_STEP]: 'success' })];
-const rollbackFailedRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'failure', [ROLLBACK_STEP]: 'failure' })];
-const refusedRun = [job(RELEASE_JOB, { [GATE_STEP]: 'failure', [FIRST_DEPLOY_STEP]: 'skipped', [ROLLBACK_STEP]: 'skipped' })];
+// Task 57445713 (方案甲): the release job hands the rollback over (HANDOFF_STEP); the rollback job rolls back (ROLLBACK_STEP).
+const releasedRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'skipped' })];
+const rolledBackRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'success' }),
+  job(ROLLBACK_JOB, { [ROLLBACK_STEP]: 'success' })];
+const rollbackFailedRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'failure', [HANDOFF_STEP]: 'success' }),
+  job(ROLLBACK_JOB, { [ROLLBACK_STEP]: 'failure' })];
+const refusedRun = [job(RELEASE_JOB, { [GATE_STEP]: 'failure', [FIRST_DEPLOY_STEP]: 'skipped', [HANDOFF_STEP]: 'skipped' })];
 const nothingRun = [job('hosted-migrate-plan', {})];
 const haltedJob = (conclusion) => job(HALT_JOB, { [HALT_STEP]: conclusion });
 
 test('C2-5: the halt disables clued-migrate-on-main and reads the automatic release by its called job\'s name', () => {
   assert.equal(WORKFLOW_FILE, 'clued-migrate-on-main.yml');
   assert.equal(RELEASE_JOB, 'release / release', 'the jobs API names a called job "<caller job> / <called job>"');
+  assert.equal(ROLLBACK_JOB, 'release / rollback');
+  assert.equal(releaseWorkflow.jobs.rollback.name, undefined);
   assert.equal(HALT_JOB, 'hosted-release-halt');
   assert.match(STATUS_ISSUE_TITLE, /clued-migrate-on-main/);
   // The jobs API names: the caller's release job (no name) calls the release workflow's release job (no name).
@@ -322,13 +329,17 @@ test('C2-5: the halt disables clued-migrate-on-main and reads the automatic rele
   assert.equal(releaseWorkflow.jobs.release.name, undefined);
   assert.equal(caller.jobs.halt.name, HALT_JOB);
   const releaseSteps = releaseWorkflow.jobs.release.steps.map((step) => step.name);
-  for (const step of [ROLLBACK_STEP, FIRST_DEPLOY_STEP, GATE_STEP]) assert.ok(releaseSteps.includes(step), step);
+  for (const step of [HANDOFF_STEP, FIRST_DEPLOY_STEP, GATE_STEP]) assert.ok(releaseSteps.includes(step), step);
+  assert.ok(!releaseSteps.includes(ROLLBACK_STEP), 'the release job no longer rolls back itself');
+  assert.ok(releaseWorkflow.jobs.rollback.steps.map((step) => step.name).includes(ROLLBACK_STEP), ROLLBACK_STEP);
   assert.ok(releaseSteps.indexOf(GATE_STEP) < releaseSteps.indexOf(FIRST_DEPLOY_STEP), 'the gate decides before any deploy');
   // A migrate call's release job is not a release attempt, whatever its steps did.
-  const migrateRun = [job('migrate / release', { [FIRST_DEPLOY_STEP]: 'success', [ROLLBACK_STEP]: 'success' })];
+  const migrateRun = [job('migrate / release', { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'success' }),
+    job('migrate / rollback', { [ROLLBACK_STEP]: 'success' })];
   assert.equal(classifyRun(migrateRun).outcome, 'not_attempted');
   assert.equal(classifyRun([...migrateRun, ...rolledBackRun]).outcome, 'rolled_back');
-  assert.equal(classifyRun([job('release', { [FIRST_DEPLOY_STEP]: 'success', [ROLLBACK_STEP]: 'success' })]).outcome, 'not_attempted');
+  assert.equal(classifyRun([job('release', { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'success' }),
+    job('rollback', { [ROLLBACK_STEP]: 'success' })]).outcome, 'not_attempted');
 });
 
 test('C2-5: in clued-migrate-on-main the halt job alone may write; no job of the release workflow writes', () => {
@@ -364,7 +375,15 @@ test('C2-8: a run refused at the gate (not_tip, a check not green) deployed noth
 test('a run is classified by its release job: rolled back, rollback failed, released, or nothing deployed', () => {
   assert.equal(classifyRun(rolledBackRun).outcome, 'rolled_back');
   assert.equal(classifyRun(rollbackFailedRun).outcome, 'rollback_failed');
-  assert.equal(classifyRun([job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [ROLLBACK_STEP]: 'cancelled' })]).outcome, 'rollback_failed');
+  // A hand-over the rollback job did not finish halts: its rollback step cancelled, skipped (an earlier step of the job
+  // failed) or absent (the job never ran), and a hand-over step that itself failed or was cancelled.
+  const handed = (handoff, rollbackJob) => classifyRun([job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: handoff }),
+    ...rollbackJob === null ? [] : [job(ROLLBACK_JOB, rollbackJob)]]).outcome;
+  for (const conclusion of ['cancelled', 'skipped', 'failure']) assert.equal(handed('success', { [ROLLBACK_STEP]: conclusion }), 'rollback_failed', conclusion);
+  assert.equal(handed('success', null), 'rollback_failed', 'the rollback job never ran');
+  assert.equal(handed('success', {}), 'rollback_failed', 'the rollback job ended before its rollback step');
+  for (const conclusion of ['failure', 'cancelled']) assert.equal(handed(conclusion, null), 'rollback_failed', conclusion);
+  assert.equal(handed('skipped', null), 'released');
   assert.equal(classifyRun(releasedRun).outcome, 'released');
   assert.equal(classifyRun(nothingRun).outcome, 'not_attempted');
   assert.equal(classifyRun([...rolledBackRun, haltedJob('success')]).halted, true);
@@ -409,7 +428,8 @@ test('C2-5: decide looks back over one page of clued-migrate-on-main\'s push run
     const summary = path.join(directory, 'summary'), output = path.join(directory, 'output');
     const env = { GITHUB_API_URL: 'https://api.example', GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't', GITHUB_RUN_ID: '30',
       GITHUB_STEP_SUMMARY: summary, GITHUB_OUTPUT: output };
-    const migrateOnly = [job('hosted-migrate-plan', {}), job('migrate / release', { [ROLLBACK_STEP]: 'success' })];
+    const migrateOnly = [job('hosted-migrate-plan', {}), job('migrate / release', { [HANDOFF_STEP]: 'success' }),
+      job('migrate / rollback', { [ROLLBACK_STEP]: 'success' })];
     const calls = [];
     const decision = await decide({ env, fetchImpl: fakeGitHub({ 30: rolledBackRun, 20: migrateOnly, 10: refusedRun, 5: rolledBackRun }, calls) });
     assert.deepEqual(decision, { halt: true, reason: 'consecutive_rollbacks' });

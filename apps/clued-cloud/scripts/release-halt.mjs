@@ -2,8 +2,9 @@
 //
 // After the release job of a clued-migrate-on-main.yml run (its first attempt), that workflow's halt job decides from the
 // Actions API alone whether to stop it, in exactly two cases:
-//   - rollback_failed: the rollback step failed (a rollback that did not restore, or whose final reading disagreed,
-//     fails it) or did not finish;
+//   - rollback_failed: the release job handed the rollback over and the rollback job's rollback step did not succeed (a
+//     rollback that did not restore, or whose final reading disagreed, fails it; one that never ran or did not finish
+//     counts the same), or the hand-over step itself failed;
 //   - consecutive_rollbacks: this run and the automatic runs before it, HALT_AFTER_ROLLBACKS commits in a row, each
 //     ended in a rollback. Runs that deployed nothing neither count nor break the row; a run that released, or that
 //     halted (the Owner re-enabled the workflow after it), ends the look back.
@@ -22,6 +23,10 @@ import { readEdgeCommits } from './release-worker-versions.mjs';
  * so its id) called by clued-migrate-on-main's release job. "migrate / release" is a migration, never a release attempt.
  */
 export const RELEASE_JOB = 'release / release';
+// Task 57445713 (方案甲): the release job only hands the rollback over; the rollback job, which a cancellation does not
+// mark, rolls back. Both are named "release / <job id>" by the jobs API.
+export const ROLLBACK_JOB = 'release / rollback';
+export const HANDOFF_STEP = 'Hand the Worker rollback to the rollback job';
 export const ROLLBACK_STEP = 'Roll back the Workers after a failed deploy or verification';
 export const FIRST_DEPLOY_STEP = 'Deploy Clued PDF extractor Worker';
 export const HALT_STEP = 'Disable this workflow and tell the Owner';
@@ -36,10 +41,11 @@ const ATTEMPTED = new Set(['success', 'failure', 'cancelled']);
 /** classifyRun(jobs) -> { outcome: 'rolled_back' | 'rollback_failed' | 'released' | 'not_attempted', halted } */
 export function classifyRun(jobs) {
   const release = jobs.find((job) => job.name === RELEASE_JOB);
-  const rollback = conclusionOf(release, ROLLBACK_STEP);
+  const handoff = conclusionOf(release, HANDOFF_STEP);
+  const rollback = conclusionOf(jobs.find((job) => job.name === ROLLBACK_JOB), ROLLBACK_STEP);
   const deploy = conclusionOf(release, FIRST_DEPLOY_STEP);
-  const outcome = rollback === 'success' ? 'rolled_back'
-    : rollback === 'failure' || rollback === 'cancelled' ? 'rollback_failed'
+  const outcome = handoff === 'success' ? (rollback === 'success' ? 'rolled_back' : 'rollback_failed')
+    : handoff === 'failure' || handoff === 'cancelled' ? 'rollback_failed'
       : ATTEMPTED.has(deploy) ? 'released' : 'not_attempted';
   const halted = conclusionOf(jobs.find((job) => job.name === HALT_JOB), HALT_STEP) === 'success';
   return { outcome, halted };
@@ -110,8 +116,7 @@ export async function halt({ env = process.env, fetchImpl = globalThis.fetch, re
   let disableError = null;
   try { await call('PUT', `/actions/workflows/${WORKFLOW_FILE}/disable`); } catch (error) { disableError = error; }
   const jobs = await firstAttemptJobs(call, Number(env.GITHUB_RUN_ID)).catch(() => []);
-  const release = jobs.find((job) => job.name === RELEASE_JOB);
-  const failed = (release?.steps ?? []).filter((step) => step.conclusion === 'failure' || step.conclusion === 'cancelled').map((step) => step.name);
+  const failed = jobs.filter((job) => job.name === RELEASE_JOB || job.name === ROLLBACK_JOB).flatMap((job) => job.steps ?? []).filter((step) => step.conclusion === 'failure' || step.conclusion === 'cancelled').map((step) => step.name);
   const edge = await readEdges().catch((error) => ({ error: error?.message ?? String(error) }));
   const served = Object.entries(edge).map(([name, value]) => `- ${name}：${value?.source_commit ? `\`${value.source_commit}\`` : `读不到（${value?.error ?? value}）`}`);
   const run = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 const text=fs.readFileSync(new URL('../../.github/workflows/clued-cloud-production-release.yml',import.meta.url),'utf8');
-// The rollback step's own `if:` line (between its name and the next step).
-const at=text.indexOf('- name: Roll back the Workers after a failed deploy or verification');
+// The rollback condition's own `if:` line (between its name and the next step). Task 57445713: the release job's step that
+// hands the rollback to the rollback job keeps it; the rollback job runs on that step's output.
+const at=text.indexOf('- name: Hand the Worker rollback to the rollback job');
 const block=at<0?'':text.slice(at,text.indexOf('\n      - name:',at+1));
 const condition=/\n\s+if: (.*)/.exec(block)?.[1];
 // Evaluate the condition for a job state; only the functions and operators this condition uses are supported.

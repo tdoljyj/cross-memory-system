@@ -295,9 +295,10 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                 # Legacy debt only shrinks: the successor keeps the one release job, and the replay job is pinned as
                 # long-term hosted on windows-2025 (a job is either legacy debt or long-term hosted, never both).
                 _, jobs, _ = policy.split_workflow(text)
-                self.assertEqual(set(jobs), {"previous-interfaces", "release"})
+                # Task 57445713 (方案甲): and the rollback job, long-term hosted on ubuntu-24.04 like the replay job.
+                self.assertEqual(set(jobs), {"previous-interfaces", "release", "rollback"})
                 self.assertEqual(set(successor["successor"]["jobs"]), {"release"})
-                self.assertEqual(set(policy.LONG_TERM_HOSTED_JOBS[filename]["jobs"]), {"previous-interfaces"})
+                self.assertEqual(set(policy.LONG_TERM_HOSTED_JOBS[filename]["jobs"]), {"previous-interfaces", "rollback"})
                 self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS[(filename, "previous-interfaces")], "windows-2025")
                 self.assertEqual(policy.classify_route(filename, "previous-interfaces",
                                                        policy.job_fields(jobs["previous-interfaces"]))[0], "hosted")
@@ -599,17 +600,20 @@ class LongTermHostedTests(unittest.TestCase):
                           ("clued-boarding.yml", "contract-placement"), ("clued-boarding.yml", "affected-plan"),
                           ("clued-boarding.yml", "affected-part"), ("clued-boarding.yml", "affected-part-windows"),
                           ("clued-boarding.yml", "affected-tests"), ("clued-vuln-scan.yml", "scan"),
-                          ("clued-cloud-production-release.yml", "previous-interfaces")})
-        self.assertEqual(report["long_term_hosted_jobs"], 10)
+                          ("clued-cloud-production-release.yml", "previous-interfaces"),
+                          ("clued-cloud-production-release.yml", "rollback")})
+        self.assertEqual(report["long_term_hosted_jobs"], 11)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
                          {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"})
         self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
                          {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
-                          ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025"})
+                          ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
+                          ("clued-cloud-production-release.yml", "rollback"): "ubuntu-24.04"})
         self.assertEqual({(row["job"], row["runs_on"], row["legacy_migration_debt"], row["long_term_hosted"])
                           for row in next(w for w in report["workflows"]
                                           if w["workflow"] == "clued-cloud-production-release.yml")["jobs"]},
-                         {("previous-interfaces", "windows-2025", False, True), ("release", "ubuntu-24.04", True, False)})
+                         {("previous-interfaces", "windows-2025", False, True), ("release", "ubuntu-24.04", True, False),
+                          ("rollback", "ubuntu-24.04", False, True)})
         self.assertEqual({(row["job"], row["runs_on"], row["long_term_hosted"])
                           for row in next(w for w in report["workflows"] if w["workflow"] == "clued-boarding.yml")["jobs"]},
                          {("gitleaks", "ubuntu-24.04", True), ("trivy", "ubuntu-24.04", True),
