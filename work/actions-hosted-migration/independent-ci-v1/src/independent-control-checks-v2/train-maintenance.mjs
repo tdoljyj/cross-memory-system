@@ -765,7 +765,7 @@ async function observeSharedMember({ member, job, github, train, baseSha, boardi
   // Mechanical mode 'on' only (train.mechanical, train-mechanical-on.mjs): a conflict the train can finish itself goes on to
   // composition; anything else is returned here as before.
   if (pull.mergeable === false) {
-    const admitted = await train.mechanical?.admits({ member, mainSha: baseSha });
+    const admitted = await train.mechanical?.admits({ member, mainSha: baseSha, boarding });
     // Not read this time (network, 429, 5xx): the member waits, it is not returned.
     if (admitted === 'unknown') return { ready: false, code: 'MECHANICAL_UNREADABLE' };
     if (!admitted) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };

@@ -695,7 +695,7 @@ async function onBeat({ mechanical = { mode: 'on', maxAttemptsPerPr: 3 }, answer
   } };
   const mechanicalOn = {
     async prepare() { calls.push('prepare'); },
-    async admits() { calls.push('admits'); return admits; },
+    async admits({ boarding }) { calls.push(boarding ? 'admits' : 'admits_riding'); return admits; },
     async collides() { calls.push('collides'); return collides; },
     async step(input) {
       steps.push(input);
@@ -726,8 +726,11 @@ test('打开档：候选还没出结果时批停在组批中，不退回不推�
 
 test('打开档：步骤提交接进批里，暂存上测的就是它', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const { w, b, steps } = await onBeat({ answer: 'ready' });
+  const { w, b, steps, calls } = await onBeat({ answer: 'ready' });
   assert.equal(steps.length, 1);
+  // 上车时按上车问；已在批里再问时说明不是上车（读取故障不把它踢出这批）。
+  assert.equal(calls[0], 'admits', calls.join());
+  assert.ok(calls.includes('admits_riding'), calls.join());
   assert.ok(!w.effects.returned.includes(b.pr), JSON.stringify(w.effects.cleanups));
   assert.equal(w.effects.staging.length, 1, JSON.stringify(w.effects));
 });

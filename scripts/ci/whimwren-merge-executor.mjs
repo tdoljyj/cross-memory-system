@@ -38,7 +38,7 @@ import { HOLDERS_RPC, INDEPENDENT_CI_APP_ID, ciStateOf, ciWorkflows, independent
 import { effectiveRules, isCheckName, parseModeLabel, resolveMode } from "./merge-admission-policy.mjs";
 import { createExecutionQualifier } from "./whimwren-gated-proof-runtime.mjs";
 
-export const OPT_IN = /^\s*Whimwren-Auto-Merge:\s*([0-9a-f]{40})\s*$/im;
+export const OPT_IN = /^\s*(?:Whimwren|Clued)-Auto-Merge:\s*([0-9a-f]{40})\s*$/im;
 const VERIFIED_CHECK = "whimwren-admission-verified";
 
 // The head the pull request body opts in to auto-merge for, or null.

@@ -9,6 +9,9 @@ export const MECHANICAL_JOB = 'train-mechanical';
 // A run without a result for this long is given up, so a lost runner cannot hold the queue.
 export const MECHANICAL_RUN_TIMEOUT_MS = 30 * 60_000;
 const RUN_PAGES = 3;
+// The waits between the reads of one admission, and the time after which it is not read again.
+const ADMIT_PAUSES_MS = Object.freeze([1_000, 3_000]);
+const ADMIT_RETRY_LIMIT_MS = 30_000;
 // A run that ended without a result is the runner's or GitHub's trouble (a failed release command or verification ends in a
 // successful run whose result says so): it is dispatched again, at most max_attempts_per_pr times.
 const NO_RESULT = Object.freeze(['cancelled', 'skipped', 'failure', 'timed_out', 'startup_failure', 'stale']);
@@ -23,7 +26,8 @@ export function transientError(error) {
     || NETWORK.test(error?.cause?.code ?? error?.code ?? '');
 }
 
-export function createMechanicalOn({ config, git, actions, landing, log = () => {}, clock = Date.now }) {
+export function createMechanicalOn({ config, git, actions, landing, log = () => {}, clock = Date.now,
+  pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   if (config?.mode !== 'on') return null;
   const route = `/actions/workflows/${MECHANICAL_WORKFLOW}`;
   const limit = () => ({ signal: AbortSignal.timeout(10_000) });
@@ -111,17 +115,26 @@ export function createMechanicalOn({ config, git, actions, landing, log = () => 
     async prepare() {
       try { await git.prepare?.(); } catch (error) { say({ prepare_failed: why(error) }); }
     },
-    // A pull request GitHub calls unmergeable: true only when nothing the train refuses up front is in its way; 'unknown' when
-    // that could not be read this time.
-    async admits({ member, mainSha }) {
-      try {
-        await git.fetch([mainSha, member.headSha]);
-        const checked = await git.precheck({ previous: mainSha, head: member.headSha, main: mainSha });
-        if (!checked.ok) say({ pr: member.pr, head: member.headSha, refused: checked.reason });
-        return checked.ok === true;
-      } catch (error) {
-        say({ pr: member.pr, head: member.headSha, [transientError(error) ? 'unread' : 'refused']: why(error) });
-        return transientError(error) ? 'unknown' : false;
+    // A pull request GitHub calls unmergeable: true only when nothing the train refuses up front is in its way. While it is
+    // boarding, a read that keeps failing is read a few times and then refused: no run is dispatched for it, so no attempt would
+    // ever be counted and the train would skip the member for good. A member already in a batch is not put out for a failed
+    // read: 'unknown', the batch waits.
+    async admits({ member, mainSha, boarding = false }) {
+      const started = clock();
+      for (let read = 0; ; read++) {
+        try {
+          await git.fetch([mainSha, member.headSha]);
+          const checked = await git.precheck({ previous: mainSha, head: member.headSha, main: mainSha });
+          if (!checked.ok) say({ pr: member.pr, head: member.headSha, refused: checked.reason });
+          return checked.ok === true;
+        } catch (error) {
+          const waits = !boarding && transientError(error);
+          const again = boarding && transientError(error) && read < ADMIT_PAUSES_MS.length && clock() - started < ADMIT_RETRY_LIMIT_MS;
+          say({ pr: member.pr, head: member.headSha, [waits || again ? 'unread' : 'refused']: why(error) });
+          if (waits) return 'unknown';
+          if (!again) return false;
+          await pause(ADMIT_PAUSES_MS[read]);
+        }
       }
     },
     async collides({ previous, head }) {
