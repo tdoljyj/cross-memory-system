@@ -2707,6 +2707,62 @@ test("gate guard (Owner Decision 586181ec): PR #890's heartbeat matrix removal p
   assert.deepEqual(gateFindings(windowsToo, base), []);
 });
 
+test("gate guard (Whimwren rename B7): a heartbeat matrix whose runner_name only goes clued-ci- -> whimwren-ci- is unchanged", () => {
+  const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts", "ci", "fixtures", "heartbeat-pr890-strategy-shrink.v1.json"), "utf8"));
+  const base = fixture.head.text;
+  const renameAll = (text) => text.replace(/^( +- runner_name: )clued-ci-/gm, "$1whimwren-ci-");
+  const head = renameAll(base);
+  assert.equal((head.match(/runner_name: whimwren-ci-/g) ?? []).length, 4);
+  const BOTH = ["self_hosted_strategy_changed_ungated:windows-route", "self_hosted_strategy_changed_ungated:linux-route"];
+  const LINUX = ["self_hosted_strategy_changed_ungated:linux-route"];
+  const WINDOWS = ["self_hosted_strategy_changed_ungated:windows-route"];
+  // The rename alone, of every runner or of some, is no strategy change.
+  assert.deepEqual(gateFindings(head, base), []);
+  const oneRenamed = base.replace("runner_name: clued-ci-company-linux-02", "runner_name: whimwren-ci-company-linux-02");
+  assert.deepEqual(gateFindings(oneRenamed, base), []);
+  // Rename plus any other field change is still a change.
+  const relabelled = head.replace("route_label: runner-company-linux-02", "route_label: site-company");
+  assert.notEqual(relabelled, head);
+  assert.deepEqual(gateFindings(relabelled, base), LINUX);
+  const resited = head.replace("site_label: site-home", "site_label: site-company");
+  assert.deepEqual(gateFindings(resited, base), WINDOWS);
+  const failFast = head.replace(/(  linux-route:\n(?:.*\n)*?)      fail-fast: false\n/, "$1      fail-fast: true\n");
+  assert.notEqual(failFast, head);
+  assert.deepEqual(gateFindings(failFast, base), LINUX);
+  const recommented = head.replace("# site-company matches both", "# site-company matched both");
+  assert.notEqual(recommented, head);
+  assert.deepEqual(gateFindings(recommented, base), LINUX, "a comment change is a change");
+  // An entry added, with or without the rename, is a change.
+  const added = (text) => text.replace("            route_label: runner-company-linux-02\n",
+    "            route_label: runner-company-linux-02\n          - runner_name: whimwren-ci-company-linux-03\n            route_label: runner-company-linux-03\n");
+  assert.deepEqual(gateFindings(added(head), base), LINUX);
+  assert.deepEqual(gateFindings(added(base), base), LINUX);
+  // Any other prefix, another slot, a quoted value or the reverse direction is a change.
+  for (const to of ["wren-ci-", "whimwren-cd-", "Whimwren-ci-", "whimwren-ci-x-", "clued-ci-x-", ""]) {
+    const other = base.replace(/^( +- runner_name: )clued-ci-/gm, `$1${to}`);
+    assert.notEqual(other, base, to);
+    assert.deepEqual(gateFindings(other, base), BOTH, to);
+  }
+  const otherSlot = head.replace("runner_name: whimwren-ci-company-linux-02", "runner_name: whimwren-ci-company-linux-04");
+  assert.deepEqual(gateFindings(otherSlot, base), LINUX);
+  const quoted = head.replace("runner_name: whimwren-ci-company-linux-02", "runner_name: \"whimwren-ci-company-linux-02\"");
+  assert.deepEqual(gateFindings(quoted, base), LINUX);
+  assert.deepEqual(gateFindings(base, head), BOTH, "whimwren-ci- back to clued-ci- is not the allowance");
+  // Only runner_name: the same rename on another field is a change.
+  const otherField = base.replace("route_label: runner-company-linux-01", "route_label: clued-ci-x")
+    .replace(/^( +- runner_name: )clued-ci-/gm, "$1whimwren-ci-");
+  const otherFieldBase = base.replace("route_label: runner-company-linux-01", "route_label: clued-ci-x");
+  assert.deepEqual(gateFindings(otherField.replace("route_label: clued-ci-x", "route_label: whimwren-ci-x"), otherFieldBase), LINUX);
+  // A deletion alone still passes (Owner Decision 586181ec); a deletion with the rename is neither.
+  const dropHome = (text, name) => text.replace(`          - runner_name: ${name}-home-win-01\n            site_label: site-home\n`, "");
+  assert.deepEqual(gateFindings(dropHome(base, "clued-ci"), base), []);
+  assert.deepEqual(gateFindings(dropHome(head, "whimwren-ci"), head), []);
+  assert.deepEqual(gateFindings(dropHome(head, "whimwren-ci"), base), WINDOWS);
+  // The rest of the workflow is still judged: a raised timeout is a finding.
+  assert.deepEqual(gateFindings(head.replace(/timeout-minutes: 10/g, "timeout-minutes: 30"), base),
+    ["self_hosted_timeout_raised_ungated:windows-route", "self_hosted_timeout_raised_ungated:linux-route"]);
+});
+
 test("workflows (re-review 4, M2 and m6): renamed deploy secrets; admission side jobs check out the default branch", () => {
   const dir = path.join(ROOT, ".github", "workflows");
   for (const file of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {

@@ -1481,6 +1481,58 @@ function strategyShrinks(job, old) {
   return removed > 0;
 }
 
+// Whimwren rename B7 (formerly Clued): the self-hosted runners are renamed
+// clued-ci-<slot> -> whimwren-ci-<slot>, and the ungated runner-heartbeat
+// workflow names each runner in its matrix (runner_name, read by the job name
+// and EXPECTED_RUNNER_NAME). A named, narrow allowance, not a relaxation of
+// Owner Decision 586181ec: the head strategy counts as the base's when the only
+// difference is that matrix.include entries' runner_name values change from
+// `clued-ci-<rest>` to `whimwren-ci-<rest>` (same <rest>). Line for line, the
+// strategy text is the base's except those runner_name lines (plain values, no
+// quotes or comments); read as a tree, the base with those values renamed is
+// the head exactly (same keys, entries, order and every other field), and at
+// least one value was renamed. Entries added or removed alongside, other
+// fields, other prefixes, the reverse direction and any other change stay a
+// strategy change; a removal alone is still strategyShrinks.
+const RUNNER_RENAME_FROM = "clued-ci-";
+const RUNNER_RENAME_TO = "whimwren-ci-";
+const RUNNER_RENAME_LINE = /^( +(?:- +)?runner_name: +)clued-ci-([a-z0-9][a-z0-9-]*)$/;
+function strategyRenamesRunners(job, old) {
+  const head = strategyTree(job);
+  const base = strategyTree(old);
+  if (!head || !base) return false;
+  const headLines = strategyRegions(job).split("\n");
+  const baseLines = strategyRegions(old).split("\n");
+  if (headLines.length !== baseLines.length) return false;
+  let renamedLines = 0;
+  for (const [i, was] of baseLines.entries()) {
+    if (headLines[i] === was) continue;
+    const match = RUNNER_RENAME_LINE.exec(was);
+    if (!match || headLines[i] !== `${match[1]}${RUNNER_RENAME_TO}${match[2]}`) return false;
+    renamedLines += 1;
+  }
+  if (renamedLines === 0) return false;
+  // The base tree with each matrix.include runner_name that the head renames
+  // (and only those) renamed must be the head tree exactly.
+  const includeOf = (tree) => tree.map.find(([key]) => key === "matrix")?.[1]?.map
+    ?.find(([key]) => key === "include")?.[1]?.seq ?? [];
+  const renamed = JSON.parse(JSON.stringify(base));
+  const headInclude = includeOf(head);
+  let renamedValues = 0;
+  for (const [i, entry] of includeOf(renamed).entries()) {
+    for (const [j, field] of (entry.map ?? []).entries()) {
+      const was = field[1].scalar;
+      if (field[0] !== "runner_name" || typeof was !== "string" || !was.startsWith(RUNNER_RENAME_FROM)) continue;
+      const now = { scalar: RUNNER_RENAME_TO + was.slice(RUNNER_RENAME_FROM.length) };
+      const counterpart = headInclude[i]?.map?.[j];
+      if (!counterpart || counterpart[0] !== "runner_name" || JSON.stringify(counterpart[1]) !== JSON.stringify(now)) continue;
+      field[1] = now;
+      renamedValues += 1;
+    }
+  }
+  return renamedValues === renamedLines && JSON.stringify(renamed) === JSON.stringify(head);
+}
+
 // Findings for one workflow at the PR head; baseText is its base-branch
 // version, or null when the PR adds it. Existing ungated workflows (the
 // short checks of Owner Decision 75abfe80) stay ungated.
@@ -1530,9 +1582,12 @@ export function gateFindings(headText, baseText, { registeredPublisherTransition
         const regions = strategyRegions(job);
         // Review of b5234943 (M1): a base not read with certainty, or a strategy naming an alias, is never
         // excused as a shrink: the line reader may have seen a matrix the base never had.
+        // Whimwren rename B7: a strategy whose only change is runner_name
+        // clued-ci-<slot> -> whimwren-ci-<slot> counts as unchanged (strategyRenamesRunners).
         if (baseUnread || strategyHasAlias(regions) ||
           (((jobField(job, "strategy") ?? "").trim() !== (jobField(old, "strategy") ?? "").trim() ||
-          strategyRegion(job) !== strategyRegion(old) || regions !== strategyRegions(old)) && !strategyShrinks(job, old))) {
+          strategyRegion(job) !== strategyRegion(old) || regions !== strategyRegions(old)) &&
+          !strategyShrinks(job, old) && !strategyRenamesRunners(job, old))) {
           findings.push(`self_hosted_strategy_changed_ungated:${job.name}`);
         }
       }
