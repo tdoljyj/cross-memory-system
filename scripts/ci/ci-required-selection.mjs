@@ -1350,8 +1350,17 @@ let out = null;
 if (mode === 'commands') {
   if (m.SUITE_COMMANDS && Object.hasOwn(m.SUITE_COMMANDS, name)) {
     const list = m.SUITE_COMMANDS[name];
-    out = !Array.isArray(list) ? list : list.map((c) => (plain(c) && typeof m.expandArgv === 'function'
-      ? { cwd: c.cwd, argv: m.expandArgv(c.argv, { cwd: path.join(root, c.cwd), root, base: base || undefined, report, hosted: hosted === 'true', cores: Number(cores) }) } : c));
+    // declared keeps the list as written (placeholders unexpanded): a trusted {tests:<dir>} whose directory the checkout
+    // lacks is compared with it (trustedCommands). A command the candidate's own expandArgv cannot expand (a stale
+    // {tests:<dir>}) comes back unexpanded with its error, for the trusted side to decide or report.
+    out = !Array.isArray(list) ? list : list.map((c) => {
+      if (!plain(c) || typeof m.expandArgv !== 'function') return c;
+      try {
+        return { cwd: c.cwd, argv: m.expandArgv(c.argv, { cwd: path.join(root, c.cwd), root, base: base || undefined, report, hosted: hosted === 'true', cores: Number(cores) }), declared: c.argv };
+      } catch (error) {
+        return { cwd: c.cwd, argv: c.argv, declared: c.argv, expandError: String(error?.message ?? error) };
+      }
+    });
   }
 } else {
   out = Object.keys(m.SUITES?.[name] ?? {}).map((id) => ({ id,
@@ -1387,8 +1396,8 @@ function readCandidate(candidate, root, mode, name, { base, report, env }, what)
 // candidate's own list no longer naming it either (a consistent removal or rename) leaves it out with a notice; a command left
 // with no file does not run. Still named there, main lacks it once the change lands: the suite fails, starting nothing, naming
 // every such file, and on the train's staging branch as a terminal failure (a missing file stays missing when run again).
-// The files are the operands filterCommand accepts, as declared: a placeholder expands to files the checkout lists, so only a
-// named file can be missing; one with a wildcard is not judged.
+// The files are the operands filterCommand accepts, as declared: a named file with a wildcard is not judged; a {tests:<dir>}
+// placeholder (task 489152fa) is judged by its directory, absentTestsDirs below.
 export class ListedFilesMissing extends Error {
   constructor(id, files) {
     super(`候选清单仍列着、候选检出里却没有的文件：${files.join(', ')}（合入后 main 自己就缺，重跑不会变）；no command started`);
@@ -1397,6 +1406,24 @@ export class ListedFilesMissing extends Error {
 }
 const absentOperands = (command, root) => filterCommand(command, command.argv, new Set()).accepts
   .filter((file) => !/[*?\[\]{}]/.test(file) && !existsSync(path.join(root, file)));
+// Task 489152fa (PLAN-489152fa-B6PRE-20261219): a trusted {tests:<dir>} whose directory the candidate's checkout lacks
+// (a renamed or removed directory) is decided like a missing named file, before any command starts, serial and sharded
+// alike. The candidate still lists the directory when one of its commands, as written (declared), has a {tests:<dir>}
+// resolving to the same repository path: cwd and relative directory normalized, so another cwd or spelling of the same
+// directory counts. No candidate selector (candidate is this file): it lists what this file lists.
+const absentTestsDirs = (command, root) => command.argv.flatMap((arg) => {
+  const tests = TEST_LIST.exec(arg);
+  if (!tests) return [];
+  return existsSync(path.join(root, command.cwd, tests[1])) ? []
+    : [{ arg, repo: path.posix.join(posixPath(command.cwd), posixPath(tests[1])) }];
+});
+const declaredTestsDirs = (command) => {
+  const declared = Array.isArray(command.declared) && command.declared.every((arg) => typeof arg === 'string') ? command.declared : command.argv;
+  return declared.flatMap((arg) => {
+    const tests = TEST_LIST.exec(arg);
+    return tests ? [path.posix.join(posixPath(command.cwd), posixPath(tests[1]))] : [];
+  });
+};
 // The command without the files in gone; null when none of its files is left or it runs whole (a script with its test files).
 function withoutFiles(command, gone) {
   const kept = new Set(filterCommand(command, command.argv, new Set()).accepts.filter((file) => !gone.has(file)));
@@ -1404,25 +1431,41 @@ function withoutFiles(command, gone) {
   const [argv] = filterCommand(command, command.argv, kept).runs;
   return argv && filterCommand(command, argv, gone).matched.length === 0 ? { ...command, argv } : null;
 }
+// The command without the {tests:<dir>} arguments in gone; null when no test source is left. `node --test` with nothing
+// after it would run every test file under cwd, so such a command never runs.
+function withoutTestsDirs(command, gone) {
+  const argv = command.argv.filter((arg) => !gone.has(arg));
+  const source = argv.some((arg) => TEST_LIST.test(arg) || arg === '{unit-tests}' || arg === '{ci-script-tests}')
+    || filterCommand(command, argv, new Set()).accepts.length > 0;
+  return source ? { ...command, argv } : null;
+}
 function trustedCommands(id, root, own, candidateList, log) {
   const absent = own.map((command) => absentOperands(command, root));
-  if (absent.every((files) => files.length === 0)) return own;
+  const absentDirs = own.map((command) => absentTestsDirs(command, root));
+  if (absent.every((files) => files.length === 0) && absentDirs.every((dirs) => dirs.length === 0)) return own;
   const { candidate, commands } = candidateList();
   const listed = new Set();
+  const listedDirs = new Set();
   for (const command of Array.isArray(commands) ? commands : []) {
     if (typeof command?.cwd !== 'string' || !Array.isArray(command.argv) || !command.argv.every((arg) => typeof arg === 'string')) continue;
     const repo = (operand) => path.posix.join(command.cwd, posixPath(operand));
     for (const file of [...filterCommand(command, command.argv, new Set()).accepts, ...operandsAfter(command.argv, 0).map(repo)]) listed.add(file);
+    for (const dir of declaredTestsDirs(command)) listedDirs.add(dir);
   }
   // A candidate whose selector is this file lists what this file lists.
-  const still = [...new Set(absent.flat())].filter((file) => !candidate || listed.has(file)).sort();
+  const still = [...new Set([...absent.flat(), ...absentDirs.flat().map(({ repo }) => repo)])]
+    .filter((file) => !candidate || listed.has(file) || listedDirs.has(file)).sort();
   if (still.length > 0) throw new ListedFilesMissing(id, still);
   return own.flatMap((command, at) => {
-    if (absent[at].length === 0) return [command];
-    for (const file of absent[at]) log(`::notice title=${id}::${file}：候选已从清单和检出同时移除，不运行`);
-    const kept = withoutFiles(command, new Set(absent[at]));
-    if (!kept) log(`::notice title=${id}::(${command.cwd}) ${command.argv.join(' ')}：去掉这些文件后无可运行的部分，整条不跑`);
-    return kept ? [kept] : [];
+    const files = absent[at];
+    const dirs = absentDirs[at];
+    if (files.length === 0 && dirs.length === 0) return [command];
+    for (const file of files) log(`::notice title=${id}::${file}：候选已从清单和检出同时移除，不运行`);
+    for (const { arg, repo } of dirs) log(`::notice title=${id}::(${command.cwd}) ${arg}（${repo}）：候选已从清单和检出同时移除，不运行`);
+    const kept = files.length > 0 ? withoutFiles(command, new Set(files)) : command;
+    const after = kept && dirs.length > 0 ? withoutTestsDirs(kept, new Set(dirs.map(({ arg }) => arg))) : kept;
+    if (!after) log(`::notice title=${id}::(${command.cwd}) ${command.argv.join(' ')}：去掉这些文件后无可运行的部分，整条不跑`);
+    return after ? [after] : [];
   });
 }
 
@@ -1454,6 +1497,8 @@ export function* requiredCommands(id, root, { baseline = SUITE_COMMANDS[id], tru
     argv: expandArgv(command.argv, { cwd: path.join(root, command.cwd), root, base, report, hosted: env.GITHUB_ACTIONS === 'true' }) }));
   const seen = new Set(expanded.map(key));
   for (const command of commands ?? []) {
+    // A command the candidate's own selector could not expand: reported as before (the trusted commands still run first).
+    if (command?.expandError !== undefined) throw new Error(`cannot read ${what}: ${command.expandError}`);
     const { cwd, argv } = command ?? {};
     if (typeof cwd !== 'string' || !Array.isArray(argv) || !argv[0] || !argv.every((arg) => typeof arg === 'string')) {
       throw new Error(`invalid candidate command for ${id}`);

@@ -3337,6 +3337,49 @@ function undetFixture(t, { trusted = [{ cwd: '.', argv: ['node', '--test', ...UN
   return { root, run, runShard };
 }
 
+// Task 489152fa: a trusted command's {tests:<dir>} whose directory the candidate renamed or removed. Like undetFixture,
+// the trusted list is this file's with one fixture suite added; present holds the checkout's passing fixture test files.
+function testsDirFixture(t, { trusted, candidate, present }) {
+  const { root, change } = candidateSelector(t);
+  SUITE_COMMANDS[UNDET_ID] = trusted;
+  t.after(() => { if (SUITE_COMMANDS[UNDET_ID] === trusted) delete SUITE_COMMANDS[UNDET_ID]; });
+  change(UNDET_ID, candidate);
+  for (const file of present) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('passes', () => {});\n");
+  }
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'tests-dir-a-run-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const shardSecondsFile = path.join(temp, 'ci-shard-seconds.json');
+  writeFileSync(shardSecondsFile, JSON.stringify({}));
+  const own = Object.fromEntries(Object.entries(childEnv()).filter(([name]) =>
+    !/^(GITHUB_|CI_|CLUED_CI_|CLUED_TRAIN_|CLUED_SHARD_)/.test(name) && name !== 'RUNNER_TEMP'));
+  const recorder = () => {
+    const lines = [];
+    const started = [];
+    const spawn = (command, args, options) => {
+      started.push(args.filter((arg) => !arg.startsWith('--test-reporter')));
+      return spawnSync(command, args, { ...options, stdio: options.stdio === 'inherit' ? 'pipe' : options.stdio });
+    };
+    return { lines, started, spawn, log: (line) => lines.push(String(line)) };
+  };
+  const result = ({ lines, started }, status) => ({ status, started, out: lines.join('\n') });
+  const run = (shard = null, extra = {}) => {
+    const r = recorder();
+    const env = { ...own, CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, ...extra };
+    return result(r, executeSuite(UNDET_ID, { root, env, log: r.log, spawn: r.spawn, platform: process.platform, known: {}, shardSecondsFile,
+      ...(shard ? { shard } : {}) }));
+  };
+  const runShard = async (shard, extra = {}) => {
+    const r = recorder();
+    const env = { ...own, CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, ...extra };
+    const status = await runSelected([UNDET_ID], { root, env, log: r.log, summary: () => {}, shard, shardSecondsFile, platform: hostPlatform(),
+      run: (id, options) => executeSuite(id, { ...options, spawn: r.spawn, platform: process.platform, known: {} }) });
+    return result(r, status);
+  };
+  return { root, run, runShard };
+}
+
 const ranFile = (started, file) => started.some((argv) => argv.includes(file));
 
 const SHARD_TOTALS = [1, 4, 7];
@@ -3459,6 +3502,114 @@ test('f44b11aa 5: a failed test is recorded only with GITHUB_RUN_ID', (t) => {
     }
     const records = readdirSync(dir).flatMap((name) => readFileSync(path.join(dir, name), 'utf8').split('\n').filter(Boolean).map((text) => JSON.parse(text)));
     assert.ok(records.length > 0 && records.every((record) => record.kind === 'failed' && record.run_id === runId), JSON.stringify(records));
+  }
+});
+
+// Task 489152fa (PLAN-489152fa-B6PRE-20261219): a {tests:<dir>} of the trusted list whose directory the candidate checkout
+// lacks, decided in trustedCommands before any command starts, serial and sharded alike. Renamed together with its
+// placeholder in the candidate's own list: dropped with a notice (an emptied command does not run); still listed there:
+// ListedFilesMissing naming the directory.
+const DIRS_NOTICE = /去掉这些文件后无可运行的部分，整条不跑/;
+const dirNotice = (dir) => new RegExp(`::notice title=${UNDET_ID}::.*\\{tests:${dir.replaceAll('/', '\\/')}\\}`);
+
+test('489152fa A: a trusted {tests:<dir>} renamed in the candidate list and checkout is dropped with a notice, serially and in every shard', async (t) => {
+  const fixture = testsDirFixture(t, {
+    trusted: [{ cwd: '.', argv: ['node', '--test', '{tests:old/tests}'] }],
+    candidate: [{ cwd: '.', argv: ['node', '--test', '{tests:new/tests}'] }],
+    present: ['new/tests/a.test.mjs', 'new/tests/b.test.mjs'],
+  });
+  const notice = dirNotice('old/tests');
+  const check = (one, where) => {
+    assert.equal(one.status, 0, `${where}\n${one.out}`);
+    assert.match(one.out, notice, `${where}\n${one.out}`);
+    assert.match(one.out, DIRS_NOTICE, `${where}\n${one.out}`);
+    assert.ok(one.started.every((argv) => !argv.some((arg) => arg.includes('old/tests'))), `${where}\n${one.out}`);
+    assert.ok(one.started.every((argv) => argv.some((arg) => arg.endsWith('.test.mjs'))), `${where}\n${one.out}`);
+  };
+  const serial = fixture.run();
+  check(serial, 'serial');
+  assert.ok(ranFile(serial.started, 'new/tests/a.test.mjs') && ranFile(serial.started, 'new/tests/b.test.mjs'), serial.out);
+  for (const total of SHARD_TOTALS) {
+    const ran = [];
+    for (let index = 1; index <= total; index += 1) {
+      const self = fixture.run({ index, total });
+      check(self, `shard ${index}/${total}`);
+      check(await fixture.runShard({ index, total }), `job shard ${index}/${total}`);
+      ran.push(...self.started);
+    }
+    assert.deepEqual(['new/tests/a.test.mjs', 'new/tests/b.test.mjs'].map((file) => ran.filter((argv) => argv.includes(file)).length), [1, 1], `${total} shards`);
+  }
+});
+
+test('489152fa B: a {tests:<dir>} the candidate\'s list still names but its checkout lacks fails every shard and the serial run, starting nothing', async (t) => {
+  const fixture = testsDirFixture(t, {
+    trusted: [{ cwd: '.', argv: ['node', '--test', '{tests:old/tests}'] }],
+    candidate: [{ cwd: '.', argv: ['node', '--test', '{tests:old/tests}'] }],
+    present: [],
+  });
+  const refused = (one, where) => {
+    assert.notEqual(one.status, 0, where);
+    assert.deepEqual(one.started, [], `no command starts: ${where}`);
+    assert.match(one.out, new RegExp(`::error title=${UNDET_ID}::.*old/tests`), where);
+  };
+  const serial = fixture.run();
+  refused(serial, `serial\n${serial.out}`);
+  for (const total of SHARD_TOTALS) {
+    for (let index = 1; index <= total; index += 1) {
+      refused(fixture.run({ index, total }), `shard ${index}/${total}`);
+      refused(await fixture.runShard({ index, total }), `job shard ${index}/${total}`);
+    }
+  }
+});
+
+test('489152fa C: one renamed {tests:<dir>} is dropped while another still runs; a command left with only node --test does not run', async (t) => {
+  const notice = dirNotice('old/tests');
+  const both = testsDirFixture(t, {
+    trusted: [{ cwd: '.', argv: ['node', '--test', '{tests:old/tests}', '{tests:keep/tests}'] }],
+    candidate: [{ cwd: '.', argv: ['node', '--test', '{tests:new/tests}', '{tests:keep/tests}'] }],
+    present: ['new/tests/n.test.mjs', 'keep/tests/k.test.mjs'],
+  });
+  const keptRuns = (one, where) => {
+    assert.equal(one.status, 0, `${where}\n${one.out}`);
+    assert.match(one.out, notice, `${where}\n${one.out}`);
+    assert.ok(!DIRS_NOTICE.test(one.out), `${where}\n${one.out}`);
+    assert.ok(one.started.every((argv) => !argv.some((arg) => arg.includes('old/tests'))), `${where}\n${one.out}`);
+    assert.ok(one.started.every((argv) => argv.some((arg) => arg.endsWith('.test.mjs'))), `${where}\n${one.out}`);
+  };
+  const serial = both.run();
+  keptRuns(serial, 'serial');
+  assert.ok(ranFile(serial.started, 'keep/tests/k.test.mjs'), serial.out);
+  for (const total of SHARD_TOTALS) {
+    const ran = [];
+    for (let index = 1; index <= total; index += 1) {
+      const self = both.run({ index, total });
+      keptRuns(self, `shard ${index}/${total}`);
+      keptRuns(await both.runShard({ index, total }), `job shard ${index}/${total}`);
+      ran.push(...self.started);
+    }
+    assert.deepEqual(['keep/tests/k.test.mjs', 'new/tests/n.test.mjs'].map((file) => ran.filter((argv) => argv.includes(file)).length), [1, 1], `${total} shards`);
+  }
+  // Only one placeholder, renamed away: the command has nothing left to run and never becomes `node --test`.
+  const sole = testsDirFixture(t, {
+    trusted: [{ cwd: '.', argv: ['node', '--test', '{tests:old/tests}'] }],
+    candidate: [{ cwd: '.', argv: ['node', '--test', '{tests:new/tests}'] }],
+    present: ['new/tests/n.test.mjs'],
+  });
+  const emptied = (one, where) => {
+    assert.equal(one.status, 0, `${where}\n${one.out}`);
+    assert.match(one.out, notice, `${where}\n${one.out}`);
+    assert.match(one.out, DIRS_NOTICE, `${where}\n${one.out}`);
+    assert.ok(one.started.every((argv) => argv.some((arg) => arg.endsWith('.test.mjs'))), `${where}\n${one.out}`);
+    assert.ok(one.started.every((argv) => !argv.some((arg) => arg.includes('old/tests'))), `${where}\n${one.out}`);
+  };
+  const one = sole.run();
+  emptied(one, 'serial');
+  assert.ok(ranFile(one.started, 'new/tests/n.test.mjs'), one.out);
+  for (const total of SHARD_TOTALS) {
+    for (let index = 1; index <= total; index += 1) {
+      emptied(sole.run({ index, total }), `shard ${index}/${total}`);
+      emptied(await sole.runShard({ index, total }), `job shard ${index}/${total}`);
+    }
   }
 });
 
