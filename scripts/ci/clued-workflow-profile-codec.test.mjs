@@ -43,7 +43,19 @@ const IFE2E_FILE='.github/workflows/information-flow-e2e.yml';
 const ife2eTailUnrename=text=>{const tmp='${{ runner.temp }}/whimwren-tested-tree.json',art='          name: whimwren-tested-tree-';
   assert.equal(text.split(tmp).length,3,IFE2E_FILE);assert.equal(text.split(art).length,2,IFE2E_FILE);
   return text.replaceAll(tmp,'${{ runner.temp }}/clued-tested-tree.json').replace(art,'          name: clued-tested-tree-');};
-const readDiskTmp=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
+// Whimwren 改名 B4：五个门控工作流的作业变量改名版已在盘上（门里 CLUED_ADMISSION_GATE_SOURCE / _WAIT_SECONDS 只设新名；
+// contract-placement 的自托管标记、IFE2E 的运行号新旧都设）。把新名改回旧名就是各自已装的前一版，往前比对的各段先还原。
+const B4_GATE_SWAPS=[['          WHIMWREN_ADMISSION_GATE_SOURCE:','          CLUED_ADMISSION_GATE_SOURCE:'],
+  ['          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:','          CLUED_ADMISSION_GATE_WAIT_SECONDS:']];
+const B4_ENV_SWAPS={'.github/workflows/contract-placement.yml':[...B4_GATE_SWAPS,
+    ['          WHIMWREN_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n','']],
+  '.github/workflows/gitleaks.yml':B4_GATE_SWAPS,'.github/workflows/trivy.yml':B4_GATE_SWAPS,
+  '.github/workflows/whimwren-g4-database.yml':B4_GATE_SWAPS,
+  '.github/workflows/information-flow-e2e.yml':[['          WHIMWREN_IFE2E_RUN_ID: ${{ github.run_id }}\n','']]};
+const b4EnvUnrename=(file,text)=>(B4_ENV_SWAPS[file]??[]).reduce((t,[now,old])=>{
+  assert.equal(t.split(now).length,2,`${file}: ${now}`);return t.replace(now,old);},text);
+const readDiskB4=file=>b4EnvUnrename(file,fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8'));
+const readDiskTmp=file=>{const text=readDiskB4(file);
   return file===G4_FILE?g4TmpUnrename(text):file===IFE2E_FILE?ife2eTailUnrename(text):text;};
 const readDiskArt=file=>{const text=readDiskTmp(file);
   return file===G4_FILE?g4ArtUnrename(text):text;};
@@ -91,18 +103,20 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件改成 whimwren-tested-tree.json，同一 PR 登记一个；
   // IFE2E 的临时文件与工件名改成 whimwren-tested-tree*，先预登记一个，工作流 PR 再装上它。
   // External2 退役删了两个交接工作流（共三个 Source）和三份 native617 待审 Source：盘上少 6 个，放回后是退役前的 80 个。
-  // Whimwren 改名 B4（预登记）：五个门控工作流只改作业变量名（CLUED_* -> WHIMWREN_*），先预登记五个，工作流 PR 再装上。
+  // Whimwren 改名 B4：五个门控工作流只改作业变量名（CLUED_* -> WHIMWREN_*），预登记过五个，工作流 PR 已装上（数目不变）。
   assert.equal(sources(decoded).length,79);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
-  // Whimwren 改名 B4（预登记）：五个后来的 Source，登记时工作流还没改（盘上仍是各自已装的前一版）；先剥掉，再往前投历史。
+  // Whimwren 改名 B4：五个作业变量改名的 Source 已在盘上，把新名改回旧名就是各自已装的前一版；先剥掉，再往前投历史。
   for(const [file,before,blob] of [['.github/workflows/contract-placement.yml','3640f0895cc72caffb8b2bc0c1df21b76b4b5340','0f00c642b813551f15a7617a5af50397b66f4528'],
     ['.github/workflows/gitleaks.yml','c7e58a7a1e9bc383aac38105fd14639498bffdc2','e17e18a6fc581e47e42884119a0a4fe4ad8cc64c'],
     ['.github/workflows/trivy.yml','c4b2a0b5d26c77c42dd4dcceb7393f467a608921','1f7382c531bbd20e3a67fea71c05cce9a2033b87'],
     ['.github/workflows/whimwren-g4-database.yml','0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07','1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c'],
     ['.github/workflows/information-flow-e2e.yml','1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e','b94079eb97311d200158836f79da672af3565747']]) {
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),before,file);
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    assert.equal(workflowBlob(readDiskB4(file)),before,file);
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===before).length,1,file);
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
     assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob]),file);
@@ -113,7 +127,7 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B7（收尾）：IFE2E 的 tested-tree 改名版已在盘上（预登记过），它的前一版（5d46d256）仍登记着；先剥掉。
   {
     const file='.github/workflows/information-flow-e2e.yml',blob='1d4aadc8af4b9d4b1753961fdfe595d98ff64b3e';
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    assert.equal(workflowBlob(readDiskB4(file)),blob,file);
     assert.equal(workflowBlob(readDiskTmp(file)),'5d46d256ee9a63594b1c7e624bfb4049ef6ad230',file);
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
@@ -122,7 +136,7 @@ test('all original sources and complete successors roundtrip without losing byte
   }
   // Whimwren 改名 B7（收尾）：G4 临时文件改名版已在盘上，它的前一版（G4_ART_BLOB）仍登记着；先剥掉。
   {
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${G4_FILE}`,import.meta.url),'utf8')),G4_TMP_BLOB,G4_FILE);
+    assert.equal(workflowBlob(readDiskB4(G4_FILE)),G4_TMP_BLOB,G4_FILE);
     assert.equal(workflowBlob(readDiskTmp(G4_FILE)),G4_ART_BLOB,G4_FILE);
     assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_TMP_BLOB).length,1,G4_FILE);
     original.workflows[G4_FILE].accepted_sources=original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob!==G4_TMP_BLOB);

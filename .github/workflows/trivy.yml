@@ -47,8 +47,8 @@ jobs:
       - id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission
-          CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"
+          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission
+          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"
         run: node scripts/ci/clued-work-admission.mjs --mode gate
 
   trivy-trusted-self-hosted:
