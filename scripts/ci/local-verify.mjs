@@ -101,7 +101,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { install as installDeps, npmCommand, runNpm } from './ci-deps.mjs';
+import { cacheRoot as depsLibrary, install as installDeps, npmCommand, runNpm } from './ci-deps.mjs';
 import { CPU_SAMPLE_MS, HOST_KEEPS, QUEUE_REPORT_MS, RESIDENT_STALE_MS, RESIDENT_STATUS_WINDOWS, RUN_NEEDS, YIELD_TIMEOUT_MS,
   cpuTimeDeltas } from './local-suite-capacity.mjs';
 import { localVerifyEnv, TEST_ENV_VERSION, testEnv } from './test-env.mjs';
@@ -1170,6 +1170,14 @@ export function missingDependencies(ready, { limit = 5 } = {}) {
   return missing;
 }
 
+// The npm cache an install reads: the dependency store of ci-deps.mjs (the runner account's ~/.npm or CLUED_CI_NPM_CACHE), the
+// one source CI fills and every install of this host reads, so a lockfile it already holds installs offline here too (the
+// fleet-previous replay, a tree of another commit, no longer fills a cache of its own from the network). Only an aid: when it
+// cannot be named, the install is what it was, from the cache of this tool's own directory.
+function dependencyLibrary(env, home) {
+  try { return depsLibrary(env); } catch { return path.join(home, 'npm-cache'); }
+}
+
 // The application's node_modules for this lockfile, installed once (npm ci
 // --ignore-scripts, as the workflow does; the embedded PostgreSQL package is
 // rebuilt as migration-verify does) and linked into the worktree. One lock per
@@ -1177,7 +1185,7 @@ export function missingDependencies(ready, { limit = 5 } = {}) {
 // (the store is then only read), runs that need another install at the same time.
 // A store a live run uses is never removed (the run's record names it, written
 // while the key's lock is still held).
-export function ensureAppDependencies(dir, home, { rebuild, log = console.log, run = null, npm = runNpm }) {
+export function ensureAppDependencies(dir, home, { rebuild, log = console.log, run = null, npm = runNpm, env = process.env }) {
   const app = path.join(dir, APP);
   const read = (file) => (fs.existsSync(path.join(app, file)) ? fs.readFileSync(path.join(app, file)) : null);
   if (!read('package.json') || !read('package-lock.json')) throw new Error(`${APP} has no package.json or package-lock.json`);
@@ -1206,7 +1214,7 @@ export function ensureAppDependencies(dir, home, { rebuild, log = console.log, r
       try {
         // as CI does (ci-deps.mjs): offline from the npm cache, which is prepared (the only networked step) when it lacks a package
         log(`local-verify: installing ${APP} dependencies (${key})`);
-        installDeps(temporary, { cache: path.join(home, 'npm-cache'), run: npm, log });
+        installDeps(temporary, { cache: dependencyLibrary(env, home), run: npm, log });
         // the embedded PostgreSQL package is rebuilt before the store is complete: once complete it is only read
         // (a rebuild in place would replace binaries that another run's tests are running)
         if (fs.existsSync(path.join(temporary, 'node_modules', platformPackage))) {
@@ -1241,7 +1249,7 @@ export function linkSuiteDependencies(id, root, { env = process.env, log = conso
   const app = path.join(root, APP);
   if (!NEEDS_APP_DEPENDENCIES.has(id) || fs.existsSync(path.join(app, 'node_modules'))) return null;
   if (!fs.existsSync(path.join(app, 'package.json')) || !fs.existsSync(path.join(app, 'package-lock.json'))) return null;
-  return ensureAppDependencies(root, cacheHome(env), { rebuild: id === 'production-schema', log });
+  return ensureAppDependencies(root, cacheHome(env), { rebuild: id === 'production-schema', log, env });
 }
 
 // All but the newest stores go, except those a live run uses or holds the lock of.

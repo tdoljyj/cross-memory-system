@@ -293,6 +293,122 @@ function moduleTargets(from, spec, style, lookup, source) {
   return [target];
 }
 
+const DIRNAME = String.raw`import\.meta\.dirname|__dirname|(?:path\.)?dirname\s*\(\s*fileURLToPath\s*\(\s*import\.meta\.url\s*\)\s*\)`;
+// The checkout path of a directory joined with literal pieces (", 'a', 'b'"), or null outside the checkout.
+function joinedPath(directory, pieces) {
+  const parts = [...pieces.matchAll(/(['"])([^'"]+)\1/g)].map((part) => part[2]);
+  if (parts.some((part) => /^(?:[a-z]:|[/\\])/i.test(part) || part.includes('\\'))) return null;
+  const joined = path.posix.normalize(path.posix.join(directory, ...parts));
+  return inside(joined) ? joined : null;
+}
+
+// Const directories a file can evaluate (d23c91c7 A4): a name declared once in the file, as a const of
+// fileURLToPath(new URL('lit', import.meta.url)), of the module's own directory, or of path.join|resolve(<one of these or an
+// earlier such const>, 'lit'...). Names are not trusted: dir, tree or directory often hold a temporary directory or a bundle.
+function constDirectories(file, text, code) {
+  const directories = new Map();
+  const declared = new Map();
+  for (const match of text.matchAll(/\b(?:const|let|var|function|class)\s+([\w$]+)/g)) {
+    if (code(match)) declared.set(match[1], (declared.get(match[1]) ?? 0) + 1);
+  }
+  const here = path.posix.dirname(file);
+  // Only a top-level const is trusted: a nested one can share its name with a destructured, catch or other binding elsewhere.
+  let level = 0;
+  const depth = new Int32Array(text.length + 1);
+  for (let index = 0; index < text.length; index++) {
+    depth[index] = level;
+    if (code({ index }) && (text[index] === '{' || text[index] === '}')) level += text[index] === '{' ? 1 : -1;
+  }
+  const evaluate = (expression) => {
+    if (new RegExp('^(?:' + DIRNAME + ')$').test(expression)) return here;
+    const url = /^fileURLToPath\s*\(\s*new\s+URL\s*\(\s*(['"])([^'"]+)\1\s*,\s*import\.meta\.url\s*\)\s*\)$/.exec(expression);
+    if (url) return /^(?:[a-z][\w+.-]*:|[/\\#?])/i.test(url[2]) || url[2].includes('\\') ? null : joinedPath(here, `'${url[2]}'`);
+    const join = new RegExp(String.raw`^(?:path\.)?(?:join|resolve)\s*\(\s*(` + DIRNAME + String.raw`|[\w$]+)\s*((?:,\s*(['"])[^'"]+\3\s*)+)\)$`).exec(expression);
+    if (!join) return null;
+    const base = new RegExp('^(?:' + DIRNAME + ')$').test(join[1]) ? here : directories.get(join[1]);
+    return base === undefined ? null : joinedPath(base, join[2]);
+  };
+  for (const match of text.matchAll(/(?:^[ \t]*|[;{}]\s*|\bexport\s+)const\s+([\w$]+)\s*=\s*([^;\r\n]+?)\s*(?=;|\r?\n|$)/gm)) {
+    const at = match.index + match[0].indexOf('const');
+    if (excludedAt(code, at) || depth[at] !== 0 || declared.get(match[1]) !== 1) continue;
+    const directory = evaluate(match[2].trim());
+    if (directory !== null && !parameterOf(text, match[1])) directories.set(match[1], directory);
+  }
+  return directories;
+}
+const excludedAt = (code, index) => !code({ index });
+// Suites that check a path tree by its bytes (a component version, a pinned copy): a nested document under that tree is their
+// input whether or not a scanned source names it (d23c91c7 B3), so they keep the rule-B fallback.
+const CONTENT_BOUND_SUITES = new Set(['components', 'pinned-registries']);
+// A parameter of the same name shadows the const inside its function.
+const parameterOf = (text, name) => new RegExp(String.raw`(?:\bfunction\b[^(]*\(|\()[^()]*(?<![\w$.])` + name.replace(/\$/g, '\\$') +
+  String.raw`(?![\w$])[^()]*\)\s*(?:=>|\{)|(?<![\w$.])` + name.replace(/\$/g, '\\$') + String.raw`\s*=>`).test(text);
+
+// PowerShell edges (d23c91c7 B1): Join-Path <base> '<literal>' wherever it stands (dot-source, ParseFile, ReadAllText, a
+// variable dot-sourced later). <base> is $PSScriptRoot, a variable assigned $PSScriptRoot once and nothing else, or
+// (Split-Path -Parent <base>), (Split-Path <base> -Parent) or (Join-Path <base> '<literal>') of one. $env:, a bare variable,
+// [scriptblock]::Create and Get-ChildItem name nothing here.
+function psReferences(file, source) {
+  const text = source.replace(/<#[\s\S]*?#>/g, ' ').replace(/(^|[\s;])#[^\r\n]*/g, '$1');
+  const assigned = new Map();
+  for (const match of text.matchAll(/\$([\w]+)\s*[-+*/]?=(?!=)\s*([^\r\n;]*)/g)) {
+    const name = match[1].toLowerCase();
+    assigned.set(name, [...(assigned.get(name) ?? []), match[2].trim()]);
+  }
+  const roots = new Set([...assigned].filter(([, values]) => values.length === 1 && /^\$PSScriptRoot$/i.test(values[0])).map(([name]) => name));
+  const here = path.posix.dirname(file);
+  const base = (input) => {
+    const variable = /^\s*\$([\w]+)(?![\w:])/.exec(input);
+    if (variable) {
+      const name = variable[1].toLowerCase();
+      return name === 'psscriptroot' || roots.has(name) ? [here, input.slice(variable[0].length)] : null;
+    }
+    const open = /^\s*\(\s*/.exec(input);
+    if (!open) return null;
+    let rest = input.slice(open[0].length);
+    let directory;
+    const split = /^Split-Path\s+/i.exec(rest);
+    if (split) {
+      rest = rest.slice(split[0].length);
+      const flag = /^-Parent\s+/i.exec(rest);
+      if (flag) rest = rest.slice(flag[0].length);
+      const inner = base(rest.replace(/^-Path\s+/i, ''));
+      if (!inner) return null;
+      [directory, rest] = inner;
+      if (!flag) {
+        const after = /^\s+-Parent\b/i.exec(rest);
+        if (!after) return null;
+        rest = rest.slice(after[0].length);
+      }
+      if (directory === '.') return null;
+      directory = path.posix.dirname(directory);
+    } else {
+      const joined = joinPath(rest);
+      if (!joined) return null;
+      [directory, rest] = joined;
+    }
+    const close = /^\s*\)/.exec(rest);
+    return close ? [directory, rest.slice(close[0].length)] : null;
+  };
+  const joinPath = (input) => {
+    const head = /^Join-Path\s+(?:-Path\s+)?/i.exec(input);
+    const left = head && base(input.slice(head[0].length));
+    if (!left) return null;
+    const child = /^\s+(?:-ChildPath\s+)?(?:'([^'\r\n]*)'|"([^"$`\r\n]*)")/i.exec(left[1]);
+    if (!child) return null;
+    const literal = (child[1] ?? child[2]).replaceAll('\\', '/');
+    if (/^(?:[a-z]:|\/)/i.test(literal)) return null;
+    const target = path.posix.normalize(path.posix.join(left[0], literal));
+    return inside(target) ? [target, left[1].slice(child[0].length)] : null;
+  };
+  const targets = new Set();
+  for (const match of text.matchAll(/Join-Path\b/gi)) {
+    const joined = joinPath(text.slice(match.index, match.index + 1024));
+    if (joined) targets.add(joined[0]);
+  }
+  return [...targets];
+}
+
 // Scan code, skipping comments and tokens inside strings/templates. This shares the
 // specifier extractor with coverage, while keeping coverage's own rules untouched.
 function dependencySyntax(file, source) {
@@ -326,10 +442,21 @@ function dependencySyntax(file, source) {
       references.push({ spec: match[3], style: 'cwd-resource' });
     }
   }
+  // A path joined on a const directory is the file it names, wherever it stands: in code, a string or a template
+  // interpolation (d23c91c7 B2). A directory the file cannot evaluate (a mkdtemp, a parameter) names nothing.
+  const directories = constDirectories(file, text, code);
+  for (const match of text.matchAll(/(?:\bpath\.|(?<![\w$.]))(?:join|resolve)\s*\(\s*([\w$]+)\s*((?:,\s*(['"])[^'"]+\3\s*)+)\)/g)) {
+    const spec = directories.has(match[1]) ? joinedPath(directories.get(match[1]), match[2]) : null;
+    if (spec) references.push({ spec, style: 'root-resource' });
+  }
   const opaque = [...text.matchAll(/\b(?:import|require)\s*\(\s*/g)].filter(code).flatMap((call) => {
     const argument = text.slice(call.index + call[0].length, call.index + call[0].length + 256);
-    if (/^(['"])(?:\\.|(?!\1)[^\\])*\1\s*[,)]/.test(argument) || /^(?:['"]|\x60)(?:node:|https?:)/.test(argument)) return [];
-    const template = /^\x60(\.{1,2}\/[^\x60$]+)\x60\s*[,)]/.exec(argument);
+    // A data: URL carries its module in the argument itself; file: is not exempt (d23c91c7 A1).
+    if (/^(['"])(?:\\.|(?!\1)[^\\])*\1\s*[,)]/.test(argument) || /^(?:['"]|\x60)(?:node:|https?:|data:)/.test(argument)) return [];
+    // require(name) { ... } on one line is a method definition (a vm sandbox's require), not a load: a call cannot be
+    // followed by a block. A load inside its body is a call of its own (d23c91c7, T8).
+    if (/^[\w$]+(?:\s*,\s*[\w$]+)*[ \t]*\)[ \t]*\{/.test(argument)) return [];
+    const template =/^\x60(\.{1,2}\/[^\x60$]+)\x60\s*[,)]/.exec(argument);
     if (template) {
       references.push({ spec: template[1], style: call[0].startsWith('require') ? 'require' : 'import' });
       return [];
@@ -338,6 +465,12 @@ function dependencySyntax(file, source) {
     // In the governance test ROOT is resolved from the checkout, so its capacity import is exact.
     if (fixedRoot && (fixedRoot[1] !== 'ROOT' || file === GOVERNANCE_TEST)) {
       references.push({ spec: fixedRoot[3], style: 'root-resource' });
+      return [];
+    }
+    const joined = /^pathToFileURL\s*\(\s*(?:path\.)?(?:join|resolve)\s*\(\s*([\w$]+)\s*((?:,\s*(['"])[^'"]+\3\s*)+)\)\s*\)(?:\.href)?\s*\)/.exec(argument);
+    const exact = joined && directories.has(joined[1]) ? joinedPath(directories.get(joined[1]), joined[2]) : null;
+    if (exact) {
+      references.push({ spec: exact, style: 'root-resource' });
       return [];
     }
     const concatenated = /^(\w+)\s*\+\s*(['"])([^'"]+)\2\s*\)/.exec(argument);
@@ -448,6 +581,32 @@ for (const [reader, inputs] of [
   for (const input of inputs) RUNTIME_READERS.set(input, [...(RUNTIME_READERS.get(input) ?? []), reader]);
 }
 
+// Readers whose unbounded opaque loads are known to load only these checkout prefixes (d23c91c7 A3); an empty list: only a
+// temporary directory or a generated file. A prefix-bounded load of the same reader keeps its own prefix. A registered
+// reader without an unbounded opaque load fails the plan: the entry is stale.
+// esbuild outfile readers in the clued-cloud tests: each loads a bundle it built into a mkdtemp directory from clued-cloud
+// sources, which import only apps/clued-cloud (and its @/ alias) and kernel/ (check-tests-covered.test.mjs T9 walks the imports).
+const CLOUD_BUNDLE_READERS = `
+  authorization-end-to-end ci-scheduling-stage1-worker context-ownership-api context-ownership-db
+  currentness-build-attestation delegated-oauth-transport development-context-api integration-runtime-transport
+  mcp-authorization-errors mcp-tool-error-status-compat mcp-tool-error-status owner-notify-worker
+  permission-guidance registration-recovery resource-center-cloud-recovery resource-center-daily-origin
+  resource-center-google-batch resource-center-google-oauth resource-center-google-probe
+  resource-center-google-refresh resource-center-onboard-page resource-center-storage-binary
+  resource-center-storage-destructive-recovery resource-center-storage-directory-move-recovery
+  resource-center-storage-onboard resource-center-storage-pdf-extractor resource-center-storage-read-pdf
+  resource-center-storage-vault storage-access-digest-backfill storage-cloud-recovery storage-demand-refresh-policy
+  storage-demand-refresh-runtime storage-demand-refresh storage-legacy-create-registration-db
+  storage-legacy-directory-recovery-db storage-owner-lifecycle-worker storage-queued-dispatch-transport
+  storage-recovery-deadlock storage-recovery-diagnostics-normal-entry storage-recovery-diagnostics
+  storage-recovery-review storage-semantic-recovery-db worker-scheduled
+`.trim().split(/\s+/).map((name) => APP_TESTS + name + '.test.mjs').concat(APP_TESTS + 'worker-continuity-loader.mjs');
+export const OPAQUE_SCOPES = new Map([
+  // 393: helper.mjs written into a mkdtemp fixture directory.
+  ['scripts/ci/ci-required-selection.test.mjs', []],
+  ...CLOUD_BUNDLE_READERS.map((reader) => [reader, ['apps/clued-cloud/', 'kernel/']]),
+]);
+
 const registeredRuntimeReaders = (file) => [
   ...(RUNTIME_READERS.get(file) ?? []), ...(FLEET_CHILDREN.test(file) ? FLEET_WRAPPERS : []),
 ];
@@ -493,27 +652,44 @@ function r9PinnedInputs(text) {
   ].filter((file) => typeof file === 'string' && inside(path.posix.normalize(file)) && !file.includes('\\'));
 }
 
+// A source's text without its comments; strings stay (d23c91c7 B3).
+function codeText(file, text) {
+  if (GRAPH_SOURCE.test(file)) {
+    return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\[\s\S]|[^"\\\r\n])*"|'(?:\\[\s\S]|[^'\\\r\n])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60/g,
+      (token) => token.startsWith('/') ? ' ' : token);
+  }
+  if (/\.ps1$/i.test(file)) return text.replace(/<#[\s\S]*?#>/g, ' ').replace(/(^|[\s;])#[^\r\n]*/g, '$1');
+  if (/\.(?:py|sh)$/i.test(file)) return text.replace(/(^|\s)#[^\r\n]*/g, '$1');
+  return text;
+}
+
 const pureDocs = (file) => /(?:^|\/)(?:README|CHANGELOG|CONTRIBUTING|LICENSE)(?:\.[a-z]+)?$/i.test(file) ||
   /^(?:docs\/|[^/]+\.md$)/.test(file) && /\.(?:md|rst|txt)$/i.test(file);
 const MAX_GRAPH_FILES = 12_000;
 const MAX_PLAN_ENTRIES = 3_000;
 
-function reverseClosure(seeds, readers) {
+const DYNAMIC_HOP = '（动态加载）';
+// dynamic: the synthetic edges of opaque readers (input -> readers); a chain marks the reader it reached through one.
+function reverseClosure(seeds, readers, dynamic = new Map()) {
   const parent = new Map(seeds.map((seed) => [seed, null]));
+  const viaDynamic = new Set();
   const pending = [...seeds];
   for (let index = 0; index < pending.length; index += 1) {
     const file = pending[index];
-    for (const reader of readers.get(file) ?? []) {
-      if (parent.has(reader)) continue;
-      parent.set(reader, file);
-      pending.push(reader);
+    for (const [edges, synthetic] of [[readers, false], [dynamic, true]]) {
+      for (const reader of edges.get(file) ?? []) {
+        if (parent.has(reader)) continue;
+        parent.set(reader, file);
+        if (synthetic) viaDynamic.add(reader);
+        pending.push(reader);
+      }
     }
   }
   return {
     parent,
     chain(file) {
       const chain = [];
-      for (let at = file; at !== null; at = parent.get(at)) chain.push(at);
+      for (let at = file; at !== null; at = parent.get(at)) chain.push(viaDynamic.has(at) ? at + DYNAMIC_HOP : at);
       return chain.reverse();
     },
   };
@@ -574,7 +750,7 @@ function targetedEntries(root, state, env, work) {
   return { entries, platforms, addedSuites };
 }
 
-function dependencyGraph(state, old, work, entries) {
+function dependencyGraph(state, old, work, entries, opaqueScopes = OPAQUE_SCOPES) {
   const readers = new Map();
   const opaque = new Map();
   const fleetChildren = [...new Set([...state.files, ...old.ids.keys()])].filter((file) => FLEET_CHILDREN.test(file));
@@ -595,13 +771,19 @@ function dependencyGraph(state, old, work, entries) {
     parsed.set(file, texts);
     return syntax;
   };
+  for (const reader of opaqueScopes.keys()) {
+    const text = state.files.has(reader) ? work.read(reader)?.text ?? null : null;
+    if (text !== null && !scan(reader, text).opaque.includes(null)) {
+      throw new Error('OPAQUE_SCOPES 过时登记：' + reader + ' 已没有认不出作用域的动态加载，删掉这一条');
+    }
+  }
   const pending = [...entries].flatMap(([file, commands]) => [...new Set(commands.map(({ cwd }) => cwd))].map((cwd) => [file, cwd]));
   const visited = new Set();
   const add = (target, reader, cwd) => {
     if (target === reader) return;
     if (!readers.has(target)) readers.set(target, new Set());
     readers.get(target).add(reader);
-    if (GRAPH_SOURCE.test(target) || fixedInputs.has(target)) pending.push([target, cwd]);
+    if (GRAPH_SOURCE.test(target) || fixedInputs.has(target) || /\.ps1$/i.test(target)) pending.push([target, cwd]);
     else if (state.files.has(target)) work.read(target);
   };
 
@@ -616,6 +798,14 @@ function dependencyGraph(state, old, work, entries) {
     const atBase = old.ids.has(file) ? old.text(file, current?.text ?? null) : null;
     if (!current && atBase === null) continue;
     for (const input of fixedInputs.get(file) ?? []) add(input, file, cwd);
+    if (/\.ps1$/i.test(file)) {
+      for (const text of new Set([current?.text ?? null, atBase].filter((one) => one !== null))) {
+        for (const target of psReferences(file, text)) {
+          const found = lookupCurrent(target) ?? lookupOld(target);
+          if (found) add(found, file, cwd);
+        }
+      }
+    }
     if (!GRAPH_SOURCE.test(file)) continue;
     const trees = [
       [current?.text ?? null, lookupCurrent, (file) => work.read(file)?.text ?? null],
@@ -630,7 +820,9 @@ function dependencyGraph(state, old, work, entries) {
       }
       if (syntax.opaque.length > 0 || syntax.resourceScopes.length > 0) {
         const scopes = opaque.get(file) ?? new Map();
-        for (const [spec, resource] of [...syntax.opaque.map((spec) => [spec, false]), ...syntax.resourceScopes.map((spec) => [spec, true])]) {
+        const unbounded = opaqueScopes.get(file);
+        const loads = syntax.opaque.flatMap((spec) => spec === null && unbounded ? unbounded.map((prefix) => './' + path.posix.relative(path.posix.dirname(file), prefix) + '/') : [spec]);
+        for (const [spec, resource] of [...loads.map((spec) => [spec, false]), ...syntax.resourceScopes.map((spec) => [spec, true])]) {
           const scope = spec === null ? '.' : resolve(file, spec);
           if (scope === '..' || scope.startsWith('../')) continue;
           const prefix = scope === '.' ? '' : scope.replace(/\/$/, '') + '/';
@@ -708,7 +900,7 @@ function clockListChanges(root, state, work) {
 
 // One local plan. The worker receives the individual file list and still uses
 // planFiles for each original command, including separate known-failure policies.
-export function planTargetedFiles(root, suite, named, { env = process.env, platform = hostPlatform() } = {}) {
+export function planTargetedFiles(root, suite, named, { env = process.env, platform = hostPlatform(), opaqueScopes = OPAQUE_SCOPES } = {}) {
   root = realpathSync.native(root);
   if (realpathSync.native(targetGit(root, ['rev-parse', '--show-toplevel']).trim()) !== root) {
     throw new Error('--root 必须指向 Git 工作树根目录');
@@ -734,14 +926,42 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
   if (seeds.length) {
     const old = oldGraphInputs(root, state);
     const { entries, platforms, addedSuites } = targetedEntries(root, graphState, env, work);
-    const { readers, opaque } = dependencyGraph(graphState, old, work, entries);
-    const affected = reverseClosure(seeds, readers);
-    const changed = reverseClosure(changedSeeds, readers);
+    const { readers, opaque } = dependencyGraph(graphState, old, work, entries, opaqueScopes);
+    // A changed file inside an opaque reader's scope gets a synthetic edge to that reader (d23c91c7 A2): the tests that
+    // reach the reader are selected file by file, as through a static edge. Rule B below still looks at static edges only,
+    // so a file no reader names statically keeps its fallback. A clock-list line changes no file's text: it adds no edge.
+    const dynamicReaders = new Map();
+    for (const [reader, scopes] of opaque) {
+      for (const file of state.seeds) {
+        if (file === reader || ![...scopes].some(([scope, resource]) => (resource || GRAPH_SOURCE.test(file)) && file.startsWith(scope))) continue;
+        if (!dynamicReaders.has(file)) dynamicReaders.set(file, new Set());
+        dynamicReaders.get(file).add(reader);
+      }
+    }
+    const affected = reverseClosure(seeds, readers, dynamicReaders);
+    const changed = reverseClosure(changedSeeds, readers, dynamicReaders);
     for (const file of affected.parent.keys()) {
       for (const reader of registeredRuntimeReaders(file)) {
         if (!currentFiles.has(reader) || !work.read(reader)) throw new Error(file + ' 的登记读取者缺失：' + reader);
       }
     }
+    // The entries of a suite (its test files and the files its commands name, on every platform) and the graph nodes they
+    // read, by suite; a suite names a file when one of them holds its basename outside comments.
+    let forward = null;
+    const scanned = new Map();
+    const names = (id, basename) => {
+      if (!scanned.has(id)) {
+        if (!forward) {
+          forward = new Map();
+          for (const [target, from] of readers) for (const reader of from) forward.set(reader, [...(forward.get(reader) ?? []), target]);
+        }
+        const files = new Set([...entries].filter(([, list]) => list.some((command) => command.suite === id)).map(([file]) => file));
+        for (const file of files) for (const target of forward.get(file) ?? []) files.add(target);
+        scanned.set(id, [...files].map((file) => codeText(file, work.read(file)?.text ?? '')));
+      }
+      const pattern = new RegExp('(?<![\\w.-])' + basename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w.-])', 'i');
+      return scanned.get(id).some((text) => pattern.test(text));
+    };
     const fallback = (id, reason, on = platforms.get(id)) => {
       groupFor(on.includes(platform) ? groups : deferred, id).reasons.add(reason);
     };
@@ -764,24 +984,6 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
         }
       }
     }
-    // An opaque load may also matter when a different reader has a static
-    // edge for the same input. Widen the suites that reach the opaque reader.
-    // A clock-list line changes no file's text: the file it names widens nothing.
-    for (const [reader, scopes] of opaque) {
-      const overlap = state.seeds.filter((file) => [...scopes].some(([scope, resource]) =>
-        (resource || GRAPH_SOURCE.test(file)) && file.startsWith(scope)));
-      if (!overlap.length) continue;
-      const owners = reverseClosure([reader], readers).parent;
-      const owningSuites = new Map();
-      for (const file of owners.keys()) {
-        for (const command of entries.get(file) ?? []) {
-          const on = owningSuites.get(command.suite) ?? new Set();
-          command.platforms.forEach((host) => on.add(host));
-          owningSuites.set(command.suite, on);
-        }
-      }
-      for (const [id, on] of owningSuites) fallback(id, overlap.join(', ') + ' 可能由 ' + reader + ' 动态加载', [...on]);
-    }
     // A changed clock list is covered by the closure of the files its lines name; a named JavaScript file
     // with no edge falls back as a changed one would (PowerShell and Python lines bear only on the static scan).
     const unreached = clock.names.filter((file) => !state.seeds.includes(file) && GRAPH_SOURCE.test(file));
@@ -789,6 +991,8 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
       if (clock.handled.has(file)) continue;
       if (/\.ps1$/i.test(file)) fallback('powershell-count', file + ' 命中 PowerShell 全仓扫描');
       if (pureDocs(file)) continue;
+      // A nested .md/.rst/.txt is an input only of a suite whose scanned sources name it (d23c91c7 B3).
+      const nestedDoc = /\.(?:md|rst|txt)$/i.test(file);
       const known = readers.has(file) || entries.has(file);
       const resource = !GRAPH_SOURCE.test(file) && !SCRIPT_SOURCE.test(file);
       const ids = new Set(addedSuites);
@@ -804,6 +1008,7 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
       for (const reader of reverseClosure([file], readers).parent.keys()) {
         for (const command of entries.get(reader) ?? []) ids.delete(command.suite);
       }
+      if (nestedDoc) for (const id of [...ids]) if (!CONTENT_BOUND_SUITES.has(id) && !names(id, path.posix.basename(file))) ids.delete(id);
       for (const id of ids) {
         if (addedSuites.has(id)) {
           fallback(id, file + ' 缺少可静态定位的引用边，候选独有套件按 CI 选择整套执行');

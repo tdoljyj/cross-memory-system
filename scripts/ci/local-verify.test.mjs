@@ -11,7 +11,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as selection from './ci-required-selection.mjs';
-import { acquireLock, bundleFor, cacheHome, changedFiles, chooseSuites, compareCommand, compareSuite, dataRoot, dependencyKey, fixedDrives, githubRefs,
+import { acquireLock, bundleFor, cacheHome, changedFiles, chooseSuites, compareCommand, compareSuite, dataRoot, dependencyKey, ensureAppDependencies, fixedDrives, githubRefs,
   killCommand, linkDependencies, linuxScript, loadSelector, mainResultsFile, mergedCandidate, newestMain, npmCommand, parseArgs, present,
   readCached, readResults, realpathLoose, refUpdates, residentBusy, RESIDENT_STATUS, runCommands, runsLinux, selectAffected, snapshot, startLinux, systemDriveNotes, testEnvironment, testsRun,
   toWslPath, verifySuites, watchdogLevels, windowsPathOf, withFailureReport, worktree, worktreePath, writeCached, YIELD_TIMEOUT_MS, yieldToResident } from './local-verify.mjs';
@@ -970,4 +970,39 @@ test('--affected: the branch against main, as the pull request lists it, picks t
   const candidate = 'a'.repeat(40);
   const script = linuxScript({ bundle: null, refs: '/r', tool: '/t', run: 'r', candidate, main, suites: chosen(drill).suites });
   assert.ok(script.endsWith(chosen(drill).suites.map((id) => ` --suite '${id}'`).join('')));
+});
+
+// 09841669 PR-A: the npm cache is ci-deps.mjs's (one source: the runner account's ~/.npm or CLUED_CI_NPM_CACHE), not a
+// second one of local-verify's own. A fresh worktree of a lockfile the dependency store already holds packages for
+// (the fleet-previous replay, whose tree is another commit with the same lockfile) installs offline from it: nothing
+// is prepared, i.e. no network and no second cache to fill.
+test('the dependency store of ci-deps.mjs serves the install of local-verify: offline from it, never prepared', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-deps-library-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const library = path.join(base, 'library');
+  const home = path.join(base, 'home');
+  const dir = path.join(base, 'tree');
+  const app = path.join(dir, 'apps', 'clued-cloud');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'a', dependencies: { b: '1.0.0' } }));
+  fs.writeFileSync(path.join(app, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/b': { version: '1.0.0' } } }));
+  const calls = [];
+  const npm = (args, cwd) => {
+    const cache = args[args.indexOf('--cache') + 1];
+    calls.push(`${args[0]} ${cache === library ? 'library' : 'other cache'}${args.includes('--offline') ? ' offline' : ' networked'}`);
+    // the library holds the lockfile's packages; any other cache holds none
+    // (a networked fill into another cache succeeds at once, so the red run ends in a refusal, not in prepare's rounds)
+    if (cache !== library) return args.includes('--offline') ? { status: 1, output: 'npm error code ENOTCACHED' } : { status: 0, output: '' };
+    fs.mkdirSync(path.join(cwd, 'node_modules', 'b'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, 'node_modules', 'b', 'package.json'), '{}');
+    return { status: 0, output: '' };
+  };
+  const said = [];
+  let failure;
+  try {
+    ensureAppDependencies(dir, home, { rebuild: false, npm, log: (line) => said.push(line), env: { CLUED_CI_NPM_CACHE: library } });
+  } catch (error) { failure = error; }
+  assert.deepEqual(calls, ['ci library offline'], `one offline install from the library; said: ${said.join(' | ')}; failed: ${failure?.message}`);
+  assert.doesNotMatch(said.join(' | '), /preparing/);
+  assert.equal(failure, undefined);
 });

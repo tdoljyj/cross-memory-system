@@ -594,7 +594,10 @@ test('定向规划边界', async (t) => {
       check(root, plan) {
         const result = plan();
         assert.ok(result.groups.find(({ suite }) => suite === 'cron-budget').files.includes(TARGET_CRON));
-        assert.match(result.groups.find(({ suite }) => suite === 'retrigger-counter').reasons.join(' '), /动态加载/);
+        assert.deepEqual(result.groups.find(({ suite }) => suite === 'retrigger-counter'), { suite: 'retrigger-counter', files: [TARGET_RETRIGGER], reasons: [] });
+        // Named, the reader is explicit and has no match; unnamed, its chain marks the dynamic hop.
+        const unnamed = planTargetedFiles(root, 'cron-budget', new Set(), { platform: 'win32' });
+        assert.deepEqual(unnamed.matches.find(({ suite }) => suite === 'retrigger-counter').chain, ['fixtures/opaque/item.mjs', TARGET_RETRIGGER + '（动态加载）']);
       },
     },
     {
@@ -611,8 +614,9 @@ test('定向规划边界', async (t) => {
         assert.deepEqual({
           governance: matches.find(({ file }) => file === governance)?.chain,
           staticReader: matches.find(({ file }) => file === resourceGate)?.chain,
-          opaque: groups.find(({ suite }) => suite === 'cron-budget')?.reasons.some((reason) => reason.includes('动态加载')),
-        }, { governance: [capacity, governance], staticReader: [capacity, resourceGate], opaque: true });
+          opaque: groups.find(({ suite }) => suite === 'cron-budget')?.files.includes(TARGET_CRON),
+          opaqueChain: matches.find(({ file }) => file === TARGET_CRON)?.chain,
+        }, { governance: [capacity, governance], staticReader: [capacity, resourceGate], opaque: true, opaqueChain: [capacity, TARGET_CRON + '（动态加载）'] });
       },
     },
     {
