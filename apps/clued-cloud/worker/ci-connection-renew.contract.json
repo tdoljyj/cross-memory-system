@@ -1,7 +1,7 @@
 {
   "contract": "clued.ci-connection-renew/1",
   "endpoint": "https://kooyumi.pixelgrav.com/v1/ci/node/renew",
-  "pending_retry_seconds": 3600,
+  "pending_retry_seconds": 120,
   "clear_intent": {
     "requires_renewed_false": true,
     "codes": [

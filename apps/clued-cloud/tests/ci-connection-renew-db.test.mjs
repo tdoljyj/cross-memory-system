@@ -283,11 +283,11 @@ test('connection renewal from serving Worker through the migrated database', {ti
       await sql("insert into clued_private.authorization_audit_v12(owner_id,binding_id,operation) values($1,$2,'revoke')",[f.user,x.old.binding_id]);
       assert.ok((await send(x)).http>=400);
     });
-    await t.test('M4 pending exceptions advertise the hourly D2 retry on every poll', async () => {
+    await t.test('M4 pending exceptions advertise the D2 retry interval on every poll', async () => {
       const x=await setup();
       await sql("update clued_private.authorizations_v12 set expires_at=now()-interval '31 days' where binding_id=$1",[x.old.binding_id]);
       const r=await send(x);
-      assert.equal(r.retry_after_seconds,3600);
+      assert.equal(r.retry_after_seconds,120);
       assert.equal(r.retry_after_seconds,(await contract()).pending_retry_seconds);
       assert.deepEqual(await send(x),r);
     });
