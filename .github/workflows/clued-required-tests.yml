@@ -408,7 +408,7 @@ jobs:
             exit 1
           fi
           echo "selector=$selector" >> "$GITHUB_OUTPUT"
-          node "$selector" --check ci-suites
+          node "$selector" --check ci-suites --root candidate
       # Clued Task 10399304: the applications whose dependencies the selected suites need (SUITE_APP_DEPENDENCIES in the
       # selection, written as app_deps), installed offline from the runner's store by the trusted ci-deps.mjs. The marker
       # tells those suites a missing dependency is a failure, not a skip. A base selection without app_deps installs nothing.
