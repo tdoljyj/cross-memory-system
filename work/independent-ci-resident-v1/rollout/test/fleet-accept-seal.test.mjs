@@ -12,6 +12,7 @@ import { gunzipSync } from 'node:zlib';
 import { planFiles } from '../../../../scripts/ci/ci-required-selection.mjs';
 import { fetchCandidatePrerequisites } from '../fleet/candidate-preflight.mjs';
 import * as publishModule from '../fleet/publish.mjs';
+import { NODE_ENTRY_LIMIT_BEFORE_G37 } from '../fleet/delivery-assets.mjs';
 import { transportAssetNames } from '../fleet/fetch.mjs';
 import { RELEASE_OWNER } from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
@@ -306,8 +307,8 @@ async function stagedProjection(operation, candidate, details, time, fault, runS
   return result;
 }
 
-async function publishWorld(t, overrides = {}) {
-  const w = await prepWorld(t, { version: 'g000027', released: false, spawnGh: false });
+async function publishWorld(t, overrides = {}, build = {}) {
+  const w = await prepWorld(t, { version: 'g000027', released: false, spawnGh: false, ...build });
   const time = fakeTime('2026-11-27T01:00:00Z');
   const phases = [], confirms = [], links = [];
   let mainStatus = 'identical';
@@ -1841,7 +1842,8 @@ test('登记坏行一次报全：重复名与非法状态两行都列出，合�
   ] });
   const passed = await check([desk, turing]);
   assert.deepEqual(passed, { status: 'PASS', observedAt: new Date(Date.parse(at)).toISOString(), registrySha256: passed.registrySha256,
-    nodes: [{ id: desk.id, node: 'DESK', state: 'active' }, { id: turing.id, node: 'TURING', state: 'active' }], excludedNodes: [] });
+    nodes: [{ id: desk.id, node: 'DESK', state: 'active' }, { id: turing.id, node: 'TURING', state: 'active' }], excludedNodes: [],
+    residents: [{ id: desk.id, node: 'DESK', version: null }, { id: turing.id, node: 'TURING', version: null }] });
   assert.match(passed.registrySha256, /^[0-9a-f]{64}$/);
 });
 
@@ -2068,4 +2070,61 @@ test('分支在上一代之前加入契约文件、上一代提交里没有时�
 test('契约文件在上一代之前加入又删除时报 FLEET_PREVIOUS_CONTRACT_MISSING，不回放旧版本', async t => {
   const { run } = await prepareContractReplay(t, { layout: 'removedBeforePrevious' });
   await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
+});
+
+// PLAN-fleet-asset-size-cap-20261205 T4 (task c8e981aa): a node entry asset over the limit a resident before generation 37 downloads under
+// is refused before the Release while a registered node whose resident has reported holds a package before generation 37, or one the
+// registry cannot name. A node whose resident never reported does not count. The registry rows go through the real workflow side.
+async function oversizedEntryPrepare(t, rows) {
+  const { qualifyDelivery } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
+  const { run, phases, time } = await publishWorld(t, {}, { bootstrap: Buffer.alloc(NODE_ENTRY_LIMIT_BEFORE_G37 + 1, 0x23) });
+  const fleetWorkflow = async (operation, candidate) => {
+    phases.push(operation);
+    assert.equal(operation, 'preflight');
+    const at = new Date(time.now).toISOString();
+    const nodes = rows.map(([id, name, extra]) => ({ ...legacyNode(id, name, 'STANDBY', at), ...extra }));
+    const snapshot = { candidate, repository: candidate.repository, scope: candidate.scope, observedAt: at, complete: true,
+      snapshotToken: 'e'.repeat(64), nodes };
+    return JSON.parse(JSON.stringify(await qualifyDelivery({ delivery: { operation, candidate } }, async () => snapshot, time.clock)));
+  };
+  const outcome = await run({ fleetWorkflow }, 'prepare').then(value => ({ value }), error => ({ error }));
+  assert.deepEqual(phases, ['preflight']);
+  return outcome;
+}
+const ENTRY_DESK = '11111111-1111-4111-8111-111111111111', ENTRY_TURING = '22222222-2222-4222-8222-222222222222';
+function entryRefusedNodes({ value, error }) {
+  assert.equal(value, undefined, '入口资产超限而登记里有第 37 代以前或代数未知的节点，prepare 却通过了');
+  const ring = error?.rings?.registry;
+  assert.equal(ring?.code, 'FLEET_DELIVERY_PREFLIGHT_REFUSED', JSON.stringify(error?.detail ?? error?.message));
+  assert.equal(ring.detail.reason, 'FLEET_NODE_ENTRY_OVER_LIMIT_BEFORE_G37');
+  assert.equal(ring.detail.limit, NODE_ENTRY_LIMIT_BEFORE_G37);
+  assert.deepEqual(ring.detail.assets, [{ asset: 'fleet-node-g000027.bootstrap.ps1', bytes: NODE_ENTRY_LIMIT_BEFORE_G37 + 1 }]);
+  return ring.detail.nodes;
+}
+function entryPassed({ value, error }) {
+  assert.equal(value?.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(error?.detail ?? error?.message));
+}
+
+test('c8e981aa T4-1：入口资产超限且登记里有第 36 代节点时拒绝并列出该节点', async t => {
+  const nodes = entryRefusedNodes(await oversizedEntryPrepare(t, [
+    [ENTRY_DESK, 'DESK', { residentSeen: true, packageVersion: 'g000036' }],
+    [ENTRY_TURING, 'TURING', { residentSeen: true, packageVersion: 'g000037' }]]));
+  assert.deepEqual(nodes, [{ id: ENTRY_DESK, node: 'DESK', version: 'g000036' }]);
+});
+
+test('c8e981aa T4-2：入口资产超限而登记节点全部不低于第 37 代时通过', async t => {
+  entryPassed(await oversizedEntryPrepare(t, [
+    [ENTRY_DESK, 'DESK', { residentSeen: true, packageVersion: 'g000037' }],
+    [ENTRY_TURING, 'TURING', { residentSeen: true, packageVersion: 'g20261205000900' }]]));
+});
+
+test('c8e981aa T4-3：入口资产超限而登记里只有常驻从未上报的节点时通过', async t => {
+  entryPassed(await oversizedEntryPrepare(t, [
+    [ENTRY_DESK, 'DESK', { residentSeen: false, packageVersion: null }],
+    [ENTRY_TURING, 'TURING', { residentSeen: false, packageVersion: null }]]));
+});
+
+test('c8e981aa T4-4：入口资产超限而登记快照缺代数字段时拒绝并列出全部节点', async t => {
+  const nodes = entryRefusedNodes(await oversizedEntryPrepare(t, [[ENTRY_DESK, 'DESK', {}], [ENTRY_TURING, 'TURING', {}]]));
+  assert.deepEqual(nodes, [{ id: ENTRY_DESK, node: 'DESK', version: null }, { id: ENTRY_TURING, node: 'TURING', version: null }]);
 });

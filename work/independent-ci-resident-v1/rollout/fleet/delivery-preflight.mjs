@@ -36,7 +36,7 @@ function readRegistration(doc, candidate, now) {
   const observedAt = Date.parse(doc?.observedAt);
   if (doc?.complete !== true || typeof doc.observedAt !== 'string' || !deliveryBound(doc, { repository: candidate.repository, scope: candidate.scope }) ||
       !Number.isFinite(observedAt) || observedAt > now || now - observedAt > 15 * 60_000 || !Array.isArray(doc.nodes)) return { problems: [] };
-  const rows = new Map(), names = new Set(), problems = [];
+  const rows = new Map(), names = new Set(), problems = [], residents = new Map();
   for (const row of doc.nodes) {
     const problem = reason => problems.push({ id: typeof row?.id === 'string' ? row.id : null, node: typeof row?.name === 'string' ? row.name : null, reason });
     if (!uuid.test(row?.id ?? '')) { problem('FLEET_REGISTRY_ID_INVALID'); continue; }
@@ -55,9 +55,12 @@ function readRegistration(doc, candidate, now) {
       names.add(name.toUpperCase());
     }
     rows.set(id, registration);
+    // What the node's resident last reported, kept outside the registration and its digest. A missing field reads as "not known":
+    // the resident counts as seen and its package as unnamed.
+    residents.set(id, { seen: row.residentSeen !== false, version: typeof row.packageVersion === 'string' ? row.packageVersion : null });
   }
   if (problems.length) return { problems };
-  return { rows: [...rows.values()].sort((a, b) => a.id.localeCompare(b.id)), snapshotToken: doc.snapshotToken ?? null };
+  return { rows: [...rows.values()].sort((a, b) => a.id.localeCompare(b.id)), snapshotToken: doc.snapshotToken ?? null, residents };
 }
 
 export async function fleetDeliveryPreflight({ candidate, readFleetRegistry, clock = Date.now, signal }) {
@@ -76,13 +79,15 @@ export async function fleetDeliveryPreflight({ candidate, readFleetRegistry, clo
   const last = await read();
   const registrySha256 = digest(first.rows);
   if (!last.rows || first.snapshotToken !== last.snapshotToken || digest(last.rows) !== registrySha256) return refused('FLEET_REGISTRY_CHANGED');
-  const nodes = [], excludedNodes = [];
+  const nodes = [], excludedNodes = [], residents = [];
   for (const row of last.rows) {
     const { id, name: node, state } = row;
     const reason = Object.hasOwn(row, 'recipientExclusion') ? row.recipientExclusion : legacyExclusion(row);
     if (reason === inactiveReason) continue;
+    const resident = last.residents.get(id);
+    if (resident.seen) residents.push({ id, node, version: resident.version });
     if (reason) excludedNodes.push({ id, node, state, reason });
     else nodes.push({ id, node, state });
   }
-  return { status: 'PASS', observedAt: new Date(clock()).toISOString(), registrySha256, nodes, excludedNodes };
+  return { status: 'PASS', observedAt: new Date(clock()).toISOString(), registrySha256, nodes, excludedNodes, residents };
 }

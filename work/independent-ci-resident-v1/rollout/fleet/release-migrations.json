@@ -93,5 +93,10 @@
     "file": "20261205010000_merge_train_fleet_package_v1.sql",
     "requires": ["20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql"],
     "probe": "trainFleetPackage"
+  },
+  {
+    "file": "20261205203000_fleet_delivery_resident_rows_v1.sql",
+    "requires": ["20261127210000_fleet_sealed_source_rule_v1.sql", "20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql"],
+    "probe": "deliveryResidentRows"
   }
 ]

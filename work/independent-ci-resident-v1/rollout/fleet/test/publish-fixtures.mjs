@@ -40,10 +40,10 @@ async function fillPrereqCache(root, except = []) {
   }
 }
 
-function makeBuild(version = VERSION) {
+function makeBuild(version = VERSION, bootstrap = BOOTSTRAP) {
   const tag = `fleet-node-${version}`;
   // the archive carries the commit's bootstrap.ps1 and prereq-manifest.json: publish takes those bytes, never a working-tree copy
-  const entries = [{ path: `${FLEET}bootstrap.ps1`, data: BOOTSTRAP }, { path: `${FLEET}prereq-manifest.json`, data: PREREQ }];
+  const entries = [{ path: `${FLEET}bootstrap.ps1`, data: bootstrap }, { path: `${FLEET}prereq-manifest.json`, data: PREREQ }];
   const numbered = version !== VERSION;
   if (numbered) {
     for (const path of TREE_FILES.map(name => `tree/${name}`)) {
@@ -65,8 +65,8 @@ function makeBuild(version = VERSION) {
 }
 
 const BUILD = makeBuild();
-async function world(t, version = VERSION) {
-  const build = version === VERSION ? BUILD : makeBuild(version);
+async function world(t, version = VERSION, bootstrap = BOOTSTRAP) {
+  const build = version === VERSION && bootstrap === BOOTSTRAP ? BUILD : makeBuild(version, bootstrap);
   const d = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpub'));
   t.after(() => fs.rm(d, { recursive: true, force: true }));
   const out = path.join(d, 'out');
@@ -112,8 +112,8 @@ const FIX_DECISION = FIX.target_refs[0].id, FIX_RECEIPT = FIX.receipt_id, FIX_AC
 // the line DESK used to copy into a hand-written Decision (the generation-18 shape below names the request with it)
 const requestLine = hash => `acceptance-request ${TAG} sha256:${hash}`;
 // released: false leaves the Release and the index row to prepare (an empty gh state, an index with its header only)
-const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = 'b'.repeat(64), released = true, spawnGh = true, version = VERSION } = {}) => {
-  const w = await world(t, version);
+const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = 'b'.repeat(64), released = true, spawnGh = true, version = VERSION, bootstrap = BOOTSTRAP } = {}) => {
+  const w = await world(t, version, bootstrap);
   const tag = w.source.release_tag;
   if (released) await seedRelease(w, { row: true });
   const image = path.join(w.d, `role-image-${IMAGE}.tar.gz`);
