@@ -511,3 +511,77 @@ test('退回：预演不写；退回后一条不少，占住写回现在列，�
   await switched(id, 'to_old');
   assert.equal((await states(id))[t.claimed].now, '▶️ 占住：认领者；在写');
 });
+
+// whimwren_project_hooks_v1 (migration *_project_hooks_v1.sql, Task 503ec706): the Owner registers repositories for
+// record-only hooks, and a session read carries them to the plugin.
+const hooks = async (input, client = me) => (await client.query(
+  'select public.whimwren_project_hooks_v1($1::jsonb) result', [JSON.stringify(input)])).rows[0].result;
+const hook = (projectId, repository, mode = 'record') => ({ project_id: projectId, action: 'set', repository, mode });
+const sessionRead = async who => (await admin.query('select public.whimwren_work_claims_active_v1($1,$2::jsonb) result',
+  [who.token, JSON.stringify({ scope: 'global' })])).rows[0].result;
+
+test('项目钩子：只有登录网页的 Owner 能读写，agent 连接和其他角色都不行', async () => {
+  const id = await project();
+  const signature = 'public.whimwren_project_hooks_v1(jsonb)';
+  const roles = ['anon', 'authenticated', 'service_role', 'authenticator',
+    ...(await admin.query("select rolname from pg_roles where rolname='clued_worker_gateway'")).rows.map(x => x.rolname)];
+  for (const role of roles) {
+    const allowed = (await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0].allowed;
+    assert.equal(allowed, role === 'authenticated', role);
+    assert.equal((await admin.query(`select has_table_privilege($1,'whimwren_private.project_hook_repositories_v1',
+      'SELECT,INSERT,UPDATE,DELETE') allowed`, [role])).rows[0].allowed, false, role);
+  }
+  assert.equal((await admin.query(`select relrowsecurity from pg_class
+    where oid='whimwren_private.project_hook_repositories_v1'::regclass`)).rows[0].relrowsecurity, true);
+  // An agent connection signed in through OAuth carries a client_id.
+  const viaAgent = await signedIn('authenticated', { client_id: 'agent-client' });
+  for (const input of [{ project_id: id, action: 'read' }, hook(id, 'github.com/octo/agent')]) {
+    await assert.rejects(hooks(input, viaAgent), e => e.code === '42501' && /direct_human_session_required/.test(e.message));
+  }
+  assert.equal((await admin.query('select count(*)::int n from whimwren_private.project_hook_repositories_v1 where project_id=$1',
+    [id])).rows[0].n, 0);
+  assert.equal((await hooks({ project_id: uuid(), action: 'read' })).status, 'rejected');
+  for (const bad of [{ project_id: id }, { project_id: id, action: 'delete' }, hook(id, 'github.com/octo/x', 'enforce'),
+    { project_id: id, action: 'read', mode: 'off' }, { ...hook(id, 'github.com/octo/x'), extra: 1 }]) {
+    await assert.rejects(hooks(bad), e => e.code === '22023', JSON.stringify(bad));
+  }
+});
+
+test('项目钩子：仓库地址归一，改开关加版本号，一个仓库同时只归一个项目', async () => {
+  const id = await project();
+  const other = await project();
+  for (const address of ['https://GitHub.com/Octo/Site.git', 'git@github.com:octo/site.git',
+    'ssh://git@github.com:22/octo/site/', 'https://someone:secret@github.com/octo/site', ' github.com/octo/site ']) {
+    const answer = await hooks(hook(id, address));
+    assert.deepEqual(answer.repositories.map(x => [x.repository, x.mode, x.version]),
+      [['github.com/octo/site', 'record', 1]], address);
+  }
+  for (const address of ['', 'site', 'octo/site', 'github.com/octo', 'https://github.com/a/b/c', 'github.com/octo/..',
+    'C:\\work\\site']) {
+    assert.equal((await hooks(hook(id, address))).error_code, 'repository_invalid', address);
+  }
+  const taken = await hooks(hook(other, 'github.com/octo/site'));
+  assert.deepEqual([taken.status, taken.error_code, taken.project_id], ['rejected', 'repository_registered_elsewhere', id]);
+  const off = await hooks(hook(id, 'github.com/octo/site', 'off'));
+  assert.deepEqual(off.repositories.map(x => [x.mode, x.version]), [['off', 2]]);
+  const moved = await hooks(hook(other, 'github.com/octo/site'));
+  assert.deepEqual(moved.repositories.map(x => [x.repository, x.mode, x.version]), [['github.com/octo/site', 'record', 3]]);
+  assert.deepEqual((await hooks({ project_id: id, action: 'read' })).repositories, []);
+});
+
+test('项目钩子：会话读取带出当前连接可读项目的设置（含 off），没有就是空数组', async () => {
+  await admin.query('delete from whimwren_private.project_hook_repositories_v1');
+  const who = await agent();
+  assert.deepEqual((await sessionRead(who)).project_hooks, []);
+  const id = await project();
+  const other = await project();
+  await hooks(hook(id, 'github.com/octo/one'));
+  await hooks(hook(other, 'github.com/octo/two', 'off'));
+  const all = (await sessionRead(who)).project_hooks;
+  assert.deepEqual(all.map(x => [x.project_id, x.repository, x.mode, x.version]),
+    [[id, 'github.com/octo/one', 'record', 1], [other, 'github.com/octo/two', 'off', 1]]);
+  assert.equal(typeof all[0].updated_at, 'string');
+  await admin.query('update public.whimwren_agent_bindings set context_keys=$2 where id=$1',
+    [who.id, ['global', `project:${other}`]]);
+  assert.deepEqual((await sessionRead(who)).project_hooks.map(x => x.repository), ['github.com/octo/two']);
+});

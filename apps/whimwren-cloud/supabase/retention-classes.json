@@ -675,6 +675,10 @@
       "class": "state",
       "reason": "每个项目至多一行（project_id 为主键），改看板显示设置时原地更新"
     },
+    "whimwren_private.project_hook_repositories_v1": {
+      "class": "state",
+      "reason": "配置或策略：每个对象（用户、项目、节点、连接）一行，原地更新，随对象数有界"
+    },
     "whimwren_private.project_invitations_v13": {
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"

@@ -67,7 +67,7 @@ Set an environment variable to `off` (for example under `env` in `~/.claude/sett
 **The work-claim guard has no environment variable.** It acts only in a project that uses work
 claims, and there it cannot be switched off by a setting. For now that means a folder whose git
 remote is the Whimwren repository; a fork, another repository or a folder without git is never
-blocked or reminded.
+blocked or reminded. A repository registered for project hooks is only recorded (see below).
 
 **Fetching has no environment variable.** It is the Host calling the plugin's connection, and
 Claude Code has no switch for a single such action. To stop it: turn off
@@ -96,6 +96,36 @@ and check that it can both read and write, then remove the old one.
 
 The plugin was installed as `clued@clued-private` before. Uninstall it once, then install the
 new one: `/plugin uninstall clued@clued-private`, then the install command above.
+
+## Project hooks: record only
+
+A project Owner can register a repository (host/owner/name) on the Whimwren board page and switch
+recording on or off. A session resume brings the settings to this computer. In a registered
+repository the guard works out what it would have refused, writes it down and lets every call pass:
+nothing is printed and nothing is written into that repository. The Whimwren repository keeps its
+blocks whatever the settings say. A computer that never received a setting behaves as before and
+writes no files.
+
+Everything is under `~/.whimwren/`:
+
+| File | What it holds |
+| --- | --- |
+| `project-hooks.json` | The settings last received, per project. Offline sessions use it. |
+| `observe-claims.json` | Claim results (no key) of sessions in recording repositories. |
+| `hook-observe/<repository>.jsonl` | One line per finding. At 1 MB the file moves to `.jsonl.1`, replacing the older one. |
+
+A line holds: Beijing time, session, agent, repository, project, check (`no_claim`, `write_set`,
+`claim_state`, `publish`, `dispatch_spend`, `other_tree` for an editor changing a file of another
+worktree or repository, `enforced` for a block in the Whimwren repository), reason code, tool name,
+file paths inside the repository, the first 8 characters of the claim, whether the claim's project is
+the repository's, and the plugin and guard versions. It never holds command text, file content or a
+key. Nothing uploads these files.
+
+Read the summary (counts per check with the latest lines) with:
+
+```
+python3 <plugin folder>/hooks/whimwren_work_claim_guard.py --observe-report
+```
 
 ## Maintaining
 
