@@ -407,6 +407,45 @@ class CaptureGuardTest(GuardHarness):
             call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
         self.assertEqual(self.run_hook(entries).returncode, 0)
 
+    def test_decision_message_followed_only_by_a_task_reminds_once_and_passes(self):
+        # 79c67289: a Task records the follow-up work, not the decision itself.
+        entries = [human("先对账，优先级先不用管，就这样", "u9"),
+                   call("w1", MUTATE, {"record_type": "task"}), result("w1", COMMITTED),
+                   call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
+        first = self.run_hook(entries, session="same")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("only a Task record followed", first.stdout)
+        self.assertIn("record_type=decision", first.stdout)
+        second = self.run_hook(entries, session="same")
+        self.assertEqual(second.returncode, 0)
+        self.assertEqual(second.stdout.strip(), "", "the reminder is one-shot per session")
+
+    def test_decision_message_followed_by_task_and_decision_passes_quietly(self):
+        entries = [human("先对账，优先级先不用管，就这样", "u9"),
+                   call("w1", MUTATE, {"record_type": "task"}), result("w1", COMMITTED),
+                   call("w2", MUTATE, {"record_type": "decision"}), result("w2", COMMITTED),
+                   call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
+        proc = self.run_hook(entries)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("only a Task record followed", proc.stdout)
+
+    def test_answer_followed_only_by_a_task_reminds_and_passes(self):
+        entries = ask("q1", "先对账吗？", "先对账，优先级先不用管") + [
+            call("w1", MUTATE, {"record_type": "task"}), result("w1", COMMITTED),
+            call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
+        proc = self.run_hook(entries)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("only a Task record followed", proc.stdout)
+        self.assertIn("record_type=decision", proc.stdout)
+
+    def test_decision_message_followed_by_a_note_passes_quietly(self):
+        entries = [human("先对账，优先级先不用管，就这样", "u9"),
+                   call("w1", MUTATE, {"record_type": "note"}), result("w1", COMMITTED),
+                   call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
+        proc = self.run_hook(entries)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("only a Task record followed", proc.stdout)
+
     def test_refused_record_write_is_reported_even_when_an_event_committed(self):
         entries = ask("q1", "接受吗？", "接受") + [
             call("w1", MUTATE), result("w1", {"status": "rejected", "error_code": "authority_escalation_forbidden"}),
