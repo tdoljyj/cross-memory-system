@@ -89,6 +89,9 @@ const validActorLogins = value => Array.isArray(value) && value.length > 0 && va
 // 块 V1（任务 ab7ceb75 规划 §2.1）：列车执行者在每个成员 PR head 上维护的一条检查；external_id 带 PR 号与 head（同一提交挂在两个 PR
 // 上时各认各的）。
 export const TRAIN_STATUS_CHECK_NAME = 'kooyumi-train-status';
+// Whimwren rename B7 (readers accept both names): TRAIN_STATUS_CHECK_NAME stays the name this port posts; reading the train's
+// own previous status check accepts it under the old or the new name (CHECK_NAME_PAIRS in scripts/ci/merge-admission-policy.mjs).
+export const TRAIN_STATUS_CHECK_NAMES = Object.freeze([TRAIN_STATUS_CHECK_NAME, 'whimwren-train-status']);
 export const trainStatusExternalId = (pr, headSha) => `clued-train:v1:pr:${pr}:head:${headSha}`;
 
 // This port cannot merge, write contents, change rules, dispatch a workflow or write a pull request comment (块 C: the hosted
@@ -265,11 +268,13 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     return request(`${root}${route}`, method, await credential(options?.until ?? null), body, options);
   }
   // 块 V1（规划 §2.1、§2.4）：本 App 在 head 上、名为 kooyumi-train-status、external_id 属于这个 PR 的检查里 id 最大的一条，或 null。
+  // 改名 B7：名字新旧都认（TRAIN_STATUS_CHECK_NAMES），本 App 的检查一次读全再按名字筛，不按 check_name 分两次查。
   async function readTrainStatus({ pr, headSha }) {
     if (!hosted) fail('train_status_not_configured');
     if (!positive(pr) || !sha.test(headSha ?? '')) fail('invalid_train_status');
     const externalId = trainStatusExternalId(pr, headSha);
-    const mine = (await inventory(headSha, null, TRAIN_STATUS_CHECK_NAME, true)).checks.filter(check => check.external_id === externalId)
+    const mine = (await inventory(headSha, null, null, true)).checks
+      .filter(check => TRAIN_STATUS_CHECK_NAMES.includes(check.name) && check.external_id === externalId)
       .sort((a, b) => b.id - a.id)[0];
     return mine ? { id: mine.id, status: mine.status, conclusion: mine.conclusion ?? null, title: mine.output?.title ?? null,
       summary: mine.output?.summary ?? null, text: mine.output?.text ?? null, detailsUrl: mine.details_url ?? null } : null;

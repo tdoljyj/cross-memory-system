@@ -423,8 +423,42 @@ export const CHECK_NAME_PAIRS = Object.freeze({
   "kooyumi-train-landed": "whimwren-train-landed",
   "kooyumi-train-status": "whimwren-train-status",
 });
-const NEW_TO_OLD_CHECK = Object.freeze(Object.fromEntries(Object.entries(CHECK_NAME_PAIRS).map(([old, next]) => [next, old])));
+// Whimwren rename B7 (readers accept both names): the GitHub Actions job names, which are check names too. Readers accept
+// both from now on; the workflows still post the old names until a later switch. Kept apart from CHECK_NAME_PAIRS, whose
+// rows the admission App also posts under the new name (clued-work-admission.mjs postNewNameMirror): a job name is never
+// App-posted, so adding it there would change no writer today, but this table keeps that true by construction.
+export const JOB_NAME_PAIRS = Object.freeze({
+  "clued-capture-guard": "whimwren-capture-guard",
+  "clued-capture-guard-self-hosted-skipped": "whimwren-capture-guard-self-hosted-skipped",
+  "clued-capture-guard-hosted-skipped": "whimwren-capture-guard-hosted-skipped",
+  "clued-cloud-node22-install": "whimwren-cloud-node22-install",
+  "clued-cloud-node22-install-self-hosted-skipped": "whimwren-cloud-node22-install-self-hosted-skipped",
+  "clued-cloud-node22-install-hosted-skipped": "whimwren-cloud-node22-install-hosted-skipped",
+  "clued-train-hosted": "whimwren-train-hosted",
+  "clued-ci-usage-report": "whimwren-ci-usage-report",
+  "clued-merge-reconcile": "whimwren-merge-reconcile",
+  "clued-native617-admission-dispatch": "whimwren-native617-admission-dispatch",
+  "clued-handover-external2": "whimwren-handover-external2",
+  "clued-work-admission-dispatch": "whimwren-work-admission-dispatch",
+});
+// The matrix job clued-cloud-tests-shard-{N} (N as the matrix gives it, e.g. "1-of-2") and its new name.
+const NEW_SHARD = /^whimwren-cloud-tests-shard-(.+)$/;
+const NEW_TO_OLD_CHECK = Object.freeze(Object.fromEntries([...Object.entries(CHECK_NAME_PAIRS), ...Object.entries(JOB_NAME_PAIRS)]
+  .map(([old, next]) => [next, old])));
 // The old name of a check name (an old name stays as it is, any other name too).
-export const oldCheckName = (name) => NEW_TO_OLD_CHECK[name] ?? name;
+export const oldCheckName = (name) => {
+  if (Object.hasOwn(NEW_TO_OLD_CHECK, name)) return NEW_TO_OLD_CHECK[name];
+  const shard = typeof name === "string" ? NEW_SHARD.exec(name) : null;
+  return shard ? `clued-cloud-tests-shard-${shard[1]}` : name;
+};
+// The new name of an old check name, or null when it has none.
+export const newCheckName = (oldName) => {
+  if (Object.hasOwn(CHECK_NAME_PAIRS, oldName)) return CHECK_NAME_PAIRS[oldName];
+  if (Object.hasOwn(JOB_NAME_PAIRS, oldName)) return JOB_NAME_PAIRS[oldName];
+  const shard = typeof oldName === "string" ? /^clued-cloud-tests-shard-(.+)$/.exec(oldName) : null;
+  return shard ? `whimwren-cloud-tests-shard-${shard[1]}` : null;
+};
+// Every name a reader accepts for the check whose old name is oldName: [old, new], or [old] when it has no new name.
+export const checkNames = (oldName) => Object.freeze([oldName, ...[newCheckName(oldName)].filter(Boolean)]);
 // True when name is the old or the new name of the check whose old name is oldName.
 export const isCheckName = (name, oldName) => oldCheckName(name) === oldName;

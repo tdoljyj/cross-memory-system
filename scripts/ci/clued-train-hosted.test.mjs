@@ -587,3 +587,15 @@ test('被跳过的队首：它的列车状态检查写出错误码', async t => 
   assert.ok(written, '本拍应给队首写状态检查');
   assert.match(written.output.title, /成员改动清单读不全（PR_FILES_PAGE_LIMIT）/, JSON.stringify(written));
 });
+
+// Whimwren rename B7 (readers accept both names): the boarding gate reads the head's admission check under its old or its new name;
+// the newest of the two decides, and another check's name never stands in. The train also wakes on the new admission workflow name.
+test('B7 改名：上车门的准入检查新旧名都认，最新一条定；触发名单含 whimwren-work-admission', () => {
+  const sha = 'a'.repeat(40), pull = { head: { sha }, state: 'open', draft: false };
+  const admission = (id, name, conclusion = 'success') => ({ id, name, app: { id: 77 }, head_sha: sha, status: 'completed', conclusion });
+  const verdict = checks => hostedEntry.boardingVerdict({ boarding: [], runs: {}, checks, pull, executorAppId: 77 });
+  assert.deepEqual(verdict([admission(1, 'whimwren-admission-verified')]), { lines: [], failed: false, red: [] });
+  assert.equal(verdict([admission(1, 'kooyumi-admission-verified'), admission(2, 'whimwren-admission-verified', 'failure')]).failed, true);
+  assert.match(verdict([admission(1, 'whimwren-merge-slot')]).lines[0], /缺失/);
+  assert.ok(hostedEntry.HOSTED_TRAIN_TRIGGERS.includes('whimwren-work-admission'));
+});

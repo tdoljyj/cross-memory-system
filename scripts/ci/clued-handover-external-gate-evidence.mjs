@@ -405,7 +405,7 @@ async function readCanonicalGateCore({profile,runId,targetWorkflow,targetRef,tar
   assert.equal(id(admission.actor?.id),actor);assert.equal(id(admission.triggering_actor?.id),triggering);
   const admissionCreated=time(admission.created_at);assert.ok(admissionCreated<=time(run.created_at),'ADMISSION_AFTER_TARGET_RUN');
   assert.ok(at>=admissionCreated&&at-admissionCreated<=TTL,'ADMISSION_EXPIRED');
-  const admitJobs=await jobsOf(api,root,admission), admitRows=admitJobs.filter(j=>j.name==='clued-work-admission-dispatch');
+  const admitJobs=await jobsOf(api,root,admission), admitRows=admitJobs.filter(j=>['clued-work-admission-dispatch','whimwren-work-admission-dispatch'].includes(j.name)); // rename B7: either job name
   assert.equal(admitRows.length,1,'DISPATCH_ADMIT_JOB_NOT_UNIQUE');assert.equal(admitJobs.length,1,'DISPATCH_ADMIT_EXTRA_JOBS');
   const admit=admitRows[0];assertJob(admit,admission);const admitStep=stepOf(admit,'Verify the work claim with Clued');
   assert.ok(time(admitStep.completed_at)<=endTime(gateStep.started_at),'ADMISSION_AFTER_HEAVY_GATE');

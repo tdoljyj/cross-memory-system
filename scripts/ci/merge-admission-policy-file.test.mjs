@@ -88,11 +88,13 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
   const workflowNames = files.map((file) => /^name: (.+)$/m.exec(fs.readFileSync(path.join(workflows, file), "utf8"))?.[1]);
   const renamedTo = ["whimwren-boarding", "whimwren-required-tests", "whimwren-required-tests-windows"];
   const oldNames = ["clued-boarding", "clued-required-tests", "clued-required-tests-windows"];
+  // 改名 B7（读侧新旧都认）：准入工作流的新 name 先列上；工作流的 name 仍是旧名 kooyumi-work-admission，写侧以后再换。
+  const comingNames = ["whimwren-work-admission"];
   for (const name of listed) {
-    if (oldNames.includes(name)) continue;
+    if (oldNames.includes(name) || comingNames.includes(name)) continue;
     assert.ok(workflowNames.includes(name), `the train waits for ${name}, which is no workflow's name`);
   }
-  assert.deepEqual(listed, ["kooyumi-work-admission", ...oldNames, ...renamedTo]);
+  assert.deepEqual(listed, ["kooyumi-work-admission", ...comingNames, ...oldNames, ...renamedTo]);
   // 没有工作流文件还提到脚手架。
   const mentions = files.filter((file) => fs.readFileSync(path.join(workflows, file), "utf8").includes("hosted-required"));
   assert.deepEqual(mentions, []);

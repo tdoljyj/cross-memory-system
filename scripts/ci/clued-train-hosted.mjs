@@ -33,7 +33,7 @@ import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runn
 import { trainBringUp } from './clued-train-bring-up.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
-import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
+import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, checkNames, isCheckName, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
 import { createGitHubChecksPort, HOSTED_TRAIN_ACTOR_LOGINS } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
@@ -53,7 +53,8 @@ export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // The workflow_run triggers of whimwren-train-hosted.yml (by workflow name); main's push and a ten-minute schedule are the other two triggers. The boarding gate's light
 // checks run in clued-boarding (戊′, v3 §1.3).
 // B4 批三 PR-α（双认）：按工作流 name 触发的新旧名字都列（GitHub 允许列出暂不存在的 name）；旧名到 B8 删。
-export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'clued-boarding', 'clued-required-tests',
+// 改名 B7（读侧新旧都认）：准入工作流的新 name whimwren-work-admission 也列上（工作流的 name 仍是旧名，写侧以后再换）。
+export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'whimwren-work-admission', 'clued-boarding', 'clued-required-tests',
   'clued-required-tests-windows', 'whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows']);
 // A node reads this from its stage file train-landing.json; the hosted train has one: push, chained batches up to the limit.
 export const HOSTED_TRAIN_LANDING = Object.freeze({ landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
@@ -154,7 +155,8 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
   const lines = [];
   const red = [];
   let failed = false;
-  const admission = (checks ?? []).filter(c => c?.name === APP_CHECK_NAME && c.app?.id === executorAppId && c.head_sha === pull?.head?.sha)
+  // 改名 B7：准入检查新旧名都认（merge-admission-policy.mjs#isCheckName）。
+  const admission = (checks ?? []).filter(c => isCheckName(c?.name, APP_CHECK_NAME) && c.app?.id === executorAppId && c.head_sha === pull?.head?.sha)
     .sort((a, b) => b.id - a.id)[0];
   if (!admission) lines.push(`准入（${APP_CHECK_NAME}）缺失`);
   else if (admission.status !== 'completed') lines.push(`准入（${APP_CHECK_NAME}）未完成`);
@@ -884,7 +886,13 @@ export async function hostedRequeue({ actions, rpc, repository, log = console.lo
       const pr = p.number;
       try {
         const sha = p.head.sha;
-        const runs = (await actions.getJson(`/commits/${sha}/check-runs?check_name=${APP_CHECK_NAME}&per_page=100`)).check_runs ?? [];
+        // 改名 B7（读侧新旧都认）：check_name 只收单名，新旧名各读一遍，同一条检查（同 id）只算一次。
+        const runs = [];
+        for (const name of checkNames(APP_CHECK_NAME)) {
+          for (const row of (await actions.getJson(`/commits/${sha}/check-runs?check_name=${name}&per_page=100`)).check_runs ?? []) {
+            if (!runs.some(seen => seen?.id === row?.id)) runs.push(row);
+          }
+        }
         const latest = runs.filter(r => r.app?.id === HOSTED_EXECUTOR_APP_ID).sort((a, b) => b.id - a.id)[0];
         // f6c8dcd7：head 上有 App 准入检查（success 也算），且服务端说新 epoch 已授权、尚无准入（authorized_current）时同样重跑，
         // 退避沿用下面的 requeueDue。其它情形一律照旧。

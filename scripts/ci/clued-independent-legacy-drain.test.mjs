@@ -13,9 +13,9 @@ import { BROKER_REQUEST_CONTRACT, BROKER_RESPONSE_CONTRACT } from '../../work/ac
 const repo = 'tdoljyj/cross-memory-system', scope = 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
 const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40), D = 'd'.repeat(40);
 const bytes = value => Buffer.from(canonical(value));
-function physicalExecution(claimId, headSha = A) {
+function physicalExecution(claimId, headSha = A, role = 'gitleaks') {
   const nonce = 'a'.repeat(32), sid = 'S-1-5-21-1-2-3-1015';
-  const job = makeJobV2({ repo, pr: 937, headSha, baseSha: B, testSha: headSha, role: 'gitleaks', sourceManifestSha256: 'e'.repeat(64),
+  const job = makeJobV2({ repo, pr: 937, headSha, baseSha: B, testSha: headSha, role, sourceManifestSha256: 'e'.repeat(64),
     createdAt: '2026-10-29T05:00:00Z', attempt: 1 });
   const identity = makeIndependentPublicationIdentity({ job, claim: { claim_id: claimId, fence: 4, execution_epoch: 2 }, controller_id: randomUUID() });
   const plan = { contract: PLAN_CONTRACT_V2, enabled: true, stage: 3, entryRole: 'check-publisher',
@@ -147,4 +147,26 @@ test('a complete but empty controller list cannot replace the physical stop proo
     async assertCurrent() { return true; }, async readControllerStopBundles() { return { complete: true, executions: [] }; } });
   const result = await f.run(); assert.equal(result.status, 'PENDING');
   assert.equal(result.pending[0].reason, 'independent_legacy_stop_proof_missing'); assert.equal(f.patchIds.length, 0);
+});
+
+// Whimwren rename B7 (readers accept both names): a check of App 5368905 under a new name is drained like its old name (its stop
+// proof is bound to the old name the publisher recorded); a name that is neither still is not; a new name without a stop proof waits.
+test('B7 rename: the new name of a renamed check is drained on the stop proof of its old name, an unrelated name is not', async () => {
+  const f = fixture();
+  const slot = physicalExecution(f.revocation.claim_id, A, 'control-merge-slot');
+  const original = f.supervisor.withLegacyDrainWindow;
+  f.supervisor.withLegacyDrainWindow = async (subject, callback) => original(subject, async window => callback({ ...window,
+    async readControllerStopBundles() { const read = await window.readControllerStopBundles(); return { ...read, executions: [...read.executions, slot] }; } }));
+  const [first] = f.checks;
+  f.checks.push({ ...structuredClone(first), id: 302, name: 'whimwren-merge-slot', external_id: 'independent-ci:legacy:302', output: { title: 'green', summary: 'proof' } },
+    { ...structuredClone(first), id: 303, name: 'whimwren-gitleaks', external_id: 'independent-ci:legacy:303', output: { title: 'green', summary: 'proof' } });
+  const result = await f.run();
+  assert.equal(result.status, 'DRAINED', JSON.stringify(result));
+  assert.deepEqual([...result.revokedCheckIds].sort((a, b) => a - b), [100, 101, 102, 103, 302]);
+  assert.equal(f.checks.find(c => c.id === 303).conclusion, 'success');
+  const bare = fixture();
+  bare.checks.push({ ...structuredClone(bare.checks[0]), id: 301, name: 'whimwren-work-admission', external_id: 'independent-ci:legacy:301' });
+  const pending = await bare.run();
+  assert.equal(pending.status, 'PENDING');
+  assert.deepEqual(pending.pending, [{ reason: 'independent_legacy_stop_proof_missing' }]);
 });

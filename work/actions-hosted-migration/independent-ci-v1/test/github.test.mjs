@@ -867,6 +867,27 @@ test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条�
   await assert.rejects(plain.upsertTrainStatus(write), { code: 'train_status_not_configured' });
 });
 
+// Whimwren rename B7 (readers accept both names): the train's own previous status check is found under the old or the new name;
+// the newest of the PR's decides, another name of this App is not one, and the port still posts under TRAIN_STATUS_CHECK_NAME.
+test('列车状态检查端口：上一条新旧名都认（最新一条定），别的名字不认，写仍用旧名', async () => {
+  const HOSTED = 5164952, ext = n => githubSrc.trainStatusExternalId(n, HEAD);
+  assert.deepEqual([...githubSrc.TRAIN_STATUS_CHECK_NAMES], ['kooyumi-train-status', 'whimwren-train-status']);
+  const row = (id, name, status) => ({ id, name, head_sha: HEAD, status, conclusion: status === 'completed' ? 'failure' : null,
+    app: { id: HOSTED }, external_id: ext(7), output: { title: `t${id}`, summary: `s${id}`, text: `{"id":${id}}` } });
+  const hosted = checks => {
+    const f = github({ checks, faults: { 'GET /app': [reply({ id: HOSTED })] } });
+    return { f, port: f.port({ appId: HOSTED, hostedExecutor: true }) };
+  };
+  const renamed = hosted([row(600, 'kooyumi-train-status', 'completed'), row(601, 'whimwren-train-status', 'queued'), row(700, 'kooyumi-merge-slot', 'queued')]);
+  assert.equal((await renamed.port.readTrainStatus({ pr: 7, headSha: HEAD })).id, 601);
+  assert.deepEqual(await renamed.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' }),
+    { changed: true, id: 601, method: 'PATCH' });
+  const other = hosted([row(700, 'whimwren-merge-slot', 'queued')]);
+  assert.equal(await other.port.readTrainStatus({ pr: 7, headSha: HEAD }), null);
+  await other.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'queued', title: 't', summary: 's', text: '{}' });
+  assert.equal(other.f.state.checks.at(-1).name, githubSrc.TRAIN_STATUS_CHECK_NAME);
+});
+
 test('readChangedPaths reads a PR of more than 1000 files (the admission cap of 30 pages), not the port maxPages', async () => {
   const many = Array.from({ length: 1366 }, (_, i) => ({ filename: `d/f${String(i).padStart(4, '0')}.txt`, status: 'modified' }));
   const big = { ...pr, changed_files: many.length };
