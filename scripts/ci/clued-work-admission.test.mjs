@@ -5862,3 +5862,65 @@ test("6c49037d single layer: cluedRpc under the node's withReadRetry asks a head
   const reply = await admissionModule.cluedRpc(commandFetch, env(), ROOT, "clued_work_verify_v1", { scope: "global", claim_id: "c" });
   assert.deepEqual([reply.status, calls, outerSleeps], [503, 3, []]);
 });
+
+// Hosted identity (Task 73ec65dd; PLAN-train-executor-credential-20261205): a job that GitHub gives identity variables
+// to sends GitHub's proof to the hosted door first; the token is used only when that door answers that nothing ran.
+function hostedWorld(answers) {
+  const calls = [];
+  const proof = `h.${Buffer.from(JSON.stringify({ exp: 9999999999 })).toString("base64url")}.s`;
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.hostname === "run.actions.githubusercontent.com") {
+      calls.push({ kind: "proof", audience: u.searchParams.get("audience"), authorization: init.headers.authorization });
+      return Response.json({ value: proof });
+    }
+    const kind = u.origin === "https://kooyumi.pixelgrav.com" ? "hosted" : "token";
+    calls.push({ kind, url: String(url), authorization: init.headers.authorization, body: JSON.parse(init.body) });
+    const { status = 200, body = null, door = false } = answers[kind] ?? { status: 500 };
+    return new Response(JSON.stringify(body), { status,
+      headers: { "content-type": "application/json", ...(door ? { "x-clued-hosted-identity": "1" } : {}) } });
+  };
+  return { calls, proof, fetchImpl };
+}
+const hostedEnv = (n, overrides = {}) => env({ ACTIONS_ID_TOKEN_REQUEST_URL: `https://run.actions.githubusercontent.com/token?t=${n}`,
+  ACTIONS_ID_TOKEN_REQUEST_TOKEN: "request-token", ...overrides });
+const modeInput = { action: "admission_mode", scope: "global" };
+
+test("hosted identity: with GitHub's identity variables and no token, cluedRpc sends the proof to the contract door and no token hash", async () => {
+  const contract = JSON.parse(fs.readFileSync(path.join(ROOT, "apps/clued-cloud/worker/ci-hosted-identity.contract.json"), "utf8"));
+  assert.deepEqual([admissionModule.HOSTED_IDENTITY_ENDPOINT, admissionModule.HOSTED_IDENTITY_AUDIENCE, [...(admissionModule.HOSTED_IDENTITY_RPCS ?? [])]],
+    [contract.endpoint, contract.audience, contract.rpcs]);
+  const w = hostedWorld({ hosted: { body: { status: "ok" } } });
+  const reply = await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(1, { CLUED_CONTEXT_READ_TOKEN: undefined }), ROOT, "clued_work_verify_v1", modeInput);
+  assert.deepEqual([reply.status, reply.body], [200, { status: "ok" }]);
+  assert.deepEqual(w.calls, [{ kind: "proof", audience: contract.audience, authorization: "Bearer request-token" },
+    { kind: "hosted", url: `${contract.endpoint}/clued_work_verify_v1`, authorization: `Bearer ${w.proof}`, body: { p_input: modeInput } }]);
+});
+
+test("hosted identity: the token is sent only when the door answers that nothing ran; every other answer is final", async () => {
+  for (const [n, hosted, tokenCalls] of [
+    [2, { status: 403, door: true, body: { error_code: "HOSTED_IDENTITY_UNREGISTERED", confirm_path: "/confirm/x" } }, 1],
+    [3, { status: 404, body: { message: "not found" } }, 1],
+    [4, { status: 403, door: true, body: { code: "42501", message: "authorization_revoked_or_expired" } }, 0],
+    [5, { status: 500, body: null }, 0],
+    [6, { status: 200, door: true, body: { status: "rejected", error_code: "admission_binding_required" } }, 0]]) {
+    const w = hostedWorld({ hosted, token: { body: { via: "token" } } });
+    const reply = await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(n), ROOT, "clued_work_verify_v1", modeInput);
+    assert.equal(w.calls.filter((c) => c.kind === "token").length, tokenCalls, JSON.stringify(hosted));
+    assert.equal(w.calls.filter((c) => c.kind === "hosted").length, 1, JSON.stringify(hosted));
+    assert.deepEqual(reply.body, tokenCalls ? { via: "token" } : hosted.body, JSON.stringify(hosted));
+    if (tokenCalls) assert.equal(w.calls.at(-1).body.p_token_hash, admissionModule.sha256Hex("clued_bnd_test"));
+  }
+  // An RPC outside the contract's list never goes to the door.
+  const w = hostedWorld({ token: { body: { via: "token" } } });
+  await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(7), ROOT, "clued_other_v1", { scope: "global" });
+  assert.deepEqual(w.calls.map((c) => c.kind), ["token"]);
+});
+
+test("hosted identity: the two hosted workflows may ask GitHub for an identity proof", () => {
+  for (const file of ["clued-train-hosted.yml", "clued-work-admission.yml"]) {
+    const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", file), "utf8");
+    assert.match(text, /^permissions:\n(?: {2}[a-z-]+: (?:read|write)\n)* {2}id-token: write$/m, file);
+    assert.match(text, /^ {4}environment: clued-admission$/m, file);
+  }
+});

@@ -4207,6 +4207,81 @@ export const CLUED_RETRY_CALLS = Object.freeze([
   `${OWNER_REVIEW_RPC}#${OWNER_REVIEW_ACTION}`,
 ]);
 
+// Hosted identity (Task 73ec65dd; PLAN-train-executor-credential-20261205; framework revision 23). A job that GitHub
+// gives identity variables to (permissions id-token: write) asks GitHub for a proof with a fixed audience and sends the
+// call to the Worker's hosted door instead of sending a token hash. The three values below are the contract's
+// (apps/clued-cloud/worker/ci-hosted-identity.contract.json; clued-work-admission.test.mjs compares them). The token is
+// used only when the door answers that nothing ran: the door's own header with an error_code starting HOSTED_IDENTITY_,
+// or, from a Worker that has no such door yet, 404 or 405. Every other answer is final. Callers without the two
+// variables (the resident node, local tools) are unchanged.
+export const HOSTED_IDENTITY_ENDPOINT = "https://kooyumi.pixelgrav.com/v1/ci/hosted/rpc";
+export const HOSTED_IDENTITY_AUDIENCE = "clued-ci-hosted-v1";
+export const HOSTED_IDENTITY_RPCS = Object.freeze(["clued_owner_grant_admission_door_v1", "clued_owner_grant_door_consume_v1",
+  "clued_work_claim_adopt_v1", "clued_work_claims_active_v1", "clued_work_merge_slot_holders_v1", "clued_work_merge_slot_return_v1",
+  "clued_work_merge_slot_touch_v1", "clued_work_verify_v1"]);
+const HOSTED_IDENTITY_ABSENT_STATUSES = Object.freeze([404, 405]);
+const hostedIdentityProofs = new Map();
+let hostedIdentityNoted = "";
+// One line per run and path: which credential the Clued calls used.
+function noteCredentialPath(text) {
+  if (hostedIdentityNoted === text) return;
+  hostedIdentityNoted = text;
+  process.stderr.write(`clued credential path: ${text}\n`);
+}
+async function hostedIdentityProof(fetchImpl, env) {
+  let requestUrl;
+  try { requestUrl = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL); } catch { return null; }
+  if (requestUrl.protocol !== "https:" || !/^[a-z0-9-]+\.actions\.githubusercontent\.com$/.test(requestUrl.hostname)) return null;
+  requestUrl.searchParams.set("audience", HOSTED_IDENTITY_AUDIENCE);
+  const cached = hostedIdentityProofs.get(requestUrl.href);
+  if (cached && cached.exp - 60 > Date.now() / 1000) return cached.value;
+  try {
+    const response = await fetchImpl(requestUrl.href, { method: "GET",
+      headers: { authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}`, accept: "application/json", "user-agent": "clued-work-admission" } });
+    const value = response.status === 200 ? (await response.json())?.value : null;
+    if (typeof value !== "string" || value.split(".").length !== 3) return null;
+    const exp = JSON.parse(Buffer.from(value.split(".")[1], "base64url").toString("utf8")).exp;
+    if (typeof exp === "number") hostedIdentityProofs.set(requestUrl.href, { value, exp });
+    return value;
+  } catch { return null; }
+}
+// The door's reply when it is final, or null when the token is to be used.
+async function hostedIdentityCall(fetchImpl, env, rpc, input, listed) {
+  if (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN || !HOSTED_IDENTITY_RPCS.includes(rpc)) return null;
+  const proof = await hostedIdentityProof(fetchImpl, env);
+  let reason = "HOSTED_IDENTITY_PROOF_UNAVAILABLE";
+  let reply = { status: 401, body: { error_code: reason }, detail: `HTTP 401 ${reason} (GitHub issued no identity proof)`, headers: new Headers() };
+  if (proof) {
+    const init = { method: "POST", headers: { authorization: `Bearer ${proof}`, "content-type": "application/json", accept: "application/json",
+      "user-agent": "clued-work-admission" }, body: JSON.stringify({ p_input: input }) };
+    if (listed) init[Symbol.for("clued-read-request-no-retry")] = true;
+    const response = await fetchImpl(`${HOSTED_IDENTITY_ENDPOINT}/${rpc}`, init);
+    let text = "";
+    let body = null;
+    try {
+      text = await response.text();
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    reply = { status: response.status, body, detail: describe(response.status, body, text, response.headers), headers: response.headers };
+    const code = typeof body?.error_code === "string" ? body.error_code : "";
+    const door = response.headers?.get?.("x-clued-hosted-identity") === "1";
+    if (!(door ? code.startsWith("HOSTED_IDENTITY_") : HOSTED_IDENTITY_ABSENT_STATUSES.includes(response.status))) {
+      noteCredentialPath("oidc");
+      return reply;
+    }
+    reason = `${code || `HTTP ${response.status}`}${typeof body?.confirm_path === "string"
+      ? `; Owner confirmation: ${DEFAULT_CONFIRM_ORIGIN}${body.confirm_path}` : ""}`;
+  }
+  if (!env.CLUED_CONTEXT_READ_TOKEN) {
+    noteCredentialPath(`none; hosted identity not used (${reason})`);
+    return reply;
+  }
+  noteCredentialPath(`token; hosted identity not used (${reason})`);
+  return null;
+}
+
 export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = sleepMs } = {}) {
   const { url: base, key } = resolvePublicSupabaseConfig(env, workspace);
   const init = {
@@ -4218,7 +4293,9 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = 
       accept: "application/json",
       "user-agent": "clued-work-admission",
     },
-    body: JSON.stringify({ p_token_hash: sha256Hex(env.CLUED_CONTEXT_READ_TOKEN), p_input: input }),
+    // With GitHub's identity variables and no token the hosted door's answer is final and this body is never sent.
+    body: JSON.stringify({ p_token_hash: env.CLUED_CONTEXT_READ_TOKEN || !env.ACTIONS_ID_TOKEN_REQUEST_URL
+      ? sha256Hex(env.CLUED_CONTEXT_READ_TOKEN) : null, p_input: input }),
   };
   const action = typeof input?.action === "string" ? input.action : "";
   const listed = CLUED_RETRY_CALLS.includes(`${rpc}#${action}`);
@@ -4226,6 +4303,8 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = 
   // withReadRetry, read-retry.mjs) not to repeat it; that wrapper then sends it once, still with its stage's timeout.
   if (listed) init[Symbol.for("clued-read-request-no-retry")] = true;
   const once = async () => {
+    const hosted = await hostedIdentityCall(fetchImpl, env, rpc, input, listed);
+    if (hosted) return hosted;
     const response = await fetchImpl(`${base}/rest/v1/rpc/${rpc}`, init);
     let text = "";
     let body = null;

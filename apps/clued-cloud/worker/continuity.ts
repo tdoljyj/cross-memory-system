@@ -5,6 +5,7 @@ import { handleMcpProfile, mcpProfileTool, McpProfileError, type McpProfile } fr
 import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } from "./database-gateway";
 import { CI_CONNECTION_RENEW_PATH, handleCiConnectionRenew, handleCiNodeGatewayV1, isCiNodeGatewayPath } from "./ci-node-gateway-v1";
 import { GITHUB_EVENTS_PATH, handleGitHubEvents } from "./github-events-v1";
+import { handleCiHostedRpcV1, isCiHostedRpcPath } from "./ci-hosted-identity-v1";
 import { MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL, isModelDomainTool, modelDomainSourceEnabled,
   modelDomainBootstrapRequestEnabled, modelDomainTools, modelDomainToolPolicies,
   type ModelDomainFeatureEnv, type ModelDomainToolName } from "./model-domain-tools";
@@ -4095,6 +4096,7 @@ export async function handleContinuityRequest(
       method: "POST", body: JSON.stringify(args), signal, redirect: "manual", cache: "no-store",
     }));
   if (isCiNodeGatewayPath(pathname)) return handleCiNodeGatewayV1(request, env);
+  if (isCiHostedRpcPath(pathname)) return handleCiHostedRpcV1(request, env);
   const trace = createNativeReadTrace(request);
   const response = await handleContinuityRequestInner(request, env, ctx, trace);
   if (response) trace?.complete(response);

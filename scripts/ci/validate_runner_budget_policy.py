@@ -382,7 +382,8 @@ LONG_TERM_HOSTED_JOBS = {
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
         # C1（PLAN-train-queue-chain-20261202）: schedule every ten minutes, reverify trigger dropped (was f07b150f…).
         # F2（PLAN-train-fail-fast-20261203）: workflow_dispatch so a red verdict dispatches a tick (was 0406e00f…).
-        "control_sha256": "928433db3d13680614c08accac77ea47d4e7b7f76c7967ad1d4610b8ac418450",
+        # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
+        "control_sha256": "929e9a8d5409cd778b73721b1e286989158d6be2806837fcd1908912f62ccb9d",
         "jobs": {
             "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2"
         }
@@ -506,7 +507,18 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609',
-                                                     'jobs': {'release': 'aab2e7bd2126fc3935895c25b8e6f3f7b2ce29f0af5ec3079fbaaef7571a265b'}}}}
+                                                     'jobs': {'release': 'aab2e7bd2126fc3935895c25b8e6f3f7b2ce29f0af5ec3079fbaaef7571a265b'}}},
+ # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
+ # 调 Clued；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
+ 'clued-work-admission.yml': {'kind': 'legacy',
+                              'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
+                              'workflow_sha256': '19f3c47db89e98b00c60d978f2abfb005cd09411ce335c6dc3d994fd74bfe575',
+                              'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',
+                                              'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392',
+                                                       'clued-work-adopt': '6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3'}},
+                              'successor': {'control_sha256': 'd9d0caee2c233dcac85fd65abb0c1fd393f1e5b9309025473787b54146e2888f',
+                                            'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392',
+                                                     'clued-work-adopt': '6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a
