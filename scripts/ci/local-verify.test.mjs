@@ -402,6 +402,8 @@ test('a suite is its worst command, every command compared', () => {
 test('runCommands starts every command, also after a failure, with the report, a signal as 128 and a start failure as null', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-run-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // the test files the commands list are in the checkout: a listed file it lacks is refused before any command (task f44b11aa)
+  for (const file of ['a.test.mjs', 'b.test.mjs']) fs.writeFileSync(path.join(root, file), '');
   const selector = { ...selection, reporterUrl: 'file:///r.mjs', SUITE_COMMANDS: { s: [
     { cwd: '.', argv: ['npm', 'run', 'lint'] },
     { cwd: '.', argv: ['node', '--test', 'a.test.mjs'] },
@@ -829,6 +831,8 @@ test('a command that runs Node tests and runs none is a failure, never a pass', 
   // as started: exit 0 and no report, whether or not the command has known failures
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-none-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // the test files the commands list are in the checkout: a listed file it lacks is refused before any command (task f44b11aa)
+  for (const file of ['a.test.mjs', 'b.test.mjs']) fs.writeFileSync(path.join(root, file), '');
   const selector = { ...selection, reporterUrl: 'file:///r.mjs', SUITE_COMMANDS: { s: [
     { cwd: '.', argv: ['node', '--test', 'a.test.mjs'] },
     { cwd: '.', known: 's', argv: ['node', 'run.mjs', '--test', 'b.test.mjs'] },

@@ -181,7 +181,9 @@ test("a new suite's application dependency is apps/<name> with a package-lock.js
 
 // Ruling §3: only expanding commands may start a process; reading the suite tables may not.
 test('reading the candidate suite table may not start a process; expanding its commands may', (t) => {
-  const spawning = checkout(t, "{ const started = spawnSync(process.execPath, ['-e', '']); if (started.error) throw started.error; }");
+  // The file the trusted list names, so the checkout lacks none (f44b11aa).
+  const spawning = checkout(t, "{ const started = spawnSync(process.execPath, ['-e', '']); if (started.error) throw started.error; }",
+    { 'scripts/ci/retrigger-counter.test.mjs': '' });
   assert.throws(() => selection.candidateSuites('ci-suites', spawning.root), /cannot read the suites the candidate adds/);
   assert.deepEqual([...selection.requiredCommands('retrigger-counter', spawning.root)], SUITE_COMMANDS_OF('retrigger-counter'));
 });
