@@ -2134,7 +2134,19 @@ export function fleetDatabaseUrl(value) {
 }
 const errorLines = text => String(text ?? '').split(/\r?\n/).flatMap(line => { const m = /^::error[^:]*::(.*)$/.exec(line); return m ? [m[1]] : []; }).join('\n');
 
-export function inProcessWorkflow({ env = process.env, run = runNode } = {}) {
+// The job's checkout predates the version tag (the tag is created through the API during the job): fetch exactly that tag before the input step
+// reads it with git cat-file (clued-fleet-accept.mjs pinnedVersion). Force-update is safe: the local ref is only ever this fetch's copy.
+const fetchVersionTag = ({ root, tag, env }) => new Promise(resolve => {
+  const child = spawn('git', ['fetch', '--no-tags', 'origin', `+refs/tags/${tag}:refs/tags/${tag}`], { cwd: root, env: { ...env, GIT_TERMINAL_PROMPT: '0' },
+    stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 120_000 });
+  const err = [];
+  child.stderr.on('data', d => err.push(d));
+  child.stdout.on('data', () => {});
+  child.on('error', e => resolve({ status: null, stderr: String(e?.message ?? e) }));
+  child.on('close', status => resolve({ status, stderr: Buffer.concat(err).toString('utf8') }));
+});
+
+export function inProcessWorkflow({ env = process.env, run = runNode, fetchTag = fetchVersionTag } = {}) {
   const root = env.GITHUB_WORKSPACE || process.cwd();
   const script = path.join(root, 'scripts', 'ci', 'clued-fleet-accept.mjs');
   // the run's own environment, as the workflow gave each step: no secret reaches the input step; the delivery step gets the database address only
@@ -2143,6 +2155,12 @@ export function inProcessWorkflow({ env = process.env, run = runNode } = {}) {
   const refused = (what, result) => Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'),
     { workflowCompleted: true, step: what, ...(errorLines(result.stderr) ? { annotation: errorLines(result.stderr) } : {}) });
   const ring = async fields => {
+    const tag = `fleet-node-${fields.FLEET_VERSION}`;
+    const fetched = await fetchTag({ root, tag, env: base });
+    if (fetched.status !== 0) {
+      throw Object.assign(new Error('FLEET_DELIVERY_TAG_FETCH_REFUSED'),
+        { workflowCompleted: true, step: 'fetch-tag', annotation: String(fetched.stderr ?? '').trim().split(/\r?\n/).slice(-3).join(' | ').slice(0, 300) });
+    }
     const input = await run({ args: [script, 'input'], cwd: root, env: { ...base, ...fields } });
     if (input.status !== 0) throw refused('input', input);
     let delivery = false;
@@ -2259,14 +2277,17 @@ export async function main(argv, deps = {}) {
   return fail('USAGE');
 }
 
+// The entry's refusal line: the step and the child's annotation ride along when the error has them (a failed ring says which step and why).
+export const entryRefusalOf = e => ({ status: 'FLEET_RELEASE_REFUSED', code: e?.code ?? 'FLEET_RELEASE_FAILED', detail: e?.detail ?? String(e?.message ?? e).slice(0, 300),
+  ...(e?.rings ? { rings: e.rings } : {}), ...(e?.step ? { step: e.step } : {}), ...(e?.annotation ? { annotation: e.annotation } : {}) });
+
 if (import.meta.main) {
   const onPending = pending => console.log(JSON.stringify({ status: 'FLEET_ACCEPTANCE_WAITING_OWNER', ...pending }));
   // 通知是否已到的两行告知原样打一行 JSON（PLAN-owner-confirm-notify-20261205 2.4）：只告知，不改退出码。
   const onNotice = notice => console.log(JSON.stringify(notice));
   const exitCode = process.argv.includes('--workflow') ? workflowExitCodeOf : exitCodeOf;
   main(process.argv.slice(2), { onPending, onNotice }).then(r => { console.log(JSON.stringify(r)); process.exitCode = exitCode(r); }, e => {
-    console.log(JSON.stringify({ status: 'FLEET_RELEASE_REFUSED', code: e?.code ?? 'FLEET_RELEASE_FAILED', detail: e?.detail ?? String(e?.message ?? e).slice(0, 300),
-      ...(e?.rings ? { rings: e.rings } : {}) }));
+    console.log(JSON.stringify(entryRefusalOf(e)));
     process.exitCode = 1;
   });
 }
