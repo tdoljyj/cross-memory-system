@@ -5,9 +5,9 @@
 # for the next one. With one-job runners both jobs get fresh runners and the probe is green; on a resident runner it is red.
 # One leave/check pair per slot with a literal route (the runner budget policy admits no hosted or dynamic route); only the
 # chosen slot's pair runs. Not a required check and in no required list; nothing here reads a secret.
-# Every job needs admission-gate (copied byte for byte from clued-compute-panel.yml, Work Claim Admission); a run by hand is
+# Every job needs admission-gate (copied byte for byte from whimwren-compute-panel.yml, Work Claim Admission); a run by hand is
 # not a pull request, so the gate admits it.
-name: clued-runner-isolation-probe
+name: whimwren-runner-isolation-probe
 
 on:
   workflow_dispatch:
@@ -28,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: clued-runner-isolation-probe-${{ inputs.slot }}
+  group: whimwren-runner-isolation-probe-${{ inputs.slot }}
   cancel-in-progress: false
 
 jobs:

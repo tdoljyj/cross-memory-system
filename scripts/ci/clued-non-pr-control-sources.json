@@ -4,7 +4,7 @@
   "purpose": "exact_non_pr_source_classification_only",
   "repository": "tdoljyj/cross-memory-system",
   "roles": {
-    ".github/workflows/clued-compute-panel.yml": [
+    ".github/workflows/whimwren-compute-panel.yml": [
       {
         "definition": {
           "name": "admission-gate",
@@ -344,7 +344,7 @@
         "job_id": "panel"
       }
     ],
-    ".github/workflows/clued-native617-admission-dispatch.yml": [
+    ".github/workflows/whimwren-native617-admission-dispatch.yml": [
       {
         "definition": {
           "name": "admission-gate",
@@ -470,7 +470,7 @@
         "job_id": "admit"
       }
     ],
-    ".github/workflows/clued-runner-isolation-probe.yml": [
+    ".github/workflows/whimwren-runner-isolation-probe.yml": [
       {
         "definition": {
           "name": "admission-gate",
@@ -1129,9 +1129,9 @@
   "schema": "clued.non-pr-control-sources/1",
   "source_acceptance": null,
   "workflows": {
-    ".github/workflows/clued-compute-panel.yml": {
+    ".github/workflows/whimwren-compute-panel.yml": {
       "family": "compute_panel",
-      "source_sha256": "cafc0ca821d1be2ada06295bf19a313cab7b4bb8bfe22bf991ff77657e82f18a",
+      "source_sha256": "b3817726a4ed2fbf420190fe73f5b2a2ddcca84521fb55ac0c97be255c38a496",
       "source_yaml_lines": [
         "# Compute panel (Task 679a0c2b, Owner Decision 183ee67c): every five minutes",
         "# each general-pool runner answers a route probe (its name, free disk,",
@@ -1142,7 +1142,7 @@
         "# GITHUB_TOKEN; no secret reaches the pool. See scripts/ci/self-hosted/compute_panel.py and",
         "# docs/maintenance/compute-panel.md. clued-ci-health and clued-ci-usage-report",
         "# stay on hosted runners: the pool cannot watch its own complete loss.",
-        "name: clued-compute-panel",
+        "name: whimwren-compute-panel",
         "",
         "on:",
         "  # The cron is only the fallback (04f9b91b 题 2): the dispatcher on the resident node starts a run every five",
@@ -1159,7 +1159,7 @@
         "# A new run cancels the previous one, so an offline runner holds at most one",
         "# queued probe. Probes that already finished keep their result.",
         "concurrency:",
-        "  group: clued-compute-panel",
+        "  group: whimwren-compute-panel",
         "  cancel-in-progress: true",
         "",
         "jobs:",
@@ -1473,11 +1473,11 @@
         "        run: python3 -I scripts/ci/self-hosted/compute_panel.py",
         ""
       ],
-      "workflow_blob": "f3171203ca531f0cb4ce47574d4dc1c356a2e93e",
+      "workflow_blob": "55301b7a00dcd3160cd786bf517a85cdb73729fd",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": true,
-          "group": "clued-compute-panel"
+          "group": "whimwren-compute-panel"
         },
         "jobs": {
           "admission-gate": {
@@ -1787,7 +1787,7 @@
             "timeout-minutes": 5
           }
         },
-        "name": "clued-compute-panel",
+        "name": "whimwren-compute-panel",
         "on": {
           "schedule": [
             {
@@ -1800,13 +1800,13 @@
           "contents": "read"
         }
       },
-      "workflow_definition_sha256": "0a09a6a88ff14065d1941ac60c3ca3fe6e615efe873b19d737efded4546b7d5d"
+      "workflow_definition_sha256": "eb5649d13cf75daa8afc5ec9da4cf4b3a69d89a228dd2ee2315929bdb498fa95"
     },
-    ".github/workflows/clued-native617-admission-dispatch.yml": {
+    ".github/workflows/whimwren-native617-admission-dispatch.yml": {
       "family": "disabled_native617_dispatch",
-      "source_sha256": "03528c7c651114476d596e16944643108743681024bc32a54760f8ad93dbe460",
+      "source_sha256": "72144bda60b3701dfaa3bd66591ff79e9308f94661a127a504b6369af46bee48",
       "source_yaml_lines": [
-        "name: clued-native617-admission-dispatch",
+        "name: whimwren-native617-admission-dispatch",
         "run-name: admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}",
         "",
         "# Work Claim Admission v0.1 §4.6, hand dispatch (Owner Decision 75abfe80,",
@@ -1930,7 +1930,7 @@
         "          retention-days: 90",
         ""
       ],
-      "workflow_blob": "b3bac281913f30e0a30ad2adba28e1c9e822e5a5",
+      "workflow_blob": "3ee9720e3816841fc595a3d7977125515d383bf2",
       "workflow_definition": {
         "jobs": {
           "admission-gate": {
@@ -2050,7 +2050,7 @@
             "timeout-minutes": 5
           }
         },
-        "name": "clued-native617-admission-dispatch",
+        "name": "whimwren-native617-admission-dispatch",
         "on": {
           "workflow_dispatch": {
             "inputs": {
@@ -2092,11 +2092,11 @@
         },
         "run-name": "admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}"
       },
-      "workflow_definition_sha256": "6feee13f778e83c15457e15d31c613bdd16d56c1c4d93f03a7b4368a55ca18d4"
+      "workflow_definition_sha256": "a08cb0ce70bcdb0760f1b62aa4b461beed6c2b3e09d8c0515a3e48504facdf0e"
     },
-    ".github/workflows/clued-runner-isolation-probe.yml": {
+    ".github/workflows/whimwren-runner-isolation-probe.yml": {
       "family": "runner_isolation_probe",
-      "source_sha256": "b406557b6a3f4c52a05e4fb8ce00bde20c989ac6896912e717fc3b2c1c18873f",
+      "source_sha256": "0897afe4a472908668c9f8996bee32333c47db9e0d835e84f61209688faa4053",
       "source_yaml_lines": [
         "# Runner isolation probe (cbe653ca, one-job runner step 2). Run by hand for one slot: job 1 leaves a marker in the",
         "# work root, HOME/USERPROFILE, TEMP and the machine-level temp directory, starts a detached background process, and stores one credential (Windows",
@@ -2105,9 +2105,9 @@
         "# for the next one. With one-job runners both jobs get fresh runners and the probe is green; on a resident runner it is red.",
         "# One leave/check pair per slot with a literal route (the runner budget policy admits no hosted or dynamic route); only the",
         "# chosen slot's pair runs. Not a required check and in no required list; nothing here reads a secret.",
-        "# Every job needs admission-gate (copied byte for byte from clued-compute-panel.yml, Work Claim Admission); a run by hand is",
+        "# Every job needs admission-gate (copied byte for byte from whimwren-compute-panel.yml, Work Claim Admission); a run by hand is",
         "# not a pull request, so the gate admits it.",
-        "name: clued-runner-isolation-probe",
+        "name: whimwren-runner-isolation-probe",
         "",
         "on:",
         "  workflow_dispatch:",
@@ -2128,7 +2128,7 @@
         "  contents: read",
         "",
         "concurrency:",
-        "  group: clued-runner-isolation-probe-${{ inputs.slot }}",
+        "  group: whimwren-runner-isolation-probe-${{ inputs.slot }}",
         "  cancel-in-progress: false",
         "",
         "jobs:",
@@ -2779,11 +2779,11 @@
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         ""
       ],
-      "workflow_blob": "2fa5ea4a8eeee48a4359490d1dd00579e19080d9",
+      "workflow_blob": "8fd68cebdb785eab691eb2ef6b27f7afad064529",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
-          "group": "clued-runner-isolation-probe-${{ inputs.slot }}"
+          "group": "whimwren-runner-isolation-probe-${{ inputs.slot }}"
         },
         "jobs": {
           "admission-gate": {
@@ -3388,7 +3388,7 @@
             "timeout-minutes": 10
           }
         },
-        "name": "clued-runner-isolation-probe",
+        "name": "whimwren-runner-isolation-probe",
         "on": {
           "workflow_dispatch": {
             "inputs": {
@@ -3412,7 +3412,7 @@
           "contents": "read"
         }
       },
-      "workflow_definition_sha256": "cdb410b66aaa4cb0dbce8b5c90b7ad2ba1d3ce24df38fc1dd76abc95d0c94f33"
+      "workflow_definition_sha256": "042e512fe2e778c9d166f3b6c3a016131f566a0469a5f0b9fe134d30217b2253"
     }
   }
 }

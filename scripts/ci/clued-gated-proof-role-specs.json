@@ -2350,14 +2350,15 @@
   "external2_future_workflows": [],
   "native617_pending_sources": [
     {
-      "file": ".github/workflows/clued-native617-admission-dispatch.yml",
-      "workflow_blob": "b3bac281913f30e0a30ad2adba28e1c9e822e5a5",
+      "file": ".github/workflows/whimwren-native617-admission-dispatch.yml",
+      "workflow_blob": "3ee9720e3816841fc595a3d7977125515d383bf2",
       "roles": [
         {
           "job_id": "admit",
           "definition_sha256": "9cfb9fb59855803c42ba4f554be031265e86425eadc1d2ecdbda74fb1e5c2467",
           "definition": {
             "name": "clued-native617-admission-dispatch",
+            "needs": "admission-gate",
             "if": "needs.admission-gate.outputs.admitted == 'true' && (github.ref == 'refs/heads/main')",
             "runs-on": [
               "self-hosted",
@@ -2420,8 +2421,7 @@
                   "retention-days": 90
                 }
               }
-            ],
-            "needs": "admission-gate"
+            ]
           }
         }
       ]

@@ -4,7 +4,7 @@
 Runs every five minutes on a pool-general runner with the workflow's own
 GITHUB_TOKEN and no other credential. It reads:
 
-- the route probes of clued-compute-panel.yml (one job per pool runner) for
+- the route probes of whimwren-compute-panel.yml (one job per pool runner) for
   online/offline, the disk/memory line each probe prints and the node
   governance level it reads from the node's governance status file;
 - the in-progress jobs of every workflow for busy/idle and the current job;
@@ -38,7 +38,7 @@ from typing import Any
 
 
 SCHEMA = "clued.compute-panel/v1"
-WORKFLOW = "clued-compute-panel.yml"
+WORKFLOW = "whimwren-compute-panel.yml"
 PROBE_PREFIX = "compute-probe / "
 PROBE_LINE = re.compile(r"COMPUTE_PANEL_PROBE (\{.*\})")
 GOVERNANCE_LINE = re.compile(r"COMPUTE_PANEL_GOVERNANCE ([^\r\n]{1,512})")
@@ -1143,7 +1143,7 @@ def render(report: dict, state: dict) -> str:
         lines += ["", "### 当前告警", ""] + [f"- {text}" for text in report["alerts"].values()]
     lines += ["", "<details><summary>机器可读数据（clued.compute-panel/v1）</summary>", "", "```json",
               json.dumps(report, ensure_ascii=False, indent=1).replace("`", "\\u0060"), "```", "</details>",
-              "", "由 `.github/workflows/clued-compute-panel.yml` 每 5 分钟更新；离线判定需要连续两轮探测在门禁通过 4 分钟后仍无人接。"
+              "", "由 `.github/workflows/whimwren-compute-panel.yml` 每 5 分钟更新；离线判定需要连续两轮探测在门禁通过 4 分钟后仍无人接。"
               + (f" 本轮未完成：{cell('；'.join(report['errors']))}" if report.get("errors") else ""),
               write_state(state)]
     return "\n".join(lines) + "\n"

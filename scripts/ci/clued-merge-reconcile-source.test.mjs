@@ -7,7 +7,7 @@ import {verifyReconcileSource,SOURCE_FILE,WORKFLOW_FILE,canonical,hash} from './
 
 // 已审定的候选工作流摘要，原样内联自 merge-reconcile-config.mjs#MERGE_RECONCILE_WORKFLOW_SHA256（该模块随执行器删除；
 // 常驻已不再装载这份配置，测试只借这个常量钉住 Source）。
-const MERGE_RECONCILE_WORKFLOW_SHA256='11d4b72a9f330801bdb44d3bd8a5b6c411cd328b02a6946ab9ada7485ec7dbf3';
+const MERGE_RECONCILE_WORKFLOW_SHA256='1eb99883b757ee1ddd505fbbb768cf86abe53734b5aa2386fe53429e1ffcb5f6';
 
 const root=path.resolve(new URL('../../',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'));
 const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');

@@ -152,7 +152,7 @@ test('登记带 files 或工作流多一个字节仍被拒绝',async()=>{
   assert.equal(git(tree,'rev-parse','HEAD:'+WORKFLOW_FILE),blob);
   try{
     const read=(file,...args)=>file===workflow?changed:fs.readFileSync(file,...args);
-    assert.throws(()=>verifyReconcileSource(tree,read),/UNQUALIFIED: \.github\/workflows\/clued-merge-reconcile\.yml/);
+    assert.throws(()=>verifyReconcileSource(tree,read),/UNQUALIFIED: \.github\/workflows\/whimwren-merge-reconcile\.yml/);
   }finally{
     git(tree,'restore','--source='+base,'--staged','--',WORKFLOW_FILE);
     checkout(base);

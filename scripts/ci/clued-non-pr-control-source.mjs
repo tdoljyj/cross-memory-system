@@ -11,11 +11,11 @@ export const NON_PR_CONTROL_MAX_BYTES=524288;
 const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;};
 // Independently pinned complete workflow and every job, including the gate.
 export const NON_PR_CONTROL_FILES=freeze({
-  ".github/workflows/clued-compute-panel.yml": {
+  ".github/workflows/whimwren-compute-panel.yml": {
     "family": "compute_panel",
-    "workflow_blob": "f3171203ca531f0cb4ce47574d4dc1c356a2e93e",
-    "source_sha256": "cafc0ca821d1be2ada06295bf19a313cab7b4bb8bfe22bf991ff77657e82f18a",
-    "workflow_definition_sha256": "0a09a6a88ff14065d1941ac60c3ca3fe6e615efe873b19d737efded4546b7d5d",
+    "workflow_blob": "55301b7a00dcd3160cd786bf517a85cdb73729fd",
+    "source_sha256": "b3817726a4ed2fbf420190fe73f5b2a2ddcca84521fb55ac0c97be255c38a496",
+    "workflow_definition_sha256": "eb5649d13cf75daa8afc5ec9da4cf4b3a69d89a228dd2ee2315929bdb498fa95",
     "triggers": [
       "schedule",
       "workflow_dispatch"
@@ -31,11 +31,11 @@ export const NON_PR_CONTROL_FILES=freeze({
       "panel": "f6dab50b88823d3dc0e6a7901024d73956582a7a422525084348f52d258b1150"
     }
   },
-  ".github/workflows/clued-native617-admission-dispatch.yml": {
+  ".github/workflows/whimwren-native617-admission-dispatch.yml": {
     "family": "disabled_native617_dispatch",
-    "workflow_blob": "b3bac281913f30e0a30ad2adba28e1c9e822e5a5",
-    "source_sha256": "03528c7c651114476d596e16944643108743681024bc32a54760f8ad93dbe460",
-    "workflow_definition_sha256": "6feee13f778e83c15457e15d31c613bdd16d56c1c4d93f03a7b4368a55ca18d4",
+    "workflow_blob": "3ee9720e3816841fc595a3d7977125515d383bf2",
+    "source_sha256": "72144bda60b3701dfaa3bd66591ff79e9308f94661a127a504b6369af46bee48",
+    "workflow_definition_sha256": "a08cb0ce70bcdb0760f1b62aa4b461beed6c2b3e09d8c0515a3e48504facdf0e",
     "triggers": [
       "workflow_dispatch"
     ],
@@ -44,11 +44,11 @@ export const NON_PR_CONTROL_FILES=freeze({
       "admit": "9cfb9fb59855803c42ba4f554be031265e86425eadc1d2ecdbda74fb1e5c2467"
     }
   },
-  ".github/workflows/clued-runner-isolation-probe.yml": {
+  ".github/workflows/whimwren-runner-isolation-probe.yml": {
     "family": "runner_isolation_probe",
-    "workflow_blob": "2fa5ea4a8eeee48a4359490d1dd00579e19080d9",
-    "source_sha256": "b406557b6a3f4c52a05e4fb8ce00bde20c989ac6896912e717fc3b2c1c18873f",
-    "workflow_definition_sha256": "cdb410b66aaa4cb0dbce8b5c90b7ad2ba1d3ce24df38fc1dd76abc95d0c94f33",
+    "workflow_blob": "8fd68cebdb785eab691eb2ef6b27f7afad064529",
+    "source_sha256": "0897afe4a472908668c9f8996bee32333c47db9e0d835e84f61209688faa4053",
+    "workflow_definition_sha256": "042e512fe2e778c9d166f3b6c3a016131f566a0469a5f0b9fe134d30217b2253",
     "triggers": [
       "workflow_dispatch"
     ],

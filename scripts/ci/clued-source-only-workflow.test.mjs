@@ -200,7 +200,7 @@ test('factory and per-read getter/proxy inputs refuse without foreign error insp
 });
 
 test('all pending active-map boundaries are checked before a fixed disabled lookup',()=>{
-  for(const sibling of [names[1],'.github/workflows/clued-native617-admission-dispatch.yml']){
+  for(const sibling of [names[1],'.github/workflows/whimwren-native617-admission-dispatch.yml']){
     const world=load(),e=entry(world,sibling);
     world.registry.workflows[sibling]={workflow_blob:e.workflow_blob};
     const reader=createCatalogueSourceReader(world),r=reader({file:names[0],blob:SOURCE_ONLY_METADATA_PINS[names[0]].blob});

@@ -7,7 +7,7 @@
 # GITHUB_TOKEN; no secret reaches the pool. See scripts/ci/self-hosted/compute_panel.py and
 # docs/maintenance/compute-panel.md. clued-ci-health and clued-ci-usage-report
 # stay on hosted runners: the pool cannot watch its own complete loss.
-name: clued-compute-panel
+name: whimwren-compute-panel
 
 on:
   # The cron is only the fallback (04f9b91b 题 2): the dispatcher on the resident node starts a run every five
@@ -24,7 +24,7 @@ permissions:
 # A new run cancels the previous one, so an offline runner holds at most one
 # queued probe. Probes that already finished keep their result.
 concurrency:
-  group: clued-compute-panel
+  group: whimwren-compute-panel
   cancel-in-progress: true
 
 jobs:

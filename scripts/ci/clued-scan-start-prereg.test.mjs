@@ -161,6 +161,31 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   }
   profileBefore.workflows[NODE22_OLD] = profileBefore.workflows[NODE22_NEW]; delete profileBefore.workflows[NODE22_NEW];
   rolesBefore.workflows[NODE22_OLD] = rolesBefore.workflows[NODE22_NEW]; delete rolesBefore.workflows[NODE22_NEW];
+  // Whimwren rename B4-2: the native617 admission dispatch pending Source is registered under its new file name, name
+  // line and blobs. Pin the current entry to disk first, then project it back to this generation's name and bytes.
+  {
+    const OLD_FILE = '.github/workflows/clued-native617-admission-dispatch.yml';
+    const NEW_FILE = '.github/workflows/whimwren-native617-admission-dispatch.yml';
+    const OLD_NAME = 'clued-native617-admission-dispatch', NEW_NAME = 'whimwren-native617-admission-dispatch';
+    const OLD_BLOB = 'b3bac281913f30e0a30ad2adba28e1c9e822e5a5', NEW_BLOB = '3ee9720e3816841fc595a3d7977125515d383bf2';
+    const OLD_SHA = '03528c7c651114476d596e16944643108743681024bc32a54760f8ad93dbe460';
+    const NEW_SHA = '72144bda60b3701dfaa3bd66591ff79e9308f94661a127a504b6369af46bee48';
+    const pending = profileBefore.native617_pending_sources.filter(x => x.file === NEW_FILE);
+    const roles = rolesBefore.native617_pending_sources.filter(x => x.file === NEW_FILE);
+    assert.equal(pending.length, 1); assert.equal(roles.length, 1);
+    const [entry] = pending, [roleEntry] = roles;
+    assert.equal(workflowBlob(fs.readFileSync(new URL(NEW_FILE, ROOT), 'utf8')), NEW_BLOB);
+    assert.equal(entry.workflow_blob, NEW_BLOB); assert.equal(roleEntry.workflow_blob, NEW_BLOB);
+    assert.equal(workflowBlob(entry.source_yaml), NEW_BLOB); assert.equal(sha256Hex(entry.source_yaml), NEW_SHA);
+    assert.equal(entry.source_sha256, NEW_SHA); assert.equal(entry.workflow_definition.name, NEW_NAME);
+    assert.equal(entry.source_yaml.split('\n')[0], `name: ${NEW_NAME}`);
+    const prior = entry.source_yaml.replace(`name: ${NEW_NAME}\n`, `name: ${OLD_NAME}\n`);
+    assert.notEqual(prior, entry.source_yaml);
+    assert.equal(workflowBlob(prior), OLD_BLOB); assert.equal(sha256Hex(prior), OLD_SHA);
+    Object.assign(entry, { file: OLD_FILE, workflow_blob: OLD_BLOB, source_sha256: OLD_SHA, source_yaml: prior,
+      workflow_definition: { ...entry.workflow_definition, name: OLD_NAME } });
+    roleEntry.file = OLD_FILE; roleEntry.workflow_blob = OLD_BLOB;
+  }
   // The ten workflows deleted after this generation are restored from the last catalogue that registered them, and the two
   // required-tests workflows (deleted by task b89cb5ae with 丁′) from their last PR-era catalogue.
   const RETIRED = restoreRetiredEntries(profileBefore, rolesBefore);

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 // Classification never imports an executable actor/provider from a workflow.
-export const ACTOR_WORKFLOW='.github/workflows/clued-standard-runner-actor-qualification.yml';
+export const ACTOR_WORKFLOW='.github/workflows/whimwren-standard-runner-actor-qualification.yml';
 const WORKFLOW=ACTOR_WORKFLOW;
 export const COMPONENT_VERSION='1.0.0';
 export const ACTOR_SOURCE_PATH='scripts/ci/clued-standard-runner-actor-sources.json';

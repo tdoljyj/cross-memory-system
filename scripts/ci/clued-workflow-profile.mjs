@@ -901,7 +901,7 @@ export function verifyExternal2LateIdleSourceByteRelation({sourceBytes,programMa
 // Pending Source metadata is not an accepted Source or a Host qualification.
 // Keep it outside active/accepted workflow maps until an actual registrar successor.
 const NATIVE617_FILES=Object.freeze({
-  '.github/workflows/clued-native617-admission-dispatch.yml':{job:'admit',route:'handover-native-control-once',jobs:['admission-gate','admit']},
+  '.github/workflows/whimwren-native617-admission-dispatch.yml':{job:'admit',route:'handover-native-control-once',jobs:['admission-gate','admit']},
   '.github/workflows/clued-handover-external-qualification.yml':{job:'qualify',route:'handover-native-task617-once',jobs:['admission-gate','qualify']},
   '.github/workflows/clued-handover-disposable-idle.yml':{job:'disposable-idle',route:'handover-native-task617-once',jobs:['admission-gate','disposable-idle']}
 });

@@ -669,7 +669,7 @@
       "description": "Exact manual Actor Source and complete Role classification; no physical execution authority.",
       "root": ".",
       "files": [
-        ".github/workflows/clued-standard-runner-actor-qualification.yml",
+        ".github/workflows/whimwren-standard-runner-actor-qualification.yml",
         "scripts/ci/clued-standard-runner-actor-source.mjs",
         "scripts/ci/clued-standard-runner-actor-source.test.mjs",
         "scripts/ci/clued-standard-runner-actor-sources.json",
@@ -859,7 +859,7 @@
       "description": "Opt-in durable merge wakeup and execution journal; default off, separate Source, Host and cutover acceptance required.",
       "root": ".",
       "files": [
-        ".github/workflows/clued-merge-reconcile.yml",
+        ".github/workflows/whimwren-merge-reconcile.yml",
         "docs/maintenance/clued-merge-executor.md",
         "scripts/ci/clued-merge-executor.mjs",
         "scripts/ci/clued-merge-executor.test.mjs",

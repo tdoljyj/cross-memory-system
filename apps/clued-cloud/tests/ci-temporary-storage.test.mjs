@@ -722,7 +722,7 @@ for (const phase of ["container-start", "encrypt"]) test("backup cancellation du
 const lifecycleSubjects = [
   ["clued-handover-disposable-idle.yml", "disposable-idle", 1, 3],
   ["clued-handover-external-qualification.yml", "qualify", 1, 3],
-  ["clued-native617-admission-dispatch.yml", "admit", 1, 3],
+  ["whimwren-native617-admission-dispatch.yml", "admit", 1, 3],
   ["contract-placement.yml", "contract-placement", 2, 3],
   ["gitleaks.yml", "gitleaks-trusted-self-hosted", 1, 2],
   ["trivy.yml", "trivy-trusted-self-hosted", 1, 2],
