@@ -1260,6 +1260,11 @@ internal static class FleetPull {
         var id=Renewal.Str(pending,"operationId");
         var claim=OptionalJson(ClaimPath(delivery,id,".json"),4096);
         if (Renewal.Str(claim,"operationId")==id && Renewal.Str(claim,"phase")=="FAILED") return true;
+        // A decline whose nonce matches the spent record means no elevated process ran (Win32 1223): the delivery is closed.
+        var spent=OptionalJson(ClaimPath(delivery,id,".spent.json"),4096);
+        var declined=OptionalJson(ClaimPath(delivery,id,".declined.json"),4096);
+        if (Renewal.Id(id) && Renewal.Str(spent,"operationId")==id && Renewal.Str(declined,"operationId")==id &&
+            Renewal.Str(spent,"nonce")==Renewal.Str(declined,"nonce") && Renewal.Str(spent,"nonce")!=null) return true;
         if (Renewal.Str(result,"operationId")==id && (Renewal.Str(result,"phase")=="FAILED" || Renewal.Str(result,"phase")=="COMPLETE"))
             return true;
         var probe=OptionalJson(Path.Combine(delivery,"probe.json"),262144);
@@ -1342,6 +1347,7 @@ internal static class FleetPull {
         var previous=File.Exists(pointer) ? ReadJson(pointer,16384,null) : null;
         string operation=Renewal.Str(previous,"operationId");
         bool reuse=Renewal.Id(operation) && Directory.Exists(Path.Combine(delivery,hash,operation,"assets")) &&
+            !File.Exists(ClaimPath(delivery,operation,".spent.json")) && !File.Exists(ClaimPath(delivery,operation,".launched.json")) &&
             Renewal.Str(previous,"requestSha256")==hash &&
             Renewal.Str(previous,"installReceiptSha256")==receipt && Renewal.Str(previous,"grantId")==grant &&
             Renewal.Str(previous,"bindingId")==live.Binding && Renewal.Number(previous,"bindingGeneration")==live.Generation &&

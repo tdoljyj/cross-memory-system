@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -891,6 +891,41 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   await drive(lane, 3);
   assert.equal(lane.answers.length, 2);
 
+  // 63e31283：Owner 没点到 UAC（Win32 1223）时，同一 target 要在 Owner 离开再回来后自动再问一次。
+  const uac = await start('w');
+  assert.equal(uac.lane.answers[1]?.status, 'FLEET_REINSTALL_PUBLISHED', JSON.stringify(uac.lane.answers));
+  const first = await read(path.join(uac.deliveryRoot, 'pending.json'));
+  const claims = path.join(uac.deliveryRoot, 'claims');
+  const nonce = randomUUID();
+  const dead = spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
+  await fs.mkdir(claims, { recursive: true });
+  await fs.writeFile(path.join(claims, `${first.operationId}.spent.json`), json({ operationId: first.operationId, nonce }));
+  await fs.writeFile(path.join(claims, `${first.operationId}.launched.json`), json({ operationId: first.operationId, nonce }));
+  await fs.writeFile(path.join(claims, `${first.operationId}.json`),
+    json({ operationId: first.operationId, phase: 'PENDING_UAC', code: '', pid: dead, at: new Date(now).toISOString() }));
+  await drive(uac.lane, 2);
+  assert.equal((await uac.lane.state()).reinstall.phase, 'FAILED', JSON.stringify(await uac.lane.state()));
+  assert.equal((await uac.lane.state()).reinstall.code, 'FLEET_REINSTALL_ATTEMPT_INTERRUPTED');
+  assert.equal(uac.lane.answers.length, 2, '不明中断仍是终态，不重试');
+  await fs.writeFile(path.join(claims, `${first.operationId}.declined.json`),
+    json({ operationId: first.operationId, nonce, sessionId: 1, at: new Date(now).toISOString() }));
+  await drive(uac.lane, 2);
+  assert.equal((await uac.lane.state()).reinstall.phase, 'WAITING_FOR_OWNER_RETURN', JSON.stringify(await uac.lane.state()));
+  assert.equal((await uac.lane.state()).reinstall.code, 'UAC_DECLINED');
+  assert.equal(uac.lane.answers.length, 2, 'Owner 回来之前不提交新操作');
+  const spentBefore = await fs.readFile(path.join(claims, `${first.operationId}.spent.json`));
+  const launchedBefore = await fs.readFile(path.join(claims, `${first.operationId}.launched.json`));
+  await fs.writeFile(path.join(claims, `${first.operationId}.return.json`),
+    json({ operationId: first.operationId, sessionId: 1, at: new Date(now).toISOString() }));
+  await drive(uac.lane, 4);
+  assert.equal(uac.lane.answers[2]?.status, 'FLEET_REINSTALL_PUBLISHED', JSON.stringify(uac.lane.answers));
+  const second = await read(path.join(uac.deliveryRoot, 'pending.json'));
+  assert.notEqual(second.operationId, first.operationId, '重试是一个新操作、新 nonce');
+  assert.ok(await fs.stat(path.join(uac.deliveryRoot, second.requestSha256, second.operationId, 'assets')).catch(() => null),
+    '新操作自带重装资产');
+  assert.deepEqual(await fs.readFile(path.join(claims, `${first.operationId}.spent.json`)), spentBefore, '旧操作的 spent 一字不动');
+  assert.deepEqual(await fs.readFile(path.join(claims, `${first.operationId}.launched.json`)), launchedBefore, '旧操作的 launched 一字不动');
+
   // A protected lifecycle terminal still needs this generation's two-sided facts.
   const { operationId, grantId, requestSha256, sourceSha256, nodeId, bindingGeneration } = pending;
   const observedAt = new Date(now).toISOString();
@@ -1383,6 +1418,22 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
         await put(`${claims}/${operationId}.json`, { operationId, phase: 'FAILED' });
         await run('sweep');
         await assert.rejects(fs.stat(path.join(root, opDir, 'assets')), { code: 'ENOENT' });
+        // 63e31283：交付过期、认领还停在 PENDING_UAC，但有 declined 标记（nonce 与 spent 一致）也算已关闭。
+        const declined = randomUUID(), spentOnly = randomUUID();
+        await put(`fleet-delivery/${requestSha256}/${declined}/assets/fixture.json`, {});
+        await put('fleet-delivery/pending.json', { ...pending, operationId: declined, expiresAt: new Date(now - 1000).toISOString() });
+        await put(`${claims}/${declined}.json`, { operationId: declined, phase: 'PENDING_UAC', pid: process.pid, at: observe.at });
+        await put(`${claims}/${declined}.spent.json`, { operationId: declined, nonce: launchNonce });
+        await put(`${claims}/${declined}.declined.json`, { operationId: declined, nonce: launchNonce, sessionId: 1, at: observe.at });
+        await run('sweep');
+        await assert.rejects(fs.stat(path.join(root, `fleet-delivery/${requestSha256}/${declined}/assets`)), { code: 'ENOENT' });
+        // 只有 spent、没有 declined 的仍是未关闭：资产保留。
+        await put(`fleet-delivery/${requestSha256}/${spentOnly}/assets/fixture.json`, {});
+        await put('fleet-delivery/pending.json', { ...pending, operationId: spentOnly, expiresAt: new Date(now - 1000).toISOString() });
+        await put(`${claims}/${spentOnly}.json`, { operationId: spentOnly, phase: 'PENDING_UAC', pid: process.pid, at: observe.at });
+        await put(`${claims}/${spentOnly}.spent.json`, { operationId: spentOnly, nonce: launchNonce });
+        await run('sweep');
+        await fs.access(path.join(root, `fleet-delivery/${requestSha256}/${spentOnly}/assets`));
         return;
       }
       const later = structuredClone(observe);
@@ -1430,6 +1481,13 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       if (['launch', 'on-duty', 'renew-expired', 'own-install-hold'].includes(scenario)) assert.equal((await run('launch')).stdout.trim(), 'NO_REQUEST');
       else if (scenario === 'renew-binding') assert.equal((await read(permit)).nonce, oldNonce);
       else await assert.rejects(fs.stat(permit), { code: 'ENOENT' });
+      if (scenario === 'launch') {
+        // 63e31283：指针改指重试发布的新操作后，旧操作自己的 launch.json 再也得不到许可。
+        const retried = randomUUID();
+        await put(`fleet-delivery/${requestSha256}/${retried}/assets/fixture.json`, {});
+        await put('fleet-delivery/pending.json', { ...pending, operationId: retried });
+        assert.equal((await run('launch')).stdout.trim(), 'NO_REQUEST', '重试发布后旧操作不再启动');
+      }
     });
   }
 });

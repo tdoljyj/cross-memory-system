@@ -264,7 +264,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 
 已接入的节点若确认无法原地升级，会从同一封存 Release 补齐重装资产。Broker 按接受请求钉住的候选校验单核验资产，发布交付和发启动许可前均读回本机交互入口。安装回执钉住脚本摘要。固定任务必须启用，并匹配原安装操作员 SID、低权限运行级别、固定动作和访问控制。校验通过后，Broker 才把交付发布到受保护的 `C:\ProgramData\CluedFleetDelivery`。锁屏、断开连接或账号不符时等待。原安装操作员在活动桌面确认一次 UAC。若此次维护会中断 CI，提示在同一次 UAC 前显示。
 
-进度见 `status.json` 的 `versions.fleetPull.reinstall`。例如 `DOWNLOADING`、`WAITING_FOR_HANDOVER`、`WAITING_FOR_OWNER_SESSION`、`PENDING_UAC`、`INSTALLING`、`VERIFYING` 和 `FAILED`。同一操作的安装回执、Linux 实况与服务端回归齐备后才显示 `CURRENT`。入口任务被删除、禁用或定义漂移时返回 `FLEET_REINSTALL_TASK_READBACK_MISMATCH`。已接入节点从普通资产目录发起新重装时，bootstrap 在 UAC 前返回 `FLEET_REINSTALL_BROKER_REQUIRED`。
+进度见 `status.json` 的 `versions.fleetPull.reinstall`。例如 `DOWNLOADING`、`WAITING_FOR_HANDOVER`、`WAITING_FOR_OWNER_SESSION`、`WAITING_FOR_OWNER_RETURN`（UAC 没点到，Owner 离开再回来后再问一次）、`PENDING_UAC`、`INSTALLING`、`VERIFYING` 和 `FAILED`。同一操作的安装回执、Linux 实况与服务端回归齐备后才显示 `CURRENT`。入口任务被删除、禁用或定义漂移时返回 `FLEET_REINSTALL_TASK_READBACK_MISMATCH`。已接入节点从普通资产目录发起新重装时，bootstrap 在 UAC 前返回 `FLEET_REINSTALL_BROKER_REQUIRED`。
 
 空机首装、安装回执未登记交互入口的旧代首次接入（`FLEET_REINSTALL_ENTRY_NOT_INSTALLED`），以及已有同操作受保护进度且上一阶段已结束的人工恢复，均使用下面的命令。取消 UAC 或结果不明时先按操作记录判停。人工恢复需匹配原操作员、机器、操作和两个包摘要。用节点上原安装操作员的**普通（非提权）窗口**和系统自带的 Windows PowerShell 5.1：
 

@@ -1594,6 +1594,17 @@ Case 'self-pull: only attempts that reached RunAs consume the launch' {
         $fixtureNow = $fixture.now.AddMinutes(1)
         Yes ($fixture.runAs -eq 1 -and $fixture.delist -eq 0 -and -not (Test-FleetPreflightDue $ReinstallOperation) -and
           $(if ($fault -ceq 'cancelled') { $answer.declined } else { $first -ceq 'FIXTURE_RUNAS_RESULT_UNKNOWN' })) ("self-pull:${fault}: launch remains consumed")
+        $claimBase = Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation)
+        if ($fault -ceq 'cancelled') {
+          $declined = $null
+          try { $declined = Read-FleetDeliveryJson ($claimBase + '.declined.json') 4096 } catch { }
+          $spent = Read-FleetDeliveryJson ($claimBase + '.spent.json') 4096
+          Yes ($null -ne $declined -and $declined.operationId -ceq $ReinstallOperation -and $declined.nonce -ceq $spent.nonce -and
+            [int]$declined.sessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId) ("self-pull:${fault}: declined marker names this launch")
+          Yes ([IO.File]::Exists($claimBase + '.launched.json')) ("self-pull:${fault}: declined launch still records launched")
+        } else {
+          Yes (-not [IO.File]::Exists($claimBase + '.declined.json')) ("self-pull:${fault}: unknown interruption is no decline")
+        }
       }
       Set-Item -LiteralPath Function:Assert-FleetReinstallLaunchPermit -Value $assert
     }
@@ -1602,6 +1613,46 @@ Case 'self-pull: only attempts that reached RunAs consume the launch' {
     $script:ReinstallPreflight = $null; $script:ReinstallClaimed = $false; $script:ReinstallFinished = $false
     [IO.Directory]::Delete($FleetDeliveryRoot, $true)
   }
+}
+Case 'self-pull: a declined launch asks again only after the owner leaves and returns' {
+  . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
+  $FleetDeliveryRoot = Join-Path $env:TEMP ('owner-return-' + [Guid]::NewGuid().ToString('N'))
+  $operation = 'a1000000-0000-4000-8000-00000000000b'
+  $claimBase = Join-Path $FleetDeliveryRoot ('claims\' + $operation)
+  $declinedAt = [DateTimeOffset]::Parse('2026-12-07T08:00:00Z')
+  $desk = @{ interactive = $true; input = [DateTimeOffset]::Parse('2026-12-07T09:00:00Z') }
+  function Test-FleetInteractiveDesktop { $desk.interactive }
+  function Get-FleetLastInputAt { $desk.input }
+  try {
+    [void][IO.Directory]::CreateDirectory((Join-Path $FleetDeliveryRoot 'claims'))
+    [IO.File]::WriteAllText((Join-Path $FleetDeliveryRoot 'pending.json'),
+      '{"contract":"clued.independent-ci.fleet-reinstall/1","operationId":"' + $operation + '","requestSha256":"' + ('a' * 64) + '"}')
+    # 没有 declined 的操作：两个标记都不写，也不拦后续启动。
+    Yes (-not (Update-FleetOwnerReturn)) 'self-pull:owner-return-without-decline-is-inert'
+    Yes (-not [IO.File]::Exists($claimBase + '.away.json') -and -not [IO.File]::Exists($claimBase + '.return.json')) 'self-pull:no-markers-without-decline'
+    $nonce = '2f6a1f4e-0000-4000-8000-00000000000c'
+    Write-FleetOperatorRecord ($claimBase + '.spent.json') @{ operationId = $operation; nonce = $nonce } -Create
+    Write-FleetOperatorRecord ($claimBase + '.declined.json') @{ operationId = $operation; nonce = $nonce
+      sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId; at = $declinedAt.ToString('o') } -Create
+    # 可交互、declined 之后有输入：Owner 在场主动点“否”后继续用机器，不再问。
+    Yes ((Update-FleetOwnerReturn)) 'self-pull:declined-operation-holds-the-launch'
+    Yes (-not [IO.File]::Exists($claimBase + '.away.json')) 'self-pull:owner-present-writes-no-away'
+    # 锁屏（桌面不可交互）：写 away。
+    $desk.interactive = $false
+    Yes ((Update-FleetOwnerReturn)) 'self-pull:locked-desktop-still-holds'
+    Yes ((Read-FleetDeliveryJson ($claimBase + '.away.json') 4096).operationId -ceq $operation) 'self-pull:away-names-the-operation'
+    Yes (-not [IO.File]::Exists($claimBase + '.return.json')) 'self-pull:no-return-while-away'
+    # 解锁，且 away 之后出现输入：写 return。
+    $desk.interactive = $true
+    $desk.input = [DateTimeOffset]::Parse('2099-01-01T00:00:00Z')
+    Update-FleetOwnerReturn | Out-Null
+    Yes ((Read-FleetDeliveryJson ($claimBase + '.return.json') 4096).operationId -ceq $operation) 'self-pull:return-names-the-operation'
+    # 再运行一次：两个标记一字不变（都只许新建）。
+    $awaySha = Sha256File ($claimBase + '.away.json'); $returnSha = Sha256File ($claimBase + '.return.json')
+    $desk.input = [DateTimeOffset]::Parse('2100-01-01T00:00:00Z')
+    Update-FleetOwnerReturn | Out-Null
+    Yes ((Sha256File ($claimBase + '.away.json')) -ceq $awaySha -and (Sha256File ($claimBase + '.return.json')) -ceq $returnSha) 'self-pull:owner-marks-are-written-once'
+  } finally { [IO.Directory]::Delete($FleetDeliveryRoot, $true) }
 }
 Case 'self-pull: pin the elevated toolchain before starting it' {
   $stage = $functions['Invoke-Stage']
@@ -1718,6 +1769,23 @@ Case 'self-pull: stop on deterministic failure and resume transient preflight' {
     Write-FleetOperatorRecord $stateFile $stop
     Remove-FleetPreflightWork $work $operation
     Yes (-not (Test-FleetPreflightDue $operation) -and -not [IO.Directory]::Exists($folder)) 'self-pull:durably-stopped-preflight-reclaims-workspace'
+    # 63e31283：非指针所指、有 spent 和 nonce 一致的 declined 的工作目录可回收；只有 spent、没有 declined 的仍保留。
+    $declinedOp = 'a1000000-0000-4000-8000-000000000008'
+    $spentOp = 'a1000000-0000-4000-8000-000000000009'
+    $declinedFolder = Get-FleetPreflightDirectory $work $declinedOp
+    $spentFolder = Get-FleetPreflightDirectory $work $spentOp
+    [void][IO.Directory]::CreateDirectory($declinedFolder)
+    [void][IO.Directory]::CreateDirectory($spentFolder)
+    [IO.File]::WriteAllText((Join-Path $declinedFolder 'fixture'), 'declined')
+    [IO.File]::WriteAllText((Join-Path $spentFolder 'fixture'), 'spent')
+    $launchNonce = '2f6a1f4e-0000-4000-8000-00000000000a'
+    Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $declinedOp + '.spent.json')) @{ operationId = $declinedOp; nonce = $launchNonce } -Create
+    Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $declinedOp + '.declined.json')) @{ operationId = $declinedOp
+      nonce = $launchNonce; sessionId = 1; at = $fixtureNow.ToString('o') } -Create
+    Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $spentOp + '.spent.json')) @{ operationId = $spentOp; nonce = $launchNonce } -Create
+    Remove-FleetPreflightWork $work $operation
+    Yes (-not [IO.Directory]::Exists($declinedFolder)) 'self-pull:declined-preflight-reclaims-workspace'
+    Yes ([IO.Directory]::Exists($spentFolder)) 'self-pull:spent-without-decline-retains-workspace'
   } finally { [IO.Directory]::Delete(('\\?\' + $work), $true) }
 }
 
