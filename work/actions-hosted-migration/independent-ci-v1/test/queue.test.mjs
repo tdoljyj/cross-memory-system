@@ -6,7 +6,6 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { PersistentQueue, JOB_CONTRACT, jobId } from '../src/queue.mjs';
-import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const digest = 'd'.repeat(64);
 const at = value => new Date(value).toISOString();
@@ -25,7 +24,7 @@ async function fixture(t, limits = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-independent-queue-'));
   let now = initialTime;
   const queue = await PersistentQueue.open({ directory, limits, clock: () => now });
-  t.after(async () => { await queue.close(); await removeTestDirectory(directory); });
+  t.after(async () => { await queue.close(); await fs.rm(directory, { recursive: true, force: true }); });
   const obs = observation(now); await queue.observe(obs);
   return { directory, queue, obs, advance: ms => { now += ms; }, time: () => now };
 }
@@ -128,11 +127,12 @@ test('clock regression, observation TTL and a full journal fail closed', async t
   try {
     await assert.rejects(limited.observe(obs), { code: 'journal_limit' });
     assert.equal(Object.keys((await limited.snapshot()).observations).length, 0);
-  } finally { await limited.close(); await removeTestDirectory(limitedDirectory); }
+  } finally { await limited.close(); await fs.rm(limitedDirectory, { recursive: true, force: true }); }
 });
 
 test('killed real coordinator recovers its lock but never re-executes an orphaned lease', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-independent-crash-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const moduleUrl = new URL('../src/queue.mjs', import.meta.url).href;
   const obs = observation(initialTime), value = job(obs);
   const program = `import {PersistentQueue} from ${JSON.stringify(moduleUrl)};
@@ -140,7 +140,7 @@ test('killed real coordinator recovers its lock but never re-executes an orphane
     await q.observe(${JSON.stringify(obs)});await q.enqueue(${JSON.stringify(value)});
     const lease=await q.claim({workerId:'orphan'});process.stdout.write(JSON.stringify(lease)+'\\n');setInterval(()=>{},1000);`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', program, directory], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  t.after(async () => { if (child.exitCode === null) child.kill(); await removeTestDirectory(directory, { children: [child] }); });
+  t.after(() => { if (child.exitCode === null) child.kill(); });
   let output = '';
   for await (const chunk of child.stdout) { output += chunk; if (output.includes('\n')) break; }
   const lease = JSON.parse(output.trim()); const exited = once(child, 'exit'); child.kill('SIGKILL'); await exited;

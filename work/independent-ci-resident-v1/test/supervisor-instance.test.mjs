@@ -6,7 +6,6 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 function compile(root, cs, exe) {
   const fw = path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319');
@@ -19,7 +18,7 @@ function compile(root, cs, exe) {
 async function makeSupervisor(t, instrument) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-supervisor-'));
   // CloseHandle(job) ends the child asynchronously; Windows can still hold its image at test teardown.
-  t.after(() => removeTestDirectory(root));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 6 }));
   const bin = path.join(root, 'bin');
   await fs.mkdir(bin);
   await fs.writeFile(path.join(bin, 'companion-supervisor.lock'), '');

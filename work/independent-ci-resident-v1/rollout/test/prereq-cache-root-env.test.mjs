@@ -9,12 +9,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { prereqCacheRootFromEnv } from '../fleet/candidate-preflight.mjs';
-import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 test('prereq cache root from env', async t => {
   const tmp = await fs.realpath(os.tmpdir());
   const root = await fs.mkdtemp(path.join(tmp, 'prereq-cache-env-'));
-  t.after(() => removeTestDirectory(root));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
 
   await t.test('unset is null', () => {
     assert.equal(prereqCacheRootFromEnv({}), null);

@@ -15,14 +15,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const RES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TPL = path.join(RES, 'reinstall', 'launcher', 'template.ps1');
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const skip = process.platform === 'win32' ? false : 'Windows PowerShell 5.1 runs on Windows only';
 const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
-const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => removeTestDirectory(d)); return d; };
+const tempDir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 
 // Every stdout line that is a JSON object, in order: the step lines the launcher prints, then the test's own answer (the last one).
 function ps(command) {

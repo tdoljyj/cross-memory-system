@@ -14,7 +14,6 @@ import path from "node:path";
 import test from "node:test";
 
 import { fileURLToPath } from "node:url";
-import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 import {
   LEGACY_CI_REQUIRED_CHECKS as CI_REQUIRED_CHECKS,
@@ -708,7 +707,7 @@ test("reportMergeSlots: contradictory prose has no authority; a service without 
   assert.match(renderSummary(result), /- notice: whimwren_work_merge_slot_holders_v1 is not deployed yet/);
 });
 
-test("reportMergeSlots: Whimwren refusals and missing tokens are errors; main exits 1 on them", async (t) => {
+test("reportMergeSlots: Whimwren refusals and missing tokens are errors; main exits 1 on them", async () => {
   let fetch = slotWorld();
   let result = await report(fetch, { env: { CLUED_CONTEXT_READ_TOKEN: "" } });
   assert.match(result.errors[0], /CLUED_CONTEXT_READ_TOKEN is not set.*CLUED_ADMISSION_CLUED_TOKEN/);
@@ -728,7 +727,6 @@ test("reportMergeSlots: Whimwren refusals and missing tokens are errors; main ex
   assert.match(result.errors[0], /^#5: .*admission_binding_required/);
   // main: the summary is written and the exit code follows the errors.
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR ?? process.env.TEMP ?? "/tmp"), "merge-slot-ci-"));
-  t.after(() => removeTestDirectory(dir));
   const summary = path.join(dir, "summary.md");
   const base = { ...env(), GITHUB_WORKSPACE: ROOT, GITHUB_STEP_SUMMARY: summary, GITHUB_EVENT_NAME: "schedule" };
   const quiet = console.log;
@@ -747,6 +745,7 @@ test("reportMergeSlots: Whimwren refusals and missing tokens are errors; main ex
     console.error = loud;
   }
   assert.match(fs.readFileSync(summary, "utf8"), /## clued-merge-slot-ci/);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("qualification cannot retain old required success or miss a newly queued uncounted workflow",async()=>{

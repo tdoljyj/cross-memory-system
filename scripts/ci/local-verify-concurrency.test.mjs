@@ -11,7 +11,6 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pathToFileURL as cloudFileURL } from 'node:url';
 import { cloudAppPath as cloudAppPathForImport, REPO_ROOT as CLOUD_REPO_ROOT } from './cloud-app.mjs';
-import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 // Whimwren 改名 B5-T1 过渡：从实际存在的云端应用目录（apps/whimwren-cloud 或 apps/clued-cloud）加载。
 const { importSpecifiers } = await import(cloudFileURL(cloudAppPathForImport(CLOUD_REPO_ROOT, 'scripts', 'select-tests.mjs')).href);
 import { HOST_KEEPS, VM_KEEPS, acquireNamedLock, admitRun, beginRun, dataRoot, ensureAppDependencies, missingDependencies, killCommand, leaveUmbrella, linuxScript, listRuns, pruneDependencyStores, pruneWorktrees,
@@ -21,7 +20,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const TOOL = path.join(ROOT, 'scripts', 'ci', 'local-verify.mjs');
 const tempHome = (t, name = 'lv-conc') => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`)));
-  t.after(() => removeTestDirectory(home));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   return home;
 };
 const quiet = { log: () => {}, wait: () => {} };
@@ -228,7 +227,7 @@ test('a dependency store a live run uses is not removed, the others past the new
 
 test('a run has a worktree of its own, removed afterwards; a dead run\'s is pruned, a live run\'s and a held shared one are not', (t) => {
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lv-conc-repo-')));
-  t.after(() => removeTestDirectory(repo));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
   const config = `${repo}.gitconfig`;
   fs.writeFileSync(config, '');
   t.after(() => fs.rmSync(config, { force: true }));
@@ -310,7 +309,7 @@ test('embedded PostgreSQL tests take their cluster from the fixture and make a f
 // A repository whose main has a stand-in selection (one suite, "probe") and three changes on top of it.
 function probeRepository(t, { seconds, cancel = false }) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lv-conc-probe-')));
-  t.after(() => removeTestDirectory(base));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const repo = path.join(base, 'repo');
   fs.mkdirSync(repo);
   const config = path.join(base, 'gitconfig');
@@ -672,7 +671,7 @@ test('a new dependency store is rebuilt before it is complete and then only read
   assert.equal(calls.length, 1, 'and marked');
 });
 
-test('a store marked complete but lacking packages is installed again; an install that still lacks them refuses', async (t) => {
+test('a store marked complete but lacking packages is installed again; an install that still lacks them refuses', (t) => {
   const home = tempHome(t);
   const dir = tempHome(t, 'lv-conc-wt');
   const app = path.join(dir, 'apps', 'clued-cloud');
@@ -694,14 +693,14 @@ test('a store marked complete but lacking packages is installed again; an instal
   assert.equal(installs.length, 1);
   assert.deepEqual(missingDependencies(ready), [], 'an optional package of another platform is not required');
   // emptied through a link, the mark left behind (2026-11-12 03:56Z)
-  await deleteInTest(path.join(ready, 'node_modules', 'b'));
+  fs.rmSync(path.join(ready, 'node_modules', 'b'), { recursive: true });
   assert.deepEqual(missingDependencies(ready), ['node_modules/b']);
   const said = [];
   ensureAppDependencies(dir, home, { rebuild: false, npm, log: (line) => said.push(line) });
   assert.equal(installs.length, 2, 'installed again instead of trusting the mark');
   assert.match(said.join('\n'), /marked complete but lacks node_modules\/b/);
   assert.deepEqual(missingDependencies(ready), []);
-  await deleteInTest(path.join(ready, 'node_modules', 'b'));
+  fs.rmSync(path.join(ready, 'node_modules', 'b'), { recursive: true });
   installs_b = false;
   assert.throws(() => ensureAppDependencies(dir, home, { rebuild: false, npm, log: () => {} }), /left out node_modules\/b: cannot verify/);
   assert.equal(fs.existsSync(path.join(ready, 'complete')), false, 'nothing incomplete is marked complete');
@@ -735,7 +734,7 @@ test('the cache stays where it is when the drives could only be guessed; data dr
   assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: () => false }), path.win32.join('D:\\', 'whimwren-dev'), 'else the first');
   // refs a Windows run set for its bundle
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lv-conc-refs-')));
-  t.after(() => removeTestDirectory(repo));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
   const config = `${repo}.gitconfig`;
   fs.writeFileSync(config, '');
   t.after(() => fs.rmSync(config, { force: true }));

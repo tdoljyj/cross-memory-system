@@ -10,7 +10,6 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { POWERSHELL, RES, childEnv, skip, tail } from './fleet-node-fixtures.mjs';
-import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const BOOT = path.join(RES, 'rollout', 'fleet', 'bootstrap.ps1');
 const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
@@ -28,13 +27,9 @@ function ps(command) {
   return { value, out };
 }
 
-// `children`: processes a test starts that hold files under the root; they are ended and waited for before it is removed.
-function tempRoot(t, children = []) {
+function tempRoot(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'install-progress-'));
-  t.after(() => {
-    for (const child of children) if (child.exitCode === null) child.kill();
-    return removeTestDirectory(root, { children });
-  });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
 const records = root => fs.readFileSync(path.join(root, 'current.jsonl'), 'utf8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l));
@@ -105,8 +100,7 @@ ConvertTo-JsonLine ([ordered]@{ opened = $opened; second = $second; mid = $mid; 
 // T2: running or cut off, told by the lock alone: a stage process holds running.lock; ended by its PID (never by name), the file has no
 // terminal and the lock is free: interrupted, at the step it was in.
 test('install progress: the lock tells a running stage from one cut off, and where it stopped', { skip }, async t => {
-  const held = [];
-  const root = tempRoot(t, held);
+  const root = tempRoot(t);
   const holder = spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded(`
 if (-not (Open-InstallProgress ${psLiteral(root)} 'g000037' 'bootstrap')) { throw 'NOT_OPENED' }
 Write-InstallProgress 'install' 'start'
@@ -114,7 +108,7 @@ Write-InstallProgress 'launcher' 'start'
 Write-InstallProgress 'launcher' 'step-start' 'Step-LinuxRoot'
 [Console]::Out.WriteLine('READY')
 [void][Console]::In.ReadLine()`)], { cwd: RES, env: childEnv(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  held.push(holder);
+  t.after(() => { if (holder.exitCode === null) holder.kill(); });
   let said = '';
   await new Promise((resolve, reject) => {
     holder.stdout.on('data', d => { said += d; if (said.includes('READY')) resolve(); });

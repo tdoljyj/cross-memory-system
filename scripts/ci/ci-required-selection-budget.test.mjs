@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +8,6 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { executeSuite, expandArgv, SUITE_COMMANDS } from './ci-required-selection.mjs';
 import reporter, { metronomeWorkload } from './ci-test-failures-reporter.mjs';
-import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -46,7 +45,7 @@ test('B2: an unsharded command reports seconds for all its files and the metrono
 
 test('B3: {tests:} puts untimed files first, then heaviest first, and falls back to alphabetical order', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-budget-order-'));
-  t.after(() => removeTestDirectory(temp));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
   const suite = SUITE_COMMANDS['resident-node'][0];
   const cwd = path.join(temp, suite.cwd);
   mkdirSync(path.join(cwd, 'test'), { recursive: true });
@@ -81,7 +80,7 @@ test('fixture [needs:non-elevated]', () => { throw new Error('must be skipped');
 
 test('resident-node: a free slot takes the next file while an earlier slot is still busy', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-budget-slots-'));
-  t.after(() => removeTestDirectory(temp));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
   const suite = SUITE_COMMANDS['resident-node'][0];
   const cwd = path.join(temp, suite.cwd);
   mkdirSync(path.join(cwd, 'test'), { recursive: true });

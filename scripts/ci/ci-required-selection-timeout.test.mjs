@@ -5,7 +5,7 @@
 // process; the entry's own limit ends a run that never returns (a test may not give a child a time limit of its own).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +13,6 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as selection from './ci-required-selection.mjs';
 import reporter from './ci-test-failures-reporter.mjs';
-import { removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const { SUITE_COMMANDS, commandArgv, executeSuite, knownFailureVerdict, readReport, shardSecondsOf } = selection;
 
@@ -29,7 +28,7 @@ const RESIDENT = 'work/independent-ci-resident-v1';
 function fixture(t, files) {
   const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-entry-cap-')));
   // A fixture process the run left may still hold the directory; removing it never decides a test.
-  t.after(() => removeTestDirectory(root));
+  t.after(() => { try { rmSync(root, { recursive: true, force: true, maxRetries: 10 }); } catch { /* left behind */ } });
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
@@ -365,7 +364,7 @@ test('flaky fixture', () => {
 });
 
 // The argv each command is started with, nothing started.
-async function recorded(id, { env = {}, shard = null, root = ROOT } = {}) {
+function recorded(id, { env = {}, shard = null, root = ROOT } = {}) {
   const calls = [];
   const temp = mkdtempSync(path.join(os.tmpdir(), 'ci-entry-cap-argv-'));
   try {
@@ -374,7 +373,7 @@ async function recorded(id, { env = {}, shard = null, root = ROOT } = {}) {
       spawn: (command, args, options) => { calls.push({ argv: [command, ...args], options }); return { status: 0, stdout: Buffer.from('') }; } });
     assert.equal(status, 0);
   } finally {
-    await removeTestDirectory(temp);
+    rmSync(temp, { recursive: true, force: true });
   }
   return calls;
 }
@@ -382,13 +381,13 @@ const withoutReporter = (argv) => argv.filter((arg) => !arg.startsWith('--test-r
 const expanded = (id, command) => commandArgv(command, { cwd: path.join(ROOT, command.cwd), root: ROOT, base: 'a'.repeat(40),
   report: '{report}', hosted: false });
 
-test('4: every command keeps its command line byte for byte and runs with the limit, killed with SIGKILL', async () => {
+test('4: every command keeps its command line byte for byte and runs with the limit, killed with SIGKILL', () => {
   const limited = (call) => {
     assert.equal(call.options.timeout, COMMAND_MS, call.argv.join(' '));
     assert.equal(call.options.killSignal, 'SIGKILL', call.argv.join(' '));
   };
   // production-schema: node --test commands, the run-tests wrapper and a check script, each as the suite table has it.
-  const calls = await recorded('production-schema');
+  const calls = recorded('production-schema');
   const commands = SUITE_COMMANDS['production-schema'];
   assert.equal(calls.length, commands.length);
   commands.forEach((command, i) => {
@@ -398,13 +397,13 @@ test('4: every command keeps its command line byte for byte and runs with the li
     limited(calls[i]);
   });
   // A host that lacks a capability and a lane keep their switches, and nothing else is added; under --shard as without.
-  const lane = await recorded('selection', { env: { WHIMWREN_CI_HOST_LACKS: 'non-elevated' }, shard: { index: 1, total: 1, lane: true, concurrency: 3 } });
+  const lane = recorded('selection', { env: { WHIMWREN_CI_HOST_LACKS: 'non-elevated' }, shard: { index: 1, total: 1, lane: true, concurrency: 3 } });
   assert.equal(lane.length, 1);
   const original = expanded('selection', SUITE_COMMANDS.selection[0]);
   assert.deepEqual(withoutReporter(lane[0].argv), [...original.slice(0, 2), '--test-skip-pattern=\\[needs:(?:non-elevated)\\]',
     '--test-concurrency=3', ...original.slice(2)]);
   limited(lane[0]);
-  const shard = await recorded('selection', { shard: { index: 1, total: 1 } });
+  const shard = recorded('selection', { shard: { index: 1, total: 1 } });
   assert.deepEqual(withoutReporter(shard[0].argv), original);
   limited(shard[0]);
 });

@@ -10,7 +10,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { removeTestDirectory } from '../../test-temp-cleanup.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..', '..', '..');
@@ -27,7 +26,7 @@ const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
 
 function tempDir(t, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  t.after(() => removeTestDirectory(dir));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 

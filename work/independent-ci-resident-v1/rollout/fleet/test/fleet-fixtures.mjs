@@ -19,7 +19,6 @@ import { nodeProfileSha256 } from '../../../src/node-profile.mjs';
 import { installUpgradeOrdinal1 } from '../../../upgrader/test/fixtures.mjs';
 import { assembleRecord, writeRecord } from '../../../../actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-record.mjs';
 import { nodeProfile, recordInputs, roles, signerKeys, sourceFiles } from '../../../../actions-hosted-migration/independent-ci-v1/test/resident-v2-fixtures.mjs';
-import { removeTestDirectory } from '../../../../../scripts/ci/test-temp-cleanup.mjs';
 
 export const RES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 export const CHECKOUT = path.resolve(RES, '..', '..');
@@ -30,7 +29,7 @@ const TOOL = path.join(RES, 'linux', 'bin', 'whimwren-ci-upgrade-linux');
 
 export async function tempDir(t, prefix = 'fleet') {
   const d = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
-  t.after(() => removeTestDirectory(d));
+  t.after(() => fs.rm(d, { recursive: true, force: true, maxRetries: 3 }));
   return d;
 }
 export async function brokerFixture(t) {

@@ -11,7 +11,6 @@ import { SUITES, SUITE_COMMANDS, readReport, executeSuite, unitTestFiles } from 
 import * as selection from './ci-required-selection.mjs';
 import { ROOT, copyToolchain, TARGET_ACCEPTANCE, TARGET_EXPANSIONS, TARGET_FLEET, TARGET_PUBLISH_FIXTURE, TARGET_RESIDENT, TARGET_RETRIGGER, asQuarantine, candidateSelector, fixtureBase, fixtureGit, fixtureWrite, log, targetShard } from './ci-required-selection-fixtures.mjs';
 import { cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
-import { deleteInTest, removeTestDirectory } from './test-temp-cleanup.mjs';
 
 const TARGET_SELECTOR = 'scripts/ci/ci-required-selection.mjs';
 
@@ -24,7 +23,7 @@ const TARGET_LOCALS = 'scripts/ci/local-verify.test.mjs';
 test('定向 #1362：选择器改动补跑预算测试的同套引用者', async (t) => {
   const { planTargetedFiles } = await import('./check-tests-covered.mjs');
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-1362-'));
-  t.after(() => removeTestDirectory(root));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   const consumer = "import './ci-required-selection.mjs';\n";
   const selector = 'export const SUITE_COMMANDS = {};\n';
   for (const [file, source] of Object.entries({
@@ -123,11 +122,11 @@ test('定向规划边界', async (t) => {
     {
       name: '不能读取跨出工作树的依赖',
       files: { 'outside/outside.mjs': 'export const before = true;' },
-      async mutate(root, child) {
+      mutate(root, child) {
         const external = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-external-'));
-        child.after(() => removeTestDirectory(external));
+        child.after(() => rmSync(external, { recursive: true, force: true }));
         fixtureWrite(external, 'outside.mjs', '');
-        await deleteInTest(path.join(root, 'outside'));
+        rmSync(path.join(root, 'outside'), { recursive: true });
         symlinkSync(external, path.join(root, 'outside'), 'junction');
       },
       check(root, plan) { assert.throws(plan, /工作树内的文件|路径在工作树之外/); },
@@ -260,13 +259,13 @@ test('定向规划边界', async (t) => {
     },
   ];
   for (const { name, files, mutate, check } of cases) {
-    await t.test(name, async (child) => {
+    await t.test(name, (child) => {
       const root = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-plan-'));
-      child.after(() => removeTestDirectory(root));
+      child.after(() => rmSync(root, { recursive: true, force: true }));
       for (const [file, source] of Object.entries({ ...TARGET_EXPANSIONS, [TARGET_SELECTOR]: 'export const SUITE_COMMANDS = {};\n',
         [TARGET_RETRIGGER]: '', ...files })) fixtureWrite(root, file, source);
       fixtureBase(root);
-      await mutate(root, child);
+      mutate(root, child);
       check(root, () => planTargetedFiles(root, 'retrigger-counter', new Set([TARGET_RETRIGGER]), { platform: 'win32' }));
     });
   }
@@ -384,7 +383,7 @@ test('run-files 6: known failures count only for the named files', (t) => {
   const lines = [];
   // Its own runner temporary directory, not the job's (f44b11aa).
   const temp = mkdtempSync(path.join(os.tmpdir(), 'run-files-6-'));
-  t.after(() => removeTestDirectory(temp));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
   const first = spawnRecorder(0);
   assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: first.spawn, quarantine: asQuarantine(known), files: [a],
     log: (line) => lines.push(line), readReportFile: report([{ type: 'pass', file: abs(a), path: ['old'] }, summary]) }), 0);
@@ -449,7 +448,7 @@ test('定向规划：嵌套文档在读取包目录的测试的目录内才选�
   const outside = 'work/actions-hosted-migration/independent-ci-v1/NOTES.md';
   const plan = (nested) => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'clued-nested-doc-dir-'));
-    t.after(() => removeTestDirectory(root));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
     for (const [file, source] of Object.entries({
       ...TARGET_EXPANSIONS,
       [TARGET_SELECTOR]: 'export const SUITE_COMMANDS = {};\n',
@@ -482,7 +481,7 @@ const swallowing = "import test from 'node:test';\ntest('y', () => { process.std
 
 function guardTree(t, { bad }) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-repo-guards-'));
-  t.after(() => removeTestDirectory(root));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   fixtureWrite(root, GUARD_OUTPUT_CAPTURE, readFileSync(path.join(ROOT, GUARD_OUTPUT_CAPTURE), 'utf8'));
   fixtureWrite(root, GUARD_EXCEPTION, swallowing);
   fixtureWrite(root, 'scripts/ci/local-suite-slots.test.mjs', "import test from 'node:test';\ntest('one', () => {});\n");
@@ -564,7 +563,7 @@ test('b954fe78 d: findUnregisteredRepoScans names a whole-repository scanning te
   assert.equal(typeof selection.findUnregisteredRepoScans, 'function');
   assert.deepEqual(selection.findUnregisteredRepoScans(ROOT), []);
   const root = mkdtempSync(path.join(os.tmpdir(), 'clued-repo-scan-'));
-  t.after(() => removeTestDirectory(root));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   const list = 'ls-' + 'files'; // spelled so that this file is not itself a whole-repository scan
   const wide = `import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['${list}', '-z'], {});\n`;
   const narrow = `import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['${list}', '-z', '--', 'scripts'], {});\n`;

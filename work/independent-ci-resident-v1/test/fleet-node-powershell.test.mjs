@@ -17,7 +17,6 @@ import { SOURCE_PATHS, sourceFiles } from '../../actions-hosted-migration/indepe
 import { firstInstallKitOf } from '../rollout/fleet/install.mjs';
 import { fleetFacts, nodeSite } from '../rollout/fleet/test/fleet-fixtures.mjs';
 import { FLEET_TESTS, POWERSHELL, RES, childEnv, skip, tail } from './fleet-node-fixtures.mjs';
-import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
 function powershellFile(script, extra = [], prelude = '') {
@@ -299,7 +298,7 @@ $file = Get-Prereq $item ${psLiteral(dest)} { param($ms) [IO.File]::AppendAllLin
       server.closeAllConnections();
       await closed;
     }
-    await removeTestDirectory(work);
+    fs.rmSync(work, { recursive: true, force: true });
   }
 }
 
@@ -487,7 +486,7 @@ Write-StepLine 'launcher' 'failed' 'INSTALL_NOT_COMPLETED' ([ordered]@{ exit = 1
 const D81_BOOT = path.join(RES, 'rollout', 'fleet', 'bootstrap.ps1');
 const D81_LIFE = path.join(RES, 'rollout', 'fleet', 'package-lifecycle.ps1');
 const D81_HEADLESS = path.join(RES, 'windows', 'companion-headless.ps1');
-async function d81(body, { lifecycle = true } = {}) {
+function d81(body, { lifecycle = true } = {}) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'd81-'));
   try {
     const prelude = lifecycle ? `. ${psLiteral(D81_BOOT)}
@@ -501,7 +500,7 @@ $Work = ${psLiteral(work)}`;
     let last = null;
     try { last = JSON.parse(r.lines.at(-1)); } catch { /* the caller's assertion shows r.out */ }
     return { ...r, last };
-  } finally { await removeTestDirectory(work); }
+  } finally { fs.rmSync(work, { recursive: true, force: true }); }
 }
 
 // The cleanup's stand-ins: the inventory, account, pin, hive and ownership facts are fixtures; every step that stops, removes or writes
@@ -570,8 +569,8 @@ function Invoke-D81Cleanup {
   ConvertTo-Json -InputObject $r -Compress -Depth 5
 }`;
 
-test('d81efffe 1: a first install whose companion switch refused names the switch code, its failed stage and every preflight refusal', { skip }, async () => {
-  const r = await d81(`$a = Get-LauncherVerdict $true @{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; companionHeadless = @{ status = 'COMPANION_HEADLESS_REFUSED'
+test('d81efffe 1: a first install whose companion switch refused names the switch code, its failed stage and every preflight refusal', { skip }, () => {
+  const r = d81(`$a = Get-LauncherVerdict $true @{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; companionHeadless = @{ status = 'COMPANION_HEADLESS_REFUSED'
   result = @{ failed = 'PREFLIGHT'; preflight = @{ refusals = @('COMPANION_ACCOUNT_BATCH_LOGON_DENIED', 'COMPANION_GH_CONFIG_MISSING') } } } }
 $b = Get-LauncherVerdict $true @{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; companionHeadless = @{ status = 'COMPANION_HEADLESS_FAILED'; error = 'WSL_IMPORT_FAILED: timeout after 600 s' } }
 $c = Get-LauncherVerdict $true @{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; companionHeadless = @{ status = 'COMPANION_HEADLESS_QUALIFIED' } }
@@ -581,8 +580,8 @@ ConvertTo-Json -InputObject @($a.code, $b.code, $c.status) -Compress`);
     'COMPANION_HEADLESS_FAILED:WSL_IMPORT_FAILED', 'BOOTSTRAP_DONE'], r.out);
 });
 
-test('d81efffe 3: a preview receipt of the same acceptance under an earlier grant is stale and goes on; another acceptance is refused', { skip }, async () => {
-  const r = await d81(`function T([string]$receipt, [int]$peers, [bool]$consent) {
+test('d81efffe 3: a preview receipt of the same acceptance under an earlier grant is stale and goes on; another acceptance is refused', { skip }, () => {
+  const r = d81(`function T([string]$receipt, [int]$peers, [bool]$consent) {
   $preview = @{ archiveSha256 = 'arch'; acceptanceSha256 = 'ACC'; sealed = $true; healthyPeers = $peers; previewReceipt = 'g2.ACC' }
   $context = @{ archiveSha256 = 'arch'; acceptanceSha256 = 'ACC'; grantId = 'g2'; action = 'Reinstall' }
   try { Confirm-FleetStagePreview $preview $context $receipt $consent $null; @{ receipt = $context.previewReceipt; consent = $context.zeroNodeConsent } }
@@ -597,8 +596,8 @@ ConvertTo-Json -InputObject @((T 'g1.ACC' 1 $false), (T 'g1.ACC' 0 $true), (T 'g
   assert.doesNotMatch(fs.readFileSync(D81_BOOT, 'utf8'), /function Confirm-FleetStagePreview\b/);
 });
 
-test('d81efffe 2: the companion switch\'s account preflight is unchanged by the split into its standing part', { skip }, async () => {
-  const r = await d81(`function Get-InjectVariables { @() }
+test('d81efffe 2: the companion switch\'s account preflight is unchanged by the split into its standing part', { skip }, () => {
+  const r = d81(`function Get-InjectVariables { @() }
 $node = @{ ownerProfileDirectory = (Join-Path $Work 'node-profile') }
 $f1 = ConvertFrom-Json '{"code":"ACCOUNT_FACTS","exists":true,"refusal":null,"rights":["SeBatchLogonRight"],"hardening":["NOT_HIDDEN"],"profileDirectory":"C:/other"}'
 $a = Get-CompanionAccountPreflight $Work $node $f1 'x' 1 @{ threshold = 3; windowMinutes = 30 }
@@ -611,8 +610,8 @@ ConvertTo-Json -InputObject @{ a = @($a.refusals); b = @($b.refusals) } -Compres
     'COMPANION_ACCOUNT_PROFILE_NOT_THE_NODE_PROFILE', ...installed], b: ['COMPANION_ACCOUNT_MISSING', ...installed] }, r.out);
 });
 
-test('d81efffe 2: what prepare repairs is dropped from the standing refusals, the rest kept (NOT_HARDENED item by item)', { skip }, async () => {
-  const r = await d81(`$f = ConvertFrom-Json '{"code":"ACCOUNT_FACTS","exists":true,"refusal":null,"rights":["SeBatchLogonRight","SeDenyBatchLogonRight"],"hardening":["NOT_HIDDEN","PASSWORD_EXPIRES","NETWORK_LOGON_NOT_DENIED"]}'
+test('d81efffe 2: what prepare repairs is dropped from the standing refusals, the rest kept (NOT_HARDENED item by item)', { skip }, () => {
+  const r = d81(`$f = ConvertFrom-Json '{"code":"ACCOUNT_FACTS","exists":true,"refusal":null,"rights":["SeBatchLogonRight","SeDenyBatchLogonRight"],"hardening":["NOT_HIDDEN","PASSWORD_EXPIRES","NETWORK_LOGON_NOT_DENIED"]}'
 $s = @(Get-CompanionAccountStandingRefusals $f 0 @{ threshold = 0; windowMinutes = 0 })
 $m = @(Get-CompanionAccountStandingRefusals $null 0 @{ threshold = 0; windowMinutes = 0 })
 ConvertTo-Json -InputObject @{ standing = $s; kept = @(Select-CompanionStandingNotRepaired $s); missing = @(Select-CompanionStandingNotRepaired $m)
@@ -640,8 +639,8 @@ ConvertTo-Json -InputObject @{ standing = $s; kept = @(Select-CompanionStandingN
   assert.ok(!entries.includes('GROUPS_NOT_USERS_ONLY'), 'GROUPS_NOT_USERS_ONLY is not in the table');
 });
 
-test('d81efffe 2: the reinstall reads the switch\'s standing through companion-headless.ps1 and refuses it before stopping anything', { skip }, async () => {
-  const wired = await d81(`$stageDir = Join-Path $Work 'stage'
+test('d81efffe 2: the reinstall reads the switch\'s standing through companion-headless.ps1 and refuses it before stopping anything', { skip }, () => {
+  const wired = d81(`$stageDir = Join-Path $Work 'stage'
 $global:seen = @()
 $withCompanionBuild = {
   param($work)
@@ -663,7 +662,7 @@ ConvertTo-Json -InputObject @{ a = $a; b = $b; seen = $global:seen; stage = $sta
   assert.deepEqual(wired.last.b, { standing: ['COMPANION_ACCOUNT_MISSING'], refusals: [] }, 'without the account only the machine policies are judged');
   assert.deepEqual(wired.last.seen, [[wired.last.stage, 'S-1-5-21-1-2-3-1009', 'fixture-registrar.exe']], wired.out);
 
-  const refused = await d81(`${D81_CLEANUP}
+  const refused = d81(`${D81_CLEANUP}
 $global:standing = @{ standing = @('COMPANION_ACCOUNT_BATCH_LOGON_DENIED'); refusals = @('COMPANION_ACCOUNT_BATCH_LOGON_DENIED') }
 Invoke-D81Cleanup`);
   assert.equal(refused.status, 0, refused.out);
@@ -671,8 +670,8 @@ Invoke-D81Cleanup`);
   assert.deepEqual(refused.last.calls, ['standing'], 'nothing stopped, no distribution ended');
 });
 
-test('d81efffe 9: the cleanup preflight judges every item and refuses once, naming them all, before anything is stopped', { skip }, async () => {
-  const r = await d81(`${D81_CLEANUP}
+test('d81efffe 9: the cleanup preflight judges every item and refuses once, naming them all, before anything is stopped', { skip }, () => {
+  const r = d81(`${D81_CLEANUP}
 $global:standing = @{ standing = @('COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED'); refusals = @('COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED') }
 $global:unloadable = $true
 $global:pin = 'C:/elsewhere'
@@ -695,8 +694,8 @@ Invoke-D81Cleanup`);
   assert.ok(!r.last.calls.includes('stop-writers') && !r.last.calls.includes('terminate'), r.out);
 });
 
-test('d81efffe 9: an incomplete inventory is one refusal among the rest, the facts-free items still judged, before anything is stopped', { skip }, async () => {
-  const r = await d81(`${D81_CLEANUP}
+test('d81efffe 9: an incomplete inventory is one refusal among the rest, the facts-free items still judged, before anything is stopped', { skip }, () => {
+  const r = d81(`${D81_CLEANUP}
 function Get-FleetInventory($Diagnostics) { @{ complete = $false; wsl = @(); residue = @(); unknown = @('COMPANION_WSL'); companionSid = $global:sid } }
 Set-D81InheritedAce
 Invoke-D81Cleanup`);
@@ -706,8 +705,8 @@ Invoke-D81Cleanup`);
   assert.ok(!r.last.calls.includes('stop-writers') && !r.last.calls.includes('terminate'), r.out);
 });
 
-test('d81efffe 5: a resident rule the CI root inherits refuses in the preflight, before the writers stop and the distribution goes', { skip }, async () => {
-  const r = await d81(`${D81_CLEANUP}
+test('d81efffe 5: a resident rule the CI root inherits refuses in the preflight, before the writers stop and the distribution goes', { skip }, () => {
+  const r = d81(`${D81_CLEANUP}
 Set-D81InheritedAce
 Invoke-D81Cleanup`);
   assert.equal(r.status, 0, r.out);
@@ -715,9 +714,9 @@ Invoke-D81Cleanup`);
   assert.ok(!r.last.calls.includes('stop-writers') && !r.last.calls.includes('wsl-products'), r.out);
 });
 
-test('d81efffe 4: a swap.vhdx held open is judged again after the writers stop and the companion distribution ends', { skip }, async () => {
+test('d81efffe 4: a swap.vhdx held open is judged again after the writers stop and the companion distribution ends', { skip }, () => {
   // freed by the terminate: no refusal, the disk goes with the profile as stale residue, the rebuild goes on to its verb
-  const freed = await d81(`${D81_CLEANUP}
+  const freed = d81(`${D81_CLEANUP}
 $global:unloadable = $true
 $global:hold = [IO.File]::Open($global:swap, 'Open', 'ReadWrite', 'None')
 Invoke-D81Cleanup`);
@@ -726,7 +725,7 @@ Invoke-D81Cleanup`);
   assert.deepEqual(freed.last.calls.filter(c => c !== 'standing'), ['stop-writers', 'after-stop-writers', 'terminate', 'evidence', 'verb'], freed.out);
   assert.deepEqual(freed.last.stale, [freed.last.swap], freed.out);
   // still held, and the hive still loaded: one refusal names both, before the evidence and the profile are touched
-  const held = await d81(`${D81_CLEANUP}
+  const held = d81(`${D81_CLEANUP}
 $global:unloadable = $true; $global:hiveLoaded = $true; $global:keepHold = $true
 $global:hold = [IO.File]::Open($global:swap, 'Open', 'ReadWrite', 'None')
 Invoke-D81Cleanup`);
@@ -737,8 +736,8 @@ Invoke-D81Cleanup`);
   assert.equal(held.last.evidenceRoot, false, held.out);
 });
 
-test('d81efffe 4: a resumed rebuild (rebuild.json carried, rebuilt.json absent) re-judges the loaded hive before the verb runs', { skip }, async () => {
-  const r = await d81(`${D81_CLEANUP}
+test('d81efffe 4: a resumed rebuild (rebuild.json carried, rebuilt.json absent) re-judges the loaded hive before the verb runs', { skip }, () => {
+  const r = d81(`${D81_CLEANUP}
 $global:record = @{ sid = $global:sid; profileDirectory = $global:profileDir; ghPresent = $false; directories = @(); files = @() }
 $global:hiveLoaded = $true
 Invoke-D81Cleanup`);
@@ -748,8 +747,8 @@ Invoke-D81Cleanup`);
   assert.equal(r.last.evidenceRoot, false, r.out);
 });
 
-test('d81efffe 6: an install the switch did not qualify is retried through the cleanup preflight, the removal gate and the cleanup', { skip }, async () => {
-  const r = await d81(`$global:calls = [Collections.Generic.List[string]]::new()
+test('d81efffe 6: an install the switch did not qualify is retried through the cleanup preflight, the removal gate and the cleanup', { skip }, () => {
+  const r = d81(`$global:calls = [Collections.Generic.List[string]]::new()
 $global:cleanupStates = [Collections.Generic.Queue[string]]::new([string[]]@('pending', 'pending', 'complete'))
 $realState = \${function:Get-FleetStepState}
 function Get-FleetStepState([string]$step, $context) { if ($step -ceq 'cleanup') { $global:calls.Add('state-cleanup'); return $global:cleanupStates.Dequeue() }; & $realState $step $context }
@@ -770,9 +769,9 @@ ConvertTo-Json -InputObject @{ state = $state; calls = @($global:calls); fresh =
 const D81_THROWING = ['Get-FleetInventory', 'Get-FleetProfileDirectory', 'Get-FleetCompanionAccountFacts', 'Get-FleetCompanionProfilePin', 'Test-FleetHiveLoaded',
   'Assert-FleetNoUpgradeInFlight', 'Get-FleetServices', 'Get-FleetFirewallRules', 'Get-FleetResidentRootAceRules', 'Get-FleetProfileVhdxScan',
   'Initialize-FleetHiveLoader', 'Read-FleetConnectionJson', 'Get-LauncherVerdict'];
-test('d81efffe 7: the elevated facts keep every key, each item not ok, when every reading fails', { skip }, async () => {
+test('d81efffe 7: the elevated facts keep every key, each item not ok, when every reading fails', { skip }, () => {
   const stubs = D81_THROWING.map(n => `function ${n} { throw 'TEST_STUB_THROWS' }`).join('\n');
-  const r = await d81(String.raw`${stubs}
+  const r = d81(String.raw`${stubs}
 [void][IO.Directory]::CreateDirectory((Join-Path $FleetResources.journalRoot ('connection-' + ('a' * 32))))
 [IO.File]::WriteAllText((Join-Path $FleetResources.journalRoot ('connection-' + ('a' * 32) + '\metadata.json')), '{}')
 [IO.File]::WriteAllText((Join-Path $FleetResources.journalRoot 'launcher-x.jsonl'), '{"status":"R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED"}')
@@ -791,8 +790,8 @@ Get-FleetElevatedFactsLine @{ checkCompanionSwitchStanding = { throw 'TEST_STUB_
   assert.deepEqual([f.node.ownership.services[0].ok, f.node.ownership.firewall[0].ok], [false, false], r.out);
 });
 
-test('d81efffe 7: the elevated facts carry K1-K9 and no token, key or file content', { skip }, async () => {
-  const r = await d81(String.raw`$sid = 'S-1-5-21-1-2-3-1009'
+test('d81efffe 7: the elevated facts carry K1-K9 and no token, key or file content', { skip }, () => {
+  const r = d81(String.raw`$sid = 'S-1-5-21-1-2-3-1009'
 $profileDir = Join-Path $Work 'profile'
 $hosts = Join-Path $profileDir $FleetResources.companionLogin
 [void][IO.Directory]::CreateDirectory((Split-Path -Parent $hosts))
@@ -842,8 +841,8 @@ Get-FleetElevatedFactsLine @{ checkCompanionSwitchStanding = { param($s) @{ stan
   assert.deepEqual(f.node.inventory.wsl, [{ name: 'clued-companion', kind: 'dedicated', ownerSid: 'S-1-5-21-1-2-3-1009', basePath: 'D:\\wsl\\companion' }], 'K9');
 });
 
-test('d81efffe 7: the elevated stage writes the facts line before any routing refusal (FLEET_REINSTALL_REQUIRES_PREVIEW among them)', { skip }, async () => {
-  const r = await d81(`$tokens = $null; $errors = $null
+test('d81efffe 7: the elevated stage writes the facts line before any routing refusal (FLEET_REINSTALL_REQUIRES_PREVIEW among them)', { skip }, () => {
+  const r = d81(`$tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile(${psLiteral(D81_BOOT)}, [ref]$tokens, [ref]$errors)
 $d81Fn = $ast.Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq 'Invoke-Stage' }, $true)
 $facts = @($d81Fn.FindAll({ param($a) $a -is [Management.Automation.Language.CommandAst] -and $a.GetCommandName() -ceq 'Add-ResultLine' -and $a.Extent.Text -clike '*(Get-FleetElevatedFactsLine $context)*' }, $true))

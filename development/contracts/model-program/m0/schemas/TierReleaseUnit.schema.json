@@ -73,7 +73,7 @@
       "type": "boolean"
     },
     "schema_version": {
-      "const": "whimwren.model-tier-release-unit/1"
+      "const": "clued.model-tier-release-unit/1"
     }
   }
 }

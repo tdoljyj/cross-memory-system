@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +23,6 @@ import test from 'node:test';
 import { digest, schedulingFixture } from './ci-scheduling-stage1-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
-import { removeTestDirectory } from './cluster-cleanup.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -304,6 +303,6 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     await f.close();
-    await removeTestDirectory(work);
+    await rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

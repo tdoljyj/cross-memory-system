@@ -30,7 +30,6 @@ import { runOp } from '../../upgrader/test/harness.mjs';
 
 import { buildStatus } from '../../upgrader/src/status.mjs';
 import { readVersionState } from '../../src/status.mjs';
-import { removeTestDirectory } from '../../../../scripts/ci/test-temp-cleanup.mjs';
 
 const VERSION = 'g000024';
 const cleanups = [];
@@ -359,7 +358,7 @@ test('fleet upgrade fetch: one command takes the tar from the second source, che
   const w = await getWorld();
   const version = w.release.source.version, tag = `fleet-node-${version}`, sha256 = w.release.source.archive_sha256;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-fetch-cmd-'));
-  t.after(() => removeTestDirectory(dir));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const from = path.join(dir, 'from');
   await fs.mkdir(from);
   await fs.copyFile(w.tar, path.join(from, `${tag}.tar`));
@@ -398,7 +397,7 @@ test('fleet upgrade fetch: a rollback to a package whose acceptance has no kit f
   const w = await getWorld();
   const version = w.release.source.version, tag = `fleet-node-${version}`, sha256 = w.release.source.archive_sha256;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-fetch-old-'));
-  t.after(() => removeTestDirectory(dir));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const from = path.join(dir, 'from');
   await fs.mkdir(from);
   await fs.copyFile(w.tar, path.join(from, `${tag}.tar`));
@@ -422,7 +421,7 @@ test('fleet upgrade: writes nothing but its work directory and the Owner\'s .wsl
   const w = await getWorld();
   const n = await nodeSite(t, 'w', w.fleet);
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetupg-home-'));
-  t.after(() => removeTestDirectory(home));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
   const wslconfig = path.join(home, '.wslconfig');
   await fs.writeFile(wslconfig, '[wsl2]\r\nmemory=28GB\r\nprocessors=16\r\n\r\n[experimental]\r\nsparseVhd=true\r\n');
   await fs.writeFile(path.join(home, 'other.txt'), 'the Owner\'s own file\n');
@@ -457,7 +456,7 @@ test('fleet upgrade: --no-request, an open operation, a refusal and a reinstall 
   const n = await nodeSite(t, 'v', w.fleet);
   const q = requester();
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetupg-home-'));
-  t.after(() => removeTestDirectory(home));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
   const wslconfig = path.join(home, '.wslconfig');
   const OLD = '[wsl2]\r\nmemory=28GB\r\n';
   await fs.writeFile(wslconfig, OLD);

@@ -20,14 +20,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const RES = fileURLToPath(new URL('..', import.meta.url));
 const windows = process.platform === 'win32';
 const opts = { skip: !windows };
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-run-ignores-constraints-'));
-after(() => removeTestDirectory(tmp));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const q = s => `'${String(s).replace(/'/g, "''")}'`;
 const rel = p => path.relative(RES, p).split(path.sep).join('/');
 

@@ -9,14 +9,13 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { parseRenewalStatus, renewalWatch } from '../src/connection-renewal.mjs';
 import { CI_SOURCE } from './helpers.mjs';
-import { removeTestDirectory } from '../../../scripts/ci/test-temp-cleanup.mjs';
 
 const sidHash=createHash('sha1').update(Buffer.from('CLUEDCIRESIDENT','utf16le')).digest();
 
 // 任务 87d330d0（Fable 11-25 第 3 节）：启动宽限内陪伴观测未到，密钥检查的 FAIL 不落账，下一拍再查；满一个周期后照旧落账。
 function keyGraceFixture(t, uptimeMs) {
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'renew-grace-'));
-  t.after(()=>removeTestDirectory(directory));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const root=path.join(directory,'resident');
   for (const dir of ['resident/state','resident/broker/requests','resident/mailbox/responses','state/v2/receipts'])
     fs.mkdirSync(path.join(directory,dir),{recursive:true});
