@@ -3,7 +3,7 @@
 - 状态：已实现（分支 `claude/resident-four-defects`，未安装）；缺陷 2 未修，见末节
 - 日期：2026-11-13
 - Owner Decision：统领原则（`42d5bf8d`：最终系统极简、低耗、高效，错误从机制上堵死）
-- 证据：DESK 回执链 2026-11-13 03:28–05:09Z（`state/receipts` 00000001–00000120）；生产库只读查询 `clued_private.work_claim_execution_policy_v1.activated_at` 为空（执行策略仍是 staged）
+- 证据：DESK 回执链 2026-11-13 03:28–05:09Z（`state/receipts` 00000001–00000120）；生产库只读查询 `whimwren_private.work_claim_execution_policy_v1.activated_at` 为空（执行策略仍是 staged）
 - 代码：`src/executor.mjs`（`reportLedgerLatches`、tick 中欠下的第 10 段）、`src/node-duty.mjs`、`src/pr-status.mjs`；CI Source `src/admission-facts-v2.mjs#effectiveGuard`、`src/full-admission-v2.mjs`、`runtime/one-shot-v2.mjs`、`src/resident-v2/entry-runtime.mjs`
 - 测试（修复前都失败）：§6 见该节；`test/owner.test.mjs` “a resume reaches the status before the batch it lets run”；`test/pr-status.test.mjs` “ADR 0028: a STANDBY writes no reminder …”；`test/node-duty.test.mjs` “ADR 0028: a STANDBY reminds of nothing …”；`test/train-takeover-front.test.mjs` “field 2026-11-13 (PR #1085): after a resume the scans of the queue head run once …”；CI `test/resident-v2-admission.test.mjs` “… a handed-over claim runs while staged …”、`test/resident-v2-publishers.test.mjs` “one-shot v2: the protected observation …”
 

@@ -36,7 +36,7 @@ test('both directory layouts resolve: old only, new only, both (new wins), neith
       assert.equal(cloudPathIn(root, 'apps/whimwren-cloud/app/x.ts'), `${expected}/app/x.ts`);
       assert.equal(cloudPathIn(root, 'apps/clued-cloud'), expected);
       assert.equal(cloudPathIn(root, 'docs/apps/clued-cloud/x.md'), 'docs/apps/clued-cloud/x.md');
-      assert.equal(cloudPathIn(root, 'apps/clued-cloud-other/x'), 'apps/clued-cloud-other/x');
+      assert.equal(cloudPathIn(root, 'apps/whimwren-cloud-other/x'), 'apps/whimwren-cloud-other/x');
       assert.equal(cloudPackageJson(root), path.join(root, expected, 'package.json'));
     } finally { rmSync(root, { recursive: true, force: true }); }
   }

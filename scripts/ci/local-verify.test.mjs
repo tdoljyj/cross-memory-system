@@ -56,9 +56,9 @@ test('options: values inline or next, platforms, fetch and fresh main results; m
   assert.deepEqual(parseArgs([]), { base: null, candidate: null, committed: false, suites: [], affected: false, here: true, linux: false, fetch: true, freshBase: false, yield: true });
   assert.equal(parseArgs(['--no-yield']).yield, false);
   assert.throws(() => parseArgs(['--no-yield=1']), /--no-yield takes no value/);
-  const o = parseArgs(['--base=abc', '--suite', 'clued-cloud', '--suite=resident-node', '--linux', '--no-fetch', '--committed', '--fresh-base']);
+  const o = parseArgs(['--base=abc', '--suite', 'whimwren-cloud', '--suite=resident-node', '--linux', '--no-fetch', '--committed', '--fresh-base']);
   assert.deepEqual([o.base, o.suites, o.here, o.linux, o.fetch, o.committed, o.freshBase],
-    ['abc', ['clued-cloud', 'resident-node'], true, true, false, true, true]);
+    ['abc', ['whimwren-cloud', 'resident-node'], true, true, false, true, true]);
   assert.deepEqual([parseArgs(['--linux-only']).here, parseArgs(['--linux-only']).linux], [false, true]);
   assert.throws(() => parseArgs(['--base']), /--base needs a value/);
   assert.throws(() => parseArgs(['--base=']), /--base needs a value/);
@@ -104,7 +104,7 @@ test('the resident is busy only while a fresh status page names a batch that is 
   residentBusy({ readText: (file) => { asked = file; return '{}'; } });
   assert.equal(asked, RESIDENT_STATUS);
   // A node not yet reinstalled since the rename still publishes under the old directory.
-  assert.match(residentStatusPath({ exists: (file) => file.includes('CluedIndependentCI') }), /CluedIndependentCI/);
+  assert.match(residentStatusPath({ exists: (file) => file.includes('WhimwrenIndependentCI') }), /WhimwrenIndependentCI/);
   assert.match(residentStatusPath({ exists: () => true }), /WhimwrenIndependentCI/);
   assert.equal(residentStatusPath({ exists: () => false }), process.platform === 'win32' ? 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\state\\status.json'
     : '/mnt/c/ProgramData/WhimwrenIndependentCI/resident/state/status.json');
@@ -131,7 +131,7 @@ test('yielding: waits while the resident runs, says why, keeps the run alive, go
   // busy past the bound: goes on, says so; a line every five minutes meanwhile
   c = clock();
   lines = [];
-  assert.equal(yieldToResident('windows: clued-cloud', { ...c, busy: () => 'PR #1', log: (l) => lines.push(l) }), YIELD_TIMEOUT_MS);
+  assert.equal(yieldToResident('windows: whimwren-cloud', { ...c, busy: () => 'PR #1', log: (l) => lines.push(l) }), YIELD_TIMEOUT_MS);
   assert.equal(lines.filter((l) => l.includes('waiting:')).length, YIELD_TIMEOUT_MS / (5 * 60_000));
   assert.match(lines.at(-1), /still runs PR #1; this run's 90 min of waiting for it are used up; going on$/);
   // what is left of the run's wait is kept exactly; none left: no wait at all
@@ -243,12 +243,12 @@ test('paths, keys and the environment the commands get', () => {
   const env = testEnvironment({ Path: 'C:\\bin', HOME: '/h', TEMP: '/t', LC_ALL: 'C', HTTPS_PROXY: 'p', GITHUB_TOKEN: 'secret', SUPABASE_URL: 's',
     WHIMWREN_HOME: 'c', NODE_OPTIONS: '--x', CI: 'true' }, { CI_BASE_SHA: 'm' }, 'linux');
   // Codex review of 2ee162c2, high 1: local-verify's commands get the selector's test environment, fake identity included.
-  const identity = new Set([...Object.keys(selection.fakeIdentityEnv('d')), 'WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST']);
+  const identity = new Set([...Object.keys(selection.fakeIdentityEnv('d')), 'WHIMWREN_UNDER_TEST', 'WHIMWREN_UNDER_TEST']);
   const own = (vars) => Object.fromEntries(Object.entries(vars).filter(([name]) => !identity.has(name)));
   assert.deepEqual(own(env), { Path: 'C:\\bin', HOME: '/h', TEMP: '/t', LC_ALL: 'C', HTTPS_PROXY: 'p', CI_BASE_SHA: 'm' });
   assert.equal(env.GITHUB_TOKEN, selection.FAKE_GITHUB_TOKEN);
   assert.equal(env.WHIMWREN_UNDER_TEST, '1');
-  assert.equal(env.CLUED_UNDER_TEST, '1');
+  assert.equal(env.WHIMWREN_UNDER_TEST, '1');
   assert.equal(env.GIT_CONFIG_NOSYSTEM, '1');
   assert.deepEqual(own(testEnvironment({ TEMP: '/t' }, {}, 'win32')), { TEMP: '/t', PYTHONUTF8: '1' }, "Windows Python in UTF-8 mode, like the runners' locale");
 });
@@ -280,7 +280,7 @@ console.log('tests/a.test.mjs');
   assert.deepEqual(['GITHUB_PAT_TOKEN', 'ANTHROPIC_API_KEY'].filter((name) => name in seen[0]), [], 'the command');
   assert.equal(seen[0].GH_TOKEN, fake);
   assert.equal(seen[0].WHIMWREN_UNDER_TEST, '1');
-  assert.equal(seen[0].CLUED_UNDER_TEST, '1');
+  assert.equal(seen[0].WHIMWREN_UNDER_TEST, '1');
 });
 
 // Codex review of 2ee162c2, low 7: the Linux side ran a copy of local-verify.mjs alone, without the modules it imports
@@ -327,7 +327,7 @@ test('the Linux side gets local-verify with every module it imports, and that co
 test("the Linux run takes objects only from this side's bundle (no GitHub login there), sets origin/* and tags exactly, and runs this side's copy", () => {
   const candidate = 'a'.repeat(40), main = 'b'.repeat(40);
   const script = linuxScript({ bundle: "/mnt/c/L/it's.bundle", refs: '/mnt/c/L/run.refs', tool: '/mnt/c/L/tool', run: 'run-7', candidate, main,
-    suites: ['clued-cloud', "x'y"], freshBase: true });
+    suites: ['whimwren-cloud', "x'y"], freshBase: true });
   assert.match(script, /^set -e\n/);
   assert.ok(script.includes('remote add origin https://github.com/tdoljyj/cross-memory-system.git'), 'an origin remote, as in CI');
   assert.ok(!/fetch[^\n]*github\.com/.test(script), 'nothing is fetched from GitHub in the distribution');
@@ -342,7 +342,7 @@ test("the Linux run takes objects only from this side's bundle (no GitHub login 
   assert.ok(script.includes('refs/local-verify/run-7/ refs/local-verify/incoming/run-7/'), 'and removes the refs of this run only');
   assert.ok(script.includes(`for commit in ${candidate} ${main}; do`));
   assert.ok(script.includes(`cp '/mnt/c/L/tool'/*.mjs "$tool/"`), 'the same tool on both sides, whatever the change holds');
-  assert.ok(script.endsWith(`--candidate ${candidate} --base ${main} --no-fetch --fresh-base --suite 'clued-cloud' --suite 'x'\\''y'`));
+  assert.ok(script.endsWith(`--candidate ${candidate} --base ${main} --no-fetch --fresh-base --suite 'whimwren-cloud' --suite 'x'\\''y'`));
   assert.ok(linuxScript({ bundle: null, refs: '/r', tool: '/t', run: 'r', candidate, main, suites: ['a'], noYield: true }).endsWith("--no-fetch --no-yield --suite 'a'"),
     'the Linux side skips the wait for the resident too when asked');
   const without = linuxScript({ bundle: null, refs: '/r', tool: '/t', run: 'r', candidate, main, suites: [] });
@@ -702,7 +702,7 @@ test('main: the newest copy; main results kept per main, platform, suite, versio
   assert.throws(() => newestMain(dir, ['refs/x/missing']), /no copy of main here/);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-cache-'));
   t.after(() => removeTestDirectory(home));
-  const at = { main: a, id: 'clued-cloud', platform: 'linux', node: 'v24.19.0', python: 'Python 3.12.3', dependencies: 'd' };
+  const at = { main: a, id: 'whimwren-cloud', platform: 'linux', node: 'v24.19.0', python: 'Python 3.12.3', dependencies: 'd' };
   const file = mainResultsFile(home, at);
   for (const changed of [{ main: b }, { id: 'components' }, { platform: 'win32' }, { node: 'v24.21.0' }, { python: 'Python 3.13.0' }, { dependencies: null },
     { environment: 'another' }]) {
@@ -776,40 +776,13 @@ test('the cache is on the data drive, not under the home directory on the system
   assert.equal(realpathLoose(path.join(dir, 'link', 'a', 'b')), path.join(real, 'a', 'b'));
 });
 
-// Whimwren 改名 B7: a machine that has not moved its data yet keeps using it under the names from before the rename.
-test('before a machine moves them, the old variables, the old \\clued-dev and the old cache folder are still used', (t) => {
+test('WHIMWREN_LOCAL_VERIFY_HOME is more specific than the data root; with drives only guessed, the one that has the data directory is used', () => {
   const win = { platform: 'win32', systemDrive: 'C:' };
-  const only = (...dirs) => (dir) => dirs.includes(dir);
-  // variables: the new name wins, the old one alone still counts
-  assert.equal(dataRoot({ CLUED_DEV_ROOT: path.resolve('/old-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/old-root'), 'CLUED_DEV_ROOT alone');
-  assert.equal(dataRoot({ WHIMWREN_DEV_ROOT: path.resolve('/new-root'), CLUED_DEV_ROOT: path.resolve('/old-root') }, { ...win, fixed: () => ['D:'] }), path.resolve('/new-root'), 'the new variable first');
-  assert.equal(cacheHome({ CLUED_LOCAL_VERIFY_HOME: path.resolve('/old-own') }, '/home/me'), path.resolve('/old-own'), 'CLUED_LOCAL_VERIFY_HOME alone');
-  assert.equal(cacheHome({ WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/new-own'), CLUED_LOCAL_VERIFY_HOME: path.resolve('/old-own') }, '/home/me'), path.resolve('/new-own'), 'the new variable first');
-  assert.equal(cacheHome({ CLUED_DEV_ROOT: path.resolve('/old-root'), WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/new-own') }, '/home/me'), path.resolve('/new-own'), 'the cache variable is still the more specific one');
-  // the data directory: an old \clued-dev is used only where no fixed drive has a \whimwren-dev
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'], exists: only('D:\\clued-dev') }), path.win32.join('D:\\', 'clued-dev'), 'not moved yet');
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:'], exists: only('D:\\clued-dev', 'D:\\whimwren-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'both: the new one');
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:', 'E:'], exists: only('D:\\clued-dev', 'E:\\whimwren-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'a new one on any drive retires the old one; the drive is chosen as before');
-  assert.equal(dataRoot({}, { ...win, fixed: () => ['C:', 'D:', 'E:'], exists: only('E:\\clued-dev') }), path.win32.join('D:\\', 'whimwren-dev'), 'an old one the old code would not have used either');
+  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: path.resolve('/root'), WHIMWREN_LOCAL_VERIFY_HOME: path.resolve('/own') }, '/home/me'), path.resolve('/own'));
   const guessed = ['C:', 'D:', 'E:'];
   guessed.guessed = true;
-  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: only('E:\\clued-dev') }), path.win32.join('E:\\', 'clued-dev'), 'guessed drives: where the old one is');
-  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: only('E:\\clued-dev', 'E:\\whimwren-dev') }), path.win32.join('E:\\', 'whimwren-dev'), 'guessed drives: the new one there');
-  // the cache folder under the data root (or ~/.cache): clued-local-verify only with no whimwren-local-verify beside it
-  const root = path.resolve('/dev-root'), cache = path.join(root, 'cache');
-  const at = (...names) => ({ exists: only(...names.map((name) => path.join(cache, name))) });
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at('clued-local-verify')), path.join(cache, 'clued-local-verify'), 'not renamed yet');
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at('clued-local-verify', 'whimwren-local-verify')), path.join(cache, 'whimwren-local-verify'), 'both: the new one');
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: root }, '/home/me', at()), path.join(cache, 'whimwren-local-verify'), 'neither: the new one');
-  assert.equal(cacheHome({}, '/home/me', { platform: 'linux', exists: only(path.join('/home/me', '.cache', 'clued-local-verify')) }),
-    path.resolve('/home/me', '.cache', 'clued-local-verify'), 'under the home directory too');
-  // and on a real directory tree, through the default existence check
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-old-names-')));
-  t.after(() => removeTestDirectory(dir));
-  fs.mkdirSync(path.join(dir, 'cache', 'clued-local-verify'), { recursive: true });
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: dir }, '/h'), path.join(dir, 'cache', 'clued-local-verify'));
-  fs.mkdirSync(path.join(dir, 'cache', 'whimwren-local-verify'));
-  assert.equal(cacheHome({ WHIMWREN_DEV_ROOT: dir }, '/h'), path.join(dir, 'cache', 'whimwren-local-verify'));
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: (dir) => dir === 'E:\\whimwren-dev' }), path.win32.join('E:\\', 'whimwren-dev'));
+  assert.equal(dataRoot({}, { ...win, fixed: () => guessed, exists: () => false }), path.win32.join('D:\\', 'whimwren-dev'));
 });
 
 test('a run says when the system drive is below the CI watchdog resume level, or holds the cache', () => {
@@ -835,11 +808,8 @@ test('the system drive levels are the node governance standard\'s for a CI host;
   const at = (hostname, env = {}) => watchdogLevels({ hostname, env, readText: read, profilesFile: 'x/node-profiles.json', standardFile: 'y/node-governance-standard.json' });
   assert.deepEqual(at('desk-a'), { suspend: 10, resume: 15 }, 'host names compared in any case');
   assert.equal(at('Somebody-Else'), null, 'not a CI host');
-  assert.deepEqual(at('Somebody-Else', { CLUED_CI_RESUME_FREE_GB: '90' }), { suspend: null, resume: 90 }, 'the variable names a level for any machine');
-  assert.deepEqual(at('Desk-A', { CLUED_CI_RESUME_FREE_GB: '0' }).resume, 0);
-  // Whimwren 改名 B4: the new name first; the old one alone still works (above).
-  assert.deepEqual(at('Somebody-Else', { WHIMWREN_CI_RESUME_FREE_GB: '80' }), { suspend: null, resume: 80 }, 'the new name');
-  assert.equal(at('Desk-A', { WHIMWREN_CI_RESUME_FREE_GB: '0', CLUED_CI_RESUME_FREE_GB: '90' }).resume, 0, 'a non-empty new name wins');
+  assert.deepEqual(at('Somebody-Else', { WHIMWREN_CI_RESUME_FREE_GB: '90' }), { suspend: null, resume: 90 }, 'the variable names a level for any machine');
+  assert.deepEqual(at('Desk-A', { WHIMWREN_CI_RESUME_FREE_GB: '0' }).resume, 0);
   assert.equal(watchdogLevels({ hostname: 'x', env: {}, readText: () => { throw new Error('no profiles'); } }), null, 'outside a checkout');
   assert.deepEqual(watchdogLevels({ hostname: 'DESK-W-591', env: {} }), { suspend: 10, resume: 15 }, 'the real profile and standard');
 });
@@ -928,15 +898,15 @@ test('--affected selects exactly what the ci-suites job selects, from the select
   assert.deepEqual(forCheck(picked, 'ci-suites').suites,
     ['resident-node', 'resident-python', 'reinstall-python', 'offline-drill', 'source-v2-node', 'source-v2-python', 'fleet-contract', 'fleet-publish-chain', 'components', 'admission-self-tests', 'pinned-registries', 'mechanical-outputs', 'ci-deps-entry', 'selection']);
   assert.equal(forCheck(picked, 'ci-suites').reason, 'selected by changed paths');
-  assert.deepEqual(picked.selections.map((entry) => entry.check), ['ci-suites', 'clued-cloud-tests', 'migration-verify']);
-  assert.deepEqual(forCheck(picked, 'clued-cloud-tests').suites, ['clued-cloud']);
+  assert.deepEqual(picked.selections.map((entry) => entry.check), ['ci-suites', 'whimwren-cloud-tests', 'migration-verify']);
+  assert.deepEqual(forCheck(picked, 'whimwren-cloud-tests').suites, ['whimwren-cloud']);
   const dbInputs = ['scripts/ci/whimwren-independent-publication-port.mjs', 'work/independent-ci-resident-v1/src/executor.mjs'];
   for (const file of dbInputs) {
     assert.ok(PR_1015_FILES.includes(file));
     assert.deepEqual(forCheck(selectAffected(selection, [file]), 'migration-verify').suites, ['production-schema'], file);
   }
   assert.deepEqual(forCheck(picked, 'migration-verify').suites, selection.selectSuites('migration-verify', PR_1015_FILES).suites);
-  assert.deepEqual(picked.suites, [...forCheck(picked, 'ci-suites').suites, 'clued-cloud', 'production-schema']);
+  assert.deepEqual(picked.suites, [...forCheck(picked, 'ci-suites').suites, 'whimwren-cloud', 'production-schema']);
   // the line CI logs for the check, then why each suite is in
   assert.equal(picked.lines[0],
     'ci-suites: selected by changed paths; suites: resident-node, resident-python, reinstall-python, offline-drill, source-v2-node, source-v2-python, fleet-contract, fleet-publish-chain, components, admission-self-tests, pinned-registries, mechanical-outputs, ci-deps-entry, selection');
@@ -953,10 +923,10 @@ test('--affected: a change only to the application selects no ci-suites suite, a
   const picked = selectAffected(selection, files);
   assert.deepEqual(forCheck(picked, 'ci-suites').suites, selection.selectSuites('ci-suites', files).suites);
   assert.deepEqual(forCheck(picked, 'ci-suites').suites, []);
-  assert.deepEqual(picked.suites, ['clued-cloud']);
+  assert.deepEqual(picked.suites, ['whimwren-cloud']);
   assert.equal(picked.lines[0], 'ci-suites: no file this check covers changed; suites: none');
   // the schema files add the schema check (package.json is also locked by the reconcile registry)
-  assert.deepEqual(selectAffected(selection, ['apps/whimwren-cloud/package.json']).suites, ['pinned-registries', 'mechanical-outputs', 'clued-cloud', 'production-schema']);
+  assert.deepEqual(selectAffected(selection, ['apps/whimwren-cloud/package.json']).suites, ['pinned-registries', 'mechanical-outputs', 'whimwren-cloud', 'production-schema']);
   // a change to the selection itself selects every suite of every check, files unknown too, with no per-file reasons for the unknown
   assert.equal(selectAffected(selection, ['scripts/ci/ci-required-selection.mjs']).selections[0].suites.length, Object.keys(selection.SUITES['ci-suites']).length);
   const unknown = selectAffected(selection, null);
@@ -977,13 +947,13 @@ test('--affected lists at most three files per suite, the first of each top-leve
 
 test('--affected asks the selection it is given and holds no list of its own', () => {
   const asked = [];
-  const selector = { SUITES: { 'ci-suites': {}, 'clued-cloud-tests': {}, 'migration-verify': {}, 'later-check': {} }, selectSuites: (check, files) => {
+  const selector = { SUITES: { 'ci-suites': {}, 'whimwren-cloud-tests': {}, 'migration-verify': {}, 'later-check': {} }, selectSuites: (check, files) => {
     asked.push([check, files]);
     return { suites: check === 'ci-suites' && files?.[0] === 'a' ? ['x'] : [], reason: 'because' };
   } };
   const picked = selectAffected(selector, ['a', 'b']);
   assert.deepEqual(picked.suites, ['x']);
-  assert.deepEqual(picked.lines, ['ci-suites: because; suites: x', '  x: a', 'clued-cloud-tests: because; suites: none', 'migration-verify: because; suites: none', 'later-check: because; suites: none']);
+  assert.deepEqual(picked.lines, ['ci-suites: because; suites: x', '  x: a', 'whimwren-cloud-tests: because; suites: none', 'migration-verify: because; suites: none', 'later-check: because; suites: none']);
   assert.deepEqual(asked[0], ['ci-suites', ['a', 'b']]);
 });
 
@@ -1004,11 +974,11 @@ test('--affected: the branch against main, as the pull request lists it, picks t
   commit({ VERSION: 'main moved' });
   const main = git('rev-parse', 'HEAD');
   const chosen = (head) => chooseSuites(dir, head, main, selection);
-  assert.deepEqual(chosen(application).suites, ['clued-cloud'], "main's own commits are not the branch's");
+  assert.deepEqual(chosen(application).suites, ['whimwren-cloud'], "main's own commits are not the branch's");
   assert.deepEqual(chosen(application).files, ['apps/whimwren-cloud/src/a.ts']);
   // The fleet delivery migration test also depends on the resident tree.
   assert.deepEqual(chosen(drill).suites, ['resident-node', 'resident-python', 'reinstall-python', 'offline-drill',
-    'source-v2-node', 'source-v2-python', 'fleet-contract', 'fleet-publish-chain', 'admission-self-tests', 'clued-cloud', 'production-schema']);
+    'source-v2-node', 'source-v2-python', 'fleet-contract', 'fleet-publish-chain', 'admission-self-tests', 'whimwren-cloud', 'production-schema']);
   // a rename counts under both names, as the pull request lists it
   assert.deepEqual(chosen(moved).files.filter((file) => file.endsWith('moved.ts')),
     ['apps/whimwren-cloud/src/moved.ts', 'work/independent-ci-resident-v1/drill/moved.ts']);
@@ -1028,7 +998,7 @@ test('the dependency store of ci-deps.mjs serves the install of local-verify: of
   const library = path.join(base, 'library');
   const home = path.join(base, 'home');
   const dir = path.join(base, 'tree');
-  const app = path.join(dir, 'apps', 'clued-cloud');
+  const app = path.join(dir, 'apps', 'whimwren-cloud');
   fs.mkdirSync(app, { recursive: true });
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'a', dependencies: { b: '1.0.0' } }));
   fs.writeFileSync(path.join(app, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/b': { version: '1.0.0' } } }));

@@ -10,7 +10,7 @@ on:
           this commit. preflight runs the read-only gate, backup
           creates the encrypted pre-migration backup, source-capture captures one reviewed
           storage client source, migrate applies the named migration files. deploy publishes
-          the PDF, main application and Kooyumi Connect Workers as one controlled release.
+          the PDF, main application and Whimwren Connect Workers as one controlled release.
           release is the same deploy from one approval for a commit whose every change a
           Worker version rollback undoes: it takes no migrations (apply them with migrate
           first) and runs only when the three wrangler production configurations are byte for
@@ -107,9 +107,7 @@ on:
         type: string
         default: ''
     secrets:
-      # Whimwren rename B4-2: the declared names are the whimwren-release environment's (WHIMWREN_*); the caller
-      # whimwren-migrate-on-main.yml passes them under these keys (was CLUED_PRODUCTION_BACKUP_KEY / CLUED_ATTESTATION_DATABASE_URL_V2 /
-      # CLUED_MIGRATION_DATABASE_URL / CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2).
+      # The whimwren-release environment's names; the caller whimwren-migrate-on-main.yml passes them under these keys.
       WHIMWREN_PRODUCTION_BACKUP_KEY:
         required: true
       WHIMWREN_ATTESTATION_DATABASE_URL_V2:
@@ -367,7 +365,7 @@ jobs:
         run: |
           set -euo pipefail
           database_url=$(node -e 'let url; try { url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL) } catch { console.error("::error::WHIMWREN_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
-          CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/whimwren-fleet-accept.mjs record-interfaces
+          WHIMWREN_FLEET_DATABASE_URL="$database_url" node scripts/ci/whimwren-fleet-accept.mjs record-interfaces
       - name: Read the fleet migration prerequisites
         if: ${{ !cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
@@ -413,7 +411,7 @@ jobs:
           WHIMWREN_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
         run: |
-          node -e 'const fs=require("node:fs"),ref="ccxsikzwxlolxqlosril"; function identity(raw){let u;try{u=new URL(raw);}catch{throw new Error("Invalid production database URL");} if(!["postgres:","postgresql:"].includes(u.protocol)||u.pathname!=="/postgres"||[...u.searchParams.keys()].some(k=>["host","hostaddr","port","dbname","database","user","service","servicefile"].includes(k.toLowerCase()))) throw new Error("Unsupported production database routing"); const direct=u.hostname==="db."+ref+".supabase.co"&&(!u.port||u.port==="5432"),pool=/^[a-z0-9-]+\.pooler\.supabase\.com$/.test(u.hostname)&&["5432","6543"].includes(u.port)&&decodeURIComponent(u.username).split(".").at(-1)===ref; if(!direct&&!pool) throw new Error("Production backup and migration target mismatch");return "supabase:"+ref+":postgres";} const a=identity(process.env.WHIMWREN_ATTESTATION_DATABASE_URL),b=identity(process.env.WHIMWREN_MIGRATION_DATABASE_URL); if(a!==b) throw new Error("Production backup and migration target mismatch");fs.appendFileSync(process.env.GITHUB_ENV,"CLUED_PRODUCTION_DATABASE_IDENTITY="+a+"\n");'
+          node -e 'const fs=require("node:fs"),ref="ccxsikzwxlolxqlosril"; function identity(raw){let u;try{u=new URL(raw);}catch{throw new Error("Invalid production database URL");} if(!["postgres:","postgresql:"].includes(u.protocol)||u.pathname!=="/postgres"||[...u.searchParams.keys()].some(k=>["host","hostaddr","port","dbname","database","user","service","servicefile"].includes(k.toLowerCase()))) throw new Error("Unsupported production database routing"); const direct=u.hostname==="db."+ref+".supabase.co"&&(!u.port||u.port==="5432"),pool=/^[a-z0-9-]+\.pooler\.supabase\.com$/.test(u.hostname)&&["5432","6543"].includes(u.port)&&decodeURIComponent(u.username).split(".").at(-1)===ref; if(!direct&&!pool) throw new Error("Production backup and migration target mismatch");return "supabase:"+ref+":postgres";} const a=identity(process.env.WHIMWREN_ATTESTATION_DATABASE_URL),b=identity(process.env.WHIMWREN_MIGRATION_DATABASE_URL); if(a!==b) throw new Error("Production backup and migration target mismatch");fs.appendFileSync(process.env.GITHUB_ENV,"WHIMWREN_PRODUCTION_DATABASE_IDENTITY="+a+"\n");'
       # Capacity gate (FABLE-prod-db-shrink-v2-20261124 §8): at or above 85% of
       # the 500 MB database limit, a migration that adds a table, an index or a
       # column is refused here, before the full backup. The size is read with the
@@ -433,7 +431,7 @@ jobs:
             psql "$database_url" -v ON_ERROR_STOP=1 -X -tA -c "$1"; }
           size_bytes=$(psql_read 'select pg_database_size(current_database())') \
             || { echo "::error::容量门：读不到生产库大小；没有备份、没有迁移，生产没有变化"; exit 1; }
-          sweep=$(psql_read "select case when not exists (select 1 from cron.job where jobname in ('whimwren-retention-sweep', 'clued-retention-sweep')) then 'absent' else (select count(*) from cron.job_run_details d join cron.job j on j.jobid = d.jobid where j.jobname in ('whimwren-retention-sweep', 'clued-retention-sweep') and d.status = 'succeeded' and d.end_time > now() - interval '48 hours')::text end" 2>/dev/null) || sweep=''
+          sweep=$(psql_read "select case when not exists (select 1 from cron.job where jobname in ('whimwren-retention-sweep')) then 'absent' else (select count(*) from cron.job_run_details d join cron.job j on j.jobid = d.jobid where j.jobname in ('whimwren-retention-sweep') and d.status = 'succeeded' and d.end_time > now() - interval '48 hours')::text end" 2>/dev/null) || sweep=''
           if [ "$sweep" = 0 ]; then
             echo "::warning::每日清理 whimwren-retention-sweep 最近 48 小时没有一次成功（cron.job_run_details）；不影响本次迁移"
           fi
@@ -460,10 +458,11 @@ jobs:
           evidence_dir=.sites-runtime/release-evidence
           mkdir -p "$evidence_dir"
           umask 077
-          backup_tmp=$(mktemp -d "$RUNNER_TEMP/clued-production-backup-XXXXXX")
+          backup_tmp=$(mktemp -d "$RUNNER_TEMP/whimwren-production-backup-XXXXXX")
+          # verify-production-backup-scope.mjs writes this dump file and accepts only this container name.
           dump_path="$backup_tmp/clued-production-pre-migration.dump"
-          encrypted_path="$evidence_dir/clued-production-pre-migration.dump.enc"
-          verified_path="$backup_tmp/clued-production-pre-migration.dump.verified"
+          encrypted_path="$evidence_dir/whimwren-production-pre-migration.dump.enc"
+          verified_path="$backup_tmp/whimwren-production-pre-migration.dump.verified"
           scope_proof="$backup_tmp/scope-proof.json"
           backup_container="clued-production-backup-$(basename "$backup_tmp")"
           cleanup_plaintext() {
@@ -475,7 +474,7 @@ jobs:
             # cancellation arrives before docker run returns its receipt.
             container_id=$(docker container ls --all --quiet \
               --filter "name=^/${backup_container}$" \
-              --filter "label=clued.backup-scratch=$backup_tmp") || cleanup_status=1
+              --filter "label=whimwren.backup-scratch=$backup_tmp") || cleanup_status=1
             if [ -n "$container_id" ]; then
               docker rm -f "$backup_container" >/dev/null || cleanup_status=1
             fi
@@ -500,7 +499,7 @@ jobs:
           trap 'exit 143' TERM
           database_url=$(node -e 'const url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           docker run --rm -d --name "$backup_container" \
-            --label "clued.backup-scratch=$backup_tmp" \
+            --label "whimwren.backup-scratch=$backup_tmp" \
             --user "$(id -u):$(id -g)" \
             -e DATABASE_URL="$database_url" \
             -v "$backup_tmp:/backup" \
@@ -521,7 +520,7 @@ jobs:
             -pass env:WHIMWREN_PRODUCTION_BACKUP_KEY
           test "$(sha256sum "$verified_path" | cut -d' ' -f1)" = "$dump_sha256"
           encrypted_sha256=$(sha256sum "$encrypted_path" | cut -d' ' -f1)
-          node -e 'const fs=require("node:fs"); const proof=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(proof.verified!==true) throw new Error("Unverified backup scope"); process.stdout.write(JSON.stringify({contract:"clued.production-pre-migration-backup.v1",source_commit:process.env.GITHUB_SHA,database_project:"clued-prod",database_identity:process.env.CLUED_PRODUCTION_DATABASE_IDENTITY,scope:proof.scope,scope_verification:proof,dump_sha256:process.argv[2],dump_bytes:Number(process.argv[3]),encrypted_sha256:process.argv[4],created_at:new Date().toISOString()},null,2)+"\n")' \
+          node -e 'const fs=require("node:fs"); const proof=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(proof.verified!==true) throw new Error("Unverified backup scope"); process.stdout.write(JSON.stringify({contract:"whimwren.production-pre-migration-backup.v1",source_commit:process.env.GITHUB_SHA,database_project:"whimwren-prod",database_identity:process.env.WHIMWREN_PRODUCTION_DATABASE_IDENTITY,scope:proof.scope,scope_verification:proof,dump_sha256:process.argv[2],dump_bytes:Number(process.argv[3]),encrypted_sha256:process.argv[4],created_at:new Date().toISOString()},null,2)+"\n")' \
             "$scope_proof" "$dump_sha256" "$dump_bytes" "$encrypted_sha256" \
             > "$evidence_dir/production-backup-manifest.json"
       - name: Require verified backup before migration
@@ -529,7 +528,7 @@ jobs:
         env:
           BACKUP_OUTCOME: ${{ steps.pre_migration_backup.outcome }}
         run: |
-          node -e 'const fs=require("node:fs"),crypto=require("node:crypto"); if(process.env.BACKUP_OUTCOME!=="success") throw new Error("Migration backup did not succeed"); const root=".sites-runtime/release-evidence/",m=JSON.parse(fs.readFileSync(root+"production-backup-manifest.json","utf8")),identity=process.env.CLUED_PRODUCTION_DATABASE_IDENTITY; if(identity!=="supabase:ccxsikzwxlolxqlosril:postgres"||m.database_identity!==identity||m.contract!=="clued.production-pre-migration-backup.v1"||m.source_commit!==process.env.GITHUB_SHA||m.database_project!=="clued-prod"||m.scope_verification?.verified!==true||!Number.isSafeInteger(m.dump_bytes)||m.dump_bytes<1||!/^[0-9a-f]{64}$/.test(m.dump_sha256)) throw new Error("Unverified migration backup manifest"); const digest=crypto.createHash("sha256").update(fs.readFileSync(root+"clued-production-pre-migration.dump.enc")).digest("hex"); if(digest!==m.encrypted_sha256) throw new Error("Encrypted migration backup differs from its manifest");'
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto"); if(process.env.BACKUP_OUTCOME!=="success") throw new Error("Migration backup did not succeed"); const root=".sites-runtime/release-evidence/",m=JSON.parse(fs.readFileSync(root+"production-backup-manifest.json","utf8")),identity=process.env.WHIMWREN_PRODUCTION_DATABASE_IDENTITY; if(identity!=="supabase:ccxsikzwxlolxqlosril:postgres"||m.database_identity!==identity||m.contract!=="whimwren.production-pre-migration-backup.v1"||m.source_commit!==process.env.GITHUB_SHA||m.database_project!=="whimwren-prod"||m.scope_verification?.verified!==true||!Number.isSafeInteger(m.dump_bytes)||m.dump_bytes<1||!/^[0-9a-f]{64}$/.test(m.dump_sha256)) throw new Error("Unverified migration backup manifest"); const digest=crypto.createHash("sha256").update(fs.readFileSync(root+"whimwren-production-pre-migration.dump.enc")).digest("hex"); if(digest!==m.encrypted_sha256) throw new Error("Encrypted migration backup differs from its manifest");'
       # It connects once and records the database login role (a name, not a
       # secret), so a wrong password or host fails here with a clear message.
       # That login is the release identity (release door v1).
@@ -722,7 +721,7 @@ jobs:
             first=no
             sleep 1
           done
-          node -e 'process.stdout.write(JSON.stringify({contract:"clued.production-migration-apply.v1",source_commit:process.env.GITHUB_SHA,applied:JSON.parse(process.argv[1]),finished_at:new Date().toISOString()},null,2)+"\n")' "$applied" \
+          node -e 'process.stdout.write(JSON.stringify({contract:"whimwren.production-migration-apply.v1",source_commit:process.env.GITHUB_SHA,applied:JSON.parse(process.argv[1]),finished_at:new Date().toISOString()},null,2)+"\n")' "$applied" \
             > "$evidence_dir/production-migrations.json"
       - name: Read back fleet migrations and interfaces
         if: ${{ !cancelled() && inputs.mode == 'migrate' && inputs.fleet_release_run != '' && (steps.apply_migrations.outcome == 'success' || steps.apply_migrations.outcome == 'failure') }}
@@ -772,7 +771,7 @@ jobs:
             exit 1
           fi
           if [ "$delivery" = yes ]; then
-            CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/whimwren-fleet-accept.mjs delivery < "$RUNNER_TEMP/whimwren-fleet-accept-input.json"
+            WHIMWREN_FLEET_DATABASE_URL="$database_url" node scripts/ci/whimwren-fleet-accept.mjs delivery < "$RUNNER_TEMP/whimwren-fleet-accept-input.json"
             exit
           fi
           psql() { docker run --rm -i --user "$(id -u):$(id -g)" postgres:17-alpine psql "$database_url" -v ON_ERROR_STOP=1 -X "$@"; }
@@ -828,7 +827,7 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          icu_deb=$(mktemp "$RUNNER_TEMP/clued-libicu60-XXXXXX.deb")
+          icu_deb=$(mktemp "$RUNNER_TEMP/whimwren-libicu60-XXXXXX.deb")
           trap 'rm -f -- "$icu_deb"' EXIT
           node ../../scripts/ci/pinned-deb.mjs libicu60 "$icu_deb"
           sudo dpkg -i "$icu_deb"
@@ -1228,7 +1227,7 @@ jobs:
             apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json
             apps/whimwren-cloud/.sites-runtime/release-evidence/worker-rollback.json
             apps/whimwren-cloud/.sites-runtime/release-evidence/worker-recover.json
-            apps/whimwren-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc
+            apps/whimwren-cloud/.sites-runtime/release-evidence/whimwren-production-pre-migration.dump.enc
             apps/whimwren-cloud/.sites-runtime/release-evidence/production-backup-manifest.json
             apps/whimwren-cloud/.sites-runtime/release-evidence/production-migrations.json
             apps/whimwren-cloud/.sites-runtime/storage-client-source/registration.json
@@ -1239,7 +1238,7 @@ jobs:
       # export the applied migration list (names, md5, order; the facts the committed ledger
       # holds, no statement text, no secret), read in one read-only transaction
       # with the attestation login. The drill host brings the test project
-      # clued-auth-test to this list before a drill (scripts/drill-test-sync.mjs);
+      # whimwren-auth-test to this list before a drill (scripts/drill-test-sync.mjs);
       # no workflow does. Both steps continue on error: the export never fails a
       # release; a missed one is caught up by the next.
       # Its own artifact, apart from the release evidence and the encrypted backup.

@@ -23,14 +23,14 @@ const NODE_ID=/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 const limits = {planBytes:1048576,jobsBytes:1048576,requestBytes:8192,responseBytes:8192,receiptBytes:65536,outcomeBytes:1048576};
 function queryOf(witness, controllerSid) {
   if (!matches(controllerSid,SID) || witness?.controllerSid!==controllerSid
-    || witness?.contract!=='clued.independent-ci.controller-supervision/1'
+    || witness?.contract!=='whimwren.independent-ci.controller-supervision/1'
     || !matches(witness?.nonce,/^[0-9a-f]{32}$/) || !matches(witness?.configSha256,/^[0-9a-f]{64}$/)
     || !Number.isSafeInteger(witness?.plan?.stage) || witness.plan.stage<1 || witness.plan.stage>11) fail('independent_supervisor_witness_invalid');
   return {nonce:witness.nonce,configSha256:witness.configSha256,stage:witness.plan.stage,controllerSid};
 }
 function decodeReply(reply, query) {
   if (!reply || Object.keys(reply).sort().join('|')!=='contract|controllerSid|files|nonce|requestId'
-    || reply.contract!=='clued.independent-ci.protected-stop-bundle/1' || reply.nonce!==query.nonce
+    || reply.contract!=='whimwren.independent-ci.protected-stop-bundle/1' || reply.nonce!==query.nonce
     || reply.controllerSid!==query.controllerSid || !matches(reply.requestId,UUID)
     || !reply.files || Object.keys(reply.files).sort().join('|')!==[...FIELDS].sort().join('|')) fail('independent_supervisor_bundle_unconfirmed');
   const result={requestId:reply.requestId};
@@ -62,7 +62,7 @@ function legacyQueryOf(input,controllerSid,nodeId){
 }
 function legacyReplyOf(reply,query){
   const fields=['contract','controllerSid','nodeId','repository','heads','claimId','beforeExecutionEpoch','entries','pending'];
-  if(!reply||Object.keys(reply).sort().join('|')!==fields.sort().join('|')||reply.contract!=='clued.independent-ci.local-legacy-stop-inventory/1'
+  if(!reply||Object.keys(reply).sort().join('|')!==fields.sort().join('|')||reply.contract!=='whimwren.independent-ci.local-legacy-stop-inventory/1'
     ||reply.controllerSid!==query.controllerSid||typeof reply.nodeId!=='string'||reply.nodeId.toLowerCase()!==query.nodeId.toLowerCase()
     ||reply.repository!==query.repository||reply.claimId!==query.claimId||reply.beforeExecutionEpoch!==query.beforeExecutionEpoch
     ||JSON.stringify(reply.heads)!==JSON.stringify(query.heads)||!Array.isArray(reply.entries)||reply.entries.length>10000
@@ -79,11 +79,11 @@ function legacyReplyOf(reply,query){
         ||!matches(entry.nonce,/^[a-f0-9]{32}$/)||!matches(entry.configSha256,/^[a-f0-9]{64}$/)
         ||![1,3,5,7,8,9].includes(entry.stage)||!requestId||seen.has(entry.nonce))throw Error('unidentified');
       seen.add(entry.nonce);
-      const bundle=decodeReply({contract:'clued.independent-ci.protected-stop-bundle/1',controllerSid:query.controllerSid,
+      const bundle=decodeReply({contract:'whimwren.independent-ci.protected-stop-bundle/1',controllerSid:query.controllerSid,
         nonce:entry.nonce,requestId,files:entry.files},{controllerSid:query.controllerSid,nonce:entry.nonce});
       const request=parse(bundle.requestBytes),plan=parse(bundle.planBytes),jobs=parse(bundle.jobsBytes);validatePlanV2(plan);
       if(!request||Object.keys(request).sort().join('|')!=='configSha256|contract|deadline|nonce|stage'
-        ||request.contract!=='clued.independent-ci.swap-broker-request/2'||request.nonce!==entry.nonce
+        ||request.contract!=='whimwren.independent-ci.swap-broker-request/2'||request.nonce!==entry.nonce
         ||request.configSha256!==entry.configSha256||request.stage!==entry.stage
         ||!matches(request.deadline,/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,7})?Z$/)
         ||!Number.isFinite(Date.parse(request.deadline))
@@ -101,7 +101,7 @@ function legacyReplyOf(reply,query){
         if(claim.claimId!==query.claimId||claim.epoch>=query.beforeExecutionEpoch)continue;
         const identity=makeIndependentPublicationIdentity({job,claim:{claim_id:claim.claimId,fence:claim.fence,execution_epoch:claim.epoch},
           controller_id:independentControllerId({invocationNonce:entry.nonce,jobId:job.id,nodeId:query.nodeId})});
-        const witness={contract:'clued.independent-ci.controller-supervision/1',identity,nonce:entry.nonce,
+        const witness={contract:'whimwren.independent-ci.controller-supervision/1',identity,nonce:entry.nonce,
           configSha256:entry.configSha256,plan,controllerSid:query.controllerSid};
         executions.push({identity,witness,bundle});
       }
@@ -112,7 +112,7 @@ function legacyReplyOf(reply,query){
 }
 function maintenanceReplyOf(reply,query){
   const fields=['contract','nonce','configSha256','stage','controllerSid','nodeId','runnerService','nodePid','helperPid','sourceManifestSha256','observedAt'];
-  if(!reply||Object.keys(reply).sort().join('|')!==fields.sort().join('|')||reply.contract!=='clued.independent-ci.scm-maintenance-window/1'
+  if(!reply||Object.keys(reply).sort().join('|')!==fields.sort().join('|')||reply.contract!=='whimwren.independent-ci.scm-maintenance-window/1'
     ||!['nonce','configSha256','stage','controllerSid','runnerService','nodePid'].every(k=>reply[k]===query[k])
     ||typeof reply.nodeId!=='string'||reply.nodeId.toLowerCase()!==query.nodeId.toLowerCase()
     ||!Number.isSafeInteger(reply.helperPid)||reply.helperPid<1||reply.helperPid===reply.nodePid
@@ -135,7 +135,7 @@ using System.IO;
 using System.Text;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
-public static class CluedIndependentSupervisorRead {
+public static class WhimwrenIndependentSupervisorRead {
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern SafeFileHandle CreateFileW(string p,uint a,uint s,IntPtr x,uint c,uint f,IntPtr t);
  [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetFileInformationByHandle(SafeFileHandle h,out Info i);
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern uint GetFinalPathNameByHandleW(SafeFileHandle h,StringBuilder p,uint n,uint f);
@@ -166,7 +166,7 @@ $writes=[Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessCo
 $replace=[Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership -bor [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles
 function Under([string]$p,[string]$parent){return $p -ieq $parent -or $p.StartsWith($parent+'\',[StringComparison]::OrdinalIgnoreCase)}
 function Check-Acl($handle,[string]$item,[bool]$leaf){
- $security=[CluedIndependentSupervisorRead]::Security($handle);$raw=New-Object Security.AccessControl.RawSecurityDescriptor($security,0)
+ $security=[WhimwrenIndependentSupervisorRead]::Security($handle);$raw=New-Object Security.AccessControl.RawSecurityDescriptor($security,0)
  if($null -eq $raw.DiscretionaryAcl){throw 'SUPERVISOR_NULL_DACL'}
  $acl=New-Object Security.AccessControl.FileSecurity;$acl.SetSecurityDescriptorBinaryForm($security)
  $owners=@($admins);$allowed=@($admins);$rights=$replace
@@ -191,12 +191,12 @@ function Check-Acl($handle,[string]$item,[bool]$leaf){
 function Hold-Parents([string]$file){
  $chain=New-Object 'System.Collections.Generic.List[string]'
  for($cursor=[IO.Path]::GetDirectoryName($file);;$cursor=[IO.Path]::GetDirectoryName($cursor)){$chain.Insert(0,$cursor);if($cursor -eq [IO.Path]::GetPathRoot($cursor)){break}}
- foreach($item in $chain){if(-not $seen.ContainsKey($item)){$h=[CluedIndependentSupervisorRead]::Open($item,$false);$held.Add($h);Check-Acl $h $item $false;$seen[$item]=$true}}
+ foreach($item in $chain){if(-not $seen.ContainsKey($item)){$h=[WhimwrenIndependentSupervisorRead]::Open($item,$false);$held.Add($h);Check-Acl $h $item $false;$seen[$item]=$true}}
 }
 function Read-Fixed([string]$file,[int]$max){
  if(-not (Under $file $root)){throw 'SUPERVISOR_FIXED_ROOT_REQUIRED'}
- Hold-Parents $file;$h=[CluedIndependentSupervisorRead]::Open($file,$true);$held.Add($h);Check-Acl $h $file $true
- return ,([CluedIndependentSupervisorRead]::Read($h,$max))
+ Hold-Parents $file;$h=[WhimwrenIndependentSupervisorRead]::Open($file,$true);$held.Add($h);Check-Acl $h $file $true
+ return ,([WhimwrenIndependentSupervisorRead]::Read($h,$max))
 }
 function Listing(){
  $all=@([IO.Directory]::GetFileSystemEntries($requests));if($all.Count -gt 20000){throw 'SUPERVISOR_REQUEST_INVENTORY_BOUND'}
@@ -253,7 +253,7 @@ try{
   if($after.State -cne 'Running' -or $after.ProcessId -ne $service.ProcessId -or $after.PathName -cne $service.PathName -or
     $nodeAfter.ParentProcessId -ne $service.ProcessId -or $nodeAfter.CreationDate -ne $node.CreationDate -or
     $nodeAfter.CommandLine -cne $node.CommandLine){throw 'MAINTENANCE_WINDOW_CHANGED'}
-  [Console]::Out.Write((@{contract='clued.independent-ci.scm-maintenance-window/1';nonce=$nonce;configSha256=$configSha256;stage=12;
+  [Console]::Out.Write((@{contract='whimwren.independent-ci.scm-maintenance-window/1';nonce=$nonce;configSha256=$configSha256;stage=12;
     controllerSid=$controllerSid;nodeId=[Environment]::MachineName;runnerService=$runnerService;nodePid=[long]$nodePid;
     helperPid=[long]$service.ProcessId;sourceManifestSha256=$plan.sourceManifestSha256;observedAt=[DateTimeOffset]::UtcNow.ToString('o')}|ConvertTo-Json -Compress))
   exit 0
@@ -265,7 +265,7 @@ try{
    $requestId=[IO.Path]::GetFileNameWithoutExtension($file)
    try{
     $raw=Read-Fixed $file 8192;$value=$utf8.GetString($raw)|ConvertFrom-Json
-    if($value.contract -cne 'clued.independent-ci.swap-broker-request/2' -or $value.nonce -cnotmatch '^[a-f0-9]{32}\z' -or $value.configSha256 -cnotmatch '^[a-f0-9]{64}\z'){throw 'LEGACY_REQUEST_UNIDENTIFIED'}
+    if($value.contract -cne 'whimwren.independent-ci.swap-broker-request/2' -or $value.nonce -cnotmatch '^[a-f0-9]{32}\z' -or $value.configSha256 -cnotmatch '^[a-f0-9]{64}\z'){throw 'LEGACY_REQUEST_UNIDENTIFIED'}
     if($nonces.ContainsKey($value.nonce)){throw 'LEGACY_DUPLICATE_NONCE'};$nonces[$value.nonce]=$true
     if(@(1,3,5,7,8,9) -notcontains $value.stage){continue}
     $planBytes=Read-Fixed ($stageRoot+'\'+$value.nonce+'\formal-service-entry.json') 1048576
@@ -278,7 +278,7 @@ try{
     $batchClaims=@{}
     foreach($job in $jobs){
      # Whimwren rename: the job/3 contract under either name (job-v2.mjs still makes the old one). Kept inline: tests run this branch alone.
-     if(@('clued.independent-ci.job/3','whimwren.independent-ci.job/3') -cnotcontains $job.contract){throw 'LEGACY_JOBS_UNIDENTIFIED'}
+     if(@('whimwren.independent-ci.job/3') -cnotcontains $job.contract){throw 'LEGACY_JOBS_UNIDENTIFIED'}
      $ref=Batch-Ref $job;$batchClaims[$ref]=[Convert]::ToBase64String((Read-Fixed ($v2+'\batch-claims\'+$ref+'.json') 65536))
     }
     $f=Read-StopFiles $value.nonce $requestId $raw
@@ -286,7 +286,7 @@ try{
    }catch{$pending+=@{requestId=$requestId;reason='independent_legacy_protected_read_unconfirmed'}}
   }
   $after=@(Listing);if(($before -join '|') -cne ($after -join '|')){throw 'SUPERVISOR_REQUEST_INVENTORY_CHANGED'}
-  [Console]::Out.Write((@{contract='clued.independent-ci.local-legacy-stop-inventory/1';controllerSid=$controllerSid;nodeId=[Environment]::MachineName;
+  [Console]::Out.Write((@{contract='whimwren.independent-ci.local-legacy-stop-inventory/1';controllerSid=$controllerSid;nodeId=[Environment]::MachineName;
     repository=$repository;heads=@($heads);claimId=$claimId;beforeExecutionEpoch=$beforeExecutionEpoch;entries=@($found);pending=@($pending)}|ConvertTo-Json -Depth 6 -Compress))
   exit 0
  }
@@ -295,7 +295,7 @@ try{
  foreach($file in $before){
   $raw=Read-Fixed $file 8192;$value=$utf8.GetString($raw)|ConvertFrom-Json
   if($value.nonce -ceq $nonce){
-   if($value.contract -cne 'clued.independent-ci.swap-broker-request/2' -or $value.stage -ne $stage -or $value.configSha256 -cne $configSha256){throw 'SUPERVISOR_REQUEST_SUBJECT_CHANGED'}
+   if($value.contract -cne 'whimwren.independent-ci.swap-broker-request/2' -or $value.stage -ne $stage -or $value.configSha256 -cne $configSha256){throw 'SUPERVISOR_REQUEST_SUBJECT_CHANGED'}
    $matches+=@{id=[IO.Path]::GetFileNameWithoutExtension($file);bytes=$raw}
   }
  }
@@ -308,7 +308,7 @@ try{
  $files.receiptBytes=[Convert]::ToBase64String((Read-Fixed ($receipts+'\windows-formal-entry-'+$nonce+'.json') 65536))
  $files.outcomeBytes=[Convert]::ToBase64String((Read-Fixed ($receipts+'\outcome-'+$nonce+'.json') 1048576))
  $after=@(Listing);if(($before -join '|') -cne ($after -join '|')){throw 'SUPERVISOR_REQUEST_INVENTORY_CHANGED'}
- [Console]::Out.Write((@{contract='clued.independent-ci.protected-stop-bundle/1';nonce=$nonce;controllerSid=$controllerSid;requestId=$match.id;files=$files}|ConvertTo-Json -Depth 4 -Compress))
+ [Console]::Out.Write((@{contract='whimwren.independent-ci.protected-stop-bundle/1';nonce=$nonce;controllerSid=$controllerSid;requestId=$match.id;files=$files}|ConvertTo-Json -Depth 4 -Compress))
  exit 0
 }catch{exit 2}finally{foreach($handle in $held){$handle.Dispose()}}
 `;

@@ -47,7 +47,7 @@ test("native dependency extraction and subprocesses inherit the job temporary ro
 
 test("promptfoo state is optional and belongs to the same job", () => fixture(({ root, envFile }) => {
   const values = configureTemporaryStorage({ RUNNER_TEMP: root, GITHUB_ENV: envFile, CI_TEMP_ISOLATE_PROMPTFOO: "true" });
-  assert.equal(values.PROMPTFOO_CONFIG_DIR, path.join(root, "clued-promptfoo"));
+  assert.equal(values.PROMPTFOO_CONFIG_DIR, path.join(root, "whimwren-promptfoo"));
   assert.throws(() => configureTemporaryStorage({ RUNNER_TEMP: root, GITHUB_ENV: envFile, CI_TEMP_ISOLATE_PROMPTFOO: "maybe" }), /true or false/);
 }));
 
@@ -266,7 +266,7 @@ test("production plaintext backup uses job scratch and retains only its encrypte
   assert.match(step.run, /trap 'exit 143' TERM/);
   assert.match(step.run, /dump_path="\$backup_tmp\//);
   assert.match(step.run, /verified_path="\$backup_tmp\//);
-  assert.match(step.run, /encrypted_path="\$evidence_dir\/clued-production-pre-migration\.dump\.enc"/);
+  assert.match(step.run, /encrypted_path="\$evidence_dir\/whimwren-production-pre-migration\.dump\.enc"/);
   assert.match(step.run, /-v "\$backup_tmp:\/backup"/);
   assert.match(step.run, /node scripts\/verify-production-backup-scope\.mjs "\$backup_container" "\$backup_tmp"/);
   assert.equal(step.env.WHIMWREN_MIGRATION_DATABASE_URL, "${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}");
@@ -653,10 +653,10 @@ test("backup cleanup retains verified evidence and refuses a producer it cannot 
       assert.ok(existsSync(path.join(root, retained[0], "clued-production-pre-migration.dump")), "unproven cleanup was misreported");
     } else assert.deepEqual(readdirSync(root), [], failure + ": plaintext scratch survived");
     const evidence = path.join(cwd, ".sites-runtime/release-evidence");
-    assert.ok(!existsSync(path.join(evidence, "clued-production-pre-migration.dump")));
-    assert.ok(!existsSync(path.join(evidence, "clued-production-pre-migration.dump.verified")));
+    assert.ok(!existsSync(path.join(evidence, "whimwren-production-pre-migration.dump")));
+    assert.ok(!existsSync(path.join(evidence, "whimwren-production-pre-migration.dump.verified")));
     if (failure === "none") {
-      assert.ok(existsSync(path.join(evidence, "clued-production-pre-migration.dump.enc")));
+      assert.ok(existsSync(path.join(evidence, "whimwren-production-pre-migration.dump.enc")));
       const manifest = JSON.parse(readFileSync(path.join(evidence, "production-backup-manifest.json"), "utf8"));
       assert.equal(manifest.source_commit, "fixture-source");
       assert.ok(manifest.dump_bytes > 0);
@@ -858,7 +858,7 @@ test("conditional placement checkout is implied only by the exact successful sub
     assert.match(steps[2].run, /trustedPush/); assert.match(steps[2].run, /trustedPr/);
     assert.deepEqual(check(), []);
     for (const change of [doc => { doc.jobs[id].steps[2].run = "echo caller_says_qualified"; },
-      doc => { doc.jobs[id].steps[2].env.CLUED_AUTOMATION_SELF_HOSTED = "true"; },
+      doc => { doc.jobs[id].steps[2].env.WHIMWREN_AUTOMATION_SELF_HOSTED = "true"; },
       doc => { doc.jobs[id].steps[0].if = "false"; }]) {
       const changed = structuredClone(document); change(changed);
       const reclassified = structuredClone(audit);

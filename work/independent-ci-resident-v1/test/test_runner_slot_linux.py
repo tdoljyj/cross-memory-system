@@ -53,7 +53,7 @@ SLOT = 'whimwren-ci-company-linux-01'
 USER = 'runner-' + SLOT[len('whimwren-'):]   # runner-ci-company-linux-01: useradd's 32 leaves no room for the brand
 PROBE_SLOT = 'whimwren-ci-probe-linux-99'   # the node probe's own: never a real slot's user, unit or runtime directory
 JIT = 'eyJqaXQiOiJ0aGlzLWlzLXRoZS1zZWNyZXQtY29uZmlnIn0='
-HOOKS = {'ACTIONS_RUNNER_HOOK_JOB_STARTED': '/opt/clued-runner-hook/clued-runner-job-started.sh', 'CLUED_RUNNER_HOOK_ENFORCE': '1'}
+HOOKS = {'ACTIONS_RUNNER_HOOK_JOB_STARTED': '/opt/whimwren-runner-hook/whimwren-runner-job-started.sh', 'WHIMWREN_RUNNER_HOOK_ENFORCE': '1'}
 
 
 def props(argv):
@@ -130,7 +130,7 @@ class FakeSystem:
         cred = props(argv)['LoadCredential'][0].split(':', 1)[1]
         with open(cred, encoding='utf-8') as f: self.credential_seen = json.load(f)
         self.credential_mode = os.stat(cred).st_mode & 0o777
-        key = self.credential_seen['environment'].get('CLUED_RUNNER_HOOK_APP_KEY_FILE')
+        key = self.credential_seen['environment'].get('WHIMWREN_RUNNER_HOOK_APP_KEY_FILE')
         if key and os.path.exists(key):
             with open(key, 'rb') as f: self.key_seen = (key, f.read(), os.stat(key).st_mode & 0o777)
         return self.unit_rc
@@ -454,41 +454,39 @@ class OldService(Scratch):
         return s
 
     def test_read_maps_systemd_to_the_supervisor_shape_with_hooks_only(self):
-        env = 'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh HOME=/home/runner CLUED_RUNNER_HOOK_ENFORCE=1'
+        env = 'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/whimwren-runner-hook/whimwren-runner-job-started.sh HOME=/home/runner WHIMWREN_RUNNER_HOOK_ENFORCE=1'
         s = self.system(env=env)
         s.cgroup = ['Runner.Listener', 'Runner.Worker']
         a = slots.old_service(SLOT, s, self.state)
         self.assertEqual((a['ok'], a['slot'], a['service'], a['state'], a['startType'], a['busy'], a['disabledBySupervisor']),
                          (True, SLOT, self.SERVICE, 'running', 'auto', True, False))
-        self.assertEqual(sorted(a['environment']), sorted(['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh',
-                                                           'CLUED_RUNNER_HOOK_ENFORCE=1']))
+        self.assertEqual(sorted(a['environment']), sorted(['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/whimwren-runner-hook/whimwren-runner-job-started.sh',
+                                                           'WHIMWREN_RUNNER_HOOK_ENFORCE=1']))
 
     def test_the_hook_variables_in_the_runners_env_file_are_read_too(self):
         # scripts/runner/README.md step 3 puts them in the runner directory's .env, not in a drop-in
-        s = self.system(env='CLUED_RUNNER_HOOK_ENFORCE=0')
+        s = self.system(env='WHIMWREN_RUNNER_HOOK_ENFORCE=0')
         s.texts['/home/runner/actions-runner/.env'] = ('LANG=C.UTF-8\n'
-                                                       'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh\n'
-                                                       'CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/clued-runner-hook/app.pem\n'
-                                                       'CLUED_RUNNER_HOOK_ENFORCE=1\n'
-                                                       'CLUED_RUNNER_HOOK_NODE=/home/runner/actions-runner/externals/node20/bin/node\n')
+                                                       'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/whimwren-runner-hook/whimwren-runner-job-started.sh\n'
+                                                       'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem\n'
+                                                       'WHIMWREN_RUNNER_HOOK_ENFORCE=1\n'
+                                                       'WHIMWREN_RUNNER_HOOK_NODE=/home/runner/actions-runner/externals/node20/bin/node\n')
         a = slots.old_service(SLOT, s, self.state)
         self.assertEqual(sorted(a['environment']), sorted([
-            'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh',
-            'CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/clued-runner-hook/app.pem',
-            'CLUED_RUNNER_HOOK_ENFORCE=1',
-            'CLUED_RUNNER_HOOK_NODE=/home/runner/actions-runner/externals/node20/bin/node']))
+            'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/whimwren-runner-hook/whimwren-runner-job-started.sh',
+            'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem',
+            'WHIMWREN_RUNNER_HOOK_ENFORCE=1',
+            'WHIMWREN_RUNNER_HOOK_NODE=/home/runner/actions-runner/externals/node20/bin/node']))
 
-    def test_the_new_whimwren_hook_names_are_read_beside_the_old_ones(self):
-        # Whimwren rename B4: a runner switched to the new names (or setting both) keeps its hook settings
-        s = self.system(env='WHIMWREN_RUNNER_HOOK_APP_ID=4242 CLUED_RUNNER_HOOK_APP_ID=4242')
+    def test_only_the_hook_settings_are_kept(self):
+        s = self.system(env='WHIMWREN_RUNNER_HOOK_APP_ID=4242')
         s.texts['/home/runner/actions-runner/.env'] = ('WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem\n'
-                                                       'CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem\n'
+                                                       'OTHER_RUNNER_HOOK_APP_ID=1717\n'
                                                        'WHIMWREN_RUNNER_HOOKX=1\n')
         a = slots.old_service(SLOT, s, self.state)
         self.assertEqual(sorted(a['environment']), sorted([
-            'WHIMWREN_RUNNER_HOOK_APP_ID=4242', 'CLUED_RUNNER_HOOK_APP_ID=4242',
-            'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem',
-            'CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem']))
+            'WHIMWREN_RUNNER_HOOK_APP_ID=4242',
+            'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=/opt/whimwren-runner-hook/app.pem']))
 
     def test_disable_then_restore_puts_the_old_service_back_as_it_was(self):
         s = self.system()
@@ -543,8 +541,8 @@ class Hook(Scratch):
 
     def hooked(self, **extra):
         spec = self.spec()
-        spec['environment'].update({'CLUED_RUNNER_HOOK_APP_KEY_FILE': self.key,
-                                    'CLUED_RUNNER_HOOK_NODE': '/home/runner/actions-runner/externals/node20/bin/node'}, **extra)
+        spec['environment'].update({'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE': self.key,
+                                    'WHIMWREN_RUNNER_HOOK_NODE': '/home/runner/actions-runner/externals/node20/bin/node'}, **extra)
         return spec
 
     def test_the_key_is_copied_into_the_job_root_for_the_job_user_only(self):
@@ -553,8 +551,6 @@ class Hook(Scratch):
         self.assertTrue(report['ok'], report)
         lay = slots.job_layout(SLOT, 1, self.state)
         env = system.credential_seen['environment']
-        self.assertEqual(env['CLUED_RUNNER_HOOK_APP_KEY_FILE'], lay['jobRoot'] + '/_hook/app.pem')
-        # Whimwren rename B4: the new name too, so the hook (new name first) and the installed loader (old name only) agree
         self.assertEqual(env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE'], lay['jobRoot'] + '/_hook/app.pem')
         path, data, mode = system.key_seen
         with open(self.key, 'rb') as f: self.assertEqual(data, f.read())
@@ -569,30 +565,11 @@ class Hook(Scratch):
         system = FakeSystem(groups=[USER])
         self.assertTrue(self.launch(system, self.hooked())['ok'])
         lay = slots.job_layout(SLOT, 1, self.state)
-        node = system.credential_seen['environment']['CLUED_RUNNER_HOOK_NODE']
+        node = system.credential_seen['environment']['WHIMWREN_RUNNER_HOOK_NODE']
         self.assertEqual(node, lay['jobRoot'] + '/externals/node20/bin/node')
         self.assertFalse(node.startswith('/home/runner/actions-runner/'))
         self.assertNotEqual(node, '/home/runner/actions-runner/externals/node20/bin/node')
-        # Whimwren rename B4 (loader 1.3.0): the node goes to the job under both names too
-        self.assertEqual(system.credential_seen['environment']['WHIMWREN_RUNNER_HOOK_NODE'], node)
 
-    def test_the_hook_node_under_the_new_name_alone_or_first(self):
-        own = '/home/runner/actions-runner/externals/node20/bin/node'
-        for environment in ({'WHIMWREN_RUNNER_HOOK_NODE': own},
-                            {'WHIMWREN_RUNNER_HOOK_NODE': own, 'CLUED_RUNNER_HOOK_NODE': '/home/runner/elsewhere/node'},
-                            {'WHIMWREN_RUNNER_HOOK_NODE': ' ', 'CLUED_RUNNER_HOOK_NODE': own}):
-            with self.subTest(environment=environment):
-                self.setUp()
-                system = FakeSystem(groups=[USER])
-                spec = self.spec()
-                spec['environment'].update(environment)
-                self.assertTrue(self.launch(system, spec)['ok'])
-                env = system.credential_seen['environment']
-                expected = slots.job_layout(SLOT, 1, self.state)['jobRoot'] + '/externals/node20/bin/node'
-                self.assertEqual((env['WHIMWREN_RUNNER_HOOK_NODE'], env['CLUED_RUNNER_HOOK_NODE']), (expected, expected))
-
-    # Whimwren rename B4: the App's id and key file are read under the new name first, the old name when the new is unset or blank,
-    # and go to the job under both names (the installed loader reads only the old names).
     def launched_environment(self, environment):
         system = FakeSystem(groups=[USER])
         spec = self.spec()
@@ -601,48 +578,20 @@ class Hook(Scratch):
         self.assertTrue(report['ok'], report)
         return system, system.credential_seen['environment'], slots.job_layout(SLOT, 1, self.state)['jobRoot'] + '/_hook/app.pem'
 
-    def other_key(self):
-        other = self.state + '/other.pem'
-        with open(other, 'wb') as f: f.write(b'-----BEGIN RSA PRIVATE KEY-----\nold\n-----END RSA PRIVATE KEY-----\n')
-        return other
-
-    def test_the_old_names_alone_reach_the_job_under_both_names(self):
-        system, env, copy = self.launched_environment({'CLUED_RUNNER_HOOK_APP_ID': '4242', 'CLUED_RUNNER_HOOK_APP_KEY_FILE': self.key})
-        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_ID'], env['CLUED_RUNNER_HOOK_APP_ID']), ('4242', '4242'))
-        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE'], env['CLUED_RUNNER_HOOK_APP_KEY_FILE']), (copy, copy))
+    def test_the_app_id_and_the_key_copy_reach_the_job(self):
+        system, env, copy = self.launched_environment({'WHIMWREN_RUNNER_HOOK_APP_ID': ' 4242 ', 'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE': self.key})
+        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_ID'], env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE']), ('4242', copy))
         with open(self.key, 'rb') as f: self.assertEqual(system.key_seen[1], f.read())
 
-    def test_the_new_names_alone_reach_the_job_under_both_names(self):
-        system, env, copy = self.launched_environment({'WHIMWREN_RUNNER_HOOK_APP_ID': '4242', 'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE': self.key})
-        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_ID'], env['CLUED_RUNNER_HOOK_APP_ID']), ('4242', '4242'))
-        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE'], env['CLUED_RUNNER_HOOK_APP_KEY_FILE']), (copy, copy))
-        with open(self.key, 'rb') as f: self.assertEqual(system.key_seen[1], f.read())
-
-    def test_the_new_names_win_over_the_old_ones(self):
-        other = self.other_key()
-        system, env, copy = self.launched_environment({'WHIMWREN_RUNNER_HOOK_APP_ID': '4242', 'CLUED_RUNNER_HOOK_APP_ID': '1717',
-                                                       'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE': self.key, 'CLUED_RUNNER_HOOK_APP_KEY_FILE': other})
-        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_ID'], env['CLUED_RUNNER_HOOK_APP_ID']), ('4242', '4242'))
-        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE'], env['CLUED_RUNNER_HOOK_APP_KEY_FILE']), (copy, copy))
-        with open(self.key, 'rb') as f: self.assertEqual(system.key_seen[1], f.read())
-
-    def test_a_blank_new_name_falls_back_to_the_old_one(self):
-        other = self.other_key()
-        system, env, copy = self.launched_environment({'WHIMWREN_RUNNER_HOOK_APP_ID': ' ', 'CLUED_RUNNER_HOOK_APP_ID': '1717',
-                                                       'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE': '', 'CLUED_RUNNER_HOOK_APP_KEY_FILE': other})
-        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_ID'], env['CLUED_RUNNER_HOOK_APP_ID']), ('1717', '1717'))
-        self.assertEqual((env['WHIMWREN_RUNNER_HOOK_APP_KEY_FILE'], env['CLUED_RUNNER_HOOK_APP_KEY_FILE']), (copy, copy))
-        with open(other, 'rb') as f: self.assertEqual(system.key_seen[1], f.read())
-
-    def test_without_an_app_neither_name_is_added(self):
+    def test_without_an_app_no_app_setting_is_added(self):
         system, env, copy = self.launched_environment({})
-        for name in slots.HOOK_APP_ID + slots.HOOK_KEY:
+        for name in (slots.HOOK_APP_ID, slots.HOOK_KEY):
             self.assertNotIn(name, env)
 
     def test_a_hook_path_the_job_cannot_reach_is_refused(self):
         lay = slots.job_layout(SLOT, 1, self.state)
-        for extra in ({'CLUED_RUNNER_HOOK_APP_KEY_FILE': self.state + '/no-such.pem'},
-                      {'CLUED_RUNNER_HOOK_NODE': '/home/runner/node'}):
+        for extra in ({'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE': self.state + '/no-such.pem'},
+                      {'WHIMWREN_RUNNER_HOOK_NODE': '/home/runner/node'}):
             system = FakeSystem(groups=[USER])
             report = self.launch(system, self.hooked(**extra))
             self.assertFalse(report['ok'], extra)
@@ -695,7 +644,7 @@ class PrepareHost(unittest.TestCase):
     distribution by the tool from .debs the Windows side sends on stdin, each pinned by sha256 (the manifest's runner-host debs)."""
 
     def setUp(self):
-        self.state = tempfile.mkdtemp(prefix='clued-host-').replace('\\', '/')
+        self.state = tempfile.mkdtemp(prefix='whimwren-host-').replace('\\', '/')
         self.addCleanup(shutil.rmtree, self.state, True)
 
     def frames(self, *items):

@@ -22,7 +22,7 @@ SourceA精确登记前置已在PR #1025合入，main提交为
 自有完整性清单不能代替可信准入登记；本地测试中的`gate=[]`也不是线上资格（Task `3a0e4219`）。
 
 正式reader沿`service-main.mjs`的policy Source目录加载，`full-admission-v2.mjs`
-相对导入其中的`clued-work-admission.mjs`，后者只读自身相邻可信registry。
+相对导入其中的`whimwren-work-admission.mjs`，后者只读自身相邻可信registry。
 仍运行旧Source的执行节点会拒绝新增工作流；standby节点不因B建PR而必须重复安装。
 正常中间构包使用`work/independent-ci-resident-v1/rollout/build-upgrade.ps1`，
 输入是执行节点既有公开Config、上面的A-only提交和当前InstalledPackage目录。
@@ -41,7 +41,7 @@ activation开启后，所有旧自动executor入口在任何读取或副作用�
 明确Owner手工操作是单独显式意图，保留原实时门禁，不冒充自动恢复或复用许可。
 未知发送需要 Native 正证据收敛；缺正证据保持 UNKNOWN，不承诺无条件恢复上界。
 
-工作流只指向专用自托管 Windows 控制器，沿用 `clued-admission` environment、
+工作流只指向专用自托管 Windows 控制器，沿用 `whimwren-admission` environment、
 原 App 与原生工作流 token，和原执行器共用串行组。新增完整 Source/Role 清单
 `scripts/ci/whimwren-merge-reconcile-source.json` 只证明受审字节完整性，不授执行、
 调度或 Host 权限。不得从普通池标签、匹配 SHA 或测试通过推断主机已合格。

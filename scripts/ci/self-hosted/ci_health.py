@@ -17,13 +17,7 @@ from pathlib import Path
 from typing import Any
 
 
-# Whimwren rename: readers accept both report schemas. The writer keeps the legacy name until the
-# cut-over step, because the external ChatGPT Work consumer of latest.json still expects it; that
-# step switches SCHEMA to WHIMWREN_SCHEMA together with the new transport PR and trigger.
-LEGACY_SCHEMA = "clued.ci-health-report/v1"
-WHIMWREN_SCHEMA = "whimwren.ci-health-report/v1"
-ACCEPTED_SCHEMAS = frozenset({LEGACY_SCHEMA, WHIMWREN_SCHEMA})
-SCHEMA = LEGACY_SCHEMA
+SCHEMA = "whimwren.ci-health-report/v1"
 DEFAULT_REPOSITORY = "tdoljyj/cross-memory-system"
 DEFAULT_STARTUP_DELAY_SECONDS = 300
 DEFAULT_MINIMUM_REPEATS = 2
@@ -31,11 +25,7 @@ DEFAULT_LOOKBACK_HOURS = 24
 OCCUPATION_DISPATCH_GRACE_SECONDS = 30
 HEARTBEAT_WORKFLOW = "whimwren-ci-runner-heartbeat.yml"
 HEARTBEAT_PREFIX = "runner-heartbeat / "
-# The transport branch moves to the Whimwren name in the cut-over step; until then the previous
-# report is read from the new branch first and from the legacy branch when the new one has none.
 TRANSPORT_REF = "automation/whimwren-ci-health-event"
-LEGACY_TRANSPORT_REF = "automation/clued-ci-health-event"
-TRANSPORT_REFS = (TRANSPORT_REF, LEGACY_TRANSPORT_REF)
 TRANSPORT_REPORT_PATH = ".github/ci-health-events/latest.json"
 
 
@@ -177,7 +167,7 @@ def evaluate_runners(
             ))
 
     for runner in sorted(actual_runners, key=lambda item: item["name"]):
-        if ({"clued", "whimwren"} & label_names(runner)) and runner["name"] not in known:
+        if ({"whimwren"} & label_names(runner)) and runner["name"] not in known:
             anomalies.append(anomaly(
                 "UNEXPECTED_MANAGED_RUNNER",
                 f"runner:{runner['name']}:unexpected",
@@ -762,22 +752,20 @@ def collect_delay_context_jobs(
 
 
 def read_transport_report(client: GitHubClient, repository: str) -> dict[str, Any] | None:
-    """Return the report on the first transport branch that has one (new name, then legacy)."""
-    for ref in TRANSPORT_REFS:
-        try:
-            response = client.get(
-                f"/repos/{repository}/contents/{TRANSPORT_REPORT_PATH}",
-                {"ref": ref},
-            )
-        except RuntimeError as exc:
-            if "failed (404)" in str(exc):
-                continue
-            raise
-        encoded = str(response.get("content") or "").replace("\n", "")
-        if not encoded:
-            continue
-        return json.loads(base64.b64decode(encoded).decode("utf-8"))
-    return None
+    """Return the report on the transport branch, or None when there is none yet."""
+    try:
+        response = client.get(
+            f"/repos/{repository}/contents/{TRANSPORT_REPORT_PATH}",
+            {"ref": TRANSPORT_REF},
+        )
+    except RuntimeError as exc:
+        if "failed (404)" in str(exc):
+            return None
+        raise
+    encoded = str(response.get("content") or "").replace("\n", "")
+    if not encoded:
+        return None
+    return json.loads(base64.b64decode(encoded).decode("utf-8"))
 
 
 def collect_previous_delay_jobs(client: GitHubClient, repository: str) -> list[dict[str, Any]]:

@@ -597,7 +597,7 @@ export async function boundPullDiff({read,repository,prNumber,head}) {
 
 const documentationPath=name=>safePath(name) && (name==='README.md' ||
   name==='scripts/ci/self-hosted/README.md' || name.startsWith('docs/') && name.endsWith('.md') &&
-  !['docs/execution-plans/','docs/clued-','docs/contracts/'].some(prefix=>name.startsWith(prefix)) &&
+  !['docs/execution-plans/','docs/whimwren-','docs/contracts/'].some(prefix=>name.startsWith(prefix)) &&
   !['docs/maintenance/database-security.md','docs/maintenance/migration-ledger.md'].includes(name));
 const DOC_SOURCES=['scripts/ci/whimwren-docs-only.py','scripts/ci/test_whimwren_docs_only.py'];
 

@@ -35,7 +35,7 @@ jobs:
 
 # The final step of each hosted executor (design 4.3): only after every step
 # before it succeeded, a GitHub OIDC identity for the App 5368905 relay.
-# Whimwren 改名 B4（第三轮）：受众与通知标题改 whimwren-hosted-relay-v1（was clued-hosted-relay-v1）。
+# Whimwren 改名 B4（第三轮）：受众与通知标题改 whimwren-hosted-relay-v1（was whimwren-hosted-relay-v1）。
 RELAY_STEP = """      - name: Emit relay identity
         run: |
           set -eu
@@ -282,7 +282,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
 
     def test_exact_candidate_successors_keep_original_debt_and_fail_unknown(self):
         # Task f44b11aa: the merge executor, slot report, admission dispatch and reverify workflows are deleted (was 33).
-        # Task a42e0150: the clued-work-adopt job is deleted (was 29).
+        # Task a42e0150: the whimwren-work-adopt job is deleted (was 29).
         # 方案甲（PLAN-9ed84866-release-pins-20261214）：发布工作流的债务行删除，改由发布源注册表运行时供钉（was 28）。
         self.assertEqual(sum(len(row["jobs"]) for row in policy.LEGACY_HOSTED_DEBT.values()), 27)
         self.assertEqual(sum(len(row["jobs"]) for row in policy.OWNER_DECISION_HOSTED_JOBS.values()), 6)
@@ -344,8 +344,8 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         # Owner Decision bc6fdad1: a same-name hosted check run counts as the
         # required check even though the ruleset pins App 5368905.
         self.assertEqual(policy.REQUIRED_CHECK_NAMES, {
-            "gitleaks", "trivy", "kooyumi-work-admission", "kooyumi-admission-verified",
-            "kooyumi-merge-slot", "contract-placement",
+            "gitleaks", "trivy", "whimwren-work-admission", "whimwren-admission-verified",
+            "whimwren-merge-slot", "contract-placement",
             # Whimwren rename B7: a hosted job may not carry the coming names either.
             "whimwren-work-admission", "whimwren-admission-verified", "whimwren-merge-slot"})
         expected = {
@@ -412,10 +412,10 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                         self.assertEqual(names, {"admission-gate"})
                         self.assertNotIn("id-token", block)
                         # The hosted gate admits on App 5368905's own admission check, bounded wait.
-                        # Whimwren 改名 B4：门只设新名 WHIMWREN_ADMISSION_GATE_*，旧名 CLUED_ADMISSION_GATE_* 不再设。
+                        # 门只设这两个变量，都是新名。
                         self.assertIn("          WHIMWREN_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", block)
                         self.assertIn('          WHIMWREN_ADMISSION_GATE_WAIT_SECONDS: "600"\n', block)
-                        self.assertNotIn("CLUED_ADMISSION_GATE_", block)
+                        self.assertEqual(block.count("_ADMISSION_GATE_"), 2)
                         self.assertIn("    timeout-minutes: 15\n", block)
                         self.assertIn("      checks: read\n", block)
         texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
@@ -539,7 +539,7 @@ class HostedScaffoldTests(unittest.TestCase):
         report = policy.evaluate_workflows(texts)
         self.assertEqual(report["status"], "PASS", report["violations"])
         # Task 7ed7aa16: the migrate-on-main plan job is the sixteenth. Block F (task 1c677eab): the scaffold workflow's nine heavy
-        # suite jobs are gone, seven left. Task f44b11aa: clued-front-main-merge-hosted.yml's two jobs are deleted, five left.
+        # suite jobs are gone, seven left. Task f44b11aa: whimwren-front-main-merge-hosted.yml's two jobs are deleted, five left.
         # Task 1a84f92a (PLAN-cicd-endstate-v3-20261130 §4.3): the scaffold workflow and its three light jobs are deleted, two left.
         # Task 57445713 (PLAN-57445713-3c-open §B3): migrate-on-main's release halt job (hosted-release-halt) is the third.
         self.assertEqual(report["hosted_scaffold_jobs"], 3)
@@ -783,7 +783,7 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
         self.assertTrue(any(reason in row["reason"] for row in self.shared(report)), report["violations"])
 
     def test_real_tree_shares_no_literal_group(self):
-        # Task f44b11aa: the merge executor and slot report are deleted; the reconcile alone holds clued-merge-executor.
+        # Task f44b11aa: the merge executor and slot report are deleted; the reconcile alone holds whimwren-merge-executor.
         self.assertEqual(policy.SHARED_CONCURRENCY_GROUPS, {})
         report = policy.evaluate_workflows(self.real())
         self.assertEqual(self.shared(report), [])
@@ -982,12 +982,12 @@ class SinglePoolPlacementTests(unittest.TestCase):
         for file in ["whimwren-required-tests.yml", "whimwren-required-tests-windows.yml"]:
             self.assertEqual(kinds[(file, "place")], "place", file)
             self.assertIn(place_route, texts[file], file)
-        # 戊′: gitleaks, trivy and contract-placement left for clued-boarding.yml (long-term hosted, on the PR head).
+        # 戊′: gitleaks, trivy and contract-placement left for whimwren-boarding.yml (long-term hosted, on the PR head).
         self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed"},
-                         {"clued-cloud-tests", "ci-suites", "migration-verify", "ci-suites-windows"})
+                         {"whimwren-cloud-tests", "ci-suites", "migration-verify", "ci-suites-windows"})
         # 缺陷 216：四个必需名由 <job>-verdict 汇总作业产出。
         self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed-verdict"},
-                         {"clued-cloud-tests-verdict", "ci-suites-verdict",
+                         {"whimwren-cloud-tests-verdict", "ci-suites-verdict",
                           "migration-verify-verdict", "ci-suites-windows-verdict"})
         linux = texts["whimwren-required-tests.yml"]
         route = "    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"

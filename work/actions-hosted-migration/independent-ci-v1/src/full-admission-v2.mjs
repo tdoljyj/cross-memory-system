@@ -27,7 +27,6 @@ const REPO = 'tdoljyj/cross-memory-system';
 const ENGINE = 'scripts/ci/whimwren-work-admission.mjs#evaluate';
 // Whimwren 改名（B4）：观测报出的变量名新旧都认；给准入的环境两个名字都写，新旧准入脚本都读得到。
 const VARIABLE = 'WHIMWREN_MERGE_ADMISSION_STATE';
-const VARIABLES = Object.freeze([VARIABLE, 'CLUED_MERGE_ADMISSION_STATE']);
 const CORE = new URL('../../../../scripts/ci/whimwren-work-admission.mjs', import.meta.url);
 const sha = /^[a-f0-9]{64}$/;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -193,7 +192,7 @@ export function createFullAdmissionPortV2({ protectedConfig, tokenProvider, mode
         const [modeResult, principalResult, prResult] = await Promise.allSettled([modeRead, principalRead, prRead]);
         if (modeResult.status === 'rejected') throw modeResult.reason;
         const mode = modeResult.value.value, modeReturnedAt = modeResult.value.at;
-        if (!plain(mode) || mode.complete !== true || mode.repository !== REPO || !VARIABLES.includes(mode.variable)
+        if (!plain(mode) || mode.complete !== true || mode.repository !== REPO || mode.variable !== VARIABLE
           || mode.source !== 'github-repository-variables' || typeof mode.exists !== 'boolean'
           || !Number.isSafeInteger(modeReturnedAt) || modeReturnedAt < started
           || !fresh(mode.observedAt, modeReturnedAt) || typeof mode.proofRef !== 'string' || !mode.proofRef
@@ -209,9 +208,8 @@ export function createFullAdmissionPortV2({ protectedConfig, tokenProvider, mode
           || !fresh(observation.observedAt, recorderReturnedAt) || typeof observation.observationRef !== 'string' || !observation.observationRef
           || typeof baseRecorder?.newId !== 'function' || typeof baseRecorder?.record !== 'function') return blocked('full_admission_observer_unknown');
         const env = { GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: credentials.githubToken,
-          // Whimwren 改名：the admission script reads the WHIMWREN_ names first (renamedSetting), so only those are set.
           WHIMWREN_CONTEXT_READ_TOKEN: credentials.ciAdmissionToken, WHIMWREN_SUPABASE_URL: config.supabaseUrl,
-          WHIMWREN_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, ...Object.fromEntries(VARIABLES.map(name => [name, mode.exists ? mode.value : ''])) };
+          WHIMWREN_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, [VARIABLE]: mode.exists ? mode.value : '' };
         phase = 'pull_request'; if (prResult.status === 'rejected') throw prResult.reason;
         const pr = prResult.value;
         if (!samePr(pr, job, null, routePush)) return blocked('full_admission_subject_changed');

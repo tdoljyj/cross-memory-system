@@ -16,7 +16,7 @@ export const APPLICATION_WORKFLOWS = [
 ];
 
 // Whimwren 改名 B5-T2 过渡：云端应用目录挪动前后都能找到 yaml 依赖。
-const cloudPackage = ["whimwren-cloud", "clued-cloud"]
+const cloudPackage = ["whimwren-cloud"]
   .map((dir) => new URL(`../../../apps/${dir}/package.json`, import.meta.url))
   .find((url) => { try { return lstatSync(url).isFile(); } catch { return false; } }) ??
   new URL("../../../apps/clued-cloud/package.json", import.meta.url);
@@ -95,7 +95,7 @@ export function stepFingerprint(steps) {
 const REQUIRED_TESTS_EXPORT = "7dda24823a69cd63043ef0a380c609fde16fb992930ee101096db5412f876faf";
 const TRUSTED_ARCHIVES = {
   "whimwren-required-tests.yml": {
-    "clued-cloud-tests": REQUIRED_TESTS_EXPORT,
+    "whimwren-cloud-tests": REQUIRED_TESTS_EXPORT,
     "ci-suites": REQUIRED_TESTS_EXPORT,
     "migration-verify": REQUIRED_TESTS_EXPORT,
     gitleaks: "0b1aaeb20af7dd104e7d2bebd8f0f519e87583b9e91b7ff603ed6a35bbf709b6",

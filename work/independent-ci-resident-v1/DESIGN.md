@@ -460,7 +460,7 @@ v0.9 起，释放还是烧号由机器可读的失败对照表 `src/failure-tabl
 | S3 | ACL 模型 `acl-model.json` 只追加 ACE（spool 本层 `0x1200a5`，incoming/outgoing 本层 `0x1200e1` 加文件只读 `0x120089`），新建 `state\v2\*`；`migrate-acl.ps1` 只写 DACL、CAS、可重复；bridge v4 的 `formal-spool-acl.ps1` 只放行这些精确掩码；b22 的 ACL 判据（文件 id、所有者、排序后的允许 ACE 集合不变）移植进归档工具 | `src/resident-v2/acl-model.json`、`migrate-acl.ps1`、`worker/protected-job-bridge-v4/formal-spool-acl.ps1` |
 | S4 | 确定性导出：输入只有已安装的免 claim 安装记录和触发主体，输出 8 个密封阶段包（计划、作业、阶段行、工作清单），同输入同字节；`source-closure.json` 是算出来的 Source 闭包（有测试重算） | `src/resident-v2/derive-batch.mjs`、`prepare-record.mjs`、`record.mjs`、`stage-package.mjs`、`source-closure.mjs` |
 | S5 | 安装记录不带 claim、PR 或作业；`validUntil` 为空表示直到 Source 变更或卸载；没有 24 小时或 claim 截止上限；Linux qualification v2 的 `expiresAt` 也可以为空（绑定到 Source） | `prepare-record.mjs`、`record.mjs`、`worker/qualification-v2.mjs` |
-| S6 | 作业契约 `job/2`：id = sha256(["clued.independent-ci.job/2", repo, pr, head, base, sourceManifestSha256, role, attempt])，没有 claim；完整准入 `full-admission/2` 从 PR trailer 实时解析 claim；第 1 段以“只能新建”的方式记下批次 claim 围栏号（claimId、fence、epoch），之后每个阶段、每次 bridge 回调都必须是同一围栏号（续租只改 `expires_at`，算同一围栏号）；Linux 角色策略 v3 和 qualification v2 没有 currentClaim | `src/job-v2.mjs`、`full-admission-v2.mjs`、`admission-facts-v2.mjs`、`batch-claim-v2.mjs`、`worker/formal-fixed-role-policy-v3/`、`formal-gitleaks-v4/`、`formal-trivy-v4/`、`formal-contract-placement-v2/`、`worker-v2.mjs` |
+| S6 | 作业契约 `job/2`：id = sha256(["whimwren.independent-ci.job/2", repo, pr, head, base, sourceManifestSha256, role, attempt])，没有 claim；完整准入 `full-admission/2` 从 PR trailer 实时解析 claim；第 1 段以“只能新建”的方式记下批次 claim 围栏号（claimId、fence、epoch），之后每个阶段、每次 bridge 回调都必须是同一围栏号（续租只改 `expires_at`，算同一围栏号）；Linux 角色策略 v3 和 qualification v2 没有 currentClaim | `src/job-v2.mjs`、`full-admission-v2.mjs`、`admission-facts-v2.mjs`、`batch-claim-v2.mjs`、`worker/formal-fixed-role-policy-v3/`、`formal-gitleaks-v4/`、`formal-trivy-v4/`、`formal-contract-placement-v2/`、`worker-v2.mjs` |
 | S7 | bridge v4：协议 `/2`、签名结果 `/2`、新增干净的 `blocked` 记录（Linux 在扫描器碰到 PR 之前干净结束时发出（含 trivy 缓存准备的干净拒绝：缓存容器只挂缓存目录，快照已删；这类干净拒绝是终局，不自动重试），Windows 发行方据此干净结束，不再等到截止）；一轮回调的窗口 120 秒（`protocol.mjs` `CALLBACK_WINDOW_MS`；30 秒在 TURING 上实测不够：PR #889 第 2 阶段一轮 34 秒、约 47 秒，Owner 决定 dd7378d2）；发行方的回复若已过本轮截止就不再回复、等 Linux 的 `blocked` 干净结束，不再 UNCERTAIN；Windows 归档白名单含 `incoming\blocked`；发行方是一个 v2 阶段入口；relay 从已安装的 `resident\source\<sha>` 副本运行；companion 先用一次 root `ls`（约 0.15 秒）看 Linux 哪条记录就绪，再调 relay（每次约 5 秒），先收 challenge、再收 result、再收 blocked；一轮回调失败后把 Linux 的 `blocked` 交给发行方一次 | `worker/protected-job-bridge-v4/*`、`R/src/companion.mjs` |
 | S8 | 控制助手每 30 秒只读核一次合并队列（旧编号版本 12：观察通过后还会经 CI 命令门入队、延长租约，见 §56.4），窗口 = min(合并位 45 分钟, claim, validUntil, 阶段上限减 7 分钟)，满足就发一对检查，否则 `RESIDENT_QUEUE_HEAD_NOT_REACHED`，什么都不发 | `src/independent-control-checks-v2/` |
 | S9 | `prepare-workspaces.py --batch <id>` 读公开描述符 `/2`，按内容重算作业 id，核对已安装 Source 和角色策略 v3；`build-bundle.ps1 -BatchId` 打 bundle，`-CheckRefs` 是第 2 段前的“bundle 之后没有推送”闸门 | `src/resident-v2/prepare-workspaces.py`、`build-bundle.ps1`、`R/src/engine-windows.mjs` |
@@ -655,7 +655,7 @@ v0.6 时没有做的（不在 S1–S14 内，或需要中继步骤一起定）�
   - `src/control-install-delta-v2/*.json` 是历史安装记录，不改；`worker/linux-formal-install-v1/manifest.json` 是历史的候选记录（`SOURCE_CANDIDATE_NOT_INSTALLED`），它记下的依赖哈希早已和仓库不同，也不改；
   - `src/control-install-delta-v2/prepare-payload.mjs` 是 H5 安装增量的绑定器，它和自己的部署钉值、`manifest.json` 里的字节钉值一起冻结，所以仍然只接受旧的 placement 值。从 PR-B 之后的 main 重新安装 H5，本来就要做一个新的安装增量，新值到那时再带上；
   - Source v2 的 `prepare-record.mjs` 只检查 placement 的 `workflowSha256` 是不是 64 位十六进制。它和清单钉值是否一致，由 placement 角色在运行时检查（`ORIGINAL_WORKFLOW_REQUIRED`，失败关闭）；
-  - `scripts/ci` 里的准入登记（A1）已经同时登记了两版 blob；`merge-admission-r9-source.json`、`clued-control-workflow-source(s)` 不钉这三份工作流。
+  - `scripts/ci` 里的准入登记（A1）已经同时登记了两版 blob；`merge-admission-r9-source.json`、`whimwren-control-workflow-source(s)` 不钉这三份工作流。
 - 测试从 `CI/test/fixtures/trusted-workflows.json` 读两版的精确字节，并核对 blob 和 sha256，不读工作树：
   - `trusted-workflow-pins.test.mjs` 9 个：表与夹具一致（用夹具数据重新生成，表和夹具都逐字节相同）；本地有这两个提交时，夹具字节就是它们的 git 对象；格式不对的表拒绝加载；每个模块的集合和闭包；gitleaks 声明钉；trivy 计划；placement 角色档案；gitleaks v4 准备；
   - `formal-gitleaks-v3-required-history.test.mjs` 新增 1 个：两版都接受；换版、篡改、未声明、重复声明都拒绝，并且拒绝时没有任何输出；
@@ -877,7 +877,7 @@ v0.6 时没有做的（不在 S1–S14 内，或需要中继步骤一起定）�
      结论：先做第 1 档（风险最小，覆盖旧编号版本 6 race 重试在限速下每次重传 64 MB 的问题），第 2 档需要 Owner 对种子目录的 ACL 和保留策略做决定后再做。
    - **持久种子库（旧编号版本 8 已实现，第 2 档；Task `c59e697c` 的后续，Owner 默认值）**：`build-bundle.ps1` 在 `resident\bundles\_seed\seed.git` 留一份上一次**已验证**批次的对象，下一批只从 GitHub 补增量。
      - **位置与权限**：放在 `bundles\` 之下，继承 `bundles\` 的 ACL（`install-resident.ps1#Get-AclPlan`：常驻服务账户读执行，Owner 修改）。写它的是 companion（Owner 的登录会话，非提权）。常驻服务账户和 Linux root（经 /mnt/c）只读，Linux 一侧从不读种子（ws-prep 只读 `bundles\<批次>`）。**不需要新的 ACL 条目、不需要重装目录**。注意：和 Owner 默认值里“只有常驻服务账户能写”不同，bundles 本来就是 Owner 会话写的；种子与 bundles 同一信任面，不增加新的信任边界（能写它的人本来就能改 bundle 和回执）。`retention.mjs#measureWindows` 会把它算进 bundles 的字节数，磁盘余量提醒照旧。
-     - **怎么用（一次“带种子”的尝试）**：仍是一个全新的 bare 库（`init --bare --template=`，没有 alternates，没有 shallow）。先 `git fetch <种子路径> +refs/heads/*:refs/whimwren-seed/heads/* +refs/tags/*:refs/whimwren-seed/tags/* +refs/reviewed/*:refs/whimwren-seed/reviewed/*`（本地 fetch：每个对象由 index-pack 重新哈希，fetch 自己做连通性检查；`protocol.file.allow=always` 只给这一次调用，不进 `$Common`），再对 GitHub 做和以前一模一样的全量 heads/tags fetch——git 把 `refs/whimwren-seed/*` 当 have，只传种子里没有的对象。之后删掉 `refs\whimwren-seed`，用 git 核对没有任何 `refs/whimwren-seed/` 引用留下（包括 packed-refs），再做一次 `rev-list --objects --quiet --branches --tags` 连通性检查，然后**原样**进入 ls-remote 相等、main==base、reviewed 提交按 SHA 取、S 取与父提交核对、bundle 头核对等全部现有检查。bundle 仍只打包 `--branches --tags --glob=refs/reviewed/* --glob=refs/clued-test/*` 可达的对象。回执字段不变（`storeAttempts`、`firstAttempt` 照旧）；脚本的应答多一个 `seed` 对象（used、reason、discarded、primeSeconds、updated、seedBytes、error），companion 不读它。
+     - **怎么用（一次“带种子”的尝试）**：仍是一个全新的 bare 库（`init --bare --template=`，没有 alternates，没有 shallow）。先 `git fetch <种子路径> +refs/heads/*:refs/whimwren-seed/heads/* +refs/tags/*:refs/whimwren-seed/tags/* +refs/reviewed/*:refs/whimwren-seed/reviewed/*`（本地 fetch：每个对象由 index-pack 重新哈希，fetch 自己做连通性检查；`protocol.file.allow=always` 只给这一次调用，不进 `$Common`），再对 GitHub 做和以前一模一样的全量 heads/tags fetch——git 把 `refs/whimwren-seed/*` 当 have，只传种子里没有的对象。之后删掉 `refs\whimwren-seed`，用 git 核对没有任何 `refs/whimwren-seed/` 引用留下（包括 packed-refs），再做一次 `rev-list --objects --quiet --branches --tags` 连通性检查，然后**原样**进入 ls-remote 相等、main==base、reviewed 提交按 SHA 取、S 取与父提交核对、bundle 头核对等全部现有检查。bundle 仍只打包 `--branches --tags --glob=refs/reviewed/* --glob=refs/whimwren-test/*` 可达的对象。回执字段不变（`storeAttempts`、`firstAttempt` 照旧）；脚本的应答多一个 `seed` 对象（used、reason、discarded、primeSeconds、updated、seedBytes、error），companion 不读它。
      - **为什么一个恶意 PR 污染不了后续批次**：(1) 种子只在一次批次**全部检查通过、bundle 与回执写完之后**更新，来源是那次已验证的 bare 库，经本地 fetch（`+refs/heads/*`、`+refs/tags/*`、`+refs/reviewed/*`，`--prune`），从不来自 PR 检出、工作区或任何执行 PR 内容的东西；整个过程没有检出、没有 hooks（`core.hooksPath` 指向不存在的目录，种子本身没有 hooks 目录）。(2) 对象按内容寻址：种子里的对象被本地 fetch 重新哈希，被改动的对象要么哈希对不上名字（缺对象，连通性检查失败，丢种子），要么就是 SHA-1 碰撞，暴露面与从网络收到的对象相同。(3) 种子决定不了任何 ref：新库里的 heads/tags 全部来自 GitHub 的 fetch，随后与同一时刻的 ls-remote 逐项比较；种子的 ref 在比较之前就被整体删除，种子里的“假分支”最多留下一个不可达对象。(4) 不可达对象进不了 bundle（`bundle create` 只打包 ref 可达的对象），Linux 一侧对 bundle 仍做 `fsck --full --strict` 与模式检查。(5) 种子的 config 会被 git 在服务本地 fetch 时读取，所以每次使用前都核对：只允许 `core.repositoryformatversion=0`、`core.bare=true`、`filemode/symlinks/ignorecase/logallrefupdates` 这几个键，出现 `core.fsmonitor`、`uploadpack.packObjectsHook`、`include.path` 等任何别的键就丢弃；同样检查它是真目录（不是 junction/符号链接）、没有 alternates / http-alternates / shallow / grafts / commondir / gitdir / worktrees、没有 hooks 文件。
      - **种子坏了不会让打包失败**：种子只会多出一次尝试，不会多出一次拒绝。带种子的尝试不会是最后一次（`$n -le $MaxStoreAttempts-2`）。种子自己的步骤失败（本地 fetch 失败、形状不对、锁被占用、删引用或连通性检查失败）统一成 `SEED_UNUSABLE`：丢弃种子（锁被占用时不丢），紧接着一次不带种子的尝试，和今天的全新全量 fetch 完全一样；这一次不占网络重试名额。带种子的尝试里 GitHub 步骤的 `GIT_STEP_FAILED`：若时间窗口允许网络重试，重试不带种子（种子保留）。refs 在 fetch 与 ls-remote 之间被推送的竞态重试仍然带种子（出问题的不是种子）。脚本自己的拒绝（`REMOTE_MAIN_BASE_CHANGED` 等）不因种子而重试。种子更新在回执写完之后、`try/catch` 里：任何失败只丢种子，打包结果与退出码不变。
      - **种子命中后，GitHub 上已经没有的已审提交不再让构建失败（旧编号版本 8 的审核，建议 6；行为，不是放宽）**：已审提交（`[reviewed].commits`，来自 hash 钉死的 gitleaks toml）是按 SHA 取的（`fetch-reviewed`）。不带种子时，GitHub 已经不再提供的提交（被强推掉、被删的分支）使这一步失败，整次构建失败。带种子时，种子在上一次**全部检查通过**的构建里已经装下了这些对象，种子预取把它们（连同连通性）带进本次新库，git 对已完整在本地的对象不再向远端要，于是这一步成功。检查没有少：toml 钉死的已审集合仍要逐个 `cat-file -t` 为 commit、`rev-list --objects` 通过 `refs/reviewed/*`、`EXACT_REVIEWED_REF_SET_REQUIRED` 与 bundle 头里的已审 refs 仍要和期望完全一致；对象内容经 index-pack 重新哈希。**局限：** 这是由 git 的取法得出的行为，离线测试没有单独钉它；而且它让“GitHub 上已没有的已审提交”在种子存在期间不再暴露，种子被丢弃（`SEED_*`、`REMEASURE_DUE` 之后的无种子测量、体积超限）后又会恢复为失败，诊断时要记得这一点。
@@ -1812,7 +1812,7 @@ Owner Decision `0bb98194` 把设计 v0.5 的第 3 步拆成三个 PR，这是第
 
 ### 21.1 作业合同 `/3`
 
-- 作业 id = sha256(JSON(["clued.independent-ci.job/3", repo, pr, headSha, baseSha, testSha, sourceManifestSha256, role, attempt]))。`testSha` 就是测试提交 S，紧跟在基础 T 之后。
+- 作业 id = sha256(JSON(["whimwren.independent-ci.job/3", repo, pr, headSha, baseSha, testSha, sourceManifestSha256, role, attempt]))。`testSha` 就是测试提交 S，紧跟在基础 T 之后。
 - 作业多一个字段 `testSha`。`makeJobV2` 不给 `testSha` 时取 `headSha`。现在只有一处会给：批次推导（`derive-batch.mjs`）。
 - 模块和导出名保留 V2（指 Source v2），只改合同字符串。
 - subject（签名结果、作用键和发布者用的那组字段）不加字段：它的 `id` 已经绑定 S，所以一个 S 的结果不会被当成另一个 S 的结果。这样准入、发布者、桥和中继都不用改。
@@ -1903,7 +1903,7 @@ Owner Decision `2eea28a1` 把 3c 拆成两步。3c-1 只做影子模式（设计
 
 ### 22.2 第 10 段在影子模式下读什么、算什么（设计 §5.5 第 1、2、8 条）
 
-1. Whimwren `clued_work_merge_slot_holders_v1`（CI 身份）：车头的认领、PR、`merge_slot_until`、`taken_at`、CI 状态。它同时是当班探测：回答 `admission_binding_required` 就记“不当班”，其余照读。
+1. Whimwren `whimwren_work_merge_slot_holders_v1`（CI 身份）：车头的认领、PR、`merge_slot_until`、`taken_at`、CI 状态。它同时是当班探测：回答 `admission_binding_required` 就记“不当班”，其余照读。
 2. GitHub：main 尖端；车头 PR 的状态、head、草稿、`mergeable`、`merge_commit_sha` 与它的父提交和树；head 是否含 main 尖端（compare）；main 的规则（`strict`、合并方式、六项钉 5368905）。
 3. 绿色台账：列出全部记录，按 head 汇总最后阶段；对“成功且还没撤销”的，查它是否已在 main 里。
 4. 算出“如果开车会做什么”（设计 §5.2、§5.6）：没有车头；车头是别的 scope 的认领；车头不能跑（草稿、关闭）；车头需要作者先合 main（受保护且落后、冲突、`strict` 开着且落后）；车头已绿等合并；会开车头批次（T、S 与它的两个父提交）；以及会撤销哪些旧绿（台账里不在 main 里、又不是车头当前 head 的成功）。
@@ -2413,7 +2413,7 @@ STANDBY 不再写备用提醒、不再为此读任何 head（ADR 0028）。原�
 ### 28.6 合并位在两次写之间到期：不再写一半，也不再误判 HALT（2026-11-14 TURING #1095）
 
 - **现象**：TURING 跑 #1095（head `a9e717d3`）第 8 段，`whimwren-admission-verified` 已发布并记账（SETTLED）；`whimwren-merge-slot` 写前复查失败（`LIVE_ACTUAL_MERGE_SLOT_REQUIRED`），没写、零副作用。`publishPair` 把“已 SETTLED 的一半 + 写前被拦的一半”算成 `sideEffects 1` 的 `UNCERTAIN`，`stage-fact.mjs#outcomeFailureCode` 映射成 `PUBLICATION_UNCERTAIN`，整个节点 HALT。
-- **根因**：合并位 `until` 默认 45 分钟（`merge_slot_seconds 2700`）；非列车模式下唯一续时的是 `clued_work_merge_slot_touch_v1`，它的调用方 `clued-merge-slot-ci.yml`、`clued-merge-executor.yml`、`whimwren-work-admission-reverify.yml` 都已 `disabled_manually`（最后运行 10-17），列车的第 10 段只在 `train on` 时 touch。`waitForQueueHead` 只要求 `until > now` 就判就绪，剩几秒也开写；写完第一半位子到期，第二半被拦。分类又只看本次写了几次，不看写的是否已 SETTLED：同一状态在下一次运行里（前一半按日志读回、`sideEffects 0`）本来就是干净的。
+- **根因**：合并位 `until` 默认 45 分钟（`merge_slot_seconds 2700`）；非列车模式下唯一续时的是 `whimwren_work_merge_slot_touch_v1`，它的调用方 `whimwren-merge-slot-ci.yml`、`whimwren-merge-executor.yml`、`whimwren-work-admission-reverify.yml` 都已 `disabled_manually`（最后运行 10-17），列车的第 10 段只在 `train on` 时 touch。`waitForQueueHead` 只要求 `until > now` 就判就绪，剩几秒也开写；写完第一半位子到期，第二半被拦。分类又只看本次写了几次，不看写的是否已 SETTLED：同一状态在下一次运行里（前一半按日志读回、`sideEffects 0`）本来就是干净的。
 - **修法**（`independent-control-checks-v2/publisher.mjs`）：
   1. 就绪要求位子在发完一对检查之后仍有效：`queueHeadReady(job, facts, now + PAIR_PUBLICATION_RESERVE_MS)`。`PAIR_PUBLICATION_RESERVE_MS`（7 分钟）就是 `queueWindow` 原有的发布余量，具名后两处共用。位子受认领租约限制时，等待里原有的 `extendOnce`（claim-assist `lease_extend`）续上后再观察就会就绪；没有任何机制能续的 45 分钟基数，就答未就绪，位子到期后认领按原有 claim-assist 重新入队，走第 8 段原有的停靠重试。
   2. 一对里前面各半都 SETTLED、当前一半在写前被拦（`BLOCKED`、零副作用）时，答干净的 `BLOCKED`、`sideEffects 0`（不是本次写了几次，而是“未落定的副作用”）；其中位子失效（`LIVE_ACTUAL_MERGE_SLOT_REQUIRED`）改答第 8 段已有的未就绪码 `RESIDENT_QUEUE_HEAD_NOT_REACHED`（`STAGE8_NOT_READY_CODES` 已含，不新增码）。下一次试：前一半按日志读回 SETTLED、不重写，后一半照常写。真正可能已发布的情况（写后失败、`REVOKED`、`RECONCILIATION_REQUIRED`、`UNCERTAIN`）不变，照旧 HALT 或撤回。
@@ -2624,7 +2624,7 @@ STANDBY 不再写备用提醒、不再为此读任何 head（ADR 0028）。原�
 
 - stage 11 `role-probe` 经过当前 record/2、完整 node-profile、固定 Source、原 SwapBroker 与同一个 generic helper。新增 60 秒子进程上限；原 stages 1–10、各自 deadline、互斥与清理语义不变。只在 ledger 无任何 open batch（包括 hosted wait/parked；C3 起，节点不是 ACTIVE 或探测 urgent 时停靠的批次不算，§29.2 第 5 条；旧编号版本 12：排队观察例外，见 §56.2）、非 HALT/PAUSE、安装与 Source 未漂移时调用；本地 tick 串行，runner 非 original-stopped 时不提交 broker 请求，原全局互斥仍非等待取得，不抢占其他 controller。
 - 新 `role-probe-run/1` 只含 repository、随机 runId、Source/node-profile pin 与时间，不含 PR/head/claim/attempt。plan/3 的 `batchKey/batchId` 仅复用现有技术相关键；不会 reserve/markStarted/burn/evaluate/写 CI 批次，也不创建 Linux 工作区或调用 companion。stage fact 的 manifest pin 是 resident 与 invoker 独立计算的 `role-probe-intent/1` 原 canonical bytes 的 SHA。
-- controller entry 只打开固定 `ci-admission.token`，验证原 token fingerprint 与完整 profile 的 controller SID；不打开 App key，只调用 `clued_work_merge_slot_holders_v1`，10 秒请求界限、64 KiB 回复界限、拒重定向。`status:ok` 无 reason 为 held，`admission_binding_required` 为 not-held，其他为 uncertain。服务端的 `binding_not_authorized` / `authorization_revoked_or_expired` 不足以区分具体撤销、过期或权限不适用，因此仅输出 `ROLE_PROBE_CONNECTION_UNAUTHORIZED`，不伪造细分原因。
+- controller entry 只打开固定 `ci-admission.token`，验证原 token fingerprint 与完整 profile 的 controller SID；不打开 App key，只调用 `whimwren_work_merge_slot_holders_v1`，10 秒请求界限、64 KiB 回复界限、拒重定向。`status:ok` 无 reason 为 held，`admission_binding_required` 为 not-held，其他为 uncertain。服务端的 `binding_not_authorized` / `authorization_revoked_or_expired` 不足以区分具体撤销、过期或权限不适用，因此仅输出 `ROLE_PROBE_CONNECTION_UNAUTHORIZED`，不伪造细分原因。
 - **parking holder 是解释 held 的硬前提。** 没有任何有效角色条目时，服务也可向所有 Binding 开放；holders RPC 无法证明已 parking。部署/启用主备前必须另有 Owner 的实际 parking 证据，本代码不能用 empty holders 或 held 代替。C2 不变更节点模式、不授 CI 执行权限；C3 负责启动状态、角色与失败后的模式转换。C2 的明确 mode 输入决定 STANDBY 15 分钟、ACTIVE idle 30 分钟。（C3 之后：节点启动是 UNCERTAIN，用 STANDBY 的 15 分钟间隔，启动、复位和疑似失去角色时立即探测；见 §29。）
 - 三态事实只有在同 nonce、plan/config、Source、完整 Native 回执、原始 outcome SHA、精确 jobId 与 Windows tree-zero/original-stopped 全部相符后有效。连接失效通知一次，连续三次 uncertain 通知一次，确认 held/not-held 后重置；本地 receipt 保留次数与间隔，重启不能重置不确定记录。中断、缺清理或错误绑定沿原 UNKNOWN/HALT 保留现场，不放通任何旧 head/retry。
 - C2 receipt 不进入批次 failure-table 的 release/burn/attempt2 规则。没有新 secret、App、Node 身份泛化；旧 /1 TURING 六生产入口保留原字节，当前 stage 11 只在完整 record/2 Source 中可达。离线纯测试不代替实际 P4 的双节点服务影响、日约 96 次切换、parking、撤销与过期验收。
@@ -3257,8 +3257,8 @@ Task `32d10618`（信箱原子写）与 Task `463e8148`（companion 少开 wsl.e
 
 ### 38.3 打包与 ws-prep
 
-- `build-bundle.ps1`：去掉 `TEST_COMMIT_NOT_HEAD`。S ≠ H 时，在 `Build-Store` 里取完已审核提交之后按 SHA 取 S，放在 `refs/clued-test/<S>`（只能这一个名字、最多一个），核对它是提交、父提交恰好是 [T, H]，再读一次全部引用。这一步的 git 标签 `fetch-test` 算网络步骤，和其他网络步骤一样可在新库里整体重试一次。bundle 加 `--glob=refs/clued-test/*`，头部和 `list-heads` 都核对这个引用；回执多 `testSha`、`testRefPrefix`、`testRefCount`（S = H 时为 0）、`testRefListSha256`。GitHub 重算试合并后旧的 S 可能取不到：这一步失败，属于批次开始前的失败（BUNDLE_UNAVAILABLE，不计释放上限）；回第 10 段重读 S 由 3c-2b 的调度负责。
-- `prepare-workspaces.py`：去掉 `TEST_COMMIT_NOT_HEAD`。回执必须带上面四个字段，`testRefCount` 必须等于应有的个数；bundle 头部的测试引用必须正好是应有的那一个（S = H 时为空）。普通克隆不映射 `refs/clued-test/`，所以两个候选在克隆后再单独取这个引用；镜像库核对引用集合包含它，并核对 S 是提交、父提交恰好是 [T, H]。
+- `build-bundle.ps1`：去掉 `TEST_COMMIT_NOT_HEAD`。S ≠ H 时，在 `Build-Store` 里取完已审核提交之后按 SHA 取 S，放在 `refs/whimwren-test/<S>`（只能这一个名字、最多一个），核对它是提交、父提交恰好是 [T, H]，再读一次全部引用。这一步的 git 标签 `fetch-test` 算网络步骤，和其他网络步骤一样可在新库里整体重试一次。bundle 加 `--glob=refs/whimwren-test/*`，头部和 `list-heads` 都核对这个引用；回执多 `testSha`、`testRefPrefix`、`testRefCount`（S = H 时为 0）、`testRefListSha256`。GitHub 重算试合并后旧的 S 可能取不到：这一步失败，属于批次开始前的失败（BUNDLE_UNAVAILABLE，不计释放上限）；回第 10 段重读 S 由 3c-2b 的调度负责。
+- `prepare-workspaces.py`：去掉 `TEST_COMMIT_NOT_HEAD`。回执必须带上面四个字段，`testRefCount` 必须等于应有的个数；bundle 头部的测试引用必须正好是应有的那一个（S = H 时为空）。普通克隆不映射 `refs/whimwren-test/`，所以两个候选在克隆后再单独取这个引用；镜像库核对引用集合包含它，并核对 S 是提交、父提交恰好是 [T, H]。
 
 ### 38.4 中继不带车头批次
 
@@ -3271,13 +3271,13 @@ Task `32d10618`（信箱原子写）与 Task `463e8148`（companion 少开 wsl.e
 
 ### 38.6 测试
 
-- Source v2：`s-not-h.test.mjs`（S ≠ H 的判定和 base 放宽；批次认领 `/2` 与 `/1` 不变；控制消费者按记录的 S 重推、不按传入的 base 匹配；subject 与 batch key；推导出的作业都测 S；中继两处拒绝；`refs.mjs` 放宽 base 但 main 仍须等于 T），`resident-v2-admission.test.mjs`（准入：S ≠ H 时三处读到的 base 一致就准入，不一致就拒；S = H 仍要求等于 T），`resident-v2-publishers.test.mjs`（第 8 段按 S 的树发绿；S 取不到不发绿；扫描发布者 S ≠ H 时不比 base），`test_prepare_workspaces_v2.py`（真实 git：试合并 S 放进 `refs/clued-test/<S>`，解析、父提交核对、候选取引用；回执字段），`job-v3.test.mjs`（S 没有默认值）。
+- Source v2：`s-not-h.test.mjs`（S ≠ H 的判定和 base 放宽；批次认领 `/2` 与 `/1` 不变；控制消费者按记录的 S 重推、不按传入的 base 匹配；subject 与 batch key；推导出的作业都测 S；中继两处拒绝；`refs.mjs` 放宽 base 但 main 仍须等于 T），`resident-v2-admission.test.mjs`（准入：S ≠ H 时三处读到的 base 一致就准入，不一致就拒；S = H 仍要求等于 T），`resident-v2-publishers.test.mjs`（第 8 段按 S 的树发绿；S 取不到不发绿；扫描发布者 S ≠ H 时不比 base），`test_prepare_workspaces_v2.py`（真实 git：试合并 S 放进 `refs/whimwren-test/<S>`，解析、父提交核对、候选取引用；回执字段），`job-v3.test.mjs`（S 没有默认值）。
 - 常驻层：`s-not-h-resident.test.mjs`（`ledger.mjs` 与 `derive-batch.mjs` 的 batch key 有无 S 都相等），`engine-v2.test.mjs`（S 随 subject 传给推导，描述符写 S，推导报别的 S 就拒）。
 - `build-bundle.ps1`：`test-build-bundle.ps1` 加 S ≠ H 一例（本地仓库里造一个 [T, H] 的合并提交作 S）。
 
 ### 38.7 独立审核（规则 01d4ba7d）
 
-第 1 轮：ACCEPT-WITH-FIXES（1 BLOCKER、1 MAJOR、3 MINOR、7 NIT）。S = H 的作业 id、认领记录 `/1`、batch key、描述符和 bundle 字节（空的 `--glob=refs/clued-test/*` 不改 bundle）逐一核对不变；三种语言的引用前缀、引用列表哈希、父提交顺序一致。处理：
+第 1 轮：ACCEPT-WITH-FIXES（1 BLOCKER、1 MAJOR、3 MINOR、7 NIT）。S = H 的作业 id、认领记录 `/1`、batch key、描述符和 bundle 字节（空的 `--glob=refs/whimwren-test/*` 不改 bundle）逐一核对不变；三种语言的引用前缀、引用列表哈希、父提交顺序一致。处理：
 
 - B1：受保护的 `scripts/ci/whimwren-work-admission.test.mjs` 有两处调用没传 S。已补；同一个测试的控制对部分原本就因 3a（第 8 段读规则集和试合并）和 C4（已在 GitHub 上的角色不再发布）在 main 上失败，一并跟上。本 PR 因此属于受保护层。
 - M1：`job-v3.test.mjs` 钉的 `TEST_COMMIT_NOT_HEAD` 文本、`test-build-bundle.ps1` 缺 `$TestPrefix`，随 bundle 部分一起改，并补 S ≠ H 的用例（见 38.6）。
@@ -3391,7 +3391,7 @@ Owner 要做的全部事情：① 授权服务端迁移（发布流程：备份 
   - 任一条不满足：零副作用 `TRAIN_SINGLE_GREEN_NOT_PROVEN`，批次停在 B，等下一次第 10 段。
 - `startup.mjs:28` 把已装策略的 `train.enabled` 作为 `trainMode` 传给发布者；只有 `on` 时 `rulesetDecision` 才接受 `strict=false` 加只有 merge。
 - **检查说明**（设计 §5.3 第 6 条）：summary 写 `front PR #<n>, head <H>, main@<T>, tested <S> (tree <树>)`，S = H 时写 `tested head`。这是给第 10 段、审核和 Owner 在 GitHub 上直接读出 T 与 S 用的；撤销不依赖它：`revokeCheck` 读回比较的是这次撤销自己写的标题和说明（`github.mjs:350-358`）。
-- **touch green**：第 8 段（`independent-control-checks-v2/startup.mjs:17` 已持有节点的 CI Binding 令牌）settled 之后、同一次运行内，先读 holders 确认这个认领仍是位置 1，再调 `clued_work_merge_slot_touch_v1`（`ci_state: green`，`hard_cap_minutes` 取策略）。服务端对同一 head 只认第一次 green，给 30 分钟合并（迁移 `20261010112852`:145，`20261009010000`:69），仍受硬上限和租约约束。touch 失败不撤绿、不改结局，只记日志和回执。
+- **touch green**：第 8 段（`independent-control-checks-v2/startup.mjs:17` 已持有节点的 CI Binding 令牌）settled 之后、同一次运行内，先读 holders 确认这个认领仍是位置 1，再调 `whimwren_work_merge_slot_touch_v1`（`ci_state: green`，`hard_cap_minutes` 取策略）。服务端对同一 head 只认第一次 green，给 30 分钟合并（迁移 `20261010112852`:145，`20261009010000`:69），仍受硬上限和租约约束。touch 失败不撤绿、不改结局，只记日志和回执。
 - **列车关着时拒绝 S ≠ H**（§38.8 m3）：第 1 段（`formal-work-admission-check-v2/publisher.mjs`）和第 8 段在 `trainMode` 不是 `on` 时，对 `isTrainFrontJobV2` 的作业零副作用拒绝 `TRAIN_FRONT_JOB_WITHOUT_TRAIN`（干净终止，进 `stage-fact.mjs` 与 `classify.mjs` 的码表）。§38.8 的 n2（`refs.mjs` 和 staged 发布者前后两次读到的 `base.sha` 相同）、n3（读到的 PR base 写进准入事实）在同一个 PR 里做。
 - **验收**：on 加 `strict` 关加只有 merge 时发绿；off、shadow 下 `strict` 关仍是 `STRICT_OFF_WITHOUT_TRAIN`；以下各自零副作用不发绿：两个 holder，证明属于别的 PR、别的 H、别的 T 或上一任车头，证明早于成为车头的时刻或过期，证明之后别的 PR 有更新，改 on 之后没有以 on 模式完成全量清扫（只有影子清扫也算没有），台账有未确认撤销；说明逐字；touch green 只在 settled 后调一次，失败不撤；S ≠ H 作业在 off、shadow 下第 1、8 段都拒；三份码表一致。
 
@@ -3430,21 +3430,21 @@ Owner 要做的全部事情：① 授权服务端迁移（发布流程：备份 
   - `touch running`：两次。第一次在开车头批次的那一次第 10 段（上一条“硬上限”）；第二次在车头批次的第 1 段（`formal-work-admission-check-v2/startup.mjs:14`），它的检查 settled 之后，刷新 running 时钟；`hard_cap_minutes` 都取 `train.slotHardCapMinutes`（60–180）。第 2–7 段没有令牌，不再刷新：批次从第 1 段起超过 90 分钟时（第 2–7 段上限合计 130 分钟，`layout.mjs:83-88`），位子在第 8 段之前过期，这一批以没就绪结束、不发绿。实际批次约 20 分钟（v0.2 §5），接受这个残余。
   - `touch green`：第 8 段 settled 之后（41.2）。两次 touch running 的第二次和 touch green 认持有者与第 8 段的绿同一个投影（`train-rules.mjs#projectedHolderForJob`）：一个 Task 绑了多个 PR 时 holders 没有单一 `pr`，按 CI head 认这个 PR（ADR 0028 §6）。
   - `touch failed`：第 3、5、7 段没有令牌，所以由批次结束后的第一次第 10 段报，但依据是执行器自己的账本，不是 GitHub 上的检查：train-run 作业（合同升 `/2`，C# 边界同步）带上 `frontOutcome`（PR、H、S、attempt、终局码；第 10 段只按 PR、H、S 认它指哪一批，§85 第 5 项）。执行器只在这一批是车头批次、账本说它已最终失败（不会再有 attempt 2）、失败属于 PR 本身（失败表 `deterministic-pr`，不是基础设施）时才填。第 10 段再核 holders 里这个认领仍是位置 1、PR 当前 head 仍是 H，才报 failed；服务端退位并发 CI 失败通知（迁移 `20261010112852` 的 failed 分支）。在此之前位子按 running 时钟占着，最多多占一个 `maintenanceEveryMs`。
-  - adopt：第 10 段看到车头 PR 已合入、合并提交恰好 [T, H]、树等于 S 的树，调 `clued_work_claim_adopt_v1`（`pr_ref`、`merge_sha`）。树不同：`TRAIN_LANDED_TREE_MISMATCH`，写 PAUSE 请求、通知 Owner、不 adopt（v0.2 §3.3 第 2 条）。
-  - return：第 10 段看到车头 PR 关闭未合入，调 `clued_work_merge_slot_return_v1`。车头换了 head 不 return：新 head 原位当车头，旧绿撤销。
+  - adopt：第 10 段看到车头 PR 已合入、合并提交恰好 [T, H]、树等于 S 的树，调 `whimwren_work_claim_adopt_v1`（`pr_ref`、`merge_sha`）。树不同：`TRAIN_LANDED_TREE_MISMATCH`，写 PAUSE 请求、通知 Owner、不 adopt（v0.2 §3.3 第 2 条）。
+  - return：第 10 段看到车头 PR 关闭未合入，调 `whimwren_work_merge_slot_return_v1`。车头换了 head 不 return：新 head 原位当车头，旧绿撤销。
   - 结束已关闭的绑定（ADR 0028 §6）：持有者绑了多个 PR 时，第 10 段逐个读这些 PR 选车头；其中 GitHub 已合入的调 adopt（`merge_sha` 取 GitHub 的合并提交），已关闭未合入的调 return，本轮落地刚答过的不再问。Native 只在 adopt、return 时把 PR→Task 绑定结束，持有者自己合入就释放认领，没有这一步绑定会一直“进行中”；Task 还有别的打开的 PR 时服务端不还位（`20261108161615`:283）。选车头：CI head 所在的 PR；没有 PR 在这个 head（作者推了新提交）就取最小 PR 号，与没有 CI head 时一样；多于一个才不选。
   - 保活：第 10 段每次运行一次（下一条）。
   - 只有 ACTIVE 节点（41.6）。写端口加进 `merge-slot-native.mjs`（Source B）和 Native 端口（Source A）。
 - **服务端（一次迁移）**：
   - adopt_v1、return_v1、touch_v1 不改（`20261006120000`:189、:223，`20261010112852`:79）。
-  - **排队认领保活**：新函数 `clued_work_merge_queue_keepalive_v1(p_token_hash, {scope, repository, pr_refs})`，只认 ci-admission 角色的 Binding（同 touch），加进 CI 签名白名单。`pr_refs` 是调用方刚从 GitHub 读到、仍打开的 PR，最多 50 个。函数在 `work_claim_lock` 下先调 `work_claim_expire_due`：过期是惰性的（`20261001060000`:157-165），而队列把过了 `expires_at` 的 ACTIVE 认领照样算在内（`20261009080000`:74-76），所以不先过期就会把已过期的租约续活。然后只对这个 scope、这个仓库 merge ref 的队列里（41.5 记下的车头和算出的等候者）、`expires_at > now`、`bound_pr` 在列表里的认领：`expires_at := greatest(expires_at, least(now + lease_seconds, hard_deadline_at))`。不改 `lease_version`、续期次数、`progress_refs`、fence、`merge_slot_at` 和 CI 时钟；不碰已过期、已出队、不在队列里的认领；永远不超过 24 小时硬截止（表约束也挡着）。每个认领每小时最多一条回执 `WORK_CLAIM_QUEUE_KEPT_ALIVE`。到了硬截止的认领照旧过期出队；PR 页面提前 2 小时提醒持有者重新认领（按优先级重新排位）。盲区：别的 scope（例如 global）里的排队认领不在常驻层运行的 scope 里，holders 看不到，也不被保活（v0.2 §5 末条的同一盲区）。
+  - **排队认领保活**：新函数 `whimwren_work_merge_queue_keepalive_v1(p_token_hash, {scope, repository, pr_refs})`，只认 ci-admission 角色的 Binding（同 touch），加进 CI 签名白名单。`pr_refs` 是调用方刚从 GitHub 读到、仍打开的 PR，最多 50 个。函数在 `work_claim_lock` 下先调 `work_claim_expire_due`：过期是惰性的（`20261001060000`:157-165），而队列把过了 `expires_at` 的 ACTIVE 认领照样算在内（`20261009080000`:74-76），所以不先过期就会把已过期的租约续活。然后只对这个 scope、这个仓库 merge ref 的队列里（41.5 记下的车头和算出的等候者）、`expires_at > now`、`bound_pr` 在列表里的认领：`expires_at := greatest(expires_at, least(now + lease_seconds, hard_deadline_at))`。不改 `lease_version`、续期次数、`progress_refs`、fence、`merge_slot_at` 和 CI 时钟；不碰已过期、已出队、不在队列里的认领；永远不超过 24 小时硬截止（表约束也挡着）。每个认领每小时最多一条回执 `WORK_CLAIM_QUEUE_KEPT_ALIVE`。到了硬截止的认领照旧过期出队；PR 页面提前 2 小时提醒持有者重新认领（按优先级重新排位）。盲区：别的 scope（例如 global）里的排队认领不在常驻层运行的 scope 里，holders 看不到，也不被保活（v0.2 §5 末条的同一盲区）。
   - **记下车头、按优先级排位**：41.5。
   - **节点 Source 记录**：41.6。
 - **验收**：S 只来自清扫确认之后的第 10 段；带 S 的 subject 在 `20-plan-intent` 之前就留在本地；S 取不到时干净结束、重读、算第二次；开批次的第 10 段先报 running，剩余时间按 running 时钟、硬上限和租约算，不够不开（等了 40 分钟的车头也不会在第 1 段过期）；running 在开批次的第 10 段和第 1 段、green 在第 8 段、failed 在批次后的第 10 段，各自先核 holders；failed 只按 `frontOutcome` 报，非车头批次的失败、还会有 attempt 2 的失败、基础设施失败都不报；树不同就停车、不 adopt；return 只在关闭未合入时；STANDBY 和不当班的运行不写 Whimwren。§38.8 列的 S ≠ H 测试补齐：桥签发、HEAD = S ≠ H 的 worker 工作区、placement 密封候选的 HEAD 与打包内容（S、H、T）、C# 同批核对（`PureTestsV2.cs`）。迁移的 DB 测试：保活先过期再续、不复活已过期的租约、不动续期次数和 fence、不过硬截止、只认 ci-admission、不在队列里的认领不动、回执限频。
 
 ### 41.5 优先级（Decision `3dcb583b`，取代 `a5ea4be3`）
 
-- **来源**：PR 的工作认领所指 Whimwren Task（认领的 `task_id`）的记录优先级 `public.clued_memories.priority`：`smallint`，默认 0，取值 0–100（迁移 `20260824014005`:11、:64）；Task 列表的索引按 `priority desc` 排（同文件 :95-98），所以数值大为高。2026-10-31 生产里在用的 Task 取值为 0、5、40。Task 没有截止日期字段（同日只读核对：表列与 `type_fields` 都没有），`a5ea4be3` 选的“截止日期”因此作废，Owner 改选优先级。
+- **来源**：PR 的工作认领所指 Whimwren Task（认领的 `task_id`）的记录优先级 `public.whimwren_memories.priority`：`smallint`，默认 0，取值 0–100（迁移 `20260824014005`:11、:64）；Task 列表的索引按 `priority desc` 排（同文件 :95-98），所以数值大为高。2026-10-31 生产里在用的 Task 取值为 0、5、40。Task 没有截止日期字段（同日只读核对：表列与 `type_fields` 都没有），`a5ea4be3` 选的“截止日期”因此作废，Owner 改选优先级。
 - **只排车头后面**：车头不受影响，任何 PR 都不能排到车头前面，所以绕不过“只有一个绿”（§22.5）。
 - **次序**：优先级高的在前；同一优先级按入队时间，再按 claim_id。等候者的次序每次读取时按 Task 当时的优先级算。
 - **车头在交接时定下**：今天的队列在读取时按入队时间算（`20261009080000`:90-91）；`work_claim_merge_queue_v1` 只记最后一个离开的条目（`head_left_at`、`left_queued_at`、`left_claim_id`，同文件 :35-42），出队靠与它比较入队次序，当前车头没有记下。迁移给这张表加两列（当前车头 claim、`since`），给认领加出队时刻。每次读队列的调用（认领视图、holders、touch、verify、保活）先在 `work_claim_lock` 下检查记下的车头是否已离开（释放、过期、去掉 merge ref、位子过期）；离开了就在同一次写里按当时的次序选出下一个车头并记下，离开者记出队时刻；新车头的位子按 `since` 算已经过期的，同样记出队、再选下一个。之后的读取只读记下的车头，不再重选。改优先级、切换 `fifo`/`priority` 都不改变当前车头，只影响下一次交接。
@@ -3464,7 +3464,7 @@ Owner 要做的全部事情：① 授权服务端迁移（发布流程：备份 
 
 ### 41.6a ci-admission 自动接班（Decision `199cf3de`，取代 `06cd3dd4`、`231a5dd9`）
 
-- **现状**：交接只有 Owner 的一键移交：Native 两步 `clued_binding_role_handover_confirmation_issue_v1`、`clued_binding_role_handover_v1`（迁移 `20261023010000`:370、:419），第 2 步要求同一 Native 会话的一次性确认；检查在 `binding_role_handover_check_v1`（:332-349：来源持有且不是停车位，目标有效、有 `context:read`、还没有 ci-admission，交接后不会有第二个常驻节点持有者）；交接在 advisory 锁 `clued-binding-role:<owner>:ci-admission` 下做（:457）；新记录 5 分钟后生效（`binding_role_activation_delay_v1`，:55）。服务端今天不记任何节点的活动，节点现有的 Whimwren 调用也都当不了心跳：
+- **现状**：交接只有 Owner 的一键移交：Native 两步 `whimwren_binding_role_handover_confirmation_issue_v1`、`whimwren_binding_role_handover_v1`（迁移 `20261023010000`:370、:419），第 2 步要求同一 Native 会话的一次性确认；检查在 `binding_role_handover_check_v1`（:332-349：来源持有且不是停车位，目标有效、有 `context:read`、还没有 ci-admission，交接后不会有第二个常驻节点持有者）；交接在 advisory 锁 `whimwren-binding-role:<owner>:ci-admission` 下做（:457）；新记录 5 分钟后生效（`binding_role_activation_delay_v1`，:55）。服务端今天不记任何节点的活动，节点现有的 Whimwren 调用也都当不了心跳：
   - 常驻服务按服务 SID 封了出站（§8，`WhimwrenCIResident-BlockOutbound`）；
   - 第 11 段探测在 ACTIVE 上 30 分钟一次（`role-probe.mjs:7`），要求没有 HALT、没有 PAUSE、没有未结束的批次（`executor.mjs:1158`），暂停接新时被挡（`:1112`），字节漂移时先 HALT 返回（`:1161-1162`），代理忙时推迟（`:1170`）；
   - 第 10 段在列车关着时不跑（`executor.mjs:1316`、`train.mjs:18`），间隔可设到 60 分钟（`policy.mjs:132`）；
@@ -3475,14 +3475,14 @@ Owner 要做的全部事情：① 授权服务端迁移（发布流程：备份 
   - 用什么：每个节点一个只能发心跳的连接（新 scope，只能调心跳函数，读不了 context，也做不了别的），由 Owner 在 `/bindings` 上建，挂到该节点的 CI 连接名下（两步确认）。服务端把令牌绑定到这个节点，载荷里的节点名一律不用。
   - 令牌放哪：今天的 secrets 目录不给 Owner 读（`install-resident.ps1` 的 `Get-AclPlan`），安装脚本和 `companion.json` 也没有心跳令牌的位置。新增安装参数 `-HeartbeatTokenFile`：Owner 从 `/bindings` 下载令牌，随 UAC 安装放进新目录 `secrets\heartbeat\`（SYSTEM 与 Administrators 完全控制，Owner 只读），companion 从那里读。选这个、不选 SYSTEM 代发：companion 本来就在 Owner 会话里，代发要再加一个提权组件和一条通道。代价是 Owner 会话里跑的 Agent 也读得到令牌。可以接受，因为它只能发心跳：拿到它的人既不能读 context，也不能碰 CI、GitHub 或认领。残余风险：他能伪造自报 `HALTED` 或 `PAUSED`，让这个节点永不被自动交出；或者连续 30 分钟伪报“服务没在运行”，促成一次交接。后者只会交给 Owner 标过资格、心跳健康的某个其他节点，受“不自动交回”约束，并且有回执和 @Owner。
   - 令牌出问题不当失联处理：companion 连续 3 次心跳失败，或令牌过期、被拒，就发 Windows 通知请 Owner 换令牌。服务端照常按失联判断（它分不出来），所以 Owner 要在 30 分钟内处理，或先关总开关。
-  - 调什么：CI 门的动作 `ci_node_heartbeat`（经 `clued_work_verify_v1`，第 2 步 b 迁移 `20261031090000_merge_train_failover_v1.sql`；最初设想的单独函数 `clued_ci_node_heartbeat_v1` 未采用）。时刻由服务端写，节点改不了。另记自报：`ciSourceManifestSha256`（取自状态快照的 `versions.windows.ciSourceManifestSha256`，即执行器实际在跑的 Source，不取 companion 自己的配置）；模式（`ACTIVE`、`STANDBY`、`UNCERTAIN`）；最近一次探测结果；`HALTED`（任何码；`haltCode` 与时刻取自 `status.halt`，它只有 `{code, at}`，出事批次的 PR 与 head 取自 `status.current`，都供 Owner 看）；`PAUSED`；`INTAKE_PAUSED`（带 `until`，服务端截到 `now + 200 分钟`）；服务是否在运行（companion 查 SCM）；状态快照的年龄。只认每个节点最新的一条自报。
+  - 调什么：CI 门的动作 `ci_node_heartbeat`（经 `whimwren_work_verify_v1`，第 2 步 b 迁移 `20261031090000_merge_train_failover_v1.sql`；最初设想的单独函数 `whimwren_ci_node_heartbeat_v1` 未采用）。时刻由服务端写，节点改不了。另记自报：`ciSourceManifestSha256`（取自状态快照的 `versions.windows.ciSourceManifestSha256`，即执行器实际在跑的 Source，不取 companion 自己的配置）；模式（`ACTIVE`、`STANDBY`、`UNCERTAIN`）；最近一次探测结果；`HALTED`（任何码；`haltCode` 与时刻取自 `status.halt`，它只有 `{code, at}`，出事批次的 PR 与 head 取自 `status.current`，都供 Owner 看）；`PAUSED`；`INTAKE_PAUSED`（带 `until`，服务端截到 `now + 200 分钟`）；服务是否在运行（companion 查 SCM）；状态快照的年龄。只认每个节点最新的一条自报。
   - 状态及时：执行器在 HALT、PAUSE、暂停接新 latch 的同一 tick 把它写进状态快照；companion 看到状态变了就立即补发一次心跳，不等 10 分钟。
   - 报不出状态的情况：服务停了、服务进程不在了（快照很旧）、字节漂移检出到 HALT 写下之间、快照读不出。这些情况下心跳照发，状态写 `UNKNOWN`，并带“服务是否在运行”和快照年龄；服务端只按下面“失联”的第二种情形判断它们，不因单独一次 `UNKNOWN` 交接。代理忙只影响探测，不影响心跳。
   - 快照的新旧：服务进程里已有的 `startStatusTimer`（`status.mjs:162`，`service-main.mjs:96`）每 15 秒重写一次快照，不靠 tick，所以长段里快照照样是新的。快照新只能证明服务进程活着，不能证明执行器没卡住；卡在一段里的执行器由那一段自己的上限和 HALT 处理，不算失联。
   - holders 不改：入参不变（`20261010112852`:169 拒绝多余入参），不写任何记录；第 11 段探测仍是 `role-probe-entry.mjs:1` 说的只读入口，结果仍要求 `sideEffects === 0`（`executor.mjs:1173`），照今天的规则跑，不挪位置。holders 的回答在角色检查之后加 `nodes`、清扫水位和看门狗时刻，只有持有者读得到。
-- **资格**：Owner 在 `/bindings` 上把连接标为“可自动接班的常驻节点”，并给出次序（新的每连接字段，例如 `resident_failover_rank`，空表示不可自动接班）。设置、取消和改次序与 `clued_binding_role_set_v1` 一样走两步一次性确认（`20261023010000`:248 起，确认核对在 :270-282），回执记谁、何时、次序。今天标两个：aa4969fb（TURING）与 44dc0846（DESK-W-591）；以后加节点时由 Owner 一并标；取消标记就退出。没标的连接永远不会被自动选中。
+- **资格**：Owner 在 `/bindings` 上把连接标为“可自动接班的常驻节点”，并给出次序（新的每连接字段，例如 `resident_failover_rank`，空表示不可自动接班）。设置、取消和改次序与 `whimwren_binding_role_set_v1` 一样走两步一次性确认（`20261023010000`:248 起，确认核对在 :270-282），回执记谁、何时、次序。今天标两个：aa4969fb（TURING）与 44dc0846（DESK-W-591）；以后加节点时由 Owner 一并标；取消标记就退出。没标的连接永远不会被自动选中。
 - **总开关**：每个账户一个“自动接班”开关，默认关，改它同样走两步确认。第 2 步迁移时各节点还跑旧包、不发心跳，所以要等第 9 步影子复核之后、每个标了资格的节点都装上新包并正常发心跳，Owner 才打开（41.9）。关着时看门狗照算、照告警，不交接。
-- **看门狗**：`pg_cron` 每分钟跑一次 `clued_private.ci_admission_failover_tick_v1()`，作业名 `clued-ci-admission-failover`，写法同 `20261004120000`:366 的 `cron.schedule`。交接要同时满足：
+- **看门狗**：`pg_cron` 每分钟跑一次 `whimwren_private.ci_admission_failover_tick_v1()`，作业名 `whimwren-ci-admission-failover`，写法同 `20261004120000`:366 的 `cron.schedule`。交接要同时满足：
   - 总开关开着，常驻节点持有者 X 是有资格的连接；
   - X 失联，两种情形都算：
     - 最近一次心跳早于 30 分钟前（3 个间隔）。Owner 注销也落在这里：companion 随之停下（§8.4，AtLogOn），而节点没有 companion 干不了活（打 bundle、轮询），所以算失联；
@@ -3495,7 +3495,7 @@ Owner 要做的全部事情：① 授权服务端迁移（发布流程：备份 
   - X 最近一条**读得出的**自报不是 `PAUSED`，也不是未到期的 `INTAKE_PAUSED`：`UNKNOWN` 不算读得出，往前找最近一条读得出的。这样的持有者永不被自动交出，三种触发都一样。暂停是有意的停：Owner 的急停、树不同时的自动 PAUSE（41.4）、companion 兜底的暂停（41.7）、升级与回退（41.9）；
   - 没有冷却（迁移 `20261115100000`，2026-11-15 起；原为 6 小时）：交出过角色的节点只要符合下面的目标条件就可选。原来的 6 小时冷却连 Owner 的计划内移交也算，两节点时每次计划内交接（升级、维护、切回）之后 6 小时没人接班（2026-11-15 生产实测：TURING→DESK→TURING 之后两台都在冷却）。它要防的两件事已有别的规则管：自动交接之间来回抖由“不自动交回”（见下，到被交出的节点重新连续健康满 30 分钟为止）挡；Owner 有意交出、还没修好的节点不健康、不是同一 Source，本来就不是候选。Owner 想让一个健康节点暂不接班，就暂停它或取消它的资格；
   - 存在目标 Y：有资格、不是持有者、20 分钟内有心跳、自报模式是 `STANDBY` 且最近一次探测结果为 `not-held`、自报状态不是 `HALTED`、`PAUSED`、`INTAKE_PAUSED`、`UNKNOWN`、Source 与 X 最近记下的相同，并与其余 24 小时内有心跳的常驻节点都相同（这里的常驻节点指所有发心跳的常驻节点，不只是标了资格的；全部常驻节点同一个 Source，与 41.6 开车条件一致；没有记录的节点不比）。按 Owner 的次序取第一个这样的 Y。这就是“目标节点在线”的核对。
-- **交接**：与一键移交同一条服务端路径：把 `clued_binding_role_handover_v1` 的核心拆成一个私有函数，一键移交和看门狗都调它。核心函数显式接收 owner（`pg_cron` 里没有 `authorization_owner_v12()`），取同一把 advisory 锁（`20261023010000`:457），同样过 `binding_role_handover_check_v1`；X 的记录当场结束，Y 得到用途 `resident-node`、5 分钟后生效的记录；停车位和别的持有者不动；任何时候至多一个常驻节点持有者。
+- **交接**：与一键移交同一条服务端路径：把 `whimwren_binding_role_handover_v1` 的核心拆成一个私有函数，一键移交和看门狗都调它。核心函数显式接收 owner（`pg_cron` 里没有 `authorization_owner_v12()`），取同一把 advisory 锁（`20261023010000`:457），同样过 `binding_role_handover_check_v1`；X 的记录当场结束，Y 得到用途 `resident-node`、5 分钟后生效的记录；停车位和别的持有者不动；任何时候至多一个常驻节点持有者。
 - **审计与通知**：每次自动交接写回执 `CI_ADMISSION_AUTO_HANDOVER`，主体记“服务端看门狗”（不是 Native 会话），带 X、Y 和所有标了资格的节点的最近心跳与自报；同时写一条 Whimwren Note。算力面板只有 GitHub 令牌（`scripts/ci/self-hosted/compute_panel.py` 文件头），读不到 Whimwren；Y 可能没有打开的 PR，Y 的执行器在新记录生效前的 5 分钟里也没有角色。所以由 Y 的 companion 直接转达：心跳的回答带上这次自动交接，companion 用 Owner 的 gh 登录在算力面板的 Issue 里发一条带标记的评论（`<!-- whimwren-auto-handover:<回执 id> -->`，每个回执只发一次），评论里 @Owner；算力面板认这个标记，把它列进自己的动态，不重复 @。
 - **看门狗自己活着**：每次 tick 记下时刻，心跳的回答带上它；companion 读到超过 5 分钟没有 tick，就在 PR 页面状态里写“自动接班看门狗未运行”，并发 Windows 通知。
 - **不自动交回**：被自动交出的 X 不再被自动选中，直到 X 重新连续健康满 30 分钟（规则 `rejoin_steady_minutes`，迁移 `20261115120000`），或 Owner 做过一次涉及 X 的手动交接（交给 X，或从 X 交出）；这只解除 X 自己，不解除别的节点。Owner 随时可以用一键移交改回。
@@ -3523,11 +3523,11 @@ Owner 要做的全部事情：① 授权服务端迁移（发布流程：备份 
 ### 41.8 守队程序，以及随车的常驻层改动
 
 - **守队程序（Decision `86008583`）**：main `35c41fd6` 的 `.github/workflows/` 里还没有它。它在 `.github/**` 下，要 protected-change Grant。
-  - 每次运行先读 `rules/branches/main`。读不到、没有 `required_status_checks`（应急停用）或 `CLUED_MERGE_ADMISSION_STATE` 是 `frozen`：什么都不做，两种模式都一样。
-  - 非列车模式（`strict` 开）：定时工作流，用现有的 clued-admission App；打开的 PR 当前 head 上六项必需检查加项目 CI 都绿，就钉住 head 合入；队首的分支落后时更新它的分支。
+  - 每次运行先读 `rules/branches/main`。读不到、没有 `required_status_checks`（应急停用）或 `WHIMWREN_MERGE_ADMISSION_STATE` 是 `frozen`：什么都不做，两种模式都一样。
+  - 非列车模式（`strict` 开）：定时工作流，用现有的 whimwren-admission App；打开的 PR 当前 head 上六项必需检查加项目 CI 都绿，就钉住 head 合入；队首的分支落后时更新它的分支。
   - 列车模式（`strict` 关）：不再更新任何分支；只合车头：当前 head 带 App 5368905 的 `whimwren-merge-slot` 成功、六项加项目 CI 全绿的那个 PR，钉住 head，`merge_method` 只用 merge。符合条件的 PR 多于一个（违反 R-b）就什么都不合、通知 Owner。只测车头时项目 CI 是否都会在车头上跑：未核实。
   - 验收：两种模式各自的合并与更新分支；`strict` 关时绝不更新分支、绝不 squash 或 rebase；两个候选时不合；规则集停用、读不到或 `frozen` 时两种模式都不动。
-- **每次发布的 binding（Decision `b30b1b79` 第 3 项）**：第 8 段 `publisher.mjs:106-112` 和第 1 段 `formal-work-admission-check-v2/publisher.mjs:84-87` 的 binding 都含整个 `mergeSlot`（含 `until`）和 `claimExpiresAt`。持有者在批次中途续期、保活或 touch 改了位子时钟，写前写后两次 binding 就不同，批次作废；`scripts/hooks/clued_work_claim_guard.py:918-921` 因此要求推送之前先入队、续够租约。两处都改为与 `sourceBinding`（`publisher.mjs:115-119`）一样只比 `state`、`ref`、`tip`、`queueHead`，去掉 `claimExpiresAt`。新鲜度仍要求租约没过（第 8 段 `publisher.mjs:86`，第 1 段同文件 :83）。之后钩子里 90 分钟租约的要求可以放宽（文档跟进）。
+- **每次发布的 binding（Decision `b30b1b79` 第 3 项）**：第 8 段 `publisher.mjs:106-112` 和第 1 段 `formal-work-admission-check-v2/publisher.mjs:84-87` 的 binding 都含整个 `mergeSlot`（含 `until`）和 `claimExpiresAt`。持有者在批次中途续期、保活或 touch 改了位子时钟，写前写后两次 binding 就不同，批次作废；`scripts/hooks/whimwren_work_claim_guard.py:918-921` 因此要求推送之前先入队、续够租约。两处都改为与 `sourceBinding`（`publisher.mjs:115-119`）一样只比 `state`、`ref`、`tip`、`queueHead`，去掉 `claimExpiresAt`。新鲜度仍要求租约没过（第 8 段 `publisher.mjs:86`，第 1 段同文件 :83）。之后钩子里 90 分钟租约的要求可以放宽（文档跟进）。
 - **“立即探测”请求**：`requests\` 新合同 `whimwren.independent-ci.resident-probe-request/1`，只调 `roleProbe.markUrgent()`（`role-probe.mjs:28`），不直接改模式；超过 1 小时的请求拒绝；读后改名归档。
 - 这几项与打包 Node 的改动 #949（main 上已合入，`a5345586`）同一轮安装（全部常驻节点）。#949 截至 2026-10-31 还没有装在任何节点（今天的 TURING 与 DESK 都还跑旧包）。
 - **验收**：第 1、8 段各有一例批次中途续期、保活或 touch 不再作废发布；`tip` 或 `queueHead` 变了照旧作废；请求只置 urgent；过期请求拒绝。
@@ -3967,7 +3967,7 @@ Windows 一侧也在受同一条链路的影响，但不是 WSL 乱跳的原因�
 
 **没有把撤回改成可重试（BACKOFF）。** 见任务回执：写后漂移时 GitHub 上已有一个 failure 检查（`sideEffects` ≥ 1），不可撤回，K(head, role) 与效果键也禁止重发，必须烧；写前漂移本来就是 `BLOCKED`、`sideEffects` 0、没有任何外部痕迹，而其原因（subject、认领、资格变化）是确定性的，等也不会变好；跨阶段重试需要保存签名结果、新增等待类和 Source/C# 边界改动，不在本次范围。
 
-**查实 #992 head 580f5dd8 第 3 段的 `full_admission_not_proven`（回执 `00001217-stage-terminal.json`，批次 key `d118b857…`）。** 能读到的证据：第 1 段 09:47:31Z SETTLED，`mergeQueue` 为 head、位置 1；第 2 段 09:52:39Z 收到结果；第 3 段 09:53:41Z `REVOKED`，`sideEffects` 2（创建加撤销），`reason` 为 `full_admission_not_proven`，**`reasonCodes` 为空**——扫描发布者把 `evaluatePr` 的失败原因压平成了这一个码，诊断被丢掉了（第 1 段发布者没有这个毛病）。Source 自己的观察日志和 journal（`state2effects-scan`）在普通用户读不到的目录里，所以**真实原因没法从回执确定**。从代码能排除的：仓库里的 Native 服务端 verify 和本地 evaluator 都不把合并槽状态放进 verdict，所以“槽过期”本身不会让准入变成未证明（本节的绑定放宽修的是另一个、可以确定的缺陷：槽状态翻转触发 `authorization_binding_changed`，即 #992 的第二次撤回）。同日更可疑的线索是 GitHub 本身不稳：09:37:11Z 的 train-run 就是 `GITHUB_TRANSIENT_UNAVAILABLE`，而评估器内部的任何 GitHub 读取错误（`githubJson` 不重试）都被 `evaluatePr` 吞成 `full_admission_unavailable`，在发布者里又被压平成 `full_admission_not_proven`——这与 #992 第三例（502）是同一条路径。已做的补救：①§49 的有界读重试覆盖评估器的 GitHub 读取；②扫描发布者现在把 `evaluatePr` 的原因（`admissionReason`）和脱敏诊断（`admissionDiagnostic`）写进撤销的 journal 记录和阶段结果，下一次回执里就有诊断码；③`full_admission_unavailable` 造成的撤回标题写“verification unavailable”。**是不是又一个缺陷：是**——“诊断被压平”本身是缺陷（已修）；**结案（主会话，Decision `4f5f35d3`）：** 主会话在 09:54:35Z 用 `clued_work_verify` 查过认领 `796078d6…`，当时是 `ACTIVE`，`expires_at` 为 11:07:28Z，所以“认领租约在 09:53 前后到期”被排除；结合 09:37 的 `GITHUB_TRANSIENT_UNAVAILABLE`，按 GitHub 暂时不可读、被压平成 `full_admission_not_proven` 结案，不再需要读 `state2`。
+**查实 #992 head 580f5dd8 第 3 段的 `full_admission_not_proven`（回执 `00001217-stage-terminal.json`，批次 key `d118b857…`）。** 能读到的证据：第 1 段 09:47:31Z SETTLED，`mergeQueue` 为 head、位置 1；第 2 段 09:52:39Z 收到结果；第 3 段 09:53:41Z `REVOKED`，`sideEffects` 2（创建加撤销），`reason` 为 `full_admission_not_proven`，**`reasonCodes` 为空**——扫描发布者把 `evaluatePr` 的失败原因压平成了这一个码，诊断被丢掉了（第 1 段发布者没有这个毛病）。Source 自己的观察日志和 journal（`state2effects-scan`）在普通用户读不到的目录里，所以**真实原因没法从回执确定**。从代码能排除的：仓库里的 Native 服务端 verify 和本地 evaluator 都不把合并槽状态放进 verdict，所以“槽过期”本身不会让准入变成未证明（本节的绑定放宽修的是另一个、可以确定的缺陷：槽状态翻转触发 `authorization_binding_changed`，即 #992 的第二次撤回）。同日更可疑的线索是 GitHub 本身不稳：09:37:11Z 的 train-run 就是 `GITHUB_TRANSIENT_UNAVAILABLE`，而评估器内部的任何 GitHub 读取错误（`githubJson` 不重试）都被 `evaluatePr` 吞成 `full_admission_unavailable`，在发布者里又被压平成 `full_admission_not_proven`——这与 #992 第三例（502）是同一条路径。已做的补救：①§49 的有界读重试覆盖评估器的 GitHub 读取；②扫描发布者现在把 `evaluatePr` 的原因（`admissionReason`）和脱敏诊断（`admissionDiagnostic`）写进撤销的 journal 记录和阶段结果，下一次回执里就有诊断码；③`full_admission_unavailable` 造成的撤回标题写“verification unavailable”。**是不是又一个缺陷：是**——“诊断被压平”本身是缺陷（已修）；**结案（主会话，Decision `4f5f35d3`）：** 主会话在 09:54:35Z 用 `whimwren_work_verify` 查过认领 `796078d6…`，当时是 `ACTIVE`，`expires_at` 为 11:07:28Z，所以“认领租约在 09:53 前后到期”被排除；结合 09:37 的 `GITHUB_TRANSIENT_UNAVAILABLE`，按 GitHub 暂时不可读、被压平成 `full_admission_not_proven` 结案，不再需要读 `state2`。
 
 **托管中继发布也适用（旧编号版本 8 的审核，建议 5）。** `slotBindingFor` 在 `boundary()` 里调用，而 `boundary()` 是本地发布（`publish`）和托管中继发布（`publishHosted`，`kind: 'hosted'` 的 `fresh` 边界，写前和写后各一次）共用的，所以中继路径上扫描角色（gitleaks、trivy、contract-placement）同样只绑槽的 `ref` 与 `tip`，槽的 `state`、`until`、`observed` 的变化不再使中继发布撤销；其余绑定字段、完整准入、租约新鲜度在中继路径上同样没动，非扫描角色（第 8 段等）仍绑整个槽。中继路径与本地路径的这一规则是同一个函数，不是两套；这条路径没有单独的离线测试（`publishHosted` 需要已安装的中继验证器），由 `slotBindingFor` 的单元测试与共用的 `boundary()` 覆盖。
 
@@ -4034,7 +4034,7 @@ Windows 一侧也在受同一条链路的影响，但不是 WSL 乱跳的原因�
 **为什么只放这一条。** `d94cd486` 对该文件只加了 gitleaks 一个来源（42 行，没有 trivy），所以只有一处命中；`cc353e29` 的第二条（trivy，5538）在 `d94cd486` 里不存在，不放。不改任何规则，不加全局、路径或正则放行。同一内容出现在别的提交里（例如 `e14db576`、`59fff541`，同一登记内容的其他提交）仍然被拒：放行绑定的是提交哈希，不是内容。
 
 **实现（与 `cc353e29` 两条同一条证明路径，推广到“每个提交一份钉值”）。**
-- `.gitleaks.toml`：`clued-reviewed-count: 733`，末尾追加那一条记录（前 732 条记录字节不变，新增常量 `PRIOR_732_RECORD_LINES_SHA256`；旧的 `ORIGINAL_730_RECORD_LINES_SHA256` 与两条一组的检查保持）。
+- `.gitleaks.toml`：`whimwren-reviewed-count: 733`，末尾追加那一条记录（前 732 条记录字节不变，新增常量 `PRIOR_732_RECORD_LINES_SHA256`；旧的 `ORIGINAL_730_RECORD_LINES_SHA256` 与两条一组的检查保持）。
 - `reviewed_gitleaks_historical.py`：每个已审核提交有自己的钉值表 `COMMITS`（目录、角色规格、单提交补丁的 sha256 和 blob）；`d94cd486` 的规格是 `cc353e29` 的 gitleaks 规格换提交（同一索引、行号、列区间、解码行区间、来源 blob、角色），另外两条规格都新增“整行字节（连 LF）”的 sha256 钉值，`verify` 逐条比较它，证明两个提交的第 3829 行逐字节相同（有篡改该钉值被拒的测试）。`verify` 仍然要求：目录/角色规格/补丁的字节与 blob 钉值一致，补丁里该行是新增行，规则命中恰一处且列区间一致，被匹配的是 `docker run` 的数字 uid:gid，来源与角色定义对得上。
 - `reviewed_gitleaks.py`：`EXPECTED_COUNT = 733`；按位置分段检查（前 730 / cc353e29 两条 / d94cd486 一条）；自检的四个历史回归（新提交、另一路径、另一行、真正的 curl 凭据）保留；“新提交”这一项另外显式用 `d94cd486` 自己的目录字节在一个新提交里再跑一遍，并要求报告里有该提交自己的发现（按 Commit 字段，不是只看文件名）。
 - `selftest-shim.mjs`：自检里的 git 垫片只多放行一条精确的 `d94cd486^ d94cd486` 目录补丁命令，其他提交对一律拒绝（新增测试覆盖）。
@@ -4054,7 +4054,7 @@ Windows 一侧也在受同一条链路的影响，但不是 WSL 乱跳的原因�
 **验证。** 用 CI 发行版里钉死的镜像 `ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0…bbb7`（`WhimwrenCI-Linux`，`--network none`、只读、`--cap-drop ALL`）和由新 `.gitleaks.toml` 生成的审核 ignore，对真实提交对象各扫一次：`d94cd486` 在 732 的 ignore 下 1 个发现（`curl-auth-user:3829`，即线上失败），在 733 的 ignore 下 0 个；`e14db576`、`59fff541` 在 733 下仍各 1 个发现（被拒）；`cc353e29` 在两份下都是 0 个。助手的物理自检（四个历史回归、`d94cd486` 自己的目录在新提交里的那一步、以及既有各项）在同一镜像里通过：`wsl -d WhimwrenCI-Linux`，钉死的镜像，每次 `docker run --network none`，临时目录；最终字节（助手 `a604c77c…`、历史模块 `ed2a1986…`、`.gitleaks.toml` `55d92990…`）下共 14 次物理扫描，`d94cd486` 那一步是第 13 次，报告里 14 项回归键全为 true。最后一次运行的报告落盘在 `work/independent-ci-resident-v1/evidence/gitleaks-733-physical-selftest.json`（只含自检返回的键值、镜像摘要、被测字节的 sha256、每次扫描的序号/网络模式/退出码/发现数，不含匹配文本或凭据）。运行历史：第一次尝试没有跑完——临时仓库里还没有调度提交和 role-probe 提交的对象，自检读 `fd101915` 时抛 ValueError，不是检测失败；补进这两个提交后重跑通过；用最终字节（助手 `a604c77c…`、历史模块 `ed2a1986…`）共跑了 4 次（其中一次专门数扫描：14 次、全部 `--network none`，d94cd486 那一步是第 13 次；最后一次生成上述落盘报告），结果相同。
 
 **后果与没做的（各项都有检查办法）。**
-1. **托管的 `gitleaks.yml` 及其登记没有改。** 它写死的 `.gitleaks.toml`、助手、提交集合、ignore 的摘要仍是 732 那一组（和提交 `8d2f207e` 放行 role-probe 那次一样，先改常驻 Source，托管那一代另行冻结）；要让托管路径也认这一条，需要新的 `gitleaks.yml` 代、新的登记（`clued-gated-proof-*`、`trusted-workflows`、`hosted-relay registry`、`gitleaks-732.yml` 夹具等）和独立审核。常驻 Source 用 `prepare.mjs` 里的钉值，不执行也不读 `gitleaks.yml` 里的这些摘要。
+1. **托管的 `gitleaks.yml` 及其登记没有改。** 它写死的 `.gitleaks.toml`、助手、提交集合、ignore 的摘要仍是 732 那一组（和提交 `8d2f207e` 放行 role-probe 那次一样，先改常驻 Source，托管那一代另行冻结）；要让托管路径也认这一条，需要新的 `gitleaks.yml` 代、新的登记（`whimwren-gated-proof-*`、`trusted-workflows`、`hosted-relay registry`、`gitleaks-732.yml` 夹具等）和独立审核。常驻 Source 用 `prepare.mjs` 里的钉值，不执行也不读 `gitleaks.yml` 里的这些摘要。
 2. **证明依赖 `d94cd486` 及其父提交 `8ea4da40` 在对象库里。** `verify_history` 读该提交的目录、角色规格和单提交补丁；`build-bundle.ps1` 按已装 Source 的 `.gitleaks.toml` 把每个审核提交按哈希从 origin 取成 `refs/reviewed/<sha>`，常驻准备再把它的整个闭包打包。`d94cd486` 目前只在 PR #991 的分支 `claude/gitleaks-midgen-reviewed-hold` 上可达（`cc353e29` 已在 main 里，没有这个依赖）。**检查项：#991 合入（或 `d94cd486` 在 main 上可达）之前不得删除或改写该分支**；否则 GitHub 可能不再按哈希提供它，打包或助手 fail closed。提示在哪里看得到（实测过的路径，不夸大）：(a) **`build-bundle.ps1` 的拒绝应答**是删分支后最早的失败处（阶段 `fetch-reviewed-commits-by-sha` 的 `GIT_STEP_FAILED`，或 `reviewed-store-readback` 的 `REVIEWED_COMMIT_NOT_IN_STORE`/`EXACT_REVIEWED_REF_SET_REQUIRED`），应答里新增 `hint` 字段（`reason` 仍是稳定错误码，`storeAttempts…` 起的键序不变）：当已审核集合含 `d94cd486` 时写出该提交、其父 `8ea4da40` 和分支名。git 的 stderr 不读，所以提示不能说“缺的就是它”，只说“集合里有它，只在该分支可达，分支被删或改写请恢复”；其他阶段、其他原因或不含该提交时 `hint` 为 null（`Branch-Only-Hint`，PS 5.1 测试 6 例）。直接运行脚本时应答在 stdout 可见；**常驻运行时脚本由 companion 启动，`companion.mjs` 的 `build-bundle`/`rebuild-bundle` 在退出码 2 且应答里的 `hint` 与固定文案精确相等时写一条 `bundle-refusal` 日志**（本机 `companion-log\relay-<日期>.jsonl`，字段只有 `at`/`kind`/`op`/`reason`/`hint`）。**只记录与固定文案精确相等的 hint**：固定文案是 `build-bundle.ps1` 的 `Branch-Only-Hint` 表里的那一条字面量，`companion.mjs` 的 `BUNDLE_BRANCH_ONLY_HINT` 是同一串，测试逐字节断言两边相同；任何其他 hint（不论字符是否“合法”）一律丢弃，脚本的其他输出一律不记，`reason` 只在是普通错误码时记；对请求的应答仍是 `BUNDLE_UNAVAILABLE`，日志失败不影响应答；`halt-timeouts.test.mjs` 覆盖固定文案被记录、两边一致、各种不是固定文案的值（含路径、URL、令牌形状）被丢弃、成功时不记、日志失败）。(b) Node 准备阶段 `REVIEWED_COMMIT_NOT_IN_STORE` 的**错误消息**（`notInStoreMessage`，只有缺失集合含该提交时才加提示，测试覆盖）；但适配器 `safe()` 对外只透出错误码，所以操作者看到的仍是码，消息只在直接调用准备函数或日志里可见。(c) Python 助手 `_ensure_reviewed_commits` 的 ValueError 带提示，但 `main()` 把所有 ValueError 压成固定文案 “Reviewed-finding verification failed; raw data intentionally withheld”（`--prepare-candidate` 与 `--output` 两条路径都是），所以 CLI 对外看不到。因此真正面向操作者的提示只有 (a)（直接运行脚本看 stdout，常驻运行时看 companion 日志）；`BRANCH_ONLY`（历史模块）、`BRANCH_ONLY_REVIEWED`（`prepare.mjs`）与 `Branch-Only-Hint` 内的表是同一份清单，分支合入后三处一起删。
 3. **同样内容的其他提交再出现就再需要 Owner 决定。** 例如 #991 分支被改写（rebase）后，新的提交哈希需要新的一条（733 → 734）。
 4. 这一条只对 `curl-auth-user` 在这一行有效；真正的 `curl --user 身份:口令` 仍被检出（自检的 `genuine_curl_credential_detection`）。
@@ -4111,9 +4111,9 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
 
 ### 53.7 runner hook（Task `5cee3629`）：不属于这一代 Source，在哪里修
 
-- 代码在 `scripts/runner/whimwren-runner-job-started.work-handover-native-admission-v1.mjs`（组件 `hook.runner-job-started` 1.0.1，`config/whimwren-components.json` 钉了 `content_sha256`），由每台自托管 runner 的 `ACTIONS_RUNNER_HOOK_JOB_STARTED` 在每个作业前运行。它**不在**常驻 CI Source 的闭包里：`source-closure.json` 只把旧的 `scripts/runner/clued-runner-job-started.mjs` 作为门禁的钉住输入，native-admission 这个 hook 文件不在其中，常驻层和 Source v2 都不加载它。所以旧编号版本 10 没有改它。
+- 代码在 `scripts/runner/whimwren-runner-job-started.work-handover-native-admission-v1.mjs`（组件 `hook.runner-job-started` 1.0.1，`config/whimwren-components.json` 钉了 `content_sha256`），由每台自托管 runner 的 `ACTIONS_RUNNER_HOOK_JOB_STARTED` 在每个作业前运行。它**不在**常驻 CI Source 的闭包里：`source-closure.json` 只把旧的 `scripts/runner/whimwren-runner-job-started.mjs` 作为门禁的钉住输入，native-admission 这个 hook 文件不在其中，常驻层和 Source v2 都不加载它。所以旧编号版本 10 没有改它。
 - 缺陷所在：`github()` 每个 GitHub 请求只发一次，`fetch failed` 或超时直接抛到 `main()`，被写成 `check failed: …` 并（enforced 时）拒绝作业；对改了工作流的 PR，Native 分支只认 `runnerAttempt === 1`，重跑（attempt 2）被拒，close/reopen 又因准入早于新 run 被判陈旧，所以一次网络抖动就用掉唯一一次运行，只能推新提交。
-- 应该在哪里修：在 `scripts/runner/` 出一个新的 hook 后继版本（例如 `…work-handover-native-admission-v2.mjs`，组件 1.0.2）：对只读 GET 做有界重试（5xx 与网络错误，指数退避，总时长在 `CLUED_RUNNER_HOOK_WAIT_SECONDS` 之内，令牌签发请求单独有界），并同时设计 `5cee3629` 正文里的恢复路径（同一 head 的准入在 reopen 后的首个 run 可用，或常驻层对已完成 head 在 reopen 时补发一次新的准入；都必须保持“一个提交一个检查只真跑一次”）。然后按该组件自己的流程：更新 `config/whimwren-components.json` 版本与摘要、`qualify-native-admission-candidate.mjs`、独立审核、精确 Source 接受、合入后由 Owner 在每台 runner 上按受保护机器流程安装，并用真实作业启动日志做资格确认。这是一条仓库 PR（主线），与常驻 Source 安装分开。
+- 应该在哪里修：在 `scripts/runner/` 出一个新的 hook 后继版本（例如 `…work-handover-native-admission-v2.mjs`，组件 1.0.2）：对只读 GET 做有界重试（5xx 与网络错误，指数退避，总时长在 `WHIMWREN_RUNNER_HOOK_WAIT_SECONDS` 之内，令牌签发请求单独有界），并同时设计 `5cee3629` 正文里的恢复路径（同一 head 的准入在 reopen 后的首个 run 可用，或常驻层对已完成 head 在 reopen 时补发一次新的准入；都必须保持“一个提交一个检查只真跑一次”）。然后按该组件自己的流程：更新 `config/whimwren-components.json` 版本与摘要、`qualify-native-admission-candidate.mjs`、独立审核、精确 Source 接受、合入后由 Owner 在每台 runner 上按受保护机器流程安装，并用真实作业启动日志做资格确认。这是一条仓库 PR（主线），与常驻 Source 安装分开。
 
 ### 53.8 安装旧编号版本 10 时要 Owner 批准的内容
 
@@ -4287,7 +4287,7 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
    - 读回在端口重试窗口里剩下的每个延迟点各做一次，因为副本可能稍后才出现。找到就采用（要求完全一致：App、名称、head、external_id、结论、title、summary），**永远不重发**。读回失败或一直没有副本，就保留原来的 5xx 码。其他状态码照旧不读回。
    - 端口里另外两个本身就是读的 POST（安装令牌的签发、GraphQL 的 force-push 读取），遇到 5xx 时会像连接中断一样在窗口内重发。
 2. **Native 读请求（`read-retry.mjs#readPost`、`entry-runtime.mjs#nativeReadPost`、`role-probe-entry.mjs`）。** 下面三类请求按 GET 的方式重试，预算和截止时间与 GitHub 读请求相同；重试记录为 `native_read_retry`。
-   - `clued_work_verify_v1` 的普通观测：没有 action、没有 `pr_ref`、`ci_dispatch` 缺省或为 false。这是服务端自己对观测的定义（迁移 `20261017215600`），也就是 native.current 的认领核验。
+   - `whimwren_work_verify_v1` 的普通观测：没有 action、没有 `pr_ref`、`ci_dispatch` 缺省或为 false。这是服务端自己对观测的定义（迁移 `20261017215600`），也就是 native.current 的认领核验。
    - 带只读 action 的调用：`revocations_list`、`independent_revocation_heads`。
    - merge-slot 的 holders RPC，包括 role probe（每次尝试仍是 10 s）。
 
@@ -4360,13 +4360,13 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
 ### 56.1 查到的事实（决定方案的前提）
 
 - **常驻 CI 拿不到续租所需的东西。**
-  - 常驻 CI 在 Native 的身份是 CI 准入 Binding（`secrets\ci-admission.token`）。它能调用的只有：`clued_work_verify_v1`、`clued_work_merge_slot_touch_v1`、`clued_work_merge_slot_return_v1`、`clued_work_merge_slot_holders_v1`（以及列车的保活、水位）。
-  - 加入合并队列的唯一办法，是持有者用 `clued_work_renew` 把 `merge:<repo>:main` 放进 `trigger_refs`（`apps/whimwren-cloud/worker/work-claims.ts`）。不是持有者 Binding 的调用方，必须带上认领的 `lease_key`。
+  - 常驻 CI 在 Native 的身份是 CI 准入 Binding（`secrets\ci-admission.token`）。它能调用的只有：`whimwren_work_verify_v1`、`whimwren_work_merge_slot_touch_v1`、`whimwren_work_merge_slot_return_v1`、`whimwren_work_merge_slot_holders_v1`（以及列车的保活、水位）。
+  - 加入合并队列的唯一办法，是持有者用 `whimwren_work_renew` 把 `merge:<repo>:main` 放进 `trigger_refs`（`apps/whimwren-cloud/worker/work-claims.ts`）。不是持有者 Binding 的调用方，必须带上认领的 `lease_key`。
   - `lease_key` 按合同只留在认领方会话里，不能写进文件、提交、记录或日志。续租还要求一个新的 `progress_ref`。
   - 结论：不改 Native，常驻 CI 既不能入队，也不能续租。
 - **批次中途续租不会作废批次。** 批次认领（`batch-claim-v2.mjs`）只比较 claim id、fence、epoch；续租只改 `expires_at`，算同一个 claim。第 8 段的 binding 也已不含 `until` 和 `claimExpiresAt`（Decision `b30b1b79` 第 3 项，§41.8）。
   - 所以“批次跑着时请持有者续租”是安全的提醒。
-  - 钩子 `scripts/hooks/clued_work_claim_guard.py` 里“renewing during the batch voids it”的说法已经过时，是文档后续（不属于本分支）。
+  - 钩子 `scripts/hooks/whimwren_work_claim_guard.py` 里“renewing during the batch voids it”的说法已经过时，是文档后续（不属于本分支）。
 - **常驻 App 不能补跑 workflow。** `github.mjs#credential` 要求安装令牌的权限集合恰好是 `checks:write`、`contents:read`、`pull_requests:read`（另有只读的 `actions_variables`、`environments`），没有 `actions:write`。
 - **今天入队后要等多久。**
   - 停靠后，没入队的批次按 `PARK_RETRY_MS`（10、20、40、80、120 分钟）重试。
@@ -4396,7 +4396,7 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
   - 观察和普通角色探测一样先写 `role-probe-intent`：换跑中途主机重启、断电或执行器崩溃，下次启动时以 `ROLE_PROBE_INTERRUPTED` 停机（`executor.mjs#roleProbeRecover`），要 Owner 复位。正常停服务（`STOP-REQUESTED`）会等当前 tick 跑完，不会触发。旧编号版本 11 ACTIVE 时停靠批次旁边不跑定时探测，现在批次停在 B 的前 30 分钟每次探测结束 30 s 后又观察，探测时间占比升高，这类停机的机会也随之升高。是否接受这个代价、或改成观察中断不停机，交 Owner 决定；本代不改恢复规则。（旧编号版本 13：Owner Decision `2907d858` 改成自动恢复，见 §57.1。）
 - **探测多回答什么。**
   - Source v2 的 `role-probe-run/2` 多一个 `watchPr` 字段；意图清单相应变成 `role-probe-intent/2`。
-  - 探测本来就读一次 `clued_work_merge_slot_holders_v1`。在值班的情况下，如果唯一的持槽者绑定的正好是 `<repo>#watchPr`，就回答 `ROLE_PROBE_HELD_WATCHED_HEAD`（`merge-slot-native.mjs#parseRoleProbe`）。
+  - 探测本来就读一次 `whimwren_work_merge_slot_holders_v1`。在值班的情况下，如果唯一的持槽者绑定的正好是 `<repo>#watchPr`，就回答 `ROLE_PROBE_HELD_WATCHED_HEAD`（`merge-slot-native.mjs#parseRoleProbe`）。
   - 只多一位信息，而且只关于常驻自己问的 PR：PR 号不发给 Native，持有者名单也不出 entry（C2 的约束不变）。
   - 不带观察时，作业和意图仍是 /1，逐字节不变。
 - **看到之后做什么**（`watchAnswered`）：
@@ -4447,12 +4447,12 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
 ### 56.4 第 1 项入队、第 3 项自动续租（Owner 已决定：入队选 A，批准 CI 延长租约；Decision `207c0cd0` v3：走现有的 CI 命令门；v4：入队信任准入检查）
 
 - **Native 侧**在从 main 切出的分支 `claude/native-ci-claim-assist` 上实现（本节对照的合同提交是 `e02ae378`，当时分支已普通合并 main `ea57e45b`；之后主会话又合并了更新的 main 准备推送，合同没有变；`script.independent-native-publication` 升到 1.1.5，agent contract 升到 54）。生产迁移和部署由主会话逐步请 Owner 批准，本会话不碰生产。
-- 不新增 anon 函数（CI 面保持 CI8），而是在现有的 CI 命令门 `clued_work_verify_v1` 上加两个 action，只给 Owner 标记的 CI 准入 Binding（已启动、没撤销、用途为 resident-node 或 unspecified；不是 CI 准入 Binding 的有效令牌得到 `{status:'rejected', error_code:'admission_binding_required'}`，无效令牌得到 42501，只能报心跳的连接得到 `heartbeat_connection_only`）。两者要求的认领都是：在这个 scope 里、`bound_pr` 正是这个 PR、仍然有效（ACTIVE、未过期、没有待交接、没被更新的 fence 取代、不是没被采用的副本），并且这个 head（40 位十六进制，服务端统一转成小写；常驻客户端只发小写）在当前执行纪元里、对这个 PR、目标分支 main 有一条执行准入记录：
+- 不新增 anon 函数（CI 面保持 CI8），而是在现有的 CI 命令门 `whimwren_work_verify_v1` 上加两个 action，只给 Owner 标记的 CI 准入 Binding（已启动、没撤销、用途为 resident-node 或 unspecified；不是 CI 准入 Binding 的有效令牌得到 `{status:'rejected', error_code:'admission_binding_required'}`，无效令牌得到 42501，只能报心跳的连接得到 `heartbeat_connection_only`）。两者要求的认领都是：在这个 scope 里、`bound_pr` 正是这个 PR、仍然有效（ACTIVE、未过期、没有待交接、没被更新的 fence 取代、不是没被采用的副本），并且这个 head（40 位十六进制，服务端统一转成小写；常驻客户端只发小写）在当前执行纪元里、对这个 PR、目标分支 main 有一条执行准入记录：
   - `merge_queue_join {action, scope, pr_ref, head_sha}`：把 `merge:<repo>:main` 加进 `trigger_refs`（排到队尾；失效或出队后重新排队，与持有者续租时相同）。不动租约、fence、`lease_version`、`progress_ref`、持有者、续租次数、执行纪元；已在队列里就什么也不写；`trigger_refs` 已满时干净地拒绝（`trigger_refs_full`）。写一条 Receipt `WORK_CLAIM_MERGE_QUEUE_JOINED_BY_CI`。
-  - `lease_extend {action, scope, pr_ref, head_sha, minutes}`：`minutes` 为 1..180，到期时间改为 least（max（原到期，现在 + minutes），认领的硬上限 24 h）。已过期的认领不复活，每个认领 5 分钟内最多真正延长一次。同样不动 `lease_version` 和 fence，所以持有者下一次 `clued_work_renew` 不会因 CAS 被拒。写一条 Receipt `WORK_CLAIM_LEASE_EXTENDED_BY_CI`。
+  - `lease_extend {action, scope, pr_ref, head_sha, minutes}`：`minutes` 为 1..180，到期时间改为 least（max（原到期，现在 + minutes），认领的硬上限 24 h）。已过期的认领不复活，每个认领 5 分钟内最多真正延长一次。同样不动 `lease_version` 和 fence，所以持有者下一次 `whimwren_work_renew` 不会因 CAS 被拒。写一条 Receipt `WORK_CLAIM_LEASE_EXTENDED_BY_CI`。
 - **持有者续租的三处改动**（前两处是 Owner 认定的缺陷，一并修了；第三处是审查中发现的）：
   - 持有者续租显式提供 `trigger_refs` 时，整个列表被替换，包括 **CI 加上的** `merge:<repo>:main`；不带该引用就退队，工作认领保持 ACTIVE。不传 `trigger_refs` 则保留原引用和排位。成功续租退队后清除 CI 引用标记；拒绝续租不改变有效标记。CI 重新排队中的临时退队仍保留标记。
-  - 第 8 段入队、续期、发布前，读取完整的当前 head check-runs 和 live 必需检查配置，按 context、App pin 和最新 id 判断终态失败。支持本仓库当前提供者：App 5368905 的六项 Native check-runs，以及 GitHub Actions App 15368 的项目 CI（现行 ci-suites、clued-cloud-tests、migration-verify）。确认失败不入队、不延长，已入队则归还槽位；新重跑中或成功覆盖旧失败，非必需检查不影响队列。规则引入 legacy、未固定 App 或未知提供者时，不把缺少 check-run 当成功，返回不可确认并停止入队/延长；已确认的其他必需检查失败优先退位。只确认失败才自动退位，短暂读取故障不误退健康队首。无需读取传统 statuses，也不增加 GitHub App 权限。
+  - 第 8 段入队、续期、发布前，读取完整的当前 head check-runs 和 live 必需检查配置，按 context、App pin 和最新 id 判断终态失败。支持本仓库当前提供者：App 5368905 的六项 Native check-runs，以及 GitHub Actions App 15368 的项目 CI（现行 ci-suites、whimwren-cloud-tests、migration-verify）。确认失败不入队、不延长，已入队则归还槽位；新重跑中或成功覆盖旧失败，非必需检查不影响队列。规则引入 legacy、未固定 App 或未知提供者时，不把缺少 check-run 当成功，返回不可确认并停止入队/延长；已确认的其他必需检查失败优先退位。只确认失败才自动退位，短暂读取故障不误退健康队首。无需读取传统 statuses，也不增加 GitHub App 权限。
   - 持有者续租时，新的到期时间取 least（max（现有到期，现在 + 2 h），硬上限），不会把 CI 延长的租约截短。
   - CI 把租约延到硬上限后，持有者的续租照样接受（记下进度、引用和写集，到期时间保持在上限），不再以 `work_claim_hard_deadline` 拒绝；没有 CI 延长时，到了上限仍照旧拒绝。
 - **入队的另一个效果**：入队改变 `trigger_refs`，和持有者续租一样：受保护的认领之前的执行准入摘要会对不上，直到 head 再验证一次。第 8 段的每次观察都会经准入评估器再 verify 一次（带 `target_branch`），所以入队后的下一次观察就会重新对上。入队成功后，这次尝试马上再观察一次，即使它的 90 s 已经用完（仍受这一段自己的期限约束），把执行准入重新记上；这次观察若碰上一时的 GitHub 或 Native 故障，就等下一次尝试再记。这次观察时如果已经排到队首，就照常发布。这次观察失败时，答复按“已在队列里、位置不明”给出（`RESIDENT_QUEUE_HEAD_NOT_REACHED`），不说没入队。
@@ -4500,13 +4500,13 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
   - PR 状态通过 `pr-status.mjs#withRerunLine` 显示最近的结果，带上对应检查或环境类作业名。补跑提示在值班词后，看门狗提示仍在最后。
   - 必需范围的工作流写补跑、补发和 STUCK 回执，并按具体检查名通知 Owner；非必需带门运行只写补跑回执，被判拒绝（final）时不写 STUCK、不提示，发出补跑请求时照常提示（以工作流文件名指明对象），PR 页那行写“已自动补跑一次带门运行（运行 <id>，不属必需检查）”，同一 head 有必需范围回执时先显示那一条。请求结果为 `sent`（已请求）、`unsent`（gh 没有启动）、`refused`（HTTP 4xx）或 `unknown`（请求是否生效未知）。
 - **两处已知约束：以后任何新 workflow 都会碰到**（在未合入的 76481044 里实测发现）：
-  - 已安装在每台 runner 上的 hook `scripts/runner/clued-runner-job-started.mjs` 只放行 main 上的 push、schedule、workflow_run、pull_request_target、workflow_dispatch，不放行 `check_run`。要用 `check_run` 触发，得先做 hook 的后继版本，并在每台 runner 上重装。
+  - 已安装在每台 runner 上的 hook `scripts/runner/whimwren-runner-job-started.mjs` 只放行 main 上的 push、schedule、workflow_run、pull_request_target、workflow_dispatch，不放行 `check_run`。要用 `check_run` 触发，得先做 hook 的后继版本，并在每台 runner 上重装。
   - 每个新 workflow 都必须登记进 `.github/actions/ci-temporary-storage/coverage.json`。这个文件被 gitleaks/trivy 的 scan-start 策略钉住（`hosted-relay-v1/registry.json` 的冻结闭包，生产 Worker `ci-scan-start-v1.ts` 会核对）。所以加任何一个 workflow，都得重新钉值并部署生产 Worker，否则之后 PR 的 scan start 会被拒（`whimwren-cloud` 的 `ci-scan-start-worker.test.mjs` 会失败）。
   - 后者已立为 Whimwren 任务 `259a20c6-1e77-46fb-8ef1-8d8386d38ffc`（“新 workflow 登记要重钉 scan-start 策略并部署，应改成不需要部署”）。
 
 #### 56.5a 必需检查的运行没被创建（丢事件）：同一 lane 补发一次（Task `7067280f`，PLAN 1a）
 
-- **现场证据。** a0122fd9（#1058，2026-11-09）推送后 GitHub 没有创建任何 `clued-required-tests` 运行，也没有 GitHub Actions（App 15368）的 check suite，只有其他 App 的 suite；当时靠空提交 8d1775f9 重跑。
+- **现场证据。** a0122fd9（#1058，2026-11-09）推送后 GitHub 没有创建任何 `whimwren-required-tests` 运行，也没有 GitHub Actions（App 15368）的 check suite，只有其他 App 的 suite；当时靠空提交 8d1775f9 重跑。
 - **补发入口实测**（一次性私有仓库，`on: pull_request`，job `if: false` 不耗分钟）：
   - 用 `[skip ci]` 推送、或先停用 Actions 再推送，都复现了“无运行、无 Actions suite”，和 a0122fd9 一样。
   - Owner 的 gh 登录（用户令牌）调 `POST check-suites/{id}/rerequest`：对已有的 Actions suite 也是 HTTP 404；`POST check-suites`（创建）HTTP 404。丢事件时本来也没有 suite 可重新请求，所以这条路走不通。
@@ -4837,7 +4837,7 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
 
 ### 59.4 安装
 
-常驻代码改动（`classify.mjs`、`executor.mjs` 注释、`engine-windows.mjs`、`mailbox.mjs`、Linux 工具）；`upgrader/src/` 及其传递依赖（`canonical`、`store`、`upgrade-mailbox`、`intake-pause`、`inbox`、`instance-lock`）一个字节未动。组件：`script.independent-native-publication` 1.1.9 → 1.1.10（它的文件清单含 `engine-windows.mjs`、`executor.mjs`；`clued_components.py bump` + `update`，并重新生成 `components.ts`）。行为变化需 Owner 在安装旧编号版本 14 时确认：第 2 段放弃后同批次内最多再跑两次扫描；每次重跑本身也可能以自己的停机类结束收场（例如签发者未确认），所以一个 head 第 2 段的运行次数从最多 2 次（首跑加 attempt 2）变为最多 6 次。
+常驻代码改动（`classify.mjs`、`executor.mjs` 注释、`engine-windows.mjs`、`mailbox.mjs`、Linux 工具）；`upgrader/src/` 及其传递依赖（`canonical`、`store`、`upgrade-mailbox`、`intake-pause`、`inbox`、`instance-lock`）一个字节未动。组件：`script.independent-native-publication` 1.1.9 → 1.1.10（它的文件清单含 `engine-windows.mjs`、`executor.mjs`；`whimwren_components.py bump` + `update`，并重新生成 `components.ts`）。行为变化需 Owner 在安装旧编号版本 14 时确认：第 2 段放弃后同批次内最多再跑两次扫描；每次重跑本身也可能以自己的停机类结束收场（例如签发者未确认），所以一个 head 第 2 段的运行次数从最多 2 次（首跑加 attempt 2）变为最多 6 次。
 
 ## 60. 旧编号版本 15：全量清扫平时只读必要的部分；main 被改写或没有记录时照旧读全部（Owner Decision `fb39ec73` v2：方案 c、c1、a）
 
@@ -5240,15 +5240,15 @@ version facts 本来就是 companion（Owner 会话、非提权的计划任务�
 
 ### 65.6 车头落后自动更新分支：已获授权，未实现
 
-**更正（2026-11-16，缺陷 C）**：本节原题“需要 Owner 决定”已过时。Owner 决定 `9e2511fe` 第 3 条（机器人自动给落后 main 的车头更新分支）与 `78a3052f` 第 2 条（`clued-merge-executor` 重新启用，范围收窄为列车开时只给 BEHIND 的车头 update-branch、merge 方式；受保护层 PR 暂不自动更新；测过再启用）已授权下文的建议方案，下文“需要 Owner 决定”的 ① 已答，② 答为“暂不”。现状仍是未实现、工作流 `disabled_manually`。**再更正（2026-11-22）**：② 受保护层“暂不”已被 Owner 11-22 的要求取代——受保护层 PR 的车头也由 `clued-front-main-merge.mjs` 自动合 main（见 §80），Grant 延续仍按 `a0d93cd0`。另：组件版本规则 v0.4（`development/contracts/components/ComponentVersioning.v0.4.md`）之后合 main 是普通合并、不需重生成，update-branch 产生的 head 本身就是正确的；PR 页面对落后 main 的 head 一律只写一句 pending：“落后 main N 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）”，不读列车摘要（2026-11-22，484bddac：原先摘要过期或没有车头时退回“请合入最新 main 并推送”，是 34 次手工合 main 的来源）。
+**更正（2026-11-16，缺陷 C）**：本节原题“需要 Owner 决定”已过时。Owner 决定 `9e2511fe` 第 3 条（机器人自动给落后 main 的车头更新分支）与 `78a3052f` 第 2 条（`whimwren-merge-executor` 重新启用，范围收窄为列车开时只给 BEHIND 的车头 update-branch、merge 方式；受保护层 PR 暂不自动更新；测过再启用）已授权下文的建议方案，下文“需要 Owner 决定”的 ① 已答，② 答为“暂不”。现状仍是未实现、工作流 `disabled_manually`。**再更正（2026-11-22）**：② 受保护层“暂不”已被 Owner 11-22 的要求取代——受保护层 PR 的车头也由 `whimwren-front-main-merge.mjs` 自动合 main（见 §80），Grant 延续仍按 `a0d93cd0`。另：组件版本规则 v0.4（`development/contracts/components/ComponentVersioning.v0.4.md`）之后合 main 是普通合并、不需重生成，update-branch 产生的 head 本身就是正确的；PR 页面对落后 main 的 head 一律只写一句 pending：“落后 main N 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）”，不读列车摘要（2026-11-22，484bddac：原先摘要过期或没有车头时退回“请合入最新 main 并推送”，是 34 次手工合 main 的来源）。
 
 GitHub 的 `mergeStateStatus` 为 `BEHIND` 时，strict 不会合入车头；需要有人把 main 合进 PR 分支（update-branch，merge 方式），然后对新 head 走正常流程（第 1 段重新准入、第 10 段重开车头批次）。只读核对（2026-11-07）：
 
-1. **身份**：App 5368905（`clued-ci-checks-turing-20261018`）的权限是 `checks: write`、`contents: read`、`pull_requests: read`，**调不了** `PUT /pulls/{n}/update-branch`（要 contents 写）。不给它扩权。仓库里已有的合并执行器 `scripts/ci/whimwren-merge-executor.mjs`（工作流 `.github/workflows/clued-merge-executor.yml`）用 clued-admission App 5164952 调 update-branch（带 `expected_head_sha`），这个 App 有 `contents: write`、`pull_requests: write`；但该工作流现在是 `disabled_manually`（最后一次运行 2026-10-17）。
+1. **身份**：App 5368905（`whimwren-ci-checks-turing-20261018`）的权限是 `checks: write`、`contents: read`、`pull_requests: read`，**调不了** `PUT /pulls/{n}/update-branch`（要 contents 写）。不给它扩权。仓库里已有的合并执行器 `scripts/ci/whimwren-merge-executor.mjs`（工作流 `.github/workflows/whimwren-merge-executor.yml`）用 whimwren-admission App 5164952 调 update-branch（带 `expected_head_sha`），这个 App 有 `contents: write`、`pull_requests: write`；但该工作流现在是 `disabled_manually`（最后一次运行 2026-10-17）。
 2. **规则集** `24182890`：`require_extra_approval_for_unattributed_changes: true`，GitHub REST 文档的说明是只针对 Copilot 在没有人类协作者时开的 PR，且只在必需审批数不为 0 时多要一个审批；本仓库 `required_approving_review_count: 0`，所以它**不会拦** update-branch。规则集当前 `strict_required_status_checks_policy: true`、`allowed_merge_methods: ["merge"]`，与本模式一致。
-3. **受保护路径的 Owner Grant**：Grant 绑在精确 head 上。update-branch 生成的新 head 由 `whimwren-work-admission.mjs#carriedApprovalSource`（Owner 决定 `a0d93cd0`）兜底：新 head 是 [旧 head, main] 的合并、main 带来的改动不碰本 PR 改过的受保护路径时，旧 head 的批准延续。frozen 下不延续（每个 head 要自己的 Grant）。`optInCovers` 管的是 `Clued-Auto-Merge:` 自动合并选择，与 Grant 无关，但同样认“只来自 main 的变更”。另：合并执行器对受保护层的 PR 不做 update-branch（“由持有者自己更新”），要放开需要改 `scripts/ci/**`（受保护路径）。
+3. **受保护路径的 Owner Grant**：Grant 绑在精确 head 上。update-branch 生成的新 head 由 `whimwren-work-admission.mjs#carriedApprovalSource`（Owner 决定 `a0d93cd0`）兜底：新 head 是 [旧 head, main] 的合并、main 带来的改动不碰本 PR 改过的受保护路径时，旧 head 的批准延续。frozen 下不延续（每个 head 要自己的 Grant）。`optInCovers` 管的是 `Whimwren-Auto-Merge:` 自动合并选择，与 Grant 无关，但同样认“只来自 main 的变更”。另：合并执行器对受保护层的 PR 不做 update-branch（“由持有者自己更新”），要放开需要改 `scripts/ci/**`（受保护路径）。
 
-**建议方案**：重新启用 `clued-merge-executor`（clued-admission App，已有权限，不扩权），列车开着时只做“队首=车头、BEHIND 时 update-branch”这一个动作；受保护层是否也自动更新（依赖 `carriedApprovalSource` 兜底）由 Owner 定。**需要 Owner 决定**：① 是否重新启用该工作流；② 受保护层 PR 是否也由它自动更新（要一个 protected-change Grant 改 `scripts/ci/whimwren-merge-executor.mjs`）。在此之前，BEHIND 的车头仍由持有者自己合 main（PR 页面现有提示 `FRONT_NEEDS_MAIN_MERGE`）。
+**建议方案**：重新启用 `whimwren-merge-executor`（whimwren-admission App，已有权限，不扩权），列车开着时只做“队首=车头、BEHIND 时 update-branch”这一个动作；受保护层是否也自动更新（依赖 `carriedApprovalSource` 兜底）由 Owner 定。**需要 Owner 决定**：① 是否重新启用该工作流；② 受保护层 PR 是否也由它自动更新（要一个 protected-change Grant 改 `scripts/ci/whimwren-merge-executor.mjs`）。在此之前，BEHIND 的车头仍由持有者自己合 main（PR 页面现有提示 `FRONT_NEEDS_MAIN_MERGE`）。
 
 ### 65.7 测试
 
@@ -5981,7 +5981,7 @@ GitHub 推荐 ephemeral / JIT runner，针对的是 job 步骤直接在 runner �
 - 注册表 `registry.json` 原字节移到 `src/scan-start-v1/`：Native 扫描许可把每次许可绑定到这份字节的 sha256（`entry-runtime.mjs` → `native-port.mjs` → 策略的 `registry_sha256`），改一个字节就对不上。`registry.mjs` 只保留对这份冻结文档的校验和仓库常量（离线 cutover plan、`native-port.mjs` 在用）；cutover plan 读冻结提交里的旧路径，git 读取器移到 `qualification/git-objects.mjs`。
 - B7 改名：`registry.json`（`/2`，旧名）一个字节不改，留作历史。新加 `src/scan-start-v1/registry-v3.json`（`whimwren.independent-ci.hosted-relay-registry/3`，受众和注解标题 `whimwren-hosted-relay-v1`，扫描许可门合约 `whimwren.ci-scan-start-workflow-gate/1`、端点 `https://whimwren.com/v1/ci/scan-start`），其余钉值照抄 `/2`，由 `derive-registry-v3.mjs` 从 `registry.json` 派生（`--check` 核对）。`registry.mjs` 两版都认，各自只认自己的名字；`entry-runtime.mjs` 改读 v3，Native 扫描许可的 `registry_sha256` 随之变成 v3 字节的 sha256（生产策略从未激活）。cutover plan 的合约改为 `whimwren.ci-scan-start-cutover-policy-plan/1`，旧名草稿仍可读；冻结提交里有 v3 路径就读 v3，否则读历史路径的 `/2`。
 - `gitleaks.yml`、`trivy.yml`、`contract-placement.yml` 不删也不改：本地正式角色按精确字节钉着它们（`worker/trusted-workflows.mjs`、节点 `roles-v3` 档案的 `workflowSha256`、桥 v4 的 Source 清单、各 adapter 的 `ORIGINAL_*_WORKFLOW_*` 检查）。改字节或删文件要先改三个正式角色及其 Linux 档案、走一次通用升级，属于正式角色的事，不是转发的事。`validate_runner_budget_policy.py` 的 `OWNER_DECISION_HOSTED_JOBS` 按同样的字节放行这些 job，随工作流一起留；`scripts/ci/whimwren-scan-start.mjs` 被工作流按哈希引用，也随工作流留。
-- 数据库：`clued_ci_scan_start_hosted_v1`、策略列 `hosted_head_sha`、`ci_scan_start_begin_v1` 的 `github-actions` 分支只为托管入口存在；删它们是生产迁移（要 Owner 批），并且要在不再调用它的 Worker 部署之后，所以单列为后续一步，和 cutover plan 的 `hostedQualificationPolicy` 一起删。
+- 数据库：`whimwren_ci_scan_start_hosted_v1`、策略列 `hosted_head_sha`、`ci_scan_start_begin_v1` 的 `github-actions` 分支只为托管入口存在；删它们是生产迁移（要 Owner 批），并且要在不再调用它的 Worker 部署之后，所以单列为后续一步，和 cutover plan 的 `hostedQualificationPolicy` 一起删。
 
 **过渡**：
 - CI Source 和常驻的改动都在版本里，两半（Windows 与 Linux）由同一次通用升级一起换；旧包继续用旧 Source，新包不调用旧文件，不需要分两步。升级前合入不影响正在跑的节点：节点读的是已装副本，不读 main。
@@ -6010,15 +6010,15 @@ GitHub 推荐 ephemeral / JIT runner，针对的是 job 步骤直接在 runner �
 ## 80. 车头自动合 main：机器人更新落后的车头，准入沿用只合了 main 的 head 授权（分支 `claude/front-auto-update`；Owner 决定 `9e2511fe` 第 3 条、`78a3052f` 第 2 条；实现 §65.6）
 
 - **现场（2026-11-15，生产只读）。** strict 下 GitHub 只合入含 main 尖端的 head。#1123 当天三次落后 main（`落后 main 9/7/9 个提交`，10:59Z、11:46Z、13:40Z），每次都由 DESK 手工合 main（6bfea475、a2812a77、ce8705a3）→ 持有者 `authorize_head` → 推送，各等 0.5–2 小时。
-- **为什么一直没自动（实证）。** ①`clued-merge-executor.yml` 自 2026-10-17 起 `disabled_manually`，没有任何东西调 update-branch。②即使启用，它读合并位持有者（`clued_work_merge_slot_holders_v1`）和写 Native 都要 `ci-admission` 角色；该角色是单持有者、随当班节点轮换（`binding_roles_v1`：desk-w-591 与另一绑定 11-15 内交替），GitHub 托管任务的令牌只在碰巧当班时有角色。③update-branch 产生的新 head 没有持有者授权：`work_claim_pr_authorization_v1` 只认精确 head，准入答 `pr_task_binding_head_not_authorized`（`CLAIM_NOT_CURRENT`，每 10 分钟重查，永远等持有者）。④常驻 App 5368905 只有 `contents: read`，第 10 段只能写“请先把 main 合进分支再推送”。
+- **为什么一直没自动（实证）。** ①`whimwren-merge-executor.yml` 自 2026-10-17 起 `disabled_manually`，没有任何东西调 update-branch。②即使启用，它读合并位持有者（`whimwren_work_merge_slot_holders_v1`）和写 Native 都要 `ci-admission` 角色；该角色是单持有者、随当班节点轮换（`binding_roles_v1`：desk-w-591 与另一绑定 11-15 内交替），GitHub 托管任务的令牌只在碰巧当班时有角色。③update-branch 产生的新 head 没有持有者授权：`work_claim_pr_authorization_v1` 只认精确 head，准入答 `pr_task_binding_head_not_authorized`（`CLAIM_NOT_CURRENT`，每 10 分钟重查，永远等持有者）。④常驻 App 5368905 只有 `contents: read`，第 10 段只能写“请先把 main 合进分支再推送”。
 - **做法（一条链，各环只做一件事）。**
-  1. 信号：当班节点的 companion（`src/front-merge-dispatch.mjs`）看到本节点 status.json 的列车摘要为 mode on、`FRONT_NEEDS_MAIN_MERGE`（10 分钟内），用与面板触发相同的 gh 登录对 `clued-front-main-merge.yml` 发 `workflow_dispatch(pr, head)`；同一 (pr, head, main) 一次，仍如此 15 分钟后再一次，最多 3 次。待命节点不发。只是信号，丢了或重了都不会合错。
-  2. 动作：`scripts/ci/clued-front-main-merge.mjs`（工作流只在 main 上跑、自托管池 `pool-general`（新托管执行被预算策略禁止，与同环境的 `whimwren-native617-admission-dispatch.yml` 一样），clued-admission 环境，App 5164952 已有的 contents/pull_requests 写权限，外加 checks 写）重读一切：PR 开着、非草稿、合到 main、同仓库、仍是该 head、落后 main、非 frozen、（受保护层也做，2026-11-22 起，见下“不做的事”与 5210 行更正）→ `PUT update-branch(expected_head_sha=该 head)`（GitHub 自己合并，冲突或 head 变了就拒）→ 读新 head：web-flow 签名、父提交恰为 [该 head, main] → 在新 head 上发 App 5164952 的检查 `kooyumi-main-merge`（external_id `main-merge:1:<pr>:<旧 head>:<main>`）。不碰 Native，不需要 Whimwren 令牌。
-  3. 授权沿用：当班节点第 1 段准入（`whimwren-work-admission.mjs#evaluateCore`）对 `head_not_authorized` 的 head 查 `mainMergeSource`：App 5164952 的成功 `kooyumi-main-merge` 指名本 PR，提交父为 [from, main]，main 仍含该 main → 调 `clued_work_verify_v1` 的 `carry_main_merge`（迁移 `20261116090000`）→ 重新解析为 bound → 照常核验、计量、发检查。查不到、被拒、读失败都只记 notice，结果与以前相同（辅助不进必经路径）。
-- **安全边界。** 能沿用的只有：当前 CI 签发者（`ci_duty_admits_v1 'issuer_role'`，即当班节点，两个 PR 门同一判断）声明；源 head 必须是该 PR 唯一当前认领、同 epoch/持有者绑定/副本/仓库/分支下的有效授权；新行是同一认领的普通授权（`carried_from` 指向源），认领级撤销（换 epoch、释放、交接）一并失效；fence、版本、租约、硬截止、CI 计量（新 head 仍按新 head 计）、Owner Grant（仍按 a0d93cd0 单独判断，frozen 不沿用）、合并位都不动。准入只为 App 5164952 亲自证明的提交声明：该 App 的私钥只在 clued-admission 环境（部署分支仅 main）；它只在自己调 update-branch 成功、新提交是 GitHub 签名的 [旧 head, main] 合并后才发证明。新增的信任：被攻破的当班签发令牌，配合仓库写权限，可以让一个以已授权 head 为父的任意提交获得授权——与该令牌已能做的 PR→Task 绑定、机械文件证明同级；GitHub 上的必需检查、strict、合并位照旧兜底。
-- **不做的事。** 不改常驻 App 权限；不重新启用旧执行器（它的合并、自动合并、重跑在列车下已无用途，且托管令牌拿不到轮换的角色）；不对非车头 PR 合 main；（2026-11-22 更正：受保护层已启用。`78a3052f` 第 2 条“暂不自动更新、测过再启用”被 Owner 11-22 的要求取代——手工合 main 也要做成自动；脚本里受保护层那一支已删。Owner Grant 随合 main 延续的条件不变，仍由准入侧 `carriedApprovalSource`（`a0d93cd0`）判：main 没碰本 PR 改的受保护文件才沿用旧 head 的 Grant，碰了就等新 head 的 Grant。端到端测试见 `clued-front-main-merge.test.mjs`。）冲突仍由持有者手工解决（update-branch 422）；main 若改了工作流文件而 App 没有 workflows 权限，update-branch 会被拒（403），同样退回手工。
-- **测试。** `scripts/ci/clued-front-main-merge.test.mjs`：模拟 GitHub 与 Native 的 HTTP，真实执行脚本 + 真实 `evaluate`：落后的车头 → 一次 update-branch（期望 head 绑定）→ 证明检查 → 合并提交 ADMITTED、Native 收到一次 carry、无人授权。修复前（同一测试跑在不含准入改动的代码上）合并提交 `REJECTED pr_task_binding_head_not_authorized`。另测：无证明、他 App 的证明、父提交不符、指名他 PR、源未授权 → 不沿用；frozen、head 已变、已含 main、冲突、草稿、受保护层、非 GitHub 合并 → 不动或不证明。`apps/whimwren-cloud/tests/work-claims-main-merge-db.test.mjs`（真实迁移链）：签发者沿用后 resolve 为 bound、verify ADMITTED、回执记签发者、fence/版本/硬截止不变、幂等、可链式；持有者/只读绑定不能沿用；源未授权、他 PR、坏输入、已释放认领都拒；`CLUED_MAIN_MERGE_BASELINE=1` 去掉迁移则第一例失败。`test/front-merge-dispatch.test.mjs`：只当班节点、只新鲜的 `FRONT_NEEDS_MAIN_MERGE`、一次/重试/上限/重启不重发。
-- **上线。** 仓库侧（工作流、脚本）合入即生效，可手工 `gh workflow run clued-front-main-merge.yml -f pr=N -f head=SHA` 代替手工合 main；准入沿用要生产迁移（Owner 批）和下一个版本（第 1 段准入与 companion 都在包里）。
+  1. 信号：当班节点的 companion（`src/front-merge-dispatch.mjs`）看到本节点 status.json 的列车摘要为 mode on、`FRONT_NEEDS_MAIN_MERGE`（10 分钟内），用与面板触发相同的 gh 登录对 `whimwren-front-main-merge.yml` 发 `workflow_dispatch(pr, head)`；同一 (pr, head, main) 一次，仍如此 15 分钟后再一次，最多 3 次。待命节点不发。只是信号，丢了或重了都不会合错。
+  2. 动作：`scripts/ci/whimwren-front-main-merge.mjs`（工作流只在 main 上跑、自托管池 `pool-general`（新托管执行被预算策略禁止，与同环境的 `whimwren-native617-admission-dispatch.yml` 一样），whimwren-admission 环境，App 5164952 已有的 contents/pull_requests 写权限，外加 checks 写）重读一切：PR 开着、非草稿、合到 main、同仓库、仍是该 head、落后 main、非 frozen、（受保护层也做，2026-11-22 起，见下“不做的事”与 5210 行更正）→ `PUT update-branch(expected_head_sha=该 head)`（GitHub 自己合并，冲突或 head 变了就拒）→ 读新 head：web-flow 签名、父提交恰为 [该 head, main] → 在新 head 上发 App 5164952 的检查 `whimwren-main-merge`（external_id `main-merge:1:<pr>:<旧 head>:<main>`）。不碰 Native，不需要 Whimwren 令牌。
+  3. 授权沿用：当班节点第 1 段准入（`whimwren-work-admission.mjs#evaluateCore`）对 `head_not_authorized` 的 head 查 `mainMergeSource`：App 5164952 的成功 `whimwren-main-merge` 指名本 PR，提交父为 [from, main]，main 仍含该 main → 调 `whimwren_work_verify_v1` 的 `carry_main_merge`（迁移 `20261116090000`）→ 重新解析为 bound → 照常核验、计量、发检查。查不到、被拒、读失败都只记 notice，结果与以前相同（辅助不进必经路径）。
+- **安全边界。** 能沿用的只有：当前 CI 签发者（`ci_duty_admits_v1 'issuer_role'`，即当班节点，两个 PR 门同一判断）声明；源 head 必须是该 PR 唯一当前认领、同 epoch/持有者绑定/副本/仓库/分支下的有效授权；新行是同一认领的普通授权（`carried_from` 指向源），认领级撤销（换 epoch、释放、交接）一并失效；fence、版本、租约、硬截止、CI 计量（新 head 仍按新 head 计）、Owner Grant（仍按 a0d93cd0 单独判断，frozen 不沿用）、合并位都不动。准入只为 App 5164952 亲自证明的提交声明：该 App 的私钥只在 whimwren-admission 环境（部署分支仅 main）；它只在自己调 update-branch 成功、新提交是 GitHub 签名的 [旧 head, main] 合并后才发证明。新增的信任：被攻破的当班签发令牌，配合仓库写权限，可以让一个以已授权 head 为父的任意提交获得授权——与该令牌已能做的 PR→Task 绑定、机械文件证明同级；GitHub 上的必需检查、strict、合并位照旧兜底。
+- **不做的事。** 不改常驻 App 权限；不重新启用旧执行器（它的合并、自动合并、重跑在列车下已无用途，且托管令牌拿不到轮换的角色）；不对非车头 PR 合 main；（2026-11-22 更正：受保护层已启用。`78a3052f` 第 2 条“暂不自动更新、测过再启用”被 Owner 11-22 的要求取代——手工合 main 也要做成自动；脚本里受保护层那一支已删。Owner Grant 随合 main 延续的条件不变，仍由准入侧 `carriedApprovalSource`（`a0d93cd0`）判：main 没碰本 PR 改的受保护文件才沿用旧 head 的 Grant，碰了就等新 head 的 Grant。端到端测试见 `whimwren-front-main-merge.test.mjs`。）冲突仍由持有者手工解决（update-branch 422）；main 若改了工作流文件而 App 没有 workflows 权限，update-branch 会被拒（403），同样退回手工。
+- **测试。** `scripts/ci/whimwren-front-main-merge.test.mjs`：模拟 GitHub 与 Native 的 HTTP，真实执行脚本 + 真实 `evaluate`：落后的车头 → 一次 update-branch（期望 head 绑定）→ 证明检查 → 合并提交 ADMITTED、Native 收到一次 carry、无人授权。修复前（同一测试跑在不含准入改动的代码上）合并提交 `REJECTED pr_task_binding_head_not_authorized`。另测：无证明、他 App 的证明、父提交不符、指名他 PR、源未授权 → 不沿用；frozen、head 已变、已含 main、冲突、草稿、受保护层、非 GitHub 合并 → 不动或不证明。`apps/whimwren-cloud/tests/work-claims-main-merge-db.test.mjs`（真实迁移链）：签发者沿用后 resolve 为 bound、verify ADMITTED、回执记签发者、fence/版本/硬截止不变、幂等、可链式；持有者/只读绑定不能沿用；源未授权、他 PR、坏输入、已释放认领都拒；`WHIMWREN_MAIN_MERGE_BASELINE=1` 去掉迁移则第一例失败。`test/front-merge-dispatch.test.mjs`：只当班节点、只新鲜的 `FRONT_NEEDS_MAIN_MERGE`、一次/重试/上限/重启不重发。
+- **上线。** 仓库侧（工作流、脚本）合入即生效，可手工 `gh workflow run whimwren-front-main-merge.yml -f pr=N -f head=SHA` 代替手工合 main；准入沿用要生产迁移（Owner 批）和下一个版本（第 1 段准入与 companion 都在包里）。
 
 ## 81. 非 PR 原因的失败恢复（Fable D4 §2，T5）
 
@@ -6037,7 +6037,7 @@ GitHub 推荐 ephemeral / JIT runner，针对的是 job 步骤直接在 runner �
    - `executor.mjs#localPlan` 按 `trainLast.appScans` 不再跑 GitHub 不要本 App 出的扫描，并写回执 `scans-not-app-required`；
    - 没读到 `appScans`（重启后第 10 段还没跑过、读失败、R3 之前的 Source）时照旧全跑。
    - 端到端（`test/train-takeover-front.test.mjs`）：strict 开、扫描钉 Actions 时，车头批次只跑第 1、8 段并拿到合并位绿，没有批次跑第 2–7 段；扫描全钉本 App 时照旧全跑；strict 关（扫描钉本 App 或 Actions）照旧 `TRAIN_STRICT_OFF`、锁 PAUSE。
-2. **strict 从哪里读**（供 R1 的 `clued-front-main-merge` 复用）：
+2. **strict 从哪里读**（供 R1 的 `whimwren-front-main-merge` 复用）：
    - 唯一来源是 `github.readBranchRules('main')`（Source v2 `github.mjs`）的规则集；
    - 由 `train-rules.mjs#rulesetFacts(rules, appId).strict` 判定：任一 `required_status_checks` 规则的 `strict_required_status_checks_policy` 为真即算开；规则读不全或形状不对时抛错，调用方按“没读到”处理，不当作关；
    - 常驻端 `ruleset-backstop.mjs#rulesFacts` 是同一条规则；

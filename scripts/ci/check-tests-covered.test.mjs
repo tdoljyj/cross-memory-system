@@ -98,7 +98,7 @@ test('the uncovered table only shrinks against the base: an entry the base does 
     table: { schema: SHRINKS, tests: [entry('u/c.test.mjs', { kind: 'environment' })] }, baseline: both }).problems, []);
   // Once the base has the rule, the candidate keeps it.
   assert.deepEqual(fixture(t, files, { table: { schema: 'whimwren.ci-uncovered-tests/1', tests: [entry('u/b.test.mjs'), entry('u/c.test.mjs')] },
-    baseline: both }).problems, ['scripts/ci/ci-uncovered-tests.json: schema must stay clued.ci-uncovered-tests/2, as at the base (b1): the list only shrinks']);
+    baseline: both }).problems, ['scripts/ci/ci-uncovered-tests.json: schema must stay whimwren.ci-uncovered-tests/2, as at the base (b1): the list only shrinks']);
   // The change that brings the rule lists today's gaps: its base has no rule yet.
   assert.deepEqual(fixture(t, files, { table: { schema: SHRINKS, tests: [entry('u/b.test.mjs'), entry('u/c.test.mjs')] },
     baseline: { base: 'b0', table: { schema: 'whimwren.ci-uncovered-tests/1', tests: [] } } }).problems, []);
@@ -117,15 +117,15 @@ test('B4 rename: whimwren.ci-uncovered-tests/2 is the same shrinking rule as the
   }
   assert.deepEqual(fixture(t, files, { tracked: ['t/a.test.mjs', 'u/b.test.mjs', 'u/c.test.mjs'], table: { schema: 'whimwren.ci-uncovered-tests/1', tests: both },
     baseline: { base: 'b1', table: { schema: NEW, tests: both }, files: Object.keys(files) } }).problems,
-  ['scripts/ci/ci-uncovered-tests.json: schema must stay clued.ci-uncovered-tests/2, as at the base (b1): the list only shrinks']);
+  ['scripts/ci/ci-uncovered-tests.json: schema must stay whimwren.ci-uncovered-tests/2, as at the base (b1): the list only shrinks']);
 });
 
-// B8 renames (clued -> whimwren): an entry, or a file under a sealed archive, that git sees as renamed from one of the base
+// Renames (old -> whimwren): an entry, or a file under a sealed archive, that git sees as renamed from one of the base
 // (baseline.renames: new path -> old path, readBaseline's git diff -M) is that one; anything beyond the rename still fails.
 test('the uncovered table only shrinks across a rename: a pure rename passes, a rename plus a new entry fails', (t) => {
   const files = { 't/a.test.mjs': '', 'u/whimwren-b.test.mjs': '', 'u/c.test.mjs': '' };
-  const baseline = { base: 'b1', table: { schema: SHRINKS, tests: [entry('u/clued-b.test.mjs')] },
-    files: ['t/a.test.mjs', 'u/clued-b.test.mjs', 'u/c.test.mjs'], renames: new Map([['u/whimwren-b.test.mjs', 'u/clued-b.test.mjs']]) };
+  const baseline = { base: 'b1', table: { schema: SHRINKS, tests: [entry('u/old-b.test.mjs')] },
+    files: ['t/a.test.mjs', 'u/old-b.test.mjs', 'u/c.test.mjs'], renames: new Map([['u/whimwren-b.test.mjs', 'u/old-b.test.mjs']]) };
   const renamed = { 't/a.test.mjs': '', 'u/whimwren-b.test.mjs': '' };
   assert.deepEqual(fixture(t, renamed, { table: { schema: SHRINKS, tests: [entry('u/whimwren-b.test.mjs')] }, baseline }).problems, []);
   assert.deepEqual(fixture(t, files, { table: { schema: SHRINKS, tests: [entry('u/c.test.mjs'), entry('u/whimwren-b.test.mjs')] }, baseline }).problems,
@@ -136,8 +136,8 @@ test('the uncovered table only shrinks across a rename: a pure rename passes, a 
   // A sealed archive: a renamed file is the base's file; a new one beside it still fails.
   const sealedFiles = { 't/a.test.mjs': '', 'old/whimwren-b.test.mjs': '', 'old/new.test.mjs': '' };
   const table = { schema: SHRINKS, tests: [entry('old/**', { kind: 'archive' })] };
-  assert.deepEqual(fixture(t, sealedFiles, { table, baseline: { base: 'b1', table, files: ['t/a.test.mjs', 'old/clued-b.test.mjs'],
-    renames: new Map([['old/whimwren-b.test.mjs', 'old/clued-b.test.mjs']]) } }).problems,
+  assert.deepEqual(fixture(t, sealedFiles, { table, baseline: { base: 'b1', table, files: ['t/a.test.mjs', 'old/old-b.test.mjs'],
+    renames: new Map([['old/whimwren-b.test.mjs', 'old/old-b.test.mjs']]) } }).problems,
   ['old/new.test.mjs: the base (b1) does not have it; the archive old/** is sealed and takes no new test: make a required suite run it']);
 });
 
@@ -151,18 +151,18 @@ test('readBaseline reads the renames from git: a moved or edited-but-paired file
   };
   const body = (name) => `import test from '${RUNNER}';\n${Array.from({ length: 20 }, (_, i) => `test('${name} ${i}', () => {});`).join('\n')}\n`;
   mkdirSync(path.join(root, 'u'), { recursive: true });
-  for (const name of ['clued-a', 'clued-b', 'kooyumi-c']) writeFileSync(path.join(root, `u/${name}.test.mjs`), body(name));
+  for (const name of ['old-a', 'old-b', 'old-c']) writeFileSync(path.join(root, `u/${name}.test.mjs`), body(name));
   git('init', '-q');
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
   const base = git('rev-parse', 'HEAD');
-  git('mv', 'u/clued-a.test.mjs', 'u/whimwren-a.test.mjs');
-  git('mv', 'u/clued-b.test.mjs', 'u/whimwren-b.test.mjs');
-  writeFileSync(path.join(root, 'u/whimwren-b.test.mjs'), body('clued-b').replace("test('clued-b 0'", "test('whimwren-b 0'"));
-  writeFileSync(path.join(root, 'u/whimwren-c.test.mjs'), body('kooyumi-c'));
+  git('mv', 'u/old-a.test.mjs', 'u/whimwren-a.test.mjs');
+  git('mv', 'u/old-b.test.mjs', 'u/whimwren-b.test.mjs');
+  writeFileSync(path.join(root, 'u/whimwren-b.test.mjs'), body('old-b').replace("test('old-b 0'", "test('whimwren-b 0'"));
+  writeFileSync(path.join(root, 'u/whimwren-c.test.mjs'), body('old-c'));
   git('add', '-A');
   assert.deepEqual([...covered.readBaseline(root, base).renames].sort(),
-    [['u/whimwren-a.test.mjs', 'u/clued-a.test.mjs'], ['u/whimwren-b.test.mjs', 'u/clued-b.test.mjs']]);
+    [['u/whimwren-a.test.mjs', 'u/old-a.test.mjs'], ['u/whimwren-b.test.mjs', 'u/old-b.test.mjs']]);
 });
 
 test('an archive pattern is sealed: a test file the base does not have fails even where the pattern matches it', (t) => {
@@ -267,7 +267,7 @@ test('a test registered for one platform runs in a suite of that platform, or is
     'platformGaps t/b.test.mjs:2 (linux): no such platform gap; remove or correct the entry',
   ]);
   assert.deepEqual(fixture(t, GATED, { ...options, table: { tests: [], platformGaps: [{ path: 't/a.test.mjs', line: 3, platform: 'win32' }, gap('t/b.test.mjs', 2)] } }).problems,
-    ['platformGaps t/a.test.mjs:3 (win32): an entry has a reason of at least 20 characters and a Clued Task id']);
+    ['platformGaps t/a.test.mjs:3 (win32): an entry has a reason of at least 20 characters and a Whimwren Task id']);
   // Only shrinks against a base that has the list: more gaps for a file and platform than the base lists fail; a moved line does not.
   const base = (gaps) => ({ base: 'b1', table: { tests: [], platformGaps: gaps }, files: Object.keys(GATED) });
   assert.deepEqual(fixture(t, GATED, { ...options, table, baseline: base([gap('t/a.test.mjs', 7)]) }).problems,
@@ -344,7 +344,7 @@ test('a listed file that no longer exists, or that now runs, fails: remove the e
   table.tests.push(entry('scripts/ci/long-gone.test.mjs'), entry('scripts/ci/ci-required-selection.test.mjs'));
   const { problems } = coverage({ root: ROOT, table, baseline: null }); // the base is not this test: once main has the shrinking rule it would also report growth
   assert.deepEqual(problems, ['scripts/ci/long-gone.test.mjs: no such tracked file; remove the entry',
-    'scripts/ci/ci-required-selection.test.mjs: runs in a required suite (selection, clued-cloud); remove the entry']);
+    'scripts/ci/ci-required-selection.test.mjs: runs in a required suite (selection, whimwren-cloud); remove the entry']);
 });
 
 test('a file in a directory a suite collects runs; the same file elsewhere is uncovered until listed', (t) => {
@@ -384,14 +384,14 @@ test('Python tests count by the selection\'s own reading: discover, file operand
     ['r/test/helper_test.py', 'tests/test_other.py', 'r/test/sub/test_nested.py']);
 });
 
-test('entries need a known kind, a reason of 20 characters and a Clued Task; only archive may be a pattern', (t) => {
+test('entries need a known kind, a reason of 20 characters and a Whimwren Task; only archive may be a pattern', (t) => {
   const files = { 't/a.test.mjs': '', 'u/b.test.mjs': '', 'u/c.test.mjs': '', 'u/d.test.mjs': '', 'v/e.test.mjs': '' };
   const table = { tests: [entry('u/b.test.mjs', { kind: 'later' }), entry('u/c.test.mjs', { reason: 'x' }), entry('u/d.test.mjs', { task: '5ba48256' }),
     entry('v/*.test.mjs'), entry('v/e.test.mjs', { kind: 'other-workflow' })] };
   assert.deepEqual(fixture(t, files, { table }).problems, [
     'u/b.test.mjs: kind must be one of environment, stale-or-suspect, other-workflow, unsorted, archive',
     'u/c.test.mjs: reason of at least 20 characters',
-    'u/d.test.mjs: task must be a Clued Task id',
+    'u/d.test.mjs: task must be a Whimwren Task id',
     'v/*.test.mjs: only an archive entry may be a pattern; list unsorted files one by one',
     'v/e.test.mjs: an other-workflow entry names its workflow file (.github/workflows/<name>.yml)',
   ]);
@@ -439,11 +439,11 @@ test('a file that imports a test runner under another name fails unless a test i
     .includes('u/plain.mjs: neither a test file nor a file that imports a test runner; remove the entry'));
 });
 
-test('the CI-script tests run each in clued-cloud, which every change runs: the check\'s own test among them', () => {
-  assert.deepEqual(SUITES['clued-cloud-tests']['clued-cloud'], ['**']);
-  const { steps } = planFiles('clued-cloud', { root: ROOT, files: ['scripts/ci/check-tests-covered.test.mjs'], env: {} });
+test('the CI-script tests run each in whimwren-cloud, which every change runs: the check\'s own test among them', () => {
+  assert.deepEqual(SUITES['whimwren-cloud-tests']['whimwren-cloud'], ['**']);
+  const { steps } = planFiles('whimwren-cloud', { root: ROOT, files: ['scripts/ci/check-tests-covered.test.mjs'], env: {} });
   assert.equal(steps.length, 1);
-  assert.equal(steps[0].command.known, 'clued-cloud');
+  assert.equal(steps[0].command.known, 'whimwren-cloud');
   assert.deepEqual(steps[0].argv.filter((arg) => arg.endsWith('.test.mjs')), ['../../scripts/ci/check-tests-covered.test.mjs']);
   // No test-coverage suite any more: the check runs through this test.
   assert.ok(!Object.hasOwn(SUITE_COMMANDS, 'test-coverage'));
@@ -577,7 +577,7 @@ test('a changed line of the clock debt list or allowlist selects the reverse clo
   commit();
   assert.equal(git('update-ref', 'refs/remotes/origin/main', 'HEAD').status, 0);
   const plan = () => {
-    const result = planTargetedFiles(root, 'clued-cloud', new Set(), { platform: 'linux' });
+    const result = planTargetedFiles(root, 'whimwren-cloud', new Set(), { platform: 'linux' });
     const groups = [...result.groups, ...result.deferred];
     return { reasons: groups.flatMap((group) => group.reasons), files: [...new Set(groups.flatMap((group) => group.files))].sort(),
       chains: result.matches.map(({ chain }) => chain.join(' -> ')) };
@@ -613,7 +613,7 @@ function plannedCheckout(t, files) {
   checkout.commit();
   assert.equal(checkout.git('update-ref', 'refs/remotes/origin/main', 'HEAD').status, 0);
   const plan = (options = {}) => {
-    const result = planTargetedFiles(checkout.root, 'clued-cloud', new Set(), { platform: 'linux', ...options });
+    const result = planTargetedFiles(checkout.root, 'whimwren-cloud', new Set(), { platform: 'linux', ...options });
     const groups = [...result.groups, ...result.deferred];
     return { ...result, all: groups, reasons: groups.flatMap((group) => group.reasons.map((reason) => group.suite + ': ' + reason)),
       group: (suite) => groups.find((group) => group.suite === suite), chain: (suite, file) => result.matches.find((match) =>
@@ -698,7 +698,7 @@ test('T4b a registered prefix bounds the unbounded load to that prefix: a change
   assert.ok(!outside.all.some((group) => group.files.includes(reader)), JSON.stringify(outside.all));
 });
 
-// What a registered bundle reader loads at run time is the bundle of clued-cloud sources (d23c91c7 A3). OPAQUE_SCOPES says
+// What a registered bundle reader loads at run time is the bundle of whimwren-cloud sources (d23c91c7 A3). OPAQUE_SCOPES says
 // those sources import only apps/clued-cloud/ and kernel/; this is the check that says it stays true.
 // Whimwren 改名 B5-T1 过渡：应用目录挪到 apps/whimwren-cloud 前后两个位置都登记。
 const BUNDLE_PREFIXES = ['apps/clued-cloud/', 'apps/whimwren-cloud/', 'kernel/'];
@@ -890,7 +890,7 @@ test('0c6f1017: a test a running test starts as a child process runs where its e
     assert.deepEqual(where.get(file)?.suites, ['resident-node'], file);
     assert.deepEqual([...where.get(file).through].sort(), WRAPPERS, file);
   }
-  assert.deepEqual(where.get('tests/test_storage_zip.py')?.suites, ['clued-cloud']);
+  assert.deepEqual(where.get('tests/test_storage_zip.py')?.suites, ['whimwren-cloud']);
   assert.deepEqual(where.get('tests/test_storage_zip.py')?.through, [CLOUD_ZIP]);
   for (const file of RELAY_PS1) {
     assert.deepEqual(where.get(file)?.suites, ['resident-node'], file);

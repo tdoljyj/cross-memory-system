@@ -3,7 +3,7 @@
 #
 # Usage: host-port-lock.sh acquire|release NAME
 #
-# acquire starts a background holder that keeps an flock on /tmp/clued-ci-NAME.lock
+# acquire starts a background holder that keeps an flock on /tmp/whimwren-ci-NAME.lock
 # until release (or until the runner's orphan-process cleanup at job end kills it),
 # so the lock spans several workflow steps and is never left behind by a cancelled job.
 set -euo pipefail
@@ -12,8 +12,8 @@ action="${1:-}"
 name="${2:-}"
 [[ "$name" =~ ^[a-z0-9-]+$ ]] || { echo "Usage: $0 acquire|release NAME" >&2; exit 2; }
 
-lock="/tmp/clued-ci-${name}.lock"
-holder="${RUNNER_TEMP:?RUNNER_TEMP is required}/clued-ci-${name}.lock-holder"
+lock="/tmp/whimwren-ci-${name}.lock"
+holder="${RUNNER_TEMP:?RUNNER_TEMP is required}/whimwren-ci-${name}.lock-holder"
 ready="${holder}.ready"
 timeout_seconds="${HOST_PORT_LOCK_TIMEOUT_SECONDS:-3600}"
 

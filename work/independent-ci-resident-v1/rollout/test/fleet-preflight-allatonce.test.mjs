@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
-import { buildInput, checkRequest } from '../../../../scripts/ci/clued-fleet-accept.mjs';
+import { buildInput, checkRequest } from '../../../../scripts/ci/whimwren-fleet-accept.mjs';
 import { REQUEST_CONTRACT, REQUEST_FLEET_REFS, readRequest } from '../fleet/publish.mjs';
 import { TAG, prepWorld, sha } from '../fleet/test/publish-fixtures.mjs';
 

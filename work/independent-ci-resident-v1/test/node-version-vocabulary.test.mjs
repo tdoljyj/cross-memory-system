@@ -48,7 +48,7 @@ function walk(relDir, out = []) {
 
 function loadVocabulary() {
   const vocabulary = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, VOCABULARY_REL), 'utf8'));
-  assert.equal(vocabulary.contract, 'clued.independent-ci.naming-vocabulary/1');
+  assert.equal(vocabulary.contract, 'whimwren.independent-ci.naming-vocabulary/1');
   assert.match(vocabulary.scan?.migrationsFrom ?? '', /^\d{14}$/, 'scan.migrationsFrom 必须是 14 位迁移号');
   assert.ok(Array.isArray(vocabulary.forbidden) && vocabulary.forbidden.length > 0, 'forbidden 不能为空');
   for (const rule of vocabulary.forbidden) {
@@ -206,8 +206,7 @@ function basePending() {
   }
 }
 
-// Whimwren 改名 B4（第三轮）：scripts/ci/clued-fleet-accept.mjs 改名 whimwren-fleet-accept.mjs（旧路径只剩转发），基准里这条还在旧名下。
-const B4_RENAMED = Object.freeze({ 'scripts/ci/whimwren-fleet-accept.mjs': 'scripts/ci/clued-fleet-accept.mjs' });
+const B4_RENAMED = Object.freeze({ 'scripts/ci/whimwren-fleet-accept.mjs': 'scripts/ci/whimwren-fleet-accept.mjs' });
 const beforeB7Rename = (file) => B4_RENAMED[file] ?? file.replace(/^(work\/independent-ci-resident-v1\/linux\/(?:bin|systemd|host-tuning)\/)whimwren-/, '$1whimwren-');
 
 test('naming: pending 计数与现状相等', () => {

@@ -18,7 +18,7 @@ import { Journal } from '../../upgrader/src/journal.mjs';
 import { tempRoot } from '../../test/helpers.mjs';
 import { BOOTSTRAP, FLEET, PREREQ, prepWorld } from '../fleet/test/publish-fixtures.mjs';
 import { runFakeGh } from '../fleet/test/fleet-fixtures.mjs';
-import { renderSummary } from '../../../../scripts/ci/clued-fleet-accept.mjs';
+import { renderSummary } from '../../../../scripts/ci/whimwren-fleet-accept.mjs';
 import { versionPrefixReader } from '../fleet/accept-door.mjs';
 import { versionOrderOf } from '../../src/selfcheck.mjs';
 
@@ -94,23 +94,23 @@ function stampStore(versions, { onCreate } = {}) {
   };
 }
 const withParser = { now: () => T0, isAncestor: (ancestor, commit) => ancestor === publish.PARSER_COMMIT && commit === PARSED };
-// task b886f783 PR-B（方案 §2 术语表、§4.2）：新 tag 注释写新合同 fleet-node-version-claim/1；旧 tag 的旧合同只读兼容。
-test('publish：新 tag 注释合同为 fleet-node-version-claim/1，旧 tag 读 fleet-package-generation/1', async () => {
+// 新 tag 注释写新名；改名前最后一版的 tag 写着旧名，只读兼容（等新名版本成为最新一版后删掉）。
+test('publish：新 tag 注释合同为 fleet-node-version-claim/1，改名前的 tag 仍读得出', async () => {
   const tags = tagStore();
   assert.equal((await publish.reservePackageVersion(tags, source)).already, false);
-  assert.equal((await tags.read(source.release_tag)).contract, 'clued.independent-ci.fleet-node-version-claim/1');
+  assert.equal((await tags.read(source.release_tag)).contract, 'whimwren.independent-ci.fleet-node-version-claim/1');
   // 旧 tag 上写着旧合同：内容相同就续上，且不改写
-  const legacy = new Map([[source.release_tag, { contract: 'clued.independent-ci.fleet-package-generation/1', ...source }]]);
+  const legacy = new Map([[source.release_tag, { contract: 'clued.independent-ci.fleet-node-version-claim/1', ...source }]]);
   const oldTags = { list: async () => [baselineTag, ...legacy.keys()], read: async tag => legacy.get(tag) ?? null,
     create: async claim => { if (legacy.has(claim.release_tag)) return false; legacy.set(claim.release_tag, claim); return true; } };
   assert.deepEqual(await publish.reservePackageVersion(oldTags, source), { already: true });
-  assert.equal(legacy.get(source.release_tag).contract, 'clued.independent-ci.fleet-package-generation/1', '旧合同不改写');
+  assert.equal(legacy.get(source.release_tag).contract, 'clued.independent-ci.fleet-node-version-claim/1', '旧合同不改写');
   // 别的合同名不算同一份认领
   const other = new Map([[source.release_tag, { contract: 'whimwren.independent-ci.fleet-node-version-claim/2', ...source }]]);
   await assert.rejects(publish.reservePackageVersion({ list: async () => [baselineTag, ...other.keys()],
     read: async tag => other.get(tag) ?? null, create: async () => false }, source), { code: 'PUBLISH_VERSION_CONFLICT' });
 });
-const stampClaim = version => ({ contract: 'clued.independent-ci.fleet-package-generation/1', ...source, version,
+const stampClaim = version => ({ contract: 'whimwren.independent-ci.fleet-node-version-claim/1', ...source, version,
   release_tag: `fleet-node-${version}`, commit: 'f'.repeat(40) });
 
 test('切换由机制判定：最新编号包不含解析器时发 g000038，含时发北京时间戳，有了时间戳再不发编号', async () => {
@@ -228,12 +228,12 @@ test('正式发布入口只接收提交，构建一次，并用已占号的 tag 
   assert.equal((await prep()).requestSha256, prepared.requestSha256);
   assert.equal(builds, 1);
   const release = (await publish.readBuild(dir)).release;
-  // Whimwren rename, round C: release.json is written with whimwren; a build under the pre-rename name is refused
+  // Whimwren rename, round C: release.json is written with whimwren; a build under any other name is refused
   assert.equal(release.contract, 'whimwren.independent-ci.fleet-node-release/1');
-  const oldDir = path.join(w.d, 'generated-clued');
+  const oldDir = path.join(w.d, 'generated-other');
   await fs.mkdir(oldDir);
   const digest = b => createHash('sha256').update(b).digest('hex');
-  const oldBytes = Buffer.from(JSON.stringify({ ...release, contract: 'clued.independent-ci.fleet-node-release/1' }));
+  const oldBytes = Buffer.from(JSON.stringify({ ...release, contract: 'other.independent-ci.fleet-node-release/1' }));
   await fs.copyFile(path.join(dir, release.archive.name), path.join(oldDir, release.archive.name));
   await fs.writeFile(path.join(oldDir, `${source.release_tag}.release.json`), oldBytes);
   await fs.writeFile(path.join(oldDir, 'SHA256SUMS'), `${release.source.archive_sha256}  ${release.archive.name}\n${digest(oldBytes)}  ${source.release_tag}.release.json\n`);
@@ -444,8 +444,7 @@ for (const [version, requestPad] of [['g000023', 0], ['g000024', 0], ['g000023',
     if (version === 'g000023') {
       const dir = 'bundles/fleet-pull/' + requestHash + '/' + identity.releaseTag;
       await write(dir + '.acceptance-request.json', req);
-      // B7 rename: g000023 is unsealed (before order 25), published before the rename: the node rebuilds its acceptance under the pre-rename name
-      await write(dir + '.acceptance.json', acceptanceOf(req, { decision, receipt, acceptedAt }, 'clued.independent-ci.fleet-node-acceptance/1'));
+      await write(dir + '.acceptance.json', acceptanceOf(req, { decision, receipt, acceptedAt }));
       await write('broker/renew-ci.json', { at, code: null, onDuty: false, fleetTarget: target });
     } else { policy.ownerAcceptance.installedPackage = identity; }
     current.policySha256 = sha(JSON.stringify(policy));

@@ -91,7 +91,7 @@ const flakyZip = entries => {
 const T = sha('main T'), G0 = sha('generation 0');
 const MEMBERS = Object.freeze([41, 42].map((pr, i) => Object.freeze({ pr, headSha: sha('head ' + pr),
   claimId: `0000000${i + 1}-2222-4333-8444-555555555555`, fence: 3, epoch: 1 })));
-const ACTIONS_CHECKS = Object.freeze([['ci-suites', 'linux'], ['clued-cloud-tests', 'linux'], ['migration-verify', 'linux'], ['ci-suites-windows', 'windows']]);
+const ACTIONS_CHECKS = Object.freeze([['ci-suites', 'linux'], ['whimwren-cloud-tests', 'linux'], ['migration-verify', 'linux'], ['ci-suites-windows', 'windows']]);
 // main's final rules as the GitHub port gives them (v3 §1.3): the four project checks pinned to Actions and the seal
 // whimwren-train-landed pinned to the executor App, strict, the executor App alone bypassing it; the guard ruleset (fast-forward only,
 // no deletion, nobody bypasses) next to it. The App is the entry's own: the node App for the node entry, the executor App for the tick.
@@ -105,11 +105,11 @@ const rulesFor = app => Object.freeze([
 // it is the server's configured (sealed) source whatever code the tick runs (M/20261130150000 exempts the executor from the source
 // check, keeps the configured source on every batch row and echoes the tick's own digest on the probe).
 // 戊′ (v3 §2.2): every member head starts past the boarding gate (the hosted admission's check of the executor App green and the three
-// light checks green in clued-boarding.yml); a case changes a head's boarding runs, its draft flag, its paths, main's files.
-const BOARDING_WF = '.github/workflows/clued-boarding.yml';
+// light checks green in whimwren-boarding.yml); a case changes a head's boarding runs, its draft flag, its paths, main's files.
+const BOARDING_WF = '.github/workflows/whimwren-boarding.yml';
 const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
-// K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): clued-boarding.yml carries a fourth light job, affected-tests.
+// K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): whimwren-boarding.yml carries a fourth light job, affected-tests.
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber,
   jobs: [...lightJobs('', verdicts), ...['affected-tests'].map(name => ({ name, status: verdicts?.[name] === 'pending' ? 'in_progress' : 'completed',
     conclusion: verdicts?.[name] === 'pending' ? null : verdicts?.[name] ?? 'success' }))] });
@@ -717,7 +717,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
           conclusion: n >= 2 ? (success ? 'success' : 'failure') : 'failure' };
       }
       if (/^\/actions\/runs\/1001\/artifacts/.test(route)) {
-        const artifacts = flakyReady ? [{ id: 7001, name: 'clued-flaky-record-ci-suites-1', size_in_bytes: bytes.length, expired: false, digest: digestOf(bytes) }] : [];
+        const artifacts = flakyReady ? [{ id: 7001, name: 'whimwren-flaky-record-ci-suites-1', size_in_bytes: bytes.length, expired: false, digest: digestOf(bytes) }] : [];
         return { total_count: artifacts.length, artifacts };
       }
       return { total_count: 0, workflow_runs: [], artifacts: [] };
@@ -802,7 +802,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const bringUp = async ({ pr, headSha }) => {
     const { trainBringUp } = await import('../../../../scripts/ci/whimwren-train-bring-up.mjs');
     bringUpKey ??= generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
-    return trainBringUp({ env: { GITHUB_REPOSITORY: REPO, CLUED_ADMISSION_APP_ID: String(EXECUTOR), CLUED_ADMISSION_APP_PRIVATE_KEY: bringUpKey },
+    return trainBringUp({ env: { GITHUB_REPOSITORY: REPO, WHIMWREN_ADMISSION_APP_ID: String(EXECUTOR), WHIMWREN_ADMISSION_APP_PRIVATE_KEY: bringUpKey },
       fetchImpl: bringUpFetch, pr, head: headSha, sleep: async () => {} });
   };
   // hostedRequeue 读写的 Actions 端口：开着的 PR（当前 head）、head 上按名字的检查、准入运行、重跑准入（重跑即再判一次）。
@@ -811,7 +811,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       if (route === '/pulls?state=open&per_page=100') return [...new Set(members.map(m => m.pr))].map(pr => ({ number: pr, draft: drafts.has(pr), head: { sha: headOf(pr) } }));
       const listed = /^\/commits\/([0-9a-f]{40})\/check-runs\?check_name=([a-z-]+)&per_page=100$/.exec(route);
       if (listed) return { check_runs: structuredClone([...boarding.get(listed[1])?.checks ?? [], ...attested.get(listed[1]) ?? []].filter(c => c.name === listed[2])) };
-      const runs = /^\/actions\/workflows\/clued-work-admission\.yml\/runs\?head_sha=([0-9a-f]{40})&per_page=[0-9]+$/.exec(route);
+      const runs = /^\/actions\/workflows\/whimwren-work-admission\.yml\/runs\?head_sha=([0-9a-f]{40})&per_page=[0-9]+$/.exec(route);
       if (runs) return { workflow_runs: admissionRuns.has(runs[1]) ? [structuredClone(admissionRuns.get(runs[1]))] : [] };
       return flakyActions.getJson(route);
     },

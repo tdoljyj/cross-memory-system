@@ -17,7 +17,7 @@
 // The command is the same on every node (section 8): no node-specific argument; the root is always C:\ProgramData\WhimwrenIndependentCI\resident.
 //
 // prepare (BATCH1-INTERFACES.md sections 3, 7 and 8):
-//   1. the acceptance (contract whimwren.independent-ci.fleet-node-acceptance/1 or, published before the rename, clued.independent-ci.fleet-node-acceptance/1; fleetRefs: FLEET_REF_KEYS + formalRoles); the archive's
+//   1. the acceptance (contract whimwren.independent-ci.fleet-node-acceptance/1 or, published before the rename, whimwren.independent-ci.fleet-node-acceptance/1; fleetRefs: FLEET_REF_KEYS + formalRoles); the archive's
 //      sha256 is --artifact-sha and the acceptance's archive_sha256; it is read strictly (tar.mjs) and every entry checked against
 //      universal-manifest.json (version and commit the acceptance's) BEFORE anything is written; this file and the modules it imports must
 //      be the archive's own bytes.
@@ -68,9 +68,6 @@ import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
 import { COMPANION_TARGET, COMPANION_WSL_STAGES, USER_SID, companionWslMismatches, judgeCompanionWslRecord } from './companion-wsl-record.mjs';
 
 export const ACCEPTANCE_CONTRACT = 'whimwren.independent-ci.fleet-node-acceptance/1';
-// B7 rename: Releases published before the rename carry the pre-rename name; new documents are written with whimwren, both are read.
-export const ACCEPTANCE_CONTRACT_LEGACY = 'clued.independent-ci.fleet-node-acceptance/1';
-export const ACCEPTANCE_CONTRACTS = Object.freeze([ACCEPTANCE_CONTRACT, ACCEPTANCE_CONTRACT_LEGACY]);
 export const DEBUG_INPUT_CONTRACT = 'whimwren.independent-ci.fleet-debug-input/1';
 export const PLAN_CONTRACT = 'whimwren.independent-ci.fleet-node-install-plan/1';
 export const CONFIG_CONTRACT = 'whimwren.independent-ci.reinstall-config/1';
@@ -128,7 +125,7 @@ function requireOrdinals(current) {
 // ---- LEGACY, permanent (naming PR-G; a sealed kit's bytes never change): the sealed kit of an earlier Release carries its template node's ----
 // Linux version facts as that node wrote them (linux-version-facts/1, `generation`, `staged.generation`). readKit reads them here, once, and the
 // facts and the bytes handed on to the new node are the /2 document. Only the kit reads this; a node's own facts are /2 only.
-const LEGACY_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1';
+const LEGACY_FACTS_CONTRACT = 'whimwren.independent-ci.linux-version-facts/1';
 // facts: the parsed version-facts.json of the sealed kit's template -> the same facts with the new names (a /2 document comes back as it is)
 export function readLegacyLinuxFacts(facts) {
   if (facts?.contract !== LEGACY_FACTS_CONTRACT) return facts;
@@ -157,7 +154,7 @@ const readPreservedCompanionWsl = async file => file ? jsonOf(await fs.readFile(
 // ---------------------------------------------------------------- the acceptance file
 // The acceptance file (sections 2, 6): repository and ciSourceManifestSha256 are what the Owner accepts (the Source the train compares);
 // `draft` (install.mjs source-hash) is the same file before its ciSourceManifestSha256 is known.
-export const ACCEPTANCE_KEYS = Object.freeze(['contract', 'version', 'archive_sha256', 'commit', 'repository', 'ciSourceManifestSha256', 'cluedDecision', 'acceptedAt', 'fleetRefs']);
+export const ACCEPTANCE_KEYS = Object.freeze(['contract', 'version', 'archive_sha256', 'commit', 'repository', 'ciSourceManifestSha256', 'whimwrenDecision', 'acceptedAt', 'fleetRefs']);
 // firstInstallKitSha256: the version's first-install kit the Owner accepts with it (firstInstallKitOf). Every acceptance of a version a
 // node is to install or upgrade to carries it (FLEET_ACCEPTANCE_HAS_NO_FIRST_INSTALL_KIT: a package that cannot first-install a new node is
 // not accepted at all; publish.mjs prepare and seal hold the same line). Only the draft source-hash reads (`draft`)
@@ -168,19 +165,19 @@ export const ACCEPTANCE_KEYS = Object.freeze(['contract', 'version', 'archive_sh
 export function validateAcceptance(a, now = Date.now(), { draft = false, requireKit = true } = {}) {
   const keys = [...(draft ? ACCEPTANCE_KEYS.filter(k => k !== 'ciSourceManifestSha256' || Object.hasOwn(a ?? {}, k)) : ACCEPTANCE_KEYS),
     ...(Object.hasOwn(a ?? {}, 'firstInstallKitSha256') ? ['firstInstallKitSha256'] : [])];
-  need(exact(a, keys) && ACCEPTANCE_CONTRACTS.includes(a.contract), 'FLEET_ACCEPTANCE_REFUSED', 'shape');
+  need(exact(a, keys) && a.contract === ACCEPTANCE_CONTRACT, 'FLEET_ACCEPTANCE_REFUSED', 'shape');
   need(a.firstInstallKitSha256 === undefined || HEX64.test(a.firstInstallKitSha256), 'FLEET_ACCEPTANCE_REFUSED', 'firstInstallKitSha256');
   need(draft || !requireKit || a.firstInstallKitSha256 !== undefined, 'FLEET_ACCEPTANCE_HAS_NO_FIRST_INSTALL_KIT');
   need(VERSION.test(a.version ?? '') && HEX64.test(a.archive_sha256 ?? '') && /^[0-9a-f]{40}$/.test(a.commit ?? ''), 'FLEET_ACCEPTANCE_REFUSED', 'archive');
   need(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(a.repository ?? '') && (draft && a.ciSourceManifestSha256 === undefined || HEX64.test(a.ciSourceManifestSha256 ?? '')),
     'FLEET_ACCEPTANCE_REFUSED', 'source');
-  need(typeof a.cluedDecision === 'string' && (/^[0-9a-f]{8}$/.test(a.cluedDecision) || UUID.test(a.cluedDecision)), 'FLEET_ACCEPTANCE_REFUSED', 'cluedDecision');
+  need(typeof a.whimwrenDecision === 'string' && (/^[0-9a-f]{8}$/.test(a.whimwrenDecision) || UUID.test(a.whimwrenDecision)), 'FLEET_ACCEPTANCE_REFUSED', 'whimwrenDecision');
   need(typeof a.acceptedAt === 'string' && ISO_Z.test(a.acceptedAt) && Date.parse(a.acceptedAt) <= now, 'FLEET_ACCEPTANCE_REFUSED', 'acceptedAt');
   const f = a.fleetRefs;
   need(exact(f, [...FLEET_REF_KEYS, 'formalRoles']) && FLEET_REF_KEYS.every(k => UUID.test(f[k] ?? '') && !/^0{8}-/.test(f[k])), 'FLEET_ACCEPTANCE_REFUSED', 'fleetRefs');
   // the Decision the Owner named is the record's ownerDecisionRef; its receipt names the installation (reinstall/linux/prep.py: ownerReceiptRef ==
   // installationReceiptRef), and a decision is not its own receipt (prepare-record.mjs)
-  need(a.cluedDecision.length === 8 ? f.ownerDecisionRef.startsWith(a.cluedDecision) : f.ownerDecisionRef === a.cluedDecision, 'FLEET_ACCEPTANCE_REFUSED', 'ownerDecisionRef is not cluedDecision');
+  need(a.whimwrenDecision.length === 8 ? f.ownerDecisionRef.startsWith(a.whimwrenDecision) : f.ownerDecisionRef === a.whimwrenDecision, 'FLEET_ACCEPTANCE_REFUSED', 'ownerDecisionRef is not whimwrenDecision');
   need(f.ownerReceiptRef === f.installationReceiptRef && f.ownerDecisionRef !== f.ownerReceiptRef, 'FLEET_ACCEPTANCE_REFUSED', 'receipt');
   need(exact(f.formalRoles, [...FORMAL_ROLES]), 'FLEET_ACCEPTANCE_REFUSED', 'formalRoles');
   return a;

@@ -20,7 +20,7 @@ const LONG_FILE_SECONDS = 120; // 单文件超过这条线只出缺陷信号（�
 const FILE_SECONDS = 30; // 未知文件按 30 秒算
 const PART_SECONDS = 300; // 目标每份约 5 分钟
 // 墙钟模型的两项固定开销（任务 33670baf 块 B），都取实测，不另设：
-// - 每套件固定开销：#1660（运行 48744994384）四个 Windows 分份作业日志里，每个套件 clued-affected-begin 到 clued-affected-exit
+// - 每套件固定开销：#1660（运行 48744994384）四个 Windows 分份作业日志里，每个套件 whimwren-affected-begin 到 whimwren-affected-exit
 //   扣掉其命令用时后余 0.5–3.6 秒，中位 2 秒。
 // - 装依赖开销（块 B2）：读秒数表的 "install <应用>" 键。键由 shard-seconds-latest.mjs 写：取最近一次全绿 staging 运行里各分份
 //   作业 "Install the application dependencies the selected suites need" 步的 started_at/completed_at，只算日志里 ci-deps 真装了
@@ -242,7 +242,7 @@ export async function affectedPlan({ files, platform = 'linux', root = ROOT, sec
     groups = ids.map((suite) => ({ suite, files: null, reasons: ['整跑：命中 SELECT_ALL'] }));
   } else {
     const ids = suitesFor(changed, platform, selectSuites);
-    // 时钟清单的一行只影响它点名的文件（Task 40a31cc0 B）：清单不在本平台任何套件的路径下（clued-cloud 只在 linux），
+    // 时钟清单的一行只影响它点名的文件（Task 40a31cc0 B）：清单不在本平台任何套件的路径下（whimwren-cloud 只在 linux），
     // 点名的文件仍可能有本平台的测试，照样调计划器按行定向选。只要改动含时钟清单，计划器异常时就整跑本平台全部套件：
     // 点名的测试可能落在路径表没选上的套件里（ids 非空时也一样），只跑 ids 会漏。
     const clockList = changed.some((file) => file === DEBT_FILE || file === ALLOW_FILE);

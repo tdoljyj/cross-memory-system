@@ -61,7 +61,7 @@ test('first-install facts: the carrier runner under the Whimwren prefix, nothing
   assert.throws(() => read({ contract: 'whimwren.independent-ci.node-profile/2' }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
   const renamed = { runnerService: 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-fixture-f', mutationMutex: 'Global\\WhimwrenControlControllerMutationV1-FIXTURE-F-1015' };
   assert.deepEqual(read(renamed).node, { ...f.node, ...renamed });
-  for (const runnerService of ['actions.runner.tdoljyj-cross-memory-system.clued-ci-fixture-f', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-other',
+  for (const runnerService of ['actions.runner.tdoljyj-cross-memory-system.other-ci-fixture-f', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-other',
     'actions.runner.tdoljyj-cross-memory-system.Whimwren-ci-fixture-f', 'actions.runner.tdoljyj-cross-memory-system.whimwren-ci-FIXTURE-F'])
     assert.throws(() => read({ runnerService }), { code: 'FIRST_INSTALL_PROFILE_NOT_DERIVED' }, runnerService);
 });
@@ -109,7 +109,7 @@ async function getWorld() {
   for (const l of kit.images.local) await fs.writeFile(path.join(from, l.asset), `docker save of ${l.id}\n`);
   const decision = randomUUID(), receipt = randomUUID();
   const draft = { contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: VERSION, archive_sha256: release.source.archive_sha256, commit,
-    repository: 'tdoljyj/cross-memory-system', cluedDecision: decision.slice(0, 8), acceptedAt: '2026-11-12T00:00:00Z',
+    repository: 'tdoljyj/cross-memory-system', whimwrenDecision: decision.slice(0, 8), acceptedAt: '2026-11-12T00:00:00Z',
     fleetRefs: { sourceAcceptanceRef: decision, hostQualificationRef: randomUUID(), ownerAuthorizationRef: decision, publisherQualificationRef: decision,
       ownerPackageAcceptanceRef: decision, installationReceiptRef: receipt, ownerDecisionRef: decision, ownerReceiptRef: receipt, formalRoles: roles() },
     firstInstallKitSha256: sha(kitBytes) };
@@ -410,7 +410,7 @@ test('first install refuses: residue by name, a kit not accepted, facts not this
 // facts the way readNode reads a node's own (readLegacyLinuxFacts), and what goes on to the new node's inputs is the /2 form. The refusals are
 // the same: only the old FORMAT is let through, never an unsettled template. The real kit this was found on: g20261211015616 (facts keys as below,
 // sorted, compact, `generation` 19).
-const LEGACY_FACTS = 'clued.independent-ci.linux-version-facts/1';
+const LEGACY_FACTS = 'whimwren.independent-ci.linux-version-facts/1';
 const LEGACY_KEY = 'generation';   // LEGACY: the old name of upgradeOrdinal in /1 (vocabulary: legacy-sealed-kit-facts-v1)
 function legacyKitBytes(w, over = {}) {
   const k = JSON.parse(w.kitBytes.toString('utf8'));
@@ -437,10 +437,10 @@ test('readKit reads a kit whose template facts are linux-version-facts/1: the fa
   // everything else of the kit reads as before
   const same = readKit(w.kitBytes);
   assert.deepEqual([kit.record, kit.configCi, kit.images, kit.keyId, kit.toolchainNodeSha256], [same.record, same.configCi, same.images, same.keyId, same.toolchainNodeSha256]);
-  // Whimwren rename, round C: a new node reads only the Whimwren kit contract (install.mjs KIT_CONTRACTS); the pre-rename name is refused
+  // Whimwren rename, round C: a new node reads only the Whimwren kit contract (install.mjs KIT_CONTRACTS); any other name is refused
   const k = JSON.parse(w.kitBytes.toString('utf8'));
   assert.equal(k.contract, 'whimwren.independent-ci.fleet-node-first-install-kit/1');
-  assert.throws(() => readKit(Buffer.from(JSON.stringify({ ...k, contract: 'clued.independent-ci.fleet-node-first-install-kit/1' }))), { code: 'FIRST_INSTALL_KIT_REFUSED' });
+  assert.throws(() => readKit(Buffer.from(JSON.stringify({ ...k, contract: 'other.independent-ci.fleet-node-first-install-kit/1' }))), { code: 'FIRST_INSTALL_KIT_REFUSED' });
   assert.throws(() => readKit(Buffer.from(JSON.stringify({ ...k, contract: 'whimwren.independent-ci.fleet-node-first-install-kit/2' }))), { code: 'FIRST_INSTALL_KIT_REFUSED' });
 });
 
@@ -504,7 +504,7 @@ test('first install from a kit with /1 template facts: the template facts the ne
 // the node's own kit, readKit, record material and the archive's own source-hash, making the Release it needs (there is no release step:
 // FABLE-drill-release-step-20261121.md), then seal; gh is the fake one, its state empty at the start.
 // The two defects as they were found on 3bc571a6 were red here before the fix: the entry needed a real Decision before it wrote anything
-// (FLEET_ACCEPTANCE_REFUSED "cluedDecision"), and its second run after a stop took a new kit from the node, whose version facts carry
+// (FLEET_ACCEPTANCE_REFUSED "whimwrenDecision"), and its second run after a stop took a new kit from the node, whose version facts carry
 // observedAt, and was refused (PUBLISH_FIRST_INSTALL_KIT_ALREADY_ATTACHED_DIFFERENT, acceptance-draft.1.log).
 async function releaseWorld(t, w) {
   const d = await tempDir(t, 'fleetaccept');
@@ -546,7 +546,7 @@ test('3bc571a6 end to end: prepare on the installed node with no Decision, the O
     assert.equal(p.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
     assert.equal(p.kitFrom, 'fixture');
     const request = readJson(p.request);
-    assert.ok(!('cluedDecision' in request) && !('acceptedAt' in request), 'no Decision, no time');
+    assert.ok(!('whimwrenDecision' in request) && !('acceptedAt' in request), 'no Decision, no time');
     // the request names the kit on the Release, this package and the references the node carries
     assert.equal(request.firstInstallKitSha256, r0.assets().find(a => a.name === r0.kitName).sha256);
     assert.deepEqual([request.archive_sha256, request.commit], [w.release.source.archive_sha256, w.commit]);

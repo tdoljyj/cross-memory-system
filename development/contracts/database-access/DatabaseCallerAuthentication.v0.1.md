@@ -41,11 +41,11 @@
 | Worker，Binding 路径（66 个 RPC：`whimwren_mcp_*`、记录、项目、信息流、认领、消息、Owner 请求、模型、集成等） | `fetch /rest/v1/rpc/*`，`apikey` 与 `Authorization` 都是 publishable key（`worker/continuity.ts` `supabaseRequest`） | `anon` | `p_token_hash = sha256(Binding 令牌)` |
 | Worker，发行方路径（10 个存储与授权后台 RPC） | 同上 | `anon` | `p_issuer_hash = sha256(WHIMWREN_STORAGE_CONNECTOR_ISSUER 或 WHIMWREN_AUTHORIZATION_ISSUER_TOKEN)` |
 | Worker，两者都要（`whimwren_storage_read_v1`、`whimwren_storage_staging_v1`） | 同上 | `anon` | 两个哈希 |
-| Worker，P5（8 个 `whimwren_p5_*`） | `Authorization: Bearer WHIMWREN_P5_GATEWAY_TOKEN` | `clued_p5_gateway`（NOLOGIN，授予 `authenticator`） | 网关 JWT + `p_token_hash` |
-| Worker，GitHub 默认分支 PR 合入事件 | `POST /v1/github/events` 验签后调用 `whimwren_work_pr_merged_event_v1(jsonb)` | 仅 `clued_worker_gateway` | 原始请求体的 HMAC-SHA256 证明投递来源。数据库调用使用 Worker 网关 JWT，释放回执的 `released_by_binding_id` 为 null。 |
-| Worker，GitHub 托管作业的身份证明 | `POST /v1/ci/hosted/rpc/<rpc>` 验 GitHub Actions OIDC 令牌后调用 `whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)` | 仅 `clued_worker_gateway` | GitHub 对“仓库号、环境 whimwren-admission、main 上的工作流”的 RS256 签名证明调用方。数据库调用使用 Worker 网关 JWT；数据库以登记的锚定连接身份执行清单内的 RPC，不接收任何 Whimwren 令牌。 |
+| Worker，P5（8 个 `whimwren_p5_*`） | `Authorization: Bearer WHIMWREN_P5_GATEWAY_TOKEN` | `whimwren_p5_gateway`（NOLOGIN，授予 `authenticator`） | 网关 JWT + `p_token_hash` |
+| Worker，GitHub 默认分支 PR 合入事件 | `POST /v1/github/events` 验签后调用 `whimwren_work_pr_merged_event_v1(jsonb)` | 仅 `whimwren_worker_gateway` | 原始请求体的 HMAC-SHA256 证明投递来源。数据库调用使用 Worker 网关 JWT，释放回执的 `released_by_binding_id` 为 null。 |
+| Worker，GitHub 托管作业的身份证明 | `POST /v1/ci/hosted/rpc/<rpc>` 验 GitHub Actions OIDC 令牌后调用 `whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)` | 仅 `whimwren_worker_gateway` | GitHub 对“仓库号、环境 whimwren-admission、main 上的工作流”的 RS256 签名证明调用方。数据库调用使用 Worker 网关 JWT；数据库以登记的锚定连接身份执行清单内的 RPC，不接收任何 Whimwren 令牌。 |
 | Worker，人类会话转发（33 个 `whimwren_user_*` 等，及 7 个带发行方哈希、5 个带原始发行方密钥 `p_issuer_secret` 的） | `Authorization: Bearer <用户 JWT>` | `authenticated` | 用户 JWT（+ 发行方哈希或原始密钥） |
-| CI 准入 `scripts/ci/whimwren-work-admission.mjs` | publishable key | `anon` | `sha256(CLUED_ADMISSION_CLUED_TOKEN)`：`whimwren_owner_grant_admission_door_v1`、`whimwren_work_verify_v1`、`whimwren_work_claim_adopt_v1`、`whimwren_work_merge_slot_return_v1` |
+| CI 准入 `scripts/ci/whimwren-work-admission.mjs` | publishable key | `anon` | `sha256(WHIMWREN_ADMISSION_WHIMWREN_TOKEN)`：`whimwren_owner_grant_admission_door_v1`、`whimwren_work_verify_v1`、`whimwren_work_claim_adopt_v1`、`whimwren_work_merge_slot_return_v1` |
 | CI 发布 `scripts/ci/whimwren-release-door.mjs`（2026-11-19 起，迁移 `20261119130000_release_door_db_identity_v1`） | 直连 Postgres（`WHIMWREN_MIGRATION_DATABASE_URL`） | 登录角色（只有它能执行） | 数据库口令：`whimwren_private.release_door_v1`。发布令牌与公开门的发布动作已退役 |
 | 钩子 `scripts/hooks/whimwren_work_claim_guard.py` | publishable key | `anon` | `sha256(WHIMWREN_CONTEXT_READ_TOKEN)`：`whimwren_work_claims_active_v1` |
 | Console `app/supabase-browser.ts` | supabase-js + 用户会话 | `authenticated` | 用户 JWT |
@@ -111,7 +111,7 @@ T1 不依赖 T2/T3：即使只有 Worker 能调用，读到哈希的人只要再
 
 ### 4.5 已登录用户对凭据表的直接权限（第 1 步）
 
-生产核对（2026-10-08）：`authenticated` 对 `public.clued_agent_bindings` 有 SELECT、INSERT、UPDATE、DELETE（RLS 只放行本人的行，表上没有触发器），对 `public.clued_continuity_sessions` 有 SELECT。这些权限比迁移文件建出来的多（迁移只授 SELECT），来源不在仓库里。再加上 `clued_private.authorization_assert_entry_v12` 对没有 `authorizations_v12` 记录的 Binding 直接放行（§4.6），拿到 Owner 登录会话的人可以：读到能直接调用的 `token_hash`；自己插入一个全权限、不过期、不经确认、没有授权审计的 Binding；把现有 Binding 的 `token_hash` 改成自己知道的值来接管它；把已撤销的 Binding 改回有效。
+生产核对（2026-10-08）：`authenticated` 对 `public.whimwren_agent_bindings` 有 SELECT、INSERT、UPDATE、DELETE（RLS 只放行本人的行，表上没有触发器），对 `public.whimwren_continuity_sessions` 有 SELECT。这些权限比迁移文件建出来的多（迁移只授 SELECT），来源不在仓库里。再加上 `whimwren_private.authorization_assert_entry_v12` 对没有 `authorizations_v12` 记录的 Binding 直接放行（§4.6），拿到 Owner 登录会话的人可以：读到能直接调用的 `token_hash`；自己插入一个全权限、不过期、不经确认、没有授权审计的 Binding；把现有 Binding 的 `token_hash` 改成自己知道的值来接管它；把已撤销的 Binding 改回有效。
 
 Worker 用用户会话直接访问这张表只有两处（`worker/continuity.ts`）：列表（`select=id,vendor,agent_name,scopes,context_keys,created_at,last_used_at,revoked_at`）与撤销（`PATCH revoked_at`）。所以迁移 `20261008150000_credential_table_privileges_v1.sql`：
 
@@ -172,7 +172,7 @@ Worker 用用户会话直接访问这张表只有两处（`worker/continuity.ts`
 
 现状：Worker 只在调用 `whimwren_currentness_g6_gate` 时注入 `__transport_source_commit = 构建 SHA`；库里把它与 `whimwren_private.currentness_transport_attestations`（只由部署核验脚本经直连 Postgres 写入）比对，最多返回 `transport_precheck_ready`，Worker 再把结果提升为 `closed`。直连调用者可以填 `/healthz` 公布的 SHA 通过比对，但拿不到 `closed`。
 
-方案：**随 C1 第二阶段收口，第一阶段不能提前加只许 Worker 的断言。** 第二阶段把 G6 入口只授予 Worker 角色，并校验 PostgREST 已认证的调用角色，防止以后误授权；`__transport_source_commit` 仍由 Worker 注入，不把调用方输入当作可信运输事实。2026-10-09 核对的 G6 是 SECURITY DEFINER、属主 `postgres`，因此函数内部的 `current_user` 是函数属主，不能用 `current_user = 'clued_worker_gateway'` 判断原调用者。实现须采用与真实 PostgREST 调用一致、不能由请求参数伪造的角色上下文，或在 invoker 外层完成判定，并证明新角色通过、anon/authenticated/伪造输入被拒、函数属主不误作调用角色；具体方式在 C1 PR 固定。第一阶段仍保留旧授权与非权威 `transport_precheck_ready` 行为；只有第二阶段权限收回与角色守卫验证完成后才声明该边界收口。
+方案：**随 C1 第二阶段收口，第一阶段不能提前加只许 Worker 的断言。** 第二阶段把 G6 入口只授予 Worker 角色，并校验 PostgREST 已认证的调用角色，防止以后误授权；`__transport_source_commit` 仍由 Worker 注入，不把调用方输入当作可信运输事实。2026-10-09 核对的 G6 是 SECURITY DEFINER、属主 `postgres`，因此函数内部的 `current_user` 是函数属主，不能用 `current_user = 'whimwren_worker_gateway'` 判断原调用者。实现须采用与真实 PostgREST 调用一致、不能由请求参数伪造的角色上下文，或在 invoker 外层完成判定，并证明新角色通过、anon/authenticated/伪造输入被拒、函数属主不误作调用角色；具体方式在 C1 PR 固定。第一阶段仍保留旧授权与非权威 `transport_precheck_ready` 行为；只有第二阶段权限收回与角色守卫验证完成后才声明该边界收口。
 
 备选：把运输事实放进 Worker 角色凭据的声明里（如 JWT `app_metadata.source_commit`），库里读 `auth.jwt()`。每次部署都要换凭据，代价高于收益，不推荐。
 
@@ -184,7 +184,7 @@ Worker 用用户会话直接访问这张表只有两处（`worker/continuity.ts`
 
 | 选项 | 做法 | 优点 | 缺点 |
 |---|---|---|---|
-| **C1 Worker 专用角色 + Worker 持有的 JWT（Owner 已选，Decision `818a9b05`）** | 新建 NOLOGIN 角色 `clued_worker_gateway`，授予 `authenticator`；Worker 以 `Authorization: Bearer <Worker JWT>`（`role` 声明为该角色）调用；先加授、发布与观察，第二阶段才收回 Worker 专用 RPC 的旧授权 | 先例 `clued_p5_gateway`；PostgREST 在执行函数前按授权拒绝；每个函数仍要原有 Binding/发行方证明 | 需要 Owner 导入专用签名密钥、独立轮换与真实调用证据；现有 P5 凭据不是新角色凭据的替代品 |
+| **C1 Worker 专用角色 + Worker 持有的 JWT（Owner 已选，Decision `818a9b05`）** | 新建 NOLOGIN 角色 `whimwren_worker_gateway`，授予 `authenticator`；Worker 以 `Authorization: Bearer <Worker JWT>`（`role` 声明为该角色）调用；先加授、发布与观察，第二阶段才收回 Worker 专用 RPC 的旧授权 | 先例 `whimwren_p5_gateway`；PostgREST 在执行函数前按授权拒绝；每个函数仍要原有 Binding/发行方证明 | 需要 Owner 导入专用签名密钥、独立轮换与真实调用证据；现有 P5 凭据不是新角色凭据的替代品 |
 | C2 PostgREST 预请求函数 + Worker 请求头密钥 | 配置 `pgrst.db_pre_request`：读请求头 `x-whimwren-worker-proof`，与库内校验值比对，设事务级 GUC `whimwren.caller = 'worker'`；Worker 用的函数开头断言该 GUC | 不依赖 JWT；两个校验值并存即可无缝轮换 | 角色仍是 anon，函数仍对互联网开放、执行到断言才拒；安全检查仍报 anon；每个请求（含 Console）多一次函数调用；84 个函数都要加断言 |
 | C3 Supabase secret key（`service_role`） | Worker 改用 `sb_secret_` | 最省事 | `service_role` 绕过 RLS，且本项目已把它从几乎所有函数收回；Worker 密钥一旦泄露即等于整个库，**否决** |
 | C4 Worker 直连 Postgres（Hyperdrive + 登录角色） | 不经 PostgREST | 完全不暴露 Data API | 改动 131 个调用点与连接管理，超出本审计范围，**否决** |
@@ -193,8 +193,8 @@ Owner 已选 C1，并配合导入签名密钥（Decision `818a9b05`）；C2 保�
 
 ### 6.2 C1 细节
 
-- 角色：`clued_worker_gateway`，NOLOGIN，`grant clued_worker_gateway to authenticator`，`statement_timeout` 与 `anon` 一致或略长（由迁移设定）。
-- 凭据：Worker 机密 `WHIMWREN_DB_GATEWAY_TOKEN`，`role` 声明为 `clued_worker_gateway`，有效期一年（`exp`），不进仓库、不进 Whimwren 记录。
+- 角色：`whimwren_worker_gateway`，NOLOGIN，`grant whimwren_worker_gateway to authenticator`，`statement_timeout` 与 `anon` 一致或略长（由迁移设定）。
+- 凭据：Worker 机密 `WHIMWREN_DB_GATEWAY_TOKEN`，`role` 声明为 `whimwren_worker_gateway`，有效期一年（`exp`），不进仓库、不进 Whimwren 记录。
 - 签发（第 3 步核实结论，见 §6.4）：Owner 在本机用 `supabase gen signing-key --algorithm ES256` 生成一把专用私钥，在项目「JWT signing keys」页导入为新密钥并放在只验证、不签发的状态（Previously used），**不点 Rotate**，这样 Supabase Auth 继续用现有密钥给用户签会话；再用这把私钥在本机签 Worker JWT（头部 `alg: ES256`、`kid` 为该密钥）写入 Cloudflare 机密。私钥导入 Supabase 后不可再导出；Owner 本机另存一份用于签发，不进仓库、不进 Cloudflare、不进 Whimwren。
 - 轮换：导入一把新的只验证密钥、签新凭据、发布 Worker、确认流量切换后吊销旧密钥。只影响 Worker 专用签名密钥，不轮换用户会话正在使用的密钥。[Supabase JWT Signing Keys 文档](https://supabase.com/docs/guides/auth/signing-keys) 的约 20 分钟指 JWKS discovery 的边缘/客户端缓存（自定义缓存可更长），**不代表 Data API 吊销延迟**；Supabase 产品不依赖这层缓存。生产验收必须核对旧 JWT 经真实 Data API 被拒，不能用固定等 20 分钟代替；紧急处置可同时收回专用角色的函数授权。
 - Worker 改动覆盖下面五个数据库调用入口，`apikey` 仍为 publishable key，服务调用的 `Authorization` 使用 `WHIMWREN_DB_GATEWAY_TOKEN`；缺失或无效的新凭据失败关闭，不回退 publishable key/anon。人类会话转发与 P5 独立网关凭据路径保持原语义。
@@ -224,7 +224,7 @@ CI 与钩子直接调用的函数保留 `anon`（「anon 白名单」）。理�
 
 - 生产项目已改用 JWT 签名密钥体系：近 24 小时与 10-01 全天的请求日志里，所有用户会话 JWT 都是 `ES256`、同一 `kid`（`c86f0e85-…`），签发方为项目 Auth。即用户会话由 Supabase 托管的非对称私钥签发，私钥不可导出。
 - 所以 Owner 无法拿项目现有密钥签 Worker JWT，但可以按 Supabase 文档「How to create (mint) JWTs」导入自己生成的私钥（§6.2）。导入的密钥只用于验证 Worker 凭据，轮换不牵动用户会话——这消除了原先担心的「轮换要让所有用户重新登录」。
-- P5 网关凭据 `WHIMWREN_P5_GATEWAY_TOKEN`：两段日志窗口里都没有 `clued_p5_gateway` 角色的请求，它的签名方式与有效期查不到（Worker 机密不可读）。若它由旧的 HS256 共享密钥签发，一旦旧密钥被吊销 P5 路径就会失效；这与本文无关，只作提示。
+- P5 网关凭据 `WHIMWREN_P5_GATEWAY_TOKEN`：两段日志窗口里都没有 `whimwren_p5_gateway` 角色的请求，它的签名方式与有效期查不到（Worker 机密不可读）。若它由旧的 HS256 共享密钥签发，一旦旧密钥被吊销 P5 路径就会失效；这与本文无关，只作提示。
 - 当时结论：C1 可行、推荐 C1。2026-10-09 Owner 已选 C1 并配合导入专用密钥（Decision `818a9b05`）；导入完成、真实 Data API 验签与切流仍须实施证据，设计选择不证明已完成这些操作。
 
 ### 6.5 与 MergeAdmission 的关系（避免重复与冲突）
@@ -245,7 +245,7 @@ CI 与钩子直接调用的函数保留 `anon`（「anon 白名单」）。理�
 ## 7. 不改的东西与已有先例
 
 - 原始秘密在库内求哈希的先例：`p_issuer_secret` 函数、会话令牌、租约钥匙。A 没有沿用「改传原始令牌」的做法，因为那要改约 110 个函数签名、131 个 Worker 调用点、CI、钩子和冻结合同，而只存校验值得到同样的存储安全性、调用方零改动。
-- 专用数据库角色的先例：`clued_p5_gateway`（P5）、`clued_storage_source_reader_v2`、`clued_projection_watchdog`。
+- 专用数据库角色的先例：`whimwren_p5_gateway`（P5）、`whimwren_storage_source_reader_v2`、`whimwren_projection_watchdog`。
 
 ---
 

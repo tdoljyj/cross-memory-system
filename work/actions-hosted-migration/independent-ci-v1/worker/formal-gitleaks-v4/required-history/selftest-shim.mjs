@@ -46,7 +46,7 @@ export function safeGitArguments(args, c) {
   const exactHistoricalDiff = ['cc353e29a32b991696df95d5fc3f9b9d107e8d1c', 'd94cd486e29a7362888fc32cd807ceb38890acb6']
     .some(commit => canonical(args) === canonical(historicalDiff(commit)));
   check(exactHistoricalDiff || ['init', 'add', 'commit', 'rev-parse', 'cat-file', 'merge-base', 'commit-tree'].includes(rest[0]), 'SELF_TEST_GIT_COMMAND_REFUSED');
-  return ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/nonexistent-clued-hooks', '-c', 'protocol.allow=never',
+  return ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/nonexistent-whimwren-hooks', '-c', 'protocol.allow=never',
     '-c', `init.templateDir=${c.templates}`,
     // These two immutable patch digests include Git's eight-character index display.
     // Normalise only their display; caller options and all other Git commands stay closed.

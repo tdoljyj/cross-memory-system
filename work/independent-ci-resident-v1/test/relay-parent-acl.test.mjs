@@ -21,7 +21,7 @@ const tail = (s, n = 6000) => (String(s ?? '').length > n ? String(s).slice(-n) 
 const childEnv = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; e.WHIMWREN_UNDER_TEST = '1'; return e; };
 
 // The ensure script refuses an elevated administrator (NON_ELEVATED_TEST_REQUIRED, its line 8): it tests the ACL a standard
-// user gets, so its name says so and a host that cannot give it (WHIMWREN_CI_HOST_LACKS, old name CLUED_CI_HOST_LACKS) does not run it (task 04f9b91b).
+// user gets, so its name says so and a host that cannot give it (WHIMWREN_CI_HOST_LACKS) does not run it (task 04f9b91b).
 for (const [file, status, needs = ''] of [['test-companion-relay-parent-acl.ps1', 'COMPANION_RELAY_PARENT_TEMP_PASS'],
   ['test-verify-relay-parents-ensure.ps1', 'VERIFY_RELAY_PARENTS_ENSURE_TEMP_PASS', ' [needs:non-elevated]']]) {
   test(`windows/${file}: passes on real NTFS in a new temporary scratch${needs}`, { skip, timeout: 900_000 }, (t) => {

@@ -637,7 +637,7 @@ function Test-DrillPackageDir([string]$Dir, [string]$Version, $KitInfo = $null) 
   if ($null -ne $server -and $null -eq $candidate) {
     if (-not (Test-Path -LiteralPath $acc -PathType Leaf)) { throw (New-DrillError 'DRILL_PACKAGE_FILE_MISSING' ([IO.Path]::GetFileName($acc))) }
     $owners = Read-DrillJson $acc
-    if ([string](Get-Prop $owners 'contract') -cnotin @('whimwren.independent-ci.fleet-node-acceptance/1', 'clued.independent-ci.fleet-node-acceptance/1') -or [string](Get-Prop $owners 'version') -cne $Version) { throw (New-DrillError 'DRILL_ACCEPTANCE_REFUSED') }
+    if ([string](Get-Prop $owners 'contract') -cnotin @('whimwren.independent-ci.fleet-node-acceptance/1') -or [string](Get-Prop $owners 'version') -cne $Version) { throw (New-DrillError 'DRILL_ACCEPTANCE_REFUSED') }
     if ([string](Get-Prop $owners 'archive_sha256') -cne (Get-Sha256Hex $tar)) { throw (New-DrillError 'DRILL_TAR_NOT_THE_ACCEPTED_ONE') }
     $ownersKitSha = [string](Get-Prop $owners 'firstInstallKitSha256'); $ownersSource = [string](Get-Prop $owners 'ciSourceManifestSha256')
     if ($ownersKitSha -cne [string]$server.releaseFirstInstallKitSha256) { throw (New-DrillError 'DRILL_KIT_SERVER_NOT_THIS_RELEASE' 'acceptance') }
@@ -646,7 +646,7 @@ function Test-DrillPackageDir([string]$Dir, [string]$Version, $KitInfo = $null) 
   foreach ($f in @($tar, $acc, $sums)) { if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw (New-DrillError 'DRILL_PACKAGE_FILE_MISSING' ([IO.Path]::GetFileName($f))) } }
   $sha = Get-Sha256Hex $tar
   $acceptance = Read-DrillJson $acc
-  if ([string](Get-Prop $acceptance 'contract') -cnotin @('whimwren.independent-ci.fleet-node-acceptance/1', 'clued.independent-ci.fleet-node-acceptance/1') -or [string](Get-Prop $acceptance 'version') -cne $Version) { throw (New-DrillError 'DRILL_ACCEPTANCE_REFUSED') }
+  if ([string](Get-Prop $acceptance 'contract') -cnotin @('whimwren.independent-ci.fleet-node-acceptance/1') -or [string](Get-Prop $acceptance 'version') -cne $Version) { throw (New-DrillError 'DRILL_ACCEPTANCE_REFUSED') }
   if ([string](Get-Prop $acceptance 'archive_sha256') -cne $sha) { throw (New-DrillError 'DRILL_TAR_NOT_THE_ACCEPTED_ONE' @{ actual = $sha }) }
   $line = @(Get-Content -LiteralPath $sums | Where-Object { $_ -match "^[0-9a-f]{64}\s+\*?$([regex]::Escape("$tag.tar"))$" })
   if ($line.Count -ne 1 -or $line[0].Substring(0, 64) -cne $sha) { throw (New-DrillError 'DRILL_TAR_NOT_IN_SHA256SUMS') }
@@ -2548,12 +2548,12 @@ function Get-DrillCredential([switch]$Binding, [switch]$ServerDatabase) {
 # never the console's prompt. User name: the connection id; password: the token. Held to its shape, then written where the guest
 # credential is (DPAPI, this Windows user only). The token is never printed, logged or passed on a command line.
 function Read-DrillBindingFromDialog {
-  Read-DrillCredentialFromDialog 'Whimwren drill binding' 'Whimwren drill binding (clued-auth-test)' 'User name: the connection id of the drill binding in the TEST project (no ci-admission role). Password: its whimwren_bnd_ (or older clued_bnd_) token. Stored for this Windows user only; never shown.' ([string]$BindingConnection).Trim().ToLowerInvariant() 'DRILL_BINDING_DIALOG'
+  Read-DrillCredentialFromDialog 'Whimwren drill binding' 'Whimwren drill binding (whimwren-auth-test)' 'User name: the connection id of the drill binding in the TEST project (no ci-admission role). Password: its whimwren_bnd_ (or older clued_bnd_) token. Stored for this Windows user only; never shown.' ([string]$BindingConnection).Trim().ToLowerInvariant() 'DRILL_BINDING_DIALOG'
 }
 # The test project's database password, the same dialog: the user name is filled in (an emptied box falls back to it),
-# the Owner pastes the password reset in the Supabase dashboard (clued-auth-test, Database, reset password).
+# the Owner pastes the password reset in the Supabase dashboard (whimwren-auth-test, Database, reset password).
 function Read-DrillServerDatabaseFromDialog {
-  Read-DrillCredentialFromDialog 'Whimwren drill test database' 'Whimwren drill test database (clued-auth-test)' 'User name: leave it as it is (empty is fine). Password: the database password of the TEST project clued-auth-test (Supabase dashboard, Database, reset password). Never production. Stored for this Windows user only; never shown.' (Get-DrillServerDatabaseUser) 'DRILL_SERVER_DATABASE_DIALOG'
+  Read-DrillCredentialFromDialog 'Whimwren drill test database' 'Whimwren drill test database (whimwren-auth-test)' 'User name: leave it as it is (empty is fine). Password: the database password of the TEST project whimwren-auth-test (Supabase dashboard, Database, reset password). Never production. Stored for this Windows user only; never shown.' (Get-DrillServerDatabaseUser) 'DRILL_SERVER_DATABASE_DIALOG'
 }
 # $User: filled in (editable; an emptied box falls back to it); empty: the person types it. $Codes: the prefix of the two stops (_CANCELLED, _FAILED).
 function Read-DrillCredentialFromDialog([string]$Target, [string]$Caption, [string]$Message, [string]$User, [string]$Codes) {

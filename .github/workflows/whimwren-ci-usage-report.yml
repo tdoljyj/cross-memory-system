@@ -18,7 +18,7 @@ name: whimwren-ci-usage-report
 # runner check was refused. It reads with an installation token of the
 # measurement-only read-only GitHub App (actions, checks, contents, issues and
 # pull requests read; Owner Decision 00b71629), whose ID and key come from the
-# clued-admission environment (deployment branches limited to main), and
+# whimwren-admission environment (deployment branches limited to main), and
 # stops at 2,000 requests. Without the App it falls back to this workflow's
 # read-only GITHUB_TOKEN, whose pool is shared with the admission gates,
 # admission and re-verification, and stops at 200. Either way it stops when

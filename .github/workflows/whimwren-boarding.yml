@@ -4,11 +4,11 @@ name: whimwren-boarding
 # pull request into main, on GitHub-hosted runners. The merge train's tick (scripts/ci/whimwren-train-hosted.mjs) composes a member
 # only when these jobs are green on its head (the boarding list in scripts/ci/merge-admission-policy.mjs names them by workflow file,
 # job and App); they are not a ruleset's required checks and do not run on the composed S (whimwren-required-tests.yml runs the tests
-# there). Their finishing is a trigger of clued-train-hosted.yml.
+# there). Their finishing is a trigger of whimwren-train-hosted.yml.
 # - The gitleaks job scans the pull request's changed range (hosted-runner-steps.test.mjs runs its steps). The trivy job
 #   runs the tree checks, DB preparation, Secrets and Misconfiguration, but its
 #   vulnerability verdict is only what this pull request adds to its base (scripts/ci/trivy-new-findings.mjs, taken from
-#   the base commit): the vulnerabilities already on main are registered daily by clued-vuln-scan.yml (PLAN-pr-to-merge-
+#   the base commit): the vulnerabilities already on main are registered daily by whimwren-vuln-scan.yml (PLAN-pr-to-merge-
 #   latency-20261202 §2 E1, 修订 13), never re-red on every pull request.
 # - Hosted machines are thrown away after each job: no admission gate, no secret, no environment, no id-token, read-only token,
 #   persist-credentials off. Pinned as long-term hosted jobs (scripts/ci/validate_runner_budget_policy.py, Decision 3ba39ac0:
@@ -122,13 +122,13 @@ jobs:
         run: |
           set -euo pipefail
           export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1
-          scan="$RUNNER_TEMP/clued-gitleaks"; repo="$scan/repo"
+          scan="$RUNNER_TEMP/whimwren-gitleaks"; repo="$scan/repo"
           mkdir "$scan" "$repo"
-          git -C candidate update-ref refs/clued-scan/base "$BASE"
-          git -C candidate update-ref refs/clued-scan/head "$HEAD"
+          git -C candidate update-ref refs/whimwren-scan/base "$BASE"
+          git -C candidate update-ref refs/whimwren-scan/head "$HEAD"
           git init --quiet --template= "$repo"
           git -C "$repo" -c protocol.file.allow=always fetch --quiet --no-tags --no-recurse-submodules \
-            "$GITHUB_WORKSPACE/candidate" refs/clued-scan/base:refs/heads/base refs/clued-scan/head:refs/heads/head
+            "$GITHUB_WORKSPACE/candidate" refs/whimwren-scan/base:refs/heads/base refs/whimwren-scan/head:refs/heads/head
           test "$(git -C "$repo" rev-parse refs/heads/head)" = "$HEAD"
           # The root policy comes from the same local commit as the trusted export.
           GIT_NO_LAZY_FETCH=1 git -C candidate show "$TRUSTED_BASE_SHA:.gitleaks.toml" > "$repo/.gitleaks.toml"
@@ -141,7 +141,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          scan="$RUNNER_TEMP/clued-gitleaks"
+          scan="$RUNNER_TEMP/whimwren-gitleaks"
           image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
           docker image inspect "$image" > /dev/null 2>&1 || docker pull --quiet "$image" > /dev/null
           bash trusted/scripts/ci/gitleaks-range.sh "$scan/repo" "$BASE" "$HEAD" -- \
@@ -172,21 +172,21 @@ jobs:
       - name: Refuse symlinks, submodules and other non-regular tree entries
         run: |
           set -eu
-          git ls-tree -r -z --full-tree HEAD > "$RUNNER_TEMP/clued-trivy-tree"
-          if tr '\0' '\n' < "$RUNNER_TEMP/clued-trivy-tree" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then
+          git ls-tree -r -z --full-tree HEAD > "$RUNNER_TEMP/whimwren-trivy-tree"
+          if tr '\0' '\n' < "$RUNNER_TEMP/whimwren-trivy-tree" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then
             echo "::error title=trivy::the tree has a symlink, submodule or other non-regular entry"
             exit 1
           fi
-          git ls-files -z > "$RUNNER_TEMP/clued-trivy-paths"
-          if grep -qzE '[\\:[:cntrl:]]|.{4096,}' "$RUNNER_TEMP/clued-trivy-paths"; then
+          git ls-files -z > "$RUNNER_TEMP/whimwren-trivy-paths"
+          if grep -qzE '[\\:[:cntrl:]]|.{4096,}' "$RUNNER_TEMP/whimwren-trivy-paths"; then
             echo "::error title=trivy::a path has a backslash, colon or control character, or is too long"
             exit 1
           fi
-          if grep -qziE '\.(jar|war|ear|par)$' "$RUNNER_TEMP/clued-trivy-paths"; then
+          if grep -qziE '\.(jar|war|ear|par)$' "$RUNNER_TEMP/whimwren-trivy-paths"; then
             echo "::error title=trivy::a Java archive needs the Java DB the local role does not prepare"
             exit 1
           fi
-          test "$(tr -cd '\0' < "$RUNNER_TEMP/clued-trivy-paths" | wc -c)" -le 100000
+          test "$(tr -cd '\0' < "$RUNNER_TEMP/whimwren-trivy-paths" | wc -c)" -le 100000
       - name: Snapshot the base and head trees for the scanners
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -198,7 +198,7 @@ jobs:
           for sha in "$BASE" "$HEAD_SHA"; do
             [[ "$sha" =~ ^[0-9a-f]{40}$ && ! "$sha" =~ ^0+$ ]] || { echo "::error title=trivy::not a commit id: '$sha'"; exit 1; }
           done
-          base="$RUNNER_TEMP/clued-trivy-base"; snap="$RUNNER_TEMP/clued-trivy-snapshot"
+          base="$RUNNER_TEMP/whimwren-trivy-base"; snap="$RUNNER_TEMP/whimwren-trivy-snapshot"
           mkdir "$base" "$snap"
           git archive "$BASE" | tar -xf - -C "$base"
           git archive "$HEAD_SHA" | tar -xf - -C "$snap"
@@ -226,7 +226,7 @@ jobs:
           n=0
           for repository in ghcr.io/aquasecurity/trivy-db:2 mirror.gcr.io/aquasec/trivy-db:2; do
             for attempt in 1 2; do
-              n=$((n + 1)); stage="$RUNNER_TEMP/clued-trivy-db-$n"
+              n=$((n + 1)); stage="$RUNNER_TEMP/whimwren-trivy-db-$n"
               mkdir -m 0777 "$stage"
               if cache_run --mount "type=bind,src=$stage,dst=/cache,bind-propagation=rprivate" --workdir=/scratch \
                 --entrypoint /usr/local/bin/trivy "$TRIVY_IMAGE" \
@@ -237,7 +237,7 @@ jobs:
           done
           test -n "$db"
           read_back "$db" /bin/cat /cache/db/metadata.json | python3 -I -B -c 'import json,sys,time; m=json.load(sys.stdin); now=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()); u, n = m["UpdatedAt"], m["NextUpdate"]; sys.exit(0 if m.get("Version") == 2 and u.endswith("Z") and n.endswith("Z") and u[:19] <= now < n[:19] else 1)'
-          checks="$RUNNER_TEMP/clued-trivy-checks"; empty="$RUNNER_TEMP/clued-trivy-empty"
+          checks="$RUNNER_TEMP/whimwren-trivy-checks"; empty="$RUNNER_TEMP/whimwren-trivy-empty"
           mkdir -m 0777 "$checks"
           mkdir "$empty"
           cache_run --mount "type=bind,src=$checks,dst=/cache,bind-propagation=rprivate" \
@@ -269,13 +269,13 @@ jobs:
               fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json \
               --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo
           }
-          if scan "$RUNNER_TEMP/clued-trivy-base" > "$RUNNER_TEMP/clued-trivy-base.json"; then
+          if scan "$RUNNER_TEMP/whimwren-trivy-base" > "$RUNNER_TEMP/whimwren-trivy-base.json"; then
             echo "base_failed=false" >> "$GITHUB_OUTPUT"
           else
             echo "::warning title=trivy::the base scan failed; the judge falls back to the whole-tree verdict"
             echo "base_failed=true" >> "$GITHUB_OUTPUT"
           fi
-          scan "$RUNNER_TEMP/clued-trivy-snapshot" > "$RUNNER_TEMP/clued-trivy-head.json"
+          scan "$RUNNER_TEMP/whimwren-trivy-snapshot" > "$RUNNER_TEMP/whimwren-trivy-head.json"
       - name: Judge the new vulnerabilities (HIGH/CRITICAL)
         timeout-minutes: 5
         env:
@@ -285,14 +285,14 @@ jobs:
           set -eu
           # The judge is trusted code: the base commit's own copy (the candidate copy only while the base has none: the
           # change that adds it), the same transition scripts/ci/ci-base.mjs takes.
-          script="$RUNNER_TEMP/clued-trivy-new-findings.mjs"
+          script="$RUNNER_TEMP/whimwren-trivy-new-findings.mjs"
           if git cat-file -e "$BASE:scripts/ci/trivy-new-findings.mjs" 2> /dev/null; then
             GIT_NO_LAZY_FETCH=1 git show "$BASE:scripts/ci/trivy-new-findings.mjs" > "$script"
           else
             echo "::warning title=trivy::the base has no scripts/ci/trivy-new-findings.mjs yet; the candidate copy judges"
             cp scripts/ci/trivy-new-findings.mjs "$script"
           fi
-          args=(--base "$RUNNER_TEMP/clued-trivy-base.json" --head "$RUNNER_TEMP/clued-trivy-head.json")
+          args=(--base "$RUNNER_TEMP/whimwren-trivy-base.json" --head "$RUNNER_TEMP/whimwren-trivy-head.json")
           if [ "$BASE_FAILED" = true ]; then args+=(--base-failed); fi
           node "$script" "${args[@]}"
       - name: Secrets
@@ -303,7 +303,7 @@ jobs:
             --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \
             --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
             --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
-            --mount "type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
             --mount "type=bind,src=$WHIMWREN_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
             --mount "type=bind,src=$WHIMWREN_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
             --workdir=/scratch --entrypoint /usr/local/bin/trivy \
@@ -318,7 +318,7 @@ jobs:
             --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \
             --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
             --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
-            --mount "type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
             --mount "type=bind,src=$WHIMWREN_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
             --mount "type=bind,src=$WHIMWREN_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
             --workdir=/scratch --entrypoint /usr/local/bin/trivy \
@@ -438,9 +438,7 @@ jobs:
         timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
           WHIMWREN_SHARD_WORKFLOW: whimwren-required-tests.yml
-          CLUED_SHARD_WORKFLOW: whimwren-required-tests.yml
         run: |
           if [ -f trusted/scripts/ci/shard-seconds-latest.mjs ]; then node trusted/scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
       - name: Measured shard seconds (windows)
@@ -449,9 +447,7 @@ jobs:
         timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
           WHIMWREN_SHARD_WORKFLOW: whimwren-required-tests-windows.yml
-          CLUED_SHARD_WORKFLOW: whimwren-required-tests-windows.yml
         run: |
           if [ -f trusted/scripts/ci/shard-seconds-latest.mjs ]; then node trusted/scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
       - name: Plan the affected tests
@@ -612,7 +608,7 @@ jobs:
           # The Git package config/ci-toolchain.json pins by SHA-256 (scripts/ci/pinned-deb.mjs, task ae9796a9),
           # extracted in the job directory without changing system Git.
           fetch=candidate/scripts/ci/pinned-deb.mjs
-          tool=$(mktemp -d "$RUNNER_TEMP/clued-ci-git.XXXXXX")
+          tool=$(mktemp -d "$RUNNER_TEMP/whimwren-ci-git.XXXXXX")
           node "$fetch" git "$tool/git.deb"
           cd "$tool"
           mkdir -p bin
@@ -646,12 +642,12 @@ jobs:
           set -euo pipefail
           export PLAN_JSON="$PLAN" PART_JSON="$PART"
           node --input-type=module -e '
-            const { appDependencies } = await import(process.cwd() + "/scripts/ci/ci-required-selection.mjs");
+            const { appDependencies, plannedSuite } = await import(process.cwd() + "/scripts/ci/ci-required-selection.mjs");
             const part = Number(process.env.PART_JSON);
             const plan = JSON.parse(process.env.PLAN_JSON).filter((entry) => Number(entry.part) === part);
-            const suites = plan.map((entry) => entry.suite);
+            const suites = plan.map((entry) => plannedSuite(entry.suite));
             console.log("app_deps=" + JSON.stringify(appDependencies(suites)));
-            console.log("clued_cloud=" + (suites.includes("clued-cloud") || suites.includes("production-schema") ? "true" : "false"));
+            console.log("whimwren_cloud=" + (suites.includes("whimwren-cloud") || suites.includes("production-schema") ? "true" : "false"));
           ' >> "$GITHUB_OUTPUT"
       - name: Install the application dependencies the affected suites need
         shell: bash
@@ -669,16 +665,15 @@ jobs:
             node scripts/ci/ci-deps.mjs install "$app"
           done
           echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
-          echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
-      # REVIEW-k7b-20261203 3: whimwren-required-tests.yml clued-cloud-tests' "Install from lockfile". The clued-cloud and
+      # REVIEW-k7b-20261203 3: whimwren-required-tests.yml whimwren-cloud-tests' "Install from lockfile". The whimwren-cloud and
       # production-schema suites run the application's own tests and need its lockfile install and the embedded
       # PostgreSQL binary; SUITE_APP_DEPENDENCIES covers pinned-registries only.
       - name: Install from lockfile
-        if: steps.select.outputs.clued_cloud == 'true'
+        if: steps.select.outputs.whimwren_cloud == 'true'
         shell: bash
         working-directory: candidate
         env:
-          npm_config_logs_dir: ${{ runner.temp }}/clued-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          npm_config_logs_dir: ${{ runner.temp }}/whimwren-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         # The one install entry (ci-deps.mjs) installs the lockfile; the embedded PostgreSQL binary is then rebuilt in place.
         run: |
           node scripts/ci/ci-deps.mjs install "$CLOUD_APP"
@@ -691,14 +686,10 @@ jobs:
           PLAN: ${{ needs.affected-plan.outputs.linux_plan }}
           PART: ${{ matrix.part }}
           BASE: ${{ github.event.pull_request.base.sha }}
-          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
           WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.linux_seconds }}
-          CLUED_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.linux_seconds }}
           PYTHONDONTWRITEBYTECODE: "1"
           WHIMWREN_UNDER_TEST: "1"
-          CLUED_UNDER_TEST: "1"
           WHIMWREN_CI_TARGETED_REMOTE: hosted
-          CLUED_CI_TARGETED_REMOTE: hosted
         run: |
           set -euo pipefail
           [[ "$BASE" =~ ^[0-9a-f]{40}$ && ! "$BASE" =~ ^0+$ ]] || { echo "::error title=affected-part::not a commit id: '$BASE'"; exit 1; }
@@ -734,7 +725,7 @@ jobs:
           fi
           status=0
           while IFS=$'\t' read -r suite shard files; do
-            echo "clued-affected-begin $suite"
+            echo "whimwren-affected-begin $suite"
             code=0
             if [ -z "$files" ]; then
               # A "*" entry is a whole suite: --run <suite> is the suite run entry (--run-selected takes a required
@@ -746,7 +737,7 @@ jobs:
             else
               node scripts/ci/ci-required-selection.mjs --run-files "$suite" $files --only-named </dev/null || code=$?
             fi
-            echo "clued-affected-exit $suite $code"
+            echo "whimwren-affected-exit $suite $code"
             [ "$code" -eq 0 ] || status=$code
           done <<< "$entries"
           exit "$status"
@@ -894,7 +885,6 @@ jobs:
             node scripts/ci/ci-deps.mjs install "$app"
           done
           echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
-          echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Run the affected files
         shell: powershell
         working-directory: candidate
@@ -902,18 +892,13 @@ jobs:
           PLAN: ${{ needs.affected-plan.outputs.windows_plan }}
           PART: ${{ matrix.part }}
           BASE: ${{ github.event.pull_request.base.sha }}
-          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
           WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.windows_seconds }}
-          CLUED_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.windows_seconds }}
           PYTHONDONTWRITEBYTECODE: "1"
           WHIMWREN_UNDER_TEST: "1"
-          CLUED_UNDER_TEST: "1"
           WHIMWREN_CI_TARGETED_REMOTE: hosted
-          CLUED_CI_TARGETED_REMOTE: hosted
           # This runner's job process is an elevated administrator (whimwren-targeted-tests.yml): the entry sends no file
           # with a [needs: mark here, and a missed one is skipped visibly.
           WHIMWREN_CI_HOST_LACKS: non-elevated
-          CLUED_CI_HOST_LACKS: non-elevated
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:BASE -notmatch '^[0-9a-f]{40}$' -or $env:BASE -match '^0+$') { throw "base must be a 40-hex commit" }
@@ -947,7 +932,7 @@ jobs:
           $status = 0
           foreach ($row in $entries) {
             $suite = $row.suite
-            Write-Output "clued-affected-begin $suite"
+            Write-Output "whimwren-affected-begin $suite"
             $code = 0
             if ($null -eq $row.files) {
               # A "*" entry is a whole suite: --run <suite> is the suite run entry (see the Linux part job).
@@ -962,7 +947,7 @@ jobs:
               & node scripts/ci/ci-required-selection.mjs --run-files $suite @files --only-named
               $code = $LASTEXITCODE
             }
-            Write-Output "clued-affected-exit $suite $code"
+            Write-Output "whimwren-affected-exit $suite $code"
             if ($code -ne 0 -and $status -eq 0) { $status = $code }
           }
           exit $status

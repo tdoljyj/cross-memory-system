@@ -46,7 +46,7 @@ Agent 合同 v36 §7.11、Whimwren Skill 1.0.8：存储连接自己找，绝不�
 
 ## 5. 名称修正
 
-上线后实测：存储页自助接入的根目录登记为 `/clued-cloud/google-drive/<Drive 文件夹 ID>`，于是 `name` 显示成 Drive ID，`managed_root` 也带出 Drive ID。迁移 `20261007000000_storage_connections_display_name.sql` 以锚定补丁改 `whimwren_storage_connections_v1`：
+上线后实测：存储页自助接入的根目录登记为 `/whimwren-cloud/google-drive/<Drive 文件夹 ID>`，于是 `name` 显示成 Drive ID，`managed_root` 也带出 Drive ID。迁移 `20261007000000_storage_connections_display_name.sql` 以锚定补丁改 `whimwren_storage_connections_v1`：
 
 - `name` 优先取档案的 `display_name`（Owner 在存储页给的文件夹名，例如「cs」），没有时仍取根路径最后一段。
 - `managed_root` 匹配 `/whimwren-cloud/google-drive/<ID>`（改名前登记的根仍是 `/clued-cloud/google-drive/<ID>`，同样处理）时返回 null，其它根路径照常返回。Agent 用相对根目录的路径（例如 `90_待归类/note.md`），所有存储工具都接受。

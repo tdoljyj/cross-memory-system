@@ -2,7 +2,7 @@
 // Merge Admission v0.1 §12.1 (Task f70546e5): CI usage measurement, version 1.
 // The whimwren-ci-usage-report workflow runs this daily and by hand on a hosted
 // runner, from the default branch. It reads GitHub with an installation token
-// of the measurement-only read-only GitHub App when the clued-admission
+// of the measurement-only read-only GitHub App when the whimwren-admission
 // environment holds its ID and key (§12.1, Owner Decision 00b71629), and with
 // the workflow's read-only GITHUB_TOKEN otherwise.
 // It reads the workflow runs, their jobs and the merged pull requests of a
@@ -81,8 +81,8 @@ export const MIN_RANGE_MS = 30 * 60 * 1000;
 export const JOB_CONCURRENCY = 4;
 export const CACHE_DIR = ".ci-usage-cache";
 export const CACHE_FILE = "runs.json";
-export const CACHE_SCHEMA = "clued.ci-usage-cache/v1";
-export const REPORT_SCHEMA = "clued.ci-usage-report/v1";
+export const CACHE_SCHEMA = "whimwren.ci-usage-cache/v1";
+export const REPORT_SCHEMA = "whimwren.ci-usage-report/v1";
 export const REPORT_FILE = "ci-usage-report.json";
 export const GATE_JOB = "admission-gate";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -288,9 +288,8 @@ export function budgetedFetch(fetchImpl, env, budget, token = env.GITHUB_TOKEN) 
 // App requests are outside the budget: they are signed with the App's JWT and
 // spend no token pool.
 export async function measureToken({ env, fetchImpl, now = () => Date.now() }) {
-  // Whimwren rename: the new names first, the old CLUED_* ones while callers still set them.
-  const appId = ((env.WHIMWREN_MEASURE_APP_ID || env.CLUED_MEASURE_APP_ID) ?? "").trim();
-  const key = ((env.WHIMWREN_MEASURE_APP_KEY || env.CLUED_MEASURE_APP_KEY) ?? "").trim();
+  const appId = ((env.WHIMWREN_MEASURE_APP_ID) ?? "").trim();
+  const key = ((env.WHIMWREN_MEASURE_APP_KEY) ?? "").trim();
   const fallback = (reason) => ({ token: env.GITHUB_TOKEN || null, source: "github_token", reason });
   if (!appId || !key) return fallback("the measurement App is not configured (WHIMWREN_MEASURE_APP_ID / WHIMWREN_MEASURE_APP_KEY)");
   try {

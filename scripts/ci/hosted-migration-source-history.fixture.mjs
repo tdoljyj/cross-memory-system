@@ -17,7 +17,7 @@ const expected={
     sha256:'76f6ee501a0af89a202b23ad6ba021d90b294bd2711daf52bcb5dd1a5f758e1e'},
 };
 export function decodeSourceHistoryFixture(document){
-  if(document?.schema!=='clued.hosted-migration-source-history-fixture/1'||
+  if(document?.schema!=='whimwren.hosted-migration-source-history-fixture/1'||
       JSON.stringify(Object.keys(document.inputs??{}).sort())!==JSON.stringify(Object.keys(expected).sort()))
     throw Error('SEALED_SOURCE_HISTORY_MANIFEST_INVALID');
   const decoded={};

@@ -55,7 +55,6 @@ class GuardHarness(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.env = {**os.environ, "TMPDIR": self.tmp.name}
         self.env.pop("WHIMWREN_CAPTURE_GUARD", None)
-        self.env.pop("CLUED_CAPTURE_GUARD", None)
         self.session = 0
 
     def run_hook(self, entries: list[dict], session: str | None = None, trailing: str = "",

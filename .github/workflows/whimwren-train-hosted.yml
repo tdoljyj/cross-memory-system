@@ -6,10 +6,10 @@ name: whimwren-train-hosted
 # composes S, pushes clued-train/staging, reads S's required checks, lands main or bisects, and exits. It never waits for the checks:
 # the next event runs the next tick. No node is on its path: it runs whether or not any node is on duty.
 # Triggers: the hosted admission finished (a member may have joined the queue), the boarding gate's light checks finished
-# (clued-boarding), the required tests finished on S, a required check
+# (whimwren-boarding), the required tests finished on S, a required check
 # on S failed terminally before its run finished (its summary job dispatches this workflow), main moved, and the
 # a tick every ten minutes (a lost event costs at most ten minutes).
-# Code comes from the default branch; no PR code is checked out. The Clued token and the App key come from the `clued-admission`
+# Code comes from the default branch; no PR code is checked out. The Whimwren token and the App key come from the `whimwren-admission`
 # environment, which only main reaches. One tick at a time; a running tick is never cancelled (it may be between a write
 # intent and its reconciliation), a queued one waits.
 # Self-rescue: when the tick on main fails and it had failed in the two runs before as well, the job checks out main as it was at
@@ -19,13 +19,13 @@ name: whimwren-train-hosted
 
 on:
   workflow_run:
-    workflows: [kooyumi-work-admission, whimwren-work-admission, clued-boarding, clued-required-tests, clued-required-tests-windows, whimwren-boarding, whimwren-required-tests, whimwren-required-tests-windows]
+    workflows: [whimwren-work-admission, whimwren-boarding, whimwren-required-tests, whimwren-required-tests-windows]
     types: [completed]
   push:
     branches: [main]
   schedule:
     - cron: "*/10 * * * *"
-  # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上终结红的汇总作业（clued-required-tests*.yml 的 <名>-verdict）派发一拍，
+  # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上终结红的汇总作业（whimwren-required-tests*.yml 的 <名>-verdict）派发一拍，
   # 不等那条运行结束。没有输入；派发到别的分支不跑（下面的 if），代码只从默认分支来。
   workflow_dispatch:
 
@@ -59,13 +59,9 @@ jobs:
         id: tick
         continue-on-error: true
         env:
-          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
           WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
           WHIMWREN_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
-          CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           WHIMWREN_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
-          CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/whimwren-train-hosted.mjs
       - name: Find the train code of the last landing
@@ -85,15 +81,10 @@ jobs:
         if: steps.rescue.outputs.ref != ''
         working-directory: train-rescue
         env:
-          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
           WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN }}
           WHIMWREN_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
-          CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           WHIMWREN_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
-          CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
-        # Whimwren 改名 B4（PR-2）：救援检出的是上一次落地的代码，可能早于改名，那时入口还叫 clued-train-hosted.mjs。
-        run: GITHUB_WORKSPACE="$PWD" node "$(if [ -f scripts/ci/whimwren-train-hosted.mjs ]; then echo scripts/ci/whimwren-train-hosted.mjs; else echo scripts/ci/clued-train-hosted.mjs; fi)"
+        run: GITHUB_WORKSPACE="$PWD" node scripts/ci/whimwren-train-hosted.mjs
       - name: The tick on main failed
         if: steps.tick.outcome == 'failure'
         run: exit 1

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { buildInput, renderSummary, replayPreviousInterfaces, versionNames, REQUEST_CONTRACT } from '../../../../scripts/ci/clued-fleet-accept.mjs';
+import { buildInput, renderSummary, replayPreviousInterfaces, versionNames, REQUEST_CONTRACT } from '../../../../scripts/ci/whimwren-fleet-accept.mjs';
 import { REQUEST_FLEET_REFS } from '../../src/fleet-acceptance.mjs';
 import { versionOrderOf } from '../../src/selfcheck.mjs';
 

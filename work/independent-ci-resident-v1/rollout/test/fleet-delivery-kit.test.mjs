@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkDeliveryKit } from '../../../../scripts/ci/clued-fleet-accept.mjs';
+import { checkDeliveryKit } from '../../../../scripts/ci/whimwren-fleet-accept.mjs';
 import { firstInstallKitOf } from '../fleet/install.mjs';
 import { fleetFacts, nodeSite, sha } from '../fleet/test/fleet-fixtures.mjs';
 

@@ -142,7 +142,7 @@ test('a generation tag read that drops is asked again, never read as a conflict'
   await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], compare: 'identical', releases: [] }));
   assert.equal((await w.prep()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   const tag = w.source.release_tag;
-  const claim = { contract: 'clued.independent-ci.fleet-package-generation/1', version: w.source.version, release_tag: tag,
+  const claim = { contract: 'whimwren.independent-ci.fleet-node-version-claim/1', version: w.source.version, release_tag: tag,
     commit: w.source.commit, archive_sha256: w.source.archive_sha256 };
   // the tag is on GitHub, and the first ref read of it drops (r3's shape: a read that fails is not an answer)
   await w.setState(state => { state.tagClaims = { [tag]: claim }; state.refReadDrops = 1; });

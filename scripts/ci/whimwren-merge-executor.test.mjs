@@ -27,10 +27,10 @@ function nativeBinding(pr, patch={}) { return {status:'ok',binding_status:'bound
     execution_handover_pending:false,expires_at:'2099-01-01T00:00:00.000Z'},head_authorization_id:HEAD_AUTH,auto_bound:false,receipt_id:null,...patch}; }
 
 const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
-const env = (extra = {}) => ({ GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "t", CLUED_CONTEXT_READ_TOKEN: "clued-token",
-  CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: PEM, ...extra });
-const BODY = `Clued-Work-Claim: ${CLAIM}\nClued-Work-Scope: ${SCOPE}`;
-const pull = (extra = {}) => ({ number: 5, node_id: "PR_node5", body: `${BODY}\nClued-Auto-Merge: ${HEAD}`, state: "open", mergeable_state:"clean", draft: false, auto_merge: null,
+const env = (extra = {}) => ({ GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "t", WHIMWREN_CONTEXT_READ_TOKEN: "whimwren-token",
+  WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: PEM, ...extra });
+const BODY = `Whimwren-Work-Claim: ${CLAIM}\nWhimwren-Work-Scope: ${SCOPE}`;
+const pull = (extra = {}) => ({ number: 5, node_id: "PR_node5", body: `${BODY}\nWhimwren-Auto-Merge: ${HEAD}`, state: "open", mergeable_state:"clean", draft: false, auto_merge: null,
   head: { sha: HEAD, repo: { full_name: REPO } }, base: { ref: "main", sha: TIP, repo: { default_branch: "main", full_name: REPO } }, ...extra });
 const verified = (extra = {}) => ({ id: 20, name: "whimwren-admission-verified", head_sha: HEAD, status: "completed", conclusion: "success",
   app: { id: ADMISSION_APP_ID }, external_id: "pr:5:run:900", output: { title: "ADMITTED [normal · code · reruns 1]" }, ...extra });
@@ -104,10 +104,10 @@ function world({ pulls = [pull()], holders = [{ claim_id: CLAIM, task_id: CLAIM,
     [`/repos/${REPO}/branches/main`]: { commit: { sha: TIP } },
     [`/repos/${REPO}/compare/${TIP}...${HEAD}`]: { behind_by: behindBy, ahead_by: 3 },
     // By default the head's CI ran and passed (Task 114d43cf); tests override these two routes.
-    [`/repos/${REPO}/actions/runs?head_sha=${HEAD}`]: { total_count:1,workflow_runs: [{ id: 700, path: ".github/workflows/clued-components.yml@refs/pull/5/merge",
+    [`/repos/${REPO}/actions/runs?head_sha=${HEAD}`]: { total_count:1,workflow_runs: [{ id: 700, path: ".github/workflows/whimwren-components.yml@refs/pull/5/merge",
       head_sha: HEAD, event: "pull_request", status: "completed", conclusion: "success" }] },
-    [`/repos/${REPO}/actions/runs/700/jobs`]: { jobs: [{ name: "admission-gate", conclusion: "success" }, { name: "clued-components", conclusion: "success" },
-      { name: "${{ (((github.event_name == 'push' && github.actor != github.repository_owner) ... 'clued-components-hosted-skipped' }}", conclusion: "skipped" }] },
+    [`/repos/${REPO}/actions/runs/700/jobs`]: { jobs: [{ name: "admission-gate", conclusion: "success" }, { name: "whimwren-components", conclusion: "success" },
+      { name: "${{ (((github.event_name == 'push' && github.actor != github.repository_owner) ... 'whimwren-components-hosted-skipped' }}", conclusion: "skipped" }] },
     [`/repos/${REPO}/installation`]: { id: 99 },
     "POST /app/installations/99/access_tokens": token,
     [`PUT /repos/${REPO}/pulls/5/update-branch`]: { message: "Updating pull request branch." },
@@ -132,7 +132,7 @@ const run = (fetch, extraEnv = {}, dependencies = {}) => runExecutor({ env: env(
 const writes = (fetch) => fetch.calls.filter((call) => call.method !== "GET" && !call.route.startsWith("rpc:") && !call.route.includes("access_tokens"));
 
 test('Native PR binding discovers missing and contradictory claim trailers in the real scope',async()=>{
-  for(const body of [`Clued-Auto-Merge: ${HEAD}`,`Clued-Work-Claim: ${HEAD_AUTH}\nClued-Work-Scope: global\nClued-Auto-Merge: ${HEAD}`]){
+  for(const body of [`Whimwren-Auto-Merge: ${HEAD}`,`Whimwren-Work-Claim: ${HEAD_AUTH}\nWhimwren-Work-Scope: global\nWhimwren-Auto-Merge: ${HEAD}`]){
     const fetch=world({pulls:[pull({body})]});const result=await run(fetch);
     assert.deepEqual(result.heads,[{pr:5,head_sha:HEAD}]);
     assert.ok(fetch.calls.some(c=>c.input?.action==='resolve_pr_claim'&&c.input.read_only===true));
@@ -149,9 +149,9 @@ test('unbound PRs never query a default global holder scope',async()=>{
 });
 
 test("optInSha: only an exact body line naming a full head sha", () => {
-  assert.equal(optInSha(`x\nClued-Auto-Merge: ${HEAD}\n`), HEAD);
-  assert.equal(optInSha(`clued-auto-merge:   ${HEAD.toUpperCase().replace(/A/g, "a")}`), HEAD);
-  for (const body of [null, "", "Clued-Auto-Merge: on", `Clued-Auto-Merge: ${HEAD.slice(0, 12)}`, `see Clued-Auto-Merge: ${HEAD}`, `Clued-Auto-Merge: ${HEAD} please`]) {
+  assert.equal(optInSha(`x\nWhimwren-Auto-Merge: ${HEAD}\n`), HEAD);
+  assert.equal(optInSha(`whimwren-auto-merge:   ${HEAD.toUpperCase().replace(/A/g, "a")}`), HEAD);
+  for (const body of [null, "", "Whimwren-Auto-Merge: on", `Whimwren-Auto-Merge: ${HEAD.slice(0, 12)}`, `see Whimwren-Auto-Merge: ${HEAD}`, `Whimwren-Auto-Merge: ${HEAD} please`]) {
     assert.equal(optInSha(body), null, String(body));
   }
 });
@@ -229,7 +229,7 @@ test("qualified clean current opted-in head uses normal match-head merge, withou
 
 test("an opt-in for an approved head covers later changes only where they equal the default branch", async () => {
   const body = `${BODY}
-Clued-Auto-Merge: ${APPROVED}`;
+Whimwren-Auto-Merge: ${APPROVED}`;
   const files = (...names) => names.map((filename) => ({ filename, status: "modified" }));
   // compare/{approved}...{head}: what changed since the approval; compare/{tip}...{head}: where the head differs from main.
   const since = (list, behind = 0) => ({ [`/repos/${REPO}/compare/${APPROVED}...${HEAD}`]: { behind_by: behind, files: list } });
@@ -251,7 +251,7 @@ Clued-Auto-Merge: ${APPROVED}`;
 });
 
 test("auto-merge on with an opt-in for another head is turned off (review MAJOR-2)", async () => {
-  const body = `${BODY}\nClued-Auto-Merge: ${APPROVED}`;
+  const body = `${BODY}\nWhimwren-Auto-Merge: ${APPROVED}`;
   const fetch = world({ pulls: [pull({ body, auto_merge: { merge_method: "merge" } })],
     extra: { [`/repos/${REPO}/compare/${APPROVED}...${HEAD}`]: { behind_by: 0, files: [{ filename: "scripts/pr-change.mjs" }] },
       [`/repos/${REPO}/compare/${TIP}...${HEAD}`]: { behind_by: 0, files: [{ filename: "scripts/pr-change.mjs" }] },
@@ -268,7 +268,7 @@ test("auto-merge on with an opt-in for another head is turned off (review MAJOR-
 
 // Deliberately typed source-qualified execution fixtures. These tests exercise
 // how the consumer handles them; arbitrary helper success cannot mint a proof.
-const GATED = ".github/workflows/clued-components.yml";
+const GATED = ".github/workflows/whimwren-components.yml";
 const ciRuns = ({conclusion="success",status="completed",jobs=[["primary","success"]]}={}) => ({
   [`/repos/${REPO}/actions/runs?head_sha=${HEAD}`]: {total_count:1,workflow_runs:[{id:700,path:GATED,head_sha:HEAD,event:"pull_request",status,conclusion}]},
   [PROOF]: {passed:status==="completed" && conclusion==="success" && jobs.some(([name,c])=>name!=="admission-gate"&&c==="success") && jobs.every(([,c])=>c==="success"||c==="skipped"),
@@ -348,16 +348,16 @@ test("a protected-layer pull request gets auto-merge like any other; Owner revie
   const protectedCheck = { extra: checksRoute({ "whimwren-admission-verified": [verified({ output: { title: "ADMITTED [normal · protected · reruns 0]" } })] }) };
   for (const retired of [undefined, "", "false"]) {
     const fetch = world(protectedCheck);
-    const result = await run(fetch, retired === undefined ? {} : { CLUED_OWNER_REVIEW_ENFORCE: retired });
+    const result = await run(fetch, retired === undefined ? {} : { WHIMWREN_OWNER_REVIEW_ENFORCE: retired });
     assert.equal(result.actions[0].action, "merge_pull_request", String(retired));
   }
 });
 
 test("frozen refuses new work while disabling executor-managed auto-merge",async()=>{
-  const fetch=world({behindBy:1});const result=await run(fetch,{CLUED_MERGE_ADMISSION_STATE:"frozen"});
+  const fetch=world({behindBy:1});const result=await run(fetch,{WHIMWREN_MERGE_ADMISSION_STATE:"frozen"});
   assert.equal(result.state,"frozen");assert.deepEqual(writes(fetch),[]);
   const managed=world({pulls:[pull({auto_merge:{merge_method:"merge"}})]});
-  assert.equal((await run(managed,{CLUED_MERGE_ADMISSION_STATE:"frozen"})).actions[0].action,"disable_auto_merge");
+  assert.equal((await run(managed,{WHIMWREN_MERGE_ADMISSION_STATE:"frozen"})).actions[0].action,"disable_auto_merge");
 });
 
 test("without the App permissions it reports and changes nothing", async () => {
@@ -368,7 +368,7 @@ test("without the App permissions it reports and changes nothing", async () => {
   assert.deepEqual(result.actions.map((a) => [a.action, a.wanted]), [["skipped", "update_branch"]]);
   assert.match(result.notices[0], /does not have Contents: write and Pull requests: write/);
   const bare = world({ behindBy: 1 });
-  const unconfigured = await run(bare, { CLUED_ADMISSION_APP_ID: "", CLUED_ADMISSION_APP_PRIVATE_KEY: "" });
+  const unconfigured = await run(bare, { WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" });
   assert.deepEqual(writes(bare), []);
   assert.match(unconfigured.notices[0], /not configured/);
   const missing = world({ behindBy: 1, extra: { [`/repos/${REPO}/installation`]: { __status: 404, body: { message: "Not Found" } } } });
@@ -377,16 +377,13 @@ test("without the App permissions it reports and changes nothing", async () => {
   assert.match(uninstalled.notices[0], /installation returned 404/);
 });
 
-// Whimwren 改名 B4：执行者 App 的 id 和私钥先认 WHIMWREN_ADMISSION_APP_*（非空就用），没有再认旧的 CLUED_ADMISSION_APP_*。
-test("the executor App is read from WHIMWREN_ADMISSION_APP_* first, the old CLUED_ADMISSION_APP_* as fallback", async () => {
+test("the executor App is read from WHIMWREN_ADMISSION_APP_*", async () => {
   const onlyNew = world({ behindBy: 1 });
-  const viaNew = await run(onlyNew, { CLUED_ADMISSION_APP_ID: "", CLUED_ADMISSION_APP_PRIVATE_KEY: "",
-    WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: PEM });
+  const viaNew = await run(onlyNew, { WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: PEM });
   assert.ok(!viaNew.notices.some((n) => /not configured/.test(n)), viaNew.notices.join("\n"));
   assert.notDeepEqual(writes(onlyNew), []);
   const neither = world({ behindBy: 1 });
-  const unconfigured = await run(neither, { CLUED_ADMISSION_APP_ID: "", CLUED_ADMISSION_APP_PRIVATE_KEY: "",
-    WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" });
+  const unconfigured = await run(neither, { WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" });
   assert.deepEqual(writes(neither), []);
   assert.match(unconfigured.notices[0], /not configured \(WHIMWREN_ADMISSION_APP_ID/);
 });
@@ -397,7 +394,7 @@ test("only the default branch's queue head and an open same-repository non-draft
     ["a pull request not open", { pulls: [] }],
     ["a fork", { pulls: [pull({ head: { sha: HEAD, repo: { full_name: "someone/fork" } } })] }],
     ["a draft", { pulls: [pull({ draft: true })] }],
-    ["no current Native PR binding", { pulls: [pull({ body: `Clued-Auto-Merge: ${HEAD}` })],extra:{'binding:resolve':{
+    ["no current Native PR binding", { pulls: [pull({ body: `Whimwren-Auto-Merge: ${HEAD}` })],extra:{'binding:resolve':{
       ...nativeBinding(pull()),binding_status:'unbound',scope:null,task_id:null,claim:null,head_authorization_id:null}} }],
     ["no head", { holders: [] }],
   ]) {
@@ -434,7 +431,7 @@ test("claim renewal opts in only a full matching head of a non-protected layer",
 
 const gateOnlyRun = (extra = {}) => ({ id: 700, path: `${GATED}@refs/pull/5/merge`, head_sha: HEAD,
   event: 'pull_request', status: 'completed', conclusion: 'success', run_attempt: 1, ...extra });
-const rerunWorld = ({ attempt = 1, limit = 1, admitted = true, jobs = [['admission-gate', 'success'], ['clued-components', 'skipped']],
+const rerunWorld = ({ attempt = 1, limit = 1, admitted = true, jobs = [['admission-gate', 'success'], ['whimwren-components', 'skipped']],
   runs, currentHead = HEAD, currentAttempt = attempt, extra = {} } = {}) => world({
   pulls: [pull({ body: BODY })], extra: {
     ...checksRoute({ 'whimwren-admission-verified': [verified({ conclusion: admitted ? 'success' : 'failure',
@@ -451,7 +448,7 @@ const rerunWorld = ({ attempt = 1, limit = 1, admitted = true, jobs = [['admissi
 
 test("an admitted gate-only run is rerun with all jobs once using GITHUB_TOKEN, with no App token or merge opt-in", async () => {
   const fetch = rerunWorld();
-  const result = await run(fetch, { CLUED_ADMISSION_APP_ID: '', CLUED_ADMISSION_APP_PRIVATE_KEY: '' });
+  const result = await run(fetch, { WHIMWREN_ADMISSION_APP_ID: '', WHIMWREN_ADMISSION_APP_PRIVATE_KEY: '' });
   assert.deepEqual(result.errors, []);
   assert.deepEqual([result.actions[0].action, result.actions[0].run_id, result.actions[0].status], ['rerun_gated', 700, 201]);
   assert.deepEqual(writes(fetch).map((c) => [c.method, c.route, c.authorization, c.body]),
@@ -580,7 +577,7 @@ test("the admission App is recognised by account id, not by its login",()=>{
   const by=enabled_by=>managedAutoMerge({body:"",auto_merge:{enabled_by}});
   assert.equal(by({login:"whimwren-admission[bot]",id:337003645}),true);
   assert.equal(by({login:"renamed-again[bot]",id:337003645}),true);
-  assert.equal(by({login:"clued-admission[bot]",id:1}),false);
+  assert.equal(by({login:"whimwren-admission[bot]",id:1}),false);
   assert.equal(by({login:"whimwren-admission[bot]"}),false);
   assert.equal(by(null),false);
 });
@@ -613,7 +610,7 @@ test("final native barrier after authority refuses newer run, changed attempt, n
 });
 test("production live authority retains efficiency's actual FIFO holder",async()=>{
   const {fetch,current}=authorityWorld(checksRoute({"whimwren-admission-verified":[verified({output:{title:"ADMITTED [efficiency · docs · reruns 2]"}})]}));
-  const result=await currentOperationAuthority({env:env({CLUED_MERGE_ADMISSION_STATE:"efficiency"}),fetchImpl:fetch.fetchImpl,workspace:ROOT,
+  const result=await currentOperationAuthority({env:env({WHIMWREN_MERGE_ADMISSION_STATE:"efficiency"}),fetchImpl:fetch.fetchImpl,workspace:ROOT,
     readPolicyFile:fs.readFileSync,repository:REPO,pr:current,tip:TIP,scope:SCOPE,expectedBinding:nativeBinding(current),action:"merge_pull_request"});
   assert.equal(result.valid,true);assert.deepEqual(writes(fetch),[]);
 });
@@ -627,9 +624,9 @@ test("a stale App layer or retry limit does not describe the current policy",asy
   }
 });
 test("cleanup with withdrawn opt-in, empty claim or missing Whimwren token never starts slow qualification",async()=>{
-  for(const body of [BODY,"",`${BODY}\nClued-Auto-Merge: ${HEAD}`]) {
+  for(const body of [BODY,"",`${BODY}\nWhimwren-Auto-Merge: ${HEAD}`]) {
     const fetch=world({pulls:[pull({body,auto_merge:{enabled_by:{login:"whimwren-admission[bot]",id:337003645}}})]});
-    let proofs=0;const result=await run(fetch,{CLUED_CONTEXT_READ_TOKEN:""},{qualifyExecution:async()=>{proofs++;throw Error("must not call")}});
+    let proofs=0;const result=await run(fetch,{WHIMWREN_CONTEXT_READ_TOKEN:""},{qualifyExecution:async()=>{proofs++;throw Error("must not call")}});
     assert.equal(proofs,0);assert.equal(result.actions[0].action,"disable_auto_merge");
     assert.equal(fetch.calls.some(c=>c.route.startsWith("rpc:")),false);
   }
@@ -703,7 +700,7 @@ test("A2: under rules on App 5368905 an independent admission check admits with 
 test("A2: no live mode, a legacy source or an unbound independent check never admits under the 5368905 rules", async () => {
   for (const [label, extra, admissionMode] of [
     ["no live mode", independentChecks(), async () => null],
-    ["clued-admission App check only", independentChecks({ "whimwren-admission-verified": [verified()] }), async () => LIVE_MODE],
+    ["whimwren-admission App check only", independentChecks({ "whimwren-admission-verified": [verified()] }), async () => LIVE_MODE],
     ["admission-run external id", independentChecks({ "whimwren-admission-verified": [independentCheck("whimwren-admission-verified", { external_id: "pr:5:run:900" })] }), async () => LIVE_MODE],
     ["another pull request's control check", independentChecks({ "whimwren-admission-verified": [independentCheck("whimwren-admission-verified",
       { output: { summary: `Independent Native control check for ${REPO}#6; x` } })] }), async () => LIVE_MODE],
@@ -788,11 +785,11 @@ test("A2 v2: Source v2 admission and scanner checks admit and merge; malformed o
   assert.notEqual(result.actions[0].action, "merge_pull_request");
 });
 
-// B4：列车协议版本两个名字都认，新名先；都没有或不是 2 时走兼容入口。
-test("B4: the train protocol version under the new name, the old name or both (the new one first)", () => {
+// 列车协议版本：没有或不是 2 时走兼容入口。
+test("the train protocol version is 2 only when its variable says so", () => {
   assert.equal(trainProtocolV2({}), false);
-  assert.equal(trainProtocolV2({ CLUED_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), true);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), true);
   assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: " 2 " }), true);
-  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "1", CLUED_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), false);
-  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "", CLUED_MERGE_TRAIN_PROTOCOL_VERSION: "2" }), true);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "1" }), false);
+  assert.equal(trainProtocolV2({ WHIMWREN_MERGE_TRAIN_PROTOCOL_VERSION: "" }), false);
 });

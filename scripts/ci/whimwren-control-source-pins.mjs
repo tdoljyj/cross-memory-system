@@ -37,6 +37,8 @@ const BEFORE_RENAME=Object.freeze({
   [MECHANICAL_POLICY]:'config/clued-mechanical-files.json',
   [PROFILE]:'scripts/ci/clued-workflow-profile.mjs',
 });
+const REGISTRY_SCHEMA='whimwren.control-workflow-sources/1',REGISTRY_SCHEMA_BEFORE_RENAME='clued.control-workflow-sources/1';
+const namedCatalogue=registry=>registry?.schema===REGISTRY_SCHEMA_BEFORE_RENAME?{...registry,schema:REGISTRY_SCHEMA}:registry;
 function basePath(root,base,name){
   const old=BEFORE_RENAME[name];
   if(!old||git(root,['ls-tree','-z',base,'--',name])!=='')return name;
@@ -140,14 +142,15 @@ export async function planControlSourcePins(root=DEFAULT_ROOT,{base}={}){
   const source=readPlain(root,CONTROL_SOURCE_MODULE),registered=readPlain(root,CONTROL_SOURCE_REGISTRY);
   const d=descriptor(source),registry=JSON.parse(registered);
   if(!isDeepStrictEqual(projectedDescriptor(d.value,mechanical),projectedDescriptor(old.value,mechanical)))refuse('frozen descriptor changed beyond mechanical pins');
-  // Whimwren 改名 B4（PR-2）：只把改名带来的两处路径还原成旧名再比形状，别的字节一个不放过。
+  // Whimwren 改名 B4：只把改名带来的两处路径和登记表 schema 名还原成旧名再比形状，别的字节一个不放过。
   const beforeRenameShape=text=>text
     .replace("from './whimwren-workflow-profile.mjs';","from './clued-workflow-profile.mjs';")
-    .replace("CONTROL_WORKFLOW_SOURCE_PATH='scripts/ci/whimwren-control-workflow-sources.json';","CONTROL_WORKFLOW_SOURCE_PATH='scripts/ci/clued-control-workflow-sources.json';");
+    .replace("CONTROL_WORKFLOW_SOURCE_PATH='scripts/ci/whimwren-control-workflow-sources.json';","CONTROL_WORKFLOW_SOURCE_PATH='scripts/ci/clued-control-workflow-sources.json';")
+    .replace(`CONTROL_WORKFLOW_SOURCE_SCHEMA='${REGISTRY_SCHEMA}';`,`CONTROL_WORKFLOW_SOURCE_SCHEMA='${REGISTRY_SCHEMA_BEFORE_RENAME}';`);
   const moduleShape=(text,part)=>beforeRenameShape(withoutVersion(text.slice(0,part.a)+'<registered-descriptor>'+text.slice(part.b)));
   const previousShape=moduleShape(before,old),nextShape=moduleShape(source,d);
   const catalogue=previousShape===nextShape?registry:withoutRegisteredTrainV2(registry,previousShape,nextShape);
-  if(!isDeepStrictEqual(projectedRegistry(catalogue,d.value.file,mechanical),projectedRegistry(beforeRegistry,old.value.file,mechanical)))refuse('frozen catalogue/Role/workflow/authority changed');
+  if(!isDeepStrictEqual(projectedRegistry(namedCatalogue(catalogue),d.value.file,mechanical),projectedRegistry(namedCatalogue(beforeRegistry),old.value.file,mechanical)))refuse('frozen catalogue/Role/workflow/authority changed');
   const entry=initialEntry(registry,d.value.file);
   if(!isDeepStrictEqual(entry.implementation_blobs,d.value.implementation_blobs))refuse('descriptor/catalogue pins disagree');
   const manifest=JSON.parse(readPlain(root,'config/whimwren-components.json'));

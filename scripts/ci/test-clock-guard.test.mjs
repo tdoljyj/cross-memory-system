@@ -53,28 +53,6 @@ test('a new test that reads Date.now() fails through the guard, at its line, wit
   assert.match(run.record.lines.join('\n'), /^fixture: 1 real-clock use in test code\n {2}test\/now\.test\.mjs:4 Date\.now\(\)$/);
 });
 
-// Whimwren 改名 B4: the guard reads WHIMWREN_CLOCK_ROOT / WHIMWREN_CLOCK_RECORD first; the old CLUED_ names alone (a scan that
-// predates the rename) still work, and a non-empty new name wins over the old one.
-test('the guard reads the new clock names first and the old ones alone still work', () => {
-  const files = { 'test/now.test.mjs': `${header}test('reads the clock', () => {\n  assert.ok(Date.now() > 0);\n});\n` };
-  const only = (prefix) => (env) => {
-    for (const name of ['CLOCK_ROOT', 'CLOCK_RECORD']) delete env[`${prefix}_${name}`];
-    return env;
-  };
-  for (const [label, names] of [['new names alone', only('CLUED')], ['old names alone', only('WHIMWREN')]]) {
-    const run = runGuarded(checkout(files), 'test/now.test.mjs', names);
-    assert.notEqual(run.status, 0, `${label}: ${run.output}`);
-    assert.deepEqual(run.record.refused.map(({ api, file }) => ({ api, file })), [{ api: 'Date.now()', file: 'test/now.test.mjs' }], label);
-  }
-  const elsewhere = mkdtempSync(path.join(os.tmpdir(), 'clock-guard-other-'));
-  made.push(elsewhere);
-  const run = runGuarded(checkout(files), 'test/now.test.mjs', (env) => ({ ...env, CLUED_CLOCK_ROOT: elsewhere,
-    CLUED_CLOCK_RECORD: path.join(elsewhere, 'r.jsonl') }));
-  assert.notEqual(run.status, 0, run.output);
-  assert.equal(run.record.refused.length, 1, 'the new root and record win');
-  assert.equal(existsSync(path.join(elsewhere, 'r.jsonl')), false, 'nothing written to the old record');
-});
-
 // The checkout given through a junction (Windows) or a link: node names a module by its real path, the entry may name the
 // checkout and the test file by the linked one. Both are the same checkout: the test is test code either way (review r3 §4;
 // before, every frame fell outside the linked root and nothing was refused).
@@ -383,30 +361,30 @@ test('the debt list only shrinks: a new line, more hits, a gone or clean file ea
   assert.deepEqual(parseDebt('a\na\n').problems, [`${DEBT_FILE}: a file is listed twice`]);
 });
 
-// B8 renames (clued -> whimwren): a listed file git sees as renamed from a listed file of the base is that line, not growth;
+// A rename: a listed file git sees as renamed from a listed file of the base is that line, not growth;
 // the count is still compared with the base's text at the old path, and anything beyond the rename still fails.
 test('the debt list only shrinks across a rename: a pure rename passes, an extra line or more hits still fail', () => {
   const listed = `${header}test('x', () => {\n  assert.ok(Date.now());\n});\n`;
   const { root, base } = repository({
-    [DEBT_FILE]: 'test/clued-a.test.mjs\ntest/clued-b.test.mjs\n',
-    'test/clued-a.test.mjs': listed, 'test/clued-b.test.mjs': listed, 'test/d.test.mjs': `${header}test('x', () => {});\n`,
+    [DEBT_FILE]: 'test/before-a.test.mjs\ntest/before-b.test.mjs\n',
+    'test/before-a.test.mjs': listed, 'test/before-b.test.mjs': listed, 'test/d.test.mjs': `${header}test('x', () => {});\n`,
   });
   const git = (...args) => assert.equal(spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' }).status, 0, args.join(' '));
-  git('mv', 'test/clued-a.test.mjs', 'test/whimwren-a.test.mjs');
-  write(root, DEBT_FILE, 'test/clued-b.test.mjs\ntest/whimwren-a.test.mjs\n');
+  git('mv', 'test/before-a.test.mjs', 'test/whimwren-a.test.mjs');
+  write(root, DEBT_FILE, 'test/before-b.test.mjs\ntest/whimwren-a.test.mjs\n');
   assert.deepEqual(debtVerdict({ root, base }).problems, []);
   // The rename and a new line: the new line is growth.
-  write(root, DEBT_FILE, 'test/clued-b.test.mjs\ntest/d.test.mjs\ntest/whimwren-a.test.mjs\n');
+  write(root, DEBT_FILE, 'test/before-b.test.mjs\ntest/d.test.mjs\ntest/whimwren-a.test.mjs\n');
   assert.deepEqual(debtVerdict({ root, base }).problems, [`test/d.test.mjs: test-clock debt grew (the base commit's ${DEBT_FILE} does not list it); fix the test instead`]);
   // The renamed file with more hits than the base's text at the old path (git still pairs them as a rename).
-  write(root, DEBT_FILE, 'test/clued-b.test.mjs\ntest/whimwren-a.test.mjs\n');
+  write(root, DEBT_FILE, 'test/before-b.test.mjs\ntest/whimwren-a.test.mjs\n');
   write(root, 'test/whimwren-a.test.mjs', `${listed}test('y', () => {\n  assert.ok(Date.now());\n});\n`);
   git('add', '-A');
   assert.deepEqual(debtVerdict({ root, base }).problems, ['test/whimwren-a.test.mjs: real-clock uses grew from 1 to 2; a listed file only sheds them']);
   write(root, 'test/whimwren-a.test.mjs', listed);
   // A copy is no rename: the old path is still there, so the new line is growth.
   write(root, 'test/whimwren-b.test.mjs', listed);
-  write(root, DEBT_FILE, 'test/clued-b.test.mjs\ntest/whimwren-a.test.mjs\ntest/whimwren-b.test.mjs\n');
+  write(root, DEBT_FILE, 'test/before-b.test.mjs\ntest/whimwren-a.test.mjs\ntest/whimwren-b.test.mjs\n');
   git('add', '-A');
   assert.deepEqual(debtVerdict({ root, base }).problems, [`test/whimwren-b.test.mjs: test-clock debt grew (the base commit's ${DEBT_FILE} does not list it); fix the test instead`]);
 });
@@ -502,7 +480,7 @@ test('the debt list is compared or the check fails: the caller gives the base, t
   assert.match(debtVerdict({ root: odd.root, base: odd.base }).problems.join('\n'), /base commit's config\/test-clock-debt\.txt is not a file/);
 });
 
-// The entry runs --check as a command of clued-cloud, so with the guard preloaded (NODE_OPTIONS). The guard's own imports
+// The entry runs --check as a command of whimwren-cloud, so with the guard preloaded (NODE_OPTIONS). The guard's own imports
 // are evaluated before the scan starts: had they included the scan, the scan would not be the entry point there (its
 // import.meta.main false), print nothing and exit 0, whatever the list says.
 test('the check run as the entry runs it, with the guard preloaded, still checks', () => {
@@ -524,9 +502,7 @@ test('the guard environment and what counts as test code', () => {
   const env = clockGuardEnv({ root: REPO, record: path.join(REPO, 'r.jsonl') });
   assert.equal(env.NODE_OPTIONS, `--import=${GUARD_URL}`);
   assert.equal(env.WHIMWREN_CLOCK_ROOT, REPO);
-  assert.equal(env.CLUED_CLOCK_ROOT, REPO, 'both names while a guard that predates the rename reads only the old one');
   assert.equal(env.WHIMWREN_CLOCK_RECORD, path.join(REPO, 'r.jsonl'));
-  assert.equal(env.CLUED_CLOCK_RECORD, path.join(REPO, 'r.jsonl'));
   assert.equal(testFileKind('apps/x/tests/a.mjs'), 'js');
   assert.equal(testFileKind('scripts/ci/x.test.mjs'), 'js');
   assert.equal(testFileKind('apps/x/src/a.mjs'), null);

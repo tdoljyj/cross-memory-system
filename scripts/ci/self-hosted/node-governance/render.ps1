@@ -25,7 +25,7 @@ if (-not $StandardPath) { $StandardPath = Join-Path $PSScriptRoot '..\..\..\..\c
 $data = Get-Content $ProfilesPath -Raw | ConvertFrom-Json
 $standard = Get-Content $StandardPath -Raw | ConvertFrom-Json
 # The standard's schema; the name from before the Whimwren rename is still taken, so an older standard file keeps working.
-if (@('whimwren.node-governance-standard/1', 'clued.node-governance-standard/1') -notcontains $standard.schema) { throw "Not a node governance standard: $StandardPath" }
+if (@('whimwren.node-governance-standard/1') -notcontains $standard.schema) { throw "Not a node governance standard: $StandardPath" }
 $hosts = @($data.hosts | Where-Object { $_.host_id -eq $HostId })
 if ($hosts.Count -ne 1) { throw "Unknown or duplicate HostId: $HostId" }
 $hostRecord = $hosts[0]
@@ -601,7 +601,7 @@ __BODIES__
 $residentDrive='C'
 $residentRecord='C:\ProgramData\WhimwrenIndependentCI\resident\install\companion-wsl.json'
 try{$rec=Get-Content -LiteralPath $residentRecord -Raw -ErrorAction Stop | ConvertFrom-Json
-  if(@('whimwren.independent-ci.companion-wsl/1','clued.independent-ci.companion-wsl/1') -contains $rec.contract -and [string]$rec.target -match '^([A-Za-z]):\\'){$residentDrive=$Matches[1].ToUpper()}}catch{}
+  if(@('whimwren.independent-ci.companion-wsl/1') -contains $rec.contract -and [string]$rec.target -match '^([A-Za-z]):\\'){$residentDrive=$Matches[1].ToUpper()}}catch{}
 if(-not (Test-Path -LiteralPath $residentRecord)){$rd=Get-DistroDisk $residentDistro; if($rd){$residentDrive=$rd.Drive}}
 if($probeDrives -notcontains $residentDrive){$probeDrives+=$residentDrive}
 Log ("Whimwren node governance of {0} started; drives {1}; resident {2} on {3}:" -f $hostId,($probeDrives -join ','),$(if($residentDistro){$residentDistro}else{'none'}),$residentDrive)

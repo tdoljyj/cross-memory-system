@@ -141,7 +141,7 @@ A 部分保留根目录写锁（唯一索引、prepare fence、`load` 与提交�
 
 - identity 解析对**祖先**输出身份：Drive ID、名称、父 ID、`trashed`，以及按 §4.1 匹配顺序所需的访问摘要或分享摘要；按摘要匹配的祖先不再输出 Drive `version`，也不进入链哈希。两种摘要都没有的祖先保留版本。
 - **目标对象**（替换目标、改名/移动/回收站的源、新建的目标父目录之外的同名检查）保留自身 Drive `version` 作为准入与 Agent 前置条件（`source_file_version` / `destination_file_version`，SFC §6.1 不变）。
-- `workspace_version`、准入绑定、服务端 `whimwren_resource_center_authority_v1` 与 `resource_center_directory_match_v1` 同步改为按 §4.1 的匹配顺序（访问摘要 → 分享摘要 → 版本）；`provider_version` 改为只覆盖摘要缺失节点的版本（全部有摘要时为固定值 `sha256("clued.provider-version/empty")`，仍是 64 位十六进制，满足 authority 的格式检查）。
+- `workspace_version`、准入绑定、服务端 `whimwren_resource_center_authority_v1` 与 `resource_center_directory_match_v1` 同步改为按 §4.1 的匹配顺序（访问摘要 → 分享摘要 → 版本）；`provider_version` 改为只覆盖摘要缺失节点的版本（全部有摘要时为固定值 `sha256("whimwren.provider-version/empty")`，仍是 64 位十六进制，满足 authority 的格式检查）。
 - `load` 返回的 descriptor 增加每个祖先的匹配方式（摘要或版本），执行器与服务端按同一份 descriptor 比较，避免两边口径不一。
 - 效果在持久化 attempt 之后的复核按同一规则比较。
 - **祖先链核对**（新建、改名/移动、替换、回收站的 postcondition）：按登记的 Drive ID 从根走到目标父目录，核对每个节点的 `id`、`name`、`parents[0]`、`trashed=false` 与登记身份一致，根目录的 `parents[0]` 等于登记的 `root_parent_id`；开始与结束各核对一次。目标名称的唯一性检查保留；祖先层的同名检查（`PARENT_AMBIGUOUS`）因按 ID 行走而不再需要。
@@ -480,7 +480,7 @@ I12 的撤销、终止和本地同步效果证明没有被本增量删除或伪�
 
 §4.4 的核验凭证与原写入授权分别校验：原 journal、job、attempt、typed proof、Receipt、Google subject、OAuth client、原 root 与 profile 身份保持；只在当前 Owner 的同 subject/client/profile/root 有合法有效连接时，以该连接做 GET。新连接的 profile、policy、Decision、拒绝记录、凭证和版本必须在服务端重新校验，不继承原写入者、旧 policy generation、旧 auth generation 或执行资格。每次 GET 的有效期下限仍为 60 秒。
 
-服务端返回独立 `clued.storage-recovery-reader/1`，包括实际读取连接、连接/凭证版本、授权 generation、policy 身份/generation/scope digest 与 profile version。Worker 只能用该读取连接的真实 vault AAD 解封；原 job 的 `connection_id` 仍是原历史身份。结算事务重新检查同一 reader，发生撤销、换账号/client、root/client/read deny 或版本变化就拒绝，不改写物理效果。
+服务端返回独立 `whimwren.storage-recovery-reader/1`，包括实际读取连接、连接/凭证版本、授权 generation、policy 身份/generation/scope digest 与 profile version。Worker 只能用该读取连接的真实 vault AAD 解封；原 job 的 `connection_id` 仍是原历史身份。结算事务重新检查同一 reader，发生撤销、换账号/client、root/client/read deny 或版本变化就拒绝，不改写物理效果。
 
 执行与结算入口按原 client lineage shared guard → job → root 顺序进入，Owner client/read deny 使用同一 lineage 的 exclusive guard，不能在撤销已提交后继续提交旧核验结果。多作业 Native 列表仅作无执行锁的当前资格投影；真实 load/settle 重新完整核对。I9 扫描在已经处理其他候选时不等待新的 lineage/job/root/object 执行锁，忙对象留给后续有界扫描，不能以忙或超时伪造结案。对象锁在候选 Receipt 开始后遇忙时抛出受控异常，使整个候选子事务和 pending Receipt 一并回滚，不能返回一个悬空回执。
 

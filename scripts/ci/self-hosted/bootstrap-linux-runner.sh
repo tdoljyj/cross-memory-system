@@ -159,7 +159,7 @@ actual="$(sha256sum "$archive" | awk '{print $1}')"
 tar xzf "$archive" -C "$ROOT"
 "$ROOT/bin/Runner.Listener" --version | grep -Fx "$RUNNER_VERSION" >/dev/null
 
-# --replace on a configured root (for example the Whimwren rename of clued-ci-company-linux-02): config.sh refuses a
+# --replace on a configured root: config.sh refuses a
 # configured root, so the runner configured there is retired first: its service stopped and uninstalled (with the
 # containment drop-in), then unregistered with a one-time removal token, or, without one, its local registration files
 # moved aside so the old GitHub registration stays offline until it is removed in Settings > Actions > Runners.
@@ -172,9 +172,7 @@ if [ -f "$ROOT/.runner" ]; then
     sudo ./svc.sh uninstall || true
   )
   if [ -n "$old_unit" ] && [ -d "/etc/systemd/system/${old_unit}.d" ]; then
-    # A runner installed before the rename carries the clued drop-in; one installed since carries the whimwren one.
-    sudo rm -f "/etc/systemd/system/${old_unit}.d/20-whimwren-process-containment.conf" \
-      "/etc/systemd/system/${old_unit}.d/20-clued-process-containment.conf"
+    sudo rm -f "/etc/systemd/system/${old_unit}.d/20-whimwren-process-containment.conf"
     sudo rmdir "/etc/systemd/system/${old_unit}.d" 2>/dev/null || true
     sudo systemctl daemon-reload
   fi

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { canonical } from '../proof.mjs';
 
-export const GREEN_LEDGER_CONTRACT = 'clued.independent-ci.green-ledger/1';
+export const GREEN_LEDGER_CONTRACT = 'whimwren.independent-ci.green-ledger/1';
 export const GREEN_PHASES = Object.freeze(['intent', 'posted', 'settled', 'merged', 'revoked']);
 // The intent could not be recorded: nothing was written to GitHub; stage 8 is not ready (the resident parks and retries).
 export const GREEN_LEDGER_UNAVAILABLE = 'GREEN_LEDGER_UNAVAILABLE';

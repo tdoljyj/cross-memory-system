@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
-import {HOOK_FILES,hookDirFor} from './install-hook-loader.mjs';
+import {HOOK_FILE,hookDirFor} from './install-hook-loader.mjs';
 
 export function verifyWindowsProtection(report) {
   assert.ok(report && report.schema==='whimwren.windows-hook-protection/1', 'Windows protection is unavailable');
@@ -33,21 +33,16 @@ export function verifyPosixProtection(report) {
   return {verified:true,method:'current_posix_owner_mode_and_runner_uid'};
 }
 
-// The installed hook: the new folder and file name, or those of a host installed before the rename
-// (the loader's own choice, install-hook-loader.mjs). Only these exact paths are protection targets.
-export function installedHookPath(platform=process.platform,exists=fs.existsSync){
+// The installed hook (install-hook-loader.mjs). Only this exact path and its ancestors are protection targets.
+export function installedHookPath(platform=process.platform){
   const key=platform==='win32'?'win32':'linux';
   const join=key==='win32'?path.win32.join:path.posix.join;
-  const dir=hookDirFor(key,exists);
-  return join(dir,HOOK_FILES.find(name=>exists(join(dir,name)))??HOOK_FILES[0]);
+  return join(hookDirFor(key),HOOK_FILE);
 }
-const WINDOWS_TARGET_SETS=Object.freeze(['C:\\ProgramData\\WhimwrenRunnerHook','C:\\ProgramData\\CluedRunnerHook']
-  .flatMap(dir=>['whimwren-runner-job-started.mjs','clued-runner-job-started.mjs']
-    .map(file=>Object.freeze(['C:\\','C:\\ProgramData',dir,dir+'\\'+file]))));
+const WINDOWS_TARGETS=Object.freeze(['C:\\','C:\\ProgramData',hookDirFor('win32'),installedHookPath('win32')]);
 export function windowsTargetsFor(hookPath){
-  const targets=WINDOWS_TARGET_SETS.find(set=>set[3]===hookPath);
-  assert.ok(targets,'Windows hook path is not an installed hook path');
-  return targets;
+  assert.equal(hookPath,WINDOWS_TARGETS[3],'Windows hook path is not an installed hook path');
+  return WINDOWS_TARGETS;
 }
 const TRUSTED_INSTALLER_SID='S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464';
 const sid=value=>typeof value==='string'&&/^S-[0-9]+(?:-[0-9]+)+$/.test(value);

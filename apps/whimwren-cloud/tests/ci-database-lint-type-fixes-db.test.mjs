@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {schedulingFixture,uuid,digest,sha} from './ci-scheduling-stage1-fixture.mjs';
-import {makeJobV2} from '../../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
+import {makeJobV2,IDENTITY_V2} from '../../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import {makeIndependentPublicationIdentity} from '../../../scripts/ci/whimwren-independent-publication-identity.mjs';
 
 const MIGRATION=new URL('../supabase/migrations/20261111064000_ci_database_lint_type_fixes_v1.sql',import.meta.url);
@@ -42,8 +43,11 @@ test('G4 type repairs preserve ordinary verification, abort replay and all autho
     const principalMetadata=await metadata(PRINCIPAL),abortMetadata=await metadata(ABORT);
     const oldPrincipal=changedOnce(principal,NEW_COMMAND,OLD_COMMAND);
     const oldAbort=changedOnce(abortDefinition,NEW_RECEIPT,OLD_RECEIPT);
-    const job=makeJobV2({repo:'tdoljyj/cross-memory-system',pr:888,headSha:sha('lint-head'),baseSha:sha('lint-base'),
+    // The functions of 20261111064000 know the job contract by its first name only, and the id covers the name.
+    const made=makeJobV2({repo:'tdoljyj/cross-memory-system',pr:888,headSha:sha('lint-head'),baseSha:sha('lint-base'),
       testSha:sha('lint-head'),sourceManifestSha256:digest('lint-source'),role:'gitleaks',attempt:1,createdAt:new Date().toISOString()});
+    const contract='clued.independent-ci.job/3';
+    const job={...made,contract,id:createHash('sha256').update(JSON.stringify([contract,...IDENTITY_V2.map(k=>made[k])])).digest('hex')};
     const identity=makeIndependentPublicationIdentity({job,claim:{claim_id:claim.claim_id,fence:Number(claim.fence),
       execution_epoch:Number(claim.execution_epoch)},controller_id:uuid()});
     assert.equal((await one('select whimwren_private.work_claim_independent_identity_valid_v1($1::jsonb) valid',[identity])).valid,true);

@@ -16,11 +16,11 @@
 
 ## 2. 接受文件（Owner 接受一次，全体适用）
 
-`fleet-node-<version>.acceptance.json`，合同 `whimwren.independent-ci.fleet-node-acceptance/1`（改名前的旧名 `clued.independent-ci.fleet-node-acceptance/1` 仍可读）：
+`fleet-node-<version>.acceptance.json`，合同 `whimwren.independent-ci.fleet-node-acceptance/1`（改名前封存的用旧品牌前缀，仍可读）：
 
 ```
 { "contract", "version", "archive_sha256", "commit", "repository": "<owner/name，等于 record 的仓库>",
-  "ciSourceManifestSha256": "<install.mjs source-hash 算出>", "cluedDecision": "<8hex 或 uuid>",
+  "ciSourceManifestSha256": "<install.mjs source-hash 算出>", "whimwrenDecision": "<8hex 或 uuid>",
   "acceptedAt": "<ISO Z>",
   "fleetRefs": { <进入 ciSourceManifestSha256 或 record 的、各节点必须相同的接受引用> } }
 ```
@@ -106,7 +106,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\install.m
 | `hostQualificationRef` | UUID | source-manifest（relay）、acceptance、signers 的 `qualificationRef` | 进 Source；全体一个值。重装时 Linux A 的 derive-roles.py 允许它变（角色策略 `hostAcceptanceRef` 随之更新）；之后原地升级要求不变 |
 | `formalRoles` | 对象，恰 `gitleaks`/`trivy`/`contract-placement` | source-manifest | 进 Source；角色材料（镜像 digest、工具路径与 sha）。现值可用 `install.mjs fleet-refs` 从已装 record 读出 |
 | `ownerAuthorizationRef`、`publisherQualificationRef`、`ownerPackageAcceptanceRef` | UUID | acceptance.json | 不进 Source；全体相同。权威来源是已装节点的 `record/acceptance.json`：`publish.mjs prepare` 原样沿用进接受请求（与 `install.mjs fleet-refs` 同一来源；97c2c90c、3bc571a6 两代都等于 `sourceAcceptanceRef` 5c06efc1，即首次接受时的 Decision）。新包的 Decision 只进 `ownerDecisionRef`。这三项要换，须 Fable 另行裁定，`prepare` 没有改它们的入口 |
-| `ownerDecisionRef` | UUID | acceptance.json、policy `ownerAcceptance.decisionRef`、包 `acceptance.decisionRef`（Grant 资源） | 必须与 `cluedDecision` 相同（8hex 时为其前缀） |
+| `ownerDecisionRef` | UUID | acceptance.json、policy `ownerAcceptance.decisionRef`、包 `acceptance.decisionRef`（Grant 资源） | 必须与 `whimwrenDecision` 相同（8hex 时为其前缀） |
 | `installationReceiptRef`、`ownerReceiptRef` | UUID，两者必须相等，且不等于 `ownerDecisionRef` | acceptance.json、policy `ownerAcceptance.installReceiptRef` | prep.py 要求两者相等 |
 
 `owner.acceptedAt` 取接受文件的 `acceptedAt`，`validUntil` 恒为 null。

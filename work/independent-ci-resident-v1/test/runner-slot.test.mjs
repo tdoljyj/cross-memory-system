@@ -37,8 +37,8 @@ const windowsDir = path.join(here, '..', 'windows');
 const framework = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
 const SLOT = 'whimwren-ci-test-win-01';
 const SERVICE = `actions.runner.tdoljyj-cross-memory-system.${SLOT}`;
-const HOOKS = { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\whimwren-ci\\hooks\\clued-runner-job-started.ps1', CLUED_RUNNER_HOOK_REPOSITORY: 'tdoljyj/cross-memory-system',
-  CLUED_RUNNER_HOOK_ENFORCE: '1' };
+const HOOKS = { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\whimwren-ci\\hooks\\whimwren-runner-job-started.ps1', WHIMWREN_RUNNER_HOOK_REPOSITORY: 'tdoljyj/cross-memory-system',
+  WHIMWREN_RUNNER_HOOK_ENFORCE: '1' };
 
 async function scratch(t, name) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), `whimwren-${name}-`));
@@ -82,15 +82,15 @@ test('decide: a slot that is off does nothing; on, the idle old service is stopp
 });
 
 test('environment: only the hook variables, TEMP/TMP in the work root, the tool cache, the npm cache and the JIT config', () => {
-  const hooks = hookEnvironment(['ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\h.ps1', 'CLUED_RUNNER_HOOK_TOKEN_FILE=C:\\t', 'PATH=C:\\evil',
+  const hooks = hookEnvironment(['ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\h.ps1', 'WHIMWREN_RUNNER_HOOK_TOKEN_FILE=C:\\t', 'PATH=C:\\evil',
     'GITHUB_TOKEN=nope', 'ACTIONS_RUNNER_INPUT_JITCONFIG=smuggled', 'RUNNER_ALLOW_RUNASROOT=1', 'broken']);
-  assert.deepEqual(hooks, { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\h.ps1', CLUED_RUNNER_HOOK_TOKEN_FILE: 'C:\\t' });
+  assert.deepEqual(hooks, { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\h.ps1', WHIMWREN_RUNNER_HOOK_TOKEN_FILE: 'C:\\t' });
   const layout = slotLayout('C:\\whimwren-ci\\slots', SLOT, 3);
   assert.equal(layout.jobRoot, `C:\\whimwren-ci\\slots\\${SLOT}\\3`);
   assert.equal(layout.tmp, `C:\\whimwren-ci\\slots\\${SLOT}\\3\\_work\\_tmp`);
   const env = runnerEnvironment({ hooks, layout, jitConfig: 'Y29uZmln' });
-  assert.deepEqual(Object.keys(env).sort(), ['ACTIONS_RUNNER_HOOK_JOB_STARTED', 'ACTIONS_RUNNER_INPUT_JITCONFIG', 'CLUED_RUNNER_HOOK_TOKEN_FILE',
-    'RUNNER_TOOL_CACHE', 'TEMP', 'TMP', 'npm_config_cache']);
+  assert.deepEqual(Object.keys(env).sort(), ['ACTIONS_RUNNER_HOOK_JOB_STARTED', 'ACTIONS_RUNNER_INPUT_JITCONFIG',
+    'RUNNER_TOOL_CACHE', 'TEMP', 'TMP', 'WHIMWREN_RUNNER_HOOK_TOKEN_FILE', 'npm_config_cache']);
   assert.equal(env.TEMP, layout.tmp); assert.equal(env.TMP, layout.tmp);
   assert.equal(env.RUNNER_TOOL_CACHE, 'C:\\whimwren-ci\\slots\\cache\\tool');
   assert.equal(env.npm_config_cache, `C:\\whimwren-ci\\slots\\${SLOT}\\3\\_work\\_npm-cache`);
@@ -102,12 +102,12 @@ test('environment: only the hook variables, TEMP/TMP in the work root, the tool 
   assert.throws(() => runnerEnvironment({ hooks, layout, jitConfig: '' }), /RUNNER_SLOT_JIT_CONFIG_MISSING/);
 });
 
-test('environment: Whimwren rename B4: the hook settings under their new WHIMWREN_RUNNER_HOOK_ names pass with the old ones', () => {
+test('environment: the hook settings pass under their WHIMWREN_RUNNER_HOOK_ names, any other name does not', () => {
   const hooks = hookEnvironment(['ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\h.ps1', 'WHIMWREN_RUNNER_HOOK_APP_ID=5231716',
-    'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=C:\\k.pem', 'CLUED_RUNNER_HOOK_APP_ID=5231716', 'CLUED_RUNNER_HOOK_APP_KEY_FILE=C:\\k.pem',
+    'WHIMWREN_RUNNER_HOOK_APP_KEY_FILE=C:\\k.pem',
     'WHIMWREN_RUNNER_HOOK_=empty-suffix', 'whimwren_runner_hook_app_id=lower', 'WHIMWREN_OTHER=x']);
   assert.deepEqual(hooks, { ACTIONS_RUNNER_HOOK_JOB_STARTED: 'C:\\h.ps1', WHIMWREN_RUNNER_HOOK_APP_ID: '5231716',
-    WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: 'C:\\k.pem', CLUED_RUNNER_HOOK_APP_ID: '5231716', CLUED_RUNNER_HOOK_APP_KEY_FILE: 'C:\\k.pem' });
+    WHIMWREN_RUNNER_HOOK_APP_KEY_FILE: 'C:\\k.pem' });
   const env = runnerEnvironment({ hooks, layout: slotLayout('C:\\whimwren-ci\\slots', SLOT, 1), jitConfig: 'Y29uZmln' });
   assert.equal(env.WHIMWREN_RUNNER_HOOK_APP_ID, '5231716');
   assert.equal(env.WHIMWREN_RUNNER_HOOK_APP_KEY_FILE, 'C:\\k.pem');
@@ -152,7 +152,7 @@ test('runSlot: a carrier body that cannot be prepared leaves the old service run
 // the tool itself goes first on stdin, its sha256 in the arguments, a fixed loader checks it (PLAN-cbe653ca-s4-blockers §3)
 const LINUX_SLOT = 'whimwren-ci-company-linux-01';
 const LINUX_SERVICE = `actions.runner.tdoljyj-cross-memory-system.${LINUX_SLOT}.service`;
-const LINUX_HOOKS = ['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh', 'CLUED_RUNNER_HOOK_ENFORCE=1'];
+const LINUX_HOOKS = ['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/whimwren-runner-hook/whimwren-runner-job-started.sh', 'WHIMWREN_RUNNER_HOOK_ENFORCE=1'];
 const TOOL_BYTES = await fs.readFile(new URL('../linux/bin/whimwren-runner-slots', import.meta.url));
 const TOOL_SHA = createHash('sha256').update(TOOL_BYTES).digest('hex');
 const verbOf = args => args[args.indexOf('-c') + 3];
@@ -201,7 +201,7 @@ test('Linux slot: through WhimwrenRunnerSlots --operator-wsl into the slot\'s ow
   assert.equal(launched.environment.TEMP, `${LINUX_SLOTS_ROOT}/${LINUX_SLOT}/1/_work/_tmp`);
   assert.equal(launched.environment.npm_config_cache, `${LINUX_SLOTS_ROOT}/${LINUX_SLOT}/1/_work/_npm-cache`);
   assert.equal(launched.environment.RUNNER_TOOL_CACHE, `${LINUX_SLOTS_ROOT}/cache/tool`);
-  assert.equal(launched.environment.ACTIONS_RUNNER_HOOK_JOB_STARTED, '/opt/clued-runner-hook/clued-runner-job-started.sh');
+  assert.equal(launched.environment.ACTIONS_RUNNER_HOOK_JOB_STARTED, '/opt/whimwren-runner-hook/whimwren-runner-job-started.sh');
   // the JIT request is SwapBroker's, for this slot
   assert.deepEqual(seen.filter(s => s.exe.endsWith('SwapBroker.exe')).map(s => s.input.slot), [LINUX_SLOT, LINUX_SLOT, LINUX_SLOT]);
   assert.throws(() => linuxPorts({ root: 'C:\\r', slot: { name: 'whimwren-ci-company-win-01', distro: 'X-Linux' }, tool: TOOL_BYTES, exec }), /RUNNER_SLOT_NO_SLOT/);
@@ -391,7 +391,7 @@ test('SwapBroker runner-jit: the request is signed as the renewal is, and the is
   const body = JSON.parse(stdout.trim());
   const worker = await import(pathToFileURL(workerTs).href);
   assert.deepEqual(Object.keys(body).sort(), ['contract', 'identity_fingerprint', 'identity_public_jwk', 'issued_at', 'signature', 'slot']);
-  assert.equal(body.contract, 'clued.ci-runner-jit/1');
+  assert.equal(body.contract, 'whimwren.ci-runner-jit/1');
   assert.equal(body.slot, SLOT);
   assert.equal(await worker.identityFingerprint(body.identity_public_jwk), body.identity_fingerprint);
   const { signature, ...unsigned } = body;
@@ -417,7 +417,7 @@ test('upgrade.mjs: the supervisor arrives by the reinstall; a node that has it u
   const release = JSON.parse(await fs.readFile(built.release, 'utf8'));
   const decision = randomUUID(), receiptRef = randomUUID();
   const draft = { contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version: release.source.version, archive_sha256: release.source.archive_sha256,
-    commit, repository: 'tdoljyj/cross-memory-system', cluedDecision: decision.slice(0, 8), acceptedAt: '2026-11-13T00:00:00Z', firstInstallKitSha256: 'd'.repeat(64),
+    commit, repository: 'tdoljyj/cross-memory-system', whimwrenDecision: decision.slice(0, 8), acceptedAt: '2026-11-13T00:00:00Z', firstInstallKitSha256: 'd'.repeat(64),
     fleetRefs: { sourceAcceptanceRef: fleet.sourceAcceptanceRef, hostQualificationRef: fleet.hostQualificationRef, ownerAuthorizationRef: decision,
       publisherQualificationRef: decision, ownerPackageAcceptanceRef: decision, installationReceiptRef: receiptRef, ownerDecisionRef: decision, ownerReceiptRef: receiptRef,
       formalRoles: fleet.formalRoles } };

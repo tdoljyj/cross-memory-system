@@ -22,7 +22,7 @@ function physicalExecution(claimId, headSha = A, role = 'gitleaks') {
     batchKey: 'b'.repeat(64), batchId: 'b'.repeat(16) + '-' + 'c'.repeat(12), ownerPackageAcceptanceRef: randomUUID(),
     nodeSha256: '1'.repeat(64), nodeProfileSha256: '2'.repeat(64), entrySha256: '3'.repeat(64), acceptanceSha256: '4'.repeat(64),
     sourceManifestSha256: job.sourceManifestSha256, installationSha256: '5'.repeat(64), runtimeConfigPinSha256: '6'.repeat(64), jobSha256: digest([job]) };
-  const witness = { contract: 'clued.independent-ci.controller-supervision/1', identity, nonce, plan,
+  const witness = { contract: 'whimwren.independent-ci.controller-supervision/1', identity, nonce, plan,
     configSha256: digest(plan), controllerSid: sid };
   const requestId = randomUUID(), outcome = { contract: OUTCOME_CONTRACT, nonce, stage: 3, entryRole: plan.entryRole,
     status: 'BLOCKED', reason: 'authorization_changed', sideEffects: 0, mayHavePublished: false, jobIds: [job.id] };

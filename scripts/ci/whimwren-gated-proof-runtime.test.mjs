@@ -27,9 +27,9 @@ const pinned='actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683';
 
 const snapshotProfile='scripts/ci/whimwren-gated-proof-profiles.json';
 const publisherPath='scripts/ci/whimwren-production-publisher-sources.json';
-const emptyPublisherSources={schema:'clued.production-publisher-sources/1',repository,default_branch:'main',workflows:{},roles:{}};
+const emptyPublisherSources={schema:'whimwren.production-publisher-sources/1',repository,default_branch:'main',workflows:{},roles:{}};
 const qualificationPath='scripts/ci/whimwren-publisher-qualification-sources.json';
-const emptyQualificationSources={schema:'clued.publisher-pr-qualification-sources/1',repository,default_branch:'main',workflows:{},roles:{}};
+const emptyQualificationSources={schema:'whimwren.publisher-pr-qualification-sources/1',repository,default_branch:'main',workflows:{},roles:{}};
 const publisherFixtureTexts={[publisherPath]:JSON.stringify(emptyPublisherSources),'scripts/ci/whimwren-production-publisher-source.mjs':'trusted publisher compiler',
   [qualificationPath]:JSON.stringify(emptyQualificationSources),'scripts/ci/whimwren-publisher-qualification-source.mjs':'trusted PR qualification compiler'};
 const publisherFixtureAliases={publisherRegistry:publisherPath,publisherCompiler:'scripts/ci/whimwren-production-publisher-source.mjs',
@@ -50,7 +50,7 @@ const snapshotFixtureFiles={
   'config/merge-admission-policy.json':'trusted policy',...publisherFixtureTexts,
 };
 function withSnapshotFixture(overrides,check) {
-  const workspace=fs.mkdtempSync(path.join(os.tmpdir(),'clued-proof-snapshot-bound-'));
+  const workspace=fs.mkdtempSync(path.join(os.tmpdir(),'whimwren-proof-snapshot-bound-'));
   const git=(...args)=>execFileSync('git',args,{cwd:workspace,encoding:'utf8',windowsHide:true});
   try {
     for(const [file,content] of Object.entries({...snapshotFixtureFiles,...overrides})) {
@@ -879,7 +879,7 @@ test('GraphQL uses the existing token on a trusted POST endpoint only',async()=>
 });
 test('shadow source observation reads the API rather than trusting event fields, and never grants execution',async()=>{
   const temporaryRoot=fs.realpathSync(os.tmpdir());
-  const workspace=fs.mkdtempSync(path.join(temporaryRoot,'clued-source-observation-'));
+  const workspace=fs.mkdtempSync(path.join(temporaryRoot,'whimwren-source-observation-'));
   try {
     fs.mkdirSync(path.join(workspace,'scripts/ci'),{recursive:true});
     const text='shadow source',parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};
@@ -906,12 +906,12 @@ test('shadow source observation reads the API rather than trusting event fields,
     const target=fs.realpathSync(workspace);
     assert.equal(path.dirname(target),temporaryRoot);
     assert.equal(target,path.resolve(workspace));
-    assert.ok(path.basename(target).startsWith('clued-source-observation-'));
+    assert.ok(path.basename(target).startsWith('whimwren-source-observation-'));
     fs.rmSync(target,{recursive:true,force:true});
   }
 });
 test('source shadow observes a bounded identity log without granting execution or disclosing source text',async()=>{
-  const temporaryRoot=fs.realpathSync(os.tmpdir()),workspace=fs.mkdtempSync(path.join(temporaryRoot,'clued-identity-observation-'));
+  const temporaryRoot=fs.realpathSync(os.tmpdir()),workspace=fs.mkdtempSync(path.join(temporaryRoot,'whimwren-identity-observation-'));
   try {
     fs.mkdirSync(path.join(workspace,'scripts/ci'),{recursive:true});
     const code='trusted gate script',blob=workflowBlob(code),base='1'.repeat(40);
@@ -969,7 +969,7 @@ test('source shadow observes a bounded identity log without granting execution o
     assert.equal(calls,atExpiry,'late log cannot issue a trusted-script or native revalidation request');
   } finally {
     const target=fs.realpathSync(workspace);assert.equal(path.dirname(target),temporaryRoot);
-    assert.equal(target,path.resolve(workspace));assert.ok(path.basename(target).startsWith('clued-identity-observation-'));
+    assert.equal(target,path.resolve(workspace));assert.ok(path.basename(target).startsWith('whimwren-identity-observation-'));
     fs.rmSync(target,{recursive:true,force:true});
   }
 });
@@ -1017,7 +1017,7 @@ test('original slot report continues after a hanging shadow request',async()=>{
     throw Error('unexpected request');
   };
   const result=await reportMergeSlots({env:{GITHUB_REPOSITORY:repository,GITHUB_TOKEN:'mock-token',
-    CLUED_CONTEXT_READ_TOKEN:'mock-context-token'},workspace:fileURLToPath(new URL('../..',import.meta.url)),
+    WHIMWREN_CONTEXT_READ_TOKEN:'mock-context-token'},workspace:fileURLToPath(new URL('../..',import.meta.url)),
     eventName:'workflow_run',event:{workflow_run:{id:7}},fetchImpl,sourceObservationBudgetMs:5});
   assert.equal(result.source_observation.reason,'source observation budget exhausted');
   assert.equal(observedSignal.aborted,true);assert.equal(pulls,1);assert.deepEqual(result.errors,[]);

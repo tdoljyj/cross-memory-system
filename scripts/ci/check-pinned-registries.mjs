@@ -2,7 +2,7 @@
 // One command that says whether a change forgot to re-register a pinned file.
 //
 // Several registries pin the exact bytes of source files. Changing a pinned file
-// without regenerating its registry fails clued-cloud-tests, about 16 minutes
+// without regenerating its registry fails whimwren-cloud-tests, about 16 minutes
 // after the push. This runs the same checks in seconds, lists every registry
 // that is out of date and prints the exact command that regenerates it.
 //
@@ -30,7 +30,7 @@
 // Exit 0: every registry is up to date. Exit 1: at least one is stale (all are
 // listed with remediation). Exit 2: a registry could not be checked
 // (reported, never silent); under GitHub Actions that is a warning and exit 0,
-// because clued-cloud-tests remains the authoritative check there.
+// because whimwren-cloud-tests remains the authoritative check there.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -225,7 +225,7 @@ export async function main(argv, { env = process.env, log = console.log } = {}) 
   const report = await checkAll({ ...o, env });
   log(render(report));
   if (report.results.some((r) => r.status === 'unchecked') && !report.results.some((r) => r.status === 'stale') && env.GITHUB_ACTIONS === 'true') {
-    log('::warning title=pinned registries::some registries could not be checked here; clued-cloud-tests still checks them');
+    log('::warning title=pinned registries::some registries could not be checked here; whimwren-cloud-tests still checks them');
   }
   return exitCode(report.results, env);
 }

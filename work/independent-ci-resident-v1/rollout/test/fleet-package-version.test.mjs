@@ -90,7 +90,7 @@ test('package-lifecycle.ps1 的调试上下文：基准接受文件为新旧写�
     const bases = Object.fromEntries(SPELLED.concat(REFUSED.filter(v => !v.includes('\n'))).map((version, i) => {
       const file = path.join(dir, `base-${i}.json`);
       fs.writeFileSync(file, JSON.stringify({ contract: 'whimwren.independent-ci.fleet-node-acceptance/1', version, archive_sha256: hex('a'),
-        cluedDecision: 'grant-1', repository: 'o/r', firstInstallKitSha256: hex('9'), fleetRefs: refs }));
+        whimwrenDecision: 'grant-1', repository: 'o/r', firstInstallKitSha256: hex('9'), fleetRefs: refs }));
       return [version, file];
     }));
     const script = [

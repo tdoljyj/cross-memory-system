@@ -97,7 +97,8 @@ test('catalogue retains all fourteen old Sources, complete FullRoles and every o
   assert.equal(added.length,1);assert.equal(row.sources.length,3);assert.equal(Object.keys(r.workflows).length,7);
   row.sources=row.sources.filter(s=>s.source_kind!=='dispatcher_choice_successor');delete r.roles[file][DISPATCHER_CHOICE_SOURCE.workflow_blob];
   assert.equal(Object.values(r.workflows).reduce((n,row)=>n+row.sources.length,0),14);
-  assert.equal(digest(r),'4024aa4110ad2051c5e3d3d0628b1a2c6583f588dd869b6be323d734387939c6');
+  // 登记表的 schema 名改成 whimwren.control-workflow-sources/1（改名 B4），摘要随之更新；其余内容逐字未变。
+  assert.equal(digest(r),'f7d1b35eea6ac64d9c3079bad2f7ffb69070fd1b3f370c97357ac11e3bee610d');
   for(const [f,row] of Object.entries(r.workflows))for(const s of row.sources)assert.equal(sourceResult(full,s.source_yaml,f).passed,true,f);
 });
 
@@ -154,7 +155,8 @@ test('fixed retirement snapshot authenticates historical objects while the indep
   // Whimwren 改名 B4（PR-2）：这几份的当前字节在本 PR 改了（临时目录名 clued-pycache / clued-wrangler-logs、评估器路径），
   // 冻结快照仍记旧字节（历史不改）；今天的字节由 coverage.json / 各自的注册表独立核对。
   const driftedInB4Pr2=new Set(['.github/actions/ci-temporary-storage/setup.mjs','.github/actions/ci-temporary-storage/setup.py',
-    'config/merge-admission-policy.json','scripts/ci/clued-publisher-qualification-source.mjs']);
+    'config/merge-admission-policy.json','scripts/ci/clued-publisher-qualification-source.mjs',
+    'scripts/ci/clued-publisher-qualification-sources.json']);
   for(const name of driftedInB4Pr2)assert.ok(Object.hasOwn(pins,name),'DRIFTED_IN_B4_PR2_NOT_PINNED:'+name);
   // B4 批二改了这四个文件的当前字节（改名后的工作流路径、actor 钉住与适配器），冻结快照仍记旧字节（历史不改），
   // 所以这里只断言当前已不是冻结字节；今天的字节由各自的注册表/测试独立核对。

@@ -251,9 +251,9 @@ const GITLEAKS = ".github/workflows/gitleaks.yml";
 const QUALITY = ".github/workflows/whimwren-cloud-node22-install.yml";
 
 const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
-const env = (extra = {}) => ({ GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "t", CLUED_CONTEXT_READ_TOKEN: "clued-token",
-  CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: PEM, GITHUB_RUN_ID: "9001", ...extra });
-const pull = (number, sha = HEAD, body = `Clued-Work-Claim: ${CLAIM}\nClued-Work-Scope: ${SCOPE}`) =>
+const env = (extra = {}) => ({ GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "t", WHIMWREN_CONTEXT_READ_TOKEN: "whimwren-token",
+  WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: PEM, GITHUB_RUN_ID: "9001", ...extra });
+const pull = (number, sha = HEAD, body = `Whimwren-Work-Claim: ${CLAIM}\nWhimwren-Work-Scope: ${SCOPE}`) =>
   ({ number, node_id:`PR_${number}`, state: "open", body, draft: false, head: { sha }, base: { sha: 'c'.repeat(40), ref: "main", repo: { default_branch: "main", full_name:REPO } } });
 const nativeBinding = (pr, extra = {}) => ({ status: 'ok', binding_status: 'bound', reason: null,
   repository: REPO, pr_number: pr.number, pr_ref: `${REPO}#${pr.number}`, head_sha: pr.head.sha,
@@ -526,7 +526,7 @@ test('one holder selects one independently normalized same-generation PR, preser
 });
 
 test('reporter uses Native without prose, schedules one same-Task PR and rechecks generation before every touch', async () => {
-  const pulls = [pull(7, OTHER, 'Clued-Work-Claim: forged'), pull(5, HEAD, 'no authority in prose')];
+  const pulls = [pull(7, OTHER, 'Whimwren-Work-Claim: forged'), pull(5, HEAD, 'no authority in prose')];
   let fetch = slotWorld({ pulls, holders: [rawHolder([`${REPO}#7`, `${REPO}#5`])], extra: { ...allGreen(), ...runsRoute(HEAD, []) } });
   let result = await report(fetch);
   assert.deepEqual(result.errors, []); assert.deepEqual(result.reports.map(r => r.pr), [5]);
@@ -634,18 +634,18 @@ test("reportMergeSlots: reports the holder's CI state with the policy's hard cap
   assert.deepEqual([result.errors, result.reports[0].merge_slot_check_run_id], [[], 5005]);
   // Where the policy does not require the slot (efficiency), the check is not failed (confirmation review MINOR-B).
   fetch = slotWorld({ extra: failedCi });
-  result = await report(fetch, { env: { CLUED_MERGE_ADMISSION_STATE: "efficiency" } });
+  result = await report(fetch, { env: { WHIMWREN_MERGE_ADMISSION_STATE: "efficiency" } });
   assert.deepEqual([result.reports[0].returned, fetch.calls.some((call) => call.method === "POST" && call.route.endsWith("/check-runs"))],
     [true, false]);
   // Frozen requires it; since step 6 the retired switch changes nothing either way.
-  for (const extraEnv of [{ CLUED_MERGE_ADMISSION_STATE: "frozen" }, { CLUED_WORK_ADMISSION_ENFORCE: "" }, { CLUED_WORK_ADMISSION_ENFORCE: "false" }]) {
+  for (const extraEnv of [{ WHIMWREN_MERGE_ADMISSION_STATE: "frozen" }, { WHIMWREN_WORK_ADMISSION_ENFORCE: "" }, { WHIMWREN_WORK_ADMISSION_ENFORCE: "false" }]) {
     fetch = slotWorld({ extra: failedCi });
     result = await report(fetch, { env: extraEnv });
     assert.equal(result.reports[0].merge_slot_check_run_id, 5005, JSON.stringify(extraEnv));
   }
   // Without the App key a returned slot is an error: its green check would outlive it.
   fetch = slotWorld({ extra: { ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks", { conclusion: "failure" })] }) } });
-  result = await report(fetch, { env: { CLUED_ADMISSION_APP_ID: "", CLUED_ADMISSION_APP_PRIVATE_KEY: "" } });
+  result = await report(fetch, { env: { WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" } });
   assert.match(result.errors[0], /^#5: the slot was returned but no failing whimwren-merge-slot check could be posted/);
   // idle: nothing reported.
   fetch = slotWorld({ extra: { ...checksRoute(HEAD, Object.fromEntries(CI_REQUIRED_CHECKS.map(({ name }) => [name, []]))), ...runsRoute(HEAD, []) } });
@@ -693,7 +693,7 @@ test("reportMergeSlots: nothing in the event is trusted, and nothing is asked wh
 
 test("reportMergeSlots: contradictory prose has no authority; a service without holders RPC is a notice", async () => {
   let fetch = slotWorld({ pulls: [pull(5, HEAD, "no trailer in the body")], extra: { ...allGreen(), ...runsRoute(HEAD, []),
-    [`/repos/${REPO}/commits/${HEAD}`]: { sha: HEAD, commit: { message: `step\n\nClued-Work-Claim: ${CLAIM}\nClued-Work-Scope: ${SCOPE}` } } } });
+    [`/repos/${REPO}/commits/${HEAD}`]: { sha: HEAD, commit: { message: `step\n\nWhimwren-Work-Claim: ${CLAIM}\nWhimwren-Work-Scope: ${SCOPE}` } } } });
   let result = await report(fetch);
   assert.deepEqual([result.errors, result.reports.map((r) => r.ci_state)], [[], ["green"]]);
   assert.equal(fetch.calls.some(call => call.route === `/repos/${REPO}/commits/${HEAD}`), false);
@@ -710,14 +710,14 @@ test("reportMergeSlots: contradictory prose has no authority; a service without 
 
 test("reportMergeSlots: Whimwren refusals and missing tokens are errors; main exits 1 on them", async (t) => {
   let fetch = slotWorld();
-  let result = await report(fetch, { env: { CLUED_CONTEXT_READ_TOKEN: "" } });
-  assert.match(result.errors[0], /CLUED_CONTEXT_READ_TOKEN is not set.*WHIMWREN_ADMISSION_TOKEN/);
+  let result = await report(fetch, { env: { WHIMWREN_CONTEXT_READ_TOKEN: "" } });
+  assert.match(result.errors[0], /WHIMWREN_CONTEXT_READ_TOKEN is not set.*WHIMWREN_ADMISSION_TOKEN/);
   assert.equal(fetch.calls.length, 1, "cleanup checks open PRs before returning for a missing Whimwren token");
   // Whimwren 改名 B4：新名 WHIMWREN_CONTEXT_READ_TOKEN 设了就不算缺；两个名字都空才算缺。
-  result = await report(slotWorld(), { env: { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "clued-token" } });
+  result = await report(slotWorld(), { env: { WHIMWREN_CONTEXT_READ_TOKEN: "whimwren-token" } });
   assert.ok(!result.errors.some((e) => /CONTEXT_READ_TOKEN/.test(e)), result.errors.join("\n"));
-  result = await report(slotWorld(), { env: { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "" } });
-  assert.match(result.errors[0], /WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set/);
+  result = await report(slotWorld(), { env: { WHIMWREN_CONTEXT_READ_TOKEN: "" } });
+  assert.match(result.errors[0], /WHIMWREN_CONTEXT_READ_TOKEN is not set/);
   fetch = fakeFetch({ [`/repos/${REPO}/pulls?state=open`]: [pull(5)],
     [`rpc:${VERIFY_RPC}`]: nativeResolver([pull(5)]),
     [`rpc:${HOLDERS_RPC}`]: () => ({ status: "ok", holders: [], reason: "admission_binding_required" }) });
@@ -746,7 +746,7 @@ test("reportMergeSlots: Whimwren refusals and missing tokens are errors; main ex
     console.log = quiet;
     console.error = loud;
   }
-  assert.match(fs.readFileSync(summary, "utf8"), /## clued-merge-slot-ci/);
+  assert.match(fs.readFileSync(summary, "utf8"), /## whimwren-merge-slot-ci/);
 });
 
 test("qualification cannot retain old required success or miss a newly queued uncounted workflow",async()=>{
@@ -767,7 +767,7 @@ test("report cleans a managed waiting request before source observation, Whimwre
   const fetch=slotWorld({pulls:[pr],extra:{[`/repos/${REPO}/pulls/5`]:pr,
     "/graphql":{data:{disablePullRequestAutoMerge:{pullRequest:{number:5}}}},
     "/app/installations/99/access_tokens":{__status:201,body:{token:"ghs_app"}}}});
-  let proofCalls=0;const result=await report(fetch,{env:{CLUED_CONTEXT_READ_TOKEN:""},qualifyExecution:async()=>{proofCalls++;throw Error("must not run")}});
+  let proofCalls=0;const result=await report(fetch,{env:{WHIMWREN_CONTEXT_READ_TOKEN:""},qualifyExecution:async()=>{proofCalls++;throw Error("must not run")}});
   assert.equal(proofCalls,0);assert.equal(result.managed_cleanup[0].action,"disable_auto_merge");
   assert.equal(result.managed_cleanup[0].error,undefined);
   assert.equal(fetch.calls.some(c=>c.route.startsWith("rpc:")),false);
@@ -984,7 +984,7 @@ test("A2: reportMergeSlots follows the live rules: no slot return for hosted exe
   fetch = slotWorld({ extra: { ...rulesRoute(INDEPENDENT_RULES), ...independentGreen(), ...runsRoute(HEAD, []) } });
   result = await report(fetch);
   assert.deepEqual([result.errors, result.reports[0].ci_state, touches(fetch)], [[], "green", ["green"]]);
-  // A 5368905 final failure returns the slot; the clued-admission App posts no foreign whimwren-merge-slot check.
+  // A 5368905 final failure returns the slot; the whimwren-admission App posts no foreign whimwren-merge-slot check.
   fetch = slotWorld({ extra: { ...rulesRoute(INDEPENDENT_RULES), ...independentGreen(), ...runsRoute(HEAD, []),
     ...checksRoute(HEAD, { gitleaks: [independent("gitleaks", { conclusion: "failure" })] }) } });
   result = await report(fetch);
@@ -1008,7 +1008,7 @@ test("A2: the Owner's disaster-recovery mapping counts the hosted executor names
   // Actions checks are counted there, so a hosted executor workflow's failure is CI's again.
   const proof = async (pr) => ({ passed: false, state: "failed", head: pr.head.sha, pr_number: pr.number, reason: ".github/workflows/trivy.yml: qualified workflow failed" });
   assert.equal((await drState(fakeFetch({ ...drGreen, ...runsRoute(HEAD, []) }), proof)).state, "failed");
-  // The reporter posts the failing slot check as before: the rules take it from the clued-admission App.
+  // The reporter posts the failing slot check as before: the rules take it from the whimwren-admission App.
   const fetch = slotWorld({ extra: { ...rulesRoute(DR_RULES), ...drGreen, ...checksRoute(HEAD, { "gitleaks-hosted-executor": [hosted("gitleaks-hosted-executor", { conclusion: "failure" })] }) } });
   const result = await report(fetch);
   assert.deepEqual([result.errors, result.reports[0].ci_state, result.reports[0].merge_slot_check_run_id], [[], "failed", 5005]);

@@ -16,7 +16,7 @@
 ## 背景（根因，按回执核实）
 
 1. 旧 head `118f90a1` 的车头批次 (H, S) 在第 8 段读到 `REQUIRED_CHECK_FAILED`。
-   - 第 8 段按既有规则还了合并位：`publisher.mjs#waitForQueueHead` 的“失败的工作要把位置让给下一个认领”，调用 `clued_work_merge_slot_return_v1`。
+   - 第 8 段按既有规则还了合并位：`publisher.mjs#waitForQueueHead` 的“失败的工作要把位置让给下一个认领”，调用 `whimwren_work_merge_slot_return_v1`。
    - 还位会把 merge ref 从认领的 trigger_refs 里拿掉（`work_claim_merge_slot_return_core_v1`），认领因此离开队列。
    - 回执 3768 的 `mergeQueue` 在还位后就是 `entered:false`。
 2. 推新 head `26ac75e4` 后，旧批次在停车点以 `SUPERSEDED_AT_SAFE_POINT` 结束，这一步是对的。
@@ -65,7 +65,7 @@
 
 ## 关于“合并队位 45 分钟到期，第 10 段看不到队首”
 
-**常驻 CI 什么时候为认领延长队位。** 能推后合并位到期时间的只有两样：持有者续期，和 `clued_work_merge_slot_touch_v1`（文档里说的 “while CI reports on its PR”）。常驻 CI 只在三处调用 touch：
+**常驻 CI 什么时候为认领延长队位。** 能推后合并位到期时间的只有两样：持有者续期，和 `whimwren_work_merge_slot_touch_v1`（文档里说的 “while CI reports on its PR”）。常驻 CI 只在三处调用 touch：
 
 - 第 10 段 `openFront` 的 touch running：给 90 分钟，受 `slotHardCapMinutes` 约束；
 - 车头批次第 1 段的第二次 touch running；

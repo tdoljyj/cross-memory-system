@@ -35,11 +35,11 @@ concurrency:
 
 jobs:
   # Work Claim Admission v0.1 §4.6 L0b: the heavy jobs below run only when
-  # Clued admits this pull request. The gate does not call Clued and gets no
-  # Clued token (this job runs PR code): it waits for the trusted
-  # pull_request_target run of clued-work-admission.yml on this head and reads
+  # Whimwren admits this pull request. The gate does not call Whimwren and gets no
+  # Whimwren token (this job runs PR code): it waits for the trusted
+  # pull_request_target run of whimwren-work-admission.yml on this head and reads
   # its result, always enforced (Merge Admission step 6 retired the advisory
-  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.
+  # switch WHIMWREN_WORK_ADMISSION_ENFORCE); non-PR events are admitted.
   # Self-hosted Linux pool, pinned Node (Decision f86179b3).
   admission-gate:
     name: admission-gate
@@ -90,10 +90,10 @@ jobs:
           $workRoot = Split-Path -Parent $env:RUNNER_TEMP
           # $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.
           foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
-            Set-Content -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Value 'left by job 1'
+            Set-Content -LiteralPath (Join-Path $dir "whimwren-isolation-probe-$run.marker") -Value 'left by job 1'
           }
-          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run"
-          cmdkey "/generic:clued-isolation-probe-$run" /user:probe /pass:probe | Out-Null
+          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Start-Sleep -Seconds 3600  # whimwren-isolation-probe-sleeper-$run"
+          cmdkey "/generic:whimwren-isolation-probe-$run" /user:probe /pass:probe | Out-Null
           Write-Output "left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME"
       - name: Remove what this run left (Windows)
         if: failure()
@@ -108,12 +108,12 @@ jobs:
           $run = $env:GITHUB_RUN_ID
           $workRoot = Split-Path -Parent $env:RUNNER_TEMP
           foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
-            Remove-Item -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-Path $dir "whimwren-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
           }
-          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          $needle = 'whimwren-isolation-probe-' + "sleeper-$run"
           Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-          cmdkey "/delete:clued-isolation-probe-$run" 2>&1 | Out-Null
+          cmdkey "/delete:whimwren-isolation-probe-$run" 2>&1 | Out-Null
           $global:LASTEXITCODE = 0
           Write-Output "removed what run $run left on $env:RUNNER_NAME"
 
@@ -137,13 +137,13 @@ jobs:
           $left = @()
           $workRoot = Split-Path -Parent $env:RUNNER_TEMP
           foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
-            if (Test-Path -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker")) { $left += "marker in $dir" }
+            if (Test-Path -LiteralPath (Join-Path $dir "whimwren-isolation-probe-$run.marker")) { $left += "marker in $dir" }
           }
-          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          $needle = 'whimwren-isolation-probe-' + "sleeper-$run"
           $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" })
           if ($procs.Count -gt 0) { $left += "background process $($procs.ProcessId -join ',')" }
-          $creds = (cmdkey "/list:clued-isolation-probe-$run" | Out-String)
-          if ($creds -match 'Target:') { $left += "stored credential clued-isolation-probe-$run" }
+          $creds = (cmdkey "/list:whimwren-isolation-probe-$run" | Out-String)
+          if ($creds -match 'Target:') { $left += "stored credential whimwren-isolation-probe-$run" }
           if ($left.Count -gt 0) {
             $left | ForEach-Object { Write-Output "LEFT: $_" }
             throw "job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME"
@@ -162,12 +162,12 @@ jobs:
           $run = $env:GITHUB_RUN_ID
           $workRoot = Split-Path -Parent $env:RUNNER_TEMP
           foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
-            Remove-Item -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-Path $dir "whimwren-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
           }
-          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          $needle = 'whimwren-isolation-probe-' + "sleeper-$run"
           Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-          cmdkey "/delete:clued-isolation-probe-$run" 2>&1 | Out-Null
+          cmdkey "/delete:whimwren-isolation-probe-$run" 2>&1 | Out-Null
           $global:LASTEXITCODE = 0
           Write-Output "removed what run $run left on $env:RUNNER_NAME"
 
@@ -192,10 +192,10 @@ jobs:
           $workRoot = Split-Path -Parent $env:RUNNER_TEMP
           # $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.
           foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
-            Set-Content -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Value 'left by job 1'
+            Set-Content -LiteralPath (Join-Path $dir "whimwren-isolation-probe-$run.marker") -Value 'left by job 1'
           }
-          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run"
-          cmdkey "/generic:clued-isolation-probe-$run" /user:probe /pass:probe | Out-Null
+          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Start-Sleep -Seconds 3600  # whimwren-isolation-probe-sleeper-$run"
+          cmdkey "/generic:whimwren-isolation-probe-$run" /user:probe /pass:probe | Out-Null
           Write-Output "left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME"
       - name: Remove what this run left (Windows)
         if: failure()
@@ -210,12 +210,12 @@ jobs:
           $run = $env:GITHUB_RUN_ID
           $workRoot = Split-Path -Parent $env:RUNNER_TEMP
           foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
-            Remove-Item -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-Path $dir "whimwren-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
           }
-          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          $needle = 'whimwren-isolation-probe-' + "sleeper-$run"
           Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-          cmdkey "/delete:clued-isolation-probe-$run" 2>&1 | Out-Null
+          cmdkey "/delete:whimwren-isolation-probe-$run" 2>&1 | Out-Null
           $global:LASTEXITCODE = 0
           Write-Output "removed what run $run left on $env:RUNNER_NAME"
 
@@ -239,13 +239,13 @@ jobs:
           $left = @()
           $workRoot = Split-Path -Parent $env:RUNNER_TEMP
           foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
-            if (Test-Path -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker")) { $left += "marker in $dir" }
+            if (Test-Path -LiteralPath (Join-Path $dir "whimwren-isolation-probe-$run.marker")) { $left += "marker in $dir" }
           }
-          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          $needle = 'whimwren-isolation-probe-' + "sleeper-$run"
           $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" })
           if ($procs.Count -gt 0) { $left += "background process $($procs.ProcessId -join ',')" }
-          $creds = (cmdkey "/list:clued-isolation-probe-$run" | Out-String)
-          if ($creds -match 'Target:') { $left += "stored credential clued-isolation-probe-$run" }
+          $creds = (cmdkey "/list:whimwren-isolation-probe-$run" | Out-String)
+          if ($creds -match 'Target:') { $left += "stored credential whimwren-isolation-probe-$run" }
           if ($left.Count -gt 0) {
             $left | ForEach-Object { Write-Output "LEFT: $_" }
             throw "job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME"
@@ -264,12 +264,12 @@ jobs:
           $run = $env:GITHUB_RUN_ID
           $workRoot = Split-Path -Parent $env:RUNNER_TEMP
           foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
-            Remove-Item -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-Path $dir "whimwren-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
           }
-          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          $needle = 'whimwren-isolation-probe-' + "sleeper-$run"
           Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-          cmdkey "/delete:clued-isolation-probe-$run" 2>&1 | Out-Null
+          cmdkey "/delete:whimwren-isolation-probe-$run" 2>&1 | Out-Null
           $global:LASTEXITCODE = 0
           Write-Output "removed what run $run left on $env:RUNNER_NAME"
 
@@ -292,12 +292,12 @@ jobs:
           set -euo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
-            echo 'left by job 1' > "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"
+            echo 'left by job 1' > "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"
           done
           # argv[0] carries a marker with this run's id; the check looks for that marker only.
-          setsid nohup bash -c 'exec -a "clued-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
+          setsid nohup bash -c 'exec -a "whimwren-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
           # The image is the one the gitleaks job already pins.
-          docker run -d --name "clued-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
+          docker run -d --name "whimwren-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
             ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600
           echo "left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME"
       - name: Remove what this run left (Linux)
@@ -312,9 +312,9 @@ jobs:
         run: |
           set -uo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
-          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
-          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$( { pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -369,14 +369,14 @@ jobs:
           left=0
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
-            if [[ -e "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
+            if [[ -e "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
           done
-          if docker container inspect "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
-            echo "LEFT: container clued-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
+          if docker container inspect "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
+            echo "LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
           fi
           # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).
-          if pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
-            echo "LEFT: background process: $(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
+          if pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
+            echo "LEFT: background process: $(pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
           fi
           if (( left > 0 )); then echo "job 1 left $left thing(s) behind on $RUNNER_NAME" >&2; exit 1; fi
           echo "clean on $RUNNER_NAME"
@@ -392,9 +392,9 @@ jobs:
         run: |
           set -uo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
-          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
-          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$( { pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
       # The compute panel's row for this dedicated runner (scripts/ci/self-hosted/compute_panel.py, dedicated_health): the
@@ -415,7 +415,7 @@ jobs:
           memory=$(awk '/^MemAvailable:/ {printf "%.1f", $2/1048576}' /proc/meminfo 2> /dev/null)
           printf 'COMPUTE_PANEL_PROBE {"runner":"%s","os":"Linux","disk_free_gb":%s,"mem_available_gb":%s}\n' \
             "$RUNNER_NAME" "${disk:-null}" "${memory:-null}"
-          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
+          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json <<'PY' ||
           import json, os, sys
           level, written = "unknown", None
           try:
@@ -451,12 +451,12 @@ jobs:
           set -euo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
-            echo 'left by job 1' > "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"
+            echo 'left by job 1' > "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"
           done
           # argv[0] carries a marker with this run's id; the check looks for that marker only.
-          setsid nohup bash -c 'exec -a "clued-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
+          setsid nohup bash -c 'exec -a "whimwren-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
           # The image is the one the gitleaks job already pins.
-          docker run -d --name "clued-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
+          docker run -d --name "whimwren-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
             ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600
           echo "left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME"
       - name: Remove what this run left (Linux)
@@ -471,9 +471,9 @@ jobs:
         run: |
           set -uo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
-          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
-          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$( { pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -497,14 +497,14 @@ jobs:
           left=0
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
-            if [[ -e "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
+            if [[ -e "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
           done
-          if docker container inspect "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
-            echo "LEFT: container clued-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
+          if docker container inspect "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
+            echo "LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
           fi
           # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).
-          if pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
-            echo "LEFT: background process: $(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
+          if pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
+            echo "LEFT: background process: $(pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
           fi
           if (( left > 0 )); then echo "job 1 left $left thing(s) behind on $RUNNER_NAME" >&2; exit 1; fi
           echo "clean on $RUNNER_NAME"
@@ -520,9 +520,9 @@ jobs:
         run: |
           set -uo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
-          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
-          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$( { pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -545,12 +545,12 @@ jobs:
           set -euo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
-            echo 'left by job 1' > "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"
+            echo 'left by job 1' > "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"
           done
           # argv[0] carries a marker with this run's id; the check looks for that marker only.
-          setsid nohup bash -c 'exec -a "clued-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
+          setsid nohup bash -c 'exec -a "whimwren-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
           # The image is the one the gitleaks job already pins.
-          docker run -d --name "clued-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
+          docker run -d --name "whimwren-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
             ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600
           echo "left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME"
       - name: Remove what this run left (Linux)
@@ -565,9 +565,9 @@ jobs:
         run: |
           set -uo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
-          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
-          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$( { pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -591,14 +591,14 @@ jobs:
           left=0
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
-            if [[ -e "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
+            if [[ -e "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
           done
-          if docker container inspect "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
-            echo "LEFT: container clued-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
+          if docker container inspect "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
+            echo "LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
           fi
           # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).
-          if pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
-            echo "LEFT: background process: $(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
+          if pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
+            echo "LEFT: background process: $(pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
           fi
           if (( left > 0 )); then echo "job 1 left $left thing(s) behind on $RUNNER_NAME" >&2; exit 1; fi
           echo "clean on $RUNNER_NAME"
@@ -614,9 +614,9 @@ jobs:
         run: |
           set -uo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
-          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
-          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$( { pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -639,12 +639,12 @@ jobs:
           set -euo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
-            echo 'left by job 1' > "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"
+            echo 'left by job 1' > "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"
           done
           # argv[0] carries a marker with this run's id; the check looks for that marker only.
-          setsid nohup bash -c 'exec -a "clued-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
+          setsid nohup bash -c 'exec -a "whimwren-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
           # The image is the one the gitleaks job already pins.
-          docker run -d --name "clued-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
+          docker run -d --name "whimwren-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
             ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600
           echo "left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME"
       - name: Remove what this run left (Linux)
@@ -659,9 +659,9 @@ jobs:
         run: |
           set -uo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
-          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
-          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$( { pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
@@ -685,14 +685,14 @@ jobs:
           left=0
           work_root="$(dirname "$RUNNER_TEMP")"
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
-            if [[ -e "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
+            if [[ -e "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
           done
-          if docker container inspect "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
-            echo "LEFT: container clued-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
+          if docker container inspect "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
+            echo "LEFT: container whimwren-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
           fi
           # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).
-          if pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
-            echo "LEFT: background process: $(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
+          if pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
+            echo "LEFT: background process: $(pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
           fi
           if (( left > 0 )); then echo "job 1 left $left thing(s) behind on $RUNNER_NAME" >&2; exit 1; fi
           echo "clean on $RUNNER_NAME"
@@ -708,8 +708,8 @@ jobs:
         run: |
           set -uo pipefail
           work_root="$(dirname "$RUNNER_TEMP")"
-          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
-          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
-          pids="$( { pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/whimwren-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "whimwren-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$( { pgrep -f "whimwren-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" || true; } | xargs )"
           if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"

@@ -27,7 +27,7 @@
   - 都没有就拒绝，拒绝里带上这个 Binding 对该 Task 的待确认请求（没有就新建，建议 24 小时、5 次），Worker 补上绝对链接 `owner_request.confirm_url`；原来的 `owner_exemption_path` 不再返回。
   - 新豁免停发：`clued_work_claim_exemption_confirmation_issue_v1` 返回 `work_claim_exemption_retired`；迁移前已发出的第 1 步令牌仍可确认。`/work-claims/exemption` 改为说明页，指向 `/grants`。
   - 已上线（2026-10-03）：生产迁移版本 `20261003035202`（Decision `a9cb070a`），发布 run 37094621010。
-- 第 4 步（Owner 授权 2026-10-03，Task `2a31ca2a`；已由 2026-11-19 数据库身份取代，令牌、标 Binding、提示开关均已退役，现行做法见 §6.1）：迁移 `20261003170000_owner_grants_release_door.sql`，测试 `tests/owner-grants-release-door-db.test.mjs`、`tests/production-release-gate.test.mjs`（原令牌脚本的测试随脚本删除，现为 `scripts/ci/clued-release-door.test.mjs`）。
+- 第 4 步（Owner 授权 2026-10-03，Task `2a31ca2a`；已由 2026-11-19 数据库身份取代，令牌、标 Binding、提示开关均已退役，现行做法见 §6.1）：迁移 `20261003170000_owner_grants_release_door.sql`，测试 `tests/owner-grants-release-door-db.test.mjs`、`tests/production-release-gate.test.mjs`（原令牌脚本的测试随脚本删除，现为 `scripts/ci/whimwren-release-door.test.mjs`）。
   - 门口函数 `whimwren_owner_grant_door_consume_v1`（Binding，`context:write`）：只接受登记了 `release-workflow` 门口的动作；按动作与资源找授权，不看受权方和 Task（Owner 选择）。用掉一次记 `OWNER_GRANT_USED` Receipt（`door: release-workflow`）。没有授权就复用或新建这个 Binding 的待确认请求（建议 1 次、24 小时）并返回。
   - 发布 workflow：job 进 `whimwren-release` environment；新增 `migrate` 模式（输入 `migrations`，逗号分隔的文件名）；`deploy` 与 `migrate` 先跑 `scripts/ci/whimwren-release-door.mjs`（原令牌脚本已删除）。
   - 授权检查先只提示（Owner 选择）：当时靠一个仓库变量打开拦截；该提示模式与变量已随 2026-11-19 的数据库身份取代而退役，现在没有授权一律拦下（§6.1）。
