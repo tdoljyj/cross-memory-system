@@ -29,6 +29,26 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const string = value => typeof value === 'string' && value.length >= 1 && value.length <= 4096;
 
+// Same libpq sslmode semantics as production-release-gate.mjs: node-postgres treats sslmode=require as
+// verify-full unless uselibpqcompat=true is present, and then refuses the pooler's private CA. Never
+// overrides an explicit value; sslmode=verify-full still verifies certificates.
+export function libpqConnectionString(raw) {
+  const value = String(raw);
+  if (!/^postgres(?:ql)?:\/\//i.test(value)) return value;
+  const url = new URL(value);
+  // no-verify exists only in node-postgres; the libpq mode would not know it.
+  if (url.searchParams.get('sslmode') === 'no-verify') return value;
+  if (!url.searchParams.has('uselibpqcompat')) url.searchParams.set('uselibpqcompat', 'true');
+  return url.toString();
+}
+
+// Only this collector's own closed codes are reported; any other error text may carry private data.
+export function captureFailure(error) {
+  const code = typeof error?.message === 'string' && /^source_[a-z_]{1,60}$/.test(error.message)
+    ? error.message : 'source_unclassified';
+  return `storage_client_source_capture_failed (${code}); no qualification or storage authority was granted`;
+}
+
 export function projectClientInfo(raw) {
   if (!object(raw) || Object.keys(raw).some(key => !CLIENT_KEYS.includes(key) && key !== 'clientSecret')
       || REQUIRED_KEYS.some(key => !Object.hasOwn(raw, key))) fail('source_client_shape_invalid');
@@ -233,9 +253,12 @@ async function main() {
   const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!databaseUrl || !accountId || !token) fail('source_environment_invalid');
   const loadRequest = async requestId => {
-    const database = new pg.Client({ connectionString: databaseUrl, connectionTimeoutMillis: 10000,
+    const database = new pg.Client({ connectionString: libpqConnectionString(databaseUrl), connectionTimeoutMillis: 10000,
       application_name: 'whimwren-storage-source-readonly' });
-    try { await database.connect(); return await readExactRequest(database, requestId); }
+    try {
+      await database.connect().catch(() => fail('source_database_unreachable'));
+      return await readExactRequest(database, requestId);
+    }
     finally { await database.end().catch(() => {}); }
   };
   const evidence = await collectSource({ requestId: options['--request-id'],
@@ -247,5 +270,5 @@ async function main() {
 }
 
 if (import.meta.main ?? process.argv[1]?.split(/[\\/]/).pop() === decodeURIComponent(import.meta.url.split('/').pop())) {
-  main().catch(() => { console.error('storage_client_source_capture_failed; no qualification or storage authority was granted'); process.exitCode = 1; });
+  main().catch(error => { console.error(captureFailure(error)); process.exitCode = 1; });
 }

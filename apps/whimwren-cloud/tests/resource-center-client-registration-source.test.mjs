@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { buildSourceSnapshot, collectSource, fetchExactClient, oauthNamespace, projectClientInfo,
+import { buildSourceSnapshot, captureFailure, collectSource, fetchExactClient, libpqConnectionString, oauthNamespace, projectClientInfo,
   readExactRequest, readSourceGit, saveSource } from '../scripts/storage-client-registration-source.mjs';
 
 const requestId = '12345678-1234-4000-8000-123456789abc';
@@ -299,6 +299,29 @@ test('a repository fsmonitor helper cannot run during the actual collector Git s
       WHIMWREN_ATTESTATION_DATABASE_URL: 'SECRET-DB-TEST', CLOUDFLARE_API_TOKEN: 'SECRET-CF-TEST' } });
     await assert.rejects(readFile(marker), { code: 'ENOENT' });
   } finally { await rm(directory, { recursive: true }); }
+});
+
+test('the source reader connects with libpq sslmode semantics and never overrides an explicit choice', async () => {
+  const mapped = new URL(libpqConnectionString('postgresql://u:p%40@db.example:5432/postgres?sslmode=require'));
+  assert.equal(mapped.searchParams.get('uselibpqcompat'), 'true');
+  assert.equal(mapped.searchParams.get('sslmode'), 'require');
+  assert.equal(mapped.password, 'p%40');
+  const explicit = 'postgresql://u:p@db.example:5432/postgres?sslmode=require&uselibpqcompat=false';
+  assert.equal(libpqConnectionString(explicit), explicit);
+  const unverified = 'postgresql://u:p@db.example:5432/postgres?sslmode=no-verify';
+  assert.equal(libpqConnectionString(unverified), unverified);
+  assert.equal(new URL(libpqConnectionString('postgres://u:p@db.example/postgres?sslmode=verify-full')).searchParams.get('sslmode'), 'verify-full');
+  const source = await readFile(new URL('../scripts/storage-client-registration-source.mjs', import.meta.url), 'utf8');
+  assert.match(source, /connectionString: libpqConnectionString\(databaseUrl\)/);
+});
+
+test('a failed capture names only its own closed code and never the underlying error text', () => {
+  assert.match(captureFailure(new Error('source_database_unreachable')), /\(source_database_unreachable\)/);
+  for (const error of [new Error('password authentication failed for user secret'), new Error('source_x SECRET'), null]) {
+    const text = captureFailure(error);
+    assert.match(text, /\(source_unclassified\)/);
+    assert.doesNotMatch(text, /secret/i);
+  }
 });
 
 test('production capture workflow is owner-only on main and cannot qualify or mutate storage', async () => {
