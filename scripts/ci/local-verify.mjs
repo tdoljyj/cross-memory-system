@@ -118,7 +118,7 @@ const OPTIONAL_SELECTOR_FILES = new Set(['scripts/ci/test-env.mjs', ...CLOCK_FIL
 const SELECTOR_FILES = [SELECTOR, ...OPTIONAL_SELECTOR_FILES, 'scripts/ci/ci-known-failures.json', 'scripts/ci/ci-test-failures-reporter.mjs'];
 const APP = 'apps/clued-cloud';
 // mechanical-outputs links the store into its throwaway worktree (component-version-integration.py): it never installs here.
-export const NEEDS_APP_DEPENDENCIES = new Set(['clued-cloud', 'production-schema', 'mechanical-outputs']);
+export const NEEDS_APP_DEPENDENCIES = new Set(['clued-cloud', 'production-schema', 'mechanical-outputs', 'fleet-contract']);
 // GitHub's branches and tags, fetched under these prefixes (the repository's
 // own branches and tags stay as they are).
 const GITHUB_BRANCHES = 'refs/local-verify/github/';
