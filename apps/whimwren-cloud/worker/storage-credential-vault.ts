@@ -15,7 +15,8 @@ export type StorageCredentialContext = Readonly<{
   credential_version: number;
 }>;
 export type StorageCredentialEnvelope = Readonly<{
-  // open() also accepts the renamed contract id (Whimwren rename B8 step 1); seal() still writes the clued.* id.
+  // seal() writes the whimwren.* id (Whimwren rename B8 step 2); open() accepts both, since the id it authenticates
+  // is the envelope's own, so envelopes sealed under the clued.* id keep opening until they are next resealed.
   contract: "clued.storage-credential/1" | "whimwren.storage-credential/1";
   key_id: string;
   nonce: string;
@@ -23,6 +24,7 @@ export type StorageCredentialEnvelope = Readonly<{
 }>;
 
 const CONTRACT = "clued.storage-credential/1";
+const SEALED_CONTRACT = "whimwren.storage-credential/1";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -76,10 +78,10 @@ export async function createStorageCredentialVault(configuration: {
           if (typeof secret !== "string") throw denied();
           plaintext = encoder.encode(secret);
           if (plaintext.length < 1 || plaintext.length > 16384) throw denied();
-          const additionalData = aad(context, current, CONTRACT);
+          const additionalData = aad(context, current, SEALED_CONTRACT);
           const iv = crypto.getRandomValues(new Uint8Array(12));
           const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData, tagLength: 128 }, keys.get(current)!, plaintext);
-          return Object.freeze({ contract: CONTRACT, key_id: current, nonce: encode(iv), ciphertext: encode(new Uint8Array(encrypted)) });
+          return Object.freeze({ contract: SEALED_CONTRACT, key_id: current, nonce: encode(iv), ciphertext: encode(new Uint8Array(encrypted)) });
         } catch { throw denied(); }
         finally { plaintext?.fill(0); }
       },

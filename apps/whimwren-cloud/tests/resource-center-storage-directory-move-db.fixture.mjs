@@ -10,7 +10,7 @@ const sha = value => createHash("sha256").update(value).digest("hex");
 const CLOUD = "public.whimwren_storage_cloud_worker_router_v2";
 const JOBS = "public.whimwren_storage_jobs_router_v2";
 const WRITE = "public.whimwren_storage_write_access_v1";
-const DISCLOSURE = "clued.storage-subtree-disclosure/1";
+const DISCLOSURE = "whimwren.storage-subtree-disclosure/1";
 const SCOPES = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
 const TRACK = "20_P_产品与体验";
 const FOLDER = "application/vnd.google-apps.folder";
@@ -254,7 +254,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       assert.equal((await setLevel(target, ["destructive", "modify", "overwrite"])).status, "committed");
       const stopped = await policyOf(target);
       assert.deepEqual(stopped.actions, ["inspect", "create_file", "create_topic", "modify", "overwrite", "destructive"]);
-      assert.equal(stopped.disclosure_version, "clued.storage-modify_subtree-disabled/1");
+      assert.equal(stopped.disclosure_version, "whimwren.storage-modify_subtree-disabled/1");
       const valid = async actions => (await admin.query("select whimwren_private.storage_write_actions_v1($1::text[]) value", [actions])).rows[0].value;
       assert.equal(await valid(["inspect", "create_file", "create_topic", "modify_subtree"]), true);
       for (const bad of [["inspect", "create_file", "create_topic", "modify_subtree", "modify"], ["inspect", "create_file", "create_topic", "modify", "modify"],
