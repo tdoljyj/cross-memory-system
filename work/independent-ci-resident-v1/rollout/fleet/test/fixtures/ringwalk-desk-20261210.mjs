@@ -1,6 +1,7 @@
 // 25282558 出包前逐环演算（D:/w/tmp/PLAN-ringwalk-20261210.md §6 A、D）共用的 DESK 12-10 现场 fixture。
 // DESK_PROBE 是 ringwalk-node.ps1 在同一组替身（test-debug-install.ps1 用例 B）下 Get-FleetNodeFacts 的原样输出：两个库都 1009
-// （操作者库让清单不完整，伴随库是重建事实）、伴随配置目录里一个 .vhdx、收据没钉配置目录。用例 D 核对节点现跑出来的探针与它一致。
+// （操作者库让清单不完整，伴随库是重建事实）、伴随配置目录里一个 .vhdx、收据没钉配置目录；inventory.operatorSid 是 companion-account.json
+// 记的操作者（采集器 v2 按它读库，ringwalk-node.ps1 不传、读跑测试的账户，用例 D 比对前换成这个）。用例 D 核对节点现跑出来的探针与它一致。
 // 文件一侧：resident\install 只剩三份（companion-account.json、install-receipt.json、backfill-manifest.json，后者 sources 空），
 // 没有 companion-wsl.json；保留根的父目录本进程列不了（EACCES），backfill 也不点名。
 import fs from 'node:fs/promises';
@@ -19,7 +20,7 @@ export const DESK_PROBE = Object.freeze({
   inventory: { ok: true, code: null, complete: false, residue: ['account:clued-companion'], unknown: ['OPERATOR_WSL'], companionWslFailure: null,
     companionSid: DESK_COMPANION_SID,
     companionHiveUnloadable: { sid: DESK_COMPANION_SID, profileDirectory: PROFILE, originalRc: 1009, retryRc: 1009, copyRc: 1009, refusalClass: 'REG_LOAD_APP_KEY_1009' },
-    wsl: [] },
+    wsl: [], operatorSid: 'S-1-5-21-1-2-3-1000', operatorWslFailure: 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' },
   hive: { ok: true, code: null, sid: DESK_COMPANION_SID, profileDirectory: PROFILE, rc: 1009 },
   profileVhdx: { ok: true, code: null, complete: true, paths: [DESK_VHDX] },
   companionAccount: { ok: true, code: null, comment: 'Clued CI resident companion (ADR 0023) fixture', administrator: false, local: true, caller: false },
@@ -34,6 +35,9 @@ export const DESK_PROBE = Object.freeze({
 // 机器（clued-cloud 套件在 Linux 跑）拿它当节点一侧；有的机器现跑一次核它没变。
 export const DESK_NODE_CODES = Object.freeze(['FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE',
   'COMPANION_PROFILE_REBUILD_REFUSED:VHDX_IN_PROFILE']);
+// install.mjs readNode 对同一份文件的判定里伴随 WSL 记录一项（活的、保留根里的都没有 companion-wsl.json）；test/fleet-facts.test.mjs 核
+// companion-wsl-record.mjs 对 deskFacts 判出的与 judgeNode 对同一输入判出的都是它。
+export const DESK_INSTALL_CODES = Object.freeze(['NODE_COMPANION_WSL_RECORD_REFUSED']);
 
 // 现场文件写进 dir（测试的临时目录），父目录列不了；probe 缺省用 DESK_PROBE（用例 D 传节点现跑出来的那份）。
 // collectorVersion 缺省 2：门只演算 v2 及以后的采集器（v1 读的是 SYSTEM 的 hive，结果不可信）；传 1 造 v1 采集器的事实。

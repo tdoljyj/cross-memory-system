@@ -2382,6 +2382,66 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
     $failure = Get-StageFailure 'install' $_.Exception
     Assert-Test ($failure.code -ceq 'FLEET_CLEANUP_PREFLIGHT_REFUSED:FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE;COMPANION_PROFILE_REBUILD_REFUSED:VHDX_IN_PROFILE') ('RINGWALK_B_CODE: ' + $failure.code)
     Assert-Test (@($failure.refusals).Count -eq 2) ('RINGWALK_B_REFUSALS: ' + (@($failure.refusals) -join ' | '))
+    $thrown = $_.Exception.Data['FleetRefusalCodes']
+  } finally { $script:FleetHiveUnloadable = $kept }
+  # 25282558 PR-B (c): the same DESK facts through the pure judgement give every refusal at once, item for item the Data the
+  # preflight above threw (the gate calls only this function).
+  $prefix = Get-FleetCompanionPrepareCommentPrefix
+  $deskInventory = @{ complete = $false; residue = @('account:' + $FleetResources.account); unknown = @('OPERATOR_WSL'); companionWslFailure = $null
+    operatorWslFailure = 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE'; companionSid = $companionSid; wsl = @()
+    companionHiveUnloadable = @{ sid = $companionSid; profileDirectory = $profileDir; evidence = @{ refusalClass = 'REG_LOAD_APP_KEY_1009' } } }
+  $deskRebuild = [ordered]@{ seamsMissing = @(); profile = $profileDir; record = $false; rebuilt = $false
+    companionAccount = [ordered]@{ ok = $true; comment = $prefix + ' fixture'; commentPrefix = $prefix; administrator = $false; caller = $false; local = $true }
+    profilePin = [ordered]@{ ok = $true; profileDirectory = '' }; hiveLoaded = [ordered]@{ ok = $true; loaded = $false }
+    profileVhdx = [ordered]@{ complete = $true; entries = @([ordered]@{ path = $vhdx; swap = $false; state = $null }) }; ghCarriable = $true }
+  $judged = @(Test-FleetCleanupPreflightFacts $deskInventory $false $deskRebuild)
+  Assert-Test ((@($judged | ForEach-Object { $_.code }) -join '|') -ceq
+    'FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE|COMPANION_PROFILE_REBUILD_REFUSED:VHDX_IN_PROFILE') ('PREFLIGHT_FACTS_CODES: ' + (ConvertTo-Json -InputObject $judged -Depth 4 -Compress))
+  Assert-Test (@($judged[0].items).Count -eq 0 -and (@($judged[1].items) -join '|') -ceq ('VHDX_IN_PROFILE:' + $vhdx)) ('PREFLIGHT_FACTS_ITEMS: ' + (ConvertTo-Json -InputObject $judged -Depth 4 -Compress))
+  Assert-Test ((@($judged | ForEach-Object { $_.code }) -join '|') -ceq (@($thrown) -join '|')) ('PREFLIGHT_FACTS_NOT_THE_THROWN_DATA: ' + (@($thrown) -join '|'))
+  # What is only held open now (a swap.vhdx in use, the hive loaded) is not refused here; with no rebuild facts nothing is judged.
+  $held = [ordered]@{}
+  foreach ($key in @($deskRebuild.Keys)) { $held[$key] = $deskRebuild[$key] }
+  $held.hiveLoaded = [ordered]@{ ok = $true; loaded = $true }
+  $held.profileVhdx = [ordered]@{ complete = $true; entries = @([ordered]@{ path = $profileDir + '\AppData\Local\Temp\swap\swap.vhdx'; swap = $true; state = 'in-use' }) }
+  $complete = @{ complete = $true; unknown = @(); wsl = @(); companionSid = $companionSid }
+  Assert-Test (@(Test-FleetCleanupPreflightFacts $complete $false $held).Count -eq 0) 'PREFLIGHT_FACTS_HELD_REFUSED'
+  Assert-Test (@(Test-FleetCleanupPreflightFacts $complete $false $null).Count -eq 0) 'PREFLIGHT_FACTS_NO_REBUILD_REFUSED'
+}
+
+# 25282558 PR-B (a): the Broker runs as SYSTEM, whose own SID is never an owner of WSL rows. The collector reads the operator the
+# install recorded (companion-account.json operatorSid): Get-FleetInventory -OperatorSid reads that SID's hive and names it, and
+# Get-FleetNodeFacts passes it through and reports it with the operator's own failure code.
+& {
+  $operatorSid = 'S-1-5-21-858977881-4031698862-3006450925-1000'
+  $seen = [Collections.Generic.List[string]]::new()
+  $kept = $script:FleetHiveUnloadable
+  $script:FleetHiveUnloadable = @{}
+  function Assert-FleetNoUpgradeInFlight {}
+  function Get-FleetServices {}
+  function Get-FleetTasks {}
+  function Get-FleetFirewallRules {}
+  function Assert-FleetLocalPath {}
+  function Get-FleetPathItem {}
+  function Get-LocalUser {}
+  function Get-FleetProfileDirectory([string]$sid) { 'C:\Users\fixture-operator' }
+  function Get-FleetWslInventory([string]$sid, [string]$profile) {
+    $seen.Add($sid)
+    $script:FleetHiveUnloadable[$sid] = @{ sid = $sid; profileDirectory = $profile; evidence = @{ refusalClass = 'REG_LOAD_APP_KEY_1009' } }
+  }
+  try {
+    $inventory = Get-FleetInventory ([Collections.Generic.List[object]]::new()) -OperatorSid $operatorSid
+    Assert-Test ((@($seen) -join '|') -ceq $operatorSid) ('OPERATOR_SID_NOT_READ: ' + (@($seen) -join '|'))
+    Assert-Test ($inventory.operatorSid -ceq $operatorSid -and $inventory.operatorWslFailure -ceq 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE') ('OPERATOR_SID_NOT_NAMED: ' + $inventory.operatorSid + ' ' + $inventory.operatorWslFailure)
+    $seen.Clear()
+    $facts = Get-FleetNodeFacts -OperatorSid $operatorSid
+    Assert-Test ((@($seen) -join '|') -ceq $operatorSid) ('NODE_FACTS_OPERATOR_SID_NOT_PASSED: ' + (@($seen) -join '|'))
+    Assert-Test ($facts.inventory.operatorSid -ceq $operatorSid -and $facts.inventory.operatorWslFailure -ceq 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE') ('NODE_FACTS_OPERATOR_NOT_REPORTED: ' + (ConvertTo-Json -InputObject $facts.inventory -Compress))
+    # Without -OperatorSid the caller's own identity is read, as before (the elevated stage).
+    $seen.Clear()
+    $own = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $inventory = Get-FleetInventory ([Collections.Generic.List[object]]::new())
+    Assert-Test ((@($seen) -join '|') -ceq $own -and $inventory.operatorSid -ceq $own) ('OPERATOR_SID_DEFAULT_CHANGED: ' + (@($seen) -join '|'))
   } finally { $script:FleetHiveUnloadable = $kept }
 }
 

@@ -151,6 +151,8 @@ export async function runTrain(ports) {
 
 // The kinds of pending work one tick may walk (activate, compose, stage, reconcile, adopt): T2's step cap per tick.
 const MAINTENANCE_STEPS_MAX = 5;
+// 组批一拍最多按名次过门的成员数（任务 30cd4cbe；与 held 前 N 项同取 20，长队列不放大本拍读量）。
+const BOARDING_SCAN_LIMIT = 20;
 
 async function runSharedLandingMaintenance({ job, github, landing, trainLanding, trainV2: native, clock = Date.now, assertLive = () => {} }, fx, startedAt) {
   const facts = (onDuty, decision, actions = NO_ACTIONS) => ({ facts: trainFacts({ mode: job.mode, at: isoOf(startedAt),
@@ -427,7 +429,12 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     let notReady = null;
     // 叠批块 2（PLAN-train-overlap-batch-20261203 §3，丙）：本批已收成员改的受保护文件。
     const takenProtected = new Set();
-    for (const row of ordered.slice(0, max)) {
+    // 任务 30cd4cbe：不先截前 max 个再过门——没过门的成员（门红、门在等）不收，却会占掉窗口名额，窗口之外已过门的成员就看不到。
+    // 改为按名次逐个过门，收满 max 个或扫满 BOARDING_SCAN_LIMIT 个即停；没过门的留在原位、跳过本批（修订 13）。
+    let scanned = 0;
+    for (const row of ordered) {
+      if (ready.length >= max || scanned >= BOARDING_SCAN_LIMIT) break;
+      scanned++;
       const [member] = sharedTrainMembers([row]) ?? [];
       if (!member || ready.some(m => m.pr === member.pr || m.headSha === member.headSha)) break;
       if (row.solo === true && ready.length) break;

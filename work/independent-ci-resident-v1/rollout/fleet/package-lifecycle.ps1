@@ -2136,7 +2136,9 @@ function Remove-FleetWslProducts($rows, [string]$operationId, [scriptblock]$Term
 }
 
 # A denied or unreadable observation may never classify a host as clean.
-function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
+# $OperatorSid: whose WSL registrations count as the operator's (fleet-facts.mjs passes install\companion-account.json's operatorSid:
+# the probe runs as SYSTEM). Not given: the caller's own, as the elevated stage always read it.
+function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics, [string]$OperatorSid) {
   $residue = [Collections.Generic.List[string]]::new()
   $unknown = [Collections.Generic.List[string]]::new()
   function Add-Unknown([string]$name, $failure, [string]$code) {
@@ -2161,8 +2163,9 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
       if ($null -ne (Get-FleetPathItem $root)) { $residue.Add('directory:' + $root) }
     } catch { Add-Unknown 'DIRECTORY' $_ }
   }
+  $operator = $null
   try {
-    $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $operator = $(if ($OperatorSid) { $OperatorSid } else { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value })
     $wsl += @(Get-FleetWslInventory $operator (Get-FleetProfileDirectory $operator))
     # Only the companion profile is rebuilt: an operator hive that does not load is not zero rows, it is unknown.
     if ($script:FleetHiveUnloadable[$operator]) { throw 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_1009' }
@@ -2228,7 +2231,7 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
   }
   @{ complete = $unknown.Count -eq 0; residue = $residue.ToArray(); unknown = $unknown.ToArray()
     companionWslFailure = $companionWslFailure; operatorWslFailure = $operatorWslFailure; companionWsl = $companionWsl; companionSid = $companionOwnerSid; wsl = $wsl
-    companionHiveUnloadable = $companionHiveUnloadable }
+    companionHiveUnloadable = $companionHiveUnloadable; operatorSid = $operator }
 }
 
 function Test-FleetOldConnectionSidecar {
@@ -2696,12 +2699,16 @@ function Test-FleetCompanionProfileRebuildFacts($facts) {
   $items.ToArray()
 }
 
+# The failure code names the item codes (the part before the first ':'), once each, in order.
+function Get-FleetCompanionProfileRebuildCode([string]$code, [string[]]$items) {
+  $code + ':' + (@($items | ForEach-Object { ($_ -split ':', 2)[0] } | Select-Object -Unique) -join ',')
+}
+
 function Stop-FleetCompanionProfileRebuild([string]$code, [string[]]$items) {
   # The failure code names the item codes; the message also names every path (redacted where it must be).
-  $codes = @($items | ForEach-Object { ($_ -split ':', 2)[0] } | Select-Object -Unique)
-  $failure = [InvalidOperationException]::new($code + ':' + ($codes -join ',') + ' items=' +
-    (Protect-FleetDebugText (ConvertTo-Json -InputObject @($items) -Compress)))
-  $failure.Data['StageFailureCode'] = $code + ':' + ($codes -join ',')
+  $stage = Get-FleetCompanionProfileRebuildCode $code $items
+  $failure = [InvalidOperationException]::new($stage + ' items=' + (Protect-FleetDebugText (ConvertTo-Json -InputObject @($items) -Compress)))
+  $failure.Data['StageFailureCode'] = $stage
   throw $failure
 }
 
@@ -2937,6 +2944,30 @@ function Test-FleetCleanupInventory($facts, [bool]$companionCopyRead) {
   $causes
 }
 
+# Pure (25282558 PR-B, PLAN-25282558-gate-fix-20261211 section 3 (c)): every refusal of the cleanup preflight that its facts decide,
+# {code, items}, in the order Invoke-FleetCleanupPreflight throws them: each cause of an incomplete inventory, then the companion
+# profile rebuild ($rebuild: Get-FleetCompanionProfileRebuildFacts' facts, or null when the profile is not being rebuilt). What is only
+# held open now (a swap.vhdx in use, the hive loaded) is judged again by the rebuild after the writers stop: alone, it refuses nothing.
+# The node (Invoke-FleetCleanupPreflight) and the delivery gate (delivery-preflight.mjs RINGWALK_JUDGE_PS) call only this.
+function Test-FleetCleanupPreflightFacts($facts, [bool]$companionCopyRead, $rebuild) {
+  foreach ($cause in @(Test-FleetCleanupInventory $facts $companionCopyRead)) {
+    [ordered]@{ code = $(if ($cause) { 'FLEET_LOCAL_INVENTORY_INCOMPLETE:' + $cause } else { 'FLEET_LOCAL_INVENTORY_INCOMPLETE' }); items = @() }
+  }
+  if ($null -ne $rebuild) {
+    $items = @(Test-FleetCompanionProfileRebuildFacts $rebuild)
+    if (@($items | Where-Object { $_ -cnotlike 'VHDX_IN_USE:*' -and $_ -cne 'HIVE_STILL_LOADED' }).Count) {
+      [ordered]@{ code = (Get-FleetCompanionProfileRebuildCode 'COMPANION_PROFILE_REBUILD_REFUSED' $items); items = $items }
+    }
+  }
+}
+
+# One refusal of Test-FleetCleanupPreflightFacts thrown as the node always threw it (the same StageFailureCode and message).
+function Stop-FleetCleanupPreflightRefusal($refusal) {
+  $head, $rest = ([string]$refusal.code) -split ':', 2
+  if ($head -ceq 'COMPANION_PROFILE_REBUILD_REFUSED') { Stop-FleetCompanionProfileRebuild $head @($refusal.items) }
+  Stop-StageWithCause $head $rest
+}
+
 function Invoke-FleetCleanupPreflight($context) {
   # The guard runs on every path into the preflight: the cleanup step before the delist, Invoke-FleetCleanup before
   # Stop-FleetWindowsWriters, the install retry of Invoke-FleetStep.
@@ -2950,16 +2981,37 @@ function Invoke-FleetCleanupPreflight($context) {
   # other refusals, and the items that read nothing of the inventory are still judged before anything is stopped (one item
   # left is thrown as it was, so the debug path's single cause segment is unchanged).
   $failures = [Collections.Generic.List[object]]::new()
-  $factsKnown = $true
   $companionSid = Get-Key $facts 'companionSid'
-  foreach ($cause in @(Test-FleetCleanupInventory $facts ([bool]($companionSid -and $script:FleetHiveCopyReads[$companionSid])))) {
-    try { Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' $cause } catch { $failures.Add($_); $factsKnown = $false }
+  # The companion profile rebuild's facts (25282558 PR-B: read first, judged with the inventory by Test-FleetCleanupPreflightFacts):
+  # the hive does not load (the fact), or a cut-off rebuild left its carried record. Judged whenever the companion is known, an
+  # incomplete inventory too (DESK 12-10: the hive refusal hid VHDX_IN_PROFILE). A read that fails is that item's own failure.
+  $context.companionProfileRebuild = $null
+  $context['swapVhdxPending'] = $null
+  $unloadable = Get-Key $facts 'companionHiveUnloadable'
+  $rebuilding = [bool]($companionSid -and $unloadable)
+  $rebuildFacts = $null; $rebuildFailure = $null; $profile = $null
+  if ($companionSid) {
+    try {
+      $rebuildRecord = Read-FleetCompanionProfileRebuildRecord $context
+      $rebuilding = [bool]($companionSid -and ($unloadable -or $rebuildRecord))
+      if ($rebuilding) {
+        $profile = $(if ($rebuildRecord) { $rebuildRecord.profileDirectory } else { Get-FleetProfileDirectory $companionSid })
+        # d81efffe: cleared at the top of every preflight, so a rerun of the same context carries no earlier value.
+        $context['staleSwapVhdx'] = $null
+        $rebuildFacts = Get-FleetCompanionProfileRebuildFacts $context $companionSid $profile $rebuildRecord
+        # A stale WSL swap.vhdx of the profile's own temp that is free to open goes with the profile: recorded for the evidence.
+        $stale = @(@($rebuildFacts.profileVhdx.entries) | Where-Object { $_ -and $_.swap -and $_.state -ceq 'free' } | ForEach-Object { $_.path })
+        if ($stale.Count) { $context['staleSwapVhdx'] = $stale }
+      }
+    } catch { $rebuildFailure = $_ }
   }
+  $judged = @(Test-FleetCleanupPreflightFacts $facts ([bool]($companionSid -and $script:FleetHiveCopyReads[$companionSid])) $rebuildFacts)
+  $inventoryRefusals = @($judged | Where-Object { ([string]$_.code).StartsWith('FLEET_LOCAL_INVENTORY_INCOMPLETE', [StringComparison]::Ordinal) })
+  foreach ($refusal in $inventoryRefusals) { try { Stop-FleetCleanupPreflightRefusal $refusal } catch { $failures.Add($_) } }
+  $factsKnown = $inventoryRefusals.Count -eq 0
   # d81efffe: from here on every item is judged and one refusal names them all, before anything is stopped or deleted (one
   # item is thrown as it was). The items that read the inventory itself are skipped when it is not known; the rest (service
   # and firewall ownership, preflightCleanup, standing, the inherited ACE, the carriers, checkConnection) still are.
-  $context.companionProfileRebuild = $null
-  $context['swapVhdxPending'] = $null
   $record = $null
   if ($factsKnown) {
     try {
@@ -2978,25 +3030,19 @@ function Invoke-FleetCleanupPreflight($context) {
     $context.companionWsl = Get-Key $facts 'companionWsl'
     $record = $context.companionWsl
   }
-  # The companion profile rebuild: the hive does not load (the fact), or a cut-off rebuild left its carried record. 25282558:
-  # judged whenever the companion is known, an incomplete inventory too (DESK 12-10: the hive refusal hid VHDX_IN_PROFILE).
-  $unloadable = Get-Key $facts 'companionHiveUnloadable'
-  $rebuilding = [bool]($companionSid -and $unloadable)
-  if ($companionSid) {
+  # The companion profile rebuild, judged above with the inventory: its read failure or its refusal joins the list here, in its place.
+  if ($null -ne $rebuildFailure) { $failures.Add($rebuildFailure) }
+  elseif ($null -ne $rebuildFacts) {
     try {
-      $rebuildRecord = Read-FleetCompanionProfileRebuildRecord $context
-      $rebuilding = [bool]($companionSid -and ($unloadable -or $rebuildRecord))
-      if ($rebuilding) {
-        $profile = $(if ($rebuildRecord) { $rebuildRecord.profileDirectory } else { Get-FleetProfileDirectory $companionSid })
-        $refusals = @(Get-FleetCompanionProfileRebuildRefusals $context $companionSid $profile $rebuildRecord)
-        # What is only held open now (a swap.vhdx in use, the hive loaded) is judged again by the rebuild, after the writers stop and
-        # the companion's distribution ends (d81efffe C5); with any other item everything refuses here, in one list.
-        $pending = @($refusals | Where-Object { $_ -clike 'VHDX_IN_USE:*' } | ForEach-Object { $_.Substring(12) })
-        if (@($refusals | Where-Object { $_ -cnotlike 'VHDX_IN_USE:*' -and $_ -cne 'HIVE_STILL_LOADED' }).Count) { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' $refusals }
-        $context['swapVhdxPending'] = $pending
-        $context.companionProfileRebuild = @{ sid = $companionSid; profileDirectory = $profile; evidence = (Get-Key $unloadable 'evidence')
-          staleSwapVhdx = @($context['staleSwapVhdx'] | Where-Object { $null -ne $_ }); swapVhdxPending = $pending }
+      foreach ($refusal in @($judged | Where-Object { ([string]$_.code).StartsWith('COMPANION_PROFILE_REBUILD_REFUSED:', [StringComparison]::Ordinal) })) {
+        Stop-FleetCleanupPreflightRefusal $refusal
       }
+      # What is only held open now (a swap.vhdx in use, the hive loaded) is judged again by the rebuild, after the writers stop and
+      # the companion's distribution ends (d81efffe C5).
+      $pending = @(@(Test-FleetCompanionProfileRebuildFacts $rebuildFacts) | Where-Object { $_ -clike 'VHDX_IN_USE:*' } | ForEach-Object { $_.Substring(12) })
+      $context['swapVhdxPending'] = $pending
+      $context.companionProfileRebuild = @{ sid = $companionSid; profileDirectory = $profile; evidence = (Get-Key $unloadable 'evidence')
+        staleSwapVhdx = @($context['staleSwapVhdx'] | Where-Object { $null -ne $_ }); swapVhdxPending = $pending }
     } catch { $failures.Add($_) }
   }
   if ($factsKnown) {
@@ -3104,11 +3150,11 @@ function Invoke-FleetCleanup($context) {
 function Get-FleetFactsList($value) { if ($null -eq $value) { return ,@() }; ,@($value) }
 function Get-FleetFactsCode($record) { $m = [string]$record.Exception.Message; if ($m -cmatch '^[A-Z][A-Z0-9_:./-]{1,199}$') { $m } else { $record.Exception.GetType().FullName } }
 
-function Get-FleetNodeFacts {
+function Get-FleetNodeFacts([string]$OperatorSid) {
   $facts = [ordered]@{}
   $companionSid = $null
   try {
-    $inventory = Get-FleetInventory ([Collections.Generic.List[object]]::new())
+    $inventory = Get-FleetInventory ([Collections.Generic.List[object]]::new()) -OperatorSid $OperatorSid
     $unloadable = Get-Key $inventory 'companionHiveUnloadable'
     $evidence = Get-Key $unloadable 'evidence'
     $companionSid = [string](Get-Key $inventory 'companionSid')
@@ -3118,10 +3164,11 @@ function Get-FleetNodeFacts {
       companionHiveUnloadable = $(if ($unloadable) { [ordered]@{ sid = (Get-Key $unloadable 'sid'); profileDirectory = (Get-Key $unloadable 'profileDirectory')
         originalRc = (Get-Key $evidence 'originalRc'); retryRc = (Get-Key $evidence 'retryRc'); copyRc = (Get-Key $evidence 'copyRc')
         refusalClass = (Get-Key $evidence 'refusalClass') } } else { $null })
-      wsl = @(@(Get-Key $inventory 'wsl') | Where-Object { $_ } | ForEach-Object { [ordered]@{ name = [string]$_.name; kind = [string]$_.kind; ownerSid = [string]$_.ownerSid; basePath = [string]$_.basePath } }) }
+      wsl = @(@(Get-Key $inventory 'wsl') | Where-Object { $_ } | ForEach-Object { [ordered]@{ name = [string]$_.name; kind = [string]$_.kind; ownerSid = [string]$_.ownerSid; basePath = [string]$_.basePath } })
+      operatorSid = (Get-Key $inventory 'operatorSid'); operatorWslFailure = (Get-Key $inventory 'operatorWslFailure') }
   } catch {
     $facts.inventory = [ordered]@{ ok = $false; code = (Get-FleetFactsCode $_); complete = $null; residue = $null; unknown = $null
-      companionWslFailure = $null; companionSid = $null; companionHiveUnloadable = $null; wsl = $null }
+      companionWslFailure = $null; companionSid = $null; companionHiveUnloadable = $null; wsl = $null; operatorSid = $null; operatorWslFailure = $null }
   }
   if (-not $companionSid) {
     try { $companionSid = [string](Get-LocalUser -Name $FleetResources.account -ErrorAction Stop).SID.Value } catch { $companionSid = $null }

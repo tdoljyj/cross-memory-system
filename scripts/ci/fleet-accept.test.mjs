@@ -11,7 +11,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildInput, callDeliveryDatabase, explain, main as acceptMain, qualifyDelivery, renderSummary } from './clued-fleet-accept.mjs';
 import { noticeOf } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
-import { DESK_NODE_CODES, DESK_NODE_ID, DESK_PROBE, DESK_VHDX, deskFacts, deskRow }
+import { DESK_INSTALL_CODES, DESK_NODE_CODES, DESK_NODE_ID, DESK_PROBE, DESK_VHDX, deskFacts, deskRow }
   from '../../work/independent-ci-resident-v1/rollout/fleet/test/fixtures/ringwalk-desk-20261210.mjs';
 
 const REPO = 'tdoljyj/cross-memory-system';
@@ -245,20 +245,19 @@ test('25282558 A：DESK 12-10 现场的 facts 在名册上时门拒、不开请�
   assert.equal(code, 1);
   assert.match(text, /::error title=节点交付预检::FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_RINGWALK_REFUSED\n/);
   assert.ok(text.includes(`COMPANION_PROFILE_REBUILD_REFUSED DESK: VHDX_IN_PROFILE:${DESK_VHDX}`), text);
-  // 清单不完整一项同一次报出（细节缺 operatorWslFailure 时只能是 OPERATOR_WSL，见下条 todo）
+  // 清单不完整一项同一次报出
   assert.ok(text.includes('FLEET_LOCAL_INVENTORY_INCOMPLETE DESK: '), text);
 });
 
-// 阻塞（报告“没做的”）：hive 一项的 1009 细节与伴随 WSL 记录一项的事实不在 facts 里。前者要 Get-FleetNodeFacts 采 operatorWslFailure
-// 并定采谁的库（package-lifecycle.ps1）；后者要 install.mjs 把 judgeNode 里伴随 WSL 记录那段拆成吃 facts 的纯函数。两处都在可改文件之外。
-test('25282558 A（全量）：一次报出 hive 1009、VHDX_IN_PROFILE、伴随 WSL 记录三项',
-  { skip: noPwsh, todo: 'package-lifecycle.ps1 Get-FleetNodeFacts 与 install.mjs judgeNode 要改（可改文件之外）' }, async t => {
-    const { code, text } = await ringwalkCaseA(t);
-    assert.equal(code, 1);
-    for (const item of ['FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_1009', `VHDX_IN_PROFILE:${DESK_VHDX}`, 'NODE_COMPANION_WSL_RECORD_REFUSED']) {
-      assert.ok(text.includes(item), `${item} 没报出：${text}`);
-    }
-  });
+// 采集器 v2（PLAN-25282558-gate-fix-20261211 三 (a)(b)）：操作者库的 1009 细节（operatorWslFailure，码在冒号处截断）与伴随 WSL 记录一项
+// （companion-wsl-record.mjs，门与 install.mjs judgeNode 同一份判定）同一次报出。
+test('25282558 A（全量）：一次报出 hive 1009、VHDX_IN_PROFILE、伴随 WSL 记录三项', { skip: noPwsh }, async t => {
+  const { code, text } = await ringwalkCaseA(t);
+  assert.equal(code, 1);
+  for (const item of ['FLEET_LOCAL_INVENTORY_INCOMPLETE DESK: FLEET_WSL_OWNER_HIVE_UNAVAILABLE', `VHDX_IN_PROFILE:${DESK_VHDX}`, 'NODE_COMPANION_WSL_RECORD_REFUSED']) {
+    assert.ok(text.includes(item), `${item} 没报出：${text}`);
+  }
+});
 
 const runNode = () => new Promise((resolve, reject) => execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
   '-File', fileURLToPath(new URL('work/independent-ci-resident-v1/rollout/fleet/test/ringwalk-node.ps1', new URL('../../', import.meta.url)))],
@@ -267,8 +266,10 @@ const runNode = () => new Promise((resolve, reject) => execFile(POWERSHELL, ['-N
 async function nodeSide() {
   if (process.platform !== 'win32') return { probe: DESK_PROBE, codes: DESK_NODE_CODES };
   const local = await runNode();
-  // ciRoot、journalRoot 随跑测试的环境变（套件给每次跑一套临时根），不是现场事实；其余逐项相同。
-  const probe = { ...local.probe, ciRoot: DESK_PROBE.ciRoot, journalRoot: DESK_PROBE.journalRoot };
+  // ciRoot、journalRoot 随跑测试的环境变（套件给每次跑一套临时根），inventory.operatorSid 是跑测试的账户（ringwalk-node.ps1 不传
+  // -OperatorSid，读 GetCurrent），都不是现场事实；其余逐项相同。
+  const probe = { ...local.probe, ciRoot: DESK_PROBE.ciRoot, journalRoot: DESK_PROBE.journalRoot,
+    inventory: { ...local.probe.inventory, operatorSid: DESK_PROBE.inventory.operatorSid } };
   assert.deepEqual(probe, JSON.parse(JSON.stringify(DESK_PROBE)), '节点采集与 fixture 不是同一份现场');
   assert.deepEqual(local.verdict.codes, [...DESK_NODE_CODES], '节点本地判定与钉住的不同');
   return { probe, codes: local.verdict.codes };
@@ -292,20 +293,19 @@ const head = code => code.split(':')[0];
 test('25282558 D：采集 → 心跳载荷 → 名册行 facts → 门 往返，门与节点本地判定拒同样几类，重建一类逐项相同', { skip: noPwsh }, async t => {
   const { local, result, codes } = await deskRoundTrip(t);
   assert.equal(result.status, 'REFUSED', JSON.stringify(result));
-  assert.deepEqual(codes.map(head), local.codes.map(head));
+  assert.deepEqual(codes.map(head), [...local.codes, ...DESK_INSTALL_CODES].map(head));
   const rebuild = code => code.startsWith('COMPANION_PROFILE_REBUILD_REFUSED:');
   assert.deepEqual(codes.filter(rebuild), local.codes.filter(rebuild));
   assert.ok(result.problems.some(p => p.reason === 'COMPANION_PROFILE_REBUILD_REFUSED' && p.detail === `VHDX_IN_PROFILE:${DESK_VHDX}`),
     JSON.stringify(result.problems));
 });
 
-// 阻塞（报告“没做的”）：Get-FleetNodeFacts 的 inventory 节不带 operatorWslFailure，门对清单一类只能判出 OPERATOR_WSL，节点本地是
-// FLEET_WSL_OWNER_HIVE_UNAVAILABLE；改它在可改文件之外（package-lifecycle.ps1）。
-test('25282558 D（全量）：门的拒绝码与节点本地拒绝码逐项相同',
-  { skip: noPwsh, todo: 'Get-FleetNodeFacts 不采 operatorWslFailure（package-lifecycle.ps1，可改文件之外）' }, async t => {
-    const { local, codes } = await deskRoundTrip(t);
-    assert.deepEqual(codes, [...local.codes]);
-  });
+// 节点本地两处判定：清理前置（Invoke-FleetCleanupPreflight，ringwalk-node.ps1 现跑）与 install.mjs readNode（伴随 WSL 记录，钉在
+// DESK_INSTALL_CODES，test/fleet-facts.test.mjs 核它与 judgeNode 一致）；门按同一顺序报。
+test('25282558 D（全量）：门的拒绝码与节点本地拒绝码逐项相同', { skip: noPwsh }, async t => {
+  const { local, codes } = await deskRoundTrip(t);
+  assert.deepEqual(codes, [...local.codes, ...DESK_INSTALL_CODES]);
+});
 
 const OTHER = { id: '0a1b2c3d-0000-4000-8000-0000000012b0', node: 'TURING' };
 const judgeNothing = async nodes => nodes.map(({ id }) => ({ id, refusals: [], notEvaluated: [] }));
