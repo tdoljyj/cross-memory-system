@@ -48,6 +48,7 @@ await build({
         import { invoke } from "scheduled-spies";
         ${names.map(name => `export const ${name} = (...args) => invoke(${JSON.stringify(name)}, args);`).join("\n")}` };
       const inert = {
+        "./owner-notify": "export const OWNER_NOTIFY_WAKE_PATH = '/api/owner-notify/wake'; export function runOwnerNotifyScheduled() {} export function wakeOwnerNotify() {}",
         "vinext/server/image-optimization": "export const DEFAULT_DEVICE_SIZES = [], DEFAULT_IMAGE_SIZES = []; export function handleImageOptimization() {}",
         "vinext/server/app-router-entry": "export default {};",
         "./delegated-oauth": "export function delegatedOAuthEnabled() {} export function handleDelegatedOAuth() {}",
@@ -84,7 +85,8 @@ async function tick(t, respond, flags = env) {
     return respond();
   });
   await worker.scheduled({ scheduledTime: Date.parse("2026-11-18T00:00:00Z"), cron: "*/10 * * * *" }, flags, {
-    waitUntil(promise) { pending.push(promise); },
+    // The inert notify sender above returns nothing; only real tasks count as work started under waitUntil.
+    waitUntil(promise) { if (promise !== undefined) pending.push(promise); },
   });
   await Promise.all(pending);
   assert.deepEqual(requests.map(({ url }) => String(url)), ["https://db.test/rest/v1/rpc/clued_worker_due_v1"]);

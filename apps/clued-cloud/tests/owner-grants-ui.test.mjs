@@ -16,7 +16,7 @@ const AUTHORIZATION = {};
 vm.runInNewContext(compile('../lib/context-authorization.ts'), { exports: AUTHORIZATION });
 const REQUEST = '33333333-3333-4333-8333-333333333333';
 
-function fixture(compiled, { id = REQUEST } = {}) {
+function fixture(compiled, { id = REQUEST, globals = {} } = {}) {
   const hooks = [], effects = [], calls = [], fetches = [], signIns = [];
   let cursor = 0, authCallback, root;
   const equal = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
@@ -55,7 +55,7 @@ function fixture(compiled, { id = REQUEST } = {}) {
     if (name === 'next/navigation') return { useParams: () => ({ id }) };
     if (name === '../../../lib/context-authorization') return AUTHORIZATION;
     throw Error(name);
-  }, Error, Date, Number, String, Math, Array,
+  }, Error, Date, Number, String, Math, Array, ...globals,
   fetch(url) { fetches.push(url); return new Promise(() => {}); } });
   function render() { cursor = 0; root = exports.default({}); while (effects.length) effects.shift()(); return root; }
   function nodes(type, from = root) { const out = []; (function visit(n) { if (Array.isArray(n)) return n.forEach(visit);
@@ -953,4 +953,183 @@ test('all-context upgrade requires a complete matching server coverage snapshot 
    assert.deepEqual(plain(f.calls[2].args.p_input),{confirmation_token:'same-binding-nonce',view_digest:'a'.repeat(64)});}
   else{assert.equal(f.calls.length,2,'missing or stale preview cannot invoke a grant');assert.ok(f.text().includes('预览不完整'));}
  }
+});
+
+// 确认通知（任务 76b9825e）：/grants 在这台设备开关通知；确认页顶部列五件事；service worker 只开本站确认页。
+const PUSH_ENDPOINT = 'https://fcm.googleapis.com/fcm/send/fixture-device';
+// 65 字节的未压缩 P-256 公钥形状：首字节 4。
+const VAPID_PUBLIC = 'B' + 'A'.repeat(86);
+const LETTERED = 'abcdef01-2345-4678-89ab-cdef01234567';
+const NOTICE = { what: '通用节点包 18.0.0，从 main b46f8928 打的', why: '只有你能确认这个包可以发给全部节点。',
+  if_approved: '这个包发给全部登记节点。', if_ignored: '不发，节点留在原版本；请求到期作废。',
+  confirm_path: '/confirm/' + REQUEST, expires_at: '2099-01-01T00:00:00Z', expires_text: '北京时间 2099-01-01 08:00 前有效' };
+const subscriptionJson = { endpoint: PUSH_ENDPOINT, expirationTime: null,
+  keys: { p256dh: 'B' + 'p'.repeat(86), auth: 'a'.repeat(22) } };
+
+// 假浏览器：只记页面对它做了什么（问权限、装 service worker、订阅、本机弹通知、退订）。
+function pushBrowser({ permission = 'granted', subscribed = false } = {}) {
+  const log = [];
+  let registered = subscribed;
+  let subscription = null;
+  const makeSubscription = () => ({ endpoint: PUSH_ENDPOINT, toJSON: () => subscriptionJson,
+    unsubscribe: async () => { log.push(['unsubscribe']); subscription = null; return true; } });
+  if (subscribed) subscription = makeSubscription();
+  const registration = { active: {}, installing: null, waiting: null,
+    pushManager: {
+      getSubscription: async () => subscription,
+      subscribe: async options => {
+        const key = options.applicationServerKey;
+        log.push(['subscribe', options.userVisibleOnly, key.length, key[0]]);
+        subscription = makeSubscription();
+        return subscription;
+      } },
+    showNotification: async (title, options) => { log.push(['show', title, options.tag]); } };
+  const globals = { atob,
+    window: { PushManager() {}, Notification: { requestPermission: async () => { log.push(['permission']); return permission; } } },
+    navigator: { serviceWorker: {
+      register: async (path, options) => { log.push(['register', path, options.scope]); registered = true; return registration; },
+      getRegistration: async scope => (registered && scope === '/owner-notify/' ? registration : undefined) } } };
+  return { log, globals };
+}
+async function drain(f) { for (let i = 0; i < 4; i++) await f.settle(); }
+const notifySection = f => {
+  const section = f.nodes('section').find(n => n.props['aria-label'] === '确认通知');
+  assert.ok(section, '确认通知'); return section;
+};
+async function openNotify(f, status = { status: 'ok', public_key: VAPID_PUBLIC, devices: 1 }) {
+  f.emit('INITIAL_SESSION', session('owner'));
+  assert.deepEqual(f.calls.map(call => call.name), ['clued_owner_grants_list_v1', 'clued_owner_notify_status_v1']);
+  assert.deepEqual(plain(f.calls[1].args), { p_input: {} });
+  f.calls[0].resolve({ data: { status: 'ok', auto_approve: autoOn, grants: [], pending_requests: [] }, error: null });
+  f.calls[1].resolve({ data: status, error: null });
+  await drain(f);
+}
+
+test('确认通知: one click asks permission first, subscribes with the database key, saves this device; it can be turned off', async t => {
+  const browser = pushBrowser();
+  const f = fixture(GRANTS, { globals: browser.globals }); t.after(() => f.unmount());
+  await openNotify(f);
+  assert.ok(f.text(notifySection(f)).includes('已开通知的设备：1 台'));
+  assert.equal(f.nodes('button').some(n => f.text(n) === '这台设备不再接收'), false);
+  f.button('在这台设备接收确认通知').props.onClick();
+  // 权限框只在点击当下弹得出来：点下去的那一刻只问了权限。
+  assert.deepEqual(browser.log, [['permission']]);
+  await drain(f);
+  assert.deepEqual(browser.log, [['permission'], ['register', '/owner-notify-sw.js', '/owner-notify/'], ['subscribe', true, 65, 4]]);
+  assert.equal(f.calls[2].name, 'clued_owner_notify_subscribe_v1');
+  assert.deepEqual(plain(f.calls[2].args), { p_input: subscriptionJson });
+  assert.equal(f.calls[2].headers.Authorization, 'Bearer fixture-owner');
+  f.calls[2].resolve({ data: { status: 'committed', devices: 2 }, error: null }); await drain(f);
+  assert.deepEqual(browser.log.at(-1), ['show', '确认通知已在这台设备打开', 'owner-notify-test']);
+  assert.ok(f.text(notifySection(f)).includes('已开通知的设备：2 台'));
+  assert.ok(f.text().includes('这台设备已开通知'));
+  f.button('这台设备不再接收').props.onClick(); await drain(f);
+  assert.equal(f.calls[3].name, 'clued_owner_notify_unsubscribe_v1');
+  assert.deepEqual(plain(f.calls[3].args), { p_input: { endpoint: PUSH_ENDPOINT } });
+  assert.equal(f.calls[3].headers.Authorization, 'Bearer fixture-owner');
+  assert.equal(browser.log.some(entry => entry[0] === 'unsubscribe'), false, 'the database is told first');
+  f.calls[3].resolve({ data: { status: 'committed', removed: 1, devices: 1 }, error: null }); await drain(f);
+  assert.deepEqual(browser.log.at(-1), ['unsubscribe']);
+  assert.ok(f.text(notifySection(f)).includes('已开通知的设备：1 台'));
+  assert.equal(f.nodes('button').some(n => f.text(n) === '这台设备不再接收'), false);
+  assert.ok(f.text().includes('这台设备不再接收确认通知'));
+  assert.equal(f.calls.length, 4);
+  assert.equal(f.fetches.length, 0, 'the page never goes through a Worker route');
+});
+
+test('确认通知: refused permission, no key yet, an already-on device, a browser without push', async t => {
+  const refused = pushBrowser({ permission: 'denied' });
+  const f = fixture(GRANTS, { globals: refused.globals }); t.after(() => f.unmount());
+  await openNotify(f);
+  f.button('在这台设备接收确认通知').props.onClick(); await drain(f);
+  assert.deepEqual(refused.log, [['permission']], 'no worker, no subscription without permission');
+  assert.equal(f.calls.length, 2);
+  assert.ok(f.text(f.nodes('p').find(n => n.props.role === 'alert')).includes('浏览器没有允许通知'));
+
+  // 库里还没有公钥（Worker 还没跑过）：按钮灰着，说明会自己好。
+  const waiting = pushBrowser();
+  const g = fixture(GRANTS, { globals: waiting.globals }); t.after(() => g.unmount());
+  await openNotify(g, { status: 'ok', public_key: null, devices: 0 });
+  assert.ok(g.text(notifySection(g)).includes('还没有设备接收通知'));
+  assert.ok(g.text(notifySection(g)).includes('通知服务还在准备'));
+  const button = g.button('在这台设备接收确认通知');
+  assert.equal(button.props.disabled, true);
+  button.props.onClick(); await drain(g);
+  assert.deepEqual(waiting.log, []);
+  assert.equal(g.calls.length, 2);
+
+  // 这台设备已经开过：显示关闭按钮。
+  const on = pushBrowser({ subscribed: true });
+  const h = fixture(GRANTS, { globals: on.globals }); t.after(() => h.unmount());
+  await openNotify(h);
+  assert.equal(h.button('这台设备不再接收').props.disabled, false);
+
+  // 不支持推送的浏览器：只读授权列表，说明收不到。
+  const k = fixture(GRANTS); t.after(() => k.unmount());
+  await openGrants(k);
+  assert.deepEqual(k.calls.map(call => call.name), ['clued_owner_grants_list_v1']);
+  assert.ok(k.text(notifySection(k)).includes('这个浏览器收不到网页通知'));
+  assert.equal(k.nodes('button').some(n => k.text(n) === '在这台设备接收确认通知'), false);
+});
+
+test('确认页: the five facts of the notice head a pending request, word for word; not once decided or when incomplete', async t => {
+  const openWith = async (f, req) => {
+    f.emit('INITIAL_SESSION', session('owner'));
+    f.calls[0].resolve({ data: { status: 'ok', request: req, view: { action: 'release.production', expires_seconds: 14400 } }, error: null });
+    await f.settle();
+  };
+  const f = fixture(CONFIRM); t.after(() => f.unmount());
+  await openWith(f, { ...request(), notice: NOTICE });
+  const [first] = f.nodes('section');
+  assert.equal(first.props['aria-label'], '这次要你确认什么', 'the notice comes first');
+  const shown = f.text(first);
+  for (const part of [NOTICE.what, '为什么只能你点', NOTICE.why, '点了会怎样', NOTICE.if_approved,
+    '不点会怎样', NOTICE.if_ignored, '期限', NOTICE.expires_text]) assert.ok(shown.includes(part), part);
+  for (const req of [{ ...request('approved_once'), notice: NOTICE }, request(),
+    { ...request(), notice: { ...NOTICE, expires_text: '' } }]) {
+    const g = fixture(CONFIRM); t.after(() => g.unmount());
+    await openWith(g, req);
+    assert.equal(g.nodes('section').some(n => n.props['aria-label'] === '这次要你确认什么'), false, JSON.stringify(req.notice ?? null));
+  }
+});
+
+test('service worker: shows the five facts tagged with the request; a click opens only this site\'s /confirm/<uuid>', () => {
+  const source = readFileSync(new URL('../public/owner-notify-sw.js', import.meta.url), 'utf8');
+  const listeners = {}, shown = [], opened = [];
+  let closed = 0;
+  vm.runInNewContext(source, { self: { addEventListener: (type, listener) => { listeners[type] = listener; },
+    registration: { showNotification: async (title, options) => { shown.push([title, options]); } },
+    clients: { openWindow: async url => { opened.push(url); return null; } },
+    location: { origin: 'https://clued.example' } } });
+  assert.deepEqual(Object.keys(listeners).sort(), ['notificationclick', 'push']);
+  const push = data => listeners.push({ data, waitUntil() {} });
+  const json = value => ({ json: () => value });
+  const click = tag => listeners.notificationclick({ notification: { tag, close: () => { closed += 1; } }, waitUntil() {} });
+
+  // 载荷里的网址（含 confirm_path）一律不用。
+  push(json({ request_id: REQUEST, notice: { ...NOTICE, confirm_path: 'https://evil.example/confirm/' + REQUEST } }));
+  assert.deepEqual(plain(shown.at(-1)), [NOTICE.what, { body: ['为什么只能你点：' + NOTICE.why, '点了会怎样：' + NOTICE.if_approved,
+    '不点会怎样：' + NOTICE.if_ignored, NOTICE.expires_text].join('\n'), tag: REQUEST, requireInteraction: true }]);
+  click(REQUEST);
+  assert.deepEqual(opened, ['https://clued.example/confirm/' + REQUEST]);
+  push(json({ request_id: LETTERED, notice: NOTICE }));
+  assert.equal(shown.at(-1)[1].tag, LETTERED);
+  click(LETTERED);
+  assert.equal(opened.at(-1), 'https://clued.example/confirm/' + LETTERED);
+
+  // 每条推送都弹（userVisibleOnly）；请求号不像请求号就不当请求号。
+  for (const id of ['https://evil.example/confirm/' + REQUEST, LETTERED.toUpperCase(), '../../evil', 7]) {
+    push(json({ request_id: id, notice: NOTICE }));
+    assert.deepEqual([shown.at(-1)[0], shown.at(-1)[1].tag], [NOTICE.what, 'owner-notify'], String(id));
+  }
+  for (const data of [{ json() { throw new SyntaxError('not json'); } }, null, json(null), json('text')]) {
+    push(data);
+    assert.deepEqual(plain(shown.at(-1)), ['有一条请求等你确认', { body: '', tag: 'owner-notify', requireInteraction: true }]);
+  }
+  for (const tag of ['owner-notify', 'owner-notify-test', 'https://evil.example/', '../../evil', LETTERED.toUpperCase(), '']) {
+    click(tag);
+    assert.equal(opened.at(-1), 'https://clued.example/grants', tag);
+  }
+  assert.equal(closed, 2 + 6);
+  assert.equal(shown.length, 2 + 4 + 4);
 });

@@ -28,6 +28,9 @@ import { VERSION } from './universal.mjs';
 export const ACCEPT_ACTION = 'fleet.accept';
 // part A's anonymous read (PLAN-accept-binding-20261125 section 3, A item 4); the one place its name is written on this side
 export const ACCEPT_STATUS_RPC = 'clued_fleet_accept_status_v1';
+// the request's notice: its own anonymous read (PLAN-owner-confirm-notify-20261205 2.1 item 6, 2.4), because the status answer above keeps
+// the shape the older readers hold to; the five things and whether the Owner's devices have been told come from here
+export const ACCEPT_NOTICE_RPC = 'clued_fleet_accept_notice_v1';
 // the release workflow and its mode that open the request (part A adds the mode); its inputs, written here only
 export const RELEASE_WORKFLOW = 'clued-cloud-production-release.yml';
 export const OPEN_MODE = 'fleet-accept';
@@ -94,9 +97,9 @@ export function publicConfigOf({ root = CHECKOUT, readFile = readFileSync } = {}
 // The anonymous read over HTTP: resource -> the door's answer as it came (readAnswer holds it to the contract). A transport failure (with
 // its cause: ECONNREFUSED, ENOTFOUND, ...), a read not deployed (PGRST202), a 5xx or a body that is not a JSON object is
 // ACCEPT_DOOR_UNAVAILABLE (reading again may help); a 4xx with the database's message is ACCEPT_DOOR_REFUSED (it will say the same again).
-export function httpStatus({ supabaseUrl, publishableKey, fetchImpl = globalThis.fetch }) {
+export function httpStatus({ supabaseUrl, publishableKey, fetchImpl = globalThis.fetch, rpc = ACCEPT_STATUS_RPC }) {
   check(/^https:\/\/[^\s/]+\/?$/.test(supabaseUrl ?? '') && typeof publishableKey === 'string' && publishableKey !== '', 'ACCEPT_DOOR_NOT_CONFIGURED');
-  const endpoint = `${supabaseUrl.replace(/\/$/, '')}/rest/v1/rpc/${ACCEPT_STATUS_RPC}`;
+  const endpoint = `${supabaseUrl.replace(/\/$/, '')}/rest/v1/rpc/${rpc}`;
   return async (resource, { timeoutMs = CALL_TIMEOUT_MS } = {}) => {
     let response, text;
     try {
@@ -122,10 +125,52 @@ export function httpStatus({ supabaseUrl, publishableKey, fetchImpl = globalThis
   };
 }
 
-// The read seal uses: the repository's public configuration, nothing from the environment.
+// The read seal uses: the repository's public configuration, nothing from the environment. A pending answer also carries the request's
+// notice (PLAN-owner-confirm-notify-20261205 2.4), read through the same anonymous transport and the same failure handling; a notice read
+// that fails (the function is not deployed, the network, a body without a notice) is no notice at all: pending itself never changes.
 export function statusReader({ root, readFile, fetchImpl = globalThis.fetch } = {}) {
   const { url, key } = publicConfigOf({ ...(root ? { root } : {}), ...(readFile ? { readFile } : {}) });
-  return httpStatus({ supabaseUrl: url, publishableKey: key, fetchImpl });
+  const read = httpStatus({ supabaseUrl: url, publishableKey: key, fetchImpl });
+  const readNotice = httpStatus({ supabaseUrl: url, publishableKey: key, fetchImpl, rpc: ACCEPT_NOTICE_RPC });
+  return async (resource, options) => {
+    const answer = await read(resource, options);
+    if (!plain(answer) || answer.status !== 'pending') return answer;
+    return withNotice(answer, await noticeOrNone(readNotice, resource, options));
+  };
+}
+
+// A notice on its own (public.clued_fleet_accept_notice_v1, part A's anonymous read): the five things and whether the Owner's devices have
+// been told. The same transport as the status read, the same refusals.
+export function noticeReader({ root, readFile, fetchImpl = globalThis.fetch } = {}) {
+  const { url, key } = publicConfigOf({ ...(root ? { root } : {}), ...(readFile ? { readFile } : {}) });
+  return httpStatus({ supabaseUrl: url, publishableKey: key, fetchImpl, rpc: ACCEPT_NOTICE_RPC });
+}
+
+// A notice read that fails is no notice: the pending answer stands and nothing throws (section 2.4).
+export async function noticeOrNone(readNotice, resource, options) {
+  if (typeof readNotice !== 'function') return null;
+  try {
+    const notice = await readNotice(resource, options);
+    return plain(notice) && notice.status === 'pending' ? notice : null;
+  } catch { return null; }
+}
+
+// The five things of a notice, held to their shape; a notice without all of them is no notice.
+export function noticeOf(notice) {
+  if (!plain(notice)) return null;
+  const text = value => (typeof value === 'string' && value.trim() !== '' ? value : null);
+  const what = text(notice.what), why = text(notice.why), ifApproved = text(notice.if_approved), ifIgnored = text(notice.if_ignored);
+  const confirmPath = text(notice.confirm_path), expiresAt = text(notice.expires_at), expiresText = text(notice.expires_text);
+  if (!what || !why || !ifApproved || !ifIgnored || !confirmPath || (!expiresAt && !expiresText)) return null;
+  return { what, why, ifApproved, ifIgnored, confirmPath, expiresAt, expiresText };
+}
+
+// A pending answer plus what the notice read says: the door's own status answer keeps its shape (part A), so the notice is merged here.
+export function withNotice(answer, notice) {
+  if (!plain(answer) || answer.status !== 'pending' || !plain(notice)) return answer;
+  const read = noticeOf(notice.owner_notice);
+  const notifiedAt = TIME.test(notice.owner_notified_at ?? '') ? notice.owner_notified_at : null;
+  return { ...answer, ...(read ? { owner_notice: notice.owner_notice } : {}), ...(notifiedAt ? { owner_notified_at: notifiedAt } : {}) };
 }
 
 // An answer held to the contract and to the request it is read for ({ resource, requestSha256 }): { kind: 'none' | 'rejected' | 'expired' } |
@@ -142,7 +187,11 @@ export function readAnswer(answer, { resource, requestSha256 }) {
   if (answer.status === 'pending') {
     check(CONFIRM_PATH.test(answer.confirm_path ?? '') && TIME.test(answer.expires_at ?? '') && Number.isFinite(Date.parse(answer.expires_at)), 'ACCEPT_DOOR_ANSWER_REFUSED',
       { status: 'pending', confirm_path: answer.confirm_path ?? null, expires_at: answer.expires_at ?? null });
-    return { kind: 'pending', confirmUrl: `${CONFIRM_ORIGIN}${answer.confirm_path}`, expiresAt: answer.expires_at };
+    // The notice read (statusReader) merges the door's separate answer into these two keys; absent or malformed, there is no notice.
+    const notice = noticeOf(answer.owner_notice);
+    const notifiedAt = TIME.test(answer.owner_notified_at ?? '') ? answer.owner_notified_at : null;
+    return { kind: 'pending', confirmUrl: `${CONFIRM_ORIGIN}${answer.confirm_path}`, expiresAt: answer.expires_at,
+      ...(notice ? { ownerNotice: notice } : {}), ...(notifiedAt ? { ownerNotifiedAt: notifiedAt } : {}) };
   }
   if (answer.status !== 'accepted') return { kind: answer.status };
   check(UUID.test(answer.grant_id ?? '') && UUID.test(answer.receipt_id ?? '') && answer.grant_id !== answer.receipt_id, 'ACCEPT_DOOR_ANSWER_REFUSED',

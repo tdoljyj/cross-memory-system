@@ -2072,6 +2072,53 @@ test('契约文件在上一代之前加入又删除时报 FLEET_PREVIOUS_CONTRAC
   await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
 });
 
+// PLAN-owner-confirm-notify-20261205 §2.4、§4 第 3 项：请求开出后通知是否已到，seal 自己说出来。通知第一次读到 owner_notified_at 时
+// 再报一次 WAITING_OWNER 并写一行 FLEET_ACCEPTANCE_OWNER_NOTIFIED；开出满 5 分钟仍没有通知写一行 FLEET_ACCEPTANCE_OWNER_NOT_NOTIFIED。
+// 只告知：结果与退出码与现在相同，不挡发布。（修前必红：两行都不出现，onPending 只被调一次）
+const NOTICE_REQUEST_ID = '0b0b0b0b-1111-4111-8111-000000000001';
+const NOTIFIED_AT = '2026-11-27T03:00:30Z';
+const pendingWithin = expiresAt => (resource, base) => ({ ...base, status: 'pending', request_id: NOTICE_REQUEST_ID,
+  confirm_path: `/confirm/${NOTICE_REQUEST_ID}`, expires_at: expiresAt });
+
+test('通知读回后 seal 再报一次并写 OWNER_NOTIFIED：onPending 两次、第二次带通知时间，结果与退出码不变', async t => {
+  const { w, run, deps } = await publishWorld(t);
+  assert.equal((await run({}, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  const time = fakeTime('2026-11-27T03:00:00Z');
+  const pendings = [], notices = [];
+  let reads = 0;
+  w.door.answer = (resource, base) => {
+    reads++;
+    const answer = pendingWithin(w.door.expiresAt)(resource, base);
+    return reads > 1 ? { ...answer, owner_notified_at: NOTIFIED_AT } : answer;
+  };
+  const result = await w.sealDoor({ deps: { ...deps, clock: time.clock, sleep: time.sleep }, now: time.now, wait: 1,
+    onPending: pending => pendings.push(pending), onNotice: notice => notices.push(notice) });
+  assert.ok(reads > 1, `门被读了 ${reads} 次`);
+  assert.equal(pendings.length, 2, JSON.stringify(pendings));
+  assert.equal(Object.hasOwn(pendings[0], 'ownerNotifiedAt'), false);
+  assert.equal(pendings[1].ownerNotifiedAt, NOTIFIED_AT);
+  assert.deepEqual(notices.map(notice => notice.status), ['FLEET_ACCEPTANCE_OWNER_NOTIFIED']);
+  assert.equal(result.status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  assert.equal(publishModule.exitCodeOf(result), 0);
+  assert.ok(!(await w.assets()).some(asset => asset.name.endsWith('.acceptance.json')), '只告知：不封存、不写 Release');
+});
+
+test('一直不带通知时，开出满 5 分钟写一行 NOT_NOTIFIED，只告知、不改结果与退出码', async t => {
+  const { w, run, deps } = await publishWorld(t);
+  assert.equal((await run({}, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  const time = fakeTime('2026-11-27T04:00:00Z');
+  const pendings = [], notices = [];
+  w.door.answer = pendingWithin(w.door.expiresAt);
+  const result = await w.sealDoor({ deps: { ...deps, clock: time.clock, sleep: time.sleep }, now: time.now, wait: 6,
+    onPending: pending => pendings.push(pending), onNotice: notice => notices.push(notice) });
+  assert.ok(time.now - Date.parse('2026-11-27T04:00:00Z') >= 5 * 60_000, `假时钟只走到 ${(time.now - Date.parse('2026-11-27T04:00:00Z')) / 1000} 秒`);
+  assert.deepEqual(notices.map(notice => notice.status), ['FLEET_ACCEPTANCE_OWNER_NOT_NOTIFIED'], JSON.stringify(notices));
+  assert.ok(pendings.every(pending => !Object.hasOwn(pending, 'ownerNotifiedAt')), JSON.stringify(pendings));
+  assert.equal(result.status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  assert.equal(publishModule.exitCodeOf(result), 0);
+  assert.ok(!(await w.assets()).some(asset => asset.name.endsWith('.acceptance.json')), '只告知：不封存、不写 Release');
+});
+
 // PLAN-fleet-asset-size-cap-20261205 T4 (task c8e981aa): a node entry asset over the limit a resident before generation 37 downloads under
 // is refused before the Release while a registered node whose resident has reported holds a package before generation 37, or one the
 // registry cannot name. A node whose resident never reported does not count. The registry rows go through the real workflow side.

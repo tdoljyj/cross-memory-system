@@ -173,6 +173,15 @@ function actionText(view: Json | null | undefined, fallback?: unknown) {
   if (view && view.action_title) return String(view.action_title) + "（" + String(view.action ?? "") + "）";
   return String(view?.action ?? fallback ?? "");
 }
+// 五件事（确认什么、为什么只能你点、点了会怎样、不点会怎样、期限）由库里 owner_request_notice_v1 一处算出，
+// 推到设备的通知读的是同一份（迁移 20261206100000）。系统通知会截断正文，完整的以这里为准。旧服务没有 notice，不显示。
+type Notice = { what: string; why: string; if_approved: string; if_ignored: string; expires_text: string };
+const NOTICE_KEYS = ["what", "why", "if_approved", "if_ignored", "expires_text"] as const;
+function noticeOf(request: Json | null): Notice | null {
+  const notice = request && object(request.notice) ? request.notice : null;
+  return notice && NOTICE_KEYS.every(key => typeof notice[key] === "string" && notice[key] !== "") ? notice as Notice : null;
+}
+
 const PERMISSION_ACTION = "connection.permission";
 const ACTION_LABELS: Record<string, string> = { read: "读取", write: "新增和修改", close: "关闭和归档", restore: "恢复", audit: "查看审计回执", feedback_submit: "提交反馈", reader: "只读", developer: "可编辑（新上下文策略）", full: "全部操作（本次可用）" };
 const ENVIRONMENT_LABELS: Record<string, string> = { test: "测试环境", preview: "预览环境", production: "生产环境" };
@@ -493,6 +502,7 @@ export default function OwnerConfirmPage() {
 
   const view = issued?.view ?? null;
   const status = request ? String(request.status ?? "") : "";
+  const notice = noticeOf(request);
   const oldGrant = request && object(request.grant) ? request.grant : null;
   const canCorrect = requestId === "af1cabdb-5259-4ca3-94d3-133f1af122c8"
     && request?.action === "model.dataset_split.bootstrap" && status === "approved_once"
@@ -545,6 +555,11 @@ export default function OwnerConfirmPage() {
         <p className="context-muted">也可以先在 <Link href="/">BeamingFace 首页</Link> 登录，再重新打开这个链接。</p></section>
       : <>
         <p className="context-muted">已登录 {session.user.email || session.user.id} <button type="button" onClick={() => void signOut()}>退出</button></p>
+        {notice && !done && status === "pending" && <section aria-label="这次要你确认什么"><h2>{notice.what}</h2>
+          <dl><dt>为什么只能你点</dt><dd>{notice.why}</dd>
+            <dt>点了会怎样</dt><dd>{notice.if_approved}</dd>
+            <dt>不点会怎样</dt><dd>{notice.if_ignored}</dd>
+            <dt>期限</dt><dd>{notice.expires_text}</dd></dl></section>}
         {done?.kind === "granted" && permission && <section aria-label="已批准" role="status"><h2>已批准</h2>
           <p>权限已加到这个连接上。Agent 重试刚才被拒的操作即可，不用重新连接。</p>
           <p>可以在 <Link href="/oauth/connections">连接管理</Link> 随时收窄或撤销这个连接的权限。</p></section>}

@@ -54,7 +54,7 @@ const probes = {
       and ${bodyContains('declare fresh jsonb:=clued_private.fleet_delivery_registry_v1(c);')}
       and ${bodyContains("if token is null or token is distinct from fresh->>'snapshotToken' then")}`)}
     and ${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef
-      and ${bodyContains("k not in ('action','resources','run_id','run_attempt','delivery')")}
+      and ${bodyContains("k not in ('action','resources','run_id','run_attempt'")}
       and ${bodyContains(acceptanceGuard)}`)}`,
   pendingDelivery: `${procedure('fleet_node_target_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's'
       and (${bodyContains("n.revoked_at is null and " + pendingStates)}
@@ -163,6 +163,12 @@ const probes = {
   deliveryResidentRows: `${procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', "p.provolatile = 's' and not p.prosecdef")}
     and ${procedure('fleet_delivery_registry_v1(jsonb)', 'jsonb', `p.provolatile = 's' and ${callerCanExecute}
       and ${bodyContains("'nodes',clued_private.fleet_delivery_resident_rows_v1(identity.user_id,recipients),")}`)}`,
+  // The accept door takes the main commit into the request it opened or found, and the same request answers
+  // anonymously through clued_fleet_accept_notice_v1 for the Owner's notice.
+  ownerRequestNotify: `${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}
+      and ${bodyContains("or (p_input ? 'commit' and (jsonb_typeof(p_input->'commit') is distinct from 'string'")}
+      and ${bodyContains("set subject=jsonb_build_object('commit',p_input->>'commit')")}`)}
+    and to_regprocedure('public.clued_fleet_accept_notice_v1(text)') is not null`,
   // Targeted-test admissions: the row table, the issuing rule read from the node registration, and the connection's entry.
   targetedAdmission: `${relation('ci_targeted_admissions_v1', { admission_id: 'uuid', user_id: 'uuid', project_id: 'uuid', node_id: 'uuid',
     binding_id: 'uuid', repository_id: 'bigint', repository_name: 'text', head_sha: 'text', issued_at: 'timestamptz' })}

@@ -1,0 +1,511 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { GATEWAY_ROLE, assertGatewayCloseoutBoundary, setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
+
+// 通知 Owner 去确认（迁移 20261206100000_owner_request_notify_v1；设计 D:/w/tmp/PLAN-owner-confirm-notify-20261205.md
+// §2.1、§4 第 1 条；逐字改法 PLAN-owner-confirm-notify-20261205-db-edits）：每个要 Owner 点的动作都带三句话，缺一句插不进；
+// 一条请求的提醒（是什么、为什么只能 Owner 点、点了会怎样、不点会怎样、链接与北京时间的到期）只由库里一个函数算出；
+// “待通知”按请求表的状态算：待确认、未过期、Owner 有设备、还没送达过。Worker 网关取待通知、回报送达；
+// 接受门的匿名读另给提醒和送达时间。拒、过期、批、自动批准的请求都不再提醒。
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ACTION = 'fleet.accept';
+const REPO = 'tdoljyj/cross-memory-system';
+const uuid = () => crypto.randomUUID();
+const hash = () => crypto.randomBytes(32).toString('hex');
+const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+// The sign-in time in the session claims: a constant (grants need no recent sign-in, Decision 667f588b).
+const SIGNED_IN = 1795000000;
+const session = (sub, sessionId = 'sess-main', extra = {}) =>
+  ({ sub, role: 'authenticated', session_id: sessionId, aal: 'aal1',
+    amr: [{ method: 'password', timestamp: SIGNED_IN }], ...extra });
+const hex = (c) => c.repeat(64);
+const resource = (version, tar, request) => `fleet-node:${REPO}/${version}/${hex(tar)}/${hex(request)}`;
+const COMMIT = 'b46f8928' + 'c'.repeat(32);
+const NOTICE_KEYS = ['confirm_path', 'expires_at', 'expires_text', 'if_approved', 'if_ignored', 'what', 'why'];
+const FLEET_WHY = '新节点包要装到全部登记节点上，只能由 Owner 决定接受';
+const FLEET_IF_APPROVED = '全部登记节点原地升级，当班节点升级时 CI 暂停几分钟';
+const FLEET_IF_IGNORED = '发布命令一直等待，节点停在上一代；请求 24 小时后过期可重开';
+const RELEASE_TITLE = '运行生产发布（deploy 模式）';
+const PHONE = 'https://fcm.googleapis.com/fcm/send/phone-' + 'p'.repeat(20);
+const LAPTOP = 'https://wns2-db5p.notify.windows.com/w/?token=laptop+' + 'l'.repeat(20);
+const OTHER = 'https://updates.push.services.mozilla.com/wpush/v2/other-' + 'o'.repeat(20);
+// The Worker's own address (wrangler 的 CLUED_OWNER_NOTIFY_WAKE_URL)：库的触发器提交时向它发一个空的 POST。
+const WAKE_URL = 'https://clued.pixelgrav.com/api/owner-notify/wake';
+// A browser's PushSubscription.toJSON(): the P-256 public key (65 bytes, base64url, starts with B) and a 16-byte secret.
+const device = (endpoint) => {
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.generateKeys();
+  return { endpoint, expirationTime: null,
+    keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } };
+};
+// A VAPID pair as the Worker makes one: the public key uncompressed, the private scalar 32 bytes, both base64url.
+const vapidPair = () => {
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.generateKeys();
+  return { public_key: ecdh.getPublicKey().toString('base64url'), private_key: crypto.randomBytes(32).toString('base64url') };
+};
+const pushed = (d) => ({ endpoint: d.endpoint, p256dh: d.keys.p256dh, auth: d.keys.auth });
+const beijing = (iso) => `北京时间 ${new Date(Date.parse(iso) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ')} 前有效`;
+
+test('owner notify: every request the Owner must confirm is pushed once, with five facts, to the Owner\'s devices', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-owner-notify-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  const connect = async (role) => {
+    const client = server.getPgClient(); clients.push(client); await client.connect();
+    if (role) await client.query(`set role ${role}`);
+    return client;
+  };
+  try {
+    await startCluster(server);
+    const admin = await connect();
+    await admin.query(`create role anon nologin; create role authenticated nologin;
+      create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+      create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
+        banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as
+        $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as
+        $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    const names = (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql')).sort();
+    for (const name of names) {
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    await allowRawTestBindings(admin);
+
+    const owner = uuid();
+    const stranger = uuid();
+    await admin.query(`insert into auth.users(id,email,email_confirmed_at)
+      values($1,'owner-notify@example.invalid',now()),($2,'owner-notify-other@example.invalid',now())`, [owner, stranger]);
+    const oldRelease = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      values($1,'synthetic','old-release',$2,array['context:write'],array['*']) returning id`, [owner, hash()])).rows[0].id;
+    // The release identity of 20261119130000, as the fleet acceptance test registers it.
+    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
+      values($1,null,'global','binding_role_set','binding_role','fixture',1,'{}'::jsonb) returning id`, [owner])).rows[0].id;
+    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
+      values($1,$2,'release-door',now(),$3)`, [owner, oldRelease, roleReceipt]);
+    await admin.query('select clued_private.release_door_install_v1($1)', [REPO]);
+
+    const anon = await connect('anon');
+    const human = await connect('authenticated');
+    const service = await connect('service_role');
+    const gateway = await connect();
+    await setWorkerGatewayCaller(gateway);
+    // PostgREST passes the gateway's Bearer in request.headers; the RPC's first argument is its SHA-256.
+    const TOKEN = 'gateway-' + hash();
+    await gateway.query("select set_config('request.headers',$1,false)", [JSON.stringify({ authorization: 'Bearer ' + TOKEN })]);
+
+    const value = async (client, sql, params = []) => (await client.query(sql, params)).rows[0].v;
+    const native = async (name, input, claims = session(owner)) => {
+      await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
+        [claims.sub ?? '', JSON.stringify(claims)]);
+      return (await human.query(`select public.${name}($1) v`, [input])).rows[0].v;
+    };
+    const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
+    const issued = (result) => { assert.equal(result.status, 'issued', JSON.stringify(result)); return result; };
+    const fails = async (promise, code, message) => {
+      await assert.rejects(promise, (error) => {
+        assert.equal(error.code, code, error.message);
+        assert.match(error.message, message);
+        return true;
+      });
+    };
+    // The release workflow's database login is the migration login: this test's admin connection.
+    const door = (input) => value(admin, 'select clued_private.fleet_accept_door_v1($1) v', [JSON.stringify(input)]);
+    const ask = (res, extra = {}) => door({ action: ACTION, resources: [res], run_id: '4242', run_attempt: '1', ...extra });
+    const read = (res) => value(anon, 'select public.clued_fleet_accept_status_v1($1) v', [res]);
+    const noticeOf = (res) => value(anon, 'select public.clued_fleet_accept_notice_v1($1) v', [res]);
+    const publicRequest = (id) => value(admin,
+      'select clued_private.owner_request_public_v1(r) v from clued_private.owner_requests_v1 r where r.id=$1', [id]);
+    const noticeFor = (row) => value(admin, `select clued_private.owner_request_notice_v1(
+      jsonb_populate_record(null::clued_private.owner_requests_v1,$1::jsonb)) v`, [JSON.stringify(row)]);
+    const subject = (id) => value(admin, 'select subject v from clued_private.owner_requests_v1 where id=$1', [id]);
+    const gatewayRpc = (name, input, proof = sha(TOKEN), client = gateway) =>
+      value(client, `select public.${name}($1,$2::jsonb) v`, [proof, JSON.stringify(input)]);
+    const due = (input = {}) => gatewayRpc('clued_owner_notify_due_v1', input);
+    const report = (results) => gatewayRpc('clued_owner_notify_report_v1', { results });
+    const dueIds = async () => (await due()).requests.map((r) => r.request_id);
+    const subscribe = (input, claims = session(owner)) => native('clued_owner_notify_subscribe_v1', input, claims);
+    const unsubscribe = (input, claims = session(owner)) => native('clued_owner_notify_unsubscribe_v1', input, claims);
+    const notifyStatus = (input = {}, claims = session(owner)) => native('clued_owner_notify_status_v1', input, claims);
+    const issue = (requestId) => native('clued_owner_grant_confirmation_issue_v1', { request_id: requestId, choice: 'once' });
+    const approve = async (requestId) => {
+      const token = issued(await issue(requestId));
+      return native('clued_owner_grant_v1', { confirmation_token: token.confirmation_token, view_digest: token.view_digest });
+    };
+    const actions = async () => (await admin.query(`select action,owner_why,if_approved,if_ignored
+      from clued_private.owner_grant_actions order by action`)).rows;
+    const delivery = async (id) => (await admin.query(`select first_sent_at,to_jsonb(first_sent_at) sent_json,devices,last_error
+      from clued_private.owner_notify_deliveries_v1 where request_id=$1`, [id])).rows[0];
+    const devicesOf = (user) => value(admin,
+      'select count(*)::int v from clued_private.owner_notify_subscriptions_v1 where user_id=$1', [user]);
+    // 测试集群没有 pg_net：桩 net.http_post 每次调用记一行，用来数唤醒发了几次、发给谁。
+    const wakeCalls = async () => (await admin.query(
+      'select url, body from clued_private.owner_notify_wake_calls_v1 order by seq')).rows;
+
+    const R1 = resource('18.0.0', 'a', 'b');
+    let first;
+    let phone;
+    let laptop;
+
+    await t.test('1. 每个动作都带三句话；提醒五件事齐全；时间写北京时间', async () => {
+      const rows = await actions();
+      assert.equal(rows.length, 13, 'the thirteen registered actions');
+      for (const row of rows) {
+        for (const key of ['owner_why', 'if_approved', 'if_ignored']) {
+          assert.ok(typeof row[key] === 'string' && row[key].length >= 1 && row[key].length <= 200, `${row.action} ${key}`);
+        }
+      }
+      assert.deepEqual(rows.find((row) => row.action === ACTION),
+        { action: ACTION, owner_why: FLEET_WHY, if_approved: FLEET_IF_APPROVED, if_ignored: FLEET_IF_IGNORED });
+      // A new action without the three sentences cannot be registered; none of them may be emptied or run long.
+      for (const column of ['owner_why', 'if_approved', 'if_ignored']) {
+        for (const text of [null, '', '长'.repeat(201)]) {
+          await assert.rejects(admin.query(`update clued_private.owner_grant_actions set ${column}=$1 where action=$2`, [text, ACTION]),
+            /owner_grant_actions_notice_check/, `${column} ${String(text).length}`);
+        }
+      }
+      await assert.rejects(admin.query(`insert into clued_private.owner_grant_actions(action,doors,title,risk)
+        values('test.no_sentences',array['test'],'测试','high')`), /owner_grant_actions_notice_check/);
+      await admin.query('begin');
+      try {
+        await admin.query(`insert into clued_private.owner_grant_actions(action,doors,title,risk,owner_why,if_approved,if_ignored)
+          values('test.with_sentences',array['test'],'测试','high','为什么','点了','不点')`);
+      } finally { await admin.query('rollback'); }
+
+      // The five facts, from one function. A package of generation 37, built from a main commit.
+      const id = uuid();
+      let notice = await noticeFor({ id, action: ACTION, resources: [resource('g000037', 'a', 'b')],
+        expires_at: '2026-12-06T16:30:00Z', subject: { commit: COMMIT } });
+      assert.deepEqual(Object.keys(notice).sort(), NOTICE_KEYS);
+      assert.deepEqual([notice.what, notice.why, notice.if_approved, notice.if_ignored, notice.confirm_path, notice.expires_text],
+        ['第 37 代通用节点包，从 main b46f8928 打的', FLEET_WHY, FLEET_IF_APPROVED, FLEET_IF_IGNORED, `/confirm/${id}`,
+          '北京时间 2026-12-07 00:30 前有效']);
+      assert.equal(Date.parse(notice.expires_at), Date.parse('2026-12-06T16:30:00Z'));
+      // A version that is not a generation, no commit known: the version itself.
+      notice = await noticeFor({ id, action: ACTION, resources: [R1], expires_at: '2026-12-06T16:30:00Z' });
+      assert.equal(notice.what, '通用节点包 18.0.0');
+      // Any other action: its title and the first resource, and how many there are.
+      notice = await noticeFor({ id, action: 'release.production',
+        resources: [`repo:${REPO}/${'a'.repeat(40)}`, `repo:${REPO}/${'b'.repeat(40)}`], expires_at: '2026-12-06T16:30:00Z' });
+      assert.equal(notice.what, `${RELEASE_TITLE}：repo:${REPO}/${'a'.repeat(40)} 等 2 项`);
+      assert.deepEqual(Object.keys(notice).sort(), NOTICE_KEYS);
+      for (const key of ['why', 'if_approved', 'if_ignored']) assert.ok(notice[key].length > 0, key);
+    });
+
+    await t.test('2. fleet.accept 的门收 main 提交；待确认的请求进待通知，带提醒', async () => {
+      for (const commit of ['B46F8928' + 'c'.repeat(32), 'b46f8928' + 'c'.repeat(31), 'b46f8928' + 'c'.repeat(33), 'b46f8928', 1, null, ['x']]) {
+        await fails(ask(R1, { commit }), '22023', /fleet_accept_door_input_invalid/);
+      }
+      first = await ask(R1, { commit: COMMIT });
+      assert.equal(first.status, 'pending', JSON.stringify(first));
+      // The door's answer keeps its keys: previous generations read it key for key.
+      assert.deepEqual(Object.keys(first).sort(), ['action', 'archive_sha256', 'confirm_path', 'expires_at', 'repository', 'request_id',
+        'request_sha256', 'resources', 'status', 'version']);
+      assert.deepEqual(await read(R1), first);
+      assert.deepEqual(await subject(first.request_id), { commit: COMMIT });
+      // Asked again, with another commit or none: the same request, the first commit kept.
+      assert.deepEqual(await ask(R1, { commit: 'd'.repeat(40) }), first);
+      assert.deepEqual(await ask(R1), first);
+      assert.deepEqual(await subject(first.request_id), { commit: COMMIT });
+
+      // No device yet: nothing to push, and no key yet.
+      assert.deepEqual(await due(), { status: 'ok', vapid: null, requests: [] });
+      phone = device(PHONE);
+      assert.deepEqual(await subscribe(phone), { status: 'committed', devices: 1 });
+      const listed = await due();
+      assert.equal(listed.vapid, null);
+      // 页面读的公钥与设备数：Worker 交钥匙之前公钥为 null，按钮置灰。
+      assert.deepEqual(await notifyStatus(), { status: 'ok', public_key: null, devices: 1 });
+      assert.equal(listed.requests.length, 1);
+      const [entry] = listed.requests;
+      assert.deepEqual(Object.keys(entry).sort(), ['devices', 'notice', 'request_id']);
+      assert.equal(entry.request_id, first.request_id);
+      assert.deepEqual(entry.devices, [pushed(phone)]);
+      assert.deepEqual(Object.keys(entry.notice).sort(), NOTICE_KEYS);
+      assert.deepEqual([entry.notice.what, entry.notice.why, entry.notice.if_approved, entry.notice.if_ignored,
+        entry.notice.confirm_path, entry.notice.expires_text],
+      ['通用节点包 18.0.0，从 main b46f8928 打的', FLEET_WHY, FLEET_IF_APPROVED, FLEET_IF_IGNORED, first.confirm_path,
+        beijing(first.expires_at)]);
+      assert.equal(Date.parse(entry.notice.expires_at), Date.parse(first.expires_at));
+      // The same five facts everywhere: the fleet acceptance's anonymous notice, the request, the Owner's list.
+      assert.deepEqual(await noticeOf(R1),
+        { status: 'pending', request_id: first.request_id, owner_notice: entry.notice, owner_notified_at: null });
+      const shown = await publicRequest(first.request_id);
+      assert.deepEqual([shown.notice, shown.notified_at], [entry.notice, null]);
+      const mine = (await native('clued_owner_grants_list_v1', {})).pending_requests.find((r) => r.request_id === first.request_id);
+      assert.deepEqual([mine.notice, mine.notified_at], [entry.notice, null]);
+    });
+
+    await t.test('3. VAPID 密钥先写者定', async () => {
+      const good = vapidPair();
+      for (const input of [[], 'x', { other: 1 }, { vapid: 'x' }, { vapid: {} }, { vapid: { public_key: good.public_key } },
+        { vapid: { ...good, extra: 1 } }, { vapid: { ...good, public_key: 'A' + good.public_key.slice(1) } },
+        { vapid: { ...good, public_key: good.public_key.slice(1) } }, { vapid: { ...good, private_key: good.private_key + 'A' } },
+        { vapid: { ...good, private_key: good.private_key.slice(1) + '=' } }, { vapid: { ...good, private_key: 1 } }]) {
+        await fails(due(input), '22023', /owner_notify_input_invalid/);
+      }
+      assert.equal(await value(admin, 'select count(*)::int v from clued_private.owner_notify_vapid_v1'), 0);
+      const second = vapidPair();
+      assert.deepEqual((await due({ vapid: good })).vapid, good);
+      assert.deepEqual(await notifyStatus(), { status: 'ok', public_key: good.public_key, devices: 1 });
+      assert.deepEqual((await due({ vapid: second })).vapid, good, 'the first key written stays');
+      assert.deepEqual((await due()).vapid, good);
+      assert.equal(await value(admin, 'select count(*)::int v from clued_private.owner_notify_vapid_v1'), 1);
+    });
+
+    await t.test('4. 回报送达：推送服务答不在的设备删掉；送达一次就不再提醒', async () => {
+      const id = first.request_id;
+      laptop = device(LAPTOP);
+      assert.deepEqual(await subscribe(laptop), { status: 'committed', devices: 2 });
+      const item = (extra = {}) => ({ request_id: id, ok: [], gone: [], error: null, ...extra });
+      for (const input of ['x', [], {}, { results: {} }, { results: [], more: 1 }, { results: [1] },
+        { results: [{ request_id: id, ok: [], gone: [] }] }, { results: [item({ request_id: 'x' })] },
+        { results: [item({ request_id: id.toUpperCase() })] }, { results: [item({ ok: 'x' })] }, { results: [item({ ok: [1] })] },
+        { results: [item({ gone: [null] })] }, { results: [item({ error: 1 })] }, { results: [item({ extra: 1 })] },
+        // One bad item: nothing of the report applies, not even the good item before it.
+        { results: [item({ ok: [LAPTOP] }), item({ ok: 'x' })] }]) {
+        await fails(gatewayRpc('clued_owner_notify_report_v1', input), '22023', /owner_notify_input_invalid/);
+      }
+      assert.equal(await delivery(id), undefined, 'a refused report records nothing');
+      assert.equal(await devicesOf(owner), 2);
+
+      // The phone's push service says it is gone: the device is removed; nothing sent yet, so still due.
+      assert.deepEqual(await report([item({ gone: [PHONE], error: 'fcm 410' })]), { status: 'ok', recorded: 1 });
+      assert.equal(await devicesOf(owner), 1);
+      let row = await delivery(id);
+      assert.deepEqual([row.first_sent_at, row.devices, row.last_error], [null, 0, 'fcm 410']);
+      assert.deepEqual((await due()).requests.map((r) => [r.request_id, r.devices]), [[id, [pushed(laptop)]]]);
+      assert.equal((await noticeOf(R1)).owner_notified_at, null);
+
+      // The laptop took it: delivered, never pushed again.
+      assert.deepEqual(await report([item({ ok: [LAPTOP] })]), { status: 'ok', recorded: 1 });
+      row = await delivery(id);
+      assert.ok(row.first_sent_at instanceof Date, 'first_sent_at is set');
+      assert.deepEqual([row.devices, row.last_error], [1, null]);
+      assert.deepEqual(await dueIds(), [], 'delivered once: not due again');
+      assert.equal((await noticeOf(R1)).owner_notified_at, row.sent_json);
+      assert.equal((await publicRequest(id)).notified_at, row.sent_json);
+      assert.equal(await value(admin, `select last_ok_at is not null v from clued_private.owner_notify_subscriptions_v1
+        where user_id=$1 and endpoint=$2`, [owner, LAPTOP]), true);
+
+      // A later report keeps the first delivery time and the most devices; the last error is the latest.
+      // Another account's endpoint is not the Owner's device; an unknown request records nothing.
+      assert.deepEqual(await report([item({ ok: [OTHER], error: 'late' }), { request_id: uuid(), ok: [], gone: [], error: null }]),
+        { status: 'ok', recorded: 1 });
+      const later = await delivery(id);
+      assert.deepEqual([later.sent_json, later.devices, later.last_error], [row.sent_json, 1, 'late']);
+    });
+
+    await t.test('5. 拒、过期、批了的请求都不再提醒', async () => {
+      const V19 = resource('19.0.0', 'c', 'd');
+      const V20 = resource('20.0.0', '1', '2');
+      const V21 = resource('21.0.0', '3', '4');
+      const r19 = await ask(V19);
+      const r20 = await ask(V20);
+      const r21 = await ask(V21);
+      for (const r of [r19, r20, r21]) assert.equal(r.status, 'pending', JSON.stringify(r));
+      assert.deepEqual(await dueIds(), [r19.request_id, r20.request_id, r21.request_id], 'oldest first');
+      assert.equal((await due()).requests[0].notice.what, '通用节点包 19.0.0');
+      committed(await native('clued_owner_request_reject_v1', { request_id: r19.request_id }));
+      await admin.query(`update clued_private.owner_requests_v1 set
+        created_at=statement_timestamp()-interval '2 seconds',
+        expires_at=statement_timestamp()-interval '1 second'
+        where id=$1`, [r20.request_id]);
+      committed(await approve(r21.request_id));
+      assert.deepEqual(await dueIds(), []);
+      assert.deepEqual(await noticeOf(V19), { status: 'rejected' });
+      assert.deepEqual(await noticeOf(V20), { status: 'expired' });
+      assert.deepEqual(await noticeOf(V21), { status: 'accepted' });
+      assert.deepEqual(await noticeOf(resource('22.0.0', '5', '6')), { status: 'none' });
+    });
+
+    await t.test('6. 自动批准的请求不进提醒', async () => {
+      const given = await value(admin, 'select clued_private.release_door_v1($1) v',
+        [JSON.stringify({ action: 'release.production', resources: [`repo:${REPO}/${'e'.repeat(40)}`] })]);
+      assert.deepEqual([given.status, given.consumed], ['ok', true], JSON.stringify(given));
+      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_requests_v1
+        where action='release.production' and status='pending'`), 0);
+      assert.deepEqual(await dueIds(), []);
+    });
+
+    await t.test('7. 权限：设备只由 Owner 本人登录会话开关；网关两接口只给 Worker 网关；匿名只读提醒', async () => {
+      await fails(subscribe(device(PHONE), session(owner, 'sess-main', { client_id: 'some-agent' })), '42501',
+        /direct_human_session_required/);
+      await assert.rejects(anon.query('select public.clued_owner_notify_subscribe_v1($1)', [device(PHONE)]), /permission denied/);
+      const good = device(PHONE);
+      for (const input of [{}, { endpoint: PHONE }, { ...good, endpoint: 'http://fcm.googleapis.com/fcm/send/x' },
+        { ...good, endpoint: 'https://push.example.invalid/x' }, { ...good, endpoint: 'https://fcm.googleapis.com.example.invalid/x' },
+        { ...good, endpoint: 'https://a.b.notify.windows.com/x' }, { ...good, endpoint: 'https://fcm.googleapis.com/' },
+        { ...good, endpoint: 'https://fcm.googleapis.com/a b' }, { ...good, endpoint: 1 },
+        { ...good, keys: { ...good.keys, p256dh: 'A' + good.keys.p256dh.slice(1) } },
+        { ...good, keys: { ...good.keys, p256dh: good.keys.p256dh.slice(1) } },
+        { ...good, keys: { ...good.keys, auth: good.keys.auth.slice(1) } },
+        { ...good, keys: { ...good.keys, auth: good.keys.auth.slice(1) + '=' } },
+        { ...good, keys: { ...good.keys, extra: 'x' } }, { ...good, keys: { p256dh: good.keys.p256dh } }, { ...good, keys: [] },
+        { ...good, expirationTime: 'soon' }, { ...good, extra: 1 }]) {
+        await fails(subscribe(input), '22023', /owner_notify_subscription_invalid/);
+      }
+      assert.equal(await devicesOf(owner), 1);
+      // The same endpoint again replaces its keys, it is not a second device.
+      phone = device(PHONE);
+      assert.deepEqual(await subscribe(phone), { status: 'committed', devices: 2 });
+      const renewed = device(PHONE);
+      assert.deepEqual(await subscribe({ ...renewed, expirationTime: 1767225600000 }), { status: 'committed', devices: 2 });
+      assert.deepEqual((await admin.query(`select p256dh,auth from clued_private.owner_notify_subscriptions_v1
+        where user_id=$1 and endpoint=$2`, [owner, PHONE])).rows, [{ p256dh: renewed.keys.p256dh, auth: renewed.keys.auth }]);
+      // Another account's devices are its own.
+      assert.deepEqual(await subscribe(device(OTHER), session(stranger)), { status: 'committed', devices: 1 });
+      assert.equal(await devicesOf(owner), 2);
+      for (const input of [{}, { endpoint: 1 }, { endpoint: PHONE, keys: {} }]) {
+        await fails(unsubscribe(input), '22023', /owner_notify_subscription_invalid/);
+      }
+      assert.deepEqual(await unsubscribe({ endpoint: OTHER }), { status: 'committed', removed: 0, devices: 2 });
+      assert.deepEqual(await unsubscribe({ endpoint: PHONE }), { status: 'committed', removed: 1, devices: 1 });
+      assert.equal(await devicesOf(stranger), 1);
+      // 读公钥与设备数：只给 Owner 本人登录会话；各数各的设备；输入只收 {}。
+      const vapidPublic = await value(admin, 'select public_key v from clued_private.owner_notify_vapid_v1');
+      assert.deepEqual(await notifyStatus(), { status: 'ok', public_key: vapidPublic, devices: 1 });
+      assert.deepEqual(await notifyStatus({}, session(stranger)), { status: 'ok', public_key: vapidPublic, devices: 1 });
+      for (const input of [{ endpoint: PHONE }, { public_key: vapidPublic }]) {
+        await fails(notifyStatus(input), '22023', /owner_notify_input_invalid/);
+      }
+      await fails(notifyStatus({}, session(owner, 'sess-main', { client_id: 'some-agent' })), '42501', /direct_human_session_required/);
+      await assert.rejects(anon.query('select public.clued_owner_notify_status_v1($1)', [{}]), /permission denied/);
+
+      const inputs = { clued_owner_notify_due_v1: {}, clued_owner_notify_report_v1: { results: [] } };
+      for (const [name, input] of Object.entries(inputs)) {
+        for (const client of [anon, human, service]) {
+          await assert.rejects(client.query(`select public.${name}($1,$2::jsonb)`, [sha(TOKEN), JSON.stringify(input)]),
+            /permission denied/, name);
+        }
+        await fails(gatewayRpc(name, input, sha('other')), '42501', /worker_gateway_required/);
+        await fails(gatewayRpc(name, input, sha(TOKEN), admin), '42501', /worker_gateway_required/);
+      }
+
+      const RPCS = [['public.clued_owner_notify_subscribe_v1(jsonb)', 'authenticated'],
+        ['public.clued_owner_notify_unsubscribe_v1(jsonb)', 'authenticated'],
+        ['public.clued_owner_notify_status_v1(jsonb)', 'authenticated'],
+        ['public.clued_owner_notify_due_v1(text,jsonb)', GATEWAY_ROLE], ['public.clued_owner_notify_report_v1(text,jsonb)', GATEWAY_ROLE],
+        ['public.clued_fleet_accept_notice_v1(text)', 'anon'],
+        ['clued_private.owner_request_notice_v1(clued_private.owner_requests_v1)', null],
+        ['clued_private.owner_notify_wake_v1()', null],
+        ['clued_private.owner_notify_endpoint_ok_v1(text)', null]];
+      for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
+        for (const [signature, allowed] of RPCS) {
+          assert.equal(await value(admin, "select has_function_privilege($1,$2,'EXECUTE') v", [role, signature]), role === allowed,
+            `${role} ${signature}`);
+        }
+        for (const table of ['owner_notify_subscriptions_v1', 'owner_notify_deliveries_v1', 'owner_notify_vapid_v1',
+          'owner_notify_wake_url_v1']) {
+          assert.equal(await value(admin, "select has_table_privilege($1,$2,'SELECT') v", [role, 'clued_private.' + table]), false,
+            `${role} ${table}`);
+        }
+      }
+      await assertGatewayCloseoutBoundary(admin);
+    });
+
+    // 8 到 11：库里出事件、Worker 当场推（设计 PLAN-owner-confirm-notify-20261205-trigger.md 的推荐方案 (c)）。
+    // 测试集群没有 pg_net，所以“装不上”这一条由集群本身验证，其余用例用一个同签名的桩 net.http_post。
+    await t.test('8. 集群里没有 pg_net：迁移照装上，触发器函数在，开请求不受影响', async () => {
+      assert.equal(await value(admin, "select count(*)::int v from pg_namespace where nspname='net'"), 0,
+        '测试集群里没有 pg_net，也没有 net schema');
+      assert.equal(await value(admin, `select count(*)::int v from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+        where n.nspname='clued_private' and p.proname='owner_notify_wake_v1'`), 1, '触发器函数照建，缺扩展只告警');
+      const V23 = resource('23.0.0', '9', 'a');
+      const opened = await ask(V23);
+      assert.equal(opened.status, 'pending', JSON.stringify(opened));
+      assert.equal(await value(admin, 'select count(*)::int v from clued_private.owner_requests_v1 where id=$1',
+        [opened.request_id]), 1);
+    });
+
+    await t.test('9. 交入唤醒地址后，请求一经开出（门的 psql 那条路）就唤醒一次', async () => {
+      // 同签名的桩：记下每次调用。生产里这是 pg_net，请求随事务提交才发。
+      await admin.query(`create schema net;
+        create table clued_private.owner_notify_wake_calls_v1(seq bigserial primary key,url text not null,
+          body jsonb,at timestamptz not null default clock_timestamp());
+        create function net.http_post(url text, body jsonb) returns bigint language plpgsql as $stub$
+        begin
+          insert into clued_private.owner_notify_wake_calls_v1(url,body) values(url,body);
+          return 1;
+        end $stub$`);
+      for (const input of [{ wake_url: 'http://clued.pixelgrav.com/api/owner-notify/wake' },
+        { wake_url: 'https://clued.pixelgrav.com/api/owner-notify/' },
+        { wake_url: 'https://clued.pixelgrav.com/api/owner-notify/wake?x=1' },
+        { wake_url: 1 }, { wake_url: null }, { other: 1 }]) {
+        await fails(due(input), '22023', /owner_notify_input_invalid/);
+      }
+      assert.deepEqual(await wakeCalls(), [], '交一个坏地址不落任何东西');
+      // Worker 每一拍都交一次（地址只有 wrangler 一处来源），最后一刻交入的为准。
+      assert.equal((await due({ wake_url: WAKE_URL })).status, 'ok');
+      const V23 = resource('23.1.0', 'b', 'c');
+      const opened = await ask(V23, { commit: COMMIT });
+      assert.equal(opened.status, 'pending', JSON.stringify(opened));
+      assert.deepEqual(await wakeCalls(), [{ url: WAKE_URL, body: {} }], '正好一次，地址就是交入的那个');
+      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_requests_v1
+        where status='pending' and id=$1`, [opened.request_id]), 1);
+    });
+
+    await t.test('10. Owner 没有设备、自动批准、事务回滚：一次都不唤醒', async () => {
+      assert.equal((await wakeCalls()).length, 1);
+      // 没有设备就没东西可推：此时开请求不发唤醒。
+      assert.deepEqual(await unsubscribe({ endpoint: LAPTOP }), { status: 'committed', removed: 1, devices: 0 });
+      const V23 = resource('23.2.0', 'd', 'e');
+      assert.equal((await ask(V23)).status, 'pending');
+      assert.equal((await wakeCalls()).length, 1, 'Owner 没有设备：零次');
+      assert.deepEqual(await subscribe(laptop), { status: 'committed', devices: 1 });
+      // 自动批准的请求根本不进待确认：没有要提醒的东西。
+      const given = await value(admin, 'select clued_private.release_door_v1($1) v',
+        [JSON.stringify({ action: 'release.production', resources: [`repo:${REPO}/${'f'.repeat(40)}`] })]);
+      assert.deepEqual([given.status, given.consumed], ['ok', true], JSON.stringify(given));
+      assert.equal((await wakeCalls()).length, 1, '自动批准：零次');
+      // 回滚：pg_net 的请求随事务提交才发，回滚就不发。
+      const V24 = resource('24.0.0', '1', '2');
+      await admin.query('begin');
+      try {
+        assert.equal((await ask(V24)).status, 'pending');
+        assert.equal((await wakeCalls()).length, 1, '提交之前还不发');
+      } finally { await admin.query('rollback'); }
+      assert.equal((await wakeCalls()).length, 1, '回滚就不发');
+      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_requests_v1
+        where resources[1]=$1`, [V24]), 0);
+    });
+
+    await t.test('11. 唤醒出错（net.http_post 抛错）只当没做，请求照常开出、照常待确认', async () => {
+      await admin.query(`create or replace function net.http_post(url text, body jsonb) returns bigint
+        language plpgsql as $stub$
+        begin raise exception 'wake_push_down'; end $stub$`);
+      const V24 = resource('24.1.0', '3', '4');
+      const opened = await ask(V24);
+      assert.equal(opened.status, 'pending', JSON.stringify(opened));
+      assert.equal(await value(admin, 'select status v from clued_private.owner_requests_v1 where id=$1',
+        [opened.request_id]), 'pending');
+      assert.equal((await wakeCalls()).length, 1, '出错的那次没有记下任何调用');
+      // 交回能记的桩，把一个请求留给后续观察也不发错地址。
+      await admin.query(`create or replace function net.http_post(url text, body jsonb) returns bigint
+        language plpgsql as $stub$
+        begin insert into clued_private.owner_notify_wake_calls_v1(url,body) values(url,body); return 1; end $stub$`);
+    });
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
+});

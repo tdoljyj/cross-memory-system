@@ -20,6 +20,7 @@ const MESSAGES: Record<string, string> = {
   owner_auto_approve_version_conflict: "设置已在别处更新，已显示最新状态。请确认后再操作。",
   owner_auto_approve_session_id_required: "请重新登录 BeamingFace 后再修改自动审批。",
   owner_auto_approve_successor_required: "自动审批设置已更新，请刷新页面。",
+  owner_notify_subscription_invalid: "这个浏览器给的推送地址不在支持的推送服务里（Chrome、Edge、Firefox、Safari），这台设备暂时收不到通知。",
 };
 class RequestFailure extends Error {
   constructor(message: string, readonly autoApproval?: unknown) { super(message); }
@@ -58,6 +59,35 @@ const list = (value: unknown) => Array.isArray(value) ? value.map(String) : [];
 // row to "授权 a0e3b847" or "申请 f6b2000e" without reading whole UUIDs.
 const shortId = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}-/i.test(value) ? value.slice(0, 8).toLowerCase() : "";
 
+// 确认通知（任务 76b9825e；设计 D:/w/tmp/PLAN-owner-confirm-notify-20261205.md §2.3）。只收推送、不接管任何页面：
+// scope 是一个不对应页面的路径。公钥由库给（clued_owner_notify_status_v1），Worker 首次运行前为 null。
+type PushState = { publicKey: string | null; devices: number; here: string | null };
+const SW_PATH = "/owner-notify-sw.js";
+const SW_SCOPE = "/owner-notify/";
+function pushAvailable() {
+  return typeof window !== "undefined" && typeof navigator !== "undefined" && "serviceWorker" in navigator
+    && "PushManager" in window && "Notification" in window;
+}
+function applicationServerKey(text: string) {
+  const standard = text.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(standard + "=".repeat((4 - (standard.length % 4)) % 4));
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+// navigator.serviceWorker.ready 只等管着本页的那个，本页不在 /owner-notify/ 之下：自己等到 activated。
+async function activeRegistration(): Promise<ServiceWorkerRegistration> {
+  const registration = await navigator.serviceWorker.register(SW_PATH, { scope: SW_SCOPE });
+  const worker = registration.installing ?? registration.waiting;
+  if (!registration.active && worker) {
+    await new Promise<void>((resolve, reject) => {
+      worker.addEventListener("statechange", () => {
+        if (worker.state === "activated") resolve();
+        else if (worker.state === "redundant") reject(new RequestFailure("通知组件没装上，请刷新后重试。"));
+      });
+    });
+  }
+  return registration;
+}
+
 export default function OwnerGrantsPage() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
@@ -68,6 +98,7 @@ export default function OwnerGrantsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [auto, setAuto] = useState<Json | null>(null);
+  const [push, setPush] = useState<PushState | null>(null);
   const current = useRef<Session | null>(null);
   const epoch = useRef(0);
 
@@ -80,13 +111,13 @@ export default function OwnerGrantsPage() {
       current.current = next; setSession(next); setReady(true);
       if (!changed) return;
       ++epoch.current;
-      setGrants(null); setPackages([]); setRequests([]); setAuto(null); setError(""); setNotice(""); setWorking(false);
+      setGrants(null); setPackages([]); setRequests([]); setAuto(null); setError(""); setNotice(""); setWorking(false); setPush(null);
     });
     return () => { disposed = true; ++lifetime.current; data.subscription.unsubscribe(); };
   }, []);
 
   useEffect(() => {
-    if (session) void load();
+    if (session) { void load(); void loadPush(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.user.id]);
 
@@ -139,6 +170,71 @@ export default function OwnerGrantsPage() {
     } finally { if (epoch.current === generation) setWorking(false); }
   }
 
+  async function loadPush() {
+    if (!pushAvailable()) return;
+    const generation = epoch.current;
+    try {
+      const value = await rpc("clued_owner_notify_status_v1", {});
+      const registration = await navigator.serviceWorker.getRegistration(SW_SCOPE);
+      const subscription = registration ? await registration.pushManager.getSubscription() : null;
+      if (epoch.current !== generation) return;
+      setPush({ publicKey: typeof value.public_key === "string" ? value.public_key : null,
+        devices: Number(value.devices) || 0, here: subscription?.endpoint ?? null });
+    } catch (failure) {
+      if (epoch.current === generation) setError(failure instanceof RequestFailure ? failure.message : "暂时无法读取通知状态。");
+    }
+  }
+
+  async function enablePush() {
+    const clicked = current.current;
+    const publicKey = push?.publicKey;
+    if (!clicked || working || !publicKey || !pushAvailable()) return;
+    const generation = epoch.current;
+    setWorking(true); setError(""); setNotice("");
+    try {
+      // 权限框只在这一下点击里弹得出来：先问权限，再做别的。
+      if ((await window.Notification.requestPermission()) !== "granted") {
+        throw new RequestFailure("浏览器没有允许通知。请在地址栏左边的网站设置里把“通知”改成允许，再点一次。");
+      }
+      const registration = await activeRegistration();
+      const subscription = await registration.pushManager.getSubscription()
+        ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(publicKey) });
+      const value = await rpc("clued_owner_notify_subscribe_v1", JSON.parse(JSON.stringify(subscription)) as Json, clicked.access_token);
+      if (epoch.current !== generation) return;
+      if (value.status !== "committed") throw new RequestFailure("服务返回了无法识别的结果，请刷新后查看。");
+      setPush({ publicKey, devices: Number(value.devices) || 0, here: subscription.endpoint });
+      setNotice("这台设备已开通知。以后有要你确认的请求，会直接弹到这里，点开就是确认页。");
+      // 本机先弹一条：系统把这个浏览器的通知静音了，这里就看得出来。只是提示，弹不出不算没开成。
+      await registration.showNotification("确认通知已在这台设备打开",
+        { body: "以后要你确认的请求会这样弹出，点开直达确认页。", tag: "owner-notify-test" }).catch(() => undefined);
+    } catch (failure) {
+      if (epoch.current === generation) setError(failure instanceof RequestFailure ? failure.message : "这台设备没能开通知，请刷新后重试。");
+    } finally { if (epoch.current === generation) setWorking(false); }
+  }
+
+  async function disablePush() {
+    const clicked = current.current;
+    if (!clicked || working || !pushAvailable()) return;
+    const generation = epoch.current;
+    setWorking(true); setError(""); setNotice("");
+    try {
+      const registration = await navigator.serviceWorker.getRegistration(SW_SCOPE);
+      const subscription = registration ? await registration.pushManager.getSubscription() : null;
+      if (subscription) {
+        // 先从库里删，再在浏览器退订：库里删不掉时两边仍一致。
+        const value = await rpc("clued_owner_notify_unsubscribe_v1", { endpoint: subscription.endpoint }, clicked.access_token);
+        if (epoch.current !== generation) return;
+        if (value.status !== "committed") throw new RequestFailure("服务返回了无法识别的结果，请刷新后查看。");
+        await subscription.unsubscribe().catch(() => false);
+        setPush(previous => previous && { ...previous, devices: Number(value.devices) || 0, here: null });
+      } else setPush(previous => previous && { ...previous, here: null });
+      if (epoch.current !== generation) return;
+      setNotice("这台设备不再接收确认通知。");
+    } catch (failure) {
+      if (epoch.current === generation) setError(failure instanceof RequestFailure ? failure.message : "暂时无法关闭，请刷新后重试。");
+    } finally { if (epoch.current === generation) setWorking(false); }
+  }
+
   const now = Date.now();
   return <main className="context-page owner-confirm">
     <header><Link href="/">BeamingFace</Link> <Link href="/work-claims">谁在做哪个任务</Link> <Link href="/work-claims/race">多份模式</Link> <Link href="/bindings">专用 Binding</Link></header>
@@ -150,6 +246,18 @@ export default function OwnerGrantsPage() {
       <p className="context-muted">已登录 {session.user.email || session.user.id}</p>
       <AutoApprovalSwitch auto={auto} working={working}
         onToggle={(enabled, baseVersion) => void setAutoEnabled(enabled, baseVersion)} />
+      <section aria-label="确认通知"><h2>确认通知</h2>
+        <p className="context-muted">要你确认的请求一开出，就推到开了通知的设备上，点开直达确认页。每台设备开一次。</p>
+        {!pushAvailable() ? <p>这个浏览器收不到网页通知。请换用电脑或安卓手机上的 Chrome、Edge、Firefox 打开这一页再开。</p>
+          : push === null ? <p role="status">正在读取通知状态…</p> : <>
+            <p>{push.devices > 0 ? "已开通知的设备：" + push.devices + " 台" : "还没有设备接收通知"}</p>
+            {push.publicKey === null && <p className="context-muted">通知服务还在准备：系统每十分钟自动跑一次，跑过后就能开。请稍后刷新这一页。</p>}
+            <div className="owner-actions">
+              <button type="button" disabled={working || push.publicKey === null} onClick={() => void enablePush()}>在这台设备接收确认通知</button>
+              {push.here && <button type="button" disabled={working} onClick={() => void disablePush()}>这台设备不再接收</button>}
+            </div>
+          </>}
+      </section>
       {packages.filter(pkg => pkg.classification === "current").map(pkg => <section key={String(pkg.grant_id)}>
         <h2>当前封存包 {String(pkg.version)}</h2>
         <p>{String(pkg.after_revoke_version ?? "撤销结果暂时无法预演。")}</p>
