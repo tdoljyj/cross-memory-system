@@ -197,6 +197,36 @@ test('a task that says something remains is not a close-out until another pull r
   assert.equal(await closeOut(), 'merged_pull_request');
 });
 
+test('inside the close-out class a red PR ranks ahead of a green one of the same tier and score', async () => {
+  await admin.query(`select pm_test.project('rank')`);
+  // green-b is created first: without the red boost age alone would send it first.
+  assert.match(await write('green-b', 'rank', { execution_bucket: 'later', board_level: 'P3' }), /^ok later\/P3 /);
+  assert.match(await write('red-a', 'rank', { execution_bucket: 'later', board_level: 'P3' }), /^ok later\/P3 /);
+  const bind = (task, pr) => admin.query(`insert into whimwren_private.work_claim_pr_task_bindings_v1
+    (user_id,repo_id,pr_number,task_id,status) values(pm_test.owner(),'o/r',$1,pm_test.id($2),'merged')`, [pr, task]);
+  await bind('green-b', 102);
+  await bind('red-a', 101);
+  const redRow = () => admin.query(`insert into whimwren_private.red_pr_states_v1
+    (user_id,repo_id,pr_number,head_sha,kind,reasons,task_id,claim_id,first_red_lease_version,
+     holder_binding_id,holder_session_ref,context_key,draft,first_red_at,last_red_at)
+    values(pm_test.owner(),'o/r',101,repeat('a',40),'fix','[]'::jsonb,pm_test.id('red-a'),gen_random_uuid(),1,
+     pm_test.id('agent'),'s','project:'||pm_test.id('rank'),false,now(),now())`);
+  const titles = async () => (await admin.query(`select m.title
+    from whimwren_private.priority_order_v1(pm_test.owner()) o
+    join public.whimwren_memories m on m.id=o.id
+    where o.project_id=pm_test.id('rank') order by o.rank`)).rows.map(row => row.title);
+  const closeOuts = async () => (await admin.query(`select m.title,o.reason->'close_out' AS why
+    from whimwren_private.priority_order_v1(pm_test.owner()) o
+    join public.whimwren_memories m on m.id=o.id
+    where o.project_id=pm_test.id('rank') order by o.rank`)).rows;
+  assert.deepEqual(await titles(), ['green-b', 'red-a'], 'before the red row lands, age decides');
+  await redRow();
+  assert.deepEqual(await titles(), ['red-a', 'green-b'], 'same tier and score: the red one is dispatched first');
+  assert.deepEqual((await closeOuts()).map(row => row.why), ['merged_pull_request', 'merged_pull_request']);
+  await admin.query(`delete from whimwren_private.red_pr_states_v1 where task_id=pm_test.id('red-a')`);
+  assert.deepEqual(await titles(), ['green-b', 'red-a'], 'a cleared red restores the order');
+});
+
 test('a custom board places its rows first; the rest follows the default board', async () => {
   await admin.query(`select pm_test.project('board')`);
   const names = ['q1', 'q2', 'l1', 'u0', 'need'];
