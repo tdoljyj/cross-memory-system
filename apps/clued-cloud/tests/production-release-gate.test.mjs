@@ -576,62 +576,87 @@ test('fleet-accept only checks the published request and opens the Owner request
   assert.equal(fleetRun('migrate'), 'clued-cloud-production-release');
 });
 
+// Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the preflight run replays the previous sealed generation's node
+// contract in its own job, previous-interfaces, on a GitHub-hosted Windows machine with no environment, no Secret and a read-only
+// token; the release job requires that job's success and records its evidence. The release job stays the only one with credentials.
+const REPLAY_JOB_ID = 'previous-interfaces';
+const replayJobText = productionWorkflow.split(`\n  ${REPLAY_JOB_ID}:\n`)[1]?.split('\n  release:\n')[0] ?? '';
+const replaySteps = replayJobText.split(/\n      - /).slice(1).map((text) => ({
+  text,
+  name: /(?:^|\n {8})name: (.+)\n/.exec(text)?.[1] ?? text.split('\n')[0],
+  id: /(?:^|\n {8})id: (\S+)(?:\n|$)/.exec(text)?.[1] ?? null,
+}));
+const REQUIRE_REPLAY_STEP = 'Require the previous package interface replay';
+const RECORD_REPLAY_STEP = 'Record the previous package interface replay';
+const PREFLIGHT_STEP_CONDITION = "inputs.mode == 'preflight' && inputs.fleet_release_run != ''";
+// The release job's own `if` (releaseJobCondition, below), evaluated as GitHub does for a job that needs another: GitHub adds
+// success() to a job `if` without a status function, so a needed job that did not succeed would skip it; with one, it does not.
+const releaseJobRunsAfter = (inputs, result, { github = {}, cancelled = false } = {}) => {
+  const condition = releaseJobCondition();
+  const implicit = /\b(?:success|failure|always|cancelled)\(\)/.test(condition) || result === 'success';
+  return implicit && evaluateCondition(condition, { failed: false, outcomes: {}, cancelled,
+    github: { ref: MAIN, repository_owner: OWNER_LOGIN, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN, event_name: 'workflow_dispatch', ...github },
+    inputs: { migrations: '', fleet_release_run: '', ...inputs }, needs: { [REPLAY_JOB_ID]: { result, outputs: {} } } });
+};
+
 test('上一包回放只在发布预检运行的迁移读取前跑一次并落表，确认不再回放', () => {
   const jobs = [...productionWorkflow.split('\njobs:\n')[1].matchAll(/^ {2}([\w-]+):$/gm)].map(match => match[1]);
-  assert.deepEqual(jobs, ['release']);
-  assert.doesNotMatch(productionReleaseJob, /^    needs:/m);
+  assert.deepEqual(jobs, [REPLAY_JOB_ID, 'release']);
+  // The release job: needs exactly the replay job, and runs unless the run was cancelled.
+  assert.match(productionReleaseJob, /^    needs: previous-interfaces$/m);
   assert.match(productionReleaseJob, /^    runs-on: ubuntu-24\.04$/m);
-  const checkout = releaseSteps.find(step => step.text.startsWith('uses: actions/checkout@'));
+  assert.match(productionReleaseJob, /^    environment: clued-release$/m);
+  assert.match(releaseJobCondition(), /^!cancelled\(\) && github\.ref == 'refs\/heads\/main' && /);
+  // The replay job: Windows, read-only, no environment, no Secret, no token; its one output is the replay step's evidence.
+  assert.match(replayJobText, /^    runs-on: windows-2025$/m);
+  assert.match(replayJobText, /^    permissions:\n      contents: read\n    outputs:\n      evidence: \$\{\{ steps\.replay\.outputs\.evidence \}\}\n    steps:$/m);
+  assert.deepEqual([...replayJobText.matchAll(/^ {4}([\w-]+):/gm)].map(match => match[1]),
+    ['if', 'runs-on', 'timeout-minutes', 'permissions', 'outputs', 'steps']);
+  assert.doesNotMatch(replayJobText, /\bsecrets\b|github\.token|id-token|environment:/);
+  const checkout = replaySteps.find(step => step.text.startsWith('uses: actions/checkout@'));
   assert.match(checkout.text, /^ {10}fetch-depth: 0$/m);
   assert.match(checkout.text, /^ {10}persist-credentials: false$/m);
-  const replay = releaseSteps.find(step => step.id === 'replay');
-  const python = releaseSteps.find(step => step.text.includes('uses: actions/setup-python@'));
-  const install = releaseSteps.find(step => step.name === 'Install isolated replay dependencies');
-  const record = releaseSteps.find(step => step.name === 'Record the previous package interface replay');
-  const read = releaseSteps.find(step => step.name === 'Read the fleet migration prerequisites');
-  const credentials = /\bsecrets\s*(?:\.|\[)|github\.token/;
-  let previous = releaseSteps.indexOf(checkout);
-  for (const step of [python, install, replay, record]) {
-    assert.equal(step?.condition, "inputs.mode == 'preflight' && inputs.fleet_release_run != ''", step?.name);
-    const at = releaseSteps.indexOf(step);
-    assert.ok(at > previous, step.name);
-    previous = at;
-  }
-  // Reading the ledger no longer waits on the replay (PLAN-seal-preflight-dryrun-20261204 §3.1): a refused replay still fails the run,
-  // but the ledger it read is handed back in the same round, so this one step's condition is the release gate plus !cancelled().
-  assert.equal(read?.condition, "!cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != ''");
-  assert.ok(releaseSteps.indexOf(read) > previous, read.name);
-  for (const step of [python, install, replay]) assert.doesNotMatch(step.text, credentials, step.name);
+  const replay = replaySteps.find(step => step.id === 'replay');
+  const install = replaySteps.find(step => step.name === 'Install isolated replay dependencies');
+  assert.ok(replaySteps.indexOf(checkout) < replaySteps.indexOf(install) && replaySteps.indexOf(install) < replaySteps.indexOf(replay));
   assert.match(replay.text, /^ {8}timeout-minutes: 15$/m);
   assert.match(replay.text, /node scripts\/ci\/clued-fleet-accept\.mjs previous-interfaces/);
   assert.match(replay.text, /NODE_OPTIONS: ''/);
-  assert.match(record.text, /FLEET_INTERFACE_RESULT: \$\{\{ steps\.replay\.outputs\.evidence \}\}/);
+  // The replay job's steps fit its own timeout with five minutes for the runner's set-up and post steps.
+  const replayTotal = replaySteps.reduce((sum, step) => sum + Number(/^ {8}timeout-minutes: (\d+)$/m.exec(step.text)?.[1] ?? NaN), 0);
+  assert.ok(Number(/^ {4}timeout-minutes: (\d+)$/m.exec(replayJobText)?.[1]) >= replayTotal + 5, String(replayTotal));
+  // Nothing of the replay is left in the release job but requiring its result and recording its evidence.
+  assert.ok(!releaseSteps.some(step => step.id === 'replay' ||
+    /^(?! *#).*(?:setup-python|ci-deps\.mjs install|clued-fleet-accept\.mjs previous-interfaces)/m.test(step.text)));
+  const requireStep = releaseSteps.find(step => step.name === REQUIRE_REPLAY_STEP);
+  const record = releaseSteps.find(step => step.name === RECORD_REPLAY_STEP);
+  const read = releaseSteps.find(step => step.name === 'Read the fleet migration prerequisites');
+  for (const step of [requireStep, record]) assert.equal(step?.condition, PREFLIGHT_STEP_CONDITION, step?.name);
+  assert.ok(releaseSteps.indexOf(requireStep) < releaseSteps.indexOf(record));
+  assert.match(requireStep.text, /REPLAY_RESULT: \$\{\{ needs\.previous-interfaces\.result \}\}/);
+  assert.doesNotMatch(requireStep.text, /continue-on-error/);
+  // Its script: only success passes; a failed, cancelled or skipped replay job (or none) fails it.
+  for (const result of ['success', 'failure', 'cancelled', 'skipped', '']) {
+    assert.equal(runStepScript(requireStep, { REPLAY_RESULT: result }) === 0, result === 'success', `replay ${result || '(empty)'}`);
+  }
+  assert.match(record.text, /FLEET_INTERFACE_RESULT: \$\{\{ needs\.previous-interfaces\.outputs\.evidence \}\}/);
   assert.match(record.text, /CLUED_MIGRATION_DATABASE_URL: \$\{\{ secrets\.CLUED_MIGRATION_DATABASE_URL \}\}/);
   assert.match(record.text, /clued-fleet-accept\.mjs record-interfaces/);
+  // Reading the ledger no longer waits on the replay (PLAN-seal-preflight-dryrun-20261204 §3.1): a refused replay still fails the run,
+  // but the ledger it read is handed back in the same round, so this one step's condition is the release gate plus !cancelled().
+  assert.equal(read?.condition, "!cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != ''");
+  assert.ok(releaseSteps.indexOf(read) > releaseSteps.indexOf(record), read.name);
   const preflight = { mode: 'preflight', fleet_release_run: 'operation', expected_release_sha: 'a'.repeat(40) };
   const readonly = simulateRelease(preflight);
   assert.equal(readonly.conclusion, 'success');
-  const names = [python, install, replay, record, read].map(step => step.name);
+  const names = [REQUIRE_REPLAY_STEP, RECORD_REPLAY_STEP, read.name];
   assert.deepEqual(readonly.ran.filter(name => names.includes(name)), names);
-  for (const failure of names.slice(0, 4)) {
-    const refused = simulateRelease(preflight, failure);
-    assert.equal(refused.conclusion, 'failure');
-    // Reading the ledger no longer waits on the replay (PLAN-seal-preflight-dryrun-20261204 §3.1, T4): a refused replay, or a failed
-    // record step, still fails the run but the ledger it read is handed back in the same round. Only the release gate blocks the read.
-    assert.ok(refused.ran.includes(read.name), failure);
-  }
-  assert.ok(!simulateRelease(preflight, 'Admit the exact fleet release commit').ran.includes(read.name), 'admission');
   const preflightTotal = readonly.steps.reduce((sum, step) => sum + Number(/^ {8}timeout-minutes: (\d+)$/m.exec(step.text)?.[1] ?? 0), 0);
   assert.ok(jobTimeoutMinutes('preflight') >= preflightTotal);
   // Confirmation reads the recorded evidence in the seal transaction: no replay, no replay output.
-  const confirm = simulateRelease({ mode: 'fleet-accept', fleet_operation: 'confirm' });
+  const confirm = simulateRelease({ mode: 'fleet-accept', fleet_operation: 'confirm' }, null, 'skipped');
   assert.ok(confirm.ran.includes(FLEET_OPEN_STEP));
-  for (const name of names) assert.ok(!confirm.ran.includes(name), name);
-  for (const mode of RELEASE_MODES.filter(mode => mode !== 'preflight')) {
-    const other = simulateRelease({ mode, ...(mode === 'migrate' ? { migrations: MIGRATION } : {}) });
-    for (const name of names.slice(0, 4)) assert.ok(!other.ran.includes(name), `${mode}: ${name}`);
-  }
-  assert.ok(!simulateRelease({ mode: 'preflight' }).ran.includes(replay.name));
+  for (const name of names.slice(0, 2)) assert.ok(!confirm.ran.includes(name), name);
   assert.equal(jobTimeoutMinutes('fleet-accept', 'confirm'), 10);
   assert.equal(productionWorkflow.match(/clued-fleet-accept\.mjs delivery/g)?.length, 1);
   const seal = releaseSteps.find(step => step.name === FLEET_OPEN_STEP);
@@ -639,10 +664,50 @@ test('上一包回放只在发布预检运行的迁移读取前跑一次并落�
   assert.doesNotMatch(productionWorkflow, /FLEET_INTERFACE_PROOF_KEY/);
 });
 
+// PLAN §4 item 5: in a fleet preflight a failed or skipped replay job fails the release job's require step and nothing is recorded,
+// while the ledger is still read; in every other mode the replay job is skipped and the release job runs as before.
+test('预检模式回放作业失败或跳过：Require 失败、不落表、仍读账本；其他模式回放跳过时 release 照常运行', () => {
+  const preflight = { mode: 'preflight', fleet_release_run: 'operation', expected_release_sha: 'a'.repeat(40) };
+  const read = 'Read the fleet migration prerequisites';
+  assert.equal(releaseJobRunsAfter(preflight, 'success'), true);
+  for (const result of ['failure', 'skipped']) {
+    assert.equal(releaseJobRunsAfter(preflight, result), true, `release job starts after a ${result} replay`);
+    const run = simulateRelease(preflight, null, result);
+    assert.equal(run.conclusion, 'failure', result);
+    assert.ok(run.ran.includes(REQUIRE_REPLAY_STEP), result);
+    assert.ok(!run.ran.includes(RECORD_REPLAY_STEP), `${result}: nothing is recorded`);
+    assert.ok(run.ran.includes(read), `${result}: the ledger is still read`);
+  }
+  assert.equal(releaseJobRunsAfter(preflight, 'success', { cancelled: true }), false, 'a cancelled run starts no release job');
+  for (const mode of ['migrate', 'deploy', 'fleet-accept', 'backup', 'release', 'source-capture']) {
+    const inputs = { mode, ...(mode === 'migrate' ? { migrations: MIGRATION } : {}),
+      ...(mode === 'fleet-accept' ? { fleet_operation: 'confirm' } : {}) };
+    assert.equal(releaseJobRunsAfter(inputs, 'skipped'), true, `${mode}: release runs with the replay job skipped`);
+    const run = simulateRelease(inputs, null, 'skipped');
+    assert.equal(run.conclusion, 'success', mode);
+    for (const name of [REQUIRE_REPLAY_STEP, RECORD_REPLAY_STEP]) assert.ok(!run.ran.includes(name), `${mode}: ${name}`);
+  }
+  // A push call (clued-migrate-on-main.yml) runs migrate only, with the replay job skipped.
+  const push = { event_name: 'push', ...BOT };
+  assert.equal(releaseJobRunsAfter({ mode: 'migrate', migrations: MIGRATION }, 'skipped', { github: push }), true);
+  assert.equal(releaseJobRunsAfter({ mode: 'preflight' }, 'skipped', { github: push }), false);
+  assert.ok(!simulateRelease({ mode: 'preflight' }).ran.includes(REQUIRE_REPLAY_STEP));
+});
+
 test('舰队交付 DB 回放文件不注册会被跳过的平台和本地资产用例', async () => {
   const source = await readFile(new URL('./fleet-delivery-release-db.test.mjs', import.meta.url), 'utf8');
   const skips = [...source.matchAll(/\bskip\s*:\s*([^\n}]+)|\btest\.skip\s*\(/g)].map(match => match[0].trim());
   assert.deepEqual(skips, [], '上一代接口回放要求测试报告的 skipped 为 0');
+});
+
+// Task 976a131c PR-2: the release preflight's Windows replay job replays the previous generation's node contract
+// (previousContractCheck), no longer the previous package's two DB test files (previousInterfaceCheck, kept until the cleanup PR).
+test('发布预检回放默认走上一代节点契约（previousContractCheck）', async () => {
+  const { PREFLIGHT_REPLAY } = await import('../../../scripts/ci/clued-fleet-accept.mjs');
+  const { previousContractCheck, previousInterfaceCheck } = await import('../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs');
+  assert.equal(typeof previousContractCheck, 'function');
+  assert.equal(PREFLIGHT_REPLAY, previousContractCheck);
+  assert.notEqual(PREFLIGHT_REPLAY, previousInterfaceCheck);
 });
 
 test('预检运行回放上一封存包并按同次运行落表，确认只带迁移摘要交封存事务按键查', async t => {
@@ -1092,8 +1157,21 @@ function jobTimeoutMinutes(mode, fleet_operation = '') {
   return minutes;
 }
 
-function simulateRelease(inputs, failAt = null) {
-  const context = { inputs: { source_request_id: '', source_request_digest: '', migrations: '', rollback_drill: false, ...inputs }, failed: false, outcomes: {} };
+// Runs one step's `run: |` block with bash, as the job's default shell on ubuntu does (bash -e {0}).
+function runStepScript(step, env) {
+  const block = /\n {8}run: \|\n((?: {10}.*\n?|[ \t]*\n)+)/.exec(`${step.text}\n`)?.[1];
+  assert.ok(block, `${step.name} has a run block`);
+  const script = block.split('\n').map((line) => line.slice(10)).join('\n');
+  const result = spawnSync('bash', ['--noprofile', '--norc', '-e', '-c', script], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  assert.equal(result.error, undefined, String(result.error));
+  return result.status;
+}
+
+// replayResult: the previous-interfaces job's result (task 976a131c PR-2). It runs in a fleet preflight only and is skipped otherwise.
+// A step that reads it as REPLAY_RESULT runs its own script (the require step): it fails unless the result is success.
+function simulateRelease(inputs, failAt = null, replayResult = inputs.mode === 'preflight' && inputs.fleet_release_run ? 'success' : 'skipped') {
+  const context = { inputs: { source_request_id: '', source_request_digest: '', migrations: '', rollback_drill: false, ...inputs }, failed: false, outcomes: {},
+    needs: { 'previous-interfaces': { result: replayResult, outputs: { evidence: replayResult === 'success' ? '{}' : '' } } } };
   const ran = [];
   for (const step of releaseSteps) {
     const condition = step.condition ?? 'success()';
@@ -1101,7 +1179,8 @@ function simulateRelease(inputs, failAt = null) {
       ? evaluateCondition(condition, context) : !context.failed && evaluateCondition(condition, context);
     if (!runs) { if (step.id) context.outcomes[step.id] = 'skipped'; continue; }
     ran.push(step);
-    const ok = step.name !== failAt;
+    const reads = /\n {10}REPLAY_RESULT: \$\{\{ (needs\.[\w-]+\.result) \}\}\n/.exec(step.text)?.[1];
+    const ok = step.name !== failAt && (!reads || runStepScript(step, { REPLAY_RESULT: evaluateExpression(reads, context) }) === 0);
     if (step.id) context.outcomes[step.id] = ok ? 'success' : 'failure';
     // A step with continue-on-error keeps its outcome and never fails the job.
     if (!ok && !/\n {8}continue-on-error: true\n/.test(step.text)) context.failed = true;
@@ -1154,12 +1233,12 @@ test('舰队迁移在数据库凭据前核同 SHA，备份失败和准入失败�
 // success() dropped it after any earlier failure.
 test('回放失败也照读迁移账本：该步骤依赖准入成功而非回放成功，作业仍判失败', () => {
   const admission = 'Admit the exact fleet release commit';
-  const replay = 'Replay the previous sealed package interfaces';
   const read = 'Read the fleet migration prerequisites';
   const fleet = { fleet_release_run: 'operation', expected_release_sha: 'a'.repeat(40) };
   const preflight = { ...fleet, mode: 'preflight' };
   assert.ok(simulateRelease(preflight).ran.includes(read), '准入与回放都成功时读账本');
-  const replayFailed = simulateRelease(preflight, replay);
+  // Task 976a131c PR-2: the replay runs in the previous-interfaces job; its failure fails the release job's require step.
+  const replayFailed = simulateRelease(preflight, null, 'failure');
   assert.ok(replayFailed.ran.includes(read), '回放失败时仍读迁移账本');
   assert.equal(replayFailed.conclusion, 'failure', '回放失败时作业仍判失败');
   const admissionFailed = simulateRelease(preflight, admission);
@@ -1169,7 +1248,7 @@ test('回放失败也照读迁移账本：该步骤依赖准入成功而非回�
   assert.ok(readStep, read);
   assert.ok(admissionStep?.id, '准入步骤需要 id，读账本步骤才能引用它的 outcome');
   const condition = readStep.condition ?? '';
-  assert.doesNotMatch(readStep.text, /steps\.replay\b/, '读账本不依赖回放步骤的结果');
+  assert.doesNotMatch(readStep.text, /steps\.replay\b|needs\.previous-interfaces/, '读账本不依赖回放的结果');
   assert.match(condition, new RegExp(`steps\\.${admissionStep.id}\\.outcome == 'success'`), '读账本依赖准入成功');
   assert.match(condition, /!\s*cancelled\(\)|always\(\)/, '自带状态函数，不靠隐式 success()');
 });
@@ -2467,7 +2546,9 @@ test('the release concurrency group is the release job\'s own, not the workflow\
   const release = parseWorkflow(productionWorkflow);
   assert.equal(release.concurrency, undefined, 'no workflow-level concurrency');
   assert.doesNotMatch(productionWorkflow, /^concurrency:/m);
-  assert.deepEqual(Object.keys(release.jobs), ['release']);
+  // Task 976a131c PR-2: the preflight replay job runs beside it, with no concurrency group of its own.
+  assert.deepEqual(Object.keys(release.jobs), ['previous-interfaces', 'release']);
+  assert.equal(release.jobs['previous-interfaces'].concurrency, undefined);
   assert.deepEqual(Object.keys(release.jobs.release.concurrency), ['group', 'cancel-in-progress']);
   assert.equal(release.jobs.release.concurrency['cancel-in-progress'], false);
   assert.equal(expressionOf(release.jobs.release.concurrency.group), RELEASE_JOB_GROUP.exec(productionWorkflow)[1]);
@@ -2476,7 +2557,8 @@ test('the release concurrency group is the release job\'s own, not the workflow\
 });
 
 test('the release job admits a push call only for migrate on main; a dispatch still needs the Owner as actor and trigger', () => {
-  assert.equal(releaseJobCondition(), "github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && " +
+  // Task 976a131c PR-2: !cancelled() first, so a skipped or failed replay job does not skip this job (its require step decides).
+  assert.equal(releaseJobCondition(), "!cancelled() && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && " +
     "github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || " +
     "(github.event_name == 'push' && inputs.mode == 'migrate'))");
   assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode: 'migrate', migrations: MIGRATION }), true, 'push + migrate');
