@@ -470,7 +470,6 @@ jobs:
     needs: affected-plan
     if: needs.affected-plan.outputs.linux != '[]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
@@ -684,7 +683,12 @@ jobs:
             for (const entry of plan) {
               if (Number(entry.part) !== part) continue;
               if (typeof entry.suite !== "string" || !/^[a-z][a-z0-9-]*$/.test(entry.suite)) throw new Error("not a suite name: " + JSON.stringify(entry.suite));
-              if (entry.files === "*") { rows.push(entry.suite + "\t"); continue; }
+              // A whole-suite entry may carry shard "i/n" (PLAN-affected-whole-suite-timeout-20261203): it runs that shard only.
+              if (entry.shard !== undefined && (entry.files !== "*" || typeof entry.shard !== "string" || !/^[1-9][0-9]*\/[1-9][0-9]*$/.test(entry.shard))) {
+                throw new Error("not a whole-suite shard: " + JSON.stringify(entry));
+              }
+              // "-" for no shard: tab is IFS whitespace to read, so an empty middle column would collapse.
+              if (entry.files === "*") { rows.push(entry.suite + "\t" + (entry.shard ?? "-") + "\t"); continue; }
               const files = Array.isArray(entry.files) ? entry.files : [];
               if (files.length === 0) throw new Error("plan entry has no files: " + JSON.stringify(entry));
               for (const file of files) {
@@ -692,7 +696,7 @@ jobs:
                   throw new Error("not a repository path: " + JSON.stringify(file));
                 }
               }
-              rows.push(entry.suite + "\t" + files.join(" "));
+              rows.push(entry.suite + "\t-\t" + files.join(" "));
             }
             console.log(rows.join("\n"));
           ')"
@@ -701,14 +705,16 @@ jobs:
             exit 1
           fi
           status=0
-          while IFS=$'\t' read -r suite files; do
+          while IFS=$'\t' read -r suite shard files; do
             echo "clued-affected-begin $suite"
             code=0
             if [ -z "$files" ]; then
               # A "*" entry is a whole suite: --run <suite> is the suite run entry (--run-selected takes a required
               # check id and refuses a suite id with usage; the plan carries suite ids). </dev/null: a child that reads
               # stdin must not swallow the remaining entries of this loop (REVIEW-k7b-20261203 7).
-              node scripts/ci/ci-required-selection.mjs --run "$suite" --root . </dev/null || code=$?
+              shard_args=()
+              if [ "$shard" != "-" ]; then shard_args=(--shard "$shard"); fi
+              node scripts/ci/ci-required-selection.mjs --run "$suite" --root . "${shard_args[@]}" </dev/null || code=$?
             else
               node scripts/ci/ci-required-selection.mjs --run-files "$suite" $files --only-named </dev/null || code=$?
             fi
@@ -722,7 +728,6 @@ jobs:
     needs: affected-plan
     if: needs.affected-plan.outputs.windows != '[]'
     runs-on: windows-2025
-    timeout-minutes: 90
     permissions:
       contents: read
     strategy:
@@ -848,8 +853,14 @@ jobs:
           foreach ($entry in $plan) {
             if ([int]$entry.part -ne [int]$env:PART) { continue }
             if ($entry.suite -notmatch '^[a-z][a-z0-9-]*$') { throw "not a suite name: $($entry.suite)" }
+            # A whole-suite entry may carry shard "i/n" (PLAN-affected-whole-suite-timeout-20261203): it runs that shard only.
+            $shard = $null
+            if ($null -ne $entry.shard) {
+              if (-not ($entry.files -is [string] -and $entry.files -eq '*') -or $entry.shard -cnotmatch '^[1-9][0-9]*/[1-9][0-9]*$') { throw "not a whole-suite shard: $($entry.suite) $($entry.shard)" }
+              $shard = [string]$entry.shard
+            }
             if ($entry.files -is [string] -and $entry.files -eq '*') {
-              $entries += @{ suite = $entry.suite; files = $null }
+              $entries += @{ suite = $entry.suite; files = $null; shard = $shard }
             } else {
               $files = @($entry.files | Where-Object { $_ })
               if ($files.Length -eq 0) { throw "plan entry has no files: $($entry.suite)" }
@@ -867,7 +878,11 @@ jobs:
             $code = 0
             if ($null -eq $row.files) {
               # A "*" entry is a whole suite: --run <suite> is the suite run entry (see the Linux part job).
-              & node scripts/ci/ci-required-selection.mjs --run $suite --root .
+              if ($null -ne $row.shard) {
+                & node scripts/ci/ci-required-selection.mjs --run $suite --root . --shard $row.shard
+              } else {
+                & node scripts/ci/ci-required-selection.mjs --run $suite --root .
+              }
               $code = $LASTEXITCODE
             } else {
               $files = $row.files

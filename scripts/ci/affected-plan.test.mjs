@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { affectedPlan, hitsSelectAll, suitesFor, pack } from './affected-plan.mjs';
 // parseArgs 经命名空间取：它在修前不导出，这样修前只红新用例，不拖垮同文件的老用例。
 import * as affectedPlanModule from './affected-plan.mjs';
-import { selectSuites as realSelectSuites } from './ci-required-selection.mjs';
+import { selectSuites as realSelectSuites, requiredCommands, commandArgv, filterCommand, readShardSeconds } from './ci-required-selection.mjs';
 
 const SRC = 'apps/clued-cloud/src/a.mjs';
 const TEST_FILE = 'apps/clued-cloud/test/a.test.mjs';
@@ -188,4 +188,136 @@ test('parseArgs：不带 --root 时 root 为 null', () => {
 // 回归：加了 --root 分支之后，未知参数仍抛“未知参数”。
 test('parseArgs：未知参数仍抛“未知参数”', () => {
   assert.throws(() => affectedPlanModule.parseArgs(['--bogus']), /未知参数/);
+});
+// 上车门整跑分片超时（PLAN-affected-whole-suite-timeout-20261203 §四）：#1499 的改动清单（git diff --name-only 98d6cf78...HEAD，
+// 55 个路径）命中 SELECT_ALL。用真实选择器、真实工作树和仓库里的秒数表出计划，预计秒数由本测试自己算，只用修前就有的导出：
+// 每个非 every 命令取 accepts，没有就取整命令键；表里有取表值，没有取 30；带 shard 的项按该套件 n 片 LPT 后那片求和。
+const PR_1499_FILES = [
+  '.github/actions/ci-temporary-storage/coverage.json',
+  '.github/workflows/clued-ci-usage-report.yml',
+  '.github/workflows/clued-merge-executor.yml',
+  '.github/workflows/clued-merge-slot-ci.yml',
+  '.github/workflows/clued-work-admission-dispatch.yml',
+  '.github/workflows/clued-work-admission-reverify.yml',
+  '.github/workflows/clued-work-admission.yml',
+  'apps/clued-cloud/tests/production-publisher-source.test.mjs',
+  'apps/clued-cloud/tests/stage6-contract.test.mjs',
+  'apps/clued-cloud/worker/generated/components.ts',
+  'config/clued-components.json',
+  'config/clued-mechanical-files.json',
+  'docs/maintenance/production-publisher-admission.md',
+  'scripts/ci/activity-conflict-caller.test.mjs',
+  'scripts/ci/check-pinned-registries.mjs',
+  'scripts/ci/check-pinned-registries.test.mjs',
+  'scripts/ci/check-tests-covered.mjs',
+  'scripts/ci/ci-base.test.mjs',
+  'scripts/ci/ci-required-selection.mjs',
+  'scripts/ci/ci-required-selection.test.mjs',
+  'scripts/ci/ci-usage-report.mjs',
+  'scripts/ci/ci-usage-report.test.mjs',
+  'scripts/ci/clued-control-workflow-reconcile-source.test.mjs',
+  'scripts/ci/clued-control-workflow-source.mjs',
+  'scripts/ci/clued-control-workflow-source.test.mjs',
+  'scripts/ci/clued-handover-external-source-check.mjs',
+  'scripts/ci/clued-handover-external-source-check.test.mjs',
+  'scripts/ci/clued-merge-executor.test.mjs',
+  'scripts/ci/clued-merge-slot-ci.test.mjs',
+  'scripts/ci/clued-source-only-workflow.test.mjs',
+  'scripts/ci/clued-work-admission.test.mjs',
+  'scripts/ci/component-version-integration.py',
+  'scripts/ci/main-entry-legacy.json',
+  'scripts/ci/merge-admission-clock-bootstrap.mjs',
+  'scripts/ci/merge-admission-clock-bootstrap.test.mjs',
+  'scripts/ci/merge-admission-four-sources.mjs',
+  'scripts/ci/merge-admission-four-sources.test.mjs',
+  'scripts/ci/merge-admission-native-activity.mjs',
+  'scripts/ci/merge-admission-native-population.mjs',
+  'scripts/ci/merge-admission-natural-frame.mjs',
+  'scripts/ci/merge-admission-natural-frame.test.mjs',
+  'scripts/ci/merge-admission-natural-intake.mjs',
+  'scripts/ci/merge-admission-policy-file.test.mjs',
+  'scripts/ci/merge-admission-r9-checkout-tree.test.mjs',
+  'scripts/ci/merge-admission-r9-collector.mjs',
+  'scripts/ci/merge-admission-r9-collector.test.mjs',
+  'scripts/ci/merge-admission-r9-reregister.mjs',
+  'scripts/ci/merge-admission-r9-reregister.test.mjs',
+  'scripts/ci/merge-admission-r9-runtime-inputs.mjs',
+  'scripts/ci/merge-admission-r9-source.json',
+  'scripts/ci/merge-admission-source-producer.test.mjs',
+  'scripts/ci/nonpush-seal-caller.test.mjs',
+  'scripts/ci/test_validate_runner_budget_policy.py',
+  'scripts/ci/validate_runner_budget_policy.py',
+  'tests/test_ci_health.py',
+];
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const ESTIMATE_TABLE = readShardSeconds(path.join(ROOT, 'scripts/ci/ci-shard-seconds.json')).table;
+const ESTIMATE_ENV = { ...process.env, CI_BASE_SHA: process.env.CI_BASE_SHA || 'base' };
+const estimateUnits = new Map();
+function suiteUnitSeconds(suite) {
+  if (estimateUnits.has(suite)) return estimateUnits.get(suite);
+  const report = path.join(os.tmpdir(), `${suite}-estimate-report.json`);
+  const units = [];
+  for (const command of requiredCommands(suite, ROOT, { env: ESTIMATE_ENV, report, log: () => {} })) {
+    if (command.every) continue;
+    const argv = commandArgv(command, { root: ROOT, base: ESTIMATE_ENV.CI_BASE_SHA, report, cwd: path.join(ROOT, command.cwd), seconds: ESTIMATE_TABLE });
+    const { accepts } = filterCommand(command, argv, new Set());
+    const keys = accepts.length > 0 ? accepts : [`${suite} (${command.cwd}) ${command.argv.join(' ')}`];
+    for (const key of keys) units.push(ESTIMATE_TABLE.get(key) ?? 30);
+  }
+  estimateUnits.set(suite, units);
+  return units;
+}
+const sum = (values) => values.reduce((total, value) => total + value, 0);
+function entrySeconds(entry) {
+  if (entry.files !== null) return sum(entry.files.map((file) => ESTIMATE_TABLE.get(file) ?? 30));
+  const units = suiteUnitSeconds(entry.suite);
+  if (!entry.shard) return sum(units);
+  const [index, total] = entry.shard.split('/').map(Number);
+  const loads = new Array(total).fill(0);
+  for (const seconds of [...units].sort((a, b) => b - a)) {
+    let lightest = 0;
+    for (let at = 1; at < total; at += 1) if (loads[at] < loads[lightest]) lightest = at;
+    loads[lightest] += seconds;
+  }
+  return loads[index - 1];
+}
+const pr1499Plans = new Map();
+const pr1499Plan = (platform) => {
+  if (!pr1499Plans.has(platform)) pr1499Plans.set(platform, affectedPlan({ files: PR_1499_FILES, platform, root: ROOT }));
+  return pr1499Plans.get(platform);
+};
+
+// 用例 1：修前整跑项一律按 600 秒计重，最重的几个套件挤进同一份（linux 第 4 份 resident-node + admission-self-tests +
+// production-schema）。每份预计秒数 ≤ 2 × max(300, 总秒/份数)。
+for (const platform of ['linux', 'win32']) {
+  test(`#1499 改动清单（${platform}）：每份预计秒数 ≤ 2 × max(300, 总秒/份数)`, async () => {
+    assert.equal(PR_1499_FILES.length, 55);
+    const plan = await pr1499Plan(platform);
+    assert.equal(plan.mode, 'all');
+    const loads = plan.parts.map((part) => sum(part.map(entrySeconds)));
+    const limit = 2 * Math.max(300, sum(loads) / loads.length);
+    const shown = plan.parts.map((part, at) => `第 ${at + 1} 份 ${loads[at]} 秒：`
+      + part.map((entry) => entry.suite + (entry.shard ? '#' + entry.shard : '')).join(',')).join('\n');
+    for (const load of loads) assert.ok(load <= limit, `上限 ${Math.round(limit)} 秒\n${shown}`);
+  });
+}
+
+// 用例 2：超预算的整跑套件拆成多项 --shard i/n：production-schema 与 resident-node 各至少 2 项，同一套件片号 1..n 齐全不重复，
+// 且不全在同一份。
+test('#1499 改动清单（linux）：production-schema 与 resident-node 按 --shard 拆成多项，片号齐全且分在不同份', async () => {
+  const plan = await pr1499Plan('linux');
+  for (const suite of ['production-schema', 'resident-node']) {
+    const entries = plan.parts.flatMap((part, at) => part.filter((entry) => entry.suite === suite).map((entry) => ({ ...entry, part: at })));
+    assert.ok(entries.length >= 2, `${suite} 只有 ${entries.length} 项：${JSON.stringify(entries)}`);
+    for (const entry of entries) {
+      assert.equal(entry.files, null, `${suite} 是整跑项`);
+      assert.match(String(entry.shard), /^[1-9]\d*\/[1-9]\d*$/, `${suite} 每项带 shard`);
+    }
+    const totals = new Set(entries.map((entry) => entry.shard.split('/')[1]));
+    assert.equal(totals.size, 1, `${suite} 片数一致`);
+    const total = Number([...totals][0]);
+    const indexes = entries.map((entry) => Number(entry.shard.split('/')[0])).sort((a, b) => a - b);
+    assert.deepEqual(indexes, Array.from({ length: total }, (unused, at) => at + 1), `${suite} 片号 1..${total} 齐全不重复`);
+    assert.ok(new Set(entries.map((entry) => entry.part)).size > 1, `${suite} 不全在同一份`);
+  }
 });
