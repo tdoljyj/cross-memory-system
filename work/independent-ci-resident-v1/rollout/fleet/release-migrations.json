@@ -138,5 +138,10 @@
     "file": "20261212010000_fleet_delivery_resident_heartbeat_v1.sql",
     "requires": ["20261205203000_fleet_delivery_resident_rows_v1.sql", "20261210200000_fleet_node_facts_v1.sql"],
     "probe": "residentHeartbeat"
+  },
+  {
+    "file": "20261212060000_fleet_version_v2.sql",
+    "requires": ["20261205030000_fleet_package_timestamp_v1.sql"],
+    "probe": "fleetVersionV2"
   }
 ]

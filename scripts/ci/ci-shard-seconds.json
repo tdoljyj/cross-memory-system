@@ -78,6 +78,7 @@
   "apps/clued-cloud/tests/fleet-delivery-release-db-2.test.mjs": 96,
   "apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs": 62,
   "apps/clued-cloud/tests/fleet-package-generation-unbounded-db.test.mjs": 4,
+  "apps/clued-cloud/tests/fleet-version-order-db.test.mjs": 39,
   "apps/clued-cloud/tests/frontend-record-display.test.mjs": 1,
   "apps/clued-cloud/tests/future-consent-authorization-db.test.mjs": 7,
   "apps/clued-cloud/tests/github-events-worker.test.mjs": 1,

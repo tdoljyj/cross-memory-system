@@ -6,7 +6,7 @@ import { type Session } from "@supabase/supabase-js";
 import { supabase } from "../supabase-browser";
 import "../contexts/contexts.css";
 import "../confirm/owner.css";
-import { type Beat, type FleetNode, type NodeStatus, type Train, type TrainView, isPublic, packageLabelOf, parseTrainView, privateRepository,
+import { type Beat, type FleetNode, type NodeStatus, type Train, type TrainView, isPublic, parseTrainView, privateRepository,
   timestamp, trainAlerts, trainWarnings } from "./train-view";
 
 // The account setting carries the version the page showed. The train and compute sections (clued_merge_train_view_v1) are the
@@ -112,7 +112,7 @@ function renderNode(node: FleetNode, now: number) {
   const runner = node.runnerOnline === null ? "runner 读不到" : node.runnerOnline ? "合格 runner 在线" : "没有合格 runner 在线";
   return <li key={node.name}>
     {node.name} · {NODE_STATUS[node.status]}
-    {node.packageVersion !== null ? " · 通用包 " + packageLabelOf(node.packageVersion) : node.status !== "not_installed" && " · 代号未核实"}
+    {node.packageVersion !== null ? " · 版本 " + node.packageVersion : node.status !== "not_installed" && " · 版本未核实"}
     {Number.isFinite(node.selfcheckAt) && " · 自检 " + timeLabel(node.selfcheckAt, now)}
     {" · "}{heartbeat}{" · "}{runner}
   </li>;
