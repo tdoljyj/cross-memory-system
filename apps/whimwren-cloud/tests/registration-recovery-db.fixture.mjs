@@ -86,7 +86,7 @@ export async function withRegistrationDatabase(run){
   }catch(error){await db.query("rollback");throw error;}
   const status=(await native.query("select public.whimwren_storage_write_access_v1($1::jsonb) v",[JSON.stringify({action:"status",connection_id:connection})])).rows[0].v;
   assert.equal((await native.query("select public.whimwren_storage_write_access_v1($1::jsonb) v",[JSON.stringify({action:"set_classes",connection_id:connection,classes:[...status.classes,"overwrite"].sort(),base_generation:status.policy_generation,disclosure_version:status.overwrite_disclosure_version,idempotency_key:id()})])).rows[0].v.status,"committed");
-  const folder=(id,name,parent)=>({id,name,parents:parent?[parent]:[],version:"1",trashed:false,mimeType:"application/vnd.google-apps.folder",isAppAuthorized:true});
+  const folder=(id,name,parent)=>({id,name,parents:parent?[parent]:[],version:"1",trashed:false,explicitlyTrashed:false,mimeType:"application/vnd.google-apps.folder",isAppAuthorized:true});
   const files=new Map([[parentId,folder(parentId,"registration-"+suffix,null)],[rootId,folder(rootId,"Whimwren_资料中心",parentId)],[trackId,folder(trackId,track,rootId)]]),revisions=new Map();let writes=0;
   const newRevision=(file,bytes)=>{const revision="revision-"+id(),all=revisions.get(file.id)??new Map();revisions.set(file.id,all);
    all.set(revision,{id:revision,keepForever:false,bytes:Buffer.from(bytes)});Object.assign(file,{headRevisionId:revision,size:String(bytes.length),sha256Checksum:sha(bytes),md5Checksum:createHash("md5").update(bytes).digest("hex")});};
@@ -100,12 +100,20 @@ export async function withRegistrationDatabase(run){
     writes++;const provider=revisionIndex>0?parts[revisionIndex-1]:parts.at(-1);
     assert.equal((await db.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1",[provider])).rows[0].n,1,"provider write follows its durable original attempt");
     if(revisionIndex>0){const revision=revisions.get(provider).get(parts[revisionIndex+1]);revision.keepForever=JSON.parse(init.body).keepForever;return Response.json({id:revision.id,keepForever:revision.keepForever});}
-    assert.equal(u.searchParams.get("uploadType"),"media");const file=files.get(provider);newRevision(file,Buffer.from(init.body));file.version=String(Number(file.version)+2);return Response.json(file);
+    const file=files.get(provider);let bytes=Buffer.from(init.body);
+    // A replace that stamps the recovery marker (or corrects a text type) uploads metadata and content together.
+    if(u.searchParams.get("uploadType")==="multipart"){const boundary=/boundary=(.+)$/.exec(new Headers(init.headers).get("content-type"))[1],
+     head=bytes.indexOf("\r\n\r\n")+4,middle=bytes.indexOf("\r\n--"+boundary,head),metadata=JSON.parse(bytes.subarray(head,middle));
+     assert.ok(Object.keys(metadata).every(k=>k==="mimeType"||k==="appProperties"),"a replace writes only the type and the marker");
+     Object.assign(file,metadata,metadata.appProperties?{appProperties:{...file.appProperties,...metadata.appProperties}}:{});
+     bytes=bytes.subarray(bytes.indexOf("\r\n\r\n",middle)+4,bytes.lastIndexOf("\r\n--"+boundary+"--"));
+    }else assert.equal(u.searchParams.get("uploadType"),"media");
+    newRevision(file,bytes);file.version=String(Number(file.version)+2);return Response.json(file);
    }
    if((init.method??"GET")==="POST"){
     writes++;const boundary=/boundary=(.+)$/.exec(new Headers(init.headers).get("content-type"))[1],raw=init.body,
      match=/\{[^\r\n]+"appProperties":\{[^\r\n]+\}\}/.exec(raw),metadata=JSON.parse(match?.[0]??raw),media=raw.split("--"+boundary)[2],content=media.slice(media.indexOf("\r\n\r\n")+4,media.lastIndexOf("\r\n"));
-    const created={...metadata,version:"1",trashed:false,isAppAuthorized:true};newRevision(created,Buffer.from(content));files.set(created.id,created);return Response.json(created);
+    const created={...metadata,version:"1",trashed:false,explicitlyTrashed:false,isAppAuthorized:true};newRevision(created,Buffer.from(content));files.set(created.id,created);return Response.json(created);
    }
    assert.equal(init.method??"GET","GET","fixture supports no recovery provider mutation");
    if(u.pathname.endsWith("/generateIds"))return Response.json({ids:["file-"+id()]});
@@ -133,7 +141,7 @@ export async function withRegistrationDatabase(run){
   const addFile=async({registeredVersion="43",observedVersion="45",expectedVersion=observedVersion}={})=>{
    const provider="file-"+id(),name="mapping-"+id()+".json",filePath=root+"/"+track+"/"+name;
    await register({action:"artifact_register",profile_id:profile,path:filePath,provider_file_id:provider,provider_file_version:registeredVersion,target_kind:"file",governance_class:"ordinary",delete_authority:false});
-   const item={id:provider,name,parents:[trackId],version:observedVersion,trashed:false,mimeType:"application/json",isAppAuthorized:true};newRevision(item,Buffer.from("0123456789"));files.set(provider,item);
+   const item={id:provider,name,parents:[trackId],version:observedVersion,trashed:false,explicitlyTrashed:false,mimeType:"application/json",isAppAuthorized:true};newRevision(item,Buffer.from("0123456789"));files.set(provider,item);
    const ref=await submit({operation:"replace",target_kind:"file",destination_path:filePath,destination_file_version:expectedVersion,content:"replacement"}),input=await requestFor(ref);return {ref,input,provider,filePath};};
   const executeWorker=async(ref,observe=async()=>{},options={})=>{const loadModule=async name=>{const out=path.join(dir,name+".mjs");await build({entryPoints:[path.join(cloudRoot,"worker",name+".ts")],outfile:out,bundle:true,platform:"node",format:"esm"});stop();return import(pathToFileURL(out).href);};
    const {createStorageCloudWorker}=await loadModule("storage-cloud-executor"),{createStorageCredentialVault}=await loadModule("storage-credential-vault"),
