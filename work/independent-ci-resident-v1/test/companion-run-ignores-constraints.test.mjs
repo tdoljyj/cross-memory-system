@@ -31,15 +31,29 @@ const q = s => `'${String(s).replace(/'/g, "''")}'`;
 const rel = p => path.relative(RES, p).split(path.sep).join('/');
 
 // ---- T7: the static list ----
-function ps1Files(dir, out = []) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+// A directory another test removes while this one walks (production-root-guard's .guard-scratch-*) is skipped; any other error throws.
+function ps1Files(dir, out = [], readdir = fs.readdirSync) {
+  for (const e of readdir(dir, { withFileTypes: true })) {
     if (e.name === 'node_modules' || e.name === '.git') continue;
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) ps1Files(p, out);
-    else if (/\.ps1$/i.test(e.name)) out.push(p);
+    if (e.isDirectory()) {
+      try { ps1Files(p, out, readdir); } catch (err) { if (err?.code !== 'ENOENT') throw err; }
+    } else if (/\.ps1$/i.test(e.name)) out.push(p);
   }
   return out;
 }
+test('T7 scan: a directory that vanishes after it was listed is skipped, other errors still throw', () => {
+  const d = name => ({ name, isDirectory: () => true });
+  const f = name => ({ name, isDirectory: () => false });
+  const fake = (gone, other) => dir => {
+    if (dir === path.join('r', 'gone')) throw Object.assign(new Error('x'), { code: gone ? 'ENOENT' : other });
+    if (dir === 'r') return [f('a.ps1'), d('gone'), d('sub'), f('b.txt')];
+    if (dir === path.join('r', 'sub')) return [f('c.PS1')];
+    throw new Error('unexpected ' + dir);
+  };
+  assert.deepEqual(ps1Files('r', [], fake(true)).sort(), [path.join('r', 'a.ps1'), path.join('r', 'sub', 'c.PS1')]);
+  assert.throws(() => ps1Files('r', [], fake(false, 'EACCES')), { code: 'EACCES' });
+});
 // What starts a task: a COM Run (not RunEx), the ScheduledTasks cmdlet (it has no ignore-constraints switch), schtasks /Run without /I.
 const STARTS = [
   { kind: 'Run', hit: line => /\.Run\s*\(/.test(line) },
