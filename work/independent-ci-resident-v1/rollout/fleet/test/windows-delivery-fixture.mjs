@@ -369,7 +369,8 @@ export async function checkPreservedPreflight(t) {
     : await fixtureRepo(t);
   const version = pinnedVersion ?? await allocatePackageGeneration({
     list: async () => git(CHECKOUT, 'tag', '--list', 'fleet-node-*').toString().trim().split(/\r?\n/).filter(Boolean),
-  });
+    read: async tag => ({ version: tag.slice('fleet-node-'.length), commit: git(CHECKOUT, 'rev-parse', `${tag}^{commit}`).toString().trim() }),
+  }, { now: () => Date.parse('2026-12-05T00:00:00Z') });
   const built = await buildUniversal({ repo, commit, version, out: path.join(tmp, 'build') });
   const candidate = await readBuild(path.dirname(built.tar));
   const request = { ...historicalAcceptance, version, commit, archive_sha256: built.source.archive_sha256 };

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { PACKAGE_VERSION_BODY, packageLabelOf } from '../../../work/independent-ci-resident-v1/src/selfcheck.mjs';
 
 const compile = path => ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
@@ -242,7 +243,7 @@ test('public: with every node silent the only red is the stalled beat, no node r
   assert.match(alerts(f)[0], /列车一拍 21 分钟没来/);
   assert.deepEqual(statuses(f), []);
   assert.ok(f.text().includes('在班合格节点 0 台'));
-  assert.match(f.text(), /TURING · 摘牌 · 第 36 代/);
+  assert.match(f.text(), /TURING · 摘牌 · 通用包 g000036 · /);
   assert.match(f.text(), /TURING[^·]*·[^·]*·[^·]*·[^·]*· 已 6289 分钟没有心跳/);
 });
 
@@ -327,7 +328,7 @@ test('node rows carry status, generation, selfcheck, heartbeat and runner facts'
   const text = f.text();
   for (const expected of [
     '合入由托管列车执行，不常驻',
-    'DESK · 在班 · 第 36 代 · 自检 10:29（3 分钟前） · 心跳 10:31（1 分钟前） · 合格 runner 在线',
+    'DESK · 在班 · 通用包 g000036 · 自检 10:29（3 分钟前） · 心跳 10:31（1 分钟前） · 合格 runner 在线',
     'NEW · 未装 · 尚无心跳 · runner 读不到',
     '批 abababab · 等检查 · 成员 #1367、#1368 · 已 4 分钟',
     '最近一拍 10:31（1 分钟前） · 结果 ok · 仓库公开',
@@ -349,6 +350,33 @@ test('a node without a verified package generation says so; a node not installed
   assert.ok(rows.DESK.startsWith('DESK · 在班 · 代号未核实 · 自检 '), rows.DESK);
   assert.ok(!rows.NEW.includes('代号'), rows.NEW);
   assert.equal(rows.NEW, 'NEW · 未装 · 尚无心跳 · runner 读不到');
+});
+
+// 任务 d8cca54f PR-2（PLAN-fleet-generation-timestamp-20261205 §2.4）：节点代号拼回通用包名（同 fleet_package_version_v1：
+// 不足 10^6 补零到六位；不小于 10^15 时服务端给规范十进制串），按节点侧 selfcheck.mjs 的 packageLabelOf 显示：
+// 时间戳写成北京时间，旧号写原名；不再写“第 N 代”。拼不出包名的值一律写“代号未核实”，不猜。
+test('node generation shows the package by the node-side label rule; timestamps in Beijing time', async t => {
+  assert.ok(readFileSync(new URL('../app/merge-queue/train-view.ts', import.meta.url), 'utf8').includes(PACKAGE_VERSION_BODY),
+    'train-view.ts 带与 selfcheck.mjs 一字不差的包名语法');
+  const year10 = '1' + '0'.repeat(90) + '0101000000';
+  const valid = [[36, 'g000036'], [999999, 'g999999'], [20261205000900, 'g20261205000900'], [99991231235959, 'g99991231235959'],
+    [100000101000000, 'g100000101000000'], ['1000000101000000', 'g1000000101000000'], [year10, 'g' + year10]];
+  const invalid = [1234567, 0, -36, 36.5, '36', '20261205000900', '0100000101000000', 20261305000000, 2 ** 53 + 2, true, {}];
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f, page('fifo', 0, []));
+  await resolveTrain(f, trainView({ nodes: [...valid.map(([generation]) => generation), ...invalid]
+    .map((generation, i) => trainNode({ name: `N${i}`, generation })) }));
+  const rows = Object.fromEntries(f.nodes('li').map(n => f.text(n)).map(row => [row.split(' · ')[0], row]));
+  valid.forEach(([, version], i) => {
+    const label = packageLabelOf(version);
+    const shown = version.length >= 12 ? `${label}（北京时间）` : version;
+    assert.ok(label !== null && rows[`N${i}`].startsWith(`N${i} · 在班 · 通用包 ${shown} · 自检 `), rows[`N${i}`]);
+    assert.ok(!rows[`N${i}`].includes('代'), rows[`N${i}`]);
+  });
+  invalid.forEach((value, i) => {
+    const name = `N${valid.length + i}`;
+    assert.ok(rows[name].startsWith(`${name} · 在班 · 代号未核实 · 自检 `), `${JSON.stringify(value)}: ${rows[name]}`);
+  });
 });
 
 test('before the first beat report the train is a muted line, not red', async t => {

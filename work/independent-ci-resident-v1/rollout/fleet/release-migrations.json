@@ -95,6 +95,11 @@
     "probe": "trainFleetPackage"
   },
   {
+    "file": "20261205030000_fleet_package_timestamp_v1.sql",
+    "requires": ["20261127120000_fleet_delivery_seal_v1.sql", "20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql", "20261130100000_fleet_previous_interface_record_v1.sql", "20261205010000_merge_train_fleet_package_v1.sql"],
+    "probe": "packageTimestamp"
+  },
+  {
     "file": "20261205203000_fleet_delivery_resident_rows_v1.sql",
     "requires": ["20261127210000_fleet_sealed_source_rule_v1.sql", "20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql"],
     "probe": "deliveryResidentRows"

@@ -51,7 +51,7 @@ test('正式发布从第 22 代接续，两名发布者竞争时只创建一个 
   const results = await Promise.allSettled(candidates.map(s => publish.reservePackageGeneration(tags, s)));
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
   assert.equal(results.find(r => r.status === 'rejected').reason.code, 'PUBLISH_GENERATION_CONFLICT');
-  assert.equal(await publish.allocatePackageGeneration(tags), 'g000024');
+  assert.equal(await publish.allocatePackageGeneration(tags, { isAncestor: () => false }), 'g000024');
 });
 
 test('同一提交、同一 tar 可续跑，同号替换任一摘要会被拒绝', async () => {
@@ -68,6 +68,107 @@ test('远端正式 tag 读不全、缺第 22 代迁移基准时拒绝分配', as
     { code: 'PUBLISH_GENERATION_INVENTORY_REFUSED' });
   await assert.rejects(publish.allocatePackageGeneration({ list: async () => [] }),
     { code: 'PUBLISH_GENERATION_INVENTORY_REFUSED' });
+});
+
+// Task d8cca54f PR-2: after the numbered packages, a package is named by the Beijing time the publisher allocates it, to the second.
+// 2026-12-05 00:09:00.400 Beijing time; every clock here is fixed, none is read.
+const T0 = Date.parse('2026-12-04T16:09:00.400Z');
+const numbered = Array.from({ length: 15 }, (_, i) => `g${String(23 + i).padStart(6, '0')}`);   // g000023..g000037
+const PARSED = 'e'.repeat(40);   // the commit of the newest numbered package in these stores, which has the parser unless said otherwise
+function stampStore(versions, { onCreate } = {}) {
+  const claims = new Map(versions.map((version, i) => [`fleet-node-${version}`, { ...source, version, release_tag: `fleet-node-${version}`,
+    commit: version === versions.filter(v => v.length === 7).at(-1) ? PARSED : 'a'.repeat(40), archive_sha256: hash(String(i % 10)) }]));
+  return {
+    claims,
+    list: async () => [baselineTag, 'fleet-node-drill-g999999', ...claims.keys()],
+    read: async tag => claims.get(tag) ?? null,
+    create: async claim => {
+      await Promise.resolve();
+      if (claims.has(claim.release_tag)) return false;
+      claims.set(claim.release_tag, claim);
+      onCreate?.(claim, claims);
+      return true;
+    },
+  };
+}
+const withParser = { now: () => T0, isAncestor: (ancestor, commit) => ancestor === publish.PARSER_COMMIT && commit === PARSED };
+const stampClaim = version => ({ contract: 'clued.independent-ci.fleet-package-generation/1', ...source, version,
+  release_tag: `fleet-node-${version}`, commit: 'f'.repeat(40) });
+
+test('切换由机制判定：最新编号包不含解析器时发 g000038，含时发北京时间戳，有了时间戳再不发编号', async () => {
+  assert.match(publish.PARSER_COMMIT, /^[0-9a-f]{40}$/);
+  assert.equal(await publish.allocatePackageGeneration(stampStore(numbered), { ...withParser, isAncestor: () => false }), 'g000038');
+  assert.equal(await publish.allocatePackageGeneration(stampStore(numbered), withParser), 'g20261205000900');
+  const stamped = stampStore([...numbered, 'g20261205000800']);
+  assert.equal(await publish.allocatePackageGeneration(stamped, { ...withParser, isAncestor: () => false }), 'g20261205000900');
+  await assert.rejects(publish.reservePackageGeneration(stamped, { ...source, version: 'g000038', release_tag: 'fleet-node-g000038' }),
+    { code: 'PUBLISH_GENERATION_CONFLICT' });
+  // the ancestry cannot be read (the commit is not here): refused, never guessed either way
+  await assert.rejects(publish.allocatePackageGeneration(stampStore(numbered), { ...withParser,
+    isAncestor: () => { throw Object.assign(new Error('PUBLISH_GENERATION_PARSER_UNREADABLE'), { code: 'PUBLISH_GENERATION_PARSER_UNREADABLE' }); } }),
+  { code: 'PUBLISH_GENERATION_PARSER_UNREADABLE' });
+});
+
+test('同一秒两次分配得 +1 秒；两名发布者拿到同名时只建成一个；时钟回拨取上一号 +1 秒', async () => {
+  const tags = stampStore([...numbered, 'g20261205000900']);
+  assert.equal(await publish.allocatePackageGeneration(tags, withParser), 'g20261205000901');
+  const both = await Promise.all([0, 1].map(() => publish.allocatePackageGeneration(tags, withParser)));
+  assert.deepEqual(both, ['g20261205000901', 'g20261205000901']);
+  const results = await Promise.allSettled([stampClaim(both[0]), { ...stampClaim(both[1]), commit: 'd'.repeat(40) }]
+    .map(claim => publish.reservePackageGeneration(tags, claim)));
+  assert.deepEqual(results.map(r => r.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal(results.find(r => r.status === 'rejected').reason.code, 'PUBLISH_GENERATION_CONFLICT');
+  assert.equal(await publish.allocatePackageGeneration(tags, withParser), 'g20261205000902');
+  const back = stampStore([...numbered, 'g20261205001000']);
+  assert.equal(await publish.allocatePackageGeneration(back, { ...withParser, now: () => Date.parse('2026-12-04T16:05:00Z') }), 'g20261205001001');
+});
+
+test('清单里的时间戳每个都要合法，编号部分仍须从 23 起连续', async () => {
+  for (const bad of ['g20261305000000', 'g020261205000900', 'g1234567']) {
+    await assert.rejects(publish.allocatePackageGeneration(stampStore([...numbered, bad]), withParser),
+      { code: 'PUBLISH_GENERATION_INVENTORY_REFUSED' }, bad);
+  }
+  await assert.rejects(publish.allocatePackageGeneration(stampStore([...numbered.slice(0, 5), ...numbered.slice(6), 'g20261205000900']), withParser),
+    { code: 'PUBLISH_GENERATION_INVENTORY_REFUSED' });
+});
+
+test('建后复读：后建而号小的一方读到大号即出局，死号续跑也不发布', async () => {
+  const [tA, tB] = ['g20261205000900', 'g20261205000930'];
+  // B reserves between A's inventory and A's creation: A's create succeeds, its re-read sees tB.
+  const tags = stampStore(numbered, { onCreate: (claim, claims) => {
+    if (claim.version === tA) claims.set(`fleet-node-${tB}`, stampClaim(tB));
+  } });
+  await assert.rejects(publish.reservePackageGeneration(tags, stampClaim(tA)), { code: 'PUBLISH_GENERATION_SUPERSEDED' });
+  // the same prepare run again: the tag is there and the same, but no Release was ever made of it: still out
+  await assert.rejects(publish.reservePackageGeneration(tags, stampClaim(tA)), { code: 'PUBLISH_GENERATION_SUPERSEDED' });
+  // a candidate not above the newest name is refused before anything is created
+  await assert.rejects(publish.reservePackageGeneration(tags, stampClaim('g20261205000910')), { code: 'PUBLISH_GENERATION_CONFLICT' });
+  assert.equal(tags.claims.has('fleet-node-g20261205000910'), false);
+  // the newest one resumes; an older one that already has its Release (it reserved as the newest) resumes too
+  assert.deepEqual(await publish.reservePackageGeneration(tags, stampClaim(tB)), { already: true });
+  const later = stampStore([...numbered, tA, tB]);
+  later.claims.set(`fleet-node-${tA}`, stampClaim(tA));
+  assert.deepEqual(await publish.reservePackageGeneration(later, stampClaim(tA), undefined, { released: true }), { already: true });
+  await assert.rejects(publish.reservePackageGeneration(later, { ...stampClaim(tA), commit: 'd'.repeat(40) }, undefined, { released: true }),
+    { code: 'PUBLISH_GENERATION_CONFLICT' });
+  // A fresh reservation: created, read back, still the newest
+  const fresh = stampStore([...numbered, tB]);
+  assert.deepEqual(await publish.reservePackageGeneration(fresh, stampClaim('g20261205001000')), { already: false });
+});
+
+test('增量基准取清单里小于候选、且已接受的最大号，越过死号；新旧混排按数值', async () => {
+  const dead = 'g20261205000930';
+  const versions = [...numbered, 'g20261205000900', dead, 'g20261206120000'];
+  const tags = stampStore(versions);
+  const accepted = async version => version !== dead;
+  assert.equal(await publish.transportBaseOf(tags, 'g20261206120000', accepted), 'g20261205000900');
+  assert.equal(await publish.transportBaseOf(tags, 'g20261205000900', accepted), 'g000037');
+  assert.equal(await publish.transportBaseOf(tags, 'g000037', accepted), 'g000036');
+  assert.equal(await publish.transportBaseOf(tags, 'g000023', accepted), null);
+  assert.equal(await publish.transportBaseOf(stampStore(versions), 'g20261206120000', async () => false), null);
+  const far = stampStore([...numbered, 'g99991231235959', 'g100000101000000']);
+  assert.equal(await publish.transportBaseOf(far, 'g100000101000001', accepted), 'g100000101000000');
+  assert.equal(await publish.transportBaseOf(far, 'g100000101000000', accepted), 'g99991231235959');
 });
 
 test('正式发布入口只接收提交，构建一次，并用已占号的 tag 写发布和接受资产', async t => {
@@ -111,7 +212,7 @@ test('正式发布入口只接收提交，构建一次，并用已占号的 tag 
   assert.equal(created.length, 1);
   assert.equal(created[0].args[2], source.release_tag);
   assert.ok(created[0].args.includes('--verify-tag'));
-  assert.equal(created[0].args[created[0].args.indexOf('--title') + 1], '第 23 代通用节点包 · 2026-11-26-aaaaaaaa');
+  assert.equal(created[0].args[created[0].args.indexOf('--title') + 1], '通用节点包 g000023 · 2026-11-26-aaaaaaaa');
   const request = JSON.parse(await fs.readFile(prepared.request, 'utf8'));
   const answer = await publish.seal({ request: prepared.request, ghCommand, index: w.index, deps });
   assert.equal(answer.status, 'FLEET_ACCEPTANCE_SEALED');
@@ -121,7 +222,7 @@ test('正式发布入口只接收提交，构建一次，并用已占号的 tag 
   assert.equal(acceptance.commit, release.source.commit);
   assert.equal(acceptance.ciSourceManifestSha256, request.ciSourceManifestSha256);
   const resource = `fleet-node:${request.repository}/${request.version}/${request.archive_sha256}/${prepared.requestSha256}`;
-  assert.match(renderSummary({ resources: [resource], request_sha256: prepared.requestSha256 }), /确认第 23 代通用节点包/);
+  assert.match(renderSummary({ resources: [resource], request_sha256: prepared.requestSha256 }), /^## 确认通用节点包 g000023$/m);
 });
 
 test('安装入口只从同版本的已验 tar 和接受文件推导包身份', () => {

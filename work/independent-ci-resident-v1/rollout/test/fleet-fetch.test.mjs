@@ -363,3 +363,22 @@ test('时间戳目标：描述写的 base 不小于目标时拒绝，回落到�
     assert.equal(api.seen.downloads.includes(transportAssetNames(stampVersion, 'delta').payload), false, bad);
   }
 });
+
+// Task d8cca54f (PR-2): the publisher stages the delta against the base it chose from the inventory (the newest accepted name below the
+// target), not "the number before"; a base that is not an older package name gives no delta, only gzip.
+test('发布者按选定的较早基准出增量：时间戳目标、跨过死号的基准都出 delta；基准不早于目标或非法则只出 gzip', async t => {
+  const bytes = Buffer.concat([randomBytes(200_000), Buffer.alloc(300_000, 10)]);
+  const tar = Buffer.concat([bytes, Buffer.from('timestamp generation')]);
+  const staged = async (version, baseVersion) => {
+    const dir = await tmp();
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const assets = await stageTransport({ repository: base.repo, version, archiveSha256: sha(tar), archive: tar, stage: dir,
+      previous: { version: baseVersion, bytes, sha256: sha(bytes) } });
+    const delta = assets.find(a => a.name === transportAssetNames(version, 'delta').meta);
+    return delta ? JSON.parse(await fs.readFile(delta.file, 'utf8')).base.version : null;
+  };
+  assert.equal(await staged(stampVersion, 'g20261205000900'), 'g20261205000900');
+  assert.equal(await staged(stampVersion, 'g000037'), 'g000037');
+  assert.equal(await staged('g000038', 'g000036'), 'g000036');
+  for (const bad of [stampVersion, 'g20261207000000', 'g1234567', 'g000000', null]) assert.equal(await staged(stampVersion, bad), null, String(bad));
+});

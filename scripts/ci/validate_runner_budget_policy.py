@@ -491,13 +491,14 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # LONG_TERM_HOSTED_JOBS。
  # Task ff0d17f6：交付与发布链 gh 调用遇瞬时错误重试；工作流加 fleet_dispatch_key 输入、run-name、环境变量与 UUID 校验，
  # 作业数与路由不变（was 22ab0c01… / 96526ee2… / aab2e7bd…，previous-interfaces 不变）。
+ # Task d8cca54f PR-2：fleet_version 不再限 89 字符（was ab91f3c1… / 控制段不变 / f8449472…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': 'ab91f3c11c9dcca4c03c8b0393abffc72042c5bf19a17115c1b5ed8eeb4b34fb',
+                                       'workflow_sha256': '37f3051e2f252f5520fea71fcc423e02744b3b2ce591fa521a0f85d34feff4a1',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': 'ce9c9e48380902b32113d1d493e13b8340fdb3e6201aa8b5e1bc1c79a8e42ebd',
-                                                     'jobs': {'release': 'f8449472ea908efe6ff7686ece3b3f556121eea2a00b71d0082738c811d48c36'}}},
+                                                     'jobs': {'release': '1140f4bdca13d8995c9ca5d5b1e86bf16274f49fc0dbb609d80230edaad690f8'}}},
  # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
  # 调 Clued；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
  'clued-work-admission.yml': {'kind': 'legacy',

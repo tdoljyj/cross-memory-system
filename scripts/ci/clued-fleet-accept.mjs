@@ -48,6 +48,7 @@ import { deliveryBound, deliverySubject, fleetDeliveryPreflight } from '../../wo
 import { verifyDeliveryTree } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-reader.mjs';
 import { deliveryWorkflowPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_REQUEST_MAX_BYTES } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-workflow.mjs';
 import { sourceHashOf, validateAcceptance } from '../../work/independent-ci-resident-v1/rollout/fleet/install.mjs';
+import { compareGeneration, PACKAGE_VERSION_BODY, packageGenerationOf, packageTitleOf } from '../../work/independent-ci-resident-v1/src/selfcheck.mjs';
 import { checkDeliveryAssets, checkDeliveryKit, deliveryAssetManifestName, DRILL_RESERVED, namesDrillReserved, readRequest } from '../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
 
 export { checkDeliveryKit };
@@ -56,7 +57,7 @@ export const DOOR_FUNCTION = "clued_private.fleet_accept_door_v1(jsonb)";
 export const ACTION = "fleet.accept";
 export const REQUEST_CONTRACT = "clued.independent-ci.fleet-node-acceptance-request/1";
 const DEFAULT_ORIGIN = "https://kooyumi.pixelgrav.com";
-const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$/;
+const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const MAX_ASSET_BYTES = 1024 * 1024;
@@ -165,10 +166,9 @@ export async function buildInput(env, { fetchImpl = fetch, isAncestor = gitIsAnc
   return input;
 }
 
-const FLEET_GENERATION = /^g(\d{6})$/;
 const ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const generation = version => Number(FLEET_GENERATION.exec(version)?.[1]);
-const gated = version => generation(version) >= 25;
+// Package names (selfcheck.mjs): g + six digits, or g + Beijing time to the second; compared as BigInt, never as text.
+const gated = version => (packageGenerationOf(version) ?? 0n) >= 25n;
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 function stagedInput(env, run, isAncestor) {
@@ -203,7 +203,7 @@ function pinnedGeneration({ version, commit, archive_sha256 }) {
 
 function generationVersions() {
   return execFileSync('git', ['for-each-ref', '--format=%(refname:strip=2)', 'refs/tags/fleet-node-g*'], {
-    encoding: 'utf8', timeout: 10_000, maxBuffer: 1024 * 1024,
+    encoding: 'utf8', timeout: 10_000, maxBuffer: Infinity,
   }).trim().split('\n').map(tag => tag.trim().slice('fleet-node-'.length));
 }
 
@@ -211,8 +211,8 @@ function generationVersions() {
 // the sealed predecessor. The seal transaction rechecks the latest row.
 async function readPreviousInterfacePackage(candidate, { fetchImpl = fetch, isPinned = pinnedGeneration,
   listVersions = generationVersions, readStatus = statusReader() } = {}) {
-  const versions = listVersions().filter(version => gated(version) && (candidate.version === undefined || version < candidate.version))
-    .sort().reverse();
+  const versions = listVersions().filter(version => gated(version) && (candidate.version === undefined || compareGeneration(version, candidate.version) < 0))
+    .sort(compareGeneration).reverse();
   for (const version of versions) {
     let priorBytes;
     try { priorBytes = await download(assetUrl(candidate.repository, version, requestAssetName(version)), fetchImpl); }
@@ -311,7 +311,7 @@ async function deliveryInput(env, request, run, sumsBytes, fetchImpl, isPinned =
     refuse('FLEET_DELIVERY_RELEASE_ASSET_CHANGED', tarName);
   }
   const kit = await download(asset(tag + '.first-install-kit.json'), fetchImpl);
-  if (generation(run.version) >= 27) {
+  if ((packageGenerationOf(run.version) ?? 0n) >= 27n) {
     const manifest = await download(asset(deliveryAssetManifestName(run.version)), fetchImpl);
     await checkDeliveryAssets({ request, manifest, kit, assetSha256: name => {
       if (name === tarName) return archiveSha256;
@@ -367,7 +367,7 @@ export async function qualifyDelivery(input, database, clock = Date.now, { inter
   const confirm = { candidate, acceptanceSha256, grantId, receiptId, acceptedAt, snapshotToken, ...interfaceEvidence };
   if (last.previousSeal) {
     const { version, requestSha256 } = last.previousSeal;
-    if (!gated(version) || generation(version) >= generation(candidate.version) || !HEX64.test(requestSha256 ?? '')) {
+    if (!gated(version) || compareGeneration(version, candidate.version) >= 0 || !HEX64.test(requestSha256 ?? '')) {
       refuse('FLEET_DELIVERY_PREVIOUS_SEAL_INVALID');
     }
     const bytes = await download(assetUrl(candidate.repository, version, requestAssetName(version)), fetchImpl);
@@ -487,11 +487,11 @@ export function explain({ answerText, errorText, env, notice = null }) {
 
 export function renderSummary(result) {
   const candidate = result.resources.length === 1
-    ? /^fleet-node:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/g([0-9]{6})\/([0-9a-f]{64})\/([0-9a-f]{64})$/.exec(result.resources[0])
+    ? new RegExp(`^fleet-node:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(${PACKAGE_VERSION_BODY})/([0-9a-f]{64})/([0-9a-f]{64})$`).exec(result.resources[0])
     : null;
-  const generation = candidate && candidate[3] === result.request_sha256 ? Number(candidate[1]) : null;
-  const lines = [generation >= 23 ? `## 确认第 ${generation} 代通用节点包` : "## 接受通用节点包：fleet.accept", ""];
-  if (generation >= 23) lines.push(`- 安装包 SHA-256：\`${candidate[2]}\``, `- 接受请求 SHA-256：\`${candidate[3]}\``);
+  const named = candidate && candidate[3] === result.request_sha256 && packageGenerationOf(candidate[1]) >= 23n ? candidate[1] : null;
+  const lines = [named ? `## 确认通用节点包 ${packageTitleOf(named)}` : "## 接受通用节点包：fleet.accept", ""];
+  if (named) lines.push(`- 安装包 SHA-256：\`${candidate[2]}\``, `- 接受请求 SHA-256：\`${candidate[3]}\``);
   lines.push(`- 资源：${result.resources.map((r) => `\`${r}\``).join("，") || "n/a"}`);
   lines.push("- 调用方：发布环境的数据库登录身份（clued_private.fleet_accept_door_v1）；本运行只开请求，不批准、不改生产。");
   if (result.status === "pending") {

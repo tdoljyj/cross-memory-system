@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { PACKAGE_VERSION_BODY } from '../../src/selfcheck.mjs';
 import { insist } from './release-admission.mjs';
 
 const rootUrl = new URL('../../../../', import.meta.url);
@@ -40,6 +41,8 @@ const callerCanExecute = `exists (select 1 from pg_proc door join pg_roles r on 
       and has_schema_privilege(r.oid, p.pronamespace, 'USAGE') and has_function_privilege(r.oid, p.oid, 'EXECUTE'))`;
 const bodyContains = code => `strpos(p.prosrc, $probe$${code}$probe$) > 0`;
 const pendingStates = "n.state in ('pending','active','draining')";
+// Package names (task d8cca54f): the grammar of selfcheck.mjs PACKAGE_VERSION_BODY, read as numeric and compared by number.
+const PREVIOUS_BY_GENERATION = 'order by clued_private.fleet_package_generation_v1(version) desc limit 1;';
 const probes = {
   train: `${relation('ci_train_batches_v2', { batch_id: 'text', state: 'text', test_sha: 'text', tree_sha: 'text', receipt_id: 'uuid' })}
     and ${procedure('ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)', 'jsonb')}`,
@@ -83,7 +86,7 @@ const probes = {
       and ${bodyContains("proof jsonb:=p_input->'previousInterfaceEvidence';")}
       and ${bodyContains("proof->'candidate' is distinct from p_input->'candidate'")}
       and ${bodyContains("proof->>'migrationsSha256' is distinct from p_input->>'migrationsSha256'")}
-      and ${bodyContains('order by version desc limit 1;')}
+      and (${bodyContains('order by version desc limit 1;')} or ${bodyContains(PREVIOUS_BY_GENERATION)})
       and ${bodyContains("raise exception 'fleet_previous_interface_predecessor_changed'")}`)} else false end)
     and ${procedure('fleet_delivery_seal_v1(jsonb)', 'jsonb', `${callerCanExecute}
       and ${bodyContains('proof:=clued_private.fleet_require_previous_interface_v1(p_input,a);')}
@@ -179,6 +182,20 @@ const probes = {
       where p.oid = to_regprocedure('public.clued_ci_targeted_admission_v1(text,jsonb)') and p.prosecdef
         and has_function_privilege('anon', p.oid, 'EXECUTE')
         and ${bodyContains('return clued_private.ci_targeted_admission_issue_v1(b, p_input);')})`,
+  // Timestamp package names: the generation is numeric and reads the new grammar, the evidence takes the string form, the accept
+  // door takes any length and both previous-interface reads order by number. An older database refuses the release here.
+  packageTimestamp: `${procedure('fleet_package_generation_v1(text)', 'numeric', `p.provolatile = 'i'
+      and ${bodyContains(`'^${PACKAGE_VERSION_BODY}$'`)}`)}
+    and ${procedure('fleet_package_version_v1(numeric)', 'text', `p.provolatile = 'i' and ${bodyContains(`'^${PACKAGE_VERSION_BODY}$'`)}`)}
+    and ${procedure('fleet_delivery_evidence_ok_v1(jsonb)', 'boolean', bodyContains("e->>field !~ '^[1-9][0-9]{15,}$'"))}
+    and ${procedure('fleet_accept_resource_ok_v1(text)', 'boolean', bodyContains('/[A-Za-z0-9][A-Za-z0-9._+-]*/[0-9a-f]{64}/[0-9a-f]{64}$'))}
+    and ${procedure('fleet_node_package_at_v1(uuid,uuid,uuid)', 'jsonb', bodyContains('clued_private.fleet_package_version_v1(l.generation::numeric)'))}
+    and ${procedure('fleet_previous_interface_record_v1(jsonb)', 'jsonb', bodyContains(PREVIOUS_BY_GENERATION))}
+    and ${procedure('ci_train_fleet_v1(uuid,uuid)', 'jsonb', bodyContains("when f.generation>=1e15 then to_jsonb(f.generation::text)"))}
+    and (case when to_regtype('clued_private.fleet_accepted_v1') is not null then
+      ${procedure('fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)', 'jsonb', bodyContains(PREVIOUS_BY_GENERATION))}
+      and not exists (select 1 from pg_constraint c where c.conrelid = to_regclass('clued_private.fleet_accepted_v1')
+        and pg_get_constraintdef(c.oid) like '%{0,88}%') else false end)`,
   // The in-place delist yields to the unreleased same-target reinstall: the maintenance reply waits it out, and the probe's install_ready is false for reinstall rows.
   inPlaceYieldsToReinstall: `${procedure('fleet_maintenance_request_v1(uuid,uuid,jsonb)', 'jsonb', `p.provolatile = 'v'
     and ${bodyContains("if method='in_place' and m.state='delisted' and m.method='reinstall' and m.grant_id=target then")}
