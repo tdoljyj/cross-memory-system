@@ -1,18 +1,16 @@
 export interface OAuthOriginEnv {
+  // The selected issuer, filled by selectOAuthOrigin from a slot only (489152fa B8-I).
   WHIMWREN_OAUTH_ORIGIN?: string;
   WHIMWREN_AUTHORIZATION_ISSUER_TOKEN?: string;
   OAUTH_KV?: KVNamespace;
-  WHIMWREN_ALT_OAUTH_ORIGIN?: string;
-  WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN?: string;
-  WHIMWREN_ALT_OAUTH_KV?: KVNamespace;
-  // 489152fa B6 PR-6a: the inert whimwren.com slot.
+  // 489152fa B6 PR-6a / B8-I: the whimwren.com slot, the only issuer.
   WHIMWREN_COM_OAUTH_ORIGIN?: string;
   WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN?: string;
   WHIMWREN_COM_OAUTH_KV?: KVNamespace;
 }
 
 export interface IssuerSlot {
-  readonly key: "primary" | "alt" | "com";
+  readonly key: "com";
   readonly origin: keyof OAuthOriginEnv & string;
   readonly token: keyof OAuthOriginEnv & string;
   readonly kv: keyof OAuthOriginEnv & string;
@@ -23,6 +21,12 @@ export interface IssuerSlot {
 }
 
 export const ISSUER_SLOTS: readonly IssuerSlot[];
+
+export const SELECTED_ISSUER: {
+  readonly origin: "WHIMWREN_OAUTH_ORIGIN";
+  readonly token: "WHIMWREN_AUTHORIZATION_ISSUER_TOKEN";
+  readonly kv: "OAUTH_KV";
+};
 
 export class OAuthOriginConfigurationError extends Error {
   readonly code: "kooyumi_oauth_configuration_invalid";

@@ -1,4 +1,4 @@
-/** Dependency-free zip reader for Clued Storage reads (StorageNormalUse.v0.1 §4.3, N-T3).
+/** Dependency-free zip reader for Whimwren Storage reads (StorageNormalUse.v0.1 §4.3, N-T3).
  *
  * Two modes, one parser:
  * - in-memory: `openZip({ bytes })`, whole archive ≤ 10 MB (EXPORT_MAX), e.g. a Sheets → xlsx export;

@@ -183,7 +183,7 @@ test("V12-CHAIN-02 post-verification byte change is rejected", () => {
 });
 
 test("V12-CLI-01 isolated builders emit identical artifact and content manifest", () => {
-  const temp = mkdtempSync(join(tmpdir(), "clued-v12-cli-")), source = join(temp, "source");
+  const temp = mkdtempSync(join(tmpdir(), "whimwren-v12-cli-")), source = join(temp, "source");
   mkdirSync(join(source, "src"), { recursive: true });
   writeFileSync(join(source, "src", "main.mjs"), "export const answer = 42;\n");
   const common = {

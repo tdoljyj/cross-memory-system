@@ -54,7 +54,7 @@ class Service:
 
 class HookTest(unittest.TestCase):
     def setUp(self):
-        self.home = Path(tempfile.mkdtemp(prefix="clued-version-home-"))
+        self.home = Path(tempfile.mkdtemp(prefix="whimwren-version-home-"))
         self.addCleanup(shutil.rmtree, self.home, True)
 
     def run_hook(self, payload: dict, **env: str) -> dict | None:
@@ -97,13 +97,13 @@ class HookTest(unittest.TestCase):
         service = self.serve(LOCAL)
         self.install_skill(".claude/skills/whimwren", LOCAL["skill.whimwren"])
         text = self.context({"hook_event_name": "SessionStart"}, CLUED_ORIGIN=service.origin)
-        self.assertTrue(text.startswith("BeamingFace components current"), text)
+        self.assertTrue(text.startswith("Whimwren components current"), text)
         self.assertIn("compared with the service", text)
 
     def test_unversioned_synced_copy_is_reported(self):
         path = self.install_skill(".claude/skills/synced/org_x/clued", None, complete=False)
         text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
-        self.assertIn(f"BeamingFace Skill at {path} has no version", text)
+        self.assertIn(f"Whimwren Skill at {path} has no version", text)
         self.assertIn("upload the whole skills/whimwren folder", text)
 
     def test_older_codex_copy_is_reported_against_the_service(self):
@@ -112,14 +112,14 @@ class HookTest(unittest.TestCase):
         path = self.install_skill("codex/skills/whimwren", LOCAL["skill.whimwren"])
         text = self.context({"hook_event_name": "SessionStart"}, CLUED_ORIGIN=service.origin,
                             CODEX_HOME=str(self.home / "codex"))
-        self.assertIn(f"BeamingFace Skill at {path} is version {LOCAL['skill.whimwren']}, "
+        self.assertIn(f"Whimwren Skill at {path} is version {LOCAL['skill.whimwren']}, "
                       f"the latest is {newer['skill.whimwren']}", text)
-        self.assertIn("This checkout is older than the BeamingFace service: skill.whimwren", text)
+        self.assertIn("This checkout is older than the Whimwren service: skill.whimwren", text)
 
     def test_same_version_with_missing_files_is_reported(self):
         path = self.install_skill(".claude/skills/whimwren", LOCAL["skill.whimwren"], complete=False)
         text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
-        self.assertIn(f"BeamingFace Skill at {path} is version {LOCAL['skill.whimwren']} but its files differ", text)
+        self.assertIn(f"Whimwren Skill at {path} is version {LOCAL['skill.whimwren']} but its files differ", text)
         self.assertIn("missing: references/", text)
 
     def test_unreleased_contract_is_explained(self):

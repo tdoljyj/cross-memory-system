@@ -81,7 +81,7 @@ class CaptureGuardTest(GuardHarness):
         return [human("合入后告诉我", "u1"),
                 call("m1", MERGE, {"owner": "o", "repo": "r", "pullNumber": 7}), result("m1", MERGED)]
 
-    def test_merge_without_clued_write_blocks_once(self):
+    def test_merge_without_whimwren_write_blocks_once(self):
         entries = self.merge_turn()
         first = self.run_hook(entries, session="same")
         self.assertEqual(first.returncode, 2)

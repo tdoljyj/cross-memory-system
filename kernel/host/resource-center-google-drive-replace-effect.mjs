@@ -41,10 +41,10 @@ export const contentAfter = (bytes) => Object.freeze({ size: String(bytes.byteLe
 
 /** Private effect for the admitted, durable-started Host only. The exact
  * attempt (file, previous content identity, the revision to keep and whether
- * the Owner already kept it, the new content's identity and the Clued-pinned
+ * the Owner already kept it, the new content's identity and the Whimwren-pinned
  * revisions to release) is durably recorded BEFORE the first provider write.
  * Then, in order: keep the current head revision forever (unless already
- * kept), upload the new bytes, try to release the listed older Clued pins. Drive has no conditional update; the file is re-read before and
+ * kept), upload the new bytes, try to release the listed older Whimwren pins. Drive has no conditional update; the file is re-read before and
  * after the durable flush and the verifier re-reads afterwards. A lost reply
  * is inspected, never retried. `replacement` is the Host-validated bytes
  * (the new content, or a restored revision checked against its pin). */
@@ -119,7 +119,7 @@ export function createGoogleDriveNativeReplaceEffect({
     if (mutation.content_ref !== undefined && file.mimeType !== mutation.content_ref.mime_type) fail("DRIVE_NATIVE_TARGET_MISMATCH");
     const contentBefore = contentIdentity(file), pinned = file.headRevisionId, after = contentAfter(replacement);
     if (releases.includes(pinned)) fail("DRIVE_NATIVE_REQUEST_MISMATCH");
-    // A head the Owner already keeps forever is recorded as such: Clued then
+    // A head the Owner already keeps forever is recorded as such: Whimwren then
     // neither sets nor ever releases it, and it does not count toward K.
     const head = await getRevision(file.id, pinned);
     if (head?.id !== pinned || typeof head.keepForever !== "boolean") fail("DRIVE_NATIVE_TARGET_MISMATCH");

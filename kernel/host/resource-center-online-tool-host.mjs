@@ -237,7 +237,7 @@ export function createResourceCenterOnlineToolHostFromService({
   });
 }
 
-/** Compose the pinned Drive identity and Clued authority checks at bootstrap. */
+/** Compose the pinned Drive identity and Whimwren authority checks at bootstrap. */
 export function createResourceCenterGoogleDriveOnlineToolHost({
   trusted_profile: trustedProfile,
   root_folder_id: rootFolderId,

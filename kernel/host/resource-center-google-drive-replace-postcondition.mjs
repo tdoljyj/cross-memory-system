@@ -12,7 +12,7 @@ const revisionId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,200
  * same file (ID, name, only parent, same ancestor folder IDs) with a new head
  * revision whose size and sha256 are the new content's, a stable version
  * across two reads, the previous head revision kept forever with the previous
- * content's size and md5. Each listed older Clued pin is read and reported
+ * content's size and md5. Each listed older Whimwren pin is read and reported
  * released only if Drive shows it unkept; a release is never a condition. A Drive
  * version jump is recorded, not treated as failure. Anything else leaves the
  * intent fenced; recovery repeats only these reads.

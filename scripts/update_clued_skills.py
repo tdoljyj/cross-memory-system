@@ -1,4 +1,4 @@
-"""Explicit, offline installation of the unified BeamingFace Skill; no background updater."""
+"""Explicit, offline installation of the unified Whimwren Skill; no background updater."""
 import argparse
 import hashlib
 import json

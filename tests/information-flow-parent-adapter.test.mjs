@@ -10,7 +10,7 @@ test('unrecognized identity cannot substitute a parent', () => {
 });
 
 test('caller cannot invent an accepted root', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'clued-parent-invalid-'));
+  const dir = mkdtempSync(join(tmpdir(), 'whimwren-parent-invalid-'));
   try {
     writeFileSync(join(dir, 'SHA256SUMS'), '0'.repeat(64) + '  fake.json\n');
     assert.throws(() => bindFrozenParent('IF-MVP0-A', dir), /Frozen root mismatch/);
@@ -29,7 +29,7 @@ for (const [label, mutate] of [
   ['undeclared payload', dir => writeFileSync(join(dir, 'extra.json'), '{}')],
 ]) {
   test('rejects ' + label, { skip: !parentsAvailable }, () => {
-    const temp = mkdtempSync(join(tmpdir(), 'clued-parent-negative-'));
+    const temp = mkdtempSync(join(tmpdir(), 'whimwren-parent-negative-'));
     const dir = join(temp, 'copy');
     try {
       cpSync(process.env.M0B_ROOT, dir, { recursive: true });

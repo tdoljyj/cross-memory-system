@@ -49,7 +49,7 @@ class PluginLayoutTest(unittest.TestCase):
         # Skill or guard reaches existing installs; a pinned version would hide it until someone
         # raised it by hand.
         self.assertNotIn("version", manifest)
-        # Owner choice (Task 67c97003): the trial uses the existing Clued connector and adds none.
+        # Owner choice (Task 67c97003): the trial uses the existing Whimwren connector and adds none.
         self.assertNotIn("mcpServers", manifest)
         self.assertFalse((PLUGIN / ".mcp.json").exists())
         # claude.ai and Cowork refuse a plugin with a top-level bin/.
@@ -106,7 +106,7 @@ class PluginStopHookTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def run_stop(self, project_dir: Path) -> subprocess.CompletedProcess:
-        # A committed Clued write with no checkpoint after it: the capture guard blocks the stop.
+        # A committed Whimwren write with no checkpoint after it: the capture guard blocks the stop.
         entries = [
             {"type": "assistant", "message": {"role": "assistant", "content": [
                 {"type": "tool_use", "id": "w1", "name": "mcp__Clued__clued_record_mutate",

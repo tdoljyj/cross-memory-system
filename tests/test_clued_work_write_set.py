@@ -15,7 +15,7 @@ spec.loader.exec_module(ws)
 
 class HolderEdits(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix='clued-holder-edit-')
+        self.temp = tempfile.TemporaryDirectory(prefix='whimwren-holder-edit-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         (self.root / 'src').mkdir()
@@ -169,7 +169,7 @@ class HolderEdits(unittest.TestCase):
         self.assertEqual(self.path.read_text(), 'old')
 
     def test_existing_junction_or_symlink_is_not_a_structured_edit_target(self):
-        outside = tempfile.TemporaryDirectory(prefix='clued-holder-outside-')
+        outside = tempfile.TemporaryDirectory(prefix='whimwren-holder-outside-')
         self.addCleanup(outside.cleanup)
         external = Path(outside.name) / 'a.py'
         external.write_text('external', encoding='utf-8')
@@ -200,7 +200,7 @@ class HolderEdits(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_parent_retarget_after_authenticated_verify_cannot_escape(self):
-        outside = tempfile.TemporaryDirectory(prefix='clued-holder-after-verify-')
+        outside = tempfile.TemporaryDirectory(prefix='whimwren-holder-after-verify-')
         self.addCleanup(outside.cleanup)
         external = Path(outside.name) / 'a.py'
         external.write_text('external', encoding='utf-8')

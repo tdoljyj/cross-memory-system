@@ -24,7 +24,7 @@ export function adoptShape(mutation) {
     directory: mutation.target_kind === "directory", source_file_id: mutation.source_file_id });
 }
 
-/** An item Clued may adopt: exactly the named item, of the named kind, never
+/** An item Whimwren may adopt: exactly the named item, of the named kind, never
  * a shortcut, not trashed, in exactly one folder, and owned by this account
  * (Decision 6dc1cf20 item 2). */
 export function adoptItemAllowed(shape, file, ownership) {
