@@ -189,6 +189,31 @@ class CompanionMaintenanceLocal(unittest.TestCase):
         result = self.run_case(lambda r: (r / 'upgrade/ops/30000000-0000-0000-0000-000000000003').mkdir())
         self.assertFalse(result['accepted'])
 
+    def test_superseded_rollback_failed_upgrade_journal_accepted(self):
+        # PLAN-839cd26a：被更晚成功升级取代的 ROLLBACK_FAILED 是历史，放行（规则与 src/upgrade-ops.mjs 一致）。
+        def change(root):
+            op = root / 'upgrade/ops/10000000-0000-0000-0000-000000000001/900-terminal.json'
+            value = json.loads(op.read_text())
+            value['outcome'] = 'ROLLBACK_FAILED'
+            value['at'] = '2026-01-01T00:00:00Z'
+            op.write_text(json.dumps(value))
+            later = '40000000-0000-0000-0000-000000000004'
+            target = root / f'upgrade/ops/{later}/900-terminal.json'
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps({'contract': 'clued.independent-ci.resident-upgrade-journal/1',
+                'opId': later, 'seq': 900, 'step': 'terminal', 'kind': 'terminal',
+                'outcome': 'SUCCEEDED', 'at': '2026-01-02T00:00:00Z'}), encoding='utf-8')
+        self.assertTrue(self.run_case(change)['accepted'])
+
+    def test_current_rollback_failed_upgrade_journal_refuses(self):
+        def change(root):
+            op = root / 'upgrade/ops/10000000-0000-0000-0000-000000000001/900-terminal.json'
+            value = json.loads(op.read_text())
+            value['outcome'] = 'ROLLBACK_FAILED'
+            value['at'] = '2026-01-01T00:00:00Z'
+            op.write_text(json.dumps(value))
+        self.assertEqual(self.run_case(change)['code'], 'MAINTENANCE_JOURNAL_NONTERMINAL_OR_UNKNOWN')
+
     def test_unanswered_broker_refuses(self):
         result = self.run_case(lambda r: (r / 'broker/responses/20000000-0000-0000-0000-000000000002.json').unlink())
         self.assertFalse(result['accepted'])

@@ -428,6 +428,28 @@ function Get-CompanionMaintenanceFallback([string]$Root,$Subject) {
   if($principal -cne 'S-1-5-18' -or $definition.Principal.LogonType -ne 5 -or $definition.Principal.RunLevel -ne 1 -or $definition.Actions.Count -ne 1 -or [string]$definition.Actions.Item(1).Path -cne 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -or [string]$definition.Actions.Item(1).Arguments -cne $expected){throw 'MAINTENANCE_FALLBACK_CONFIGURATION_UNKNOWN'}
   return @{present=$true}
 }
+function Test-CompanionMaintenanceSuperseded([string]$EntryPath,[string]$OpsPath) {
+  # PLAN-839cd26a: the minimal twin of src/upgrade-ops.mjs's rule - a ROLLBACK_FAILED terminal counts as history only
+  # when another operation's terminal is a success (SUCCEEDED, SUCCEEDED_STILL_PAUSED) written later, by the log's own at
+  # fields. Any doubt (missing at, unreadable sibling, equal or earlier time) is false: the refusal stands.
+  try{
+    $terminal=Read-CompanionMaintenanceJson (Join-Path $EntryPath '900-terminal.json')
+    $at=[DateTimeOffset]::Parse((Get-CompanionMaintenanceField $terminal 'at'),[Globalization.CultureInfo]::InvariantCulture)
+    $name=(Split-Path -Leaf $EntryPath)
+    foreach($sibling in @(Get-ChildItem -LiteralPath $OpsPath -Force -ErrorAction Stop | Where-Object{$_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $_.Name -cne $name})){
+      $otherPath=Join-Path $sibling.FullName '900-terminal.json'
+      if(-not (Test-Path -LiteralPath $otherPath -PathType Leaf)){continue}
+      $other=Read-CompanionMaintenanceJson $otherPath
+      if($other -isnot [Collections.IDictionary]){continue}
+      if(@($other.Keys) -cnotcontains 'kind' -or $other['kind'] -cne 'terminal'){continue}
+      if(@($other.Keys) -cnotcontains 'outcome' -or @($other.Keys) -cnotcontains 'at'){continue}
+      if($other['outcome'] -cnotmatch '^(SUCCEEDED|SUCCEEDED_STILL_PAUSED)\z'){continue}
+      $otherAt=[DateTimeOffset]::Parse([string]$other['at'],[Globalization.CultureInfo]::InvariantCulture)
+      if($otherAt -gt $at){return $true}
+    }
+  }catch{ }
+  return $false
+}
 function Get-CompanionMaintenanceLocal([string]$Root,$Subject,[string]$PausedHash,[switch]$Stopped,$TrackedProcesses=@(),$ExpectedPending=$null,$AllowedProcesses=@()) {
   $null=Assert-CompanionMaintenanceSource $Root $Subject
   $pendingPath=$Root+'\install\companion-headless-pending.json';$pendingPresent=Test-Path -LiteralPath $pendingPath
@@ -447,7 +469,9 @@ function Get-CompanionMaintenanceLocal([string]$Root,$Subject,[string]$PausedHas
     try{foreach($entry in @(Get-ChildItem -LiteralPath $directory.path -Force -ErrorAction Stop)){
       if(-not $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'MAINTENANCE_JOURNAL_UNKNOWN'}
       $terminal=Read-CompanionMaintenanceJson (Join-Path $entry.FullName $directory.terminal)
-      if($directory.outcomes -cnotcontains (Get-CompanionMaintenanceField $terminal 'outcome')){throw 'MAINTENANCE_JOURNAL_NONTERMINAL_OR_UNKNOWN'}
+      $outcome=Get-CompanionMaintenanceField $terminal 'outcome'
+      # PLAN-839cd26a: a ROLLBACK_FAILED superseded by a later successful upgrade is history and passes; the current one still refuses.
+      if($directory.outcomes -cnotcontains $outcome -and -not ($directory.terminal -ceq '900-terminal.json' -and $outcome -ceq 'ROLLBACK_FAILED' -and (Test-CompanionMaintenanceSuperseded $entry.FullName $directory.path))){throw 'MAINTENANCE_JOURNAL_NONTERMINAL_OR_UNKNOWN'}
       if($directory.terminal -ceq '90-terminal.json'){
         if($entry.Name -cnotmatch '^[0-9a-f]{64}\z' -or (Get-CompanionMaintenanceField $terminal 'key') -cne $entry.Name){throw 'MAINTENANCE_LEDGER_SUBJECT_UNKNOWN'}
       }else{Assert-CompanionMaintenanceFields $terminal @{contract='clued.independent-ci.resident-upgrade-journal/1';opId=$entry.Name;seq=900;step='terminal';kind='terminal'} 'MAINTENANCE_UPGRADE_JOURNAL_UNKNOWN'}

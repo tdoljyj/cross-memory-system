@@ -29,6 +29,7 @@ import { readFleetDeliveryEvidence } from './fleet-delivery-evidence.mjs';
 import { readFleetFacts } from './fleet-facts.mjs';
 import { ReceiptChain } from './receipts.mjs';
 import { RetentionNotifier } from './retention-notify.mjs';
+import { UpgradeOpsNotice } from './upgrade-ops-notice.mjs';
 import { ReinstallNotice } from './reinstall-notice.mjs';
 import { pruneArchivedUpgradeOrdinals } from './upgrade-ordinal-retention.mjs';
 import { SETTINGS_FILE, readRetentionSettings } from './retention-settings.mjs';
@@ -410,7 +411,10 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   const poolAlert = new PoolAlert({ config: poolConfig, a: companionArgv(cfg), run: (a, o) => poolRunner.run(a, o),
     dir: poolAlertDir(cfg.node.ownerProfileDirectory), clock: Date.now, uptimeMs: () => os.uptime() * 1000, node: cfg.node.nodeName });
   const reinstallNotice = new ReinstallNotice({ readStatus: () => readStatus(values.root) });
-  alertSources.push(() => poolAlert.active(), () => retentionNotifier.active(), () => reinstallNotice.active());
+  // PLAN-839cd26a: held/stuck upgrade operations (a rollback failure the log still carries, a recovered-without-terminal or
+  // request-less operation) ride the heartbeat under their own name; the archive review pauses on them instead of naming the archive.
+  const upgradeOpsNotice = new UpgradeOpsNotice({ root: values.root, clock: Date.now });
+  alertSources.push(() => poolAlert.active(), () => retentionNotifier.active(), () => upgradeOpsNotice.active(), () => reinstallNotice.active());
   keepalive(companionArgv(cfg).keepalive());
   // M5 (ADR 0022 §6 Q1, Q2): the WSL instance this session sees, for the Owner's read-only probe. In the background; never blocks.
   sessionFacts({ wsl: (...l) => [cfg.wslExe, '--distribution', cfg.distribution, '--user', 'root', '--exec', '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin', 'LANG=C', 'LC_ALL=C', ...l],
@@ -433,6 +437,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
     await renewKeyCheck();
     try { await reinstallNotice.step(); } catch { /* advisory; the last answer stands */ }
     try { await retentionNotifier.step(); } catch { /* advisory; the last answer stands until the next step */ }
+    try { await upgradeOpsNotice.step(); } catch { /* advisory; the last answer stands until the next step */ }
     if (Date.now() - lastBundlePrune > BUNDLE_PRUNE_EVERY_MS) { lastBundlePrune = Date.now(); await companion.pruneOldBundles(); }
   };
   const advisorySpecs = [];

@@ -76,14 +76,15 @@ export function notifyText(title, body) {
 export const HEARTBEAT_INPUT_KEYS = Object.freeze(['action', 'scope', 'state', 'mode', 'probe', 'intake_paused_until', 'halt', 'ci_source_manifest_sha256',
   'service_running', 'snapshot_age_seconds', 'node_name', 'fleet_delivery', 'fleet_runtime', 'alerts', 'fleet_facts']);
 // Node alerts ride the heartbeat to the cloud, which pushes them to the Owner (framework revision 27; Owner 12-10, PLAN-notify-delivery
-// 第三节): the kernel pool lines, the fleet lag and the archive retention checks. kind is the key's own prefix. Every beat carries what
+// 第三节): the kernel pool lines, the fleet lag and the archive retention checks, and the held/stuck upgrade operations
+// (PLAN-839cd26a, key upgrade-op:<opId>). kind is the key's own prefix. Every beat carries what
 // is wrong right now, read afresh from the writers' active() (alertSources; PLAN-d324c74e-alerts-remind-20261210 方案丙): the cloud
 // pushes the first report and reminds once a day while the node keeps reporting it, so the node keeps no "notified" memory and a
 // restart loses nothing. Anything else stays on the node: the heartbeat channel's own troubles are the cloud's "node silent".
 // An alert the cloud has no word for must never cost the beat: a beat carrying alerts that the server refuses (SERVER_REJECTED) is
 // sent again at once without them, and those (kind, key, text) are held back from then on (tried again once the text changes); a
 // failure on the way (transport, 5xx, an unreadable answer) just carries them again on the next beat.
-export const HEARTBEAT_ALERT_KINDS = Object.freeze(['pool-alert', 'retention', 'fleet-reinstall']);
+export const HEARTBEAT_ALERT_KINDS = Object.freeze(['pool-alert', 'retention', 'fleet-reinstall', 'upgrade-op']);
 // Every minute (ADR 0026; was 10 minutes): the failover watchdog judges a holder lost after FAILOVER_SILENCE_MINUTES without a beat,
 // so a node that is alive must be heard well inside that. A failed beat is tried again after 30 s, not after a
 // whole interval, so one lost request never looks like silence.
