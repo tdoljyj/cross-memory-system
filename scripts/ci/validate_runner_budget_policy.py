@@ -494,8 +494,8 @@ SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public
                              "'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || "
                              "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {
-    "clued-required-tests.yml": "aa6fb90e13e9518d946c94ddc95f7fce41127d2132ca1696032e59861a03b7d3",
-    "clued-required-tests-windows.yml": "7689a7296ca3a2c9b98617a2dac0869082bd935e09c6686a16891e7b6724b326",
+    "clued-required-tests.yml": "8358c0eca08676aa1ec085c4513896762c886ef8055486f182348fe55b47ce3f",
+    "clued-required-tests-windows.yml": "5bf601a17c36d5e0d4914567d25a1db727fa4ba52fbf1e6d913a4ba199b508c3",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,
