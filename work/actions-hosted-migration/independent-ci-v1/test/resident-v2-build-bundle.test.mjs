@@ -78,13 +78,13 @@ test('build-bundle: only the first refs-vs-ls-remote check can start a new attem
 });
 
 // Step 3c-2 (design v0.5 §5.2): a train front batch's S is fetched by SHA inside Build-Store (so the retry covers it),
-// checked for parents [T, H], bundled under refs/clued-test/<S> and counted in the receipt that ws-prep binds.
+// checked for parents [T, H], bundled under refs/whimwren-test/<S> and counted in the receipt that ws-prep binds.
 test('build-bundle: S != H is fetched, checked and bundled; the S = H guard is gone', () => {
   assert.ok(!text.includes('TEST_COMMIT_NOT_HEAD'));
   const store = text.slice(text.indexOf('function Build-Store'), text.indexOf('function Retry-Allowed'));
   assert.ok(store.includes("$null=Invoke-Git 'fetch-test'"));
   assert.ok(store.includes("throw 'TEST_COMMIT_PARENTS_REQUIRED'"));
-  assert.ok(text.includes("'--glob=refs/reviewed/*','--glob=refs/clued-test/*'"));
+  assert.ok(text.includes("'--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'"));
   for (const field of ['testSha=$Test', 'testRefCount=$header.test.Count', 'testRefListSha256=(Ref-List-Sha $header.test)']) assert.ok(text.includes(field), field);
 });
 
@@ -144,7 +144,7 @@ test('build-bundle: the receipt and the bundle are unchanged by the seed; the an
   assert.ok(text.includes('storeAttempts=$attempts;firstAttempt=$firstAttempt'));
   const receipt = text.slice(text.indexOf('$receipt=[ordered]@{'), text.indexOf('$json=($receipt'));
   assert.doesNotMatch(receipt, /[Ss]eed/);
-  assert.ok(text.includes("'bundle','create','--quiet','--version=2',$Bundle,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/clued-test/*'"));
+  assert.ok(text.includes("'bundle','create','--quiet','--version=2',$Bundle,'--branches','--tags','--glob=refs/reviewed/*','--glob=refs/whimwren-test/*'"));
   // generation 13 (DESIGN 57.3): the answer also names a failed second generation this run set aside (setAside), never the receipt
   assert.ok(text.includes('seed=$seedReport;setAside=$setAside}|ConvertTo-Json -Depth 6 -Compress'));
   const companion = fs.readFileSync(new URL('../../../independent-ci-resident-v1/src/companion.mjs', import.meta.url), 'utf8');
