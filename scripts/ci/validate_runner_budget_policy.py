@@ -576,8 +576,10 @@ LONG_TERM_HOSTED_JOBS = {
             # Whimwren 改名 B4（第三轮）：构建常量改定义新名 __WHIMWREN_BUILD_SHA__（continuity.ts 先读新名、再认旧名）（was b66d15d5…）。
             "contract-placement": "52f5cb5f4d162b67d2a835434637d9b3761a22beef1a65c5f2c5f235f3f88049",
             "affected-plan": "b51f16478488f24941bee3dd8b438734fe7858d7af998a8d1b07f74acac78213",
-            "affected-part": "807add132526a970049f68a35428e67ad036b091115b23507b0a9df9787c7c44",
-            "affected-part-windows": "9759997c4304844c5c1dab90ca44eb9f66176646bae24da6c8b68a2e4bd52c47",
+            # Task 1829cb40: affected-part and affected-part-windows bound with timeout-minutes 90 (Prepare declared Git step 10)
+            # (was affected-part 807add13…, affected-part-windows 9759997c…; control and the other jobs keep their bytes).
+            "affected-part": "458ef65ce06fcd361b38a04945dd86537a3bd532d7b39cca864041290600c9bd",
+            "affected-part-windows": "17a4cb22ba350189a31f25c0665248e8061c64dcb10d5a080d46fc48dbf67fa2",
             "affected-tests": "9d9fbd0c30af4af0808332f4ba7b8be50b6e3e1080602081132e7692f6c63cd8"
         }
     },

@@ -281,7 +281,7 @@ test("the patch fails the build when pdf.js does not match the pinned anchors", 
     'export const WHIMWREN_PDF_FONT_PROGRAMS = "skipped";', 'if (n < 0 || n > whimwrenObjStmBytes / 4)', '__whimwrenPdfDecodeGuard("object", parser, 3 * n);',
     "!(whimwrenEntryWidth > 0)", 'if (whimwrenEntries > 0) globalThis.__whimwrenPdfDecodeGuard("xref", null, whimwrenEntries);',
     'globalThis.__whimwrenPdfDecodeGuard("xref", null, 1);\n        const entry = {', 'globalThis.__whimwrenPdfDecodeGuard("xref", null, 1);\n          this.#entries[num] = {',
-    "const map = cmap.length <= 0x10000 ? new Array(cmap.length) : [];", "if (this.numCodespaceRanges >= 1024) globalThis.__whimwrenPdfDecodeGuard(\"limit\");",
+    'globalThis.__whimwrenPdfDecodeGuard("cmap", this, 1, src);', "if (this.numCodespaceRanges >= 1024) globalThis.__whimwrenPdfDecodeGuard(\"limit\");",
     "ex instanceof MissingDataException || ex?.whimwrenPdfLimit === true"])
     assert.equal(patched.split(inserted).length, 2, inserted);
   assert.equal(patched.split('globalThis.__whimwrenPdfDecodeGuard("scan", null, chars.length * this.cMap.numCodespaceRanges);').length, 3);

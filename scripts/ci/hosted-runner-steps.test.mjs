@@ -396,3 +396,22 @@ test('affected-plan 作业分平台传入实测秒数，取实测只读、不挡
   // 受信基线的脚本还没有 --seconds-json 时不传（同 --root 的做法），不让未知参数挡上车。
   assert.match(block, /grep -q -- "'--seconds-json'" trusted\/scripts\/ci\/affected-plan\.mjs/);
 });
+
+// Task 1829cb40: affected-part had no timeout-minutes, so a hung Prepare declared Git step ran to
+// GitHub's 360-minute default and the train waited 4 hours. Both platforms' parts carry a job
+// limit, and the Linux Prepare declared Git step (the pinned .deb fetch) carries a step limit.
+test('任务 1829cb40：affected-part 两平台作业与 Prepare declared Git 步骤都有时限，不走 360 分钟默认', () => {
+  for (const id of ['affected-part', 'affected-part-windows']) {
+    const block = jobs(text).get(id);
+    assert.ok(block, `whimwren-boarding.yml 没有 ${id} 作业`);
+    const head = block.slice(0, block.indexOf('\n    steps:'));
+    const limit = /\n {4}timeout-minutes:\s*(\d+)\s*\n/.exec(head);
+    assert.ok(limit && Number(limit[1]) <= 90, `${id} 作业有 timeout-minutes 且 ≤ 90：${limit?.[1] ?? '没有'}`);
+  }
+  const linux = jobs(text).get('affected-part');
+  const start = linux.indexOf('      - name: Prepare declared Git\n');
+  assert.ok(start >= 0, 'affected-part 缺 Prepare declared Git 步骤');
+  const step = linux.slice(start, linux.indexOf('\n      - ', start));
+  const stepLimit = /\n {8}timeout-minutes:\s*(\d+)\s*\n/.exec(step);
+  assert.ok(stepLimit && Number(stepLimit[1]) <= 10, `Prepare declared Git 步级 timeout-minutes 且 ≤ 10：${stepLimit?.[1] ?? '没有'}`);
+});

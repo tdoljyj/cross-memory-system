@@ -15,7 +15,7 @@ export const PDF_EXTRACTOR_OUTDIR = path.join(root, "dist", "pdf-extractor");
 export const PDF_EXTRACTOR_ENTRY = path.join(root, "worker", "storage-pdf-extractor.ts");
 /** Strings only the patched pdf.js worker contains; all must be in the extractor bundle. */
 export const PDF_EXTRACTOR_REQUIRED = ["WHIMWREN_PDF_DECODE_GUARD = true", "WHIMWREN_PDF_FONT_PROGRAMS = \"skipped\"", "__whimwrenPdfDecodeGuard(\"xref\"",
-  "whimwrenObjStmBytes", "cmap.length <= 65536 ? new Array(cmap.length) : []", "__whimwrenPdfDecodeGuard(\"scan\""];
+  "whimwrenObjStmBytes", "__whimwrenPdfDecodeGuard(\"cmap\"", "__whimwrenPdfDecodeGuard(\"scan\""];
 /** Strings that mark a bundled pdf.js; none may be in the main Worker's server bundle. */
 export const PDF_JS_MARKERS = ["WHIMWREN_PDF_DECODE_GUARD", "__whimwrenPdfDecodeGuard", "WorkerMessageHandler", "pdfjsVersion"];
 
