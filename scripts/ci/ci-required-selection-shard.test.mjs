@@ -952,3 +952,82 @@ test('shardSecondsFileFromEnv：WHIMWREN_SHARD_SECONDS_JSON 为空时也打印�
     assert.match(lines[0], /^shard seconds: 来源=仓库表, 键数=\d+$/);
   }
 });
+
+// Plan §6 item 4: a candidate entry's shard (--run <suite> --shard i/n --shard-plan <check>) gets only shard.check, no plan. The
+// shards of the real ci-suites on win32 (hosted, so the solo shard applies) run the full plan's units once each, and the file
+// the solo rule gives a shard of its own (prereq cache) shares it with no other unit.
+test('--shard-plan 的候选路径（只给 shard.check）：8 片合起来是整份计划各一次，prereq-cache 独占一片（win32，托管）', (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-check-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const env = { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, RUNNER_ENVIRONMENT: 'github-hosted' };
+  const suites = selectSuites('ci-suites', null, 'win32').suites;
+  const unitsOf = (id, shard) => {
+    const calls = [];
+    const status = executeSuite(id, { root: ROOT, env, log, platform: 'win32', known: {}, ...(shard ? { shard } : {}),
+      spawn: (command, args, opts) => {
+        calls.push({ cwd: path.relative(ROOT, opts.cwd).replaceAll('\\', '/'), argv: [command, ...args].filter((arg) => !arg.startsWith('--test-reporter')) });
+        return { status: 0 };
+      },
+      readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }) });
+    assert.equal(status, 0, `${id} ${shard ? `shard ${shard.index}/${shard.total}` : 'whole'}`);
+    return shardUnits(calls).map((unit) => `${id} ${unit}`);
+  };
+  const whole = suites.flatMap((id) => unitsOf(id, null));
+  const total = 8;
+  const shards = Array.from({ length: total }, (unused, at) => suites.flatMap((id) => unitsOf(id, { index: at + 1, total, check: 'ci-suites' })));
+  assert.deepEqual(shards.flat().sort(), [...whole].sort(), 'the 8 shards run the full plan\'s units, each once');
+  const home = shards.findIndex((units) => units.some((unit) => unit.includes('fleet-publish-prereq-cache')));
+  assert.notEqual(home, -1, 'the prereq cache file is in some shard');
+  assert.deepEqual(shards[home].filter((unit) => !unit.includes('fleet-publish-prereq-cache')), [],
+    `shard ${home + 1} runs the prereq cache file alone`);
+});
+
+// Plan §6 item 8: without --shard-plan (affected-plan's --run --shard) a shard packs the suite on its own, and each shard's load
+// is what suiteShardSeconds says it is.
+test('--run --shard 不带 --shard-plan：每片负载与 suiteShardSeconds 一致', async (t) => {
+  const { root, dir, change } = candidateSelector(t);
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const files = names.map((name) => `scripts/ci/shard-plain-${name}.test.mjs`);
+  for (const file of files) writeFileSync(path.join(root, file), `console.log('ran ${path.posix.basename(file)}');\n`);
+  change('retrigger-counter', [{ cwd: '.', argv: ['node', '--test', ...files] }]);
+  const table = Object.fromEntries(files.map((file, at) => [file, [100, 90, 40, 30, 20, 10][at]]));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-plain-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const tableFile = path.join(temp, 'ci-shard-seconds.json');
+  writeFileSync(tableFile, JSON.stringify(table));
+  const entry = await import(`${pathToFileURL(path.join(dir, 'ci-required-selection.mjs')).href}?t=${randomUUID()}`);
+  const env = { RUNNER_TEMP: temp, CI_BASE_SHA: 'f'.repeat(40) };
+  const total = 3;
+  const { loads } = entry.suiteShardSeconds('retrigger-counter', { root, env, total, seconds: new Map(Object.entries(table)), untimed: 1 });
+  for (let index = 1; index <= total; index += 1) {
+    const ran = [];
+    const status = entry.executeSuite('retrigger-counter', { root, env, log, known: {}, platform: 'linux', shard: { index, total }, shardSecondsFile: tableFile,
+      spawn: (command, args) => { ran.push(...args.map((arg) => arg.replaceAll(path.sep, '/')).filter((arg) => files.includes(arg))); return { status: 0 }; },
+      readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }) });
+    assert.equal(status, 0, `shard ${index}`);
+    assert.equal(ran.reduce((sum, file) => sum + table[file], 0), loads[index - 1], `shard ${index} of ${total}: its load`);
+  }
+});
+
+// Plan §6 item 9: --shard-plan is taken only as --run <suite> --shard i/n --shard-plan <check>; otherwise it exits 2, never ignored.
+test('--shard-plan：缺值、以旗标作值、重复、写成 --shard-plan=、不与 --run 加 --shard 同用，都退出 2', (t) => {
+  const empty = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-plan-'));
+  t.after(() => rmSync(empty, { recursive: true, force: true }));
+  const cli = (args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), ...args],
+    { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40), GITHUB_EVENT_NAME: '', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' } });
+  const run = ['--run', 'retrigger-counter', '--root', empty];
+  const bad = [
+    [...run, '--shard', '1/2', '--shard-plan'],
+    [...run, '--shard', '1/2', '--shard-plan', '--only-named'],
+    [...run, '--shard', '1/2', '--shard-plan', 'ci-suites', '--shard-plan', 'ci-suites'],
+    [...run, '--shard', '1/2', '--shard-plan=ci-suites'],
+    ['--run-selected', 'ci-suites', '--root', empty, '--shard', '1/2', '--shard-plan', 'ci-suites'],
+    [...run, '--shard-plan', 'ci-suites'],
+    ['--run', '--shard-plan', 'ci-suites', '--root', empty, '--shard', '1/2'],
+  ];
+  for (const args of bad) {
+    const result = cli(args);
+    assert.equal(result.status, 2, `${args.join(' ')}: ${result.stdout}${result.stderr}`);
+    assert.match(result.stdout + result.stderr, /--shard-plan/, args.join(' '));
+  }
+});
