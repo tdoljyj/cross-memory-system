@@ -2,7 +2,7 @@
 // PR-3a test: after 20261219000000 no live function keeps a single-prefix ses or
 // lk format check. PR-3b test (N7/N8 below): after 20261219020000 the live
 // issuing literals of ses, lk, p5s and the one-time wch/oaa/ogr/apc are
-// `whimwren_`; headless bnd follows in 20261224231000.
+// `whimwren_`; headless bnd follows in 20261224231000, hbt in 20261225030000.
 // Real PostgreSQL cluster fixture (same shape as the other *-db tests): no fake
 // regex evaluator and no fake catalog.
 // (The first line of the original file is kept for the earlier test below.)
@@ -125,9 +125,9 @@ const ISSUE_MIGRATION = '20261219020000_whimwren_credential_prefix_issue_v1.sql'
 // PR-3b: ses, lk, p5s; PR-3c: one-time wch, ogr, apc (`oaa` has no live issuer).
 const SWITCHED = ['ses', 'lk', 'p5s', 'wch', 'ogr', 'apc'];
 // Deliberately not switched here (see the migration header and the rename map).
-const KEPT_OLD = ['inv', 'cft', 'cpt', 'cwt', 'wce', 'wcm', 'srp', 'ci', 'hbt', 'hbc', 'brl', 'brh', 'rfo'];
+const KEPT_OLD = ['inv', 'cft', 'cpt', 'cwt', 'wce', 'wcm', 'srp', 'ci', 'hbc', 'brl', 'brh', 'rfo'];
 
-test('credential prefix issuance (20261219020000, 20261224231000): switched literals and headless bnd issue whimwren_', async () => {
+test('credential prefix issuance (20261219020000, 20261224231000, 20261225030000): switched literals, headless bnd and hbt issue whimwren_', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-prefix-issue-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
@@ -194,6 +194,11 @@ test('credential prefix issuance (20261219020000, 20261224231000): switched lite
       'no live function may still issue clued_bnd_');
     assert.deepEqual(defs.filter((row) => /'whimwren_bnd_'\s*\|\|/.test(row.def)).map((row) => row.proname),
       ['whimwren_headless_binding_issue_v1'], 'headless binding issuance must issue whimwren_bnd_');
+    // 20261225030000 does the same for the resident-node heartbeat token.
+    assert.deepEqual(defs.filter((row) => row.def.includes(`'clued_hbt_'`)).map((row) => row.proname), [],
+      'no live function may still issue clued_hbt_');
+    assert.deepEqual(defs.filter((row) => /'whimwren_hbt_'\s*\|\|/.test(row.def)).map((row) => row.proname),
+      ['whimwren_headless_heartbeat_binding_issue_v1'], 'heartbeat issuance must issue whimwren_hbt_');
     for (const kind of KEPT_OLD) {
       assert.deepEqual(defs.filter((row) => row.def.includes(`'whimwren_${kind}_'`)).map((row) => row.proname), [],
         `the database must not issue 'whimwren_${kind}_' yet`);

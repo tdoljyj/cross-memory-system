@@ -1047,6 +1047,40 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
         "definition_sha256": "c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be"
       }
     ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-behavior.yml",
+    "predecessor_blob": "491cd992ff9af50b9719f3223c9c1dc766fdf79c",
+    "candidate_blob": "ee63d664323e425fe05e6e7ec7dc647515893682",
+    "candidate_sha256": "e0a05b7f2cd26b53171bd9d43b43c3e811dad649f4fb13ec47dbcdaf04d0be3f",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "db82e63afe3076460b372757a44b4c0ea466e4ab33a0fd50615b6a383bc4486c"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "2e626e6b9440859731322a8ff97e5ed31c2008b76fc60abef9fe11f65c5250b3"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "22ad7cb87dc883511795767dc150734f282e3581",
+    "candidate_blob": "901528fa81d97734e12def329bddaf3a42868cd3",
+    "candidate_sha256": "a6bb52620af2444f03864ebd558bda16db52fe005b7fe8d94b40bdf94cf77a1c",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "b08cf5dd9351b657e79dee8ae150a042d9f0f5016045f7b905990ea9bbf86df3"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "47f6389dbc85b29aa1eec5cb12481ade8843439e1ab43f14cd6df040b0942e37"
+      }
+    ]
   }
 ]);
 const bootstrapOrdinarySame=(a,b)=>roleDefinitionDigest(a)===roleDefinitionDigest(b);

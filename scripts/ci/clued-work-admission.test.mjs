@@ -6821,3 +6821,32 @@ test("whimwren B4 env whimwren-g4-database.yml: the renamed-env gate is register
   assert.deepEqual(await judge(predecessor, next.replace("WHIMWREN_ADMISSION_GATE_WAIT_SECONDS:", "CLUED_ADMISSION_GATE_WAIT_SECONDS:")),
     [`workflow_gate:${file}:admission_gate_changed`]);
 });
+
+// Whimwren 改名 B8-J（预登记）：两个 public-mcp 工作流写死的测试令牌前缀 clued_bnd_ / clued_ses_ 改成 whimwren_*，别的字节不变。
+// 新字节是登记过的 Source，唯一前一版是已装的那一版，门不变；没有目录行，工作流 PR 会被拒。候选文本从登记表取，不看盘上文件。
+for (const [file, before, after] of [
+  [".github/workflows/public-mcp-behavior.yml", "491cd992ff9af50b9719f3223c9c1dc766fdf79c", "ee63d664323e425fe05e6e7ec7dc647515893682"],
+  [".github/workflows/public-mcp-protocol.yml", "22ad7cb87dc883511795767dc150734f282e3581", "901528fa81d97734e12def329bddaf3a42868cd3"],
+]) test(`whimwren B8-J ${file}: the installed ${before.slice(0, 8)} to the whimwren fixture prefixes ${after.slice(0, 8)} passes the gate; every other transition stays refused`, async () => {
+  const code = `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  const next = registered(after), predecessor = registered(before);
+  assert.equal(workflowBlob(next), after);
+  assert.equal(next, predecessor.replace(/\bclued_(bnd|ses)_/g, "whimwren_$1_"), "only the fixture prefixes differ");
+  assert.notEqual(next, predecessor);
+  assert.doesNotMatch(next, /clued_(?:bnd|ses)_/);
+  const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  assert.deepEqual(await judge(predecessor, next), []);
+  assert.deepEqual(await judge(next, next), []);
+  assert.deepEqual(await judge(next, predecessor), [code]);
+  assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: file, status: "added" }), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+});
