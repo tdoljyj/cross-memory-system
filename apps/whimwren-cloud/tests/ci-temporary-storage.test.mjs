@@ -323,6 +323,10 @@ test("backup tool failure stderr is printed redacted and never echoes connection
     console.error = original;
   }
   assert.match(log, /^backup-tool-stderr: pg_dump: error: server said x/);
+  const longLine = backupToolErrorExcerpt("STATEMENT: LOCK TABLE " + "whimwren_private.t_".repeat(900) + "failed_view\npg_dump: error: query failed: ERROR: boom\npg_dump: detail: Query was: SELECT 1\n");
+  assert.match(longLine, /pg_dump: error: query failed: ERROR: boom/);
+  assert.match(longLine, /pg_dump: detail: Query was: SELECT 1/);
+  assert.match(longLine, /TAIL: /);
 });
 
 test("both backup stdout readers preserve identifiers and function bodies across split UTF-8 bytes", () => {
