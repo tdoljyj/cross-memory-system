@@ -2508,6 +2508,20 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $script = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($linuxCommand.Split('|')[0].Split(' ')[1])))
   $bootedAt = $script.IndexOf('if (( booted ))')
   Assert-Test ($script.Contains('/run/systemd/system') -and $bootedAt -ge 0 -and $script.IndexOf('systemctl list-units') -gt $bootedAt) 'SHARED_CLEANUP_NEEDS_SYSTEMD'
+  # T5: an operator shared-name registration whose disk file is gone holds no product: retained, named, never entered.
+  $ghostBase = Join-Path $Work 'ghost-shared'
+  [void][IO.Directory]::CreateDirectory($ghostBase)
+  function Get-FleetWslRegistryRows([string]$sid) {
+    if ($sid -ceq $operator) { @{id='{00000000-0000-4000-8000-000000000003}'; name=$FleetResources.sharedDistribution; basePath=$ghostBase} }
+  }
+  function Invoke-FleetOwnedWsl($row, [string]$mode) { throw ('GHOST_SHARED_WSL_ENTERED:' + $mode) }
+  $ghostDiagnostics = [Collections.Generic.List[object]]::new()
+  $ghostFacts = Get-FleetInventory $ghostDiagnostics
+  $ghostRows = @($ghostFacts.wsl | Where-Object { $_.ownerSid -ceq $operator })
+  Assert-Test ($ghostRows.Count -eq 1 -and $ghostRows[0].kind -ceq 'retained') 'GHOST_SHARED_WSL_NOT_RETAINED'
+  Remove-FleetWslProducts $ghostFacts.wsl ('c' * 32)
+  Assert-Test ((Get-FleetSharedWslState $ghostFacts.wsl ('c' * 32)) -ceq 'complete') 'GHOST_SHARED_WSL_PROBED'
+  Assert-Test (@($ghostDiagnostics | Where-Object { $_.code -ceq 'FLEET_SHARED_WSL_DISK_ABSENT_RETAINED' }).Count -eq 1) 'GHOST_SHARED_WSL_NOT_NAMED'
 }
 
 # Exercise the real lifecycle and atomic on-disk cursor with the Windows and

@@ -1746,6 +1746,17 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
       }
     }
   } catch { Add-Unknown 'ACCOUNTS' $_ }
+  # A shared-name registration whose disk file is gone cannot hold any product: keep the registration and only name it.
+  foreach ($registration in @($wsl | Where-Object { $_.kind -ceq 'shared-candidate' })) {
+    try {
+      if ($null -eq (Get-FleetPathItem (Join-Path $registration.basePath 'ext4.vhdx'))) {
+        $registration.kind = 'retained'
+        if ($null -ne $Diagnostics) {
+          $Diagnostics.Add(@{ name = 'SHARED_WSL_DISK'; code = 'FLEET_SHARED_WSL_DISK_ABSENT_RETAINED'; target = (Protect-FleetDebugText ([string]$registration.basePath)) })
+        }
+      }
+    } catch { Add-Unknown 'SHARED_WSL_DISK' $_ }
+  }
   foreach ($registration in $wsl) {
     if ($registration.kind -ceq 'dedicated') { $residue.Add('wsl:' + $registration.ownerSid + ':' + $registration.name) }
   }
