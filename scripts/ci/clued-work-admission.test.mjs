@@ -1767,7 +1767,17 @@ test("丁′ gate guard: a workflow only main and clued-train/staging(-hosted) p
   // 提交 C（PLAN-s6v3-ding-followup-20261130 第 2 条）：列车一拍把私有且没有节点时的 S 推到 clued-train/staging-hosted，
   // 同受暂存规则集保护；它与 clued-train/staging 一样不是 PR 运行。
   assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", "[main, clued-train/staging, clued-train/staging-hosted]"), gated), []);
-  for (const other of ["[main, feature]", "[main, main]", "['**']", "[]", "[main, clued-train/staging-other]", "[main, clued-train/**]"]) {
+  // Whimwren 改名 B7-1c-a：暂存分支白名单新旧都认（显式枚举）。两个新名单独或一起都在白名单里——两份重套件工作流的
+  // 触发块加了新 ref 之后，这里不跟着加就会报 admission_gate_missing（所以工作流与白名单必须同一提交）。
+  const fourBranches = "[main, clued-train/staging, clued-train/staging-hosted, whimwren-train/staging, whimwren-train/staging-hosted]";
+  assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", fourBranches), gated), []);
+  for (const other of ["[main, whimwren-train/staging]", "[main, whimwren-train/staging-hosted]",
+    "[main, whimwren-train/staging, whimwren-train/staging-hosted]"]) {
+    assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", other), gated), [], other);
+  }
+  for (const other of ["[main, feature]", "[main, main]", "['**']", "[]", "[main, clued-train/staging-other]", "[main, clued-train/**]",
+    "[main, whimwren-train/staging.tmp]", "[main, whimwren-train/staging-other]", "[main, whimwren-train/**]",
+    "[main, whimwren-train/staging.tmp, whimwren-train/staging]"]) {
     assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", other), gated), ["admission_gate_missing"], other);
   }
   for (const triggers of ["on:\n  pull_request:\n  push:\n    branches: [main, clued-train/staging]\n",
@@ -3378,6 +3388,38 @@ test("independent gate: App 5368905's bound kooyumi-work-admission success for t
   assert.match(refused.reasons[0], /concluded failure/);
 });
 
+// Whimwren 改名（B7-1c-b）：检查名读侧新旧都认——check-runs?check_name= 只收单名，所以每个名字各读一遍，收完在本地按
+// 集合筛、按 id 取最新一条；App 5368905（app.id）的守卫保留，别家 App 发的新名同样拒。
+test("B7-1c-b independent gate: whimwren-work-admission of App 5368905 counts exactly as the old name", async () => {
+  // 新名单独成功也放行。
+  const renamed = await independentGate([nativeCheck({ name: "whimwren-work-admission" })]);
+  assert.deepEqual([renamed.outcome.admitted, renamed.outcome.verdict], [true, "ADMITTED"]);
+  // 两个名字各读一遍（不是只读第一个）。
+  assert.ok(renamed.calls.some((call) => call.url.includes("/check-runs?check_name=kooyumi-work-admission&filter=all")));
+  assert.ok(renamed.calls.some((call) => call.url.includes("/check-runs?check_name=whimwren-work-admission&filter=all")));
+  // 一红一绿按 id 最新的那条判，不看先读到哪个名字。
+  assert.equal((await independentGate([nativeCheck({ id: 40, conclusion: "failure" }),
+    nativeCheck({ id: 51, name: "whimwren-work-admission" })])).outcome.admitted, true, "新名那条更新且绿：放行");
+  const red = (await independentGate([nativeCheck({ id: 40 }),
+    nativeCheck({ id: 51, name: "whimwren-work-admission", conclusion: "failure" })])).outcome;
+  assert.deepEqual([red.admitted, red.verdict], [false, "REJECTED"], "新名那条更新且红：按最新一条判");
+  // 新名由别的 App 发（不是 5368905）→ 拒。
+  for (const app of [{ id: 999 }, { id: 15368 }, { id: 5164952 }]) {
+    const other = (await independentGate([nativeCheck({ name: "whimwren-work-admission", app })],
+      { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "0" } })).outcome;
+    assert.deepEqual([other.admitted, other.verdict], [false, "ADMISSION_PENDING"], `新名由 App ${app.id} 发：不放行`);
+  }
+  // 新名但 head 不对、external_id 不是 Native 的、summary 不点这个 PR：都不放行。
+  for (const [label, list, verdict] of [
+    ["another head", [nativeCheck({ name: "whimwren-work-admission", head_sha: BASE })], "ADMISSION_PENDING"],
+    ["an admission-run id", [nativeCheck({ name: "whimwren-work-admission", external_id: "pr:452:run:77" })], "REJECTED"],
+    ["another pull request", [nativeCheck({ name: "whimwren-work-admission", output: { summary: "Independent Native control check for o/r#453; x" } })], "REJECTED"],
+  ]) {
+    const { outcome } = await independentGate(list, { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "0" } });
+    assert.deepEqual([outcome.admitted, outcome.verdict], [false, verdict], label);
+  }
+});
+
 test("independent gate: same-name checks of other Apps, other heads, unbound ids or summaries never admit", async () => {
   for (const [label, list, verdict] of [
     ["GitHub Actions", [nativeCheck({ app: { id: 15368 } })], "ADMISSION_PENDING"],
@@ -4104,6 +4146,41 @@ test('G4 all-jobs repair requires a current Native admission and every prior hea
   const oldHead = make(1); oldHead.jobs[2].head_sha = BASE;
   assert.equal((await repairGate([oldHead], { envOverrides })).outcome.verdict, 'RERUN_REFUSED');
   assert.equal((await repairGate([make(1)], { envOverrides, checks: [nativeCheck({ conclusion: 'failure' })] })).outcome.verdict, 'REJECTED');
+});
+
+// Whimwren 改名（B7-1c-a/b）：暂存分支与列车 App 登录名读侧新旧都认（显式枚举）。新分支 + 新 login 放行；旧名照旧放行；
+// .tmp / staging-other 不当暂存分支；别的 actor 拒。
+test("B7-1c-a/b stagingRepairGate reads both staging branches and both train App logins", async () => {
+  const renamedActor = "whimwren-ci-checks-turing-20261018[bot]";
+  const renamedStagingRef = "refs/heads/whimwren-train/staging";
+  // 旧分支 + 旧 login 照旧通过。
+  assert.deepEqual([(await repairGate([earlierAttempt(1)], { staging: true })).outcome.verdict], ["ADMITTED"]);
+  // 新分支 + 新 login 通过。
+  const both = await repairGate([earlierAttempt(1)], { staging: true,
+    selfRun: { head_branch: "whimwren-train/staging", actor: { login: renamedActor } },
+    envOverrides: { GITHUB_REF: renamedStagingRef, GITHUB_ACTOR: renamedActor } });
+  assert.deepEqual([both.outcome.admitted, both.outcome.verdict], [true, "ADMITTED"]);
+  // 两个名字各自独立都认：新分支 + 旧 login、旧分支 + 新 login 也过（login 只作别名）。
+  const newBranchOldLogin = await repairGate([earlierAttempt(1)], { staging: true,
+    selfRun: { head_branch: "whimwren-train/staging" }, envOverrides: { GITHUB_REF: renamedStagingRef } });
+  assert.deepEqual([newBranchOldLogin.outcome.admitted, newBranchOldLogin.outcome.verdict], [true, "ADMITTED"]);
+  const oldBranchNewLogin = await repairGate([earlierAttempt(1)], { staging: true,
+    selfRun: { actor: { login: renamedActor } }, envOverrides: { GITHUB_ACTOR: renamedActor } });
+  assert.deepEqual([oldBranchNewLogin.outcome.admitted, oldBranchNewLogin.outcome.verdict], [true, "ADMITTED"]);
+  // 别的 actor（哪怕带 [bot]）拒；新分支上的 .tmp、staging-other 不当暂存分支，不当修一次放行。
+  const stranger = await repairGate([earlierAttempt(1)], { staging: true,
+    selfRun: { actor: { login: "someone-else[bot]" } }, envOverrides: { GITHUB_ACTOR: "someone-else[bot]" } });
+  assert.deepEqual([stranger.outcome.admitted, stranger.outcome.verdict], [false, "RERUN_REFUSED"]);
+  for (const branch of ["whimwren-train/staging.tmp", "whimwren-train/staging-other", "clued-train/staging-other"]) {
+    const refused = await repairGate([earlierAttempt(1)], { staging: true, selfRun: { head_branch: branch },
+      envOverrides: { GITHUB_REF: renamedStagingRef } });
+    assert.deepEqual([branch, refused.outcome.admitted, refused.outcome.verdict], [branch, false, "RERUN_REFUSED"]);
+  }
+  // 新前缀下的别的引用（.tmp）连暂存修一次的门都不进：不是暂存引用，按非 PR 事件处理，不放行。
+  const tmpRef = await repairGate([earlierAttempt(1)], { staging: true,
+    selfRun: { head_branch: "whimwren-train/staging.tmp" },
+    envOverrides: { GITHUB_REF: "refs/heads/whimwren-train/staging.tmp" } });
+  assert.notEqual(tmpRef.outcome.verdict, "ADMITTED");
 });
 
 // Native automation: exact signed main refresh and the preregistered G4 successor.
@@ -5387,9 +5464,14 @@ test("N5 gate of either admission: hosted mode with a node expected waits for th
   const hosted = appCheckRun({ output: { title: "ADMITTED", summary: modeLine("hosted", 5, "expected") } });
   let run = await eitherGate([hosted, nativeCheck()]);
   assert.deepEqual([...routed(run.outcome), run.slept], [true, "hosted", true, []]);
-  // The node admission arrives on the third poll.
+  // The node admission arrives on the third poll. Whimwren 改名 B7-1c-b：检查名读侧新旧各读一遍（kooyumi-work-admission、
+  // whimwren-work-admission），一问轮次以旧名那一次为准，同一轮里新名的读法跟着同一轮次答，第三轮才带出 Node 准入。
   let polls = 0;
-  run = await eitherGate((call) => ({ body: { check_runs: call.url.includes("check_name=kooyumi-work-admission") && ++polls < 3 ? [hosted] : [hosted, nativeCheck()] } }));
+  const nodeReady = () => polls >= 3;
+  run = await eitherGate((call) => {
+    if (call.url.includes("check_name=kooyumi-work-admission")) polls += 1;
+    return { body: { check_runs: nodeReady() ? [hosted, nativeCheck()] : [hosted] } };
+  });
   assert.deepEqual([...routed(run.outcome), run.slept.length], [true, "hosted", true, 2]);
   // It never arrives, or refuses: the hosted run is not held up for it, and there is no shadow.
   run = await eitherGate([hosted], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "60" } });

@@ -523,18 +523,18 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   const hostedRefused = async batch => {
     if (!SHA.test(batch?.testSha ?? '')) return { refused: false };
     const stagingRef = batch.stagingIntent?.stagingRef ?? NODE_STAGING_REF;
-    if (stagingRef === HOSTED_STAGING_REF) {
-      const runs = await stagingRuns(actions, batch.testSha, BEAT_STAGING_HOSTED);
+    if (HOSTED_STAGING_REFS.includes(stagingRef)) {
+      const runs = await stagingRuns(actions, batch.testSha, HOSTED_STAGING_BRANCHES);
       hostedJudged = true;
       hostedVerdict = runs ? runs.some(run => run.jobs.some(neverPickedUp)) : null;
       return hostedVerdict === true ? refusal('hosted_refused') : { refused: false };
     }
-    if (stagingRef !== NODE_STAGING_REF || !reader || typeof reader.qualified !== 'function') return { refused: false };
+    if (!NODE_STAGING_REFS.includes(stagingRef) || !reader || typeof reader.qualified !== 'function') return { refused: false };
     const seen = await reader.visibility();
     if (seen === null || seen === 'public') return { refused: false };
     const qualified = await reader.qualified(t?.fleet ?? null);
     if (!Array.isArray(qualified)) return { refused: false };
-    const runs = await stagingRuns(actions, batch.testSha, NODE_STAGING_REF.slice('refs/heads/'.length));
+    const runs = await stagingRuns(actions, batch.testSha, NODE_STAGING_BRANCHES);
     if (!runs) return { refused: false };
     const strandedRuns = runs.filter(run => unservedNodeJobs({ jobs: run.jobs, qualified }).length > 0).map(run => run.id);
     if (!strandedRuns.length && !runs.some(run => run.jobs.some(neverPickedUp))) return { refused: false };
@@ -1014,8 +1014,14 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
 // PR-B（PLAN-merge-queue-endstate-20261204 §1.5、§4.2）：列车一拍的报告，拍末一次（停放、待命、被拒也报）。辅助功能：读不到的项
 // 照实报 null 与原因，整份报告送不出只记一行日志，这一拍的结论不变。
 const BEAT_STAGING_HOSTED = 'clued-train/staging-hosted';
-const HOSTED_STAGING_REF = `refs/heads/${BEAT_STAGING_HOSTED}`;
-const NODE_STAGING_REF = 'refs/heads/clued-train/staging';
+// Whimwren 改名（B7-1c-a）：暂存分支读侧新旧都认，显式枚举——whimwren-train/staging.tmp、whimwren-train/staging-other
+// 一概不认。写侧不动：列车一拍推的仍是旧名（两个 *Ref 常量 = 两对里的旧名，B7-1e 才翻）。
+const HOSTED_STAGING_BRANCHES = Object.freeze([BEAT_STAGING_HOSTED, 'whimwren-train/staging-hosted']);
+const NODE_STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'whimwren-train/staging']);
+const HOSTED_STAGING_REFS = Object.freeze(HOSTED_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
+const NODE_STAGING_REFS = Object.freeze(NODE_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
+const HOSTED_STAGING_REF = HOSTED_STAGING_REFS[0];
+const NODE_STAGING_REF = NODE_STAGING_REFS[0];
 const githubHeaders = token => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
   'user-agent': 'clued-train-hosted' });
 const clip = value => String(value).slice(0, 200);
@@ -1056,17 +1062,21 @@ async function beatRunners({ fetchImpl, repository, repositoryId, appId, key, in
 }
 
 // 托管兜底（PLAN-train-hosted-fallback-20261205 2.4）：S 在这条列车分支上的推送运行与各运行（最新一次尝试）的作业；读不全 -> null。
+// Whimwren 改名（B7-1c-a）：branch 可以是分支名数组（新旧两个暂存名各读一遍，收完并成一份）；任何一遍读不全 -> null。
 async function stagingRuns(actions, testSha, branch) {
   try {
-    const query = new URLSearchParams({ head_sha: testSha, branch, event: 'push', per_page: '100' });
-    const list = await actions.getJson(`/actions/runs?${query}`);
-    if (!Array.isArray(list?.workflow_runs)) return null;
+    const branches = Array.isArray(branch) ? branch : [branch];
     const runs = [];
-    for (const run of list.workflow_runs) {
-      if (!Number.isSafeInteger(run?.id) || run.id < 1 || run.head_sha !== testSha) return null;
-      const body = await actions.getJson(`/actions/runs/${run.id}/jobs?per_page=100`);
-      if (!Array.isArray(body?.jobs)) return null;
-      runs.push({ id: run.id, jobs: body.jobs });
+    for (const each of branches) {
+      const query = new URLSearchParams({ head_sha: testSha, branch: each, event: 'push', per_page: '100' });
+      const list = await actions.getJson(`/actions/runs?${query}`);
+      if (!Array.isArray(list?.workflow_runs)) return null;
+      for (const run of list.workflow_runs) {
+        if (!Number.isSafeInteger(run?.id) || run.id < 1 || run.head_sha !== testSha) return null;
+        const body = await actions.getJson(`/actions/runs/${run.id}/jobs?per_page=100`);
+        if (!Array.isArray(body?.jobs)) return null;
+        runs.push({ id: run.id, jobs: body.jobs });
+      }
     }
     return runs;
   } catch { return null; }
