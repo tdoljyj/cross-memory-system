@@ -661,8 +661,11 @@ export async function hostedRequeue({ actions, log = console.log, clock = Date.n
         const sha = p.head.sha;
         const runs = (await actions.getJson(`/commits/${sha}/check-runs?check_name=${APP_CHECK_NAME}&per_page=100`)).check_runs ?? [];
         const latest = runs.filter(r => r.app?.id === HOSTED_EXECUTOR_APP_ID).sort((a, b) => b.id - a.id)[0];
-        if (latest?.conclusion !== 'failure') continue;
-        if (!`${latest.output?.summary ?? ''}${latest.output?.text ?? ''}`.includes('train_not_queued')) {
+        // Task 6c49037d（PLAN-ci-transient-self-recover-20261205 §3.4）：准入出错（标题 ERROR：瞬时故障在进程内重试用尽）同样重跑；
+        // head 上没有 App 准入检查时，看下面该 head 最新的准入运行是否失败（检查没发出来）。REJECTED、RERUN_REFUSED 是确定性判定，不重跑。
+        if (latest && latest.conclusion !== 'failure') continue;
+        const errored = /^ERROR\b/.test(latest?.output?.title ?? '');
+        if (latest && !errored && !`${latest.output?.summary ?? ''}${latest.output?.text ?? ''}`.includes('train_not_queued')) {
           const proofs = (await actions.getJson(`/commits/${sha}/check-runs?check_name=${MAIN_MERGE_CHECK}&per_page=100`)).check_runs ?? [];
           if (!proofs.some(c => c?.name === MAIN_MERGE_CHECK && c.head_sha === sha && c.app?.id === HOSTED_EXECUTOR_APP_ID
             && c.status === 'completed' && c.conclusion === 'success')) continue;
@@ -671,6 +674,7 @@ export async function hostedRequeue({ actions, log = console.log, clock = Date.n
         // (as clued-work-admission.mjs does when it reads its own runs).
         const run = ((await actions.getJson(`/actions/workflows/clued-work-admission.yml/runs?head_sha=${sha}&per_page=20`)).workflow_runs ?? [])
           .filter(r => r?.conclusion !== 'skipped').sort((a, b) => b.id - a.id)[0];
+        if (!latest && run?.conclusion !== 'failure') continue;
         if (!requeueDue(run, clock())) continue;
         const response = await actions.post(`/actions/runs/${run.id}/rerun`);
         if (response?.status !== undefined && response.status !== 201) log(JSON.stringify({ requeue: 'skipped', pr, reason: `rerun_${response.status}` }));
