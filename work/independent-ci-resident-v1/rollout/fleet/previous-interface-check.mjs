@@ -17,6 +17,8 @@ const migrations = `${app}/supabase/migrations`;
 export const CONTRACT_FILE = `${app}/tests/fleet-node-contract-db.test.mjs`;
 // 契约的共用夹具（布置、注入点桥、覆盖闸）：回放取候选的，连同它在 tests 目录里的相对导入闭包，以及闭包用到而旧提交没有的仓库文件。
 export const CONTRACT_FIXTURE = `${app}/tests/fleet-node-contract-fixture.mjs`;
+// Whimwren 改名 B8：契约按新名调用，覆盖闸把 clued_X 与 whimwren_X 算作同一接口（只认去前缀后同名），所以回放已封存的
+// 契约时，它调旧名或新名都算覆盖；旧名能否应答仍由它自己的调用断言决定，这里不代答。
 export const CONTRACT_SUITE = 'fleet-contract';
 const sha = /^[0-9a-f]{40}$/;
 

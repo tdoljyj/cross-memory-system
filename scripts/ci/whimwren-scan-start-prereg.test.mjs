@@ -40,8 +40,23 @@ const b4R3Swap = (text, row, back = false) => {
   }
   return text;
 };
+// Whimwren 改名 B8（PR-A 预登记）：G4 下一版只把 db lint 的 clued_private 改成 whimwren_private（两处）。盘上仍是 before；
+// B8 装上后盘上是 after，读盘时换回 before，往前投历史的各段不用改。
+const B8_G4 = { file: '.github/workflows/whimwren-g4-database.yml',
+  before: '4a150bb96cee7ee14038c91d7daeb4a9d2cef23b', after: 'ddf6397a6259068fd01ffee4ca49af6924363253',
+  sha256: 'af4d417375a03b1bed51b5f3d839e100b40702507fba688e0f4ed08e2dda13d1',
+  old: '--schema public,clued_private ', now: '--schema public,whimwren_private ',
+  roles: [['database-gate-trusted-self-hosted', '476414bb18ece5c78283e4af4152f53c316e8b6118c46bf9c04336d4d641b6a8'],
+    ['database-gate-untrusted-hosted', 'bb637b53741ec8522c1d15ffe1a4d6023d9d90001c5a513d409ca20192d3ee6e']] };
+const readInstalled = file => {
+  const text = fs.readFileSync(new URL(file, ROOT), 'utf8');
+  if (file !== B8_G4.file || workflowBlob(text) !== B8_G4.after) return text;
+  const before = text.replaceAll(B8_G4.now, B8_G4.old);
+  assert.equal(workflowBlob(before), B8_G4.before, file);
+  return before;
+};
 const readR3Unwound = file => {
-  const text = fs.readFileSync(new URL(file, ROOT), 'utf8'), row = B4_R3.rows.find(r => r.file === file);
+  const text = readInstalled(file), row = B4_R3.rows.find(r => r.file === file);
   if (!row) return text;
   assert.equal(workflowBlob(text), B4_R3.installed ? row.after : row.before, `${file}: disk generation`);
   if (!B4_R3.installed) return text;
@@ -540,6 +555,26 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
+  // Whimwren 改名 B8（PR-A 预登记）：G4 下一版由已装版换两处 lint 模式名得到，用锁定解析器复编译等于登记的 Source，
+  // 门作业字节不变；先剥掉。
+  {
+    const row = B8_G4, installed = readInstalled(row.file);
+    assert.equal(workflowBlob(installed), row.before, row.file);
+    assert.equal(installed.split(row.old).length, 3, row.file);
+    const text = installed.replaceAll(row.old, row.now);
+    assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
+    assert.equal(source(row.file, row.after), text, row.file); assert.equal(source(row.file, row.before), installed, row.file);
+    const gate = t => sha256Hex(workflowJobs(t).find(job => job.name === 'admission-gate').lines.join('\n'));
+    assert.equal(gate(text), gate(installed), row.file);
+    assert.deepEqual(gateFindings(text, installed), [], row.file);
+    const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
+    assert.equal(picked.length, 1, row.file);
+    const roles = rolesBefore.workflows[row.file].sources[row.after];
+    assert.deepEqual(roles.map(role => [role.job_id, role.definition_sha256]), row.roles, row.file);
+    assert.deepEqual(compileRegisteredWorkflow(text, { primary_ids: row.roles.map(([job]) => job), parseYaml, accepted_roles: roles }), picked[0], row.file);
+    profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
+    delete rolesBefore.workflows[row.file].sources[row.after];
+  }
   // Whimwren 改名 B4（第三轮预登记）：四个后一版由 fixture 的逐字替换从前一版得到，用锁定解析器复编译等于登记的 Source，
   // FullRole 与登记一致（带完整定义），门作业字节不变且已登记；placement 那一版另有评估器里的接替行。先剥掉这四个后一版。
   assert.equal(B4_R3.rows.length, 4);

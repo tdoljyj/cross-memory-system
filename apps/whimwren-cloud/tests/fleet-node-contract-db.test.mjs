@@ -6,6 +6,8 @@
 // branches and skips out of this file. Generations 35 and 36 have no copy of their own: their replay takes the version of the
 // commit that first added this file, run with their clients, so that version asserts only what their clients return too
 // (Read-FleetLiveProbe of generation 35 returns no maintenance field).
+// Whimwren rename B8: every interface is called by its new name. The package may still spell an old one (pinned histories);
+// the coverage gate counts clued_X and whimwren_X as one interface. The Grant door is whatever name grant-client sends.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -15,7 +17,7 @@ import { contractFixture } from './fleet-node-contract-fixture.mjs';
 import { ACCEPT_NOTICE_RPC, VERSION_PREFIX_RPC, acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { heartbeatPayload, supabaseHeartbeatTransport } from '../../../work/independent-ci-resident-v1/src/companion-heartbeat.mjs';
 import { grantClient } from '../../../work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
-import { OWNER_REVIEW_ACTION, cluedRpc, ownerReviewDoor } from '../../../scripts/ci/whimwren-work-admission.mjs';
+import { cluedRpc, executionEpochCurrent, ownerReviewDoor } from '../../../scripts/ci/whimwren-work-admission.mjs';
 import { createMergeTrainNativeWriter } from '../../../scripts/ci/whimwren-merge-train-native.mjs';
 import { createMergeSlotNative } from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/merge-slot-native.mjs';
 
@@ -98,22 +100,14 @@ test('fleet node contract: the package clients against the migrations', async t 
     const door = await ownerReviewDoor(f.seams.fetch, env, f.repository, hex('b', 40), null, null, { delays: [] });
     assert.ok(['granted', 'pending'].includes(door.kind), JSON.stringify(door));
     assert.equal(door.resource, `repo:${f.repository}/${hex('b', 40)}`);
-    // An older node still sends the published old name (the merge train inventory names it too); the old-name shim
-    // (20261218000000) answers it with the same door, so the coverage gate sees the old name called.
-    const shim = await cluedRpc(f.seams.fetch, env, null, 'clued_owner_grant_admission_door_v1',
-      { action: OWNER_REVIEW_ACTION, resources: [door.resource] });
-    assert.equal(shim.status, 200, JSON.stringify(shim.body));
-    assert.equal(shim.body.status, 'ok', JSON.stringify(shim.body));
-    assert.equal(shim.body.admitted === true ? 'granted' : 'pending', door.kind);
   });
 
-  // The package still names the published old RPC name (the old-name shim answers it); the coverage gate counts that name.
   // The hosted identity door lists this read (20261206090000_ci_hosted_identity_v1.sql:177), so the package names it and the
   // coverage gate holds the contract to calling it: the same shared transport (cluedRpc) the admission script sends its calls
   // with, the node's own read-only Binding token, only the scope in the body.
   await t.test('active work claims read (clued-work-admission cluedRpc)', async () => {
     const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key, CLUED_CONTEXT_READ_TOKEN: f.node.token };
-    const reply = await cluedRpc(f.seams.fetch, env, null, 'clued_work_claims_active_v1', { scope: 'global' });
+    const reply = await cluedRpc(f.seams.fetch, env, null, 'whimwren_work_claims_active_v1', { scope: 'global' });
     assert.equal(reply.status, 200, JSON.stringify(reply.body));
     assert.equal(reply.body.status, 'ok');
     assert.equal(reply.body.scope, 'global');
@@ -129,50 +123,12 @@ test('fleet node contract: the package clients against the migrations', async t 
     assert.deepEqual(await writer.lifecycleReport({ prs: [] }), { onDuty: true, deployed: true, tracked: [] });
   });
 
-  // The package still names these three old RPCs: scripts/ci/whimwren-control-workflow-sources.json is pinned byte-for-byte
-  // by config/whimwren-rename-map.json (keep-ci-pinned-histories) and still spells them, so the coverage gate requires
-  // this file to call them. The old-name shims stand (20261217000000, 20261218000000): the same writes the merge train
-  // writer sends above, sent to the old names with the node's own token and the writer's own body shape
-  // ({p_token_hash, p_input}), answer 200 and exactly what the new names answer.
-  await t.test('merge train writer old-name shims (clued_work_* still answer)', async () => {
-    const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key, CLUED_CONTEXT_READ_TOKEN: f.node.token };
-    const prRef = `${f.repository}#1`;
-    const calls = [
-      ['clued_work_merge_slot_touch_v1', 'whimwren_work_merge_slot_touch_v1', { scope: f.scope, pr_ref: prRef, head_sha: hex('c', 40), ci_state: 'failed' }],
-      ['clued_work_claim_adopt_v1', 'whimwren_work_claim_adopt_v1', { scope: f.scope, pr_ref: prRef, merge_sha: hex('c', 40) }],
-      ['clued_work_merge_slot_return_v1', 'whimwren_work_merge_slot_return_v1', { scope: f.scope, pr_ref: prRef }],
-    ];
-    for (const [oldName, newName, input] of calls) {
-      const current = await cluedRpc(f.seams.fetch, env, null, newName, input);
-      assert.equal(current.status, 200, `${newName}: ${JSON.stringify(current.body)}`);
-      const shim = await cluedRpc(f.seams.fetch, env, null, oldName, input);
-      assert.equal(shim.status, 200, `${oldName}: ${JSON.stringify(shim.body)}`);
-      assert.deepEqual(shim.body, current.body);
-    }
-  });
-
-  // B7 (task 3d4589fe): the node clients now call the new names (whimwren_work_verify_v1, whimwren_work_merge_slot_holders_v1,
-  // whimwren_fleet_accept_notice_v1). The package still spells the three old names: the pinned history
-  // scripts/ci/whimwren-control-workflow-sources.json, the merge train inventory (merge-train-v2-contract.mjs) and the release
-  // probe text (release-migrations.mjs), so the coverage gate requires this file to call them. The old-name shims stand
-  // (20261217000000): the same read sent to the old and the new name answers the same.
-  await t.test('node read old-name shims (clued_work_verify_v1, holders, accept notice still answer)', async () => {
-    const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key, CLUED_CONTEXT_READ_TOKEN: f.node.token };
-    const calls = [
-      ['clued_work_verify_v1', 'whimwren_work_verify_v1',
-        { action: 'execution_current', repository: f.repository, head_sha: hex('c', 40), target_branch: 'main' }],
-      ['clued_work_merge_slot_holders_v1', 'whimwren_work_merge_slot_holders_v1', { scope: f.scope, repository: f.repository }],
-    ];
-    for (const [oldName, newName, input] of calls) {
-      const current = await cluedRpc(f.seams.fetch, env, null, newName, input);
-      const shim = await cluedRpc(f.seams.fetch, env, null, oldName, input);
-      assert.equal(shim.status, current.status, `${oldName}: ${JSON.stringify(shim.body)}`);
-      assert.deepEqual(shim.body, current.body);
-    }
-    const resource = acceptResourceOf({ repository: f.repository, version: 'g99', archiveSha256: hex('a', 64), requestSha256: hex('f', 64) });
-    const readNotice = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch, rpc: ACCEPT_NOTICE_RPC });
-    const readOldNotice = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch, rpc: 'clued_fleet_accept_notice_v1' });
-    assert.deepEqual(await readOldNotice(resource), await readNotice(resource));
+  // The node's execution check (no token: the door's public observation); the other merge train interfaces are called by the
+  // writer above and the holders read below.
+  await t.test('execution epoch read (clued-work-admission executionEpochCurrent)', async () => {
+    const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key };
+    assert.equal(await executionEpochCurrent(f.seams.fetch, env, null,
+      { repository: f.repository, pr_ref: `${f.repository}#1`, head_sha: hex('c', 40), target_branch: 'main' }), true);
   });
 
   await t.test('merge slot holders (merge-slot-native holders)', async () => {
