@@ -16,8 +16,15 @@ export type Beat = {
 };
 // testSha 是 PR 上给人看的 S；batch_id 是服务端哈希，不是 git sha，不进页面。组批中 S 未定为 null。
 export type Batch = { id: string; testSha: string | null; state: string; members: number[]; since: number };
-export type Member = { pr: number; state: string; queuedAt: number };
-export type Train = { repository: string; branch: string; beat: Beat | null; batches: Batch[]; queue: Member[] };
+export type Member = { pr: number };
+// members 是列车一拍随报告报来的“每个排队 PR 此刻的状态与一句话”（title 就是 PR 上列车状态检查的标题）；老报告没有，为 null。
+export type ReportedMember = { pr: number; state: string; title: string };
+// 近 24 小时随批落地的成员；testSha 是那一批的 S。
+export type Landed = { pr: number; testSha: string | null; at: number };
+export type Train = {
+  repository: string; branch: string; beat: Beat | null; batches: Batch[]; queue: Member[];
+  members: ReportedMember[] | null; landed: Landed[];
+};
 export type NodeStatus = "in_shift" | "not_installed" | "delisted" | "off";
 export type FleetNode = {
   name: string; status: NodeStatus; heartbeatAt: number; silent: boolean; packageVersion: string | null;
@@ -68,10 +75,22 @@ function parseTrain(value: unknown): Train {
     members: Array.isArray(batch.members) ? batch.members.filter(object).map((member) => Number(member.pr)).filter(Number.isFinite) : [],
     since: timestamp(batch.checks_started_at),
   })) : [];
-  const queue = Array.isArray(value.queue) ? value.queue.filter(object).map((member) => ({
-    pr: Number(member.pr), state: String(member.state ?? ""), queuedAt: timestamp(member.queued_at),
+  const queue = Array.isArray(value.queue) ? value.queue.filter(object).map((member) => ({ pr: Number(member.pr) }))
+    .filter((member) => Number.isFinite(member.pr)) : [];
+  const members = Array.isArray(value.members) ? value.members.filter(object).map((member) => ({
+    pr: Number(member.pr), state: String(member.state ?? ""), title: text(member.title) ?? "",
+  })).filter((member) => Number.isFinite(member.pr)) : null;
+  const landed = Array.isArray(value.landed) ? value.landed.filter(object).map((member) => ({
+    pr: Number(member.pr), testSha: text(member.test_sha), at: timestamp(member.at),
   })).filter((member) => Number.isFinite(member.pr)) : [];
-  return { repository: String(value.repository), branch: String(value.target_branch), beat: parseBeat(value.beat), batches, queue };
+  return { repository: String(value.repository), branch: String(value.target_branch), beat: parseBeat(value.beat), batches, queue, members, landed };
+}
+
+// 待上车 = 排队里不在任何开着的批里的成员，每个一行；文字取列车一拍报来的 title，没报（老报告、或这个 PR 不在报来的名单里）为 null。
+export function waitingToBoard(train: Train): { pr: number; title: string | null }[] {
+  const onBoard = new Set(train.batches.flatMap((batch) => batch.members));
+  return train.queue.filter((member) => !onBoard.has(member.pr)).map((member) => ({
+    pr: member.pr, title: text(train.members?.find((reported) => reported.pr === member.pr)?.title) }));
 }
 
 function parseNode(value: unknown): FleetNode {

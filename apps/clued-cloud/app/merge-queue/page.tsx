@@ -7,7 +7,7 @@ import { supabase } from "../supabase-browser";
 import "../contexts/contexts.css";
 import "../confirm/owner.css";
 import { type Beat, type FleetNode, type NodeStatus, type Train, type TrainView, isPublic, parseTrainView, privateRepository,
-  trainAlerts, trainWarnings } from "./train-view";
+  trainAlerts, trainWarnings, waitingToBoard } from "./train-view";
 
 // The train and compute sections (clued_merge_train_view_v1) are the page's only source (who is queued,
 // who is on the train); their red and yellow lines are the pure functions of ./train-view. Task 53326f79
@@ -43,7 +43,6 @@ const SHANGHAI_TIME = new Intl.DateTimeFormat("zh-CN", {
 const SIDE: Record<string, string> = { hosted: "托管机", node: "节点 runner" };
 const NODE_STATUS: Record<NodeStatus, string> = { in_shift: "在班", not_installed: "未装", delisted: "摘牌", off: "不在班" };
 const BATCH_STATE: Record<string, string> = { forming: "组批中", sealed: "已封批", waiting_checks: "等检查" };
-const MEMBER_STATE: Record<string, string> = { head: "队首", waiting: "等候" };
 
 function elapsed(at: number, now: number): string {
   return Number.isFinite(at) ? Math.max(0, Math.floor((now - at) / MINUTE)) + " 分钟" : "时长未知";
@@ -71,18 +70,24 @@ function renderBeat(beat: Beat, now: number) {
 }
 
 function renderTrain(train: Train, now: number) {
+  const waiting = waitingToBoard(train);
   return <div key={train.repository + ":" + train.branch}>
     <p><strong>{train.repository} 的 {train.branch} 分支</strong></p>
     {train.beat ? renderBeat(train.beat, now) : <p className="context-muted">还没有收到列车一拍的报告。</p>}
-    {train.batches.length > 0 && <ul>{train.batches.map((batch) => <li key={batch.id}>
-      批 {batch.testSha ? "S=" + batch.testSha.slice(0, 12) : "S 未定"} · {BATCH_STATE[batch.state] ?? batch.state} · 成员 {batch.members.map((pr) => "#" + pr).join("、")}
-      {Number.isFinite(batch.since) ? " · 已 " + elapsed(batch.since, now) : ""}
-    </li>)}</ul>}
-    {train.queue.length === 0 ? <p className="context-muted">现在没有成员排队。</p>
-      : <ol>{train.queue.map((member) => <li key={member.pr}>
-        #{member.pr} · {MEMBER_STATE[member.state] ?? member.state}
-        {Number.isFinite(member.queuedAt) ? " · 入队 " + elapsed(member.queuedAt, now) : ""}
-      </li>)}</ol>}
+    <h3>已上车</h3>
+    {train.batches.length === 0 ? <p className="context-muted">没有批在车上</p>
+      : <ul aria-label="已上车">{train.batches.map((batch) => <li key={batch.id}>
+        批 {batch.testSha ? "S=" + batch.testSha.slice(0, 12) : "S 未定"} · {BATCH_STATE[batch.state] ?? batch.state} · 成员 {batch.members.map((pr) => "#" + pr).join("、")}
+        {Number.isFinite(batch.since) ? " · 已 " + elapsed(batch.since, now) : ""}
+      </li>)}</ul>}
+    <h3>待上车</h3>
+    {waiting.length === 0 ? <p className="context-muted">没有成员在等上车</p>
+      : <ul aria-label="待上车">{waiting.map((member) => <li key={member.pr}>#{member.pr} · {member.title ?? "未报"}</li>)}</ul>}
+    <h3>已合入（近 24 小时）</h3>
+    {train.landed.length === 0 ? <p className="context-muted">近 24 小时没有成员合入</p>
+      : <ul aria-label="已合入">{train.landed.map((member) => <li key={member.pr}>
+        #{member.pr} · 已随批落地{member.testSha ? "（S=" + member.testSha.slice(0, 12) + "）" : ""} · {timeLabel(member.at, now)}
+      </li>)}</ul>}
   </div>;
 }
 
