@@ -1217,28 +1217,40 @@ internal static class FleetPull {
     static Dictionary<string,object> CheckLaunch(string root, LaunchRequest request, Renewal.Connection live, Func<bool> idle, DateTime now) {
         var pending=request.Pending;
         var problems=new List<string>();
-        // A check that cannot even be read once an earlier one failed (its input is what failed) adds nothing; alone it throws.
-        Action<Action> check=delegate(Action step) {
+        // A check that cannot even be read once an earlier one failed (its input is what failed) is named UNREADABLE:<step>, so the
+        // refusal still lists it (1942c168); alone it throws. Either way the refusal's verdict is the same.
+        Action<string,Action> check=delegate(string name,Action step) {
             try { step(); }
             catch (BrokerRefusal e) { if (!problems.Contains(e.Code)) problems.Add(e.Code); }
-            catch { if (problems.Count==0) throw; }
+            catch { if (problems.Count==0) throw; problems.Add("UNREADABLE:"+name); }
         };
-        check(delegate { CheckReinstallTarget(live,Child(pending,"targetFingerprint")); });
-        check(delegate { Renewal.Require(live.Node==Renewal.Str(pending,"nodeId") && live.Binding==Renewal.Str(pending,"bindingId") &&
+        check("target",delegate { CheckReinstallTarget(live,Child(pending,"targetFingerprint")); });
+        check("binding",delegate { Renewal.Require(live.Node==Renewal.Str(pending,"nodeId") && live.Binding==Renewal.Str(pending,"bindingId") &&
             live.Generation==Renewal.Number(pending,"bindingGeneration") && live.Expires>now,"FLEET_REINSTALL_BINDING_CHANGED"); });
-        check(delegate { Renewal.Require(Equals(live.OnDuty,pending["onDuty"]) && Equals(live.FleetTarget["has_other_healthy"],pending["hasPeer"]),
+        check("preview",delegate { Renewal.Require(Equals(live.OnDuty,pending["onDuty"]) && Equals(live.FleetTarget["has_other_healthy"],pending["hasPeer"]),
             "FLEET_REINSTALL_PREVIEW_CHANGED"); });
-        check(delegate { Renewal.Require(Renewal.Digest(ReadReinstallPointer(request.Delivery))==request.PointerHash,"FLEET_REINSTALL_SUBJECT_CHANGED"); });
+        // 1942c168: the pointer changed since the first read. The Broker renews a delivery in place (same operation, same request, a new
+        // expiresAt): that is stale, not changed, and the preflight retries it; only another operation or request is SUBJECT_CHANGED.
+        check("pointer",delegate {
+            var raw=ReadReinstallPointer(request.Delivery);
+            if (Renewal.Digest(raw)==request.PointerHash) return;
+            Dictionary<string,object> now_pointer=null;
+            try { now_pointer=Renewal.Object(raw); } catch {}
+            string operation=Renewal.Str(pending,"operationId"), hash=Renewal.Str(pending,"requestSha256");
+            bool renewed=now_pointer!=null && operation!=null && hash!=null && Renewal.Str(now_pointer,"operationId")==operation &&
+                Renewal.Str(now_pointer,"requestSha256")==hash;
+            throw new BrokerRefusal(renewed ? "FLEET_REINSTALL_DELIVERY_EXPIRED" : "FLEET_REINSTALL_SUBJECT_CHANGED");
+        });
         Dictionary<string,object> current=null;
-        check(delegate {
+        check("current",delegate {
             current=ReadJson(Path.Combine(root,"upgrade","current.json"),65536,null);
             Renewal.Require(Renewal.Str(current,"installReceiptSha256")==Renewal.Str(pending,"installReceiptSha256") &&
                 Renewal.Number(current,"generation")==Renewal.Number(pending,"installGeneration"),"FLEET_GENERATION_CHANGED"); });
-        check(delegate {
+        check("idle",delegate {
             object busy;
             Renewal.Require(live.FleetTarget.TryGetValue("reinstall_busy",out busy) && Equals(busy,false) &&
                 idle() && (!File.Exists(Path.Combine(root,"state","PAUSED.json")) || OwnInstallHold(root)),"FLEET_WAITING_FOR_IDLE"); });
-        check(delegate { Renewal.Require(Date(pending,"expiresAt")>now,"FLEET_REINSTALL_DELIVERY_EXPIRED"); });
+        check("expiry",delegate { Renewal.Require(Date(pending,"expiresAt")>now,"FLEET_REINSTALL_DELIVERY_EXPIRED"); });
         if (problems.Count>0) throw new BrokerRefusal(problems[0]) { Reasons=problems.ToArray() };
         return current;
     }

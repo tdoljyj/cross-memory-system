@@ -3830,7 +3830,10 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   if ($mode -cin @('Probe','Reinstall','Retire','Rollback') -and -not $Reset) {
     $context = New-FleetContext $acceptLocal $archiveSha $operator $Action
     $preview = if ($delivery) {
-      $latest = Get-FleetDeliverySubject $operator $ReinstallOperation
+      $latest = try { Get-FleetDeliverySubject $operator $ReinstallOperation } catch {
+        if ([string]$_.Exception.Message -cnotmatch '^FLEET_REINSTALL_') { throw }
+        Stop-Bootstrap 'host' ([string]$_.Exception.Message) $(if ($_.Exception.Data.Contains('problems')) { @{ problems = @($_.Exception.Data['problems']) } })
+      }
       if ($latest.hasPeer -ne $delivery.hasPeer -or $context.archiveSha256 -cne $latest.targetFingerprint.archive_sha256 -or
           $context.acceptanceSha256 -cne $latest.targetFingerprint.acceptance_sha256 -or $context.grantId -cne $latest.grantId) {
         Stop-Bootstrap 'host' 'FLEET_REINSTALL_PREVIEW_CHANGED' $null
