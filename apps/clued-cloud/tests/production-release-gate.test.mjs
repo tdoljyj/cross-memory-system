@@ -619,7 +619,7 @@ test('上一包回放只在发布预检运行的迁移读取前跑一次并落�
   const replay = replaySteps.find(step => step.id === 'replay');
   const install = replaySteps.find(step => step.name === 'Install isolated replay dependencies');
   assert.ok(replaySteps.indexOf(checkout) < replaySteps.indexOf(install) && replaySteps.indexOf(install) < replaySteps.indexOf(replay));
-  assert.match(replay.text, /^ {8}timeout-minutes: 15$/m);
+  assert.match(replay.text, /^ {8}timeout-minutes: 30$/m);
   assert.match(replay.text, /node scripts\/ci\/clued-fleet-accept\.mjs previous-interfaces/);
   assert.match(replay.text, /NODE_OPTIONS: ''/);
   // The replay job's steps fit its own timeout with five minutes for the runner's set-up and post steps.
@@ -736,8 +736,10 @@ test('预检运行回放上一封存包并按同次运行落表，确认只带�
     readStatus: async resource => ({ resources: [resource], request_sha256: resource.split('/').at(-1), status: 'accepted',
       grant_id: grantId, receipt_id: receiptId, accepted_at: now.toISOString(),
       ...(resource.includes('/g000025/') ? { sealed_acceptance_sha256: acceptanceSha256 } : {}) }),
-    replay: async ({ commit, previous }) => {
+    replay: async ({ commit, previous, ...rest }) => {
       replayed.push(previous.version);
+      // 回放不带内部限时：防挂住只由工作流步骤和选择器自带的超时负责（976a131c）。
+      assert.ok(!('timeoutMs' in rest), `回放收到了 timeoutMs=${rest.timeoutMs}`);
       return { status: 'PASS', commit, previousCommit: previous.commit, migrationsSha256 };
     }, clock: () => now.getTime() };
   const result = await replayPreviousInterfaces(env, deps);

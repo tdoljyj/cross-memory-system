@@ -10,7 +10,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as previousCheck from '../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
 
-const { migrationTreeDigest, previousContractCheck, PREVIOUS_INTERFACE_TIMEOUT_MS } = previousCheck;
+const { migrationTreeDigest, previousContractCheck } = previousCheck;
 const CONTRACT_FILE = 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
@@ -41,7 +41,7 @@ function commitWriting(parent, files) {
 test('the latest sealed generation\'s node contract replays against this tree, zero skipped', async () => {
   const commit = head();
   const previous = latestSealed();
-  const result = await previousContractCheck({ root, commit, previous: { commit: previous.commit }, timeoutMs: PREVIOUS_INTERFACE_TIMEOUT_MS });
+  const result = await previousContractCheck({ root, commit, previous: { commit: previous.commit } });
   assert.deepEqual(result, { status: 'PASS', commit, previousCommit: previous.commit, migrationsSha256: migrationTreeDigest(commit, root),
     files: [CONTRACT_FILE] }, previous.tag);
 });
@@ -60,13 +60,22 @@ test('a candidate whose migration takes a node RPC away from anon is refused at 
       'revoke execute on function public.clued_work_verify_v1(text, jsonb) from public, anon;\n',
     [fixtureFile]: fixture.replace("'clued_work_verify_v1(text,jsonb)', ", ''),
   });
-  await assert.rejects(previousContractCheck({ root, commit: breaking, previous: { commit: previous.commit }, timeoutMs: PREVIOUS_INTERFACE_TIMEOUT_MS }),
+  await assert.rejects(previousContractCheck({ root, commit: breaking, previous: { commit: previous.commit } }),
     (error) => {
       assert.match(error.message, /^FLEET_PREVIOUS_TESTS_FAILED\n/, error.message);
       assert.match(error.message, /^✖ failing tests:/m, error.message);
       assert.match(error.message, /fleet-node-contract-db\.test\.mjs/, error.message);
       assert.doesNotMatch(error.message, /Postgres init script failed|initdb/, error.message);
       assert.doesNotMatch(error.message, /assertGatewayCloseoutBoundary|at async schedulingFixture|at async contractFixture/, error.message);
+      return true;
+    });
+});
+
+test('without timeoutMs the replay sets no time limit of its own (fails in git, not in the signal)', async () => {
+  const missing = path.join(os.tmpdir(), 'fleet-no-such-root-976a131c');
+  await assert.rejects(previousContractCheck({ root: missing, commit: 'a'.repeat(40), previous: { commit: 'b'.repeat(40) }, timeoutMs: undefined }),
+    (error) => {
+      assert.ok(!(error instanceof TypeError) && !(error instanceof RangeError), `${error.name}: ${error.message}`);
       return true;
     });
 });
