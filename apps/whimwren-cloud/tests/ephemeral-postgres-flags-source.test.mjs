@@ -11,12 +11,12 @@ import { EPHEMERAL_INITDB_FLAGS, EPHEMERAL_POSTGRES_FLAGS } from './cluster-clea
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../..');
 const self = path.relative(root, fileURLToPath(import.meta.url)).split(path.sep).join('/');
-const TARGET = path.join(root, 'apps/clued-cloud/tests/cluster-cleanup.mjs');
+const TARGET = path.join(root, 'apps/whimwren-cloud/tests/cluster-cleanup.mjs');
 // Frozen evidence and historical snapshots are copies of past runs; they are not edited.
 // 'archive' 是 B8-A1 挪出的冻结历史树（其中的脚本副本按原相对路径引用，不再解析），一并跳过。
 const SKIP_DIRS = new Set(['node_modules', '.git', 'development', 'artifacts', 'archive', 'history', 'evidence', 'readable']);
 const SOURCE_FILE = /\.(mjs|js|ts)$/;
-const TESTS_DIRECTORY = 'apps/clued-cloud/tests/';
+const TESTS_DIRECTORY = 'apps/whimwren-cloud/tests/';
 
 // Settings that decide durability. An appended value must equal the constant's value, or the check fails.
 const DURABILITY = new Set(['io_method', 'fsync', 'synchronous_commit', 'full_page_writes', 'wal_sync_method']);
@@ -178,7 +178,7 @@ function constantProblems(code, name, constant, file) {
 // caller, including one that passes no flags; the caller's own items follow and are checked where they are written,
 // and the fixture's own literals come last. Its one constructor call must have exactly this shape, so the constants
 // can be neither dropped, moved behind the caller's items, nor overridden by spreading options after them.
-const FIXTURE = path.join(root, 'apps/clued-cloud/tests/pg-cluster-fixture.mjs');
+const FIXTURE = path.join(root, 'apps/whimwren-cloud/tests/pg-cluster-fixture.mjs');
 const LITERALS = `((?:\\s*,\\s*(?:'[^'\\n]*'|"[^"\\n]*"))*)`;
 const fixtureValue = (name, constant) =>
   `${name}\\s*:\\s*\\[\\s*\\.\\.\\.${constant}\\s*,\\s*\\.\\.\\.\\(\\s*options\\.${name}\\s*\\?\\?\\s*\\[\\s*\\]\\s*\\)${LITERALS}\\s*,?\\s*\\]`;
@@ -256,7 +256,7 @@ async function testFiles(directory, found = []) {
   return found;
 }
 
-const UNIT_FILE = path.join(root, 'apps/clued-cloud/tests/unit-fixture.test.mjs');
+const UNIT_FILE = path.join(root, 'apps/whimwren-cloud/tests/unit-fixture.test.mjs');
 const IMPORT_LINE = "import { EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS } from './cluster-cleanup.mjs';\n";
 const check = (body) => violations(IMPORT_LINE + body, UNIT_FILE);
 

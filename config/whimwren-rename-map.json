@@ -372,6 +372,33 @@
    "reason": "钉住的历史工作流原文（source_yaml 与旧 blob 的哈希）：字节按原样保留，里面的旧变量名、旧环境名是历史事实，改了会让门禁对不上。B8 归档时一起处理"
   },
   {
+   "id": "b5-cloud-dir",
+   "action": "rename",
+   "batch": "B5",
+   "status": "coexisting",
+   "files": [
+    "**"
+   ],
+   "token": "(?:.*[/:])?apps/clued-cloud(?:[/:].*)?|(?:.*/)?(?:\\.\\./)+clued-cloud(?:/.*)?",
+   "switch": "可改",
+   "cutover": "B5-T1 先让按路径读应用的脚本新旧目录都认，B5-T2 改工作流和 runner 钩子；B5-M 只做 git mv apps/clued-cloud → apps/whimwren-cloud（R100）。旧路径还留在双认回退、External2 冻结模块、版本化 runner 钩子副本、常驻节点包和钉住的登记里，按并存处理；这些文件的保留行补齐、或 B8 删回退后改 done",
+   "reason": "云端应用目录名 apps/clued-cloud → apps/whimwren-cloud（只管目录路径，不管检查名 clued-cloud-tests、Worker 名、supabase project_id）"
+  },
+  {
+   "id": "b5-cloud-package",
+   "action": "rename",
+   "batch": "B5",
+   "status": "done",
+   "files": [
+    "apps/*-cloud/package.json",
+    "apps/*-cloud/package-lock.json"
+   ],
+   "token": "clued-cloud",
+   "switch": "可改",
+   "cutover": "B5-M 同一个提交里把 npm 包名 clued-cloud 改成 whimwren-cloud（package.json 1 处、package-lock.json 2 处）；没有代码按包名读，旧包名不许回来",
+   "reason": "云端应用的 npm 包名"
+  },
+  {
    "id": "b6-connect-dir",
    "action": "rename",
    "batch": "B6",
@@ -665,7 +692,7 @@
    ],
    "token": ".*",
    "switch": "需单独发布",
-   "cutover": "应用目录、Worker、包名：新 Worker 部署验证后切流量，旧的留到 B8",
+   "cutover": "Worker 名已在 B5a 切到 whimwren-cloud（旧 Worker 留到 B8）；应用目录和 npm 包名由 b5-cloud-dir、b5-cloud-package 记；这里剩下应用里的其余旧标识，新 Worker 部署验证后切流量",
    "reason": "云端应用与 Worker"
   },
   {

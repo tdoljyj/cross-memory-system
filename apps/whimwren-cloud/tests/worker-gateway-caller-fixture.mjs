@@ -47,7 +47,7 @@ export const FLEET_ACCEPT_NOTICE_SIGNATURE = 'whimwren_fleet_accept_notice_v1(te
 // The fleet version prefix (20261213130000): one anon reader, no token, read only.
 export const FLEET_VERSION_PREFIX_SIGNATURE = 'whimwren_fleet_version_prefix_v1()';
 // 新加匿名 RPC 时同一提交里要一起改的地方；匿名授权断言红时整句给出（任务 6f6ed4c3）。
-export const ANON_GRANT_HINT = '匿名角色的函数授权必须与该迁移阶段逐项一致。新加匿名 RPC 时同一提交里一起改：本文件的签名常量、CLOSEOUT_SUCCESSOR_GRANTS 与 anonymous 期望；ci-scan-start-native-db.test.mjs 的 anon 期望；迁移登记进 work/independent-ci-resident-v1/rollout/fleet/release-migrations.json 或在 release-migrations-not-required.json 声明理由；发布包代码点名它的，apps/clued-cloud/tests/fleet-node-contract-db.test.mjs 须经桥调用一次（否则 FLEET_PREVIOUS_CONTRACT_UNEXERCISED）';
+export const ANON_GRANT_HINT = '匿名角色的函数授权必须与该迁移阶段逐项一致。新加匿名 RPC 时同一提交里一起改：本文件的签名常量、CLOSEOUT_SUCCESSOR_GRANTS 与 anonymous 期望；ci-scan-start-native-db.test.mjs 的 anon 期望；迁移登记进 work/independent-ci-resident-v1/rollout/fleet/release-migrations.json 或在 release-migrations-not-required.json 声明理由；发布包代码点名它的，apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs 须经桥调用一次（否则 FLEET_PREVIOUS_CONTRACT_UNEXERCISED）';
 // The connection renewal pair (20261119033000): two gateway RPCs.
 export const RENEW_SIGNATURES = ['whimwren_ci_connection_renew_trust_v1(uuid,uuid,text,text)', 'whimwren_ci_connection_renew_v1(jsonb)'];
 // The hosted CI identity door (20261206090000): one more serving-Worker door, for the Worker gateway only.

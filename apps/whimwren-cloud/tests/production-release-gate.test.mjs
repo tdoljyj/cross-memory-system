@@ -167,6 +167,28 @@ test('release refuses changed historical migrations and the old frontier selecto
   ]);
 });
 
+// Whimwren 改名 B5-M：迁移目录从 apps/clued-cloud 原样挪到 apps/whimwren-cloud。基线在挪动之前时，同名 R100 挪动
+// 不算改了历史迁移；新位置上的修改、挪动时顺带改了内容、新位置上的新迁移各按原规则判。
+test('B5-M：迁移目录原样挪到新位置不算改动历史迁移，新位置上的改动照旧判', () => {
+  const old = 'apps/clued-cloud/supabase/migrations/20260924110000_mtpe_universal_intake_auto_priority.sql';
+  const moved = 'apps/whimwren-cloud/supabase/migrations/20260924110000_mtpe_universal_intake_auto_priority.sql';
+  const state = healthy();
+  state.changedPaths = [{ status: 'R100', from: old, path: moved }];
+  assert.deepEqual(verifyReleaseState(state), []);
+  for (const changed of [{ status: 'R097', from: old, path: moved }, { status: 'M', path: moved },
+    { status: 'R100', from: old, path: 'apps/whimwren-cloud/supabase/migrations/20260924110001_renamed.sql' }]) {
+    const refused = healthy();
+    refused.changedPaths = [changed];
+    assert.deepEqual(verifyReleaseState(refused), [`historical_migration_changed:${changed.path}`], JSON.stringify(changed));
+  }
+  const added = healthy();
+  added.migrationFiles = [...added.migrationFiles, '20260925120000_followup.sql'];
+  added.migrationSources = { ...added.migrationSources, '20260925120000_followup.sql': 'select 1;' };
+  added.changedPaths = [{ status: 'A', path: 'apps/whimwren-cloud/supabase/migrations/20260925120000_followup.sql' }];
+  added.history.push({ version: '20260923060000', name: 'followup', statements: ['select 1;'] });
+  assert.deepEqual(verifyReleaseState(added), []);
+});
+
 test('release CLI checks projection state before and after deployment', async (t) => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'release-gate-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
@@ -2722,13 +2744,13 @@ test('the release path reads wrangler configurations only through readWranglerCo
   const { repo, files } = releasePathFiles();
   const relative = files.map((f) => path.relative(repo, f).split(path.sep).join('/'));
   // The scope is the release path: the tests and scripts those steps run.
-  for (const expected of ['apps/clued-cloud/tests/production-release-gate.test.mjs', 'apps/clued-cloud/tests/oauth-origin.test.mjs',
+  for (const expected of ['apps/whimwren-cloud/tests/production-release-gate.test.mjs', 'apps/whimwren-cloud/tests/oauth-origin.test.mjs',
     'apps/whimwren-connect/tests/connect-migration.test.mjs', 'apps/whimwren-connect/tests/release.test.mjs',
-    'apps/clued-cloud/scripts/projection-postflight.mjs', 'apps/clued-cloud/scripts/release-worker-versions.mjs']) {
+    'apps/whimwren-cloud/scripts/projection-postflight.mjs', 'apps/whimwren-cloud/scripts/release-worker-versions.mjs']) {
     assert.ok(relative.includes(expected), expected);
   }
   // Not source-capture: its script is outside this scope.
-  assert.ok(!relative.includes('apps/clued-cloud/scripts/storage-client-registration-source.mjs'));
+  assert.ok(!relative.includes('apps/whimwren-cloud/scripts/storage-client-registration-source.mjs'));
   const findings = files.flatMap((f) => configPathFindings(fs.readFileSync(f, 'utf8'))
     .map((finding) => `${path.relative(repo, f).split(path.sep).join('/')}: ${finding}`));
   assert.deepEqual(findings, []);
@@ -3476,9 +3498,9 @@ test('pre-deploy 的脏树判定把全部未跟踪路径带进错误信息', asy
 // 生产构建（scripts/build-verified.sh）在应用目录里写 .vinext/ 缓存；它必须是忽略的，否则 pre-deploy 的脏树判定必红。
 test('应用 .gitignore 忽略 vinext 构建缓存', () => {
   const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const result = spawnSync('git', ['check-ignore', 'apps/clued-cloud/.vinext/cache/probe'],
+  const result = spawnSync('git', ['check-ignore', 'apps/whimwren-cloud/.vinext/cache/probe'],
     { cwd: root, encoding: 'utf8' });
-  assert.equal(result.status, 0, `apps/clued-cloud/.vinext/cache/probe 未被忽略：${result.stdout}${result.stderr}`);
+  assert.equal(result.status, 0, `apps/whimwren-cloud/.vinext/cache/probe 未被忽略：${result.stdout}${result.stderr}`);
 });
 
 // 门的 stderr 最后一行就是 reason。审查（任务 73ec65dd 返修）指出：按“错误名形状”过滤消息的正则不含空格，

@@ -512,22 +512,34 @@ function argument(args, name) {
 // --base that cannot be read is an error, never a fallback to the environment.
 // Neither known is an error: an unknown base would judge no pending migration,
 // which passes a change that breaks the previous Worker.
-const MIGRATIONS_PATH = 'apps/clued-cloud/supabase/migrations';
+// Whimwren 改名 B5-M：迁移目录随应用挪到 apps/whimwren-cloud，可信基线可能还在挪动之前，所以两个位置都认（先新后旧）。
+const MIGRATIONS_PATHS = Object.freeze(['apps/whimwren-cloud/supabase/migrations', 'apps/clued-cloud/supabase/migrations']);
+const MIGRATIONS_PATH = MIGRATIONS_PATHS.join(' or ');
 export async function readBaseMigrations(env = process.env, trustedRoot = path.join(appDirectory, '..', '..', '..', 'trusted'), base = undefined) {
-  const listed = await readdir(path.join(trustedRoot, ...MIGRATIONS_PATH.split('/'))).catch(() => null);
-  if (listed) return new Set(listed);
+  for (const migrations of MIGRATIONS_PATHS) {
+    const listed = await readdir(path.join(trustedRoot, ...migrations.split('/'))).catch(() => null);
+    if (listed) return new Set(listed);
+  }
   const names = (args, cwd) => {
     const run = spawnSync('git', args, { cwd, encoding: 'utf8' });
     const files = run.status === 0 ? run.stdout.split(String.fromCharCode(10)).map((file) => path.basename(file.trim())).filter(Boolean) : [];
     return files.length > 0 ? new Set(files) : null;
   };
   // Only the trusted checkout's own repository: a plain directory inside another repository would answer for that one.
-  const sparse = existsSync(path.join(trustedRoot, '.git')) && names(['-C', trustedRoot, 'ls-tree', '--name-only', 'HEAD', `${MIGRATIONS_PATH}/`]);
-  if (sparse) return sparse;
+  if (existsSync(path.join(trustedRoot, '.git'))) {
+    for (const migrations of MIGRATIONS_PATHS) {
+      const sparse = names(['-C', trustedRoot, 'ls-tree', '--name-only', 'HEAD', `${migrations}/`]);
+      if (sparse) return sparse;
+    }
+  }
   const [commit, given] = base ? [base, `--base ${base}`] : [env.CI_BASE_SHA, 'CI_BASE_SHA'];
   if (commit && !/^0+$/.test(commit)) {
-    const listed = names(['ls-tree', '--name-only', '-r', commit, '--', 'supabase/migrations'], appDirectory);
-    if (listed) return listed;
+    // 按仓库根写路径：基线提交里的应用目录可能是旧名，不能按本检出的应用目录相对着读。
+    const repositoryRoot = path.join(appDirectory, '..', '..');
+    for (const migrations of MIGRATIONS_PATHS) {
+      const listed = names(['-C', repositoryRoot, 'ls-tree', '--name-only', '-r', commit, '--', migrations], appDirectory);
+      if (listed) return listed;
+    }
   }
   throw new Error(`the base migrations are unknown: no ${MIGRATIONS_PATH} in the trusted checkout ${trustedRoot} (directory or HEAD tree) and no readable ${given} tree`);
 }

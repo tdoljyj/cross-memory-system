@@ -101,7 +101,7 @@ Generation 2 — Formal Production
 
 | 路径 | 主要职责 |
 |---|---|
-| `apps/clued-cloud/` | Whimwren Cloud、账户与生产 Runtime 实现 |
+| `apps/whimwren-cloud/` | Whimwren Cloud、账户与生产 Runtime 实现 |
 | `kernel/` | Whimwren Kernel 与核心执行/资格/发布能力 |
 | `protocol/` | Vendor-neutral 协议、Schema、FSM 与合同 |
 | `skills/` | Whimwren Skill 与 Agent 使用/维护入口 |
@@ -120,7 +120,7 @@ Generation 2 — Formal Production
 按角色进入，不要把根 README 当作完整操作手册：
 
 - **Agent / Coding Agent / 仓库维护** → [`AGENTS.md`](./AGENTS.md)
-- **Cloud / Runtime 开发** → [`apps/clued-cloud/README.md`](./apps/clued-cloud/README.md)
+- **Cloud / Runtime 开发** → [`apps/whimwren-cloud/README.md`](./apps/whimwren-cloud/README.md)
 - **跨厂商导入/导出协议（Future Capability）** → [`protocol/continuity/v1/README.md`](./protocol/continuity/v1/README.md)
 - **Whimwren Skill** → [`skills/README.md`](./skills/README.md)
 - **工程文档导航** → [`docs/README.md`](./docs/README.md)

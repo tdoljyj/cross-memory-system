@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { resolveSupabasePublicConfig } from '../app/supabase-public-config.ts';
 import { PUBLIC_CONFIG_SOURCE, resolvePublicSupabaseConfig } from '../../../scripts/ci/clued-work-admission.mjs';
+import { cloudPathIn } from '../../../scripts/ci/cloud-app.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -23,7 +24,8 @@ test('the admission script and the runner hook read the application public Supab
   assert.deepEqual(resolvePublicSupabaseConfig({}, ROOT), { url, key, source: PUBLIC_CONFIG_SOURCE });
   // The runner hook's size limit and pattern (scripts/runner/clued-runner-job-started.mjs, decideWithCurrentEpoch).
   // It measures the GitHub contents API's base64, which ends every line of up to 60 characters (the last included) with a newline.
-  const text = readFileSync(path.join(ROOT, PUBLIC_CONFIG_SOURCE), 'utf8');
+  // PUBLIC_CONFIG_SOURCE 是逻辑名（旧前缀），文件按检出里实际的应用目录读（B5-M）。
+  const text = readFileSync(path.join(ROOT, cloudPathIn(ROOT, PUBLIC_CONFIG_SOURCE)), 'utf8');
   const base64 = Buffer.from(text).toString('base64');
   assert.ok(base64.length + Math.ceil(base64.length / 60) <= 32768, `${PUBLIC_CONFIG_SOURCE} is over the runner hook's 32768-character limit`);
   const runner = /return \{ url: "(https:\/\/[a-z0-9-]+\.supabase\.co)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);

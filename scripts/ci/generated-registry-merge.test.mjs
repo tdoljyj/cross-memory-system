@@ -11,6 +11,7 @@ import {readRequiredApplicability} from './clued-required-applicability.mjs';
 import {verifyReconcileSource} from './clued-merge-reconcile-source.mjs';
 import {GENERATED} from './check-pinned-registries.mjs';
 import {appDependencyGap} from './ci-required-selection.mjs';
+import {cloudAppDir} from './cloud-app.mjs';
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
 // The pinned generators run here need the application's dependencies (check-pinned-registries.mjs's needs). When one is
@@ -31,8 +32,10 @@ test.before(()=>{
   temp=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP||os.tmpdir(),'reg-'));
   tree=path.join(temp,'w');
   git(root,'worktree','add','--quiet','--detach',tree,base);
-  modules=path.join(tree,'apps/clued-cloud/node_modules');
-  fs.symlinkSync(fs.realpathSync(path.join(root,'apps/clued-cloud/node_modules')),modules,'junction');
+  // 应用目录取本检出实际所在的位置（B5 挪动前后都对）；临时工作树检出同一提交，目录名相同。
+  const app=cloudAppDir(root);
+  modules=path.join(tree,app,'node_modules');
+  fs.symlinkSync(fs.realpathSync(path.join(root,app,'node_modules')),modules,'junction');
 });
 test.after(()=>{
   if(modules&&fs.lstatSync(modules,{throwIfNoEntry:false})?.isSymbolicLink())fs.unlinkSync(modules);

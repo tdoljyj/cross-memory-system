@@ -52,8 +52,8 @@ const CONNECT_SERVICES = Object.freeze(['whimwren-connect', predecessorOf('whimw
  * unchanged, in WORKERS order. In the release path a configuration path only
  * reaches readWranglerConfig or gitSameFiles (tests/production-release-gate.test.mjs).
  */
-export const WRANGLER_CONFIGS = Object.freeze(['apps/clued-cloud/wrangler.pdf-extractor.jsonc',
-  'apps/clued-cloud/wrangler.production.jsonc', 'apps/whimwren-connect/wrangler.production.jsonc']);
+export const WRANGLER_CONFIGS = Object.freeze(['apps/whimwren-cloud/wrangler.pdf-extractor.jsonc',
+  'apps/whimwren-cloud/wrangler.production.jsonc', 'apps/whimwren-connect/wrangler.production.jsonc']);
 /** Step names of whimwren-cloud-production-release.yml's release and rollback jobs; release-halt.mjs re-exports them. */
 export const FIRST_DEPLOY_STEP = 'Deploy Clued PDF extractor Worker';
 export const HANDOFF_STEP = 'Hand the Worker rollback to the rollback job';

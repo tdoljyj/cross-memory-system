@@ -31,7 +31,7 @@ async function main(){
   const catalogue=JSON.parse(await fs.readFile(path.join(root,'config/clued-handover-external-catalog.json'),'utf8'));
   assert.equal(catalogue.operator_authority_receipt,p.operator_authority_receipt);
   const raw=process.env.QUALIFICATION_DISPOSABLE_PG_URL??'';
-  const req=createRequire(path.join(root,'apps/clued-cloud/package.json'));
+  const req=createRequire(path.join(root,'apps/whimwren-cloud/package.json'));
   const Pg=(await import(pathToFileURL(req.resolve('pg')).href)).default;
   const connect=async database=>{
     const c=new Pg.Client(makePgClientConfig(transport,raw,{database}));

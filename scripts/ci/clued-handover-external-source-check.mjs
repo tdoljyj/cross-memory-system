@@ -33,10 +33,10 @@ export const REQUIRED_FILES=Object.freeze([
   'config/clued-handover-external-catalog.json',
   'scripts/ci/clued-handover-external-source-pins.json',
   'scripts/ci/fixtures/clued-handover-operator-registration.sql',
-  'apps/clued-cloud/tests/handover-external-ci.test.mjs',
-  'apps/clued-cloud/package.json','apps/clued-cloud/package-lock.json',
-  'apps/clued-cloud/tests/raw-binding-grants-fixture.mjs',
-  'apps/clued-cloud/tests/worker-gateway-caller-fixture.mjs',
+  'apps/whimwren-cloud/tests/handover-external-ci.test.mjs',
+  'apps/whimwren-cloud/package.json','apps/whimwren-cloud/package-lock.json',
+  'apps/whimwren-cloud/tests/raw-binding-grants-fixture.mjs',
+  'apps/whimwren-cloud/tests/worker-gateway-caller-fixture.mjs',
 ]);
 // Frozen minimum from the accepted 22-path carrier and observed inherited fee/model
 // files. This supplements the real immutable-tree enumeration, never substitutes
@@ -46,8 +46,8 @@ export const EXECUTION_FLOOR=Object.freeze([
   ".github/actions/ci-temporary-storage/coverage.json",
   ".github/workflows/whimwren-handover-disposable-idle.yml",
   ".github/workflows/whimwren-handover-external-qualification.yml",
-  "apps/clued-cloud/tests/ci-proof-profiles.test.mjs",
-  "apps/clued-cloud/worker/generated/components.ts",
+  "apps/whimwren-cloud/tests/ci-proof-profiles.test.mjs",
+  "apps/whimwren-cloud/worker/generated/components.ts",
   "config/clued-components.json",
   "config/clued-handover-external-catalog.json",
   "config/clued-handover-external-profile.json",
@@ -99,7 +99,7 @@ export const RUNTIME_SOURCE_ROOTS=Object.freeze([
 ]);
 function include(file){
   return EXECUTION_FLOOR.includes(file)||REQUIRED_FILES.includes(file)||RUNTIME_SOURCE_ROOTS.some(prefix=>file.startsWith(prefix))||file.startsWith('scripts/')||
-    file.startsWith('apps/clued-cloud/supabase/migrations/')||
+    file.startsWith('apps/whimwren-cloud/supabase/migrations/')||
     file.startsWith('.github/actions/ci-temporary-storage/')||
     file.endsWith('/.npmrc')||file==='.npmrc'||file==='.gitattributes'||file==='.gitmodules'||
     file==='package.json'||file==='package-lock.json'||

@@ -20,13 +20,20 @@ import { WRANGLER_CONFIGS, readEdgeCommits } from './release-worker-versions.mjs
 /**
  * What the Workers are built from, in .gitignore order: the last pattern that matches a path decides, and a leading
  * "!" excludes. The test "every file the Worker sources import is a release input" keeps this list complete.
+ * Whimwren 改名 B5-M：应用目录挪到 apps/whimwren-cloud，每条旧前缀的规则紧跟一条新前缀的同义规则，
+ * 这样从挪动前的线上提交比过来（旧路径删除、新路径新增）和之后的改动都算发布输入；B8 删旧前缀那半。
  */
 export const RELEASE_INPUTS = Object.freeze([
-  'apps/clued-cloud/**', 'apps/whimwren-connect/**', 'kernel/**', 'protocol/agent/**', 'development/contracts/storage/*.json',
-  '!apps/clued-cloud/tests/**', '!apps/clued-cloud/docs/**', '!apps/clued-cloud/evals/**', '!apps/clued-cloud/examples/**',
-  '!apps/clued-cloud/eslint.config.mjs', '!apps/clued-cloud/scripts/**', '!apps/clued-cloud/supabase/**',
-  '!apps/clued-cloud/worker/generated/components.ts', '!apps/whimwren-connect/tests/**', '!**/*.md',
-  'apps/clued-cloud/scripts/build-*', 'apps/clued-cloud/scripts/generate-*', 'apps/clued-cloud/scripts/sites-env.sh',
+  'apps/clued-cloud/**', 'apps/whimwren-cloud/**', 'apps/whimwren-connect/**',
+  'kernel/**', 'protocol/agent/**', 'development/contracts/storage/*.json',
+  '!apps/clued-cloud/tests/**', '!apps/whimwren-cloud/tests/**', '!apps/clued-cloud/docs/**',
+  '!apps/whimwren-cloud/docs/**', '!apps/clued-cloud/evals/**', '!apps/whimwren-cloud/evals/**',
+  '!apps/clued-cloud/examples/**', '!apps/whimwren-cloud/examples/**', '!apps/clued-cloud/eslint.config.mjs',
+  '!apps/whimwren-cloud/eslint.config.mjs', '!apps/clued-cloud/scripts/**', '!apps/whimwren-cloud/scripts/**',
+  '!apps/clued-cloud/supabase/**', '!apps/whimwren-cloud/supabase/**', '!apps/clued-cloud/worker/generated/components.ts',
+  '!apps/whimwren-cloud/worker/generated/components.ts', '!apps/whimwren-connect/tests/**', '!**/*.md',
+  'apps/clued-cloud/scripts/build-*', 'apps/whimwren-cloud/scripts/build-*', 'apps/clued-cloud/scripts/generate-*',
+  'apps/whimwren-cloud/scripts/generate-*', 'apps/clued-cloud/scripts/sites-env.sh', 'apps/whimwren-cloud/scripts/sites-env.sh',
   'protocol/agent/agent-contract.md',
 ]);
 

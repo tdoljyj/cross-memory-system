@@ -272,11 +272,11 @@ test('only a change to a release input is something to release', () => {
 // rides with the next release.
 test('every file the Worker sources import is a release input', async () => {
   const repository = fileURLToPath(new URL('../../../', import.meta.url));
-  const roots = ['apps/clued-cloud/app', 'apps/clued-cloud/lib', 'apps/clued-cloud/worker', 'apps/clued-cloud/db',
-    'apps/clued-cloud/schemas', 'apps/clued-cloud/build', 'apps/clued-cloud/vite.config.ts',
-    'apps/clued-cloud/scripts/build-pdf-extractor.mjs', 'apps/clued-cloud/scripts/generate-agent-contract.mjs',
+  const roots = ['apps/whimwren-cloud/app', 'apps/whimwren-cloud/lib', 'apps/whimwren-cloud/worker', 'apps/whimwren-cloud/db',
+    'apps/whimwren-cloud/schemas', 'apps/whimwren-cloud/build', 'apps/whimwren-cloud/vite.config.ts',
+    'apps/whimwren-cloud/scripts/build-pdf-extractor.mjs', 'apps/whimwren-cloud/scripts/generate-agent-contract.mjs',
     'apps/whimwren-connect/worker.mjs', 'apps/whimwren-connect/build-release.mjs'];
-  const exceptions = new Set(['config/clued-components.json', 'apps/clued-cloud/worker/generated/components.ts']);
+  const exceptions = new Set(['config/clued-components.json', 'apps/whimwren-cloud/worker/generated/components.ts']);
   const source = /\.(?:[cm]?[jt]sx?)$/;
   const queue = [];
   const walk = async (relative) => {

@@ -50,20 +50,20 @@ export function migrationsChain() {
 
 export function codeBinding() {
   const commit = git('rev-parse', 'HEAD');
-  const dirty = git('status', '--porcelain', '--', 'apps/clued-cloud', 'development/contracts', 'scripts/information-flow')
+  const dirty = git('status', '--porcelain', '--', 'apps/whimwren-cloud', 'development/contracts', 'scripts/information-flow')
     .split('\n').filter(Boolean).filter((line) => !line.includes('artifacts/'));
   const contractBytes = fs.readFileSync(path.join(repoRoot, CONTRACT));
   return {
     contract: { path: CONTRACT, sha256: sha256(contractBytes) },
     code: {
       input_commit: commit,
-      code_tree: tree(commit, 'apps/clued-cloud'),
-      harness_tree: tree(commit, 'apps/clued-cloud/evals/information-flow-e2e'),
-      worker_tree: tree(commit, 'apps/clued-cloud/worker'),
+      code_tree: tree(commit, 'apps/whimwren-cloud'),
+      harness_tree: tree(commit, 'apps/whimwren-cloud/evals/information-flow-e2e'),
+      worker_tree: tree(commit, 'apps/whimwren-cloud/worker'),
       migrations_chain: migrationsChain(),
       worktree_clean: dirty.length === 0,
     },
-    code_tree: tree(commit, 'apps/clued-cloud'),
+    code_tree: tree(commit, 'apps/whimwren-cloud'),
   };
 }
 

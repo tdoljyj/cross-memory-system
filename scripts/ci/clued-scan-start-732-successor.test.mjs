@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {parseWorkflowProfiles,registeredWorkflowSource,compileRegisteredWorkflow,roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 import {registeredBootstrapOrdinarySuccessor,gateFindings,sha256Hex} from './clued-work-admission.mjs';
 const root=new URL('../../',import.meta.url),fixture='work/actions-hosted-migration/independent-ci-v1/test/fixtures/scan-start-prereg/';
-const yaml=createRequire(new URL('apps/clued-cloud/package.json',root))('yaml');
+const yaml=createRequire(new URL('apps/whimwren-cloud/package.json',root))('yaml');
 const info=JSON.parse(fs.readFileSync(new URL(fixture+'gitleaks-732-source.json',root))),row=info.row;
 const text=fs.readFileSync(new URL(fixture+'gitleaks-732.yml',root),'utf8');
 const profiles=parseWorkflowProfiles(fs.readFileSync(new URL('scripts/ci/clued-gated-proof-profiles.json',root)));
