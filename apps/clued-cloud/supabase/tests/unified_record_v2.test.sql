@@ -1,12 +1,18 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(28);
+select plan(30);
 
-select has_column('public','clued_memories','record_type','Unified Record has a type');
-select has_column('public','clued_memories','version','Unified Record has optimistic versioning');
-select has_view('public','clued_records_v2','Canonical record view exists');
-select has_function('clued_private','record_write_core',array['uuid','uuid','jsonb'],'Private write core exists');
+-- The rename expand (20261217000000) moved every clued_ object to its whimwren_
+-- name and left a security_invoker view under the old name. The canonical
+-- objects are asserted under the new name; the compatibility view is asserted
+-- separately so the old name keeps answering.
+select has_column('public','whimwren_memories','record_type','Unified Record has a type');
+select has_column('public','whimwren_memories','version','Unified Record has optimistic versioning');
+select has_view('public','whimwren_records_v2','Canonical record view exists');
+select has_view('public','clued_memories','Unified Record keeps an old-name compatibility view');
+select has_view('public','clued_records_v2','Canonical record view keeps an old-name compatibility view');
+select has_function('whimwren_private','record_write_core',array['uuid','uuid','jsonb'],'Private write core exists');
 
 insert into auth.users(id,aud,role,email,created_at,updated_at)
 values
