@@ -61,8 +61,8 @@ test('bootstrap uses fixed protected anchor RPC then existing Owner entry and re
   const out = await dispatchModelDomainTool({ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true', WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'true' },
     MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, bootstrapInput, {
       rpc: async (name, input) => { calls.push(name);
-        if(name==='clued_model_dataset_split_owner_anchor_refs_candidate'){assert.deepEqual(input,{schema:'clued.model-owner-anchor-refs/1'});return anchorOutput();}
-        assert.equal(name,'clued_model_dataset_split_bootstrap_readiness_candidate');assert.deepEqual(input,{});
+        if(name==='whimwren_model_dataset_split_owner_anchor_refs_candidate'){assert.deepEqual(input,{schema:'clued.model-owner-anchor-refs/1'});return anchorOutput();}
+        assert.equal(name,'whimwren_model_dataset_split_bootstrap_readiness_candidate');assert.deepEqual(input,{});
         const anchors=anchorOutput();return {status:'FIXED_OWNER_CHAIN_AND_PLAN_READINESS_ONLY',
           owner_adoption_server_ref:anchors.owner_adoption_server_ref,final_recognizer_server_ref:anchors.final_recognizer_server_ref,
           immutable_plan_resource:bootstrapInput.immutable_plan_resource,plan_sha256:'fc83a4a1f69de07d6de9dea5e879f1498b1b8f288ba3f9b8fba11d979de110ea',
@@ -77,7 +77,7 @@ test('bootstrap uses fixed protected anchor RPC then existing Owner entry and re
         return existingRequestResult;
       },
     });
-  assert.deepEqual(calls, ['clued_model_dataset_split_owner_anchor_refs_candidate', 'clued_model_dataset_split_bootstrap_readiness_candidate', 'EXISTING_OWNER_REQUEST_ENTRY']);
+  assert.deepEqual(calls, ['whimwren_model_dataset_split_owner_anchor_refs_candidate', 'whimwren_model_dataset_split_bootstrap_readiness_candidate', 'EXISTING_OWNER_REQUEST_ENTRY']);
   assert.equal(out, existingRequestResult); assert(!JSON.stringify(out).includes('actual_execution'));
 });
 test('private actor or raw Owner row in anchor response fails before Native request effect', async () => {

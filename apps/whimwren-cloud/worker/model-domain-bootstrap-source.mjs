@@ -1,8 +1,8 @@
 import { DOMAIN_POLICY as P } from './model-domain-policy.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hex=/^[0-9a-f]{64}$/;
-export const BOOTSTRAP_READINESS_RPC='clued_model_dataset_split_bootstrap_readiness_candidate';
-export const BOOTSTRAP_COMMIT_RPC='clued_model_dataset_split_bootstrap_commit_candidate';
+export const BOOTSTRAP_READINESS_RPC='whimwren_model_dataset_split_bootstrap_readiness_candidate';
+export const BOOTSTRAP_COMMIT_RPC='whimwren_model_dataset_split_bootstrap_commit_candidate';
 export const EXACT_BOOTSTRAP_PLAN=Object.freeze({
  resource:'repo:tdoljyj/cross-memory-system/8a975c42ddba3ee7a80fe54a4223b7f590014b67/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json',
  sha256:'fc83a4a1f69de07d6de9dea5e879f1498b1b8f288ba3f9b8fba11d979de110ea',

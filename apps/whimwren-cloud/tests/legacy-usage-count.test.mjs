@@ -161,7 +161,7 @@ function mcpRequest(body, bearer = oauthToken) {
 
 async function callTool(name) {
   const mock = mockUpstream((pathname) => {
-    if (pathname.endsWith("/rpc/clued_mcp_projection_refresh_claim")) return Response.json({ status: "idle" });
+    if (pathname.endsWith("/rpc/whimwren_mcp_projection_refresh_claim")) return Response.json({ status: "idle" });
     return Response.json({ status: "ok" });
   });
   try {

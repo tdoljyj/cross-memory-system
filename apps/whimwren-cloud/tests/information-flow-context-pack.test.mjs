@@ -244,7 +244,7 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
         assert.equal(body.measurement.status, 'measured');
         assert.equal(body.measurement.token_count, encoder.encode(good.pack_text, [], []).length);
       }
-      assert.deepEqual(calls.map(({ rpc }) => rpc), ['clued_user_context_pack']);
+      assert.deepEqual(calls.map(({ rpc }) => rpc), ['whimwren_user_context_pack']);
     });
   }
   // Revalidation input reaches the account entry unchanged.
@@ -290,8 +290,8 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
 test('policy acceptance schedules the post-commit projection refresh; compiles do not', async () => {
   const worker = await loadContinuityWorker();
   const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
-  await withStorage((rpc) => rpc?.startsWith('clued_mcp_projection_refresh') ? { status: 'idle' }
-    : rpc === 'clued_user_context_pack' ? fakePack() : { status: 'committed', supplemental: { outcome: 'accepted' } },
+  await withStorage((rpc) => rpc?.startsWith('whimwren_mcp_projection_refresh') ? { status: 'idle' }
+    : rpc === 'whimwren_user_context_pack' ? fakePack() : { status: 'committed', supplemental: { outcome: 'accepted' } },
   async () => {
     const scheduled = [];
     const ctx = { waitUntil(promise) { scheduled.push(promise); }, passThroughOnException() {} };

@@ -86,8 +86,8 @@ test('Binding and OAuth MCP calls reach the Binding entries; REST reaches the ac
       }
     }
     assert.deepEqual(calls.map(({ rpc, body }) => [rpc, body.p_tool ?? null]), informationFlowTools.flatMap((name) =>
-      [[name, null], ['clued_oauth_call', name]]));
-    assert.ok(calls.filter(({ rpc }) => rpc !== 'clued_oauth_call')
+      [[name.replace(/^clued_/, 'whimwren_'), null], ['whimwren_oauth_call', name]]));
+    assert.ok(calls.filter(({ rpc }) => rpc !== 'whimwren_oauth_call')
       .every(({ body }) => /^[0-9a-f]{64}$/.test(body.p_token_hash) && !JSON.stringify(body).includes(bindingToken)));
 
     calls.length = 0;
@@ -104,8 +104,8 @@ test('Binding and OAuth MCP calls reach the Binding entries; REST reaches the ac
       base_policy_version: 0 } }), env, {})).status, 200);
     assert.equal((await worker.fetch(rest('/v1/context/policies', { body: { idempotency_key: 'rest-policy-0001' } }),
       env, {})).status, 200);
-    assert.deepEqual(calls.map(({ rpc }) => rpc), ['clued_user_intake_submit', 'clued_user_knowledge_propose',
-      'clued_user_intake_withdraw', 'clued_user_context_pack', 'clued_user_intake_list',
+    assert.deepEqual(calls.map(({ rpc }) => rpc), ['whimwren_user_intake_submit', 'whimwren_user_knowledge_propose',
+      'whimwren_user_intake_withdraw', 'whimwren_user_context_pack', 'whimwren_user_intake_list',
       'whimwren_context_policy_confirmation_issue_v1', 'whimwren_context_policy_accept_v1']);
     assert.match(calls[0].body.p_received_payload_hash, /^[0-9a-f]{64}$/);
     assert.deepEqual(calls[0].body.p_input, submit);
@@ -148,7 +148,7 @@ test('Native Information Flow routes reject Binding tokens before any RPC and va
 
 test('rejected Receipts map to HTTP status, and oversize bodies stop at the transport', async () => {
   const worker = await loadContinuityWorker();
-  await withStorage((rpc) => rpc === 'clued_user_intake_withdraw'
+  await withStorage((rpc) => rpc === 'whimwren_user_intake_withdraw'
     ? { status: 'rejected', error_code: 'candidate_version_conflict' }
     : { status: 'rejected', error_code: 'knowledge_source_not_human_confirmed' }, async (calls) => {
     assert.equal((await worker.fetch(rest('/v1/knowledge/candidates', { body: { idempotency_key: 'rest-kp-0002' } }),
@@ -166,7 +166,7 @@ test('rejected Receipts map to HTTP status, and oversize bodies stop at the tran
 test('Information Flow writes schedule the post-commit projection refresh', async () => {
   const worker = await loadContinuityWorker();
   const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
-  await withStorage((rpc) => rpc?.startsWith('clued_mcp_projection_refresh') ? { status: 'idle' } : { status: 'committed' },
+  await withStorage((rpc) => rpc?.startsWith('whimwren_mcp_projection_refresh') ? { status: 'idle' } : { status: 'committed' },
     async () => {
       const scheduled = [];
       const ctx = { waitUntil(promise) { scheduled.push(promise); }, passThroughOnException() {} };
@@ -326,7 +326,7 @@ test('promotion results map to HTTP status, including the RFC 9470 step-up chall
 test('promotion routes schedule the post-commit projection refresh', async () => {
   const worker = await loadContinuityWorker();
   const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
-  await withStorage((rpc) => rpc?.startsWith('clued_mcp_projection_refresh') ? { status: 'idle' }
+  await withStorage((rpc) => rpc?.startsWith('whimwren_mcp_projection_refresh') ? { status: 'idle' }
     : { status: 'committed', supplemental: { outcome: 'promoted' } }, async () => {
     const scheduled = [];
     const ctx = { waitUntil(promise) { scheduled.push(promise); }, passThroughOnException() {} };
@@ -461,7 +461,7 @@ test('S5: withdrawal and invalidation results map to HTTP status', async () => {
 test('S5: the withdrawal route schedules the post-commit projection refresh', async () => {
   const worker = await loadContinuityWorker();
   const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
-  await withStorage((rpc) => rpc?.startsWith('clued_mcp_projection_refresh') ? { status: 'idle' }
+  await withStorage((rpc) => rpc?.startsWith('whimwren_mcp_projection_refresh') ? { status: 'idle' }
     : { status: 'committed', supplemental: { outcome: 'withdrawn' } }, async () => {
     const scheduled = [];
     const ctx = { waitUntil(promise) { scheduled.push(promise); }, passThroughOnException() {} };

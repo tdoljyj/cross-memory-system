@@ -20,5 +20,5 @@ export interface VerifiedReadonlySource {
   readonly data_gate: "NOT_ISSUED";
   readonly private_actor_fields_exposed: false;
 }
-export const SOURCE_RPC: "clued_model_dataset_split_verify_candidate";
+export const SOURCE_RPC: "whimwren_model_dataset_split_verify_candidate";
 export function verifyWithExistingBindingRpc(rpc: ExistingBindingRpc, input: unknown, clock?: () => number): Promise<Readonly<VerifiedReadonlySource>>;
