@@ -8,25 +8,27 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayCloseoutBoundary, SCOPE_READ_MIGRATION } from './worker-gateway-caller-fixture.mjs';
 
 // S2a-2 (Cross-Host v0.2.6 §21.1 CC-1, CC-3): a default search covers every
 // readable scope and matches reworded (including Chinese) queries.
 //
-// Task 804b6c51: migration 20261223170000 only skips work. The function as it
-// was just before that migration is kept under another name and both answer
-// the same requests with the same JSON.
+// Task 804b6c51: migrations 20261223170000 and 20261223200000 only skip work.
+// The function as it was just before one of them is kept under another name
+// and both answer the same requests with the same JSON.
 //
 // Task 7d3fccaf: the scope read migration changes what a search covers, so
-// old and new are compared on the chain that stops before it. Every other
-// assertion runs on that chain and on the complete one.
+// 20261223170000 is compared on the chain that stops before it, and
+// 20261223200000 on the complete chain. Every other assertion runs on both.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAZY_MIGRATION = '20261223170000_search_context_lazy_fence_v1.sql';
+const TEXT_FIRST_MIGRATION = '20261223200000_search_context_text_first_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
 for (const [chain, comparesOld] of [['complete chain', false], ['before the scope read migration', true]])
-test(`context search covers readable scopes and non-literal queries (${chain})`, { timeout: 600000 }, async () => {
+test(`context search covers readable scopes and non-literal queries (${chain})`, { timeout: 600000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-search-scope-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
@@ -58,7 +60,7 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter((name) => name.endsWith('.sql')).sort()) {
       if (comparesOld && name === SCOPE_READ_MIGRATION) break;
-      if (name === LAZY_MIGRATION) before = await definition();
+      if (name === (comparesOld ? LAZY_MIGRATION : TEXT_FIRST_MIGRATION)) before = await definition();
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
@@ -67,7 +69,8 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
     await assertGatewayCloseoutBoundary(admin);
     await allowRawTestBindings(admin);
     // The previous function, from the database itself, with the same grants.
-    before ??= await definition();
+    assert.ok(before, 'the migration under comparison was applied');
+    assert.notEqual(await definition(), before, 'old and new are different functions');
     const header = 'FUNCTION public.whimwren_mcp_search_context(';
     assert.equal(before.split(header).length, 2);
     await admin.query(before.replace(header, 'FUNCTION public.whimwren_search_context_before_lazy('));
@@ -140,7 +143,7 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
       '字段级合并缺陷：update 时整体替换 type_fields。', { execution_bucket: 'now' });
     const literalNote = await create(projectScope, 'note', '字段合并缺陷复盘', '字段合并缺陷的完整复盘。', { note_kind: 'log' });
     await create('global', 'note', '天气', '与检索无关的全局记录', { note_kind: 'log' });
-    await create('profile', 'profile_fact', '字段合并偏好', '个人偏好：字段合并缺陷。', { fact_kind: 'preference' });
+    const profileFact = await create('profile', 'profile_fact', '字段合并偏好', '个人偏好：字段合并缺陷。', { fact_kind: 'preference' });
 
     const session = async (token, contextKey = 'global') =>
       (await rpc(token, 'whimwren_mcp_restore', { context_key: contextKey })).session_token;
@@ -247,7 +250,7 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
     // An unknown scope mode is rejected.
     await assert.rejects(() => search({ query: 'x', scope: 'everything' }), /invalid_search_scope/);
 
-    // ---- Old and new answer alike (compared before the scope read migration only).
+    // ---- Old and new answer alike.
     await admin.query('set statement_timeout = 0');
     await gateway.query('set statement_timeout = 0');
     // Events with a carrier (global and project), legacy events without one,
@@ -261,13 +264,27 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
       await admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload)
         values($1,$2,'note',$3)`, [userId, contextKey, { marker: 'eqmarker legacy 缺陷', where: contextKey }]);
     }
+    // A daily event that quotes a profile record; only a profile reader sees it.
+    if (!comparesOld) await admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload,record_id)
+      values($1,'global','note',$2,$3)`, [userId, { marker: 'eqmarker quoted profile' }, profileFact]);
     await admin.query('set session_replication_role = replica');
     for (const contextKey of ['global', projectScope]) {
       await admin.query(`insert into public.whimwren_context_checkpoints(id,user_id,context_key,version,snapshot,summary,next_action)
         values($1,$2,$3,(select coalesce(max(version),0)+1 from public.whimwren_context_checkpoints where user_id=$2 and context_key=$3),$4,$5,'next')`,
-        [uuid(), userId, contextKey, { note: 'eqmarker snapshot 字段合并' }, `eqmarker checkpoint ${contextKey}`]);
+        [uuid(), userId, contextKey, { note: 'eqmarker snapshot 字段合并', quoted: { id: profileFact } }, `eqmarker checkpoint ${contextKey}`]);
     }
     await admin.query('set session_replication_role = origin');
+    // Text first reads stored texts only; the migration's own backfill adds the
+    // ones the replica-role checkpoints above do not have.
+    const textFirst = await fs.readFile(path.join(root, 'supabase/migrations', TEXT_FIRST_MIGRATION), 'utf8');
+    const backfill = textFirst.match(/^insert into whimwren_private\.search_text_v1[\s\S]*?do nothing;/m);
+    assert.ok(backfill, 'the migration backfills the stored texts');
+    const missingTexts = async () => (await admin.query(`select count(*)::int n from public.whimwren_context_checkpoints c
+      where not exists(select 1 from whimwren_private.search_text_v1 s
+        where s.user_id=c.user_id and s.source='checkpoint' and s.source_id=c.id::text)`)).rows[0].n;
+    assert.ok(await missingTexts() > 0, 'the fixture has rows without a stored text');
+    await admin.query(backfill[0]);
+    assert.equal(await missingTexts(), 0);
     await create(projectScope, 'note', 'EqMarker MiXeD Case', 'ZebraCrossing only 一二三', { note_kind: 'log' });
     await create('global', 'note', 'eqmarker punctuation', 'loud ！！！ and lone q and のは', { note_kind: 'log' });
     const predecessor = await create('global', 'note', 'eqmarker superseded', 'eqmarker old text', { note_kind: 'log' });
@@ -294,14 +311,44 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
       mutation: { title: 'eqmarker of another account', content: '字段合并缺陷', type_fields: { note_kind: 'log' } } });
     assert.equal(otherRecord.status, 'committed', JSON.stringify(otherRecord));
 
-    const seen = { rows: new Set(), errors: 0, nonEmpty: 0 };
+    // On the complete chain, also a Binding with an authorization that reads profile.
+    const readerToken = hash();
+    if (!comparesOld) {
+      await allowTestIssuerCredentials(admin);
+      const issuer = hash();
+      const resource = 'https://mcp.example.invalid/mcp';
+      await admin.query('insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,$3)',
+        [issuer, resource, 'Fixture issuer']);
+      const binding = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'synthetic','Profile reader',$2,array['context:read','context:write','audit:read'],array['*']) returning id`,
+        [userId, readerToken])).rows[0].id;
+      await admin.query('begin');
+      await admin.query('select whimwren_private.authorization_writer_guard_v2($1)', [userId]);
+      const request = (await admin.query(`insert into whimwren_private.authorization_requests_v12
+        (owner_id,issuer_hash,request_digest,client_id,client_name,redirect_uri,resource,requested_scopes,eligible,status)
+        values($1,$2,$3,'fixture','Fixture','https://client.example.invalid/callback',$4,
+          array['context:read','context:write','audit:read'],'[]'::jsonb,'approved') returning id`,
+        [userId, issuer, hash(), resource])).rows[0].id;
+      await admin.query(`insert into whimwren_private.authorizations_v12
+        (binding_id,request_id,owner_id,client_id,client_name,resource,expires_at)
+        values($1,$2,$3,'fixture','Fixture',$4,now()+interval '1 day')`, [binding, request, userId, resource]);
+      for (const scope of ['global', 'profile', projectScope]) {
+        await admin.query(`insert into whimwren_private.authorization_entries_v12
+          (binding_id,resource_kind,resource_id,environment,actions) values($1,'scope',$2,'canonical',$3)`,
+          [binding, scope, ['read', 'write', 'audit']]);
+      }
+      await admin.query('commit');
+    }
+
+    const seen = { rows: new Set(), errors: 0, nonEmpty: 0, compared: 0 };
     const same = async (token, sess, input) => {
       const ask = async (name) => {
         try { return { value: await rpc(token, name, { session_token: sess, ...input }) }; }
         catch (error) { return { error: error.message, code: error.code }; }
       };
       const now = await ask('whimwren_mcp_search_context');
-      if (comparesOld) assert.deepEqual(now, await ask('whimwren_search_context_before_lazy'), JSON.stringify(input));
+      assert.deepEqual(now, await ask('whimwren_search_context_before_lazy'), JSON.stringify(input));
+      seen.compared += 1;
       if (now.error) seen.errors += 1;
       else {
         if (now.value.results.length) seen.nonEmpty += 1;
@@ -318,6 +365,8 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
       [profileToken, await session(profileToken), 'global'],
       ...(comparesOld ? [[profileToken, await session(profileToken, 'profile'), 'profile']] : []),
       [otherToken, await session(otherToken), 'global'],
+      ...(comparesOld ? [] : await Promise.all(['global', projectScope, 'profile'].map(async (contextKey) =>
+        [readerToken, await session(readerToken, contextKey), contextKey]))),
     ];
     // A Binding without an authorization never reads profile, whatever its context keys say.
     if (!comparesOld) await assert.rejects(() => session(profileToken, 'profile'), /resource_action_not_authorized/);
@@ -344,9 +393,114 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
     assert.deepEqual([...seen.rows].sort(), ['checkpoint', 'event', 'record']);
     assert.ok(seen.errors > 0 && seen.nonEmpty > 100, JSON.stringify({ errors: seen.errors, nonEmpty: seen.nonEmpty }));
     const [allCaller] = callers;
+    if (!comparesOld) {
+      // The comparison above covered both sides of the profile read.
+      const open = async (token, sess) => (await same(token, sess,
+        { query: 'eqmarker', scope: 'all', include_history: true, limit: 50 })).value;
+      const reader = callers.find(([token]) => token === readerToken);
+      const granted = await open(reader[0], reader[1]);
+      const denied = await open(allCaller[0], allCaller[1]);
+      assert.deepEqual(granted.unread_scopes, []);
+      assert.deepEqual(denied.unread_scopes, ['profile']);
+      assert.ok(JSON.stringify(granted.results).includes('eqmarker quoted profile'), JSON.stringify(granted));
+      assert.ok(!JSON.stringify(denied.results).includes('eqmarker quoted profile'), JSON.stringify(denied));
+      assert.ok(JSON.stringify(granted.results).includes(profileFact), JSON.stringify(granted));
+      assert.ok(!JSON.stringify(denied.results).includes(profileFact), JSON.stringify(denied));
+    }
     assert.equal((await same(allCaller[0], allCaller[1], { query: 'eqoversize', max_bytes: 4096 })).value.results[0].id, big);
     // Stale rows ahead of the page (the 20 done bulk tasks) and paging past the cap.
     for (const cursor of [0, 1975, 1985, 1995]) await same(allCaller[0], allCaller[1], { query: 'pagingbulk', context_key: 'global', cursor });
+
+    // The coarse filter probes n-k+1 terms. A row with exactly k of n terms is
+    // kept even when those are the shortest ones; one with k-1 is not.
+    for (const n of [3, 5, 24, 30]) {
+      // Distinct words; a later one in the query is longer.
+      const words = Array.from({ length: n }, (_, i) => `w${n}q${String(i).padStart(2, '0')}${'z'.repeat(Math.floor(i / 3))}`);
+      const counted = words.slice(0, 24);
+      const k = Math.ceil(counted.length * 0.6);
+      const edge = (label, part) => create('global', 'note', `edge ${n} ${label}`, part.join(' | '), { note_kind: 'log' });
+      const exact = await edge('shortest k', counted.slice(0, k));
+      const spread = await edge('longest k', counted.slice(-k));
+      const short = await edge('shortest below k', counted.slice(0, k - 1));
+      const shortLong = await edge('longest below k', counted.slice(-(k - 1)));
+      const answer = await same(allCaller[0], allCaller[1], { query: words.join(' '), limit: 50 });
+      const ids = answer.value.results.filter((r) => r.kind === 'record').map((r) => r.id);
+      assert.ok(ids.includes(exact) && ids.includes(spread), `${n} terms: rows with k=${k} hits`);
+      assert.ok(!ids.includes(short) && !ids.includes(shortLong), `${n} terms: rows with k-1 hits`);
+    }
+    // LIKE characters and a backslash are plain text; a long low-compression
+    // text (near the 8000 limit, stored out of line) is matched at its end.
+    await create('global', 'note', 'eqspecial percent', 'eqspecial 100%_x\\y end', { note_kind: 'log' });
+    const longNote = await create('global', 'note', 'eqlong', 'short', { note_kind: 'log' });
+    await admin.query(`update public.whimwren_memories set content=(select string_agg(md5(i::text),' ') from generate_series(1,230) i)||' eqlongtailmarker 尾部字段' where id=$1`, [longNote]);
+    // Hits only in events, only in checkpoints, and ties in score and time.
+    const addEvent = (contextKey, marker, at) => admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload,occurred_at)
+      values($1,$2,'note',$3,coalesce($4::timestamptz,now()))`, [userId, contextKey, { marker }, at ?? null]);
+    const addCheckpoint = (contextKey, summary, at) => admin.query(`insert into public.whimwren_context_checkpoints(id,user_id,context_key,version,snapshot,summary,next_action,created_at)
+      values($1,$2,$3,(select coalesce(max(version),0)+1 from public.whimwren_context_checkpoints where user_id=$2 and context_key=$3),'{}',$4,'next',coalesce($5::timestamptz,now()))`,
+      [uuid(), userId, contextKey, summary, at ?? null]);
+    // A merged project's context and one whose project does not exist.
+    const mergedId = uuid();
+    const mergedScope = `project:${mergedId}`;
+    const goneScope = `project:${uuid()}`;
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
+      certainty_status,confirmed_at,lifecycle_status) values($1,$2,'Merged','merged',$3,'confirmed',now(),'active')`,
+      [mergedId, userId, mergedScope]);
+    await addEvent('global', 'eqonlyevent here');
+    for (let i = 0; i < 4; i += 1) await addEvent('global', `eqtie event ${i}`, '2026-01-02T03:04:05Z');
+    for (const contextKey of [mergedScope, goneScope]) await addEvent(contextKey, `eqmergedgone ${contextKey}`);
+    await admin.query('set session_replication_role = replica');
+    await addCheckpoint('global', 'eqonlycheckpoint here');
+    for (let i = 0; i < 4; i += 1) await addCheckpoint('global', `eqtie checkpoint ${i}`, '2026-01-02T03:04:05Z');
+    for (const contextKey of [mergedScope, goneScope]) await addCheckpoint(contextKey, `eqmergedgone ${contextKey}`);
+    await admin.query('set session_replication_role = origin');
+    await admin.query(backfill[0]);
+    await admin.query('update public.whimwren_projects set merged_into_project_id=$1 where id=$2', [projectId, mergedId]);
+    const found = {};
+    for (const [token, sess, contextKey] of callers) {
+      for (const query of ['100%_x\\y', '%', '_', '\\', 'x\\y end', 'eqlongtailmarker', '尾部字段', 'eqonlyevent', 'eqonlycheckpoint',
+        'eqtie', 'eqmergedgone']) {
+        for (const includeHistory of [false, true]) {
+          for (const extra of [{}, { context_key: contextKey }, { limit: 3, cursor: 2 }]) {
+            const answer = await same(token, sess, { query, include_history: includeHistory, ...extra });
+            for (const r of answer.value?.results ?? []) (found[query] ??= new Set()).add(r.kind);
+          }
+        }
+      }
+    }
+    assert.deepEqual([...found.eqonlyevent], ['event']);
+    assert.deepEqual([...found.eqonlycheckpoint], ['checkpoint']);
+    assert.deepEqual([...found.eqtie].sort(), ['checkpoint', 'event']);
+    assert.ok(found.eqmergedgone?.size && found['100%_x\\y']?.has('record') && found.eqlongtailmarker?.has('record'),
+      JSON.stringify(Object.keys(found)));
+
+    // Random texts and queries: no row the scorer keeps is missed by the
+    // coarse filter, which is taken from the migration itself.
+    const probes = textFirst.match(/v_probes:=(case[\s\S]*?end);/);
+    assert.ok(probes, 'the migration computes the probe terms');
+    let seed = 804651;
+    const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    const vocabulary = ['ab', 'cd', 'abcd', 'merge', 'merger', 'v1.6', 'a-b', '字段', '合并', '缺陷', '执行器', '的', '%', '_', '\\', 'Q', 'ß', '7'];
+    const phrase = (max) => Array.from({ length: 1 + random(max) }, () => vocabulary[random(vocabulary.length)])
+      .join(random(3) ? ' ' : '');
+    const samples = Array.from({ length: 4000 }, (_, i) => {
+      const query = phrase(i % 2 ? 6 : 30).slice(0, 500).trim() || 'ab';
+      // Half of the texts are built from the query's own pieces.
+      const hay = i % 4 < 2 ? phrase(20) : query.split(' ').filter(() => random(3)).join(' ') || query;
+      return { query, hay: hay.toLowerCase() };
+    });
+    const filtered = (await admin.query(`with s as (
+        select x.hay,lower(btrim(x.query)) v_query_lc,whimwren_private.search_terms_v1(x.query) v_terms
+        from jsonb_to_recordset($1::jsonb) x(query text,hay text)),
+      p as (select s.*,whimwren_private.search_min_score_v1(s.v_terms) v_min_score from s),
+      q as (select p.hay,p.v_query_lc,p.v_terms,p.v_min_score,c.v_probes from p
+        cross join lateral (select ${probes[1]} v_probes) c)
+      select count(*) filter (where whimwren_private.search_score_lc_v1(hay,v_query_lc,v_terms)>=v_min_score)::int kept,
+        count(*) filter (where whimwren_private.search_score_lc_v1(hay,v_query_lc,v_terms)>=v_min_score
+          and not exists(select 1 from unnest(v_probes) t(term) where strpos(hay,t.term)>0))::int missed
+      from q`, [JSON.stringify(samples)])).rows[0];
+    assert.ok(filtered.kept > 500, JSON.stringify(filtered));
+    assert.equal(filtered.missed, 0, JSON.stringify(filtered));
 
     // Exactly 2000 and then 2001 candidates.
     const cap = await create('global', 'note', 'eqcapmarker 1', 'eqcapmarker', { note_kind: 'log' });
@@ -364,6 +518,44 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
       select id from public.whimwren_memories where user_id=$2 and title='eqmarker punctuation')`, [cap, userId]);
     const dropped = await same(allCaller[0], allCaller[1], { query: 'eqcapmarker' });
     assert.equal(dropped.value.record_candidates_capped, false);
+    // Only work-log events are searchable. Legacy events without a carrier are
+    // history, so the work_log one shows with include_history only.
+    await admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload,audit_visibility)
+      select $1,'global','note',jsonb_build_object('marker','eqaudit '||v),v
+      from unnest(array['audit_only','hidden','work_log']) v`, [userId]);
+    for (const includeHistory of [false, true]) {
+      const answer = await same(allCaller[0], allCaller[1], { query: 'eqaudit', include_history: includeHistory });
+      const text = JSON.stringify(answer.value.results);
+      assert.ok(!text.includes('eqaudit audit_only') && !text.includes('eqaudit hidden'), text);
+      assert.equal(text.includes('eqaudit work_log'), includeHistory, text);
+    }
+
+    // More events and checkpoints than the cap: 100 full-query hits, then partial
+    // ones of which 1950 are tied in score and time, so the cap cuts inside a tie.
+    const capTime = `case when g<=200 and g%2=0 then timestamptz '2026-01-03' else timestamptz '2026-01-02' end`;
+    await admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload,occurred_at)
+      select $1,'global','note',jsonb_build_object('marker',
+        case when g<=100 then 'eqcapev omega sigma ' else 'eqcapev omega ' end||g),${capTime}
+      from generate_series(1,2100) g`, [userId]);
+    await admin.query('set session_replication_role = replica');
+    await admin.query(`insert into public.whimwren_context_checkpoints(id,user_id,context_key,version,snapshot,summary,next_action,created_at)
+      select gen_random_uuid(),$1,'global',v.n+g,'{}',
+        case when g<=100 then 'eqcapcp kappa lambda ' else 'eqcapcp kappa ' end||g,'next',${capTime}
+      from generate_series(1,2100) g,(select coalesce(max(version),0) n from public.whimwren_context_checkpoints
+        where user_id=$1 and context_key='global') v`, [userId]);
+    await admin.query('set session_replication_role = origin');
+    await admin.query(backfill[0]);
+    for (const [kind, query] of [['event', 'eqcapev omega sigma'], ['checkpoint', 'eqcapcp kappa lambda']]) {
+      // From cursor 1990 the cap is cursor+limit+1; up to 1989 it is 2000.
+      for (const cursor of [0, 1989, 1990, 1995, 2095]) {
+        const answer = await same(allCaller[0], allCaller[1], { query, include_history: true, limit: 10, cursor });
+        const { results } = answer.value;
+        assert.ok(results.length && results.every((r) => r.kind === kind), `${kind} ${cursor} ${JSON.stringify(answer)}`);
+      }
+    }
+
+    assert.ok(seen.compared > 500, String(seen.compared));
+    t.diagnostic(`old and new compared: ${seen.compared}`);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

@@ -17,6 +17,9 @@ import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayClos
 // Lazy search (Task 804b6c51): the record fence stops at the page, the scope
 // predicate is written into the query and only rows that hold the query or a
 // term are scored.
+//
+// Text first (Task 804b6c51): the stored texts are scanned once and records,
+// events and carriers are fetched by key for the hits only.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -236,6 +239,58 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
     const capped = await counted({ query: 'bulkcapmarker', context_key: 'global', limit: 10 });
     assert.equal(capped.result.record_candidates_capped, true);
     assert.equal(capped.fence, 2001);
+
+    // Text first: what a search reads of the record, event and carrier tables
+    // and how often it resolves a context do not grow with unrelated rows.
+    const addEvents = async (count, contexts, contextPrefix, marker) => {
+      await admin.query(`with added as (
+          insert into public.whimwren_context_events(user_id,context_key,event_type,payload)
+          select $1::uuid,case when $3::int=0 then 'global' else $4::text||(g % nullif($3::int,0)) end,'note',
+            jsonb_build_object('marker',$5::text,'n',g)
+          from generate_series(1,$2::int) g returning id,user_id)
+        insert into whimwren_private.event_truth_carriers(event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state)
+        select id,user_id,'global',array['snapshot'],'work_log','legacy','ACTIVE_UNSTRUCTURED' from added`,
+        [userId, count, contexts, contextPrefix, marker]);
+    };
+    for (const title of ['Narrow one', 'Narrow two', 'Narrow three']) await create('global', title, 'narrowmarker');
+    await addEvents(2, 0, '', 'narrowmarker');
+    const measured = async (input) => {
+      const read = async () => Object.fromEntries((await gateway.query(`select relname,
+          (coalesce(seq_tup_read,0)+coalesce(idx_tup_fetch,0))::int n from pg_stat_xact_user_tables
+        where (schemaname,relname) in (('public','whimwren_memories'),('public','whimwren_context_events'),
+          ('whimwren_private','event_truth_carriers'))`)).rows.map((r) => [r.relname, r.n]));
+      const resolved = async () => (await gateway.query(`select coalesce(sum(calls),0)::int n from pg_stat_xact_user_functions
+        where schemaname='whimwren_private' and funcname='event_canonical_scope'`)).rows[0].n;
+      await gateway.query('begin');
+      try {
+        const readStart = await read();
+        const resolvedStart = await resolved();
+        const value = await search(input);
+        const readEnd = await read();
+        const resolvedEnd = await resolved();
+        const reads = Object.fromEntries(Object.keys(readEnd).map((k) => [k, readEnd[k] - (readStart[k] ?? 0)]));
+        return { result: value, reads, resolved: resolvedEnd - resolvedStart };
+      } finally { await gateway.query('rollback'); }
+    };
+    const narrow = [{ query: 'narrowmarker', context_key: 'global' }, { query: 'narrowmarker' },
+      { query: 'narrowmarker', include_history: true }];
+    await admin.query('analyze');
+    const resolvedBefore = [];
+    for (const input of narrow) resolvedBefore.push((await measured(input)).resolved);
+    await copyNotes(note, 3000, 'Unrelated', 'unrelated body');
+    await addEvents(3000, 20, 'textfirst-context-', 'unrelated payload');
+    await admin.query('analyze');
+    const grown = [];
+    for (const input of narrow) grown.push(await measured(input));
+    const report = JSON.stringify(grown.map((seen, i) => ({ input: narrow[i], reads: seen.reads,
+      resolved: [resolvedBefore[i], seen.resolved] })));
+    for (const [i, seen] of grown.entries()) {
+      assert.deepEqual(seen.result.results.map((r) => r.kind).sort(), ['event', 'event', 'record', 'record', 'record'],
+        JSON.stringify(seen.result));
+      assert.equal(Object.keys(seen.reads).length, 3, report);
+      for (const n of Object.values(seen.reads)) assert.ok(n <= 200, `rows read grow with the tables: ${report}`);
+      assert.equal(seen.resolved, resolvedBefore[i], `contexts resolved grow with the events: ${report}`);
+    }
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
