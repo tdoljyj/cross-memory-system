@@ -44,6 +44,9 @@ async function claimUnbound(d, pr) {
     execution_epoch: Number(epoch) };
 }
 
+// claimed() 认领时拿到的 lease_key（不放进 item，item 会被原样展开进托管命令）。
+const leaseKeys = new Map();
+
 async function claimed(d, pr) {
   const { gateway, token, committed } = d.db;
   const task = committed(await workerGatewayRpc(gateway, 'clued_record_mutate', token, { operation: 'create', record_type: 'task',
@@ -57,6 +60,7 @@ async function claimed(d, pr) {
     [result.claim.claim_id]);
   const item = { pr, head_sha: d.sha(`s7-head-${pr}`), claim_id: result.claim.claim_id, claim_fence: Number(result.claim.fence),
     execution_epoch: Number(epoch) };
+  leaseKeys.set(item.claim_id, result.lease_key);
   committed(await workerGatewayRpc(gateway, 'clued_work_renew_v1', token, { scope: d.scope, action: 'authorize_head',
     claim_id: item.claim_id, fence: item.claim_fence, lease_version: result.claim.lease_version,
     ...(result.lease_key ? { lease_key: result.lease_key } : {}), repository: d.repository, head_sha: item.head_sha,
@@ -1323,4 +1327,79 @@ test('名次 ② 迁移重入：同一库再执行一次 20261204010000，ci_tra
   assert.match(before, /rank is null or rank<=prior_rank then return null/);
   await d.admin.query(migration);
   assert.equal(await body(), before, '重入后函数体必须不变');
+});
+
+// ---- 确切 head（任务 5f5f6ff5，PLAN-train-authz-silent-drop-20261204）：授权了新 head 但没推送，不影响队列、组批、落地 ----
+// 同认领同 PR 再授权一个新 head（不撤销旧授权，与真实 agent 先授权后推送的次序一致）。
+async function authorizeNewHead(d, item, head) {
+  const { gateway, token, committed } = d.db;
+  const { lease_version } = await d.one(d.admin, 'select lease_version from clued_private.work_claims_v1 where claim_id=$1', [item.claim_id]);
+  const key = leaseKeys.get(item.claim_id);
+  committed(await workerGatewayRpc(gateway, 'clued_work_renew_v1', token, { scope: d.scope, action: 'authorize_head',
+    claim_id: item.claim_id, fence: item.claim_fence, lease_version: Number(lease_version), ...(key ? { lease_key: key } : {}),
+    repository: d.repository, head_sha: head, target_branch: 'main', pr_number: item.pr, idempotency_key: d.uuid() }));
+}
+
+test('Q1：授权了新 head 但没推送：成员仍在队、能成批', async t => {
+  const { d } = await setup(t);
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1787);
+  await authorizeNewHead(d, item, d.sha('q1 unpushed head'));
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.headSha, entry.position]), [[1787, item.head_sha, 1]], JSON.stringify(pending.queue));
+  const reserved = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(reserved.state, 'forming', JSON.stringify(reserved));
+});
+
+test('Q2：授权了新 head 但没推送：续租三连不被拒', async t => {
+  const { d } = await setup(t);
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1787);
+  await authorizeNewHead(d, item, d.sha('q2 unpushed head'));
+  const grant = await d.command(hx, 'queue_action_acquire', { ...item, purpose: 'claim_lease_extend' });
+  assert.equal(grant.status, 'leased', JSON.stringify(grant));
+  const extended = await d.command(hx, 'claim_lease_extend', { ...leaseOf(grant), minutes: 120 });
+  assert.notEqual(extended.status, 'rejected', JSON.stringify(extended));
+});
+
+test('Q3：在批成员授权了新 head（没推送）不挡落地', async t => {
+  const { d } = await setup(t);
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1787);
+  const staged = await d.stage(hx, item);
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  await authorizeNewHead(d, item, d.sha('q3 unpushed head'));
+  await landReadyBatch(d, hx, acquired, staged);
+  assert.equal(d.github.totals().mainUpdates, 1);
+});
+
+test('Q4：新 head 准入入队：同一 PR 的旧 head 行离队，只剩新 head 在队', async t => {
+  const { d, joins } = await setup(t);
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1787);
+  const newHead = d.sha('q4 pushed head');
+  await authorizeNewHead(d, item, newHead);
+  const fresh = { ...item, head_sha: newHead };
+  assert.equal((await hostedVerify(d, fresh)).train_queue, 'queued');
+  assert.deepEqual((await joins()).map(row => `${row.head_sha}:${row.state}`).sort(),
+    [`${item.head_sha}:released`, `${newHead}:completed`].sort());
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.headSha, entry.position]), [[1787, newHead, 1]], JSON.stringify(pending.queue));
+  assert.equal(JSON.stringify(pending.settled ?? []).includes(item.head_sha), false, '旧 head 不进 settled');
+  const old = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.notEqual(old.state, 'forming', JSON.stringify(old));
+});
+
+test('Q5：迁移重入：同一库再执行一次 20261204120000，两个函数体不变，head_claim 不再比最新授权', async t => {
+  const { d } = await setup(t);
+  const migration = await readFile(new URL('../supabase/migrations/20261204120000_train_queue_exact_head_v1.sql', import.meta.url), 'utf8');
+  const bodies = async () => (await d.admin.query(`select pg_get_functiondef(
+    'clued_private.ci_train_head_claim_v2(clued_private.ci_train_work_v2,text)'::regprocedure) h,
+    pg_get_functiondef('clued_private.ci_train_executor_enqueue_v1(text,jsonb,jsonb)'::regprocedure) e`)).rows[0];
+  const before = await bodies();
+  assert.equal(before.h.includes('newest<>w.head_sha'), false);
+  assert.equal(before.e.includes("q.head_sha<>head and q.state='completed'"), true);
+  await d.admin.query(migration);
+  assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
 });
