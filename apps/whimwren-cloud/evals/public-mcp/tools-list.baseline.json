@@ -3941,6 +3941,40 @@
       }
     },
     {
+      "name": "whimwren_model_m2_qualification_refs",
+      "description": "Read only the three M2 qualification artifacts of one issued experiment authorization profile in the fixed Model Program Project and return their exact references and the fixed qualification status. Read-only: no Native approval, no grant consumption, no Canonical write, no training, no DataGate and no model permission is involved. Required Whimwren scope: context:read.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile_record_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "profile_record_id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "additionalProperties": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "whimwren/requiredScopes": [
+          "context:read"
+        ],
+        "whimwren/scopeEnforcement": "server-side"
+      }
+    },
+    {
       "name": "whimwren_rules_brief",
       "title": "Brief standing rules",
       "description": "Return the standing rules for this connection as the output of an automatic host action: personal (profile) rules in full, other global rules one line each, at most 10,000 characters, ending in whimwren-rules:<fingerprint>. Takes no message content and writes nothing. A session that already received the same fingerprint gets one unchanged line unless force is true. Project rules are not included: resume the project first. Required Whimwren scope: context:read.",

@@ -5,6 +5,7 @@ import { ownerApprovalInputSchema, ownerApprovalOutputSchema } from './model-ref
 export interface ModelDomainFeatureEnv {
   WHIMWREN_MODEL_DOMAIN_SOURCE_V1?: string;
   WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1?: string;
+  WHIMWREN_MODEL_M2_ISSUANCE_V1?: string;
 }
 
 export const MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL = "whimwren_model_reference_owner_approval_refs";
@@ -16,17 +17,23 @@ export const MODEL_DOMAIN_PLAN_PREPARATION_TOOL = "whimwren_model_dataset_split_
 export const MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL = "whimwren_model_dataset_split_verify_successor";
 export const MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL = "whimwren_model_dataset_split_bootstrap_readiness";
 export const MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL = "whimwren_model_dataset_split_bootstrap_commit";
+export const MODEL_DOMAIN_M2_ISSUE_TOOL = "whimwren_model_m2_qualification_issue";
+export const MODEL_DOMAIN_M2_REFS_TOOL = "whimwren_model_m2_qualification_refs";
 export type ModelDomainToolName = typeof MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL | typeof MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL | typeof MODEL_DOMAIN_REFS_TOOL | typeof MODEL_DOMAIN_VERIFY_TOOL |
-  typeof MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL | typeof MODEL_DOMAIN_PLAN_PREPARATION_TOOL | typeof MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL | typeof MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL | typeof MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL;
+  typeof MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL | typeof MODEL_DOMAIN_PLAN_PREPARATION_TOOL | typeof MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL | typeof MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL | typeof MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL |
+  typeof MODEL_DOMAIN_M2_ISSUE_TOOL | typeof MODEL_DOMAIN_M2_REFS_TOOL;
 
 export function isModelDomainTool(name: unknown): name is ModelDomainToolName {
-  return name === MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL || name === MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL || name === MODEL_DOMAIN_REFS_TOOL || name === MODEL_DOMAIN_VERIFY_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL || name === MODEL_DOMAIN_PLAN_PREPARATION_TOOL || name === MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL;
+  return name === MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL || name === MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL || name === MODEL_DOMAIN_REFS_TOOL || name === MODEL_DOMAIN_VERIFY_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL || name === MODEL_DOMAIN_PLAN_PREPARATION_TOOL || name === MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL || name === MODEL_DOMAIN_M2_ISSUE_TOOL || name === MODEL_DOMAIN_M2_REFS_TOOL;
 }
 export function modelDomainSourceEnabled(env: ModelDomainFeatureEnv) {
   return env.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 === "true";
 }
 export function modelDomainBootstrapRequestEnabled(env: ModelDomainFeatureEnv) {
   return modelDomainSourceEnabled(env) && env.WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1 === "true";
+}
+export function modelDomainM2IssueEnabled(env: ModelDomainFeatureEnv) {
+  return modelDomainSourceEnabled(env) && env.WHIMWREN_MODEL_M2_ISSUANCE_V1 === "true";
 }
 
 const uuid = { type: "string", format: "uuid" } as const;
@@ -92,10 +99,32 @@ export const modelDomainTools = [
       required: ["owner_adoption_server_ref", "final_recognizer_server_ref", "producer_record_id", "permission_record_id",
         "recognition_record_id", "idempotency_key", "immutable_plan_resource"], additionalProperties: false },
   },
+  {
+    name: MODEL_DOMAIN_M2_ISSUE_TOOL,
+    description: "Create only the three fixed non-production M2 qualification artifacts (experiment authorization profile, domain authority receipt and data permission) for the pinned fixed deterministic reference baseline in one database transaction. Requires the separately approved exact single-use Native M2 issuance grant (window at most 1 hour, single connection, single Task, one use) and the three declared Record targets. No weight learning, training, model selection or tuning, final holdout, protected48, promotion, activation, production deployment, semantic recall, DataGate or any model/training permission beyond qualification is issued. Completion uncertainty must be inspected with the original receipts and target IDs; never automatically retry or create new keys.",
+    inputSchema: { type: "object", properties: { fixed_candidate_binding: { type: "object", properties: {
+      calibrator_revision: { type: "string", minLength: 1 }, candidate_revision_sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      prompt_revision: { type: "string", minLength: 1 }, schema_revision: { type: "string", minLength: 1 },
+      scorer_revision: { type: "string", minLength: 1 }, threshold_policy_revision: { type: "string", minLength: 1 },
+      workflow_revision: { type: "string", minLength: 1 } },
+      required: ["calibrator_revision", "candidate_revision_sha256", "prompt_revision", "schema_revision", "scorer_revision",
+        "threshold_policy_revision", "workflow_revision"], additionalProperties: false },
+      idempotency_key: { type: "string", minLength: 8, maxLength: 100 }, profile_record_id: uuid, receipt_record_id: uuid,
+      permission_record_id: uuid },
+      required: ["fixed_candidate_binding", "idempotency_key", "profile_record_id", "receipt_record_id", "permission_record_id"],
+      additionalProperties: false },
+  },
+  {
+    name: MODEL_DOMAIN_M2_REFS_TOOL,
+    description: "Read only the three M2 qualification artifacts of one issued experiment authorization profile in the fixed Model Program Project and return their exact references and the fixed qualification status. Read-only: no Native approval, no grant consumption, no Canonical write, no training, no DataGate and no model permission is involved.",
+    inputSchema: { type: "object", properties: { profile_record_id: uuid }, required: ["profile_record_id"], additionalProperties: false },
+  },
 ] as const;
 export const modelDomainToolPolicies = {
   [MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL]: { scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   [MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL]: { scopes: ["context:read", "context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  [MODEL_DOMAIN_M2_ISSUE_TOOL]: { scopes: ["context:read", "context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  [MODEL_DOMAIN_M2_REFS_TOOL]: { scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   [MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL]: { scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   [MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL]: { scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   [MODEL_DOMAIN_REFS_TOOL]: { scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },

@@ -116,7 +116,7 @@ test('resident upgrade: approved automatically under the switch, counted by node
       .map((r) => r.action);
     // fleet.accept is automatic since 20261207010000_owner_confirm_auto_approve_v1.
     assert.deepEqual(manual, ['ci.hosted_identity', 'connection.permission', 'model.dataset_split.bootstrap', 'model.dataset_split.producer',
-      'model.dataset_split.recognize', 'model.dataset_split.verify', 'project.merge']);
+      'model.dataset_split.recognize', 'model.dataset_split.verify', 'model.m2_qualification.issue', 'project.merge']);
     await assert.rejects(() => admin.query(`update whimwren_private.owner_grant_actions set auto_approvable=true where action='connection.permission'`),
       /owner_grant_actions_auto_approvable_check/);
     let list = await native('whimwren_owner_grants_list_v1', {});

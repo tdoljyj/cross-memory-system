@@ -117,7 +117,7 @@ test('owner auto-approval: the switch approves requests at once, never connectio
     // f7d96f7b：清单随迁移走——ci.hosted_identity 仍永不自动（20261206090000）；ci.connection_renew 与 fleet.accept 并入自动
     // （20261207010000），script.identity 登记即自动（20261212000000）；repo.pr_size_exception 与 repo.independent_review_waiver 登记即自动（20261231230000，Chan 2026-12-31 定案）。
     const excluded = ['ci.hosted_identity', 'connection.permission', 'model.dataset_split.bootstrap', 'model.dataset_split.producer',
-      'model.dataset_split.recognize', 'model.dataset_split.verify', 'project.merge'];
+      'model.dataset_split.recognize', 'model.dataset_split.verify', 'model.m2_qualification.issue', 'project.merge'];
     assert.deepEqual(list.auto_approve.excluded.map((x) => x.action), excluded);
     assert.deepEqual(list.auto_approve.covers,
       ['ci.connection_renew', 'ci.resident_upgrade', 'fleet.accept', 'migration.production', 'release.production',

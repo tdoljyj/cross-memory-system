@@ -227,7 +227,8 @@ test('owner grants: requests, Native two-step grants, consumption and revocation
         { action: 'connection.permission', risk: 'high' }, { action: 'fleet.accept', risk: 'high' }, { action: 'migration.production', risk: 'high' },
         { action: 'model.dataset_split.bootstrap', risk: 'high' },
         { action: 'model.dataset_split.producer', risk: 'high' }, { action: 'model.dataset_split.recognize', risk: 'high' },
-        { action: 'model.dataset_split.verify', risk: 'high' }, { action: 'project.merge', risk: 'high' },
+        { action: 'model.dataset_split.verify', risk: 'high' }, { action: 'model.m2_qualification.issue', risk: 'high' },
+        { action: 'project.merge', risk: 'high' },
         { action: 'release.production', risk: 'high' }, { action: 'repo.independent_review_waiver', risk: 'high' },
         { action: 'repo.pr_size_exception', risk: 'high' }, { action: 'repo.protected_change', risk: 'high' },
         { action: 'script.identity', risk: 'high' }, { action: 'work_claim.extra_claims', risk: 'routine' }]);
