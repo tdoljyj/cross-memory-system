@@ -1,4 +1,4 @@
-// setup-clued-dev-linux.ps1 puts WhimwrenDev-Linux on a data drive and checks the free
+// setup-whimwren-dev-linux.ps1 puts WhimwrenDev-Linux on a data drive and checks the free
 // space first (defect 2102f7e1: its virtual disk and local-verify's cache took
 // 22 GB of C:, below the level at which the CI host's watchdog stops the
 // runners). Run through its -Plan switch, which touches nothing: Windows, with
@@ -11,7 +11,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'setup-clued-dev-linux.ps1');
+const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'setup-whimwren-dev-linux.ps1');
 const pwsh = process.platform === 'win32'
   ? spawnSync('pwsh', ['-NoProfile', '-Command', '$PSVersionTable.PSVersion -ge [version]"7.3"'], { encoding: 'utf8', windowsHide: true })
   : null;

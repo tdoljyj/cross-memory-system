@@ -74,6 +74,33 @@ test("provider identity drift changes the local admission binding even with unch
   assert.notEqual(first.workspace_version, second.workspace_version);
 });
 
+test("resolver sends the whimwren request id and accepts the reply id in either spelling (Whimwren rename B8)", async () => {
+  let replyContract;
+  const sent = [];
+  const resolve = createResourceCenterAuthorityClient({
+    endpoint: "https://clued.example/v1/resource-center/authority",
+    binding_token: TOKEN,
+    resolve_provider_identity: async () => providerIdentity,
+    fetch: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      sent.push(body.request.contract);
+      return { ok: true, json: async () => ({
+        contract: replyContract, status: "resolved", request: body.request,
+        request_sha256: body.request_sha256, authority,
+      }) };
+    },
+  });
+  for (const contract of ["clued.resource-center-authority/1", "whimwren.resource-center-authority/1"]) {
+    replyContract = contract;
+    assert.equal((await resolve({ profile, mutation })).authority_version, authority.authority_version);
+  }
+  for (const contract of ["other.resource-center-authority/1", "whimwren.resource-center-authority/2", undefined]) {
+    replyContract = contract;
+    await assert.rejects(resolve({ profile, mutation }), /RESPONSE_MISMATCH/);
+  }
+  assert.ok(sent.length === 5 && sent.every(contract => contract === "whimwren.resource-center-authority/1"));
+});
+
 test("resolver rejects reply substitution, stale identity and non-TLS endpoint", async () => {
   const resolve = createResourceCenterAuthorityClient({
     endpoint: "https://clued.example/v1/resource-center/authority",

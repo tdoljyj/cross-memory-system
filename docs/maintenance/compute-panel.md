@@ -23,7 +23,7 @@ Task `679a0c2b`，Owner 决定 `183ee67c`。
 `.github/workflows/whimwren-compute-panel.yml`，只用工作流自带的 `GITHUB_TOKEN`，没有任何 Secret 进入资源池：
 
 1. `admission-gate`：与其他自建工作流相同的门禁；定时事件直接准入。
-2. 6 个 `compute-probe / <runner>` 作业，各走一条字面路由，核对机器名并打印一行 `COMPUTE_PANEL_PROBE {...}`（磁盘空闲、可用内存）。
+2. 5 个 `compute-probe / <runner>` 作业（company-linux-01 没有：它不带 pool-general 标签，探测永远没人接，会让整轮一直排队到被下一轮取消），各走一条字面路由，核对机器名并打印一行 `COMPUTE_PANEL_PROBE {...}`（磁盘空闲、可用内存）。
 3. `compute-panel` 作业：先跑 `tests/test_compute_panel.py` 自检，再运行 `scripts/ci/self-hosted/compute_panel.py` 重建 Issue。脚本先等本轮其他机器的探测跑完再判断在线，最多等 90 秒；不等的话只能看到上一轮的探测，定时每半小时一轮时它们都超过 12 分钟，机器在线也会显示“未知”。
 
 新一轮运行会取消上一轮，所以离线机器最多只挂着一个排队中的探测。

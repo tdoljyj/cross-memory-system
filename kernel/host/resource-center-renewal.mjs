@@ -84,7 +84,7 @@ export async function callRenewal(token, request, fetchImpl = fetch) {
   const response = await fetchImpl("https://whimwren.com/v1/resource-center/renew", {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ contract: "clued.resource-center-renewal/1", request }),
+    body: JSON.stringify({ contract: "whimwren.resource-center-renewal/1", request }),
   });
   if (!response.ok) fail(response.status === 403 ? "DAILY_RENEWAL_DENIED" : "DAILY_RENEWAL_UNAVAILABLE");
   const result = await response.json();

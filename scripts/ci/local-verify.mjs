@@ -32,7 +32,7 @@
 //   --suite       run only these suites (default: what the selection picks,
 //                 on Windows alone unless --linux).
 //   --linux       also run in WhimwrenDev-Linux (set up by
-//                 setup-clued-dev-linux.ps1), at the same time as the Windows
+//                 setup-whimwren-dev-linux.ps1), at the same time as the Windows
 //                 run; --linux-only runs only there.
 //   --fresh-base  run main's suites again instead of reusing their results.
 //   --no-yield    do not wait for the resident independent CI (see below).
@@ -71,8 +71,8 @@
 // directory of its own (TEMP, TMP, TMPDIR for the tests) under the cache.
 // Logs, worktrees, results of main and the dependency cache (about 10 GB) live
 // under <data drive>:\clued-dev\cache\clued-local-verify on Windows: the first
-// fixed drive after the system drive (as setup-clued-dev-linux.ps1 picks), or
-// CLUED_DEV_ROOT (the same root setup-clued-dev-linux.ps1 installs WhimwrenDev-Linux
+// fixed drive after the system drive (as setup-whimwren-dev-linux.ps1 picks), or
+// CLUED_DEV_ROOT (the same root setup-whimwren-dev-linux.ps1 installs WhimwrenDev-Linux
 // under) or, for this directory alone, CLUED_LOCAL_VERIFY_HOME;
 // ~/.cache/clued-local-verify where there is no other drive. Never on the system
 // drive when another exists: the CI host's watchdog pauses the runners when it
@@ -204,7 +204,7 @@ export function realpathLoose(target) {
   }
 }
 
-// The fixed (internal) drives, "C:" and so on: what setup-clued-dev-linux.ps1
+// The fixed (internal) drives, "C:" and so on: what setup-whimwren-dev-linux.ps1
 // picks its data drive from too (an optical drive, a USB stick or a network drive
 // is not a place for 10 GB of cache). Empty when they cannot be listed.
 export function fixedDrives({ run = spawnSync, exists = fs.existsSync } = {}) {
@@ -1780,7 +1780,7 @@ export function startLinux(options) {
 function startLinuxRun({ root, home, candidate, main, suites, logs, freshBase, noYield = false, distribution = DISTRIBUTION }) {
   const names = wsl(['--list', '--quiet']);
   if (!String(names.stdout ?? '').split(/\r?\n/).map((name) => name.replace(/\0/g, '').trim()).includes(distribution)) {
-    throw new Error(`${distribution} is not installed; run scripts/ci/setup-clued-dev-linux.ps1`);
+    throw new Error(`${distribution} is not installed; run scripts/ci/setup-whimwren-dev-linux.ps1`);
   }
   const run = `run-${process.pid}-${Date.now()}`; // the time lets a clean-up tell an old run's refs
   const clone = linuxRefs(root, distribution);

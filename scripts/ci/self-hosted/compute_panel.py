@@ -1410,8 +1410,12 @@ def find_issue(client: GitHub) -> dict | None:
     return None
 
 
-def build(client: GitHub, now: datetime, state: dict) -> dict:
-    """Each read degrades on its own: a failed section is reported, and the panel and alerts still publish."""
+def build(client: GitHub, now: datetime, state: dict, own_runner: str = "") -> dict:
+    """Each read degrades on its own: a failed section is reported, and the panel and alerts still publish.
+
+    own_runner is the runner this job holds. It is online whatever the reads say: GitHub calls a run with a probe still
+    waiting "queued", so active_jobs, which reads runs in progress, can miss this very run.
+    """
     errors: list[str] = []
 
     def attempt(label: str, call, fallback):
@@ -1426,6 +1430,8 @@ def build(client: GitHub, now: datetime, state: dict) -> dict:
     drop_unlisted(state)
     # Below LOW_BUDGET the shared token is nearly spent: read fewer runs and reuse the resident state.
     active = attempt("active jobs", lambda: active_jobs(client, LOW_ACTIVE_RUNS if client.low() else ACTIVE_RUNS), {})
+    if own_runner:
+        active.setdefault(own_runner, {"workflow": WORKFLOW, "job": "compute-panel", "since": iso(now), "own": True})
     health = attempt("health", lambda: latest_health(client, jobs, state.setdefault("health", {}), now), {})
     pool: dict[str, dict] = {}
     for node in POOL:
@@ -1603,14 +1609,15 @@ def main() -> int:
         raise RuntimeError("GITHUB_TOKEN is required")
     client = GitHub(token, args.repository, os.environ.get("GITHUB_API_URL", "https://api.github.com"))
     run_id = os.environ.get("GITHUB_RUN_ID")
+    own_runner = slot_of(os.environ.get("RUNNER_NAME", "")) if run_id else ""
     if run_id and not args.dry_run:
-        wait_for_probes(client, run_id, slot_of(os.environ.get("RUNNER_NAME", "")))
+        wait_for_probes(client, run_id, own_runner)
     now = datetime.now(timezone.utc)
     issue = find_issue(client)
     state = read_state(issue.get("body") if issue else None)
     previous = state.get("alerts") or {}
     first_events = "events_at" not in state  # the first run records what is there and announces nothing
-    report = build(client, now, state)
+    report = build(client, now, state, own_runner)
     state["alerts"] = report["alerts"]
     body = render(report, state)
     if args.dry_run:

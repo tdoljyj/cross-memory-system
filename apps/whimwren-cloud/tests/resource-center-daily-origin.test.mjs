@@ -68,7 +68,7 @@ test("built daily consumer sends authority, writer and settlement inspection onl
     assert.equal(c.options.headers.authorization, "Bearer " + (resolver ? reader : writer));
     assert.equal(c.options.method, "POST");assert.equal(c.options.redirect, "error");assert.equal(c.options.cache, "no-store");
     assert.equal(c.timeout, resolver ? 5000 : 10000);
-    assert.equal(resolver ? c.body.request.contract : c.body.contract, resolver ? "clued.resource-center-authority/1" : "clued.resource-center-write/1");
+    assert.equal(resolver ? c.body.request.contract : c.body.contract, resolver ? "whimwren.resource-center-authority/1" : "whimwren.resource-center-write/1");
   }
   const inspections = [], ticket = { contract: "clued.resource-center-recovery/1", request_key: randomUUID(), request_sha256: "c".repeat(64) };
   const inspector = createDailySettlementInspector(writer, async (url, options) => {

@@ -21,7 +21,7 @@ spec.loader.exec_module(integration)
 
 
 REAL_POLICY = json.loads((ROOT / "config/clued-mechanical-files.json").read_text(encoding="utf-8"))
-GENERATOR = "scripts/ci/clued-control-source-pins.mjs"  # any fixed generator slot the integrator runs
+GENERATOR = "scripts/ci/whimwren-control-source-pins.mjs"  # any fixed generator slot the integrator runs
 
 
 class CandidateIntegrationTest(unittest.TestCase):
@@ -82,7 +82,7 @@ class CandidateIntegrationTest(unittest.TestCase):
             integration.integrate_candidate(self.repo.dir, self.base, self.head(), write=True)
 
     def test_control_source_generation_observes_materialized_versions_and_exact_base(self):
-        write(self.repo.dir / "scripts/ci/clued-control-source-pins.mjs", r'''
+        write(self.repo.dir / "scripts/ci/whimwren-control-source-pins.mjs", r'''
 import fs from 'node:fs';
 const args=process.argv.slice(2), at=args.indexOf('--base');
 if(at<0 || !args.includes('--write')) process.exit(3);

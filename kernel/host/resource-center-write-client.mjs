@@ -96,11 +96,11 @@ export function createResourceCenterWriteClient({
     const response = await fetchImpl(url.href, { method: "POST", redirect: "error", cache: "no-store",
       headers: { authorization: `Bearer ${bindingToken}`, "content-type": "application/json", "cache-control": "no-store" },
       signal: AbortSignal.timeout(10000),
-      body: JSON.stringify({ contract: "clued.resource-center-write/1", nonce, request, request_sha256: requestHash }),
+      body: JSON.stringify({ contract: "whimwren.resource-center-write/1", nonce, request, request_sha256: requestHash }),
     });
     if (!response.ok) throw new Error("RESOURCE_CENTER_WRITER_UNAVAILABLE");
     const result = await response.json();
-    if (!isContractId(result.contract, "clued.resource-center-write/1") || result.nonce !== nonce ||
+    if (!isContractId(result.contract, "whimwren.resource-center-write/1") || result.nonce !== nonce ||
       result.request_sha256 !== requestHash || !isDeepStrictEqual(result.request, request)) {
       throw new Error("RESOURCE_CENTER_WRITER_RESPONSE_MISMATCH");
     }
@@ -124,7 +124,7 @@ export function createResourceCenterWriteClient({
       let prepared;
       try { prepared = await invoke({ action: "prepare", idempotency_key: `${key}:prepare`, request_key: key,
         request_sha256: binding.request_sha256, exact_request: { mutation, binding },
-        authority_request: { contract: "clued.resource-center-authority/1",
+        authority_request: { contract: "whimwren.resource-center-authority/1",
           policy_version: RESOURCE_CENTER_POLICY_VERSION, profile_id: profile.profile_id,
           profile_version: profile.profile_version, mutation: bindResourceCenterMutation(mutation), provider_identity: provider },
       }); }

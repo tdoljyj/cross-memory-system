@@ -9,6 +9,7 @@ import { createResourceCenterGoogleDriveNativeWriterToolHost } from "../../../ke
 import { createResourceCenterRecoveryStore, createResourceCenterProviderAttemptStore } from "../../../kernel/host/resource-center-recovery-store.mjs";
 import { runDailyJob, validateDailyJob, settleDailyJob } from "../../../kernel/host/resource-center-daily-job.mjs";
 import { createResourceCenterWriteClient } from "../../../kernel/host/resource-center-write-client.mjs";
+import { isContractId } from "../../../kernel/policy/resource-center-contract-ids.mjs";
 import { withResourceCenterLifecycle, openRenewalStore, activeRenewalCredentials, renewResourceCenter, stopResourceCenter, assertResourceCenterNotStopped, guardedResourceCenterFetch, callRenewal } from "../../../kernel/host/resource-center-renewal.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -59,7 +60,7 @@ export async function loadDailyHostConfig(configPath, expectedHash, { stopOnly =
   if (hash(bytes) !== expectedHash) fail("DAILY_CONFIG_PIN_MISMATCH");
   const c = JSON.parse(bytes);
   if (!path.isAbsolute(c.activation_path ?? "") || (!stopOnly && hash(await safeFile(c.activation_path)) !== c.activation_sha256)) fail("DAILY_ACTIVATION_REQUIRED");
-  if (c.contract !== "clued.resource-center-daily-host/1" || c.enabled !== true ||
+  if (!isContractId(c.contract, "whimwren.resource-center-daily-host/1") || c.enabled !== true ||
     c.profile?.registration_status !== "registered" || !path.isAbsolute(c.profile.managed_root ?? "") ||
     !c.root_folder_id || !c.root_parent_id || c.distribution !== "Ubuntu-24.04" ||
     !/^[0-9a-f-]{36}$/i.test(c.profile.profile_id ?? "")) fail("DAILY_CONFIG_INVALID");

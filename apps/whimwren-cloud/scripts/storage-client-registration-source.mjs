@@ -85,7 +85,7 @@ export function buildSourceSnapshot({ rawClient, request, requestId, expectedReq
   if (client.clientId !== request.client_id || (client.clientName || client.clientId) !== request.client_name
       || !client.redirectUris.includes(request.redirect_uri)) fail('source_client_request_mismatch');
   const snapshot = {
-    contract: 'clued.storage-client-source-snapshot/1', source: 'cloudflare-oauth-provider',
+    contract: 'whimwren.storage-client-source-snapshot/1', source: 'cloudflare-oauth-provider',
     request_id: requestId, request_digest: expectedRequestDigest, resource: request.resource,
     observed_at: now.toISOString(), release_sha: releaseSha, client,
   };
