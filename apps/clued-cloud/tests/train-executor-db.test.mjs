@@ -1074,3 +1074,44 @@ test('C3 第 4 条：batch_cleanup 以 TRAIN_CHAIN_MISMATCH 作废等检查的�
   assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.position]), [[1787, 1]], JSON.stringify(pending.queue));
   assert.deepEqual((await s.joins()).map(entry => [entry.pr, entry.state]), [[1787, 'completed']]);
 });
+
+// C2 用例（块 C2，PLAN-train-v3-converged-20261202 第 1 节第 5 条第一小点、第 8 节块 C 行）：退回时待办行写处置、原因、main 提交、文件名。
+// 修前红：batch_cleanup 白名单没有 changedFiles（CI_COMMAND_INVALID），release_note 列也不存在。
+test('C2-a（块 C2）：带 changedFiles 的退回，待办行 release_note 记 disposition/reason/mainSha/files', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  await ageSlot(d, item.claim_id);
+  const changedFiles = ['supabase/migrations/x.sql'];
+  const cleaned = await d.command(hx, 'batch_cleanup', { batchId: batch.batchId, generation: batch.generation,
+    reason: 'FRONT_NEEDS_MAIN_MERGE', observedBaseSha: d.sha('base'), blockedMember: membersOf(item)[0], changedFiles });
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  const row = await d.one(d.admin, `select release_note from clued_private.ci_train_work_v2
+    where pr=1787 and action='merge_queue_join'`, []);
+  const note = row.release_note;
+  assert.deepEqual({ disposition: note?.disposition, reason: note?.reason, mainSha: note?.mainSha, files: note?.files },
+    { disposition: 'released', reason: 'FRONT_NEEDS_MAIN_MERGE', mainSha: d.sha('base'), files: changedFiles },
+    JSON.stringify(note));
+});
+
+// C2-b 不带 changedFiles 的退回（合并冲突路：train-maintenance 的合成冲突退回不带文件名）：files 为空数组、reason 照写。
+test('C2-b（块 C2）：不带 changedFiles 的退回，release_note.files 为 []、reason 仍写入', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  await ageSlot(d, item.claim_id);
+  const cleaned = await d.command(hx, 'batch_cleanup', { batchId: batch.batchId, generation: batch.generation,
+    reason: 'FRONT_NEEDS_MAIN_MERGE', observedBaseSha: d.sha('base'), blockedMember: membersOf(item)[0] });
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  const row = await d.one(d.admin, `select release_note from clued_private.ci_train_work_v2
+    where pr=1787 and action='merge_queue_join'`, []);
+  const note = row.release_note;
+  assert.deepEqual([note?.disposition, note?.reason, note?.files], ['released', 'FRONT_NEEDS_MAIN_MERGE', []], JSON.stringify(note));
+  assert.equal(note?.mainSha, d.sha('base'), JSON.stringify(note));
+});
