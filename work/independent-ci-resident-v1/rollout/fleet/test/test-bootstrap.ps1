@@ -1102,18 +1102,19 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
 
   # Ring 5: a leftover companion supervisor is ended by its exact image path before the writers are checked.
   Case 'lifecycle:residual-supervisor' {
-    if (-not (Get-Command Stop-FleetResidualSupervisors -ErrorAction SilentlyContinue)) { throw 'Stop-FleetResidualSupervisors is missing' }
+    if (-not (Get-Command Stop-FleetResidualProcesses -ErrorAction SilentlyContinue)) { throw 'Stop-FleetResidualProcesses is missing' }
     $supervisor = Join-Path $FleetResources.ciRoot 'resident\bin\CluedCompanionSupervisor.exe'
     $ended = New-Object Collections.Generic.List[int]
     $running = @(
-      @{ ProcessId = 11; ExecutablePath = $supervisor },
-      @{ ProcessId = 12; ExecutablePath = $supervisor.ToUpperInvariant() },
-      @{ ProcessId = 13; ExecutablePath = 'D:\elsewhere\CluedCompanionSupervisor.exe' },
-      @{ ProcessId = 14; ExecutablePath = $null }
+      @{ ProcessId = 11; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $supervisor },
+      @{ ProcessId = 12; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $supervisor.ToUpperInvariant() },
+      @{ ProcessId = 13; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = 'D:\elsewhere\CluedCompanionSupervisor.exe' },
+      @{ ProcessId = 14; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $null }
     )
     function Get-CimInstance($ClassName, $ErrorAction) { $running }
     function Stop-Process($Id, [switch]$Force, $ErrorAction) { $ended.Add([int]$Id) }
     function Test-FleetProcessAlive([int]$Id) { $true }
+    function Get-FleetProcessImage([int]$Id) { $null }
     function Get-FleetServices { @() }
     function Get-FleetTasks { @() }
     function Assert-FleetWindowsWritersStopped { }
@@ -1123,7 +1124,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     # A process that exits between the listing and Stop-Process is already gone:
     # the cleanup does not fail on it, and the rest are still ended.
     $ended.Clear()
-    $running = @(@{ ProcessId = 21; ExecutablePath = $supervisor }, @{ ProcessId = 22; ExecutablePath = $supervisor })
+    $running = @(@{ ProcessId = 21; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $supervisor }, @{ ProcessId = 22; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $supervisor })
     function Stop-Process($Id, [switch]$Force, $ErrorAction) {
       if ([int]$Id -eq 21) { throw 'No process is associated with this object.' }
       $ended.Add([int]$Id)
@@ -1138,8 +1139,8 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     $script:supervisorScans = 0
     function Get-CimInstance($ClassName, $ErrorAction) {
       $script:supervisorScans++
-      if ($script:supervisorScans -eq 1) { @(@{ ProcessId = 31; ExecutablePath = $supervisor }) }
-      else { @(@{ ProcessId = 32; ExecutablePath = $supervisor }) }
+      if ($script:supervisorScans -eq 1) { @(@{ ProcessId = 31; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $supervisor }) }
+      else { @(@{ ProcessId = 32; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $supervisor }) }
     }
     function Test-FleetProcessAlive([int]$Id) { $false }
     function Stop-Process($Id, [switch]$Force, $ErrorAction) { $ended.Add([int]$Id) }
@@ -1149,6 +1150,96 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     Stop-FleetWindowsWriters
     Yes (($ended -join ',') -ceq '31,32' -and $script:supervisorScans -ge 2) (
       'lifecycle:residual-supervisor-started-later-is-ended (got: ' + ($ended -join ',') + '; scans: ' + $script:supervisorScans + ')')
+  }
+
+  # Ring 5: what outlives the stopped services is ended by its real image path and its parentage, never by name or command line.
+  Case 'lifecycle:residual-product-processes' {
+    if (-not (Get-Command Stop-FleetResidualProcesses -ErrorAction SilentlyContinue)) { throw 'Stop-FleetResidualProcesses is missing' }
+    $node = Join-Path $FleetResources.ciRoot 'resident\runtime\node.exe'
+    $t0 = [DateTime]::new(2026, 12, 1, 0, 0, 0)
+    $ended = New-Object Collections.Generic.List[int]
+    $running = @(
+      @{ ProcessId = 41; ParentProcessId = 1; ExecutablePath = $node; CommandLine = 'service-main.mjs'; CreationDate = $t0 },
+      @{ ProcessId = 42; ParentProcessId = 41; ExecutablePath = 'C:\Windows\System32\cmd.exe'; CommandLine = 'cmd'; CreationDate = $t0.AddMinutes(1) },
+      @{ ProcessId = 43; ParentProcessId = 9999; ExecutablePath = $null; CommandLine = ('"' + $node + '" companion-main.mjs'); CreationDate = $t0 },
+      @{ ProcessId = 44; ParentProcessId = 9999; ExecutablePath = 'D:\elsewhere\node.exe'; CommandLine = ('node ' + $node); CreationDate = $t0 },
+      @{ ProcessId = 45; ParentProcessId = 41; ExecutablePath = 'D:\elsewhere\old.exe'; CommandLine = 'old'; CreationDate = $t0.AddMinutes(-1) },
+      @{ ProcessId = 46; ParentProcessId = 9999; ExecutablePath = $null; CommandLine = ('"' + $node + '" unreadable'); CreationDate = $t0 }
+    )
+    function Get-CimInstance($ClassName, $ErrorAction) { $running }
+    function Get-FleetProcessImage([int]$Id) { if ($Id -eq 43) { $node } }
+    function Stop-Process($Id, [switch]$Force, $ErrorAction) { $ended.Add([int]$Id) }
+    function Get-FleetServices { @() }
+    function Get-FleetTasks { @() }
+    Stop-FleetResidualProcesses
+    Yes (($ended -join ',') -ceq '41,42,43') ('lifecycle:residual-ends-real-image-and-descendants-only (got: ' + ($ended -join ',') + ')')
+
+    # The assertion names every process that is still in the way, not the first one.
+    $failure = $null
+    try { Assert-FleetWindowsWritersStopped } catch { $failure = $_.Exception }
+    $left = if ($failure) { $failure.Data['FleetResidualWriters'] }
+    $ids = if ($left) { @($left.processes | ForEach-Object { $_.pid }) -join ',' }
+    Yes ($failure -and $failure.Message -ceq 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' -and $ids -ceq '41,42,43,44,46') (
+      'lifecycle:writers-assert-reports-every-process (got: ' + $ids + ')')
+
+    # Services and tasks that are still active are reported together with the processes.
+    function Get-FleetServices { @(@{ Name = 'CluedCIResident'; State = 'Running'; ProcessId = 7 }) }
+    function Get-FleetTasks { @(@{ TaskName = 'Companion'; State = 'Ready' }) }
+    $failure = $null
+    try { Assert-FleetWindowsWritersStopped } catch { $failure = $_.Exception }
+    $left = if ($failure) { $failure.Data['FleetResidualWriters'] }
+    Yes ($failure -and $failure.Message -ceq 'FLEET_WINDOWS_WRITERS_NOT_STOPPED' -and @($left.services).Count -eq 1 -and
+      @($left.tasks).Count -eq 1 -and @($left.processes).Count -eq 5) 'lifecycle:writers-assert-reports-services-tasks-and-processes'
+  }
+
+  Case 'failure:residual writers are listed in the stage failure' {
+    $e = [Exception]::new('FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT')
+    $e.Data['FleetResidualWriters'] = @{ services = @(); tasks = @(); processes = @(
+      @{ pid = 41; parent = 1; image = 'C:\x\node.exe'; command = 'node a'; started = ''; reason = 'image'; end = $true },
+      @{ pid = 44; parent = 2; image = 'D:\y\node.exe'; command = 'node b'; started = ''; reason = 'command-line'; end = $false }) }
+    $f = Get-StageFailure 'install' $e
+    Yes ($f.code -ceq 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' -and $f.detail.processCount -eq 2 -and
+      $f.detail.processes[0].pid -eq 41 -and $f.detail.processes[1].reason -ceq 'command-line') 'failure:residual-writers-detail'
+  }
+
+  # Task 9caf64ae: the debug session shows the progress of a run that a process two levels below it writes.
+  Case 'progress:session follows a run it did not start' {
+    foreach ($name in @('Read-InstallProgressJson', 'Read-InstallProgressLines', 'Get-InstallProgressRun', 'Show-InstallProgress')) { . ([scriptblock]::Create($functions[$name])) }
+    $InstallProgressRoot = Join-Path ([IO.Path]::GetTempPath()) ('clued-progress-' + [Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($InstallProgressRoot)
+    $file = Join-Path $InstallProgressRoot 'current.jsonl'
+    $old = '{"stage":"run","event":"start","startedAt":"2026-12-06T01:00:00.0000000+00:00","version":"v","lane":"debug","pid":999}'
+    $new = '{"stage":"run","event":"start","startedAt":"2026-12-06T03:00:00.0000000+00:00","version":"v","lane":"debug","pid":999}'
+    $next = '{"stage":"run","event":"start","startedAt":"2026-12-06T04:00:00.0000000+00:00","version":"v","lane":"debug","pid":999}'
+    $step = '{"stage":"cleanup","event":"step-start","step":"stop-writers","startedAt":"2026-12-06T03:00:01.0000000+00:00"}'
+    $console = [Console]::Out
+    $text = New-Object IO.StringWriter
+    try {
+      [Console]::SetOut($text)
+      [IO.File]::WriteAllText($file, $old + "`n")
+      $w = @{ pid = 1; n = 0; follow = $true; skip = (Get-InstallProgressRun); run = '' }
+      Show-InstallProgress $w
+      $first = $text.ToString()
+      [IO.File]::WriteAllText($file, $new + "`n" + $step + "`n")
+      Show-InstallProgress $w
+      Show-InstallProgress $w
+      $second = $text.ToString()
+      [IO.File]::WriteAllText($file, $next + "`n")
+      Show-InstallProgress $w
+      $third = $text.ToString()
+      $plain = @{ pid = 1; n = 0 }
+      Show-InstallProgress $plain
+      $fourth = $text.ToString()
+    } finally {
+      [Console]::SetOut($console)
+      [IO.Directory]::Delete($InstallProgressRoot, $true)
+    }
+    $starts = { param($s) ([regex]::Matches($s, 'RUN STARTED')).Count }
+    Yes ($first -ceq '') 'progress:follow-does-not-replay-the-record-that-was-there'
+    Yes ((& $starts $second) -eq 1 -and $second -clike '*stop-writers*') ('progress:follow-shows-a-run-of-another-process (got: ' + $second + ')')
+    Yes ((& $starts $third) -eq 2) 'progress:follow-starts-a-new-run-at-its-first-line'
+    Yes ($fourth -ceq $third) 'progress:without-follow-the-pid-still-decides'
+    Yes ((Get-Command Invoke-StageChild).Parameters.ContainsKey('FollowProgress')) 'progress:stage-child-has-follow-switch'
   }
 
   # The exchange compiles and runs only files of this package; each must exist in the tree, and the one-shot runner is found once.

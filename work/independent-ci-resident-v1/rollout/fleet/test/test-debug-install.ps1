@@ -2195,6 +2195,11 @@ $apply = {
 [void][IO.Directory]::CreateDirectory((Join-Path $inbox '.pending-upload'))
 Invoke-FleetDebugRounds $inbox $results $apply -Once
 Assert-Test ($script:attempts -eq 0) 'INCOMPLETE_UPLOAD_CONSUMED'
+$notice = Get-FleetDebugRoundNotice @{ round = 'round-0123456789abcdef0123456789abcdef'; status = 'FLEET_DEBUG_ROUND_FAILED'; stage = 'install'; code = 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' }
+Assert-Test ($notice -clike '*failed at install: FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT*' -and
+  $notice -clike '*still waiting for the next round. Do not close this window.') 'debug-session:failed-round-says-keep-the-window-open'
+$notice = Get-FleetDebugRoundNotice @{ round = 'round-0123456789abcdef0123456789abcdef'; status = 'FLEET_DEBUG_INSTALLED' }
+Assert-Test ($notice -clike '*installed. This session is finished.') 'debug-session:installed-round-says-finished'
 [IO.Directory]::Move((Join-Path $inbox '.pending-upload'), (Join-Path $inbox $first))
 Invoke-FleetDebugRounds $inbox $results $apply -Once
 Invoke-FleetDebugRounds $inbox $results $apply -Once

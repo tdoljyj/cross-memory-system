@@ -230,6 +230,13 @@ function Get-StageFailure([string]$stage, $exception) {
     $names = $exception.Data['FleetWslCleanupEntries']
     $failure.detail = @{ found = @($names | Select-Object -First 30 | ForEach-Object { Protect-FleetDebugText $_ }); foundCount = $names.Count }
   }
+  if ($exception.Data.Contains('FleetResidualWriters')) {
+    $left = $exception.Data['FleetResidualWriters']
+    $failure.detail = @{ services = @($left.services); tasks = @($left.tasks); processCount = @($left.processes).Count
+      processes = @($left.processes | Select-Object -First 30 | ForEach-Object {
+        @{ pid = $_.pid; parent = $_.parent; started = $_.started; reason = $_.reason; ended = $_.end
+          image = Protect-FleetDebugText $_.image; command = Protect-FleetDebugText $_.command } }) }
+  }
   if ($exception.Data.Contains('FleetDebugResumeCheck')) { $failure.detail = $exception.Data['FleetDebugResumeCheck'] }
   if ($exception.Data.Contains('FleetDebugResumeChecks')) { $failure.checks = $exception.Data['FleetDebugResumeChecks'] }
   $failure
@@ -765,6 +772,14 @@ function Copy-FleetDebugSnapshot([string]$source, [string]$target, [string]$cach
   @{ commit=$inputData.commit; archiveSha256=$inputData.archive_sha256; entry=(Join-Path $target "$tag.bootstrap.ps1") }
 }
 
+# The line the session window shows after a round, so the person at the machine knows whether to keep it open.
+function Get-FleetDebugRoundNotice($result) {
+  $round = [string](Get-Key $result 'round')
+  if ([string](Get-Key $result 'status') -ceq 'FLEET_DEBUG_INSTALLED') { return 'Round ' + $round + ' installed. This session is finished.' }
+  'Round ' + $round + ' failed at ' + [string](Get-Key $result 'stage') + ': ' + [string](Get-Key $result 'code') +
+    '. This session is still waiting for the next round. Do not close this window.'
+}
+
 function Invoke-FleetDebugRounds([string]$inbox, [string]$results, [scriptblock]$Apply,
     [scriptblock]$Wait = { Start-Sleep -Seconds 2 }, [switch]$Once) {
   do {
@@ -775,6 +790,7 @@ function Invoke-FleetDebugRounds([string]$inbox, [string]$results, [scriptblock]
       if ([IO.File]::Exists($file)) { continue }
       $result = @{ contract='clued.independent-ci.fleet-debug-result/1'; round=$item.Name; machine=[Environment]::MachineName
         status='FLEET_DEBUG_ROUND_FAILED'; at=[DateTimeOffset]::UtcNow.ToString('o') }
+      Write-Host ('Round ' + $item.Name + ' started.')
       try { & $Apply $item.FullName $result } catch {
         $code = ([string]$_.Exception.Message -split ':', 2)[0]
         $result.code = if ($code -cmatch '^[A-Z][A-Z0-9_]{1,90}$') { $code } else { 'FLEET_DEBUG_ROUND_REFUSED' }
@@ -786,6 +802,7 @@ function Invoke-FleetDebugRounds([string]$inbox, [string]$results, [scriptblock]
       [IO.File]::WriteAllText($tmp, (ConvertTo-JsonLine $result -Progress))
       [IO.File]::Move($tmp, $file)
       ConvertTo-JsonLine $result -Progress
+      Write-Host (Get-FleetDebugRoundNotice $result)
       if ($result.status -ceq 'FLEET_DEBUG_INSTALLED') { return }
     }
     if (-not $Once) { & $Wait }
@@ -811,6 +828,7 @@ function Invoke-FleetDebugSession {
     New-FleetDebugDirectory $results $publisher
     New-FleetDebugDirectory $DebugFrom '' $publisher
     Write-Host ('Fleet debug drop: ' + $DebugFrom + ' | publisher: ' + $publisher + ' | results: ' + $results)
+    Write-Host 'Waiting for rounds. Keep this window open.'
     Invoke-FleetDebugRounds $DebugFrom $results {
       param($incoming, $result)
       $snapshot = Join-Path $work ([Guid]::NewGuid().ToString('N').Substring(0,12))
@@ -820,7 +838,7 @@ function Invoke-FleetDebugSession {
         $result.commit = $inputData.commit
         $result.archiveSha256 = $inputData.archiveSha256
         $args = Get-ElevatedArguments $inputData.entry @('-Stage','debug-round','-From',$snapshot)
-        $run = Invoke-StageChild $PowerShellExe $args 0 $null @{ PATH='C:\Windows\System32;C:\Windows'; NODE_OPTIONS=''; NODE_PATH='' }
+        $run = Invoke-StageChild $PowerShellExe $args 0 $null @{ PATH='C:\Windows\System32;C:\Windows'; NODE_OPTIONS=''; NODE_PATH='' } -FollowProgress
         $last = $run.last
         $code = [string](Get-Key $last 'code')
         $result.stage = Get-Key $last 'step'
@@ -1201,7 +1219,7 @@ function Invoke-NonElevated([string]$exe, [string[]]$arguments, [hashtable]$envA
 # and flushed at once, so a child still running at the limit, or one that ends without a verdict, leaves every line it printed on disk
 # and in stdout here (ReadToEndAsync held them all until the child's end). At the limit: timedOut, the lines so far, nothing killed.
 function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSeconds, [string]$appendTo = $null, [hashtable]$envAdd = @{},
-    [string]$ProgressStage = '', [switch]$ShowProgress) {
+    [string]$ProgressStage = '', [switch]$ShowProgress, [switch]$FollowProgress) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $exe; $psi.Arguments = (($arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $false
@@ -1211,7 +1229,8 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
   $out = New-Object Text.StringBuilder
   $deadline = if ($limitSeconds -gt 0) { [DateTime]::UtcNow.AddSeconds($limitSeconds) } else { [DateTime]::MaxValue }
   $copySteps = $ProgressStage -and (Test-Path -LiteralPath 'function:ConvertFrom-ChildStepLine')
-  $watch = if ($ShowProgress -and (Test-Path -LiteralPath 'function:Show-InstallProgress')) { @{ pid = $proc.Id; n = 0 } }
+  $watch = if (($ShowProgress -or $FollowProgress) -and (Test-Path -LiteralPath 'function:Show-InstallProgress')) {
+    @{ pid = $proc.Id; n = 0; follow = [bool]$FollowProgress; skip = $(if ($FollowProgress) { Get-InstallProgressRun }); run = '' } }
   $shown = [DateTime]::UtcNow
   $read = $proc.StandardOutput.ReadLineAsync()
   while ($true) {
@@ -1366,10 +1385,25 @@ function Close-InstallProgress($verdict) {
       result = $o.result; code = $o.code; failedStage = $w.stage; failedStep = $(if ($w.step) { $w.step } else { $w.failedInStage }); status = $o.status }))
   } catch { } finally { try { $p.lock.Dispose() } catch { }; $script:InstallProgress = $null }
 }
+# The start time of the run the progress record holds now ('' when there is none): it names one run.
+function Get-InstallProgressRun {
+  try {
+    $lines = @(Read-InstallProgressLines (Join-Path $InstallProgressRoot 'current.jsonl'))
+    if ($lines.Count) { [string](Get-Key (Read-InstallProgressJson $lines[0]) 'startedAt') } else { '' }
+  } catch { '' }
+}
 function Show-InstallProgress($w) {
   try {
     $lines = @(Read-InstallProgressLines (Join-Path $InstallProgressRoot 'current.jsonl'))
-    if ($lines.Count -eq 0 -or [string](Get-Key (Read-InstallProgressJson $lines[0]) 'pid') -cne [string]$w.pid) { return }
+    if ($lines.Count -eq 0) { return }
+    $first = Read-InstallProgressJson $lines[0]
+    if ($w.follow) {
+      # The debug session is not the parent of the elevated stage that writes the record, so it knows the run by its
+      # start time: the record that was there before the round is not replayed, and a new one starts at its first line.
+      $run = [string](Get-Key $first 'startedAt')
+      if (-not $run -or $run -ceq [string]$w.skip) { return }
+      if ($run -cne [string]$w.run) { $w.run = $run; $w.n = 0 }
+    } elseif ([string](Get-Key $first 'pid') -cne [string]$w.pid) { return }
     for (; $w.n -lt $lines.Count; $w.n++) {
       $l = Read-InstallProgressJson $lines[$w.n]
       if ($l -isnot [Collections.IDictionary]) { if ($w.n -eq $lines.Count - 1) { return }; continue }
