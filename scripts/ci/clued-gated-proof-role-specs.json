@@ -257,6 +257,16 @@
             "job_id": "database-gate-untrusted-hosted",
             "definition_sha256": "e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132"
           }
+        ],
+        "9091ddca2318e7679dfc55d91e2daca22fa682b9": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "2841299245e2357acc1f5098f1acea1a88135c137d906456915dd0dccc72fc71"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132"
+          }
         ]
       }
     },
@@ -4080,11 +4090,11 @@
   "native617_pending_sources": [
     {
       "file": ".github/workflows/whimwren-native617-admission-dispatch.yml",
-      "workflow_blob": "b0c3a06ac83318d4c43f7cfd3fceb7388dc9da70",
+      "workflow_blob": "640630d4a94e85bef7f2ab6bf01e1580645425f3",
       "roles": [
         {
           "job_id": "admit",
-          "definition_sha256": "94bc87bb48d731b8180e9f5fe9b3c76e37c6170efb3d9c9ee15a6d9680320120",
+          "definition_sha256": "61906f42205cc5bfb27fdd4209afee0a9305e3a1a6e11681c6fed12f7ad1ab54",
           "definition": {
             "name": "whimwren-native617-admission-dispatch",
             "needs": "admission-gate",
@@ -4122,7 +4132,7 @@
                 "uses": "./.github/actions/ci-temporary-storage"
               },
               {
-                "name": "Verify the work claim with Clued",
+                "name": "Verify the work claim with Whimwren",
                 "env": {
                   "ADMIT_WORKFLOW": "${{ inputs.workflow }}",
                   "ADMIT_REF": "${{ inputs.ref }}",
@@ -4144,7 +4154,7 @@
                 "if": "${{ always() }}",
                 "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
                 "with": {
-                  "name": "clued-r9-natural-source-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+                  "name": "whimwren-r9-natural-source-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
                   "path": ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json",
                   "if-no-files-found": "warn",
                   "retention-days": 90
@@ -4157,11 +4167,11 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-external-qualification.yml",
-      "workflow_blob": "724c07c4f36d42d56795fa06dad7fd6cc31b349d",
+      "workflow_blob": "1553845a2bbf3b6faf6f03db162567abd69d6d09",
       "roles": [
         {
           "job_id": "qualify",
-          "definition_sha256": "eb630ac84d675e8f317e79a9f37c8234aa8197b3cc01e87b9f14a0c19207eac0",
+          "definition_sha256": "279ff27fbb47c76be9b2c1304a8cae655a8c8cc08ad18faeec25ab12733a463b",
           "definition": {
             "name": "whimwren-handover-external2",
             "needs": "admission-gate",
@@ -4243,7 +4253,7 @@
                 "if": "${{ always() && github.event_name == 'workflow_dispatch' }}",
                 "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
                 "with": {
-                  "name": "clued-disposable-handover-${{ github.run_id }}-${{ github.run_attempt }}",
+                  "name": "whimwren-disposable-handover-${{ github.run_id }}-${{ github.run_attempt }}",
                   "path": "${{ runner.temp }}/clued-handover-evidence/*.json",
                   "if-no-files-found": "error",
                   "retention-days": 30

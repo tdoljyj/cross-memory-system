@@ -52,8 +52,8 @@ test("tampering, invalid encodings and unknown fields fail without leaking input
   for (const configuration of [{ current_key_id: "v1", keys: {} }, { current_key_id: "v1", keys: { v1: "short" } },
     { current_key_id: "v1", keys: { v1: k1 }, key_url: "https://untrusted.invalid" }]) await assert.rejects(createStorageCredentialVault(configuration), /unavailable/);
 });
-// Whimwren rename B8: open() accepts an envelope whose contract is either id and authenticates that id (step 1);
-// seal() writes the whimwren.* id (step 2), so a credential is re-encrypted under the new id when it is next sealed.
+// Whimwren rename B8 step 4: seal() writes and open() accepts only the whimwren.* id; an envelope sealed under the
+// old clued.* id (none is left in production after step 3b) is refused like any other contract.
 async function sealAs(contract, plaintext, keyText, keyId, ctx) {
   const raw = Buffer.from(keyText, "base64url");
   const cryptoKey = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
@@ -63,19 +63,17 @@ async function sealAs(contract, plaintext, keyText, keyId, ctx) {
   const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData, tagLength: 128 }, cryptoKey, new TextEncoder().encode(plaintext));
   return { contract, key_id: keyId, nonce: Buffer.from(iv).toString("base64url"), ciphertext: Buffer.from(sealed).toString("base64url") };
 }
-test("open accepts the clued and the whimwren credential contract, each bound into the ciphertext", async () => {
+test("open accepts only the whimwren credential contract, bound into the ciphertext", async () => {
   const sealed = await vault.seal(secret, context);
   assert.equal(sealed.contract, "whimwren.storage-credential/1");
   assert.equal(await vault.open(sealed, context), secret);
-  const old = await sealAs("clued.storage-credential/1", secret, k1, "v1", context);
-  assert.equal(await vault.open(old, context), secret);
   const renamed = await sealAs("whimwren.storage-credential/1", secret, k1, "v1", context);
   assert.equal(await vault.open(renamed, context), secret);
-  // the same bytes check against the old id as the old literal would (the format did not change)
-  assert.deepEqual(await sealAs("clued.storage-credential/1", secret, k1, "v1", context).then(e => vault.open(e, context)), secret);
-  // relabelling an envelope without its key fails either way
+  // the old id is no longer accepted, even when the ciphertext is bound to it
+  const old = await sealAs("clued.storage-credential/1", secret, k1, "v1", context);
+  await assert.rejects(vault.open(old, context), /storage_credential_unavailable/);
+  // relabelling an envelope without its key fails
   await assert.rejects(vault.open({ ...old, contract: "whimwren.storage-credential/1" }, context), /storage_credential_unavailable/);
-  await assert.rejects(vault.open({ ...renamed, contract: "clued.storage-credential/1" }, context), /storage_credential_unavailable/);
   // an unrelated prefix is refused even when the ciphertext is bound to it
   const other = await sealAs("other.storage-credential/1", secret, k1, "v1", context);
   await assert.rejects(vault.open(other, context), /storage_credential_unavailable/);

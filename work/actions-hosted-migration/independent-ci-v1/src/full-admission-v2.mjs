@@ -182,7 +182,7 @@ export function createFullAdmissionPortV2({ protectedConfig, tokenProvider, mode
         // other. Their results are judged only when all are complete, in the old order and with the old phases, so each
         // refusal and failure is the old one; the PR is read only with credentials that pass the principal check.
         const credentialsValid = credentials => plain(credentials) && typeof credentials.githubToken === 'string' && !!credentials.githubToken
-          && /^clued_bnd_[A-Za-z0-9_-]{8,480}$/.test(credentials.ciAdmissionToken ?? '')
+          && /^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}$/.test(credentials.ciAdmissionToken ?? '')
           && credentials.ciPrincipalBindingId === config.ciPrincipalBindingId
           && credentials.ciPrincipalQualificationRef === config.ciPrincipalQualificationRef;
         const modeRead = (async () => { const value = typeof modeProvider === 'function' ? await modeProvider() : config.modeObservation; return { value, at: clock() }; })();

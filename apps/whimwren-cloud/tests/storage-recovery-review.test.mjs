@@ -34,7 +34,7 @@ async function fixture(options = {}) {
     root_folder_id: "root", root_parent_id: "drive", profile: { managed_root: "/root" },
     mutation: { operation: "replace", target_kind: "file", destination_path: "/root/track/a.txt", destination_file_version: "5" },
     provider_before: { destination_parent_id: "track", destination_file_id: "file", destination_file_version: "5" },
-    attempt: { contract: "clued.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track",
+    attempt: { contract: "whimwren.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track",
       destination_path: "/root/track/a.txt", pinned_revision_id: "rev1", content_before: { size: "3", sha256: hash, head_revision_id: "rev1" },
       content_after: { size: "4", sha256: newHash } },
     conflict_reconcile: { source_receipt_id: source, closed_version: 3 },

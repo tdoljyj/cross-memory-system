@@ -99,7 +99,7 @@ jobs:
           node-version: "22"
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
-      - name: Verify the work claim with Clued
+      - name: Verify the work claim with Whimwren
         env:
           ADMIT_WORKFLOW: ${{ inputs.workflow }}
           ADMIT_REF: ${{ inputs.ref }}
@@ -116,7 +116,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: clued-r9-natural-source-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          name: whimwren-r9-natural-source-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
           path: .clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json
           if-no-files-found: warn
           retention-days: 90

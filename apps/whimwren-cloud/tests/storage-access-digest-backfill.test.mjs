@@ -65,7 +65,7 @@ async function fixture({ drive = {}, token = {}, load = {}, directories, renewal
     const input2 = body.p_input;
     calls.push(input2);
     if(url.pathname.endsWith('/whimwren_storage_refresh_worker_v1')){
-      if(input2.action==='prepare_credential')return Response.json({contract:'clued.storage-demand-preflight/1',...context,
+      if(input2.action==='prepare_credential')return Response.json({contract:'whimwren.storage-demand-preflight/1',...context,
         credential_version:version,credential_envelope:envelope,provider_scope_profile:'legacy',delegation_version:1,
         renewal_enabled:enabled,refresh_state:'idle',proof:'clued_srp_'+'b'.repeat(64)});
       if(input2.action==='observe_credential')return Response.json({status:'current'});

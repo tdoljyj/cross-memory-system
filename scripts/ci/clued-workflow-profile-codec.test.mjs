@@ -27,7 +27,14 @@ const node22Unrename=text=>text.replaceAll("&& 'whimwren-cloud-node22-install' |
 const G4_FILE='.github/workflows/whimwren-g4-database.yml',G4_LOWER_BLOB='84295c0285f4df3f691cee0f7856f0f322957add';
 const g4Unrename=text=>{assert.equal(text.startsWith('name: whimwren-g4-database\n'),true,G4_FILE);
   return 'name: Whimwren G4 Database Gate\n'+text.slice('name: whimwren-g4-database\n'.length);};
-const readDisk=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
+// Whimwren 改名 B7（工件名）：G4 的工件名 clued-tested-tree-… 改成 whimwren-tested-tree-…，盘上是这一版（9091ddca）；
+// 改回旧值就是它的前一版（G4_LOWER_BLOB）。往前比对的各段先还原这一处。
+const G4_ART_BLOB='9091ddca2318e7679dfc55d91e2daca22fa682b9';
+const g4ArtUnrename=text=>{const now='          name: whimwren-tested-tree-';assert.equal(text.split(now).length,2,G4_FILE);
+  return text.replace(now,'          name: clued-tested-tree-');};
+const readDiskArt=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');
+  return file===G4_FILE?g4ArtUnrename(text):text;};
+const readDisk=file=>{const text=readDiskArt(file);
   return file===NODE22_FILE?node22Unrename(text):file===G4_FILE?g4Unrename(text):text;};
 const specs=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url)));
 const fixture=(text='name: codec-fixture\n')=>({schema:'clued.gated-proof-profiles/2',workflows:{
@@ -55,10 +62,20 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B7 第 3 步预登记了一个（node22 两个主作业的检查名改成 whimwren-*）。
   // Whimwren 改名 B7 第 3 步又预登记了两个（gitleaks / trivy 的 scan-start 钉住值换成读取方改名那一版）。
   // Whimwren 改名 B7 第 3 步：G4 显示名改成 whimwren-g4-database，同一 PR 登记一个。
-  assert.equal(sources(decoded).length,77);
+  // Whimwren 改名 B7（工件名）：G4 工件名改成 whimwren-tested-tree-，同一 PR 登记一个。
+  assert.equal(sources(decoded).length,78);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  // Whimwren 改名 B7（工件名）：G4 工件名改名版已在盘上，它的前一版（G4_LOWER_BLOB）仍登记着；先剥掉。
+  {
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${G4_FILE}`,import.meta.url),'utf8')),G4_ART_BLOB,G4_FILE);
+    assert.equal(workflowBlob(readDiskArt(G4_FILE)),G4_LOWER_BLOB,G4_FILE);
+    assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_ART_BLOB).length,1,G4_FILE);
+    original.workflows[G4_FILE].accepted_sources=original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob!==G4_ART_BLOB);
+    assert.ok(Array.isArray(oldRoles.workflows[G4_FILE].sources[G4_ART_BLOB]),G4_FILE);
+    delete oldRoles.workflows[G4_FILE].sources[G4_ART_BLOB];
+  }
   // Whimwren 改名 B7 第 3 步：node22 检查名改名版已在盘上，还原后是它的前一版；先剥掉。
   {
     const file='.github/workflows/whimwren-cloud-node22-install.yml',blob='3c36e3128fa5e7acd44224195f3c8330906edb7b';
@@ -82,7 +99,7 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B7 第 3 步：G4 显示名改成 whimwren-g4-database 的 Source 在盘上，它的前一版（B7 标签那一版）仍登记着；先剥掉。
   {
     const before='1fc30c08cb6aedb3ad2bb4f3a1fde16d7c61b247';
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${G4_FILE}`,import.meta.url),'utf8')),G4_LOWER_BLOB,G4_FILE);
+    assert.equal(workflowBlob(readDiskArt(G4_FILE)),G4_LOWER_BLOB,G4_FILE);
     assert.equal(workflowBlob(readDisk(G4_FILE)),before,G4_FILE);
     assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===before).length,1,G4_FILE);
     assert.equal(original.workflows[G4_FILE].accepted_sources.filter(source=>source.workflow_blob===G4_LOWER_BLOB).length,1,G4_FILE);
@@ -228,7 +245,8 @@ test('all original sources and complete successors roundtrip without losing byte
   // B7 第 3 步：两个交接工作流的显示名改成 Whimwren …、source-only 环境改成 whimwren-handover-source-only，两个目录摘要又重钉一次。
   // B7 第 3 步：两个交接工作流的 PR 路径作业加 native617 开关（vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED）、paths 改成现名，两个目录摘要再重钉一次。
   // B7 第 3 步：两个交接工作流的显示名统一成小写（whimwren-handover-*），两个目录摘要再重钉一次。
-  assert.equal(roleDefinitionDigest(original),'5f7cd125fc81fae36ecc0a1f73a45af3fead93a9b74bcf78cdf5a750577bb9c7');
+  // B7（工件名与步骤名）：native617 派发改了步骤名和工件名、交接资格工作流改了工件名，两个目录摘要再重钉一次。
+  assert.equal(roleDefinitionDigest(original),'942ce83ce13dad526d56b7c11fbcf584d77f0cc388b1686650441078aee94cd7');
   delete oldRoles.workflows[REQUIRED_TESTS_SOURCE.file];
   assert.deepEqual(oldRoles.workflows[WINDOWS].sources[WINDOWS_BLOB].map(role=>[role.job_id,role.definition_sha256]),
     [['ci-suites-windows','33451d0e5e3cc561d4b33ac2530087efe60b3e4f8f2c2db7382ce42d2a46b195']]);
@@ -244,7 +262,7 @@ test('all original sources and complete successors roundtrip without losing byte
     assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob])&&oldRoles.workflows[file].sources[blob].length>0,file);
     delete oldRoles.workflows[file].sources[blob];
   }
-  assert.equal(roleDefinitionDigest(oldRoles),'b9b06a2eb6e65b468191cc04ca2db91a45b5dce278db959ea3ebd643254017bf');
+  assert.equal(roleDefinitionDigest(oldRoles),'6be9aea513b023b559c677147fd325cbd195a6a38bc1c8635175b10688c093da');
   assert.ok(Buffer.byteLength(text)<=WORKFLOW_PROFILES_MAX_BYTES);
   assert.notEqual(hash(text),hash(JSON.stringify(semantic,null,2)+'\n'),'disk Source identity changes');
   for(const {path,row,text:source} of sources(decoded)) {

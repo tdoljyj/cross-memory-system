@@ -144,11 +144,14 @@ function ConvertTo-HeartbeatTokenBytes([byte[]]$raw) {
   $n = $raw.Length
   if ($n -ge 2 -and $raw[$n - 2] -eq 13 -and $raw[$n - 1] -eq 10) { $n -= 2 } elseif ($n -ge 1 -and $raw[$n - 1] -eq 10) { $n -= 1 }
   $prefix = [Text.Encoding]::ASCII.GetBytes('clued_hbt_')
-  $other = [Text.Encoding]::ASCII.GetBytes('clued_bnd_')
-  $isOther = $n -ge $other.Length
-  if ($isOther) { for ($i = 0; $i -lt $other.Length; $i++) { if ($raw[$i] -ne $other[$i]) { $isOther = $false; break } } }
-  # The ci-admission token and the resident-upgrade token are both clued_bnd_ tokens: never a heartbeat token.
-  if ($isOther) { throw 'HEARTBEAT_TOKEN_IS_NOT_A_HEARTBEAT_TOKEN' }
+  # The ci-admission token and the resident-upgrade token are both Binding tokens (whimwren_bnd_, or clued_bnd_ when issued
+  # before 20261224231000): never a heartbeat token.
+  foreach ($otherPrefix in @('clued_bnd_', 'whimwren_bnd_')) {
+    $other = [Text.Encoding]::ASCII.GetBytes($otherPrefix)
+    $isOther = $n -ge $other.Length
+    if ($isOther) { for ($i = 0; $i -lt $other.Length; $i++) { if ($raw[$i] -ne $other[$i]) { $isOther = $false; break } } }
+    if ($isOther) { throw 'HEARTBEAT_TOKEN_IS_NOT_A_HEARTBEAT_TOKEN' }
+  }
   if ($n -ne $TokenLength) { throw 'HEARTBEAT_TOKEN_SHAPE_REFUSED' }
   for ($i = 0; $i -lt $prefix.Length; $i++) { if ($raw[$i] -ne $prefix[$i]) { throw 'HEARTBEAT_TOKEN_SHAPE_REFUSED' } }
   for ($i = $prefix.Length; $i -lt $n; $i++) {

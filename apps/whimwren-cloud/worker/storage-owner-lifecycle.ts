@@ -2,7 +2,7 @@ import { createStorageCredentialVault, type StorageCredentialContext, type Stora
 import type { StorageDemandResult } from "./storage-demand-refresh";
 import { createStorageFetch } from "./storage-fetch";
 import { MASTER_DISCLOSURE_VERSION, MASTER_RECONNECT_CONFIRMATION, REFRESH_RECONNECT_CONFIRMATION, RECONNECT_REFRESH_DISCLOSURE_VERSION } from "./storage-master-disclosure";
-import { contractIs, legacyContractIds, renamedContract } from "./contract-id";
+import { contractIs, currentContractIds } from "./contract-id";
 
 // Private Native route composition. Owner comes from requireSupabaseUser, not
 // a browser field; rpc adds SHA256(fixed connector secret) and that user's JWT.
@@ -14,8 +14,8 @@ const HASH = /^[0-9a-f]{64}$/;
 const VERSION = /^[0-9]{1,30}$/;
 const FOLDER = "application/vnd.google-apps.folder";
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
-export const STORAGE_OWNER_CONFIRMATION = "clued.storage-owner-confirmation/1";
-export const STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION = "clued.storage-owner-confirmation/2";
+export const STORAGE_OWNER_CONFIRMATION = "whimwren.storage-owner-confirmation/1";
+export const STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION = "whimwren.storage-owner-confirmation/2";
 export const STORAGE_OWNER_WHOLE_ROOT_MODE = "whole_created_root_v2";
 export class StorageOwnerLifecycleError extends Error {
   constructor(readonly reason: string) { super("storage_owner_lifecycle_unavailable"); }
@@ -216,7 +216,7 @@ export async function createStorageOwnerLifecycle(configuration: {
       ownerValid(owner); const b = budget();
       const readList = async () => {
         const listed = await rpc({ action: "list" });
-        if (!contractIs(listed.contract, "clued.storage-owner-lifecycle/1") || listed.complete !== true || !Array.isArray(listed.connections) || listed.connections.length > 100) return deny();
+        if (!contractIs(listed.contract, "whimwren.storage-owner-lifecycle/1") || listed.complete !== true || !Array.isArray(listed.connections) || listed.connections.length > 100) return deny();
         return listed.connections;
       };
       const safeRow = (raw: unknown) => {
@@ -265,12 +265,12 @@ export async function createStorageOwnerLifecycle(configuration: {
           ? observation.physical : { status: "unavailable", source: "google_drive_metadata" };
         return { ...row, physical_location: physical };
       });
-      return { contract: renamedContract("clued.storage-owner-lifecycle/1"), complete: true, connections };
+      return { contract: "whimwren.storage-owner-lifecycle/1", complete: true, connections };
     },
     async reconnect(owner: string, value: OwnerReconnectInput) {
       ownerValid(owner); input(value, ["connection_id","base_version","profile_version","root_stop_generation","request_id","confirmation"]);
-      // whimwren.* ids are read as their clued.* form here; the request goes on as sent (the database accepts both).
-      const confirmation = legacyContractIds(value.confirmation);
+      // A page loaded before the rename may still send a clued.* id; it is read as its whimwren.* form.
+      const confirmation = currentContractIds(value.confirmation);
       const refreshConsent = confirmation.contract === REFRESH_RECONNECT_CONFIRMATION;
       const master = refreshConsent || confirmation.contract === MASTER_RECONNECT_CONFIRMATION;
       if (master) {
@@ -290,7 +290,7 @@ export async function createStorageOwnerLifecycle(configuration: {
       // Initial-onboarding consent remains false. Fresh reconnect refresh consent
       // is bound to Native lifecycle activation after a completed Google grant.
       const result = master && confirmation.master_enabled
-        ? await configuration.oauth.start(String(prepared.connection_id), false, "full", { disclosure_version: renamedContract(MASTER_DISCLOSURE_VERSION) })
+        ? await configuration.oauth.start(String(prepared.connection_id), false, "full", { disclosure_version: MASTER_DISCLOSURE_VERSION })
         : await configuration.oauth.start(String(prepared.connection_id), false, "keep");
       const url = new URL(result.authorization_url);
       if (url.protocol !== "https:" || url.hostname !== "accounts.google.com" || url.pathname !== "/o/oauth2/v2/auth") deny();
@@ -313,7 +313,7 @@ export async function createStorageOwnerLifecycle(configuration: {
       const whole = d.root_trash_confirmation_mode === STORAGE_OWNER_WHOLE_ROOT_MODE;
       if (whole && (s.etag.length > 204 || /[\r\n]/.test(s.etag))) deny("metadata_unavailable");
       return { trash_available: s.can_trash && (whole || conditional),
-        ...(whole ? { confirmation_contract: renamedContract(STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION), confirmation_mode: STORAGE_OWNER_WHOLE_ROOT_MODE } : {}),
+        ...(whole ? { confirmation_contract: STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION, confirmation_mode: STORAGE_OWNER_WHOLE_ROOT_MODE } : {}),
         ...(!s.can_trash ? { reason: "can_trash_unavailable" } : !whole && !conditional ? { reason: "conditional_capability_unavailable" } : {}), root_folder_id: s.root_folder_id,
         root_name: s.root_name, root_version: s.root_version, metadata_digest: s.metadata_digest, item_count: s.item_count,
         connection_version: d.connection_version, profile_version: d.profile_version };
@@ -322,8 +322,8 @@ export async function createStorageOwnerLifecycle(configuration: {
       ownerValid(owner); const b = budget(); input(value, ["connection_id","base_version","profile_version","request_id","confirmation"]);
       if (typeof value.confirmation.trash_created_root !== "boolean") deny("input_invalid");
       const trash = value.confirmation.trash_created_root;
-      // whimwren.* ids are read as their clued.* form here; the request goes on as sent (the database accepts both).
-      const confirmation = legacyContractIds(value.confirmation), whole = confirmation.contract === STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION;
+      // A page loaded before the rename may still send a clued.* id; it is read as its whimwren.* form.
+      const confirmation = currentContractIds(value.confirmation), whole = confirmation.contract === STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION;
       if (whole) {
         if (!exact(confirmation,["contract","root_folder_id","confirmed","trash_created_root","confirmation_mode"]) ||
           confirmation.confirmed !== true || confirmation.trash_created_root !== true || confirmation.confirmation_mode !== STORAGE_OWNER_WHOLE_ROOT_MODE) deny("confirmation_required");

@@ -21,9 +21,9 @@ const starts = [
   ['/v1/storage/google/recovery/start', { connection_id: connection, job_id: job }],
   ['/v1/storage/google/recovery/auto-start', { connection_id: connection, job_id: job }],
   ['/v1/storage/onboard/begin', { root: { mode: 'new', name: 'Fixture' }, tracks: ['tasks'], normal_use: false,
-    default_refresh: false, disclosure_version: 'clued.storage-onboard-disclosure/1' }],
+    default_refresh: false, disclosure_version: 'whimwren.storage-onboard-disclosure/1' }],
   ['/v1/storage/lifecycle', { action: 'reconnect', connection_id: connection, base_version: 1, profile_version: 1,
-    root_stop_generation: 1, request_id: randomUUID(), confirmation: { contract: 'clued.storage-owner-confirmation/1',
+    root_stop_generation: 1, request_id: randomUUID(), confirmation: { contract: 'whimwren.storage-owner-confirmation/1',
       root_folder_id: 'fixture-root', confirmed: true, normal_use: false } }],
 ];
 const request = (pathname, body, { method = 'POST', token = 'fixture-native', requestOrigin = origin } = {}) =>
@@ -173,7 +173,7 @@ test('paused onboarding config, status and resume still reach their original run
 test('paused other lifecycle operations and refresh retain authentication and original dispatch', async t => {
   const calls = mock(t, ({ url, input }) => {
     if (url.endsWith('/whimwren_storage_refresh_manage_v1')) return Response.json({ enabled: true });
-    if (input.action === 'list') return Response.json({ contract: 'clued.storage-owner-lifecycle/1', complete: true, connections: [] });
+    if (input.action === 'list') return Response.json({ contract: 'whimwren.storage-owner-lifecycle/1', complete: true, connections: [] });
     if (input.action === 'recover') return Response.json({ status: 'uncertain', operation: 'reconnect' });
     throw Error('unexpected fixture lifecycle RPC');
   });

@@ -12,7 +12,7 @@ await build({entryPoints:[fileURLToPath(new URL("../worker/registration-recovery
   bundle:true,platform:"node",format:"esm",outfile:output});
 stop();
 const {createRegistrationRecoveryRpc} = await import(pathToFileURL(output).href);
-const contract="clued.storage-registration-recovery/1";
+const contract="whimwren.storage-registration-recovery/1";
 function fixture(options={}) {
   const calls=[], reads=[], job={status:"queued",job_id:randomUUID(),connection_id:randomUUID(),owner_id:randomUUID(),
     credential_version:7,request_digest:"a".repeat(64),root_folder_id:"root",root_parent_id:"drive",

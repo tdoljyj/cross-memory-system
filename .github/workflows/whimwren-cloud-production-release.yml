@@ -925,7 +925,7 @@ jobs:
         timeout-minutes: 2
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-cloud-worker-versions
+          name: whimwren-cloud-worker-versions
           path: apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json
           overwrite: true
           if-no-files-found: error
@@ -1038,7 +1038,7 @@ jobs:
           set -euo pipefail
           # The script spawns the lockfile-installed CLI named in CLUED_WRANGLER_CLI and points it at the production Worker itself.
           "$CLUED_NODE_BIN" scripts/issuer-provision.mjs ensure --mode "$RELEASE_MODE"
-      - name: Deploy Clued PDF extractor Worker
+      - name: Deploy Whimwren PDF extractor Worker
         id: first_deploy
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
@@ -1055,7 +1055,7 @@ jobs:
         # route, and is deployed first because the main Worker's PDF_EXTRACTOR
         # service binding names it.
         run: '"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.pdf-extractor.jsonc'
-      - name: Deploy Clued production Worker
+      - name: Deploy Whimwren production Worker
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 8
         env:
@@ -1189,7 +1189,7 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-cloud-production-release-${{ github.run_id }}
+          name: whimwren-cloud-production-release-${{ github.run_id }}
           path: |
             apps/whimwren-cloud/.sites-runtime/release-evidence/production-preflight.json
             apps/whimwren-cloud/.sites-runtime/release-evidence/currentness-attestation.json
@@ -1222,7 +1222,7 @@ jobs:
         timeout-minutes: 2
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-migrate-halt
+          name: whimwren-migrate-halt
           path: apps/whimwren-cloud/.sites-runtime/release-evidence/migrate-halt.json
           if-no-files-found: ignore
           retention-days: 30
@@ -1258,7 +1258,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-production-applied-${{ github.run_id }}
+          name: whimwren-production-applied-${{ github.run_id }}
           path: apps/whimwren-cloud/.sites-runtime/production-applied/production-applied.json
           if-no-files-found: ignore
           retention-days: 30
@@ -1329,7 +1329,7 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-cloud-production-rollback-${{ github.run_id }}
+          name: whimwren-cloud-production-rollback-${{ github.run_id }}
           path: |
             apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json
             apps/whimwren-cloud/.sites-runtime/release-evidence/worker-rollback.json

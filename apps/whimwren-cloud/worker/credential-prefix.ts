@@ -44,8 +44,7 @@ export const P5_SESSION_RE = new RegExp(P5_SESSION_PATTERN);
 export const CREDENTIAL_PREFIX_CLASSES = {
   /** Agent-side credentials: checked as both prefixes since PR-3a, issued as
    *  `whimwren_` from PR-3b (ses, lk, p5s in the database, delegated bnd in the
-   *  Worker). `bnd` also covers the headless issuance (20261004120000:261),
-   *  whose issued prefix stays `clued_bnd_` until the node side accepts both. */
+   *  Worker; headless `bnd` in the database from 20261224231000). */
   dualAccepted: ["ses", "lk", "bnd", "p5s"],
   /** Issued and checked on the node side only; dual acceptance arrives with B7. */
   nodeSidePendingB7: ["ci", "hbt", "hbc", "brl", "brh", "rfo"],

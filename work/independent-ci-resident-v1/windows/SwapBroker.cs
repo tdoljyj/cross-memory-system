@@ -1890,7 +1890,7 @@ internal static class Renewal
     }
     internal static string Token(string raw) {
         string t = raw == null ? "" : raw.Trim(' ','\t','\n','\r','\v','\f');
-        Require(Regex.IsMatch(t,@"\Aclued_bnd_[a-zA-Z0-9_-]{8,480}\z"),"RENEW_CURRENT_TOKEN_REFUSED");
+        Require(Regex.IsMatch(t,@"\A(?:clued|whimwren)_bnd_[a-zA-Z0-9_-]{8,480}\z"),"RENEW_CURRENT_TOKEN_REFUSED");
         return t;
     }
     internal static string Json(object value) { return new JavaScriptSerializer().Serialize(value); }

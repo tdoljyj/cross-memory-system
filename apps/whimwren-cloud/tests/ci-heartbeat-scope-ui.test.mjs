@@ -132,6 +132,8 @@ test('a heartbeat token is its own two-step issue with no permission to choose; 
   f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'clued_hbt_' + 'x'.repeat(43),
     expires_at: '2099-01-01T00:00:00Z', scopes: ['ci:heartbeat'] }, error: null });
   await f.settle();
+  assert.ok(!f.text().includes('clued_hbt_'), 'the new token is covered until asked for');
+  f.button('显示令牌').props.onClick(); f.render();
   assert.ok(f.text().includes('clued_hbt_' + 'x'.repeat(43)));
   assert.ok(f.text().includes('令牌已签发，只显示这一次'));
   assert.ok(f.text().includes('只用于常驻节点心跳程序（安装时填给 -HeartbeatTokenFile），不能用于其他接口。'));

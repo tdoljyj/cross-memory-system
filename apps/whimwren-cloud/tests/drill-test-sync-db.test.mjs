@@ -592,5 +592,5 @@ test('no workflow runs the sync: the drill host does, and the release workflow o
     assert.doesNotMatch(await readFile(new URL(name, workflows), 'utf8'), /drill-test-sync\.yml|clued-drill-test\b|CLUED_DRILL_TEST/, name);
   }
   const release = (await readFile(new URL('whimwren-cloud-production-release.yml', workflows), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(release, /\n          name: clued-production-applied-\$\{\{ github\.run_id \}\}\n/);
+  assert.match(release, /\n          name: whimwren-production-applied-\$\{\{ github\.run_id \}\}\n/);
 });

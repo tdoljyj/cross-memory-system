@@ -50,7 +50,7 @@ function mockUpstream(handler) {
 async function callRaw(name, { env = production, bearer = oauthToken, ctx, reply } = {}) {
   const mock = mockUpstream((pathname) => {
     if (pathname.endsWith("/rpc/whimwren_storage_connections_v1"))
-      return Response.json({ contract: "clued.storage-connections/1", connections: [], complete: true });
+      return Response.json({ contract: "whimwren.storage-connections/1", connections: [], complete: true });
     if (pathname.endsWith("/rpc/clued_mcp_projection_refresh_claim")) return Response.json({ status: "idle" });
     return reply ? reply(pathname) : Response.json({ status: "ok" });
   });

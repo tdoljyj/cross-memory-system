@@ -39,8 +39,9 @@ function gh({ runs = [{ databaseId: 9001, headSha: 'a'.repeat(40) }], artifacts 
     if (failed[verb] <= (fail[verb] ?? 0)) return { exit: 1, stdout: '', stderr: 'error connecting to api.github.com' };
     if (verb === 'run list') return { exit: 0, stdout: JSON.stringify(runs), stderr: '' };
     if (verb === 'api') {
-      const id = Number(/runs\/(\d+)\/artifacts/.exec(args[1])[1]);
-      const list = (artifacts ?? {})[id] ?? [{ name: `clued-production-applied-${id}`, expired: false }];
+      const [, run, name] = /runs\/(\d+)\/artifacts\?name=([a-z0-9-]+)$/.exec(args[1]), id = Number(run);
+      // The API filters by exact name; the check asks for the new name, then the pre-rename one.
+      const list = ((artifacts ?? {})[id] ?? [{ name: `whimwren-production-applied-${id}`, expired: false }]).filter(a => a.name === name);
       return { exit: 0, stdout: JSON.stringify({ total_count: list.length, artifacts: list }), stderr: '' };
     }
     if (verb === 'run download') {
@@ -67,7 +68,11 @@ test('the production list is the latest successful release run\'s on main, downl
   for (const [flag, value] of [['--repo', 'tdoljyj/cross-memory-system'], ['--workflow', 'whimwren-cloud-production-release.yml'], ['--branch', 'main'], ['--status', 'success'], ['--limit', '1']]) {
     assert.equal(list[list.indexOf(flag) + 1], value, flag);
   }
-  assert.ok(g.calls.some(a => a[0] === 'run' && a[1] === 'download' && a.includes('clued-production-applied-9001')), JSON.stringify(g.calls));
+  assert.ok(g.calls.some(a => a[0] === 'run' && a[1] === 'download' && a.includes('whimwren-production-applied-9001')), JSON.stringify(g.calls));
+  // a run from before the rename exported its list as clued-production-applied-<run>: read under that name
+  const before = gh({ runs: [{ databaseId: 8001, headSha: 'c'.repeat(40) }], artifacts: { 8001: [{ name: 'clued-production-applied-8001', expired: false }] } });
+  assert.equal((await listIn(path.join(tmp, 'list-before-rename'), before)).run, 8001);
+  assert.ok(before.calls.some(a => a[0] === 'run' && a[1] === 'download' && a.includes('clued-production-applied-8001')), JSON.stringify(before.calls));
   // the same run again: the host's copy, nothing downloaded
   const again = gh();
   assert.deepEqual(await listIn(cacheDir, again), { ...first, cached: true });
@@ -88,6 +93,7 @@ test('DRILL_SERVER_PRODUCTION_LIST_MISSING: no successful release run, no list e
   const missing = async g => (await codeOfList(cacheDir, g))?.split(':')[0];
   assert.equal(await missing(gh({ runs: [] })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING');
   assert.equal(await missing(gh({ artifacts: { 9001: [] } })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING');
+  assert.equal(await missing(gh({ artifacts: { 9001: [{ name: 'whimwren-production-applied-9001', expired: true }] } })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING');
   assert.equal(await missing(gh({ artifacts: { 9001: [{ name: 'clued-production-applied-9001', expired: true }] } })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING');
   for (const text of ['not json', appliedText(9001, { contract: 'other' }), appliedText(9001, { run_id: '1' }), appliedText(9001, { applied: [] })]) {
     assert.equal(await missing(gh({ files: { 9001: text } })), 'DRILL_SERVER_PRODUCTION_LIST_MISSING', text);

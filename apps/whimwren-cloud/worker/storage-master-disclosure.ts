@@ -1,10 +1,10 @@
 /** Owner-approved successor: a single, explicit consent for all connection
  * capabilities. Never substitute this version for the older read-only or
  * scope-upgrade disclosures: they remain valid for their narrower actions. */
-export const MASTER_DISCLOSURE_VERSION = "clued.storage-master-disclosure/1";
-export const MASTER_RECONNECT_CONFIRMATION = "clued.storage-owner-confirmation/3";
-export const REFRESH_RECONNECT_CONFIRMATION = "clued.storage-owner-confirmation/4";
-export const RECONNECT_REFRESH_DISCLOSURE_VERSION = "clued.storage-reconnect-refresh-disclosure/1";
+export const MASTER_DISCLOSURE_VERSION = "whimwren.storage-master-disclosure/1";
+export const MASTER_RECONNECT_CONFIRMATION = "whimwren.storage-owner-confirmation/3";
+export const REFRESH_RECONNECT_CONFIRMATION = "whimwren.storage-owner-confirmation/4";
+export const RECONNECT_REFRESH_DISCLOSURE_VERSION = "whimwren.storage-reconnect-refresh-disclosure/1";
 export const RECONNECT_REFRESH_DISCLOSURE = "授权成功后，允许 Clued 在后台自动续签此连接，直到你关闭后台续签或断开连接。不会恢复旧连接的续签授权。不开启时，授权到期后需要重新连接。";
 
 export const renderMasterDisclosure = (root: string) =>

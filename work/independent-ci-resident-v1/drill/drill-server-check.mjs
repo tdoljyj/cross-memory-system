@@ -65,7 +65,7 @@ export async function storeServerKey({ key, file, keyFile = HOST_KEY_FILE, fetch
 }
 
 // Production's applied migration list (the ruling, section 1): the host cannot read production, so the list is the file the release
-// workflow exports read-only at its end (clued-production-applied-<run>/production-applied.json). Which one: the newest successful run
+// workflow exports read-only at its end (whimwren-production-applied-<run>/production-applied.json). Which one: the newest successful run
 // of that workflow on main. Kept on the host under <cache>/<run>/; the same run again is the copy, not another download; a newer run
 // replaces it. Every gh call is tried three times.
 //   DRILL_SERVER_PRODUCTION_LIST_MISSING:<why>  no successful run, it exported no list (or it expired), or the file is not that run's list
@@ -77,7 +77,8 @@ export const RELEASE_WORKFLOW = 'whimwren-cloud-production-release.yml';
 // B4 batch 1 transition (delete in batch 3): the renamed workflow has no successful run until it runs once, so the old path is read after it.
 export const RELEASE_WORKFLOWS = [RELEASE_WORKFLOW, 'clued-cloud-production-release.yml'];
 export const APPLIED_CONTRACT = 'clued.production-applied.v1';
-const ARTIFACT = run => `clued-production-applied-${run}`;
+// Rename transition: runs upload whimwren-production-applied-<run>; a run from before the rename left clued-production-applied-<run>.
+export const ARTIFACT_PREFIXES = ['whimwren-production-applied-', 'clued-production-applied-'];
 const LIST_FILE = 'production-applied.json';
 function isListOf(file, run) {
   let v = null;
@@ -115,11 +116,16 @@ export async function productionList({ cacheDir, gh = runGh, pause = pauseFor })
   check(Number.isSafeInteger(run) && run > 0, 'DRILL_SERVER_UNREACHABLE:github');
   const dir = path.join(cacheDir, String(run)), file = path.join(dir, LIST_FILE);
   if (isListOf(file, run)) return { run, file, cached: true };
-  const found = json(await call(['api', `repos/${RELEASE_REPOSITORY}/actions/runs/${run}/artifacts?name=${ARTIFACT(run)}`]));
-  check(plain(found) && Array.isArray(found.artifacts), 'DRILL_SERVER_UNREACHABLE:github');
-  check(found.artifacts.some(a => plain(a) && a.name === ARTIFACT(run) && a.expired === false), 'DRILL_SERVER_PRODUCTION_LIST_MISSING:no-artifact');
+  let artifact = null;
+  for (const prefix of ARTIFACT_PREFIXES) {
+    const name = `${prefix}${run}`;
+    const found = json(await call(['api', `repos/${RELEASE_REPOSITORY}/actions/runs/${run}/artifacts?name=${name}`]));
+    check(plain(found) && Array.isArray(found.artifacts), 'DRILL_SERVER_UNREACHABLE:github');
+    if (found.artifacts.some(a => plain(a) && a.name === name && a.expired === false)) { artifact = name; break; }
+  }
+  check(artifact !== null, 'DRILL_SERVER_PRODUCTION_LIST_MISSING:no-artifact');
   const partial = path.join(cacheDir, `${run}.partial`);
-  await call(['run', 'download', String(run), '--repo', RELEASE_REPOSITORY, '--name', ARTIFACT(run), '--dir', partial],
+  await call(['run', 'download', String(run), '--repo', RELEASE_REPOSITORY, '--name', artifact, '--dir', partial],
     () => fs.rmSync(partial, { recursive: true, force: true }));
   if (!isListOf(path.join(partial, LIST_FILE), run)) {
     fs.rmSync(partial, { recursive: true, force: true });
@@ -140,7 +146,7 @@ export async function productionList({ cacheDir, gh = runGh, pause = pauseFor })
 //   the guest would turn ACTIVE)
 // No answer after three tries: DRILL_SERVER_UNREACHABLE. Returns what verifyKitServer returns.
 export async function serverReady({ kit, from, version, token, fetch, pause }) {
-  check(typeof token === 'string' && /^clued_bnd_[A-Za-z0-9_-]{8,480}$/.test(token), 'DRILL_BINDING_CREDENTIAL_REFUSED');
+  check(typeof token === 'string' && /^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}$/.test(token), 'DRILL_BINDING_CREDENTIAL_REFUSED');
   const verified = verifyKitServer({ kit, from, version });
   let record = null;
   try { record = JSON.parse(fs.readFileSync(path.join(kit, `fleet-node-${version}.first-install-kit.json`), 'utf8')).record; } catch { record = null; }

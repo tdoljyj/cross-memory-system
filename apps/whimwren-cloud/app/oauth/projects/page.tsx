@@ -130,7 +130,7 @@ export default function OAuthProjectsPage() {
   useEffect(() => {
     const fragment = new URLSearchParams(window.location.hash.slice(1));
     const token = fragment.get("invite") || "";
-    if (token && /^clued_inv_[a-f0-9]{64}$/.test(token)) inviteToken.current = token;
+    if (token && /^(?:whimwren|clued)_inv_[a-f0-9]{64}$/.test(token)) inviteToken.current = token;
     if (fragment.has("invite")) window.history.replaceState(null, "", window.location.pathname + window.location.search);
   }, []);
   useEffect(() => {
@@ -217,7 +217,7 @@ export default function OAuthProjectsPage() {
         const token = confirmed.invite_token;
         if (found.status !== "pending" || Date.parse(found.expires_at) <= Date.now()) {
           setCreatedLink(""); setNotice("已核实原邀请已经关闭或过期。需要时请明确创建新邀请。");
-        } else if (typeof token === "string" && /^clued_inv_[a-f0-9]{64}$/.test(token)) {
+        } else if (typeof token === "string" && /^(?:whimwren|clued)_inv_[a-f0-9]{64}$/.test(token)) {
           setCreatedLink(new URL("/oauth/projects#invite=" + encodeURIComponent(token), window.location.origin).href);
           setNotice("邀请已创建。复制下方链接，发送给指定受邀人；链接仅显示这一次。");
         } else {

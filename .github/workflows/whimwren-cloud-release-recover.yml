@@ -2,8 +2,9 @@ name: whimwren-cloud-release-recover
 
 # Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 §2.2 丙): a release cut off after its first deploy (runner
 # lost, force-cancelled) runs neither its always() steps nor its rollback job, and its job outputs are empty. Its record
-# left the runner before the grant as the artifact clued-cloud-worker-versions. This workflow follows every completed run
-# of the two release entries, whatever its conclusion, and needs nothing from that run but the Actions API:
+# left the runner before the grant as the artifact whimwren-cloud-worker-versions (clued-cloud-worker-versions before
+# the rename; both are read). This workflow follows every completed run of the two release entries, whatever its
+# conclusion, and needs nothing from that run but the Actions API:
 #   decide  - outside the lock, no environment, no secret: is the run unsettled after its first deploy?
 #   recover - under the release lock, in the release environment: roll back to the newest record when production no
 #             longer serves it (release-worker-versions.mjs recover, the same the next release runs first);
@@ -117,7 +118,7 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-cloud-release-recover-${{ github.run_id }}
+          name: whimwren-cloud-release-recover-${{ github.run_id }}
           path: apps/whimwren-cloud/.sites-runtime/release-evidence/worker-recover.json
           if-no-files-found: ignore
           retention-days: 30

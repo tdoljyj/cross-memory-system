@@ -120,10 +120,10 @@ export async function connectPdfExtractor(raw: unknown, { markerTimeoutMs = PDF_
 
 /** The main Worker's public GET route for the release check (scripts/verify-pdf-extractor.mjs). */
 export const PDF_EXTRACTOR_CHECK_PATH = "/v1/storage/pdf-extractor/check";
-export type PdfExtractorCheck = { contract: "clued.storage-pdf-extractor-check/1"; status: "ok" | "unavailable";
+export type PdfExtractorCheck = { contract: "whimwren.storage-pdf-extractor-check/1"; status: "ok" | "unavailable";
   /** The extractor's own marker (contract and version) as its check() returned it; null when there was none. */
   extractor: { contract: string; version: number } | null; code?: string };
-const CHECK_CONTRACT = "clued.storage-pdf-extractor-check/1" as const;
+const CHECK_CONTRACT = "whimwren.storage-pdf-extractor-check/1" as const;
 /** How long the whole check() call may take: a cold pdf.js load plus the check extraction and the grace. */
 export const PDF_EXTRACTOR_CHECK_TIMEOUT_MS = PDF_MARKER_TIMEOUT_MS + PDF_EXTRACTOR_CHECK_OPTIONS.time_ms + PDF_EXTRACTOR_GRACE_MS;
 

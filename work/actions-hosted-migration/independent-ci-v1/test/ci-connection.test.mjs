@@ -15,7 +15,7 @@ import { nodeIdentityOf, nodeIdentitySha256 } from '../../../independent-ci-resi
 
 const pin = token => digest('clued.independent-ci.ci-binding-pin/1\0' + token);
 const oldToken = 'clued_bnd_fixture_previous';
-const newToken = 'clued_bnd_fixture_rebound';
+const newToken = 'whimwren_bnd_fixture_rebound';   // a rebind after 20261224231000: old prefix installed, new prefix issued
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const keyBytes = privateKey.export({ type: 'pkcs8', format: 'pem' });
 const keyPin = createHash('sha256').update(publicKey.export({ type: 'spki', format: 'der' })).digest('base64');

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { readWranglerConfig } from '../scripts/projection-postflight.mjs';
 import {
   declaredIssuers, ensureIssuers, buildStageSql, buildActivateSql, buildStateSql, proofOf, verifierOf, databaseUrl,
+  renewProjectionBuilder, buildProjectionBuilderRegisterSql, PROJECTION_BUILDER_SECRET,
 } from '../scripts/issuer-provision.mjs';
 import { ISSUERS, verifierOf as legacyVerifierOf, validateMetadata, buildProvisionSql } from '../scripts/kooyumi-issuer-provision.mjs';
 
@@ -297,4 +298,53 @@ test('a configuration without a Worker name is rejected before any wrangler call
     assert.deepEqual(w.calls, []);
   }
   assert.throws(() => declaredIssuers({ ...config(), name: undefined }), error => error.code === 'wrangler_config_invalid');
+});
+
+// ---- the projection builder's token ----------------------------------------------------------------------------------
+const OLD_BUILDER = '05effaa9-966d-43ad-904b-1f3426394410'; const NEW_BUILDER = '11111111-2222-4333-8444-555555555555';
+function builderWorld({ old = [OLD_BUILDER], refreshed = false, registered = NEW_BUILDER, dbCode = 0, putCode = 0 } = {}) {
+  const w = { calls: [], logs: [], masks: [], sql: [], put: null };
+  w.deps = { log: line => w.logs.push(line), mask: value => w.masks.push(value), exec: async (command, args, { input } = {}) => {
+    w.calls.push([command, ...args].join(' '));
+    if (command === 'wrangler') { w.put = input; return { code: putCode, stdout: '', stderr: 'no ' + input }; }
+    w.sql.push(input);
+    if (input.startsWith('BEGIN READ ONLY')) return { code: dbCode, stdout: JSON.stringify({ old, refreshed }) + '\n', stderr: 'boom' };
+    return { code: 0, stdout: registered + '\n', stderr: '' };
+  } };
+  return w;
+}
+const renew = (w, mode = 'release') => renewProjectionBuilder({ config: config(), mode, deps: w.deps });
+
+test('an old-prefix projection token is registered first, then written to the Worker, and never shown', async () => {
+  for (const mode of ['deploy', 'release']) {
+    const w = builderWorld();
+    assert.deepEqual(await renew(w, mode), { changed: true });
+    assert.deepEqual(w.calls, ['psql', 'psql', `wrangler secret put ${PROJECTION_BUILDER_SECRET} --name whimwren-cloud`]);
+    assert.match(w.put, /^whimwren_bnd_[A-Za-z0-9_-]{43}$/);
+    assert.ok(w.sql[1].includes(verifierOf(proofOf(w.put))) && w.sql[1].includes(OLD_BUILDER));
+    assert.ok(w.masks.includes(w.put));
+    assert.ok(![...w.logs, ...w.calls, ...w.sql].some(text => text.includes(w.put) || text.includes(proofOf(w.put))));
+  }
+});
+
+test('nothing is renewed once the new builder has refreshed or no old one is left', async () => {
+  for (const state of [{ refreshed: true }, { old: [] }]) {
+    const w = builderWorld(state);
+    assert.deepEqual(await renew(w), { changed: false });
+    assert.deepEqual(w.calls, ['psql']);
+    assert.deepEqual(w.logs, ['投影令牌：无需更换']);
+  }
+});
+
+test('a renewal that cannot finish warns, repeats no value and leaves the release running', async () => {
+  for (const [state, code] of [[{ dbCode: 3 }, 'database_failed'], [{ putCode: 1 }, 'wrangler_failed'], [{ registered: '' }, 'not_registered'],
+    [{ old: [OLD_BUILDER, NEW_BUILDER] }, 'several_old_builders']]) {
+    const w = builderWorld(state);
+    assert.deepEqual(await renew(w), { changed: false });
+    assert.ok(w.logs.at(-1).startsWith('::warning') && w.logs.at(-1).endsWith(code));
+    if (code !== 'wrangler_failed') assert.equal(w.put, null, 'an unregistered token never reaches the Worker');
+    else assert.ok(!w.logs.join().includes(w.put));
+  }
+  await assert.rejects(renew(builderWorld(), 'preflight'), error => error.code === 'mode_invalid');
+  assert.throws(() => buildProjectionBuilderRegisterSql({ oldId: "x'", verifier: verifierOf('b'.repeat(64)) }));
 });

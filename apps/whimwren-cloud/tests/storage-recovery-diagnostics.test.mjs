@@ -131,7 +131,7 @@ async function replaceRecovery({ after = false, loseRecord = false, version = 2 
     mutation: { operation: "replace", target_kind: "file", destination_path: destination, destination_file_version: "5", content: "new", artifact_role: "clued_resource" },
     provider_before: { root_folder_id: "root", root_parent_id: "parent", root_folder_version: "1", destination_parent_id: "track", destination_parent_version: "1",
       destination_file_id: "file", destination_file_version: "5", provider_version: "b".repeat(64) },
-    attempt: { contract: "clued.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track", destination_path: destination,
+    attempt: { contract: "whimwren.storage-replace-attempt/1", operation: "replace", provider_file_id: "file", parent_id: "track", destination_path: destination,
       destination_file_version: "5", content_before: old, content_after: { size: "3", sha256: hash("new") }, pinned_revision_id: "rev-1", previously_kept: false, release_revision_ids: [], restore_job_id: null },
     credential_envelope: await vault.seal(JSON.stringify({ token_type: "Bearer", access_token: "synthetic-original-access", scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly", expires_at_ms: Math.max(now, Date.now()) + 3600000 }), context) };
   const config = { client_id: "fixture-client", vault: vaultConfig, clock: () => now,

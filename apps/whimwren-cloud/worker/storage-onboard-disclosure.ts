@@ -10,8 +10,8 @@ import { GOOGLE_DRIVE_FILE_SCOPE } from "./storage-google-scopes";
 import { renderMasterDisclosure } from "./storage-master-disclosure";
 import { contractIs } from "./contract-id";
 
-export const ONBOARD_LEGACY_DISCLOSURE_VERSION = "clued.storage-onboard-disclosure/1";
-export const ONBOARD_DISCLOSURE_VERSION = "clued.storage-onboard-disclosure/2";
+export const ONBOARD_LEGACY_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/1";
+export const ONBOARD_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/2";
 export const ONBOARD_DEFAULT_ROOT_NAME = "Clued_资料中心";
 export const ONBOARD_DEFAULT_TRACKS: readonly string[] = Object.freeze(["资料", "项目", "归档"]);
 
@@ -47,7 +47,7 @@ export function onboardChoiceValid(value: unknown): value is OnboardChoice {
   return root.mode === "picked" && Object.keys(root).sort().join(",") === "folder_id,mode,name" && onboardFolderIdValid(root.folder_id);
 }
 
-/** clued.storage-normal-use-disclosure/1 (§8.2), with the actual root name. */
+/** whimwren.storage-normal-use-disclosure/1 (§8.2), with the actual root name. */
 export const normalUseDisclosureText = (root: string) =>
   `开启后，你授权的 Agent 可以读取「${root}」内的全部文件，包括你手动上传的文件：文本、文档、表格、PDF 的文字，图片内容，压缩包的目录和其中单个文件；其他文件可通过几分钟内有效的下载链接取回原始内容。视频和音频只读取时长、分辨率、大小等信息。Agent 还可以按内容搜索文件，并在该目录中新建图片、PDF、压缩包等文件（每个最多 20 MB），不会覆盖或删除已有文件；你手动上传的文件 Agent 不能改名、移动或删除。\n` +
   "读取到的内容会发送给该 Agent 所用的模型服务，已经返回的内容无法收回。\n" +

@@ -63,7 +63,7 @@ function database() {
       if (existing && (existing.content_sha256 !== input.content_sha256 || existing.destination_path !== input.destination_path)) return error("storage_job_input_invalid", 400);
       const exp = existing?.exp ?? Math.floor(Date.now() / 1000) + (database.expired ? -1 : 600);
       if (!existing) rows.set(id, { ...input, id, state: "issued", exp, key_salt: randomUUID().replaceAll("-", "") });
-      return Response.json({ contract: "clued.storage-staging/1", staging_id: id, owner_id: OWNER, connection_id: input.connection_id, binding_id: BINDING,
+      return Response.json({ contract: "whimwren.storage-staging/1", staging_id: id, owner_id: OWNER, connection_id: input.connection_id, binding_id: BINDING,
         destination_path: input.destination_path, mime_type: input.mime_type, size: input.size, sha256: input.content_sha256,
         transport: input.transport, state: rows.get(id).state, expires_at: exp });
     }

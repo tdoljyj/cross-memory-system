@@ -158,7 +158,7 @@ test("normal-use start (StorageNormalUse §2.4) requests the normal set and bind
     return Response.json({ status: "prepared" });
   };
   try {
-    const disclosure = "clued.storage-normal-use-disclosure/1";
+    const disclosure = "whimwren.storage-normal-use-disclosure/1";
     const response = await worker.fetch(request("start", { connection_id: connection, normal_use: { disclosure_version: disclosure } }), env);
     assert.equal(response.status, 200);
     const url = new URL((await response.json()).authorization_url);

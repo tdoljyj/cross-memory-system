@@ -38,7 +38,7 @@ test("signed upload URL: exact claims, path binding, expiry, and tamper refusal"
   await refused(token, randomUUID());
   await refused(token, claims.staging_id, (claims.exp + 1) * 1000, "staging_expired");
   const [payload, signature] = token.split(".");
-  const forged = b64url(Buffer.from(JSON.stringify(["clued.storage-staging-url/1", claims.owner_id, claims.connection_id, claims.binding_id,
+  const forged = b64url(Buffer.from(JSON.stringify(["whimwren.storage-staging-url/1", claims.owner_id, claims.connection_id, claims.binding_id,
     claims.staging_id, claims.sha256, 20 * 1024 * 1024, claims.mime_type, claims.exp])));
   await refused(`${forged}.${signature}`);
   await refused(`${payload}.${b64url(Buffer.alloc(32))}`);

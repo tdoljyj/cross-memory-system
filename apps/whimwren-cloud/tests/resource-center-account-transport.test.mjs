@@ -70,11 +70,11 @@ test("owner digest attention routes to its own RPC with a fixed input",async()=>
   globalThis.fetch=async(url,init)=>{
     calls.push({url:String(url),headers:new Headers(init.headers),body:init.body});
     if(String(url).endsWith("/auth/v1/user"))return Response.json({id:"fixture-owner"});
-    return Response.json({contract:"clued.storage-access-digest-attention/1",connections:[]});
+    return Response.json({contract:"whimwren.storage-access-digest-attention/1",connections:[]});
   };
   try {
     const result=await worker.fetch(ownerRequest({action:"digest_attention",connection_id:"ignored"}),env);
-    assert.equal(result.status,200);assert.deepEqual(await result.json(),{contract:"clued.storage-access-digest-attention/1",connections:[]});
+    assert.equal(result.status,200);assert.deepEqual(await result.json(),{contract:"whimwren.storage-access-digest-attention/1",connections:[]});
     assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_access_digest_attention_v1");
     assert.equal(calls[1].headers.get("authorization"),"Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(calls[1].body),{p_input:{action:"list"}});
@@ -100,7 +100,7 @@ test("Agent read-level control is native-only and routes to its exact RPC",async
     calls.push({url:String(url),headers:new Headers(init.headers),body:init.body});
     if(String(url).endsWith("/auth/v1/user"))return Response.json({id:"fixture-owner"});
     if(calls.length>2)return Response.json({message:"private",code:"42501"},{status:403});
-    return Response.json({active:false,read_generation:0,disclosure_version:"clued.storage-read-disclosure/1"});
+    return Response.json({active:false,read_generation:0,disclosure_version:"whimwren.storage-read-disclosure/1"});
   };
   const readRequest=(body,token="fixture-native-jwt")=>new Request(origin+"/v1/storage/read-access",{
     method:"POST",headers:{"content-type":"application/json",origin,authorization:"Bearer "+token},body:JSON.stringify(body)});
@@ -124,7 +124,7 @@ test("Agent write-level control is native-only and routes to its exact RPC",asyn
     calls.push({url:String(url),headers:new Headers(init.headers),body:init.body});
     if(String(url).endsWith("/auth/v1/user"))return Response.json({id:"fixture-owner"});
     if(calls.length>2)return Response.json({message:"private",code:"42501"},{status:403});
-    return Response.json({active:true,policy_generation:1,classes:[],disclosure_version:"clued.storage-modify-disclosure/1"});
+    return Response.json({active:true,policy_generation:1,classes:[],disclosure_version:"whimwren.storage-modify-disclosure/1"});
   };
   const writeRequest=(body,token="fixture-native-jwt")=>new Request(origin+"/v1/storage/write-access",{
     method:"POST",headers:{"content-type":"application/json",origin,authorization:"Bearer "+token},body:JSON.stringify(body)});
@@ -172,7 +172,7 @@ test("normal-use control (StorageNormalUse §8.2) is native-only and routes to i
     calls.push({url:String(url),headers:new Headers(init.headers),body:init.body});
     if(String(url).endsWith("/auth/v1/user"))return Response.json({id:"fixture-owner"});
     if(calls.length>2)return Response.json({message:"private",code:"42501"},{status:403});
-    return Response.json({normal_use:false,read_generation:1,disclosure_version:"clued.storage-normal-use-disclosure/1"});
+    return Response.json({normal_use:false,read_generation:1,disclosure_version:"whimwren.storage-normal-use-disclosure/1"});
   };
   const normalRequest=(body,token="fixture-native-jwt")=>new Request(origin+"/v1/storage/normal-use",{
     method:"POST",headers:{"content-type":"application/json",origin,authorization:"Bearer "+token},body:JSON.stringify(body)});
@@ -197,7 +197,7 @@ test("budget control (StorageNormalUse §7.3, N4) is native-only and routes to i
     if(String(url).endsWith("/auth/v1/user"))return Response.json({id:"fixture-owner"});
     if(refusal)return Response.json({message:refusal,code:refusal==="storage_owner_version_conflict"?"40001":"22023"},{status:400});
     if(calls.length>2)return Response.json({message:"private",code:"42501"},{status:403});
-    return Response.json({contract:"clued.storage-budget/1"});
+    return Response.json({contract:"whimwren.storage-budget/1"});
   };
   let refusal=null;
   const budgetRequest=(body,token="fixture-native-jwt")=>new Request(origin+"/v1/storage/budget",{
@@ -234,7 +234,7 @@ test("a level switch refused for an unresolved job returns the fixed busy reason
     method:"POST",headers:{"content-type":"application/json",origin,authorization:"Bearer fixture-native-jwt"},body:JSON.stringify(body)});
   try {
     const input={action:"set_classes",connection_id:"20000000-0000-4000-8000-000000000001",classes:[],base_generation:1,
-      disclosure_version:"clued.storage-modify-disclosure/1",idempotency_key:"fixture-key"};
+      disclosure_version:"whimwren.storage-modify-disclosure/1",idempotency_key:"fixture-key"};
     const busy=await worker.fetch(writeRequest(input),env);
     assert.equal(busy.status,409);assert.deepEqual(await busy.json(),{error:"Storage access operation unavailable.",reason:"storage_root_busy"});
     // Any other refusal stays an unconfirmed result without detail.

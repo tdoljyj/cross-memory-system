@@ -74,11 +74,24 @@ test('acceptance posts exact inspected version and verifies the returned members
   assert.ok(f.requests.every(request=>request.url==='/oauth/projects/api'));
 });
 
+test('B8-V: both the new whimwren_inv_ prefix and the old clued_inv_ prefix are accepted from the fragment and shown after create',async t=>{
+  const fresh='whimwren_inv_'+'b'.repeat(64);
+  const f=await ready(t,{hash:'#invite='+fresh},empty,'recipient');
+  assert.equal(JSON.parse(f.requests[1].options.body).invite_token,fresh);
+  const g=await ready(t);fillCreate(g);create(g);await g.settle();
+  g.respond(1,{invitation_id:invite.invitation_id,version:1,expires_at:expiry,invite_token:fresh});await g.settle();
+  g.respond(2,{...ownerList,invitations:[invite]});await g.settle();
+  assert.equal(new URL(g.nodes('input').find(node=>node.props.readOnly).props.value).hash,'#invite='+fresh);
+  const bad=fixture({hash:'#invite=other_inv_'+'c'.repeat(64)});t.after(()=>bad.unmount());
+  bad.emit('INITIAL_SESSION',session('recipient'));bad.runTimers();bad.respond(0,empty);await bad.settle();
+  assert.equal(bad.requests.length,1);
+});
+
 test('create unknown acknowledgement survives reload and reuses identical parameters and idempotency key',async t=>{
   const storage=new Map();const f=await ready(t,{storage});fillCreate(f);const pending=create(f);await f.settle();
   const original=f.requests[1].options.body;f.requests[1].reject(new TypeError('fixture lost acknowledgement'));await pending;await f.settle();
   assert.ok(f.text().includes('结果尚未确认'));assert.equal(f.button('创建定向邀请').props.disabled,true);
-  assert.equal(storage.size,1);assert.ok(![...storage.values()][0].includes('clued_inv_'));f.unmount();
+  assert.equal(storage.size,1);assert.ok(![...storage.values()][0].includes('clued_inv_'));assert.ok(![...storage.values()][0].includes('whimwren_inv_'));f.unmount();
   const restored=await ready(t,{storage});restored.button('核对原操作').props.onClick();await restored.settle();
   assert.equal(restored.requests[1].options.body,original);
   restored.respond(1,{invitation_id:invite.invitation_id,version:1,expires_at:expiry,replayed:true,token_unavailable:true});await restored.settle();

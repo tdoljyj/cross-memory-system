@@ -20,7 +20,7 @@
 // counts as a rollback in the look back. A release whose opening recovery failed (recovery_failed) halts: production may
 // still serve what the earlier run left. The recovery workflow's own halt job uses halt with HALT_REASON recovery_failed.
 import fs from 'node:fs';
-import { readEdgeCommits, FIRST_DEPLOY_STEP, HANDOFF_STEP, ROLLBACK_STEP, G6_STEP, RECOVER_STEP } from './release-worker-versions.mjs';
+import { readEdgeCommits, FIRST_DEPLOY_STEP, PREDECESSOR_FIRST_DEPLOY_STEP, HANDOFF_STEP, ROLLBACK_STEP, G6_STEP, RECOVER_STEP } from './release-worker-versions.mjs';
 
 export { FIRST_DEPLOY_STEP, HANDOFF_STEP, ROLLBACK_STEP, G6_STEP, RECOVER_STEP };
 
@@ -49,7 +49,8 @@ export function classifyRun(jobs) {
   const release = jobs.find((job) => job.name === RELEASE_JOB);
   const handoff = conclusionOf(release, HANDOFF_STEP);
   const rollback = conclusionOf(jobs.find((job) => job.name === ROLLBACK_JOB), ROLLBACK_STEP);
-  const deploy = conclusionOf(release, FIRST_DEPLOY_STEP);
+  // A run from before the rename names its first deploy step by the old name.
+  const deploy = conclusionOf(release, FIRST_DEPLOY_STEP) ?? conclusionOf(release, PREDECESSOR_FIRST_DEPLOY_STEP);
   const recovery = conclusionOf(release, RECOVER_STEP);
   const g6 = conclusionOf(release, G6_STEP);
   const outcome = handoff === 'success' ? (rollback === 'success' ? 'rolled_back' : 'rollback_failed')

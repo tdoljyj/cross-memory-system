@@ -13,7 +13,7 @@ import { pdfOffsetPastText, pdfTimeBudget, readExactBody, withPdfSlot, PdfBusyEr
   type PdfExtraction } from "./storage-read-pdf-common";
 import { connectPdfExtractor, PdfExtractorError } from "./storage-read-pdf-client";
 import { connectionIdSchema } from "./storage-connections";
-import { contractIs } from "./contract-id";
+import { contractIs, legacyContractId } from "./contract-id";
 
 /** StorageFullCapability.v0.1 P1 read level (list / stat / search / resolve)
  * and P2 read_content (read: one text file body, by byte range), with
@@ -56,7 +56,7 @@ const RANGE_BLOCK = 256 * 1024, RANGE_CACHE_BLOCKS = 4, PROVIDER_MAX = 32 * 1024
 const READ_BUDGET_MIB = 256, ACCOUNT_READ_BUDGET_GIB = 1;
 /** Non-enumerable key on a read result that carries `{ data (base64), mimeType }`
  * for an MCP image content item; JSON (structuredContent, receipts) never sees it. */
-export const STORAGE_IMAGE = Symbol("clued.storage-read.image");
+export const STORAGE_IMAGE = Symbol("whimwren.storage-read.image");
 // Fixed hints for metadata-only results; no provider text.
 const READ_HINTS: Record<string, string> = {
   pdf_too_large: "PDF text is extracted only from files up to 20 MiB; a download link is planned. Only metadata is returned.",
@@ -261,9 +261,10 @@ export async function createStorageReadAgent(config: {
   const cursorKey = await crypto.subtle.importKey("raw", key32(config.cursor_key), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 
   // Domain-separated per connection (which belongs to exactly one owner).
+  // HMAC and AAD inputs: conditions and cursors issued before the rename keep verifying and opening.
   const conditionHmac = async (connection: string, condition: Data) => hex(await crypto.subtle.sign("HMAC", receiptKey,
-    encoder.encode("clued.storage-read/1\u0000" + connection + "\u0000condition\u0000" + canonical(condition))));
-  const aad = (bind: Data) => encoder.encode("clued.storage-read-cursor/1\u0000" + canonical(bind));
+    encoder.encode(legacyContractId("whimwren.storage-read/1") + "\u0000" + connection + "\u0000condition\u0000" + canonical(condition))));
+  const aad = (bind: Data) => encoder.encode(legacyContractId("whimwren.storage-read-cursor/1") + "\u0000" + canonical(bind));
   const seal = async (bind: Data, state: Data) => {
     const nonce = crypto.getRandomValues(new Uint8Array(12));
     const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad(bind) }, cursorKey,
@@ -356,7 +357,7 @@ export async function createStorageReadAgent(config: {
     let count = 0, bytes = 0, complete = false;
     try {
       // Validated inside try so that any admitted intent is still finalized.
-      if (!contractIs(admitted.contract, "clued.storage-read-admission/1") || !uuid.test(String(admitted.receipt_id)) || admitted.class !== expectedClass ||
+      if (!contractIs(admitted.contract, "whimwren.storage-read-admission/1") || !uuid.test(String(admitted.receipt_id)) || admitted.class !== expectedClass ||
         admitted.connection_id !== input.connection_id || admitted.oauth_client_id !== config.client_id || !uuid.test(String(admitted.owner_id)) ||
         !uuid.test(String(admitted.binding_id)) || typeof admitted.root_folder_id !== "string" || !fileId.test(admitted.root_folder_id) ||
         typeof admitted.provider_subject !== "string" || !Number.isSafeInteger(admitted.credential_version) ||
@@ -583,7 +584,7 @@ export async function createStorageReadAgent(config: {
             if (error instanceof Error && error.message === "storage_read_budget_exhausted") fail("budget_exhausted");
             return fail("storage_read_unavailable");
           }
-          if (!object(reserved) || !contractIs(reserved.contract, "clued.storage-read-reservation/1") || reserved.receipt_id !== admitted.receipt_id ||
+          if (!object(reserved) || !contractIs(reserved.contract, "whimwren.storage-read-reservation/1") || reserved.receipt_id !== admitted.receipt_id ||
             !Number.isSafeInteger(reserved.reserved_bytes) || Number(reserved.reserved_bytes) < maxDelivered) fail("storage_read_unavailable");
         }
         // Reads at most cap+1 bytes, so an oversized or range-ignoring reply is bounded.

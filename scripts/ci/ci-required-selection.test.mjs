@@ -1842,7 +1842,7 @@ test('H every job that runs the selection keeps its flaky record as its last ste
     '        continue-on-error: true',
     '        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2',
     '        with:',
-    '          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}',
+    '          name: whimwren-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}',
     `          path: \${{ runner.temp }}/${selection.FLAKY_RECORD_DIR}`,
     '          if-no-files-found: ignore',
     '          retention-days: 7',

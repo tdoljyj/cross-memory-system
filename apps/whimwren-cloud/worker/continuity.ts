@@ -129,7 +129,7 @@ import { createStagingRuntime, handleStagingPut, loadStagedContent, stageInline,
 import { createStorageReadAgent, storageReadTool, storageContentTool, StorageReadError, STORAGE_IMAGE } from "./storage-read-agent";
 import { storageConnectionsInput, storageConnectionsMessages, storageConnectionsResult, storageConnectionsTool,
   StorageConnectionsError } from "./storage-connections";
-import { contractIs, renamedContract } from "./contract-id";
+import { contractIs, legacyContractId } from "./contract-id";
 
 declare const __CLUED_BUILD_SHA__: string | null;
 
@@ -152,7 +152,7 @@ const MAX_JSON_BYTES = 1024 * 1024;
 const SCRIPT_IDENTITY_TOOL = "clued_script_identity_register" as const;
 // The mcp.server version in config/clued-components.json (Task 6dfd7560).
 const KERNEL_VERSION = MCP_SERVER_VERSION;
-const RESOURCE_CENTER_AUTHORITY_CONTRACT = "clued.resource-center-authority/1";
+const RESOURCE_CENTER_AUTHORITY_CONTRACT = "whimwren.resource-center-authority/1";
 
 type Scope = (typeof ALL_SCOPES)[number];
 
@@ -521,7 +521,8 @@ async function handleResourceCenterAuthority(request: Request, env: ContinuityEn
     return json({ error: "Resource Center authority denied." }, 403);
   }
   return json({
-    contract: RESOURCE_CENTER_AUTHORITY_CONTRACT,
+    // The node kernel's authority client checks this reply's contract strictly in its old spelling.
+    contract: legacyContractId(RESOURCE_CENTER_AUTHORITY_CONTRACT),
     status: "resolved",
     request: exactRequest,
     request_sha256: requestHash,
@@ -535,7 +536,7 @@ async function handleResourceCenterRenewal(request: Request, env: ContinuityEnv)
   const token = bearerToken(request);
   if (!token || !/^clued_rcr_[a-f0-9]{64}$/.test(token)) return json({ status: "denied" }, 403);
   const body = await parseBody(request);
-  if (!contractIs(body.contract, "clued.resource-center-renewal/1") ||
+  if (!contractIs(body.contract, "whimwren.resource-center-renewal/1") ||
     Object.keys(body).some(key => !["contract", "request"].includes(key)) ||
     !body.request || typeof body.request !== "object" || Array.isArray(body.request)) return json({ status: "denied" }, 403);
   try {
@@ -557,7 +558,7 @@ async function handleResourceCenterWrite(request: Request, env: ContinuityEnv) {
     return json({ error: "Resource Center writer denied." }, 403);
   }
   const body = await parseBody(request);
-  if (!contractIs(body.contract, "clued.resource-center-write/1") ||
+  if (!contractIs(body.contract, "whimwren.resource-center-write/1") ||
     typeof body.nonce !== "string" || !/^[0-9a-f-]{36}$/.test(body.nonce) ||
     !body.request || typeof body.request !== "object" || Array.isArray(body.request) ||
     typeof body.request_sha256 !== "string" ||
@@ -3931,7 +3932,7 @@ async function handleContinuityRequestInner(
           if (Object.keys(input).length) throw new Error("Invalid");
           const listed = await rpc({ action: "list" });
           const picker = storagePickerConfiguration(env);
-          result = { enabled: true, disclosure_version: renamedContract(ONBOARD_DISCLOSURE_VERSION), allowed: listed.allowed === true,
+          result = { enabled: true, disclosure_version: ONBOARD_DISCLOSURE_VERSION, allowed: listed.allowed === true,
             picker, ...(picker ? {} : { picker_reason: "picker_unconfigured" }), refresh_available: env.WHIMWREN_STORAGE_REFRESH_V1 === "true",
             refresh_token_count: listed.refresh_token_count, attempts: listed.attempts };
         } else if (url.pathname.endsWith("/begin")) {

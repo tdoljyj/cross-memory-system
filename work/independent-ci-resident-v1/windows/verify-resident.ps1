@@ -258,6 +258,8 @@ function Get-CiAdmissionTokenPin([byte[]]$raw, [switch]$ConnectionProof) {
   while ($end -gt $start -and $raw[$end-1] -in @(9,10,11,12,13,32)) { $end-- }
   $prefix = [Text.Encoding]::ASCII.GetBytes('clued_bnd_')
   $size = $end - $start
+  # Binding tokens issued since 20261224231000 start with whimwren_bnd_; both prefixes are accepted, told apart by the first byte.
+  if ($size -gt 0 -and $raw[$start] -eq 119) { $prefix = [Text.Encoding]::ASCII.GetBytes('whimwren_bnd_') }
   if ($size -lt $prefix.Length + 8 -or $size -gt $prefix.Length + 480) { throw 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' }
   for ($i = 0; $i -lt $size; $i++) {
     $c = $raw[$start+$i]

@@ -4,7 +4,7 @@ name: whimwren-migrate-on-main
 # anyone dispatching migrate mode. On every push to main, plan reads production's applied history read-only and lists
 # what the release gate's own ledger judgement leaves pending; a non-empty list calls the release workflow's migrate
 # mode, which backs up first and consumes the release door's grant as a dispatch does. A file whose SQL failed halts
-# the list until its text changes (clued-migrate-halt). A push to main is the only trigger (addendum §1.1): admission
+# the list until its text changes (whimwren-migrate-halt). A push to main is the only trigger (addendum §1.1): admission
 # exempts exactly that from its gate, and the next landing makes up for a run that was lost.
 #
 # Task 57445713 (FABLE-auto-release-20261122 §2–§4; PLAN-57445713-3c-open-20261211 §B3): the same run then releases the
@@ -61,9 +61,9 @@ jobs:
         timeout-minutes: 2
         uses: ./.github/actions/ci-temporary-storage
       # Read-only: the attestation login in a read-only transaction, the query the release workflow's export runs.
-      # The newest clued-migrate-halt record, if any, counts only when a run of this repository on main wrote it: any
-      # run, a pull request's included, can upload an artifact under that name. Anything it cannot read leaves no
-      # list: the next push plans again.
+      # The newest whimwren-migrate-halt record (before one exists, the older clued-migrate-halt), if any, counts only
+      # when a run of this repository on main wrote it: any run, a pull request's included, can upload an artifact under
+      # that name. Anything it cannot read leaves no list: the next push plans again.
       - name: Plan the pending migrations
         id: plan
         timeout-minutes: 5
@@ -81,11 +81,16 @@ jobs:
             psql "$database_url" -v ON_ERROR_STOP=1 -X -q -tA -c 'begin read only' -f supabase/production-schema/applied.sql -c 'commit' \
             > "$work/history.json"
           halt=()
-          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=clued-migrate-halt&per_page=100" \
-            --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          # Rename transition: the record is whimwren-migrate-halt; one an earlier run left as clued-migrate-halt still counts
+          # when no record under the new name exists (any new-name record is newer than every old-name one).
+          for halt_name in whimwren-migrate-halt clued-migrate-halt; do
+            run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$halt_name&per_page=100" \
+              --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+            [ -z "$run_id" ] || break
+          done
           if [ -n "$run_id" ]; then
             [[ "$run_id" =~ ^[0-9]+$ ]]
-            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name clued-migrate-halt --dir "$work/halt"
+            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "$halt_name" --dir "$work/halt"
             halt=(--halt "$work/halt/migrate-halt.json")
           fi
           list=$(node scripts/migration-ledger.mjs plan --history "$work/history.json" "${halt[@]}")

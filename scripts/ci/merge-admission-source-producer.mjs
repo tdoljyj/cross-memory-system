@@ -10,7 +10,7 @@ export const NATURAL_EVENT_SCHEMA='clued.merge-admission-natural-source-event/1'
 export const NATURAL_DIRECTORY='.clued-r9-source-events';
 export const NATURAL_ARTIFACT_SCHEMA='clued.merge-admission-natural-artifact/1';
 export const NATURAL_INTAKE_PROTOCOL=Object.freeze({event_schema:NATURAL_EVENT_SCHEMA,artifact_schema:NATURAL_ARTIFACT_SCHEMA,
-  artifact_name:'clued-r9-natural-source-RUN-ATTEMPT-JOB',file:'natural-packet.json',
+  artifact_name:'whimwren-r9-natural-source-RUN-ATTEMPT-JOB',file:'natural-packet.json',
   authentication:'actual Native artifact/run/attempt/job and accepted executed source/role proof; never a JSON flag',
   population:'local producer closure only; complete Native/manual/Owner/holder and reference populations remain separate'});
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x)?x:null;

@@ -25,9 +25,9 @@ export function fixture(options={}){
   // the normal credential both hold drive.metadata.readonly, so both list them.
   for(const entry of options.owner??[]) files.set(entry.id,{...entry,isAppAuthorized:false});
   const mutation={operation:'create',target_kind:'file',destination_path:root+'/track/new.txt',content:'hello cloud',...options.mutation};
-  const descriptor={contract:'clued.storage-job-execution/1',owner_id:ids.owner,job_id:ids.job,connection_id:ids.connection,request_digest:'a'.repeat(64),
+  const descriptor={contract:'whimwren.storage-job-execution/1',owner_id:ids.owner,job_id:ids.job,connection_id:ids.connection,request_digest:'a'.repeat(64),
     provider:'google-drive',provider_subject:'subject',credential_version:1,mutation,
-    profile:{registration_status:'registered',profile_id:ids.profile,profile_version:'cloud/1',policy_version:'clued.resource-center-mutation-policy/1',
+    profile:{registration_status:'registered',profile_id:ids.profile,profile_version:'cloud/1',policy_version:'whimwren.resource-center-mutation-policy/1',
       managed_root:root,allowed_root_children:['track']},root_folder_id:'root',root_parent_id:'parent',scan_roots:[{folder_id:'parent',path:'G:/My Drive'}]};
   const authority={artifact_id:null,artifact_role:'clued_resource',governance_class:'ordinary',delete_authority:false,
     authority_version:'authority/1',currentness_identity:'decision/1',workspace_version:'workspace/1'};

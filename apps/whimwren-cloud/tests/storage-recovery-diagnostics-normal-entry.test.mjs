@@ -106,7 +106,7 @@ test("a queued overlap already denied by the database keeps its reason without a
       calls.push(input.action);
       if (input.action === "recovery_load") throw Error("not recoverable");
       assert.equal(input.action, "load");
-      return { contract: "clued.storage-job-execution/1", owner_id: randomUUID(), ...ref, status: "denied", intent_id: null,
+      return { contract: "whimwren.storage-job-execution/1", owner_id: randomUUID(), ...ref, status: "denied", intent_id: null,
         receipt_id: receipt, request_digest: "a".repeat(64), reason_code: "STORAGE_OBJECT_UNDER_REVIEW", execution_permitted: false };
     } });
   const result = await executor.run(ref);

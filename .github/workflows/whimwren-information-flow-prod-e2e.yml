@@ -58,7 +58,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: clued-information-flow-prod-e2e-${{ github.run_id }}
+          name: whimwren-information-flow-prod-e2e-${{ github.run_id }}
           path: ${{ env.CLOUD_APP }}/prod-e2e-evidence.json
           if-no-files-found: ignore
           retention-days: 90

@@ -27,6 +27,7 @@ function fixture() {
     if(name==='react')return React;
     if(name==='react/jsx-runtime')return {jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'fragment'};
     if(name==='next/link')return {__esModule:true,default:'a'};
+    if(name.endsWith('/worker/contract-id')){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../worker/contract-id.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports});return exports;}
     if(name.endsWith('/supabase-browser'))return {supabase:{auth}};
     throw Error(name);
   },fetch(url,options){

@@ -238,7 +238,7 @@ test("scope profiles: credential recovery fails unless the granted profile equal
 });
 
 // StorageNormalUse.v0.1 N1a (§2.3, §2.4): re-consent of an existing connection.
-const NORMAL_DISCLOSURE = "clued.storage-normal-use-disclosure/1";
+const NORMAL_DISCLOSURE = "whimwren.storage-normal-use-disclosure/1";
 test("re-consent: a normal start binds the requested profile and the confirmed disclosure to the attempt", async () => {
   const f = await fixture({ descriptor: { provider_scope_profile: "legacy" } });
   const url = new URL((await f.oauth.start(d.connection_id, false, "normal", { disclosure_version: NORMAL_DISCLOSURE })).authorization_url);
@@ -302,7 +302,7 @@ test("re-consent: a busy root or the refresh-token limit is a fixed reason, neve
 });
 
 // StorageFullCapability P7 (Decisions 746fd078, 6dc1cf20): re-consent to the full set.
-const FULL_DISCLOSURE = "clued.storage-full-scope-disclosure/1";
+const FULL_DISCLOSURE = "whimwren.storage-full-scope-disclosure/1";
 test("full credential recovery accepts an existing root while lower scopes still require its app grant",async()=>{
   for(const [profile,granted,ok] of [["full",fullScope,true],["normal",normalScope,false],["legacy",scope,false]]){
     const f=await fixture({descriptor:{purpose:"credential_recovery",provider_scope_profile:profile},tokens:{scope:granted},root:{isAppAuthorized:false}});

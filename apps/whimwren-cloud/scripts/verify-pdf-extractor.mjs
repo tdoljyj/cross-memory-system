@@ -29,7 +29,7 @@ export function verifyPdfExtractorCheck({ expected, status, body, notBefore }) {
       !(Date.parse(body?.checked_at ?? '') >= notBefore - 5_000)) errors.push('pdf_extractor_check_not_fresh');
   if (!expected) errors.push('repository_extractor_contract_missing');
   if (status !== 200) errors.push(`pdf_extractor_check_http_${status}`);
-  if (body?.contract !== 'clued.storage-pdf-extractor-check/1') errors.push('pdf_extractor_check_contract_invalid');
+  if (body?.contract !== 'whimwren.storage-pdf-extractor-check/1') errors.push('pdf_extractor_check_contract_invalid');
   if (body?.status !== 'ok') errors.push(`pdf_extractor_check_${typeof body?.code === 'string' && /^[a-z_]{1,64}$/.test(body.code) ? body.code : 'failed'}`);
   if (expected && (body?.extractor?.contract !== expected.contract || body?.extractor?.version !== expected.version)) {
     errors.push('pdf_extractor_version_mismatch');

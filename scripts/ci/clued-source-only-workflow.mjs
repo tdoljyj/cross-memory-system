@@ -13,10 +13,10 @@ const freeze=value=>{if(value&&typeof value==='object'){for(const child of Objec
 // pins carry no current Host/TTL/Operator/installation acceptance or permission.
 export const SOURCE_ONLY_METADATA_PINS=freeze({
   '.github/workflows/whimwren-handover-external-qualification.yml':{
-    blob:'724c07c4f36d42d56795fa06dad7fd6cc31b349d',
-    source_sha256:'48ac3f0a459268ecf6a95001ebd3a860bd866bccbfc0dbb985b5680ef1c16308',
-    workflow_definition_sha256:'bfe3ba48b4c0d1a5fa14804f94f85f58cb15352cbf0c33b5c3f59620d33ad241',
-    job_id:'qualify',full_role_sha256:'eb630ac84d675e8f317e79a9f37c8234aa8197b3cc01e87b9f14a0c19207eac0'},
+    blob:'1553845a2bbf3b6faf6f03db162567abd69d6d09',
+    source_sha256:'078afa9deb3423443bc1559137b66bba5e0d9110feda0200100334a7fd844bea',
+    workflow_definition_sha256:'a558869f34d5c638b79dd63f151a20f811664d5060d3cf8b1f98977b0bd2b592',
+    job_id:'qualify',full_role_sha256:'279ff27fbb47c76be9b2c1304a8cae655a8c8cc08ad18faeec25ab12733a463b'},
   '.github/workflows/whimwren-handover-disposable-idle.yml':{
     blob:'a7c84c2e7d615f4c677cbf5e62d104e5dba970fb',
     source_sha256:'d89bf7c250eb92a86d1816f952b26f1f375a1fdc6e03e80dc2bb2af7dc215ebe',

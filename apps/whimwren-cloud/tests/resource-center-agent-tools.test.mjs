@@ -177,7 +177,7 @@ test('only server-returned same-job references schedule fixed executor, inspect 
     assert.equal(body.p_issuer_hash, createHash('sha256').update(secret).digest('hex'));
     if (body.p_input.action === 'recovery_load') return Response.json({ error: 'not_recoverable' }, { status: 403 });
     assert.deepEqual(body.p_input, { ...ref, action: 'load' });
-    return Response.json({ ...ref, contract: 'clued.storage-job-execution/1', owner_id: ref.connection_id, request_digest: 'a'.repeat(64), status: 'committed' });
+    return Response.json({ ...ref, contract: 'whimwren.storage-job-execution/1', owner_id: ref.connection_id, request_digest: 'a'.repeat(64), status: 'committed' });
   };
   try {
     const ctx = { waitUntil: p => pending.push(p) };

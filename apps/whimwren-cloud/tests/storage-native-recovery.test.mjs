@@ -24,7 +24,7 @@ for (const expiredReader of [false, true]) test("Native semantic recovery resolv
   const current = { id: "file", name: "before.txt", parents: ["root"], version: "99", trashed: false,
     explicitlyTrashed: false, mimeType: "text/plain", headRevisionId: "revision", sha256Checksum: "a".repeat(64) };
   const mutation = { operation: "rename", target_kind: "file", source_path: "/root/before.txt", destination_path: "/root/after.txt", source_file_version: "1" };
-  const attempt = { contract: "clued.storage-modify-attempt/1", operation: "rename", intent_id: intent,
+  const attempt = { contract: "whimwren.storage-modify-attempt/1", operation: "rename", intent_id: intent,
     provider_file_id: "file", parent_id: "root", source_parent_id: "root", source_path: mutation.source_path,
     destination_path: mutation.destination_path, source_file_version: "1" };
   const descriptor = { ...context, ...ref, status: "recovery_only", intent_id: intent, version: 3,
@@ -36,7 +36,7 @@ for (const expiredReader of [false, true]) test("Native semantic recovery resolv
     credential_envelope: await vault.seal(JSON.stringify({ token_type: "Bearer", access_token: "synthetic-native-semantic-access", refresh_token: "synthetic-native-refresh-token",
       scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly",
       expires_at_ms: Date.now() + (expiredReader ? -60000 : 3600000) }), context) };
-  if (expiredReader) descriptor.recovery_reader = { contract: "clued.storage-recovery-reader/1", connection_id: context.connection_id,
+  if (expiredReader) descriptor.recovery_reader = { contract: "whimwren.storage-recovery-reader/1", connection_id: context.connection_id,
     credential_version: 1, connection_version: 1, auth_generation: 1, policy_id: randomUUID(), policy_generation: 1, scope_digest: "b".repeat(64), profile_version: 1 };
   const env = { SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "synthetic-public-key",
     WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true",
@@ -116,7 +116,7 @@ test(`Native ${targetKind} create absence uses the original job and live read au
       scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly",
       expires_at_ms: Date.now() + 3600000 }), context) };
   if (outcome !== "legacy_cancelled") {
-    descriptor.recovery_reader = { contract: "clued.storage-recovery-reader/1", connection_id: context.connection_id,
+    descriptor.recovery_reader = { contract: "whimwren.storage-recovery-reader/1", connection_id: context.connection_id,
       credential_version: 4, connection_version: 2, auth_generation: 1, policy_id: randomUUID(), policy_generation: 1,
       scope_digest: "b".repeat(64), profile_version: 1 };
     descriptor.conflict_absence = { closed_version: 3, source_receipt_id: source };

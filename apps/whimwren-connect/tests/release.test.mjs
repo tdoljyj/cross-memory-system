@@ -267,7 +267,7 @@ test('Connect joins the existing main production release after its Grant and mai
   // itself trip the done-row check of scripts/whimwren-rename-coverage.mjs that forbids the old literal.
   assert.equal(workflowSource.includes(['kooyumi', 'connect'].join('-')), false, 'no source reference may name the old connect directory');
   const ordered = ['Verify and build Whimwren Connect release source', 'Verify database prerequisites and record projection state',
-    'Consume the Owner Grant for this commit', 'Deploy Clued PDF extractor Worker', 'Deploy Clued production Worker',
+    'Consume the Owner Grant for this commit', 'Deploy Whimwren PDF extractor Worker', 'Deploy Whimwren production Worker',
     'Wait until production serves this commit', 'Verify production serves the repository Agent contract',
     'Verify the PDF extractor service binding', 'Deploy Whimwren Connect Worker', 'Verify Whimwren Connect production release',
     'Verify projection currentness after deployment'].map(index);

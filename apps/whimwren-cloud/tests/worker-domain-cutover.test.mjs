@@ -75,6 +75,8 @@ function fakeActions({ runId, run, record, jobs = [] }) {
       return reply(zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.length));
     }
     const at = String(url).slice('https://api.example/repos/o/r'.length);
+    // A predecessor-name record was uploaded before the artifact rename: recover finds it under the old name only.
+    if (at === '/actions/artifacts?name=whimwren-cloud-worker-versions&per_page=100') return reply({ total_count: 0, artifacts: [] });
     if (at === '/actions/artifacts?name=clued-cloud-worker-versions&per_page=100') return reply({ total_count: 1, artifacts: [artifact] });
     if (/^\/actions\/artifacts\/11\/zip$/.test(at)) return reply(null, 302, { location: 'https://blob.example/11' });
     if (/^\/actions\/runs\/\d+\/attempts\/\d+\/jobs\?per_page=100$/.test(at)) return reply({ jobs });
