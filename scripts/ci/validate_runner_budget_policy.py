@@ -439,7 +439,7 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b",
         "jobs": {
             "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c",
-            "rollback": "31326d0d32d8e384530f2e19f1fb9459f0bf1c7615da7e052f998702066343cf"
+            "rollback": "dd56d2eaaa7c312daee3fd0685556fa4e2e55609ea6853ea292acf22b2881b1c"
         }
     },
     # Task 6794b63f（PLAN-6794b63f-runner-loss-rollback-20261211 2.2）：发布运行结束而不成功（含 runner 丢失、强制取消）时，
@@ -561,13 +561,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 作业数不增（was ae4592a4… / 控制段不变 / 1a183e8d…）。
  # 任务 25282558（PR-A 逐环演算门）：fleet-accept 交付分支先核 pwsh 在场，缺则以 FLEET_RINGWALK_PWSH_MISSING 拒；
  # 遗留债务行逐字不动，控制段不变、作业数不增（was 85efdd61… / 控制段不变 / 6d47eba2…）。
+ # 任务 b9f75f0e（令牌步骤环境隔离）：release 与 rollback 两作业的带令牌步骤置空 NODE_OPTIONS、node 取自步骤输出，各加一个
+ # 捕获步骤；遗留债务行逐字不动，控制段不变、作业数不增（was 8fb08705… / 控制段不变 / rollback 31326d0d…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': 'a8067f1d9b92976893d5f8f73a155dd710b1be0232b3d3d965e5c117cc8bd826',
+                                       'workflow_sha256': '593c11ee48a3f53cf574f42bf7388df1e4bf2b3185c50f8fb23b3da1fb96744d',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b',
-                                                     'jobs': {'release': '8fb08705433d04193c33a7d48a4adfbe227db9320aa771a2f10bb20ee492327a'}}},
+                                                     'jobs': {'release': '4a690492eb61f3eee4ff2b9a4e8df0004169d12fb5c589fc010746be3d2c38c5'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',

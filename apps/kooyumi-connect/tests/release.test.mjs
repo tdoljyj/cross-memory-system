@@ -271,7 +271,8 @@ test('Connect joins the existing main production release after its Grant and mai
     assert.equal(steps[index(name)].if, "${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}");
   }
   const deploy = steps[index('Deploy Kooyumi Connect Worker')];
-  assert.match(deploy.run, /wrangler deploy "\$RUNNER_TEMP\/kooyumi-connect-build\/worker\.mjs"/);
+  assert.match(deploy.run, /node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy "\$RUNNER_TEMP\/kooyumi-connect-build\/worker\.mjs"/);
+  assert.match(deploy.run, /"\$CLUED_NODE_BIN"/);
   assert.match(deploy.run, /--config \.\.\/kooyumi-connect\/wrangler\.production\.jsonc --no-bundle --keep-vars/);
   assert.equal(deploy.env.CLOUDFLARE_API_TOKEN, '${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
   assert.equal(deploy.env.CLOUDFLARE_ACCOUNT_ID, '${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}');

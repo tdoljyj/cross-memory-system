@@ -417,8 +417,10 @@ test('production release deploys the PDF extractor Worker first and verifies the
   // Same deploy token and account as the main Worker; no vars, secrets or extra flags for the extractor.
   assert.match(steps[extractor], /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 \}\}/);
   assert.match(steps[extractor], /CLOUDFLARE_ACCOUNT_ID: \$\{\{ vars\.CLUED_CLOUDFLARE_ACCOUNT_ID \}\}/);
-  assert.match(steps[extractor], /\n        run: npx wrangler deploy --config wrangler\.pdf-extractor\.jsonc\n?$/);
-  assert.match(steps[main], /npx wrangler deploy --config wrangler\.production\.jsonc --keep-vars/);
+  // b9f75f0e: the deploys spawn wrangler through the captured node and the
+  // lockfile-installed CLI, never through npx or PATH.
+  assert.match(steps[extractor], /\n        run: '"\$CLUED_NODE_BIN" "\$GITHUB_WORKSPACE\/apps\/clued-cloud\/node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy --config wrangler\.pdf-extractor\.jsonc'\n?$/);
+  assert.match(steps[main], /"\$CLUED_NODE_BIN" "\$GITHUB_WORKSPACE\/apps\/clued-cloud\/node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy --config wrangler\.production\.jsonc --keep-vars/);
   assert.match(steps[verify], /\n        if: \$\{\{ inputs\.mode == 'deploy' \|\| inputs\.mode == 'release' \}\}\n/);
   assert.match(steps[verify], /node scripts\/verify-pdf-extractor\.mjs --evidence-out \.sites-runtime\/release-evidence\/pdf-extractor\.json/);
   assert.match(productionWorkflow, /release-evidence\/pdf-extractor\.json\n/);
@@ -1276,7 +1278,15 @@ function stepOutputs(step) {
       stepOutputCache.set(step.name, Object.fromEntries(fs.readFileSync(output, 'utf8').split('\n').filter(Boolean)
         .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])));
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      // Windows: the just-spawned shell's exit handle and the AV scan can hold the
+      // fresh directory for a moment; retry briefly before calling it a failure.
+      for (let attempt = 0; ; attempt++) {
+        try { fs.rmSync(dir, { recursive: true, force: true }); break; }
+        catch (error) {
+          if (attempt >= 9 || (error.code !== 'EPERM' && error.code !== 'EBUSY')) throw error;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+        }
+      }
     }
   }
   return stepOutputCache.get(step.name);
@@ -1568,12 +1578,13 @@ test('a failed deploy or post-deploy verification rolls the Workers back and the
   const migrated = simulateRelease({ mode: 'migrate', migrations: MIGRATION }, 'Apply the named migrations');
   assert.ok(!migrated.rolledBack && !migrated.ran.some((name) => /^Deploy /.test(name)));
   // Task 57445713: the rollback command is the rollback job's step, word for word.
+  // b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
   const step = rollbackSteps.find((s) => s.name === ROLLBACK_STEP);
-  assert.match(step.text, /node scripts\/release-worker-versions\.mjs rollback --from \.sites-runtime\/release-evidence\/worker-versions\.json --out \.sites-runtime\/release-evidence\/worker-rollback\.json/);
+  assert.match(step.text, /"\$CLUED_NODE_BIN" scripts\/release-worker-versions\.mjs rollback --from \.sites-runtime\/release-evidence\/worker-versions\.json --out \.sites-runtime\/release-evidence\/worker-rollback\.json/);
   assert.match(step.text, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 \}\}/);
   const record = releaseSteps.find((s) => s.name === RECORD_STEP);
   assert.match(record.text, /RELEASE_MODE: \$\{\{ inputs\.mode \}\}/);
-  assert.match(record.text, /node scripts\/release-worker-versions\.mjs record --mode "\$RELEASE_MODE" --out \.sites-runtime\/release-evidence\/worker-versions\.json/);
+  assert.match(record.text, /"\$CLUED_NODE_BIN" scripts\/release-worker-versions\.mjs record --mode "\$RELEASE_MODE" --out \.sites-runtime\/release-evidence\/worker-versions\.json/);
   // Nothing on the release path may fail quietly; the only steps that may are the applied-history export.
   assert.deepEqual(releaseSteps.filter((s) => /continue-on-error/.test(s.text)).map((s) => s.name), APPLIED_EXPORT_STEPS);
   assert.deepEqual(rollbackSteps.filter((s) => /continue-on-error/.test(s.text)).map((s) => s.name), []);
@@ -1584,6 +1595,9 @@ test('a failed deploy or post-deploy verification rolls the Workers back and the
 
 // Review high 1: creating the queue is not undone by a Worker rollback. In
 // release mode the queue step only reads; a missing queue stops the release.
+// b9f75f0e: the step spawns wrangler through "$CLUED_NODE_BIN" and the
+// lockfile-installed cli.js, so the stand-in is that binary: every call is
+// logged and `queues info` fails as for a missing queue.
 test('release never creates the Storage job queue; deploy still creates a missing one', async () => {
   const step = releaseSteps.find((s) => s.name === QUEUE_STEP);
   const script = step.text.slice(step.text.indexOf('run: |\n') + 'run: |\n'.length)
@@ -1591,20 +1605,24 @@ test('release never creates the Storage job queue; deploy still creates a missin
   const dir = await mkdtemp(path.join(os.tmpdir(), 'release-queue-'));
   try {
     const calls = path.join(dir, 'calls');
-    // A stand-in npx: `queues info` fails as for a missing queue; every call is logged.
-    await writeFile(path.join(dir, 'npx'), `#!/usr/bin/env bash\necho "$*" >> "${calls.replaceAll('\\', '/')}"\n[ "$3" = info ] && exit 1\nexit 0\n`);
+    // A stand-in node: `$@` is the cli.js path plus the wrangler arguments;
+    // `queues info` fails as for a missing queue; every call is logged.
+    await writeFile(path.join(dir, 'node-bin'), `#!/usr/bin/env bash\necho "$*" >> "${calls.replaceAll('\\', '/')}"\n[ "$3" = info ] && exit 1\nexit 0\n`);
     const run = async (mode) => {
       await writeFile(calls, '');
-      const result = spawnSync('bash', ['-c', `chmod +x ./npx; PATH="$PWD:$PATH"; ${script}`], { cwd: dir, encoding: 'utf8',
+      const result = spawnSync('bash', ['-c', `chmod +x ./node-bin; CLUED_NODE_BIN=./node-bin GITHUB_WORKSPACE="$PWD"; ${script}`], { cwd: dir, encoding: 'utf8',
         env: { ...process.env, RELEASE_MODE: mode } });
       return { status: result.status, calls: (await readFile(calls, 'utf8')).trim().split('\n').filter(Boolean) };
     };
+    // The logged call is the absolute cli.js path plus the wrangler arguments;
+    // the CLI tail is the part the workflow pins, not the temp directory prefix.
+    const tail = (call) => call.slice(call.lastIndexOf('wrangler-dist/cli.js '));
     const release = await run('release');
     assert.notEqual(release.status, 0);
-    assert.deepEqual(release.calls, ['wrangler queues info clued-storage-jobs']);
+    assert.deepEqual(release.calls.map(tail), ['wrangler-dist/cli.js queues info clued-storage-jobs']);
     const deploy = await run('deploy');
     assert.equal(deploy.status, 0);
-    assert.deepEqual(deploy.calls, ['wrangler queues info clued-storage-jobs', 'wrangler queues create clued-storage-jobs']);
+    assert.deepEqual(deploy.calls.map(tail), ['wrangler-dist/cli.js queues info clued-storage-jobs', 'wrangler-dist/cli.js queues create clued-storage-jobs']);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -1672,7 +1690,8 @@ test('only deploy and release get the longer job timeout; every other mode keeps
 // so it reads nothing again, waits no propagation window and raises no
 // "rolled back" alarm for a run that never touched production.
 test('a failure before the first deploy step runs no rollback; from the first deploy on every failure does', () => {
-  const firstDeploy = releaseSteps.find((s) => /\bwrangler deploy\b/.test(s.text));
+  // b9f75f0e: the first deploy spawns the lockfile-installed CLI, not `npx wrangler`.
+  const firstDeploy = releaseSteps.find((s) => /wrangler-dist\/cli\.js" deploy\b/.test(s.text));
   assert.equal(firstDeploy?.name, DEPLOY_STEPS[0]);
   for (const mode of ['deploy', 'release']) {
     for (const failAt of ['Consume the Owner Grant for this commit', QUEUE_STEP]) {
@@ -2433,7 +2452,7 @@ function releasePathFiles() {
   const named = (text, dir) => {
     const out = [];
     for (const line of text.split('\n')) {
-      for (const match of line.matchAll(/(?:^|[\s;&|(])node\s+((?:--[\w-]+(?:=\S+)?\s+)*)([^\s;&|)]+(?:\s+[^\s;&|)-][^\s;&|)]*)*)/g)) {
+      for (const match of line.matchAll(/(?:^|[\s;&|('])(?:node|"\$CLUED_NODE_BIN")\s+((?:--[\w-]+(?:=\S+)?\s+)*)([^\s;&|)]+(?:\s+[^\s;&|)-][^\s;&|)]*)*)/g)) {
         for (const token of match[2].split(/\s+/).map((t) => t.replace(/["']/g, ''))) {
           if (/\.(?:mjs|cjs|js|ts)$/.test(token)) out.push(...expand(dir, token));
         }
@@ -2729,6 +2748,77 @@ test('every workflow step after npm ci that carries a production secret clears B
   }
   const missing = secretSteps.filter((step) => step.env?.BASH_ENV !== '').map((step) => `${step.job}: ${step.name ?? step.run ?? step.uses}`);
   assert.deepEqual(missing, [], `these steps carry a secret after npm ci without BASH_ENV: '': ${missing.join(', ')}`);
+});
+
+// b9f75f0e (PLAN-b9f75f0e-deploy-token-env §1, §3): the steps that carry a
+// Cloudflare token run after dependency code an earlier step already ran. A
+// NODE_OPTIONS an earlier step put into GITHUB_ENV preloads code into them,
+// and a node or npx resolved through PATH may resolve to code an earlier step
+// planted through GITHUB_PATH. Like the BASH_ENV rule above, every step that
+// carries a secret after its job's dependency install clears NODE_OPTIONS and
+// BASH_ENV in its own env (a step's env wins over GITHUB_ENV); every step that
+// carries a Cloudflare token and spawns a program calls node through
+// "$CLUED_NODE_BIN" — a step output written by an id'd capture step before the
+// job's dependency install, which later dependency code cannot rewrite (a
+// GITHUB_ENV variable it can) — and spawns wrangler through the lockfile-
+// installed cli.js the recovery script itself spawns (npxWrangler), never
+// through npx.
+test('every secret-carrying step after npm ci isolates NODE_OPTIONS and the Cloudflare token steps pin node and wrangler', async () => {
+  const SECRET = /\bsecrets\.[A-Za-z_][A-Za-z0-9_]*/;
+  const CLOUDFLARE = /\bsecrets\.[A-Za-z_0-9]*CLOUDFLARE[A-Za-z_0-9]*/;
+  const carries = (value, pattern = SECRET) => value != null && pattern.test(typeof value === 'string' ? value : JSON.stringify(value));
+  const workflow = createRequire(import.meta.url)('yaml').parse(productionWorkflow);
+  const jobs = Object.entries(workflow.jobs);
+  const allSteps = jobs.flatMap(([id, job]) => (job.steps ?? []).map((step) => ({ ...step, job: id, steps: job.steps ?? [] })));
+  const install = (step) => typeof step.run === 'string' && /\bnpm ci\b|\bci-deps\.mjs install\b/.test(step.run);
+  // The same cutoff as the BASH_ENV rule: a job's steps after its install,
+  // any job, any new secret-carrying step included.
+  const secretSteps = jobs.flatMap(([id, job]) => {
+    const steps = job.steps ?? [];
+    const first = steps.findIndex(install);
+    return first < 0 ? [] : steps.slice(first + 1)
+      .filter((step) => carries(step.env) || carries(step.run) || carries(step.with))
+      .map((step) => ({ ...step, job: id, steps }));
+  });
+  const tokenSteps = allSteps.filter((step) => carries(step.env, CLOUDFLARE) || carries(step.run, CLOUDFLARE) || carries(step.with, CLOUDFLARE));
+  assert.equal(tokenSteps.length, 10, `the Cloudflare token steps: ${tokenSteps.map((step) => `${step.job}: ${step.name}`).join(', ')}`);
+  for (const step of secretSteps) {
+    const where = `${step.job}: ${step.name ?? step.run ?? step.uses}`;
+    assert.equal(step.env?.NODE_OPTIONS, '', `${where} must clear NODE_OPTIONS`);
+    assert.equal(step.env?.BASH_ENV, '', `${where} must clear BASH_ENV`);
+  }
+  // The wrangler CLI path is not hand-copied: the recovery script spawns
+  // exactly ../node_modules/wrangler/wrangler-dist/cli.js (npxWrangler), and
+  // wrangler is a dependency pinned in package.json (the lock pins its version).
+  const wranglerSource = await readFile(new URL('../scripts/release-worker-versions.mjs', import.meta.url), 'utf8');
+  const cliPath = /new URL\('\.\.\/(node_modules\/wrangler\/wrangler-dist\/cli\.js)'/.exec(wranglerSource)?.[1];
+  assert.ok(cliPath, 'npxWrangler must spawn the lockfile-installed cli.js');
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.ok(pkg.devDependencies?.wrangler ?? pkg.dependencies?.wrangler, 'wrangler is a pinned dependency of apps/clued-cloud');
+  const cliNeedle = `"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/${cliPath}"`;
+  for (const step of tokenSteps) {
+    const where = `${step.job}: ${step.name}`;
+    assert.equal(typeof step.run, 'string', `${where} is a bash run step`);
+    assert.doesNotMatch(step.run, /\bnpx\b/, `${where} must not resolve a program through npx`);
+    const spawns = /(^|\n|\s)node\s|\bwrangler\b/.test(step.run);
+    if (/\bwrangler\b/.test(step.run)) assert.ok(step.run.includes(cliNeedle), `${where} must spawn wrangler through ${cliNeedle}`);
+    if (!spawns) continue;
+    assert.ok(step.run.includes('"$CLUED_NODE_BIN"'), `${where} must spawn node through "$CLUED_NODE_BIN"`);
+    assert.doesNotMatch(step.run, /(^|\n|\s)node\s/, `${where} must not spawn a PATH-resolved node`);
+    assert.equal(step.env?.CLUED_NODE_BIN, '${{ steps.capture-node.outputs.path }}', `${where} must take CLUED_NODE_BIN from the capture step`);
+  }
+  // Each job with a token step captures node before its dependency install,
+  // into a step output (later dependency code cannot rewrite step outputs).
+  for (const job of new Set(tokenSteps.map((step) => step.job))) {
+    const entry = jobs.find(([id]) => id === job);
+    const steps = entry[1].steps ?? [];
+    const captures = steps.filter((step) => step.id && /command -v node/.test(step.run ?? ''));
+    assert.equal(captures.length, 1, `${job} must capture node exactly once`);
+    const [capture] = captures;
+    assert.equal(capture.run?.trimEnd(), `printf 'path=%s\\n' "$(command -v node)" >> "$GITHUB_OUTPUT"`, `${job}: the capture writes the step output path`);
+    assert.equal(capture['timeout-minutes'], 1, `${job}: the capture step is bounded`);
+    assert.ok(steps.indexOf(capture) < steps.findIndex(install), `${job}: the capture runs before the dependency install`);
+  }
 });
 
 // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.1, §1.3, §1.4). Every push to main and every hour,
@@ -3505,8 +3595,10 @@ test('6794b63f T6: deploy and release recover before the record, and the release
   const step = parsedReleaseStep(RECOVER_STEP);
   assert.ok(step, 'the release job has no recover step');
   assert.equal(step.if, "${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}");
-  assert.equal(step.run, 'node scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json');
-  assert.deepEqual(step.env, { BASH_ENV: '', GH_TOKEN: '${{ github.token }}', CLOUDFLARE_API_TOKEN: '${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}',
+  // b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
+  assert.equal(step.run, '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json');
+  assert.deepEqual(step.env, { BASH_ENV: '', CLUED_NODE_BIN: '${{ steps.capture-node.outputs.path }}', NODE_OPTIONS: '',
+    GH_TOKEN: '${{ github.token }}', CLOUDFLARE_API_TOKEN: '${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}',
     CLOUDFLARE_ACCOUNT_ID: '${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}' });
   const workers = await import('../scripts/release-worker-versions.mjs');
   const live = await import('../scripts/currentness-live-build.mjs');

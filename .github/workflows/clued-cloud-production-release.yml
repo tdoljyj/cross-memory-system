@@ -386,6 +386,8 @@ jobs:
       - name: Check least-privilege source credentials
         if: ${{ inputs.mode == 'source-capture' }}
         env:
+          # b9f75f0e: no dependency or earlier step may preload code into the token check.
+          NODE_OPTIONS: ''
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_STORAGE_SOURCE_DATABASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_STORAGE_SOURCE_CLOUDFLARE_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
@@ -779,6 +781,15 @@ jobs:
             < "$RUNNER_TEMP/clued-fleet-accept-input.json" 2>"$err") || true
           cat -- "$err" >&2
           printf '%s\n' "$answer" | node scripts/ci/clued-fleet-accept.mjs report --error-file "$err"
+      # b9f75f0e: before any dependency code runs, resolve node through the clean
+      # PATH and write it to a step output (later steps cannot rewrite outputs;
+      # a GITHUB_ENV variable they can). The token steps call "$CLUED_NODE_BIN".
+      - name: Capture the node binary for the token steps
+        id: capture-node
+        if: ${{ inputs.mode != 'fleet-accept' }}
+        timeout-minutes: 1
+        run: |
+          printf 'path=%s\n' "$(command -v node)" >> "$GITHUB_OUTPUT"
       - if: ${{ inputs.mode != 'backup' && inputs.mode != 'migrate' && inputs.mode != 'fleet-accept' && inputs.fleet_release_run == '' }}
         timeout-minutes: 10
         run: npm ci --ignore-scripts
@@ -787,6 +798,9 @@ jobs:
         env:
           # Task 57445713: past the dependency install, no step holding a secret lets a GITHUB_ENV BASH_ENV run first.
           BASH_ENV: ''
+          # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_STORAGE_SOURCE_DATABASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_STORAGE_SOURCE_CLOUDFLARE_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
@@ -794,7 +808,7 @@ jobs:
           REQUEST_DIGEST: ${{ inputs.source_request_digest }}
         run: |
           mkdir -p .sites-runtime/storage-client-source
-          node scripts/storage-client-registration-source.mjs \
+          "$CLUED_NODE_BIN" scripts/storage-client-registration-source.mjs \
             --request-id "$REQUEST_ID" \
             --expected-request-digest "$REQUEST_DIGEST" \
             --expected-release-sha "$GITHUB_SHA" \
@@ -841,6 +855,8 @@ jobs:
         env:
           # Task 57445713: past the dependency install, no step holding a secret lets a GITHUB_ENV BASH_ENV run first.
           BASH_ENV: ''
+          # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
+          NODE_OPTIONS: ''
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
         run: |
           mkdir -p .sites-runtime/release-evidence
@@ -853,6 +869,8 @@ jobs:
           # Task 57445713: bash sources BASH_ENV before the step's own script; one put into
           # GITHUB_ENV by earlier dependency code must not run next to the deploy token.
           BASH_ENV: ''
+          # b9f75f0e: no dependency or earlier step may preload code into the token check.
+          NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: |
@@ -868,10 +886,13 @@ jobs:
         timeout-minutes: 40
         env:
           BASH_ENV: ''
+          # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json
+        run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json'
       # Before the grant and the first change to the Workers: the version each one
       # serves and the commit the public edge serves (main /healthz, Connect
       # smoke), so a failed deploy or verification below rolls back to exactly
@@ -887,9 +908,12 @@ jobs:
         env:
           RELEASE_MODE: ${{ inputs.mode }}
           BASH_ENV: ''
+          # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/release-worker-versions.mjs record --mode "$RELEASE_MODE" --out .sites-runtime/release-evidence/worker-versions.json
+        run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs record --mode "$RELEASE_MODE" --out .sites-runtime/release-evidence/worker-versions.json'
       # Task 6794b63f: the record leaves the runner before the grant and every deploy, under one fixed name, so a run
       # cut off later (runner lost, force-cancelled) is recovered without it: clued-cloud-release-recover.yml and the
       # next release's opening recovery read it. No record off the runner, no change to any Worker.
@@ -941,18 +965,22 @@ jobs:
         env:
           RELEASE_MODE: ${{ inputs.mode }}
           BASH_ENV: ''
+          # b9f75f0e: node and wrangler are pinned to the captured binary and the
+          # lockfile-installed CLI; nothing resolves through PATH or npx.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           # The Worker's producer and consumer bindings need the queue before deploy.
-          if ! npx wrangler queues info clued-storage-jobs >/dev/null; then
+          if ! "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues info clued-storage-jobs >/dev/null; then
             # A Worker rollback would not remove a queue: release only reads.
             if [ "$RELEASE_MODE" = "release" ]; then
               echo "::error::clued-storage-jobs is missing or unreadable; release creates nothing a rollback cannot undo (use deploy)" >&2
               exit 1
             fi
-            npx wrangler queues create clued-storage-jobs
+            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues create clued-storage-jobs
           fi
       - name: Deploy Clued PDF extractor Worker
         id: first_deploy
@@ -960,22 +988,30 @@ jobs:
         timeout-minutes: 5
         env:
           BASH_ENV: ''
+          # b9f75f0e: node and wrangler are pinned to the captured binary and the
+          # lockfile-installed CLI; nothing resolves through PATH or npx.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         # StorageNormalUse §4.5 (Owner decision 7210e5a5): clued-storage-pdf parses
         # PDFs in its own isolate. It has no bindings, vars or secrets and no public
         # route, and is deployed first because the main Worker's PDF_EXTRACTOR
         # service binding names it.
-        run: npx wrangler deploy --config wrangler.pdf-extractor.jsonc
+        run: '"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.pdf-extractor.jsonc'
       - name: Deploy Clued production Worker
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 8
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
           BASH_ENV: ''
+          # b9f75f0e: node and wrangler are pinned to the captured binary and the
+          # lockfile-installed CLI; nothing resolves through PATH or npx.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy --config wrangler.production.jsonc --keep-vars
+        run: '"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.production.jsonc --keep-vars'
       - name: Wait until production serves this commit
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 4
@@ -998,10 +1034,14 @@ jobs:
         timeout-minutes: 5
         env:
           BASH_ENV: ''
+          # b9f75f0e: node and wrangler are pinned to the captured binary and the
+          # lockfile-installed CLI; nothing resolves through PATH or npx.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: >-
-          npx wrangler deploy "$RUNNER_TEMP/kooyumi-connect-build/worker.mjs"
+          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy "$RUNNER_TEMP/kooyumi-connect-build/worker.mjs"
           --config ../kooyumi-connect/wrangler.production.jsonc --no-bundle --keep-vars
       - name: Verify Kooyumi Connect production release
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
@@ -1017,6 +1057,8 @@ jobs:
         env:
           # Task 57445713: past the dependency install, no step holding a secret lets a GITHUB_ENV BASH_ENV run first.
           BASH_ENV: ''
+          # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
+          NODE_OPTIONS: ''
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
         run: >-
           node scripts/projection-postflight.mjs
@@ -1064,6 +1106,8 @@ jobs:
         env:
           # Task 57445713: past the dependency install, no step holding a secret lets a GITHUB_ENV BASH_ENV run first.
           BASH_ENV: ''
+          # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
+          NODE_OPTIONS: ''
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
         run: node scripts/verify-currentness-transport.mjs --production --evidence-out .sites-runtime/release-evidence/currentness-attestation.json
       - name: Report an unconfirmed G6 attestation
@@ -1126,6 +1170,8 @@ jobs:
         env:
           # Task 57445713: past the dependency install, no step holding a secret lets a GITHUB_ENV BASH_ENV run first.
           BASH_ENV: ''
+          # b9f75f0e: no dependency or earlier step may preload code into a secret-carrying step.
+          NODE_OPTIONS: ''
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
         run: |
           set -euo pipefail
@@ -1163,7 +1209,7 @@ jobs:
     if: always() && needs.release.outputs.rollback == 'needed'
     runs-on: ubuntu-24.04
     # The steps' own timeouts (71) plus five minutes for the runner's set-up and post steps.
-    timeout-minutes: 76
+    timeout-minutes: 77
     # The deploy token is this environment's secret (deployment branches main only).
     environment: clued-release
     permissions:
@@ -1185,6 +1231,13 @@ jobs:
       - name: Configure job temporary storage
         timeout-minutes: 2
         uses: ./.github/actions/ci-temporary-storage
+      # b9f75f0e: as in the release job, node is resolved through the clean PATH
+      # before any dependency code runs and pinned to a step output.
+      - name: Capture the node binary for the token steps
+        id: capture-node
+        timeout-minutes: 1
+        run: |
+          printf 'path=%s\n' "$(command -v node)" >> "$GITHUB_OUTPUT"
       - name: Install the rollback dependencies
         timeout-minutes: 20
         # The one install entry, run from the checkout's root as in the previous-interfaces job above.
@@ -1201,9 +1254,12 @@ jobs:
         timeout-minutes: 35
         env:
           BASH_ENV: ''
+          # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/release-worker-versions.mjs rollback --from .sites-runtime/release-evidence/worker-versions.json --out .sites-runtime/release-evidence/worker-rollback.json
+        run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs rollback --from .sites-runtime/release-evidence/worker-versions.json --out .sites-runtime/release-evidence/worker-rollback.json'
       - name: Preserve rollback evidence
         if: ${{ always() }}
         timeout-minutes: 5
