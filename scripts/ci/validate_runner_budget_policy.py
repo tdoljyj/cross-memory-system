@@ -443,10 +443,12 @@ LONG_TERM_HOSTED_JOBS = {
         # affected-part-windows 带 WHIMWREN_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
         # affected-part-windows e28aacea…；control 与其余作业字节不变）。
         # 任务 d23c91c7（块 C）：affected-plan 的 summary 步列组级原因（整跑组、定向组），其余作业不变（原 affected-plan 7a80f194…）。
+        # Task f4ee9f52（Decision 81b7cb70）: the trivy DB overdue grace goes from 24 hours to 7 days (was trivy
+        # 0f7c1f97…; control and the other jobs keep their bytes).
         "control_sha256": "0d950acff5b89d7a32e0ec6c4679f88ad54186fe4e918e7e4895e4f1880a9f3e",
         "jobs": {
             "gitleaks": "d4447600e4c010be12e5c70174c44d26f1138fe39490297baa2cc2d0d0186b05",
-            "trivy": "0f7c1f97c834ea9085c62cac5b4aa30d8c9d395dc1337a982aae78f79ec8fa65",
+            "trivy": "07d998d9c76fbaea1ee0d7217fef40da1e67d53386f9488d658200650ab82731",
             "contract-placement": "c8ad2da6006a34ee923e4b16f84a682a07df19b5e2521693f84a33a5c25b5d9a",
             "affected-plan": "5d41b35bd3f6893f2ab7c24088a4027380feb9ea7705944d46790b6bffe62b75",
             # Task 1829cb40: affected-part and affected-part-windows bound with timeout-minutes 90 (Prepare declared Git step 10)
