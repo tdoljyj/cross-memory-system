@@ -6,9 +6,11 @@ import { type Session } from "@supabase/supabase-js";
 import { supabase } from "../supabase-browser";
 import "../contexts/contexts.css";
 import "../confirm/owner.css";
+import { type Beat, type FleetNode, type NodeStatus, type Train, type TrainView, isPublic, parseTrainView, privateRepository,
+  timestamp, trainAlerts, trainWarnings } from "./train-view";
 
-// The account setting carries the version the page showed. The resident
-// queue display is read independently from the merge slot list and setting.
+// The account setting carries the version the page showed. The train and compute sections (clued_merge_train_view_v1) are
+// read independently from the merge slot list and setting; their red and yellow lines are the pure functions of ./train-view.
 type Json = Record<string, unknown>;
 type Ordering = "fifo" | "priority";
 type Setting = { ordering: Ordering; version: number; isDefault: boolean; updatedAt: string | null };
@@ -16,18 +18,6 @@ type Entry = { claimId: string; title: string; state: string; position: number; 
   holder: string | null; autoPriority: number | null };
 type Queue = { ref: string; entries: Entry[] };
 type View = { setting: Setting; queues: Queue[] };
-type Timestamp = string | number | null;
-type NodeView = {
-  node: {
-    source: string | null; generation: number | null; consistent: boolean | null;
-    upgrade: { state: string; phase: string | null; since: Timestamp } | null;
-    selfcheck: { result: string; observedAt: Timestamp } | null;
-  };
-};
-type ResidentNode = {
-  name: string; silent: boolean; heartbeatAt: number; reportedState: string | null; view: NodeView | null;
-};
-type ResidentQueue = { observedAt: number; nodes: ResidentNode[] };
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const MESSAGES: Record<string, string> = {
   direct_human_session_required: "需要你本人直接登录 BeamingFace，授权给应用的登录不能查看或切换合并顺序。",
@@ -91,15 +81,10 @@ const MINUTE = 60_000;
 const SHANGHAI_TIME = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
-const HEARTBEAT_STATE: Record<string, string> = {
-  NORMAL: "正常", HALTED: "已停止", PAUSED: "已暂停", INTAKE_PAUSED: "暂停接新单", UNKNOWN: "未知",
-};
-const SELFCHECK: Record<string, string> = { PASS: "通过", FAIL: "未通过", STALE: "过期" };
-const UPGRADING = new Set(["WAITING_GRANT", "WAITING_DRAIN", "DEFERRED", "RUNNING", "ROLLING_BACK"]);
-
-function timestamp(value: unknown): number {
-  return typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : NaN;
-}
+const SIDE: Record<string, string> = { hosted: "托管机", node: "节点 runner" };
+const NODE_STATUS: Record<NodeStatus, string> = { in_shift: "在班", not_installed: "未装", delisted: "摘牌", off: "不在班" };
+const BATCH_STATE: Record<string, string> = { forming: "组批中", sealed: "已封批", waiting_checks: "等检查" };
+const MEMBER_STATE: Record<string, string> = { head: "队首", waiting: "等候" };
 
 function elapsed(at: number, now: number): string {
   return Number.isFinite(at) ? Math.max(0, Math.floor((now - at) / MINUTE)) + " 分钟" : "时长未知";
@@ -109,64 +94,70 @@ function timeLabel(at: number, now: number): string {
   return Number.isFinite(at) ? SHANGHAI_TIME.format(at) + "（" + elapsed(at, now) + "前）" : "时间未知";
 }
 
-function parseResidentQueue(value: Json): ResidentQueue {
-  const observedAt = timestamp(value.observed_at);
-  if (!Number.isFinite(observedAt) || !Array.isArray(value.nodes))
-    throw new RequestFailure("服务返回了无法识别的节点状态。");
-
-  const nodes = value.nodes.map((node: unknown): ResidentNode => {
-    if (!object(node) || typeof node.silent !== "boolean")
-      throw new RequestFailure("服务返回了无法识别的节点状态。");
-    const name = node.name ?? node.node_name;
-    const view = node.view;
-    if (typeof name !== "string")
-      throw new RequestFailure("服务返回了无法识别的节点状态。");
-    const normalizedView = object(view) && view.contract === "clued.merge-queue-node-view/1" ? {
-      node: object(view.node) ? view.node : {},
-    } as NodeView : null;
-    return {
-      name, silent: node.silent, heartbeatAt: timestamp(node.last_heartbeat_at),
-      reportedState: typeof node.reported_state === "string" ? node.reported_state : null, view: normalizedView,
-    };
-  });
-  return { observedAt, nodes };
+function visibilityLabel(visibility: string | null): string {
+  if (visibility === null || visibility === "") return "可见性读不到（按公开）";
+  return isPublic(visibility) ? "仓库公开" : visibility === "private" ? "仓库私有" : "仓库" + visibility;
 }
 
-function renderNodeDetails(node: ResidentNode, now: number) {
-  const facts = node.view?.node;
-  // Silence is a fact on the row, never a banner: a node that is not installed or was taken off duty is quiet by design.
+function renderBeat(beat: Beat, now: number) {
+  const placement = beat.placement;
+  const side = (value: string) => SIDE[value] ?? value;
+  return <>
+    <p>最近一拍 {timeLabel(beat.at, now)} · 结果 {beat.outcome} · {visibilityLabel(beat.visibility)}{beat.park ? " · 停放：" + beat.park : ""}</p>
+    {placement && <p className="context-muted">
+      落点：准入 {side(placement.admission)} · 一拍 {side(placement.trainBeat)} · 上车门轻三项 {side(placement.boarding)}
+      {" · 重套件 "}{side(placement.required)}{!isPublic(beat.visibility) && placement.required === "hosted" ? "（兜底）" : ""}
+    </p>}
+  </>;
+}
+
+function renderTrain(train: Train, now: number) {
+  return <div key={train.repository + ":" + train.branch}>
+    <p><strong>{train.repository} 的 {train.branch} 分支</strong></p>
+    {train.beat ? renderBeat(train.beat, now) : <p className="context-muted">还没有收到列车一拍的报告。</p>}
+    {train.batches.length > 0 && <ul>{train.batches.map((batch) => <li key={batch.id}>
+      批 {batch.id.slice(0, 8)} · {BATCH_STATE[batch.state] ?? batch.state} · 成员 {batch.members.map((pr) => "#" + pr).join("、")}
+      {Number.isFinite(batch.since) ? " · 已 " + elapsed(batch.since, now) : ""}
+    </li>)}</ul>}
+    {train.queue.length === 0 ? <p className="context-muted">现在没有成员排队。</p>
+      : <ol>{train.queue.map((member) => <li key={member.pr}>
+        #{member.pr} · {MEMBER_STATE[member.state] ?? member.state}
+        {Number.isFinite(member.queuedAt) ? " · 入队 " + elapsed(member.queuedAt, now) : ""}
+      </li>)}</ol>}
+  </div>;
+}
+
+// Silence is a fact on the row; only an in-shift node gone silent while the repository is private is a yellow line (train-view).
+function renderNode(node: FleetNode, now: number) {
   const heartbeat = !Number.isFinite(node.heartbeatAt) ? "尚无心跳"
     : node.silent ? "已 " + elapsed(node.heartbeatAt, now) + "没有心跳"
     : "心跳 " + timeLabel(node.heartbeatAt, now);
-  if (!facts) return <li key={node.name}>
-    {node.name} · {heartbeat}
-    {node.reportedState && " · 心跳报告" + (HEARTBEAT_STATE[node.reportedState] ?? node.reportedState)}
-    {" · 这台节点还没有上报队列视图"}
-  </li>;
-
-  const { upgrade, selfcheck } = facts;
+  const runner = node.runnerOnline === null ? "runner 读不到" : node.runnerOnline ? "合格 runner 在线" : "没有合格 runner 在线";
   return <li key={node.name}>
-    {node.name}
-    {facts.generation != null && " · 第 " + facts.generation + " 代"}
-    {facts.source && "（Source " + facts.source.slice(0, 12) + "）"}
-    {typeof facts.consistent === "boolean" && (facts.consistent ? " · 两侧版本一致" : " · 两侧版本不一致")}
-    {selfcheck && " · 自检" + (SELFCHECK[selfcheck.result] ?? "未知") + "（" + timeLabel(timestamp(selfcheck.observedAt), now) + "）"}
-    {" · "}{heartbeat}
-    {upgrade && typeof upgrade.state === "string" && UPGRADING.has(upgrade.state.toUpperCase()) &&
-      " · 升级中：" + (upgrade.phase ?? "等待阶段读数") + "（自 " + timeLabel(timestamp(upgrade.since), now) + "）"}
+    {node.name} · {NODE_STATUS[node.status]}
+    {node.generation !== null && " · 第 " + node.generation + " 代"}
+    {Number.isFinite(node.selfcheckAt) && " · 自检 " + timeLabel(node.selfcheckAt, now)}
+    {" · "}{heartbeat}{" · "}{runner}
   </li>;
 }
 
-function renderResidentStatus(queue: ResidentQueue) {
-  const { observedAt: now, nodes } = queue;
+function renderTrainView(view: TrainView) {
+  const now = view.observedAt;
+  const alerts = trainAlerts(view), warnings = trainWarnings(view);
+  const hard = privateRepository(view);
   return <>
-    <section aria-label="节点（算力）">
-      <p className="context-muted">合入由托管列车执行，不常驻；下面是节点读数。</p>
+    <section aria-label="列车">
+      <h2>托管列车（不常驻）</h2>
+      <p className="context-muted">合入由托管列车执行，不常驻；下面是列车与算力读数。</p>
+      {view.trains.length === 0 ? <p className="context-muted">还没有收到列车一拍的报告。</p> : view.trains.map((train) => renderTrain(train, now))}
+      {alerts.map((line) => <p role="alert" key={line}>{line}</p>)}
     </section>
-    <section aria-label="节点">
-      <h2>节点</h2>
-      {nodes.length ? <ul>{nodes.map(node => renderNodeDetails(node, now))}</ul>
+    <section aria-label="算力">
+      <h2>{view.qualified === null ? "在班合格节点台数读不到" : "在班合格节点 " + view.qualified + " 台"}</h2>
+      <p className="context-muted">{hard ? "仓库私有：在班合格节点是合入硬前提。" : "仓库公开：只作信息。"}</p>
+      {view.nodes.length ? <ul>{view.nodes.map((node) => renderNode(node, now))}</ul>
         : <p className="context-muted">没有节点读数。</p>}
+      {warnings.map((line) => <p role="status" key={line}>{line}</p>)}
     </section>
   </>;
 }
@@ -175,13 +166,13 @@ export default function MergeQueuePage() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<View | null>(null);
-  const [resident, setResident] = useState<ResidentQueue | "unavailable" | null>(null);
+  const [train, setTrain] = useState<TrainView | "unavailable" | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const current = useRef<Session | null>(null);
   const epoch = useRef(0);
-  const residentRequest = useRef<number | null>(null);
+  const trainRequest = useRef<number | null>(null);
 
   useEffect(() => {
     const lifetime = epoch;
@@ -192,7 +183,7 @@ export default function MergeQueuePage() {
       current.current = next; setSession(next); setReady(true);
       if (!changed) return;
       ++epoch.current;
-      setView(null); setResident(null); setError(""); setNotice(""); setWorking(false);
+      setView(null); setTrain(null); setError(""); setNotice(""); setWorking(false);
     });
     return () => { disposed = true; ++lifetime.current; data.subscription.unsubscribe(); };
   }, []);
@@ -208,9 +199,9 @@ export default function MergeQueuePage() {
     function syncPolling() {
       clearInterval(timer);
       if (document.hidden) return;
-      void loadResident();
+      void loadTrain();
       timer = setInterval(() => {
-        if (!document.hidden) void loadResident();
+        if (!document.hidden) void loadTrain();
       }, MINUTE);
     }
     syncPolling();
@@ -222,17 +213,17 @@ export default function MergeQueuePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.user.id]);
 
-  async function loadResident() {
+  async function loadTrain() {
     const generation = epoch.current;
-    if (!current.current || residentRequest.current === generation) return;
-    residentRequest.current = generation;
+    if (!current.current || trainRequest.current === generation) return;
+    trainRequest.current = generation;
     try {
-      const value = parseResidentQueue(await rpc("clued_merge_queue_resident_v1", {}));
-      if (epoch.current === generation) setResident(value);
+      const value = parseTrainView(await rpc("clued_merge_train_view_v1", {}));
+      if (epoch.current === generation) setTrain(value);
     } catch {
-      if (epoch.current === generation) setResident("unavailable");
+      if (epoch.current === generation) setTrain("unavailable");
     } finally {
-      if (residentRequest.current === generation) residentRequest.current = null;
+      if (trainRequest.current === generation) trainRequest.current = null;
     }
   }
 
@@ -275,9 +266,9 @@ export default function MergeQueuePage() {
     <h1>合并排队</h1>
     {!ready ? <p role="status">正在读取登录状态…</p> : !session ? <p><Link href="/">登录 BeamingFace</Link> 后管理合并排队。</p> : <>
       <p className="context-muted">已登录 {session.user.email || session.user.id}</p>
-      {resident === null ? <p role="status">正在读取节点状态…</p>
-        : resident === "unavailable" ? <p role="status">暂时读不到节点状态</p>
-        : renderResidentStatus(resident)}
+      {train === null ? <p role="status">正在读取列车与算力…</p>
+        : train === "unavailable" ? <p role="status">暂时读不到列车与算力</p>
+        : renderTrainView(train)}
       <section aria-label="合并顺序" className="owner-note">
         <h2>合并顺序开关</h2>
         <p className="context-muted">这里只保存你的设置；托管列车实际按入队先后合入，不读这个开关。</p>
@@ -305,7 +296,7 @@ export default function MergeQueuePage() {
             </ol>
           </div>)}
       </section>}
-      <button type="button" disabled={working} onClick={() => { void load(); void loadResident(); }}>刷新</button>
+      <button type="button" disabled={working} onClick={() => { void load(); void loadTrain(); }}>刷新</button>
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
     </>}
