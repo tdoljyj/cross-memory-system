@@ -35,7 +35,7 @@ import { cleanupManagedAutoMerge,managedAutoMerge,executorToken,appRequest } fro
 export {executorToken,managedAutoMerge,EXECUTOR_PERMISSIONS} from "./clued-managed-auto-merge.mjs";
 import { HOLDERS_RPC, INDEPENDENT_CI_APP_ID, ciStateOf, ciWorkflows, independentCheckBindsPullRequest, requiredBarrier, requiredChecksOf,
   matchesOperationPR, samePRBindingAuthority, selectHolderBinding } from "./clued-merge-slot-ci.mjs";
-import { effectiveRules, parseModeLabel, resolveMode } from "./merge-admission-policy.mjs";
+import { effectiveRules, isCheckName, parseModeLabel, resolveMode } from "./merge-admission-policy.mjs";
 import { createExecutionQualifier } from "./clued-gated-proof-runtime.mjs";
 
 export const OPT_IN = /^\s*Clued-Auto-Merge:\s*([0-9a-f]{40})\s*$/im;
@@ -75,16 +75,16 @@ export async function optInCovers(fetchImpl, env, repository, optedSha, headSha,
 // admission evaluation instead (live: true). Any other publisher never admits.
 async function admissionOf(fetchImpl, env, repository, headSha, prNumber, required) {
   const refused = { admitted: false, mode: null, live: false };
-  const sources = (Array.isArray(required) ? required : []).filter((row) => row.name === VERIFIED_CHECK).map((row) => row.app_id);
+  const sources = (Array.isArray(required) ? required : []).filter((row) => isCheckName(row.name, VERIFIED_CHECK)).map((row) => ({ appId: row.app_id, name: row.name }));
   if (!sources.length) return refused;
   let mode = null, live = false;
-  for (const appId of sources) {
+  for (const { appId, name } of sources) {
     let newest;
     if (appId === ADMISSION_APP_ID) {
-      [newest] = await appChecksOnHead(fetchImpl, env, repository, headSha, VERIFIED_CHECK);
+      [newest] = await appChecksOnHead(fetchImpl, env, repository, headSha, name);
     } else {
-      newest = (await githubPaged(fetchImpl, env, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${VERIFIED_CHECK}&filter=all`, "check_runs"))
-        .filter((check) => check && check.name === VERIFIED_CHECK && check.head_sha === headSha && check.app &&
+      newest = (await githubPaged(fetchImpl, env, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${name}&filter=all`, "check_runs"))
+        .filter((check) => check && check.name === name && check.head_sha === headSha && check.app &&
           (appId === null || Number(check.app.id) === appId))
         .sort((a, b) => Number(b.id) - Number(a.id))[0];
     }
@@ -123,7 +123,7 @@ export async function planFor({ env, fetchImpl, repository, pr, tip, since, prog
   const branchChecks = required ?? await requiredChecksOf(fetchImpl, env, repository, pr.base.repo.default_branch);
   // ADR 0018: this never-published, App-pinned check marks push landing.
   // Updating H would invalidate the train's batch; merging is the train's job.
-  if (branchChecks.some(check => check.name === 'kooyumi-train-landed' && check.app_id === INDEPENDENT_CI_APP_ID))
+  if (branchChecks.some(check => isCheckName(check.name, 'kooyumi-train-landed') && check.app_id === INDEPENDENT_CI_APP_ID))
     return { action: 'none', reason: '列车自己落地（kooyumi-train-landed@5368905）；不更新或合并车头' };
   let admission = await admissionOf(fetchImpl, env, repository, pr.head.sha, pr.number, branchChecks);
   if (admission.admitted && admission.live)

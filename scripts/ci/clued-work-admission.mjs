@@ -98,6 +98,7 @@ import {
   modeLabel,
   parseModeLabel,
   POLICY_PATH,
+  CHECK_NAME_PAIRS,
   resolveMode,
 } from "./merge-admission-policy.mjs";
 
@@ -2535,6 +2536,8 @@ export async function evaluate(args) {
 }
 
 export const MERGE_SLOT_CHECK_NAME = "kooyumi-merge-slot";
+// Whimwren rename B4: the App posts each of these checks twice while both names are required (CHECK_NAME_PAIRS).
+export const MERGE_SLOT_CHECK_NAME_NEW = CHECK_NAME_PAIRS[MERGE_SLOT_CHECK_NAME];
 
 export function mergeSlotRef(repository, branch) {
   return `merge:${repository}:${branch}`;
@@ -3894,6 +3897,19 @@ function appendFile(file, text) {
 // Without the App's id and key it posts nothing and says so.
 
 export const APP_CHECK_NAME = "kooyumi-admission-verified";
+export const APP_CHECK_NAME_NEW = CHECK_NAME_PAIRS[APP_CHECK_NAME];
+// The same check again under the new name. Best effort: the old name stays the one the rules read until the switch, so a
+// failure here is reported (new_name_error) and never undoes or fails the old check.
+async function postNewNameMirror(fetchImpl, env, repository, token, body) {
+  const next = CHECK_NAME_PAIRS[body.name];
+  if (!next) return null;
+  try {
+    await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token, { ...body, name: next });
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
 
 function base64url(input) {
   return Buffer.from(input).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
@@ -3990,11 +4006,13 @@ export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(),
     const externalId = /^[0-9]{1,10}$/.test(number) && /^[0-9]{1,20}$/.test(runId)
       ? `pr:${number}:run:${runId}` + (publication?.publication_id ? `:publication:${publication.publication_id}` : "") : undefined;
     publicationPostStarted = true;
-    const check = await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token.token, {
+    const posting = {
       name, head_sha: headSha, status: "completed", conclusion: success ? "success" : "failure",
       ...(externalId ? { external_id: externalId } : {}),
       output: { title, summary },
-    });
+    };
+    const check = await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token.token, posting);
+    let mirrored = { ...posting };
     if (publication?.publication_id) {
       const finishReply = await cluedRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
         action: "publication_finish", scope: publicationScope,
@@ -4013,9 +4031,15 @@ export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(),
           },
         });
         success = false;
+        mirrored = { ...posting, conclusion: "failure", output: {
+          title: "REJECTED: handover superseded this publication",
+          summary: "This publication finished after its execution epoch was revoked.",
+        } };
       }
     }
+    const newNameError = await postNewNameMirror(fetchImpl, env, repository, token.token, mirrored);
     return { posted: true, head_sha: headSha, conclusion: success ? "success" : "failure", check_run_id: check.id ?? null,
+      ...(newNameError ? { new_name_error: newNameError } : {}),
       ...(publication?.publication_id ? { external_id: externalId, publication_observation: {
         publication_id: publication.publication_id, begin_receipt_id: publication.receipt_id,
         begin_execution_epoch: publication.execution_epoch ?? publication.claim?.execution_epoch,
@@ -4126,12 +4150,14 @@ export async function postModeAdmission({ env, fetchImpl, now = () => Date.now()
     const number = String(prNumber ?? "").trim();
     const runId = String(env.GITHUB_RUN_ID ?? "").trim();
     const externalId = /^[0-9]{1,10}$/.test(number) && /^[0-9]{1,20}$/.test(runId) ? `pr:${number}:run:${runId}` : undefined;
-    const check = await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token.token, {
+    const inProgress = {
       name: APP_CHECK_NAME, head_sha: headSha, status: "in_progress", ...(externalId ? { external_id: externalId } : {}),
       output: train ? { title: TRAIN_ADMITTED_TITLE, summary: `${summary}\n\n已准入：这个提交由托管列车成批落地，PR 页面不合入；这条检查不结束。\n\n${admissionModeLine(admissionMode, true)}` }
         : { title: TRAIN_LANDS_TITLE, summary: `准入模式为节点：这个提交由列车落地，PR 页面不合入；这条检查不结束。\n\n${line}` },
-    });
-    return { posted: true, head_sha: headSha, conclusion: null, check_run_id: check.id ?? null };
+    };
+    const check = await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token.token, inProgress);
+    const newNameError = await postNewNameMirror(fetchImpl, env, repository, token.token, inProgress);
+    return { posted: true, head_sha: headSha, conclusion: null, check_run_id: check.id ?? null, ...(newNameError ? { new_name_error: newNameError } : {}) };
   } catch (error) {
     return { posted: false, error: error instanceof Error ? error.message : String(error) };
   }

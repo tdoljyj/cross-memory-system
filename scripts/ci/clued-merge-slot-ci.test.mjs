@@ -1087,3 +1087,28 @@ test('ordinary catalogue reader accepts only the profile through 2 MiB and keeps
   assert.throws(()=>ciWorkflows(ROOT,()=>[name],p=>p===rolePath?Buffer.alloc(524289):read(p)),/exceeds bounds/);
   assert.throws(()=>ciWorkflows(ROOT,()=>[name],p=>p===path.join(ROOT,file)?Buffer.alloc(524289):read(p)),/exceeds bounds/);
 });
+
+// Whimwren rename B4-1a (task 489152fa): a ruleset that already requires the new names is counted the same way, and the slot
+// check the reporter posts goes out under both names.
+const NEW_NAME = { "kooyumi-work-admission": "whimwren-work-admission", "kooyumi-admission-verified": "whimwren-admission-verified", "kooyumi-merge-slot": "whimwren-merge-slot" };
+const renamed = (name) => NEW_NAME[name] ?? name;
+test("whimwren B4-1a: the new check names count as the old ones do, and the returned slot fails both names", async () => {
+  const NEW_RULES = INDEPENDENT_RULES.map((row) => ({ ...row, name: renamed(row.name) }));
+  assert.deepEqual(ciRequiredChecks(NEW_RULES).map((row) => row.name), REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot").map(renamed));
+  const ok = { headSha: HEAD, prNumber: 5, repository: REPO };
+  for (const name of REQUIRED_NAMES) {
+    const check = { ...independent(name), name: renamed(name) };
+    assert.equal(independentCheckBindsPullRequest(check, ok), true, renamed(name));
+  }
+  assert.equal(independentCheckBindsPullRequest({ ...independent("kooyumi-admission-verified", { external_id: INDEPENDENT_IDS["kooyumi-merge-slot"] }), name: "whimwren-admission-verified" }, ok), false);
+  const green = checksRoute(HEAD, Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot")
+    .map((name) => [renamed(name), [{ ...independent(name), name: renamed(name) }]])));
+  const state = await actualCiStateOf(fakeFetch({ ...green, ...runsRoute(HEAD, []) }).fetchImpl, env(), REPO, HEAD, WORKFLOWS, null,
+    { pr: pull(5), qualifyExecution: fixtureQualification, required: NEW_RULES });
+  assert.equal(state.state, "green", state.reason);
+  // Failed CI: the slot reporter fails the head's slot check under the old name and the new one.
+  const fetch = slotWorld({ extra: { ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks", { conclusion: "failure" })] }) } });
+  await report(fetch);
+  const names = fetch.calls.filter((call) => call.method === "POST" && call.route === `/repos/${REPO}/check-runs`).map((call) => [call.body.name, call.body.conclusion, call.body.external_id]);
+  assert.deepEqual(names, [["kooyumi-merge-slot", "failure", "pr:5:run:9001"], ["whimwren-merge-slot", "failure", "pr:5:run:9001"]]);
+});

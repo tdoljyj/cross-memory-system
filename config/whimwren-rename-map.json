@@ -154,7 +154,7 @@
    "id": "b4-check-names",
    "action": "rename",
    "batch": "B4",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
@@ -166,14 +166,14 @@
   {
    "id": "b4-train-branch",
    "action": "rename",
-   "batch": "B4",
+   "batch": "B7",
    "status": "pending",
    "files": [
     "**"
    ],
    "token": "(?:refs/heads/)?clued-train/staging(?:-hosted)?",
    "switch": "需 Owner",
-   "cutover": "要改（Owner 12-15，c95ead5e）；改名时合并列车停一拍",
+   "cutover": "Owner 12-15 定改名（c95ead5e），移到 B7：暂存分支名由节点上的列车代码（resident-v2、independent-control-checks-v2）读写，节点代码重装时一起换；改名时合并列车停一拍",
    "reason": "合并列车用的分支名"
   },
   {
@@ -227,6 +227,34 @@
    "switch": "需重装",
    "cutover": "runner 标签在节点注册时写死，要重新注册节点",
    "reason": "自托管 runner 标签"
+  },
+  {
+   "id": "b7-runner-label-clued",
+   "action": "rename",
+   "batch": "B7",
+   "status": "pending",
+   "files": [
+    ".github/**",
+    "scripts/ci/**",
+    "scripts/runner/**"
+   ],
+   "token": "self-hosted,[^\\]\\n]*\\bclued\\b",
+   "switch": "需重装",
+   "cutover": "标签 clued 与词 clued 在覆盖检查里分不开（按整词匹配），这一行只记录意图，命中数恒为 0；标签出现处仍计在 b4-ci。B7 重新注册节点时用 grep \"self-hosted, .*clued,\" 核",
+   "reason": "自托管 runner 通用标签 clued"
+  },
+  {
+   "id": "b7-runner-names",
+   "action": "rename",
+   "batch": "B7",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "clued-ci-(?:company|home)-(?:linux|win)-[0-9]+",
+   "switch": "需重装",
+   "cutover": "runner 名在节点注册时写死，要重新注册节点",
+   "reason": "自托管 runner 名"
   },
   {
    "id": "b6-mcp-tools",
@@ -492,6 +520,28 @@
    "reason": "文档里的标识符引用"
   },
   {
+   "id": "b4-workflow-filenames",
+   "action": "rename",
+   "batch": "B4",
+   "status": "pending",
+   "files": [
+    ".github/**",
+    "scripts/ci/**",
+    ".gitattributes",
+    "config/merge-admission-policy.json",
+    "config/ci-toolchain.json",
+    "config/ci-resource-maintenance.json",
+    "tests/fixtures/**"
+   ],
+   "token": "(?:.*/)?clued-[a-z0-9-]+\\.yml",
+   "switch": "需 Owner",
+   "cutover": "32 个 clued-*.yml 的文件名（git mv）。同时要改引用文件名的钉住项（*-sources.json 的路径键、ci-temporary-storage 的 check-workflows.mjs 与 coverage.json、框架 §2.6/§2.7），要用仓库的重生脚本。推送前再定放 B4 还是 B8",
+   "reason": "CI 工作流文件名",
+   "files_exclude": [
+    "scripts/ci/self-hosted/**"
+   ]
+  },
+  {
    "id": "b4-ci",
    "action": "rename",
    "batch": "B4",
@@ -507,7 +557,7 @@
    ],
    "token": ".*",
    "switch": "需 Owner",
-   "cutover": "工作流文件名、检查名、环境名：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期",
+   "cutover": "检查名、环境名、变量与密钥名、工作流 name 字段：Owner 改 GitHub 环境、变量和 ruleset 必需检查后切；新旧并存一个周期。工作流文件名拆到 b4-workflow-filenames",
    "reason": "CI 工作流、检查和脚本",
    "files_exclude": [
     "scripts/ci/self-hosted/**"

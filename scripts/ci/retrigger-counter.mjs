@@ -10,6 +10,8 @@ const REPO = 'tdoljyj/cross-memory-system';
 const MAIN = 'main';
 const STAGING = 'clued-train/staging';
 const LANDED_CHECK = 'kooyumi-train-landed';
+// Whimwren rename B4: the ruleset pins the train under the old or the new name while both exist.
+const LANDED_CHECKS = [LANDED_CHECK, 'whimwren-train-landed'];
 const STAGING_GUARDS = ['creation', 'update', 'deletion'];
 // 列车 App 私钥只在这个环境里，持有身份的作业都会留下部署记录。
 const ENVIRONMENT = 'clued-admission';
@@ -424,7 +426,8 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
   const ruleId = rule => JSON.stringify(rule);
   const mainRules = await list('/rules/branches/' + MAIN, { id: ruleId });
   const required = requiredChecks(mainRules);
-  const landedApps = required.get(LANDED_CHECK);
+  const landedPins = LANDED_CHECKS.map(name => required.get(name)).filter(Boolean);
+  const landedApps = landedPins.length ? new Set(landedPins.flatMap(apps => [...apps])) : undefined;
   const trainApp = landedApps ? [...landedApps][0] : null;
   if (landedApps && (landedApps.size !== 1 || !positive(trainApp))) {
     fail('main 规则集未给必需检查钉住唯一列车 App：' + LANDED_CHECK, 'train-app-unverified');
@@ -433,7 +436,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
   const stagingRules = await list('/rules/branches/' + encodeURIComponent(STAGING), { id: ruleId });
   // 旁路逐条核，不符项收集后一次报全。证明落在推送记录发起者上，暂存规则集多一个 App 旁路只让结果更严。
   const landedRulesets = new Set(mainRules.filter(rule => rule.type === 'required_status_checks' &&
-    rule.parameters.required_status_checks.some(check => check.context === LANDED_CHECK)).map(rule => rule.ruleset_id));
+    rule.parameters.required_status_checks.some(check => LANDED_CHECKS.includes(check.context))).map(rule => rule.ruleset_id));
   const stagingGuards = new Set(stagingRules.filter(rule => STAGING_GUARDS.includes(rule.type)).map(rule => rule.ruleset_id));
   const problems = [], checkedRulesets = new Set(), stagingExtraBypass = new Set();
   for (const rule of [...mainRules, ...stagingRules]) {

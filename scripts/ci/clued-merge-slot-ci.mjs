@@ -71,7 +71,7 @@ import {
   workflowIsGated,
   workflowRunsOnlyOnTrustedPushes,
 } from "./clued-work-admission.mjs";
-import { resolveMode } from "./merge-admission-policy.mjs";
+import { resolveMode, isCheckName, oldCheckName } from "./merge-admission-policy.mjs";
 import { normalizePRTaskBinding } from './clued-pr-task-binding.mjs';
 import { githubGraphReader, githubAttemptLogReader, observeCompletedSource, createExecutionQualifier } from "./clued-gated-proof-runtime.mjs";
 
@@ -182,7 +182,7 @@ export async function requiredChecksOf(fetchImpl, env, repository, branch) {
   return Object.freeze(required);
 }
 // kooyumi-merge-slot is required too, but it is the slot's own result, not CI's.
-export const ciRequiredChecks = (required) => required.filter((row) => row.name !== MERGE_SLOT_CHECK_NAME);
+export const ciRequiredChecks = (required) => required.filter((row) => !isCheckName(row.name, MERGE_SLOT_CHECK_NAME));
 const countsActionsChecks = (required) => required.some((row) => row.app_id === ACTIONS_APP_ID || row.app_id === null);
 
 // Design A2: a check run of the independent CI (App 5368905) names no pull
@@ -209,10 +209,10 @@ export function independentCheckBindsPullRequest(check, { headSha, prNumber, rep
   if (!check || check.head_sha !== headSha || !check.app || Number(check.app.id) !== INDEPENDENT_CI_APP_ID) return false;
   const match = INDEPENDENT_EXTERNAL_ID.exec(String(check.external_id ?? ""));
   if (!match) return false;
-  const role = INDEPENDENT_CONTROL_ROLE[check.name], controlRole = match[1] ?? match[2];
+  const role = INDEPENDENT_CONTROL_ROLE[oldCheckName(check.name)], controlRole = match[1] ?? match[2];
   if (role ? controlRole !== role : controlRole !== undefined) return false;
   // A native admission id belongs to the work admission check only.
-  if (/^independent-ci:native-work-admission:/.test(match[0]) !== (check.name === "kooyumi-work-admission") &&
+  if (/^independent-ci:native-work-admission:/.test(match[0]) !== isCheckName(check.name, "kooyumi-work-admission") &&
     !/^independent-ci:staged:/.test(match[0])) return false;
   if (typeof repository === "string" && Number.isSafeInteger(prNumber)) {
     const escaped = repository.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -225,7 +225,7 @@ export function independentCheckBindsPullRequest(check, { headSha, prNumber, rep
 function checkBindsPullRequest(check, required, { headSha, prNumber, repository }) {
   const appId = Number(check.app && check.app.id);
   if (appId === INDEPENDENT_CI_APP_ID) return independentCheckBindsPullRequest(check, { headSha, prNumber, repository });
-  if (required.name === "kooyumi-admission-verified" && appId === ADMISSION_APP_ID)
+  if (isCheckName(required.name, "kooyumi-admission-verified") && appId === ADMISSION_APP_ID)
     return !Number.isSafeInteger(prNumber) || checkNamesPullRequest(check, prNumber);
   return true;
 }
@@ -427,6 +427,7 @@ export async function requiredBarrier(fetchImpl,env,repository,head,prNumber,pro
 // admission check's failure that completed before slotSince (when the claim
 // became head of the merge queue, ms) is not reported.
 const STALE_OK = new Set(["kooyumi-work-admission", "kooyumi-admission-verified"]);
+const staleOk = (name) => STALE_OK.has(oldCheckName(name));
 // required: the branch rules as read in this observation (requiredChecksOf);
 // read here from the pull request's default branch when not given.
 export async function ciStateOf(fetchImpl, env, repository, headSha, workflows, slotSince = null, { pr, qualifyExecution, required } = {}) {
@@ -441,12 +442,12 @@ export async function ciStateOf(fetchImpl, env, repository, headSha, workflows, 
     const check = newestCheck(checkSnapshot, headSha, required);
     checks.push({ name: required.name, app_id: required.app_id, status: check ? check.status : "missing", conclusion: check ? check.conclusion ?? null : null });
     if (check && !checkBindsPullRequest(check, required, { headSha, prNumber: pr ? pr.number : undefined, repository }))
-      return { state: "idle", reason: `the newest ${required.name === "kooyumi-admission-verified" ? "admission" : required.name} check does not bind this pull request`, checks };
+      return { state: "idle", reason: `the newest ${isCheckName(required.name, "kooyumi-admission-verified") ? "admission" : required.name} check does not bind this pull request`, checks };
     if (check && check.status === "completed" && FAILING.has(check.conclusion)) {
       const completed = Date.parse(check.completed_at ?? "");
       // Only the admission checks: they fail when the head falls behind while the claim waits. A
       // gitleaks or trivy failure is the head's own (independent review MINOR-6).
-      if (STALE_OK.has(required.name) && Number.isFinite(slotSince) && Number.isFinite(completed) && completed < slotSince) {
+      if (staleOk(required.name) && Number.isFinite(slotSince) && Number.isFinite(completed) && completed < slotSince) {
         before ??= `${required.name} concluded ${check.conclusion} before the slot was taken`;
         continue;
       }
@@ -496,7 +497,7 @@ export async function ciStateOf(fetchImpl, env, repository, headSha, workflows, 
 // check, its stage 8 publishes it only for a live slot at the queue head, and
 // a foreign same-name failure (Owner Decision bc6fdad1) could never be cleared.
 const reporterPostsSlotCheck = (required) => {
-  const sources = (required ?? []).filter((row) => row.name === MERGE_SLOT_CHECK_NAME).map((row) => row.app_id);
+  const sources = (required ?? []).filter((row) => isCheckName(row.name, MERGE_SLOT_CHECK_NAME)).map((row) => row.app_id);
   return !sources.length || sources.some((appId) => appId === ADMISSION_APP_ID || appId === null);
 };
 async function newestSlotCheckGreen(fetchImpl, env, repository, headSha) {
