@@ -51,6 +51,21 @@ import stat
 import subprocess
 import sys
 
+
+def node_brand():
+    """B7-4b: the node's brand, read from the object itself (where this frozen tool is installed), never from a switch:
+    under /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
+    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+
+
+def node_name(name, brand):
+    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
+    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+
+
 PACKAGE_CONTRACT = 'clued.independent-ci.resident-package/4'
 LINUX_MANIFEST_CONTRACT = 'clued.independent-ci.resident-linux-manifest/2'
 UPGRADE_TOOL_MANIFEST_CONTRACT = 'clued.independent-ci.linux-upgrade-tool-manifest/1'
@@ -58,7 +73,9 @@ FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2'
 CURRENT_CONTRACT = 'clued.independent-ci.linux-upgrade-current/2'
 ORDINAL_CONTRACT = 'clued.independent-ci.linux-upgrade-ordinal/1'
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
-UNITS = ('clued-ci-worker@.service', 'clued-ci-wsprep@.service', 'clued-ci-archive@.service')
+# B7-4b: the installed unit names follow the node's brand; the package's own unit file names never change (C class).
+UNITS = tuple(node_name(f'whimwren-ci-{u}@.service', node_brand()) for u in ('worker', 'wsprep', 'archive'))
+PACKAGE_UNITS = tuple(node_name(u, 'clued') for u in UNITS)
 CI = 'work/actions-hosted-migration/independent-ci-v1/'
 # qualification-v2.mjs:46-56: the qualification fields that bind the Source (everything else is a host fact).
 SOURCE_KEYS = ('sourceManifestSha256', 'entrySha256', 'qualificationSha256', 'workerSha256', 'proofSha256', 'jobSha256', 'sourceAcceptanceRef')
@@ -68,20 +85,23 @@ BIND = ('runtimeIdentity', 'sourceManifestSha256', 'image', 'entrySha256', 'qual
         'jobSha256', 'nodeExecutable', 'keyId', 'hostAcceptanceRef', 'sourceAcceptanceRef')
 HOST_PINS = (('dockerExecutable', 'dockerExecutableSha256'), ('nodeExecutable', 'nodeExecutableSha256'), ('gitExecutable', 'gitExecutableSha256'))
 
+# B7-4b: every production path is derived from the brand this frozen tool was installed under (read from its own file
+# location): a tool under /opt/whimwren-independent-ci/ serves the Whimwren roots and units, an old clued one the clued ones.
+ROOT_NAME = node_name('whimwren-independent-ci', node_brand())
 PRODUCTION = {
-    'opt': '/opt/clued-independent-ci',
-    'source': '/opt/clued-independent-ci/source-v2',
-    'resident': '/opt/clued-independent-ci/resident-v1',
-    'upgrade': '/opt/clued-independent-ci/upgrade-v2',
-    'ordinals': '/opt/clued-independent-ci/upgrade-ordinals',
-    'archive': '/opt/clued-independent-ci/archive',
-    'etc': '/etc/clued-independent-ci',
-    'roles': '/etc/clued-independent-ci/roles-v3',
-    'manifest': '/etc/clued-independent-ci/formal-source-manifest-v2.json',
+    'opt': f'/opt/{ROOT_NAME}',
+    'source': f'/opt/{ROOT_NAME}/source-v2',
+    'resident': f'/opt/{ROOT_NAME}/resident-v1',
+    'upgrade': f'/opt/{ROOT_NAME}/upgrade-v2',
+    'ordinals': f'/opt/{ROOT_NAME}/upgrade-ordinals',
+    'archive': f'/opt/{ROOT_NAME}/archive',
+    'etc': f'/etc/{ROOT_NAME}',
+    'roles': f'/etc/{ROOT_NAME}/roles-v3',
+    'manifest': f'/etc/{ROOT_NAME}/formal-source-manifest-v2.json',
     'units': '/etc/systemd/system',
-    'state': '/var/lib/clued-independent-ci/resident/upgrade',
-    'packages': '/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade/staged',
-    'node': '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node',
+    'state': f'/var/lib/{ROOT_NAME}/resident/upgrade',
+    'packages': '/mnt/c/ProgramData/' + node_name('WhimwrenIndependentCI', node_brand()) + '/resident/upgrade/staged',
+    'node': f'/var/lib/{ROOT_NAME}/toolchain-build-legacy-v1/node',
 }
 TOOL_NAME = 'clued-ci-upgrade-linux'
 SIGNER_NAME = 'clued-ci-sign-qualification-v2.mjs'
@@ -91,7 +111,7 @@ ITEMS = (('source-v2', 'source', 'dir'), ('formal-source-manifest-v2.json', 'man
 SOURCE_ITEMS = ('source-v2', 'formal-source-manifest-v2.json', 'roles-v3')
 RESIDENT_FILES = {'linux/bin/clued-ci-resident-linux': ('resident-v1/bin/clued-ci-resident-linux', 0o755),
                   'linux/manifest.json': ('resident-v1/manifest.json', 0o644),
-                  **{f'linux/systemd/{u}': (f'units/{u}', 0o644) for u in UNITS}}
+                  **{f'linux/systemd/{p}': (f'units/{u}', 0o644) for p, u in zip(PACKAGE_UNITS, UNITS)}}
 UPGRADE_FILES = {'linux/upgrade-v2/bin/' + TOOL_NAME: 'bin/' + TOOL_NAME, 'linux/upgrade-v2/bin/' + SIGNER_NAME: 'bin/' + SIGNER_NAME,
                  'linux/upgrade-v2/manifest.json': 'manifest.json'}
 IGNORED_FILES = ('linux/bin/clued-ci-install-source-v2',)  # run once by root from the package, never installed
@@ -440,7 +460,8 @@ def write_current(P, host, ordinal_record, op, rolled_back_from=None):
 
 # ---------- host facts (Linux, root): quiescence copied from clued-ci-resident-linux:362-371 ----------
 
-UNIT = re.compile(r'^(clued-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service)\s+\S+\s+(\S+)\s+(\S+)')
+# F5 (B7-4b): a unit of either installed name counts, the clued one on an old node and the whimwren one on a reinstalled node.
+UNIT = re.compile(r'^((?:whimwren|%s)-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service)\s+\S+\s+(\S+)\s+(\S+)' % node_name('whimwren', 'clued'))
 SYSTEMCTL = '/usr/bin/systemctl'
 DOCKER = '/usr/bin/docker'
 
@@ -472,7 +493,8 @@ def containers_quiet(ps_lines):
 
 
 def list_units():
-    code, out = run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', 'clued-ci-*@*.service'])
+    # F5: both unit names are listed, so an active unit of either name blocks the switch.
+    code, out = run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', node_name('whimwren-ci-*@*.service', 'clued'), 'whimwren-ci-*@*.service'])
     need(code == 0, 'SYSTEMCTL_LIST_UNCONFIRMED')
     return out
 

@@ -534,5 +534,32 @@ class Guard(unittest.TestCase):
         self.assertEqual(order, sorted(order))
 
 
+class WhimwrenUnits(unittest.TestCase):
+    """F5 (B7-4b): the Linux units are installed as <node name>-ci-*@.service. A node under the Whimwren root has
+    whimwren-ci-* units; an older node keeps clued-ci-*. The tool must see an active unit of either name and name
+    the units it starts itself after its own root."""
+
+    def test_a_running_whimwren_unit_is_visible_and_blocks_quiescence(self):
+        unit = f'whimwren-ci-archive@{B1}_between-roles-1.service'
+        active = f'{unit}  loaded active running archive\n'
+        self.assertEqual(tool.other_units_quiet(active, None), [unit])
+        # the caller's own unit is not counted against itself, under either name
+        self.assertEqual(tool.other_units_quiet(active, unit), [])
+        with mock.patch.object(tool, 'list_units', lambda: active), mock.patch.object(tool, 'nonce_containers', lambda: []), \
+                mock.patch.object(tool, 'worker_processes', lambda: []), mock.patch.object(tool, 'cgroup_events', lambda u: 'populated 0\n'), \
+                mock.patch('os.path.exists', return_value=True):
+            q = tool.quiescence()
+        self.assertEqual((q['linuxUnitsInactive'], q['details']['busyUnits']), (False, [unit]))
+
+    def test_a_node_under_the_whimwren_root_starts_whimwren_units(self):
+        self.assertEqual(tool.unit_name('archive', f'{B1}_success-close'), f'clued-ci-archive@{B1}_success-close.service')
+        with mock.patch.object(tool, 'OPT', '/opt/whimwren-independent-ci/resident-v1'):
+            self.assertEqual(tool.unit_name('archive', f'{B1}_success-close'), f'whimwren-ci-archive@{B1}_success-close.service')
+        seen = []
+        with mock.patch.object(tool, 'run', lambda *a, **k: (seen.append(list(a[0])), (0, ''))[1]):
+            self.assertEqual(tool.list_units(), '')
+        self.assertEqual(sorted(p for p in seen[0] if p.startswith(('clued-ci-', 'whimwren-ci-'))), ['clued-ci-*@*.service', 'whimwren-ci-*@*.service'])
+
+
 if __name__ == '__main__':
     unittest.main()

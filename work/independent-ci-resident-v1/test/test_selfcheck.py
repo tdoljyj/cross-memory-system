@@ -122,6 +122,39 @@ class SelfcheckAnswers(unittest.TestCase):
         self.assertEqual(seen[0][0][0], '/usr/bin/systemd-run')
         self.assertLessEqual(seen[0][1], 60)
 
+    def test_a_whimwren_unit_is_not_quiet_and_is_reported_by_its_own_name(self):
+        # F5 (B7-4b): a node under the Whimwren root installs its units as whimwren-ci-*@.service while older nodes keep
+        # clued-ci-*. A running unit of EITHER name means the node is not quiet, and the answer names it.
+        active = 'whimwren-ci-worker@' + 'a' * 64 + '.service  loaded active running worker\n'
+        self.assertEqual(tool.other_units_quiet(active, None), ['whimwren-ci-worker@' + 'a' * 64 + '.service'])
+        out, probe = check(units=lambda: active)
+        self.assertEqual(out, {'contract': tool.SELFCHECK_CONTRACT, 'at': NOW(), 'state': 'BUSY'})
+        self.assertEqual(probe.calls, [])
+        # quiescence reports the same unit as busy (and is not quiet), whichever of the two names it carries
+        with mock.patch.object(tool, 'list_units', lambda: active), mock.patch.object(tool, 'nonce_containers', lambda: []), \
+                mock.patch.object(tool, 'worker_processes', lambda: []), mock.patch.object(tool, 'cgroup_events', lambda u: 'populated 0\n'), \
+                mock.patch('os.path.exists', return_value=True):
+            q = tool.quiescence()
+        self.assertEqual((q['linuxUnitsInactive'], q['details']['busyUnits']), (False, ['whimwren-ci-worker@' + 'a' * 64 + '.service']))
+
+    def test_the_unit_patterns_and_the_units_it_starts_follow_the_node_name(self):
+        # F5: list-units asks for both names; a unit this tool starts or judges as the caller carries the node's own name.
+        seen = []
+        with mock.patch.object(tool, 'run', lambda *a, **k: (seen.append(list(a[0])), (0, ''))[1]):
+            tool.list_units()
+        (argv,) = seen
+        self.assertEqual(argv[:5], ['/usr/bin/systemctl', 'list-units', '--all', '--plain', '--no-legend'])
+        self.assertEqual(sorted(argv[5:]), ['clued-ci-*@*.service', 'whimwren-ci-*@*.service'])
+        self.assertEqual(tool.unit_name('worker', 'x'), 'clued-ci-worker@x.service')
+        with mock.patch.object(tool, 'OPT', '/opt/whimwren-independent-ci/resident-v1'):
+            self.assertEqual(tool.unit_name('worker', 'x'), 'whimwren-ci-worker@x.service')
+            self.assertEqual(tool.node_brand(), 'whimwren')
+        self.assertEqual(tool.node_name('whimwren-ci-worker@.service', 'whimwren'), 'whimwren-ci-worker@.service')
+        self.assertEqual(tool.node_name('whimwren-ci-worker@.service', 'clued'), 'clued-ci-worker@.service')
+        self.assertEqual(tool.node_name('WhimwrenIndependentCI', 'whimwren'), 'WhimwrenIndependentCI')
+        self.assertEqual(tool.node_name('WhimwrenIndependentCI', 'clued'), 'CluedIndependentCI')
+        self.assertEqual(tool.node_name('WHIMWREN_PATH', 'clued'), 'CLUED_PATH')
+
     def test_selfcheck_only_reads_and_removes_nothing(self):
         text = (R / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf8')
         body = text[text.index('def selfcheck('):text.index('def _entries(')]

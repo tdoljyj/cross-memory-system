@@ -32,6 +32,21 @@ archive must be in <in-dir>/images (the version's role-image asset): no script i
 """
 import datetime, hashlib, json, os, re, shlex, shutil, sys
 
+
+def node_brand():
+    """B7-4b: the node's brand, read from the object itself (this script's own location), never from a switch: under
+    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
+    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+
+
+def node_name(name, brand):
+    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
+    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+
+
 if sys.flags.optimize:   # the gates below are asserts
     sys.exit('RUN_WITHOUT_PYTHON_-O')
 import importlib.util
@@ -188,7 +203,11 @@ for f in ('install-resident-linux.sh', 'verify-resident-linux.sh'):
     assert sha(os.path.join(IN, 'tools', f)) == sha(os.path.join(TREE_LINUX, f)), ('TOOL_NOT_THE_TREES', f)
 # the success word B11 waits for, read from the verify script's own verdict line by the one reader (rconfig.py)
 VERIFIED = rconfig.verified_status(open(os.path.join(IN, 'tools', 'verify-resident-linux.sh'), 'rb').read().decode('utf-8'))
-UNITS = ['clued-ci-worker@.service', 'clued-ci-wsprep@.service', 'clued-ci-archive@.service']
+# B7-4b: the installed unit names follow the node's brand (the package file names in RES_FILES never change).
+UNITS = [node_name(f'whimwren-ci-{u}@.service', node_brand()) for u in ('worker', 'wsprep', 'archive')]
+# installed path -> package path of the resident files, as the phase A gate checks the resident manifest
+OWN = '{"/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux":"bin/clued-ci-resident-linux",' + ','.join(
+    '"/etc/systemd/system/' + u + '":"systemd/' + node_name(u, 'clued') + '"' for u in UNITS) + '}'
 res_text = '\n'.join(['install-script.sha256=' + sha(os.path.join(IN, 'tools', 'install-resident-linux.sh'))]
                      + [sha(os.path.join(IN, 'linux-res-pkg', *f.split('/'))) + '  ' + f for f in RES_FILES]
                      + ['wsl.conf.boot=enabled', 'pid1=systemd', 'cgroup2=yes', 'opt.exists=no'] + ['unit.' + u + '.exists=no' for u in UNITS])
@@ -382,7 +401,7 @@ host_ready() {
   [ "$(sha256sum /etc/clued-independent-ci/verify-result-public.pem | cut -d' ' -f1)" = "$PUB_SHA" ] || refuse RESULT_PUBLIC_KEY_NOT_THE_CONFIGURED_ONE
   [ -f /etc/clued-independent-ci/verify-result-key.pem ] || refuse RESULT_KEY_MISSING
   [ ! -e /var/lib/clued-independent-ci/formal-role.lock ] || refuse ROLE_LOCK_PRESENT
-  u=$(systemctl list-units --all --no-legend --plain --state=active,activating,deactivating,reloading 'clued-ci-*') || refuse SYSTEMCTL_FAILED
+  u=$(systemctl list-units --all --no-legend --plain --state=active,activating,deactivating,reloading 'clued-ci-*' 'whimwren-ci-*') || refuse SYSTEMCTL_FAILED
   [ -z "$u" ] || refuse LINUX_UNITS_ACTIVE
 }
 """
@@ -441,7 +460,7 @@ cat "$STG/host-A.stdout.json"
 # the resident manifest pins this commit's source-v2 files, the toolchain node and exactly the staged resident files (= prep.py r7)
 $CLEAN $PY -I -c 'import json,sys,subprocess,hashlib
 m=json.load(open(sys.argv[1])); s="/opt/clued-independent-ci/source-v2/"; e={"PATH":"/usr/bin:/bin","GIT_NO_REPLACE_OBJECTS":"1","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null"}; bad=[]
-own={"/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux":"bin/clued-ci-resident-linux","/etc/systemd/system/clued-ci-worker@.service":"systemd/clued-ci-worker@.service","/etc/systemd/system/clued-ci-wsprep@.service":"systemd/clued-ci-wsprep@.service","/etc/systemd/system/clued-ci-archive@.service":"systemd/clued-ci-archive@.service"}
+own=@@OWN@@
 for f in m["files"]:
   p=f["installedPath"]
   if p.startswith(s):
@@ -607,9 +626,9 @@ for _k, _v in FORM.items():   # the form's pieces first: they carry @@SUFFIX@@ /
 values = {'DRAFT': str(int(DRAFT)), 'W': W, 'BASE': BASE, 'COMMIT': COMMIT, 'NEW': NEW, 'REF': REF, 'HREF': HREF, 'RECEIPT': RECEIPT, 'PKG_SHA': PKG_SHA,
           'LINUX_RES_MANIFEST': LINUX_RES_MANIFEST, 'UPG_PLAN': UPG_PLAN, 'INSTALL_PLAN': INSTALL_PLAN, 'KEY_ID': SIGNER['keyId'], 'RUNTIME_ID': SIGNER['runtimeId'],
           'TEMPLATE_PUB_SHA': TEMPLATE_PUB_SHA, 'NODE_SHA': NODE_SHA, 'PUB_SHA': PUB_SHA, 'SIGN_SHA': SIGN_SHA, 'C8': COMMIT[:8], 'NODE_NAME': NODE_NAME,
-          'ROOTS': ' '.join(ROOTS + SPOOL_DIRS), 'VERIFIED': VERIFIED, 'HOST_TOOLS': host_tool_lines(src_manifest), 'PULL_IMAGES': ' '.join(PULL_IMAGES), 'LOCAL_IMAGES': LOCAL_LINES, 'SUFFIX': SUFFIX, 'DISTRO': CFG['linux']['distribution'], 'FILES': ' '.join(files), 'SUMS': sums, 'MODS': ' '.join(MODS), 'CI': CI}
+          'OWN': OWN, 'ROOTS': ' '.join(ROOTS + SPOOL_DIRS), 'VERIFIED': VERIFIED, 'HOST_TOOLS': host_tool_lines(src_manifest), 'PULL_IMAGES': ' '.join(PULL_IMAGES), 'LOCAL_IMAGES': LOCAL_LINES, 'SUFFIX': SUFFIX, 'DISTRO': CFG['linux']['distribution'], 'FILES': ' '.join(files), 'SUMS': sums, 'MODS': ' '.join(MODS), 'CI': CI}
 for k, v in values.items():   # every value is hex, a validated name, a shlex-quoted path, or a list of fixed relative paths
-    assert k in ('W', 'SUMS', 'FILES', 'MODS', 'ROOTS', 'PULL_IMAGES', 'LOCAL_IMAGES', 'HOST_TOOLS') or re.fullmatch(r'[A-Za-z0-9._/-]*', v), ('VALUE_SHAPE', k)
+    assert k in ('W', 'SUMS', 'FILES', 'MODS', 'ROOTS', 'PULL_IMAGES', 'LOCAL_IMAGES', 'HOST_TOOLS', 'OWN') or re.fullmatch(r'[A-Za-z0-9._/-]*', v), ('VALUE_SHAPE', k)
 def render(text):
     for k, v in values.items():
         text = text.replace('@@' + k + '@@', v)

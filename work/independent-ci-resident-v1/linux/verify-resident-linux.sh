@@ -4,6 +4,17 @@
 # Prints one JSON verdict; exit 0 only when every check passes. Writes nothing.
 set -uo pipefail
 export PATH=/usr/bin:/bin LANG=C LC_ALL=C
+# B7-4b: the node's own name. Installed names are written in the new spelling (whimwren-*); a node under the old root
+# keeps the old clued spelling, derived here. The brand is read from this script's own location, never from a switch.
+case "${BASH_SOURCE[0]:-}" in /opt/whimwren-independent-ci/*) NODE_BRAND=whimwren ;; *) NODE_BRAND=clued ;; esac
+nodeName() {  # nodeName <name written as whimwren-*> [brand]
+  local n=$1 b=${2:-$NODE_BRAND}
+  if [ "$b" = whimwren ]; then printf '%s' "$n"; return 0; fi
+  printf '%s' "$n" | sed -e 's/Whimwren/Clued/g' -e 's/whimwren/clued/g' -e 's/WHIMWREN/CLUED/g'
+}
+# F5: the units this node installs (its own brand) and the patterns that see a unit of either brand.
+UNITS="$(nodeName whimwren-ci-worker@.service) $(nodeName whimwren-ci-wsprep@.service) $(nodeName whimwren-ci-archive@.service)"
+UNIT_PATTERNS="$(nodeName 'whimwren-ci-*@*.service' clued) whimwren-ci-*@*.service"
 OPT=/opt/clued-independent-ci/resident-v1
 # Upgrade channel (task 018da927): the frozen upgrade tool and the upgrade-ordinal record of what is live.
 UPG=/opt/clued-independent-ci/upgrade-v2
@@ -25,13 +36,13 @@ chk docker-service 'systemctl is-active --quiet docker.service'
 chk opt-owner 'stat -c %U:%G:%a "$OPT" | grep -qx root:root:755'
 chk cgroup-v2 '[ -e /sys/fs/cgroup/cgroup.controllers ]'
 chk pins 'python3.12 -I -c "import json,hashlib,sys;m=json.load(open(\"$OPT/manifest.json\"));sys.exit(any(hashlib.sha256(open(f[\"installedPath\"],\"rb\").read()).hexdigest()!=f[\"sha256\"] for f in m[\"files\"]))"'
-for u in clued-ci-worker@.service clued-ci-wsprep@.service clued-ci-archive@.service; do
+for u in $UNITS; do
   chk "unit:$u" "stat -c %U:%G:%a /etc/systemd/system/$u | grep -qx root:root:644 && systemd-analyze verify /etc/systemd/system/$u"
   # The template units have no [Install] section, so systemd reports them "static" (exit 0); not enabled
   # means static (or disabled) and no enablement link anywhere under /etc/systemd.
   chk "not-enabled:$u" "case \"\$(systemctl is-enabled $u 2>/dev/null)\" in static|disabled) [ -z \"\$(find /etc/systemd -name '${u%@.service}@*' -type l)\" ];; *) false;; esac"
 done
-chk no-active-job '[ -z "$(systemctl list-units --plain --no-legend --state=active,activating clued-ci-*@*.service)" ]'
+chk no-active-job '[ -z "$(systemctl list-units --plain --no-legend --state=active,activating $UNIT_PATTERNS)" ]'
 chk upgrade-v2-owner '[ ! -L "$UPG" ] && [ ! -L "$UPG/bin" ] && [ "$(stat -c %U:%G:%a "$UPG" "$UPG/bin" | sort -u)" = root:root:755 ]'
 chk upgrade-v2-pins 'python3.12 -I -c "$UPG_PINS"'
 # The frozen tool verifies the live upgrade ordinal read-only: identities, contents, pins, roles, loadQualifiedPolicyV2.

@@ -45,25 +45,42 @@ import stat
 import subprocess
 import sys
 
+def node_brand():
+    """B7-4b: the node's brand, read from the object itself (where this tool lives), never from a switch: under
+    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
+    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+
+
+def node_name(name, brand):
+    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
+    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+
+
+BRAND = node_brand()
+# The installed names follow the brand; the package's own file names (first element of each guard_files entry) never change.
+GUARD_LIB = '/usr/local/lib/' + node_name('whimwren-wsl-host-tuning', BRAND)
 REAL = {
     'proc_sys': '/proc/sys',
-    'target': '/etc/sysctl.d/60-clued-ci-hvsock-memory.conf',
-    'state': '/var/lib/clued-wsl-host-tuning',
+    'target': '/etc/sysctl.d/' + node_name('60-whimwren-ci-hvsock-memory.conf', BRAND),
+    'state': '/var/lib/' + node_name('whimwren-wsl-host-tuning', BRAND),
     'hv_sock': '/sys/bus/vmbus/drivers/hv_sock',
     'buddyinfo': '/proc/buddyinfo',
     'zoneinfo': '/proc/zoneinfo',
     # systemd-sysctl search path, highest priority first (sysctl.d(5)); /etc/sysctl.conf comes in through
     # Ubuntu's /etc/sysctl.d/99-sysctl.conf link.
     'sysctl_dirs': ('/etc/sysctl.d', '/run/sysctl.d', '/usr/local/lib/sysctl.d', '/usr/lib/sysctl.d', '/lib/sysctl.d'),
-    'guard_files': (('clued-wsl-memguard', '/usr/local/lib/clued-wsl-host-tuning/clued-wsl-memguard', 0o755),
-                    ('clued-wsl-memguard.service', '/etc/systemd/system/clued-wsl-memguard.service', 0o644),
-                    ('clued-wsl-memguard.timer', '/etc/systemd/system/clued-wsl-memguard.timer', 0o644)),
+    'guard_files': (('clued-wsl-memguard', GUARD_LIB + '/' + node_name('whimwren-wsl-memguard', BRAND), 0o755),
+                    ('clued-wsl-memguard.service', '/etc/systemd/system/' + node_name('whimwren-wsl-memguard.service', BRAND), 0o644),
+                    ('clued-wsl-memguard.timer', '/etc/systemd/system/' + node_name('whimwren-wsl-memguard.timer', BRAND), 0o644)),
 }
 # Write order: the boost factor drops before the scale factor raises the high watermark it multiplies, and
 # rollback restores in the opposite order, so the boost cap never briefly grows.
 APPLY_ORDER = ('vm.watermark_boost_factor', 'vm.watermark_scale_factor', 'net.core.rmem_default', 'net.core.wmem_default')
 ROLLBACK_ORDER = ('vm.watermark_scale_factor', 'vm.watermark_boost_factor', 'net.core.rmem_default', 'net.core.wmem_default')
-GUARD_SERVICE, GUARD_TIMER = 'clued-wsl-memguard.service', 'clued-wsl-memguard.timer'
+GUARD_SERVICE, GUARD_TIMER = node_name('whimwren-wsl-memguard.service', BRAND), node_name('whimwren-wsl-memguard.timer', BRAND)
 GUARD_CONTRACT = 'clued.wsl-host-tuning-guard-previous/1'
 MAX_GUARD_FILE = 65536
 SYSTEMCTL = '/usr/bin/systemctl'
@@ -79,7 +96,8 @@ MAX_SAVED = 65536
 SAVED_CONTRACT = 'clued.wsl-host-tuning-previous/2'
 DEVICE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 CONF_LINE = re.compile(r'^([a-z_.]+)\s*=\s*([0-9]{1,7})$')
-CI_UNIT = re.compile(r'^(clued-ci-[a-z]+@\S+\.service)\s+\S+\s+(\S+)\s+(\S+)')
+# F5 (B7-4b): a running unit of either installed name (clued on an old node, whimwren on a reinstalled one) blocks tuning.
+CI_UNIT = re.compile(r'^((?:whimwren|%s)-ci-[a-z]+@\S+\.service)\s+\S+\s+(\S+)\s+(\S+)' % node_name('whimwren', 'clued'))
 BINARY = getattr(os, 'O_BINARY', 0)  # 0 on Linux; keeps the offline tests on Windows byte-exact
 
 
@@ -191,7 +209,7 @@ def plan_sha(text):
 
 
 def busy_units(listing):
-    """clued-ci-* units that are not inactive/failed (systemctl list-units --all --plain --no-legend)."""
+    """ci units of this node that are not inactive/failed (systemctl list-units --all --plain --no-legend)."""
     busy = []
     for line in listing.splitlines():
         m = CI_UNIT.match(line.strip())
@@ -585,7 +603,8 @@ def run_systemctl(*args):
 
 
 def list_units():
-    r = subprocess.run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', 'clued-ci-*'], env=ENV, capture_output=True, text=True, timeout=30, check=False)
+    # F5: both unit names are listed, so an active unit of either name is seen.
+    r = subprocess.run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', node_name('whimwren-ci-*', 'clued'), 'whimwren-ci-*'], env=ENV, capture_output=True, text=True, timeout=30, check=False)
     need(r.returncode == 0, 'SYSTEMCTL_LIST_UNCONFIRMED')
     return r.stdout
 

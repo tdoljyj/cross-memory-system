@@ -20,7 +20,7 @@ the verb and the rest of stdin. Each verb answers one JSON line on stdout:
   --launch                   stdin the launch spec (contract runner-slot-launch/1, the JIT config in its environment): one job
   --unit-main                (inside the job's unit, as the job user) rootless dockerd, then the runner
   --rootless-child           (rootlesskit's child, in its namespaces) the parent's /run/docker leftovers cleared, then dockerd
-  --mirror                   (the transient unit clued-ci-registry-mirror.service) the docker.io pull-through proxy on 198.18.0.1
+  --mirror                   (the transient registry mirror unit, MIRROR_UNIT) the docker.io pull-through proxy on 198.18.0.1
 
 One job (--launch): the fixed user runner-<slot> (never in docker or sudo; created in its own group only, with subordinate ids), a
 fresh job root <state>/<slot>/<sequence> holding its home, work, TEMP, the rootless docker data-root, the npm cache's upper layer
@@ -45,6 +45,21 @@ import sys
 import tarfile
 import time
 
+
+def node_brand():
+    """B7-4b: the node's brand, read from the object itself (where this tool lives), never from a switch: under
+    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
+    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+
+
+def node_name(name, brand):
+    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
+    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+
+
 JIT_VARIABLE = 'ACTIONS_RUNNER_INPUT_JITCONFIG'
 LAUNCH_CONTRACT = 'clued.independent-ci.runner-slot-launch/1'
 REPORT_CONTRACT = 'clued.independent-ci.runner-slot-report/1'
@@ -56,7 +71,7 @@ JIT_RE = re.compile(r'\A[A-Za-z0-9+/=_-]+\Z')
 LAUNCH_KEYS = ('body', 'contract', 'environment', 'sequence', 'slot')
 REQUIRED_ENVIRONMENT = ('TEMP', 'TMP', 'RUNNER_TOOL_CACHE', 'npm_config_cache', JIT_VARIABLE)
 
-STATE = '/var/lib/clued-runner-slots'
+STATE = '/var/lib/' + node_name('whimwren-runner-slots', node_brand())
 PYTHON = '/usr/bin/python3.12'
 SYSTEMCTL = '/usr/bin/systemctl'
 SYSTEMD_RUN = '/usr/bin/systemd-run'
@@ -67,7 +82,7 @@ PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 RUNNER_VERSION = '2.337.0'
 RUNNER_ARCHIVE = f'actions-runner-linux-x64-{RUNNER_VERSION}.tar.gz'
 RUNNER_ARCHIVE_SHA256 = '70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613'
-BODY_COMPLETE = '.clued-body-complete'
+BODY_COMPLETE = node_name('.whimwren-body-complete', node_brand())
 PRIVILEGED_GROUPS = ('docker', 'sudo', 'admin', 'wheel', 'root')
 USER_NAME_MAX = 32   # useradd's limit
 
@@ -96,8 +111,8 @@ MIRROR_IMAGE = 'registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a5
 MIRROR_REMOTE = 'https://registry-1.docker.io'
 MIRROR_ADDRESS = '198.18.0.1'
 MIRROR_PORT = 5000
-MIRROR_LINK = 'clued-mirror0'
-MIRROR_UNIT = 'clued-ci-registry-mirror.service'
+MIRROR_LINK = node_name('whimwren-mirror0', node_brand())
+MIRROR_UNIT = node_name('whimwren-ci-registry-mirror.service', node_brand())
 # systemd's DefaultTimeoutStartSec: how long the unit waits for its dockerd's socket
 DOCKERD_START_SECONDS = 90
 
@@ -142,14 +157,14 @@ def job_layout(slot, sequence, state=STATE):
     slot_dir = f'{state}/{slot}'
     job = f'{slot_dir}/{sequence}'
     work = job + '/_work'
-    runtime = f'clued-runner-slots/{slot}-{sequence}'
+    runtime = node_name(f'whimwren-runner-slots/{slot}-{sequence}', node_brand())
     return {
         'slot': slot, 'sequence': sequence, 'user': slot_user(slot), 'state': state, 'slotDir': slot_dir, 'jobRoot': job,
         'work': work, 'tmp': work + '/_tmp', 'npmCache': work + '/_npm-cache', 'toolCache': state + '/cache/tool',
         'diag': job + '/_diag', 'home': job + '/_home', 'docker': job + '/_docker',
         'npmUpper': job + '/_npm-upper', 'npmWork': job + '/_npm-work', 'npmLower': state + '/cache/npm',
         'runtimeDirectory': runtime, 'run': '/run/' + runtime,
-        'credential': f'{state}/credentials/{slot}-{sequence}.json', 'unit': f'clued-runner-{slot}-{sequence}.service',
+        'credential': f'{state}/credentials/{slot}-{sequence}.json', 'unit': node_name(f'whimwren-runner-{slot}-{sequence}.service', node_brand()),
     }
 
 
@@ -465,7 +480,7 @@ def mirror_link_argvs():
 
 
 def mirror_argv(state=STATE):
-    return ['/usr/bin/docker', 'run', '--rm', '--name', 'clued-registry-mirror', '--label', 'clued.role=registry-mirror',
+    return ['/usr/bin/docker', 'run', '--rm', '--name', node_name('whimwren-registry-mirror', node_brand()), '--label', 'clued.role=registry-mirror',
             '--publish', f'{MIRROR_ADDRESS}:{MIRROR_PORT}:5000', '--volume', f'{state}/mirror/docker.io:/var/lib/registry',
             '--env', 'REGISTRY_PROXY_REMOTEURL=' + MIRROR_REMOTE, MIRROR_IMAGE]
 
