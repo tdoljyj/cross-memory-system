@@ -234,7 +234,7 @@ test("Owner list uses the existing authenticated connection RPC and never a prov
     assert.equal(u.origin, env.SUPABASE_URL);
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer owner-jwt");
     if (u.pathname === "/auth/v1/user") return Response.json({ id: owner });
-    assert.equal(u.pathname, "/rest/v1/rpc/clued_storage_native_recovery_v1");
+    assert.equal(u.pathname, "/rest/v1/rpc/whimwren_storage_native_recovery_v1");
     const input = JSON.parse(init.body).p_input; calls.push(input);
     assert.deepEqual(input, { action: "recovery_list", connection_id: ref.connection_id });
     return Response.json({ status: "ok", connection_id: ref.connection_id, execution_permitted: false,
@@ -255,11 +255,11 @@ test("scheduled recovery records a load failure against the exact old job and ne
     const u = new URL(String(url)); assert.equal(u.origin, env.SUPABASE_URL);
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer fixed-gateway");
     const input = JSON.parse(init.body).p_input, name = u.pathname.split("/").at(-1); calls.push({ name, input });
-    if (name === "clued_storage_cloud_worker_router_v2") {
+    if (name === "whimwren_storage_cloud_worker_router_v2") {
       assert.deepEqual(input, { ...ref, action: "verified_inspect" });
       return Response.json({ ...ref, status: "inspection_required", execution_permitted: false });
     }
-    assert.equal(name, "clued_storage_scheduled_recovery_v2");
+    assert.equal(name, "whimwren_storage_scheduled_recovery_v2");
     if (input.action === "due") return Response.json({ status: "ok", jobs: [ref] });
     if (input.action === "load") return Response.json({ status: "private_descriptor_error" }, { status: 503 });
     assert.equal(input.action, "report");
@@ -279,12 +279,12 @@ test("scheduled recovery continues a quarantined original job at its current ver
     if (u.origin === "https://www.googleapis.com") return f.config.fetch(url, init);
     assert.equal(u.origin, env.SUPABASE_URL);
     const input = JSON.parse(init.body).p_input, name = u.pathname.split("/").at(-1); calls.push(input.action);
-    if (name === "clued_storage_scheduled_recovery_v2") {
+    if (name === "whimwren_storage_scheduled_recovery_v2") {
       if (input.action === "due") return Response.json({ status: "ok", jobs: [f.ref] });
       assert.deepEqual(input, { ...f.ref, action: "load" });
       return Response.json(f.descriptor);
     }
-    assert.equal(name, "clued_storage_cloud_worker_router_v2");
+    assert.equal(name, "whimwren_storage_cloud_worker_router_v2");
     if (input.action === "verified_inspect") return Response.json({ ...f.ref, status: "inspection_required", execution_permitted: false });
     assert.equal(input.base_version ?? input.finish?.base_version, 3, "proof binds the current conflict version");
     return Response.json(await f.config.verified.rpc(input));
@@ -303,10 +303,10 @@ test("Owner recovery continues the original quarantined conflict through the exa
     assert.equal(u.origin, env.SUPABASE_URL);
     if (u.pathname === "/auth/v1/user") return Response.json({ id: f.descriptor.owner_id });
     const input = JSON.parse(init.body).p_input, name = u.pathname.split("/").at(-1); calls.push(input.action);
-    if (name === "clued_storage_native_recovery_v1") return Response.json({ ...f.ref, status: "conflict", request_digest: "a".repeat(64),
+    if (name === "whimwren_storage_native_recovery_v1") return Response.json({ ...f.ref, status: "conflict", request_digest: "a".repeat(64),
       intent_id: f.descriptor.intent_id, receipt_id: randomUUID(), execution_permitted: false, reason_code: "PROVIDER_STATE_CONFLICT" });
-    if (name === "clued_storage_native_recovery_load_v2") return Response.json(f.descriptor);
-    assert.equal(name, "clued_storage_cloud_worker_router_v2");
+    if (name === "whimwren_storage_native_recovery_load_v2") return Response.json(f.descriptor);
+    assert.equal(name, "whimwren_storage_cloud_worker_router_v2");
     if (input.action === "verified_inspect") return Response.json({ ...f.ref, status: "inspection_required", execution_permitted: false });
     return Response.json(await f.config.verified.rpc(input));
   });
@@ -325,10 +325,10 @@ test("Owner settle preserves the old receipt and diagnostic after an unknown des
     const u = new URL(String(url)); assert.equal(u.origin, env.SUPABASE_URL);
     if (u.pathname === "/auth/v1/user") return Response.json({ id: owner });
     const input = JSON.parse(init.body).p_input, name = u.pathname.split("/").at(-1); calls.push({ name, input });
-    if (name === "clued_storage_native_recovery_v1") return Response.json({ ...ref, status: "started", request_digest: "a".repeat(64), intent_id: intent, receipt_id: receipt, execution_permitted: false });
-    if (name === "clued_storage_cloud_worker_router_v2") return Response.json({ ...ref, status: "inspection_required", execution_permitted: false });
-    if (name === "clued_storage_native_recovery_load_v2") return Response.json({ private: "never exposed" }, { status: 503 });
-    assert.equal(name, "clued_storage_scheduled_recovery_v2"); assert.equal(input.action, "report");
+    if (name === "whimwren_storage_native_recovery_v1") return Response.json({ ...ref, status: "started", request_digest: "a".repeat(64), intent_id: intent, receipt_id: receipt, execution_permitted: false });
+    if (name === "whimwren_storage_cloud_worker_router_v2") return Response.json({ ...ref, status: "inspection_required", execution_permitted: false });
+    if (name === "whimwren_storage_native_recovery_load_v2") return Response.json({ private: "never exposed" }, { status: 503 });
+    assert.equal(name, "whimwren_storage_scheduled_recovery_v2"); assert.equal(input.action, "report");
     return Response.json({ ...ref, status: "recorded", execution_permitted: false });
   });
   const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",
@@ -350,17 +350,17 @@ test("a lost settlement response is resolved by inspecting the same original job
     const u = new URL(String(url)); assert.equal(u.origin, env.SUPABASE_URL);
     if (u.pathname === "/auth/v1/user") return Response.json({ id: owner });
     const input = JSON.parse(init.body).p_input, name = u.pathname.split("/").at(-1); calls.push(input.action);
-    if (name === "clued_storage_native_recovery_v1") {
+    if (name === "whimwren_storage_native_recovery_v1") {
       inspections++;
       return Response.json({ ...ref, status: inspections === 1 ? "started" : "committed", request_digest: "a".repeat(64), intent_id: intent,
         receipt_id: inspections === 1 ? oldReceipt : finalReceipt, execution_permitted: false });
     }
-    if (name === "clued_storage_scheduled_recovery_v2") {
+    if (name === "whimwren_storage_scheduled_recovery_v2") {
       assert.equal(input.action, "report"); assert.equal(input.diagnostic.stage, "settlement");
       assert.equal(input.diagnostic.reason, "SETTLEMENT_UNCONFIRMED");
       return Response.json({ ...ref, status: "recorded", execution_permitted: false });
     }
-    assert.equal(name, "clued_storage_cloud_worker_router_v2");
+    assert.equal(name, "whimwren_storage_cloud_worker_router_v2");
     if (input.action === "verified_inspect") return Response.json({ ...ref, status: "verified", verified_receipt_id: randomUUID(), verified_digest: "e".repeat(64), execution_permitted: false });
     assert.equal(input.action, "settle_verified"); return Response.json({ private: "lost committed response" }, { status: 503 });
   });
@@ -436,11 +436,11 @@ test("Owner review_prepare route uses only same-Owner private metadata and never
     assert.equal(u.origin, env.SUPABASE_URL);
     if (u.pathname === "/auth/v1/user") return Response.json({ id: f.descriptor.owner_id });
     const input = JSON.parse(init.body).p_input, name = u.pathname.split("/").at(-1); nativeCalls.push(input);
-    if (name === "clued_storage_native_recovery_v1") return Response.json({ ...f.ref, status: "conflict", request_digest: "a".repeat(64),
+    if (name === "whimwren_storage_native_recovery_v1") return Response.json({ ...f.ref, status: "conflict", request_digest: "a".repeat(64),
       intent_id: f.descriptor.intent_id, receipt_id: f.source, execution_permitted: false, reason_code: "PROVIDER_STATE_CONFLICT",
       review_available: true, base_version: 3, source_receipt_id: f.source, file_name: "a.txt" });
-    if (name === "clued_storage_native_recovery_load_v2") return Response.json(f.descriptor);
-    assert.equal(name, "clued_storage_scheduled_recovery_v2"); assert.equal(input.action, "review_observe");
+    if (name === "whimwren_storage_native_recovery_load_v2") return Response.json(f.descriptor);
+    assert.equal(name, "whimwren_storage_scheduled_recovery_v2"); assert.equal(input.action, "review_observe");
     return Response.json({ status: "review_prepared", ...f.ref, observation_id: f.observationId, base_version: 3, source_receipt_id: f.source,
       observed_at: input.observation.observed_at, observed_state: input.observation.observed_state, execution_permitted: false });
   });
@@ -618,22 +618,22 @@ test("existing delegation refreshes the same quarantined job once, reloads Owner
       if (u.origin === env.SUPABASE_URL) {
         if (u.pathname === "/auth/v1/user") return Response.json({ id: f.descriptor.owner_id });
         const input = JSON.parse(init.body).p_input, name = u.pathname.split("/").at(-1); inputs.push({ name, input });
-        if (name === "clued_storage_native_recovery_v1") return Response.json({ ...f.ref, status: "conflict", request_digest: "a".repeat(64),
+        if (name === "whimwren_storage_native_recovery_v1") return Response.json({ ...f.ref, status: "conflict", request_digest: "a".repeat(64),
           intent_id: f.descriptor.intent_id, receipt_id: f.source, execution_permitted: false,
           review_available: true, base_version: 3, source_receipt_id: f.source, file_name: "a.txt" });
-        if (name === "clued_storage_native_recovery_load_v2") return Response.json({ ...f.descriptor, credential_version: version, credential_envelope: envelope });
-        if (name === "clued_storage_refresh_worker_v1") {
+        if (name === "whimwren_storage_native_recovery_load_v2") return Response.json({ ...f.descriptor, credential_version: version, credential_envelope: envelope });
+        if (name === "whimwren_storage_refresh_worker_v1") {
           assert.equal(input.recovery_job_id, f.ref.job_id);
           if (input.action === "claim") return Response.json({ ...context, status: "acquired", attempt_id: input.attempt_id, credential_envelope: envelope,
             root_folder_id: "root", root_parent_id: "parent", expires_at: new Date(Date.now() + 120000).toISOString() });
           assert.equal(input.action, "commit"); envelope = input.credential_envelope; version = 2;
           return Response.json({ status: "committed" });
         }
-        if (name === "clued_storage_cloud_worker_router_v2") {
+        if (name === "whimwren_storage_cloud_worker_router_v2") {
           if (input.action === "verified_inspect") return Response.json({ ...f.ref, status: "inspection_required", execution_permitted: false });
           return Response.json(await f.config.verified.rpc(input));
         }
-        assert.equal(name, "clued_storage_scheduled_recovery_v2");
+        assert.equal(name, "whimwren_storage_scheduled_recovery_v2");
         if (input.action === "report") return Response.json({ status: "recorded", ...f.ref, execution_permitted: false });
         assert.equal(input.action, "review_observe");
         return Response.json({ status: "review_prepared", ...f.ref, observation_id: f.observationId, source_receipt_id: f.source, base_version: 3,
@@ -654,7 +654,7 @@ test("existing delegation refreshes the same quarantined job once, reloads Owner
     assert.equal(result.status, action === "settle" ? "committed" : "review_prepared");
     assert.equal(inputs.filter(call => call.input.action === "recovery_load").length, 2);
     assert.equal(inputs.filter(call => call.input.action === "recovery_inspect").length, 2);
-    assert.equal(inputs.filter(call => call.name === "clued_storage_refresh_worker_v1" && call.input.action === "claim").length, 1);
+    assert.equal(inputs.filter(call => call.name === "whimwren_storage_refresh_worker_v1" && call.input.action === "claim").length, 1);
     assert.equal(provider.filter(call => call.method === "POST").length, 1, "one token exchange, never a Drive write");
     assert.ok(provider.filter(call => call.path.startsWith("/drive/")).every(call => call.method === "GET"));
     assert.ok(provider.filter(call => call.path === "/drive/v3/files/file").length >= 2);
@@ -676,7 +676,7 @@ test("disabled or stopped renewal never exchanges a token or enables a delegatio
       if (input.action === "recovery_inspect") return Response.json({ ...f.ref, status: "conflict", request_digest: "a".repeat(64), intent_id: f.descriptor.intent_id,
         receipt_id: f.source, execution_permitted: false, review_available: true, base_version: 3, source_receipt_id: f.source, file_name: "a.txt" });
       if (input.action === "recovery_load") return Response.json({ ...f.descriptor, credential_envelope: envelope });
-      if (name === "clued_storage_refresh_worker_v1") { assert.equal(input.action, "claim"); return Response.json({ status: "not_acquired" }); }
+      if (name === "whimwren_storage_refresh_worker_v1") { assert.equal(input.action, "claim"); return Response.json({ status: "not_acquired" }); }
       assert.equal(input.action, "report"); return Response.json({ status: "recorded", ...f.ref, execution_permitted: false });
     });
     const response = await worker.fetch(new Request("https://clued.example.invalid/v1/storage/recovery", { method: "POST",

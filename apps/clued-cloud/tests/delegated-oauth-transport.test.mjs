@@ -65,7 +65,7 @@ function fixture({ dualOrigin = false, tripleOrigin = false, unconfigured = fals
   globalThis.fetch = async (url, options = {}) => {
     const name = new URL(url).pathname.split('/').at(-1); const body = options.body ? JSON.parse(options.body) : {};
     calls.push({ name, body, headers: options.headers, url: String(url) });
-    if (['clued_authorization_status_v12', 'clued_authorization_revoke_issuer_v12'].includes(name)) {
+    if (['whimwren_authorization_status_v12', 'whimwren_authorization_revoke_issuer_v12'].includes(name)) {
       assert.equal(new Headers(options.headers).get('authorization'), 'Bearer test-worker-gateway');
       assert.equal(new Headers(options.headers).get('apikey'), env.SUPABASE_PUBLISHABLE_KEY ?? defaultSupabase.key);
     }
@@ -73,7 +73,7 @@ function fixture({ dualOrigin = false, tripleOrigin = false, unconfigured = fals
       const token = new Headers(options.headers).get('Authorization')?.replace(/^Bearer /, '');
       return users.has(token) ? Response.json(users.get(token)) : Response.json({ error: 'invalid_session' }, { status: 401 });
     }
-    if (name === 'clued_authorization_prepare_v12') {
+    if (name === 'whimwren_authorization_prepare_v12') {
       const expectedIssuer = resourceIssuers.get(body.p_request.resource);
       if (!expectedIssuer || body.p_issuer_hash !== expectedIssuer) return Response.json({ error: 'issuer_resource_mismatch' }, { status: 403 });
       if (!prepared.has(body.p_request.request_digest)) {
@@ -84,7 +84,7 @@ function fixture({ dualOrigin = false, tripleOrigin = false, unconfigured = fals
       }
       return Response.json(prepared.get(body.p_request.request_digest));
     }
-    if (name === 'clued_authorization_approve_v12') {
+    if (name === 'whimwren_authorization_approve_v12') {
       const entry = [...prepared.values()].find(p => p.request_id === body.p_request_id);
       if (authorizationRequests.get(body.p_request_id)?.issuerHash !== body.p_issuer_hash) return Response.json({ error: 'issuer_request_mismatch' }, { status: 403 });
       if (!entry || entry.version !== body.p_base_version) return Response.json({ error: 'conflict' }, { status: 409 });
@@ -93,25 +93,25 @@ function fixture({ dualOrigin = false, tripleOrigin = false, unconfigured = fals
       bindingIssuers.set(binding.binding_id, authorizationRequests.get(entry.request_id));
       bindings.set(body.p_binding_hash, binding); return Response.json(binding);
     }
-    if (name === 'clued_authorization_revoke_issuer_v12') {
+    if (name === 'whimwren_authorization_revoke_issuer_v12') {
       const binding = [...bindings.values()].find(row => row.binding_id === body.p_binding_id);
       if (!binding || body.p_issuer_hash !== bindingIssuers.get(binding.binding_id)?.issuerHash) return Response.json({ error: 'denied' }, { status: 403 });
       binding.active = false; return Response.json({ status: 'revoked' });
     }
-    if (name === 'clued_authorization_deny_v12') {
+    if (name === 'whimwren_authorization_deny_v12') {
       const entry = [...prepared.values()].find(p => p.request_id === body.p_request_id);
       if (authorizationRequests.get(body.p_request_id)?.issuerHash !== body.p_issuer_hash) return Response.json({ error: 'issuer_request_mismatch' }, { status: 403 });
       if (!entry || entry.version !== body.p_base_version) return Response.json({ error: 'conflict' }, { status: 409 });
       entry.version++; return Response.json({ status: 'denied' });
     }
-    if (name === 'clued_authorization_status_v12') {
+    if (name === 'whimwren_authorization_status_v12') {
       const binding = bindings.get(body.p_token_hash);
       return Response.json(binding ? { ...binding, active: binding.active && Date.parse(binding.expires_at) > Date.now() } : { active: false });
     }
     if (name === 'clued_record_list') return Response.json({ status: 'ok', records: [] });
     if (name === 'clued_mcp_append_event') return Response.json({ status: 'committed' });
-    if (name === 'clued_authorization_manage_v12') return Response.json(nativeManagement.response, { status: nativeManagement.status });
-    if (name === 'clued_storage_jobs_v1') {
+    if (name === 'whimwren_authorization_manage_v12') return Response.json(nativeManagement.response, { status: nativeManagement.status });
+    if (name === 'whimwren_storage_jobs_v1') {
       if (!bindings.get(body.p_token_hash)?.active || !storageGrants.has(body.p_token_hash)) {
         return Response.json({ message: 'storage_binding_denied', code: '42501' }, { status: 403 });
       }
@@ -119,7 +119,7 @@ function fixture({ dualOrigin = false, tripleOrigin = false, unconfigured = fals
         request_digest: 'a'.repeat(64), status: 'queued', intent_id: null,
         receipt_id: '30000000-0000-4000-8000-000000000001', execution_permitted: false });
     }
-    if (name === 'clued_storage_read_v1') {
+    if (name === 'whimwren_storage_read_v1') {
       // No Owner read access in this fixture: the read evaluator denies every admit.
       return Response.json({ message: 'storage_read_denied', code: '42501' }, { status: 403 });
     }
@@ -177,7 +177,7 @@ test('consent forwards independent future policies and exact current environment
       headers: { ...flow.headers, Origin: origin, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'approve', version: flow.prepared.version, days: 30, selected }) });
     assert.equal(response.status, 200);
-    const approved = f.calls.filter(row => row.name === 'clued_authorization_approve_v12');
+    const approved = f.calls.filter(row => row.name === 'whimwren_authorization_approve_v12');
     assert.equal(approved.length, 1);
     assert.deepEqual(approved[0].body.p_selected, selected);
     assert.equal(approved[0].body.p_base_version, flow.prepared.version);
@@ -252,7 +252,7 @@ test('independent real OAuth issuers publish matching discovery, consent and pro
       assert.equal(f.fallbackCalls.at(-1).origin, grant.origin);
       assert.equal(f.fallbackCalls.at(-1).storage, grant.origin === origin ? f.env.OAUTH_KV : f.env.WHIMWREN_ALT_OAUTH_KV);
     }
-    const hashes = f.calls.filter(row => row.name === 'clued_authorization_prepare_v12')
+    const hashes = f.calls.filter(row => row.name === 'whimwren_authorization_prepare_v12')
       .map(row => [row.body.p_request.resource, row.body.p_issuer_hash]);
     const expected = new Map([[resource, createHash('sha256').update(f.env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN).digest('hex')],
       [newOrigin + '/mcp', createHash('sha256').update(f.env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN).digest('hex')]]);
@@ -300,7 +300,7 @@ for (const revokeOrigin of [origin, newOrigin]) {
         body: new URLSearchParams({ token: source.token.refresh_token, token_type_hint: 'refresh_token', client_id: source.clientId }) }, source.origin);
       assert.equal(response.status, 200, await response.clone().text());
       assert.deepEqual(otherStorage.rows, otherRows);
-      const revoke = f.calls.filter(row => row.name === 'clued_authorization_revoke_issuer_v12').at(-1);
+      const revoke = f.calls.filter(row => row.name === 'whimwren_authorization_revoke_issuer_v12').at(-1);
       const expectedToken = source.origin === origin ? f.env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN : f.env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN;
       assert.equal(revoke.body.p_issuer_hash, createHash('sha256').update(expectedToken).digest('hex'));
       assert.equal(f.bindingIssuers.get(revoke.body.p_binding_id).resource, source.origin + '/mcp');
@@ -322,7 +322,7 @@ test('the fake authorization boundary rejects an issuer secret that does not own
     await assert.rejects(begin(f, id, 'human-session-test', newOrigin), error => error.actual === 403 && error.expected === 200);
     assert.equal(f.authorizationRequests.size, 0);
     assert.equal(f.bindings.size, 0);
-    const request = f.calls.filter(row => row.name === 'clued_authorization_prepare_v12').at(-1);
+    const request = f.calls.filter(row => row.name === 'whimwren_authorization_prepare_v12').at(-1);
     assert.equal(request.body.p_request.resource, newOrigin + '/mcp');
     assert.equal(request.body.p_issuer_hash, createHash('sha256').update('unregistered-independent-issuer').digest('hex'));
   } finally { globalThis.fetch = originalFetch; }
@@ -384,7 +384,7 @@ test('all three configured issuers finish their own authorization and issue toke
     }
     // Each prepare call paired an issuer's resource with the hash of that issuer's own token.
     const expected = new Map([origin, newOrigin, comOrigin].map(o => [o + '/mcp', createHash('sha256').update(tokens.get(o)).digest('hex')]));
-    const prepared = f.calls.filter(row => row.name === 'clued_authorization_prepare_v12');
+    const prepared = f.calls.filter(row => row.name === 'whimwren_authorization_prepare_v12');
     assert.equal(prepared.length, 6);
     assert.deepEqual(new Set(prepared.map(row => row.body.p_request.resource)), new Set(expected.keys()));
     for (const row of prepared) assert.equal(row.body.p_issuer_hash, expected.get(row.body.p_request.resource), row.body.p_request.resource);
@@ -451,7 +451,7 @@ test('an unregistered whimwren.com issuer token fails exactly like the unregiste
     await assert.rejects(begin(f, id, 'human-session-test', comOrigin), error => error.actual === 403 && error.expected === 200);
     assert.equal(f.authorizationRequests.size, 0);
     assert.equal(f.bindings.size, 0);
-    const request = f.calls.filter(row => row.name === 'clued_authorization_prepare_v12').at(-1);
+    const request = f.calls.filter(row => row.name === 'whimwren_authorization_prepare_v12').at(-1);
     assert.equal(request.body.p_request.resource, comOrigin + '/mcp');
     assert.equal(request.body.p_issuer_hash, createHash('sha256').update('unregistered-whimwren-com-issuer').digest('hex'));
     // The other two issuers keep working while the whimwren.com issuer token is refused.
@@ -489,7 +489,7 @@ test('real OAuth profile publishes its exclusive identity schema and account mar
     assert.equal(tools.filter(tool => tool._meta?.['openai/profile'] === true).length, 1);
     assert.ok(tools.some(tool => tool.name === 'whimwren_session_resume'));
     assert.ok(tools.some(tool => tool.name === 'whimwren_record_list'));
-    assert.deepEqual(f.calls.slice(before).map(row => row.name), ['clued_authorization_status_v12']);
+    assert.deepEqual(f.calls.slice(before).map(row => row.name), ['whimwren_authorization_status_v12']);
     assert.deepEqual(requiredToolScopes('clued_account_profile'), []);
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -507,7 +507,7 @@ test('real provider grants identify two accounts and keep one stable account id 
     assert.deepEqual((await profile(f, first.access_token)).structuredContent, { id: profileUserId, email: 'test@example.invalid' });
     assert.deepEqual((await profile(f, second.access_token)).structuredContent, { id: profileUserId, email: 'test@example.invalid' });
     assert.deepEqual((await profile(f, other.access_token)).structuredContent, { id: profileOtherUserId, email: 'other@example.invalid' });
-    assert.deepEqual(f.calls.slice(before).map(row => row.name), Array(3).fill('clued_authorization_status_v12'));
+    assert.deepEqual(f.calls.slice(before).map(row => row.name), Array(3).fill('whimwren_authorization_status_v12'));
     const refreshed = await f.run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: first.refresh_token, client_id: id, scope: 'context:read', resource }) });
     assert.equal(refreshed.status, 200);
@@ -657,7 +657,7 @@ test('profile never returns cached identity when live authorization status is un
     const id = await client(f), token = await approve(f, id, await begin(f, id));
     assert.deepEqual((await profile(f, token.access_token)).structuredContent, { id: profileUserId, email: 'test@example.invalid' });
     const wire = globalThis.fetch;
-    globalThis.fetch = async (url, options) => String(url).endsWith('/clued_authorization_status_v12')
+    globalThis.fetch = async (url, options) => String(url).endsWith('/whimwren_authorization_status_v12')
       ? Response.json({ message: 'private provider and SQL diagnostics' }, { status: 503 }) : wire(url, options);
     const response = await f.run('/mcp', mcpRequest(token.access_token, profileRpc({})));
     assert.equal(response.status, 503);
@@ -688,7 +688,7 @@ test('profile transport preserves Origin and JSON-RPC validation and refuses eve
       assert.equal(body.includes(profileUserId), false);
       assert.equal(body.includes('structuredContent'), false);
       assert.equal(body.includes(token.access_token), false);
-      assert.deepEqual(f.calls.slice(before).map(row => row.name), ['clued_authorization_status_v12']);
+      assert.deepEqual(f.calls.slice(before).map(row => row.name), ['whimwren_authorization_status_v12']);
     }
     const invalidJson = await f.run('/mcp', { ...mcpRequest(token.access_token, profileRpc({})), body: '{"jsonrpc":' });
     assert.equal(invalidJson.status, 400);
@@ -711,7 +711,7 @@ test('Native exact limit confirmation forwards Owner credentials and CAS without
     let response = await post(issue);
     assert.equal(response.status, 200);
     assert.equal((await response.json()).status, 'issued');
-    const forwarded = f.calls.filter(row => row.name === 'clued_authorization_manage_v12').at(-1);
+    const forwarded = f.calls.filter(row => row.name === 'whimwren_authorization_manage_v12').at(-1);
     assert.deepEqual(forwarded.body, { p_input: issue });
     assert.equal(new Headers(forwarded.headers).get('Authorization'), 'Bearer human-session-test');
     assert.equal(JSON.stringify(forwarded.body).includes('test-worker-gateway'), false);
@@ -719,7 +719,7 @@ test('Native exact limit confirmation forwards Owner credentials and CAS without
     f.nativeManagement.response = { status: 'committed', receipt_id: '20000000-0000-4000-8000-000000000005', version: 5 };
     response = await post(confirmation);
     assert.equal(response.status, 200);
-    assert.deepEqual(f.calls.filter(row => row.name === 'clued_authorization_manage_v12').at(-1).body, { p_input: confirmation });
+    assert.deepEqual(f.calls.filter(row => row.name === 'whimwren_authorization_manage_v12').at(-1).body, { p_input: confirmation });
     const before = f.calls.length;
     for (const [body, requestHeaders, status] of [
       [issue, { ...headers, Origin: 'https://another.example' }, 403],
@@ -795,19 +795,19 @@ test('real OAuth MCP storage tools retain live Binding and separate storage gran
       response = await f.run('/mcp', storageCall(narrowed.access_token, name, args));
       assert.equal(response.status, 200); const body = (await response.json()).result;
       assert.equal(body.isError, false); assert.equal(body.structuredContent.execution_permitted, false);
-      assert.equal(f.calls.filter(x => x.name === 'clued_storage_jobs_v1').at(-1).body.p_token_hash, bindingHash);
+      assert.equal(f.calls.filter(x => x.name === 'whimwren_storage_jobs_v1').at(-1).body.p_token_hash, bindingHash);
     }
     f.storageGrants.delete(bindingHash);
     response = await f.run('/mcp', storageCall(narrowed.access_token, 'clued_storage_inspect', ref));
     assert.equal((await response.json()).result.isError, true);
     f.storageGrants.add(bindingHash); f.env.WHIMWREN_STORAGE_JOBS_V1 = 'false';
-    let before = f.calls.filter(x => x.name === 'clued_storage_jobs_v1').length;
+    let before = f.calls.filter(x => x.name === 'whimwren_storage_jobs_v1').length;
     assert.equal((await f.run('/mcp', storageCall(narrowed.access_token, 'clued_storage_submit', { ...ref, mutation }))).status, 404);
-    assert.equal(f.calls.filter(x => x.name === 'clued_storage_jobs_v1').length, before);
+    assert.equal(f.calls.filter(x => x.name === 'whimwren_storage_jobs_v1').length, before);
     f.env.WHIMWREN_STORAGE_JOBS_V1 = 'true'; f.bindings.get(bindingHash).active = false;
-    before = f.calls.filter(x => x.name === 'clued_storage_jobs_v1').length;
+    before = f.calls.filter(x => x.name === 'whimwren_storage_jobs_v1').length;
     assert.equal((await f.run('/mcp', storageCall(narrowed.access_token, 'clued_storage_inspect', ref))).status, 400);
-    assert.equal(f.calls.filter(x => x.name === 'clued_storage_jobs_v1').length, before);
+    assert.equal(f.calls.filter(x => x.name === 'whimwren_storage_jobs_v1').length, before);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -825,7 +825,7 @@ test('real OAuth MCP clued_storage_browse reaches the read evaluator with any me
     const bindingHash = [...f.bindings.keys()][0];
     const browse = access => ({ ...call(access, 'clued_storage_browse'), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name: 'clued_storage_browse', arguments: { connection_id: '20000000-0000-4000-8000-000000000001', operation: 'list' } } }) });
-    const reads = () => f.calls.filter(x => x.name === 'clued_storage_read_v1');
+    const reads = () => f.calls.filter(x => x.name === 'whimwren_storage_read_v1');
     for (const access of [token.access_token, narrowed.access_token]) {
       const before = reads().length;
       const response = await f.run('/mcp', browse(access));
@@ -874,7 +874,7 @@ test('consent, token exchange and MCP binding checks use the public Supabase def
     const token = await approve(f, id, flow);
     assert.equal((await f.run('/mcp', call(token.access_token, 'clued_record_list'))).status, 200);
     const names = new Set(f.calls.map(row => row.name));
-    for (const name of ['user', 'clued_authorization_prepare_v12', 'clued_authorization_approve_v12', 'clued_authorization_status_v12']) assert.ok(names.has(name), name);
+    for (const name of ['user', 'whimwren_authorization_prepare_v12', 'whimwren_authorization_approve_v12', 'whimwren_authorization_status_v12']) assert.ok(names.has(name), name);
     for (const row of f.calls) {
       assert.equal(new URL(row.url).origin, defaultSupabase.url, row.name);
       assert.equal(new Headers(row.headers).get('apikey'), defaultSupabase.key, row.name);
@@ -986,9 +986,9 @@ test('a read-only connection can ask for a connection permission', async () => {
     const ask = (args) => ({ ...call(token.access_token, 'clued_owner_request'),
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_owner_request', arguments: args } }) });
     await scopeDenied(await f.run('/mcp', ask({ action: 'release.production', resources: ['repo:o/n/abc'], idempotency_key: 'release-key-1' })));
-    assert.equal(f.calls.some(c => c.name === 'clued_owner_request_v1'), false);
+    assert.equal(f.calls.some(c => c.name === 'whimwren_owner_request_v1'), false);
     await f.run('/mcp', ask({ action: 'connection.permission', resources: ['permission:global/write'], idempotency_key: 'permission-key-1' }));
-    assert.equal(f.calls.filter(c => c.name === 'clued_owner_request_v1').length, 1);
+    assert.equal(f.calls.filter(c => c.name === 'whimwren_owner_request_v1').length, 1);
   } finally { globalThis.fetch = originalFetch; }
 });
 test('database revocation denies existing access and refresh even when provider KV remains unchanged', async () => {
@@ -1041,7 +1041,7 @@ test('wrong-client revocation cannot reach the issuer revoke RPC', async () => {
     const token = await approve(f, ownerClient, await begin(f, ownerClient));
     const response = await f.run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: token.refresh_token, client_id: otherClient }) });
     assert.equal(response.status, 200); assert.equal([...f.bindings.values()][0].active, true);
-    assert.equal(f.calls.some(c => c.name === 'clued_authorization_revoke_issuer_v12'), false);
+    assert.equal(f.calls.some(c => c.name === 'whimwren_authorization_revoke_issuer_v12'), false);
   } finally { globalThis.fetch = originalFetch; }
 });
 test('denial is committed through request CAS before redirecting access_denied', async () => {
@@ -1049,7 +1049,7 @@ test('denial is committed through request CAS before redirecting access_denied',
     const id = await client(f); const flow = await begin(f, id);
     const response = await f.run(`/oauth/decision?request_id=${flow.id}`, { method: 'POST', headers: { ...flow.headers, Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'deny', version: flow.prepared.version }) });
     assert.equal(response.status, 200); assert.equal(new URL((await response.json()).redirect_url).searchParams.get('error'), 'access_denied');
-    assert.equal(f.calls.some(c => c.name === 'clued_authorization_deny_v12' && c.body.p_base_version === flow.prepared.version), true);
+    assert.equal(f.calls.some(c => c.name === 'whimwren_authorization_deny_v12' && c.body.p_base_version === flow.prepared.version), true);
     assert.equal(f.bindings.size, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -1057,7 +1057,7 @@ test('failed database revoke keeps provider tokens and never reports success', a
   const f = fixture(); try {
     const id = await client(f); const token = await approve(f, id, await begin(f, id));
     const before = new Map(f.env.OAUTH_KV.rows); const wire = globalThis.fetch;
-    globalThis.fetch = async (url, options) => String(url).endsWith('/clued_authorization_revoke_issuer_v12') ? Response.json({ error: 'unavailable' }, { status: 503 }) : wire(url, options);
+    globalThis.fetch = async (url, options) => String(url).endsWith('/whimwren_authorization_revoke_issuer_v12') ? Response.json({ error: 'unavailable' }, { status: 503 }) : wire(url, options);
     const response = await f.run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: token.refresh_token, client_id: id }) });
     assert.equal(response.status >= 400, true); assert.deepEqual(f.env.OAUTH_KV.rows, before);
   } finally { globalThis.fetch = originalFetch; }
@@ -1077,7 +1077,7 @@ test('transient authorization outage during refresh preserves the usable refresh
   const f = fixture(); try {
     const id = await client(f); const token = await approve(f, id, await begin(f, id));
     const before = new Map(f.env.OAUTH_KV.rows); const wire = globalThis.fetch;
-    globalThis.fetch = async (url, options) => String(url).endsWith('/clued_authorization_status_v12') ? Response.json({ error: 'busy' }, { status: 503 }) : wire(url, options);
+    globalThis.fetch = async (url, options) => String(url).endsWith('/whimwren_authorization_status_v12') ? Response.json({ error: 'busy' }, { status: 503 }) : wire(url, options);
     const options = () => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token.refresh_token, client_id: id, resource }) });
     const response = await f.run('/oauth/token', options());
     assert.equal(response.status, 503); assert.deepEqual(f.env.OAUTH_KV.rows, before);
@@ -1104,7 +1104,7 @@ test('a rejected Worker JWT leaves the OAuth refresh token usable after gateway 
   const f = fixture(); try {
     const id = await client(f), token = await approve(f, id, await begin(f, id));
     const before = new Map(f.env.OAUTH_KV.rows), wire = globalThis.fetch;
-    globalThis.fetch = async (url, options) => String(url).endsWith('/clued_authorization_status_v12')
+    globalThis.fetch = async (url, options) => String(url).endsWith('/whimwren_authorization_status_v12')
       ? Response.json({ code: 'PGRST301', message: 'JWT expired' }, { status: 401 }) : wire(url, options);
     const options = () => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token.refresh_token, client_id: id, resource }) });

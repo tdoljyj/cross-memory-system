@@ -21,18 +21,18 @@ test('Owner recovery honors a fresh terminal result after one exact-job renewal 
       if(u.pathname==='/auth/v1/user'){assert.equal(headers.get('authorization'),'Bearer owner-jwt');return Response.json({id:owner});}
       if(u.origin===env.SUPABASE_URL){
         const input=JSON.parse(init.body).p_input,name=u.pathname.split('/').at(-1);rpcs.push([name,input.action]);
-        if(name==='clued_storage_native_recovery_v1'){
+        if(name==='whimwren_storage_native_recovery_v1'){
           assert.equal(headers.get('authorization'),'Bearer owner-jwt');inspections++;
           return Response.json({...reference,status:inspections===1?'uncertain':terminal,request_digest:'a'.repeat(64),intent_id:intent,receipt_id:receipt,execution_permitted:false});
         }
-        if(name==='clued_storage_cloud_worker_router_v2')return Response.json({...reference,status:'inspection_required',execution_permitted:false});
-        if(name==='clued_storage_native_recovery_load_v2'){
+        if(name==='whimwren_storage_cloud_worker_router_v2')return Response.json({...reference,status:'inspection_required',execution_permitted:false});
+        if(name==='whimwren_storage_native_recovery_load_v2'){
           assert.equal(headers.get('authorization'),'Bearer owner-jwt');
           return Response.json({...context,...reference,status:'recovery_only',intent_id:intent,version:2,credential_envelope:envelope,request_sha256:'b'.repeat(64),
             root_folder_id:'root',root_parent_id:'parent',profile:{managed_root:'/root'},mutation:{operation:'create',target_kind:'file',destination_path:'/root/file'},
             provider_before:{destination_parent_id:'track'},attempt:{provider_file_id:'file',parent_id:'track',destination_path:'/root/file'}});
         }
-        if(name==='clued_storage_refresh_worker_v1'){
+        if(name==='whimwren_storage_refresh_worker_v1'){
           assert.equal(headers.get('authorization'),'Bearer fixed-gateway');assert.equal(input.recovery_job_id,job);
           if(input.action==='claim')return Response.json({...context,status:'acquired',attempt_id:input.attempt_id,credential_envelope:envelope,
             root_folder_id:'root',root_parent_id:'parent',expires_at:new Date(Date.now()+120000).toISOString()});
@@ -50,7 +50,7 @@ test('Owner recovery honors a fresh terminal result after one exact-job renewal 
     const response=await worker.fetch(new Request(origin+'/v1/storage/recovery',{method:'POST',headers:{origin,authorization:'Bearer owner-jwt','content-type':'application/json'},
       body:JSON.stringify({action:'settle',...reference})}),env);
     assert.equal(response.status,200);const result=await response.json();assert.equal(result.status,terminal);assert.equal(result.execution_permitted,false);
-    assert.equal(rpcs.filter(([name])=>name==='clued_storage_native_recovery_load_v2').length,1,'no stale-effect reload after fresh terminal result');
+    assert.equal(rpcs.filter(([name])=>name==='whimwren_storage_native_recovery_load_v2').length,1,'no stale-effect reload after fresh terminal result');
     assert.equal(provider.filter(p=>p.method==='POST').length,1,'only the token request, never a file write');
     assert.equal(provider.length,3);assert.doesNotMatch(JSON.stringify(result),/access|refresh-token|credential|clued_srp_/);
     t.mock.restoreAll();

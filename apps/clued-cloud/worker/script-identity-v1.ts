@@ -75,7 +75,7 @@ export async function handleScriptIdentityV1(request: Request, env: DatabaseGate
   };
   // 1. The registered public key of this anchor and thumbprint.
   let trusted: { response: Response; text: string };
-  try { trusted = await call('clued_script_identity_trust_v1', { p_anchor: anchor, p_thumbprint: thumbprint }); }
+  try { trusted = await call('whimwren_script_identity_trust_v1', { p_anchor: anchor, p_thumbprint: thumbprint }); }
   catch { return refuse('SCRIPT_IDENTITY_UPSTREAM', 502); }
   if (trusted.response.status === 404) return refuse('SCRIPT_IDENTITY_NOT_INSTALLED', 404);
   const trust = trusted.response.status === 200 ? envelopeOf(trusted.text) : null;
@@ -87,7 +87,7 @@ export async function handleScriptIdentityV1(request: Request, env: DatabaseGate
   if (!verified) return refuse('SCRIPT_IDENTITY_SIGNATURE', 401);
   // 3. One call decides and runs the RPC as the anchor.
   let ran: { response: Response; text: string };
-  try { ran = await call('clued_script_identity_rpc_v1', { p_anchor: anchor, p_thumbprint: thumbprint, p_rpc: rpc, p_input: input }); }
+  try { ran = await call('whimwren_script_identity_rpc_v1', { p_anchor: anchor, p_thumbprint: thumbprint, p_rpc: rpc, p_input: input }); }
   catch { return refuse('SCRIPT_IDENTITY_UPSTREAM', 502); }
   if (ran.response.status === 404) return refuse('SCRIPT_IDENTITY_NOT_INSTALLED', 404);
   // An error of the inner RPC (a PostgREST error; its transaction rolled back) goes back as it is.

@@ -38,7 +38,7 @@ test('an ambiguous binding refusal requests permissions only for a live connecti
         const input = JSON.parse(init.body);
         calls.push(endpoint);
         assert.match(input.p_token_hash, /^[a-f0-9]{64}$/);
-        if (endpoint === '/rest/v1/rpc/clued_authorization_status_v12') return Response.json({ active });
+        if (endpoint === '/rest/v1/rpc/whimwren_authorization_status_v12') return Response.json({ active });
         assert.equal(endpoint, '/rest/v1/rpc/clued_record_mutate');
         return Response.json({ code: '42501', message: 'binding_not_authorized' }, { status: 401 });
       };
@@ -55,7 +55,7 @@ test('an ambiguous binding refusal requests permissions only for a live connecti
         assert.equal(JSON.stringify(body).includes('clued_owner_request'), false);
       }
       assert.deepEqual(calls, [
-        '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/clued_authorization_status_v12',
+        '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
       ]);
     }
   } finally { globalThis.fetch = original; }
@@ -68,7 +68,7 @@ test('an unavailable live-connection check never guesses a permission request', 
     globalThis.fetch = async url => {
       const endpoint = new URL(url).pathname;
       calls.push(endpoint);
-      if (endpoint === '/rest/v1/rpc/clued_authorization_status_v12') return Response.json({}, { status: 503 });
+      if (endpoint === '/rest/v1/rpc/whimwren_authorization_status_v12') return Response.json({}, { status: 503 });
       assert.equal(endpoint, '/rest/v1/rpc/clued_record_mutate');
       return Response.json({ code: '42501', message: 'binding_not_authorized' }, { status: 401 });
     };
@@ -78,7 +78,7 @@ test('an unavailable live-connection check never guesses a permission request', 
     assert.equal(JSON.stringify(body).includes('suggested_request'), false);
     assert.equal(JSON.stringify(body).includes('clued_owner_request'), false);
     assert.deepEqual(calls, [
-      '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/clued_authorization_status_v12',
+      '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
     ]);
   } finally { globalThis.fetch = original; }
 });
@@ -112,7 +112,7 @@ test('invalid connection-status responses fail closed without raw RPC details or
       globalThis.fetch = async url => {
         const endpoint = new URL(url).pathname;
         calls.push(endpoint);
-        if (endpoint === '/rest/v1/rpc/clued_authorization_status_v12') return fixture.response();
+        if (endpoint === '/rest/v1/rpc/whimwren_authorization_status_v12') return fixture.response();
         assert.equal(endpoint, '/rest/v1/rpc/clued_record_mutate');
         return Response.json({ code: '42501', message: 'binding_not_authorized' }, { status: 401 });
       };
@@ -129,7 +129,7 @@ test('invalid connection-status responses fail closed without raw RPC details or
       assert.equal(serialized.includes('suggested_request'), false);
       assert.equal(serialized.includes('clued_owner_request'), false);
       assert.deepEqual(calls, [
-        '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/clued_authorization_status_v12',
+        '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
       ]);
     });
   } finally { globalThis.fetch = original; }
@@ -144,7 +144,7 @@ test('expired and unknown connection-status refusals never become permission req
       globalThis.fetch = async url => {
         const endpoint = new URL(url).pathname;
         calls.push(endpoint);
-        if (endpoint === '/rest/v1/rpc/clued_authorization_status_v12') {
+        if (endpoint === '/rest/v1/rpc/whimwren_authorization_status_v12') {
           return Response.json({ active: false, reason, diagnostic: privateStatus });
         }
         assert.equal(endpoint, '/rest/v1/rpc/clued_record_mutate');
@@ -162,7 +162,7 @@ test('expired and unknown connection-status refusals never become permission req
       assert.equal(serialized.includes('suggested_request'), false);
       assert.equal(serialized.includes('clued_owner_request'), false);
       assert.deepEqual(calls, [
-        '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/clued_authorization_status_v12',
+        '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
       ]);
     });
   } finally { globalThis.fetch = original; }
@@ -213,7 +213,7 @@ test('a revoked or expired connection stays an HTTP 403 without an OAuth challen
     let calls = 0;
     globalThis.fetch = async url => {
       calls++;
-      assert.equal(new URL(url).pathname, '/rest/v1/rpc/clued_project_list_v2');
+      assert.equal(new URL(url).pathname, '/rest/v1/rpc/whimwren_project_list_v2');
       return Response.json({ code: '42501', message: 'authorization_revoked_or_expired' }, { status: 401 });
     };
     const response = await handle(request('clued_bnd_isolated-fixture'), env);
@@ -237,7 +237,7 @@ test('a missing context or action is a tool error that says what to request (Per
   });
   try {
     for (const message of ['binding_not_authorized', 'resource_action_not_authorized']) {
-      globalThis.fetch = async url => new URL(url).pathname === '/rest/v1/rpc/clued_authorization_status_v12'
+      globalThis.fetch = async url => new URL(url).pathname === '/rest/v1/rpc/whimwren_authorization_status_v12'
         ? Response.json({ active: true })
         : Response.json({ code: '42501', message }, { status: 401 });
       const response = await handle(mutate({ operation: 'update', scope: `project:${project}` }), recordsEnv);

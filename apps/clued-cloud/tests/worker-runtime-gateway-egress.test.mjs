@@ -69,10 +69,10 @@ const renew = () => ['https://app.example.invalid/v1/ci/node/renew', { method: '
   body: JSON.stringify({ ...renewInput, issued_at: new Date().toISOString(), signature: 'A'.repeat(86) }),
   headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' } }];
 
-test('workerd: a signed merged delivery reaches clued_work_pr_merged_event_v1 once', async () => {
+test('workerd: a signed merged delivery reaches whimwren_work_pr_merged_event_v1 once', async () => {
   const r = await send(...delivery(true));
   assert.deepEqual({ status: r.status, calls: r.calls.length }, { status: 200, calls: 1 });
-  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/clued_work_pr_merged_event_v1');
+  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/whimwren_work_pr_merged_event_v1');
   assert.equal(r.calls[0].authorization, 'Bearer fixture-gateway-token');
   assert.deepEqual(JSON.parse(r.calls[0].body), { p_input: { repository: 'Org/Repo', pr_number: 1179, merge_sha: 'ab'.repeat(20) } });
 });
@@ -80,7 +80,7 @@ test('workerd: a signed merged delivery reaches clued_work_pr_merged_event_v1 on
 test('workerd: a signed closed-unmerged delivery reaches the gateway once with merged:false', async () => {
   const r = await send(...delivery(false));
   assert.deepEqual({ status: r.status, calls: r.calls.length }, { status: 200, calls: 1 });
-  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/clued_work_pr_merged_event_v1');
+  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/whimwren_work_pr_merged_event_v1');
   assert.equal(JSON.parse(r.calls[0].body).p_input.merged, false);
 });
 

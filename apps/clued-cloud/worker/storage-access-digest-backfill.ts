@@ -100,8 +100,8 @@ export async function runStorageAccessDigestBackfillScheduled(env: StorageAccess
       if (!object(value)) throw new Error("storage_access_digest_rpc_failed");
       return value;
     };
-    rpc = input => native("clued_storage_access_digest_backfill_v1", input);
-    refreshRpc = input => native("clued_storage_refresh_worker_v1", input);
+    rpc = input => native("whimwren_storage_access_digest_backfill_v1", input);
+    refreshRpc = input => native("whimwren_storage_refresh_worker_v1", input);
     due = await rpc({ action: "due" });
   } catch { return { status: "unavailable" }; }
   const listed = due.directories;

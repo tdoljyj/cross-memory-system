@@ -204,13 +204,13 @@ export const integrationToolPolicies = {
 
 // The public RPC behind each tool (install is two calls; identity_update has two targets).
 export const integrationRpcByTool = {
-  clued_integration_install: "clued_integration_create_or_bind_v1",
-  clued_integration_status: "clued_integration_status_v1",
-  clued_integration_declare: "clued_integration_declare_v1",
-  clued_integration_report: "clued_integration_report_v1",
-  clued_integration_identity_update: "clued_integration_identity_update_v1",
-  clued_integration_verify: "clued_integration_verify_v1",
-  clued_integration_revoke: "clued_integration_revoke_self_v1",
+  clued_integration_install: "whimwren_integration_create_or_bind_v1",
+  clued_integration_status: "whimwren_integration_status_v1",
+  clued_integration_declare: "whimwren_integration_declare_v1",
+  clued_integration_report: "whimwren_integration_report_v1",
+  clued_integration_identity_update: "whimwren_integration_identity_update_v1",
+  clued_integration_verify: "whimwren_integration_verify_v1",
+  clued_integration_revoke: "whimwren_integration_revoke_self_v1",
 } as const;
 
 export type IntegrationFeatureEnv = { WHIMWREN_INTEGRATION_RUNTIME_V1?: string };
@@ -242,8 +242,8 @@ export function integrationCalls(name: IntegrationToolName, args: unknown,
       const { idempotency_key, ...open } = input;
       const intent = typeof open.intent === "string" ? open.intent : "";
       return [
-        { rpc: "clued_integration_request_open_v1", input: open },
-        { rpc: "clued_integration_create_or_bind_v1",
+        { rpc: "whimwren_integration_request_open_v1", input: open },
+        { rpc: "whimwren_integration_create_or_bind_v1",
           input: { idempotency_key, request_id: null, binding_intent: intent.toUpperCase() } },
       ];
     }
@@ -251,14 +251,14 @@ export function integrationCalls(name: IntegrationToolName, args: unknown,
       const { action, ...rest } = input;
       if (action === "request_reconcile") {
         const { idempotency_key, integration_id, base_version } = rest;
-        return [{ rpc: "clued_integration_reconcile_request_v1", input: { idempotency_key, integration_id, base_version } }];
+        return [{ rpc: "whimwren_integration_reconcile_request_v1", input: { idempotency_key, integration_id, base_version } }];
       }
-      return [{ rpc: "clued_integration_identity_update_v1", input: rest }];
+      return [{ rpc: "whimwren_integration_identity_update_v1", input: rest }];
     }
     case "clued_integration_verify": {
       const { transport: _caller, ...rest } = input;
       void _caller;
-      return [{ rpc: "clued_integration_verify_v1",
+      return [{ rpc: "whimwren_integration_verify_v1",
         input: rest.kind === "canonical_baseline" ? { ...rest, transport } : rest }];
     }
     default:

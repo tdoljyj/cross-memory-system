@@ -32,10 +32,10 @@
   "immutable": [
     {
       "paths": [
-        "artifacts/**",
-        "archive/artifacts/**"
+        "archive/artifacts/**",
+        "artifacts/clued-two-level-snapshots/**"
       ],
-      "reason": "已发布快照与验收证据，字节被清单和收据钉住。B8-A1 过渡期：artifacts/** 逐段挪进 archive/，新旧两个位置都按不可改处理（旧路径保留到收尾 PR）"
+      "reason": "已发布快照与验收证据，字节被清单和收据钉住。B8-A1 已把 artifacts/**（除挪不动的记忆发布指针 artifacts/clued-two-level-snapshots/**）挪进 archive/artifacts/**"
     },
     {
       "paths": [
@@ -45,10 +45,9 @@
     },
     {
       "paths": [
-        "docs/history/**",
         "archive/docs/history/**"
       ],
-      "reason": "已退出当前入口的历史文档。B8-A1 过渡期：逐段挪进 archive/，新旧两个位置都按不可改处理"
+      "reason": "已退出当前入口的历史文档（B8-A1 已挪进 archive/）"
     },
     {
       "paths": [

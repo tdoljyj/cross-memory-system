@@ -15,7 +15,7 @@ test("refresh management defaults off, rejects Bindings and forwards only native
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), init });
     if (String(url).endsWith("/auth/v1/user")) return Response.json({ id: "fixture-owner" });
-    assert.equal(String(url), env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_refresh_manage_v1");
+    assert.equal(String(url), env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_refresh_manage_v1");
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(init.body), { p_input: { action: "status", connection_id: connection } });
     return Response.json({ enabled: false, version: 0 });
@@ -42,7 +42,7 @@ test("scheduled refresh disabled flags cause zero IO and missing secret fails cl
 test("qualified idle scheduler uses Native due hints and preparation, bounded batch and empty-vault skip", async () => {
   const previous = globalThis.fetch, calls = []; let connections = [{ connection_id: connection, wake: "keepalive" }], pending = 0;
   globalThis.fetch = async (url, init) => {
-    assert.equal(String(url), env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_refresh_worker_v1");
+    assert.equal(String(url), env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_refresh_worker_v1");
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-worker-gateway"); assert.equal(init.redirect, "manual");
     const input = JSON.parse(init.body); calls.push(input);
     assert.equal(input.p_issuer_hash, createHash("sha256").update(issuer).digest("hex"));

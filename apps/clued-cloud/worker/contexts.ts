@@ -35,7 +35,7 @@ export const contextTools = [{
   },
 }] as const;
 
-export const contextRpcByTool = { clued_context: "clued_development_call_v14" } as const;
+export const contextRpcByTool = { clued_context: "whimwren_development_call_v14" } as const;
 
 /** Preserve canonical content and IDs; scrub identity metadata from envelopes only. */
 export function sanitizeContextResult(value: unknown): unknown {

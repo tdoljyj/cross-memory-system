@@ -58,7 +58,7 @@ test("dedicated authority route returns only an exact authenticated read", async
       contract, status: "resolved", request, request_sha256: envelope.request_sha256, authority,
     });
     assert.equal(calls.length, 1);
-    assert.match(calls[0].url, /\/rpc\/clued_resource_center_authority_v1$/);
+    assert.match(calls[0].url, /\/rpc\/whimwren_resource_center_authority_v1$/);
     assert.equal(calls[0].body.p_token_hash, createHash("sha256").update(token).digest("hex"));
     assert.deepEqual(calls[0].body.p_request, request);
     assert.equal(JSON.stringify(calls).includes(token), false);
@@ -114,7 +114,7 @@ test("writer route separates credentials, binds responses and fails closed on tr
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.deepEqual(await response.json(), { ...body, outcome: { status: "prepared", execution_permitted: false } });
-    assert.match(calls[0].url, /\/rpc\/clued_resource_center_write_v1$/);
+    assert.match(calls[0].url, /\/rpc\/whimwren_resource_center_write_v1$/);
     assert.equal(JSON.stringify(calls).includes(writerToken), false);
     globalThis.fetch = async () => Response.json({ status: "denied" });
     assert.equal((await call(writerToken)).status, 403);

@@ -30,7 +30,7 @@ function database() {
   const fetch = async (url, init) => {
     const body = JSON.parse(init.body);
     calls.push({ url: String(url), body });
-    if (String(url).endsWith("/clued_storage_jobs_router_v2")) {
+    if (String(url).endsWith("/whimwren_storage_jobs_router_v2")) {
       jobs.push(body);
       const m = body.p_input.mutation;
       const row = rows.get(m.staging_id);
@@ -41,7 +41,7 @@ function database() {
       return Response.json({ job_id: body.p_input.job_id, connection_id: body.p_input.connection_id, request_digest: "c".repeat(64),
         status: "queued", intent_id: null, receipt_id: randomUUID(), execution_permitted: false, replayed: replay });
     }
-    assert.equal(String(url), "https://db.example.invalid/rest/v1/rpc/clued_storage_staging_v1");
+    assert.equal(String(url), "https://db.example.invalid/rest/v1/rpc/whimwren_storage_staging_v1");
     assert.equal(body.p_issuer_hash, issuerHash);
     const input = { ...body.p_input };
     if (input.action === "begin") {
@@ -269,13 +269,13 @@ test("inline content_base64 stages through the same pipeline, then submits only 
   assert.equal(db.calls[0].body.p_input.job_id, job);
   // m3: a retry of the same job (e.g. after a lost reply) reuses the job's staging row: no second
   // receive / validation, no new row, and the submit replays the same job.
-  const rowsBefore = db.rows.size, stagingCalls = db.calls.filter(c => c.url.endsWith("clued_storage_staging_v1")).length;
+  const rowsBefore = db.rows.size, stagingCalls = db.calls.filter(c => c.url.endsWith("whimwren_storage_staging_v1")).length;
   const retried = await call(env, "clued_storage_submit", { connection_id: CONNECTION, job_id: job, mutation: { operation: "create", target_kind: "file",
     destination_path: ROOT + "/inline.png", mime_type: "image/png", content_sha256: sha256Hex(bytes), content_base64: Buffer.from(bytes).toString("base64") } });
   assert.equal(retried.isError, false, JSON.stringify(retried));
   assert.equal(retried.structuredContent.replayed, true);
   assert.equal(db.rows.size, rowsBefore, "no orphan staging row");
-  assert.deepEqual(db.calls.filter(c => c.url.endsWith("clued_storage_staging_v1")).slice(stagingCalls).map(c => c.body.p_input.action), ["begin"]);
+  assert.deepEqual(db.calls.filter(c => c.url.endsWith("whimwren_storage_staging_v1")).slice(stagingCalls).map(c => c.body.p_input.action), ["begin"]);
   assert.equal(db.jobs[1].p_input.mutation.staging_id, submitted.staging_id);
   // Other content under the same job_id is refused.
   const other = pngBytes(3001);

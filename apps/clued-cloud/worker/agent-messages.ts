@@ -16,7 +16,7 @@ export function agentMessagesEnabled(env: AgentMessageFeatureEnv) {
 
 export const AGENT_MESSAGE_SEND_TOOL = "clued_agent_message_send";
 export const AGENT_INBOX_TOOL = "clued_agent_inbox";
-export const AGENT_INBOX_SUMMARY_RPC = "clued_agent_inbox_summary_v1";
+export const AGENT_INBOX_SUMMARY_RPC = "whimwren_agent_inbox_summary_v1";
 export const AGENT_INBOX_SUMMARY_OAUTH_TOOL = "clued_agent_inbox_summary";
 
 // 489152fa B6 batch 1: Worker-generated agent-facing hints quote tool names;
@@ -25,8 +25,8 @@ export const AGENT_INBOX_SUMMARY_OAUTH_TOOL = "clued_agent_inbox_summary";
 import { publicToolName, publicToolText } from "./tool-names";
 
 export const agentMessageRpcByTool = {
-  [AGENT_MESSAGE_SEND_TOOL]: "clued_agent_message_send_v1",
-  [AGENT_INBOX_TOOL]: "clued_agent_inbox_v1",
+  [AGENT_MESSAGE_SEND_TOOL]: "whimwren_agent_message_send_v1",
+  [AGENT_INBOX_TOOL]: "whimwren_agent_inbox_v1",
 } as const;
 
 // Said wherever message text reaches an Agent: a message is another Agent's

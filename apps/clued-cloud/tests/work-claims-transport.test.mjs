@@ -277,7 +277,7 @@ test('authorize_head does not require target_branch and a call without it reache
     for(const token of [bindingToken,oauthToken]){
       const result=(await (await worker.fetch(mcp(token,'clued_work_renew',business),enabled,ctx)).json()).result;
       assert.equal(result.structuredContent.status,'committed',JSON.stringify(result));
-      const command=calls.findLast(call=>call.rpc==='clued_work_renew_v1'||call.tool==='clued_work_renew');
+      const command=calls.findLast(call=>call.rpc==='whimwren_work_renew_v1'||call.tool==='clued_work_renew');
       assert.deepEqual(command.body.p_input,business);
     }
   }finally{restore();}
@@ -299,7 +299,7 @@ test('real Worker Binding and OAuth preserve holder edit and authorize business 
       const annotated={...business,_meta:{lease_key:'clued_lk_'+'a'.repeat(64),execution_epoch:99}};
       const response=(await (await worker.fetch(mcp(token,tool,annotated),enabled,ctx)).json()).result;
       assert.equal(response.isError,false);assert.deepEqual(calls.at(-1).body.p_input,business);
-      if(token===bindingToken)assert.equal(calls.at(-1).rpc,tool+'_v1');
+      if(token===bindingToken)assert.equal(calls.at(-1).rpc,'whimwren_'+tool.slice('clued_'.length)+'_v1');
       else{assert.equal(calls.at(-1).rpc,'clued_oauth_call');assert.equal(calls.at(-1).body.p_tool,tool);}
       const missing={...annotated};delete missing.lease_key;
       const denied=(await (await worker.fetch(mcp(token,tool,missing),enabled,ctx)).json()).result.structuredContent;
@@ -326,7 +326,7 @@ test('real Worker Binding and OAuth resolve preserve omitted scope/claim and rea
       const result=(await (await worker.fetch(mcp(token,'clued_work_verify',annotated),enabled,ctx)).json()).result;
       assert.equal(result.isError,false);assert.equal(result.structuredContent.binding_status,'unbound');
       const command=calls.at(-1);
-      if(token===bindingToken) { assert.equal(command.rpc,'clued_work_verify_v1');assert.match(command.body.p_token_hash,/^[0-9a-f]{64}$/); }
+      if(token===bindingToken) { assert.equal(command.rpc,'whimwren_work_verify_v1');assert.match(command.body.p_token_hash,/^[0-9a-f]{64}$/); }
       else { assert.equal(command.rpc,'clued_oauth_call');assert.equal(command.body.p_tool,'clued_work_verify'); }
       assert.deepEqual(command.body.p_input,input);
       const missing={...annotated};delete missing.head_sha;
@@ -418,12 +418,12 @@ test('Host annotations never enter strict private work-claim commands or supply 
         authority: 'owner', scope: 'project:other', lease_key: `clued_lk_${'c'.repeat(64)}` } };
       const result = await (await worker.fetch(mcp(token, 'clued_work_renew', annotated), enabled, ctx)).json();
       assert.equal(result.result.structuredContent.status, 'committed');
-      const command = calls.findLast(call => call.rpc === 'clued_work_renew_v1' || call.tool === 'clued_work_renew');
+      const command = calls.findLast(call => call.rpc === 'whimwren_work_renew_v1' || call.tool === 'clued_work_renew');
       assert.deepEqual(command.body.p_input, business);
       const { lease_key: ignored, ...missing } = annotated;
       const rejected = await (await worker.fetch(mcp(token, 'clued_work_renew', missing), enabled, ctx)).json();
       assert.equal(rejected.result.structuredContent.error_code, 'work_claim_lease_key_required');
-      const last = calls.findLast(call => call.rpc === 'clued_work_renew_v1' || call.tool === 'clued_work_renew');
+      const last = calls.findLast(call => call.rpc === 'whimwren_work_renew_v1' || call.tool === 'clued_work_renew');
       assert.equal(Object.hasOwn(last.body.p_input, 'lease_key'), false);
       assert.equal(last.body.p_input.scope, 'global');
     }
@@ -433,9 +433,9 @@ test('Host annotations never enter strict private work-claim commands or supply 
 test('Binding and OAuth callers reach the same step-1 RPCs with the arguments passed through', async () => {
   const worker = await loadContinuityWorker();
   const expectedRpc = {
-    clued_work_claim: 'clued_work_claim_v1', clued_work_renew: 'clued_work_renew_v1',
-    clued_work_release: 'clued_work_release_v1', clued_work_verify: 'clued_work_verify_v1',
-    clued_work_takeover: 'clued_work_takeover_v1',
+    clued_work_claim: 'whimwren_work_claim_v1', clued_work_renew: 'whimwren_work_renew_v1',
+    clued_work_release: 'whimwren_work_release_v1', clued_work_verify: 'whimwren_work_verify_v1',
+    clued_work_takeover: 'whimwren_work_takeover_v1',
   };
   const args = {
     clued_work_claim: { scope: 'global', task_id: '11111111-1111-4111-8111-111111111111',
@@ -504,7 +504,7 @@ test('page-free handover commands preserve private receiving proofs only in the 
       const response=await worker.fetch(mcp(bindingToken,'clued_work_renew',input),enabled,ctx);
       const result=(await response.json()).result;
       assert.equal(result.isError,false);assert.deepEqual(calls.at(-1).body.p_input,input);
-      assert.equal(calls.at(-1).rpc,'clued_work_renew_v1');
+      assert.equal(calls.at(-1).rpc,'whimwren_work_renew_v1');
       assert.notEqual(calls.at(-1).body.p_token_hash,bindingToken);
       if(input.action==='prepare_handover')assert.equal(result.structuredContent.receiver_key,receiveKey);
       if(input.action==='accept_handover'){
@@ -578,7 +578,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
     work_claim_profile: claims.work_claim_profile,
   };
   const handler = ({ rpc, body }) => Response.json(
-    rpc === 'clued_work_claims_active_v1' || body.p_tool === 'clued_work_claims_active' ? claims : resume);
+    rpc === 'whimwren_work_claims_active_v1' || body.p_tool === 'clued_work_claims_active' ? claims : resume);
 
   // MCP and REST, Binding and OAuth: the same two RPCs, the same folded result.
   for (const token of [bindingToken, oauthToken]) {
@@ -594,7 +594,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
       assert.deepEqual(await viaRest.json(), expected);
       assert.equal(calls.length, 4);
       if (token === bindingToken) {
-        assert.deepEqual(calls.map((c) => c.rpc), ['clued_mcp_restore', 'clued_work_claims_active_v1', 'clued_mcp_restore', 'clued_work_claims_active_v1']);
+        assert.deepEqual(calls.map((c) => c.rpc), ['clued_mcp_restore', 'whimwren_work_claims_active_v1', 'clued_mcp_restore', 'whimwren_work_claims_active_v1']);
         assert.deepEqual(calls[1].body.p_input, { scope: 'global' });
         assert.equal(calls[1].body.p_token_hash, calls[0].body.p_token_hash);
       } else {
@@ -630,7 +630,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
   // Claims read fails (for example the migration is not applied yet): the
   // resume still succeeds and says the claims are unavailable.
   {
-    const { restore } = mockFetch(({ rpc }) => rpc === 'clued_work_claims_active_v1'
+    const { restore } = mockFetch(({ rpc }) => rpc === 'whimwren_work_claims_active_v1'
       ? new Response(JSON.stringify({ code: '42883', message: 'function does not exist' }), { status: 404, headers: { 'content-type': 'application/json' } })
       : Response.json(resume));
     try {

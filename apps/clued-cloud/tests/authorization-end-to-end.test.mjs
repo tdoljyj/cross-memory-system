@@ -74,7 +74,7 @@ test('OAuth consent, MCP record receipt, replay and revoke use the real database
       const headers = new Headers(options.headers); const isOwner = headers.get('Authorization') === 'Bearer fixture-human'; const isInvited = headers.get('Authorization') === 'Bearer fixture-developer'; const isHuman = isOwner || isInvited;
       if (parsed.pathname === '/auth/v1/user') return Response.json(isHuman ? { id: isOwner ? U : V, email: isOwner ? 'fixture@example.invalid' : 'developer@example.invalid' } : { error: 'unauthorized' }, { status: isHuman ? 200 : 401 });
       if (!isHuman && headers.get('Authorization') !== 'Bearer ' + gatewayToken) return Response.json({ code: 'PGRST301', message: 'invalid JWT' }, { status: 401 });
-      const name = parsed.pathname.split('/').at(-1); assert.match(name, /^clued_[a-z0-9_]+$/);
+      const name = parsed.pathname.split('/').at(-1); assert.match(name, /^(?:clued|whimwren)_[a-z0-9_]+$/);
       const values = JSON.parse(options.body || '{}'), keys = Object.keys(values); assert.ok(keys.every(key => /^p_[a-z0-9_]+$/.test(key)));
       try {
         const result = await (isOwner ? human : isInvited ? invited : gateway).query('select public.' + name + '(' + keys.map((key, index) => key + ' => $' + (index + 1)).join(',') + ') value', keys.map(key => typeof values[key] === 'object' && values[key] !== null ? JSON.stringify(values[key]) : values[key]));

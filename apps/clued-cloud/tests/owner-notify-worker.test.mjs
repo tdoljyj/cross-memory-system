@@ -12,8 +12,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 // 通知 Owner 去确认：Worker 每分钟那一拍（设计 D:/w/tmp/PLAN-owner-confirm-notify-20261205.md §2.2、§4 第 2 条）。
-// 数据库接口以迁移 20261206100000_owner_request_notify_v1 为准：clued_owner_notify_due_v1 交出 VAPID 密钥和
-// “待确认、未过期、Owner 有设备、还没送达”的请求（各带五件事与它的设备）；clued_owner_notify_report_v1 收回送达结果，
+// 数据库接口以迁移 20261206100000_owner_request_notify_v1 为准：whimwren_owner_notify_due_v1 交出 VAPID 密钥和
+// “待确认、未过期、Owner 有设备、还没送达”的请求（各带五件事与它的设备）；whimwren_owner_notify_report_v1 收回送达结果，
 // 推送服务答 404/410 的设备由库删掉。这里起一个真的本地推送服务，用设备私钥按 RFC 8291 解开载荷，
 // 用 VAPID 公钥按 RFC 8292 验签。数据库走假 transport（同一套接口的真库行为另由 owner-notify-db.test.mjs 验）。
 const realFetch = globalThis.fetch.bind(globalThis);
@@ -195,7 +195,7 @@ test("POST /api/owner-notify/wake 把五件事推到 Owner 的每台设备，回
   const results = [];
   let delivered = false;
   const db = database(t, (name, call) => {
-    if (name === "clued_owner_notify_due_v1") {
+    if (name === "whimwren_owner_notify_due_v1") {
       return Response.json({
         status: "ok", vapid: stored,
         requests: delivered ? [] : [{
@@ -204,7 +204,7 @@ test("POST /api/owner-notify/wake 把五件事推到 Owner 的每台设备，回
         }],
       });
     }
-    if (name === "clued_owner_notify_report_v1") {
+    if (name === "whimwren_owner_notify_report_v1") {
       results.push(call.body.p_input.results);
       delivered = true;
       return Response.json({ status: "ok", recorded: 1 });
@@ -219,9 +219,9 @@ test("POST /api/owner-notify/wake 把五件事推到 Owner 的每台设备，回
 
   assert.deepEqual(scheduledTasks, [], "唤醒只推通知，不跑 */10 的登记任务");
   assert.deepEqual(db.calls.map((call) => call.name),
-    ["clued_owner_notify_due_v1", "clued_owner_notify_report_v1"]);
+    ["whimwren_owner_notify_due_v1", "whimwren_owner_notify_report_v1"]);
   const due = db.calls[0];
-  assert.equal(due.url, `${DB}/rest/v1/rpc/clued_owner_notify_due_v1`);
+  assert.equal(due.url, `${DB}/rest/v1/rpc/whimwren_owner_notify_due_v1`);
   assert.equal(new Headers(due.init.headers).get("authorization"), `Bearer ${TOKEN}`);
   assert.deepEqual(Object.keys(due.body).sort(), ["p_input", "p_token_hash"]);
   assert.equal(due.body.p_token_hash, sha256(TOKEN));
@@ -264,17 +264,17 @@ test("POST /api/owner-notify/wake 把五件事推到 Owner 的每台设备，回
   // 已送达的请求不再出现在待通知里，再唤醒一次也不发也不报。
   await wake();
   assert.deepEqual(db.calls.map((call) => call.name),
-    ["clued_owner_notify_due_v1", "clued_owner_notify_report_v1", "clued_owner_notify_due_v1"]);
+    ["whimwren_owner_notify_due_v1", "whimwren_owner_notify_report_v1", "whimwren_owner_notify_due_v1"]);
   assert.equal(pushed.received.length, 2);
 });
 
 test("*/10 那一拍既跑登记任务，也调一次通知接口兜底", async (t) => {
   const db = database(t, (name) => {
-    if (name === "clued_owner_notify_due_v1") return Response.json({ status: "ok", vapid: null, requests: [] });
+    if (name === "whimwren_owner_notify_due_v1") return Response.json({ status: "ok", vapid: null, requests: [] });
     throw new Error(`unexpected RPC ${name}`);
   });
   await tick(t);
-  assert.deepEqual(db.calls.map((call) => call.name), ["clued_owner_notify_due_v1"],
+  assert.deepEqual(db.calls.map((call) => call.name), ["whimwren_owner_notify_due_v1"],
     "*/10 那一拍自己取一次待通知，库里的唤醒漏了也有人推");
   assert.equal(scheduledTasks.length, 1);
   assert.equal(scheduledTasks[0].env, env);
@@ -282,7 +282,7 @@ test("*/10 那一拍既跑登记任务，也调一次通知接口兜底", async 
 
 test("due 输入把库里配置的唤醒地址交回去", async (t) => {
   const db = database(t, (name) => {
-    if (name === "clued_owner_notify_due_v1") return Response.json({ status: "ok", vapid: null, requests: [] });
+    if (name === "whimwren_owner_notify_due_v1") return Response.json({ status: "ok", vapid: null, requests: [] });
     throw new Error(`unexpected RPC ${name}`);
   });
   await tick(t);
@@ -292,7 +292,7 @@ test("due 输入把库里配置的唤醒地址交回去", async (t) => {
 
 test("同一 isolate 并发三次唤醒，due 只调 1 到 2 次", async (t) => {
   const db = database(t, (name) => {
-    if (name === "clued_owner_notify_due_v1") return Response.json({ status: "ok", vapid: null, requests: [] });
+    if (name === "whimwren_owner_notify_due_v1") return Response.json({ status: "ok", vapid: null, requests: [] });
     throw new Error(`unexpected RPC ${name}`);
   });
   const pending = [];
@@ -302,7 +302,7 @@ test("同一 isolate 并发三次唤醒，due 只调 1 到 2 次", async (t) => 
     worker.fetch(new Request(WAKE_URL, { method: "POST" }), env, ctx)));
   await Promise.all(pending);
   for (const response of responses) assert.equal(response.status, 202);
-  const calls = db.calls.filter((call) => call.name === "clued_owner_notify_due_v1").length;
+  const calls = db.calls.filter((call) => call.name === "whimwren_owner_notify_due_v1").length;
   assert.ok(calls === 1 || calls === 2, `三次唤醒只该做 1 到 2 次 due，实际 ${calls}`);
 });
 
@@ -323,13 +323,13 @@ test("推送服务答 410 时设备交回报废、没有一件算送达，请求
   const stored = vapidPair();
   const results = [];
   const db = database(t, (name, call) => {
-    if (name === "clued_owner_notify_due_v1") {
+    if (name === "whimwren_owner_notify_due_v1") {
       return Response.json({
         status: "ok", vapid: stored,
         requests: [{ request_id: REQUEST_ID, notice: NOTICE, devices: [subscribed(only, `${pushed.origin}/gone`)] }],
       });
     }
-    if (name === "clued_owner_notify_report_v1") {
+    if (name === "whimwren_owner_notify_report_v1") {
       results.push(call.body.p_input.results);
       return Response.json({ status: "ok", recorded: 1 });
     }
@@ -352,13 +352,13 @@ test("推送服务答 5xx 时只记日志，把错误随送达回报交库", asy
   const stored = vapidPair();
   const results = [];
   const db = database(t, (name, call) => {
-    if (name === "clued_owner_notify_due_v1") {
+    if (name === "whimwren_owner_notify_due_v1") {
       return Response.json({
         status: "ok", vapid: stored,
         requests: [{ request_id: REQUEST_ID, notice: NOTICE, devices: [subscribed(only, `${pushed.origin}/error`)] }],
       });
     }
-    if (name === "clued_owner_notify_report_v1") {
+    if (name === "whimwren_owner_notify_report_v1") {
       results.push(call.body.p_input.results);
       return Response.json({ status: "ok", recorded: 1 });
     }
@@ -378,12 +378,12 @@ test("库里没有通知接口时，唤醒只记日志", async (t) => {
   const pushed = await pushServer(t, () => 201);
   const db = database(t, () => Response.json({
     code: "PGRST202",
-    message: "Could not find the function public.clued_owner_notify_due_v1(p_input, p_token_hash) in the schema cache",
+    message: "Could not find the function public.whimwren_owner_notify_due_v1(p_input, p_token_hash) in the schema cache",
   }, { status: 404 }));
 
   await wake();
 
-  assert.deepEqual(db.calls.map((call) => call.name), ["clued_owner_notify_due_v1"]);
+  assert.deepEqual(db.calls.map((call) => call.name), ["whimwren_owner_notify_due_v1"]);
   assert.equal(pushed.received.length, 0);
   assert.deepEqual(db.events(), ["owner_notify_due_unavailable"]);
 });
@@ -392,13 +392,13 @@ test("库里还没有密钥时，这一拍用 Worker 交上去的那把签名", 
   const pushed = await pushServer(t, () => 201);
   const only = device();
   const db = database(t, (name) => {
-    if (name === "clued_owner_notify_due_v1") {
+    if (name === "whimwren_owner_notify_due_v1") {
       return Response.json({
         status: "ok", vapid: null,
         requests: [{ request_id: REQUEST_ID, notice: NOTICE, devices: [subscribed(only, `${pushed.origin}/first`)] }],
       });
     }
-    if (name === "clued_owner_notify_report_v1") return Response.json({ status: "ok", recorded: 1 });
+    if (name === "whimwren_owner_notify_report_v1") return Response.json({ status: "ok", recorded: 1 });
     throw new Error(`unexpected RPC ${name}`);
   });
 

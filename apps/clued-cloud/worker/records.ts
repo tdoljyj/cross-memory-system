@@ -216,9 +216,9 @@ export const recordRpcByTool = {
   clued_decision_supersede: "clued_decision_supersede",
   clued_evidence_ingest: "clued_evidence_ingest",
   clued_event_append: "clued_event_append",
-  clued_canonical_export: "clued_canonical_export_v2",
+  clued_canonical_export: "whimwren_canonical_export_v2",
 } as const;
 
 export type UserRecordRpc = "clued_user_record_list" | "clued_user_record_mutate" |
   "clued_user_decision_supersede" | "clued_user_evidence_ingest" | "clued_user_event_append" |
-  "clued_user_canonical_export_v2";
+  "whimwren_user_canonical_export_v2";

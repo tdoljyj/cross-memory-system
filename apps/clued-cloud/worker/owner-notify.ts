@@ -4,7 +4,7 @@
  * 每十分钟一拍兜底；数据库接口见迁移 20261206100000_owner_request_notify_v1）。
  *
  * 待通知由库算出：待确认、未过期、Owner 有设备、还没送达过。Worker 只做三件事：
- * 取（clued_owner_notify_due_v1）、逐设备推、把结果交回（clued_owner_notify_report_v1）。
+ * 取（whimwren_owner_notify_due_v1）、逐设备推、把结果交回（whimwren_owner_notify_report_v1）。
  * 库里没有 VAPID 密钥时本地生成一对随调用交库（先写者定），发送以库返回的那把为准。
  * 任何失败只记日志，下一分钟重试；通知失败不影响请求本身。
  */
@@ -38,8 +38,8 @@ type OwnerNotifyReport = {
 const DEFAULT_SUBJECT = "mailto:owner-notify@clued.invalid";
 const RPC_TIMEOUT_MS = 10_000;
 const TTL_SECONDS = 300;
-const DUE_RPC = "clued_owner_notify_due_v1";
-const REPORT_RPC = "clued_owner_notify_report_v1";
+const DUE_RPC = "whimwren_owner_notify_due_v1";
+const REPORT_RPC = "whimwren_owner_notify_report_v1";
 
 function warn(event: string, fields: Record<string, unknown> = {}) {
   console.warn(JSON.stringify({ event, ...fields }));

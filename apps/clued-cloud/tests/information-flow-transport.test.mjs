@@ -102,7 +102,7 @@ test('Binding and OAuth MCP calls reach the Binding entries; REST reaches the ac
       env, {})).status, 200);
     assert.deepEqual(calls.map(({ rpc }) => rpc), ['clued_user_intake_submit', 'clued_user_knowledge_propose',
       'clued_user_intake_withdraw', 'clued_user_context_pack', 'clued_user_intake_list',
-      'clued_context_policy_confirmation_issue_v1', 'clued_context_policy_accept_v1']);
+      'whimwren_context_policy_confirmation_issue_v1', 'whimwren_context_policy_accept_v1']);
     assert.match(calls[0].body.p_received_payload_hash, /^[0-9a-f]{64}$/);
     assert.deepEqual(calls[0].body.p_input, submit);
     assert.equal(calls[2].body.p_input.candidate_id, candidateId, 'the path binds the candidate');
@@ -234,9 +234,9 @@ test('E2E-02 (i)/(ii): Binding or missing tokens are refused before any RPC on c
 test('Native confirmation, promote and reject bind tier and candidate from the path and run exactly one RPC',
   async () => {
     const worker = await loadContinuityWorker();
-    await withStorage((rpc) => rpc === 'clued_candidate_confirmation_issue_v1'
+    await withStorage((rpc) => rpc === 'whimwren_candidate_confirmation_issue_v1'
       ? { status: 'issued', confirmation_token: 'clued_cft_x', view_digest: 'a'.repeat(64) }
-      : { status: 'committed', supplemental: { outcome: rpc === 'clued_candidate_reject_v1' ? 'rejected' : 'promoted' } },
+      : { status: 'committed', supplemental: { outcome: rpc === 'whimwren_candidate_reject_v1' ? 'rejected' : 'promoted' } },
     async (calls) => {
       for (const [tier, base] of nativeActions) {
         calls.length = 0;
@@ -251,8 +251,8 @@ test('Native confirmation, promote and reject bind tier and candidate from the p
         const reject = await worker.fetch(rest(`${base}/reject`.replace(candidateId, candidateId.toUpperCase()),
           { body: { idempotency_key: 'native-reject-0001', base_version: 1 } }), env, {});
         assert.equal(reject.status, 200);
-        assert.deepEqual(calls.map(({ rpc }) => rpc), ['clued_candidate_confirmation_issue_v1',
-          'clued_candidate_promote_v1', 'clued_candidate_reject_v1']);
+        assert.deepEqual(calls.map(({ rpc }) => rpc), ['whimwren_candidate_confirmation_issue_v1',
+          'whimwren_candidate_promote_v1', 'whimwren_candidate_reject_v1']);
         for (const { body } of calls) {
           assert.equal(body.p_input.tier, tier);
           assert.equal(body.p_input.candidate_id, candidateId, 'the path binds a lower-case candidate id');
@@ -342,7 +342,7 @@ test('promotion routes schedule the post-commit projection refresh', async () =>
 test('MCP exposes no confirmation, promotion or reject tool', async () => {
   const worker = await loadContinuityWorker();
   await withStorage(() => ({ status: 'committed' }), async (calls) => {
-    for (const name of ['clued_candidate_promote_v1', 'clued_candidate_confirmation_issue_v1', 'clued_candidate_reject_v1',
+    for (const name of ['whimwren_candidate_promote_v1', 'whimwren_candidate_confirmation_issue_v1', 'whimwren_candidate_reject_v1',
       'clued_intake_promote', 'clued_intake_confirm']) {
       const response = await worker.fetch(mcp(bindingToken, name, { idempotency_key: 'mcp-promote-0001' }), env, {});
       const envelope = await response.json();
@@ -383,7 +383,7 @@ test('S5: Evidence withdrawal routes refuse Binding or missing tokens before any
 
 test('S5: Evidence withdrawal binds the Evidence id from the path and runs exactly one RPC', async () => {
   const worker = await loadContinuityWorker();
-  await withStorage((rpc) => rpc === 'clued_evidence_withdrawal_confirmation_issue_v1'
+  await withStorage((rpc) => rpc === 'whimwren_evidence_withdrawal_confirmation_issue_v1'
     ? { status: 'issued', confirmation_token: 'clued_cwt_x', view_digest: 'a'.repeat(64) }
     : { status: 'committed', supplemental: { outcome: 'withdrawn' } }, async (calls) => {
     const confirmation = await worker.fetch(rest(`/v1/evidence/${evidenceId.toUpperCase()}/withdrawal/confirmation`,
@@ -395,8 +395,8 @@ test('S5: Evidence withdrawal binds the Evidence id from the path and runs exact
       idempotency_key: 'native-wd-0001', base_version: 0, confirmation_token: 'clued_cwt_x', view_digest: 'a'.repeat(64),
     } }), env, {});
     assert.equal(withdraw.status, 200);
-    assert.deepEqual(calls.map(({ rpc }) => rpc), ['clued_evidence_withdrawal_confirmation_issue_v1',
-      'clued_evidence_withdraw_v1']);
+    assert.deepEqual(calls.map(({ rpc }) => rpc), ['whimwren_evidence_withdrawal_confirmation_issue_v1',
+      'whimwren_evidence_withdraw_v1']);
     assert.deepEqual(Object.keys(calls[0].body), ['p_input'], 'issuing carries no payload hash');
     assert.deepEqual(calls[0].body.p_input, { base_version: 0, reason: 'Wrong source', evidence_id: evidenceId },
       'the path binds a lower-case Evidence id');

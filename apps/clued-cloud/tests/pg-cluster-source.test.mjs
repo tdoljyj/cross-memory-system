@@ -18,30 +18,6 @@ const repoRoot = path.resolve(here, '../../..');
 const self = path.relative(repoRoot, fileURLToPath(import.meta.url)).split(path.sep).join('/');
 // Frozen evidence and historical snapshots are copies of past runs; they are not edited.
 const SKIP_DIRS = new Set(['node_modules', '.git', 'development', 'artifacts', 'history', 'evidence', 'readable']);
-// B8-A1 过渡：这 14 个位置逐段从旧路径 X 挪到 archive/X（逐文件判断）。archive/ 下原本被跳过的证据树照旧跳过，
-// 其余（docs/、scripts/phase2-qualification/）照旧扫描；白名单条目新旧位置互认。
-const ARCHIVED_LOCATIONS = [
-  'artifacts/README.md',
-  'artifacts/clued-validation/',
-  'artifacts/v17-audit-inputs-20260904/',
-  'docs/clued-two-level-views/',
-  'docs/execution-plans/',
-  'docs/history/',
-  'docs/maintenance/beamingface-branding.md',
-  'docs/maintenance/kooyumi-ci-check-cutover.md',
-  'docs/r3-gate0/',
-  'docs/r3-gate1/',
-  'docs/r3-gate3/',
-  'docs/r5-kernel/',
-  'docs/r5.1/',
-  'scripts/phase2-qualification/',
-];
-const locationMirror = (file) => {
-  const archived = file.startsWith('archive/');
-  const bare = archived ? file.slice('archive/'.length) : file;
-  const covered = ARCHIVED_LOCATIONS.some((place) => (place.endsWith('/') ? bare.startsWith(place) : bare === place));
-  return covered ? (archived ? bare : 'archive/' + file) : null;
-};
 const SOURCE_FILE = /\.(mjs|js|ts)$/;
 const TESTS_DIRECTORY = 'apps/clued-cloud/tests/';
 const PACKAGE = 'embedded-postgres';
@@ -72,8 +48,7 @@ const PACKAGE_ALLOWED = new Map([
     'nonproduction-control-store/runtime-successor/store.test.mjs',
     'nonproduction-control-store/store.test.mjs',
     'predispatch-nonpass-successor/tests/storage.test.mjs',
-  ].flatMap((file) => ['scripts/', 'archive/scripts/']
-    .map((prefix) => [`${prefix}phase2-qualification/${file}`, 'to clear: never run by a required check, task 700f2b68'])),
+  ].map((file) => [`archive/scripts/phase2-qualification/${file}`, 'to clear: never run by a required check, task 700f2b68']),
 ]);
 const INITIALISE_ALLOWED = new Set(['apps/clued-cloud/tests/cluster-cleanup.mjs']);
 const PICK_PORT_ALLOWED = new Set([
@@ -86,8 +61,6 @@ async function sourceFiles(directory, found = []) {
   for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) {
-      // B8-A1 过渡：archive/ 下的证据树（artifacts、history 等）与旧位置一样按名字跳过；archive/docs 与
-      // archive/scripts/phase2-qualification 照旧扫描（规则不变）。
       if (!SKIP_DIRS.has(entry.name)) await sourceFiles(full, found);
     } else if (SOURCE_FILE.test(entry.name)) {
       found.push(full);
@@ -115,10 +88,7 @@ async function problems(root, { packageAllowed = PACKAGE_ALLOWED, initialiseAllo
     }
   }
   for (const relative of packageAllowed.keys()) {
-    // B8-A1 过渡：同一文件的旧位置与 archive/ 位置互认。
-    if (![relative, locationMirror(relative)].filter(Boolean).some((place) => named.has(place))) {
-      found.push(`${relative}: no longer names ${PACKAGE}; remove it from PACKAGE_ALLOWED in ${self}`);
-    }
+    if (!named.has(relative)) found.push(`${relative}: no longer names ${PACKAGE}; remove it from PACKAGE_ALLOWED in ${self}`);
   }
   return found;
 }

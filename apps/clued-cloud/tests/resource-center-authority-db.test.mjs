@@ -1009,14 +1009,14 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       const originalFetch = globalThis.fetch;
       globalThis.fetch = async (url, options) => {
         assert.equal(new URL(String(url)).host, "storage.clued.test", "no external call");
-        assert.match(String(url), /\/rpc\/clued_resource_center_(authority|write)_v1$/);
+        assert.match(String(url), /\/rpc\/whimwren_resource_center_(authority|write)_v1$/);
         if (new Headers(options.headers).get("authorization") !== `Bearer ${gatewayToken}`) {
           return Response.json({ code: "PGRST301", message: "invalid JWT" }, { status: 401 });
         }
         const body = JSON.parse(options.body);
-        // The Worker calls the old clued_ RPC names (unchanged this round); the database call below
-        // uses the new names, translated by the legacy client when the fixture is pre-expand.
-        const rpcName = String(url).endsWith("/clued_resource_center_write_v1")
+        // The Worker calls the new whimwren_ RPC names; the database call below uses the same
+        // names, translated by the legacy client when the fixture is pre-expand.
+        const rpcName = String(url).endsWith("/whimwren_resource_center_write_v1")
           ? "whimwren_resource_center_write_v1" : "whimwren_resource_center_authority_v1";
         const result = (await gateway.query(
           `select public.${rpcName}($1,$2::jsonb) value`,

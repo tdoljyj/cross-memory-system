@@ -6,9 +6,8 @@ import re
 import subprocess
 
 SHA = re.compile(r"[a-f0-9]{40}\Z")
-# B8-A1 过渡：docs/execution-plans/** 与 docs/clued-two-level-views/** 逐段挪进 archive/，新旧位置都按阻塞文档处理。
-BLOCKED_DOCS = ("docs/execution-plans/", "docs/clued-", "docs/contracts/",
-                "archive/docs/execution-plans/", "archive/docs/clued-")
+# 已归档的 docs/execution-plans/**、docs/clued-two-level-views/** 在 archive/ 下，不以 docs/ 开头，本就不会被当成普通文档。
+BLOCKED_DOCS = ("docs/execution-plans/", "docs/clued-", "docs/contracts/")
 BLOCKED_FILES = {"docs/maintenance/database-security.md", "docs/maintenance/migration-ledger.md"}
 EXTRA_DOCS = {"README.md", "scripts/ci/self-hosted/README.md"}
 

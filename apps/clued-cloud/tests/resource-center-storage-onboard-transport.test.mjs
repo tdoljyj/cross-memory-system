@@ -52,7 +52,7 @@ test("missing Picker configuration: config says picker_unconfigured and a picked
     assert.equal(config.allowed, true); assert.equal(config.refresh_available, true);
     const refused = await worker.fetch(post("/v1/storage/onboard/begin", choice({ mode: "picked", name: "已有", folder_id: "picked-folder" })), base);
     assert.equal(refused.status, 403); assert.equal((await refused.json()).reason, "picker_unconfigured");
-    assert.equal(calls.filter(c => c.url.endsWith("/clued_storage_onboard_v1")).map(c => JSON.parse(c.body).p_input.action).join(), "list");
+    assert.equal(calls.filter(c => c.url.endsWith("/whimwren_storage_onboard_v1")).map(c => JSON.parse(c.body).p_input.action).join(), "list");
   });
   for (const partial of [{ WHIMWREN_STORAGE_GOOGLE_PICKER_API_KEY: picker.WHIMWREN_STORAGE_GOOGLE_PICKER_API_KEY }, { WHIMWREN_STORAGE_GOOGLE_CLOUD_PROJECT_NUMBER: "12" + "3".repeat(8) },
     { ...picker, WHIMWREN_STORAGE_GOOGLE_CLOUD_PROJECT_NUMBER: "not-a-number" }]) {
@@ -70,7 +70,7 @@ test("configured Picker and begin: exact RPC with the issuer secret and the nati
     assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store");
     const result = await response.json();
     assert.equal(new URL(result.authorization_url).origin, "https://accounts.google.com");
-    const begin = calls.find(c => c.url === base.SUPABASE_URL + "/rest/v1/rpc/clued_storage_onboard_v1" && JSON.parse(c.body).p_input.action === "begin");
+    const begin = calls.find(c => c.url === base.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_onboard_v1" && JSON.parse(c.body).p_input.action === "begin");
     const body = JSON.parse(begin.body);
     assert.equal(body.p_issuer_secret, base.WHIMWREN_STORAGE_CONNECTOR_ISSUER); assert.equal("p_issuer_hash" in body, false);
     assert.equal(begin.headers.get("authorization"), "Bearer fixture-native-jwt");
@@ -85,7 +85,7 @@ test("cron sweep: expiry through the issuer-hash RPC with the public key only; o
   await withFetch((url, init) => Response.json({ status: "ok", expired: 2 }), async calls => {
     const swept = await worker.runStorageOnboardScheduled(base);
     assert.deepEqual(swept, { status: "ok", expired: 2 });
-    assert.equal(calls.length, 1); assert.equal(calls[0].url, base.SUPABASE_URL + "/rest/v1/rpc/clued_storage_onboard_sweep_v1");
+    assert.equal(calls.length, 1); assert.equal(calls[0].url, base.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_onboard_sweep_v1");
     assert.deepEqual(JSON.parse(calls[0].body), { p_issuer_hash: createHash("sha256").update(base.WHIMWREN_STORAGE_CONNECTOR_ISSUER).digest("hex") });
     assert.equal(calls[0].headers.get("authorization"), "Bearer " + base.WHIMWREN_DB_GATEWAY_TOKEN, "Worker gateway, no user token or service role");
     // The page switch off still drains staged credentials.

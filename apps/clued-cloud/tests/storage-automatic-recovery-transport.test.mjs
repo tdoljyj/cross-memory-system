@@ -63,18 +63,18 @@ async function fixture({currentRegistration = false} = {}) {
     if (u.origin === env.SUPABASE_URL) {
       if (u.pathname === "/auth/v1/user") return Response.json({ id: context.owner_id });
       const { p_input: input } = JSON.parse(init.body), rpc = u.pathname.split("/").at(-1); calls.push({ rpc, input });
-      if (rpc === "clued_storage_jobs_router_v2") return Response.json({ status: "rejected", error_code: "storage_object_under_review" });
-      if (rpc === "clued_storage_cloud_worker_router_v2") {
+      if (rpc === "whimwren_storage_jobs_router_v2") return Response.json({ status: "rejected", error_code: "storage_object_under_review" });
+      if (rpc === "whimwren_storage_cloud_worker_router_v2") {
         assert.equal(input.action, "verified_inspect");
         return Response.json({ status: "inspection_required", ...reference, execution_permitted: false });
       }
-      if (currentRegistration && rpc === "clued_storage_native_recovery_v1") {
+      if (currentRegistration && rpc === "whimwren_storage_native_recovery_v1") {
         assert.equal(input.action, "recovery_inspect");
         return Response.json({ ...reference, status: "conflict", request_digest: "d".repeat(64), intent_id: intent,
           receipt_id: source, automatic_recovery: "current_state_conflict", review_available: false, execution_permitted: false });
       }
-      if (currentRegistration && rpc === "clued_storage_native_recovery_load_v2") return Response.json(descriptor);
-      assert.equal(rpc, "clued_storage_scheduled_recovery_v2");
+      if (currentRegistration && rpc === "whimwren_storage_native_recovery_load_v2") return Response.json(descriptor);
+      assert.equal(rpc, "whimwren_storage_scheduled_recovery_v2");
       if (input.action === "due") { assert.deepEqual(input, { action: "due" }); return Response.json({ status: "ok", jobs: [reference] }); }
       assert.equal(input.connection_id, reference.connection_id); assert.equal(input.job_id, reference.job_id);
       if (input.action === "load") return Response.json(descriptor);
@@ -139,7 +139,7 @@ test("an authenticated ordinary refusal wakes the trusted due scan rather than a
     await Promise.all(pending); assert.equal(pending.length, 1);
     assert.deepEqual(f.calls.filter(c => c.input.action === "due").map(c => c.input), [{ action: "due" }]);
     assert.equal(f.calls.filter(c => c.input.action === "reconcile_before").length, 1);
-    assert.ok(f.calls.filter(c => c.rpc !== "clued_storage_jobs_router_v2" && c.input.job_id).every(c => c.input.job_id === f.reference.job_id));
+    assert.ok(f.calls.filter(c => c.rpc !== "whimwren_storage_jobs_router_v2" && c.input.job_id).every(c => c.input.job_id === f.reference.job_id));
     assert.ok(f.google.every(c => c.method === "GET"));
   } finally { globalThis.fetch = previous; }
 });

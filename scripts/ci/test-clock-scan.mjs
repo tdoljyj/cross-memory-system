@@ -33,24 +33,8 @@ export const DEBT_FILE = 'config/test-clock-debt.txt';
 export const ALLOW_FILE = 'scripts/ci/test-clock-allow.json';
 export const ALLOW_KINDS = Object.freeze(['sleep', 'elapsedMs', 'child-timeout', 'ps', 'py']);
 export const RECORD_SHOWN = 20;
-// B8-A1 过渡：这 14 个位置逐段从旧路径 X 挪到 archive/X（逐文件判断）。清单里新旧位置各一条，同一个文件在
-// 任一位置存在就算在；基准按同义位置对比（旧位置的清单行对比 archive/ 下的文件，反之亦然）。
-export const ARCHIVED_LOCATIONS = [
-  'artifacts/README.md',
-  'artifacts/clued-validation/',
-  'artifacts/v17-audit-inputs-20260904/',
-  'docs/clued-two-level-views/',
-  'docs/execution-plans/',
-  'docs/history/',
-  'docs/maintenance/beamingface-branding.md',
-  'docs/maintenance/kooyumi-ci-check-cutover.md',
-  'docs/r3-gate0/',
-  'docs/r3-gate1/',
-  'docs/r3-gate3/',
-  'docs/r5-kernel/',
-  'docs/r5.1/',
-  'scripts/phase2-qualification/',
-];
+// B8-A1 的 14 个位置已收尾，清单与基准只认 archive/ 一个位置；下列双认（locationsOf）只给 A2/A3 过渡用。
+export const ARCHIVED_LOCATIONS = [];
 // B8-A2 过渡：legacy/local-memory-engine-vnext2/** 逐段挪进 archive/。
 // B8-A3 过渡：work/** 里除三个仍被 CI 引用的工作目录以外的全部子目录、development/authority-index/**、
 // development/projections/**（multitrack 不挪）、development/contracts/**/evidence/** 逐段挪进 archive/。
@@ -278,7 +262,7 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
   }
   const listed = new Set(head.files);
   const baseSet = new Set(baseList ?? []);
-  // B8-A1 过渡：基准里的同义位置（旧位置或 archive/）；基准文本按旧路径读。
+  // B8-A3 过渡：基准里的同义位置（旧位置或 archive/）；基准文本按旧路径读。A1 的位置已收尾，locationsOf 只给出它自己。
   const atBase = (file) => (baseSet.has(file) ? file : locationsOf(file).find((place) => baseSet.has(place)) ?? file);
   const baseTexts = baseList ? readAtCommit(root, base, [...new Set(head.files.map(atBase).filter((place) => baseSet.has(place)))], { git }) : new Map();
   for (const file of head.files) {
@@ -349,7 +333,7 @@ export function debtListOf(root, { git = spawnSync } = {}) {
     }
   };
   const hit = new Set(testFiles(root, { git }).filter((file) => debtHits(scanSource(read(file), testFileKind(file))) > 0));
-  // B8-A1 过渡：清单行可能指向同义的另一位置；按文件实际所在的位置读。
+  // B8-A3 过渡：清单行可能指向同义的另一位置；按文件实际所在的位置读（A1 的位置只有 archive/ 一个）。
   const liveOf = (file) => locationsOf(file).find((place) => read(place) !== null) ?? file;
   const borrowers = parseDebt(read(DEBT_FILE) ?? '').files.map(liveOf).filter((file) => !hit.has(file) && testFileKind(file)
     && importsDebt(file, { read, listed: hit, hitsOf: () => 1 }));
