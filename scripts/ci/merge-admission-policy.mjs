@@ -189,9 +189,11 @@ export const BOARDING_DEFAULT = Object.freeze([
   ["gitleaks", ".github/workflows/clued-boarding.yml", "gitleaks"],
   ["trivy", ".github/workflows/clued-boarding.yml", "trivy"],
   ["contract-placement", ".github/workflows/clued-boarding.yml", "contract-placement"],
-  ["affected-tests", ".github/workflows/clued-boarding.yml", "affected-tests"],
-].map(([check, workflow, job]) => Object.freeze({ check, workflow, job, app: ACTIONS_APP_ID })));
-const BOARDING_KEYS = Object.freeze(["check", "workflow", "job", "app"]);
+  // 9fa79920 (framework revision 33): parts = the job-name prefix of the entry's matrix parts (affected-part-N, affected-part-windows-N);
+  // the train reads a finished red part as the check's red before the aggregate job ends. A test holds it equal to clued-boarding.yml.
+  ["affected-tests", ".github/workflows/clued-boarding.yml", "affected-tests", "affected-part-"],
+].map(([check, workflow, job, parts]) => Object.freeze({ check, workflow, job, app: ACTIONS_APP_ID, ...(parts ? { parts } : {}) })));
+const BOARDING_KEYS = Object.freeze(["check", "workflow", "job", "app", "parts"]);
 const BOARDING_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const BOARDING_WORKFLOW = /^\.github\/workflows\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/;
 
@@ -211,7 +213,9 @@ function checkBoarding(value, errors) {
     if (!BOARDING_WORKFLOW.test(entry.workflow ?? "")) errors.push(`${where}.workflow: must be a file under .github/workflows/`);
     if (!BOARDING_NAME.test(entry.job ?? "")) errors.push(`${where}.job: must be a job name`);
     if (!Number.isSafeInteger(entry.app) || entry.app <= 0) errors.push(`${where}.app: must be a GitHub App id`);
-    return Object.freeze({ check: entry.check, workflow: entry.workflow, job: entry.job, app: entry.app });
+    if (Object.hasOwn(entry, "parts") && !BOARDING_NAME.test(typeof entry.parts === "string" ? entry.parts : "")) errors.push(`${where}.parts: must be a job-name prefix`);
+    return Object.freeze({ check: entry.check, workflow: entry.workflow, job: entry.job, app: entry.app,
+      ...(typeof entry.parts === "string" ? { parts: entry.parts } : {}) });
   }));
 }
 
