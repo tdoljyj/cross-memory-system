@@ -44,7 +44,7 @@ requires manual reauthorization; this intentionally does not hold a permanent
 bootstrap secret. Normal checks and renewal invoke no model.
 
 The current transport successor fixes renewal/status/stop to
-`https://kooyumi.pixelgrav.com/v1/resource-center/renew`, with the existing
+`https://whimwren.com/v1/resource-center/renew`, with the existing
 dedicated renewal credential, closed response shape, redirect refusal and
 15-second timeout. A transport failure never retries the legacy origin.
 Packaging this successor does not rotate or renew a credential by itself.

@@ -10,7 +10,7 @@ import test from "node:test";
 import { build, stop } from "esbuild";
 import { RESOURCE_CENTER_MUTATION_TOOL as TOOL } from "../../../kernel/host/resource-center-governed-tool-surface.mjs";
 
-test("built daily consumer sends authority, writer and settlement inspection only to the fixed Kooyumi origin", async t => {
+test("built daily consumer sends authority, writer and settlement inspection only to the fixed Whimwren origin", async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "kooyumi-daily-origin-")), bundle = path.join(dir, "runner.mjs");
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   try {
@@ -64,7 +64,7 @@ test("built daily consumer sends authority, writer and settlement inspection onl
   assert.equal(calls.filter(c => c.url.endsWith("/write")).length, 1);
   for (const c of calls) {
     const resolver = c.url.endsWith("/authority");
-    assert.equal(c.url, "https://kooyumi.pixelgrav.com/v1/resource-center/" + (resolver ? "authority" : "write"));
+    assert.equal(c.url, "https://whimwren.com/v1/resource-center/" + (resolver ? "authority" : "write"));
     assert.equal(c.options.headers.authorization, "Bearer " + (resolver ? reader : writer));
     assert.equal(c.options.method, "POST");assert.equal(c.options.redirect, "error");assert.equal(c.options.cache, "no-store");
     assert.equal(c.timeout, resolver ? 5000 : 10000);
@@ -75,7 +75,7 @@ test("built daily consumer sends authority, writer and settlement inspection onl
     inspections.push({ url, options });return Response.json({ ...JSON.parse(options.body), outcome: { status: "committed", receipt_id: "synthetic-receipt" } });
   });
   assert.equal((await inspector.inspect_recovery(ticket)).status, "committed");
-  assert.equal(inspections.length, 1);assert.equal(inspections[0].url, "https://kooyumi.pixelgrav.com/v1/resource-center/write");
+  assert.equal(inspections.length, 1);assert.equal(inspections[0].url, "https://whimwren.com/v1/resource-center/write");
   assert.equal(inspections[0].options.headers.authorization, "Bearer " + writer);assert.equal(inspections[0].options.redirect, "error");
   assert.equal(timeouts.get(inspections[0].options.signal), 10000);
   assert.equal(JSON.parse(inspections[0].options.body).request.action, "inspect");
@@ -91,5 +91,5 @@ test("built daily consumer sends authority, writer and settlement inspection onl
   assert.throws(() => createDailySettlementInspector("clued_bnd_" + "a".repeat(40)), /dedicated writer Binding/);
   const failed = [];
   await assert.rejects(createDailySettlementInspector(writer, async url => { failed.push(url);throw Error("offline"); }).inspect_recovery(ticket), /offline/);
-  assert.deepEqual(failed, ["https://kooyumi.pixelgrav.com/v1/resource-center/write"], "no legacy fallback after a failure");
+  assert.deepEqual(failed, ["https://whimwren.com/v1/resource-center/write"], "no legacy fallback after a failure");
 });

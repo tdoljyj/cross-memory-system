@@ -1,4 +1,4 @@
-export const PRODUCTION_HEALTH_URL = 'https://kooyumi.pixelgrav.com/healthz';
+export const PRODUCTION_HEALTH_URL = 'https://whimwren.com/healthz';
 export const PROPAGATION_WINDOW_MS = 120_000;
 const DEFAULT_RETRY_DELAY_MS = 10_000;
 
