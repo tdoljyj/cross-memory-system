@@ -99,7 +99,7 @@ test('E3: an M5 observation the guest does not have is missing, never an empty f
     [ordered]@{ missing = @($m5.missing); files = @(Get-ChildItem -LiteralPath (Join-Path ${q(runDir)} 'm5') -File | ForEach-Object { $_.Name }); detail = $v.detail }`);
   // the host's own network.json (FABLE-drill-r13-a8-m5 2.3) beside the only observation the guest made
   assert.deepEqual(r.files, ['network.json', 'record.json'], 'only the observation the guest made, and the host\'s network.json');
-  assert.deepEqual(r.missing, ['profile.json', 'system.json', 'resident.json', 'controller.json', 'companion.json', 'probe.json']);
+  assert.deepEqual(r.missing, ['profile.json', 'system.json', 'resident.json', 'companion.json', 'probe.json']);
   assert.equal(r.detail, 'DRILL_M5_OBSERVATIONS_MISSING');
 });
 

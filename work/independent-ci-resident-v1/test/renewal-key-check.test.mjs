@@ -25,11 +25,10 @@ function keyGraceFixture(t, uptimeMs) {
   const iso=()=>new Date(f.now).toISOString();
   const row=sid=>({at:iso(),sid,tpm:'DENIED',software:'ABSENT'});
   const put=(file,value)=>fs.writeFileSync(path.join(directory,file),JSON.stringify(value));
-  // 三份观测分开写（任务 30203186）：Broker 与陪伴的观测在暂停、HALT 下照写，控制器那份只有角色探询跑完才动。
+  // 三份观测分开写（任务 30203186）：Broker 与陪伴的观测在暂停、HALT 下照写；控制器回执自 d81efffe 起不再被读取，也不再伪造。
   f.publishSystem=()=>put('resident/broker/renew-key.json',{at:iso(),sid:'S-1-5-18',provider:'Microsoft Platform Crypto Provider',code:null});
-  f.publishController=()=>put('state/v2/receipts/renew-key-controller.json',row(profile.controllerSid));
   f.publishCompanion=()=>put('resident/mailbox/responses/renew-key.json',{...row(profile.ownerSid),'ci-admission.token':'DENIED','ci-admission.connection.json':'DENIED'});
-  f.publish=()=>{ f.publishSystem(); f.publishController(); f.publishCompanion(); };
+  f.publish=()=>{ f.publishSystem(); f.publishCompanion(); };
   // probedAt：本进程最近一次角色探询的时刻（毫秒），不设即不传（旧用例的行为不变）。
   f.step=renewalWatch({root,profile,mode:()=>'STANDBY',clock:()=>f.now,source:CI_SOURCE,uptime:()=>f.uptime,
     observe:async()=>row(service),probedAt:()=>f.probedAt});

@@ -53,12 +53,10 @@ export async function observeOwnKey(root, companion = false) {
     {windowsHide:true,timeout:10000,maxBuffer:4096});
   return JSON.parse(stdout);
 }
-export function keyCheck(system, resident, controller, companion, profile, now) {
+export function keyCheck(system, resident, companion, profile, now) {
   const fresh = (v, maxAge = 3*CHECK_INTERVAL) => typeof v?.at === 'string' && Date.parse(v.at) <= now && now-Date.parse(v.at) <= maxAge;
   // 任务 d81efffe：控制器观测（state 下 v2 回执目录里的那份控制器密钥回执）的唯一写者是旧常驻第 11 段角色探询，瘦身常驻不接角色，
-  // 那份回执再无人刷新也不存在；keyCheck 不再看它，缺它不判 FAIL。第三个参数位保留（演练的 renewal-drill.mjs 仍按旧位序调用），
-  // controller 不参与任何判定。
-  void controller;
+  // 那份回执再无人刷新也不存在；keyCheck 不看它，缺它不判 FAIL，参数里也不再留它的位置。
   const knownProvider = ['Microsoft Platform Crypto Provider','Microsoft Software Key Storage Provider'].includes(system?.provider);
   const cannotOpen = (v,sid,maxAge) => fresh(v,maxAge) && v.sid===sid && knownProvider
     && [v.tpm,v.software].every(value => value==='DENIED' || value==='ABSENT');
@@ -118,7 +116,7 @@ export function renewalWatch({root, profile, mode, drained, onHandover, source, 
         read(path.join(root,'mailbox','responses','renew-key.json'))]);
       if(r) await writeObservation(path.join(root,'state','renew-key-resident.json'),r);
       const checkedAt=clock();
-      const keys={...keyCheck(system,r,null,h,profile,checkedAt),systemFailure:system?.failure??null};
+      const keys={...keyCheck(system,r,h,profile,checkedAt),systemFailure:system?.failure??null};
       // 启动宽限内（陪伴观测可能还没写出）的 FAIL 不落账、不推后下次检查，下一拍再查；PASS 立即落账，满一个周期后照旧。
       if (keys.result==='FAIL' && uptime()<CHECK_INTERVAL) nextCheck=0;
       else {
