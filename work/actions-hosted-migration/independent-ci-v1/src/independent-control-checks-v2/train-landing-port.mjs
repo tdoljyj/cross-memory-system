@@ -7,10 +7,12 @@
 // minted from the same private-key provider as the checks port (github.mjs: the protected control-service principal's App key;
 // no new secret) but asks only for contents write (plus workflows write, so a tested change of .github/workflows can land: ADR 0018 §8
 // item 1). The reply's permission set and repository must be exactly that, or no token is used. This token reads back only the
-// fixed v2 refs. Rules, checks, pull requests and commits are read through the corresponding read ports.
+// fixed v2 refs and, after an unclear answer of POST /merges, the tip of the branch merged into. Rules, checks, pull requests and
+// all other commits are read through the corresponding read ports.
 import { createSign } from 'node:crypto';
 import { MAIN_REF, STAGING_REF, STAGING_HOSTED_REF, STAGING_TMP_REF, STAGING_TMP_BRANCH, GENERATION_REF, ABSENT_OID, WHIMWREN_STAGING_REF,
   WHIMWREN_STAGING_HOSTED_REF, WHIMWREN_STAGING_TMP_REF, LEGACY_STAGING_FULL_REF, STAGING_FULL_REFS } from './train-landing.mjs';
+import { READ_RETRY_DELAYS_MS, RETRYABLE_STATUSES } from '../read-retry.mjs';
 
 export const LANDING_PERMISSIONS = Object.freeze({ contents: 'write', workflows: 'write' });
 const SHA = /^[0-9a-f]{40}$/;
@@ -21,6 +23,10 @@ const positive = v => Number.isSafeInteger(v) && v > 0;
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 // The two Apps the checks port refuses (clued-admission and the hosted relay App): never the landing identity either.
 const FORBIDDEN_APPS = Object.freeze([5365273, 5164952]);
+// Task 0e4be0ff: the answers of POST /merges that do not say whether it merged. null: no answer; 201 without a usable sha;
+// 404: a temporary branch made a moment ago may not be visible yet. Every other status is final.
+const UNCLEAR_MERGE = Object.freeze([null, 201, 404, ...RETRYABLE_STATUSES]);
+const MERGE_RETRY_DELAYS_MS = Object.freeze(READ_RETRY_DELAYS_MS.slice(0, 3));
 
 function jwt(appId, key, now) {
   const enc = v => Buffer.from(JSON.stringify(v)).toString('base64url');
@@ -32,10 +38,10 @@ function jwt(appId, key, now) {
 const HOSTED_EXECUTOR_APP = 5164952;
 
 export function createLandingPort({ repository, repositoryId, appId, installationId, privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, timeoutMs = 15_000,
-  hostedExecutor = false } = {}) {
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), hostedExecutor = false } = {}) {
   if (!REPO.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive) || typeof hostedExecutor !== 'boolean'
     || (hostedExecutor ? appId !== HOSTED_EXECUTOR_APP : FORBIDDEN_APPS.includes(appId))
-    || typeof privateKeyProvider !== 'function' || typeof fetchImpl !== 'function' || typeof clock !== 'function') fail('invalid_landing_configuration');
+    || typeof privateKeyProvider !== 'function' || typeof fetchImpl !== 'function' || typeof clock !== 'function' || typeof sleep !== 'function') fail('invalid_landing_configuration');
   const root = `https://api.github.com/repos/${repository}`;
   let token = null;
   async function send(url, method, bearer, body) {
@@ -109,13 +115,32 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
     return { acknowledged: r.status === 200 && !r.body?.errors && r.body?.data?.updateRefs?.clientMutationId === effectId,
       ...(typeof firstError?.type === 'string' ? { errorType: firstError.type } : {}) };
   }
+  // The merge commit of `head` at the tip of `ref`; null when the tip is something else; undefined when it could not be read.
+  async function mergedTip(ref, head, bearer) {
+    const tip = await send(`${root}/git/ref/heads/${ref}`, 'GET', bearer);
+    const sha = tip.body?.object?.sha;
+    if (tip.status !== 200 || !oid(sha)) return undefined;
+    const commit = await send(`${root}/git/commits/${sha}`, 'GET', bearer);
+    if (commit.status !== 200 || !Array.isArray(commit.body?.parents)) return undefined;
+    return commit.body.parents.length === 2 && commit.body.parents[1]?.sha === head ? sha : null;
+  }
+  // An unclear answer is settled by the branch itself: merged already -> that commit; otherwise the merge is sent again, a bounded
+  // number of times. A 204 after an unclear answer may be our own earlier merge, so it is checked the same way before it is believed.
   async function mergeInto(ref, head, message) {
     if (!oid(head) || typeof message !== 'string' || message.length > 1000) fail('LANDING_REF_REFUSED');
-    const bearer = await credential();
-    const r = await send(`${root}/merges`, 'POST', bearer, { base: ref, head, commit_message: message });
-    if (r.status === 201 && oid(r.body?.sha)) return { status: 201, sha: r.body.sha };
-    if (r.status === 204 || r.status === 409) return { status: r.status, sha: null };
-    fail('LANDING_MERGE_UNCONFIRMED');
+    for (let attempt = 0; ; attempt++) {
+      const bearer = await credential();
+      const r = await send(`${root}/merges`, 'POST', bearer, { base: ref, head, commit_message: message });
+      if (r.status === 201 && oid(r.body?.sha)) return { status: 201, sha: r.body.sha };
+      if (r.status === 409 || (r.status === 204 && attempt === 0)) return { status: r.status, sha: null };
+      const refused = `LANDING_MERGE_UNCONFIRMED:${r.status ?? 'network'}`;
+      if (r.status !== 204 && !UNCLEAR_MERGE.includes(r.status)) fail(refused);
+      const merged = await mergedTip(ref, head, bearer);
+      if (merged) return { status: 201, sha: merged };
+      if (r.status === 204 && merged === null) return { status: 204, sha: null };
+      if (attempt === MERGE_RETRY_DELAYS_MS.length) fail(refused);
+      await sleep(MERGE_RETRY_DELAYS_MS[attempt]);
+    }
   }
   return Object.freeze({
     appId,
