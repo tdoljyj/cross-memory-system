@@ -488,7 +488,6 @@ test('first install from a kit with /1 template facts: the template facts the ne
 // observedAt, and was refused (PUBLISH_FIRST_INSTALL_KIT_ALREADY_ATTACHED_DIFFERENT, acceptance-draft.1.log).
 async function releaseWorld(t, w) {
   const d = await tempDir(t, 'fleetaccept');
-  const index = path.join(d, 'index.md');
   const fake = path.join(d, 'fake-gh.mjs'), state = path.join(d, 'gh-state.json');
   await fs.writeFile(fake, FAKE_GH);
   await fs.writeFile(state, JSON.stringify({ calls: [], assets: [] }));
@@ -501,15 +500,15 @@ async function releaseWorld(t, w) {
   const assets = () => JSON.parse(fsSync.readFileSync(state, 'utf8')).assets;
   const kitName = `fleet-node-${VERSION}.first-install-kit.json`;
   const out = path.join(d, 'accept');
-  const prepare = (over = {}) => publishModule.prepare({ version: VERSION, dir: outDir, out, images: w.kit.images.local.map(l => path.join(w.from, l.asset)), index,
+  const prepare = (over = {}) => publishModule.prepare({ version: VERSION, dir: outDir, out, images: w.kit.images.local.map(l => path.join(w.from, l.asset)),
     root: w.template.root, ghCommand, ...over,
     deps: { kitOf: firstInstallKitOf, fleetMaterial: installedFleetMaterial, ...over.deps } });
   // the Owner's acceptance: a stand-in of the acceptance door's anonymous read (accept-door.mjs) answering the fleet.accept Grant of 3bc571a6's
   // values (Grant c556370f, receipt 7ccaefca) for the resource read, naming its request; the door replays the same row on every read
   const readStatus = async resource => ({ status: 'accepted', request_sha256: resource.split('/').pop(), resources: [resource],
     grant_id: 'c556370f-b0fc-404b-b164-0f06699e4c7a', receipt_id: '7ccaefca-5fda-4bc8-9747-2a8101b92342', accepted_at: '2026-11-19T12:22:39.628169+00:00' });
-  const seal = async (request, over = {}) => publishModule.seal({ request, index, ghCommand, deps: { readStatus }, ...over });
-  return { d, index, assets, kitName, out, prepare, seal, outDir };
+  const seal = async (request, over = {}) => publishModule.seal({ request, ghCommand, deps: { readStatus }, ...over });
+  return { d, assets, kitName, out, prepare, seal, outDir };
 }
 // the companion writes its version facts again (a new observedAt): the next kit taken from this node is other bytes
 async function factsObservedAgain(w, at) {
@@ -555,7 +554,6 @@ test('3bc571a6 end to end: prepare on the installed node with no Decision, the O
     const accepted = readJson(sealed.acceptance);
     assert.deepEqual(accepted, publishModule.acceptanceOf(request, { decision, receipt, acceptedAt: '2026-11-19T12:22:39Z' }));
     assert.equal(r0.assets().find(a => a.name === `fleet-node-${VERSION}.acceptance.json`).sha256, sha(await fs.readFile(sealed.acceptance)));
-    assert.ok((await fs.readFile(r0.index, 'utf8')).includes(`| 2026-11-19T12:22:39Z | ${decision} | 首装未演练 |`));
     // the Source prepare computed with the drill's stand-ins is the Source of the real acceptance: the archive's own source-hash says so
     const { ciSourceManifestSha256, ...draft } = accepted;
     assert.equal((await sourceHashOf({ artifactPath: w.tar, artifactSha256: w.release.source.archive_sha256, acceptance: draft })).ciSourceManifestSha256, request.ciSourceManifestSha256);

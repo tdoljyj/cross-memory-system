@@ -41,7 +41,7 @@ test('attach-acceptance: uploads the file as an extra asset (no --clobber), fill
   const w = await kitWorld(t);
   await w.attach();
   const file = await accept(w);
-  const run = (over = {}) => attachAcceptance({ version: VERSION, acceptance: file, index: w.index, ghCommand: [process.execPath, path.join(w.d, 'fake-gh.mjs')], ...over });
+  const run = (over = {}) => attachAcceptance({ version: VERSION, acceptance: file, ghCommand: [process.execPath, path.join(w.d, 'fake-gh.mjs')], ...over });
   const saved = { ...process.env };
   process.env.FAKE_GH_STATE = path.join(w.d, 'gh-state.json');
   process.env.GH_TOKEN = 'fake-token-value-for-the-test';
@@ -65,28 +65,25 @@ test('attach-acceptance: uploads the file as an extra asset (no --clobber), fill
   assert.ok(!up.args.includes('--clobber'));
   assert.deepEqual(up.tokenSeen, []);
   assert.deepEqual(view.args.slice(0, 3), ['release', 'view', TAG]);
-  const lines = (await fs.readFile(w.index, 'utf8')).split('\r\n');
-  assert.equal(lines[2], `| ${VERSION} | ${r.url} | ${w.source.archive_sha256} | ${COMMIT} | 2026-11-12T08:00:00Z | ${DECISION} | 首装未演练 |`);
-  // the same acceptance again: nothing uploaded, the row as it is
-  const indexAfter = await fs.readFile(w.index), uploads = (await w.calls()).filter(c => c.args[1] === 'upload').length;
+  assert.equal(r.drill, '首装未演练');
+  // the same acceptance again: nothing uploaded
+  const uploads = (await w.calls()).filter(c => c.args[1] === 'upload').length;
   const again = await run();
   assert.equal(again.already, true);
-  assert.ok((await fs.readFile(w.index)).equals(indexAfter));
   assert.equal((await w.calls()).filter(c => c.args[1] === 'upload').length, uploads, 'nothing uploaded again');
   const after = (await w.calls()).length;
-  // another acceptance of an accepted version: refused before gh
+  // another acceptance of an accepted version: the Release's asset is read back and differs, nothing uploaded
   await fs.mkdir(path.join(w.d, 'sub'), { recursive: true });
   const other = await accept(w, { acceptedAt: '2026-11-12T09:00:00Z' }, `sub/${TAG}.acceptance.json`);
-  await assert.rejects(run({ acceptance: other }), { code: 'PUBLISH_ACCEPTANCE_ALREADY_ATTACHED' });
-  assert.equal((await w.calls()).length, after, 'refused before gh');
+  await assert.rejects(run({ acceptance: other }), { code: 'PUBLISH_ACCEPTANCE_ALREADY_ATTACHED_DIFFERENT' });
+  assert.equal((await w.calls()).slice(after).filter(c => c.args[1] === 'upload').length, 0, 'nothing uploaded');
 });
 
 test('attach-acceptance refuses a file that is not this release, and leaves index and gh alone', async t => {
   const w = await world(t);
   await seedRelease(w, { row: true });
-  const before = await fs.readFile(w.index);
   const n = (await w.calls()).length;
-  const base = { version: VERSION, index: w.index, ghCommand: [process.execPath, path.join(w.d, 'fake-gh.mjs')] };
+  const base = { version: VERSION, dir: w.build, ghCommand: [process.execPath, path.join(w.d, 'fake-gh.mjs')] };
   const cases = [
     [{ archive_sha256: 'f'.repeat(64) }, 'ACCEPTANCE_NOT_THIS_RELEASE'],
     [{ commit: 'b2'.repeat(20) }, 'ACCEPTANCE_NOT_THIS_RELEASE'],
@@ -107,9 +104,8 @@ test('attach-acceptance refuses a file that is not this release, and leaves inde
   ];
   for (const [over, code] of cases) await assert.rejects(attachAcceptance({ ...base, acceptance: await accept(w, over) }), { code });
   await assert.rejects(attachAcceptance({ ...base, acceptance: await accept(w, {}, 'other.json') }), { code: 'ACCEPTANCE_FILE_NAME_REFUSED' });
-  await assert.rejects(attachAcceptance({ ...base, version: '9.9', acceptance: await accept(w, { version: '9.9' }, 'fleet-node-9.9.acceptance.json') }), { code: 'PUBLISH_INDEX_LACKS_VERSION' });
+  await assert.rejects(attachAcceptance({ ...base, version: '9.9', acceptance: await accept(w, { version: '9.9' }, 'fleet-node-9.9.acceptance.json') }), { code: 'ACCEPTANCE_NOT_THIS_RELEASE' });
   await assert.rejects(attachAcceptance({ ...base, acceptance: await accept(w), repo: 'bad repo' }), { code: 'PUBLISH_REPO_REFUSED' });
-  assert.ok((await fs.readFile(w.index)).equals(before));
   assert.equal((await w.calls()).length, n);
 });
 
@@ -312,7 +308,6 @@ test('prepare: no Decision, receipt or time goes in; the request the Owner revie
   }
   // nothing of an acceptance is on the Release, in the index or in the directory yet
   assert.ok(!(await w.assets()).some(a => a.name.endsWith('.acceptance.json')));
-  assert.match((await fs.readFile(w.index, 'utf8')).split('\r\n')[2], /\|  \|  \|  \|$/);
   await assert.rejects(fs.access(path.join(w.out, `${TAG}.acceptance.json`)));
   // prepare again: the same request is on the Release already, nothing goes up again
   const n0 = (await uploadsOf(w)).length;
@@ -438,17 +433,14 @@ test('prepare refuses a version whose Release holds its acceptance, also with th
   const w = await prepWorld(t);
   await w.prep();
   const sealed = await w.sealIt();
-  const index = await fs.readFile(w.index);
-  await fs.writeFile(w.index, index.toString('utf8').replace(`| 2026-11-19T12:22:39Z | ${FIX_DECISION} | 首装未演练 |`, '|  |  |  |'));
   await fs.rm(sealed.acceptance);
   const before = await fs.readFile(w.index), request = await fs.readFile(w.requestFile), n = (await w.calls()).length, reads = w.s.kitReads;
   await assert.rejects(w.prep(), e => e.code === 'PREPARE_VERSION_ALREADY_ACCEPTED' && /seal/.test(JSON.stringify(e.detail)));
   await unchanged(w, before, n);
   assert.ok((await fs.readFile(w.requestFile)).equals(request), 'the request is not written again');
   assert.equal(w.s.kitReads, reads);
-  // and the same seal completes the row
+  // and the same seal completes the local file
   assert.equal((await w.sealIt()).status, 'FLEET_ACCEPTANCE_SEALED');
-  assert.ok((await fs.readFile(w.index)).equals(index));
   // an accepted version without a kit on its Release (78ad314b): prepare never gives it one
   const w2 = await prepWorld(t);
   const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
@@ -459,17 +451,6 @@ test('prepare refuses a version whose Release holds its acceptance, also with th
   assert.equal(w2.s.kitReads, 0, 'no node asked');
   assert.deepEqual(await w2.kitAssets(), []);
   await noRequest(w2);
-});
-
-test('prepare refuses an index row filled by hand while the Release holds no acceptance: not its to guess; nothing uploaded', async t => {
-  const w = await prepWorld(t);
-  const text = await fs.readFile(w.index, 'utf8');
-  assert.ok(text.includes('|  |  |  |'));
-  await fs.writeFile(w.index, text.split('|  |  |  |').join(`| 2026-11-12T08:00:00Z | ${DECISION} |  |`));
-  const before = await fs.readFile(w.index), n = (await w.calls()).length;
-  await assert.rejects(w.prep(), { code: 'PUBLISH_ACCEPTANCE_INDEX_WITHOUT_ASSET' });
-  await noRequest(w);
-  await unchanged(w, before, n);
 });
 
 // blocking 2: one check of the request against the Release, used by prepare before it writes the request and by seal before anything goes up
@@ -489,7 +470,7 @@ test('prepare does not write a request seal would refuse: a Release whose releas
 });
 
 // ruling test 3: seal never touches a node or a kit; the acceptance is the request's fields and the five the door's answer gives
-test('seal: the request and the answer of the door; no node asked, only the acceptance uploaded; on the Release, next to the request, in the index; again changes nothing', async t => {
+test('seal: the request and the answer of the door; no node asked, only the acceptance uploaded; on the Release, next to the request; again changes nothing', async t => {
   const w = await prepWorld(t);
   await w.prep();
   w.s.kitBroken = true;   // from here a node asked for a kit fails the test
@@ -506,27 +487,24 @@ test('seal: the request and the answer of the door; no node asked, only the acce
     ['c556370f-b0fc-404b-b164-0f06699e4c7a', 'c556370f-b0fc-404b-b164-0f06699e4c7a', '7ccaefca-5fda-4bc8-9747-2a8101b92342', '7ccaefca-5fda-4bc8-9747-2a8101b92342', '2026-11-19T12:22:39Z']);
   await assert.rejects(fs.access(path.join(w.out, `${TAG}.decision-record.json`)), 'no Decision record next to the request');
   assert.equal((await w.assets()).find(x => x.name === `${TAG}.acceptance.json`).sha256, sha(await fs.readFile(r.acceptance)));
-  assert.equal((await fs.readFile(w.index, 'utf8')).split('\r\n')[2], `| ${VERSION} | ${r.url} | ${w.source.archive_sha256} | ${COMMIT} | 2026-11-19T12:22:39Z | ${FIX_DECISION} | 首装未演练 |`);
+  assert.equal(r.already, false);
   // again: nothing uploaded, nothing changed
-  const index = await fs.readFile(w.index), m = (await w.calls()).length;
+  const m = (await w.calls()).length;
   const again = await w.sealIt();
   assert.equal(again.already, true);
-  assert.ok((await fs.readFile(w.index)).equals(index));
   assert.deepEqual((await w.calls()).slice(m).filter(c => c.args[1] === 'upload'), []);
-  // a run that stopped after the upload, before the index row: the same command completes the row, uploads nothing
-  await fs.writeFile(w.index, index.toString('utf8').replace(`| 2026-11-19T12:22:39Z | ${FIX_DECISION} | 首装未演练 |`, '|  |  |  |'));
+  // a run that stopped after the upload, before the local file: the same command writes the file, uploads nothing
   await fs.rm(r.acceptance);
   const k0 = (await uploadsOf(w)).length;
   const done = await w.sealIt();
-  assert.equal(done.already, false);
-  assert.ok((await fs.readFile(w.index)).equals(index));
+  assert.equal(done.already, true);
   assert.equal((await uploadsOf(w)).length, k0);
   // another Grant for an accepted version (a door that answered other ids): refused before anything is uploaded or written
   Object.assign(w.door, { grant: 'a1b2c3d4-0000-4000-8000-000000000009', receipt: 'a1b2c3d4-0000-4000-8000-00000000000a' });
   const before = await fs.readFile(w.index), k = (await w.calls()).length;
   await assert.rejects(w.sealIt(), { code: 'SEAL_ANOTHER_ACCEPTANCE_IN_DIRECTORY' });
   await fs.rename(r.acceptance, `${r.acceptance}.kept`);
-  await assert.rejects(w.sealIt(), { code: 'PUBLISH_ACCEPTANCE_ALREADY_ATTACHED' });
+  await assert.rejects(w.sealIt(), { code: 'PUBLISH_ACCEPTANCE_ALREADY_ATTACHED_DIFFERENT' });
   await unchanged(w, before, k);
   await assert.rejects(fs.access(r.acceptance));
 });
@@ -555,8 +533,8 @@ test('seal refuses a request whose Source is well formed but not the Release tar
     // Source 改由 open 运行重算：seal 不下载 tar，与 Release 上的请求不同即报 SEAL_REQUEST_NOT_ON_RELEASE（不同字段见下）
     [{ ciSourceManifestSha256: 'c'.repeat(64) }, 'SEAL_REQUEST_NOT_ON_RELEASE'],
     [{ firstInstallKitSha256: 'f'.repeat(64) }, 'ACCEPTANCE_KIT_NOT_THE_ATTACHED'],
-    [{ archive_sha256: 'f'.repeat(64) }, 'ACCEPTANCE_NOT_THIS_RELEASE'],
-    [{ commit: 'b2'.repeat(20) }, 'ACCEPTANCE_NOT_THIS_RELEASE'],
+    [{ archive_sha256: 'f'.repeat(64) }, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES'],
+    [{ commit: 'b2'.repeat(20) }, 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS'],
     [{ cluedDecision: FIX_DECISION }, 'REQUEST_REFUSED'],
     [{ fleetRefs: { ...request.fleetRefs, ownerDecisionRef: FIX_DECISION } }, 'REQUEST_REFUSED'],
     [{ ciSourceManifestSha256: 'x' }, 'REQUEST_REFUSED'],
@@ -573,12 +551,9 @@ test('seal refuses a request whose Source is well formed but not the Release tar
     assert.deepEqual(e.detail.fields, ['ciSourceManifestSha256']);
     return true;
   });
-  // the index row and the request agree on another commit, the Release's release.json does not
+  // the request names another commit, the Release's release.json does not
   await fs.writeFile(w.requestFile, JSON.stringify({ ...request, commit: 'b2'.repeat(20) }));
-  const text = await fs.readFile(w.index, 'utf8');
-  await fs.writeFile(w.index, text.replace(`| ${COMMIT} |`, `| ${'b2'.repeat(20)} |`));
   await assert.rejects(w.sealIt(), { code: 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS' });
-  await fs.writeFile(w.index, text);
   await fs.writeFile(w.requestFile, original);
   // the Release's SHA256SUMS names another tar
   let kept;
@@ -649,15 +624,6 @@ test('seal --drill-receipt: one of the two PASS conclusions of a candidate with 
   await fs.writeFile(receiptFile, bytes);
   const r = await w.sealIt({ drillReceipt: receiptFile });
   assert.equal(r.drill, `PASS_A_PER_NODE_STEPS_REMAIN receipt ${sha(bytes)}`);
-  assert.ok((await fs.readFile(w.index, 'utf8')).split('\r\n')[2].endsWith(`| ${FIX_DECISION} | PASS_A_PER_NODE_STEPS_REMAIN receipt ${sha(bytes)} |`));
-  // the same receipt again: nothing changes; another receipt, or none: refused, the cell stays
-  assert.equal((await w.sealIt({ drillReceipt: receiptFile })).already, true);
-  const index = await fs.readFile(w.index);
-  const other = path.join(w.d, 'receipt-2.json');
-  await fs.writeFile(other, JSON.stringify(pass));
-  await assert.rejects(w.sealIt({ drillReceipt: other }), { code: 'SEAL_DRILL_RECEIPT_NOT_THE_RECORDED' });
-  await assert.rejects(w.sealIt({ drillReceipt: null }), { code: 'SEAL_DRILL_RECEIPT_NOT_THE_RECORDED' });
-  assert.ok((await fs.readFile(w.index)).equals(index));
 });
 
 // review r2, blocking: a second download of the same asset (prepare reads the Release before and after it attaches the kit) must not land on
@@ -719,28 +685,10 @@ test('prepare on a build with no Release and no index row: checks the commit on 
   assert.ok(sends.every(c => !c.args.includes('--clobber')), 'never --clobber');
   assert.equal(creates[0].args[creates[0].args.indexOf('--target') + 1], COMMIT);
   assert.deepEqual(creates[0].tokenSeen, []);
-  assert.deepEqual((await fs.readFile(w.index, 'utf8')).split('\r\n').slice(2), [rowOf(w), ''], 'one row');
   for (const n of [...RELEASE_ASSETS, `${TAG}.first-install-kit.json`, `role-image-${IMAGE}.tar.gz`, `${TAG}.first-install.SHA256SUMS`]) {
     assert.equal((await w.assets()).filter(a => a.name === n).length, 1, n);
   }
   await fs.access(w.requestFile);
-});
-
-// T2: the Release was created, the index row was never written (the G: write stopped)
-test('prepare after a release that stopped before the index row: no second create, the row as release writes it, the request', async t => {
-  const w = await prepWorld(t, { released: false });
-  await seedRelease(w);
-  const r = await w.prep();
-  assert.equal(r.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
-  assert.deepEqual((await w.calls()).filter(c => c.args[1] === 'create'), [], 'no second create');
-  assert.deepEqual((await releaseWrites(w)).map(c => path.basename(c.args[3])).filter(n => RELEASE_ASSETS.includes(n)), [], 'no package asset uploaded again');
-  const lines = (await fs.readFile(w.index, 'utf8')).split('\r\n');
-  assert.deepEqual(lines.slice(2), [rowOf(w), '']);
-  await fs.access(w.requestFile);
-  // the very row a prepare that created the Release writes
-  const fresh = await prepWorld(t, { released: false });
-  await fresh.prep();
-  assert.equal((await fs.readFile(fresh.index, 'utf8')).split('\r\n')[2], lines[2]);
 });
 
 // T3: the Release holds only the tar (create stopped after the first asset)
@@ -754,7 +702,6 @@ test('prepare after a release that stopped half way: the four missing assets upl
   assert.deepEqual(writes.map(c => path.basename(c.args[3])).filter(n => RELEASE_ASSETS.includes(n)).sort(), RELEASE_ASSETS.filter(n => n !== `${TAG}.tar`).sort());
   assert.ok((await w.calls()).every(c => !c.args.includes('--clobber')), 'never --clobber');
   for (const n of RELEASE_ASSETS) assert.equal((await w.assets()).filter(a => a.name === n).length, 1, n);
-  assert.deepEqual((await fs.readFile(w.index, 'utf8')).split('\r\n').slice(2), [rowOf(w), '']);
   await fs.access(w.requestFile);
 });
 
@@ -772,15 +719,7 @@ test('prepare checks first and writes after: a template of this Source or a miss
 });
 
 // T5: what prepare does not guess
-test('prepare refuses an index row without its Release, a Release of another build of this version, a commit not on the remote: nothing written', async t => {
-  // (a) the row is there, the Release is not
-  const a = await prepWorld(t, { released: false });
-  await fs.appendFile(a.index, `${rowOf(a)}\r\n`);
-  const beforeA = await fs.readFile(a.index);
-  await assert.rejects(a.prep(), { code: 'PREPARE_INDEX_ROW_WITHOUT_RELEASE' });
-  assert.deepEqual(await releaseWrites(a), []);
-  assert.ok((await fs.readFile(a.index)).equals(beforeA));
-  await noRequest(a);
+test('prepare refuses a Release of another build of this version, a commit not on the remote: nothing written', async t => {
   // (b) the Release's SHA256SUMS is another build's (the same version built again): refused before any upload
   const b = await prepWorld(t, { released: false });
   await seedRelease(b);
@@ -839,14 +778,9 @@ test('prepare creates the Release as release did: gh release create <tag> <five 
   assert.deepEqual(create.tokenSeen, [], 'gh uses only its own login');
   assert.deepEqual(view.args.slice(0, 3), ['release', 'view', TAG]);
   assert.ok(!JSON.stringify(calls).includes('fake-token-value'), 'no token in any argument');
-  const lines = (await fs.readFile(w.index, 'utf8')).split('\r\n');
-  assert.equal(lines[2], rowOf(w));
-  assert.equal(lines.length, 4, 'one line, with the index\'s own line ending');
-  // the same prepare again: no second create, the index as it is
-  const index = await fs.readFile(w.index);
+  // the same prepare again: no second create
   await w.prep();
   assert.equal((await w.calls()).filter(c => c.args[1] === 'create').length, 1);
-  assert.ok((await fs.readFile(w.index)).equals(index));
 });
 
 test('prepare refuses a build whose archive is not its release.json, and leaves the index alone when gh fails', async t => {
@@ -869,29 +803,6 @@ test('prepare refuses a build whose archive is not its release.json, and leaves 
   await assert.rejects(w.prep({ repo: 'not a repo' }), { code: 'PUBLISH_REPO_REFUSED' });
 });
 
-test('prepare creates an absent index with the seven-column header, and completes an older five- or six-column one', async t => {
-  const w = await prepWorld(t, { released: false });
-  const fresh = path.join(w.d, 'sub', 'new-index.md');
-  await w.prep({ index: fresh });
-  const lines = (await fs.readFile(fresh, 'utf8')).split('\n');
-  assert.equal(lines[0], '| 版本 | Release | tar sha256 | commit | 接受时间 | Decision | 首装演练 |');
-  assert.equal(lines[1], '|---|---|---|---|---|---|---|');
-  assert.ok(lines[2].startsWith(`| ${VERSION} | https://`) && lines[2].endsWith(`| ${COMMIT} |  |  |  |`));
-  // the Release is there from now on: the next two complete their index only
-  const old = path.join(w.d, 'old-index.md');
-  await fs.writeFile(old, '| 版本 | Release | tar sha256 | commit | 接受时间 |\n|---|---|---|---|---|\n| 0.1 | u | h | c |  |\n');
-  await w.prep({ index: old });
-  const o = (await fs.readFile(old, 'utf8')).split('\n');
-  assert.deepEqual(o.slice(0, 3), ['| 版本 | Release | tar sha256 | commit | 接受时间 | Decision | 首装演练 |', '|---|---|---|---|---|---|---|', '| 0.1 | u | h | c |  |  |  |']);
-  assert.ok(o[3].startsWith(`| ${VERSION} |`));
-  // the six-column table of today (accepted rows keep their cells; the drill cell of an older row stays empty)
-  const six = path.join(w.d, 'six-index.md');
-  await fs.writeFile(six, '| 版本 | Release | tar sha256 | commit | 接受时间 | Decision |\n|---|---|---|---|---|---|\n| 0.2 | u | h | c | 2026-11-19T12:22:39Z | c556370f |\n');
-  await w.prep({ index: six });
-  assert.deepEqual((await fs.readFile(six, 'utf8')).split('\n').slice(0, 3), ['| 版本 | Release | tar sha256 | commit | 接受时间 | Decision | 首装演练 |', '|---|---|---|---|---|---|---|',
-    '| 0.2 | u | h | c | 2026-11-19T12:22:39Z | c556370f |  |']);
-  assert.equal((await w.calls()).filter(c => c.args[1] === 'create').length, 1);
-});
 
 test('prepare refuses an archive without the node entry (bootstrap.ps1, prereq-manifest.json) before gh is called', async t => {
   const w = await prepWorld(t, { released: false });
@@ -975,8 +886,6 @@ test('prepare with no row of this version yet takes the previous version\'s imag
   assert.equal((await w.assets()).find(a => a.name === `role-image-${IMAGE}.tar.gz`)?.sha256, sha(img), 'and put on this one');
 });
 
-// the commit on the remote: only GitHub's "no such commit" is "not on the remote"; a lookup that fails otherwise (a dropped connection) is
-// reported as that, not as a commit never pushed
 test('prepare tells a commit not on the remote (404, or 422 no commit found) from a lookup that failed: nothing written either way', async t => {
   for (const [missing, code] of [[true, 'PREPARE_COMMIT_NOT_ON_REMOTE'], ['422', 'PREPARE_COMMIT_NOT_ON_REMOTE'], ['fail', 'PREPARE_COMMIT_LOOKUP_FAILED']]) {
     const w = await prepWorld(t, { released: false });
@@ -986,21 +895,6 @@ test('prepare tells a commit not on the remote (404, or 422 no commit found) fro
     await nothingWritten(w, before);
   }
 });
-
-// an index row of this version without its Release is refused at step 0: no kit taken from the node, no Source computed, no download
-test('prepare refuses an index row without its Release at once: no kit taken, no Source computed, nothing downloaded', async t => {
-  const w = await prepWorld(t, { released: false });
-  await fs.appendFile(w.index, `${rowOf(w)}\r\n`);
-  const before = await fs.readFile(w.index);
-  await assert.rejects(w.prep(), { code: 'PREPARE_INDEX_ROW_WITHOUT_RELEASE' });
-  assert.equal(w.s.kitReads, 0, 'the node was not asked for its kit');
-  assert.deepEqual(w.s.sourceDrafts, [], 'no Source computed');
-  // an asset is read by byte range (gh api .../releases/assets/<id>, PLAN-9a53e7c8 §3.4), or by an old `release download`: neither happened
-  assert.deepEqual((await w.calls()).filter(c => c.args[1] === 'download'
-    || (c.args[0] === 'api' && /\/releases\/assets\/[0-9]+$/.test(String(c.args[1] ?? '')))), [], 'nothing downloaded');
-  await nothingWritten(w, before);
-});
-
 
 // ---------------------------------------------------------------- seal through the acceptance door (PLAN-accept-auto-seal-20261125 2.2, part B;
 // PLAN-accept-binding-20261125 section 3: who calls the door)
@@ -1037,15 +931,13 @@ test('seal through the door: not approved yet it answers WAITING_OWNER with the 
   assert.deepEqual([a.cluedDecision, a.fleetRefs.ownerDecisionRef, a.fleetRefs.installationReceiptRef, a.fleetRefs.ownerReceiptRef, a.acceptedAt],
     [GRANT, GRANT, GRANT_RECEIPT, GRANT_RECEIPT, '2026-11-25T01:02:03Z']);
   assert.equal((await w.assets()).find(x => x.name === `${TAG}.acceptance.json`).sha256, sha(bytes));
-  assert.equal((await fs.readFile(w.index, 'utf8')).split('\r\n')[2], `| ${VERSION} | ${r.url} | ${w.source.archive_sha256} | ${COMMIT} | 2026-11-25T01:02:03Z | ${GRANT} | 首装未演练 |`);
   await assert.rejects(fs.access(path.join(w.out, `${TAG}.decision-record.json`)), 'no Decision record is written');
   // again: the door replays the same row, nothing uploaded, the same bytes
-  const index = await fs.readFile(w.index), m = (await uploadsOf(w)).length;
+  const m = (await uploadsOf(w)).length;
   const again = await w.sealDoor();
   assert.equal(again.status, 'FLEET_ACCEPTANCE_SEALED');
   assert.equal(again.already, true);
   assert.ok((await fs.readFile(path.join(w.out, `${TAG}.acceptance.json`))).equals(bytes));
-  assert.ok((await fs.readFile(w.index)).equals(index));
   assert.equal((await uploadsOf(w)).length, m);
   assert.deepEqual(await w.opens(), []);
 });

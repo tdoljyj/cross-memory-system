@@ -33,3 +33,12 @@ test('工作流模式：--workflow 带 --index 被拒（USAGE）', async t => {
       { code: 'USAGE' }, sub[0]);
   }
 });
+
+test('本机发布入口已删：不带 --workflow 的 publish、prepare 返回 USAGE，提示只走 main 推送', async t => {
+  const w = await prepWorld(t, { spawnGh: false });
+  await w.prep();
+  for (const sub of ['publish', 'prepare']) {
+    await assert.rejects(main([sub, '--commit', 'a'.repeat(40), '--dir', w.d, '--out', w.d], { ...w.deps, ghCommand: w.gh }),
+      e => e.code === 'USAGE' && String(e.message).includes('\u51fa\u5305只走 main 推送'), sub);
+  }
+});

@@ -124,13 +124,13 @@ node $builder --version $v --from $from --prereq D:/clued-drill/prereq/prereq.js
 if ($LASTEXITCODE) { throw '演练 kit 构建失败' }
 ```
 
-**候选**（接受之前）：`final/` 就是 `publish.mjs prepare` 的 `--out`（里面没有接受文件），构建 kit 时多给接受请求：
+**候选**（接受之前）：`final/` 就是发布工作流里 `publish.mjs prepare` 的 `--out`（里面没有接受文件，取自工作流产出的请求目录；本机不再发布），构建 kit 时多给接受请求：
 
 ```powershell
 $v = '2026.11.20-0123abcd'                                   # 候选的版本
 $builder = 'work/independent-ci-resident-v1/drill/make-drill-kit.mjs'
 $build = 'D:/w/tmp/fleet-node-2026.11.20-0123abcd/build'     # 构建输出
-$prepared = 'D:/w/tmp/fleet-node-2026.11.20-0123abcd/accept' # publish.mjs prepare 的 --out：kit、镜像、接受请求，没有接受文件
+$prepared = 'D:/w/tmp/fleet-node-2026.11.20-0123abcd/accept' # 发布工作流 prepare 的 --out（取自工作流产出）：kit、镜像、接受请求，没有接受文件
 $images = 'D:/w/tmp/role-image-export-20261120'              # 镜像目录（prepare 的 --out 已含镜像时可直接用它）
 $candFrom = Join-Path $env:TEMP 'drill-from-20261120-candidate'  # 新目录，不能已存在
 $candKit = Join-Path $env:TEMP 'drill-kit-20261120-candidate'    # 新目录，不能已存在

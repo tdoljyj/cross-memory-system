@@ -216,14 +216,16 @@ test('正式发布入口只接收提交，构建一次，并用已占号的 tag 
     await fs.writeFile(path.join(out, 'SHA256SUMS'), `${sha(tar)}  ${release.archive.name}\n${sha(metadata)}  ${releaseTag}.release.json\n`);
   };
   const dir = path.join(w.d, 'generated');
-  const args = ['prepare', '--commit', source.commit, '--dir', dir, '--out', w.out, '--image', w.image, '--index', w.index];
+  const args = ['prepare', '--commit', source.commit, '--dir', dir, '--out', w.out, '--image', w.image];
   const deps = { ...w.deps, versionTags: tags, buildUniversal, release: {
     admit: async () => {}, requirements: async () => [], read: async () => ({ runId: '1', recorded: true, snapshot: { base: true, applied: [], interfaces: {} } }),
   } };
   const entry = { prepareCommit: options => publish.prepareCommit({ ...options, ghCommand, deps }) };
   await assert.rejects(publish.main([...args, '--version', source.version], entry), { code: 'USAGE' });
-  const prepared = await publish.main(args, entry);
-  assert.equal((await publish.main(args, entry)).requestSha256, prepared.requestSha256);
+  // 本机发布入口已删：直接调工作流里 main 调的同一个函数
+  const prep = () => publish.prepareCommit({ commit: source.commit, dir, out: w.out, images: [w.image], ghCommand, deps });
+  const prepared = await prep();
+  assert.equal((await prep()).requestSha256, prepared.requestSha256);
   assert.equal(builds, 1);
   const release = (await publish.readBuild(dir)).release;
   const created = (await w.calls()).filter(c => c.args[0] === 'release' && c.args[1] === 'create');
@@ -232,7 +234,7 @@ test('正式发布入口只接收提交，构建一次，并用已占号的 tag 
   assert.ok(created[0].args.includes('--verify-tag'));
   assert.equal(created[0].args[created[0].args.indexOf('--title') + 1], '通用节点包 g000023 · 2026-11-26-aaaaaaaa');
   const request = JSON.parse(await fs.readFile(prepared.request, 'utf8'));
-  const answer = await publish.seal({ request: prepared.request, ghCommand, index: w.index, deps });
+  const answer = await publish.seal({ request: prepared.request, ghCommand, deps });
   assert.equal(answer.status, 'FLEET_ACCEPTANCE_SEALED');
   const acceptance = JSON.parse(await fs.readFile(path.join(w.out, `${source.release_tag}.acceptance.json`), 'utf8'));
   assert.equal(acceptance.version, release.source.version);
