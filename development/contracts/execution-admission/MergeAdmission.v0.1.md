@@ -28,7 +28,7 @@
 
 - 不改认领本身的语义（租约、fence、续期进展、幂等、令牌桶、续接），见 WorkClaimAdmission v0.1 §4.1–4.5 与 GenericWorkClaim §10。
 - 不改 Owner Grant 的信任根（Clued 数据库里的门口函数与授权表，OwnerCredential §6.3）。
-- 不改发布门口（`CLUED_RELEASE_GRANT_ENFORCE`、`release.production`、`migration.production`）。
+- 不改发布门（`release.production`、`migration.production`；发布授权检查已无提示开关，见 OwnerCredential §6.1）。
 - 不做批量测试与失败二分（speculative batching / bisection）：Owner 已定放后期评估（Decision `8e767ed8`），v0.2 评估项见 §7.6。
 - 不接入第三方合并队列（Mergify、Trunk、Aviator 等）：理由在 ADR。
 
@@ -395,7 +395,7 @@
 
 **实施说明（2026-10-09，第 6 步，Task `958f8ed7`）**：分两个 PR。6a（#665）先在门禁守卫里登记去掉 `CLUED_WORK_ADMISSION_ENFORCE` 一行后的 `admission-gate` 摘要；6b 删除两个变量的全部读取、`NOT_ENFORCED` 结论与 `legacy-advisory` 提示，十个加闸 workflow 与准入、复核、派发、合并位上报、执行器 workflow 都不再传这两个变量。认领、合并位、Owner 授权从此始终强制，只有策略本身写明「提示」的地方（`efficiency` 下的普通层与文档层）仍只提示；回滚手段是 `frozen` 与规则集的 Owner 紧急步骤。合并后 Owner 删除这两个仓库变量。
 
-**两个 ENFORCE 变量在第 1–5 步期间的处理（历史）**：继续读取，各自保留今天的语义（`CLUED_WORK_ADMISSION_ENFORCE` 不为 `true` 时认领与合并位只提示；`CLUED_OWNER_REVIEW_ENFORCE` 不为 `true` 时不调门口、只在摘要提示），脚本打印 `mode: legacy-advisory(<哪个变量>)`。优先级：`frozen` 高于两个 kill switch——状态为 `frozen` 时忽略它们，三层仍按受保护基线判定；它们只在 `normal` / `efficiency` 下生效。它们不是三个状态之一、不受 I1 保护（提示模式本来就放松受保护层），§14 把它们列为 I1 之外的放宽开关，只保留到第 6 步；在此之前不得用它们代替 `frozen`。`CLUED_RELEASE_GRANT_ENFORCE` 不在本文范围。
+**两个 ENFORCE 变量在第 1–5 步期间的处理（历史）**：继续读取，各自保留今天的语义（`CLUED_WORK_ADMISSION_ENFORCE` 不为 `true` 时认领与合并位只提示；`CLUED_OWNER_REVIEW_ENFORCE` 不为 `true` 时不调门口、只在摘要提示），脚本打印 `mode: legacy-advisory(<哪个变量>)`。优先级：`frozen` 高于两个 kill switch——状态为 `frozen` 时忽略它们，三层仍按受保护基线判定；它们只在 `normal` / `efficiency` 下生效。它们不是三个状态之一、不受 I1 保护（提示模式本来就放松受保护层），§14 把它们列为 I1 之外的放宽开关，只保留到第 6 步；在此之前不得用它们代替 `frozen`。发布授权检查不在本文范围（提示开关已退役，见 OwnerCredential §6.1）。
 
 **回滚**：第 1 步是纯重构，回滚即 revert；第 2 步回滚是把策略文件换回兼容表（一个受保护 PR）或设 `frozen`；第 3–5 步的迁移只增不改，回滚 Worker 即可；执行器 App 权限可随时在 GitHub 收回。
 
