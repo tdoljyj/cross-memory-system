@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {roleDefinitionDigest,workflowBlob} from './whimwren-workflow-profile.mjs';
 
-export const COMPONENT_VERSION='1.0.7';
+export const COMPONENT_VERSION='1.0.8';
 export const NON_PR_CONTROL_SOURCE_PATH='scripts/ci/whimwren-non-pr-control-sources.json';
 export const NON_PR_CONTROL_SOURCE_SCHEMA='whimwren.non-pr-control-sources/1';
 export const NON_PR_CONTROL_MAX_BYTES=524288;
@@ -52,6 +52,19 @@ export const NON_PR_CONTROL_FILES=freeze({
       "check-company-linux-03": "e2c1bca33d491db57415a999156c42538fcf955c6eba083c4b058fda6d2a45a1",
       "leave-company-linux-04": "648b546805cafd6135901fb5110030275a89a47f7bfdab896f76d7286b2d5445",
       "check-company-linux-04": "669777c96f0c186cca01ab8029529e26726ad2495cf13789c03aa0bb7761901a"
+    }
+  },
+  ".github/workflows/whimwren-train-mechanical.yml": {
+    "family": "train_mechanical_trial",
+    "workflow_blob": "11bd56974af2efbd368e718f52b4a57c53a3b5a3",
+    "source_sha256": "2890c998e0e57240d768690cf1d64819c6c0077b60c643b937dfbe2c2986630d",
+    "workflow_definition_sha256": "e2e62a68edb942bb34707a941d361f9c8b834d84b7b32b95c961e2fe3f092ea6",
+    "triggers": [
+      "workflow_dispatch"
+    ],
+    "roles": {
+      "admission-gate": "3a1c2df3c779477eaa3e0474a3fb29200df48d900242754af8964566089fdb60",
+      "trial": "bdd3672befa0dd4074fb96a49e636b33f30908e661b3b587ce14df2605f781cb"
     }
   }
 });
