@@ -2137,27 +2137,6 @@ function Get-FleetHistoricalLauncherPlan($evidence, [string]$prepare, $checks) {
   if ($dryPins.Count -eq 1) { $dryPins[0].Groups[1].Value }
 }
 
-function Assert-FleetUpgradeQuiescent([string]$root, $checks) {
-  $status = Get-Key (Read-FleetRecoveryEvidence (Join-Path $root 'upgrade\status.json') -Optional) 'value'
-  if ((Get-Key $status 'contract') -cne 'clued.independent-ci.resident-upgrade-status/2' -or
-      -not $status.ContainsKey('op') -or $null -ne $status.op) {
-    Assert-FleetDebugResumeCheck $false 'UPGRADE_STATUS' 'upgrade.status.op' 'active or unknown' 'idle' -Replacement -Checks $checks
-  }
-  $ops = Join-Path $root 'upgrade\ops'
-  Assert-FleetLocalPath $ops
-  if (-not [IO.Directory]::Exists($ops)) { return }
-  Assert-FleetDeliveryTrust $ops
-  foreach ($dir in @(Get-ChildItem -LiteralPath $ops -Directory -Force -ErrorAction Stop)) {
-    Assert-FleetDeliveryTrust $dir.FullName
-    $terminal = Get-Key (Read-FleetRecoveryEvidence (Join-Path $dir.FullName '900-terminal.json') -Optional) 'value'
-    if ((Get-Key $terminal 'contract') -cne 'clued.independent-ci.resident-upgrade-journal/1' -or
-        (Get-Key $terminal 'opId') -cne $dir.Name -or (Get-Key $terminal 'seq') -ne 900 -or
-        (Get-Key $terminal 'outcome') -cnotin @('SUCCEEDED','SUCCEEDED_STILL_PAUSED','ROLLED_BACK_PAUSED','REFUSED','GRANT_REJECTED','GRANT_EXPIRED','CANCELLED','STALE')) {
-      Assert-FleetDebugResumeCheck $false 'UPGRADE_ACTIVE' 'upgrade.ops' $dir.Name 'terminal transaction' -Replacement -Checks $checks
-    }
-  }
-}
-
 function Assert-FleetHistoricalDebugTerminal([string]$prepare, $terminal, $checks) {
   $launchDirectory = Get-FleetDebugPriorLauncherOutput $prepare $terminal
   $original = if ($launchDirectory) {

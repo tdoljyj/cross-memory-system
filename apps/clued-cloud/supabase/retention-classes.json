@@ -594,6 +594,11 @@
       "rule": "retention_rule_owner_node_alerts_v1",
       "reason": "节点告警：每段失联、每个新告警 key 一行，只增；节点最后一次报这件事已在推送窗口（ci_failover_rules_v1 的 source_window_hours）外即删，还在报的不删，删后不会重推"
     },
+    "clued_private.ci_node_alert_reject_log_v1": {
+      "class": "rule",
+      "rule": "retention_rule_owner_node_alerts_v1",
+      "reason": "心跳里被拒的告警逐条点名：每拍每条一行，只增；与 owner_node_alerts 同一窗口清理（beat_at 在 ci_failover_rules_v1 的 source_window_hours 外即删）"
+    },
     "clued_private.owner_notify_deliveries_v1": {
       "class": "state",
       "reason": "送达记录：每条确认请求或节点告警至多一行，原地更新，随请求表与告警表有界（请求或告警删即级联删）"

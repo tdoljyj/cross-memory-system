@@ -13,7 +13,7 @@ import { readBounded } from './store.mjs';
 import { extractTar, readTar } from '../rollout/fleet/tar.mjs';
 import { fetchFleetReleaseAsset, sha256File } from '../rollout/fleet/fetch.mjs';
 
-import { pruneStagedPackages } from './upgrade-ordinal-retention.mjs';
+import { pruneStagedPackages, pruneUpgradeOps } from './upgrade-ordinal-retention.mjs';
 
 const SMALL = 256 * 1024;
 const ARCHIVE_MAX = 512 * 1024 * 1024;
@@ -47,6 +47,11 @@ export async function pruneStaged(root, { prune = pruneStagedPackages } = {}) {
   return await prune({ root }).catch(() => ({ code: 'RETENTION_STAGED_UNCONFIRMED' }));
 }
 
+// bef039a5：同一处顺手清 upgrade\ops 的历史操作目录，先改名移到本轮 run 的 retired-ops 再删；删不动只带回 code，不挡升级。
+export async function pruneOps(root, run, { prune = pruneUpgradeOps } = {}) {
+  return await prune({ root, trash: path.join(run, 'retired-ops') }).catch(() => ({ code: 'RETENTION_UPGRADE_OPS_UNCONFIRMED' }));
+}
+
 async function assemble(root, run, deadline) {
   const parent = path.join(root, 'broker', 'fleet-pull');
   check(path.isAbsolute(root) && path.dirname(run) === parent && RUN_NAME.test(path.basename(run))
@@ -74,6 +79,7 @@ async function assemble(root, run, deadline) {
   check(sha256(bytes) === target.archive_sha256, 'FLEET_ARCHIVE_SHA_MISMATCH');
   await pruneRuns(root, parent, run);
   await pruneStaged(root);
+  await pruneOps(root, run);
 
   const tar = path.join(run, files.tar);
   const acceptanceFile = path.join(run, files.acceptance);

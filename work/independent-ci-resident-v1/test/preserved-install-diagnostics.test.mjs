@@ -476,3 +476,28 @@ $note = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeOb
     noteErrorId: 'MissingArgument', noteParameter: 'ExpectedOperatorSid', noteStderr: null, keepsRawText: false },
   JSON.stringify(result));
 });
+
+// 静态守卫：bootstrap.ps1 里每个 Assert-Fleet* / Test-Fleet* 函数都必须还有调用方。4b11f3eb3 删调用方时
+// 漏删了只被它调用的 Assert-FleetUpgradeQuiescent，留下 20 行死代码；这条守卫防止再出现同类孤儿。
+test('bootstrap.ps1 没有无调用方的 Assert-Fleet* / Test-Fleet* 函数', () => {
+  const fleetDir = path.dirname(BOOTSTRAP);
+  const source = fs.readFileSync(BOOTSTRAP, 'utf8');
+  const names = [...new Set([...source.matchAll(/^\s*function\s+((?:Assert|Test)-Fleet[\w-]*)/gmi)].map(m => m[1]))];
+  const corpus = [[BOOTSTRAP, source]];
+  for (const entry of fs.readdirSync(fleetDir, { withFileTypes: true })) {
+    const file = path.join(fleetDir, entry.name);
+    if (entry.isFile() && file !== BOOTSTRAP && path.extname(entry.name).toLowerCase() === '.ps1') {
+      corpus.push([file, fs.readFileSync(file, 'utf8')]);
+    }
+  }
+  const counts = new Map();
+  const orphans = [];
+  for (const name of names) {
+    const pattern = new RegExp(`\\b${name}\\b`, 'gi');
+    let total = 0;
+    for (const [, text] of corpus) total += [...text.matchAll(pattern)].length;
+    counts.set(name, total);
+    if (total <= 1) orphans.push(name);
+  }
+  assert.deepEqual(orphans, [], `无调用方的函数（只出现定义那一次）：${orphans.join(', ')}；计数=${JSON.stringify([...counts])}`);
+});
