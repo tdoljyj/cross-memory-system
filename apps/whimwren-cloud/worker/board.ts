@@ -5,6 +5,7 @@
 export const boardRpcByTool = {
   whimwren_board_read: "whimwren_board_read_v1",
   whimwren_work_next: "whimwren_work_next_v1",
+  whimwren_board_write: "whimwren_board_write_v1",
 } as const;
 
 export const boardTools = [{
@@ -44,6 +45,23 @@ export const boardTools = [{
     required: ["project_id", "session_ref", "idempotency_key"],
     additionalProperties: false,
   },
+}, {
+  name: "whimwren_board_write",
+  title: "Write the project board",
+  description: "Change one column of a project's board: send body to replace the whole text of an unlocked text column, or task_id with owner_words to add one row for that task at the end of a task column, only when the Owner asked for it. The place of a row is its priority. expected_version is the column's current version; on version_conflict the answer holds the current text. Columns themselves are added, moved and removed only by the Owner on the web, as are locked columns. Refusals have status rejected and error_code, for example priority_not_live: the shared priority order is not switched on yet.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      project_id: {type: "string", format: "uuid", description: "Canonical project ID."},
+      section_key: {type: "string", minLength: 1, maxLength: 64, description: "Column key."},
+      expected_version: {type: "integer", minimum: 0, maximum: 999999999, description: "Current version of the column."},
+      body: {type: "string", maxLength: 60000, description: "New text of a text column."},
+      task_id: {type: "string", format: "uuid", description: "Task to add as a row of a task column. Needs owner_words."},
+      owner_words: {type: "string", minLength: 1, maxLength: 500, description: "What the Owner said when asking for this task to be placed."},
+    },
+    required: ["project_id", "section_key", "expected_version"],
+    additionalProperties: false,
+  },
 }] as const;
 
 export const boardToolPolicies = {
@@ -51,6 +69,9 @@ export const boardToolPolicies = {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
   whimwren_work_next: {
+    scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
+  },
+  whimwren_board_write: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
 } as const;

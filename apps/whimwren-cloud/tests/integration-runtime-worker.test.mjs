@@ -176,10 +176,10 @@ test('contract delivery: every successful MCP and HTTP resume reports source ide
   } finally { mocked.restore(); }
 });
 
-test('T-W-1 integration rollback preserves the 41-tool source-OFF baseline; the uniform 32-row matrix holds through the Worker', async () => {
+test('T-W-1 integration rollback preserves the 42-tool source-OFF baseline; the uniform 32-row matrix holds through the Worker', async () => {
   // Stage C-3 (Decision a109eb63): the frozen production-equivalent baseline is the flag-on list.
-  assert.equal(baseline.tools.length, 49);
-  assert.equal(ordinaryBaseline.length, 41);
+  assert.equal(baseline.tools.length, 50);
+  assert.equal(ordinaryBaseline.length, 42);
   for (const value of ['true', '1', 'on', 'enabled']) {
     const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...production, WHIMWREN_INTEGRATION_RUNTIME_V1: value };
     assert.equal(JSON.stringify(await listTools(env)), JSON.stringify(ordinaryBaseline), `flag ${JSON.stringify(value)}`);
@@ -187,7 +187,7 @@ test('T-W-1 integration rollback preserves the 41-tool source-OFF baseline; the 
   // Flag off (the rollback): the baseline without the 7 Integration tools, byte for byte and in order,
   // which is the surface production had before stage C.
   const flagOff = ordinaryBaseline.filter((tool) => !publicNames(TOOLS).includes(tool.name));
-  assert.equal(flagOff.length, 34);
+  assert.equal(flagOff.length, 35);
   assert.equal(ordinaryBaseline.length - flagOff.length, TOOLS.length);
   for (const value of [undefined, 'false', '0', 'off', '', 'yes']) {
     const env = value === undefined ? production : { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...production, WHIMWREN_INTEGRATION_RUNTIME_V1: value };
@@ -212,11 +212,11 @@ test('T-W-1 integration rollback preserves the 41-tool source-OFF baseline; the 
   const count = (v2, p5, on) => rows.find((row) => row.PROJECT_VIEWS_V2 === v2 && row.P5_TENANT_WRITES === p5
     && row.WHIMWREN_INTEGRATION_RUNTIME_V1 === on && row.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 === false
     && row.WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1 === false).expected_tool_count;
-  assert.deepEqual([count(false, false, false), count(true, false, false), count(false, true, false), count(true, true, false)], [23, 34, 28, 39]);
-  assert.deepEqual([count(false, false, true), count(true, false, true), count(false, true, true), count(true, true, true)], [30, 41, 35, 46]);
+  assert.deepEqual([count(false, false, false), count(true, false, false), count(false, true, false), count(true, true, false)], [24, 35, 29, 40]);
+  assert.deepEqual([count(false, false, true), count(true, false, true), count(false, true, true), count(true, true, true)], [31, 42, 36, 47]);
   assert.deepEqual(toolVersions.feature_flags.production_equivalent,
     { PROJECT_VIEWS_V2: true, P5_TENANT_WRITES: false, WHIMWREN_INTEGRATION_RUNTIME_V1: true,
-      WHIMWREN_MODEL_DOMAIN_SOURCE_V1: true, WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: false, expected_tool_count: 49 });
+      WHIMWREN_MODEL_DOMAIN_SOURCE_V1: true, WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: false, expected_tool_count: 50 });
   const productionSourceOn = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...enabled, WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true', WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'false' };
   assert.equal(JSON.stringify(await listTools(productionSourceOn)), JSON.stringify(baseline.tools));
   for (const value of ['true', 'TRUE', '1', 'on', 'enabled', ' true ']) {

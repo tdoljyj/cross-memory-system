@@ -224,7 +224,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before it): 99bdbbe69fcb9efdfe716f5213fb784bc9bd216b9349ecf6c2a67721af2f4fe3.
   // Independent review gate batch 1 (22c5a0ff) names the work review tools in permission guidance; the refusal text is unchanged.
   // Prior pin (before the review tools): bb8ba8f05b43e041741e9e5585fbd35b7c05c0a0faf7016e9b722747f575cf8e.
-  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'a3db44f009fb4791443781779b648da6547f4af2756987c1cb93edcee2ed432e');
+  // The board write tool (priority merge segment 2) names its project in project_id alone; the refusal text is unchanged.
+  // Prior pin (before it): a3db44f009fb4791443781779b648da6547f4af2756987c1cb93edcee2ed432e.
+  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'609df44c334462831d94504ff28d92f845b09b8c0f3cb5852c976c2ab516ab5b');
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'8f694cdcb363fcf11ed7fa5bdd1d749976602c7329099992290d0ab7a628c4b8');
   const workerContents=workerSource;
   const workerOutput=path.join(workerDirectory,'continuity.mjs');

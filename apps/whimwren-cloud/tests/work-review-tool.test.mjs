@@ -44,7 +44,7 @@ test('both review tools are advertised without any switch, after the board tools
   const { tools } = await ask(bindingToken, 'tools/list');
   const names = tools.map(tool => tool.name);
   assert.deepEqual(names.slice(names.indexOf('whimwren_board_read')),
-    ['whimwren_board_read', 'whimwren_work_next', SUBMIT, READ]);
+    ['whimwren_board_read', 'whimwren_work_next', 'whimwren_board_write', SUBMIT, READ]);
   const submit = tools.find(({ name }) => name === SUBMIT);
   const read = tools.find(({ name }) => name === READ);
   assert.deepEqual(submit._meta['whimwren/requiredScopes'], ['context:write']);
