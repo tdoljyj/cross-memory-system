@@ -11,11 +11,16 @@ import "../confirm/owner.css";
 // guessed by the page. Native CAS and account epochs protect every update.
 type Json = Record<string, unknown>;
 type Setting = { enabled: boolean; version: number; isDefault: boolean; updatedAt: string | null };
+type GateMode = "off" | "warn" | "enforce";
+type Gate = { mode: GateMode; effective: GateMode; version: number; isDefault: boolean };
+const GATE_LABELS: Record<GateMode, string> = { off: "关闭（不查审核）", warn: "只提醒（不拒绝）", enforce: "强制（未审核拒绝准入）" };
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const MESSAGES: Record<string, string> = {
   direct_human_session_required: "需要你本人直接登录 Whimwren，授权给应用的登录不能切换这个开关。",
   independent_review_setting_session_required: "当前登录缺少会话信息，请退出后重新登录。",
   independent_review_setting_version_conflict: "开关在你打开页面后被改过，已显示最新状态，请确认后再切换。",
+  independent_review_gate_version_conflict: "审核门在你打开页面后被改过，已显示最新状态，请确认后再切换。",
+  independent_review_gate_session_required: "当前登录缺少会话信息，请退出后重新登录。",
 };
 class RequestFailure extends Error {}
 
@@ -44,11 +49,22 @@ function parse(value: Json, status: "ok" | "committed"): Setting {
     updatedAt: typeof value.updated_at === "string" ? value.updated_at : null };
 }
 
+function parseGate(value: Json, status: "ok" | "committed"): Gate {
+  const modes = ["off", "warn", "enforce"];
+  if (value.status !== status || (status === "committed" && typeof value.changed !== "boolean") ||
+    !modes.includes(String(value.gate)) || !modes.includes(String(value.effective_gate)) ||
+    !Number.isSafeInteger(value.version) || Number(value.version) < 0) throw new RequestFailure("服务返回了无法识别的结果。");
+  return { mode: value.gate as GateMode, effective: value.effective_gate as GateMode,
+    version: Number(value.version), isDefault: value.default === true };
+}
+
 export default function IndependentReviewPage() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [setting, setSetting] = useState<Setting | null>(null);
+  const [gate, setGate] = useState<Gate | null>(null);
   const [working, setWorking] = useState(false);
+  const [gateWorking, setGateWorking] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const current = useRef<Session | null>(null);
@@ -63,18 +79,24 @@ export default function IndependentReviewPage() {
       current.current = next; setSession(next); setReady(true);
       if (!changed) return;
       ++epoch.current;
-      setSetting(null); setError(""); setNotice(""); setWorking(false);
+      setSetting(null); setGate(null); setError(""); setNotice(""); setWorking(false); setGateWorking(false);
     });
     return () => { disposed = true; ++lifetime.current; data.subscription.unsubscribe(); };
   }, []);
 
-  useEffect(() => {
-    if (session) void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.user.id]);
+  async function loadGate(generation: number) {
+    setGate(null); setGateWorking(true);
+    try {
+      const value = parseGate(await rpc("whimwren_independent_review_gate_v1", {}), "ok");
+      if (epoch.current === generation) setGate(value);
+    } catch (failure) {
+      if (epoch.current === generation) { setGate(null); setError(failure instanceof RequestFailure ? failure.message : "暂时无法读取审核门状态。"); }
+    } finally { if (epoch.current === generation) setGateWorking(false); }
+  }
 
   async function load(keepMessages = false) {
     const generation = epoch.current;
+    void loadGate(generation);
     setSetting(null); setWorking(true);
     if (!keepMessages) { setError(""); setNotice(""); }
     try {
@@ -85,6 +107,11 @@ export default function IndependentReviewPage() {
     } finally { if (epoch.current === generation) setWorking(false); }
   }
 
+  useEffect(() => {
+    if (session) void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user.id]);
+
   async function turn(enabled: boolean) {
     if (!current.current || working || !setting) return;
     const generation = epoch.current;
@@ -94,13 +121,34 @@ export default function IndependentReviewPage() {
       const value = await rpc("whimwren_independent_review_setting_set_v1", { enabled, base_version: setting.version });
       if (epoch.current !== generation) return;
       setSetting(parse(value, "committed"));
-      setNotice(enabled ? "已开启自动授权，后续审核不再逐次询问。" : "已关闭自动授权，后续审核按任务的明确许可进行。");
+      setNotice(enabled ? "已开启自动授权，后续审核不再逐次询问。"
+        : "已关闭自动授权，后续审核按任务的明确许可进行。"
+          + (gate?.mode === "enforce" ? "独立审核准入门同步降为只提醒（warn），不再拒绝未审核的 PR；重新开启自动授权后恢复强制。" : ""));
     } catch (failure) {
       if (epoch.current !== generation) return;
       setError(failure instanceof RequestFailure ? failure.message : "结果未知，请刷新页面核对。");
       reload = true;
     } finally { if (epoch.current === generation) setWorking(false); }
     if (reload && epoch.current === generation) await load(true);
+  }
+
+  async function turnGate(mode: GateMode) {
+    if (!current.current || gateWorking || !gate || gate.mode === mode) return;
+    const generation = epoch.current;
+    setGateWorking(true); setError(""); setNotice("");
+    let reload = false;
+    try {
+      const value = await rpc("whimwren_independent_review_gate_set_v1", { mode, base_version: gate.version });
+      if (epoch.current !== generation) return;
+      const next = parseGate(value, "committed");
+      setGate(next);
+      setNotice("独立审核准入门已设为" + GATE_LABELS[next.mode] + "，当前生效：" + GATE_LABELS[next.effective] + "。");
+    } catch (failure) {
+      if (epoch.current !== generation) return;
+      setError(failure instanceof RequestFailure ? failure.message : "结果未知，请刷新页面核对。");
+      reload = true;
+    } finally { if (epoch.current === generation) setGateWorking(false); }
+    if (reload && epoch.current === generation) await loadGate(generation);
   }
 
   return <main className="context-page owner-confirm">
@@ -121,7 +169,23 @@ export default function IndependentReviewPage() {
           </div>
         </>}
       </section>
-      <button type="button" disabled={working} onClick={() => void load()}>刷新</button>
+      <section aria-label="独立审核准入门" className="owner-note">
+        <h2>独立审核准入门</h2>
+        <p className="context-muted">管 PR 准入要不要另一条连接对 exact head 的审核回执：关闭不查；只提醒记录但不拒绝；强制时未审核、审核过期或审核 fail 的 PR 被准入拒绝。默认关闭，只有你本人登录 Whimwren 才能切换，Agent 改不了。</p>
+        {gate === null ? <p role="status">{gateWorking ? "正在读取…" : "暂未读到审核门状态。"}</p> : <>
+          <p><strong>{GATE_LABELS[gate.mode]}</strong>{gate.isDefault ? "（默认）" : ""}</p>
+          <p className="context-muted">当前生效：{GATE_LABELS[gate.effective]}</p>
+          {setting && !setting.enabled && gate.mode === "enforce" &&
+            <p role="note">独立审核自动授权已关闭，审核门同步降为只提醒（warn），不会拒绝未审核的 PR；重新开启自动授权后恢复强制。</p>}
+          <div className="owner-actions">
+            {(Object.keys(GATE_LABELS) as GateMode[]).map(mode =>
+              <button key={mode} type="button" aria-pressed={gate.mode === mode}
+                disabled={gateWorking || gate.mode === mode} onClick={() => void turnGate(mode)}>
+                {mode === "off" ? "关闭" : mode === "warn" ? "只提醒" : "强制"}</button>)}
+          </div>
+        </>}
+      </section>
+      <button type="button" disabled={working || gateWorking} onClick={() => void load()}>刷新</button>
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
     </>}

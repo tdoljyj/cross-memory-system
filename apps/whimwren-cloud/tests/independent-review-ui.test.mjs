@@ -12,7 +12,7 @@ const compile = path => ts.transpileModule(readFileSync(new URL(path, import.met
 const PAGE = compile('../app/independent-review/page.tsx');
 
 function fixture(compiled) {
-  const hooks = [], effects = [], calls = [], fetches = [];
+  const hooks = [], effects = [], calls = [], gateCalls = [], fetches = [];
   let cursor = 0, authCallback, root;
   const equal = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
   const React = {
@@ -23,8 +23,12 @@ function fixture(compiled) {
       hooks[i] = { deps }; effects.push(() => { old?.cleanup?.(); hooks[i].cleanup = callback(); }); } },
   };
   const auth = { onAuthStateChange(cb) { authCallback = cb; return { data: { subscription: { unsubscribe() { authCallback = null; } } } }; } };
+  // Gate calls are recorded apart so the setting tests keep their call order;
+  // the gate tests below drive gateCalls explicitly.
   const supabase = { auth, rpc(name, args) { let resolve, reject;
-    const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); calls.push({ name, args, resolve, reject }); return promise; } };
+    const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+    (name.startsWith('whimwren_independent_review_gate') ? gateCalls : calls).push({ name, args, resolve, reject });
+    return promise; } };
   const exports = {};
   vm.runInNewContext(compiled, { exports, require(name) {
     if (name === 'react') return React;
@@ -44,7 +48,7 @@ function fixture(compiled) {
   function emit(e, s) { authCallback(e, s); render(); }
   function button(t) { const n = nodes('button').find(n => text(n) === t); assert.ok(n, t); return n; }
   render();
-  return { calls, fetches, render, nodes, text, settle, emit, button, unmount: () => hooks.forEach(h => h?.cleanup?.()) };
+  return { calls, gateCalls, fetches, render, nodes, text, settle, emit, button, unmount: () => hooks.forEach(h => h?.cleanup?.()) };
 }
 
 const session = id => ({ user: { id, email: id + '@example.test' }, access_token: 'fixture-' + id });
@@ -198,3 +202,58 @@ test('failed or uncertain writes read the real setting rather than guess complet
   assert.ok(!f.text().includes('已关闭自动授权，后续审核按任务的明确许可进行。'));
 });
 
+
+const gateState = (gate, version, extra = {}) => ({ data: { status: 'ok', gate,
+  effective_gate: extra.effective_gate ?? gate, version, default: version === 0, ...extra }, error: null });
+
+async function openGate(f, gate = gateState('off', 0), setting = state(true, 0)) {
+  f.emit('INITIAL_SESSION', session('owner'));
+  assert.deepEqual(plain([f.gateCalls[0].name, f.gateCalls[0].args]),
+    ['whimwren_independent_review_gate_v1', { p_input: {} }]);
+  f.calls[0].resolve(setting); f.gateCalls[0].resolve(gate); await f.settle();
+}
+
+test('the gate defaults off; switching to warn sends the version shown and shows what is in effect', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await openGate(f);
+  assert.ok(f.text().includes('独立审核准入门'));
+  assert.ok(f.text().includes('关闭（不查审核）（默认）'));
+  assert.ok(f.text().includes('当前生效：关闭（不查审核）'));
+  f.button('只提醒').props.onClick();
+  assert.deepEqual(plain([f.gateCalls[1].name, f.gateCalls[1].args]),
+    ['whimwren_independent_review_gate_set_v1', { p_input: { mode: 'warn', base_version: 0 } }]);
+  f.gateCalls[1].resolve({ data: { ...gateState('warn', 1).data, status: 'committed', changed: true }, error: null });
+  await f.settle();
+  assert.ok(f.text().includes('当前生效：只提醒（不拒绝）'));
+  assert.ok(!f.text().includes('只提醒（不拒绝）（默认）'));
+});
+
+test('enforce with the section-8 setting off shows the synchronous downgrade to warn', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await openGate(f, gateState('enforce', 2, { effective_gate: 'warn' }), state(false, 1));
+  assert.ok(f.text().includes('当前生效：只提醒（不拒绝）'));
+  assert.ok(f.text().includes('审核门同步降为只提醒（warn）'));
+});
+
+test('turning the section-8 setting off while enforce says the gate drops to warn', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await openGate(f, gateState('enforce', 1));
+  f.button('关闭自动授权').props.onClick();
+  f.calls[1].resolve({ data: { ...state(false, 1).data, status: 'committed', changed: true }, error: null });
+  await f.settle();
+  assert.ok(f.text().includes('独立审核准入门同步降为只提醒（warn）'));
+});
+
+test('a stale gate page is told so and shows the current gate', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await openGate(f, gateState('warn', 1));
+  f.button('强制').props.onClick();
+  f.gateCalls[1].resolve({ data: { status: 'rejected',
+    error_code: 'independent_review_gate_version_conflict', authoritative: false,
+    current: gateState('enforce', 2).data }, error: null });
+  await f.settle();
+  assert.equal(f.gateCalls[2].name, 'whimwren_independent_review_gate_v1', 'the gate is read again');
+  f.gateCalls[2].resolve(gateState('enforce', 2)); await f.settle();
+  assert.ok(f.text().includes('审核门在你打开页面后被改过'));
+  assert.ok(f.text().includes('当前生效：强制（未审核拒绝准入）'));
+});

@@ -228,7 +228,8 @@ test('owner grants: requests, Native two-step grants, consumption and revocation
         { action: 'model.dataset_split.bootstrap', risk: 'high' },
         { action: 'model.dataset_split.producer', risk: 'high' }, { action: 'model.dataset_split.recognize', risk: 'high' },
         { action: 'model.dataset_split.verify', risk: 'high' }, { action: 'project.merge', risk: 'high' },
-        { action: 'release.production', risk: 'high' }, { action: 'repo.protected_change', risk: 'high' },
+        { action: 'release.production', risk: 'high' }, { action: 'repo.independent_review_waiver', risk: 'high' },
+        { action: 'repo.pr_size_exception', risk: 'high' }, { action: 'repo.protected_change', risk: 'high' },
         { action: 'script.identity', risk: 'high' }, { action: 'work_claim.extra_claims', risk: 'routine' }]);
     assert.equal(view.view.request.agent_note_unverified, '发布 #502 的数据库函数，已备份');
 

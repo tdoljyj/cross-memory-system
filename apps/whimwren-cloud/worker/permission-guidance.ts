@@ -12,8 +12,11 @@ const CONTEXT = /^(global|profile|project:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // Project listing is checked against system:projects and Development
 // Contexts against their own entries; neither is a connection.permission
-// resource, so these tools never get a suggestion.
-const NO_SUGGESTION_TOOLS = new Set(['whimwren_project_list', 'whimwren_context']);
+// resource, so these tools never get a suggestion. The work review tools name
+// a repository and pull request, no project_id, so their context cannot be
+// told from the call and must not be guessed as global.
+const NO_SUGGESTION_TOOLS = new Set(['whimwren_project_list', 'whimwren_context',
+  'whimwren_work_review_submit', 'whimwren_work_review_read']);
 
 function contextOf(args: Json, toolName: string): string | null {
   // whimwren_search_context's scope is the search mode (all or context), not a

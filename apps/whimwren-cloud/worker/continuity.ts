@@ -115,6 +115,7 @@ import { confirmationHint, expectedRecordRequest, isRecordFieldError, isTrue, pr
   RECORD_MISSING_FIELDS } from "./record-mutation-fields";
 import { RULES_BRIEF_TOOL, RULES_BRIEF_RPC, callRulesBrief, rulesBriefTools, rulesBriefToolPolicies } from "./rules-brief-v1";
 import { boardRpcByTool, boardToolPolicies, boardTools, invalidWorkNextArguments } from "./board";
+import { workReviewRpcByTool, workReviewToolPolicies, workReviewTools } from "./work-review";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
 import { renderAgentContractBootstrap } from "./agent-contract-bootstrap.mjs";
 import { WHIMWREN_COMPONENTS_SCHEMA, WHIMWREN_COMPONENT_VERSIONS, MCP_SERVER_VERSION } from "./generated/components";
@@ -1707,6 +1708,7 @@ const tools = [
   ...modelDomainTools,
   ...rulesBriefTools,
   ...boardTools,
+  ...workReviewTools,
 ] as const;
 
 // 489152fa B6 batch 1: the known tool names for the publication boundary's
@@ -1853,6 +1855,7 @@ export const publicToolPolicies = {
   ...modelDomainToolPolicies,
   ...rulesBriefToolPolicies,
   ...boardToolPolicies,
+  ...workReviewToolPolicies,
 } as const satisfies Record<PublicToolName, PublicToolPolicy>;
 
 // The same annotations are published by tools/list. callTool has already
@@ -2037,6 +2040,7 @@ const rpcByTool = {
   whimwren_script_identity_register: "whimwren_script_identity_register_v1",
   ...agentMessageRpcByTool,
   ...boardRpcByTool,
+  ...workReviewRpcByTool,
 } as const;
 
 
@@ -2191,9 +2195,9 @@ async function callRpc(
   const supplied = typeof args === "object" && args ? args : {};
   // Hosts append reserved MCP annotations inside tool arguments. They are
   // transport context, never work-claim intent, authority or receiving proof
-  // (nor part of an Owner Pin, a custom priority request, a board read or a work next).
+  // (nor part of an Owner Pin, a custom priority request, a board read, a work next or a work review).
   // Keep the business RPC's strict allowlist and every other argument intact.
-  const payload = (name in workClaimRpcByTool || name in boardRpcByTool || name === "whimwren_mtpe_owner_pin") && !Array.isArray(supplied)
+  const payload = (name in workClaimRpcByTool || name in boardRpcByTool || name in workReviewRpcByTool || name === "whimwren_mtpe_owner_pin") && !Array.isArray(supplied)
     ? Object.fromEntries(Object.entries(supplied).filter(([key]) => key !== "_meta"))
     : name === "whimwren_project_mutate" ? withBooleanCreateConfirmation(supplied) : supplied;
   if (name === "whimwren_record_list") validateRecordListInput(payload);
@@ -2887,10 +2891,10 @@ async function callTool(
 // ({status, error_code}, HTTP 200, no `error`); over MCP it is a tool error, as
 // on REST (m1HttpStatus). Only the top-level status counts, by exact value: a
 // verdict such as mtpe_validate "fail" or a rejected item inside a listing is
-// not a refusal. The export carries its Receipt nested. Work claims, work next and
-// agent messages keep their structured-result refusals (Task 934d981c, 503ec706).
+// not a refusal. The export carries its Receipt nested. Work claims, work next, work
+// review and agent messages keep their structured-result refusals (Task 934d981c, 503ec706, 22c5a0ff).
 function writeRefused(name: string, result: unknown): boolean {
-  if (name in workClaimRpcByTool || name in agentMessageRpcByTool || name === "whimwren_work_next") return false;
+  if (name in workClaimRpcByTool || name in agentMessageRpcByTool || name in workReviewRpcByTool || name === "whimwren_work_next") return false;
   if (!result || typeof result !== "object" || Array.isArray(result)) return false;
   const body = result as Record<string, unknown>;
   const receipt = name === "whimwren_canonical_export" && body.receipt && typeof body.receipt === "object"

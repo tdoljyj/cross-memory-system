@@ -38,6 +38,9 @@ test('close and restore are their own actions', () => {
 test('no suggestion is guessed when the context or action cannot be told', () => {
   for (const [name, args, scopes] of [
     ['whimwren_context', { op: 'record_put' }, ['context:write']],
+    // Work review names a repository and PR, no project_id: never guessed global.
+    ['whimwren_work_review_submit', { repository: 'fixture/pr-task', pr_number: 7 }, ['context:write']],
+    ['whimwren_work_review_read', { repository: 'fixture/pr-task', pr_number: 7 }, ['context:read']],
     ['whimwren_record_list', { project_id: project }, ['context:read']],
     ['whimwren_record_mutate', { scope: 'project:not-a-uuid' }, ['context:write']],
     ['whimwren_unknown', {}, null],
