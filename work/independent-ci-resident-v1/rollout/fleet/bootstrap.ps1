@@ -990,12 +990,8 @@ function Test-UnderDirectory([string]$path, [string]$dir) {
   [IO.Path]::GetFullPath($path).StartsWith($d, [StringComparison]::OrdinalIgnoreCase)
 }
 # M4: the run's verdict from the launcher's terminal. A first install is done only when the M5-b switch moved the distribution to the
-# companion account (companion-headless COMPANION_HEADLESS_QUALIFIED): until then it is the operator's (wsl-first-install), which the
-# profile's ownerSid (the companion) does not match. A reinstall's verdict is as before.
-# Order: a launcher that did not end verified and paused; then the switch. Every verdict keeps the switch's status in companionSwitch.
-# code (Fable ruling 11-20 "first install r4" section 5(a), E5): why the launcher did not end done, as the launcher said it -- a terminal
-# that stopped gives its own code, a companion switch not done the switch's status, no terminal an empty code; a done verdict has none. The
-# status words: BOOTSTRAP_LAUNCHER_ENDED, BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE, BOOTSTRAP_DONE; the step and result lines carry the code.
+# companion account; a reinstall's verdict is as before. code (Fable ruling 11-20 "first install r4" section 5(a), E5): why the launcher
+# did not end done, as the launcher said it; status words: BOOTSTRAP_LAUNCHER_ENDED, BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE, BOOTSTRAP_DONE.
 function Get-LauncherVerdict([bool]$firstInstall, $terminal) {
   $ts = [string](Get-Key $terminal 'status')
   $chh = Get-Key $terminal 'companionHeadless'
@@ -1086,12 +1082,8 @@ function Get-NeededPrereqs([bool]$firstInstall) { if ($firstInstall) { , @($Prer
 # ------------------------------------------------------------------ host actions
 function Sha256File([string]$p) { $s = [Security.Cryptography.SHA256]::Create(); $f = [IO.File]::OpenRead($p); try { (-join ($s.ComputeHash($f) | ForEach-Object { $_.ToString('x2') })) } finally { $f.Dispose(); $s.Dispose() } }
 # The JSON writer (Fable ruling 11-19 renew-key section 4.4a): windows/first-install-host.ps1's two functions, character for character
-# (this file is downloaded on its own and cannot load a file of the package; test-bootstrap.ps1 holds the two texts equal). Under
-# Windows PowerShell 5.1 the Work directory (Join-Path) is a string in a PSObject shell, which the bare serializer refused with a
-# PSParameterizedProperty circular reference: every result after the assets step (each refusal, the reset result,
-# RESTART_THEN_RUN_THE_SAME_COMMAND, the final verdict) became an exception. Every output here uses -Progress: it never throws and never
-# changes the control flow (the credential clean-up order stays); a value that is not plain data is printed as its type name (the status
-# and code of every result are literals of this script; the rest is diagnosis).
+# (this file is downloaded on its own; test-bootstrap.ps1 holds the two texts equal). Every output here uses -Progress: it never throws and
+# never changes the control flow; a value that is not plain data is printed as its type name.
 function ConvertTo-PlainData($value, [bool]$progress, [string]$at = '$', [int]$depth = 0) {
   if ($null -eq $value) { return $null }
   $v = $value.PSObject.BaseObject
@@ -1150,14 +1142,48 @@ function Remove-BootstrapWork([string]$dir, [bool]$lock) {
   } catch { $false }
 }
 function Remove-BootstrapRunDirectories([string]$parent, [string]$keep) {
+  # 32-hex run directories and legacy reinstall-<guid> ones: a directory goes only once its .run.lock opens exclusively (no live run
+  # holds it); a live one is skipped, an undeletable one reported, never thrown.
   $long = '\\?\' + $parent
-  try { if ([IO.File]::GetAttributes($long) -band [IO.FileAttributes]::ReparsePoint) { return }; foreach ($d in @([IO.Directory]::EnumerateDirectories($long))) { $n = [IO.Path]::GetFileName($d); if ($n -cmatch '^[0-9a-f]{32}$' -and $n -cne $keep -and (Remove-BootstrapWork $d $true)) { $n } } } catch { }
+  $report = [Collections.Generic.List[object]]::new()
+  try {
+    if ([IO.File]::GetAttributes($long) -band [IO.FileAttributes]::ReparsePoint) { return $report }
+    foreach ($d in @([IO.Directory]::EnumerateDirectories($long))) {
+      $n = [IO.Path]::GetFileName($d)
+      if ($n -ceq $keep -or $n -cnotmatch '^([0-9a-f]{32}|reinstall-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$') { continue }
+      try { $lock = [IO.File]::Open(($d + '\.run.lock'), 'OpenOrCreate', 'ReadWrite', 'None') } catch { continue }
+      try {
+        $q = [Collections.Generic.Queue[string]]::new(); $q.Enqueue($d)
+        while ($q.Count) { $c = $q.Dequeue(); if ([IO.File]::GetAttributes($c) -band [IO.FileAttributes]::ReparsePoint) { throw 'REPARSE_POINT_IN_TREE' }; foreach ($ch in [IO.Directory]::EnumerateDirectories($c)) { $q.Enqueue($ch) } }
+        $lock.Dispose(); $lock = $null
+        [IO.Directory]::Delete($d, $true)
+        $report.Add([ordered]@{ path = $d.Substring(4); removed = $true; error = $null })
+      } catch {
+        $report.Add([ordered]@{ path = $d.Substring(4); removed = $false; error = $(if ($_.Exception) { $_.Exception.Message } else { [string]$_ }) })
+      } finally { if ($lock) { $lock.Dispose() } }
+    }
+  } catch { }
+  return $report
 }
 function Remove-BootstrapRunWork { if ($script:RunLock) { $script:RunLock.Dispose(); $script:RunLock = $null; [void](Remove-BootstrapWork ('\\?\' + $script:Work) $false) } }
+# The elevated stage holds the result directory's .run.lock for its whole run: it counts as in use however the parent's run ended.
+function Hold-BootstrapResultDirectoryLock([string]$file) {
+  try {
+    $dir = Split-Path -Parent $file
+    if (-not $dir) { return }
+    if (-not [IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
+    $script:ResultDirLock = [IO.File]::Open((Join-Path $dir '.run.lock'), 'OpenOrCreate', 'Read', 'ReadWrite')
+  } catch { $script:ResultDirLock = $null }
+}
 function Out-Result([string]$status, [string]$step, $extra) {
   $r = [ordered]@{ status = $status; step = $step; workDir = $script:Work }
   $gone = Get-Variable -Name Cleaned -Scope Script -ValueOnly -ErrorAction SilentlyContinue
-  if ($gone) { $r['cleanedRunDirectories'] = @($gone) }
+  if ($gone) {
+    $cleaned = @($gone | Where-Object { $_.removed } | ForEach-Object { [IO.Path]::GetFileName($_.path) })
+    $left = @($gone | Where-Object { -not $_.removed })
+    if ($cleaned.Count) { $r['cleanedRunDirectories'] = $cleaned }
+    if ($left.Count) { $r['leftoverWorkDirectories'] = @($left | ForEach-Object { [ordered]@{ path = $_.path; error = $_.error } }) }
+  }
   if ($null -ne $extra) { foreach ($k in @($extra.Keys)) { $r[$k] = $extra[$k] } }
   ConvertTo-JsonLine $r -Progress
 }
@@ -1275,13 +1301,9 @@ function Invoke-NonElevated([string]$exe, [object[]]$arguments, [hashtable]$envA
   $proc.WaitForExit()
   [ordered]@{ exit = $proc.ExitCode; last = (Get-LastJsonLine $o.Result); stderr = $(if ($e.Result.Length -gt 600) { $e.Result.Substring($e.Result.Length - 600) } else { $e.Result }) }
 }
-# H1: a child of an elevated stage (P1, the launcher), stdout and stderr read apart as Invoke-NonElevated reads them: a line on stderr (the
-# launcher's Stop-Launch rethrown, an unhandled exception, any tool below it) stays text and never becomes a PowerShell error, which under
-# $ErrorActionPreference = 'Stop' ended the stage and lost the child's verdict (`& powershell ... 2>&1`). The child shares this stage's
-# console (CreateNoWindow off: P1's dialogs keep the window they had) and its own stdin. $limitSeconds 0: wait for it to end.
-# Defect 0e004509: stdout is read line by line as the child prints it, and each line is appended to $appendTo (the stage's output file)
-# and flushed at once, so a child still running at the limit, or one that ends without a verdict, leaves every line it printed on disk
-# and in stdout here (ReadToEndAsync held them all until the child's end). At the limit: timedOut, the lines so far, nothing killed.
+# H1: a child of an elevated stage (P1, the launcher), stdout and stderr read apart as Invoke-NonElevated reads them: a line on stderr stays
+# text and never becomes a PowerShell error. The child shares this stage's console and its own stdin. $limitSeconds 0: wait for it to end.
+# Defect 0e004509: stdout is read line by line, each line appended to $appendTo and flushed at once; at the limit: timedOut, nothing killed.
 function Invoke-StageChild([string]$exe, [object[]]$arguments, [int]$limitSeconds, [string]$appendTo = $null, [hashtable]$envAdd = @{},
     [string]$ProgressStage = '', [switch]$ShowProgress, [switch]$FollowProgress) {
   $psi = New-Object Diagnostics.ProcessStartInfo
@@ -1626,10 +1648,8 @@ function Receive-Prereq($item, [string]$partial, [long]$offset) {
   }
 }
 
-# Local and downloaded bytes both have to match the pin before this file can be used; so does a file already at the target,
-# which is otherwise removed and fetched again. Downloads try $urls in order, by default the shared Release fleet-prereqs (when
-# the package's repository is known) and then the pinned URL: a source that fails (404, retries spent, other bytes) hands over
-# to the next, and only the last one's failure stops the run.
+# Local and downloaded bytes both have to match the pin before this file can be used, and a file already at the target is otherwise
+# removed and fetched again. Downloads try $urls in order (shared Release fleet-prereqs, then the pinned URL); only the last one's failure stops the run.
 function Get-Prereq($item, [string]$dest, [scriptblock]$waitBeforeRetry = { param($milliseconds) Start-Sleep -Milliseconds $milliseconds }, [string[]]$urls = $null) {
   $target = Join-Path $dest $item['fileName']
   $local = Join-Path $script:From $item['fileName']
@@ -1773,11 +1793,8 @@ function Get-ImageStoreLength([string]$url, [scriptblock]$waitBeforeRetry = { pa
   }
   Stop-Bootstrap 'assets' 'ROLE_IMAGE_STORE_RETRY_EXHAUSTED' ([ordered]@{ url = $url; attempts = 5; reason = $reason })
 }
-# The window's first install: a role image the first-install sums list but the -From directory lacks is taken by its digest from
-# the shared store into the prerequisite cache, then copied into -From under its listed name (held to the pin), so the asset set
-# and every later step see the directory they always did. The elevated -StaleReinstall entry takes them the same way (into the
-# elevated lanes' cache), before it copies -From into its assets. Not in a delivery, a debug round or an approved lane (their
-# assets are handed over complete). The store having none (404) leaves the directory as it was. Returns the names now present.
+# The window's first install: a role image the first-install sums list but the -From directory lacks is taken by its digest from the
+# shared store into the cache, then copied into -From (held to the pin); the elevated -StaleReinstall entry takes them the same way.
 function Add-StoredRoleImages($firstSums, [string[]]$present, [string]$acceptanceFile) {
   $out = @($present)
   if ($null -eq $firstSums -or $delivery -or $DebugRound -or $approval) { return , $out }
@@ -3002,6 +3019,7 @@ function Invoke-Stage {
   $recoveryRecord = $null
   $recoveryFence = @{stoppedByUs=$false; residentStoppedByUs=$false; cleanupOwned=$false}
   $out = if ($Result -and (Test-SafePath $Result)) { $Result } else { $null }   # every line below is appended to it when it is made
+  if ($out) { Hold-BootstrapResultDirectoryLock $out }
   try {
     if ($DebugBase) { Add-ResultLine $out (Out-Step 'host' 'started' $null $null) }
     $me = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -3706,10 +3724,10 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     Assert-FleetDeliveryTrust $script:Work
   } else {
     if (-not [IO.Directory]::Exists($WorkParent)) { [void][IO.Directory]::CreateDirectory($WorkParent) }
-    if (-not $delivery) { $script:Cleaned = @(Remove-BootstrapRunDirectories $WorkParent) }
-    $script:Work = if ($delivery) { Get-FleetPreflightDirectory $WorkParent $ReinstallOperation } else { Join-Path $WorkParent ([Guid]::NewGuid().ToString('N')) }
+    $script:Cleaned = @(Remove-BootstrapRunDirectories $WorkParent)
+    $script:Work = Join-Path $WorkParent ([Guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($script:Work)
-    if (-not $delivery) { try { $script:RunLock = [IO.File]::Open((Join-Path $script:Work '.run.lock'), 'OpenOrCreate', 'ReadWrite', 'None') } catch { $script:RunLock = $null } }
+    try { $script:RunLock = [IO.File]::Open((Join-Path $script:Work '.run.lock'), 'OpenOrCreate', 'Read', 'ReadWrite') } catch { $script:RunLock = $null }
   }
   $pre = Join-Path $script:Work 'prereq'
   [void][IO.Directory]::CreateDirectory($pre)
@@ -3941,7 +3959,6 @@ if ($MyInvocation.InvocationName -ne '.') {
       Stop-Bootstrap 'host' $code $null
     } finally {
       if ($script:ReinstallPreflightLock) { $script:ReinstallPreflightLock.Dispose() }
-      if ($script:ReinstallFinished) { Remove-FleetPreflightWork $WorkParent $ReinstallOperation $ReinstallOperation }
     }
   }
 }
