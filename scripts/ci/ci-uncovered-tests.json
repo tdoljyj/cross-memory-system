@@ -641,12 +641,6 @@
       "reason": "从没在必需检查里跑过，红绿未知；C4：活的进套件，死的删"
     },
     {
-      "path": "tests/test_storage_zip.py",
-      "kind": "unsorted",
-      "task": "f974129c-337b-4bdd-aaca-063ee5efcb24",
-      "reason": "从没在必需检查里跑过，红绿未知；C4：活的进套件，死的删"
-    },
-    {
       "path": "tests/test_t0_training_smoke_preflight.py",
       "kind": "unsorted",
       "task": "f974129c-337b-4bdd-aaca-063ee5efcb24",
@@ -731,42 +725,6 @@
       "reason": "有意不叫 *.test.mjs：只在 Windows PowerShell 5.1 上、显式设 CLUED_UPGRADE_REPLAY=1 并给两份固定 checkout 时复放历史升级，必需检查没有这个环境（reinstall/README.md）"
     },
     {
-      "path": "work/independent-ci-resident-v1/rollout/fleet/test/entry-docs.test.mjs",
-      "kind": "unsorted",
-      "task": "36602827-39d1-4b27-bfe2-0b22a378436b",
-      "reason": "从没在 CI 跑过；B2 把整个目录并入 resident-node 后删本条（等 #1199、#1206 合入）"
-    },
-    {
-      "path": "work/independent-ci-resident-v1/rollout/fleet/test/first-install.test.mjs",
-      "kind": "unsorted",
-      "task": "36602827-39d1-4b27-bfe2-0b22a378436b",
-      "reason": "从没在 CI 跑过；B2 把整个目录并入 resident-node 后删本条（等 #1199、#1206 合入）"
-    },
-    {
-      "path": "work/independent-ci-resident-v1/rollout/fleet/test/install.test.mjs",
-      "kind": "unsorted",
-      "task": "36602827-39d1-4b27-bfe2-0b22a378436b",
-      "reason": "从没在 CI 跑过；B2 把整个目录并入 resident-node 后删本条（等 #1199、#1206 合入）"
-    },
-    {
-      "path": "work/independent-ci-resident-v1/rollout/fleet/test/ports.test.mjs",
-      "kind": "unsorted",
-      "task": "36602827-39d1-4b27-bfe2-0b22a378436b",
-      "reason": "从没在 CI 跑过；B2 把整个目录并入 resident-node 后删本条（等 #1199、#1206 合入）"
-    },
-    {
-      "path": "work/independent-ci-resident-v1/rollout/fleet/test/publish.test.mjs",
-      "kind": "unsorted",
-      "task": "36602827-39d1-4b27-bfe2-0b22a378436b",
-      "reason": "从没在 CI 跑过；B2 把整个目录并入 resident-node 后删本条（等 #1199、#1206 合入）"
-    },
-    {
-      "path": "work/independent-ci-resident-v1/rollout/fleet/test/tar.test.mjs",
-      "kind": "unsorted",
-      "task": "36602827-39d1-4b27-bfe2-0b22a378436b",
-      "reason": "从没在 CI 跑过；B2 把整个目录并入 resident-node 后删本条（等 #1199、#1206 合入）"
-    },
-    {
       "path": "work/independent-ci-resident-v1/upgrader/test/drill-upgrade.test.mjs",
       "kind": "unsorted",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
@@ -807,12 +765,6 @@
       "kind": "unsorted",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
       "reason": "PowerShell 测试脚本，11-24 起进全集；选择脚本的套件命令还不收 .ps1，必需检查没有直接跑它；C4：逐个定，进套件（选择脚本先要能收 .ps1）或删"
-    },
-    {
-      "path": "work/independent-ci-resident-v1/windows/test-companion-relay-parent-acl.ps1",
-      "kind": "unsorted",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "PowerShell 测试脚本，11-24 起进全集；选择脚本的套件命令还不收 .ps1，必需检查没有直接跑它；测试 relay-parent-acl.test.mjs 提到它，是否真跑待查；C4：逐个定，进套件（选择脚本先要能收 .ps1）或删"
     },
     {
       "path": "work/independent-ci-resident-v1/windows/test-companion-wsl-restore.ps1",
@@ -861,12 +813,6 @@
       "kind": "unsorted",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
       "reason": "PowerShell 测试脚本，11-24 起进全集；选择脚本的套件命令还不收 .ps1，必需检查没有直接跑它；C4：逐个定，进套件（选择脚本先要能收 .ps1）或删"
-    },
-    {
-      "path": "work/independent-ci-resident-v1/windows/test-verify-relay-parents-ensure.ps1",
-      "kind": "unsorted",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "PowerShell 测试脚本，11-24 起进全集；选择脚本的套件命令还不收 .ps1，必需检查没有直接跑它；测试 relay-parent-acl.test.mjs 提到它，是否真跑待查；C4：逐个定，进套件（选择脚本先要能收 .ps1）或删"
     },
     {
       "path": "work/independent-ci-resident-v1/windows/test-vhdx-file-acl.ps1",

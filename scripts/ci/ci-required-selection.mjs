@@ -1547,13 +1547,45 @@ async function whereFilesRun(files, root) {
     return files.map((file) => {
       const runs = where.get(file);
       if (runs) {
-        return `${file} runs in ${runs.suites.join(', ')}${runs.through === file ? '' : ` imported by ${runs.through}`}: --run-files ${runs.suites[0]} ${runs.through}`;
+        const itself = runs.through.length === 1 && runs.through[0] === file;
+        return `${file} runs in ${runs.suites.join(', ')}${itself ? '' : ` imported by ${runs.through.join(', ')}`}: --run-files ${runs.suites[0]} ${runs.through.join(' ')}`;
       }
       const entry = listed.get(file);
       return `${file}: no required suite runs it${entry ? ` (${TABLE_PATH}: ${entry.kind}, ${entry.reason})` : ''}`;
     });
   } catch (error) {
     return [`(where ${files.join(', ')} run could not be read: ${error.message})`];
+  }
+}
+
+// The files --run-files runs for the ones named: a file the suite does not take but a test it takes starts as a child process
+// (the subprocess execution edges of check-tests-covered.mjs, the same ones CI's affected plan reads) is replaced by those
+// executors, deduplicated, with one line saying so per file. Any other refusal stands, with the hint lines of whereFilesRun
+// on the error (hints). Returns planFiles' { steps, named } and the lines (notes).
+export async function resolveRunFiles(id, { root, files, env = process.env, shardSecondsFile }) {
+  const options = { root, files, env, ...(shardSecondsFile ? { shardSecondsFile } : {}) };
+  try {
+    return { ...planFiles(id, options), notes: [] };
+  } catch (error) {
+    if (!(error instanceof RunFilesError) || !error.unmatched) throw error;
+    let replaced = null;
+    try {
+      const { whereTestsRun } = await import('./check-tests-covered.mjs');
+      const where = whereTestsRun(root, error.unmatched);
+      const executors = new Map(error.unmatched.map((file) => {
+        const runs = where.get(file);
+        return [file, (runs?.spawnedBy ?? []).filter((test) => runs.suitesOf[test].includes(id))];
+      }));
+      if ([...executors.values()].every((list) => list.length > 0)) replaced = executors;
+    } catch { /* only a hint: without it the refusal stands */ }
+    if (replaced) {
+      const unmatched = new Set(error.unmatched);
+      const run = [...new Set([...(files ?? []).map(posixPath).filter((file) => !unmatched.has(path.posix.normalize(file))), ...[...replaced.values()].flat()])];
+      const notes = [...replaced].map(([file, list]) => `${file} 由 ${id} 的 ${list.join(', ')} 子进程执行，改跑：--run-files ${id} ${list.join(' ')}（与 CI affected 同）`);
+      return { ...planFiles(id, { ...options, files: run }), notes };
+    }
+    error.hints = await whereFilesRun(error.unmatched, root);
+    throw error;
   }
 }
 
@@ -1714,14 +1746,16 @@ function verifyTargetedInputs(plan) {
 async function runTargetedFiles(id, { root, env, files, onlyNamed, runtimeReader, log = console.log }) {
   let named, plan;
   try {
-    ({ named } = planFiles(id, { root, files, env }));
+    const resolved = await resolveRunFiles(id, { root, files, env });
+    ({ named } = resolved);
+    for (const note of resolved.notes) log(note);
     if (runtimeReader !== undefined) {
       const { assertRuntimeTestEdges } = await import('./check-tests-covered.mjs');
       assertRuntimeTestEdges({ root, reader: runtimeReader, files: named });
     }
   } catch (error) {
     log('run-files ' + id + ': ' + error.message);
-    for (const line of await whereFilesRun(error.unmatched, root)) log(line);
+    for (const line of error.hints ?? []) log(line);
     return 2;
   }
   if (onlyNamed) {
