@@ -16,7 +16,9 @@ import {
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
-const LANGUAGE_STORAGE_KEY = "clued-language";
+const LANGUAGE_STORAGE_KEY = "whimwren-language";
+// Read only when the new key is absent; removed after the new key is written.
+const LEGACY_LANGUAGE_STORAGE_KEY = "clued-language";
 
 type View = "loading" | "login" | "create" | "set-password" | "account";
 type Locale = "zh-CN" | "en";
@@ -305,7 +307,8 @@ const copy = {
 } as const;
 
 function detectLocale(): Locale {
-  const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+  const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY)
+    ?? window.localStorage.getItem(LEGACY_LANGUAGE_STORAGE_KEY);
   if (saved === "zh-CN" || saved === "en") return saved;
   return navigator.languages.some((language) =>
     language.toLowerCase().startsWith("zh"),
@@ -483,11 +486,11 @@ export default function Home() {
       && projectActor.current.epoch === epoch && projectActor.current.subject === subject && projectActor.current.token === token;
     void runNativeRead("projects.list", async ({ signal, traceId, observe }) => {
       const response = await fetch("/v1/projects", {
-        headers: { authorization: `Bearer ${token}`, ...(traceId ? { "x-kooyumi-read-trace": traceId } : {}) }, cache: "no-store", signal,
+        headers: { authorization: `Bearer ${token}`, ...(traceId ? { "x-whimwren-read-trace": traceId } : {}) }, cache: "no-store", signal,
       });
       let responseTraceMatched: boolean | undefined;
       try {
-        if (traceId) responseTraceMatched = response.headers.get("x-kooyumi-read-trace") === traceId;
+        if (traceId) responseTraceMatched = response.headers.get("x-whimwren-read-trace") === traceId;
       } catch { /* Echo inspection is diagnostic only, never a read precondition. */ }
       observe("response_headers", response.status, responseTraceMatched);
       const result = await readNativeJson(response) as { projects?: Project[] } | null;
@@ -587,6 +590,7 @@ export default function Home() {
   function changeLocale(nextLocale: Locale) {
     setLocale(nextLocale);
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLocale);
+    window.localStorage.removeItem(LEGACY_LANGUAGE_STORAGE_KEY);
     document.documentElement.lang = nextLocale;
   }
 

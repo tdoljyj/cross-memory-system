@@ -1830,8 +1830,8 @@ runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
   per owner, Owner-adjustable since N4; at most 60 staging rows per Binding and 200 per owner per rolling
   hour, released rows included) in the same transaction. It returns
   `upload_url = https://<host>/storage/staging/<staging_id>` and a separate
-  `upload_token` that the client sends as the `X-Clued-Upload-Token` header:
-  `curl -T <file> -H "Content-Type: <mime>" -H "X-Clued-Upload-Token: <upload_token>" "<upload_url>"`.
+  `upload_token` that the client sends as the `X-Whimwren-Upload-Token` header:
+  `curl -T <file> -H "Content-Type: <mime>" -H "X-Whimwren-Upload-Token: <upload_token>" "<upload_url>"`.
   The token never appears in a URL, so request-URL logging (Workers invocation
   logs) cannot record it; any query string on the PUT is refused, and the Worker
   never logs request headers. The token is HMAC-SHA256 under
@@ -1849,7 +1849,7 @@ runs only in account-policy mode (`CLUED_STORAGE_JOBS_V2=true`).
   do record request metadata **including request headers**. Cloudflare redacts
   a header value to `REDACTED` when its (case-insensitive) name is `cookie` /
   `set-cookie` or contains `auth`, `key`, `secret`, `token` or `jwt`;
-  `X-Clued-Upload-Token` contains `token` (a unit test pins the name), so its
+  `X-Whimwren-Upload-Token` (and the legacy `X-Clued-Upload-Token`, still accepted on PUT) contain `token` (a unit test pins the name), so its
   value is redacted, and `Authorization` is refused on this route anyway. The
   URL's staging_id (32 hex digits) is itself redacted by the URL heuristic.
   Request bodies (the file, or inline `content_base64`) are never in invocation

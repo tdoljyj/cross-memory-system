@@ -71,7 +71,7 @@ function environment(changes = {}) {
 function configurationError(operation, env) {
   assert.throws(operation, error => {
     assert.ok(error instanceof OAuthOriginConfigurationError);
-    assert.equal(error.message, "kooyumi_oauth_configuration_invalid");
+    assert.equal(error.message, "whimwren_oauth_configuration_invalid");
     assert.equal(error.code, error.message);
     assert.equal(error.cause, undefined);
     const diagnostic = String(error) + error.stack + JSON.stringify(error);

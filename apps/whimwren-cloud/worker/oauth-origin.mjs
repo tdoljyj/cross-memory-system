@@ -1,4 +1,4 @@
-const CONFIGURATION_ERROR = "kooyumi_oauth_configuration_invalid";
+const CONFIGURATION_ERROR = "whimwren_oauth_configuration_invalid";
 
 /** 489152fa B6 PR-6a: the single table of issuer slots. Every reader (this selector,
  * web-origin-routing, verify-production-oauth-config, storage-client-registration-source

@@ -2,7 +2,7 @@
 // stages describe application progress, never delivery to or cancellation by
 // the browser. Incoming Request.signal requires enable_request_signal, which
 // this deployment does not enable; do not infer disconnects from that API.
-export const NATIVE_READ_TRACE_HEADER = "x-kooyumi-read-trace";
+export const NATIVE_READ_TRACE_HEADER = "x-whimwren-read-trace";
 
 type NativeReadTraceStage =
   | "entry"
@@ -32,7 +32,7 @@ export function createNativeReadTrace(request: Request): NativeReadTrace | null 
       try {
         const elapsed = performance.now() - started;
         console.info(JSON.stringify({
-          schema: "kooyumi.native-read-trace/v1",
+          schema: "whimwren.native-read-trace/v1",
           traceId,
           stage,
           elapsedMs: Number.isFinite(elapsed) ? Math.max(0, Math.min(86400000, Math.round(elapsed))) : 0,

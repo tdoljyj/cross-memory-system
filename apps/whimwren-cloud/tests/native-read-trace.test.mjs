@@ -34,7 +34,7 @@ test("valid project-list trace echoes its anonymous ID without consuming the res
     assert.equal(response.headers.get(header), traceId);
     assert.deepEqual(logs.map(log => log.stage), ["entry", "response_built"]);
     assert.equal(logs.at(-1).status, 207);
-    assert.ok(logs.every(log => log.schema === "kooyumi.native-read-trace/v1" && log.traceId === traceId));
+    assert.ok(logs.every(log => log.schema === "whimwren.native-read-trace/v1" && log.traceId === traceId));
     assert.ok(logs.every(log => Number.isInteger(log.elapsedMs) && log.elapsedMs >= 0 && log.elapsedMs <= 86400000));
     assert.equal(JSON.stringify(logs).includes("private-"), false);
     for (const log of logs) {
