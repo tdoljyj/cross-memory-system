@@ -31,7 +31,7 @@ import {
   evaluate,
   withTokenHint,
 } from "./clued-work-admission.mjs";
-import { cleanupManagedAutoMerge,managedAutoMerge,executorToken,appRequest } from "./clued-managed-auto-merge.mjs";
+import { cleanupManagedAutoMerge,managedAutoMerge,executorToken,appRequest,renamedSetting } from "./clued-managed-auto-merge.mjs";
 export {executorToken,managedAutoMerge,EXECUTOR_PERMISSIONS} from "./clued-managed-auto-merge.mjs";
 import { HOLDERS_RPC, INDEPENDENT_CI_APP_ID, ciStateOf, ciWorkflows, independentCheckBindsPullRequest, requiredBarrier, requiredChecksOf,
   matchesOperationPR, samePRBindingAuthority, selectHolderBinding } from "./clued-merge-slot-ci.mjs";
@@ -243,8 +243,9 @@ async function runExecutorCore({ env, fetchImpl, workspace, readPolicyFile = fs.
   const openPulls = await githubPaged(fetchImpl, env, `/repos/${repository}/pulls?state=open`);
   const cleanup=await cleanupManagedAutoMerge({env,fetchImpl,pulls:openPulls,now});
   result.actions.push(...cleanup.actions);result.notices.push(...cleanup.notices);result.errors.push(...cleanup.errors);
-  if (!(env.CLUED_CONTEXT_READ_TOKEN ?? "").trim()) {
-    result.errors.push(withTokenHint("CLUED_CONTEXT_READ_TOKEN is not set."));
+  // Whimwren 改名 B4：先认 WHIMWREN_CONTEXT_READ_TOKEN，没有再认旧的 CLUED_CONTEXT_READ_TOKEN。
+  if (!String(renamedSetting(env, "CONTEXT_READ_TOKEN") ?? "").trim()) {
+    result.errors.push(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set."));
     return result;
   }
 

@@ -8,8 +8,9 @@ answer the other Agents that write to you about it (AgentMessaging.v0.1 step 2).
 events, chosen by the payload's hook_event_name:
 
 * SessionStart adds the claim rule to the first turn's context, with the live
-  claims this checkout recorded and, when CLUED_CONTEXT_READ_TOKEN holds a
-  read-only Binding token, the user's live claims read from BeamingFace.
+  claims this checkout recorded and, when WHIMWREN_CONTEXT_READ_TOKEN (old name
+  CLUED_CONTEXT_READ_TOKEN) holds a read-only Binding token, the user's live
+  claims read from BeamingFace.
 * PostToolUse on clued_work_claim / renew / takeover / release records the
   returned claim in $CLAUDE_PROJECT_DIR/.clued/work-claim.json (gitignored).
   On clued_session_resume and clued_work_renew whose agent_inbox reports
@@ -1614,7 +1615,9 @@ def session_context(payload: dict) -> str:
     if local:
         lines.append("Live claims recorded in this checkout:")
         lines += [describe(c, root) for c in local[:10]]
-    token = os.environ.get("CLUED_CONTEXT_READ_TOKEN", "").strip()
+    # Whimwren rename B4: WHIMWREN_CONTEXT_READ_TOKEN first (when non-empty), the old CLUED_CONTEXT_READ_TOKEN as fallback.
+    token = (os.environ.get("WHIMWREN_CONTEXT_READ_TOKEN", "").strip()
+             or os.environ.get("CLUED_CONTEXT_READ_TOKEN", "").strip())
     if token:
         live = fetch_live_claims(root, token)
         if isinstance(live, str):

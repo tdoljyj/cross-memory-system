@@ -712,6 +712,11 @@ test("reportMergeSlots: Clued refusals and missing tokens are errors; main exits
   let result = await report(fetch, { env: { CLUED_CONTEXT_READ_TOKEN: "" } });
   assert.match(result.errors[0], /CLUED_CONTEXT_READ_TOKEN is not set.*CLUED_ADMISSION_CLUED_TOKEN/);
   assert.equal(fetch.calls.length, 1, "cleanup checks open PRs before returning for a missing Clued token");
+  // Whimwren 改名 B4：新名 WHIMWREN_CONTEXT_READ_TOKEN 设了就不算缺；两个名字都空才算缺。
+  result = await report(slotWorld(), { env: { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "clued-token" } });
+  assert.ok(!result.errors.some((e) => /CONTEXT_READ_TOKEN/.test(e)), result.errors.join("\n"));
+  result = await report(slotWorld(), { env: { CLUED_CONTEXT_READ_TOKEN: "", WHIMWREN_CONTEXT_READ_TOKEN: "" } });
+  assert.match(result.errors[0], /WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set/);
   fetch = fakeFetch({ [`/repos/${REPO}/pulls?state=open`]: [pull(5)],
     [`rpc:${VERIFY_RPC}`]: nativeResolver([pull(5)]),
     [`rpc:${HOLDERS_RPC}`]: () => ({ status: "ok", holders: [], reason: "admission_binding_required" }) });

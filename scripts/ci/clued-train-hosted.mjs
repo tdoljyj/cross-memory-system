@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
 import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runner-job-started.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
+import { renamedSetting } from './clued-managed-auto-merge.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, isCheckName, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
@@ -1200,9 +1201,11 @@ export function hostedRpcPort({ fetchImpl, env, workspace, sleep, log }) {
 
 export async function main({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
   const repository = env.GITHUB_REPOSITORY, repositoryId = Number(env.GITHUB_REPOSITORY_ID), workspace = env.GITHUB_WORKSPACE;
-  const appId = Number(env.CLUED_ADMISSION_APP_ID), key = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
+  // Whimwren 改名 B4：先认 WHIMWREN_<名>（非空就用），没有再认旧的 CLUED_<名>；工作流过渡期两个名字都设，因为准入脚本
+  // （clued-work-admission.mjs 的 cluedRpc）和救援拍跑的旧代码只认旧名。
+  const appId = Number(renamedSetting(env, 'ADMISSION_APP_ID')), key = renamedSetting(env, 'ADMISSION_APP_PRIVATE_KEY');
   if (!REPO.test(repository ?? '') || !(Number.isSafeInteger(repositoryId) && repositoryId > 0) || !workspace
-    || appId !== HOSTED_EXECUTOR_APP_ID || !key || !(env.CLUED_CONTEXT_READ_TOKEN || (env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)) || !env.GITHUB_TOKEN) fail('hosted_train_environment_incomplete');
+    || appId !== HOSTED_EXECUTOR_APP_ID || !key || !(renamedSetting(env, 'CONTEXT_READ_TOKEN') || (env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)) || !env.GITHUB_TOKEN) fail('hosted_train_environment_incomplete');
   const installationId = await installationOf(fetchImpl, repository, appJwt(appId, key, Math.floor(clock() / 1000)));
   const app = { repository, repositoryId, appId, installationId, privateKeyProvider: async () => key, fetchImpl, clock, hostedExecutor: true };
   const actions = actionsPort({ token: env.GITHUB_TOKEN, repository, fetchImpl });

@@ -9,8 +9,8 @@ import {cloudAppDir} from './cloud-app.mjs';
 export const SOURCE_FILE='scripts/ci/whimwren-merge-reconcile-source.json';
 export const WORKFLOW_FILE='.github/workflows/whimwren-merge-reconcile.yml';
 export const SOURCE_SCHEMA='clued.merge-reconcile-source/1';
-export const FIXED_WORKFLOW_SHA256='a7a952069fe415c17837da5f149db3981c3dad8f3f0846524fb5618c36c7af51';
-export const FIXED_ROLE_SHA256='46c96d8c8a8fe1391a96f30b082f62fcb5b5c91623111d6086257702b6cc1240';
+export const FIXED_WORKFLOW_SHA256='0c2b7a078840ed1f241b43d9c19bc8163061b95e9f2d3f15081417f3bf764531';
+export const FIXED_ROLE_SHA256='036042563f9316e8961e009dadd7f22afb7ceb9aa33f9d2bd8871f874c2475b6';
 export const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const fail=(reason='invalid registration')=>{throw Error('MERGE_RECONCILE_SOURCE_UNQUALIFIED: '+reason);};
 export const canonical=x=>Array.isArray(x)?x.map(canonical):x!==null&&typeof x==='object'?

@@ -15,7 +15,7 @@
 // exactly one small create-only JSON file into the admin-only owner\ directory, or into requests\ for the intake pause, and nothing
 // else: no archive, no ledger write, no rename. The service then carries the request out with its own limited rights, so no file
 // operation on an Owner-writable tree ever runs elevated (independent review X1).
-// Under a test marker (NODE_TEST_CONTEXT, CLUED_UNDER_TEST) a request is written only inside the temporary directory, judged by
+// Under a test marker (NODE_TEST_CONTEXT, WHIMWREN_UNDER_TEST or the old CLUED_UNDER_TEST) a request is written only inside the temporary directory, judged by
 // file system identity on the folder it goes into, in the writers below; anything else is REFUSED_UNDER_TEST and nothing is
 // written (src/production-root-guard.mjs; Clued Task fe8a2cbf). Without a marker nothing changes.
 import path from 'node:path';

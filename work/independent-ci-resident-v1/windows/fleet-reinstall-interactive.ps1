@@ -114,7 +114,7 @@ function Assert-FleetReinstallEntry([string]$operator, [string]$expectedSha256, 
 }
 
 function Install-FleetReinstallEntry([string]$operator, [string]$scriptPath) {
-  if ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT -or $operator -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') {
+  if ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT -or $operator -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') {
     throw 'FLEET_REINSTALL_INSTALL_REFUSED'
   }
   $claims = Join-Path $FleetDeliveryRoot 'claims'
@@ -448,7 +448,7 @@ function Assert-FleetReinstallLaunchPermit($delivery, $request, [DateTimeOffset]
 }
 
 function Invoke-FleetInteractiveReinstall {
-  if ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { return }
+  if ($env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { return }
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
   if ((New-Object Security.Principal.WindowsPrincipal($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { return }
   if (-not [IO.File]::Exists((Join-Path $FleetDeliveryRoot 'pending.json'))) { return }

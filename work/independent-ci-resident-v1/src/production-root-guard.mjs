@@ -9,9 +9,10 @@
 // IS the resolved os.tmpdir(), compared by identity (volume serial number and file ID: stat dev and ino, as bigint). Every
 // failure on the way (no resolution, no identity, a zero identity, not inside) refuses. There is no switch that widens it.
 //
-// Markers: NODE_TEST_CONTEXT (node --test sets it in every test process; children inherit it) or CLUED_UNDER_TEST (the single
-// test entry, scripts/ci/ci-required-selection.mjs --run, sets it for every suite). windows/request-upgrade.ps1 names the same
-// two (a test keeps the lists equal); its root is fixed, so it refuses on the marker alone. Without a marker nothing is judged
+// Markers: NODE_TEST_CONTEXT (node --test sets it in every test process; children inherit it) or WHIMWREN_UNDER_TEST (the single
+// test entry, scripts/ci/ci-required-selection.mjs --run, sets it for every suite; Whimwren 改名 B4: the old name CLUED_UNDER_TEST,
+// which the entry still sets too, counts as well). windows/request-upgrade.ps1 names the same
+// three (a test keeps the lists equal); its root is fixed, so it refuses on the marker alone. Without a marker nothing is judged
 // and the file system is not touched. A cooperative marker: it stops a mistake, not code that clears its own environment; the
 // moment between the judgment and the write is not covered.
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { check } from './canonical.mjs';
 
-export const TEST_MARKERS = Object.freeze(['NODE_TEST_CONTEXT', 'CLUED_UNDER_TEST']);
+export const TEST_MARKERS = Object.freeze(['NODE_TEST_CONTEXT', 'WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST']);
 export const REFUSED_UNDER_TEST = 'REFUSED_UNDER_TEST';
 
 export function underTest(env = process.env) {

@@ -377,6 +377,20 @@ test("without the App permissions it reports and changes nothing", async () => {
   assert.match(uninstalled.notices[0], /installation returned 404/);
 });
 
+// Whimwren 改名 B4：执行者 App 的 id 和私钥先认 WHIMWREN_ADMISSION_APP_*（非空就用），没有再认旧的 CLUED_ADMISSION_APP_*。
+test("the executor App is read from WHIMWREN_ADMISSION_APP_* first, the old CLUED_ADMISSION_APP_* as fallback", async () => {
+  const onlyNew = world({ behindBy: 1 });
+  const viaNew = await run(onlyNew, { CLUED_ADMISSION_APP_ID: "", CLUED_ADMISSION_APP_PRIVATE_KEY: "",
+    WHIMWREN_ADMISSION_APP_ID: "12345", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: PEM });
+  assert.ok(!viaNew.notices.some((n) => /not configured/.test(n)), viaNew.notices.join("\n"));
+  assert.notDeepEqual(writes(onlyNew), []);
+  const neither = world({ behindBy: 1 });
+  const unconfigured = await run(neither, { CLUED_ADMISSION_APP_ID: "", CLUED_ADMISSION_APP_PRIVATE_KEY: "",
+    WHIMWREN_ADMISSION_APP_ID: "", WHIMWREN_ADMISSION_APP_PRIVATE_KEY: "" });
+  assert.deepEqual(writes(neither), []);
+  assert.match(unconfigured.notices[0], /not configured \(WHIMWREN_ADMISSION_APP_ID/);
+});
+
 test("only the default branch's queue head and an open same-repository non-draft Native-bound PR is acted on", async () => {
   for (const [name, options] of [
     ["another branch's queue", { holders: [{ claim_id: CLAIM, task_id:CLAIM, bound_pr: `${REPO}#5`, bound_prs:[`${REPO}#5`], merge_refs: [`merge:${REPO}:release`] }] }],

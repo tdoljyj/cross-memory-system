@@ -493,11 +493,11 @@ test('wsl.exe and the registry are never touched under a test marker, and an inj
     $marked = try { Invoke-DrillWsl @('--list', '--running', '--quiet') | Out-Null; $null } catch { (Get-DrillCode $_).code }
     $registry = try { Get-DrillWslRegisteredNames | Out-Null; $null } catch { (Get-DrillCode $_).code }
     $release = Invoke-DrillWslCacheRelease
-    $saved = $env:NODE_TEST_CONTEXT; $savedClued = $env:CLUED_UNDER_TEST
-    $env:NODE_TEST_CONTEXT = $null; $env:CLUED_UNDER_TEST = $null
+    $saved = $env:NODE_TEST_CONTEXT; $savedClued = $env:CLUED_UNDER_TEST; $savedWhimwren = $env:WHIMWREN_UNDER_TEST
+    $env:NODE_TEST_CONTEXT = $null; $env:CLUED_UNDER_TEST = $null; $env:WHIMWREN_UNDER_TEST = $null
     $script:DrillWslRunner = { param($a) $script:ran = $true; @{ exit = 0; stdout = ''; stderr = '' } }
     $unmarked = try { Invoke-DrillWsl @('--list', '--running', '--quiet') | Out-Null; $null } catch { (Get-DrillCode $_).code }
-    $env:NODE_TEST_CONTEXT = $saved; $env:CLUED_UNDER_TEST = $savedClued
+    $env:NODE_TEST_CONTEXT = $saved; $env:CLUED_UNDER_TEST = $savedClued; $env:WHIMWREN_UNDER_TEST = $savedWhimwren
     @{ marked = $marked; registry = $registry; release = $release; unmarked = $unmarked; ran = [bool](Get-Variable -Name ran -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }`);
   assert.equal(r.marked, 'DRILL_HOST_ACCESS_UNDER_TEST');
   assert.equal(r.registry, 'DRILL_HOST_ACCESS_UNDER_TEST');

@@ -12,4 +12,5 @@ export const skip = windows ? false : 'the node side of the universal package ru
 export const tail = (s, n = 6000) => (String(s ?? '').length > n ? String(s).slice(-n) : String(s ?? ''));
 // a child of `node --test` must not think it reports to this runner
 // and carries the test marker itself (Fable ruling 11-20 "补：止血 PR 第四轮" §4)
-export const childEnv = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; e.CLUED_UNDER_TEST = '1'; return e; };
+// Whimwren 改名 B4：测试标记两个名字都设（ci-required-selection.mjs 的 markTestRun 也是两个都设）。
+export const childEnv = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; e.WHIMWREN_UNDER_TEST = '1'; e.CLUED_UNDER_TEST = '1'; return e; };

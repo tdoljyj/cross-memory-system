@@ -2387,7 +2387,7 @@ function Read-FleetStaleReinstallApproval([string]$path, [string]$operator) {
 function Assert-FleetStaleReinstallArguments([bool]$admin, [bool]$debugRound) {
   if (-not $StaleReinstall) { return }
   if (-not $admin -or $debugRound -or $Stage -or $DebugFrom -or $DebugBase -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or
-      $StaleReinstallApproval -or $Action -cne 'Install' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+      $StaleReinstallApproval -or $Action -cne 'Install' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
     throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED'
   }
 }
@@ -3031,7 +3031,7 @@ function Invoke-Stage {
     Assert-FleetStaleReinstallArguments $true $false
     if ($StaleReinstallApproval) {
       if ($DebugBase -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or $Action -cne 'Install' -or
-          $LifecycleMode -cne 'Reinstall' -or $Stage -cne 'install' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+          $LifecycleMode -cne 'Reinstall' -or $Stage -cne 'install' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
         throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED'
       }
       $recoveryRecord = Read-FleetStaleReinstallApproval $StaleReinstallApproval $me.User.Value
@@ -3042,7 +3042,7 @@ function Invoke-Stage {
           $FirstInstallSumsSha256 -cne $approval.firstInstallSumsSha256) { throw 'FLEET_STALE_REINSTALL_ASSETS_CHANGED' }
     }
     if ($ReinstallOperation) {
-      if ($Reset -or $Action -cne 'Install' -or $LifecycleMode -cne 'Reinstall' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+      if ($Reset -or $Action -cne 'Install' -or $LifecycleMode -cne 'Reinstall' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
         throw 'FLEET_REINSTALL_ARGUMENT_REFUSED'
       }
       Assert-FleetDeliveryTrust 'C:\ProgramData\WhimwrenFleetDelivery'
@@ -3360,7 +3360,7 @@ function Invoke-Stage {
         }
         if ($delivery -and ($context.bindingId -cne $delivery.bindingId -or $context.bindingGeneration -ne $delivery.bindingGeneration -or
             $context.nodeConnection.nodeId -cne $delivery.nodeId)) { throw 'FLEET_REINSTALL_BINDING_CHANGED' }
-        if (-not $DebugBase -and -not $delivery -and -not $recoveryRecord -and -not $env:CLUED_UNDER_TEST -and -not $env:NODE_TEST_CONTEXT) {
+        if (-not $DebugBase -and -not $delivery -and -not $recoveryRecord -and -not $env:WHIMWREN_UNDER_TEST -and -not $env:CLUED_UNDER_TEST -and -not $env:NODE_TEST_CONTEXT) {
           # An explicitly restarted bootstrap can finish the very same operation
           # after the old resident and its probe have already been removed.
           $resultRoot = 'C:\ProgramData\WhimwrenFleetDelivery'
@@ -3630,7 +3630,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   Assert-FleetStaleReinstallArguments $admin $DebugRound.IsPresent
   if ($StaleReinstallApproval) {
     if (-not $admin -or $DebugRound -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or $Action -cne 'Install' -or
-        $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED' }
+        $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { throw 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED' }
     $approval = (Read-FleetStaleReinstallApproval $StaleReinstallApproval $id.User.Value).value
     $tag = 'fleet-node-' + $approval.targetFingerprint.version
     $formalSums = Join-Path $script:From "$tag.first-install.SHA256SUMS"
@@ -3647,7 +3647,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   $operator = $id.User.Value
   $delivery = $null
   if ($ReinstallOperation) {
-    if ($Reset -or $Action -cne 'Install' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { Stop-Bootstrap 'arguments' 'FLEET_REINSTALL_ARGUMENT_REFUSED' $null }
+    if ($Reset -or $Action -cne 'Install' -or $env:WHIMWREN_UNDER_TEST -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { Stop-Bootstrap 'arguments' 'FLEET_REINSTALL_ARGUMENT_REFUSED' $null }
     Assert-FleetDeliveryTrust 'C:\ProgramData\WhimwrenFleetDelivery'
     Assert-FleetDeliveryTrust $FleetDeliveryEntry
     . (Get-FleetEntryFunctions $FleetDeliveryEntry)

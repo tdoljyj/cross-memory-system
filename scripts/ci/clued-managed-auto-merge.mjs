@@ -26,10 +26,15 @@ export async function appRequest(fetchImpl, env, method, route, bearer, body) {
 
 // An installation token with the executor's permissions, or the reason there
 // is none (the App is not configured, or the installation lacks a permission).
+// Whimwren 改名 B4：作业环境变量先认 WHIMWREN_<名>（非空就用它），没有再认旧的 CLUED_<名>；可信基线上较早的入口只认旧名，
+// 所以工作流过渡期两个名字都设。
+export function renamedSetting(env, rest) {
+  return env[`WHIMWREN_${rest}`] || env[`CLUED_${rest}`];
+}
 export async function executorToken({ env, fetchImpl, now = () => Date.now() }) {
-  const appId = (env.CLUED_ADMISSION_APP_ID ?? "").trim();
-  const key = (env.CLUED_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
-  if (!appId || !key) return { token: null, reason: "the clued-admission App is not configured (CLUED_ADMISSION_APP_ID / CLUED_ADMISSION_APP_PRIVATE_KEY)" };
+  const appId = String(renamedSetting(env, "ADMISSION_APP_ID") ?? "").trim();
+  const key = String(renamedSetting(env, "ADMISSION_APP_PRIVATE_KEY") ?? "").trim();
+  if (!appId || !key) return { token: null, reason: "the clued-admission App is not configured (WHIMWREN_ADMISSION_APP_ID / WHIMWREN_ADMISSION_APP_PRIVATE_KEY)" };
   const repository = env.GITHUB_REPOSITORY;
   const jwt = appJwt(appId, key, Math.floor(now() / 1000));
   const installation = await appRequest(fetchImpl, env, "GET", `/repos/${repository}/installation`, jwt);

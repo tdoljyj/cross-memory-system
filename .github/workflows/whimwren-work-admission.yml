@@ -105,10 +105,13 @@ jobs:
       - name: Verify the work claim with Whimwren and summarize applicable workflows
         id: admit
         env:
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
           CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
           # Merge Admission v0.1 §4: the Owner's global state (normal when
           # unset, efficiency, frozen; any other value is frozen). The rules
           # come from config/merge-admission-policy.json of this checkout.
+          WHIMWREN_MERGE_ADMISSION_STATE: ${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}
           CLUED_MERGE_ADMISSION_STATE: ${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/clued-work-admission.mjs --mode required
@@ -134,8 +137,12 @@ jobs:
           # in the check's title ("ADMITTED [normal · code · reruns 0]").
           ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}
           ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}
+          # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
+          WHIMWREN_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
           CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
+          WHIMWREN_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
+          WHIMWREN_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
         run: node scripts/ci/clued-work-admission.mjs --mode app-check

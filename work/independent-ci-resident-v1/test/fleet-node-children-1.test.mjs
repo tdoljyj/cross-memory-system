@@ -8,13 +8,16 @@ import { childEnv, skip } from './fleet-node-fixtures.mjs';
 
 // Every child carries the test marker itself (Fable "补：发布工具测试入套件"; ruling 11-20 "补：止血 PR 第四轮" §4), also when
 // this file is started without the one entry.
-test('the fleet children carry the test marker CLUED_UNDER_TEST=1 whatever this process has', () => {
-  const saved = process.env.CLUED_UNDER_TEST;
-  delete process.env.CLUED_UNDER_TEST;
+// Whimwren 改名 B4：两个名字都带（新名 WHIMWREN_UNDER_TEST，旧名 CLUED_UNDER_TEST 留给改名前的脚本）。
+test('the fleet children carry the test markers WHIMWREN_UNDER_TEST=1 and CLUED_UNDER_TEST=1 whatever this process has', () => {
+  const saved = [process.env.WHIMWREN_UNDER_TEST, process.env.CLUED_UNDER_TEST];
+  delete process.env.WHIMWREN_UNDER_TEST; delete process.env.CLUED_UNDER_TEST;
   try {
+    assert.equal(childEnv().WHIMWREN_UNDER_TEST, '1');
     assert.equal(childEnv().CLUED_UNDER_TEST, '1');
   } finally {
-    if (saved !== undefined) process.env.CLUED_UNDER_TEST = saved;
+    if (saved[0] !== undefined) process.env.WHIMWREN_UNDER_TEST = saved[0];
+    if (saved[1] !== undefined) process.env.CLUED_UNDER_TEST = saved[1];
   }
 });
 

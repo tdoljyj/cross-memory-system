@@ -157,6 +157,9 @@ test('the judgment: no marker touches nothing; under a marker any failure to res
   assert.equal(underTest({ NODE_TEST_CONTEXT: '' }), false);
   assert.equal(underTest({ NODE_TEST_CONTEXT: 'child' }), true);
   assert.equal(underTest({ CLUED_UNDER_TEST: '1' }), true);
+  // Whimwren 改名 B4：新名 WHIMWREN_UNDER_TEST 也是标记，旧名照认。
+  assert.equal(underTest({ WHIMWREN_UNDER_TEST: '1' }), true);
+  assert.equal(underTest({ WHIMWREN_UNDER_TEST: '' }), false);
   const calls = [];
   const err = code => Object.assign(new Error(code), { code });
   // A file system of stubs: realpath maps through `links`, stat gives each real folder an identity from `ids`.

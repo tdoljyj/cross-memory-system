@@ -75,7 +75,7 @@ import { resolveMode, isCheckName } from "./merge-admission-policy.mjs";
 import { normalizePRTaskBinding } from './clued-pr-task-binding.mjs';
 import { githubGraphReader, githubAttemptLogReader, observeCompletedSource, createExecutionQualifier } from "./clued-gated-proof-runtime.mjs";
 
-import {cleanupManagedAutoMerge} from "./clued-managed-auto-merge.mjs";
+import {cleanupManagedAutoMerge,renamedSetting} from "./clued-managed-auto-merge.mjs";
 
 export const TOUCH_RPC = "whimwren_work_merge_slot_touch_v1";
 export const HOLDERS_RPC = "whimwren_work_merge_slot_holders_v1";
@@ -530,8 +530,9 @@ async function reportMergeSlotsCore({ env, event, eventName, fetchImpl, workspac
   const openPulls=await githubPaged(fetchImpl,env,`/repos/${repository}/pulls?state=open`);
   const cleanup=await cleanupManagedAutoMerge({env,fetchImpl,pulls:openPulls});
   result.managed_cleanup=cleanup.actions;result.notices.push(...cleanup.notices);result.errors.push(...cleanup.errors);
-  if (!(env.CLUED_CONTEXT_READ_TOKEN ?? "").trim()) {
-    result.errors.push(withTokenHint("CLUED_CONTEXT_READ_TOKEN is not set."));
+  // Whimwren 改名 B4：先认 WHIMWREN_CONTEXT_READ_TOKEN，没有再认旧的 CLUED_CONTEXT_READ_TOKEN。
+  if (!String(renamedSetting(env, "CONTEXT_READ_TOKEN") ?? "").trim()) {
+    result.errors.push(withTokenHint("WHIMWREN_CONTEXT_READ_TOKEN or the old name CLUED_CONTEXT_READ_TOKEN is not set."));
     return result;
   }
 

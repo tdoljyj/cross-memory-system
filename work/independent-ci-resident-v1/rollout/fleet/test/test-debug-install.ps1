@@ -711,13 +711,14 @@ if ($CompanionResume -or $StaleResume) {
           catch { @{code=[string]$_.Exception.Message; items=@($_.Exception.Data['FleetStaleReinstallPreflight'])} }
         }
         # G8: under a test run, with another lane's argument, in a stage or not elevated, the switch is refused.
-        $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT)
+        $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT, $env:WHIMWREN_UNDER_TEST)
         try {
-          $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
+          $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null; $env:WHIMWREN_UNDER_TEST = $null
           $StaleReinstall = $true
           Assert-FleetStaleReinstallArguments $true $false
           $refusals = @(
             { $env:CLUED_UNDER_TEST = '1'; try { Assert-FleetStaleReinstallArguments $true $false } finally { $env:CLUED_UNDER_TEST = $null } },
+            { $env:WHIMWREN_UNDER_TEST = '1'; try { Assert-FleetStaleReinstallArguments $true $false } finally { $env:WHIMWREN_UNDER_TEST = $null } },
             { $env:NODE_TEST_CONTEXT = 'child'; try { Assert-FleetStaleReinstallArguments $true $false } finally { $env:NODE_TEST_CONTEXT = $null } },
             { Assert-FleetStaleReinstallArguments $false $false },
             { Assert-FleetStaleReinstallArguments $true $true },
@@ -727,7 +728,7 @@ if ($CompanionResume -or $StaleResume) {
           foreach ($case in $refusals) {
             Assert-Test ((Get-FixtureRefusal $case).code -ceq 'FLEET_STALE_REINSTALL_ARGUMENT_REFUSED') ('G8_ARGUMENT_ACCEPTED ' + $case)
           }
-        } finally { $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $StaleReinstall = $false }
+        } finally { $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $env:WHIMWREN_UNDER_TEST = $keptEnv[2]; $StaleReinstall = $false }
         # PR-丙 重装不分代 (PLAN-cicd-endstate-s6-s8-20261130 第 11 节): whatever is installed, of any generation, classification,
         # Grant, source, upgrade count or journal kind, the elevated entry writes an approval the formal lane reads and takes
         # over as a whole reinstall; the target not the accepted package, the node or registration not this one, still refuse,
@@ -2169,18 +2170,18 @@ if ($Incoming) {
 & {
   $rootNames = @('ciRoot', 'controlRoot', 'journalRoot', 'evidenceRoot')
   $failures = [Collections.Generic.List[string]]::new()
-  $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT)
+  $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT, $env:WHIMWREN_UNDER_TEST)
   $keptScript = @($script:FleetWriterWaitSeconds, $script:FleetHiveCopyReads, $script:FleetHiveUnloadable)
   $lifecycle = Join-Path $PSScriptRoot '..\package-lifecycle.ps1'
   try {
-    $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
+    $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null; $env:WHIMWREN_UNDER_TEST = $null
     . $lifecycle
     $production = [ordered]@{}
     foreach ($name in $rootNames) { $production[$name] = [string]$FleetResources[$name] }
     if ($production.ciRoot -cne 'C:\ProgramData\CluedIndependentCI') { $failures.Add('R0 ciRoot=' + $production.ciRoot) }
     $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-    foreach ($marker in @('CLUED_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
-      $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
+    foreach ($marker in @('WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
+      $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null; $env:WHIMWREN_UNDER_TEST = $null
       Set-Item -Path ('env:' + $marker) -Value 'fixture'
       . $lifecycle
       foreach ($name in $rootNames) {
@@ -2212,7 +2213,7 @@ if ($Incoming) {
       }
     }
   } finally {
-    $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]
+    $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $env:WHIMWREN_UNDER_TEST = $keptEnv[2]
     $script:FleetWriterWaitSeconds = $keptScript[0]; $script:FleetHiveCopyReads = $keptScript[1]; $script:FleetHiveUnloadable = $keptScript[2]
   }
   Assert-Test ($failures.Count -eq 0) ('PRODUCTION_ROOT_ISOLATION: ' + ($failures -join ' | '))
@@ -2224,18 +2225,18 @@ if ($Incoming) {
 & {
   function Get-FleetConnectionCarrier([string]$path) { throw ('PRODUCTION_ROOT_READ ' + $path) }
   function Get-FleetPathItem([string]$path) { throw ('PRODUCTION_ROOT_READ ' + $path) }
-  $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT)
+  $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT, $env:WHIMWREN_UNDER_TEST)
   $keptRoot = $FleetResources.ciRoot
   try {
     # The default is a temp root now (16bedf5a): the production value is set here, as a mistaken test would.
     $FleetResources.ciRoot = $FleetProductionRoots.ciRoot
-    foreach ($marker in @('CLUED_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
-      $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
+    foreach ($marker in @('WHIMWREN_UNDER_TEST', 'CLUED_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
+      $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null; $env:WHIMWREN_UNDER_TEST = $null
       Set-Item -Path ('env:' + $marker) -Value 'fixture'
       $outcome = try { Resume-FleetInstallPause @{} ('0' * 64) $null; 'NOT_REFUSED' } catch { $_.Exception.Message }
       Assert-Test ($outcome -ceq 'FLEET_PRODUCTION_ROOT_UNDER_TEST') ('PRODUCTION_ROOT_GUARD ' + $marker + ': ' + $outcome)
     }
-  } finally { $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $FleetResources.ciRoot = $keptRoot }
+  } finally { $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $env:WHIMWREN_UNDER_TEST = $keptEnv[2]; $FleetResources.ciRoot = $keptRoot }
 }
 
 $inbox = Join-Path $Work 'inbox'

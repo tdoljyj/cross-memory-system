@@ -10,7 +10,7 @@
   "hostQualification": "separate_required",
   "workflow": {
     "path": ".github/workflows/whimwren-merge-reconcile.yml",
-    "sha256": "a7a952069fe415c17837da5f149db3981c3dad8f3f0846524fb5618c36c7af51"
+    "sha256": "0c2b7a078840ed1f241b43d9c19bc8163061b95e9f2d3f15081417f3bf764531"
   },
   "role": {
     "id": "reconcile",
@@ -55,9 +55,13 @@
         {
           "name": "Re-observe the queue and use the original guarded operations",
           "env": {
+            "WHIMWREN_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
             "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
+            "WHIMWREN_ADMISSION_APP_ID": "${{ secrets.WHIMWREN_ADMISSION_APP_ID }}",
             "CLUED_ADMISSION_APP_ID": "${{ secrets.WHIMWREN_ADMISSION_APP_ID }}",
+            "WHIMWREN_ADMISSION_APP_PRIVATE_KEY": "${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}",
             "CLUED_ADMISSION_APP_PRIVATE_KEY": "${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}",
+            "WHIMWREN_MERGE_ADMISSION_STATE": "${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}",
             "CLUED_MERGE_ADMISSION_STATE": "${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}",
             "GITHUB_TOKEN": "${{ github.token }}"
           },
@@ -65,6 +69,6 @@
         }
       ]
     },
-    "sha256": "46c96d8c8a8fe1391a96f30b082f62fcb5b5c91623111d6086257702b6cc1240"
+    "sha256": "036042563f9316e8961e009dadd7f22afb7ceb9aa33f9d2bd8871f874c2475b6"
   }
 }

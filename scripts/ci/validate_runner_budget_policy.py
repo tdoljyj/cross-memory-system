@@ -499,7 +499,9 @@ LONG_TERM_HOSTED_JOBS = {
             # Whimwren rename B7 step 2: job name clued-train-hosted -> whimwren-train-hosted (was 0274fb53…).
             # Whimwren rename B4 (admission token): the tick reads secrets.WHIMWREN_ADMISSION_TOKEN, falling back to
             # WHIMWREN_ADMISSION_CLUED_TOKEN for one release (was 682a0277…); control unchanged.
-            "tick": "cee9825a00a133824f883f72d647b6d0ec49b70ec947791cd4561e5eb1e6b233"
+            # Whimwren rename B4 (env names, batch 3): both ticks also set WHIMWREN_CONTEXT_READ_TOKEN and
+            # WHIMWREN_ADMISSION_APP_ID / _PRIVATE_KEY next to the old CLUED_* names (was cee9825a…); control unchanged.
+            "tick": "8ccc9f11308c4254991e59d6d2d5fe566fa0c6d28bc47a78f2839964ba504307"
         }
     },
     "whimwren-boarding.yml": {
@@ -691,13 +693,16 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 4823c5eb…；successor control 与 predecessor 逐字不动）。
  # Whimwren 改名 B4（准入令牌）：两处 CLUED_CONTEXT_READ_TOKEN 改读 WHIMWREN_ADMISSION_TOKEN，一个发版内回退到
  # WHIMWREN_ADMISSION_CLUED_TOKEN（was workflow cc11e7b7…、successor job 17c019dc…；successor control 与 predecessor 逐字不动）。
+ # Whimwren 改名 B4（环境变量名第三批）：两步都在旧名 CLUED_* 旁边加设新名 WHIMWREN_CONTEXT_READ_TOKEN、
+ # WHIMWREN_MERGE_ADMISSION_STATE、WHIMWREN_ADMISSION_APP_ID / _PRIVATE_KEY（was workflow 21f80a39…、successor job fb91c4dc…；
+ # successor control 与 predecessor 逐字不动）。
  'whimwren-work-admission.yml': {'kind': 'legacy',
                               'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
-                              'workflow_sha256': '21f80a391f9a64d72ce9b3c472d94047ae7a7378c39d3abf6f8d6763e72a3368',
+                              'workflow_sha256': '7294b9ad8ab548ef3543d55ff881a1accbebf0ece2e8298a05c83e1b1d8c3304',
                               'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',
                                               'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392'}},
                               'successor': {'control_sha256': '5c0533002f60d4f849b3dc86cff73c2bd00d0911da6e5018f7844dd8296f1da8',
-                                            'jobs': {'clued-work-admission': 'fb91c4dc22a1f74ee8ac550da7843bf8fa16fbe568740191e2a7be84217e24db'}}}}
+                                            'jobs': {'clued-work-admission': 'ce7b2452f5ea7845c2aede2290efcaf62beab48953b3bc0ee403ae86d0ec4ebb'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a
