@@ -16,6 +16,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { spawnHiddenPowerShell, spawnOwnerWindow } from './owner-window.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CF = 'https://api.cloudflare.com/client/v4';
@@ -106,7 +107,7 @@ function realOpenUrl(url) {
 export function readTokenViaCredential(spawnFn = spawnSync) {
   const script = "$c = Get-Credential -UserName 'Cloudflare API token' -Message 'Paste the Cloudflare API token in the password box';" +
     'if ($null -eq $c) { exit 2 }; [Console]::Out.Write($c.GetNetworkCredential().Password)';
-  const r = spawnFn('powershell.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8', windowsHide: false });
+  const r = spawnOwnerWindow(script, { spawnFn });
   const token = (r.stdout ?? '').trim();
   if (r.status !== 0 || !token) {
     throw new Error(`读取 Cloudflare 令牌的输入框没有返回令牌（Get-Credential 退出码 ${r.status ?? '未知'}，${String(r.stderr).trim().slice(0, 200)}）：` +
@@ -122,7 +123,7 @@ function realReadToken() {
 // 脚本经 -EncodedCommand 传入，令牌本身只走标准输入，既不在命令行参数里也不在脚本里。
 export function runPowerShell(script, input, spawnFn = spawnSync) {
   const args = ['-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
-  const r = spawnFn('powershell.exe', args, { input, encoding: 'utf8', windowsHide: true });
+  const r = spawnHiddenPowerShell(args, input, { spawnFn });
   return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 const dpapiCheck = (what, r) => {
