@@ -48,45 +48,45 @@ def has_tbb(v):
 
 def common_profile_checks(p,required_prohibited):
     if p.get('model_binding',{}).get('model_id')!='Qwen/Qwen3.5-0.8B' or p.get('model_binding',{}).get('revision')!=QWEN_REV:
-        return False,'CLUED_MODEL_M1_PROFILE_MODEL_BINDING'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_MODEL_BINDING'
     if p.get('runtime_binding',{}).get('revision')!=LLAMA_REV:
-        return False,'CLUED_MODEL_M1_PROFILE_RUNTIME_BINDING'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_RUNTIME_BINDING'
     forbidden=set(p.get('prohibited_operations') or [])
     if not required_prohibited.issubset(forbidden):
-        return False,'CLUED_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
     return True,'PASS'
 
 def validate_candidate_profile(p):
     good,code=common_profile_checks(p,BASE_REQ_PROHIBITED)
     if not good: return good,code
     if has_tbb(p) and (p.get('status')=='ISSUED' or p.get('effectful_authority_issued') is True):
-        return False,'CLUED_MODEL_M1_PROFILE_PENDING_BINDING_ISSUED'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_PENDING_BINDING_ISSUED'
     if p.get('status')!='BLOCKED_PENDING_EXACT_PHYSICAL_DEVICE_READBACK_AND_FINAL_ISSUANCE':
-        return False,'CLUED_MODEL_M1_PROFILE_STATUS'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_STATUS'
     if p.get('effectful_authority_issued') is not False or p.get('authority_effect')!='NONE':
-        return False,'CLUED_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
     return True,'PASS'
 
 def validate_issued_profile(p,expected_code_commit,expected_script_blob):
     good,code=common_profile_checks(p,ISSUED_REQ_PROHIBITED)
     if not good: return good,code
     if has_tbb(p):
-        return False,'CLUED_MODEL_M1_ISSUED_PROFILE_UNRESOLVED_BINDING'
+        return False,'WHIMWREN_MODEL_M1_ISSUED_PROFILE_UNRESOLVED_BINDING'
     if p.get('status')!='ISSUED' or p.get('effectful_authority_issued') is not True:
-        return False,'CLUED_MODEL_M1_ISSUED_PROFILE_STATUS'
+        return False,'WHIMWREN_MODEL_M1_ISSUED_PROFILE_STATUS'
     if p.get('authority_effect')!='M1-03_CONTROLLED_DOWNLOAD_AND_INTEGRITY_ONLY':
-        return False,'CLUED_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
     if p.get('runtime_binding',{}).get('runtime_execution_allowed_in_this_profile') is not False:
-        return False,'CLUED_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
     d=p.get('device_binding') or {}
     if d.get('binding_state')!='EXACT_BOUND' or d.get('device_name')!='DESK-W-591' or 'v1.0.2' not in d.get('device_profile_ref',''):
-        return False,'CLUED_MODEL_M1_PROFILE_DEVICE_BINDING'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_DEVICE_BINDING'
     codeb=p.get('execution_code') or {}
     if codeb.get('commit')!=expected_code_commit or codeb.get('script_git_blob_sha1')!=expected_script_blob:
-        return False,'CLUED_MODEL_M1_PROFILE_EXECUTION_CODE_BINDING'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_EXECUTION_CODE_BINDING'
     b=p.get('budget_ceiling') or {}
     if b.get('max_network_bytes')!=3221225472 or b.get('max_storage_bytes')!=4294967296 or b.get('max_cost_microunits')!=0 or b.get('max_attempts')!=1:
-        return False,'CLUED_MODEL_M1_PROFILE_BUDGET'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_BUDGET'
     return True,'PASS'
 
 def main():

@@ -215,7 +215,7 @@ export function buildA30AssuranceManifest(profileInput, runs, elapsedSeconds) {
 
   invariant(aggregateWindows.every((window) => window.executions === aggregateWindows[0].executions), "V14_A30_AGGREGATE_WINDOWS_NOT_EQUAL");
   return Object.freeze({
-    schema_version: "clued.fuzz-assurance-manifest/1",
+    schema_version: "whimwren.fuzz-assurance-manifest/1",
     frozen: true,
     execution_profile: "A30",
     release_scope: "V15_LOCAL_RC_ONLY",

@@ -14,7 +14,7 @@ import threading
 import time
 
 
-SCHEMA = "clued.development-currentness-channel/1"
+SCHEMA = "whimwren.development-currentness-channel/1"
 MAX_FRAME_BYTES = 32768
 PHASES = {"preflight", "before_observation_open", "observation_opened", "consume",
           "before_start", "before_resume", "running", "before_result"}

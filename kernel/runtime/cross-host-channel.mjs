@@ -62,7 +62,7 @@ export class SignedCrossHostChannel {
     const source = this.identities.get(sourceHostId);
     invariant(source, 'CHANNEL_HOST_UNKNOWN');
     const unsigned = Object.freeze({
-      schema_version: 'clued.cross-host-envelope/1',
+      schema_version: 'whimwren.cross-host-envelope/1',
       source_host_id: sourceHostId,
       destination_host_id: input.destination_host_id,
       audience: input.audience,
