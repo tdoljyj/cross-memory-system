@@ -268,6 +268,8 @@ jobs:
           echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Select and run the suites declared for Windows
         id: test_verdict
+        # Task 40fd3aed：分片时一片卡住 45 分钟即停；节点单片跑整套，沿用作业的 90 分钟。
+        timeout-minutes: ${{ strategy.job-total > 1 && 45 || 90 }}
         shell: powershell
         env:
           # Whimwren 改名 B4 过渡：先设新名 WHIMWREN_*；旧名 CLUED_* 留给改名前的可信基线入口，删旧名时一起去掉。
