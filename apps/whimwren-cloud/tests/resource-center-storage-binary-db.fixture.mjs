@@ -12,7 +12,7 @@ const JOBS = "public.whimwren_storage_jobs_router_v2";
 const STAGING = "public.whimwren_storage_staging_v1";
 const SCOPES = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/drive.readonly";
 const TRACK = "20_P_产品与体验";
-const STRAY = "90_待归类";
+const STRAY = "Inbox";
 const MiB = 1024 * 1024;
 
 // StorageNormalUse.v0.1 N3: binary create through the staging row, the binary gate, the upload
@@ -331,10 +331,10 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       // Pure canonicalization on a Windows-style managed root with CJK names.
       const win = "G:/我的云端硬盘/Whimwren_资料中心";
       const canonical = async (root, path) => (await admin.query("select whimwren_private.storage_path_canonical_v1($1,$2) value", [root, path])).rows[0].value;
-      assert.equal(await canonical(win, "90_待归类/x.md"), win + "/90_待归类/x.md");
-      assert.equal(await canonical(win, win + "/90_待归类/x.md"), win + "/90_待归类/x.md", "the full path passes unchanged");
+      assert.equal(await canonical(win, "Inbox/x.md"), win + "/Inbox/x.md");
+      assert.equal(await canonical(win, win + "/Inbox/x.md"), win + "/Inbox/x.md", "the full path passes unchanged");
       assert.equal(await canonical(win, "笔记.md"), win + "/笔记.md");
-      for (const bad of ["90_待归类/../x.md", "../x.md", "./x.md", "90_待归类/./x.md", "90_待归类//x.md", "90_待归类/", "90\\x.md", "a\tb.md", win, win + "/", win + "/../x.md", win + "//x.md"]) {
+      for (const bad of ["Inbox/../x.md", "../x.md", "./x.md", "Inbox/./x.md", "Inbox//x.md", "Inbox/", "90\\x.md", "a\tb.md", win, win + "/", win + "/../x.md", win + "//x.md"]) {
         await assert.rejects(canonical(win, bad), /storage_path_invalid/, bad);
       }
       for (const outside of ["G:/我的云端硬盘/Other/x.md", "g:/我的云端硬盘/Whimwren_资料中心/x.md", "G:/我的云端硬盘/Whimwren_资料中心_2/x.md", "/x.md", "\\x.md", "C:x.md", "https://drive.google.com/x"]) {
@@ -356,26 +356,26 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.equal(await pathsFor(), relative, "a revoked Binding resolves no root");
       await admin.query("update public.whimwren_agent_bindings set revoked_at=null where id=$1", [client.id]);
       // Drive alignment item 3 (Owner Decision f382c494): a new file the layout does not
-      // allow where it was written is placed in 90_待归类 when that track is allowed.
+      // allow where it was written is placed in Inbox when that track is allowed.
       // An internal proof maps back to the stored verifier only within its own statement's transaction.
       const placedAs = async (hash, connection, m, internal = false) => (await admin.query(`select whimwren_private.storage_mutation_paths_v1(${
         internal ? "whimwren_private.credential_internal_proof_v1($1)" : "$1"},$2,$3::jsonb) value`, [hash, connection, JSON.stringify(m)])).rows[0].value.destination_path;
       const placed = m => placedAs(clientHash, target.connection, m, true);
       const file = destination_path => ({ operation: "create", target_kind: "file", destination_path });
-      assert.equal(await placed(file("stray.md")), `${target.root}/stray.md`, "a profile without 90_待归类 places nothing");
+      assert.equal(await placed(file("stray.md")), `${target.root}/stray.md`, "a profile without Inbox places nothing");
       const profileOf = (await admin.query("select profile_id from whimwren_private.storage_connections_v1 where id=$1", [target.connection])).rows[0].profile_id;
       const runtime = (await admin.query("select cloud_runtime from whimwren_private.resource_center_profiles_v1 where id=$1", [profileOf])).rows[0].cloud_runtime;
       await admin.query("update whimwren_private.resource_center_profiles_v1 set cloud_runtime=$2::jsonb where id=$1",
-        [profileOf, JSON.stringify({ ...runtime, allowed_root_children: [...runtime.allowed_root_children, "90_待归类"] })]);
+        [profileOf, JSON.stringify({ ...runtime, allowed_root_children: [...runtime.allowed_root_children, "Inbox"] })]);
       try {
         for (const stray of ["stray.md", "Other/x/stray.md", `${target.root}/stray.md`])
-          assert.equal(await placed(file(stray)), `${target.root}/90_待归类/stray.md`, stray);
-        assert.equal(await placed({ ...file("stray.md"), operation: "write" }), `${target.root}/90_待归类/stray.md`);
+          assert.equal(await placed(file(stray)), `${target.root}/Inbox/stray.md`, stray);
+        assert.equal(await placed({ ...file("stray.md"), operation: "write" }), `${target.root}/Inbox/stray.md`);
         // Allowed places, directories, other operations and the navigation entry are unchanged.
         assert.equal(await placed(file(relative)), full);
         assert.equal(await placed({ operation: "create", target_kind: "directory", destination_path: "NewTop" }), `${target.root}/NewTop`);
         assert.equal(await placed({ operation: "rename", target_kind: "file", source_path: relative, destination_path: "stray.md" }), `${target.root}/stray.md`);
-        assert.equal(await placed(file("00_从这里开始/x.md")), `${target.root}/00_从这里开始/x.md`);
+        assert.equal(await placed(file("Start-Here/x.md")), `${target.root}/Start-Here/x.md`);
         await assert.rejects(placed(file("/elsewhere/x.md")), /storage_path_outside_root/, "a path outside the root is still refused");
         // Review r1: only a live storage client Binding gets a placement, and a placed path over 1000 characters is refused.
         // When no root resolves, a path under the root is passed on unchanged, so the refusals below are the
@@ -421,7 +421,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       } finally {
         await admin.query("update whimwren_private.resource_center_profiles_v1 set cloud_runtime=$2::jsonb where id=$1", [profileOf, JSON.stringify(runtime)]);
       }
-      // End to end with the client's own token on a profile qualified with 90_待归类 (its folder registered, so the
+      // End to end with the client's own token on a profile qualified with Inbox (its folder registered, so the
       // account policy covers it): a text job binds the placed path, and a binary upload begins at the placed path,
       // submits there and is committed there by the real executor.
       {

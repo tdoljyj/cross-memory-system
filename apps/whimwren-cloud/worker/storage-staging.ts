@@ -449,7 +449,7 @@ export const storageUploadBeginTool = {
     type: "object", additionalProperties: false, required: ["connection_id", "destination_path", "mime_type", "size", "content_sha256"],
     properties: {
       connection_id: connectionIdSchema,
-      destination_path: { type: "string", minLength: 1, maxLength: 1000, description: "New file path (or, for a replace, the path of the file to replace), either relative to the connection's registered root (for example 90_待归类/photo.png) or the full path under it; its extension must match mime_type. The reply's destination_path is the full path; whimwren_storage_submit may repeat either form. A malformed or outside-root path is refused (storage_path_invalid, storage_path_outside_root)." },
+      destination_path: { type: "string", minLength: 1, maxLength: 1000, description: "New file path (or, for a replace, the path of the file to replace), either relative to the connection's registered root (for example Inbox/photo.png) or the full path under it; its extension must match mime_type. The reply's destination_path is the full path; whimwren_storage_submit may repeat either form. A malformed or outside-root path is refused (storage_path_invalid, storage_path_outside_root)." },
       mime_type: { type: "string", minLength: 3, maxLength: 255 },
       size: { type: "integer", minimum: 1, maximum: BINARY_UPLOAD_MAX_BYTES },
       content_sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },

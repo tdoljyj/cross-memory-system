@@ -387,7 +387,7 @@ semantics; deterministic policy independently rejects status folders and islands
 The full JSON request must fit the existing transport byte limit.
 
 Paths (`destination_path`, `source_path`, and `whimwren_storage_upload_begin`'s
-`destination_path`) may be relative to the registered root (`90_待归类/x.md`, the
+`destination_path`) may be relative to the registered root (`Inbox/x.md`, the
 form `whimwren_storage_browse` resolve uses) or the full path under it. Migration
 `20260930233000_storage_relative_paths_v1.sql` canonicalizes them to the full
 path under the connection profile's `managed_root` before the request digest,
@@ -2061,7 +2061,7 @@ return an owner to defaults, set the default values (a new generation).
 ## Self-service onboarding (StorageNormalUse.v0.1 N0)
 
 The page `/storage/onboard` creates a new Google Drive connection from zero:
-a new folder in My Drive (default `Whimwren_资料中心`) or an existing folder chosen
+a new folder in My Drive (default `Whimwren Library`) or an existing folder chosen
 with Google Picker, 1–32 tracks (default `资料` / `项目` / `归档`), and the
 pre-ticked "正常使用" and "后台自动续期授权" options. The click on
 "确认并连接 Google Drive" confirms `whimwren.storage-onboard-disclosure/1`

@@ -13,7 +13,7 @@ const file = (id, name, parent, version, folder = false) => ({
 function fixture(overrides = {}) {
   const files = [
     file("root-id", "Whimwren_资料中心", "drive-root", "1", true),
-    file("inbox", "90_待归类", "root-id", "2", true),
+    file("inbox", "Inbox", "root-id", "2", true),
     file("track", "20_P_产品与体验", "root-id", "3", true),
     file("topic", "品牌与视觉", "track", "4", true),
     file("source", "a.md", "inbox", "5"),
@@ -32,7 +32,7 @@ test("Drive identity binds a normal track-to-topic move to exact IDs and version
   const { files, resolve } = fixture();
   const mutation = {
     operation: "move", target_kind: "file",
-    source_path: `${root}/90_待归类/a.md`,
+    source_path: `${root}/Inbox/a.md`,
     destination_path: `${root}/20_P_产品与体验/品牌与视觉/a.md`,
   };
   const identity = await resolve({ profile: { managed_root: root }, mutation });
@@ -66,7 +66,7 @@ test("Drive identity refuses duplicate names and unregistered parent paths", asy
 
 test("Drive identity refuses root moves, fake root metadata, collisions and sibling islands", async () => {
   const { files, resolve } = fixture();
-  const create = { operation: "create", target_kind: "file", destination_path: `${root}/90_待归类/a.md` };
+  const create = { operation: "create", target_kind: "file", destination_path: `${root}/Inbox/a.md` };
   await assert.rejects(resolve({ profile: { managed_root: root }, mutation: create }), /PROVIDER_DESTINATION_EXISTS/);
   await assert.rejects(resolve({ profile: { managed_root: root }, mutation: {
     ...create, destination_path: "G:/我的云端硬盘/Whimwren_孤岛/a.md",
@@ -78,7 +78,7 @@ test("Drive identity refuses root moves, fake root metadata, collisions and sibl
 test("existing-file write requires an exact destination ID", async () => {
   const { files, resolve } = fixture();
   const mutation = { operation: "write", target_kind: "file",
-    destination_path: `${root}/90_待归类/a.md` };
+    destination_path: `${root}/Inbox/a.md` };
   const identity = await resolve({ profile: { managed_root: root }, mutation });
   assert.equal(identity.destination_parent_id, "inbox");
   assert.equal(identity.destination_file_id, "source");
@@ -130,14 +130,14 @@ test("Drive identity carries root and parent sharing digests that change with pe
 test("P6.2: a directory move records its source folder's Drive version; other operations do not", async () => {
   const { files, resolve } = fixture();
   files.push(file("dir", "资料夹", "inbox", "7", true));
-  const move = { operation: "move", target_kind: "directory", source_path: `${root}/90_待归类/资料夹`,
+  const move = { operation: "move", target_kind: "directory", source_path: `${root}/Inbox/资料夹`,
     destination_path: `${root}/20_P_产品与体验/品牌与视觉/资料夹` };
   const identity = await resolve({ profile: { managed_root: root }, mutation: move });
   assert.equal(identity.source_parent_id, "inbox");
   assert.equal(identity.source_parent_version, "2");
   assert.equal(identity.destination_parent_version, "4");
   const fileMove = await resolve({ profile: { managed_root: root }, mutation: {
-    operation: "move", target_kind: "file", source_path: `${root}/90_待归类/a.md`,
+    operation: "move", target_kind: "file", source_path: `${root}/Inbox/a.md`,
     destination_path: `${root}/20_P_产品与体验/品牌与视觉/a.md` } });
   assert.equal("source_parent_version" in fileMove, false);
 });
@@ -147,7 +147,7 @@ test("step 3: with ancestor_match the identity names each walked folder by its d
   const { EMPTY_PROVIDER_VERSION, ancestorMatchShape } = await import("../../../kernel/host/resource-center-google-drive-identity.mjs");
   const files = [
     file("root-id", "Whimwren_资料中心", "drive-root", "1", true),
-    file("inbox", "90_待归类", "root-id", "2", true),
+    file("inbox", "Inbox", "root-id", "2", true),
     file("track", "20_P_产品与体验", "root-id", "3", true),
     file("topic", "品牌与视觉", "track", "4", true),
     file("source", "a.md", "inbox", "5"),
@@ -206,19 +206,19 @@ test("step 3: with ancestor_match the identity names each walked folder by its d
   const foreign = await make(descriptor, { get_access: async () => ({ id: "elsewhere", permissions: [] }) })({ profile: { managed_root: root }, mutation: create });
   assert.equal(foreign.ancestors[0].value, null);
   // A file move walks both folders; the source and target keep their versions.
-  const move = { operation: "move", target_kind: "file", source_path: `${root}/90_待归类/a.md`, destination_path: `${root}/20_P_产品与体验/a.md` };
-  const moved = await make([...descriptor, { path: `${root}/90_待归类`, provider_file_id: "inbox", match: "access" }])({ profile: { managed_root: root }, mutation: move });
-  assert.deepEqual(moved.ancestors.map(entry => entry.path), [root, `${root}/20_P_产品与体验`, `${root}/90_待归类`]);
+  const move = { operation: "move", target_kind: "file", source_path: `${root}/Inbox/a.md`, destination_path: `${root}/20_P_产品与体验/a.md` };
+  const moved = await make([...descriptor, { path: `${root}/Inbox`, provider_file_id: "inbox", match: "access" }])({ profile: { managed_root: root }, mutation: move });
+  assert.deepEqual(moved.ancestors.map(entry => entry.path), [root, `${root}/20_P_产品与体验`, `${root}/Inbox`]);
   assert.equal(moved.source_file_version, "5");
   assert.equal(moved.destination_parent_version, null);
   // Adopt and a directory move keep the legacy identity exactly.
-  const adopt = { operation: "adopt", target_kind: "file", source_path: `${root}/90_待归类/a.md` };
-  const withInbox = [...descriptor, { path: `${root}/90_待归类`, provider_file_id: "inbox", match: "access" }];
+  const adopt = { operation: "adopt", target_kind: "file", source_path: `${root}/Inbox/a.md` };
+  const withInbox = [...descriptor, { path: `${root}/Inbox`, provider_file_id: "inbox", match: "access" }];
   assert.deepEqual(await make(withInbox)({ profile: { managed_root: root }, mutation: adopt }),
     await make(undefined)({ profile: { managed_root: root }, mutation: adopt }));
   assert.equal("ancestors" in await make(undefined)({ profile: { managed_root: root }, mutation: adopt }), false);
   files.push(file("dir", "目录", "inbox", "6", true));
-  const directoryMove = { operation: "move", target_kind: "directory", source_path: `${root}/90_待归类/目录`, destination_path: `${root}/20_P_产品与体验/目录` };
+  const directoryMove = { operation: "move", target_kind: "directory", source_path: `${root}/Inbox/目录`, destination_path: `${root}/20_P_产品与体验/目录` };
   assert.deepEqual(await make(withInbox)({ profile: { managed_root: root }, mutation: directoryMove }),
     await make(undefined)({ profile: { managed_root: root }, mutation: directoryMove }));
   // A sharing-matched folder also has its access digest compared during the job.

@@ -125,7 +125,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    canonical_scope,type_fields,relations,source_refs,authority,confidence_reason) values($1,$2,'Synthetic approval','Disposable only','project',$3,'decision','active',1,'active',
    $4,'{"rationale":"test fixture"}','{}','{}','user_explicit','Owner confirmed')`,[decision,owner,project,'project:'+project]);
   const register=async input=>(await db.query('select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v',[owner,JSON.stringify({source_decision_id:decision,idempotency_key:id(),...input})])).rows[0].v;
-  const root='/synthetic/Clued_资料中心',rootId='root-'+id(),parent='track-'+id();
+  const root='/synthetic/Whimwren_资料中心',rootId='root-'+id(),parent='track-'+id();
   const registered=await register({action:'profile_register',project_id:project,profile_version:'isolation/1',managed_root:root,root_folder_id:rootId,root_parent_id:'my-drive',root_folder_version:'1'});
   assert.equal(registered.status,'committed',JSON.stringify(registered));const profile=registered.target_refs.find(r=>r.role==='primary').id;
   await register({action:'artifact_register',profile_id:profile,path:root+'/docs',provider_file_id:parent,provider_file_version:'1',target_kind:'directory',governance_class:'ordinary',delete_authority:false});
@@ -214,13 +214,13 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
     await assert.rejects(guard(m,p),e=>e.code==='42501'&&e.message==='storage_object_under_review');
   });
   await t.test('physical file and parent/name aliases remain fenced across roots, profiles and Owners',async()=>{
-   const alternate=await register({action:'profile_register',project_id:project,profile_version:'other-root/1',managed_root:'/alternate/Clued_资料中心',root_folder_id:'alternate-'+id(),root_parent_id:'my-drive',root_folder_version:'1'});
+   const alternate=await register({action:'profile_register',project_id:project,profile_version:'other-root/1',managed_root:'/alternate/Whimwren_资料中心',root_folder_id:'alternate-'+id(),root_parent_id:'my-drive',root_folder_version:'1'});
    const alternateProfile=alternate.target_refs.find(r=>r.role==='primary').id;
    const otherProject=id(),otherDecision=id();
    await db.query("insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Other fixture','other-fixture',$3,'confirmed',now())",[otherProject,other,'project:'+otherProject]);
    await db.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
     values($1,$2,'Other synthetic approval','Disposable only','project',$3,'decision','active',1,'active',$4,'{"rationale":"test fixture"}','{}','{}','user_explicit','Owner confirmed')`,[otherDecision,other,otherProject,'project:'+otherProject]);
-   const otherRegistered=(await db.query('select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v',[other,JSON.stringify({action:'profile_register',project_id:otherProject,profile_version:'other-owner/1',managed_root:'/other-owner/Clued_资料中心',root_folder_id:'other-owner-'+id(),root_parent_id:'my-drive',root_folder_version:'1',source_decision_id:otherDecision,idempotency_key:id()})])).rows[0].v;
+   const otherRegistered=(await db.query('select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v',[other,JSON.stringify({action:'profile_register',project_id:otherProject,profile_version:'other-owner/1',managed_root:'/other-owner/Whimwren_资料中心',root_folder_id:'other-owner-'+id(),root_parent_id:'my-drive',root_folder_version:'1',source_decision_id:otherDecision,idempotency_key:id()})])).rows[0].v;
    assert.equal(otherRegistered.status,'committed');const otherProfile=otherRegistered.target_refs.find(r=>r.role==='primary').id;
    for(const [user,profileId] of [[owner,alternateProfile],[other,otherProfile]]){
     await db.query('select whimwren_private.storage_conflict_assert_v1($1,$2,$3,$4)',[user,profileId,{operation:'create',target_kind:'file',destination_path:'/unrelated/different.txt'},{destination_parent_id:'distinct-parent-'+id()}]);
@@ -272,7 +272,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    await db.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,execution_enabled) values($1,$2,'https://conflict-fixture.invalid/storage/google/callback',true)",[cloudIssuer,oauthClient]);
    const rpc=async(name,proof,input,caller=worker)=>(await caller.query(`select public.${name}($1,$2::jsonb) v`,[proof,JSON.stringify(input)])).rows[0].v;
    const account=async input=>(await native.query('select public.whimwren_storage_account_v1($1::jsonb) v',[JSON.stringify(input)])).rows[0].v;
-   const suffix=id(),managedRoot='/cloud-'+suffix+'/Clued_资料中心',cloudRoot='cr-'+suffix,cloudParent='cp-'+suffix,track='ct-'+suffix;
+   const suffix=id(),managedRoot='/cloud-'+suffix+'/Whimwren_资料中心',cloudRoot='cr-'+suffix,cloudParent='cp-'+suffix,track='ct-'+suffix;
    const pr=await register({action:'profile_register',project_id:project,profile_version:'cloud/'+suffix,managed_root:managedRoot,root_folder_id:cloudRoot,root_parent_id:cloudParent,root_folder_version:'1'});
    const profileId=pr.target_refs.find(r=>r.role==='primary').id;
    await register({action:'artifact_register',profile_id:profileId,path:managedRoot+'/20_P_产品与体验',provider_file_id:track,provider_file_version:'1',target_kind:'directory',governance_class:'ordinary',delete_authority:false});
@@ -302,7 +302,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    const destructiveStatus=(await native.query('select public.whimwren_storage_write_access_v1($1::jsonb) v',[JSON.stringify({action:'status',connection_id:connection})])).rows[0].v;
    assert.equal((await native.query('select public.whimwren_storage_write_access_v1($1::jsonb) v',[JSON.stringify({action:'set_classes',connection_id:connection,classes:[...destructiveStatus.classes,'destructive'].sort(),base_generation:destructiveStatus.policy_generation,disclosure_version:destructiveStatus.destructive_disclosure_version,idempotency_key:id()})])).rows[0].v.status,'committed','the physical-ID alias probe has genuine Owner-approved destructive permission in this disposable fixture');
    const folder=(id,name,parent)=>({id,name,parents:parent?[parent]:[],version:'1',trashed:false,mimeType:'application/vnd.google-apps.folder'});
-   const files=new Map([[cloudParent,folder(cloudParent,'cloud-'+suffix,null)],[cloudRoot,folder(cloudRoot,'Clued_资料中心',cloudParent)],[track,folder(track,'20_P_产品与体验',cloudRoot)]]),revisions=new Map();
+   const files=new Map([[cloudParent,folder(cloudParent,'cloud-'+suffix,null)],[cloudRoot,folder(cloudRoot,'Whimwren_资料中心',cloudParent)],[track,folder(track,'20_P_产品与体验',cloudRoot)]]),revisions=new Map();
    let writes=0,posts=0,blockPatch=false;
    const drive=async(url,init={})=>{
     const u=new URL(url),parts=u.pathname.split('/'),revAt=parts.indexOf('revisions');assert.equal(u.hostname,'www.googleapis.com');
@@ -339,7 +339,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    let row=await journal(late);assert.equal(row.state,'started');assert.ok(row.provider_attempt_receipt_id);assert.equal(row.verified_result_v2,null);assert.equal(posts,1);
    await real.test('a historical null-snapshot cloud row closes without rewriting an immutable current job',async()=>{
     await db.query('begin');try{
-     const legacyRoot='/legacy-'+id()+'/Clued_资料中心',legacyRootId='legacy-root-'+id(),legacyParent='legacy-parent-'+id();
+     const legacyRoot='/legacy-'+id()+'/Whimwren_资料中心',legacyRootId='legacy-root-'+id(),legacyParent='legacy-parent-'+id();
      const legacyRegistered=await register({action:'profile_register',project_id:project,profile_version:'legacy/'+id(),managed_root:legacyRoot,root_folder_id:legacyRootId,root_parent_id:'my-drive',root_folder_version:'1'});
      const legacyProfile=legacyRegistered.target_refs.find(ref=>ref.role==='primary').id;
      await register({action:'artifact_register',profile_id:legacyProfile,path:legacyRoot+'/docs',provider_file_id:legacyParent,provider_file_version:'1',target_kind:'directory',governance_class:'ordinary',delete_authority:false});
@@ -706,13 +706,13 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    // Directory moves remain an explicit I9 exception even for old non-job
    // journals. They exercise scanner ordering, never claim provider authority.
    for(let index=0;index<51;index++){
-    const prefixRoot='/ineligible-'+id()+'/Clued_资料中心',prefixRootId='prefix-'+id();
+    const prefixRoot='/ineligible-'+id()+'/Whimwren_资料中心',prefixRootId='prefix-'+id();
     const registered=await register({action:'profile_register',project_id:project,profile_version:'prefix/'+index,managed_root:prefixRoot,root_folder_id:prefixRootId,root_parent_id:'my-drive',root_folder_version:'1'}),prefixProfile=registered.target_refs.find(r=>r.role==='primary').id;
     const request=sha(id());await db.query(`insert into whimwren_private.resource_center_mutations_v1(id,user_id,profile_id,request_key,request_sha256,exact_request,authority_request,authority_result,authority_token_hash,profile_version,source_decision_id,state,version,expires_at,receipt_id)
      values($1,$2,$3,$4,$5,$6,$7,'{}',$5,1,$8,'started',2,clock_timestamp()-interval '10 hours',$9)`,[id(),owner,prefixProfile,id(),request,{mutation:{operation:'move',target_kind:'directory',source_path:prefixRoot+'/old',destination_path:prefixRoot+'/new'}},{provider_identity:{root_folder_id:prefixRootId}},decision,await receipt()]);
    }
    const failedJob=await submit({operation:'create',target_kind:'file',destination_path:managedRoot+'/20_P_产品与体验/failing-sweep.txt',content:'failed sweep remains original'});assert.equal((await execute(failedJob,true)).status,'unreconciled');const failedRow=await journal(failedJob);
-   const extraSuffix=id(),extraRoot='/extra-'+extraSuffix+'/Clued_资料中心',extraRootId='extra-root-'+extraSuffix,extraParent='extra-parent-'+extraSuffix,extraTrack='extra-track-'+extraSuffix;
+   const extraSuffix=id(),extraRoot='/extra-'+extraSuffix+'/Whimwren_资料中心',extraRootId='extra-root-'+extraSuffix,extraParent='extra-parent-'+extraSuffix,extraTrack='extra-track-'+extraSuffix;
    const extraRegistered=await register({action:'profile_register',project_id:project,profile_version:'extra/1',managed_root:extraRoot,root_folder_id:extraRootId,root_parent_id:extraParent,root_folder_version:'1'}),extraProfile=extraRegistered.target_refs.find(r=>r.role==='primary').id;
    await register({action:'artifact_register',profile_id:extraProfile,path:extraRoot+'/20_P_产品与体验',provider_file_id:extraTrack,provider_file_version:'1',target_kind:'directory',governance_class:'ordinary',delete_authority:false});
    assert.equal((await db.query('select public.whimwren_storage_cloud_qualify_v1($1,$2::jsonb) v',[owner,JSON.stringify({profile_id:extraProfile,base_version:1,allowed_root_children:['20_P_产品与体验'],source_decision_id:decision,idempotency_key:id()})])).rows[0].v.status,'committed');
@@ -724,7 +724,7 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
     await db.query("update whimwren_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1",[extraPolicy,extraConnected.receipt_id]);
     await db.query("update whimwren_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1",[extraConnection,extraPolicy]);await db.query('commit');
    }catch(error){await db.query('rollback');throw error;}
-   files.set(extraParent,folder(extraParent,'extra-'+extraSuffix,null));files.set(extraRootId,folder(extraRootId,'Clued_资料中心',extraParent));files.set(extraTrack,folder(extraTrack,'20_P_产品与体验',extraRootId));
+   files.set(extraParent,folder(extraParent,'extra-'+extraSuffix,null));files.set(extraRootId,folder(extraRootId,'Whimwren_资料中心',extraParent));files.set(extraTrack,folder(extraTrack,'20_P_产品与体验',extraRootId));
    const laterJob=await submit({operation:'create',target_kind:'file',destination_path:extraRoot+'/20_P_产品与体验/later-eligible.txt',content:'later eligible job'},extraConnection);assert.equal((await execute(laterJob,true)).status,'unreconciled');const laterRow=await journal(laterJob);
    await db.query("update whimwren_private.resource_center_mutations_v1 set expires_at=clock_timestamp()-case when id=$1 then interval '4 hours' else interval '3 hours' end where id in ($1,$2)",[failedRow.id,laterRow.id]);
    await db.query(`create function public.test_conflict_candidate_failure() returns trigger language plpgsql as $$begin
@@ -950,10 +950,10 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
    });
   });
   await t.test('incomplete candidate scope locks its physical root across Owners without blocking unrelated roots',async()=>{
-   const partialRoot='/incomplete-'+id()+'/Clued_资料中心',physicalRoot='incomplete-root-'+id(),partialFile='incomplete-file-'+id();
+   const partialRoot='/incomplete-'+id()+'/Whimwren_资料中心',physicalRoot='incomplete-root-'+id(),partialFile='incomplete-file-'+id();
    const partialRegistered=await register({action:'profile_register',project_id:project,profile_version:'incomplete/1',managed_root:partialRoot,root_folder_id:physicalRoot,root_parent_id:'my-drive',root_folder_version:'1'}),partialProfile=partialRegistered.target_refs.find(r=>r.role==='primary').id;
    const otherDecision=(await db.query("select id,project_id from public.whimwren_memories where user_id=$1 and record_type='decision' limit 1",[other])).rows[0];
-   const aliasRoot='/other-alias-'+id()+'/Clued_资料中心',aliasRegistered=(await db.query('select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v',[other,JSON.stringify({action:'profile_register',project_id:otherDecision.project_id,source_decision_id:otherDecision.id,idempotency_key:id(),profile_version:'same-physical/1',managed_root:aliasRoot,root_folder_id:physicalRoot,root_parent_id:'my-drive',root_folder_version:'1'})])).rows[0].v;
+   const aliasRoot='/other-alias-'+id()+'/Whimwren_资料中心',aliasRegistered=(await db.query('select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v',[other,JSON.stringify({action:'profile_register',project_id:otherDecision.project_id,source_decision_id:otherDecision.id,idempotency_key:id(),profile_version:'same-physical/1',managed_root:aliasRoot,root_folder_id:physicalRoot,root_parent_id:'my-drive',root_folder_version:'1'})])).rows[0].v;
    assert.equal(aliasRegistered.status,'committed');const aliasProfile=aliasRegistered.target_refs.find(r=>r.role==='primary').id;
    const partialIntent=id(),partialReceipt=await receipt(),request=sha(id());
    // Private technical fixture: historical identity has a root and file ID,

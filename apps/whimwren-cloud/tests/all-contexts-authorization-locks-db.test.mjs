@@ -137,7 +137,7 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
         ciphertext: tag + crypto.randomBytes(48).toString('base64url') });
       const call = async (input, caller = db, credential = storageSecret) => (await caller.query(
         'select public.whimwren_storage_onboard_v1($1,$2::jsonb) v', [credential, JSON.stringify(input)])).rows[0].v;
-      const name = `Clued_资料中心_${uuid()}`;
+      const name = `Whimwren_资料中心_${uuid()}`;
       const disclosure = `点击“确认并连接 Google Drive”即表示你确认：Clued 使用你 Google 云端硬盘中的「${name}」作为资料根目录。`;
       const input = { action: 'begin', owner_id: owner, onboard_attempt_id: uuid(), oauth_attempt_id: uuid(), connection_id: uuid(),
         state_hash: sha(uuid()), verifier_envelope: envelope('V'), root: { mode: 'new', name }, tracks: ['资料'],

@@ -1825,7 +1825,7 @@
    ],
    "token": "(?:clued_resource|Clued_|Clued-named|/clued)",
    "switch": "可改",
-   "cutover": "存量 Drive 资料中心产物仍带旧名：旧 artifact role clued_resource、改名前已建文件夹里的 Clued_资料中心使用前必读.md，以及 island rule 对旧名路径段 /clued/ 的识别（正则已新旧都认）。需确认存量文件夹导航文件与 artifact role 已迁移或不再支持旧格式后，在 B8 收尾删旧分支并同步测试；本片不硬改。",
+   "cutover": "存量 Drive 资料中心产物仍带旧名：旧 artifact role clued_resource，以及 island rule 对旧名路径段 /clued/ 的识别（正则已新旧都认）。导航文件旧名已于 20270101060000 停认。需确认存量 artifact role 已迁移或不再支持旧格式后，在 B8 收尾删旧分支并同步测试；本片不硬改。",
    "reason": "资料中心存量 Drive 文件/目录名与旧 artifact role 的兼容识别"
   },
   {

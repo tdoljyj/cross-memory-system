@@ -47,7 +47,7 @@ test("controlled Host surface hides admissions and injects the fixed artifact ro
 
   const result = await surface.callTool(RESOURCE_CENTER_MUTATION_TOOL, {
     operation: "move",
-    source_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/90_\u5f85\u5f52\u7c7b/a.md",
+    source_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/Inbox/a.md",
     destination_path: "G:/\u6211\u7684\u4e91\u7aef\u786c\u76d8/Whimwren_\u8d44\u6599\u4e2d\u5fc3/20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c/topic/a.md",
   });
   assert.equal(result.status, "committed");
@@ -241,7 +241,7 @@ test("official filesystem tool Host keeps admission internal and denies 00_\u73b
       profile_id: "filesystem-tool-host-test",
       profile_version: "resource-center-profile/2",
       managed_root: managedRoot,
-      allowed_root_children: ["20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c", "90_\u5f85\u5f52\u7c7b"],
+      allowed_root_children: ["20_P_\u4ea7\u54c1\u4e0e\u4f53\u9a8c", "Inbox"],
       boundary_scan_roots: [sandbox],
     },
     resolve_artifact: () => ({
@@ -278,7 +278,7 @@ test("official filesystem tool Host keeps admission internal and denies 00_\u73b
   assert.equal(result.error_code, "STATUS_SEMANTIC_DIRECTORY_FORBIDDEN");
   await assert.rejects(fs.stat(forbidden), { code: "ENOENT" });
 
-  const inbox = path.join(managedRoot, "90_\u5f85\u5f52\u7c7b");
+  const inbox = path.join(managedRoot, "Inbox");
   const source = path.join(inbox, "a.md");
   const destination = path.join(topicRoot, "a.md");
   await fs.mkdir(inbox, { recursive: true });

@@ -311,10 +311,10 @@ test('trash and untrash pass only in their exact shape (Drive ID, path, version)
   const good = [
     [{ operation: 'trash', ...item }, { operation: 'delete', ...item }],
     [{ operation: 'trash', ...item, target_kind: 'directory', source_path: 'track/empty' }, { operation: 'delete', ...item, target_kind: 'directory', source_path: 'track/empty' }],
-    [{ operation: 'untrash', ...item, source_path: '90_待归类/a.md' }, { operation: 'restore', ...item, source_path: '90_待归类/a.md' }],
+    [{ operation: 'untrash', ...item, source_path: 'Inbox/a.md' }, { operation: 'restore', ...item, source_path: 'Inbox/a.md' }],
     // The user's explicit choices after restore_name_conflict.
-    [{ operation: 'untrash', ...item, source_path: '90_待归类/a.md', restore_folder: '20_P/topic' },
-      { operation: 'restore', ...item, source_path: '90_待归类/a.md', destination_path: '20_P/topic/a.md', restore_mode: 'folder' }],
+    [{ operation: 'untrash', ...item, source_path: 'Inbox/a.md', restore_folder: '20_P/topic' },
+      { operation: 'restore', ...item, source_path: 'Inbox/a.md', destination_path: '20_P/topic/a.md', restore_mode: 'folder' }],
     [{ operation: 'untrash', ...item, restore_name: 'a (2).md' },
       { operation: 'restore', ...item, destination_path: 'G:/My Drive/Whimwren_资料中心/track/topic/a (2).md', restore_mode: 'suffix' }],
   ];
@@ -333,7 +333,7 @@ test('trash and untrash pass only in their exact shape (Drive ID, path, version)
       const reply = await (await submit({ ...ref, mutation: input })).json();
       assert.ok(reply.result?.isError === true || reply.error, JSON.stringify(input));
     }
-    const invalid = (await (await submit({ ...ref, mutation: { operation: 'trash', ...item, source_path: '90_待归类/../a.md' } })).json()).result;
+    const invalid = (await (await submit({ ...ref, mutation: { operation: 'trash', ...item, source_path: 'Inbox/../a.md' } })).json()).result;
     assert.equal(invalid.structuredContent.error, 'storage_path_invalid');
     assert.equal(calls.length, 0);
     for (const [input, expected] of good) {
@@ -347,7 +347,7 @@ test('trash and untrash pass only in their exact shape (Drive ID, path, version)
 test('the trash limit and an untrash name conflict are fixed refusals with guidance that schedule nothing', async () => {
   const before = globalThis.fetch; const pending = []; let code;
   globalThis.fetch = async () => Response.json({ message: code, code: '42501' }, { status: 403 });
-  const mutationOf = operation => ({ operation, target_kind: 'file', source_path: '90_待归类/a.md', source_file_version: '3', source_file_id: 'drive-a' });
+  const mutationOf = operation => ({ operation, target_kind: 'file', source_path: 'Inbox/a.md', source_file_version: '3', source_file_id: 'drive-a' });
   try {
     code = 'owner_batch_confirmation_required';
     let reply = (await (await submit({ ...ref, mutation: mutationOf('trash') }, env, { waitUntil: p => pending.push(p) })).json()).result;
@@ -431,11 +431,11 @@ test('clued_storage_trash_batch registers one batch through its own RPC and retu
   const before = globalThis.fetch; const calls = []; let reply;
   globalThis.fetch = async (url, init) => { calls.push({ url: String(url), body: JSON.parse(init.body) }); return Response.json(reply); };
   const batch = { connection_id: ref.connection_id, batch_id: '40000000-0000-4000-8000-000000000004',
-    items: [{ operation: 'trash', target_kind: 'file', source_path: '90_待归类/a.md', source_file_version: '3', source_file_id: 'drive-a' },
-      { operation: 'untrash', target_kind: 'directory', source_path: '90_待归类/old', source_file_version: '2', source_file_id: 'drive-d' }] };
+    items: [{ operation: 'trash', target_kind: 'file', source_path: 'Inbox/a.md', source_file_version: '3', source_file_id: 'drive-a' },
+      { operation: 'untrash', target_kind: 'directory', source_path: 'Inbox/old', source_file_version: '2', source_file_id: 'drive-d' }] };
   const view = { batch_id: batch.batch_id, connection_id: ref.connection_id, status: 'pending', expires_at: '2026-10-02T00:00:00Z',
     created_at: '2026-10-01T00:00:00Z', execution_permitted: false, replayed: false, private_owner_field: 'x',
-    items: [{ operation: 'delete', target_kind: 'file', path: '/r/90_待归类/a.md', provider_file_id: 'drive-a', provider_file_version: '3', used: false, current: true }] };
+    items: [{ operation: 'delete', target_kind: 'file', path: '/r/Inbox/a.md', provider_file_id: 'drive-a', provider_file_version: '3', used: false, current: true }] };
   try {
     for (const input of [{ ...batch, items: [] }, { ...batch, items: [{ ...batch.items[0], restore_name: 'a (1).md' }] },
       { ...batch, items: [{ ...batch.items[0], operation: 'delete' }] }, { ...batch, extra: 1 }, { ...batch, batch_id: 'x' },
@@ -451,7 +451,7 @@ test('clued_storage_trash_batch registers one batch through its own RPC and retu
     assert.deepEqual(calls[0].body, { p_token_hash: createHash('sha256').update(token).digest('hex'), p_input: { ...batch,
       items: [{ ...batch.items[0], operation: 'delete' }, { ...batch.items[1], operation: 'restore' }] } });
     assert.deepEqual(r.structuredContent, { batch_id: batch.batch_id, connection_id: ref.connection_id, status: 'pending',
-      expires_at: view.expires_at, items: [{ operation: 'trash', target_kind: 'file', path: '/r/90_待归类/a.md', provider_file_id: 'drive-a',
+      expires_at: view.expires_at, items: [{ operation: 'trash', target_kind: 'file', path: '/r/Inbox/a.md', provider_file_id: 'drive-a',
         provider_file_version: '3', used: false }], execution_permitted: false, replayed: false });
     reply = { ...view, execution_permitted: true };
     assert.equal((await (await call('clued_storage_trash_batch', batch)).json()).result.isError, true);
@@ -472,19 +472,19 @@ test('root-relative and full paths both reach the jobs RPC as given; malformed p
   };
   const full = 'G:/My Drive/Whimwren_资料中心';
   const good = [
-    { operation: 'create', target_kind: 'file', destination_path: '90_待归类/笔记.md', content: 'x' },
-    { operation: 'create', target_kind: 'directory', destination_path: '90_待归类/新主题', directory_semantics: 'topic' },
-    { operation: 'rename', target_kind: 'file', source_path: '90_待归类/a.md', destination_path: '90_待归类/b.md', source_file_version: '3' },
+    { operation: 'create', target_kind: 'file', destination_path: 'Inbox/笔记.md', content: 'x' },
+    { operation: 'create', target_kind: 'directory', destination_path: 'Inbox/新主题', directory_semantics: 'topic' },
+    { operation: 'rename', target_kind: 'file', source_path: 'Inbox/a.md', destination_path: 'Inbox/b.md', source_file_version: '3' },
     { operation: 'rename', target_kind: 'file', source_path: 'a.md', destination_path: 'b.md', source_file_version: '3' },
-    { operation: 'rename', target_kind: 'file', source_path: full + '/90_待归类/a.md', destination_path: '90_待归类/b.md', source_file_version: '3' },
-    { operation: 'move', target_kind: 'file', source_path: '90_待归类/a.md', destination_path: full + '/20_P/a.md', source_file_version: '3' },
-    { operation: 'replace', target_kind: 'file', destination_path: '90_待归类/a.md', destination_file_version: '4', content: 'y' },
+    { operation: 'rename', target_kind: 'file', source_path: full + '/Inbox/a.md', destination_path: 'Inbox/b.md', source_file_version: '3' },
+    { operation: 'move', target_kind: 'file', source_path: 'Inbox/a.md', destination_path: full + '/20_P/a.md', source_file_version: '3' },
+    { operation: 'replace', target_kind: 'file', destination_path: 'Inbox/a.md', destination_file_version: '4', content: 'y' },
   ];
-  const invalid = ['90_待归类/../x.md', '../x.md', './x.md', '90_待归类//x.md', '90_待归类/', 'a\\b.md', 'a\u0001b.md', full + '/../x.md'];
+  const invalid = ['Inbox/../x.md', '../x.md', './x.md', 'Inbox//x.md', 'Inbox/', 'a\\b.md', 'a\u0001b.md', full + '/../x.md'];
   try {
     for (const path of invalid) {
       for (const input of [{ ...mutation, destination_path: path },
-        { operation: 'rename', target_kind: 'file', source_path: path, destination_path: '90_待归类/b.md', source_file_version: '3' }]) {
+        { operation: 'rename', target_kind: 'file', source_path: path, destination_path: 'Inbox/b.md', source_file_version: '3' }]) {
         const pending = [];
         const reply = (await (await submit({ ...ref, mutation: input }, env, { waitUntil: p => pending.push(p) })).json()).result;
         assert.equal(reply.isError, true, path);
@@ -495,8 +495,8 @@ test('root-relative and full paths both reach the jobs RPC as given; malformed p
     }
     // Mixed forms still keep the rename (new name) / move (same name) distinction.
     for (const input of [
-      { operation: 'rename', target_kind: 'file', source_path: full + '/90_待归类/a.md', destination_path: '90_待归类/a.md', source_file_version: '3' },
-      { operation: 'move', target_kind: 'file', source_path: full + '/90_待归类/a.md', destination_path: '20_P/b.md', source_file_version: '3' }]) {
+      { operation: 'rename', target_kind: 'file', source_path: full + '/Inbox/a.md', destination_path: 'Inbox/a.md', source_file_version: '3' },
+      { operation: 'move', target_kind: 'file', source_path: full + '/Inbox/a.md', destination_path: '20_P/b.md', source_file_version: '3' }]) {
       assert.equal((await (await submit({ ...ref, mutation: input })).json()).result.isError, true, JSON.stringify(input));
     }
     assert.equal(calls.length, 0);
@@ -533,7 +533,7 @@ test('work_claim passes through to the storage RPCs; a Work Claim refusal is a s
   globalThis.fetch = async (url, init) => { calls.push({ url: String(url), body: JSON.parse(init.body) }); return Response.json(reply); };
   const claim = { claim_id: '50000000-0000-4000-8000-000000000005', fence: 2 };
   const batch = { connection_id: ref.connection_id, batch_id: '40000000-0000-4000-8000-000000000004',
-    items: [{ operation: 'trash', target_kind: 'file', source_path: '90_待归类/a.md', source_file_version: '3', source_file_id: 'drive-a' }] };
+    items: [{ operation: 'trash', target_kind: 'file', source_path: 'Inbox/a.md', source_file_version: '3', source_file_id: 'drive-a' }] };
   const tools = (await (await worker.fetch(rpc('tools/list', {}), env)).json()).result.tools;
   for (const name of ['whimwren_storage_submit', 'whimwren_storage_trash_batch']) {
     const schema = tools.find(x => x.name === name).inputSchema.properties.work_claim;

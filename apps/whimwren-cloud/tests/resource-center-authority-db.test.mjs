@@ -55,7 +55,7 @@ const LEGACY_EXPIRY_FIXTURES = {
 const USER = "10000000-0000-4000-8000-000000000071";
 const PROJECT = "20000000-0000-4000-8000-000000000071";
 const DECISION = "30000000-0000-4000-8000-000000000071";
-const ROOT = "G:/My Drive/Clued_资料中心";
+const ROOT = "G:/My Drive/Whimwren_资料中心";
 const ROOT_ID = "drive-root-id";
 const TRACK = ROOT + "/20_P_产品与体验";
 const TRACK_ID = "drive-track-id";
@@ -105,7 +105,7 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
   await gateway.connect(); await native.connect(); await ci.connect();
   await setWorkerGatewayCaller(gateway);
   const nonce = crypto.randomUUID(), proof = crypto.createHash("sha256").update(nonce).digest("hex");
-  const managedRoot = "/g6-" + nonce + "/Clued_资料中心", track = managedRoot + "/20_P_产品与体验";
+  const managedRoot = "/g6-" + nonce + "/Whimwren_资料中心", track = managedRoot + "/20_P_产品与体验";
   const rootId = "g6-root-" + nonce, parentId = "g6-parent-" + nonce, trackId = "g6-track-" + nonce;
   const register = async input => (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value",
     [USER, JSON.stringify({ source_decision_id: DECISION, idempotency_key: crypto.randomUUID(), ...input })])).rows[0].value;
@@ -710,7 +710,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
 
     await check("providerRootFence", "a second profile cannot bypass the fence for the same provider root", async () => {
       const alias = await adminCall({ action: "profile_register", project_id: PROJECT,
-        profile_version: "alias/1", managed_root: "G:/Alias/Clued_资料中心",
+        profile_version: "alias/1", managed_root: "G:/Alias/Whimwren_资料中心",
         root_folder_id: ROOT_ID, root_parent_id: "my-drive", root_folder_version: "1" });
       assert.equal(alias.status, "rejected");
     });
@@ -980,7 +980,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
     await check("hostWorkerChain", "temporary Host/Worker/DB chain denies read-only then atomically finalizes qualified create", async (child) => {
       const tempParent = await fs.mkdtemp(path.join(os.tmpdir(), "whimwren-rc-acceptance-"));
       child.after(() => removeTestDirectory(tempParent));
-      const nativeRoot = path.join(tempParent, "Clued_资料中心");
+      const nativeRoot = path.join(tempParent, "Whimwren_资料中心");
       const nativeTrack = path.join(nativeRoot, "20_P_产品与体验");
       const nativeTopic = path.join(nativeTrack, "视觉探索");
       const dbRoot = nativeRoot.replaceAll("\\", "/");
@@ -1047,7 +1047,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
             const parsed = new URL(url);
             if (parsed.pathname.endsWith("/temp-root-id")) {
               return Response.json({
-                id: "temp-root-id", name: "Clued_资料中心",
+                id: "temp-root-id", name: "Whimwren_资料中心",
                 parents: ["temp-parent-id"], version: "1", trashed: false,
                 mimeType: "application/vnd.google-apps.folder",
               });

@@ -6,7 +6,7 @@ import { createResourceCenterCloudExecutor } from "../../../kernel/host/resource
 import { createResourceCenterHostAdapter } from "../../../kernel/host/resource-center-mutation-host.mjs";
 import { scopeString } from "../../../kernel/host/resource-center-google-scopes.mjs";
 
-const NAV = "00_从这里开始";
+const NAV = "Start-Here";
 const NAME = "Whimwren_资料中心使用前必读.md";
 const ENTRY = `${root}/${NAV}/${NAME}`;
 const FOLDER = "application/vnd.google-apps.folder";

@@ -67,7 +67,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
   const createRoot = async () => {
-    const suffix = randomUUID(), root = `/account-cloud-${suffix}/Clued_资料中心`, rootId = `cloud-root-${suffix}`;
+    const suffix = randomUUID(), root = `/account-cloud-${suffix}/Whimwren_资料中心`, rootId = `cloud-root-${suffix}`;
     const registered = await register({ action: "profile_register", project_id: project, profile_version: `account-cloud/${suffix}`,
       managed_root: root, root_folder_id: rootId, root_parent_id: `cloud-parent-${suffix}`, root_folder_version: "1" });
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
@@ -148,7 +148,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
   const provider = target => {
     const directory = (id, name, parent) => ({ id, name, parents: parent ? [parent] : [], version: "1", trashed: false, mimeType: "application/vnd.google-apps.folder" });
     const files = new Map([[target.parentId, directory(target.parentId, target.root.split("/").at(-2))],
-      [target.rootId, directory(target.rootId, "Clued_资料中心", target.parentId)], [target.trackId, directory(target.trackId, "20_P_产品与体验", target.rootId)]]);
+      [target.rootId, directory(target.rootId, "Whimwren_资料中心", target.parentId)], [target.trackId, directory(target.trackId, "20_P_产品与体验", target.rootId)]]);
     const state = { posts: 0, losePost: false, files };
     state.fetch = async (url, init = {}) => {
       const u = new URL(url); assert.equal(new Headers(init.headers).get("authorization"), "Bearer fixture-account-cloud-access");
@@ -552,7 +552,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
       const sibling = async parent => {
         const suffix = randomUUID();
         const registered = await register({ action: "profile_register", project_id: project, profile_version: `account-cloud-sibling/${suffix}`,
-          managed_root: `/account-cloud-sibling-${suffix}/Clued_资料中心`, root_folder_id: `sibling-${suffix}`, root_parent_id: parent, root_folder_version: "1" });
+          managed_root: `/account-cloud-sibling-${suffix}/Whimwren_资料中心`, root_folder_id: `sibling-${suffix}`, root_parent_id: parent, root_folder_version: "1" });
         return { id: registered.target_refs.find(ref => ref.role === "primary").id, rootId: `sibling-${suffix}` };
       };
       const near = await sibling(target.parentId), far = await sibling(`elsewhere-${randomUUID()}`);
@@ -560,7 +560,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
       assert.ok(!(await loadSiblings()).includes(far.rootId));
       // A root whose folder is the scanned parent itself is never named.
       const self = await register({ action: "profile_register", project_id: project, profile_version: `account-cloud-sibling/${randomUUID()}`,
-        managed_root: `/account-cloud-parent-${randomUUID()}/Clued_资料中心`, root_folder_id: target.parentId, root_parent_id: target.parentId, root_folder_version: "1" });
+        managed_root: `/account-cloud-parent-${randomUUID()}/Whimwren_资料中心`, root_folder_id: target.parentId, root_parent_id: target.parentId, root_folder_version: "1" });
       assert.deepEqual(await loadSiblings(), [near.rootId]);
       await register({ action: "profile_revoke", profile_id: self.target_refs.find(ref => ref.role === "primary").id, base_version: 1 });
       // Another owner's active root under the same parent is never named.

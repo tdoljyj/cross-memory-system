@@ -15,7 +15,7 @@ import { contractIs } from "./contract-id";
 export const ONBOARD_LEGACY_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/1";
 export const ONBOARD_PREVIOUS_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/2";
 export const ONBOARD_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/3";
-export const ONBOARD_DEFAULT_ROOT_NAME = "Whimwren_资料中心";
+export const ONBOARD_DEFAULT_ROOT_NAME = "Whimwren Library";
 export const ONBOARD_DEFAULT_TRACKS: readonly string[] = Object.freeze(["资料", "项目", "归档"]);
 
 export type OnboardRootChoice = { mode: "new"; name: string } | { mode: "picked"; name: string; folder_id: string };
@@ -35,7 +35,7 @@ export function onboardRootNameValid(value: unknown): value is string {
 export function onboardTracksValid(value: unknown): value is string[] {
   return Array.isArray(value) && value.length >= 1 && value.length <= 32 && new Set(value).size === value.length &&
     value.every(track => typeof track === "string" && track.length >= 1 && track.length <= 160 && track === track.trim() &&
-      !/[/\\]/.test(track) && !control.test(track) && ![".", "..", "00_从这里开始"].includes(track));
+      !/[/\\]/.test(track) && !control.test(track) && ![".", "..", "Start-Here"].includes(track));
 }
 export function onboardFolderIdValid(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(value);
