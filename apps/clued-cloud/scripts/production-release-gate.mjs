@@ -87,8 +87,11 @@ export function verifyReleaseState({ baseline, sourceSql, history, changedPaths,
     }
   }
 
+  // B5b 改名迁移（20261217000000_whimwren_db_rename_expand_v1.sql）把 frontier 函数移到了 whimwren_private，
+  // 旧名没有包装，门按新 schema 名读库；定义检查在改名收缩前后都放行新名和旧名两种写法，错误名不变。
+  const frontierSelectors = ['whimwren_private.mtpe_snapshot(', 'clued_private.mtpe_snapshot('];
   if (typeof frontierDefinition !== 'string' ||
-      !frontierDefinition.includes('clued_private.mtpe_snapshot(')) {
+      !frontierSelectors.some(selector => frontierDefinition.includes(selector))) {
     errors.push('frontier_uses_old_selector');
   }
   return errors;
@@ -224,7 +227,7 @@ async function main() {
     history = listed.rows;
     const functionResult = await client.query(`select pg_get_functiondef(p.oid) as definition
       from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
-      where n.nspname='clued_private' and p.proname='projection_refresh_frontier_apply'`);
+      where n.nspname='whimwren_private' and p.proname='projection_refresh_frontier_apply'`);
     frontierDefinition = functionResult.rows.length === 1
       ? functionResult.rows[0].definition : null;
     const watchdogResult = await client.query(snapshotQuery);
