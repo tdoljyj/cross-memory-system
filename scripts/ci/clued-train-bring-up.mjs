@@ -1,7 +1,7 @@
 // 列车带起（PLAN-train-drift-automerge-20261203 §2 块 A；框架修订 17）：受保护文件漂移退回（FRONT_NEEDS_MAIN_MERGE）后，列车在同一拍
 // 用执行者 App 把 main 合进该 PR 一次，并在合并提交上发 kooyumi-main-merge 证明。之后全走现有链路：准入读到证明
 // （clued-work-admission.mjs#mainMergeSource），把同一认领对旧 head 的授权沿一跳带到合并提交（carryMainMerge → 服务端
-// work_claim_carry_main_merge_v1），Grant 对新 head 重新问门，通过即入队。这里不做任何授权动作，也不持有 Clued 凭据。
+// work_claim_carry_main_merge_v1），Grant 对新 head 重新问门，通过即入队。这里不做任何授权动作，也不持有 Whimwren 凭据。
 //
 // 核心取自旧的车头带起（已删，任务 f44b11aa），不带它的 phaseGate、不选车头、不读
 // 列车：调用方（clued-train-hosted.mjs）只对“本拍刚因受保护文件漂移退回成功”的成员调用一次。三步：
