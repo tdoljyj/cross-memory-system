@@ -584,6 +584,19 @@ class CaptureGuardTest(GuardHarness):
         proc = self.run_hook([at(human("看看", "u1"), "2026-10-02T10:00:00Z")], subagents={"w": sub_write})
         self.assertIn("since the last checkpoint", proc.stderr)
 
+    def test_only_the_end_of_a_long_session_is_read(self):
+        env = {**self.env, "WHIMWREN_TRANSCRIPT_TAIL_BYTES": "20000"}
+        pad = [{**call(f"r{i}", "Read", {"file_path": "x" * 1000}), "timestamp": "2026-10-02T11:00:00Z"} for i in range(25)]
+        self.assertEqual(self.run_hook(pad + self.merge_turn(), env=env).returncode, 2, "the last turn is still checked")
+        self.assertEqual(self.run_hook(self.merge_turn() + pad, env=env).returncode, 0)
+        # A subagent's outcome from before the part that was read: its record may be there too.
+        merge = [{**item, "isSidechain": True} for item in
+                 (human("合入 7", "sub-u"), call("m1", MERGE, {"owner": "o", "repo": "r", "pullNumber": 7}), result("m1", MERGED))]
+        for stamp, code in (("2026-10-02T10:00:00Z", 0), ("2026-10-02T11:00:01Z", 2)):
+            with self.subTest(stamp=stamp):
+                lines = [{**item, "timestamp": stamp} for item in merge]
+                self.assertEqual(self.run_hook(pad, env=env, subagents={"a": lines}).returncode, code)
+
     def test_every_decision_message_since_the_last_write_counts(self):
         first, second = human("那就保持原样", "u1"), human("这个也暂缓", "u2")
         proc = self.run_hook([first, human("好的继续", "u-mid"), second])
