@@ -1020,7 +1020,7 @@ async function prepareSharedFixtureReplay(t, candidate) {
   const previous = commitFixture('上一代');
   await candidate({ write, migrations, fixture });
   const commit = commitFixture('候选版本');
-  return { caller, fixture, run: () => previousInterfaceCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
+  return { root, caller, fixture, run: () => previousInterfaceCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
 }
 
 test('候选迁移新增匿名函数并登记在候选夹具里，回放脚本不改即通过', async t => {
@@ -1038,6 +1038,45 @@ test('候选夹具删掉上一代有的导出时拒绝回放并一次报出全�
     await write(fixture, sharedFixture(['clued_a_v1(text)'], []));
   });
   await assert.rejects(run, { message: `FLEET_PREVIOUS_SHARED_FIXTURE_EXPORT_MISSING ${fixture}:GATEWAY_ROLE, ${fixture}:LEGACY_NOTE` });
+});
+
+// 第 36 代预检（运行 47298937517）：选择器把测试结果写在 stdout，回放只报“Command failed: <命令行>”，日志里看不到哪条用例、哪句断言。
+test('回放测试失败时报错带出失败用例名与断言原文', async t => {
+  const { root, run } = await prepareSharedFixtureReplay(t, async ({ write, migrations }) => {
+    await write(`${migrations}/0002_b.sql`, 'select 1;\n');
+  });
+  await fs.writeFile(path.join(root, 'scripts/ci/ci-required-selection.mjs'), `
+    console.log('▶ 回放夹具\\n' + '{"Plan":"很长的一行"}\\n'.repeat(50) + '✖ 封存前同源兜底 (1.0ms)');
+    console.log('::group::production-schema: (apps/clued-cloud) node --test tests/fleet-delivery-release-db.test.mjs');
+    console.log('ℹ fail 1\\n\\n✖ failing tests:\\n\\ntest at tests/fleet-delivery-release-db.test.mjs:758:1');
+    console.log('✖ 封存前同源兜底 (1.0ms)\\n  AssertionError [ERR_ASSERTION]: Missing expected rejection: 同一目标不允许另一个操作抢占已有摘牌');
+    console.log('::endgroup::\\nproduction-schema: node --test tests/fleet-delivery-release-db.test.mjs exited 1');
+    console.error('selector stderr tail');
+    process.exitCode = 1;
+  `);
+  const error = await run().then(() => assert.fail('失败的回放不得通过'), error => error);
+  const [first, ...detail] = error.message.split('\n');
+  assert.equal(first, 'FLEET_PREVIOUS_TESTS_FAILED');
+  const text = detail.join('\n');
+  assert.match(text, /^test at tests\/fleet-delivery-release-db\.test\.mjs:758:1$/m);
+  assert.match(text, /^  AssertionError \[ERR_ASSERTION\]: Missing expected rejection: 同一目标不允许另一个操作抢占已有摘牌$/m);
+  assert.match(text, /^production-schema: node --test tests\/fleet-delivery-release-db\.test\.mjs exited 1$/m);
+  assert.match(text, /^selector stderr tail$/m);
+  assert.doesNotMatch(text, /很长的一行/, '只带失败汇总与末尾，不搬整份输出');
+});
+
+test('previous-interfaces 入口把多行拒绝原因完整写进 CI 日志', async () => {
+  const { main } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
+  const output = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-output-')), 'out');
+  const errors = [];
+  const exit = await main(['previous-interfaces'], { GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'fixture/repo', GITHUB_SHA: 'a'.repeat(40),
+    GITHUB_RUN_ID: '47298937517', GITHUB_RUN_ATTEMPT: '1' }, { write: () => {}, error: message => errors.push(message) },
+  { listVersions: () => { throw new Error('FLEET_PREVIOUS_TESTS_FAILED\n✖ 封存前同源兜底\n  AssertionError: 断言原文'); } });
+  assert.equal(exit, 1);
+  const logged = errors.join('');
+  assert.match(logged, /^::error title=上一包接口检查::FLEET_PREVIOUS_TESTS_FAILED$/m);
+  assert.match(logged, /^✖ 封存前同源兜底$/m);
+  assert.match(logged, /^  AssertionError: 断言原文$/m);
 });
 
 test('已受理的开单运行终局失败且门为 none，才按准确运行编号重试', async t => {

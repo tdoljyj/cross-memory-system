@@ -521,7 +521,9 @@ export async function main(argv = process.argv.slice(2), env = process.env,
       io.write(`Previous package interface replay: ${result.previous.commit} -> ${result.candidate.commit}\n`);
       return 0;
     } catch (error) {
-      io.error(`::error title=上一包接口检查::${error.message.split('\n')[0]}\n`);
+      // 注解只取第一行（拒绝码）；其余行是回放带出的原因（失败用例名与断言原文），原样写进日志。
+      const [first, ...detail] = error.message.split('\n');
+      io.error(`::error title=上一包接口检查::${first}\n${detail.map(line => `${line}\n`).join('')}`);
       return 1;
     }
   }
