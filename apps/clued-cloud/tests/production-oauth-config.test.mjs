@@ -23,7 +23,15 @@ const valid = () => ({ vars: {
   WHIMWREN_DELEGATED_OAUTH_V12: 'true',
   WHIMWREN_OAUTH_ORIGIN: 'https://clued.pixelgrav.com',
   WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com',
+  PROJECT_VIEWS_V2: 'true',
+  WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true',
+  WHIMWREN_OWNER_REQUESTS_V1: 'true',
+  WHIMWREN_STORAGE_BINARY_V1: 'true',
 } });
+// The four tool flags that were console plain-text vars of the predecessor Worker and were lost in the rename, so
+// clued_record_list/record_mutate, clued_context*, clued_owner_request and clued_storage_upload_begin vanished.
+const TOOL_FLAGS = ['PROJECT_VIEWS_V2', 'WHIMWREN_DEVELOPMENT_CONTEXT_V14', 'WHIMWREN_OWNER_REQUESTS_V1',
+  'WHIMWREN_STORAGE_BINARY_V1'];
 const text = (vars) => JSON.stringify({ name: 'whimwren-cloud', vars });
 
 async function blocked(input, message) {
@@ -43,6 +51,7 @@ test('1 the real wrangler.production.jsonc passes the static gate and the build 
   assert.equal(config.vars.WHIMWREN_DELEGATED_OAUTH_V12, 'true');
   assert.equal(config.vars.WHIMWREN_OAUTH_ORIGIN, 'https://clued.pixelgrav.com');
   assert.equal(config.vars.WHIMWREN_ALT_OAUTH_ORIGIN, 'https://kooyumi.pixelgrav.com');
+  for (const name of TOOL_FLAGS) assert.equal(config.vars[name], 'true', `${name} must be on in production`);
   assert.ok(config.build.command.startsWith('node scripts/verify-production-oauth-config.mjs && '),
     `build.command must run the gate first: ${config.build.command}`);
   assert.ok(config.build.command.includes('node scripts/verify-production-renew-rate-limits.mjs && node scripts/production-release-gate.mjs --pre-deploy'));
@@ -88,6 +97,16 @@ test('5 the alternate issuer address is required too and must be an exact https 
   for (const value of ['https://kooyumi.pixelgrav.com/', 'https://kooyumi.pixelgrav.com/mcp', 'http://kooyumi.pixelgrav.com', '', 42]) {
     await blocked(text({ ...valid().vars, WHIMWREN_ALT_OAUTH_ORIGIN: value }),
       'production_release_blocked:alt_oauth_origin_invalid:WHIMWREN_ALT_OAUTH_ORIGIN');
+  }
+});
+
+test('6 each tool flag lost in the rename must be the exact string true', async () => {
+  for (const name of TOOL_FLAGS) {
+    for (const value of ['TRUE', '1', 'on', 'false', ' true', '', undefined, null, true, 1]) {
+      const vars = { ...valid().vars, [name]: value };
+      if (value === undefined) delete vars[name];
+      await blocked(text(vars), `production_release_blocked:tool_flag_missing:${name}`);
+    }
   }
 });
 
