@@ -22,7 +22,7 @@ Pick the first scope that fits, and split an item that mixes several:
 
 ## Projects
 
-The deployed v1 API may still expose legacy `certainty_status`; treat it as compatibility metadata, not as product organization semantics, and do not build workflows around "confirming" a Project. Create a Project only on the Owner's explicit instruction, as the contract's §6.4 says; when you only think one is needed, ask first.
+The deployed v1 API may still expose legacy `certainty_status`; treat it as compatibility metadata, not as product organization semantics, and do not build workflows around "confirming" a Project. Create a Project only on the Owner's explicit instruction, as the contract's §6.4 says; when you only think one is needed, ask first. Rename, complete, archive, restore or delete a Project only when the Owner named the Project and the operation, sending `owner_instruction` and `user_confirmed: true` (`expected_name` too for delete); merge only through the Owner's confirm link (`owner_request` with `project.merge`), as §6.4 says.
 
 ## Standard work projections (Context v2)
 

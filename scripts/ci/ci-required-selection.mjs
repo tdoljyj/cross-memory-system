@@ -207,6 +207,8 @@ const AUTHORIZATION_DB_TESTS = [
   'model-domain-successor-db', 'p6-shadow-canary', 'raw-binding-fallback-db', 'resident-upgrade-auto-approve-db',
   'resident-upgrade-auto-approve-v2-db', 'search-context-text-cache-db', 'work-claims-ci-queue-assist-db', 'work-claims-pr-task-binding-db',
   'work-verify-shared-observation-db',
+  // Owner 明确要求时的项目操作与一次确认的合并（96b52978）。
+  'project-owner-ops-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
 // What those tests read besides the migrations: their shared test helpers, the worker code some of them bundle, the
 // Resource Center host and policy modules, the context compiler and the vendored Information Flow and DatasetSplit

@@ -283,13 +283,23 @@ test('owner-declared project creation by an authorized connection', async (t) =>
       }
     });
 
-    await t.test('7. the other six operations stay closed with a full declaration', async () => {
+    // 96b52978: these operations now run on the Owner's words in owner_instruction (project-owner-ops-db);
+    // the create declaration (recognition + user_confirmed) is not that and opens none of them.
+    await t.test('7. the other six operations stay closed with only a create declaration', async () => {
       for (const operation of ['update', 'complete', 'archive', 'restore', 'delete', 'merge']) {
         const input = createInput('Sample Alpha', { operation, canonical_project_id: A, base_version: 1,
           mutation: operation === 'update' ? { summary: 'changed' } : {},
           ...(operation === 'merge' ? { target_project_id: C, target_base_version: 1 } : {}) });
-        await refused(macro, input, /resource_action_not_authorized/);
-        await refused(onlyA, input, /binding_not_authorized/);
+        const expected = operation === 'merge' ? 'project_merge_requires_owner_confirmation' : 'project_operation_requires_owner_request';
+        for (const connection of [macro, onlyA]) {
+          const before = await rows();
+          const granted = await state(connection);
+          const result = await mutate(connection, input);
+          assert.equal(result.status, 'rejected', JSON.stringify(result));
+          assert.equal(result.error_code, expected, JSON.stringify(result));
+          assert.deepEqual(await rows(), before);
+          assert.deepEqual(await state(connection), granted);
+        }
       }
     });
 
