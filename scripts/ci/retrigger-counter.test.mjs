@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { collect, ghReader, main } from './retrigger-counter.mjs';
@@ -44,6 +46,42 @@ const run = (id, head, fields = {}) => ({
 });
 const status = (id, description, created_at, login = 'owner') =>
   ({ id, description, created_at, creator: { login }, context: 'resident-queue/TURING (info only)' });
+
+// 运行列表按创建时刻筛选（两端含），每页 100 条；由测试数据里的单个运行拼出（任务 6f90b7e2）。
+const runsCreated = '/actions/runs?created=';
+function runsPage(route, runs) {
+  const url = new URL(route, 'https://api.github.com');
+  const [from, to] = url.searchParams.get('created').split('..').map(Date.parse);
+  const n = Number(url.searchParams.get('page') ?? 1);
+  const rows = runs.filter(r => from <= Date.parse(r?.created_at) && Date.parse(r?.created_at) <= to).sort((a, b) => b.id - a.id);
+  return { body: { total_count: rows.length, workflow_runs: structuredClone(rows.slice((n - 1) * 100, n * 100)) },
+    next: n * 100 < rows.length ? route.replace(/&page=\d+$/, '') + '&page=' + (n + 1) : null };
+}
+const singleRuns = values => [...values].filter(([route]) => /^\/actions\/runs\/\d+$/.test(route)).map(([, run]) => run);
+// 部署的 GraphQL 响应由录制的 REST 部署列表与状态拼出，不改 responses.json；游标为已读条数。
+function deploymentsGraphql(pageOf, pageSize = 100) {
+  const walk = route => {
+    const rows = [];
+    for (let r = route; r;) {
+      const p = pageOf(r);
+      if (!p) break;
+      rows.push(...p.body);
+      r = p.next;
+    }
+    return rows;
+  };
+  return async (query, { after } = {}) => {
+    const nodes = walk(page(deployments)).map(d => {
+      const statuses = walk(page('/deployments/' + d.id + '/statuses'));
+      return { databaseId: d.id, createdAt: d.created_at, environment: d.environment, ref: d.ref ? { name: d.ref } : null,
+        statuses: { totalCount: statuses.length, nodes: statuses.slice(0, 100).map(s => ({ state: String(s.state).toUpperCase(),
+          createdAt: s.created_at, logUrl: s.log_url ?? null })) } };
+    });
+    const offset = after ? Number(after) : 0, slice = nodes.slice(offset, offset + pageSize);
+    return { repository: { deployments: { pageInfo: { hasNextPage: offset + pageSize < nodes.length,
+      endCursor: slice.length ? String(offset + slice.length) : null }, nodes: slice } } };
+  };
+}
 
 function baseFixture(specs = [{ number: 7 }], { batched = false } = {}) {
   const objects = new Map(Object.entries(seed.seed)), pages = new Map();
@@ -125,7 +163,13 @@ function baseFixture(specs = [{ number: 7 }], { batched = false } = {}) {
   }
   mainActivity(mainRows);
   return { calls, objects, pages, set, addPage, addCommit, addCompare, addRuns, addChecks, setAppChecks, addRunAttempt, addStatus, mainRows, mainActivity,
-    api: { get: route => lookup(route, objects), getPage: route => lookup(route, pages) } };
+    api: { get: route => lookup(route, objects),
+      getPage: route => route.startsWith(runsCreated) ? (calls.push(route), runsPage(route, singleRuns(objects))) : lookup(route, pages),
+      graphql: deploymentsGraphql(route => {
+        const value = pages.get(route);
+        if (value instanceof Error) throw value;
+        return value === undefined ? undefined : structuredClone(typeof value === 'function' ? value() : value);
+      }) } };
 }
 const collectWith = (f, opts) => collect({ ...options, ...opts, api: f.api });
 const reasons = (report, pr = 7) => report.unverified.filter(item => item.pr === pr).map(item => item.reason);
@@ -728,7 +772,9 @@ function live() {
     assert.ok(Object.hasOwn(map, route), '未录制 API 请求：' + route);
     return structuredClone(map[route]);
   };
-  const api = { get: async r => take(rec.get, r), getPage: async r => take(rec.page, r), getStatus: async r => take(rec.status, r) };
+  const api = { get: async r => take(rec.get, r), getStatus: async r => take(rec.status, r),
+    getPage: async r => r.startsWith(runsCreated) ? runsPage(r, singleRuns(Object.entries(rec.get))) : take(rec.page, r),
+    graphql: deploymentsGraphql(r => Object.hasOwn(rec.page, r) ? structuredClone(rec.page[r]) : undefined) };
   return { rec, api, collect: () => collect({ repo, ...rec.window, api, retryDelayMs: 0 }) };
 }
 const livePage = (l, route) => l.rec.page[page(route)].body;
@@ -852,13 +898,17 @@ test('E9 disposable 工作流第 2 次由 github-actions[bot] 重跑不影响证
   assert.equal(result.current_streak, 1);
 });
 
-// D1–D3、R1–R4（任务 0f4789cf）：部署列表按页码分页，读取期间头部追加会把已读页末尾挤到下一页开头。
-// 把录制的部署页拆成多页回放：原样重复的页首丢掉后照常出数；内容、位置、顺序不符或键不递减仍判读取期间变化。
-function splitDeployments(l, ...parts) {
-  const first = page(deployments);
-  const rows = livePage(l, deployments);
-  const routes = parts.map((_, i) => i ? first + '&page=' + (i + 1) : first);
-  parts.forEach((part, i) => { l.rec.page[routes[i]] = { body: structuredClone(part(rows)), next: routes[i + 1] ?? null }; });
+// D1–D3、R1–R2（任务 0f4789cf，6f90b7e2 改写）：部署连状态改由 GraphQL 游标分页读取，不再有页码分页的头部追加偏移。
+// 小页、页间原样重复都与一次读完一致且不单独读部署状态；重复条目内容不一致、状态 totalCount 读不全仍报错。
+function graphqlPages(l, size, transform = (data, i, prior) => data) {
+  const base = deploymentsGraphql(r => Object.hasOwn(l.rec.page, r) ? structuredClone(l.rec.page[r]) : undefined, size);
+  let i = 0, prior = null;
+  l.api.graphql = async (query, vars) => {
+    const data = await base(query, vars);
+    const out = transform(structuredClone(data), i++, prior);
+    prior = data;
+    return out;
+  };
 }
 function countStatusReads(l) {
   const counts = new Map(), getPage = l.api.getPage;
@@ -868,38 +918,57 @@ function countStatusReads(l) {
   };
   return counts;
 }
+const landingNode = data => data.repository.deployments.nodes.find(d => d.databaseId === landingDeployment);
 
-test('D1–D3 部署列表读取期间头部追加 1 条、2 条或整页重复时丢掉原样重复的页首，结果与原样一致', async () => {
+test('D1–D3 GraphQL 部署列表按小页读、页间原样重复时结果与一次读完一致，部署状态不单独读取', async () => {
   const base = live();
   const baseCounts = countStatusReads(base);
   const baseline = await base.collect();
-  assert.ok(baseCounts.size > 0 && [...baseCounts.values()].every(n => n === 1));
-  for (const [label, ...parts] of [
-    ['D1 偏移 1 条', rows => rows.slice(0, 3), rows => rows.slice(2)],
-    ['D2 偏移 2 条', rows => rows.slice(0, 3), rows => rows.slice(1)],
-    ['D3 整页重复', rows => rows.slice(0, 3), rows => rows.slice(1, 3), rows => rows.slice(3)],
+  assert.equal(baseCounts.size, 0);
+  for (const [label, size, transform] of [
+    ['D1 每页 1 条', 1],
+    ['D2 每页 3 条', 3],
+    ['D3 每页重复上一页末条', 3, (data, i, prior) => {
+      if (i) data.repository.deployments.nodes.unshift(prior.repository.deployments.nodes.at(-1));
+      return data;
+    }],
   ]) {
     const l = live();
-    splitDeployments(l, ...parts);
+    graphqlPages(l, size, transform);
     const counts = countStatusReads(l);
     const report = await l.collect();
     assert.equal(pr1620(report).proven, true, label + JSON.stringify(pr1620(report).unverified));
     assert.deepEqual(report.executor_runs, baseline.executor_runs, label);
-    assert.deepEqual(counts, baseCounts, label);
+    assert.equal(counts.size, 0, label);
   }
 });
 
-test('R1–R4 部署列表重复条目内容改变、不在页首、与已读尾部顺序不符或键不严格递减时仍判读取期间变化', async () => {
-  for (const [label, second] of [
-    ['R1 重复条目内容改变', rows => [{ ...rows[2], description: 'changed' }, ...rows.slice(3)]],
-    ['R2 重复条目不在页首', rows => [{ ...rows[3], id: rows[2].id - 1 }, ...rows.slice(2)]],
-    ['R3 重复条目与已读尾部顺序不符', rows => [rows[1], ...rows.slice(3)]],
-    ['R4 无重复但键大于上一页末条', rows => [{ ...rows[3], id: rows[2].id + 1 }, ...rows.slice(4)]],
-  ]) {
-    const l = live();
-    splitDeployments(l, rows => rows.slice(0, 3), second);
-    await assert.rejects(l.collect(), /读取期间变化/, label);
-  }
+test('R1–R2 部署重复条目内容不一致判读取期间变化；状态超出本页时回退 REST，读到的少于 totalCount 报错', async () => {
+  const r1 = live();
+  graphqlPages(r1, 3, (data, i, prior) => {
+    if (i) data.repository.deployments.nodes.unshift({ ...prior.repository.deployments.nodes.at(-1), createdAt: '2026-12-10T17:59:59Z' });
+    return data;
+  });
+  await assert.rejects(r1.collect(), /读取期间变化/, 'R1 重复条目内容不一致');
+  const baseline = await live().collect();
+  const truncate = extra => (data) => {
+    const node = landingNode(data);
+    if (node) {
+      node.statuses.nodes = node.statuses.nodes.slice(0, 1);
+      node.statuses.totalCount += extra;
+    }
+    return data;
+  };
+  const fallback = live();
+  graphqlPages(fallback, 100, truncate(0));
+  const counts = countStatusReads(fallback);
+  const report = await fallback.collect();
+  assert.equal(pr1620(report).proven, true, JSON.stringify(pr1620(report).unverified));
+  assert.deepEqual(report.executor_runs, baseline.executor_runs);
+  assert.deepEqual([...counts], [[page('/deployments/' + landingDeployment + '/statuses'), 1]]);
+  const r2 = live();
+  graphqlPages(r2, 100, truncate(1));
+  await assert.rejects(r2.collect(), /部署状态读不全/, 'R2 totalCount 读不全');
 });
 
 test('同一时刻自动作业与人工持有身份作业同时覆盖某次推送时记未证实', async () => {
@@ -990,4 +1059,166 @@ test('T4 守卫：预算耗尽仍整轮报错；节点状态读不全给全部�
   const result = await collectWith(g);
   assert.deepEqual(result.unverified.filter(e => e.reason === 'read-unverified').map(e => [e.pr, e.stage]),
     [[7, 'node-statuses'], [8, 'node-statuses']]);
+});
+
+// 任务 6f90b7e2（PLAN-6f90b7e2-counter-quota-20261211）：撞限即停、执行者批量读、不可变结果落盘。
+// 假 gh：按 `repos/<repo><route>` 回放夹具，带 --include 时给出响应头与 Link。
+function spawnFixture(f, override = () => undefined) {
+  const calls = [];
+  const spawn = (exe, args) => {
+    const route = args.at(-1).slice(('repos/' + repo).length) || '/';
+    calls.push(route);
+    const special = override(route, args);
+    if (special) return special;
+    const include = args.includes('--include');
+    const reply = (code, body, headers = []) => ({ status: code === 200 ? 0 : 1, stderr: '',
+      stdout: (include ? ['HTTP/2.0 ' + code + ' X', ...headers].join('\r\n') + '\r\n\r\n' : '') + JSON.stringify(body) });
+    if (route === classicProtection) return reply(404, { message: 'Branch not protected' });
+    if (f.pages.has(route)) {
+      const value = f.pages.get(route);
+      if (value instanceof Error) return reply(500, { message: value.message });
+      const { body, next } = typeof value === 'function' ? value() : value;
+      return reply(200, body, next ? ['Link: <https://api.github.com/repos/' + repo + next + '>; rel="next"'] : []);
+    }
+    if (f.objects.has(route)) return reply(200, f.objects.get(route));
+    return reply(404, { message: 'Not Found' });
+  };
+  return { spawn, calls };
+}
+const coreLimited = reset => ({ status: 1, stderr: 'gh: API rate limit exceeded (HTTP 403)', stdout: ['HTTP/2.0 403 Forbidden',
+  'X-Ratelimit-Limit: 5000', 'X-Ratelimit-Remaining: 0', 'X-Ratelimit-Reset: ' + reset, 'X-Ratelimit-Resource: core'].join('\r\n') +
+  '\r\n\r\n' + JSON.stringify({ message: 'API rate limit exceeded for user ID 1.' }) });
+
+test('6f90b7e2-T1 撞限即停：限流 403 只读一次、不吞成 read-unverified，退出 1 并给出 resume_after', async () => {
+  const f = fixture([{ number: 7 }, { number: 8 }, { number: 9 }]);
+  const reset = Date.parse('2026-11-16T09:00:00Z') / 1000;
+  const timeline8 = page('/issues/8/timeline');
+  const { spawn, calls } = spawnFixture(f, route => route === timeline8 ? coreLimited(reset) : undefined);
+  const lines = [];
+  const code = await main(['--since', options.since, '--until', options.until],
+    { api: ghReader({ repo, spawn }), write: line => lines.push(line), retryDelayMs: 0 });
+  const out = JSON.parse(lines[0]);
+  assert.equal(code, 1, JSON.stringify(out).slice(0, 400));
+  assert.equal(out.status, 'error');
+  assert.equal(out.reason, 'rate-limited');
+  assert.equal(out.resume_after, '2026-11-16T17:00:00+08:00');
+  assert.equal(calls.filter(route => route === timeline8).length, 1);
+  assert.ok(!calls.includes(page('/issues/9/timeline')));
+  assert.ok(Number.isSafeInteger(out.coverage?.requests) && out.coverage.requests > 0);
+  // 读取器：secondary limit、429、本机 gh 入口的退出码 75 都判撞限；剩余额度充足的普通 403 不算。
+  const reader = response => ghReader({ repo, spawn: () => response });
+  for (const [label, response] of [
+    ['secondary', { status: 1, stdout: 'HTTP/2.0 403 Forbidden\r\nRetry-After: 60\r\n\r\n' +
+      JSON.stringify({ message: 'You have exceeded a secondary rate limit. Please wait a few minutes before you try again.' }) }],
+    ['429', { status: 1, stdout: 'HTTP/2.0 429 Too Many Requests\r\nRetry-After: 30\r\n\r\n{}' }],
+    ['入口退出码 75', { status: 75, stdout: '', stderr: 'GH_RATE_LIMITED: core remaining 120' }],
+  ]) await assert.rejects(reader(response).get('/'), e => e.rateLimited === true && e.global === true, label);
+  await assert.rejects(reader({ status: 1, stdout: 'HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 4000\r\n\r\n' +
+    JSON.stringify({ message: 'Resource not accessible by integration' }) }).get('/'), e => !e.rateLimited && /HTTP 403/.test(e.message));
+});
+
+// 把 n 个自动发起的持有身份部署插进录制的部署列表（17:07:41 与 17:02:11 之间），REST 按 100 条分页回放。
+function widenDeployments(l, n) {
+  const rows = livePage(l, deployments);
+  const at = rows.findIndex(d => d.id === 8447965319);
+  const added = Array.from({ length: n }, (_, i) => {
+    const id = rows[at - 1].id - 1 - i, runId = 9200000000 + i;
+    const log_url = 'https://github.com/' + repo + '/actions/runs/' + runId + '/job/' + (9300000000 + i);
+    l.rec.page[page('/deployments/' + id + '/statuses')] = { next: null, body: [
+      { id: 2, state: 'success', created_at: '2026-12-10T17:06:00Z', log_url },
+      { id: 1, state: 'in_progress', created_at: '2026-12-10T17:05:05Z', log_url }] };
+    l.rec.get['/actions/runs/' + runId] = { id: runId, event: 'workflow_run', status: 'completed', run_attempt: 1, head_sha: hex(3),
+      created_at: '2026-12-10T17:04:58Z', actor: workflowBot, triggering_actor: workflowBot };
+    return { id, ref: 'main', environment, created_at: '2026-12-10T17:05:00Z' };
+  });
+  const all = [...rows.slice(0, at), ...added, ...rows.slice(at)], first = page(deployments);
+  for (let i = 0; i * 100 < all.length; i++) {
+    l.rec.page[i ? first + '&page=' + (i + 1) : first] = { body: all.slice(i * 100, i * 100 + 100),
+      next: (i + 1) * 100 < all.length ? first + '&page=' + (i + 2) : null };
+  }
+}
+function recordCalls(l) {
+  const calls = [];
+  for (const method of ['get', 'getPage', 'graphql']) {
+    const fn = l.api[method];
+    l.api[method] = async (...args) => {
+      calls.push(method === 'graphql' ? 'graphql' : args[0]);
+      return fn(...args);
+    };
+  }
+  return calls;
+}
+
+test('6f90b7e2-T2 部署数不放大调用数：部署与状态按页批量读，运行按时段预取', async () => {
+  const runFor = async n => {
+    const l = live();
+    widenDeployments(l, n);
+    const calls = recordCalls(l);
+    const report = await l.collect();
+    assert.equal(pr1620(report).proven, true, JSON.stringify(pr1620(report).unverified));
+    return { report, calls };
+  };
+  const small = await runFor(40), large = await runFor(1000);
+  assert.equal(large.report.executor_runs.length - small.report.executor_runs.length, 960);
+  const prefetch = large.calls.filter(route => route.startsWith(runsCreated)).length;
+  const diff = large.report.coverage.requests - small.report.coverage.requests;
+  assert.ok(diff <= Math.ceil(1000 / 100) + prefetch, '请求数之差 ' + diff + '，预取段 ' + prefetch);
+  for (const { calls } of [small, large]) {
+    assert.deepEqual(calls.filter(route => /^\/deployments\/\d+\/statuses/.test(route)), []);
+    assert.deepEqual(calls.filter(route => /^\/actions\/runs\/\d+$/.test(route)), []);
+  }
+});
+
+test('6f90b7e2-T3 撞限后用同一缓存目录续跑：已落盘的提交、比较、作业、尝试不再请求，结果与一次跑完相同', async () => {
+  const setup = () => {
+    const l = live();
+    // 落地运行第 2 次尝试（读作业与尝试），上车门第 2 次尝试晚于落地（只读不计），均已完成。
+    const route = '/actions/runs/' + landingRun;
+    l.rec.get[route].run_attempt = 2;
+    l.rec.get['/actions/jobs/' + landingJob] = { id: landingJob, run_id: landingRun, run_attempt: 2, status: 'completed' };
+    l.rec.get[route + '/attempts/2'] = { ...l.rec.get[route], run_attempt: 2, triggering_actor: userOwner, status: 'completed' };
+    const boarding = livePage(l, actions(H1620)).workflow_runs.find(r => r.name === 'clued-boarding');
+    boarding.run_attempt = 2;
+    l.rec.get['/actions/runs/' + boarding.id + '/attempts/2'] = { ...boarding, triggering_actor: userOwner,
+      run_started_at: '2026-12-10T17:35:00Z', status: 'completed' };
+    return { l, calls: recordCalls(l) };
+  };
+  const durable = route => /^\/commits\/[0-9a-f]{40}$|^\/compare\/[0-9a-f]{40}\.\.\.[0-9a-f]{40}|^\/actions\/jobs\/\d+$|^\/actions\/runs\/\d+\/attempts\/\d+$/.test(route);
+  const base = setup();
+  const baseline = await collect({ repo, ...base.l.rec.window, api: base.l.api, retryDelayMs: 0 });
+  const cacheDir = mkdtempSync(join(tmpdir(), 'retrigger-cache-'));
+  try {
+    const first = setup();
+    const limitAt = base.calls.length - 1;
+    let n = 0;
+    for (const method of ['get', 'getPage', 'graphql']) {
+      const fn = first.l.api[method];
+      first.l.api[method] = async (...args) => {
+        if (n++ >= limitAt) throw Object.assign(new Error('API rate limit exceeded'), { readFailure: true, global: true, rateLimited: true });
+        return fn(...args);
+      };
+    }
+    await assert.rejects(collect({ repo, ...first.l.rec.window, api: first.l.api, retryDelayMs: 0, cacheDir }), /rate limit/);
+    const saved = new Set(first.calls.filter(durable));
+    for (const kind of ['/commits/', '/compare/', '/actions/jobs/', '/attempts/']) assert.ok([...saved].some(r => r.includes(kind)), kind);
+    const second = setup();
+    const report = await collect({ repo, ...second.l.rec.window, api: second.l.api, retryDelayMs: 0, cacheDir });
+    assert.deepEqual(second.calls.filter(route => saved.has(route)), []);
+    const { coverage: _resumed, ...resumed } = report, { coverage: _once, ...once } = baseline;
+    assert.deepEqual(resumed, once);
+  } finally {
+    rmSync(cacheDir, { recursive: true, force: true });
+  }
+});
+
+test('6f90b7e2-T4 整轮报错也输出 coverage：请求数与按段计数', async () => {
+  const f = fixture();
+  f.pages.set(page(rulesRoute), new Error('规则集读取失败'));
+  const lines = [];
+  assert.equal(await main(['--since', options.since, '--until', options.until],
+    { api: f.api, write: line => lines.push(line), retryDelayMs: 0 }), 1);
+  const out = JSON.parse(lines[0]);
+  assert.match(out.error, /规则集读取失败/);
+  assert.equal(out.coverage?.requests, 4);
+  assert.equal(out.coverage?.stages?.rules, 4);
 });
