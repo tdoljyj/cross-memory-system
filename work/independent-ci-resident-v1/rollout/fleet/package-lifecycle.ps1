@@ -229,6 +229,9 @@ function Stop-FleetResidualProcesses {
   }
 }
 
+# How long the writers (and, in the profile rebuild, a held swap.vhdx or a loaded hive) are waited for after they were stopped.
+$script:FleetWriterWaitSeconds = 120
+
 function Stop-FleetWindowsWriters {
   $services = @(Get-FleetServices)
   foreach ($service in $services) { Assert-FleetServiceOwnership $service }
@@ -251,7 +254,7 @@ function Stop-FleetWindowsWriters {
     Stop-FleetResidualProcesses
     try { Assert-FleetWindowsWritersStopped; return }
     catch {
-      if ($clock.Elapsed.TotalSeconds -ge 120) { throw }
+      if ($clock.Elapsed.TotalSeconds -ge $script:FleetWriterWaitSeconds) { throw }
       Start-Sleep -Seconds 1
     }
   } while ($true)
@@ -1170,6 +1173,24 @@ function Assert-FleetPreview($preview, $context) {
       $preview['sealed'] -ne $true -or ($context.action -ceq 'Rollback' -and $preview['previous'] -ne $true) -or
       $preview['healthyPeers'] -isnot [int] -or $preview['healthyPeers'] -lt 0 -or
       $preview['previewReceipt'] -cne ($context.grantId + '.' + $context.acceptanceSha256)) { throw 'FLEET_MAINTENANCE_PREVIEW_REFUSED' }
+}
+
+# d81efffe C1: the receipt is grantId.acceptance. The same acceptance under another grant is stale (one package, a new
+# grant): this preview's receipt goes on, and the sole-node consent goes with the acceptance. Another acceptance is a
+# changed target and still refused.
+function Confirm-FleetStagePreview($preview, $context, [string]$receipt, [bool]$zeroNodeConsent, $delivery) {
+  Assert-FleetPreview $preview $context
+  $now = [string]$preview.previewReceipt
+  $same = $receipt -ceq $now -or (($receipt -cmatch '^[^.]+\.(.+)\z') -and $Matches[1] -ceq $context.acceptanceSha256)
+  if ($receipt -and -not $same) { throw 'FLEET_MAINTENANCE_PREVIEW_REFUSED' }
+  if ($delivery -and ($context.nodeConnection.nodeId -cne $delivery.nodeId -or ($preview.healthyPeers -gt 0) -ne $delivery.hasPeer)) {
+    throw 'FLEET_REINSTALL_PREVIEW_CHANGED'
+  }
+  if ($preview.healthyPeers -eq 0 -and (-not $zeroNodeConsent -or -not $same)) {
+    throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT'
+  }
+  $context.previewReceipt = $now
+  $context.zeroNodeConsent = $zeroNodeConsent -and $same
 }
 
 function Get-FleetPathItem([string]$path) {
@@ -2244,21 +2265,25 @@ function Get-FleetResidentSid {
   'S-1-5-80-' + ((0..4 | ForEach-Object { [BitConverter]::ToUInt32($bytes, $_ * 4) }) -join '-')
 }
 
-function Test-FleetResidentRootAce {
+# The resident SID's rules on the CI root (none when the root is gone): one reading for the test, the removal and the preflight.
+function Get-FleetResidentRootAceRules {
   $root = $FleetResources.ciRoot
   Assert-FleetLocalPath $root
-  if ($null -eq (Get-FleetPathItem $root)) { return $false }
+  if ($null -eq (Get-FleetPathItem $root)) { return }
   $sid = Get-FleetResidentSid
   $acl = Get-Acl -LiteralPath $root -ErrorAction Stop
-  @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -ceq $sid }).Count -gt 0
+  @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -ceq $sid })
 }
 
+function Test-FleetResidentRootAce { @(Get-FleetResidentRootAceRules).Count -gt 0 }
+
 function Remove-FleetResidentRootAce {
-  if (-not (Test-FleetResidentRootAce)) { return }
+  $rules = @(Get-FleetResidentRootAceRules)
+  if (-not $rules.Count) { return }
   $root = $FleetResources.ciRoot
-  $sid = Get-FleetResidentSid
   $acl = Get-Acl -LiteralPath $root -ErrorAction Stop
-  foreach ($rule in @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -ceq $sid })) {
+  foreach ($rule in $rules) {
+    # The preflight refuses an inherited rule before anything is deleted; this is the second gate.
     if ($rule.IsInherited) { throw 'FLEET_RESIDENT_ACE_INHERITED' }
     $acl.RemoveAccessRuleSpecific($rule)
   }
@@ -2735,15 +2760,46 @@ function Set-FleetCompanionLifecycleSeams($context, $withCompanionBuild) {
     param([string]$profileDirectory, [string]$sid)
     Invoke-FleetCompanionGhOfflineCheck (Join-Path $residentTree 'windows\companion-gh-login.ps1') (Get-KitGhExe ([IO.File]::ReadAllText($protected.kit))) $profileDirectory $sid
   }
+  # d81efffe C7: the companion switch's standing refusals (companion-headless.ps1's own judgement) and those prepare does not repair.
+  # Without the account (no SID) only the machine's two policies are judged. Read-only: account-facts, the LSA value, net accounts.
+  $context.checkCompanionSwitchStanding = {
+    param([string]$sid)
+    & $withCompanionBuild {
+      param($build)
+      $facts = $(if ($sid) { Get-CompanionAccountFacts $stageDir $sid $build.registrar.exe })
+      $standing = @(Get-CompanionAccountStandingRefusals $facts (Get-CompanionDomainCredsDisabled) (Get-LockoutPolicy))
+      @{ standing = $standing; refusals = @(Select-CompanionStandingNotRepaired $standing) }
+    }
+  }
 }
 
 function Invoke-FleetCompanionProfileRebuild($context, $plan) {
   $sid = $plan.sid
   $carry = Get-FleetCompanionProfileCarry $context
   $record = Read-FleetCompanionProfileRebuildRecord $context
+  # d81efffe R1: the held-open items are judged again on a resumed run too. rebuild.json carried but rebuilt.json absent means the
+  # verb still has to delete the profile: it must not run while the hive is loaded or the swap.vhdx is held, so the C5 re-judgement
+  # stands before the record check; rebuilt.json is what tells a finished rebuild from a cut-off one.
+  $profile = $plan.profileDirectory
+  $pending = @(Get-Key $plan 'swapVhdxPending' | Where-Object { $_ })
+  if ($null -eq (Get-FleetPathItem (Join-Path $carry 'rebuilt.json')) -and ($pending.Count -or (Test-FleetHiveLoaded $sid $profile))) {
+    # d81efffe C5: a swap.vhdx or the hive the preflight found held open is judged only now, with the writers stopped and the
+    # companion's distribution ended (the cleanup's own terminate seam), within the writers' wait; what is still held refuses
+    # before the evidence and the profile are touched, all in one list.
+    try { $null = & $context.terminateCompanionDistribution @{ ownerSid = $sid } } catch { }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+      $held = @($pending | Where-Object { (Get-FleetProfileVhdxState $_) -ceq 'in-use' })
+      $loaded = Test-FleetHiveLoaded $sid $profile
+      if ((-not $held.Count -and -not $loaded) -or $clock.Elapsed.TotalSeconds -ge $script:FleetWriterWaitSeconds) { break }
+      Start-Sleep -Seconds 1
+    } while ($true)
+    $items = @(@($held | ForEach-Object { 'VHDX_IN_USE:' + $_ }) + @($(if ($loaded) { 'HIVE_STILL_LOADED' })))
+    if ($items.Count) { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' $items }
+    $context['staleSwapVhdx'] = @(@($context['staleSwapVhdx']) + @($pending | Where-Object { (Get-FleetProfileVhdxState $_) -ceq 'free' }) | Where-Object { $_ })
+    $plan.staleSwapVhdx = $context['staleSwapVhdx']
+  }
   if (-not $record) {
-    $profile = $plan.profileDirectory
-    if (Test-FleetHiveLoaded $sid $profile) { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' @('HIVE_STILL_LOADED') }
     $null = Save-FleetCompanionHiveEvidence $context $sid $profile $plan.evidence
     # Step 2: a partial carry of a cut-off run is dropped and carried again; rebuild.json is written last.
     Remove-FleetCompanionProfileCarry $carry
@@ -2815,57 +2871,128 @@ function Invoke-FleetCleanupPreflight($context) {
   $diagnostics = [Collections.Generic.List[object]]::new()
   $context.debugInventoryFailures = $diagnostics
   $facts = Get-FleetInventory -Diagnostics $diagnostics
-  if (-not $facts.complete) {
-    Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' (Get-FleetInventoryCause $facts)
-  }
+  # d81efffe R4: an incomplete inventory or an unavailable owner hive no longer throws first: it joins the same list as the
+  # other refusals, and the items that read nothing of the inventory are still judged before anything is stopped (one item
+  # left is thrown as it was, so the debug path's single cause segment is unchanged).
+  $failures = [Collections.Generic.List[object]]::new()
+  $factsKnown = $true
+  try {
+    if (-not $facts.complete) { Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' (Get-FleetInventoryCause $facts) }
+  } catch { $failures.Add($_); $factsKnown = $false }
   # A dedicated companion distribution read only through the protected copy means the original hive could not be
   # loaded: the cleanup write path would fail after Stop-FleetWindowsWriters, so refuse here, before anything was
   # stopped, with the same cause the write path carries.
   $companionSid = Get-Key $facts 'companionSid'
-  if ($companionSid -and $script:FleetHiveCopyReads[$companionSid] -and
-      @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $companionSid }).Count) {
-    Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE'
-  }
-  $paths = @(Get-FleetProductPaths)
-  foreach ($relative in $FleetResources.distributionDirectories) {
-    $directory = Join-Path $FleetResources.ciRoot $relative
-    if ($paths -icontains $directory) { Assert-FleetWslCleanupPath $directory (Get-Key $facts 'companionSid') $facts.wsl }
-  }
-  foreach ($row in @($facts.wsl)) {
-    Assert-FleetLocalPath $row.basePath
-    if ($row.kind -ceq 'dedicated') { Assert-FleetLocalPath (Join-Path $row.basePath 'ext4.vhdx') }
-  }
-  $context.companionWsl = Get-Key $facts 'companionWsl'
-  $record = $context.companionWsl
-  # The companion profile rebuild: the hive does not load (the fact), or a cut-off rebuild left its carried record.
+  try {
+    if ($companionSid -and $script:FleetHiveCopyReads[$companionSid] -and
+        @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $companionSid }).Count) {
+      Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE'
+    }
+  } catch { $failures.Add($_); $factsKnown = $false }
+  # d81efffe: from here on every item is judged and one refusal names them all, before anything is stopped or deleted (one
+  # item is thrown as it was). The items that read the inventory itself are skipped when it is not known; the rest (service
+  # and firewall ownership, preflightCleanup, standing, the inherited ACE, the carriers, checkConnection) still are.
   $context.companionProfileRebuild = $null
-  $unloadable = Get-Key $facts 'companionHiveUnloadable'
-  $rebuildRecord = Read-FleetCompanionProfileRebuildRecord $context
-  if ($companionSid -and ($unloadable -or $rebuildRecord)) {
-    $profile = $(if ($rebuildRecord) { $rebuildRecord.profileDirectory } else { Get-FleetProfileDirectory $companionSid })
-    $refusals = @(Get-FleetCompanionProfileRebuildRefusals $context $companionSid $profile $rebuildRecord)
-    if ($refusals.Count) { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' $refusals }
-    $context.companionProfileRebuild = @{ sid = $companionSid; profileDirectory = $profile; evidence = (Get-Key $unloadable 'evidence')
-      staleSwapVhdx = @($context['staleSwapVhdx'] | Where-Object { $null -ne $_ }) }
+  $context['swapVhdxPending'] = $null
+  $record = $null
+  if ($factsKnown) {
+    try {
+      $paths = @(Get-FleetProductPaths)
+      foreach ($relative in $FleetResources.distributionDirectories) {
+        $directory = Join-Path $FleetResources.ciRoot $relative
+        if ($paths -icontains $directory) { Assert-FleetWslCleanupPath $directory (Get-Key $facts 'companionSid') $facts.wsl }
+      }
+    } catch { $failures.Add($_) }
+    foreach ($row in @($facts.wsl)) {
+      try {
+        Assert-FleetLocalPath $row.basePath
+        if ($row.kind -ceq 'dedicated') { Assert-FleetLocalPath (Join-Path $row.basePath 'ext4.vhdx') }
+      } catch { $failures.Add($_) }
+    }
+    $context.companionWsl = Get-Key $facts 'companionWsl'
+    $record = $context.companionWsl
+    # The companion profile rebuild: the hive does not load (the fact), or a cut-off rebuild left its carried record.
+    $unloadable = Get-Key $facts 'companionHiveUnloadable'
+    $rebuilding = [bool]($companionSid -and $unloadable)
+    try {
+      $rebuildRecord = Read-FleetCompanionProfileRebuildRecord $context
+      $rebuilding = [bool]($companionSid -and ($unloadable -or $rebuildRecord))
+      if ($rebuilding) {
+        $profile = $(if ($rebuildRecord) { $rebuildRecord.profileDirectory } else { Get-FleetProfileDirectory $companionSid })
+        $refusals = @(Get-FleetCompanionProfileRebuildRefusals $context $companionSid $profile $rebuildRecord)
+        # What is only held open now (a swap.vhdx in use, the hive loaded) is judged again by the rebuild, after the writers stop and
+        # the companion's distribution ends (d81efffe C5); with any other item everything refuses here, in one list.
+        $pending = @($refusals | Where-Object { $_ -clike 'VHDX_IN_USE:*' } | ForEach-Object { $_.Substring(12) })
+        if (@($refusals | Where-Object { $_ -cnotlike 'VHDX_IN_USE:*' -and $_ -cne 'HIVE_STILL_LOADED' }).Count) { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' $refusals }
+        $context['swapVhdxPending'] = $pending
+        $context.companionProfileRebuild = @{ sid = $companionSid; profileDirectory = $profile; evidence = (Get-Key $unloadable 'evidence')
+          staleSwapVhdx = @($context['staleSwapVhdx'] | Where-Object { $null -ne $_ }); swapVhdxPending = $pending }
+      }
+    } catch { $failures.Add($_) }
+    # Only a qualified record says the disk is a registered distribution this node must not leave behind;
+    # moved or copied (disk there, no registration) is the normal half-finished move. Under the rebuild the zero
+    # rows are the fact itself (the registration lives in the hive being rebuilt): the directory goes to the
+    # cleanup entries below instead.
+    try {
+      if ($record -and $record.stage -ceq 'qualified' -and -not $rebuilding -and
+          -not @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $record.companionSid }).Count -and
+          (Get-FleetPathItem $record.target)) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
+    } catch { $failures.Add($_) }
   }
-  # Only a qualified record says the disk is a registered distribution this node must not leave behind;
-  # moved or copied (disk there, no registration) is the normal half-finished move. Under the rebuild the zero
-  # rows are the fact itself (the registration lives in the hive being rebuilt): the directory goes to the
-  # cleanup entries below instead.
-  if ($record -and $record.stage -ceq 'qualified' -and -not $context.companionProfileRebuild -and
-      -not @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $record.companionSid }).Count -and
-      (Get-FleetPathItem $record.target)) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
-  foreach ($service in @(Get-FleetServices)) { Assert-FleetServiceOwnership $service }
-  foreach ($rule in @(Get-FleetFirewallRules)) { Assert-FleetFirewallOwnership $rule }
-  if ($context['preflightCleanup']) { & $context.preflightCleanup $context }
-  $carry = Save-FleetConnectionCarriers $context
-  if ($context['checkConnection']) {
-    $connection = & $context.checkConnection $context $carry
-    if (-not $record) { $context.companionWsl = Get-Key $connection 'companionWsl' }
+  $owned = @()
+  try { $owned = @(@(Get-FleetServices) | ForEach-Object { ,@('service', $_) }) + @(@(Get-FleetFirewallRules) | ForEach-Object { ,@('firewall', $_) }) } catch { $failures.Add($_) }
+  foreach ($item in $owned) {
+    try { if ($item[0] -ceq 'service') { Assert-FleetServiceOwnership $item[1] } else { Assert-FleetFirewallOwnership $item[1] } } catch { $failures.Add($_) }
   }
-  if ($context.companionWsl) {
-    $directory = Get-FleetRecordedCompanionCleanupDirectory $context.companionWsl $facts.wsl
-    $null = @(Get-FleetCompanionWslCleanupEntries $directory)
+  if ($context['preflightCleanup']) { try { & $context.preflightCleanup $context } catch { $failures.Add($_) } }
+  # d81efffe C7: what the companion switch would refuse after the install and prepare do not repair, judged before the cleanup. The
+  # judgement is companion-headless.ps1's own; when it cannot be read it is not judged here (the switch judges it again).
+  $context['companionSwitchStanding'] = $null
+  if ($context['checkCompanionSwitchStanding']) {
+    $standing = $null
+    try { $standing = & $context.checkCompanionSwitchStanding ([string]$companionSid) } catch { $context['companionSwitchStanding'] = @{ error = [string]$_.Exception.Message } }
+    if ($standing) {
+      $context['companionSwitchStanding'] = $standing
+      $left = @($standing.refusals | Where-Object { $_ })
+      if ($left.Count) { $failures.Add([Management.Automation.ErrorRecord]::new([InvalidOperationException]::new('COMPANION_SWITCH_STANDING_REFUSED:' + ($left -join ',')), 'standing', 'InvalidOperation', $null)) }
+    }
+  }
+  # d81efffe C8: an inherited resident rule cannot be removed from the CI root; refused here instead of after the distribution went.
+  try { if (@(Get-FleetResidentRootAceRules | Where-Object { $_.IsInherited }).Count) { throw 'FLEET_RESIDENT_ACE_INHERITED' } } catch { $failures.Add($_) }
+  $carry = $null; $carried = $false
+  try { $carry = Save-FleetConnectionCarriers $context; $carried = $true } catch { $failures.Add($_) }
+  if ($carried -and $context['checkConnection']) {
+    try {
+      $connection = & $context.checkConnection $context $carry
+      if (-not $record) { $context.companionWsl = Get-Key $connection 'companionWsl' }
+    } catch { $failures.Add($_) }
+  }
+  if ($factsKnown -and $context.companionWsl) {
+    try {
+      $directory = Get-FleetRecordedCompanionCleanupDirectory $context.companionWsl $facts.wsl
+      $null = @(Get-FleetCompanionWslCleanupEntries $directory)
+    } catch { $failures.Add($_) }
+  }
+  if ($failures.Count -eq 1) { throw $failures[0] }
+  if ($failures.Count) {
+    $codes = @(); $lines = @()
+    foreach ($f in $failures) {
+      $message = [string]$f.Exception.Message
+      $code = [string]$f.Exception.Data['StageFailureCode']
+      if (-not $code) { $code = $(if ($message -cmatch '^[A-Z][A-Z0-9_]+(?::[A-Z0-9_,:]+)?') { $Matches[0] } else { 'FLEET_CLEANUP_PREFLIGHT_ITEM_FAILED' }) }
+      # d81efffe R3: the refused entries FLEET_WSL_CLEANUP_ENTRY_REFUSED carries are part of the one answer too, as
+      # Get-StageFailure keeps them when the item stands alone (the first 30, redacted like every other line).
+      if ($f.Exception.Data.Contains('FleetWslCleanupEntries')) {
+        $message = $message + ' found=' + (ConvertTo-Json -InputObject @($f.Exception.Data['FleetWslCleanupEntries'] | Select-Object -First 30) -Compress)
+      }
+      $codes += $code; $lines += (Protect-FleetDebugText $message)
+    }
+    $code = 'FLEET_CLEANUP_PREFLIGHT_REFUSED:' + ($codes -join ';')
+    $failure = [InvalidOperationException]::new($code + ' items=' + (ConvertTo-Json -InputObject @($lines) -Compress))
+    $failure.Data['StageFailureCode'] = $code
+    $failure.Data['FleetRefusalCodes'] = $codes
+    $failure.Data['FleetRefusalLines'] = $lines
+    throw $failure
   }
   $facts
 }
@@ -2902,6 +3029,138 @@ function Invoke-FleetCleanup($context) {
   [IO.File]::Delete($sidecar)
   Remove-FleetProductPaths
   Write-FleetLifecycleProgress 'cleanup' 'step-end' 'product-paths'
+}
+
+# d81efffe K1-K9: the node's facts, read-only, each item {ok, code}; the probe of 25282558 (fleet-facts.mjs) and the elevated stage read
+# the same function. Nothing here throws: an aid that fails is only not done.
+function Get-FleetFactsList($value) { if ($null -eq $value) { return ,@() }; ,@($value) }
+function Get-FleetFactsCode($record) { $m = [string]$record.Exception.Message; if ($m -cmatch '^[A-Z][A-Z0-9_:./-]{1,199}$') { $m } else { $record.Exception.GetType().FullName } }
+
+function Get-FleetNodeFacts {
+  $facts = [ordered]@{}
+  $companionSid = $null
+  try {
+    $inventory = Get-FleetInventory ([Collections.Generic.List[object]]::new())
+    $unloadable = Get-Key $inventory 'companionHiveUnloadable'
+    $evidence = Get-Key $unloadable 'evidence'
+    $companionSid = [string](Get-Key $inventory 'companionSid')
+    $facts.inventory = [ordered]@{ ok = $true; code = $null; complete = [bool](Get-Key $inventory 'complete')
+      residue = (Get-FleetFactsList (Get-Key $inventory 'residue')); unknown = (Get-FleetFactsList (Get-Key $inventory 'unknown'))
+      companionWslFailure = (Get-Key $inventory 'companionWslFailure'); companionSid = $(if ($companionSid) { $companionSid } else { $null })
+      companionHiveUnloadable = $(if ($unloadable) { [ordered]@{ sid = (Get-Key $unloadable 'sid'); profileDirectory = (Get-Key $unloadable 'profileDirectory')
+        originalRc = (Get-Key $evidence 'originalRc'); retryRc = (Get-Key $evidence 'retryRc'); copyRc = (Get-Key $evidence 'copyRc')
+        refusalClass = (Get-Key $evidence 'refusalClass') } } else { $null })
+      wsl = @(@(Get-Key $inventory 'wsl') | Where-Object { $_ } | ForEach-Object { [ordered]@{ name = [string]$_.name; kind = [string]$_.kind; ownerSid = [string]$_.ownerSid; basePath = [string]$_.basePath } }) }
+  } catch {
+    $facts.inventory = [ordered]@{ ok = $false; code = (Get-FleetFactsCode $_); complete = $null; residue = $null; unknown = $null
+      companionWslFailure = $null; companionSid = $null; companionHiveUnloadable = $null; wsl = $null }
+  }
+  if (-not $companionSid) {
+    try { $companionSid = [string](Get-LocalUser -Name $FleetResources.account -ErrorAction Stop).SID.Value } catch { $companionSid = $null }
+  }
+  $profile = $null
+  if ($companionSid) { try { $profile = [string](Get-FleetProfileDirectory $companionSid) } catch { $profile = $null } }
+  $facts.hive = [ordered]@{ ok = $false; code = 'NO_COMPANION_PROFILE'; sid = $companionSid; profileDirectory = $profile; rc = $null }
+  if ($profile) {
+    try {
+      Initialize-FleetHiveLoader
+      $load = Invoke-FleetRegLoadAppKey (Join-Path $profile 'NTUSER.DAT') 0x20019
+      if ($null -ne $load.handle) { $load.handle.Dispose() }
+      $facts.hive.ok = $true; $facts.hive.code = $null; $facts.hive.rc = [int]$load.rc
+    } catch { $facts.hive.code = (Get-FleetFactsCode $_) }
+  }
+  $facts.profileVhdx = [ordered]@{ ok = $false; code = 'NO_COMPANION_PROFILE'; complete = $null; paths = $null }
+  if ($profile) {
+    try { $scan = Get-FleetProfileVhdxScan $profile; $facts.profileVhdx = [ordered]@{ ok = $true; code = $null; complete = [bool]$scan.complete; paths = (Get-FleetFactsList $scan.paths) } }
+    catch { $facts.profileVhdx.code = (Get-FleetFactsCode $_) }
+  }
+  $facts.companionAccount = [ordered]@{ ok = $false; code = 'NO_COMPANION_ACCOUNT'; comment = $null; administrator = $null; local = $null; caller = $null }
+  $facts.profilePin = [ordered]@{ ok = $false; code = 'NO_COMPANION_ACCOUNT'; profileDirectory = $null }
+  $facts.hiveLoaded = [ordered]@{ ok = $false; code = 'NO_COMPANION_PROFILE'; loaded = $null }
+  if ($companionSid) {
+    try { $a = Get-FleetCompanionAccountFacts $companionSid
+      $facts.companionAccount = [ordered]@{ ok = $true; code = $null; comment = [string]$a.comment; administrator = [bool]$a.administrator; local = [bool]$a.local; caller = [bool]$a.caller } }
+    catch { $facts.companionAccount.code = (Get-FleetFactsCode $_) }
+    try { $facts.profilePin = [ordered]@{ ok = $true; code = $null; profileDirectory = [string](Get-FleetCompanionProfilePin $companionSid) } }
+    catch { $facts.profilePin.code = (Get-FleetFactsCode $_) }
+    if ($profile) {
+      try { $facts.hiveLoaded = [ordered]@{ ok = $true; code = $null; loaded = [bool](Test-FleetHiveLoaded $companionSid $profile) } }
+      catch { $facts.hiveLoaded.code = (Get-FleetFactsCode $_) }
+    }
+  }
+  try { Assert-FleetNoUpgradeInFlight; $facts.upgradeRefusal = [ordered]@{ ok = $true; code = $null } }
+  catch { $facts.upgradeRefusal = [ordered]@{ ok = $false; code = (Get-FleetFactsCode $_) } }
+  $services = @(); $firewall = @()
+  try { foreach ($s in @(Get-FleetServices)) { try { Assert-FleetServiceOwnership $s; $services += [ordered]@{ name = [string]$s.Name; ok = $true; code = $null } }
+    catch { $services += [ordered]@{ name = [string]$s.Name; ok = $false; code = (Get-FleetFactsCode $_) } } } }
+  catch { $services += [ordered]@{ name = $null; ok = $false; code = (Get-FleetFactsCode $_) } }
+  try { foreach ($r in @(Get-FleetFirewallRules)) { try { Assert-FleetFirewallOwnership $r; $firewall += [ordered]@{ name = [string]$r.Name; ok = $true; code = $null } }
+    catch { $firewall += [ordered]@{ name = [string]$r.Name; ok = $false; code = (Get-FleetFactsCode $_) } } } }
+  catch { $firewall += [ordered]@{ name = $null; ok = $false; code = (Get-FleetFactsCode $_) } }
+  $facts.ownership = [ordered]@{ services = $services; firewall = $firewall }
+  $facts.ciRoot = [string]$FleetResources.ciRoot
+  $facts.journalRoot = [string]$FleetResources.journalRoot
+  $facts
+}
+
+# The elevated stage's facts (one line in its Result file, which the operator reads without elevation): the node's facts above and
+# K1 the last launch's companion-switch code, K2 the carried connection's companionWsl and rpcSite (other files by name only), K3 each
+# profile swap.vhdx's state and whether vmmemWSL runs, K5 the switch's standing, K6 the resident rules on the CI root and the kept roots,
+# K8 whether the companion's gh files exist. No token, key or file content beyond those two keys. Never throws.
+function Get-FleetElevatedFacts($context) {
+  $out = [ordered]@{ contract = 'clued.independent-ci.elevated-facts/1'; at = [DateTimeOffset]::UtcNow.ToString('o') }
+  try { $node = Get-FleetNodeFacts } catch { $node = [ordered]@{ ok = $false; code = (Get-FleetFactsCode $_) } }
+  $out.node = $node
+  $sid = [string](Get-Key (Get-Key $node 'hive') 'sid')
+  $profile = [string](Get-Key (Get-Key $node 'hive') 'profileDirectory')
+  $out.launcher = [ordered]@{ ok = $false; code = 'NO_LAUNCH'; file = $null; status = $null; switchCode = $null }
+  try {
+    $file = @(Get-ChildItem -LiteralPath $FleetResources.journalRoot -Filter 'launcher-*.jsonl' -File -ErrorAction Stop | Sort-Object LastWriteTimeUtc -Descending)[0]
+    if ($file) {
+      $verdict = Get-LauncherVerdict $true (Read-StageResult $file.FullName).last
+      $out.launcher = [ordered]@{ ok = $true; code = $null; file = $file.Name; status = $verdict.status; switchCode = $verdict['code'] }
+    }
+  } catch { $out.launcher.code = (Get-FleetFactsCode $_) }
+  $out.connection = [ordered]@{ ok = $false; code = 'NO_CARRY'; directory = $null; companionWsl = $null; rpcSite = $null; files = $null }
+  try {
+    $carry = @(Get-ChildItem -LiteralPath $FleetResources.journalRoot -Filter 'connection-*' -Directory -ErrorAction Stop | Sort-Object LastWriteTimeUtc -Descending)[0]
+    if ($carry) {
+      $meta = Read-FleetConnectionJson (Join-Path $carry.FullName 'metadata.json')
+      $out.connection = [ordered]@{ ok = $true; code = $null; directory = $carry.Name; companionWsl = (Get-Key $meta 'companionWsl'); rpcSite = (Get-Key $meta 'rpcSite')
+        files = @(Get-ChildItem -LiteralPath $carry.FullName -Force -ErrorAction Stop | ForEach-Object { $_.Name }) }
+    }
+  } catch { $out.connection.code = (Get-FleetFactsCode $_) }
+  $out.swap = [ordered]@{ ok = $false; code = 'NO_COMPANION_PROFILE'; paths = $null; vmmemWsl = $null }
+  try {
+    $out.swap.vmmemWsl = @(Get-Process -Name 'vmmemWSL' -ErrorAction SilentlyContinue).Count -gt 0
+    if ($profile) {
+      $out.swap.paths = @(@(Get-Key (Get-Key $node 'profileVhdx') 'paths') | Where-Object { $_ } | ForEach-Object { [ordered]@{ path = [string]$_; stale = [bool](Test-FleetStaleSwapVhdx $_ $profile); state = (Get-FleetProfileVhdxState $_) } })
+      $out.swap.ok = $true; $out.swap.code = $null
+    }
+  } catch { $out.swap.code = (Get-FleetFactsCode $_) }
+  $out.standing = [ordered]@{ ok = $false; code = 'NO_SEAM'; standing = $null; refusals = $null }
+  if ($context -and $context['checkCompanionSwitchStanding']) {
+    try { $s = & $context.checkCompanionSwitchStanding $sid; $out.standing = [ordered]@{ ok = $true; code = $null; standing = @($s.standing); refusals = @($s.refusals) } }
+    catch { $out.standing.code = (Get-FleetFactsCode $_) }
+  }
+  $out.ace = [ordered]@{ ok = $false; code = $null; rules = $null; keptRoots = $null }
+  try {
+    $out.ace.rules = @(Get-FleetResidentRootAceRules | ForEach-Object { [ordered]@{ sid = $_.IdentityReference.Value; rights = [string]$_.FileSystemRights; inherited = [bool]$_.IsInherited } })
+    $out.ace.keptRoots = @(Get-ChildItem -LiteralPath $FleetResources.ciRoot -Filter 'resident-uninstalled-*' -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    $out.ace.ok = $true
+  } catch { $out.ace.code = (Get-FleetFactsCode $_) }
+  $out.gh = [ordered]@{ ok = $false; code = 'NO_COMPANION_PROFILE'; hostsYml = $null; gitconfig = $null }
+  if ($profile) {
+    try { $out.gh = [ordered]@{ ok = $true; code = $null; hostsYml = (Test-Path -LiteralPath (Join-Path $profile $FleetResources.companionLogin) -PathType Leaf)
+      gitconfig = (Test-Path -LiteralPath (Join-Path (Get-FleetCompanionGhDirectory $profile) 'home\.gitconfig') -PathType Leaf) } }
+    catch { $out.gh.code = (Get-FleetFactsCode $_) }
+  }
+  $out
+}
+
+function Get-FleetElevatedFactsLine($context) {
+  try { ConvertTo-Json -InputObject (Get-FleetElevatedFacts $context) -Compress -Depth 8 }
+  catch { '{"contract":"clued.independent-ci.elevated-facts/1","code":"ELEVATED_FACTS_UNWRITABLE"}' }
 }
 
 function Get-FleetStepState([string]$step, $context) {

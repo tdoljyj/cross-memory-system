@@ -933,7 +933,9 @@ function Get-LauncherVerdict([bool]$firstInstall, $terminal) {
     return [ordered]@{ status = 'BOOTSTRAP_LAUNCHER_ENDED'; code = $(if ($code -is [string] -and $code.Length) { $code } else { $null }); companionSwitch = $ch; next = $null }
   }
   if ($firstInstall -and $ch -cne 'COMPANION_HEADLESS_QUALIFIED') {
-    return [ordered]@{ status = 'BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE'; code = $(if ($ch) { $ch } else { $null }); companionSwitch = $ch
+    $r = Get-Key $chh 'result'; $e = [string](Get-Key $chh 'error')
+    $c = @(@($ch; $(if ($e -cmatch '^[A-Z][A-Z0-9_]+') { $Matches[0] }); [string](Get-Key $r 'failed'); (@(Get-Key (Get-Key $r 'preflight') 'refusals') -join ',')) | ? { $_ } | Select -Unique) -join ':'
+    return [ordered]@{ status = 'BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE'; code = $(if ($c) { $c } else { $null }); companionSwitch = $ch
       next = 'installed and verified, but the distribution is still the operator''s: the companion switch (the installed rearm-resident.ps1 -CompanionAccount -WslVhdxDirectory <facts.companionWsl.vhdxDirectory>, elevated) has to pass; see companion-headless-report.json of this launch' }
   }
   [ordered]@{ status = 'BOOTSTRAP_DONE'; companionSwitch = $ch; next = $null }
@@ -1902,19 +1904,6 @@ function Get-BootstrapUpgradeRoute($run) {
   if ($upgradeStatus -ceq 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL' -or (Get-Key $run.last 'code') -ceq 'NODE_HAS_NO_INSTALL_FIRST_INSTALL_PATH') { return 'Reinstall' }
   if ($run.exit -eq 0 -and $upgradeStatus -cin @('FLEET_NODE_ALREADY_AT_THIS_PACKAGE','FLEET_NODE_UPGRADE_IN_PROGRESS','FLEET_NODE_UPGRADE_REQUESTED')) { return 'Complete' }
   'Refused'
-}
-
-function Confirm-FleetStagePreview($preview, $context, [string]$receipt, [bool]$zeroNodeConsent, $delivery) {
-  Assert-FleetPreview $preview $context
-  if ($receipt -and $receipt -cne $preview.previewReceipt) { throw 'FLEET_MAINTENANCE_PREVIEW_REFUSED' }
-  if ($delivery -and ($context.nodeConnection.nodeId -cne $delivery.nodeId -or ($preview.healthyPeers -gt 0) -ne $delivery.hasPeer)) {
-    throw 'FLEET_REINSTALL_PREVIEW_CHANGED'
-  }
-  if ($preview.healthyPeers -eq 0 -and (-not $zeroNodeConsent -or $receipt -cne $preview.previewReceipt)) {
-    throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT'
-  }
-  $context.previewReceipt = $preview.previewReceipt
-  $context.zeroNodeConsent = $zeroNodeConsent -and $receipt -ceq $preview.previewReceipt
 }
 
 function Get-FleetSealedInstallPins($fingerprint, [string]$assets, [string]$residentTree) {
@@ -3165,6 +3154,8 @@ function Invoke-Stage {
             $context.version -cne $delivery.targetFingerprint.version) { throw 'FLEET_REINSTALL_SUBJECT_CHANGED' }
         $context.reinstallOperation = $ReinstallOperation
       }
+      # d81efffe K1-K9: the node's facts before anything is removed, for the operator (never throws)
+      Add-ResultLine $out (Get-FleetElevatedFactsLine $context)
       $p1 = Join-Path $residentTree 'windows\first-install-host.ps1'
       $p1Args = @('-File', $p1, '-Tree', (Join-Path $stageDir 'tree'), '-PrereqDirectory', $PrereqDirectory,
         '-PrereqManifest', $protected.manifest, '-PrereqManifestSha256', $PrereqManifestSha256, '-KitSha256', $KitSha256, '-ToolchainNodeSha256', $ToolchainNodeSha256,

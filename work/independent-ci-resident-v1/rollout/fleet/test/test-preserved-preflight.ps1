@@ -219,6 +219,9 @@ function Get-Acl([string]$LiteralPath, $ErrorAction) {
   $security.SetSecurityDescriptorSddlForm("O:SYG:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;$controllerSidFixture)")
   $security
 }
+# d81efffe C8: the preflight now collects every refusal, so the inherited-ACE check reads the CI root ACL on every round;
+# this fixture checks the preserved connection only and its CI root holds no resident rule.
+function Get-FleetResidentRootAceRules {}
 function Invoke-FleetNodeRpc($Connection, $Rpc, $InputData) {
   Require ($Rpc -ceq 'clued_ci_connection_self_v1') 'FIXTURE_LIVE_RPC_FORBIDDEN'
   @{status='ok'; contract='clued.ci.connection-self/1'; binding_id=$binding; node=@{node_id=$nodeId; binding_generation=3}}
