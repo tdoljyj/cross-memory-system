@@ -9,7 +9,11 @@ import time
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/phase2-qualification/controller.py"
+REPO = Path(__file__).resolve().parents[1]
+# B8-A1 过渡：scripts/phase2-qualification/** 可能已挪进 archive/（逐文件判断）；先找 archive/X，不存在再用 X。
+SCRIPT = next((REPO / candidate for candidate in (Path("archive/scripts/phase2-qualification/controller.py"),
+                                                   Path("scripts/phase2-qualification/controller.py"))
+               if (REPO / candidate).exists()), REPO / "scripts/phase2-qualification/controller.py")
 SPEC = importlib.util.spec_from_file_location("controller_candidate", SCRIPT)
 controller = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(controller)

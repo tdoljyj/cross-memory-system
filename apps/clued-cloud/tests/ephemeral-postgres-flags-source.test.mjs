@@ -13,7 +13,8 @@ const root = path.resolve(here, '../../..');
 const self = path.relative(root, fileURLToPath(import.meta.url)).split(path.sep).join('/');
 const TARGET = path.join(root, 'apps/clued-cloud/tests/cluster-cleanup.mjs');
 // Frozen evidence and historical snapshots are copies of past runs; they are not edited.
-const SKIP_DIRS = new Set(['node_modules', '.git', 'development', 'artifacts', 'history', 'evidence', 'readable']);
+// 'archive' 是 B8-A1 过渡期挪出的历史树，同样不再当活代码扫描。
+const SKIP_DIRS = new Set(['node_modules', '.git', 'development', 'artifacts', 'archive', 'history', 'evidence', 'readable']);
 const SOURCE_FILE = /\.(mjs|js|ts)$/;
 const TESTS_DIRECTORY = 'apps/clued-cloud/tests/';
 

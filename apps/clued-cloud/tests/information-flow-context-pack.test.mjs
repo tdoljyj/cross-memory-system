@@ -9,7 +9,6 @@ import test from 'node:test';
 import { build } from 'esbuild';
 import { Tiktoken, getEncodingNameForModel } from 'js-tiktoken/lite';
 import o200kBase from 'js-tiktoken/ranks/o200k_base';
-import { serialize } from '../../../scripts/phase2-qualification/minimum-context-compiler/compiler.mjs';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // Information Flow M0-D slice S4 without a database: the tokenizer binding,
@@ -17,6 +16,9 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(root, '../..');
+// B8-A1 过渡：scripts/phase2-qualification/** 可能还在原处，也可能已挪进 archive/（逐文件判断，先找 archive/）。
+const qualificationFile = (rel) => [path.join(repoRoot, 'archive', rel), path.join(repoRoot, rel)].find((file) => existsSync(file)) ?? path.join(repoRoot, rel);
+const { serialize } = await import(pathToFileURL(qualificationFile('scripts/phase2-qualification/minimum-context-compiler/compiler.mjs')).href);
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const TOKENIZER = { package: 'js-tiktoken', version: '1.0.21', encoding: 'o200k_base', model_mapping: 'gpt-4.1-2025-04-14' };
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
@@ -79,7 +81,7 @@ async function withStorage(handler, run) {
 }
 
 test('the installed tokenizer matches TokenizerBinding.json and the pinned ranks digest', async () => {
-  const binding = JSON.parse(await fs.readFile(path.join(repoRoot,
+  const binding = JSON.parse(await fs.readFile(qualificationFile(
     'scripts/phase2-qualification/minimum-context-compiler/TokenizerBinding.json'), 'utf8'));
   assert.deepEqual([binding.package, binding.version, binding.encoding, binding.actual_library_model_mapping],
     [TOKENIZER.package, TOKENIZER.version, TOKENIZER.encoding, TOKENIZER.model_mapping]);

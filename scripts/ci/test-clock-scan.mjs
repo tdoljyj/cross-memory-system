@@ -33,6 +33,31 @@ export const DEBT_FILE = 'config/test-clock-debt.txt';
 export const ALLOW_FILE = 'scripts/ci/test-clock-allow.json';
 export const ALLOW_KINDS = Object.freeze(['sleep', 'elapsedMs', 'child-timeout', 'ps', 'py']);
 export const RECORD_SHOWN = 20;
+// B8-A1 过渡：这 14 个位置逐段从旧路径 X 挪到 archive/X（逐文件判断）。清单里新旧位置各一条，同一个文件在
+// 任一位置存在就算在；基准按同义位置对比（旧位置的清单行对比 archive/ 下的文件，反之亦然）。
+export const ARCHIVED_LOCATIONS = [
+  'artifacts/README.md',
+  'artifacts/clued-validation/',
+  'artifacts/v17-audit-inputs-20260904/',
+  'docs/clued-two-level-views/',
+  'docs/execution-plans/',
+  'docs/history/',
+  'docs/maintenance/beamingface-branding.md',
+  'docs/maintenance/kooyumi-ci-check-cutover.md',
+  'docs/r3-gate0/',
+  'docs/r3-gate1/',
+  'docs/r3-gate3/',
+  'docs/r5-kernel/',
+  'docs/r5.1/',
+  'scripts/phase2-qualification/',
+];
+export function locationMirror(file) {
+  const archived = file.startsWith('archive/');
+  const bare = archived ? file.slice('archive/'.length) : file;
+  const covered = ARCHIVED_LOCATIONS.some((place) => (place.endsWith('/') ? bare.startsWith(place) : bare === place));
+  return covered ? (archived ? bare : 'archive/' + file) : null;
+}
+export const locationsOf = (file) => [file, locationMirror(file)].filter(Boolean);
 
 // Test code: what the guard treats as test code (a *.test.* file or a file under a test, tests or fixtures directory), plus
 // Python and PowerShell test files.
@@ -242,14 +267,19 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
     }
   }
   const listed = new Set(head.files);
-  const baseTexts = baseList ? readAtCommit(root, base, head.files.filter((file) => baseList.includes(file)), { git }) : new Map();
   const baseSet = new Set(baseList ?? []);
+  // B8-A1 过渡：基准里的同义位置（旧位置或 archive/）；基准文本按旧路径读。
+  const atBase = (file) => (baseSet.has(file) ? file : locationsOf(file).find((place) => baseSet.has(place)) ?? file);
+  const baseTexts = baseList ? readAtCommit(root, base, [...new Set(head.files.map(atBase).filter((place) => baseSet.has(place)))], { git }) : new Map();
   for (const file of head.files) {
-    if (baseList && !baseSet.has(file)) {
+    const before = atBase(file);
+    if (baseList && !baseSet.has(before)) {
       problems.push(`${file}: test-clock debt grew (the base commit's ${DEBT_FILE} does not list it); fix the test instead`);
       continue;
     }
-    const found = scanOf(file);
+    // 文件可能在同义的另一位置（旧位置或 archive/）。
+    const live = locationsOf(file).find((place) => read(place) !== null) ?? file;
+    const found = scanOf(live);
     if (!found) {
       problems.push(`${file}: listed in ${DEBT_FILE} but not a test file here; remove the line`);
       continue;
@@ -258,14 +288,14 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
     if (hits === 0) {
       // A test that runs a listed helper's use carries that debt too (the guard lets the helper through only for a listed
       // test): its line stays while it imports a listed file with a use, and goes once that file is clear.
-      if (!importsDebt(file, { read, listed, hitsOf: (other) => debtHits(scanOf(other) ?? {}) })) {
+      if (!importsDebt(live, { read, listed, hitsOf: (other) => debtHits(scanOf(other) ?? {}) })) {
         problems.push(`${file}: no real-clock use left; remove the line from ${DEBT_FILE}`);
       }
       continue;
     }
-    if (typeof baseTexts.get(file) === 'string') {
-      const before = debtHits(scanSource(baseTexts.get(file), testFileKind(file)));
-      if (hits > before) problems.push(`${file}: real-clock uses grew from ${before} to ${hits}; a listed file only sheds them`);
+    if (typeof baseTexts.get(before) === 'string') {
+      const had = debtHits(scanSource(baseTexts.get(before), testFileKind(file)));
+      if (hits > had) problems.push(`${file}: real-clock uses grew from ${had} to ${hits}; a listed file only sheds them`);
     }
   }
   const allowText = read(ALLOW_FILE);
@@ -309,7 +339,9 @@ export function debtListOf(root, { git = spawnSync } = {}) {
     }
   };
   const hit = new Set(testFiles(root, { git }).filter((file) => debtHits(scanSource(read(file), testFileKind(file))) > 0));
-  const borrowers = parseDebt(read(DEBT_FILE) ?? '').files.filter((file) => !hit.has(file) && testFileKind(file)
+  // B8-A1 过渡：清单行可能指向同义的另一位置；按文件实际所在的位置读。
+  const liveOf = (file) => locationsOf(file).find((place) => read(place) !== null) ?? file;
+  const borrowers = parseDebt(read(DEBT_FILE) ?? '').files.map(liveOf).filter((file) => !hit.has(file) && testFileKind(file)
     && importsDebt(file, { read, listed: hit, hitsOf: () => 1 }));
   return [...hit, ...borrowers].sort();
 }

@@ -2,13 +2,18 @@ import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_I
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
-import { serialize } from '../../../scripts/phase2-qualification/minimum-context-compiler/compiler.mjs';
+// B8-A1 过渡：scripts/phase2-qualification/** 可能还在原处，也可能已挪进 archive/（逐文件判断，先找 archive/）。
+const compilerFile = ['../../../archive/scripts/phase2-qualification/minimum-context-compiler/compiler.mjs',
+  '../../../scripts/phase2-qualification/minimum-context-compiler/compiler.mjs']
+  .find((file) => fsSync.existsSync(fileURLToPath(new URL(file, import.meta.url))));
+const { serialize } = await import(compilerFile);
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';

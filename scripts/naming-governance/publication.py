@@ -30,6 +30,14 @@ ACTIVATION_CONTRACT = "clued.phase2.activation-reference/v1"
 EXECUTION_CONTRACT = "clued.phase2.ci-execution/v1"
 TARGET = Path("development/authority-index/phase2/Activation.json")
 RECEIPTS = Path("artifacts/clued-validation/phase2-publication-receipts")
+# B8-A1 过渡：artifacts/** 可能还在原处，也可能已挪进 archive/（逐文件判断）。回执目录先找 archive/ 下的同义位置，
+# 不存在再用旧位置；旧位置常量保留，所有写入与读取都经 receipts_dir。
+ARCHIVED_RECEIPTS = Path("archive") / RECEIPTS
+
+
+def receipts_dir(repo_root):
+    root = Path(repo_root)
+    return ARCHIVED_RECEIPTS if (root / ARCHIVED_RECEIPTS).exists() else RECEIPTS
 SOURCE_INDEX = "development/authority-index/phase2/SourceIndex.json"
 GATES = ("candidate_identity", "manifest_integrity", "provenance", "product_increment_input")
 BASE_CORE = {"public-mcp-protocol", "public-mcp-behavior", "gitleaks", "trivy"}
@@ -547,7 +555,7 @@ def publication_directories(repo_root):
     root = Path(repo_root).resolve(strict=True)
     handles, held = [], set()
     try:
-        for relative_dir in (TARGET.parent, RECEIPTS):
+        for relative_dir in (TARGET.parent, receipts_dir(root)):
             chain = [root]
             for part in relative_dir.parts:
                 chain.append(chain[-1] / part)
@@ -568,7 +576,7 @@ def publication_directories(repo_root):
                 held.add(directory)
         # All ancestors are now stable, including both final output parents.
         target_path(root)
-        target_path(root, RECEIPTS)
+        target_path(root, receipts_dir(root))
         yield root
     finally:
         for handle in reversed(handles):
@@ -603,7 +611,7 @@ def _publish_guarded(policy, api, repo_root, selector, expected_current):
                  "stale activation sequence; rollback requires separate authorized policy/event")
         raw = canonical(activation)
         # Record the derived event before the atomic switch. It has no independent approval authority.
-        events = target_path(repo_root, RECEIPTS)
+        events = target_path(repo_root, receipts_dir(repo_root))
         need(not events.is_symlink() and not (hasattr(events, "is_junction") and events.is_junction()),
              "publication receipts path escape")
         events.mkdir(parents=True, exist_ok=True)
