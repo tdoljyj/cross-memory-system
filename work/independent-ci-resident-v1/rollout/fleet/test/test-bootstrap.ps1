@@ -2112,6 +2112,22 @@ if ($null -ne $inventoryReport) {
 }
 Yes ($null -ne $inventoryReport -and -not $inventoryGuarded -and
   $stageBody -match "Get-Key \`$context 'debugInventoryFailures'") 'l4:formal-failure-carries-inventory-failures'
+# The failure report carries the inventory items as they are, one item or several, and never throws (task fa6c69d0):
+# Get-Key unrolls a List, so the report may not call List methods on what it returns.
+$inventoryLines = @($stageBody -split "`n" | Where-Object { $_ -match '^\s*(\$inventoryFailures = |if \(\$inventoryFailures)' })
+Yes ($inventoryLines.Count -eq 2) 'l4:inventory-report-lines-found'
+$inventoryReportBlock = [scriptblock]::Create(($inventoryLines -join "`n"))
+foreach ($items in @(@(), @('python: missing'), @('python: missing', 'node: version'))) {
+  $got = & {
+    $context = @{ debugInventoryFailures = New-Object 'Collections.Generic.List[object]' }
+    foreach ($i in $items) { $context.debugInventoryFailures.Add($i) }
+    $f = @{}
+    try { . $inventoryReportBlock; if ($f.Contains('inventoryFailures')) { 'set:' + (@($f['inventoryFailures']) -join '|') } else { 'unset' } }
+    catch { 'threw:' + $_.Exception.Message }
+  }
+  $want = if ($items.Count) { 'set:' + ($items -join '|') } else { 'unset' }
+  Yes ($got -ceq $want) ('l4:inventory-report-' + $items.Count + '-items (got: ' + $got + ')')
+}
 Yes (Test-UacDeclined (New-Object InvalidOperationException('x', (New-Object ComponentModel.Win32Exception(1223))))) 'uac:declined'
 Yes (-not (Test-UacDeclined (New-Object ComponentModel.Win32Exception(2)))) 'uac:other-error'
 

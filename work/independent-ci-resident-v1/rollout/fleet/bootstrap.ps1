@@ -3464,8 +3464,8 @@ function Invoke-Stage {
   } catch {
     $f = Get-StageFailure $Stage $_.Exception
     # The formal path reports which inventory items failed, not only the debug round (task 98440358).
-    $inventoryFailures = Get-Key $context 'debugInventoryFailures'
-    if ($inventoryFailures) { $f.inventoryFailures = $inventoryFailures.ToArray() }
+    $inventoryFailures = @(Get-Key $context 'debugInventoryFailures' | Where-Object { $null -ne $_ })
+    if ($inventoryFailures.Count) { $f.inventoryFailures = $inventoryFailures }
     if ($DebugBase) {
       $f.message = Protect-FleetDebugText $f.message
       $f.error = Get-FleetDebugErrorDetails $_
