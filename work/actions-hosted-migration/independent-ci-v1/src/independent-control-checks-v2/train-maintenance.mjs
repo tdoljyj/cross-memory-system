@@ -58,7 +58,7 @@ import { admissionExternalIdV2, claimGeneration, makeJobV2, MAX_ATTEMPT_V2 } fro
 import { GreenLedger } from './green-ledger.mjs';
 import { closeGreenLedgerGroups } from './green-ledger-closed.mjs';
 import { APP_ID, evaluateFirstTrainQueue, factsValid } from './publisher.mjs';
-import { RULESET_UNREADABLE, RULESET_READ_FAILED, REQUIRED_CHECKS_UNREADABLE, appScansPinned, readMainRules, requiredCheckFailure } from './train-rules.mjs';
+import { RULESET_UNREADABLE, RULESET_READ_FAILED, REQUIRED_CHECKS_UNREADABLE, appScansPinned, readMainRules, requiredCheckFailure, TRAIN_ONLY_CHECKS } from './train-rules.mjs';
 import { decideShadow, frontPullFacts, requiredFailureExcused, requiredYieldReason, trainFacts, validateTrainFacts, NO_ACTIONS } from './train-facts.mjs';
 import { TrainShadowStore } from './train-shadow-store.mjs';
 import { TrainSweepStore } from './train-sweep-store.mjs';
@@ -106,6 +106,8 @@ const RUN_IN_FLIGHT = Object.freeze(['queued', 'in_progress', 'waiting', 'reques
 // 'runs_missing'）：这么久仍没有就按“未定”作废（TRAIN_CHECK_UNDETERMINED，成员留队）。取 GitHub merge queue 的默认
 // check_response_timeout_minutes。运行都已结束而没有结论的不等它：当拍重跑一次或作废（processSharedBatch）。
 export const TRAIN_CHECK_UNDETERMINED_AFTER_MS = 60 * 60_000;
+// 674630b7：批的必需检查全绿超过这么久、这一拍处理完批仍没进 main，带 facts.greenStale；这一拍没落成时入口判红叫醒。
+export const TRAIN_GREEN_NOT_LANDED_AFTER_MS = 30 * 60_000;
 export const GITHUB_ACTIONS_BOT_ID = 41898282;
 const SHA = /^[0-9a-f]{40}$/;
 const EPOCH = '1970-01-01T00:00:00.000Z';
@@ -289,7 +291,8 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     // 一拍没能前进又不属于等待：把原因带进 facts.reason，入口判红（train-maintenance.mjs#processSharedBatch 的 stall）。
     // 停放（托管兜底被拒，PLAN-train-hosted-fallback-20261205 2.4）：不判红，带进 facts.park，入口报进 beat_report。
     const parked = fx.park ? { ...out, facts: { ...out.facts, park: fx.park } } : out;
-    return fx.stall ? { ...parked, facts: { ...parked.facts, reason: fx.stall } } : parked;
+    const late = fx.greenStale ? { ...parked, facts: { ...parked.facts, greenStale: fx.greenStale } } : parked;
+    return fx.stall ? { ...late, facts: { ...late.facts, reason: fx.stall } } : late;
   };
   if (job.mode !== 'on') return facts('NOT_ON_DUTY', null);
   if (train?.protocolVersion !== TRAIN_PROTOCOL_VERSION || typeof train.command !== 'function'
@@ -409,6 +412,21 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const dueBatches = pending.work.filter(item => item.action === 'batch_acquire');
     const receiveMax = trainLanding.batchChain === true ? BATCH_MAX_LIMIT : 1;
     const seenBatches = new Set();
+    // 674630b7：在 processSharedBatch 之后统一判，它的每条返回路径（落地回执未结、成员还不可合并、作废、放行落地）都经过这里。
+    // 只是叫醒用的读取，读不出就不叫醒。
+    const noteGreenNotLanded = async batch => {
+      if (batch.state !== 'waiting_checks' || batch.stagingState !== 'settled' || typeof train.greenSince !== 'function') return;
+      // 暂存不到时限的批不可能绿了这么久，省掉这几次读取。
+      if (clock() - Date.parse(batch.checksStartedAt ?? '') <= TRAIN_GREEN_NOT_LANDED_AFTER_MS) return;
+      try {
+        const greenFor = clock() - await train.greenSince(batch);
+        // 落地回执对账可能就在这一拍落成了：main 已是 S 就不叫醒。
+        if (!(greenFor > TRAIN_GREEN_NOT_LANDED_AFTER_MS)) return;
+      const main = (await github.readBranchHead('main')).sha;
+      if (main === batch.testSha || await trainMainContains(github, batch.testSha, main) === true) return;
+        fx.greenStale = `TRAIN_GREEN_NOT_LANDED:pr=${batch.members[0].pr}:minutes=${Math.floor(greenFor / 60_000)}`;
+      } catch { /* 读不出：不叫醒 */ }
+    };
     const takeDue = async () => {
     while (dueBatches.length) {
       const dueBatch = dueBatches.shift();
@@ -427,6 +445,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
             testSha: batch.testSha, testTree: batch.treeSha, since: isoOf(clock()), attempt: 1,
             ...(batch.members.length > 1 ? { members: batch.members.map(({ pr, headSha }) => ({ pr, headSha })) } : {}) };
         } });
+      await noteGreenNotLanded(batch);
       if (openFrontBatch) return facts('OPEN_FRONT_BATCH');
       // 演练放弃（processSharedBatch）：批留着不归还，本拍按等待计，不再往下走（接手留给到期后的下一拍）。
       if (fx.drill) return await waiting('ACTIVE_BATCH');
@@ -2529,6 +2548,19 @@ export function sharedBatchEffects({ flat, landing, github, executorAppId = APP_
   return {
     stageBatch: flat.stageBatch,
     reconcileBatch: flat.reconcileBatch,
+    // S 全绿的时刻：必需检查（与 exactTrainChecksDecision 同一张清单、同样认钉住的 App）各自最新一次都成功时取最晚的完成时刻；
+    // 否则 NaN。
+    async greenSince(batch) {
+      const { rules } = await readMainRules(github, executorAppId);
+      const inventory = await github.readChecks(batch.testSha);
+      const required = rules.filter(r => r.type === 'required_status_checks').flatMap(r => r.parameters.required_status_checks)
+        .filter(c => !TRAIN_ONLY_CHECKS.includes(c.context));
+      const latest = required.map(c => runsOfRequired(inventory.checks, { context: c.context, pin: c.integration_id }, batch.testSha)
+        .reduce((a, check) => (!a || check.id > a.id ? check : a), null));
+      if (inventory.complete !== true || !latest.length || !latest.every(check => check?.status === 'completed' && check.conclusion === 'success'))
+        return NaN;
+      return Math.max(...latest.map(check => Date.parse(check.completed_at ?? '')));
+    },
     // 块 B′（PLAN-train-f-leftovers-20261203 B）：每种不是 ready/failed 的结果都带出“为什么”：
     //   落地资格读不到（没有落地端口、本执行者不在班/停摆/源码或资格不符）：不是这批的事，换批也落不了地 → 抛带码错误，这一拍判红
     //     （与 stageBatch 的 TRAIN_STAGING_NOT_QUALIFIED 同一判定）；main 规则读不出该认哪个 App 的检查同样抛 TRAIN_LANDING_RULES_MISSING。

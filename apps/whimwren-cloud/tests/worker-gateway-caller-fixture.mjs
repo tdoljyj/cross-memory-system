@@ -58,6 +58,8 @@ SCOPE_MIGRATIONS.push('20261231090000_work_next_v1.sql');
 SCOPE_MIGRATIONS.push('20261231100000_work_claim_requires_occupancy_v1.sql');
 // The board switch replaces functions the two steps above create.
 SCOPE_MIGRATIONS.push('20261231110000_task_board_switch_v1.sql');
+// The longer timeout alters the board switch function, so it follows the step that creates it.
+SCOPE_MIGRATIONS.push('20261231160000_task_board_switch_timeout_v1.sql');
 // The number reference migration calls the pattern function the recall migration creates, so it waits with the search list.
 SEARCH_MIGRATIONS.push('20261225014000_search_number_reference_v1.sql');
 export const CONNECTION_SELF_SIGNATURE = 'whimwren_ci_connection_self_v1(text,jsonb)';

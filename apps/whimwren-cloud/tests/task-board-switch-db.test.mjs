@@ -178,6 +178,13 @@ async function scene() {
 }
 
 // ---- tests ----
+test('切换函数自带 60 秒语句超时：登录角色的 8 秒不够搬完整个项目', async () => {
+  const { proconfig } = (await admin.query(
+    "select proconfig from pg_proc where oid = 'public.whimwren_task_board_switch_v1(jsonb)'::regprocedure")).rows[0];
+  assert.ok(proconfig.includes('statement_timeout=60s'), String(proconfig));
+  assert.ok(proconfig.some(entry => entry.startsWith('search_path=')), String(proconfig));
+});
+
 test('权限：只有登录的 Owner 调得动；agent 连接、匿名和网关都不行', async () => {
   const { id } = await scene();
   const signature = 'public.whimwren_task_board_switch_v1(jsonb)';
