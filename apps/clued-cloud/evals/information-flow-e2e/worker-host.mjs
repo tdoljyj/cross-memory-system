@@ -58,10 +58,10 @@ async function start(config) {
         env: Object.fromEntries(Object.entries({
           SUPABASE_URL: config.gatewayOrigin,
           SUPABASE_PUBLISHABLE_KEY: config.publishableKey,
-          CLUED_DB_GATEWAY_TOKEN: config.gatewayToken,
+          WHIMWREN_DB_GATEWAY_TOKEN: config.gatewayToken,
           PROJECT_VIEWS_V2: 'true',
           P5_TENANT_WRITES: 'false',
-          CLUED_ALLOWED_ORIGINS: config.allowedOrigins,
+          WHIMWREN_ALLOWED_ORIGINS: config.allowedOrigins,
         }).map(([name, value]) => [name, { type: 'text', value }])),
       },
       dev: { outboundService: { type: 'fetcher', handler: ledger.handler } },

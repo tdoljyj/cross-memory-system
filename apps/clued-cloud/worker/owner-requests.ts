@@ -2,15 +2,15 @@
 // OwnerCredential.v0.1.md §3.2, §10). One MCP tool over the step-1 Agent RPCs:
 // an Agent asks the Owner for a grant and gets a direct confirmation link, or
 // reads the status of a request it made. Agents never approve: approval is the
-// Owner's two-step confirmation on /confirm/<id>. Behind CLUED_OWNER_REQUESTS_V1
+// Owner's two-step confirmation on /confirm/<id>. Behind WHIMWREN_OWNER_REQUESTS_V1
 // so that deploying the Worker changes nothing until the flag is set.
 
 export interface OwnerRequestFeatureEnv {
-  CLUED_OWNER_REQUESTS_V1?: string;
+  WHIMWREN_OWNER_REQUESTS_V1?: string;
 }
 
 export function ownerRequestsEnabled(env: OwnerRequestFeatureEnv) {
-  return /^(1|true|on|enabled)$/i.test(env.CLUED_OWNER_REQUESTS_V1?.trim() ?? "");
+  return /^(1|true|on|enabled)$/i.test(env.WHIMWREN_OWNER_REQUESTS_V1?.trim() ?? "");
 }
 
 export const OWNER_REQUEST_TOOL = "clued_owner_request";

@@ -3,8 +3,8 @@ import { ownerApprovalInputSchema, ownerApprovalOutputSchema } from './model-ref
 // flag is a reviewed deployment action; registration, grants and qualification
 // must be completed independently. This module cannot issue Domain Authority.
 export interface ModelDomainFeatureEnv {
-  CLUED_MODEL_DOMAIN_SOURCE_V1?: string;
-  CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1?: string;
+  WHIMWREN_MODEL_DOMAIN_SOURCE_V1?: string;
+  WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1?: string;
 }
 
 export const MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL = "clued_model_reference_owner_approval_refs";
@@ -23,10 +23,10 @@ export function isModelDomainTool(name: unknown): name is ModelDomainToolName {
   return name === MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL || name === MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL || name === MODEL_DOMAIN_REFS_TOOL || name === MODEL_DOMAIN_VERIFY_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL || name === MODEL_DOMAIN_PLAN_PREPARATION_TOOL || name === MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL;
 }
 export function modelDomainSourceEnabled(env: ModelDomainFeatureEnv) {
-  return env.CLUED_MODEL_DOMAIN_SOURCE_V1 === "true";
+  return env.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 === "true";
 }
 export function modelDomainBootstrapRequestEnabled(env: ModelDomainFeatureEnv) {
-  return modelDomainSourceEnabled(env) && env.CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1 === "true";
+  return modelDomainSourceEnabled(env) && env.WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1 === "true";
 }
 
 const uuid = { type: "string", format: "uuid" } as const;

@@ -16,7 +16,7 @@ const bundle = await build({ stdin: { contents: "export * from './worker/script-
   bundle: true, platform: 'neutral', format: 'esm', write: false, logLevel: 'silent' });
 stop();
 const m = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
-const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk', CLUED_DB_GATEWAY_TOKEN: 'gw' };
+const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk', WHIMWREN_DB_GATEWAY_TOKEN: 'gw' };
 const NOW = 1800000000000;
 const ANCHOR = '11111111-2222-4333-8444-555555555555';
 const canon = (v) => v === null || typeof v !== 'object' ? JSON.stringify(v)
@@ -131,8 +131,8 @@ test('W5 函数未装：404 SCRIPT_IDENTITY_NOT_INSTALLED；形状、方法、�
 });
 
 // W6：MCP 登记工具。
-const assets = { CLUED_DB_GATEWAY_TOKEN: 'test-worker-gateway', ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
-const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', CLUED_WORK_CLAIMS_V1: 'true' };
+const assets = { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway', ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
+const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true' };
 const disabled = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `clued_bnd_${'w'.repeat(43)}`;

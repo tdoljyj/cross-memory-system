@@ -38,7 +38,7 @@ try {
   await h.worker.start();
   out.w2_pid = h.worker.child.pid;
   r.check('08.B.no_storage_bindings', 'W2 has only text variable bindings (no KV, cache or storage)',
-    ['CLUED_ALLOWED_ORIGINS', 'CLUED_DB_GATEWAY_TOKEN', 'P5_TENANT_WRITES', 'PROJECT_VIEWS_V2', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_URL'],
+    ['WHIMWREN_ALLOWED_ORIGINS', 'WHIMWREN_DB_GATEWAY_TOKEN', 'P5_TENANT_WRITES', 'PROJECT_VIEWS_V2', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_URL'],
     h.worker.ready.binding_names);
   const U = new AccountPrincipal('U', secrets.apiUrl, secrets.publishableKey, secrets.email);
   U.password = secrets.password;

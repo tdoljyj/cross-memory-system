@@ -16,7 +16,7 @@ const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-context-independen
 await build({ entryPoints: ['worker/continuity.ts'], outdir: directory, bundle: true, platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' } });
 stop();
 const { handleContinuityRequest: handle } = await import(pathToFileURL(path.join(directory, 'continuity.mjs')));
-const env = { CLUED_DEVELOPMENT_CONTEXT_V14: 'true', SUPABASE_URL: 'https://independent.invalid', SUPABASE_PUBLISHABLE_KEY: 'public-test-key' };
+const env = { WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true', SUPABASE_URL: 'https://independent.invalid', SUPABASE_PUBLISHABLE_KEY: 'public-test-key' };
 const make = (route, input) => new Request(`https://clued.example${route}`, { method: 'POST', headers: { authorization: 'Bearer clued_bnd_independent_fixture', 'content-type': 'application/json' }, body: JSON.stringify(input) });
 
 for (const route of ['/v1/development', '/mcp']) {

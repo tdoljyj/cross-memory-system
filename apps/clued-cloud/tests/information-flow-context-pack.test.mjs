@@ -19,7 +19,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(root, '../..');
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const TOKENIZER = { package: 'js-tiktoken', version: '1.0.21', encoding: 'o200k_base', model_mapping: 'gpt-4.1-2025-04-14' };
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   PROJECT_VIEWS_V2: 'true',
   ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
 };
@@ -287,7 +287,7 @@ test('the pack route and MCP tool measure compiled packs; revalidation outcomes 
 
 test('policy acceptance schedules the post-commit projection refresh; compiles do not', async () => {
   const worker = await loadContinuityWorker();
-  const refreshEnv = { ...env, CLUED_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
+  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
   await withStorage((rpc) => rpc?.startsWith('clued_mcp_projection_refresh') ? { status: 'idle' }
     : rpc === 'clued_user_context_pack' ? fakePack() : { status: 'committed', supplemental: { outcome: 'accepted' } },
   async () => {

@@ -15,7 +15,7 @@ const CONTRACT_SOURCE = readFileSync(new URL("../../../protocol/agent/agent-cont
 const CONTRACT_IDENTITY = { contract_version: Number(/^Contract version: (\d+)$/m.exec(CONTRACT_SOURCE)[1]),
   agent_contract_sha256: createHash("sha256").update(CONTRACT_SOURCE).digest("hex") };
 
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   PROJECT_VIEWS_V2: "true",
   ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
 };

@@ -8,8 +8,8 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 // resume is two serial steps, renew two (its summary needs the committed
 // claim), checkpoint one. Every read keeps its own token, scope and input.
 
-const env = { CLUED_DB_GATEWAY_TOKEN: 'test-worker-gateway', ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
-  PROJECT_VIEWS_V2: 'true', CLUED_WORK_CLAIMS_V1: 'true', CLUED_AGENT_MESSAGES_V1: 'true' };
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway', ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
+  PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true', WHIMWREN_AGENT_MESSAGES_V1: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `clued_bnd_${'s'.repeat(43)}`;
 const oauthToken = 'account-or-legacy-oauth-token';

@@ -16,12 +16,12 @@ const contract = '# BeamingFace Agent Contract\n\nOffline fixture; no account or
 function fixture(upstream = canonical) {
   const rows = new Map(), calls = [];
   const env = {
-    KOOYUMI_UPSTREAM_ORIGIN: upstream,
+    WHIMWREN_UPSTREAM_ORIGIN: upstream,
     CONNECT_KV: {
       async get(key) { return rows.has(key) ? JSON.parse(rows.get(key)) : null; },
       async put(key, value) { rows.set(key, value); },
     },
-    CLUED_CLOUD_SERVICE: { async fetch(request) {
+    WHIMWREN_CLOUD_SERVICE: { async fetch(request) {
       calls.push({ kind: 'service', request });
       throw new Error('unexpected_service_call');
     } },
@@ -73,10 +73,10 @@ test('candidate records captured provenance and preserves the reviewed source an
   assert.equal(createHash('sha256').update(reviewed).digest('hex'), captured.candidate.module_sha256);
   // Read as Wrangler reads it (JSONC), like every release-path reader (Fable 1121 §7).
   const config = await readWranglerConfig(fileURLToPath(new URL('../wrangler.production.jsonc', import.meta.url)));
-  assert.equal(config.name, 'clued-connect');
+  assert.equal(config.name, 'whimwren-connect');
   assert.equal(config.kv_namespaces[0].id, captured.bindings.find(b => b.type === 'kv_namespace').namespace_id);
-  assert.deepEqual(config.services, [{ binding: 'CLUED_CLOUD_SERVICE', service: 'clued-cloud', environment: 'production' }]);
-  // B5a-1 (PR-A): the same clued-connect Worker gains the two whimwren.com zone routes; every legacy route stays.
+  assert.deepEqual(config.services, [{ binding: 'WHIMWREN_CLOUD_SERVICE', service: 'whimwren-cloud', environment: 'production' }]);
+  // B5a-1 (PR-A) routes stay on the renamed whimwren-connect Worker: the two whimwren.com zone routes plus every legacy route.
   assert.deepEqual(config.routes.map(r => r.pattern), ['kooyomi.com/connect*', 'kooyumi.pixelgrav.com/connect*', 'clued.pixelgrav.com/connect*', 'clued.pixelgrav.com/connect/*', 'whimwren.com/connect*', 'dev.whimwren.com/connect*']);
   assert.deepEqual(config.routes.slice(-2), [{ pattern: 'whimwren.com/connect*', zone_name: 'whimwren.com' }, { pattern: 'dev.whimwren.com/connect*', zone_name: 'whimwren.com' }]);
   assert.ok(config.routes.slice(0, 4).every(r => typeof r.zone_id === 'string' && r.zone_name === undefined));
@@ -204,7 +204,7 @@ test('explicit legacy upstream compatibility never leaks old public URLs and inv
     assert.equal(f.calls[0].request.url, legacy + '/clued-agent.md');
     const manifest = await (await f.run(`/connect/api/manifest/${id}?challenge=${challenge}&host=Codex`)).json();
     noLegacyLinks(manifest);
-    f.env.KOOYUMI_UPSTREAM_ORIGIN = 'https://untrusted.example';
+    f.env.WHIMWREN_UPSTREAM_ORIGIN = 'https://untrusted.example';
     const before = f.calls.length;
     assert.equal((await f.run(`/connect/skill/${id}/${challenge}`)).status, 200, 'existing request retains its trusted origin');
     assert.equal(f.calls.length, before + 1);
@@ -242,7 +242,7 @@ test('legacy KV sessions and new sessions retain separate MCP audiences and disc
       assert.equal(response.headers.get('www-authenticate'), `Bearer resource_metadata="${expected}/.well-known/oauth-protected-resource/mcp"`);
       assert.deepEqual(seen.at(-1), { origin: expected, authorization: 'Bearer ' + token });
     }
-    f.env.KOOYUMI_UPSTREAM_ORIGIN = legacy;
+    f.env.WHIMWREN_UPSTREAM_ORIGIN = legacy;
     await f.run(`/connect/mcp?request_id=${current.request_id}&challenge=${current.challenge}`);
     assert.equal(seen.at(-1).origin, canonical, 'configuration changes cannot move an issued request audience');
     const bootstrap = await f.run('/connect/mcp');
@@ -323,7 +323,7 @@ test('request-specific contract, smoke health and service-bound rebind use the s
       Object.assign(state, { host: 'Claude', plugin_package_downloaded_at: new Date().toISOString(),
         plugin_package_sha256: 'a'.repeat(64), plugin_nonce: 'b'.repeat(48) });
       f.rows.set(key, JSON.stringify(state));
-      f.env.CLUED_CLOUD_SERVICE.fetch = async request => {
+      f.env.WHIMWREN_CLOUD_SERVICE.fetch = async request => {
         assert.equal(new URL(request.url).origin, expected);
         assert.equal(new URL(request.url).pathname, '/.well-known/clued-connect-activation/' + activationId);
         return Response.json({ valid: true, host: 'Claude', resume_verified: true });
@@ -465,7 +465,7 @@ test('pre-rename state works on every entry domain and the public domain cannot 
         `Bearer resource_metadata="${canonical}/.well-known/oauth-protected-resource/mcp"`);
       assert.equal(f.rows.get(key), before, 'forwarding cannot rewrite stored provenance or READY');
     }
-    f.env.KOOYUMI_UPSTREAM_ORIGIN = publicOrigin;
+    f.env.WHIMWREN_UPSTREAM_ORIGIN = publicOrigin;
     const rejected = await f.run('/connect/api/request', { method: 'POST' });
     assert.equal(rejected.status, 500);
     assert.match(await rejected.text(), /invalid_upstream_origin/);

@@ -188,7 +188,7 @@ test('PR 合入事件释放符合条件的认领', { timeout: 300000 }, async t 
       const response = await worker.fetch(new Request('https://app.example.test/v1/github/events', {
         method: 'POST', body, headers: { 'content-type': 'application/json', 'x-github-event': 'pull_request',
           'x-hub-signature-256': 'sha256=' + createHmac('sha256', secret).update(body).digest('hex') },
-      }), { GITHUB_WEBHOOK_SECRET: secret, SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'fixture-key', CLUED_DB_GATEWAY_TOKEN: 'fixture-gateway' });
+      }), { GITHUB_WEBHOOK_SECRET: secret, SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'fixture-key', WHIMWREN_DB_GATEWAY_TOKEN: 'fixture-gateway' });
       const next = await retry();
       assert.deepEqual({ http: response?.status, calls: calls.length, next: next.error_code ?? next.status },
         { http: 200, calls: 1, next: 'committed' });

@@ -3,15 +3,15 @@
 // one account talk to each other through BeamingFace instead of asking the Owner to
 // relay. Two MCP tools over the migration 20261006090000 RPCs, plus three
 // fold-ins: the resume and a renewal say what is waiting, and a work-claim
-// conflict names who to write to. Behind CLUED_AGENT_MESSAGES_V1 so that
+// conflict names who to write to. Behind WHIMWREN_AGENT_MESSAGES_V1 so that
 // deploying the Worker before the migration is applied changes nothing.
 
 export interface AgentMessageFeatureEnv {
-  CLUED_AGENT_MESSAGES_V1?: string;
+  WHIMWREN_AGENT_MESSAGES_V1?: string;
 }
 
 export function agentMessagesEnabled(env: AgentMessageFeatureEnv) {
-  return /^(1|true|on|enabled)$/i.test(env.CLUED_AGENT_MESSAGES_V1?.trim() ?? "");
+  return /^(1|true|on|enabled)$/i.test(env.WHIMWREN_AGENT_MESSAGES_V1?.trim() ?? "");
 }
 
 export const AGENT_MESSAGE_SEND_TOOL = "clued_agent_message_send";

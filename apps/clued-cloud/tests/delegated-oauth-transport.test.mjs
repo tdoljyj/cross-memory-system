@@ -39,18 +39,18 @@ function fixture({ dualOrigin = false } = {}) {
   const storageGrants = new Set();
   const nativeManagement = { response: { status: 'ok' }, status: 200 };
   const grantScopes = ['context:read', 'context:write'];
-  const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", OAUTH_KV: new MemoryKV(), CLUED_DELEGATED_OAUTH_V12: 'true', CLUED_OAUTH_ORIGIN: origin,
-    CLUED_AUTHORIZATION_ISSUER_TOKEN: 'isolated-issuer-test-value', SUPABASE_URL: 'https://db.invalid', SUPABASE_PUBLISHABLE_KEY: 'test-public-key', PROJECT_VIEWS_V2: 'true' };
-  if (dualOrigin) Object.assign(env, { KOOYUMI_OAUTH_ORIGIN: newOrigin,
-    KOOYUMI_AUTHORIZATION_ISSUER_TOKEN: 'independent-new-issuer-test-value', KOOYUMI_OAUTH_KV: new MemoryKV() });
+  const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", OAUTH_KV: new MemoryKV(), WHIMWREN_DELEGATED_OAUTH_V12: 'true', WHIMWREN_OAUTH_ORIGIN: origin,
+    WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: 'isolated-issuer-test-value', SUPABASE_URL: 'https://db.invalid', SUPABASE_PUBLISHABLE_KEY: 'test-public-key', PROJECT_VIEWS_V2: 'true' };
+  if (dualOrigin) Object.assign(env, { WHIMWREN_ALT_OAUTH_ORIGIN: newOrigin,
+    WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN: 'independent-new-issuer-test-value', WHIMWREN_ALT_OAUTH_KV: new MemoryKV() });
   const hash = value => createHash('sha256').update(value).digest('hex');
-  const resourceIssuers = new Map([[resource, hash(env.CLUED_AUTHORIZATION_ISSUER_TOKEN)]]);
-  if (dualOrigin) resourceIssuers.set(newOrigin + '/mcp', hash(env.KOOYUMI_AUTHORIZATION_ISSUER_TOKEN));
+  const resourceIssuers = new Map([[resource, hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN)]]);
+  if (dualOrigin) resourceIssuers.set(newOrigin + '/mcp', hash(env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN));
   const run = (route, options = {}, requestOrigin = origin) => {
     const request = new Request(`${requestOrigin}${route}`, options), selected = selectOAuthOrigin(request, env);
     return handle(request, selected, { waitUntil(promise) { background.push(promise); }, passThroughOnException() {}, props: {} }, async next => {
-      fallbackCalls.push({ request: next, origin: selected.CLUED_OAUTH_ORIGIN, storage: selected.OAUTH_KV });
-      return new Response('fallback', { status: 404, headers: { 'x-fixture-oauth-origin': selected.CLUED_OAUTH_ORIGIN } });
+      fallbackCalls.push({ request: next, origin: selected.WHIMWREN_OAUTH_ORIGIN, storage: selected.OAUTH_KV });
+      return new Response('fallback', { status: 404, headers: { 'x-fixture-oauth-origin': selected.WHIMWREN_OAUTH_ORIGIN } });
     });
   };
   globalThis.fetch = async (url, options = {}) => {
@@ -197,7 +197,7 @@ async function profile(f, access, args = {}, requestOrigin = origin) {
 }
 
 async function independentOriginGrants(f) {
-  assert.notEqual(f.env.OAUTH_KV, f.env.KOOYUMI_OAUTH_KV);
+  assert.notEqual(f.env.OAUTH_KV, f.env.WHIMWREN_ALT_OAUTH_KV);
   const old = { origin, clientId: await client(f) };
   old.flow = await begin(f, old.clientId);
   old.token = await approve(f, old.clientId, old.flow);
@@ -239,12 +239,12 @@ test('independent real OAuth issuers publish matching discovery, consent and pro
       assert.equal(fallback.status, 404, 'the fixture retains the Native-page fallback boundary');
       assert.equal(fallback.headers.get('x-fixture-oauth-origin'), grant.origin);
       assert.equal(f.fallbackCalls.at(-1).origin, grant.origin);
-      assert.equal(f.fallbackCalls.at(-1).storage, grant.origin === origin ? f.env.OAUTH_KV : f.env.KOOYUMI_OAUTH_KV);
+      assert.equal(f.fallbackCalls.at(-1).storage, grant.origin === origin ? f.env.OAUTH_KV : f.env.WHIMWREN_ALT_OAUTH_KV);
     }
     const hashes = f.calls.filter(row => row.name === 'clued_authorization_prepare_v12')
       .map(row => [row.body.p_request.resource, row.body.p_issuer_hash]);
-    const expected = new Map([[resource, createHash('sha256').update(f.env.CLUED_AUTHORIZATION_ISSUER_TOKEN).digest('hex')],
-      [newOrigin + '/mcp', createHash('sha256').update(f.env.KOOYUMI_AUTHORIZATION_ISSUER_TOKEN).digest('hex')]]);
+    const expected = new Map([[resource, createHash('sha256').update(f.env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN).digest('hex')],
+      [newOrigin + '/mcp', createHash('sha256').update(f.env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN).digest('hex')]]);
     assert.deepEqual(new Set(hashes.map(([resource]) => resource)), new Set(expected.keys()));
     for (const [resource, issuerHash] of hashes) assert.equal(issuerHash, expected.get(resource));
     assert.ok([...f.bindings.values()].every(binding => binding.active));
@@ -256,7 +256,7 @@ test('access and refresh tokens cannot cross issuer KV namespaces and correct re
   try {
     const { old, current } = await independentOriginGrants(f);
     for (const [source, target] of [[old, current], [current, old]]) {
-      const oldRows = new Map(f.env.OAUTH_KV.rows), newRows = new Map(f.env.KOOYUMI_OAUTH_KV.rows), before = f.calls.length;
+      const oldRows = new Map(f.env.OAUTH_KV.rows), newRows = new Map(f.env.WHIMWREN_ALT_OAUTH_KV.rows), before = f.calls.length;
       const access = await f.run('/mcp', mcpRequest(source.token.access_token, profileRpc({})), target.origin);
       assert.ok(access.status >= 400);
       assert.equal((await access.text()).includes(profileUserId), false);
@@ -265,7 +265,7 @@ test('access and refresh tokens cannot cross issuer KV namespaces and correct re
       assert.ok(refresh.status >= 400);
       assert.equal((await refresh.text()).includes(profileUserId), false);
       assert.deepEqual(f.env.OAUTH_KV.rows, oldRows);
-      assert.deepEqual(f.env.KOOYUMI_OAUTH_KV.rows, newRows);
+      assert.deepEqual(f.env.WHIMWREN_ALT_OAUTH_KV.rows, newRows);
       assert.equal(f.calls.length, before, 'cross-issuer tokens never reach Binding or business RPCs');
     }
     for (const grant of [old, current]) {
@@ -283,14 +283,14 @@ for (const revokeOrigin of [origin, newOrigin]) {
     try {
       const { old, current } = await independentOriginGrants(f);
       const source = revokeOrigin === origin ? old : current, other = source === old ? current : old;
-      const otherStorage = other.origin === origin ? f.env.OAUTH_KV : f.env.KOOYUMI_OAUTH_KV;
+      const otherStorage = other.origin === origin ? f.env.OAUTH_KV : f.env.WHIMWREN_ALT_OAUTH_KV;
       const otherRows = new Map(otherStorage.rows);
       const response = await f.run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ token: source.token.refresh_token, token_type_hint: 'refresh_token', client_id: source.clientId }) }, source.origin);
       assert.equal(response.status, 200, await response.clone().text());
       assert.deepEqual(otherStorage.rows, otherRows);
       const revoke = f.calls.filter(row => row.name === 'clued_authorization_revoke_issuer_v12').at(-1);
-      const expectedToken = source.origin === origin ? f.env.CLUED_AUTHORIZATION_ISSUER_TOKEN : f.env.KOOYUMI_AUTHORIZATION_ISSUER_TOKEN;
+      const expectedToken = source.origin === origin ? f.env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN : f.env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN;
       assert.equal(revoke.body.p_issuer_hash, createHash('sha256').update(expectedToken).digest('hex'));
       assert.equal(f.bindingIssuers.get(revoke.body.p_binding_id).resource, source.origin + '/mcp');
       assert.ok((await f.run('/mcp', mcpRequest(source.token.access_token, profileRpc({})), source.origin)).status >= 400);
@@ -307,7 +307,7 @@ test('the fake authorization boundary rejects an issuer secret that does not own
   const f = fixture({ dualOrigin: true });
   try {
     const id = await client(f, newOrigin);
-    f.env.KOOYUMI_AUTHORIZATION_ISSUER_TOKEN = 'unregistered-independent-issuer';
+    f.env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN = 'unregistered-independent-issuer';
     await assert.rejects(begin(f, id, 'human-session-test', newOrigin), error => error.actual === 403 && error.expected === 200);
     assert.equal(f.authorizationRequests.size, 0);
     assert.equal(f.bindings.size, 0);
@@ -630,7 +630,7 @@ async function scopeDenied(response) {
 test('real OAuth MCP storage tools retain live Binding and separate storage grant gates', async () => {
   const f = fixture();
   try {
-    f.env.CLUED_STORAGE_ACCOUNT_V1 = 'true'; f.env.CLUED_STORAGE_JOBS_V1 = 'true';
+    f.env.WHIMWREN_STORAGE_ACCOUNT_V1 = 'true'; f.env.WHIMWREN_STORAGE_JOBS_V1 = 'true';
     const id = await client(f), flow = await begin(f, id), token = await approve(f, id, flow);
     const ref = { connection_id: '20000000-0000-4000-8000-000000000001', job_id: '10000000-0000-4000-8000-000000000001' };
     const mutation = { operation: 'create', target_kind: 'file', destination_path: 'G:/My Drive/Clued_资料中心/track/topic/test.md', content: 'fixture' };
@@ -653,11 +653,11 @@ test('real OAuth MCP storage tools retain live Binding and separate storage gran
     f.storageGrants.delete(bindingHash);
     response = await f.run('/mcp', storageCall(narrowed.access_token, 'clued_storage_inspect', ref));
     assert.equal((await response.json()).result.isError, true);
-    f.storageGrants.add(bindingHash); f.env.CLUED_STORAGE_JOBS_V1 = 'false';
+    f.storageGrants.add(bindingHash); f.env.WHIMWREN_STORAGE_JOBS_V1 = 'false';
     let before = f.calls.filter(x => x.name === 'clued_storage_jobs_v1').length;
     assert.equal((await f.run('/mcp', storageCall(narrowed.access_token, 'clued_storage_submit', { ...ref, mutation }))).status, 404);
     assert.equal(f.calls.filter(x => x.name === 'clued_storage_jobs_v1').length, before);
-    f.env.CLUED_STORAGE_JOBS_V1 = 'true'; f.bindings.get(bindingHash).active = false;
+    f.env.WHIMWREN_STORAGE_JOBS_V1 = 'true'; f.bindings.get(bindingHash).active = false;
     before = f.calls.filter(x => x.name === 'clued_storage_jobs_v1').length;
     assert.equal((await f.run('/mcp', storageCall(narrowed.access_token, 'clued_storage_inspect', ref))).status, 400);
     assert.equal(f.calls.filter(x => x.name === 'clued_storage_jobs_v1').length, before);
@@ -667,10 +667,10 @@ test('real OAuth MCP storage tools retain live Binding and separate storage gran
 test('real OAuth MCP clued_storage_browse reaches the read evaluator with any memory scope', async () => {
   const f = fixture();
   try {
-    Object.assign(f.env, { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: 'true', CLUED_STORAGE_GOOGLE_V1: 'true', CLUED_STORAGE_READ_V1: 'true',
-      CLUED_STORAGE_CONNECTOR_ISSUER: 'i'.repeat(40), CLUED_STORAGE_GOOGLE_CLIENT_ID: 'read-client',
-      CLUED_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: 'v1', keys: { v1: Buffer.alloc(32, 7).toString('base64url') } }),
-      CLUED_STORAGE_READ_CURSOR_KEY: btoa('c'.repeat(32)), CLUED_STORAGE_READ_RECEIPT_KEYS: JSON.stringify({ current: 'k1', keys: { k1: btoa('h'.repeat(32)) } }) });
+    Object.assign(f.env, { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: 'true', WHIMWREN_STORAGE_GOOGLE_V1: 'true', WHIMWREN_STORAGE_READ_V1: 'true',
+      WHIMWREN_STORAGE_CONNECTOR_ISSUER: 'i'.repeat(40), WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: 'read-client',
+      WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: 'v1', keys: { v1: Buffer.alloc(32, 7).toString('base64url') } }),
+      WHIMWREN_STORAGE_READ_CURSOR_KEY: btoa('c'.repeat(32)), WHIMWREN_STORAGE_READ_RECEIPT_KEYS: JSON.stringify({ current: 'k1', keys: { k1: btoa('h'.repeat(32)) } }) });
     const id = await client(f), token = await approve(f, id, await begin(f, id));
     const refresh = await f.run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token.refresh_token, client_id: id, scope: 'context:read', resource }) });
@@ -689,7 +689,7 @@ test('real OAuth MCP clued_storage_browse reaches the read evaluator with any me
       assert.equal(reads().length, before + 1);
       assert.equal(reads().at(-1).body.p_token_hash, bindingHash); assert.equal(reads().at(-1).body.p_input.action, 'admit');
     }
-    f.env.CLUED_STORAGE_READ_V1 = 'false';
+    f.env.WHIMWREN_STORAGE_READ_V1 = 'false';
     const before = reads().length;
     assert.equal((await f.run('/mcp', browse(narrowed.access_token))).status, 404);
     assert.equal(reads().length, before);
@@ -755,7 +755,7 @@ test('refresh token lifetime follows the chosen authorization lifetime, up to 36
 
 test('OAuth MCP wakes the independent projection Builder only after a successful write', async () => {
   const f = fixture(); try {
-    f.env.CLUED_PROJECTION_BUILDER_TOKEN = `clued_bnd_${'p'.repeat(43)}`;
+    f.env.WHIMWREN_PROJECTION_BUILDER_TOKEN = `clued_bnd_${'p'.repeat(43)}`;
     const id = await client(f); const token = await approve(f, id, await begin(f, id));
     assert.equal((await f.run('/mcp', call(token.access_token, 'clued_record_list'))).status, 200);
     await Promise.all(f.background);
@@ -767,7 +767,7 @@ test('OAuth MCP wakes the independent projection Builder only after a successful
     const claims = f.calls.filter(c => c.name === 'clued_mcp_projection_refresh_claim');
     assert.equal(claims.length, 1);
     assert.equal(claims[0].body.p_token_hash,
-      createHash('sha256').update(f.env.CLUED_PROJECTION_BUILDER_TOKEN).digest('hex'));
+      createHash('sha256').update(f.env.WHIMWREN_PROJECTION_BUILDER_TOKEN).digest('hex'));
   } finally { globalThis.fetch = originalFetch; }
 });
 test('refresh downscoping cannot retain write capability in encrypted application props', async () => {
@@ -819,7 +819,7 @@ test('a connection the Owner widened uses its live scopes without reconnecting; 
 });
 test('a read-only connection can ask for a connection permission', async () => {
   const f = fixture(); try {
-    f.env.CLUED_OWNER_REQUESTS_V1 = 'true';
+    f.env.WHIMWREN_OWNER_REQUESTS_V1 = 'true';
     f.grantScopes.splice(0, f.grantScopes.length, 'context:read');
     const id = await client(f); const token = await approve(f, id, await begin(f, id));
     for (const row of f.bindings.values()) row.scopes = ['context:read'];
@@ -930,7 +930,7 @@ test('a missing Worker gateway denies OAuth refresh before storage and preserves
   const f = fixture(); try {
     const id = await client(f), token = await approve(f, id, await begin(f, id));
     const before = new Map(f.env.OAUTH_KV.rows), count = f.calls.length;
-    delete f.env.CLUED_DB_GATEWAY_TOKEN;
+    delete f.env.WHIMWREN_DB_GATEWAY_TOKEN;
     const response = await f.run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token.refresh_token, client_id: id, resource }) });
     assert.equal(response.status, 503);

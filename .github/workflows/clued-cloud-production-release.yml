@@ -977,13 +977,13 @@ jobs:
         run: |
           set -euo pipefail
           # The Worker's producer and consumer bindings need the queue before deploy.
-          if ! "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues info clued-storage-jobs >/dev/null; then
+          if ! "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues info whimwren-storage-jobs >/dev/null; then
             # A Worker rollback would not remove a queue: release only reads.
             if [ "$RELEASE_MODE" = "release" ]; then
-              echo "::error::clued-storage-jobs is missing or unreadable; release creates nothing a rollback cannot undo (use deploy)" >&2
+              echo "::error::whimwren-storage-jobs is missing or unreadable; release creates nothing a rollback cannot undo (use deploy)" >&2
               exit 1
             fi
-            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues create clued-storage-jobs
+            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues create whimwren-storage-jobs
           fi
       - name: Deploy Clued PDF extractor Worker
         id: first_deploy
@@ -997,7 +997,7 @@ jobs:
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
-        # StorageNormalUse §4.5 (Owner decision 7210e5a5): clued-storage-pdf parses
+        # StorageNormalUse §4.5 (Owner decision 7210e5a5): whimwren-storage-pdf parses
         # PDFs in its own isolate. It has no bindings, vars or secrets and no public
         # route, and is deployed first because the main Worker's PDF_EXTRACTOR
         # service binding names it.
@@ -1014,7 +1014,12 @@ jobs:
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
-        run: '"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.production.jsonc --keep-vars'
+        # B5a (PR-B2): the predecessor Worker's cron stops before the deploy. wrangler takes a custom domain
+        # held by another script by itself, but two Workers running the same cron would run it twice.
+        run: |
+          set -euo pipefail
+          "$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs stop-predecessor-cron --record .sites-runtime/release-evidence/worker-versions.json
+          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.production.jsonc --keep-vars
       - name: Wait until production serves this commit
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 4
@@ -1029,7 +1034,7 @@ jobs:
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 3
         run: node scripts/verify-pdf-extractor.mjs --evidence-out .sites-runtime/release-evidence/pdf-extractor.json
-      # The existing service binding already names clued-cloud. Publish Connect only
+      # The existing service binding already names whimwren-cloud. Publish Connect only
       # after the main application's exact commit, contract and PDF binding pass.
       # The same commit's Owner Grant above covers this explicit release cohort.
       - name: Deploy Kooyumi Connect Worker
@@ -1043,9 +1048,12 @@ jobs:
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
-        run: >-
-          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy "$RUNNER_TEMP/kooyumi-connect-build/worker.mjs"
-          --config ../kooyumi-connect/wrangler.production.jsonc --no-bundle --keep-vars
+        # B5a (PR-B2): a zone route held by another Worker makes wrangler deploy fail, so the predecessor's Connect
+        # routes move to whimwren-connect first; the deploy then publishes the new code on them.
+        run: |
+          set -euo pipefail
+          "$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs take-predecessor-routes --record .sites-runtime/release-evidence/worker-versions.json
+          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy "$RUNNER_TEMP/kooyumi-connect-build/worker.mjs" --config ../kooyumi-connect/wrangler.production.jsonc --no-bundle --keep-vars
       - name: Verify Kooyumi Connect production release
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 4

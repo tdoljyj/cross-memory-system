@@ -22,7 +22,7 @@ test('P5 Worker surface is feature-gated and Binding-only', () => {
     assert.match(continuity, new RegExp('p5RpcByTool'));
   }
   assert.match(p5, /P5_TENANT_WRITES/);
-  assert.match(p5, /CLUED_P5_GATEWAY_TOKEN/);
+  assert.match(p5, /WHIMWREN_P5_GATEWAY_TOKEN/);
   assert.match(continuity, /p5TenantWritesEnabled/);
   assert.match(continuity, /p5GatewayToken/);
   assert.match(continuity, /clued_p5_attempt_begin/);

@@ -14,7 +14,7 @@ const bundle = await build({ stdin: { contents: "export * from './worker/ci-host
 stop();
 const m = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 const contract = JSON.parse(await readFile(path.join(cloud, 'worker/ci-hosted-identity.contract.json'), 'utf8'));
-const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk', CLUED_DB_GATEWAY_TOKEN: 'gw' };
+const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk', WHIMWREN_DB_GATEWAY_TOKEN: 'gw' };
 const NOW = 1800000000000;
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const generate = () => webcrypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,

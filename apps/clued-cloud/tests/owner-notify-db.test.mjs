@@ -41,7 +41,7 @@ const RELEASE_TITLE = '运行生产发布（deploy 模式）';
 const PHONE = 'https://fcm.googleapis.com/fcm/send/phone-' + 'p'.repeat(20);
 const LAPTOP = 'https://wns2-db5p.notify.windows.com/w/?token=laptop+' + 'l'.repeat(20);
 const OTHER = 'https://updates.push.services.mozilla.com/wpush/v2/other-' + 'o'.repeat(20);
-// The Worker's own address (wrangler 的 CLUED_OWNER_NOTIFY_WAKE_URL)：库的触发器提交时向它发一个空的 POST。
+// The Worker's own address (wrangler 的 WHIMWREN_OWNER_NOTIFY_WAKE_URL)：库的触发器提交时向它发一个空的 POST。
 const WAKE_URL = 'https://clued.pixelgrav.com/api/owner-notify/wake';
 // A browser's PushSubscription.toJSON(): the P-256 public key (65 bytes, base64url, starts with B) and a 16-byte secret.
 const device = (endpoint) => {

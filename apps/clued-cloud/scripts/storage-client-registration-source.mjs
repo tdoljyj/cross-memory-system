@@ -15,7 +15,7 @@ const SHA1 = /^[0-9a-f]{40}$/;
 const LIMIT = 65536;
 const RESOURCE_BINDINGS = Object.freeze({
   'https://clued.pixelgrav.com/mcp': 'OAUTH_KV',
-  'https://kooyumi.pixelgrav.com/mcp': 'KOOYUMI_OAUTH_KV',
+  'https://kooyumi.pixelgrav.com/mcp': 'WHIMWREN_ALT_OAUTH_KV',
 });
 const CLIENT_KEYS = ['clientId', 'clientName', 'redirectUris', 'grantTypes', 'responseTypes',
   'tokenEndpointAuthMethod', 'registrationDate', 'logoUri', 'clientUri', 'policyUri',
@@ -98,8 +98,8 @@ export function oauthNamespace(configuration, resource) {
   // The committed production configuration is currently strict JSON. If its
   // syntax changes, fail closed instead of extracting a convenient first ID.
   // Both issuers must remain isolated, even when collecting a legacy request.
-  if (!object(configuration) || configuration.name !== 'clued-cloud'
-      || !object(configuration.vars) || configuration.vars.KOOYUMI_OAUTH_ORIGIN !== 'https://kooyumi.pixelgrav.com'
+  if (!object(configuration) || configuration.name !== 'whimwren-cloud'
+      || !object(configuration.vars) || configuration.vars.WHIMWREN_ALT_OAUTH_ORIGIN !== 'https://kooyumi.pixelgrav.com'
       || !Array.isArray(configuration.kv_namespaces)
       || typeof resource !== 'string' || !Object.hasOwn(RESOURCE_BINDINGS, resource)) fail('source_namespace_invalid');
   const namespaces = {};

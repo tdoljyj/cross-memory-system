@@ -8,7 +8,7 @@ const worker = await loadContinuityWorker();
 const gateway = 'test-worker-gateway';
 const binding = 'clued_bnd_' + 'a'.repeat(64);
 const env = { SUPABASE_URL: 'https://gateway-db.invalid', SUPABASE_PUBLISHABLE_KEY: 'test-public-key',
-  CLUED_DB_GATEWAY_TOKEN: gateway, PROJECT_VIEWS_V2: 'true' };
+  WHIMWREN_DB_GATEWAY_TOKEN: gateway, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const resume = token => new Request('https://clued.test/v1/continuity/resume', {
   method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -39,7 +39,7 @@ test('missing or whitespace Worker credentials deny before any database request'
   globalThis.fetch = async () => { calls++; assert.fail('missing gateway must not fall back to anon'); };
   try {
     for (const value of [undefined, '', ' \n\t ']) {
-      const response = await worker.fetch(resume(binding), { ...env, CLUED_DB_GATEWAY_TOKEN: value }, ctx);
+      const response = await worker.fetch(resume(binding), { ...env, WHIMWREN_DB_GATEWAY_TOKEN: value }, ctx);
       assert.equal(response.status, 503);
       assert.equal((await response.text()).includes(binding), false);
     }
@@ -55,7 +55,7 @@ test('a Worker JWT refusal is an unavailable gateway, with no anon retry or cred
     return Response.json({ code: 'PGRST301', message: 'JWT expired: invalid-gateway-jwt' }, { status: 401 });
   };
   try {
-    const response = await worker.fetch(resume(binding), { ...env, CLUED_DB_GATEWAY_TOKEN: 'invalid-gateway-jwt' }, ctx);
+    const response = await worker.fetch(resume(binding), { ...env, WHIMWREN_DB_GATEWAY_TOKEN: 'invalid-gateway-jwt' }, ctx);
     assert.equal(response.status, 503);
     assert.equal(calls, 1);
     assert.equal((await response.text()).includes('invalid-gateway-jwt'), false);
@@ -69,7 +69,7 @@ test('an explicitly supplied human JWT is preserved without a configured Worker 
     return Response.json({ status: 'restored', active_constraints: [] });
   };
   try {
-    const response = await worker.fetch(resume('test-human-jwt'), { ...env, CLUED_DB_GATEWAY_TOKEN: undefined }, ctx);
+    const response = await worker.fetch(resume('test-human-jwt'), { ...env, WHIMWREN_DB_GATEWAY_TOKEN: undefined }, ctx);
     assert.equal(response.status, 200);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/clued_oauth_call');
@@ -86,14 +86,14 @@ test('explicit user and P5 JWT failures remain 401 and P5 keeps its separate cre
     return Response.json({ code: 'PGRST301', message: 'JWT expired' }, { status: 401 });
   };
   try {
-    const human = await worker.fetch(resume('test-human-jwt'), { ...env, CLUED_DB_GATEWAY_TOKEN: undefined }, ctx);
+    const human = await worker.fetch(resume('test-human-jwt'), { ...env, WHIMWREN_DB_GATEWAY_TOKEN: undefined }, ctx);
     assert.equal(human.status, 401);
     const request = new Request('https://clued.test/mcp', { method: 'POST',
       headers: { authorization: `Bearer ${binding}`, 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
         params: { name: 'clued_p5_session_open', arguments: {} } }) });
-    const p5 = await worker.fetch(request, { ...env, CLUED_DB_GATEWAY_TOKEN: undefined,
-      P5_TENANT_WRITES: 'true', CLUED_P5_GATEWAY_TOKEN: 'test-p5-gateway-jwt' }, ctx);
+    const p5 = await worker.fetch(request, { ...env, WHIMWREN_DB_GATEWAY_TOKEN: undefined,
+      P5_TENANT_WRITES: 'true', WHIMWREN_P5_GATEWAY_TOKEN: 'test-p5-gateway-jwt' }, ctx);
     assert.equal(p5.status, 401);
     assert.equal(calls.length, 2);
     assert.ok(calls[1].url.endsWith('/clued_p5_session_open'));

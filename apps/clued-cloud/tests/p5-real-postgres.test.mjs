@@ -815,7 +815,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     const workerEnv = {
       SUPABASE_URL: 'https://gateway.p5.invalid',
       SUPABASE_PUBLISHABLE_KEY: 'publishable-local-test',
-      CLUED_P5_GATEWAY_TOKEN: gatewayToken,
+      WHIMWREN_P5_GATEWAY_TOKEN: gatewayToken,
       P5_TENANT_WRITES: 'false',
     };
     const originalFetch = globalThis.fetch;
@@ -829,7 +829,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
     equal(await row(admin, IDS.recordWorkerSuccess), { version: '1', content: 'recordWorkerSuccess-v1' });
 
     const missingGatewaySecret = await workerTool(handleContinuityRequest,
-      { ...workerEnv, P5_TENANT_WRITES: 'true', CLUED_P5_GATEWAY_TOKEN: undefined },
+      { ...workerEnv, P5_TENANT_WRITES: 'true', WHIMWREN_P5_GATEWAY_TOKEN: undefined },
       RAW_WORKER_BINDING_TOKEN, 'clued_p5_mutate',
       mutation(context({ sessionToken: `clued_p5s_${'0'.repeat(64)}` }),
         IDS.recordWorkerSuccess, 1, 'worker-secret-missing', 'must-not-write'));

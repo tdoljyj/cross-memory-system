@@ -6,8 +6,8 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 // step-1 Agent RPCs. The database side is covered by owner-grants-db.test.mjs;
 // here every RPC is mocked.
 
-const assets = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
-const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', CLUED_OWNER_REQUESTS_V1: 'true' };
+const assets = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
+const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_OWNER_REQUESTS_V1: 'true' };
 const disabled = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `clued_bnd_${'o'.repeat(43)}`;
@@ -46,7 +46,7 @@ const publicRequest = (status = 'pending') => ({
   expires_at: '2026-10-04T00:00:00Z', decided_at: null, grant: null,
 });
 
-test('the tool is advertised only behind CLUED_OWNER_REQUESTS_V1, with context:read', async () => {
+test('the tool is advertised only behind WHIMWREN_OWNER_REQUESTS_V1, with context:read', async () => {
   const worker = await loadContinuityWorker();
   const on = (await (await worker.fetch(list(bindingToken), enabled, ctx)).json()).result.tools;
   const off = (await (await worker.fetch(list(bindingToken), disabled, ctx)).json()).result.tools;

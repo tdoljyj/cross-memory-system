@@ -176,8 +176,8 @@ test('text vars are skipped whether the config carries their old or their new na
 
 test('readVarNames reads exactly the real wrangler.production.jsonc five text vars', () => {
   const names = readVarNames(fileURLToPath(new URL('../wrangler.production.jsonc', import.meta.url)));
-  assert.deepEqual(names.slice().sort(), ['CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1', 'CLUED_MODEL_DOMAIN_SOURCE_V1',
-    'CLUED_OWNER_NOTIFY_WAKE_URL', 'CLUED_WEB_ORIGINS', 'KOOYUMI_OAUTH_ORIGIN']);
+  assert.deepEqual(names.slice().sort(), ['WHIMWREN_ALT_OAUTH_ORIGIN', 'WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1',
+    'WHIMWREN_MODEL_DOMAIN_SOURCE_V1', 'WHIMWREN_OWNER_NOTIFY_WAKE_URL', 'WHIMWREN_WEB_ORIGINS']);
 });
 
 // Task 8d50334b fix 2: the old Worker consumes a queue and carries a cron trigger, and a version without the two

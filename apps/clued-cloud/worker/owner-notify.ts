@@ -13,9 +13,9 @@ import { generateVapidKeys, sendPush, type PushTarget, type VapidKeys } from "./
 export type OwnerNotifyEnv = {
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
-  CLUED_DB_GATEWAY_TOKEN?: string;
-  CLUED_OWNER_NOTIFY_SUBJECT?: string;
-  CLUED_OWNER_NOTIFY_WAKE_URL?: string;
+  WHIMWREN_DB_GATEWAY_TOKEN?: string;
+  WHIMWREN_OWNER_NOTIFY_SUBJECT?: string;
+  WHIMWREN_OWNER_NOTIFY_WAKE_URL?: string;
 };
 
 // 库的触发器提交时向这个路径发一个空的 POST；地址本身由 Worker 随 due 交回库里（一处配置）。
@@ -92,17 +92,17 @@ function readRequests(value: unknown): OwnerNotifyRequest[] {
 }
 
 export async function runOwnerNotifyScheduled(env: OwnerNotifyEnv): Promise<{ status: string; requests?: number; sent?: number; gone?: number }> {
-  const token = env.CLUED_DB_GATEWAY_TOKEN?.trim();
+  const token = env.WHIMWREN_DB_GATEWAY_TOKEN?.trim();
   if (!token || !env.SUPABASE_URL?.trim()) {
     warn("owner_notify_unconfigured");
     return { status: "unconfigured" };
   }
-  const subject = env.CLUED_OWNER_NOTIFY_SUBJECT?.trim() || DEFAULT_SUBJECT;
+  const subject = env.WHIMWREN_OWNER_NOTIFY_SUBJECT?.trim() || DEFAULT_SUBJECT;
   try {
     // One fresh pair per tick: the database keeps the first one it ever sees and hands it back below.
     const local = await generateVapidKeys();
     // 唤醒地址只有 wrangler 一处来源：库记下最后交入的那个，请求开出时触发器向它发一个空的 POST。
-    const wakeUrl = env.CLUED_OWNER_NOTIFY_WAKE_URL?.trim();
+    const wakeUrl = env.WHIMWREN_OWNER_NOTIFY_WAKE_URL?.trim();
     const due = await rpc(env, token, DUE_RPC,
       wakeUrl ? { vapid: local, wake_url: wakeUrl } : { vapid: local });
     let requests: OwnerNotifyRequest[];

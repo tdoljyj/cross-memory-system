@@ -67,6 +67,9 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     assert.equal(executor.binding_id, anchor);
     assert.equal((await hosted(claims())).result?.status, 'ok');
     assert.equal(await audits(), 1, '一天内不再延');
+    // 旧名 clued_work_verify_v1 同样放行（任务 3759e4ec 补迁移）。
+    const oldName = await hosted(claims(), 'clued_work_verify_v1');
+    assert.deepEqual([oldName.hosted_identity, oldName.result?.status], ['ok', 'ok'], JSON.stringify(oldName));
     // 到期时刻已过、清扫还没来：带证明的调用照通并续上，随后的清扫不吊销它。
     await remaining('-1 minute');
     const late = await hosted(claims());

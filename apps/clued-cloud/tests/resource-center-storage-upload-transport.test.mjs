@@ -17,10 +17,10 @@ const issuerHash = createHash("sha256").update(issuer).digest("hex");
 const CONNECTION = "20000000-0000-4000-8000-000000000031", OWNER = "30000000-0000-4000-8000-000000000031", BINDING = "40000000-0000-4000-8000-000000000031";
 const ROOT = "G:/My Drive/Clued_资料中心/20_P_产品与体验";
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const baseEnv = () => ({ CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_JOBS_V1: "true", CLUED_STORAGE_JOBS_V2: "true",
-  CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_BINARY_V1: "true", CLUED_STORAGE_EXECUTOR_V1: "true", CLUED_STORAGE_CONNECTOR_ISSUER: issuer,
-  CLUED_STORAGE_STAGING: memoryBucket(), CLUED_STORAGE_STAGING_URL_KEY: Buffer.alloc(32, 5).toString("base64url"),
-  CLUED_STORAGE_STAGING_KEYS: JSON.stringify({ current_key_id: "s1", keys: { s1: Buffer.alloc(32, 6).toString("base64url") } }),
+const baseEnv = () => ({ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true",
+  WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_BINARY_V1: "true", WHIMWREN_STORAGE_EXECUTOR_V1: "true", WHIMWREN_STORAGE_CONNECTOR_ISSUER: issuer,
+  WHIMWREN_STORAGE_STAGING: memoryBucket(), WHIMWREN_STORAGE_STAGING_URL_KEY: Buffer.alloc(32, 5).toString("base64url"),
+  WHIMWREN_STORAGE_STAGING_KEYS: JSON.stringify({ current_key_id: "s1", keys: { s1: Buffer.alloc(32, 6).toString("base64url") } }),
   SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" });
 
 /** Synthetic staging RPC with the database's state machine (issued -> receiving -> validating -> ready). */
@@ -109,7 +109,7 @@ async function withDatabase(fn) {
 }
 
 test("discovery: upload_begin and binary submit variants exist only with every binary flag", async () => {
-  for (const [env, expected] of [[{ CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ...baseEnv(), CLUED_STORAGE_BINARY_V1: undefined }, false], [{ CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ...baseEnv(), CLUED_STORAGE_JOBS_V2: undefined }, false], [baseEnv(), true]]) {
+  for (const [env, expected] of [[{ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...baseEnv(), WHIMWREN_STORAGE_BINARY_V1: undefined }, false], [{ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...baseEnv(), WHIMWREN_STORAGE_JOBS_V2: undefined }, false], [baseEnv(), true]]) {
     const tools = (await (await worker.fetch(rpc("tools/list", {}), env)).json()).result.tools;
     assert.equal(tools.some(t => t.name === "clued_storage_upload_begin"), expected);
     assert.equal(tools.find(t => t.name === "clued_storage_submit").inputSchema.properties.mutation.oneOf.length, expected ? 13 : 9);
@@ -132,7 +132,7 @@ test("upload_begin signs a single-use URL; the PUT stores only ciphertext and ma
   assert.equal(response.status, 200, await response.clone().text());
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.deepEqual((await response.json()).state, "ready");
-  const stored = env.CLUED_STORAGE_STAGING.objects.get("staging/" + out.staging_id);
+  const stored = env.WHIMWREN_STORAGE_STAGING.objects.get("staging/" + out.staging_id);
   assert.equal(stored.length, bytes.length + 16 * Math.ceil(bytes.length / 65536), "64 KiB chunks, one tag each");
   assert.equal(stored.includes(Buffer.from(bytes.subarray(1000, 1064))), false, "no plaintext at rest");
   assert.deepEqual(db.calls.slice(1).map(c => c.body.p_input.action + ":" + (c.body.p_input.outcome ?? "")), ["receive:", "received:validating", "validated:ready"]);
@@ -183,14 +183,14 @@ test("content checks: denylisted magic, digest mismatch and zip macros reject th
   let response = await put(a, exe);
   assert.equal(response.status, 415); assert.equal((await response.json()).error, "content_type_mismatch");
   assert.equal(db.rows.get(a.staging_id).state, "rejected"); assert.equal(db.rows.get(a.staging_id).reason, "content_type_mismatch");
-  assert.equal(env.CLUED_STORAGE_STAGING.objects.has("staging/" + a.staging_id), false);
+  assert.equal(env.WHIMWREN_STORAGE_STAGING.objects.has("staging/" + a.staging_id), false);
 
   const bytes = pngBytes(70000), other = pngBytes(70000); other[69999] ^= 1;
   const { structuredContent: b } = await begin(env, bytes);
   response = await put(b, other);
   assert.equal(response.status, 400); assert.equal((await response.json()).error, "storage_job_input_invalid");
   assert.equal(db.rows.get(b.staging_id).reason, "digest_mismatch");
-  assert.equal(env.CLUED_STORAGE_STAGING.objects.has("staging/" + b.staging_id), false);
+  assert.equal(env.WHIMWREN_STORAGE_STAGING.objects.has("staging/" + b.staging_id), false);
 
   const docx = await buildZip([{ name: "[Content_Types].xml", data: "<Types/>" }, { name: "word/vbaProject.bin", data: "macro" }]);
   const { structuredContent: c } = await begin(env, docx, { destination_path: ROOT + "/report.docx", mime_type: DOCX });
@@ -199,7 +199,7 @@ test("content checks: denylisted magic, digest mismatch and zip macros reject th
   assert.equal(db.rows.get(c.staging_id).state, "rejected");
   assert.equal(db.calls.filter(x => x.body.p_input.staging_id === c.staging_id).map(x => x.body.p_input.outcome ?? x.body.p_input.action).join(","),
     "receive,validating,rejected", "the macro check runs in the validating stage");
-  assert.equal(env.CLUED_STORAGE_STAGING.objects.has("staging/" + c.staging_id), false);
+  assert.equal(env.WHIMWREN_STORAGE_STAGING.objects.has("staging/" + c.staging_id), false);
 }));
 
 test("upload_begin refuses types before any RPC and maps gate refusals to fixed codes", async () => withDatabase(async db => {
@@ -244,7 +244,7 @@ test("upload_begin takes a root-relative path, returns the full path the databas
 }));
 
 test("missing R2 binding or keys fail closed", async () => withDatabase(async db => {
-  for (const missing of ["CLUED_STORAGE_STAGING", "CLUED_STORAGE_STAGING_URL_KEY", "CLUED_STORAGE_STAGING_KEYS"]) {
+  for (const missing of ["WHIMWREN_STORAGE_STAGING", "WHIMWREN_STORAGE_STAGING_URL_KEY", "WHIMWREN_STORAGE_STAGING_KEYS"]) {
     const env = { ...baseEnv(), [missing]: undefined };
     const result = await begin(env, pngBytes());
     assert.equal(result.structuredContent.error, "storage_upload_unavailable", missing);
@@ -289,7 +289,7 @@ test("inline content_base64 stages through the same pipeline, then submits only 
   assert.equal(wrong.structuredContent.error, "storage_job_input_invalid");
   assert.equal(db.calls.length, before);
   // Binary shapes with the feature off: refused with the fixed code and no RPC.
-  const off = await call({ ...env, CLUED_STORAGE_BINARY_V1: undefined }, "clued_storage_submit", { connection_id: CONNECTION, job_id: randomUUID(),
+  const off = await call({ ...env, WHIMWREN_STORAGE_BINARY_V1: undefined }, "clued_storage_submit", { connection_id: CONNECTION, job_id: randomUUID(),
     mutation: { operation: "create", target_kind: "file", destination_path: ROOT + "/x.png", mime_type: "image/png", content_sha256: "0".repeat(64), staging_id: randomUUID() } });
   assert.equal(off.structuredContent.error, "storage_binary_upload_disabled");
   assert.equal(db.calls.length, before);
@@ -314,7 +314,7 @@ test("a transition the database refuses (row already swept as stalled) deletes t
       const response = await put(out, bytes);
       assert.equal(response.status, 503, phase);
     } finally { globalThis.fetch = realFetch; }
-    assert.equal(env.CLUED_STORAGE_STAGING.objects.has("staging/" + out.staging_id), false, `${phase}: no orphan object`);
+    assert.equal(env.WHIMWREN_STORAGE_STAGING.objects.has("staging/" + out.staging_id), false, `${phase}: no orphan object`);
   }
 }));
 
@@ -333,7 +333,7 @@ test("large uploads stream in pieces; the sweep deletes objects the database lis
   db.rows.get(out.staging_id).state = "consumed";
   const swept = await worker.runStorageStagingScheduled(env);
   assert.equal(swept.status, "ok"); assert.equal(swept.deleted, 1);
-  assert.equal(env.CLUED_STORAGE_STAGING.objects.size, 0);
+  assert.equal(env.WHIMWREN_STORAGE_STAGING.objects.size, 0);
   assert.equal(db.rows.get(out.staging_id).deleted, true);
-  assert.equal((await worker.runStorageStagingScheduled({ ...env, CLUED_STORAGE_BINARY_V1: undefined })).status, "disabled");
+  assert.equal((await worker.runStorageStagingScheduled({ ...env, WHIMWREN_STORAGE_BINARY_V1: undefined })).status, "disabled");
 }));

@@ -34,7 +34,7 @@ const runtime = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, telemetry
     compatibilityFlags: production.compatibility_flags,
     manifest: { mainModule: 'worker.js', modules: { 'worker.js': { type: 'esm', contents: readFileSync(path.join(outdir, 'worker.js'), 'utf8') } } },
     env: Object.fromEntries(Object.entries({ SUPABASE_URL: DB, SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key',
-      CLUED_DB_GATEWAY_TOKEN: 'fixture-gateway-token', GITHUB_WEBHOOK_SECRET: secret }).map(([name, value]) => [name, { type: 'text', value }])) },
+      WHIMWREN_DB_GATEWAY_TOKEN: 'fixture-gateway-token', GITHUB_WEBHOOK_SECRET: secret }).map(([name, value]) => [name, { type: 'text', value }])) },
   dev: { outboundService: { type: 'fetcher', handler: async (request) => {
     calls.push({ url: request.url, authorization: request.headers.get('authorization'), body: await request.text() });
     return reply();

@@ -19,7 +19,7 @@ import { selectOAuthOrigin, OAuthOriginConfigurationError } from "./oauth-origin
 const pdfExtractorCheck = createPdfExtractorCheckGate();
 
 interface Env extends ContinuityEnv, DelegatedOAuthEnv {
-  CLUED_WEB_ORIGINS?: string;
+  WHIMWREN_WEB_ORIGINS?: string;
   ASSETS: Fetcher;
   DB: D1Database;
   IMAGES: {

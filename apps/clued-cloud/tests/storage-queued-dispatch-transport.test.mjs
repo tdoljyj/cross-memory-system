@@ -21,9 +21,9 @@ const { runStorageQueuedSweepScheduled } = await bundle("../worker/storage-queue
 const { createStorageCloudWorker } = await bundle("../worker/storage-cloud-executor.ts");
 
 const issuer = randomBytes(32).toString("base64url");
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",
-  CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_JOBS_V1: "true", CLUED_STORAGE_JOBS_V2: "true", CLUED_STORAGE_GOOGLE_V1: "true",
-  CLUED_STORAGE_EXECUTOR_V1: "true", CLUED_STORAGE_CONNECTOR_ISSUER: issuer,
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
+  WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true",
+  WHIMWREN_STORAGE_EXECUTOR_V1: "true", WHIMWREN_STORAGE_CONNECTOR_ISSUER: issuer,
   SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key",
 };
 const job = n => ({ connection_id: `20000000-0000-4000-8000-00000000000${n}`, job_id: `10000000-0000-4000-8000-00000000000${n}` });
@@ -37,10 +37,10 @@ test("the queued sweep is off with any storage flag off and fails closed without
   let calls = 0, runs = 0;
   const runJob = async () => { runs++; };
   await withFetch(async () => { calls++; throw Error("unexpected IO"); }, async () => {
-    for (const flag of ["CLUED_STORAGE_ACCOUNT_V1", "CLUED_STORAGE_JOBS_V1", "CLUED_STORAGE_JOBS_V2", "CLUED_STORAGE_GOOGLE_V1"])
+    for (const flag of ["WHIMWREN_STORAGE_ACCOUNT_V1", "WHIMWREN_STORAGE_JOBS_V1", "WHIMWREN_STORAGE_JOBS_V2", "WHIMWREN_STORAGE_GOOGLE_V1"])
       assert.deepEqual(await runStorageQueuedSweepScheduled({ ...env, [flag]: "false" }, { runJob }), { status: "disabled" });
     for (const value of [undefined, "short"])
-      assert.deepEqual(await runStorageQueuedSweepScheduled({ ...env, CLUED_STORAGE_CONNECTOR_ISSUER: value }, { runJob }), { status: "unavailable" });
+      assert.deepEqual(await runStorageQueuedSweepScheduled({ ...env, WHIMWREN_STORAGE_CONNECTOR_ISSUER: value }, { runJob }), { status: "unavailable" });
   });
   assert.equal(calls, 0); assert.equal(runs, 0);
 });
@@ -49,7 +49,7 @@ test("a missing gateway dispatches nothing and never falls back to the publishab
   let calls = 0, runs = 0;
   await withFetch(async () => { calls++; assert.fail("unexpected database request"); }, async () => {
     for (const value of [undefined, "", " \n "])
-      assert.deepEqual(await runStorageQueuedSweepScheduled({ ...env, CLUED_DB_GATEWAY_TOKEN: value }, { runJob: async () => { runs++; } }), { status: "unavailable" });
+      assert.deepEqual(await runStorageQueuedSweepScheduled({ ...env, WHIMWREN_DB_GATEWAY_TOKEN: value }, { runJob: async () => { runs++; } }), { status: "unavailable" });
   });
   assert.equal(calls, 0); assert.equal(runs, 0);
 });
@@ -66,14 +66,14 @@ test("the sweep calls only the fixed RPC with the issuer; dispatch is asked for 
   }, async () => {
     const runJob = async () => assert.fail("no job listed");
     assert.deepEqual(await runStorageQueuedSweepScheduled(env, { runJob }), { status: "ok", settled: 1, dispatched: 0, root_busy: 2 });
-    assert.deepEqual(await runStorageQueuedSweepScheduled({ ...env, CLUED_STORAGE_EXECUTOR_V1: "false" }, { runJob }),
+    assert.deepEqual(await runStorageQueuedSweepScheduled({ ...env, WHIMWREN_STORAGE_EXECUTOR_V1: "false" }, { runJob }),
       { status: "ok", settled: 1, dispatched: 0, root_busy: 2 });
     const hash = createHash("sha256").update(issuer).digest("hex");
     assert.deepEqual(bodies, [{ p_issuer_hash: hash, p_input: { action: "due", dispatch: true } },
       { p_issuer_hash: hash, p_input: { action: "due", dispatch: false } }]);
     // Jobs listed although dispatch was not asked for is a contract breach.
     reply = { status: "ok", settled: 0, jobs: [job(1)], root_busy: 0 };
-    assert.deepEqual(await runStorageQueuedSweepScheduled({ ...env, CLUED_STORAGE_EXECUTOR_V1: "false" }, { runJob }), { status: "unavailable" });
+    assert.deepEqual(await runStorageQueuedSweepScheduled({ ...env, WHIMWREN_STORAGE_EXECUTOR_V1: "false" }, { runJob }), { status: "unavailable" });
   });
 });
 
@@ -89,11 +89,11 @@ test("the default public project is used when the Worker has no Supabase variabl
 test("listed jobs go to the job queue exactly; a failed enqueue runs the job in place; one failure does not stop the rest", async () => {
   const sent = [], ran = [];
   await withFetch(async () => Response.json({ status: "ok", settled: 0, jobs: [job(1), job(2), job(3)], root_busy: 0 }), async () => {
-    const queued = { ...env, CLUED_STORAGE_JOB_QUEUE: { send: async body => { sent.push(body); } } };
+    const queued = { ...env, WHIMWREN_STORAGE_JOB_QUEUE: { send: async body => { sent.push(body); } } };
     assert.deepEqual(await runStorageQueuedSweepScheduled(queued, { runJob: async () => assert.fail("queue bound") }),
       { status: "ok", settled: 0, dispatched: 3, root_busy: 0 });
     assert.deepEqual(sent, [job(1), job(2), job(3)]);
-    const broken = { ...env, CLUED_STORAGE_JOB_QUEUE: { send: async () => { throw Error("queue unavailable"); } } };
+    const broken = { ...env, WHIMWREN_STORAGE_JOB_QUEUE: { send: async () => { throw Error("queue unavailable"); } } };
     const lines = await quiet(async () => {
       const result = await runStorageQueuedSweepScheduled(broken, { runJob: async (_env, reference) => {
         ran.push(reference); if (reference.job_id === job(2).job_id) throw Error("private-failure"); } });
@@ -130,7 +130,7 @@ const token = "clued_bnd_" + "a".repeat(40);
 const ref = job(1);
 const status = (state, extra = {}) => ({ ...ref, status: state, request_digest: "a".repeat(64), intent_id: null,
   receipt_id: "30000000-0000-4000-8000-000000000001", execution_permitted: false, ...extra });
-const toolEnv = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_JOBS_V1: "true", SUPABASE_URL: env.SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
+const toolEnv = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true", SUPABASE_URL: env.SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
 const call = async (name, args, ctx) => (await (await worker.fetch(new Request("https://clued.example.invalid/mcp", { method: "POST",
   headers: { "content-type": "application/json", origin: "https://clued.example.invalid", authorization: "Bearer " + token },
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }), toolEnv, ctx)).json()).result;

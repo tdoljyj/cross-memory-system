@@ -22,8 +22,8 @@ const CONTRACT_SHA256 = createHash('sha256').update(CONTRACT_SOURCE).digest('hex
 // fold-in over the Worker transport. The database side is covered by
 // currentness-work-claims-db.test.mjs; here every RPC is mocked.
 
-const assets = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
-const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', CLUED_WORK_CLAIMS_V1: 'true' };
+const assets = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
+const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true' };
 const disabled = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `clued_bnd_${'w'.repeat(43)}`;
@@ -57,7 +57,7 @@ function mockFetch(handler) {
   return { calls, restore: () => { globalThis.fetch = previous; } };
 }
 
-test('work claim tools are advertised only behind CLUED_WORK_CLAIMS_V1, with the right scopes and hints', async () => {
+test('work claim tools are advertised only behind WHIMWREN_WORK_CLAIMS_V1, with the right scopes and hints', async () => {
   const worker = await loadContinuityWorker();
   const on = (await (await worker.fetch(list(bindingToken), enabled, ctx)).json()).result.tools;
   const off = (await (await worker.fetch(list(bindingToken), disabled, ctx)).json()).result.tools;

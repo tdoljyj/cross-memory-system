@@ -35,15 +35,15 @@ import { databaseGatewayToken, type DatabaseGatewayEnv } from "./database-gatewa
 import { createStorageDemandRuntime } from "./storage-demand-runtime";
 
 export interface StorageAccessDigestBackfillEnv extends DatabaseGatewayEnv {
-  CLUED_STORAGE_ACCOUNT_V1?: string;
-  CLUED_STORAGE_GOOGLE_V1?: string;
-  CLUED_STORAGE_JOBS_V2?: string;
-  CLUED_STORAGE_EXECUTOR_V1?: string;
-  CLUED_STORAGE_CONNECTOR_ISSUER?: string;
-  CLUED_STORAGE_GOOGLE_CLIENT_ID?: string;
-  CLUED_STORAGE_GOOGLE_CLIENT_SECRET?: string;
-  CLUED_STORAGE_REFRESH_V1?: string;
-  CLUED_STORAGE_VAULT_KEYS?: string;
+  WHIMWREN_STORAGE_ACCOUNT_V1?: string;
+  WHIMWREN_STORAGE_GOOGLE_V1?: string;
+  WHIMWREN_STORAGE_JOBS_V2?: string;
+  WHIMWREN_STORAGE_EXECUTOR_V1?: string;
+  WHIMWREN_STORAGE_CONNECTOR_ISSUER?: string;
+  WHIMWREN_STORAGE_GOOGLE_CLIENT_ID?: string;
+  WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET?: string;
+  WHIMWREN_STORAGE_REFRESH_V1?: string;
+  WHIMWREN_STORAGE_VAULT_KEYS?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
 }
@@ -75,10 +75,10 @@ async function sha256(value: string) {
 export async function runStorageAccessDigestBackfillScheduled(env: StorageAccessDigestBackfillEnv,
   deps: { fetch?: typeof fetch; clock?: () => number } = {}): Promise<StorageAccessDigestBackfillResult> {
   if (!storageScheduleEnabled.accessDigestBackfill(env)) return { status: "disabled" };
-  const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
+  const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
   const gatewayToken = databaseGatewayToken(env);
-  const clientId = env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "";
-  if (!issuer || issuer.length < 32 || !gatewayToken || !env.CLUED_STORAGE_VAULT_KEYS || !clientId) return { status: "unavailable" };
+  const clientId = env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "";
+  if (!issuer || issuer.length < 32 || !gatewayToken || !env.WHIMWREN_STORAGE_VAULT_KEYS || !clientId) return { status: "unavailable" };
   const fetcher = deps.fetch ?? fetch;
   const clock = deps.clock ?? Date.now;
   let rpc: (input: Data) => Promise<Data>;
@@ -110,12 +110,12 @@ export async function runStorageAccessDigestBackfillScheduled(env: StorageAccess
         UUID.test(String(entry.connection_id)) && UUID.test(String(entry.artifact_id)))) return { status: "unavailable" };
   if (listed.length === 0) return { status: "ok", recorded: 0, missing: 0, skipped: 0 };
   let vault: Awaited<ReturnType<typeof createStorageCredentialVault>>;
-  try { vault = await createStorageCredentialVault(JSON.parse(env.CLUED_STORAGE_VAULT_KEYS)); }
+  try { vault = await createStorageCredentialVault(JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS)); }
   catch { return { status: "unavailable" }; }
   let demand: Awaited<ReturnType<typeof createStorageDemandRuntime>> | undefined;
-  if (env.CLUED_STORAGE_REFRESH_V1 === "true") try {
-    demand = await createStorageDemandRuntime({ client_id: clientId, client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
-      vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS), fetch: fetcher, clock, refresh_rpc: refreshRpc!,
+  if (env.WHIMWREN_STORAGE_REFRESH_V1 === "true") try {
+    demand = await createStorageDemandRuntime({ client_id: clientId, client_secret: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
+      vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS), fetch: fetcher, clock, refresh_rpc: refreshRpc!,
       prepare: request => refreshRpc!({ action: "prepare_credential", connection_id: request.connection_id,
         caller_kind: "maintenance", request: { operation: "access_digest", artifact_id: request.artifact_id } }) });
   } catch { return { status: "unavailable" }; }

@@ -141,9 +141,9 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
     await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
 
     const gatewayToken = 'synthetic-integration-runtime-worker-gateway';
-    const env = { CLUED_DB_GATEWAY_TOKEN: gatewayToken, OAUTH_KV: new MemoryKV(), CLUED_DELEGATED_OAUTH_V12: 'true', CLUED_OAUTH_ORIGIN: origin,
-      CLUED_AUTHORIZATION_ISSUER_TOKEN: issuer, SUPABASE_URL: 'https://db.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key',
-      PROJECT_VIEWS_V2: 'true', CLUED_INTEGRATION_RUNTIME_V1: 'true',
+    const env = { WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken, OAUTH_KV: new MemoryKV(), WHIMWREN_DELEGATED_OAUTH_V12: 'true', WHIMWREN_OAUTH_ORIGIN: origin,
+      WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: issuer, SUPABASE_URL: 'https://db.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key',
+      PROJECT_VIEWS_V2: 'true', WHIMWREN_INTEGRATION_RUNTIME_V1: 'true',
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
     // PostgREST stand-in: the account JWT runs as authenticated with its claims;
     // the Worker credential runs as the real gateway, and unknown credentials are refused.

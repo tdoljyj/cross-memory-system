@@ -1,14 +1,14 @@
 // Work Claim Admission v0.1, step 2 (development/contracts/execution-admission/
 // WorkClaimAdmission.v0.1.md §4.2, §8.2). Five MCP tools over the step-1 RPCs,
-// plus the resume fold-in. Behind CLUED_WORK_CLAIMS_V1 so that deploying the
+// plus the resume fold-in. Behind WHIMWREN_WORK_CLAIMS_V1 so that deploying the
 // Worker before the migration is applied changes nothing.
 
 export interface WorkClaimFeatureEnv {
-  CLUED_WORK_CLAIMS_V1?: string;
+  WHIMWREN_WORK_CLAIMS_V1?: string;
 }
 
 export function workClaimsEnabled(env: WorkClaimFeatureEnv) {
-  return /^(1|true|on|enabled)$/i.test(env.CLUED_WORK_CLAIMS_V1?.trim() ?? "");
+  return /^(1|true|on|enabled)$/i.test(env.WHIMWREN_WORK_CLAIMS_V1?.trim() ?? "");
 }
 
 export const WORK_CLAIMS_ACTIVE_RPC = "clued_work_claims_active_v1";

@@ -28,9 +28,9 @@ const bootstrap = () => new Request(origin + '/mcp', {
 
 for (const scenario of [
   { label: 'disabled uses Supabase', flags: {}, issuer: env.SUPABASE_URL + '/auth/v1' },
-  { label: 'disabled ignores delegated override', flags: { CLUED_OAUTH_ORIGIN: 'https://issuer.example.test' }, issuer: env.SUPABASE_URL + '/auth/v1' },
-  { label: 'enabled uses explicit issuer', flags: { CLUED_DELEGATED_OAUTH_V12: 'true', CLUED_OAUTH_ORIGIN: 'https://issuer.example.test' }, issuer: 'https://issuer.example.test' },
-  { label: 'enabled falls back to request origin', flags: { CLUED_DELEGATED_OAUTH_V12: 'true' }, issuer: origin },
+  { label: 'disabled ignores delegated override', flags: { WHIMWREN_OAUTH_ORIGIN: 'https://issuer.example.test' }, issuer: env.SUPABASE_URL + '/auth/v1' },
+  { label: 'enabled uses explicit issuer', flags: { WHIMWREN_DELEGATED_OAUTH_V12: 'true', WHIMWREN_OAUTH_ORIGIN: 'https://issuer.example.test' }, issuer: 'https://issuer.example.test' },
+  { label: 'enabled falls back to request origin', flags: { WHIMWREN_DELEGATED_OAUTH_V12: 'true' }, issuer: origin },
 ]) test('CA01 bootstrap: ' + scenario.label, async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('bootstrap must not contact storage'); });
   const response = await handle(bootstrap(), { ...env, ...scenario.flags });
@@ -48,7 +48,7 @@ for (const scenario of [
 
 test('CA01 context exposure preserves all legacy tool metadata', () => {
   const legacy = publicMcpTools({});
-  const enabled = publicMcpTools({ CLUED_DEVELOPMENT_CONTEXT_V14: 'true' });
+  const enabled = publicMcpTools({ WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true' });
   assert.equal(legacy.some(tool => tool.name === 'clued_context'), false);
   assert.equal(enabled.filter(tool => tool.name === 'clued_context').length, 1);
   assert.deepEqual(enabled.filter(tool => tool.name !== 'clued_context'), legacy);

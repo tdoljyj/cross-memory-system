@@ -247,6 +247,34 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
       }
     });
 
+    await t.test('S13 旧名仍认：旧名认领经门通过、旧名 verify 走 context:read、白名单外新旧名都拒', async () => {
+      // ① 旧名 clued_work_claim_v1 经门认领能通过（任务 3759e4ec）
+      const t13 = await newTask('script identity old name claim');
+      const opened = await door(thumbprint(key3), 'clued_work_claim_v1',
+        { scope, idempotency_key: uuid(), task_id: t13, write_set: ['work/script-identity-old-name/**'], holder_session_ref: 'script' });
+      assert.equal(opened.anchor_binding_id, binding, JSON.stringify(opened));
+      const claimed = committed(ok(opened)).claim;
+      assert.ok(claimed.claim_id, JSON.stringify(claimed));
+      // ② 旧名 clued_work_verify_v1 仍走 context:read：窄钥匙只保留 read 授权仍能过门，verify 照常按 global 核
+      await admin.query(`update whimwren_private.raw_binding_grants_v1 set actions=array['read'] where binding_id=$1`, [narrow]);
+      const taskX = await newTask('script identity old name scope X');
+      const repo = 'clued/script-identity-old-name-scope', pr = 4343;
+      await admin.query(`insert into whimwren_private.work_claim_pr_task_bindings_v1(user_id,repo_id,pr_number,task_id,status)
+        values($1,$2,$3,$4,'active')`, [user, repo, pr, taskX]);
+      const input = { action: 'resolve_pr_claim', pr_ref: `${repo}#${pr}`, head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40),
+        target_branch: 'main', read_only: true };
+      const reply = await door(thumbprint(key4), 'clued_work_verify_v1', input, narrow);
+      const result = ok(reply);
+      assert.deepEqual([result.scope, result.task_id, result.binding_status, result.reason],
+        ['global', null, 'conflict', 'scope_not_served'], JSON.stringify(result));
+      // ③ 白名单外的名字新旧都不认：whimwren_record_mutate 与 clued_record_mutate 都是 rpc_not_listed
+      for (const name of ['whimwren_record_mutate', 'clued_record_mutate']) {
+        const refused = await door(thumbprint(key3), name, { scope });
+        assert.deepEqual([refused.script_identity, refused.error_code, refused.reasons],
+          ['refused', 'SCRIPT_IDENTITY_REFUSED', ['rpc_not_listed']], name + ' ' + JSON.stringify(refused));
+      }
+    });
+
     await t.test('S8 锚定连接过期或吊销：经门调用一律拒', async () => {
       const renew = { scope, claim_id: c2.claim_id, fence: c2.fence, lease_version: c2.lease_version };
       await admin.query(`update public.whimwren_agent_bindings set expires_at=clock_timestamp()-interval '1 minute' where id=$1`, [binding]);

@@ -14,11 +14,11 @@ async function fixture({currentRegistration = false} = {}) {
     provider_subject: "subject", oauth_client_id: "fixture-client", credential_version: 4 };
   const keys = { current_key_id: "fixture", keys: { fixture: randomBytes(32).toString("base64url") } };
   const vault = await createStorageCredentialVault(keys), source = randomUUID(), receipt = randomUUID(), intent = randomUUID();
-  const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", SUPABASE_URL: "https://db.example.invalid",
-    SUPABASE_PUBLISHABLE_KEY: "fixture-public-key", CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true",
-    CLUED_STORAGE_JOBS_V1: "true", CLUED_STORAGE_JOBS_V2: "true", CLUED_STORAGE_EXECUTOR_V1: "true",
-    CLUED_STORAGE_CONNECTOR_ISSUER: randomBytes(32).toString("base64url"), CLUED_STORAGE_GOOGLE_CLIENT_ID: "fixture-client",
-    CLUED_STORAGE_VAULT_KEYS: JSON.stringify(keys) };
+  const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", SUPABASE_URL: "https://db.example.invalid",
+    SUPABASE_PUBLISHABLE_KEY: "fixture-public-key", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true",
+    WHIMWREN_STORAGE_JOBS_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true", WHIMWREN_STORAGE_EXECUTOR_V1: "true",
+    WHIMWREN_STORAGE_CONNECTOR_ISSUER: randomBytes(32).toString("base64url"), WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "fixture-client",
+    WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(keys) };
   const descriptor = { ...context, ...reference, status: "recovery_only", intent_id: intent, version: 3,
     request_sha256: "d".repeat(64), root_folder_id: "root", root_parent_id: "drive", profile: { managed_root: "/root" },
     mutation: { operation: "replace", target_kind: "file", destination_path: "/root/track/a.txt", destination_file_version: "5", content: "test", artifact_role: "clued_resource" },

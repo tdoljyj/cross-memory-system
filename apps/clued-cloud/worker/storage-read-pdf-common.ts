@@ -3,7 +3,7 @@ import { StorageFormatError } from "./storage-read-formats";
 /** StorageNormalUse.v0.1 §4.5: what the main Worker and the PDF extractor
  * Worker share. Nothing here imports pdf.js: the main Worker (clued-cloud)
  * never parses a PDF itself. It downloads the file and hands it to the
- * extractor Worker (clued-storage-pdf) through the PDF_EXTRACTOR service
+ * extractor Worker (whimwren-storage-pdf) through the PDF_EXTRACTOR service
  * binding (storage-read-pdf-client.ts); the extractor runs pdf.js
  * (storage-read-pdf.ts) in its own isolate (storage-pdf-extractor.ts). */
 
@@ -120,7 +120,7 @@ export function pdfOffsetPastText(pages: PdfExtraction, textLength: number, offs
 export const PDF_EXTRACTOR_CONTRACT = "clued.storage-pdf-extractor/1";
 export const PDF_EXTRACTOR_VERSION = 1;
 /** The Worker the PDF_EXTRACTOR binding names (wrangler.pdf-extractor.jsonc). */
-export const PDF_EXTRACTOR_SERVICE = "clued-storage-pdf";
+export const PDF_EXTRACTOR_SERVICE = "whimwren-storage-pdf";
 export type PdfExtractorMarker = { contract: typeof PDF_EXTRACTOR_CONTRACT; version: typeof PDF_EXTRACTOR_VERSION;
   /** The pdf.js worker loaded in the extractor carries both build markers of build/pdfjs-decode-guard.mjs. */
   decode_guard: true; font_programs: "skipped" };

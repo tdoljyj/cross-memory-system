@@ -77,7 +77,7 @@ test('WorkerHost rejects unsafe credentials before spawning and retains gateway 
   assert.throws(() => new WorkerHost({ gatewayOrigin: 'https://production.supabase.co', gatewayToken }), /loopback/);
   const host = new WorkerHost({ gatewayOrigin: status.apiUrl, gatewayToken, publishableKey: 'synthetic-public-key', env: {} });
   assert.equal(host.config.gatewayToken, gatewayToken);
-  assert.equal(host.env.CLUED_DB_GATEWAY_TOKEN, undefined);
+  assert.equal(host.env.WHIMWREN_DB_GATEWAY_TOKEN, undefined);
   assert.equal(host.child, undefined);
   const evidence = JSON.stringify(redact({ log: `failure ${gatewayToken}`, config: host.config }));
   assert.equal(evidence.includes(gatewayToken), false);
@@ -88,7 +88,7 @@ test('isolated child environment excludes production credentials and caller gate
   const source = { PATH: 'synthetic-path', SystemRoot: 'synthetic-windows', SUPABASE_ACCESS_TOKEN: 'synthetic-production-token',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role', SUPABASE_PUBLISHABLE_KEY: 'synthetic-remote-key',
     SUPABASE_URL: 'https://production.supabase.co', JWT_SECRET: status.jwtSecret,
-    CLUED_DB_GATEWAY_TOKEN: 'synthetic-production-gateway', CLOUDFLARE_API_TOKEN: 'synthetic-cloudflare-token',
+    WHIMWREN_DB_GATEWAY_TOKEN: 'synthetic-production-gateway', CLOUDFLARE_API_TOKEN: 'synthetic-cloudflare-token',
     OPENAI_API_KEY: 'synthetic-model-key' };
   const env = localGatewayChildEnv(source);
   assert.equal(env.PATH, source.PATH);
@@ -117,12 +117,12 @@ test('IPC Worker host supplies a real signed gateway JWT to the loopback HTTP bo
       // The bundle contains variable references only; JWT and signing secret stay in memory.
       await fs.writeFile(path.join(directory, 'worker.js'), `export default { async fetch(request, env) {
         return fetch(env.SUPABASE_URL + '/rest/v1/rpc/synthetic_gateway_probe', {
-          method: 'POST', headers: { Authorization: 'Bearer ' + env.CLUED_DB_GATEWAY_TOKEN }, body: '{}' });
+          method: 'POST', headers: { Authorization: 'Bearer ' + env.WHIMWREN_DB_GATEWAY_TOKEN }, body: '{}' });
       } };`);
       host = new WorkerHost({ bundleDir: directory, persistDir: path.join(directory, 'persist'),
         gatewayOrigin: apiUrl, gatewayToken, publishableKey: 'synthetic-public-key', env: localGatewayChildEnv() });
       await host.start();
-      assert.ok(host.ready.binding_names.includes('CLUED_DB_GATEWAY_TOKEN'));
+      assert.ok(host.ready.binding_names.includes('WHIMWREN_DB_GATEWAY_TOKEN'));
       const response = await fetch(host.url);
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), { verified: true });

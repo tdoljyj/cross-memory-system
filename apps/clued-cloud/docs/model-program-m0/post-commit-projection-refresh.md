@@ -29,7 +29,7 @@ or procurement.
    completion boundary. The delegated OAuth MCP path passes the same Worker
    execution context through to this wakeup.
 3. The Builder uses a separate Binding token supplied only as
-   `CLUED_PROJECTION_BUILDER_TOKEN`. Its Binding must have `context:read`, a
+   `WHIMWREN_PROJECTION_BUILDER_TOKEN`. Its Binding must have `context:read`, a
    private exact-key Projection Builder grant, wildcard context visibility, and
    no delegated authorization restrictions. It cannot call normal Canonical
    mutation RPCs.

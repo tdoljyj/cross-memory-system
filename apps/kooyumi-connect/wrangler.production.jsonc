@@ -1,16 +1,16 @@
 {
-  "name": "clued-connect",
+  "name": "whimwren-connect",
   "main": "./worker.mjs",
   "compatibility_date": "2026-09-10",
   "compatibility_flags": [],
   "vars": {
-    "KOOYUMI_UPSTREAM_ORIGIN": "https://kooyumi.pixelgrav.com"
+    "WHIMWREN_UPSTREAM_ORIGIN": "https://kooyumi.pixelgrav.com"
   },
   "kv_namespaces": [
     { "binding": "CONNECT_KV", "id": "8b09d570d5ee4825a986409bc638423b" }
   ],
   "services": [
-    { "binding": "CLUED_CLOUD_SERVICE", "service": "clued-cloud", "environment": "production" }
+    { "binding": "WHIMWREN_CLOUD_SERVICE", "service": "whimwren-cloud", "environment": "production" }
   ],
   "routes": [
     { "pattern": "kooyomi.com/connect*", "zone_id": "4d80a98af79d706cb1a19a383b3052e9" },

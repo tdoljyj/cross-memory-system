@@ -15,7 +15,7 @@ const bundle = await build({ stdin: { contents: "export * from './worker/ci-node
 stop();
 const m = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 const hex = text => crypto.createHash('sha256').update(text).digest('hex');
-const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk', CLUED_DB_GATEWAY_TOKEN: 'gw' };
+const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk', WHIMWREN_DB_GATEWAY_TOKEN: 'gw' };
 const ids = Array.from({ length: 4 }, (_, i) => `${i + 1}`.repeat(8) + '-1111-4111-8111-' + `${i + 1}`.repeat(12));
 const token = 'clued_node_fixture_' + 'a'.repeat(32);
 const pair = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
@@ -75,7 +75,7 @@ test('a verified command makes two trust reads and exactly one mutation, with th
 
 test('a verified command reaches the default database with the production environment shape', async () => {
   const command = await signed();
-  const r = await call({ command, payload }, { environment: { CLUED_DB_GATEWAY_TOKEN: 'gw' } });
+  const r = await call({ command, payload }, { environment: { WHIMWREN_DB_GATEWAY_TOKEN: 'gw' } });
 
   assert.equal(r.status, 200);
   assert.equal(r.body.status, 'committed');
@@ -96,7 +96,7 @@ test('route, method, content type, token and body bounds are refused before any 
     [{ raw: '{' }, 'CI_NODE_INPUT_REFUSED', 400], [{ raw: JSON.stringify({ command, payload, extra: 1 }) }, 'CI_NODE_INPUT_REFUSED', 400],
     [{ raw: JSON.stringify({ command: { ...command, node_id: 'x' }, payload }) }, 'CI_NODE_INPUT_REFUSED', 400],
     [{ raw: JSON.stringify({ command, payload: 'x'.repeat(200000) }) }, 'CI_NODE_INPUT_REFUSED', 400],
-    [{ environment: { ...env, CLUED_DB_GATEWAY_TOKEN: '' } }, 'CI_NODE_GATEWAY_UNAVAILABLE', 503],
+    [{ environment: { ...env, WHIMWREN_DB_GATEWAY_TOKEN: '' } }, 'CI_NODE_GATEWAY_UNAVAILABLE', 503],
     [{ environment: { ...env, SUPABASE_URL: 'http://db.example.test' } }, 'CI_NODE_GATEWAY_UNAVAILABLE', 503],
   ]) {
     const r = await call({ command, payload }, options);

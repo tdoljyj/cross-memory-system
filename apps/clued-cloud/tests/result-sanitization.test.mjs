@@ -19,7 +19,7 @@ const TO = '20000000-0000-4000-8000-000000000002';
 const timestamp = '2026-10-11T00:00:00.000Z';
 const bindingToken = `clued_bnd_${'s'.repeat(43)}`;
 const env = {
-  CLUED_DB_GATEWAY_TOKEN: 'test-worker-gateway',
+  WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway',
   PROJECT_VIEWS_V2: 'true',
   SUPABASE_URL: 'https://db.example.invalid',
   SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key',
@@ -232,7 +232,7 @@ test('MCP: public from_binding_id and to_binding_id remain usable for Agent coor
     to_claim_id: CLAIM, to_binding_id: TO, subject: 'Fixture coordination', body: 'Fixture message', source: 'agent_message' };
   const fixture = { status: 'committed', replayed: false, receipt_id: RECEIPT, message };
   const spec = { tool: 'clued_agent_message_send', rpc: 'clued_agent_message_send_v1',
-    flags: { CLUED_WORK_CLAIMS_V1: 'true', CLUED_AGENT_MESSAGES_V1: 'true' },
+    flags: { WHIMWREN_WORK_CLAIMS_V1: 'true', WHIMWREN_AGENT_MESSAGES_V1: 'true' },
     args: { to: { claim_id: CLAIM }, subject: 'Fixture coordination', body: 'Fixture message', idempotency_key: 'sanitization-message-fixture' } };
   const { data } = await resultFor(spec, 'MCP', fixture);
   assert.deepEqual(data.message, message);
@@ -244,7 +244,7 @@ test('MCP: public holder_binding_id remains usable when a work claim conflicts',
   const fixture = { status: 'rejected', error_code: 'work_claim_conflict', conflicts: [{ claim_id: CLAIM, task_id: TASK,
     holder_binding_id: TO, holder_session_ref: 'holder-session', status: 'ACTIVE', fence: 1,
     expires_at: '2026-10-11T01:00:00.000Z', overlap: { same_task: false, paths: ['apps/example/**'], trigger_refs: [] } }] };
-  const spec = { tool: 'clued_work_claim', rpc: 'clued_work_claim_v1', flags: { CLUED_WORK_CLAIMS_V1: 'true' },
+  const spec = { tool: 'clued_work_claim', rpc: 'clued_work_claim_v1', flags: { WHIMWREN_WORK_CLAIMS_V1: 'true' },
     args: { task_id: TASK, write_set: ['apps/example/**'], idempotency_key: 'sanitization-claim-fixture',
       holder_label: 'Fixture coordination check' } };
   const { data } = await resultFor(spec, 'MCP', fixture);
@@ -258,7 +258,7 @@ test('MCP: a committed work claim returns the user-declared budget unchanged wit
   const claim = { claim_id: CLAIM, task_id: TASK, context_key: 'global', holder_binding_id: FROM,
     holder_session_ref: 'fixture-session', fence: 1, lease_version: 1, status: 'ACTIVE', budget: storedBudget };
   const fixture = { status: 'committed', replayed: false, receipt_id: RECEIPT, claim };
-  const spec = { tool: 'clued_work_claim', rpc: 'clued_work_claim_v1', flags: { CLUED_WORK_CLAIMS_V1: 'true' },
+  const spec = { tool: 'clued_work_claim', rpc: 'clued_work_claim_v1', flags: { WHIMWREN_WORK_CLAIMS_V1: 'true' },
     args: { task_id: TASK, write_set: ['apps/example/**'], idempotency_key: 'sanitization-budget-fixture',
       holder_label: 'Fixture budget roundtrip', budget: declaredBudget } };
   const { data } = await resultFor(spec, 'MCP', fixture);
@@ -299,7 +299,7 @@ for (const transport of ['REST', 'MCP']) {
       return Response.json(active);
     };
     try {
-      const response = await worker.fetch(request(spec, transport), { ...env, CLUED_WORK_CLAIMS_V1: 'true' }, ctx);
+      const response = await worker.fetch(request(spec, transport), { ...env, WHIMWREN_WORK_CLAIMS_V1: 'true' }, ctx);
       const text = await response.text();
       assert.equal(response.status, 200, text);
       assert.deepEqual(calls, [

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   SUPABASE_URL: "https://clued.test",
   SUPABASE_PUBLISHABLE_KEY: "anon-test",
-  CLUED_PROJECTION_BUILDER_TOKEN: `clued_bnd_${"p".repeat(43)}`,
+  WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${"p".repeat(43)}`,
 };
 
 test("Projection Builder drains CAS conflicts without exposing or inheriting its credential", async () => {
@@ -31,7 +31,7 @@ test("Projection Builder drains CAS conflicts without exposing or inheriting its
     assert.deepEqual(result, { status: "idle", processed: 2, cas_conflicts: 1 });
     assert.equal(calls.length, 7);
     assert.ok(calls.every(({ body }) => /^[0-9a-f]{64}$/.test(body.p_token_hash)));
-    assert.ok(calls.every(({ body }) => !JSON.stringify(body).includes(env.CLUED_PROJECTION_BUILDER_TOKEN)));
+    assert.ok(calls.every(({ body }) => !JSON.stringify(body).includes(env.WHIMWREN_PROJECTION_BUILDER_TOKEN)));
     assert.match(calls[0].url, /clued_mcp_projection_refresh_claim$/);
     assert.match(calls[1].url, /clued_mcp_projection_refresh_apply$/);
     assert.equal(calls[3].body.p_input.expected_invalidation_revision, 9);
