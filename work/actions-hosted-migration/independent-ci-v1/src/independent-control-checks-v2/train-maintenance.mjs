@@ -748,6 +748,15 @@ function inspection(result) {
   fail('TRAIN_CHECK_PENDING_UNSHAPED');
 }
 
+// K10 / A2 (PLAN-pr-to-merge-latency-20261202 §2): a single member located red on S (the end of a bisection, or a batch of one) is
+// handed to train.noteEscape, which decides from the checks it already reads whether affected-tests was green on that head (an
+// affected_escape, scripts/ci/clued-train-flaky.mjs#affectedEscape). Bookkeeping only: it runs after the kick-out was sent and an
+// error or a missing port just means nothing is recorded; it never blocks the tick.
+export async function noteAffectedEscape(train, info) {
+  if (typeof train?.noteEscape !== 'function') return false;
+  try { await train.noteEscape(info); return true; } catch { return false; }
+}
+
 async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready }) {
   const members = sharedTrainMembers(batch.members);
   const alive = () => { live(); return Date.parse(batch.expiresAt) > clock(); };
@@ -862,8 +871,9 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
           const parallel = parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey });
           if (!parallel) return true;
         } else {
-          await command('batch_cleanup', { ...handle, reason: 'TRAIN_LANDING_CHECK_FAILED', observedBaseSha: batch.baseSha,
+          const cleaned = await command('batch_cleanup', { ...handle, reason: 'TRAIN_LANDING_CHECK_FAILED', observedBaseSha: batch.baseSha,
             testSha: batch.testSha, evidence_digest: result.evidenceDigest, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
+          if (cleaned?.status !== 'rejected') await noteAffectedEscape(train, { member: members[0], testSha: batch.testSha, evidenceDigest: result.evidenceDigest });
         }
         return true;
       }
