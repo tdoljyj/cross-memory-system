@@ -229,6 +229,27 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
   return { lines, failed, red };
 }
 
+// 框架修订 34（PLAN-fad5fe9b-batching-20261212 §3 方案 b）：开着的、非草稿的 PR，其上车门工作流运行（entry 的 App、pull_request 事件、
+// 有 jobs 数组）里未完成（job.status !== 'completed'）且带合法 startedAt 的作业中最早的 startedAt 字符串；作业范围是 name === entry.job，
+// 或 entry.parts 是非空字符串时 name.startsWith(entry.parts)。没有则 null（没有开跑时刻就不让拍）。
+export function boardingRunningSince({ boarding, runs, pull }) {
+  if (pull?.state !== 'open' || pull.draft !== false) return null;
+  let earliest = null;
+  for (const entry of boarding) {
+    const run = runs?.[entry.workflow];
+    if (entry.app !== ACTIONS_APP_ID || run?.event !== 'pull_request' || !Array.isArray(run.jobs)) continue;
+    for (const job of run.jobs) {
+      if (job?.status === 'completed') continue;
+      const inScope = job?.name === entry.job || typeof entry.parts === 'string' && entry.parts && String(job.name ?? '').startsWith(entry.parts);
+      if (!inScope) continue;
+      const at = job.startedAt;
+      if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) continue;
+      if (earliest === null || Date.parse(at) < Date.parse(earliest)) earliest = at;
+    }
+  }
+  return earliest;
+}
+
 // train.boardMember (K/ train-maintenance.mjs#observeSharedMember, boarding): the gate on one queued member. An unreadable head waits
 // ({ ready: false, boarding: true }); the unmet conditions go back as lines (块 C: no comment). -> { ready: true } |
 // { ready: false, boarding: true } (E2: a finished red verdict or a still-waiting one — the member stays in the queue, skipped this tick).
@@ -244,10 +265,13 @@ export async function hostedBoardMember({ github, boarding, executorAppId, membe
     ({ runs } = jobs);
     ({ checks } = read);
   } catch { return { ready: false, boarding: true }; }
-  const { lines, red } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
+  const { lines, failed, red } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
   // lines 随结论带回（块 V1）：入口记进本拍的上车门结论，拍末写进列车状态检查（boarding_wait / boarding_failed）；K/ 不读它。
   // red（caa4e357）只在 lines 非空那一支带上；ready 那一支照旧不带。
-  return lines.length ? { ready: false, boarding: true, lines, red } : { ready: true, lines };
+  // 框架修订 34：门没过、没有终结红（failed / red 都空）时，把还在跑的轻检查里最早的 startedAt 带出去（running），组批前让拍用。
+  const running = lines.length && failed !== true && red.length === 0 ? boardingRunningSince({ boarding, runs, pull }) : null;
+  return lines.length ? { ready: false, boarding: true, lines, red, ...(running ? { running: { startedAt: running } } : {}) }
+    : { ready: true, lines };
 }
 
 // The hosted executor joins no first queue itself: the server queues a member when the hosted admission passes.
