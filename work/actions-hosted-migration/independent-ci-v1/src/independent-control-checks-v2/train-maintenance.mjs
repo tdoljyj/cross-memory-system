@@ -1297,6 +1297,10 @@ async function runTrainCounted({ job, github: plainGithub, native, ledger, sweep
   const route = !push ? null : rulesReason ? { route: 'park', missing: ['rules_unreadable'], bypass: { main: 'not_read', independent: 'not_read' } }
     : await readLandingRoute({ github, appId, rules: landability.rules });
   const pushRoute = route?.route === 'push';
+  // bd70d009: on route push the final decision below reads strict as off (the train lands merge(T, H) itself); the batch-open
+  // forecast (frontPlan) must read the same, or a behind head forecasts FRONT_NEEDS_MAIN_MERGE and the round that opens runs a
+  // full-sweep segment (~2.6 minutes in the field) it does not need. frontFastEligible keeps the real rules: its observation needs strict.
+  const frontRules = pushRoute && rules ? { ...rules, strict: false } : rules;
   let holder = duty.holders.length === 1 ? duty.holders[0] : null;
   if (holder?.boundPrs?.length > 1) {
     const selected = await selectProjectedHolder({ github, native, fx, job, holder, claimScope, until: until.read, clock, landability });
@@ -1512,7 +1516,7 @@ async function runTrainCounted({ job, github: plainGithub, native, ledger, sweep
   // The forecast reads no landing state yet, so it passes no handled (frontBatchPlan): a batch stage 10 bisected counts running here and
   // ended in openFront. That only picks which name this round skips the sweep segments under (refresh or open), never whether a batch opens.
   const frontPlan = Array.isArray(previousBatches) && !(job.frontFailed === true && job.frontPr !== null && job.frontPr === holder.pr && front.headSha === job.frontHeadSha)
-    && decideShadow({ onDuty: true, holders: duty.holders, holder, front, rules, mainSha }) === 'OPEN_FRONT_BATCH'
+    && decideShadow({ onDuty: true, holders: duty.holders, holder, front, rules: frontRules, mainSha }) === 'OPEN_FRONT_BATCH'
     ? frontBatchPlan({ job, holder, front, mainSha, previous: previousBatches, keptAlive: [], clock }).refusal : 'NONE';
   const skippedSince = async () => roundsSinceSegment({ sweepStore, mode, lastFull });
   const frontOpenSkip = frontPlan === null && !judgedBefore && await skippedSince() <= MAX_SKIPS_BEFORE_SKIP;
@@ -1790,7 +1794,7 @@ async function runTrainCounted({ job, github: plainGithub, native, ledger, sweep
     // latches PAUSE and tells the Owner; stage 8 writes no green either (no proof says fullSweepSinceOn, its strict route needs strict).
     if (permanent && rules !== null && rules.strict !== true && !requestPause) requestPause = 'TRAIN_STRICT_OFF';
   }
-  const wouldDo = decideShadow({ onDuty: true, holders: duty.holders, holder: duty.holders[0] ?? null, front, rules: pushRoute && rules ? { ...rules, strict: false } : rules, mainSha });
+  const wouldDo = decideShadow({ onDuty: true, holders: duty.holders, holder: duty.holders[0] ?? null, front, rules: frontRules, mainSha });
   if (!acting) decision = wouldDo;
   else if (requestPause) decision = requestPause;
   else if (lostDuty) decision = 'NOT_ON_DUTY';

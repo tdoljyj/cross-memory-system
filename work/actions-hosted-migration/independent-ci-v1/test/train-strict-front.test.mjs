@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { setup, jobOf, ledgered, sha, iso, T, H, S, CLAIM, SOURCE, REPO, NOW, RUN } from './train-strict-fixtures.mjs';
+import { setup, jobOf, ledgered, sha, iso, T, H, S, CLAIM, SOURCE, REPO, APP, NOW, RUN } from './train-strict-fixtures.mjs';
 import { tempDir, admittedFacts } from './resident-v2-fixtures.mjs';
 import { batchJobsV2, claimGeneration } from '../src/job-v2.mjs';
 import { EffectJournal } from '../src/effect-journal.mjs';
@@ -736,4 +736,45 @@ test('take-over front (task e30b5a36): a binding that never binds, or an open th
     assert.ok(second.created > 0, 'the same front judged again without a batch: the segment runs');
     assert.ok(second.full.nextPage > first.full.nextPage, JSON.stringify(second.full));
   });
+});
+
+// ---- Task bd70d009: the batch-open forecast must treat strict as off on the push route, like the final decision ----
+// On route push the train lands merge(T, H) itself and the final decision reads strict as off (48c0829e6); the forecast that picks
+// which sweep segments this round skips (frontPlan) used the real rules, so a behind head forecast FRONT_NEEDS_MAIN_MERGE, the
+// skip never fired, and the round that opened ran a full-sweep segment (~2.6 minutes in the field) it did not need.
+const MAIN_RS = 24182890, FF_RS = 27500001;
+const SIX = ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot'];
+function pushWorldRules() {
+  return [
+    { type: 'deletion', rulesetId: MAIN_RS, parameters: null },
+    { type: 'non_fast_forward', rulesetId: MAIN_RS, parameters: null },
+    { type: 'pull_request', rulesetId: MAIN_RS, parameters: { allowed_merge_methods: ['merge'] } },
+    { type: 'required_status_checks', rulesetId: MAIN_RS, parameters: { strict_required_status_checks_policy: true,
+      required_status_checks: [...SIX.map(context => ({ context, integration_id: APP })), { context: 'whimwren-train-landed', integration_id: APP }] } },
+    { type: 'deletion', rulesetId: FF_RS, parameters: null },
+    { type: 'non_fast_forward', rulesetId: FF_RS, parameters: null }
+  ];
+}
+test('push route (task bd70d009): a behind head opens, and the round that opens skips the full-sweep segment', async t => {
+  const e = await setup(t, { strict: true, fullDone: false, native: healthy });
+  e.gh.world.rules = pushWorldRules();
+  e.gh.readRuleset = async id => ({ id, currentUserCanBypass: id === MAIN_RS ? 'always' : 'never' });
+  for (let n = 1; n <= 300; n++) e.gh.pull(n, { state: 'closed', head: sha(0x9000 + n), updated: iso(NOW - 30 * 86_400_000) });
+  e.pageMs = 100_000;
+  e.gh.world.hooks.pullsPage = sort => { if (sort === 'created') e.now += e.pageMs; };
+  e.gh.world.behindHeads = new Set([H]);
+  let n = 0;
+  const run = async () => { e.now += 5 * 60_000; const before = created(e);
+    const r = await runTrain({ job: jobOf({ createdAt: iso(e.now), runId: runIdOf(++n), sweep: 'audit' }), github: e.gh, native: e.native.port, ledger: e.ledger,
+      sweepStore: e.store, publications: e.publications, clock: e.clock, sleep: e.sleep, layerOfPaths: () => 'code',
+      landing: { fastForwardMain: async () => ({}), pointRef: async () => ({}) }, trainLanding: { landing: 'push', batchMax: 4, batchChain: true, unreadable: false } });
+    return { ...r, created: created(e) - before }; };
+  // train=on: the take-over full sweep starts and runs (one full-sweep page per round); the queue is empty.
+  e.native.holders = [];
+  for (let i = 0; i < 2; i++) assert.ok((await run()).created > 0, 'the take-over full sweep runs');
+  e.native.holders = undefined;
+  // The head is behind main; on the push route the forecast reads strict as off (like the final decision), so the round opens.
+  const open = await run();
+  assert.equal(open.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(open.facts));
+  assert.equal(open.created, 0, 'the round that opens on the push route reads no full-sweep page');
 });
