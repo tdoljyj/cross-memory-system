@@ -141,3 +141,49 @@ test('工作流模式：终态只有 SEALED 和 SUPERSEDED 退出码为 0，其�
 test('workflowDeps 标出工作流模式', () => {
   assert.equal(workflowDeps({}, jobEnv).workflowMode, true);
 });
+
+// ---- 任务 51776de0：准入读 GitHub 与手工发布同一份 gh() 执行器（重试、30 秒），不再走进程内 fetch 的 15 秒一次 ----
+const ADMIT_COMMIT = 'd'.repeat(40);
+const ADMIT_REPO = 'tdoljyj/cross-memory-system';
+const pushEnv = { ...jobEnv, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_RUN_ATTEMPT: '1', GITHUB_REPOSITORY: ADMIT_REPO,
+  GITHUB_SHA: ADMIT_COMMIT, GITHUB_WORKFLOW_REF: `${ADMIT_REPO}/.github/workflows/clued-migrate-on-main.yml@refs/heads/main` };
+// a gh that says "main is this commit, one required check, all green"; `rulesFail(n)` fails the n-th read of the ruleset
+const admissionGh = rulesFail => { const calls = []; let rules = 0; const ok = body => ({ status: 0, stdout: JSON.stringify(body), stderr: '' });
+  const gh = args => {
+    const endpoint = args[1]; calls.push(endpoint);
+    if (/\/rules\/branches\/main/.test(endpoint)) { rules++; const f = rulesFail(rules); if (f) return f;
+      return ok([{ type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'verify', integration_id: 15368 }] } }]); }
+    if (/\/git\/ref\/heads\/main/.test(endpoint)) return ok({ ref: 'refs/heads/main', object: { type: 'commit', sha: ADMIT_COMMIT } });
+    if (/\/commits\/[0-9a-f]{40}$/.test(endpoint)) return ok({ sha: ADMIT_COMMIT, commit: { tree: { sha: 'e'.repeat(40) }, committer: { date: '2026-12-14T00:00:00Z' } }, parents: [] });
+    if (/\/check-runs\?/.test(endpoint)) return ok({ total_count: 1, check_runs: [{ id: 1, name: 'verify', head_sha: ADMIT_COMMIT, app: { id: 15368 }, status: 'completed', conclusion: 'success' }] });
+    return { status: 1, stdout: '', stderr: 'unexpected ' + endpoint };
+  };
+  return Object.assign(gh, { retry: { sleep: async () => {}, random: () => 0 }, calls }); };
+
+test('工作流模式准入：读 GitHub 走 gh 执行器，瞬时失败重试后 PASS，进程内 fetch 一次不调', async t => {
+  const realFetch = globalThis.fetch; let fetched = 0;
+  globalThis.fetch = () => { fetched++; throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
+  t.after(() => { globalThis.fetch = realFetch; });
+  const ghCommand = admissionGh(n => n === 1 ? { status: 1, stdout: '', stderr: 'error connecting to api.github.com: timed out' } : null);
+  const out = await workflowDeps({ ghCommand }, pushEnv).admitRelease({ repository: ADMIT_REPO, commit: ADMIT_COMMIT });
+  assert.equal(out.status, 'PASS');
+  assert.equal(fetched, 0);
+  assert.equal(ghCommand.calls.filter(e => /rules\/branches\/main/.test(e)).length, 2);
+});
+
+test('工作流模式准入：读持续失败，拒绝 detail 带 command、exit、attempts', async t => {
+  const realFetch = globalThis.fetch; let fetched = 0;
+  globalThis.fetch = () => { fetched++; throw new Error('fetch must not be used'); };
+  t.after(() => { globalThis.fetch = realFetch; });
+  const ghCommand = admissionGh(() => ({ status: 1, stdout: '', stderr: 'HTTP 502 Bad Gateway' }));
+  let left = 3;
+  ghCommand.releaseLimits = { remaining: () => (left-- > 0 ? 600_000 : 0), sleep: async () => {} };
+  await assert.rejects(workflowDeps({ ghCommand }, pushEnv).admitRelease({ repository: ADMIT_REPO, commit: ADMIT_COMMIT }), e => {
+    assert.equal(e.code, 'FLEET_RELEASE_CHECKS_UNREADABLE');
+    assert.match(e.detail.command, /^api repos\/.*rules\/branches\/main/);
+    assert.equal(e.detail.exit, 1);
+    assert.ok(e.detail.attempts >= 1);
+    return true;
+  });
+  assert.equal(fetched, 0);
+});
