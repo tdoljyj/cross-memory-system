@@ -43,7 +43,7 @@ def opened(stream):
 @unittest.skipUnless(os.name == "nt", "Actual Windows ABI qualification requires Windows")
 class NativeNamespaceTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT"))
+        self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get("WHIMWREN_MODEL_SOURCE_TEST_TEMP_ROOT") or os.environ.get("CLUED_MODEL_SOURCE_TEST_TEMP_ROOT"))
         self.root = Path(self.tmp.name).resolve()
         sid = N.WindowsMetadata().operator_sid()
         self.private = "D:P(A;OICI;FA;;;" + sid + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"

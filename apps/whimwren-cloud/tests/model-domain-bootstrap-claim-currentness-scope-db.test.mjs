@@ -89,7 +89,9 @@ test('Bootstrap claim admits a Global intent only with the same Binding actual G
       record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
       values($1,$2,'Synthetic Bootstrap claim task','Isolated helper regression','project',$3,'task','active',1,'active',$4,
       '{"execution_bucket":"next"}','{}','{}','observed','Synthetic isolated fixture')`, [TASK, owner, PROJECT, scope]);
-    const plan = JSON.parse(await fs.readFile(path.join(repo, 'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json'), 'utf8'));
+    // B8 rename: fc83a4a1.json became db8c6063.json (schema and subject.definition_id only); targets, Owner anchor refs and
+    // idempotency key are the same bytes. This historical stage keeps the fc83a4a1 resource its migrations pin.
+    const plan = JSON.parse(await fs.readFile(path.join(repo, 'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json'), 'utf8'));
     const targets = Object.values(plan.targets);
     const ownClaim = await rpc('whimwren_work_claim_v1', { scope, task_id: TASK,
       holder_label: 'Independent synthetic claim-scope regression', holder_client: 'isolated Node test',

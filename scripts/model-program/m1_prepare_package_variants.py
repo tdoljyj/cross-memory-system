@@ -22,7 +22,7 @@ RAW_MODEL_REVISION = "2fc06364715b967f1860aea9cf38778875588b17"
 RAW_WEIGHT_SHA256 = "04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696"
 MAX_NETWORK_BYTES = 6 * 1024**3
 MAX_OUTPUT_BYTES = 12 * 1024**3
-USER_AGENT = "Clued-M1-Package-Preparation/1.1"
+USER_AGENT = "Whimwren-M1-Package-Preparation/1.1"
 
 def fail(msg: str) -> None:
     print("FAIL: " + msg, file=sys.stderr)
@@ -93,7 +93,7 @@ def download_exact(url: str, dest: Path, expected_sha: str, expected_bytes: int,
 def enforce_network_upper_bound(runtime_bytes: int, git_object_bytes: int, wheelhouse_bytes: int, evidence_path: Path) -> int:
     upper = runtime_bytes + git_object_bytes + wheelhouse_bytes
     evidence = {
-        "schema_version": "clued.model-m1-network-accounting/1",
+        "schema_version": "whimwren.model-m1-network-accounting/1",
         "method": "CONSERVATIVE_AT_REST_UPPER_BOUND",
         "runtime_direct_http_bytes": runtime_bytes,
         "git_object_store_bytes": git_object_bytes,
@@ -205,7 +205,7 @@ def main() -> int:
         fail("output storage budget exceeded")
 
     manifest = {
-        "schema_version": "clued.model-m1-package-preparation-manifest/2",
+        "schema_version": "whimwren.model-m1-package-preparation-manifest/2",
         "profile_id": PROFILE_ID,
         "source_model_revision": RAW_MODEL_REVISION,
         "source_weight_sha256": RAW_WEIGHT_SHA256,

@@ -19,7 +19,7 @@ const defaultTestRoot=path.join(repoRoot,'work','host-harness','model-domain-boo
 const scope = 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
 const projectId = scope.slice(8), taskId = '1502fd80-8ff8-4adc-b4f5-da6d462f4f8a';
 const subject = {
-  definition_id: 'clued.model-program.DatasetSplit', version: 'v0.1',
+  definition_id: 'whimwren.model-program.DatasetSplit', version: 'v0.1',
   definition_sha256: 'f51cefe8eccd0faa75b45e78380e5b389ed266ca4034b511a85f51771f2d4f77',
   instance_schema_sha256: '062860afd3dc16fa9ee1de27582439701a67b7c5976ad45981a7cca3e515468f',
 };
@@ -157,7 +157,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
 
     const identity={source:'NATIVE_GRANTEE_AND_M1_RECEIPT_EVENT_ACTOR',identity_not_persisted:true};
     const producerId=await record('state','user_explicit',{identity_binding:identity,state_kind:'model_dataset_split_domain_producer',domain_producer:{
-      service:'clued-cloud/supabase',role:'EXISTING_MODEL_DOMAIN_AUTHORITY_DELEGATE',domain_owner:'MODEL PROGRAM',environment:'NON_PRODUCTION',authority_registry_sha256:P.domain.authority_registry_sha256}});
+      service:'whimwren-cloud/supabase',role:'EXISTING_MODEL_DOMAIN_AUTHORITY_DELEGATE',domain_owner:'MODEL PROGRAM',environment:'NON_PRODUCTION',authority_registry_sha256:P.domain.authority_registry_sha256}});
     const producerRef=await ref(producerId);
     const permissionId=await record('decision','user_explicit',{identity_binding:identity,rationale:'Fictional isolated M1 test',domain_permission:{
       status:'active',revoked_at:null,action:'DatasetSplit.definition.recognize',effect:P.domain.effect,environment:'NON_PRODUCTION',canonical_scope:scope,subject,
@@ -167,7 +167,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
       final_recognizer_server_ref:P.server.owner_final_recognizer.record_ref,hash_binding:'ORIGINAL_EXACT_SERVER_HASH_GUARD_NO_BODY_HASH_FALLBACK'};
     const recognitionId=await record('state','observed',{identity_binding:identity,state_kind:'model_dataset_split_domain_recognition',owner_source_bindings:ownerSources,
       domain_recognition:{contract_id:P.domain.contract_id,contract_version:P.domain.version,contract_sha256:P.contract_sha256,subject,owner_adoption:P.domain.owner_adoption,
-      permission_record_ref:permissionRef,producer_registration_ref:producerRef,producer:{service:'clued-cloud/supabase'},effect:P.domain.effect}});
+      permission_record_ref:permissionRef,producer_registration_ref:producerRef,producer:{service:'whimwren-cloud/supabase'},effect:P.domain.effect}});
     const recognitionRef=await ref(recognitionId);
     const recognitionReceipt=(await admin.query('select receipt_id from public.whimwren_memories where id=$1',[recognitionId])).rows[0].receipt_id;
     const input={permission_record_ref:permissionRef,producer_registration_ref:producerRef,recognition_record_ref:recognitionRef,recognition_receipt_id:recognitionReceipt};
@@ -218,7 +218,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     await fault('persisted principal denied even with real full hash',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_permission,principal}',$2,true) where id=$1",[permissionId,JSON.stringify(principal)]);await rehash(permissionId);},()=>normalize(permissionId),/PRIVATE_IDENTITY_MUST_NOT_BE_PERSISTED/);
     await fault('unknown top-level Actor slot denied',async()=>{await admin.query("update public.whimwren_memories set type_fields=type_fields||jsonb_build_object('actor_user_id',$2::text) where id=$1",[producerId,userId]);await rehash(producerId);},()=>normalize(producerId),/ACTOR_FREE_DOMAIN_TEMPLATE_SHAPE_REQUIRED/);
     await fault('normalization cannot erase a substituted persistent producer',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_recognition,producer}','{\"service\":\"forged\"}',true) where id=$1",[recognitionId]);await rehash(recognitionId);},()=>normalize(recognitionId),/ACTOR_FREE_RECOGNITION_PRODUCER_SHAPE_REQUIRED/);
-    await fault('normalization cannot erase unknown producer fields',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_recognition,producer}','{\"service\":\"clued-cloud/supabase\",\"verified\":true}',true) where id=$1",[recognitionId]);await rehash(recognitionId);},()=>normalize(recognitionId),/ACTOR_FREE_RECOGNITION_PRODUCER_SHAPE_REQUIRED/);
+    await fault('normalization cannot erase unknown producer fields',async()=>{await admin.query("update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{domain_recognition,producer}','{\"service\":\"whimwren-cloud/supabase\",\"verified\":true}',true) where id=$1",[recognitionId]);await rehash(recognitionId);},()=>normalize(recognitionId),/ACTOR_FREE_RECOGNITION_PRODUCER_SHAPE_REQUIRED/);
     await fault('empty Native permissions block source before any Canonical rows',async()=>{},verify,/INDEPENDENT_NATIVE_GRANT_MISSING_OR_AMBIGUOUS/);
     await fault('caller authority fields rejected',async()=>{},()=>verify({...input,verified:true}),/CALLER_CONTEXT_OR_UNKNOWN_FIELD/);
     async function nativeGrant(action,r){
@@ -253,9 +253,10 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
       await assert.rejects(readiness({},stored),e=>e.code==='28000' && e.message==='invalid_binding_or_context');
     });
     await t.test('installed exact plan is the original service UTF8 and immutable commit, not a caller plan',async()=>{
-      assert.equal(Buffer.byteLength(exactPlan.raw_utf8),1987);
-      assert.equal(crypto.createHash('sha256').update(exactPlan.raw_utf8).digest('hex'),'fc83a4a1f69de07d6de9dea5e879f1498b1b8f288ba3f9b8fba11d979de110ea');
-      assert.match(exactPlan.source_resource,/8a975c42ddba3ee7a80fe54a4223b7f590014b67/);
+      assert.equal(Buffer.byteLength(exactPlan.raw_utf8),1993);
+      assert.equal(crypto.createHash('sha256').update(exactPlan.raw_utf8).digest('hex'),'db8c60635625ffaec8a5ce2d4ba3a036d0338348e52288e50c7319efc82c924f');
+      assert.match(exactPlan.source_resource,/\/DatasetSplitBootstrapPlan\.db8c6063\.json$/);
+      assert.equal(frozen.schema,'whimwren.model-dataset-split-bootstrap-exact/1');assert.equal(frozen.subject.definition_id,'whimwren.model-program.DatasetSplit');
       assert.equal(frozen.max_uses,1);assert.equal(frozen.max_window_seconds,3600);
       assert.deepEqual(frozen.owner_anchor_refs,ownerSources.owner_adoption_server_ref?{
         owner_adoption_server_ref:ownerSources.owner_adoption_server_ref,
@@ -313,7 +314,7 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
       const literal=JSON.stringify(replacement).replaceAll("'","''");
       await admin.query("create or replace function whimwren_private.model_domain_bootstrap_exact_plan_candidate() returns jsonb language sql immutable set search_path='' as $$ select '"+literal+"'::jsonb $$");
     },commitBootstrap,/MODEL_DOMAIN_EXACT_PLAN_ARTIFACT_BINDING_INVALID/);
-    await fault('bootstrap cannot use a different immutable Git plan',async()=>{},()=>commitBootstrap({...bootstrapInput,immutable_plan_resource:exactPlan.source_resource.replace('8a975c42','8a975c43')}),/EXACT_SINGLE_USE_NATIVE_BOOTSTRAP_WRITE_GRANT_REQUIRED/);
+    await fault('bootstrap cannot use a different immutable Git plan',async()=>{},()=>commitBootstrap({...bootstrapInput,immutable_plan_resource:exactPlan.source_resource.replace(/\/[^/]+\/development\//,'/'+'e'.repeat(40)+'/development/')}),/EXACT_SINGLE_USE_NATIVE_BOOTSTRAP_WRITE_GRANT_REQUIRED/);
     await fault('bootstrap cannot use old source read grants as independent write authority',
       ()=>admin.query('update whimwren_private.owner_grants_v1 set revoked_at=clock_timestamp() where id=$1',[bootstrapGrant]),commitBootstrap,/EXACT_SINGLE_USE_NATIVE_BOOTSTRAP_WRITE_GRANT_REQUIRED/);
     await fault('bootstrap needs current claim coverage for all three exact new Record IDs',

@@ -159,6 +159,7 @@
   "apps/whimwren-cloud/tests/migration-size-gate.test.mjs": 4,
   "apps/whimwren-cloud/tests/model-domain-bootstrap-claim-currentness-scope-db.test.mjs": 6,
   "apps/whimwren-cloud/tests/model-domain-bootstrap-db.test.mjs": 6,
+  "apps/whimwren-cloud/tests/model-domain-bootstrap-names-db.test.mjs": 11,
   "apps/whimwren-cloud/tests/model-domain-bootstrap-request-diagnostics.test.mjs": 1,
   "apps/whimwren-cloud/tests/model-domain-bootstrap-source.test.mjs": 1,
   "apps/whimwren-cloud/tests/model-domain-consumer.test.mjs": 1,

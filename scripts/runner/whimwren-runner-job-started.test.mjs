@@ -1462,7 +1462,7 @@ test("runner hook App settings: new WHIMWREN_ names first, old CLUED_ names stil
 
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
 test("the hook component is the file runners load from main; the earlier immutable sources stay for their pins", () => {
-  assert.equal(COMPONENT_VERSION, "1.0.13");
+  assert.equal(COMPONENT_VERSION, "1.0.14");
   const manifest = JSON.parse(fs.readFileSync(new URL("../../config/clued-components.json", import.meta.url), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-job-started");
   assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"], "whimwren-runner-job-started.mjs"]);
@@ -2069,6 +2069,40 @@ test("targeted admission ⑤: a repository that is not private never starts a sn
     assert.equal(result.allow, false, JSON.stringify(repo));
     assert.match(result.reason, /repository is .+, not private/);
   }
+});
+// Whimwren rename B4: scripts/ci/targeted-remote.mjs pushes refs/heads/whimwren-test/<sha> (REF_PREFIX); the hook reads that
+// ref first and the old refs/heads/clued-test/<sha> only when the new one does not exist. The ref that exists decides.
+const NEW_TARGETED_REF = `${API}/git/ref/heads/whimwren-test/${HEAD}`;
+test("targeted admission ⑧: a whimwren-test snapshot starts; it is read first and, when it exists, decides alone", async () => {
+  const { result, calls } = await targeted({ [TARGETED_REF]: { status: 404, body: { message: "Not Found" } },
+    [NEW_TARGETED_REF]: { body: { ref: `refs/heads/whimwren-test/${HEAD}`, object: { type: "commit", sha: HEAD } } } });
+  assert.equal(result.allow, true, result.reason);
+  assert.match(result.reason, new RegExp(`on refs/heads/whimwren-test/${HEAD}, private repository$`));
+  const refReads = calls.filter((c) => c.url.includes("/git/ref/heads/")).map((c) => c.url);
+  assert.deepEqual(refReads, [NEW_TARGETED_REF], "the new ref answered, so the old one is not read");
+  // The old ref alone still admits, read after the new one's 404, and the reason names the ref that admitted.
+  const legacy = await targeted();
+  assert.equal(legacy.result.allow, true, legacy.result.reason);
+  assert.match(legacy.result.reason, new RegExp(`on refs/heads/clued-test/${HEAD}, private repository$`));
+  assert.deepEqual(legacy.calls.filter((c) => c.url.includes("/git/ref/heads/")).map((c) => c.url), [NEW_TARGETED_REF, TARGETED_REF]);
+  // A new ref at another commit is refused even though the old ref is right: the existing new ref decides.
+  for (const [body, wording] of [
+    [{ ref: `refs/heads/whimwren-test/${HEAD}`, object: { type: "commit", sha: SHA } }, /refs\/heads\/whimwren-test\/b{40} points at a{40}/],
+    [{ ref: `refs/heads/whimwren-test/${HEAD}`, object: { type: "tag", sha: HEAD } }, /refs\/heads\/whimwren-test\/b{40} is not a commit/],
+  ]) {
+    const refused = await targeted({ [NEW_TARGETED_REF]: { body } });
+    assert.equal(refused.result.allow, false, wording.source);
+    assert.match(refused.result.reason, wording);
+  }
+  // Neither ref: both are named in the refusal.
+  const none = await targeted({ [TARGETED_REF]: { status: 404, body: { message: "Not Found" } } });
+  assert.equal(none.result.allow, false);
+  assert.match(none.result.reason, /refs\/heads\/whimwren-test\/b{40} or refs\/heads\/clued-test\/b{40} does not exist/);
+  // Only a whimwren-test/ or clued-test/ ref admits: another prefix with the same commit does not.
+  const other = await targeted({ [TARGETED_REF]: { status: 404, body: { message: "Not Found" } },
+    [NEW_TARGETED_REF]: { body: { ref: `refs/heads/whimwren-test-x/${HEAD}`, object: { type: "commit", sha: HEAD } } } });
+  assert.equal(other.result.allow, false);
+  assert.match(other.result.reason, /does not exist/);
 });
 test("targeted admission: off main, re-run, or another workflow's dispatch on main", async () => {
   const offMain = await targeted({}, { GITHUB_REF: "refs/heads/feature/x", GITHUB_REF_NAME: "feature/x",

@@ -29,7 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
-import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runner-job-started.mjs';
+import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/whimwren-runner-job-started.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
 import { renamedSetting } from './clued-managed-auto-merge.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';

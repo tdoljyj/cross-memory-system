@@ -33,7 +33,7 @@ def digest_value(value) -> str:
         data = canonical_bytes(value)
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
-def schema_validate(schema: dict, value, code="CLUED_MODEL_M1_HARNESS_SCHEMA_VALIDATION") -> None:
+def schema_validate(schema: dict, value, code="WHIMWREN_MODEL_M1_HARNESS_SCHEMA_VALIDATION") -> None:
     try:
         Draft202012Validator(schema, format_checker=FormatChecker()).validate(value)
     except Exception as exc:
@@ -58,7 +58,7 @@ def find_adapter(adapter_id: str) -> dict:
     for row in _registry()["adapters"]:
         if row["adapter_id"] == adapter_id:
             return row
-    raise HarnessError("CLUED_MODEL_M1_HARNESS_UNKNOWN_ADAPTER", "unknown adapter")
+    raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_UNKNOWN_ADAPTER", "unknown adapter")
 
 def validate_static_request_envelope(envelope: dict) -> dict:
     schema_validate(load(SCHEMAS / "M1HarnessRequestEnvelope.schema.json"), envelope)
@@ -72,31 +72,31 @@ def validate_static_request_envelope(envelope: dict) -> dict:
     registry = _registry()
 
     if req["provider_id"] != adapter["provider_id"] or req["provider_type"] != adapter["provider_type"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_PROVIDER_BINDING_DRIFT", "provider binding drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_PROVIDER_BINDING_DRIFT", "provider binding drift")
     if req["model_revision"] != adapter["model_revision"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_MODEL_REVISION_DRIFT", "model revision drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_MODEL_REVISION_DRIFT", "model revision drift")
     if req["adapter_version"] != adapter["adapter_version"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_ADAPTER_VERSION_DRIFT", "adapter version drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_ADAPTER_VERSION_DRIFT", "adapter version drift")
     if req["training_mode"] != policy["policy"]["required_training_mode"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_TRAINING_FORBIDDEN", "training mode is not allowed")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_TRAINING_FORBIDDEN", "training mode is not allowed")
     if req["data_classification"] not in policy["policy"]["allowed_data_classifications"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_DATA_CLASSIFICATION_BLOCKED", "data classification blocked")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_DATA_CLASSIFICATION_BLOCKED", "data classification blocked")
     if req["binding_ref"] != binding["binding_identity_sha256"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_BINDING_DRIFT", "binding ref drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_BINDING_DRIFT", "binding ref drift")
     if req["provider_qualification_ref"] != registry["static_qualification_identity_sha256"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_QUALIFICATION_BINDING_DRIFT", "static qualification binding drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_QUALIFICATION_BINDING_DRIFT", "static qualification binding drift")
     if req["template_hash"] != prompt["template_sha256"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_TEMPLATE_DRIFT", "template hash drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_TEMPLATE_DRIFT", "template hash drift")
     if req["policy_snapshot_digest"] != policy["policy_body_sha256"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_POLICY_DRIFT", "policy digest drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_POLICY_DRIFT", "policy digest drift")
 
     Draft202012Validator.check_schema(envelope["output_schema"])
     if req["output_schema_digest"] != digest_value(envelope["output_schema"]):
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_OUTPUT_SCHEMA_DRIFT", "output schema digest drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_OUTPUT_SCHEMA_DRIFT", "output schema digest drift")
     if req["input_digest"] != digest_value(envelope["input_payload"]["text"]):
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_INPUT_DIGEST_DRIFT", "input digest drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_INPUT_DIGEST_DRIFT", "input digest drift")
     if req["budgets"]["max_cost_minor_units"] != 0 or req["budgets"]["max_attempts"] != 1:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_BUDGET_POLICY", "static harness budget must remain zero-cost and one-attempt")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_BUDGET_POLICY", "static harness budget must remain zero-cost and one-attempt")
 
     return {
         "static_validation": "PASS",
@@ -112,32 +112,32 @@ def validate_static_result_envelope(envelope: dict, request_envelope: dict) -> d
 
     req = request_envelope["request"]
     if result["request_digest"] != digest_value(req):
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_REQUEST_DIGEST_DRIFT", "request digest drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_REQUEST_DIGEST_DRIFT", "request digest drift")
     if result["input_digest"] != req["input_digest"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_INPUT_DIGEST_DRIFT", "result input digest drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_INPUT_DIGEST_DRIFT", "result input digest drift")
     if result["output_schema_digest"] != req["output_schema_digest"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_OUTPUT_SCHEMA_DRIFT", "result output schema digest drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_OUTPUT_SCHEMA_DRIFT", "result output schema digest drift")
     if result["provider_id"] != req["provider_id"] or result["model_revision"] != req["model_revision"]:
-        raise HarnessError("CLUED_MODEL_M1_HARNESS_PROVIDER_BINDING_DRIFT", "result provider/model binding drift")
+        raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_PROVIDER_BINDING_DRIFT", "result provider/model binding drift")
 
     if result["outcome"] == "succeeded":
         if envelope["output_payload"] is None or envelope["candidate"] is None:
-            raise HarnessError("CLUED_MODEL_M1_HARNESS_OUTPUT_INVALID", "successful result requires payload and candidate")
+            raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_OUTPUT_INVALID", "successful result requires payload and candidate")
         try:
             Draft202012Validator(request_envelope["output_schema"], format_checker=FormatChecker()).validate(envelope["output_payload"])
         except Exception as exc:
-            raise HarnessError("CLUED_MODEL_M1_HARNESS_OUTPUT_INVALID", str(exc)) from exc
+            raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_OUTPUT_INVALID", str(exc)) from exc
         if result["output_digest"] != digest_value(envelope["output_payload"]):
-            raise HarnessError("CLUED_MODEL_M1_HARNESS_OUTPUT_DIGEST_DRIFT", "output digest drift")
+            raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_OUTPUT_DIGEST_DRIFT", "output digest drift")
         candidate = envelope["candidate"]
         schema_validate(load(PROTOCOL / "model-output-candidate.schema.json"), candidate)
         if candidate["output_digest"] != result["output_digest"] or candidate["invocation_result_digest"] != digest_value(result):
-            raise HarnessError("CLUED_MODEL_M1_HARNESS_CANDIDATE_BINDING_DRIFT", "candidate/result binding drift")
+            raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_CANDIDATE_BINDING_DRIFT", "candidate/result binding drift")
         if candidate["authority"] != "NON_AUTHORITATIVE_CANDIDATE" or candidate["canonical_status"] != "NOT_CANONICAL":
-            raise HarnessError("CLUED_MODEL_M1_HARNESS_CANDIDATE_AUTHORITY", "candidate attempted authority expansion")
+            raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_CANDIDATE_AUTHORITY", "candidate attempted authority expansion")
     else:
         if result["error"] is None or envelope["output_payload"] is not None or envelope["candidate"] is not None:
-            raise HarnessError("CLUED_MODEL_M1_HARNESS_RESULT_SEMANTICS", "failed result semantics invalid")
+            raise HarnessError("WHIMWREN_MODEL_M1_HARNESS_RESULT_SEMANTICS", "failed result semantics invalid")
 
     return {"result_validation": "PASS", "authority_effect": "NONE"}
 

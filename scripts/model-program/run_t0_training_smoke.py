@@ -18,6 +18,8 @@ import uuid
 TASK_ID = '1502fd80-8ff8-4adc-b4f5-da6d462f4f8a'
 RECIPE_ID = 'T0-CPU-SYNTHETIC-BIGRAM-v0.1'
 CORPUS = 'abacabadabacabad'
+# 检查点写新名；改名前写下的检查点用旧名，续跑时也认。
+CHECKPOINT_SCHEMAS = ('whimwren.t0-bigram-checkpoint/1', 'clued.t0-bigram-checkpoint/1')
 VOCABULARY = ['a', 'b', 'c', 'd']
 REPO = Path(__file__).absolute().parents[2]
 RECIPE_PATH = REPO / 'development/contracts/model-program/stage-admission/T0TrainingRecipe.v0.1.json'
@@ -74,7 +76,7 @@ def validate_recipe(recipe):
 def build_plan(recipe=None, profile=None):
     if recipe is not None:
         validate_recipe(recipe)
-    return {'schema': 'clued.t0-training-smoke-plan/1', 'recipe_id': RECIPE_ID,
+    return {'schema': 'whimwren.t0-training-smoke-plan/1', 'recipe_id': RECIPE_ID,
             'task_id': TASK_ID, 'actual_execution': 'NONE', 'authority_effect': 'NONE',
             'qualification': 'NOT_ISSUED', 'total_sgd_updates': 16,
             'trajectories': {'control': 8, 'checkpoint_segment': 4, 'resume_segment': 4},
@@ -178,7 +180,7 @@ def exclusive_json(path, value, written):
     return digest(raw)
 
 def checkpoint_validate(value):
-    if value.get('schema') != 'clued.t0-bigram-checkpoint/1' or value.get('step') != 4:
+    if value.get('schema') not in CHECKPOINT_SCHEMAS or value.get('step') != 4:
         raise TrainingStopped('CHECKPOINT_SCOPE_MISMATCH_PRESERVE')
     if value.get('recipe_id') != RECIPE_ID or value.get('corpus_sha256') != digest(CORPUS.encode('ascii')):
         raise TrainingStopped('CHECKPOINT_RECIPE_MISMATCH_PRESERVE')
@@ -218,7 +220,7 @@ def run_training_smoke(run_dir, recipe, deadline_seconds, written=None):
         sgd_step(split, pairs, recipe['learning_rate'])
         updates += 1
         split_losses.append(forward_loss(split, pairs))
-    checkpoint = {'schema': 'clued.t0-bigram-checkpoint/1', 'recipe_id': RECIPE_ID,
+    checkpoint = {'schema': CHECKPOINT_SCHEMAS[0], 'recipe_id': RECIPE_ID,
                   'step': 4, 'corpus_sha256': recipe['corpus_sha256'], 'weights': split,
                   'learning_rate': recipe['learning_rate'], 'vocabulary': VOCABULARY}
     check_deadline(started, 30)
@@ -239,7 +241,7 @@ def run_training_smoke(run_dir, recipe, deadline_seconds, written=None):
         check_deadline(started, 30)
     if updates != 16 or resumed != control or split_losses != control_losses:
         raise TrainingStopped('RESUME_CONTROL_MISMATCH_PRESERVE')
-    result = {'schema': 'clued.t0-training-smoke-engineering-result/1',
+    result = {'schema': 'whimwren.t0-training-smoke-engineering-result/1',
               'recipe_id': RECIPE_ID, 'qualification': 'NOT_ISSUED',
               'evidence_scope': 'ENGINEERING_ONLY_NOT_M2_M3_OR_MODEL_QUALITY',
               'total_sgd_updates': updates, 'trajectories': {'control': 8, 'checkpoint': 4, 'resume': 4},

@@ -88,7 +88,9 @@ test('Native Owner validates a Project Task with a registered Global intent thro
       record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
       values($1,$2,'Synthetic scope task','Isolated test','project',$3,'task','active',1,'active',$4,
       '{"execution_bucket":"next"}','{}','{}','observed','Synthetic fixture')`, [TASK, owner, PROJECT, scope]);
-    const plan = JSON.parse(await fs.readFile(path.join(sourceRepo, 'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json'), 'utf8'));
+    // B8 rename: fc83a4a1.json became db8c6063.json (schema and subject.definition_id only); targets, Owner anchor refs and
+    // idempotency key are the same bytes. This historical stage keeps the fc83a4a1 resource its migrations pin.
+    const plan = JSON.parse(await fs.readFile(path.join(sourceRepo, 'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json'), 'utf8'));
     const resources = [...Object.values(plan.targets).map(id => 'record:' + id),
       ...Object.values(plan.owner_anchor_refs).map(r => `record:${r.id}@${r.version}#${r.content_hash}`),
       'repo:tdoljyj/cross-memory-system/8a975c42ddba3ee7a80fe54a4223b7f590014b67/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json'].sort();

@@ -17,7 +17,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const canonical = value => Array.isArray(value) ? '[' + value.map(canonical).join(',') + ']' :
   value && typeof value === 'object' ? '{' + Object.keys(value).sort().map(key =>
     JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}' : JSON.stringify(value);
-const need = (condition, code) => { if (!condition) throw new Error('DEVELOPMENT_CLUED_' + code); };
+const need = (condition, code) => { if (!condition) throw new Error('DEVELOPMENT_WHIMWREN_' + code); };
 
 function utcInstant(value) {
   const match = typeof value === 'string'
@@ -126,11 +126,11 @@ function makeDevelopmentCurrentnessReader({tools, ownerCapture, issued, sessionR
   const original = {id: record.id, version: record.version, content: record.content,
     approval_rationale:canonical(record.type_fields.rationale),
     content_hash: record.content_hash, receipt_id: capture.receipt_id};
-  const methods = ['clued_session_resume', 'clued_search_context',
-    'clued_session_reconcile', 'clued_work_verify'];
+  const methods = ['whimwren_session_resume', 'whimwren_search_context',
+    'whimwren_session_reconcile', 'whimwren_work_verify'];
   const calls = {};
   for (const method of methods) {
-    const name = 'mcp__codex_apps__clued_' + method;
+    const name = 'mcp__codex_apps__whimwren_' + method;
     need(typeof tools?.[name] === 'function', 'ACTUAL_PROTECTED_TOOL_REQUIRED');
     calls[method] = tools[name].bind(tools);
   }
@@ -144,7 +144,7 @@ function makeDevelopmentCurrentnessReader({tools, ownerCapture, issued, sessionR
       && identity.approval_receipt_id === original.receipt_id
       && bound.execution_plan_sha256 === pins.execution_plan_sha256, 'REQUEST_BINDING_DRIFT');
     need(Date.now() >= start && Date.now() < stop, 'APPROVAL_EXPIRED_OR_EARLY');
-    const resumed = decode(await calls.clued_session_resume({context_key: SCOPE,
+    const resumed = decode(await calls.whimwren_session_resume({context_key: SCOPE,
       client_session_id: sessionRef, event_limit: 1, event_budget_bytes: 4096}));
     need(resumed.status === 'restored' && resumed.context_key === SCOPE
       && typeof resumed.session_token === 'string', 'AUTHORIZED_SESSION_REQUIRED');
@@ -154,9 +154,9 @@ function makeDevelopmentCurrentnessReader({tools, ownerCapture, issued, sessionR
       && claim.fence === pins.claim_fence && claim.holder_session_ref === sessionRef
       && claim.execution_handover_pending === false, 'CLAIM_NOT_CURRENT');
     const observeRecords = () => [
-      calls.clued_search_context({session_token: resumed.session_token, context_key: SCOPE,
+      calls.whimwren_search_context({session_token: resumed.session_token, context_key: SCOPE,
         scope: 'context', query: pins.profile_id, limit: 20, max_bytes: 65536}),
-      calls.clued_search_context({session_token: resumed.session_token, context_key: SCOPE,
+      calls.whimwren_search_context({session_token: resumed.session_token, context_key: SCOPE,
         scope: 'context', query: pins.task_query, limit: 20, max_bytes: 262144})];
     const checkRecords = ([approvalRead, taskRead]) => {
       const live = currentRecord(decode(approvalRead), original.id, 'decision');
@@ -167,7 +167,7 @@ function makeDevelopmentCurrentnessReader({tools, ownerCapture, issued, sessionR
       need(task.version === pins.task_version, 'TASK_CHANGED_REVALIDATION_REQUIRED');
       return task;
     };
-    const reconciled = decode(await calls.clued_session_reconcile({session_token: resumed.session_token,
+    const reconciled = decode(await calls.whimwren_session_reconcile({session_token: resumed.session_token,
       context_key: SCOPE}));
     need(reconciled.status === 'current' && reconciled.receipt_kind === 'CURRENTNESS_ADMISSION'
       && reconciled.currentness_state === 'CURRENT' && reconciled.admission_eligible === true
@@ -180,7 +180,7 @@ function makeDevelopmentCurrentnessReader({tools, ownerCapture, issued, sessionR
     // afterwards; CURRENT alone cannot bless changed or revoked approval.
     // This remains a bounded point observation, not an atomic execution grant.
     const finalRead = await Promise.all([...observeRecords(),
-      calls.clued_work_verify({claim_id: pins.claim_id, scope: SCOPE})]);
+      calls.whimwren_work_verify({claim_id: pins.claim_id, scope: SCOPE})]);
     const task = checkRecords(finalRead);
     const gate = decode(finalRead[2]);
     need(gate.status === 'ok' && gate.verdict === 'ADMITTED' && gate.current_fence === pins.claim_fence

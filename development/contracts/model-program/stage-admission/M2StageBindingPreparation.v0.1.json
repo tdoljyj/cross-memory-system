@@ -1,5 +1,5 @@
 {
-  "schema": "clued.model-program.m2-stage-binding-preparation/1",
+  "schema": "whimwren.model-program.m2-stage-binding-preparation/1",
   "status": "ENGINEERING_SUCCESSOR_PREPARATION_ONLY",
   "owner_rule": {
     "decision_id": "07696647-1557-4b0d-9eed-c1f698f4b011",

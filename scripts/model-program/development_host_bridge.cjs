@@ -6,6 +6,11 @@
 const SCHEMA = 'whimwren.development-currentness-channel/1';
 // B8 新旧并存（Whimwren 改名）：写侧写 SCHEMA 新名 whimwren.，读侧也认 clued. 旧名。
 const SCHEMAS = Object.freeze(['clued.development-currentness-channel/1', SCHEMA]);
+// 子进程启动包：宿主写新名；读侧也认改名前的旧名（按旧 Source 钉住的子进程仍写旧名）。
+const BOOTSTRAP_SCHEMAS = Object.freeze(['whimwren.fixed-development-child-bootstrap/1',
+  'clued.fixed-development-child-bootstrap/1']);
+// 启动钉：新名在前；改名前批准的 startup_sha256 按旧名算过，仍认。
+const STARTUP_SCHEMAS = Object.freeze(['whimwren.fixed-development-startup/1','clued.fixed-development-startup/1']);
 const MAX_FRAME_BYTES = 32768;
 const PHASES = new Set(['preflight','before_observation_open','observation_opened','consume',
   'before_start','before_resume','running','before_result']);
@@ -57,10 +62,10 @@ function makeDevelopmentHostBridge({reader,bound}) {
   return Object.freeze({handle});
 }
 
-function makeCluedDevelopmentHostBridge({tools,ownerCapture,issued,sessionRef,bound,readPrerequisiteRefs=[]}) {
+function makeWhimwrenDevelopmentHostBridge({tools,ownerCapture,issued,sessionRef,bound,readPrerequisiteRefs=[]}) {
   // Production composition uses the real protected-tool reader, not a child-
   // supplied callback or a serialized observation. Issuance stays external.
-  const {makeDevelopmentCurrentnessReader}=require('./development_clued_currentness.cjs');
+  const {makeDevelopmentCurrentnessReader}=require('./development_whimwren_currentness.cjs');
   const reader=makeDevelopmentCurrentnessReader({tools,ownerCapture,issued,sessionRef,readPrerequisiteRefs});
   return makeDevelopmentHostBridge({reader,bound});
 }
@@ -85,7 +90,7 @@ function makeCapturedToolMailbox({sessionRef,wallSeconds,developmentBudgetClass}
     && Number.isFinite(wallSeconds) && wallSeconds>0
     && wallSeconds<=(developmentBudgetClass===FOUR_B_BUDGET_CLASS?585:225),'MAILBOX_CAPTURE');
   const scope='project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
-  const methods=['clued_session_resume','clued_search_context','clued_session_reconcile','clued_work_verify'];
+  const methods=['whimwren_session_resume','whimwren_search_context','whimwren_session_reconcile','whimwren_work_verify'];
   const end=performance.now()+wallSeconds*1000;
   // Same five protected reads per fresh round and five-second running cadence.
   // The longer explicitly approved window needs a finite larger read count.
@@ -93,18 +98,18 @@ function makeCapturedToolMailbox({sessionRef,wallSeconds,developmentBudgetClass}
   const waiting=new Map();let count=0,sealed=false;
   const tools={};
   for(const method of methods) {
-    tools['mcp__codex_apps__clued_'+method]=args=>{
+    tools['mcp__codex_apps__whimwren_'+method]=args=>{
       need(!sealed && performance.now()<end && ++count<=requestLimit,'MAILBOX_SEALED_OR_LIMIT');
       const captured=JSON.parse(stable(args));
-      need((method==='clued_work_verify'?captured.scope:captured.context_key)===scope,
+      need((method==='whimwren_work_verify'?captured.scope:captured.context_key)===scope,
         'MAILBOX_CONTEXT');
-      const allowed={clued_session_resume:['context_key','client_session_id','event_limit','event_budget_bytes'],
-        clued_search_context:['context_key','session_token','scope','query','limit','max_bytes'],
-        clued_session_reconcile:['context_key','session_token'],clued_work_verify:['scope','claim_id']};
+      const allowed={whimwren_session_resume:['context_key','client_session_id','event_limit','event_budget_bytes'],
+        whimwren_search_context:['context_key','session_token','scope','query','limit','max_bytes'],
+        whimwren_session_reconcile:['context_key','session_token'],whimwren_work_verify:['scope','claim_id']};
       need(Object.keys(captured).every(key=>allowed[method].includes(key)),'MAILBOX_ARGUMENTS');
-      if(method==='clued_search_context')need(captured.scope==='context','MAILBOX_CONTEXT_SEARCH_ONLY');
-      if(method==='clued_session_resume')need(captured.client_session_id===sessionRef,'MAILBOX_SESSION');
-      if(method==='clued_work_verify')need(!('pr_ref' in captured),'MAILBOX_NO_PR_ADMISSION');
+      if(method==='whimwren_search_context')need(captured.scope==='context','MAILBOX_CONTEXT_SEARCH_ONLY');
+      if(method==='whimwren_session_resume')need(captured.client_session_id===sessionRef,'MAILBOX_SESSION');
+      if(method==='whimwren_work_verify')need(!('pr_ref' in captured),'MAILBOX_NO_PR_ADMISSION');
       const id=require('node:crypto').randomBytes(24).toString('hex');
       return new Promise((resolve,reject)=>{
         const timer=setTimeout(()=>{waiting.delete(id);reject(new Error('FIXED_HOST_MAILBOX_DEADLINE'));},
@@ -130,7 +135,7 @@ async function runFixedDevelopmentChild({tools,ownerCapture,issued,sessionRef,bo
   // This is a candidate fixed Host controller. Its installation/qualification
   // and fresh exact experiment admission are required separately.
   const start=performance.now();
-  const bridge=makeCluedDevelopmentHostBridge({tools,ownerCapture,issued,sessionRef,bound,readPrerequisiteRefs});
+  const bridge=makeWhimwrenDevelopmentHostBridge({tools,ownerCapture,issued,sessionRef,bound,readPrerequisiteRefs});
   const {createHash}=require('node:crypto');
   const fs=require('node:fs/promises');
   const path=require('node:path');
@@ -138,7 +143,7 @@ async function runFixedDevelopmentChild({tools,ownerCapture,issued,sessionRef,bo
   const policy=budgetPolicy(bootstrap?.plan || {});
   need(bootstrap?.plan?.development_budget_class===issued?.budget?.development_budget_class,
     'ISSUED_BUDGET_CLASS');
-  need(['clued.fixed-development-child-bootstrap/1','whimwren.fixed-development-child-bootstrap/1'].includes(bootstrap?.schema)
+  need(BOOTSTRAP_SCHEMAS.includes(bootstrap?.schema)
     && typeof bootstrap.remaining_seconds==='number' && Number.isFinite(bootstrap.remaining_seconds)
     && bootstrap.remaining_seconds>0 && bootstrap.remaining_seconds<=policy.control, 'BOOTSTRAP');
   const frozen=JSON.parse(stable(bootstrap));
@@ -184,10 +189,10 @@ async function runFixedDevelopmentChild({tools,ownerCapture,issued,sessionRef,bo
   }
   need(typeof environment.SystemRoot==='string' && path.isAbsolute(environment.SystemRoot),'SYSTEM_ROOT');
   environment.PATH=path.join(environment.SystemRoot,'System32');
-  const startup=JSON.parse(stable({schema:'clued.fixed-development-startup/1',python,sourceDirectory,
-    sourceFiles,workingDirectory,environment}));
-  need(createHash('sha256').update(stable(startup)).digest('hex')===issued.startup_sha256,
-    'CAPTURED_STARTUP_PINS');
+  const startup=STARTUP_SCHEMAS.map(schema=>JSON.parse(stable({schema,python,sourceDirectory,
+    sourceFiles,workingDirectory,environment})))
+    .find(row=>createHash('sha256').update(stable(row)).digest('hex')===issued.startup_sha256);
+  need(startup!==undefined,'CAPTURED_STARTUP_PINS');
   // Verify the exact interpreter and imported local Source closure, never model
   // weights or runtime. These pins must be captured from the accepted request.
   const rows=[startup.python,...startup.sourceFiles];
@@ -258,7 +263,7 @@ run_captured_stdio_bootstrap(sys.stdin.buffer,sys.stdout.buffer)`;
         // The fixed child emits canonical JSON. Reject duplicates, whitespace
         // tricks, non-finite values and any parser-normalized different frame.
         need(stable(frame)===text,'NONCANONICAL_FRAME');
-        if(frame.schema===frozen.schema && frame.kind==='host_ready') {
+        if(BOOTSTRAP_SCHEMAS.includes(frame.schema) && frame.kind==='host_ready') {
           need(!ready && Object.keys(frame).sort().join(',')==='job_bounded,kind,schema'
             && frame.job_bounded===true,'JOB_READINESS');
           ready=true;
@@ -266,7 +271,7 @@ run_captured_stdio_bootstrap(sys.stdin.buffer,sys.stdout.buffer)`;
           return;
         }
         need(ready,'BOOTSTRAP_NOT_READY');
-        if(frame.schema===frozen.schema && frame.kind==='terminal_result') {
+        if(BOOTSTRAP_SCHEMAS.includes(frame.schema) && frame.kind==='terminal_result') {
           need(line.length<=1048576 && Object.keys(frame).sort().join(',')==='kind,result,schema', 'TERMINAL_FRAME');
           need(frame.result && frame.result.owned_cleanup_verified===true
             && frame.result.authority_effect==='NONE'
@@ -308,4 +313,4 @@ run_captured_stdio_bootstrap(sys.stdin.buffer,sys.stdout.buffer)`;
   }
 }
 
-module.exports=Object.freeze({makeCapturedToolMailbox,runFixedDevelopmentChild,makeCluedDevelopmentHostBridge,makeDevelopmentHostBridge,SCHEMA,MAX_FRAME_BYTES});
+module.exports=Object.freeze({makeCapturedToolMailbox,runFixedDevelopmentChild,makeWhimwrenDevelopmentHostBridge,makeDevelopmentHostBridge,SCHEMA,MAX_FRAME_BYTES});

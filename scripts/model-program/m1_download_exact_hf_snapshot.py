@@ -17,7 +17,7 @@ REVISION = "2fc06364715b967f1860aea9cf38778875588b17"
 PROFILE_ID = "M1-REF-QWEN35-08B-LLAMACPP-003"
 MAX_NETWORK_BYTES = 3221225472
 MAX_STORAGE_BYTES = 4294967296
-USER_AGENT = "Clued-M1-Reference-Downloader/1.1"
+USER_AGENT = "Whimwren-M1-Reference-Downloader/1.1"
 
 SAFE_EXACT_NAMES = {".gitattributes", "LICENSE", "LICENSE.txt", "NOTICE", "NOTICE.txt"}
 SAFE_SUFFIXES = {
@@ -212,7 +212,7 @@ def main() -> int:
     shutil.copyfile(readme_path, root / "ModelCardSnapshot.md")
 
     manifest = {
-        "schema_version": "clued.model-m1-download-manifest/2",
+        "schema_version": "whimwren.model-m1-download-manifest/2",
         "profile_id": PROFILE_ID,
         "model_id": MODEL_ID,
         "revision": REVISION,
@@ -232,7 +232,7 @@ def main() -> int:
     write_json_atomic(root / "DownloadManifest.json", manifest)
 
     sums = {
-        "schema_version": "clued.model-m1-snapshot-sha256/2",
+        "schema_version": "whimwren.model-m1-snapshot-sha256/2",
         "profile_id": PROFILE_ID,
         "model_id": MODEL_ID,
         "revision": REVISION,
@@ -241,7 +241,7 @@ def main() -> int:
     write_json_atomic(root / "SHA256SUMS.json", sums)
 
     bom = {
-        "schema_version": "clued.model-m1-reference-bom/2",
+        "schema_version": "whimwren.model-m1-reference-bom/2",
         "profile_id": PROFILE_ID,
         "model_id": MODEL_ID,
         "revision": REVISION,

@@ -37,7 +37,7 @@ def stage_request(split):
             "size_statistical_basis_ref": "DECLARED_UNIT_BASIS", "custody_ref": "DECLARED_UNIT_CUSTODY",
             "access_isolation_ref": "DECLARED_UNIT_ACCESS", "freeze_evidence_ref": "DECLARED_NOT_ACTUAL_FREEZE",
             "freeze_at": "2026-10-07T00:00:00Z", "first_selection_feedback_at": "2026-10-07T00:01:00Z"}
-    return {"schema": "clued.model-program.m2-stage-binding-request/1", "status": "PREPARATION_ONLY",
+    return {"schema": "whimwren.model-program.m2-stage-binding-request/1", "status": "PREPARATION_ONLY",
         "original_source_commit": "e76a7db7edc6b47b5a719e165f688621efa9580a", "purpose_id": purpose,
         "parent_boundary": split["parent_boundary"], "use_key": {"training":"weight_learning", "development":"prompt_or_architecture_tuning",
         "calibration_fit":"calibration_fit", "selection_policy_validation":"selection", "qualification":None, "final_holdout":None}[purpose],

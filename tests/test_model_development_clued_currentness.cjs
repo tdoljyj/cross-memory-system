@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {makeDevelopmentCurrentnessReader} = require('../scripts/model-program/development_clued_currentness.cjs');
+const {makeDevelopmentCurrentnessReader} = require('../scripts/model-program/development_whimwren_currentness.cjs');
 const SCOPE = 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
 const TASK = '1502fd80-8ff8-4adc-b4f5-da6d462f4f8a';
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -37,11 +37,11 @@ function fixture() {
   responses.approval.results[0].type_fields=clone(record.type_fields);
   const calls=[];
   const tools = {};
-  tools.mcp__codex_apps__clued_clued_session_resume = async args => {calls.push(['resume',args]);return {structuredContent:responses.resume};};
-  tools.mcp__codex_apps__clued_clued_search_context = async args => {
+  tools.mcp__codex_apps__whimwren_whimwren_session_resume = async args => {calls.push(['resume',args]);return {structuredContent:responses.resume};};
+  tools.mcp__codex_apps__whimwren_whimwren_search_context = async args => {
     calls.push(['search',args]);return {structuredContent:args.query===issued.profile_id?responses.approval:responses.task};};
-  tools.mcp__codex_apps__clued_clued_work_verify = async args => {calls.push(['verify',args]);return {structuredContent:responses.verify};};
-  tools.mcp__codex_apps__clued_clued_session_reconcile = async args => {calls.push(['reconcile',args]);return {structuredContent:responses.reconcile};};
+  tools.mcp__codex_apps__whimwren_whimwren_work_verify = async args => {calls.push(['verify',args]);return {structuredContent:responses.verify};};
+  tools.mcp__codex_apps__whimwren_whimwren_session_reconcile = async args => {calls.push(['reconcile',args]);return {structuredContent:responses.reconcile};};
   const bound = {identity:{task_id:TASK,profile_id:issued.profile_id,profile_sha256:issued.profile_sha256,
     request_sha256:issued.request_sha256,approval_record_id:record.id,approval_version:record.version,
     approval_receipt_id:record.receipt_id},execution_plan_sha256:issued.execution_plan_sha256};
@@ -257,7 +257,7 @@ test('changes adopted during reconcile still fail the final exact observation',a
     f=>f.responses.verify.claim={...f.responses.verify.claim,status:'RELEASED'},
     f=>f.responses.verify.claim={...f.responses.verify.claim,holder_session_ref:'OTHER'}]) {
     const f=reconciliationHints(fixture());
-    f.tools.mcp__codex_apps__clued_clued_session_reconcile=async args=>{
+    f.tools.mcp__codex_apps__whimwren_whimwren_session_reconcile=async args=>{
       f.calls.push(['reconcile',args]); change(f);
       return {structuredContent:f.responses.reconcile};
     };
@@ -356,7 +356,7 @@ test('each phase makes a fresh final admission check and rejects a later denial'
 test('a pending final verifier blocks return and its refusal rejects the phase',async()=>{
   const f=fixture();let reply,started;
   const verifierStarted=new Promise(resolve=>{started=resolve;});
-  f.tools.mcp__codex_apps__clued_clued_work_verify=args=>{
+  f.tools.mcp__codex_apps__whimwren_whimwren_work_verify=args=>{
     f.calls.push(['verify',args]);
     assert.equal(f.calls.filter(([name])=>name==='reconcile').length,1);
     started();return new Promise(resolve=>{reply=resolve;});

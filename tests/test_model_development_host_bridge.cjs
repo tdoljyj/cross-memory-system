@@ -1,6 +1,8 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict');
-const {makeCapturedToolMailbox,runFixedDevelopmentChild,makeCluedDevelopmentHostBridge,makeDevelopmentHostBridge,SCHEMA}=require('../scripts/model-program/development_host_bridge.cjs');
+// 测试机环境变量：先读新名；机器上可能还设着改名前的旧名，也认。
+const testEnv=name=>process.env['WHIMWREN_MODEL_SOURCE_TEST_'+name]??process.env['CLUED_MODEL_SOURCE_TEST_'+name];
+const {makeCapturedToolMailbox,runFixedDevelopmentChild,makeWhimwrenDevelopmentHostBridge,makeDevelopmentHostBridge,SCHEMA}=require('../scripts/model-program/development_host_bridge.cjs');
 const bound={identity:{task_id:'SOURCE ONLY TASK',profile_sha256:'1'.repeat(64),request_sha256:'2'.repeat(64),
   approval_record_id:'SOURCE ONLY APPROVAL',approval_version:1,approval_receipt_id:'SOURCE ONLY RECEIPT'},
   execution_plan_sha256:'3'.repeat(64)};
@@ -22,10 +24,10 @@ test('4B longer window has a finite read count while legacy remains 256 and canc
   for(const [cls,limit] of [[undefined,256],['m1_shortlist_4b_bf16_cpu8_v1',640]]) {
     const box=makeCapturedToolMailbox({sessionRef:'SOURCE ONLY',wallSeconds:2,developmentBudgetClass:cls});
     for(let i=0;i<limit;i++) {
-      const pending=box.tools.mcp__codex_apps__clued_clued_work_verify({scope,claim_id:'SOURCE ONLY'});
+      const pending=box.tools.mcp__codex_apps__whimwren_whimwren_work_verify({scope,claim_id:'SOURCE ONLY'});
       const [row]=box.take();box.settle(row.id,{isError:false,content:[]});await pending;
     }
-    assert.throws(()=>box.tools.mcp__codex_apps__clued_clued_work_verify({scope,claim_id:'SOURCE ONLY'}),/SEALED_OR_LIMIT/);
+    assert.throws(()=>box.tools.mcp__codex_apps__whimwren_whimwren_work_verify({scope,claim_id:'SOURCE ONLY'}),/SEALED_OR_LIMIT/);
     box.close();assert.throws(()=>box.take(),/SEALED/);
   }
 });
@@ -34,11 +36,11 @@ test('Host-only mailbox preserves four protected reads, context and one-use repl
   const mailbox=makeCapturedToolMailbox({sessionRef:'SOURCE ONLY SESSION',wallSeconds:2});
   const scope='project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
   assert.equal(Object.keys(mailbox.tools).length,4);
-  assert.throws(()=>mailbox.tools.mcp__codex_apps__clued_clued_work_verify({scope,pr_ref:'repo:pr:1'}),/ARGUMENTS|NO_PR/);
-  assert.throws(()=>mailbox.tools.mcp__codex_apps__clued_clued_search_context({context_key:scope,scope:'all'}),/CONTEXT_SEARCH_ONLY/);
+  assert.throws(()=>mailbox.tools.mcp__codex_apps__whimwren_whimwren_work_verify({scope,pr_ref:'repo:pr:1'}),/ARGUMENTS|NO_PR/);
+  assert.throws(()=>mailbox.tools.mcp__codex_apps__whimwren_whimwren_search_context({context_key:scope,scope:'all'}),/CONTEXT_SEARCH_ONLY/);
   assert.deepEqual(mailbox.take(),[],'refused cross-project search never dispatched');
-  const pending=mailbox.tools.mcp__codex_apps__clued_clued_session_resume({context_key:scope,client_session_id:'SOURCE ONLY SESSION'});
-  const [request]=mailbox.take();assert.equal(request.method,'clued_session_resume');
+  const pending=mailbox.tools.mcp__codex_apps__whimwren_whimwren_session_resume({context_key:scope,client_session_id:'SOURCE ONLY SESSION'});
+  const [request]=mailbox.take();assert.equal(request.method,'whimwren_session_resume');
   assert.deepEqual(mailbox.take(),[]);
   mailbox.settle(request.id,{structuredContent:{status:'SOURCE_ONLY_NOT_PERMISSION'}});
   assert.equal((await pending).structuredContent.status,'SOURCE_ONLY_NOT_PERMISSION');
@@ -49,16 +51,16 @@ test('Host-only mailbox preserves four protected reads, context and one-use repl
 test('Host-only mailbox deadline and cancellation never accept late tool results',async()=>{
   const scope='project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
   const mailbox=makeCapturedToolMailbox({sessionRef:'SOURCE ONLY',wallSeconds:0.02});
-  const pending=mailbox.tools.mcp__codex_apps__clued_clued_work_verify({scope,claim_id:'SOURCE ONLY'});
+  const pending=mailbox.tools.mcp__codex_apps__whimwren_whimwren_work_verify({scope,claim_id:'SOURCE ONLY'});
   const [request]=mailbox.take();await assert.rejects(pending,/DEADLINE/);
   assert.throws(()=>mailbox.settle(request.id,{}),/LATE/);mailbox.close();
   const cancelled=makeCapturedToolMailbox({sessionRef:'SOURCE ONLY',wallSeconds:1});
-  const next=cancelled.tools.mcp__codex_apps__clued_clued_work_verify({scope,claim_id:'SOURCE ONLY'});
+  const next=cancelled.tools.mcp__codex_apps__whimwren_whimwren_work_verify({scope,claim_id:'SOURCE ONLY'});
   cancelled.close();await assert.rejects(next,/CLOSED/);
 });
 
 test('production composition rejects serialized observation before Host tool calls',()=>{
-  assert.throws(()=>makeCluedDevelopmentHostBridge({tools:{},ownerCapture:{structuredContent:obs},
+  assert.throws(()=>makeWhimwrenDevelopmentHostBridge({tools:{},ownerCapture:{structuredContent:obs},
     issued:{status:'CANDIDATE'},sessionRef:'SOURCE ONLY SESSION',bound}),/ORIGINAL_M1_CAPTURE_REQUIRED/);
 });
 
@@ -100,7 +102,7 @@ test('concurrent round cannot enter the actual reader twice',async()=>{
 test('real non-model Python child exchanges observation over parent-owned private pipes',async()=>{
   const {spawn}=require('node:child_process');
   const path=require('node:path');
-  const python=process.env.CLUED_MODEL_SOURCE_TEST_PYTHON;
+  const python=testEnv('PYTHON');
   assert.ok(python,'exact test Python is required; no silent skip');
   const modulePath=path.resolve(__dirname,'../scripts/model-program');
   const script='import sys,json;sys.path.insert(0,sys.argv[1]);from development_currentness_channel import PrivateCurrentnessChannel;b=json.loads(sys.argv[2]);c=PrivateCurrentnessChannel(sys.stdin.buffer,sys.stdout.buffer,live_pins={"task_version":2,"claim_id":"SOURCE ONLY CLAIM","claim_fence":3});assert c("consume",b) is None;sys.stdout.write("SOURCE_ONLY_ROUNDTRIP_PASS\\n");sys.stdout.flush()';
@@ -129,7 +131,7 @@ test('real non-model Python child exchanges observation over parent-owned privat
 // non-model child fixture. Neither test data nor a fixture Profile is authority.
 async function controllerFixture(action,{wallSeconds=12}={}) {
   const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
-  const root=await fs.mkdtemp(path.join(process.env.CLUED_MODEL_SOURCE_TEST_TEMP_ROOT,'fixed-source-'));
+  const root=await fs.mkdtemp(path.join(testEnv('TEMP_ROOT'),'fixed-source-'));
   const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
   const stable=value=>Array.isArray(value)?'['+value.map(stable).join(',')+']':
     value && typeof value==='object'?'{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stable(value[k])).join(',')+'}':JSON.stringify(value);
@@ -154,7 +156,7 @@ async function controllerFixture(action,{wallSeconds=12}={}) {
   const identity={task_id:task,profile_id:issued.profile_id,profile_sha256:issued.profile_sha256,
     request_sha256:issued.request_sha256,approval_record_id:record.id,approval_version:1,
     approval_receipt_id:record.receipt_id,ledger_directory:root};
-  const python=await pin(process.env.CLUED_MODEL_SOURCE_TEST_PYTHON);
+  const python=await pin(testEnv('PYTHON'));
   const sourceFiles=await Promise.all(names.map(name=>pin(path.join(root,name))));
   const environment={};
   for(const name of ['SystemRoot','WINDIR','TEMP','TMP']) {
@@ -162,14 +164,14 @@ async function controllerFixture(action,{wallSeconds=12}={}) {
     if(key)environment[name]=process.env[key];
   }
   environment.PATH=path.join(environment.SystemRoot,'System32');
-  issued.startup_sha256=digest(stable({schema:'clued.fixed-development-startup/1',python,
+  issued.startup_sha256=digest(stable({schema:'whimwren.fixed-development-startup/1',python,
     sourceDirectory:root,sourceFiles,workingDirectory:root,environment}));
-  return {root,fs,args:{tools:{mcp__codex_apps__clued_clued_session_resume:async()=>new Promise(()=>{}),
-    mcp__codex_apps__clued_clued_search_context:async()=>{},mcp__codex_apps__clued_clued_session_reconcile:async()=>{},
-    mcp__codex_apps__clued_clued_work_verify:async()=>{}},ownerCapture:{structuredContent:{status:'committed',
+  return {root,fs,args:{tools:{mcp__codex_apps__whimwren_whimwren_session_resume:async()=>new Promise(()=>{}),
+    mcp__codex_apps__whimwren_whimwren_search_context:async()=>{},mcp__codex_apps__whimwren_whimwren_session_reconcile:async()=>{},
+    mcp__codex_apps__whimwren_whimwren_work_verify:async()=>{}},ownerCapture:{structuredContent:{status:'committed',
     receipt_id:record.receipt_id,event_ids:[999999999],supplemental:{record}}},issued,sessionRef:'SOURCE-ONLY-SESSION',
     bound:{identity,execution_plan_sha256:issued.execution_plan_sha256},python,sourceDirectory:root,sourceFiles,
-    workingDirectory:root,bootstrap:{schema:'clued.fixed-development-child-bootstrap/1',identity,plan,
+    workingDirectory:root,bootstrap:{schema:'whimwren.fixed-development-child-bootstrap/1',identity,plan,
       live_pins:{task_version:2,claim_id:issued.claim_id,claim_fence:1},output_directory:root,
       output_name:'SOURCE_ONLY.jsonl',remaining_seconds:wallSeconds}}};
 }
@@ -184,19 +186,19 @@ class SourceOnlyHost:
   binding={"identity":identity,"execution_plan_sha256":observed.legacy.digest({"budget":plan["budget"]})}
   channel=PrivateCurrentnessChannel(sys.stdin.buffer,sys.stdout.buffer,live_pins={"task_version":2,"claim_id":"SOURCE-ONLY-CLAIM","claim_fence":1})
 ${body}
-FixedDevelopmentEntry.for_clued_stdio=classmethod(lambda cls,**kwargs:SourceOnlyHost())`;
+FixedDevelopmentEntry.for_whimwren_stdio=classmethod(lambda cls,**kwargs:SourceOnlyHost())`;
 }
 
 function refuseProtectedRead(fixture) {
   let calls=0;
-  fixture.args.tools.mcp__codex_apps__clued_clued_session_resume=async()=>{
+  fixture.args.tools.mcp__codex_apps__whimwren_whimwren_session_resume=async()=>{
     calls++;throw Error('SOURCE_ONLY_PROTECTED_READ_REFUSED');
   };
   return ()=>calls;
 }
 
 test('fixed controller captures private bootstrap and nested bytes without a model',async()=>{
-  const f=await controllerFixture('class SourceOnlyHost:\n def __enter__(self): return self\n def __exit__(self,*a): pass\n def execute(self,identity,plan): return {"owned_cleanup_verified":True,"authority_effect":"NONE","elapsed_seconds":1e-7,"budget_reservation":{"status":"SPENT_BEFORE_MODEL_LOAD"},"observation_capture":{"raw":b"SOURCE ONLY"}}\nFixedDevelopmentEntry.for_clued_stdio=classmethod(lambda cls,**kwargs:SourceOnlyHost())');
+  const f=await controllerFixture('class SourceOnlyHost:\n def __enter__(self): return self\n def __exit__(self,*a): pass\n def execute(self,identity,plan): return {"owned_cleanup_verified":True,"authority_effect":"NONE","elapsed_seconds":1e-7,"budget_reservation":{"status":"SPENT_BEFORE_MODEL_LOAD"},"observation_capture":{"raw":b"SOURCE ONLY"}}\nFixedDevelopmentEntry.for_whimwren_stdio=classmethod(lambda cls,**kwargs:SourceOnlyHost())');
   try {const result=await runFixedDevelopmentChild(f.args);
     assert.equal(result.observation_capture.raw.encoding,'base64');
     assert.equal(result.elapsed_seconds.encoding,'float64_hex');
@@ -205,7 +207,7 @@ test('fixed controller captures private bootstrap and nested bytes without a mod
 });
 
 test('fixed controller bounds an unresolved protected reader and reaps non-model child',async()=>{
-  const f=await controllerFixture('class SourceOnlyHost:\n def __enter__(self): return self\n def __exit__(self,*a): pass\n def execute(self,identity,plan):\n  from development_currentness_channel import PrivateCurrentnessChannel\n  c=PrivateCurrentnessChannel(sys.stdin.buffer,sys.stdout.buffer,live_pins={"task_version":2,"claim_id":"SOURCE-ONLY-CLAIM","claim_fence":1});c("preflight",{"identity":identity,"execution_plan_sha256":observed.legacy.digest({"budget":{"wall_seconds":12}})})\nimport sys\nFixedDevelopmentEntry.for_clued_stdio=classmethod(lambda cls,**kwargs:SourceOnlyHost())');
+  const f=await controllerFixture('class SourceOnlyHost:\n def __enter__(self): return self\n def __exit__(self,*a): pass\n def execute(self,identity,plan):\n  from development_currentness_channel import PrivateCurrentnessChannel\n  c=PrivateCurrentnessChannel(sys.stdin.buffer,sys.stdout.buffer,live_pins={"task_version":2,"claim_id":"SOURCE-ONLY-CLAIM","claim_fence":1});c("preflight",{"identity":identity,"execution_plan_sha256":observed.legacy.digest({"budget":{"wall_seconds":12}})})\nimport sys\nFixedDevelopmentEntry.for_whimwren_stdio=classmethod(lambda cls,**kwargs:SourceOnlyHost())');
   const start=performance.now();
   try {await assert.rejects(runFixedDevelopmentChild(f.args),/DEADLINE/);
     assert.ok(performance.now()-start<12500,'hung tool cannot extend total deadline');}
@@ -302,7 +304,7 @@ test('fixed controller rejects startup drift and incomplete import closure befor
 });
 
 test('fixed child ignores a valid conflicting local bytecode cache',async()=>{
-  const f=await controllerFixture('class SourceOnlyHost:\n def __enter__(self): return self\n def __exit__(self,*a): pass\n def execute(self,*a): return {"owned_cleanup_verified":True,"authority_effect":"NONE","budget_reservation":{"status":"SPENT_BEFORE_MODEL_LOAD"}}\nFixedDevelopmentEntry.for_clued_stdio=classmethod(lambda cls,**kwargs:SourceOnlyHost())');
+  const f=await controllerFixture('class SourceOnlyHost:\n def __enter__(self): return self\n def __exit__(self,*a): pass\n def execute(self,*a): return {"owned_cleanup_verified":True,"authority_effect":"NONE","budget_reservation":{"status":"SPENT_BEFORE_MODEL_LOAD"}}\nFixedDevelopmentEntry.for_whimwren_stdio=classmethod(lambda cls,**kwargs:SourceOnlyHost())');
   try {
     const {spawnSync}=require('node:child_process');
     const file=f.args.sourceFiles.find(row=>row.path.endsWith('development_completion_entry.py')).path;

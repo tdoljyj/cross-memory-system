@@ -38,6 +38,10 @@ def evidence(name):
 def sha_file(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def canon(v): return json.dumps(v, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 def digest(v): return "sha256:" + hashlib.sha256((v.encode("utf-8") if isinstance(v, str) else canon(v))).hexdigest()
+# 结果码现名 WHIMWREN_MODEL_M1_*；改名前存档的 closeout 和批准记录写旧前缀（历史不改），读侧按旧前缀也认，名字其余部分一字不差。
+LEGACY_RESULT_PREFIX = 'CLUED_MODEL_M1_'
+def same_result(actual, expected):
+    return actual in (expected, expected.replace('WHIMWREN_MODEL_M1_', LEGACY_RESULT_PREFIX, 1))
 def fail(m): print("FAIL: " + m, file=sys.stderr); raise SystemExit(1)
 
 def set_path(obj, path, value=None, delete=False):
@@ -52,7 +56,7 @@ def set_path(obj, path, value=None, delete=False):
 
 def main():
     closeout = load(evidence("M1ExperimentProfile003ExecutionCloseout_20260918.json"))
-    if closeout.get("result") != "PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED":
+    if not same_result(closeout.get("result"), "PASS / WHIMWREN_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED"):
         fail("M1-03 prerequisite is not PASS")
 
     binding = load(HARNESS / "M1InvocationHarnessBinding.v1.0.1.json")

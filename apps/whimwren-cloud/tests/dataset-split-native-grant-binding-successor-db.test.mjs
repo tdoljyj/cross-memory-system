@@ -90,7 +90,9 @@ for (const scene of ['boundaries','consume-race']) test(`Native Binding successo
       record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
       values($1,$2,'Synthetic correction task','Ephemeral SQL fixture','project',$3,'task','active',1,'active',$4,
       '{"execution_bucket":"next"}','{}','{}','observed','Synthetic fixture')`,[TASK,owner,PROJECT,scope]);
-    const plan = JSON.parse(await fs.readFile(path.join(sourceRepo,'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json'),'utf8'));
+    // B8 rename: fc83a4a1.json became db8c6063.json (schema and subject.definition_id only); targets, Owner anchor refs and
+    // idempotency key are the same bytes. This historical stage keeps the fc83a4a1 resource its migrations pin.
+    const plan = JSON.parse(await fs.readFile(path.join(sourceRepo,'development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.db8c6063.json'),'utf8'));
     const resources = [...Object.values(plan.targets).map(id => 'record:'+id),
       ...Object.values(plan.owner_anchor_refs).map(r => `record:${r.id}@${r.version}#${r.content_hash}`),planResource].sort();
     const req = await rpc('whimwren_owner_request_v1',{action:'model.dataset_split.bootstrap',scope,task_id:TASK,resources,

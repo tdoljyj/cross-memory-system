@@ -22,7 +22,7 @@ export async function prepareExactPlanWithExistingBindingRpc(rpc, input) {
     final_recognizer_server_ref: Object.freeze({ ...anchors.final_recognizer_server_ref }),
   });
   const plan = {
-    schema: 'clued.model-dataset-split-bootstrap-exact/1', canonical_scope: POLICY.scope, task_id: POLICY.task,
+    schema: 'whimwren.model-dataset-split-bootstrap-exact/1', canonical_scope: POLICY.scope, task_id: POLICY.task,
     contract_sha256: P.contract_sha256, authority_registry_sha256: P.domain.authority_registry_sha256,
     max_uses: 1, max_window_seconds: 3600, subject: P.domain.subject, mutation_roles: roles,
     targets: { producer_record_id: roleInputs.producer_record_id, permission_record_id: roleInputs.permission_record_id,
