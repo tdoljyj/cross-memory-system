@@ -21,3 +21,7 @@ artifacts/clued-two-level-snapshots/m2/runtime/
 
 # TypeScript incremental build state
 *.tsbuildinfo
+
+# Per-clone hook projection state (repo-hosted hooks; see hooks/README.md)
+/hook-projection.json
+/.hook-projection-*.json

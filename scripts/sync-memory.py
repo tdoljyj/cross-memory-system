@@ -18,6 +18,9 @@ from pathlib import Path
 
 # Physical implementation moved; retain the repository-root module contract.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import hook_projection  # noqa: E402  (repo-hosted hook projection; scripts/ dir on path above)
 
 from isolated_mirror import MirrorCoordinator
 from verification_context import MIRROR_GENERATION_FILENAME, RequestVerificationContext, sha256_file
@@ -209,6 +212,22 @@ def _doctor(
             errors.append("local-mirror:missing")
         if emit:
             print(f"[{'FAIL' if require_local else 'WARN'}] local read-only mirror does not exist")
+    hook_errors: list[str] = []
+    configured = set(hook_projection.configured_endpoints(REPO))
+    for endpoint in hook_projection.local_endpoints(REPO):
+        status, reasons = hook_projection.check(REPO, endpoint)
+        if emit:
+            if status == "PASS":
+                print(f"[PASS] hook projection {endpoint}")
+            else:
+                print(f"[{status}] hook projection {endpoint}: " + "; ".join(reasons))
+        if status != "PASS":
+            hook_errors.extend(f"hook-projection:{endpoint}: {reason}" for reason in reasons)
+    if emit:
+        for endpoint in hook_projection.available_sources(REPO):
+            if endpoint not in configured:
+                print(f"[SKIP] hook source {endpoint}.md not configured on this clone")
+    errors.extend(hook_errors)
     if emit:
         print("doctor: ALL PASS" if not errors else f"doctor: {len(errors)} FAILURE(S)")
     return manifest, local_manifest, errors
@@ -414,6 +433,14 @@ def cmd_align_and_verify(access: str) -> int:
         )
         if errors or local_manifest is None:
             raise RuntimeError("post-mirror doctor failed: " + "; ".join(errors[:10]))
+        hook_notes: list[str] = []
+        for endpoint in hook_projection.local_endpoints(REPO):
+            try:
+                hook_projection.emit(REPO, endpoint)
+            except (OSError, KeyError, FileNotFoundError) as exc:
+                hook_notes.append(f"{endpoint}: {exc}")
+        if hook_notes:
+            result["hook_projection"] = hook_notes
         sources = context.source_envelope(
             boundary="local_mirror",
             sources_read=(
@@ -460,6 +487,13 @@ def main() -> int:
         return cmd_push()
     if mode == "bootstrap":
         return cmd_bootstrap()
+    if mode == "emit-hooks":
+        endpoint = sys.argv[2] if len(sys.argv) > 2 else ""
+        if not endpoint:
+            raise RuntimeError("usage: sync-memory.py emit-hooks <endpoint>")
+        meta = hook_projection.emit(REPO, endpoint)
+        print(json.dumps(meta, ensure_ascii=False))
+        return 0
     if mode == "mirror":
         context = new_verification_context("AUDIT_FULL")
         mirror(context=context)

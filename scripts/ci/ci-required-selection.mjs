@@ -284,6 +284,7 @@ export const SUITES = {
       'apps/clued-cloud/tests/pg-cluster-fixture.mjs', 'apps/clued-cloud/tests/cluster-cleanup.mjs', 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
+      'scripts/hook_projection.py', 'tests/test_hook_projection.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
       'scripts/update_clued_skills.py', 'scripts/test_update_clued_skills.py', 'plugins/whimwren/**',
       'VERSION', '.claude/settings.json', 'scripts/ci/clued_release_tags.py', 'scripts/ci/test_clued_release_tags.py'],
@@ -446,6 +447,8 @@ export const SUITE_COMMANDS = {
   'components': [
     { cwd: '.', argv: [PYTHON, 'scripts/clued_components.py', 'check', '--base', '{base}'] },
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'tests.test_clued_components', 'tests.test_clued_version_check'] },
+    // The repo-hosted hook projection's emit/check semantics (hooks/consumer is the source of truth).
+    { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'tests.test_hook_projection'] },
     // The integration builder's own tests (they were in no suite before defect C).
     { cwd: '.', argv: [PYTHON, 'scripts/ci/component-version-integration.test.py'] },
     // The Skill publishing entries refuse a changed Skill under its released version (ComponentVersioning v0.4).
