@@ -1,4 +1,4 @@
-name: clued-required-tests
+name: whimwren-required-tests
 
 # Required checks clued-cloud-tests, ci-suites and migration-verify (Task
 # 2a5fdb66; work/ci-required-tests-v1/DESIGN.md). Where they run is the place
@@ -19,7 +19,7 @@ name: clued-required-tests
 #   column only the repository chain has. No production credential.
 # - gitleaks, trivy, contract-placement are not here (戊′, PLAN-cicd-endstate-v3-
 #   20261130 §1.3, §2.2): they are the boarding gate's light checks, run on the
-#   pull request's head by clued-boarding.yml, never on S.
+#   pull request's head by whimwren-boarding.yml, never on S.
 #
 # Every check always reports, so each can be a required check under one name.
 # scripts/ci/ci-required-selection.mjs, from the trusted base checkout, decides

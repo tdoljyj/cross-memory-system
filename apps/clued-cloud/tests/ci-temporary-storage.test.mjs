@@ -102,15 +102,15 @@ test("coverage rejects absent, late or partial setup and shared promptfoo state"
   const install = { run: "npm ci" };
   const setup = { uses: "./.github/actions/ci-temporary-storage" };
   const job = (steps, env) => ({ jobs: { app: { steps, env } } });
-  assert.equal(temporaryStorageFindings(job([setup, install]), "clued-g4-database.yml").length, 0);
-  assert.equal(temporaryStorageFindings(job([install, setup]), "clued-g4-database.yml").length, 1);
-  assert.equal(temporaryStorageFindings(job([{ ...setup, if: "false" }, install]), "clued-g4-database.yml").length, 1);
-  assert.equal(temporaryStorageFindings(job([{ ...setup, if: false }, install]), "clued-g4-database.yml").length, 1);
-  assert.equal(temporaryStorageFindings(job([{ ...setup, if: "github.event_name == 'push'" }, { ...install, if: "github.event_name == 'push'" }]), "clued-g4-database.yml").length, 0);
-  assert.equal(temporaryStorageFindings(job([{ ...setup, if: "github.event_name == 'push'" }, { ...install, if: "github.event_name == 'push'" }, install]), "clued-g4-database.yml").length, 1);
-  assert.equal(temporaryStorageFindings(job([{ run: "npx --yes some-package" }]), "clued-g4-database.yml").length, 1);
-  assert.equal(temporaryStorageFindings(job([setup, { ...install, env: { TMPDIR: "/tmp" } }]), "clued-g4-database.yml").length, 1);
-  assert.equal(temporaryStorageFindings(job([{ run: "echo TMPDIR=$RUNNER_TEMP >> $GITHUB_ENV" }, install]), "clued-g4-database.yml").length, 1);
+  assert.equal(temporaryStorageFindings(job([setup, install]), "whimwren-g4-database.yml").length, 0);
+  assert.equal(temporaryStorageFindings(job([install, setup]), "whimwren-g4-database.yml").length, 1);
+  assert.equal(temporaryStorageFindings(job([{ ...setup, if: "false" }, install]), "whimwren-g4-database.yml").length, 1);
+  assert.equal(temporaryStorageFindings(job([{ ...setup, if: false }, install]), "whimwren-g4-database.yml").length, 1);
+  assert.equal(temporaryStorageFindings(job([{ ...setup, if: "github.event_name == 'push'" }, { ...install, if: "github.event_name == 'push'" }]), "whimwren-g4-database.yml").length, 0);
+  assert.equal(temporaryStorageFindings(job([{ ...setup, if: "github.event_name == 'push'" }, { ...install, if: "github.event_name == 'push'" }, install]), "whimwren-g4-database.yml").length, 1);
+  assert.equal(temporaryStorageFindings(job([{ run: "npx --yes some-package" }]), "whimwren-g4-database.yml").length, 1);
+  assert.equal(temporaryStorageFindings(job([setup, { ...install, env: { TMPDIR: "/tmp" } }]), "whimwren-g4-database.yml").length, 1);
+  assert.equal(temporaryStorageFindings(job([{ run: "echo TMPDIR=$RUNNER_TEMP >> $GITHUB_ENV" }, install]), "whimwren-g4-database.yml").length, 1);
   assert.ok(temporaryStorageFindings(job([setup, install], { PROMPTFOO_CONFIG_DIR: "/tmp/promptfoo" }), "public-mcp-behavior.yml").length > 0);
   assert.equal(temporaryStorageFindings(job([{ ...setup, with: { "isolate-promptfoo": "true" } }, install]), "public-mcp-behavior.yml").length, 0);
 });
@@ -720,8 +720,8 @@ for (const phase of ["container-start", "encrypt"]) test("backup cancellation du
 
 // Source classification only: these tests never run guards, scanners or permissions.
 const lifecycleSubjects = [
-  ["clued-handover-disposable-idle.yml", "disposable-idle", 1, 3],
-  ["clued-handover-external-qualification.yml", "qualify", 1, 3],
+  ["whimwren-handover-disposable-idle.yml", "disposable-idle", 1, 3],
+  ["whimwren-handover-external-qualification.yml", "qualify", 1, 3],
   ["whimwren-native617-admission-dispatch.yml", "admit", 1, 3],
   ["contract-placement.yml", "contract-placement", 2, 3],
   ["gitleaks.yml", "gitleaks-trusted-self-hosted", 1, 2],
@@ -786,7 +786,7 @@ test("pre-bootstrap closure rejects raw Source/config/producer drift, oversize a
     writeFileSync(target, original + "\n# changed Source bytes\n");
     assert.match(check().join("\n"), /lifecycle Source/);
     writeFileSync(target, original);
-    const closure = name.startsWith("clued-") ? lifecycleClosure.slice(0, 2) :
+    const closure = name.startsWith("whimwren-handover-") ? lifecycleClosure.slice(0, 2) :
       ["gitleaks.yml", "trivy.yml"].includes(name) ? lifecycleClosure.slice(2) : [];
     for (const relative of closure) {
       const producer = path.join(sourceRoot, relative), bytes = readFileSync(producer);
@@ -802,7 +802,7 @@ test("pre-bootstrap closure rejects raw Source/config/producer drift, oversize a
 });
 
 test("producer closure directory aliases cannot borrow an exact lifecycle", () => lifecycleFixture(
-  "clued-handover-disposable-idle.yml", ({ sourceRoot, check }) => {
+  "whimwren-handover-disposable-idle.yml", ({ sourceRoot, check }) => {
     const scripts = path.join(sourceRoot, "scripts"), saved = path.join(sourceRoot, "saved-scripts");
     mkdirSync(path.join(saved, "ci"), { recursive: true });
     const relative = "ci/clued-handover-native-entry.mjs";

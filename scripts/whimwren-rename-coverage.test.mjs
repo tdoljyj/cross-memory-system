@@ -1,5 +1,6 @@
 // Whimwren 改名覆盖检查的测试（Task 489152fa，B1）。最后一个测试读整个仓库：任何一处旧名没有对应的映射行就失败。
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -99,4 +100,20 @@ test('repository: every old name is mapped, no done row matches, nothing immutab
   const result = check(ROOT);
   assert.deepEqual(result.errors.slice(0, 20), [], FIX_HINT);
   assert.ok(result.occurrences.length > 0);
+});
+
+// Whimwren 改名 B4 批三 PR-β：8 个工作流改成 whimwren-*，b4-workflow-filenames 行改为 coexisting
+// （新名已上线，旧名仍在 PR-α 加的双认允许集合里并存到 B8）。改名前这 8 个 clued-*.yml 都在磁盘上。
+test('批三 PR-β：.github/workflows 下不再有这 8 个 clued-*.yml，映射行状态是 coexisting', () => {
+  const renamed = ['required-tests', 'required-tests-windows', 'work-admission', 'boarding', 'g4-database', 'targeted-tests',
+    'handover-disposable-idle', 'handover-external-qualification'];
+  const present = new Set(fs.readdirSync(path.join(ROOT, '.github', 'workflows')));
+  for (const name of renamed) {
+    assert.equal(present.has(`clued-${name}.yml`), false, `旧工作流文件还在：clued-${name}.yml`);
+    assert.equal(present.has(`whimwren-${name}.yml`), true, `新工作流文件不在：whimwren-${name}.yml`);
+  }
+  const rows = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'whimwren-rename-map.json'), 'utf8')).rows;
+  const row = rows.find((r) => r.id === 'b4-workflow-filenames');
+  assert.equal(row.action, 'rename');
+  assert.equal(row.status, 'coexisting');
 });

@@ -30,7 +30,7 @@ export const MAX_BYTES = 64 * 1024;
 //   ancestor of the head, so the PR run's test merge had the head's tree, and every listed job (each a required
 //   check under its job id) plus the gate must have passed exactly once in the head's latest run.
 const TARGET_DEFINITIONS = Object.freeze({
-  'clued-g4-database.yml': {
+  'whimwren-g4-database.yml': {
     proof: 'tree-report',
     job: 'Supabase migration, RLS, transaction, and pgTAP',
     steps: ['Prepare, start and verify one fresh isolated Supabase runtime', 'Run Unified Record V2 RLS and transaction tests', 'Run Project Lifecycle Successor v2 database and surface tests'],
@@ -40,24 +40,24 @@ const TARGET_DEFINITIONS = Object.freeze({
     job: 'Information Flow E2E over the local Worker and Supabase stack',
     steps: ['Run the Information Flow E2E harness', 'Recompute normalized evidence digests'],
   },
-  // 戊′ (PLAN-cicd-endstate-v3-20261130 §1.3): the light checks run on the PR head (clued-boarding.yml), not on S or main, so
+  // 戊′ (PLAN-cicd-endstate-v3-20261130 §1.3): the light checks run on the PR head (whimwren-boarding.yml), not on S or main, so
   // jobs (what a run of S has) leaves them out. prRunJobs: the jobs a PR run of this workflow had (the PR-run proofs below); 丁′
   // ended PR runs of it, so only recorded runs have them, and the list goes with those proofs when they are deleted.
-  'clued-required-tests.yml': { proof: 'ancestry', jobs: Object.freeze(['whimwren-cloud-tests', 'ci-suites', 'migration-verify']),
+  'whimwren-required-tests.yml': { proof: 'ancestry', jobs: Object.freeze(['whimwren-cloud-tests', 'ci-suites', 'migration-verify']),
     prRunJobs: Object.freeze(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement']) },
-  'clued-required-tests-windows.yml': { proof: 'ancestry', jobs: Object.freeze(['ci-suites-windows']) },
+  'whimwren-required-tests-windows.yml': { proof: 'ancestry', jobs: Object.freeze(['ci-suites-windows']) },
 });
-// Whimwren 改名 B4 批三 PR-α（双认）：按文件做的键新旧双认，同一目标表；规范首选仍是旧名（PR-β 才翻），旧键到 B8 删。
-const g4Aliases = Object.freeze(['clued-g4-database.yml', 'whimwren-g4-database.yml']);
-const linuxAliases = Object.freeze(['clued-required-tests.yml', 'whimwren-required-tests.yml']);
-const windowsAliases = Object.freeze(['clued-required-tests-windows.yml', 'whimwren-required-tests-windows.yml']);
+// Whimwren 改名 B4 批三 PR-β（双认不变，规范首选翻到新名）：按文件做的键新旧双认，同一目标表；旧名仍在允许集合里，到 B8 删。
+const g4Aliases = Object.freeze(['whimwren-g4-database.yml', 'clued-g4-database.yml']);
+const linuxAliases = Object.freeze(['whimwren-required-tests.yml', 'clued-required-tests.yml']);
+const windowsAliases = Object.freeze(['whimwren-required-tests-windows.yml', 'clued-required-tests-windows.yml']);
 export const TARGET_ALIASES = Object.freeze({
   'clued-g4-database.yml': g4Aliases, 'whimwren-g4-database.yml': g4Aliases,
   'clued-required-tests.yml': linuxAliases, 'whimwren-required-tests.yml': linuxAliases,
   'clued-required-tests-windows.yml': windowsAliases, 'whimwren-required-tests-windows.yml': windowsAliases,
 });
 const aliasesOf = name => TARGET_ALIASES[name] ?? [name];
-// 别名（新文件名）归一成规范键（仍是旧名，PR-β 才翻）；TARGETS 只保留规范键，下游按文件枚举的目标表不变。
+// 别名（新旧两个文件名）归一成规范键（PR-β 起是新名）；TARGETS 只保留规范键，下游按文件枚举的目标表不变。
 export const targetOf = name => TARGET_ALIASES[name]?.[0] ?? name;
 export const TARGETS = TARGET_DEFINITIONS;
 const GATE_JOB = 'admission-gate';

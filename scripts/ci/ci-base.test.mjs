@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolveCiBase, writeCiBase } from './ci-base.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const WORKFLOWS = ['clued-required-tests.yml', 'clued-required-tests-windows.yml', 'clued-boarding.yml'];
+const WORKFLOWS = ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml', 'whimwren-boarding.yml'];
 const workflowText = (file) => readFileSync(path.join(ROOT, '.github', 'workflows', file), 'utf8').replaceAll('\r\n', '\n');
 
 // ---- reading the workflows as text (no YAML dependency: this runs before any install) ----
@@ -333,7 +333,7 @@ test('writeCiBase writes the outputs and CI_BASE_SHA, or fails the step with the
 test('the step loads ci-base.mjs from origin/main; the candidate copy only while main has none', { skip: !shellCommand('bash') && 'no bash' }, (t) => {
   const r = ruleRepo(t, { withHook: false });
   const H = r.commit(r.T), B = r.commit(r.T), M = r.commit(B, H);
-  const step = stepsOf(jobsOf(workflowText('clued-required-tests.yml')).get('ci-suites')).find((s) => s.id === 'train-base');
+  const step = stepsOf(jobsOf(workflowText('whimwren-required-tests.yml')).get('ci-suites')).find((s) => s.id === 'train-base');
   const github = { event_name: 'pull_request', sha: M, ref: 'refs/pull/9/merge', event: { pull_request: { base: { sha: r.T }, head: { sha: H } } } };
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-ci-base-temp-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));

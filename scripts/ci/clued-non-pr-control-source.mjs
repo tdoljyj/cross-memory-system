@@ -33,9 +33,9 @@ export const NON_PR_CONTROL_FILES=freeze({
   },
   ".github/workflows/whimwren-native617-admission-dispatch.yml": {
     "family": "disabled_native617_dispatch",
-    "workflow_blob": "3ee9720e3816841fc595a3d7977125515d383bf2",
-    "source_sha256": "72144bda60b3701dfaa3bd66591ff79e9308f94661a127a504b6369af46bee48",
-    "workflow_definition_sha256": "a08cb0ce70bcdb0760f1b62aa4b461beed6c2b3e09d8c0515a3e48504facdf0e",
+    "workflow_blob": "31402660be7284870384fa1ee95999b51c6d8219",
+    "source_sha256": "643a79e1658f03eaaada364a98012b9acabecf86aeb0e0d4e1f7281f63098a5e",
+    "workflow_definition_sha256": "5bc9127a3a20cb90cbfd39e7e6bdacb23bc0d0125503e0f3aa21447ea31552f9",
     "triggers": [
       "workflow_dispatch"
     ],

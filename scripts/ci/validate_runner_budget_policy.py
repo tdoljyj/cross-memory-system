@@ -63,7 +63,7 @@ HOSTED_ONLY_ALLOWLIST = {
     "whimwren-ci-health.yml": (
         "The lightweight monitor must remain independent of the self-hosted pool so it can detect complete Windows/Linux capability-pool loss."
     ),
-    "clued-work-admission.yml": (
+    "whimwren-work-admission.yml": (
         "Work Claim Admission L0a: an unfiltered required check that makes one Clued call per pull request and must not wait on self-hosted capacity; it runs base-branch code only (pull_request_target), installs no application dependencies and executes no PR code."
     ),
     "contract-placement.yml": (
@@ -149,9 +149,9 @@ LEGACY_HOSTED_DEBT = {
             "verify-and-attest": "e0a688288499912e2827283a5f0551ef8de109f5dfc5303b054a55ce852d601f"
         }
     },
-    "clued-g4-database.yml": {
+    "whimwren-g4-database.yml": {
         # Whimwren rename B4-1: clued-g4-database.yml -> clued-g4-database.yml; control 87a8650c… -> dd3e14eb… (paths name the renamed release workflow; the file itself is renamed in B7).
-        "control_sha256": "dd3e14eb70736f3d5a8f2b52d54394957ab2cb4bb6278595f07db96251d4fd9e",
+        "control_sha256": "4d42d8156a1776859d329b4cd399d9098e958d05e868da9f4406db1766066ddd",
         "jobs": {
             # Same exact image pin and coverage test: inspect both caches before
             # network pulls. No trigger, permission, timeout or runner expansion.
@@ -209,7 +209,7 @@ LEGACY_HOSTED_DEBT = {
             "configure": "c22e17351fa92bf5aed9ba54ce385a0d6c94012096e194ab94133b9f33c97369"
         }
     },
-    "clued-work-admission.yml": {
+    "whimwren-work-admission.yml": {
         # K4 (PLAN-pr-to-merge-latency-20261202 §2 D): concurrency moved to the
         # jobs, the admission job skips a rename-only `edited`, and the self-test
         # step is gone (S's admission-self-tests suite carries it).
@@ -380,7 +380,7 @@ HOSTED_SCAFFOLD_JOBS = {
             "halt": "f379a6944dad161da4a3593e6a46c5edfeea45a785906ce0817a070a04bc9452"
         }
     },
-    "clued-targeted-tests.yml": {
+    "whimwren-targeted-tests.yml": {
         # Task d54f6375 (PLAN-agent-tests-all-machines-20261130 §1): an agent's named files on the same hosted
         # windows-2025 as the required tests' Windows shards. Task 0365176c (PLAN-targeted-balanced-allocation-20261130
         # §3.6): one dispatch runs one job, by its target input (was control 937e5b1a…, hosted 7417e9a7…, when both
@@ -390,9 +390,9 @@ HOSTED_SCAFFOLD_JOBS = {
         # dispatched suite (fleet-contract needs apps/clued-cloud) (was hosted 43d25ed1…; control keeps its bytes).
         # S8 癸′-1 (task 1a84f92a): the job's comment no longer points at the deleted scaffold test (was hosted 9a43c3ff…).
         # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
-        "control_sha256": "b76f27612e89dca65e573c3b6fe271ba6817e402a44937c7f01d79284e9f07ac",
+        "control_sha256": "8129d4bcdc162584e9cf2e8a16900a658bc2c19e415b91db33ef45907459d7b1",
         "jobs": {
-            "hosted": "dac19ad63eb2e4275dcc589c85b78749c57e6a4403c238f598cedb9dfddfb165"
+            "hosted": "6e658e2300af180b18b2e69095f22058737ed66fd7434ae84380f26ec74e48cb"
         }
     }
 }
@@ -410,7 +410,7 @@ LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 # Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 2.2): the release recovery workflow runs on the release job's
 # hosted image, so it runs whether or not any node is on duty.
-LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
+LONG_TERM_HOSTED_RUNNERS = {"whimwren-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
                             "whimwren-cloud-release-recover.yml": "ubuntu-24.04",
                             # Task 51776de0 (PLAN-51776de0-prB-20261214 1): the fleet publish called workflow, on the release job's image.
                             "whimwren-fleet-publish.yml": "ubuntu-24.04"}
@@ -418,7 +418,7 @@ LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "whimwren-vuln
 # affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
 # Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
 # previous sealed generation's node contract on windows-2025, the same hosted Windows image as the required Windows tests.
-LONG_TERM_HOSTED_JOB_RUNNERS = {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
+LONG_TERM_HOSTED_JOB_RUNNERS = {("whimwren-boarding.yml", "affected-part-windows"): "windows-2025",
                                 ("whimwren-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
                                 # Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 2): the Worker rollback job runs on
                                 # the release job's hosted image.
@@ -456,7 +456,7 @@ LONG_TERM_HOSTED_JOBS = {
             "tick": "0274fb53bd75a07bb847d1e8992df1cf3970f7366aa6348c008dd9d91c3331e3"
         }
     },
-    "clued-boarding.yml": {
+    "whimwren-boarding.yml": {
         # E1（PLAN-pr-to-merge-latency-20261202 §2）: the trivy job scans the PR's base and head and judges only the new
         # HIGH/CRITICAL findings (was control 9cae55bb…, trivy 8de51f1f…; gitleaks and contract-placement keep their bytes).
         # K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）: the affected tests' four boarding jobs join the pin
@@ -479,14 +479,14 @@ LONG_TERM_HOSTED_JOBS = {
         # affected-part-windows 带 CLUED_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
         # affected-part-windows e28aacea…；control 与其余作业字节不变）。
         # 任务 d23c91c7（块 C）：affected-plan 的 summary 步列组级原因（整跑组、定向组），其余作业不变（原 affected-plan 7a80f194…）。
-        "control_sha256": "06cc53c62d5c272fcc31e984a0774f9badc8152f5c39c0e664a81940239bace5",
+        "control_sha256": "94d753e4c6e86e7c68c63abf90fed89870307833537b8b7009d575774e338e8c",
         "jobs": {
             "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "47ff0769ad21e36c740cd40bcabb3505987236e33d5be3ac6cdbacedfc16c0a0",
-            "affected-plan": "ce5405dff9f44b970e2ad60ffdc86bb828c26c4921b31bda92a7c89f4c30b768",
-            "affected-part": "d30eeda539d9de5b3a312d3aeb4fb0258579e948e3ae7bc4620f168087426979",
-            "affected-part-windows": "83c5b04008ee4923a0f0f7a29121e713705ddde1e57b14aae55d51581ef6484d",
+            "affected-plan": "c5dabab461eb7a00d7b4eadc7432203eb3dcfd1b7e307c543a1b65a6d8d7a966",
+            "affected-part": "73077ee47e005b6bc0cefd8529e54f433574132c828f5584d3a103ba2fdd1ec2",
+            "affected-part-windows": "2fc6e218b56281f2838dae92c5085575e38cbc66c93a1524a4cb564adfd0f14d",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
@@ -571,8 +571,8 @@ SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public
                              "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {
     # Whimwren rename B7-1c-a: place runs-on 加 whimwren-train/staging-hosted，字节重钉（原 397b1b83… / 7fa2728c…）。
-    "clued-required-tests.yml": "5c4e761f22894761160208fd74ec761ac07748915f12d7171de594976372e69b",
-    "clued-required-tests-windows.yml": "5a760defea4a84afe2915ef6319ba4e28a9e63c88ea93a50ff109690fc76686f",
+    "whimwren-required-tests.yml": "5c4e761f22894761160208fd74ec761ac07748915f12d7171de594976372e69b",
+    "whimwren-required-tests-windows.yml": "5a760defea4a84afe2915ef6319ba4e28a9e63c88ea93a50ff109690fc76686f",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,
@@ -610,7 +610,7 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # Whimwren rename B4-2：clued-work-admission 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_CLUED_TOKEN 与
  # WHIMWREN_ADMISSION_APP_ID / APP_KEY、vars.WHIMWREN_MERGE_ADMISSION_STATE（was clued-admission / CLUED_*；
  # was workflow 74f8256c…、job ec1bdfaf…）。predecessor 逐字不动。
- 'clued-work-admission.yml': {'kind': 'legacy',
+ 'whimwren-work-admission.yml': {'kind': 'legacy',
                               'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
                               'workflow_sha256': '01afe77c38a8a39a81823968c15a1af1198ec119e54b11299d5534a45649c5bf',
                               'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',

@@ -1,4 +1,4 @@
-// 托管机上跑的作业的结构约束（任务 04f9b91b 起；癸′ 删掉脚手架工作流后，对象是上车门 clued-boarding.yml 与两份重套件工作流）。
+// 托管机上跑的作业的结构约束（任务 04f9b91b 起；癸′ 删掉脚手架工作流后，对象是上车门 whimwren-boarding.yml 与两份重套件工作流）。
 // 纯文本读取；上车门 gitleaks 的 R1 区间扫描三步原文真跑一遍。
 // staging 会被列车强制改指：上一批没落地时 github.event.before 在检出里不存在，拿它当基线检查就报错变红。
 // 所以凡是给命令传比较基线的作业，一律由 train-base 按 scripts/ci/ci-base.mjs 现算（staging 时即 stagingBaseFromCheckout；与自托管同一来源）。
@@ -10,9 +10,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const text = readFileSync(new URL('../../.github/workflows/clued-boarding.yml', import.meta.url), 'utf8');
-const SELF_HOSTED = readFileSync(new URL('../../.github/workflows/clued-required-tests.yml', import.meta.url), 'utf8');
-const REQUIRED_WINDOWS = readFileSync(new URL('../../.github/workflows/clued-required-tests-windows.yml', import.meta.url), 'utf8');
+const text = readFileSync(new URL('../../.github/workflows/whimwren-boarding.yml', import.meta.url), 'utf8');
+const SELF_HOSTED = readFileSync(new URL('../../.github/workflows/whimwren-required-tests.yml', import.meta.url), 'utf8');
+const REQUIRED_WINDOWS = readFileSync(new URL('../../.github/workflows/whimwren-required-tests-windows.yml', import.meta.url), 'utf8');
 
 function jobs(source) {
   const body = source.slice(source.indexOf('\njobs:\n') + '\njobs:\n'.length);
@@ -46,8 +46,8 @@ test('只有重套件 Windows 工作流与定向测试的托管 job 声明 CLUED
     // 定向测试工作流（任务 d54f6375）的托管 job 跑在同一种托管机上，同样声明；它的节点池 job 不声明（targeted-remote.test.mjs）。
     // 重套件 Windows 工作流（任务 5f2ab233）只在 runner.environment 为 github-hosted 时取 non-elevated，节点上为空（本文件 T2）。
     // 上车门工作流（K7b，REVIEW-k7b-20261203 必须改 5）的 affected-part-windows 跑在托管 Windows（windows-2025）上，同样声明。
-    .filter(file => !['workflows/clued-targeted-tests.yml', 'workflows/clued-required-tests-windows.yml',
-      'workflows/clued-boarding.yml']
+    .filter(file => !['workflows/whimwren-targeted-tests.yml', 'workflows/whimwren-required-tests-windows.yml',
+      'workflows/whimwren-boarding.yml']
       .includes(path.relative(root, file).replaceAll('\\', '/')))
     .filter(file => readFileSync(file, 'utf8').includes('CLUED_CI_HOST_LACKS'))
     .map(file => path.relative(root, file).replaceAll('\\', '/'));
@@ -56,7 +56,7 @@ test('只有重套件 Windows 工作流与定向测试的托管 job 声明 CLUED
 
 // 任务 3435f8bf 块 1：托管 Windows 作业在跑套件前把镜像预热好的模块分析缓存复制到默认位置（快不快由非必需的
 // 原 hosted-ci-suites-windows-duration 判）。它是辅助步骤，出错只能“不做”，不能让作业红，也不能拖住作业：步级上限 ≤ 2 分钟。
-// 块 F（任务 1c677eab）起钉在暂存批上跑 Windows 套件的 clued-required-tests-windows.yml。
+// 块 F（任务 1c677eab）起钉在暂存批上跑 Windows 套件的 whimwren-required-tests-windows.yml。
 test('托管 Windows 作业在跑套件前预热默认分析缓存，且这一步失败不让作业红', () => {
   const steps = (jobs(REQUIRED_WINDOWS).get('ci-suites-windows') ?? '').split(/\n {6}- /);
   const at = name => steps.findIndex(s => s.startsWith(`name: ${name}\n`));
@@ -73,7 +73,7 @@ test('托管 Windows 作业在跑套件前预热默认分析缓存，且这一�
 // ---- 上车门 gitleaks = R1 的区间扫描（PLAN-hosted-stale-base-20261123 第 2、3 节） ----
 // 旧定义抄自已停用 gitleaks.yml 的全历史扫描，断言“现场 main 尖端 == 事件负载 base.sha”。负载 base.sha 是 PR 记录上的
 // 快照：reopened、手工重跑、运行期间 main 前进都会让它和现场 main 不等，红与 PR 无关。新定义只扫 base..head，不取现场 main。
-// 戊′：R1 gitleaks 作业在上车门工作流 clued-boarding.yml；癸′：脚手架里逐字相同的那一份已删，只剩这一份。
+// 戊′：R1 gitleaks 作业在上车门工作流 clued-boarding.yml（B4 改名 whimwren-boarding.yml）；癸′：脚手架里逐字相同的那一份已删，只剩这一份。
 const R1_STEPS = ['Resolve the changed range', 'Copy the changed history into a fresh Git directory', 'Scan the changed range with Gitleaks 8.30.1'];
 
 // 作业文本里的一步：env（键 → 原值）与 run（去掉 10 格缩进的块文本）。纯文本，不引 YAML 依赖。
@@ -106,7 +106,7 @@ const trustedRef = block => block.split(/\n {6}- /).map(s => /\n {10}ref: ([^\n]
 
 test('上车门 gitleaks：候选全历史检出、先跑 train-base、受信检出有 ref，三步 R1 都在', () => {
   const block = jobs(text).get('gitleaks');
-  assert.ok(block, 'clued-boarding.yml 没有 gitleaks 作业');
+  assert.ok(block, 'whimwren-boarding.yml 没有 gitleaks 作业');
   for (const name of R1_STEPS) assert.ok(stepOf(block, name).run.length > 0, name);
   assert.ok(trustedRef(block), '上车门 gitleaks 的受信检出没有 ref');
   assert.match(block, /\n {6}- name: Check out the candidate\n[\s\S]*?\n {10}fetch-depth: 0\n {10}path: candidate\n/, '候选检出要全历史');
@@ -115,7 +115,7 @@ test('上车门 gitleaks：候选全历史检出、先跑 train-base、受信检
 
 test('上车门 gitleaks 不读现场 main：作业里没有 refs/heads/main、github.com/$GITHUB_REPOSITORY、FETCH_TOKEN', () => {
   const block = jobs(text).get('gitleaks');
-  assert.ok(block, 'clued-boarding.yml 没有 gitleaks 作业');
+  assert.ok(block, 'whimwren-boarding.yml 没有 gitleaks 作业');
   for (const needle of ['refs/heads/main', 'github.com/$GITHUB_REPOSITORY', 'FETCH_TOKEN']) {
     assert.ok(!block.includes(needle), `gitleaks 作业里还有 ${needle}`);
   }
@@ -215,7 +215,7 @@ function staleBaseRun(headFiles) {
       return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
     };
     const block = jobs(text).get('gitleaks');
-    assert.ok(block, 'clued-boarding.yml 没有 gitleaks 作业');
+    assert.ok(block, 'whimwren-boarding.yml 没有 gitleaks 作业');
     const [rangeStep, copyStep, scanStep] = R1_STEPS.map(name => stepOf(block, name));
     let r = run(rangeStep.run, candidate, { EVENT_NAME: 'pull_request', PR_BASE: A, PR_HEAD: H, PUSH_BASE: '' });
     assert.equal(r.code, 0, r.out);
@@ -284,7 +284,7 @@ test('任务 5f2ab233 T1：重套件工作流每个跑套件的作业在托管�
   };
   for (const steps of Object.values(want)) for (const step of steps) assert.ok(step, '重套件工作流的 Git 准备步骤还在');
   const checked = [];
-  for (const [file, source, platform] of [['clued-required-tests.yml', SELF_HOSTED, 'linux'], ['clued-required-tests-windows.yml', REQUIRED_WINDOWS, 'windows']]) {
+  for (const [file, source, platform] of [['whimwren-required-tests.yml', SELF_HOSTED, 'linux'], ['whimwren-required-tests-windows.yml', REQUIRED_WINDOWS, 'windows']]) {
     for (const [id, block] of jobs(source)) {
       const steps = resolvedSteps(source, block);
       const run = steps.findIndex((s) => RUNS_SUITES.test(s));
@@ -301,8 +301,8 @@ test('任务 5f2ab233 T1：重套件工作流每个跑套件的作业在托管�
       }
     }
   }
-  assert.deepEqual(checked.sort(), ['clued-required-tests-windows.yml/ci-suites-windows', 'clued-required-tests.yml/ci-suites',
-    'clued-required-tests.yml/clued-cloud-tests', 'clued-required-tests.yml/migration-verify']);
+  assert.deepEqual(checked.sort(), ['whimwren-required-tests-windows.yml/ci-suites-windows', 'whimwren-required-tests.yml/ci-suites',
+    'whimwren-required-tests.yml/clued-cloud-tests', 'whimwren-required-tests.yml/migration-verify']);
 });
 
 test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 CLUED_CI_HOST_LACKS，托管机上为 non-elevated、节点上为空', () => {
@@ -376,9 +376,9 @@ test('任务 ae9796a9：.github 下的 .deb 都经 pinned-deb.mjs 按钉住的 S
 // Task cebb0699（方案 A）：affected-plan 作业为两个平台分别取实测秒数、分别传给 affected-plan.mjs；取不到只退回仓库表。
 test('affected-plan 作业分平台传入实测秒数，取实测只读、不挡上车', () => {
   const block = jobs(text).get('affected-plan');
-  assert.ok(block, 'clued-boarding.yml 没有 affected-plan 作业');
+  assert.ok(block, 'whimwren-boarding.yml 没有 affected-plan 作业');
   assert.match(block, /permissions:\n      actions: read\n      contents: read\n/, '取运行列表和日志要 actions: read，其余只读');
-  for (const [flavor, workflow] of [['linux', 'clued-required-tests.yml'], ['windows', 'clued-required-tests-windows.yml']]) {
+  for (const [flavor, workflow] of [['linux', 'whimwren-required-tests.yml'], ['windows', 'whimwren-required-tests-windows.yml']]) {
     const start = block.indexOf(`        id: seconds-${flavor}\n`);
     assert.ok(start >= 0, `缺 seconds-${flavor} 步骤`);
     const step = block.slice(start, block.indexOf('\n      - ', start));

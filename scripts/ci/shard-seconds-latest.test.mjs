@@ -281,9 +281,9 @@ const stepsOf = (job) => job.split(/\n {6}- /).slice(1);
 // assertions hold in neither file.
 test('两份必需检查工作流：place 一步算出 shard_seconds 并由 outputs 传出，每个跑 --run-selected 的步骤都取 needs.place 的表', () => {
   const cases = [
-    ['.github/workflows/clued-required-tests.yml', 'clued-required-tests.yml',
+    ['.github/workflows/whimwren-required-tests.yml', 'whimwren-required-tests.yml',
       ['clued-cloud-tests', 'ci-suites', 'migration-verify']],
-    ['.github/workflows/clued-required-tests-windows.yml', 'clued-required-tests-windows.yml', ['ci-suites-windows']],
+    ['.github/workflows/whimwren-required-tests-windows.yml', 'whimwren-required-tests-windows.yml', ['ci-suites-windows']],
   ];
   for (const [file, workflow, sharded] of cases) {
     const text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
@@ -327,9 +327,9 @@ test('两份必需检查工作流：place 一步算出 shard_seconds 并由 outp
 const SHARD_BUDGET_SECONDS = 8 * 60;
 const SHARDED = [
   // [check, platform, workflow file, shard job name, shards kept whatever the table says]
-  ['ci-suites', 'linux', 'clued-required-tests.yml', 'ci-suites-shard', 1],
-  ['migration-verify', 'linux', 'clued-required-tests.yml', 'migration-verify-shard', 1],
-  ['ci-suites', 'win32', 'clued-required-tests-windows.yml', 'ci-suites-windows-shard', 7],
+  ['ci-suites', 'linux', 'whimwren-required-tests.yml', 'ci-suites-shard', 1],
+  ['migration-verify', 'linux', 'whimwren-required-tests.yml', 'migration-verify-shard', 1],
+  ['ci-suites', 'win32', 'whimwren-required-tests-windows.yml', 'ci-suites-windows-shard', 7],
 ];
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 

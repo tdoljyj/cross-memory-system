@@ -206,19 +206,20 @@ test('F6 只认新旧两份重套件工作流在 S 分支上 push 触发、已�
     [WINDOWS]: [run(60, 1, WINDOWS, { event: 'pull_request' })], [NEW_WINDOWS]: [run(61, 1, NEW_WINDOWS)] },
   attempts: { '50:1': at(1), '55:1': at(2), '61:1': at(3) }, artifacts: {}, archives: {} });
   await recordTrainFlaky(h.args);
-  assert.deepEqual(h.rpcCalls[0], { action: 'ci_flaky_pending', sources: ['run:50:1', 'run:55:1', 'run:61:1'] });
+  // PR-β 起别名序是 [新, 旧]（github.mjs TRAIN_STAGING_WORKFLOW_ALIASES），来源与请求都是新名先、旧名后。
+  assert.deepEqual(h.rpcCalls[0], { action: 'ci_flaky_pending', sources: ['run:55:1', 'run:50:1', 'run:61:1'] });
   const lists = h.requests.filter(request => request.includes('/runs?')).map(request => new URL(request, 'https://x'))
     .map(u => [u.pathname, Object.fromEntries(u.searchParams)]);
   assert.deepEqual(lists, [
-    [`/repos/${REPO}/actions/workflows/clued-required-tests.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
     [`/repos/${REPO}/actions/workflows/whimwren-required-tests.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
-    [`/repos/${REPO}/actions/workflows/clued-required-tests-windows.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/clued-required-tests.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
     [`/repos/${REPO}/actions/workflows/whimwren-required-tests-windows.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/clued-required-tests-windows.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
   ]);
 });
 
 test('J 守护：两份必需检查工作流加上传步骤，准入门 gateFindings 为 []', () => {
-  for (const file of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
+  for (const file of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
     const head = readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8');
     const base = head.replace(/\n {6}- name: Keep the flaky record\n(?: {8}.*\n)+/g, '\n');
     assert.deepEqual(gateFindings(head, base), [], file);

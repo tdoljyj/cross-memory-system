@@ -1,5 +1,5 @@
 // The test jobs' offline trusted base export: the three folders at the local commit, and a missing commit is a local
-// candidate diagnostic. (T7/T8 of the former trivy-cache.test.mjs. 戊′ moved trivy to clued-boarding.yml on GitHub-hosted
+// candidate diagnostic. (T7/T8 of the former trivy-cache.test.mjs. 戊′ moved trivy to whimwren-boarding.yml on GitHub-hosted
 // machines, which download the DB on every run, so the node DB cache helper scripts/ci/trivy-cache.mjs and its tests went
 // with the self-hosted job.)
 import assert from 'node:assert/strict';
@@ -14,8 +14,8 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const yaml = createRequire(path.join(root, 'apps/clued-cloud/package.json'))('yaml');
 const workflow = (name) => yaml.parse(readFileSync(path.join(root, '.github/workflows', name), 'utf8'));
-const linux = workflow('clued-required-tests.yml');
-const windows = workflow('clued-required-tests-windows.yml');
+const linux = workflow('whimwren-required-tests.yml');
+const windows = workflow('whimwren-required-tests-windows.yml');
 const forward = (value) => value.split(path.sep).join('/');
 // Use Git for Windows bash, even when the machine also has WSL.
 const bash = process.platform === 'win32'

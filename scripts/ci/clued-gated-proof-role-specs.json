@@ -56,7 +56,7 @@
         ]
       }
     },
-    ".github/workflows/clued-g4-database.yml": {
+    ".github/workflows/whimwren-g4-database.yml": {
       "sources": {
         "b9c4a48fecc6bdf3b65359de25c5547fd17342b6": [
           {
@@ -182,6 +182,16 @@
           {
             "job_id": "database-gate-trusted-self-hosted",
             "definition_sha256": "2c823e2759c7794dd851290439d4e6e8d0ec054fadadf9caa43810995c477ac5"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "503ed6a669e30378ac53df1f9342cafdde945573f30dc7e689260a2ed6d1bfe9"
+          }
+        ],
+        "5ad17c4bb093d9b1e2431af73e2dbcb0ee874401": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "6cc0a97c748ace129dca9e89b7692e996fe298f340b9b390144235ff81976d72"
           },
           {
             "job_id": "database-gate-untrusted-hosted",
@@ -2130,7 +2140,7 @@
         ]
       }
     },
-    ".github/workflows/clued-handover-external-qualification.yml": {
+    ".github/workflows/whimwren-handover-external-qualification.yml": {
       "sources": {
         "ac90bc2f7e34a94be3c50c4581ba49cc139b3980": [
           {
@@ -2301,7 +2311,7 @@
         ]
       }
     },
-    ".github/workflows/clued-handover-disposable-idle.yml": {
+    ".github/workflows/whimwren-handover-disposable-idle.yml": {
       "sources": {
         "3c94569a38f27ba34ac53ff3bb207d9ccd674f35": [
           {
@@ -2351,7 +2361,7 @@
   "native617_pending_sources": [
     {
       "file": ".github/workflows/whimwren-native617-admission-dispatch.yml",
-      "workflow_blob": "3ee9720e3816841fc595a3d7977125515d383bf2",
+      "workflow_blob": "31402660be7284870384fa1ee95999b51c6d8219",
       "roles": [
         {
           "job_id": "admit",
@@ -2427,7 +2437,7 @@
       ]
     },
     {
-      "file": ".github/workflows/clued-handover-external-qualification.yml",
+      "file": ".github/workflows/whimwren-handover-external-qualification.yml",
       "workflow_blob": "689a1c5fcdbefa5353715f55e39c0fc08a9f5230",
       "roles": [
         {
@@ -2526,7 +2536,7 @@
       ]
     },
     {
-      "file": ".github/workflows/clued-handover-disposable-idle.yml",
+      "file": ".github/workflows/whimwren-handover-disposable-idle.yml",
       "workflow_blob": "ade9f16435b6426bad9d9752d5c92ef5bc3fc930",
       "roles": [
         {

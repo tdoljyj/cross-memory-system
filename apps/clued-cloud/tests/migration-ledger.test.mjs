@@ -810,11 +810,6 @@ function freshStartVerifyProblems() {
 }
 
 const START_CALLERS = {
-  'clued-g4-database.yml': (text) => [
-    // Each route: start, then `clued-g4-fresh-start.mjs --verify`, which applies the chain.
-    ...startEntryProblems(text, /clued-g4-fresh-start\.mjs --verify\b/, /\bsupabase\s+(?:db\s+lint|test\s+db)\b/),
-    ...freshStartVerifyProblems(),
-  ],
   'information-flow-e2e.yml': (text) => {
     // Each route: start, then the harness, which always recreates the database (no --skip-reset) and fills it.
     const problems = startEntryProblems(text, /npm run test:information-flow:e2e\b/, null);
@@ -841,6 +836,12 @@ const START_CALLERS = {
     }
     return problems;
   },
+  // B4 批三改名后按文件名排序落在这里（whimwren- 排在 public-mcp-behavior.yml 之后）。
+  'whimwren-g4-database.yml': (text) => [
+    // Each route: start, then `clued-g4-fresh-start.mjs --verify`, which applies the chain.
+    ...startEntryProblems(text, /clued-g4-fresh-start\.mjs --verify\b/, /\bsupabase\s+(?:db\s+lint|test\s+db)\b/),
+    ...freshStartVerifyProblems(),
+  ],
   'package.json': () => {
     const start = packageScripts()['db:start'] ?? '';
     const scripts = Object.entries(packageScripts()).filter(([, command]) => CLI_START.test(command)).map(([name]) => name);

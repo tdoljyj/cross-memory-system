@@ -108,7 +108,7 @@ test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatc
   assert.equal(placeRoute, "    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted'"
     + " || github.ref == 'refs/heads/whimwren-train/staging-hosted')"
     + " && 'ubuntu-slim' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}");
-  for (const file of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
+  for (const file of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
     const text = readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8').replace(/\r\n/g, '\n');
     const triggers = workflowTriggers(text);
     assert.doesNotMatch(triggers, /pull_request|workflow_dispatch|schedule|workflow_run/, `${file}：开一个 PR，它的 head 上不跑重套件`);
@@ -155,9 +155,9 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
     const on = /^on:\n([\s\S]*?)(?=^\S)/m.exec(text)?.[1] ?? '';
     return /^  push:\n(?:    .*\n)*?    branches: .*clued-train\/staging\b/m.test(on);
   }).sort();
-  assert.deepEqual(onStaging, ['clued-required-tests-windows.yml', 'clued-required-tests.yml']);
-  const expected = { 'clued-required-tests.yml': { 'clued-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4,5,6]', 'migration-verify': '[1,2,3,4,5,6,7]' },
-    'clued-required-tests-windows.yml': { 'ci-suites-windows': '[1,2,3,4,5,6,7,8]' } };
+  assert.deepEqual(onStaging, ['whimwren-required-tests-windows.yml', 'whimwren-required-tests.yml']);
+  const expected = { 'whimwren-required-tests.yml': { 'clued-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4,5,6]', 'migration-verify': '[1,2,3,4,5,6,7]' },
+    'whimwren-required-tests-windows.yml': { 'ci-suites-windows': '[1,2,3,4,5,6,7,8]' } };
   for (const [file, heavy] of Object.entries(expected)) {
     const text = readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
     const blocks = new Map(workflowJobs(text).map((job) => [job.name, job.lines.join('\n') + '\n']));
@@ -167,7 +167,7 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
       assert.ok(job && verdict, `${file} ${id}`);
       // B4-2：clued-cloud-tests 的检查名换成 whimwren-cloud-tests，作业 id 仍是 clued-cloud-tests（分片名与汇总作业 id 按 id 走）。
       // 临时豁免：Whimwren B8 删旧名后撤。
-      const checkName = file === 'clued-required-tests.yml' && id === 'clued-cloud-tests' ? 'whimwren-cloud-tests' : id;
+      const checkName = file === 'whimwren-required-tests.yml' && id === 'clued-cloud-tests' ? 'whimwren-cloud-tests' : id;
       assert.ok(job.includes(`    name: \${{ format('${id}-shard-{0}', matrix.shard) }}\n`), id);
       assert.ok(job.includes(`        shard: \${{ fromJSON(startsWith(needs.place.outputs.${route}, '[') && '[1]' || '${shards}') }}\n`), id);
       assert.ok(job.includes("    needs: place\n    if: needs.place.outputs.run == 'true'\n"), id);
@@ -197,7 +197,7 @@ const STAGING_REFS_SHELL = '{ [ "$GITHUB_REF" = refs/heads/clued-train/staging ]
   + ' || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging ] || [ "$GITHUB_REF" = refs/heads/whimwren-train/staging-hosted ]; }';
 
 test('托管兜底⑥工作流：两份重套件工作流里没有只认 clued-train/staging 一个引用的条件，fail-fast、确认终结红、叫醒一拍、终结红标注全是四引用表达式', () => {
-  for (const file of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
+  for (const file of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
     const text = readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8').replace(/\r\n/g, '\n');
     const single = text.split("github.ref == 'refs/heads/clued-train/staging'").length - 1;
     const both = text.split(STAGING_REFS).length - 1;
@@ -216,8 +216,8 @@ test('托管兜底⑥工作流：两份重套件工作流里没有只认 clued-t
 
 test('F2 暂存批分片矩阵 fail-fast，汇总作业终结红时派发一拍列车；分片作业没有 actions 权限', async () => {
   const { workflowJobs } = await import('./clued-work-admission.mjs');
-  const heavyJobs = { 'clued-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
-    'clued-required-tests-windows.yml': ['ci-suites-windows'] };
+  const heavyJobs = { 'whimwren-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
+    'whimwren-required-tests-windows.yml': ['ci-suites-windows'] };
   const onStagingTerminal = `\${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && ${STAGING_REFS} }}`;
   // 一个键下面缩进更深的那几行（键所在行不算）。
   const blockOf = (lines, header) => {
@@ -314,6 +314,8 @@ async function runPlace(t, workflow, { ref = 'refs/heads/main', actor = 'clued-a
   const reason = logs.map((line) => /按暂存运行判定：(\S+)/.exec(line)?.[1]).find(Boolean) ?? null;
   return { run, reason, calls };
 }
+// 历史夹具 scripts/ci/fixtures/place-staging-run-ding.json 的运行记录按当时的文件名（旧名）记；双认把旧名归一，
+// 所以这里保留旧名只作夹具键用，不读盘。
 const LINUX_WF = 'clued-required-tests.yml';
 const WINDOWS_WF = 'clued-required-tests-windows.yml';
 
@@ -381,7 +383,7 @@ test('C2⑥ 合并提交（不在任何暂存引用上跑过）→ run=true；�
   const staging = await runPlace(t, LINUX_WF, { ref: 'refs/heads/clued-train/staging' });
   // K9：暂存推送也问同树复用；这里读不到暂存提交（假 fetch 回 404），照跑，原因码在 STAGING_REASONS 内。
   assert.deepEqual([staging.run, staging.reason, staging.calls.length], ['true', 'github_request_failed@staging_commit:404', 1]);
-  const other = await runPlace(t, 'clued-targeted-tests.yml');
+  const other = await runPlace(t, 'whimwren-targeted-tests.yml');
   assert.deepEqual([other.run, other.reason, other.calls.length], ['true', 'push_context_not_eligible', 0], '表外的工作流不判');
 });
 
@@ -612,7 +614,7 @@ test('⑤源码里没有机器名：分配、派发、工作流都不出现任�
   }
   assert.ok(names.size >= 6, '登记表里读得到名字');
   const findings = [];
-  for (const file of ['scripts/ci/allocation.mjs', 'scripts/ci/targeted-remote.mjs', '.github/workflows/clued-targeted-tests.yml']) {
+  for (const file of ['scripts/ci/allocation.mjs', 'scripts/ci/targeted-remote.mjs', '.github/workflows/whimwren-targeted-tests.yml']) {
     const source = readFileSync(path.join(ROOT, file), 'utf8').toLowerCase();
     for (const name of names) if (new RegExp(`(^|[^a-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(source)) findings.push(`${file}: ${name}`);
   }

@@ -22,8 +22,8 @@
 node scripts/ci/local-verify.mjs --affected
 ```
 
-- **选择与 CI 一致。** 它取分支相对 GitHub `main`（先 fetch；也可用 `--base` 指定）的改动路径（含工作区未提交的改动，`--committed` 则不含），用 `main`（或 `--base`）上 `scripts/ci/ci-required-selection.mjs` 的 `selectSuites` 选套件。这和 `clued-required-tests.yml` 里 `ci-suites` 的 “Select suites” 步骤调用的是同一个函数，不另抄一份；区别只是文件清单来自 git（合并基点到分支），不来自 GitHub API。
-- **只跑选中的套件，两侧都跑。** 对 `clued-required-tests.yml` 的三项检查 `ci-suites`、`clued-cloud-tests`、`migration-verify` 各选一次。有任何改动文件时都会选中 `clued-cloud`。Windows 和 CluedDev-Linux 两侧同时跑；Linux 一侧需要先用 `setup-clued-dev-linux.ps1` 装好，没装好时摘要里 Linux 一侧显示 `COULD NOT COMPARE`，Windows 一侧照常跑，但只要选中了套件，退出码就是 1；要干净的退出码，用不加 `--affected` 的默认运行（它只跑 Windows 一侧，选择相同）；只跑 Linux 一侧用 `--affected --linux-only`。
+- **选择与 CI 一致。** 它取分支相对 GitHub `main`（先 fetch；也可用 `--base` 指定）的改动路径（含工作区未提交的改动，`--committed` 则不含），用 `main`（或 `--base`）上 `scripts/ci/ci-required-selection.mjs` 的 `selectSuites` 选套件。这和 `whimwren-required-tests.yml` 里 `ci-suites` 的 “Select suites” 步骤调用的是同一个函数，不另抄一份；区别只是文件清单来自 git（合并基点到分支），不来自 GitHub API。
+- **只跑选中的套件，两侧都跑。** 对 `whimwren-required-tests.yml` 的三项检查 `ci-suites`、`clued-cloud-tests`、`migration-verify` 各选一次。有任何改动文件时都会选中 `clued-cloud`。Windows 和 CluedDev-Linux 两侧同时跑；Linux 一侧需要先用 `setup-clued-dev-linux.ps1` 装好，没装好时摘要里 Linux 一侧显示 `COULD NOT COMPARE`，Windows 一侧照常跑，但只要选中了套件，退出码就是 1；要干净的退出码，用不加 `--affected` 的默认运行（它只跑 Windows 一侧，选择相同）；只跑 Linux 一侧用 `--affected --linux-only`。
 - **先说明选了什么、为什么。** 每项检查打印一行，文字同 CI 日志（`ci-suites: selected by changed paths; suites: ...`），每个选中的套件下面列出选中它的改动文件，最多三个（每个顶层目录的第一个优先），其余写 `... (N more)`。不加 `--affected`、也不加 `--suite` 的默认运行打印的选择说明相同。
 - **不能手选。** `--suite` 和 `--candidate` 不能与 `--affected` 同用。
 - DESK 上常驻执行器正在跑批次时，每个套件开始前先让路、等它跑完；每一侧合计最多等 90 分钟，用完照常继续（`--no-yield` 可跳过）。
@@ -97,7 +97,7 @@ node scripts/ci/local-verify.mjs --affected
 
 3. 再运行一次第 1 条命令，没有任何输出才算完成。有输出就回到第 2 条。停用规则集之前一刻，再运行一次第 1 条命令。
 
-**托管工作流**：`clued-merge-executor.yml`（会把 main 合进车头分支）、`clued-merge-slot-ci.yml`、`clued-work-admission.yml`、`clued-work-admission-reverify.yml` 在列车开着期间保持停用（现在都是 `disabled_manually`），重新启用之前要先改造。
+**托管工作流**：`clued-merge-executor.yml`（会把 main 合进车头分支）、`clued-merge-slot-ci.yml`、`whimwren-work-admission.yml`、`clued-work-admission-reverify.yml` 在列车开着期间保持停用（现在都是 `disabled_manually`），重新启用之前要先改造。
 
 ## 主备与切换
 
@@ -148,7 +148,7 @@ node scripts/ci/local-verify.mjs --affected
 
 - **永远不要结束停车位的角色。** C10 上线后，页面不允许取消唯一的停车位，也不允许从停车位移交。要换停车位，先建一个新的，再取消旧的。
 - **误结束了，立即新建一个**（同上 1–3 步）：已吊销的连接不能再标，只能新建。新停车位建好之前，只要这个角色一个持有者都没有（例如切换的中间那几分钟），它就对所有连接开放，所以要马上做。Agent 看到 `/bindings` 上出现“CI 准入还没有停车位”时，立即提醒 Owner。
-- **GitHub 环境 `clued-admission` 的连接**（`clued-work-admission.yml` 用）如果也持有角色，用途要是“其他”。C10 迁移后，迁移前就有的记录一律是“用途未标明”，按常驻节点算：这样的记录挂在一个有效连接上，会挡住移交和手工标常驻节点（`binding_role_resident_holder_exists`）。页面上不能直接改用途，要先取消它的 CI 准入，再点“设为 CI 准入：其他”，5 分钟后生效；取消时要有别的持有者在（当班节点或停车位），否则这几分钟角色对所有连接开放。它是活的连接，不能代替停车位。按 Task `bb13efb5` 2026-10-22 的核对，生产里只有当班节点那一条记录，所以它当时不持有这个角色。
+- **GitHub 环境 `clued-admission` 的连接**（`whimwren-work-admission.yml` 用）如果也持有角色，用途要是“其他”。C10 迁移后，迁移前就有的记录一律是“用途未标明”，按常驻节点算：这样的记录挂在一个有效连接上，会挡住移交和手工标常驻节点（`binding_role_resident_holder_exists`）。页面上不能直接改用途，要先取消它的 CI 准入，再点“设为 CI 准入：其他”，5 分钟后生效；取消时要有别的持有者在（当班节点或停车位），否则这几分钟角色对所有连接开放。它是活的连接，不能代替停车位。按 Task `bb13efb5` 2026-10-22 的核对，生产里只有当班节点那一条记录，所以它当时不持有这个角色。
 
 ### 切换顺序
 

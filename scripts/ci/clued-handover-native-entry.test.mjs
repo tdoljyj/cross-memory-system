@@ -13,7 +13,7 @@ function context(phase='publish'){
     repository:NATIVE617_POLICY.repository,repository_id:'1334673495',actor_id:'52366662',
     triggering_actor_id:'52366662',event_name:kind==='source-only'?'pull_request':'workflow_dispatch',
     workflow_path:'.github/workflows/'+(kind==='control'?'whimwren-native617-admission-dispatch.yml':
-      kind==='idle'?'clued-handover-disposable-idle.yml':'clued-handover-external-qualification.yml'),
+      kind==='idle'?'whimwren-handover-disposable-idle.yml':'whimwren-handover-external-qualification.yml'),
     workflow_sha:'a'.repeat(40),head_sha:'a'.repeat(40),ref:kind==='source-only'?'refs/pull/123/merge':
       kind==='idle'?'refs/heads/clued-handover-disposable-fixture':'refs/heads/main',
     job_key:kind==='control'?'admit':kind==='idle'?'disposable-idle':'qualify',

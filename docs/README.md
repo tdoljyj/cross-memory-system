@@ -40,7 +40,7 @@
 
 ## CI 检查的范围
 
-[`clued-cloud-tests`](../.github/workflows/clued-required-tests.yml) 在每个 PR 和每次推送 `main` 时运行 lint、账本校验、类型检查、构建及单元测试，不按路径过滤；同一工作流里的 `ci-suites` 按改动路径选跑仓库其余测试套件。
+[`clued-cloud-tests`](../.github/workflows/whimwren-required-tests.yml) 在每个 PR 和每次推送 `main` 时运行 lint、账本校验、类型检查、构建及单元测试，不按路径过滤；同一工作流里的 `ci-suites` 按改动路径选跑仓库其余测试套件。
 
 代码、依赖、配置、被排除的治理文档路径、数据库安全与迁移账本文档仍走完整应用检查；比较数据缺失、分类失败或身份不一致也会回到完整检查。准入、扫描和其它适用检查各自执行。
 

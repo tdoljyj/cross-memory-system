@@ -13,7 +13,7 @@ const { evaluatePush, validateEvidence, testedTreeReport, isolatedConfig, readRe
 const fixtureFile = relative => process.env.CLUED_G4_TEST_REPO_ROOT ? path.join(process.env.CLUED_G4_TEST_REPO_ROOT, relative) : new URL('../../' + relative, import.meta.url);
 
 const M = 'a'.repeat(40), H = 'b'.repeat(40), T = 'c'.repeat(40), C = 'd'.repeat(40);
-const file = 'clued-g4-database.yml';
+const file = 'whimwren-g4-database.yml';
 const env = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: M,
   GITHUB_ACTOR: 'owner', GITHUB_REPOSITORY_OWNER: 'owner', GITHUB_REPOSITORY: 'owner/repo',
   GITHUB_TOKEN: 'test-only-placeholder', REUSE_WORKFLOW: file };
@@ -128,7 +128,9 @@ test('双认: the main push of whimwren-g4-database.yml reuses tree-report evide
   assert.equal(result.run_heavy, false); assert.equal(result.qualification, 'PR_EVIDENCE_ONLY');
   assert.equal(result.current_sha_pass, false); assert.equal(fake.calls.length, 9);
   assert.ok(fake.calls.some((url) => url.includes(`/actions/workflows/${name}/runs`)), fake.calls.join('\n'));
+  // The artifact and report keep the actual name: a report still naming the old alias never validates under the new one.
   const stale = proof(); stale.workflow = name; stale.run.path = `.github/workflows/${name}`;
+  stale.report.workflow = 'clued-g4-database.yml';
   assert.throws(() => validateEvidence(stale), /tested_tree_identity/);
 });
 
@@ -313,7 +315,7 @@ test('report CLI: any other unexpected error is also only skipped', () => {
 
 test('workflow wiring: the upload runs only when a report was written and never fails the job', () => {
   // Both workflows record the tested tree on PRs, and the bot can reach that step in either one.
-  for (const name of ['clued-g4-database.yml', 'information-flow-e2e.yml']) {
+  for (const name of ['whimwren-g4-database.yml', 'information-flow-e2e.yml']) {
     const text = fs.readFileSync(fixtureFile(`.github/workflows/${name}`), 'utf8');
     const record = text.slice(text.indexOf('- name: Record the actual PR test tree'), text.indexOf('- name: Upload the actual PR test tree'));
     const upload = text.slice(text.indexOf('- name: Upload the actual PR test tree')).split('\n\n')[0];

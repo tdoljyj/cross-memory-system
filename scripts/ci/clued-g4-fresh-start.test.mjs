@@ -202,7 +202,7 @@ test('post-start source or target changes prevent any history query and cleanup 
 });
 
 test('both G4 routes prove freshness before start, keep every database test, and guard cleanup', () => {
-  const text = fs.readFileSync(fixtureFile('.github/workflows/clued-g4-database.yml'), 'utf8');
+  const text = fs.readFileSync(fixtureFile('.github/workflows/whimwren-g4-database.yml'), 'utf8');
   const routes = text.split(/^  database-gate-(?:trusted-self-hosted|untrusted-hosted):$/m).slice(1);
   assert.equal(routes.length, 2);
   for (const [index, route] of routes.entries()) {

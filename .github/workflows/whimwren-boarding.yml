@@ -1,9 +1,9 @@
-name: clued-boarding
+name: whimwren-boarding
 
 # The boarding gate's light checks (PLAN-cicd-endstate-v3-20261130 §2.2 戊′, §1.3): gitleaks, trivy and contract-placement on every
 # pull request into main, on GitHub-hosted runners. The merge train's tick (scripts/ci/clued-train-hosted.mjs) composes a member
 # only when these jobs are green on its head (the boarding list in scripts/ci/merge-admission-policy.mjs names them by workflow file,
-# job and App); they are not a ruleset's required checks and do not run on the composed S (clued-required-tests.yml runs the tests
+# job and App); they are not a ruleset's required checks and do not run on the composed S (whimwren-required-tests.yml runs the tests
 # there). Their finishing is a trigger of clued-train-hosted.yml.
 # - The gitleaks job scans the pull request's changed range (hosted-runner-steps.test.mjs runs its steps). The trivy job
 #   runs the tree checks, DB preparation, Secrets and Misconfiguration, but its
@@ -425,7 +425,7 @@ jobs:
         timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CLUED_SHARD_WORKFLOW: clued-required-tests.yml
+          CLUED_SHARD_WORKFLOW: whimwren-required-tests.yml
         run: |
           if [ -f trusted/scripts/ci/shard-seconds-latest.mjs ]; then node trusted/scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
       - name: Measured shard seconds (windows)
@@ -434,7 +434,7 @@ jobs:
         timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CLUED_SHARD_WORKFLOW: clued-required-tests-windows.yml
+          CLUED_SHARD_WORKFLOW: whimwren-required-tests-windows.yml
         run: |
           if [ -f trusted/scripts/ci/shard-seconds-latest.mjs ]; then node trusted/scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
       - name: Plan the affected tests
@@ -562,7 +562,7 @@ jobs:
             process.exitCode = await writeCiBase();"
       - name: Configure job temporary storage
         uses: ./candidate/.github/actions/ci-temporary-storage
-      # REVIEW-k7b-20261203 2: clued-required-tests.yml's &prepare-linux-git step for step (task 5f2ab233: on a hosted
+      # REVIEW-k7b-20261203 2: whimwren-required-tests.yml's &prepare-linux-git step for step (task 5f2ab233: on a hosted
       # machine the selection's entry refuses any Git but the declared one); there is no trusted checkout here, so the
       # policy path is the candidate's own config/ci-toolchain.json.
       - name: Prepare declared Git
@@ -597,7 +597,7 @@ jobs:
           [[ "$actual" == "git version $version" ]]
           echo "$actual"
           printf '%s\n' "$tool/bin" >> "$GITHUB_PATH"
-      # clued-required-tests.yml ci-suites' dependency steps, adapted: this job exports no trusted base, so the
+      # whimwren-required-tests.yml ci-suites' dependency steps, adapted: this job exports no trusted base, so the
       # candidate's own SUITE_APP_DEPENDENCIES table names the applications, and this part's own suites decide (the
       # step takes no token); the install entry is the same ci-deps.mjs (offline from the runner's store, preparing it
       # is the one networked step). REVIEW-k7b-20261203 2: a hosted machine brings its own git, but the selection's entry
@@ -636,7 +636,7 @@ jobs:
             node scripts/ci/ci-deps.mjs install "$app"
           done
           echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
-      # REVIEW-k7b-20261203 3: clued-required-tests.yml clued-cloud-tests' "Install from lockfile". The clued-cloud and
+      # REVIEW-k7b-20261203 3: whimwren-required-tests.yml clued-cloud-tests' "Install from lockfile". The clued-cloud and
       # production-schema suites run the application's own tests and need its lockfile install and the embedded
       # PostgreSQL binary; SUITE_APP_DEPENDENCIES covers pinned-registries only.
       - name: Install from lockfile
@@ -737,7 +737,7 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
-      # REVIEW-k7b-20261203 4: the base is resolved by the one ci-base.mjs rule (clued-required-tests-windows.yml's
+      # REVIEW-k7b-20261203 4: the base is resolved by the one ci-base.mjs rule (whimwren-required-tests-windows.yml's
       # PowerShell step), never set by a step's env; later steps read CI_BASE_SHA from GITHUB_ENV.
       - name: Resolve push baseline before loading trusted commands
         id: train-base
@@ -764,7 +764,7 @@ jobs:
           exit $LASTEXITCODE
       - name: Configure job temporary storage
         uses: ./candidate/.github/actions/ci-temporary-storage
-      # Git, the MinGit archive and the PowerShell analysis cache as clued-targeted-tests.yml's hosted job.
+      # Git, the MinGit archive and the PowerShell analysis cache as whimwren-targeted-tests.yml's hosted job.
       - name: Cache declared MinGit archive
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -866,7 +866,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           CLUED_UNDER_TEST: "1"
           CLUED_CI_TARGETED_REMOTE: hosted
-          # This runner's job process is an elevated administrator (clued-targeted-tests.yml): the entry sends no file
+          # This runner's job process is an elevated administrator (whimwren-targeted-tests.yml): the entry sends no file
           # with a [needs: mark here, and a missed one is skipped visibly.
           CLUED_CI_HOST_LACKS: non-elevated
         run: |

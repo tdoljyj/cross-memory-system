@@ -658,13 +658,13 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   assert.deepEqual(listed, [...HOSTED_TRAIN_TRIGGERS]);
   const names = fs.readdirSync(path.join(ROOT, '.github/workflows')).filter(f => f.endsWith('.yml'))
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
-  // B4 批三 PR-α（双认）：三个新 name 先在触发名单里列出，工作流 name 要到 PR-β 才改，此刻还没有工作流叫它们。
-  const PENDING_RENAME = ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows'];
-  for (const name of listed.filter(name => !PENDING_RENAME.includes(name))) assert.ok(names.includes(name), `${name} is no workflow's name`);
-  for (const name of PENDING_RENAME) assert.ok(!names.includes(name), `${name} has no workflow yet in PR-alpha`);
-  // 戊′: the boarding gate clued-boarding; 癸′: the scaffold is no trigger；B4 批三 PR-α：新旧 name 都列。
-  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows',
-    'kooyumi-work-admission', ...PENDING_RENAME].sort());
+  // B4 批三 PR-β：三个工作流的 name 已改为新名；旧名仍留在触发名单里（GitHub 允许列出不存在的 name），到 B8 删，此刻已没有工作流叫它们。
+  const LEGACY_NAMES = ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows'];
+  for (const name of listed.filter(name => !LEGACY_NAMES.includes(name))) assert.ok(names.includes(name), `${name} is no workflow's name`);
+  for (const name of LEGACY_NAMES) assert.ok(!names.includes(name), `${name} is still a workflow's name after PR-beta`);
+  // 戊′: the boarding gate whimwren-boarding; 癸′: the scaffold is no trigger；B4 批三：新旧 name 都列，旧名到 B8 删。
+  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows',
+    'kooyumi-work-admission', ...LEGACY_NAMES].sort());
   assert.doesNotMatch(text, /pull_request|inputs\./);
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
   assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);

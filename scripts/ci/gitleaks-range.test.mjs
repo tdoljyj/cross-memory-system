@@ -1,7 +1,8 @@
 // FABLE-cicd-simplify-20261122 3.1 (R1): the required gitleaks job and scripts/ci/gitleaks-range.sh. A secret written
 // while resolving a merge conflict is a finding (--remerge-diff); an octopus merge is refused; a scan that did not finish
-// (gitleaks 8.30.1 prints ERR and still exits 0) fails. 戊′: the job is clued-boarding.yml's (a light check of the boarding
-// gate, on the pull request's head), no longer clued-required-tests.yml's.
+// (gitleaks 8.30.1 prints ERR and still exits 0) fails. 戊′: the job is the boarding workflow's (a light check of the boarding
+// gate, on the pull request's head), no longer the required workflow's. (B4: those files are whimwren-boarding.yml and
+// whimwren-required-tests.yml now.)
 //
 // A stub gitleaks (git log -p over the same log options, ERR and exit 0 when git fails, as 8.30.1 does) runs everywhere;
 // the pinned 8.30.1 binary runs too where it is cached (cachedGitleaks in push-preflight.mjs: the one source, never fetched here).
@@ -17,8 +18,8 @@ import { cachedGitleaks } from './push-preflight.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'gitleaks-range.sh');
-const WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-boarding.yml');
-const REQUIRED = path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml');
+const WORKFLOW = path.join(ROOT, '.github', 'workflows', 'whimwren-boarding.yml');
+const REQUIRED = path.join(ROOT, '.github', 'workflows', 'whimwren-required-tests.yml');
 const fwd = (p) => p.replace(/\\/g, '/');
 const NODE = fwd(process.execPath);
 // Matched by the repository's generic-api-key rule (FABLE-gitleaks-merge-commit-20261122, measured); assembled at
@@ -225,7 +226,7 @@ const step = (job, name) => {
   return found;
 };
 
-// 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2): the three scans are the boarding gate's light checks, jobs of clued-boarding.yml on the
+// 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2): the three scans are the boarding gate's light checks, jobs of whimwren-boarding.yml on the
 // pull request's head; the required workflow on S runs the tests only.
 test('the three scans are the boarding workflow\'s own jobs, each alone; the required workflow has none of them', () => {
   const boarding = workflow();
@@ -240,7 +241,7 @@ test('the three scans are the boarding workflow\'s own jobs, each alone; the req
     assert.ok(job['timeout-minutes'] <= 25, id);
   }
   const { jobs } = yaml.parse(readFileSync(REQUIRED, 'utf8'));
-  for (const id of SCANS) assert.equal(jobs[id], undefined, `${id} is not a job of clued-required-tests.yml`);
+  for (const id of SCANS) assert.equal(jobs[id], undefined, `${id} is not a job of whimwren-required-tests.yml`);
   for (const [id, job] of Object.entries(jobs)) {
     const needs = [job.needs ?? []].flat();
     if (TESTS.includes(id)) assert.deepEqual(needs, ['place'], id);

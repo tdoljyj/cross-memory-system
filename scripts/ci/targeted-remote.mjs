@@ -6,7 +6,7 @@
 //   公开且托管机没有作业在排 → GitHub 托管机；
 //   私有 → 别的节点的空闲 runner，但要凭定向测试准入（规划第 8、9 步）；准入到位之前一律未溢出，工作流里也没有节点作业
 //   （runner 钩子对 main 上的 workflow_dispatch 直接放行，节点作业会把任意提交不经准入跑到节点上）。
-// 有去向才打快照、过推前检查（与推送入口同一套规则）、推 refs/heads/clued-test/<sha>、派一次 clued-targeted-tests.yml。
+// 有去向才打快照、过推前检查（与推送入口同一套规则）、推 refs/heads/clued-test/<sha>、派一次 whimwren-targeted-tests.yml。
 // 发起节点的票据一直排着：它先批下就撤远端；托管作业先开跑就撤票据（开跑的托管作业不杀）。
 //
 // 让出（七项先于定向测试，GitHub 不分优先级也不能抢占，所以由入口撤）：托管作业还没开跑时出现托管排队即撤。
@@ -28,10 +28,10 @@ import { preflight as pushPreflight } from './push-preflight.mjs';
 
 export const REPOSITORY = 'tdoljyj/cross-memory-system';
 export const REPOSITORY_URL = `https://github.com/${REPOSITORY}.git`;
-export const WORKFLOW = 'clued-targeted-tests.yml';
+export const WORKFLOW = 'whimwren-targeted-tests.yml';
 const WORKFLOW_PATH = `.github/workflows/${WORKFLOW}`;
 export const REF_PREFIX = 'refs/heads/clued-test/';
-// 只有 clued-targeted-tests.yml 设它，值是作业的去向（hosted 或 node；targeted-remote.test.mjs）：
+// 只有 whimwren-targeted-tests.yml 设它，值是作业的去向（hosted 或 node；targeted-remote.test.mjs）：
 // GITHUB_ACTIONS 下 --run-files 只在它是这两个值之一时放行。
 export const REMOTE_VARIABLE = 'CLUED_CI_TARGETED_REMOTE';
 // 工作流运行步骤打的两行（ASCII：PowerShell 5.1 的管道编码不吞它们）。

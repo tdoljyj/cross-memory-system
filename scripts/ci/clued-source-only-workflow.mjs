@@ -12,12 +12,12 @@ const freeze=value=>{if(value&&typeof value==='object'){for(const child of Objec
 // Exact already recorded technical Source bytes and complete definitions. These
 // pins carry no current Host/TTL/Operator/installation acceptance or permission.
 export const SOURCE_ONLY_METADATA_PINS=freeze({
-  '.github/workflows/clued-handover-external-qualification.yml':{
+  '.github/workflows/whimwren-handover-external-qualification.yml':{
     blob:'689a1c5fcdbefa5353715f55e39c0fc08a9f5230',
     source_sha256:'c42ab88ddb6e8f0774ec55cecf3507578870f8233d6ec11c09162212f3442d5f',
     workflow_definition_sha256:'6167e3acdc666d97021e8dd068c9b1b02a14b87ad7a7ee4116f81a832af7ed30',
     job_id:'qualify',full_role_sha256:'a77530f06f94f08370d3fe759d31042687f4f34430d60849f520a2b0526d2ef9'},
-  '.github/workflows/clued-handover-disposable-idle.yml':{
+  '.github/workflows/whimwren-handover-disposable-idle.yml':{
     blob:'ade9f16435b6426bad9d9752d5c92ef5bc3fc930',
     source_sha256:'5029ad99f0bcdd6ae06c76bd6b6c61149a765b2d445408a93f50a9a98c5659e5',
     workflow_definition_sha256:'ed7a2f81f6c43de8b473a60f30a7a155c7c3197fec6c2a3a09c71d49c1b8ba66',

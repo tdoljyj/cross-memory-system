@@ -306,10 +306,10 @@ function checksDecision(required, checks, commitSha) {
 // A completed Actions check must belong to the shared attempt of this
 // batch. Only the registered, provider-observed job can attest a test red.
 export const TRAIN_STAGING_WORKFLOWS = Object.freeze({
-  linux: '.github/workflows/clued-required-tests.yml',
-  windows: '.github/workflows/clued-required-tests-windows.yml',
+  linux: '.github/workflows/whimwren-required-tests.yml',
+  windows: '.github/workflows/whimwren-required-tests-windows.yml',
 });
-// Whimwren 改名 B4 批三 PR-α（双认）：规范路径仍是旧名（PR-β 才翻）；登记的 run.workflow 在允许集合内就用观测到的那个，
+// Whimwren 改名 B4 批三 PR-β（改名已落地）：规范路径翻到新名；登记的 run.workflow 在允许集合内就用观测到的那个，
 // 否则回落到规范路径。允许集合的唯一出处在 github.mjs（TRAIN_STAGING_WORKFLOW_ALIASES），这里转出给下游（flaky、status、maintenance）。
 export { TRAIN_STAGING_WORKFLOW_ALIASES };
 const workflowForRun = (platform, observed) => typeof observed === 'string' && TRAIN_STAGING_WORKFLOW_ALIASES[platform]?.includes(observed)

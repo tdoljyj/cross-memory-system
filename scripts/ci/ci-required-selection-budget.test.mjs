@@ -127,7 +127,7 @@ test('B4: the metronome workload does not use native hash acceleration', (t) => 
 });
 
 test('Windows ci-suites-windows 作业上限覆盖两遍实测耗时并留出 25% 余量', () => {
-  const workflow = readFileSync(new URL('../../.github/workflows/clued-required-tests-windows.yml', import.meta.url), 'utf8');
+  const workflow = readFileSync(new URL('../../.github/workflows/whimwren-required-tests-windows.yml', import.meta.url), 'utf8');
   const job = workflow.split(/^  (?=[\w-]+:)/m).find((block) => block.startsWith('ci-suites-windows:'));
   assert.ok(job, '缺少 ci-suites-windows 作业');
   const timeout = /^    timeout-minutes:[ \t]*(\d+)[ \t]*\r?$/m.exec(job);

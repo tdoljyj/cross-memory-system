@@ -2,7 +2,7 @@
 // design in work/ci-required-tests-v1/DESIGN.md).
 //
 // The required checks ci-suites, clued-cloud-tests and migration-verify
-// (.github/workflows/clued-required-tests.yml) always report, so they can sit
+// (.github/workflows/whimwren-required-tests.yml) always report, so they can sit
 // in the main ruleset; this file decides what each one runs. The workflow
 // runs it from the pull request's trusted base checkout, so a pull request
 // cannot narrow its own selection, swap a suite's command line or extend the
@@ -308,8 +308,8 @@ export const SUITES = {
       'scripts/ci/local-verify.mjs', 'scripts/ci/local-verify.test.mjs', 'scripts/ci/local-verify-concurrency.test.mjs',
       'scripts/ci/local-suite-slots-windows.test.mjs',
       'scripts/ci/check-tests-covered.mjs', 'scripts/ci/ci-shard-seconds.json',
-      '.github/workflows/clued-required-tests-windows.yml', 'apps/clued-cloud/tests/**',
-      'scripts/ci/targeted-remote.mjs', 'scripts/ci/targeted-remote.test.mjs', 'scripts/ci/allocation.mjs', 'scripts/ci/clued-place.mjs', 'scripts/ci/allocation.test.mjs', 'scripts/ci/push-preflight.mjs', '.github/workflows/clued-targeted-tests.yml',
+      '.github/workflows/whimwren-required-tests-windows.yml', 'apps/clued-cloud/tests/**',
+      'scripts/ci/targeted-remote.mjs', 'scripts/ci/targeted-remote.test.mjs', 'scripts/ci/allocation.mjs', 'scripts/ci/clued-place.mjs', 'scripts/ci/allocation.test.mjs', 'scripts/ci/push-preflight.mjs', '.github/workflows/whimwren-targeted-tests.yml',
       'apps/clued-cloud/scripts/select-tests.mjs', 'apps/clued-cloud/scripts/run-tests.mjs'],
   },
   // The application suite reads files from across the repository (workflow,
@@ -346,7 +346,7 @@ export const SELECTOR_IMPORTS = ['test-env.mjs', 'test-clock-scan.mjs', 'test-cl
 // the targeted plan selects the tests of the files a changed line names (check-tests-covered.mjs planTargetedFiles), and
 // clued-cloud, which every change selects ('**'), runs the clock scan that judges the lists (CLOCK_SCAN_COMMAND; Task 40a31cc0).
 export const SELECT_ALL = ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/ci-test-failures-reporter.mjs',
-  ...SELECTOR_IMPORTS.map((name) => `scripts/ci/${name}`), '.github/workflows/clued-required-tests.yml', '.github/actions/**'];
+  ...SELECTOR_IMPORTS.map((name) => `scripts/ci/${name}`), '.github/workflows/whimwren-required-tests.yml', '.github/actions/**'];
 
 export const FILE_LIMIT = 3000;
 
@@ -529,7 +529,7 @@ export const SUITE_COMMANDS = {
       ...MIGRATION_DB_TESTS.map((file) => file.slice('apps/clued-cloud/'.length))] },
     { cwd: 'apps/clued-cloud', argv: ['node', 'scripts/run-tests.mjs', '--test', '{db-concurrency}', '--test-force-exit',
       ...AUTHORIZATION_DB_TESTS.map((file) => file.slice('apps/clued-cloud/'.length))] },
-    // The checks only clued-g4-database.yml ran, on a real Supabase database: plpgsql_check lint, pgTAP and the PostgreSQL
+    // The checks only whimwren-g4-database.yml ran, on a real Supabase database: plpgsql_check lint, pgTAP and the PostgreSQL
     // 17 backup coverage test named here (PLAN-g4-red-merged-20261125 §2.2, Task 4432ee9b). Observed first: a failure is a
     // warning until --observe is removed.
     { cwd: 'apps/clued-cloud', argv: ['node', '../../scripts/ci/clued-real-database.mjs', '--observe', 'tests/production-backup-scope-db.test.mjs'] },
@@ -1851,7 +1851,7 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
 }
 
 // A targeted run is never a suite verdict, so a CI job refuses --run-files, except the targeted workflow's job
-// (clued-targeted-tests.yml, the one setter of CLUED_CI_TARGETED_REMOTE: targeted-remote.test.mjs), which runs only the named
+// (whimwren-targeted-tests.yml, the one setter of CLUED_CI_TARGETED_REMOTE: targeted-remote.test.mjs), which runs only the named
 // files. The value is where the job runs (scripts/ci/allocation.mjs): hosted or node.
 const TARGETED_REMOTE_VARIABLE = 'CLUED_CI_TARGETED_REMOTE';
 const targetedRefusedInActions = (env) => env.GITHUB_ACTIONS === 'true' && !['hosted', 'node'].includes(env[TARGETED_REMOTE_VARIABLE]);
@@ -3446,7 +3446,7 @@ async function main(argv, env = process.env) {
     console.log('--run-files <套件> <文件...> --only-named 仅执行点名文件，不扩展影响范围。');
     console.log('回放助手用 --only-named --runtime-reader <读取者测试绝对路径> 核对实际点名路径的登记。');
     console.log('各组轮流使用本机套件槽。基准或覆盖范围无法确定时退出 2，GitHub Actions 也拒绝此入口（定向测试工作流的 --only-named 除外）。输出为定向结果。');
-    console.log('--only-named 先在发起节点排队，当场批下就在这里跑；被挡且点名文件不含 [needs: 时溢出一处（clued-targeted-tests.yml）：仓库公开去 GitHub 托管机；私有要等定向测试准入到位，暂不溢出。');
+    console.log('--only-named 先在发起节点排队，当场批下就在这里跑；被挡且点名文件不含 [needs: 时溢出一处（whimwren-targeted-tests.yml）：仓库公开去 GitHub 托管机；私有要等定向测试准入到位，暂不溢出。');
     return 0;
   }
   const secondsIndex = argv.indexOf('--write-shard-seconds');

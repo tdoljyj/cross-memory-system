@@ -33,8 +33,8 @@ export function validateNative617Policy(policy){
 }
 const CONTEXT_KEYS=['schema','task_id','repository','repository_id','actor_id','triggering_actor_id',
   'event_name','workflow_path','workflow_sha','head_sha','ref','job_key','run_id','run_attempt','phase','input_class'];
-const QUALIFIER='.github/workflows/clued-handover-external-qualification.yml';
-const IDLE='.github/workflows/clued-handover-disposable-idle.yml';
+const QUALIFIER='.github/workflows/whimwren-handover-external-qualification.yml';
+const IDLE='.github/workflows/whimwren-handover-disposable-idle.yml';
 const CONTROL='.github/workflows/whimwren-native617-admission-dispatch.yml';
 const INPUTS=freeze({
   'source-only':['job-token'],'idle':['job-token'],'control':['job-token','clued-admission-token'],

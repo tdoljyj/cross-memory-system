@@ -525,7 +525,7 @@ test('cebb0699 parseArgs 认 --seconds-json', () => {
 
 // 用例 2（块 A）：计划端把它装份用的实测表交出去，两种分份作业的 Run 步用同一张表（CLUED_SHARD_SECONDS_JSON）分片。
 test('33670baf 两种分份作业的 Run 步从 affected-plan 的输出拿秒数表，计划 JSON 交出所用的实测表', () => {
-  const text = readFileSync(path.join(ROOT, '.github/workflows/clued-boarding.yml'), 'utf8');
+  const text = readFileSync(path.join(ROOT, '.github/workflows/whimwren-boarding.yml'), 'utf8');
   const jobs = new Map();
   const heads = [...text.matchAll(/^ {2}([a-z][a-z0-9-]*):\r?\n/gm)];
   heads.forEach((head, at) => jobs.set(head[1], text.slice(head.index, heads[at + 1]?.index ?? text.length)));

@@ -39,24 +39,32 @@ test('all original sources and complete successors roundtrip without losing byte
   assert.equal(wire.schema,'clued.gated-proof-profiles/3');
   assert.equal(decoded.schema,'clued.gated-proof-profiles/2');
   // Task b89cb5ae deleted the two required-tests entries (one Source each) when 丁′ made them main and S push workflows.
-  assert.equal(sources(decoded).length,59);
+  // Whimwren rename B4-3 registered one more G4 Source (5ad17c4b, the renamed file's bytes).
+  assert.equal(sources(decoded).length,60);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
   // Whimwren rename B4-1: node22 is registered under its new file name with one more successor, and G4 with one more
-  // successor. Project both back to the original generation: drop each successor (its bytes pinned on disk first) and give
-  // node22 its old key again, so the retired entries restore as before.
+  // successor. Whimwren rename B4 batch 3 (PR-β): G4 is registered under its new file name with one more successor too.
+  // Project both back to the original generation: drop each successor (the live bytes pinned on disk first) and give
+  // each its old key again, so the retired entries restore as before.
   const NODE22_OLD='.github/workflows/clued-cloud-node22-install.yml',NODE22_NEW='.github/workflows/whimwren-cloud-node22-install.yml';
-  for(const [file,blob] of [[NODE22_NEW,'aaf6b01ade58d3235a744447350376772057b008'],
-    ['.github/workflows/clued-g4-database.yml','12f2966fb15c4bd02227447526362d278428e3b0']]) {
+  const G4_OLD='.github/workflows/clued-g4-database.yml',G4_NEW='.github/workflows/whimwren-g4-database.yml';
+  for(const [file,blob,onDisk] of [[NODE22_NEW,'aaf6b01ade58d3235a744447350376772057b008',true],
+    [G4_NEW,'5ad17c4bb093d9b1e2431af73e2dbcb0ee874401',true],[G4_NEW,'12f2966fb15c4bd02227447526362d278428e3b0',false]]) {
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    if(onDisk)assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
     assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
     delete oldRoles.workflows[file].sources[blob];
   }
-  original.workflows[NODE22_OLD]=original.workflows[NODE22_NEW];delete original.workflows[NODE22_NEW];
-  oldRoles.workflows[NODE22_OLD]=oldRoles.workflows[NODE22_NEW];delete oldRoles.workflows[NODE22_NEW];
+  // PR-β also renamed the two handover workflows without new Sources; give them their old keys back too.
+  const HANDOVER=['handover-external-qualification','handover-disposable-idle']
+    .map(name=>[`.github/workflows/clued-${name}.yml`,`.github/workflows/whimwren-${name}.yml`]);
+  for(const [oldFile,newFile] of [[NODE22_OLD,NODE22_NEW],[G4_OLD,G4_NEW],...HANDOVER]) {
+    original.workflows[oldFile]=original.workflows[newFile];delete original.workflows[newFile];
+    oldRoles.workflows[oldFile]=oldRoles.workflows[newFile];delete oldRoles.workflows[newFile];
+  }
   assert.equal(restoreRetiredEntries(original,oldRoles).length,10);
   assert.equal(sources(original).length,79);
   delete original.workflows[REQUIRED_TESTS_SOURCE.file];
@@ -134,7 +142,7 @@ test('all original sources and complete successors roundtrip without losing byte
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
   }
   assert.equal(sources(original).length,66);
-  assert.equal(roleDefinitionDigest(original),'0168d5c32480ed18df32fe0cc0508438bb2a6a07bd692e96d478afb3820bf0f2');
+  assert.equal(roleDefinitionDigest(original),'482a96f6513d21a4feae90e975eec63df9915c12038893f468b84d17f6e2151a');
   delete oldRoles.workflows[REQUIRED_TESTS_SOURCE.file];
   assert.deepEqual(oldRoles.workflows[WINDOWS].sources[WINDOWS_BLOB].map(role=>[role.job_id,role.definition_sha256]),
     [['ci-suites-windows','33451d0e5e3cc561d4b33ac2530087efe60b3e4f8f2c2db7382ce42d2a46b195']]);
@@ -150,7 +158,7 @@ test('all original sources and complete successors roundtrip without losing byte
     assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob])&&oldRoles.workflows[file].sources[blob].length>0,file);
     delete oldRoles.workflows[file].sources[blob];
   }
-  assert.equal(roleDefinitionDigest(oldRoles),'4eb5dc8d856fd76e60c9c067ea4b0e99ec9ce5472d7aa1f00e4880cf03aaa9f2');
+  assert.equal(roleDefinitionDigest(oldRoles),'114473b50fd7dbf0e41850a88aeef16fcd8be8102aa9b7ec0c18ec4e30a6b5a2');
   assert.ok(Buffer.byteLength(text)<=WORKFLOW_PROFILES_MAX_BYTES);
   assert.notEqual(hash(text),hash(JSON.stringify(semantic,null,2)+'\n'),'disk Source identity changes');
   for(const {path,row,text:source} of sources(decoded)) {

@@ -1065,7 +1065,7 @@ test('PR commit pagination must be complete and fixed across all pages',async()=
 
 
 test('runtime accepts the G4 successor only after trusted registration and never from an old catalogue or partial roles',async()=>{
-  const g4='.github/workflows/clued-g4-database.yml',blob='d7876890a4df616fddae675c4d66737a70eb7045',
+  const g4='.github/workflows/whimwren-g4-database.yml',blob='d7876890a4df616fddae675c4d66737a70eb7045',
     registry=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roleSpecs=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     source=registeredWorkflowSource(registry,g4,blob).profile,text=source.source_yaml,

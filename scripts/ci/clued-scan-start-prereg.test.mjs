@@ -147,6 +147,48 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
+  // Whimwren rename B4-3: G4 and the two handover workflows are registered under their new file names (G4 with one more
+  // successor), and the native617 dispatch pending Source lists the new handover names. Pin each to disk, then project the
+  // catalogue back to the B4-2 generation the blocks below describe.
+  {
+    const W = '.github/workflows/';
+    const MAP = [['clued-g4-database.yml', 'whimwren-g4-database.yml'], ['clued-handover-disposable-idle.yml', 'whimwren-handover-disposable-idle.yml'],
+      ['clued-handover-external-qualification.yml', 'whimwren-handover-external-qualification.yml']];
+    const G4_NEW = W + 'whimwren-g4-database.yml', G4_SUCCESSOR = '5ad17c4bb093d9b1e2431af73e2dbcb0ee874401';
+    assert.equal(workflowBlob(fs.readFileSync(new URL(G4_NEW, ROOT), 'utf8')), G4_SUCCESSOR);
+    assert.equal(profileBefore.workflows[G4_NEW].accepted_sources.filter(x => x.workflow_blob === G4_SUCCESSOR).length, 1);
+    profileBefore.workflows[G4_NEW].accepted_sources = profileBefore.workflows[G4_NEW].accepted_sources.filter(x => x.workflow_blob !== G4_SUCCESSOR);
+    assert.equal(Object.hasOwn(rolesBefore.workflows[G4_NEW].sources, G4_SUCCESSOR), true);
+    delete rolesBefore.workflows[G4_NEW].sources[G4_SUCCESSOR];
+    for (const [oldName, newName] of MAP) for (const catalogue of [profileBefore, rolesBefore]) {
+      assert.equal(Object.hasOwn(catalogue.workflows, W + oldName), false, oldName);
+      catalogue.workflows[W + oldName] = catalogue.workflows[W + newName]; delete catalogue.workflows[W + newName];
+      for (const entry of catalogue.native617_pending_sources) if (entry.file === W + newName) entry.file = W + oldName;
+    }
+    const DISPATCH = W + 'whimwren-native617-admission-dispatch.yml';
+    const CURRENT_BLOB = '31402660be7284870384fa1ee95999b51c6d8219';
+    const CURRENT_SHA = '643a79e1658f03eaaada364a98012b9acabecf86aeb0e0d4e1f7281f63098a5e';
+    const B42_BLOB = '3ee9720e3816841fc595a3d7977125515d383bf2';
+    const B42_SHA = '72144bda60b3701dfaa3bd66591ff79e9308f94661a127a504b6369af46bee48';
+    const [entry] = profileBefore.native617_pending_sources.filter(x => x.file === DISPATCH);
+    const [roleEntry] = rolesBefore.native617_pending_sources.filter(x => x.file === DISPATCH);
+    assert.equal(workflowBlob(fs.readFileSync(new URL(DISPATCH, ROOT), 'utf8')), CURRENT_BLOB);
+    assert.equal(entry.workflow_blob, CURRENT_BLOB); assert.equal(roleEntry.workflow_blob, CURRENT_BLOB);
+    assert.equal(workflowBlob(entry.source_yaml), CURRENT_BLOB); assert.equal(sha256Hex(entry.source_yaml), CURRENT_SHA);
+    assert.equal(entry.source_sha256, CURRENT_SHA);
+    let prior = entry.source_yaml;
+    for (const [oldName, newName] of MAP.slice(1)) {
+      assert.equal(prior.split(`          - ${newName}\n`).length, 2, newName);
+      prior = prior.replace(`          - ${newName}\n`, `          - ${oldName}\n`);
+    }
+    assert.equal(workflowBlob(prior), B42_BLOB); assert.equal(sha256Hex(prior), B42_SHA);
+    const input = entry.workflow_definition.on.workflow_dispatch.inputs.workflow;
+    const options = input.options.map(name => MAP.find(([, n]) => n === name)?.[0] ?? name);
+    assert.deepEqual(options, ['clued-handover-external-qualification.yml', 'clued-handover-disposable-idle.yml']);
+    Object.assign(entry, { workflow_blob: B42_BLOB, source_sha256: B42_SHA, source_yaml: prior });
+    input.options = options;
+    roleEntry.workflow_blob = B42_BLOB;
+  }
   // Whimwren rename B4-1: node22 is registered under its new file name with one more successor, and G4 with one more
   // successor. Project both back to the generation this test describes: drop each successor (its bytes pinned on disk first)
   // and give node22 its old key again, so the retired entries restore as before.
@@ -154,7 +196,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   for (const [file, blob] of [[NODE22_NEW, 'aaf6b01ade58d3235a744447350376772057b008'],
     ['.github/workflows/clued-g4-database.yml', '12f2966fb15c4bd02227447526362d278428e3b0']]) {
     assert.equal(profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob === blob).length, 1, file);
-    if (file !== NODE22_OLD) assert.equal(workflowBlob(fs.readFileSync(new URL(file, ROOT), 'utf8')), blob, file);
+    if (file === NODE22_NEW) assert.equal(workflowBlob(fs.readFileSync(new URL(file, ROOT), 'utf8')), blob, file);
     profileBefore.workflows[file].accepted_sources = profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob !== blob);
     assert.equal(Object.hasOwn(rolesBefore.workflows[file].sources, blob), true, file);
     delete rolesBefore.workflows[file].sources[blob];
@@ -174,7 +216,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     const roles = rolesBefore.native617_pending_sources.filter(x => x.file === NEW_FILE);
     assert.equal(pending.length, 1); assert.equal(roles.length, 1);
     const [entry] = pending, [roleEntry] = roles;
-    assert.equal(workflowBlob(fs.readFileSync(new URL(NEW_FILE, ROOT), 'utf8')), NEW_BLOB);
+    // Disk now carries the B4-3 bytes; the B4-3 block above pinned them and projected this entry back to NEW_BLOB.
     assert.equal(entry.workflow_blob, NEW_BLOB); assert.equal(roleEntry.workflow_blob, NEW_BLOB);
     assert.equal(workflowBlob(entry.source_yaml), NEW_BLOB); assert.equal(sha256Hex(entry.source_yaml), NEW_SHA);
     assert.equal(entry.source_sha256, NEW_SHA); assert.equal(entry.workflow_definition.name, NEW_NAME);
@@ -260,7 +302,8 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     const pending = profileBefore.native617_pending_sources.filter(x => x.file === file);
     const roles = rolesBefore.native617_pending_sources.filter(x => x.file === file);
     assert.equal(pending.length, 1); assert.equal(roles.length, 1);
-    const [entry] = pending, active = fs.readFileSync(new URL(file, ROOT), 'utf8');
+    // B4-3 renamed the file on disk; its bytes are unchanged (the B4-3 block above re-keyed this entry back).
+    const [entry] = pending, active = fs.readFileSync(new URL('.github/workflows/whimwren-handover-disposable-idle.yml', ROOT), 'utf8');
     assert.equal(entry.workflow_blob, NOW.blob); assert.equal(roles[0].workflow_blob, NOW.blob);
     assert.equal(workflowBlob(active), NOW.blob); assert.equal(sha256Hex(active), NOW.sha256);
     assert.equal(entry.source_sha256, NOW.sha256); assert.equal(entry.source_yaml, active);
@@ -326,7 +369,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
 });
 
 test('the G4 automation projection refuses missing, duplicate, altered Source or FullRole', () => {
-  const file = '.github/workflows/clued-g4-database.yml', blob = '9d81933776a2646bdf0ff77f6ee2621cda551ec2';
+  const file = '.github/workflows/whimwren-g4-database.yml', blob = '9d81933776a2646bdf0ff77f6ee2621cda551ec2';
   for (const mutate of [
     (p, r) => { p.workflows[file].accepted_sources = p.workflows[file].accepted_sources.filter(x => x.workflow_blob !== blob); },
     (p, r) => { p.workflows[file].accepted_sources.push(structuredClone(p.workflows[file].accepted_sources.find(x => x.workflow_blob === blob))); },
@@ -344,7 +387,7 @@ test('the G4 automation projection refuses missing, duplicate, altered Source or
 });
 
 test('the later G4 projection refuses missing, duplicate, altered Source or FullRole', () => {
-  const file = '.github/workflows/clued-g4-database.yml', blob = 'd7876890a4df616fddae675c4d66737a70eb7045';
+  const file = '.github/workflows/whimwren-g4-database.yml', blob = 'd7876890a4df616fddae675c4d66737a70eb7045';
   for (const mutate of [
     (p, r) => { p.workflows[file].accepted_sources = p.workflows[file].accepted_sources.filter(x => x.workflow_blob !== blob); },
     (p, r) => { p.workflows[file].accepted_sources.push(structuredClone(p.workflows[file].accepted_sources.find(x => x.workflow_blob === blob))); },

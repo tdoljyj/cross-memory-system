@@ -13,12 +13,12 @@ export const REPORT_NAME = 'clued-tested-tree.json';
 const artifactName = (file, attempt) => `clued-tested-tree-${file}-${attempt}`;
 const digest = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 const CONFIG = 'apps/clued-cloud/supabase/config.toml';
-const ISOLATED_PROJECTS = { 'clued-g4-database.yml': 'clued-g4', 'information-flow-e2e.yml': 'clued-ife2e' };
+const ISOLATED_PROJECTS = { 'whimwren-g4-database.yml': 'clued-g4', 'information-flow-e2e.yml': 'clued-ife2e' };
 
 export function isolatedConfig(source, actualWorkflow, run, attempt, portBase) {
   // 双认: the tables are keyed by the registered name; a renamed workflow file reads the same entry.
   const workflow = targetOf(actualWorkflow);
-  if (workflow === 'clued-g4-database.yml') return freshConfig(source, {
+  if (workflow === 'whimwren-g4-database.yml') return freshConfig(source, {
     GITHUB_RUN_ID: String(run), GITHUB_RUN_ATTEMPT: String(attempt),
     GITHUB_SHA: '0'.repeat(40), GITHUB_REPOSITORY: 'configuration/template',
   }, portBase);
@@ -86,7 +86,7 @@ export function validateEvidence({ repository, owner, sha, workflow, merge, pr, 
     SHA.test(report.checkout_sha) && report.checkout_sha === report.github_sha &&
     report.tree === merge.commit.tree.sha, 'tested_tree_identity');
   const isolated = ISOLATED_PROJECTS[targetOf(workflow)];
-  const g4 = targetOf(workflow) === 'clued-g4-database.yml';
+  const g4 = targetOf(workflow) === 'whimwren-g4-database.yml';
   const selectedBlock = report.isolation?.profile === 'selected-seven-ports/3';
   requireProof(isolated ? (g4 ? ['fixed-seven-ports/2', 'selected-seven-ports/3'].includes(report.isolation?.profile) :
     report.isolation?.profile === 'fixed-seven-ports/1') &&
@@ -145,7 +145,7 @@ export function testedTreeReport(env, event, git = (...args) => {
     requireProof(status === `M ${CONFIG}` || status === ` M ${CONFIG}`, 'report_dirty_paths');
     const source = git('show', `HEAD:${CONFIG}`);
     const actual = readConfig();
-    const g4 = targetOf(env.REUSE_WORKFLOW) === 'clued-g4-database.yml';
+    const g4 = targetOf(env.REUSE_WORKFLOW) === 'whimwren-g4-database.yml';
     // G4's default marker comes from this attempt's actual prepare file, bound
     // to source/config hashes and identity. A preview port base is not proof.
     const marker = g4 ? verifyPreparedConfiguration(source, actual, env, readFreshMarker?.()) : null;

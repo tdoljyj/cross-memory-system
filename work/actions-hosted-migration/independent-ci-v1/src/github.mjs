@@ -11,11 +11,11 @@ const fail = code => { throw Object.assign(new Error(code), { code }); };
 // 托管 Actions 端口（clued-train-hosted.mjs actionsPort）抛 Error('actions_github_404') 只带 status 404、没有 code。
 const missingWorkflow = error => error?.status === 404
   || /^(?:github_http|actions_github)_404$/.test(String(error?.code ?? error?.message ?? ''));
-// Whimwren 改名 B4 批三 PR-α（双认）：列车两条暂存工作流新旧文件名都认，唯一出处在 TRAIN_STAGING_WORKFLOW_ALIASES（按平台，规范路径仍是旧名，
-// 到 PR-β 翻规范路径、B8 删旧名）。TRAIN_WORKFLOWS 是四个允许路径的并集（校验用）。
+// Whimwren 改名 B4 批三 PR-β（双认不变）：列车两条暂存工作流新旧文件名都认，唯一出处在 TRAIN_STAGING_WORKFLOW_ALIASES（按平台，规范路径翻到新名，
+// 旧名留到 B8 删）。TRAIN_WORKFLOWS 是四个允许路径的并集（校验用）。
 export const TRAIN_STAGING_WORKFLOW_ALIASES = Object.freeze({
-  linux: Object.freeze(['.github/workflows/clued-required-tests.yml', '.github/workflows/whimwren-required-tests.yml']),
-  windows: Object.freeze(['.github/workflows/clued-required-tests-windows.yml', '.github/workflows/whimwren-required-tests-windows.yml']),
+  linux: Object.freeze(['.github/workflows/whimwren-required-tests.yml', '.github/workflows/clued-required-tests.yml']),
+  windows: Object.freeze(['.github/workflows/whimwren-required-tests-windows.yml', '.github/workflows/clued-required-tests-windows.yml']),
 });
 const TRAIN_WORKFLOW_PLATFORM = new Map(Object.entries(TRAIN_STAGING_WORKFLOW_ALIASES)
   .flatMap(([platform, files]) => files.map(file => [file, platform])));

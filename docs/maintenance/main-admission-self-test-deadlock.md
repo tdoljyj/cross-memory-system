@@ -7,7 +7,7 @@ bypass. First occurrence: 2026-10-05, #552 → #553 (Owner Decision `7e006aa4`).
 
 ## Why it deadlocks
 
-`.github/workflows/clued-work-admission.yml` runs on `pull_request_target` and
+`.github/workflows/whimwren-work-admission.yml` runs on `pull_request_target` and
 checks out the **default branch**. It runs `main`'s copy of
 `scripts/ci/clued-work-admission.test.mjs` (and the other self-tests in that
 step) before it evaluates the claim. When that self-test fails on `main`:

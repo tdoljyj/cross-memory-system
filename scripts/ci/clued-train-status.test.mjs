@@ -99,7 +99,7 @@ test('结清：landed 完成/成功；单成员确认红 released 完成/失败�
   const kicked = one({ events: [{ kind: 'cleanup', reason: 'TRAIN_LANDING_CHECK_FAILED', batch }], evidence: { [S]: redEvidence } });
   assert.deepEqual([kicked.state, kicked.status, kicked.conclusion, kicked.title], ['released', 'completed', 'failure', '已退队：TRAIN_LANDING_CHECK_FAILED']);
   assert.equal(kicked.detailsUrl, `https://github.com/${REPO}/actions/runs/1001/attempts/2`);
-  assert.deepEqual(kicked.json.runs[0], { workflow: '.github/workflows/clued-required-tests.yml', runId: 1001, attempt: 2,
+  assert.deepEqual(kicked.json.runs[0], { workflow: '.github/workflows/whimwren-required-tests.yml', runId: 1001, attempt: 2,
     url: `https://github.com/${REPO}/actions/runs/1001/attempts/2`, failedJobs: [{ name: 'ci-suites', url: `https://github.com/${REPO}/runs/7` }] });
   assert.match(kicked.summary, /\[ci-suites\]\(https:\/\/github\.com\/owner\/repo\/runs\/7\)/);
   assert.match(kicked.summary, /a\.test\.mjs > case 1 \(new failure\)/);

@@ -1,17 +1,17 @@
-name: Clued G4 Database Gate
+name: Whimwren G4 Database Gate
 
 on:
   workflow_dispatch:
     inputs:
       admission_run_id:
-        description: Id of a successful clued-work-admission-dispatch run that admitted this workflow and ref
+        description: Id of a successful whimwren-work-admission-dispatch run that admitted this workflow and ref
         required: false
         type: string
   push:
     branches:
       - main
     paths:
-      - .github/workflows/clued-g4-database.yml
+      - .github/workflows/whimwren-g4-database.yml
       - .github/workflows/whimwren-cloud-production-release.yml
       - apps/clued-cloud/scripts/verify-production-backup-scope.mjs
       - apps/clued-cloud/tests/production-backup-scope-db.test.mjs
@@ -29,7 +29,7 @@ on:
       - apps/clued-cloud/supabase/**
   pull_request:
     paths:
-      - .github/workflows/clued-g4-database.yml
+      - .github/workflows/whimwren-g4-database.yml
       - .github/workflows/whimwren-cloud-production-release.yml
       - apps/clued-cloud/scripts/verify-production-backup-scope.mjs
       - apps/clued-cloud/tests/production-backup-scope-db.test.mjs
@@ -124,7 +124,7 @@ jobs:
         if: github.event_name == 'push'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          REUSE_WORKFLOW: clued-g4-database.yml
+          REUSE_WORKFLOW: whimwren-g4-database.yml
         run: node scripts/ci/clued-push-reuse.mjs
 
   database-gate-trusted-self-hosted:
@@ -254,7 +254,7 @@ jobs:
         id: tested-tree
         if: success() && github.event_name == 'pull_request'
         env:
-          REUSE_WORKFLOW: clued-g4-database.yml
+          REUSE_WORKFLOW: whimwren-g4-database.yml
           REUSE_REPORT_PATH: ${{ runner.temp }}/clued-tested-tree.json
         run: node ../../scripts/ci/clued-push-reuse.mjs --report
       - name: Upload the actual PR test tree
@@ -262,7 +262,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: clued-tested-tree-clued-g4-database.yml-${{ github.run_attempt }}
+          name: clued-tested-tree-whimwren-g4-database.yml-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-tested-tree.json
           if-no-files-found: error
           compression-level: 0

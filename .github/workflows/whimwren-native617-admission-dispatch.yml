@@ -28,8 +28,8 @@ on:
         required: true
         type: choice
         options:
-          - clued-handover-external-qualification.yml
-          - clued-handover-disposable-idle.yml
+          - whimwren-handover-external-qualification.yml
+          - whimwren-handover-disposable-idle.yml
       ref:
         description: Branch or tag the heavy workflow will run on
         required: true

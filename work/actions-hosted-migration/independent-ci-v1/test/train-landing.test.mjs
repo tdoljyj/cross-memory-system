@@ -306,8 +306,8 @@ function stage8World({ policyVersion = 'test' } = {}) {
     readChecks: async sha => { assert.equal(sha, S3); return { complete: true, checks: inventory }; },
     async readTrainRun({ runId, attempt, testSha, workflow }) {
       assert.equal(testSha, S3);
-      if (attempt !== 1 || workflow !== ({ 101: '.github/workflows/clued-required-tests.yml',
-        102: '.github/workflows/clued-required-tests-windows.yml', 103: '.github/workflows/clued-required-tests.yml' })[runId]) return null;
+      if (attempt !== 1 || workflow !== ({ 101: '.github/workflows/whimwren-required-tests.yml',
+        102: '.github/workflows/whimwren-required-tests-windows.yml', 103: '.github/workflows/whimwren-required-tests.yml' })[runId]) return null;
       return { jobs: providerChecks.filter(check => runIdOf(check.name) === runId)
         .map(check => ({ ...check, checkRunId: check.id })) };
     },
@@ -370,13 +370,13 @@ test('双认：已登记 run.workflow 为新路径时读原生运行用新路径
   assert.equal(result.reason ?? null, null);
   assert.ok(called.length > 0);
   assert.ok(called.every(call => call.workflow === (call.runId === 102 ? NEW_WINDOWS : NEW_LINUX)), JSON.stringify(called));
-  // 没登记 workflow 的旧形状照旧走规范路径（旧名，PR-α 不改规范路径）。
+  // 没登记 workflow 的旧形状照旧走规范路径（PR-β 起规范路径是新名）。
   const fallback = [];
   const legacy = await L.exactTrainChecksDecision({ rules, inventory: { complete: true, checks },
     batch: { testSha: S3, baseSha: T, policyVersion: 'test', requiredRuns: providerChecks.map(baseRun) }, github: readWith(fallback) });
   assert.equal(legacy.reason ?? null, null);
   assert.ok(fallback.every(call => call.workflow === (call.runId === 102
-    ? '.github/workflows/clued-required-tests-windows.yml' : '.github/workflows/clued-required-tests.yml')), JSON.stringify(fallback));
+    ? '.github/workflows/whimwren-required-tests-windows.yml' : '.github/workflows/whimwren-required-tests.yml')), JSON.stringify(fallback));
 });
 
 function productionTrainPorts(w, command, record = { config: { scope: 'project:fixture', repository: REPO, mergeTrainProtocolVersion: TRAIN_PROTOCOL_VERSION } }) {
@@ -1494,9 +1494,9 @@ test('列车 v2：A 登记运行后 B 只接受精确尝试及终局红', async 
     async readTrainRun({ runId, attempt, testSha, workflow }) {
       assert.equal(testSha, S3);
       assert.equal(workflow, ({
-        [linux]: '.github/workflows/clued-required-tests.yml',
-        [windows]: '.github/workflows/clued-required-tests-windows.yml',
-        [hosted]: '.github/workflows/clued-required-tests.yml',
+        [linux]: '.github/workflows/whimwren-required-tests.yml',
+        [windows]: '.github/workflows/whimwren-required-tests-windows.yml',
+        [hosted]: '.github/workflows/whimwren-required-tests.yml',
       })[runId]);
       if (attempt !== nativeAttempt) return null;
       return { jobs: providerChecks.filter(check => nativeRunId(check.name) === runId)

@@ -691,7 +691,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       const bytes = flakyZip([['failed.jsonl', `${failLine}\n`]]);
       const digestOf = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
       if (/^\/actions\/workflows\/[^/]+\/runs\?/.test(route)) {
-        const runs = /clued-required-tests-windows/.test(route) ? [] : [{ id: runId, run_attempt: attempt, head_sha: refs.staging,
+        const runs = /required-tests-windows/.test(route) ? [] : [{ id: runId, run_attempt: attempt, head_sha: refs.staging,
           head_branch: 'clued-train/staging', event: 'push', status: 'completed', conclusion: success ? 'success' : 'failure',
           path: TRAIN_STAGING_WORKFLOWS.linux }];
         return { total_count: runs.length, workflow_runs: runs };
