@@ -326,22 +326,28 @@ class CaptureGuardTest(GuardHarness):
             self.assertIn("whimwren_session_checkpoint", proc.stderr)
             self.assertNotIn("clued_session_checkpoint", proc.stderr)
 
-    def test_decision_prompt_without_write_blocks(self):
-        proc = self.run_hook([human("那就保持原样", "u9")])
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("保持原样", proc.stderr)
+    def test_decision_prompt_without_write_reminds_once_and_passes(self):
+        # 2026-12-30: decision findings never block; they are a one-shot reminder on stdout.
+        entries = [human("那就保持原样", "u9")]
+        first = self.run_hook(entries, session="same")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("保持原样", first.stdout)
+        self.assertIn("may be a decision", first.stdout)
+        second = self.run_hook(entries, session="same")
+        self.assertEqual(second.returncode, 0)
+        self.assertEqual(second.stdout.strip(), "", "the reminder is one-shot per session")
 
     def test_decision_prompt_followed_by_write_passes(self):
         entries = [human("对齐脚本的范围缩小吧", "u9"), call("w1", MUTATE), result("w1", COMMITTED),
                    call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
         self.assertEqual(self.run_hook(entries).returncode, 0)
 
-    def test_rejected_write_after_decision_still_blocks(self):
+    def test_rejected_write_after_decision_reminds_and_passes(self):
         entries = [human("那就保持原样", "u9"), call("w1", MUTATE),
                    result("w1", {"status": "rejected", "error": {"code": "authority_escalation_forbidden"}})]
         proc = self.run_hook(entries)
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("did not commit (rejected: authority_escalation_forbidden)", proc.stderr)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("did not commit (rejected: authority_escalation_forbidden)", proc.stdout)
 
     def test_answered_question_without_write_blocks(self):
         # No decision keyword: every answer to a question counts.
@@ -385,14 +391,14 @@ class CaptureGuardTest(GuardHarness):
             self.assertIn("only an Event followed", proc.stderr)
             self.assertIn("whimwren_record_mutate", proc.stderr)
 
-    def test_decision_message_followed_only_by_an_event_still_blocks(self):
+    def test_decision_message_followed_only_by_an_event_reminds_and_passes(self):
         entries = [human("先对账，优先级先不用管，就这样", "u9"),
                    call("e1", "mcp__Whimwren__whimwren_append_event", {"event_type": "note"}),
                    result("e1", {"status": "appended", "event_id": 7}),
                    call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
         proc = self.run_hook(entries)
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("only an Event followed", proc.stderr)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("only an Event followed", proc.stdout)
 
     def test_record_write_settles_a_decision_after_an_event(self):
         entries = ask("q1", "先对账吗？", "先对账") + [
@@ -599,19 +605,19 @@ class CaptureGuardTest(GuardHarness):
     def test_every_decision_message_since_the_last_write_counts(self):
         first, second = human("那就保持原样", "u1"), human("这个也暂缓", "u2")
         proc = self.run_hook([first, human("好的继续", "u-mid"), second])
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("保持原样", proc.stderr)
-        self.assertIn("暂缓", proc.stderr)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("保持原样", proc.stdout)
+        self.assertIn("暂缓", proc.stdout)
         settled_first = [first, call("w1", MUTATE), result("w1", COMMITTED), call("c1", CHECKPOINT),
                          result("c1", {"status": "committed"}), human("好的继续", "u-mid"), second]
         proc = self.run_hook(settled_first)
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("暂缓", proc.stderr)
-        self.assertNotIn("保持原样", proc.stderr)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("暂缓", proc.stdout)
+        self.assertNotIn("保持原样", proc.stdout)
         # A decision followed by a plain message is still reported.
         proc = self.run_hook([first, human("好的继续", "u-mid")])
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("保持原样", proc.stderr)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("保持原样", proc.stdout)
 
     def test_host_injected_text_is_not_an_owner_decision(self):
         summary = {"type": "user", "uuid": "c1", "isCompactSummary": True, "isVisibleInTranscriptOnly": True,
@@ -622,8 +628,8 @@ class CaptureGuardTest(GuardHarness):
             self.assertEqual(self.run_hook([entry]).returncode, 0, entry["uuid"])
         # The Owner's own words after a reminder still count.
         proc = self.run_hook([human("<system-reminder>context</system-reminder>\n那就保持原样", "u3")])
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("保持原样", proc.stderr)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("保持原样", proc.stdout)
 
     def test_incomplete_trailing_line_is_tolerated(self):
         proc = self.run_hook(self.merge_turn(), trailing='{"type": "assistant", "mess')
@@ -664,18 +670,18 @@ class Adr06ReplayTest(GuardHarness):
                 call("r1", "mcp__Whimwren__whimwren_record_list", {"record_type": "task"}),
                 result("r1", {"status": "ok", "records": []})]
 
-    def test_acceptance_with_no_record_blocks(self):
+    def test_acceptance_with_no_record_reminds_and_passes(self):
         proc = self.run_hook(self.accepted())
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("may be a decision", proc.stderr)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("may be a decision", proc.stdout)
 
-    def test_acceptance_with_a_refused_record_still_blocks(self):
+    def test_acceptance_with_a_refused_record_reminds_and_passes(self):
         entries = self.accepted() + [
             call("w1", MUTATE, {"authority": "user_explicit", "mutation": {"content": "ADR-06 accepted"}}),
             result("w1", {"status": "rejected", "error": {"code": "authority_escalation_forbidden"}})]
         proc = self.run_hook(entries)
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("authority_escalation_forbidden", proc.stderr)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("authority_escalation_forbidden", proc.stdout)
 
     def test_acceptance_given_as_an_answer_with_no_record_blocks(self):
         # Owner decisions are asked as questions (resident constraint 2dca3cf1).
