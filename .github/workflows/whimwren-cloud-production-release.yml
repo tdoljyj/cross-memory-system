@@ -429,9 +429,9 @@ jobs:
             psql "$database_url" -v ON_ERROR_STOP=1 -X -tA -c "$1"; }
           size_bytes=$(psql_read 'select pg_database_size(current_database())') \
             || { echo "::error::容量门：读不到生产库大小；没有备份、没有迁移，生产没有变化"; exit 1; }
-          sweep=$(psql_read "select case when not exists (select 1 from cron.job where jobname = 'clued-retention-sweep') then 'absent' else (select count(*) from cron.job_run_details d join cron.job j on j.jobid = d.jobid where j.jobname = 'clued-retention-sweep' and d.status = 'succeeded' and d.end_time > now() - interval '48 hours')::text end" 2>/dev/null) || sweep=''
+          sweep=$(psql_read "select case when not exists (select 1 from cron.job where jobname in ('whimwren-retention-sweep', 'clued-retention-sweep')) then 'absent' else (select count(*) from cron.job_run_details d join cron.job j on j.jobid = d.jobid where j.jobname in ('whimwren-retention-sweep', 'clued-retention-sweep') and d.status = 'succeeded' and d.end_time > now() - interval '48 hours')::text end" 2>/dev/null) || sweep=''
           if [ "$sweep" = 0 ]; then
-            echo "::warning::每日清理 clued-retention-sweep 最近 48 小时没有一次成功（cron.job_run_details）；不影响本次迁移"
+            echo "::warning::每日清理 whimwren-retention-sweep 最近 48 小时没有一次成功（cron.job_run_details）；不影响本次迁移"
           fi
           files=''
           for name in $(printf '%s' "$MIGRATIONS" | tr ',' ' '); do

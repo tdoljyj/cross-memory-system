@@ -4,7 +4,7 @@
  */
 import { POLICY, DomainReadDenied, validateSourceRequest, parseSourceUTC } from './model-domain-readonly.mjs';
 
-export const SUCCESSOR_SOURCE_RPC = 'whimwren_model_dataset_split_verify_successor_candidate';
+export const SUCCESSOR_SOURCE_RPC = 'clued_model_dataset_split_verify_successor_candidate';
 const inputKeys = ['permission_record_ref', 'producer_registration_ref', 'recognition_record_ref', 'recognition_receipt_id'];
 const outputKeys = ['status', 'recognition_record_ref', 'recognition_receipt_ref', 'recognition_event_ref',
   'source_scope', 'evaluated_at', 'authority_effect', 'actual_execution', 'm2_qualification',

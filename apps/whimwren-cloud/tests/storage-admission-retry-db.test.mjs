@@ -59,7 +59,8 @@ test('admission rollback recovery: real PostgreSQL and private Worker',{timeout:
    create function cron.alter_job(job_id bigint,schedule text default null,command text default null,
     database text default null,username text default null,active boolean default null) returns boolean language sql as
     $$update cron.job set schedule=coalesce($2,schedule),command=coalesce($3,command),database=coalesce($4,database),
-     username=coalesce($5,username),active=coalesce($6,active) where jobid=$1 returning true$$;`);
+     username=coalesce($5,username),active=coalesce($6,active) where jobid=$1 returning true$$;
+   create function cron.unschedule(text) returns boolean language sql as $$delete from cron.job where jobname=$1 returning true$$;`);
   for(const name of (await fs.readdir(path.join(cloud,'supabase/migrations'))).filter(n=>n.endsWith('.sql')).sort()){
    try{await db.query(await fs.readFile(path.join(cloud,'supabase/migrations',name),'utf8'));}
    catch(cause){throw Error('Migration '+name+': '+cause.message,{cause});}
