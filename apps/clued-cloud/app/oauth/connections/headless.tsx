@@ -53,6 +53,7 @@ const MESSAGES: Record<string, string> = {
   headless_binding_replace_target_invalid: "要替换的令牌已撤销、已过期或不能替换，请刷新页面。",
   headless_binding_replace_target_node_connection: "这是节点正在使用的连接，只能由节点自续期或换绑更换，不能在此轮换。",
   headless_binding_role_scope_missing: "被替换的令牌带有专用角色，新令牌需要保留对应权限（CI 准入要读取）。",
+  heartbeat_issue_node_invalid: "所选节点已不可用（已退役、已吊销或不是节点连接），请刷新后重新选择。",
   headless_binding_limit_reached: "有效的无头令牌已达 50 个，请先撤销不用的。",
   headless_binding_revoke_target_invalid: "这个令牌已撤销或不能在这里撤销，请刷新页面。",
 };
@@ -147,6 +148,7 @@ export default function HeadlessBindings() {
   const [notice, setNotice] = useState("");
   const [heartbeatLabel, setHeartbeatLabel] = useState("");
   const [heartbeatDays, setHeartbeatDays] = useState(90);
+  const [heartbeatNode, setHeartbeatNode] = useState("");
   const [heartbeatPending, setHeartbeatPending] = useState<Pending | null>(null);
   const current = useRef<Session | null>(null);
   const epoch = useRef(0);
@@ -162,7 +164,7 @@ export default function HeadlessBindings() {
       ++epoch.current;
       setList(null); setEligible([]); setChosen({}); setReplaces(null); setPending(null); setIssued(null);
       setLabel(""); setError(""); setNotice(""); setWorking(false);
-      setHeartbeatLabel(""); setHeartbeatPending(null);
+      setHeartbeatLabel(""); setHeartbeatNode(""); setHeartbeatPending(null);
     });
     return () => { disposed = true; ++lifetime.current; data.subscription.unsubscribe(); };
   }, []);
@@ -264,7 +266,7 @@ export default function HeadlessBindings() {
     const generation = epoch.current;
     setWorking(true); setError(""); setNotice(""); setIssued(null);
     try {
-      const value = await rpc("clued_headless_heartbeat_binding_confirmation_issue_v1", { label: heartbeatLabel.trim(), days: heartbeatDays });
+      const value = await rpc("clued_headless_heartbeat_binding_confirmation_issue_v1", { label: heartbeatLabel.trim(), days: heartbeatDays, node_binding_id: heartbeatNode });
       if (epoch.current !== generation) return;
       if (value.status !== "issued" || typeof value.confirmation_token !== "string" || typeof value.view_digest !== "string"
         || !object(value.confirmation_view)) throw new RequestFailure("服务返回了无法识别的确认内容。");
@@ -286,7 +288,7 @@ export default function HeadlessBindings() {
       setHeartbeatPending(null);
       if (value.status === "committed" && typeof value.token === "string" && typeof value.binding_id === "string") {
         setIssued({ token: value.token, binding_id: value.binding_id, expires_at: String(value.expires_at), replaced: null, heartbeat: true });
-        setCopied(false); setHeartbeatLabel("");
+        setCopied(false); setHeartbeatLabel(""); setHeartbeatNode("");
       } else {
         setNotice("这次确认已经处理过。令牌只在签发时显示一次；如果没有保存，请撤销它并重新签发。");
       }
@@ -367,9 +369,11 @@ export default function HeadlessBindings() {
     </section>}
   </div>;
   const heartbeatView = heartbeatPending?.view;
+  // Node connections come from the same read-only list (node_use "ci": a live node's current connection).
+  const heartbeatNodes = (list ?? []).filter(row => row.node_use === "ci");
   const heartbeatForm = <div aria-label="心跳令牌表单">
     <h3 style={{ fontSize: 17, margin: "22px 0 8px" }}>常驻节点心跳令牌</h3>
-    <p className="oauth-copy">权限：{SCOPE_LABELS['ci:heartbeat']}。只给常驻节点的心跳程序用；任何读取、写入、审计接口都不接受它。签发后在「CI 准入自动接班」页把它挂到对应节点。</p>
+    <p className="oauth-copy">权限：{SCOPE_LABELS['ci:heartbeat']}。只给常驻节点的心跳程序用；任何读取、写入、审计接口都不接受它。签发即挂到所选节点。</p>
     <fieldset disabled={working || pending !== null || heartbeatPending !== null} style={{ border: "none", padding: 0, margin: 0, minWidth: 0 }}>
       <label className="oauth-form" style={{ display: "block" }}>名称（例如 TURING 心跳）
         <input value={heartbeatLabel} maxLength={80} onChange={event => setHeartbeatLabel(event.target.value)} /></label>
@@ -377,7 +381,13 @@ export default function HeadlessBindings() {
         <select value={heartbeatDays} onChange={event => setHeartbeatDays(Number(event.target.value))}>
           {DAYS.map(d => <option key={d} value={d}>{`${d} 天`}</option>)}
         </select></label>
-      <button className="primary-button" type="button" onClick={() => void previewHeartbeat()} disabled={!heartbeatLabel.trim()}>预览心跳令牌</button>
+      <label style={{ display: "block", margin: "12px 0" }}>挂到哪个节点
+        <select value={heartbeatNode} onChange={event => setHeartbeatNode(event.target.value)}>
+          <option value="">请选择节点</option>
+          {heartbeatNodes.map(node => <option key={node.binding_id} value={node.binding_id}>{node.agent_name || node.binding_id}</option>)}
+        </select></label>
+      {heartbeatNodes.length === 0 && <p className="oauth-copy">还没有可挂的节点：先安装并登记常驻节点。</p>}
+      <button className="primary-button" type="button" onClick={() => void previewHeartbeat()} disabled={!heartbeatLabel.trim() || !heartbeatNode}>预览心跳令牌</button>
     </fieldset>
     {heartbeatPending && heartbeatView && <section aria-label="确认签发心跳令牌" className="oauth-note" style={{ marginTop: 16 }}>
       <strong>请确认要签发的心跳令牌</strong>
@@ -385,6 +395,8 @@ export default function HeadlessBindings() {
         <div><dt>名称</dt><dd>{String(heartbeatView.label)}</dd></div>
         <div><dt>有效期</dt><dd>{`签发后 ${String(heartbeatView.days)} 天`}</dd></div>
         <div><dt>权限</dt><dd>{strings(heartbeatView.scopes).map(scope => SCOPE_LABELS[scope] ?? `未识别范围：${scope}`).join("、")}</dd></div>
+        {object(heartbeatView.node) && <div><dt>挂到节点</dt><dd>{String(heartbeatView.node.agent_name ?? heartbeatView.node.binding_id)}</dd></div>}
+        {object(heartbeatView.replaces) && <div><dt>替换旧心跳连接</dt><dd>{`${String(heartbeatView.replaces.agent_name ?? heartbeatView.replaces.binding_id)}：签发后它不再对应这个节点，该节点改由新令牌报心跳`}</dd></div>}
       </dl>
       <div className="oauth-actions">
         <button className="oauth-secondary" type="button" disabled={working} onClick={() => setHeartbeatPending(null)}>取消</button>

@@ -22,8 +22,9 @@ import { readStatus } from './status.mjs';
 import { acquireInstanceLock, processAlive } from './instance-lock.mjs';
 import { readWin32Process } from './resident-lock.mjs';
 import { PANEL_REPO, PanelDispatchState, PanelDispatcher, validatePanelDispatchConfig } from './panel-dispatch.mjs';
-import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseCiCommandRequest, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
-import { QueueReporter } from './queue-report.mjs';
+import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
+// PR-C (task 53326f79): the queue report (queue-report.mjs#QueueReporter, the node's queue view for the merge queue page) is gone
+// with the server-side queue view (migration 20261212040000); the import went with it.
 import { readFleetDeliveryEvidence } from './fleet-delivery-evidence.mjs';
 import { readFleetFacts } from './fleet-facts.mjs';
 import { ReceiptChain } from './receipts.mjs';
@@ -43,9 +44,6 @@ export const UPGRADE_LANE_EVERY_MS = 5_000;
 // The node heartbeat's lane interval (companion-heartbeat.mjs; main merged the production beat onto heartbeat.start(), which
 // sends every minute, ADR 0026): the one-shot step lane the tests drive looks this often whether what it reports changed.
 export const HEARTBEAT_LANE_EVERY_MS = HEARTBEAT_RETRY_MS;
-// The queue report's own lane (queue-report.mjs: the merge queue page's node queue view) looks this often; it sends at once when
-// what it reports changed and a keepalive every ten minutes.
-const QUEUE_REPORT_LANE_EVERY_MS = 30_000;
 // The companion's instance lock is refreshed this often (instance-lock.mjs: a holder older than ten minutes is not fresh).
 export const COMPANION_LOCK_TOUCH_MS = 60_000;
 // The compute panel's five-minute trigger (DESIGN §43, panel-dispatch.mjs) looks this often whether it is due; it dispatches at most every
@@ -149,17 +147,6 @@ export class NotifiedStore {
     await fs.writeFile(tmp, JSON.stringify(this.data));
     await fs.rename(tmp, this.file);
   }
-}
-
-function companionQueueReporter(root, nodeName) {
-  let reporter;
-  return { async step(input) {
-    if (!reporter) {
-      const { scope, supabaseUrl, publishableKey } = JSON.parse(await fs.readFile(path.join(root, 'record', 'installation.json'), 'utf8'));
-      reporter = new QueueReporter({ scope, nodeName, transport: supabaseCiCommandRequest({ supabaseUrl, publishableKey }), readToken: () => readHeartbeatToken(root) });
-    }
-    await reporter.step(input);
-  } };
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -404,7 +391,6 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
       check(await exists(path.join(dir, 'requests')) && await exists(path.join(dir, 'responses')), 'UPGRADE_MAILBOX_ABSENT');
       return UpgradeMailbox.open(dir, Date.now);
     } });
-  const queueReporter = heartbeat ? companionQueueReporter(values.root, cfg.node.nodeName) : null;
   const fleetRunner = new Runner({ env: { ...process.env }, jobHost });
   let fleetLag = null;
   const openFleetLag = async () => {
@@ -450,8 +436,9 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   const selfPull = companionSelfPull({ root: values.root, repository: raw.repo, upload: ({ tag, file }) =>
     selfPullRunner.run([raw.ghExe, 'release', 'upload', tag, file, '--repo', raw.repo], { timeoutMs: 60_000 }) });
   // The lanes the slimmed companion still runs (PR-A, plan S8 癸′-2 2.1): the mailbox, the upgrade mailbox, the fleet lag reminder, the
-  // self-pull, the pool alert, the queue report (always the empty view), and one advisory lane with the renewal key check, the retention
+  // self-pull, the pool alert, and one advisory lane with the renewal key check, the retention
   // notifier and the old-bundle prune. The poller, the PR page reporter, the ruleset backstop and the re-run lane are gone.
+  // PR-C (task 53326f79): the queue report lane is gone with the node queue view (migration 20261212040000).
   let lastBundlePrune = 0;
   const advisoryWork = async () => {
     await renewKeyCheck();
@@ -459,13 +446,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
     try { await retentionNotifier.step(); } catch { /* advisory; the last answer stands until the next step */ }
     if (Date.now() - lastBundlePrune > BUNDLE_PRUNE_EVERY_MS) { lastBundlePrune = Date.now(); await companion.pruneOldBundles(); }
   };
-  const advisorySpecs = queueReporter
-    ? [{ everyMs: QUEUE_REPORT_LANE_EVERY_MS, work: async () => {
-      let status = null;
-      try { status = await readStatus(values.root); } catch { /* the reporter sends what it has */ }
-      await queueReporter.step({ status, pulls: [] });
-    } }]
-    : [];
+  const advisorySpecs = [];
   const loopDelay = startLoopDelay();
   companion.loopDelay = loopDelay.between;
   const beating = startHeartbeat(mailbox);

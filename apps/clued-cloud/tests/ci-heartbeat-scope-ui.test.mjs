@@ -71,6 +71,10 @@ const ROWS = [
     version: 2, roles: [], scopes: ['context:read'], grants: [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] }] },
   { binding_id: 'b-heartbeat', agent_name: 'TURING heartbeat', vendor: 'Headless', kind: 'headless', expires_at: '2099-01-01T00:00:00Z',
     version: 1, roles: [], scopes: ['ci:heartbeat'], grants: [] },
+  // A live node's current connection (node_use 'ci') is what a heartbeat token can be attached to (20261212070000).
+  { binding_id: 'b-node', agent_name: 'TURING node', vendor: 'Headless', kind: 'headless', expires_at: '2099-01-01T00:00:00Z',
+    version: 1, roles: ['ci-admission'], scopes: ['context:read'], node_use: 'ci',
+    grants: [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] }] },
 ];
 const card = (f, name) => f.nodes('article').find(n => f.text(n).startsWith(name));
 
@@ -87,6 +91,12 @@ test('a heartbeat token is its own two-step issue with no permission to choose; 
   assert.ok(form);
   assert.ok(f.text(form).includes('权限：仅发送常驻节点心跳（不能读取任何资料）'));
   assert.equal(f.button('预览心跳令牌', form).props.disabled, true, 'a name first');
+  assert.ok(f.text(form).includes('签发即挂到所选节点'));
+  assert.ok(!f.text(form).includes('CI 准入自动接班'), 'no second step on another page');
+  assert.ok(f.text(form).includes('挂到哪个节点'));
+  const nodeSelect = f.nodes('select', form)[1];
+  assert.deepEqual(f.nodes('option', nodeSelect).map(n => f.text(n)), ['请选择节点', 'TURING node'],
+    'only live node connections are offered: not the heartbeat token, not an ordinary reader');
   // The listed heartbeat token: its type and its only permission, no rotation.
   const heartbeatCard = card(f, 'TURING heartbeat');
   assert.ok(f.text(heartbeatCard).includes('常驻节点心跳令牌'));
@@ -98,15 +108,21 @@ test('a heartbeat token is its own two-step issue with no permission to choose; 
   f.nodes('input', form)[0].props.onChange({ target: { value: ' DESK heartbeat ' } }); f.render();
   const select = f.nodes('select', f.nodes('div').find(n => n.props?.['aria-label'] === '心跳令牌表单'))[0];
   select.props.onChange({ target: { value: '30' } }); f.render();
+  assert.equal(f.button('预览心跳令牌').props.disabled, true, 'a node too');
+  f.nodes('select', f.nodes('div').find(n => n.props?.['aria-label'] === '心跳令牌表单'))[1].props.onChange({ target: { value: 'b-node' } }); f.render();
+  assert.equal(f.button('预览心跳令牌').props.disabled, false);
   f.button('预览心跳令牌').props.onClick(); f.render();
   assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_headless_heartbeat_binding_confirmation_issue_v1',
-    { p_input: { label: 'DESK heartbeat', days: 30 } }]);
+    { p_input: { label: 'DESK heartbeat', days: 30, node_binding_id: 'b-node' } }]);
   f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'clued_hbc_a', view_digest: 'd'.repeat(64),
-    confirmation_view: { kind: 'headless_heartbeat_binding_issue', label: 'DESK heartbeat', days: 30, scopes: ['ci:heartbeat'], selected: [] } }, error: null });
+    confirmation_view: { kind: 'headless_heartbeat_binding_issue', label: 'DESK heartbeat', days: 30, scopes: ['ci:heartbeat'], selected: [],
+      node: { binding_id: 'b-node', agent_name: 'TURING node' }, replaces: { binding_id: 'b-old', agent_name: 'old heartbeat' } } }, error: null });
   await f.settle();
   const confirm = f.nodes('section').find(n => n.props?.['aria-label'] === '确认签发心跳令牌');
   assert.ok(f.text(confirm).includes('权限仅发送常驻节点心跳（不能读取任何资料）'));
   assert.ok(f.text(confirm).includes('签发后 30 天'));
+  assert.ok(f.text(confirm).includes('挂到节点TURING node'), 'the confirmation names the node');
+  assert.ok(f.text(confirm).includes('替换旧心跳连接old heartbeat'), 'and the old heartbeat connection that is replaced');
   // Step 2: exactly the previewed view; the token is shown once.
   f.button('确认签发心跳令牌').props.onClick(); f.render();
   assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['clued_headless_heartbeat_binding_issue_v1',
@@ -123,6 +139,8 @@ test('a heartbeat token is its own two-step issue with no permission to choose; 
   f.calls[3].resolve({ data: { status: 'ok', eligible: ELIGIBLE, bindings: ROWS }, error: null }); await f.settle();
   const again = f.nodes('div').find(n => n.props?.['aria-label'] === '心跳令牌表单');
   f.nodes('input', again)[0].props.onChange({ target: { value: 'x' } }); f.render();
+  assert.equal(f.nodes('select', again)[1].props.value, '', 'the node choice is cleared after an issue');
+  f.nodes('select', again)[1].props.onChange({ target: { value: 'b-node' } }); f.render();
   f.button('预览心跳令牌').props.onClick(); f.render();
   f.calls[4].resolve({ data: { status: 'rejected', error_code: 'headless_binding_limit_reached' }, error: null }); await f.settle();
   assert.ok(f.text().includes('有效的无头令牌已达 50 个'));

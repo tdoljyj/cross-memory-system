@@ -19,8 +19,8 @@
 // auto_handovers:[{ receipt_id, from_binding_id, to_binding_id, effective_at, trigger, created_at }] } (parseHeartbeatReply, tolerant:
 // a missing or unknown optional part never makes a beat count as failed; node_binding_id is the node's CI connection the beat was
 // recorded on, via_link whether it came through the linked heartbeat connection) or { status:'rejected', error_code:
-// 'ci_node_not_registered' } (the heartbeat connection is not linked to a node, which the Owner does on KooYomi's
-// /bindings/failover) or 'heartbeat_connection_only' (the server took the token for a heartbeat connection and refused the action:
+// 'ci_node_not_registered' } (the heartbeat connection is not linked to a node; the link is made when the token is issued
+// on KooYomi's /oauth/connections, where the Owner picks the node) or 'heartbeat_connection_only' (the server took the token for a heartbeat connection and refused the action:
 // should not happen for ci_node_heartbeat; a misconfiguration, never "token refused"). The server lists only automatic take-overs TO this node's connection (the last 24 hours), by connection id, never by
 // node name (so there is no name to compare: R3 MINOR 9 is moot on the real wire): the companion comments once per receipt on the
 // compute panel's issue with the Owner's gh login, @-mentioning the Owner, marked <!-- clued-auto-handover:<receipt id> --> (the
@@ -238,8 +238,8 @@ export function parseHeartbeatReply(v) {
 // before the migration, a timeout) is a failed beat. The token itself never leaves the process; no body is ever logged.
 export function supabaseCiCommandRequest({ supabaseUrl, publishableKey, fetchImpl = globalThis.fetch, timeoutMs = HEARTBEAT_TIMEOUT_MS }) {
   if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(supabaseUrl ?? '') || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey ?? '')) throw new Error('HEARTBEAT_TRANSPORT_CONFIG_INVALID');
-  // The queue report (queue-report.mjs#QueueReporter, the node's queue view for the merge queue page) shares this raw request:
-  // the same call, the answer as { status, data } (null over REPLY_MAX_BYTES), so a caller can read an error_code out of any
+  // PR-C (task 53326f79): the queue report that used to share this raw request is gone with the node queue view;
+  // the answer stays { status, data } (null over REPLY_MAX_BYTES), so a caller can read an error_code out of any
   // status. The heartbeat's own transport below keeps its own verdicts on the same call shape.
   return async ({ payload }, { token, signal = AbortSignal.timeout(timeoutMs) }) => {
     const r = await fetchImpl(`${supabaseUrl}/rest/v1/rpc/${HEARTBEAT_RPC}`, { method: 'POST', signal,

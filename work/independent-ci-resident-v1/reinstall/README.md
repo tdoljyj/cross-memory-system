@@ -26,7 +26,7 @@
 | `nodeRecord` | 节点自己的公开指纹，会覆盖 base 的值：`appKeyId`（数字）、`appPublicKeySha256Base64`、`ciPrincipalBindingId`、`ciTokenPinSha256`、`ciPrincipalRoleRef`、`controllerNodeSha256`。与 base 包不同的节点必须六项都给，不继承 base 的值。示例里的 `REPLACE_` 占位值无法通过加载 |
 | `nodeExe`、`policyInput`、`companionInput` | 打包输入 |
 | `upgradeTokenFile` | resident-upgrade token 的路径（只用路径） |
-| `heartbeat`（可选） | 节点心跳令牌（DESIGN §41.6a）：`tokenFile` 是心跳连接令牌的路径（只用路径，不能与 `upgradeTokenFile` 相同）；`bindingId` 可选，是这条连接的 binding id（公开值，只作记录；Owner 在 `/bindings/failover` 上关联），只能和 `tokenFile` 一起给。不写这一项，启动器的行为与以前相同 |
+| `heartbeat`（可选） | 节点心跳令牌（DESIGN §41.6a）：`tokenFile` 是心跳连接令牌的路径（只用路径，不能与 `upgradeTokenFile` 相同）；`bindingId` 可选，是这条连接的 binding id（公开值，只作记录；连接在 `/oauth/connections` 签发时已挂到所选节点，不再另行关联），只能和 `tokenFile` 一起给。不写这一项，启动器的行为与以前相同 |
 | `runner` | controller runner 服务的原始 binPath 和 DACL（服务名取自节点档案） |
 | `launcher` | 安装后暂停、rearm、W1 暂停各自使用的 reason |
 | `linux` | WSL 发行版（必须等于节点档案的 `wslDistribution`）；已装 Linux 常驻 manifest 的副本；已装 `roles-v3` 的副本（含 `formal-source-manifest-v2.json`），这两份副本由 root 复制出来；`host`：root 脚本钉住的节点自身事实，即 toolchain node 的 sha256、verify-result 公钥的 sha256、已装 Source v1 的 HEAD（没有 Source v1 的节点，即 Z1 首装的节点，填 `null`，见第 6 节） |
@@ -79,7 +79,7 @@ powershell -NoProfile -File build.ps1 -Config <本机生成的配置> -Commit ..
 - **步骤**：Q1–Q5、r4.1 C1–C3、r5 S1–S3、r5c 的升级通道、r7 的卸载计划 /3 和"经 SCM 停升级代理"。每一步都在模板注释里写了用途。
 - **runner-quiet 等待**：安装后、verify 之前只有一个等待（`Step-WaitRunnerQuiet`），上限 `$RunnerQuietWaitSeconds`（900 秒）：executor 不在 `RUNNING`，且 runner 在原二进制上、已停止（PID 0），两次轮询间隔五秒。等待结果写 `runner-quiet-report.json`（`runnerQuiet`、`seconds`、`startedAt`、`endedAt`、`runnerAfter`、`error`），步骤名只有 `runner-quiet` 或 `runner-not-quiet-verify-skipped`；未安静不运行 verify，照旧写暂停请求并停下常驻。状态文件里的节点、角色探测、队列、列车都不参与判断：常驻没有角色，`train.enabled` 为 `off`、`node` 是写死的 STANDBY/not-held。完整 verify、暂停及 companion 后续安全门不变，已生成和授权的旧启动器不就地修改。
 - **心跳令牌**（2026-10-31，模板 sha `5ff3a1c1`）：配置了 `heartbeat` 时，带令牌的 dry run 和 `-Apply` 再加 `-HeartbeatTokenFile`，配置了 `bindingId` 时再加 `-HeartbeatBindingId`。审过的计划（非提权、不带令牌）不变，卸载之前的 carry-forward 预览也不带心跳令牌。提权比对时把 `plan.heartbeatToken` 也剥出来逐项核对：目标是本包安装器的 `secrets\heartbeat\ci-node-heartbeat.token`、supplied、目标不存在、目录和两个 SDDL 与审过的计划相同、64 位 hex 指纹、verified、`bindingId` 恰好是配置的值；不对就报 `HEARTBEAT_TOKEN_PLAN_FIELDS_NOT_AS_EXPECTED`。没配置时这一项留在其余字段里，必须与审过的相同，和以前一样。生成器核对包的安装器支持心跳令牌（不支持时报 `PACKAGE_INSTALLER_HAS_NO_HEARTBEAT_TOKEN`），final 缺令牌文件时报 `HEARTBEAT_TOKEN_FILE_MISSING`。`HeartbeatBindingId` 在计划里的位置按 `plan.heartbeatToken.bindingId` 核对。
-- **心跳令牌补装或换新（90 天到期）**：今天没有不重装的办法。`install-resident.ps1` 只做全新安装，目标已存在时拒绝（`HEARTBEAT_TOKEN_TARGET_EXISTS_NOT_OVERWRITTEN`）；升级通道不碰 `secrets`。所以补装或换新都要整套重装一次。要免重装，需要一个新的提权小工具（放在 `windows/`，要审核）：按安装器同样的规则核对目录和文件的 ACL，拒绝 CI 令牌和升级令牌，在同一目录里按文件 SDDL 写新内容再原子替换，写一份回执。服务端关联新连接（`/bindings/failover`）会替换旧的关联。这个工具这里没有做。
+- **心跳令牌补装或换新（90 天到期）**：今天没有不重装的办法。`install-resident.ps1` 只做全新安装，目标已存在时拒绝（`HEARTBEAT_TOKEN_TARGET_EXISTS_NOT_OVERWRITTEN`）；升级通道不碰 `secrets`。所以补装或换新都要整套重装一次。要免重装，需要一个新的提权小工具（放在 `windows/`，要审核）：按安装器同样的规则核对目录和文件的 ACL，拒绝 CI 令牌和升级令牌，在同一目录里按文件 SDDL 写新内容再原子替换，写一份回执。新心跳令牌在 `/oauth/connections` 签发时选同一个节点，服务端在同一次确认里把新连接挂到该节点并替换旧的关联。这个工具这里没有做。
 
 ### 通用节点包：Linux A/B 在同一次 UAC 内执行（`--fleet-plan`）
 

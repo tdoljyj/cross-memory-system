@@ -122,7 +122,6 @@ apps/clued-cloud/tests/merge-admission-measurement-history-db.test.mjs
 apps/clued-cloud/tests/merge-queue-ci-join-only-db.test.mjs
 apps/clued-cloud/tests/merge-queue-yield-turn-short-db.case.mjs
 apps/clued-cloud/tests/merge-slot-turn-per-pr-db.case.mjs
-apps/clued-cloud/tests/merge-train-failover-db.test.mjs
 apps/clued-cloud/tests/merge-train-queue-db.test.mjs
 apps/clued-cloud/tests/migration-size-gate-db.test.mjs
 apps/clued-cloud/tests/model-domain-bootstrap-claim-currentness-scope-db.test.mjs

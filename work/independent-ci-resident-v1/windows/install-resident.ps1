@@ -59,10 +59,11 @@
   resident-upgrade token): read once, fingerprinted like the ci-admission token, placed create-only at
   resident\secrets\heartbeat\ci-node-heartbeat.token in a folder made only then, SYSTEM and Administrators full control, the Owner
   read-only (the companion in the Owner's session reads it), nobody else. Without it nothing about the companion changes.
-  -HeartbeatBindingId (optional, a UUID, only together with -HeartbeatTokenFile) is that heartbeat connection's id (KooYomi page
-  /bindings/failover, its connection id section), for information only: the plan and the receipt record it and the result prints the
-  Owner's next step (heartbeatNextStep): link that connection to this node on /bindings/failover, two-step confirmation. The install
-  makes no network call for it and uses no token for it (merge train step 2b review).
+  -HeartbeatBindingId (optional, a UUID, only together with -HeartbeatTokenFile) is that heartbeat connection's id (shown when the
+  token is issued on KooYomi's /oauth/connections), for information only: the plan and the receipt record it and the result prints a
+  note (heartbeatNextStep) that the connection was linked to this node when the token was issued (the Owner picks the node in that
+  issuance's two-step confirmation; there is no separate linking step). The install makes no network call for it and uses no token
+  for it (merge train step 2b review; task 53326f79 PR-C repair).
 
   M5, the companion without the Owner's log-on (ADR 0022 section 4): the companion task's action is the fixed supervisor
   bin\CluedCompanionSupervisor.exe "<root>" (compiled here with the task registrar bin\CluedCompanionTaskRegistrar.exe, step
@@ -1307,12 +1308,11 @@ function Get-HeartbeatTokenPlan([switch]$PreviewAfterUninstall) {
   }
   $entry
 }
-# The Owner's next step for the heartbeat connection (merge train step 2b review: the Owner links it on /bindings/failover, two-step
-# confirmation; the install never does): "please, Owner, on KooYomi's /bindings/failover link heartbeat connection <id> to this node
-# <node> (two-step confirmation)", in Chinese. Kept as \u escapes: this file has no BOM and Windows PowerShell 5.1 reads it in the
-# system code page.
+# A note on the heartbeat connection (task 53326f79 PR-C repair: the link to the node is made when the token is issued, in the same
+# two-step confirmation; the install never links anything): "heartbeat connection <id> was linked when it was issued (this node
+# <node>)", in Chinese. Kept as \u escapes: this file has no BOM and Windows PowerShell 5.1 reads it in the system code page.
 function Get-HeartbeatNextStep([string]$nodeName, [string]$bindingId) {
-  $t = [regex]::Unescape('\u8bf7 Owner \u5728 KooYomi \u7684 /bindings/failover \u628a\u5fc3\u8df3\u8fde\u63a5{id}\u6302\u5230\u672c\u8282\u70b9 {node}\uff08\u4e24\u6b65\u786e\u8ba4\uff09')
+  $t = [regex]::Unescape('\u5fc3\u8df3\u8fde\u63a5{id}\u7b7e\u53d1\u65f6\u5df2\u6302\u597d\uff08\u672c\u8282\u70b9 {node}\uff09')
   $t.Replace('{id}', $(if ($bindingId) { ' ' + $bindingId + ' ' } else { '' })).Replace('{node}', $nodeName)
 }
 # The package's upgrader section (A1) and files: one copy, under upgrader\<manifestSha256>\, with its host source, node, entry, the frozen

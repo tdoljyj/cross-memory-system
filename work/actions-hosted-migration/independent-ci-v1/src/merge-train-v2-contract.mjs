@@ -17,7 +17,6 @@ export const TRAIN_ACTION_AUTHORITY = Object.freeze({
   role_probe: 'node_read',
   merge_slot_holders: 'legacy_read',
   ci_nodes_status: 'legacy_read',
-  ci_queue_report: 'legacy_report',
   ci_node_heartbeat: 'heartbeat',
   hosted_legacy: 'legacy_hosted',
   verify_head: 'head',
