@@ -948,7 +948,15 @@ test('R3: hosted-required still cancels PR runs and skips all jobs on close', ()
   assert.match(source.slice(source.indexOf('\non:\n'), source.indexOf('\npermissions:')), /^  pull_request:\n    types: \[opened, synchronize, reopened, closed\]/m);
   const jobs = [...source.split('\njobs:\n')[1].matchAll(/^  ([a-z0-9-]+):\n([\s\S]*?)(?=^  [a-z0-9-]+:\n|(?![\s\S]))/gm)];
   assert.ok(jobs.length > 1);
+  // 块 D (任务 1c677eab): a pull request runs only the three light boarding checks (gitleaks, trivy, contract-placement);
+  // the nine heavy jobs are off with `if: false` until block F deletes them. Their guard here is the same `false`.
+  const heavy = new Set(['clued-cloud-tests-shard', 'clued-cloud-tests', 'ci-suites-shard', 'ci-suites', 'migration-verify-shard',
+    'migration-verify', 'ci-suites-windows-shard', 'ci-suites-windows', 'ci-suites-windows-duration']);
   for (const [, id, job] of jobs) {
+    if (heavy.has(id)) {
+      assert.match(job, /^    if: false$/m, id);
+      continue;
+    }
     assert.match(job, /^    if: (?:always\(\) && )?github.event.action != 'closed' && \(github.event_name != 'push' \|\| vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2'\)$/m, id);
   }
 });
