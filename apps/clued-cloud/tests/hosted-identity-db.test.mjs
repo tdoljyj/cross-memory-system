@@ -107,4 +107,27 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     assert.ok(await days() > 29.9);
     assert.deepEqual([await audits(), await version()], [n + 2, v + 2]);
   });
+
+  await t.test('⑤ 续期时来源与授予跟着连接延长：过了原来源期限，带证明的调用仍 ok（任务 2b74075a）', async () => {
+    const ends = async () => one(`select a.expires_at conn,
+      array(select s.expires_at from clued_private.authorization_sources_v2 s where s.binding_id=a.binding_id and s.revoked_at is null order by s.id) src,
+      array(select g.expires_at from clued_private.development_grants_v14 g where g.binding_id=a.binding_id and g.revoked_at is null order by g.id) grants
+      from clued_private.authorizations_v12 a where a.binding_id=$1`, [anchor]);
+    // 同寿的现状：连接、来源、授予都在 2 分钟后到期；剩余不足 29 天，下一次调用即续。
+    for (const table of ['authorizations_v12', 'authorization_sources_v2', 'development_grants_v14'])
+      await admin.query(`update clued_private.${table} set expires_at=clock_timestamp()+interval '2 minutes' where binding_id=$1`, [anchor]);
+    const n = await audits();
+    const reply = await hosted(claims());
+    assert.deepEqual([reply.hosted_identity, reply.result?.status], ['ok', 'ok'], JSON.stringify(reply));
+    assert.ok(reply.extended_to, '剩 2 分钟这次就该续');
+    assert.equal(await audits(), n + 1);
+    const e = await ends();
+    assert.ok(e.src.length > 0);
+    for (const at of [...e.src, ...e.grants]) assert.equal(at.getTime(), e.conn.getTime(), '来源与授予跟着连接到期');
+    // 拨时钟：这条连接上的期限一起前移 3 分钟，等于过了原来源期限。
+    for (const table of ['authorizations_v12', 'authorization_sources_v2', 'development_grants_v14'])
+      await admin.query(`update clued_private.${table} set expires_at=expires_at-interval '3 minutes' where binding_id=$1`, [anchor]);
+    const late = await hosted(claims());
+    assert.deepEqual([late.hosted_identity, late.result?.status], ['ok', 'ok'], JSON.stringify(late));
+  });
 });

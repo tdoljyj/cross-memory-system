@@ -60,13 +60,27 @@ test('all-contexts sources, exact permission inheritance and real transaction ba
     assert.ok(migrationNames.includes('20261014044323_all_contexts_authorization_v2.sql'));
     const rawConflictMigration = '20261015052000_raw_context_business_conflict_http409.sql';
     assert.ok(migrationNames.includes(rawConflictMigration));
+    // Task 2b74075a: the rotation clone keeps its catalog identity; only the bodies change.
+    const termFollowsMigration = '20261211040000_authorization_term_follows_connection_v1.sql';
+    const rotationCatalog = async () => (await admin.query(`select p.oid::int oid,p.oid::regprocedure::text signature,
+      pg_get_userbyid(p.proowner) owner,p.prosecdef,p.provolatile,p.proconfig,p.proacl::text acl,pg_get_functiondef(p.oid) definition
+      from pg_proc p where p.oid = any(array['clued_private.authorization_clone_sources_v2(uuid,uuid,jsonb,uuid)',
+        'clued_private.ci_renew_clone_sources_v1(uuid,uuid,jsonb,uuid,timestamptz)']::regprocedure[]) order by 2`)).rows;
     for (const name of migrationNames) {
       const rawKernel = async () => (await admin.query(`select pg_get_functiondef(p.oid) definition,
         to_jsonb(p)-'prosrc' metadata from pg_proc p
         where p.oid='clued_private.development_execute_authorized_v14(uuid,uuid,jsonb)'::regprocedure`)).rows[0];
       const before = name === rawConflictMigration ? await rawKernel() : null;
+      const rotationBefore = name === termFollowsMigration ? await rotationCatalog() : null;
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+      if (rotationBefore) {
+        const after = await rotationCatalog();
+        assert.deepEqual(after.map(({ definition, ...rest }) => rest), rotationBefore.map(({ definition, ...rest }) => rest),
+          'term-follows repair keeps OIDs, owner, SECURITY DEFINER, volatility, search_path and ACL');
+        for (const [index, row] of after.entries()) assert.notEqual(row.definition, rotationBefore[index].definition, row.signature);
+        assert.ok(after.every((row) => row.acl && !/(^|[{,])(=|anon=|authenticated=|service_role=)/.test(row.acl)), JSON.stringify(after));
+      }
       if (before) {
         const after = await rawKernel();
         const oldRaise = "raise exception 'record_version_conflict' using errcode='40001';";
@@ -1123,6 +1137,207 @@ test('all-contexts sources, exact permission inheritance and real transaction ba
       const rotatedToken = crypto.createHash('sha256').update(rotated.token).digest('hex');
       await denied(write({ token: rotatedToken }, testContext, 'Rotation cannot clear deny'));
       assert.equal((await native('clued_headless_binding_issue_v1', { confirmation_token: rotation.confirmation_token, view_digest: rotation.view_digest })).token, null);
+    });
+
+    // --- Rotation and extension terms (Task 2b74075a, migration 20261211040000). ---
+    // A permission that lived as long as the old connection lives as long as the
+    // new one; revoked/expired ones stay so; explicitly shorter ones keep their end.
+    // No real clock: `advance` moves one connection's clock by bringing every end on it closer.
+    const tokenHash = (raw) => crypto.createHash('sha256').update(raw).digest('hex');
+    async function issueHeadless(input) {
+      const confirmed = await native('clued_headless_binding_confirmation_issue_v1', input);
+      assert.equal(confirmed.status, 'issued', JSON.stringify(confirmed));
+      const issued = await native('clued_headless_binding_issue_v1', { confirmation_token: confirmed.confirmation_token, view_digest: confirmed.view_digest });
+      assert.equal(issued.status, 'committed', JSON.stringify(issued));
+      return issued;
+    }
+    async function rotationInput(bindingId, days, label) {
+      const sources = (await admin.query(`select id source_id,version base_version,actions action_cap
+        from clued_private.authorization_sources_v2 where binding_id=$1 and revoked_at is null order by id`, [bindingId])).rows;
+      const exceptions = (await admin.query(`select id override_id,version base_version
+        from clued_private.authorization_resource_overrides_v2 where binding_id=$1 order by id`, [bindingId])).rows;
+      return { label, days, selected: [], replaces_binding_id: bindingId, selection_format: 'sources_v1', sources, exceptions };
+    }
+    const rotateHeadless = async (bindingId, days, label) => issueHeadless(await rotationInput(bindingId, days, label));
+    const connectionEnd = async (bindingId) => (await admin.query(
+      'select expires_at from clued_private.authorizations_v12 where binding_id=$1', [bindingId])).rows[0].expires_at.getTime();
+    const sourceEnds = async (bindingId) => (await admin.query(`select consent_ref,expires_at,revoked_at
+      from clued_private.authorization_sources_v2 where binding_id=$1 order by id`, [bindingId])).rows;
+    const dbTime = async (interval) => (await admin.query(
+      `select to_jsonb(date_trunc('milliseconds',clock_timestamp()+$1::interval))#>>'{}' t`, [interval])).rows[0].t;
+    async function markReleaseDoor(bindingId) {
+      const issued = await native('clued_binding_role_confirmation_issue_v1', { binding_id: bindingId, role: 'release-door', enabled: true });
+      assert.equal(issued.status, 'issued', JSON.stringify(issued));
+      const set = await native('clued_binding_role_set_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
+      assert.equal(set.status, 'committed', JSON.stringify(set));
+    }
+    // The connection and everything that lived with it end `interval` from now (the 11-18 state of binding 9f1788d9's predecessor).
+    async function endWithConnectionIn(bindingId, interval) {
+      const at = await dbTime(interval);
+      await admin.query('update clued_private.authorizations_v12 set expires_at=$2 where binding_id=$1', [bindingId, at]);
+      await admin.query('update clued_private.authorization_sources_v2 set expires_at=$2 where binding_id=$1 and revoked_at is null', [bindingId, at]);
+      await admin.query('update clued_private.development_grants_v14 set expires_at=$2 where binding_id=$1 and revoked_at is null', [bindingId, at]);
+      return at;
+    }
+    // As if `interval` had passed for this connection: its own end, its sources, grants and exact limits all come that much closer.
+    async function advance(bindingId, interval) {
+      await admin.query('update clued_private.authorizations_v12 set expires_at=expires_at-$2::interval where binding_id=$1', [bindingId, interval]);
+      await admin.query('update clued_private.authorization_sources_v2 set expires_at=expires_at-$2::interval where binding_id=$1', [bindingId, interval]);
+      await admin.query('update clued_private.development_grants_v14 set expires_at=expires_at-$2::interval where binding_id=$1', [bindingId, interval]);
+      await admin.query(`update clued_private.authorization_resource_overrides_v2
+        set limits=limits||jsonb_build_object('expires_at',(limits->>'expires_at')::timestamptz-$2::interval)
+        where binding_id=$1 and jsonb_typeof(limits->'expires_at')='string'`, [bindingId, interval]);
+    }
+    const effective = async (bindingId) => sorted((await admin.query(
+      `select clued_private.authorization_effective_no_lock_v2($1,'scope','global','canonical') a`, [bindingId])).rows[0].a);
+
+    await t.test('rotation incident: the rotated release-door token keeps write after the old connection would have ended', async () => {
+      const first = await issueHeadless({ label: 'Release door', days: 30, selected: [scope('global', ['read', 'write'])] });
+      await markReleaseDoor(first.binding_id);
+      await endWithConnectionIn(first.binding_id, '1 minute');
+      const rotated = await rotateHeadless(first.binding_id, 90, 'Release door rotated');
+      assert.deepEqual(rotated.replaced.roles_moved, ['release-door']);
+      const newEnd = await connectionEnd(rotated.binding_id);
+      const ends = await sourceEnds(rotated.binding_id);
+      assert.ok(ends.length > 0);
+      for (const row of ends) assert.equal(row.expires_at.getTime(), newEnd, `${row.consent_ref} follows the new connection`);
+      // The token door that failed on 11-18 is retired (20261119130000); the same permission is read where every door reads it.
+      await advance(rotated.binding_id, '2 minutes');
+      assert.deepEqual(await effective(rotated.binding_id), ['read', 'write']);
+    });
+
+    await t.test('rotation twice: permissions end with the last connection', async () => {
+      const first = await issueHeadless({ label: 'Chain one', days: 30, selected: [scope('global', ['read', 'write'])] });
+      await endWithConnectionIn(first.binding_id, '1 hour');
+      const second = await rotateHeadless(first.binding_id, 90, 'Chain two');
+      const third = await rotateHeadless(second.binding_id, 60, 'Chain three');
+      const lastEnd = await connectionEnd(third.binding_id);
+      assert.ok((await admin.query(`select expires_at>clock_timestamp()+interval '59 days' ok
+        from clued_private.authorizations_v12 where binding_id=$1`, [third.binding_id])).rows[0].ok, 'the last connection runs 60 days');
+      const ends = await sourceEnds(third.binding_id);
+      assert.ok(ends.length > 0);
+      for (const row of ends) assert.equal(row.expires_at.getTime(), lastEnd, `${row.consent_ref} follows the last connection`);
+      await advance(third.binding_id, '2 hours');
+      assert.deepEqual(await effective(third.binding_id), ['read', 'write']);
+    });
+
+    await t.test('rotation never revives or lengthens: revoked, expired and explicitly shorter limits keep their state', async () => {
+      const issued = await issueHeadless({ label: 'Limits kept', days: 30, selected: [scope('profile', ['read', 'write']), macro(['read', 'write'])] });
+      const oldEnd = (await admin.query(`select to_jsonb(expires_at)#>>'{}' t from clued_private.authorizations_v12 where binding_id=$1`,
+        [issued.binding_id])).rows[0].t;
+      // Owner's exact Native confirmation of a shorter Context grant.
+      const view = await bindingView(issued.binding_id);
+      const meta = view.grants.find((r) => r.resource_id === testContext).precise_limit_confirmation;
+      const limits = view.grants.find((r) => r.resource_id === testContext).limits;
+      const shorter = await dbTime('20 minutes');
+      const shortConfirm = await native('clued_authorization_manage_v12', { op: 'limit_confirmation_issue', binding_id: issued.binding_id,
+        base_version: view.version, resource_kind: 'context', resource_id: testContext, environment: 'test',
+        grant_id: meta.grant_id, grant_base_version: meta.grant_version, override_id: meta.override_id, override_base_version: meta.override_version,
+        new: { actions: ['read', 'write'], denied_actions: [], allowed_ceiling: null, history_policy: 'EXISTING_AND_FUTURE', version_policy: 'LATEST',
+          freeze_cursor: limits.freeze_cursor, since_cursor: null, explicit_record_ids: [], allowed_fields: ['*'], expires_at: shorter } });
+      assert.equal(shortConfirm.status, 'issued', JSON.stringify(shortConfirm));
+      assert.equal((await native('clued_authorization_manage_v12', { op: 'limit_confirm', confirmation_token: shortConfirm.confirmation_token,
+        view_digest: shortConfirm.view_digest })).status, 'committed');
+      // Owner's exact Native limit on a scope, confirmed up to the connection's end.
+      await sourcesReduce(issued.binding_id, [], [{ resource_kind: 'scope', resource_id: 'profile', environment: 'canonical', denied_actions: ['write'] }]);
+      const state = await bindingView(issued.binding_id);
+      const profileOverride = state.overrides.find((o) => o.resource_id === 'profile');
+      const scopeConfirm = await native('clued_authorization_manage_v12', { op: 'limit_confirmation_issue', binding_id: issued.binding_id,
+        base_version: state.version, resource_kind: 'scope', resource_id: 'profile', environment: 'canonical',
+        grant_id: null, grant_base_version: null, override_id: profileOverride.override_id, override_base_version: profileOverride.version,
+        new: { actions: ['read', 'write'], denied_actions: [], allowed_ceiling: null, expires_at: oldEnd } });
+      assert.equal(scopeConfirm.status, 'issued', JSON.stringify(scopeConfirm));
+      assert.equal((await native('clued_authorization_manage_v12', { op: 'limit_confirm', confirmation_token: scopeConfirm.confirmation_token,
+        view_digest: scopeConfirm.view_digest })).status, 'committed');
+      // Fixture rows for one revoked and one expired source next to the live ones.
+      const fixtureSource = async (label, expires, revoked) => {
+        const id = (await admin.query(`insert into clued_private.authorization_sources_v2(binding_id,owner_id,kind,actions,scope_ceiling,expires_at,revoked_at,consent_ref)
+          values($1,$2,'direct',array['read','write'],array['context:read','context:write'],$3,case when $4::boolean then clock_timestamp() end,$5) returning id`,
+        [issued.binding_id, owner, expires, revoked, `fixture:${label}`])).rows[0].id;
+        await admin.query(`insert into clued_private.authorization_contributions_v2(source_id,resource_kind,resource_id,environment,actions)
+          values($1,'scope','global','canonical',array['read','write'])`, [id]);
+        return (await admin.query('select * from clued_private.authorization_sources_v2 where id=$1', [id])).rows[0];
+      };
+      const revokedSource = await fixtureSource('revoked', oldEnd, true);
+      const expiredSource = await fixtureSource('expired', await dbTime('-1 minute'), false);
+      const oldGrant = await grant(issued.binding_id, testContext);
+      assert.equal(oldGrant.expires_at.getTime(), new Date(shorter).getTime());
+
+      const rotated = await rotateHeadless(issued.binding_id, 90, 'Limits kept rotated');
+      const newEnd = await connectionEnd(rotated.binding_id);
+      const copies = await sourceEnds(rotated.binding_id);
+      const copyOf = (source) => copies.find((row) => row.consent_ref.startsWith(`rotation:${source.id}:`));
+      assert.ok(copyOf(revokedSource).revoked_at, 'a revoked source stays revoked');
+      assert.equal(copyOf(expiredSource).expires_at.getTime(), expiredSource.expires_at.getTime(), 'an expired source stays expired');
+      assert.equal(copyOf(expiredSource).revoked_at, null);
+      // The macro policy itself contributes to global, so check the copies, not global's union.
+      assert.equal((await admin.query(`select count(*)::int n from clued_private.authorization_sources_v2 where binding_id=$1
+        and consent_ref like '%:fixture:%' and revoked_at is null and expires_at>clock_timestamp()`, [rotated.binding_id])).rows[0].n, 0,
+      'neither fixture source is live after rotation');
+      const newGrant = await grant(rotated.binding_id, testContext);
+      assert.equal(newGrant.expires_at.getTime(), new Date(shorter).getTime(), 'an explicitly shorter Context grant keeps its end');
+      const newContextOverride = (await admin.query(`select limits from clued_private.authorization_resource_overrides_v2
+        where binding_id=$1 and resource_kind='context' and resource_id=$2`, [rotated.binding_id, testContext])).rows[0];
+      assert.equal(new Date(newContextOverride.limits.expires_at).getTime(), new Date(shorter).getTime());
+      // What lived with the old connection lives with the new one.
+      for (const row of copies.filter((r) => !r.consent_ref.includes(':fixture:'))) {
+        assert.equal(row.expires_at.getTime(), newEnd, `${row.consent_ref} follows the new connection`);
+      }
+      const newScopeOverride = (await admin.query(`select limits from clued_private.authorization_resource_overrides_v2
+        where binding_id=$1 and resource_kind='scope' and resource_id='profile'`, [rotated.binding_id])).rows[0];
+      assert.equal(new Date(newScopeOverride.limits.expires_at).getTime(), newEnd, 'a scope limit confirmed to the old end follows the new connection');
+      assert.deepEqual(sorted((await entry(rotated.binding_id, 'scope', 'profile'))?.actions ?? []), ['read', 'write']);
+    });
+
+    await t.test('rotation of a development Context: the internal grant follows the new connection and writes keep working', async () => {
+      const first = await issueHeadless({ label: 'Developer', days: 30, selected: [macro(['read', 'write'])] });
+      assert.equal((await write({ token: tokenHash(first.token) }, testContext, 'Before rotation')).status, 'committed');
+      await endWithConnectionIn(first.binding_id, '1 minute');
+      const rotated = await rotateHeadless(first.binding_id, 90, 'Developer rotated');
+      await advance(rotated.binding_id, '2 minutes');
+      const result = await write({ token: tokenHash(rotated.token) }, testContext, 'After the old connection would have ended');
+      assert.equal(result.status, 'committed', JSON.stringify(result));
+      const newEnd = await connectionEnd(rotated.binding_id);
+      assert.equal((await grant(rotated.binding_id, testContext)).expires_at.getTime(), newEnd);
+      for (const row of await sourceEnds(rotated.binding_id)) assert.equal(row.expires_at.getTime(), newEnd, row.consent_ref);
+    });
+
+    await t.test('stock repair: ends cut short by an earlier rotation or a lagging extension follow the live connection, once', async () => {
+      const repair = async () => Number((await admin.query('select clued_private.authorization_term_follow_repair_v1() n')).rows[0].n);
+      await repair(); // earlier cases' fixture states are not this case's subject
+      const issued = await issueHeadless({ label: 'Stock repair', days: 30, selected: [macro(['read', 'write'])] });
+      assert.equal((await write({ token: tokenHash(issued.token) }, testContext, 'Before the cut')).status, 'committed');
+      // The pre-fix leftovers: every live source and grant (and the grant's exact limit) ends before the connection.
+      const cut = await dbTime('1 minute');
+      await admin.query('update clued_private.authorization_sources_v2 set expires_at=$2 where binding_id=$1 and revoked_at is null', [issued.binding_id, cut]);
+      await admin.query('update clued_private.development_grants_v14 set expires_at=$2 where binding_id=$1 and revoked_at is null', [issued.binding_id, cut]);
+      await admin.query(`update clued_private.authorization_resource_overrides_v2 set limits=limits||jsonb_build_object('expires_at',$2::timestamptz)
+        where binding_id=$1 and jsonb_typeof(limits->'expires_at')='string'`, [issued.binding_id, cut]);
+      // An independently shorter source is not the cut and keeps its end.
+      const shorterEnd = await dbTime('30 seconds');
+      const shorter = (await admin.query(`insert into clued_private.authorization_sources_v2(binding_id,owner_id,kind,actions,scope_ceiling,expires_at,consent_ref)
+        values($1,$2,'direct',array['read'],array['context:read'],$3,'fixture:shorter') returning id`, [issued.binding_id, owner, shorterEnd])).rows[0].id;
+      assert.equal(await repair(), 1);
+      const end = await connectionEnd(issued.binding_id);
+      for (const row of await sourceEnds(issued.binding_id)) {
+        assert.equal(row.expires_at.getTime(), row.consent_ref === 'fixture:shorter' ? new Date(shorterEnd).getTime() : end, row.consent_ref);
+      }
+      assert.equal((await grant(issued.binding_id, testContext)).expires_at.getTime(), end);
+      for (const row of (await admin.query(`select limits from clued_private.authorization_resource_overrides_v2
+        where binding_id=$1 and jsonb_typeof(limits->'expires_at')='string'`, [issued.binding_id])).rows) {
+        assert.equal(new Date(row.limits.expires_at).getTime(), end);
+      }
+      const audit = (await admin.query(`select selected from clued_private.authorization_audit_v12
+        where binding_id=$1 and operation='term_follow_repair'`, [issued.binding_id])).rows;
+      assert.equal(audit.length, 1);
+      assert.equal(new Date(audit[0].selected.from).getTime(), new Date(cut).getTime());
+      assert.equal(new Date(audit[0].selected.to).getTime(), end);
+      assert.equal(await repair(), 0, 'a second run changes nothing');
+      assert.equal((await admin.query('select expires_at from clued_private.authorization_sources_v2 where id=$1', [shorter])).rows[0].expires_at.getTime(),
+        new Date(shorterEnd).getTime());
+      await advance(issued.binding_id, '2 minutes');
+      const late = await write({ token: tokenHash(issued.token) }, testContext, 'After the cut would have ended');
+      assert.equal(late.status, 'committed', JSON.stringify(late));
     });
 
     async function waitForLock(db, blocker) {
