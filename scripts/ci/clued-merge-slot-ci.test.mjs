@@ -58,7 +58,7 @@ test('default CI enumeration excludes only exact registered dispatch publisher b
     'an arbitrary gated dispatch is never a basename exclusion');
 });
 test('non-PR enumeration requires fresh complete fixed-family data and exact Source bytes at every observation',()=>{
-  const names=['whimwren-compute-panel.yml','whimwren-native617-admission-dispatch.yml'],
+  const names=['whimwren-compute-panel.yml','whimwren-runner-isolation-probe.yml'],
     raw=fs.readFileSync(path.join(ROOT,NON_PR_CONTROL_SOURCE_PATH)),r=parseNonPrControlCatalogue(raw);
   let reads=0;
   const read=p=>{if(p.endsWith('whimwren-non-pr-control-sources.json')){reads++;return raw;}return fs.readFileSync(p);};

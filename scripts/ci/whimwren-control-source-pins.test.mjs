@@ -28,7 +28,8 @@ function fixture(t,base=BASE){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'control-source-pins-'));
   execFileSync('git',['clone','--shared','--no-checkout','--quiet',ROOT,dir],{stdio:'pipe'});
   execFileSync('git',['read-tree','HEAD'],{cwd:dir,stdio:'pipe'});
-  for(const name of files){const f=path.join(dir,name);fs.mkdirSync(path.dirname(f),{recursive:true});fs.copyFileSync(path.join(ROOT,name),f);}
+  // External2 退役删掉了历史基线机械清单里的几个模块；这里没有可拷的文件，pin 照历史保留（见 planControlSourcePins）。
+  for(const name of files){if(!fs.existsSync(path.join(ROOT,name)))continue;const f=path.join(dir,name);fs.mkdirSync(path.dirname(f),{recursive:true});fs.copyFileSync(path.join(ROOT,name),f);}
   // The checked-in descriptor is a frozen base snapshot. Make every case
   // independent from whether another successful test already materialised it.
   for(const name of [CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY]){

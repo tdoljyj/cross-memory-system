@@ -219,7 +219,7 @@
       "files": [
         "apps/clued-cloud/tests/ci-proof-profiles.test.mjs",
         "scripts/ci/clued-gated-proof-runtime.mjs",
-        "scripts/ci/clued-reader-budget-cache.test.mjs"
+        "scripts/ci/whimwren-reader-budget-cache.test.mjs"
       ],
       "version_marker": {
         "file": "scripts/ci/clued-gated-proof-runtime.mjs",
@@ -229,78 +229,12 @@
     {
       "id": "script.handover-external-driver",
       "kind": "script",
-      "version": "1.0.3",
-      "description": "Canonical External2 driver and supporting modules; exact Source acceptance remains required for execution.",
+      "version": "1.1.0",
+      "description": "Only Supabase's official production CA certificate is left here (read by the resident fleet release-migrations tool); the External2 driver and modules this component covered were retired. The id stays because a component can only be dropped together with every file it covered.",
       "root": ".",
       "files": [
-        "scripts/ci/clued-handover-external-driver.mjs",
-        "scripts/ci/clued-handover-external-provider.mjs",
-        "scripts/ci/clued-handover-external-bootstrap.mjs",
-        "scripts/ci/clued-handover-external-fixture-locator.mjs",
-        "scripts/ci/clued-handover-external-fixture-locator.test.mjs",
-        "scripts/ci/clued-handover-external-gate-evidence.mjs",
-        "scripts/ci/clued-handover-external-gate-evidence.fixture.mjs",
-        "scripts/ci/clued-handover-external-gate-evidence.test.mjs",
-        "scripts/ci/clued-handover-external-pg-transport.mjs",
-        "scripts/ci/clued-handover-external-pg-transport.test.mjs",
-        "scripts/ci/clued-handover-external-provider.integration.test.mjs",
-        "scripts/ci/resources/supabase-official-prod-ca-2021.crt",
-        "apps/clued-cloud/tests/handover-external-ci.test.mjs"
-      ],
-      "version_marker": {
-        "file": "scripts/ci/clued-handover-external-driver.mjs",
-        "pattern": "export const COMPONENT_VERSION = \"{version}\";"
-      }
-    },
-    {
-      "id": "script.handover-external-source-check",
-      "kind": "script",
-      "version": "1.0.4",
-      "description": "Canonical External2 accepted-source guard and pinned migration bundle.",
-      "root": ".",
-      "files": [
-        "scripts/ci/clued-handover-external-source-check.mjs",
-        "scripts/ci/clued-handover-external-source-pins.json",
-        "scripts/ci/clued-handover-external-source-check.test.mjs"
-      ],
-      "version_marker": {
-        "file": "scripts/ci/clued-handover-external-source-check.mjs",
-        "pattern": "export const COMPONENT_VERSION = \"{version}\";"
-      }
-    },
-    {
-      "id": "script.handover-external-journal",
-      "kind": "script",
-      "version": "1.0.2",
-      "description": "Canonical External2 original-idle and cancellation journal.",
-      "root": "scripts/ci",
-      "files": [
-        "clued-handover-external-journal.mjs"
-      ],
-      "version_marker": {
-        "file": "clued-handover-external-journal.mjs",
-        "pattern": "export const COMPONENT_VERSION = \"{version}\";"
-      }
-    },
-    {
-      "id": "script.handover-external-register",
-      "kind": "script",
-      "version": "1.0.3",
-      "description": "Canonical External2 operator registration, catalog, profile and exact registration DDL.",
-      "root": ".",
-      "files": [
-        "scripts/ci/clued-handover-external-register.mjs",
-        "scripts/ci/clued-handover-external-catalog.mjs",
-        "scripts/ci/clued-handover-external-catalog-identities.mjs",
-        "scripts/ci/clued-handover-external-catalog-identities.test.mjs",
-        "scripts/ci/fixtures/clued-handover-operator-registration.sql",
-        "config/clued-handover-external-catalog.json",
-        "config/clued-handover-external-profile.json"
-      ],
-      "version_marker": {
-        "file": "scripts/ci/clued-handover-external-register.mjs",
-        "pattern": "export const COMPONENT_VERSION = \"{version}\";"
-      }
+        "scripts/ci/resources/supabase-official-prod-ca-2021.crt"
+      ]
     },
     {
       "id": "script.workflow-source-profile",
@@ -391,22 +325,6 @@
       "version_marker": {
         "file": "scripts/ci/clued-publisher-qualification-source.mjs",
         "pattern": "export const COMPONENT_VERSION='{version}';"
-      }
-    },
-    {
-      "id": "script.native617-entry",
-      "kind": "script",
-      "version": "1.0.3",
-      "description": "Disabled Task617 public Native job binding guard; Source-only preparation does not qualify a Host or permit execution.",
-      "root": ".",
-      "files": [
-        "scripts/ci/clued-handover-native-entry.mjs",
-        "scripts/ci/clued-handover-native-entry.test.mjs",
-        "config/clued-handover-native-entry-policy.json"
-      ],
-      "version_marker": {
-        "file": "scripts/ci/clued-handover-native-entry.mjs",
-        "pattern": "export const COMPONENT_VERSION = \"{version}\";"
       }
     },
     {
@@ -601,7 +519,7 @@
     {
       "id": "script.non-pr-control-source",
       "kind": "script",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "description": "Exact non-PR Source metadata classifier; candidate until separately accepted Source placement. No execution authority.",
       "root": "scripts/ci",
       "files": [
@@ -617,7 +535,7 @@
     {
       "id": "script.source-only-workflow",
       "kind": "script",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Bounded disabled-Source metadata identity and request-local immutable catalogue reader. Never grants execution or Host qualification.",
       "root": "scripts/ci",
       "files": [

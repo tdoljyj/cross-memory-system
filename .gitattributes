@@ -92,7 +92,6 @@ archive/work/recovery-root9/postbudget-cas-p3/reserve_gate.seq102-inheritance.fu
 archive/work/recovery-root9/stage2a/runtime-function-patch.UNSEALED.sql -text
 archive/work/recovery-root9/stage2c/root9_apply_once.sealed.sql -text
 archive/work/recovery-root9/stage2c/runtime-series-guard.sealed.fragment.sql -text
-scripts/ci/clued-handover-external-source-pins.json -text
 
 # Preserve exact independently reviewed bytes pinned by the formal CI installation.
 scripts/ci/clued-work-admission.mjs -text

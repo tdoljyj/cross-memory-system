@@ -19,7 +19,7 @@ import '../../../scripts/ci/clued-source-only-workflow.test.mjs';
 import '../../../scripts/ci/clued-non-pr-control-source.test.mjs';
 import '../../../scripts/ci/clued-required-applicability.test.mjs';
 import '../../../scripts/ci/clued-gated-proof-runtime.test.mjs';
-import '../../../scripts/ci/clued-reader-budget-cache.test.mjs';
+import '../../../scripts/ci/whimwren-reader-budget-cache.test.mjs';
 // Consumer regressions execute on the actual PR's quality unit entry too.
 import '../../../scripts/ci/clued-merge-executor.test.mjs';
 import '../../../scripts/ci/npm-cache-observation.test.mjs';

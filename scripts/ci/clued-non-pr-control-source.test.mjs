@@ -16,10 +16,11 @@ const files=Object.keys(NON_PR_CONTROL_FILES),source=file=>fs.readFileSync(new U
 const classify=(r,file=files[0],text=source(file),options)=>classifyNonPrControlWorkflowSource(r,file,text,options);
 const refused=result=>{assert.equal(result.passed,false);assert.equal(result.execution_authority,false);assert.equal(result.host_qualified,false);};
 
-test('three exact non-PR Sources independently parse their entire YAML and all twenty-two FullRoles',()=>{
-  const r=load();assert.equal(r.schema,NON_PR_CONTROL_SOURCE_SCHEMA);assert.equal(files.length,3);
+// External2 退役：whimwren-native617-admission-dispatch.yml 已删，登记只剩两个 Source、二十个 FullRole。
+test('two exact non-PR Sources independently parse their entire YAML and all twenty FullRoles',()=>{
+  const r=load();assert.equal(r.schema,NON_PR_CONTROL_SOURCE_SCHEMA);assert.equal(files.length,2);
   assert.deepEqual([...files].sort(),['.github/workflows/whimwren-compute-panel.yml',
-    '.github/workflows/whimwren-native617-admission-dispatch.yml','.github/workflows/whimwren-runner-isolation-probe.yml']);
+    '.github/workflows/whimwren-runner-isolation-probe.yml']);
   for(const file of files){
     const text=source(file),definition=yaml.parse(text),entry=r.workflows[file],roles=r.roles[file],pin=NON_PR_CONTROL_FILES[file];
     assert.equal(workflowBlob(text),pin.workflow_blob);assert.equal(hash(text),pin.source_sha256);
@@ -72,7 +73,7 @@ test('a changed or partial entire family cannot borrow the still-valid requested
   ]){const r=load();edit(r);refused(classify(r));}
 });
 
-test('each of the twenty-two FullRole definitions is independently pinned even after attacker-supplied hashes change',()=>{
+test('each of the twenty FullRole definitions is independently pinned even after attacker-supplied hashes change',()=>{
   for(const file of files)for(let index=0;index<load().roles[file].length;index++){
     for(const kind of ['timeout','steps']){
       const r=load(),role=r.roles[file][index];

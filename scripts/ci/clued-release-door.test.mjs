@@ -154,8 +154,6 @@ const RAW_EXEMPT_PREFIXES = [
   "scripts/ci/fixtures/", // frozen profile snapshots
 ];
 const RAW_EXEMPT_FILES = [
-  "config/clued-handover-external-acceptance.json", // hash-pinned
-  "scripts/ci/clued-handover-external-source-pins.json",
   "scripts/ci/clued-control-workflow-source.mjs", // frozen source snapshots
   "scripts/ci/clued-control-workflow-sources.json",
   "scripts/ci/clued-production-publisher-sources.json",

@@ -1197,7 +1197,9 @@ test("runner hook (re-review 3, N-R2): only the dispatch-gated workflows may be 
   // whimwren-standard-runner-actor-qualification.yml is admitted by the admission script but runs on main only (both qualification jobs require github.ref == refs/heads/main),
   // so the hook must keep refusing its dispatch on any other branch: it is the one deliberate difference.
   const MAIN_ONLY_ADMITTED = ["whimwren-standard-runner-actor-qualification.yml"];
-  assert.deepEqual(DISPATCH_GATED_WORKFLOWS, ADMISSION_DISPATCH_GATED.filter((file) => !MAIN_ONLY_ADMITTED.includes(file)), "the admission script's list without the main-only workflows");
+  // External2 退役：admission 已去掉两个 handover 工作流（新旧名）；装在节点上的钩子名单还带着它们（文件已删，放行一个不存在的派发不碍事），等 B7 重装钩子时再去掉。
+  const RETIRED_IN_ADMISSION = ["whimwren-handover-external-qualification.yml", "clued-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml", "clued-handover-disposable-idle.yml"];
+  assert.deepEqual(DISPATCH_GATED_WORKFLOWS.filter((file) => !RETIRED_IN_ADMISSION.includes(file)), ADMISSION_DISPATCH_GATED.filter((file) => !MAIN_ONLY_ADMITTED.includes(file)), "the admission script's list without the main-only workflows");
   for (const file of DISPATCH_GATED_WORKFLOWS) {
     const dispatch = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/feature/x",
       GITHUB_WORKFLOW_REF: `o/r/.github/workflows/${file}@refs/heads/feature/x` };

@@ -158,9 +158,12 @@ test('fixed retirement snapshot authenticates historical objects while the indep
   // 这里只核对：新旧两个路径都已不存在，历史 blob 仍可从 git 取出且字节相符。
   const retiredInB7=new Set(['.github/workflows/clued-standard-runner-actor-qualification.yml']);
   for(const name of retiredInB7)assert.ok(Object.hasOwn(pins,name),'RETIRED_IN_B7_NOT_PINNED:'+name);
+  // External2 退役：native617 入口脚本和策略文件已删除。冻结快照仍记它们的旧 blob（历史不改），同样只核对文件已不在、历史 blob 可取出。
+  const retiredExternal2=new Set(['scripts/ci/clued-handover-native-entry.mjs','config/clued-handover-native-entry-policy.json']);
+  for(const name of retiredExternal2)assert.ok(Object.hasOwn(pins,name),'RETIRED_EXTERNAL2_NOT_PINNED:'+name);
   for(const [name,blob]of Object.entries(pins)){
-    if(retiredInB7.has(name)){
-      for(const gone of [name,renamedAway[name]])assert.equal(fs.existsSync(new URL(gone,root)),false,gone);
+    if(retiredInB7.has(name)||retiredExternal2.has(name)){
+      for(const gone of [name,renamedAway[name]].filter(Boolean))assert.equal(fs.existsSync(new URL(gone,root)),false,gone);
       const historical=execFileSync('git',['cat-file','blob',blob],{cwd:fileURLToPath(root),maxBuffer:4*1024*1024});
       assert.equal(workflowBlob(historical),blob,name);
       continue;
