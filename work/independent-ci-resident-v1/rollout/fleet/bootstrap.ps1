@@ -280,6 +280,7 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0, [int]$listLimit
   if ($value -is [Collections.IDictionary]) {
     # Stage output can contain child stdout, credential records and env maps.
     # Project diagnostic fields only, even inside nested verdicts.
+    $hiveCopyReadKeys = @('hiveCopyReads')
     $kept = [ordered]@{}
     foreach ($key in @('contract','status','stage','step','name','started','at','archiveReadyAt','importedAt','ms','result','code','codes','rejectCode','message','type','hresult',
         'error','diagnosticError','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
@@ -298,7 +299,9 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0, [int]$listLimit
         'vmShutdown','exclusiveFileConfirmed','vhdxRelease','phase','refusal','client','file','readable','commands','ok','problems','logonType',
         'exitCode','registration','matches','basePathMatches','truncated','finishedAt','identity',
         'userHiveLoaded','resumed','runs','pinned','installedPackage','install','train','paused','index',
-        'installedCommit','installedArchiveSha256','sourceSha256','receiptSha256','sourceSha','packageHead','postSwitchVerify')) {
+        'installedCommit','installedArchiveSha256','sourceSha256','receiptSha256','sourceSha','packageHead','postSwitchVerify',
+        'evidence','originalRc','retryRc','retrySucceeded','copyRc','copySucceeded','copyDirectory','copyDeleteError',
+        'shareRead','hku','hkuError','hivelist','hivelistError','profileList','profileListError','caller','callerError','files') + $hiveCopyReadKeys) {
       $field = $value[$key]
       if ($null -ne $field) {
         $limit = if ($key -in @('processLooks','exits')) { 50 } else { 30 }
@@ -3266,7 +3269,7 @@ function Invoke-Stage {
       $previousComplete = $completedReinstall -and
         ($progress.archiveSha256 -cne $context.archiveSha256 -or $progress.acceptanceSha256 -cne $context.acceptanceSha256)
       $finishingReinstall = $completedReinstall -and -not $previousComplete
-      $mode = if ($finishingReinstall) { 'Resume' } elseif ($DebugBase -or $previousComplete -or $recoveryRecord) { 'Reinstall' } else { Get-FleetLifecycleMode $Action (Get-FleetInventory) $progress }
+      $mode = if ($finishingReinstall) { 'Resume' } elseif ($DebugBase -or $previousComplete -or $recoveryRecord) { 'Reinstall' } else { Get-FleetLifecycleMode $Action { Get-FleetInventory } $progress }
       if ($mode -ceq 'InspectUpgrade') {
         if ($Reset) { throw 'RESET_ONLY_WITHOUT_A_RESIDENT' }
         if (-not $delivery -and $LifecycleMode -cne 'Reinstall') {
@@ -3527,8 +3530,11 @@ function Invoke-Stage {
         }
         $verdict = Invoke-FleetLifecycle $context $mode $progressFile ${function:Get-FleetStepState} ${function:Invoke-FleetStep} -LockedProgress $progress
         $status = $verdict.status
+        $hiveCopyReads = @(Get-Key $context 'debugInventoryFailures' | Where-Object { $null -ne $_ -and $_.name -ceq 'COMPANION_HIVE_COPY' } | ForEach-Object { $_.evidence })
+        if ($hiveCopyReads.Count) { $verdict.hiveCopyReads = $hiveCopyReads }
         if ($DebugBase -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
           $verdict = Complete-FleetDebugInstall $progressFile $context $context.observeInstall $rearmSha $out
+          if ($hiveCopyReads.Count) { $verdict.hiveCopyReads = $hiveCopyReads }
           if (-not (Clear-CredentialDirectory $CredentialDirectory).cleared) { throw 'CREDENTIAL_STAGING_CLEANUP_FAILED' }
         } elseif ($context.mode -ceq 'Reinstall' -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
           $completionDue = $true

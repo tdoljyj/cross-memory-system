@@ -60,6 +60,15 @@ Case 'lifecycle:protected destructive stage' {
   $block = Invoke-FleetMaintenance -Phase 'preview' -Context @{}
   Yes ($block.code -ceq 'FLEET_MAINTENANCE_ACTION_REFUSED') 'lifecycle:service-unavailable-before-delete'
 }
+# d81efffe (1009): the inventory is a read the mode decision takes only when it needs it. A journal to resume
+# answers before any fact is read; the bootstrap call site passes the read as a scriptblock, never the read itself.
+Case 'lifecycle:the-inventory-is-taken-only-when-the-decision-needs-it' {
+  . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
+  Yes ((Get-FleetLifecycleMode 'Install' { @{ residue = @('service:x'); complete = $true } } $null) -ceq 'InspectUpgrade') 'lifecycle:scriptblock-facts-read-when-needed'
+  Yes ((Get-FleetLifecycleMode 'Install' { throw 'FACTS_READ' } @{ mode = 'Reinstall' }) -ceq 'Resume') 'lifecycle:resume-never-reads-the-inventory'
+  Yes ((Get-FleetLifecycleMode 'Install' { @{ residue = @(); complete = $true } } $null) -ceq 'Fresh') 'lifecycle:scriptblock-empty-is-fresh'
+  Yes (-not [IO.File]::ReadAllText($file).Contains('(Get-FleetInventory) $progress')) 'lifecycle:bootstrap-passes-the-read-not-the-result'
+}
 # 12-07 两轮交付在 cleanup 之前就把 operation.json 写成了 operatorSid:''（Invoke-Stage 的 $ExpectedOperatorSid 被入口的 param 块
 # 清空，New-FleetProgress 照抄）。修好后 context 是真 SID，读到这份旧记录会撞 2124 行的比较：空 SID 不代表任何身份，只有本缺陷
 # 写得出来，所以 RetargetReinstall 接管时按过时处理；换成另一个真 SID 的不一致仍然抛 FLEET_PROGRESS_DIFFERS:operatorSid。
