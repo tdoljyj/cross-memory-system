@@ -8,9 +8,11 @@ const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/,
 
 // Task 8ba4ef85 items 4 and 6: resume used to make three serial database round
 // trips (the tool, then the live-claims read, then the inbox summary), renew
-// two. The two fold-in reads are independent, so they now run concurrently:
-// resume is two serial steps, renew two (its summary needs the committed
-// claim), checkpoint one. Every read keeps its own token, scope and input.
+// two. The two fold-in reads are independent, so they now run concurrently.
+// Client advisories batch 1 adds one advisory sync after them (a resume with
+// no client_report skips the advisory context read): resume is three serial
+// steps, renew two (its summary needs the committed claim), checkpoint one.
+// Every read keeps its own token, scope and input.
 
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway', ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
   PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true', WHIMWREN_AGENT_MESSAGES_V1: 'true' };
@@ -27,6 +29,7 @@ const mcp = (token, name, args = {}) => new Request('https://whimwren.test/mcp',
 });
 const isSummary = ({ rpc, body }) => rpc === 'whimwren_agent_inbox_summary_v1' || body.p_tool === 'whimwren_agent_inbox_summary';
 const isClaims = ({ rpc, body }) => rpc === 'whimwren_work_claims_active_v1' || body.p_tool === 'whimwren_work_claims_active';
+const isAdvisories = ({ rpc, body }) => rpc === 'whimwren_client_advisories_sync_v1' || body.p_tool === 'whimwren_client_advisories';
 
 // A database call answers at once, except that the calls of one wave are held until the whole wave has started:
 // `waves` lists how many calls each wave has (resume: the tool, then both fold-in reads together). Concurrent code starts
@@ -70,21 +73,26 @@ const hooks = [{ project_id: '11111111-2222-4333-8444-555555555555', repository:
 const claims = { status: 'ok', active_work_claims: [], work_claim_profile: {}, project_hooks: hooks };
 const summary = { status: 'ok', unread_count: 1, open_request_count: 0, awaiting_reply_count: 0, latest_unread: [] };
 const renewed = { status: 'committed', receipt_id: 'r-2', claim: { claim_id: CLAIM, lease_version: 2 } };
-const answerResume = (call) => (isSummary(call) ? summary : isClaims(call) ? claims : resume);
+const answerResume = (call) => (isSummary(call) ? summary : isClaims(call) ? claims
+  : isAdvisories(call) ? { status: 'ok', advisories: [] } : resume);
 
-test('resume reads claims and inbox concurrently: two serial steps, three calls, same result', async () => {
+test('resume reads claims and inbox concurrently, then syncs advisories: three serial steps, four calls, same result', async () => {
   const worker = await loadContinuityWorker();
   for (const token of [bindingToken, oauthToken]) {
-    const m = measuredFetch(answerResume, [1, 2]);
+    const m = measuredFetch(answerResume, [1, 2, 1]);
     try {
       const result = (await (await worker.fetch(mcp(token, 'clued_session_resume',
         { context_key: SCOPE, client_session_id: 'session-b' }), env, ctx)).json()).result.structuredContent;
-      assert.equal(m.calls.length, 3);
-      assert.equal(m.steps(), 2, 'resume: tool, then both fold-in reads together');
+      assert.equal(m.calls.length, 4);
+      assert.equal(m.steps(), 3, 'resume: tool, both fold-in reads together, then the advisory sync');
       assert.equal(result.agent_inbox.unread_count, 1);
       assert.deepEqual(result.active_work_claims, []);
       assert.deepEqual(result.project_hooks, hooks, 'the project hook settings reach the resume result');
       assert.equal(result.session_token, 'session-test');
+      assert.deepEqual(result.client_advisories, []);
+      assert.match(result.mcp_tools.manifest_hash, /^[0-9a-f]{64}$/);
+      assert.equal(result.mcp_tools.manifest_spec, 1);
+      assert.ok(Number.isInteger(result.mcp_tools.tool_count) && result.mcp_tools.tool_count > 0);
       // Isolation: both fold-ins carry the caller's own credential, the requested scope, and nothing else.
       const [tool] = m.calls;
       for (const call of m.calls) {
@@ -93,8 +101,25 @@ test('resume reads claims and inbox concurrently: two serial steps, three calls,
       }
       assert.deepEqual(m.calls.find(isClaims).body.p_input, { scope: SCOPE });
       assert.deepEqual(m.calls.find(isSummary).body.p_input, { scope: SCOPE, session_ref: 'session-b' });
+      // No client_report was sent, so the advisory fold-in is the sync alone:
+      // no context read, and the sync says no report arrived.
+      const advisories = m.calls.filter(isAdvisories);
+      assert.equal(advisories.length, 1);
+      assert.equal(advisories[0].body.p_input.action, 'sync');
+      assert.equal(advisories[0].body.p_input.report_present, false);
     } finally { m.restore(); }
   }
+
+  // With a client_report the advisory fold-in reads context first (scopes and
+  // the skill grace clock), then syncs: one more serial step.
+  const m = measuredFetch(answerResume, [1, 2, 1, 1]);
+  try {
+    await worker.fetch(mcp(bindingToken, 'clued_session_resume',
+      { context_key: SCOPE, client_report: { installation_id: 'install-1234', host_kind: 'muse', source: 'observed' } }), env, ctx);
+    assert.equal(m.calls.length, 5);
+    assert.equal(m.steps(), 4);
+    assert.deepEqual(m.calls.filter(isAdvisories).map((call) => call.body.p_input.action), ['context', 'sync']);
+  } finally { m.restore(); }
 });
 
 test('a refused or failed resume makes no fold-in read; a failing fold-in does not fail the resume', async () => {
@@ -118,7 +143,8 @@ test('a refused or failed resume makes no fold-in read; a failing fold-in does n
   try {
     const result = (await (await worker.fetch(mcp(bindingToken, 'clued_session_resume', {}), env, ctx)).json()).result.structuredContent;
     assert.equal(result.status, 'restored');
-    assert.equal(called, 3);
+    assert.equal(called, 4, 'tool, both failing fold-ins, and the advisory sync');
+    assert.deepEqual(result.client_advisories, [], 'the advisory sync still answers when the fold-ins fail');
     assert.equal('project_hooks' in result, false, 'an unread setting is left out, so the plugin keeps its cache');
   } finally { globalThis.fetch = previous; }
 });

@@ -125,6 +125,11 @@ export const WORK_NEXT_SIGNATURE = 'whimwren_work_next_v1(text,jsonb)';
 // Independent review receipts (20261231230000): submit and read, for the Worker gateway only.
 export const WORK_REVIEW_SIGNATURES = ['whimwren_work_review_read_v1(text,jsonb)',
   'whimwren_work_review_submit_v1(text,jsonb)'];
+// Client advisories (20270101193000): resume sync and the high-severity push
+// due/report pair, for the Worker gateway only.
+export const CLIENT_ADVISORIES_SIGNATURES = ['whimwren_client_advisories_sync_v1(text,jsonb)',
+  'whimwren_client_advisory_notify_due_v1(text,jsonb)',
+  'whimwren_client_advisory_notify_report_v1(text,jsonb)'];
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   const names=(await fs.readdir(path.join(cloudRoot,'supabase/migrations'))).filter(n=>n.endsWith('_worker_gateway_closeout_v1.sql'));
@@ -183,6 +188,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ['public.' + RESPONSE_REMINDERS_SIGNATURE, GATEWAY_ROLE],
   ['public.' + BOARD_READ_SIGNATURE, GATEWAY_ROLE],
   ...WORK_REVIEW_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
+  ...CLIENT_ADVISORIES_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ...SCRIPT_IDENTITY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ...PROJECT_BOARD_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ...M2_QUALIFICATION_GATEWAY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
@@ -268,9 +274,9 @@ export async function assertGatewayCloseoutBoundary(db) {
     from pg_proc p where p.pronamespace='public'::regnamespace
     and ($3 or p.proname not like 'clued\\_%') -- B5b: old-name shims coexist; the boundary is the new names
     and ($2::boolean=false or p.prosecdef) and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role,definersOnly,await isLegacy(db)])).rows.map(r=>r.signature.replace(/^public\./,'')
-    // A chain replayed on the old names creates the project board pair and the M2 qualification pair under clued_; neither
+    // A chain replayed on the old names creates the project board pair, the M2 qualification pair and the client advisories trio under clued_; neither
     // name is in legacy-name-tokens.json (both are newer than the rename), so read them back here.
-    .replace(/^clued_(?=project_board_key_)/,'whimwren_').replace(/^clued_(?=model_m2_qualification_)/,'whimwren_')).sort();
+    .replace(/^clued_(?=project_board_key_)/,'whimwren_').replace(/^clued_(?=model_m2_qualification_)/,'whimwren_').replace(/^clued_(?=client_advisor)/,'whimwren_')).sort();
   const successor = (await db.query("select to_regclass('whimwren_private.ci_scan_start_keys_v1') is not null present")).rows[0].present;
   const nodeGateway = (await db.query("select to_regclass('whimwren_private.ci_node_commands_v1') is not null present")).rows[0].present;
   const dueInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.'+WORKER_DUE_SIGNATURE])).rows[0].present;
@@ -284,6 +290,7 @@ export async function assertGatewayCloseoutBoundary(db) {
   const boardRead = (await db.query('select to_regprocedure($1) is not null present', ['public.' + BOARD_READ_SIGNATURE])).rows[0].present;
   const workNext = (await db.query('select to_regprocedure($1) is not null present', ['public.' + WORK_NEXT_SIGNATURE])).rows[0].present;
   const workReview = (await db.query('select to_regprocedure($1) is not null present', ['public.' + WORK_REVIEW_SIGNATURES[0]])).rows[0].present;
+  const clientAdvisories = (await db.query('select to_regprocedure($1) is not null present', ['public.' + CLIENT_ADVISORIES_SIGNATURES[0]])).rows[0].present;
   const projectBoard = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PROJECT_BOARD_SIGNATURES[0]])).rows[0].present;
   const m2Issued = (await db.query('select to_regprocedure($1) is not null present',
     ['public.whimwren_model_m2_qualification_issue_candidate(text,jsonb)'])).rows[0].present;
@@ -291,7 +298,7 @@ export async function assertGatewayCloseoutBoundary(db) {
     [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
   const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
-    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(responseReminders ? [RESPONSE_REMINDERS_SIGNATURE] : []), ...(boardRead ? [BOARD_READ_SIGNATURE] : []), ...(workNext ? [WORK_NEXT_SIGNATURE] : []), ...(workReview ? WORK_REVIEW_SIGNATURES : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
+    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(rulesBrief ? [RULES_BRIEF_SIGNATURE] : []), ...(responseReminders ? [RESPONSE_REMINDERS_SIGNATURE] : []), ...(boardRead ? [BOARD_READ_SIGNATURE] : []), ...(workNext ? [WORK_NEXT_SIGNATURE] : []), ...(workReview ? WORK_REVIEW_SIGNATURES : []), ...(clientAdvisories ? CLIENT_ADVISORIES_SIGNATURES : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : []),
     ...(scriptIdentity ? SCRIPT_IDENTITY_SIGNATURES : []), ...(projectBoard ? PROJECT_BOARD_SIGNATURES : []),
     ...(m2Issued ? M2_QUALIFICATION_GATEWAY_SIGNATURES : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,

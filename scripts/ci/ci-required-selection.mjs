@@ -143,7 +143,7 @@ export const MIGRATION_DB_TESTS = ['apps/whimwren-cloud/tests/ci-scan-start-nati
 const AUTHORIZATION_DB_TESTS = [
   'agent-messages-db', 'all-contexts-authorization-db', 'all-contexts-authorization-locks-db', 'authorization-closeout', 'authorization-end-to-end',
   'authorization-expiry-db', 'authorization-migration-chain', 'authorization-roles-db', 'checkpoint-backlog-controls-db', 'checkpoint-idempotency-db',
-  'checkpoint-replay-receipt-db', 'checkpoint-session-renewal-db', 'connection-authorization-db', 'connection-permission-request-db',
+  'checkpoint-replay-receipt-db', 'checkpoint-session-renewal-db', 'client-advisories-db', 'connection-authorization-db', 'connection-permission-request-db',
   'context-archive-structure-db', 'context-ownership-db', 'context-v2-terminal-restore-db', 'currentness-admission-db', 'currentness-record-fence-db', 'currentness-retained-all',
   'currentness-work-claims-db', 'dataset-split-native-grant-binding-successor-db', 'dataset-split-native-grant-correction-db',
   'dataset-split-native-grant-currentness-scope-db', 'decision-supersede-schema-guard-db', 'event-carrier-block-reasons-db',

@@ -4,8 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const SHA = /^[0-9a-f]{40}$/;
-// Snapshots live in the current folder; the previous folder is read until the published history has moved.
-const SNAPSHOT_ROOTS = ["artifacts/whimwren-two-level-snapshots", "artifacts/clued-two-level-snapshots"];
+const SNAPSHOT_ROOTS = ["artifacts/whimwren-two-level-snapshots"];
 const MANIFEST_PATH = "memory/manifest.json";
 
 function fail(code) {

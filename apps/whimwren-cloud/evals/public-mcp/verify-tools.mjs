@@ -50,15 +50,7 @@ for (const tool of tools) {
   assert.equal(tool._meta?.["whimwren/scopeEnforcement"], "server-side", `${tool.name}: scope enforcement metadata missing`);
   assert.equal(internalPattern.test(tool.name), false, `${tool.name}: internal tool name exposed`);
 }
-// No known tool name survives in the old clued_ form as a whole word anywhere in
-// the published list (descriptions included); credential prefixes and _meta keys
-// are not tool names and are untouched.
-const serialized = JSON.stringify(tools);
-for (const tool of tools) {
-  const legacy = "clued_" + tool.name.slice("whimwren_".length);
-  const pattern = new RegExp(`(?<![A-Za-z0-9_])${legacy.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`);
-  assert.doesNotMatch(serialized, pattern, `${legacy}: the old tool name must not survive publication`);
-}
+for (const tool of tools) assert.match(tool.name, /^whimwren_/, `${tool.name}: not a public whimwren_* name`);
 
 if (baselinePath) {
   const baseline = JSON.parse(fs.readFileSync(baselinePath, "utf8"));

@@ -41,6 +41,11 @@ const RPC_TIMEOUT_MS = 10_000;
 const TTL_SECONDS = 300;
 const DUE_RPC = "whimwren_owner_notify_due_v1";
 const REPORT_RPC = "whimwren_owner_notify_report_v1";
+// Client advisories batch 1: high-severity advisories push once per
+// occurrence through the same subscriptions/VAPID pair (migration
+// 20270101193000). Same due/report envelope as owner requests.
+const ADVISORY_DUE_RPC = "whimwren_client_advisory_notify_due_v1";
+const ADVISORY_REPORT_RPC = "whimwren_client_advisory_notify_report_v1";
 
 function warn(event: string, fields: Record<string, unknown> = {}) {
   console.warn(JSON.stringify({ event, ...fields }));
@@ -91,6 +96,51 @@ function readRequests(value: unknown): OwnerNotifyRequest[] {
     object(request) && typeof request.request_id === "string" && request.notice !== undefined);
 }
 
+// Push one due list to its devices and report the outcome; shared by owner
+// requests and high-severity client advisories.
+async function pushDue(
+  env: OwnerNotifyEnv, token: string, requests: OwnerNotifyRequest[],
+  keys: VapidKeys, subject: string, reportRpc: string,
+): Promise<{ requests: number; sent: number; gone: number }> {
+  const results: OwnerNotifyReport[] = [];
+  let sent = 0;
+  let gone = 0;
+  for (const request of requests) {
+    const devices = Array.isArray(request.devices) ? request.devices.filter((device): device is PushTarget =>
+      object(device) && typeof device.endpoint === "string" && typeof device.p256dh === "string" && typeof device.auth === "string") : [];
+    if (devices.length === 0) continue;
+    const payload = { request_id: request.request_id, notice: request.notice };
+    const ok: string[] = [];
+    const dead: string[] = [];
+    const errors: string[] = [];
+    for (const device of devices) {
+      try {
+        const answer = await sendPush(device, payload, keys, { subject, ttl: TTL_SECONDS });
+        if (answer.ok) ok.push(device.endpoint);
+        else if (answer.gone) dead.push(device.endpoint);
+        else {
+          errors.push(answer.error ?? `push_${answer.status}`);
+          warn("owner_notify_push_failed", { request_id: request.request_id, status: answer.status });
+        }
+      } catch {
+        errors.push("push_failed");
+        warn("owner_notify_push_failed", { request_id: request.request_id });
+      }
+    }
+    sent += ok.length;
+    gone += dead.length;
+    results.push({ request_id: request.request_id, ok, gone: dead, error: errors[0] ?? null });
+  }
+  if (results.length > 0) {
+    try {
+      await rpc(env, token, reportRpc, { results });
+    } catch {
+      warn("owner_notify_report_unavailable");
+    }
+  }
+  return { requests: results.length, sent, gone };
+}
+
 export async function runOwnerNotifyScheduled(env: OwnerNotifyEnv): Promise<{ status: string; requests?: number; sent?: number; gone?: number }> {
   const token = env.WHIMWREN_DB_GATEWAY_TOKEN?.trim();
   if (!token) {
@@ -113,43 +163,19 @@ export async function runOwnerNotifyScheduled(env: OwnerNotifyEnv): Promise<{ st
       return { status: "unavailable" };
     }
     const keys = readVapid(object(due) ? due.vapid : null, local);
-    const results: OwnerNotifyReport[] = [];
-    let sent = 0;
-    let gone = 0;
-    for (const request of requests) {
-      const devices = Array.isArray(request.devices) ? request.devices.filter((device): device is PushTarget =>
-        object(device) && typeof device.endpoint === "string" && typeof device.p256dh === "string" && typeof device.auth === "string") : [];
-      if (devices.length === 0) continue;
-      const payload = { request_id: request.request_id, notice: request.notice };
-      const ok: string[] = [];
-      const dead: string[] = [];
-      const errors: string[] = [];
-      for (const device of devices) {
-        try {
-          const answer = await sendPush(device, payload, keys, { subject, ttl: TTL_SECONDS });
-          if (answer.ok) ok.push(device.endpoint);
-          else if (answer.gone) dead.push(device.endpoint);
-          else {
-            errors.push(answer.error ?? `push_${answer.status}`);
-            warn("owner_notify_push_failed", { request_id: request.request_id, status: answer.status });
-          }
-        } catch {
-          errors.push("push_failed");
-          warn("owner_notify_push_failed", { request_id: request.request_id });
-        }
-      }
-      sent += ok.length;
-      gone += dead.length;
-      results.push({ request_id: request.request_id, ok, gone: dead, error: errors[0] ?? null });
+    const pushed = await pushDue(env, token, requests, keys, subject, REPORT_RPC);
+    // High-severity client advisories ride the same tick and devices; a
+    // failure here (older database, gateway down) never masks owner requests.
+    let advisory = { requests: 0, sent: 0, gone: 0 };
+    try {
+      const advisoryDue = await rpc(env, token, ADVISORY_DUE_RPC, { vapid: local });
+      advisory = await pushDue(env, token, readRequests(advisoryDue),
+        readVapid(object(advisoryDue) ? advisoryDue.vapid : null, keys), subject, ADVISORY_REPORT_RPC);
+    } catch {
+      warn("client_advisory_notify_unavailable");
     }
-    if (results.length > 0) {
-      try {
-        await rpc(env, token, REPORT_RPC, { results });
-      } catch {
-        warn("owner_notify_report_unavailable");
-      }
-    }
-    return { status: "ok", requests: results.length, sent, gone };
+    return { status: "ok", requests: pushed.requests + advisory.requests,
+      sent: pushed.sent + advisory.sent, gone: pushed.gone + advisory.gone };
   } catch {
     // The interface is not there yet (an older database) or the gateway is down: log once and try again next minute.
     warn("owner_notify_due_unavailable");

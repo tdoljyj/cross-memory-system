@@ -296,9 +296,15 @@ for (const transport of ['REST', 'MCP']) {
         assert.deepEqual(body.p_input, spec.args);
         return Response.json(resume);
       }
-      assert.equal(url, `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_work_claims_active_v1`);
-      assert.deepEqual(body.p_input, { scope: 'global' });
-      return Response.json(active);
+      if (url === `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_work_claims_active_v1`) {
+        assert.deepEqual(body.p_input, { scope: 'global' });
+        return Response.json(active);
+      }
+      // Client advisories batch 1: no client_report, so the sync alone.
+      assert.equal(url, `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_client_advisories_sync_v1`);
+      assert.equal(body.p_input.action, 'sync');
+      assert.equal(body.p_input.report_present, false);
+      return Response.json({ status: 'ok', advisories: [] });
     };
     try {
       const response = await worker.fetch(request(spec, transport), { ...env, WHIMWREN_WORK_CLAIMS_V1: 'true' }, ctx);
@@ -307,14 +313,17 @@ for (const transport of ['REST', 'MCP']) {
       assert.deepEqual(calls, [
         `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_mcp_restore`,
         `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_work_claims_active_v1`,
+        `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_client_advisories_sync_v1`,
       ]);
       assert.equal(hashes[0], hashes[1], 'the fold-in uses the same authenticated binding');
+      assert.equal(hashes[0], hashes[2], 'the advisory sync uses the same authenticated binding');
       const body = JSON.parse(text);
       const data = transport === 'REST' ? body : body.result.structuredContent;
       if (transport === 'MCP') {
         assert.equal(body.result.isError, false);
         assert.deepEqual(JSON.parse(body.result.content[0].text), data);
       }
+      assert.deepEqual(data.client_advisories, []);
       assert.equal(data.active_work_claim_count, 1);
       assert.equal(data.active_work_claims[0].claim_id, CLAIM);
       assert.equal(data.active_work_claims[0].holder_binding_id, FROM);
