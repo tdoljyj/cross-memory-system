@@ -74,7 +74,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
     const bad = new Set(), arrivedAt = new Map(), landedAt = new Map(), kickedAt = new Map();
     // 漂移链：origin[重推 PR] = 原 PR；driftOf[漂移 PR] = 它改了谁的文件；returnedAt/commentsOk 记退回与退回评论。
     const origin = new Map(), driftOf = new Map(), returnedAt = new Map(), authorDue = new Set();
-    let commentsOk = 0, lostEv = 0;
+    let commentsOk = 0, lostEv = 0, driftOwed = 0;
     // 事件表：arrive / check / wake / tick，按虚拟时刻取最早。
     const Q = [];
     const push = (t, kind, data = {}) => { Q.push({ t: Math.round(t), kind, ...data }); Q.sort((a, b) => a.t - b.t); };
@@ -99,7 +99,8 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
       }
     }
     let runnerMin = 0;
-    // 推到暂存的 S：四个整套单作业陆续完成（migration-verify 可能卡死到 30.3 分判 cancelled，ci-suites 可能抖红）。
+    // 推到暂存的 S：四个整套单作业陆续完成（migration-verify 可能卡死到 30.3 分判 cancelled）。ci-suites 的偶发（P_FLAKY）由作业内
+    // 整条再跑消化，S 上记绿（PLAN-train-fail-fast-20261203 R4：列车不再为终结红做批级重跑）；坏 PR 仍是带终结步骤的红。
     const decide = (testSha) => {
       const list = w.checks.get(testSha) ?? [];
       const hasBad = (w.stagedMembers.at(-1) ?? []).some((pr) => bad.has(pr));
@@ -107,7 +108,11 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
         const wait = Math.min(3, -Math.log(1 - rnd()) * .5);
         let dur = model(c.name), concl = 'success';
         if (c.name === 'migration-verify' && rnd() < P_HANG) { dur = HANG_AT; concl = 'cancelled'; }
-        else if (c.name === 'ci-suites' && (hasBad || rnd() < P_FLAKY)) concl = hasBad ? 'failure' : 'flaky';
+        else if (c.name === 'ci-suites' && (hasBad || rnd() < P_FLAKY)) {
+          // 作业内整条再跑一遍确认：坏 PR 再跑仍红（终结红），偶发再跑转绿；两种都多花一遍的时长。
+          dur *= 2;
+          concl = hasBad ? 'failure' : 'success';
+        }
         runnerMin += dur;
         push(vnow + (wait + dur) * MIN, 'check', { sha: testSha, id: c.id, concl });
       }
@@ -115,17 +120,17 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
     const finishCheck = (ev) => {
       const c = (w.checks.get(ev.sha) ?? []).find((x) => x.id === ev.id);
       if (!c || c.status === 'completed') return;
-      const red = ev.concl === 'failure' || ev.concl === 'flaky';
+      const red = ev.concl === 'failure';
       Object.assign(c, { status: 'completed', conclusion: red ? 'failure' : ev.concl, completed_at: iso(vnow),
         steps: red ? [{ name: 'Confirm merge train test failure', status: 'completed', conclusion: 'success' }] : [] });
-      c._flaky = ev.concl === 'flaky';
       const sameRun = w.checks.get(ev.sha).filter((x) => (x.platform === 'windows') === (c.platform === 'windows'));
       // 一个平台的运行全结束：workflow_run 事件触发一拍（块 F 起红没有宽限，当拍处理）。
       if (sameRun.every((x) => x.status === 'completed')) {
         wantTick(vnow + 5000, 'workflow_run:' + (c.platform === 'windows' ? 'windows' : 'linux'));
       }
     };
-    // 重跑失败作业：那一次 attempt 的失败/取消检查重新在跑，按模型再排一次完成（flaky 的这次跑绿；卡死的按 P_HANG 重掷）。
+    // 重跑失败作业（只剩无结论的那些会被重跑，如卡死判 cancelled）：那一次 attempt 的失败/取消检查重新在跑，按模型再排一次完成
+    // （卡死的按 P_HANG 重掷）。
     const origRerun = w.github.rerunTrainRun, origReadRun = w.github.readTrainRun;
     w.github.rerunTrainRun = async (a) => {
       const before = [...w.checks.values()].flat().filter((c) => ['failure', 'cancelled', 'timed_out'].includes(c.conclusion)).map((c) => c.id);
@@ -133,7 +138,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
       for (const [testSha, list] of w.checks) for (const c of list) if (before.includes(c.id) && c.status === 'in_progress') {
         const d = model(c.name);
         runnerMin += d;
-        const concl = c._flaky ? 'success' : c.name === 'migration-verify' ? (rnd() < P_HANG ? 'cancelled' : 'success') : 'failure';
+        const concl = c.name === 'migration-verify' ? (rnd() < P_HANG ? 'cancelled' : 'success') : 'failure';
         push(vnow + d * MIN, 'check', { sha: testSha, id: c.id, concl });
       }
       return r;
@@ -224,9 +229,13 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
           arrivedAt.set(pr, vnow);
           if (rnd() < P_BAD) bad.add(pr);
           // 漂移到达（附录 C）：队首未落地的 PR 改一个 scripts/ci/ 文件，本 PR 改同一个文件的不同 blob，构成真实漂移。
+          // 抽中漂移而前面没有未落地的 PR（队空）时欠着，记到下一个前面有 PR 的到达上：漂移率按到达算，不随列车快慢漏掉
+          // （R4 去掉批级重跑后队更浅，固定种子下抽中的漂移常落在队空时，场景就没漂移可演）。
           if (DRIFT) {
             const ahead = w.queued.filter((x) => !landedAt.has(x.pr));
-            if (rnd() < DRIFT && ahead.length) {
+            if (rnd() < DRIFT) driftOwed++;
+            if (driftOwed > 0 && ahead.length) {
+              driftOwed--;
               const a = ahead[0].pr, f = 'scripts/ci/f' + pr + '.mjs';
               headFiles[a] = { ...(headFiles[a] ?? {}), [f]: 'blob a' + a };
               headFiles[pr] = { [f]: 'blob b' + pr };
