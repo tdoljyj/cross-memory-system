@@ -206,13 +206,10 @@ test('release CLI checks projection state before and after deployment', async (t
       stale_since: new Date(Date.now() - age).toISOString(), source_digest_status: 'not_applicable', ...patch });
     return snapshot;
   };
-  const healthyStatus = (patch = {}) => ({ schema: 'clued.projection-watchdog-status/v1',
-    observed_at: '2026-12-04T03:00:01.000+00:00', status: 'OK', incident_started_at: null, active_keys: [],
-    last_seen_at: '2026-12-04T03:00:00.123+00:00', pending_event_count: 0, ...patch });
   const run = async (mode, snapshots, overrides = {}) => {
     await rm(evidence, { force: true });
     await writeFile(reads, '');
-    await json(db, { history, frontier, snapshots, reads, status: healthyStatus(), ...overrides });
+    await json(db, { history, frontier, snapshots, reads, ...overrides });
     const result = spawnSync(process.execPath, [path.join(scripts, 'production-release-gate.mjs'),
       mode, '--evidence-out', evidence], { cwd: app, encoding: 'utf8', timeout: 25_000,
       env: { ...process.env, CLUED_ATTESTATION_DATABASE_URL: db, GITHUB_ACTIONS: 'true',
@@ -304,52 +301,16 @@ test('release CLI checks projection state before and after deployment', async (t
       blocked(await run('--post-deploy', [snapshot]), 'projection_not_current:' + key);
     }
   });
-  // Task 0acec439: the gate records the watchdog's stored verdict. It is evidence
-  // only: no status, and no failure to read it, decides whether a release passes.
-  await t.test('凭据带 watchdog 状态并打印一行；异常与读取失败都只记录、不挡发布', async () => {
-    const statusLines = result => result.stderr.split(/\r?\n/).filter(line => line.startsWith('projection_watchdog_status:'));
+  // Task 0acec439 (PLAN-projection-watchdog-20261204 §3, T2): the watchdog is
+  // retired, so the gate reads only the snapshot. The fixture fails any read of
+  // the old status function.
+  await t.test('不读 watchdog 状态：凭据无该字段，日志无该行', async () => {
     for (const mode of ['--pre-deploy', '--post-deploy']) {
-      const ok = await run(mode, [current()]);
-      passed(ok);
-      assert.deepEqual(ok.receipt.projection_watchdog_status, { status: 'OK', incident_started_at: null,
-        active_keys: [], pending_event_count: 0, last_seen_at: '2026-12-04T03:00:00.123+00:00',
-        observed_at: ok.receipt.projection_watchdog_status.observed_at });
-      assert.ok(Number.isFinite(Date.parse(ok.receipt.projection_watchdog_status.observed_at)));
-      assert.deepEqual(statusLines(ok), ['projection_watchdog_status: status=OK incident_started_at=- ' +
-        'active_keys=- pending_event_count=0 last_seen_at=2026-12-04T03:00:00.123+00:00'], ok.stderr);
-
-      const anomaly = healthyStatus({ status: 'ANOMALY', incident_started_at: '2026-12-03T14:00:00+00:00',
-        active_keys: ['heartbeat:stale', 'tenants:unserved'], pending_event_count: 2 });
-      const flagged = await run(mode, [current()], { status: anomaly });
-      passed(flagged);
-      assert.equal(flagged.receipt.projection_watchdog_status.status, 'ANOMALY');
-      assert.equal(flagged.receipt.projection_watchdog_status.incident_started_at, '2026-12-03T14:00:00+00:00');
-      assert.deepEqual(flagged.receipt.projection_watchdog_status.active_keys, ['heartbeat:stale', 'tenants:unserved']);
-      assert.equal(flagged.receipt.projection_watchdog_status.pending_event_count, 2);
-      assert.deepEqual(flagged.receipt.warnings, []);
-      assert.deepEqual(statusLines(flagged), ['projection_watchdog_status: status=ANOMALY ' +
-        'incident_started_at=2026-12-03T14:00:00+00:00 active_keys=heartbeat:stale,tenants:unserved ' +
-        'pending_event_count=2 last_seen_at=2026-12-04T03:00:00.123+00:00'], flagged.stderr);
-
-      // Before migrate mode applies the function (undefined_function), or with no
-      // grant (insufficient_privilege): the rest of the read-only transaction stands.
-      for (const code of ['42883', '42501']) {
-        const missing = await run(mode, [current()], { statusError: code });
-        passed(missing);
-        assert.deepEqual(missing.receipt.projection_watchdog_status, { error: 'watchdog_status_unavailable', code });
-        assert.equal(missing.receipt.projection_revisions.length, 2);
-        assert.deepEqual(statusLines(missing), [`projection_watchdog_status: unavailable code=${code}`], missing.stderr);
-      }
-      const unreadable = await run(mode, [current()], { status: null });
-      passed(unreadable);
-      assert.deepEqual(unreadable.receipt.projection_watchdog_status,
-        { error: 'watchdog_status_unavailable', code: 'invalid_result' });
-
-      // A real gate failure still reports exactly its own reasons.
-      const both = await run(mode, [current()], { statusError: '42883', frontier: '' });
-      blocked(both, 'frontier_uses_old_selector');
-      assert.doesNotMatch(both.stderr, /production_release_blocked:.*watchdog_status/);
-      assert.deepEqual(statusLines(both), ['projection_watchdog_status: unavailable code=42883'], both.stderr);
+      const result = await run(mode, [current()]);
+      passed(result);
+      assert.equal(Object.hasOwn(result.receipt, 'projection_watchdog_status'), false);
+      assert.equal(result.receipt.projection_revisions.length, 2);
+      assert.doesNotMatch(result.stderr, /^projection_watchdog_status:/m);
     }
   });
 });

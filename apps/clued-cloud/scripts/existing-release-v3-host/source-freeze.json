@@ -3,7 +3,7 @@
   "revision": 8,
   "status": "AUTHOR_CHECKED_DISABLED_CANDIDATE_NOT_QUALIFIED_OR_INSTALLED",
   "predecessorSourceFreezeSha256": "75e8840f76f9a8e6a795b158107d7cce795bd592e9f01e3147722f5ed4801b2f",
-  "packageManifestSha256": "886a73337a6fcce9266b9afa7580dd10c33a50e64cb39065e10486a67ed1b5fd",
+  "packageManifestSha256": "39705672a485658219ab6b9d7d96f2e4309d1e854e91cbc84d2a24bd7ee4f9d3",
   "sourceFiles": {
     "README.md": {
       "bytes": 17871,
@@ -35,15 +35,15 @@
     },
     "offline-checks-v7.mjs": {
       "bytes": 8317,
-      "sha256": "cab9280b8ef2a050c418fa9351da9006cb0a5a80423739d33419cb01b4637445"
+      "sha256": "50dd2a9a714387b234138c2f3ab45cd95929b80181c52e6ec95972bb754cbd57"
     },
     "offline-source-checks.json": {
       "bytes": 1055,
-      "sha256": "a9096dbbf3b542ea1845aa55e04f00cddf31e2575c1da46324614d9e48cd37a0"
+      "sha256": "a22d94f67e54515fa49e345a9904fd60d8ee7974b24d331a5d342daf81caf0a0"
     },
     "package-manifest.json": {
       "bytes": 1811,
-      "sha256": "886a73337a6fcce9266b9afa7580dd10c33a50e64cb39065e10486a67ed1b5fd"
+      "sha256": "39705672a485658219ab6b9d7d96f2e4309d1e854e91cbc84d2a24bd7ee4f9d3"
     },
     "payload/release/existing-release-entry-v1/fixed-currentness-ports.mjs": {
       "bytes": 5610,
@@ -59,7 +59,7 @@
     },
     "payload/release/existing-release-entry-v1/v3/existing-stages.mjs": {
       "bytes": 20467,
-      "sha256": "f1f3653d67cce207db4dc4d551b6fa9e94cfe4340a567ddaf5a1899c94817cc5"
+      "sha256": "c8ee412f2e47cf3b7d5085f2ed3a0987aea9e1e50fea20cb9785221a4b9e315e"
     },
     "payload/release/linux-process-manager.mjs": {
       "bytes": 28776,
@@ -95,7 +95,7 @@
     },
     "v7-to-v8-executable.patch": {
       "bytes": 4376,
-      "sha256": "2349459ed9c4d89c020f625e714de539985326ac963a6b39720f10adfd0052cf"
+      "sha256": "ce5e71a6d6f18ab1e09936ba5158eba7ccbfbc5f457ad9084db0fd982b5d875a"
     }
   }
 }

@@ -348,8 +348,9 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
         and p.proargnames && array['p_token_hash','p_issuer_hash']::text[] order by signature`)).rows
         .filter(r => mentioned.has(r.proname) && !excluded.has(r.proname) && !r.proname.startsWith('clued_p5_'))
         .map(r => 'public.' + r.signature);
-      // This historical migration predates the on-demand scheduler. The
-      // heartbeat RPC remains in the database until its separate retirement.
+      // This historical migration predates the on-demand scheduler, so its
+      // manifest still grants the heartbeat RPC that a later migration retires
+      // (20261204230000_projection_watchdog_retire_v1; checked after the whole chain below).
       const heartbeat = 'public.clued_mcp_projection_refresh_heartbeat(text,jsonb)';
       assert.ok(!expected.includes(heartbeat), 'the Worker no longer calls the heartbeat RPC');
       assert.deepEqual(signatures, [...expected, heartbeat].sort());
@@ -503,6 +504,17 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
         await migrator.query(await fs.readFile(path.join(root,'supabase/migrations',name),'utf8'));
       }
       await assertAuthorizationSuccessorBoundary(admin,authorizationBefore);
+    });
+    // Task 0acec439 (PLAN-projection-watchdog-20261204 §3, T3): with every
+    // migration applied, the retired heartbeat RPC no longer exists, and nothing
+    // left in the gateway's grants names it.
+    await t.test('after the whole chain the gateway holds no grant on the retired heartbeat RPC',async()=>{
+      assert.deepEqual((await admin.query(`select
+          pg_catalog.to_regprocedure('public.clued_mcp_projection_refresh_heartbeat(text,jsonb)') is not null as rpc,
+          exists(select from pg_catalog.pg_proc p join lateral pg_catalog.aclexplode(p.proacl) a
+            on a.grantee='clued_worker_gateway'::regrole
+            where p.proname='clued_mcp_projection_refresh_heartbeat') as gateway_grant`)).rows[0],
+      {rpc:false,gateway_grant:false});
     });
     await t.test('Native sources_v1 reduction rejects the observed old flat protocol, enforces CAS and preserves untargeted consent',async()=>{
       await allowTestIssuerCredentials(admin);

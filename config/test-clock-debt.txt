@@ -165,7 +165,6 @@ apps/clued-cloud/tests/project-invitations-ui.test.mjs
 apps/clued-cloud/tests/project-lifecycle-successor-v2-db.test.mjs
 apps/clued-cloud/tests/project-list-authorization-db.test.mjs
 apps/clued-cloud/tests/projection-refresh-pipeline-db.test.mjs
-apps/clued-cloud/tests/projection-watchdog.test.mjs
 apps/clued-cloud/tests/public-mcp-isolated-server.test.mjs
 apps/clued-cloud/tests/raw-binding-fallback-db.test.mjs
 apps/clued-cloud/tests/record-update-field-merge-db.test.mjs

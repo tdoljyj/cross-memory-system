@@ -253,13 +253,13 @@ export async function checkWorkerDue(t, db) {
       }
     } finally { await db.query('rollback'); }
   });
-  await t.test('watchdog builder service follows the tenant and exact active grant with no heartbeat', async () => {
+  await t.test('watchdog builder service follows the tenant and exact active grant, and the snapshot has no heartbeat', async () => {
     await db.query(`insert into clued_private.projection_invalidation_heads(user_id,target_scope,projection_key,invalidation_revision)
       select $1,'global',k,1 from unnest(array['global.priority_frontier','global.__aggregate__']) k
       on conflict do nothing`, [user]);
     const served = async () => {
       const snapshot = await value('select clued_watchdog.projection_watchdog_snapshot() v');
-      assert.equal(snapshot.heartbeat, null);
+      assert.equal(Object.hasOwn(snapshot, 'heartbeat'), false);
       return Object.fromEntries(snapshot.projections.filter(row => row.tenant_key===sha(user)).map(row => [row.projection_key,row.builder_served]));
     };
     assert.deepEqual(await served(), {'global.priority_frontier':true,'global.__aggregate__':false});

@@ -46,13 +46,10 @@ class Client {
       return { rows: [{ snapshot: snapshots[Math.min(readIndex++, snapshots.length - 1)] }] };
     }
     if (sql.includes('projection_watchdog_status_v1()')) {
-      // The gate reads the status only inside its read-only transaction.
-      if (this.transaction !== 'open') throw new Error('status_read_outside_read_only_transaction');
-      if (this.fixture.statusError) {
-        this.transaction = 'aborted';
-        throw Object.assign(new Error('synthetic status failure'), { code: this.fixture.statusError });
-      }
-      return { rows: [{ status: this.fixture.status }] };
+      // Retired (Task 0acec439): the gate must never read the watchdog's stored
+      // verdict. A read fails as PostgreSQL would once the function is dropped.
+      if (this.transaction) this.transaction = 'aborted';
+      throw Object.assign(new Error('watchdog_status_retired'), { code: '42883' });
     }
     throw new Error('unrecognized_fixture_query');
   }

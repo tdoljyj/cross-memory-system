@@ -97,6 +97,26 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
 // grantor, so the ACL text is unchanged); the closeout still checks every
 // other function, role and ACL exactly. Before the successors this is a plain
 // replay.
+// 20261204230000_projection_watchdog_retire_v1 drops the refresh heartbeat RPC,
+// one of the sealed closeout's 80 Worker signatures (Task 0acec439). The
+// closeout requires every manifest function, so where it is retired a stand-in
+// of the manifest's shape (owned by postgres, SECURITY DEFINER, executable by
+// the gateway only) exists for the closeout's run and is dropped after it.
+export const RETIRED_WORKER_SIGNATURES = ['clued_mcp_projection_refresh_heartbeat(text,jsonb)'];
+const HEARTBEAT_STAND_IN = `create function public.clued_mcp_projection_refresh_heartbeat(p_token_hash text,p_input jsonb)
+    returns jsonb language sql security definer set search_path='' as 'select null::jsonb';
+  alter function public.clued_mcp_projection_refresh_heartbeat(text,jsonb) owner to postgres;
+  revoke all on function public.clued_mcp_projection_refresh_heartbeat(text,jsonb) from public;
+  grant execute on function public.clued_mcp_projection_refresh_heartbeat(text,jsonb) to ${GATEWAY_ROLE}`;
+export async function withRetiredWorkerStandIns(db, body) {
+  const retired = (await db.query('select to_regprocedure($1) is null retired', ['public.' + RETIRED_WORKER_SIGNATURES[0]])).rows[0].retired;
+  if (retired) await db.query(HEARTBEAT_STAND_IN);
+  try {
+    return await body();
+  } finally {
+    if (retired) await db.query('drop function public.' + RETIRED_WORKER_SIGNATURES[0]);
+  }
+}
 export async function replayGatewayCloseout(db, closeoutSql) {
   const present = [];
   for (const [signature, role] of CLOSEOUT_SUCCESSOR_GRANTS) {
@@ -106,7 +126,7 @@ export async function replayGatewayCloseout(db, closeoutSql) {
   }
   for (const [signature, role] of present) await db.query(`revoke execute on function ${signature} from ${role}`);
   try {
-    return await db.query(closeoutSql);
+    return await withRetiredWorkerStandIns(db, () => db.query(closeoutSql));
   } finally {
     for (const [signature, role] of present) await db.query(`grant execute on function ${signature} to ${role}`);
   }
@@ -120,7 +140,9 @@ export async function assertGatewayCloseoutBoundary(db) {
   const dueInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.'+WORKER_DUE_SIGNATURE])).rows[0].present;
   const mergeEventInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PR_MERGED_EVENT_SIGNATURE])).rows[0].present;
   const renewInstalled = (await db.query("select to_regclass('clued_private.ci_connection_renewals_v1') is not null present")).rows[0].present;
-  const expected = [...WORKER_SIGNATURES, ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
+  const retired = (await db.query(`select array(select s from unnest($1::text[]) s where to_regprocedure('public.'||s) is null) retired`,
+    [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
+  const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
     ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,
