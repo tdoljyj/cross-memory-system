@@ -506,6 +506,7 @@ Case 'lifecycle:maintenance RPC status, consent and replay' {
     param($request)
     $wire.commands += $request.command
     if ($wire.mode -ceq 'missing') { throw 'FLEET_MAINTENANCE_REQUEST_FAILED' }
+    if ($wire.mode -ceq 'refuse-write' -and $request.command -ceq 'verify_started') { throw 'FLEET_MAINTENANCE_REQUEST_FAILED' }
     if ($request.command -cne 'status') {
       $wire.writes++
       Yes ($request.operation_id -ceq ([Guid]$ctx.operationId).ToString('D') -and $request.grant_id -ceq $ctx.grantId) 'lifecycle:write-binds-grant-operation'
@@ -547,9 +548,20 @@ Case 'lifecycle:maintenance RPC status, consent and replay' {
   $answer = Invoke-FleetMaintenance 'before-remove' $ctx -Send $send -Wait $wait -Now $clock
   Yes ($answer.code -ceq 'FLEET_MAINTENANCE_STALE_DRAIN') 'lifecycle:old-delisted-ready-is-refused'
   $wire.mode = 'verify'; $wire.clock = $start.AddMinutes(30)
+  # Task d9f98014: a fake resident tree; after verify_started is accepted the responses directory must carry the one-shot
+  # selfcheck-due marker (src/selfcheck.mjs#SELFCHECK_DUE_FILE), a refused verify_started must not leave one.
+  $fakeCi = Join-Path $env:TEMP ('clued-selfcheck-due-' + [Guid]::NewGuid().ToString('N'))
+  $FleetResources.ciRoot = $fakeCi
+  $responses = Join-Path $fakeCi 'resident\upgrade\mailbox\responses'
+  [void][IO.Directory]::CreateDirectory($responses)
   $answer = Invoke-FleetMaintenance 'before-return' $ctx -Send $send -Wait $wait -Now $clock
   # The server's verify_started_at + 45 minutes only alerts; each call waits its own window (a rerun is not refused at once).
   Yes ($answer.code -ceq 'FLEET_MAINTENANCE_VERIFY_TIMEOUT' -and $wire.clock -eq $start.AddMinutes(75)) 'lifecycle:return-wait-is-this-call-not-the-server-verify-start'
+  Yes ([IO.File]::Exists((Join-Path $responses 'selfcheck-due'))) 'lifecycle:accepted-verify-started-arms-the-selfcheck-marker'
+  [IO.File]::Delete((Join-Path $responses 'selfcheck-due'))
+  $wire.mode = 'refuse-write'
+  $answer = Invoke-FleetMaintenance 'before-return' $ctx -Send $send -Wait $wait -Now $clock
+  Yes ($answer.code -ceq 'FLEET_MAINTENANCE_REQUEST_FAILED' -and -not [IO.File]::Exists((Join-Path $responses 'selfcheck-due'))) 'lifecycle:refused-verify-started-leaves-no-marker'
   $wire.mode = 'returned'
   $answer = Invoke-FleetMaintenance 'before-return' $ctx -Send $send -Wait $wait -Now $clock
   Yes ($answer.ok) 'lifecycle:server-returns-node-after-verification'

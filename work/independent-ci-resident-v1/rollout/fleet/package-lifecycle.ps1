@@ -777,6 +777,19 @@ function Get-FleetNodeRpcFailure($ErrorRecord) {
 
 function Wait-FleetNodeRpcRetry([int]$Milliseconds) { Start-Sleep -Milliseconds $Milliseconds }
 
+# Task d9f98014: the one-shot "selfcheck due" marker the resident's self-check lane consumes (src/selfcheck.mjs#SELFCHECK_DUE_FILE,
+# same responses directory as selfcheck.json). Written once after the verify_started receipt was read back, so the next self-check
+# lands after the server's verify_started_at and the node returns without waiting for the next 10-minute tick. Best effort: a write
+# that fails (no resident tree, an ACL refusal) degrades to the regular cadence and never blocks the return gate.
+function Write-FleetSelfcheckDue {
+  try {
+    $dir = Join-Path $FleetResources.ciRoot 'resident\upgrade\mailbox\responses'
+    [void][IO.Directory]::CreateDirectory($dir)
+    [IO.File]::WriteAllText((Join-Path $dir 'selfcheck-due'), '')
+    return $true
+  } catch { return $false }
+}
+
 function Invoke-FleetNodeRpc($Connection, [ValidateSet('clued_ci_connection_self_v1','clued_work_verify_v1')][string]$Rpc, $InputData) {
   if ($Connection['supabaseUrl'] -cnotmatch '^https://[a-z0-9]+\.supabase\.co$' -or
       $Connection['publishableKey'] -cnotmatch '^sb_publishable_[A-Za-z0-9_-]+$' -or
@@ -915,6 +928,9 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
     if (-not $reuseDrain) {
       $response = & $Send $write
       Assert-FleetMaintenanceStatus $response $read $Context.grantId $operation
+      # Task d9f98014: after verify_started's receipt was read back, arm the resident's one-shot selfcheck so the returning
+      # node's fresh evidence lands within one lane tick instead of the next 10-minute selfcheck cycle. Never blocks the gate.
+      if ($Phase -ceq 'before-return') { $null = Write-FleetSelfcheckDue }
     }
     do {
       # The write receipt alone can be an idempotent replay. Only the current
