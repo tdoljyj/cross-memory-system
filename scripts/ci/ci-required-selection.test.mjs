@@ -4542,7 +4542,7 @@ test('--shard by seconds: the checked-in table spreads resident-node over 4 shar
   assert.ok(Math.max(...loads) <= bound, `table seconds per shard ${loads}, bound ${bound}`);
 });
 
-test('ci-shard-seconds.json is the writer\'s output: repository path -> whole seconds >= 3, keys sorted', () => {
+test('ci-shard-seconds.json is the writer\'s output: repository path -> whole seconds >= 1, keys sorted', () => {
   const text = readFileSync(selection.SHARD_SECONDS_PATH, 'utf8');
   const data = JSON.parse(text);
   assert.ok(data && typeof data === 'object' && !Array.isArray(data));
@@ -4550,7 +4550,7 @@ test('ci-shard-seconds.json is the writer\'s output: repository path -> whole se
   assert.deepEqual(keys, [...keys].sort(), 'keys sorted');
   for (const [file, seconds] of Object.entries(data)) {
     assert.match(file, /^(?!\/)[^\\]+$/, `${file}: a repository path with forward slashes`);
-    assert.ok(Number.isSafeInteger(seconds) && seconds >= 3, `${file}: ${seconds}`);
+    assert.ok(Number.isSafeInteger(seconds) && seconds >= 1, `${file}: ${seconds}`);
   }
   assert.equal(text, `${JSON.stringify(data, null, 2)}\n`, 'written as --write-shard-seconds writes it');
   // It is read only by --shard: neither every-suite selection nor the local selector files name it.
@@ -4609,7 +4609,7 @@ test('--shard by seconds: a listing command says how much of the table it hit an
   assert.match(lines[0], /^admission-self-tests: shard 1\/1; 按秒数分片，表 3 条（[0-9a-f]{12}）$/);
 });
 
-test('--write-shard-seconds: the median of each file\'s samples in the shard logs, under 3 seconds dropped, keys sorted', (t) => {
+test('--write-shard-seconds: the median of each file\'s samples in the shard logs, at least 1 second, keys sorted', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const one = path.join(temp, 'shard-1.log');
@@ -4621,11 +4621,11 @@ test('--write-shard-seconds: the median of each file\'s samples in the shard log
     'resident-node: shard-seconds {"w/z.test.mjs":20}'].join('\n'));
   const out = path.join(temp, 'table.json');
   writeFileSync(out, '{"old/gone.test.mjs":50}\n');
-  const expected = '{\n  "s/c.test.mjs": 3,\n  "w/d.test.mjs": 5,\n  "w/z.test.mjs": 20\n}\n';
+  const expected = '{\n  "s/c.test.mjs": 3,\n  "w/b.test.mjs": 2,\n  "w/d.test.mjs": 5,\n  "w/z.test.mjs": 20\n}\n';
   const lines = [];
   assert.equal(selection.writeShardSeconds([one, two], { file: out, log: (line) => lines.push(line) }), 0);
   assert.equal(readFileSync(out, 'utf8'), expected);
-  assert.match(lines.join('\n'), /3 keys written/);
+  assert.match(lines.join('\n'), /4 keys written/);
   // Nothing to write from (no shard-seconds line, an unreadable log, no log): the table stays as it was.
   const none = path.join(temp, 'none.log');
   writeFileSync(none, 'resident-node: shard 1/4\n');
@@ -4677,7 +4677,8 @@ test('the reporter uses the file wall clock ahead of the sum of its tests', asyn
 test('--write-shard-seconds takes the median of three whole-command samples', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-whole-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
-  const key = 'runner-budget-policy (.) python3 scripts/ci/validate_runner_budget_policy.py';
+  // The key spells the interpreter python on every host; the step below declares python3 (the Linux spelling).
+  const key = 'runner-budget-policy (.) python scripts/ci/validate_runner_budget_policy.py';
   const logs = [8, 40, 12].map((seconds, index) => {
     const file = path.join(temp, `round-${index}.log`);
     writeFileSync(file, `runner-budget-policy: whole-seconds ${JSON.stringify({ [key]: seconds })}\n`);

@@ -45,7 +45,7 @@
 //     (--keep also keeps the entries already listed).
 //   node scripts/ci/ci-required-selection.mjs --write-shard-seconds <log> [<log>...]
 //     rewrites ci-shard-seconds.json from file-seconds and whole-seconds job
-//     logs: each key's median, leaving out values under 3 seconds. The table packs --shard (the staging batch's
+//     logs: each timed key's median (whole seconds, at least 1). The table packs --shard (the staging batch's
 //     shard jobs in clued-required-tests*.yml) and the lanes (FABLE-ci-duration-node-side-20261124, 做法 2).
 //   node scripts/ci/ci-required-selection.mjs --run-prepush --root <tree> [--base <commit>]
 //     runs PREPUSH_COMMANDS (a few static checks, seconds) in <tree>: the push entry's check of the tree a push would
@@ -1054,7 +1054,9 @@ function shardFiles(command, argv) {
 }
 
 // Use the declared argv so placeholders such as {base} and {report} do not change the key on each job.
-const wholeShardKey = ({ id, command }) => `${id} (${command.cwd}) ${command.argv.join(' ')}`.replaceAll('\\', '/');
+// The interpreter is spelled python on every host (PYTHON is python3 on Linux, python on Windows): one key, one table entry.
+const wholeShardKey = ({ id, command }) => `${id} (${command.cwd}) ${command.argv.map((arg, at) => (at === 0 && arg === 'python3' ? 'python' : arg)).join(' ')}`
+  .replaceAll('\\', '/');
 
 // LPT over the whole plan, with ties in plan and shard-number order. Candidate additions use the loads the trusted units
 // leave behind, so an addition never changes where a trusted unit runs. Equal file keys in different commands are timed by
@@ -2939,7 +2941,8 @@ function writeKnown(id, root, env, keep, log) {
 }
 
 // Rewrite the table from file-seconds, whole-seconds and older shard-seconds lines: each key's median, rounded to whole
-// seconds, keys under 3 seconds left out. An unreadable log or no timing samples leaves the table as it was.
+// seconds (at least 1: every timed unit keeps an entry, so a unit with none was never measured). An unreadable log or no
+// timing samples leaves the table as it was.
 export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = console.log } = {}) {
   const samples = new Map();
   if (logs.length === 0) {
@@ -2982,7 +2985,7 @@ export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = conso
   const table = {};
   for (const key of [...samples.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     const seconds = median(samples.get(key));
-    if (seconds >= 3) table[key] = Math.round(seconds);
+    table[key] = Math.max(1, Math.round(seconds));
   }
   writeFileSync(file, `${JSON.stringify(table, null, 2)}\n`);
   log(`write-shard-seconds: ${Object.keys(table).length} keys written to ${path.basename(file)} (of ${samples.size} timed)`);
