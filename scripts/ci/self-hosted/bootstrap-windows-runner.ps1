@@ -22,12 +22,91 @@ param(
     [string]$RunnerSha256 = '1150692afa94e71f872017e254ea55b6eece1eece3fe7e3a6d4c93d0a1b85cfc',
 
     [switch]$RunAsService,
-    [switch]$ReplaceExisting
+    [switch]$ReplaceExisting,
+    [switch]$PrintLabels
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+function Get-OptionalProperty {
+    param($InputObject, [string]$Name)
+    if ($null -eq $InputObject) { return $null }
+    $property = $InputObject.PSObject.Properties[$Name]
+    if ($null -eq $property) { return $null }
+    return $property.Value
+}
+
+function Get-ListProperty {
+    param($InputObject, [string]$Name)
+    $value = Get-OptionalProperty -InputObject $InputObject -Name $Name
+    if ($null -eq $value) { return @() }
+    return @($value)
+}
+
+# Labels for a runner name, from node-profiles.json only: the same rule as
+# scripts/ci/runner-jit/worker.ts slotTable (required_custom_labels without the
+# OS label, capabilities, site-<site>, route label; deduplicated in that order).
+function Get-RunnerLabels {
+    param([string]$ProfilesPath, [string]$Name)
+    if (-not (Test-Path -LiteralPath $ProfilesPath)) {
+        throw "node-profiles.json not found at $ProfilesPath"
+    }
+    $data = Get-Content -LiteralPath $ProfilesPath -Raw | ConvertFrom-Json
+    $foundHost = $null
+    $foundRunner = $null
+    foreach ($hostEntry in @(Get-ListProperty -InputObject $data -Name 'hosts')) {
+        if ($null -eq $hostEntry) { continue }
+        $entries = @()
+        $entries += @(Get-OptionalProperty -InputObject $hostEntry -Name 'windows_runner')
+        $entries += @(Get-OptionalProperty -InputObject $hostEntry -Name 'linux_runner')
+        $entries += @(Get-ListProperty -InputObject $hostEntry -Name 'additional_linux_runners')
+        foreach ($runner in $entries) {
+            if ($null -eq $runner) { continue }
+            $runnerName = [string](Get-OptionalProperty -InputObject $runner -Name 'name')
+            if ($runnerName -cne $Name) { continue }
+            $state = [string](Get-OptionalProperty -InputObject $runner -Name 'state')
+            if (-not $state) { $state = [string](Get-OptionalProperty -InputObject $hostEntry -Name 'state') }
+            if ($state -eq 'retired') { continue }
+            $foundHost = $hostEntry
+            $foundRunner = $runner
+        }
+    }
+    if ($null -eq $foundRunner) {
+        throw "Runner $Name is not an active entry of $ProfilesPath."
+    }
+    $profileName = [string](Get-OptionalProperty -InputObject $foundRunner -Name 'profile')
+    if (-not $profileName) {
+        throw "Runner $Name has no profile in $ProfilesPath."
+    }
+    $allProfiles = Get-OptionalProperty -InputObject $data -Name 'runner_profiles'
+    $profile = Get-OptionalProperty -InputObject $allProfiles -Name $profileName
+    if ($null -eq $profile) {
+        throw "Unknown runner profile $profileName for runner $Name."
+    }
+    $osName = [string](Get-OptionalProperty -InputObject $profile -Name 'os')
+    $labels = New-Object System.Collections.Generic.List[string]
+    foreach ($label in @(Get-ListProperty -InputObject $profile -Name 'required_custom_labels')) {
+        $text = [string]$label
+        if ($text -eq $osName) { continue }
+        if (-not $labels.Contains($text)) { $labels.Add($text) }
+    }
+    foreach ($label in @(Get-ListProperty -InputObject $foundRunner -Name 'capabilities')) {
+        $text = [string]$label
+        if (-not $labels.Contains($text)) { $labels.Add($text) }
+    }
+    $site = [string](Get-OptionalProperty -InputObject $foundHost -Name 'site')
+    if ($site) {
+        $siteLabel = "site-$site"
+        if (-not $labels.Contains($siteLabel)) { $labels.Add($siteLabel) }
+    }
+    $route = Get-OptionalProperty -InputObject $foundRunner -Name 'route_label'
+    if ($route -is [string] -and $route.Length -gt 0 -and -not $labels.Contains($route)) {
+        $labels.Add($route)
+    }
+    return ($labels -join ',')
+}
 
 function Assert-Admin {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -37,6 +116,14 @@ function Assert-Admin {
 
 if (-not $RunnerName) {
     $RunnerName = "clued-ci-$Site-win-01"
+}
+
+$profilesPath = Join-Path $PSScriptRoot 'node-profiles.json'
+$labels = Get-RunnerLabels -ProfilesPath $profilesPath -Name $RunnerName
+
+if ($PrintLabels) {
+    Write-Output $labels
+    exit 0
 }
 
 if ($RunAsService -and -not (Assert-Admin)) {
@@ -92,7 +179,6 @@ $pythonShim = @(
 $pythonShim | Set-Content -Path (Join-Path $tools 'python.cmd') -Encoding ASCII
 $pythonShim | Set-Content -Path (Join-Path $tools 'python3.cmd') -Encoding ASCII
 
-$customLabels = @('clued', 'pool-general', 'trust-internal', "site-$Site", 'cap-python312')
 $node24Enabled = $false
 $nodeCommand = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($nodeCommand) {
@@ -105,7 +191,6 @@ if ($nodeCommand) {
             ('"' + $escapedNodeExe + '" %*')
         )
         $nodeShim | Set-Content -Path (Join-Path $tools 'node.cmd') -Encoding ASCII
-        $customLabels += 'cap-node24'
         $node24Enabled = $true
         Write-Host "Node capability OK: $nodeVersion"
         Write-Host "Pinned runner Node executable: $nodeExe"
@@ -160,7 +245,6 @@ if ([string]::IsNullOrWhiteSpace($token)) {
     throw 'Registration token was empty.'
 }
 
-$labels = $customLabels -join ','
 $args = @(
     '--unattended',
     '--url', $RepositoryUrl,

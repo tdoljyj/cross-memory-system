@@ -453,6 +453,35 @@ class CluedCiHealthTests(unittest.TestCase):
         )
         self.assertIn("RUNNER_MISSING", [item["code"] for item in report["anomalies"]])
 
+    def test_managed_runner_detection_accepts_either_brand_label(self):
+        # A runner registered with whimwren alone is still ours (PLAN B7-4b 3.4 item 5, task 2300bcd8).
+        for brand in ("clued", "whimwren"):
+            registered = self.runners() + [{
+                "id": 99,
+                "name": "clued-ci-other-linux-99",
+                "os": "Linux",
+                "status": "online",
+                "busy": False,
+                "labels": [{"name": brand}],
+            }]
+            report = self.report(runners=registered)
+            unexpected = [(item["code"], item["details"].get("runner")) for item in report["anomalies"]]
+            self.assertIn(
+                ("UNEXPECTED_MANAGED_RUNNER", "clued-ci-other-linux-99"),
+                unexpected,
+                f"a runner labelled {brand} is a managed runner absent from node-profiles.json",
+            )
+        unmanaged = self.runners() + [{
+            "id": 99,
+            "name": "some-other-runner",
+            "os": "Linux",
+            "status": "offline",
+            "busy": False,
+            "labels": [{"name": "self-hosted"}],
+        }]
+        report = self.report(runners=unmanaged)
+        self.assertNotIn("some-other-runner", [item["details"].get("runner") for item in report["anomalies"]])
+
     def test_retired_primary_linux_runner_is_known_but_not_expected(self):
         retired = "clued-ci-home-linux-01"
         self.assertNotIn(retired, self.expected)

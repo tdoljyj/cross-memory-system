@@ -8,33 +8,106 @@ ROOT="${HOME}/actions-runner"
 RUNNER_VERSION="2.337.0"
 RUNNER_SHA256="70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613"
 REPLACE=0
-EXTRA_LABELS=""
+PRINT_LABELS=0
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROFILES_FILE="${SCRIPT_DIR}/node-profiles.json"
 
 usage() {
   cat <<'EOF'
 Usage:
-  bootstrap-linux-runner.sh [--site home|company|other] [--name NAME]
+  bootstrap-linux-runner.sh [--site home|company|other] [--runner-name NAME]
                             [--root PATH] [--repository URL] [--replace]
-                            [--extra-labels LABEL[,LABEL...]]
+                            [--print-labels]
 
-A second runner on the same host needs its own --name and --root, plus its
-route label from node-profiles.json, for example:
-  bootstrap-linux-runner.sh --site company --name clued-ci-company-linux-02 \
-    --root "$HOME/actions-runner-02" --extra-labels runner-company-linux-02
+A second runner on the same host needs its own --runner-name and --root, for
+example:
+  bootstrap-linux-runner.sh --site company --runner-name clued-ci-company-linux-02 \
+    --root "$HOME/actions-runner-02"
+
+The registration labels are not given here: they are read from the runner's
+entry in node-profiles.json (required_custom_labels, capabilities, site-<site>
+and the route label). A runner name that node-profiles.json does not list is
+refused. --print-labels prints those labels, comma separated, and exits without
+downloading or registering anything.
 
 The script expects a non-root Linux user with sudo, systemd, Git, curl,
 tar, sha256sum, and a working native Docker Engine accessible to the user.
 EOF
 }
 
+# The first python3/python on PATH that actually runs (a store app execution alias may answer first).
+python_command() {
+  local candidate
+  for candidate in python3 python; do
+    # An app execution alias (or any non-working shim) may sit on PATH; take the first interpreter that runs.
+    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys' >/dev/null 2>&1; then
+      command -v "$candidate"
+      return 0
+    fi
+  done
+  echo "python3 is required to read ${PROFILES_FILE}." >&2
+  return 1
+}
+
+# Labels for a runner name, from node-profiles.json only: the same rule as
+# scripts/ci/runner-jit/worker.ts slotTable (required_custom_labels without the
+# OS label, capabilities, site-<site>, route label; deduplicated in that order).
+runner_labels() {
+  local python_bin
+  python_bin="$(python_command)" || return 1
+  "$python_bin" - "$PROFILES_FILE" "$1" <<'PY'
+import json
+import sys
+
+profiles_path, runner_name = sys.argv[1], sys.argv[2]
+try:
+    with open(profiles_path, encoding="utf-8") as handle:
+        data = json.load(handle)
+except OSError as error:
+    sys.stderr.write(f"Cannot read node-profiles.json: {error}\n")
+    sys.exit(2)
+
+found = None
+for host in data.get("hosts", []):
+    entries = [host.get("windows_runner"), host.get("linux_runner"), *host.get("additional_linux_runners", [])]
+    for runner in entries:
+        if not runner or (runner.get("state") or host.get("state")) == "retired":
+            continue
+        if runner.get("name") == runner_name:
+            found = (host, runner)
+if found is None:
+    sys.stderr.write(f"Runner {runner_name} is not an active entry of {profiles_path}.\n")
+    sys.exit(3)
+
+host, runner = found
+profile = data.get("runner_profiles", {}).get(runner.get("profile", ""))
+if not profile:
+    sys.stderr.write(f"Unknown runner profile {runner.get('profile')!r} for runner {runner_name}.\n")
+    sys.exit(3)
+
+labels = []
+for label in [
+    *[label for label in profile.get("required_custom_labels", []) if label != profile.get("os")],
+    *(runner.get("capabilities") or []),
+    f"site-{host.get('site')}",
+]:
+    if label not in labels:
+        labels.append(label)
+route_label = runner.get("route_label")
+if isinstance(route_label, str) and route_label and route_label not in labels:
+    labels.append(route_label)
+print(",".join(labels))
+PY
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --site) SITE="$2"; shift 2 ;;
-    --name) RUNNER_NAME="$2"; shift 2 ;;
+    --name|--runner-name) RUNNER_NAME="$2"; shift 2 ;;
     --root) ROOT="$2"; shift 2 ;;
     --repository) REPOSITORY_URL="$2"; shift 2 ;;
     --replace) REPLACE=1; shift ;;
-    --extra-labels) EXTRA_LABELS="$2"; shift 2 ;;
+    --print-labels) PRINT_LABELS=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -42,9 +115,11 @@ done
 
 case "$SITE" in home|company|other) ;; *) echo "Invalid site: $SITE" >&2; exit 2 ;; esac
 [ -n "$RUNNER_NAME" ] || RUNNER_NAME="clued-ci-${SITE}-linux-01"
-if [ -n "$EXTRA_LABELS" ] && ! printf '%s' "$EXTRA_LABELS" | grep -Eqx '[a-z0-9-]+(,[a-z0-9-]+)*'; then
-  echo "Invalid --extra-labels: $EXTRA_LABELS" >&2
-  exit 2
+
+labels="$(runner_labels "$RUNNER_NAME")"
+if [ "$PRINT_LABELS" -eq 1 ]; then
+  printf '%s\n' "$labels"
+  exit 0
 fi
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -89,8 +164,6 @@ IFS= read -r -s token
 printf '\n'
 [ -n "$token" ] || { echo "Registration token was empty." >&2; exit 1; }
 
-labels="clued,pool-general,trust-internal,site-${SITE},cap-docker-linux,runtime-wsl2"
-[ -z "$EXTRA_LABELS" ] || labels="${labels},${EXTRA_LABELS}"
 args=(--unattended --url "$REPOSITORY_URL" --token "$token" --name "$RUNNER_NAME" --labels "$labels" --work _work)
 [ "$REPLACE" -eq 1 ] && args+=(--replace)
 

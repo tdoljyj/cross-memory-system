@@ -167,7 +167,7 @@ def evaluate_runners(
             ))
 
     for runner in sorted(actual_runners, key=lambda item: item["name"]):
-        if "clued" in label_names(runner) and runner["name"] not in known:
+        if ({"clued", "whimwren"} & label_names(runner)) and runner["name"] not in known:
             anomalies.append(anomaly(
                 "UNEXPECTED_MANAGED_RUNNER",
                 f"runner:{runner['name']}:unexpected",
