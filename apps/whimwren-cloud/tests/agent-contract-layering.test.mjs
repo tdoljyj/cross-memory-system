@@ -32,6 +32,7 @@ const claimParty = JSON.parse(await readFile(new URL('./fixtures/agent-contract-
 const nextStepDetail = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v77-v78-map.json', import.meta.url), 'utf8'));
 const keyAckShorten = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v78-v79-map.json', import.meta.url), 'utf8'));
 const priorityWording = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v79-v80-map.json', import.meta.url), 'utf8'));
+const keyConfirm = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v80-v81-map.json', import.meta.url), 'utf8'));
 const releaseBeforeClose = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v74-v75-map.json', import.meta.url), 'utf8'));
 const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v73-v74-map.json', import.meta.url), 'utf8'));
 const retainedWords = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v72-v73-map.json', import.meta.url), 'utf8'));
@@ -73,7 +74,24 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // c9b20c37, f0be28e2: v75 releases a claim before its Task is closed and says how to read and report a rejection.
 // ec97b244: v76 says where a claim's private key is kept (Owner decision 26837596) and states the renewal rules in A.4.
 // 573d5dce: v79 adds the key receipt ack (ack_key, key_unconfirmed) and holder lease shortening (shorten_lease) (proposal 08e0e633 layer 2 items 1+2).
+// a8bc51fa: v81 makes a claim count only once its key is confirmed, and adds the new-decision answers (plans aca0ac76, 1d5b5a54).
+function v80Source() {
+  assert.equal(keyConfirm.schema, 'whimwren.agent-contract-key-confirm-successor/1');
+  assert.equal(keyConfirm.source_version, 80);
+  assert.equal(keyConfirm.target_version, 81);
+  assert.deepEqual(keyConfirm.edits[0], { id: 'version', before: 'Contract version: 80', after: 'Contract version: 81' });
+  assert.equal(keyConfirm.edits.length, 29);
+  assert.equal(sha256(source), keyConfirm.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...keyConfirm.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact key-confirm successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), keyConfirm.source_document_normalized_sha256);
+  return restored;
+}
 function v79Source() {
+  const source = v80Source();
   assert.equal(priorityWording.schema, 'whimwren.agent-contract-priority-wording-successor/1');
   assert.equal(priorityWording.source_version, 79);
   assert.equal(priorityWording.target_version, 80);
