@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { configureTemporaryStorage } from "../../../.github/actions/ci-temporary-storage/setup.mjs";
 import { checkApplicationWorkflows, checkRepositoryWorkflows, checkoutSources, PLATFORM_TEMP_ENVIRONMENT, repositoryTemporaryStorageFindings, sourceFingerprint, stepFingerprint, temporaryStorageFindings } from "../../../.github/actions/ci-temporary-storage/check-workflows.mjs";
 import { createRequire } from "node:module";
-import { runBackupTool, createVerifiedBackup, backupFailureDiagnostic, sqlstateCollector, verifyArchiveScope, backupSchemas, backupInventorySql, validateInventory } from "../scripts/verify-production-backup-scope.mjs";
+import { runBackupTool, createVerifiedBackup, backupFailureDiagnostic, sqlstateCollector, verifyArchiveScope, backupSchemas, backupInventorySql, validateInventory, backupToolErrorExcerpt } from "../scripts/verify-production-backup-scope.mjs";
 
 const cli = fileURLToPath(new URL("../../../.github/actions/ci-temporary-storage/setup.mjs", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -308,6 +308,21 @@ test("backup tool returns a complete TOC only after large and delayed stdout is 
   assert.equal(output.length, 2 * 1024 * 1024 + "\nfinal-toc-entry\n".length);
   assert.ok(output.endsWith("\nfinal-toc-entry\n"));
   await assert.rejects(runBackupTool(process.execPath, ["-e", "process.stdout.write('incomplete');process.exit(1)"]), /tool failed/);
+});
+
+test("backup tool failure stderr is printed redacted and never echoes connection strings", async () => {
+  const excerpt = backupToolErrorExcerpt("pg_dump: error: connection to server at \"postgres://u:topsecretpw@db.x.supabase.co:5432/postgres\" failed: FATAL: password authentication failed password=abc123\n");
+  assert.match(excerpt, /pg_dump: error:/);
+  assert.doesNotMatch(excerpt, /topsecretpw|password=abc123|postgres:\/\/u:/);
+  let log = "";
+  const original = console.error;
+  console.error = chunk => { log += String(chunk); };
+  try {
+    await assert.rejects(runBackupTool(process.execPath, ["-e", "process.stderr.write('pg_dump: error: server said x\\n');process.exit(1)"]), /tool failed/);
+  } finally {
+    console.error = original;
+  }
+  assert.match(log, /^backup-tool-stderr: pg_dump: error: server said x/);
 });
 
 test("both backup stdout readers preserve identifiers and function bodies across split UTF-8 bytes", () => {
