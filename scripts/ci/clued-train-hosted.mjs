@@ -269,7 +269,18 @@ export async function hostedBoardMember({ github, boarding, executorAppId, membe
   // lines 随结论带回（块 V1）：入口记进本拍的上车门结论，拍末写进列车状态检查（boarding_wait / boarding_failed）；K/ 不读它。
   // red（caa4e357）只在 lines 非空那一支带上；ready 那一支照旧不带。
   // 框架修订 34：门没过、没有终结红（failed / red 都空）时，把还在跑的轻检查里最早的 startedAt 带出去（running），组批前让拍用。
+  // PLAN-fad5fe9b-train-batching-20261213 §3：ready 那一支带出 readyAt——该成员上车门各检查 completed_at 的最大值（最早就绪者的
+  // 就绪时刻；读不出即 null），组批让拍判“最早就绪者距今是否不足 5 分钟”用。
   const running = lines.length && failed !== true && red.length === 0 ? boardingRunningSince({ boarding, runs, pull }) : null;
+  if (!lines.length) {
+    let readyAt = null;
+    for (const check of checks) {
+      const finished = Date.parse(check?.completed_at ?? '');
+      if (!Number.isFinite(finished)) continue;
+      if (readyAt === null || finished > readyAt) readyAt = finished;
+    }
+    return { ready: true, lines, ...(readyAt !== null ? { readyAt: new Date(readyAt).toISOString() } : {}) };
+  }
   return lines.length ? { ready: false, boarding: true, lines, red, ...(running ? { running: { startedAt: running } } : {}) }
     : { ready: true, lines };
 }
