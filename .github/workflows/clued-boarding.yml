@@ -654,11 +654,13 @@ jobs:
       - name: Install from lockfile
         if: steps.select.outputs.clued_cloud == 'true'
         shell: bash
-        working-directory: candidate/apps/clued-cloud
+        working-directory: candidate
         env:
           npm_config_logs_dir: ${{ runner.temp }}/clued-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        # The one install entry (ci-deps.mjs) installs the lockfile; the embedded PostgreSQL binary is then rebuilt in place.
         run: |
-          timeout --signal=TERM --kill-after=15s 8m npm ci --ignore-scripts --cache "$HOME/.npm" --prefer-offline --fetch-retries=2 --fetch-timeout=30000
+          node scripts/ci/ci-deps.mjs install apps/clued-cloud
+          cd apps/clued-cloud
           timeout --signal=TERM --kill-after=15s 2m npm rebuild @embedded-postgres/linux-x64
       - name: Run the affected files
         shell: bash
