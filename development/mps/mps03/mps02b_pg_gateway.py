@@ -495,7 +495,7 @@ commit;
         latest = self.read_object(token, object_id)
         if (latest.get("revision_id") != current.get("revision_id")
                 or latest.get("adoption_id") != current.get("adoption_id")):
-            raise ProtocolError("STALE_CONTEXT_REQUIRES_REFRESH", "Clued Current changed during provider observation", 409)
+            raise ProtocolError("STALE_CONTEXT_REQUIRES_REFRESH", "Whimwren Current changed during provider observation", 409)
         registered=self._json(
             f"select clued_private.mps_register_provider_observation("
             f"{_t('oid')},{_t('domain')},{_t('reader')},{_t('native')},{_j('observation')})::text;",

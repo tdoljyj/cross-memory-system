@@ -104,3 +104,9 @@ test('foreign thrown errors never become returned diagnostics or execution grant
   const proxy=new Proxy(load(),{get(){throw secret;}});const r=classify(proxy);
   refused(r);assert.equal(r.reason,'non-PR Source integrity');
 });
+
+test('B4 rename: the registry schema is read under the new name and the old one; any other is refused',()=>{
+  for(const file of files)for(const schema of ['whimwren.non-pr-control-sources/1',NON_PR_CONTROL_SOURCE_SCHEMA])
+    assert.equal(classify({...load(),schema},file,source(file)).passed,true,schema);
+  refused(classify({...load(),schema:'other.non-pr-control-sources/1'},files[0],source(files[0])));
+});

@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.v15.v02-v04-v05-reference-test-map/1",
+  "schema_version": "whimwren.v15.v02-v04-v05-reference-test-map/1",
   "status": "CANDIDATE_MAPPING_NOT_STAGE_PASS",
   "V02": {
     "required": ["CI-13","CI-29","CI-30","CI-33","CI-40","CI-42","EIA-16","EIA-24","EIA-27","EIA-38"],

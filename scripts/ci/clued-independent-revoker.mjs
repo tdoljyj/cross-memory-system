@@ -12,6 +12,8 @@ import { canonical } from '../../work/actions-hosted-migration/independent-ci-v1
 
 export const COMPONENT_VERSION = '1.0.0';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+// B4 改名：见证的 contract 先认 whimwren. 新名、clued. 旧名兜底；写方仍写旧名，换写新名另一个 PR。
+const CONTROLLER_SUPERVISION_CONTRACTS = Object.freeze(['whimwren.independent-ci.controller-supervision/1', 'clued.independent-ci.controller-supervision/1']);
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const parse = bytes => {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength < 2 || bytes.byteLength > 1024 * 1024) fail('independent_stop_bundle_unconfirmed');
@@ -43,7 +45,7 @@ export async function registerIndependentController({ identity, journal, args, p
 
 export function observeIndependentControllerStop(identity, witness, bundle) {
   identity = validateIndependentPublicationIdentity(identity);
-  if (witness?.contract !== 'clued.independent-ci.controller-supervision/1'
+  if (!CONTROLLER_SUPERVISION_CONTRACTS.includes(witness?.contract)
     || independentPublicationIdentityDigest(witness.identity)!==independentPublicationIdentityDigest(identity)
     || !/^[0-9a-f]{32}$/.test(witness.nonce??'')) fail('independent_controller_witness_invalid');
   const plan=parse(bundle?.planBytes),jobs=parse(bundle?.jobsBytes),request=parse(bundle?.requestBytes),receipt=parse(bundle?.receiptBytes),outcome=parse(bundle?.outcomeBytes);

@@ -9,6 +9,10 @@ import {timestampMicros} from './merge-admission-measurement-history.mjs';
 export const NATURAL_EVENT_SCHEMA='clued.merge-admission-natural-source-event/1';
 export const NATURAL_DIRECTORY='.clued-r9-source-events';
 export const NATURAL_ARTIFACT_SCHEMA='clued.merge-admission-natural-artifact/1';
+// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底（别的运行导出的工件也要能读）；写方仍写旧名，换写新名另一个 PR。
+export const NATURAL_EVENT_SCHEMAS=Object.freeze(['whimwren.merge-admission-natural-source-event/1',NATURAL_EVENT_SCHEMA]);
+export const NATURAL_ARTIFACT_SCHEMAS=Object.freeze(['whimwren.merge-admission-natural-artifact/1',NATURAL_ARTIFACT_SCHEMA]);
+export const NATURAL_SESSION_SCHEMAS=Object.freeze(['whimwren.natural-producer-session/1','clued.natural-producer-session/1']);
 export const NATURAL_INTAKE_PROTOCOL=Object.freeze({event_schema:NATURAL_EVENT_SCHEMA,artifact_schema:NATURAL_ARTIFACT_SCHEMA,
   artifact_name:'whimwren-r9-natural-source-RUN-ATTEMPT-JOB',file:'natural-packet.json',
   authentication:'actual Native artifact/run/attempt/job and accepted executed source/role proof; never a JSON flag',
@@ -221,7 +225,7 @@ export function admissionEnvelopeInput({finalEvent,inputEvent,claimEvent,appEven
   const publication=a?.publication_observation??null;
   const expectedExternal=publication?`${legacyExternal}:publication:${publication.publication_id}`:legacyExternal;
   if(publication&&(!currentPublication(publication)||a.external_id!==expectedExternal))missing.push('ACTUAL_PUBLICATION_CURRENT_EPOCH_UNBOUND');
-  if(finalEvent?.schema!==NATURAL_EVENT_SCHEMA||finalEvent.kind!=='admission_final')missing.push('NATURAL_FINAL_EVENT_MISSING');
+  if(!NATURAL_EVENT_SCHEMAS.includes(finalEvent?.schema)||finalEvent.kind!=='admission_final')missing.push('NATURAL_FINAL_EVENT_MISSING');
   if(!nativeIdentity?.native_pr||!nativeIdentity?.native_run)missing.push('ACTUAL_NATIVE_IDENTITY_MISSING');
   if(!sha(sourceCheckoutSha))missing.push('ACTUAL_EXECUTED_CHECKOUT_MISSING');
   if(sha(sourceCheckoutSha)&&finalEvent?.source?.executed_checkout_sha!==sourceCheckoutSha)missing.push('RECORDED_EXECUTED_CHECKOUT_MISMATCH');
@@ -307,12 +311,12 @@ function exportNaturalArtifactCore({env=process.env,workspace=env.GITHUB_WORKSPA
       for(const line of raw.toString().split('\n').filter(Boolean)){if(Buffer.byteLength(line)>64*1024||events.length>=100000)throw Error('NATURAL_EVENT_LIMIT');events.push(JSON.parse(line));}}
   }
   const owners=new Map();for(const s of sessions){
-    if(s.schema!=='clued.natural-producer-session/1'||!uuid(s.producer_session_id)||owners.has(s.producer_session_id)||
+    if(!NATURAL_SESSION_SCHEMAS.includes(s.schema)||!uuid(s.producer_session_id)||owners.has(s.producer_session_id)||
       s.repository!==i.repository||s.run_id!==i.run_id||s.attempt!==i.attempt||s.logical_job_key!==i.logical_job_key)throw Error('NATURAL_SESSION_IDENTITY_INVALID');
     owners.set(s.producer_session_id,s);
   }
   const grouped=new Map();for(const e of events){
-    if(e.schema!==NATURAL_EVENT_SCHEMA||e.repository!==i.repository||e.run_id!==i.run_id||e.attempt!==i.attempt||e.logical_job_key!==i.logical_job_key||
+    if(!NATURAL_EVENT_SCHEMAS.includes(e.schema)||e.repository!==i.repository||e.run_id!==i.run_id||e.attempt!==i.attempt||e.logical_job_key!==i.logical_job_key||
       !owners.has(e.producer_session_id)||!uuid(e.record_id))throw Error('NATURAL_EVENT_IDENTITY_INVALID');
     const rows=grouped.get(e.producer_session_id)??[];rows.push(e);grouped.set(e.producer_session_id,rows);
   }
@@ -363,11 +367,11 @@ export function exportNaturalArtifact(args={}){
 export function readNaturalArtifact(raw,expectedIdentity){
   try{
     if(typeof raw!=='string'||Buffer.byteLength(raw)>STREAM_LIMIT)throw Error();const p=JSON.parse(raw);
-    if(p.schema!==NATURAL_ARTIFACT_SCHEMA||!expectedIdentity||['repository','run_id','attempt','logical_job_key'].some(k=>p.identity?.[k]!==expectedIdentity[k])||!p.local_stream)throw Error();
+    if(!NATURAL_ARTIFACT_SCHEMAS.includes(p.schema)||!expectedIdentity||['repository','run_id','attempt','logical_job_key'].some(k=>p.identity?.[k]!==expectedIdentity[k])||!p.local_stream)throw Error();
     if(p.events===null&&p.local_stream.status==='GAP')return {status:'PARTIAL',events:null,local_stream:p.local_stream,
       population_count:null,source_authenticated:false,official_metric:false,t0:null};
     if(!Array.isArray(p.events)||!Array.isArray(p.sessions)||!Array.isArray(p.files))throw Error();
-    const ids=new Set();for(const e of p.events){if(e.schema!==NATURAL_EVENT_SCHEMA||ids.has(e.record_id)||!uuid(e.record_id)||
+    const ids=new Set();for(const e of p.events){if(!NATURAL_EVENT_SCHEMAS.includes(e.schema)||ids.has(e.record_id)||!uuid(e.record_id)||
       ['repository','run_id','attempt','logical_job_key'].some(k=>e[k]!==p.identity[k]))throw Error();ids.add(e.record_id);}
     return {status:'NATURAL_ARTIFACT_DATA_CANDIDATE',events:p.events,sessions:p.sessions,local_stream:p.local_stream,
       population_qualification:'NOT_ESTABLISHED',source_authenticated:false,official_metric:false,t0:null,

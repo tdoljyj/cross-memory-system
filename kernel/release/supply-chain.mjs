@@ -103,7 +103,7 @@ export function buildDeterministicArtifact({
     fault("DUPLICATE_ARTIFACT_PATH", "artifact contains duplicate paths");
   }
   const artifact = {
-    schema_version: "clued.v15.local-rc-artifact/1",
+    schema_version: "whimwren.v15.local-rc-artifact/1",
     object_type: "HermeticContentArtifact",
     environment,
     source_date_epoch: sourceDateEpoch,
@@ -122,7 +122,7 @@ export function parseDeterministicArtifact(bytes) {
   } catch {
     fault("INVALID_ARTIFACT_JSON", "artifact is not valid JSON");
   }
-  if (artifact.schema_version !== "clued.v15.local-rc-artifact/1" || artifact.object_type !== "HermeticContentArtifact") {
+  if (artifact.schema_version !== "whimwren.v15.local-rc-artifact/1" || artifact.object_type !== "HermeticContentArtifact") {
     fault("INVALID_ARTIFACT_IDENTITY", "artifact identity is invalid");
   }
   if (!Number.isSafeInteger(artifact.source_date_epoch) || artifact.source_date_epoch < 0) {
@@ -152,7 +152,7 @@ export function createContentManifest(artifactBytes) {
   const artifact = parseDeterministicArtifact(artifactBytes);
   const tree = artifact.entries.map(({ path, mode, size, sha256: digest }) => ({ path, mode, size, sha256: digest }));
   return {
-    schema_version: "clued.v15.content-manifest/1",
+    schema_version: "whimwren.v15.content-manifest/1",
     object_type: "ContentManifest",
     artifact_digest: sha256(artifactBytes),
     artifact_size: Buffer.byteLength(artifactBytes),
@@ -190,7 +190,7 @@ export function assertIndependentBuilds(left, right) {
 }
 
 export function verifySbom({ sbom, artifactDigest, runtimeDependencies = [] }) {
-  if (sbom && sbom.schema_version !== "clued.v15.sbom-evidence/1") fault("INVALID_SBOM", "SBOM schema version is invalid");
+  if (sbom && sbom.schema_version !== "whimwren.v15.sbom-evidence/1") fault("INVALID_SBOM", "SBOM schema version is invalid");
   if (sbom.tool?.id !== "syft") fault("INVALID_SBOM_TOOL", "SBOM must identify Syft");
   requireString(sbom.tool.version, "Syft version");
   requireDigest(sbom.tool.artifact_digest, "Syft tool artifact digest");
@@ -214,7 +214,7 @@ export function verifySbom({ sbom, artifactDigest, runtimeDependencies = [] }) {
 }
 
 export function verifyProvenance({ provenance, artifactDigest, allowedBuilders, allowedWorkflows }) {
-  if (provenance?.schema_version !== "clued.v15.provenance/1") fault("INVALID_PROVENANCE", "provenance schema version is invalid");
+  if (provenance?.schema_version !== "whimwren.v15.provenance/1") fault("INVALID_PROVENANCE", "provenance schema version is invalid");
   if (provenance.subject_digest !== artifactDigest) fault("PROVENANCE_SUBJECT_MISMATCH", "provenance subject digest mismatch");
   requireBuilder({ ...provenance.builder, clean: true }, "provenance builder");
   requireString(provenance.workflow?.id, "workflow id");
@@ -243,7 +243,7 @@ function signatureStatement(envelope) {
 }
 
 export function verifyTestSignature({ envelope, allowedKeys, revokedGenerations = [] }) {
-  if (envelope?.schema_version !== "clued.v15.local-signature/1" || envelope.algorithm !== "Ed25519") {
+  if (envelope?.schema_version !== "whimwren.v15.local-signature/1" || envelope.algorithm !== "Ed25519") {
     fault("INVALID_SIGNATURE_ENVELOPE", "local signature envelope identity is invalid");
   }
   if (envelope.trust_scope !== "test_generation" || envelope.production_trusted !== false) {
@@ -275,7 +275,7 @@ export function signaturePayload(envelope) {
 }
 
 export function verifyOciDescriptor({ descriptor, artifactBytes, allowedMediaTypes = [...MEDIA_TYPES], repositoryNamespace }) {
-  if (descriptor?.schema_version !== "clued.v15.oci-descriptor/1") fault("INVALID_OCI_DESCRIPTOR", "OCI descriptor identity is invalid");
+  if (descriptor?.schema_version !== "whimwren.v15.oci-descriptor/1") fault("INVALID_OCI_DESCRIPTOR", "OCI descriptor identity is invalid");
   const digest = sha256(artifactBytes);
   if (descriptor.digest !== digest || descriptor.size !== Buffer.byteLength(artifactBytes)) {
     fault("OCI_SUBJECT_MISMATCH", "OCI descriptor size/digest does not bind artifact bytes");

@@ -107,8 +107,9 @@ export { globToRegExp };
 
 // The public project URL and publishable key come from the repository's single
 // source for them, app/supabase-public-config.ts (the web app and the Worker
-// default to the same values), or from CLUED_SUPABASE_URL /
-// CLUED_SUPABASE_PUBLISHABLE_KEY when both are set. The script never carries a
+// default to the same values), or from WHIMWREN_SUPABASE_URL /
+// WHIMWREN_SUPABASE_PUBLISHABLE_KEY (old names CLUED_SUPABASE_URL /
+// CLUED_SUPABASE_PUBLISHABLE_KEY as fallback) when both are set. The script never carries a
 // copy of the key. A publishable key is not a secret; the Binding token is,
 // and only its hash leaves the runner.
 export const PUBLIC_CONFIG_SOURCE = "apps/clued-cloud/app/supabase-public-config.ts";
@@ -122,17 +123,17 @@ function publicConfigFileIn(workspace) {
 }
 
 export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFileSync) {
-  const url = (env.CLUED_SUPABASE_URL ?? "").trim();
-  const key = (env.CLUED_SUPABASE_PUBLISHABLE_KEY ?? "").trim();
+  const url = (renamedSetting(env, "SUPABASE_URL") ?? "").trim();
+  const key = (renamedSetting(env, "SUPABASE_PUBLISHABLE_KEY") ?? "").trim();
   if (url && key) return { url: url.replace(/\/$/, ""), key, source: "env" };
-  if (url || key) throw new Error("CLUED_SUPABASE_URL and CLUED_SUPABASE_PUBLISHABLE_KEY must be set together.");
+  if (url || key) throw new Error("WHIMWREN_SUPABASE_URL and WHIMWREN_SUPABASE_PUBLISHABLE_KEY (or the old CLUED_ names) must be set together.");
   if (!workspace) throw new Error(`GITHUB_WORKSPACE is not set; cannot read ${PUBLIC_CONFIG_SOURCE}.`);
   // B5-T1 过渡：应用目录在 apps/clued-cloud 或 apps/whimwren-cloud（cloud-app.mjs，先新后旧）；读工作区里实际在的那个，
   // 返回的 source 仍是逻辑名 PUBLIC_CONFIG_SOURCE（规范形）。
   const file = publicConfigFileIn(workspace);
   const text = readFile(path.join(workspace, file), "utf8");
   const match = /return \{ url: "(https:\/\/[^"]+)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
-  if (!match) throw new Error(`${file} has no recognizable public default; set CLUED_SUPABASE_URL and CLUED_SUPABASE_PUBLISHABLE_KEY.`);
+  if (!match) throw new Error(`${file} has no recognizable public default; set WHIMWREN_SUPABASE_URL and WHIMWREN_SUPABASE_PUBLISHABLE_KEY.`);
   return { url: match[1].replace(/\/$/, ""), key: match[2], source: PUBLIC_CONFIG_SOURCE };
 }
 
@@ -350,7 +351,8 @@ export const TRANSIENT_STATUSES = Object.freeze([408, 429, 500, 502, 503, 504]);
 const RETRY_AFTER_STATUSES = Object.freeze([429, 503]);
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const transientFailure = (error) => error instanceof TypeError || error?.name === "TimeoutError";
-// A test switch scales the first pause (CLUED_GITHUB_RETRY_BASE_MS, CLUED_RPC_RETRY_BASE_MS); unset, 1s.
+// A test switch scales the first pause (WHIMWREN_GITHUB_RETRY_BASE_MS, WHIMWREN_RPC_RETRY_BASE_MS; the old CLUED_ names
+// as fallback); unset, 1s.
 export function retryBaseMs(value) {
   const configured = Number.parseInt(value ?? "", 10);
   return Number.isInteger(configured) && configured >= 0 ? Math.min(configured, 10000) : TRANSIENT_RETRY_BASE_MS;
@@ -394,7 +396,7 @@ export function withGithubReadRetry(fetchImpl, env = {}, { sleep = sleepMs, budg
   if (typeof fetchImpl !== "function") return fetchImpl;
   const inner = fetchImpl[RETRY_ORIGINAL] ?? fetchImpl;
   const base = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/$/, "");
-  const baseMs = retryBaseMs(env.CLUED_GITHUB_RETRY_BASE_MS);
+  const baseMs = retryBaseMs(renamedSetting(env, "GITHUB_RETRY_BASE_MS"));
   const wrapped = async (url, init = {}) => {
     const target = String(url);
     if ((init.method ?? "GET") !== "GET" || !target.startsWith(`${base}/`)) return inner(url, init);
@@ -1083,6 +1085,9 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
     ]
   }
 ]);
+// B4 改名：暂存登记的 schema 先认 whimwren. 新名、clued. 旧名兜底；登记表换写新名另一个 PR。
+const BOOTSTRAP_ORDINARY_SOURCE_STAGE_SCHEMAS=Object.freeze(['whimwren.bootstrap-ordinary-source-stage/1','clued.bootstrap-ordinary-source-stage/1']);
+const BOOTSTRAP_ORDINARY_ROLE_STAGE_SCHEMAS=Object.freeze(['whimwren.bootstrap-ordinary-role-stage/1','clued.bootstrap-ordinary-role-stage/1']);
 const bootstrapOrdinarySame=(a,b)=>roleDefinitionDigest(a)===roleDefinitionDigest(b);
 const bootstrapOrdinaryRefusal=reason=>({passed:false,registeredBootstrapOrdinaryTransition:false,reason});
 export function bootstrapOrdinaryKnownFile(file){return BOOTSTRAP_ORDINARY_SOURCES.some(source=>source.file===file);}
@@ -1093,7 +1098,7 @@ export function bootstrapOrdinaryRegistryView(profiles,roleSpecs){
   if(source===undefined&&roles===undefined)return {profiles,roleSpecs,staged:false};
   const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&bootstrapOrdinarySame(Object.keys(value).sort(),keys.sort());
   if(!exact(source,['schema','workflows'])||!exact(roles,['schema','workflows'])||
-    source.schema!=='clued.bootstrap-ordinary-source-stage/1'||roles.schema!=='clued.bootstrap-ordinary-role-stage/1'||
+    !BOOTSTRAP_ORDINARY_SOURCE_STAGE_SCHEMAS.includes(source.schema)||!BOOTSTRAP_ORDINARY_ROLE_STAGE_SCHEMAS.includes(roles.schema)||
     !exact(source.workflows,[file])||!exact(roles.workflows,[file])||profiles.workflows?.[file]||roleSpecs.workflows?.[file])
     throw Error('bounded staged ordinary catalogue identity');
   const entry=source.workflows[file],roleEntry=roles.workflows[file];
@@ -2227,7 +2232,7 @@ export async function ownerReviewDoor(fetchImpl, env, repository, headSha, works
   if (response.status !== 200 || !body || body.status !== "ok") return { kind: "refused", detail, resource };
   const request = body.owner_request;
   const confirmUrl = request && typeof request.confirm_path === "string"
-    ? (env.WHIMWREN_CONFIRM_ORIGIN ?? env.CLUED_CONFIRM_ORIGIN ?? DEFAULT_CONFIRM_ORIGIN).replace(/\/$/, "") + request.confirm_path : null;
+    ? (renamedSetting(env, "CONFIRM_ORIGIN") || DEFAULT_CONFIRM_ORIGIN).replace(/\/$/, "") + request.confirm_path : null;
   return { kind: body.admitted === true ? "granted" : "pending", resource, grant: body.grant ?? null, confirm_url: confirmUrl };
 }
 const DEFAULT_CONFIRM_ORIGIN = "https://whimwren.com";
@@ -3040,7 +3045,7 @@ async function rejudge({ env, fetchImpl, now, pr, outcome, result }) {
 
 async function reverifyCore({ env, fetchImpl, workspace, now = () => Date.now(), readPolicyFile = fs.readFileSync, observation_recorder }) {
   const mode = resolveMode({ env, workspace, readFile: readPolicyFile });
-  const stateChange = (env.CLUED_REVERIFY_REASON ?? "").trim() === STATE_CHANGE_REASON;
+  const stateChange = (renamedSetting(env, "REVERIFY_REASON") ?? "").trim() === STATE_CHANGE_REASON;
   const result = { mode: { state: mode.state, source: mode.source, errors: mode.errors },
     reason: stateChange ? STATE_CHANGE_REASON : "scheduled", checked: [], blocked: [], rejudged: [], errors: [] };
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set.");
@@ -4209,7 +4214,7 @@ async function dispatchAdmitCore({ env, fetchImpl, workspace }) {
   const ref = String(env.ADMIT_REF ?? "").trim();
   const claimId = String(env.ADMIT_CLAIM_ID ?? "").trim();
   const scope = String(env.ADMIT_SCOPE ?? "").trim() || "global";
-  const defaultBranch = String(env.CLUED_DEFAULT_BRANCH ?? "").trim() || "main";
+  const defaultBranch = String(renamedSetting(env, "DEFAULT_BRANCH") ?? "").trim() || "main";
   if (env.GITHUB_REF !== `refs/heads/${defaultBranch}`) throw new Error(`dispatch admission runs only on ${defaultBranch}, not ${env.GITHUB_REF}.`);
   if (!DISPATCH_GATED_WORKFLOWS.includes(workflow)) throw new Error(`workflow ${workflow} is not dispatch-gated.`);
   if (!GIT_REF.test(ref) || ref.includes("..")) throw new Error(`ref ${ref} is not a branch or tag name.`);
@@ -4849,7 +4854,7 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = 
     const { headers, ...reply } = await once();
     return reply;
   }
-  const { response, failure } = await withTransientRetry(once, { sleep, baseMs: retryBaseMs(env.CLUED_RPC_RETRY_BASE_MS),
+  const { response, failure } = await withTransientRetry(once, { sleep, baseMs: retryBaseMs(renamedSetting(env, "RPC_RETRY_BASE_MS")),
     label: action ? `${rpc} ${action}` : rpc });
   if (failure !== null) throw failure;
   const { headers, ...reply } = response;

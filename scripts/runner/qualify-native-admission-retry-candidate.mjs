@@ -92,7 +92,7 @@ export async function qualifyNativeRetryCandidate(){
     cases.push({name,outcome:'pass',expected:expected?'allow':'deny',exception:error});
   }
   assert.equal(digest(),CANDIDATE_SHA,'Candidate changed during qualification');
-  return {schema:'clued.native-hook-candidate-qualification/1',boundary:'source_candidate',source_sha256:CANDIDATE_SHA,
+  return {schema:'whimwren.native-hook-candidate-qualification/1',boundary:'source_candidate',source_sha256:CANDIDATE_SHA,
     hook_version:hook.HOOK_VERSION,component_version:hook.COMPONENT_VERSION,cases,network:'synthetic-only',
     accepted_source:false,installed_protection_verified:false,app_permissions_verified:false,live_pr_qualified:false,
     live_dispatch_qualified:false,external_revocation_qualified:false,activation_authorized:false};

@@ -1,5 +1,5 @@
 {
-  "schema_version": "clued.v15.v06l-v07-reference-core-test-map/1",
+  "schema_version": "whimwren.v15.v06l-v07-reference-core-test-map/1",
   "object_type": "StageTestMap",
   "status": "PASS_CANDIDATE_PREPARED",
   "v06l_pass": false,

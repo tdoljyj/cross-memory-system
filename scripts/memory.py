@@ -109,21 +109,29 @@ def validate_bundle(
     return context.verify_bundle(root, _validate_bundle_uncached, boundary=boundary)
 
 
+def _env(name: str, default: str | None = None) -> str | None:
+    # Whimwren rename B7: the old name is still read; removed in the final clean-up batch.
+    value = os.environ.get(f"WHIMWREN_{name}")
+    if value is None:
+        value = os.environ.get(f"CLUED_{name}", default)
+    return value
+
+
 def _authorization_evidence() -> AuthorizationEvidence:
     """Bind optional opaque caller policy evidence without reading credentials."""
     return AuthorizationEvidence(
-        tenant_ref=os.environ.get("CLUED_TENANT_REF", "not-applicable"),
-        organization_ref=os.environ.get("CLUED_ORGANIZATION_REF", "not-applicable"),
-        workspace_ref=os.environ.get("CLUED_WORKSPACE_REF", "not-applicable"),
-        context_key=os.environ.get("CLUED_CONTEXT_KEY", "not-applicable"),
-        binding_id=os.environ.get("CLUED_BINDING_ID", "not-applicable"),
-        role=os.environ.get("CLUED_ROLE", "read-only-snapshot"),
-        scope_hash=os.environ.get("CLUED_SCOPE_HASH", "not-applicable"),
-        purpose=os.environ.get("CLUED_PURPOSE", "local-read"),
-        policy_version=os.environ.get("CLUED_POLICY_VERSION", "not-applicable"),
-        revocation_epoch=os.environ.get("CLUED_REVOCATION_EPOCH", "not-applicable"),
-        session_expires_at=os.environ.get("CLUED_SESSION_EXPIRES_AT"),
-        allowed=os.environ.get("CLUED_AUTHORIZED", "true").casefold() == "true",
+        tenant_ref=_env("TENANT_REF", "not-applicable"),
+        organization_ref=_env("ORGANIZATION_REF", "not-applicable"),
+        workspace_ref=_env("WORKSPACE_REF", "not-applicable"),
+        context_key=_env("CONTEXT_KEY", "not-applicable"),
+        binding_id=_env("BINDING_ID", "not-applicable"),
+        role=_env("ROLE", "read-only-snapshot"),
+        scope_hash=_env("SCOPE_HASH", "not-applicable"),
+        purpose=_env("PURPOSE", "local-read"),
+        policy_version=_env("POLICY_VERSION", "not-applicable"),
+        revocation_epoch=_env("REVOCATION_EPOCH", "not-applicable"),
+        session_expires_at=_env("SESSION_EXPIRES_AT"),
+        allowed=_env("AUTHORIZED", "true").casefold() == "true",
     )
 
 

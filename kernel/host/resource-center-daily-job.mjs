@@ -75,7 +75,7 @@ export async function runDailyJob({ job: input, state_directory: stateDirectory,
     // Pre-provisioned single ledger: no per-job directory-entry durability
     // assumption. A lost crash-lock directory entry cannot erase pending work.
     const jobPath = path.join(stateDirectory, "jobs.jsonl");
-    // Local ledger row: an installed pre-rename bundle sharing this state directory reads only the clued id.
+    // Local ledger row: an installed pre-rename bundle sharing this state directory reads only the old-prefix id.
     const identity = { contract: legacyContractId("whimwren.resource-center-daily-job/1"), job_id: job.job_id,
       profile_id: profile.profile_id, request_sha256: createHash("sha256").update(JSON.stringify(job)).digest("hex") };
     const before = await fs.lstat(jobPath);

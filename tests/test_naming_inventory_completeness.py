@@ -12,10 +12,10 @@ import base64
 REPO = Path(__file__).resolve().parents[1]
 # B8-A1 已归档：冻结证据只在 archive/ 下。
 EXTERNAL_NAMING = REPO / 'archive/artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
-spec = importlib.util.spec_from_file_location('naming_inventory', REPO / 'scripts/clued-naming-surface-inventory.py')
+spec = importlib.util.spec_from_file_location('naming_inventory', REPO / 'scripts/whimwren-naming-surface-inventory.py')
 scanner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(scanner)
-consolidator_spec = importlib.util.spec_from_file_location('consolidator', Path(__file__).resolve().parents[1] / 'scripts/clued-naming-inventory-consolidate.py')
+consolidator_spec = importlib.util.spec_from_file_location('consolidator', Path(__file__).resolve().parents[1] / 'scripts/whimwren-naming-inventory-consolidate.py')
 consolidator = importlib.util.module_from_spec(consolidator_spec)
 consolidator_spec.loader.exec_module(consolidator)
 

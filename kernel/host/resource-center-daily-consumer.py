@@ -23,14 +23,14 @@ def rpc(kind, **fields):
 
 bootstrap = rpc('bootstrap', os_checks=probe['checks'])
 assert [tool['name'] for tool in bootstrap['tools']] == [
-    'clued_resource_center_mutate', 'clued_resource_center_scan_boundary']
+    'whimwren_resource_center_mutate', 'whimwren_resource_center_scan_boundary']
 job = bootstrap['job']
-findings = rpc('tool_call', name='clued_resource_center_scan_boundary', arguments={})
+findings = rpc('tool_call', name='whimwren_resource_center_scan_boundary', arguments={})
 assert isinstance(findings, list)
 if findings:
     result = {'status': 'deny', 'error_code': 'UNAUTHORIZED_WORKSPACE_MUTATION',
               'side_effects': 0, 'findings': findings}
-elif job['tool'] == 'clued_resource_center_scan_boundary':
+elif job['tool'] == 'whimwren_resource_center_scan_boundary':
     result = findings
 else:
     result = rpc('tool_call', name=job['tool'], arguments=job['arguments'])

@@ -9,6 +9,8 @@ import {cloudAppDir} from './cloud-app.mjs';
 export const SOURCE_FILE='scripts/ci/whimwren-merge-reconcile-source.json';
 export const WORKFLOW_FILE='.github/workflows/whimwren-merge-reconcile.yml';
 export const SOURCE_SCHEMA='clued.merge-reconcile-source/1';
+// B4 改名：读方先认 whimwren. 新名、clued. 旧名兜底；登记表本身仍写旧名，换写新名另一个 PR。
+export const SOURCE_SCHEMAS=Object.freeze(['whimwren.merge-reconcile-source/1',SOURCE_SCHEMA]);
 export const FIXED_WORKFLOW_SHA256='0c2b7a078840ed1f241b43d9c19bc8163061b95e9f2d3f15081417f3bf764531';
 export const FIXED_ROLE_SHA256='036042563f9316e8961e009dadd7f22afb7ceb9aa33f9d2bd8871f874c2475b6';
 export const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -76,7 +78,7 @@ const required=[WORKFLOW_FILE,'scripts/ci/clued-merge-reconcile.mjs','scripts/ci
 // qualification, secret permission or exception to the installed runner hook.
 function readRegistration(workspace,read){
   const source=JSON.parse(read(path.join(workspace,SOURCE_FILE),'utf8'));
-  if(source.schema!==SOURCE_SCHEMA||source.repository!=='tdoljyj/cross-memory-system'||source.defaultBranch!=='main'
+  if(!SOURCE_SCHEMAS.includes(source.schema)||source.repository!=='tdoljyj/cross-memory-system'||source.defaultBranch!=='main'
     ||source.executionAuthority!==false||source.hostQualification!=='separate_required'
     ||source.workflow?.path!==WORKFLOW_FILE||Object.hasOwn(source,'files')
     ||source.runnerHookException!==false||source.dispatchAuthority!==false||source.productionAuthority!==false

@@ -2,7 +2,7 @@ from __future__ import annotations
 import base64, binascii, hashlib, json, secrets, time, uuid
 from typing import Any
 
-PROTOCOL_VERSION = "clued.mps03.entry.v1"
+PROTOCOL_VERSION = "whimwren.mps03.entry.v1"
 NATIVE_GATEWAY_PREFIX = "mps03-native-gw-"
 AGENT_GATEWAY_PREFIX = "mps03-agent-gw-"
 NATIVE_ACCESS_PREFIX = "mps03-native-access-"

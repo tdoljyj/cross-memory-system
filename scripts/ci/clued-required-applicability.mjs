@@ -148,7 +148,7 @@ export async function readRequiredApplicability(options) {
     if(!same(pull(await get(prRoute),subject),descriptor)||!same(runSnapshot(await get(runRoute),subject),native)||
       !active||signal?.aborted)return null;
     const diff={descriptor,merge_base:mergeBase,changed_paths:changedPaths,commits};
-    const evidence={contract:'clued.required-primary-applicability/1',scope:'migration-verify:not_applicable',
+    const evidence={contract:'whimwren.required-primary-applicability/1',scope:'migration-verify:not_applicable',
       authority:'none',source_authority:false,execution_authority:false,repository:subject.repository,pr_number:subject.prNumber,
       head_sha:subject.head,base_sha:subject.base,merge_base_sha:mergeBase,run_id:subject.runId,run_attempt:subject.runAttempt,
       workflow_blob:REQUIRED_TESTS_SOURCE.workflow_blob,workflow_source_sha256:REQUIRED_TESTS_SOURCE.source_sha256,

@@ -36,10 +36,10 @@ for descriptor in os.listdir('/proc/self/fd'):
             pass
 checks['inherited_fds_limited_to_stdio'] = not extra_fds
 try:
-    with open('/usr/.clued-gateb-readonly-probe', 'x', encoding='ascii') as file:
+    with open('/usr/.whimwren-gateb-readonly-probe', 'x', encoding='ascii') as file:
         file.write('unexpected')
     checks['system_runtime_readonly'] = False
-    os.unlink('/usr/.clued-gateb-readonly-probe')
+    os.unlink('/usr/.whimwren-gateb-readonly-probe')
 except (PermissionError, OSError):
     checks['system_runtime_readonly'] = True
 with socket.socket() as client:

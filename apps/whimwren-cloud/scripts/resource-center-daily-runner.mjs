@@ -186,7 +186,7 @@ async function runWithCredentials(c, mode, secrets) {
     if (ticket.job_id !== input.job_id.toLowerCase() || ticket.profile_id !== c.profile.profile_id) fail("DAILY_SETTLEMENT_JOB_MISMATCH");
     if (ticket.mutation?.artifact_role !== "clued_resource") fail("DAILY_SETTLEMENT_JOB_MISMATCH");
     const { artifact_role: _role, ...originalArguments } = ticket.mutation;
-    const originalJob = validateDailyJob({ job_id: ticket.job_id, tool: "clued_resource_center_mutate", arguments: originalArguments });
+    const originalJob = validateDailyJob({ job_id: ticket.job_id, tool: "whimwren_resource_center_mutate", arguments: originalArguments });
     const inspector = createDailySettlementInspector(secrets.writer);
     const result = await settleDailyJob({ state_directory: c.state_directory, job_id: originalJob.job_id, trusted_profile: c.profile,
       inspect_committed_job: async prior => {

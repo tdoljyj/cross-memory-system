@@ -25,10 +25,10 @@ const makeSession = (suffix = "a", maxRepairRounds = 1) => new InMemoryDeletionS
   max_repair_rounds: maxRepairRounds,
   verifying_deadline: 500,
 });
-const makeTask = (suffix, managedScope = "clued") => ({
+const makeTask = (suffix, managedScope = "whimwren") => ({
   store_task_id: "task-" + suffix,
   target_ref: "store-" + suffix,
-  operation: managedScope === "clued" ? "erase" : "external_delete_request",
+  operation: managedScope === "whimwren" ? "erase" : "external_delete_request",
   erasure_generation: 2,
   revocation_epoch_vector: vector(2),
   input_digest: digest("e"),

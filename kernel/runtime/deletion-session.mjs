@@ -114,7 +114,7 @@ export class InMemoryDeletionSession {
     }
     assertExactRevocationVector(task.revocation_epoch_vector, this.#session.revocation_epoch_vector);
     if (task.erasure_generation !== this.#session.erasure_generation ||
-        !["clued","external"].includes(task.managed_scope)) reject("DELETION_STORE_TASK_BINDING_INVALID");
+        !["whimwren","external"].includes(task.managed_scope)) reject("DELETION_STORE_TASK_BINDING_INVALID");
     const uniqueKey = [this.#session.deletion_session_id,task.target_ref,task.operation,task.erasure_generation].join("|");
     if (this.#tasks.has(uniqueKey)) reject("DELETION_STORE_TASK_DUPLICATE");
     const nextTasks = new Map(this.#tasks);
@@ -201,7 +201,7 @@ export class InMemoryDeletionSession {
           !command.store_tasks_persisted || nextTasks.size === 0) reject("DELETION_ERASE_PRECONDITION_FAILED");
       next.state = to;
     } else if (from === "erasing" && to === "verifying") {
-      const managed = [...nextTasks.values()].filter((task) => task.managed_scope === "clued");
+      const managed = [...nextTasks.values()].filter((task) => task.managed_scope === "whimwren");
       if (managed.length === 0 || managed.some((task) => !["succeeded","not_applicable"].includes(task.state))) {
         reject("MANAGED_ERASURE_INCOMPLETE");
       }
@@ -213,7 +213,7 @@ export class InMemoryDeletionSession {
       if (!Array.isArray(command.repair_task_keys) || command.repair_task_keys.length === 0) reject("REPAIR_TASKS_REQUIRED");
       for (const key of command.repair_task_keys) {
         const task = nextTasks.get(key);
-        if (!task || task.managed_scope !== "clued") reject("REPAIR_TASK_INVALID");
+        if (!task || task.managed_scope !== "whimwren") reject("REPAIR_TASK_INVALID");
         nextTasks.set(key, { ...task, state: "pending", repair_round: next.repair_round + 1 });
       }
       next.state = to;
@@ -243,7 +243,7 @@ export class InMemoryDeletionSession {
       }
       for (const key of command.repair_task_keys) {
         const task = nextTasks.get(key);
-        if (!task || task.managed_scope !== "clued") reject("REPAIR_TASK_INVALID");
+        if (!task || task.managed_scope !== "whimwren") reject("REPAIR_TASK_INVALID");
         nextTasks.set(key, { ...task, state: "pending", repair_round: next.repair_round + 1 });
       }
       next.state = to;

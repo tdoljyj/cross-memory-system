@@ -428,7 +428,7 @@ test('/3 rejects mixed, omitted, unknown, noncanonical and malformed source repr
     x=>{root(x).source_yaml_lines=[null];},x=>{root(x).source_yaml_lines=['a\nb'];},
     x=>{root(x).source_yaml_lines=['a\rb'];},x=>{root(x).source_yaml_lines=['a\0b'];},
     x=>{root(x).source_yaml_lines=Array(2);},x=>{root(x).source_yaml_lines.extra='not-a-line';},
-    x=>{x.extra='unknown';},x=>{x.schema='clued.gated-proof-profiles/4';},
+    x=>{x.extra='unknown';},x=>{x.schema='whimwren.gated-proof-profiles/4';},
     x=>{root(x).extra='unknown-profile-field';},x=>{x.future_workflows={};},
     x=>{root(x).accepted_sources={};},x=>{x.audit_source='not-a-source-commit';},
     x=>{x.untrusted={source_yaml_lines:['hidden']};}

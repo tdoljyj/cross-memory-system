@@ -858,7 +858,7 @@ test('executed source requires exact trusted registration and per-source roles',
   for(const value of [{...content,path:'other'}, {...content,size:content.size+1},
     {...content,content:'!!!!'}, {...content,sha:'c'.repeat(40)}, {...content,type:'symlink'}])
     assert.equal((await call({read:async()=>value})).state,'unknown');
-  assert.equal((await call({roleSpecs:{schema:'clued.gated-proof-role-specs/1',workflows:{[file]:roles}}})).state,'unknown');
+  assert.equal((await call({roleSpecs:{schema:'whimwren.gated-proof-role-specs/1',workflows:{[file]:roles}}})).state,'unknown');
   assert.equal((await call({registry:{...registry,workflows:{}}})).state,'unknown');
   assert.equal((await call({graphRead:async()=>{throw Error('unavailable');}})).state,'unknown');
 });

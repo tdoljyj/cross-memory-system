@@ -16,6 +16,8 @@ export const REPORT_NAME = 'whimwren-tested-tree.json';
 export const REPORT_NAMES = Object.freeze([REPORT_NAME, 'clued-tested-tree.json']);
 // 改名过渡：新运行上传 whimwren-tested-tree-…；改名前的 PR 运行留下的是 clued-tested-tree-…，两个都认（先新后旧）。
 export const ARTIFACT_PREFIXES = Object.freeze(['whimwren-tested-tree-', 'clued-tested-tree-']);
+// B4 改名：报告的 schema 先认 whimwren. 新名、clued. 旧名兜底（别的运行写的报告也要能读）；写方仍写旧名，换写新名另一个 PR。
+export const TESTED_TREE_SCHEMAS = Object.freeze(['whimwren.tested-tree/1', 'clued.tested-tree/1']);
 const artifactNames = (file, attempt) => ARTIFACT_PREFIXES.map((prefix) => `${prefix}${file}-${attempt}`);
 const digest = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 // Whimwren 改名 B5-T1 过渡：配置在 apps/whimwren-cloud 或 apps/clued-cloud 下，认工作树里改动的那一个。
@@ -88,7 +90,7 @@ export function validateEvidence({ repository, owner, sha, workflow, merge, pr, 
       job.steps.filter((step) => step.name === name && step.conclusion === 'success').length === 1) &&
     job.steps.every((step) => step.conclusion === 'success' ||
       (step.name === 'Capture safe failure diagnostics' && step.conclusion === 'skipped')), 'heavy_steps_not_passed');
-  requireProof(report.schema === 'clued.tested-tree/1' && report.repository === repository &&
+  requireProof(TESTED_TREE_SCHEMAS.includes(report.schema) && report.repository === repository &&
     report.workflow === workflow && report.run_id === run.id && report.run_attempt === run.run_attempt &&
     report.pr_number === pr.number && report.pr_head_sha === pr.head.sha &&
     SHA.test(report.checkout_sha) && report.checkout_sha === report.github_sha &&

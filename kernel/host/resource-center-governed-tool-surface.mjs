@@ -1,5 +1,5 @@
-export const RESOURCE_CENTER_MUTATION_TOOL = "clued_resource_center_mutate";
-export const RESOURCE_CENTER_BOUNDARY_SCAN_TOOL = "clued_resource_center_scan_boundary";
+export const RESOURCE_CENTER_MUTATION_TOOL = "whimwren_resource_center_mutate";
+export const RESOURCE_CENTER_BOUNDARY_SCAN_TOOL = "whimwren_resource_center_scan_boundary";
 
 const MUTATION_CALLER_FIELDS = new Set([
   "operation",

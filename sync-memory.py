@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compatibility entry; implementation lives in scripts. No new command or authority."""
-from pathlib import Path as _CluedPath
-_clued_implementation = _CluedPath(__file__).resolve().parent / "scripts" / "sync-memory.py"
-__file__ = str(_clued_implementation)
+from pathlib import Path as _WhimwrenPath
+_whimwren_implementation = _WhimwrenPath(__file__).resolve().parent / "scripts" / "sync-memory.py"
+__file__ = str(_whimwren_implementation)
 # Execute in this module namespace so import identity and monkeypatch globals survive.
-exec(compile(_clued_implementation.read_bytes(), __file__, "exec"), globals(), globals())
+exec(compile(_whimwren_implementation.read_bytes(), __file__, "exec"), globals(), globals())

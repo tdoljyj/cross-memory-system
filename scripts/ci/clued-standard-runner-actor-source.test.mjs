@@ -51,3 +51,8 @@ test('typed actor excluded from PR count only on exact complete Source; mutated/
  const changed=(p)=>p.endsWith('whimwren-standard-runner-actor-qualification.yml')?Buffer.from(raw.replace('--execute','--plan')):read(p);
  assert.equal(ciWorkflows(root,()=>['whimwren-standard-runner-actor-qualification.yml'],changed).size,1);
 });
+test('B4 rename: the catalogue schema is read under the new name and the old one; any other is refused',()=>{
+ for(const schema of ['whimwren.standard-runner-actor-sources/1','clued.standard-runner-actor-sources/1'])
+  assert.deepEqual(classifyActorSource({...structuredClone(registry),schema},ACTOR_WORKFLOW,raw).profile,registry.source.profile);
+ assert.throws(()=>{const r=classifyActorSource({...structuredClone(registry),schema:'other.standard-runner-actor-sources/1'},ACTOR_WORKFLOW,raw);if(!r||r.passed===false||!r.profile)throw Error('refused');});
+});

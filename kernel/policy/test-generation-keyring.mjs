@@ -10,13 +10,7 @@ export class TestGenerationKeyError extends Error {
 function reject(code) { throw new TestGenerationKeyError(code); }
 function payloadBytes(payload) { return typeof payload === "string" ? payload : JSON.stringify(payload); }
 
-const LEGACY_TEST_AUDIENCE_PREFIX = "urn:clued:test:";
-const RENAMED_TEST_AUDIENCE_PREFIX = "urn:whimwren:test:";
-function dualAudiencePrefix(prefix) {
-  if (prefix === LEGACY_TEST_AUDIENCE_PREFIX) return RENAMED_TEST_AUDIENCE_PREFIX;
-  if (prefix === RENAMED_TEST_AUDIENCE_PREFIX) return LEGACY_TEST_AUDIENCE_PREFIX;
-  return null;
-}
+const TEST_AUDIENCE_PREFIX = "urn:whimwren:test:";
 
 export class InMemoryTestGenerationKeyRing {
   #keys = new Map();
@@ -25,15 +19,14 @@ export class InMemoryTestGenerationKeyRing {
   #dualVerifyThrough = null;
   #destroyed = false;
 
-  constructor({ audiencePrefix = RENAMED_TEST_AUDIENCE_PREFIX, profileId = "test_generation" } = {}) {
+  constructor({ audiencePrefix = TEST_AUDIENCE_PREFIX, profileId = "test_generation" } = {}) {
     if (profileId !== "test_generation" || audiencePrefix.length < 8) reject("TEST_PROFILE_REQUIRED");
     this.audiencePrefix = audiencePrefix;
     this.profileId = profileId;
   }
   #live() { if (this.#destroyed) reject("KEY_RING_DESTROYED"); }
   #audience(audience) {
-    const acceptedPrefixes = [this.audiencePrefix, dualAudiencePrefix(this.audiencePrefix)].filter(Boolean);
-    if (typeof audience !== "string" || !acceptedPrefixes.some((prefix) => audience.startsWith(prefix))) {
+    if (typeof audience !== "string" || !audience.startsWith(this.audiencePrefix)) {
       reject("PRODUCTION_AUDIENCE_FORBIDDEN");
     }
   }

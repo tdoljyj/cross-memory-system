@@ -380,7 +380,7 @@ def consolidate(repo_manifest, findings, external_root, output, supplemental_roo
                    'next_step':3 if f['category']=='coverage' else (18 if f['category']=='enforcement' else 5),
                    'action':'Resolve the concrete source gap during Step 3.' if f['category']=='coverage' else 'Preserve source evidence; adjudicate namespace, representation and identity meaning at its scheduled step. No automatic rename or severity assignment.'}
                   for f in observations['findings']]
-    summary={'schema':'clued.naming-surface-inventory-consolidated/v1','authority_effect':'NONE',
+    summary={'schema':'whimwren.naming-surface-inventory-consolidated/v1','authority_effect':'NONE',
              'status':'INVENTORY_CANDIDATE_NOT_CLOSEOUT','step3_gate':'NOT_READY' if gaps else 'REQUIRES_REVIEW',
              'source_lock':source_lock,'repository_manifest_sha256':sha(repo_manifest),'repository_findings_sha256':sha(findings),
              'external_source_index_sha256':sha(external_root/'SourceIndex.json'),

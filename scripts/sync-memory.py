@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hook_projection  # noqa: E402  (repo-hosted hook projection; scripts/ dir on path above)
 
 from isolated_mirror import MirrorCoordinator
-from verification_context import MIRROR_GENERATION_FILENAME, RequestVerificationContext, sha256_file
+from verification_context import RequestVerificationContext, mirror_generation_path, sha256_file
 
 
 REPO = Path(__file__).resolve().parent.parent
@@ -96,7 +96,7 @@ def recovery_validator_for(capsule_root: Path):
             manifest, errors = validate(path)
             errors = list(errors)
             try:
-                generation = json.loads((path / MIRROR_GENERATION_FILENAME).read_text(encoding="utf-8"))
+                generation = json.loads(mirror_generation_path(path).read_text(encoding="utf-8"))
             except Exception as exc:
                 return manifest, [*errors, f"recovery:generation-invalid:{exc}"]
             comparisons = {
@@ -294,7 +294,7 @@ def classify_local_remote(remote_sha: str) -> dict:
     local_paths = {item["path"] for item in local_changes}
     remote_paths = {item["path"] for item in remote_changes}
     packet = {
-        "contract": "clued.git-conflict-packet.v1",
+        "contract": "whimwren.git-conflict-packet.v1",
         "error_class": "git-history-divergence",
         "canonical_cas_conflict": False,
         "base": base or "no-common-base",

@@ -73,7 +73,7 @@ export class ExternalInvocationLedger {
       alias_generation: input.alias_generation
     });
     const payload = Object.freeze({
-      schema_version: 'clued.external-invocation-capability/1',
+      schema_version: 'whimwren.external-invocation-capability/1',
       jti: input.jti || randomBytes(16).toString('hex'),
       tenant_id: input.tenant_id,
       pairwise_subject_alias,

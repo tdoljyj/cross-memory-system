@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const EVENT_KINDS = new Set(['error', 'trace', 'metric', 'log']);
 const SEVERITIES = new Set(['debug', 'info', 'warn', 'error', 'fatal']);
@@ -67,7 +66,7 @@ function scrubValue(value, maxStringBytes) {
 }
 
 export function validateObservabilityProfile(profile) {
-  invariant(profile && isContractId(profile.schema_version, 'clued.observability-profile/1'), 'OBS_PROFILE_SCHEMA');
+  invariant(profile && profile.schema_version === 'whimwren.observability-profile/1', 'OBS_PROFILE_SCHEMA');
   invariant(profile.semantic_convention && profile.semantic_convention.version && profile.semantic_convention.digest, 'OBS_SEMANTIC_CONVENTION_REQUIRED');
   invariant(profile.resource && profile.resource.service_name && profile.resource.component && profile.resource.version && profile.resource.environment, 'OBS_RESOURCE_REQUIRED');
   invariant(Array.isArray(profile.allowed_attributes), 'OBS_ALLOWLIST_REQUIRED');

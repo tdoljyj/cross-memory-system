@@ -89,7 +89,7 @@ export function createResourceCenterProviderAttemptStore(journalPath) {
   return Object.freeze({
     async persist_provider_attempt(attempt) {
       validate(attempt);
-      // Local journal: the ticket id keeps its clued bytes, the only id a pre-rename bundle's parse() checks when it
+      // Local journal: the ticket id keeps its old-prefix bytes, the only id a pre-rename bundle's parse() checks when it
       // reads this journal. The attempt is kept as written: the daily runner never reads it back (read_provider_attempt).
       await journal.persist_recovery({ contract: legacyContractId("whimwren.resource-center-recovery/1"), request_key: attempt.intent_id,
         request_sha256: attempt.request_sha256, profile_id: attempt.profile_id, provider_attempt: structuredClone(attempt) });

@@ -4,7 +4,7 @@ import {decodeWorkflowProfiles,registeredWorkflowSource,rolesForSource,roleDefin
 export const COMPONENT_VERSION='1.0.2';
 export const REGISTERED_SOURCE='REGISTERED_SOURCE';
 export const SOURCE_METADATA_ONLY_DISABLED='SOURCE_METADATA_ONLY_DISABLED';
-const CONTRACT='clued.catalogue-workflow-source-recognition/1';
+const CONTRACT='whimwren.catalogue-workflow-source-recognition/1';
 const freeze=value=>{if(value&&typeof value==='object'){for(const child of Object.values(value))freeze(child);Object.freeze(value);}return value;};
 // The External2 / native617 Source-only pins were retired with that route; no
 // Source is recognized as metadata-only any more.

@@ -1,4 +1,4 @@
-"""Observe one server-configured GitHub ref without changing Clued Current.
+"""Observe one server-configured GitHub ref without changing Whimwren Current.
 
 This non-production source leg is read-only. Its returned source observation is
 not itself an Adoption or G6 result; the gateway separately binds and registers
@@ -45,7 +45,7 @@ class GitHubReadOnlyProvider:
     def _github_get(self, path: str) -> dict:
         headers = {
             "Accept": "application/vnd.github+json",
-            "User-Agent": "Clued-MPS04-ReadOnly",
+            "User-Agent": "Whimwren-MPS04-ReadOnly",
             "X-GitHub-Api-Version": "2022-11-28",
         }
         if self._token:
@@ -68,7 +68,7 @@ class GitHubReadOnlyProvider:
 
     def observe(self, adopted_exact_commit: str) -> dict:
         if not isinstance(adopted_exact_commit, str) or not _SHA.fullmatch(adopted_exact_commit):
-            raise ProviderUnavailable("Clued adopted exact commit is missing")
+            raise ProviderUnavailable("Whimwren adopted exact commit is missing")
         owner, name = self.repository.split("/", 1)
         base = f"/repos/{quote(owner)}/{quote(name)}"
         branch = self._api_get(base + "/branches/" + quote(self.ref, safe=""))

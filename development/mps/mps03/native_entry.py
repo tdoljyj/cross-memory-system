@@ -13,7 +13,7 @@ except ImportError:
 class NativeHandler(BaseHTTPRequestHandler):
     client: GatewayClient = None  # type: ignore
     access_secret: str = ""
-    server_version="CluedMPS03Native/1"
+    server_version="WhimwrenMPS03Native/1"
     def log_message(self,fmt,*args):
         if os.environ.get("MPS03_HTTP_LOG")=="1": super().log_message(fmt,*args)
     def _raw(self,max_bytes=None):
@@ -31,11 +31,11 @@ class NativeHandler(BaseHTTPRequestHandler):
         return self._parse_form(self._raw(262144))
     def _send_json(self,status,obj):
         b=(json.dumps(obj,ensure_ascii=False,separators=(",",":"))+"\n").encode(); self.send_response(status); self.send_header("Content-Type","application/json; charset=utf-8"); self.send_header("Cache-Control","no-store"); self.send_header("Content-Length",str(len(b)));
-        if status==401: self.send_header("WWW-Authenticate",'Basic realm="Clued Native"')
+        if status==401: self.send_header("WWW-Authenticate",'Basic realm="Whimwren Native"')
         self.end_headers(); self.wfile.write(b)
     def _send_html(self,status,markup):
         b=markup.encode(); self.send_response(status); self.send_header("Content-Type","text/html; charset=utf-8"); self.send_header("Cache-Control","no-store"); self.send_header("Content-Security-Policy","frame-ancestors 'none'"); self.send_header("X-Frame-Options","DENY"); self.send_header("Content-Length",str(len(b)));
-        if status==401: self.send_header("WWW-Authenticate",'Basic realm="Clued Native"')
+        if status==401: self.send_header("WWW-Authenticate",'Basic realm="Whimwren Native"')
         self.end_headers(); self.wfile.write(b)
     def _forward(self,obj):
         return self._send_json(obj.get("http_status") or (409 if obj.get("ok") is False else 200),obj)
@@ -58,7 +58,7 @@ class NativeHandler(BaseHTTPRequestHandler):
         elif status==403: message="You do not have permission to open this page."
         elif status==404: message="This plan or page could not be found."
         elif status==409: message="This view is out of date. Reload it and review the latest plan."
-        elif status>=500: message="Clued is temporarily unavailable. Reload this page to try again."
+        elif status>=500: message="Whimwren is temporarily unavailable. Reload this page to try again."
         else: message="Could not open this page. Reload it or return to plans."
         body=f'<h1>{html.escape(message)}</h1><p><a href="/">Back to plans</a></p>'+self._technical(out)
         return self._send_html(status,self._page("Could not open page",body))
@@ -118,18 +118,18 @@ class NativeHandler(BaseHTTPRequestHandler):
             return ""
         adopted=body.get("adopted_exact_commit")
         if not isinstance(adopted,str):
-            return '<section><h2>External changes</h2><p>No exact Clued adoption is available for comparison.</p></section>'
+            return '<section><h2>External changes</h2><p>No exact Whimwren adoption is available for comparison.</p></section>'
         try:
             observed=self.client.provider_observation(oid)
         except ProtocolError:
             observed={"ok":False}
         if not observed.get("ok"):
             return ('<section><h2>External changes</h2><p>GitHub changes cannot be verified right now. '
-                    'Clued still uses the adopted commit shown below; no external change has been accepted.</p>'
-                    f'<p>Clued adopted commit: <code>{html.escape(adopted)}</code></p></section>')
+                    'Whimwren still uses the adopted commit shown below; no external change has been accepted.</p>'
+                    f'<p>Whimwren adopted commit: <code>{html.escape(adopted)}</code></p></section>')
         if (observed.get("clued_adopted_exact_commit") != adopted
                 or observed.get("clued_adoption_id") != current.get("adoption_id")):
-            return '<section><h2>External changes</h2><p>Clued changed while this page loaded. Reload to compare again.</p></section>'
+            return '<section><h2>External changes</h2><p>Whimwren changed while this page loaded. Reload to compare again.</p></section>'
         provider=html.escape(str(observed.get("provider_exact_commit", "")))
         adopted_html=html.escape(adopted)
         source=str(observed.get("source_compare_url", ""))
@@ -141,9 +141,9 @@ class NativeHandler(BaseHTTPRequestHandler):
             return '<section><h2>External changes</h2><p>GitHub source could not be verified.</p></section>'
         ancestry=html.escape(str(observed.get("ancestry", "unknown")))
         if observed.get("drift"):
-            message=f'GitHub now points to <code>{provider}</code>; Clued still uses <code>{adopted_html}</code>. No change was adopted automatically.'
+            message=f'GitHub now points to <code>{provider}</code>; Whimwren still uses <code>{adopted_html}</code>. No change was adopted automatically.'
         else:
-            message=f'GitHub and Clued both point to <code>{adopted_html}</code>.'
+            message=f'GitHub and Whimwren both point to <code>{adopted_html}</code>.'
         sample=observed.get("changed_file_sample",[])
         files=''.join('<li>'+html.escape(path)+'</li>' for path in sample if isinstance(path,str)) if isinstance(sample,list) else ''
         file_section=f'<h3>Changed file sample</h3><ul>{files}</ul>' if files else ''
@@ -154,7 +154,7 @@ class NativeHandler(BaseHTTPRequestHandler):
                 and observed.get("persistence") == "REGISTERED_CANONICAL_OBSERVATION"
                 and re.fullmatch(r'pob_[0-9a-f]{32}',observation_id)):
             if status == "IGNORED":
-                actions='<p>This exact external change was ignored. Clued Current was not changed.</p>'
+                actions='<p>This exact external change was ignored. Whimwren Current was not changed.</p>'
             elif status == "OPEN":
                 ignore=(f'<form method="post" action="/object/{html.escape(oid,quote=True)}/provider/'
                         f'{html.escape(observation_id,quote=True)}/ignore">'
@@ -194,7 +194,7 @@ class NativeHandler(BaseHTTPRequestHandler):
                 if not listing.get("ok"): return self._html_error(listing)
                 objs=listing.get("objects",[]); lis=''.join(f'<li><a href="/object/{html.escape(o["object_id"])}">{html.escape(o.get("title") or o["object_id"])}</a></li>' for o in objs)
                 body=f'''<h1>Objects</h1><ul>{lis}</ul><h2>Create a plan</h2><form method="post" action="/create"><label>Title <input name="title" required></label><label><br>Plan details<textarea name="details"></textarea></label><input type="hidden" name="request_id" value="{new_id('req')}"><button>Create</button></form>'''
-                return self._send_html(200,self._page("Clued Native",body))
+                return self._send_html(200,self._page("Whimwren Native",body))
             if len(parts)>=2 and parts[0]=="object":
                 oid=parts[1]; nav=self._obj_nav(oid)
                 if len(parts)==2:
@@ -229,7 +229,7 @@ class NativeHandler(BaseHTTPRequestHandler):
                     o=self.client.read_object(oid)
                     if not o.get("ok"): return self._html_error(o)
                     detail={"entry":"NATIVE","gateway":self.client.base_url,"revision_id":o.get("revision_id"),"adoption_id":o.get("adoption_id"),"state_stamp":o.get("state_stamp"),"context_pack_digest":o.get("context_pack_digest")}
-                    body=nav+"<h1>Connection & context</h1><p>Connected to Clued. Your permissions are checked for each action.</p>"+self._technical(detail)
+                    body=nav+"<h1>Connection & context</h1><p>Connected to Whimwren. Your permissions are checked for each action.</p>"+self._technical(detail)
                     return self._send_html(200,self._page("Connection & context",body))
             if p.startswith("/api/"): self._send_json(404,{"ok":False,"error":"NOT_FOUND"})
             else: self._html_error({"ok":False,"error":"NOT_FOUND","http_status":404})
