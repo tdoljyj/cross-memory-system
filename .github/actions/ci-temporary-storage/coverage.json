@@ -148,8 +148,7 @@
             }
           ],
           "retained_artifacts": [
-            "ci-usage-report.json",
-            "r9-sealed-packet.json"
+            "ci-usage-report.json"
           ],
           "persistent_action_caches": [
             ".ci-usage-cache"
@@ -512,28 +511,6 @@
         }
       }
     },
-    "clued-merge-executor.yml": {
-      "jobs": {
-        "execute": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
-          "persistent_action_caches": []
-        }
-      }
-    },
     "clued-merge-reconcile.yml": {
       "jobs": {
         "reconcile": {
@@ -550,28 +527,6 @@
             }
           ],
           "retained_artifacts": [],
-          "persistent_action_caches": []
-        }
-      }
-    },
-    "clued-merge-slot-ci.yml": {
-      "jobs": {
-        "report": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
           "persistent_action_caches": []
         }
       }
@@ -680,50 +635,6 @@
         }
       }
     },
-    "clued-work-admission-dispatch.yml": {
-      "jobs": {
-        "admit": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
-          "persistent_action_caches": []
-        }
-      }
-    },
-    "clued-work-admission-reverify.yml": {
-      "jobs": {
-        "reverify": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
-          "persistent_action_caches": []
-        }
-      }
-    },
     "clued-work-admission.yml": {
       "jobs": {
         "clued-work-admission": {
@@ -739,9 +650,7 @@
               "repository": null
             }
           ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
+          "retained_artifacts": [],
           "persistent_action_caches": []
         },
         "clued-work-adopt": {

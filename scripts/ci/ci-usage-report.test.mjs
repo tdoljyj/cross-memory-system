@@ -2,7 +2,7 @@
 // No network: fetch is mocked, and no GitHub request is ever made.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync,createHash } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -43,10 +43,7 @@ import {
   halvesOf,
   rangeOf,
   windowOf,
-  FEE_WORKLOAD_DAYS,FEE_WORKLOAD_WINDOW,FEE_WORKLOAD_MARKER,projectFeeWorkload,collectFeeWorkload,
 } from "./ci-usage-report.mjs";
-import {FEE_NATIVE_WORKFLOW_PATHS,R9_CACHE_FILE,R9_SOURCE_PATHS,R9_PUBLISHER_PATH,R9_PACKET_FILE} from './merge-admission-r9-collector.mjs';
-import {NATIVE_POPULATION_SCHEMA,inspectNativePopulationStore} from './merge-admission-native-population.mjs';
 import { gateFindings, workflowFormFindings } from "./clued-work-admission.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -56,139 +53,6 @@ const WINDOW = windowOf(NOW, 7);
 const SELF = ["self-hosted", "Linux", "X64", "clued", "pool-general", "trust-internal"];
 const HOSTED = ["ubuntu-latest"];
 const sha = (n) => String(n).padStart(40, "0");
-
-// Historical Native fixtures have the same validated Store grammar as the
-// real provider captures; assertions concern UTC allocation, not a copy of it.
-const feeDigest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-function feePacket(id, {attempt=1,workflow=FEE_NATIVE_WORKFLOW_PATHS[0],created='2026-10-08T00:00:00.000Z',
-  started='2026-10-10T12:00:00.000Z',completed='2026-10-10T12:02:00.000Z',conclusion='success',labels=HOSTED,
-  jobCreated=started ?? '2026-10-10T12:00:00.000Z',updated=completed ?? '2026-10-10T12:03:00.000Z'}={}) {
-  const run={run_id:String(id),run_attempt:attempt,workflow_id:'700',path:workflow,event:'workflow_run',head_sha:sha(id),
-    status:'completed',conclusion:'success',created_at:created,run_started_at:started,updated_at:updated,pull_requests:[]};
-  const jobs=[{id:String(id*100+attempt),run_id:String(id),run_attempt:attempt,name:'actual runner job',status:'completed',conclusion,
-    created_at:jobCreated,started_at:started,completed_at:completed,labels,steps:[]}];
-  return {run,jobs,run_digest:feeDigest(run),jobs_digest:feeDigest(jobs),job_count:1,
-    timing_basis:{attempt_start:'native_run_started_at_nullable',terminal_update:'native_updated_at_not_completion_time'}};
-}
-function feeNative(packets=[], {complete=true,gaps=[],scopeWindow=FEE_WORKLOAD_WINDOW}={}) {
-  const entries=Object.fromEntries(packets.map(p=>[`${p.run.run_id}:${p.run.run_attempt}`,p])), runs=new Map();
-  for(const p of packets)runs.set(p.run.run_id,{run_id:p.run.run_id,latest_attempt:Math.max(runs.get(p.run.run_id)?.latest_attempt??0,p.run.run_attempt),workflow_path:p.run.path.split('@')[0]});
-  const store_raw=JSON.stringify({schema:NATIVE_POPULATION_SCHEMA,repository:REPO,packets:entries});
-  assert.equal(inspectNativePopulationStore(store_raw,REPO).status,'VALID_DATA_STORE','fixture must pass the independent Native validator');
-  return {status:complete?'COMPLETE':'PARTIAL',store_raw,gaps,all_population_packets:packets,
-    population:{scope:'fee_native_terminal_packets_run_envelope_intersection',complete,workflow_paths:[...FEE_NATIVE_WORKFLOW_PATHS],
-      window:{...scopeWindow},initial_scope_runs:runs.size,closing_scope_runs:complete?runs.size:null,
-      cohort:[...runs.values()],excluded_attempts:[]}};
-}
-const feeRow = (value,day,workflow=FEE_NATIVE_WORKFLOW_PATHS[0]) => value.rows.find(r=>r.day===day&&r.workflow_path===workflow);
-
-test('fee UTC projection preserves old-created reruns and both natural days without billing allocation',()=>{
-  const p1=feePacket(800),p2=feePacket(800,{attempt:2,started:'2026-10-12T01:00:00.000Z',completed:'2026-10-12T01:03:00.000Z'});
-  const out=projectFeeWorkload(feeNative([p1,p2]),REPO,NOW.toISOString());
-  assert.equal(out.provider_visible_population_complete,true);
-  assert.equal(feeRow(out,'2026-10-10').execution_minutes,2);
-  assert.equal(feeRow(out,'2026-10-12').execution_minutes,3);
-  assert.equal(feeRow(out,'2026-10-12').jobs[0].run_attempt,2);
-  assert.equal(out.rows.length,12);assert.equal(out.billing_population_complete,null);assert.equal(out.official_metric,false);
-  assert.ok(out.rows.every(r=>r.billed_amount===null&&r.billing_minutes===null));
-});
-
-test('fee UTC projection clips midnight spans and retains the separate start-day alternative',()=>{
-  const p=feePacket(801,{started:'2026-10-09T23:59:00.000Z',completed:'2026-10-10T00:02:00.000Z'});
-  const q=feePacket(802,{started:'2026-10-12T23:59:00.000Z',completed:'2026-10-13T00:02:00.000Z'});
-  const out=projectFeeWorkload(feeNative([p,q]),REPO,NOW.toISOString());
-  assert.equal(feeRow(out,'2026-10-10').execution_minutes,2);
-  assert.equal(feeRow(out,'2026-10-10').started_day_full_minutes_observed,0);
-  assert.equal(feeRow(out,'2026-10-12').execution_minutes,1);
-  assert.equal(feeRow(out,'2026-10-12').started_day_full_minutes_observed,3);
-  assert.equal(feeRow(out,'2026-10-12').jobs[0].full_execution_minutes,3);
-});
-
-test('fee partial scope never converts an absent workflow or known subset to complete zero',()=>{
-  const out=projectFeeWorkload(feeNative([feePacket(803)],{complete:false,gaps:[{key:'900:1',reason_code:'native_request_stopped'}]}),REPO,NOW.toISOString());
-  assert.equal(out.provider_visible_population_complete,false);
-  assert.equal(feeRow(out,'2026-10-10').execution_minutes_observed,2);
-  assert.ok(out.rows.every(r=>r.execution_minutes===null));
-  assert.equal(out.rows[1].executed_jobs_observed,0);assert.equal(out.rows[1].execution_minutes,null);
-});
-
-test('fee rejects a complete R9 window and a missing historical ordinal as fee population authority',()=>{
-  const wrong=feeNative([feePacket(804)],{scopeWindow:{start:'2026-10-12T23:56:02.241600Z',end:'2026-10-13T10:00:00.000Z'}});
-  assert.equal(projectFeeWorkload(wrong,REPO,NOW.toISOString()).provider_visible_population_complete,false);
-  const missing=feeNative([feePacket(805,{attempt:2})]);
-  const out=projectFeeWorkload(missing,REPO,NOW.toISOString());
-  assert.equal(out.provider_visible_population_complete,false);assert.deepEqual(out.missing_attempt_keys,['805:1']);
-});
-
-test('fee distinguishes no-execution scheduler jobs, zero-length executions and unknown timing',()=>{
-  const skipped=feePacket(806,{started:null,completed:'2026-10-10T12:01:00.000Z',conclusion:'skipped'});
-  const zero=feePacket(807,{completed:'2026-10-10T12:00:00.000Z'});
-  const unknown=feePacket(808,{started:null,completed:'2026-10-10T12:01:00.000Z',conclusion:'cancelled',labels:SELF});
-  // A real cancelled execution with unknown start is not a zero-step scheduler projection.
-  unknown.jobs[0].steps=[{number:1,name:'execution observed',status:'completed',conclusion:'cancelled',started_at:null,completed_at:null}];
-  unknown.jobs_digest=feeDigest(unknown.jobs);
-  const out=projectFeeWorkload(feeNative([skipped,zero,unknown]),REPO,NOW.toISOString());
-  const row=feeRow(out,'2026-10-10');
-  assert.equal(row.non_execution_jobs_observed,1);assert.equal(row.executed_jobs_observed,1);
-  assert.equal(row.execution_minutes_observed,0);assert.equal(row.execution_minutes,null);
-  assert.deepEqual(row.timing_unknown_job_keys,['808:1:80801']);
-});
-
-test('fee native union contains each job once and separates hosted and self-hosted observations',()=>{
-  const out=projectFeeWorkload(feeNative([feePacket(809),feePacket(810,{labels:SELF})]),REPO,NOW.toISOString());
-  const row=feeRow(out,'2026-10-10');
-  assert.equal(row.execution_minutes,4);assert.equal(row.hosted_execution_minutes_observed,2);assert.equal(row.self_hosted_execution_minutes_observed,2);
-  assert.equal(new Set(row.jobs.map(j=>j.key)).size,2);
-  const bad=feeNative([feePacket(811)]);const parsed=JSON.parse(bad.store_raw);parsed.packets['811:1'].jobs[0].id='999';bad.store_raw=JSON.stringify(parsed);
-  assert.equal(projectFeeWorkload(bad,REPO,NOW.toISOString()).provider_visible_population_complete,false);
-});
-
-test('fee unknown endpoints use known start and end bounds to exclude impossible UTC days',()=>{
-  const late=feePacket(820,{started:'2026-10-12T12:00:00.000Z',completed:null,conclusion:'cancelled',
-    jobCreated:'2026-10-09T12:00:00.000Z',updated:'2026-10-13T00:00:00.000Z'});
-  late.jobs[0].steps=[{number:1,name:'executed',status:'completed',conclusion:'cancelled',
-    started_at:'2026-10-12T12:00:00.000Z',completed_at:null}];late.jobs_digest=feeDigest(late.jobs);
-  const early=feePacket(821,{started:null,completed:'2026-10-10T12:01:00.000Z',conclusion:'cancelled',updated:'2026-10-13T00:00:00.000Z'});
-  early.jobs[0].steps=[{number:1,name:'executed',status:'completed',conclusion:'cancelled',started_at:null,completed_at:null}];
-  early.jobs_digest=feeDigest(early.jobs);
-  const out=projectFeeWorkload(feeNative([late,early]),REPO,NOW.toISOString());
-  assert.deepEqual(feeRow(out,'2026-10-10').timing_unknown_job_keys,['821:1:82101']);
-  assert.deepEqual(feeRow(out,'2026-10-12').timing_unknown_job_keys,['820:1:82001']);
-  assert.equal(feeRow(projectFeeWorkload(feeNative([late]),REPO,NOW.toISOString()),'2026-10-10').execution_minutes,0);
-  assert.equal(feeRow(projectFeeWorkload(feeNative([early]),REPO,NOW.toISOString()),'2026-10-12').execution_minutes,0);
-});
-
-test('fee supplement uses only the existing App remainder, with no retry or fallback pool',async()=>{
-  for(const patch of [{source:'github_token'},{used:2000},{remaining:599},{stopped:'request_cap'},{deadline:0}]){
-    let calls=0;const mem=memoryFs(), budget={source:'app',used:100,cap:2000,remaining:4000,floor:600,stopped:null,deadline:100,clock:()=>1,...patch};
-    const out=await collectFeeWorkload({request:()=>{throw Error('no network');},budget,repository:REPO,r9:{source_authenticated:true,next_native_store_raw:feeNative().store_raw},
-      now:new Date('2026-10-13T00:01:00Z'),eventName:'workflow_dispatch',cacheDir:'/fee',...mem,writerSignature:'a'.repeat(64),collectNative:async()=>{calls++;throw Error('must not collect');}});
-    assert.equal(calls,0);assert.equal(out.provider_visible_population_complete,false);
-  }
-});
-
-test('fee successful scan retains the Native union; local marker suppresses calls without asserting population authority',async()=>{
-  const mem=memoryFs(), native=feeNative([feePacket(812)]),r9={source_authenticated:true,next_native_store_raw:feeNative().store_raw};let calls=0;
-  const params={budget:{source:'app',used:100,cap:2000,remaining:4000,floor:600,stopped:null,deadline:100,clock:()=>1},repository:REPO,r9,
-    now:new Date('2026-10-13T00:01:00Z'),eventName:'workflow_dispatch',cacheDir:'/fee',...mem,writerSignature:'b'.repeat(64),reportRunId:'1000',
-    collectNative:async args=>{calls++;assert.equal(args.authenticatedStoreRaw,r9.next_native_store_raw);assert.deepEqual(args.window,FEE_WORKLOAD_WINDOW);return native;}};
-  const out=await collectFeeWorkload(params);assert.equal(out.provider_visible_population_complete,true);assert.equal(calls,1);
-  assert.equal(r9.next_native_store_raw,native.store_raw);assert.ok(mem.files.has(path.join('/fee',FEE_WORKLOAD_MARKER)));
-  const reused=await collectFeeWorkload(params);assert.equal(calls,1);assert.equal(reused.status,'prior_scan_not_repeated');
-  assert.equal(reused.provider_visible_population_complete,null);assert.equal(reused.official_metric,false);assert.equal(reused.prior_report_run_id,'1000');
-  const changed=await collectFeeWorkload({...params,writerSignature:'c'.repeat(64)});assert.equal(calls,2);assert.equal(changed.provider_visible_population_complete,true);
-});
-
-test('fee marker corruption is ignored, scheduled runs do not launch the finite manual backfill',async()=>{
-  const mem=memoryFs();mem.files.set(path.join('/fee',FEE_WORKLOAD_MARKER),JSON.stringify({schema:'clued.ci-fee-scan-marker/1',repository:REPO,
-    writer_signature:'d'.repeat(64),days:FEE_WORKLOAD_DAYS,workflow_paths:FEE_NATIVE_WORKFLOW_PATHS,packets:[null]}));let calls=0;
-  const params={budget:{source:'app',used:0,cap:2000,remaining:5000,floor:600,stopped:null,deadline:100,clock:()=>1},repository:REPO,
-    r9:{source_authenticated:true,next_native_store_raw:feeNative().store_raw},now:new Date('2026-10-13T00:01:00Z'),eventName:'workflow_dispatch',cacheDir:'/fee',...mem,
-    writerSignature:'d'.repeat(64),collectNative:async()=>{calls++;return feeNative([],{complete:false});}};
-  const out=await collectFeeWorkload(params);assert.equal(calls,1);assert.equal(out.provider_visible_population_complete,false);
-  assert.equal(await collectFeeWorkload({...params,eventName:'schedule'}),null);assert.equal(calls,1);
-  assert.equal(await collectFeeWorkload({...params,now:new Date('2026-10-12T23:59:00Z')}),null);assert.equal(calls,1);
-});
 
 const run = (id, extra = {}) => ({ id, name: "w", path: ".github/workflows/w.yml@refs/pull/1/merge", event: "pull_request", status: "completed",
   conclusion: "success", run_attempt: 1, head_branch: "feature", head_sha: sha(id), created_at: "2026-10-05T10:00:00Z", pull_requests: [], ...extra });
@@ -402,16 +266,19 @@ test("measurement App: its read-only installation token reads everything, with t
   assert.deepEqual(JSON.parse(minted.body), { repositories: ["cross-memory-system"], permissions: MEASURE_PERMISSIONS });
   assert.deepEqual(Object.values(MEASURE_PERMISSIONS), ["read", "read", "read", "read", "read"]);
   assert.ok(reads.every((call) => call.headers.authorization === "Bearer app-token"), "never the GITHUB_TOKEN");
-  assert.equal(reads.length, 3 + 1 + 250 + 1, "the unregistered independent R9 source adds one counted repo-metadata read");
+  assert.equal(reads.length, 3 + 250 + 1, "the run list pages, one pull request page and one jobs list per run");
   assert.deepEqual([report.coverage.runs_with_jobs, report.coverage.partial], [250, false]);
   assert.deepEqual([report.metrics.api_requests.token_source, report.metrics.api_requests.cap, report.metrics.api_requests.used],
-    ["app", APP_REQUEST_CAP, 255]);
+    ["app", APP_REQUEST_CAP, 254]);
   const preflight = report.metrics.api_requests.app_quota_preflight;
   assert.deepEqual([preflight.status, preflight.reason_code, preflight.request_ordinal, preflight.route,
-    preflight.remaining, preflight.limit, preflight.floor], ["passed", null, 1, `/repos/${REPO}`, 4000, 5000, 600]);
+    preflight.remaining, preflight.limit, preflight.floor], ["passed", null, 1,
+      `/repos/${REPO}/actions/runs?created=%3E%3D2026-10-02&per_page=100&page=1`, 4000, 5000, 600]);
   assert.match(preflight.observed_at, /^\d{4}-\d{2}-\d{2}T/);
   assert.match(report.metrics.api_requests.not_measured.by_pool, /App's quota is its own/);
-  assert.match(memory.files.get(ENV.GITHUB_STEP_SUMMARY), /255 of 2000 \(measurement App\)/);
+  assert.match(memory.files.get(ENV.GITHUB_STEP_SUMMARY), /254 of 2000 \(measurement App\)/);
+  assert.deepEqual(Object.keys(report).filter((key) => key === "r9" || key === "fee_workload"), [],
+    "the report carries no R9 or fee supplement keys");
 });
 
 test("budget: provider HTTP 5xx stops without retry, preserves the partial report and exposes only safe diagnosis", async () => {
@@ -435,52 +302,6 @@ test("budget: provider HTTP 5xx stops without retry, preserves the partial repor
   }
 });
 
-test("measurement App provider stop: legacy HTTP 502 publishes freshly captured R9 progress with its incomplete report", async () => {
-  const writerHead = sha(9999), observedNow = new Date("2026-10-13T00:01:00.000Z");
-  const sourceFiles = [...new Set([...R9_SOURCE_PATHS, 'scripts/ci/clued-gated-proof-profiles.json', 'scripts/ci/clued-gated-proof-role-specs.json'])];
-  const texts = new Map(sourceFiles.map(file => [file, fs.readFileSync(path.join(ROOT, file), 'utf8')]));
-  const blob = raw => createHash('sha1').update('blob '+Buffer.byteLength(raw)+'\0').update(raw).digest('hex');
-  const progress = feePacket(900, { started: '2026-10-12T01:00:00.000Z', completed: '2026-10-12T01:02:00.000Z' });
-  const candidate = { ...progress.run, id: '900', head_branch: 'main', head_repository: { full_name: REPO } }; delete candidate.run_id;
-  const observer = { id: '9999', run_attempt: 1, workflow_id: '701', path: R9_PUBLISHER_PATH, event: 'workflow_dispatch',
-    head_sha: writerHead, head_branch: 'main', head_repository: { full_name: REPO }, status: 'in_progress', conclusion: null,
-    created_at: observedNow.toISOString(), run_started_at: observedNow.toISOString(), updated_at: observedNow.toISOString(), pull_requests: [] };
-  const app = withApp(), legacyJobs = `/repos/${REPO}/actions/runs/900/jobs?filter=all&per_page=100&page=1`;
-  const github = fakeGitHub({ runs: [candidate, observer], answer: (route, n, headers) => {
-    const minted = app(route, n, headers); if (minted) return minted;
-    let body;
-    if (route === `/repos/${REPO}`) body = { id: '1', full_name: REPO, default_branch: 'main' };
-    else if (route === `/repos/${REPO}/branches/main`) body = { name: 'main', commit: { sha: writerHead } };
-    else if (route === `/repos/${REPO}/git/trees/${writerHead}?recursive=1`) body = { truncated: false,
-      tree: sourceFiles.map(file => ({ path: file, sha: blob(texts.get(file)), type: 'blob', mode: '100644' })) };
-    else if (route.startsWith(`/repos/${REPO}/contents/`)) {
-      const file = route.slice(`/repos/${REPO}/contents/`.length).split('?')[0], raw = texts.get(file);
-      if (raw !== undefined) body = { type: 'file', path: file, sha: blob(raw), encoding: 'base64', content: Buffer.from(raw).toString('base64') };
-    } else if (route.startsWith(`/repos/${REPO}/actions/artifacts?name=`)) body = { total_count: 0, artifacts: [] };
-    else if (route === `/repos/${REPO}/actions/runs?per_page=100&page=1`) body = { total_count: 2, workflow_runs: [observer, candidate] };
-    else if (route === `/repos/${REPO}/actions/runs/9999`) body = observer;
-    else if (route === `/repos/${REPO}/actions/runs/900` || route === `/repos/${REPO}/actions/runs/900/attempts/1`) body = candidate;
-    else if (route.startsWith(`/repos/${REPO}/actions/runs/900/attempts/1/jobs?`)) body = { total_count: 1, jobs: progress.jobs };
-    else if (route === legacyJobs) return new Response('{"message":"actual mocked HTTP 502"}', { status: 502, headers });
-    return body === undefined ? null : new Response(JSON.stringify(body), { status: 200, headers });
-  } });
-  const memory = { ...memoryFs(new Map([...texts].map(([file, raw]) => [path.join('/w', file), raw]))), now: observedNow,
-    r9SourceContractRaw: JSON.stringify({ window: { start: '2026-10-10T00:00:00.000Z', end: '2026-10-13T00:00:00.000Z' } }) };
-  const { code, report } = await runMain(github, memory, { ...APP_ENV, GITHUB_RUN_ID: '9999', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: writerHead,
-    GITHUB_EVENT_NAME: 'workflow_dispatch' });
-  assert.equal(code, 0); assert.equal(github.calls.at(-1).route, legacyJobs); assert.equal(github.calls.filter(c => c.route === legacyJobs).length, 1);
-  assert.equal(report.coverage.partial, true); assert.equal(report.coverage.stopped, 'provider_error');
-  assert.equal(report.metrics.api_requests.provider_error.http_status, 502);
-  assert.equal(report.metrics.api_requests.app_quota_preflight.status, 'passed');
-  const pending = memory.files.get(path.join('/w', '.ci-usage-cache', 'r9-native-pending.json'));
-  assert.equal(inspectNativePopulationStore(pending, REPO).status, 'VALID_DATA_STORE');
-  assert.deepEqual(Object.keys(JSON.parse(pending).packets), ['900:1'], 'real Native capture persisted before the legacy error');
-  const sealed = JSON.parse(memory.files.get(path.join('/w', R9_PACKET_FILE)));
-  assert.equal(sealed.native_store_raw, pending); assert.ok(memory.files.has(path.join('/w', '.ci-usage-cache', R9_CACHE_FILE)));
-  assert.ok(memory.files.has(CACHE)); assert.equal(report.r9.t0, null); assert.equal(report.r9.official_metric, false);
-  assert.equal(report.r9.source_readiness.complete, false); assert.ok(Object.values(report.r9.metrics).every(m => m.value === null));
-});
-
 test("measurement App preflight: missing or low first quota stops all collection and preserves the refusal report", async () => {
   const app = withApp();
   for (const [name, headers, stopped] of [
@@ -488,33 +309,22 @@ test("measurement App preflight: missing or low first quota stops all collection
     ["missing limit", { "x-ratelimit-remaining": "4000" }, "app_quota_unavailable"],
     ["below floor", { "x-ratelimit-remaining": "599", "x-ratelimit-limit": "5000" }, "app_quota_below_floor"],
     ["no first response", null, "app_quota_unavailable"],
-  ]) for (const injected of [false, true]) {
+  ]) {
+    const firstRead = `/repos/${REPO}/actions/runs?created=%3E%3D2026-10-02&per_page=100&page=1`;
     const github = fakeGitHub({ runs: [run(1)], jobs: { 1: [job(1)] }, pulls: [pr(1)], answer: (route, n, defaults) => {
       const minted = app(route, n, defaults); if (minted) return minted;
-      assert.equal(route, `/repos/${REPO}`, `${name}: only the existing first metadata read may start`);
+      assert.equal(route, firstRead, `${name}: only the first collection read may start`);
       if (headers === null) throw new TypeError("first response unavailable");
-      return new Response(JSON.stringify({ full_name: REPO, default_branch: "main" }), { status: 200, headers });
+      return new Response(JSON.stringify({ total_count: 0, workflow_runs: [] }), { status: 200, headers });
     } });
-    // Quota refusal must preserve opaque earlier artifact-cache bytes and a
-    // validator-approved Native progress store, without re-authenticating them
-    // or pretending this run's empty bootstrap seal contains the old union.
-    const r9CachePath = path.join("/w", ".ci-usage-cache", R9_CACHE_FILE), pendingPath = path.join("/w", ".ci-usage-cache", "r9-native-pending.json");
-    const retainedCache = JSON.stringify({ schema: "clued.merge-admission-r9-artifact-cache/1", repository: REPO,
-      artifact_id: "999", zip_base64: Buffer.from("previously retained artifact bytes").toString("base64") });
-    const retainedProgress = feeNative([feePacket(899)]).store_raw;
-    const memory = { ...memoryFs(new Map([[r9CachePath, retainedCache], [pendingPath, retainedProgress]])), now: new Date("2026-10-13T00:01:00Z"),
-      ...(injected ? { r9SourceContractRaw: JSON.stringify({ window: { start: "2026-10-12T00:00:00Z", end: "2026-10-13T00:00:00Z" } }) } : {}) };
-    const { code, report } = await runMain(github, memory, { ...APP_ENV, GITHUB_EVENT_NAME: "workflow_dispatch" });
+    const { code, report } = await runMain(github, memoryFs(), { ...APP_ENV, GITHUB_EVENT_NAME: "workflow_dispatch" });
     assert.equal(code, 0, `${name}: a bounded refusal still writes the report`);
-    assert.deepEqual(github.calls.map(c => c.route), [`/repos/${REPO}/installation`, "/app/installations/77/access_tokens", `/repos/${REPO}`]);
+    assert.deepEqual(github.calls.map(c => c.route), [`/repos/${REPO}/installation`, "/app/installations/77/access_tokens", firstRead]);
     assert.deepEqual([report.metrics.api_requests.token_source, report.metrics.api_requests.used, report.metrics.api_requests.cap,
       report.metrics.api_requests.stopped], ["app", 1, 2000, stopped]);
     assert.deepEqual([report.metrics.api_requests.app_quota_preflight.status, report.metrics.api_requests.app_quota_preflight.reason_code,
       report.metrics.api_requests.app_quota_preflight.request_ordinal], ["refused", stopped, 1]);
-    assert.equal(report.coverage.partial, true); assert.equal(report.r9.official_metric, false); assert.equal(report.r9.t0, null);
-    assert.notEqual(report.fee_workload?.provider_visible_population_complete, true);
-    assert.equal(memory.files.get(r9CachePath), retainedCache, "refusal retains earlier artifact-cache bytes");
-    assert.equal(memory.files.get(pendingPath), retainedProgress, "refusal never overwrites earlier Native progress");
+    assert.equal(report.coverage.partial, true);
   }
 });
 
@@ -823,14 +633,13 @@ test("collectUsage: a run whose job pages are cut short is neither counted nor c
   assert.equal(enough.jobsByRun.get(1).length, 150);
 });
 
-test("the workflow: main-only read-only measurement App, with a separate proposed R9 audit reader", () => {
+test("the workflow: main-only read-only measurement App", () => {
   const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-ci-usage-report.yml"), "utf8");
   assert.ok(!text.includes("\r"), "LF line endings");
   assert.match(text, /^on:\n {2}schedule:\n {4}- cron: "23 3 \* \* \*"\n {2}workflow_dispatch:\n {4}inputs:\n/m);
   const inputs = /^ {2}workflow_dispatch:\n {4}inputs:\n([\s\S]*?)\npermissions:/m.exec(text)?.[1];
   assert.ok(inputs, "explicit main workflow dispatch inputs");
-  assert.deepEqual([...inputs.matchAll(/^ {6}(\w+):$/gm)].map(m => m[1]), ["operation", "days"]);
-  assert.match(inputs, /^ {6}operation:\n {8}description: .+\n {8}type: choice\n {8}default: report\n {8}options:\n {10}- report\n {10}- qualify_clock_reader\n/m);
+  assert.deepEqual([...inputs.matchAll(/^ {6}(\w+):$/gm)].map(m => m[1]), ["days"]);
   assert.match(inputs, /^ {6}days:\n {8}description: .+\n {8}type: number\n {8}default: 7\n/m);
   assert.match(text, / {8}default: 7\n/);
   assert.doesNotMatch(text, /^ {2}(pull_request(_target)?|push|workflow_run):/m, "no pull request, push or workflow_run trigger");
@@ -839,13 +648,12 @@ test("the workflow: main-only read-only measurement App, with a separate propose
   assert.deepEqual(permissions[1].trim().split("\n").map((line) => line.trim()).sort(),
     ["actions: read", "checks: read", "contents: read", "issues: read", "pull-requests: read"]);
   assert.doesNotMatch(text, /:\s*write\b/);
-  // Original App permissions and the admission writer boundary remain. R9's
-  // distinct read-only identity is a proposal; installation needs its own door.
+  // Original App permissions and the admission writer boundary remain.
   assert.deepEqual([...text.matchAll(/^\s*environment: (.+)$/gm)].map((match) => match[1]), ["clued-admission"]);
-  assert.deepEqual([...text.matchAll(/secrets\.(\w+)/g)].map((match) => match[1]), ["CLUED_MEASURE_APP_ID", "CLUED_MEASURE_APP_KEY", "CLUED_R9_CLOCK_READ_TOKEN", "CLUED_R9_CLOCK_READ_TOKEN"]);
-  assert.match(text, /- name: Qualify the existing audit-only clock reader\n {8}if: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.operation == 'qualify_clock_reader' \}\}\n {8}env:\n {10}CLUED_CONTEXT_READ_TOKEN: \$\{\{ secrets\.CLUED_R9_CLOCK_READ_TOKEN \}\}\n {8}run: node scripts\/ci\/merge-admission-clock-bootstrap\.mjs\n/);
+  assert.deepEqual([...text.matchAll(/secrets\.(\w+)/g)].map((match) => match[1]), ["CLUED_MEASURE_APP_ID", "CLUED_MEASURE_APP_KEY"]);
   for (const name of ["Restore and save the per-run job cache", "Measure CI usage"])
-    assert.ok(text.includes(`- name: ${name}\n        if: \u0024{{ inputs.operation != 'qualify_clock_reader' }}`));
+    assert.ok(text.includes(`- name: ${name}\n`));
+  assert.doesNotMatch(text, /R9|r9-|qualify_clock_reader/, "R9 and the clock reader qualification are gone");
   assert.doesNotMatch(text, /secrets\.CLUED_ADMISSION_(?:CLUED_TOKEN|APP_KEY)/);
   assert.match(text, /GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
   assert.deepEqual([...text.matchAll(/runs-on: (.+)/g)].map((match) => match[1]), ["ubuntu-latest"]);
@@ -854,7 +662,7 @@ test("the workflow: main-only read-only measurement App, with a separate propose
   assert.match(text, /timeout-minutes: 20/);
   // Every action is pinned to a full commit SHA.
   const uses = [...text.matchAll(/uses: (\S+)/g)].map((match) => match[1]);
-  assert.deepEqual(uses.map((u) => u.split("@")[0]), ["actions/checkout", "./.github/actions/ci-temporary-storage", "actions/cache", "actions/upload-artifact", "actions/upload-artifact"]);
+  assert.deepEqual(uses.map((u) => u.split("@")[0]), ["actions/checkout", "./.github/actions/ci-temporary-storage", "actions/cache", "actions/upload-artifact"]);
   for (const u of uses.filter(x=>!x.startsWith('./'))) assert.match(u, /@[0-9a-f]{40}$/, u);
   assert.ok(text.indexOf('uses: ./.github/actions/ci-temporary-storage') < text.indexOf('node --test scripts/ci/ci-usage-report.test.mjs'));
   assert.match(text, /path: \.ci-usage-cache\n/);

@@ -1,6 +1,6 @@
 // Planned scripts/ci/ source entry. Pure local validation: no secret, PG or network.
 import assert from 'node:assert/strict';
-export const COMPONENT_VERSION = "1.0.3";
+export const COMPONENT_VERSION = "1.0.4";
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +28,6 @@ export const REQUIRED_FILES=Object.freeze([
   '.github/workflows/clued-handover-external-qualification.yml',
   '.github/workflows/clued-handover-disposable-idle.yml',
   '.github/workflows/clued-work-admission.yml',
-  '.github/workflows/clued-work-admission-dispatch.yml',
   '.github/workflows/clued-native617-admission-dispatch.yml',
   'config/clued-handover-external-profile.json',
   'config/clued-handover-external-catalog.json',
@@ -47,8 +46,6 @@ export const EXECUTION_FLOOR=Object.freeze([
   ".github/actions/ci-temporary-storage/coverage.json",
   ".github/workflows/clued-handover-disposable-idle.yml",
   ".github/workflows/clued-handover-external-qualification.yml",
-  ".github/workflows/clued-merge-slot-ci.yml",
-  ".github/workflows/clued-work-admission-dispatch.yml",
   "apps/clued-cloud/tests/ci-proof-profiles.test.mjs",
   "apps/clued-cloud/worker/generated/components.ts",
   "config/clued-components.json",
@@ -65,8 +62,6 @@ export const EXECUTION_FLOOR=Object.freeze([
   "scripts/ci/clued-work-admission.mjs",
   "scripts/ci/clued-work-admission.test.mjs",
   "scripts/ci/fixtures/clued-handover-operator-registration.sql",
-  "scripts/ci/merge-admission-r9-collector.mjs",
-  "scripts/ci/merge-admission-r9-collector.test.mjs",
   "scripts/model-program/development_clued_currentness.cjs",
   "scripts/model-program/development_completion_entry.py",
   "scripts/model-program/development_currentness_channel.py",

@@ -66,7 +66,6 @@ test('one initial Source and full concrete Role are registered without inventing
   for(const [name,blob,sha] of [
     ['scripts/ci/clued-merge-reconcile-source.mjs','c3660096b818e8b432ac641f84526c7a4e0d0664','5abcc1cd5031cc20588027234d511a23a5998dd7c5dfc87816ee80a9a7f79c91'],
     ['scripts/ci/clued-merge-reconcile-source.test.mjs','68801654aa3adab6cb971a0f56c9fdc8b7159bc5','8fb5a8590c101b66602905da885496bc68fa430de723b0f7dd51d752b2ce36f7'],
-    ['scripts/ci/merge-admission-r9-collector.test.mjs','1053a17adfaecf5df9e6510bbdecb1c0b2ba93bf','6223ac697944d99a0ee2b5c9500cb6123498fbf33854445f9b04211525c4603b'],
     ['scripts/ci/clued-work-admission.mjs','62ebce7bcaeb2402c5a92caa025f44e0c07c0735','61d070f4d1e3e733eddc22c1e7dcf32f4eb16ec2123bd61c4e2212dc869a6be5'],
     // The single generated-file list and its reader change with the generators;
     // the current integrity registry below binds their current bytes.
@@ -79,7 +78,7 @@ test('the separate current integrity registry binds every current file without g
   const current=verifyReconcileSource(root);
   for(const key of ['executionAuthority','dispatchAuthority','productionAuthority','runnerHookException'])assert.equal(current[key],false,key);
   assert.equal(current.hostQualification,'separate_required');
-  for(const name of ['scripts/ci/clued-work-admission.mjs','scripts/ci/merge-admission-r9-collector.test.mjs','config/clued-mechanical-files.json',
+  for(const name of ['scripts/ci/clued-work-admission.mjs','config/clued-mechanical-files.json',
     'scripts/ci/component-version-integration-policy.mjs'])
     assert.equal(current.files[name],createHash('sha256').update(fs.readFileSync(new URL('../../'+name,import.meta.url))).digest('hex'));
 });
@@ -87,7 +86,7 @@ test('the separate current integrity registry binds every current file without g
 test('historical object substitutions and current consumer byte mutations both refuse',()=>{
   assert.throws(()=>historical('1053a17adfaecf5df9e6510bbdecb1c0b2ba93bf','0'.repeat(64)));
   assert.throws(()=>historical('62ebce7bcaeb2402c5a92caa025f44e0c07c0735','6223ac697944d99a0ee2b5c9500cb6123498fbf33854445f9b04211525c4603b'));
-  for(const name of ['scripts/ci/clued-work-admission.mjs','scripts/ci/merge-admission-r9-collector.test.mjs']) {
+  for(const name of ['scripts/ci/clued-work-admission.mjs']) {
     let mutated=false;
     assert.throws(()=>verifyReconcileSource(root,(filename,...options)=>{
       const bytes=fs.readFileSync(filename,...options);

@@ -254,7 +254,7 @@
     {
       "id": "script.handover-external-source-check",
       "kind": "script",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "description": "Canonical External2 accepted-source guard and pinned migration bundle.",
       "root": ".",
       "files": [
@@ -655,7 +655,7 @@
     {
       "id": "script.control-workflow-source",
       "kind": "script",
-      "version": "1.0.27",
+      "version": "1.0.28",
       "description": "Exact historical control Source families and bounded completion observer successor; no route, secret or execution grant.",
       "root": ".",
       "files": [
@@ -663,9 +663,7 @@
         "scripts/ci/clued-control-workflow-sources.json",
         "scripts/ci/clued-merge-slot-ci.mjs",
         "scripts/ci/clued-merge-slot-ci.test.mjs",
-        ".github/workflows/clued-merge-slot-ci.yml",
         "scripts/ci/clued-control-workflow-source.test.mjs",
-        ".github/workflows/clued-work-admission-dispatch.yml",
         "scripts/ci/clued-control-workflow-reconcile-source.test.mjs"
       ],
       "version_marker": {

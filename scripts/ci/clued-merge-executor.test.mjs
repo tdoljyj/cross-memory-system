@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { fileURLToPath } from "node:url";
 
-import { EXECUTOR_PERMISSIONS, currentOperationAuthority, optInSha, renderSummary, runExecutor } from "./clued-merge-executor.mjs";
+import { EXECUTOR_PERMISSIONS, currentOperationAuthority, executorEntryAllowed, optInSha, renderSummary, runExecutor } from "./clued-merge-executor.mjs";
 import { resolveMode } from "./merge-admission-policy.mjs";
 import { LEGACY_CI_REQUIRED_CHECKS as CI_REQUIRED_CHECKS, HOLDERS_RPC } from "./clued-merge-slot-ci.mjs";
 import { ADMISSION_APP_ID, VERIFY_RPC } from "./clued-work-admission.mjs";
@@ -385,17 +385,9 @@ test("a refused update (head moved, conflict) is a notice, not an error", async 
   assert.match(result.notices[0], /#5: update_branch was refused: merge conflict/);
 });
 
-test("the independent executor uses actions write for full reruns and otherwise read-only workflow permissions", () => {
-  const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-merge-executor.yml"), "utf8");
-  assert.match(text, /on:\n  # [^\n]*\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n/);
-  assert.doesNotMatch(text, /^  workflow_run:/m, "slot reports execute inline, without another hosted run");
-  assert.doesNotMatch(text, /^  schedule:/m, "executor recovery is event driven, not another hourly hosted run");
-  assert.doesNotMatch(text, /pull_request/);
-  assert.match(text, /permissions:\n(?:  #[^\n]*\n)?  actions: write\n  checks: read\n  contents: read\n  pull-requests: read\n\n/);
-  assert.deepEqual(text.match(/^\s+[a-z-]+: write$/gm), ['  actions: write']);
-  assert.match(text, /name: clued-merge-executor\n    runs-on: ubuntu-slim\n    timeout-minutes: 10\n    environment: clued-admission\n/);
-  assert.match(text, /ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}\n          persist-credentials: false/);
-  assert.doesNotMatch(text, /_ENFORCE/);
+test("executorEntryAllowed: a fresh main push enters, a retried one does not (moved from the deleted train v2 yml tests)", () => {
+  assert.equal(executorEntryAllowed({ GITHUB_REF: 'refs/heads/main', GITHUB_RUN_ATTEMPT: '1', GITHUB_EVENT_NAME: 'push' }), true);
+  assert.equal(executorEntryAllowed({ GITHUB_REF: 'refs/heads/main', GITHUB_RUN_ATTEMPT: '2', GITHUB_EVENT_NAME: 'push' }), false);
 });
 
 test("claim renewal opts in only a full matching head of a non-protected layer", async () => {

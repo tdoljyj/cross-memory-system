@@ -207,9 +207,6 @@ test("Kooyumi check contexts keep the trusted App, workflow path and technical j
   assert.match(workflow, /^name: kooyumi-work-admission$/m);
   assert.match(workflow, /^  clued-work-admission:\r?\n    name: kooyumi-work-admission$/m);
   assert.match(workflow, /environment: clued-admission/);
-  const slotWorkflow = fs.readFileSync(path.join(ROOT, ".github/workflows/clued-merge-slot-ci.yml"), "utf8");
-  assert.match(slotWorkflow, /^      - kooyumi-work-admission$/m);
-  assert.doesNotMatch(slotWorkflow, /^      - clued-work-admission$/m);
 });
 
 function event(overrides = {}) {
@@ -336,137 +333,6 @@ const evaluateIn = (options) => {
 // findings (ungated self-hosted jobs, secrets, environments needing an Owner Grant) still apply to them.
 const CONTROL_REPO = "tdoljyj/cross-memory-system";
 const CONTROL_MAIN = "816b2ed9b2f78ba8439d64d348054e05f027cee8";
-
-test("admission judges a control workflow change by the Owner Grant alone, with no byte registry", async t => {
-  const executor = ".github/workflows/clued-merge-executor.yml", slot = ".github/workflows/clued-merge-slot-ci.yml";
-  const api = `https://api.test/repos/${CONTROL_REPO}`;
-  const contents = raw => ({ body: { content: Buffer.from(raw).toString("base64") } });
-  const onMain = file => fs.readFileSync(path.join(ROOT, file), "utf8");
-  const pr = { ...event().pull_request, state: "open", changed_files: 1,
-    head: { sha: HEAD, repo: { full_name: CONTROL_REPO } },
-    base: { sha: BASE, ref: "main", repo: { full_name: CONTROL_REPO } } };
-  const granted = { body: { status: "ok", admitted: true, grant: { grant_id: "g1" } } };
-  const pending = { body: { status: "ok", admitted: false, owner_request: { request_id: "r1", status: "pending", confirm_path: "/confirm/r1" } } };
-  // Bytes no registry has ever held: the edit is a comment, so nothing but the Grant decides.
-  const unregistered = file => `${onMain(file)}# an edit no control registry holds\n`;
-  const scriptFor = (file, head, extra = {}) => ({
-    [`GET ${api}/pulls/452/files`]: { body: [{ filename: file, status: "modified" }] },
-    [`GET ${api}/pulls/452`]: { body: pr },
-    [`GET ${api}/contents/${file}?ref=${BASE}`]: contents(onMain(file)),
-    [`GET ${api}/contents/${file}?ref=${HEAD}`]: contents(head),
-    [`GET ${api}/branches/main`]: { body: { name: "main", commit: { sha: CONTROL_MAIN } } },
-    [`GET ${api}/compare/${CONTROL_MAIN}...${HEAD}`]: { body: { status: "ahead", files: [] } },
-    [`GET ${api}/compare/${CLAIM_BASE}...${BASE}`]: { body: { status: "ahead" } },
-    [VERIFY]: { body: admittedPayload },
-    [`POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`]: granted,
-    ...extra,
-  });
-  const run = async (file, head, extra) => {
-    const { fetchImpl, calls } = fakeFetch(scriptFor(file, head, extra));
-    const outcome = await evaluateIn({ env: env({ GITHUB_REPOSITORY: CONTROL_REPO }), event: { pull_request: pr }, eventName: "pull_request", fetchImpl });
-    assert.ok(!calls.some(call => call.url.startsWith(`${api}/git/`)), "admission reads no Git objects of main for a control workflow");
-    assert.equal(outcome.control_registry, undefined);
-    return { outcome, calls };
-  };
-
-  await t.test("unregistered bytes with a Grant are ADMITTED and still name the environment", async () => {
-    const { outcome } = await run(executor, unregistered(executor));
-    assert.equal(outcome.verdict, "ADMITTED", JSON.stringify(outcome.reasons));
-    assert.equal(outcome.owner_review.kind, "granted");
-    assert.ok(outcome.notices.includes(`workflow_review_hint:${executor}:environment_workflow_changed`), JSON.stringify(outcome.notices));
-    assert.equal(outcome.workflow_gate_findings, undefined);
-  });
-
-  await t.test("resident stage 1 returns complete admission using the installed evaluator", async () => {
-    const observedAt = "2026-11-27T00:00:00Z", now = Date.parse(observedAt);
-    const sourceManifestSha256 = "d".repeat(64);
-    const ciPrincipalBindingId = crypto.randomUUID(), ciPrincipalQualificationRef = "fixture-principal";
-    const supabaseUrl = "https://stage-one.invalid";
-    const rpc = name => `POST ${supabaseUrl}/rest/v1/rpc/${name}`;
-    const policyText = fixedPolicy()();
-    const { fetchImpl } = fakeFetch({ ...scriptFor(executor, unregistered(executor)),
-      [rpc(admissionModule.VERIFY_RPC)]: { body: {
-        ...admittedPayload, execution_policy: "staged", execution_authorized: true, pr_ref: `${CONTROL_REPO}#452`,
-        head_sha: HEAD, base_sha: BASE, verified_at: observedAt,
-        claim: { ...admittedPayload.claim, expires_at: new Date(now + 3600_000).toISOString(),
-          lease_key_required: false, execution_handover_pending: false },
-      } },
-      [rpc(OWNER_REVIEW_RPC)]: granted,
-    });
-    const port = createFullAdmissionPortV2({
-      protectedConfig: { domain: "fixture", repository: CONTROL_REPO, scope: "global", workspace: ROOT, sourceManifestSha256,
-        policyText, policySha256: sha256Hex(policyText), evaluatorSha256: sha256Hex(fs.readFileSync(new URL("./clued-work-admission.mjs", import.meta.url), "utf8")),
-        ciPrincipalBindingId, ciPrincipalQualificationRef, supabaseUrl, publishableKey: "sb_publishable_fixture" },
-      clock: () => now,
-      monotonic: () => 0,
-      tokenProvider: async () => ({ githubToken: "fixture-token", ciAdmissionToken: "clued_bnd_aaaaaaaa", ciPrincipalBindingId, ciPrincipalQualificationRef }),
-      modeProvider: async () => ({ complete: true, repository: CONTROL_REPO, variable: "CLUED_MERGE_ADMISSION_STATE",
-        source: "github-repository-variables", exists: false, observedAt, proofRef: "fixture-mode" }),
-      recorderProvider: async () => ({ kind: "independent-controller", domain: "fixture", observedAt,
-        observationRef: "fixture-observation", recorder: { newId: crypto.randomUUID, record() {} } }),
-      fetchImpl: (url, init) => fetchImpl(String(url).replace("https://api.github.com/", "https://api.test/"), init),
-    });
-    const job = makeJobV2({ repo: CONTROL_REPO, pr: 452, headSha: HEAD, baseSha: BASE, testSha: HEAD, sourceManifestSha256,
-      createdAt: observedAt, attempt: 1, role: "work-admission" });
-    const result = await port.evaluatePr(job, { complete: true, pr: 452, headSha: HEAD, baseSha: BASE, paths: [executor] });
-    assert.equal(result.status, "ADMITTED", JSON.stringify(result));
-    assert.equal(result.completeAdmission, true);
-    assert.equal(result.ownerReview.grantId, "g1");
-  });
-
-  await t.test("main moving on is not a refusal", async () => {
-    let refReads = 0;
-    const moving = { [`GET ${api}/git/ref/heads/main`]: () => ({ body: { ref: "refs/heads/main",
-      object: { type: "commit", sha: ++refReads > 1 ? TIP : CONTROL_MAIN } } }) };
-    const first = await run(executor, unregistered(executor), moving);
-    assert.equal(first.outcome.verdict, "ADMITTED", JSON.stringify(first.outcome.reasons));
-    assert.equal(refReads, 0);
-    const next = await run(executor, unregistered(executor), {
-      [`GET ${api}/branches/main`]: { body: { name: "main", commit: { sha: TIP } } },
-      [`GET ${api}/compare/${TIP}...${HEAD}`]: { body: { status: "ahead", files: [] } },
-    });
-    assert.equal(next.outcome.verdict, "ADMITTED", JSON.stringify(next.outcome.reasons));
-    assert.ok(!next.outcome.reasons.some(reason => reason.includes("control_registry")));
-  });
-
-  await t.test("a refused registry read (403) does not affect the verdict", async () => {
-    const forbidden = { [`GET ${api}/git/`]: { status: 403 } };
-    const { outcome } = await run(slot, unregistered(slot), forbidden);
-    assert.equal(outcome.verdict, "ADMITTED", JSON.stringify(outcome.reasons));
-    assert.ok(outcome.notices.includes(`workflow_review_hint:${slot}:environment_workflow_changed`), JSON.stringify(outcome.notices));
-  });
-
-  await t.test("without a Grant the change waits for the Owner (owner_review_required)", async () => {
-    const { outcome } = await run(executor, unregistered(executor), { [`POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`]: pending });
-    assert.equal(outcome.verdict, "REJECTED");
-    assert.match(outcome.reasons[0], /^owner_review_required/);
-  });
-
-  await t.test("a hosted control job moved to a self-hosted runner is refused (self_hosted_job_switched_ungated)", async () => {
-    const head = onMain(slot).replace("    runs-on: ubuntu-slim\n", "    runs-on: [self-hosted, windows]\n");
-    assert.notEqual(head, onMain(slot));
-    const { outcome, calls } = await run(slot, head);
-    assert.equal(outcome.verdict, "REJECTED");
-    assert.ok(outcome.workflow_gate_findings.includes(`workflow_gate:${slot}:self_hosted_job_switched_ungated:report`), JSON.stringify(outcome.workflow_gate_findings));
-    assert.ok(!calls.some(call => call.url.endsWith(OWNER_REVIEW_RPC)));
-  });
-
-  await t.test("a new self-hosted control job is refused (self_hosted_job_added_ungated)", async () => {
-    const head = `${onMain(executor)}  extra:\n    runs-on: [self-hosted, windows]\n    timeout-minutes: 5\n    steps:\n      - run: echo extra\n`;
-    const { outcome } = await run(executor, head);
-    assert.equal(outcome.verdict, "REJECTED");
-    assert.ok(outcome.workflow_gate_findings.includes(`workflow_gate:${executor}:self_hosted_job_added_ungated:extra`), JSON.stringify(outcome.workflow_gate_findings));
-  });
-
-  await t.test("a new secret in a control workflow needs the Owner (secret_added)", async () => {
-    const head = onMain(executor).replace("    steps:\n", "    env:\n      EXTRA_SECRET: ${{ secrets.CLUED_EXTRA_FIXTURE }}\n    steps:\n");
-    assert.notEqual(head, onMain(executor));
-    const { outcome } = await run(executor, head, { [`POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`]: pending });
-    assert.equal(outcome.verdict, "REJECTED");
-    assert.match(outcome.reasons[0], /^owner_review_required/);
-    assert.ok(outcome.notices.includes(`workflow_review_hint:${executor}:secret_added:CLUED_EXTRA_FIXTURE`), JSON.stringify(outcome.notices));
-  });
-});
 
 test("non-PR events are not admission subjects", async () => {
   const { fetchImpl, calls } = fakeFetch({});
@@ -997,21 +863,6 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   // Any other reason is the hourly run (here without the App key: an error).
   const hourly = await reverify({ env: env({ CLUED_REVERIFY_REASON: "scheduled" }), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
   assert.deepEqual([hourly.reason, hourly.rejudged, hourly.errors.length], ["scheduled", [], 1]);
-  // The workflow passes the dispatch input through.
-  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission-reverify.yml"), "utf8");
-  assert.match(workflow, /options: \[scheduled, state_change\]/);
-  assert.match(workflow, /CLUED_REVERIFY_REASON: \$\{\{ inputs\.reason \}\}/);
-});
-
-test("reverify workflow: slim migration is admitted and retains the longer hosted state-change mode", () => {
-  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission-reverify.yml"), "utf8");
-  const runner = "${{ inputs.reason == 'state_change' && 'ubuntu-latest' || 'ubuntu-slim' }}";
-  const job = workflowJobs(workflow).find((j) => j.name === "reverify");
-  assert.equal(jobIsHosted(job), true, "the deployed guard must recognize the actual workflow as hosted");
-  assert.deepEqual(gateFindings(workflow, workflow.replace(runner, "ubuntu-latest")), [], "the migration must stay compatible with the trusted main guard");
-  assert.match(workflow, /^    runs-on: \$\{\{ inputs\.reason == 'state_change' && 'ubuntu-latest' \|\| 'ubuntu-slim' \}\}$/m);
-  assert.match(workflow, /^    timeout-minutes: \$\{\{ inputs\.reason == 'state_change' && 30 \|\| 10 \}\}$/m);
-  assert.match(workflow, /cron: "17 \* \* \* \*"/, "hourly revocation re-check stays in place");
 });
 
 // Task 7ed7aa16: the migration caller has no admission gate job, so it is admitted only while a push to main is its
@@ -1263,17 +1114,8 @@ test("workflows: only base-branch jobs in the clued-admission environment get th
     // before the rename gets no token and no App key.
     assert.doesNotMatch(text, /secrets\.(CLUED_CONTEXT_READ_TOKEN|CLUED_ADMISSION_APP_PRIVATE_KEY)\b/, file);
   }
-  // Merge Admission step 3: clued-merge-slot-ci reports CI states with the same token; step 5:
-  // clued-merge-executor reads the queue heads with it; the hosted train (PR-己) sends its batch commands with it.
-  assert.deepEqual(holders.sort(), ["clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml", "clued-native617-admission-dispatch.yml", "clued-train-hosted.yml", "clued-work-admission-dispatch.yml", "clued-work-admission-reverify.yml", "clued-work-admission.yml"]);
-  const measurement = fs.readFileSync(path.join(dir, "clued-ci-usage-report.yml"), "utf8");
-  assert.doesNotMatch(measurement, /^ {2}pull_request(?:_target)?:/m, "the measurement credential never enters a PR workflow");
-  assert.match(measurement, /ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}/);
-  assert.match(measurement, /environment: clued-admission/);
-  assert.doesNotMatch(measurement, /secrets\.CLUED_ADMISSION_CLUED_TOKEN/);
-  assert.match(measurement, /CLUED_CONTEXT_READ_TOKEN: \$\{\{ secrets\.CLUED_R9_CLOCK_READ_TOKEN \}\}/);
-  const clockReader = fs.readFileSync(path.join(ROOT, "scripts/ci/merge-admission-r9-runtime-inputs.mjs"), "utf8");
-  assert.ok(clockReader.indexOf("CLOCK_CREDENTIAL_IS_NOT_THE_ACCEPTED_MINIMAL_BINDING") < clockReader.indexOf("const sealed=await rpc("), "an unaccepted credential cannot reach the clock without the accepted minimal-binding fingerprint");
+  // Merge Admission step 3: the hosted train (PR-己) sends its batch commands with the same token.
+  assert.deepEqual(holders.sort(), ["clued-merge-reconcile.yml", "clued-native617-admission-dispatch.yml", "clued-train-hosted.yml", "clued-work-admission.yml"]);
   const admission = fs.readFileSync(path.join(dir, "clued-work-admission.yml"), "utf8");
   assert.doesNotMatch(admission, /^ {2}pull_request:/m, "no pull_request trigger: PR-edited copies never run");
   assert.match(admission, /^ {2}pull_request_target:$/m);
@@ -1408,14 +1250,13 @@ test("dispatch admission: verifies the claim on the default branch only, against
   assert.deepEqual([outcome.admitted, outcome.enforced, outcome.advisory], [false, true, undefined]);
 });
 
+test("workflows: the admission workflow keeps no R9 export step or natural-source path (block E acceptance)", () => {
+  const admission = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission.yml"), "utf8");
+  assert.doesNotMatch(admission, /merge-admission-source-producer\.mjs --export|clued-r9-natural-source/);
+});
+
 test("workflows: dispatch-gated workflows take admission_run_id; the admission workflow lists exactly them", () => {
   const dir = path.join(ROOT, ".github", "workflows");
-  const admit = fs.readFileSync(path.join(dir, "clued-work-admission-dispatch.yml"), "utf8");
-  const options = [...admit.matchAll(/^ {10}- (\S+\.yml)$/gm)].map((m) => m[1]);
-  assert.deepEqual(options, DISPATCH_GATED_WORKFLOWS);
-  assert.match(admit, /^run-name: admit \$\{\{ inputs\.workflow \}\} \$\{\{ inputs\.ref \}\} \$\{\{ inputs\.claim_id \}\}$/m);
-  assert.match(admit, /^ {4}if: github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)$/m);
-  assert.doesNotMatch(admit, /^ {2}pull_request/m);
   // Deleted with its checks moved to migration-verify; its name stays in this frozen list and in the disabled
   // dispatch Source until either changes. Exactly this one is missing, nothing else.
   const DELETED = ["clued-connection-authorization.yml"];
@@ -2895,10 +2736,6 @@ test("workflows (re-review 4, M2 and m6): renamed deploy secrets; admission side
     const text = fs.readFileSync(path.join(dir, file), "utf8");
     assert.doesNotMatch(text, /secrets\.(CLUED_CLOUDFLARE_DEPLOY_TOKEN|CLUED_ATTESTATION_DATABASE_URL)\s*\}\}/, file);
   }
-  for (const file of ["clued-work-admission-dispatch.yml", "clued-work-admission-reverify.yml"]) {
-    assert.match(fs.readFileSync(path.join(dir, file), "utf8"),
-      /ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}/, file);
-  }
 });
 
 // --- Re-review 7, MAJOR-2: a rename from outside .github/workflows/ is a new workflow.
@@ -2980,8 +2817,8 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // The hosted train (PR-己) reads the clued-admission App key; task f44b11aa deleted the front main merge workflows.
   // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
   assert.deepEqual(holders, ["clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml",
-    "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml", "clued-work-admission-dispatch.yml",
-    "clued-work-admission-reverify.yml", "clued-work-admission.yml"]);
+    "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-reconcile.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml",
+    "clued-work-admission.yml"]);
 });
 
 test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with an Owner Grant on its head", async () => {
@@ -5134,7 +4971,7 @@ test('R2b: every counted CI workflow is a registered Source at this head', async
     .map(([file, blob]) => `${file} (${blob})`);
   assert.deepEqual(unknown, [],
     'the bytes of these counted workflows are not a registered Source: register the new Source and its roles in ' +
-    'clued-gated-proof-profiles.json and clued-gated-proof-role-specs.json, then run merge-admission-r9-reregister.mjs --write');
+    'clued-gated-proof-profiles.json and clued-gated-proof-role-specs.json');
 });
 
 test('T2: every required job of every gate-decided workflow of the reuse table is in the table, and so is every Actions-bound required check', async () => {

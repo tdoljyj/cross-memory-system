@@ -208,8 +208,6 @@ test('all pending active-map boundaries are checked before a fixed disabled look
   }
 });
 
-// R9 reads each registered file's blob from the main tree (merge-admission-r9-runtime-inputs.mjs execution_workflow_blobs) and
-// refuses the whole frame when one is not a registered Source (merge-admission-natural-frame.mjs CURRENT_EXECUTION_SOURCE_NOT_REGISTERED).
 // So every registered workflow's committed bytes must be identified with exactly its primary roles; all misses are reported at once.
 test('every registered workflow file is identified at its committed bytes with roles equal to its primary ids',()=>{
   const world=load(),reader=createCatalogueSourceReader(world),misses=[];

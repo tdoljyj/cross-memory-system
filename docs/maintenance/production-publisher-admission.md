@@ -112,50 +112,7 @@ runs in `clued-cloud-tests`; its failure message gives the re-registration comma
 
 ## Re-registering after a pinned file changes
 
-Any change to a file the registry pins makes `merge-admission-source-producer.test.mjs`
-fail with "R9 registry is stale". Do not edit the pins by hand: the replaced
-generation has to be remembered, or observations made by it stop authenticating.
-Run the helper from a full (not shallow) checkout that contains the current main:
-
-```
-git fetch https://github.com/tdoljyj/cross-memory-system.git main
-git merge FETCH_HEAD
-node scripts/ci/merge-admission-r9-reregister.mjs --base FETCH_HEAD          # report, exit 1 when stale
-node scripts/ci/merge-admission-r9-reregister.mjs --base FETCH_HEAD --write  # rewrite the registry
-```
-
-`--base` defaults to `origin/main`. History is always rotated from the registry on that
-base, never from the working copy, so the command is idempotent and several local
-re-pins before merging still count as one generation. It refuses a base the branch does
-not contain, a shallow clone (the registering commit cannot be found there; pass
-`--old-checkout` if you know it), CRLF working files (CI hashes the LF the repository
-stores), a base whose own files disagree with its registry, and a checkout that is
-already in a history.
-
-The replaced generation is recorded at the last first-parent commit of the base that
-touched the registry, which is where it was registered (the convention of the 80bd559f
-entries). Admission and execution Sources are looked up by that exact checkout, so
-observations from other commits of the old generation are not anchored; pass
-`--old-checkout` to anchor a different main commit that holds the same bytes.
-
-Each history is oldest first and bounded (`R9_HISTORY_CAPS` in the helper): 4 previous
-execution Sources and 6 previous source generations per producer are limits of the
-loader and the natural intake and the tests tie them to those consumers; 4 previous
-admission Sources is the registry's own bound. A new generation is appended and,
-beyond the bound, the **oldest generation is dropped**. The helper prints every
-generation that leaves a history; observations made only by a dropped generation no
-longer authenticate, so say so in the pull request. Two further removals are
-mechanical: the loader and the intake refuse an execution pair or source map that
-equals the current one, so after going back to an earlier generation that entry leaves
-the history (an admission entry never does, because it carries its own checkout).
-
-The sealed 80bd559f fixture stays unchanged: the tests require every live history to
-be that fixture with its oldest entries dropped and newer ones appended
-(`sealedWindowAgrees`), so rotation never needs a fixture edit. That check only covers
-the sealed part. What a pull request appended is verified by running the helper:
-`merge-admission-r9-reregister.test.mjs` re-derives the registry from main when the
-checkout has full history and a main ref (`origin/main`, or `CLUED_R9_BASE`), and is
-skipped in shallow CI checkouts. Run the command before pushing.
+R9 自登记与重钉已随本 PR 退役（R9 整体删除，`merge-admission-r9-reregister.mjs` 及其登记一并移除）。下表与说明适用于退役前的历史登记，仅作留档。
 
 | Recomputed by the helper | Reviewed by hand (never touched) |
 | --- | --- |

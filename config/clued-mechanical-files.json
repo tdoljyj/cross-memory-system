@@ -5,7 +5,6 @@
   "mechanical_paths": [
     "apps/clued-cloud/worker/generated/**",
     "scripts/ci/clued-merge-reconcile-source.json",
-    "scripts/ci/merge-admission-r9-source.json",
     "integrations/claude-code/clued/skills/clued/**",
     "integrations/claude-code/clued/hooks/run_python.sh",
     "integrations/claude-code/clued/hooks/clued_capture_guard.py",

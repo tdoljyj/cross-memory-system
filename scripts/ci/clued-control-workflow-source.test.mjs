@@ -13,7 +13,7 @@ import {verifyReconcileSource} from './clued-merge-reconcile-source.mjs';
 const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
 const root=new URL('../../',import.meta.url),file=DISPATCHER_CHOICE_SOURCE.file;
 const load=()=>JSON.parse(fs.readFileSync(new URL('../../'+CONTROL_WORKFLOW_SOURCE_PATH,import.meta.url)));
-const text=()=>fs.readFileSync(new URL(file,root),'utf8');
+const text=()=>load().workflows[file].sources.at(-1).source_yaml;
 function removeTrainV2(r){
   for(const {file,workflow_blob} of [TRAIN_V2_SLOT_SOURCE,TRAIN_V2_EXECUTOR_SOURCE]){
     r.workflows[file].sources=r.workflows[file].sources.filter(s=>s.workflow_blob!==workflow_blob);
@@ -212,8 +212,7 @@ for(const pin of [TRAIN_V2_SLOT_SOURCE,TRAIN_V2_EXECUTOR_SOURCE]){
     const previous=rows.find(s=>s.workflow_blob===head.predecessor_blob);
     const raw=head.source_yaml;
     assert.equal(workflowBlob(raw),workflow_blob);
-    const live=fs.readFileSync(new URL(file,root),'utf8');
-    assert.ok(live===previous.source_yaml||live===raw,'checkout contains either exact registered workflow');
+    assert.equal(fs.existsSync(new URL(file,root)),false,'train v2 已退役，文件不存在');
     assert.deepEqual(yaml.parse(raw),head.workflow_definition);
     const options={parseYaml:yaml.parse,accepted_roles:r.roles[file][workflow_blob],source_kind:head.source_kind};
     assert.deepEqual(compileControlWorkflowSource(file,raw,{...options,predecessor:previous}),head);

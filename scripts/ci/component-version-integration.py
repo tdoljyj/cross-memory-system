@@ -95,7 +95,6 @@ def integrate_candidate(root: Path, base: str, head: str, *, write: bool = False
     if not (root / "scripts/ci/check-pinned-registries.mjs").is_file():
         raise ValueError("candidate lacks pinned-registry verification")
     generators = [
-        ["node", "scripts/ci/merge-admission-r9-reregister.mjs", "--write", "--base", base],
         ["node", "apps/clued-cloud/scripts/generate-agent-contract.mjs"],
         [sys.executable, "scripts/build_claude_code_plugin.py"],
         ["node", "scripts/ci/clued-control-source-pins.mjs", "--base", base, "--write"],
