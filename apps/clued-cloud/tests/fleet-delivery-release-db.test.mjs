@@ -31,7 +31,9 @@ import {
   seedPreviousSchema, seedSealedPackage, standby, testDelivery,
 } from './fleet-delivery-db-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
-import { TRANSIENT_CODES } from '../../../work/independent-ci-resident-v1/src/classify.mjs';
+// 已删 classify.mjs 的瞬时失败码表，原样内联（服务端 fleet_node_fault_v1 的输入就是这份名单；常驻现在只读，不再分类）。
+const TRANSIENT_CODES = Object.freeze(['NATIVE_ADMISSION_UNAVAILABLE', 'GITHUB_TRANSIENT_UNAVAILABLE', 'BRIDGE_TRANSPORT_TIMEOUT',
+  'REMOTE_REFS_CHANGED_SINCE_BUNDLE', 'ARCHIVE_PRECONDITION_NOT_MET', 'ADMISSION_VERIFICATION_UNAVAILABLE', 'HEAD_INTERRUPTED_ON_GITHUB', 'ADMISSION_AUTHORIZATION_CHANGED']);
 
 const sourceRuleMigration = '20261127210000_fleet_sealed_source_rule_v1.sql';
 const receiptLookupMigration = '20261128170000_audit_receipt_object_lookup_idx.sql';

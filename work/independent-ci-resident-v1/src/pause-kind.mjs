@@ -14,6 +14,10 @@ import { canonicalJson, sha256 } from './canonical.mjs';
 
 export const PAUSE_CONTRACT = 'clued.independent-ci.resident-pause/1';
 export const PAUSE_KINDS = Object.freeze(['upgrade', 'reinstall', 'latch']);
+// PR-A (task 53326f79, plan S8 癸′-2 2.1): executor.mjs owned the Owner's two resumes and went with the old road. The slimmed resident
+// keeps both doors (the fleet reinstall's Resume and the upgrader's own resume), so their contracts live here, unchanged.
+export const RESUME_CONTRACT = 'clued.independent-ci.resident-owner-resume/1';
+export const UPGRADE_RESUMED_BY = 'CluedCIUpgrader';
 
 const UPGRADE_REASON = /^resident-upgrade [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12} [1-9][0-9]{0,2}$/;
 const REINSTALL_REASON = /^fleet-node-reinstall-[a-z0-9-]{1,80}-(?:hold-after-install|w1-before-linux-switch)$/;

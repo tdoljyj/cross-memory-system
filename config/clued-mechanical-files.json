@@ -42,7 +42,6 @@
     "scripts/runner/clued-runner-job-started.mjs",
     "scripts/runner/qualify-work-handover.mjs",
     "scripts/update_clued_skills.py",
-    "skills/clued/SKILL.md",
-    "work/independent-ci-resident-v1/src/merge-reconcile-config.mjs"
+    "skills/clued/SKILL.md"
   ]
 }

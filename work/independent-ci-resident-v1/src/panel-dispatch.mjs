@@ -19,8 +19,25 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { check } from './canonical.mjs';
-import { parseIncluded } from './poller.mjs';
-import { NODE_NAME } from './node-duty.mjs';
+// PR-A (task 53326f79, plan S8 癸′-2 2.1): poller.mjs and node-duty.mjs went with the old road. The two little things this module
+// borrowed from them (a gh --include parser and the node-name shape) are kept here, unchanged.
+const ETAG = /^(?:W\/)?"[0-9A-Za-z_-]{1,128}"$/;
+const NODE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+// `gh api --include` output: the status line, the headers, an empty line, the body. null when it is not that shape.
+export function parseIncluded(text) {
+  if (typeof text !== 'string') return null;
+  const m = /^HTTP\/[0-9.]+ ([0-9]{3})[^\n]*\n/.exec(text);
+  if (!m) return null;
+  const end = text.search(/\r?\n\r?\n/);
+  const head = end < 0 ? text : text.slice(0, end);
+  const body = end < 0 ? '' : text.slice(end).replace(/^\r?\n\r?\n/, '');
+  let etag = null;
+  for (const line of head.split(/\r?\n/).slice(1)) {
+    const h = /^etag:\s*(.*?)\s*$/i.exec(line);
+    if (h) etag = ETAG.test(h[1]) ? h[1] : null;
+  }
+  return { status: Number(m[1]), etag, body };
+}
 
 const MIN = 60_000;
 // The repository the panel workflow lives in. Pinned here, not read from the configuration: the dispatcher only ever starts this workflow of this repository.

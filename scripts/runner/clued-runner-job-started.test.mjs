@@ -8,8 +8,6 @@ import { ADMISSION_APP_ID, DISPATCH_GATED_WORKFLOWS, HOOK_VERSION, COMPONENT_VER
 import { qualifyNativeRetryCandidate } from "./qualify-native-admission-retry-candidate.mjs";
 import { workflowIsGated } from "../ci/clued-work-admission.mjs";
 import fs from "node:fs";
-import { ghPort } from "../../work/independent-ci-resident-v1/src/admission-rerun.mjs";
-import { createTrainRecoveryPort } from "../../work/independent-ci-resident-v1/src/train-recovery.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -265,71 +263,8 @@ test('train v2: the recovery App can rerun an environment failure within the bud
   assert.match((await launch(4)).result.reason, /exceeded its repair budget/);
 });
 
-test('train v2: the real rerun port sends an admitted setup repair from the bot, and the same attempt starts', async () => {
-  const script = stagingScript();
-  const first = script[RUN].body;
-  Object.assign(first, { workflow_id: 100, status: 'completed', conclusion: 'failure' });
-  const generation = { ref: 'refs/heads/clued-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } };
-  script[`${API}/git/ref/heads/clued-train/generation`] = { body: generation };
-  const accept = actor => {
-    assert.equal(first.run_attempt, 1);
-    Object.assign(first, { run_attempt: 2, run_started_at: RUN_STARTED, triggering_actor: actor });
-    return { outcome: 'sent' };
-  };
-  let posts = 0;
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  let grant = false;
-  const recovery = createTrainRecoveryPort({ repository: 'o/r', appId: '98765', keyFile: path.resolve('fixture-key'),
-    authorize: async subject => {
-      assert.deepEqual(subject, { runId: 555, testSha: SHA, attempt: 2, actorId: REPAIR_ACTOR.id });
-      return { ...subject, status: 'committed', state: 'sent', send_authorized: grant,
-        receipt_id: '00000000-0000-0000-0000-000000000001' };
-    },
-    now: () => Date.parse(RUN_STARTED), readKey: async () => privateKey,
-    fetchImpl: async (url, options) => {
-      const pathname = new URL(url).pathname;
-      if (pathname === '/app') return Response.json({ id: 98765, slug: 'train-repair' });
-      if (pathname === '/repos/o/r/installation') return Response.json({ id: 1234, app_id: 98765 });
-      if (pathname === '/app/installations/1234/access_tokens') {
-        assert.deepEqual(JSON.parse(options.body), { repositories: ['r'], permissions: { actions: 'write' } });
-        return Response.json({ token: 'test-app-installation', permissions: { actions: 'write' } }, { status: 201 });
-      }
-      assert.equal(options.headers.authorization, 'Bearer test-app-installation');
-      if (pathname === '/users/train-repair%5Bbot%5D') return Response.json(REPAIR_ACTOR);
-      assert.equal(pathname, '/repos/o/r/actions/runs/555/rerun');
-      assert.equal(options.method, 'POST');
-      posts++;
-      accept(REPAIR_ACTOR);
-      return new Response(null, { status: 201 });
-    } });
-  const gh = ghPort({ ghExe: 'C:\\gh.exe', repo: 'o/r', trainRecovery: recovery,
-    run: async (argv) => {
-      assert.equal(argv[3], 'GET', 'the Owner gh session does not perform the v2 write');
-      const route = argv.at(-1);
-      const reply = route.endsWith('/generation') ? generation
-        : route.endsWith('/staging') ? { ref: 'refs/heads/clued-train/staging', object: { sha: SHA } }
-        : route.endsWith('/CLUED_TRAIN_REPAIR_ACTOR_ID') ? { name: 'CLUED_TRAIN_REPAIR_ACTOR_ID', value: String(REPAIR_ACTOR.id) }
-        : route.endsWith('/CLUED_MERGE_ADMISSION_STATE') ? { name: 'CLUED_MERGE_ADMISSION_STATE', value: 'normal' }
-        : first;
-      return { code: 0, stdout: JSON.stringify(reply) };
-    } });
-  script[JOBS(1)] = jobsOf(gateJob({ run_attempt: 1, head_sha: SHA, conclusion: 'failure',
-    steps: [{ name: 'Set up job', conclusion: 'failure' }] }),
-    heavyJob({ run_attempt: 1, head_sha: SHA, status: 'completed', conclusion: 'skipped' }));
-  assert.equal((await gh.rerun(555, { testSha: SHA, attempt: 1 })).outcome, 'unsent');
-  assert.equal(posts, 0);
-  grant = true;
-  assert.deepEqual(await gh.rerun(555, { testSha: SHA, attempt: 1 }), { outcome: 'sent' });
-  assert.equal(posts, 1);
-  const attempt = { GITHUB_RUN_ATTEMPT: '2' };
-  const gate = await stagingRun(script, { ...attempt, GITHUB_JOB: 'admission-gate' });
-  assert.equal(gate.result.allow, true, gate.result.reason);
-  script[JOBS(2)] = jobsOf(gateJob({ run_attempt: 2 }));
-  const heavy = await stagingRun(script, { ...attempt, GITHUB_JOB: 'migration-verify' });
-  assert.equal(heavy.result.allow, true, heavy.result.reason);
-  assert.equal((await gh.rerun(555, { testSha: SHA, attempt: 1 })).outcome, 'unsent');
-  assert.equal(posts, 1);
-});
+// 已删：原 «train v2: the real rerun port sends an admitted setup repair from the bot, and the same attempt starts» 用例
+// 直接驱动 admission-rerun.mjs#ghPort 与 train-recovery.mjs#createTrainRecoveryPort，两个模块随常驻执行器在 PR-A 删除。
 
 test('bors staging: a name alone, wrong App/PR/head, malformed binding, pending or newer failed admission never suffices', async () => {
   for (const change of [{ app: { id: 15368 } }, { head_sha: SHA }, { output: { summary: 'o/r#10' } },

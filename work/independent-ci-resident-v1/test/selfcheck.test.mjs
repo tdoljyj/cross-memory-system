@@ -9,7 +9,6 @@ import path from 'node:path';
 import { canonicalJson } from '../src/canonical.mjs';
 import { COMPANION_CONFIG_CONTRACT, UpgradeLane, argv, validateCompanionConfig } from '../src/companion.mjs';
 import { STATUS_CONTRACT, StatusBoard, parseStatus, readVersionState } from '../src/status.mjs';
-import { events } from '../src/pr-status.mjs';
 import { LINUX_SELFCHECK_CONTRACT, SELFCHECK_BUSY_RETRY_MS, SELFCHECK_FILE, SELFCHECK_FRESH_MS, SELFCHECK_REFRESH_MS, readSelfcheck } from '../src/selfcheck.mjs';
 import { UpgradeMailbox } from '../src/upgrade-mailbox.mjs';
 import { validatePolicy } from '../src/policy.mjs';
@@ -76,10 +75,8 @@ test('selfcheck: a failing view probe is reported with the check\'s own codes, a
   assert.equal(s.view.selfcheck.viewCode, 'WORKER_VIEW_CHECK_FAILED');
   assert.deepEqual(s.view.selfcheck.failures, ['EARLIER_ARCHIVES_VISIBLE', 'WINDOWS_PATHS_VISIBLE']);
   assert.deepEqual(s.notices.map(n => [n.kind, n.code]), [['selfcheck-failed', 'WORKER_VIEW_CHECK_FAILED']]);
-  // the notice reaches the PR page status text with the code (never silent)
-  const shown = events({ status: parseStatus(await statusBytes(s)), now: T0 }).filter(e => /自检/.test(e.title));
-  assert.equal(shown.length, 1);
-  assert.match(shown[0].body, /WORKER_VIEW_CHECK_FAILED/);
+  // 已删：原来还要看 PR 页文本（pr-status.mjs#events）里带出同一个码；pr-status.mjs 随常驻执行器在 PR-A 删除，
+  // 自检结果现在只经 status.json 的 view.selfcheck 与通知（上面两行）被读。
 });
 
 test('selfcheck: a leftover labelled container between batches is reported as it is (the count), and an unreadable list is a failure, never zero', async t => {

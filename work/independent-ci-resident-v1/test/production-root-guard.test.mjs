@@ -81,7 +81,10 @@ test('outside the temporary directory every writing mode refuses under either ma
   const dir = await scratch(t); if (!dir) return;
   const root = await residentRoot(dir);
   const modes = await toolModes();
-  assert.ok(modes.includes('request-intake-pause') && modes.includes('mark-train-shadow-reviewed') && modes.length >= 11, modes.join(','));
+  // PR-A (task 53326f79, plan S8 癸′-2 2.1): the modes that spoke to the run queue, the ledger, the breaker and the merge train (re-arm,
+  // abort, drain, breaker release, probe, revoke-head, the shadow-review mark) went with them; what is left writes the pause door and
+  // the intake pause, so the count is four and the shadow mark is gone.
+  assert.ok(modes.includes('request-intake-pause') && modes.includes('request-resume') && modes.length >= 4, modes.join(','));
   // the incident's own command first
   for (const markers of [{ NODE_TEST_CONTEXT: 'child-v8' }, { CLUED_UNDER_TEST: '1' }]) {
     assert.deepEqual(await run(envWith(markers), 'request-intake-pause', '--root', root, '--holder', 'drill', '--reason', 'first-install drill', '--minutes', '120'), REFUSED);

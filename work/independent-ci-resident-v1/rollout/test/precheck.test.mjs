@@ -10,8 +10,6 @@ import { canonicalJson, sha256 } from '../../src/canonical.mjs';
 import { upgraderCopy } from '../../tools/build-package.mjs';
 import { DECISION, NODE, buildTestPackage, installGeneration1, tempDir } from '../../upgrader/test/fixtures.mjs';
 import { precheck, readSddl, relayParentAclPresence, relayParents as relayParentsOf } from '../precheck.mjs';
-import { trainNodesView } from '../../src/train.mjs';
-import { trainFacts } from '../../../actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-facts.mjs';
 
 const RESIDENT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ARCHIVE_IMPORT = fileURLToPath(new URL('./fixtures/archive-import.py', import.meta.url));
@@ -114,34 +112,6 @@ test('precheck: an admin-only slot is a stand-in, the rest is still decided', as
   const r = await run({ readSlot });
   assert.equal(r.status, 'PRECHECK_PASS_EXCEPT_UNREADABLE_SLOTS');
   assert.deepEqual(r.unreadableSlots, ['helpers\\controller-formal-generic-v2.exe']);
-});
-
-// Task 0b1516c0 (was defect 15894c2a): the precheck compares no Source across nodes. A fresh nodes list on the node on duty that shows the
-// other node on another Source (behind, or really older: the same input) is no refusal; the order is upgrade.mjs step 8's, one Source
-// across the fleet stage 10's TRAIN_SOURCE_MISMATCH at run time. The status snapshot's train.nodes is written exactly as the executor
-// writes it: stage 10's facts (train-facts.mjs, as train-maintenance.mjs fills them) through train.mjs#trainNodesView.
-const MIN = 60_000;
-const peer = (node, source, heardAgo) => ({ node, sourceManifestSha256: source, state: 'NORMAL', lastHeartbeatAt: heardAgo === null ? null : new Date(T - heardAgo).toISOString() });
-async function writeNodes(root, { own, nodes, at = T, mode = 'ACTIVE' }) {
-  const facts = trainFacts({ mode: 'on', at: new Date(at).toISOString(), onDuty: true, holders: [], mainSha: null, rules: null, front: null, revoke: [], ledger: null,
-    decision: 'NO_FRONT', nodes, nodesDropped: 0 });
-  const view = trainNodesView(facts, own);
-  assert.ok(view, 'stage 10 facts give a nodes view');
-  await fs.mkdir(path.join(root, 'state'), { recursive: true });
-  await fs.writeFile(path.join(root, 'state', 'status.json'), JSON.stringify({ node: { name: NODE, mode }, train: { enabled: 'on', last: null, nodes: view } }));
-}
-
-test('task 0b1516c0: target on, the node on duty, a fresh list with the other node on an older Source: the precheck passes on its own checks', async t => {
-  const { base, next, root, run } = await world(t, { trainMode: 'on' });
-  await writeNodes(root, { own: base.ciSource, at: T - 5 * MIN, nodes: [peer(NODE, base.ciSource, MIN), peer('node-b', base.ciSource, MIN), peer('node-c', 'c'.repeat(64), 5 * MIN)] });
-  const before = await listing(root);
-  const r = await run();
-  assert.equal(r.status, 'PRECHECK_PASS', JSON.stringify(r));
-  assert.equal(r.plan.target.ciSourceManifestSha256, next.ciSource);
-  assert.ok(r.warnings.includes('NODE_HOLDS_CI_ADMISSION_HAND_OVER_FIRST'), 'the hand-over gate (upgrade.mjs step 8) still reads this');
-  for (const k of ['fleetSourceReadiness', 'localChecks', 'code', 'advice']) assert.equal(k in r, false, k);
-  assert.ok(!r.warnings.some(w => w.startsWith('FLEET_')), JSON.stringify(r.warnings));
-  assert.deepEqual(await listing(root), before, 'nothing is written');
 });
 
 test('task 0b1516c0: --allow-fleet-source-mismatch is an unknown option now; the command line answers PRECHECK_FAILED with exit code 1', async t => {

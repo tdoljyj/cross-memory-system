@@ -16,7 +16,6 @@ import { controlJobsFor } from '../src/independent-control-checks-v2/consumer.mj
 import { CONTROL_CHECKS_V2 } from '../src/independent-control-checks-v2/publisher.mjs';
 import { mergeQueueEntryV2 } from '../src/independent-control-checks-v2/queue-facts.mjs';
 import { sanitizeSchedulingV2, sanitizeAdmissionDiagnosticV2 } from '../src/admission-facts-v2.mjs';
-import { parseStageOutcome } from '../../../independent-ci-resident-v1/src/engine-windows.mjs';
 import { outcomeFailureCode, outcomeFacts, buildStageFact, githubTransientReason, BROKER_NO_LAUNCH_CODES } from '../src/resident-v2/stage-fact.mjs';
 import { writeOutcome } from '../src/resident-v2/stage-inputs.mjs';
 import { NOW, HEAD, BASE, iso, hex, tempDir } from './resident-v2-fixtures.mjs';
@@ -159,7 +158,7 @@ test('issuer diagnostics: transient exhaustion keeps only bounded enums, counts 
   for (const key of ['transientAdmission', 'evaluations', 'phase']) assert.equal(Object.hasOwn(forged, key), false);
 });
 
-test('issuer diagnostics: actual entry JSON survives both Source and resident filters without changing failure semantics', async t => {
+test('issuer diagnostics: actual entry JSON goes through the Source filter without changing failure semantics', async t => {
   const receiptsRoot = await tempDir(t, 'clued-issuer-diagnostic-');
   const raw = { verdict: 'REJECTED', nativeVerdict: 'REJECTED', ownerReviewKind: 'refused', reasonCodes: ['owner_grant_required'],
     nativeReasonCodes: ['path_outside_write_set'], phase: 'changed_paths', transientAdmission: 'full_admission_unavailable', evaluations: 4,
@@ -168,7 +167,9 @@ test('issuer diagnostics: actual entry JSON survives both Source and resident fi
     result: { status: 'UNCERTAIN', reason: 'full_admission_rejected', sideEffects: 1, admissionDiagnostic: raw, safeToRerun: true } });
   const file = path.join(receiptsRoot, `outcome-${written.nonce}.json`);
   const actual = JSON.parse(await fs.readFile(file, 'utf8'));
-  const resident = parseStageOutcome(outcomeFacts(actual));
+  // 常驻侧的 parseStageOutcome 随执行器在 PR-A 删除；这里改由 Source 自己的 outcomeFacts（stage-fact.mjs）给出读出的视图，
+  // 断言不变：诊断逐项保留、原文不入文件、结束语义不被过滤器改写。
+  const resident = outcomeFacts(actual);
   for (const key of ['verdict', 'nativeVerdict', 'ownerReviewKind', 'reasonCodes', 'nativeReasonCodes', 'phase', 'transientAdmission', 'evaluations',
     'workflowGateFindingsPresent', 'modeFresh', 'recorderFresh', 'transport']) assert.deepEqual(resident.diagnostic[key], raw[key], key);
   assert.equal(JSON.stringify(actual).includes(raw.rawBody), false);

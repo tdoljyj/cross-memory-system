@@ -1,18 +1,13 @@
-// Shared fixtures for the resident unit tests: a temporary state root, a valid policy, triggers,
-// and fake engine/companion ports whose behaviour each test scripts.
+// Shared fixtures for the resident unit tests: a temporary state root, a valid policy, and an inbox trigger.
+// PR-A (task 53326f79, plan S8 癸′-2 2.1): the ledger, the executor, the run queue, executed-heads and trigger.mjs went with the old
+// road, so their fixtures (the fake engine and companion ports, executorFixture, holdAtA) went with them.
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { validatePolicy } from '../src/policy.mjs';
-import { Ledger } from '../src/ledger.mjs';
-import { ReceiptChain } from '../src/receipts.mjs';
-import { Inbox, OwnerInbox } from '../src/inbox.mjs';
-import { TRIGGER_CONTRACT } from '../src/trigger.mjs';
-import { ResidentExecutor } from '../src/executor.mjs';
-import { ExecutedHeads, BACKFILL_MANIFEST_CONTRACT } from '../src/executed-heads.mjs';
-import { RunQueue } from '../src/queue.mjs';
 import { nodeProfileSha256 } from '../src/node-profile.mjs';
 import { PR_ERA_REQUIRED_TESTS, prEraRequiredTestsEntry } from '../../../scripts/ci/fixtures/retired-gated-proof-catalogue.mjs';
+// The shape of a trigger file only: the reader that validated it (trigger.mjs) is gone, and a file in inbox\ is read by nothing now.
+export const TRIGGER_CONTRACT = 'clued.independent-ci.resident-trigger/1';
 
 // 丁′ (Decision 3ba39ac0; PLAN-s6v3-ding-followup-20261130 第 1 条): the two required-test workflows now run on main and train pushes
 // only, with no PR run, no admission-gate and no dispatch; the repair lane (admission-rerun.mjs) retires with them and is deleted in
@@ -73,18 +68,6 @@ export const triggerBytes = (overrides = {}) => Buffer.from(JSON.stringify({
   contract: TRIGGER_CONTRACT, repo: 'tdoljyj/cross-memory-system', pr: 884, headSha: HEAD, baseSha: BASE, ...overrides,
 }));
 
-
-// Parking point A (15-relay-wait, no plan yet) without the removed hosted wait (DESIGN §76): the batch rests there, as one a restart
-// found at A, until release(); the executor's own A machinery (safe points, resume checks, the second bundle) is the real one.
-//   when(subject): which batches are held (all by default).
-export function holdAtA(exec, { when = () => true } = {}) {
-  const own = ResidentExecutor.prototype.continueBatch;
-  const h = { held: true, release() { h.held = false; } };
-  exec.continueBatch = async function (key, subject, ...rest) {
-    return h.held && when(subject) ? { state: 'WAITING', key, until: this.clock() + 60_000, reason: 'HELD_AT_A' } : own.call(this, key, subject, ...rest);
-  };
-  return h;
-}
 
 export const CLEAN_PROOF = Object.freeze({ windowsTreeZero: true, serviceOriginalStopped: true, linuxUnitsInactive: true, containersZero: true });
 export const WINDOWS_CLEAN = Object.freeze({ windowsTreeZero: true, serviceOriginalStopped: true });

@@ -109,7 +109,8 @@ test('lanes: the Windows ci-suites plan in 3 lanes runs each unit once, a file i
   const total = seconds(planUnits);
   const loads = laneUnits.map(seconds);
   t.diagnostic(`table seconds: plan ${total}, lanes ${loads.join(' / ')}`);
-  assert.ok(total > 1000, `the table covers the plan (${total} s)`);
+  // PR-A (53326f79) removed the old resident road, so the plan's table seconds fell from over 1000 to about 755.
+  assert.ok(total > 500, `the table covers the plan (${total} s)`);
   assert.ok(Math.max(...loads) <= (5.5 / 12.7) * total, `longest lane ${Math.max(...loads)} s of ${total} s (bound ${Math.round((5.5 / 12.7) * total)})`);
   // The commands that run whole (drill, unittest discover, validators) are spread too, not all in one lane.
   const whole = laneUnits.map((units) => units.filter((unit) => !unit.file).length);

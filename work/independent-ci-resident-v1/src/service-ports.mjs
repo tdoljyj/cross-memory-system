@@ -2,12 +2,13 @@
 // integrity. Both are deliberately thin; all decisions stay in executor.mjs.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { CODE, HEX64, ResidentError, check, exactKeys, parseBoundedJson, sha256 } from './canonical.mjs';
-import { ARCHIVE_LINUX_REQUEST_MS, CHECK_REFS_REQUEST_MS, PREPARE_WORKSPACES_REQUEST_MS, REBUILD_BUNDLE_REQUEST_MS, QUIESCENCE_REQUEST_MS, QUIESCENCE_RECHECK_MS, QUIESCENCE_FINAL_READ_MS, temporaryQuiescence } from './mailbox.mjs';
+import { HEX64, check, exactKeys, parseBoundedJson, sha256 } from './canonical.mjs';
+import { QUIESCENCE_REQUEST_MS, QUIESCENCE_RECHECK_MS, QUIESCENCE_FINAL_READ_MS, temporaryQuiescence } from './mailbox.mjs';
 
 // Timeouts are upper bounds for one companion action; no answer by then is never success.
-const TIMEOUTS = { 'build-bundle': 35 * 60_000, 'rebuild-bundle': REBUILD_BUNDLE_REQUEST_MS, 'prepare-workspaces': PREPARE_WORKSPACES_REQUEST_MS, 'archive-linux': ARCHIVE_LINUX_REQUEST_MS, 'check-refs': CHECK_REFS_REQUEST_MS, 'archive-usage': 3 * 60_000,
-  'pr-head': 2 * 60_000, 'archive-prune': 10 * 60_000 };
+// PR-A (plan S8 癸′-2 2.1): the bundle, workspace, refs, PR-head and Linux-archive actions went with the old road; the retention
+// actions (and the quiescence read below) are all the slimmed resident still asks the companion for.
+const TIMEOUTS = { 'archive-usage': 3 * 60_000, 'archive-prune': 10 * 60_000 };
 const NO_BATCH = '0000000000000000-000000000000';
 
 // abandon (optional AbortSignal; defect 8f8240ff): the service is stopping. The retention requests (archive-usage, archive-prune), which
@@ -50,29 +51,9 @@ export function mailboxCompanion(mailbox, sleep, { abandon = null } = {}) {
   return {
     quiescenceRead,
     heartbeat: () => mailbox.heartbeat(),
-    // jobTree (DESIGN §24): what the companion's job host found about the bundle's child (mailbox.mjs RESPONSE_CONTRACT); null
-    // also when no answer came. Recorded with a stage-0 failure; the release never waits for it.
-    async buildBundle(batch) {
-      const r = await ask('build-bundle', { batchId: batch.batchId });
-      return { ok: r?.ok === true, code: r?.code ?? 'BUNDLE_UNAVAILABLE', jobTree: r?.jobTree ?? null };
-    },
-    // DESIGN §37: the batch's second bundle; no answer is BUNDLE_UNAVAILABLE (the executor then ends the batch as before).
-    async rebuildBundle(batch) {
-      const r = await ask('rebuild-bundle', { batchId: batch.batchId });
-      return { ok: r?.ok === true, code: r?.code ?? 'BUNDLE_UNAVAILABLE', jobTree: r?.jobTree ?? null };
-    },
-    async prepareWorkspaces(batch) {
-      const r = await ask('prepare-workspaces', { batchId: batch.batchId });
-      return r ? { ok: r.ok, code: r.code, proof: r.proof ?? {} } : { ok: false, code: 'WORKSPACE_PREPARATION_UNCONFIRMED', proof: {} };
-    },
     // No answer, or anything but the root tool's own true/true, is "not quiescent".
     async linuxQuiescence(batch) {
       return (await quiescenceRead(batch)).proof;
-    },
-    // Source v2: refs still the bundle's (stage 2 gate) and the Linux archive size (retention).
-    async checkRefs(batch) {
-      const r = await ask('check-refs', { batchId: batch.batchId });
-      return { ok: r?.ok === true, code: r?.ok === true ? null : (r?.code ?? 'REMOTE_REFS_UNAVAILABLE') };
     },
     async archiveUsage() {
       const r = await ask('archive-usage', { batchId: NO_BATCH });
@@ -84,19 +65,6 @@ export function mailboxCompanion(mailbox, sleep, { abandon = null } = {}) {
       const r = await ask('archive-prune', { batchId: NO_BATCH });
       if (!r) return { ok: false, code: 'LINUX_ARCHIVE_PRUNE_UNCONFIRMED' };
       return { ok: r.ok === true, code: r.ok === true ? null : (r.code ?? 'LINUX_ARCHIVE_PRUNE_UNCONFIRMED'), prune: r.prune ?? null, usage: r.usage ?? null };
-    },
-    // Phase 2, step 1: one live read of the PR (state, head) for the run queue. Without a pull it throws with the code: PR_HEAD_NO_ANSWER
-    // (the companion did not answer by the deadline), else the companion's own (PR_HEAD_UNAVAILABLE: gh could not read it). The caller,
-    // executor.mjs#livePull, still takes that as no answer (never a fact); standingRead() puts the code in its receipt (DESIGN §72.2).
-    async prHead(pr, batch = null) {
-      const r = await ask('pr-head', { batchId: batch?.batchId ?? NO_BATCH, pr });
-      const p = r?.ok === true ? r.pull : null;
-      if (!p) throw new ResidentError(r == null ? 'PR_HEAD_NO_ANSWER' : (r.ok !== true && typeof r.code === 'string' && CODE.test(r.code) ? r.code : 'PR_HEAD_UNAVAILABLE'));
-      return { number: p.number, state: p.state, headSha: p.headSha, ...(p.mergeSha ? { mergeSha: p.mergeSha } : {}), ...(typeof p.draft === 'boolean' ? { draft: p.draft } : {}) };
-    },
-    async archiveLinux(batch, reason) {
-      const r = await ask('archive-linux', { batchId: batch.batchId, reason });
-      return { verified: r?.ok === true && r.verified === true, directory: r?.directory ?? null };
     },
   };
 }

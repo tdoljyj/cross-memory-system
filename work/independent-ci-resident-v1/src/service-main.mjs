@@ -10,28 +10,29 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HEX64, UUID, check, parseBoundedJson, sha256 } from './canonical.mjs';
-import { validatePolicy, installedTrainLanding } from './policy.mjs';
-import { Ledger } from './ledger.mjs';
+import { validatePolicy } from './policy.mjs';
 import { ReceiptChain } from './receipts.mjs';
 import { Inbox, OwnerInbox } from './inbox.mjs';
 import { Mailbox } from './mailbox.mjs';
-import { NODE_DEFERRALS, ResidentExecutor, lockHeldInEarlierBoot } from './executor.mjs';
 import { Runner, serviceEnv } from './runner.mjs';
-import { installedIntegrity, mailboxCompanion } from './service-ports.mjs';
-import { WindowsEngine, installedTrainMode } from './engine-windows.mjs';
+import { mailboxCompanion } from './service-ports.mjs';
 import { acquireResidentLock } from './resident-lock.mjs';
 import { stopRequestCheck } from './stop-request.mjs';
 import { readBounded } from './store.mjs';
 import { KEEP_FILE, RetentionWatch, measureWindows, pruneSpool, readKeepList } from './retention.mjs';
 import { SETTINGS_FILE, readRetentionSettings } from './retention-settings.mjs';
-import { NODE_STATUS_FILE, createNodeResourceReader } from './host-capacity.mjs';
-import { ExecutedHeads } from './executed-heads.mjs';
-import { STATUS_FILE, STATUS_MAX_BYTES, StatusBoard, StatusFile, readVersionState, readVersionInputs, startStatusTimer } from './status.mjs';
-import { RunQueue } from './queue.mjs';
+import { STATUS_FILE, STATUS_MAX_BYTES, NODE_DEFERRALS, StatusBoard, StatusFile, readVersionState, readVersionInputs, startStatusTimer } from './status.mjs';
 import { renewalWatch } from './connection-renewal.mjs';
 import { CompanionPresence, PRESENCE_EVERY_MS } from './companion-presence.mjs';
 import { residentSelfPull } from './fleet-self-pull.mjs';
 import { ownInstallHold } from './install-hold.mjs';
+// PR-A (task 53326f79, plan S8 癸′-2 2.1): the executor, the engine, the ledger, the run queue and the executed-heads store went with the
+// old road. What the frozen upgrade channel still reads from this service is the pause door (pause-store.mjs), the status snapshot, the
+// intake pause and the two resumes of owner\.
+import { PauseStore, takePause } from './pause-store.mjs';
+import { PAUSE_CONTRACT, RESUME_CONTRACT, UPGRADE_RESUMED_BY } from './pause-kind.mjs';
+import { INTAKE_PAUSE_CONTRACT, INTAKE_RESUME_CONTRACT, IntakePause } from './intake-pause.mjs';
+import { UPGRADE_RESUME_CONTRACT, validateUpgradeResume } from './upgrade-mailbox.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -65,12 +66,9 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
   const policy = validatePolicy(parseBoundedJson(policyBytes, 65536, 'SERVICE_POLICY_REFUSED'));
   const clock = Date.now;
   const state = path.join(root, 'state');
-  // DESIGN §71: read before the lock is taken over (the takeover renames it away).
-  const lockFromEarlierBoot = await lockHeldInEarlierBoot(state);
   // The holder counts only while its pid is still this root's service-main, started no later than its lock (resident-lock.mjs).
   const lock = await acquireResidentLock(state, root, { clock, readProcess: ports.readProcess });
   await fs.rm(path.join(state, START_REFUSED_FILE), { force: true }).catch(() => {}); // an earlier refusal no longer holds
-  const ledger = await Ledger.open(state, clock);
   // DESIGN §41.7: the start closes the months before the current one (receipts.mjs); it then reads only the seals and this month.
   const receipts = await ReceiptChain.open(path.join(state, 'receipts'), clock, { seal: true });
   const inbox = await Inbox.open(path.join(root, 'inbox'), path.join(state, 'inbox-archive'));
@@ -82,71 +80,35 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
   const tempDir = path.join(state, 'tmp');
   await fs.mkdir(tempDir, { recursive: true });
   const runner = new Runner({ env: serviceEnv(tempDir, policy.node, policy.nodeProfileSha256) });
-  // Source v2: the installed CI Source lives under the CI Source manifest hash of the install record (the
-  // directory the generic helper loads code from); its installed-files manifest (A) pins every byte.
-  const sourceRoot = path.join(root, 'source', policy.ciSourceManifestSha256);
-  // DESIGN §34: the versions of both sides, read fresh by the executor every tick and by the engine before the first Linux stage.
+  // DESIGN §34: the versions of both sides, read fresh every tick (the status shows them; the frozen upgrade channel reads the files).
   const versions = () => readVersionState({ root, policy, policySha256: values['policy-sha256'], clock });
-  const engine = new WindowsEngine({
-    node: policy.node, nodeProfileSha256: policy.nodeProfileSha256, versions: async () => (await versions()).view,
-    handoffTrainWork: ports.handoffTrainWork,
-    run: (a, o) => runner.run(a, o), busy: () => runner.busy, companionMailbox: mailbox, sleep, clock,
-    // DESIGN §41.2: stages 1 and 8 learn the installed train.enabled through the stage directory (train-mode.json).
-    trainMode: installedTrainMode(policy),
-    // ADR 0018: stages 8 and 10 learn train.landing and train.batchMax through the stage directory (train-landing.json).
-    trainLanding: installedTrainLanding(policy),
-    paths: {
-      sourceRoot,
-      workRoot: path.join(root, 'work'),
-      outboxRoot: path.join(root, 'outbox'),
-      nodeExe: path.join(root, 'runtime', 'node.exe'),
-      powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-      scExe: 'C:\\Windows\\System32\\sc.exe',
-      // Owner abort: the stop request is written next to the in-flight broker request (DESIGN §6.5).
-      brokerRoot: path.join(root, 'broker'),
-    },
-  });
   // Defect 8f8240ff: a stop gives up the retention requests the between-batches step still waits for (serviceLoop).
   const leaving = new AbortController();
   const companion = mailboxCompanion(mailbox, sleep, { abandon: leaving.signal });
-  // Executed heads independent of the Source (resident quota redesign phase 1): the install carries every earlier
-  // install's ledger into state\backfill\ and lists it in the admin-only install\backfill-manifest.json.
-  const executedHeads = await ExecutedHeads.open(state, clock, { manifestFile: path.join(root, 'install', 'backfill-manifest.json'), carriedRoot: path.join(state, 'backfill') });
-  // The status snapshot (state\status.json, read by the companion): rewritten whole on a timer, so writtenAt moves
-  // even while one stage runs for 45 minutes.
+  // The status snapshot (state\status.json, read by the companion): rewritten whole on a timer, so writtenAt moves.
   const status = new StatusBoard({ clock });
+  // The duty fields are one named constant until PR-C retires them on the server: this node never takes a role again.
+  status.setNode(policy.node, policy.ciSourceManifestSha256, 'STANDBY');
   // Stage timings survive a restart (status /8): the previous snapshot's finished and resting batches and stage-10 rounds are read back, each re-checked.
   try { status.restoreTiming(JSON.parse((await readBounded(path.join(state, STATUS_FILE), STATUS_MAX_BYTES, 'STATUS_REFUSED')).toString('utf8')).timing); } catch { /* none, or unreadable: start empty */ }
   const statusTimer = startStatusTimer({ board: status, file: new StatusFile(path.join(state, STATUS_FILE), { windowsHost: path.join(root, 'bin', 'ResidentServiceHost.exe') }),
     report: event => receipts.append('status-write', event) });
   await statusTimer.flush();
-  // The executor's own run queue (phase 2, step 1; DESIGN §17): state\queue\queue.json, a view the ledger overrules.
-  const queue = await RunQueue.open(path.join(state, 'queue'), clock);
   // M5 (ADR 0022 §4.5): when the companion first beat after this start, and a companion-absent notice after 10 minutes without one.
   const companionPresence = new CompanionPresence({ startedAt: clock() });
   const presenceTimer = setInterval(async () => {
     try { companionPresence.observe(await companion.heartbeat()); status.setCompanion(companionPresence.view()); } catch { /* a view only */ }
   }, PRESENCE_EVERY_MS);
   presenceTimer.unref?.();
-  const exec = new ResidentExecutor({
-    policy, ledger, receipts, inbox, requests, owner, engine, clock, companion, sleep, executedHeads, status, queue, versions, companionPresence,
-    // DESIGN §71: a batch an earlier boot left open may be closed clean (and run again) only when this start knows it took over from that boot.
-    lockFromEarlierBoot,
-    // Generation 10 (DESIGN 53.5): the executor writes status.json at once when a batch is claimed and when a breaker trial starts.
-    statusFlush: () => statusTimer.flush(),
-    // The disk/memory guard: the node governance status when fresh, else the resident's own reading of its drives and host memory.
-    nodeStatus: createNodeResourceReader({ statusFile: NODE_STATUS_FILE, installRecord: path.join(root, 'install', 'companion-wsl.json'), root,
-      statfs: p => fs.statfs(p), freemem: () => os.freemem(), clock }),
-    sourceIntegrity: installedIntegrity({
-      sourceRoot, sourceManifest: path.join(root, 'config', 'source-installed-manifest.json'),
-      residentRoot: path.join(root, 'resident', policy.residentManifestSha256), residentManifest: path.join(root, 'config', 'resident-installed-manifest.json'),
-    }),
-  });
-  const renew = renewalWatch({root,profile:policy.node,source:policy.ciSourceManifestSha256,clock,mode:()=>exec.renewalMode(),
-    // 控制器观测的新鲜度对角色探询（任务 30203186）：暂停、HALT 下探询不跑，就没有更新的观测可要，已有那份照用。
-    probedAt:()=>exec.roleProbe.last?.at ?? null,
-    onHandover:()=>exec.requestHandoverProbe(),
-    drained:async()=>!runner.busy && (await ledger.open()).length===0});
+  // The pause doors the slimmed resident keeps (PR-A): requests\ pauses, owner\ resumes, and the intake pause's holds.
+  const pauseStore = new PauseStore({ root, clock });
+  const intakePause = await IntakePause.open(state, clock);
+  const renew = renewalWatch({ root, profile: policy.node, source: policy.ciSourceManifestSha256, clock,
+    // No bid for duty any more (the fleet state machine still reads the heartbeat's mode until PR-C); a handover hands nothing over
+    // and there is never a batch to drain.
+    mode: () => 'STANDBY', onHandover: () => {}, drained: async () => true,
+    // 控制器观测的新鲜度对角色探询（任务 30203186）：瘦身常驻不再跑角色探询，没有更新的观测可要，已有那份照用（null＝本进程没探过）。
+    probedAt: () => null });
   const selfPull = residentSelfPull({ root, repository: policy.repo, clock });
   const spool = path.join(path.dirname(root), 'formal-spool');
   const retention = new RetentionWatch({ policy, receipts, clock,
@@ -155,14 +117,8 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
     measureLinux: () => companion.archiveUsage(),
     // Task 018da927 (c): nothing is asked of the companion without a fresh heartbeat (the same age the executor requires).
     companionReady: async () => { const beat = await companion.heartbeat(); return !!beat && typeof beat.at === 'number' && clock() - beat.at <= policy.companion.heartbeatMaxAgeMs; },
-    // DESIGN §35: archives are deleted only with no open batch (running, waiting or parked), no HALT, no unarchived scene and no child running.
-    idle: async () => {
-      if (runner.busy) return { ok: false, reason: 'CHILD_RUNNING' };
-      if (await ledger.halted()) return { ok: false, reason: 'HALTED' };
-      if ((await ledger.open()).length > 0) return { ok: false, reason: 'BATCH_OPEN' };
-      if ((await ledger.unarchivedScenes()) > 0) return { ok: false, reason: 'SCENE_UNARCHIVED' };
-      return { ok: true };
-    },
+    // No batch can be open any more: the only thing a deletion may wait for is a running child.
+    idle: async () => (runner.busy ? { ok: false, reason: 'CHILD_RUNNING' } : { ok: true }),
     pruneWindows: async settings => {
       const original = await readKeepList(path.join(root, 'owner', KEEP_FILE), 'windows');
       return pruneSpool({ spool, keep: original, now: clock(),
@@ -184,9 +140,10 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
   renewalTimer.unref();
   await recordServiceStart({ receipts, root, policySha256: values['policy-sha256'], pid: process.pid });
   const stopFile = path.join(state, 'STOP-REQUESTED');
-  return serviceLoop({ exec, lock, sleep, once: values.once === true, selfPull, installHold: () => ownInstallHold(root),
-    upgradeIdle: async () => !runner.busy && (await ledger.open()).length === 0
-      ? { queueEmpty: queue.live().length === 0 } : null,
+  return serviceLoop({ exec: slimTick({ pauseStore, intakePause, receipts, requests, owner, status, versions, statusTimer }),
+    lock, sleep, once: values.once === true, selfPull, installHold: () => ownInstallHold(root),
+    // Nothing is queued any more, so an upgrade may pause this service whenever no child runs.
+    upgradeIdle: async () => (runner.busy ? null : { queueEmpty: true }),
     // A request left from an earlier boot is renamed with a receipt and does not stop us (src/stop-request.mjs).
     stopRequested: stopRequestCheck({ stopFile, locksDir: path.join(state, 'locks'), receipts, clock }),
     acknowledgeStop: async () => {
@@ -197,10 +154,81 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
       statusTimer.stop();
       await statusTimer.flush();
     },
-    onLoopException: async error => { await ledger.halt('RESIDENT_LOOP_EXCEPTION', { message: String(error?.code ?? 'unknown') }); },
+    // A loop exception ends the service (the host restarts it); the slimmed resident writes no HALT (nothing of it is a batch scene).
+    onLoopException: async () => {},
     betweenBatches: () => retention.maybeCheck(),
     // A stop: the companion waits end (service-ports.mjs) and the rest of a running pass measures nothing more on Windows (review MINOR 5).
     abandonBetweenBatches: () => { leaving.abort(); retention.measureWindows = async () => ({ bytes: 0, directories: 0, complete: false }); } });
+}
+
+// The slimmed tick (PR-A, plan S8 癸′-2 2.1): nothing is claimed, queued, executed or published. One tick reads the pause requests and
+// the Owner's resumes, keeps the intake pause, writes the status snapshot, and asks the companion for nothing.
+const SID = /^S-1-5-21-\d+-\d+-\d+-\d+$/;
+const NONCE = /^[0-9a-f]{12,32}$/;
+export function slimTick({ pauseStore, intakePause, receipts, requests, owner, status, versions, statusTimer }) {
+  return {
+    async tick() {
+      // 1. requests\: a pause is the only resident request the slimmed resident still honours. Anything else is archived with a receipt
+      // naming its code, so whoever sent a request of the old road hears that nothing will act on it.
+      for (const entry of await requests.read(16, 2048)) {
+        let disposition = 'rejected';
+        if (entry.bytes) {
+          const requestSha256 = sha256(entry.bytes);
+          try {
+            const v = parseBoundedJson(entry.bytes, 2048, 'PAUSE_REQUEST_REFUSED');
+            if ([INTAKE_PAUSE_CONTRACT, INTAKE_RESUME_CONTRACT].includes(v?.contract)) {
+              const { data, result } = intakePause.apply(v, requestSha256, Date.now());
+              await intakePause.save(data);
+              await receipts.append(result.kind, { requestSha256, ...result });
+              disposition = 'processed';
+            } else if (v?.contract === PAUSE_CONTRACT && typeof v.reason === 'string' && v.reason.length <= 200) {
+              disposition = await takePause({ store: pauseStore, receipts, deferred: pauseStore.deferred },
+                { reason: v.reason, requestSha256 }, entry.name);
+            } else {
+              await receipts.append('pause-request-refused', { requestSha256, failureCode: 'PAUSE_REQUEST_REFUSED' });
+            }
+          } catch (error) {
+            await receipts.append('pause-request-refused', { requestSha256, failureCode: typeof error?.code === 'string' ? error.code : 'PAUSE_REQUEST_REFUSED' });
+          }
+        }
+        if (disposition !== 'keep') await requests.dispose(entry.name, disposition === 'processed' ? 'processed' : 'rejected');
+      }
+      // 2. owner\: the two resumes (the fleet reinstall's and the upgrader's), each a compare-and-swap on the bytes the Owner reviewed.
+      for (const entry of await owner.read(8, 2048)) {
+        if (!entry.bytes) { await owner.remember(entry.name, null); continue; }
+        const requestSha256 = sha256(entry.bytes);
+        if (await owner.seen(requestSha256)) {
+          await receipts.append('owner-request-duplicate', { requestSha256, name: entry.name });
+          await owner.remember(entry.name, requestSha256);
+          continue;
+        }
+        try {
+          const v = parseBoundedJson(entry.bytes, 2048, 'OWNER_REQUEST_REFUSED');
+          if (v.contract === RESUME_CONTRACT) {
+            check(HEX64.test(v.pausedSha256 ?? '') && SID.test(v.by ?? '') && NONCE.test(v.nonce ?? '') && !Number.isNaN(Date.parse(v.requestedAt)), 'OWNER_REQUEST_REFUSED');
+            await pauseStore.resume(v.pausedSha256, v.by);
+            await receipts.append('owner-request', { requestSha256, kind: 'resume' });
+          } else if (v.contract === UPGRADE_RESUME_CONTRACT) {
+            validateUpgradeResume(v);
+            await pauseStore.resume(v.pausedSha256, UPGRADE_RESUMED_BY);
+            await receipts.append('upgrade-resumed', { requestSha256, pausedSha256: v.pausedSha256, opId: v.opId, generation: v.generation });
+          } else {
+            check(false, 'OWNER_REQUEST_REFUSED');
+          }
+        } catch (error) {
+          await receipts.append('owner-request-refused', { requestSha256, failureCode: typeof error?.code === 'string' ? error.code : 'OWNER_REQUEST_REFUSED' });
+        }
+        await owner.remember(entry.name, requestSha256);
+      }
+      // 3. The status: the pause in force decides IDLE or PAUSED; the intake holds and the versions are shown; nothing else moves.
+      const paused = !!(await pauseStore.paused());
+      status.update({ paused, intakePause: intakePause.view() });
+      status.setState(paused ? 'PAUSED' : 'IDLE');
+      try { status.setVersions((await versions())?.view ?? null); } catch { /* a view only */ }
+      await statusTimer.flush();
+      return { state: paused ? 'PAUSED' : 'IDLE', reason: null, immediate: false };
+    },
+  };
 }
 
 // The service loop. Every iteration refreshes the instance-lock liveness and honours an SCM stop before it

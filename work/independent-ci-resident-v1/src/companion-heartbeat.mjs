@@ -32,9 +32,19 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { NODE_NAME, operationalIntakePause } from './node-duty.mjs';
+// PR-A (task 53326f79, plan S8 癸′-2 2.1): node-duty.mjs and poller.mjs went with the old road. The two things this module borrowed
+// (the node-name shape and the intake-pause view) are kept here, unchanged; a gh --include answer is only parsed by panel-dispatch now.
+const NODE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+// Protocol 2 ignores the retired dual-active holder only (node-duty.mjs#operationalIntakePause); every other hold still stands.
+const RETIRED_DUAL_ACTIVE_HOLDER = 'dual-active';
+function operationalIntakePause(pause, protocolVersion = 1) {
+  if (protocolVersion !== 2 || !Array.isArray(pause?.holders) || !pause.holders.some(h => h?.holder === RETIRED_DUAL_ACTIVE_HOLDER)) return pause;
+  const holders = pause.holders.filter(h => h?.holder !== RETIRED_DUAL_ACTIVE_HOLDER);
+  if (holders.length === 0) return null;
+  const until = holders.every(h => Number.isFinite(h?.until)) ? Math.max(...holders.map(h => h.until)) : null;
+  return { until, holders };
+}
 import { fleetEvidencePayload, freshDeliveryTime } from './fleet-delivery-evidence.mjs';
-import { parseIncluded } from './poller.mjs';
 
 // The CI command door (clued_work_verify_v1 -> work_claim_ci_command_v1) and its heartbeat action.
 export const HEARTBEAT_RPC = 'clued_work_verify_v1';
@@ -673,7 +683,8 @@ export function ghHandoverPort({ ghExe, repo, run, timeoutMs = 15_000 }) {
       const r = await api(['--include', '--method', 'POST', `repos/${repo}/issues/${issue}/comments`, '-f', `body=${body}`]);
       if (COMMENT_NOT_STARTED.has(r.refused)) return false;
       if (r.timedOut || r.refused) return null;
-      const status = parseIncluded(r.stdout)?.status;
+      const m = /^HTTP\/[0-9.]+ ([0-9]{3})/.exec(String(r.stdout ?? ''));
+      const status = m ? Number(m[1]) : null;
       if (status === 201) return true;
       return COMMENT_REJECTED.has(status) ? false : null;
     },
