@@ -1704,7 +1704,13 @@ const TRUSTED_PUSH_BRANCHES = new Set(["main", "clued-train/staging", "clued-tra
 export const workflowRunsOnlyOnTrustedPushes = (text) => triggersArePushToTrustedBranches(workflowTriggers(text));
 function triggersArePushToTrustedBranches(triggers) {
   const lines = triggers.split("\n");
-  if (lines.length !== 3 || lines[0] !== "on:" || lines[1] !== "  push:") return false;
+  if (lines.length < 3 || lines[0] !== "on:" || lines[1] !== "  push:") return false;
+  // 任务 812e332f：branches 之后只许零个或恰好一个收窄型过滤（paths / paths-ignore），后跟至少一条安全字符集的 glob；
+  // 在 push 触发下它只会让触发变少，不会让 PR 头的代码运行，也不扩大分支范围。
+  if (lines.length > 3) {
+    if (!/^    paths(-ignore)?:$/.test(lines[3]) || lines.length < 5) return false;
+    if (!lines.slice(4).every((line) => /^      - '[A-Za-z0-9._/*-]+'$/.test(line))) return false;
+  }
   const list = /^    branches: \[([a-z0-9/_-]+(?:, [a-z0-9/_-]+)*)\]$/.exec(lines[2]);
   const branches = list ? list[1].split(", ") : [];
   return branches.length > 0 && new Set(branches).size === branches.length && branches.every((branch) => TRUSTED_PUSH_BRANCHES.has(branch));

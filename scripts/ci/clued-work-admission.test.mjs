@@ -893,6 +893,36 @@ test("丁′ gate guard: an existing ungated push-only workflow stays admitted w
   }
 });
 
+// 任务 812e332f：丁′ 豁免接受 push 下收窄型过滤（paths / paths-ignore），其余写法仍不豁免。
+const narrowedPushWorkflow = (filter) => [
+  "name: jit-deploy", "on:", "  push:", "    branches: [main]", ...filter, "jobs:", "  deploy:",
+  "    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]", "    timeout-minutes: 10",
+  "    steps:", "      - run: echo deploy", "",
+].join("\n");
+test("丁′ 收窄型过滤：push main 加 paths 或 paths-ignore 仍免门", () => {
+  for (const key of ["paths", "paths-ignore"]) {
+    const text = narrowedPushWorkflow([`    ${key}:`, "      - 'scripts/ci/runner-jit/**'", "      - '.github/workflows/x.yml'"]);
+    assert.deepEqual(gateFindings(text, null), [], key);
+    assert.equal(admissionModule.workflowRunsOnlyOnTrustedPushes(text), true, key);
+  }
+});
+test("丁′ 收窄型过滤：守口子，放宽过头的写法仍报 admission_gate_missing", () => {
+  const cases = {
+    tags: ["    paths:", "      - 'a/**'", "    tags:", "      - 'v*'"],
+    "branches-ignore": ["    paths:", "      - 'a/**'", "    branches-ignore:", "      - 'x'"],
+    "paths 与 paths-ignore 并存": ["    paths:", "      - 'a/**'", "    paths-ignore:", "      - 'b/**'"],
+    "多一个 workflow_dispatch": ["    paths:", "      - 'a/**'", "  workflow_dispatch:"],
+    "glob 带 #": ["    paths:", "      - 'a/#b'"],
+    "glob 带 !": ["    paths:", "      - '!a/**'"],
+    "paths 后无条目": ["    paths:"],
+  };
+  for (const [name, filter] of Object.entries(cases)) {
+    const text = narrowedPushWorkflow(filter);
+    assert.deepEqual(gateFindings(text, null), ["admission_gate_missing"], name);
+    assert.equal(admissionModule.workflowRunsOnlyOnTrustedPushes(text), false, name);
+  }
+});
+
 test("reverify (re-review 8): without the App key it reads nothing and fails", async () => {
   const { fetchImpl, calls } = reverifyScript([freshPull()], () => []);
   const result = await reverify({ env: env(), fetchImpl, workspace: ROOT });
