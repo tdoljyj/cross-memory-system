@@ -232,6 +232,24 @@
       "bytes": 2348034
     },
     {
+      "package": "libslirp0",
+      "version": "4.7.0-1ubuntu3.1",
+      "fileName": "libslirp0_4.7.0-1ubuntu3.1_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/libs/libslirp/libslirp0_4.7.0-1ubuntu3.1_amd64.deb",
+      "sha256": "4efa2d1c509de4d10fe965e86a3d864bf542996caf476d9111fd882c73857164",
+      "bytes": 63830,
+      "target": "runner-host"
+    },
+    {
+      "package": "libsubid4",
+      "version": "1:4.13+dfsg1-4ubuntu3.2",
+      "fileName": "libsubid4_4.13+dfsg1-4ubuntu3.2_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/s/shadow/libsubid4_4.13+dfsg1-4ubuntu3.2_amd64.deb",
+      "sha256": "ba97fd28c53560a8d2a2261e8f75a7ab4112535b12f9fe1d50970c30051da0da",
+      "bytes": 23442,
+      "target": "runner-host"
+    },
+    {
       "package": "nftables",
       "version": "1.0.9-1ubuntu0.1",
       "fileName": "nftables_1.0.9-1ubuntu0.1_amd64.deb",
@@ -264,6 +282,15 @@
       "bytes": 2334634
     },
     {
+      "package": "rootlesskit",
+      "version": "1.1.1-1ubuntu0.24.04.3",
+      "fileName": "rootlesskit_1.1.1-1ubuntu0.24.04.3_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/universe/r/rootlesskit/rootlesskit_1.1.1-1ubuntu0.24.04.3_amd64.deb",
+      "sha256": "219b47d9d30a9bcec6890d0572e4a8fa3ec91893158ff42bf9e4006d8c0afbe3",
+      "bytes": 4494496,
+      "target": "runner-host"
+    },
+    {
       "package": "runc",
       "version": "1.3.4-0ubuntu1~24.04.1",
       "fileName": "runc_1.3.4-0ubuntu1~24.04.1_amd64.deb",
@@ -272,13 +299,31 @@
       "bytes": 9573850
     },
     {
+      "package": "slirp4netns",
+      "version": "1.2.1-1build2",
+      "fileName": "slirp4netns_1.2.1-1build2_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/universe/s/slirp4netns/slirp4netns_1.2.1-1build2_amd64.deb",
+      "sha256": "3fc72a72a376a3ad3b439434bc87d89d245f9d54a1d540e8a06b74d4e2385e0a",
+      "bytes": 34894,
+      "target": "runner-host"
+    },
+    {
       "package": "ubuntu-fan",
       "version": "0.12.16+24.04.1",
       "fileName": "ubuntu-fan_0.12.16+24.04.1_all.deb",
       "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/universe/u/ubuntu-fan/ubuntu-fan_0.12.16+24.04.1_all.deb",
       "sha256": "eeb7e4d6d139aa4fdaa7c17cefc0c235839b0a5100b5538f545eb2da00eda78b",
       "bytes": 34228
+    },
+    {
+      "package": "uidmap",
+      "version": "1:4.13+dfsg1-4ubuntu3.2",
+      "fileName": "uidmap_4.13+dfsg1-4ubuntu3.2_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/s/shadow/uidmap_4.13+dfsg1-4ubuntu3.2_amd64.deb",
+      "sha256": "a80cb7f72dd18c73cbb0b07b7fbe855504f26bfafae072a9b3d125c89d499b9e",
+      "bytes": 26006,
+      "target": "runner-host"
     }
   ],
-  "debsPinSource": "apt Packages SHA256 of noble, noble-updates, noble-security (main, universe, amd64); each Packages.xz checked against its InRelease; each InRelease verified by gpgv with ubuntu-archive-keyring.gpg taken from the pinned rootfs; the closure of apt install docker.io (Depends, Pre-Depends, Recommends) against the rootfs dpkg status; and python3.12 at 3.12.3-1ubuntu0.17, the five packages of that source the rootfs has at 3.12.3-1ubuntu0.16 (python3.12, python3.12-minimal, libpython3.12-minimal, libpython3.12-stdlib, libpython3.12t64; their Depends and Pre-Depends met by the rootfs), so that /usr/bin/python3.12 is the file the fleet pins (the source manifest hostTools). Installed offline by linux/first-host-prep.sh with dpkg -i from these files only (sha256sum -c first); git is the pinned rootfs own package. Each url is the file's path on snapshot.ubuntu.com at 20261121T000000Z, one timestamp for all of them: a snapshot keeps the file after the archive's pool deletes it. A re-pin takes the urls and the pins from the InRelease and Packages of one timestamp."
+  "debsPinSource": "apt Packages SHA256 of noble, noble-updates, noble-security (main, universe, amd64); each Packages.xz checked against its InRelease; each InRelease verified by gpgv with ubuntu-archive-keyring.gpg taken from the pinned rootfs; the closure of apt install docker.io (Depends, Pre-Depends, Recommends) against the rootfs dpkg status; and python3.12 at 3.12.3-1ubuntu0.17, the five packages of that source the rootfs has at 3.12.3-1ubuntu0.16 (python3.12, python3.12-minimal, libpython3.12-minimal, libpython3.12-stdlib, libpython3.12t64; their Depends and Pre-Depends met by the rootfs), so that /usr/bin/python3.12 is the file the fleet pins (the source manifest hostTools).; and the user-namespace host packages of rootless docker for the Linux runner slots (cbe653ca step 4, framework I-3a): uidmap and libsubid4 (shadow 1:4.13+dfsg1-4ubuntu3.2: newuidmap, newgidmap), slirp4netns 1.2.1-1build2 and libslirp0 4.7.0-1ubuntu3.1, and rootlesskit 1.1.1-1ubuntu0.24.04.3 (noble-security; Depends uidmap, libc6), none of them in the rootfs, their other Depends met by its dpkg status; their Packages.xz checked against the InRelease of the same timestamp (gpgv of that InRelease not re-run for them). Installed offline by linux/first-host-prep.sh with dpkg -i from these files only (sha256sum -c first), except the five with target runner-host (uidmap, libsubid4, slirp4netns, libslirp0, rootlesskit): those are not the resident distribution's, linux/bin/clued-runner-slots --prepare-host installs them into the Linux runner slot's own distribution from these files, sent by the Windows side and checked against these sha256 (first-host-prep.sh skips them by package name); git is the pinned rootfs own package. Each url is the file's path on snapshot.ubuntu.com at 20261121T000000Z, one timestamp for all of them: a snapshot keeps the file after the archive's pool deletes it. A re-pin takes the urls and the pins from the InRelease and Packages of one timestamp."
 }

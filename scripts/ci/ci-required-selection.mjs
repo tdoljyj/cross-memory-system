@@ -225,7 +225,11 @@ export const SUITES = {
       // The Windows-only cases of two files that also run on Linux (6174c09e, 7b868409): they run here as whole files, skipping nothing on win32.
       'scripts/ci/clued-independent-supervisor.test.mjs', 'scripts/runner/qualify-work-handover.test.mjs',
       // The daily launcher's UTF-8 stdin case (7b868409): the test runs the launcher template under pwsh, so only a win32 suite runs it; the template is its input.
-      'apps/clued-cloud/tests/resource-center-daily-install.test.mjs', 'apps/clued-cloud/scripts/install-resource-center-daily-runner.mjs'],
+      'apps/clued-cloud/tests/resource-center-daily-install.test.mjs', 'apps/clued-cloud/scripts/install-resource-center-daily-runner.mjs',
+      // The connection renewal spliced end to end (5639a11b): migrations, the Worker's renewal branch, the compiled SwapBroker and the
+      // install's real wait under Windows PowerShell 5.1, so only a win32 suite runs it.
+      'apps/clued-cloud/tests/ci-connection-renew-splice.test.mjs',
+      'work/independent-ci-resident-v1/rollout/fleet/test/test-exchange-splice.ps1'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
@@ -445,7 +449,7 @@ export const SUITE_COMMANDS = {
   'fleet-contract': [{ cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/fleet-node-contract-db.test.mjs',
     'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs', 'tests/fleet-installer-windows-db.test.mjs',
     '../../scripts/ci/clued-independent-supervisor.test.mjs', '../../scripts/runner/qualify-work-handover.test.mjs',
-    'tests/resource-center-daily-install.test.mjs'] }],
+    'tests/resource-center-daily-install.test.mjs', 'tests/ci-connection-renew-splice.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },

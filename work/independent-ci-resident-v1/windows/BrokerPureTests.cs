@@ -230,6 +230,12 @@ public static class BrokerPureTests
         Refused(() => RunnerJit.Decode(403, "{\"codes\":[]}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-no-code");
         Refused(() => RunnerJit.Decode(403, "{\"codes\":[\"a\\nb\"]}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-code-shape");
         Yes(RunnerJit.Issuer == null, "jit-issuer-not-configured-until-decided");
+        // cbe653ca step 4: the Linux slots sign through the same broker; other platforms and unpadded numbers stay refused
+        Yes(RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-linux-01\"}") == "clued-ci-company-linux-01", "jit-request-linux");
+        Yes((string)RunnerJit.Body("clued-ci-company-linux-01", "X", "Y", new string('f', 64), DateTime.UtcNow, sign)["slot"] == "clued-ci-company-linux-01", "jit-body-linux");
+        Refused(() => RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-mac-01\"}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-mac");
+        Refused(() => RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-linux-1\"}"), "RUNNER_JIT_REQUEST_REFUSED", "jit-request-linux-unpadded");
+        Refused(() => RunnerJit.Body("clued-ci-company-mac-01", "X", "Y", "f", DateTime.UtcNow, sign), "RUNNER_JIT_REQUEST_REFUSED", "jit-body-mac");
     }
 
     public static int Main(string[] args)

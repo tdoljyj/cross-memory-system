@@ -13,6 +13,9 @@
 //   --prepare-body <slots>          the runner body runner-bin\<sha256 of the carrier runner archive> (bin and externals, read-only)
 //   --launch <slots>                stdin: the launch spec (with the JIT config): one runner job, see RunnerSlotJob.Launch
 //   --deny-machine-writes add|remove  the three deny ACEs for clued-runner (C:\ProgramData root, C:\Users\Public, C:\Windows\Temp)
+//   --operator-wsl "C:\Program Files\WSL\wsl.exe" --distribution <d> --user root --exec /usr/bin/python3.12 -I -c <loader> <sha256> <verb> ...
+//                                   wsl.exe as the logged-on Owner (a distribution is per user), stdin and stdout passed through: the
+//                                   Linux slots' verbs (src/runner-slot.mjs linuxPorts, RunnerSlotOperator)
 // Each job: a new job root <slots>\<slot>\<n> created with its final ACL (clued-runner reads; only _work and _diag are writable), the
 // body hard-linked into it (the files keep the body's read-only ACL), clued-runner's password set to a new random value nobody keeps,
 // LogonUser and a new profile, the runner started suspended inside a KILL_ON_JOB_CLOSE job with only the launch spec's variables on
@@ -221,6 +224,72 @@ public static class RunnerSlotCore {
     byte[] b = new byte[24];
     using (RandomNumberGenerator r = RandomNumberGenerator.Create()) r.GetBytes(b);
     return Convert.ToBase64String(b).Replace('+', 'x').Replace('/', 'y') + "aA1!";
+  }
+
+  // --operator-wsl (PLAN-cbe653ca-s4-blockers item 3): a WSL distribution belongs to the user who registered it, so LocalSystem sees
+  // none of the Owner's; the Linux slots' verbs run through wsl.exe started with the Owner's session token. Only wsl.exe, only this
+  // exact shape (as root, the fixed python3.12 -I -c loader, the tool's sha256, one of the tool's verbs) and only a distribution of
+  // this node's Linux slots in node-profiles.json.
+  public const string WslExe = @"C:\Program Files\WSL\wsl.exe";
+  public const string CompanionAccountContract = "clued.independent-ci.companion-account/1";
+  static readonly Regex UserSid = new Regex(@"\AS-1-5-21-[0-9]+-[0-9]+-[0-9]+-[0-9]+\z");
+  static readonly Regex Plain = new Regex(@"\A[A-Za-z0-9][A-Za-z0-9._-]*\z");
+  static readonly string[] OperatorShape = { "--distribution", null, "--user", "root", "--exec", "/usr/bin/python3.12", "-I", "-c" };
+  static readonly string[] OperatorVerbs = { "--slots", "--old-service", "--old-service-disable", "--old-service-restore", "--prepare-host", "--prepare-body", "--launch" };
+
+  // The command line for wsl.exe (CommandLineToArgvW gives back each argument as it came), or the refusal.
+  public static string OperatorCommandLine(string[] args, ICollection<string> distros) {
+    if (args == null || args.Length < 2 || args[0] != "--operator-wsl" || !Same(args[1], WslExe)) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_PROGRAM");
+    bool ok = args.Length >= 13;
+    for (int i = 0; ok && i < OperatorShape.Length; i++) if (OperatorShape[i] != null && args[2 + i] != OperatorShape[i]) ok = false;
+    ok = ok && Plain.IsMatch(args[3]) && args[10].Length > 0 && Hex64.IsMatch(args[11]) && Array.IndexOf(OperatorVerbs, args[12]) >= 0;
+    for (int i = 13; ok && i < args.Length; i++) if (!Plain.IsMatch(args[i])) ok = false;
+    string line = ok ? CluedCompanionJobHost.CommandLine(args, 1) : null;
+    if (line == null) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_ARGS");
+    if (distros == null || !distros.Contains(args[3])) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_DISTRIBUTION");
+    return line;
+  }
+
+  // The Owner's session: the active one, else a disconnected one (WSL keeps running there); none: not logged on.
+  public static int OperatorSession(int[] ids, string[] sids, bool[] active, string sid) {
+    int disconnected = -1;
+    for (int i = 0; i < ids.Length; i++) {
+      if (!Same(sids[i], sid)) continue;
+      if (active[i]) return ids[i];
+      if (disconnected < 0) disconnected = ids[i];
+    }
+    if (disconnected < 0) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON");
+    return disconnected;
+  }
+
+  // install\companion-account.json: the Owner who runs the distributions is its operatorSid.
+  public static string OperatorSid(string json) {
+    Dictionary<string, object> d = ParseObject(json, "RUNNER_SLOT_OPERATOR_UNKNOWN");
+    object contract, sid; d.TryGetValue("contract", out contract); d.TryGetValue("operatorSid", out sid);
+    if ((contract as string) != CompanionAccountContract || !(sid is string) || !UserSid.IsMatch((string)sid)) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_UNKNOWN");
+    return (string)sid;
+  }
+
+  static object[] Items(object o) { object[] a = o as object[]; if (a != null) return a; ArrayList l = o as ArrayList; return l != null ? l.ToArray() : new object[0]; }
+  // The distributions of this host's Linux slots (linux_runner and additional_linux_runners), each once; unreadable: none.
+  public static List<string> OperatorDistributions(string profilesJson, string hostname) {
+    List<string> found = new List<string>();
+    Dictionary<string, object> profiles;
+    try { profiles = ParseObject(profilesJson, "x"); } catch (SlotRefusal) { return found; }
+    object hosts; profiles.TryGetValue("hosts", out hosts);
+    foreach (object h in Items(hosts)) {
+      Dictionary<string, object> host = h as Dictionary<string, object>; object name;
+      if (host == null || !host.TryGetValue("hostname", out name) || !Same(name as string, hostname)) continue;
+      List<object> runners = new List<object>();
+      object first, more;
+      if (host.TryGetValue("linux_runner", out first)) runners.Add(first);
+      if (host.TryGetValue("additional_linux_runners", out more)) runners.AddRange(Items(more));
+      foreach (object r in runners) {
+        Dictionary<string, object> runner = r as Dictionary<string, object>; object distro;
+        if (runner != null && runner.TryGetValue("distro", out distro) && distro is string && Plain.IsMatch((string)distro) && !found.Contains((string)distro)) found.Add((string)distro);
+      }
+    }
+    return found;
   }
 }
 
@@ -683,6 +752,108 @@ public static class MachineDeny {
   }
 }
 
+// --operator-wsl: wsl.exe with the Owner's session token (WTSQueryUserToken: LocalSystem holds SeTcb), this process's stdin, stdout and
+// stderr handed straight to it, its exit code this one's. The checks are RunnerSlotCore's; the slot profile is the generation's own
+// node-profiles.json (upgrade\current.json names the generation), the Owner install\companion-account.json's operatorSid.
+public static class RunnerSlotOperator {
+  [StructLayout(LayoutKind.Sequential)] struct SessionInfo { public int SessionId; public IntPtr WinStationName; public int State; }
+  [DllImport("wtsapi32.dll", SetLastError = true)] static extern bool WTSEnumerateSessionsW(IntPtr server, int reserved, int version, out IntPtr info, out int count);
+  [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr memory);
+  [DllImport("wtsapi32.dll", SetLastError = true)] static extern bool WTSQueryUserToken(int session, out IntPtr token);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, IntPtr info, int length, out int returned);
+  [DllImport("userenv.dll", SetLastError = true)] static extern bool CreateEnvironmentBlock(out IntPtr block, IntPtr token, bool inherit);
+  [DllImport("userenv.dll", SetLastError = true)] static extern bool DestroyEnvironmentBlock(IntPtr block);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref CluedCompanionJobHost.StartupEx si, out CluedCompanionJobHost.ProcessInfo pi);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+  static string SidOf(IntPtr token) {
+    int length;
+    GetTokenInformation(token, 1, IntPtr.Zero, 0, out length);   // TokenUser
+    if (length <= 0) return null;
+    IntPtr buffer = Marshal.AllocHGlobal(length);
+    try { return GetTokenInformation(token, 1, buffer, length, out length) ? new SecurityIdentifier(Marshal.ReadIntPtr(buffer)).Value : null; }
+    finally { Marshal.FreeHGlobal(buffer); }
+  }
+
+  // The Owner's session token (RunnerSlotCore.OperatorSession picks the session); the caller closes it.
+  static IntPtr SessionToken(string sid) {
+    IntPtr info; int count;
+    if (!WTSEnumerateSessionsW(IntPtr.Zero, 0, 1, out info, out count)) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_SESSIONS_UNREADABLE");
+    List<int> ids = new List<int>(); List<string> sids = new List<string>(); List<bool> active = new List<bool>();
+    try {
+      int size = Marshal.SizeOf(typeof(SessionInfo));
+      for (int i = 0; i < count; i++) {
+        SessionInfo s = (SessionInfo)Marshal.PtrToStructure(new IntPtr(info.ToInt64() + i * size), typeof(SessionInfo));
+        if (s.State != 0 && s.State != 4) continue;   // WTSActive, WTSDisconnected
+        IntPtr token;
+        if (!WTSQueryUserToken(s.SessionId, out token)) continue;
+        try { ids.Add(s.SessionId); sids.Add(SidOf(token)); active.Add(s.State == 0); } finally { CloseHandle(token); }
+      }
+    } finally { WTSFreeMemory(info); }
+    int chosen = RunnerSlotCore.OperatorSession(ids.ToArray(), sids.ToArray(), active.ToArray(), sid);
+    IntPtr owner;
+    if (!WTSQueryUserToken(chosen, out owner)) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON");
+    return owner;
+  }
+
+  static List<string> Distributions(string root) {
+    try {
+      Dictionary<string, object> current = RunnerSlotCore.ParseObject(File.ReadAllText(root + @"\upgrade\current.json"), "x");
+      object g; current.TryGetValue("residentManifestSha256", out g);
+      if (!(g is string) || !RunnerSlotCore.Hex64.IsMatch((string)g)) return new List<string>();
+      return RunnerSlotCore.OperatorDistributions(File.ReadAllText(root + @"\resident\" + (string)g + @"\scripts\ci\self-hosted\node-profiles.json"), Environment.MachineName);
+    } catch { return new List<string>(); }
+  }
+
+  public static int Run(string[] args) {
+    // <root>\bin\CluedRunnerSlots.exe
+    string root = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(System.Reflection.Assembly.GetEntryAssembly().Location)));
+    string commandLine = RunnerSlotCore.OperatorCommandLine(args, Distributions(root));
+    string account;
+    try { account = File.ReadAllText(root + @"\install\companion-account.json"); } catch { throw new SlotRefusal("RUNNER_SLOT_OPERATOR_UNKNOWN"); }
+    string sid = RunnerSlotCore.OperatorSid(account);
+    RunnerSlotNative.EnablePrivileges("SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege");
+    IntPtr token = SessionToken(sid), environment = IntPtr.Zero, attributes = IntPtr.Zero, handles = IntPtr.Zero;
+    bool attributesReady = false;
+    CluedCompanionJobHost.ProcessInfo p = new CluedCompanionJobHost.ProcessInfo();
+    try {
+      if (!CreateEnvironmentBlock(out environment, token, false)) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_ENVIRONMENT_FAILED");
+      IntPtr input = CluedCompanionJobHost.Inheritable(CluedCompanionJobHost.GetStdHandle(-10), 0x80000000);
+      IntPtr output = CluedCompanionJobHost.Inheritable(CluedCompanionJobHost.GetStdHandle(-11), 0x40000000);
+      IntPtr error = CluedCompanionJobHost.Inheritable(CluedCompanionJobHost.GetStdHandle(-12), 0x40000000);
+      List<IntPtr> list = new List<IntPtr>();
+      foreach (IntPtr h in new[] { input, output, error }) if (!list.Contains(h)) list.Add(h);
+      IntPtr size = IntPtr.Zero;
+      CluedCompanionJobHost.InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+      if (size == IntPtr.Zero) throw new SlotRefusal("RUNNER_SLOT_ATTRIBUTES_FAILED");
+      attributes = Marshal.AllocHGlobal(size);
+      if (!CluedCompanionJobHost.InitializeProcThreadAttributeList(attributes, 1, 0, ref size)) throw new SlotRefusal("RUNNER_SLOT_ATTRIBUTES_FAILED");
+      attributesReady = true;
+      handles = Marshal.AllocHGlobal(list.Count * IntPtr.Size);
+      for (int i = 0; i < list.Count; i++) Marshal.WriteIntPtr(handles, i * IntPtr.Size, list[i]);
+      if (!CluedCompanionJobHost.UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x20002), handles, new IntPtr(list.Count * IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) throw new SlotRefusal("RUNNER_SLOT_HANDLE_LIST_FAILED");
+      CluedCompanionJobHost.StartupEx start = new CluedCompanionJobHost.StartupEx();
+      start.Basic.Size = (uint)Marshal.SizeOf(typeof(CluedCompanionJobHost.StartupEx)); start.Basic.Flags = 0x100 | 1; start.Basic.Show = 0;
+      start.Basic.Desktop = @"winsta0\default"; start.Basic.Input = input; start.Basic.Output = output; start.Basic.Error = error; start.Attributes = attributes;
+      // CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW; it stays in this process's job (the service's)
+      if (!CreateProcessAsUserW(token, RunnerSlotCore.WslExe, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, 0x400 | 0x80000 | 0x08000000, environment,
+        Environment.GetFolderPath(Environment.SpecialFolder.System), ref start, out p)) { p = new CluedCompanionJobHost.ProcessInfo(); throw new SlotRefusal("RUNNER_SLOT_OPERATOR_NOT_STARTED"); }
+      if (CluedCompanionJobHost.WaitForSingleObject(p.Process, 0xFFFFFFFF) != 0) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_WAIT_UNCONFIRMED");
+      uint exit;
+      if (!CluedCompanionJobHost.GetExitCodeProcess(p.Process, out exit)) throw new SlotRefusal("RUNNER_SLOT_OPERATOR_WAIT_UNCONFIRMED");
+      return (int)exit;
+    } finally {
+      if (attributesReady) CluedCompanionJobHost.DeleteProcThreadAttributeList(attributes);
+      if (attributes != IntPtr.Zero) Marshal.FreeHGlobal(attributes);
+      if (handles != IntPtr.Zero) Marshal.FreeHGlobal(handles);
+      if (p.Thread != IntPtr.Zero) CloseHandle(p.Thread);
+      if (p.Process != IntPtr.Zero) CloseHandle(p.Process);
+      if (environment != IntPtr.Zero) DestroyEnvironmentBlock(environment);
+      CloseHandle(token);
+    }
+  }
+}
+
 public sealed class CluedRunnerSlots : ServiceBase {
   readonly string root;
   readonly ManualResetEvent stopping = new ManualResetEvent(false);
@@ -743,6 +914,7 @@ public sealed class CluedRunnerSlots : ServiceBase {
     }
     string verb = args.Length > 0 ? args[0] : "";
     try {
+      if (verb == "--operator-wsl") return RunnerSlotOperator.Run(args);
       if (verb == "--deny-machine-writes" && args.Length == 2 && (args[1] == "add" || args[1] == "remove")) {
         MachineDeny.Apply(args[1] == "add");
         return Answer("{\"ok\":true,\"code\":null}");

@@ -374,6 +374,9 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
     { path: 'rollout/fleet/delivery-assets.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/delivery-assets.mjs' },
     { path: 'rollout/fleet/fetch.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/fetch.mjs' },
     { path: 'rollout/fleet/tar.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/tar.mjs' },
+    // cbe653ca 第 4 步卡点 A、B：Linux 槽的工具与槽档案随本代走（runner-slot.mjs 按相对路径读，CluedRunnerSlots --operator-wsl 读档案）
+    { path: 'linux/bin/clued-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/clued-runner-slots' },
+    { path: 'scripts/ci/self-hosted/node-profiles.json', source: 'scripts/ci/self-hosted/node-profiles.json' },
   ];
   assert.deepEqual(packageTool.RESIDENT_EXTERNAL, external);
   for (const e of packageTool.RESIDENT_EXTERNAL) assert.ok(selectSuites('ci-suites', [e.source]).suites.includes('resident-node'), e.source);
@@ -400,6 +403,15 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
   assert.equal(rows.length, 1);
   assert.equal(rows[0].sha256, sha256(await fs.readFile(server)), '树里的服务端文件就是包内合同');
   assert.deepEqual(manifest.files.slice(-external.length), externalRows, '外部条目按表中顺序追加');
+  // runner-slot.mjs 读的两个相对路径（工具、槽档案）在打出的包里都有，且就是本代的源文件
+  const entry = await fs.readFile(path.join(HERE, 'src', 'runner-slot.mjs'), 'utf8');
+  const wanted = [...entry.matchAll(/own\('\.\.\/([^']+)'/g)].map(m => m[1]);
+  assert.deepEqual(wanted, ['linux/bin/clued-runner-slots', 'scripts/ci/self-hosted/node-profiles.json']);
+  for (const p of wanted) {
+    const row = manifest.files.find(f => f.path === p);
+    assert.ok(row, `包内有 ${p}`);
+    assert.equal(row.sha256, sha256(await fs.readFile(path.join(REPO_ROOT, ...external.find(e => e.path === p).source.split('/')))), p);
+  }
   assert.match(built.residentManifestSha256, /^[0-9a-f]{64}$/);
   await fs.copyFile(server, path.join(res, 'windows', 'ci-connection-renew.contract.json'));
   await assert.rejects(build('pkg-duplicate'), { code: 'PACKAGE_RESIDENT_DUPLICATE' });

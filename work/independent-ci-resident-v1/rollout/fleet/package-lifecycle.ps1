@@ -479,6 +479,12 @@ function Get-FleetConnectionExchangeInputs {
   }
 }
 
+# The site the request's confirm link belongs to: scheme and host of the renewal contract's own endpoint, as the migration's
+# confirm_path expects (/confirm/<request_id>); '' when the contract cannot be read.
+function Get-FleetConnectionExchangeSite([string]$contract) {
+  try { ([Uri][string](Get-Content -LiteralPath $contract -Raw -ErrorAction Stop | ConvertFrom-Json).endpoint).GetLeftPart([UriPartial]::Authority) } catch { '' }
+}
+
 # The wait between two polls of a renewal the Owner has not approved yet: one line, so a test records the interval instead of
 # waiting it (the same seam as Wait-FleetNodeRpcRetry).
 function Wait-FleetConnectionExchangeRetry([int]$Seconds) { Start-Sleep -Seconds $Seconds }
@@ -514,10 +520,7 @@ function Invoke-FleetConnectionExchange([string]$controller) {
     & $compiler /nologo /noconfig /target:exe /optimize+ ("/out:" + $exe) @("/reference:$($fw)System.dll", "/reference:$($fw)System.Core.dll",
       "/reference:$($fw)System.ServiceProcess.dll", "/reference:$($fw)System.Web.Extensions.dll") $inputs['broker'] $inputs['scm'] $inputs['handshake'] $inputs['profile'] | Out-Null
     if ($LASTEXITCODE -ne 0) { return 'FLEET_CONNECTION_EXCHANGE_COMPILE_FAILED' }
-    # The confirm link shares the renewal endpoint's site: scheme and host of the contract's own endpoint, as the migration's
-    # confirm_path expects (/confirm/<request_id>).
-    $site = ''
-    try { $site = ([Uri][string](Get-Content -LiteralPath $contract -Raw -ErrorAction Stop | ConvertFrom-Json).endpoint).GetLeftPart([UriPartial]::Authority) } catch { $site = '' }
+    $site = Get-FleetConnectionExchangeSite $contract
     $ask = { Invoke-AsSystemOnce $exe @('--renew-ci-once', $controller, $contract) }
     return (Wait-FleetConnectionExchange $ask $site)
   } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
@@ -525,11 +528,11 @@ function Invoke-FleetConnectionExchange([string]$controller) {
 
 # Poll for the successor while the Owner's approval is pending: the same request is asked again at the server's own interval
 # (pending_retry_seconds), a different request id ends the wait, and an approved one is answered by asking again (the server spends
-# the Grant then). The wait is one install progress step, so DESK reads what the install is waiting for, and the request's confirm
-# link is printed once with the request it belongs to. The judgement is the one the loop had inside Invoke-FleetConnectionExchange;
-# only the progress line and the link were added.
+# the Grant then). The wait is one install progress step named by the request and its confirm link, so DESK reads from the progress
+# alone what the install is waiting for and which link the Owner confirms; the same link is printed once with the request it belongs
+# to. The judgement is the one the loop had inside Invoke-FleetConnectionExchange; only the progress line and the link were added.
 function Wait-FleetConnectionExchange([scriptblock]$Ask, [string]$site) {
-  $request = $null
+  $request = $null; $step = ''
   try {
     do {
       $run = & $Ask
@@ -544,14 +547,15 @@ function Wait-FleetConnectionExchange([scriptblock]$Ask, [string]$site) {
       if ([string]$code -cne 'RENEW_PENDING_APPROVAL' -or $seconds -lt 1 -or -not $grant -or ($request -and $grant -cne $request)) { return [string]$code }
       if (-not $request) {
         $request = $grant
-        Write-FleetLifecycleProgress 'connect' 'step-start' ('owner-approval-' + $grant)
         $confirm = if ($site) { ' confirm=' + $site + '/confirm/' + $grant } else { '' }
+        $step = 'owner-approval-' + $grant + $confirm
+        Write-FleetLifecycleProgress 'connect' 'step-start' $step
         Write-Host ('FLEET_CONNECTION_EXCHANGE_PENDING request=' + $grant + ' retry_seconds=' + $seconds + $confirm)
       }
       Wait-FleetConnectionExchangeRetry $seconds
     } while ($true)
   } finally {
-    if ($request) { Write-FleetLifecycleProgress 'connect' 'step-end' ('owner-approval-' + $request) }
+    if ($request) { Write-FleetLifecycleProgress 'connect' 'step-end' $step }
   }
 }
 

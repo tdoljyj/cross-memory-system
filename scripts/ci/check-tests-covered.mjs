@@ -382,6 +382,8 @@ const FLEET_POWERSHELL_CALLS = [
     call: /test\([^\n]+, checkOfflinePreservedPreflight\);/,
     via: { file: FLEET + '/test/windows-delivery-fixture.mjs',
       call: /const psScript = fileURLToPath\(new URL\('\.\/test-preserved-preflight\.ps1', import\.meta\.url\)\);[\s\S]*?run\('powershell\.exe', \[[^\]]*'-File', psScript\b/ } },
+  { caller: APP_TESTS + 'ci-connection-renew-splice.test.mjs', script: FLEET + '/test/test-exchange-splice.ps1',
+    call: /const fleetTest = path\.join\(repo, 'work\/independent-ci-resident-v1\/rollout\/fleet\/test\/test-exchange-splice\.ps1'\);[\s\S]*?run\('powershell\.exe', \[[^\]]*'-File', fleetTest\b/ },
 ];
 // Runtime paths produced by path composition, directory enumeration or
 // a subprocess call. Each edge points from an input to its actual reader.

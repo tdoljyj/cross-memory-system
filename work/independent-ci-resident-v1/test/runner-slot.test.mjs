@@ -22,8 +22,8 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { JIT_VARIABLE, LAUNCH_CONTRACT, backoffSeconds, decide, generationMoved, hookEnvironment, launchSpec, runSlot, runnerEnvironment, slotLayout }
-  from '../src/runner-slot.mjs';
+import { JIT_VARIABLE, LAUNCH_CONTRACT, LINUX_LOADER, LINUX_SLOTS_ROOT, WSL_EXE, backoffSeconds, decide, generationMoved, hookEnvironment, launchSpec,
+  linuxPorts, linuxSlotLayout, linuxSlotsOf, runLinuxSlots, runSlot, runnerEnvironment, slotLayout } from '../src/runner-slot.mjs';
 import { sourceHashOf } from '../rollout/fleet/install.mjs';
 import { buildUniversal } from '../rollout/fleet/universal.mjs';
 import { upgradeNode } from '../rollout/fleet/upgrade.mjs';
@@ -131,6 +131,117 @@ test('runSlot: a carrier body that cannot be prepared leaves the old service run
     sleep: async () => {}, log: () => {},
   }, { slotsRoot: 'C:\\clued-ci\\slots' });
   assert.deepEqual(calls, ['body', 'body']);
+});
+
+// ---- the Linux slots (cbe653ca step 4): the same loop, the verbs of linux/bin/clued-runner-slots as root in the slot's distribution,
+// through CluedRunnerSlots.exe --operator-wsl (wsl.exe with the Owner's session token: LocalSystem sees no per-user distribution);
+// the tool itself goes first on stdin, its sha256 in the arguments, a fixed loader checks it (PLAN-cbe653ca-s4-blockers §3)
+const LINUX_SLOT = 'clued-ci-company-linux-01';
+const LINUX_SERVICE = `actions.runner.tdoljyj-cross-memory-system.${LINUX_SLOT}.service`;
+const LINUX_HOOKS = ['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh', 'CLUED_RUNNER_HOOK_ENFORCE=1'];
+const TOOL_BYTES = await fs.readFile(new URL('../linux/bin/clued-runner-slots', import.meta.url));
+const TOOL_SHA = createHash('sha256').update(TOOL_BYTES).digest('hex');
+const verbOf = args => args[args.indexOf('-c') + 3];
+const framed = bytes => { const h = Buffer.alloc(8); h.writeBigUInt64BE(BigInt(bytes.length)); return Buffer.concat([h, bytes]); };
+
+test('Linux slot: through CluedRunnerSlots --operator-wsl into the slot\'s own distribution, the tool on stdin, the JIT config never in arguments', async () => {
+  const seen = [];
+  let state = { ok: true, slot: LINUX_SLOT, service: LINUX_SERVICE, state: 'running', startType: 'auto', busy: false, disabledBySupervisor: false, environment: LINUX_HOOKS };
+  const replies = [refused('RUNNER_ONLINE'), issued('c2VjcmV0LWppdA=='), refused('SLOT_DISABLED')];
+  let turn = 0;
+  const exec = async (exe, args, input, head) => {
+    seen.push({ exe, args, input, head });
+    if (exe.endsWith('SwapBroker.exe')) return replies[turn++];
+    const verbName = verbOf(args);
+    if (verbName === '--old-service') return state;
+    if (verbName === '--prepare-host') return { ok: true, code: null };
+    if (verbName === '--prepare-body') return { ok: true, body: `${LINUX_SLOTS_ROOT}/runner-bin/${'c'.repeat(64)}` };
+    if (verbName === '--old-service-disable') { state = { ...state, state: 'stopped', startType: 'disabled', disabledBySupervisor: true }; return { ok: true }; }
+    if (verbName === '--old-service-restore') { state = { ...state, state: 'running', startType: 'auto', disabledBySupervisor: false }; return { ok: true }; }
+    if (verbName === '--launch') return { ok: true, treeZero: true, rootRemoved: true, profileRemoved: true, exitCode: 0 };
+    throw new Error(`unexpected ${args.join(' ')}`);
+  };
+  const ports = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'X-Linux' }, tool: TOOL_BYTES, exec, stopped: () => turn >= replies.length,
+    sleep: async () => {}, log: () => {} });
+  await runSlot(ports, { slotsRoot: LINUX_SLOTS_ROOT, layout: linuxSlotLayout });
+  const linux = seen.filter(s => !s.exe.endsWith('SwapBroker.exe'));
+  // (b) the spawn is the supervisor's --operator-wsl, never wsl.exe itself
+  for (const s of linux) {
+    assert.equal(s.exe, 'C:\\r\\bin\\CluedRunnerSlots.exe');
+    assert.deepEqual(s.args.slice(0, 2), ['--operator-wsl', WSL_EXE]);
+  }
+  assert.ok(!seen.some(s => s.exe === WSL_EXE));
+  // (a) the distribution is the slot's own
+  for (const s of linux) assert.deepEqual(s.args.slice(2, 12), ['--distribution', 'X-Linux', '--user', 'root', '--exec', '/usr/bin/python3.12', '-I', '-c', LINUX_LOADER, TOOL_SHA]);
+  // (c) stdin starts with the tool's bytes (length-framed), their sha256 in the arguments; no installed tool path anywhere
+  for (const s of linux) {
+    assert.ok(Buffer.isBuffer(s.head) && s.head.subarray(0, 8 + TOOL_BYTES.length).equals(framed(TOOL_BYTES)));
+    assert.ok(!s.args.some(a => a.includes('/opt/clued-independent-ci')), s.args.join(' '));
+  }
+  assert.ok(!LINUX_LOADER.includes('"') && !LINUX_LOADER.includes('\n') && !LINUX_LOADER.includes('\\'));
+  assert.deepEqual(linux.map(s => verbOf(s.args)), ['--old-service', '--prepare-host', '--prepare-body', '--old-service-disable', '--old-service',
+    '--prepare-host', '--prepare-body', '--launch', '--old-service', '--old-service-restore']);
+  for (const s of seen) assert.ok(!s.args.some(a => a.includes('c2VjcmV0LWppdA')), s.args.join(' '));
+  const launched = linux.find(s => verbOf(s.args) === '--launch').input;
+  assert.equal(launched.environment[JIT_VARIABLE], 'c2VjcmV0LWppdA==');
+  assert.equal(launched.environment.TEMP, `${LINUX_SLOTS_ROOT}/${LINUX_SLOT}/1/_work/_tmp`);
+  assert.equal(launched.environment.npm_config_cache, `${LINUX_SLOTS_ROOT}/${LINUX_SLOT}/1/_work/_npm-cache`);
+  assert.equal(launched.environment.RUNNER_TOOL_CACHE, `${LINUX_SLOTS_ROOT}/cache/tool`);
+  assert.equal(launched.environment.ACTIONS_RUNNER_HOOK_JOB_STARTED, '/opt/clued-runner-hook/clued-runner-job-started.sh');
+  // the JIT request is SwapBroker's, for this slot
+  assert.deepEqual(seen.filter(s => s.exe.endsWith('SwapBroker.exe')).map(s => s.input.slot), [LINUX_SLOT, LINUX_SLOT, LINUX_SLOT]);
+  assert.throws(() => linuxPorts({ root: 'C:\\r', slot: { name: 'clued-ci-company-win-01', distro: 'X-Linux' }, tool: TOOL_BYTES, exec }), /RUNNER_SLOT_NO_SLOT/);
+  assert.throws(() => linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'a b' }, tool: TOOL_BYTES, exec }), /RUNNER_SLOT_NO_SLOT/);
+});
+
+test('Linux slot: host packages missing in the distribution: the pinned .debs the tool names are fetched and sent framed after the tool', async () => {
+  const deb = Buffer.from('a deb');
+  const pin = { fileName: 'uidmap_1_amd64.deb', sha256: createHash('sha256').update(deb).digest('hex'), bytes: deb.length };
+  const heads = [];
+  const fetched = [];
+  const exec = async (exe, args, input, head) => {
+    if (verbOf(args) === '--prepare-host') { heads.push(head); return heads.length === 1 ? { ok: false, code: 'RUNNER_SLOT_HOST_PACKAGES_MISSING', debs: [pin] } : { ok: true, code: null }; }
+    if (verbOf(args) === '--prepare-body') return { ok: true, body: `${LINUX_SLOTS_ROOT}/runner-bin/${'c'.repeat(64)}` };
+    throw new Error(`unexpected ${args.join(' ')}`);
+  };
+  const ports = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'CluedCI-Linux' }, tool: TOOL_BYTES, exec,
+    fetchDeb: async p => { fetched.push(p); return deb; } });
+  assert.equal(await ports.prepareBody(), `${LINUX_SLOTS_ROOT}/runner-bin/${'c'.repeat(64)}`);
+  assert.deepEqual(fetched, [pin]);
+  assert.ok(heads[0].equals(framed(TOOL_BYTES)));
+  assert.ok(heads[1].equals(Buffer.concat([framed(TOOL_BYTES), framed(deb)])));
+  // a fetched file that is not the pin is never sent
+  const bad = linuxPorts({ root: 'C:\\r', slot: { name: LINUX_SLOT, distro: 'CluedCI-Linux' }, tool: TOOL_BYTES, exec: async (exe, args) => ({ ok: false, code: 'RUNNER_SLOT_HOST_PACKAGES_MISSING', debs: [pin] }),
+    fetchDeb: async () => Buffer.from('other') });
+  await assert.rejects(bad.prepareBody(), /RUNNER_SLOT_HOST_DEB_PIN/);
+});
+
+test('Linux slots: the node\'s slots and their distribution from node-profiles.json; found by the tool --slots per distribution; none: nothing runs', async () => {
+  const profiles = JSON.parse(await fs.readFile(new URL('../../../scripts/ci/self-hosted/node-profiles.json', import.meta.url), 'utf8'));
+  const host = profiles.hosts.find(h => h.linux_runner);
+  const mine = linuxSlotsOf(profiles, host.hostname.toLowerCase());
+  assert.deepEqual(mine, [host.linux_runner, ...(host.additional_linux_runners ?? [])].map(r => ({ name: r.name, distro: r.distro })));
+  assert.deepEqual(linuxSlotsOf(profiles, 'NO-SUCH-HOST'), []);
+  assert.deepEqual(linuxSlotsOf(null, host.hostname), []);
+  const slots = [{ name: LINUX_SLOT, distro: 'CluedCI-Linux' }, { name: 'clued-ci-company-linux-02', distro: 'CluedCI-Linux' }];
+  // no tool or no slot: nothing is asked
+  const asked = [];
+  const ask = async (exe, args) => { asked.push(args); return { ok: true, slots: [] }; };
+  assert.deepEqual(await runLinuxSlots({ root: 'C:\\r', slots, tool: null, exec: ask, sleep: async () => {}, log: () => {} }), []);
+  assert.deepEqual(await runLinuxSlots({ root: 'C:\\r', slots: [], tool: TOOL_BYTES, exec: ask, sleep: async () => {}, log: () => {} }), []);
+  assert.deepEqual(asked, []);
+  // the Owner not logged on (the supervisor's refusal) or no answer: asked again after the back-off; a slot the distribution lacks
+  // or one not in the profile is never run
+  let n = 0;
+  const found = await runLinuxSlots({ root: 'C:\\r', slots, tool: TOOL_BYTES, stopped: () => n > 2, sleep: async () => {}, log: () => {},
+    exec: async (exe, args) => {
+      n += 1;
+      assert.equal(verbOf(args), '--slots'); assert.equal(args[3], 'CluedCI-Linux');
+      if (n === 1) return { ok: false, code: 'RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON' };
+      if (n === 2) throw Object.assign(new Error('no answer'), { code: 'RUNNER_SLOT_VERB_UNANSWERED' });
+      return { ok: true, slots: [LINUX_SLOT, 'clued-ci-company-linux-07', 'clued-ci-company-win-01'] };
+    } });
+  assert.deepEqual(found, [{ name: LINUX_SLOT, distro: 'CluedCI-Linux' }]);
 });
 
 // ---- the supervisor's own code, compiled ----
