@@ -655,9 +655,11 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "133554a025b122737198289925920b31992191a96a5321242d3c78cf119acf66",
+      "source_sha256": "5029ad99f0bcdd6ae06c76bd6b6c61149a765b2d445408a93f50a9a98c5659e5",
       "source_yaml_lines": [
 "# Candidate External2 idle Source; no App/PG/Clued secret, no readonly-purpose inheritance.",
+"# A PR that edits this file has its first attempt refused by the runner hook (hosted admission",
+"# lands after the hook reads); the hosted train's hostedGateRerun re-runs it once admitted.",
 "name: Clued disposable cancellation fixture",
 "on:",
 "  pull_request:",
@@ -740,7 +742,7 @@
 "          fi",
 ""
       ],
-      "workflow_blob": "97c39730ce75f2ea2427c9fa3845f9df32e998f8",
+      "workflow_blob": "ade9f16435b6426bad9d9752d5c92ef5bc3fc930",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",

@@ -186,6 +186,30 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     assert.equal(Object.hasOwn(rolesBefore.workflows[file].sources, blob), true, file);
     delete rolesBefore.workflows[file].sources[blob];
   }
+  // #1620 (task f79929d9) added two comment lines to the disposable-idle pending Source in place; that is a registration
+  // after this generation. Bind the current entry to the exact bytes on disk, then restore its prior bytes for history.
+  {
+    const file = '.github/workflows/clued-handover-disposable-idle.yml';
+    const NOW = { blob: 'ade9f16435b6426bad9d9752d5c92ef5bc3fc930',
+      sha256: '5029ad99f0bcdd6ae06c76bd6b6c61149a765b2d445408a93f50a9a98c5659e5' };
+    const PRIOR = { blob: '97c39730ce75f2ea2427c9fa3845f9df32e998f8',
+      sha256: '133554a025b122737198289925920b31992191a96a5321242d3c78cf119acf66' };
+    const NOTE = '# A PR that edits this file has its first attempt refused by the runner hook (hosted admission\n' +
+      "# lands after the hook reads); the hosted train's hostedGateRerun re-runs it once admitted.\n";
+    const pending = profileBefore.native617_pending_sources.filter(x => x.file === file);
+    const roles = rolesBefore.native617_pending_sources.filter(x => x.file === file);
+    assert.equal(pending.length, 1); assert.equal(roles.length, 1);
+    const [entry] = pending, active = fs.readFileSync(new URL(file, ROOT), 'utf8');
+    assert.equal(entry.workflow_blob, NOW.blob); assert.equal(roles[0].workflow_blob, NOW.blob);
+    assert.equal(workflowBlob(active), NOW.blob); assert.equal(sha256Hex(active), NOW.sha256);
+    assert.equal(entry.source_sha256, NOW.sha256); assert.equal(entry.source_yaml, active);
+    const at = entry.source_yaml.indexOf('\n') + 1;
+    assert.equal(entry.source_yaml.slice(at, at + NOTE.length), NOTE);
+    const prior = entry.source_yaml.slice(0, at) + entry.source_yaml.slice(at + NOTE.length);
+    assert.equal(workflowBlob(prior), PRIOR.blob); assert.equal(sha256Hex(prior), PRIOR.sha256);
+    Object.assign(entry, { workflow_blob: PRIOR.blob, source_sha256: PRIOR.sha256, source_yaml: prior });
+    roles[0].workflow_blob = PRIOR.blob;
+  }
   // A preregisters this exact later successor without consuming its YAML.
   // Authenticate its full Source and unchanged roles before projecting history.
   // Verify the later automation route's exact bytes and both complete roles,
