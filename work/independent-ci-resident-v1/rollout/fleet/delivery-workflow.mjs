@@ -30,7 +30,7 @@ export function deliveryWorkflowPacket(value, publicText, requestSha256) {
   return [PACKET, publicBytes(publicKey), Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64url')].join(' ');
 }
 
-function openPacket(log, privateKey, requestSha256) {
+export function openPacket(log, privateKey, requestSha256) {
   const lines = log.split(/\r?\n/).flatMap(line => {
     const match = new RegExp(PACKET + ' ([A-Za-z0-9_-]{59}) ([A-Za-z0-9_-]+)$').exec(line);
     return match ? [match] : [];

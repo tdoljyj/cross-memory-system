@@ -172,7 +172,7 @@ export async function admitWorkerRelease({ api, repository, commit }) {
   return { commit, evidence: verdict.evidence };
 }
 
-const githubApi = token => async endpoint => {
+export const githubApi = token => async endpoint => {
   const answer = await fetch(`https://api.github.com/${endpoint}`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': RELEASE_API_VERSION },
     redirect: 'error', signal: AbortSignal.timeout(15_000),
@@ -180,6 +180,40 @@ const githubApi = token => async endpoint => {
   insist(answer.ok, 'FLEET_RELEASE_GITHUB_UNREADABLE', answer.status);
   return answer.json();
 };
+
+// 谁在叫发布准入（任务 9d29171f 逐项报全；任务 51776de0 加 push 链）。两条路，逐项判完一次报全；GH_TOKEN 只记有无，token 本身不进 detail。
+//  - push 链：main 上的 push 触发 clued-migrate-on-main.yml，由它自己调用；提交取本次运行自己的 GITHUB_SHA（EXPECTED_RELEASE_SHA 若给了必须相同）。
+//    调用方工作流只认 main 上的那一份（GITHUB_WORKFLOW_REF 是调用方，clued-test/** 上的同名工作流不是）；只认第 1 次尝试（不接受人手重跑）。
+//  - workflow_dispatch：Owner 手动触发，提交取 EXPECTED_RELEASE_SHA，与运行的 GITHUB_SHA 相同；触发人与发起人都是 Owner。
+export function fleetSubject(env) {
+  const refused = 'FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED';
+  const event = env.GITHUB_EVENT_NAME;
+  if (event === 'push') {
+    const caller = `${RELEASE_REPOSITORY}/.github/workflows/clued-migrate-on-main.yml@refs/heads/main`;
+    insistEach(refused, [
+      [env.GITHUB_REF === 'refs/heads/main', refused, 'GITHUB_REF', env.GITHUB_REF, 'refs/heads/main'],
+      [env.GITHUB_WORKFLOW_REF === caller, refused, 'GITHUB_WORKFLOW_REF', env.GITHUB_WORKFLOW_REF, caller],
+      [env.GITHUB_RUN_ATTEMPT === '1', refused, 'GITHUB_RUN_ATTEMPT', env.GITHUB_RUN_ATTEMPT, '1'],
+      [env.GITHUB_REPOSITORY === RELEASE_REPOSITORY, refused, 'GITHUB_REPOSITORY', env.GITHUB_REPOSITORY, RELEASE_REPOSITORY],
+      [sha.test(env.GITHUB_SHA ?? ''), refused, 'GITHUB_SHA', env.GITHUB_SHA, '40 lowercase hex'],
+      [!env.EXPECTED_RELEASE_SHA || env.EXPECTED_RELEASE_SHA === env.GITHUB_SHA, refused, 'EXPECTED_RELEASE_SHA', env.EXPECTED_RELEASE_SHA, env.GITHUB_SHA],
+      [Boolean(env.GH_TOKEN), refused, 'GH_TOKEN', env.GH_TOKEN ? 'set' : 'missing', 'set'],
+    ]);
+    return { commit: env.GITHUB_SHA, via: 'push' };
+  }
+  const commit = env.EXPECTED_RELEASE_SHA;
+  insistEach(refused, [
+    [event === 'workflow_dispatch', refused, 'GITHUB_EVENT_NAME', event, 'workflow_dispatch'],
+    [env.GITHUB_REF === 'refs/heads/main', refused, 'GITHUB_REF', env.GITHUB_REF, 'refs/heads/main'],
+    [env.GITHUB_SHA === commit, refused, 'GITHUB_SHA', env.GITHUB_SHA, commit],
+    [env.GITHUB_ACTOR === RELEASE_OWNER, refused, 'GITHUB_ACTOR', env.GITHUB_ACTOR, RELEASE_OWNER],
+    [env.GITHUB_TRIGGERING_ACTOR === RELEASE_OWNER, refused, 'GITHUB_TRIGGERING_ACTOR', env.GITHUB_TRIGGERING_ACTOR, RELEASE_OWNER],
+    [env.GITHUB_RUN_ATTEMPT === '1', refused, 'GITHUB_RUN_ATTEMPT', env.GITHUB_RUN_ATTEMPT, '1'],
+    [Boolean(env.GH_TOKEN), refused, 'GH_TOKEN', env.GH_TOKEN ? 'set' : 'missing', 'set'],
+  ]);
+  return { commit, via: 'dispatch' };
+}
+
 
 // `release-admission.mjs worker`: the Worker release gate of clued-cloud-production-release.yml (deploy and release), on this run's
 // own commit. Any other invocation is the fleet release admission, as before.
@@ -204,19 +238,8 @@ if (import.meta.main && process.argv[2] === 'worker') {
   });
 } else if (import.meta.main) {
   const env = process.env;
-  const commit = env.EXPECTED_RELEASE_SHA;
   await Promise.resolve().then(async () => {
-    // 逐项报全（任务 9d29171f）；GH_TOKEN 只记有无，token 本身不进 detail。
-    const refused = 'FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED';
-    insistEach(refused, [
-      [env.GITHUB_EVENT_NAME === 'workflow_dispatch', refused, 'GITHUB_EVENT_NAME', env.GITHUB_EVENT_NAME, 'workflow_dispatch'],
-      [env.GITHUB_REF === 'refs/heads/main', refused, 'GITHUB_REF', env.GITHUB_REF, 'refs/heads/main'],
-      [env.GITHUB_SHA === commit, refused, 'GITHUB_SHA', env.GITHUB_SHA, commit],
-      [env.GITHUB_ACTOR === RELEASE_OWNER, refused, 'GITHUB_ACTOR', env.GITHUB_ACTOR, RELEASE_OWNER],
-      [env.GITHUB_TRIGGERING_ACTOR === RELEASE_OWNER, refused, 'GITHUB_TRIGGERING_ACTOR', env.GITHUB_TRIGGERING_ACTOR, RELEASE_OWNER],
-      [env.GITHUB_RUN_ATTEMPT === '1', refused, 'GITHUB_RUN_ATTEMPT', env.GITHUB_RUN_ATTEMPT, '1'],
-      [Boolean(env.GH_TOKEN), refused, 'GH_TOKEN', env.GH_TOKEN ? 'set' : 'missing', 'set'],
-    ]);
+    const { commit } = fleetSubject(env);
     const api = githubApi(env.GH_TOKEN);
     await admitFleetRelease({ repository: env.GITHUB_REPOSITORY, commit, api, behind: true });
   }).catch(error => {

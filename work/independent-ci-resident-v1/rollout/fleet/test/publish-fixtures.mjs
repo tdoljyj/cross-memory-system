@@ -166,9 +166,9 @@ async function buildReleaseAssets(w) {
 }
 
 // Stage the five immutable assets once. Copy just the requested assets into each case's independent fake Release.
-let releaseAssets;
+const releaseAssets = new Map();   // per version: a world of another version has other asset names
 async function seedRelease(w, { only = null, row = false } = {}) {
-  const assets = await (releaseAssets ??= buildReleaseAssets(w));
+  const assets = await (releaseAssets.get(w.source.version) ?? releaseAssets.set(w.source.version, buildReleaseAssets(w)).get(w.source.version));
   const selected = only === null ? assets : assets.filter(a => only.includes(a.name));
   await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: selected }));
   if (row) await fs.appendFile(w.index, `${rowOf(w)}\r\n`);
@@ -234,7 +234,9 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
     sourceHash: async args => { s.sourceDrafts.push(args); return { ciSourceManifestSha256: s.sourceOf }; }, readStatus,
     // 发布端的前缀读取（任务 b886f783 PR-D）：夹具不走网络，一律 server g。
     versionPrefix: async () => ({ prefix: 'g', source: 'server', code: null }) };
-  if (version !== VERSION) {
+  // The tag inventory is always the fixture's own (PLAN-51776de0 §2.5: prepare reads the previous template from the Release through
+  // versionTags): no case ever reaches the real `git ls-remote` of the product's githubVersionTags, whatever the version under test is.
+  {
     // A numbered tag no case created reads as a claim made before PARSER_COMMIT (isAncestor false), so the next name is the next number.
     const claimOf = tag => ({ contract: 'clued.independent-ci.fleet-package-generation/1', version: tag.slice('fleet-node-'.length),
       release_tag: tag, commit: '9'.repeat(40), archive_sha256: '9'.repeat(64) });
