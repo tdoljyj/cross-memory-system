@@ -675,11 +675,109 @@ test('b886f783 PR-A：20261212060000 登记为必需，探针读证据校验函�
   assert.match(probe, /packageVersion/);
   assert.match(probe, /fleet_version_order_v1\(text\)/);
   assert.match(probe, /fleet_version_prefix_v1\(\)/);
-  const applied = plan.filter(entry => entry.file !== file).map(({ name, version, digest }) => ({ name, version, digest }));
-  // 生产现状：别的迁移都在，这条没应用，探针读回假。
-  assert.deepEqual(missingMigrations(plan, { base: true, applied, interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file])) }), [file]);
+  // 20261212080000 依赖本条，本条没应用时它也不可能已应用，所以生产现状里两条一起缺。
+  const gates = '20261212080000_fleet_version_gates_v1.sql';
+  const absent = new Set([file, gates]);
+  const applied = plan.filter(entry => !absent.has(entry.file)).map(({ name, version, digest }) => ({ name, version, digest }));
+  // 生产现状：别的迁移都在，这条（和依赖它的 20261212080000）没应用，探针读回假。
+  assert.deepEqual(missingMigrations(plan, { base: true, applied, interfaces: Object.fromEntries(plan.map(entry => [entry.probe, !absent.has(entry.file)])) }), [file, gates]);
   assert.deepEqual(missingMigrations(plan, { base: true, applied: plan.map(({ name, version, digest }) => ({ name, version, digest })),
     interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) }), []);
+  const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
+  assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
+});
+
+// 任务 b886f783 PR-A2：服务端门槛切到版本比较键的迁移登记为必需，配新探针 fleetVersionGates。三个旧探针（delivery、packageTimestamp、
+// previousInterfaceGate）读的函数体被这条迁移改写，所以它们必须“旧文本或新文本”都认：生产现状（旧文本）读回真、与账本一致，
+// 迁移应用后（新文本）读回仍真；否则发布在迁移前或迁移后其一被 FLEET_MIGRATION_INTERFACE_MISMATCH 拒绝，自己把自己锁死。
+test('b886f783 PR-A2：20261212080000 登记为必需；生产现状快照只缺它一条，不因旧探针不符而拒；应用后不缺', () => {
+  const file = '20261212080000_fleet_version_gates_v1.sql';
+  const plan = planOf('a'.repeat(40));
+  const row = plan.find(entry => entry.file === file);
+  assert.ok(row, '清单里有这条迁移');
+  assert.equal(row.probe, 'fleetVersionGates');
+  assert.ok(row.requires.includes('20261212060000_fleet_version_v2.sql'));
+  // 通知标题与标签函数的补丁锚点来自 20261208010000：不登记它，A2 在生产上找不到锚点；登记了而不依赖它，顺序无保证。
+  assert.ok(row.requires.includes('20261208010000_owner_notice_package_label_v1.sql'));
+  assert.equal(plan.at(-1).file, file, '排在清单末尾');
+  const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
+  // 生产现状：别的迁移都在、函数体是旧文本。新探针读回假；三个旧探针读回真（旧文本也认）。
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file)),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [file]);
+  const after = { base: true, applied: ledger(plan), interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) };
+  assert.deepEqual(missingMigrations(plan, after), []);
+  // 自锁的样子：迁移已应用，而某个旧探针读回假（旧探针只认旧文本时的情形），发布闸门整条拒。
+  for (const probe of ['delivery', 'packageTimestamp', 'previousInterfaceGate']) {
+    assert.ok(plan.some(entry => entry.probe === probe), probe);
+    assert.throws(() => missingMigrations(plan, { ...after, interfaces: { ...after.interfaces, [probe]: false } }),
+      { code: 'FLEET_MIGRATION_INTERFACE_MISMATCH' }, probe);
+  }
+  const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
+  assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
+});
+
+test('b886f783 PR-A2：fleetVersionGates 探针核十处新文本；三个旧探针同时认旧文本与新文本', () => {
+  const sql = readbackSql(planOf('a'.repeat(40)));
+  const probe = name => {
+    const start = sql.indexOf(`'${name}', (`);
+    assert.ok(start >= 0, name);
+    return sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
+  };
+  const gates = probe('fleetVersionGates');
+  for (const fn of ['fleet_delivery_registry_v1(jsonb)', 'fleet_delivery_seal_v1(jsonb)', 'fleet_accept_door_v1(jsonb)',
+    'fleet_previous_interface_record_v1(jsonb)', 'fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)',
+    'fleet_node_target_v1(uuid,uuid)', 'fleet_seals_v1(uuid,uuid)', 'fleet_previous_seal_v1(uuid,text,text)',
+    'owner_request_notice_v1(clued_private.owner_requests_v1)']) assert.ok(gates.includes(fn), fn);
+  assert.ok(gates.includes("if coalesce(clued_private.fleet_version_order_v1(v_parts[2]),0)>=25 then"));
+  assert.ok(gates.includes('order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;'));
+  assert.ok(gates.includes('coalesce(clued_private.fleet_version_order_v1(prior.version),0)>=coalesce(clued_private.fleet_version_order_v1(p_accepted.version),0)'));
+  assert.ok(gates.includes("'版本 '||p.parts[2]"));
+  assert.doesNotMatch(gates, /fleet_package_generation_v1/, '新探针不认旧文本：旧文本时读回假');
+  // 旧探针：旧文本与新文本各出现一次，用 or 连接。
+  const oldGate = 'if clued_private.fleet_package_generation_v1(v_parts[2])>=25 then';
+  const newGate = 'if coalesce(clued_private.fleet_version_order_v1(v_parts[2]),0)>=25 then';
+  const delivery = probe('delivery');
+  assert.ok(delivery.includes(oldGate) && delivery.includes(newGate), 'delivery');
+  const oldPrevious = 'order by clued_private.fleet_package_generation_v1(version) desc limit 1;';
+  const newPrevious = 'order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;';
+  for (const name of ['previousInterfaceGate', 'packageTimestamp']) {
+    assert.ok(probe(name).includes(oldPrevious) && probe(name).includes(newPrevious), name);
+  }
+  // 其余探针不碰这两处文本（只改上面三个旧探针）。
+  for (const name of ['train', 'landing', 'pendingDelivery', 'fleetVersionV2']) {
+    assert.equal(probe(name).includes(newPrevious) || probe(name).includes(newGate), false, name);
+  }
+});
+
+// 任务 b886f783 PR-A2：A2 迁移用补丁助手改 20261208010000 建的 fleet_package_label_v1 与重建的 owner_request_notice_v1，
+// 所以 20261208010000 必须登记（发布清单覆盖测试把它判为“被登记项的锚点所需”，声明“不需要发布”也不行）。
+// 它的探针只读 A2 补丁之外的文本：生产现状（旧文本）与 A2 应用后（新文本）读回都真，否则发布会被自己的迁移锁死。
+test('b886f783 PR-A2：20261208010000 登记为必需，排在 A2 之前；探针不含 A2 改掉的文本；生产现状只缺 A2 一条', () => {
+  const file = '20261208010000_owner_notice_package_label_v1.sql';
+  const gates = '20261212080000_fleet_version_gates_v1.sql';
+  const plan = planOf('a'.repeat(40));
+  const row = plan.find(entry => entry.file === file);
+  assert.ok(row, '清单里有这条迁移');
+  assert.equal(row.probe, 'ownerNoticePackageLabel');
+  assert.ok(row.requires.includes('20261205030000_fleet_package_timestamp_v1.sql'), '标签函数调 fleet_package_generation_v1');
+  assert.ok(row.requires.includes('20261206100000_owner_request_notify_v1.sql'), '重建的是它建的 owner_request_notice_v1');
+  assert.ok(plan.findIndex(entry => entry.file === file) < plan.findIndex(entry => entry.file === gates));
+  const sql = readbackSql(plan);
+  const start = sql.indexOf("'ownerNoticePackageLabel', (");
+  assert.ok(start >= 0);
+  const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
+  assert.match(probe, /fleet_package_label_v1\(text\)/);
+  assert.match(probe, /owner_request_notice_v1\(clued_private\.owner_requests_v1\)/);
+  // 探针不含 A2 换掉的文本（标签函数开头的 case 判断）与 A2 新写的文本；通知里 coalesce 那一句在 A2 之后仍原样留在 else 分支，所以前后都认。
+  assert.doesNotMatch(probe, /fleet_package_generation_v1\(p_version\)=0/);
+  assert.doesNotMatch(probe, /fleet_version_order_v1|'版本 '/);
+  const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== gates)),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== gates])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [gates]);
+  assert.throws(() => missingMigrations(plan, { ...productionNow, interfaces: { ...productionNow.interfaces, [row.probe]: false } }),
+    { code: 'FLEET_MIGRATION_INTERFACE_MISMATCH' });
   const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
   assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
 });

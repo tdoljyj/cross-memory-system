@@ -204,12 +204,26 @@
         "apps/clued-cloud/tests/fleet-version-order-db.test.mjs"
       ],
       "pattern": "generation"
+    },
+    {
+      "id": "legacy-server-version-gates-old-names",
+      "what": "迁移 20261212080000 及其 DB 测试、发布门测试里必须逐字出现的旧名：旧函数 fleet_package_generation_v1（改写锚点、残留引用白名单检查、旧文本探针）、旧通知标题“通用节点包”（非 v 版本输出不变）、旧测试文件名 fleet-package-generation-unbounded-db、迁移自检的异常名 fleet_version_gates_still_on_generation",
+      "deleteWhen": "PR-G 用迁移删除旧函数 fleet_package_generation_v1、旧探针改回只认新文本，并把通知标题改为“版本”后，删除本条及这三份文件里对应写法",
+      "permanent": false,
+      "introducedBy": "PR-A2",
+      "active": true,
+      "files": [
+        "apps/clued-cloud/supabase/migrations/20261212080000_fleet_version_gates_v1.sql",
+        "apps/clued-cloud/tests/fleet-version-gates-db.test.mjs",
+        "work/independent-ci-resident-v1/rollout/test/fleet-release-admission.test.mjs"
+      ],
+      "pattern": "fleet_package_generation_v1|fleet-package-generation-unbounded-db|fleet_version_gates_still_on_generation|通用节点包"
     }
   ],
   "pending": {
     ".github/workflows/clued-cloud-production-release.yml": 1,
     "apps/clued-cloud/app/merge-queue/page.tsx": 6,
-    "apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs": 9,
+    "apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs": 7,
     "apps/clued-cloud/tests/fleet-delivery-release-db-2.test.mjs": 19,
     "apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs": 17,
     "apps/clued-cloud/tests/fleet-node-contract-db.test.mjs": 5,
