@@ -1,7 +1,7 @@
 // The rehearsal world of the fleet publish chain (task e4117208, PLAN-e4117208-20261214 step 2).
 //
 // The command line is taken from one place: the step "Build, tag, upload and seal the fleet package" of
-// .github/workflows/clued-fleet-publish.yml (run and env), $GITHUB_SHA and $RUNNER_TEMP replaced, then executed as it stands.
+// .github/workflows/whimwren-fleet-publish.yml (run and env), $GITHUB_SHA and $RUNNER_TEMP replaced, then executed as it stands.
 // What is real: git (a checkout clone as the job workspace, a bare repository as origin, real tag objects written into it, ls-remote and
 // fetch through url.insteadOf), every child process, the fetch of the release assets. What is a stand-in: `gh` (a program of that name
 // on PATH, the one place the world answers GitHub's REST), the TLS endpoints github.com, api.github.com and the Supabase host (a local
@@ -21,12 +21,12 @@ const run = promisify(execFile);
 export const ROLLOUT = fileURLToPath(new URL('../', import.meta.url));
 export const CHECKOUT = path.resolve(ROLLOUT, '../../..');
 export const REPO = 'tdoljyj/cross-memory-system';
-export const WORKFLOW_FILE = '.github/workflows/clued-fleet-publish.yml';
+export const WORKFLOW_FILE = '.github/workflows/whimwren-fleet-publish.yml';
 export const STEP_NAME = 'Build, tag, upload and seal the fleet package';
 export const FLEET_FIXTURES = path.join(ROLLOUT, 'fleet', 'test', 'fleet-fixtures.mjs');
-// The environment a job on main's push has (the caller workflow clued-migrate-on-main.yml); the job's own variables, not this process's.
+// The environment a job on main's push has (the caller workflow whimwren-migrate-on-main.yml); the job's own variables, not this process's.
 const JOB_ENV = commit => ({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: REPO,
-  GITHUB_WORKFLOW_REF: `${REPO}/.github/workflows/clued-migrate-on-main.yml@refs/heads/main`, GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: commit });
+  GITHUB_WORKFLOW_REF: `${REPO}/.github/workflows/whimwren-migrate-on-main.yml@refs/heads/main`, GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: commit });
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
 

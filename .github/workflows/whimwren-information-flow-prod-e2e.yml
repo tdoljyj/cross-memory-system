@@ -1,4 +1,4 @@
-name: Clued Information Flow production E2E
+name: Whimwren Information Flow production E2E
 
 # Owner-dispatched only. Drives the Information Flow chain against the live
 # Worker with a dedicated test account (register L26). It writes permanent,
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: clued-information-flow-prod-e2e
+  group: whimwren-information-flow-prod-e2e
   cancel-in-progress: false
 
 jobs:

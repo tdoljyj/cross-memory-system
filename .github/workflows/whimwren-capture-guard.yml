@@ -1,4 +1,4 @@
-name: clued-capture-guard
+name: whimwren-capture-guard
 
 # Unit tests for the Claude Code hooks in scripts/hooks: the Stop hook that
 # enforces Clued capture (protocol/agent/agent-contract.md §3 and §5,
@@ -8,7 +8,7 @@ name: clued-capture-guard
 on:
   pull_request:
     paths:
-      - '.github/workflows/clued-capture-guard.yml'
+      - '.github/workflows/whimwren-capture-guard.yml'
       - '.claude/settings.json'
       - 'scripts/hooks/**'
       - 'protocol/agent/**'

@@ -7,7 +7,7 @@ import { ensureDir, readJson, writeNew } from '../../src/store.mjs';
 import { admitFleetRelease, checksOf, insist, insistEach, RELEASE_OWNER } from './release-admission.mjs';
 import { INTERFACES_LABEL, missingMigrations, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from './release-migrations.mjs';
 
-const workflow = 'clued-cloud-production-release.yml';
+const workflow = 'whimwren-cloud-production-release.yml';
 const workflowPath = `.github/workflows/${workflow}`;
 const runKey = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const runTitle = (mode, key) => `fleet-release-${mode}-${key}`;

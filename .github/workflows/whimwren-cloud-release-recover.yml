@@ -1,4 +1,4 @@
-name: Clued Cloud release recovery
+name: Whimwren Cloud release recovery
 
 # Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 §2.2 丙): a release cut off after its first deploy (runner
 # lost, force-cancelled) runs neither its always() steps nor its rollback job, and its job outputs are empty. Its record
@@ -11,8 +11,8 @@ name: Clued Cloud release recovery
 on:
   workflow_run:
     workflows:
-      - Clued Cloud production release
-      - Clued migrate on main
+      - Whimwren Cloud production release
+      - Whimwren migrate on main
     types:
       - completed
 
@@ -62,7 +62,7 @@ jobs:
     # The release lock: no release starts between the cut-off run and its recovery. A newer pending release replaces
     # this job while it waits; that release recovers first itself.
     concurrency:
-      group: clued-cloud-production-release
+      group: whimwren-cloud-production-release
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     # The steps' own timeouts (76) plus five minutes for the runner's set-up and post steps.
@@ -127,7 +127,7 @@ jobs:
     if: failure() && (needs.decide.result == 'failure' || needs.recover.result == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The only job that writes: Actions, to disable clued-migrate-on-main.yml, and issues, for the fixed status issue.
+    # The only job that writes: Actions, to disable whimwren-migrate-on-main.yml, and issues, for the fixed status issue.
     permissions:
       contents: read
       actions: write

@@ -23,7 +23,7 @@ test('formal target clock: current full chain, complete atomic publisher install
   const sql=await fs.readFile(path.join(cloud,'supabase/migrations',migration),'utf8');
   assert.match(sql,/^do \$measurement_clock\$ begin/m);assert.match(sql,/end \$measurement_clock\$;\n$/);
   assert.doesNotMatch(sql,/^begin;|^commit;/m);
-  const publisher=await fs.readFile(path.join(repo,'.github/workflows/clued-cloud-production-release.yml'),'utf8');assert.match(publisher,/execute s;/);
+  const publisher=await fs.readFile(path.join(repo,'.github/workflows/whimwren-cloud-production-release.yml'),'utf8');assert.match(publisher,/execute s;/);
   const parent=await fs.realpath(os.tmpdir()),directory=await fs.mkdtemp(path.join(parent,'clued-clock-target-'));
   const server=newCluster({databaseDir:directory,user:'postgres',password:crypto.randomBytes(32).toString('hex'),
     persistent:true,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(){}}),clients=[];

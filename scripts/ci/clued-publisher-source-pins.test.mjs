@@ -13,7 +13,7 @@ import {publisherSourcePins} from '../ci/clued-publisher-source-pins.mjs';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const SCRIPT=path.join(ROOT,'scripts/ci/clued-publisher-source-pins.mjs');
 const REGISTRY='scripts/ci/clued-production-publisher-sources.json';
-const WORKFLOW='.github/workflows/clued-cloud-production-release.yml';
+const WORKFLOW='.github/workflows/whimwren-cloud-production-release.yml';
 
 function fixture(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'publisher-source-pins-'));

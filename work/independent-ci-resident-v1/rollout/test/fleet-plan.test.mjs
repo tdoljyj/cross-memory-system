@@ -113,7 +113,7 @@ test('halted 回看只读一页 100 次运行：不翻页，没有 fleet-publish
   const seen = [];
   for await (const run of io.history()) seen.push(run.id);
   assert.equal(seen.length, 100);
-  const lists = urls.filter(u => /\/actions\/workflows\/clued-migrate-on-main\.yml\/runs\?/.test(u));
+  const lists = urls.filter(u => /\/actions\/workflows\/whimwren-migrate-on-main\.yml\/runs\?/.test(u));
   assert.equal(lists.length, 1, '运行列表只读一次');
   assert.match(lists[0], /branch=main/);
   assert.match(lists[0], /event=push/);
@@ -200,14 +200,14 @@ test('halted：缺 GH_TOKEN 退出码非 0（USAGE，写明 halted 用法），�
 });
 
 // 任务 51776de0 PR-B：节点版本由新工作流产出，不再由发布工作流产出
-test('节点版本的产出工作流是 clued-fleet-publish.yml：改它 fleet_key 变；只改 clued-cloud-production-release.yml，key 不变', async () => {
-  assert.deepEqual([...TOOLS], ['.github/workflows/clued-fleet-publish.yml', '.github/workflows/clued-migrate-on-main.yml', 'scripts/ci/clued-fleet-accept.mjs']);
-  const blobs = { 'clued-fleet-publish.yml': 'a1', 'clued-cloud-production-release.yml': 'r1' };
+test('节点版本的产出工作流是 whimwren-fleet-publish.yml：改它 fleet_key 变；只改 whimwren-cloud-production-release.yml，key 不变', async () => {
+  assert.deepEqual([...TOOLS], ['.github/workflows/whimwren-fleet-publish.yml', '.github/workflows/whimwren-migrate-on-main.yml', 'scripts/ci/clued-fleet-accept.mjs']);
+  const blobs = { 'whimwren-fleet-publish.yml': 'a1', 'whimwren-cloud-production-release.yml': 'r1' };
   const key = async over => (await planFleet({ commit: T, io: { ...world({ edits: SRC }).io,
     tools: async () => TOOLS.map(p => ({ ...blobs, ...over })[p.split('/').pop()] ?? '-') } })).fleet_key;
   const a = await key({});
-  assert.notEqual(await key({ 'clued-fleet-publish.yml': 'a2' }), a, '改新工作流，key 变');
-  assert.equal(await key({ 'clued-cloud-production-release.yml': 'r2' }), a, '只改发布工作流，key 不变');
+  assert.notEqual(await key({ 'whimwren-fleet-publish.yml': 'a2' }), a, '改新工作流，key 变');
+  assert.equal(await key({ 'whimwren-cloud-production-release.yml': 'r2' }), a, '只改发布工作流，key 不变');
 });
 
 // 旧日期式 tag（fleet-node-2026.11.26-b9cca4ca）不是版本串：跳过，不当错误；Release 列表翻页读全（task 51776de0 PR-B1）

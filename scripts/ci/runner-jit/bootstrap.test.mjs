@@ -224,7 +224,7 @@ test('令牌只用于写环境 secret/var 与写 Worker secret、读账户与子
     assert.deepEqual(varSet.args.slice(0, 3), ['variable', 'set', 'CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID']);
     assert.ok(varSet.args.includes(ACCOUNT));
     const dispatch = w.execs.find((e) => e.args.join(' ').startsWith('workflow run'));
-    assert.ok(dispatch.args.includes('clued-ci-runner-jit-deploy.yml') && dispatch.args.includes('first_deploy=true'));
+    assert.ok(dispatch.args.includes('whimwren-ci-runner-jit-deploy.yml') && dispatch.args.includes('first_deploy=true'));
   } finally { w.cleanup(); }
 });
 
@@ -241,7 +241,7 @@ test('bootstrap.mjs 只用 Node 内置模块，不直接 console 输出机密', 
   assert.ok(specs.every((s) => s.startsWith('node:') || s === './owner-window.mjs'), specs.join(','));
 });
 
-const WORKFLOW = readFileSync(path.join(ROOT, '.github/workflows/clued-ci-runner-jit-deploy.yml'), 'utf8');
+const WORKFLOW = readFileSync(path.join(ROOT, '.github/workflows/whimwren-ci-runner-jit-deploy.yml'), 'utf8');
 
 // 作业级 if 与冒烟步的 FIRST_DEPLOY 判断都锚定整行：只改末尾加 `|| true`、或只删掉 `&& [ "$FIRST_DEPLOY" = true ]`，
 // 都必须被下面这两条正则抓住（审查举的两种改坏）。

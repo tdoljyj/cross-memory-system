@@ -147,7 +147,7 @@ test('workflowDeps 标出工作流模式', () => {
 const ADMIT_COMMIT = 'd'.repeat(40);
 const ADMIT_REPO = 'tdoljyj/cross-memory-system';
 const pushEnv = { ...jobEnv, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_RUN_ATTEMPT: '1', GITHUB_REPOSITORY: ADMIT_REPO,
-  GITHUB_SHA: ADMIT_COMMIT, GITHUB_WORKFLOW_REF: `${ADMIT_REPO}/.github/workflows/clued-migrate-on-main.yml@refs/heads/main` };
+  GITHUB_SHA: ADMIT_COMMIT, GITHUB_WORKFLOW_REF: `${ADMIT_REPO}/.github/workflows/whimwren-migrate-on-main.yml@refs/heads/main` };
 // a gh that says "main is this commit, one required check, all green"; `rulesFail(n)` fails the n-th read of the ruleset
 const admissionGh = rulesFail => { const calls = []; let rules = 0; const ok = body => ({ status: 0, stdout: JSON.stringify(body), stderr: '' });
   const gh = args => {

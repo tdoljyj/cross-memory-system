@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-const text=fs.readFileSync(new URL('../../.github/workflows/clued-cloud-production-release.yml',import.meta.url),'utf8');
+const text=fs.readFileSync(new URL('../../.github/workflows/whimwren-cloud-production-release.yml',import.meta.url),'utf8');
 // The rollback condition's own `if:` line (between its name and the next step). Task 57445713: the release job's step that
 // hands the rollback to the rollback job keeps it; the rollback job runs on that step's output.
 const at=text.indexOf('- name: Hand the Worker rollback to the rollback job');

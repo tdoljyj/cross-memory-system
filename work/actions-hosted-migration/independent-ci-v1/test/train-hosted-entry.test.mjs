@@ -354,13 +354,13 @@ test('己′ ② 两拍同时起：只一拍动手；另一拍读到批被持有
   assert.equal(w.refs.staging, w.effects.staging[0]);
 });
 
-// GitHub's runs of clued-train-hosted.yml as the rescue reads them: newest first, filtered by status (completed, or success, which is a
+// GitHub's runs of whimwren-train-hosted.yml as the rescue reads them: newest first, filtered by status (completed, or success, which is a
 // conclusion GitHub filters by), per_page honoured. The Activity API is not served: the rescue no longer reads it.
 function runsApi(history) {
   return async (url, init) => {
     assert.equal(init.headers.authorization, 'Bearer run-token');
     const u = new URL(url);
-    if (u.pathname !== `/repos/${REPO}/actions/workflows/clued-train-hosted.yml/runs`) return assert.fail(`unexpected request ${url}`);
+    if (u.pathname !== `/repos/${REPO}/actions/workflows/whimwren-train-hosted.yml/runs`) return assert.fail(`unexpected request ${url}`);
     assert.equal(u.searchParams.get('branch'), 'main');
     const status = u.searchParams.get('status');
     const list = history.filter(r => (status === 'success' ? r.conclusion === 'success' : r.status === status))
@@ -643,8 +643,8 @@ test('托管执行者身份：两个端口默认仍拒托管准入 App，只有�
 });
 
 test('托管列车工作流：环境 whimwren-admission、检出默认分支、同组一拍不取消、触发集合、自救步骤', () => {
-  const text = fs.readFileSync(path.join(ROOT, '.github/workflows/clued-train-hosted.yml'), 'utf8');
-  assert.match(text, /^name: clued-train-hosted$/m);
+  const text = fs.readFileSync(path.join(ROOT, '.github/workflows/whimwren-train-hosted.yml'), 'utf8');
+  assert.match(text, /^name: whimwren-train-hosted$/m);
   // Triggers: the hosted admission, the boarding gate (v3 §1.3), the two
   // required-test workflows (on S), main moving, and a tick every ten minutes.
   const on = text.match(/^on:\n((?: {2}.*\n|\n)+)/m)?.[1] ?? '';
@@ -666,7 +666,7 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
   assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
   // One tick at a time; a running one is never cancelled.
-  assert.match(text, /^concurrency:\n {2}group: clued-train-hosted\n {2}cancel-in-progress: false$/m);
+  assert.match(text, /^concurrency:\n {2}group: whimwren-train-hosted\n {2}cancel-in-progress: false$/m);
   // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.
   assert.match(text, /^permissions:\n {2}contents: read\n {2}actions: write\n {2}id-token: write$/m);
   // 任务 f6c8dcd7：撤销作业 revoke 已从本文件删除（交接当场发钥匙，不再有撤销队列的消费方）；下面逐条断言的是 tick 作业。

@@ -15,7 +15,7 @@ export const PUBLISHER_REPLAY_JOB='previous-interfaces';
 // five minutes, rolls back with the deploy token in its rollback step alone.
 export const PUBLISHER_ROLLBACK_JOB='rollback';
 export const PUBLISHER_FILES=Object.freeze({
-  '.github/workflows/clued-cloud-production-release.yml':{purpose:'production_publisher',primary_ids:['release'],replay_id:PUBLISHER_REPLAY_JOB,rollback_id:PUBLISHER_ROLLBACK_JOB},
+  '.github/workflows/whimwren-cloud-production-release.yml':{purpose:'production_publisher',primary_ids:['release'],replay_id:PUBLISHER_REPLAY_JOB,rollback_id:PUBLISHER_ROLLBACK_JOB},
   '.github/workflows/clued-production-publisher-qualification.yml':{purpose:'production_publisher_qualification',primary_ids:['host-principal-probe','qualify']},
 });
 export const PUBLISHER_RUN_LABEL="${{ format('clued-publisher-{0}-{1}', github.run_id, github.run_attempt) }}";
@@ -26,7 +26,7 @@ export const PUBLISHER_PROBE_LABELS=Object.freeze(['self-hosted','Windows','X64'
 export const PUBLISHER_PROBE_CONDITION=`needs.admission-gate.outputs.admitted == 'true' && (${PUBLISHER_OWNER_CONDITION} && inputs.mode == 'host-principal-probe')`;
 export const PUBLISHER_QUALIFY_CONDITION=`needs.admission-gate.outputs.admitted == 'true' && (${PUBLISHER_OWNER_CONDITION} && (inputs.mode == 'success' || inputs.mode == 'failure' || inputs.mode == 'cancel'))`;
 const FLEET_REPLAY_KIND='fleet_replay_successor';
-// Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.3): the fleet release is also called by clued-migrate-on-main.yml.
+// Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.3): the fleet release is also called by whimwren-migrate-on-main.yml.
 // The Owner rule belongs to a dispatch; a push call is admitted for migrate, and (task 57445713, PLAN-57445713-3c-open
 // §B3) for deploy or release on the caller run's first attempt only (addendum §1.1: push is the caller's one trigger).
 // The call passes exactly these inputs and, by name, every migrate credential; the deploy token is optional, passed by

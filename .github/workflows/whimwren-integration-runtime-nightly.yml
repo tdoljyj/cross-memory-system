@@ -1,4 +1,4 @@
-name: Clued integration runtime nightly property run
+name: Whimwren integration runtime nightly property run
 
 # IntegrationRuntime v0.1.8 §13.2 P2 (c) states two separate obligations: 250,000 fixed-seed random
 # facts in CI, and 2,000,000 nightly. The CI figure is the default of

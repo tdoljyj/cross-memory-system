@@ -1,7 +1,7 @@
 // Session-level timeouts in a migration (Task d6886c61).
 //
 // The release migrate mode applies each migration file in its own psql session
-// (clued-cloud-production-release.yml), so a top-level `set statement_timeout`
+// (whimwren-cloud-production-release.yml), so a top-level `set statement_timeout`
 // ends with the file there. The database tests apply the whole chain on one
 // connection and then seed fixtures on it, so the same `set` stays on that
 // connection and caps statements no migration owns (two production-schema

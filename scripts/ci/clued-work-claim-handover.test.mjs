@@ -214,7 +214,7 @@ test('one failing revocation does not stop the sweep and the other is acknowledg
 });
 
 // f6c8dcd7 R1: 方案 A（交接当场发钥匙）删掉了 schedule-only 的 revoke 作业，工作流里不许再出现 revoke 作业。
-test('clued-train-hosted.yml has no revoke job (instant handover retired the schedule-only revoker)',()=>{
-  const text=fs.readFileSync(path.join(workspace,'.github/workflows/clued-train-hosted.yml'),'utf8').replace(/\r\n/g,'\n');
-  assert.equal(text.includes('\n  revoke:\n'),false,'clued-train-hosted.yml must not define a revoke job');
+test('whimwren-train-hosted.yml has no revoke job (instant handover retired the schedule-only revoker)',()=>{
+  const text=fs.readFileSync(path.join(workspace,'.github/workflows/whimwren-train-hosted.yml'),'utf8').replace(/\r\n/g,'\n');
+  assert.equal(text.includes('\n  revoke:\n'),false,'whimwren-train-hosted.yml must not define a revoke job');
 });

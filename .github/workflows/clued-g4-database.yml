@@ -12,7 +12,7 @@ on:
       - main
     paths:
       - .github/workflows/clued-g4-database.yml
-      - .github/workflows/clued-cloud-production-release.yml
+      - .github/workflows/whimwren-cloud-production-release.yml
       - apps/clued-cloud/scripts/verify-production-backup-scope.mjs
       - apps/clued-cloud/tests/production-backup-scope-db.test.mjs
       - 'scripts/ci/clued-push-reuse.mjs'
@@ -30,7 +30,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/clued-g4-database.yml
-      - .github/workflows/clued-cloud-production-release.yml
+      - .github/workflows/whimwren-cloud-production-release.yml
       - apps/clued-cloud/scripts/verify-production-backup-scope.mjs
       - apps/clued-cloud/tests/production-backup-scope-db.test.mjs
       - 'scripts/ci/clued-push-reuse.mjs'

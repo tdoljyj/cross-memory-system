@@ -10,7 +10,7 @@ import { ACTIONS, DOOR_FUNCTION, commitResource, doorInput, explain, main, migra
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPT = fs.readFileSync(path.join(ROOT, "scripts/ci/clued-release-door.mjs"), "utf8");
-const WORKFLOW = fs.readFileSync(path.join(ROOT, ".github/workflows/clued-cloud-production-release.yml"), "utf8");
+const WORKFLOW = fs.readFileSync(path.join(ROOT, ".github/workflows/whimwren-cloud-production-release.yml"), "utf8");
 const SHA = "a".repeat(40);
 const REQUEST = "33333333-3333-4333-8333-333333333333";
 const OTHER = "44444444-4444-4444-8444-444444444444";

@@ -54,7 +54,7 @@ test('measurement history: real PostgreSQL transaction, privacy, immutability an
     // It is not a production-history ledger row or an active reset migration.
     assert.equal(candidateText, original.replace(/^begin;$/m, 'do $r9_atomic$ begin')
       .replace(/^commit;$/m, 'end $r9_atomic$;'));
-    const publisher = await fs.readFile(path.join(root, '../../.github/workflows/clued-cloud-production-release.yml'), 'utf8');
+    const publisher = await fs.readFile(path.join(root, '../../.github/workflows/whimwren-cloud-production-release.yml'), 'utf8');
     assert.match(publisher, /execute s;/);
     assert.match(publisher, /insert into supabase_migrations\.schema_migrations/);
     await admin.query(`create schema supabase_migrations;

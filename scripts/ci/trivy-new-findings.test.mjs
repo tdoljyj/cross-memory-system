@@ -2,9 +2,9 @@
 // 作业对 PR 的 base 和 head 各扫一次（trivy --format json），scripts/ci/trivy-new-findings.mjs 按
 // （Target、VulnerabilityID、PkgName）比对，head 比 base 多出的 HIGH/CRITICAL 判红（退出码 1）并逐条列出；base 扫描
 // 失败（--base-failed、base 文件缺失或不可解析）时退回全树判定：head 有任何 HIGH/CRITICAL 即红。main 原有的漏洞由
-// clued-vuln-scan.yml 每日登记。
+// whimwren-vuln-scan.yml 每日登记。
 // 这里先钉行为（脚本不存在时全红），再钉工作流形状：trivy 作业调用这个脚本、漏洞扫描不再对全树用 --exit-code 1 判定，
-// Secrets 与 Misconfiguration 仍按全树判红，树检查（symlink、路径、jar）保留；clued-vuln-scan.yml 每天扫 main 全树，
+// Secrets 与 Misconfiguration 仍按全树判红，树检查（symlink、路径、jar）保留；whimwren-vuln-scan.yml 每天扫 main 全树，
 // 有 HIGH/CRITICAL 时开或更新一个标题固定的 issue。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -19,7 +19,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 const SCRIPT = path.join(HERE, 'trivy-new-findings.mjs');
 const BOARDING = path.join(ROOT, '.github', 'workflows', 'clued-boarding.yml');
-const VULN_SCAN = path.join(ROOT, '.github', 'workflows', 'clued-vuln-scan.yml');
+const VULN_SCAN = path.join(ROOT, '.github', 'workflows', 'whimwren-vuln-scan.yml');
 
 // ---- trivy --format json 的最小形状 ----
 const report = (...results) => ({ SchemaVersion: 2, Results: results });
@@ -152,7 +152,7 @@ test('工作流形状：clued-boarding 的 trivy 作业调用 trivy-new-findings
   assert.ok(job.includes("grep -qziE '\\.(jar|war|ear|par)$'"), 'jar 检查保留');
 });
 
-test('工作流形状：clued-vuln-scan.yml 每天扫 main 全树，HIGH/CRITICAL 判红并开或更新标题固定的 issue', () => {
+test('工作流形状：whimwren-vuln-scan.yml 每天扫 main 全树，HIGH/CRITICAL 判红并开或更新标题固定的 issue', () => {
   const text = readFileSync(VULN_SCAN, 'utf8');
   assert.match(text, /\n  schedule:\n    - cron: '[^']+'\n  workflow_dispatch:\n/);
   // 只有 contents: read 和 issues: write。

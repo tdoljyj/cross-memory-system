@@ -1,5 +1,5 @@
 // The train tick (PLAN-cicd-endstate-v3-20261130 §1.2, §2.2 己′＋乙′): the merge train's only executor, one tick on a GitHub-hosted
-// machine, run by .github/workflows/clued-train-hosted.yml. It is not resident and never waits for the required checks: it does
+// machine, run by .github/workflows/whimwren-train-hosted.yml. It is not resident and never waits for the required checks: it does
 // what can be done now (form or take the batch, compose S, push clued-train/staging, read S's checks, land main or bisect) and
 // exits; the next event (admission done, the boarding gate done, the required tests on S done, main moved, the hourly reverify)
 // runs the next tick. It runs whether or not any node is on duty: no node is on its path. Two ticks never act together: the
@@ -50,7 +50,7 @@ export const HOSTED_TRAIN_RPC = VERIFY_RPC;
 export const HOSTED_TRAIN_ACTION = 'hosted_train_command';
 // The hosted admission App: the train's executor (v3 §1.3: the seal is pinned to it and it alone bypasses main's rules).
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
-// The workflow_run triggers of clued-train-hosted.yml (by workflow name); main's push and a ten-minute schedule are the other two triggers. The boarding gate's light
+// The workflow_run triggers of whimwren-train-hosted.yml (by workflow name); main's push and a ten-minute schedule are the other two triggers. The boarding gate's light
 // checks run in clued-boarding (戊′, v3 §1.3).
 export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'clued-boarding', 'clued-required-tests',
   'clued-required-tests-windows']);

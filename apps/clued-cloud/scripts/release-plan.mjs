@@ -1,6 +1,6 @@
 // The plan of an automatic production release (task 57445713; FABLE-auto-release-20261122 §2 item 2, §3).
 //
-// The plan job of clued-migrate-on-main.yml runs this on every push to main, with no credential: it reads the commit each
+// The plan job of whimwren-migrate-on-main.yml runs this on every push to main, with no credential: it reads the commit each
 // public edge serves (the same /healthz and Connect smoke the rollback record reads) and compares it with the pushed
 // commit by git alone. Its verdict is the mode the same run's release job calls the release workflow with, after migrate.
 //   - The pushed commit is no longer main's tip: yield (mode '', and the step succeeds); the later push has its own run,

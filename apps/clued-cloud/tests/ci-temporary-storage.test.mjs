@@ -180,9 +180,9 @@ test("no-checkout production control binds every runtime step without loading re
 test("route-only review is invalidated by changed behavior and cannot exempt another job", () => {
   const steps = [{ run: "echo route observed" }];
   const audit = { jobs: { "linux-route": { mode: "no-temp-writes", step_sha256: stepFingerprint(steps) } } };
-  assert.deepEqual(repositoryTemporaryStorageFindings({ jobs: { "linux-route": { steps } } }, "clued-ci-runner-heartbeat.yml", audit), []);
-  assert.match(repositoryTemporaryStorageFindings({ jobs: { "linux-route": { steps, container: "python:3.12" } } }, "clued-ci-runner-heartbeat.yml", audit).join("\n"), /container ownership/);
-  assert.ok(repositoryTemporaryStorageFindings({ jobs: { "linux-route": { steps: [{ run: "mkdir /tmp/other" }] } } }, "clued-ci-runner-heartbeat.yml", audit).length);
+  assert.deepEqual(repositoryTemporaryStorageFindings({ jobs: { "linux-route": { steps } } }, "whimwren-ci-runner-heartbeat.yml", audit), []);
+  assert.match(repositoryTemporaryStorageFindings({ jobs: { "linux-route": { steps, container: "python:3.12" } } }, "whimwren-ci-runner-heartbeat.yml", audit).join("\n"), /container ownership/);
+  assert.ok(repositoryTemporaryStorageFindings({ jobs: { "linux-route": { steps: [{ run: "mkdir /tmp/other" }] } } }, "whimwren-ci-runner-heartbeat.yml", audit).length);
   assert.ok(repositoryTemporaryStorageFindings({ jobs: { "linux-route": { steps } } }, "new.yml", audit).length);
 });
 
@@ -259,7 +259,7 @@ test("every repository workflow and job has a valid temporary-data lifecycle", (
 });
 
 test("production plaintext backup uses job scratch and retains only its encrypted artifact", () => {
-  const source = readFileSync(new URL("../../../.github/workflows/clued-cloud-production-release.yml", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../../../.github/workflows/whimwren-cloud-production-release.yml", import.meta.url), "utf8");
   const step = parse(source).jobs.release.steps.find(s => s.name === "Create and verify encrypted pre-migration backup");
   assert.match(step.run, /mktemp -d "\$RUNNER_TEMP\//);
   assert.match(step.run, /trap cleanup_plaintext EXIT/);
@@ -609,7 +609,7 @@ test("refused backup CLI exits nonzero with inherited pipes so owned producer cl
 });
 
 test("backup cleanup retains verified evidence and refuses a producer it cannot stop (mocked tools)", { skip: process.platform !== "linux" }, () => fixture(({ base, root }) => {
-  const source = parse(readFileSync(new URL("../../../.github/workflows/clued-cloud-production-release.yml", import.meta.url), "utf8"));
+  const source = parse(readFileSync(new URL("../../../.github/workflows/whimwren-cloud-production-release.yml", import.meta.url), "utf8"));
   const script = source.jobs.release.steps.find(s => s.name === "Create and verify encrypted pre-migration backup").run;
   const bin = path.join(base, "bin");
   mkdirSync(bin);
@@ -648,7 +648,7 @@ test("ICU downloads in both workflows clean their own job package on installer f
   // The step fetches through scripts/ci/pinned-deb.mjs (node <script> <name> <out>); stand in for it.
   mockCommand(bin, "node", 'printf fixture-package > "$3"');
   mockCommand(bin, "sudo", "exit 42");
-  for (const name of ["clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml"]) {
+  for (const name of ["whimwren-cloud-production-release.yml", "whimwren-currentness-post-deploy-attestation.yml"]) {
     const workflow = parse(readFileSync(new URL("../../../.github/workflows/" + name, import.meta.url), "utf8"));
     const steps = Object.values(workflow.jobs).flatMap(job => job.steps ?? []);
     const install = steps.find(step => step.name === "Install embedded PostgreSQL ICU compatibility runtime");
@@ -689,7 +689,7 @@ for (const phase of ["container-start", "encrypt"]) test("backup cancellation du
   const base = mkdtempSync(path.join(os.tmpdir(), "ci-backup-cancel-test-"));
   const root = path.join(base, "job-temp"), bin = path.join(base, "bin"), marker = path.join(base, "phase-started"), removed = path.join(base, "container-removed");
   mkdirSync(root); mkdirSync(bin);
-  const source = parse(readFileSync(new URL("../../../.github/workflows/clued-cloud-production-release.yml", import.meta.url), "utf8"));
+  const source = parse(readFileSync(new URL("../../../.github/workflows/whimwren-cloud-production-release.yml", import.meta.url), "utf8"));
   const script = source.jobs.release.steps.find(s => s.name === "Create and verify encrypted pre-migration backup").run;
   mockBackupProducer(bin);
   mockCommand(bin, "openssl", 'touch "$MOCK_READY"\nsleep 30');

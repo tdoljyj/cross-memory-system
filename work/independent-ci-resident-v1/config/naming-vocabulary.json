@@ -183,7 +183,6 @@
     }
   ],
   "pending": {
-    ".github/workflows/clued-cloud-production-release.yml": 1,
     "apps/clued-cloud/app/merge-queue/page.tsx": 6,
     "apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs": 3,
     "apps/clued-cloud/tests/fleet-delivery-release-db-2.test.mjs": 19,

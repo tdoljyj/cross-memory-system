@@ -1,9 +1,9 @@
-name: clued-ci-health
+name: whimwren-ci-health
 
 on:
   pull_request:
     paths:
-      - ".github/workflows/clued-ci-health.yml"
+      - ".github/workflows/whimwren-ci-health.yml"
       - "scripts/ci/self-hosted/**"
       - "tests/test_ci_health.py"
   schedule:
@@ -25,7 +25,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: clued-ci-health-${{ github.event_name }}-${{ github.event.pull_request.number || 'pool-snapshot' }}
+  group: whimwren-ci-health-${{ github.event_name }}-${{ github.event.pull_request.number || 'pool-snapshot' }}
   cancel-in-progress: false
 
 jobs:

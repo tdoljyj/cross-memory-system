@@ -2,7 +2,7 @@
 # runner JIT issuer (scripts/ci/runner-jit) to its own Cloudflare account whenever it, or the slot table it embeds from
 # node-profiles.json, changes on main. Its own workflow: the production publisher workflow admits only dispatch and call
 # triggers and its two reviewed jobs (scripts/ci/clued-production-publisher-source.mjs).
-name: clued-ci-runner-jit-deploy
+name: whimwren-ci-runner-jit-deploy
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
     # The steps' own timeouts (36) plus five minutes for the runner's set-up and post steps.
     timeout-minutes: 41
     concurrency:
-      group: clued-ci-runner-jit
+      group: whimwren-ci-runner-jit
       cancel-in-progress: false
     permissions:
       contents: read

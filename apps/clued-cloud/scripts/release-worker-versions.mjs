@@ -19,7 +19,7 @@
 //   rollback step nor its rollback job. Its record left the runner as the artifact clued-cloud-worker-versions before
 //   the grant. recover takes the newest such record of a main release run of this repository, judges that run from the
 //   Actions API alone (needsRecovery), and when it is unsettled and production no longer serves the record, rolls back
-//   to it as rollback does. It runs first in every deploy or release and in clued-cloud-release-recover.yml.
+//   to it as rollback does. It runs first in every deploy or release and in whimwren-cloud-release-recover.yml.
 //   A record written under the predecessor Worker names (before the B5a rename) is judged the same way from its jobs:
 //   settled, it recovers nothing; unsettled, it is refused (never rolled back automatically). rollback takes
 //   current-name records only.
@@ -37,7 +37,7 @@ import { predecessorOf, holdsAnything, describeHoldings, readPredecessor, restor
   from './worker-domain-cutover.mjs';
 
 export const CONTRACT = 'clued.production-worker-versions.v1';
-/** Deploy order of clued-cloud-production-release.yml; rollback runs in reverse. */
+/** Deploy order of whimwren-cloud-production-release.yml; rollback runs in reverse. */
 export const WORKERS = Object.freeze([
   Object.freeze({ name: 'whimwren-storage-pdf' }),
   Object.freeze({ name: 'whimwren-cloud' }),
@@ -54,7 +54,7 @@ const CONNECT_SERVICES = Object.freeze(['whimwren-connect', predecessorOf('whimw
  */
 export const WRANGLER_CONFIGS = Object.freeze(['apps/clued-cloud/wrangler.pdf-extractor.jsonc',
   'apps/clued-cloud/wrangler.production.jsonc', 'apps/kooyumi-connect/wrangler.production.jsonc']);
-/** Step names of clued-cloud-production-release.yml's release and rollback jobs; release-halt.mjs re-exports them. */
+/** Step names of whimwren-cloud-production-release.yml's release and rollback jobs; release-halt.mjs re-exports them. */
 export const FIRST_DEPLOY_STEP = 'Deploy Clued PDF extractor Worker';
 export const HANDOFF_STEP = 'Hand the Worker rollback to the rollback job';
 export const ROLLBACK_STEP = 'Roll back the Workers after a failed deploy or verification';
@@ -62,10 +62,10 @@ export const G6_STEP = 'Verify exact live commit and currentness transport';
 export const RECOVER_STEP = 'Recover production from an unfinished earlier release';
 /** The artifact the release job uploads its record as, before the grant (Task 6794b63f). */
 export const RECORD_ARTIFACT = 'clued-cloud-worker-versions';
-/** The two entries a release runs under: dispatched directly, or called by clued-migrate-on-main on a main push. */
+/** The two entries a release runs under: dispatched directly, or called by whimwren-migrate-on-main on a main push. */
 export const RELEASE_ENTRIES = Object.freeze({
-  '.github/workflows/clued-cloud-production-release.yml': 'workflow_dispatch',
-  '.github/workflows/clued-migrate-on-main.yml': 'push',
+  '.github/workflows/whimwren-cloud-production-release.yml': 'workflow_dispatch',
+  '.github/workflows/whimwren-migrate-on-main.yml': 'push',
 });
 const CONNECT_SMOKE_URL = `${PUBLIC_ORIGIN}/connect/api/smoke`;
 const VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

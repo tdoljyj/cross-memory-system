@@ -436,7 +436,7 @@ export function evaluateLedger({ ledger, history, migrations, historyOnly, histo
   };
 }
 
-// Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.2): the files clued-migrate-on-main.yml hands to
+// Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.2): the files whimwren-migrate-on-main.yml hands to
 // migrate mode. The release gate's own judgement decides: any evaluateLedger error stops the plan, and the list is
 // its pending files minus those production already holds under the same short name and text (missingRows: applied
 // through migrate mode, not in the ledger yet). The version production records is the apply time, so the short name

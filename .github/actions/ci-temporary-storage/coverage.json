@@ -60,7 +60,7 @@
         }
       }
     },
-    "clued-capture-guard.yml": {
+    "whimwren-capture-guard.yml": {
       "jobs": {
         "trusted-self-hosted": {
           "mode": "job-temp",
@@ -96,7 +96,7 @@
         }
       }
     },
-    "clued-ci-health.yml": {
+    "whimwren-ci-health.yml": {
       "jobs": {
         "deterministic-health-check": {
           "mode": "job-temp",
@@ -116,7 +116,7 @@
         }
       }
     },
-    "clued-ci-runner-heartbeat.yml": {
+    "whimwren-ci-runner-heartbeat.yml": {
       "jobs": {
         "windows-route": {
           "mode": "no-temp-writes",
@@ -132,7 +132,7 @@
         }
       }
     },
-    "clued-ci-runner-jit-deploy.yml": {
+    "whimwren-ci-runner-jit-deploy.yml": {
       "jobs": {
         "runner-jit": {
           "mode": "job-temp",
@@ -152,7 +152,7 @@
         }
       }
     },
-    "clued-ci-usage-report.yml": {
+    "whimwren-ci-usage-report.yml": {
       "jobs": {
         "report": {
           "mode": "job-temp",
@@ -308,7 +308,7 @@
         }
       }
     },
-    "clued-cloud-node22-install.yml": {
+    "whimwren-cloud-node22-install.yml": {
       "jobs": {
         "admission-gate": {
           "mode": "job-temp",
@@ -360,7 +360,7 @@
         }
       }
     },
-    "clued-cloud-production-release.yml": {
+    "whimwren-cloud-production-release.yml": {
       "jobs": {
         "previous-interfaces": {
           "mode": "job-temp",
@@ -419,7 +419,7 @@
         }
       }
     },
-    "clued-cloud-release-recover.yml": {
+    "whimwren-cloud-release-recover.yml": {
       "jobs": {
         "decide": {
           "mode": "job-temp",
@@ -473,7 +473,7 @@
         }
       }
     },
-    "clued-currentness-post-deploy-attestation.yml": {
+    "whimwren-currentness-post-deploy-attestation.yml": {
       "jobs": {
         "verify-and-attest": {
           "mode": "job-temp",
@@ -495,7 +495,7 @@
         }
       }
     },
-    "clued-fleet-publish.yml": {
+    "whimwren-fleet-publish.yml": {
       "jobs": {
         "plan": {
           "mode": "job-temp",
@@ -620,7 +620,7 @@
         }
       }
     },
-    "clued-information-flow-prod-e2e.yml": {
+    "whimwren-information-flow-prod-e2e.yml": {
       "jobs": {
         "prod-e2e": {
           "mode": "job-temp",
@@ -642,7 +642,7 @@
         }
       }
     },
-    "clued-integration-runtime-config.yml": {
+    "whimwren-integration-runtime-config.yml": {
       "jobs": {
         "configure": {
           "mode": "step-env",
@@ -652,7 +652,7 @@
         }
       }
     },
-    "clued-integration-runtime-nightly.yml": {
+    "whimwren-integration-runtime-nightly.yml": {
       "jobs": {
         "nightly-property-run": {
           "mode": "job-temp",
@@ -692,7 +692,7 @@
         }
       }
     },
-    "clued-migrate-on-main.yml": {
+    "whimwren-migrate-on-main.yml": {
       "jobs": {
         "plan": {
           "mode": "job-temp",
@@ -713,17 +713,17 @@
         "migrate": {
           "mode": "local-call",
           "purpose": "Task 7ed7aa16: only calls the production release workflow in migrate mode; that file is classified under its own name",
-          "calls": "./.github/workflows/clued-cloud-production-release.yml"
+          "calls": "./.github/workflows/whimwren-cloud-production-release.yml"
         },
         "release": {
           "mode": "local-call",
           "purpose": "Task 57445713: only calls the production release workflow in the planned deploy or release mode; that file is classified under its own name",
-          "calls": "./.github/workflows/clued-cloud-production-release.yml"
+          "calls": "./.github/workflows/whimwren-cloud-production-release.yml"
         },
         "fleet": {
           "mode": "local-call",
           "purpose": "Task 51776de0: only calls the fleet package publish workflow; that file is classified under its own name",
-          "calls": "./.github/workflows/clued-fleet-publish.yml"
+          "calls": "./.github/workflows/whimwren-fleet-publish.yml"
         },
         "halt": {
           "mode": "job-temp",
@@ -743,7 +743,7 @@
         }
       }
     },
-    "clued-release-tags.yml": {
+    "whimwren-release-tags.yml": {
       "jobs": {
         "tag": {
           "mode": "job-temp",
@@ -855,7 +855,7 @@
         }
       }
     },
-    "clued-storage-executor-window.yml": {
+    "whimwren-storage-executor-window.yml": {
       "jobs": {
         "open-window": {
           "mode": "step-env",
@@ -877,7 +877,7 @@
         }
       }
     },
-    "clued-storage-read-config.yml": {
+    "whimwren-storage-read-config.yml": {
       "jobs": {
         "configure": {
           "mode": "step-env",
@@ -887,7 +887,7 @@
         }
       }
     },
-    "clued-train-hosted.yml": {
+    "whimwren-train-hosted.yml": {
       "jobs": {
         "tick": {
           "mode": "job-temp",
@@ -1900,7 +1900,7 @@
         }
       }
     },
-    "clued-vuln-scan.yml": {
+    "whimwren-vuln-scan.yml": {
       "jobs": {
         "scan": {
           "mode": "job-temp",

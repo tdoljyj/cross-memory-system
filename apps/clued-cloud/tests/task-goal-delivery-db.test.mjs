@@ -32,7 +32,7 @@ async function applyProductionWrappedMigration(admin, name, bytes) {
   assert.equal(bytes.toString('utf8').split('\n').some((line) => line === '\\.'), false, 'publisher refuses COPY terminator');
   const expected = crypto.createHash('md5').update(bytes).digest('hex');
   const version = name.slice(0, 14), short = name.slice(15, -4);
-  const workflow = await fs.readFile(path.resolve(root, '../../.github/workflows/clued-cloud-production-release.yml'), 'utf8');
+  const workflow = await fs.readFile(path.resolve(root, '../../.github/workflows/whimwren-cloud-production-release.yml'), 'utf8');
   assert.ok(workflow.includes("copy migration_lines(line) from stdin with (format csv, delimiter e'\\x01', quote e'\\x02')"));
   assert.ok(workflow.includes("string_agg(coalesce(line, ''), e'\\n' order by n)"));
   assert.ok(workflow.includes('execute s;'));

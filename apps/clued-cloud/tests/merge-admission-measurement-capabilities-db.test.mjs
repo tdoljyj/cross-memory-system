@@ -33,7 +33,7 @@ test('measurement capabilities: current-chain publisher atomicity and real gatew
   assert.ok(chain.some(m=>m.name.endsWith('_storage_master_control_v1.sql')));
   const candidate=entry.text;
   assert.ok(candidate.includes('do $r9_capabilities$ begin\n'));assert.ok(candidate.endsWith('end $r9_capabilities$;\n'));
-  const publisher=await fs.readFile(path.join(root,'../../.github/workflows/clued-cloud-production-release.yml'),'utf8');
+  const publisher=await fs.readFile(path.join(root,'../../.github/workflows/whimwren-cloud-production-release.yml'),'utf8');
   assert.match(publisher,/execute s;/);assert.match(publisher,/insert into supabase_migrations\.schema_migrations/);
   const tempParent=await fs.realpath(os.tmpdir());
   const directory=await fs.mkdtemp(path.join(tempParent,'clued-r9-capabilities-'));

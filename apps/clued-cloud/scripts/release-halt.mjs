@@ -1,6 +1,6 @@
 // The halt of the automatic production release (task 57445713; FABLE-auto-release-20261122 §4).
 //
-// After the release job of a clued-migrate-on-main.yml run (its first attempt), that workflow's halt job decides from the
+// After the release job of a whimwren-migrate-on-main.yml run (its first attempt), that workflow's halt job decides from the
 // Actions API alone whether to stop it, in exactly three cases (the third, recovery_failed, from Task 6794b63f below):
 //   - rollback_failed: the release job handed the rollback over and the rollback job's rollback step did not succeed (a
 //     rollback that did not restore, or whose final reading disagreed, fails it; one that never ran or did not finish
@@ -8,7 +8,7 @@
 //   - consecutive_rollbacks: this run and the automatic runs before it, HALT_AFTER_ROLLBACKS commits in a row, each
 //     ended in a rollback. Runs that deployed nothing neither count nor break the row; a run that released, or that
 //     halted (the Owner re-enabled the workflow after it), ends the look back.
-// To halt, it disables clued-migrate-on-main.yml with the job's own token (Actions: write on the halt job alone), which
+// To halt, it disables whimwren-migrate-on-main.yml with the job's own token (Actions: write on the halt job alone), which
 // stops automatic migrations and releases together, and leaves a note for the Owner on the fixed status issue: where the
 // run stopped, which commit each edge serves and the workflow page to re-enable it on. The Owner re-enabling the
 // workflow on GitHub resets it. Nothing else halts: a refused gate (a not_tip included), a failed build or a rollback
@@ -16,7 +16,7 @@
 // The look back reads one page of 100 runs and never pages (§B6): it ends at the first release, failed rollback or
 // halt, and the summary says how many runs it read.
 // Task 6794b63f: a run cut off after its first deploy (runner lost, force-cancelled: no hand-over, no G6 verdict) is
-// unresolved. The recovery workflow (clued-cloud-release-recover.yml) restores it, so it does not halt by itself, and it
+// unresolved. The recovery workflow (whimwren-cloud-release-recover.yml) restores it, so it does not halt by itself, and it
 // counts as a rollback in the look back. A release whose opening recovery failed (recovery_failed) halts: production may
 // still serve what the earlier run left. The recovery workflow's own halt job uses halt with HALT_REASON recovery_failed.
 import fs from 'node:fs';
@@ -26,7 +26,7 @@ export { FIRST_DEPLOY_STEP, HANDOFF_STEP, ROLLBACK_STEP, G6_STEP, RECOVER_STEP }
 
 /**
  * The jobs API names a called job "<caller job id> / <called job name>": the release workflow's release job (no name,
- * so its id) called by clued-migrate-on-main's release job. "migrate / release" is a migration, never a release attempt.
+ * so its id) called by whimwren-migrate-on-main's release job. "migrate / release" is a migration, never a release attempt.
  */
 export const RELEASE_JOB = 'release / release';
 // Task 57445713 (方案甲): the release job only hands the rollback over; the rollback job, which a cancellation does not
@@ -35,7 +35,7 @@ export const ROLLBACK_JOB = 'release / rollback';
 export const HALT_STEP = 'Disable this workflow and tell the Owner';
 export const HALT_JOB = 'hosted-release-halt';
 export const HALT_AFTER_ROLLBACKS = 2;
-export const WORKFLOW_FILE = 'clued-migrate-on-main.yml';
+export const WORKFLOW_FILE = 'whimwren-migrate-on-main.yml';
 export const STATUS_ISSUE_TITLE = 'Clued 生产自动发布已停用（clued-migrate-on-main）';
 
 const conclusionOf = (job, step) => job?.steps?.find((entry) => entry.name === step)?.conclusion ?? null;
@@ -148,7 +148,7 @@ export async function halt({ env = process.env, fetchImpl = globalThis.fetch, re
     '线上正在服务的提交：',
     ...served,
     '',
-    `核清生产状态后，在 ${page} 点 Enable workflow 重新启用 Clued migrate on main 即复位；自动迁移和自动发布一起恢复。`,
+    `核清生产状态后，在 ${page} 点 Enable workflow 重新启用 Whimwren migrate on main 即复位；自动迁移和自动发布一起恢复。`,
   ].join('\n');
   const issues = await call('GET', '/issues?state=open&per_page=100');
   const issue = issues.find((entry) => entry.title === STATUS_ISSUE_TITLE && !entry.pull_request);

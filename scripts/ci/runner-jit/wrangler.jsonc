@@ -1,5 +1,5 @@
 // The runner JIT issuer (README.md). Deployed only by the runner-jit job of
-// .github/workflows/clued-ci-runner-jit-deploy.yml, to its own Cloudflare account.
+// .github/workflows/whimwren-ci-runner-jit-deploy.yml, to its own Cloudflare account.
 // Secrets GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY (the App installed on this repository only, Administration: read and write) and the
 // deploy token are set by scripts/ci/runner-jit/bootstrap.mjs, never in this file: the Owner only clicks three times on its
 // local page and pastes the Cloudflare token once.

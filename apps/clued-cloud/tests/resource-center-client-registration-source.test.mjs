@@ -303,7 +303,7 @@ test('production capture workflow is owner-only on main and cannot qualify or mu
   await assert.rejects(readFile(join(process.cwd(), '..', '..', '.github', 'workflows',
     'clued-storage-client-source.yml'), 'utf8'), { code: 'ENOENT' });
   const workflow = await readFile(join(process.cwd(), '..', '..', '.github', 'workflows',
-    'clued-cloud-production-release.yml'), 'utf8');
+    'whimwren-cloud-production-release.yml'), 'utf8');
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /github\.actor == github\.repository_owner/);
   assert.match(workflow, /github\.triggering_actor == github\.repository_owner/);

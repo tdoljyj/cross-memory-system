@@ -48,11 +48,11 @@ const SCOPE = "project:0597aa60-9b98-4da6-a4ab-63d7705b632f";
 const WORKFLOWS = ciWorkflows(ROOT);
 test('default CI enumeration excludes only exact registered dispatch publisher bytes',()=>{
   const registry=JSON.parse(fs.readFileSync(path.join(ROOT,'scripts/ci/clued-production-publisher-sources.json'),'utf8'));
-  const file='.github/workflows/clued-cloud-production-release.yml';
+  const file='.github/workflows/whimwren-cloud-production-release.yml';
   const source=registry.workflows[file].sources.find(s=>s.gated).source_yaml;
   const readFile=p=>Buffer.from(p.endsWith('clued-production-publisher-sources.json')?JSON.stringify(registry):source);
-  assert.equal(ciWorkflows(ROOT,()=>['clued-cloud-production-release.yml'],readFile).size,0);
-  assert.throws(()=>ciWorkflows(ROOT,()=>['clued-cloud-production-release.yml'],p=>p.endsWith('clued-production-publisher-sources.json')?readFile(p):Buffer.from(source+'\n')),
+  assert.equal(ciWorkflows(ROOT,()=>['whimwren-cloud-production-release.yml'],readFile).size,0);
+  assert.throws(()=>ciWorkflows(ROOT,()=>['whimwren-cloud-production-release.yml'],p=>p.endsWith('clued-production-publisher-sources.json')?readFile(p):Buffer.from(source+'\n')),
     /unregistered default publisher/);
   assert.equal(ciWorkflows(ROOT,()=>['unregistered-dispatch.yml'],readFile).size,1,
     'an arbitrary gated dispatch is never a basename exclusion');
@@ -247,7 +247,7 @@ test('the observer exact pins refuse every other signal, trigger, env, permissio
 });
 
 const GITLEAKS = ".github/workflows/gitleaks.yml";
-const QUALITY = ".github/workflows/clued-cloud-node22-install.yml";
+const QUALITY = ".github/workflows/whimwren-cloud-node22-install.yml";
 
 const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
 const env = (extra = {}) => ({ GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "t", CLUED_CONTEXT_READ_TOKEN: "clued-token",
@@ -931,7 +931,7 @@ test("A2: with the rules on App 5368905, hosted executor results never return th
   }
   // ...but another gated workflow's failure, or the same under rules that count Actions checks, still fails as before.
   const failedProof = (file) => async (pr) => ({ passed: false, state: "failed", head: pr.head.sha, pr_number: pr.number, reason: `.github/workflows/${file}: CI job failed` });
-  state = await independentState(fakeFetch({ ...independentGreen(), ...runsRoute(HEAD, []) }), { qualifyExecution: failedProof("clued-cloud-node22-install.yml") });
+  state = await independentState(fakeFetch({ ...independentGreen(), ...runsRoute(HEAD, []) }), { qualifyExecution: failedProof("whimwren-cloud-node22-install.yml") });
   assert.equal(state.state, "failed");
   state = await actualCiStateOf(fakeFetch({ ...allGreen(), ...runsRoute(HEAD, []) }).fetchImpl, env(), REPO, HEAD, WORKFLOWS, null,
     { pr: pull(5), qualifyExecution: failedProof("gitleaks.yml"), required: LEGACY_RULES });

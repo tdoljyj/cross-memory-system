@@ -129,7 +129,7 @@ test('whole execution refuses catalogue assertion and every initial or final pub
 test('exact registered dispatch publisher remains outside the PR test catalogue; unknown bytes or registry stay refused',async()=>{
   const registry=JSON.parse(fs.readFileSync(new URL('./clued-production-publisher-sources.json',import.meta.url),'utf8'));
   registry.repository=repository;
-  const publisher='.github/workflows/clued-cloud-production-release.yml';
+  const publisher='.github/workflows/whimwren-cloud-production-release.yml';
   const before=registry.workflows[publisher].sources.find(s=>!s.gated).source_yaml;
   const after=registry.workflows[publisher].sources.find(s=>s.gated).source_yaml;
   const text='catalogue fixture',parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};

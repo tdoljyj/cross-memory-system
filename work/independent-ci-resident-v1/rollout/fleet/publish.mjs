@@ -1,6 +1,6 @@
 // Archive one universal node package on a GitHub Release (Decision b5d041d2 v2).
 //
-// The one way to publish is a push to main: the publish workflow (clued-fleet-publish.yml) runs
+// The one way to publish is a push to main: the publish workflow (whimwren-fleet-publish.yml) runs
 //   node rollout/fleet/publish.mjs publish --workflow --commit <main SHA> --dir <build out> --out <dir> [--image <file> ...] [--wait <minutes>]
 //        [--transport-base <previous-generation tar>] [--repo <owner/name>]
 // A publish or prepare without --workflow is USAGE (the message says main push is the only way); there is no local publish and no index file (task 51776de0 PR-D).
@@ -2122,7 +2122,7 @@ const runNode = ({ args, env, input, cwd }) => new Promise((resolve, reject) => 
   child.stdin.on('error', () => {});
   child.stdin.end(input ?? '');
 });
-// The database address the workflow derives from its secret (clued-cloud-production-release.yml, "Open the Owner request"): the same two edits.
+// The database address the workflow derives from its secret (whimwren-cloud-production-release.yml, "Open the Owner request"): the same two edits.
 export function fleetDatabaseUrl(value) {
   let url;
   try { url = new URL(value); } catch { return fail('FLEET_WORKFLOW_DATABASE_URL_REFUSED'); }

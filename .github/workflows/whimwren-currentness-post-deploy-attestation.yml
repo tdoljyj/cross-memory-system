@@ -1,4 +1,4 @@
-name: Clued currentness production post-deploy attestation
+name: Whimwren currentness production post-deploy attestation
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: clued-currentness-production-attestation
+  group: whimwren-currentness-production-attestation
   cancel-in-progress: false
 
 jobs:

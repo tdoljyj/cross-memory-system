@@ -8,7 +8,7 @@ import { contractVersionOf, verifyServedAgentContract }
 const contract = (await readFile(new URL(
   '../../../protocol/agent/agent-contract.md', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 const productionWorkflow = await readFile(new URL(
-  '../../../.github/workflows/clued-cloud-production-release.yml', import.meta.url), 'utf8');
+  '../../../.github/workflows/whimwren-cloud-production-release.yml', import.meta.url), 'utf8');
 const version = contractVersionOf(contract);
 const served = `${contract}\n---\n\nKernel: 0.4.0\nMCP endpoint: https://clued.pixelgrav.com/mcp\n`;
 const sha256 = createHash('sha256').update(contract).digest('hex');

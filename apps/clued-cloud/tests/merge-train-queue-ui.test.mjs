@@ -222,15 +222,15 @@ test('private: a refused hosted fallback is red', async t => {
   assert.ok(!alerts(f).some(line => line.includes('在班合格节点 0 台')));
 });
 
-// 修前必红（§4.2）阈值：页面的停摆阈值就是 clued-train-hosted.yml 的 cron 间隔加作业时限，两数从工作流读来比对。
+// 修前必红（§4.2）阈值：页面的停摆阈值就是 whimwren-train-hosted.yml 的 cron 间隔加作业时限，两数从工作流读来比对。
 test('the stall threshold is the train workflow cron interval plus its job timeout', () => {
-  const yml = readFileSync(new URL('../../../.github/workflows/clued-train-hosted.yml', import.meta.url), 'utf8');
+  const yml = readFileSync(new URL('../../../.github/workflows/whimwren-train-hosted.yml', import.meta.url), 'utf8');
   const cron = /^\s*- cron: "\*\/(\d+) \* \* \* \*"\s*$/m.exec(yml);
   // 阈值只看列车这一拍的作业（tick）；同文件里只在定时拍跑的撤销消费作业（revoke，任务 cd0d752d）有自己的时限，不计入。
   const tickYml = yml.split(/^  revoke:\s*$/m)[0];
   const timeouts = [...tickYml.matchAll(/^\s*timeout-minutes: (\d+)\s*$/gm)].map(match => Number(match[1]));
-  assert.ok(cron, 'clued-train-hosted.yml has one */N cron');
-  assert.equal(timeouts.length, 1, 'clued-train-hosted.yml has one job timeout');
+  assert.ok(cron, 'whimwren-train-hosted.yml has one */N cron');
+  assert.equal(timeouts.length, 1, 'whimwren-train-hosted.yml has one job timeout');
   const exports = {};
   vm.runInNewContext(TRAIN_VIEW, { exports, require(name) { throw Error(name); }, Date, Number, String, Math, Array });
   assert.equal(exports.TRAIN_CRON_MINUTES, Number(cron[1]));

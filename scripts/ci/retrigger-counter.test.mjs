@@ -880,13 +880,13 @@ test('B4-2 新环境 whimwren-admission 的部署分支策略不止 main 时报�
   await assert.rejects(collectWith(f), /环境 whimwren-admission 的部署分支策略须恰为 main/);
 });
 
-test('E2 与在途时段相交的人工 workflow_dispatch（clued-train-hosted，actor User）记 user-action 并进销账', async () => {
+test('E2 与在途时段相交的人工 workflow_dispatch（whimwren-train-hosted，actor User）记 user-action 并进销账', async () => {
   const l = live();
   const id = 9000000001, runId = 9000000002, log_url = 'https://github.com/' + repo + '/actions/runs/' + runId + '/job/9000000003';
   livePage(l, deployments).unshift({ id, ref: 'main', environment, created_at: '2026-12-10T16:00:00Z' });
   l.rec.page[page('/deployments/' + id + '/statuses')] = { next: null, body: [
     { id: 2, state: 'success', created_at: '2026-12-10T16:03:00Z', log_url }, { id: 1, state: 'in_progress', created_at: '2026-12-10T16:00:10Z', log_url }] };
-  l.rec.get['/actions/runs/' + runId] = { id: runId, name: 'clued-train-hosted', path: '.github/workflows/clued-train-hosted.yml',
+  l.rec.get['/actions/runs/' + runId] = { id: runId, name: 'whimwren-train-hosted', path: '.github/workflows/whimwren-train-hosted.yml',
     event: 'workflow_dispatch', run_attempt: 1, head_sha: hex(3), actor: userOwner, triggering_actor: userOwner };
   const report = await l.collect();
   const found = pr1620(report).unverified.filter(e => e.kind === 'executor-run');
@@ -907,7 +907,7 @@ test('E2b 持有身份作业认不出发起方式（log_url 只到运行层、�
     livePage(l, deployments).unshift({ id, ref: 'main', environment, created_at: '2026-12-10T16:00:00Z' });
     l.rec.page[page('/deployments/' + id + '/statuses')] = { next: null, body: [
       { id: 2, state: 'success', created_at: '2026-12-10T16:03:00Z', log_url }, { id: 1, state: 'in_progress', created_at: '2026-12-10T16:00:10Z', log_url }] };
-    l.rec.get['/actions/runs/' + runId] = { id: runId, name: 'clued-train-hosted', path: '.github/workflows/clued-train-hosted.yml',
+    l.rec.get['/actions/runs/' + runId] = { id: runId, name: 'whimwren-train-hosted', path: '.github/workflows/whimwren-train-hosted.yml',
       event: 'workflow_dispatch', run_attempt: 1, head_sha: hex(3), actor, triggering_actor: actor };
     const report = await l.collect();
     const found = pr1620(report).unverified.filter(e => e.kind === 'executor-run');
@@ -1321,7 +1321,7 @@ test('P3 没有自定读取上限：执行者段两万多次读取照常出数',
 });
 
 // 把 n 个自动发起的持有身份部署插进录制的部署列表（17:07:41 与 17:02:11 之间），REST 按 100 条分页回放；
-// 新增运行属于工作流 workflow，与录制的运行（clued-train-hosted）分属两个工作流。
+// 新增运行属于工作流 workflow，与录制的运行（whimwren-train-hosted）分属两个工作流。
 function widenDeployments(l, n, workflow = 777) {
   const rows = livePage(l, deployments);
   const at = rows.findIndex(d => d.id === 8447965319);

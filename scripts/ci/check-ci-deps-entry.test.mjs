@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { LEGACY, main, offendingLines, readLegacy, verdict } from './check-ci-deps-entry.mjs';
+import { LEGACY, followRenames, main, offendingLines, readLegacy, verdict, workflowRenames } from './check-ci-deps-entry.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const lines = (file, text) => offendingLines(file, text).map(({ line }) => line);
@@ -116,4 +116,41 @@ test('a new install in a CI script fails the check; so does a list that grew sin
   git('add', '-A');
   assert.equal(main(['--root', repo]), 0, 'without a base the list is only checked against the files');
   assert.equal(main(['--root', repo, '--base', base]), 1, 'a line the base did not list fails');
+});
+
+test('a workflow renamed since the base keeps its listed lines under the new name; growth after the rename still fails', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-deps-entry-mv-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
+  git('init', '-q');
+  git('config', 'user.email', 't@example.invalid');
+  git('config', 'user.name', 't');
+  fs.mkdirSync(path.join(repo, 'scripts', 'ci'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.github', 'workflows'), { recursive: true });
+  const body = 'name: w\non: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: echo one\n      - run: echo two\n      - run: npm ci\n';
+  fs.writeFileSync(path.join(repo, '.github/workflows/old-name.yml'), body);
+  fs.writeFileSync(path.join(repo, LEGACY), JSON.stringify({ entries: [{ file: '.github/workflows/old-name.yml', line: 'run: npm ci' }] }));
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD').trim();
+  git('mv', '.github/workflows/old-name.yml', '.github/workflows/new-name.yml');
+  fs.writeFileSync(path.join(repo, LEGACY), JSON.stringify({ entries: [{ file: '.github/workflows/new-name.yml', line: 'run: npm ci' }] }));
+  git('add', '-A');
+  assert.deepEqual([...workflowRenames(repo, base)], [['.github/workflows/old-name.yml', '.github/workflows/new-name.yml']]);
+  assert.equal(main(['--root', repo, '--base', base]), 0, 'a rename alone does not grow the list');
+  fs.writeFileSync(path.join(repo, '.github/workflows/new-name.yml'), body + '      - run: npm ci\n');
+  fs.writeFileSync(path.join(repo, LEGACY), JSON.stringify({ entries: [
+    { file: '.github/workflows/new-name.yml', line: 'run: npm ci' },
+    { file: '.github/workflows/new-name.yml', line: 'run: npm ci' },
+  ] }));
+  git('add', '-A');
+  assert.equal(main(['--root', repo, '--base', base]), 1, 'a second install in the renamed file is still growth');
+});
+
+test('followRenames relabels only the renamed files', () => {
+  const entries = [{ file: '.github/workflows/a.yml', line: 'run: npm ci' }, { file: '.github/workflows/b.yml', line: 'run: npm ci' }];
+  assert.deepEqual(followRenames(entries, new Map([['.github/workflows/a.yml', '.github/workflows/z.yml']])), [
+    { file: '.github/workflows/z.yml', line: 'run: npm ci' },
+    { file: '.github/workflows/b.yml', line: 'run: npm ci' },
+  ]);
 });

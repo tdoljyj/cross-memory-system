@@ -1,4 +1,4 @@
-name: Clued migrate on main
+name: Whimwren migrate on main
 
 # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1): a migration that lands on main is applied to production without
 # anyone dispatching migrate mode. On every push to main, plan reads production's applied history read-only and lists
@@ -16,7 +16,7 @@ name: Clued migrate on main
 # rollback (scripts/release-halt.mjs); the Owner re-enabling it on GitHub resets it.
 #
 # Task 51776de0 (PLAN-51776de0-prB-20261214, framework revision 38): the same run then publishes the node package when the push
-# changed it: the fleet job calls clued-fleet-publish.yml (its own plan job decides, so a failing fleet plan skips neither the
+# changed it: the fleet job calls whimwren-fleet-publish.yml (its own plan job decides, so a failing fleet plan skips neither the
 # migrations nor the Worker release). It runs after migrate like release does, in parallel with release, on the first attempt only
 # (a re-run would fail the push-chain subject and be counted as a failed key). halt reads the release job alone.
 on:
@@ -27,7 +27,7 @@ permissions: {}
 
 # One plan at a time; the called release job queues in its own group behind any release or migration.
 concurrency:
-  group: clued-migrate-on-main
+  group: whimwren-migrate-on-main
   cancel-in-progress: false
 
 jobs:
@@ -106,7 +106,7 @@ jobs:
       checks: read
       pull-requests: read
       actions: read
-    uses: ./.github/workflows/clued-cloud-production-release.yml
+    uses: ./.github/workflows/whimwren-cloud-production-release.yml
     with:
       mode: migrate
       migrations: ${{ needs.plan.outputs.migrations }}
@@ -125,7 +125,7 @@ jobs:
       checks: read
       pull-requests: read
       actions: read
-    uses: ./.github/workflows/clued-cloud-production-release.yml
+    uses: ./.github/workflows/whimwren-cloud-production-release.yml
     with:
       mode: ${{ needs.plan.outputs.release_mode }}
     secrets:
@@ -135,7 +135,7 @@ jobs:
       WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
 
   fleet:
-    # Task 51776de0: the fleet package publish of this push (clued-fleet-publish.yml). No `name`: the Jobs API calls its publish job
+    # Task 51776de0: the fleet package publish of this push (whimwren-fleet-publish.yml). No `name`: the Jobs API calls its publish job
     # `fleet / fleet-publish <key>`, which is what fleet-plan.mjs reads a failed key from. No deploy token and no backup key.
     needs: [plan, migrate]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.run_attempt == '1' && needs.plan.result == 'success' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') }}
@@ -144,7 +144,7 @@ jobs:
       checks: read
       pull-requests: read
       actions: read
-    uses: ./.github/workflows/clued-fleet-publish.yml
+    uses: ./.github/workflows/whimwren-fleet-publish.yml
     secrets:
       WHIMWREN_ATTESTATION_DATABASE_URL_V2: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
       WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}

@@ -886,7 +886,7 @@ test('真库缺两条迁移时一次对账即报全缺项且不派 migrate，补
           return reply({ workflow_run_id: 1 });
         }
         if (args[0] === 'api' && /\/runs\/1$/.test(args[1])) return reply({ id: 1, display_title: `fleet-release-preflight-${key}`,
-          path: '.github/workflows/clued-cloud-production-release.yml', head_branch: 'main', head_sha: commit,
+          path: '.github/workflows/whimwren-cloud-production-release.yml', head_branch: 'main', head_sha: commit,
           event: 'workflow_dispatch', run_attempt: 1, status: 'completed', conclusion, repository: { full_name: repo },
           head_repository: { full_name: repo }, actor: { login: RELEASE_OWNER }, triggering_actor: { login: RELEASE_OWNER } });
         if (args[0] === 'run' && args[1] === 'view') return { status: 0, stdout: [

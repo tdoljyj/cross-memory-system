@@ -1,5 +1,5 @@
-name: Clued Cloud production release
-run-name: ${{ inputs.fleet_release_run != '' && format('fleet-release-{0}-{1}', inputs.mode, inputs.fleet_release_run) || (inputs.fleet_dispatch_key != '' && format('fleet-accept-{0}', inputs.fleet_dispatch_key)) || 'Clued Cloud production release' }}
+name: Whimwren Cloud production release
+run-name: ${{ inputs.fleet_release_run != '' && format('fleet-release-{0}-{1}', inputs.mode, inputs.fleet_release_run) || (inputs.fleet_dispatch_key != '' && format('fleet-accept-{0}', inputs.fleet_dispatch_key)) || 'Whimwren Cloud production release' }}
 
 on:
   workflow_dispatch:
@@ -91,7 +91,7 @@ on:
           - fail
           - cancel
         default: none
-  # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.3): clued-migrate-on-main.yml calls migrate mode with the list it
+  # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.3): whimwren-migrate-on-main.yml calls migrate mode with the list it
   # planned. A call passes only these inputs, every other inputs.<name> reads as ''; environment secrets must still be
   # passed by name (https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow).
   # The called job declares the environment and receives the environment's value for each name the caller passes.
@@ -108,7 +108,7 @@ on:
         default: ''
     secrets:
       # Whimwren rename B4-2: the declared names are the whimwren-release environment's (WHIMWREN_*); the caller
-      # clued-migrate-on-main.yml passes them under these keys (was CLUED_PRODUCTION_BACKUP_KEY / CLUED_ATTESTATION_DATABASE_URL_V2 /
+      # whimwren-migrate-on-main.yml passes them under these keys (was CLUED_PRODUCTION_BACKUP_KEY / CLUED_ATTESTATION_DATABASE_URL_V2 /
       # CLUED_MIGRATION_DATABASE_URL / CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2).
       WHIMWREN_PRODUCTION_BACKUP_KEY:
         required: true
@@ -128,11 +128,11 @@ permissions:
 
 # Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 3): the whole run holds the release lock, so the rollback job,
 # which runs after the release job ends, is inside it too: no next release starts between the two, and no newer pending
-# run replaces a queued rollback. A run called by clued-migrate-on-main.yml for migrate keeps the lock on its release
+# run replaces a queued rollback. A run called by whimwren-migrate-on-main.yml for migrate keeps the lock on its release
 # job (task 7ed7aa16 addendum §2.1 item 6: a called workflow's own top-level group is not known to hold for a call), so
 # its group here is its own. The two fleet groups are unchanged.
 concurrency:
-  group: ${{ (github.event_name == 'push' && inputs.mode == 'migrate') && format('clued-cloud-production-release-migrate-call-{0}', github.run_id) || inputs.mode == 'fleet-accept' && 'clued-cloud-fleet-accept' || (inputs.mode == 'preflight' && inputs.fleet_release_run != '') && 'clued-cloud-fleet-migration-read' || 'clued-cloud-production-release' }}
+  group: ${{ (github.event_name == 'push' && inputs.mode == 'migrate') && format('whimwren-cloud-production-release-migrate-call-{0}', github.run_id) || inputs.mode == 'fleet-accept' && 'whimwren-cloud-fleet-accept' || (inputs.mode == 'preflight' && inputs.fleet_release_run != '') && 'whimwren-cloud-fleet-migration-read' || 'whimwren-cloud-production-release' }}
   cancel-in-progress: false
 
 jobs:
@@ -181,10 +181,10 @@ jobs:
   release:
     # A called migrate holds the release lock here (the workflow's group, above, holds it for every other run).
     concurrency:
-      group: ${{ (github.event_name == 'push' && inputs.mode == 'migrate') && 'clued-cloud-production-release' || format('clued-cloud-production-release-job-{0}', github.run_id) }}
+      group: ${{ (github.event_name == 'push' && inputs.mode == 'migrate') && 'whimwren-cloud-production-release' || format('whimwren-cloud-production-release-job-{0}', github.run_id) }}
       cancel-in-progress: false
     # Task 6794b63f: the workflow's reads, and actions: read for the opening recovery, which reads the newest Worker record
-    # (an artifact) and its run's jobs. Each call in clued-migrate-on-main.yml grants the same.
+    # (an artifact) and its run's jobs. Each call in whimwren-migrate-on-main.yml grants the same.
     permissions:
       contents: read
       checks: read
@@ -192,7 +192,7 @@ jobs:
       actions: read
     needs: previous-interfaces
     # A dispatch needs the Owner as actor and trigger. A call carries its caller's event: push comes only from
-    # clued-migrate-on-main.yml on main: migrate mode is admitted for it whoever pushed, and deploy and release (task
+    # whimwren-migrate-on-main.yml on main: migrate mode is admitted for it whoever pushed, and deploy and release (task
     # 57445713) only on that run's first attempt, so a re-run never releases the same commit again. !cancelled(): the
     # previous-interfaces job is skipped in every other run and may fail in a fleet preflight; this job's own conditions
     # decide (a failed replay fails the step that requires it, below).
@@ -774,7 +774,7 @@ jobs:
           # The door comes with a migration; say so plainly when it is not there yet.
           door=$(psql -q -tA -c "select to_regprocedure('clued_private.fleet_accept_door_v1(jsonb)') is not null" 2>"$err") || true
           if [ "$door" = "f" ]; then
-            echo "::error title=接受通用节点包::接受门不在这个数据库里。先触发一次 mode=migrate，migrations 填 20261125100000_fleet_accept_door_v1.sql，再重跑本次。" >&2
+            echo "::error title=接受节点版本::接受门不在这个数据库里。先触发一次 mode=migrate，migrations 填 20261125100000_fleet_accept_door_v1.sql，再重跑本次。" >&2
             exit 1
           fi
           answer=$(psql -q -tA -v VERBOSITY=terse \
@@ -918,7 +918,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs record --mode "$RELEASE_MODE" --out .sites-runtime/release-evidence/worker-versions.json'
       # Task 6794b63f: the record leaves the runner before the grant and every deploy, under one fixed name, so a run
-      # cut off later (runner lost, force-cancelled) is recovered without it: clued-cloud-release-recover.yml and the
+      # cut off later (runner lost, force-cancelled) is recovered without it: whimwren-cloud-release-recover.yml and the
       # next release's opening recovery read it. No record off the runner, no change to any Worker.
       - name: Upload the recorded Worker versions
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
@@ -1192,7 +1192,7 @@ jobs:
       # no workflow does. Both steps continue on error: the export never fails a
       # release; a missed one is caught up by the next.
       # Its own artifact, apart from the release evidence and the encrypted backup.
-      # The halt record under one fixed name: clued-migrate-on-main.yml reads the newest before it plans (Task 7ed7aa16).
+      # The halt record under one fixed name: whimwren-migrate-on-main.yml reads the newest before it plans (Task 7ed7aa16).
       - name: Record the migration halt
         if: ${{ always() && inputs.mode == 'migrate' && steps.apply_migrations.outcome == 'failure' }}
         timeout-minutes: 2

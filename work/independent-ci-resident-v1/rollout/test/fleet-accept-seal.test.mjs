@@ -876,7 +876,7 @@ function preflightRelease(w, { commit, snapshot, replay, conclusion = 'failure' 
     ...(replay ? [`job\tstep\ttime ${INTERFACES_LABEL} ${JSON.stringify(replay)}`] : []),
     `job\tstep\ttime ${SNAPSHOT_LABEL} ${JSON.stringify({ commit, runId: '1', requirementsSha256: requirementsDigest(TWO_MIGRATIONS), snapshot })}`,
   ].join('\n') + '\n';
-  const run = { id: 1, display_title: `fleet-release-preflight-${PREFLIGHT_KEY}`, path: '.github/workflows/clued-cloud-production-release.yml',
+  const run = { id: 1, display_title: `fleet-release-preflight-${PREFLIGHT_KEY}`, path: '.github/workflows/whimwren-cloud-production-release.yml',
     head_branch: 'main', head_sha: commit, event: 'workflow_dispatch', run_attempt: 1, status: 'completed', conclusion,
     repository: { full_name: REPO }, head_repository: { full_name: REPO }, actor: { login: RELEASE_OWNER },
     triggering_actor: { login: RELEASE_OWNER } };
@@ -1096,7 +1096,7 @@ test('已受理的开单运行终局失败且门为 none，才按准确运行编
     if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
       const id = Number(args[1].split('/').at(-1));
       runReads.push(id);
-      return { status: 0, stdout: JSON.stringify({ id, path: '.github/workflows/clued-cloud-production-release.yml',
+      return { status: 0, stdout: JSON.stringify({ id, path: '.github/workflows/whimwren-cloud-production-release.yml',
         repository: { full_name: repository }, head_repository: { full_name: repository }, head_branch: 'main',
         event: 'workflow_dispatch', run_attempt: 1, status: conclusion ? 'completed' : 'in_progress', conclusion }) };
     }
@@ -1126,7 +1126,7 @@ test('确认超时后只读回精确运行和封存，已知终局失败才允�
     if (!args[1].includes('/actions/runs/')) return deps.ghCommand(args);
     const id = args[1].split('/').at(-1);
     runsRead.push(id);
-    return { status: 0, stdout: JSON.stringify({ id: Number(id), path: '.github/workflows/clued-cloud-production-release.yml',
+    return { status: 0, stdout: JSON.stringify({ id: Number(id), path: '.github/workflows/whimwren-cloud-production-release.yml',
       repository: { full_name: repository }, head_repository: { full_name: repository }, head_branch: 'main',
       event: 'workflow_dispatch', run_attempt: 1, status: conclusion ? 'completed' : 'in_progress', conclusion }) };
   };
@@ -1232,7 +1232,7 @@ test('交付工作流：派出的响应丢失后按运行键查回，不重派',
   assert.ok(dispatches[0].includes('fleet_dispatch_key=' + runKey), JSON.stringify(dispatches[0]));
   assert.match(runKey, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
   assert.equal(lists.length, 1);
-  assert.ok(lists[0][1].includes('/actions/workflows/clued-cloud-production-release.yml/runs?'), lists[0][1]);
+  assert.ok(lists[0][1].includes('/actions/workflows/whimwren-cloud-production-release.yml/runs?'), lists[0][1]);
 });
 
 test('交付工作流：派出失败且 60 秒内查不到运行，用同一运行键重派一次', async () => {
@@ -1363,7 +1363,7 @@ test('确认派出结果不明：marker 已带运行键且查不到运行，下�
     }
     if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
       return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
-        path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+        path: '.github/workflows/whimwren-cloud-production-release.yml', repository: { full_name: repository },
         head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
         run_attempt: 1, status: 'in_progress', conclusion: null }) };
     }
@@ -1430,7 +1430,7 @@ test('T8 confirm 运行终态失败：reason 为 FLEET_CONFIRM_RUN_FAILED 并带
     if (args[0] === 'api' && args[1].includes('/jobs')) return { status: 0, stdout: JSON.stringify({ jobs: [{ id: 77, conclusion: 'failure' }] }) };
     if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
       return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
-        path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+        path: '.github/workflows/whimwren-cloud-production-release.yml', repository: { full_name: repository },
         head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
         run_attempt: 1, status: 'completed', conclusion: 'failure' }) };
     }
@@ -1463,7 +1463,7 @@ test('开单派出结果不明：同一命令再跑会重派一次，不再每�
     }
     if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
       return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
-        path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+        path: '.github/workflows/whimwren-cloud-production-release.yml', repository: { full_name: repository },
         head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
         run_attempt: 1, status: 'in_progress', conclusion: null }) };
     }
@@ -1494,7 +1494,7 @@ test('开单派出结果不明：槽位带键无运行号时重派，派出 argv
     }
     if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
       return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
-        path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+        path: '.github/workflows/whimwren-cloud-production-release.yml', repository: { full_name: repository },
         head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
         run_attempt: 1, status: 'in_progress', conclusion: null }) };
     }
@@ -1531,7 +1531,7 @@ test('开单环限流 403 不当终局：槽位不删，下一次运行用同一
       }
       if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
         return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
-          path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+          path: '.github/workflows/whimwren-cloud-production-release.yml', repository: { full_name: repository },
           head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
           run_attempt: 1, status: 'in_progress', conclusion: null }) };
       }

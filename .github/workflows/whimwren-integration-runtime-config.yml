@@ -1,4 +1,4 @@
-name: Clued Integration Runtime config
+name: Whimwren Integration Runtime config
 
 # IntegrationRuntime v0.1.8 §12.1, enablement stage C (Owner Decision 85616c43).
 # enable / disable set the production Worker's CLUED_INTEGRATION_RUNTIME_V1
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
-      group: clued-integration-runtime-config
+      group: whimwren-integration-runtime-config
       cancel-in-progress: false
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

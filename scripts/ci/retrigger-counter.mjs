@@ -15,7 +15,7 @@ const LANDED_CHECKS = [LANDED_CHECK, 'whimwren-train-landed'];
 const STAGING_GUARDS = ['creation', 'update', 'deletion'];
 // 列车 App 私钥在这两个环境里，持有身份的作业都会留下部署记录。
 // Whimwren rename B4-2：双读新旧环境。旧环境 clued-admission 里的部署记录是历史持有时间段（B4-2 之前），
-// B4-2 起持有身份的作业（clued-train-hosted / clued-work-admission / clued-ci-usage-report）改在新环境
+// B4-2 起持有身份的作业（whimwren-train-hosted / clued-work-admission / whimwren-ci-usage-report）改在新环境
 // whimwren-admission 留下记录，所以两边的持有时段都要读、合并后再判落地推送是否被覆盖；私钥环境的部署
 // 分支策略也两边各核一遍。B8 删旧环境时去掉旧名，只留 whimwren-admission。
 const ENVIRONMENTS = ['clued-admission', 'whimwren-admission'];

@@ -196,7 +196,7 @@ test('parseArgs：未知参数仍抛“未知参数”', () => {
 // 每个非 every 命令取 accepts，没有就取整命令键；表里有取表值，没有取 30；带 shard 的项按该套件 n 片 LPT 后那片求和。
 const PR_1499_FILES = [
   '.github/actions/ci-temporary-storage/coverage.json',
-  '.github/workflows/clued-ci-usage-report.yml',
+  '.github/workflows/whimwren-ci-usage-report.yml',
   '.github/workflows/clued-merge-executor.yml',
   '.github/workflows/clued-merge-slot-ci.yml',
   '.github/workflows/clued-work-admission-dispatch.yml',
