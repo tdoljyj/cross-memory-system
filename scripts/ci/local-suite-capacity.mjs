@@ -141,14 +141,27 @@ export function windowsSuiteCapacity({ timeout, directory }) {
       await delay(CPU_SAMPLE_MS, undefined, { signal });
       const after = os.cpus();
       const { span, idleSpan } = cpuTimeDeltas(before, after);
-      const memory = await ps(`$ErrorActionPreference = 'Stop'; $mem = Get-CimInstance Win32_PerfRawData_PerfOS_Memory;
-        "$($mem.AvailableBytes) $($mem.CommittedBytes) $($mem.CommitLimit)"`, signal, timeout);
-      const [physical, committed, limit] = memory.stdout.trim().split(/\s+/).map(Number);
+      // Win32_OperatingSystem is GlobalMemoryStatusEx in kilobytes (available physical, available commit, commit limit),
+      // the figures the slot Job's suspend line reads. Not a Win32_Perf* class: WMI unloads its idle performance provider
+      // (WmiPerfInst) and loading it again loads every performance library, which took about 8 s on DESK-W-591 (661670e1),
+      // so the first sample after a quiet spell outran the timeout.
+      let memory;
+      try {
+        memory = await ps(`$ErrorActionPreference = 'Stop'; $os = Get-CimInstance Win32_OperatingSystem;
+          "$($os.FreePhysicalMemory) $($os.FreeVirtualMemory) $($os.TotalVirtualMemorySize)"`, signal, timeout);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // The reason, not the encoded command line, so a failure says what went wrong.
+        const stderr = String(error.stderr ?? '').replace(/#< CLIXML[\s\S]*?(<\/Objs>|$)/g, '').replace(/\s+/g, ' ').trim();
+        throw new Error(`memory query ${error.killed ? `killed after ${timeout} ms (${error.signal})` : `exited ${error.code}`}`
+          + (stderr ? `: ${stderr}` : ''), { cause: error });
+      }
+      const [physical, available, limit] = memory.stdout.trim().split(/\s+/).map((kib) => /^\d+$/.test(kib) ? Number(kib) * 1024 : NaN);
       const validCpu = before.length === after.length && Number.isFinite(span) && span > 0 && idleSpan >= 0 && idleSpan <= span;
-      if (![physical, committed, limit].every(Number.isSafeInteger) || physical < 0 || committed <= 0 || limit < committed || !validCpu) {
+      if (![physical, available, limit].every(Number.isSafeInteger) || limit <= 0 || available > limit || !validCpu) {
         throw new Error('invalid host resource counters');
       }
-      return { physical: physical - keepMem, commit: limit - committed - keepMem, cpu: logical * idleSpan / span - keepCpu };
+      return { physical: physical - keepMem, commit: available - keepMem, cpu: logical * idleSpan / span - keepCpu };
     },
   };
 }
