@@ -199,7 +199,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
     await t.test('actual Native onboard provenance and true registered identities; no fabricated physical path',async()=>{
       const c=(await listing()).connections.find(c=>c.id===original.connection);
       assert.equal(c.created_by_clued,true);assert.equal(c.root_folder_id,original.rootId);assert.equal(c.profile_id,original.profile);assert.equal(c.project_id,original.project);
-      assert.match(c.managed_root,/^\/clued-cloud\//);assert.equal(c.normal_use_enabled,false);assert.equal(c.refresh_enabled,false);
+      assert.match(c.managed_root,/^\/(whimwren|clued)-cloud\//);assert.equal(c.normal_use_enabled,false);assert.equal(c.refresh_enabled,false);
       const originalList=(await native.query('select public.whimwren_storage_owner_manage_v2($1::jsonb) v',[JSON.stringify({action:'connections'})])).rows[0].v;
       assert.deepEqual(c.access_digest_missing,originalList.connections.find(x=>x.id===original.connection).access_digest_missing);
     });

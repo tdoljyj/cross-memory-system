@@ -310,7 +310,7 @@ type LifecycleDialog = { kind: "reconnect" | "delete"; connection: Connection; m
   trashRoot: boolean; reading: boolean; preview?: DeletePreview; previewReason?: DeletePreviewReason };
 const folderHref = (c: Connection) => `https://drive.google.com/drive/folders/${encodeURIComponent(c.root_folder_id)}`;
 const folderName = (c: Connection) => c.physical_location.status === "verified" ? c.physical_location.root_name! : c.root_name;
-const registeredLocation = (c: Connection) => c.managed_root.startsWith("/clued-cloud/") ? null : c.managed_root;
+const registeredLocation = (c: Connection) => c.managed_root.startsWith("/whimwren-cloud/") ? null : c.managed_root;
 // One write class per change; each has its own confirmation text (P3 modify, P4 overwrite, P5 destructive,
 // P6 modify_subtree).
 const writeText = {

@@ -64,6 +64,10 @@
       "class": "state",
       "reason": "一次性盘点或迁移留档：盘点完成后不再增长"
     },
+    "whimwren_private.b8_storage_backup_v1": {
+      "class": "state",
+      "reason": "一次性盘点或迁移留档：盘点完成后不再增长"
+    },
     "whimwren_private.binding_retirements_v1": {
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"

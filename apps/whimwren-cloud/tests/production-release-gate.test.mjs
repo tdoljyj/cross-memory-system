@@ -2254,8 +2254,10 @@ test('the capacity gate runs only in migrate mode, before the backup, with the s
   // The sweep reminder never decides the step: its read may fail and it only warns, and only for a registered job that
   // has not succeeded in 48 hours (§12): a database without the job reads 'absent', which is not 0.
   assert.match(step, /\|\| sweep=''/);
-  assert.match(step, /case when not exists \(select 1 from cron\.job where jobname = 'clued-retention-sweep'\) then 'absent'/);
-  assert.match(step, /jobname = 'clued-retention-sweep' and d\.status = 'succeeded' and d\.end_time > now\(\) - interval '48 hours'/);
+  // Whimwren rename B4: the job is renamed to whimwren-retention-sweep by migration 20261225004000; until that
+  // migration has run in production the release reads either name. A follow-up drops the old name.
+  assert.match(step, /case when not exists \(select 1 from cron\.job where jobname in \('whimwren-retention-sweep', 'clued-retention-sweep'\)\) then 'absent'/);
+  assert.match(step, /jobname in \('whimwren-retention-sweep', 'clued-retention-sweep'\) and d\.status = 'succeeded' and d\.end_time > now\(\) - interval '48 hours'/);
   assert.match(step, /\n {10}if \[ "\$sweep" = 0 \]; then\n {12}echo "::warning::[^"\n]+"\n {10}fi\n/);
   assert.ok(step.indexOf("|| sweep=''") < step.indexOf('node scripts/migration-size-gate.mjs'));
 

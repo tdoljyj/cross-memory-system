@@ -16,5 +16,5 @@ export interface RefProjection {
   readonly actual_execution: "NONE";
   readonly m2_qualification: "NOT_ISSUED";
 }
-export const RESOLVE_RPC: "clued_model_dataset_split_resolve_refs_candidate";
+export const RESOLVE_RPC: "whimwren_model_dataset_split_resolve_refs_candidate";
 export function resolveWithExistingBindingRpc(rpc: ExistingBindingRpc, input: unknown, clock?: () => number): Promise<Readonly<RefProjection>>;
