@@ -315,6 +315,21 @@ def classify_node(name: str, probe_jobs: list[dict], active: dict[str, dict], no
     }
 
 
+JIT_SUFFIX = re.compile(r"^(?P<slot>.+)-j\d+$")
+
+
+def slot_of(runner_name: str) -> str:
+    """The pool slot a runner name belongs to.
+
+    A one-job (JIT) runner is named "<slot>-j<digits>"; an old runner is named exactly like its slot. Only a whole slot
+    name before "-j<digits>" counts, so "<slot>0-j1" or "<slot>-0" never fall into the slot. Any other name is returned as is.
+    """
+    match = JIT_SUFFIX.match(runner_name)
+    if match and match.group("slot") in {node["name"] for node in POOL + OTHERS}:
+        return match.group("slot")
+    return runner_name
+
+
 def active_jobs(client: GitHub, limit: int = ACTIVE_RUNS) -> dict[str, dict]:
     """runner_name -> the job it is running now, across every workflow.
 
@@ -330,6 +345,7 @@ def active_jobs(client: GitHub, limit: int = ACTIVE_RUNS) -> dict[str, dict]:
             name = job.get("runner_name")
             if job.get("status") != "in_progress" or not name:
                 continue
+            name = slot_of(name)
             if name not in busy or (busy[name]["own"] and not own):
                 busy[name] = {"workflow": run.get("name"), "job": job.get("name"),
                               "since": job.get("started_at"), "own": own}

@@ -144,6 +144,26 @@ class CluedCiHealthTests(unittest.TestCase):
         self.assertFalse(report["notify_model"])
         self.assertEqual(report["observations"]["runners"]["mode"], "exact-label-heartbeat")
 
+    def test_one_job_runner_name_routes_to_its_slot(self):
+        name = "clued-ci-company-linux-02"
+        job = self.heartbeat_job(1, name, queued=False)
+        job["runner_name"] = name + "-j1765000000"
+        jobs = [self.heartbeat_job(i, n, queued=False) for i, n in enumerate(self.expected, start=2) if n != name] + [job]
+        report = health.build_report(
+            "tdoljyj/cross-memory-system", self.inventory, None, jobs, datetime(2026, 9, 23, 4, 0, tzinfo=timezone.utc))
+        codes = [item["code"] for item in report["anomalies"]]
+        self.assertNotIn("RUNNER_ROUTE_DRIFT", codes)
+        self.assertEqual(report["status"], "HEALTHY")
+
+    def test_a_longer_slot_name_is_still_route_drift(self):
+        name = "clued-ci-company-linux-02"
+        for other in (name + "0-j17", name + "-0", name + "-j", name + "-jx1"):
+            job = self.heartbeat_job(1, name, queued=False)
+            job["runner_name"] = other
+            report = health.build_report(
+                "tdoljyj/cross-memory-system", self.inventory, None, [job], datetime(2026, 9, 23, 4, 0, tzinfo=timezone.utc))
+            self.assertIn("RUNNER_ROUTE_DRIFT", [item["code"] for item in report["anomalies"]], other)
+
     def test_two_slow_exact_route_probes_notify(self):
         name = "clued-ci-company-linux-02"
         jobs = [self.heartbeat_job(1, name), self.heartbeat_job(2, name)]

@@ -43,6 +43,30 @@ export const NON_PR_CONTROL_FILES=freeze({
       "admission-gate": "a38d818cac3e095f0747700e9d206a65a395c3af97728f3230743748b548a1bd",
       "admit": "9cfb9fb59855803c42ba4f554be031265e86425eadc1d2ecdbda74fb1e5c2467"
     }
+  },
+  ".github/workflows/clued-runner-isolation-probe.yml": {
+    "family": "runner_isolation_probe",
+    "workflow_blob": "859b4d6eedf033ceab7016124c02eb7c7c7292df",
+    "source_sha256": "f3763c3b0399257c86ad473576e9dab0222bdaddfdb1f6022f14a2e86ba77ce8",
+    "workflow_definition_sha256": "706291adf8bf1fdb00486be1882305d0398604ba3c6063f76567c62a171a5620",
+    "triggers": [
+      "workflow_dispatch"
+    ],
+    "roles": {
+      "admission-gate": "a38d818cac3e095f0747700e9d206a65a395c3af97728f3230743748b548a1bd",
+      "leave-company-win-01": "c6324ba94180f4ce10e1e8792d3d10fd6b859cdefe76863640f24212d49e65b8",
+      "check-company-win-01": "340a36705cdb1d6b12c85367c28f7bf7367ec58ee7d592cb8ea03d4ee0311ecd",
+      "leave-home-win-01": "f70708caec0144e8ba3873d7b66b75fa03bcf9458769a921f97c4e53210660bb",
+      "check-home-win-01": "3d0e35032996d6226a4c94c1ab1a82fb8c875dac30205c0ecd6af9b1a7ff3f65",
+      "leave-company-linux-01": "3e1cb86ffaaab2589b76ff68cdb0886957d5ebf6fd66a281849341d02c4c49a4",
+      "check-company-linux-01": "5ff5c46e9ba9368e065094757031bd78c470d91c4fdbfdfc2590b14030115ca1",
+      "leave-company-linux-02": "beef1cb97ccf03fa38aaa40963ae0ab6a2844420c01b11ed60671e6cd25715c6",
+      "check-company-linux-02": "1bea3f3f57d43ecb18fd6231591c6bf575e816c2f0c80b448787b433e966ac59",
+      "leave-company-linux-03": "08ab7ce5c0face40989dd047c5ea453352466e38f482ba2abde599a1589f6280",
+      "check-company-linux-03": "3451a440744cad8ba57073242cbdb212a1d5c752eaf41d4063d99d5b5474c672",
+      "leave-company-linux-04": "42b0c9bd567759713130fb4effc5c56eab6651ab08deb97da3e21f8ee99a48bf",
+      "check-company-linux-04": "d2d045a9ce70da0fb308a49fcaa1d65c807975ac91c792a42dfd612a7c10b8d7"
+    }
   }
 });
 const hash=text=>createHash('sha256').update(text).digest('hex');
