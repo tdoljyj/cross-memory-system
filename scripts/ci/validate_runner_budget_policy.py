@@ -439,8 +439,8 @@ LONG_TERM_HOSTED_JOBS = {
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
             "affected-plan": "2942608e7808ba9bea44dc172bd7d640c1402766d37afa1f32881f2d0782a4d3",
-            "affected-part": "f31f6bbb1a000f1437e33d86995360340eaf22433348d3472dff2a8abe4eb071",
-            "affected-part-windows": "8e4b19b16141848110597761ce1798583e99ffdc0b0589ab639d5c450cb7ce81",
+            "affected-part": "70465f0205a0f3f240392add593c368423db84926b73e6b79d596e415febe373",
+            "affected-part-windows": "3e3d143ad8c51639c5a4f2c66c907a3fd025427e07695b42f1dcabbdf9078d9b",
             "affected-tests": "7969532682a705680ba18b07bd9debf07c8416748ea883aa7e6913f75b319dc1"
         }
     },
