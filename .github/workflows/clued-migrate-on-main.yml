@@ -100,6 +100,7 @@ jobs:
       contents: read
       checks: read
       pull-requests: read
+      actions: read
     uses: ./.github/workflows/clued-cloud-production-release.yml
     with:
       mode: migrate
@@ -118,6 +119,7 @@ jobs:
       contents: read
       checks: read
       pull-requests: read
+      actions: read
     uses: ./.github/workflows/clued-cloud-production-release.yml
     with:
       mode: ${{ needs.plan.outputs.release_mode }}

@@ -362,7 +362,10 @@ HOSTED_SCAFFOLD_JOBS = {
 # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (clued-boarding.yml) runs on windows-2025.
 LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
-LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"}
+# Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 2.2): the release recovery workflow runs on the release job's
+# hosted image, so it runs whether or not any node is on duty.
+LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
+                            "clued-cloud-release-recover.yml": "ubuntu-24.04"}
 # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): one job of a long-term hosted workflow on another hosted label: the
 # affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
 # Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
@@ -431,6 +434,17 @@ LONG_TERM_HOSTED_JOBS = {
             "rollback": "31326d0d32d8e384530f2e19f1fb9459f0bf1c7615da7e052f998702066343cf"
         }
     },
+    # Task 6794b63f（PLAN-6794b63f-runner-loss-rollback-20261211 2.2）：发布运行结束而不成功（含 runner 丢失、强制取消）时，
+    # workflow_run 触发的恢复工作流：decide 只读 Actions 判要不要恢复（无环境、无凭据）；recover 在 clued-release 环境、
+    # 与发布同一并发组，把生产 Worker 恢复到最新记录；recover 失败时 halt 停自动发布并告知 Owner。
+    "clued-cloud-release-recover.yml": {
+        "control_sha256": "d6e79bbfe75a9d93c79ca0abda47307b9ef4be652a47e9b90ea58c81f1a38a2b",
+        "jobs": {
+            "decide": "55f16337c61faac5bd18ea3511724f87fec39296ce994083cec92a086e5cc722",
+            "recover": "2788f89ea97f91664b71a1a89c8246ba3f48dd4a79758115b2c77bea9f88bfdf",
+            "halt": "a27d186544bd480410962336b7647e05b89f184aa52df0f14cffe1dfe22d53e0"
+        }
+    },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
     # vulnerabilities (schedule + dispatch, the fixed-title issue "main 依赖漏洞（clued-vuln-scan）").
     "clued-vuln-scan.yml": {
@@ -450,10 +464,12 @@ LOCAL_CALL_TARGET = re.compile(r"\./\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)"
 LOCAL_CALL_JOBS = {
     # 任务 57445713（PLAN-57445713-3c-open §B3）：加 release 调用（按计划的 deploy 或 release 模式，在 migrate 成功或
     # 跳过之后）；migrate 一字不改（was control 277e9255…）。
+    # Task 6794b63f：被调的 release 作业要读 Actions（取上一次发布的版本记录），migrate、release 两个调用加
+    # actions: read，控制段不变（was migrate e9685421… / release 3866910b…）。
     "clued-migrate-on-main.yml": {
         "control_sha256": "30c1de07f145d9640cd8134952058ca3e5a979469da11549b368fd673303292e",
-        "jobs": {"migrate": "e9685421a0e64e22dfa7b053ad7bdb6bcffec1db908b1f71b086108559b5b881",
-                 "release": "3866910be755900132ccf41086d0b3e2812ce0f6c0cc9acf708b201ee05e931f"},
+        "jobs": {"migrate": "ac83f2dcc5912146038584deb7d7d887a531c40d90441689159d56d9aaca0f6d",
+                 "release": "633a5b68071d80319f274f1a5188aaa08fddbd5453968778e9cc59bed04d5af5"},
         "calls": {"migrate": "./.github/workflows/clued-cloud-production-release.yml",
                   "release": "./.github/workflows/clued-cloud-production-release.yml"},
     },
@@ -532,13 +548,16 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # （was 6e7ab6a6… / 控制段不变 / 3f62a0fe…）。
  # Task 57445713（PR-C 返修）：缺门提示改为“查门为什么不在、不要重跑”，依赖安装之后带生产密钥的步骤一律清 BASH_ENV；
  # 遗留债务行逐字不动，控制段不变、作业数不增（was 10a9881d… / 控制段不变 / f7e4d027…）。
+ # Task 6794b63f（PLAN-6794b63f-runner-loss-rollback-20261211 2.2）：release 作业开头先恢复未完成的上一次发布，记录后上传
+ # Worker 版本记录（artifact），作业级 permissions 只读（含 actions: read），时限 165→207；遗留债务行逐字不动，控制段不变、
+ # 作业数不增（was ae4592a4… / 控制段不变 / 1a183e8d…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': 'ae4592a4f99b1d799cc3c54ab64b8ed442e2a87822fd763f64614aef9407a46b',
+                                       'workflow_sha256': '85efdd612a06f83e35e1aa92caedb376c1f917bac7735212806495eae86e94e8',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b',
-                                                     'jobs': {'release': '1a183e8d03e9ca4ee7c23d2e7707d24933b9a6f97deb4d53dac43692aff56947'}}},
+                                                     'jobs': {'release': '6d47eba28eba63662b2bf4186cf14e18a7875fe16753e5f135a89656ab0df760'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',

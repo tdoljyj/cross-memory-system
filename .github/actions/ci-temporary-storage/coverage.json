@@ -392,7 +392,8 @@
             }
           ],
           "retained_artifacts": [
-            "apps/clued-cloud/.sites-runtime/release-evidence/production-preflight.json\napps/clued-cloud/.sites-runtime/release-evidence/currentness-attestation.json\napps/clued-cloud/.sites-runtime/release-evidence/served-agent-contract.json\napps/clued-cloud/.sites-runtime/release-evidence/pdf-extractor.json\napps/clued-cloud/.sites-runtime/release-evidence/connect-build.json\napps/clued-cloud/.sites-runtime/release-evidence/connect-postflight.json\napps/clued-cloud/.sites-runtime/release-evidence/production-postflight.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json\napps/clued-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc\napps/clued-cloud/.sites-runtime/release-evidence/production-backup-manifest.json\napps/clued-cloud/.sites-runtime/release-evidence/production-migrations.json\napps/clued-cloud/.sites-runtime/storage-client-source/registration.json\n",
+            "apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json",
+            "apps/clued-cloud/.sites-runtime/release-evidence/production-preflight.json\napps/clued-cloud/.sites-runtime/release-evidence/currentness-attestation.json\napps/clued-cloud/.sites-runtime/release-evidence/served-agent-contract.json\napps/clued-cloud/.sites-runtime/release-evidence/pdf-extractor.json\napps/clued-cloud/.sites-runtime/release-evidence/connect-build.json\napps/clued-cloud/.sites-runtime/release-evidence/connect-postflight.json\napps/clued-cloud/.sites-runtime/release-evidence/production-postflight.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-recover.json\napps/clued-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc\napps/clued-cloud/.sites-runtime/release-evidence/production-backup-manifest.json\napps/clued-cloud/.sites-runtime/release-evidence/production-migrations.json\napps/clued-cloud/.sites-runtime/storage-client-source/registration.json\n",
             "apps/clued-cloud/.sites-runtime/release-evidence/migrate-halt.json",
             "apps/clued-cloud/.sites-runtime/production-applied/production-applied.json"
           ],
@@ -414,6 +415,60 @@
           "retained_artifacts": [
             "apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json\n"
           ],
+          "persistent_action_caches": []
+        }
+      }
+    },
+    "clued-cloud-release-recover.yml": {
+      "jobs": {
+        "decide": {
+          "mode": "job-temp",
+          "purpose": "judge a completed release run from the Actions API (task 6794b63f)",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "recover": {
+          "mode": "job-temp",
+          "purpose": "Worker recovery after a release cut off after its first deploy (task 6794b63f)",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [
+            "apps/clued-cloud/.sites-runtime/release-evidence/worker-recover.json"
+          ],
+          "persistent_action_caches": []
+        },
+        "halt": {
+          "mode": "job-temp",
+          "purpose": "halt the automatic release when the recovery did not restore (task 6794b63f)",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
           "persistent_action_caches": []
         }
       }

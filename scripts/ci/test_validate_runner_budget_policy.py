@@ -601,10 +601,14 @@ class LongTermHostedTests(unittest.TestCase):
                           ("clued-boarding.yml", "affected-part"), ("clued-boarding.yml", "affected-part-windows"),
                           ("clued-boarding.yml", "affected-tests"), ("clued-vuln-scan.yml", "scan"),
                           ("clued-cloud-production-release.yml", "previous-interfaces"),
-                          ("clued-cloud-production-release.yml", "rollback")})
-        self.assertEqual(report["long_term_hosted_jobs"], 11)
+                          ("clued-cloud-production-release.yml", "rollback"),
+                          # Task 6794b63f: the recovery after a cut-off release, on the release job's hosted image.
+                          ("clued-cloud-release-recover.yml", "decide"), ("clued-cloud-release-recover.yml", "recover"),
+                          ("clued-cloud-release-recover.yml", "halt")})
+        self.assertEqual(report["long_term_hosted_jobs"], 14)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
-                         {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"})
+                         {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
+                          "clued-cloud-release-recover.yml": "ubuntu-24.04"})
         self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
                          {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
                           ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
