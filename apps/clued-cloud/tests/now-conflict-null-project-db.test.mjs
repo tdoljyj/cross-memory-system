@@ -10,15 +10,16 @@ import { newCluster } from "./pg-cluster-fixture.mjs";
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
 
-// BUG-20261002-001: the NOW_CONFLICT check of a project task must not resolve
-// the effective project of Global tasks, whose project_id is null.
+// BUG-20261002-001: a project now-task write must not resolve the effective
+// project of Global tasks. Since 20261206120000 several now Tasks may coexist;
+// the read surface shows the most recently updated one and adds a notice.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString("hex");
 
 
-test("project now-task writes ignore Global now tasks and still detect real conflicts", { timeout: 180000 }, async () => {
+test("several now tasks: writes commit and the read surface shows the most recently updated one with a notice", { timeout: 180000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-now-conflict-"));
   const server = newCluster({
     databaseDir: directory,
@@ -89,27 +90,41 @@ test("project now-task writes ignore Global now tasks and still detect real conf
       assert.equal(result.status, "committed", JSON.stringify(result));
       return result.target_refs[0].id;
     };
-    const nowConflict = (result) => {
-      assert.equal(result.status, "rejected", JSON.stringify(result));
-      assert.equal(result.error_code, "NOW_CONFLICT");
-    };
+    const currentAction = async (scope) => (await admin.query(
+      "select clued_private.authoritative_current_action_v1($1,$2) value", [userId, scope])).rows[0].value;
+    const shown = (action) => [action.status, action.source_refs.map((ref) => ref.id),
+      (action.notices ?? []).map((notice) => [notice.code, notice.count, notice.record_ids])];
 
     // An active Global now task used to make every project now-task write
     // fail with project_redirect_cycle.
     committed(await create("global", "now"));
-    const projectNow = committed(await create(projectScope, "now"));
-    committed(await create(otherScope, "now"));
+    const projectFirst = committed(await create(projectScope, "now"));
+    const otherNow = committed(await create(otherScope, "now"));
+    assert.deepEqual(shown(await currentAction(projectScope)), ["RESOLVED", [projectFirst], []]);
 
-    // Real conflicts are still detected, in a project and in Global.
-    nowConflict(await create(projectScope, "now"));
-    nowConflict(await create("global", "now"));
-    const projectNext = committed(await create(projectScope, "next"));
-    nowConflict(await update(projectScope, projectNext, 1, "now"));
+    // A second now Task is written, in a project and in Global, by create and by update.
+    const projectSecond = committed(await create(projectScope, "now"));
+    committed(await create("global", "now"));
+    const projectThird = committed(await create(projectScope, "next"));
+    committed(await update(projectScope, projectThird, 1, "now"));
 
-    // The update branch skips the Global now task too.
-    committed(await close(projectScope, projectNow, 1));
-    committed(await update(projectScope, projectNext, 1, "now"));
-    committed(await update(projectScope, projectNext, 2, "next"));
+    // The most recently updated now Task is shown, with a notice listing all of them in order.
+    const ranked = await currentAction(projectScope);
+    assert.deepEqual(shown(ranked),
+      ["RESOLVED", [projectThird], [["multiple_now", 3, [projectThird, projectSecond, projectFirst]]]]);
+    assert.deepEqual(await currentAction(projectScope), ranked);
+    assert.deepEqual(shown(await currentAction(otherScope)), ["RESOLVED", [otherNow], []]);
+
+    // Updating another now Task makes it the one shown.
+    committed(await update(projectScope, projectFirst, 1, "next"));
+    committed(await update(projectScope, projectFirst, 2, "now"));
+    assert.deepEqual(shown(await currentAction(projectScope)),
+      ["RESOLVED", [projectFirst], [["multiple_now", 3, [projectFirst, projectThird, projectSecond]]]]);
+
+    // With one now Task left the notice is gone.
+    committed(await close(projectScope, projectSecond, 1));
+    committed(await update(projectScope, projectThird, 2, "next"));
+    assert.deepEqual(shown(await currentAction(projectScope)), ["RESOLVED", [projectFirst], []]);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

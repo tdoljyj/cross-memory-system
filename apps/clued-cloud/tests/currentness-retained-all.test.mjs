@@ -771,24 +771,16 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       JSON.stringify(historicalSearch.results));
     });
 
-    await t.test('T-CUR-32: ambiguous now Tasks expose sources and never pick a winner', async () => {
+    await t.test('T-CUR-32: several now Tasks resolve to the most recently updated one with a notice', async () => {
       const f = await fixture();
-      const p = await f.project('Ambiguous action project');
-      const first = await f.record(p.scope, 'task', 'Now task one',
-        { execution_bucket: 'now', priority: 50 });
-      const second = await f.record(p.scope, 'task', 'Imported task two',
-        { execution_bucket: 'next', priority: 50 });
-      // A legacy imported row can bypass the M1 single-now authoring rule.
-      // The resolver still has to fail closed when it reads this real data.
-      await admin.query('drop index public.clued_now_project_uidx');
-      await admin.query(`update public.clued_memories set
-        type_fields=jsonb_set(type_fields,'{execution_bucket}','"now"'::jsonb),
-        version=version+1,updated_at=now() where id=$1`, [second]);
-      const response = await f.restore(p.scope);
-      assert.equal(response.authoritative_current_action.status, 'AMBIGUOUS');
-      assert.equal(response.effective_next_action, null);
-      assert.deepEqual(new Set(response.authoritative_current_action.source_refs
-        .map((ref) => ref.id)), new Set([first, second]));
+      const p = await f.project('Several now project');
+      const first = await f.record(p.scope, 'task', 'Now task one', { execution_bucket: 'now' });
+      const second = await f.record(p.scope, 'task', 'Now task two', { execution_bucket: 'now' });
+      const action = (await f.restore(p.scope)).authoritative_current_action;
+      assert.equal(action.status, 'RESOLVED', JSON.stringify(action));
+      assert.deepEqual(action.source_refs.map((ref) => ref.id), [second]);
+      assert.equal(action.notices[0].code, 'multiple_now');
+      assert.deepEqual(action.notices[0].record_ids, [second, first]);
     });
 
     await t.test('T-CUR-18: account HTTP and Binding core parity; retired OAuth fails closed', async () => {
