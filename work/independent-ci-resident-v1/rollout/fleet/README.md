@@ -101,7 +101,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 | `FLEET_NODE_UPGRADE_IN_PROGRESS` | 升级代理有操作在途（`op.state`、`op.confirmUrl`） | 等；`WAITING_GRANT` 且没开自动审批时 Owner 批一次 |
 | `FLEET_NODE_ALREADY_AT_THIS_PACKAGE` | 两侧都已是这个包 | 这台做完了 |
 | `FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED` | `--no-request` | 无（演练：也不写 `.wslconfig`，`wslCapacity` 为 `skipped NOT_REQUESTED`） |
-| `FLEET_NODE_UPGRADE_NEEDS_REINSTALL` | 这台不能原地升（`code` 写明：通道变了、Source 引用变了、两侧不是同一个包、Linux 现场与记录不符） | 把该版资产放进一个目录，走第 5 节唯一入口 `fleet-node-<v>.bootstrap.ps1 -From <目录>` |
+| `FLEET_NODE_UPGRADE_NEEDS_REINSTALL` | 这台不能原地升（`code` 写明：通道变了、Source 引用变了、两侧不是同一个包、Linux 现场与记录不符、上次安装留下的本机装后暂停未解除 `NODE_INSTALL_HOLD_NOT_RETURNED`） | 把该版资产放进一个目录，走第 5 节唯一入口 `fleet-node-<v>.bootstrap.ps1 -From <目录>` |
 | `FLEET_NODE_UPGRADE_HAND_OVER_FIRST` | 本机仍当班 | 封存模式等服务端排空交班，单机按第 6 节核实维护资格 |
 | `FLEET_NODE_UPGRADE_PRECHECK_REFUSED` | 预检拒绝但不用重装 | 按 `precheck.advice` |
 | `FLEET_NODE_UPGRADE_REFUSED` | 输入不对（包、接受文件、节点记录） | 按 `code` 改正 |
@@ -341,7 +341,7 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 1. 正式封存后先让备班上报当前包、Windows 和 Linux 身份、近期健康和空闲。
 2. 旧当班完成在途批再交班，随后作为后备保留旧装。新当班主线推进读回成功，或无活满 12 小时且新当班自检通过后，服务端才释放后备。
 3. Broker 发启动许可时复查封存目标、交互入口和当前空闲状态。安装器在 UAC 前查询其它健康节点。摘牌操作匹配目标包、节点与 Binding 代次，且 `install_ready=true` 时才能清理。单机删旧重装需要在同一次 UAC 前提示影响并取得同意。
-4. 安装流程在回岗前经已装恢复门解除装后暂停；服务端据当前包回执、自检和备班状态恢复节点。节点故障导致自动推进暂停时，按[运维手册 §5.1](../../docs/runbook.md#51-当班包不合格或无法核实)处理。
+4. 安装流程在回岗前经已装恢复门解除装后暂停；服务端据当前包回执、自检和备班状态恢复节点。安装进程在解除前死掉留下的本机装后暂停（`state\PAUSED.json` 的 reason 是现行回执版本的 hold-after-install）已过时：自拉、Broker 启动检查和交互入口照常放行重装，目标包的升级入口答 `NODE_INSTALL_HOLD_NOT_RETURNED` 转重装，由下一次重装的 cleanup 清除；别的暂停照旧拒（判定见 `src/install-hold.mjs`）。节点故障导致自动推进暂停时，按[运维手册 §5.1](../../docs/runbook.md#51-当班包不合格或无法核实)处理。
 5. 重试需要再次清理时，读回的 `drain_confirmed_at` 必须覆盖本次摘牌请求。换包后以新 Grant、预检回执和维护 UUID 重新摘牌，沿用同一份受保护的凭据暂存。
 6. 升级器在长操作期间独立更新锁心跳。服务仍在运行而心跳无法核实时，安装入口暂停。服务已停止才可将该升级视为已弃。
 7. 两台同时重装时，先摘牌的备班仍有健康同伴。后摘牌的当班需要在本次 UAC 会话同意停机。服务端记录暂停、两小时截止和恢复动作。窗口内等待两台以同一封存包健康回归。到期后，服务端可从已通过回归验证的节点中恢复一台当班。没有合格节点时列车继续暂停。节点根据服务端读回展示进度。

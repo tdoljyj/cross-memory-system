@@ -10,6 +10,7 @@ import { freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
 import { readSized } from './read-sized.mjs';
+import { ownInstallHold } from './install-hold.mjs';
 import { packageGenerationOf } from './selfcheck.mjs';
 import { fetchFleetReleaseAsset, restoreTransport, sha256File, TRANSPORT } from '../rollout/fleet/fetch.mjs';
 import { deliveryAssetManifestName, deliveryDigests, IMAGE_STORE_TAG, NODE_ENTRY, storeAssetName } from '../rollout/fleet/delivery-assets.mjs';
@@ -335,7 +336,8 @@ export function residentSelfPull({ root, repository, clock = Date.now,
   const requestFile = id => at('broker', 'requests', `${id}.json`);
   const taken = id => at('broker', 'responses', `${id}.taken`);
   const launchChallenge = at('broker', 'responses', 'reinstall-idle.json');
-  const paused = () => fs.access(at('state', 'PAUSED.json')).then(() => true, error => error.code !== 'ENOENT');
+  // 本节点自己的装后暂停已过时，不挡自拉（src/install-hold.mjs）；别的暂停照旧挡。
+  const paused = async () => { const hold = await ownInstallHold(root); return hold.paused && !hold.own; };
   let next = 0;
   let relayed;
   let active;

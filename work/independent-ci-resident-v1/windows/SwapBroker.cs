@@ -1034,6 +1034,23 @@ internal static class FleetPull {
         object item;
         return value!=null && value.TryGetValue(key,out item) ? item as Dictionary<string,object> : null;
     }
+    // 本节点自己的装后暂停（规则同 src/install-hold.mjs，T8 钉住与 install.mjs reasonsOf 一致）：现行回执的 installedPackage.version
+    // 推出的 hold-after-install reason 与 state\PAUSED.json 的 source.reason 相同才算；版本超 80 字符或不合版本格式时不算（照旧拒）。
+    internal static string InstallHoldReason(string version) {
+        if (string.IsNullOrEmpty(version) || version.Length>80 || !Version.IsMatch(version)) return null;
+        return "fleet-node-reinstall-"+Regex.Replace(version.ToLowerInvariant(),"[^a-z0-9-]","-")+"-hold-after-install";
+    }
+    internal static bool OwnInstallHold(string root) {
+        try {
+            var current=ReadJson(Path.Combine(root,"upgrade","current.json"),65536,null);
+            string hash=Renewal.Str(current,"installReceiptSha256");
+            if (!NodeProfileV2.Hash(hash)) return false;
+            var receipt=ReadJson(Path.Combine(root,"install","install-receipt.json"),262144,hash);
+            var paused=ReadJson(Path.Combine(root,"state","PAUSED.json"),65536,null);
+            string reason=InstallHoldReason(Renewal.Str(Child(receipt,"installedPackage"),"version"));
+            return reason!=null && Renewal.Str(Child(paused,"source"),"reason")==reason;
+        } catch (Exception) { return false; }
+    }
     static DateTime Date(Dictionary<string,object> value,string key) {
         DateTimeOffset stamp;
         return DateTimeOffset.TryParse(Renewal.Str(value,key),out stamp) ? stamp.UtcDateTime : DateTime.MinValue;
@@ -1115,7 +1132,7 @@ internal static class FleetPull {
             Renewal.Number(current,"generation")==Renewal.Number(pending,"installGeneration"),"FLEET_GENERATION_CHANGED");
         object busy;
         Renewal.Require(live.FleetTarget.TryGetValue("reinstall_busy",out busy) && Equals(busy,false) &&
-            idle() && !File.Exists(Path.Combine(root,"state","PAUSED.json")),"FLEET_WAITING_FOR_IDLE");
+            idle() && (!File.Exists(Path.Combine(root,"state","PAUSED.json")) || OwnInstallHold(root)),"FLEET_WAITING_FOR_IDLE");
         return current;
     }
     internal static void AuthorizeReinstallLaunch(string root,LaunchRequest request,Func<Renewal.Connection> probe,

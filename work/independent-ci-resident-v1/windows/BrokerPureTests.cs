@@ -95,8 +95,61 @@ public static class BrokerPureTests
         Console.WriteLine("Fleet lock JSON: "+n+" cases");
     }
 
+    // efe16194 T6: CheckLaunch counts the node's own hold-after-install (the reason of its current receipt's installed version) as
+    // idle; any other pause (the Owner's, an older version's hold, an own-version hold whose receipt is not the current one: current.json
+    // and pending name another receipt hash) is still FLEET_WAITING_FOR_IDLE. The own case runs last.
+    static void InstallHoldLaunchCases(string dir) {
+        var check=typeof(FleetPull).GetMethod("CheckLaunch",BindingFlags.Static|BindingFlags.NonPublic);
+        Yes(check!=null,"CheckLaunch callable without host access");
+        var now=new DateTime(2026,12,5,1,0,0,DateTimeKind.Utc);
+        string node="11111111-0000-4000-8000-000000000001", binding="11111111-0000-4000-8000-000000000002";
+        var cases=new[]{ new[]{"no-pause",null,"OK"}, new[]{"owner-pause","owner-maintenance","FLEET_WAITING_FOR_IDLE"},
+            new[]{"older-hold","fleet-node-reinstall-g000035-hold-after-install","FLEET_WAITING_FOR_IDLE"},
+            new[]{"stale-receipt","fleet-node-reinstall-g000036-hold-after-install","FLEET_WAITING_FOR_IDLE"},
+            new[]{"own-hold","fleet-node-reinstall-g000036-hold-after-install","OK"} };
+        foreach (var c in cases) {
+            string root=Path.Combine(dir,"hold-"+c[0]), delivery=Path.Combine(root,"fleet-delivery");
+            foreach (var d in new[]{"install","upgrade","state","fleet-delivery"}) Directory.CreateDirectory(Path.Combine(root,d));
+            string receipt="{\"installedPackage\":{\"version\":\"g000036\"}}";
+            File.WriteAllText(Path.Combine(root,"install","install-receipt.json"),receipt);
+            string receiptSha=c[0]=="stale-receipt" ? new string('d',64) : NodeProfileV2.HashBytes(Encoding.UTF8.GetBytes(receipt));
+            File.WriteAllText(Path.Combine(root,"upgrade","current.json"),"{\"generation\":1,\"installReceiptSha256\":\""+receiptSha+"\"}");
+            if (c[1]!=null) File.WriteAllText(Path.Combine(root,"state","PAUSED.json"),"{\"source\":{\"reason\":\""+c[1]+
+                "\",\"requestSha256\":\""+new string('f',64)+"\"},\"at\":\"2026-12-04T14:34:00.000Z\"}");
+            string fp="{\"repository\":\"fixture/repo\",\"version\":\"g000037\",\"grant_id\":\"22222222-0000-4000-8000-000000000001\","+
+                "\"receipt_id\":\"22222222-0000-4000-8000-000000000002\",\"accepted_at\":\"2026-12-05T00:00:00Z\","+
+                "\"request_sha256\":\""+new string('a',64)+"\",\"archive_sha256\":\""+new string('b',64)+"\",\"acceptance_sha256\":\""+new string('c',64)+"\"}";
+            string pending="{\"contract\":\"clued.independent-ci.fleet-reinstall/1\",\"nodeId\":\""+node+"\",\"bindingId\":\""+binding+
+                "\",\"bindingGeneration\":1,\"installGeneration\":1,\"installReceiptSha256\":\""+receiptSha+
+                "\",\"onDuty\":false,\"hasPeer\":false,\"expiresAt\":\"2026-12-05T01:05:00Z\",\"targetFingerprint\":"+fp+"}";
+            File.WriteAllText(Path.Combine(delivery,"pending.json"),pending);
+            var request=new FleetPull.LaunchRequest { Operation="33333333-0000-4000-8000-000000000001",Nonce="33333333-0000-4000-8000-000000000002",
+                Directory=delivery,Delivery=delivery,Pending=Renewal.Object(pending),PointerHash=Renewal.Digest(pending) };
+            var target=Renewal.Object(fp);
+            target["reinstall_eligible"]=true; target["has_other_healthy"]=false; target["reinstall_busy"]=false;
+            var live=new Renewal.Connection { Node=node,Binding=binding,Generation=1,Expires=now.AddMinutes(5),OnDuty=false,FleetTarget=target };
+            string got;
+            try { check.Invoke(null,new object[]{root,request,live,(Func<bool>)(()=>true),now}); got="OK"; }
+            catch (TargetInvocationException e) {
+                var refusal=e.InnerException as BrokerRefusal;
+                if (refusal==null) throw;
+                got=refusal.Code;
+            }
+            Yes(got==c[2],"install-hold launch "+c[0]+" -> "+got);
+        }
+    }
+
     public static int Main(string[] args)
     {
+        // efe16194 T8: the C# reason of the hold-after-install for each version (null: not this node's own hold, refused as before).
+        if (args.Length>=1 && args[0]=="--install-hold-reason") {
+            var reason=typeof(FleetPull).GetMethod("InstallHoldReason",BindingFlags.Static|BindingFlags.NonPublic);
+            if (reason==null) { Console.WriteLine("\"INSTALL_HOLD_REASON_MISSING\""); return 0; }
+            var reasons=new List<string>();
+            for (int i=1;i<args.Length;i++) reasons.Add((string)reason.Invoke(null,new object[]{args[i]}));
+            Console.WriteLine(new JavaScriptSerializer().Serialize(reasons));
+            return 0;
+        }
         if (args.Length==2 && args[0]=="--fleet-lock-json-fixture") {
             FleetLockCases(File.ReadAllText(args[1]));
             return 0;
@@ -219,6 +272,7 @@ public static class BrokerPureTests
         try
         {
             ProfileConfigCases();
+            InstallHoldLaunchCases(dir);
             var stageCaps=(long[])typeof(SwapBroker).GetField("StageMilliseconds",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
             Yes(stageCaps.Length==12&&stageCaps[10]==60000,"C2-probe-cap");
             Yes(stageCaps[11]==300000&&SwapBroker.RuntimeStageValid(12)&&!SwapBroker.RuntimeStageValid(13)&&!SwapBroker.RuntimeStageValid(0),"revocation-maintenance-cap-and-range");

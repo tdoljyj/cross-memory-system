@@ -11,7 +11,8 @@ import { promisify } from 'node:util';
 import { until } from '../../../../scripts/ci/test-clock-guard.mjs';
 import { acceptanceBytes } from '../../src/fleet-acceptance.mjs';
 import { serviceLoop } from '../../src/service-main.mjs';
-import { LINUX_SCRIPTS, prepareInstall, sourceHashOf } from '../fleet/install.mjs';
+import { LINUX_SCRIPTS, prepareInstall, reasonsOf, sourceHashOf } from '../fleet/install.mjs';
+import { installHoldReason, ownInstallHold } from '../../src/install-hold.mjs';
 import { acceptanceOf, REQUEST_CONTRACT } from '../fleet/publish.mjs';
 import { buildUniversal } from '../fleet/universal.mjs';
 import { CHECKOUT, RES, brokerFixture, fixtureRepo, fleetFacts, git, nodeSite, sha, tempDir } from '../fleet/test/fleet-fixtures.mjs';
@@ -1298,14 +1299,16 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
   const broker = await brokerFixture(t);
   const { residentSelfPull } = await lanes();
   for (const scenario of ['withdrawn', 'replacement', 'binding', 'busy', 'reserve', 'consent', 'task-disabled', 'launch', 'on-duty',
-    'renew-expired', 'renew-binding', 'spent-without-ack', 'recover', 'sweep']) {
+    'renew-expired', 'renew-binding', 'spent-without-ack', 'recover', 'sweep', 'own-install-hold', 'other-pause']) {
     await t.test(scenario, async t => {
       const root = await tempDir(t, 'broker-reinstall');
       const operationId = randomUUID(), requestSha256 = 'a'.repeat(64);
       const grantId = randomUUID(), nodeId = randomUUID(), bindingId = randomUUID();
       const sourceSha256 = 'b'.repeat(64);
       const entry = '# fixture';
-      const receipt = { fleetReinstallEntrySha256: sha(Buffer.from(entry)) };
+      // efe16194 T3：own-install-hold 是本节点上次安装（g000027）留下的装后暂停，other-pause 是更早一代（g000026）的；回执是现行回执。
+      const hold = { 'own-install-hold': 'g000027', 'other-pause': 'g000026' }[scenario];
+      const receipt = { fleetReinstallEntrySha256: sha(Buffer.from(entry)), ...(hold ? { installedPackage: { version: 'g000027' } } : {}) };
       const installReceiptSha256 = sha(json(receipt));
       const targetFingerprint = { repository, version: 'g000028', grant_id: grantId, receipt_id: randomUUID(),
         accepted_at: new Date(now - 1000).toISOString(), request_sha256: requestSha256,
@@ -1333,6 +1336,8 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       await put('fleet-delivery/task.fixture.json', { enabled: scenario !== 'task-disabled' });
       await put('install/install-receipt.json', receipt);
       await put('upgrade/current.json', { generation: 1, installReceiptSha256 });
+      if (hold) await put('state/PAUSED.json', { source: { reason: `fleet-node-reinstall-${hold}-hold-after-install`,
+        requestSha256: 'f'.repeat(64) }, at: new Date(now - 60_000).toISOString() });
       await put(`${opDir}/assets/fixture.json`, {});
       await put(`${claims}/${operationId}.launch.json`, { operationId, nonce: launchNonce, at: observe.at });
       const oldNonce = randomUUID();
@@ -1387,6 +1392,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
         'on-duty': 'OK',
         'task-disabled': 'FLEET_REINSTALL_TASK_READBACK_MISMATCH',
         'renew-expired': 'OK', 'renew-binding': 'FLEET_REINSTALL_BINDING_CHANGED',
+        'own-install-hold': 'OK',
       };
       if (scenario === 'withdrawn') later.fleetTarget = null;
       if (scenario === 'replacement') later.fleetTarget.grant_id = randomUUID();
@@ -1398,7 +1404,13 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       await put('broker/renew-ci-recheck.fixture.json', later);
       await fs.mkdir(path.join(root, 'broker', 'responses'));
       await fs.mkdir(path.join(root, 'broker', 'requests'));
-      await fs.mkdir(path.join(root, 'state'));
+      await fs.mkdir(path.join(root, 'state'), { recursive: true });
+      if (scenario === 'other-pause') {
+        // 别人的暂停：Broker 第一次复核即拒，不发空闲询问，不发许可。
+        assert.equal((await run('launch')).stdout.trim(), 'FLEET_WAITING_FOR_IDLE');
+        await assert.rejects(fs.stat(permit), { code: 'ENOENT' });
+        return;
+      }
       const resident = residentSelfPull({ root, repository, clock: () => now, deliveryRoot: path.join(root, 'fleet-delivery') });
       const running = run('launch');
       let stopped = false;
@@ -1408,16 +1420,182 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
         return stopped || await resident.holdingIdle();
       }, '启动前常驻保留空闲');
       assert.equal(stopped, false, 'Broker 应在收到空闲确认后复核');
-      if (['launch', 'on-duty', 'renew-expired'].includes(scenario)) {
+      if (['launch', 'on-duty', 'renew-expired', 'own-install-hold'].includes(scenario)) {
         await until(() => read(permit).then(value => value.nonce === launchNonce, () => false), 'Broker 许可已发布');
         assert.equal(await resident.holdingIdle(), true, '发布许可仍保持空闲');
         assert.equal((await read(permit)).nonce, launchNonce);
         await put(`${claims}/${operationId}.launched.json`, { operationId, nonce: launchNonce });
       }
       assert.equal((await running).stdout.trim(), expected[scenario]);
-      if (['launch', 'on-duty', 'renew-expired'].includes(scenario)) assert.equal((await run('launch')).stdout.trim(), 'NO_REQUEST');
+      if (['launch', 'on-duty', 'renew-expired', 'own-install-hold'].includes(scenario)) assert.equal((await run('launch')).stdout.trim(), 'NO_REQUEST');
       else if (scenario === 'renew-binding') assert.equal((await read(permit)).nonce, oldNonce);
       else await assert.rejects(fs.stat(permit), { code: 'ENOENT' });
     });
   }
+});
+
+// efe16194：本节点自己的孤儿装后暂停按过时处理。夹具是节点自身的三份文件：回执（installedPackage.version 为现装包 g000036）、
+// 指向它的 current.json、PAUSED.json；目标为第 37 代。只有 reason 等于现装包装后暂停、且回执是现行回执时才算自己的。
+const HOLDS = [
+  { name: '本节点自己的装后暂停', reason: 'fleet-node-reinstall-g000036-hold-after-install', own: true },
+  { name: 'Owner 暂停', reason: 'owner-maintenance', own: false },
+  { name: '第 35 代留下的装后暂停', reason: 'fleet-node-reinstall-g000035-hold-after-install', own: false },
+  { name: '回执不是现行回执', reason: 'fleet-node-reinstall-g000036-hold-after-install', staleReceipt: true, own: false },
+];
+async function installHoldFixture(root, { reason, staleReceipt = false }) {
+  const put = async (file, bytes) => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, bytes);
+  };
+  const receipt = json({ contract: 'clued.independent-ci.resident-install-receipt/6', installedPackage: { version: 'g000036' } });
+  await put(path.join(root, 'install', 'install-receipt.json'), receipt);
+  await put(path.join(root, 'upgrade', 'current.json'), json({ generation: 1,
+    installReceiptSha256: staleReceipt ? sha(Buffer.from('an earlier receipt')) : sha(receipt) }));
+  await put(path.join(root, 'state', 'PAUSED.json'), json({ source: { reason, requestSha256: 'f'.repeat(64) },
+    at: '2026-12-04T14:34:00.000Z' }));
+}
+const holdTime = Date.parse('2026-12-05T01:00:00Z');
+function sealedTarget(version) {
+  const grant = { decision: randomUUID(), receipt: randomUUID(), acceptedAt: '2026-12-05T00:00:00Z' };
+  const request = { contract: REQUEST_CONTRACT, repository, version, commit: 'a'.repeat(40), archive_sha256: 'b'.repeat(64),
+    ciSourceManifestSha256: 'c'.repeat(64), firstInstallKitSha256: 'd'.repeat(64),
+    fleetRefs: { ...fleetFacts(), ownerAuthorizationRef: randomUUID(), publisherQualificationRef: randomUUID(),
+      ownerPackageAcceptanceRef: randomUUID() } };
+  const requestBytes = json(request);
+  const target = { repository, version, grant_id: grant.decision, receipt_id: grant.receipt, accepted_at: '2026-12-05T00:00:00.000000+00:00',
+    archive_sha256: request.archive_sha256, request_sha256: sha(requestBytes),
+    acceptance_sha256: sha(acceptanceBytes(acceptanceOf(request, grant))), other_sources: [],
+    holder_package: { classification: 'legacy', maintenance: 'delisted' }, operation_id: randomUUID(), has_other_healthy: false,
+    install_ready: false, reinstall_eligible: true, reinstall_busy: false };
+  return { target, requestBytes };
+}
+
+test('T1：本节点自己的装后暂停时自拉提交 fleet-pull；Owner 暂停、旧代装后暂停、非现行回执都不提交', async t => {
+  const { residentSelfPull, byTarget, names } = await lanes();
+  for (const hold of HOLDS) await t.test(hold.name, async t => {
+    const root = await tempDir(t, 'install-hold-pull');
+    await installHoldFixture(root, hold);
+    const { target, requestBytes } = sealedTarget('g000037');
+    const put = async (file, bytes) => {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, bytes);
+    };
+    const bundle = byTarget(root, target);
+    await put(path.join(bundle, names(target).request), requestBytes);
+    await put(path.join(bundle, 'ready.json'), json({ grantId: target.grant_id }));
+    await put(path.join(root, 'broker', 'renew-ci.json'), json({ at: new Date(holdTime).toISOString(), onDuty: false, code: null,
+      fleetTarget: target }));
+    const submissions = [];
+    const resident = residentSelfPull({ root, repository, clock: () => holdTime, deliveryRoot: null,
+      submit: async (id, payload) => { submissions.push({ id, payload }); } });
+    await resident.tick({ queueEmpty: true });
+    assert.deepEqual(submissions.map(({ payload }) => payload),
+      hold.own ? [{ kind: 'fleet-pull', grantId: target.grant_id }] : []);
+  });
+});
+
+test('T2：台账为 NEEDS_REINSTALL 且有拒绝凭据时，本节点自己的装后暂停下提交 fleet-reinstall 并确认启动空闲；别人的暂停不提交、不确认', async t => {
+  const { residentSelfPull, targetFingerprint, byTarget } = await lanes();
+  for (const hold of HOLDS) await t.test(hold.name, async t => {
+    const root = await tempDir(t, 'install-hold-reinstall');
+    await installHoldFixture(root, hold);
+    const { target } = sealedTarget('g000037');
+    const fp = targetFingerprint(target);
+    const put = async (file, value) => {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, json(value));
+    };
+    const refusalId = randomUUID();
+    await put(path.join(root, 'state', 'fleet-pull.json'), { targetVersion: target.version, grantId: target.grant_id,
+      phase: 'NEEDS_REINSTALL', code: 'NODE_INSTALL_HOLD_NOT_RETURNED', requestId: null, targetFingerprint: fp,
+      reinstall: { repository, archiveSha256: target.archive_sha256, requestSha256: target.request_sha256,
+        acceptanceSha256: target.acceptance_sha256, refusalId, phase: 'DOWNLOADING' } });
+    await put(path.join(byTarget(root, target), 'reinstall.json'), { targetFingerprint: fp, ready: true });
+    await put(path.join(root, 'broker', 'renew-ci.json'), { at: new Date(holdTime).toISOString(), onDuty: false, code: null,
+      fleetTarget: target });
+    const submissions = [];
+    const resident = residentSelfPull({ root, repository, clock: () => holdTime, deliveryRoot: null,
+      submit: async (id, payload) => { submissions.push({ id, payload }); } });
+    await resident.tick({ queueEmpty: true });
+    assert.deepEqual(submissions.map(({ payload }) => payload),
+      hold.own ? [{ kind: 'fleet-reinstall', grantId: target.grant_id, refusalId }] : []);
+    // Broker 启动前的空闲询问（AuthorizeReinstallLaunch）：自己的装后暂停下执行器不接活，确认空闲。
+    const requestId = randomUUID(), expiresAt = holdTime + 30_000;
+    await put(path.join(root, 'broker', 'responses', 'reinstall-idle.json'), { requestId, operationId: randomUUID(), expiresAt });
+    await put(path.join(root, 'broker', 'responses', `${requestId}.idle`), { requestId, nonce: randomUUID(), expiresAt,
+      targetFingerprint: fp });
+    await fs.mkdir(path.join(root, 'broker', 'requests'), { recursive: true });
+    await resident.confirmIdle({ queueEmpty: true });
+    assert.equal((await read(path.join(root, 'broker', 'requests', `${requestId}.idle`))).idle, hold.own);
+  });
+});
+
+test('T4：执行器因本节点自己的装后暂停处于 PAUSED 时，常驻循环把空闲交给自拉；别人的暂停仍交 null', async t => {
+  for (const hold of HOLDS) await t.test(hold.name, async t => {
+    const root = await tempDir(t, 'install-hold-loop');
+    await installHoldFixture(root, hold);
+    const seen = [];
+    let ticks = 0;
+    await serviceLoop({ exec: { tick: async () => { ticks += 1; return { state: 'PAUSED' }; } }, lock: { touch: async () => {} },
+      sleep: async () => {}, stopRequested: async () => ticks >= 1, acknowledgeStop: async () => {},
+      onLoopException: error => { throw error; }, betweenBatches: async () => {},
+      selfPull: { holdingIdle: async () => false, tick: idle => { seen.push(idle); }, confirmIdle: async idle => { seen.push(idle); }, stop() {} },
+      upgradeIdle: async () => ({ queueEmpty: true }), installHold: () => ownInstallHold(root) });
+    assert.deepEqual(seen, hold.own ? [{ queueEmpty: true }, { queueEmpty: true }] : [null, null]);
+  });
+});
+
+test('T4b：本节点自己的装后暂停下，批间步骤在跑时常驻循环不交空闲（与不暂停时的 BETWEEN_BATCHES_RUNNING 一致）', async t => {
+  const root = await tempDir(t, 'install-hold-between');
+  await installHoldFixture(root, HOLDS[0]);
+  const seen = [];
+  let ticks = 0, finish;
+  const step = new Promise(resolve => { finish = resolve; });
+  await serviceLoop({ exec: { tick: async () => { ticks += 1; return { state: 'PAUSED' }; } }, lock: { touch: async () => {} },
+    sleep: async () => {}, stopRequested: async () => ticks >= 2, acknowledgeStop: async () => {},
+    onLoopException: error => { throw error; }, betweenBatches: () => step, abandonBetweenBatches: () => finish(),
+    selfPull: { holdingIdle: async () => false, tick: idle => { seen.push(idle); }, confirmIdle: async idle => { seen.push(idle); }, stop() {} },
+    upgradeIdle: async () => ({ queueEmpty: true }), installHold: () => ownInstallHold(root) });
+  // 第一拍批间步骤尚未开始，交空闲；第一拍后批间步骤开跑，第二拍不交。
+  assert.deepEqual(seen, [{ queueEmpty: true }, { queueEmpty: true }, null, null]);
+});
+
+test('T8：装后暂停 reason 三语言一致：src、C#、PS 与 install.mjs reasonsOf 同表同值', async t => {
+  // 80 字符以内、合乎版本名的：src、C#、PS 与 install.mjs 相同。其余（超长、含空格、空串）：src、C#、PS 都给 null，ownInstallHold
+  // 即使 PAUSED.json 的 reason 正是 install.mjs 为该版本给的 pause 也判“不是自己的”（照旧拒）。
+  const inside = ['g000036', 'g000037', 'G000040', 'g000041-rc.1', 'v1.2.3+build_7', 'x'.repeat(80)];
+  const outside = [`g${'0'.repeat(80)}`, 'g000036 x', ''];
+  const all = [...inside, ...outside];
+  const expected = all.map(version => inside.includes(version) ? reasonsOf(version).pause : null);
+  await t.test('src/install-hold.mjs', () => {
+    assert.deepEqual(all.map(installHoldReason), expected);
+  });
+  await t.test('src/install-hold.mjs ownInstallHold', async t => {
+    for (const version of all) {
+      const root = await tempDir(t, 'install-hold-reason');
+      const receipt = json({ installedPackage: { version } });
+      await fs.mkdir(path.join(root, 'install'), { recursive: true });
+      await fs.mkdir(path.join(root, 'upgrade'), { recursive: true });
+      await fs.mkdir(path.join(root, 'state'), { recursive: true });
+      await fs.writeFile(path.join(root, 'install', 'install-receipt.json'), receipt);
+      await fs.writeFile(path.join(root, 'upgrade', 'current.json'), json({ generation: 1, installReceiptSha256: sha(receipt) }));
+      await fs.writeFile(path.join(root, 'state', 'PAUSED.json'), json({ source: { reason: reasonsOf(version).pause,
+        requestSha256: 'f'.repeat(64) }, at: '2026-12-04T14:34:00.000Z' }));
+      assert.deepEqual(await ownInstallHold(root), { paused: true, own: inside.includes(version) }, JSON.stringify(version));
+    }
+  });
+  await t.test('windows/SwapBroker.cs', { skip: process.platform !== 'win32' }, async t => {
+    const broker = await brokerFixture(t);
+    const { stdout } = await exec(broker, ['--install-hold-reason', ...all], { windowsHide: true });
+    assert.deepEqual(JSON.parse(stdout), expected, stdout);
+  });
+  await t.test('windows/fleet-reinstall-interactive.ps1', { skip: process.platform !== 'win32' }, async () => {
+    const entry = path.join(RES, 'windows', 'fleet-reinstall-interactive.ps1').replaceAll("'", "''");
+    const script = `. '${entry}'; $out = New-Object System.Collections.ArrayList; `
+      + '$list = $env:CLUED_HOLD_VERSIONS | ConvertFrom-Json; foreach ($v in $list) { [void]$out.Add((Get-FleetInstallHoldReason ([string]$v))) }; '
+      + 'ConvertTo-Json -Compress -InputObject $out.ToArray()';
+    const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true, env: { ...process.env, CLUED_HOLD_VERSIONS: JSON.stringify(all) } });
+    assert.deepEqual(JSON.parse(stdout), expected, stdout);
+  });
 });
