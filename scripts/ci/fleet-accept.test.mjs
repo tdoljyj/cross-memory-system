@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildInput, callDeliveryDatabase, explain, main as acceptMain, qualifyDelivery, renderSummary } from './clued-fleet-accept.mjs';
+import { buildInput, callDeliveryDatabase, explain, main as acceptMain, qualifyDelivery, renderSummary } from './whimwren-fleet-accept.mjs';
 import { noticeOf } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { DESK_INSTALL_CODES, DESK_NODE_CODES, DESK_NODE_ID, DESK_PROBE, DESK_VHDX, deskFacts, deskRow }
   from '../../work/independent-ci-resident-v1/rollout/fleet/test/fixtures/ringwalk-desk-20261210.mjs';
@@ -54,7 +54,7 @@ test('门的输入里的 commit 不是这次的 commit 时整条不填：门只�
 
 // Whimwren 改名（B4，数据库合约名）：已发布的请求按 sha256 钉在 Release 上，永远是旧名；新包的请求以后写新名。两个名字都收，别的名字拒。
 test('改名过渡：接受请求的合约名新旧都收，第三个名字拒', async () => {
-  const { REQUEST_CONTRACTS } = await import('./clued-fleet-accept.mjs');
+  const { REQUEST_CONTRACTS } = await import('./whimwren-fleet-accept.mjs');
   assert.deepEqual(REQUEST_CONTRACTS, ['clued.independent-ci.fleet-node-acceptance-request/1', 'whimwren.independent-ci.fleet-node-acceptance-request/1']);
   for (const [contract, ok] of [[REQUEST_CONTRACTS[1], true], ['other.independent-ci.fleet-node-acceptance-request/1', false]]) {
     const r = release('g000022');

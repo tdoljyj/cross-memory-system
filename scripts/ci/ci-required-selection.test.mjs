@@ -3125,7 +3125,7 @@ test('a local --run without a base commit runs its suite', async (t) => {
 // The release door flow test runs the release workflow's steps and the grant script against a database, so a change to
 // either runs it (FABLE-release-identity-autonomous-20261119 §3.1 tests 8 to 12).
 test('the release workflow and its grant script select the release door flow database test', () => {
-  for (const file of ['.github/workflows/whimwren-cloud-production-release.yml', 'scripts/ci/clued-release-door.mjs',
+  for (const file of ['.github/workflows/whimwren-cloud-production-release.yml', 'scripts/ci/whimwren-release-door.mjs',
     'apps/clued-cloud/tests/production-release-door-flow-db.test.mjs', 'apps/clued-cloud/tests/release-door-psql-fixture.mjs']) {
     assert.deepEqual(selectSuites('migration-verify', [file], 'linux').suites, ['production-schema'], file);
   }
@@ -3898,7 +3898,7 @@ function clockTree(t, { grow }) {
 // The real command line. Its other commands need the whole repository: the loader answers them as passed without running
 // them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives). pass names
 // the commands answered so; the one a case judges stays out of it (the ledger check needs apps/clued-cloud, which these trees lack).
-function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|clued-release-door|whimwren-rename-coverage|runner_budget_policy|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
+function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|(?:clued|whimwren)-release-door|whimwren-rename-coverage|runner_budget_policy|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
   t.after(() => removeTestDirectory(dir));
   const loader = path.join(dir, 'loader.mjs');
@@ -4039,7 +4039,7 @@ function coverageTree(t, { orphan }) {
 }
 
 test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the coverage check; the same tree without it passes', (t) => {
-  const pass = /main-entry-realpath|test-output-capture|clued-release-door|whimwren-rename-coverage|runner_budget_policy|test-clock-scan|ledger:verify|node-version-vocabulary/;
+  const pass = /main-entry-realpath|test-output-capture|(?:clued|whimwren)-release-door|whimwren-rename-coverage|runner_budget_policy|test-clock-scan|ledger:verify|node-version-vocabulary/;
   // Green first: the fixture alone passes, so the red below is the orphan's, not an incomplete tree's.
   const clean = coverageTree(t, { orphan: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
@@ -4076,7 +4076,7 @@ function vocabularyTree(t, { forbidden }) {
   fixtureWrite(root, `${resident}/config/naming-vocabulary.json`, JSON.stringify({ contract: 'clued.independent-ci.naming-vocabulary/1', scan: { migrationsFrom: '20261213120001' },
     forbidden: [{ id: 'word', pattern: word, flags: 'i', meaning: 'fixture' }], unrelated: [], legacy: [], pending: {} }));
   fixtureWrite(root, `${resident}/src/a.mjs`, 'export const a = 1;\n');
-  for (const file of ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/whimwren-cloud-production-release.yml', '.github/actions/ci-temporary-storage/coverage.json',
+  for (const file of ['scripts/ci/whimwren-fleet-accept.mjs', '.github/workflows/whimwren-cloud-production-release.yml', '.github/actions/ci-temporary-storage/coverage.json',
     'apps/clued-cloud/app/merge-queue/a.mjs', 'apps/clued-cloud/supabase/migrations/README.md']) fixtureWrite(root, file, 'ok\n');
   fixtureWrite(root, 'apps/clued-cloud/tests/fleet-x.test.mjs', forbidden ? `const x = '${word}';\n` : 'const x = 1;\n');
   fixtureGit(root, 'init', '--quiet');
@@ -4086,7 +4086,7 @@ function vocabularyTree(t, { forbidden }) {
 }
 
 test('62b35764 prepush: a forbidden word in a scanned file is a red 1 naming the vocabulary test; the same tree without it passes; no --base is not a red', (t) => {
-  const pass = /main-entry-realpath|test-output-capture|clued-release-door|whimwren-rename-coverage|runner_budget_policy|check-tests-covered|test-clock-scan|ledger:verify/;
+  const pass = /main-entry-realpath|test-output-capture|(?:clued|whimwren)-release-door|whimwren-rename-coverage|runner_budget_policy|check-tests-covered|test-clock-scan|ledger:verify/;
   const clean = vocabularyTree(t, { forbidden: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
   assert.equal(green.status, 0, green.text);

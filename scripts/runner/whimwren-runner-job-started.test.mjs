@@ -1377,15 +1377,6 @@ test("runner hook (Decision d8bc893c): with its read-only App configured, the ho
   assert.match((await decideWith({}, { [MINT]: { status: 201, body: {} } })).error, /returned no installation token/);
 });
 
-// B7 rename: loaders 1.0.0, installed on runners before the rename, read main's scripts/runner/clued-runner-job-started.mjs and
-// run it from memory (a data: URL, so it cannot import a thin shim). Main keeps that old name as an exact copy of the hook until
-// every runner has loader 1.1.0 (whimwren-runner-job-started.mjs first, the old name after a 404); B8 deletes the copy.
-test("the old hook name is a byte-for-byte copy of whimwren-runner-job-started.mjs", () => {
-  const current = fs.readFileSync(new URL("./whimwren-runner-job-started.mjs", import.meta.url));
-  const old = fs.readFileSync(new URL("./clued-runner-job-started.mjs", import.meta.url));
-  assert.ok(current.equals(old), "copy scripts/runner/whimwren-runner-job-started.mjs over scripts/runner/clued-runner-job-started.mjs");
-});
-
 // Whimwren rename B4: the hook App is read under WHIMWREN_RUNNER_HOOK_APP_ID / _APP_KEY_FILE first; the old
 // CLUED_RUNNER_HOOK_APP_ID / _APP_KEY_FILE names are still read, because runner machines still set only those.
 test("runner hook App settings: new WHIMWREN_ names first, old CLUED_ names still read", async () => {
@@ -1465,7 +1456,7 @@ test("the hook component is the file runners load from main; the earlier immutab
   assert.equal(COMPONENT_VERSION, "1.0.14");
   const manifest = JSON.parse(fs.readFileSync(new URL("../../config/whimwren-components.json", import.meta.url), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-job-started");
-  assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"], "whimwren-runner-job-started.mjs"]);
+  assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["whimwren-runner-job-started.mjs"], "whimwren-runner-job-started.mjs"]);
   for (const [name, version] of [["required-tests-late-admission-v1", "1.0.3"], ["work-handover-native-admission-retry-v1", "1.0.2"], ["work-handover-native-admission-v1", "1.0.1"]]) {
     const earlier = fs.readFileSync(new URL(`./whimwren-runner-job-started.${name}.mjs`, import.meta.url), "utf8");
     assert.ok(earlier.includes(`export const COMPONENT_VERSION = "${version}";`), name);
@@ -2147,7 +2138,7 @@ test('B7-1a 暂存引用双认：新分支名 whimwren-train/staging 的 S、新
 
 // B7-2：代次引用先新后旧（与落地端口一致）。两条都在时只读新名；新名不在才读旧名。
 test('B7-2 generation 引用先新后旧：新旧都在只读新名，新名不在才读旧名', async () => {
-  const { TRAIN_GENERATION_REFS } = await import('./clued-runner-job-started.mjs');
+  const { TRAIN_GENERATION_REFS } = await import('./whimwren-runner-job-started.mjs');
   assert.deepEqual([...TRAIN_GENERATION_REFS], ['refs/heads/whimwren-train/generation', 'refs/heads/clued-train/generation']);
   const both = stagingScript();
   both[NEW_GENERATION_REF] = { body: { ref: 'refs/heads/whimwren-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } };

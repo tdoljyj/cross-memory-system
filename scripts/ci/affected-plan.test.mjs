@@ -634,7 +634,7 @@ const SECONDS_1660_WIN = {
     'ci-required-selection-candidate': 18, 'ci-required-selection-flaky': 35, 'ci-required-selection-lanes': 5,
     'ci-required-selection-timeout': 82, 'ci-required-selection-toolchain': 1, 'ci-required-selection': 244,
     'clued-independent-supervisor': 2, 'clued-merge-slot-ci': 5, 'clued-production-release-rollback-cancel': 1,
-    'clued-release-door': 1, 'clued-tree-reuse': 1, 'clued-work-admission': 27, 'local-verify-concurrency': 44,
+    'whimwren-release-door': 1, 'clued-tree-reuse': 1, 'clued-work-admission': 27, 'local-verify-concurrency': 44,
     'local-verify': 11, 'merge-admission-policy-file': 1, 'merge-admission-policy': 11, 'targeted-remote': 7,
   }),
   ...under('scripts/runner/', {

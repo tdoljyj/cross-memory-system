@@ -171,6 +171,10 @@ test('fixed retirement snapshot authenticates historical objects while the indep
   // External2 退役：native617 入口脚本和策略文件已删除。冻结快照仍记它们的旧 blob（历史不改），同样只核对文件已不在、历史 blob 可取出。
   const retiredExternal2=new Set(['scripts/ci/clued-handover-native-entry.mjs','config/clued-handover-native-entry-policy.json']);
   for(const name of retiredExternal2)assert.ok(Object.hasOwn(pins,name),'RETIRED_EXTERNAL2_NOT_PINNED:'+name);
+  // Whimwren 改名 B4（第三轮）：6 台 runner 都是加载器 1.3.0，只读 whimwren-runner-job-started.mjs，旧名逐字节副本已删除。
+  // 冻结快照仍记它的旧 blob（历史不改），这里只核对：文件已不在，历史 blob 仍可从 git 取出，且仍是下面钉死的 1.0.2 字节和 sha256。
+  const retiredInB4R3=new Set(['scripts/runner/clued-runner-job-started.mjs']);
+  for(const name of retiredInB4R3)assert.ok(Object.hasOwn(pins,name),'RETIRED_IN_B4_R3_NOT_PINNED:'+name);
   for(const [name,blob]of Object.entries(pins)){
     if(retiredInB7.has(name)||retiredExternal2.has(name)){
       for(const gone of [name,renamedAway[name]].filter(Boolean))assert.equal(fs.existsSync(new URL(gone,root)),false,gone);
@@ -178,7 +182,6 @@ test('fixed retirement snapshot authenticates historical objects while the indep
       assert.equal(workflowBlob(historical),blob,name);
       continue;
     }
-    const current=fs.readFileSync(new URL(renamedAway[name]??name,root),'utf8');
     const historicalPins={
       'scripts/ci/clued-work-admission.mjs':['b6d65b5987aed5442ddb89087950c2c4369644f2','543c1ca9ea4d56cd4c517e9e45ab054bc2ee75795c1140b30161ead3744d5db5'],
       'scripts/ci/clued-merge-slot-ci.mjs':['b26a73bc6e05c4917d236a15e62b5ff01955f7b0','b0bd6da8c83353e74bd82ac8df471ee1f6ee16a2182888a8e5c702f43f5aa235'],
@@ -196,6 +199,17 @@ test('fixed retirement snapshot authenticates historical objects while the indep
       // Runner hook 1.0.2 (work-handover-native-admission-retry-v1); 1.0.3 admits the first attempt that runs after a late Native admission (defect B).
       'scripts/runner/clued-runner-job-started.mjs':['263c9f53b42c66c385fdb808345170ead9462ccf','c86615e82626ce2e641263a58be470de4fb0397c6fbc32e07d3bfb63c147b912'],
     };
+    if(retiredInB4R3.has(name)){
+      assert.equal(fs.existsSync(new URL(name,root)),false,name);
+      assert.ok(Object.hasOwn(historicalPins,name),'RETIRED_IN_B4_R3_NOT_FROZEN:'+name);
+      const [frozenBlob,frozenSha]=historicalPins[name];
+      assert.equal(blob,frozenBlob,name);
+      const historical=execFileSync('git',['cat-file','blob',blob],{cwd:fileURLToPath(root),maxBuffer:4*1024*1024});
+      assert.equal(workflowBlob(historical),blob,name);
+      assert.equal(createHash('sha256').update(historical).digest('hex'),frozenSha,name);
+      continue;
+    }
+    const current=fs.readFileSync(new URL(renamedAway[name]??name,root),'utf8');
     if(Object.hasOwn(historicalPins,name)){
       // These fixed objects retain their original bytes and qualification scope.
       // Subsequent consumers are checked independently against today's registry.

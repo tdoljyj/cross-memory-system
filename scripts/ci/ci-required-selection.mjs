@@ -370,7 +370,7 @@ export const SUITES = {
       // sync script imports its generated client, scripts/generated/drill-pg.mjs).
       'apps/clued-cloud/scripts/drill-test-sync.mjs', 'apps/clued-cloud/scripts/generated/drill-pg.mjs', 'apps/clued-cloud/scripts/release-migration-compat.mjs',
       // The release door flow test runs the release workflow steps and the grant script (FABLE-release-identity-autonomous §3.1).
-      '.github/workflows/whimwren-cloud-production-release.yml', 'scripts/ci/clued-release-door.mjs',
+      '.github/workflows/whimwren-cloud-production-release.yml', 'scripts/ci/whimwren-release-door.mjs',
       'work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs',
       'apps/clued-cloud/tests/production-schema-drift.test.mjs', ...MIGRATION_DB_TESTS, ...AUTHORIZATION_DB_TESTS, ...MIGRATION_DB_TEST_INPUTS, 'apps/clued-cloud/package.json',
       'apps/clued-cloud/package-lock.json',
@@ -513,7 +513,7 @@ export const SUITE_COMMANDS = {
   ],
   'admission-self-tests': [{ cwd: '.', known: 'admission-self-tests', argv: ['node', '--test',
     'scripts/ci/whimwren-work-admission.test.mjs', 'scripts/ci/merge-admission-policy.test.mjs',
-    'scripts/ci/merge-admission-policy-file.test.mjs', 'scripts/ci/clued-release-door.test.mjs', 'scripts/ci/whimwren-production-release-rollback-cancel.test.mjs',
+    'scripts/ci/merge-admission-policy-file.test.mjs', 'scripts/ci/whimwren-release-door.test.mjs', 'scripts/ci/whimwren-production-release-rollback-cancel.test.mjs',
     'scripts/runner/whimwren-runner-job-started.test.mjs', 'scripts/runner/whimwren-runner-hook-loader.test.mjs', 'scripts/runner/install-hook-loader.test.mjs', 'scripts/ci/whimwren-merge-slot-ci.test.mjs', 'scripts/ci/whimwren-tree-reuse.test.mjs'] }],
   // Stale pinned registries fail clued-cloud-tests 16 minutes in; this says so in seconds and names the command that fixes each.
   'pinned-registries': [
@@ -602,7 +602,7 @@ export const SUITE_COMMANDS = {
 export const REPO_GUARD_TESTS = [
   'scripts/ci/main-entry-realpath.test.mjs',
   'scripts/ci/test-output-capture.test.mjs',
-  'scripts/ci/clued-release-door.test.mjs',
+  'scripts/ci/whimwren-release-door.test.mjs',
   // Whimwren rename B1 (Task 489152fa): every old-name occurrence in the repository has a row in the rename map.
   'scripts/whimwren-rename-coverage.test.mjs',
 ];

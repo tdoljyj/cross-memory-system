@@ -385,7 +385,7 @@ jobs:
           node scripts/ci/ci-deps.mjs install "$CLOUD_APP"
           node "$CLOUD_APP/node_modules/esbuild/bin/esbuild" "$CLOUD_APP/worker/continuity.ts" \
             --bundle --platform=node --format=esm --external:js-tiktoken/* \
-            --define:__CLUED_BUILD_SHA__="\"$CANDIDATE\"" --outfile="$RUNNER_TEMP/contract-bootstrap.mjs"
+            --define:__WHIMWREN_BUILD_SHA__="\"$CANDIDATE\"" --outfile="$RUNNER_TEMP/contract-bootstrap.mjs"
       - name: Render all actual and synthetic contract parts
         run: node "$CLOUD_APP/scripts/render-agent-contract-budget.mjs" --worker-module "$RUNNER_TEMP/contract-bootstrap.mjs" --output "$RUNNER_TEMP/contract-responses.json"
       - name: Enforce placement and one-time production gate

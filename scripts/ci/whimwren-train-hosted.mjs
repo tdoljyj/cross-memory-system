@@ -1019,7 +1019,7 @@ export function hostedRunId(env) {
 
 async function installationOf(fetchImpl, repository, jwt) {
   const response = await fetchImpl(`https://api.github.com/repos/${repository}/installation`, { headers: { accept: 'application/vnd.github+json',
-    authorization: `Bearer ${jwt}`, 'x-github-api-version': '2022-11-28', 'user-agent': 'clued-train-hosted' } });
+    authorization: `Bearer ${jwt}`, 'x-github-api-version': '2022-11-28', 'user-agent': 'whimwren-train-hosted' } });
   const body = response.status === 200 ? await response.json() : null;
   if (!(Number.isSafeInteger(body?.id) && body.id > 0)) fail(`hosted_train_installation_unavailable:${response.status}`);
   return body.id;
@@ -1031,7 +1031,7 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
     fail('actions_port_configuration_refused');
   const root = `https://api.github.com/repos/${repository}`;
   const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json',
-    'x-github-api-version': '2022-11-28', 'user-agent': 'clued-train-hosted' };
+    'x-github-api-version': '2022-11-28', 'user-agent': 'whimwren-train-hosted' };
   const request = async (route, options = {}) => {
     if (!route.startsWith('/') || route.includes('..')) fail('invalid_actions_route');
     const response = await fetchImpl(`${root}${route}`, { ...options, headers });
@@ -1063,7 +1063,7 @@ const HOSTED_STAGING_REF = HOSTED_STAGING_REFS[1];
 const NODE_STAGING_REF = NODE_STAGING_REFS[1];
 const LEGACY_NODE_STAGING_REF = NODE_STAGING_REFS[0];
 const githubHeaders = token => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
-  'user-agent': 'clued-train-hosted' });
+  'user-agent': 'whimwren-train-hosted' });
 const clip = value => String(value).slice(0, 200);
 
 // 可见性：先读本拍事件的 repository.visibility，没有再用工作流令牌读仓库对象；都读不到报 null（落点按公开）。
@@ -1271,13 +1271,13 @@ if (import.meta.main) {
   main().then(result => {
     const failure = hostedTickFailure(result);
     if (failure) {
-      console.error(`clued-train-hosted: ${failure}`);
+      console.error(`whimwren-train-hosted: ${failure}`);
       process.exitCode = 1;
     } else if (result.stage10 === 'TRAIN_SOURCE_UNREADABLE') console.log('clued-train-hosted: train_standby:main_ruleset_unidentified');
   }, error => {
     // 块 A 独审返修 2：抛错那一拍已做的带起（结论挂在错误上）也进本拍日志。
     if (Array.isArray(error?.bringUps) && error.bringUps.length) console.log(JSON.stringify({ bringUps: error.bringUps }));
-    console.error(`clued-train-hosted: ${String(error?.code ?? error?.message ?? error)}`);
+    console.error(`whimwren-train-hosted: ${String(error?.code ?? error?.message ?? error)}`);
     process.exitCode = 1;
   });
 }

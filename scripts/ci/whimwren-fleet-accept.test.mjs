@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { explain } from './clued-fleet-accept.mjs';
+import { explain } from './whimwren-fleet-accept.mjs';
 
-const SOURCE = fs.readFileSync(path.join(import.meta.dirname, 'clued-fleet-accept.mjs'), 'utf8');
+const SOURCE = fs.readFileSync(path.join(import.meta.dirname, 'whimwren-fleet-accept.mjs'), 'utf8');
 
 test('fleet-accept 源码不再直连 clued_private', () => {
   assert.ok(!SOURCE.includes('clued_private'), '源码里仍写着 clued_private（B8-M 会删掉旧 schema 的函数）');

@@ -14,7 +14,7 @@ export async function appRequest(fetchImpl, env, method, route, bearer, body) {
       accept: "application/vnd.github+json",
       authorization: `Bearer ${bearer}`,
       "x-github-api-version": "2022-11-28",
-      "user-agent": "clued-merge-executor",
+      "user-agent": "whimwren-merge-executor",
       ...(body ? { "content-type": "application/json" } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),

@@ -248,7 +248,7 @@ def git_tree(root: Path, revision: str) -> dict[str, Blob]:
 
 def production_bootstrap() -> dict:
     request = Request(PRODUCTION_BOOTSTRAP, headers={
-        "accept": "application/json", "user-agent": "clued-contract-placement/1",
+        "accept": "application/json", "user-agent": "whimwren-contract-placement/1",
     })
     with urlopen(request, timeout=20) as response:
         data = response.read(100_001)

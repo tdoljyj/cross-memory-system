@@ -184,9 +184,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "check":
             problems = check(args.ref)
             for problem in problems:
-                print(f"clued-release-tags: {problem}", file=sys.stderr)
+                print(f"whimwren-release-tags: {problem}", file=sys.stderr)
             if not problems:
-                print("clued-release-tags: VERSION and its tag agree")
+                print("whimwren-release-tags: VERSION and its tag agree")
             return 1 if problems else 0
         if args.command == "product":
             plan = product_plan(args.ref)
@@ -200,14 +200,14 @@ def main(argv: list[str] | None = None) -> int:
             jobs = github(f"/actions/runs/{args.run_id}/jobs?per_page=100", token, repository).get("jobs", [])
             plan = release_plan(run, jobs)
             if plan is None:
-                print(f"clued-release-tags: run {args.run_id} did not deploy; no release tag")
+                print(f"whimwren-release-tags: run {args.run_id} did not deploy; no release tag")
                 return 0
-        print(f"clued-release-tags: {plan.name} -> {plan.target}\n{plan.message}")
+        print(f"whimwren-release-tags: {plan.name} -> {plan.target}\n{plan.message}")
         if args.apply:
-            print(f"clued-release-tags: {apply(plan, push=True)}")
+            print(f"whimwren-release-tags: {apply(plan, push=True)}")
         return 0
     except TagError as error:
-        print(f"clued-release-tags: {error}", file=sys.stderr)
+        print(f"whimwren-release-tags: {error}", file=sys.stderr)
         return 1
 
 

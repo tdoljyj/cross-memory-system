@@ -177,7 +177,7 @@ jobs:
         shell: bash
         env:
           NODE_OPTIONS: ''
-        run: node scripts/ci/clued-fleet-accept.mjs previous-interfaces
+        run: node scripts/ci/whimwren-fleet-accept.mjs previous-interfaces
   release:
     # A called migrate holds the release lock here (the workflow's group, above, holds it for every other run).
     concurrency:
@@ -363,7 +363,7 @@ jobs:
         run: |
           set -euo pipefail
           database_url=$(node -e 'let url; try { url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL) } catch { console.error("::error::WHIMWREN_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
-          CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/clued-fleet-accept.mjs record-interfaces
+          CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/whimwren-fleet-accept.mjs record-interfaces
       - name: Read the fleet migration prerequisites
         if: ${{ !cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
@@ -590,14 +590,14 @@ jobs:
           database_url=$(node -e 'const url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           psql() { docker run --rm -i --user "$(id -u):$(id -g)" -e DATABASE_URL="$database_url" \
             -v "$PWD:/work:ro" -w /work postgres:17-alpine psql "$database_url" -v ON_ERROR_STOP=1 -X "$@"; }
-          grant() { node ../../scripts/ci/clued-release-door.mjs "$@"; }
+          grant() { node ../../scripts/ci/whimwren-release-door.mjs "$@"; }
           door_call() { psql -q -tA -v VERBOSITY=terse \
             -c "create temp table door_input(line text)" \
             -c "copy door_input(line) from stdin with (format csv, delimiter e'\x01', quote e'\x02')" \
             -c "select clued_private.release_door_v1(line::jsonb)::text from door_input"; }
           door_input=$(grant input --mode migrate)
           door=$(psql -tA -c "select to_regprocedure('clued_private.release_door_v1(jsonb)') is not null")
-          err=$(mktemp "$RUNNER_TEMP/clued-release-door-XXXXXX")
+          err=$(mktemp "$RUNNER_TEMP/whimwren-release-door-XXXXXX")
           trap 'rm -- "$err"' EXIT
           applied='[]'
           first=yes
@@ -745,7 +745,7 @@ jobs:
           FLEET_ACCEPTANCE_SHA256: ${{ inputs.fleet_acceptance_sha256 }}
         run: |
           set -euo pipefail
-          node scripts/ci/clued-fleet-accept.mjs input > "$RUNNER_TEMP/clued-fleet-accept-input.json"
+          node scripts/ci/whimwren-fleet-accept.mjs input > "$RUNNER_TEMP/whimwren-fleet-accept-input.json"
       - name: Open the Owner request to accept the package
         if: ${{ inputs.mode == 'fleet-accept' }}
         timeout-minutes: 3
@@ -757,7 +757,7 @@ jobs:
         run: |
           set -euo pipefail
           database_url=$(node -e 'let url; try { url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL) } catch { console.error("::error::WHIMWREN_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
-          delivery=$(node -e 'const input = JSON.parse(require("node:fs").readFileSync(process.argv[1])); process.stdout.write(input.delivery ? "yes" : "no")' "$RUNNER_TEMP/clued-fleet-accept-input.json")
+          delivery=$(node -e 'const input = JSON.parse(require("node:fs").readFileSync(process.argv[1])); process.stdout.write(input.delivery ? "yes" : "no")' "$RUNNER_TEMP/whimwren-fleet-accept-input.json")
           # 25282558: the delivery branch walks each node's facts through the candidate's package-lifecycle.ps1 under pwsh
           # (the hosted ubuntu image has it); without pwsh it refuses here, named, instead of failing inside the walk.
           if [ "$delivery" = yes ] && ! command -v pwsh > /dev/null; then
@@ -765,11 +765,11 @@ jobs:
             exit 1
           fi
           if [ "$delivery" = yes ]; then
-            CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/clued-fleet-accept.mjs delivery < "$RUNNER_TEMP/clued-fleet-accept-input.json"
+            CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/whimwren-fleet-accept.mjs delivery < "$RUNNER_TEMP/whimwren-fleet-accept-input.json"
             exit
           fi
           psql() { docker run --rm -i --user "$(id -u):$(id -g)" postgres:17-alpine psql "$database_url" -v ON_ERROR_STOP=1 -X "$@"; }
-          err=$(mktemp "$RUNNER_TEMP/clued-fleet-accept-XXXXXX")
+          err=$(mktemp "$RUNNER_TEMP/whimwren-fleet-accept-XXXXXX")
           trap 'rm -f -- "$err"' EXIT
           # The door comes with a migration; say so plainly when it is not there yet.
           door=$(psql -q -tA -c "select to_regprocedure('clued_private.fleet_accept_door_v1(jsonb)') is not null" 2>"$err") || true
@@ -781,9 +781,9 @@ jobs:
             -c "create temp table door_input(line text)" \
             -c "copy door_input(line) from stdin with (format csv, delimiter e'\x01', quote e'\x02')" \
             -c "select clued_private.fleet_accept_door_v1(line::jsonb)::text from door_input" \
-            < "$RUNNER_TEMP/clued-fleet-accept-input.json" 2>"$err") || true
+            < "$RUNNER_TEMP/whimwren-fleet-accept-input.json" 2>"$err") || true
           cat -- "$err" >&2
-          printf '%s\n' "$answer" | node scripts/ci/clued-fleet-accept.mjs report --error-file "$err"
+          printf '%s\n' "$answer" | node scripts/ci/whimwren-fleet-accept.mjs report --error-file "$err"
       # b9f75f0e: before any dependency code runs, resolve node through the clean
       # PATH and write it to a step output (later steps cannot rewrite outputs;
       # a GITHUB_ENV variable they can). The token steps call "$WHIMWREN_NODE_BIN".
@@ -954,14 +954,14 @@ jobs:
           set -euo pipefail
           database_url=$(node -e 'let url; try { url = new URL(process.env.WHIMWREN_MIGRATION_DATABASE_URL) } catch { console.error("::error::WHIMWREN_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           psql() { docker run --rm -i --user "$(id -u):$(id -g)" postgres:17-alpine psql "$database_url" -v ON_ERROR_STOP=1 -X "$@"; }
-          err=$(mktemp "$RUNNER_TEMP/clued-release-door-XXXXXX")
+          err=$(mktemp "$RUNNER_TEMP/whimwren-release-door-XXXXXX")
           trap 'rm -f -- "$err"' EXIT
-          answer=$(node scripts/ci/clued-release-door.mjs input --mode deploy | psql -q -tA -v VERBOSITY=terse \
+          answer=$(node scripts/ci/whimwren-release-door.mjs input --mode deploy | psql -q -tA -v VERBOSITY=terse \
             -c "create temp table door_input(line text)" \
             -c "copy door_input(line) from stdin with (format csv, delimiter e'\x01', quote e'\x02')" \
             -c "select clued_private.release_door_v1(line::jsonb)::text from door_input" 2>"$err") || true
           cat -- "$err" >&2
-          printf '%s\n' "$answer" | node scripts/ci/clued-release-door.mjs report --mode deploy --error-file "$err"
+          printf '%s\n' "$answer" | node scripts/ci/whimwren-release-door.mjs report --mode deploy --error-file "$err"
       - name: Ensure Storage job queue exists
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 3

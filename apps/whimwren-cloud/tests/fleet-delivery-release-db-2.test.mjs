@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { qualifyDelivery } from '../../../scripts/ci/clued-fleet-accept.mjs';
+import { qualifyDelivery } from '../../../scripts/ci/whimwren-fleet-accept.mjs';
 import { fleetDeliveryPreflight } from '../../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
 import { main as acceptMain, SEAL_SEALED } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept.mjs';
 import { REQUEST_CONTRACT } from '../../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';

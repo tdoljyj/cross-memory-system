@@ -697,9 +697,9 @@ export async function main(env = process.env, fetchImpl = globalThis.fetch) {
   const result = await reportMergeSlots({ env, event, eventName: env.GITHUB_EVENT_NAME ?? "", fetchImpl, workspace: env.GITHUB_WORKSPACE });
   console.log(JSON.stringify(result, null, 2));
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, renderSummary(result));
-  for (const notice of result.notices) console.error(`::notice title=clued-merge-slot-ci::${notice}`);
+  for (const notice of result.notices) console.error(`::notice title=whimwren-merge-slot-ci::${notice}`);
   if (result.errors.length) {
-    for (const error of result.errors) console.error(`::error title=clued-merge-slot-ci::${error}`);
+    for (const error of result.errors) console.error(`::error title=whimwren-merge-slot-ci::${error}`);
     return 1;
   }
   return 0;

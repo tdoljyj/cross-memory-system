@@ -17,7 +17,7 @@ const VOCABULARY_REL = `${RESIDENT_REL}/config/naming-vocabulary.json`;
 // 词表和本文件自己要写出禁词，不扫自己。
 const SELF_EXEMPT = new Set([VOCABULARY_REL, `${RESIDENT_REL}/test/node-version-vocabulary.test.mjs`]);
 // 方案 §5.2：R 之外的单个文件。
-const SINGLE_FILES = ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/whimwren-cloud-production-release.yml',
+const SINGLE_FILES = ['scripts/ci/whimwren-fleet-accept.mjs', '.github/workflows/whimwren-cloud-production-release.yml',
   '.github/actions/ci-temporary-storage/coverage.json'];
 // The app's directories in their old (canonical) form: the vocabulary's file keys stay in that form, and the scan reads whichever
 // app directory this checkout has, apps/whimwren-cloud first (B5, the app's move; onDisk maps a key to the file read). Written out
@@ -206,7 +206,9 @@ function basePending() {
   }
 }
 
-const beforeB7Rename = (file) => file.replace(/^(work\/independent-ci-resident-v1\/linux\/(?:bin|systemd|host-tuning)\/)whimwren-/, '$1whimwren-');
+// Whimwren 改名 B4（第三轮）：scripts/ci/clued-fleet-accept.mjs 改名 whimwren-fleet-accept.mjs（旧路径只剩转发），基准里这条还在旧名下。
+const B4_RENAMED = Object.freeze({ 'scripts/ci/whimwren-fleet-accept.mjs': 'scripts/ci/clued-fleet-accept.mjs' });
+const beforeB7Rename = (file) => B4_RENAMED[file] ?? file.replace(/^(work\/independent-ci-resident-v1\/linux\/(?:bin|systemd|host-tuning)\/)whimwren-/, '$1whimwren-');
 
 test('naming: pending 计数与现状相等', () => {
   const problems = [];
@@ -214,7 +216,7 @@ test('naming: pending 计数与现状相等', () => {
   if (baseline.problem) problems.push(baseline.problem);
   else if (baseline.pending) {
     for (const [key, count] of Object.entries(pending)) {
-      // B7 改名：linux/ 下改名前的旧名源文件改名为 whimwren-*，基准里这条还在旧名下；只认这一种改名，计数照样只减不增。
+      // B7 改名：linux/ 下改名前的旧名源文件改名为 whimwren-*，基准里这条还在旧名下；只认这一种改名（外加上面 B4_RENAMED 的一条），计数照样只减不增。
       const file = key in baseline.pending ? key : beforeB7Rename(key);
       if (!(file in baseline.pending)) problems.push(`${file}：基准提交 ${baseline.base} 的 pending 没有这个文件，pending 只减不增，不得新增文件键（登记 ${count}）；改写，不要登记`);
       else if (count > baseline.pending[file]) problems.push(`${file}：pending 登记 ${count}，基准提交 ${baseline.base} 是 ${baseline.pending[file]}；pending 只减不增，改写掉多出的 ${count - baseline.pending[file]} 处，不要调大`);

@@ -303,7 +303,7 @@ export async function githubJson(fetchImpl, env, route, { allowMissing = false }
       accept: "application/vnd.github+json",
       authorization: `Bearer ${env.GITHUB_TOKEN}`,
       "x-github-api-version": "2022-11-28",
-      "user-agent": "clued-work-admission",
+      "user-agent": "whimwren-work-admission",
     },
   });
   if (allowMissing && response.status === 404) return null;
@@ -316,7 +316,7 @@ export async function githubText(fetchImpl, env, route) {
   const base = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/$/, "");
   const response = await fetchImpl(`${base}${route}`, {
     headers: { accept: "application/vnd.github+json", authorization: `Bearer ${env.GITHUB_TOKEN}`,
-      "x-github-api-version": "2022-11-28", "user-agent": "clued-work-admission" },
+      "x-github-api-version": "2022-11-28", "user-agent": "whimwren-work-admission" },
   });
   if (!response.ok) throw new Error(`GitHub API ${route} returned ${response.status}`);
   const text = await response.text();
@@ -3733,7 +3733,7 @@ export async function eventAdmissionCheck(fetchImpl, env, repository, headSha, s
         accept: "application/vnd.github+json",
         authorization: `Bearer ${env.GITHUB_TOKEN}`,
         "x-github-api-version": "2022-11-28",
-        "user-agent": "clued-work-admission",
+        "user-agent": "whimwren-work-admission",
       },
     });
     if (response.status === 403) {
@@ -4454,7 +4454,7 @@ async function appRequest(fetchImpl, env, method, route, bearer, body) {
       accept: "application/vnd.github+json",
       authorization: `Bearer ${bearer}`,
       "x-github-api-version": "2022-11-28",
-      "user-agent": "clued-work-admission",
+      "user-agent": "whimwren-work-admission",
       ...(body ? { "content-type": "application/json" } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -4853,7 +4853,7 @@ async function hostedIdentityProof(fetchImpl, env) {
   if (cached && cached.exp - 60 > Date.now() / 1000) return cached.value;
   try {
     const response = await fetchImpl(requestUrl.href, { method: "GET",
-      headers: { authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}`, accept: "application/json", "user-agent": "clued-work-admission" } });
+      headers: { authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}`, accept: "application/json", "user-agent": "whimwren-work-admission" } });
     const value = response.status === 200 ? (await response.json())?.value : null;
     if (typeof value !== "string" || value.split(".").length !== 3) return null;
     const exp = JSON.parse(Buffer.from(value.split(".")[1], "base64url").toString("utf8")).exp;
@@ -4877,7 +4877,7 @@ async function hostedIdentityCall(fetchImpl, env, rpc, input, listed) {
   let reply = { status: 401, body: { error_code: reason }, detail: `HTTP 401 ${reason} (GitHub issued no identity proof)`, headers: new Headers() };
   if (proof) {
     const init = { method: "POST", headers: { authorization: `Bearer ${proof}`, "content-type": "application/json", accept: "application/json",
-      "user-agent": "clued-work-admission" }, body: JSON.stringify({ p_input: input }) };
+      "user-agent": "whimwren-work-admission" }, body: JSON.stringify({ p_input: input }) };
     if (listed) init[Symbol.for("clued-read-request-no-retry")] = true;
     const response = await fetchImpl(`${HOSTED_IDENTITY_ENDPOINT}/${rpc}`, init);
     let text = "";
@@ -4915,7 +4915,7 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = 
       authorization: `Bearer ${key}`,
       "content-type": "application/json",
       accept: "application/json",
-      "user-agent": "clued-work-admission",
+      "user-agent": "whimwren-work-admission",
     },
     // With GitHub's identity variables and no token the hosted door's answer is final and this body is never sent.
     body: JSON.stringify({ p_token_hash: renamedSetting(env, "CONTEXT_READ_TOKEN") || !env.ACTIONS_ID_TOKEN_REQUEST_URL

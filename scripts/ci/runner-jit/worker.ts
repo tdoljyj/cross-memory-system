@@ -151,7 +151,7 @@ async function appJwt(deps: Deps): Promise<string> {
 async function gh(deps: Deps, token: string, method: string, path: string, body?: Json): Promise<unknown> {
   const response = await deps.fetch(`${API}${path}`, { method, headers: {
     accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28',
-    'user-agent': 'clued-ci-runner-jit', ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    'user-agent': 'whimwren-ci-runner-jit', ...(body === undefined ? {} : { 'content-type': 'application/json' }),
   }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   if (!response.ok) throw new Refusal(502, ['GITHUB_UNAVAILABLE']);
   return response.status === 204 ? null : response.json();

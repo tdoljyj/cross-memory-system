@@ -279,7 +279,7 @@ export async function run(overrides = {}) {
         let res;
         try {
           res = await deps.fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
-            method: 'POST', headers: { accept: 'application/vnd.github+json', 'user-agent': 'clued-ci-jit-bootstrap', 'x-github-api-version': '2022-11-28' },
+            method: 'POST', headers: { accept: 'application/vnd.github+json', 'user-agent': 'whimwren-ci-jit-bootstrap', 'x-github-api-version': '2022-11-28' },
           });
         } catch (error) {
           if (i >= CONVERT_BACKOFF_MS.length) throw new Error(`manifest 换 App 失败（网络错误，已重试 ${i} 次）：${error.message}`);
