@@ -31,7 +31,7 @@ Wire names (489152fa B8). The built module carries `WHIMWREN_RELEASE_COMMIT` and
 
 - Ready receipts use the `whimwren_connect_rcpt_` prefix; receipts issued earlier keep their stored value.
 - Proxy responses send `x-whimwren-connect-proxy` only.
-- Inbound `x-whimwren-host` and `x-whimwren-activation` are read first; the old `x-clued-host` and `x-clued-activation` spellings are still accepted, because a host may keep an MCP configuration written earlier. Two spellings carrying different values are refused like an absent header. The WorkBuddy profile issues only the `x-whimwren-*` names.
+- Inbound `x-whimwren-host` and `x-whimwren-activation` are read under these names only. They are optional installation evidence: a request without them is proxied all the same. The WorkBuddy profile issues only the `x-whimwren-*` names.
 - Plugin download headers are `x-whimwren-plugin-sha256` and `x-whimwren-skill-source-sha256`.
 - Manifest fields and values use `whimwren_` names (`whimwren_installation_contract`, `whimwren_skills`, `whimwren_server_evidence`, …); the rebind evidence names the tool `whimwren_connect_activate`.
 - The Connect page stores `whimwren-theme` and `whimwren-host`, reading an old `clued-*` key once as the fallback and moving it.

@@ -17,8 +17,8 @@ import {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const resource = 'https://kooyumi.pixelgrav.com/mcp';
 const oldResource = 'https://clued.pixelgrav.com/mcp';
-const credentialVerifier = proof => 'cv1:' + crypto.createHash('sha256')
-  .update('clued.credential-verifier.v1:' + proof).digest('hex');
+const credentialVerifier = proof => 'cv2:' + crypto.createHash('sha256')
+  .update('whimwren.credential-verifier.v2:' + proof).digest('hex');
 const metadata = () => Object.freeze({
   contract: 'whimwren.alt-issuer-provision/1',
   resource,
@@ -87,7 +87,7 @@ test('identity and verifier require lowercase exact encodings and separate proof
     { identity_key: 'A'.repeat(64) }, { identity_key: 'g'.repeat(64) },
     { identity_key: ' ' + metadata().identity_key },
     { verifier: '' }, { verifier: 'b'.repeat(64) },
-    { verifier: 'cv1:' + 'b'.repeat(63) }, { verifier: 'cv1:' + 'B'.repeat(64) },
+    { verifier: 'cv2:' + 'b'.repeat(63) }, { verifier: 'cv2:' + 'B'.repeat(64) },
     { verifier: credentialVerifier(metadata().identity_key) },
   ];
   for (const operation of operations) {
@@ -125,7 +125,8 @@ function functionSource(source, name) {
 }
 
 async function minimalSchema() {
-  const issuerMigration = await fs.readFile(path.join(root, 'supabase/migrations/20261009070001_issuer_identity_credentials_v1.sql'), 'utf8');
+  // The original table and functions, with the verifier format the stored-names migration moved them to.
+  const issuerMigration = (await fs.readFile(path.join(root, 'supabase/migrations/20261009070001_issuer_identity_credentials_v1.sql'), 'utf8')).replaceAll('^cv1:', '^cv2:');
   const oldMigration = await fs.readFile(path.join(root, 'supabase/migrations/20260907173031_clued_connection_authorization_v12.sql'), 'utf8');
   return [
     `create schema whimwren_private; create schema extensions; create extension pgcrypto with schema extensions;

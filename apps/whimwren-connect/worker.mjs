@@ -1,4 +1,4 @@
-const O='https://whimwren.com',CURRENT_UPSTREAM_ORIGIN='https://whimwren.com',TTL=3600,KEEP=2592000,MAX_RECOVERY_AGE=86400000,REV='0.2.18';
+const O='https://whimwren.com',CURRENT_UPSTREAM_ORIGIN='https://whimwren.com',TTL=3600,KEEP=2592000,MAX_RECOVERY_AGE=86400000,REV='0.2.19';
 // Public entry and the only upstream are whimwren.com. 489152fa B8: the two retired
 // legacy issuers, their typed MCP paths and audiences are gone
 // (apps/whimwren-cloud/worker/oauth-origin.mjs no longer routes them).
@@ -8,13 +8,13 @@ const O='https://whimwren.com',CURRENT_UPSTREAM_ORIGIN='https://whimwren.com',TT
 const AGENT_PATH='/whimwren-agent.md',DISCOVERY_PATH='/.well-known/whimwren-continuity';
 // 489152fa B6 PR-4: single source for the connect wire names. Only the current
 // name is sent. 489152fa B8: the old receipt prefix and the old proxy response
-// header are removed; the two inbound headers still accept their old spelling
-// (read after the current one), because hosts may keep a written MCP config.
+// header are removed. The two inbound headers are optional installation evidence
+// and are read under their current name only.
 const CONNECT_NAMES={
   receipt_prefix:{current:'whimwren_connect_rcpt_',legacy:[]},
   proxy_header:{current:'X-Whimwren-Connect-Proxy',legacy:[]},
-  host_header:{current:'X-Whimwren-Host',legacy:['X-Clued-Host']},
-  activation_header:{current:'X-Whimwren-Activation',legacy:['X-Clued-Activation']},
+  host_header:{current:'X-Whimwren-Host',legacy:[]},
+  activation_header:{current:'X-Whimwren-Activation',legacy:[]},
 };
 const nameList=name=>[CONNECT_NAMES[name].current,...CONNECT_NAMES[name].legacy];
 // cf4aefd5 connect 0.2.17 (B8-C): every name of the pair is read. Names that carry

@@ -48,9 +48,10 @@ const item = (local) => ({
   temporal_mentions: [], source_anchors: [{ message_id: 'msg_th_a', exact_quote: 'token hardening fixture' }],
   confidence: 0.9, uncertainties: [], sensitivity_hint: 'none',
 });
+// The old name exists only before the stored-names migration; the whole chain then accepts the new one alone.
+let policySchema = 'clued.context-policy.v1';
 const policyDoc = (taskClass) => ({
-  // Applied before the 2026-09 hardening migration, when only the old schema spelling existed; it is still accepted.
-  schema: 'clued.context-policy.v1', task_class: taskClass, allowed_scopes: ['global'],
+  schema: policySchema, task_class: taskClass, allowed_scopes: ['global'],
   allowed_record_types: ['note'], require_evidence: false,
   fields: { required: ['title'], optional: ['content'] }, max_items: 50, token_budget: 32768,
   tokenizer: TOKENIZER, freshness: { mode: 'current' },
@@ -214,6 +215,7 @@ test('Information Flow token hardening: F01 burn order, L29 session binding, L30
     await assert.rejects(apply(HARDENING_MIGRATION), /already exists|definition_mismatch/,
       'the migration cannot be applied twice');
     for (const name of migrations.slice(dropIndex)) await apply(name);
+    policySchema = 'whimwren.context-policy.v1';
 
     // Effective definitions carry each patch; grants are unchanged.
     for (const signature of ['whimwren_private.candidate_confirmation_issue_core_v1(uuid,jsonb)',

@@ -1045,7 +1045,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       assert.equal((await open(b, { request_key: requestKey })).request_id, first.request_id);
       assert.equal(await codeOf(open(await rawBinding(user), { request_key: requestKey })), 'installation_request_key_conflict');
       assert.equal(await codeOf(native(admin, user, { op: 'request_open', request_key: requestKey, intent: 'create_or_bind',
-        host: 'test.complete', host_surface: 'default', provider: 'clued.binding.v1', adapter_family: 'test-adapter',
+        host: 'test.complete', host_surface: 'default', provider: 'whimwren.binding.v1', adapter_family: 'test-adapter',
         adapter_version: '1.0.0', installation_phase: 'COMPLETED' })), 'installation_request_key_conflict');
       // §5.2 point 3: an account that only opened Requests can be deleted
       const gone = await newUser();
@@ -1093,7 +1093,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const other = await oauthBinding(user, { client: `div2-${uid()}` });
       const nh = (await install(other, { host: 'test.tenant' })).supplemental.integration_id;
       await diverge(`insert into whimwren_private.integration_claims_v1(owner_id, active_binding_domain, claim_key_sha256, claim_key_material,
-        integration_id, claim_status, claimed_receipt_id) values ($1, 'clued.default.v1', $2, '{}', $3, 'CURRENT', gen_random_uuid())`, [user, sha('stray'), nh]);
+        integration_id, claim_status, claimed_receipt_id) values ($1, 'whimwren.default.v1', $2, '{}', $3, 'CURRENT', gen_random_uuid())`, [user, sha('stray'), nh]);
       assert.deepEqual((await evaluate(nh)).reason_codes, ['C5_CLAIM_STORE_UNEXPECTED']);
       // the post-write validity gate: a repair that does not add a reason code may commit; the same writes in
       // normal mode are refused at commit by the deferred trigger (above, T-A10-6)
@@ -1106,7 +1106,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
         await admin.query('drop index whimwren_private.integration_claims_v1_one_current_per_integration');
         await admin.query('set local session_replication_role = replica');
         await admin.query(`insert into whimwren_private.integration_claims_v1(owner_id, active_binding_domain, claim_key_sha256, claim_key_material,
-          integration_id, claim_status, claimed_receipt_id) values ($1, 'clued.default.v1', $2, '{}', $3, 'CURRENT', gen_random_uuid())`, [user, sha('second'), id]);
+          integration_id, claim_status, claimed_receipt_id) values ($1, 'whimwren.default.v1', $2, '{}', $3, 'CURRENT', gen_random_uuid())`, [user, sha('second'), id]);
         assert.deepEqual((await evaluate(id)).reason_codes, ['C4_CLAIM_STORE_MISSING']);
       } finally {
         await admin.query('rollback');
@@ -1139,7 +1139,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       assert.equal(same.status, 'committed', JSON.stringify(same));
       assert.equal(same.supplemental.link_authority, 'SAME_PROVIDER_CONNECTION');
       assert.equal(await currentBinding(claude), b1b.id);
-      // (d) clued.binding.v1: another raw Binding needs confirmation
+      // (d) whimwren.binding.v1: another raw Binding needs confirmation
       const raw1 = await rawBinding(user);
       const rawI = (await install(raw1, { host: 'anthropic.claude', host_surface: 'chat' })).supplemental.integration_id;
       const raw2 = await rawBinding(user);
@@ -1160,7 +1160,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       assert.equal(stale.error_code, 'integration_version_conflict');
       // (f) R = ∅: a Native bind_connection Request may be consumed (NATIVE_BIND_REQUEST); a Binding's own one may not
       const nat = await native(admin, user, { op: 'request_open', request_key: key('native'), intent: 'create_or_bind', host: 'anthropic.claude',
-        host_surface: 'chat', provider: 'clued.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
+        host_surface: 'chat', provider: 'whimwren.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
       const empty = await native(admin, user, { op: 'create_or_bind', idempotency_key: key(), request_id: nat.request_id, binding_intent: 'CREATE_OR_BIND' });
       assert.equal(empty.status, 'committed', JSON.stringify(empty));
       const t0 = empty.supplemental.integration_id;
@@ -1277,7 +1277,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     await t.test('T-A9-3 the Native path up to the PR-3 boundary; provider mismatch', async () => {
       const user = await newUser();
       const nat = await native(admin, user, { op: 'request_open', request_key: key('native'), intent: 'create_or_bind', host: 'test.complete',
-        host_surface: 'default', provider: 'clued.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'STARTED' });
+        host_surface: 'default', provider: 'whimwren.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'STARTED' });
       const created = await native(admin, user, { op: 'create_or_bind', idempotency_key: key(), request_id: nat.request_id, binding_intent: 'CREATE_OR_BIND' });
       const id = created.supplemental.integration_id;
       const row = await integration(id);
@@ -1286,12 +1286,12 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       assert.equal((await evaluate(id)).integration_state, 'INSTALL_PENDING');
       // installation_completed is PR-4's lifecycle op; a COMPLETED Native Integration with no connection is AUTH_PENDING
       const nat2 = await native(admin, user, { op: 'request_open', request_key: key('native'), intent: 'create_or_bind', host: 'test.complete',
-        host_surface: 'default', provider: 'clued.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
+        host_surface: 'default', provider: 'whimwren.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
       const id2 = (await native(admin, user, { op: 'create_or_bind', idempotency_key: key(), request_id: nat2.request_id, binding_intent: 'CREATE_OR_BIND' })).supplemental.integration_id;
       assert.equal((await evaluate(id2)).integration_state, 'AUTH_PENDING');
       const bindReq = await native(admin, user, { op: 'request_open', request_key: key('bind'), intent: 'bind_connection', target_integration_id: id2,
         host: 'test.complete', host_surface: 'default', adapter_family: 'test-adapter', adapter_version: '1.0.0' });
-      // a clued.binding.v1 Binding cannot complete a clued.oauth.v12 Integration
+      // a whimwren.binding.v1 Binding cannot complete a whimwren.oauth.v12 Integration
       const raw = await rawBinding(user);
       assert.equal((await bind(raw, bindReq.request_id, 'BIND_CONNECTION')).error_code, 'integration_provider_mismatch');
       const ob = await oauthBinding(user, { client: 'native-client' });
@@ -1302,7 +1302,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       assert.equal((await evaluate(id2)).integration_state, 'VERIFYING');
       // test.noauth: no first authorization → INSTALLED without a connection
       const nat3 = await native(admin, user, { op: 'request_open', request_key: key('native'), intent: 'create_or_bind', host: 'test.noauth',
-        host_surface: 'default', provider: 'clued.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
+        host_surface: 'default', provider: 'whimwren.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
       const id3 = (await native(admin, user, { op: 'create_or_bind', idempotency_key: key(), request_id: nat3.request_id, binding_intent: 'CREATE_OR_BIND' })).supplemental.integration_id;
       assert.equal((await evaluate(id3)).integration_state, 'INSTALLED');
       // the provider is required on a Native create_or_bind Request
@@ -1568,7 +1568,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const id = (await install(b0, { host: 'test.complete' })).supplemental.integration_id;
       const crv = async (result, validUntil, digest = null) => (await admin.query(`insert into whimwren_private.integration_canonical_verifications_v1(
           integration_id, verification_contract, result, checks, subject_digest, connection_id, evidence_sha256, receipt_id, valid_until)
-        select $1, 'clued.crv.v1', $2, '[]', coalesce($4, whimwren_private.integration_subject_digest_v1($1)), c.connection_id, $5,
+        select $1, 'whimwren.crv.v1', $2, '[]', coalesce($4, whimwren_private.integration_subject_digest_v1($1)), c.connection_id, $5,
           gen_random_uuid(), $3::timestamptz
           from whimwren_private.integration_connections_v1 c where c.integration_id = $1 and c.link_status = 'CURRENT'
         returning verification_id`, [id, result, validUntil, digest, sha(uid())])).rows[0].verification_id;
@@ -1622,12 +1622,12 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       assert.deepEqual(e3.effective_capabilities, []);
     });
 
-    await t.test('ERRATA-003 headless Bindings derive as clued.binding.v1, one provider connection each', async () => {
+    await t.test('ERRATA-003 headless Bindings derive as whimwren.binding.v1, one provider connection each', async () => {
       const user = await newUser();
       const h1 = await oauthBinding(user, { issuance: 'headless' });
       const h2 = await oauthBinding(user, { issuance: 'headless' });
       const id1 = await admin.query('select whimwren_private.integration_binding_identity_v1($1) x', [h1.id]);
-      assert.equal(id1.rows[0].x.provider, 'clued.binding.v1');
+      assert.equal(id1.rows[0].x.provider, 'whimwren.binding.v1');
       assert.equal(id1.rows[0].x.provider_connection_id, h1.id);
       assert.equal(id1.rows[0].x.connection_kind, 'OAUTH_V12');
       const i1 = (await install(h1, { host: 'test.complete' })).supplemental.integration_id;

@@ -33,7 +33,7 @@ export async function connectFixtures(dbUrl, expected, bridgeCidrs = []) {
           "select id from whimwren_private.issuer_identities_v1 where kind='authorization' and legacy_key=$1",
           [issuerHash])).rows[0];
         if (!issuer) throw new Error('synthetic issuer identity was not provisioned');
-        const verifier = 'cv1:' + crypto.createHash('sha256').update('clued.credential-verifier.v1:' + issuerHash).digest('hex');
+        const verifier = 'cv2:' + crypto.createHash('sha256').update('whimwren.credential-verifier.v2:' + issuerHash).digest('hex');
         const generation = (await client.query(
           'select whimwren_private.issuer_credential_stage_v1($1,$2) generation', [issuer.id, verifier])).rows[0].generation;
         await client.query('select whimwren_private.issuer_credential_activate_v1($1,$2)', [issuer.id, generation]);

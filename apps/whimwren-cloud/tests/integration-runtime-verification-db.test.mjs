@@ -576,7 +576,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       for (const [expected, host, phase] of [['INSTALL_PENDING', 'test.complete', 'STARTED'], ['AUTH_PENDING', 'test.complete', 'COMPLETED'],
         ['INSTALLED', 'test.noauth', 'COMPLETED']]) {
         const request = await native(user, { op: 'request_open', request_key: key('native'), intent: 'create_or_bind', host,
-          host_surface: 'default', provider: 'clued.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: phase });
+          host_surface: 'default', provider: 'whimwren.oauth.v12', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: phase });
         const created = await native(user, { op: 'create_or_bind', idempotency_key: key(), request_id: request.request_id, binding_intent: 'CREATE_OR_BIND' });
         const id = created.supplemental.integration_id;
         assert.equal(await state(id), expected);

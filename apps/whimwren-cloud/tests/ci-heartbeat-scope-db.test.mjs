@@ -167,7 +167,7 @@ test('ci:heartbeat: Owner-only issuance, alone, unreachable by every existing in
       // The stored verifier is the salted one, never the ordinary verifier of the proof.
       const ordinary = (await admin.query('select whimwren_private.credential_verifier_v1($1) v', [proof])).rows[0].v;
       assert.notEqual(row.token_hash, ordinary);
-      assert.match(row.token_hash, /^cv1:[0-9a-f]{64}$/);
+      assert.match(row.token_hash, /^cv2:[0-9a-f]{64}$/);
       assert.equal((await admin.query('select count(*)::int n from public.whimwren_agent_bindings where token_hash=$1 or token_hash=$2',
         [ordinary, proof])).rows[0].n, 0, 'no existing lookup of this proof can find any connection');
       assert.equal(row.token_hash, (await admin.query('select whimwren_private.ci_heartbeat_token_hash_v1($1) v', [proof])).rows[0].v);

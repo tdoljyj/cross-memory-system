@@ -210,7 +210,7 @@ test('MCP proxy preserves authentication and upstream challenge without granting
     };
     const response = await f.run(`/connect/mcp?request_id=${id}&challenge=${challenge}&host=Codex`, { method: 'POST', headers: {
       Authorization: 'Bearer offline-fixture-credential', Origin: 'https://host.example', 'Content-Type': 'application/json',
-      'X-Clued-Host': 'Codex', 'X-Clued-Activation': id,
+      'X-Whimwren-Host': 'Codex', 'X-Whimwren-Activation': id,
     }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
     assert.equal(response.status, 401);
     assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -528,9 +528,9 @@ test('pre-rename state works on both entry domains and an unconfigured origin ca
 });
 
 // 489152fa B6 PR-4: the worker's wire names live in one table. 489152fa B8: only the
-// Whimwren names are sent; the two inbound headers still accept the old spelling.
-test('B8 wire names: only Whimwren names are sent and both inbound header spellings satisfy the gate', async () => {
-  for (const variant of ['whimwren', 'clued']) {
+// Whimwren names are sent, and the two inbound headers are read under those names only.
+test('B8 wire names: only Whimwren names are sent and they satisfy the gate', async () => {
+  {
     const f = fixture(), restoreRequest = workersRequestShim();
     try {
       const session = await create(f), id = session.request_id, challenge = session.challenge;
@@ -553,9 +553,7 @@ test('B8 wire names: only Whimwren names are sent and both inbound header spelli
         assert.equal(request.url, canonical + '/whimwren-agent.md');
         return new Response(contract);
       };
-      const wire = variant === 'whimwren'
-        ? { 'X-Whimwren-Host': 'WorkBuddy', 'X-Whimwren-Activation': id }
-        : { 'X-Clued-Host': 'WorkBuddy', 'X-Clued-Activation': id };
+      const wire = { 'X-Whimwren-Host': 'WorkBuddy', 'X-Whimwren-Activation': id };
       const response = await f.run(`/connect/mcp/whimwren?request_id=${id}&challenge=${challenge}`, { method: 'POST', headers: {
         Authorization: 'Bearer fixture-only', 'Content-Type': 'application/json', ...wire },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_session_resume', arguments: {} } }) });
@@ -567,18 +565,15 @@ test('B8 wire names: only Whimwren names are sent and both inbound header spelli
       assert.equal(upstreamHeaders.has('X-Whimwren-Activation'), false);
       assert.equal(upstreamHeaders.has('X-Clued-Activation'), false);
       const status = await (await f.run(`/connect/api/status/${id}?challenge=${challenge}`)).json();
-      assert.equal(status.ready, true, `${variant} host headers must satisfy the WorkBuddy activation gate`);
+      assert.equal(status.ready, true, 'the host headers must satisfy the WorkBuddy activation gate');
       assert.ok(status.receipt_id.startsWith('whimwren_connect_rcpt_'), 'new receipts use the Whimwren prefix');
       assert.equal(status.evidence.host_activation, true);
     } finally { globalThis.fetch = originalFetch; restoreRequest(); }
   }
 });
 
-// cf4aefd5 connect 0.2.17 (B8-C): when both the Whimwren and the Clued header name
-// are sent with different values, the read side refuses the header instead of
-// silently taking the current name's value. Every read site of these two pairs
-// treats an absent header as "no evidence", so a conflicting one must leave the
-// very same state as an absent one.
+// connect 0.2.19: the inbound evidence headers have one name each. A request that carries only the old
+// spelling is still proxied and leaves the very same state as a request with no such header.
 async function mcpHeaderCase(wire) {
   const f = fixture(), restoreRequest = workersRequestShim();
   try {
@@ -610,39 +605,33 @@ async function mcpHeaderCase(wire) {
   } finally { globalThis.fetch = originalFetch; restoreRequest(); }
 }
 
-test('B8-C: a single connect header name or two equal values still work, a conflicting pair is refused like a missing header', async () => {
+test('connect header names: the Whimwren pair opens the gate, the old spelling counts as no header', async () => {
+  const otherId = '99999999-9999-4999-8999-999999999999';
   const accepted = [
-    ['new names only', id => ({ 'X-Whimwren-Host': 'WorkBuddy', 'X-Whimwren-Activation': id })],
-    ['legacy names only', id => ({ 'X-Clued-Host': 'WorkBuddy', 'X-Clued-Activation': id })],
-    ['both names with equal values', id => ({ 'X-Whimwren-Host': 'WorkBuddy', 'X-Clued-Host': 'WorkBuddy',
-      'X-Whimwren-Activation': id, 'X-Clued-Activation': id })],
+    ['new names', id => ({ 'X-Whimwren-Host': 'WorkBuddy', 'X-Whimwren-Activation': id })],
+    ['new names beside old ones with other values', id => ({ 'X-Whimwren-Host': 'WorkBuddy', 'X-Clued-Host': 'Other',
+      'X-Whimwren-Activation': id, 'X-Clued-Activation': otherId })],
   ];
   for (const [label, wire] of accepted) {
     const r = await mcpHeaderCase(wire);
     assert.equal(r.response.status, 200, label);
-    assert.equal(r.status.evidence.host_activation, true, `${label}: the WorkBuddy activation gate still opens`);
+    assert.equal(r.status.evidence.host_activation, true, `${label}: the WorkBuddy activation gate opens`);
     assert.equal(r.status.ready, true, label);
     assert.notEqual(r.state.host_activation_verified_at, undefined, label);
   }
   const missing = await mcpHeaderCase(() => ({}));
   assert.equal(missing.status.evidence.host_activation, false, 'the header-less control never opens the gate');
   assert.equal(missing.status.ready, false);
-  const otherId = '99999999-9999-4999-8999-999999999999';
-  const both = { 'X-Whimwren-Host': 'WorkBuddy', 'X-Clued-Host': 'WorkBuddy' };
   const rejected = [
-    ['host header conflict, new value first', id => ({ 'X-Whimwren-Host': 'WorkBuddy', 'X-Clued-Host': 'Other',
-      'X-Whimwren-Activation': id, 'X-Clued-Activation': id })],
-    ['host header conflict, legacy value would have passed', id => ({ 'X-Whimwren-Host': 'Other', 'X-Clued-Host': 'WorkBuddy',
-      'X-Whimwren-Activation': id, 'X-Clued-Activation': id })],
-    ['activation header conflict, new value first', id => ({ ...both, 'X-Whimwren-Activation': id, 'X-Clued-Activation': otherId })],
-    ['activation header conflict, legacy value would have passed', id => ({ ...both, 'X-Whimwren-Activation': otherId, 'X-Clued-Activation': id })],
+    ['old names only', id => ({ 'X-Clued-Host': 'WorkBuddy', 'X-Clued-Activation': id })],
+    ['old activation header only', id => ({ 'X-Whimwren-Host': 'WorkBuddy', 'X-Clued-Activation': id })],
   ];
   for (const [label, wire] of rejected) {
     const r = await mcpHeaderCase(wire);
     assert.equal(r.response.status, 200, `${label}: the upstream tool response itself is unchanged`);
-    assert.equal(r.status.evidence.host_activation, false, `${label}: a conflicting header cannot satisfy the WorkBuddy activation gate`);
+    assert.equal(r.status.evidence.host_activation, false, `${label}: an old header name cannot satisfy the WorkBuddy activation gate`);
     assert.equal(r.status.ready, false, label);
-    assert.equal(r.state.host, 'WorkBuddy', `${label}: a conflicting host header cannot rewrite the stored host`);
+    assert.equal(r.state.host, 'WorkBuddy', `${label}: an old host header cannot rewrite the stored host`);
     assert.equal(r.state.host_activation_verified_at, undefined, `${label}: no one-time activation evidence is written`);
     assert.equal(r.state.ready_at, undefined, `${label}: no READY is signed`);
     assert.equal(r.state.receipt_id, undefined, `${label}: no receipt is issued`);

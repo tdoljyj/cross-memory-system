@@ -49,17 +49,13 @@ async function call(w, bearer, { rpc = 'whimwren_work_verify_v1', method = 'POST
   const response = await m.handleCiHostedRpcV1(new Request(contract.endpoint + '/' + rpc, { method,
     headers: bearer ? { authorization: 'Bearer ' + bearer } : {}, body: method === 'POST' ? JSON.stringify({ p_input: input }) : undefined }),
     env, { fetchImpl: w.fetchImpl, now: () => NOW });
-  return { status: response.status, door: response.headers.get('x-clued-hosted-identity'), body: await response.json() };
+  return { status: response.status, door: response.headers.get('x-whimwren-hosted-identity'), body: await response.json() };
 }
 
-test('B8-C 双认：回执头新旧两个名字都发且值相同；导出名仍以旧名为准、新名另给', async () => {
-  // 489152fa B8-C: 旧名照发（读侧 scripts/ci/whimwren-work-admission.mjs 仍按旧名读），新名同时发。
-  assert.equal(m.CI_HOSTED_DOOR_HEADER, 'x-clued-hosted-identity');
-  assert.equal(m.CI_HOSTED_DOOR_HEADER_CURRENT, 'x-whimwren-hosted-identity');
-  assert.deepEqual([...m.CI_HOSTED_DOOR_HEADERS], ['x-whimwren-hosted-identity', 'x-clued-hosted-identity']);
-  // 契约 json 的两个字段与代码常量一致（door_header 保持旧名）。
+test('回执头只发新名：三个出口都带 x-whimwren-hosted-identity，不再发旧名', async () => {
+  assert.equal(m.CI_HOSTED_DOOR_HEADER, 'x-whimwren-hosted-identity');
   assert.equal(m.CI_HOSTED_DOOR_HEADER, contract.door_header);
-  assert.equal(m.CI_HOSTED_DOOR_HEADER_CURRENT, contract.door_header_current);
+  assert.equal(contract.door_header_current, undefined);
   const post = (reply, status, headers) => m.handleCiHostedRpcV1(new Request(contract.endpoint + '/whimwren_work_verify_v1', { method: 'POST',
     headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ p_input: input }) }), env,
   { fetchImpl: world(reply, status).fetchImpl, now: () => NOW });
@@ -71,25 +67,19 @@ test('B8-C 双认：回执头新旧两个名字都发且值相同；导出名仍
     ['拒绝', await post({ hosted_identity: 'ok', result: null }, 200, {})],
     ['内层报错透传', await post({ code: 'P0001', message: 'binding_not_found' }, 400, { authorization: 'Bearer ' + good })],
   ]) {
-    assert.equal(response.headers.get('x-clued-hosted-identity'), '1', label + '：旧名回执头');
     assert.equal(response.headers.get('x-whimwren-hosted-identity'), '1', label + '：新名回执头');
-    assert.equal(response.headers.get('x-whimwren-hosted-identity'), response.headers.get('x-clued-hosted-identity'), label + '：两个头值相同');
+    assert.equal(response.headers.get('x-clued-hosted-identity'), null, label + '：旧名不再发');
   }
 });
 
-test('B8-C 双认：会话 id 头只带新名与只带旧名结果相同；两个都带且值不同视同无效头，不静默取一个', () => {
+test('会话 id 头只认新名：旧名被忽略，两个都带时按新名', () => {
   const affinity = headers => p6.resolveVersionAffinity(new Request('https://whimwren.test/healthz', { headers }));
   const key = 'session-key-0123456789', other = 'session-key-9876543210';
-  assert.equal(affinity({ 'x-clued-session-id': key }).source, 'session_header');
-  assert.deepEqual(affinity({ 'x-whimwren-session-id': key }), affinity({ 'x-clued-session-id': key }), '只带新名与只带旧名结果相同');
-  assert.deepEqual(affinity({ 'x-whimwren-session-id': key, 'x-clued-session-id': key }), affinity({ 'x-clued-session-id': key }), '两个都带且值相同：仍是会话头');
-  // 两个都带且值不同：与该处现有“头不合法”（会话头不安全/缺失）相同，不采用，回落到新生成的 cookie 亲和键。
-  for (const headers of [{ 'x-whimwren-session-id': key, 'x-clued-session-id': other },
-    { 'x-whimwren-session-id': other, 'x-clued-session-id': key }]) {
-    const conflict = affinity(headers);
-    assert.equal(conflict.source, 'generated_cookie', JSON.stringify(headers));
-    assert.equal(conflict.set_cookie, true, JSON.stringify(headers));
-  }
+  assert.equal(affinity({ 'x-whimwren-session-id': key }).source, 'session_header');
+  assert.deepEqual(affinity({ 'x-whimwren-session-id': key, 'x-clued-session-id': other }), affinity({ 'x-whimwren-session-id': key }), '旧名的值不参与');
+  const old = affinity({ 'x-clued-session-id': key });
+  assert.equal(old.source, 'generated_cookie');
+  assert.equal(old.set_cookie, true);
 });
 
 test('路由：契约里的入口前缀归托管身份门，continuity 把它交给这个门', async () => {

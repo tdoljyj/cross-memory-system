@@ -362,9 +362,9 @@ export const INTEGRATION_CAPABILITY_VOCABULARY = ["context.read", "context.write
 export function integrationBootstrap() {
   return {
     enabled: true,
-    contract: "clued.integration-runtime.v1",
-    derivation_contract: "clued.integration-derivation.v1",
-    facts_schema: "clued.integration-facts.v1",
+    contract: "whimwren.integration-runtime.v1",
+    derivation_contract: "whimwren.integration-derivation.v1",
+    facts_schema: "whimwren.integration-facts.v1",
     capability_vocabulary: INTEGRATION_CAPABILITY_VOCABULARY,
     // 489152fa B8-G: the public names an Agent calls; the clued_* names are retired.
     tools: integrationTools.map((tool) => publicToolName(tool.name)),

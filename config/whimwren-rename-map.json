@@ -79,6 +79,17 @@
    "reason": "已应用的数据库迁移：生产库逐个校验，字节不改；新名字由新迁移引入（B5）。Owner 12-15（c95ead5e）要挪进归档，但挪不动：它是新库重放的唯一现行链，迁移账本、本地迁移、生产 schema 校验和发布流程都按 supabase/migrations 路径读，已报 Owner"
   },
   {
+   "id": "keep-stored-names-rollback-and-test",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "apps/whimwren-cloud/supabase/rollback/20261231040000_whimwren_stored_names_v1.rollback.sql",
+    "apps/whimwren-cloud/tests/whimwren-b8-resource-role-dual-db.test.mjs"
+   ],
+   "token": ".*",
+   "reason": "库内旧标识改名迁移（任务 1da2634c）的回滚脚本和测试：回滚要把旧值写回，测试要先造旧值再核对旧值被拒"
+  },
+  {
    "id": "keep-gitleaksignore",
    "action": "keep",
    "batch": null,

@@ -235,9 +235,9 @@ function validateOracle(f) {
   // revocation_state and revocation_source are one truth class (§7.2): REVOKED ⇔ source ≠ NONE
   if (eq(txt(f.revocation_state), 'REVOKED') !== (txt(f.revocation_source) !== 'NONE')) c1 = true;
   // C9: schema / derivation contract / policy version unknown (a non-string / non-integer is C1)
-  if (typeof f.schema === 'string') { if (f.schema !== 'clued.integration-facts.v1') c9 = true; } else c1 = true;
+  if (typeof f.schema === 'string') { if (f.schema !== 'whimwren.integration-facts.v1') c9 = true; } else c1 = true;
   if (typeof f.derivation_contract === 'string') {
-    if (f.derivation_contract !== 'clued.integration-derivation.v1') c9 = true;
+    if (f.derivation_contract !== 'whimwren.integration-derivation.v1') c9 = true;
   } else c1 = true;
   const version = dig(f, 'policy.policy_version');
   if (typeof version === 'number' && Number.isInteger(version) && version >= 0) {
@@ -725,9 +725,9 @@ const C1_RULES = [
     return typeof v === 'number' && !/^[0-9]+$/.test(String(v)); }],
 ];
 const C9_RULES = [
-  ['c9:schema', (f) => typeof f.schema === 'string' && f.schema !== 'clued.integration-facts.v1'],
+  ['c9:schema', (f) => typeof f.schema === 'string' && f.schema !== 'whimwren.integration-facts.v1'],
   ['c9:derivation_contract', (f) => typeof f.derivation_contract === 'string'
-    && f.derivation_contract !== 'clued.integration-derivation.v1'],
+    && f.derivation_contract !== 'whimwren.integration-derivation.v1'],
   ['c9:policy_version', (f) => { const v = f.policy?.policy_version;
     return typeof v === 'number' && /^[0-9]+$/.test(String(v)) && v !== 1; }],
 ];
@@ -1271,10 +1271,10 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       }
       assert.deepEqual(await q(`select provider, connection_dimension, connection_source, host_native
           from whimwren_private.integration_providers_v1 order by provider`), [
-        { provider: 'clued.binding.v1', connection_dimension: 'REQUIRED', connection_source: 'BINDING_ID', host_native: false },
-        { provider: 'clued.oauth.v12', connection_dimension: 'REQUIRED', connection_source: 'OAUTH_V12_CLIENT_ID_SHA256', host_native: false }]);
+        { provider: 'whimwren.binding.v1', connection_dimension: 'REQUIRED', connection_source: 'BINDING_ID', host_native: false },
+        { provider: 'whimwren.oauth.v12', connection_dimension: 'REQUIRED', connection_source: 'OAUTH_V12_CLIENT_ID_SHA256', host_native: false }]);
       assert.deepEqual(await q(`select domain, max_current_holders from whimwren_private.integration_binding_domains_v1`),
-        [{ domain: 'clued.default.v1', max_current_holders: 1 }]);
+        [{ domain: 'whimwren.default.v1', max_current_holders: 1 }]);
       assert.deepEqual((await q(`select capability from whimwren_private.integration_capability_vocabulary_v1
         where vocabulary_version = 1 order by capability collate "C"`)).map((r) => r.capability), ALL);
       assert.deepEqual(await q(`select policy_version, incomplete_identity_ordinary_runtime, qualification_not_evaluated,
@@ -1734,7 +1734,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
     });
 
     await t.test('P5 golden vectors (§13.2): at least 60 hand-checked vectors', async () => {
-      assert.equal(golden.derivation_contract, 'clued.integration-derivation.v1');
+      assert.equal(golden.derivation_contract, 'whimwren.integration-derivation.v1');
       assert.ok(golden.vectors.length >= 60, `${golden.vectors.length} vectors`);
       const ids = new Set(golden.vectors.map((v) => v.id));
       assert.ok(ids.has('GV-SUPERSEDED-CREDENTIAL-LOST') && ids.has('GV-SUPERSEDED-CREDENTIAL-LOST-CONTROL'));
@@ -1746,7 +1746,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
         const e = vector.expect;
         const label = `${vector.id}: ${JSON.stringify(d)}`;
         assert.equal(d.valid, e.valid, label);
-        assert.equal(d.derivation_contract, 'clued.integration-derivation.v1', label);
+        assert.equal(d.derivation_contract, 'whimwren.integration-derivation.v1', label);
         assert.match(d.facts_sha256, /^[0-9a-f]{64}$/, label);
         assert.equal(d.integration_state, e.integration_state, label);
         assert.equal(d.integration_operable, e.integration_operable, label);

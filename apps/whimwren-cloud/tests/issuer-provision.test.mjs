@@ -81,7 +81,7 @@ test('verifier algorithm is the manual script algorithm', () => {
   const proof = crypto.createHash('sha256').update(secret).digest('hex');
   assert.equal(proofOf(secret), proof);
   assert.equal(verifierOf(proof), legacyVerifierOf(proof));
-  assert.equal(verifierOf(proof), 'cv1:' + crypto.createHash('sha256').update('clued.credential-verifier.v1:' + proof).digest('hex'));
+  assert.equal(verifierOf(proof), 'cv2:' + crypto.createHash('sha256').update('whimwren.credential-verifier.v2:' + proof).digest('hex'));
 });
 
 test('everything present: a no-op that writes nothing and says so', async () => {
@@ -279,7 +279,7 @@ test('SQL builders take only exact hex, a known resource and a positive generati
   assert.ok(buildStageSql({ resource, identityKey, verifier }).includes('issuer_credential_stage_v1'));
   assert.ok(buildActivateSql({ resource, identityKey, verifier, generation: 3 }).includes('generation=3'));
   assert.ok(buildStateSql(resource).startsWith('BEGIN READ ONLY'));
-  for (const bad of [{ identityKey: "a'; drop table x; --" }, { identityKey: 'A'.repeat(64) }, { verifier: 'cv1:' + 'z'.repeat(64) }, { resource: 'https://x.test/mcp' }]) {
+  for (const bad of [{ identityKey: "a'; drop table x; --" }, { identityKey: 'A'.repeat(64) }, { verifier: 'cv2:' + 'z'.repeat(64) }, { resource: 'https://x.test/mcp' }]) {
     assert.throws(() => buildStageSql({ resource, identityKey, verifier, ...bad }));
   }
   assert.throws(() => buildActivateSql({ resource, identityKey, verifier, generation: '3; drop' }));
