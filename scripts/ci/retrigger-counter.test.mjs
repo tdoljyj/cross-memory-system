@@ -642,11 +642,23 @@ test('同秒两个同码 HALT 保留各自状态 id，非 Owner 的恢复不能�
   const f = fixture();
   const halt = '停摆（BRIDGE_TRANSPORT_TIMEOUT）：执行器已停机，等 Owner 复位';
   const waiting = '停摆（INTAKE_PAUSED）：暂停接新中';
-  f.addStatus(H, [status(15, waiting, at(3, 40)), status(14, '当班', at(3, 1), 'someone'),
-    status(13, halt, at(3)), status(12, '当班', at(3)), status(11, halt, at(3))]);
+  // “当班”行已删（旧路残留）：同秒分段改由非 HALT 的停摆行关闭；别的节点（someone）写的停摆行不关 Owner 的段。
+  f.addStatus(H, [status(15, waiting, at(3, 40)), status(14, waiting, at(3, 1), 'someone'),
+    status(13, halt, at(3)), status(12, waiting, at(3)), status(11, halt, at(3))]);
   const result = await collectWith(f);
   assert.deepEqual(result.unverified.map(item => item.status_id), [11, 13]);
   assert.equal(result.unverified.at(-1).ended_at, '2026-11-16T11:40:00+08:00');
+});
+
+test('状态文本以“当班”开头不再关闭停摆段', async () => {
+  // 旧路残留：常驻节点已不再写“当班”文本；即便 head 上还留着旧的“当班”状态行，它也不再关闭停摆段。
+  const f = fixture();
+  const halt = '停摆（BRIDGE_TRANSPORT_TIMEOUT）：执行器已停机，等 Owner 复位';
+  f.addStatus(H, [status(12, '当班：排队第 1 位', at(4)), status(11, halt, at(3))]);
+  const result = await collectWith(f);
+  const [halted] = result.unverified.filter(e => e.reason === 'halt');
+  assert.equal(halted.status_id, 11);
+  assert.equal(halted.ended_at, null); // “当班”行不关段：段一直开到窗口末尾（ended 为 false 时 ended_at 为 null）
 });
 
 test('从 PR 首次推送找较早的 S，按 SHA 发现暂存 dispatch', async () => {
