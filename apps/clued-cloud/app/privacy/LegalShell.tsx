@@ -1,0 +1,50 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
+import "../contexts/contexts.css";
+
+// Shared frame of the public legal pages (/privacy, /terms). No session, no
+// network: the pages are static text, readable without signing in. Language
+// follows the home page: the saved choice, otherwise the browser language.
+export type Locale = "zh-CN" | "en";
+export type Bilingual<T> = Record<Locale, T>;
+const LANGUAGE_STORAGE_KEY = "clued-language";
+
+export default function LegalShell({ title, updated, home, children }: {
+  title: Bilingual<string>;
+  updated: Bilingual<string>;
+  home: Bilingual<string>;
+  children: (locale: Locale) => ReactNode;
+}) {
+  const [locale, setLocale] = useState<Locale>("en");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+      const next: Locale = saved === "zh-CN" || saved === "en" ? saved
+        : navigator.languages.some(language => language.toLowerCase().startsWith("zh")) ? "zh-CN" : "en";
+      setLocale(next);
+      document.documentElement.lang = next;
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  function change(next: Locale) {
+    setLocale(next);
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
+    document.documentElement.lang = next;
+  }
+  return (
+    <main className="context-page">
+      <header>
+        <Link href="/">{home[locale]}</Link>
+        <div className="language-switch" role="group" aria-label={locale === "zh-CN" ? "语言" : "Language"}>
+          <button type="button" className={locale === "zh-CN" ? "active" : ""} aria-pressed={locale === "zh-CN"} onClick={() => change("zh-CN")}>中文</button>
+          <button type="button" className={locale === "en" ? "active" : ""} aria-pressed={locale === "en"} onClick={() => change("en")}>EN</button>
+        </div>
+      </header>
+      <h1>{title[locale]}</h1>
+      <p className="context-muted">{updated[locale]}</p>
+      {children(locale)}
+    </main>
+  );
+}

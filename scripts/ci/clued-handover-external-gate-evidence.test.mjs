@@ -90,6 +90,15 @@ test('complete bounded stream rejects over-limit, incomplete length, invalid UTF
     text=>new Response(text+'2026-10-14T16:00:50Z [truncated]\n',{headers:{'content-type':'text/plain'}})]){
     const f=fixture();f.downloadMutator=mutate;await assert.rejects(f.read());}
 });
+test('immutable source cache accepts the current whimwren handover workflow paths (B8-Q)',()=>{
+  for(const file of ['.github/workflows/whimwren-handover-disposable-idle.yml',
+    '.github/workflows/whimwren-handover-external-qualification.yml']){
+    const cache=createImmutableSourceReaderCache({repository});
+    const route=root+'/contents/'+file+'?ref='+main;
+    assert.equal(cache.remember(route,content(file)),true,'SOURCE_CACHE_PATH_NOT_ALLOWED:'+file);
+    assert.deepEqual(cache.get(route),content(file));
+  }
+});
 test('network errors redact signed download URL and DTO serialization errors retain no original content',async()=>{
   const f=fixture();f.realFetch=async()=>{throw new Error('failed '+f.signedUrl);};await assert.rejects(f.read(),error=>error.message==='LOG_DOWNLOAD_FAILED');
   const g=fixture();g.gateLog=logs('gate',g.gateOutcome).replace('  "mode": "gate",',' "mode": "gate",');

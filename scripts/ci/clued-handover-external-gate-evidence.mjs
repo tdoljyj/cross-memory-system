@@ -43,8 +43,12 @@ const claimTime=value=>{
 };
 const endTime=value=>time(value)+(/\.\d+Z$/.test(value)?0:999);
 const workflowPath=name=>'.github/workflows/'+name;
-const SOURCE_PATHS=[GATE_PATH,workflowPath(DISPATCH),workflowPath('clued-handover-disposable-idle.yml'),
-  workflowPath('clued-handover-external-qualification.yml'),LOG_MATCHER_SOURCE_PATH];
+// Whimwren 改名 B4 批三：两个 handover 工作流现役名是 whimwren-*，过渡期新旧两名都列入
+// （config/clued-handover-external-profile.json 用新名；source-check.mjs:87-89 acceptedGateSourcePins 仍按旧路径取钉值）。
+const SOURCE_PATHS=[GATE_PATH,workflowPath(DISPATCH),
+  workflowPath('clued-handover-disposable-idle.yml'),workflowPath('whimwren-handover-disposable-idle.yml'),
+  workflowPath('clued-handover-external-qualification.yml'),workflowPath('whimwren-handover-external-qualification.yml'),
+  LOG_MATCHER_SOURCE_PATH];
 // Matcher semantics are the accepted 87cc githubAttemptLogReader family.
 // This successor also refuses nonstandard ports and a second redirect.
 function nativeLogOrigin(url){
