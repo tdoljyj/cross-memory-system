@@ -274,13 +274,13 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       assert.equal(registered.status, 'committed', JSON.stringify(registered));
       const artifact = registered.target_refs.find((r) => r.role === 'primary').id;
       const attemptReceipt = await receipt(user, 'storage_provider_attempt', { idempotency_key: 'fixture-attempt:' + intent }, 'project:' + p);
-      const proof = { contract: contract ?? (binary ? 'clued.storage-create-verified/3' : 'clued.storage-create-verified/2'),
+      const proof = { contract: contract ?? (binary ? 'whimwren.storage-create-verified/3' : 'whimwren.storage-create-verified/2'),
         target_kind: 'file', path: filePath, parent_id: 'track-' + p, provider_file_id: providerId, provider_file_version: '1',
         sha256: digest, size: String(size), checks: { identity: true, content: true, ancestors: true, unique_name: true, stable_version: true,
           ...(binary ? { mime_type: true, sha256_checksum: true } : {}) }, ...(binary ? { mime_type: 'application/pdf' } : {}) };
       const exact = { mutation }, authorityRequest = { mutation }, authorityResult = { status: 'resolved' }, attempt = { provider_file_id: providerId };
       const requestSha = await jsonSha(exact);
-      const saved = { contract: 'clued.storage-persisted-verification/2', issuer_hash: hash(), record_input_digest: hash(),
+      const saved = { contract: 'whimwren.storage-persisted-verification/2', issuer_hash: hash(), record_input_digest: hash(),
         recorded_at: new Date().toISOString(), owner_id: user, connection_id: target.connection, job_id: job, job_request_digest: requestDigest,
         submit_receipt_id: submit, intent_id: intent, intent_version: 1, request_sha256: requestSha, writer_binding_id: null,
         provider_attempt: attempt, provider_attempt_receipt_id: attemptReceipt, authority_snapshot: {}, authority_result: authorityResult,
@@ -402,7 +402,7 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
         'failed M1 close rolls admission back');
     });
     await suite.test('queued/adopt/missing proof, MIME, file version and business result stay incomplete', async () => {
-      for (const config of [{ pending: true }, { contract: 'clued.storage-adopt-verified/1' }, { missingProof: true }, { state: 'cancelled' }]) {
+      for (const config of [{ pending: true }, { contract: 'whimwren.storage-adopt-verified/1' }, { missingProof: true }, { state: 'cancelled' }]) {
         const id = await put(), output = await file(config); await setGoal(id);
         const linked = await bind(id, output.job);
         assert.equal(linked.task_workflow.completion.eligible, false);

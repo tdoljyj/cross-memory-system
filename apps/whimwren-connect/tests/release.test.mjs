@@ -7,14 +7,16 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildRelease, sha256 } from '../build-release.mjs';
-import { collectChecks, verifyConnectRelease, PUBLIC_ORIGIN, ORIGIN, LEGACY_ORIGIN } from '../verify-production.mjs';
+import { collectChecks, verifyConnectRelease, PUBLIC_ORIGIN, ORIGIN } from '../verify-production.mjs';
 import { contractVersionOf } from '../../whimwren-cloud/scripts/verify-served-agent-contract.mjs';
 
+// 489152fa B8: the retired issuer is only a negative sample here; postflight never names it.
+const LEGACY_ORIGIN = 'https://clued.pixelgrav.com';
+
 const commit = 'a'.repeat(40), notBefore = Date.parse('2026-10-15T10:00:00Z');
-const contract = '# Clued Agent Contract\n\nContract version: 49\n\nContract fixture.\n';
+const contract = '# Whimwren Agent Contract\n\nContract version: 49\n\nContract fixture.\n';
 // The real served contract response appends this service-information boundary.
-// 489152fa B6 PR-2: connect reads the whimwren_ contract path; the legacy path
-// must still answer with the same bytes until B8.
+// 489152fa B6 PR-2: connect reads the whimwren_ contract path (B8-H removed the legacy one).
 const serviceTail = `
 ---
 
@@ -26,9 +28,9 @@ Binding portal: ${ORIGIN}/
 `;
 const servedContract = contract + serviceTail, contractSha = sha256(contract), servedSha = sha256(servedContract);
 function healthy() {
-  return { commit, revision: '0.2.17', contract, notBefore,
+  return { commit, revision: '0.2.18', contract, notBefore,
     page: { status: 200, body: '<b>Whimwren Connect</b>' },
-    smoke: { status: 200, body: { ok: true, connect_service: 'whimwren-connect', revision: '0.2.17', source_commit: commit,
+    smoke: { status: 200, body: { ok: true, connect_service: 'whimwren-connect', revision: '0.2.18', source_commit: commit,
       checked_at: '2026-10-15T10:00:01Z', state_machine: { ok: true },
       upstream: { origin: ORIGIN, resource: ORIGIN + '/mcp', healthz: 200, continuity_policy: 200, official_skill: 200, official_skill_sha256: servedSha } } },
     resource: { status: 200, body: { resource: ORIGIN + '/mcp', authorization_servers: [ORIGIN] } },

@@ -7,7 +7,7 @@ import { storageReadTool, storageContentTool } from './storage-read-agent';
 import { storageConnectionsTool } from './storage-connections';
 import { OWNER_REQUEST_TOOL } from './owner-requests';
 import { permissionDenial, permissionDenialResult } from './permission-guidance';
-import { canonicalToolName } from './tool-names';
+import { canonicalToolName, legacyToolName } from './tool-names';
 import { countLegacyToolNameUse } from './legacy-usage-count';
 import { BND_HEX_RE, ISSUED_BINDING_TOKEN_PREFIX } from './credential-prefix';
 import { mcpProfileEmailSnapshot, mcpProfileTool, type McpProfile } from './mcp-profile';
@@ -304,7 +304,7 @@ export function requiredToolScopes(name: string, args: Json = {}): readonly stri
   if (name === OWNER_REQUEST_TOOL) {
     return args.action === 'connection.permission' || 'request_id' in args ? [] : ['context:write'];
   }
-  if (name === 'clued_context') {
+  if (name === 'whimwren_context') {
     const operation = String(args.op);
     if (['context_list', 'record_list'].includes(operation)) return ['context:read'];
     if (['record_put', 'record_revoke', 'feedback_submit', 'feedback_list', 'feedback_withdraw'].includes(operation)) return ['context:write'];
@@ -322,8 +322,7 @@ async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthPr
     if (payload && typeof payload === 'object' && payload.jsonrpc === '2.0' && payload.method === 'tools/call') {
       const params = payload.params as Json | undefined;
       // 489152fa B6 batch 1 / B8-G: canonicalize by syntax before the scope and
-      // denial checks, so whimwren_X gets the decision of the internal clued_X
-      // tool (and the denial names the canonical tool). A public clued_X name is
+      // denial checks; whimwren_X is the canonical name. A public clued_X name is
       // retired: it canonicalizes to no tool and is refused like any unknown name.
       const name = canonicalToolName(params?.name);
       // 489152fa B8-G0 只计数观察。B8-G 后旧 clued_ 名在此即按未知工具被拒、不再转给
@@ -334,7 +333,8 @@ async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthPr
       // Agent needs it to ask the Owner for the missing permission.
       if (!required || required.some(scope => !scopes.includes(scope))) {
         const missing = required ? required.filter(scope => !scopes.includes(scope)) : null;
-        const denial = permissionDenial('insufficient_scope', name, params?.arguments, missing);
+        // permission-guidance.ts is sha256-pinned and compares the old clued_X spelling.
+        const denial = permissionDenial('insufficient_scope', legacyToolName(name), params?.arguments, missing);
         return json({ jsonrpc: '2.0', id: payload.id ?? null, result: permissionDenialResult(denial) }, 200);
       }
     }

@@ -75,13 +75,13 @@ export async function testAccountJobs(t, admin, server, { user, decision, profil
     assert.equal(issued.status,"committed");
     const fullMutation={...mutation,artifact_role:"clued_resource"};
     const bound=bindResourceCenterMutation(fullMutation);
-    const authorityRequest={profile_id:profile,profile_version:"account/1",policy_version:"clued.resource-center-mutation-policy/1",mutation:bound,
+    const authorityRequest={profile_id:profile,profile_version:"account/1",policy_version:"whimwren.resource-center-mutation-policy/1",mutation:bound,
       provider_identity:{root_folder_id:"account-root",root_parent_id:"account-parent",root_folder_version:"1",source_file_id:null,source_file_version:null,
         destination_parent_id:"account-track",destination_parent_version:"2",destination_file_id:null,destination_file_version:null,provider_version:"a".repeat(64)}};
     const resolved=(await caller.query("select public.whimwren_resource_center_authority_v1($1,$2::jsonb) value",[authorityHash,JSON.stringify(authorityRequest)])).rows[0].value;
     assert.equal(resolved.status,"resolved");
     const prepare=id=>({action:"prepare",request_key:"account-job:"+id,idempotency_key:"account-job:"+id+":prepare",request_sha256:hash(JSON.stringify(fullMutation)),
-      exact_request:{mutation:fullMutation,binding:{...bound,profile_id:profile,profile_version:"account/1",policy_version:"clued.resource-center-mutation-policy/1",
+      exact_request:{mutation:fullMutation,binding:{...bound,profile_id:profile,profile_version:"account/1",policy_version:"whimwren.resource-center-mutation-policy/1",
         request_sha256:hash(JSON.stringify(fullMutation)),artifact_authority_version:resolved.authority.authority_version,currentness_identity:resolved.authority.currentness_identity,governance_class:resolved.authority.governance_class}},authority_request:authorityRequest});
     const begin=async(id,client=admin,request=prepare(id))=>(await client.query("select whimwren_private.storage_job_begin_v1($1,$2,$3,$4::jsonb) value",[user,id,writerHash,JSON.stringify(request)])).rows[0].value;
     await t.test("account begin binds complete content and atomically consumes exactly one original journal start",async()=>{
@@ -106,7 +106,7 @@ export async function testAccountJobs(t, admin, server, { user, decision, profil
     });
     await t.test("provider attempt is exact, receipt-backed and single-recorded across database clients",async()=>{
       const status=await inspect(job);
-      const attempt={contract:"clued.resource-center-provider-attempt/1",intent_id:status.intent_id,
+      const attempt={contract:"whimwren.resource-center-provider-attempt/1",intent_id:status.intent_id,
         request_sha256:prepare(job).request_sha256,profile_id:profile,provider_file_id:"job-fixture-created",
         destination_path:mutation.destination_path,parent_id:"account-track",target_kind:"file",binding:prepare(job).exact_request.binding,
         size:String(Buffer.byteLength(mutation.content)),sha256:hash(mutation.content)};

@@ -72,8 +72,8 @@ test('legacy create: current registration, original unresolved history and no re
     [owner,target.connection,JSON.stringify(target.history)]);
    assert.deepEqual(inventory.unresolved_intents,[]);
    const version=await scalar('select version v from public.whimwren_memories where id=$1',[decision]);
-   const document={contract:'clued.storage-policy-transition/2',owner_id:owner,connection_id:target.connection,
-    source_decision_id:decision,decision_version:Number(version),disclosure_version:'clued.storage-account-consent/2',
+   const document={contract:'whimwren.storage-policy-transition/2',owner_id:owner,connection_id:target.connection,
+    source_decision_id:decision,decision_version:Number(version),disclosure_version:'whimwren.storage-account-consent/2',
     expires_at:new Date(Date.now()+3600000).toISOString(),expected_inventory_digest:await hashJson(inventory),history_preimages:target.history};
    const text=JSON.stringify(document,null,2)+'\n',digest=crypto.createHash('sha256').update(text).digest('hex');
    const evidence={idempotency_key:uuid(),evidence_schema_version:1,evidence_type:'test_output',storage_ref:'isolated-legacy-transition:'+uuid(),
@@ -128,7 +128,7 @@ test('legacy create: current registration, original unresolved history and no re
     if(legacy){assert.equal(await snapshot(),null);await transitionLegacy(target,issuer);assert.equal(await snapshot(),null);}
     const state=(await native.query('select public.whimwren_storage_write_access_v1($1::jsonb) v',[JSON.stringify({action:'status',connection_id:target.connection})])).rows[0].v;
     const granted=(await native.query('select public.whimwren_storage_write_access_v1($1::jsonb) v',[JSON.stringify({action:'set_classes',connection_id:target.connection,
-     classes:[...state.classes,'modify'].sort(),base_generation:state.policy_generation,disclosure_version:'clued.storage-modify-disclosure/1',idempotency_key:uuid()})])).rows[0].v;
+     classes:[...state.classes,'modify'].sort(),base_generation:state.policy_generation,disclosure_version:'whimwren.storage-modify-disclosure/1',idempotency_key:uuid()})])).rows[0].v;
     assert.equal(granted.status,'committed',JSON.stringify(granted));
     const envelope=await vault.seal(JSON.stringify({token_type:'Bearer',access_token:ctx.access_token,scope:scopeString('full'),expires_at_ms:Date.now()+3600000}),
      {owner_id:owner,connection_id:target.connection,provider:'google-drive',provider_subject:ctx.provider_subject,oauth_client_id:ctx.oauth_client_id,credential_version:1});

@@ -13,7 +13,7 @@ import {allowRawTestBindings} from './raw-binding-grants-fixture.mjs';
 import {setWorkerGatewayCaller,assertGatewayCloseoutBoundary} from './worker-gateway-caller-fixture.mjs';
 const cloud=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const sha=v=>crypto.createHash('sha256').update(v).digest('hex'),id=()=>crypto.randomUUID();
-const envelope=()=>({contract:'clued.storage-credential/1',key_id:'synthetic',nonce:'N'.repeat(16),ciphertext:'X'.repeat(64)});
+const envelope=()=>({contract:'whimwren.storage-credential/1',key_id:'synthetic',nonce:'N'.repeat(16),ciphertext:'X'.repeat(64)});
 
 test('three-state master control: actual PostgreSQL migrations and Native authorization',{timeout:240000},async t=>{
   const tempParent=await fs.realpath(os.tmpdir());
@@ -160,19 +160,19 @@ test('three-state master control: actual PostgreSQL migrations and Native author
     });
     await t.test('real OAuth full-master consent is atomic; old scope-only consent, partial grant and stale consent never open all permissions',async()=>{
       const old=await root();await set(old.connection,false);
-      const scopeOnly=await oauthPrepare(old.connection,'clued.storage-full-scope-disclosure/1');
+      const scopeOnly=await oauthPrepare(old.connection,'whimwren.storage-full-scope-disclosure/1');
       await oauthComplete(scopeOnly);assert.equal((await status(old.connection)).state,'off');
       assert.deepEqual((await status(old.connection)).write_classes,[]);
-      const requested=await oauthPrepare(old.connection,'clued.storage-master-disclosure/1');
+      const requested=await oauthPrepare(old.connection,'whimwren.storage-master-disclosure/1');
       const done=await oauthComplete(requested);assert.equal(done.master_state,'on');assert.equal((await status(old.connection)).state,'on');
       await set(old.connection,false);
       assert.equal((await callback({action:'claim',state_hash:requested})).status,'completed');
       await assert.rejects(callback({action:'complete',state_hash:requested,provider_subject:'synthetic-provider-owner',credential_envelope:envelope(),provider_scope_profile:'full'}),e=>e.code==='42501');
       assert.equal((await status(old.connection)).state,'off','completed OAuth replay cannot re-enable an Owner stop');
       const limited=await root();await set(limited.connection,false);
-      const lower=await oauthPrepare(limited.connection,'clued.storage-master-disclosure/1');
+      const lower=await oauthPrepare(limited.connection,'whimwren.storage-master-disclosure/1');
       const partial=await oauthComplete(lower,'normal');assert.notEqual(partial.master_state,'on');assert.equal((await status(limited.connection)).state,'off');
-      const stale=await oauthPrepare(limited.connection,'clued.storage-master-disclosure/1');await set(limited.connection,false);
+      const stale=await oauthPrepare(limited.connection,'whimwren.storage-master-disclosure/1');await set(limited.connection,false);
       await callback({action:'claim',state_hash:stale});
       await assert.rejects(callback({action:'complete',state_hash:stale,provider_subject:'synthetic-provider-owner',credential_envelope:envelope(),provider_scope_profile:'full'}),e=>e.code==='40001');
       assert.equal((await status(limited.connection)).state,'off');
@@ -182,8 +182,8 @@ test('three-state master control: actual PostgreSQL migrations and Native author
       await master({action:'disconnect',connection_id:r.connection,base_version:Number(old.version),idempotency_key:id()});
       const stopped=(await lifecycle({action:'list'})).connections.find(c=>c.id===r.connection);
       const request={action:'reconnect_begin',connection_id:r.connection,base_version:stopped.version,profile_version:stopped.profile_version,
-        root_stop_generation:stopped.root_stop_generation,request_id:id(),confirmation:{contract:'clued.storage-owner-confirmation/3',
-          root_folder_id:stopped.root_folder_id,confirmed:true,master_enabled:true,disclosure_version:'clued.storage-master-disclosure/1'}};
+        root_stop_generation:stopped.root_stop_generation,request_id:id(),confirmation:{contract:'whimwren.storage-owner-confirmation/3',
+          root_folder_id:stopped.root_folder_id,confirmed:true,master_enabled:true,disclosure_version:'whimwren.storage-master-disclosure/1'}};
       const fresh=await lifecycle(request);assert.notEqual(fresh.connection_id,r.connection);
       const state=await oauthPrepare(fresh.connection_id);await oauthComplete(state);
       const activated=await lifecycle({action:'reconnect_activate',state_hash:state});assert.equal(activated.master_state,'on');

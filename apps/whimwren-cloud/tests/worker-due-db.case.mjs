@@ -35,7 +35,7 @@ async function checkHistoryPlans(t, db, ids) {
     ['storage_onboard_attempts_v1', `(id,owner_id,session_id,issuer_hash,oauth_attempt_id,connection_id,root_mode,root_name,tracks,
       normal_use_requested,default_refresh_requested,disclosure_version,disclosure_text,disclosure_sha256,expires_at,state)
       select gen_random_uuid(),owner,gen_random_uuid(),issuer,gen_random_uuid(),gen_random_uuid(),'new','Due','["track"]',false,false,
-        'clued.storage-onboard-disclosure/1','fixture',digest,now(),'expired'`],
+        'whimwren.storage-onboard-disclosure/1','fixture',digest,now(),'expired'`],
   ];
   await db.query('insert into auth.users(id) select md5(n::text)::uuid from generate_series(1,4096) n');
   await db.query(`insert into whimwren_private.projection_refresh_jobs(user_id,target_scope,projection_key,target_invalidation_revision,status)
@@ -136,11 +136,11 @@ export async function checkWorkerDue(t, db) {
         values($1,'storage_provider_attempt','fixture','committed','global',now()-interval '1 minute') returning id v`, [user]);
       await db.query(`insert into whimwren_private.resource_center_profiles_v1(id,user_id,project_id,profile_version,policy_version,
         managed_root,root_folder_id,root_parent_id,source_decision_id,receipt_id)
-        values($1,$2,$3,'1','clued.resource-center-mutation-policy/1','/due','due','parent',$4,$5)`, [profile,user,project,decision,receipt]);
+        values($1,$2,$3,'1','whimwren.resource-center-mutation-policy/1','/due','due','parent',$4,$5)`, [profile,user,project,decision,receipt]);
       await db.query(`insert into whimwren_private.storage_connections_v1(id,owner_id,profile_id,profile_version,source_decision_id,
         decision_version,provider,provider_subject,oauth_client_id,state,auth_mode,credential_version,credential_envelope,receipt_id)
         values($1,$2,$3,1,$4,1,'google-drive','fixture','worker-due-fixture','active','account_policy',1,
-          '{"contract":"clued.storage-credential/1","key_id":"test","nonce":"0123456789abcdef","ciphertext":"0123456789abcdefghijklmnop"}',$5)`,
+          '{"contract":"whimwren.storage-credential/1","key_id":"test","nonce":"0123456789abcdef","ciphertext":"0123456789abcdefghijklmnop"}',$5)`,
       [connection,user,profile,decision,receipt]);
       const writer = await value(`with authority as (
         insert into whimwren_private.resource_center_bindings_v1(user_id,profile_id,token_hash,expires_at,source_decision_id,receipt_id)
@@ -179,7 +179,7 @@ export async function checkWorkerDue(t, db) {
         ['storage_onboard', () => db.query(`insert into whimwren_private.storage_onboard_attempts_v1(id,owner_id,session_id,issuer_hash,
           oauth_attempt_id,connection_id,root_mode,root_name,tracks,normal_use_requested,default_refresh_requested,disclosure_version,
           disclosure_text,disclosure_sha256,expires_at) values(gen_random_uuid(),$1,gen_random_uuid(),$2,gen_random_uuid(),
-          gen_random_uuid(),'new','Due','["fixture"]',false,false,'clued.storage-onboard-disclosure/1','fixture',$3,now())`, [user,issuer,proof])],
+          gen_random_uuid(),'new','Due','["fixture"]',false,false,'whimwren.storage-onboard-disclosure/1','fixture',$3,now())`, [user,issuer,proof])],
       ];
       const flags = async () => {
         await gateway();

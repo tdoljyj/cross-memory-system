@@ -67,7 +67,8 @@ docker() {
 node() {
   [[ "$#" == 3 && "$1" == scripts/run-tests.mjs &&
      "$2" == --test && "$3" == tests/production-backup-scope-db.test.mjs ]] || return 92
-  printf 'test %s\n' "$CLUED_BACKUP_TEST_IMAGE" >> "$CALL_LOG"
+  image="$WHIMWREN_BACKUP_TEST_IMAGE"; [[ -n "$image" ]] || image="$CLUED_BACKUP_TEST_IMAGE"
+  printf 'test %s\n' "$image" >> "$CALL_LOG"
   return "$TEST_EXIT"
 }
 `;

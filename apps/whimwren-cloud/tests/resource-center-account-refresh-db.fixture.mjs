@@ -11,7 +11,7 @@ export async function testAccountRefresh(t, admin, server, user, decision) {
   await native.query("set role authenticated"); await background.query("set role anon");
   await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)", [user,JSON.stringify({sub:user,session_id:session})]);
   const project=(await admin.query("select project_id from public.whimwren_memories where id=$1",[decision])).rows[0].project_id;
-  const envelope={contract:"clued.storage-credential/1",key_id:"fixture",nonce:"A".repeat(16),ciphertext:"B".repeat(24)};
+  const envelope={contract:"whimwren.storage-credential/1",key_id:"fixture",nonce:"A".repeat(16),ciphertext:"B".repeat(24)};
   const owner = async input => (await native.query("select public.whimwren_storage_refresh_manage_v1($1::jsonb) value",[JSON.stringify(input)])).rows[0].value;
   const account = async input => (await native.query("select public.whimwren_storage_account_v1($1::jsonb) value",[JSON.stringify(input)])).rows[0].value;
   const worker = async (input, token=issuer, db=background) => (await db.query("select public.whimwren_storage_refresh_worker_v1($1,$2::jsonb) value",[token,JSON.stringify(input)])).rows[0].value;

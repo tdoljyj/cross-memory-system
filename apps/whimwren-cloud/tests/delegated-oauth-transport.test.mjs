@@ -322,7 +322,7 @@ test('real OAuth profile publishes its exclusive identity schema and account mar
     assert.ok(tools.some(tool => tool.name === 'whimwren_session_resume'));
     assert.ok(tools.some(tool => tool.name === 'whimwren_record_list'));
     assert.deepEqual(f.calls.slice(before).map(row => row.name), ['whimwren_authorization_status_v12']);
-    assert.deepEqual(requiredToolScopes('clued_account_profile'), []);
+    assert.deepEqual(requiredToolScopes('whimwren_account_profile'), []);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -834,23 +834,23 @@ test('database revocation denies existing access and refresh even when provider 
   } finally { globalThis.fetch = originalFetch; }
 });
 test('context write requires an explicit write scope and unknown tools fail closed', () => {
-  assert.deepEqual(requiredToolScopes('clued_context', { op: 'record_put' }), ['context:write']);
-  assert.deepEqual(requiredToolScopes('clued_context', { op: 'feedback_list' }), ['context:write']);
-  assert.deepEqual(requiredToolScopes('clued_event_carrier_transition'), ['context:write']);
-  assert.deepEqual(requiredToolScopes('clued_session_reconcile'), ['context:read']);
+  assert.deepEqual(requiredToolScopes('whimwren_context', { op: 'record_put' }), ['context:write']);
+  assert.deepEqual(requiredToolScopes('whimwren_context', { op: 'feedback_list' }), ['context:write']);
+  assert.deepEqual(requiredToolScopes('whimwren_event_carrier_transition'), ['context:write']);
+  assert.deepEqual(requiredToolScopes('whimwren_session_reconcile'), ['context:read']);
   // Storage connection discovery (Decision 1721045d): the storage evaluators decide, not a context scope.
-  assert.deepEqual(requiredToolScopes('clued_storage_connections'), []);
-  assert.deepEqual(requiredToolScopes('clued_projection_rebuild'), ['context:write']);
-  assert.deepEqual(requiredToolScopes('clued_full_global_reconcile'), ['context:write']);
-  assert.deepEqual(requiredToolScopes('clued_currentness_g6_gate'), ['context:read']);
-  assert.deepEqual(requiredToolScopes('clued_owner_request'), ['context:write']);
-  assert.deepEqual(requiredToolScopes('clued_owner_request', { action: 'release.production' }), ['context:write']);
-  assert.deepEqual(requiredToolScopes('clued_owner_request', { action: 'connection.permission' }), []);
-  assert.deepEqual(requiredToolScopes('clued_owner_request', { request_id: '10000000-0000-4000-8000-000000000001' }), []);
-  assert.deepEqual(requiredToolScopes('clued_storage_browse'), []);
-  assert.deepEqual(requiredToolScopes('clued_storage_read'), []);
-  assert.equal(requiredToolScopes('clued_context', { op: 'publish' }), null);
-  assert.equal(requiredToolScopes('clued_mcp_event_carrier_transition'), null);
+  assert.deepEqual(requiredToolScopes('whimwren_storage_connections'), []);
+  assert.deepEqual(requiredToolScopes('whimwren_projection_rebuild'), ['context:write']);
+  assert.deepEqual(requiredToolScopes('whimwren_full_global_reconcile'), ['context:write']);
+  assert.deepEqual(requiredToolScopes('whimwren_currentness_g6_gate'), ['context:read']);
+  assert.deepEqual(requiredToolScopes('whimwren_owner_request'), ['context:write']);
+  assert.deepEqual(requiredToolScopes('whimwren_owner_request', { action: 'release.production' }), ['context:write']);
+  assert.deepEqual(requiredToolScopes('whimwren_owner_request', { action: 'connection.permission' }), []);
+  assert.deepEqual(requiredToolScopes('whimwren_owner_request', { request_id: '10000000-0000-4000-8000-000000000001' }), []);
+  assert.deepEqual(requiredToolScopes('whimwren_storage_browse'), []);
+  assert.deepEqual(requiredToolScopes('whimwren_storage_read'), []);
+  assert.equal(requiredToolScopes('whimwren_context', { op: 'publish' }), null);
+  assert.equal(requiredToolScopes('whimwren_mcp_event_carrier_transition'), null);
   assert.equal(requiredToolScopes('invented_admin_tool'), null);
 });
 
@@ -949,7 +949,7 @@ test('a rejected Worker JWT leaves the OAuth refresh token usable after gateway 
 });
 
 // 489152fa B6 batch 1 T4 / B8-G: the delegated OAuth entry canonicalizes by syntax —
-// whimwren_X reaches the internal clued_X, and the retired public clued_X name is
+// whimwren_X is the canonical name, and the retired public clued_X name is
 // refused at the scope check exactly like a name that was never a tool.
 test('T4 delegated OAuth tools/call serves whimwren_ names and refuses retired clued_ names as unknown', async () => {
   const f = fixture(); try {

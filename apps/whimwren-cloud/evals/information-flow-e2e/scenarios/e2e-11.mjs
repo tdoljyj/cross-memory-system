@@ -21,8 +21,8 @@ export async function run(ctx, r) {
   r.check('11.observed.committed', 'observed: the Binding user_explicit write commits while OD-5 is open', 'committed',
     written.structured?.status);
   const receipt = await r.observe('writer Receipt', `select m.version::int v, rc.binding_id::text binding,
-    clued_private.record_human_confirmed_v1(m.user_id,m.id,m.version) human_confirmed
-    from public.clued_memories m join public.clued_audit_receipts rc on rc.id=m.receipt_id where m.id=$1`, [recordId]);
+    whimwren_private.record_human_confirmed_v1(m.user_id,m.id,m.version) human_confirmed
+    from public.whimwren_memories m join public.whimwren_audit_receipts rc on rc.id=m.receipt_id where m.id=$1`, [recordId]);
   r.check('11.observed.binding', 'observed: the Receipt carries the Binding id (Agent-authored)', B.bindingId,
     receipt[0]?.binding);
   r.check('11.observed.not_confirmed', 'observed: the Record is not human_confirmed', false, receipt[0]?.human_confirmed);

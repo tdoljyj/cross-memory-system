@@ -29,7 +29,7 @@ export const INTEGRATION_CONNECTION_SELF =
 
 export const integrationTools = [
   {
-    name: "clued_integration_install",
+    name: "whimwren_integration_install",
     description:
       "Install or bind this connection as a Whimwren Integration: opens an Installation Request and consumes it in one call (both steps are idempotent; repeat with the same request_key and idempotency_key). intent create_or_bind creates or binds by the full identity; rebind, reauthorization, reinstall, recovery, adapter_migration, verification_repair and bind_connection target one existing Integration. The provider connection identity is always derived by the server." + INTEGRATION_CONNECTION_SELF,
     inputSchema: {
@@ -59,7 +59,7 @@ export const integrationTools = [
     },
   },
   {
-    name: "clued_integration_status",
+    name: "whimwren_integration_status",
     description:
       "Read the Integration this connection belongs to: identity, claim state, lifecycle, revocation, the Canonical evaluation and effective capabilities. Optional profiles project READY(profile); emit_ready_receipt (with idempotency_key) binds the projection to a Receipt. Without integration_id it reports the Integration whose current connection this is, or NOT_ADOPTED." + INTEGRATION_CONNECTION_SELF,
     inputSchema: {
@@ -81,7 +81,7 @@ export const integrationTools = [
     },
   },
   {
-    name: "clued_integration_declare",
+    name: "whimwren_integration_declare",
     description:
       "Declare this Integration's Host surface, capabilities (within the surface ceiling; a declaration can only narrow) and Host features, and record an adapter or package upgrade. Requires the Integration's base_version." + INTEGRATION_CONNECTION_SELF,
     inputSchema: {
@@ -102,7 +102,7 @@ export const integrationTools = [
     },
   },
   {
-    name: "clued_integration_report",
+    name: "whimwren_integration_report",
     description:
       "Report a narrowing Host or adapter fact (host_state DEGRADED / HARD_UNAVAILABLE, adapter_state DEGRADED / BLOCKED), or clear your own earlier report. An adapter can never widen or override an operator or policy fact." + INTEGRATION_CONNECTION_SELF,
     inputSchema: {
@@ -123,7 +123,7 @@ export const integrationTools = [
     },
   },
   {
-    name: "clued_integration_identity_update",
+    name: "whimwren_integration_identity_update",
     description:
       "Strengthen this Integration's tenant or account identity with verified evidence and re-claim it, or (action request_reconcile) move a CLAIM_CONFLICT Integration to PENDING_RECONCILE for the Owner to resolve in Whimwren. Verified dimensions cannot be withdrawn here." + INTEGRATION_CONNECTION_SELF,
     inputSchema: {
@@ -142,7 +142,7 @@ export const integrationTools = [
     },
   },
   {
-    name: "clued_integration_verify",
+    name: "whimwren_integration_verify",
     description:
       "Record a verification of this Integration: kind canonical_baseline checks the Canonical runtime baseline from server-observed evidence (the Worker supplies the MCP transport facts; a caller-supplied transport is ignored); kind ready_profile checks one READY profile and requires the Integration to be operable. Failures are recorded as FAIL results with a Receipt. A canonical_baseline retry with the same idempotency_key replays only under the same MCP protocol version and Whimwren build; after either changes, verify again with a new idempotency_key." + INTEGRATION_CONNECTION_SELF,
     inputSchema: {
@@ -160,7 +160,7 @@ export const integrationTools = [
     },
   },
   {
-    name: "clued_integration_revoke",
+    name: "whimwren_integration_revoke",
     description:
       "Revoke this Integration from the Host side. It always revokes every credential of this connection's own provider-connection identity; when the Integration also holds Bindings of another identity, the result is PARTIAL_CONNECTION_REVOKE and the Owner should revoke the whole Integration in Whimwren. A revoked Integration is only recovered by the Owner's explicit restore in Whimwren; reconnecting never restores it." + INTEGRATION_CONNECTION_SELF,
     inputSchema: {
@@ -181,38 +181,38 @@ export type IntegrationToolName = (typeof integrationTools)[number]["name"];
 // §12.2 annotations. Interim scope (OQ-12): ["context:read"] until the S2a registry can express
 // connection-self operations (the description says so).
 export const integrationToolPolicies = {
-  clued_integration_install: {
+  whimwren_integration_install: {
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_integration_status: {
+  whimwren_integration_status: {
     scopes: ["context:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_integration_declare: {
+  whimwren_integration_declare: {
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_integration_report: {
+  whimwren_integration_report: {
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_integration_identity_update: {
+  whimwren_integration_identity_update: {
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_integration_verify: {
+  whimwren_integration_verify: {
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
-  clued_integration_revoke: {
+  whimwren_integration_revoke: {
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
   },
 } as const;
 
 // The public RPC behind each tool (install is two calls; identity_update has two targets).
 export const integrationRpcByTool = {
-  clued_integration_install: "whimwren_integration_create_or_bind_v1",
-  clued_integration_status: "whimwren_integration_status_v1",
-  clued_integration_declare: "whimwren_integration_declare_v1",
-  clued_integration_report: "whimwren_integration_report_v1",
-  clued_integration_identity_update: "whimwren_integration_identity_update_v1",
-  clued_integration_verify: "whimwren_integration_verify_v1",
-  clued_integration_revoke: "whimwren_integration_revoke_self_v1",
+  whimwren_integration_install: "whimwren_integration_create_or_bind_v1",
+  whimwren_integration_status: "whimwren_integration_status_v1",
+  whimwren_integration_declare: "whimwren_integration_declare_v1",
+  whimwren_integration_report: "whimwren_integration_report_v1",
+  whimwren_integration_identity_update: "whimwren_integration_identity_update_v1",
+  whimwren_integration_verify: "whimwren_integration_verify_v1",
+  whimwren_integration_revoke: "whimwren_integration_revoke_self_v1",
 } as const;
 
 export type IntegrationFeatureEnv = { WHIMWREN_INTEGRATION_RUNTIME_V1?: string };
@@ -240,7 +240,7 @@ export function integrationCalls(name: IntegrationToolName, args: unknown,
   transport: { protocol_version: string | null; build_sha: string | null }): IntegrationRpcCall[] {
   const input = objectArgs(args);
   switch (name) {
-    case "clued_integration_install": {
+    case "whimwren_integration_install": {
       const { idempotency_key, ...open } = input;
       const intent = typeof open.intent === "string" ? open.intent : "";
       return [
@@ -249,7 +249,7 @@ export function integrationCalls(name: IntegrationToolName, args: unknown,
           input: { idempotency_key, request_id: null, binding_intent: intent.toUpperCase() } },
       ];
     }
-    case "clued_integration_identity_update": {
+    case "whimwren_integration_identity_update": {
       const { action, ...rest } = input;
       if (action === "request_reconcile") {
         const { idempotency_key, integration_id, base_version } = rest;
@@ -257,7 +257,7 @@ export function integrationCalls(name: IntegrationToolName, args: unknown,
       }
       return [{ rpc: "whimwren_integration_identity_update_v1", input: rest }];
     }
-    case "clued_integration_verify": {
+    case "whimwren_integration_verify": {
       const { transport: _caller, ...rest } = input;
       void _caller;
       return [{ rpc: "whimwren_integration_verify_v1",
@@ -314,7 +314,7 @@ export const INTEGRATION_REQUEST_RULE_REJECTIONS: Readonly<Record<string, string
   capability_unknown: null,
   host_feature_not_supported: null,
   adapter_report_cannot_expand: null,
-  verification_not_eligible: "Read the blocking reasons in clued_integration_status before verifying again.",
+  verification_not_eligible: "Read the blocking reasons in whimwren_integration_status before verifying again.",
   ready_profile_unknown: null,
   ready_verification_requires_operable: null,
   lifecycle_transition_invalid: null,

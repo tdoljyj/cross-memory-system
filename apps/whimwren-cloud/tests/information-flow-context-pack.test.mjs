@@ -10,15 +10,15 @@ import { build } from 'esbuild';
 import { Tiktoken, getEncodingNameForModel } from 'js-tiktoken/lite';
 import o200kBase from 'js-tiktoken/ranks/o200k_base';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
+import { serialize } from './minimum-context-serialize-fixture.mjs';
 
 // Information Flow M0-D slice S4 without a database: the tokenizer binding,
 // Worker token measurement and the Context Policy / pack route surface.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(root, '../..');
-// B8-A1 已归档：scripts/phase2-qualification/** 全部位于 archive/ 下。
+// B8-A1 已归档：scripts/phase2-qualification/** 全部位于 archive/ 下；这里只读封存的 TokenizerBinding.json 作对照。
 const qualificationFile = (rel) => path.join(repoRoot, 'archive', rel);
-const { serialize } = await import(pathToFileURL(qualificationFile('scripts/phase2-qualification/minimum-context-compiler/compiler.mjs')).href);
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const TOKENIZER = { package: 'js-tiktoken', version: '1.0.21', encoding: 'o200k_base', model_mapping: 'gpt-4.1-2025-04-14' };
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",

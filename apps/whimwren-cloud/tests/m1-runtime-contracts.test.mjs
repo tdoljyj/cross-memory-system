@@ -12,12 +12,12 @@ test("M1 exposes distinct executable Record, Decision, Project, Event, Evidence 
   for (const name of ["record_mutation_core", "decision_supersede_core", "project_mutation_core", "append_event_core", "evidence_ingest_core", "canonical_export_core"]) {
     assert.match(sql, new RegExp(`function clued_private\\.${name}`));
   }
-  assert.match(records, /clued_record_mutate/);
-  assert.match(records, /clued_decision_supersede/);
-  assert.match(records, /clued_evidence_ingest/);
-  assert.match(records, /clued_event_append/);
-  assert.match(records, /clued_canonical_export/);
-  assert.match(projects, /clued_project_mutate/);
+  assert.match(records, /whimwren_record_mutate/);
+  assert.match(records, /whimwren_decision_supersede/);
+  assert.match(records, /whimwren_evidence_ingest/);
+  assert.match(records, /whimwren_event_append/);
+  assert.match(records, /whimwren_canonical_export/);
+  assert.match(projects, /whimwren_project_mutate/);
 });
 
 test("M1 receipt owns idempotency by verified user and operation family", () => {
@@ -37,8 +37,8 @@ test("M1 keeps Event sequencing disabled and writes entity + Event + Receipt tra
 });
 
 test("archive_snapshot writes are absent and Project delete/merge are public in the contracts", () => {
-  const mutateStart = records.indexOf('name: "clued_record_mutate"');
-  const mutateEnd = records.indexOf('name: "clued_decision_supersede"');
+  const mutateStart = records.indexOf('name: \"whimwren_record_mutate"');
+  const mutateEnd = records.indexOf('name: \"whimwren_decision_supersede"');
   assert.ok(mutateStart >= 0 && mutateEnd > mutateStart);
   assert.doesNotMatch(records.slice(mutateStart, mutateEnd), /archive_snapshot/);
   for (const published of [/"delete"/, /"merge"/, /target_project_id/, /target_base_version/]) assert.match(projects, published);

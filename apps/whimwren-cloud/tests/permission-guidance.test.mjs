@@ -26,7 +26,7 @@ test('the missing context follows the arguments the database checks', () => {
   assert.deepEqual(resources('clued_search_context', { scope: 'context', context_key: `project:${project}` }, ['context:read']),
     [`permission:project:${project}/read`]);
   assert.deepEqual(resources('clued_search_context', { scope: 'all' }, ['context:read']), ['permission:global/read']);
-  assert.deepEqual(resources('clued_audit_receipts', {}, ['audit:read']), ['permission:global/audit']);
+  assert.deepEqual(resources('whimwren_audit_receipts', {}, ['audit:read']), ['permission:global/audit']);
 });
 
 test('close and restore are their own actions', () => {

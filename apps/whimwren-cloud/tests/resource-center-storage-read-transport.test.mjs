@@ -92,13 +92,13 @@ function harness(options = {}) {
       assert.ok(BINDINGS[body.p_token_hash], "only a real Binding hash reaches the RPC");
       if(options.renewal&&body.p_input.action==='prepare_credential'){
         if(options.preflightDenied)return new Response(JSON.stringify({message:'storage_read_denied'}),{status:403});
-        return Response.json({contract:'clued.storage-demand-preflight/1',...context,credential_version:credentialVersion,
+        return Response.json({contract:'whimwren.storage-demand-preflight/1',...context,credential_version:credentialVersion,
           credential_envelope:await currentEnvelope(),provider_scope_profile:'legacy',delegation_version:1,
           renewal_enabled:options.renewalEnabled!==false,refresh_state:'idle',proof:'clued_srp_'+'e'.repeat(64)});
       }
       if (body.p_input.action === "admit") {
         if (state.admitError) return new Response(JSON.stringify({ message: options.admitMessage ?? "storage_read_denied" }), { status: 403 });
-        return Response.json({ contract: "clued.storage-read-admission/1", receipt_id: randomUUID(),
+        return Response.json({ contract: "whimwren.storage-read-admission/1", receipt_id: randomUUID(),
           class: options.admitClass ?? (body.p_input.operation === "read" ? "read_content" : "read"), owner_id: OWNER,
           connection_id: body.p_input.connection_id, binding_id: BINDINGS[body.p_token_hash], provider: "google-drive", provider_subject: "subject-1", oauth_client_id: "read-client",
           credential_version: credentialVersion, credential_envelope: options.renewal?await currentEnvelope():options.envelope ?? await envelope(), root_folder_id: ROOT, read_generation: options.generation ?? 1,
@@ -111,7 +111,7 @@ function harness(options = {}) {
         // §7.2 reservation extension: recorded in call order with the Google requests made so far.
         state.reserves = [...(state.reserves ?? []), { ...body.p_input, googleRequestsBefore: state.direct.filter(d => d.verb !== "detail").length }];
         if (options.reserveError) return new Response(JSON.stringify({ message: options.reserveError }), { status: 403 });
-        return Response.json(options.reserveReply?.(body.p_input) ?? { contract: "clued.storage-read-reservation/1", receipt_id: body.p_input.receipt_id,
+        return Response.json(options.reserveReply?.(body.p_input) ?? { contract: "whimwren.storage-read-reservation/1", receipt_id: body.p_input.receipt_id,
           reserved_bytes: body.p_input.max_bytes, extended: true });
       }
       return Response.json({ receipt_id: body.p_input.receipt_id, state: "finalized", replayed: false });
@@ -1014,8 +1014,8 @@ test("N4 budget: a refused extension is budget_exhausted with no media request; 
   assert.equal(bodyRequests(spent.h).length, 0, "no body is fetched without the reservation");
   assert.equal(spent.result.content.length, 1);
   assert.equal(spent.h.calls.at(-1).p_input.action, "finalize"); assert.equal(spent.h.calls.at(-1).p_input.byte_count, 0, "finalize releases the reservation");
-  for (const reserveReply of [input => ({ contract: "clued.storage-read-reservation/1", receipt_id: input.receipt_id, reserved_bytes: input.max_bytes - 1 }),
-    input => ({ contract: "clued.storage-read-reservation/1", receipt_id: "30000000-0000-4000-8000-000000000000", reserved_bytes: input.max_bytes }),
+  for (const reserveReply of [input => ({ contract: "whimwren.storage-read-reservation/1", receipt_id: input.receipt_id, reserved_bytes: input.max_bytes - 1 }),
+    input => ({ contract: "whimwren.storage-read-reservation/1", receipt_id: "30000000-0000-4000-8000-000000000000", reserved_bytes: input.max_bytes }),
     () => ({ receipt_id: "x", state: "finalized" })]) {
     const bad = await readRaw({ object_id: "bigImage00000001" }, await normalOptions({ drive, reserveReply }));
     assert.equal(bad.value.error, "storage_read_unavailable"); assert.equal(bodyRequests(bad.h).length, 0);

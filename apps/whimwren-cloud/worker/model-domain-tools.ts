@@ -7,15 +7,15 @@ export interface ModelDomainFeatureEnv {
   WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1?: string;
 }
 
-export const MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL = "clued_model_reference_owner_approval_refs";
-export const MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL = "clued_model_dataset_split_owner_anchor_refs";
-export const MODEL_DOMAIN_REFS_TOOL = "clued_model_dataset_split_resolve_refs";
-export const MODEL_DOMAIN_VERIFY_TOOL = "clued_model_dataset_split_verify";
-export const MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL = "clued_model_dataset_split_bootstrap_request";
-export const MODEL_DOMAIN_PLAN_PREPARATION_TOOL = "clued_model_dataset_split_prepare_plan";
-export const MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL = "clued_model_dataset_split_verify_successor";
-export const MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL = "clued_model_dataset_split_bootstrap_readiness";
-export const MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL = "clued_model_dataset_split_bootstrap_commit";
+export const MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL = "whimwren_model_reference_owner_approval_refs";
+export const MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL = "whimwren_model_dataset_split_owner_anchor_refs";
+export const MODEL_DOMAIN_REFS_TOOL = "whimwren_model_dataset_split_resolve_refs";
+export const MODEL_DOMAIN_VERIFY_TOOL = "whimwren_model_dataset_split_verify";
+export const MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL = "whimwren_model_dataset_split_bootstrap_request";
+export const MODEL_DOMAIN_PLAN_PREPARATION_TOOL = "whimwren_model_dataset_split_prepare_plan";
+export const MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL = "whimwren_model_dataset_split_verify_successor";
+export const MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL = "whimwren_model_dataset_split_bootstrap_readiness";
+export const MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL = "whimwren_model_dataset_split_bootstrap_commit";
 export type ModelDomainToolName = typeof MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL | typeof MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL | typeof MODEL_DOMAIN_REFS_TOOL | typeof MODEL_DOMAIN_VERIFY_TOOL |
   typeof MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL | typeof MODEL_DOMAIN_PLAN_PREPARATION_TOOL | typeof MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL | typeof MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL | typeof MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL;
 
@@ -71,7 +71,7 @@ export const modelDomainTools = [
   },
   {
     name: MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL,
-    description: "Create only a Native Owner approval request for a proposed non-production DatasetSplit bootstrap. Resolves the two fixed Owner Decision anchors using this same Binding and sends their actual server hashes, three exact proposed target IDs and immutable Git plan reference through the existing clued_owner_request entry. Returns that entry's confirm_url; the Owner must approve in Native. This call never invokes M1 or creates Canonical records. Actual M1 execution requires the separate installed, Native-gated atomic commit tool; this request tool never writes projections.",
+    description: "Create only a Native Owner approval request for a proposed non-production DatasetSplit bootstrap. Resolves the two fixed Owner Decision anchors using this same Binding and sends their actual server hashes, three exact proposed target IDs and immutable Git plan reference through the existing whimwren_owner_request entry. Returns that entry's confirm_url; the Owner must approve in Native. This call never invokes M1 or creates Canonical records. Actual M1 execution requires the separate installed, Native-gated atomic commit tool; this request tool never writes projections.",
     inputSchema: { type: "object", properties: { producer_record_id: uuid, permission_record_id: uuid, recognition_record_id: uuid,
       idempotency_key: { type: "string", minLength: 8, maxLength: 100 }, immutable_plan_resource: { type: "string",
         pattern: "^repo:tdoljyj/cross-memory-system/[0-9a-f]{40}/development/contracts/model-program/stage-admission/[A-Za-z0-9_.-]+\\.json$" } },

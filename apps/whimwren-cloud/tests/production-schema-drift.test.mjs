@@ -165,9 +165,9 @@ test('插在清单中间、改了探针对象或名带 fleet_ 的未登记迁移
   const nameFile = `${versionAfter(between)}_zz_fleet_middle_v1.sql`;
   assert.ok(versionAfter(between) < plan.at(-1).version);
   const { missing } = releaseCoverage({ plan, migrations: syntheticMigrations(plan, {
-    [ddlFile]: 'alter table clued_private.fleet_node_facts_v1 add column x int;\n', [nameFile]: 'select 1;\n' }), exempt: [] });
+    [ddlFile]: 'alter table whimwren_private.fleet_node_facts_v1 add column x int;\n', [nameFile]: 'select 1;\n' }), exempt: [] });
   assert.deepEqual(missing, [
-    { file: ddlFile, hits: [{ rule: 'ddl', object: 'clued_private.fleet_node_facts_v1' }] },
+    { file: ddlFile, hits: [{ rule: 'ddl', object: 'whimwren_private.fleet_node_facts_v1' }] },
     { file: nameFile, hits: [{ rule: 'name', object: 'zz_fleet_middle_v1' }] },
   ]);
 });
@@ -176,9 +176,9 @@ test('经 pg_temp 补丁助手改探针对象的未登记迁移被判缺', () =>
   const plan = realPlan();
   const file = `${versionAfter(plan.at(-1).version)}_zz_remind_v1.sql`;
   const { missing } = releaseCoverage({ plan, migrations: syntheticMigrations(plan, {
-    [file]: "select pg_temp.remind_patch('clued_private.ci_node_heartbeat_v1(public.clued_agent_bindings,jsonb)', $a$x$a$, $r$y$r$);\n",
+    [file]: "select pg_temp.remind_patch('whimwren_private.ci_node_heartbeat_v1(public.whimwren_agent_bindings,jsonb)', $a$x$a$, $r$y$r$);\n",
   }), exempt: [] });
-  assert.deepEqual(missing, [{ file, hits: [{ rule: 'patch', object: 'clued_private.ci_node_heartbeat_v1' }] }]);
+  assert.deepEqual(missing, [{ file, hits: [{ rule: 'patch', object: 'whimwren_private.ci_node_heartbeat_v1' }] }]);
 });
 
 test('“不需要发布”声明豁免可豁免的命中；无效声明逐项报出，不再命中的声明为过时', () => {
@@ -189,7 +189,7 @@ test('“不需要发布”声明豁免可豁免的命中；无效声明逐项�
   const blankFile = `${versionAfter(between, 3)}_zz_blank_reason_v1.sql`;
   const earlyFile = `${versionAfter(plan[0].version, -1)}_zz_early_v1.sql`;
   const migrations = syntheticMigrations(plan, {
-    [ddlFile]: 'alter table clued_private.fleet_node_facts_v1 add column x int;\n', [quietFile]: 'select 1;\n',
+    [ddlFile]: 'alter table whimwren_private.fleet_node_facts_v1 add column x int;\n', [quietFile]: 'select 1;\n',
     [blankFile]: 'select 1;\n', [earlyFile]: 'select 1;\n' });
   const declared = { file: ddlFile, reason: '合成：只加一列，发布侧不读' };
   assert.deepEqual(releaseCoverage({ plan, migrations, exempt: [declared] }), { missing: [], stale: [], invalid: [] });
@@ -231,7 +231,7 @@ test('早于首项的迁移是清单的基线，不在扫描范围', () => {
   const plan = realPlan();
   const file = `${versionAfter(plan[0].version, -1)}_zz_baseline_fleet_v1.sql`;
   const { missing } = releaseCoverage({ plan, migrations: syntheticMigrations(plan, {
-    [file]: 'alter table clued_private.fleet_node_facts_v1 add column x int;\n' }), exempt: [] });
+    [file]: 'alter table whimwren_private.fleet_node_facts_v1 add column x int;\n' }), exempt: [] });
   assert.deepEqual(missing, []);
 });
 
@@ -277,29 +277,29 @@ test('an ACL that grants the compared roles nothing equals no ACL row', () => {
 });
 
 test('repository-only objects are the columns and functions production lacks', () => {
-  const production = [column('public.clued_agent_bindings.id')];
-  const repository = [column('public.clued_agent_bindings.id'), column('public.clued_agent_bindings.expires_at', 'timestamp with time zone'),
+  const production = [column('public.whimwren_agent_bindings.id')];
+  const repository = [column('public.whimwren_agent_bindings.id'), column('public.whimwren_agent_bindings.expires_at', 'timestamp with time zone'),
     ['function', 'clued_private.p5_resolve_binding(p_token_hash text)', {}], relation('public.clued_organizations')];
   assert.deepEqual(repositoryOnlyObjects(production, repository), [
-    { kind: 'column', key: 'public.clued_agent_bindings.expires_at' },
+    { kind: 'column', key: 'public.whimwren_agent_bindings.expires_at' },
     { kind: 'function', key: 'clued_private.p5_resolve_binding(p_token_hash text)' },
   ]);
 });
 
 const productionObjects = [
-  relation('public.clued_agent_bindings'), column('public.clued_agent_bindings.id'), column('public.clued_agent_bindings.revoked_at'),
-  relation('clued_private.binding_roles_v1'), column('clued_private.binding_roles_v1.role'), column('clued_private.ci_nodes_v1.connection_expires_at'),
+  relation('public.whimwren_agent_bindings'), column('public.whimwren_agent_bindings.id'), column('public.whimwren_agent_bindings.revoked_at'),
+  relation('whimwren_private.binding_roles_v1'), column('whimwren_private.binding_roles_v1.role'), column('whimwren_private.ci_nodes_v1.connection_expires_at'),
 ];
-const repositoryOnly = [{ kind: 'column', key: 'public.clued_agent_bindings.expires_at' }, { kind: 'column', key: 'public.clued_agent_bindings.role' }];
+const repositoryOnly = [{ kind: 'column', key: 'public.whimwren_agent_bindings.expires_at' }, { kind: 'column', key: 'public.whimwren_agent_bindings.role' }];
 
 test('aliases bind declared rows and FROM/JOIN names to relations', () => {
-  const aliases = relationAliases(`declare b public.clued_agent_bindings; r clued_private.binding_roles_v1%rowtype;
-    select 1 from public.clued_agent_bindings as x join clued_private.binding_roles_v1 y on y.binding_id = x.id where true`,
-  ['public.clued_agent_bindings', 'clued_private.binding_roles_v1']);
-  assert.deepEqual([...aliases.get('b')], ['public.clued_agent_bindings']);
-  assert.deepEqual([...aliases.get('x')], ['public.clued_agent_bindings']);
-  assert.deepEqual([...aliases.get('r')], ['clued_private.binding_roles_v1']);
-  assert.deepEqual([...aliases.get('y')], ['clued_private.binding_roles_v1']);
+  const aliases = relationAliases(`declare b public.whimwren_agent_bindings; r whimwren_private.binding_roles_v1%rowtype;
+    select 1 from public.whimwren_agent_bindings as x join whimwren_private.binding_roles_v1 y on y.binding_id = x.id where true`,
+  ['public.whimwren_agent_bindings', 'whimwren_private.binding_roles_v1']);
+  assert.deepEqual([...aliases.get('b')], ['public.whimwren_agent_bindings']);
+  assert.deepEqual([...aliases.get('x')], ['public.whimwren_agent_bindings']);
+  assert.deepEqual([...aliases.get('r')], ['whimwren_private.binding_roles_v1']);
+  assert.deepEqual([...aliases.get('y')], ['whimwren_private.binding_roles_v1']);
   assert.equal(aliases.has('on'), false);
   assert.equal(aliases.has('where'), false);
 });
@@ -308,29 +308,29 @@ test('a pending migration that reads a repository-only column fails; tonight\'s 
   // The shape of public.clued_ci_node_registration_v1 in 20261023092957_ci_scheduling_stage1_v1.
   const buggy = { file: 'migrations/20261023092957_ci_scheduling_stage1_v1.sql', text: `create or replace function public.clued_ci_node_registration_v1(p_input jsonb)
 returns jsonb language plpgsql as $$
-declare b public.clued_agent_bindings; n clued_private.ci_nodes_v1;
+declare b public.whimwren_agent_bindings; n whimwren_private.ci_nodes_v1;
 begin
-  select * into b from public.clued_agent_bindings where id = (p_input->>'binding_id')::uuid;
-  insert into clued_private.ci_nodes_v1(binding_id, connection_expires_at) values (b.id, b.expires_at) returning * into n;
+  select * into b from public.whimwren_agent_bindings where id = (p_input->>'binding_id')::uuid;
+  insert into whimwren_private.ci_nodes_v1(binding_id, connection_expires_at) values (b.id, b.expires_at) returning * into n;
   return '{}'::jsonb;
 end $$;
 ` };
   const findings = pendingReferenceFindings([buggy], repositoryOnly, productionObjects);
   assert.equal(findings.length, 1);
-  assert.equal(findings[0].key, 'public.clued_agent_bindings.expires_at');
+  assert.equal(findings[0].key, 'public.whimwren_agent_bindings.expires_at');
   assert.equal(findings[0].via, 'b');
   assert.match(findings[0].context, /b\.expires_at/);
 });
 
 test('the PR #967 fix, comments, aliases of other tables and the allow comment are not findings', () => {
   const fixed = { file: 'migrations/fix.sql', text: `-- b.expires_at is absent in production, so read it through to_jsonb
-declare b public.clued_agent_bindings;
+declare b public.whimwren_agent_bindings;
 begin values ((to_jsonb(b)->>'expires_at')::timestamptz); end;` };
-  const otherTable = { file: 'migrations/roles.sql', text: `select 1 from public.clued_agent_bindings x where x.id = $1;
-select 1 from clued_private.binding_roles_v1 x where x.role = 'ci-admission';` };
-  const allowed = { file: 'migrations/adds-column.sql', text: `-- production-schema: allow public.clued_agent_bindings.expires_at
-alter table public.clued_agent_bindings add column if not exists expires_at timestamptz;
-update public.clued_agent_bindings set expires_at = now() where public.clued_agent_bindings.expires_at is null;` };
+  const otherTable = { file: 'migrations/roles.sql', text: `select 1 from public.whimwren_agent_bindings x where x.id = $1;
+select 1 from whimwren_private.binding_roles_v1 x where x.role = 'ci-admission';` };
+  const allowed = { file: 'migrations/adds-column.sql', text: `-- production-schema: allow public.whimwren_agent_bindings.expires_at
+alter table public.whimwren_agent_bindings add column if not exists expires_at timestamptz;
+update public.whimwren_agent_bindings set expires_at = now() where public.whimwren_agent_bindings.expires_at is null;` };
   const unqualified = { file: 'migrations/unqualified.sql', text: `create table public.t(expires_at timestamptz); select clued_agent_bindings_v from x;` };
   assert.deepEqual(pendingReferenceFindings([fixed, otherTable, allowed, unqualified], repositoryOnly, productionObjects), []);
   const notAllowed = { ...allowed, text: allowed.text.replace(/^-- production-schema.*\n/, '') };
@@ -476,7 +476,7 @@ test('migration-verify blocks an undeclared breaking pending migration and passe
     repo.migrations['20261102000000_applied_late.sql'] = lateText;
     return repo;
   };
-  const drop = 'alter table public.clued_agent_bindings drop column expires_at;\n';
+  const drop = 'alter table public.whimwren_agent_bindings drop column expires_at;\n';
   const baseFiles = new Set(Object.keys(repository().migrations).filter((name) => name !== '20261101000000_pending.sql'));
   const blocked = await runCheck({ repository: withPending(drop), snapshot: snapshotFor(withPending(drop)), catalogSql, baseMigrations: baseFiles });
   assert.equal(blocked.status, 'FAIL');
@@ -489,7 +489,7 @@ test('migration-verify blocks an undeclared breaking pending migration and passe
     .filter((step) => !base.has(step.file.slice('migrations/'.length))));
   const declared = withPending('-- clued-release: breaking Worker 41 no longer reads expires_at' + String.fromCharCode(10) + drop);
   assert.deepEqual(judged(declared, baseFiles), []);
-  const additive = withPending('alter table public.clued_agent_bindings add column note text;' + String.fromCharCode(10));
+  const additive = withPending('alter table public.whimwren_agent_bindings add column note text;' + String.fromCharCode(10));
   assert.deepEqual(judged(additive, baseFiles), []);
   // A file the base already has was judged when it was added: a snapshot that lags production cannot fail it.
   const onMain = withPending(drop);

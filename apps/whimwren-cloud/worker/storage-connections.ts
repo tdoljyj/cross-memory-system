@@ -12,16 +12,16 @@ const ENTRY_KEYS = ["connection_id", "inspect", "managed_root", "name", "normal_
 
 /** The connection_id parameter of every storage tool: where it comes from, so no Agent asks the Owner. */
 export const connectionIdSchema = { type: "string", format: "uuid",
-  description: "The storage connection's ID, from clued_storage_connections. Never ask the user for it." };
+  description: "The storage connection's ID, from whimwren_storage_connections. Never ask the user for it." };
 
 export const storageConnectionsTool = {
-  name: "clued_storage_connections",
-  description: "List the Whimwren storage connections this client may use, with the connection_id that every other clued_storage_* tool takes. " +
+  name: "whimwren_storage_connections",
+  description: "List the Whimwren storage connections this client may use, with the connection_id that every other whimwren_storage_* tool takes. " +
     "Call it whenever you need a connection_id; never ask the user for one, it is an internal ID they should not need to know. " +
     "Each entry names the root folder (name, the folder name the Owner knows it by, and managed_root, its registered path, or null when that path is only a Drive ID), " +
     "its project_id, its tracks (the root's top-level folders), " +
-    "inspect (clued_storage_inspect is allowed), the write_levels the Owner granted (create_file, create_topic, modify, overwrite, modify_subtree, destructive), " +
-    "the read classes (read: clued_storage_browse; read_content: clued_storage_read) and normal_use. " +
+    "inspect (whimwren_storage_inspect is allowed), the write_levels the Owner granted (create_file, create_topic, modify, overwrite, modify_subtree, destructive), " +
+    "the read classes (read: whimwren_storage_browse; read_content: whimwren_storage_read) and normal_use. " +
     "Pick the connection whose name or managed_root matches the storage the user named; when several match, ask the user to choose by name, never by ID. " +
     "Address files with paths relative to the root (for example 90_待归类/note.md), which every storage tool accepts. " +
     "An empty list means the Owner has not authorized this client for any storage, and a missing level means the Owner has not granted it: " +
@@ -66,6 +66,6 @@ export function storageConnectionsResult(value: unknown, offered: { reads: boole
 }
 
 export const storageConnectionsMessages = {
-  storage_connections_input_invalid: "clued_storage_connections takes no arguments.",
+  storage_connections_input_invalid: "whimwren_storage_connections takes no arguments.",
   storage_connections_unavailable: "Storage connections are unavailable right now. Do not ask the user for a connection_id; try again later, or tell the user that Whimwren storage could not be reached.",
 } as const;

@@ -97,7 +97,7 @@ test('37a-compatible final input bridge refuses missing Native identity/checkout
   assert.ok(admissionEnvelopeInput({finalEvent:f}).missing.includes('ENTRY_NOT_IN_PER_PR_GRAMMAR'));
 });
 test('self-contained installed runner patch emits only pre-job permission and preserves original enforce exits',()=>{
-  const file=fs.readFileSync(path.join(stage,'scripts/runner/clued-runner-job-started.mjs'),'utf8');
+  const file=fs.readFileSync(path.join(stage,'scripts/runner/whimwren-runner-job-started.mjs'),'utf8');
   assert.match(file,/phase:"pre_job_permission",native_job_started_at:null,native_job_completed_at:null/);
   assert.match(file,/return enforce \? 1 : 0/);assert.ok(!file.includes('merge-admission-source-producer.mjs'));
 });

@@ -12,9 +12,9 @@
 -- It changes no other table and is safe to run once; running it twice only
 -- raises the fences again.
 begin;
-update clued_private.work_claims_v1
+update whimwren_private.work_claims_v1
    set status = 'RELEASED', released_outcome = 'abandoned',
        updated_at = pg_catalog.clock_timestamp()
  where status in ('ACTIVE', 'DRAINING');
-update clued_private.work_claims_v1 set fence = fence + 1000000;
+update whimwren_private.work_claims_v1 set fence = fence + 1000000;
 commit;

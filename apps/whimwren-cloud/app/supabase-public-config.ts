@@ -1,7 +1,8 @@
 /** Public build configuration only. Never accept a service-role or server secret. */
 export function resolveSupabasePublicConfig(environment: Record<string, unknown>): { url: string; key: string } {
-  const suppliedUrl = environment.VITE_CLUED_SUPABASE_URL;
-  const suppliedKey = environment.VITE_CLUED_SUPABASE_PUBLISHABLE_KEY;
+  // Whimwren rename: each VITE_WHIMWREN_ name first, the old VITE_CLUED_ one while builds still set it.
+  const suppliedUrl = environment.VITE_WHIMWREN_SUPABASE_URL ?? environment.VITE_CLUED_SUPABASE_URL;
+  const suppliedKey = environment.VITE_WHIMWREN_SUPABASE_PUBLISHABLE_KEY ?? environment.VITE_CLUED_SUPABASE_PUBLISHABLE_KEY;
   if (suppliedUrl === undefined && suppliedKey === undefined) {
     return { url: "https://ccxsikzwxlolxqlosril.supabase.co", key: "sb_publishable_tVKKh7Ok4FhBhHtHyZfwBA_i2RJD2Fg" };
   }

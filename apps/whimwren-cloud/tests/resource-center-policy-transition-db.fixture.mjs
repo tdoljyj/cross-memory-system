@@ -94,8 +94,8 @@ export async function testStoragePolicyTransition(t, admin, server, user, decisi
   const rpc = async (input, client = native, secret = issuerCredentialProof) => (await client.query(`select ${NATIVE}($1,$2::jsonb) value`, [secret, JSON.stringify(input)])).rows[0].value;
   const manifestInput = async (target, overrides = {}, history = target.history) => {
     const version = (await admin.query("select version from public.whimwren_memories where id=$1", [decision])).rows[0].version;
-    const document = { contract: "clued.storage-policy-transition/2", owner_id: user, connection_id: target.connection, source_decision_id: decision,
-      decision_version: Number(version), disclosure_version: "clued.storage-account-consent/2", expires_at: new Date(Date.now() + 3600000).toISOString(),
+    const document = { contract: "whimwren.storage-policy-transition/2", owner_id: user, connection_id: target.connection, source_decision_id: decision,
+      decision_version: Number(version), disclosure_version: "whimwren.storage-account-consent/2", expires_at: new Date(Date.now() + 3600000).toISOString(),
       expected_inventory_digest: await digest(await inventory(target, history)), history_preimages: history, ...overrides };
     const text = JSON.stringify(document, null, 2) + "\n", proof = await evidence(text);
     return { action: "register", storage_admin_version: Number(platform.version), idempotency_key: randomUUID(), evidence_id: proof.id,

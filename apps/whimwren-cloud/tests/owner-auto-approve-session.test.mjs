@@ -19,7 +19,7 @@ test('the installed SDK preserves the clicked account header while async auth ch
     } },
   });
   const clickedToken = selectedAccount;
-  const request = client.rpc('clued_owner_auto_approve_set_v1', { p_input: { enabled: false, base_version: 0 } })
+  const request = client.rpc('whimwren_owner_auto_approve_set_v1', { p_input: { enabled: false, base_version: 0 } })
     .setHeader('Authorization', 'Bearer ' + clickedToken);
   const result = Promise.resolve(request);
   await entered;
@@ -30,6 +30,6 @@ test('the installed SDK preserves the clicked account header while async auth ch
   assert.equal(dispatched[0].headers.get('Authorization'), 'Bearer synthetic-account-a');
   assert.deepEqual(dispatched[0].body, { p_input: { enabled: false, base_version: 0 } });
   // Pinning one request does not change the shared client's authentication.
-  await client.rpc('clued_owner_grants_list_v1', { p_input: {} });
+  await client.rpc('whimwren_owner_grants_list_v1', { p_input: {} });
   assert.equal(dispatched[1].headers.get('Authorization'), 'Bearer synthetic-account-b');
 });

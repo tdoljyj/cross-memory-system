@@ -122,10 +122,30 @@ test('all original sources and complete successors roundtrip without losing byte
   // Whimwren 改名 B4：五个门控工作流只改作业变量名（CLUED_* -> WHIMWREN_*），预登记过五个，工作流 PR 已装上（数目不变）。
   // Whimwren 改名 B7（本地开发目录与 G4 docker 前缀）：G4 的 whimwren-g4 前缀那一版同一 PR 登记一个（下面先剥掉，还是 79 个）。
   // Whimwren 改名 B8-J 预登记了两个（public-mcp 两个工作流的测试令牌前缀改成 whimwren_*）。
-  assert.equal(sources(decoded).length,82);
+  // Whimwren 改名 B4（PR-1 预登记）：十个门控工作流在改名 PR 后的最终字节（门里改读新路径的评估器、引用的脚本改成
+  // whimwren-*，再加文件内安全改名），先预登记十个，改名 PR 再装上（下面先剥掉，还是 82 个）。
+  assert.equal(sources(decoded).length,92);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  // Whimwren 改名 B4（预登记）：十个后来的 Source，登记时工作流还没改（盘上仍是各自已装的前一版）；先剥掉，再往前投历史。
+  for(const [file,before,blob] of [
+    ['.github/workflows/contract-placement.yml','0f00c642b813551f15a7617a5af50397b66f4528','08754d49dec6ba5534ed5e6a80a489d6c3c92433'],
+    ['.github/workflows/design-refs.yml','4b352f2e22f71942f8e6fe3786f4ecba6006eefe','8a0f9b25eebdbcf5115457c137b96f69e47227d7'],
+    ['.github/workflows/gitleaks.yml','e17e18a6fc581e47e42884119a0a4fe4ad8cc64c','d7c2c7c5572d26b3feed2a6162ac3ae2bd5c1462'],
+    ['.github/workflows/information-flow-e2e.yml','b94079eb97311d200158836f79da672af3565747','3ff2119b7c31bee8306605eb31f66052809e4d5c'],
+    ['.github/workflows/model-program-m2-scoped-consumer.yml','5625caa83d644a841709cca0c63f4d414ca6796e','b081f5167212248da0ef8e8c349fd8ad25fb0c6d'],
+    ['.github/workflows/public-mcp-behavior.yml','ee63d664323e425fe05e6e7ec7dc647515893682','c31cbd450aec114ec1a9ee2c4de2d22d44a1ebdc'],
+    ['.github/workflows/public-mcp-protocol.yml','901528fa81d97734e12def329bddaf3a42868cd3','fb62f541786553e235a64976834b3c0fa3df0d42'],
+    ['.github/workflows/trivy.yml','1f7382c531bbd20e3a67fea71c05cce9a2033b87','4b78f10ff2704ebd1dc9f9c740768fe68cc03866'],
+    ['.github/workflows/whimwren-cloud-node22-install.yml','3c36e3128fa5e7acd44224195f3c8330906edb7b','b2d4248d0cbd7bfe99de6261e8eeac96302ab01d'],
+    ['.github/workflows/whimwren-g4-database.yml','7ad3cadd18fa88404b6c71785ea40459c7fe4061','4a150bb96cee7ee14038c91d7daeb4a9d2cef23b']]) {
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),before,file);
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob]),file);
+    delete oldRoles.workflows[file].sources[blob];
+  }
   // Whimwren 改名 B7（本地开发目录与 G4 docker 前缀）：G4 前缀改名版已在盘上，它的前一版（B4 作业变量改名那一版）仍登记着；先剥掉。
   {
     assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${G4_FILE}`,import.meta.url),'utf8')),G4_PREFIX_BLOB,G4_FILE);

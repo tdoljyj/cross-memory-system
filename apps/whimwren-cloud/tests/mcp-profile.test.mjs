@@ -22,7 +22,7 @@ const invalidInput = error => error instanceof McpProfileError &&
   error.code === "mcp_profile_input_invalid";
 
 test("profile descriptor has empty input, the official marker and exclusive identity output", () => {
-  assert.equal(mcpProfileTool.name, "clued_account_profile");
+  assert.equal(mcpProfileTool.name, "whimwren_account_profile");
   assert.deepEqual(mcpProfileTool.inputSchema, {
     type: "object", properties: {}, additionalProperties: false,
   });

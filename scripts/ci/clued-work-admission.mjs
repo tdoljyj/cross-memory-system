@@ -511,6 +511,11 @@ export const GATE_JOB_SHA256 = new Set([
   // 和 whimwren-g4-database（9c582144… 的改名版，盘上的 whimwren 标签按上面的换标签规则对回 clued）下一个 PR 再改。
   "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
   "d887be1cceb77f34494dfb554592de2d8fcbceabbc353582305edc06f795ed33",
+  // Whimwren 改名 B4（PR-1 预登记）：上面三种门（9b78998f…、a998b5fb…、104912c7…，后两种是按换标签规则对回的已登记版）
+  // 只把门里跑的评估器路径换成 scripts/ci/whimwren-work-admission.mjs，别的字节不变。先在 main 上登记，十二个工作流下一个 PR 再改。
+  "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+  "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+  "69d93e3c1040c0e620c10e56911fe81a05553e32aa5c9727461fb06973ad8a95",
 ]);
 const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 export const PRODUCTION_PUBLISHER_WORKFLOW = ".github/workflows/whimwren-cloud-production-release.yml";
@@ -542,6 +547,14 @@ const PLACEMENT_SUCCESSORS = Object.freeze([
     role: "ca5a266ac5533bbf114f48a5c93a4e2792c64b651607bd581c9ef7846b52606c",
     gate: "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
     bases: Object.freeze([PLACEMENT_SUCCESSOR_BLOB, "0f00c642b813551f15a7617a5af50397b66f4528"]) }),
+  // Whimwren 改名 B4（PR-1 预登记）：再下一版只改两处：门里跑的评估器路径 scripts/ci/clued-work-admission.mjs 换成
+  // scripts/ci/whimwren-work-admission.mjs（门 5b602122…），作业里三处已失效的 apps/clued-cloud 路径换成 apps/whimwren-cloud。
+  // 它的前一版只能是已装的 0f00c642… 或它自己；跳代和回滚都不认。
+  Object.freeze({ blob: "08754d49dec6ba5534ed5e6a80a489d6c3c92433",
+    sha256: "eaad3547e32139de79803d376faa10989fe20030dd212874f779f346fb2e88af",
+    role: "1178fe95ff6c72a1725cfd31cdb7bed020c6fcc072b6723692ac687a0aa1f795",
+    gate: "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+    bases: Object.freeze(["0f00c642b813551f15a7617a5af50397b66f4528", "08754d49dec6ba5534ed5e6a80a489d6c3c92433"]) }),
 ]);
 
 // Only this independently reviewed Source/FullRole can cross the old ungated
@@ -1081,6 +1094,83 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
       {
         "job_id": "untrusted-hosted",
         "definition_sha256": "47f6389dbc85b29aa1eec5cb12481ade8843439e1ab43f14cd6df040b0942e37"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "e17e18a6fc581e47e42884119a0a4fe4ad8cc64c",
+    "candidate_blob": "d7c2c7c5572d26b3feed2a6162ac3ae2bd5c1462",
+    "candidate_sha256": "4f841a850f1b3845c46dfe1662ea4e2c01d8b9a5b597be2d043ae2c5a79b1b35",
+    "gate_sha256": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "807354a68364638817325537986247b93771fd87a360895a333a75cc0e7fac33"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/information-flow-e2e.yml",
+    "predecessor_blob": "b94079eb97311d200158836f79da672af3565747",
+    "candidate_blob": "3ff2119b7c31bee8306605eb31f66052809e4d5c",
+    "candidate_sha256": "61469be2718e7b11df5b95e984a6bb5f884f30974dbdd8d7fb902e3e7b08bb96",
+    "gate_sha256": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+    "roles": [
+      {
+        "job_id": "e2e-trusted-self-hosted",
+        "definition_sha256": "0a8d2563255b76fc2693c9294542e012bea7a88c61cb346cabeca7c6b65321da"
+      },
+      {
+        "job_id": "e2e-untrusted-hosted",
+        "definition_sha256": "7d87f8ceb9c1b641696f698871c03303c8a6154d0fa44ca01a53b894d0d67d9a"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-behavior.yml",
+    "predecessor_blob": "ee63d664323e425fe05e6e7ec7dc647515893682",
+    "candidate_blob": "c31cbd450aec114ec1a9ee2c4de2d22d44a1ebdc",
+    "candidate_sha256": "866f51b97f0186cb871d965e33e966781038641591fbd7623d8ce2b71ac487b3",
+    "gate_sha256": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "e2a9c70b7b2acd928d59c5e6e6e21ced0bf3faa482e5dcf02eb7cf22234d0080"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "47189daa9ad738e596066f898776a18313ee9972e5ae4d7545d86be6fb10657b"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "901528fa81d97734e12def329bddaf3a42868cd3",
+    "candidate_blob": "fb62f541786553e235a64976834b3c0fa3df0d42",
+    "candidate_sha256": "3894e3b786c5b12bc2282f69e238a3739fccd57902d96b4338bb607efcfae18e",
+    "gate_sha256": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "27d403e1a997c8c80a313abe50722afb3d708f50676b5f231e9fdf5e3bb8c6e3"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "5d6de89c200636166a1dcfbb3a9c633e4cf3c6c55f0ec52c1fc693e6dd6111d6"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/trivy.yml",
+    "predecessor_blob": "1f7382c531bbd20e3a67fea71c05cce9a2033b87",
+    "candidate_blob": "4b78f10ff2704ebd1dc9f9c740768fe68cc03866",
+    "candidate_sha256": "d1b1c8db5ccb65fcb7fafbcf07e1cfcb01f8198d797cf55f152766f4cf4340a1",
+    "gate_sha256": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+    "roles": [
+      {
+        "job_id": "trivy-trusted-self-hosted",
+        "definition_sha256": "68b54540dbb7329009536bbf35574b6c0d9d77f1f6b4dc1bdd176398558fea68"
       }
     ]
   }

@@ -6,7 +6,7 @@ import { issueCandidate, item, key, promoteCandidate, submitAgent, submitNative 
 export const id = 'E2E-02';
 export const TTL_WAIT_MS = 301 * 1000;
 
-const receiptsSql = 'select count(*)::int n from public.clued_audit_receipts where user_id=$1';
+const receiptsSql = 'select count(*)::int n from public.whimwren_audit_receipts where user_id=$1';
 
 async function status(r, U, scope, candidateId) {
   const listed = await r.rest(U, 'GET', `/v1/intake?scope=${encodeURIComponent(scope)}&limit=200`, undefined, {
@@ -53,7 +53,7 @@ export async function run(ctx, r) {
 
   // (iii) Direct PostgREST call as the Binding-callable role (apikey only).
   const receiptsBefore = (await r.observe('receipt count', receiptsSql, [U.userId]))[0].n;
-  const direct = await r.postgrest('anon_apikey', 'clued_candidate_promote_v1', { p_input: { idempotency_key: key('e02iii'),
+  const direct = await r.postgrest('anon_apikey', 'whimwren_candidate_promote_v1', { p_input: { idempotency_key: key('e02iii'),
     tier: 'information', candidate_id: c2, base_version: 1 }, p_received_payload_hash: 'a'.repeat(64) },
   { extract: (b) => ({ code: b?.code ?? null }) });
   r.check('02.iii.status', '(iii) a direct Binding-role call is a permission error', [401, '42501'],
@@ -96,7 +96,7 @@ export async function run(ctx, r) {
     + '&limit=200', undefined, { extract: (b) => ({ statuses: b?.candidates?.map((c) => c.status) ?? null }) });
   r.check('02.foreign_pending', 'V\'s candidate stays pending', ['pending'],
     (foreignListed.body?.candidates ?? []).map((c) => c.status));
-  const t3Row = await r.observe('token row', 'select consumed_at is null live from clued_private.candidate_confirmation_tokens where id=$1',
+  const t3Row = await r.observe('token row', 'select consumed_at is null live from whimwren_private.candidate_confirmation_tokens where id=$1',
     [t3.body?.token_id ?? '00000000-0000-0000-0000-000000000000']);
   r.check('02.foreign_not_burned', 'the owner\'s token is not burned by the foreign presentation (observer)', [true],
     t3Row.map((row) => row.live));
@@ -122,7 +122,7 @@ export async function run(ctx, r) {
   { extract: (b) => ({ error: b?.error ?? null }) });
   r.check('02.same_request.worker', 'a confirmation request carrying a token is refused with 422 before any RPC',
     [422, []], [carried.status, carried.ledger.filter((row) => row.path_class.startsWith('rpc:'))]);
-  const directIssue = await r.postgrest('owner_jwt', 'clued_candidate_confirmation_issue_v1', { p_input: {
+  const directIssue = await r.postgrest('owner_jwt', 'whimwren_candidate_confirmation_issue_v1', { p_input: {
     tier: 'information', candidate_id: c2, base_version: 1, authority: 'user_explicit',
     confirmation_token: t3.body?.confirmation_token ?? 'clued_cft_placeholder' } },
   { extract: (b) => ({ status: b?.status ?? null, error_code: b?.error_code ?? null }) });

@@ -9,7 +9,7 @@ const sha = value => createHash("sha256").update(value).digest("hex");
 const CLOUD = "public.whimwren_storage_cloud_worker_router_v2";
 const JOBS = "public.whimwren_storage_jobs_router_v2";
 const WRITE = "public.whimwren_storage_write_access_v1";
-const DISCLOSURE = "clued.storage-modify-disclosure/1";
+const DISCLOSURE = "whimwren.storage-modify-disclosure/1";
 const FULL_SCOPES = "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/drive.readonly";
 const NORMAL_SCOPES = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/drive.readonly";
 const TRACK = "20_P_产品与体验";

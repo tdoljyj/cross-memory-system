@@ -656,14 +656,14 @@ test('instant handover: independent_reopen retires an old-epoch published indepe
     const head='a'.repeat(40),base='b'.repeat(40),testSha='c'.repeat(40),manifest='d'.repeat(64);
     const json=v=>JSON.stringify(v);
     // 照 20261029050000 的 work_claim_independent_identity_valid_v1：job/3 数组文本 → job id → effect_key → publication_key。
-    const jobText='["clued.independent-ci.job/3",'+[json('tdoljyj/cross-memory-system'),'7',json(head),json(base),json(testSha),
+    const jobText='["whimwren.independent-ci.job/3",'+[json('tdoljyj/cross-memory-system'),'7',json(head),json(base),json(testSha),
       json(manifest),json('gitleaks'),'1'].join(',')+']';
     const jobId=sha256(jobText);
     const effectKey=sha256('{"action":"native-independent-publication/1","app_id":5368905,"check_name":"gitleaks","job_id":'+json(jobId)+'}');
     const keyHash=sha256('{"action":"native-independent-publication-key/1","effect_key":'+json(effectKey)+'}').slice(0,32);
     const publicationKey=keyHash.slice(0,8)+'-'+keyHash.slice(8,12)+'-'+keyHash.slice(12,16)+'-'+keyHash.slice(16,20)+'-'+keyHash.slice(20,32);
-    const identity={schema:'clued.independent-ci.publication-identity/1',provider:'independent-ci',
-      job:{contract:'clued.independent-ci.job/3',id:jobId,repo:'tdoljyj/cross-memory-system',pr:7,headSha:head,baseSha:base,
+    const identity={schema:'whimwren.independent-ci.publication-identity/1',provider:'independent-ci',
+      job:{contract:'whimwren.independent-ci.job/3',id:jobId,repo:'tdoljyj/cross-memory-system',pr:7,headSha:head,baseSha:base,
         testSha,role:'gitleaks',sourceManifestSha256:manifest,createdAt:'2026-12-16T00:00:00Z',attempt:1},
       claim:{claim_id:claimId,fence:1,execution_epoch:oldEpoch},
       app_id:5368905,check_name:'gitleaks',controller_id:uuid(),effect_key:effectKey,publication_key:publicationKey};

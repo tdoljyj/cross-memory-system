@@ -81,12 +81,12 @@ test('independent real PostgreSQL negative access boundaries', { timeout: 120000
       await admin.query(await readFile(path.join(migrations, name), 'utf8'));
     }
     // Exercise production baseline plus a future optional Binding expiry column.
-    await admin.query('alter table public.clued_agent_bindings add column if not exists expires_at timestamptz');
+    await admin.query('alter table public.whimwren_agent_bindings add column if not exists expires_at timestamptz');
     const ownerId = crypto.randomUUID(), projectId = crypto.randomUUID();
     const bindingId = crypto.randomUUID(), tokenHash = crypto.randomBytes(32).toString('hex');
     await admin.query('insert into auth.users(id,email) values($1,$2)', [ownerId, 'independent@example.invalid']);
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Independent','independent',$3)`, [projectId, ownerId, `project:${projectId}`]);
-    await admin.query(`insert into public.clued_agent_bindings(id,user_id,vendor,agent_name,token_hash,context_keys) values($1,$2,'fixture','restricted fixture',$3,array['*'])`, [bindingId, ownerId, tokenHash]);
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Independent','independent',$3)`, [projectId, ownerId, `project:${projectId}`]);
+    await admin.query(`insert into public.whimwren_agent_bindings(id,user_id,vendor,agent_name,token_hash,context_keys) values($1,$2,'fixture','restricted fixture',$3,array['*'])`, [bindingId, ownerId, tokenHash]);
     const owner = server.getPgClient(), anon = server.getPgClient(); clients.push(owner, anon);
     await owner.connect(); await anon.connect();
     await owner.query('set role authenticated'); await anon.query('set role anon');
@@ -100,7 +100,7 @@ test('independent real PostgreSQL negative access boundaries', { timeout: 120000
     await t.test('owner project inventory excludes another account projects', async () => {
       const otherOwner = crypto.randomUUID(), otherProject = crypto.randomUUID();
       await admin.query('insert into auth.users(id,email) values($1,$2)', [otherOwner, 'another-independent@example.invalid']);
-      await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'OTHER-PRIVATE-PROJECT','other-private-project',$3)`, [otherProject, otherOwner, `project:${otherProject}`]);
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'OTHER-PRIVATE-PROJECT','other-private-project',$3)`, [otherProject, otherOwner, `project:${otherProject}`]);
       const inventory = await own({ op: 'owner_list' });
       assert.deepEqual(inventory.projects.map(p => p.id), [projectId]);
       assert.equal(JSON.stringify(inventory).includes('OTHER-PRIVATE-PROJECT'), false);
@@ -111,10 +111,10 @@ test('independent real PostgreSQL negative access boundaries', { timeout: 120000
       assert.equal(result.contexts.length, 0);
     });
     await t.test('list does not enumerate a project outside Binding context_keys', async () => {
-      await admin.query('update public.clued_agent_bindings set context_keys=$1 where id=$2', [[`project:${crypto.randomUUID()}`], bindingId]);
+      await admin.query('update public.whimwren_agent_bindings set context_keys=$1 where id=$2', [[`project:${crypto.randomUUID()}`], bindingId]);
       const result = await call({ op: 'context_list', mode: 'development_history', environment: 'test' });
       assert.equal(result.contexts.length, 0);
-      await admin.query(`update public.clued_agent_bindings set context_keys=array['*'] where id=$1`, [bindingId]);
+      await admin.query(`update public.whimwren_agent_bindings set context_keys=array['*'] where id=$1`, [bindingId]);
     });
     await t.test('staged publication interruption preserves old head; tampering rejects; same delivery retries safely', async () => {
       await own({ op: 'grant_upsert', context_id: cid, binding_id: bindingId, grant_id: grant.id, base_version: grant.version,
@@ -147,7 +147,7 @@ test('independent real PostgreSQL negative access boundaries', { timeout: 120000
       assert.equal(Number((await admin.query('select count(*) from clued_private.context_receipts_v11 where id=$1', [delivered.receipt_id])).rows[0].count), 1);
     });
     await t.test('expired Binding rejects a still-live Grant and token', async () => {
-      await admin.query(`update public.clued_agent_bindings set expires_at=now()-interval '1 second' where id=$1`, [bindingId]);
+      await admin.query(`update public.whimwren_agent_bindings set expires_at=now()-interval '1 second' where id=$1`, [bindingId]);
       await assert.rejects(call({ op: 'context_list', mode: 'development_history', environment: 'test' }), e => ['42501','28000'].includes(e.code));
     });
   } finally {

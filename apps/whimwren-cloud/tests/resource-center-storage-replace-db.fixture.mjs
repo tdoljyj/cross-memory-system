@@ -274,7 +274,7 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
     const next = (await admin.query("select coalesce(max(read_generation),0)+1 n from whimwren_private.storage_read_access_v1 where connection_id=$1", [target.connection])).rows[0].n;
     await admin.query("update whimwren_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'", [target.connection, target.receipt]);
     await admin.query(`insert into whimwren_private.storage_read_access_v1(owner_id,connection_id,account_policy_id,classes,read_generation,disclosure_version,consent_receipt_id,content_profile)
-      select $1,c.id,c.account_policy_id,'{read,read_content}',$3,'clued.storage-normal-use-disclosure/1',$4,'normal/1'
+      select $1,c.id,c.account_policy_id,'{read,read_content}',$3,'whimwren.storage-normal-use-disclosure/1',$4,'normal/1'
       from whimwren_private.storage_connections_v1 c where c.id=$2`, [user, target.connection, next, target.receipt]);
   };
   const staging = async (input, tokenHash = null) =>
@@ -500,7 +500,7 @@ export async function testStorageReplace(t, admin, server, user, decision, optio
       assert.equal(row.state, "started");
       assert.equal((await artifact(target, created.path)).version, created.version, "no settlement without a verified proof");
       await admin.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
-        JSON.stringify({ contract: "clued.storage-credential/1", key_id: "fixture", nonce: "A".repeat(16), ciphertext: "B".repeat(24) })]);
+        JSON.stringify({ contract: "whimwren.storage-credential/1", key_id: "fixture", nonce: "A".repeat(16), ciphertext: "B".repeat(24) })]);
       await admin.query("update whimwren_private.resource_center_mutations_v1 set created_at=clock_timestamp()-interval '20 minutes' where id=$1", [row.id]);
       await admin.query("update public.whimwren_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [row.provider_attempt_receipt_id]);
       const descriptor = (await caller.query("select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) value",

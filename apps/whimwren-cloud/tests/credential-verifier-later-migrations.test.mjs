@@ -5,7 +5,7 @@ import test from 'node:test';
 import { fileVersion, migrationsDirectory } from '../scripts/migration-ledger.mjs';
 
 // Since 20261008210000_credential_verifier_v1, stored credentials are verifiers: a function must compare
-// clued_private.credential_verifier_v1(<proof>) with them, never the proof itself. credential-verifier-db.test.mjs
+// whimwren_private.credential_verifier_v1(<proof>) with them, never the proof itself. credential-verifier-db.test.mjs
 // checks the functions as that migration leaves them, and 20261106010000 repeats its pg_proc guard; a function a
 // later migration writes is also checked here, by its source, so the unit suite catches it (20261031080000 created
 // storage_route_destination_v1 with a raw comparison, so no file was ever placed in 90_待归类: Clued Task e21ff6fd,
@@ -32,7 +32,7 @@ const RAW_COMPARISON = new RegExp(
   'gi',
 );
 // Each file's raw comparisons, exactly as written, that are not live ones.
-// clued_private.native_confirmation_tokens keeps the sha256 of a confirmation token: it is not one of the
+// whimwren_private.native_confirmation_tokens keeps the sha256 of a confirmation token: it is not one of the
 // credential tables 20261008210000 turned into verifiers, so comparing it with v_hash (that sha256) is right.
 const KNOWN = {
   '20261023010000_ci_admission_handover_v1.sql': ['t.token_hash=v_hash', 'x.token_hash=v_hash'],
@@ -102,7 +102,7 @@ test('migrations after the credential verifier compare stored credentials with t
   const raw = Object.fromEntries(later
     .map((name) => [name, rawComparisons(fs.readFileSync(path.join(migrationsDirectory, name), 'utf8'))])
     .filter(([, hits]) => hits.length));
-  assert.deepEqual(raw, KNOWN, 'compare with clued_private.credential_verifier_v1(<proof>); remove known entries that no longer match');
+  assert.deepEqual(raw, KNOWN, 'compare with whimwren_private.credential_verifier_v1(<proof>); remove known entries that no longer match');
 });
 
 test('the fix rewrites the one comparison of storage_route_destination_v1 to the verifier', () => {

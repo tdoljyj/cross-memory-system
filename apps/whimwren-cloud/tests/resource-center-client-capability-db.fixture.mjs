@@ -59,7 +59,7 @@ export async function testStorageClientCapability(t, admin, server, user, decisi
     return { request: prepared.request_id, binding: approved.binding_id, clientId, token,
       digest: request.request_digest, metadataDigest, fields: request };
   };
-  const source = (b, client = {}) => ({ contract: "clued.storage-client-source-snapshot/1", source: "cloudflare-oauth-provider",
+  const source = (b, client = {}) => ({ contract: "whimwren.storage-client-source-snapshot/1", source: "cloudflare-oauth-provider",
     request_id: b.request, request_digest: b.digest, resource: b.fields.resource,
     observed_at: new Date().toISOString(), release_sha: "a".repeat(40), client: {
       clientId: b.clientId, clientName: b.fields.client_name, redirectUris: [b.fields.redirect_uri],

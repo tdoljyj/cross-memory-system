@@ -1,0 +1,873 @@
+{
+ "_comment": "Whimwren 改名 B4（PR-1 预登记）：十个门控工作流改名 PR 后的最终字节。逐字替换从盘上已装的前一版得到后一版：门里跑的评估器路径和工作流引用的 scripts/ci 脚本路径换成 whimwren-*，再加原先的文件内安全改名。gate_before/gate_after 是门作业前后两版的摘要。",
+ "rows": [
+  {
+   "file": ".github/workflows/contract-placement.yml",
+   "before": "0f00c642b813551f15a7617a5af50397b66f4528",
+   "after": "08754d49dec6ba5534ed5e6a80a489d6c3c92433",
+   "sha256": "eaad3547e32139de79803d376faa10989fe20030dd212874f779f346fb2e88af",
+   "roles": [
+    [
+     "contract-placement",
+     "1178fe95ff6c72a1725cfd31cdb7bed020c6fcc072b6723692ac687a0aa1f795"
+    ]
+   ],
+   "definitions": true,
+   "ordinary": false,
+   "placement": true,
+   "swaps": [
+    [
+     "        run: node scripts/ci/clued-work-admission.mjs --mode gate\n",
+     "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate\n",
+     1
+    ],
+    [
+     "          CLUED_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}\n        run: |\n",
+     "        run: |\n",
+     1
+    ],
+    [
+     "          const trustedPr=process.env.GITHUB_EVENT_NAME==='pull_request' && e.pull_request?.base?.ref==='main' && e.pull_request?.head?.repo?.full_name===process.env.GITHUB_REPOSITORY && (process.env.GITHUB_ACTOR===process.env.GITHUB_REPOSITORY_OWNER || process.env.CLUED_AUTOMATION_SELF_HOSTED==='true');\n",
+     "          const trustedPr=process.env.GITHUB_EVENT_NAME==='pull_request' && e.pull_request?.base?.ref==='main' && e.pull_request?.head?.repo?.full_name===process.env.GITHUB_REPOSITORY && (process.env.GITHUB_ACTOR===process.env.GITHUB_REPOSITORY_OWNER || process.env.WHIMWREN_AUTOMATION_SELF_HOSTED==='true');\n",
+     1
+    ],
+    [
+     "          node --test apps/clued-cloud/tests/agent-contract-bootstrap.test.mjs\n",
+     "          node --test apps/whimwren-cloud/tests/agent-contract-bootstrap.test.mjs\n",
+     1
+    ],
+    [
+     "          node \"$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild\" apps/clued-cloud/worker/continuity.ts \\\n",
+     "          node \"$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild\" apps/whimwren-cloud/worker/continuity.ts \\\n",
+     1
+    ],
+    [
+     "        run: node apps/clued-cloud/scripts/render-agent-contract-budget.mjs --worker-module \"$RUNNER_TEMP/contract-bootstrap.mjs\" --output \"$RUNNER_TEMP/contract-responses.json\"\n",
+     "        run: node apps/whimwren-cloud/scripts/render-agent-contract-budget.mjs --worker-module \"$RUNNER_TEMP/contract-bootstrap.mjs\" --output \"$RUNNER_TEMP/contract-responses.json\"\n",
+     1
+    ]
+   ],
+   "gate_before": "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+   "gate_after": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04"
+  },
+  {
+   "file": ".github/workflows/design-refs.yml",
+   "before": "4b352f2e22f71942f8e6fe3786f4ecba6006eefe",
+   "after": "8a0f9b25eebdbcf5115457c137b96f69e47227d7",
+   "sha256": "c0d1c43b599c86d974b602a6ea61d59bbe4e2003e1a4f0854d095c8cee31c927",
+   "roles": [
+    [
+     "design-refs-trusted-self-hosted",
+     "b48e1469ed8465a842ad7fb2500520065654b45a7eb5ba52785733cf636d4ce5"
+    ],
+    [
+     "design-refs-untrusted-hosted",
+     "7b6618632196ea0b9e89a001a8ff126b8248ffb7c6d03920546c0f002ebfcc09"
+    ]
+   ],
+   "definitions": false,
+   "ordinary": false,
+   "placement": false,
+   "swaps": [
+    [
+     "# every deferral sentence in development/contracts/** names its Clued Task or\n",
+     "# every deferral sentence in development/contracts/** names its Whimwren Task or\n",
+     1
+    ],
+    [
+     "  # Clued admits this pull request. The gate does not call Clued and gets no\n",
+     "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no\n",
+     1
+    ],
+    [
+     "  # Clued token (this job runs PR code): it waits for the trusted\n",
+     "  # Whimwren token (this job runs PR code): it waits for the trusted\n",
+     1
+    ],
+    [
+     "  # pull_request_target run of clued-work-admission.yml on this head and reads\n",
+     "  # pull_request_target run of whimwren-work-admission.yml on this head and reads\n",
+     1
+    ],
+    [
+     "  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.\n",
+     "  # enforcement switch); non-PR events are admitted.\n",
+     1
+    ],
+    [
+     "        run: node scripts/ci/clued-work-admission.mjs --mode gate\n",
+     "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate\n",
+     1
+    ]
+   ],
+   "gate_before": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+   "gate_after": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608"
+  },
+  {
+   "file": ".github/workflows/gitleaks.yml",
+   "before": "e17e18a6fc581e47e42884119a0a4fe4ad8cc64c",
+   "after": "d7c2c7c5572d26b3feed2a6162ac3ae2bd5c1462",
+   "sha256": "4f841a850f1b3845c46dfe1662ea4e2c01d8b9a5b597be2d043ae2c5a79b1b35",
+   "roles": [
+    [
+     "gitleaks-trusted-self-hosted",
+     "807354a68364638817325537986247b93771fd87a360895a333a75cc0e7fac33"
+    ]
+   ],
+   "definitions": true,
+   "ordinary": true,
+   "placement": false,
+   "swaps": [
+    [
+     "        run: node scripts/ci/clued-work-admission.mjs --mode gate\n",
+     "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate\n",
+     1
+    ],
+    [
+     "            \"https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/clued-scan-start.mjs?ref=$BASE_SHA\" \\\n",
+     "            \"https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/whimwren-scan-start.mjs?ref=$BASE_SHA\" \\\n",
+     1
+    ],
+    [
+     "            > \"$RUNNER_TEMP/clued-scan-start.mjs\"\n",
+     "            > \"$RUNNER_TEMP/whimwren-scan-start.mjs\"\n",
+     1
+    ],
+    [
+     "          echo \"4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/clued-scan-start.mjs\" | sha256sum -c --quiet -\n",
+     "          echo \"4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/whimwren-scan-start.mjs\" | sha256sum -c --quiet -\n",
+     1
+    ],
+    [
+     "          node \"$RUNNER_TEMP/clued-scan-start.mjs\" --run\n",
+     "          node \"$RUNNER_TEMP/whimwren-scan-start.mjs\" --run\n",
+     1
+    ],
+    [
+     "          scan=\"$RUNNER_TEMP/clued-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\n",
+     "          scan=\"$RUNNER_TEMP/whimwren-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\n",
+     1
+    ],
+    [
+     "              git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-clued-hooks -c protocol.allow=never \\\n",
+     "              git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-whimwren-hooks -c protocol.allow=never \\\n",
+     1
+    ],
+    [
+     "            --config \"$RUNNER_TEMP/clued-gitleaks/repo/.gitleaks.toml\" \\\n",
+     "            --config \"$RUNNER_TEMP/whimwren-gitleaks/repo/.gitleaks.toml\" \\\n",
+     1
+    ],
+    [
+     "            --output \"$RUNNER_TEMP/clued-gitleaks/control/reviewed.ignore\" \\\n",
+     "            --output \"$RUNNER_TEMP/whimwren-gitleaks/control/reviewed.ignore\" \\\n",
+     1
+    ],
+    [
+     "          scan=\"$RUNNER_TEMP/clued-gitleaks\"\n",
+     "          scan=\"$RUNNER_TEMP/whimwren-gitleaks\"\n",
+     1
+    ]
+   ],
+   "gate_before": "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+   "gate_after": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04"
+  },
+  {
+   "file": ".github/workflows/information-flow-e2e.yml",
+   "before": "b94079eb97311d200158836f79da672af3565747",
+   "after": "3ff2119b7c31bee8306605eb31f66052809e4d5c",
+   "sha256": "61469be2718e7b11df5b95e984a6bb5f884f30974dbdd8d7fb902e3e7b08bb96",
+   "roles": [
+    [
+     "e2e-trusted-self-hosted",
+     "0a8d2563255b76fc2693c9294542e012bea7a88c61cb346cabeca7c6b65321da"
+    ],
+    [
+     "e2e-untrusted-hosted",
+     "7d87f8ceb9c1b641696f698871c03303c8a6154d0fa44ca01a53b894d0d67d9a"
+    ]
+   ],
+   "definitions": true,
+   "ordinary": true,
+   "placement": false,
+   "swaps": [
+    [
+     "        description: Id of a successful clued-work-admission-dispatch run that admitted this workflow and ref\n",
+     "        description: Id of a successful whimwren-work-admission-dispatch run that admitted this workflow and ref\n",
+     1
+    ],
+    [
+     "      - 'scripts/ci/clued-push-reuse.mjs'\n      - 'scripts/ci/clued-push-reuse.test.mjs'\n      - 'scripts/ci/clued-g4-fresh-start.mjs'\n      - 'scripts/ci/clued-g4-fresh-start.test.mjs'\n      - apps/clued-cloud/supabase/migrations/**\n      - apps/whimwren-cloud/supabase/migrations/**\n",
+     "      - 'scripts/ci/whimwren-push-reuse.mjs'\n      - 'scripts/ci/whimwren-push-reuse.test.mjs'\n      - 'scripts/ci/whimwren-g4-fresh-start.mjs'\n      - 'scripts/ci/whimwren-g4-fresh-start.test.mjs'\n      - apps/whimwren-cloud/supabase/migrations/**\n",
+     2
+    ],
+    [
+     "      - apps/clued-cloud/worker/**\n      - apps/whimwren-cloud/worker/**\n",
+     "      - apps/whimwren-cloud/worker/**\n",
+     2
+    ],
+    [
+     "      - apps/clued-cloud/evals/information-flow-e2e/**\n      - apps/whimwren-cloud/evals/information-flow-e2e/**\n",
+     "      - apps/whimwren-cloud/evals/information-flow-e2e/**\n",
+     2
+    ],
+    [
+     "      - apps/clued-cloud/evals/public-mcp/worker.ts\n      - apps/whimwren-cloud/evals/public-mcp/worker.ts\n",
+     "      - apps/whimwren-cloud/evals/public-mcp/worker.ts\n",
+     2
+    ],
+    [
+     "      - apps/clued-cloud/tests/information-flow-*.test.mjs\n      - apps/whimwren-cloud/tests/information-flow-*.test.mjs\n",
+     "      - apps/whimwren-cloud/tests/information-flow-*.test.mjs\n",
+     2
+    ],
+    [
+     "      - apps/clued-cloud/package.json\n      - apps/whimwren-cloud/package.json\n",
+     "      - apps/whimwren-cloud/package.json\n",
+     2
+    ],
+    [
+     "      - apps/clued-cloud/package-lock.json\n      - apps/whimwren-cloud/package-lock.json\n",
+     "      - apps/whimwren-cloud/package-lock.json\n",
+     2
+    ],
+    [
+     "  # Clued admits this pull request. The gate does not call Clued and gets no\n",
+     "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no\n",
+     1
+    ],
+    [
+     "  # Clued token (this job runs PR code): it waits for the trusted\n",
+     "  # Whimwren token (this job runs PR code): it waits for the trusted\n",
+     1
+    ],
+    [
+     "  # pull_request_target run of clued-work-admission.yml on this head and reads\n",
+     "  # pull_request_target run of whimwren-work-admission.yml on this head and reads\n",
+     1
+    ],
+    [
+     "  # switch CLUED_WORK_ADMISSION_ENFORCE). A hand dispatch needs\n",
+     "  # enforcement switch). A hand dispatch needs\n",
+     1
+    ],
+    [
+     "  # admission_run_id from clued-work-admission-dispatch.yml; push events are\n",
+     "  # admission_run_id from whimwren-work-admission-dispatch.yml; push events are\n",
+     1
+    ],
+    [
+     "        run: node scripts/ci/clued-work-admission.mjs --mode gate\n",
+     "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate\n",
+     1
+    ],
+    [
+     "        run: node --test scripts/ci/clued-push-reuse.test.mjs\n",
+     "        run: node --test scripts/ci/whimwren-push-reuse.test.mjs\n",
+     1
+    ],
+    [
+     "        run: node scripts/ci/clued-push-reuse.mjs\n",
+     "        run: node scripts/ci/whimwren-push-reuse.mjs\n",
+     1
+    ],
+    [
+     "      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。\n      - name: Resolve cloud app directory\n",
+     "      - name: Resolve cloud app directory\n",
+     2
+    ],
+    [
+     "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache\n",
+     "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache\n",
+     2
+    ],
+    [
+     "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs\n",
+     "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs\n",
+     2
+    ],
+    [
+     "          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\n",
+     "          cloud_app=apps/whimwren-cloud\n",
+     2
+    ],
+    [
+     "          CLUED_IFE2E_RUN_ID: ${{ github.run_id }}\n        run: |\n",
+     "        run: |\n",
+     1
+    ],
+    [
+     "          run_id = int(os.environ['CLUED_IFE2E_RUN_ID'])\n",
+     "          run_id = int(os.environ['WHIMWREN_IFE2E_RUN_ID'])\n",
+     1
+    ],
+    [
+     "          project = 'project_id = \"clued-cloud\"'\n          if source.count(project) != 1:\n              raise RuntimeError('Unexpected Supabase project ID')\n",
+     "          source, count = re.subn(\n              r'(?m)^project_id = \"[a-z]+-cloud\"$',\n              f'project_id = \"whimwren-ife2e-{run_id}\"',\n              source,\n          )\n          if count != 1:\n              raise RuntimeError('Unexpected Supabase project ID')\n",
+     1
+    ],
+    [
+     "          source = source.replace(project, f'project_id = \"clued-ife2e-{run_id}\"')\n          source, count = re.subn(\n",
+     "          source, count = re.subn(\n",
+     1
+    ],
+    [
+     "        run: node ../../scripts/ci/clued-push-reuse.mjs --report\n",
+     "        run: node ../../scripts/ci/whimwren-push-reuse.mjs --report\n",
+     1
+    ]
+   ],
+   "gate_before": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+   "gate_after": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608"
+  },
+  {
+   "file": ".github/workflows/model-program-m2-scoped-consumer.yml",
+   "before": "5625caa83d644a841709cca0c63f4d414ca6796e",
+   "after": "b081f5167212248da0ef8e8c349fd8ad25fb0c6d",
+   "sha256": "3ec394911a2706a352a532c9dfa205d9788576c35a1a4b4d5e11f70d7f4af2a5",
+   "roles": [
+    [
+     "trusted-windows",
+     "e50eb40abea1442e867611f711a5fcdf1f11ea735e3e67779a5461086ac02e5f"
+    ],
+    [
+     "untrusted-linux",
+     "06ed33eea14dee76613d513d0de33806fcacf6e0da91dd9ea30f197d9c44a826"
+    ]
+   ],
+   "definitions": false,
+   "ordinary": false,
+   "placement": false,
+   "swaps": [
+    [
+     "  # Same current 412e admission pattern as clued-components.\n",
+     "  # Same current 412e admission pattern as whimwren-components.\n",
+     1
+    ],
+    [
+     "  # Base code reads the trusted pull_request_target result; no Clued token.\n",
+     "  # Base code reads the trusted pull_request_target result; no Whimwren token.\n",
+     1
+    ],
+    [
+     "        run: node scripts/ci/clued-work-admission.mjs --mode gate\n",
+     "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate\n",
+     1
+    ],
+    [
+     "          $m2VenvPath = Join-Path $env:RUNNER_TEMP (\"clued-m2-scoped-\" + $env:GITHUB_RUN_ID + \"-\" + $env:GITHUB_RUN_ATTEMPT)\n",
+     "          $m2VenvPath = Join-Path $env:RUNNER_TEMP (\"whimwren-m2-scoped-\" + $env:GITHUB_RUN_ID + \"-\" + $env:GITHUB_RUN_ATTEMPT)\n",
+     1
+    ],
+    [
+     "          m2_venv_path=\"$RUNNER_TEMP/clued-m2-scoped-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT\"\n",
+     "          m2_venv_path=\"$RUNNER_TEMP/whimwren-m2-scoped-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT\"\n",
+     1
+    ]
+   ],
+   "gate_before": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+   "gate_after": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608"
+  },
+  {
+   "file": ".github/workflows/public-mcp-behavior.yml",
+   "before": "ee63d664323e425fe05e6e7ec7dc647515893682",
+   "after": "c31cbd450aec114ec1a9ee2c4de2d22d44a1ebdc",
+   "sha256": "866f51b97f0186cb871d965e33e966781038641591fbd7623d8ce2b71ac487b3",
+   "roles": [
+    [
+     "trusted-self-hosted",
+     "e2a9c70b7b2acd928d59c5e6e6e21ced0bf3faa482e5dcf02eb7cf22234d0080"
+    ],
+    [
+     "untrusted-hosted",
+     "47189daa9ad738e596066f898776a18313ee9972e5ae4d7545d86be6fb10657b"
+    ]
+   ],
+   "definitions": true,
+   "ordinary": true,
+   "placement": false,
+   "swaps": [
+    [
+     "      - 'apps/clued-cloud/**'\n      - 'apps/whimwren-cloud/**'\n",
+     "      - 'apps/whimwren-cloud/**'\n",
+     2
+    ],
+    [
+     "  # Clued admits this pull request. The gate does not call Clued and gets no\n",
+     "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no\n",
+     1
+    ],
+    [
+     "  # Clued token (this job runs PR code): it waits for the trusted\n",
+     "  # Whimwren token (this job runs PR code): it waits for the trusted\n",
+     1
+    ],
+    [
+     "  # pull_request_target run of clued-work-admission.yml on this head and reads\n",
+     "  # pull_request_target run of whimwren-work-admission.yml on this head and reads\n",
+     1
+    ],
+    [
+     "  # switch CLUED_WORK_ADMISSION_ENFORCE); push events are admitted.\n",
+     "  # enforcement switch); push events are admitted.\n",
+     1
+    ],
+    [
+     "        run: node scripts/ci/clued-work-admission.mjs --mode gate\n",
+     "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate\n",
+     1
+    ],
+    [
+     "      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。\n      - name: Resolve cloud app directory\n",
+     "      - name: Resolve cloud app directory\n",
+     2
+    ],
+    [
+     "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache\n",
+     "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache\n",
+     2
+    ],
+    [
+     "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs\n",
+     "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs\n",
+     2
+    ],
+    [
+     "          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\n",
+     "          cloud_app=apps/whimwren-cloud\n",
+     2
+    ]
+   ],
+   "gate_before": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+   "gate_after": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608"
+  },
+  {
+   "file": ".github/workflows/public-mcp-protocol.yml",
+   "before": "901528fa81d97734e12def329bddaf3a42868cd3",
+   "after": "fb62f541786553e235a64976834b3c0fa3df0d42",
+   "sha256": "3894e3b786c5b12bc2282f69e238a3739fccd57902d96b4338bb607efcfae18e",
+   "roles": [
+    [
+     "trusted-self-hosted",
+     "27d403e1a997c8c80a313abe50722afb3d708f50676b5f231e9fdf5e3bb8c6e3"
+    ],
+    [
+     "untrusted-hosted",
+     "5d6de89c200636166a1dcfbb3a9c633e4cf3c6c55f0ec52c1fc693e6dd6111d6"
+    ]
+   ],
+   "definitions": true,
+   "ordinary": true,
+   "placement": false,
+   "swaps": [
+    [
+     "      - 'apps/clued-cloud/**'\n      - 'apps/whimwren-cloud/**'\n",
+     "      - 'apps/whimwren-cloud/**'\n",
+     2
+    ],
+    [
+     "  # Clued admits this pull request. The gate does not call Clued and gets no\n",
+     "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no\n",
+     1
+    ],
+    [
+     "  # Clued token (this job runs PR code): it waits for the trusted\n",
+     "  # Whimwren token (this job runs PR code): it waits for the trusted\n",
+     1
+    ],
+    [
+     "  # pull_request_target run of clued-work-admission.yml on this head and reads\n",
+     "  # pull_request_target run of whimwren-work-admission.yml on this head and reads\n",
+     1
+    ],
+    [
+     "  # switch CLUED_WORK_ADMISSION_ENFORCE); push events are admitted.\n",
+     "  # enforcement switch); push events are admitted.\n",
+     1
+    ],
+    [
+     "        run: node scripts/ci/clued-work-admission.mjs --mode gate\n",
+     "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate\n",
+     1
+    ],
+    [
+     "      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。\n      - name: Resolve cloud app directory\n",
+     "      - name: Resolve cloud app directory\n",
+     2
+    ],
+    [
+     "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache\n",
+     "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache\n",
+     2
+    ],
+    [
+     "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs\n",
+     "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs\n",
+     2
+    ],
+    [
+     "          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\n",
+     "          cloud_app=apps/whimwren-cloud\n",
+     2
+    ]
+   ],
+   "gate_before": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+   "gate_after": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608"
+  },
+  {
+   "file": ".github/workflows/trivy.yml",
+   "before": "1f7382c531bbd20e3a67fea71c05cce9a2033b87",
+   "after": "4b78f10ff2704ebd1dc9f9c740768fe68cc03866",
+   "sha256": "d1b1c8db5ccb65fcb7fafbcf07e1cfcb01f8198d797cf55f152766f4cf4340a1",
+   "roles": [
+    [
+     "trivy-trusted-self-hosted",
+     "68b54540dbb7329009536bbf35574b6c0d9d77f1f6b4dc1bdd176398558fea68"
+    ]
+   ],
+   "definitions": true,
+   "ordinary": true,
+   "placement": false,
+   "swaps": [
+    [
+     "        run: node scripts/ci/clued-work-admission.mjs --mode gate\n",
+     "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate\n",
+     1
+    ],
+    [
+     "            \"https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/clued-scan-start.mjs?ref=$BASE_SHA\" \\\n",
+     "            \"https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/whimwren-scan-start.mjs?ref=$BASE_SHA\" \\\n",
+     1
+    ],
+    [
+     "            > \"$RUNNER_TEMP/clued-scan-start.mjs\"\n",
+     "            > \"$RUNNER_TEMP/whimwren-scan-start.mjs\"\n",
+     1
+    ],
+    [
+     "          echo \"4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/clued-scan-start.mjs\" | sha256sum -c --quiet -\n",
+     "          echo \"4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/whimwren-scan-start.mjs\" | sha256sum -c --quiet -\n",
+     1
+    ],
+    [
+     "          node \"$RUNNER_TEMP/clued-scan-start.mjs\" --run\n",
+     "          node \"$RUNNER_TEMP/whimwren-scan-start.mjs\" --run\n",
+     1
+    ],
+    [
+     "          git ls-tree -r -z --full-tree HEAD > \"$RUNNER_TEMP/clued-trivy-tree\"\n",
+     "          git ls-tree -r -z --full-tree HEAD > \"$RUNNER_TEMP/whimwren-trivy-tree\"\n",
+     1
+    ],
+    [
+     "          if tr '\\0' '\\n' < \"$RUNNER_TEMP/clued-trivy-tree\" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then\n",
+     "          if tr '\\0' '\\n' < \"$RUNNER_TEMP/whimwren-trivy-tree\" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then\n",
+     1
+    ],
+    [
+     "          git ls-files -z > \"$RUNNER_TEMP/clued-trivy-paths\"\n",
+     "          git ls-files -z > \"$RUNNER_TEMP/whimwren-trivy-paths\"\n",
+     1
+    ],
+    [
+     "          if grep -qzE '[\\\\:[:cntrl:]]|.{4096,}' \"$RUNNER_TEMP/clued-trivy-paths\"; then\n",
+     "          if grep -qzE '[\\\\:[:cntrl:]]|.{4096,}' \"$RUNNER_TEMP/whimwren-trivy-paths\"; then\n",
+     1
+    ],
+    [
+     "          if grep -qziE '\\.(jar|war|ear|par)$' \"$RUNNER_TEMP/clued-trivy-paths\"; then\n",
+     "          if grep -qziE '\\.(jar|war|ear|par)$' \"$RUNNER_TEMP/whimwren-trivy-paths\"; then\n",
+     1
+    ],
+    [
+     "          test \"$(tr -cd '\\0' < \"$RUNNER_TEMP/clued-trivy-paths\" | wc -c)\" -le 100000\n",
+     "          test \"$(tr -cd '\\0' < \"$RUNNER_TEMP/whimwren-trivy-paths\" | wc -c)\" -le 100000\n",
+     1
+    ],
+    [
+     "          snap=\"$RUNNER_TEMP/clued-trivy-snapshot\"\n",
+     "          snap=\"$RUNNER_TEMP/whimwren-trivy-snapshot\"\n",
+     1
+    ],
+    [
+     "              n=$((n + 1)); stage=\"$RUNNER_TEMP/clued-trivy-db-$n\"\n",
+     "              n=$((n + 1)); stage=\"$RUNNER_TEMP/whimwren-trivy-db-$n\"\n",
+     1
+    ],
+    [
+     "          checks=\"$RUNNER_TEMP/clued-trivy-checks\"; empty=\"$RUNNER_TEMP/clued-trivy-empty\"\n",
+     "          checks=\"$RUNNER_TEMP/whimwren-trivy-checks\"; empty=\"$RUNNER_TEMP/whimwren-trivy-empty\"\n",
+     1
+    ],
+    [
+     "          echo \"CLUED_TRIVY_DB=$db/db\" >> \"$GITHUB_ENV\"\n",
+     "          echo \"WHIMWREN_TRIVY_DB=$db/db\" >> \"$GITHUB_ENV\"\n",
+     1
+    ],
+    [
+     "          echo \"CLUED_TRIVY_POLICY=$checks/policy\" >> \"$GITHUB_ENV\"\n",
+     "          echo \"WHIMWREN_TRIVY_POLICY=$checks/policy\" >> \"$GITHUB_ENV\"\n",
+     1
+    ],
+    [
+     "            --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n",
+     "            --mount \"type=bind,src=$RUNNER_TEMP/whimwren-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n",
+     3
+    ],
+    [
+     "            --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n",
+     "            --mount \"type=bind,src=$WHIMWREN_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n",
+     3
+    ],
+    [
+     "            --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n",
+     "            --mount \"type=bind,src=$WHIMWREN_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n",
+     3
+    ]
+   ],
+   "gate_before": "9b78998f98d145d8fb9824ec87e2165e5e79d7686af587947387aa3b921434c5",
+   "gate_after": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04"
+  },
+  {
+   "file": ".github/workflows/whimwren-cloud-node22-install.yml",
+   "before": "3c36e3128fa5e7acd44224195f3c8330906edb7b",
+   "after": "b2d4248d0cbd7bfe99de6261e8eeac96302ab01d",
+   "sha256": "bb746bbb578a85eda3aea89e7352402aee639b0263ae0a4d391e38f1b74f226b",
+   "roles": [
+    [
+     "trusted-self-hosted",
+     "44db700d4f629052742411f7c5b2c90fa427e3f14560d83e6b728f59aaae1d6c"
+    ],
+    [
+     "untrusted-hosted",
+     "07328fda28ebc2e2257ca352b0ea3dfe7e76f1332b98477db2207514b8cf547f"
+    ]
+   ],
+   "definitions": false,
+   "ordinary": false,
+   "placement": false,
+   "swaps": [
+    [
+     "# apps/clued-cloud declares engines node >=22.22.0, but every other workflow\n",
+     "# apps/whimwren-cloud declares engines node >=22.22.0, but every other workflow\n",
+     1
+    ],
+    [
+     "      - 'apps/clued-cloud/package.json'\n      - 'apps/whimwren-cloud/package.json'\n",
+     "      - 'apps/whimwren-cloud/package.json'\n",
+     1
+    ],
+    [
+     "      - 'apps/clued-cloud/package-lock.json'\n      - 'apps/whimwren-cloud/package-lock.json'\n",
+     "      - 'apps/whimwren-cloud/package-lock.json'\n",
+     1
+    ],
+    [
+     "      - 'apps/clued-cloud/.npmrc'\n      - 'apps/whimwren-cloud/.npmrc'\n",
+     "      - 'apps/whimwren-cloud/.npmrc'\n",
+     1
+    ],
+    [
+     "  # Clued admits this pull request. The gate does not call Clued and gets no\n",
+     "  # Whimwren admits this pull request. The gate does not call Whimwren and gets no\n",
+     1
+    ],
+    [
+     "  # Clued token (this job runs PR code): it waits for the trusted\n",
+     "  # Whimwren token (this job runs PR code): it waits for the trusted\n",
+     1
+    ],
+    [
+     "  # pull_request_target run of clued-work-admission.yml on this head and reads\n",
+     "  # pull_request_target run of whimwren-work-admission.yml on this head and reads\n",
+     1
+    ],
+    [
+     "  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.\n",
+     "  # enforcement switch); non-PR events are admitted.\n",
+     1
+    ],
+    [
+     "        run: node scripts/ci/clued-work-admission.mjs --mode gate\n",
+     "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate\n",
+     1
+    ],
+    [
+     "      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。\n      - name: Resolve cloud app directory\n",
+     "      - name: Resolve cloud app directory\n",
+     2
+    ],
+    [
+     "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache\n",
+     "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache\n",
+     2
+    ],
+    [
+     "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs\n",
+     "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs\n",
+     2
+    ],
+    [
+     "          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\n",
+     "          cloud_app=apps/whimwren-cloud\n",
+     2
+    ]
+   ],
+   "gate_before": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+   "gate_after": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608"
+  },
+  {
+   "file": ".github/workflows/whimwren-g4-database.yml",
+   "before": "7ad3cadd18fa88404b6c71785ea40459c7fe4061",
+   "after": "4a150bb96cee7ee14038c91d7daeb4a9d2cef23b",
+   "sha256": "c106206979e3279f34dd8c9a6feaec21c9aa44c6a88439ad9bddf82c22ccdbfb",
+   "roles": [
+    [
+     "database-gate-trusted-self-hosted",
+     "bfa35f0892e37a0762e12498bff2b01db6e45393340abba2e309b520da714088"
+    ],
+    [
+     "database-gate-untrusted-hosted",
+     "e58a6a8cb3424da9ef24dc75fdb177afd2a7f66098d6db7aa113f3c45dacdc82"
+    ]
+   ],
+   "definitions": false,
+   "ordinary": false,
+   "placement": false,
+   "swaps": [
+    [
+     "      - apps/clued-cloud/scripts/verify-production-backup-scope.mjs\n      - apps/whimwren-cloud/scripts/verify-production-backup-scope.mjs\n",
+     "      - apps/whimwren-cloud/scripts/verify-production-backup-scope.mjs\n",
+     2
+    ],
+    [
+     "      - apps/clued-cloud/tests/production-backup-scope-db.test.mjs\n      - apps/whimwren-cloud/tests/production-backup-scope-db.test.mjs\n",
+     "      - apps/whimwren-cloud/tests/production-backup-scope-db.test.mjs\n",
+     2
+    ],
+    [
+     "      - 'scripts/ci/clued-push-reuse.mjs'\n",
+     "      - 'scripts/ci/whimwren-push-reuse.mjs'\n",
+     2
+    ],
+    [
+     "      - 'scripts/ci/clued-push-reuse.test.mjs'\n",
+     "      - 'scripts/ci/whimwren-push-reuse.test.mjs'\n",
+     2
+    ],
+    [
+     "      - 'scripts/ci/clued-g4-fresh-start.mjs'\n",
+     "      - 'scripts/ci/whimwren-g4-fresh-start.mjs'\n",
+     2
+    ],
+    [
+     "      - 'scripts/ci/clued-g4-fresh-start.test.mjs'\n",
+     "      - 'scripts/ci/whimwren-g4-fresh-start.test.mjs'\n",
+     2
+    ],
+    [
+     "      - 'apps/clued-cloud/tests/merge-admission-measurement-history-db.test.mjs'\n      - 'apps/whimwren-cloud/tests/merge-admission-measurement-history-db.test.mjs'\n",
+     "      - 'apps/whimwren-cloud/tests/merge-admission-measurement-history-db.test.mjs'\n",
+     2
+    ],
+    [
+     "      - 'apps/clued-cloud/tests/merge-admission-measurement-clock-target-db.test.mjs'\n      - 'apps/whimwren-cloud/tests/merge-admission-measurement-clock-target-db.test.mjs'\n",
+     "      - 'apps/whimwren-cloud/tests/merge-admission-measurement-clock-target-db.test.mjs'\n",
+     2
+    ],
+    [
+     "      - apps/clued-cloud/package.json\n      - apps/whimwren-cloud/package.json\n",
+     "      - apps/whimwren-cloud/package.json\n",
+     2
+    ],
+    [
+     "      - apps/clued-cloud/package-lock.json\n      - apps/whimwren-cloud/package-lock.json\n",
+     "      - apps/whimwren-cloud/package-lock.json\n",
+     2
+    ],
+    [
+     "      - apps/clued-cloud/supabase/**\n      - apps/whimwren-cloud/supabase/**\n",
+     "      - apps/whimwren-cloud/supabase/**\n",
+     2
+    ],
+    [
+     "  # bounded 600-second wait, trusted base code and no Clued token. An all-jobs\n",
+     "  # bounded 600-second wait, trusted base code and no Whimwren token. An all-jobs\n",
+     1
+    ],
+    [
+     "        run: node scripts/ci/clued-work-admission.mjs --mode gate\n",
+     "        run: node scripts/ci/whimwren-work-admission.mjs --mode gate\n",
+     1
+    ],
+    [
+     "        run: node --test scripts/ci/clued-push-reuse.test.mjs\n",
+     "        run: node --test scripts/ci/whimwren-push-reuse.test.mjs\n",
+     1
+    ],
+    [
+     "        run: node scripts/ci/clued-push-reuse.mjs\n",
+     "        run: node scripts/ci/whimwren-push-reuse.mjs\n",
+     1
+    ],
+    [
+     "      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。\n      - name: Resolve cloud app directory\n",
+     "      - name: Resolve cloud app directory\n",
+     2
+    ],
+    [
+     "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache\n",
+     "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/whimwren-pycache\n",
+     2
+    ],
+    [
+     "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs\n",
+     "          WRANGLER_LOG_PATH: ${{ runner.temp }}/whimwren-wrangler-logs\n",
+     2
+    ],
+    [
+     "          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi\n",
+     "          cloud_app=apps/whimwren-cloud\n",
+     2
+    ],
+    [
+     "        run: node --test ../../scripts/ci/clued-g4-fresh-start.test.mjs\n",
+     "        run: node --test ../../scripts/ci/whimwren-g4-fresh-start.test.mjs\n",
+     2
+    ],
+    [
+     "          lock=$(node ../../scripts/ci/clued-g4-fresh-start.mjs --lock-path)\n",
+     "          lock=$(node ../../scripts/ci/whimwren-g4-fresh-start.mjs --lock-path)\n",
+     2
+    ],
+    [
+     "          node ../../scripts/ci/clued-g4-fresh-start.mjs --prepare\n",
+     "          node ../../scripts/ci/whimwren-g4-fresh-start.mjs --prepare\n",
+     2
+    ],
+    [
+     "          node ../../scripts/ci/clued-g4-fresh-start.mjs --verify\n",
+     "          node ../../scripts/ci/whimwren-g4-fresh-start.mjs --verify\n",
+     2
+    ],
+    [
+     "          CLUED_BACKUP_TEST_IMAGE=\"$image\" node scripts/run-tests.mjs --test tests/production-backup-scope-db.test.mjs\n",
+     "          WHIMWREN_BACKUP_TEST_IMAGE=\"$image\" node scripts/run-tests.mjs --test tests/production-backup-scope-db.test.mjs\n",
+     2
+    ],
+    [
+     "        run: node ../../scripts/ci/clued-g4-fresh-start.mjs --cleanup\n",
+     "        run: node ../../scripts/ci/whimwren-g4-fresh-start.mjs --cleanup\n",
+     2
+    ],
+    [
+     "        run: node ../../scripts/ci/clued-push-reuse.mjs --report\n",
+     "        run: node ../../scripts/ci/whimwren-push-reuse.mjs --report\n",
+     1
+    ]
+   ],
+   "gate_before": "104912c7993d76961b6ba08a56e51adaf39ad8f7a2408ef1c5e9e10e9d4143a9",
+   "gate_after": "69d93e3c1040c0e620c10e56911fe81a05553e32aa5c9727461fb06973ad8a95"
+  }
+ ]
+}

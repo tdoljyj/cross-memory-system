@@ -2916,7 +2916,7 @@ function trainCheckout(t) {
   };
   git('init', '-q', '-b', 'work');
   mkdirSync(path.join(dir, 'scripts', 'runner'), { recursive: true });
-  copyFileSync(inRoot('scripts', 'runner', 'clued-runner-job-started.mjs'), path.join(dir, 'scripts', 'runner', 'clued-runner-job-started.mjs'));
+  copyFileSync(inRoot('scripts', 'runner', 'whimwren-runner-job-started.mjs'), path.join(dir, 'scripts', 'runner', 'whimwren-runner-job-started.mjs'));
   mkdirSync(path.join(dir, 'scripts', 'ci'), { recursive: true });
   copyFileSync(inRoot('scripts', 'ci', 'ci-base.mjs'), path.join(dir, 'scripts', 'ci', 'ci-base.mjs'));
   git('add', '-A');

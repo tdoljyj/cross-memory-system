@@ -22,13 +22,13 @@ export async function testDirectoryProbe(t, admin, server, user, decision) {
       provider_file_version:"1",target_kind:"directory",governance_class:"ordinary",delete_authority:false});
   }
   const connection = (await native.query("select public.whimwren_storage_account_v1($1::jsonb) v",[JSON.stringify({action:"register",profile_id:profile,source_decision_id:decision,idempotency_key:randomUUID()})])).rows[0].v.target_refs[0].id;
-  const envelope = {contract:"clued.storage-credential/1",key_id:"fixture",nonce:"x".repeat(16),ciphertext:"y".repeat(24)};
+  const envelope = {contract:"whimwren.storage-credential/1",key_id:"fixture",nonce:"x".repeat(16),ciphertext:"y".repeat(24)};
   await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri) values($1,'probe-client','https://probe.invalid/storage/google/callback')",[issuer]);
   // Synthetic database only. Production never activates by an UPDATE shortcut.
   await admin.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='probe-subject',oauth_client_id='probe-client',credential_version=1,credential_envelope=$2 where id=$1",[connection,envelope]);
   const call = async (input, hash=issuer) => (await native.query("select public.whimwren_storage_directory_probe_v1($1,$2::jsonb) v",[hash,JSON.stringify(input)])).rows[0].v;
   const prepare = () => call({action:"prepare",connection_id:connection});
-  const observation = p => ({contract:"clued.storage-directory-observation/1",status:"metadata_observed",execution_permitted:false,observed_at_ms:Date.now(),
+  const observation = p => ({contract:"whimwren.storage-directory-observation/1",status:"metadata_observed",execution_permitted:false,observed_at_ms:Date.now(),
     directories:p.descriptor.layout.directories.map(e=>({...e,provider_file_version:"2",parent_id:e.path===p.descriptor.layout.managed_root ? p.descriptor.layout.root_parent_id :
       p.descriptor.layout.directories.find(parent=>parent.path===e.path.slice(0,e.path.lastIndexOf("/"))).provider_file_id}))});
   const finish = (p,o=observation(p)) => call({action:"complete",attempt_id:p.attempt_id,observation:o});

@@ -106,7 +106,7 @@ const recordList = {
   args: { level: 'global', record_type: 'state', limit: 10 },
 };
 const audit = {
-  tool: 'clued_audit_receipts', rpc: 'whimwren_mcp_audit_receipts', path: '/v1/continuity/audit',
+  tool: 'whimwren_audit_receipts', rpc: 'whimwren_mcp_audit_receipts', path: '/v1/continuity/audit',
   args: { context_key: 'global', limit: 10 },
 };
 const search = {
@@ -124,7 +124,7 @@ const log = {
 
 for (const transport of ['REST', 'MCP']) {
   test(`${transport}: record-list hides the authenticated user ID and preserves the record ID`, async () => {
-    // clued_records_v2 contains user_id, but does not expose type_fields.
+    // whimwren_records_v2 contains user_id, but does not expose type_fields.
     const record = { id: RECORD, user_id: USER, record_type: 'state', title: 'Fixture state', body: 'Fixture content',
       scope: 'global', project_id: null, effective_project_id: null, status: 'current', priority: 0,
       version: 7, updated_at: timestamp, projection_currentness: 'CURRENT', authoritative: true };
@@ -178,7 +178,7 @@ for (const transport of ['REST', 'MCP']) {
   test(`${transport}: canonical export hides service actor identity inside its service snapshot`, async () => {
     // canonical_export_core_v2's snapshot is a service envelope, unlike the
     // checkpoint snapshot above. SQL already removes actor_user_id, but leaves
-    // actor_binding_id in the exported clued_events_m1 row.
+    // actor_binding_id in the exported whimwren_events_m1 row.
     const event = { event_id: '17', event_schema_version: 1, event_type: 'record_created',
       actor_binding_id: BINDING, actor_kind: 'agent_binding', receipt_id: RECEIPT, occurred_at: timestamp };
     const fixture = { replayed: false, receipt: { status: 'committed', receipt_id: RECEIPT }, snapshot: {

@@ -16,16 +16,16 @@ const output = path.join(directory, "legacy-usage-count.mjs");
 await build({
   stdin: {
     contents: `export * from ${JSON.stringify(path.join(workerDirectory, "legacy-usage-count.ts"))};\n`
-      + `export { registerPublicToolNames } from ${JSON.stringify(path.join(workerDirectory, "tool-names.ts"))};`,
+      + `export { registerPublicToolNames, canonicalToolName, legacyToolName, publicToolName, publicToolText, RETIRED_TOOL_NAME } from ${JSON.stringify(path.join(workerDirectory, "tool-names.ts"))};`,
     resolveDir: workerDirectory,
   },
   outfile: output, bundle: true, platform: "node", format: "esm", logLevel: "silent",
 });
 stop();
-const { countLegacyToolNameUse, countLegacyOriginRequest, registerPublicToolNames } =
-  await import(pathToFileURL(output).href);
-// 助手级断言用同一份打包里的工具名表：只有登记过的 clued_ 名才原文记日志（真实 Worker 里由 continuity 在加载时登记）。
-registerPublicToolNames(["clued_agent_bootstrap", "clued_session_resume", "clued_event_append"]);
+const { countLegacyToolNameUse, countLegacyOriginRequest, registerPublicToolNames, canonicalToolName, legacyToolName,
+  publicToolName, publicToolText, RETIRED_TOOL_NAME } = await import(pathToFileURL(output).href);
+// 助手级断言用同一份打包里的工具名表：登记的是 whimwren_ 名，只有登记过的工具的旧 clued_ 写法才原文记日志（真实 Worker 里由 continuity 在加载时登记）。
+registerPublicToolNames(["whimwren_agent_bootstrap", "whimwren_session_resume", "whimwren_event_append"]);
 test.after(() => rm(directory, { recursive: true, force: true }));
 // Worker 级断言用的处理器在登记任何 test() 之前加载完：--test-force-exit 会在
 // 已登记的用例跑完时退出，排在顶层 await 之后才登记的用例会被静默跳过。
@@ -80,6 +80,30 @@ test("countLegacyToolNameUse counts clued_ names only, one structured line each"
 });
 
 // 助手级：B8-I 第二步后旧域名全部停用，Host / Origin 都不再计数（kooyumi.pixelgrav.com 也不记）；whimwren.com 本来就不记。
+// B8 内部工具名改为 whimwren_ 之后：whimwren_X 就是规范名；公开的旧 clued_X 仍按未知工具拒；
+// 只有 whimwren_oauth_call 的 p_tool 和两个钉住哈希的模块还拿旧写法（legacyToolName）。
+test("tool names: whimwren_X is canonical, clued_X stays retired, the old spelling only crosses the legacy boundaries", () => {
+  assert.equal(canonicalToolName("whimwren_session_resume"), "whimwren_session_resume");
+  assert.equal(canonicalToolName("whimwren_not_a_tool"), "whimwren_not_a_tool");
+  assert.equal(canonicalToolName("clued_session_resume"), RETIRED_TOOL_NAME);
+  assert.equal(canonicalToolName("clued_not_a_tool"), RETIRED_TOOL_NAME);
+  assert.equal(canonicalToolName("other"), "other");
+  assert.equal(canonicalToolName(42), 42);
+  assert.equal(publicToolName("whimwren_event_append"), "whimwren_event_append");
+  assert.equal(publicToolName("clued_event_append"), "whimwren_event_append");
+  assert.equal(legacyToolName("whimwren_event_append"), "clued_event_append");
+  assert.equal(legacyToolName("clued_work_claims_active"), "clued_work_claims_active");
+  assert.equal(legacyToolName(undefined), undefined);
+});
+
+test("publicToolText rewrites only whole old spellings of registered tools", () => {
+  assert.equal(publicToolText("call clued_session_resume, then clued_event_append."),
+    "call whimwren_session_resume, then whimwren_event_append.");
+  // Both boundaries hold for every registered name, not only the first and last alternative.
+  for (const text of ["clued_session_resumex", "xclued_session_resume", "clued_event_append_v1", "clued_agent_bootstrap2",
+    "clued_bnd_abc", "clued_not_a_tool", "whimwren_session_resume"]) assert.equal(publicToolText(text), text);
+});
+
 test("countLegacyOriginRequest counts no retired host or origin after B8-I step 2", () => {
   captureLogs(logs => {
     for (const host of ["clued.pixelgrav.com", "kooyumi.pixelgrav.com", "kooyomi.com", "whimwren.com"]) {

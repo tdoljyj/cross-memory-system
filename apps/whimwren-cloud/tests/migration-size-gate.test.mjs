@@ -58,15 +58,15 @@ begin
   create temp table if not exists size_gate_scratch(a int);
   create index on size_gate_scratch(a);
   execute 'create table clued_private.never_at_migration_time(a int)';
-  delete from public.clued_memory_audit where occurred_at < p_at - interval '30 days';
+  delete from public.whimwren_memory_audit where occurred_at < p_at - interval '30 days';
   get diagnostics n = row_count;
   return n;
 end $$;
 revoke execute on function clued_private.size_gate_fixture_v1(timestamptz) from public, anon, authenticated, service_role;
 grant execute on function clued_private.size_gate_fixture_v1(timestamptz) to postgres;
-comment on table public.clued_memory_audit is 'create table and create index in a comment string';
-update public.clued_continuity_sessions set restored_currentness_vector = null where ended_at < now() - interval '35 days';
-delete from public.clued_memory_audit where occurred_at < now() - interval '30 days';
+comment on table public.whimwren_memory_audit is 'create table and create index in a comment string';
+update public.whimwren_continuity_sessions set restored_currentness_vector = null where ended_at < now() - interval '35 days';
+delete from public.whimwren_memory_audit where occurred_at < now() - interval '30 days';
 `;
   const passed = verdict(AT, functions);
   assert.equal(passed.status, 0, passed.stdout + passed.stderr);
@@ -128,7 +128,7 @@ test('temporary tables, comments, strings, constraints without storage and plpgs
 
 test('a declared shrink migration may add indexes only, and only a declaration before the first statement counts', () => {
   const shrink = '-- Retention indexes for the sweep.\n-- clued-release: shrink receipts are deleted by created_at\n';
-  const index = 'create index if not exists clued_audit_receipts_created_idx on public.clued_audit_receipts(created_at);\n';
+  const index = 'create index if not exists clued_audit_receipts_created_idx on public.whimwren_audit_receipts(created_at);\n';
   assert.equal(verdict(AT, `${shrink}${index}`).status, 0);
   assert.equal(verdict(AT, `${shrink}do $$ begin execute 'create index i on public.t(a)'; end $$;\n`).status, 0);
   // An index a DO body builds from a literal is still an index (§12: the literal is judged as the statement it holds).

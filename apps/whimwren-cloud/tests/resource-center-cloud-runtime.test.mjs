@@ -303,7 +303,7 @@ test("a dispatched registration recovery never becomes a fresh pre-begin authori
       const vault=await createStorageCredentialVault(keys),envelope=await vault.seal(JSON.stringify({...token,token_type:'Bearer'}),
         {owner_id:descriptor.owner_id,connection_id:descriptor.connection_id,provider:'google-drive',provider_subject:descriptor.provider_subject,
           credential_version:descriptor.credential_version,oauth_client_id:'test-client'});
-      const contract='clued.storage-registration-recovery/1',registration={artifact_id:ids.owner,artifact_version:1,
+      const contract='whimwren.storage-registration-recovery/1',registration={artifact_id:ids.owner,artifact_version:1,
         source_decision_id:ids.profile,artifact_receipt_id:ids.receipt,profile_id:ids.profile,request_digest:descriptor.request_digest,
         credential_version:descriptor.credential_version,expected_version:'2',registered_version:'1',path:descriptor.mutation.destination_path,
         root_folder_id:'root',root_parent_id:'parent',provider_file_id:'file',parent_provider_id:'track'};

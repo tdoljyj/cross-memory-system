@@ -485,7 +485,7 @@ export async function testAccountPolicy(t, admin, server, user, decision) {
       assert.deepEqual(await counters(),counts);
       const request={action:"claim",connection_id:rootB.connection,attempt_id:randomUUID()}, claimed=await worker(request);
       assert.equal(claimed.status,"acquired");
-      const envelope={contract:"clued.storage-credential/1",key_id:"fixture",nonce:"A".repeat(16),ciphertext:"B".repeat(24)};
+      const envelope={contract:"whimwren.storage-credential/1",key_id:"fixture",nonce:"A".repeat(16),ciphertext:"B".repeat(24)};
       const complete={action:"commit",connection_id:rootB.connection,attempt_id:request.attempt_id,credential_envelope:envelope,expires_at:new Date(Date.now()+3600000).toISOString()};
       const committed=await worker(complete);assert.equal(committed.status,"committed");
       assert.deepEqual(await worker(complete),committed);

@@ -37,7 +37,7 @@ for (const [label, produce, reason] of [
 ]) {
   test(`request preserves typed ${label} and never submits`, async () => {
     let submissions = 0;
-    await assert.rejects(dispatchModelDomainTool(flags, 'clued_model_dataset_split_bootstrap_request', input, {
+    await assert.rejects(dispatchModelDomainTool(flags, 'whimwren_model_dataset_split_bootstrap_request', input, {
       rpc: async name => name === 'whimwren_model_dataset_split_owner_anchor_refs_candidate' ? anchors() : produce(),
       submitOwnerRequest: async () => { submissions++; },
     }), error => error instanceof BootstrapReadinessDenied && error.reason === reason && !error.message.includes('private fixture detail'));
@@ -48,7 +48,7 @@ for (const [label, produce, reason] of [
 test('successful readiness still submits the original exact Owner request once', async () => {
   let submissions = 0;
   const result = { fixture_only: true };
-  const out = await dispatchModelDomainTool(flags, 'clued_model_dataset_split_bootstrap_request', input, {
+  const out = await dispatchModelDomainTool(flags, 'whimwren_model_dataset_split_bootstrap_request', input, {
     rpc: async name => name === 'whimwren_model_dataset_split_owner_anchor_refs_candidate' ? anchors() : readiness(),
     submitOwnerRequest: async request => {
       submissions++;

@@ -96,7 +96,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
     const next = (await admin.query("select coalesce(max(read_generation),0)+1 n from whimwren_private.storage_read_access_v1 where connection_id=$1", [target.connection])).rows[0].n;
     await admin.query("update whimwren_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'", [target.connection, target.receipt]);
     await admin.query(`insert into whimwren_private.storage_read_access_v1(owner_id,connection_id,account_policy_id,classes,read_generation,disclosure_version,consent_receipt_id,content_profile)
-      values($1,$2,$3,$4,$5,'clued.storage-normal-use-disclosure/1',$6,$7)`, [user, target.connection, target.policy, classes, next, target.receipt, content]);
+      values($1,$2,$3,$4,$5,'whimwren.storage-normal-use-disclosure/1',$6,$7)`, [user, target.connection, target.policy, classes, next, target.receipt, content]);
   };
   const gateOff = async target => admin.query("update whimwren_private.storage_read_access_v1 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'", [target.connection, target.receipt]);
   const setup = async ({ normal = true, tracks } = {}) => {
@@ -596,7 +596,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       assert.equal((await staging({ action: "sweep" })).delete.includes(id), false, "an unsettled job keeps its staged object");
       const writes = storage.writes;
       await admin.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
-        JSON.stringify({ contract: "clued.storage-credential/1", key_id: "fixture", nonce: "A".repeat(16), ciphertext: "B".repeat(24) })]);
+        JSON.stringify({ contract: "whimwren.storage-credential/1", key_id: "fixture", nonce: "A".repeat(16), ciphertext: "B".repeat(24) })]);
       await admin.query("update whimwren_private.resource_center_mutations_v1 set created_at=clock_timestamp()-interval '20 minutes' where id=$1", [m.id]);
       await admin.query("update public.whimwren_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [m.provider_attempt_receipt_id]);
       const reference = { connection_id: target.connection, job_id: job };
@@ -631,7 +631,7 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       const m = await journal(job);
       const created = [...storage.files.values()].find(f => f.name === "v2.png");
       const post = { path: pathFor(target, "v2.png"), parent_id: target.trackId, provider_file_id: created.id, provider_file_version: created.version };
-      const proof = { contract: "clued.storage-create-verified/2", ...post, target_kind: "file", size: "1000", sha256: m.provider_attempt.sha256,
+      const proof = { contract: "whimwren.storage-create-verified/2", ...post, target_kind: "file", size: "1000", sha256: m.provider_attempt.sha256,
         provider_before: m.authority_request.provider_identity, checks: { identity: true, content: true, ancestors: true, unique_name: true, stable_version: true } };
       await assert.rejects(cloud({ action: "verified_record", connection_id: target.connection, job_id: job, credential_version: 1,
         finish: { action: "finalize", intent_id: m.id, base_version: m.version, request_sha256: m.request_sha256, idempotency_key: `account-job:${job}:finalize`, postcondition: post },

@@ -44,5 +44,5 @@ test("Resource Center fixtures using the legacy Binding expiry are registered fo
     .filter((file) => /^resource-center-.*\.fixture\.mjs$/.test(file))
     .filter((file) => readsOrWritesLegacyExpiry(parseFixtureSource(file)))
     .sort();
-  assert.deepEqual(registered, dependent, "LEGACY_EXPIRY_FIXTURES must match the fixtures that use clued_agent_bindings.expires_at");
+  assert.deepEqual(registered, dependent, "LEGACY_EXPIRY_FIXTURES must match the fixtures that use whimwren_agent_bindings.expires_at");
 });

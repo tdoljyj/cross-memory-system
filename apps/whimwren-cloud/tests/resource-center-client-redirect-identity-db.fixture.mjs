@@ -6,7 +6,7 @@ const sha = value => createHash("sha256").update(value).digest("hex");
 const READ = "public.whimwren_storage_read_v1";
 const ACCESS = "public.whimwren_storage_read_access_v1";
 const OWNER = "public.whimwren_storage_owner_manage_v2";
-const DISCLOSURE = "clued.storage-read-disclosure/1";
+const DISCLOSURE = "whimwren.storage-read-disclosure/1";
 const SCOPES = ["audit:read", "context:read", "context:write"];
 
 // AccountStorageInheritance.v0.1 §4.2 (rev. 2026-09-30): an approved request

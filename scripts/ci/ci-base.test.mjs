@@ -218,7 +218,7 @@ function ruleRepo(t, { withHook = true } = {}) {
   git(dir, 'init', '-q', '-b', 'work');
   if (withHook) {
     mkdirSync(path.join(dir, 'scripts', 'runner'), { recursive: true });
-    copyFileSync(path.join(ROOT, 'scripts', 'runner', 'clued-runner-job-started.mjs'), path.join(dir, 'scripts', 'runner', 'clued-runner-job-started.mjs'));
+    copyFileSync(path.join(ROOT, 'scripts', 'runner', 'whimwren-runner-job-started.mjs'), path.join(dir, 'scripts', 'runner', 'whimwren-runner-job-started.mjs'));
   }
   writeFileSync(path.join(dir, 'README'), 'x\n');
   git(dir, 'add', '-A');
