@@ -114,8 +114,6 @@ import {
   ADMISSION_APP_ID,
   ADMISSION_TOKEN_HINT,
   withTokenHint,
-  ADOPT_RPC,
-  adoptMerged,
   PUBLIC_CONFIG_SOURCE,
   DISPATCH_GATED_WORKFLOWS,
   dispatchAdmit,
@@ -1979,122 +1977,14 @@ test("app check: the admission workflow posts it after the admission step, keys 
   assert.match(text, /environment: clued-admission/);
 });
 
-// --- Multi-copy write-back: a merged pull request is reported once for adoption.
-
-const ADOPT = `POST ${PUBLIC.url}/rest/v1/rpc/clued_work_claim_adopt_v1`;
-const MERGE = "d".repeat(40);
-const merged = (overrides = {}) => {
-  const value = event({ body: overrides.body ?? `Body\n\nClued-Work-Claim: ${CLAIM}` });
-  Object.assign(value.pull_request, { merged: true, merge_commit_sha: MERGE }, overrides.pull_request ?? {});
-  return { action: "closed", ...value, ...(overrides.action ? { action: overrides.action } : {}) };
-};
-
-test("adopt: a merged copy's pull request is reported with the token hash, its pr_ref and merge commit", async () => {
-  assert.equal(ADOPT_RPC, "clued_work_claim_adopt_v1");
-  const adopted = { status: "ok", adopted: true, replayed: false, claim_id: CLAIM, task_id: "t-1", copy_index: 2,
-    receipt_id: "r-1", not_adopted: ["c-1", "c-3"], pr_ref: "o/r#452" };
-  const adoptedScope = 'project:11111111-2222-4333-8444-555555555555';
-  const { fetchImpl, calls } = fakeFetch({ [ADOPT]: { body: adopted }, [`${VERIFY}#resolve_pr_claim`]: call => {
-    const value = bindingPayload(call.body.p_input);
-    return { body: { ...value, scope: adoptedScope, claim: { ...value.claim, context_key: adoptedScope } } };
-  } });
-  const result = await adoptMerged({ env: env(), event: merged({ body: `B\n\nClued-Work-Claim: ${CLAIM}\nClued-Work-Scope: project:11111111-2222-4333-8444-555555555555` }),
-    eventName: "pull_request_target", fetchImpl, workspace: ROOT });
-  assert.deepEqual([result.adopted, result.error, result.pr_ref, result.merge_sha], [true, null, "o/r#452", MERGE]);
-  assert.equal(calls.length, 2, 'read-only identity lookup followed by the one adoption mutation');
-  assert.equal(calls[0].body.p_input.read_only, true);
-  const adoption = calls.find(c => c.url.endsWith(`/rpc/${ADOPT_RPC}`));
-  assert.equal(adoption.headers.apikey, PUBLIC.key);
-  assert.equal(adoption.headers.authorization, `Bearer ${PUBLIC.key}`);
-  assert.deepEqual(adoption.body, { p_token_hash: sha256Hex("clued_bnd_test"),
-    p_input: { scope: "project:11111111-2222-4333-8444-555555555555", pr_ref: "o/r#452", merge_sha: MERGE } });
-});
-
-test("adopt: not a copy, a lost race and an unmerged close change nothing; failures are errors", async () => {
-  let r = await adoptMerged({ env: env(), event: merged(), eventName: "pull_request_target", workspace: ROOT,
-    fetchImpl: fakeFetch({ [ADOPT]: { body: { status: "ok", adopted: false, reason: "no_copy_for_pr", pr_ref: "o/r#452" } } }).fetchImpl });
-  assert.deepEqual([r.adopted, r.reason, r.error], [false, "no_copy_for_pr", null]);
-  r = await adoptMerged({ env: env(), event: merged(), eventName: "pull_request_target", workspace: ROOT,
-    fetchImpl: fakeFetch({ [ADOPT]: { body: { status: "rejected", error_code: "copy_not_adopted", adopted_claim_id: "c-9" } } }).fetchImpl });
-  assert.deepEqual([r.adopted, r.error], [false, null]);
-  assert.match(r.reason, /copy_not_adopted/);
-
-  // No Clued call at all: other events, no trailer, no token.
-  for (const [value, name] of [[merged({ action: "synchronize" }), "pull_request_target"], [merged(), "pull_request"]]) {
-    const { fetchImpl, calls } = fakeFetch({});
-    r = await adoptMerged({ env: env(), event: value, eventName: name, fetchImpl, workspace: ROOT });
-    assert.deepEqual([r.adopted, r.reason, calls.length], [false, "not a merged pull request", 0]);
-  }
-  let fake = fakeFetch({ [`${VERIFY}#resolve_pr_claim`]: call => ({ body: bindingPayload(call.body.p_input,
-    { binding_status: 'unbound', scope: null, task_id: null, claim: null, head_authorization_id: null }) }) });
-  r = await adoptMerged({ env: env(), event: merged({ body: "no trailer" }), eventName: "pull_request_target", fetchImpl: fake.fetchImpl, workspace: ROOT });
-  assert.match(r.reason, /no Native PR Task binding/);
-  assert.ok(fake.calls.every(c => c.body?.p_input?.action === 'resolve_pr_claim'), 'no mutation without a binding');
-  // Explanatory text does not determine the already-bound identity.
-  fake = fakeFetch({ [COMMIT]: { body: { commit: { message: `x\n\nClued-Work-Claim: ${CLAIM}` } } },
-    [ADOPT]: { body: { status: "ok", adopted: false, reason: "no_copy_for_pr" } } });
-  r = await adoptMerged({ env: env(), event: merged({ body: "no trailer" }), eventName: "pull_request_target", fetchImpl: fake.fetchImpl, workspace: ROOT });
-  assert.deepEqual([r.claim_id, r.scope, r.reason], [CLAIM, "global", "no_copy_for_pr"]);
-  fake = fakeFetch({});
-  r = await adoptMerged({ env: env({ CLUED_CONTEXT_READ_TOKEN: "" }), event: merged(), eventName: "pull_request_target", fetchImpl: fake.fetchImpl, workspace: ROOT });
-  assert.deepEqual([r.adopted, fake.calls.length], [false, 0]);
-  assert.match(r.reason, /not set/);
-
-  // A missing merge commit, a refused token or a transport answer is an error.
-  r = await adoptMerged({ env: env(), event: merged({ pull_request: { merge_commit_sha: null } }), eventName: "pull_request_target", fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
-  assert.match(r.error, /no merge commit/);
-  r = await adoptMerged({ env: env(), event: merged(), eventName: "pull_request_target", workspace: ROOT,
-    fetchImpl: fakeFetch({ [ADOPT]: { status: 401, body: { code: "42501", message: "binding_not_authorized" } } }).fetchImpl });
-  assert.match(r.error, /returned 401/);
-  r = await adoptMerged({ env: env(), event: merged(), eventName: "pull_request_target", workspace: ROOT,
-    fetchImpl: fakeFetch({ [ADOPT]: { status: 400, body: { code: "22023", message: "work_claim_pr_ref_invalid" } } }).fetchImpl });
-  assert.match(r.error, /work_claim_pr_ref_invalid/);
-  r = await adoptMerged({ env: env(), event: merged(), eventName: "pull_request_target", workspace: ROOT, fetchImpl: fakeFetch({}).fetchImpl });
-  assert.match(r.error, /returned 599/);
-  // Not deployed yet: reported, not an error.
-  r = await adoptMerged({ env: env(), event: merged(), eventName: "pull_request_target", workspace: ROOT,
-    fetchImpl: fakeFetch({ [ADOPT]: { status: 404, body: { code: "PGRST202" } } }).fetchImpl });
-  assert.deepEqual([r.error, /not deployed/.test(r.reason)], [null, true]);
-});
-
-test("adopt: main exits 1 only on an error and writes a summary", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "adopt-"));
-  const eventPath = path.join(dir, "event.json");
-  const summary = path.join(dir, "summary.md");
-  fs.writeFileSync(eventPath, JSON.stringify(merged()));
-  const base = env({ GITHUB_EVENT_NAME: "pull_request_target", GITHUB_EVENT_PATH: eventPath, GITHUB_STEP_SUMMARY: summary, GITHUB_WORKSPACE: ROOT });
-  const log = console.log; const error = console.error;
-  console.log = () => {}; console.error = () => {};
-  try {
-    let code = await main(["--mode", "adopt"], base, fakeFetch({ [ADOPT]: { body: { status: "ok", adopted: true, copy_index: 1, task_id: "t-1", not_adopted: ["c-2"] } } }).fetchImpl);
-    assert.equal(code, 0);
-    assert.match(fs.readFileSync(summary, "utf8"), /Adopted copy 1 of Task `t-1`; 1 other copy put out/);
-    code = await main(["--mode", "adopt"], base, fakeFetch({}).fetchImpl);
-    assert.equal(code, 1);
-  } finally { console.log = log; console.error = error; }
-});
-
-test("adopt: the admission workflow runs it for a closed pull request into the default branch, from the default branch", () => {
+test("合入结算只归列车 claim_adopt（a42e0150）：准入工作流不在 closed 上起作业，脚本没有 adopt 模式", async () => {
   const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission.yml"), "utf8");
-  // The types the adopt job needs (closed) and that re-judge a pull request; the full
-  // list is pinned on pull request heads (merge-admission-policy-file.test.mjs).
   const types = /^ {4}types: \[([^\]]*)\]$/m.exec(text);
-  for (const type of ["opened", "synchronize", "reopened", "edited", "closed"]) assert.ok(types && types[1].split(", ").includes(type), type);
-  // Re-review 6, B1: both jobs hold the environment's secrets, so both run
-  // only for pull requests into the default branch.
-  const intoDefault = "github.event.pull_request.base.ref == github.event.repository.default_branch";
-  const admit = text.slice(text.indexOf("  clued-work-admission:"), text.indexOf("  clued-work-adopt:"));
-  assert.match(admit, /^ {4}if: >-\n {6}github\.event\.action != 'closed' &&\n/m);
-  // The line may carry the K4 `&&` that joins the edited filter after it.
-  assert.match(admit, new RegExp(`^ {6}${intoDefault.replaceAll(".", "\\.")}(?: &&)?$`, "m"), "admission runs only for pull requests into the default branch");
-  const job = text.slice(text.indexOf("  clued-work-adopt:"));
-  // Owner Decision 2ea795e4: a close without a merge returns the merge slot.
-  assert.match(job, /^ {4}if: >-\n {6}github\.event\.action == 'closed' &&\n/m);
-  assert.ok(job.includes(`\n      ${intoDefault}\n`), "adoption runs only for pull requests into the default branch");
-  assert.match(job, /^ {4}environment: clued-admission$/m);
-  assert.match(job, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}\n {10}persist-credentials: false/);
-  assert.match(job, /--mode adopt$/m);
-  assert.doesNotMatch(job, /head\.sha|head\.ref|merge_commit_sha/);
+  assert.ok(types && !types[1].split(", ").includes("closed"), "closed 不再触发本工作流");
+  assert.doesNotMatch(text, /clued-work-adopt|--mode adopt/);
+  const error = console.error, log = console.log; console.error = () => {}; console.log = () => {};
+  try { assert.equal(await main(["--mode", "adopt"], env(), fakeFetch({}).fetchImpl), 2); }
+  finally { console.error = error; console.log = log; }
 });
 
 // --- Admission dedupe (K4, PLAN-pr-to-merge-latency-20261202 §2 D): one admission run per pull request.
@@ -2152,7 +2042,7 @@ test("admission dedupe (K4): job-level concurrency, rename-only edits skip the j
   // before any job's if can filter (PLAN §2 D), and it cancels the adopt run
   // with it. Both jobs keep the same group expression at job level.
   assert.doesNotMatch(text.slice(0, text.indexOf("\njobs:")), /^concurrency:/m, "concurrency moved to the jobs");
-  for (const id of ["clued-work-admission", "clued-work-adopt"]) {
+  for (const id of ["clued-work-admission"]) {
     const job = workflowJobs(text).find((entry) => entry.name === id).lines.join("\n");
     assert.ok(job.includes("    concurrency:\n      group: " + group + "\n      cancel-in-progress: ${{ github.event.action != 'closed' }}\n"), id);
   }
@@ -2170,14 +2060,13 @@ test("admission dedupe (K4): job-level concurrency, rename-only edits skip the j
   assert.equal(evaluateJobIf(condition, contextOf("synchronize", {})), true);
   assert.equal(evaluateJobIf(condition, contextOf("auto_merge_enabled", {})), true, "frozen's auto-merge rule keeps its trigger");
   assert.equal(evaluateJobIf(condition, contextOf("auto_merge_disabled", {})), true);
-  assert.equal(evaluateJobIf(condition, contextOf("closed", {})), false, "closed is the adopt job's");
-  assert.equal(evaluateJobIf(jobIfExpression(text, "clued-work-adopt"), contextOf("closed", {})), true);
+  assert.equal(evaluateJobIf(condition, contextOf("closed", {})), false, "closed does not trigger this workflow");
   // 3. The self-test step is retired: S's admission-self-tests suite runs the
   // same tests before the code can reach the default branch.
   assert.doesNotMatch(text, /Self-test the admission script/);
   assert.doesNotMatch(text, /node --test /);
   // The auto-merge triggers stay (Merge Admission v0.1 §4.2).
-  assert.match(text, /^ {4}types: \[opened, synchronize, reopened, edited, ready_for_review, closed, auto_merge_enabled, auto_merge_disabled\]$/m);
+  assert.match(text, /^ {4}types: \[opened, synchronize, reopened, edited, ready_for_review, auto_merge_enabled, auto_merge_disabled\]$/m);
 });
 
 // --- Re-review 3 (main d0100ff4).
@@ -2879,16 +2768,6 @@ test("evaluate (re-review 7, m2): a head that moves during admission is an error
     /head moved from a{40} to f{40} during admission/);
 });
 
-test("adopt (re-review 7, m6): a refusal other than \"no copy\" fails the job", async () => {
-  const ADOPT_URL = `POST ${PUBLIC.url}/rest/v1/rpc/${ADOPT_RPC}`;
-  const merged = { action: "closed", pull_request: { ...withClaim().pull_request, merged: true, merge_commit_sha: "e".repeat(40) } };
-  for (const [reason, failed] of [["no_copy_for_pr", false], ["not_a_copy", false], ["admission_binding_required", true], [undefined, true]]) {
-    const r = await adoptMerged({ env: env(), event: merged, eventName: "pull_request_target", workspace: ROOT,
-      fetchImpl: fakeFetch({ [ADOPT_URL]: { body: { status: "ok", adopted: false, ...(reason ? { reason } : {}) } } }).fetchImpl });
-    assert.equal(Boolean(r.error), failed, String(reason));
-  }
-});
-
 test("gate guard (re-review 7, n2): a # without whitespace before it is part of the value", () => {
   const job = (line) => workflowJobs(`jobs:\n  a:\n    ${line}\n    steps:\n      - run: true\n`)[0];
   assert.equal(jobIsHosted(job("runs-on: ubuntu-latest#x")), false);
@@ -3169,20 +3048,6 @@ test("merge slot: re-verification posts no kooyumi-merge-slot check, whatever th
   assert.deepEqual(result.blocked, []);
   assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")), []);
   assert.ok(!calls.some((c) => c.url.includes(`check_name=${MERGE_SLOT_CHECK_NAME}`)), "the slot check is not even read");
-});
-
-test("merge slot: a pull request closed without a merge is not reported here; a merge reports what it returned", async () => {
-  // FABLE 11-19 L3: the binding of a PR closed without a merge ends on GitHub's facts (webhook, the resident's PR lifecycle report);
-  // the adopt mode makes no call for it, and nothing here gives a merge slot back.
-  const closed = () => merged({ pull_request: { merged: false, merge_commit_sha: null } });
-  let { fetchImpl, calls } = fakeFetch({});
-  let r = await adoptMerged({ env: env(), event: closed(), eventName: "pull_request_target", fetchImpl, workspace: ROOT });
-  assert.deepEqual([r.adopted, r.error, r.reason, r.closed_unmerged], [false, null, "not a merged pull request", undefined]);
-  assert.deepEqual(calls, []);
-  // A merge: adoption answers with the slots it returned.
-  ({ fetchImpl } = fakeFetch({ [ADOPT]: { body: { status: "ok", adopted: false, reason: "no_copy_for_pr", merge_slot_returned: [CLAIM] } } }));
-  r = await adoptMerged({ env: env(), event: merged(), eventName: "pull_request_target", fetchImpl, workspace: ROOT });
-  assert.deepEqual([r.adopted, r.reason, r.error, r.merge_slot_returned], [false, "no_copy_for_pr", null, [CLAIM]]);
 });
 
 test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a transient door does not stop re-verification", async () => {

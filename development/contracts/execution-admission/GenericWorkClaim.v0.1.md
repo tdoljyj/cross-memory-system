@@ -25,6 +25,7 @@
   - 第二个 PR（PR #523，合并 697bab17，Worker 发布 run 37132984242）：
     - 开启页 `/work-claims/race`（`apps/clued-cloud/app/work-claims/race/page.tsx`，测试 `work-claim-race-ui.test.mjs`），从"我的授权"页进入：填任务、范围、份数（2–8）与共享资源（每行一个），预览里显示建议份数，确认后开启。页面直接以登录会话调 Native RPC，不经 Worker。
     - 准入 workflow 加 `closed` 类型：原检查 job 跳过 `closed`；新 job `clued-work-adopt` 只在已合并时运行（base 分支当前代码、`clued-admission` 环境），`scripts/ci/clued-work-admission.mjs --mode adopt` 从 PR 正文（或 head 提交）读认领与范围，调 `clued_work_claim_adopt_v1(scope, pr_ref, merge_sha)`。没有认领尾注的 PR 不调用；不是份的 PR 得到 `no_copy_for_pr`，什么都不变；已被别份抢先得到 `copy_not_adopted`，只警告。
+（a42e0150）列车 v2 起合入结算只由列车 claim_adopt 与 webhook pr_end 做；GitHub clued-work-adopt 作业与 --mode adopt 已删。
     - Agent 合同 18：§1.7 加多份模式说明，错误表加 `copy_not_adopted`、`work_claim_copies_full`。
     - Worker 已发布，合同 18 经 `/clued-agent.md` 与 resume 的 `contract_version` 下发。
 - 第 4 步（Owner 2026-10-03 选定，Task `ae40c8fe`，已上线，后续由合同 17 取代）：Agent 合同 16，§1.7 写明 `write_set` 的类型资源（`storage:`、`repo:`、`record:`）、Clued 存储写入检查认领与 `work_claim` 用法，错误表加入存储门卫的拒绝码；`clued_work_claim` 的 `write_set` 说明同步。resume 返回的认领仍是原样的 `write_set`，未另加资源 kind 字段（kind 已在条目前缀中）。合并与 Worker 发布各需 Owner 授权。
