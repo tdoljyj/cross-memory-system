@@ -2840,7 +2840,7 @@ test('叠批块 1 ②：批 1 等检查中，队里 PR 上车门不过 -> 当拍
   w.boarding.get(TRAIN_MEMBERS[1].headSha).runs = [trainBoardingRun({ gitleaks: 'failure' })];
   await trainHostedTick(w, [], { layerOfPaths: trainLayer, strictLog: false, status: w.statusPort });
   const gate = w.statusOf(42, TRAIN_MEMBERS[1].headSha);
-  assert.deepEqual([gate?.status, gate?.json.state], ['queued', 'boarding_wait'], JSON.stringify(gate));
+  assert.deepEqual([gate?.status, gate?.json.state], ['completed', 'boarding_failed'], JSON.stringify(gate));
   assert.match(gate.output.title, /gitleaks 未通过/);
   assert.deepEqual(w.effects.returned, []);
   assert.deepEqual(w.effects.batches, [[41]]);

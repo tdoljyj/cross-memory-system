@@ -604,7 +604,7 @@ test('H-a 带条件列表空转滞后时，从该 head 的检查运行找到运�
   const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW], checks });
   assert.ok(result.runs[BOARDING_WORKFLOW], '运行是通过它的检查运行找到的');
   assert.equal(result.runs[BOARDING_WORKFLOW].runNumber, 3);
-  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success' }]);
+  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success', id: null, url: null }]);
   assert.equal(calls.filter(route => route.includes('check-runs') || route === '/actions/runs/8').length, 0,
     '检查运行由调用方传入，不另读；别的 App 的检查运行不算');
 });
@@ -620,7 +620,7 @@ test('H-b 两路都有时取 run_number 大的；别的工作流的运行不收'
     { app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/11/job/73` }];
   const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW], checks });
   assert.equal(result.runs[BOARDING_WORKFLOW].runNumber, 5, '取两路里 run_number 大的那个');
-  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success' }]);
+  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success', id: null, url: null }]);
 });
 
 test('H-c 单个运行 404 就跳过，结果与只有列表时相同', async () => {
@@ -632,6 +632,27 @@ test('H-c 单个运行 404 就跳过，结果与只有列表时相同', async ()
   const b = await headJobsPort(gone).port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW],
     checks: [{ app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/9/job/72` }] });
   assert.deepEqual(b, a, '404 的运行被跳过，答案与只有列表时一致');
+});
+
+// T6（任务 caa4e357，D:/w/tmp/PLAN-gate-red-train-verdict-20261204.md §2.1 第 1 行）：readHeadWorkflowJobs 带回运行标识
+// （runId、runAttempt）与作业标识（id、html_url → url），上车门判红时把红的运行与作业带回列车状态检查。修前红：运行没有
+// runId / runAttempt，作业没有 id / url。已有字段与顺序不动。
+test('T6 readHeadWorkflowJobs 带回 runId、runAttempt 与作业 id、url', async () => {
+  const jobUrl = `https://github.com/${REPO}/actions/runs/7/attempts/2/job/71`;
+  const { port } = headJobsPort({
+    listRuns: [runRow(7, 3, { run_attempt: 2 })],
+    jobs: { 7: { total_count: 1, jobs: [{ run_id: 7, name: 'affected-tests', status: 'completed', conclusion: 'failure',
+      id: 71, html_url: jobUrl }] } },
+  });
+  const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW] });
+  const run = result.runs[BOARDING_WORKFLOW];
+  assert.deepEqual([run.event, run.runNumber], ['pull_request', 3], '已有字段与顺序不动');
+  assert.deepEqual([run.runId, run.runAttempt], [7, 2]);
+  assert.deepEqual(run.jobs, [{ name: 'affected-tests', status: 'completed', conclusion: 'failure', id: 71, url: jobUrl }]);
+  const bare = await headJobsPort({ listRuns: [runRow(5, 2)], jobs: { 5: { total_count: 1, jobs: [jobRow(5, 'gitleaks', 'success')] } } })
+    .port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW] });
+  assert.deepEqual(bare.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success', id: null, url: null }],
+    '作业没带 id / html_url 时补 null');
 });
 
 // 块 V1（任务 ab7ceb75，PLAN-train-verdict-on-pr-20261203 §2.1）：列车状态检查 kooyumi-train-status 的端口。按 external_id（PR 号＋head）

@@ -17,10 +17,11 @@ const one = (input, pr = A.pr) => plan(input).find(entry => entry.pr === pr);
 const KEYS = ['v', 'pr', 'head', 'state', 'reason', 'position', 'batchId', 'parentBatchId', 'baseSha', 'testSha', 'members', 'runs',
   'failures', 'next', 'at'];
 
-test('检查名与九个状态', () => {
+test('检查名与十个状态', () => {
   assert.equal(TRAIN_STATUS_CHECK, 'kooyumi-train-status');
-  assert.deepEqual(Object.keys(TRAIN_STATUS_STATES), ['queued', 'boarding_wait', 'in_batch', 'retrying', 'bisecting', 'unjudged',
-    'requeued', 'landed', 'released']);
+  assert.deepEqual(Object.keys(TRAIN_STATUS_STATES), ['queued', 'boarding_wait', 'boarding_failed', 'in_batch', 'retrying', 'bisecting',
+    'unjudged', 'requeued', 'landed', 'released']);
+  assert.deepEqual([...TRAIN_STATUS_STATES.boarding_failed], ['completed', 'failure']);
 });
 
 test('在队：queued，标题写位次，JSON 字段齐全且按固定顺序', () => {
@@ -173,4 +174,46 @@ test('块 A 带起结论：merged 无需动作；unconfirmed 写“GitHub 正在
   const refused = next({ result: 'refused', reason: 'update-branch 返回 HTTP 422：merge conflict' });
   assert.match(refused, /自动合入 main 未成：update-branch 返回 HTTP 422/);
   assert.match(refused, /请合入 main 后推新提交重新入队/);
+});
+
+// 块 caa4e357（D:/w/tmp/PLAN-gate-red-train-verdict-20261204.md §3.1 T1–T4）：上车门确定性红写成列车结论 boarding_failed
+// （completed/failure，成员仍留队），runs 由 gate.red 组成（形状同 runsOf 的产物）。修前红：没有这个状态，红照旧写 boarding_wait。
+const BOARDING_WF = '.github/workflows/clued-boarding.yml';
+const RUN_ID = 47323013285, RUN_URL_RED = `https://github.com/${REPO}/actions/runs/${RUN_ID}/attempts/1`;
+const redOf = (check, job, url = `https://github.com/${REPO}/runs/71`) =>
+  [{ check, workflow: BOARDING_WF, runId: RUN_ID, attempt: 1, conclusion: 'failure', jobs: [{ name: job, url }] }];
+
+test('T1 上车门判红：boarding_failed、completed/failure，runs 指该运行，失败作业带链接，detailsUrl 指该运行', () => {
+  const entry = one({ queue: [{ ...A, position: 1 }],
+    gates: [{ ...A, lines: ['affected-tests 未通过（failure）'], red: redOf('affected-tests', 'affected-tests') }] });
+  assert.deepEqual([entry.state, entry.status, entry.conclusion, entry.reason],
+    ['boarding_failed', 'completed', 'failure', 'BOARDING_CHECK_FAILED']);
+  assert.equal(entry.title, '上车门红（仍在队）：affected-tests 未通过（failure）');
+  assert.deepEqual(entry.json.runs, [{ workflow: BOARDING_WF, runId: RUN_ID, attempt: 1, url: RUN_URL_RED,
+    failedJobs: [{ name: 'affected-tests', url: `https://github.com/${REPO}/runs/71` }] }]);
+  assert.equal(entry.detailsUrl, RUN_URL_RED);
+  assert.match(entry.summary, /\[affected-tests\]\(https:\/\/github\.com\/owner\/repo\/runs\/71\)/);
+  assert.match(entry.json.next, /仍在队里，不用重新准入/);
+});
+
+test('T2 上一条 boarding_failed、本拍只在队没判门：不产出条目', () => {
+  const out = plan({ queue: [{ ...A, position: 1 }], previous: { [`${A.pr}@${A.headSha}`]: { state: 'boarding_failed' } } });
+  assert.deepEqual(out, []);
+});
+
+test('T3 上一条 boarding_failed：本拍“未完成”写 boarding_wait，lines 空写 queued', () => {
+  const previous = { [`${A.pr}@${A.headSha}`]: { state: 'boarding_failed' } };
+  const waiting = one({ queue: [{ ...A, position: 1 }], gates: [{ ...A, lines: ['affected-tests 未完成'], red: [] }], previous });
+  assert.deepEqual([waiting.state, waiting.status, waiting.title], ['boarding_wait', 'queued', '等上车门：缺 affected-tests 未完成']);
+  const passed = one({ queue: [{ ...A, position: 1 }], gates: [{ ...A, lines: [], red: [] }], previous });
+  assert.deepEqual([passed.state, passed.status], ['queued', 'queued']);
+});
+
+test('T4 gitleaks 红 + affected-tests 未完成：boarding_failed，lines 两项，失败作业只有 gitleaks', () => {
+  const entry = one({ queue: [{ ...A, position: 1 }], gates: [{ ...A, lines: ['gitleaks 未通过（failure）', 'affected-tests 未完成'],
+    red: redOf('gitleaks', 'gitleaks', `https://github.com/${REPO}/runs/72`) }] });
+  assert.deepEqual([entry.state, entry.status, entry.conclusion], ['boarding_failed', 'completed', 'failure']);
+  assert.equal(entry.title, '上车门红（仍在队）：gitleaks 未通过（failure）、affected-tests 未完成');
+  assert.deepEqual(entry.json.runs.flatMap(run => run.failedJobs.map(job => job.name)), ['gitleaks']);
+  assert.deepEqual(entry.json.runs.map(run => [run.runId, run.attempt]), [[RUN_ID, 1]]);
 });
