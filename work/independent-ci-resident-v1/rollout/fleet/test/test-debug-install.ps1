@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape, [switch]$HostAcl,
   [switch]$ZeroNodeConsentRound, [switch]$ConsentResume, [switch]$CompanionCleanup, [switch]$CleanupCompleteResume,
   [switch]$CompanionResume, [ValidateSet('classify','refuse','handoff','generate')][string]$StaleResume, [switch]$ChildExit, [switch]$ImportedReinstall, [string]$TamperedAssets,
-  [switch]$SharedReturn, [switch]$SharedStepsAst)
+  [switch]$SharedReturn, [switch]$SharedStepsAst, [string]$DeliveryNotReady)
 $ErrorActionPreference = 'Stop'
 trap { [Console]::Error.WriteLine($_.ScriptStackTrace); break }
 $fixtureRoot = $Work
@@ -108,7 +108,7 @@ if ($SharedReturn) {
     @{name='drain-timeout'; failure='FLEET_MAINTENANCE_DRAIN_TIMEOUT'; cursor='intent'; resumes=0},
     @{name='install-interrupted'; failure='FIXTURE_INSTALL_INTERRUPTED'; cursor='install'; resumes=0},
     @{name='old-receipt'; failure='FLEET_MAINTENANCE_SUBJECT_REFUSED'; cursor='verify'; resumes=1},
-    @{name='verify-timeout'; failure='FLEET_MAINTENANCE_VERIFY_TIMEOUT'; cursor='verify'; resumes=1}
+    @{name='verify-pending'; failure='FLEET_MAINTENANCE_VERIFY_PENDING'; cursor='verify'; resumes=1}
   )) {
     $scenario = $case.name
     $traces = @{}
@@ -180,8 +180,8 @@ if ($SharedReturn) {
   return
 }
 
-if ($TamperedAssets) {
-  $From = $TamperedAssets
+if ($TamperedAssets -or $DeliveryNotReady) {
+  $From = if ($DeliveryNotReady) { $DeliveryNotReady } else { $TamperedAssets }   # 0756e88d: -DeliveryNotReady runs the same entry on a deliver-<version> directory
   # Supply a standard-user role to exercise the formal hash gate on either type of runner.
   function New-Object {
     param([string]$TypeName, [object[]]$ArgumentList)

@@ -130,6 +130,19 @@ function Get-AssetSetNames([string[]]$present, $sums, $firstSums, [string]$versi
   if ($null -ne $firstSums) { $known += @($firstSums.Keys) }
   , @(@($present) | Where-Object { $known -ccontains $_ })
 }
+# deliver-<v> (deliver.mjs): ready.json { version, assets: [ { name, sha256, size } ] }, all as listed.
+function Get-DeliveryReadyProblems([string]$dir, [string]$version, [hashtable]$hashes) {
+  try { $r = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText((Join-Path $dir 'ready.json'))); $list = @(Get-Key $r 'assets') } catch { return 'READY_JSON_UNREADABLE' }
+  if ((Get-Key $r 'version') -cne $version -or -not $list.Count) { return 'READY_JSON_REFUSED' }
+  $bad = @()
+  foreach ($a in $list) {
+    $n = [string](Get-Key $a 'name'); $f = Join-Path $dir $n
+    if ($n -cnotmatch '^\w[\w.+~-]*$' -or -not [IO.File]::Exists($f)) { $bad += "ASSET_MISSING:$n"; continue }
+    if ([string](Get-Key $a 'size') -cne [string]([IO.FileInfo]$f).Length) { $bad += "SIZE:$n"; continue }
+    if (($hashes[$n] = Sha256File $f) -cne [string](Get-Key $a 'sha256')) { $bad += "SHA256:$n" }
+  }
+  $bad
+}
 # The prerequisite manifest: exactly the items of $PrereqNames, each pinned (sha256 and bytes), an https URL, a plain file name, a known kind;
 # the WSL package with its exact version; the docker closure as .deb files, each pinned (the drill VM's set, installed by dpkg from
 # these files only: no apt resolution anywhere). Returns the codes; PREREQ_NOT_PINNED:<name> for what a coordinator has not pinned yet.
@@ -982,8 +995,7 @@ function Test-UnderDirectory([string]$path, [string]$dir) {
 # Order: a launcher that did not end verified and paused; then the switch. Every verdict keeps the switch's status in companionSwitch.
 # code (Fable ruling 11-20 "first install r4" section 5(a), E5): why the launcher did not end done, as the launcher said it -- a terminal
 # that stopped gives its own code, a companion switch not done the switch's status, no terminal an empty code; a done verdict has none. The
-# status words: BOOTSTRAP_LAUNCHER_ENDED, BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE, BOOTSTRAP_DONE; the step line and the
-# result line carry the code (Out-LauncherVerdict), and the drill's entry takes it as its stop code from this verdict.
+# status words: BOOTSTRAP_LAUNCHER_ENDED, BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE, BOOTSTRAP_DONE; the step and result lines carry the code.
 function Get-LauncherVerdict([bool]$firstInstall, $terminal) {
   $ts = [string](Get-Key $terminal 'status')
   $chh = Get-Key $terminal 'companionHeadless'
@@ -1128,8 +1140,7 @@ function ConvertTo-JsonLine($value, [switch]$Progress) {
     $js.Serialize($kept)
   }
 }
-# Run directories (32 hex) are the plain Install lane's, one per run, never reused: a run removes the earlier ones before it makes its own
-# and its own when the install is done. A link, or a directory a live run holds (.run.lock), stays; a failure skips, never stops the install.
+# Run directories (32 hex), one per run: a run removes the earlier ones and its own when done. A link or a live run (.run.lock) stays.
 function Remove-BootstrapWork([string]$dir, [bool]$lock) {
   try {
     $q = [Collections.Generic.Queue[string]]::new(); $q.Enqueue($dir)
@@ -1446,6 +1457,7 @@ function Get-InstallOutcome($verdict) {
   else {
     $judged = Get-InstallStageVerdict $verdict
     if ((Get-Key $judged 'status') -ceq 'BOOTSTRAP_DONE') { $result = 'ok' } else { $code = Get-Key $judged 'code'; if (-not $code) { $code = $status } }
+    if ($code -ceq 'FLEET_MAINTENANCE_VERIFY_PENDING') { $result = 'pending' }
   }
   [ordered]@{ result = $result; code = (Get-InstallProgressCode $code); status = (Get-InstallProgressCode $status) }
 }
@@ -3649,6 +3661,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   $present = @(Get-ChildItem -LiteralPath $script:From -File -Force | ForEach-Object { $_.Name })
   $version = try { Get-ReleaseVersion $present } catch { Stop-Bootstrap 'assets' ([string]$_.Exception.Message) $null }
   $t = 'fleet-node-' + $version
+  $ready = @{}; if ((Split-Path -Leaf $script:From) -clike 'deliver-*') { $rp = @(Get-DeliveryReadyProblems $script:From $version $ready); if ($rp.Count) { Stop-Bootstrap 'assets' 'FLEET_DELIVERY_NOT_READY' $rp } }
   if ($Reset -and $Action -cne 'Install') { Stop-Bootstrap 'arguments' 'RESET_ACTION_REFUSED' $null }
   Out-Step 'arguments' 'ok' $null ([ordered]@{ action = $Action; version = $version })
   $sums = try { Read-Sha256Sums ([IO.File]::ReadAllText((Join-Path $script:From 'SHA256SUMS'))) } catch { Stop-Bootstrap 'assets' ([string]$_.Exception.Message) $null }
@@ -3677,7 +3690,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   foreach ($n in @($all.Keys)) {
     if ($DebugRound -and $n -cmatch '^role-image-[0-9a-f]{64}\.tar\.gz$' -and
         (Get-Item -LiteralPath (Join-Path $script:From $n) -Force).LinkType -ceq 'HardLink') { continue }
-    if ((Sha256File (Join-Path $script:From $n)) -cne $all[$n]) { Stop-Bootstrap 'assets' 'ASSET_HASH_MISMATCH' $n }
+    if (($(if ($ready[$n]) { $ready[$n] } else { Sha256File (Join-Path $script:From $n) })) -cne $all[$n]) { Stop-Bootstrap 'assets' 'ASSET_HASH_MISMATCH' $n }
   }
   Out-Step 'assets' 'ok' $null @($all.Keys)
   # 2. the prerequisites

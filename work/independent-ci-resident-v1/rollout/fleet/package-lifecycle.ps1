@@ -924,7 +924,10 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
       }
       $write.command = 'verify_started'
     }
-    $deadline = (& $Now).AddMinutes(45)
+    # The drain wait stays bounded at 45 minutes. The return wait has no local 45-minute deadline: the server only alerts at
+    # verify_started_at + 45 minutes and still returns the node. This call waits up to 120 minutes (the intake pause's own 2 h)
+    # for a server terminal, then answers pending, never failed, so the same command resumes at this step.
+    $deadline = (& $Now).AddMinutes($(if ($Phase -ceq 'before-return') { 120 } else { 45 }))
     if (-not $reuseDrain) {
       $response = & $Send $write
       Assert-FleetMaintenanceStatus $response $read $Context.grantId $operation
@@ -964,15 +967,18 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
           return @{ok=$true; sealed=$true; restored=$true; archiveSha256=$Context.archiveSha256; acceptanceSha256=$Context.acceptanceSha256
             operationId=$Context.operationId; returnReceiptId=$status['receipt_id']}
         }
-        # The server's verify_started_at + 45 minutes only raises an alert; it
-        # still returns the node later. A rerun waits its own full window.
+        # The server's verify_started_at + 45 minutes only raises an alert; it still returns the node later.
         if ($status['state'] -cnotin @('delisted','verifying')) { throw 'FLEET_MAINTENANCE_NOT_RESTORED' }
       }
       if ((& $Now) -ge $deadline) { break }
       & $Wait
     } while ($true)
     if ($Phase -ceq 'before-remove') { throw 'FLEET_MAINTENANCE_DRAIN_TIMEOUT' }
-    throw 'FLEET_MAINTENANCE_VERIFY_TIMEOUT'
+    Stop-FleetRefusal 'FLEET_MAINTENANCE_VERIFY_PENDING' @(
+      New-FleetRefusalCheck 'FLEET_MAINTENANCE_EVIDENCE_TIME' 'verify_started_at' $status['verify_started_at'] $null
+      New-FleetRefusalCheck 'FLEET_MAINTENANCE_EVIDENCE_TIME' 'verify_alerted_at' $status['verify_alerted_at'] $null
+      New-FleetRefusalCheck 'FLEET_MAINTENANCE_EVIDENCE_TIME' 'last_read_at' (& $Now).ToString('o') $null
+      New-FleetRefusalCheck 'FLEET_MAINTENANCE_EVIDENCE_STATE' 'state' $status['state'] 'returned')
   } catch {
     $code = [string]$_.Exception.Message
     if ($code -cnotmatch '^FLEET_[A-Z0-9_]{1,90}$') { $code = 'FLEET_MAINTENANCE_REPLY_REFUSED' }
