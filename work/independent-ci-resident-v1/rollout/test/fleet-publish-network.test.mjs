@@ -21,7 +21,7 @@ const patterns = calls => calls.filter(c => c.args[0] === 'release' && c.args[1]
 // A numbered generation (g000025) prepared through prepareCommit: the reconcile is the one stand-in the fixture supplies (deps.admitRelease:
 // every production ring PASS), so what is exercised is the GitHub path of steps 0-6, not the migration workflow.
 async function numberedWorld(t) {
-  const w = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
+  const w = await prepWorld(t, { version: 'g000025', spawnGh: false });
   // the exact-main check of prepareCommit (publish.mjs:1810) wants main's own commit as far as the fake compare is concerned
   await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], compare: 'identical', releases: [] }));
   const admitRelease = async subject => ({ ...subject, status: 'PASS' });
@@ -71,16 +71,14 @@ test('prepare after a stop holds the Release\'s assets by GitHub\'s digest: neit
 });
 
 test('a release download that drops five times goes on from the bytes it has and is read in full', async t => {
-  const w = await prepWorld(t, { spawnGh: false });
+  const w = await prepWorld(t, { version: 'g000025', spawnGh: false });
   // the previous Release holds the role image this one reuses: its bytes are ASCII, so a byte-range read carries them back exactly
-  const prev = '2026.11.11-1', prevTag = `fleet-node-${prev}`, asset = `role-image-${IMAGE}.tar.gz`;
+  const prev = 'g000024', prevTag = `fleet-node-${prev}`, asset = `role-image-${IMAGE}.tar.gz`;
   const body = Buffer.from('gzip of a docker save');
-  const lines = (await fs.readFile(w.index, 'utf8')).split('\r\n');
-  await fs.writeFile(w.index, [lines[0], lines[1],
-    `| ${prev} | u | ${'1'.repeat(64)} | ${'2'.repeat(40)} | 2026-11-11T00:00:00Z | b5d041d2 |  |`, ...lines.slice(2)].join('\r\n'));
   const sums = `${sha(body)}  ${asset}\n`;
   await w.setState(state => { state.other = { [prevTag]: [
     { id: '900', name: asset, size: body.length, sha256: sha(body), b64: body.toString('base64') },
+    { id: '902', name: `${prevTag}.acceptance.json`, size: 2, sha256: sha(Buffer.from('{}')), b64: b64Of('{}') },
     { id: '901', name: `${prevTag}.first-install.SHA256SUMS`, size: sums.length, sha256: sha(Buffer.from(sums)), b64: b64Of(sums) }] }; });
   process.env.FAKE_GH_DOWNLOAD_DROPS = `${asset}:5`;
   t.after(() => { delete process.env.FAKE_GH_DOWNLOAD_DROPS; });
@@ -140,7 +138,7 @@ test('a commit lookup that drops is asked again, not PREPARE_COMMIT_LOOKUP_FAILE
 });
 
 test('a generation tag read that drops is asked again, never read as a conflict', async t => {
-  const w = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
+  const w = await prepWorld(t, { version: 'g000025', spawnGh: false });
   await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], compare: 'identical', releases: [] }));
   assert.equal((await w.prep()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   const tag = w.source.release_tag;

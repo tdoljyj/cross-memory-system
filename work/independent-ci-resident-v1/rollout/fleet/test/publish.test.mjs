@@ -384,15 +384,16 @@ test('prepare after a stop refuses same-size changed image or sums without repla
   assert.equal((await w.calls()).some(c => c.args[1] === 'delete-asset'), false);
 });
 
-// review suggestion 1: a transfer error stays a transfer error (acceptance-draft.log), it is not reported as a missing image
+// review suggestion 1: a transfer error stays a transfer error (acceptance-draft.log), it is not reported as a missing image.
+// The previous Release is found through the tag inventory and holds its acceptance (PLAN-51776de0 §2.5: the Release is the record).
 test('prepare keeps a download error of the previous Release\'s image as it is, not as a missing image', async t => {
-  const w = await prepWorld(t);
-  const prev = '2026.11.11-1', prevTag = `fleet-node-${prev}`;
+  const w = await prepWorld(t, { version: 'g000025' });
+  const prev = 'g000023', prevTag = `fleet-node-${prev}`;
   const body = Buffer.from('gzip of a docker save');
-  const lines = (await fs.readFile(w.index, 'utf8')).split('\r\n');
-  await fs.writeFile(w.index, [lines[0], lines[1], `| ${prev} | u | ${'1'.repeat(64)} | ${'2'.repeat(40)} | 2026-11-11T00:00:00Z | b5d041d2 |  |`, ...lines.slice(2)].join('\r\n'));
+  const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
   const sumsText = `${sha(body)}  role-image-${IMAGE}.tar.gz\n`;
-  await w.setState(st => { st.other = { [prevTag]: [{ name: `role-image-${IMAGE}.tar.gz`, size: body.length, b64: body.toString('base64') },
+  await w.setState(st => { st.other = { [prevTag]: [{ name: `${prevTag}.acceptance.json`, size: acc.length, b64: acc.toString('base64') },
+    { name: `role-image-${IMAGE}.tar.gz`, size: body.length, b64: body.toString('base64') },
     { name: `${prevTag}.first-install.SHA256SUMS`, size: sumsText.length, b64: b64Of(sumsText) }] }; });
   process.env.FAKE_GH_FAIL_DOWNLOAD = `role-image-${IMAGE}.tar.gz`;
   t.after(() => { delete process.env.FAKE_GH_FAIL_DOWNLOAD; });
@@ -411,21 +412,21 @@ test('prepare refuses a template whose Source is this package\'s: no request, no
 });
 
 test('prepare refuses a missing role image the previous Release does not have either; the previous Release\'s image is used when its sums agree', async t => {
-  const w = await prepWorld(t);
+  const w = await prepWorld(t, { version: 'g000025' });
   const before = await fs.readFile(w.index), n = (await w.calls()).length;
   await assert.rejects(w.prep({ images: [] }), { code: 'PREPARE_IMAGE_MISSING' });
   await noRequest(w);
   await unchanged(w, before, n);
-  const prev = '2026.11.11-1', prevTag = `fleet-node-${prev}`;
+  const prev = 'g000023', prevTag = `fleet-node-${prev}`;
   const body = Buffer.from('gzip of a docker save');
-  const lines = (await fs.readFile(w.index, 'utf8')).split('\r\n');
-  await fs.writeFile(w.index, [lines[0], lines[1], `| ${prev} | u | ${'1'.repeat(64)} | ${'2'.repeat(40)} | 2026-11-11T00:00:00Z | b5d041d2 |  |`, ...lines.slice(2)].join('\r\n'));
+  const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
   const img = { name: `role-image-${IMAGE}.tar.gz`, size: body.length, b64: body.toString('base64') };
   const sums = (hash) => { const x = `${hash}  role-image-${IMAGE}.tar.gz\n`; return { name: `${prevTag}.first-install.SHA256SUMS`, size: x.length, b64: b64Of(x) }; };
-  await w.setState(st => { st.other = { [prevTag]: [img, sums('9'.repeat(64))] }; });
+  const accepted = () => [{ name: `${prevTag}.acceptance.json`, size: acc.length, b64: acc.toString('base64') }];
+  await w.setState(st => { st.other = { [prevTag]: [...accepted(), img, sums('9'.repeat(64))] }; });
   await assert.rejects(w.prep({ images: [] }), { code: 'PREPARE_PREVIOUS_IMAGE_NOT_ITS_SUMS' });
   await noRequest(w);
-  await w.setState(st => { st.other[prevTag] = [img, sums(sha(body))]; });
+  await w.setState(st => { st.other[prevTag] = [...accepted(), img, sums(sha(body))]; });
   const r = await w.prep({ images: [] });
   assert.equal(r.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   assert.deepEqual(r.images, [IMAGE]);
@@ -678,17 +679,18 @@ test('prepare reads the Release twice (before and after the kit) without a downl
 
 // review r2, the same gap before the rework: two images reused from the previous Release read its first-install sums twice
 test('prepare reuses two role images from the previous Release: its sums file is read for each without a download landing on an earlier one', async t => {
-  const w = await prepWorld(t);
+  const w = await prepWorld(t, { version: 'g000025' });
   const IMAGE2 = 'd'.repeat(64);
   const kitOf = async () => ({ contract: 'clued.independent-ci.fleet-node-first-install-kit/1', template: { versionFacts: 'e30=' }, config: { ciSourceManifestSha256: 'a'.repeat(64) },
     images: { pull: [], local: [{ id: IMAGE, asset: `role-image-${IMAGE}.tar.gz` }, { id: IMAGE2, asset: `role-image-${IMAGE2}.tar.gz` }] } });
-  const prev = '2026.11.11-1', prevTag = `fleet-node-${prev}`;
+  const prev = 'g000023', prevTag = `fleet-node-${prev}`;
   const one = Buffer.from('gzip of a docker save'), two = Buffer.from('gzip of another docker save');
-  const lines = (await fs.readFile(w.index, 'utf8')).split('\r\n');
-  await fs.writeFile(w.index, [lines[0], lines[1], `| ${prev} | u | ${'1'.repeat(64)} | ${'2'.repeat(40)} | 2026-11-11T00:00:00Z | b5d041d2 |  |`, ...lines.slice(2)].join('\r\n'));
+  const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
   const sumsText = `${sha(one)}  role-image-${IMAGE}.tar.gz\n${sha(two)}  role-image-${IMAGE2}.tar.gz\n`;
-  await w.setState(st => { st.other = { [prevTag]: [{ name: `role-image-${IMAGE}.tar.gz`, size: one.length, b64: one.toString('base64') },
-    { name: `role-image-${IMAGE2}.tar.gz`, size: two.length, b64: two.toString('base64') }, { name: `${prevTag}.first-install.SHA256SUMS`, size: sumsText.length, b64: b64Of(sumsText) }] }; });
+  await w.setState(st => { st.other = { [prevTag]: [{ name: `${prevTag}.acceptance.json`, size: acc.length, b64: acc.toString('base64') },
+    { name: `role-image-${IMAGE}.tar.gz`, size: one.length, b64: one.toString('base64') },
+    { name: `role-image-${IMAGE2}.tar.gz`, size: two.length, b64: two.toString('base64') },
+    { name: `${prevTag}.first-install.SHA256SUMS`, size: sumsText.length, b64: b64Of(sumsText) }] }; });
   const r = await w.prep({ images: [], deps: { ...w.deps, kitOf } });
   assert.equal(r.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   assert.deepEqual(r.images, [IMAGE, IMAGE2].sort());
@@ -957,16 +959,16 @@ test('prepare after a release that stopped after the tar: the Release\'s tar is 
 
 // REVIEW H3: no row of this version in the index yet (a candidate before its Release): the previous version's image is found
 test('prepare with no row of this version yet takes the previous version\'s image from its Release', async t => {
-  const w = await prepWorld(t, { released: false });
-  const PREV = '0.0.1', PTAG = `fleet-node-${PREV}`, img = Buffer.from('previous image bytes');
+  const w = await prepWorld(t, { version: 'g000025' });
+  const prev = 'g000023', prevTag = `fleet-node-${prev}`, img = Buffer.from('previous image bytes');
+  const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
   const sumsText = `${sha(img)}  role-image-${IMAGE}.tar.gz\n`;
-  await fs.appendFile(w.index, `| ${PREV} | https://github.com/${REPO}/releases/tag/${PTAG} | ${'1'.repeat(64)} | ${'2'.repeat(40)} | 2026-11-01T00:00:00Z | x | y |\r\n`);
-  await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], other: { [PTAG]: [
+  await w.setState(st => { st.other = { [prevTag]: [{ name: `${prevTag}.acceptance.json`, size: acc.length, b64: acc.toString('base64') },
     { name: `role-image-${IMAGE}.tar.gz`, size: img.length, sha256: sha(img), b64: img.toString('base64') },
-    { name: `${PTAG}.first-install.SHA256SUMS`, size: sumsText.length, sha256: sha(Buffer.from(sumsText)), b64: b64Of(sumsText), text: sumsText }] } }));
+    { name: `${prevTag}.first-install.SHA256SUMS`, size: sumsText.length, sha256: sha(Buffer.from(sumsText)), b64: b64Of(sumsText), text: sumsText }] }; });
   assert.equal((await w.prep({ images: [] })).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   // the previous Release's image is read by its own byte range (gh api .../releases/assets/<id>): the byte-range read names the asset by id
-  const prevImage = JSON.parse(await fs.readFile(w.state, 'utf8')).other[PTAG].find(a => a.name === `role-image-${IMAGE}.tar.gz`);
+  const prevImage = JSON.parse(await fs.readFile(w.state, 'utf8')).other[prevTag].find(a => a.name === `role-image-${IMAGE}.tar.gz`);
   assert.ok(prevImage?.id, 'the previous Release\'s view names the image asset by id');
   assert.ok((await w.calls()).some(c => c.args[0] === 'api' && String(c.args[1] ?? '').endsWith(`/releases/assets/${prevImage.id}`)),
     'taken from the previous Release');
