@@ -119,7 +119,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
-  const drafts = new Set(), comments = new Map(), queued = [...members];
+  const drafts = new Set(), comments = new Map(), threads = new Map(), queued = [...members];
   // 辛① fresh：真实起点——main = T，暂存与代次引用都不存在（全零 = 引用不存在）。
   const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID } : { main: T, staging: sha('old staging'), generation: G0 };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
@@ -524,10 +524,14 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     }
   }
   // The boarding comment port (the executor App's one comment per PR, edited in place; create: false only edits one): pr -> { body, writes }.
+  // GitHub keeps one comment per marker (the port finds its own comment by its marker), so threads keys them by pr + marker.
   const commentPort = { async upsertBoardingComment({ pr, body, create = true }) {
     const current = comments.get(pr);
     if (current?.body === body || !current && !create) return { changed: false };
     comments.set(pr, { body, writes: (current?.writes ?? 0) + 1 });
+    const key = `${pr}|${body.split('\n')[0]}`;
+    const thread = threads.get(key);
+    threads.set(key, { body, writes: (thread?.writes ?? 0) + 1 });
     return { changed: true };
   } };
   const flakyActions = {
@@ -564,7 +568,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       return flakyZip([['failed.jsonl', `${failLine}\n`]]);
     },
   };
-  return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, commentPort,
+  return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, threads, commentPort,
     queued, stagedMembers, extended, checks,
     recordedFlaky, flakyActions,
     get writes() { return writes; },
@@ -608,6 +612,20 @@ async function nodeTick(w) {
     const stage8 = await publisher.publishPair([jobs['control-admission'], jobs['control-merge-slot']], { waitUntil: Date.now() + 90_000 });
     return { stage10: stage10.facts.decision, stage8: stage8.status };
   } finally { await shared.release(); }
+}
+
+// 同拍循环是驱动层策略（块 C1，规划第 1 节第 1 条）：节点入口的一拍与托管入口的一拍用同一策略循环到无事可做，
+// bothEntries 比较的才是同一拍语义下的等价（托管一拍多走的步会让逐拍 results/log 不再可比）。循环本身由 C1 用例钉住。
+async function nodeBeat(w) {
+  let result = null;
+  for (let step = 0; step < hostedEntry.HOSTED_TICK_MAX_STEPS; step++) {
+    const before = w.log.length;
+    result = await nodeTick(w);
+    const actions = w.log.slice(before);
+    const advanced = actions.some(action => hostedEntry.HOSTED_TICK_PROGRESS_ACTIONS.includes(action)) || result.stage8 === 'SETTLED';
+    if (!advanced || hostedEntry.hostedTickFailure(result) !== null) break;
+  }
+  return result;
 }
 
 // The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
@@ -665,7 +683,7 @@ async function bothEntries(t, drive) {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const rpcCalls = [];
   const runs = {};
-  for (const [name, tick, app] of [['node', nodeTick, APP], ['hosted', w => hostedTick(w, rpcCalls), EXECUTOR]]) {
+  for (const [name, tick, app] of [['node', nodeBeat, APP], ['hosted', w => hostedTick(w, rpcCalls), EXECUTOR]]) {
     const w = world({ app, parallel: true });
     runs[name] = { results: await drive(w, () => tick(w)), effects: w.effects, log: w.log.slice(), refs: { ...w.refs } };
   }
@@ -691,7 +709,9 @@ test('H7 托管入口与节点入口：S 上必需检查全绿，main 恰更新�
     w.finish(w.refs.staging, 'green');
     return [first, await tick()];
   });
-  assert.deepEqual(run.results.map(r => [r.stage10, r.stage8]), [['TRAIN_FRONT_BATCH_RUNNING', null], ['OPEN_FRONT_BATCH', 'SETTLED']]);
+  // 同拍循环（块 C1）后一拍走多步：这一拍第一步落地（stage8 SETTLED，见 log 的 landing_send 与 effects.main），
+  // 第二步收尾认领、无事可做，返回的是最后一步的结论（规划第 1 节第 6 条：主字段是“在等什么”，每步做了什么在 steps）。
+  assert.deepEqual(run.results.map(r => [r.stage10, r.stage8]), [['TRAIN_FRONT_BATCH_RUNNING', null], ['TRAIN_FRONT_BATCH_RUNNING', null]]);
   assert.deepEqual(run.effects.batches, [[41, 42]]);
   assert.equal(run.effects.staging.length, 1);
   assert.deepEqual(run.effects.main, run.effects.staging);
@@ -731,13 +751,16 @@ async function driveTicks(w, tick, verdictFor, maxTicks = 24) {
   return results;
 }
 
-test('己″ ① 4 成员批、第 3 个坏：暂存 5 次、重跑 3 次、main 落地 [1,2] 与 [4]、#3 被踢出', async t => {
+// 同拍循环（块 C1）后“作废改基即同拍重组”“落地后同拍组下一批”，红的裁决仍先于 base 移没移（train-maintenance.mjs:707）：
+// [3,4] 那一轮的红因此多走一轮重跑，暂存 5→6 次、重跑 3→4 次（每轮都是“红先重跑一次、仍红才二分/踢出”；发出重跑后本拍即停，
+// 不算推进，见 clued-train-hosted.mjs HOSTED_TICK_PROGRESS_ACTIONS）。
+test('己″ ① 4 成员批、第 3 个坏：暂存 6 次、重跑 4 次、main 落地 [1,2] 与 [4]、#3 被踢出', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
   const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(43) ? 'red' : 'green';
   await driveTicks(w, () => hostedTick(w, []), bad);
-  assert.equal(w.effects.staging.length, 5, JSON.stringify(w.effects.staging));
-  assert.equal(w.effects.reruns, 3, JSON.stringify(w.effects.reruns));
+  assert.equal(w.effects.staging.length, 6, JSON.stringify(w.effects.staging));
+  assert.equal(w.effects.reruns, 4, JSON.stringify(w.effects.reruns));
   assert.equal(w.effects.main.length, 2, JSON.stringify(w.effects.main));
   assert.deepEqual(w.effects.kicked, [43], JSON.stringify(w.effects.kicked));
   assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
@@ -852,7 +875,8 @@ test('己′ ① 唯一执行者：没有节点在班、心跳全停，终版规
   assert.equal(w.effects.staging.length, 1);
   w.finish(w.refs.staging, 'green');
   const second = await hostedTick(w, []);
-  assert.deepEqual(second, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' });
+  // 同拍循环后这一拍第一步落地（SETTLED）、第二步收尾认领后无事可做，返回的是最后一步的结论；落地证据是下面的 effects.main。
+  assert.deepEqual(second, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
   assert.deepEqual(w.effects.main, w.effects.staging);
   assert.equal(w.refs.main, w.effects.staging[0]);
   assert.ok(w.log.includes('landing_send') && w.log.includes('landing_reconcile'));
@@ -1050,7 +1074,8 @@ test('返修 M2 坏代码 reserve 后抛错：自救拍（另一份代码）在�
   assert.deepEqual(w.effects.batches, [[41, 42]]);
   assert.equal(w.effects.staging.length, 1);
   assert.deepEqual(w.effects.main, w.effects.staging);
-  assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' }]);
+  // 同拍循环后落地那拍的第一步是 SETTLED、第二步收尾后无事可做，返回最后一步的结论（落地证据是上面的 effects.main）。
+  assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }]);
 });
 
 // 戊′ 上车门 (v3 §2.2, §6 卡点一): six cases, each red before 戊′.
@@ -1125,18 +1150,19 @@ test('戊′ ⑤ 受保护路径 PR、head 不含 main 尖端：进批（合成�
   assert.equal(w.effects.staging.length, 1);
 });
 
-test('戊′ ⑥ 同一 PR、main 上同一个受保护文件已被别人改过：合成时退回并写明是哪个文件，同批其他成员下一拍照常进批', async t => {
+test('戊′ ⑥ 同一 PR、main 上同一个受保护文件已被别人改过：合成时退回并写明是哪个文件，同批其他成员同一拍内即进批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[1], MEMBERS[0]], paths: { 41: [PROTECTED_FILE] }, behind: [41],
     headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
   await hostedTick(w, [], { layerOfPaths: layerByPath });
-  assert.deepEqual(w.effects.batches, [[42, 41]]);
   assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]]);
   assert.deepEqual(w.effects.returned, [41]);
-  assert.equal(w.effects.staging.length, 0);
   assert.match(w.comments.get(41)?.body ?? '', new RegExp(PROTECTED_FILE.replaceAll('.', '\\.')));
-  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  // 同拍循环（块 C1）：退回后不等下一拍，同一拍里就为留下的 #42 组出新批并推了暂存（原断言是“下一拍”才组）。
   assert.deepEqual(w.effects.batches, [[42, 41], [42]]);
+  assert.equal(w.effects.staging.length, 1);
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.deepEqual(w.effects.batches, [[42, 41], [42]], '下一拍不再多组批');
   assert.equal(w.effects.staging.length, 1);
 });
 
@@ -1440,7 +1466,8 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   // S 绿后的下一拍：main = S；代次 = land 标记，其父 = stage 标记。
   w.finish(S, 'green');
   const second = await hostedTick(w, []);
-  assert.deepEqual(second, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' });
+  // 同拍循环（块 C1）：这一拍第一步落地（SETTLED）、第二步收尾认领后无事可做，返回最后一步的结论；main = S 是下面的证据。
+  assert.deepEqual(second, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
   assert.equal(w.refs.main, S);
   const landMarker = w.refs.generation;
   assert.notEqual(landMarker, stageMarker);
@@ -1521,7 +1548,9 @@ test('辛② 成员 PR 的 base.sha 是旧提交：照常落地，main 前进到
   w.finish(S, 'green');
   const result = await hostedTick(w, [], { full: true });
   assert.notEqual(hostedEntry.hostedTickFailure(result), 'BLOCKED:TRAIN_BATCH_CHANGED', JSON.stringify(result));
-  assert.deepEqual([result.stage10, result.stage8], ['OPEN_FRONT_BATCH', 'SETTLED']);
+  // 同拍循环（块 C1）：落地在这一拍第一步（SETTLED），返回值是最后一步的结论；main 前进到 S 是下面的证据。
+  assert.equal(result.steps[0].stage8, 'SETTLED', JSON.stringify(result.steps));
+  assert.deepEqual([result.stage10, result.stage8], ['TRAIN_FRONT_BATCH_RUNNING', null]);
   assert.equal(w.refs.main, S, 'main 前进到 S');
 });
 
@@ -1535,7 +1564,9 @@ test('辛③a bypass 名单隐藏（guard never、其余 always）：照常落�
   const S = w.refs.staging;
   w.finish(S, 'green');
   const result = await hostedTick(w, [], { full: true });
-  assert.deepEqual([result.stage10, result.stage8], ['OPEN_FRONT_BATCH', 'SETTLED'], JSON.stringify(result.missing ?? null));
+  // 同拍循环（块 C1）：落地在这一拍第一步（SETTLED），返回值是最后一步的结论。
+  assert.equal(result.steps[0].stage8, 'SETTLED', JSON.stringify(result.steps));
+  assert.deepEqual([result.stage10, result.stage8], ['TRAIN_FRONT_BATCH_RUNNING', null], JSON.stringify(result.missing ?? null));
   assert.equal(w.refs.main, S, 'main 前进到 S');
 });
 
@@ -1932,3 +1963,81 @@ test('T3 定时拍推了暂存：留下 schedule_progress 记录“本该触发�
   assert.ok(note, `没有 schedule_progress 记录：${JSON.stringify(logs)}`);
   assert.match(note.schedule_progress, /本该触发的事件缺了/);
 });
+
+// 块 C1（PLAN-train-v3-converged-20261202 第 1 节第 1、5、6 条）：一拍内循环到无事可做；退回评论用独立标记，不被上车门评论覆盖；
+// 评论写失败进拍输出（commentFailures），不让这一拍变红。修前红：steps / commentFailures 不存在，退回评论与上车评论同标记互相覆盖。
+const RELEASE_MARKER = '<!-- clued-train-release -->';
+const BOARDING_MARKER = '<!-- clued-boarding -->';
+
+// C1-a 同拍重组：单成员批（受保护层只组一个）一项红且已重跑过、确认红 → 踢出；同一拍里为队里的下一 PR 组出新批。
+test('C1-a 一拍内循环：确认红踢出单成员批后，同一拍为队里下一 PR 组出新批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0], MEMBERS[1]], paths: { 41: [PROTECTED_FILE] } });
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.deepEqual(w.effects.batches, [[41]], JSON.stringify(w.effects.batches));
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.equal(w.effects.reruns, 1, '先按设计重跑一次');
+  w.finish(w.refs.staging, 'red');
+  const before = w.effects.batches.length;
+  const result = await hostedTick(w, [], { layerOfPaths: layerByPath, full: true });
+  assert.deepEqual(w.effects.kicked, [41], JSON.stringify(w.effects));
+  assert.equal(w.effects.batches.length, before + 1, JSON.stringify(w.effects.batches));
+  assert.deepEqual(w.effects.batches.at(-1), [42], JSON.stringify(w.effects.batches));
+  assert.ok(result.steps.length >= 2, JSON.stringify(result.steps));
+});
+
+// C1-b 不空转：队里没有 PR，一拍只走 1 步。
+test('C1-b 一拍内循环：队里没有 PR 时只走 1 步', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [] });
+  const result = await hostedTick(w, [], { full: true });
+  assert.equal(result.stage10, 'NO_FRONT', JSON.stringify(result));
+  assert.equal(result.steps.length, 1, JSON.stringify(result.steps));
+});
+
+// C1-c 退回评论用独立标记：退回后同一 PR 再触发上车门评论，两条各一条并存。
+test('C1-c 退回评论不被上车门评论覆盖：两种标记各一条并存', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
+    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
+  // 同一 PR 再入队、上车门不通过：上车门评论（旧标记）写在同一条 PR 上。
+  w.queued.push(MEMBERS[0]);
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  const markers = [...w.threads.keys()].filter(key => key.startsWith('41|')).map(key => key.slice(3));
+  assert.equal(markers.length, 2, JSON.stringify([...w.threads.keys()]));
+  assert.ok(markers.includes(RELEASE_MARKER), JSON.stringify(markers));
+  assert.ok(markers.includes(BOARDING_MARKER), JSON.stringify(markers));
+});
+
+// C1-d 合成冲突也写退回评论（新标记、写明合并冲突）。
+test('C1-d 合成冲突：写退回评论（新标记），写明“合并冲突”', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  w.landing.mergeIntoBatchTmp = async () => ({ status: 409 });
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
+  const release = [...w.threads.values()].map(thread => thread.body).find(body => body.startsWith(RELEASE_MARKER));
+  assert.ok(release, JSON.stringify([...w.threads.values()]));
+  assert.match(release, /合并冲突/);
+  assert.match(release, new RegExp(`head ${MEMBERS[0].headSha.slice(0, 12)}`));
+});
+
+// C1-e 评论写失败进拍输出：退回照样发生，commentFailures 非空，这一拍不判红。
+test('C1-e 评论写失败：退回照样发生、commentFailures 非空、hostedTickFailure 仍为空', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
+    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
+  w.commentPort.upsertBoardingComment = async () => { throw Object.assign(new Error('github_http_500'), { code: 'github_http_500' }); };
+  const result = await hostedTick(w, [], { layerOfPaths: layerByPath, full: true });
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
+  assert.ok(Array.isArray(result.commentFailures) && result.commentFailures.length > 0, JSON.stringify(result));
+  assert.ok(result.commentFailures.every(failure => typeof failure.reason === 'string' && failure.reason),
+    JSON.stringify(result.commentFailures));
+  assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+});
+
+

@@ -15,6 +15,7 @@ const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const stagedScanNames = ['gitleaks', 'trivy', 'contract-placement'];
 const stagedScanExternalId = /^independent-ci:staged:v2:[a-f0-9]{64}:a[12]$/;
 const STAGED_SCAN_REQUEST_MS = 2_000;
+const ACTIONS_APP_ID = 15368; // GitHub Actions: the App every job of a workflow file's own runs belongs to
 // Bounded transport retry. A transport failure is a fetch() rejection or a body
 // cut off mid-read whose cause carries one of the network codes below. An HTTP
 // status, a redirect (refused by redirect:'error'), an unparsable body and any
@@ -64,6 +65,9 @@ function jwt(appId, key, now) {
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // 戊′: the first line of the executor's boarding comment on a pull request.
 export const BOARDING_COMMENT_MARKER = '<!-- clued-boarding -->';
+// 块 C1（PLAN-train-v3-converged-20261202 第 1 节第 5 条）：两条退回路（受保护文件漂移、合成冲突）的退回评论用自己的标记，
+// 与上车门评论各占一条，不被同一 head 的上车门评论覆盖。
+export const RELEASE_COMMENT_MARKER = '<!-- clued-train-release -->';
 
 // This port cannot merge, write contents, change rules or dispatch a workflow; only the hosted executor's comment port
 // (includeCommentWrite) writes a pull request comment, its boarding comment.
@@ -529,19 +533,40 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     // 戊′ boarding gate (PLAN-cicd-endstate-v3-20261130 §2.2): the latest pull_request run of each named workflow file on a head and
     // that run's jobs, or null when the workflow has no such run. A run of the named file is GitHub Actions' own, so every job of it is
     // App 15368's: a check of the same name from another App or another workflow is never among them.
-    async readHeadWorkflowJobs({ headSha, workflows }) {
+    // 带条件的运行列表会滞后（12-03 #1475 实测 30 分钟查不到同一 head 的运行），检查运行是同一 head 的直接读，两路取并集。
+    // checks: the caller's own read of the head's check runs (readChecks, this App's token); no extra request is made here, so the
+    // workflow token the hosted tick passes as actionsRequest needs no checks permission.
+    async readHeadWorkflowJobs({ headSha, workflows, checks = [] }) {
       if (!includeActionsRead && actionsRequest === null) fail('actions_read_not_configured');
       if (!sha.test(headSha ?? '') || !Array.isArray(workflows) || workflows.length === 0
         || workflows.some(file => typeof file !== 'string' || !/^\.github\/workflows\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/.test(file)))
         fail('invalid_head_workflows');
+      // The head's own check runs (passed in): the filtered run list below lags (12-03 #1475: still empty 30 minutes
+      // after the head's run had finished), while a check run of that head names its run in details_url right away.
+      if (!Array.isArray(checks)) fail('invalid_head_workflows');
+      const checkRunIds = [...new Set(checks.filter(check => check?.app?.id === ACTIONS_APP_ID && check.head_sha === headSha)
+        .map(check => /\/actions\/runs\/(\d+)\/job\/\d+$/.exec(check?.details_url ?? '')).filter(match => match !== null)
+        .map(match => Number(match[1])))];
+      const runReads = new Map();
       const runs = {};
       for (const workflow of new Set(workflows)) {
         const query = new URLSearchParams({ head_sha: headSha, event: 'pull_request', per_page: '100' });
         const list = await actionsRead(`/actions/workflows/${workflow.split('/').at(-1)}/runs?${query}`);
         if (!Number.isSafeInteger(list?.total_count) || !Array.isArray(list.workflow_runs)
           || list.workflow_runs.length !== Math.min(list.total_count, 100)) fail('head_workflow_runs_unconfirmed');
-        const latest = list.workflow_runs.filter(run => run?.head_sha === headSha && run.path === workflow && run.event === 'pull_request'
-          && positive(run.id) && positive(run.run_number) && positive(run.run_attempt)).sort((a, b) => b.run_number - a.run_number)[0];
+        const candidates = list.workflow_runs.filter(run => run?.head_sha === headSha && run.path === workflow && run.event === 'pull_request'
+          && positive(run.id) && positive(run.run_number) && positive(run.run_attempt));
+        for (const id of checkRunIds) {
+          if (list.workflow_runs.some(run => run?.id === id)) continue;
+          if (!runReads.has(id)) {
+            try { runReads.set(id, await actionsRead(`/actions/runs/${id}`)); }
+            catch (error) { if (error?.code === 'github_http_404') { runReads.set(id, null); continue; } throw error; }
+          }
+          const read = runReads.get(id);
+          if (read && read.head_sha === headSha && read.event === 'pull_request' && read.path === workflow
+            && positive(read.id) && positive(read.run_number) && positive(read.run_attempt)) candidates.push(read);
+        }
+        const latest = candidates.sort((a, b) => b.run_number - a.run_number)[0];
         if (!latest) { runs[workflow] = null; continue; }
         const body = await actionsRead(`/actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs?per_page=100`);
         if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length) fail('head_workflow_jobs_unconfirmed');
@@ -562,17 +587,19 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
         fail('invalid_file_reply');
       return `${body.type}:${body.sha}`;
     },
-    // 戊′: the executor App's one boarding comment on a pull request (the first line is the marker), edited in place; unchanged text
+    // 戊′: the executor App's one comment per marker on a pull request (the first line is the marker), edited in place; unchanged text
     // is not written again; create: false only edits an existing one (the "passed" note goes to a PR the gate once held, no other).
-    async upsertBoardingComment({ pr, body, create = true }) {
+    // marker: the comment family to find and validate against (default: the boarding one; the release notes pass their own).
+    async upsertBoardingComment({ pr, body, create = true, marker = BOARDING_COMMENT_MARKER }) {
       if (!includeCommentWrite) fail('comment_write_not_configured');
-      if (!positive(pr) || typeof body !== 'string' || !body.startsWith(BOARDING_COMMENT_MARKER)) fail('invalid_boarding_comment');
+      if (!positive(pr) || typeof marker !== 'string' || !marker || typeof body !== 'string' || !body.startsWith(marker))
+        fail('invalid_boarding_comment');
       let mine = null;
       for (let page = 1; page <= maxPages; page++) {
         const rows = await scoped(`/issues/${pr}/comments?per_page=100&page=${page}`);
         if (!Array.isArray(rows) || rows.length > 100) fail('invalid_comments_reply');
         mine = rows.find(c => positive(c?.id) && c.performed_via_github_app?.id === appId && typeof c.body === 'string'
-          && c.body.startsWith(BOARDING_COMMENT_MARKER)) ?? mine;
+          && c.body.startsWith(marker)) ?? mine;
         if (rows.length < 100) break;
       }
       if (mine?.body === body || !mine && create !== true) return { changed: false, id: mine?.id ?? null };
