@@ -88,11 +88,10 @@ const actorLogins = value => (typeof value === 'string' ? [value] : value);
 const validActorLogins = value => Array.isArray(value) && value.length > 0 && value.every(login => typeof login === 'string' && login);
 // 块 V1（任务 ab7ceb75 规划 §2.1）：列车执行者在每个成员 PR head 上维护的一条检查；external_id 带 PR 号与 head（同一提交挂在两个 PR
 // 上时各认各的）。
-// Whimwren rename B7 step 2 (writers post the new names): TRAIN_STATUS_CHECK_NAME is the name this port posts, the new one;
-// reading the train's own previous status check still accepts it under the old or the new name (CHECK_NAME_PAIRS in
-// scripts/ci/merge-admission-policy.mjs) until step 3 drops the old name.
+// Whimwren rename B7 step 3: TRAIN_STATUS_CHECK_NAME is the name this port posts and the only one it reads back; a status
+// check under the old name kooyumi-train-status is not the train's.
 export const TRAIN_STATUS_CHECK_NAME = 'whimwren-train-status';
-export const TRAIN_STATUS_CHECK_NAMES = Object.freeze(['kooyumi-train-status', TRAIN_STATUS_CHECK_NAME]);
+export const TRAIN_STATUS_CHECK_NAMES = Object.freeze([TRAIN_STATUS_CHECK_NAME]);
 export const trainStatusExternalId = (pr, headSha) => `clued-train:v1:pr:${pr}:head:${headSha}`;
 
 // This port cannot merge, write contents, change rules, dispatch a workflow or write a pull request comment (块 C: the hosted
@@ -268,8 +267,8 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     if (!route.startsWith('/') || route.includes('..')) fail('invalid_github_route');
     return request(`${root}${route}`, method, await credential(options?.until ?? null), body, options);
   }
-  // 块 V1（规划 §2.1、§2.4）：本 App 在 head 上、名为 whimwren-train-status（或旧名）、external_id 属于这个 PR 的检查里 id 最大的一条，或 null。
-  // 改名 B7：名字新旧都认（TRAIN_STATUS_CHECK_NAMES），本 App 的检查一次读全再按名字筛，不按 check_name 分两次查。
+  // 块 V1（规划 §2.1、§2.4）：本 App 在 head 上、名为 whimwren-train-status、external_id 属于这个 PR 的检查里 id 最大的一条，或 null。
+  // 改名 B7 第 3 步：只认新名（TRAIN_STATUS_CHECK_NAMES），旧名 kooyumi-train-status 的检查不算。
   async function readTrainStatus({ pr, headSha }) {
     if (!hosted) fail('train_status_not_configured');
     if (!positive(pr) || !sha.test(headSha ?? '')) fail('invalid_train_status');

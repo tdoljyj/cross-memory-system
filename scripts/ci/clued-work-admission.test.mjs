@@ -20,13 +20,13 @@ test('train v2 carries only a main merge attested on the exact head and rooted a
   const repository = 'tdoljyj/cross-memory-system';
   const [head, from, main, tip] = ['1', '2', '3', '4'].map(c => c.repeat(40));
   const pr = 789;
-  const check = { id: 301, name: 'kooyumi-main-merge', app: { id: 5164952 }, head_sha: head,
+  const check = { id: 301, name: 'whimwren-main-merge', app: { id: 5164952 }, head_sha: head,
     status: 'completed', conclusion: 'success', external_id: admissionModule.mainMergeExternalId({ pr, from, main }) };
   const commit = { sha: head, parents: [{ sha: from }, { sha: main }] };
   const comparison = { status: 'ahead', base_commit: { sha: main }, merge_base_commit: { sha: main }, ahead_by: 1, behind_by: 0 };
   const root = 'https://api.test/repos/' + repository;
   const f = fakeFetch({
-    [`GET ${root}/commits/${head}/check-runs?check_name=kooyumi-main-merge&filter=all`]: { body: { check_runs: [check] } },
+    [`GET ${root}/commits/${head}/check-runs?check_name=whimwren-main-merge&filter=all`]: { body: { check_runs: [check] } },
     [`GET ${root}/commits/${head}`]: { body: commit },
     [`GET ${root}/compare/${main}...${tip}`]: { body: comparison },
   });
@@ -135,9 +135,6 @@ import {
   sha256Hex,
   workflowApplies,
   APP_CHECK_NAME,
-  APP_CHECK_NAME_NEW,
-  MERGE_SLOT_CHECK_NAME_NEW,
-  postedCheckName,
   repositoryVisibility,
   appCheck,
   postAppCheckCore,
@@ -204,11 +201,11 @@ const PUBLIC = resolvePublicSupabaseConfig({}, ROOT);
 const RPC_URL = `${PUBLIC.url}/rest/v1/rpc/whimwren_work_verify_v1`;
 const EPOCH_URL = RPC_URL;
 
-// Whimwren rename B7 step 2: the reader keys stay the old names (checkNames gives both); the workflow and its job carry the new name.
+// Whimwren rename B7 step 3: the reader keys are the new names; the workflow and its job carry the new name.
 test("Whimwren check contexts keep the trusted App, workflow path and technical job ID", () => {
   assert.equal(ADMISSION_APP_ID, 5164952);
-  assert.equal(APP_CHECK_NAME, "kooyumi-admission-verified");
-  assert.equal(MERGE_SLOT_CHECK_NAME, "kooyumi-merge-slot");
+  assert.equal(APP_CHECK_NAME, "whimwren-admission-verified");
+  assert.equal(MERGE_SLOT_CHECK_NAME, "whimwren-merge-slot");
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/whimwren-work-admission.yml"), "utf8");
   assert.match(workflow, /^name: whimwren-work-admission$/m);
   assert.match(workflow, /^  clued-work-admission:\r?\n    name: whimwren-work-admission$/m);
@@ -301,7 +298,7 @@ const admissionTargetRun = (overrides = {}) => ({ id: 77, event: "pull_request_t
   conclusion: "success", created_at: RUN_CREATED, ...overrides });
 const SELF_RUN = { [THIS_RUN]: { body: { id: 9001, run_attempt: 1, created_at: RUN_CREATED } },
   [ADMISSION_RUNS]: { body: { workflow_runs: [admissionTargetRun()] } } };
-const appCheckRun = (overrides = {}) => ({ id: 1, name: "kooyumi-admission-verified", head_sha: HEAD, status: "completed",
+const appCheckRun = (overrides = {}) => ({ id: 1, name: "whimwren-admission-verified", head_sha: HEAD, status: "completed",
   conclusion: "success", started_at: "2026-10-02T04:00:40Z", external_id: "pr:452:run:77", app: { id: ADMISSION_APP_ID, slug: "clued-admission" },
   ...overrides });
 const checksReturn = (list) => ({ ...SELF_RUN, [CHECKS]: { body: { check_runs: list } } });
@@ -859,10 +856,10 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   assert.equal(result.reason, "state_change");
   assert.deepEqual(result.rejudged.map((r) => [r.pr, r.verdict, r.admitted]), [[452, "REJECTED", false], [453, "ADMITTED", true]]);
   const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
-  // 块 C（PLAN-train-f-leftovers-20261203 项 C）：准入不再发 kooyumi-merge-slot，只发准入检查。
+  // 块 C（PLAN-train-f-leftovers-20261203 项 C）：准入不再发 whimwren-merge-slot，只发准入检查。
   assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]), [
-    [APP_CHECK_NAME_NEW, sha("d"), "failure", "pr:452:run:9001"],
-    [APP_CHECK_NAME_NEW, sha("e"), "success", "pr:453:run:9001"]]);
+    [APP_CHECK_NAME, sha("d"), "failure", "pr:452:run:9001"],
+    [APP_CHECK_NAME, sha("e"), "success", "pr:453:run:9001"]]);
   assert.match(posts[0].body.output.title, /^RE-VERIFIED \(state change\): REJECTED \[normal · code · reruns \d\]$/);
   assert.match(posts[1].body.output.title, /^RE-VERIFIED \(state change\): ADMITTED \[normal · code · reruns \d\]$/);
   // The gate reads the mode back from a state-change title.
@@ -1042,11 +1039,11 @@ test("gate: deadlines, errors and fork pull requests, without private Clued cred
   assert.ok(!calls.some((c) => c.method === "POST" && c.url !== EPOCH_URL), "only the bounded public epoch observation is allowed");
 
   // It waits for a check that has not been posted yet.
-  // Rename B7: each poll reads the App check under its old and its new name (two requests a poll).
+  // Rename B7 step 3: each poll reads the App check under its new name only (one request a poll).
   let requests = 0;
   const sleeps = [];
-  let { outcome } = await gateWith(() => { requests += 1; return requests <= 4 ? [] : [appCheckRun()]; }, {}, sleeps);
-  assert.deepEqual([outcome.admitted, requests / 2, sleeps.length], [true, 3, 2]);
+  let { outcome } = await gateWith(() => { requests += 1; return requests <= 2 ? [] : [appCheckRun()]; }, {}, sleeps);
+  assert.deepEqual([outcome.admitted, requests, sleeps.length], [true, 3, 2]);
 
   // Enforced: no check, or a check still pending, at the deadline fails closed.
   ({ outcome } = await gateWith([], { CLUED_ADMISSION_GATE_WAIT_SECONDS: "20" }));
@@ -1103,38 +1100,37 @@ test("gate (re-review 2, N3c): the clued-admission App's check decides, never a 
   };
   let { outcome, calls } = await gateWith([check({})]);
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_run.id, outcome.admission_run.workflow_run_id], [true, "ADMITTED", 1, 77]);
-  // B4 批三 PR-α（双认）：准入运行新旧两个文件名都查，故多一次读。改名 B7：App 检查新旧两个名字都查，再多一次读。
-  assert.equal(calls.length, 6, "its own run, the checks (both names), the admission runs (both file names), then current execution epoch");
+  // B4 批三 PR-α（双认）：准入运行新旧两个文件名都查，故多一次读。改名 B7 第 3 步：App 检查只查新名。
+  assert.equal(calls.length, 5, "its own run, the checks (new name only), the admission runs (both file names), then current execution epoch");
   assert.match(calls[0].url, /\/actions\/runs\/9001$/);
-  assert.match(calls[1].url, /check-runs\?check_name=kooyumi-admission-verified&filter=all/);
-  assert.match(calls[2].url, /check-runs\?check_name=whimwren-admission-verified&filter=all/);
+  assert.match(calls[1].url, /check-runs\?check_name=whimwren-admission-verified&filter=all/);
   // B4 批三 PR-β：规范名换成新名，先查新名、再查旧名。
-  assert.match(calls[3].url, /\/actions\/workflows\/whimwren-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
-  assert.match(calls[4].url, /\/actions\/workflows\/clued-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
+  assert.match(calls[2].url, /\/actions\/workflows\/whimwren-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
+  assert.match(calls[3].url, /\/actions\/workflows\/clued-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
   // A successful admission run (for instance one of a pull request into
   // another branch that lists this one) does not admit without the App check.
   ({ outcome, calls } = await gateWith([]));
   assert.deepEqual([outcome.admitted, outcome.verdict], [false, "ADMISSION_PENDING"]);
   // Only the App's own check on this head counts; the newest one decides.
   for (const list of [[check({ app: { id: 15368, slug: "github-actions" } })], [check({ head_sha: "e".repeat(40) })],
-    [check({ name: "kooyumi-work-admission" })], [check({ name: "clued-admission-verified" })],
+    [check({ name: "whimwren-work-admission" })], [check({ name: "clued-admission-verified" })], [check({ name: "kooyumi-admission-verified" })],
     [check({ id: 1 }), check({ id: 2, conclusion: "failure" })]]) {
     ({ outcome } = await gateWith(list));
     assert.equal(outcome.admitted, false, JSON.stringify(list));
   }
   ({ outcome } = await gateWith([check({ id: 2, conclusion: "failure" }), check({ id: 3 })]));
   assert.equal(outcome.admitted, true, "a later success after a re-run admits");
-  // Rename B7 (readers accept both names): the App's check under the new name admits too, and the newest of the two decides.
-  ({ outcome } = await gateWith([check({ name: "whimwren-admission-verified" })]));
-  assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"]);
-  ({ outcome } = await gateWith([check({ id: 1 }), check({ id: 2, name: "whimwren-admission-verified", conclusion: "failure" })]));
-  assert.equal(outcome.admitted, false, "a newer failing check under the new name is not hidden by an older old-name success");
-  // It waits for a check that is still running (two requests a poll: the old and the new name).
+  // Rename B7 step 3 (readers accept only the new name): an old-name success never admits, alone or beside a new-name failure.
+  ({ outcome } = await gateWith([check({ id: 1, name: "kooyumi-admission-verified" })]));
+  assert.deepEqual([outcome.admitted, outcome.verdict], [false, "ADMISSION_PENDING"]);
+  ({ outcome } = await gateWith([check({ id: 2, name: "kooyumi-admission-verified" }), check({ id: 1, conclusion: "failure" })]));
+  assert.equal(outcome.admitted, false, "an old-name success is refused; the new-name failure decides");
+  // It waits for a check that is still running (one request a poll: the new name).
   let requests = 0;
   const sleeps = [];
-  ({ outcome } = await gateWith(() => { requests += 1; return requests <= 4 ? [check({ status: "in_progress", conclusion: null })] : [check({})]; },
+  ({ outcome } = await gateWith(() => { requests += 1; return requests <= 2 ? [check({ status: "in_progress", conclusion: null })] : [check({})]; },
     { CLUED_ADMISSION_GATE_WAIT_SECONDS: "60" }, sleeps));
-  assert.deepEqual([outcome.admitted, requests / 2, sleeps.length], [true, 3, 2]);
+  assert.deepEqual([outcome.admitted, requests, sleeps.length], [true, 3, 2]);
 });
 
 test("gate job digest: every gated workflow's gate job has checks: read; the form without it is refused", () => {
@@ -2091,7 +2087,7 @@ test("app check: posts the admission result as the App on the evaluated head", a
     assert.deepEqual(calls.find(c=>c.url.endsWith('/access_tokens')).body, { repositories: ["r"], permissions: { checks: "write" } });
     const post = calls.find(c=>c.method==='POST'&&c.url.endsWith('/check-runs'));
     assert.equal(post.headers.authorization, "Bearer ghs_app");
-    assert.deepEqual([post.body.name, post.body.head_sha, post.body.status, post.body.conclusion], [APP_CHECK_NAME_NEW, HEAD, "completed", conclusion]);
+    assert.deepEqual([post.body.name, post.body.head_sha, post.body.status, post.body.conclusion], [APP_CHECK_NAME, HEAD, "completed", conclusion]);
     assert.equal(post.body.external_id, "pr:452:run:77");
   }
   // Re-review 4, m1: the check names its pull request and admission run.
@@ -2199,7 +2195,7 @@ test("admission dedupe (K4): job-level concurrency, rename-only edits skip the j
   // neither the title nor the body of the pull request.
   const condition = jobIfExpression(text, "clued-work-admission");
   assert.ok(condition.includes("(github.event.action != 'edited' || github.event.changes.base != null)"), condition);
-  const contextOf = (action, changes) => ({ github: { workflow: "kooyumi-work-admission", event: {
+  const contextOf = (action, changes) => ({ github: { workflow: "whimwren-work-admission", event: {
     action, changes, pull_request: { number: 452, state: "open", head: { sha: HEAD }, base: { ref: "main", sha: BASE } },
     repository: { default_branch: "main" } } } });
   assert.equal(evaluateJobIf(condition, contextOf("edited", { title: { from: "a", to: "b" } })), false, "a rename-only edit is skipped");
@@ -2306,7 +2302,7 @@ test("gate (re-review 3, N-R3; Merge Admission step 2): a pull request run's re-
   ({ outcome } = await rerun(2, [titled("ADMITTED [normal · code · reruns 1]"),
     appCheckRun({ id: 9, conclusion: "failure", external_id: "pr:452:run:999", output: { title: "RE-VERIFIED: REJECTED [normal · code · reruns 1]" } })]));
   assert.deepEqual([outcome.admitted, outcome.verdict], [false, "REJECTED"]);
-  assert.match(outcome.reasons[0], /kooyumi-admission-verified of App .* 9 concluded failure/);
+  assert.match(outcome.reasons[0], /whimwren-admission-verified of App .* 9 concluded failure/);
   // ...and a newer success (an older admission run re-run after a grant) is not shadowed by the event's failure.
   ({ outcome } = await rerun(2, [titled("REJECTED [normal · code · reruns 1]", { conclusion: "failure" }),
     appCheckRun({ id: 9, external_id: "pr:452:run:70", output: { title: "ADMITTED [normal · code · reruns 1]" } })]));
@@ -3144,7 +3140,7 @@ const slotClaim = (extra = {}) => ({ ...admittedPayload.claim, trigger_refs: [SL
 
 test("merge slot: needed only when the head contains the tip; held only while live and named", () => {
   const at = { repository: "o/r", branch: "main", tip: TIP, verifiedAt: VERIFIED_AT };
-  assert.equal(MERGE_SLOT_CHECK_NAME, "kooyumi-merge-slot");
+  assert.equal(MERGE_SLOT_CHECK_NAME, "whimwren-merge-slot");
   assert.deepEqual(mergeSlotState({ ...at, upToDate: false, claim: slotClaim({ trigger_refs: [] }) }),
     { ref: SLOT, tip: TIP, until: null, state: "not_needed" });
   assert.equal(mergeSlotState({ ...at, upToDate: true, claim: admittedPayload.claim }).state, "not_reported",
@@ -3197,9 +3193,9 @@ test("merge slot: evaluate reports it without changing admission, so the heavy g
   }
 });
 
-// 块 C（PLAN-train-f-leftovers-20261203 项 C）：推送落地下准入不再发 kooyumi-merge-slot（github-merge 路线已删）。app-check 只发
-// 准入检查，槽位状态无论什么都不再发第二条检查。修前红：每轮多发一条 kooyumi-merge-slot。
-test("merge slot: the app-check step posts the admission check only, never kooyumi-merge-slot", async () => {
+// 块 C（PLAN-train-f-leftovers-20261203 项 C）：推送落地下准入不再发 whimwren-merge-slot（github-merge 路线已删）。app-check 只发
+// 准入检查，槽位状态无论什么都不再发第二条检查。修前红：每轮多发一条 whimwren-merge-slot。
+test("merge slot: the app-check step posts the admission check only, never whimwren-merge-slot", async () => {
   const pem = appKeyPem();
   const appEnv = (extra) => env({ GITHUB_RUN_ID: "77",
     CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ADMISSION_PR_NUMBER: "452",
@@ -3208,7 +3204,7 @@ test("merge slot: the app-check step posts the admission check only, never kooyu
     [FILES]:files,[PULL]:{body:freshPull({head:{sha:HEAD}})},[VERIFY]:{body:{...admittedPayload,publication_required:false}},
     "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
     "POST https://api.test/app/installations/99/access_tokens": { status: 201, body: { token: "ghs_app" } },
-    "POST https://api.test/repos/o/r/check-runs": (call) => ({ status: 201, body: { id: call.body.name === APP_CHECK_NAME_NEW ? 5 : 6 } }),
+    "POST https://api.test/repos/o/r/check-runs": (call) => ({ status: 201, body: { id: call.body.name === APP_CHECK_NAME ? 5 : 6 } }),
   });
   for (const [outcome, slot, admission] of [["success", "held", "success"], ["success", "missing", "success"],
     ["success", "not_needed", "success"], ["failure", "held", "failure"], ["success", "", "success"]]) {
@@ -3217,16 +3213,16 @@ test("merge slot: the app-check step posts the admission check only, never kooyu
       fetchImpl, now: () => 1_800_000_000_000 });
     const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
     assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]),
-      [[APP_CHECK_NAME_NEW, HEAD, admission, "pr:452:run:77"]], `${outcome}/${slot}`);
+      [[APP_CHECK_NAME, HEAD, admission, "pr:452:run:77"]], `${outcome}/${slot}`);
     assert.deepEqual([result.posted, result.check_run_id, Object.hasOwn(result, "merge_slot")], [true, 5, false]);
   }
 });
 
 test("merge slot: the admission workflow hands no slot state to the app-check step", () => {
-  // #1493 stopped posting kooyumi-merge-slot; task f44b11aa removed the slot environment it no longer reads.
+  // #1493 stopped posting whimwren-merge-slot; task f44b11aa removed the slot environment it no longer reads.
   const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "whimwren-work-admission.yml"), "utf8");
   const step = text.slice(text.indexOf("- name: Post the result as the clued-admission App"), text.indexOf("--mode app-check"));
-  assert.doesNotMatch(text, /ADMISSION_MERGE_SLOT|ADMISSION_BASE_REF|kooyumi-merge-slot/);
+  assert.doesNotMatch(text, /ADMISSION_MERGE_SLOT|ADMISSION_BASE_REF|whimwren-merge-slot/);
   assert.ok(step.includes("ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}"));
 });
 
@@ -3248,8 +3244,8 @@ test("merge slot: main --mode required writes the slot state for the app-check s
   assert.ok(lines.includes("merge_slot_until=2026-10-06T10:45:00Z"));
 });
 
-// 块 C：复验也不再发 kooyumi-merge-slot。槽位过期、准入仍过：什么都不发；只按准入检查选人。修前红：#460 被发一条失败的 kooyumi-merge-slot。
-test("merge slot: re-verification posts no kooyumi-merge-slot check, whatever the slot", async () => {
+// 块 C：复验也不再发 whimwren-merge-slot。槽位过期、准入仍过：什么都不发；只按准入检查选人。修前红：#460 被发一条失败的 whimwren-merge-slot。
+test("merge slot: re-verification posts no whimwren-merge-slot check, whatever the slot", async () => {
   const sha = (c) => c.repeat(40);
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
   const pulls = [
@@ -3290,7 +3286,7 @@ test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a tr
   const sha = (c) => c.repeat(40);
   const both = (head, pr) => [appCheckOn(head, 1, "success", `pr:${pr}:run:1`),
     appCheckRun({ id: 2, name: MERGE_SLOT_CHECK_NAME, head_sha: head, conclusion: "success", external_id: `pr:${pr}:run:1` })];
-  // #470: its claim is no longer current: the admission check is failed, and only it (块 C: no kooyumi-merge-slot is posted).
+  // #470: its claim is no longer current: the admission check is failed, and only it (块 C: no whimwren-merge-slot is posted).
   let posts = 0;
   let { fetchImpl: f1, calls } = reverifyScript([freshPull({ number: 470, head: { sha: sha("4") } })], (head) => both(head, 470), {
     "POST https://api.test/repos/o/r/check-runs": () => ({ status: 201, body: { id: 7000 + posts++ } }),
@@ -3300,7 +3296,7 @@ test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a tr
   assert.deepEqual(result.errors, [], JSON.stringify(result));
   assert.deepEqual(result.blocked.map((b) => [b.pr, b.check ?? APP_CHECK_NAME]), [[470, APP_CHECK_NAME]]);
   assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => [c.body.name, c.body.conclusion]),
-    [[APP_CHECK_NAME_NEW, "failure"]]);
+    [[APP_CHECK_NAME, "failure"]]);
 
   // #471: a protected change whose Owner review door is down: neither check is touched.
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
@@ -3431,7 +3427,7 @@ test("evaluate (Owner Decision a0d93cd0): a head that only merged main keeps the
 
 // --- PR-B hosted executor gate: the independent CI's own admission (Owner Decision 22b0e0ed).
 const NATIVE_ID = `independent-ci:native-work-admission:${"3".repeat(64)}:f9:e1:a1`;
-const nativeCheck = (overrides = {}) => ({ id: 50, name: "kooyumi-work-admission", head_sha: HEAD, status: "completed", conclusion: "success",
+const nativeCheck = (overrides = {}) => ({ id: 50, name: "whimwren-work-admission", head_sha: HEAD, status: "completed", conclusion: "success",
   external_id: NATIVE_ID, app: { id: 5368905 },
   output: { title: "Work claim and complete Native admission verified", summary: `Independent Native control check for o/r#452; observation sha256 ${"5".repeat(64)}.` },
   ...overrides });
@@ -3466,7 +3462,7 @@ async function requiredDispatch({ inputs = { pr: '452', head: HEAD }, current = 
 test('G3 dispatch: current open PR/head needs the original Native admission and execution epoch', async () => {
   const { outcome, calls } = await requiredDispatch();
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.head_sha, outcome.pr_ref], [true, 'ADMITTED', HEAD, 'o/r#452']);
-  assert.ok(calls.some(call => call.url.includes('check_name=kooyumi-work-admission')));
+  assert.ok(calls.some(call => call.url.includes('check_name=whimwren-work-admission')));
   assert.ok(calls.some(call => call.body?.p_input?.action === 'execution_current' && call.body.p_input.pr_ref === 'o/r#452'));
 });
 
@@ -3531,14 +3527,14 @@ async function independentGate(checks, { envOverrides = {}, script = {}, eventVa
   return { outcome, calls, slept };
 }
 
-test("independent gate: App 5368905's bound kooyumi-work-admission success for the exact head admits at once", async () => {
+test("independent gate: App 5368905's bound whimwren-work-admission success for the exact head admits at once", async () => {
   assert.deepEqual([INDEPENDENT_GATE_SOURCE, INDEPENDENT_GATE_WAIT_SECONDS, INDEPENDENT_GATE_POLL_SECONDS],
     ["independent-ci-native-work-admission", 600, 30]);
   const { outcome, calls, slept } = await independentGate([nativeCheck()]);
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source, outcome.automation_self_hosted, outcome.enforced, slept],
     [true, "ADMITTED", INDEPENDENT_GATE_SOURCE, false, true, []]);
   assert.deepEqual([outcome.head_sha, outcome.base_sha, outcome.pr_ref], [HEAD, BASE, "o/r#452"]);
-  assert.ok(calls.some((call) => call.url.includes("/check-runs?check_name=kooyumi-work-admission&filter=all")));
+  assert.ok(calls.some((call) => call.url.includes("/check-runs?check_name=whimwren-work-admission&filter=all")));
   assert.ok(calls.every((call) => call.method === "GET" || call.url === EPOCH_URL), "read-only, besides the public epoch observation");
   // The newest of App 5368905 decides: a later success over a failure admits, a later failure refuses.
   assert.equal((await independentGate([nativeCheck({ id: 40, conclusion: "failure" }), nativeCheck({ id: 51 })])).outcome.admitted, true);
@@ -3547,16 +3543,16 @@ test("independent gate: App 5368905's bound kooyumi-work-admission success for t
   assert.match(refused.reasons[0], /concluded failure/);
 });
 
-// Whimwren 改名（B7-1c-b）：检查名读侧新旧都认——check-runs?check_name= 只收单名，所以每个名字各读一遍，收完在本地按
-// 集合筛、按 id 取最新一条；App 5368905（app.id）的守卫保留，别家 App 发的新名同样拒。
-test("B7-1c-b independent gate: whimwren-work-admission of App 5368905 counts exactly as the old name", async () => {
-  // 新名单独成功也放行。
+// Whimwren 改名 B7 第 3 步：规范名是新名；App 5368905 的写侧（work/ 的发布器）仍发旧名 kooyumi-work-admission，这一条检查
+// 暂时新旧各读一遍，收完在本地按集合筛、按 id 取最新一条；App 5368905（app.id）的守卫保留。
+test("B7-3 independent gate: whimwren-work-admission of App 5368905 admits, and the old name its writer still posts too", async () => {
   const renamed = await independentGate([nativeCheck({ name: "whimwren-work-admission" })]);
   assert.deepEqual([renamed.outcome.admitted, renamed.outcome.verdict], [true, "ADMITTED"]);
-  // 两个名字各读一遍（不是只读第一个）。
-  assert.ok(renamed.calls.some((call) => call.url.includes("/check-runs?check_name=kooyumi-work-admission&filter=all")));
   assert.ok(renamed.calls.some((call) => call.url.includes("/check-runs?check_name=whimwren-work-admission&filter=all")));
-  // 一红一绿按 id 最新的那条判，不看先读到哪个名字。
+  assert.ok(renamed.calls.some((call) => call.url.includes("/check-runs?check_name=kooyumi-work-admission&filter=all")));
+  const old = await independentGate([nativeCheck({ name: "kooyumi-work-admission" })]);
+  assert.deepEqual([old.outcome.admitted, old.outcome.verdict], [true, "ADMITTED"], "写侧仍发的旧名成功：放行");
+  // 一红一绿按 id 最新的那条判。
   assert.equal((await independentGate([nativeCheck({ id: 40, conclusion: "failure" }),
     nativeCheck({ id: 51, name: "whimwren-work-admission" })])).outcome.admitted, true, "新名那条更新且绿：放行");
   const red = (await independentGate([nativeCheck({ id: 40 }),
@@ -3611,7 +3607,7 @@ test("independent gate: same-name checks of other Apps, other heads, unbound ids
 test("independent gate: polls about every 30 seconds for at most 10 minutes, then skips the executor", async () => {
   let reads = 0;
   const late = (call) => {
-    if (!call.url.includes("check_name=kooyumi-work-admission")) return { body: { check_runs: [] } };
+    if (!call.url.includes("check_name=whimwren-work-admission")) return { body: { check_runs: [] } };
     reads += 1;
     return { body: { check_runs: reads < 4 ? [] : [nativeCheck()] } };
   };
@@ -3623,7 +3619,7 @@ test("independent gate: polls about every 30 seconds for at most 10 minutes, the
   assert.deepEqual([result.outcome.admitted, result.outcome.verdict], [false, "ADMISSION_PENDING"]);
   assert.equal(result.slept.length, 20);
   assert.equal(result.slept.reduce((sum, ms) => sum + ms, 0), 600000);
-  assert.match(result.outcome.reasons[0], /kooyumi-work-admission of App 5368905 for #452 .* has posted no check after 600s/);
+  assert.match(result.outcome.reasons[0], /whimwren-work-admission of App 5368905 for #452 .* has posted no check after 600s/);
   // A longer configured wait is capped at the ceiling (see the wait test below).
   result = await independentGate([], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "3600" } });
   assert.equal(result.slept.reduce((sum, ms) => sum + ms, 0), 780000);
@@ -3636,7 +3632,7 @@ test("independent gate: polls about every 30 seconds for at most 10 minutes, the
 // heavy job skipped; "Re-run all jobs" is admitted once the admission settled, and only while no heavy job of the head ever ran.
 const HEAVY_JOBS = ["clued-cloud-tests", "ci-suites", "migration-verify"];
 const attemptJob = (id, name, conclusion, overrides = {}) => ({ id, name, head_sha: HEAD, status: "completed", conclusion, ...overrides });
-const pendingNote = { title: "admission-gate", message: "ADMISSION_PENDING: kooyumi-work-admission of App 5368905 for #452 has posted no check after 600s; heavy jobs are skipped." };
+const pendingNote = { title: "admission-gate", message: "ADMISSION_PENDING: whimwren-work-admission of App 5368905 for #452 has posted no check after 600s; heavy jobs are skipped." };
 const refusedNote = { title: "admission-gate", message: "RERUN_REFUSED: run attempt 2: the independent CI admission allows one repair re-run; push a new commit; this re-run did not run the heavy jobs." };
 const timeoutIncident = JSON.parse(fs.readFileSync(new URL("./fixtures/required-tests-timeout-1159.json", import.meta.url), "utf8"));
 const timeoutJobId = 134709790262;
@@ -3832,7 +3828,7 @@ test("staging gate: the required-tests push uses the same repair budget on S wit
   ]) {
     const { outcome, calls } = await repairGate(earlier, { staging: true, ...options });
     assert.equal(outcome.verdict, verdict, `${label}: ${outcome.reasons.join("; ")}`);
-    assert.ok(calls.every(call => !/\/pulls\/|kooyumi-work-admission/.test(call.url)), label);
+    assert.ok(calls.every(call => !/\/pulls\/|whimwren-work-admission/.test(call.url)), label);
   }
 });
 
@@ -3944,7 +3940,7 @@ test("independent gate repair re-run: an admission that has not settled or does 
   // The admission settles while the re-run waits: admitted by that re-run.
   let reads = 0;
   const late = (call) => {
-    if (!call.url.includes("check_name=kooyumi-work-admission")) return { body: { check_runs: [] } };
+    if (!call.url.includes("check_name=whimwren-work-admission")) return { body: { check_runs: [] } };
     reads += 1;
     return { body: { check_runs: reads < 3 ? [] : [nativeCheck()] } };
   };
@@ -4044,7 +4040,7 @@ test("independent gate: a transient 502 is retried inside the wait budget; an ou
   // One 502 on the first poll: retried after 1s, the admission settles, nothing else changes.
   let failed = false;
   const flaky = (call) => {
-    if (!call.url.includes("check_name=kooyumi-work-admission")) return { body: { check_runs: [] } };
+    if (!call.url.includes("check_name=whimwren-work-admission")) return { body: { check_runs: [] } };
     if (!failed) { failed = true; return { status: 502, body: {} }; }
     return { body: { check_runs: [nativeCheck()] } };
   };
@@ -4053,7 +4049,7 @@ test("independent gate: a transient 502 is retried inside the wait budget; an ou
   // The pause counts into the wait: 1s of retry plus the polls still end at exactly 600s.
   failed = false;
   const flakyEmpty = (call) => {
-    if (!call.url.includes("check_name=kooyumi-work-admission")) return { body: { check_runs: [] } };
+    if (!call.url.includes("check_name=whimwren-work-admission")) return { body: { check_runs: [] } };
     if (!failed) { failed = true; return { status: 503, body: {} }; }
     return { body: { check_runs: [] } };
   };
@@ -4061,15 +4057,15 @@ test("independent gate: a transient 502 is retried inside the wait budget; an ou
   assert.deepEqual([result.outcome.verdict, result.slept.reduce((sum, ms) => sum + ms, 0), result.slept[0]], ["ADMISSION_PENDING", 600000, 1000]);
   // A 4xx other than 429 is never retried (Task 6c49037d: a 429 is a passing fault, retried like a 5xx).
   let reads = 0;
-  await assert.rejects(independentGate((call) => { if (call.url.includes("check_name=kooyumi-work-admission")) reads += 1; return { status: 403, body: {} }; }), /returned 403/);
+  await assert.rejects(independentGate((call) => { if (call.url.includes("check_name=whimwren-work-admission")) reads += 1; return { status: 403, body: {} }; }), /returned 403/);
   assert.equal(reads, 1);
   reads = 0;
-  await assert.rejects(independentGate((call) => { if (call.url.includes("check_name=kooyumi-work-admission")) reads += 1; return { status: 429, body: {} }; }), /returned 429/);
+  await assert.rejects(independentGate((call) => { if (call.url.includes("check_name=whimwren-work-admission")) reads += 1; return { status: 429, body: {} }; }), /returned 429/);
   assert.equal(reads, 3);
   // The outage outlasts the three attempts: the gate throws (main reports ERROR).
   reads = 0;
-  const outage = (call) => { if (call.url.includes("check_name=kooyumi-work-admission")) reads += 1; return { status: 502, body: {} }; };
-  await assert.rejects(independentGate(outage), /^Error: GitHub API \/repos\/o\/r\/commits\/a{40}\/check-runs\?check_name=kooyumi-work-admission.* returned 502$/);
+  const outage = (call) => { if (call.url.includes("check_name=whimwren-work-admission")) reads += 1; return { status: 502, body: {} }; };
+  await assert.rejects(independentGate(outage), /^Error: GitHub API \/repos\/o\/r\/commits\/a{40}\/check-runs\?check_name=whimwren-work-admission.* returned 502$/);
   assert.equal(reads, 3);
 });
 
@@ -4097,16 +4093,16 @@ test("independent gate repair re-run: an attempt that ended in a GitHub API outa
   const repaired = await repairGate([earlierAttempt(1, { notes: [outageNote] })]);
   assert.deepEqual([repaired.outcome.admitted, repaired.outcome.verdict], [true, "ADMITTED"]);
   // An outage on the repair attempt itself, or an unreachable API, is the same: the next re-run is still the repair.
-  const unreachable = { title: "kooyumi-work-admission", message: "GitHub API /repos/o/r/pulls/452 could not be reached after 3 attempts (fetch failed)" };
+  const unreachable = { title: "whimwren-work-admission", message: "GitHub API /repos/o/r/pulls/452 could not be reached after 3 attempts (fetch failed)" };
   const chain = await repairGate([earlierAttempt(1), earlierAttempt(2, { notes: [unreachable] })]);
   assert.deepEqual([chain.outcome.admitted, chain.outcome.verdict], [true, "ADMITTED"]);
   // Other errors prove nothing about the heavy jobs: a 4xx, a missing token, an error that is not an API outage, or an outage note
   // under another title refuses; so does an outage attempt that did run a heavy job.
   for (const [label, note, heavy] of [
-    ["a 403", { title: "kooyumi-work-admission", message: "GitHub API /repos/o/r/commits/x/check-runs returned 403: the admission-gate job needs `checks: read`" }, undefined],
-    ["a 404", { title: "kooyumi-work-admission", message: "GitHub API /repos/o/r/pulls/452 returned 404" }, undefined],
-    ["a missing token", { title: "kooyumi-work-admission", message: "GITHUB_TOKEN is not set." }, undefined],
-    ["a 5xx text in the middle", { title: "kooyumi-work-admission", message: "see: GitHub API /x returned 502" }, undefined],
+    ["a 403", { title: "whimwren-work-admission", message: "GitHub API /repos/o/r/commits/x/check-runs returned 403: the admission-gate job needs `checks: read`" }, undefined],
+    ["a 404", { title: "whimwren-work-admission", message: "GitHub API /repos/o/r/pulls/452 returned 404" }, undefined],
+    ["a missing token", { title: "whimwren-work-admission", message: "GITHUB_TOKEN is not set." }, undefined],
+    ["a 5xx text in the middle", { title: "whimwren-work-admission", message: "see: GitHub API /x returned 502" }, undefined],
     ["another title", { title: "other", message: annotation[2] }, undefined],
     ["a heavy job that ran", outageNote, ["skipped", "success", "skipped"]],
   ]) {
@@ -4115,26 +4111,26 @@ test("independent gate repair re-run: an attempt that ended in a GitHub API outa
   }
 });
 
-// B7-1a 改名：准入注解标题读侧新旧都认（写侧暂发旧名）。修前：whimwren-work-admission 标题的 API 故障注解被当成未准入，重跑被拒。
-test("B7-1a dual name: an admission annotation titled whimwren-work-admission is read like kooyumi-work-admission", async () => {
+// B7 第 3 步：准入注解标题读侧只认新名 whimwren-work-admission；旧名 kooyumi-work-admission 标题的注解不再算 API 故障。
+test("B7-3: an admission annotation titled whimwren-work-admission is read; the old title kooyumi-work-admission is refused", async () => {
   const message = "GitHub API /repos/o/r/pulls/452 could not be reached after 3 attempts (fetch failed)";
-  for (const title of ["kooyumi-work-admission", "whimwren-work-admission"]) {
+  for (const [title, admitted, verdict] of [["whimwren-work-admission", true, "ADMITTED"], ["kooyumi-work-admission", false, "RERUN_REFUSED"]]) {
     const { outcome } = await repairGate([earlierAttempt(1, { notes: [{ title, message }] })]);
-    assert.deepEqual([title, outcome.admitted, outcome.verdict], [title, true, "ADMITTED"]);
+    assert.deepEqual([title, outcome.admitted, outcome.verdict], [title, admitted, verdict]);
   }
   const { outcome } = await repairGate([earlierAttempt(1, { notes: [{ title: "whimwren-admission", message }] })]);
   assert.deepEqual([outcome.admitted, outcome.verdict], [false, "RERUN_REFUSED"]);
 });
 
 // 任务 f79929d9（PLAN-f79929d9-20261210 §B，修订 12）：Native 准入不再发，independent 来源与 either-admission 同判：本事件的托管准入
-// kooyumi-admission-verified@5164952 也认（G4 门第 2 次尝试等满 600 秒报 ADMISSION_PENDING 即因只认 Native）。来源声明与等待上限不变；
+// whimwren-admission-verified@5164952 也认（G4 门第 2 次尝试等满 600 秒报 ADMISSION_PENDING 即因只认 Native）。来源声明与等待上限不变；
 // 门不说 runner（G4 等 independent 工作流不读它）。修前：托管准入 success 判 ADMISSION_PENDING。
-test("independent gate: the hosted admission of this event (kooyumi-admission-verified of App 5164952) admits as under either-admission", async () => {
+test("independent gate: the hosted admission of this event (whimwren-admission-verified of App 5164952) admits as under either-admission", async () => {
   const { outcome, calls, slept } = await independentGate([appCheckRun({ output: { title: "ADMITTED [normal · protected · reruns 1]" } })]);
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source, slept], [true, "ADMITTED", INDEPENDENT_GATE_SOURCE, []],
     JSON.stringify(outcome.reasons));
   assert.equal(outcome.runner, undefined, "the independent gate names no runner");
-  assert.ok(calls.some((call) => call.url.includes("check_name=kooyumi-admission-verified")));
+  assert.ok(calls.some((call) => call.url.includes("check_name=whimwren-admission-verified")));
   // A hosted failure beside a green Native admission still admits; a check of another App or bound to another PR is no admission.
   const failed = (await independentGate([appCheckRun({ conclusion: "failure" }), nativeCheck()])).outcome;
   assert.deepEqual([failed.admitted, failed.verdict], [true, "ADMITTED"]);
@@ -4372,8 +4368,8 @@ function fixture(){
  const env={GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_OWNER:'o',GITHUB_EVENT_NAME:'pull_request',GITHUB_ACTOR:bot.login,GITHUB_TRIGGERING_ACTOR:bot.login,GITHUB_RUN_ID:'9001',GITHUB_RUN_ATTEMPT:'1',GITHUB_REF:'refs/pull/452/merge',GITHUB_HEAD_REF:'feature',GITHUB_BASE_REF:'main',CLUED_ADMISSION_GATE_SOURCE:INDEPENDENT_GATE_SOURCE,CLUED_ADMISSION_GATE_WAIT_SECONDS:'0',GITHUB_API_URL:'https://api.test',GITHUB_TOKEN:'fixture',GITHUB_WORKSPACE:ROOT};
  // Resolve the original checkout without ambient credentials.
  env.GITHUB_WORKSPACE=ROOT;
- const check=(sha,id)=>({id,name:'kooyumi-work-admission',app:{id:5368905},head_sha:sha,status:'completed',conclusion:'success',completed_at:when,external_id:`independent-ci:native-work-admission:v2:${'e'.repeat(64)}:a1:ca3d3640e:f46:e1`,output:{summary:`Independent Native control check for ${repo}#452; observation sha256 ${'f'.repeat(64)}.`}});
- const current=check(head,50),prior=check(previous,40),attestation={id:60,name:'kooyumi-main-merge',app:{id:5164952},head_sha:head,status:'completed',conclusion:'success',external_id:mainMergeExternalId({pr:452,from:previous,main:base})};
+ const check=(sha,id)=>({id,name:'whimwren-work-admission',app:{id:5368905},head_sha:sha,status:'completed',conclusion:'success',completed_at:when,external_id:`independent-ci:native-work-admission:v2:${'e'.repeat(64)}:a1:ca3d3640e:f46:e1`,output:{summary:`Independent Native control check for ${repo}#452; observation sha256 ${'f'.repeat(64)}.`}});
+ const current=check(head,50),prior=check(previous,40),attestation={id:60,name:'whimwren-main-merge',app:{id:5164952},head_sha:head,status:'completed',conclusion:'success',external_id:mainMergeExternalId({pr:452,from:previous,main:base})};
  const commit={sha:head,parents:[{sha:previous},{sha:base}],author:bot,committer:{id:19864447,login:'web-flow',type:'User'},commit:{tree:{sha:tree},committer:{date:when},verification:{verified:true,reason:'valid',signature:'fixture-signature',payload:`tree ${tree}\nparent ${previous}\nparent ${base}\nfixture`}}};
  const f={env,event,run,currentAdmission:current,pr,current,prior,attestation,commit,currentChecks:[current],priorChecks:[prior],attestations:[attestation],epochReads:0,liveReads:0};
  f.read=async route=>{
@@ -4381,7 +4377,7 @@ function fixture(){
   if(route===`/repos/${repo}/pulls/452`){f.liveReads++;return f.liveOverride??pr;}
   if(route===`/repos/${repo}/branches/main`)return {name:'main',commit:{sha:f.mainTip??base}};
   if(route===`/repos/${repo}/commits/${head}`)return commit;
-  if(route.includes('check_name=kooyumi-main-merge'))return {total_count:f.attestationTotal??f.attestations.length,check_runs:f.attestations};
+  if(route.includes('check_name=whimwren-main-merge'))return {total_count:f.attestationTotal??f.attestations.length,check_runs:f.attestations};
   if(route.includes(`/commits/${previous}/check-runs`))return {total_count:f.priorTotal??f.priorChecks.length,check_runs:f.priorChecks};
   if(route.includes(`/commits/${head}/check-runs`))return {total_count:f.currentTotal??f.currentChecks.length,check_runs:f.currentChecks};
   if(route===`/repos/${repo}/actions/runs/9001`)return run;
@@ -4438,7 +4434,7 @@ test('Native proof cannot qualify through an undeclared source',async()=>{
 });
 function legacyFixture(){
  const f=fixture();
- for(const c of [f.current,f.prior])Object.assign(c,{name:'kooyumi-admission-verified',app:{id:5164952,slug:'clued-admission'},external_id:'pr:452:run:77',output:{title:'normal · code · reruns 1'}});
+ for(const c of [f.current,f.prior])Object.assign(c,{name:'whimwren-admission-verified',app:{id:5164952,slug:'clued-admission'},external_id:'pr:452:run:77',output:{title:'normal · code · reruns 1'}});
  f.prior.external_id='pr:452:run:78';
  f.legacyOrigin={id:77,event:'pull_request_target',path:'.github/workflows/clued-work-admission.yml',status:'completed',conclusion:'success',repository:{full_name:repo},head_repository:{full_name:repo},created_at:'2026-11-17T06:59:00Z',actor:owner};
  return f;
@@ -4470,14 +4466,14 @@ test('Native-source gate takes the settled hosted admission of its event (task f
  const f=legacyFixture(),read=f.read;
  f.legacyOrigin.created_at='2026-11-17T07:01:00Z';
  f.read=async route=>{
-  if(route.includes('check_name=kooyumi-work-admission'))return {total_count:0,check_runs:[]};
+  if(route.includes('check_name=whimwren-work-admission'))return {total_count:0,check_runs:[]};
   if(route.includes('/actions/workflows/clued-work-admission.yml/runs'))return {workflow_runs:[f.legacyOrigin]};
   return read(route);
  };
  const r=await gate({...f,eventName:'pull_request'});assert.deepEqual([r.admitted,r.verdict,r.automation_self_hosted,r.admission_source],[true,'ADMITTED',true,'independent-ci-native-work-admission'],JSON.stringify(r));assert.equal(f.epochReads,2);
 });
 // FABLE-scaffold-shadow-fix-20261122 §2 A, §4: under Native the current head's exact admission and the main-only
-// kooyumi-main-merge attestation (from = parent 1, main = parent 2) decide; the earlier head's admission is not
+// whimwren-main-merge attestation (from = parent 1, main = parent 2) decide; the earlier head's admission is not
 // required. A behind protected head can never be admitted (protected_change_not_up_to_date), so requiring it
 // refused every bot refresh of such a head. The legacy branch keeps requiring it.
 test('Native refresh no longer needs an earlier-head admission; prior proof shape is not consulted',async()=>{
@@ -4496,9 +4492,11 @@ for(const [label,change,reason]of legacyDenials)test(`Legacy automation still re
  const f=legacyFixture();change(f);assert.deepEqual(await qualifyTrustedAutomationRoute(f),{qualified:false,reason});
 });
 // #1235 b8f6f5d1: real GitHub replies (scripts/ci/fixtures/automation-route-1235-b8f6f5d1.json). The bot merged
-// main c7c16f37 into 8d19f2e8, whose head never got a kooyumi-work-admission; the gate refused the refreshed head
+// main c7c16f37 into 8d19f2e8, whose head never got a whimwren-work-admission; the gate refused the refreshed head
 // with trusted_automation_route:prior_pr_admission_missing although its own Native admission had succeeded.
-const R1235=JSON.parse(fs.readFileSync(path.join(ROOT,'scripts/ci/fixtures/automation-route-1235-b8f6f5d1.json'),'utf8'));
+// Recorded before the Whimwren rename (B7): replayed under the new check names, the only ones readers accept since step 3.
+const underNewCheckNames=text=>text.replace(/kooyumi-(work-admission|admission-verified|merge-slot|main-merge)/g,'whimwren-$1');
+const R1235=JSON.parse(underNewCheckNames(fs.readFileSync(path.join(ROOT,'scripts/ci/fixtures/automation-route-1235-b8f6f5d1.json'),'utf8')));
 function replay1235(){
  const x=structuredClone(R1235),repository=x.repository.full_name,pr=x.pull_request,run=x.run,commit=x.commit;
  const [from,main]=commit.parents.map(p=>p.sha),current=x.current_admission.check_runs[0];
@@ -4509,7 +4507,7 @@ function replay1235(){
   if(route===`/repos/${repository}/pulls/${pr.number}`)return pr;
   if(route===`/repos/${repository}/branches/main`)return {name:'main',commit:{sha:main}};
   if(route===`/repos/${repository}/commits/${pr.head.sha}`)return commit;
-  if(route.includes('check_name=kooyumi-main-merge'))return x.main_merge_attestation;
+  if(route.includes('check_name=whimwren-main-merge'))return x.main_merge_attestation;
   if(route.includes(`/commits/${from}/check-runs`))return x.prior_head_admission;
   if(route.includes(`/commits/${pr.head.sha}/check-runs`))return x.current_admission;
   if(route===`/repos/${repository}/actions/runs/${run.id}`)return run;
@@ -4535,7 +4533,7 @@ test('#1235 b8f6f5d1 replay: bot refresh of a never-admitted head is admitted on
  assert.equal(f.epochReads,2);
 });
 const replayDenials=[
- ['no kooyumi-main-merge attestation',f=>{f.x.main_merge_attestation={total_count:0,check_runs:[]};},'main_refresh_attestation_missing'],
+ ['no whimwren-main-merge attestation',f=>{f.x.main_merge_attestation={total_count:0,check_runs:[]};},'main_refresh_attestation_missing'],
  ['an attestation whose from is not parent 1',f=>{const a=f.x.main_merge_attestation.check_runs[0];a.external_id=mainMergeExternalId({pr:f.pr.number,from:'0'.repeat(40),main:f.main});},'main_refresh_attestation_missing'],
  ['an attestation whose main is not parent 2',f=>{const a=f.x.main_merge_attestation.check_runs[0];a.external_id=mainMergeExternalId({pr:f.pr.number,from:f.from,main:'0'.repeat(40)});},'main_refresh_attestation_missing'],
  ['a moved main tip',f=>{const read=f.read;f.read=async route=>route.endsWith('/branches/main')?{name:'main',commit:{sha:f.from}}:read(route);},'main_tip_changed'],
@@ -4551,10 +4549,10 @@ for(const [label,change,reason]of replayDenials)test(`#1235 replay still refuses
 test('#1235 replay without the Native source stays refused for the missing earlier-head admission',async()=>{
  // Non-Native source: the same head and current check read through the legacy branch must still prove the prior head.
  const f=replay1235();
- for(const c of f.x.current_admission.check_runs)Object.assign(c,{name:'kooyumi-admission-verified',app:{id:5164952,slug:'clued-admission'},external_id:`pr:${f.pr.number}:run:77`});
+ for(const c of f.x.current_admission.check_runs)Object.assign(c,{name:'whimwren-admission-verified',app:{id:5164952,slug:'clued-admission'},external_id:`pr:${f.pr.number}:run:77`});
  f.x.prior_head_admission={total_count:0,check_runs:[]};
  delete f.env.CLUED_ADMISSION_GATE_SOURCE;
- const read=f.read;f.read=async route=>route.includes('check_name=kooyumi-admission-verified')&&route.includes(`/commits/${f.from}/`)?f.x.prior_head_admission:read(route);
+ const read=f.read;f.read=async route=>route.includes('check_name=whimwren-admission-verified')&&route.includes(`/commits/${f.from}/`)?f.x.prior_head_admission:read(route);
  assert.deepEqual(await qualifyTrustedAutomationRoute(f),{qualified:false,reason:'prior_pr_admission_missing'});
 });
 // 戊 (FABLE-main-push-same-tree-parallel-20261123 §7): when the admission is the last required check, GitHub merges
@@ -4565,7 +4563,7 @@ test('#1235 replay without the Native source stays refused for the missing earli
 // keeps it (recorded_admission) was withdrawn to failure after the merge: the real replay reads that one and refuses.
 // constructed_admission_after_1244 is the admission as it would look had it stayed success after #1244; the tests
 // that read it are named constructed scenarios, not replays.
-const R1239=JSON.parse(fs.readFileSync(path.join(ROOT,'scripts/ci/fixtures/automation-route-1239-fff02b11.json'),'utf8'));
+const R1239=JSON.parse(underNewCheckNames(fs.readFileSync(path.join(ROOT,'scripts/ci/fixtures/automation-route-1239-fff02b11.json'),'utf8')));
 function replay1239({admission='constructed_admission_after_1244'}={}){
  const x=structuredClone(R1239),repository=x.repository.full_name,pr=x.pull_request,run=x.run,commit=x.commit;
  x.current_admission=x[admission];
@@ -4580,7 +4578,7 @@ function replay1239({admission='constructed_admission_after_1244'}={}){
   if(route===`/repos/${repository}/branches/main`)return {name:'main',commit:{sha:x.merge_commit.sha}};
   if(route===`/repos/${repository}/commits/${x.merge_commit.sha}`)return x.merge_commit;
   if(route===`/repos/${repository}/commits/${pr.head.sha}`)return commit;
-  if(route.includes('check_name=kooyumi-main-merge'))return x.main_merge_attestation;
+  if(route.includes('check_name=whimwren-main-merge'))return x.main_merge_attestation;
   if(route.includes(`/commits/${from}/check-runs`))return x.prior_head_admission;
   if(route.includes(`/commits/${pr.head.sha}/check-runs`))return x.current_admission;
   if(route===`/repos/${repository}/actions/runs/${run.id}`)return run;
@@ -5464,7 +5462,7 @@ test("independent gate, either admission: a hosted failure that expects a node w
   let nativeReads = 0;
   const expecting = appCheckRun({ conclusion: "failure", output: { summary: "admission-mode: hosted generation=5 node-shadow=expected" } });
   const { outcome, calls } = await independentGate((call) => {
-    const native = call.url.includes("check_name=kooyumi-work-admission") && ++nativeReads > 1;
+    const native = call.url.includes("check_name=whimwren-work-admission") && ++nativeReads > 1;
     return { body: { check_runs: [expecting, ...(native ? [nativeCheck()] : [])] } };
   });
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source], [true, "ADMITTED", INDEPENDENT_GATE_SOURCE], JSON.stringify(outcome.reasons));
@@ -5513,9 +5511,9 @@ test("G-2 independent gate: a head with a stale PR base (push-any-commit) ends a
 
 test("G-3 independent gate: without a held text the gate waits for the admission as before; a held text never outweighs an admission", async () => {
   let reads = 0;
-  // Task f79929d9: the gate also reads the hosted admission (check_name=kooyumi-admission-verified) on the same route, so only the
+  // Task f79929d9: the gate also reads the hosted admission (check_name=whimwren-admission-verified) on the same route, so only the
   // Native reads count toward the late admission.
-  const lateAdmission = (call) => ({ body: { check_runs: call.url.includes("check_name=kooyumi-work-admission") && ++reads > 10 ? [nativeCheck()] : [] } });
+  const lateAdmission = (call) => ({ body: { check_runs: call.url.includes("check_name=whimwren-work-admission") && ++reads > 10 ? [nativeCheck()] : [] } });
   const others = [
     { id: 6002, context: "resident-queue/turing (info only)", state: "pending", created_at: "2026-11-25T01:00:00Z", description: "当班：运行中：第 1 段（准入）" },
     { id: 6001, context: "ci/other", state: "pending", created_at: "2026-11-25T00:59:00Z",
@@ -5579,7 +5577,7 @@ const claimStatuses = [
   { id: 8002, context: "resident-queue/turing (info only)", state: "pending", created_at: "2026-11-25T00:32:00Z", description: "当班：运行中：第 1 段（准入）" },
   { id: 8001, context: "ci/other", state: "pending", created_at: "2026-11-25T00:31:00Z", description: "unrelated" },
 ];
-const absentReason = (seconds) => `kooyumi-work-admission of App 5368905 for #452 on ${HEAD}: has posted no check after ${seconds}s`;
+const absentReason = (seconds) => `whimwren-work-admission of App 5368905 for #452 on ${HEAD}: has posted no check after ${seconds}s`;
 test("提交 D gate: Native admission absent, the not-admitted reason carries the resident's newest resident-queue text (#1320)", async () => {
   for (const [wait, seconds] of [["0", 0], [undefined, INDEPENDENT_GATE_WAIT_SECONDS]]) {
     const { outcome, slept } = await independentGate([], { envOverrides: wait === undefined ? {} : { CLUED_ADMISSION_GATE_WAIT_SECONDS: wait },
@@ -5688,12 +5686,11 @@ test("N5 gate of either admission: hosted mode with a node expected waits for th
   const hosted = appCheckRun({ output: { title: "ADMITTED", summary: modeLine("hosted", 5, "expected") } });
   let run = await eitherGate([hosted, nativeCheck()]);
   assert.deepEqual([...routed(run.outcome), run.slept], [true, "hosted", true, []]);
-  // The node admission arrives on the third poll. Whimwren 改名 B7-1c-b：检查名读侧新旧各读一遍（kooyumi-work-admission、
-  // whimwren-work-admission），一问轮次以旧名那一次为准，同一轮里新名的读法跟着同一轮次答，第三轮才带出 Node 准入。
+  // The node admission arrives on the third poll (B7 step 3: one read a poll, under the new name only).
   let polls = 0;
   const nodeReady = () => polls >= 3;
   run = await eitherGate((call) => {
-    if (call.url.includes("check_name=kooyumi-work-admission")) polls += 1;
+    if (call.url.includes("check_name=whimwren-work-admission")) polls += 1;
     return { body: { check_runs: nodeReady() ? [hosted, nativeCheck()] : [hosted] } };
   });
   assert.deepEqual([...routed(run.outcome), run.slept.length], [true, "hosted", true, 2]);
@@ -5761,7 +5758,7 @@ function modeWorld({ mode, heads = { 452: HEAD }, checks = [] }) {
   world.judge = async ({ pr }) => ({ admitted: pr.number !== 462, verdict: pr.number !== 462 ? "ADMITTED" : "REJECTED", reasons: [] });
   world.run = (extra) => appCheck({ env: world.env(extra), fetchImpl: fake.fetchImpl, now: () => 1_800_000_000_000,
     sleep: async (ms) => { world.slept.push(ms); }, judge: world.judge });
-  world.admissions = () => world.posted.filter((check) => check.name === APP_CHECK_NAME_NEW);
+  world.admissions = () => world.posted.filter((check) => check.name === APP_CHECK_NAME);
   return world;
 }
 // The answer of ci_admission_inquiry_v1, from the words of these tests: node_expected -> node_admission leased; recheck_after_seconds
@@ -5946,11 +5943,11 @@ test("T4 transient: carry_main_merge answers 502 once; the carry is asked again 
   const notAuthorized = (call) => ({ body: bindingPayload(call.body.p_input, { binding_status: "head_not_authorized", head_authorization_id: null }) });
   let carried = false;
   const carry = answers({ status: 502, body: null }, { body: { status: "committed", replayed: false } });
-  const mergeCheck = { id: 301, name: "kooyumi-main-merge", app: { id: ADMISSION_APP_ID }, head_sha: HEAD, status: "completed", conclusion: "success",
+  const mergeCheck = { id: 301, name: "whimwren-main-merge", app: { id: ADMISSION_APP_ID }, head_sha: HEAD, status: "completed", conclusion: "success",
     external_id: admissionModule.mainMergeExternalId({ pr: 452, from, main: TIP }) };
   const result = await transientMain({
-    [`GET https://api.test/repos/o/r/commits/${HEAD}/check-runs?check_name=kooyumi-main-merge`]: { body: { check_runs: [mergeCheck] } },
-    [`GET https://api.test/repos/o/r/commits/${from}/check-runs?check_name=kooyumi-main-merge`]: { body: { check_runs: [] } },
+    [`GET https://api.test/repos/o/r/commits/${HEAD}/check-runs?check_name=whimwren-main-merge`]: { body: { check_runs: [mergeCheck] } },
+    [`GET https://api.test/repos/o/r/commits/${from}/check-runs?check_name=whimwren-main-merge`]: { body: { check_runs: [] } },
     [`GET https://api.test/repos/o/r/commits/${HEAD}`]: { body: { sha: HEAD, parents: [{ sha: from }, { sha: TIP }] } },
     [`${VERIFY}#resolve_pr_claim`]: (call) => (carried ? { body: bindingPayload(call.body.p_input) } : notAuthorized(call)),
     [VERIFY]: (call) => {
@@ -6365,14 +6362,11 @@ test("9f140413 IFE2E: the registered report-skip workflow 36d6741c8 replaces its
   assert.deepEqual(gate, []);
 });
 
-// Whimwren rename B7 step 2 (was B4-1a's dual posting): the App posts the admission and merge slot checks once, under the new
-// name only; readers keep accepting the old name until step 3.
-test("whimwren B7-2: the App posts the admission and merge slot checks under the new name only", async () => {
-  assert.equal(postedCheckName(APP_CHECK_NAME), APP_CHECK_NAME_NEW);
-  assert.equal(postedCheckName(MERGE_SLOT_CHECK_NAME), MERGE_SLOT_CHECK_NAME_NEW);
-  assert.equal(postedCheckName("gitleaks"), "gitleaks");
-  assert.equal(APP_CHECK_NAME_NEW, "whimwren-admission-verified");
-  assert.equal(MERGE_SLOT_CHECK_NAME_NEW, "whimwren-merge-slot");
+// Whimwren rename B7 step 3: the App posts the admission and merge slot checks once, under the new name, the only one readers
+// accept.
+test("whimwren B7-3: the App posts the admission and merge slot checks under the new name only", async () => {
+  assert.equal(APP_CHECK_NAME, "whimwren-admission-verified");
+  assert.equal(MERGE_SLOT_CHECK_NAME, "whimwren-merge-slot");
   const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
   const pem = privateKey.export({ type: "pkcs8", format: "pem" });
   const appEnv = (extra) => env({ GITHUB_RUN_ID: "77", ADMISSION_PR_NUMBER: "452",
@@ -6388,7 +6382,7 @@ test("whimwren B7-2: the App posts the admission and merge slot checks under the
     const result = await appCheck({ env: appEnv({ ADMISSION_OUTCOME: outcome }), fetchImpl, now: () => 1_800_000_000_000 });
     assert.equal(result.posted, true, outcome);
     const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => c.body);
-    assert.deepEqual(posts.map((b) => b.name), [APP_CHECK_NAME_NEW], outcome);
+    assert.deepEqual(posts.map((b) => b.name), [APP_CHECK_NAME], outcome);
     assert.deepEqual(posts.map((b) => [b.head_sha, b.status, b.conclusion, b.external_id]),
       [[HEAD, "completed", conclusion, "pr:452:run:77"]]);
   }
@@ -6398,7 +6392,7 @@ test("whimwren B7-2: the App posts the admission and merge slot checks under the
     title: "Merge slot returned: CI failed", summary: "x", prNumber: 452, name: MERGE_SLOT_CHECK_NAME });
   assert.equal(posted.posted, true, posted.error);
   assert.deepEqual(slot.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => [c.body.name, c.body.conclusion]),
-    [[MERGE_SLOT_CHECK_NAME_NEW, "failure"]]);
+    [[MERGE_SLOT_CHECK_NAME, "failure"]]);
 });
 
 test("whimwren B4-2: the B4 new-name mirrors are gone and the cloud-tests verdict carries the new name", () => {

@@ -149,7 +149,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const members = Object.isFrozen(initialMembers) ? [...initialMembers] : initialMembers;
   const heads = new Map();
   const headOf = pr => heads.get(pr) ?? members.find(m => m.pr === pr).headSha;
-  const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
+  const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'whimwren-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
   const drafts = new Set(), comments = new Map(), threads = new Map(), queued = [...members];
   // 辛① fresh：真实起点——main = T，暂存与代次引用都不存在（全零 = 引用不存在）。
@@ -646,7 +646,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   // GitHub keeps one comment per marker (the port finds its own comment by its marker), so threads keys them by pr + marker.
   // 块 V1 ⑥（任务 ab7ceb75 规划 §1.2）：按真实端口（github.mjs#upsertBoardingComment）校验标记：marker 缺省为上车门标记，
   // 正文不以它开头即抛 invalid_boarding_comment。原先不看 marker，退回评论没传标记也能“写出去”。
-  // 块 C（PLAN-train-f-leftovers-20261203 项 C）：入口不再写 PR 评论（上车门、退回、认领到期都只写 kooyumi-train-status）；
+  // 块 C（PLAN-train-f-leftovers-20261203 项 C）：入口不再写 PR 评论（上车门、退回、认领到期都只写 whimwren-train-status）；
   // 这个端口仍交给入口，只把任何一次调用记下来，用例断言 comments 始终为空。
   const commentPort = { async upsertBoardingComment({ pr, body, create = true }) {
     const current = comments.get(pr);
@@ -657,7 +657,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     threads.set(key, { body, writes: (thread?.writes ?? 0) + 1 });
     return { changed: true };
   } };
-  // 块 V1（任务 ab7ceb75 规划 §2.1）：列车状态检查 kooyumi-train-status 的端口，照真实端口（github.mjs#readTrainStatus、
+  // 块 V1（任务 ab7ceb75 规划 §2.1）：列车状态检查 whimwren-train-status 的端口，照真实端口（github.mjs#readTrainStatus、
   // #upsertTrainStatus）：每个 head 上按 external_id（PR 号＋head）认本 PR 的那几条，读最新（id 最大）一条；最新一条未完成即
   // PATCH 它，已完成或没有就 POST 新的一条。failWrites > 0：下一次写抛 github_http_500（每抛一次减一）。
   const statusChecks = new Map();
@@ -682,7 +682,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
         Object.assign(statusChecks.get(headSha).find(c => c.id === latest.id), fields);
         return { changed: true, id: latest.id, method: 'PATCH' };
       }
-      const created = { id: ++nextStatusId, name: 'kooyumi-train-status', head_sha: headSha, app: { id: EXECUTOR },
+      const created = { id: ++nextStatusId, name: 'whimwren-train-status', head_sha: headSha, app: { id: EXECUTOR },
         external_id: statusExternalId(pr, headSha), ...fields };
       statusChecks.set(headSha, [...statusChecks.get(headSha) ?? [], created]);
       return { changed: true, id: created.id, method: 'POST' };
@@ -728,7 +728,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     },
   };
   // 块 A（PLAN-train-drift-automerge-20261203 §2）：带起用的假 GitHub（scripts/ci/clued-train-bring-up.mjs 的全部请求）、新 head 上的
-  // 准入（synchronize 触发；模型同 mainMergeSource＋carry_main_merge 一跳：head 已授权，或带执行者 App 的 kooyumi-main-merge 成功、
+  // 准入（synchronize 触发；模型同 mainMergeSource＋carry_main_merge 一跳：head 已授权，或带执行者 App 的 whimwren-main-merge 成功、
   // 父恰为 [已授权 head, 证明里的 main]）与准入重跑（hostedRequeue 用的 Actions 端口）。
   //   updateBranch.status：update-branch 的回答（202 受理；422、403 拒）；parents：合并提交的父（缺省 [旧 head, main]）；
   //   signed：是否 GitHub 签名（web-flow、verified）；admitOnPush：新 head 出现即跑一次准入（此刻证明还没发，必失败）。
@@ -749,7 +749,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     admissionRuns.set(head, { id: previous?.id ?? ++nextAdmissionRun, status: 'completed', conclusion: ok ? 'success' : 'failure',
       run_attempt: (previous?.run_attempt ?? 0) + 1 });
     const entry = boarding.get(head) ?? { runs: [boardingRun()], checks: [] };
-    entry.checks.push({ id: ++nextCheck, name: 'kooyumi-admission-verified', head_sha: head, app: { id: EXECUTOR }, status: 'completed',
+    entry.checks.push({ id: ++nextCheck, name: 'whimwren-admission-verified', head_sha: head, app: { id: EXECUTOR }, status: 'completed',
       conclusion: ok ? 'success' : 'failure', output: { summary: ok ? 'admitted' : 'head_authorization_required', text: '' } });
     boarding.set(head, entry);
     if (!ok || queued.some(m => m.pr === pr && m.headSha === head)) return ok;

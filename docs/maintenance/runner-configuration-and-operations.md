@@ -47,7 +47,7 @@ Owner 决定容量、受保护变更及停机范围；执行者只在授权机�
 - 每个 runner 只使用自己的 `_work`、`_diag`；同机新增槽位不得共享 checkout 根目录。
 - Windows 作业由专用标准账号 `clued-runner` 的自动启动服务运行；不得以日常登录账号、管理员或 SYSTEM 接活。看门狗只报告 Windows 服务状态，不拉起登录模式 runner。
 - Linux 作业由无 sudo 权限的 `runner` 服务账号运行；安装管理员与作业账号分离。服务必须使用 GitHub 的 `runsvc.sh` 入口和 `KillMode=control-group`。
-- 通用 workflow 按能力路由；诊断、心跳和定点验收按唯一节点路由。默认 `self-hosted/Windows或Linux/X64` 标签与自定义 `whimwren,pool-general,trust-internal,site-*` 分开核对（改名 B7：工作流改按 `whimwren` 路由；`clued` 在剩下的门禁和封存工作流改完之前仍和 `whimwren` 一起注册，之后从注册里去掉）。
+- 通用 workflow 按能力路由；诊断、心跳和定点验收按唯一节点路由。默认 `self-hosted/Windows或Linux/X64` 标签与自定义 `whimwren,pool-general,trust-internal,site-*` 分开核对（改名 B7 起不再注册旧标签 `clued`）。
 - Windows 必须验证 Python 3.12；仅验证过 Node 24 才声明 `cap-node24`。Linux 必须验证原生 Linux Docker、systemd、`cap-docker-linux,runtime-wsl2`，不能用 Windows Docker Desktop 的 npipe 替代。
 - 公司 Linux 槽位使用各自 `runner-company-linux-NN` 路由；新增 home Linux 后也须使用各自唯一标签并改心跳，不能继续用 `site-home` 证明某一个节点。
 - v1 清单只有一个 `windows_runner` 和一个 primary `linux_runner`，额外槽位只支持 `additional_linux_runners`。同机第二个 Windows runner、额外 Linux 独立 distro/user、或不同主机模型必须先增加并审核 schema/renderer/监控支持，不能发明未支持的字段。

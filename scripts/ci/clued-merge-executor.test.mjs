@@ -32,14 +32,14 @@ const env = (extra = {}) => ({ GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "t", CLUED
 const BODY = `Clued-Work-Claim: ${CLAIM}\nClued-Work-Scope: ${SCOPE}`;
 const pull = (extra = {}) => ({ number: 5, node_id: "PR_node5", body: `${BODY}\nClued-Auto-Merge: ${HEAD}`, state: "open", mergeable_state:"clean", draft: false, auto_merge: null,
   head: { sha: HEAD, repo: { full_name: REPO } }, base: { ref: "main", sha: TIP, repo: { default_branch: "main", full_name: REPO } }, ...extra });
-const verified = (extra = {}) => ({ id: 20, name: "kooyumi-admission-verified", head_sha: HEAD, status: "completed", conclusion: "success",
+const verified = (extra = {}) => ({ id: 20, name: "whimwren-admission-verified", head_sha: HEAD, status: "completed", conclusion: "success",
   app: { id: ADMISSION_APP_ID }, external_id: "pr:5:run:900", output: { title: "ADMITTED [normal · code · reruns 1]" }, ...extra });
-const check = (name, extra = {}) => (name === "kooyumi-admission-verified" ? verified(extra)
+const check = (name, extra = {}) => (name === "whimwren-admission-verified" ? verified(extra)
   : { id: CI_REQUIRED_CHECKS.findIndex(row=>row.name===name)+1, name, head_sha: HEAD, status: "completed", conclusion: "success", app: { id: 15368 }, ...extra });
 
 // Design A2: the branch rules decide which checks and sources count.
-const LEGACY_RULES = Object.freeze([...CI_REQUIRED_CHECKS, Object.freeze({ name: "kooyumi-merge-slot", app_id: ADMISSION_APP_ID })]);
-const REQUIRED_NAMES = ["gitleaks", "trivy", "kooyumi-work-admission", "kooyumi-admission-verified", "kooyumi-merge-slot", "contract-placement"];
+const LEGACY_RULES = Object.freeze([...CI_REQUIRED_CHECKS, Object.freeze({ name: "whimwren-merge-slot", app_id: ADMISSION_APP_ID })]);
+const REQUIRED_NAMES = ["gitleaks", "trivy", "whimwren-work-admission", "whimwren-admission-verified", "whimwren-merge-slot", "contract-placement"];
 const INDEPENDENT_RULES = Object.freeze(REQUIRED_NAMES.map((name) => Object.freeze({ name, app_id: 5368905 })));
 const branchRules = (list) => [{ type: "required_status_checks", ruleset_id: 24182890, parameters: { strict_required_status_checks_policy: true,
   required_status_checks: list.map(({ name, app_id }) => ({ context: name, integration_id: app_id })) } }];
@@ -159,7 +159,7 @@ test("optInSha: only an exact body line naming a full head sha", () => {
 test('bors landing: the exact train-landed App check suppresses both update and merge without writes', async () => {
   for (const behindBy of [0, 2]) {
     const fetch = world({ behindBy, extra: rulesRoute([...LEGACY_RULES,
-      { name: 'kooyumi-train-landed', app_id: 5368905 }]) });
+      { name: 'whimwren-train-landed', app_id: 5368905 }]) });
     const result = await run(fetch);
     assert.deepEqual(result.errors, []);
     assert.equal(result.actions[0].action, 'none');
@@ -182,8 +182,8 @@ test('whimwren B4-1a: the new-name train-landed pin suppresses update and merge 
 });
 
 test('bors landing: absent or differently sourced train-landed leaves update and merge unchanged', async () => {
-  for (const check of [null, { name: 'kooyumi-train-landed', app_id: 5164952 },
-    { name: 'kooyumi-train-landed', app_id: null }, { name: 'other-check', app_id: 5368905 }]) {
+  for (const check of [null, { name: 'whimwren-train-landed', app_id: 5164952 },
+    { name: 'whimwren-train-landed', app_id: null }, { name: 'other-check', app_id: 5368905 }]) {
     for (const behindBy of [0, 2]) {
       // Exercise planFor with the parsed live rules without adding unrelated required CI checks.
       const { planFor } = await import('./clued-merge-executor.mjs');
@@ -214,7 +214,7 @@ test("a head behind the default branch is brought up to date as the App, bound t
   assert.match(renderSummary(result), /#5 `aaaaaaaaaaaa`: \*\*update_branch\*\*/);
   // Not a protected-layer pull request (review MINOR-4), nor one whose admission has no mode yet.
   for (const title of ["ADMITTED [normal · protected · reruns 0]", "ADMITTED"]) {
-    const held = world({ behindBy: 2, extra: checksRoute({ "kooyumi-admission-verified": [verified({ output: { title } })] }) });
+    const held = world({ behindBy: 2, extra: checksRoute({ "whimwren-admission-verified": [verified({ output: { title } })] }) });
     const outcome = await run(held);
     assert.deepEqual([writes(held), outcome.actions[0].action], [[], "none"], title);
   }
@@ -331,9 +331,9 @@ test("nothing is written unless every condition holds", async () => {
   const cases = [
     ["not opted in", { pulls: [pull({ body: BODY })] }, /did not opt in/],
     ["CI failed", { extra: checksRoute({ gitleaks: [check("gitleaks", { conclusion: "failure", completed_at: "2026-10-09T11:00:00Z" })] }) }, /CI failed/],
-    ["not admitted", { extra: checksRoute({ "kooyumi-admission-verified": [verified({ conclusion: "failure" })] }) }, /has not admitted/],
-    ["admitted for another pull request (review MINOR-2)", { extra: checksRoute({ "kooyumi-admission-verified": [verified({ external_id: "pr:6:run:901" })] }) }, /has not admitted/],
-    ["no mode in the title", { extra: checksRoute({ "kooyumi-admission-verified": [verified({ output: { title: "ADMITTED" } })] }) }, /has not admitted/],
+    ["not admitted", { extra: checksRoute({ "whimwren-admission-verified": [verified({ conclusion: "failure" })] }) }, /has not admitted/],
+    ["admitted for another pull request (review MINOR-2)", { extra: checksRoute({ "whimwren-admission-verified": [verified({ external_id: "pr:6:run:901" })] }) }, /has not admitted/],
+    ["no mode in the title", { extra: checksRoute({ "whimwren-admission-verified": [verified({ output: { title: "ADMITTED" } })] }) }, /has not admitted/],
   ];
   for (const [name, options, reason] of cases) {
     const fetch = world(options);
@@ -345,7 +345,7 @@ test("nothing is written unless every condition holds", async () => {
 });
 
 test("a protected-layer pull request gets auto-merge like any other; Owner review is always enforced (Merge Admission step 6)", async () => {
-  const protectedCheck = { extra: checksRoute({ "kooyumi-admission-verified": [verified({ output: { title: "ADMITTED [normal · protected · reruns 0]" } })] }) };
+  const protectedCheck = { extra: checksRoute({ "whimwren-admission-verified": [verified({ output: { title: "ADMITTED [normal · protected · reruns 0]" } })] }) };
   for (const retired of [undefined, "", "false"]) {
     const fetch = world(protectedCheck);
     const result = await run(fetch, retired === undefined ? {} : { CLUED_OWNER_REVIEW_ENFORCE: retired });
@@ -411,7 +411,7 @@ test("claim renewal opts in only a full matching head of a non-protected layer",
     ['protected', HEAD, 'none'], ['code', HEAD.slice(0, 12), 'none'], ['code', APPROVED, 'none'], ['code', `receipt:${HEAD}`, 'none']]) {
     const fetch = world({ pulls: [pull({ body: BODY })],
       holders: [{ claim_id: CLAIM, task_id:CLAIM, bound_pr: `${REPO}#5`, bound_prs:[`${REPO}#5`], merge_refs: [SLOT], progress_ref: progress }],
-      extra: checksRoute({ 'kooyumi-admission-verified': [verified({ output: { title: `ADMITTED [normal · ${layer} · reruns 1]` } })] }) });
+      extra: checksRoute({ 'whimwren-admission-verified': [verified({ output: { title: `ADMITTED [normal · ${layer} · reruns 1]` } })] }) });
     const result = await run(fetch);
     assert.equal(result.actions[0].action, expected, `${layer}: ${progress}`);
     if (expected === 'merge_pull_request') assert.match(result.actions[0].reason, new RegExp(`opted in by the claim renewal at ${HEAD}`));
@@ -423,7 +423,7 @@ const gateOnlyRun = (extra = {}) => ({ id: 700, path: `${GATED}@refs/pull/5/merg
 const rerunWorld = ({ attempt = 1, limit = 1, admitted = true, jobs = [['admission-gate', 'success'], ['clued-components', 'skipped']],
   runs, currentHead = HEAD, currentAttempt = attempt, extra = {} } = {}) => world({
   pulls: [pull({ body: BODY })], extra: {
-    ...checksRoute({ 'kooyumi-admission-verified': [verified({ conclusion: admitted ? 'success' : 'failure',
+    ...checksRoute({ 'whimwren-admission-verified': [verified({ conclusion: admitted ? 'success' : 'failure',
       output: { title: `${admitted ? 'ADMITTED' : 'REJECTED'} [normal · code · reruns ${limit}]` } })] }),
     [`/repos/${REPO}/actions/runs?head_sha=${HEAD}`]: { total_count:(runs ?? [0]).length,workflow_runs: runs ?? [gateOnlyRun({ run_attempt: attempt })] },
     [PROOF]:{passed:false,state:"unknown",reason:"qualified gate-only recovery",rerun:{id:700,run_attempt:attempt,path:GATED}},
@@ -489,7 +489,7 @@ test("execution becomes unknown after planning: no rerun",async()=>{
 function authorityWorld(extra={}) {
   const current=pull({changed_files:1,base:{ref:"main",sha:TIP,repo:{default_branch:"main",full_name:REPO}}});
   const fetch=world({pulls:[current],extra:{
-    ...checksRoute({"kooyumi-admission-verified":[verified({output:{title:"ADMITTED [normal · docs · reruns 2]"}})]}),
+    ...checksRoute({"whimwren-admission-verified":[verified({output:{title:"ADMITTED [normal · docs · reruns 2]"}})]}),
     [`/repos/${REPO}/pulls/5/files`]:[{filename:"README.md",status:"modified"}],
     [`/repos/${REPO}/compare/${TIP}...${HEAD}`]:{status:"ahead",files:[{filename:"README.md",status:"modified"}]},
     [`rpc:${VERIFY_RPC}`]:{status:'ok',verdict:"ADMITTED",reasons:[],execution_authorized:true,execution_policy:'staged',
@@ -590,7 +590,7 @@ test("final native barrier after authority refuses newer run, changed attempt, n
   }
 });
 test("production live authority retains efficiency's actual FIFO holder",async()=>{
-  const {fetch,current}=authorityWorld(checksRoute({"kooyumi-admission-verified":[verified({output:{title:"ADMITTED [efficiency · docs · reruns 2]"}})]}));
+  const {fetch,current}=authorityWorld(checksRoute({"whimwren-admission-verified":[verified({output:{title:"ADMITTED [efficiency · docs · reruns 2]"}})]}));
   const result=await currentOperationAuthority({env:env({CLUED_MERGE_ADMISSION_STATE:"efficiency"}),fetchImpl:fetch.fetchImpl,workspace:ROOT,
     readPolicyFile:fs.readFileSync,repository:REPO,pr:current,tip:TIP,scope:SCOPE,expectedBinding:nativeBinding(current),action:"merge_pull_request"});
   assert.equal(result.valid,true);assert.deepEqual(writes(fetch),[]);
@@ -598,7 +598,7 @@ test("production live authority retains efficiency's actual FIFO holder",async()
 
 test("a stale App layer or retry limit does not describe the current policy",async()=>{
   for(const title of ["ADMITTED [normal · code · reruns 1]","ADMITTED [normal · docs · reruns 1]"]) {
-    const {fetch,current}=authorityWorld(checksRoute({"kooyumi-admission-verified":[verified({output:{title}})]}));
+    const {fetch,current}=authorityWorld(checksRoute({"whimwren-admission-verified":[verified({output:{title}})]}));
     const result=await currentOperationAuthority({env:env(),fetchImpl:fetch.fetchImpl,workspace:ROOT,
       readPolicyFile:fs.readFileSync,repository:REPO,pr:current,tip:TIP,scope:SCOPE,expectedBinding:nativeBinding(current),action:"rerun_gated"});
     assert.equal(result.valid,false,title);assert.deepEqual(writes(fetch),[]);
@@ -659,11 +659,11 @@ test('partial active listings never enable an operation or manufacture a clean h
 // --- Design A2: the executor counts the branch rules' actual sources.
 const J64 = (digit) => digit.repeat(64);
 const independentCheck = (name, extra = {}) => ({ id: 500 + REQUIRED_NAMES.indexOf(name), name, head_sha: HEAD, status: "completed", conclusion: "success",
-  external_id: name === "kooyumi-admission-verified" ? `independent-ci:control:control-admission:${J64("1")}:f9:e1:a1`
-    : name === "kooyumi-work-admission" ? `independent-ci:native-work-admission:${J64("3")}:f9:e1:a1` : `independent-ci:staged:${J64("4")}:f9:e1:a1`,
+  external_id: name === "whimwren-admission-verified" ? `independent-ci:control:control-admission:${J64("1")}:f9:e1:a1`
+    : name === "whimwren-work-admission" ? `independent-ci:native-work-admission:${J64("3")}:f9:e1:a1` : `independent-ci:staged:${J64("4")}:f9:e1:a1`,
   app: { id: 5368905 }, output: { title: "Complete Native control and exact subject verified",
     summary: `Independent Native control check for ${REPO}#5; observation sha256 ${J64("5")}.` }, ...extra });
-const independentChecks = (overrides = {}) => checksRoute({ ...Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot")
+const independentChecks = (overrides = {}) => checksRoute({ ...Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "whimwren-merge-slot")
   .map((name) => [name, [independentCheck(name)]])), ...overrides });
 const LIVE_MODE = { state: "normal", layer: "code", reruns_per_head: 1 };
 
@@ -675,22 +675,22 @@ test("A2: under rules on App 5368905 an independent admission check admits with 
   assert.deepEqual([result.errors, result.actions[0].action, result.actions[0].result], [[], "merge_pull_request", "merged"]);
   assert.ok(asked.length >= 1 && asked.every((sha) => sha === HEAD));
   assert.ok(fetch.calls.some((call) => call.route.startsWith(`/repos/${REPO}/rules/branches/main`)));
-  assert.equal(fetch.calls.some((call) => call.route.includes("check-runs?check_name=kooyumi-admission-verified") && call.route.includes("&per_page=100")), true);
+  assert.equal(fetch.calls.some((call) => call.route.includes("check-runs?check_name=whimwren-admission-verified") && call.route.includes("&per_page=100")), true);
 });
 
 test("A2: no live mode, a legacy source or an unbound independent check never admits under the 5368905 rules", async () => {
   for (const [label, extra, admissionMode] of [
     ["no live mode", independentChecks(), async () => null],
-    ["clued-admission App check only", independentChecks({ "kooyumi-admission-verified": [verified()] }), async () => LIVE_MODE],
-    ["admission-run external id", independentChecks({ "kooyumi-admission-verified": [independentCheck("kooyumi-admission-verified", { external_id: "pr:5:run:900" })] }), async () => LIVE_MODE],
-    ["another pull request's control check", independentChecks({ "kooyumi-admission-verified": [independentCheck("kooyumi-admission-verified",
+    ["clued-admission App check only", independentChecks({ "whimwren-admission-verified": [verified()] }), async () => LIVE_MODE],
+    ["admission-run external id", independentChecks({ "whimwren-admission-verified": [independentCheck("whimwren-admission-verified", { external_id: "pr:5:run:900" })] }), async () => LIVE_MODE],
+    ["another pull request's control check", independentChecks({ "whimwren-admission-verified": [independentCheck("whimwren-admission-verified",
       { output: { summary: `Independent Native control check for ${REPO}#6; x` } })] }), async () => LIVE_MODE],
-    ["another head", independentChecks({ "kooyumi-admission-verified": [independentCheck("kooyumi-admission-verified", { head_sha: APPROVED })] }), async () => LIVE_MODE],
+    ["another head", independentChecks({ "whimwren-admission-verified": [independentCheck("whimwren-admission-verified", { head_sha: APPROVED })] }), async () => LIVE_MODE],
   ]) {
     const fetch = world({ extra: { ...rulesRoute(INDEPENDENT_RULES), ...extra, ...mergeable("clean"), ...ciRuns() } });
     const result = await run(fetch, {}, { admissionMode });
     assert.equal(result.actions[0].action, "none", label);
-    assert.match(result.actions[0].reason, /kooyumi-admission-verified check for this pull request has not admitted it/, label);
+    assert.match(result.actions[0].reason, /whimwren-admission-verified check for this pull request has not admitted it/, label);
     assert.deepEqual(writes(fetch), [], label);
   }
   // Unreadable rules: nothing is planned or written.
@@ -718,9 +718,9 @@ test("A2: a hosted executor workflow's failure is not CI under the 5368905 rules
 
 test("A2: the live authority reader accepts an independent admission check by its live evaluation, never a legacy or unbound one", async () => {
   for (const [label, checks, valid] of [
-    ["independent", { "kooyumi-admission-verified": [independentCheck("kooyumi-admission-verified")] }, true],
-    ["legacy App under 5368905 rules", { "kooyumi-admission-verified": [verified({ output: { title: "ADMITTED [normal · docs · reruns 2]" } })] }, false],
-    ["unbound independent", { "kooyumi-admission-verified": [independentCheck("kooyumi-admission-verified", { external_id: "independent-ci:control:control-admission:x" })] }, false],
+    ["independent", { "whimwren-admission-verified": [independentCheck("whimwren-admission-verified")] }, true],
+    ["legacy App under 5368905 rules", { "whimwren-admission-verified": [verified({ output: { title: "ADMITTED [normal · docs · reruns 2]" } })] }, false],
+    ["unbound independent", { "whimwren-admission-verified": [independentCheck("whimwren-admission-verified", { external_id: "independent-ci:control:control-admission:x" })] }, false],
   ]) {
     const { fetch, current } = authorityWorld({ ...rulesRoute(INDEPENDENT_RULES), ...checksRoute(checks) });
     const result = await currentOperationAuthority({ env: env(), fetchImpl: fetch.fetchImpl, workspace: ROOT,
@@ -731,11 +731,11 @@ test("A2: the live authority reader accepts an independent admission check by it
 
 // --- Source v2 external ids in the executor (src/job-v2.mjs).
 const V2J = "6".repeat(64);
-const v2Check = (name, extra = {}) => independentCheck(name, { external_id: name === "kooyumi-admission-verified"
+const v2Check = (name, extra = {}) => independentCheck(name, { external_id: name === "whimwren-admission-verified"
   ? `independent-ci:control:control-admission:v2:${V2J}:a2:cd1dd735d:f3:e2`
-  : name === "kooyumi-work-admission" ? `independent-ci:native-work-admission:v2:${V2J}:a1:cd1dd735d:f3:e2`
+  : name === "whimwren-work-admission" ? `independent-ci:native-work-admission:v2:${V2J}:a1:cd1dd735d:f3:e2`
     : `independent-ci:staged:v2:${V2J}:a1`, ...extra });
-const v2Checks = (overrides = {}) => checksRoute({ ...Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot")
+const v2Checks = (overrides = {}) => checksRoute({ ...Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "whimwren-merge-slot")
   .map((name) => [name, [v2Check(name)]])), ...overrides });
 
 test("A2 v2: Source v2 admission and scanner checks admit and merge; malformed or foreign v2 ids never do", async () => {
@@ -751,7 +751,7 @@ test("A2 v2: Source v2 admission and scanner checks admit and merge; malformed o
     ["a native v2 id", `independent-ci:native-work-admission:v2:${V2J}:a1:cd1dd735d:f3:e2`],
     ["a trailing field", `independent-ci:control:control-admission:v2:${V2J}:a1:cd1dd735d:f3:e2:x`],
   ]) {
-    fetch = world({ extra: { ...rulesRoute(INDEPENDENT_RULES), ...v2Checks({ "kooyumi-admission-verified": [v2Check("kooyumi-admission-verified", { external_id: externalId })] }),
+    fetch = world({ extra: { ...rulesRoute(INDEPENDENT_RULES), ...v2Checks({ "whimwren-admission-verified": [v2Check("whimwren-admission-verified", { external_id: externalId })] }),
       ...mergeable("clean"), ...ciRuns() } });
     result = await run(fetch, {}, { admissionMode: async () => LIVE_MODE });
     assert.equal(result.actions[0].action, "none", label);

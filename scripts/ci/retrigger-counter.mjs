@@ -12,9 +12,8 @@ const MAIN = 'main';
 // B8 删旧名时去掉 'clued-train/staging'，只留 'whimwren-train/staging'。
 const STAGINGS = ['clued-train/staging', 'whimwren-train/staging'];
 const STAGING_SET = new Set(STAGINGS);
-const LANDED_CHECK = 'kooyumi-train-landed';
-// Whimwren rename B4: the ruleset pins the train under the old or the new name while both exist.
-const LANDED_CHECKS = [LANDED_CHECK, 'whimwren-train-landed'];
+// Whimwren rename B7 step 3: the ruleset pins the train under the new name only; the old name kooyumi-train-landed is refused.
+const LANDED_CHECKS = ['whimwren-train-landed'];
 const STAGING_GUARDS = ['creation', 'update', 'deletion'];
 // 列车 App 私钥在这两个环境里，持有身份的作业都会留下部署记录。
 // Whimwren rename B4-2：双读新旧环境。旧环境 clued-admission 里的部署记录是历史持有时间段（B4-2 之前），

@@ -179,7 +179,7 @@ test('actual publication begin/finish evidence survives the recorder and binds N
       native_run:{id:'42',run_attempt:1,event:'pull_request_target',path:'.github/workflows/clued-work-admission.yml',head_sha:base,head_branch:'main',pull_requests:[727],status:'completed',conclusion:'success',run_started_at:at},
       native_job:{id:'101',run_id:'42',run_attempt:1,name:'kooyumi-work-admission',status:'completed',conclusion:'success'}};
     const f={...observed,kind:'admission_final',source:{...observed.source,executed_checkout_sha:subject},payload:{entry:'required',final_decision_observed:true,head_sha:head,pr_ref:env.GITHUB_REPOSITORY+'#727',claim_id:null,verdict:'ADMITTED',admitted:true,reason_codes:[]}};
-    const app={id:555,app:{id:5164952},name:'kooyumi-admission-verified',head_sha:head,status:'completed',conclusion:result.conclusion,external_id:posted.external_id};
+    const app={id:555,app:{id:5164952},name:'whimwren-admission-verified',head_sha:head,status:'completed',conclusion:result.conclusion,external_id:posted.external_id};
     const args={finalEvent:f,appEvent:observed,nativeIdentity:native,appNativeObservation:app,sourceCheckoutSha:subject};
     const mapped=admissionEnvelopeInput(args);assert.equal(mapped.status,revoked?'PARTIAL':'ENVELOPE_INPUT_CANDIDATE');
     if(!revoked){assert.equal(mapped.packet.app_observation.external_id,posted.external_id);

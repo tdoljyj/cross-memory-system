@@ -37,12 +37,7 @@ import {
   STATES,
   STRICTNESS,
   atLeastAsStrict,
-  CHECK_NAME_PAIRS,
-  checkNames,
   isCheckName,
-  JOB_NAME_PAIRS,
-  newCheckName,
-  oldCheckName,
 } from "./merge-admission-policy.mjs";
 import {
   COMPATIBILITY_POLICY_TEXT,
@@ -277,7 +272,7 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
 // names are disjoint — no boarding check or job equals a required name or starts with "required name-" (a shard like
 // ci-suites-shard-1 collides too). The required names are the train's (the S stage, PLAN line 194), written out here: no scripts/ci
 // constant lists all five (clued-train-*.mjs, merge-admission-policy.mjs and ci-required-selection.mjs each name only some of them).
-const RULESET_REQUIRED_NAMES = ["ci-suites", "clued-cloud-tests", "migration-verify", "ci-suites-windows", "kooyumi-train-landed"];
+const RULESET_REQUIRED_NAMES = ["ci-suites", "whimwren-cloud-tests", "migration-verify", "ci-suites-windows", "whimwren-train-landed"];
 
 test("boarding: no check or job of BOARDING_DEFAULT collides with a ruleset required name (K7b guard)", () => {
   for (const entry of BOARDING_DEFAULT) {
@@ -355,7 +350,7 @@ test("boarding: the affected-tests parts prefix matches clued-boarding.yml's mat
 // ---------------------------------------------------------------------------
 // The verdict matrix (§6): (table, state, layer, scenario) -> verdict, through
 // evaluate() with a scripted GitHub and Clued. "A+" admitted with a passing
-// kooyumi-merge-slot check, "A-" admitted with a failing one, "R:<reason>" not
+// whimwren-merge-slot check, "A-" admitted with a failing one, "R:<reason>" not
 // admitted for that first reason. Adding a column or a state adds rows here.
 
 const API = "https://api.test";
@@ -421,7 +416,7 @@ function scriptFor(layer, scenario, { policyFileAtHead = null } = {}) {
     ["GET", `${API}/repos/o/r/compare/${EARLIER}...${HEAD}`, () => ({ status: "ahead", files: [{ filename: "merged-from-main.txt" }] })],
     ["GET", `${API}/repos/o/r/compare/${TIP}...${EARLIER}`, () => ({ status: "diverged", files: files.map((f) => ({ filename: f.filename })), merge_base_commit: { sha: MERGE_BASE } })],
     ["GET", `${API}/repos/o/r/compare/${MERGE_BASE}...${TIP}`, () => ({ status: "ahead", files: [{ filename: "main-only.txt" }] })],
-    ["GET", `${API}/repos/o/r/commits/${EARLIER}/check-runs`, () => ({ check_runs: [{ id: 1, name: s.historicalCheckName ?? "kooyumi-admission-verified", head_sha: EARLIER,
+    ["GET", `${API}/repos/o/r/commits/${EARLIER}/check-runs`, () => ({ check_runs: [{ id: 1, name: s.historicalCheckName ?? "whimwren-admission-verified", head_sha: EARLIER,
       status: "completed", conclusion: "success", app: { id: s.historicalCheckApp ?? ADMISSION_APP_ID } }] })],
     ["GET", `${API}/repos/o/r/commits/${HEAD}`, () => ({ sha: HEAD, commit: { message: "x" }, parents: commits[HEAD].map((sha) => ({ sha })) })],
     ["GET", `${API}/repos/o/r/commits/${EARLIER}`, () => ({ sha: EARLIER, commit: { message: "x" }, parents: commits[EARLIER].map((sha) => ({ sha })) })],
@@ -591,8 +586,13 @@ test("compare 404 is the same claim_base_unknown notice in enforced and advise",
   await assert.rejects(judge({ table: RECOMMENDED_POLICY_TEXT, state: "normal", layer: "code", scenario: { claimBaseStatus: 500 } }), /returned 500/);
 });
 
-test("display-name migration preserves historical Owner Grant revalidation without accepting a foreign App", async () => {
-  for (const historicalCheckName of ["clued-admission-verified", "kooyumi-admission-verified"]) {
+test("B7 step 3: historical Owner Grant carry-over reads the new admission name only, never an old name or a foreign App", async () => {
+  for (const oldName of ["clued-admission-verified", "kooyumi-admission-verified"]) {
+    const { outcome } = await judge({ state: "normal", layer: "protected",
+      scenario: { ...SCENARIOS.grant_carried, historicalCheckName: oldName } });
+    assert.equal(outcome.admitted, false, oldName);
+  }
+  for (const historicalCheckName of ["whimwren-admission-verified"]) {
     const { outcome, calls } = await judge({ state: "normal", layer: "protected",
       scenario: { ...SCENARIOS.grant_carried, historicalCheckName } });
     assert.equal(outcome.admitted, true, historicalCheckName);
@@ -783,28 +783,18 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// Whimwren rename B7 (readers accept both names): every reader compares through isCheckName, so a check posted under the old
-// or the new name is the same check; a third name, or a name of another check, is not.
-test("B7 rename: isCheckName accepts the old and the new name of each check and job, and nothing else", () => {
-  for (const [old, next] of [...Object.entries(CHECK_NAME_PAIRS), ...Object.entries(JOB_NAME_PAIRS)]) {
-    assert.equal(isCheckName(old, old), true, old);
-    assert.equal(isCheckName(next, old), true, next);
-    assert.equal(oldCheckName(next), old, next);
-    assert.equal(newCheckName(old), next, old);
-    assert.deepEqual([...checkNames(old)], [old, next]);
+// Whimwren rename B7 step 3 (readers accept only the new names): isCheckName is an exact match, so an old name is refused.
+test("B7 step 3: isCheckName accepts the new name of each check and job only, and refuses the old one", () => {
+  for (const [old, next] of [["kooyumi-work-admission", "whimwren-work-admission"], ["kooyumi-admission-verified", "whimwren-admission-verified"],
+    ["kooyumi-merge-slot", "whimwren-merge-slot"], ["kooyumi-train-landed", "whimwren-train-landed"], ["kooyumi-train-status", "whimwren-train-status"],
+    ["clued-capture-guard-self-hosted-skipped", "whimwren-capture-guard-self-hosted-skipped"],
+    ["clued-cloud-tests-shard-2-of-3", "whimwren-cloud-tests-shard-2-of-3"]]) {
+    assert.equal(isCheckName(next, next), true, next);
+    assert.equal(isCheckName(old, next), false, old);
+    assert.equal(isCheckName(next, old), false, next);
   }
-  assert.equal(CHECK_NAME_PAIRS["kooyumi-train-status"], "whimwren-train-status");
-  assert.equal(JOB_NAME_PAIRS["clued-capture-guard-self-hosted-skipped"], "whimwren-capture-guard-self-hosted-skipped");
-  assert.equal(isCheckName("whimwren-cloud-tests-shard-2-of-3", "clued-cloud-tests-shard-2-of-3"), true);
-  assert.equal(isCheckName("whimwren-cloud-tests-shard-2-of-3", "clued-cloud-tests-shard-1-of-3"), false);
-  assert.deepEqual([...checkNames("clued-cloud-tests-shard-1")], ["clued-cloud-tests-shard-1", "whimwren-cloud-tests-shard-1"]);
-  // No pair: the name stands alone; another check's new name never matches; Object.prototype keys are not names.
-  assert.deepEqual([...checkNames("gitleaks")], ["gitleaks"]);
-  assert.equal(newCheckName("gitleaks"), null);
-  assert.equal(isCheckName("whimwren-merge-slot", "kooyumi-admission-verified"), false);
-  assert.equal(isCheckName("kooyumi-train-status-x", "kooyumi-train-status"), false);
-  assert.equal(oldCheckName("constructor"), "constructor");
-  assert.equal(oldCheckName(undefined), undefined);
-  // The admission App posts only CHECK_NAME_PAIRS names (postedCheckName); the job names stay out of that table.
-  for (const old of Object.keys(JOB_NAME_PAIRS)) assert.equal(Object.hasOwn(CHECK_NAME_PAIRS, old), false, old);
+  assert.equal(isCheckName("whimwren-merge-slot", "whimwren-admission-verified"), false);
+  assert.equal(isCheckName("whimwren-train-status-x", "whimwren-train-status"), false);
+  assert.equal(isCheckName(undefined, undefined), false);
+  assert.equal(isCheckName("constructor", "constructor"), true);
 });

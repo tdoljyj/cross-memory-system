@@ -60,6 +60,14 @@ def main() -> int:
         if profile["wsl_processors"] <= 0:
             fail(errors, f"{name} processor values are invalid")
 
+    # Whimwren rename B7: every runner registers with the whimwren brand label; the retired clued label is gone.
+    for name, profile in runner_profiles.items():
+        custom = profile.get("required_custom_labels", [])
+        if "whimwren" not in custom:
+            fail(errors, f"{name} must require the whimwren label")
+        if "clued" in custom or "clued" in profile.get("optional_custom_labels", []):
+            fail(errors, f"{name} still carries the retired clued label")
+
     host_ids: set[str] = set()
     hostnames: set[str] = set()
     runner_names: set[str] = set()

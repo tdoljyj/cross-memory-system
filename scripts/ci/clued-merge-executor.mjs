@@ -39,7 +39,7 @@ import { effectiveRules, isCheckName, parseModeLabel, resolveMode } from "./merg
 import { createExecutionQualifier } from "./clued-gated-proof-runtime.mjs";
 
 export const OPT_IN = /^\s*Clued-Auto-Merge:\s*([0-9a-f]{40})\s*$/im;
-const VERIFIED_CHECK = "kooyumi-admission-verified";
+const VERIFIED_CHECK = "whimwren-admission-verified";
 
 // The head the pull request body opts in to auto-merge for, or null.
 export function optInSha(body) {
@@ -123,8 +123,8 @@ export async function planFor({ env, fetchImpl, repository, pr, tip, since, prog
   const branchChecks = required ?? await requiredChecksOf(fetchImpl, env, repository, pr.base.repo.default_branch);
   // ADR 0018: this never-published, App-pinned check marks push landing.
   // Updating H would invalidate the train's batch; merging is the train's job.
-  if (branchChecks.some(check => isCheckName(check.name, 'kooyumi-train-landed') && check.app_id === INDEPENDENT_CI_APP_ID))
-    return { action: 'none', reason: '列车自己落地（kooyumi-train-landed@5368905）；不更新或合并车头' };
+  if (branchChecks.some(check => isCheckName(check.name, 'whimwren-train-landed') && check.app_id === INDEPENDENT_CI_APP_ID))
+    return { action: 'none', reason: '列车自己落地（whimwren-train-landed@5368905）；不更新或合并车头' };
   let admission = await admissionOf(fetchImpl, env, repository, pr.head.sha, pr.number, branchChecks);
   if (admission.admitted && admission.live)
     admission = { ...admission, mode: typeof admissionMode === "function" ? await admissionMode(pr) : null };
@@ -146,7 +146,7 @@ export async function planFor({ env, fetchImpl, repository, pr, tip, since, prog
   }
   // A fully admitted queue head may recover a gate-only run even before
   // opting in to merge. Rerunning CI never grants permission to merge.
-  if (!admission.admitted || !admission.mode) return stop("the head's kooyumi-admission-verified check for this pull request has not admitted it");
+  if (!admission.admitted || !admission.mode) return stop("the head's whimwren-admission-verified check for this pull request has not admitted it");
   // The executor's own state wins over the title's: a switch to frozen applies at once.
   const rules = effectiveRules(policy, state, layer);
   if (rules.auto_merge !== "allowed") return stop(`auto-merge is ${rules.auto_merge} in ${state} for the ${layer} layer`);

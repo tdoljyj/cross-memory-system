@@ -8,7 +8,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { collect, ghReader, main } from './retrigger-counter.mjs';
 
-const seed = JSON.parse(readFileSync(new URL('./fixtures/retrigger-counter/responses.json', import.meta.url)));
+// Recorded before the Whimwren rename (B7): replayed under the new check names, the only ones the counter accepts since step 3.
+const seed = JSON.parse(String(readFileSync(new URL('./fixtures/retrigger-counter/responses.json', import.meta.url)))
+  .replace(/kooyumi-(work-admission|admission-verified|merge-slot|train-landed|train-status)/g, 'whimwren-$1'));
 const repo = 'tdoljyj/cross-memory-system';
 const at = (h, m = 0) => '2026-11-16T' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':00Z';
 const options = { repo, since: at(0), until: at(8), retryDelayMs: 0 };
@@ -27,8 +29,8 @@ const checks = head => '/commits/' + head + '/check-runs?filter=all';
 const rulesRoute = '/rules/branches/main';
 const actionsApp = { id: 15368, slug: 'github-actions' };
 const trainApp = { id: 5368905, slug: 'train' };
-const trainCheckName = 'kooyumi-train-landed';
-const pushMemberCheckNames = ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement'];
+const trainCheckName = 'whimwren-train-landed';
+const pushMemberCheckNames = ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement'];
 const stagingRules = '/rules/branches/clued-train%2Fstaging';
 const stagingRefs = '/git/matching-refs/heads/clued-train/staging';
 const stagingRulesOf = branch => '/rules/branches/' + encodeURIComponent(branch);
@@ -268,7 +270,7 @@ test('push 落地只靠成员 head 上现有的列车 App 检查取登录，S �
 });
 
 test('成员 head 只有旧准入检查、失败检查或进行中的检查时仍可取列车登录', async () => {
-  for (const row of [trainAppCheck(H, 'kooyumi-admission-verified'),
+  for (const row of [trainAppCheck(H, 'whimwren-admission-verified'),
     { ...trainAppCheck(H), name: 'gitleaks', conclusion: 'failure' },
     { ...trainAppCheck(H), name: 'trivy', status: 'in_progress', conclusion: null }]) {
     const f = fixture();
@@ -402,7 +404,7 @@ test('已钉落地检查时，旁路不可读、为空、属于别的 App 或经
   f.set(rulesRoute, [f.mainRule, { ...requiredRule(), parameters: { required_status_checks: [
     { context: trainCheckName, integration_id: 123 },
   ] } }]);
-  await assert.rejects(collectWith(f), { message: /kooyumi-train-landed/, reason: 'train-app-unverified' });
+  await assert.rejects(collectWith(f), { message: /whimwren-train-landed/, reason: 'train-app-unverified' });
   f.set(rulesRoute, [f.mainRule]);
   f.api.getStatus = async () => 200;
   await assert.rejects(collectWith(f), /经典分支保护/);
@@ -1503,19 +1505,22 @@ test('6f90b7e2-T4 整轮报错也输出 coverage：请求数与按段计数', as
   assert.equal(out.coverage?.stages?.rules, 4);
 });
 
-test('whimwren B4-1a: 规则集把列车钉在新名 whimwren-train-landed 上时同样认出列车 App', async () => {
+test('whimwren B7-3: 规则集把列车钉在新名 whimwren-train-landed 上时认出列车 App；钉在旧名 kooyumi-train-landed 上不认', async () => {
   const f = fixture();
   f.mainRule.parameters.required_status_checks[0].context = 'whimwren-train-landed';
   const result = await collectWith(f);
   assert.equal(result.train_landing, 'enabled');
   assert.equal(result.prs[0].proven, true);
+  const old = fixture();
+  old.mainRule.parameters.required_status_checks[0].context = 'kooyumi-train-landed';
+  assert.notEqual((await collectWith(old)).train_landing, 'enabled', '旧名封条不算列车落地');
 });
 
-test('whimwren B4-1a: 新名封条钉到另一个 App 时报错点名新旧两个名字，仍判 train-app-unverified', async () => {
+test('whimwren B7-3: 新名封条钉到另一个 App 时报错点名新名，仍判 train-app-unverified', async () => {
   const f = fixture();
   f.mainRule.parameters.required_status_checks[0].context = 'whimwren-train-landed';
   f.set(rulesRoute, [f.mainRule, { ...requiredRule(), parameters: { required_status_checks: [
     { context: 'whimwren-train-landed', integration_id: 123 },
   ] } }]);
-  await assert.rejects(collectWith(f), { message: /kooyumi-train-landed.*whimwren-train-landed/, reason: 'train-app-unverified' });
+  await assert.rejects(collectWith(f), { message: /whimwren-train-landed/, reason: 'train-app-unverified' });
 });
