@@ -270,6 +270,13 @@ function fakeCloudflare({ routes = {}, schedules = {}, secrets = {}, zones = {} 
       if (!(m[1] in secrets)) return cf(null, 404);
       return cf(secrets[m[1]].map((name) => ({ name, type: 'secret_text' })));
     }
+    // Task 99015598: the record step also reads the predecessor's binding names (name and type only) for the
+    // configuration-name check. The fixture answers with the same names it lists as secrets.
+    m = /^\/accounts\/acc\/workers\/scripts\/([\w-]+)\/settings$/.exec(at);
+    if (m && method === 'GET') {
+      if (!(m[1] in secrets)) return cf(null, 404);
+      return cf({ bindings: secrets[m[1]].map((name) => ({ name, type: 'secret_text' })) });
+    }
     m = /^\/accounts\/acc\/workers\/scripts\/([\w-]+)\/domains\/records$/.exec(at);
     if (m && method === 'PUT') {
       for (const origin of body.origins ?? []) {

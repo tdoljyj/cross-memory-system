@@ -170,9 +170,10 @@ test("whimwren.com and dev.whimwren.com enter the existing whimwren-cloud Worker
   assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
     "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com", "https://whimwren.com"]);
   assert.equal(production.WHIMWREN_ALT_OAUTH_ORIGIN, web);
+  // Task 99015598: the main issuer address is now one of the config vars (it was a console plain-text var).
   assert.deepEqual(Object.keys(config.vars).filter(name => /ORIGIN|WEB_ORIGINS|MODEL_DOMAIN|WAKE_URL/.test(name)).sort(),
     ["WHIMWREN_ALT_OAUTH_ORIGIN", "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1", "WHIMWREN_MODEL_DOMAIN_SOURCE_V1",
-      "WHIMWREN_OWNER_NOTIFY_WAKE_URL", "WHIMWREN_WEB_ORIGINS"]);
+      "WHIMWREN_OAUTH_ORIGIN", "WHIMWREN_OWNER_NOTIFY_WAKE_URL", "WHIMWREN_WEB_ORIGINS"]);
   const unexpected = async () => { throw Error("request must not reach Native handler"); };
   for (const host of newRoutes) {
     const origin = "https://" + host;

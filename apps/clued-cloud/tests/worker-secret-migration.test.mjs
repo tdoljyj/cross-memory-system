@@ -174,10 +174,13 @@ test('text vars are skipped whether the config carries their old or their new na
   assert.equal(planPuts(textVars).length, 5, 'without any varNames they would all move, so the skip is what holds them back');
 });
 
-test('readVarNames reads exactly the real wrangler.production.jsonc five text vars', () => {
+// Task 99015598: the two console plain-text vars of clued-cloud (flag and main issuer address) are text vars too and
+// now live in the config: seven names, not five.
+test('readVarNames reads exactly the real wrangler.production.jsonc seven text vars', () => {
   const names = readVarNames(fileURLToPath(new URL('../wrangler.production.jsonc', import.meta.url)));
-  assert.deepEqual(names.slice().sort(), ['WHIMWREN_ALT_OAUTH_ORIGIN', 'WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1',
-    'WHIMWREN_MODEL_DOMAIN_SOURCE_V1', 'WHIMWREN_OWNER_NOTIFY_WAKE_URL', 'WHIMWREN_WEB_ORIGINS']);
+  assert.deepEqual(names.slice().sort(), ['WHIMWREN_ALT_OAUTH_ORIGIN', 'WHIMWREN_DELEGATED_OAUTH_V12',
+    'WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1', 'WHIMWREN_MODEL_DOMAIN_SOURCE_V1', 'WHIMWREN_OAUTH_ORIGIN',
+    'WHIMWREN_OWNER_NOTIFY_WAKE_URL', 'WHIMWREN_WEB_ORIGINS']);
 });
 
 // Task 8d50334b fix 2: the old Worker consumes a queue and carries a cron trigger, and a version without the two

@@ -13,6 +13,8 @@
     { "pattern": "dev.whimwren.com", "custom_domain": true }
   ],
   "vars": {
+    "WHIMWREN_DELEGATED_OAUTH_V12": "true",
+    "WHIMWREN_OAUTH_ORIGIN": "https://clued.pixelgrav.com",
     "WHIMWREN_ALT_OAUTH_ORIGIN": "https://kooyumi.pixelgrav.com",
     "WHIMWREN_WEB_ORIGINS": "https://kooyumi.pixelgrav.com,https://kooyomi.com,https://beamingface.com,https://dev.beamingface.com,https://whimwren.com,https://dev.whimwren.com",
     "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": "true",
@@ -21,7 +23,7 @@
   },
   "main": "./dist/server/index.js",
   "build": {
-    "command": "node scripts/verify-production-renew-rate-limits.mjs && node scripts/production-release-gate.mjs --pre-deploy"
+    "command": "node scripts/verify-production-oauth-config.mjs && node scripts/verify-production-renew-rate-limits.mjs && node scripts/production-release-gate.mjs --pre-deploy"
   },
   "no_bundle": true,
   "rules": [

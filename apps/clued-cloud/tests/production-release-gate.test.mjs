@@ -45,7 +45,7 @@ test('N1 production preflight requires both renewal rate limit bindings', async 
   assert.equal(script.status, 0, script.stderr);
   const config = verifyProductionRenewRateLimits(JSON.stringify(parsed));
   assert.equal(config.build.command,
-    'node scripts/verify-production-renew-rate-limits.mjs && node scripts/production-release-gate.mjs --pre-deploy');
+    'node scripts/verify-production-oauth-config.mjs && node scripts/verify-production-renew-rate-limits.mjs && node scripts/production-release-gate.mjs --pre-deploy');
   for (const name of ['CI_RENEW_SOURCE_LIMIT', 'CI_RENEW_IDENTITY_LIMIT']) {
     await t.test(name, () => {
       const configWithoutBinding = {

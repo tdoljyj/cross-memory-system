@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
+import { mkdtemp } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build, stop } from "esbuild";
 import { readWranglerConfig } from "../scripts/projection-postflight.mjs";
 import { OAuthOriginConfigurationError, selectOAuthOrigin } from "../worker/oauth-origin.mjs";
 
@@ -10,6 +14,11 @@ test("production binds the reviewed separate OAuth namespaces and exact new orig
   // Read as Wrangler reads it (JSONC), like every release-path reader (Fable 1121 §7).
   const config = await readWranglerConfig(fileURLToPath(new URL("../wrangler.production.jsonc", import.meta.url)));
   assert.equal(config.vars.WHIMWREN_ALT_OAUTH_ORIGIN, current);
+  // Task 99015598: the two console plain-text vars of clued-cloud now travel in the config, in the exact shape
+  // worker/delegated-oauth.ts:40,47-48 and worker/oauth-origin.mjs:33-34 require.
+  assert.equal(config.vars.WHIMWREN_DELEGATED_OAUTH_V12, "true");
+  assert.equal(config.vars.WHIMWREN_OAUTH_ORIGIN, old);
+  assert.notEqual(config.vars.WHIMWREN_OAUTH_ORIGIN, config.vars.WHIMWREN_ALT_OAUTH_ORIGIN);
   const oldBindings = config.kv_namespaces.filter(binding => binding.binding === "OAUTH_KV");
   const newBindings = config.kv_namespaces.filter(binding => binding.binding === "WHIMWREN_ALT_OAUTH_KV");
   assert.equal(oldBindings.length, 1);
@@ -17,6 +26,31 @@ test("production binds the reviewed separate OAuth namespaces and exact new orig
   assert.equal(oldBindings[0].id, "d7e56a5789854d42b191333d8b545a97");
   assert.equal(newBindings[0].id, "84dba66392314bbf82856574f85122fc");
   assert.notEqual(newBindings[0].id, oldBindings[0].id);
+});
+
+// Task 99015598 case 7: the real production vars go through the two selectors the Worker itself runs:
+// delegatedOAuthEnabled (worker/delegated-oauth.ts:40, the reason continuity.ts:313 fell back to /auth/v1) and
+// selectOAuthOrigin (worker/oauth-origin.mjs:22). The built bundle is the pinned provider code, not a copy.
+test("the real production vars enable delegated OAuth and select both reviewed origins", async () => {
+  const config = await readWranglerConfig(fileURLToPath(new URL("../wrangler.production.jsonc", import.meta.url)));
+  const dir = await mkdtemp(path.join(os.tmpdir(), "clued-oauth-flag-"));
+  await build({ entryPoints: [fileURLToPath(new URL("../worker/delegated-oauth.ts", import.meta.url))], outdir: dir, bundle: true,
+    platform: "node", format: "esm", outExtension: { ".js": ".mjs" },
+    plugins: [{ name: "worker-runtime-only", setup(b) {
+      b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: "worker-runtime", namespace: "test-runtime" }));
+      b.onLoad({ filter: /.*/, namespace: "test-runtime" }, () => ({ contents: "export class WorkerEntrypoint {}" }));
+    } }] });
+  stop();
+  const { delegatedOAuthEnabled } = await import(pathToFileURL(path.join(dir, "delegated-oauth.mjs")).href);
+  const env = { ...config.vars, WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: "fixture-issuer-token", OAUTH_KV: storage(),
+    WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN: "fixture-alt-issuer-token", WHIMWREN_ALT_OAUTH_KV: storage() };
+  assert.equal(delegatedOAuthEnabled(env), true, "WHIMWREN_DELEGATED_OAUTH_V12 must be the exact string true");
+  const alt = selectOAuthOrigin(request(current), env);
+  assert.equal(alt.WHIMWREN_OAUTH_ORIGIN, current);
+  assert.equal(alt.OAUTH_KV, env.WHIMWREN_ALT_OAUTH_KV);
+  const canonical = selectOAuthOrigin(request(old), env);
+  assert.equal(canonical, env);
+  assert.equal(canonical.WHIMWREN_OAUTH_ORIGIN, old);
 });
 const request = (origin, path = "/mcp", init) => new Request(origin + path, init);
 const storage = () => Object.freeze(Object.fromEntries(["get", "put", "delete", "list"].map(name =>
