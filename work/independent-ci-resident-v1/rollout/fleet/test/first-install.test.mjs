@@ -17,7 +17,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after } from 'node:test';
-import { CI_ROOT, DEBUG_INPUT_CONTRACT, FIRST_INSTALL_VHDX_DIRECTORY, RESIDENT_SERVICE_SID, firstInstallCheck, LINUX_SCRIPTS, PLAN_CONTRACT, firstInstallKitOf, imageAssetOf, installedFleetMaterial, main, prepareInstall, readKit, sourceHashOf } from '../install.mjs';
+import { CI_ROOT, DEBUG_INPUT_CONTRACT, FIRST_INSTALL_VHDX_DIRECTORY, RESIDENT_SERVICE_SID, companionWslMismatches, firstInstallCheck, LINUX_SCRIPTS, PLAN_CONTRACT, firstInstallKitOf, imageAssetOf, installedFleetMaterial, main, prepareInstall, readFirstInstallFacts, readKit, sourceHashOf } from '../install.mjs';
 import { buildUniversal } from '../universal.mjs';
 import { readPackageOnce } from '../../../upgrader/src/package.mjs';
 import { roles } from '../../../../actions-hosted-migration/independent-ci-v1/test/resident-v2-fixtures.mjs';
@@ -127,7 +127,14 @@ test('debug prepare consumes the committed archive and produces the real install
   await assert.rejects(main(check, { hostname: () => HOST }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
   await fs.writeFile(preserved, JSON.stringify({ companionWsl: wslRecord }));
   assert.equal((await main([...check, '--preserved-connection', preserved], { hostname: () => HOST })).status, 'FIRST_INSTALL_FACTS_VALID');
-  for (const bad of [{ companionSid: site.facts.operatorSid }, { stage: 'moved' }, { target: directory + '\\other\\ext4.vhdx' }]) {
+  // A stage the writer left behind is a location hint, not a refusal (PLAN-reinstall-cleanup §2.1/§4.6): the
+  // first-install reading takes the record's directory whatever stage the move stopped at.
+  for (const stage of ['moved', 'imported', 'new']) {
+    await fs.writeFile(preserved, JSON.stringify({ companionWsl: { ...wslRecord, stage } }));
+    assert.equal((await main([...check, '--preserved-connection', preserved], { hostname: () => HOST })).status, 'FIRST_INSTALL_FACTS_VALID', `stage ${stage}`);
+    assert.equal(readFirstInstallFacts(await fs.readFile(factsFile), { hostname: HOST, preservedCompanionWsl: { ...wslRecord, stage } }).companionWsl.vhdxDirectory, directory);
+  }
+  for (const bad of [{ companionSid: site.facts.operatorSid }, { target: directory + '\\other\\ext4.vhdx' }]) {
     await fs.writeFile(preserved, JSON.stringify({ companionWsl: { ...wslRecord, ...bad } }));
     await assert.rejects(main([...check, '--preserved-connection', preserved], { hostname: () => HOST }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
   }
@@ -505,4 +512,19 @@ test('prepare is not run on a node that already runs this version (the template\
   await assert.rejects(r1.prepare({ out, deps: { kitOf: async () => ({ ...kit, config: { ...kit.config, ciSourceManifestSha256: source } }) } }), { code: 'PREPARE_TEMPLATE_IS_THIS_SOURCE' });
   await assert.rejects(fs.access(out));
   assert.ok(!r1.assets().some(a => a.name === r1.kitName));
+});
+
+// The shared table (PLAN-reinstall-cleanup §4.4): one file, two judgements — Get-FleetCompanionWslRecordMismatch in
+// package-lifecycle.ps1 and companionWslMismatches here. test-debug-install.ps1 iterates the same cases, so a rule
+// changed on one side alone turns one of the two suites red.
+test('companion WSL record: every case of the shared table gives the same mismatch items here and in the PowerShell judgement', async () => {
+  const table = readJson(fileURLToPath(new URL('./companion-wsl-record-cases.json', import.meta.url)));
+  assert.equal(table.contract, 'clued.independent-ci.companion-wsl-record-cases/1');
+  assert.ok(table.cases.length > 0, 'the table names no case');
+  for (const c of table.cases) {
+    const record = { ...table.base, ...(c.set ?? {}) };
+    for (const key of c.remove ?? []) delete record[key];
+    const got = companionWslMismatches(record, table.sid, table.distribution).sort();
+    assert.deepEqual(got, [...c.mismatches].sort(), `SHARED_RECORD_CASES: ${c.name}`);
+  }
 });

@@ -1303,7 +1303,7 @@ function Invoke-HostPreparation {
     if ($preservedWsl -or $CheckPreservedConnection) {
       $companion = Get-LocalUser -Name $CompanionAccountName -ErrorAction Stop
       if ($preservedWsl) {
-        $VhdxDirectory = Get-FleetCompanionWslDirectory $preservedWsl $companion.SID.Value $Distribution -AllowImported:($ResumePreservedConnection -and $DebugDiagnostics)
+        $VhdxDirectory = Get-FleetCompanionWslDirectory $preservedWsl $companion.SID.Value $Distribution
         Assert-FleetLocalPath $preservedWsl.target
         if ($VhdxDirectory -ieq $ImportDirectory) { throw 'NODE_COMPANION_WSL_RECORD_REFUSED' }
       }
