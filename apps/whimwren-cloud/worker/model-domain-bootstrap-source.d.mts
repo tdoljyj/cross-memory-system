@@ -1,6 +1,6 @@
 import type { ExistingBindingRpc, CanonicalRef } from './model-domain-rpc-source.mjs';
-export const BOOTSTRAP_READINESS_RPC: 'whimwren_model_dataset_split_bootstrap_readiness_candidate';
-export const BOOTSTRAP_COMMIT_RPC: 'whimwren_model_dataset_split_bootstrap_commit_candidate';
+export const BOOTSTRAP_READINESS_RPC: 'clued_model_dataset_split_bootstrap_readiness_candidate';
+export const BOOTSTRAP_COMMIT_RPC: 'clued_model_dataset_split_bootstrap_commit_candidate';
 export const EXACT_BOOTSTRAP_PLAN: Readonly<{ resource: string; sha256: string; idempotency_key: string;
  targets: Readonly<{producer_record_id:string;permission_record_id:string;recognition_record_id:string}> }>;
 export interface BootstrapReadiness {

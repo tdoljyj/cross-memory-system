@@ -1,6 +1,6 @@
 /** Existing Binding RPC closure only. No routes/tools/credentials/permission. */
 import { POLICY, DomainReadDenied, parseSourceUTC } from './model-domain-readonly.mjs';
-export const RESOLVE_RPC='whimwren_model_dataset_split_resolve_refs_candidate';
+export const RESOLVE_RPC='clued_model_dataset_split_resolve_refs_candidate';
 const ids=['permission_record_id','producer_registration_id','recognition_record_id'];
 const refs=['permission_record_ref','producer_registration_ref','recognition_record_ref'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
