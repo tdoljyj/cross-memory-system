@@ -6,6 +6,7 @@ import { protectedPath } from '../qualification.mjs';
 import { databaseDecision, databasePreparationPlan, cachePromotionPlan, inspectDatabase, inspectChecksBundle,
   checksPreparationPlan, validateChecksBundle } from '../required-trivy-v2/plans.mjs';
 import { runCacheContainer, isActualDockerClient } from './docker.mjs';
+import { NONCE_LABEL_FILTERS } from '../verify-once/verify-worker.mjs';
 
 // Generation 10 (resident DESIGN 53.11): the network may drop at any time.
 //   - A DB or checks container that ended badly (timed out, cut off, its exit not readable) but whose removal was CONFIRMED could
@@ -30,10 +31,16 @@ export const STAGING_NAME = /^(?:db|checks)-[a-f0-9]{64}$/;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // The real probes of a stale lock (fixtureCachePort may replace them; actualCachePort never does).
 const pidAlive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; } };
+// B7-5: the verify labels renamed clued.verify.* -> whimwren.verify.*. No container of either label
+// may exist before a stale prepare.lock is reclaimed, otherwise old-label containers are never swept.
+// The label list has one source: NONCE_LABEL_FILTERS exported by verify-worker.mjs.
 async function cacheContainersNone(docker) {
   try {
-    const r = await docker(['container', 'ls', '--all', '--no-trunc', '--filter', 'label=clued.verify.nonce', '--format', '{{.ID}}']);
-    return r?.code === 0 && !r.timedOut && !r.error && typeof r.stdout === 'string' && r.stdout.trim() === '';
+    for (const filter of NONCE_LABEL_FILTERS) {
+      const r = await docker(['container', 'ls', '--all', '--no-trunc', '--filter', filter, '--format', '{{.ID}}']);
+      if (!(r?.code === 0 && !r.timedOut && !r.error && typeof r.stdout === 'string' && r.stdout.trim() === '')) return false;
+    }
+    return true;
   } catch { return false; }
 }
 

@@ -3916,6 +3916,17 @@ test("independent gate repair re-run: an attempt that ended in a GitHub API outa
   }
 });
 
+// B7-1a 改名：准入注解标题读侧新旧都认（写侧暂发旧名）。修前：whimwren-work-admission 标题的 API 故障注解被当成未准入，重跑被拒。
+test("B7-1a dual name: an admission annotation titled whimwren-work-admission is read like kooyumi-work-admission", async () => {
+  const message = "GitHub API /repos/o/r/pulls/452 could not be reached after 3 attempts (fetch failed)";
+  for (const title of ["kooyumi-work-admission", "whimwren-work-admission"]) {
+    const { outcome } = await repairGate([earlierAttempt(1, { notes: [{ title, message }] })]);
+    assert.deepEqual([title, outcome.admitted, outcome.verdict], [title, true, "ADMITTED"]);
+  }
+  const { outcome } = await repairGate([earlierAttempt(1, { notes: [{ title: "whimwren-admission", message }] })]);
+  assert.deepEqual([outcome.admitted, outcome.verdict], [false, "RERUN_REFUSED"]);
+});
+
 // 任务 f79929d9（PLAN-f79929d9-20261210 §B，修订 12）：Native 准入不再发，independent 来源与 either-admission 同判：本事件的托管准入
 // kooyumi-admission-verified@5164952 也认（G4 门第 2 次尝试等满 600 秒报 ADMISSION_PENDING 即因只认 Native）。来源声明与等待上限不变；
 // 门不说 runner（G4 等 independent 工作流不读它）。修前：托管准入 success 判 ADMISSION_PENDING。

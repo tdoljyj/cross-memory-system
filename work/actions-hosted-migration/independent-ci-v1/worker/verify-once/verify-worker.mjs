@@ -16,6 +16,28 @@ const SELF=fileURLToPath(import.meta.url),REPO='tdoljyj/cross-memory-system',SHA
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const IMAGE=/^(?:sha256:[a-f0-9]{64}|[a-z0-9][a-z0-9._/:\-]*@sha256:[a-f0-9]{64})$/;
 const SCANNERS={gitleaks:'/usr/bin/gitleaks',trivy:'/usr/local/bin/trivy'};
+// B7-5 container label rename (whimwren rename map): new containers carry only the whimwren.verify.*
+// labels; every cleanup inventory asks for BOTH the new and the legacy clued.verify.* label, so a
+// container written before the rename can never become a permanent orphan.
+export const VERIFY_NONCE_LABEL='whimwren.verify.nonce';
+export const VERIFY_EXECUTION_LABEL='whimwren.verify.execution';
+export const LEGACY_VERIFY_NONCE_LABEL='clued.verify.nonce';
+export const LEGACY_VERIFY_EXECUTION_LABEL='clued.verify.execution';
+// The value-less label filters: "any container that carries either nonce label" (trivy cache probe).
+export const NONCE_LABEL_FILTERS=Object.freeze([`label=${VERIFY_NONCE_LABEL}`,`label=${LEGACY_VERIFY_NONCE_LABEL}`]);
+// The exact-nonce label filters: "any container created for this nonce, under either label".
+export const nonceLabelFilters=nonce=>[`label=${VERIFY_NONCE_LABEL}=${nonce}`,`label=${LEGACY_VERIFY_NONCE_LABEL}=${nonce}`];
+// Lists the containers of a nonce under both labels. ok is true only when every query succeeded and
+// every one of them came back empty.
+export async function sweepNonceContainers(docker,nonce){
+  const outputs=[];
+  for(const filter of nonceLabelFilters(nonce)){
+    const r=await docker(['container','ls','--all','--no-trunc','--filter',filter,'--format','{{.ID}}']);
+    if(!(r&&r.code===0&&!r.timedOut&&!r.overflow&&!r.error&&typeof r.stdout==='string'))return {ok:false,outputs};
+    outputs.push(r.stdout);
+  }
+  return {ok:outputs.every(v=>v.trim()===''),outputs};
+}
 const FORBIDDEN=['github-checks','merge','deploy','host-qualification','credential-export'];
 const SUBJECT=['id','repo','pr','headSha','baseSha','claimId','fence','epoch','role','sourceManifestSha256','attempt'];
 const REQUEST=['contract','domain','observationOnly','phase','executionId','nonce','repository','ownerDecisionRef','configSha256','sourceCommit','sourceBundleSha256','sourceManifestSha256','resultKeyId','resultKeyBoundary','imageDigest','createdAt','deadline','job','admissionObservationSha256','isolationProbe','forbiddenEffects'];
@@ -107,7 +129,7 @@ export function createArguments(c,r,plan,name){
     '--restart=no','--log-driver=none','--ulimit=nofile=1024:1024','--env=NODE_OPTIONS=','--env=NODE_PATH=','--env=HOME=/scratch',...extraEnv(c).map(v=>`--env=${v}`),
     '--tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532',
     ...mounts.flatMap(([src,dst])=>['--mount',`type=bind,src=${src},dst=${dst},readonly,bind-propagation=rprivate`]),
-    `--workdir=${plan.cwd}`,'--entrypoint',plan.executable,'--label',`clued.verify.nonce=${r.nonce}`,'--label',`clued.verify.execution=${r.executionId}`,c.imageDigest,...plan.args];
+    `--workdir=${plan.cwd}`,'--entrypoint',plan.executable,'--label',`${VERIFY_NONCE_LABEL}=${r.nonce}`,'--label',`${VERIFY_EXECUTION_LABEL}=${r.executionId}`,c.imageDigest,...plan.args];
 }
 export function inspectContainer(o,c,r,plan,name,imageId){
   const h=o?.HostConfig,expected=new Map((plan.mounts??[]).map(([src,dst])=>[dst,src]));
@@ -121,7 +143,7 @@ export function inspectContainer(o,c,r,plan,name,imageId){
     scratch.length>1||scratch.some(m=>m.Destination!=='/scratch'||m.Source)||o.Mounts.length!==binds.length+scratch.length||
     !h.Tmpfs||Object.keys(h.Tmpfs).length!==1||!h.Tmpfs['/scratch']?.includes('noexec')||!h.Tmpfs['/scratch'].includes('uid=65532'))deny('CONTAINER_MOUNT_DRIFT');
   if(canonical(o.Config.Entrypoint)!==canonical([plan.executable])||canonical(o.Config.Cmd)!==canonical(plan.args)||o.Config.WorkingDir!==plan.cwd||
-    o.Config.Labels?.['clued.verify.nonce']!==r.nonce||o.Config.Labels?.['clued.verify.execution']!==r.executionId||
+    o.Config.Labels?.[VERIFY_NONCE_LABEL]!==r.nonce||o.Config.Labels?.[VERIFY_EXECUTION_LABEL]!==r.executionId||
     !(o.Config.Env??[]).every(v=>/^(PATH|NODE_VERSION|YARN_VERSION|LANG|LC_ALL|TZ|NODE_OPTIONS|NODE_PATH|HOME)=/.test(v)||extraEnv(c).includes(v))||
     ['NODE_OPTIONS=','NODE_PATH=','HOME=/scratch',...extraEnv(c)].some(expected=>(o.Config.Env??[]).filter(v=>v.split('=')[0]===expected.split('=')[0]).join('')!==expected))deny('CONTAINER_COMMAND_ENV_DRIFT');
   return {nonRoot:true,privileged:false,capDropAll:true,noNewPrivileges:true,rootfsReadOnly:true,network:'none',dockerSocketMounted:false,controlPathsMounted:false,credentialsMounted:false};
@@ -131,7 +153,7 @@ export function inspectContainer(o,c,r,plan,name,imageId){
 // and is never the production signing entry. A mock observation is not enrolled
 // in actualObservations and cannot be signed by this module.
 export async function observeUnsignedContainer(c,r,plan,docker,{signal}={}){
-  const name=`clued-verify-${r.nonce}`,startedAt=new Date().toISOString();
+  const name=`whimwren-verify-${r.nonce}`,startedAt=new Date().toISOString();
   let touched=false,containerId=null,imageId=null,state=null,attached=null,isolation=null,cleanup=false,finishedAt=null,reason=null;
   try{
     if(signal?.aborted||Date.parse(r.deadline)<=Date.now())deny('REQUEST_EXPIRED_OR_CANCELLED');
@@ -154,9 +176,11 @@ export async function observeUnsignedContainer(c,r,plan,docker,{signal}={}){
   finally{
     if(touched)try{
       const removed=await docker(['rm','--force',containerId??name]);
-      const ids=await docker(['container','ls','--all','--no-trunc','--filter',`label=clued.verify.nonce=${r.nonce}`,'--format','{{.ID}}']);
+      // Both labels are inventoried: containers created under the legacy clued.verify.nonce label
+      // (before the rename) must be swept too, or they stay as orphans forever.
+      const sweep=await sweepNonceContainers(docker,r.nonce);
       const named=await docker(['container','ls','--all','--no-trunc','--filter',`name=^/${name}$`,'--format','{{.ID}}']);
-      cleanup=[removed,ids,named].every(v=>v.code===0&&!v.timedOut&&!v.overflow&&!v.error)&&ids.stdout.trim()===''&&named.stdout.trim()==='';
+      cleanup=[removed,named].every(v=>v.code===0&&!v.timedOut&&!v.overflow&&!v.error)&&sweep.ok&&named.stdout.trim()==='';
     }catch{cleanup=false;}
   }
   return {evidenceClass:'unsigned-container-observation',startedAt,finishedAt,containerId,imageId,state,attached,isolation,cleanupConfirmed:cleanup,

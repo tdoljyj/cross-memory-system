@@ -115,3 +115,50 @@ test('K9 place：staging 推送命中 → run=false、reuse=true、reuse_source 
   const miss = await place(github({ runs: [priorRun({ conclusion: 'failure' })] }));
   assert.deepEqual([miss.run, miss.reuse], ['true', 'false']);
 });
+
+// ---- Whimwren 改名 B7-1a：暂存引用与 bot login 双认（新名 whimwren-train/*，App id 为主键、login 作兼容别名、新旧都认）。----
+const NEW_BOT = 'whimwren-admission[bot]';
+const NEW_CI_BOT = 'whimwren-ci-checks-turing-20261018[bot]';
+
+test('B7-1a 双认：新暂存分支名 whimwren-train/staging 与 staging-hosted 上、新 login 推的绿运行同样复用', async () => {
+  const a = await evaluateStagingRun(env({ GITHUB_REF: 'refs/heads/whimwren-train/staging', GITHUB_ACTOR: NEW_BOT }),
+    github({ runs: [priorRun({ head_branch: 'whimwren-train/staging', actor: { login: NEW_BOT, id: 337003645, type: 'Bot' } })] }).fetchImpl);
+  assert.equal(a.run_heavy, false, JSON.stringify(a));
+  assert.equal(a.source_branch, 'whimwren-train/staging');
+  const b = await evaluateStagingRun(env({ GITHUB_REF: 'refs/heads/whimwren-train/staging-hosted', GITHUB_ACTOR: NEW_CI_BOT }),
+    github({ runs: [priorRun({ head_branch: 'whimwren-train/staging-hosted', actor: { login: NEW_CI_BOT, type: 'Bot' } })] }).fetchImpl);
+  assert.equal(b.run_heavy, false, JSON.stringify(b));
+});
+
+test('B7-1a 双认：App id 为主键——login 不在名单里但 id 是 337003645 的 bot 仍算列车；新前缀下的相似引用仍拒', async () => {
+  const byId = await evaluateStagingRun(env(),
+    github({ runs: [priorRun({ actor: { login: 'whimwren-admission-renamed[bot]', id: 337003645, type: 'Bot' } })] }).fetchImpl);
+  assert.equal(byId.run_heavy, false, JSON.stringify(byId));
+  for (const ref of ['refs/heads/whimwren-train/staging.tmp', 'refs/heads/whimwren-train/staging-other']) {
+    const g = github();
+    const got = await evaluateStagingRun(env({ GITHUB_REF: ref }), g.fetchImpl);
+    assert.deepEqual([got.run_heavy, got.reason, g.calls.length], [true, 'push_context_not_eligible', 0], ref);
+  }
+});
+
+test('B7-1a 双认：TRAIN_LOGINS 同时列旧 login 与新 login（旧名留到 B8）', async () => {
+  const { TRAIN_LOGINS } = await import('./clued-tree-reuse.mjs');
+  for (const login of ['clued-ci-checks-turing-20261018[bot]', NEW_CI_BOT, 'clued-admission[bot]', NEW_BOT])
+    assert.ok(TRAIN_LOGINS.includes(login), login);
+});
+
+// B7-1a：evaluatePush 的 main 推送门（clued-tree-reuse.mjs:219）认新旧 login，陌生 login 拒。修前：新 login 得到 push_context_not_eligible。
+test('B7-1a dual name: evaluatePush admits a main push by the new executor login, and refuses a stranger login', async () => {
+  const { evaluatePush } = await import('./clued-tree-reuse.mjs');
+  const calls = [];
+  const down = async (url) => { calls.push(url); return reply(404, {}); };
+  for (const login of ['clued-admission[bot]', NEW_BOT]) {
+    calls.length = 0;
+    const got = await evaluatePush(env({ GITHUB_REF: 'refs/heads/main', GITHUB_ACTOR: login }), down);
+    assert.notEqual(got.reason, 'push_context_not_eligible', `${login}: ${JSON.stringify(got)}`);
+    assert.ok(calls.length > 0, `${login} reached the API reads`);
+  }
+  calls.length = 0;
+  const stranger = await evaluatePush(env({ GITHUB_REF: 'refs/heads/main', GITHUB_ACTOR: 'whimwren-stranger[bot]' }), down);
+  assert.deepEqual([stranger.run_heavy, stranger.reason, calls.length], [true, 'push_context_not_eligible', 0]);
+});
