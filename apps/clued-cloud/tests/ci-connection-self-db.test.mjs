@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import sample from './fixtures/ci-connection-self-v1.json' with { type: 'json' };
 import { digest, schedulingFixture, sha, uuid } from './ci-scheduling-stage1-fixture.mjs';
+import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 
 const responseKeys = ['binding_id', 'connection_expires_at', 'contract', 'node', 'status'];
 const nodeKeys = ['binding_generation', 'identity_fingerprint', 'name', 'node_id', 'rebind_receipt_id', 'state'];
@@ -312,5 +313,117 @@ test('定向测试准入按节点登记签发：完整迁移链和匿名 RPC', a
     }
     assert.equal((await f.admin.query(`select relrowsecurity v from pg_class
       where oid='clued_private.ci_targeted_admissions_v1'::regclass`)).rows[0].v, true);
+  });
+});
+
+test('被轮换替换的节点 CI 连接：宽限到点清扫后经节点续期换新，须 Owner 当次批准', async t => {
+  const f = await schedulingFixture();
+  t.after(() => f.close());
+  await setWorkerGatewayCaller(f.gateway);
+  const caller = await f.connect('anon');
+  const scope = 'project:' + f.project;
+  const sql = async (q, args) => (await f.admin.query(q, args)).rows[0];
+  const issue = async label => {
+    const preview = await f.native('clued_headless_binding_confirmation_issue_v1', { label, days: 30,
+      selected: [{ resource_kind: 'scope', resource_id: scope, environment: 'canonical', actions: ['read'] }] });
+    assert.equal(preview.status, 'issued');
+    return f.committed(await f.native('clued_headless_binding_issue_v1', {
+      confirmation_token: preview.confirmation_token, view_digest: preview.view_digest }));
+  };
+  const node = async label => {
+    const binding = await issue(label);
+    const n = f.committed(await f.native('clued_ci_node_registration_v1', {
+      ...f.registration(), name: label, binding_id: binding.binding_id }));
+    await f.approve(n.node_id);
+    const { identity_fingerprint } = await sql('select identity_fingerprint from clued_private.ci_nodes_v1 where node_id=$1', [n.node_id]);
+    return { id: n.node_id, binding, identity_fingerprint };
+  };
+  // 直调数据库续期函数（节点签名由 Worker 验，这里不经 Worker）。next 为 null 是探询，否则是带新令牌的续期。
+  const send = async (n, next = null) => (await f.gateway.query(`select public.clued_ci_connection_renew_v1(
+      $1::jsonb || jsonb_build_object('issued_at', to_char(statement_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+    ) v`, [{ contract: 'clued.ci-connection-renew/1', kind: 'ci', project_id: f.project, node_id: n.id,
+    identity_fingerprint: n.identity_fingerprint, old_binding_id: n.binding.binding_id, old_token_hash: digest(n.binding.token),
+    generation: 1, new_token_hash: next === null ? null : digest(next) }])).rows[0].v;
+  // 修后连接页的轮换拒绝节点连接，这里按签发迁移写的同三处造出"已被轮换"：退役行、截短授权、headless_replaced 审计。
+  const rotate = async (n, label) => {
+    const heir = await issue(label);
+    const receipt = await sql(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
+      values($1,$2,'global','binding_role_set','binding_role','fixture',1,'{}') returning id`, [f.user, heir.binding_id]);
+    await sql(`insert into clued_private.binding_retirements_v1(binding_id,owner_id,replaced_by,retire_at,receipt_id)
+      values($1,$2,$3,clock_timestamp()+interval '1 hour',$4)`, [n.binding.binding_id, f.user, heir.binding_id, receipt.id]);
+    await sql(`update clued_private.authorizations_v12 set expires_at=least(expires_at,clock_timestamp()+interval '1 hour')
+      where binding_id=$1`, [n.binding.binding_id]);
+    await sql(`insert into clued_private.authorization_audit_v12(owner_id,binding_id,request_id,operation,version,selected)
+      values($1,$2,null,'headless_replaced',null,$3)`, [f.user, n.binding.binding_id, { replaced_by: heir.binding_id }]);
+    return heir;
+  };
+  const retire = async n => {
+    await sql("update clued_private.binding_retirements_v1 set retire_at=clock_timestamp()-interval '1 second' where binding_id=$1", [n.binding.binding_id]);
+    await sql("update clued_private.authorizations_v12 set expires_at=clock_timestamp()-interval '1 second' where binding_id=$1", [n.binding.binding_id]);
+    await sql('select clued_private.binding_expiry_sweep_v1()');
+  };
+
+  const first = await node('rotated-node');
+  const heir = await rotate(first, 'rotated-node-heir');
+
+  await t.test('1 宽限未到：被轮换的连接不能续期', async () => {
+    const refused = await send(first);
+    assert.deepEqual([refused.status, refused.error_code], ['rejected', 'RENEW_BINDING_UNAVAILABLE']);
+  });
+
+  await t.test('2 宽限到点清扫后：探询可用，续期待 Owner 当次批准，批准后换新连接、代次加一、来源到期跟随新连接', async () => {
+    await retire(first);
+    const probe = await send(first);
+    assert.equal(probe.status, 'ok', JSON.stringify(probe));
+    assert.equal(probe.binding_id, first.binding.binding_id);
+    const token = 'clued_bnd_' + uuid();
+    const pending = await send(first, token);
+    assert.equal(pending.status, 'pending_approval', JSON.stringify(pending));
+    const note = (await sql('select agent_note from clued_private.owner_requests_v1 where id=$1', [pending.request_id])).agent_note;
+    assert.match(note, /被轮换替换/);
+    assert.ok(note.includes(heir.binding_id) && note.includes('仍有效'), note);
+    const approved = await f.native('clued_owner_grant_confirmation_issue_v1', { request_id: pending.request_id, choice: 'once' });
+    assert.equal(approved.status, 'issued', JSON.stringify(approved));
+    f.committed(await f.native('clued_owner_grant_v1', { confirmation_token: approved.confirmation_token, view_digest: approved.view_digest }));
+    const done = await send(first, token);
+    assert.equal(done.status, 'committed', JSON.stringify(done));
+    assert.equal(done.binding_generation, 2);
+    assert.notEqual(done.binding_id, first.binding.binding_id);
+    const lifetime = (await sql('select expires_at from clued_private.authorizations_v12 where binding_id=$1', [done.binding_id])).expires_at;
+    const sources = (await f.admin.query('select expires_at from clued_private.authorization_sources_v2 where binding_id=$1', [done.binding_id])).rows;
+    assert.ok(sources.length > 0);
+    for (const s of sources) assert.equal(s.expires_at.getTime(), lifetime.getTime());
+    const self = (await caller.query('select public.clued_ci_connection_self_v1($1,$2) v', [digest(token), JSON.stringify({ scope })])).rows[0].v;
+    assert.deepEqual([self.status, self.binding_id, self.node.binding_generation], ['ok', done.binding_id, 2]);
+  });
+
+  await t.test('3 常设决定在时：未被轮换的过期连接自动续期，被轮换的仍待 Owner 批准', async () => {
+    const decision = '26490bf6' + uuid().slice(8);
+    await sql(`insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status,
+      record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
+      values($1,$2,'Renew','Fixture only','project',$3,'decision','active',1,'active',$4,'{"rationale":"Fixture"}','{}','{}','user_explicit','Owner confirmed')`,
+    [decision, f.user, f.project, 'project:' + f.project]);
+    await sql('insert into clued_private.ci_renew_standing_decision_v1(decision_id) values($1)', [decision]);
+    const plain = await node('expired-node');
+    await sql("update clued_private.authorizations_v12 set expires_at=clock_timestamp()-interval '1 second' where binding_id=$1", [plain.binding.binding_id]);
+    await sql('select clued_private.binding_expiry_sweep_v1()');
+    const automatic = await send(plain, 'clued_bnd_' + uuid());
+    assert.equal(automatic.status, 'committed', JSON.stringify(automatic));
+    assert.equal((await sql('select automatic from clued_private.ci_connection_renewals_v1 where receipt_id=$1', [automatic.receipt_id])).automatic, true);
+    const rotated = await node('rotated-with-decision');
+    await rotate(rotated, 'rotated-with-decision-heir');
+    await retire(rotated);
+    const pending = await send(rotated, 'clued_bnd_' + uuid());
+    assert.equal(pending.status, 'pending_approval', JSON.stringify(pending));
+  });
+
+  await t.test('4 被轮换后又被显式吊销的连接不能换新', async () => {
+    const revoked = await node('rotated-then-revoked');
+    await rotate(revoked, 'rotated-then-revoked-heir');
+    await retire(revoked);
+    await sql(`insert into clued_private.authorization_audit_v12(owner_id,binding_id,request_id,operation,version,selected)
+      values($1,$2,null,'revoked',null,'{}')`, [f.user, revoked.binding.binding_id]);
+    const refused = await send(revoked);
+    assert.deepEqual([refused.status, refused.error_code], ['rejected', 'CI_REBIND_OLD_REVOCATION_UNSAFE']);
   });
 });

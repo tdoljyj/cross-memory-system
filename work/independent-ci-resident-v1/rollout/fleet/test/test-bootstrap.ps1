@@ -991,6 +991,92 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
   Throws { Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $write } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_500_POSTGREST_57014' 'lifecycle:delist-rpc-error-reports-codes'
   Yes ($wire.attempts -eq 1) 'lifecycle:delist-sends-once'
 
+  # A dead installed connection (task 98440358): one exchange through the node's own renewal, one more self read, never a loop.
+  Case 'lifecycle:dead-connection-exchange' {
+    $siteFixture = @{ scope = 'global'; supabaseUrl = 'https://fixture.supabase.co'; publishableKey = 'sb_publishable_fixture' }
+    $dead401 = 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_401_POSTGREST_42501'
+    $dead403 = 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_403_POSTGREST_42501'
+    $attempt = {
+      param([string[]]$selfAnswers, $exchangeAnswer, [string]$aclRefusal = '', $installedSite = $siteFixture)
+      $seen = @{ self = 0; exchange = 0; fingerprints = 0 }
+      function Read-FleetConnectionJson([string]$file) { $installedSite }
+      function Get-FleetConnectionCarrier([string]$path) { @{} }
+      function Get-Acl([string]$LiteralPath, $ErrorAction) { 'acl' }
+      function Get-LocalUser([string]$Name, $ErrorAction) { @{ SID = @{ Value = 'S-1-5-21-1-2-3-1001' } } }
+      function Assert-FleetMaintenanceCarrierAcl($acl, [string]$controller) { if ($aclRefusal) { throw $aclRefusal } }
+      function Get-FleetCarrierFingerprint([string]$node, [string]$tool, [string]$kind, [string]$file) {
+        $seen.fingerprints++; ([string]$seen.fingerprints) * 64
+      }
+      function Invoke-FleetNodeRpc($Connection, $Rpc, $InputData) {
+        $answer = $selfAnswers[[Math]::Min($seen.self, $selfAnswers.Count - 1)]; $seen.self++
+        if ($answer -cne 'ok') { throw $answer }
+        @{ status = 'ok'; contract = 'clued.ci.connection-self/1'; binding_id = 'binding-' + $Connection.authHash.Substring(0, 1)
+           node = @{ node_id = 'node-fixture'; binding_generation = 2 } }
+      }
+      function Invoke-FleetConnectionExchange([string]$controller) { $seen.exchange++; $exchangeAnswer }
+      $outcome = @{ result = $null; thrown = $null; seen = $seen }
+      try { $outcome.result = Connect-FleetMaintenance $siteFixture $null 'node.exe' 'tool.mjs' } catch { $outcome.thrown = [string]$_.Exception.Message }
+      $outcome
+    }
+    $healed = & $attempt @($dead401, 'ok') $null
+    Yes ($null -eq $healed.thrown -and $healed.seen.exchange -eq 1 -and $healed.seen.self -eq 2 -and
+      (Get-Key $healed.result 'authHash') -ceq ('2' * 64) -and (Get-Key $healed.result 'bindingId') -ceq 'binding-2') (
+      'lifecycle:dead-connection-exchanges-once-then-reconnects (got: ' + $healed.thrown + ')')
+    $still = & $attempt @($dead401) $null
+    Yes ($still.thrown -ceq $dead401 -and $still.seen.exchange -eq 1 -and $still.seen.self -eq 2) (
+      'lifecycle:dead-connection-still-dead-reports-original-code (exchange: ' + $still.seen.exchange + '; self: ' + $still.seen.self + '; got: ' + $still.thrown + ')')
+    $waiting = & $attempt @($dead401) 'RENEW_PENDING_APPROVAL'
+    Yes ($waiting.thrown -ceq 'RENEW_PENDING_APPROVAL' -and $waiting.seen.exchange -eq 1 -and $waiting.seen.self -eq 2) (
+      'lifecycle:dead-connection-reports-the-exchange-code (got: ' + $waiting.thrown + ')')
+    $raced = & $attempt @($dead401, 'ok') 'RENEW_INTENT_CHANGED'
+    Yes ($null -eq $raced.thrown -and $raced.seen.exchange -eq 1 -and $raced.seen.self -eq 2) (
+      'lifecycle:dead-connection-reconnects-even-when-exchange-refused (got: ' + $raced.thrown + ')')
+    $forbidden = & $attempt @($dead403, 'ok') $null
+    Yes ($null -eq $forbidden.thrown -and $forbidden.seen.exchange -eq 1) ('lifecycle:dead-connection-403-exchanges-too (got: ' + $forbidden.thrown + ')')
+    foreach ($other in @('FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_401_POSTGREST_PGRST301', 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_500_POSTGREST_57014',
+        'FLEET_MAINTENANCE_REQUEST_FAILED')) {
+      $kept = & $attempt @($other) $null
+      Yes ($kept.thrown -ceq $other -and $kept.seen.exchange -eq 0 -and $kept.seen.self -eq 1) ('lifecycle:other-failure-never-exchanges-' + $other)
+    }
+    $aclCase = & $attempt @('ok') $null 'FLEET_MAINTENANCE_CARRIER_ACL_REFUSED'
+    Yes ($aclCase.thrown -ceq 'FLEET_MAINTENANCE_CARRIER_ACL_REFUSED' -and $aclCase.seen.exchange -eq 0 -and $aclCase.seen.self -eq 0) 'lifecycle:acl-refusal-never-exchanges'
+    $endpoint = & $attempt @('ok') $null '' @{ scope = 'global'; supabaseUrl = 'https://other.supabase.co'; publishableKey = 'sb_publishable_fixture' }
+    Yes ($endpoint.thrown -ceq 'FLEET_MAINTENANCE_ENDPOINT_REFUSED' -and $endpoint.seen.exchange -eq 0 -and $endpoint.seen.self -eq 0) 'lifecycle:endpoint-refusal-never-exchanges'
+  }
+
+  # Ring 5: a leftover companion supervisor is ended by its exact image path before the writers are checked.
+  Case 'lifecycle:residual-supervisor' {
+    if (-not (Get-Command Stop-FleetResidualSupervisors -ErrorAction SilentlyContinue)) { throw 'Stop-FleetResidualSupervisors is missing' }
+    $supervisor = Join-Path $FleetResources.ciRoot 'resident\bin\CluedCompanionSupervisor.exe'
+    $ended = New-Object Collections.Generic.List[int]
+    $running = @(
+      @{ ProcessId = 11; ExecutablePath = $supervisor },
+      @{ ProcessId = 12; ExecutablePath = $supervisor.ToUpperInvariant() },
+      @{ ProcessId = 13; ExecutablePath = 'D:\elsewhere\CluedCompanionSupervisor.exe' },
+      @{ ProcessId = 14; ExecutablePath = $null }
+    )
+    function Get-CimInstance($ClassName, $ErrorAction) { $running }
+    function Stop-Process($Id, [switch]$Force, $ErrorAction) { $ended.Add([int]$Id) }
+    function Get-FleetServices { @() }
+    function Get-FleetTasks { @() }
+    function Assert-FleetWindowsWritersStopped { }
+    Stop-FleetWindowsWriters
+    Yes (($ended -join ',') -ceq '11,12') ('lifecycle:residual-supervisor-ends-exact-image-only (got: ' + ($ended -join ',') + ')')
+  }
+
+  # The exchange compiles and runs only files of this package; each must exist in the tree, and the one-shot runner is found once.
+  Case 'lifecycle:connection-exchange-inputs' {
+    if (-not (Get-Command Get-FleetConnectionExchangeInputs -ErrorAction SilentlyContinue)) { throw 'Get-FleetConnectionExchangeInputs is missing' }
+    $exchangeInputs = Get-FleetConnectionExchangeInputs
+    foreach ($name in @('broker', 'scm', 'handshake', 'profile', 'contract', 'installer')) {
+      Yes (Test-Path -LiteralPath $exchangeInputs[$name] -PathType Leaf) ('lifecycle:connection-exchange-input-present-' + $name)
+    }
+    $runnerTokens = $null; $runnerErrors = $null
+    $installerAst = [Management.Automation.Language.Parser]::ParseFile($exchangeInputs['installer'], [ref]$runnerTokens, [ref]$runnerErrors)
+    Yes (@($installerAst.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+      $n.Name -ceq 'Invoke-AsSystemOnce' }, $true)).Count -eq 1) 'lifecycle:connection-exchange-runner-found-once'
+  }
+
   $probe = @{ denied = $true; at = [DateTimeOffset]::Parse('2026-11-29T00:00:00Z') }
   function Read-FleetConnectionJson {
     if ($probe.denied) { throw [UnauthorizedAccessException]::new('fixture probe is unreadable') }

@@ -96,6 +96,15 @@ function Assert-FleetWindowsWritersStopped {
   }
 }
 
+# A companion supervisor that outlived its service keeps files of the product open. It is ended by its exact image path under
+# the product's own root, never by name.
+function Stop-FleetResidualSupervisors {
+  $image = Join-Path $FleetResources.ciRoot 'resident\bin\CluedCompanionSupervisor.exe'
+  foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction Stop)) {
+    if ([string]$process.ExecutablePath -ieq $image) { Stop-Process -Id $process.ProcessId -Force -ErrorAction Stop }
+  }
+}
+
 function Stop-FleetWindowsWriters {
   $services = @(Get-FleetServices)
   foreach ($service in $services) { Assert-FleetServiceOwnership $service }
@@ -111,6 +120,7 @@ function Stop-FleetWindowsWriters {
       Stop-Service -Name $service.Name -ErrorAction Stop
     }
   }
+  Stop-FleetResidualSupervisors
   $clock = [Diagnostics.Stopwatch]::StartNew()
   do {
     try { Assert-FleetWindowsWritersStopped; return }
@@ -290,6 +300,86 @@ function Assert-FleetMaintenanceCarrierAcl($acl, [string]$controller) {
       }).Count) { throw 'FLEET_MAINTENANCE_CARRIER_ACL_REFUSED' }
 }
 
+# One self read. A connection the server no longer accepts (revoked or expired: 42501 over HTTP 401 or 403) is named
+# FLEET_MAINTENANCE_CONNECTION_DEAD and keeps its original code; every other failure passes through unchanged.
+function Invoke-FleetMaintenanceSelf($connection) {
+  try { Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope} }
+  catch {
+    $code = [string]$_.Exception.Message
+    if ($code -cnotmatch '\AFLEET_MAINTENANCE_REQUEST_FAILED_HTTP_40[13]_POSTGREST_42501\z') { throw }
+    $dead = [Exception]::new('FLEET_MAINTENANCE_CONNECTION_DEAD')
+    $dead.Data['FleetOriginalCode'] = $code
+    throw $dead
+  }
+}
+
+# What the one-time exchange compiles and runs, all from this package: the broker source and its three Source v2 files, the
+# renewal contract, and the installer that defines the one-shot LocalSystem runner.
+function Get-FleetConnectionExchangeInputs {
+  $v2 = Join-Path $PSScriptRoot '..\..\..\actions-hosted-migration\independent-ci-v1\src\resident-v2\windows'
+  [ordered]@{
+    broker = Join-Path $PSScriptRoot '..\..\windows\SwapBroker.cs'
+    scm = Join-Path $v2 'ResidentScmV2.cs'
+    handshake = Join-Path $v2 'ScmPidHandshakeV2.cs'
+    profile = Join-Path $v2 'NodeProfileV2.cs'
+    contract = Join-Path $PSScriptRoot '..\..\..\..\apps\clued-cloud\worker\ci-connection-renew.contract.json'
+    installer = Join-Path $PSScriptRoot '..\..\windows\install-resident.ps1'
+  }
+}
+
+# The installed CI connection no longer works. Ask the server for its successor once, as LocalSystem, through the broker's own
+# renewal transaction (signed by the node identity key, proved by the old token). Returns $null when the files may now hold a
+# new connection or when this process may not try (not elevated); otherwise the code that stopped it. While the Owner's
+# approval is pending the request id is printed once and the same request is asked again at the server's interval; a different
+# request id ends the wait.
+function Invoke-FleetConnectionExchange([string]$controller) {
+  $elevated = (New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+  if (-not $elevated) { return $null }
+  $inputs = Get-FleetConnectionExchangeInputs
+  $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
+  $compiler = $fw + 'csc.exe'
+  foreach ($path in @($inputs.Values) + @($compiler)) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 'FLEET_CONNECTION_EXCHANGE_SOURCE_MISSING' }
+  }
+  $tokens = $null; $errors = $null
+  $ast = [Management.Automation.Language.Parser]::ParseFile($inputs['installer'], [ref]$tokens, [ref]$errors)
+  $runner = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -ceq 'Invoke-AsSystemOnce' }, $true))
+  if ($errors.Count -or $runner.Count -ne 1) { return 'FLEET_CONNECTION_EXCHANGE_SOURCE_MISSING' }
+  . ([scriptblock]::Create($runner[0].Extent.Text))
+  $dir = Join-Path 'C:\Windows\Temp' ('clued-exchange-' + [Guid]::NewGuid().ToString('N'))
+  $security = New-Object Security.AccessControl.DirectorySecurity
+  $security.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+  [void][IO.Directory]::CreateDirectory($dir, $security)
+  try {
+    $exe = Join-Path $dir 'SwapBroker.exe'
+    $contract = Join-Path $dir 'ci-connection-renew.contract.json'
+    Copy-Item -LiteralPath $inputs['contract'] -Destination $contract -ErrorAction Stop
+    & $compiler /nologo /noconfig /target:exe /optimize+ ("/out:" + $exe) @("/reference:$($fw)System.dll", "/reference:$($fw)System.Core.dll",
+      "/reference:$($fw)System.ServiceProcess.dll", "/reference:$($fw)System.Web.Extensions.dll") $inputs['broker'] $inputs['scm'] $inputs['handshake'] $inputs['profile'] | Out-Null
+    if ($LASTEXITCODE -ne 0) { return 'FLEET_CONNECTION_EXCHANGE_COMPILE_FAILED' }
+    $request = $null
+    do {
+      $run = Invoke-AsSystemOnce $exe @('--renew-ci-once', $controller, $contract)
+      $code = 'FLEET_CONNECTION_EXCHANGE_UNREADABLE'; $grant = ''; $seconds = 0
+      try {
+        $answer = [string]$run.stdout | ConvertFrom-Json -ErrorAction Stop
+        if ([string]$answer.contract -ceq 'clued.independent-ci.reinstall-renew/1') {
+          $code = $answer.code; $grant = [string]$answer.grantRequestId; $seconds = [int]$answer.retryAfterSeconds
+        }
+      } catch { $code = 'FLEET_CONNECTION_EXCHANGE_UNREADABLE' }
+      if ($null -eq $code) { return $null }
+      if ([string]$code -cne 'RENEW_PENDING_APPROVAL' -or $seconds -lt 1 -or -not $grant -or ($request -and $grant -cne $request)) { return [string]$code }
+      if (-not $request) {
+        $request = $grant
+        Write-Host ('FLEET_CONNECTION_EXCHANGE_PENDING request=' + $grant + ' retry_seconds=' + $seconds)
+      }
+      Start-Sleep -Seconds $seconds
+    } while ($true)
+  } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [string]$tool) {
   $installed = Read-FleetConnectionJson (Join-Path $FleetResources.ciRoot 'resident\record\installation.json')
   $site = if ($installed) { $installed } else { $carriedSite }
@@ -305,7 +395,20 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
     scope = $site['scope']; supabaseUrl = $site['supabaseUrl']; publishableKey = $site['publishableKey']
     authHash = Get-FleetCarrierFingerprint $nodeExe $tool 'ci-rpc' $file
   }
-  $self = Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope}
+  $self = $null
+  try { $self = Invoke-FleetMaintenanceSelf $connection }
+  catch {
+    if ([string]$_.Exception.Message -cne 'FLEET_MAINTENANCE_CONNECTION_DEAD') { throw }
+    # Exchange once, read the token file again, ask once more. Still dead: the exchange's code when it has one, else the original.
+    $original = [string]$_.Exception.Data['FleetOriginalCode']
+    $exchange = Invoke-FleetConnectionExchange $controller
+    $connection.authHash = Get-FleetCarrierFingerprint $nodeExe $tool 'ci-rpc' $file
+    try { $self = Invoke-FleetMaintenanceSelf $connection }
+    catch {
+      if ([string]$_.Exception.Message -cne 'FLEET_MAINTENANCE_CONNECTION_DEAD') { throw }
+      throw $(if ($exchange) { $exchange } else { $original })
+    }
+  }
   $registered = Get-Key $self 'node'
   if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'clued.ci.connection-self/1' -or
       $null -eq $registered) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }

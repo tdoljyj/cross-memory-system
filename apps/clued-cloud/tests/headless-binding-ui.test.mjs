@@ -202,6 +202,20 @@ test('a replaced Binding shows when it retires, cannot be rotated again, and can
   assert.deepEqual(f.nodes('button', legacy).map(n => f.text(n)), ['撤销']);
 });
 
+test('a node connection has no rotate button and says how it is replaced', async t => {
+  const f = fixture(); t.after(() => f.unmount());
+  await open(f, [{ ...ROWS[0], node_use: 'ci' }, { ...ROWS[0], binding_id: 'b-plain', node_use: null }]);
+  const articles = f.nodes('article');
+  const node = articles.find(a => f.text(a).includes('b-head'));
+  const plain = articles.find(a => f.text(a).includes('b-plain'));
+  const buttons = a => f.nodes('button', a).map(n => f.text(n));
+  assert.ok(!buttons(node).includes('轮换为新令牌'));
+  assert.ok(buttons(node).includes('撤销'));
+  assert.ok(f.text(node).includes('由节点自续期或 Owner 换绑更换'));
+  assert.ok(buttons(plain).includes('轮换为新令牌'));
+  assert.ok(!f.text(plain).includes('由节点自续期或 Owner 换绑更换'));
+});
+
 test('revoking a legacy Binding uses its own RPC and warns about its roles', async t => {
   const f = fixture(); t.after(() => f.unmount());
   await open(f);
