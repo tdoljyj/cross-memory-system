@@ -779,6 +779,12 @@ test('refresh downscoping cannot retain write capability in encrypted applicatio
     assert.equal(f.calls.some(c => c.name === 'whimwren_mcp_projection_rebuild' || c.name === 'whimwren_mcp_full_global_reconcile'), false);
   } finally { globalThis.fetch = originalFetch; }
 });
+// Past the scope gate a write must be complete to reach the database (Task f0be28e2).
+const recordWrite = (token) => ({ ...call(token, 'clued_record_mutate'),
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_record_mutate', arguments: {
+    operation: 'update', scope: 'global', id: '00000000-0000-4000-8000-000000000001', base_version: 1, record_type: 'task',
+    record_schema_version: 1, lifecycle_status: 'active', idempotency_key: 'fixture:live-scopes', authority: 'observed',
+    confidence_reason: 'fixture', mutation: {} } } }) });
 test('a connection the Owner widened uses its live scopes without reconnecting; a reduced one loses them', async () => {
   const f = fixture(); try {
     f.grantScopes.splice(0, f.grantScopes.length, 'context:read');
@@ -795,14 +801,14 @@ test('a connection the Owner widened uses its live scopes without reconnecting; 
     assert.equal(f.calls.some(c => c.name === 'whimwren_record_mutate'), false);
     // After approval the database reports write on the same connection: the same token passes the gateway.
     for (const row of f.bindings.values()) row.scopes = ['context:read', 'context:write'];
-    await f.run('/mcp', call(token.access_token, 'clued_record_mutate'));
+    await f.run('/mcp', recordWrite(token.access_token));
     assert.equal(f.calls.some(c => c.name === 'whimwren_record_mutate'), true);
     // A refreshed token that keeps the whole grant follows the live scopes too.
     const refreshed = await f.run('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token.refresh_token, client_id: id, resource }) });
     assert.equal(refreshed.status, 200, await refreshed.clone().text());
     const renewed = await refreshed.json();
     const before = f.calls.filter(c => c.name === 'whimwren_record_mutate').length;
-    await f.run('/mcp', call(renewed.access_token, 'clued_record_mutate'));
+    await f.run('/mcp', recordWrite(renewed.access_token));
     assert.equal(f.calls.filter(c => c.name === 'whimwren_record_mutate').length, before + 1);
     // When the Owner reduces the connection, the live scopes win over the token's.
     for (const row of f.bindings.values()) row.scopes = [];

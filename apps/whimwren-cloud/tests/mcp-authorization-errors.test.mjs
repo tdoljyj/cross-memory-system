@@ -17,12 +17,17 @@ const request = token => new Request('https://clued.example/mcp', {
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_project_list', arguments: { limit: 10 } } }),
 });
 
+// A complete write to an existing record: an incomplete one is refused before the database decides on permission (Task f0be28e2).
+const existingRecordWrite = { operation: 'update', scope: 'global', id: '00000000-0000-4000-8000-000000000001', base_version: 1,
+  record_type: 'task', record_schema_version: 1, lifecycle_status: 'active', idempotency_key: 'fixture:permission-refusal',
+  authority: 'observed', confidence_reason: 'fixture', mutation: {} };
+
 function mutateRequest(token = 'whimwren_bnd_isolated-fixture') {
   return new Request('https://clued.example/mcp', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 19, method: 'tools/call', params: {
-      name: 'whimwren_record_mutate', arguments: { operation: 'update', scope: 'global' },
+      name: 'whimwren_record_mutate', arguments: existingRecordWrite,
     } }),
   });
 }
@@ -240,7 +245,7 @@ test('a missing context or action is a tool error that says what to request (Per
       globalThis.fetch = async url => new URL(url).pathname === '/rest/v1/rpc/whimwren_authorization_status_v12'
         ? Response.json({ active: true })
         : Response.json({ code: '42501', message }, { status: 401 });
-      const response = await handle(mutate({ operation: 'update', scope: `project:${project}` }), recordsEnv);
+      const response = await handle(mutate({ ...existingRecordWrite, scope: `project:${project}` }), recordsEnv);
       assert.equal(response.status, 200);
       assert.equal(response.headers.has('www-authenticate'), false);
       const { id, result } = await response.json();
@@ -256,7 +261,7 @@ test('a missing context or action is a tool error that says what to request (Per
       assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     }
     globalThis.fetch = async () => Response.json({ code: '42501', message: 'resource_action_not_authorized' }, { status: 401 });
-    const close = (await (await handle(mutate({ operation: 'close', scope: 'global' }), recordsEnv)).json()).result;
+    const close = (await (await handle(mutate({ ...existingRecordWrite, operation: 'close', lifecycle_status: 'completed' }), recordsEnv)).json()).result;
     assert.deepEqual(close.structuredContent.error.suggested_request.resources, ['permission:global/close']);
     // Project lifecycle is not a connection.permission resource: no suggestion is guessed.
     const projects = (await (await handle(request('whimwren_bnd_isolated-fixture'), env)).json()).result;
@@ -536,7 +541,8 @@ test('record validation projection discards values, raw diagnostics and caller-s
       { field: 'mutation.content', error: recordInput.mutation.content }],
     create_contract: { type_specific_fields: recordInput.mutation, secret: 'secret' } }, { status: 422 });
   try {
-    const error = await recordRejection({ ...recordInput, operation: 'update', base_version: 1 });
+    const error = await recordRejection({ ...recordInput, operation: 'update', base_version: 1, user_confirmed: true,
+      id: '00000000-0000-4000-8000-000000000001' });
     assert.deepEqual(error.missing_fields, ['source_unavailable_reason']);
     assert.deepEqual(error.invalid_fields, [{ field: 'user_confirmed', error: 'authority_escalation_forbidden' }]);
     assert.equal(JSON.stringify(error).includes('secret'), false);
@@ -563,7 +569,8 @@ test('record transport preserves message-only 422, authentication, authorization
     }
     globalThis.fetch = async () => Response.json(
       { code: '42501', message: 'lifecycle_action_cannot_edit_record_content' }, { status: 401 });
-    const response = await handle(recordRequest({ ...recordInput, operation: 'close' }), recordEnv);
+    const response = await handle(recordRequest({ ...existingRecordWrite, operation: 'close',
+      lifecycle_status: 'completed', source_refs: [] }), recordEnv);
     assert.equal(response.status, 200);
     const { result } = await response.json();
     assert.equal(result.isError, true);
