@@ -67,7 +67,7 @@ git grep -l -F "gitleaksignore" -- .github scripts config apps tests kernel
 
 ## 4. `artifacts/whimwren-two-level-snapshots/**`（原 `artifacts/clued-two-level-snapshots/**`）
 
-**已改名**：Owner 2027-01-01 定了剩下的旧名接着清完，记忆发布的快照和现行指针 `current.json` 挪到 `artifacts/whimwren-two-level-snapshots/`，只换目录，文件字节不变。一个 PR 放不下全部文件（上限 3000 条路径，一次改名算两条），所以分两次挪：第一次挪 `current.json`、`m2/` 和两份快照，剩下两份快照随后挪。挪完之前 `scripts/verify-memory-publication.mjs` 两个目录都查。
+**已改名**：Owner 2027-01-01 定了剩下的旧名接着清完，记忆发布的快照和现行指针 `current.json` 挪到 `artifacts/whimwren-two-level-snapshots/`，只换目录，文件字节不变。一个 PR 放不下全部文件（上限 3000 条路径，一次改名算两条），所以分两次挪完，旧目录已不存在。
 
 **仍不改的**：快照文件里的内容（例如 manifest 里的合约名），它们被快照号和清单按原字节钉住。
 

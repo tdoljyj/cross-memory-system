@@ -37,7 +37,7 @@
 | `memory/**` | 现行记忆导出：`sync-memory.py` 和已装客户端按这个路径取，挪不动。 |
 | `apps/{clued,whimwren}-cloud/supabase/migrations/**` | 已应用的数据库迁移：新库重放的唯一现行链，迁移账本、本地迁移、生产 schema 校验和发布流程都按 `supabase/migrations` 路径读；生产库按文件逐个校验字节。 |
 | `.gitleaksignore` | 按历史提交和路径记下的指纹，gitleaks 只在仓库根按文件名读它；改了就对不上旧提交。 |
-| `artifacts/clued-two-level-snapshots/**` | 记忆发布的现行指针（`memory-publication-gate.yml:7` 在读），不是历史证据，不能挪。 |
+| `artifacts/whimwren-two-level-snapshots/**` | 记忆发布的现行指针（`memory-publication-gate.yml:7` 在读），不是历史证据，不能挪。 |
 | `development/projections/multitrack/**` | 有现行 CI 在读（`development/projections/**` 其余部分属后面的 B8-A3）。 |
 | `scripts/ci/clued-*-sources.json` 等 10 个 | 现行门禁在读（`git grep -l` 命中 55 个现行文件），钉住历史工作流原文与旧 blob 哈希，挪不动；见 `config/whimwren-rename-map.json` 的 `keep-ci-pinned-histories` 行，具体为：`scripts/ci/clued-control-workflow-sources.json`、`clued-production-publisher-sources.json`、`clued-gated-proof-profiles.json`、`clued-gated-proof-role-specs.json`、`clued-merge-reconcile-source.json`、`clued-handover-external-source-pins.json`、`clued-non-pr-control-sources.json`、`clued-publisher-qualification-sources.json`、`clued-standard-runner-actor-sources.json`、`clued-reader-budget-cache.test.mjs`（都在 `scripts/ci/` 下）。 |
 

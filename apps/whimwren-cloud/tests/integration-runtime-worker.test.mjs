@@ -310,11 +310,9 @@ test('T-W-2 flag off: bootstrap carries no integration_runtime key; /v1/integrat
         states: ['INSTALL_PENDING', 'INSTALLED', 'AUTH_PENDING', 'VERIFYING', 'ACTIVE', 'DEGRADED', 'BLOCKED', 'REAUTH_REQUIRED',
           'INCOMPATIBLE', 'REVOKED'],
       });
-      // the flag adds exactly that one key: with it removed the document matches flag off, apart from mcp_tools,
-      // whose manifest counts the integration tools the flag registers.
+      // the flag adds exactly that one key: with it removed the document is byte-identical to flag off
       delete on.capabilities.integration_runtime;
-      const offDoc = JSON.parse(off); delete on.mcp_tools; delete offDoc.mcp_tools;
-      assert.equal(JSON.stringify(on), JSON.stringify(offDoc), pathname);
+      assert.equal(JSON.stringify(on), off, pathname);
     }
     const viaTool = await callTool(production, 'clued_agent_bootstrap');
     assert.equal('integration_runtime' in JSON.parse(viaTool.body.result.content[0].text).capabilities, false);

@@ -4,7 +4,7 @@ The public domain is `whimwren.com`. Generated installation links use the
 `https://whimwren.com` route, which is also the only upstream as of 489152fa B8.
 The upstream OAuth identity never follows the public display name.
 
-Repository source for the `whimwren-connect` Worker (predecessor `clued-connect`). `captured-source.json` records the production source version and hashes captured from the predecessor (its `source` section is history and stays unchanged) and the current candidate's revision and module hash; the Worker keeps its KV namespace and protocol IDs.
+Repository source for the `whimwren-connect` Worker. `captured-source.json` records the production source version and hashes captured from the predecessor (its `source` section is history and stays unchanged) and the current candidate's revision and module hash; the Worker keeps its KV namespace and protocol IDs.
 
 The candidate uses Whimwren branding and generates public links at `https://whimwren.com/connect`. New requests pin their server-configured `upstream_origin` and `upstream_resource`; `WHIMWREN_UPSTREAM_ORIGIN` defaults to `https://whimwren.com`, the only trusted upstream. 489152fa B8 retired the two legacy issuers (no longer routed or issuers, see `apps/whimwren-cloud/worker/oauth-origin.mjs`): a configuration or a stored record that names one fails closed before anything is forwarded. A request record written before the upstream fields existed has no pinned audience and uses `https://whimwren.com`. Configuration changes do not move an issued request's audience. Unknown, partial or inconsistent stored targets fail closed.
 
