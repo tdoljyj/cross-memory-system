@@ -4399,8 +4399,17 @@ test('live G4 actor-routing successor keeps every heavy job behind the unchanged
   // Whimwren 改名 B7：tested-tree 工件名 clued-tested-tree-… 改成 whimwren-tested-tree-…，别的不变（was 84295c02…）。
   // Whimwren 改名 B7（收尾）：tested-tree 临时文件 clued-tested-tree.json 改成 whimwren-tested-tree.json，别的不变（was 9091ddca…）。
   // Whimwren 改名 B4：门的两个作业变量只设新名 WHIMWREN_ADMISSION_GATE_*，别的不变（was 0a7c68f1…）。
-  assert.equal(workflowBlob(text), '1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c');
-  assert.equal(workflowBlob(b4GateEnvUnrename(text)), '0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07');
+  // Whimwren 改名 B7（G4 docker 前缀）：并发组、作业变量 CLUED_G4_*、项目名前缀与诊断文件名改成 whimwren-g4 / WHIMWREN_G4_*，
+  // 门作业不变（was 1d95352e…）。
+  const g4PrefixUnrename = (value) => [['  group: whimwren-g4-database-${{ github.ref }}', '  group: clued-g4-database-${{ github.ref }}', 1],
+    ['export WHIMWREN_G4_START_LOCK_FD=9', 'export CLUED_G4_START_LOCK_FD=9', 2],
+    ['export WHIMWREN_G4_FRESH_PROJECT="whimwren-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"', 'export CLUED_G4_FRESH_PROJECT="clued-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"', 2],
+    ["if: always() && env.WHIMWREN_G4_FRESH_PROJECT != ''", "if: always() && env.CLUED_G4_FRESH_PROJECT != ''", 4],
+    ['${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json', '${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json', 2]]
+    .reduce((t, [now, old, count]) => { assert.equal(t.split(now).length, count + 1, now); return t.replaceAll(now, old); }, value);
+  assert.equal(workflowBlob(text), '7ad3cadd18fa88404b6c71785ea40459c7fe4061');
+  assert.equal(workflowBlob(g4PrefixUnrename(text)), '1d95352ecf977cbf7b9f61bcb9e1a31c6b8c045c');
+  assert.equal(workflowBlob(b4GateEnvUnrename(g4PrefixUnrename(text))), '0a7c68f1a154475f0fecc9a4a7b75bf7a41d9e07');
   for (const [changed, expected] of [
     [region.replace('needs: [admission-gate, push-reuse]', 'needs: [push-reuse]'), `job_not_gated:${job}`],
     [region.replace("needs.admission-gate.outputs.admitted == 'true' &&", 'always() ||'), `job_condition_not_gated:${job}`],

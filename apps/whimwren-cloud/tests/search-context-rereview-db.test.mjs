@@ -20,6 +20,9 @@ import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayClos
 //
 // Text first (Task 804b6c51): the stored texts are scanned once and records,
 // events and carriers are fetched by key for the hits only.
+//
+// Partitioned texts (Task 804b6c51): a default search reads the event texts of
+// valid carriers only, so the unrelated events here carry none of those.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -196,6 +199,8 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
     const counted = async (input) => {
       await gateway.query('begin');
       try {
+        // Calls made in parallel workers are not counted in this session.
+        await gateway.query('set local max_parallel_workers = 0');
         const start = await callsSoFar();
         const value = await search(input);
         const end = await callsSoFar();
@@ -242,15 +247,15 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
 
     // Text first: what a search reads of the record, event and carrier tables
     // and how often it resolves a context do not grow with unrelated rows.
-    const addEvents = async (count, contexts, contextPrefix, marker) => {
+    const addEvents = async (count, contexts, contextPrefix, marker, state = 'ACTIVE_UNSTRUCTURED') => {
       await admin.query(`with added as (
           insert into public.whimwren_context_events(user_id,context_key,event_type,payload)
           select $1::uuid,case when $3::int=0 then 'global' else $4::text||(g % nullif($3::int,0)) end,'note',
             jsonb_build_object('marker',$5::text,'n',g)
           from generate_series(1,$2::int) g returning id,user_id)
         insert into whimwren_private.event_truth_carriers(event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state)
-        select id,user_id,'global',array['snapshot'],'work_log','legacy','ACTIVE_UNSTRUCTURED' from added`,
-        [userId, count, contexts, contextPrefix, marker]);
+        select id,user_id,'global',array['snapshot'],'work_log','legacy',$6::text from added`,
+        [userId, count, contexts, contextPrefix, marker, state]);
     };
     for (const title of ['Narrow one', 'Narrow two', 'Narrow three']) await create('global', title, 'narrowmarker');
     await addEvents(2, 0, '', 'narrowmarker');
@@ -278,7 +283,7 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
     const resolvedBefore = [];
     for (const input of narrow) resolvedBefore.push((await measured(input)).resolved);
     await copyNotes(note, 3000, 'Unrelated', 'unrelated body');
-    await addEvents(3000, 20, 'textfirst-context-', 'unrelated payload');
+    await addEvents(3000, 20, 'textfirst-context-', 'unrelated payload', 'SUPERSEDED');
     await admin.query('analyze');
     const grown = [];
     for (const input of narrow) grown.push(await measured(input));

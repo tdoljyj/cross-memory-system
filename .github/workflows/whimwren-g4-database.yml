@@ -64,7 +64,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: clued-g4-database-${{ github.ref }}
+  group: whimwren-g4-database-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -210,8 +210,8 @@ jobs:
           lock=$(node ../../scripts/ci/clued-g4-fresh-start.mjs --lock-path)
           exec 9>>"$lock"
           flock --exclusive --timeout 300 9 || { echo '::error::fresh_start_lock_timeout'; exit 1; }
-          export CLUED_G4_START_LOCK_FD=9
-          export CLUED_G4_FRESH_PROJECT="clued-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export WHIMWREN_G4_START_LOCK_FD=9
+          export WHIMWREN_G4_FRESH_PROJECT="whimwren-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           export DOCKER_CONTEXT=default
           node ../../scripts/ci/clued-g4-fresh-start.mjs --prepare
           npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start
@@ -271,16 +271,16 @@ jobs:
         working-directory: ${{ env.CLOUD_APP }}
 
       - name: Stop isolated Supabase runtime
-        if: always() && env.CLUED_G4_FRESH_PROJECT != ''
+        if: always() && env.WHIMWREN_G4_FRESH_PROJECT != ''
         run: node ../../scripts/ci/clued-g4-fresh-start.mjs --cleanup
         working-directory: ${{ env.CLOUD_APP }}
 
       - name: Preserve this attempt's safe allocation and cleanup diagnostics
-        if: always() && env.CLUED_G4_FRESH_PROJECT != ''
+        if: always() && env.WHIMWREN_G4_FRESH_PROJECT != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: g4-fresh-start-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json
+          path: ${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json
           if-no-files-found: error
           retention-days: 7
 
@@ -370,8 +370,8 @@ jobs:
           lock=$(node ../../scripts/ci/clued-g4-fresh-start.mjs --lock-path)
           exec 9>>"$lock"
           flock --exclusive --timeout 300 9 || { echo '::error::fresh_start_lock_timeout'; exit 1; }
-          export CLUED_G4_START_LOCK_FD=9
-          export CLUED_G4_FRESH_PROJECT="clued-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export WHIMWREN_G4_START_LOCK_FD=9
+          export WHIMWREN_G4_FRESH_PROJECT="whimwren-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           export DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONTEXT=default
           node ../../scripts/ci/clued-g4-fresh-start.mjs --prepare
           npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start
@@ -430,16 +430,16 @@ jobs:
         working-directory: ${{ env.CLOUD_APP }}
 
       - name: Stop isolated Supabase runtime
-        if: always() && env.CLUED_G4_FRESH_PROJECT != ''
+        if: always() && env.WHIMWREN_G4_FRESH_PROJECT != ''
         run: node ../../scripts/ci/clued-g4-fresh-start.mjs --cleanup
         working-directory: ${{ env.CLOUD_APP }}
 
       - name: Preserve this attempt's safe allocation and cleanup diagnostics
-        if: always() && env.CLUED_G4_FRESH_PROJECT != ''
+        if: always() && env.WHIMWREN_G4_FRESH_PROJECT != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: g4-fresh-start-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/clued-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json
+          path: ${{ runner.temp }}/whimwren-g4-fresh-${{ github.run_id }}-${{ github.run_attempt }}.json
           if-no-files-found: error
           retention-days: 7
 
