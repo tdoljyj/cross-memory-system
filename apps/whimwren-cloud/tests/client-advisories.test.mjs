@@ -223,3 +223,28 @@ test('ack parsing caps and filters; advisory inputs are stripped before the resu
   const untouched = { context_key: 'global' };
   assert.equal(ca.stripAdvisoryInputs(untouched), untouched);
 });
+
+test('a long missing list keeps target within the database 512 cap', () => {
+  // Regression: target was the joined missing names; past ~21 tools it
+  // crossed the sync RPC's 512-char cap, the database rejected the whole
+  // sync, and the Worker failed open to [] — the stalest clients (the
+  // ones most needing the reminder) silently got none.
+  const many = Array.from({ length: 40 }, (_, i) => tool(`whimwren_extra_tool_${String(i).padStart(2, '0')}`));
+  const list = compute(full({ tools: { visible_names: ['whimwren_session_resume'] } }),
+    { expected: [...EXPECTED, ...many] });
+  const missing = list.find(item => item.kind === 'mcp_tools_missing');
+  assert.ok(missing, 'missing advisory raised');
+  assert.ok(missing.target.length <= 512, `target ${missing.target.length} <= 512`);
+  assert.ok(missing.details.missing_tools.length >= 40);
+  // Same set again: same id, no re-notify churn from the cap.
+  const again = compute(full({ tools: { visible_names: ['whimwren_session_resume'] } }),
+    { expected: [...EXPECTED, ...many] });
+  assert.equal(again.find(item => item.kind === 'mcp_tools_missing').id, missing.id);
+});
+
+test('whimwren_account_profile in an accurate report is not a removed tool', () => {
+  const list = compute(full({
+    tools: { discovered_names: [...ALL, 'whimwren_account_profile'], visible_names: [...ALL, 'whimwren_account_profile'] },
+  }));
+  assert.deepEqual(list, []);
+});
