@@ -163,5 +163,10 @@
     "file": "20261213130000_fleet_version_prefix_public_v1.sql",
     "requires": ["20261212060000_fleet_version_v2.sql"],
     "probe": "fleetVersionPrefixPublic"
+  },
+  {
+    "file": "20261213150000_fleet_evidence_window_v1.sql",
+    "requires": ["20261130150000_train_executor_v1.sql"],
+    "probe": "fleetEvidenceWindow"
   }
 ]

@@ -284,6 +284,14 @@ const probes = {
         and not has_function_privilege('authenticated', p.oid, 'EXECUTE') and not has_function_privilege('service_role', p.oid, 'EXECUTE')
         and not has_function_privilege('clued_worker_gateway', p.oid, 'EXECUTE')
         and ${bodyContains('clued_private.fleet_version_prefix_v1()')})`,
+  // 回岗与维护准入的证据窗口（任务 b684bc4d，20261213150000）：fleet_selfcheck_v1 的 broker、Linux、自检三处新鲜度窗口读 fleet_evidence_max_age_v1()（20 分钟）。
+  // 没应用时旧库硬写 5 分钟，回岗证据相位错开就空等或误拒，所以登记为必需。探针读窗口函数的函数体就是 20 分钟（不直接调用，旧库没有该函数时调用会解析报错），
+  // 并核主函数与 inline 版都已读它。
+  fleetEvidenceWindow: `${procedure('fleet_evidence_max_age_v1()', 'interval', `p.provolatile = 'i' and ${bodyContains("select interval '20 minutes'")}`)}
+    and exists (select 1 from pg_proc p where p.oid = to_regprocedure('clued_private.fleet_selfcheck_v1(uuid,uuid,timestamptz)')
+      and ${bodyContains('statement_timestamp()-clued_private.fleet_evidence_max_age_v1()')})
+    and exists (select 1 from pg_proc p where p.oid = to_regprocedure('clued_private.fleet_selfcheck_inline_v1(uuid,uuid,timestamptz)')
+      and ${bodyContains('clock_timestamp()-clued_private.fleet_evidence_max_age_v1()')})`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {
