@@ -45,10 +45,10 @@ class PluginLayoutTest(unittest.TestCase):
         manifest = load(PLUGIN / ".claude-plugin" / "plugin.json")
         self.assertEqual(manifest["name"], "whimwren")
         self.assertEqual(manifest["displayName"], "Whimwren")
-        # No version on purpose: Claude Code then versions the install by commit, so a rebuilt
-        # Skill or guard reaches existing installs; a pinned version would hide it until someone
-        # raised it by hand.
-        self.assertNotIn("version", manifest)
+        # An upgrade shows a higher version (Decision 46e6cb3f); --release-check refuses changed files
+        # under an old one.
+        listed = {c["id"]: c["version"] for c in load(ROOT / "config" / "whimwren-components.json")["components"]}
+        self.assertEqual(manifest["version"], listed["plugin.claude-code"])
         # Shared-rules memory §4.4: one plugin is enough. It declares one connection, this address, with no
         # key, header or environment variable; the Owner authorizes it once in the browser.
         self.assertNotIn("mcpServers", manifest)

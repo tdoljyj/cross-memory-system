@@ -37,7 +37,8 @@ From 2026-11-08 to 2026-11-15, 61 of the 80 merges into `main` changed
 
 1. A component's version is a release label. It changes only when someone
    raises it on purpose (`clued_components.py bump`), never automatically and
-   never as a condition for merging a content change. It never goes down.
+   never as a condition for merging a content change, except under item 6. It
+   never goes down.
 2. What a component's files are is their content digest (v0.2 §1 formula),
    computed from the files whenever it is needed (`versions`, the
    version-check hook comparing an installed Skill copy with the checkout). It
@@ -48,6 +49,15 @@ From 2026-11-08 to 2026-11-15, 61 of the 80 merges into `main` changed
    plugin copy). It sets no version.
 5. The reconcile registration stores the fixed workflow and Role. The
    controller verifies the source closure against its checkout's HEAD (§4).
+6. A component whose users install it straight from `main` is published by every
+   merge. It names its release command in the manifest (`main_release_command`),
+   and `check --base` refuses to merge changed files under the version `main`
+   already has: an installed copy is updated only when the version changes, so
+   those users would silently keep the old one (Owner Decision `46e6cb3f`,
+   2026-12-26). Today this is only `plugin.claude-code`. The cost is the one §1
+   describes, for this component alone: when two queued pull requests change the
+   plugin, the later one runs the command again. The command takes main in
+   first: a number raised without it may already be taken there.
 
 ## 3. Publishing the Skill
 
@@ -59,7 +69,7 @@ reached the checkout's first-parent history
 (install, not `--check`) and `plugins/whimwren/build_bundle.py --out`. Same
 number, other content never ships from them; the publisher bumps first. A
 shallow checkout or an uncommitted bump is refused, not guessed. The Claude
-Code plugin copy is versioned by commit and needs no gate. Not covered: a
+Code plugin is published by merging and is held to §2 item 6. Not covered: a
 person uploading the `skills/whimwren` folder to claude.ai by hand.
 
 ## 4. What still conflicts

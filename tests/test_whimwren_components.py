@@ -512,5 +512,179 @@ class AutomaticIntegrationTest(unittest.TestCase):
             cc.integration_plan(self.base, self.repo.dir)
 
 
+class ClaudeCodePluginReleaseTest(unittest.TestCase):
+    """An upgraded plugin carries a higher version (Decision 46e6cb3f): --release raises it, --release-check refuses
+    to publish files that differ from what the number stood for."""
+
+    PLUGIN = "integrations/claude-code/whimwren"
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for name in ("scripts/build_claude_code_plugin.py", "scripts/whimwren_components.py"):
+            self.write(name, (ROOT / name).read_text(encoding="utf-8"))
+        self.write("skills/whimwren/SKILL.md", "skill\n")
+        for name in ("run_python.sh", "whimwren_capture_guard.py", "whimwren_rules.py", "whimwren_rules_words.json"):
+            self.write(f"scripts/hooks/{name}", "hook\n")
+        self.write(f"{self.PLUGIN}/.claude-plugin/plugin.json", '{\n  "version": "1.0.0",\n  "name": "whimwren"\n}\n')
+        entry = next(c for c in json.loads((ROOT / "config/whimwren-components.json").read_text(encoding="utf-8"))["components"]
+                     if c["id"] == "plugin.claude-code")
+        self.git("init", "-q")
+        self.commit()  # the sources are tracked before the copies are made
+        self.assertEqual(self.run_build().returncode, 0)
+        self.write("config/whimwren-components.json", json.dumps({"schema": cc.SCHEMA, "components": [{**entry, "version": "1.0.0"}]}))
+        self.commit()
+
+    def write(self, name: str, text: str) -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+    def git(self, *args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "core.autocrlf=false", *args],
+                       cwd=self.root, check=True, capture_output=True)
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "x")
+
+    def run_build(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(self.root / "scripts/build_claude_code_plugin.py"), *args],
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def versions(self) -> tuple[str, str]:
+        manifest = json.loads((self.root / self.PLUGIN / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+        listed = json.loads((self.root / "config/whimwren-components.json").read_text(encoding="utf-8"))
+        return manifest["version"], listed["components"][0]["version"]
+
+    def test_unchanged_plugin_keeps_its_version(self) -> None:
+        run = self.run_build("--release")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.versions(), ("1.0.0", "1.0.0"))
+        self.assertEqual(self.run_build("--release-check").returncode, 0)
+
+    def test_changed_plugin_is_refused_until_its_version_is_raised(self) -> None:
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build().returncode, 0)
+        self.commit()
+        self.assertEqual(self.versions(), ("1.0.0", "1.0.0"))
+        refused = self.run_build("--release-check")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("--release", refused.stderr)
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        self.assertEqual(self.versions(), ("1.0.1", "1.0.1"))
+        # Raised once per release: running it again before the commit adds nothing.
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        self.assertEqual(self.versions(), ("1.0.1", "1.0.1"))
+        self.commit()
+        self.assertEqual(self.run_build("--release-check").returncode, 0)
+
+    def test_a_hand_written_file_counts_as_a_change(self) -> None:
+        self.write(f"{self.PLUGIN}/hooks/hooks.json", "{}\n")
+        self.assertEqual(self.run_build("--release-check").returncode, 1)
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        self.assertEqual(self.versions(), ("1.0.1", "1.0.1"))
+
+    def test_a_stale_copy_is_not_publishable(self) -> None:
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        refused = self.run_build("--release-check")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("differs from skills/whimwren", refused.stderr)
+
+    def test_a_raise_that_is_not_committed_asks_for_the_commit(self) -> None:
+        self.write(f"{self.PLUGIN}/hooks/hooks.json", "{}\n")
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        refused = self.run_build("--release-check")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("commit", refused.stderr)
+        self.assertNotIn("--release", refused.stderr)
+
+    # Marketplace users install from main, so merging is publishing: the check against main refuses it.
+
+    def test_merging_a_changed_plugin_needs_a_higher_version(self) -> None:
+        self.git("branch", "landed")
+        self.assertEqual(cc.check(self.root, base_ref="landed"), [])
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build().returncode, 0)
+        self.commit()
+        problems = cc.check(self.root, base_ref="landed")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("build_claude_code_plugin.py --release", problems[0])
+        self.assertEqual(self.run_build("--release", "--base", "landed").returncode, 0)
+        self.commit()
+        self.assertEqual(cc.check(self.root, base_ref="landed"), [])
+
+    def command(self) -> str:
+        """The one command the refusals give; it must take main in before it raises."""
+        listed = json.loads((self.root / "config/whimwren-components.json").read_text(encoding="utf-8"))
+        command = listed["components"][0]["main_release_command"]
+        steps = ["git fetch origin main", "git merge origin/main", "build_claude_code_plugin.py --release", "generate-agent-contract.mjs"]
+        places = [command.find(step) for step in steps]
+        self.assertNotIn(-1, places, command)
+        self.assertEqual(places, sorted(places), command)
+        return command
+
+    def land_another_change(self) -> None:
+        """Branch `landed` gets another pull request's change, released as 1.0.1; back to the branch under test."""
+        self.git("branch", "mine")
+        self.git("checkout", "-q", "-b", "landed")
+        self.write(f"{self.PLUGIN}/hooks/hooks.json", "{}\n")
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        self.commit()
+        self.git("checkout", "-q", "mine")
+
+    def raise_after_taking_main_in(self) -> None:
+        self.git("merge", "-q", "--no-edit", "landed")
+        self.assertEqual(self.versions(), ("1.0.1", "1.0.1"))
+        self.assertEqual(len(cc.check(self.root, base_ref="landed")), 1)
+        self.assertEqual(self.run_build("--release", "--base", "landed").returncode, 0)
+        self.assertEqual(self.versions(), ("1.0.2", "1.0.2"))
+        self.assertEqual(self.run_build("--release", "--base", "landed").returncode, 0)
+        self.assertEqual(self.versions(), ("1.0.2", "1.0.2"))
+        self.commit()
+        self.assertEqual(cc.check(self.root, base_ref="landed"), [])
+
+    def test_raising_before_main_is_taken_in_is_refused(self) -> None:
+        self.land_another_change()
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build().returncode, 0)
+        self.commit()
+        refused = self.run_build("--release", "--base", "landed")
+        self.assertEqual(refused.returncode, 1, refused.stdout)
+        self.assertIn(self.command(), refused.stderr)
+        self.assertEqual(self.versions(), ("1.0.0", "1.0.0"))
+        self.raise_after_taking_main_in()
+
+    def test_an_origin_main_that_moved_on_is_refused_by_default(self) -> None:
+        self.land_another_change()
+        self.git("update-ref", "refs/remotes/origin/main", "landed")
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        refused = self.run_build("--release")
+        self.assertEqual(refused.returncode, 1, refused.stdout)
+        self.assertEqual(self.versions(), ("1.0.0", "1.0.0"))
+
+    def test_a_checkout_without_origin_main_still_raises(self) -> None:
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        raised = self.run_build("--release")
+        self.assertEqual(raised.returncode, 0, raised.stderr)
+        self.assertIn("not compared with main", raised.stderr)
+        self.assertEqual(self.versions(), ("1.0.1", "1.0.1"))
+
+    def test_two_pull_requests_with_the_same_number(self) -> None:
+        self.land_another_change()
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build("--release").returncode, 0)
+        self.commit()
+        self.raise_after_taking_main_in()
+
+    def test_a_pull_request_that_only_inherits_mains_number(self) -> None:
+        self.land_another_change()
+        self.write("skills/whimwren/SKILL.md", "changed skill\n")
+        self.assertEqual(self.run_build().returncode, 0)
+        self.commit()
+        self.raise_after_taking_main_in()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -45,6 +45,14 @@ const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 
 export const COMPONENTS_FIX = `${PYTHON} scripts/ci/component-version-integration.py --root <clean-candidate> --base <main commit> --expect-head <candidate commit> --write`;
 
+// A component that is published by the merge itself names its own command in its line (whimwren_components.py unraised_on_main);
+// the integrator sets no version, so it is offered only for the other lines.
+export function componentsFixes(details) {
+  if (!details?.length) return [COMPONENTS_FIX];
+  const own = details.map((line) => / Run this and commit: (.+)$/.exec(line)?.[1]);
+  return [...new Set(own.map((command) => command ?? COMPONENTS_FIX))];
+}
+
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 const gitOk = (root, args) => { try { execFileSync('git', args, { cwd: root, stdio: 'ignore' }); return true; } catch { return false; } };
 
@@ -83,7 +91,7 @@ function checkComponents(root, base) {
   if (result.error) return { id: 'components', status: 'unchecked', reason: `${PYTHON} did not run: ${result.error.message}`, fix: COMPONENTS_FIX };
   if (result.status === 0) return { id: 'components', status: 'ok' };
   const lines = (result.stderr + result.stdout).split('\n').map((l) => l.trim()).filter(Boolean);
-  return { id: 'components', status: 'stale', registry: 'config/whimwren-components.json', details: lines, fix: COMPONENTS_FIX };
+  return { id: 'components', status: 'stale', registry: 'config/whimwren-components.json', details: lines, fix: componentsFixes(lines).join('\n                  ') };
 }
 
 const CLOUD_DEPS_HINT = '   (needs the dependencies: first run  cd apps/clued-cloud && npm ci)';
@@ -171,7 +179,8 @@ export function render({ base, results }) {
     out.push('fix sequence:');
     let n = 1;
     if (stale.some((r) => r.id === 'control-source-pins')) out.push(`  ${n++}. ${CONTROL_SOURCE_FIX.replace('<main commit>', base ?? '<main commit>')}`);
-    if (stale.some((r) => r.id === 'components')) out.push(`  ${n++}. ${COMPONENTS_FIX.replace('<main commit>', base ?? '<main commit>')}   (commit generated outputs before testing the final candidate)`);
+    const components = stale.find((r) => r.id === 'components');
+    for (const fix of components ? componentsFixes(components.details) : []) out.push(`  ${n++}. ${fix.replace('<main commit>', base ?? '<main commit>')}   (commit generated outputs before testing the final candidate)`);
     for (const g of GENERATED) if (stale.some((r) => r.id === g.id)) out.push(`  ${n++}. ${g.fix.replace(CLOUD_DEPS_HINT, '')}`);
     out.push(`  ${n}. node scripts/ci/check-pinned-registries.mjs --base ${base ?? '<main commit>'}`);
   }
