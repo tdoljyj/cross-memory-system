@@ -125,9 +125,11 @@ test('工作流：deploy、release 在首个改动生产的步骤之前过全绿
   const firstDeploy = steps.findIndex(step => /\n {8}id: first_deploy\n/.test(step));
   const grant = index('Consume the Owner Grant for this commit');
   const queue = index('Ensure Storage job queue exists');
+  // Task 489152fa (B5 cleanup): the R2 bucket step sits between the queue step and the first deploy.
+  const bucket = index('Ensure Storage staging bucket exists');
   const firstSecret = steps.findIndex(step => /\$\{\{ secrets\./.test(step));
-  assert.ok([firstDeploy, grant, queue, firstSecret].every(i => i > 0), JSON.stringify({ firstDeploy, grant, queue, firstSecret }));
-  assert.ok(at < firstSecret && at < grant && at < queue && at < firstDeploy, JSON.stringify({ at, firstSecret, grant, queue, firstDeploy }));
+  assert.ok([firstDeploy, grant, queue, bucket, firstSecret].every(i => i > 0), JSON.stringify({ firstDeploy, grant, queue, bucket, firstSecret }));
+  assert.ok(at < firstSecret && at < grant && at < queue && at < bucket && at < firstDeploy, JSON.stringify({ at, firstSecret, grant, queue, bucket, firstDeploy }));
   // 判定不另建一份：没有 clued-release-green.mjs。
   assert.doesNotMatch(workflow, /clued-release-green/);
 });

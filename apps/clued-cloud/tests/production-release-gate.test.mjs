@@ -1170,8 +1170,6 @@ test('production deploy and attestation secrets are read only by main-only clued
     'clued-storage-executor-window.yml:open',
     'clued-storage-executor-window.yml:close',
     'clued-storage-read-config.yml:configure',
-    // Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap, main only; deleted with the file after PR-B merges.
-    'whimwren-cloud-bootstrap.yml:bootstrap',
   ]);
 });
 
@@ -1436,7 +1434,7 @@ const RELEASE_ORDER = [
   'Check production database credential', 'Verify projection and MTPE behavior', 'Build exact Worker source',
   'Verify and build Kooyumi Connect release source', 'Verify database prerequisites and record projection state',
   'Check Cloudflare deployment credential', 'Record the Worker versions production serves',
-  'Consume the Owner Grant for this commit', 'Ensure Storage job queue exists', 'Deploy Clued PDF extractor Worker',
+  'Consume the Owner Grant for this commit', 'Ensure Storage job queue exists', 'Ensure Storage staging bucket exists', 'Deploy Clued PDF extractor Worker',
   'Deploy Clued production Worker', 'Wait until production serves this commit',
   'Verify production serves the repository Agent contract', 'Verify the PDF extractor service binding',
   'Deploy Kooyumi Connect Worker', 'Verify Kooyumi Connect production release',
@@ -1455,6 +1453,8 @@ const G6_STEP = 'Verify exact live commit and currentness transport';
 const G6_REPORT_STEP = 'Report an unconfirmed G6 attestation';
 const RECORD_STEP = 'Record the Worker versions production serves';
 const QUEUE_STEP = 'Ensure Storage job queue exists';
+// Task 489152fa (B5 cleanup): the R2 bucket step follows the queue step with the same read-first, release-only-read shape.
+const BUCKET_STEP = 'Ensure Storage staging bucket exists';
 const VERIFY_STEPS = ['Wait until production serves this commit', 'Verify production serves the repository Agent contract',
   'Verify the PDF extractor service binding', 'Verify Kooyumi Connect production release', 'Verify projection currentness after deployment'];
 const DEPLOY_STEPS = ['Deploy Clued PDF extractor Worker', 'Deploy Clued production Worker', 'Deploy Kooyumi Connect Worker'];
@@ -1508,12 +1508,12 @@ test('the G6 attestation runs after the rollback step, only when everything succ
     assert.deepEqual(ok.ran.slice(at(ok, G6_STEP) + 1), ['Preserve release evidence', ...APPLIED_EXPORT_STEPS],
       'only the evidence upload and the read-only applied-history export follow the attestation');
     // A failed deploy, check, queue or grant: the G6 step never writes.
-    for (const failAt of ['Consume the Owner Grant for this commit', QUEUE_STEP, ...DEPLOY_STEPS, ...VERIFY_STEPS]) {
+    for (const failAt of ['Consume the Owner Grant for this commit', QUEUE_STEP, BUCKET_STEP, ...DEPLOY_STEPS, ...VERIFY_STEPS]) {
       const failed = simulateRelease({ mode }, failAt);
       assert.equal(failed.conclusion, 'failure');
       assert.deepEqual(failed.steps.filter(writesAttestation), [], `${mode}: ${failAt} wrote the attestation`);
       // Before the first deploy nothing changed production: no rollback (review M1).
-      assert.equal(failed.rolledBack, !['Consume the Owner Grant for this commit', QUEUE_STEP].includes(failAt), `${mode}: ${failAt}`);
+      assert.equal(failed.rolledBack, !['Consume the Owner Grant for this commit', QUEUE_STEP, BUCKET_STEP].includes(failAt), `${mode}: ${failAt}`);
       assert.ok(!failed.ran.includes(G6_REPORT_STEP), `${mode}: ${failAt}`);
     }
     // The G6 step itself fails: the run fails, nothing rolls back, the summary says so.
@@ -1665,6 +1665,14 @@ test('B5a-B2 6: the release workflow cuts the predecessor over inside the deploy
   assert.match(queue.run, /::error::whimwren-storage-jobs is missing or unreadable/);
   assert.match(queue.run, /cli\.js" queues create whimwren-storage-jobs/);
   assert.doesNotMatch(queue.run, /clued-storage-jobs/);
+  // Task 489152fa (B5 cleanup): the R2 bucket step mirrors the queue step: read first, release only reads,
+  // deploy creates a missing bucket and reads it back at once.
+  const bucket = parsedReleaseStep(BUCKET_STEP);
+  assert.match(bucket.run, /cli\.js" r2 bucket list 2>\/dev\/null \| grep -qw whimwren-storage-staging/);
+  assert.match(bucket.run, /::error::whimwren-storage-staging is missing or unreadable/);
+  assert.match(bucket.run, /cli\.js" r2 bucket create whimwren-storage-staging/);
+  assert.match(bucket.run, /::error::whimwren-storage-staging missing after create/);
+  assert.doesNotMatch(bucket.run, /clued-storage/);
   const record = '.sites-runtime/release-evidence/worker-versions.json';
   // The configuration names are assembled here, so this test never writes one as a literal (the release-path guard).
   const mainConfig = ['wrangler', 'production.jsonc'].join('.');
@@ -1745,7 +1753,7 @@ test('a failure before the first deploy step runs no rollback; from the first de
   const firstDeploy = releaseSteps.find((s) => /wrangler-dist\/cli\.js" deploy\b/.test(s.text));
   assert.equal(firstDeploy?.name, DEPLOY_STEPS[0]);
   for (const mode of ['deploy', 'release']) {
-    for (const failAt of ['Consume the Owner Grant for this commit', QUEUE_STEP]) {
+    for (const failAt of ['Consume the Owner Grant for this commit', QUEUE_STEP, BUCKET_STEP]) {
       const run = simulateRelease({ mode }, failAt);
       assert.equal(run.conclusion, 'failure', `${mode}: ${failAt}`);
       assert.ok(!run.rolledBack, `${mode}: ${failAt} rolled back before any deploy`);
@@ -2836,7 +2844,9 @@ test('every secret-carrying step after npm ci isolates NODE_OPTIONS and the Clou
       .map((step) => ({ ...step, job: id, steps }));
   });
   const tokenSteps = allSteps.filter((step) => carries(step.env, CLOUDFLARE) || carries(step.run, CLOUDFLARE) || carries(step.with, CLOUDFLARE));
-  assert.equal(tokenSteps.length, 10, `the Cloudflare token steps: ${tokenSteps.map((step) => `${step.job}: ${step.name}`).join(', ')}`);
+  // Task 489152fa (B5 cleanup): the 11th token step is "Ensure Storage staging bucket exists", the R2 bucket step
+  // that replaced the deleted one-off bootstrap workflow's bucket creation.
+  assert.equal(tokenSteps.length, 11, `the Cloudflare token steps: ${tokenSteps.map((step) => `${step.job}: ${step.name}`).join(', ')}`);
   for (const step of secretSteps) {
     const where = `${step.job}: ${step.name ?? step.run ?? step.uses}`;
     assert.equal(step.env?.NODE_OPTIONS, '', `${where} must clear NODE_OPTIONS`);
@@ -2984,7 +2994,7 @@ test('T2: a cancellation from the first deploy on is rolled back by the rollback
       assert.deepEqual(run.steps.filter(writesAttestation), [], `${mode}: ${cancelAt}`);
     }
     // Before the first deploy production is unchanged: a cancellation rolls nothing back.
-    for (const cancelAt of ['Consume the Owner Grant for this commit', QUEUE_STEP, RECORD_STEP]) {
+    for (const cancelAt of ['Consume the Owner Grant for this commit', QUEUE_STEP, BUCKET_STEP, RECORD_STEP]) {
       const run = simulateRelease({ mode }, null, undefined, { cancelAt });
       assert.equal(run.conclusion, 'cancelled', `${mode}: ${cancelAt}`);
       assert.ok(!run.rolledBack, `${mode}: cancelled at ${cancelAt}, rolled back before any deploy`);
@@ -3628,7 +3638,7 @@ test('6794b63f T3: a force-cancel or a lost runner from the first deploy on is r
         assert.equal(workers.needsRecovery(run.apiJobs), true, `${what}: decide calls it settled`);
       }
       // Before the first deploy production is unchanged: nothing to recover.
-      for (const killAt of [CONSUME_STEP, QUEUE_STEP, RECORD_STEP, UPLOAD_RECORD_STEP]) {
+      for (const killAt of [CONSUME_STEP, QUEUE_STEP, BUCKET_STEP, RECORD_STEP, UPLOAD_RECORD_STEP]) {
         const run = simulateRelease({ mode }, null, undefined, { killAt, killedAs, stepKilledAs });
         assert.equal(workers.needsRecovery(run.apiJobs), false, `${mode}: ${killedAs} at ${killAt}`);
       }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Worker secret move (Task 489152fa B5a PR-B1). An agent never runs it against Cloudflare; the one-off bootstrap
-// workflow (.github/workflows/whimwren-cloud-bootstrap.yml, mode secrets-move) runs it on a GitHub-hosted runner.
+// Worker secret move (Task 489152fa B5a PR-B1). An agent never runs it against Cloudflare. The one-off bootstrap
+// workflow (mode secrets-move) that ran it was deleted after PR-B merged (task 489152fa B5 cleanup); the script
+// stays because its unit tests import it (tests/worker-secret-migration.test.mjs, tests/worker-config-migration.test.mjs).
 // Values live only in this process: Cloudflare -> sealed box
 // -> memory -> `wrangler secret put` on stdin. Nothing is printed except secret NAMES.
 //

@@ -985,6 +985,35 @@ jobs:
             fi
             "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues create whimwren-storage-jobs
           fi
+      # Task 489152fa (B5 cleanup): the Worker's r2_buckets binding names whimwren-storage-staging, so the bucket
+      # must exist before deploy; the one-off bootstrap workflow that created it is deleted, and this step replaces
+      # that creation for every release run.
+      - name: Ensure Storage staging bucket exists
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
+        timeout-minutes: 3
+        env:
+          RELEASE_MODE: ${{ inputs.mode }}
+          BASH_ENV: ''
+          # b9f75f0e: node and wrangler are pinned to the captured binary and the
+          # lockfile-installed CLI; nothing resolves through PATH or npx.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          # Read first: the bucket list decides, exactly like the queue step's queues info.
+          if ! "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging; then
+            # A Worker rollback would not remove a bucket: release only reads.
+            if [ "$RELEASE_MODE" = "release" ]; then
+              echo "::error::whimwren-storage-staging is missing or unreadable; release creates nothing a rollback cannot undo (use deploy)" >&2
+              exit 1
+            fi
+            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket create whimwren-storage-staging
+            # Read back at once: the bucket must be present right after the create.
+            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging \
+              || { echo "::error::whimwren-storage-staging missing after create" >&2; exit 1; }
+          fi
       - name: Deploy Clued PDF extractor Worker
         id: first_deploy
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
