@@ -153,21 +153,31 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
   const dispatchPath = `${base}/workflows/${workflow}/dispatches`;
   const subject = { repository, commit };
   let attempt;
-  const call = (args, code = 'FLEET_RELEASE_GITHUB_UNREADABLE') => {
+  // Every GitHub call of the reconcile goes through the one executor (publish.mjs's runGh, PLAN-9a53e7c8 §3.1): a read that drops
+  // is asked again inside its budget, and only what is still unreadable after that is FLEET_RELEASE_GITHUB_UNREADABLE.
+  const call = async (args, code = 'FLEET_RELEASE_GITHUB_UNREADABLE') => {
     let result;
-    try { result = runGh(args, 30_000); } catch { insist(false, code); }
+    try { result = await runGh(args, 30_000); } catch { insist(false, code); }
     insist(result?.status === 0, code);
     return result.stdout;
   };
-  const json = (args, code) => {
-    const raw = call(args, code);
+  const json = async (args, code) => {
+    const raw = await call(args, code);
     try { return JSON.parse(raw); } catch { insist(false, code ?? 'FLEET_RELEASE_GITHUB_UNREADABLE'); }
   };
   const api = endpoint => json(['api', endpoint, '--hostname', 'github.com']);
-  const dispatch = (mode, key, missing = []) => {
+  const dispatch = async (mode, key, missing = []) => {
     const inputs = { mode, expected_release_sha: commit, fleet_release_run: key, ...(missing.length && { migrations: missing.join(',') }) };
-    const result = json(['api', '--method', 'POST', '-H', 'X-GitHub-Api-Version: 2026-03-10', dispatchPath, '--hostname', 'github.com', '-f', 'ref=main',
-      ...Object.entries(inputs).flatMap(([name, value]) => ['-f', `inputs[${name}]=${value}`])], 'FLEET_MIGRATION_DISPATCH_UNKNOWN');
+    const result = await json(['api', '--method', 'POST', '-H', 'X-GitHub-Api-Version: 2026-03-10', dispatchPath, '--hostname', 'github.com', '-f', 'ref=main',
+      ...Object.entries(inputs).flatMap(([name, value]) => ['-f', `inputs[${name}]=${value}`])], 'FLEET_MIGRATION_DISPATCH_UNKNOWN')
+      .catch(async error => {
+        if (error?.code !== 'FLEET_MIGRATION_DISPATCH_UNKNOWN') throw error;
+        // 派发结果不明：按 runTitle(mode, key) 查回（PLAN-9a53e7c8 §3.2），查到就是这次派出的运行
+        const listed = await api(`${base}/workflows/${workflow}/runs?branch=main&event=workflow_dispatch&per_page=100`);
+        const matches = (listed?.workflow_runs ?? []).filter(run => run.display_title === runTitle(mode, key));
+        insist(matches.length === 1 && validId(matches[0].id), 'FLEET_MIGRATION_DISPATCH_UNKNOWN', { key, found: matches.length });
+        return { workflow_run_id: String(matches[0].id) };
+      });
     insist(validId(result?.workflow_run_id), 'FLEET_MIGRATION_DISPATCH_UNKNOWN', { key });
     return result.workflow_run_id;
   };
@@ -187,7 +197,7 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
     for (;;) {
       let delay = pollMs;
       try {
-        const run = api(`${base}/runs/${id}`);
+        const run = await api(`${base}/runs/${id}`);
         bound(run, id, mode, key);
         readyLeft = null;
         unreadableLeft = null;
@@ -221,7 +231,7 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
   };
   const readResult = async (mode, id, key, plan) => {
     const run = await wait(id, mode, key, { newlyDispatched: true });
-    const log = call(['run', 'view', String(id), '--repo', `github.com/${repository}`, '--attempt', '1', '--log']);
+    const log = await call(['run', 'view', String(id), '--repo', `github.com/${repository}`, '--attempt', '1', '--log']);
     const failed = run.conclusion === 'success' ? null
       : { code: 'FLEET_MIGRATION_RUN_FAILED', detail: { id, mode, conclusion: run.conclusion } };
     // The migration-ledger snapshot line: its own item even when the run failed.
@@ -267,7 +277,7 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
         insist(recorded.key === marker.key && validId(recorded.id), code);
         id = recorded.id;
       } else {
-        const list = api(`${base}/workflows/${workflow}/runs?branch=main&head_sha=${commit}&event=workflow_dispatch&per_page=100`);
+        const list = await api(`${base}/workflows/${workflow}/runs?branch=main&head_sha=${commit}&event=workflow_dispatch&per_page=100`);
         const matches = list?.workflow_runs?.filter(run => run.display_title === runTitle('migrate', marker.key));
         insist(matches?.length === 1 && validId(matches[0].id), 'FLEET_MIGRATION_RUN_UNRESOLVED', { key: marker.key });
         id = matches[0].id;
@@ -283,10 +293,10 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
     admit: options => admitFleetRelease({ api, ...subject, ...options }),
     requirements: () => requirements(commit),
     read: async plan => {
-      insist(api('user')?.login === RELEASE_OWNER, 'FLEET_RELEASE_PUBLISHER_REFUSED');
+      insist((await api('user'))?.login === RELEASE_OWNER, 'FLEET_RELEASE_PUBLISHER_REFUSED');
       attempt = await readPriorAttempt(plan);
       const key = keyOf();
-      return readResult('preflight', dispatch('preflight', key), key, plan);
+      return readResult('preflight', await dispatch('preflight', key), key, plan);
     },
     migrate: async (missing, plan) => {
       const key = keyOf();
@@ -295,7 +305,7 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
       // The create-only, flushed marker is shared by every build on this publisher.
       // If the POST reply is lost, later calls can only rediscover this run by name.
       await persist(path.join(directory, `${slot}.json`), { ...subject, requirementsSha256: digest, key, missing });
-      const id = dispatch('migrate', key, missing);
+      const id = await dispatch('migrate', key, missing);
       await persist(path.join(directory, `${slot}.run.json`), { key, id });
       return readResult('migrate', id, key, plan);
     },

@@ -52,7 +52,7 @@ node R/rollout/fleet/accept.mjs run --request <目录>\fleet-node-<version>.acce
 
 有界、可原样重跑（同一个 `--work`），首次读到有效确认链接时，在 stderr 输出一行待批 JSON。退出时在 stdout 打印一行结果 JSON（`status`、停在哪、`next` 写下一条命令）。寿命不超过一条请求的有效期：从起跑算 24 小时（seal 自己也不等过请求的 `expiresAt`），下面每一段等待都截在这里。三步：
 
-1. **封存**：只调**一次**带等待的 `seal`（`--wait` 分钟，不给就用 `publish.mjs` 的 `WAIT_MAX_MINUTES`，不超过本命令寿命），由 seal 自己读门、等 Owner（第 4 节）；本命令不轮询 seal，所以一条命令正常只发一次工作流运行、只下载一次整包。答“待批”（一定带链接）即 `ROLLOUT_WAITING_OWNER`；“已批”即封存（接受文件的 Decision、回执、时间都取自门批准的那条 Grant）；“拒绝”即停：`answer = rejected` 是 Owner 的终局，门不再问，要接受须出新版本；`answer = expired`（请求过期）原样重跑重开请求。`FLEET_ACCEPTANCE_NOT_OPENED`（seal 发出的工作流运行 15 分钟内没开出请求）即停、不再发：先看发布工作流 `fleet-accept` 模式最近一次运行为什么没开出来，修好后原样重跑。到期读不到结论时返回 `FLEET_ACCEPTANCE_UNREADABLE`，原样重跑会先读门。派发前的暂态错误按 30、60、120 秒间隔有界重试，并复用本次已校验的 tar。派发成功或结果不明后只读门，明确拒绝立即判停。
+1. **封存**：只调**一次**带等待的 `seal`（`--wait` 分钟，不给就用 `publish.mjs` 的 `WAIT_MAX_MINUTES`，不超过本命令寿命），由 seal 自己读门、等 Owner（第 4 节）；本命令不轮询 seal，所以一条命令正常只发一次工作流运行、只下载一次整包。答“待批”（一定带链接）即 `ROLLOUT_WAITING_OWNER`；“已批”即封存（接受文件的 Decision、回执、时间都取自门批准的那条 Grant）；“拒绝”即停：`answer = rejected` 是 Owner 的终局，门不再问，要接受须出新版本；`answer = expired`（请求过期）原样重跑重开请求。`FLEET_ACCEPTANCE_NOT_OPENED`（seal 发出的工作流运行 15 分钟内没开出请求）即停、不再发：先看发布工作流 `fleet-accept` 模式最近一次运行为什么没开出来，修好后原样重跑。到期读不到结论时返回 `FLEET_ACCEPTANCE_UNREADABLE`，原样重跑会先读门。派发前的暂态错误按统一退避预算重试（1 秒起翻倍、单次最多 64 秒、累计 600 秒、full jitter），并复用本次已校验的 tar。派发成功或结果不明后只读门，明确拒绝立即判停。
 2. **本机**：`upgrade.mjs fetch --version <version> --work <work>\node`（0.3 同一条），先**不带** `--allow-active-upgrade`。本机从本次封存的暂存目录取包并复验 SHA-256。本命令对本机发过什么记在 `<work>\requested-fleet-node-<version>.json`；找到记录的重跑只读、不再问 `upgrade.mjs`，所以回滚之后重跑不会再投。每次可能发请求之前先写一份“将要请求”的记录：进程在发出请求和写记录之间丢了，重跑先等最多 5 分钟看升级代理是否已接手，接手了就跟着读，看不到才再问。
    - 待命（`FLEET_NODE_UPGRADE_REQUESTED`）：记下请求（请求号就是升级代理的 opId），读 `upgrade\status.json` 到这次操作的终态，再核 `upgrade\current.json` 两侧 Source 等于接受的 Source。
      - 请求被升级代理归档为 `rejected` 或 `ignored`（`upgrade\inbox-archive`：空文件、读不了、当天新开操作已到上限）：答 `ROLLOUT_STOPPED`、`code = ROLLOUT_REQUEST_NOT_TAKEN`、`disposition`；它没有变成操作，记录删掉，原样重跑会再请求一次。
@@ -163,7 +163,7 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 
 ## 4. 接受：接受前 prepare、接受后 seal（Owner 在确认页点一次批准）
 
-接受分两段，各是一条命令、都可以原样重跑；**首装 kit 的检查在 `prepare` 里**（缺 kit 的包造不出可接受的东西）。把 kit 或接受文件挂上 Release 只有这两条命令：挂 kit、挂接受文件的步骤没有单独的命令，手写的接受文件没有入口。两条命令对“请求与 Release 是否对应”用同一个核对（`checkRequestOnRelease`）：Release 的 `SHA256SUMS` 与 `release.json` 指名请求里的 tar，`release.json` 的 commit 等于请求的，用从 Release 下载的 tar 由包自带的 `source-hash` 重算 Source 并与请求比，再核 kit。`prepare` 在往 GitHub 写任何东西之前，先用构建输出里的同一个 tar 算出 Source。`prepare` 写出的请求，`seal` 不会因这一核对而拒。
+接受分两段，各是一条命令、都可以原样重跑；**首装 kit 的检查在 `prepare` 里**（缺 kit 的包造不出可接受的东西）。把 kit 或接受文件挂上 Release 只有这两条命令：挂 kit、挂接受文件的步骤没有单独的命令，手写的接受文件没有入口。两条命令对“请求与 Release 是否对应”用同一个核对（`checkRequestOnRelease`）：Release 的 `SHA256SUMS` 与 `release.json` 指名请求里的 tar，`release.json` 的 commit 等于请求的，GitHub 报的 tar 摘要（`sha256:<hex>`）等于请求的 `archive_sha256`——**seal 不整份下载 tar**，没有摘要时才用 `gh api -H "Range: bytes=N-"` 按字节续传读回并核 sha256；Source 在 prepare 已握在手里的同一份 tar 字节上用包自带的 `source-hash` 重算并与请求比，再核 kit。`prepare` 在往 GitHub 写任何东西之前，先用构建输出里的同一个 tar 算出 Source。`prepare` 写出的请求，`seal` 不会因这一核对而拒。
 
 **“已接受”只看 Release**：Release 上有 `fleet-node-<version>.acceptance.json` 就是已接受，索引行只是它的派生记录。
 
@@ -182,7 +182,7 @@ node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <�
 5. 建 Release 与索引行（`ensureRelease`，第 3 节）：
    - 没有 Release、索引也没有该版的行：核对并占用正式 tag，再建 Release、核资产、追加索引行。
    - 没有 Release，索引却已有该版的行：拒绝（`PREPARE_INDEX_ROW_WITHOUT_RELEASE`），不猜（第 1 步已拒，这里按当时的索引与 Release 再核一次）。
-   - 已有 Release（上次中途停下，或停在写索引之前）：Release 上已有的每个资产都与构建输出**按字节**核（大小相同不等于同一次构建：tar 按 512 字节对齐）：`SHA256SUMS` 与暂存的那份比，`release.json` 和两个节点入口文件下载后比，tar 下载后核 sha256 并留给第 6 步复用，不再下载第二次；任何一个不同即在补传之前拒绝（`ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES` / `ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS`），说明那是另一次构建的 Release，不覆盖；相同则只补传缺的资产（不覆盖已有的）、补上缺的索引行。
+   - 已有 Release（上次中途停下，或停在写索引之前）：Release 上已有的每个资产都与构建输出**按字节**核（大小相同不等于同一次构建：tar 按 512 字节对齐）：GitHub 报出该资产的摘要（`release view --json assets` 的 `digest`，`sha256:<hex>`）时，直接拿它与构建输出的 sha256 比，**不下载**；没有摘要时，才用 `gh api -H "Accept: application/octet-stream" -H "Range: bytes=<已有>-" <asset apiUrl>` 读回：断流就从已收到的字节接着要（续传，不整份重下），读够大小后核 sha256，不符删掉这份 `.part` 从头再读一次、仍不符即拒。`SHA256SUMS`、`release.json` 和两个节点入口文件都这样核；tar 这样核过后留给第 6 步复用，不再读第二次。任何一个不同即在补传之前拒绝（`ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES` / `ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS`），说明那是另一次构建的 Release，不覆盖；相同则只补传缺的资产（不覆盖已有的）、补上缺的索引行。
 6. 把 kit 与镜像放进 `--out`，Release 上缺的 kit、镜像与 `fleet-node-<version>.first-install.SHA256SUMS` 补传。Release 上已有的按**内容**比，不按大小：相同不重传，不同的镜像或 sums 替换；Release 上是另一份 kit 则拒绝。sums 读回整份比对，整个请求再按同一核对比一遍 Release。接受请求先作为 Release 资产 `fleet-node-<version>.acceptance-request.json` 上传（不加 `--clobber`，读回整份比对；Release 上已有同字节的不重传，是另一份即拒绝 `PREPARE_REQUEST_ON_RELEASE_DIFFERENT`，不替换：发布工作流从 Release 读它），最后写进 `--out`（文件整份写成或不写）。
 
 接受请求（合同 `clued.independent-ci.fleet-node-acceptance-request/1`）只有这些字段：`version`、`archive_sha256`、`commit`、`repository`、`ciSourceManifestSha256`、`firstInstallKitSha256`，以及上面六项 `fleetRefs`。**没有 Decision 字段**：这就是摆给 Owner 的那一份。输出里还有 `requestSha256`（请求文件的 sha256）：`seal` 向接受门开的那条请求就绑在它上面（4.3）。上传中途断了，原样重跑同一条命令（同一个 `--out`）即可。
@@ -392,6 +392,7 @@ node "$fleet/debug-install.mjs" compare --debug-tar <调通轮次的tar> --forma
 - 历史重装启动器的 W1 暂停和专用续作命令见 DESIGN §73，供历史操作核对。
 - `RUNNER_SERVICE_NOT_AS_REVIEWED`：当班节点在暂停下仍会为自己的维护临时交换运行器，预检会等它换回（最多 600 秒）；到时仍不对才停。
 - `publish.mjs` 在 gh 失败时不动索引；`prepare` 建 Release 中途断了，原样重跑同一条 `prepare`：它认出已建的那部分，只补缺的资产和索引行，不重复创建同一 tag。
+- 发布路径上的每个 `gh`/`git` 调用都经 `rollout/fleet/gh-retry.mjs` 的同一个执行器（`PLAN-9a53e7c8`）：退避 1 秒起 ×2、单次等待最多 64 秒、累计等待 600 秒、full jitter；读失败直接再读，非幂等写先查回再重做（`gh release create` 先建不带资产的 Release，资产逐个 `gh release upload`；`POST git/refs` 先读回同一 claim 再决定发不发），上传每次失败先 reconcile 再重传，下载用 `gh api -H "Range: bytes=N-"` 从已有字节续传并核 sha256；每次失败向 stderr 写一行 JSON（步骤、第几次、本次耗时、分类、stderr 尾部 300 字符、接下来等待毫秒）。停止以累计 600 秒预算或调用方自己的截止（seal 的剩余时间、预检窗口）先到者为准，不会先睡过截止。
 - `seal` 对已用另一个 Decision 接受的版本拒绝；接受文件写错要由协调者与 Owner 重新决定，不覆盖。`prepare` 或 `seal` 中途断了，原样重跑同一条命令。
 - 第 27 代起，发布命令在封存前取上一封存提交的接口断言，用候选提交的迁移在隔离 PostgreSQL 中回放。缺前包证明、缺本地测试依赖或接口用例失败时停止封存。续传只补缺失资产，任何已发布字节不同就停。
 - B 在 Source 切换之后失败：模板自动用 B-resume 续跑一次；仍失败则停手，交协调者。

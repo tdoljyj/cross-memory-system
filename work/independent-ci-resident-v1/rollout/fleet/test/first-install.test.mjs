@@ -404,7 +404,8 @@ async function releaseWorld(t, w) {
   const saved = process.env.FAKE_GH_STATE;
   process.env.FAKE_GH_STATE = state;
   t.after(() => { if (saved === undefined) delete process.env.FAKE_GH_STATE; else process.env.FAKE_GH_STATE = saved; });
-  const ghCommand = [process.execPath, fake];
+  // the retries' waits are the fake ones (PLAN-9a53e7c8 §3.1, §3.4): a failing upload asks again for the whole 600 s budget without sleeping
+  const ghCommand = Object.assign([process.execPath, fake], { retry: { sleep: async () => {}, random: () => 1 } });
   const outDir = path.join(w.d, 'out');   // the build output (tar, release.json, SHA256SUMS)
   const assets = () => JSON.parse(fsSync.readFileSync(state, 'utf8')).assets;
   const kitName = `fleet-node-${VERSION}.first-install-kit.json`;
@@ -483,7 +484,9 @@ test('3bc571a6 end to end: a second prepare after a stop, the node\'s version fa
   { timeout: 600_000 }, async t => {
     const w = await getWorld();
     const r0 = await releaseWorld(t, w);
-    process.env.FAKE_GH_FAIL_UPLOAD_FROM = '2';   // the kit goes up, the role image does not (acceptance-draft.log: the network stopped it)
+    // the Release is made without its assets and every asset goes up on its own (§3.2): the five Release assets first, then the kit, then the
+    // image — the kit goes up, the role image does not (acceptance-draft.log: the network stopped it)
+    process.env.FAKE_GH_FAIL_UPLOAD_FROM = '7';
     t.after(() => { delete process.env.FAKE_GH_FAIL_UPLOAD_FROM; });
     await factsObservedAgain(w, isoNow(-60_000));
     await assert.rejects(r0.prepare(), { code: 'PUBLISH_GH_RELEASE_UPLOAD_FAILED' });

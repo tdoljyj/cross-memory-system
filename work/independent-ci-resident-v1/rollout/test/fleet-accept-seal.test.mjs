@@ -19,7 +19,7 @@ import { transportAssetNames } from '../fleet/fetch.mjs';
 import { RELEASE_OWNER } from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
 import { INTERFACES_LABEL, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
-import { GRANT, GRANT_RECEIPT, IMAGE, PREREQ_PINS, REPO, TAG, fakeTime, fillPrereqCache, prepWorld, resourceOf, sealedNothing, sha, timed, uploadsOf, world } from '../fleet/test/publish-fixtures.mjs';
+import { GRANT, GRANT_RECEIPT, IMAGE, PREREQ_PINS, REPO, TAG, fakeRetry, fakeTime, fillPrereqCache, prepWorld, resourceOf, sealedNothing, sha, timed, uploadsOf, world } from '../fleet/test/publish-fixtures.mjs';
 
 test('prepare 的角色镜像上传耗时 11 分钟，单次完成', async t => {
   const w = await prepWorld(t, { spawnGh: false });
@@ -106,15 +106,18 @@ test('上传响应丢失后按名称、大小和摘要确认，冲突时拒绝�
           }
           return { status: 1, stderr: 'write: connection reset by peer' };
         }
-        if (attempts.length && args[0] === 'release' && (args[1] === 'view' || (args[1] === 'download' && args.includes(name)))) attempts.push(args[1]);
+        // the read-back of the sent bytes: the view, then the asset's own byte-range read (gh api .../releases/assets/<id>)
+        if (attempts.length && ((args[0] === 'release' && args[1] === 'view') || args[0] === 'api')) attempts.push(args[0] === 'api' ? 'api' : args[1]);
         return w.gh(args);
       };
       if (fault === '相同字节') {
         assert.equal((await w.prep({ ghCommand })).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
-        assert.deepEqual(attempts.slice(0, 3), ['upload', 'view', 'download']);
+        assert.deepEqual(attempts.slice(0, 2), ['upload', 'view']);
+        assert.ok(attempts.includes('api'), `回读是该资产的字节区间读（gh api .../releases/assets/<id>）：${JSON.stringify(attempts.slice(0, 4))}`);
       } else {
         await assert.rejects(w.prep({ ghCommand }), { code: 'PUBLISH_FIRST_INSTALL_KIT_ALREADY_ATTACHED_DIFFERENT' });
-        assert.deepEqual(attempts, fault === '大小不同' ? ['upload', 'view'] : ['upload', 'view', 'download']);
+        assert.deepEqual(attempts.slice(0, 2), ['upload', 'view']);
+        assert.equal(attempts.includes('api'), fault !== '大小不同', `大小不同就不下载：${JSON.stringify(attempts.slice(0, 4))}`);
         await assert.rejects(fs.access(w.requestFile));
       }
       assert.equal(attempts.filter(x => x === 'upload').length, 1);
@@ -122,48 +125,59 @@ test('上传响应丢失后按名称、大小和摘要确认，冲突时拒绝�
   }
 });
 
-test('发布读回重试 HTTP 503 和 TLS 握手超时，下载使用新的空目录', async t => {
+test('发布读回重试 HTTP 503 和 TLS 握手超时，下载从已有字节续传', async t => {
   const w = await prepWorld(t, { spawnGh: false });
   let failedView = false;
-  const dirs = [];
-  const ghCommand = args => {
+  const ranges = [];
+  const retry = fakeRetry();
+  const ghCommand = Object.assign(args => {
     if (args[0] === 'release' && args[1] === 'view' && !failedView) {
       failedView = true;
       return { status: 1, stderr: 'HTTP 503: Service Unavailable' };
     }
-    if (args[0] === 'release' && args[1] === 'download' && args.includes('SHA256SUMS')) {
-      const dir = args[args.indexOf('--dir') + 1];
-      dirs.push(dir);
-      assert.ok(!args.includes('--clobber'));
-      if (dirs.length === 1) {
-        writeFileSync(path.join(dir, 'SHA256SUMS'), 'partial');
-        return { status: 1, stderr: 'net/http: TLS handshake timeout' };
+    const range = /^Range: bytes=(\d+)-$/.exec(String(args.find(x => /^Range: bytes=\d+-$/.test(String(x))) ?? ''));
+    if (args[0] === 'api' && range) {
+      ranges.push(Number(range[1]));
+      if (ranges.length === 1) {
+        // the first byte-range read hands back one byte and then dies: the next one continues from the bytes already held (§3.4)
+        return { status: 1, stdout: 'x', stderr: 'net/http: TLS handshake timeout' };
       }
-      assert.equal(existsSync(dirs[0]), false, '失败的下载目录应在重试前删除');
     }
     return w.gh(args);
-  };
+  }, { retry });
   assert.equal((await w.prep({ ghCommand })).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   assert.ok(failedView);
-  assert.ok(dirs.length > 1);
-  assert.notEqual(dirs[0], dirs[1]);
+  assert.ok(ranges.length > 1, 'the dropped read is asked again');
+  assert.ok(ranges[1] > 0, `the second read starts at the bytes held, not at zero: ${JSON.stringify(ranges.slice(0, 3))}`);
 });
 
-test('发布查询遇持续 502 时最多四次，HTTP 404 即使含超时字样也立即失败', async t => {
-  for (const { stderr, attempts } of [
-    { stderr: '502 Bad Gateway', attempts: 4 },
-    { stderr: 'HTTP 404: Not Found (request timeout)', attempts: 1 },
+// A read that keeps answering 502 is asked again until the 600 s budget of waiting is spent (1 s x2, no wait over 64 s, PLAN-9a53e7c8
+// §3.1): the fake waits say so without sleeping, and the refusal is still the view's own code. 404 keeps failing at once (an answer).
+test('发布查询遇持续 502 时用满 600 秒退避预算才判失败，HTTP 404 即使含超时字样也立即失败', async t => {
+  for (const { stderr, budget } of [
+    { stderr: '502 Bad Gateway', budget: true },
+    { stderr: 'HTTP 404: Not Found (request timeout)', budget: false },
   ]) {
     await t.test(stderr, async ts => {
       const w = await prepWorld(ts, { spawnGh: false });
       let views = 0;
-      const ghCommand = args => {
+      const retry = fakeRetry();
+      const ghCommand = Object.assign(args => {
         assert.deepEqual(args.slice(0, 2), ['release', 'view']);
         views++;
         return { status: 1, stderr };
-      };
+      }, { retry });
       await assert.rejects(w.prep({ ghCommand }), { code: 'PUBLISH_GH_RELEASE_VIEW_FAILED', detail: stderr });
-      assert.equal(views, attempts);
+      if (!budget) {
+        assert.equal(views, 1);
+        assert.deepEqual(retry.waits, [], 'a 404 waits for nothing');
+        return;
+      }
+      const waited = retry.waits.reduce((sum, ms) => sum + ms, 0);
+      assert.ok(retry.waits.length > 1, `the view is asked again: ${views}`);
+      assert.ok(waited >= 600_000, `the budget is what ends it: ${waited} ms of waiting`);
+      assert.ok(retry.waits.every(ms => ms <= 64_000), `no single wait over 64 s: ${Math.max(...retry.waits)}`);
+      assert.equal(views, retry.waits.length + 1, 'every wait is one more read');
     });
   }
 });
@@ -174,13 +188,14 @@ test('封存读取遇到二级限流时退避，下一次等待超出截止时�
   const time = fakeTime('2026-11-27T00:00:00Z');
   const stderr = 'HTTP 403: You have exceeded a secondary rate limit.';
   const timeouts = [];
-  const ghCommand = (args, timeout) => {
+  // the fake waits go through the case's own clock (random() = 1: the throttle's floor of 60 s exactly), so the backoff is deterministic
+  const ghCommand = Object.assign((args, timeout) => {
     if (args[0] === 'release' && args[1] === 'view') {
       timeouts.push(timeout);
       return { status: 1, stderr };
     }
     return w.gh(args);
-  };
+  }, { retry: { sleep: time.sleep, random: () => 1 } });
   await assert.rejects(timed(w, time, { ghCommand, deadline: time.now + 90_000 }), { code: 'PUBLISH_GH_RELEASE_VIEW_FAILED', detail: stderr });
   assert.deepEqual(timeouts, [90_000, 30_000]);
   assert.deepEqual(time.slept, [60_000]);
@@ -370,7 +385,12 @@ test('发布机没有已装节点时，从已封存 Release 复用精确 kit 和
   assert.ok(priorIndex);
   await fs.appendFile(w.index, priorIndex + '\n');
   const { kitOf, fleetMaterial, ...candidateDeps } = deps;
-  const ghCommand = args => args[0] === 'release' && args[2] === prior.source.release_tag ? prior.gh(args) : deps.ghCommand(args);
+  // the byte-range read of an asset (gh api .../releases/assets/<id>) names the asset by id, so the earlier Release's assets are read from the
+  // world that holds them, as its release commands are
+  const priorIdSet = new Set((await prior.assets()).map(a => String(a.id)));
+  const ghCommand = args => (args[0] === 'release' && args[2] === prior.source.release_tag)
+    || (args[0] === 'api' && priorIdSet.has(String(args[1] ?? '').split('/').pop()))
+    ? prior.gh(args) : deps.ghCommand(args);
   const run = () => w.prep({ root: path.join(w.d, 'no-resident'), ghCommand, now: time.now,
     deps: { ...candidateDeps, readStatus: prior.deps.readStatus } });
   prior.door.sealedDigest = '0'.repeat(64);
@@ -509,8 +529,15 @@ async function templateWorld(t) {
   const tags = w.deps.generationTags;
   const generationTags = { ...tags, list: async () => ['fleet-node-g000025', 'fleet-node-g000026', 'fleet-node-g000027', ...await tags.list()] };
   const imageDownloads = [];
+  const priorAssets = await prior.w.assets();
+  const imageAssetId = String(priorAssets.find(a => a.name === `role-image-${IMAGE}.tar.gz`)?.id);
+  const priorIdSet = new Set(priorAssets.map(a => String(a.id)));
+  // the asset's own byte-range read (PLAN-9a53e7c8 §3.4) names the asset by id: the read of an asset the earlier Release holds goes to the
+  // world that holds those bytes, like the release commands of that tag
   const ghCommand = args => {
     if (args[1]?.includes('/compare/main...')) return { status: 0, stdout: JSON.stringify({ status: 'identical' }) };
+    if (args[0] === 'api' && String(args[1] ?? '').endsWith(`/releases/assets/${imageAssetId}`)) imageDownloads.push(args);
+    if (args[0] === 'api' && priorIdSet.has(String(args[1] ?? '').split('/').pop())) return prior.w.gh(args);
     if (args[0] === 'release' && args[2] === priorTag) {
       if (args[1] === 'download' && args.some(a => a.startsWith('role-image-'))) imageDownloads.push(args);
       return prior.w.gh(args);
@@ -564,8 +591,10 @@ test('第 5 步读回按 GitHub 服务端摘要核对：镜像、tar、tar.gz �
     await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], ...(scenario === 'no-digest' ? {}
       : { digests: true, ...(changed ? { digestOf: { [changed]: `sha256:${'0'.repeat(64)}` } } : {}) }) }));
     const result = await run({}, 'prepare').then(r => r, e => e);
-    const downloaded = (await w.calls()).filter(c => c.args[0] === 'release' && c.args[1] === 'download' && c.args[2] === tag)
-      .map(c => c.args[c.args.indexOf('--pattern') + 1]);
+    const all = JSON.parse(readFileSync(w.state, 'utf8'));
+    const nameOfId = new Map([...(all.assets ?? []), ...Object.values(all.other ?? {}).flat()].map(a => [String(a.id), a.name]));
+    const downloaded = (await w.calls()).filter(c => c.args[0] === 'api' && /\/releases\/assets\/[0-9]+$/.test(String(c.args[1] ?? '')))
+      .map(c => nameOfId.get(String(c.args[1]).split('/').pop()) ?? String(c.args[1]));
     if (changed) {
       assert.equal(result?.code, 'PUBLISH_RELEASE_ASSET_CHANGED', JSON.stringify(result));
       assert.equal(result.detail, changed);
@@ -929,10 +958,12 @@ test('seal 减负：开单到封存不下载 tar 与角色镜像，不在本机�
   assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
   assert.equal(confirms.length, 1);
   assert.deepEqual(phases.slice(prepared), ['confirm']);
-  const downloads = (await w.calls()).slice(before).filter(c => c.args[0] === 'release' && c.args[1] === 'download')
-    .map(c => c.args[c.args.indexOf('--pattern') + 1]);
-  assert.ok(downloads.length > 0);
-  assert.deepEqual(downloads.filter(name => name.endsWith('.tar') || name.startsWith('role-image-')), []);
+  const state = JSON.parse(readFileSync(w.state, 'utf8'));
+  const nameOfId = new Map([...(state.assets ?? []), ...Object.values(state.other ?? {}).flat()].map(a => [String(a.id), a.name]));
+  const reads = (await w.calls()).slice(before).filter(c => c.args[0] === 'api' && /\/releases\/assets\/[0-9]+$/.test(String(c.args[1] ?? '')))
+    .map(c => nameOfId.get(String(c.args[1]).split('/').pop()) ?? String(c.args[1]));
+  assert.ok(reads.length > 0);
+  assert.deepEqual(reads.filter(name => name.endsWith('.tar') || name.startsWith('role-image-')), []);
 });
 
 test('previous-interfaces 入口把多行拒绝原因完整写进 CI 日志', async () => {
@@ -1649,29 +1680,29 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
   const freshAttachment = transportAssetNames(version, 'gzip').payload;
   const interruptedUpload = transportAssetNames(version, 'delta').meta;
   const candidateDir = path.join(w.out, `.${tag}.candidate`);
-  let interrupted = false, corruptReadback = false;
+  let interrupted = false, corruptReadback = false, freshApiReads = 0;
   const readbacks = [];
+  // the transport attachment's own id on this Release (its read-back names it by id, §3.4)
+  const freshAssetId = () => JSON.parse(readFileSync(w.state, 'utf8')).assets.find(a => a.name === freshAttachment)?.id;
   const ghCommand = args => {
     if (args[1]?.includes('/compare/main...')) return { status: 0, stdout: JSON.stringify({ status: 'identical' }) };
-    if (!interrupted && args[0] === 'release' && args[1] === 'create') {
+    // the transport assets go up one by one (§3.2): the run is stopped at the interrupted one's own `release upload`
+    if (!interrupted && args[0] === 'release' && args[1] === 'upload' && path.basename(args[3]) === interruptedUpload) {
       interrupted = true;
-      assert.ok(args.some(arg => path.basename(arg) === interruptedUpload));
-      const created = w.gh(args.filter(arg => path.basename(arg) !== interruptedUpload));
-      assert.equal(created.status, 0, created.stderr);
-      return { status: 1, stderr: 'fixture interrupted the transport upload' };
+      assert.ok(!args.includes('--clobber'));
+      return { status: 1, stderr: 'HTTP 422: fixture interrupted the transport upload' };
     }
     const result = w.gh(args);
-    if (args[0] === 'release' && args[1] === 'download' && result.status === 0) {
-      const name = args[args.indexOf('--pattern') + 1];
-      const directory = args[args.indexOf('--dir') + 1];
-      if (name === freshAttachment && path.basename(path.dirname(directory)) === 'verify-transport') {
-        readbacks.push(name);
-        if (corruptReadback) {
-          const file = path.join(directory, name);
-          const bytes = readFileSync(file);
-          bytes[0] ^= 1;
-          writeFileSync(file, bytes);
-        }
+    // the transport read-back is the asset's own byte-range read (gh api .../releases/assets/<id>): while `corruptReadback`, the bytes it hands
+    // back are not the ones that went up (the same size, so only the sha256 says so). As on main (only the download into `verify-transport` was
+    // corrupted there), the read-back is the read after prepare's own compare of the Release's bytes (ensureRelease, step 4).
+    if (freshAssetId() !== undefined && args[0] === 'api' && String(args[1] ?? '').endsWith(`/releases/assets/${freshAssetId()}`)) {
+      freshApiReads += 1;
+      if (result.status === 0 && corruptReadback && freshApiReads > 1) {
+        readbacks.push(freshAttachment);
+        const bytes = Buffer.from(result.stdout);
+        bytes[0] ^= 1;
+        return { status: 0, stdout: bytes };
       }
     }
     return result;
@@ -1706,7 +1737,7 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
     },
     onPending: () => Object.assign(w.door, { status: 'accepted', grant: GRANT, receipt: GRANT_RECEIPT, acceptedAt: '2026-11-27T01:00:00Z' }),
   });
-  await assert.rejects(run(), { code: 'PUBLISH_GH_RELEASE_CREATE_FAILED' });
+  await assert.rejects(run(), { code: 'PUBLISH_GH_RELEASE_UPLOAD_FAILED', detail: { asset: interruptedUpload, stderr: 'HTTP 422: fixture interrupted the transport upload' } });
   assert.deepEqual(reconciliation, ['admit', 'read', 'admit']);
   assert.equal((await w.opens()).length, 0);
   await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
@@ -1717,7 +1748,9 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
   assert.ok(heldReceipt.includes(`${sha(heldTransport)}  ${freshAttachment}\n`));
   await fs.unlink(transportBase);
   corruptReadback = true;
+  freshApiReads = 0;   // this run's reads of the transport attachment: the first is prepare's own compare, the next the read-back
   await assert.rejects(run(['prepare', ...args]), { code: 'PUBLISH_RELEASE_ASSET_CHANGED', detail: freshAttachment });
+  assert.ok(readbacks.length >= 1, 'the transport attachment is read back by its own byte range, and the bytes refused');
   assert.equal((await w.opens()).length, 0);
   await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
   corruptReadback = false;
@@ -1727,7 +1760,9 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
   assert.deepEqual(reconciliation, Array.from({ length: 3 }, () => ['admit', 'read', 'admit']).flat());
   assert.deepEqual([result.migrationAdmission.commit, result.migrationAdmission.readRunId, result.migrationAdmission.dispatched], [commit, '81', []]);
   assert.deepEqual(projections, Array(3).fill(result.requestSha256));
-  assert.deepEqual(readbacks, [freshAttachment, freshAttachment]);
+  // the whole run reads the transport attachment back too, by its own byte range
+  const freshReads = (await w.calls()).filter(c => c.args[0] === 'api' && String(c.args[1] ?? '').endsWith(`/releases/assets/${freshAssetId()}`)).length;
+  assert.ok(freshReads >= 3, `every run reads the transport attachment back, and the bytes it holds stay the ones held through the stop: ${freshReads}`);
   const assets = new Map((await w.assets()).map(asset => [asset.name, Buffer.from(asset.b64, 'base64')]));
   assert.deepEqual(assets.get(`${tag}.tar`), w.tar);
   assert.deepEqual(assets.get(`${tag}.acceptance-request.json`), heldRequest);
@@ -1757,11 +1792,6 @@ test('两台待定节点在心跳中断、代次混合时使用同一 Grant 封�
   const request = JSON.parse(await fs.readFile(w.requestFile, 'utf8'));
   const first = { ...legacyNode('89855b40-1111-4111-8111-111111111111', 'desk-w-591', 'ACTIVE', at), state: 'pending' };
   const second = { ...legacyNode('b24be772-2222-4222-8222-222222222222', 'TURING', 'STANDBY', at), state: 'pending' };
-  const spawnSync = childProcess.spawnSync;
-  const mock = t.mock.method(childProcess, 'spawnSync', (command, args, options) => command === 'gh'
-    ? w.gh(args) : spawnSync(command, args, options));
-  syncBuiltinESMExports();
-  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
   let readCount = 0;
   const confirmations = [];
   const fleetWorkflow = async (operation, candidate, seal) => {
@@ -1784,7 +1814,8 @@ test('两台待定节点在心跳中断、代次混合时使用同一 Grant 封�
   const { main } = await import('../fleet/accept.mjs');
   const upgrades = [];
   const accept = (command, ...extra) => main([command, '--request', w.requestFile, ...extra], {
-    sealOptions: { index: w.index, deps }, root: path.join(w.d, 'node'), now: time.clock, sleep: time.sleep, readStatus: w.deps.readStatus,
+    // the seal's own gh is this world's fake command (as its prepare's is): its waits come with it, so nothing here is a real gh or a real sleep
+    sealOptions: { index: w.index, ghCommand: w.gh, deps }, root: path.join(w.d, 'node'), now: time.clock, sleep: time.sleep, readStatus: w.deps.readStatus,
     upgrade: async argv => { upgrades.push(argv); return { status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', node: first.name }; },
   });
   Object.assign(w.door, { status: 'none', openTo: 'pending' });
@@ -2021,25 +2052,20 @@ test('返修 2c：GitHub 校验子进程受绝对终点约束', async t => {
   w.door.status = 'none';
   const time = fakeTime('2026-11-25T01:00:00Z');
   const deadline = time.now + 500;
-  const spawnSync = childProcess.spawnSync;
-  // Simulate a compare that takes 8 seconds using the timeout supplied to the child process.
-  const spawn = t.mock.method(childProcess, 'spawnSync', (command, args, options) => {
-    if (command === process.execPath && args[0] === w.fake && args[1] === 'api' && args[2]?.includes('/compare/')) {
-      if (options?.timeout > 0 && options.timeout < 8_000) {
-        time.now += options.timeout;
-        return { status: null, error: Object.assign(new Error('模拟 GitHub 校验超时'), { code: 'ETIMEDOUT' }) };
-      }
-      time.now += 8_000;
+  const timeouts = [];
+  // A compare that would take 8 seconds but is killed at the timeout its caller gives it (the seal budget's remaining time): the fake clock
+  // moves by that timeout, as the subprocess would, and the attempt fails as the executor's own timeout does (a transient; the deadline is
+  // the caller's). It is the in-process command the executor calls with the attempt's own timeout (PLAN-9a53e7c8 §3.1), so no real gh runs.
+  const ghCommand = Object.assign((args, timeout) => {
+    if (args[0] === 'api' && args[1]?.includes('/compare/main...')) {
+      timeouts.push(timeout);
+      time.now += timeout ?? 8_000;
+      return { status: null, timedOut: true, stderr: 'GitHub command timed out' };
     }
-    return spawnSync(command, args, options);
-  });
-  syncBuiltinESMExports();
-  try {
-    await assert.rejects(timed(w, time, { wait: 1, deadline }), { code: 'FLEET_ACCEPTANCE_DEADLINE' });
-  } finally {
-    spawn.mock.restore();
-    syncBuiltinESMExports();
-  }
+    return w.gh(args, timeout);
+  }, { retry: fakeRetry() });
+  await assert.rejects(timed(w, time, { wait: 1, deadline, ghCommand }), { code: 'FLEET_ACCEPTANCE_DEADLINE' });
+  assert.deepEqual(timeouts, [500], 'the compare subprocess is given no more than the time left until the deadline');
   assert.deepEqual(w.door.reads, [], 'GitHub 校验超时后不得读门');
   assert.deepEqual(await w.opens(), [], 'GitHub 校验超时后不得派发工作流');
 });

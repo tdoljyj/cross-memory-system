@@ -594,3 +594,64 @@ test('账本中的后项已应用而前项缺失时拒绝续跑', () => {
   assert.throws(() => missingMigrations(plan, { base: true, applied: [{ name: row.name, version: row.version, digest: row.digest }],
     interfaces: { train: false, landing: true, delivery: false, pendingDelivery: false, deliveryRecipients: false, deliveryPeerRecipients: false } }), { code: 'FLEET_MIGRATION_DEPENDENCY_MISMATCH' });
 });
+
+// PLAN-9a53e7c8 §四 case 8 (r3's shape): the admission's reads are reads. A look that drops is asked again, and FLEET_RELEASE_GITHUB_UNREADABLE
+// ends the admission only when the 600 s backoff budget is spent. GitHub here is this fixture's command under publish.mjs's own gh()
+// (prepareCommit's reconcile, no deps.release and no deps.admitRelease), so the refusing layer is the product's, and `retry` is
+// publish-fixtures' fake wait recorder: nothing sleeps.
+async function admissionWorld(t, drops) {
+  const w = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
+  const repo = `repos/${DEFAULT_REPO}`, commit = w.source.commit, tree = 'e'.repeat(40), second = 'b'.repeat(40);
+  const asked = [];
+  let dropped = 0;
+  // the admission's own routes answer as GitHub does; any other route is a definite refusal, so the run stops there at once
+  const admissionRoute = route => route === `${repo}/git/ref/heads/main` || route.startsWith(`${repo}/rules/branches/main?`)
+    || route.includes('/check-runs?') || new RegExp(`^${repo}/commits/[0-9a-f]{40}$`).test(route);
+  const ghCommand = Object.assign(args => {
+    const route = args[1] ?? '';
+    asked.push(route);
+    if (admissionRoute(route) && (drops === Infinity || dropped < drops)) {
+      dropped++;
+      return { status: 1, stdout: '', stderr: 'unexpected EOF' };
+    }
+    const reply = value => ({ status: 0, stdout: JSON.stringify(value), stderr: '' });
+    if (route === `${repo}/git/ref/heads/main`) return reply({ ref: 'refs/heads/main', object: { type: 'commit', sha: commit } });
+    if (route === `${repo}/compare/main...${commit}`) return reply({ status: 'identical' });
+    if (route === `${repo}/commits/${commit}`) return reply({ sha: commit, parents: [{ sha: 'a'.repeat(40) }, { sha: second }],
+      commit: { tree: { sha: tree }, committer: { date: '2026-11-27T01:00:00Z' } } });
+    if (route === `${repo}/commits/${second}`) return reply({ sha: second, commit: { tree: { sha: tree } } });
+    if (route.startsWith(`${repo}/rules/branches/main?`)) return reply(rules);
+    if (route.includes('/check-runs?')) {
+      const name = new URLSearchParams(route.split('?')[1]).get('check_name');
+      return reply({ total_count: 1, check_runs: [{ name, id: 1, app: { id: 15368 }, head_sha: commit,
+        started_at: '2026-11-27T00:30:00Z', status: 'completed', conclusion: 'success' }] });
+    }
+    // the release workflow's own runs: a definite refusal, so the run stops there at once instead of polling
+    if (route.startsWith(`${repo}/actions/`)) return { status: 1, stdout: '', stderr: 'HTTP 422: fake refusal' };
+    // everything else prepare asks (Release views, uploads, downloads, the commit) is the fixture's fake gh
+    return w.gh(args);
+  }, { retry: w.retry });
+  const outcome = await prepareCommit({ commit, dir: w.build, out: w.out, images: [w.image], index: w.index, ghCommand, deps: { ...w.deps } })
+    .then(result => result, error => error);
+  return { w, asked, outcome, repo };
+}
+
+test('release admission reads GitHub again when a read drops; FLEET_RELEASE_GITHUB_UNREADABLE only after the backoff budget', async t => {
+  // two dropped reads of main's ref: the admission goes on instead of refusing at the first one
+  const once = await admissionWorld(t, 2);
+  const refReads = once.asked.filter(route => route === `${once.repo}/git/ref/heads/main`).length;
+  const admission = once.outcome?.rings?.admission ?? {};
+  assert.ok(refReads >= 3, `main's ref was asked again after it dropped: ${refReads} reads, admission ${JSON.stringify(admission)}`);
+  assert.notEqual(admission.code, 'FLEET_RELEASE_GITHUB_UNREADABLE', `the admission stopped at the dropped read: ${JSON.stringify(admission)}`);
+  // reads that never answer are FLEET_RELEASE_GITHUB_UNREADABLE, but only after the 600 s budget, no single wait over 64 s
+  const dead = await admissionWorld(t, Infinity);
+  // the admission's own refusal, wherever the run surfaces it: the admission ring when the join reached its rings, the run's own error
+  // (the same code, no rings) when it did not
+  const refused = dead.outcome?.rings?.admission ?? dead.outcome ?? {};
+  assert.equal(refused.code, 'FLEET_RELEASE_GITHUB_UNREADABLE',
+    JSON.stringify({ code: dead.outcome?.code, detail: dead.outcome?.detail, rings: dead.outcome?.rings, asked: dead.asked.slice(-4) }));
+  const waits = dead.w.retry.waits;
+  const total = waits.reduce((sum, ms) => sum + ms, 0);
+  assert.ok(total >= 600_000, `waited ${total} ms before refusing, not the 600 s budget`);
+  assert.ok(waits.every(ms => ms <= 64_000), `no wait longer than 64 s: ${JSON.stringify(waits)}`);
+});

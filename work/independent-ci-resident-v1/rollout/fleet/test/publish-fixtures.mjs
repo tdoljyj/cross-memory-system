@@ -86,7 +86,17 @@ async function world(t, version = VERSION, bootstrap = BOOTSTRAP) {
 const REPO = 'tdoljyj/cross-memory-system';
 const RELEASE_ASSETS = [`${TAG}.tar`, `${TAG}.release.json`, 'SHA256SUMS', `${TAG}.bootstrap.ps1`, `${TAG}.prereq-manifest.json`];
 const rowOf = w => `| ${VERSION} | https://github.com/${REPO}/releases/tag/${TAG} | ${w.source.archive_sha256} | ${COMMIT} |  |  |  |`;
-const fakeCommand = (state, env = process.env) => args => runFakeGh(args, { ...env, FAKE_GH_STATE: state }, { fs: fsSync, path, createHash });
+// The retry executor's injected wait (PLAN-9a53e7c8 §3.1): a fake sleep that never sleeps, records every wait (ms) so a case can hold the
+// backoff to its bounds and to the 600 s budget, and moves a fake clock by it. random() = 1 is full jitter's longest wait, so a case that
+// reads `waits` sees min(64 s, 1 s x 2^n) exactly, not a random draw.
+function fakeRetry(start = 0) {
+  const retry = { now: start, waits: [] };
+  retry.sleep = async ms => { retry.waits.push(ms); retry.now += ms; };
+  retry.random = () => 1;
+  return retry;
+}
+const fakeCommand = (state, env = process.env, retry = fakeRetry()) => Object.assign(
+  args => runFakeGh(args, { ...env, FAKE_GH_STATE: state }, { fs: fsSync, path, createHash }), { retry });
 async function buildReleaseAssets(w) {
   const build = await readBuild(w.build);
   const stage = await fs.mkdtemp(path.join(w.d, 'seed-'));
@@ -178,8 +188,12 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
       create: async claim => !tags.has(claim.release_tag) && !!tags.set(claim.release_tag, claim) };
   }
   const opens = async () => (await w.calls()).filter(c => c.args[0] === 'workflow');
-  // The default exercises subprocess timeouts and environment filtering with fake gh.
-  const gh = spawnGh ? [process.execPath, w.fake] : fakeCommand(w.state);
+  // The default exercises subprocess timeouts and environment filtering with fake gh; both shapes carry the fake wait recorder, so a
+  // retried call never sleeps for real (PLAN-9a53e7c8 §3.1).
+  const fakeRetryOf = fakeRetry();
+  const gh = spawnGh ? Object.assign([process.execPath, w.fake], { retry: fakeRetryOf }) : fakeCommand(w.state, process.env, fakeRetryOf);
+  // the in-process command's fake wait recorder (null for the spawned fixture, which cannot carry a property)
+  const retry = fakeRetryOf;
   const prep = (over = {}) => prepare({ version, dir: w.out, out, images: [image], index: w.index, ghCommand: gh, deps, ...over });
   const requestFile = path.join(out, `${tag}.acceptance-request.json`);
   const kitAssets = async () => (await w.assets()).filter(a => a.name === `${TAG}.first-install-kit.json`);
@@ -187,7 +201,7 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   // seal through the door: no Decision record, no Decision, receipt or time anywhere
   const sealDoor = async (over = {}) => seal({ request: requestFile, index: w.index, ghCommand: gh, deps, ...over });
   const sealIt = sealDoor;
-  return { ...w, gh, image, out, s, deps, prep, requestFile, sealIt, sealDoor, door, opens, kitAssets, carried, formalRoles, setState };
+  return { ...w, gh, retry, image, out, s, deps, prep, requestFile, sealIt, sealDoor, door, opens, kitAssets, carried, formalRoles, setState };
 };
 const GRANT = 'a5a5a5a5-1111-4111-8111-0000000000a1', GRANT_RECEIPT = 'b6b6b6b6-2222-4222-8222-0000000000b2';
 const REQUEST_ASSET = `${TAG}.acceptance-request.json`;
@@ -209,4 +223,4 @@ const timed = (w, time, over = {}) => w.sealDoor({ deps: { ...w.deps, clock: tim
 
 export { sha, VERSION, TAG, COMMIT, FLEET, BOOTSTRAP, PREREQ, PREREQ_PINS, IMAGE, fillPrereqCache, world, REPO, RELEASE_ASSETS, rowOf,
   seedRelease, FIX, FIX_DECISION, FIX_RECEIPT, FIX_ACCEPTED_AT, requestLine, prepWorld, GRANT, GRANT_RECEIPT, REQUEST_ASSET,
-  resourceOf, sealedNothing, fakeTime, timed, uploadsOf };
+  resourceOf, sealedNothing, fakeTime, fakeRetry, timed, uploadsOf };
