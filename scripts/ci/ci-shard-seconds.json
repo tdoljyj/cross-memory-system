@@ -199,6 +199,7 @@
   "apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs": 238,
   "apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs": 252,
   "apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g35-db.test.mjs": 252,
+  "apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g36-db.test.mjs": 252,
   "apps/clued-cloud/tests/project-api.test.mjs": 1,
   "apps/clued-cloud/tests/project-invitations-db.test.mjs": 2,
   "apps/clued-cloud/tests/project-invitations-ui.test.mjs": 1,

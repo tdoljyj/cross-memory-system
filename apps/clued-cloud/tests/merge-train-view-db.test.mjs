@@ -135,7 +135,7 @@ test('节点代号取通用包代号：不用本机计数、不用旧登记的�
   } finally { await d.admin.query('set session_replication_role=origin'); }
   // 节点自己上报的本机升级计数：重装后是 1。
   await d.admin.query(`insert into clued_private.ci_node_queue_view_v1(node_id,user_id,reported_at,changed_at,view_digest,view)
-    select node_id,user_id,clock_timestamp(),clock_timestamp(),$2,$3 from clued_private.ci_nodes_v1 where node_id=$1`,
+    select node_id,user_id,now(),now(),$2,$3 from clued_private.ci_nodes_v1 where node_id=$1`,
   [desk.id, d.digest('queue view'), { node: { generation: 1 } }]);
   // 上一次登记（registration_version 比当前小）留下的交付证据，自报第 35 代。
   await d.admin.query(`insert into clued_private.fleet_node_delivery_evidence_v1(node_id,user_id,registration_version,binding_generation,
