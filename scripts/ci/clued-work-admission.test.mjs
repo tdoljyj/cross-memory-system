@@ -330,86 +330,52 @@ const evaluateIn = (options) => {
   return evaluate({ workspace: ROOT, ...options, fetchImpl });
 };
 
-// PR #1383 was main's tip (816b2ed9), the first with the train v2 control sources; the catalogue installed then was c28b21dc's.
-// The hosted admission workflow runs this file as its self-test on a depth-1 checkout of main (clued-work-admission.yml), where
-// neither commit exists: `git show <commit>:<registry>` exits 128 there (run 46269137520, 2026-11-29: every pull request NOT
-// ADMITTED). So the test reads no Git history and no network: main's registry is the checked-out file, and the installed catalogue
-// is that file less what #1383 added (the train_v2_ sources and their roles), which is c28b21dc's registry field for field.
+// Framework revision 15 (Decision 7bfed3c9; PLAN-k4-control-registry-20261203, B1): a control workflow is a protected path, so
+// the Owner Grant bound to the exact head already covers its bytes. Admission keeps no second byte registry for control
+// workflows: it reads no Git objects of main, a moving main is judged like any other base, and the ordinary workflow
+// findings (ungated self-hosted jobs, secrets, environments needing an Owner Grant) still apply to them.
 const CONTROL_REPO = "tdoljyj/cross-memory-system";
 const CONTROL_MAIN = "816b2ed9b2f78ba8439d64d348054e05f027cee8";
-const CONTROL_REGISTRY = "scripts/ci/clued-control-workflow-sources.json";
-const CONTROL_TREE = "e1dfaf024a1afb4983ec07f70a611b0c44f2eb4d";
-const CONTROL_SCRIPTS = "e95b80bb3bcdb1e4071e7b6d9ded52943f8fc9d2";
-const CONTROL_CI = "4264f567c704b73f148c77e454b36fbbc6269759";
 
-function controlRegistries() {
-  const bytes = fs.readFileSync(path.join(ROOT, CONTROL_REGISTRY));
-  const older = JSON.parse(bytes);
-  for (const [file, workflow] of Object.entries(older.workflows)) {
-    for (const source of workflow.sources.filter(source => source.source_kind.startsWith("train_v2_"))) delete older.roles[file]?.[source.workflow_blob];
-    workflow.sources = workflow.sources.filter(source => !source.source_kind.startsWith("train_v2_"));
-  }
-  return { bytes, installed: Buffer.from(JSON.stringify(older)) };
-}
-
-test("admission accepts the exact controls preregistered on main even if absent from the installed catalogue", async t => {
-  const { bytes, installed } = controlRegistries();
-  const CONTROL_BLOB = workflowBlob(bytes.toString("utf8"));
-  const registry = JSON.parse(bytes), oldRegistry = JSON.parse(installed);
-  const files = [".github/workflows/clued-merge-executor.yml", ".github/workflows/clued-merge-slot-ci.yml"];
+test("admission judges a control workflow change by the Owner Grant alone, with no byte registry", async t => {
+  const executor = ".github/workflows/clued-merge-executor.yml", slot = ".github/workflows/clued-merge-slot-ci.yml";
   const api = `https://api.test/repos/${CONTROL_REPO}`;
-  const entry = (path, type, sha, mode) => ({ path, type, sha, mode });
-  const tree = (sha, child) => ({ body: { sha, truncated: false, tree: [child] } });
-  const leaf = (sha, size, mode = "100644") =>
-    tree(CONTROL_CI, { ...entry(path.basename(CONTROL_REGISTRY), "blob", sha, mode), size });
-  const refRoute = `GET ${api}/git/ref/heads/main`;
-  const leafRoute = `GET ${api}/git/trees/${CONTROL_CI}`;
-  const blobRoute = sha => `GET ${api}/git/blobs/${sha}`;
-  const blob = (raw, sha) => ({ body: { sha, size: raw.length, encoding: "base64", content: raw.toString("base64") } });
   const contents = raw => ({ body: { content: Buffer.from(raw).toString("base64") } });
-  const pr = { ...event().pull_request, state: "open", changed_files: files.length,
+  const onMain = file => fs.readFileSync(path.join(ROOT, file), "utf8");
+  const pr = { ...event().pull_request, state: "open", changed_files: 1,
     head: { sha: HEAD, repo: { full_name: CONTROL_REPO } },
     base: { sha: BASE, ref: "main", repo: { full_name: CONTROL_REPO } } };
-  const ref = () => ({ body: { ref: "refs/heads/main", object: { type: "commit", sha: CONTROL_MAIN } } });
-  const script = {
-    [refRoute]: ref,
-    [`GET ${api}/git/commits/${CONTROL_MAIN}`]: { body: { sha: CONTROL_MAIN, tree: { sha: CONTROL_TREE } } },
-    [`GET ${api}/git/trees/${CONTROL_TREE}`]: tree(CONTROL_TREE, entry("scripts", "tree", CONTROL_SCRIPTS, "040000")),
-    [`GET ${api}/git/trees/${CONTROL_SCRIPTS}`]: tree(CONTROL_SCRIPTS, entry("ci", "tree", CONTROL_CI, "040000")),
-    [leafRoute]: leaf(CONTROL_BLOB, bytes.length),
-    [blobRoute(CONTROL_BLOB)]: blob(bytes, CONTROL_BLOB),
-    [`GET ${api}/pulls/452/files`]: { body: files.map(filename => ({ filename, status: "modified" })) },
+  const granted = { body: { status: "ok", admitted: true, grant: { grant_id: "g1" } } };
+  const pending = { body: { status: "ok", admitted: false, owner_request: { request_id: "r1", status: "pending", confirm_path: "/confirm/r1" } } };
+  // Bytes no registry has ever held: the edit is a comment, so nothing but the Grant decides.
+  const unregistered = file => `${onMain(file)}# an edit no control registry holds\n`;
+  const scriptFor = (file, head, extra = {}) => ({
+    [`GET ${api}/pulls/452/files`]: { body: [{ filename: file, status: "modified" }] },
     [`GET ${api}/pulls/452`]: { body: pr },
+    [`GET ${api}/contents/${file}?ref=${BASE}`]: contents(onMain(file)),
+    [`GET ${api}/contents/${file}?ref=${HEAD}`]: contents(head),
     [`GET ${api}/branches/main`]: { body: { name: "main", commit: { sha: CONTROL_MAIN } } },
     [`GET ${api}/compare/${CONTROL_MAIN}...${HEAD}`]: { body: { status: "ahead", files: [] } },
     [`GET ${api}/compare/${CLAIM_BASE}...${BASE}`]: { body: { status: "ahead" } },
     [VERIFY]: { body: admittedPayload },
-    [`POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`]: { body: { status: "ok", admitted: true, grant: { grant_id: "g1" } } },
-  };
-  for (const file of files) {
-    const sources = registry.workflows[file].sources;
-    const next = sources.find(source => source.source_kind.startsWith("train_v2_"));
-    const before = sources.find(source => source.workflow_blob === next.predecessor_blob);
-    assert.ok(!oldRegistry.workflows[file].sources.some(source => source.workflow_blob === next.workflow_blob));
-    for (const [commit, source] of [[BASE, before], [HEAD, next]]) {
-      script[`GET ${api}/contents/${file}?ref=${commit}`] = contents(source.source_yaml);
-    }
-  }
-  const readFile = fs.readFileSync;
-  t.mock.method(fs, "readFileSync", (file, ...args) =>
-    file instanceof URL && file.pathname.endsWith(`/${CONTROL_REGISTRY}`) ? installed : readFile(file, ...args));
-  const run = async (overrides = {}) => {
-    const { fetchImpl, calls } = fakeFetch({ ...script, ...overrides });
+    [`POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`]: granted,
+    ...extra,
+  });
+  const run = async (file, head, extra) => {
+    const { fetchImpl, calls } = fakeFetch(scriptFor(file, head, extra));
     const outcome = await evaluateIn({ env: env({ GITHUB_REPOSITORY: CONTROL_REPO }), event: { pull_request: pr }, eventName: "pull_request", fetchImpl });
-    assert.ok(!calls.some(call => call.url.includes(`/contents/${CONTROL_REGISTRY}`)), "only main's Git objects may supply the registry");
+    assert.ok(!calls.some(call => call.url.startsWith(`${api}/git/`)), "admission reads no Git objects of main for a control workflow");
+    assert.equal(outcome.control_registry, undefined);
     return { outcome, calls };
   };
-  const accepted = await run();
-  assert.equal(accepted.outcome.verdict, "ADMITTED", JSON.stringify(accepted.outcome.reasons));
-  assert.deepEqual(accepted.outcome.control_registry, { main_sha: CONTROL_MAIN, blob_sha: CONTROL_BLOB });
-  assert.equal(accepted.outcome.owner_review.kind, "granted");
-  assert.equal(accepted.calls.filter(call => call.url === `${api}/git/blobs/${CONTROL_BLOB}`).length, 1);
-  assert.equal(accepted.calls.filter(call => call.url === `${api}/git/ref/heads/main`).length, 2);
+
+  await t.test("unregistered bytes with a Grant are ADMITTED and still name the environment", async () => {
+    const { outcome } = await run(executor, unregistered(executor));
+    assert.equal(outcome.verdict, "ADMITTED", JSON.stringify(outcome.reasons));
+    assert.equal(outcome.owner_review.kind, "granted");
+    assert.ok(outcome.notices.includes(`workflow_review_hint:${executor}:environment_workflow_changed`), JSON.stringify(outcome.notices));
+    assert.equal(outcome.workflow_gate_findings, undefined);
+  });
 
   await t.test("resident stage 1 returns complete admission using the installed evaluator", async () => {
     const observedAt = "2026-11-27T00:00:00Z", now = Date.parse(observedAt);
@@ -418,14 +384,14 @@ test("admission accepts the exact controls preregistered on main even if absent 
     const supabaseUrl = "https://stage-one.invalid";
     const rpc = name => `POST ${supabaseUrl}/rest/v1/rpc/${name}`;
     const policyText = fixedPolicy()();
-    const { fetchImpl } = fakeFetch({ ...script,
+    const { fetchImpl } = fakeFetch({ ...scriptFor(executor, unregistered(executor)),
       [rpc(admissionModule.VERIFY_RPC)]: { body: {
         ...admittedPayload, execution_policy: "staged", execution_authorized: true, pr_ref: `${CONTROL_REPO}#452`,
         head_sha: HEAD, base_sha: BASE, verified_at: observedAt,
         claim: { ...admittedPayload.claim, expires_at: new Date(now + 3600_000).toISOString(),
           lease_key_required: false, execution_handover_pending: false },
       } },
-      [rpc(OWNER_REVIEW_RPC)]: { body: { status: "ok", admitted: true, grant: { grant_id: "g1" } } },
+      [rpc(OWNER_REVIEW_RPC)]: granted,
     });
     const port = createFullAdmissionPortV2({
       protectedConfig: { domain: "fixture", repository: CONTROL_REPO, scope: "global", workspace: ROOT, sourceManifestSha256,
@@ -442,65 +408,63 @@ test("admission accepts the exact controls preregistered on main even if absent 
     });
     const job = makeJobV2({ repo: CONTROL_REPO, pr: 452, headSha: HEAD, baseSha: BASE, testSha: HEAD, sourceManifestSha256,
       createdAt: observedAt, attempt: 1, role: "work-admission" });
-    const result = await port.evaluatePr(job, { complete: true, pr: 452, headSha: HEAD, baseSha: BASE, paths: files });
+    const result = await port.evaluatePr(job, { complete: true, pr: 452, headSha: HEAD, baseSha: BASE, paths: [executor] });
     assert.equal(result.status, "ADMITTED", JSON.stringify(result));
     assert.equal(result.completeAdmission, true);
     assert.equal(result.ownerReview.grantId, "g1");
   });
 
-  const useBytes = raw => {
-    const sha = workflowBlob(raw);
-    return { [leafRoute]: leaf(sha, raw.length), [blobRoute(sha)]: blob(raw, sha) };
-  };
-  const missing = { body: { sha: CONTROL_CI, truncated: false, tree: [] } };
-  const cases = [
-    ["main catalogue lacks the exact workflow blobs", useBytes(installed), "control_Source_not_registered"],
-    ["main catalogue path is missing", { [leafRoute]: missing }, "control_registry_missing"],
-    ["main returns bytes of another blob", {
-      [leafRoute]: leaf(CONTROL_BLOB, installed.length),
-      [blobRoute(CONTROL_BLOB)]: blob(installed, CONTROL_BLOB),
-    }, "control_registry_invalid_blob"],
-    ["main catalogue path is a symlink", { [leafRoute]: leaf(CONTROL_BLOB, bytes.length, "120000") }, "control_registry_invalid_tree"],
-    ["main catalogue too large", { [leafRoute]: leaf(CONTROL_BLOB, 524289) }, "control_registry_invalid_blob"],
-    ["main catalogue blob unreadable", { [blobRoute(CONTROL_BLOB)]: { status: 403 } }, "control_registry_unavailable"],
-    ["main catalogue has incompatible schema", useBytes(Buffer.from(JSON.stringify({
-      ...registry, schema: "clued.control-workflow-sources/2",
-    }))), "control_registry_incompatible"],
-    ["main catalogue has invalid UTF-8", useBytes(Buffer.from([0xff])), "control_registry_invalid_blob"],
-    ["PR head and base supply a catalogue while main is missing it", {
-      [leafRoute]: missing,
-      [`GET ${api}/contents/${CONTROL_REGISTRY}?ref=${HEAD}`]: contents(bytes),
-      [`GET ${api}/contents/${CONTROL_REGISTRY}?ref=${BASE}`]: contents(bytes),
-    }, "control_registry_missing"],
-  ];
-  for (const [name, overrides, reason] of cases) {
-    await t.test(name, async () => {
-      const { outcome, calls } = await run(overrides);
-      assert.equal(outcome.verdict, "REJECTED");
-      assert.ok(outcome.reasons.some(finding => finding.endsWith(`:${reason}`)), JSON.stringify(outcome.reasons));
-      assert.ok(!calls.some(call => call.url.endsWith(OWNER_REVIEW_RPC)));
-      if (name === "main catalogue too large") assert.ok(!calls.some(call => call.url.includes("/git/blobs/")));
-    });
-  }
-  await t.test("main advances after the initial snapshot and comparison", async () => {
+  await t.test("main moving on is not a refusal", async () => {
     let refReads = 0;
-    const { outcome, calls } = await run({ [refRoute]: () => {
-      const answer = ref();
-      if (++refReads > 1) answer.body.object.sha = TIP;
-      return answer;
-    } });
-    assert.equal(outcome.verdict, "REJECTED");
-    assert.ok(outcome.reasons.some(finding => finding.endsWith(":control_registry_main_changed")));
-    assert.equal(refReads, 2);
-    assert.equal(calls.filter(call => call.url.includes("/git/blobs/")).length, 1);
-    const next = await run({
-      [refRoute]: { body: { ref: "refs/heads/main", object: { type: "commit", sha: TIP } } },
-      [`GET ${api}/git/commits/${TIP}`]: { body: { sha: TIP, tree: { sha: CONTROL_TREE } } },
+    const moving = { [`GET ${api}/git/ref/heads/main`]: () => ({ body: { ref: "refs/heads/main",
+      object: { type: "commit", sha: ++refReads > 1 ? TIP : CONTROL_MAIN } } }) };
+    const first = await run(executor, unregistered(executor), moving);
+    assert.equal(first.outcome.verdict, "ADMITTED", JSON.stringify(first.outcome.reasons));
+    assert.equal(refReads, 0);
+    const next = await run(executor, unregistered(executor), {
       [`GET ${api}/branches/main`]: { body: { name: "main", commit: { sha: TIP } } },
       [`GET ${api}/compare/${TIP}...${HEAD}`]: { body: { status: "ahead", files: [] } },
     });
-    assert.equal(next.outcome.verdict, "ADMITTED", "the next evaluation reads a fresh snapshot");
-    assert.equal(next.outcome.control_registry.main_sha, TIP);
+    assert.equal(next.outcome.verdict, "ADMITTED", JSON.stringify(next.outcome.reasons));
+    assert.ok(!next.outcome.reasons.some(reason => reason.includes("control_registry")));
+  });
+
+  await t.test("a refused registry read (403) does not affect the verdict", async () => {
+    const forbidden = { [`GET ${api}/git/`]: { status: 403 } };
+    const { outcome } = await run(slot, unregistered(slot), forbidden);
+    assert.equal(outcome.verdict, "ADMITTED", JSON.stringify(outcome.reasons));
+    assert.ok(outcome.notices.includes(`workflow_review_hint:${slot}:environment_workflow_changed`), JSON.stringify(outcome.notices));
+  });
+
+  await t.test("without a Grant the change waits for the Owner (owner_review_required)", async () => {
+    const { outcome } = await run(executor, unregistered(executor), { [`POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`]: pending });
+    assert.equal(outcome.verdict, "REJECTED");
+    assert.match(outcome.reasons[0], /^owner_review_required/);
+  });
+
+  await t.test("a hosted control job moved to a self-hosted runner is refused (self_hosted_job_switched_ungated)", async () => {
+    const head = onMain(slot).replace("    runs-on: ubuntu-slim\n", "    runs-on: [self-hosted, windows]\n");
+    assert.notEqual(head, onMain(slot));
+    const { outcome, calls } = await run(slot, head);
+    assert.equal(outcome.verdict, "REJECTED");
+    assert.ok(outcome.workflow_gate_findings.includes(`workflow_gate:${slot}:self_hosted_job_switched_ungated:report`), JSON.stringify(outcome.workflow_gate_findings));
+    assert.ok(!calls.some(call => call.url.endsWith(OWNER_REVIEW_RPC)));
+  });
+
+  await t.test("a new self-hosted control job is refused (self_hosted_job_added_ungated)", async () => {
+    const head = `${onMain(executor)}  extra:\n    runs-on: [self-hosted, windows]\n    timeout-minutes: 5\n    steps:\n      - run: echo extra\n`;
+    const { outcome } = await run(executor, head);
+    assert.equal(outcome.verdict, "REJECTED");
+    assert.ok(outcome.workflow_gate_findings.includes(`workflow_gate:${executor}:self_hosted_job_added_ungated:extra`), JSON.stringify(outcome.workflow_gate_findings));
+  });
+
+  await t.test("a new secret in a control workflow needs the Owner (secret_added)", async () => {
+    const head = onMain(executor).replace("    steps:\n", "    env:\n      EXTRA_SECRET: ${{ secrets.CLUED_EXTRA_FIXTURE }}\n    steps:\n");
+    assert.notEqual(head, onMain(executor));
+    const { outcome } = await run(executor, head, { [`POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`]: pending });
+    assert.equal(outcome.verdict, "REJECTED");
+    assert.match(outcome.reasons[0], /^owner_review_required/);
+    assert.ok(outcome.notices.includes(`workflow_review_hint:${executor}:secret_added:CLUED_EXTRA_FIXTURE`), JSON.stringify(outcome.notices));
   });
 });
 
