@@ -4,7 +4,7 @@ export const WHIMWREN_COMPONENTS_SCHEMA = "whimwren.components/1";
 export const WHIMWREN_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "product": "1.6",
   "skill.whimwren": "1.0.40",
-  "agent-contract": "89",
+  "agent-contract": "90",
   "mcp.server": "0.9.24",
   "hook.runner-job-started": "1.0.15",
   "hook.runner-loader": "1.4.0",

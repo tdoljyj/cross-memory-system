@@ -10,6 +10,8 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
+// The one priority order (migration 20270102170000) runs in this file's required suite.
+import './priority-merge-db.case.mjs';
 
 // Priority custom v1 (migration 20261031070000, Task a72ecb24, Owner Decision
 // be5d5b6c): record priority holds only the Owner's custom priority. Record

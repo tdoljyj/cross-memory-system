@@ -1,0 +1,112 @@
+{
+  "actions": [
+    {
+      "action": "inject_context",
+      "safety": false
+    },
+    {
+      "action": "deny",
+      "safety": true
+    },
+    {
+      "action": "allow_with_rewrite",
+      "safety": true
+    },
+    {
+      "action": "call_mcp",
+      "safety": false
+    },
+    {
+      "action": "remind_once",
+      "safety": false
+    },
+    {
+      "action": "noop_fail_open",
+      "description": "Only for non-safety actions such as reminders or failed injection. A safety action whose translation or execution fails denies the tool call (fail closed), tells the user in-session, and suspends the host's safety-floor status until probes pass again.",
+      "safety": false
+    }
+  ],
+  "conformance": [
+    "The same normalized event must produce the same core decision under every capability combination and every host-fingerprint payload; only an action that cannot execute enters its pre-declared degradation path.",
+    "Conformance runs end to end through the adapter, so semantic pre-filtering in the adapter is caught, not only core behaviour.",
+    "Core semantic cases are one suite for all hosts; adapters are tested by declared capability tier, and an unsupported item must be measured reaching its declared degradation behaviour (an L1 host is tested for stating the gap, not for denying tools)."
+  ],
+  "description": "Fixtures for the one socket between the generic core and every host adapter (contract section 9). The core sees only these normalized events and answers only with these normalized actions. Payload fields are an allowlist: raw host tool names, paths and other host fingerprints are mapped to normalized enums on the adapter side and never enter the core, and an adapter must not pre-filter events by product semantics before they reach the core.",
+  "events": [
+    {
+      "event": "session_start",
+      "payload_fields": [
+        "client_session_id",
+        "start_kind"
+      ],
+      "start_kind_values": [
+        "startup",
+        "resume",
+        "clear",
+        "compact",
+        "fork"
+      ]
+    },
+    {
+      "event": "user_prompt",
+      "payload_fields": [
+        "client_session_id",
+        "prompt_text"
+      ]
+    },
+    {
+      "event": "pre_tool",
+      "payload_fields": [
+        "client_session_id",
+        "tool_kind",
+        "target_kind",
+        "target_ref"
+      ],
+      "target_kind_values": [
+        "local_memory",
+        "repository_path",
+        "other"
+      ],
+      "tool_kind_values": [
+        "write_file",
+        "edit_file",
+        "shell",
+        "mcp_call",
+        "other"
+      ]
+    },
+    {
+      "event": "post_tool",
+      "outcome_values": [
+        "success",
+        "failure",
+        "denied"
+      ],
+      "payload_fields": [
+        "client_session_id",
+        "tool_kind",
+        "outcome"
+      ]
+    },
+    {
+      "event": "subagent_start",
+      "payload_fields": [
+        "client_session_id",
+        "parent_session_id"
+      ]
+    },
+    {
+      "event": "stop",
+      "payload_fields": [
+        "client_session_id"
+      ]
+    },
+    {
+      "event": "pre_compact",
+      "payload_fields": [
+        "client_session_id"
+      ]
+    }
+  ],
+  "schema": "whimwren.normalized-events/1"
+}
