@@ -120,7 +120,7 @@ test('audit receipts: session compliance and claim rejection dedup use their par
     };
 
     // --- Session compliance: same answer, through the session capture index. ---
-    const sessionIndex = 'clued_audit_receipts_session_capture_idx';
+    const sessionIndex = 'whimwren_audit_receipts_session_capture_idx';
     const sessionScansBefore = await indexScans(sessionIndex);
     const audit = (await admin.query('select public.whimwren_mcp_audit_receipts($1,$2) v',
       [token, { context_key: 'global', limit: 5 }])).rows[0].v;
@@ -143,10 +143,10 @@ test('audit receipts: session compliance and claim rejection dedup use their par
     assert.equal(audit.checkpoint_reminder, true);
     assert.equal(audit.authority_capture_completeness.state, 'incomplete');
     assert.ok(await scansAfter(sessionIndex, sessionScansBefore, SESSIONS) >= SESSIONS,
-      'session compliance does not use clued_audit_receipts_session_capture_idx');
+      'session compliance does not use whimwren_audit_receipts_session_capture_idx');
 
     // --- Claim rejection dedup: one receipt a minute, through the reject index. ---
-    const rejectIndex = 'clued_audit_receipts_work_claim_reject_idx';
+    const rejectIndex = 'whimwren_audit_receipts_work_claim_reject_idx';
     const taskId = uuid();
     const logReject = (code, detail = {}) => admin.query(`select whimwren_private.work_claim_reject_log_v1(
         b,'global',$2,null,'claim',$3,$4) v from public.whimwren_agent_bindings b where b.id=$1`,
@@ -168,7 +168,7 @@ test('audit receipts: session compliance and claim rejection dedup use their par
     await logReject('work_claim_conflict');
     assert.equal((await rejections()).length, 4);
     assert.ok(await scansAfter(rejectIndex, rejectScansBefore, 6) >= 6,
-      'the rejection dedup check does not use clued_audit_receipts_work_claim_reject_idx');
+      'the rejection dedup check does not use whimwren_audit_receipts_work_claim_reject_idx');
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

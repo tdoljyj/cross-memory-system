@@ -125,13 +125,13 @@ test('ci:heartbeat: Owner-only issuance, alone, unreachable by every existing in
       const raw = async (scopes) => admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','scope fixture',$2,$3,array['global']) returning id`, [userId, hex(), scopes]);
       for (const mixed of [['ci:heartbeat', 'context:read'], ['context:write', 'ci:heartbeat'], ['ci:heartbeat', 'audit:read']]) {
-        await assert.rejects(() => raw(mixed), /clued_agent_bindings_scopes_check/, mixed.join(','));
+        await assert.rejects(() => raw(mixed), /whimwren_agent_bindings_scopes_check/, mixed.join(','));
       }
-      await assert.rejects(() => raw(['ci:other']), /clued_agent_bindings_scopes_check/);
-      await assert.rejects(() => raw([]), /clued_agent_bindings_scopes_check/);
+      await assert.rejects(() => raw(['ci:other']), /whimwren_agent_bindings_scopes_check/);
+      await assert.rejects(() => raw([]), /whimwren_agent_bindings_scopes_check/);
       const alone = (await raw(['ci:heartbeat'])).rows[0].id;
       await assert.rejects(() => admin.query(`update public.whimwren_agent_bindings set scopes=array['ci:heartbeat','context:read'] where id=$1`, [alone]),
-        /clued_agent_bindings_scopes_check/, 'never widened');
+        /whimwren_agent_bindings_scopes_check/, 'never widened');
       for (const existing of EXISTING_SCOPES) (await raw([existing])).rows[0].id;
       await admin.query('delete from public.whimwren_agent_bindings where agent_name=$1', ['scope fixture']);
     });

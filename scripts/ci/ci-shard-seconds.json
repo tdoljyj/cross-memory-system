@@ -376,6 +376,7 @@
   "apps/clued-cloud/tests/two-level-snapshot.test.mjs": 3,
   "apps/clued-cloud/tests/user-memory-bundle.test.mjs": 1,
   "apps/clued-cloud/tests/web-origin-routing.test.mjs": 1,
+  "apps/clued-cloud/tests/whimwren-b7-constraint-index-trigger-names-db.test.mjs": 45,
   "apps/clued-cloud/tests/work-claim-exemption-ui.test.mjs": 1,
   "apps/clued-cloud/tests/work-claim-exemptions-db.test.mjs": 1,
   "apps/clued-cloud/tests/work-claim-race-ui.test.mjs": 1,

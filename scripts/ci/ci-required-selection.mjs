@@ -191,6 +191,8 @@ const AUTHORIZATION_DB_TESTS = [
   'scope-names-db',
   // 项目改名保留旧名、合并后目标能读到来源的记录（c713fafc、ce432482）。
   'project-merge-read-scope-db', 'project-rename-db',
+  // 改名 B7：whimwren_* 表上 clued_ 开头的约束、索引、触发器改成 whimwren_ 开头（489152fa）。
+  'whimwren-b7-constraint-index-trigger-names-db',
   // 合并遗留修复：候选、交付元数据、旧名解析、删除标记（96b52978）。
   'project-merge-leftovers-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
