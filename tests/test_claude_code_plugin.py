@@ -89,12 +89,16 @@ class PluginLayoutTest(unittest.TestCase):
         self.assertFalse((ROOT / "integrations" / "claude-code" / "clued").exists())
 
     def test_no_old_names_on_install_side(self) -> None:
-        # skills/** is a mechanical copy that follows its source; the hook copies carry no old name any more.
+        # Mechanical copies follow their sources (not renamed in this batch): skills/** and the
+        # script copies under hooks/. B8 tightens this once the sources are renamed.
         old = re.compile(r"clued|kooyumi|kooyomi|beamingface", re.I)
         # README keeps the old install command once (migration note: clued@clued-private is uninstalled once).
         allowed = ("clued@clued-private",)
+        copies = {PLUGIN / "hooks" / name for name in (
+            "whimwren_capture_guard.py", "run_python.sh",
+            "whimwren_work_claim_guard.py", "whimwren_work_write_set.py")}
         files = [MARKETPLACE] + [p for p in PLUGIN.rglob("*") if p.is_file()
-                                 and (PLUGIN / "skills") not in p.parents]
+                                 and (PLUGIN / "skills") not in p.parents and p not in copies]
         for path in files:
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if old.search(line) and not any(a in line for a in allowed):
@@ -142,7 +146,8 @@ class PluginWorkClaimGuardTest(unittest.TestCase):
             payload["tool_response"] = response
         env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                "CLAUDE_PROJECT_DIR": str(self.project), "PYTHONDONTWRITEBYTECODE": "1"}
-        env.pop("WHIMWREN_CONTEXT_READ_TOKEN", None)
+        for name in ("WHIMWREN_CONTEXT_READ_TOKEN", "CLUED_CONTEXT_READ_TOKEN"):
+            env.pop(name, None)
         env.update(extra)
         [command] = self.commands(event, tool)
         return subprocess.run(["sh", "-c", command], input=json.dumps(payload), text=True,
@@ -199,11 +204,11 @@ class PluginWorkClaimGuardTest(unittest.TestCase):
 
     def test_no_environment_variable_switches_it_off(self) -> None:
         self.git("config", "remote.origin.url", WHIMWREN_REMOTE)
-        for name, value in (("WHIMWREN_WORK_CLAIM_GUARD", "off"),
-                            ("WHIMWREN_WORK_CLAIM", "11111111-1111-4111-8111-111111111111")):
-            with self.subTest(name=name):
-                run = self.fire("PreToolUse", "Bash", {"command": "git push"}, **{name: value})
-                self.assertEqual(run.returncode, 2, run.stderr)
+        for prefix in ("WHIMWREN_", "CLUED_"):
+            for name, value in (("WORK_CLAIM_GUARD", "off"), ("WORK_CLAIM", "11111111-1111-4111-8111-111111111111")):
+                with self.subTest(name=prefix + name):
+                    run = self.fire("PreToolUse", "Bash", {"command": "git push"}, **{prefix + name: value})
+                    self.assertEqual(run.returncode, 2, run.stderr)
 
     def test_steps_aside_only_for_a_registered_copy_that_is_not_older(self) -> None:
         self.git("config", "remote.origin.url", WHIMWREN_REMOTE)
@@ -248,6 +253,7 @@ class PluginStopHookTest(unittest.TestCase):
         env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                "CLAUDE_PROJECT_DIR": str(project_dir)}
         env.pop("WHIMWREN_CAPTURE_GUARD", None)
+        env.pop("CLUED_CAPTURE_GUARD", None)
         return subprocess.run(["sh", "-c", stop_command()], input=json.dumps(payload), text=True,
                               capture_output=True, env=env, timeout=30)
 

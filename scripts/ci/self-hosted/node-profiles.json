@@ -1,5 +1,5 @@
 {
-  "schema": "whimwren.self-hosted-node-profiles/v1",
+  "schema": "clued.self-hosted-node-profiles/v1",
   "repository": "tdoljyj/cross-memory-system",
   "runner_package": {
     "version": "2.339.1",

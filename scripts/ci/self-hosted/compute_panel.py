@@ -950,7 +950,7 @@ def real_run(check: dict, workflows: dict[int, dict], now: datetime | None = Non
     if resident:
         kind = resident.group(1)
         # A relay republishes a hosted run's result under the same name; it is not a second run.
-        if kind in RESIDENT_CONTROL_KINDS or "relay" in kind or name.startswith("whimwren-"):
+        if kind in RESIDENT_CONTROL_KINDS or "relay" in kind or name.startswith("kooyumi-"):
             return None
         attempt = RESIDENT_ATTEMPT.search(external)
         # One execution, one identity: a native publication is named by its job, any other resident check by its external_id (a

@@ -5,7 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const MAX_BYTES=5*1024*1024;
 export function npmCacheObservation(text,{readComplete=true}={}) {
-  const result={schema:'whimwren.npm-cache-observation/1',source_kind:'npm_debug_http_events',
+  const result={schema:'clued.npm-cache-observation/1',source_kind:'npm_debug_http_events',
     denominator_kind:'http_get_cache_event_entries',
     npm_version:null,exit_code:null,source_exported:false,complete:false,
     get_events:0,non_get_events:0,failed_get_events:0,unknown_http_events:0,hits:0,misses:0,revalidated:0,stale:0,skipped:0,updated:0,
@@ -58,7 +58,7 @@ export function npmCacheObservation(text,{readComplete=true}={}) {
 export function observationDirectory(env) {
   if(!env.RUNNER_TEMP || !/^\d+$/.test(env.GITHUB_RUN_ID??'') || !/^[1-9]\d*$/.test(env.GITHUB_RUN_ATTEMPT??'') ||
     !/^[A-Za-z0-9_-]+$/.test(env.GITHUB_JOB??''))throw Error('job observation identity missing');
-  return path.resolve(env.RUNNER_TEMP,`whimwren-npm-debug-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}-${env.GITHUB_JOB}`);
+  return path.resolve(env.RUNNER_TEMP,`clued-npm-debug-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}-${env.GITHUB_JOB}`);
 }
 
 // Read one completed invocation from this job's dedicated debug directory.
@@ -100,7 +100,7 @@ export function main(env=process.env) {
   const observation=readJobObservation(env);
   // Only counters and fixed diagnostic text leave this reader. Observation
   // failure is telemetry unknown, never a replacement for install's outcome.
-  console.log(JSON.stringify({schema:'whimwren.npm-cache-job/1',run_id:/^\d+$/.test(env.GITHUB_RUN_ID??'')?env.GITHUB_RUN_ID:null,
+  console.log(JSON.stringify({schema:'clued.npm-cache-job/1',run_id:/^\d+$/.test(env.GITHUB_RUN_ID??'')?env.GITHUB_RUN_ID:null,
     attempt:/^[1-9]\d*$/.test(env.GITHUB_RUN_ATTEMPT??'')?env.GITHUB_RUN_ATTEMPT:null,
     job:/^[A-Za-z0-9_-]+$/.test(env.GITHUB_JOB??'')?env.GITHUB_JOB:null,
     install_outcome:['success','failure','cancelled','skipped'].includes(env.NPM_INSTALL_OUTCOME)?env.NPM_INSTALL_OUTCOME:'unknown',observation}));

@@ -21,7 +21,7 @@
   - 复审（2026-10-03，Task `869d2db7`，对照 main `cd84acd2`）：fresh-context 只读评审，HOLD_FAIL。
     - 已修好：BLOCKER-1（准入跑 PR 代码）、MAJOR-4（glob 相交）。合并这一关成立：base 代码、environment 持有 token、App 限定来源的必需检查。
     - 新发现（MAJOR）：N1 多份模式的采纳可伪造；N2 任何 Agent 可把别人的认领绑到假 PR、或撑满其 CI 额度；N3 自托管 CI 花费闸可绕过（改过的分支手动触发、旧分支 push、发往非 main 的 PR 冒充准入），且文档夸大；N4 workflow 守卫的 YAML 读法可被引号、flow 写法、4 空格缩进与非字面标签绕过。另有 MINOR N5–N8。
-    - 修复（迁移 `20261003200000_work_claims_binding_roles.sql`、`scripts/ci/whimwren-work-admission.mjs`、`scripts/runner/`）：
+    - 修复（迁移 `20261003200000_work_claims_binding_roles.sql`、`scripts/ci/clued-work-admission.mjs`、`scripts/runner/`）：
       - N1/N2/N5：Owner 在 `/bindings` 页面（Native 两步）标出 CI 准入 Binding；标出后，带 `pr_ref` 或 `ci_dispatch` 的 verify、合并后采纳只认 CI 准入 Binding（其他返回 `admission_binding_required`）。未标出时保持原行为。发布门口 Binding 已退役：发布身份改为数据库登录，见 OwnerCredential §6.1。
       - N3：去掉旧分支的 push 触发；PR 内的 gate 只认本 PR 的准入运行；手动触发的准入记下所核验的提交并计入 CI 额度，重任务只在同一提交上放行。
       - N3 硬拦截：自托管 runner 的开工前检查（`scripts/runner/README.md`，Decision `b0c53143`）。装在 runner 机器上、不在仓库里：改了任何 workflow 的运行要有 base 代码的准入结果，非 main 的 push、发往其他分支的 PR、改了 workflow 的手动触发一律拒绝（复审 7 m1 起，`pull_request_target` 也按 PR 的 base 判断）。由 Owner 在每台 runner 上安装、并按 README 第 6 步加固后生效（复审 7 MAJOR-4）。
@@ -36,14 +36,14 @@
       - N3c：gate 与 runner 检查都靠运行的 `pull_requests` 字段认 PR，但 GitHub 说明该字段列出的是同 head 的所有打开 PR，不是触发者；
       - N4 剩余：单独的 `\r`（以及 U+0085、U+2028）在 YAML 里是换行，守卫看不见，可以藏一个自托管 job；
       - C（MINOR）不加闸的自托管 workflow 没有超时，文档里加闸列表写错；D（MINOR）合同 §1.7 一句话拼接错。
-    - 修复（迁移 `20261004050000_binding_roles_fail_closed.sql`、`scripts/ci/whimwren-work-admission.mjs`、`scripts/runner/`、`/bindings` 页面）：
+    - 修复（迁移 `20261004050000_binding_roles_fail_closed.sql`、`scripts/ci/clued-work-admission.mjs`、`scripts/runner/`、`/bindings` 页面）：
       - A：某个用途只要 Owner 标过、且没在 `/bindings` 上取消，就一直锁着，持有它的 Binding 撤销或过期也一样。那时谁都做不了这件事，直到 Owner 给新的 Binding 标上，或取消。`/bindings` 列出已失效但仍持有用途的 Binding（只能取消）。从没标过的用途保持原行为。
       - N4：workflow 文件里出现单独的 `\r`、U+0085、U+2028、U+2029 或其他控制字符，一律拒绝（`workflow_not_canonical:line_break`）。
       - N3c：gate 与 runner 检查改认 whimwren-admission App 在该 head 上的 `whimwren-admission-verified` check（最新一条为准）。App 的私钥只在 `whimwren-admission` environment 里，只有 main 上的准入运行能发；不再看工作流运行的 `pull_requests`。gate 需要 `checks: read`，分两步完成：PR #532 先在 `GATE_JOB_SHA256` 中加入新摘要，gate 读不到 check 时暂按旧办法；第二步 PR 给 8 个有闸 workflow（原写 7 个，复审 7 n1 更正）的 gate job 加上 `checks: read`，并去掉旧摘要与旧办法。现在 gate 读不到 check（403）即报错，强制模式下不放行。
       - B：runner 检查对手动触发要求该提交的 `.github/workflows` 与 main 完全一致（逐个文件对象 id），否则先把 main 合进分支。PR 仍按 merge base 比较（PR 的 workflow 来自 merge ref，即 main 加上 PR 的改动）。
       - C：不加闸的自托管 workflow（`model-program-m1-*`、`mps03-native-agent`、`multitrack-governance-projection`、`node-profile-policy`、`runner-budget-policy`、`gitleaks`）每个 job 设 20 分钟超时（gitleaks 25 分钟）。`model-program-m0.yml` 不改：它的哈希登记在冻结的 `development/contracts/model-program/m0/SHA256SUMS.json` 里，job 仍用 GitHub 默认的 6 小时上限。D：合同 v23 改正该句。
     - 仍未修，写明靠自觉：
-      - PR 正文可以写别的 Agent 的认领 ID；手动触发 `whimwren-work-admission-dispatch.yml` 时也可以填别的 Agent 的 `claim_id`，计入其 Task 的 CI 额度（仓库侧不知道是谁触发的）。两者都受每 Task 每天 40 个 head 的上限约束。
+      - PR 正文可以写别的 Agent 的认领 ID；手动触发 `clued-work-admission-dispatch.yml` 时也可以填别的 Agent 的 `claim_id`，计入其 Task 的 CI 额度（仓库侧不知道是谁触发的）。两者都受每 Task 每天 40 个 head 的上限约束。
       - 不加闸的自托管检查会跑 PR 的代码，未被认领覆盖的 PR 也会跑，每个 job 最多 20–25 分钟（`model-program-m0` 没有超时，见上）；`whimwren-integration-runtime-nightly.yml` 任何人都能在 main 上手动触发，跑的是 main 的代码，不计入额度。
   - 复审 3（2026-10-04，Task `869d2db7`，对照 main `d0100ff4`）：fresh-context 只读评审，HOLD_FAIL。A、B（有闸 workflow）、D 与此前大部分发现确认已修；数据库一侧与合并这一关成立。
     - 新发现：
@@ -366,7 +366,7 @@ claim 的创建、续期、释放、接管都走现有 `whimwren_private` 事务
 - **实现（第 7 步评审修复，2026-10-01，Owner Decision `64d9b418`，Task `95a93218`／`21a77b34`）**：
   - 评审发现原 check 在 `pull_request` 事件下运行 PR 自带的 workflow 与脚本，PR 可以改写判定。现改为 `pull_request_target`：workflow 与 `scripts/ci/whimwren-work-admission.mjs` 取自 base 分支，不 checkout、不执行 PR 代码，PR 只经 API 读取，每次运行重新读取，因此修改正文（`edited`）或重跑都看到当前 trailer 与 head。没有 `pull_request` 触发：改动本 workflow 文件的 PR 也由 base 分支上的版本判定。（复审 7 MAJOR-3：这只保证 PR 改不了对它自己的判定；PR 合并后，它的改动就是之后所有 PR 的判定代码，所以改动准入本身要 Owner 复核，见下。）
   - 每次 verify 带 `pr_ref`（`owner/repo#n`）。第一个判定为 ADMITTED 的 PR 把 claim 绑定到自己（一条 `work_claim_bind_pr` 回执），之后其他 PR 引用同一 claim 返回 `claim_bound_to_other_pr`。这是 verify 唯一的写入，在 CI 持有的只读 Binding 下进行。接管或新 claim 从未绑定开始。
-  - `whimwren-work-admission-reverify.yml` 每小时检查一次：对发往默认分支、非草稿、head 上最新的 `whimwren-admission-verified` App check 为成功的 PR 重新判定，claim 已过期、释放、被接管或绑定到别的 PR 时由 App 发一条失败 check（没有 App 私钥时复核报错，复审 8），使必需检查变红（复审 7 MAJOR-1；原先按 head 取最新一条准入运行，可被同 head 的另一个 PR 或一次取消的运行废掉）。判定过期的窗口因此不超过约一小时（复核 job 失败时除外，会显示为失败的定时运行），合并时并不实时重验。被挡住的 PR 在认领恢复后推一个提交或编辑 PR 即重新准入。
+  - `clued-work-admission-reverify.yml` 每小时检查一次：对发往默认分支、非草稿、head 上最新的 `whimwren-admission-verified` App check 为成功的 PR 重新判定，claim 已过期、释放、被接管或绑定到别的 PR 时由 App 发一条失败 check（没有 App 私钥时复核报错，复审 8），使必需检查变红（复审 7 MAJOR-1；原先按 head 取最新一条准入运行，可被同 head 的另一个 PR 或一次取消的运行废掉）。判定过期的窗口因此不超过约一小时（复核 job 失败时除外，会显示为失败的定时运行），合并时并不实时重验。被挡住的 PR 在认领恢复后推一个提交或编辑 PR 即重新准入。
   - PR 文件列表少于 `changed_files`（API 3000 文件上限）时强制模式判 REJECTED（`changed_files_truncated`）。
   - **仍未覆盖**：
     - PR 可以新增另一个 workflow，其 job 也叫 `whimwren-work-admission`，两者都是 GitHub Actions 的 check run。**处理（Owner Decision `37e01bb1`，2026-10-02）**：仓库属个人账号且私有，没有组织 required workflows。准入 workflow 在判定后用 Owner 的专用 GitHub App 再发一个 `whimwren-admission-verified` check（`--mode app-check`，App 私钥只在 `whimwren-admission` environment 中）。Owner 建好 App、在 main ruleset 把该 check 设为必需并限定来源为该 App 后，PR 无法冒充。App 未配置时这一步只提示、不发检查。
@@ -374,13 +374,13 @@ claim 的创建、续期、释放、接管都走现有 `whimwren_private` 事务
     - 任何同仓 PR 的 workflow 都能引用仓库 secret，所以 `WHIMWREN_CONTEXT_READ_TOKEN` 只能靠 environment 限定加轮换保护。
 - **实现（token 隔离，2026-10-02，Task `95a93218`，PR #479）**：
   - `admission-gate` 不再调用 Whimwren，也不再拿 `WHIMWREN_CONTEXT_READ_TOKEN`（它跑的是 PR 的代码）。它等待本 head 上 whimwren-admission App 的 `whimwren-admission-verified` check，只认本事件的 main 准入运行发出的、写着本 PR 的那条（该运行发出多条时看最新的），成功才放行（复审 2 N3c、复审 3 N-R1、复审 4 m1、复审 5 n1；原先看 `whimwren-work-admission.yml` 的 `pull_request_target` 运行的结论，现在运行列表只用来找本事件的准入运行）；重跑一律不放行（复审 3 N-R3）。强制模式下等不到运行、到期仍未结束（默认 480 秒）或 GitHub API 出错都不放行；advisory 模式从不拦截。来自 fork 的 PR 可能拿不到仓库变量，所以闸对 fork PR 一律按强制处理，只跟随准入运行的结果；准入运行在 base 仓库读变量，advisory 时总是成功（Task `27b4f5e8` 第 11 条，2026-10-02）。Merge Admission 第 6 步起闸与准入运行都不再读取该变量，没有 advisory 模式，任何 PR 都只跟随准入运行的结果。
-  - 只有跑 base 分支代码的 workflow 引用该 token：`whimwren-work-admission.yml`、`whimwren-work-admission-reverify.yml`，以及 PR #480 起的 `whimwren-work-admission-dispatch.yml`。三者都在 `whimwren-admission` environment 中运行。Owner 已（2026-10-02）将该 environment 的部署分支限定为 `main`、不设审批人，把 token 移为 environment secret、删除仓库 secret 并轮换；此后PR 新增或改写的 workflow（运行在 `refs/pull/N/merge`）即使声明该 environment 也拿不到 token。
-  - 仓库检查（`scripts/ci/whimwren-work-admission.test.mjs`）断言只有上述 workflow 引用该 token 的 secret（现名 `secrets.WHIMWREN_ADMISSION_TOKEN`，在 `whimwren-admission` 环境里；更早的 `WHIMWREN_CONTEXT_READ_TOKEN` 已停用）。
+  - 只有跑 base 分支代码的 workflow 引用该 token：`whimwren-work-admission.yml`、`clued-work-admission-reverify.yml`，以及 PR #480 起的 `clued-work-admission-dispatch.yml`。三者都在 `whimwren-admission` environment 中运行。Owner 已（2026-10-02）将该 environment 的部署分支限定为 `main`、不设审批人，把 token 移为 environment secret、删除仓库 secret 并轮换；此后PR 新增或改写的 workflow（运行在 `refs/pull/N/merge`）即使声明该 environment 也拿不到 token。
+  - 仓库检查（`scripts/ci/whimwren-work-admission.test.mjs`）断言只有上述 workflow 引用该 token 的 secret（复审 3 起名为 `secrets.CLUED_ADMISSION_CLUED_TOKEN`，旧名 `WHIMWREN_CONTEXT_READ_TOKEN` 已停用；Whimwren 改名 B4-2 起改用 `whimwren-admission` 环境里的 `secrets.WHIMWREN_ADMISSION_CLUED_TOKEN`，旧的 `whimwren-admission` 环境与旧名密钥本次不删，`whimwren-merge-reconcile.yml` 仍用旧名）。
   - 仍未覆盖：同名 check 伪造（见上）。另外 PR 可以改写自己的 workflow、删掉 `needs: admission-gate`：闸是 PR 自己的 job，只能控制合规 PR 的花费，不是强制边界。
 - **实现（加闸范围与手动触发，2026-10-02，Owner Decision `75abfe80`，Task `29128827`）**：
   - 新增加闸：`public-mcp-behavior.yml`、`public-mcp-protocol.yml`（装依赖、起本地 MCP，behavior 还起数据库）。`model-program-*`、`mps03-native-agent`、`multitrack-governance-projection`、`node-profile-policy` 是 Python 校验，不加闸：闸任务本身的开销与等待超过它们。（复审 2 更正：它们在自托管 Windows 上跑 PR 的代码，一次几分钟而不是几秒；现在每个 job 有 20 分钟超时，`model-program-m0` 除外，它的文件哈希被冻结的 m0 清单锁定。）
   - 手动触发：Agent 用 Owner 账号，「只许 Owner 触发」不等于要求认领。`whimwren-g4-database`、`information-flow-e2e`、`whimwren-connection-authorization` 的 `workflow_dispatch` 现在要带 `admission_run_id`。流程两步：
-    1. 在默认分支触发 `whimwren-work-admission-dispatch.yml`，参数 `workflow`（上述三者之一）、`ref`、`claim_id`（可选 `scope`）。它在 `whimwren-admission` environment 中持有 token，向 Whimwren 校验该 claim（`whimwren_work_verify_v1`，带 ref 的 head，不带 changed_paths），运行名为 `admit <workflow> <ref> <claim_id>`；不在默认分支时 job 不运行。
+    1. 在默认分支触发 `clued-work-admission-dispatch.yml`，参数 `workflow`（上述三者之一）、`ref`、`claim_id`（可选 `scope`）。它在 `whimwren-admission` environment 中持有 token，向 Whimwren 校验该 claim（`whimwren_work_verify_v1`，带 ref 的 head，不带 changed_paths），运行名为 `admit <workflow> <ref> <claim_id>`；不在默认分支时 job 不运行。
     2. 在该 ref 上触发重任务 workflow，`admission_run_id` 填第 1 步的 run id。其 `admission-gate`（无 token）只在该运行是默认分支上的 `workflow_dispatch`、成功、30 分钟内、运行名指向本 workflow 与本 ref 时放行。
   - 一次准入在 30 分钟内可用于同一 workflow 与 ref 的多次触发；claim 本身仍须有效（第 1 步校验时）。push 与定时事件不经此闸。
   - 合同 v12（`skills/whimwren/references/agent-contract.md` §1.7）写入这两步，并写明准入只在检查运行时判定、每小时复核（Task `ace2fb96`）。合同文本随 Worker 下发，Worker 发布前已部署的服务仍下发 v11。缺 `admission_run_id` 时闸的提示写明做法。
@@ -401,7 +401,7 @@ claim 的创建、续期、释放、接管都走现有 `whimwren_private` 事务
 
 **L0b：重任务 workflow 的 `admission-gate` job**
 
-- `information-flow-e2e.yml`、`whimwren-g4-database.yml`、`whimwren-cloud-node22-install.yml`、`whimwren-connection-authorization.yml`、`public-mcp-behavior.yml`、`public-mcp-protocol.yml`、`whimwren-components.yml`、`design-refs.yml`、`whimwren-cloud-quality-gate.yml`（2026-10-07 起，Task 5077b641；与 `scripts/ci/whimwren-work-admission.test.mjs` 钉住的九个加闸 workflow 一致）这些自托管重任务加一个前置 job，与 L0a 同一脚本；`needs: admission-gate` 且 `if: needs.admission-gate.outputs.admitted == 'true'`。
+- `information-flow-e2e.yml`、`whimwren-g4-database.yml`、`whimwren-cloud-node22-install.yml`、`clued-connection-authorization.yml`、`public-mcp-behavior.yml`、`public-mcp-protocol.yml`、`whimwren-components.yml`、`design-refs.yml`、`whimwren-cloud-quality-gate.yml`（2026-10-07 起，Task 5077b641；与 `scripts/ci/whimwren-work-admission.test.mjs` 钉住的九个加闸 workflow 一致）这些自托管重任务加一个前置 job，与 L0a 同一脚本；`needs: admission-gate` 且 `if: needs.admission-gate.outputs.admitted == 'true'`。
 - 未 admitted 的 PR 仍跑 gitleaks、trivy（它们是 required，且便宜），其余跳过并在 check summary 写"未被 claim 覆盖"。
 - 这一层挡住的是本次事故中真实烧掉的东西：三份 PR 各自触发了 Information Flow E2E（12 分钟）、Supabase 栈、isolated-candidate。
 
@@ -439,7 +439,7 @@ claim 的创建、续期、释放、接管都走现有 `whimwren_private` 事务
 - main 移动后（复审 9、10、11）：有保护路径的 PR 必须包含当前 main，main 有推送时复核 workflow 立即重判并打红落后的 PR。但在复核跑完之前（几分钟），PR 的 check 仍是绿的，而合并时机完全由 Agent 掌握：两个在判定时都不含保护路径、都不需要 Owner 的 PR，由 Agent 用 API 接连合并，就能把保护文件改回旧版（复审 9 MAJOR-1 的原手法，复审 11 本地演示过）。这只能由 Owner 在 main ruleset 打开「要求分支最新」关闭；打开之前，「合并结果就是批准的 head」只在合并时 main 没有前进时成立。
 - 准入读 head 与文件列表之间的 ABA（复审 8 NIT）：判定后再读一次 head，只比较 SHA。Agent 在几秒内把 head 推走再推回，判定可能用到另一个提交的文件列表。
 - 仓库级 secret 与 GitHub 托管 runner 分钟（复审 7 m5）：任何能推分支的 Agent 都能加一个 `on: push`（任意分支）的托管 workflow，最多 256 份 matrix、每份 6 小时，读取所有仓库级 secret（例如 `OPENAI_API_KEY`、`CI_HEALTH_GITHUB_TOKEN`、`WHIMWREN_E2E_EMAIL` / `WHIMWREN_E2E_PASSWORD`）。准入、gate、runner 检查都不经过。生产相关的 secret 应放在只限 `main` 的 environment（`whimwren-release`、`whimwren-admission`）里；`WHIMWREN_RELEASE_TAG_TOKEN` 的 job 已进 `whimwren-release`，secret 由 Owner 移入。`WHIMWREN_PRODUCTION_BACKUP_KEY`、`WHIMWREN_STORAGE_SOURCE_*` 是否只在 environment 中，从仓库无法核验。
-- Agent 的 GitHub 凭据（复审 7 m7）：Agent 用 Owner 的 GitHub 身份，即仓库管理员（`docs/maintenance/main-admission-self-test-deadlock.md`）。持有管理权限的凭据能改 ruleset、`WHIMWREN_MERGE_ADMISSION_STATE`、`WHIMWREN_RELEASE_GRANT_ENFORCE` 等变量（Merge Admission 第 6 步之前还有 `CLUED_WORK_ADMISSION_ENFORCE`、`CLUED_OWNER_REVIEW_ENFORCE`）、environment 的分支策略与 secret，本设计的所有 GitHub 侧保证都以 Agent 不这样做为前提。要去掉这个前提，Agent 需要一个没有 Administration、Secrets、Variables、Environments 权限的凭据（例如只有 Contents 与 Pull requests 写权限的 GitHub App 或细粒度 token）。
+- Agent 的 GitHub 凭据（复审 7 m7）：Agent 用 Owner 的 GitHub 身份，即仓库管理员（`docs/maintenance/main-admission-self-test-deadlock.md`）。持有管理权限的凭据能改 ruleset、`WHIMWREN_MERGE_ADMISSION_STATE`、`CLUED_RELEASE_GRANT_ENFORCE` 等变量（Merge Admission 第 6 步之前还有 `CLUED_WORK_ADMISSION_ENFORCE`、`CLUED_OWNER_REVIEW_ENFORCE`）、environment 的分支策略与 secret，本设计的所有 GitHub 侧保证都以 Agent 不这样做为前提。要去掉这个前提，Agent 需要一个没有 Administration、Secrets、Variables、Environments 权限的凭据（例如只有 Contents 与 Pull requests 写权限的 GitHub App 或细粒度 token）。
 - PR 正文或手动触发填别人的认领（已知项，复审 7 更正影响）：仓库侧不知道 PR 由谁打开。非持有者可以：用别人的认领让自己的 PR 准入并合并（改动在对方 write_set 内即可），绕过合并侧的互斥；抢先把对方的认领绑到自己的 PR，对方的 PR 此后得到 `claim_bound_to_other_pr`，认领作废；在多份模式中借此决定哪一份被采纳；计入对方 Task 的 CI 额度。只有合规 Agent 不这样做。
 - 同一 head 的多个 PR（复审 7 n4）：App check 按提交生效。同 head 另一个发往 main 的 PR 准入失败（或被复核挡住）时，失败 check 成为该提交上最新的一条，也挡住原 PR，直到它的下一个事件重新准入。
 - Claude Code 钩子不匹配 `mcp__github__merge_pull_request`、`create_branch`、`delete_file`、`enable_pr_auto_merge`（复审 7 n3，未改）。钩子是合规层（L3），不影响 L0 的保证。
@@ -456,7 +456,7 @@ claim 的创建、续期、释放、接管都走现有 `whimwren_private` 事务
 | 04:20 | 会话 C（Claude Code，#445）独立开出 | 同 B。C 的 gitleaks 失败本来就会跑；Information Flow E2E、Supabase、isolated-candidate 不会启动 |
 | 之后 | A 的 claim 到期未续 | A 的 PR 无法合并；要么 A 续期带新 head，要么 B／C 对 EXPIRED claim 发起 takeover 并采纳 A 的分支 |
 
-**实际（2026-10-02）**：「A 的 PR 无法合并」只在检查运行时成立。`whimwren-work-admission` 通过后，claim 过期并不会让已有的绿色检查自动变红。`whimwren-work-admission-reverify.yml` 每小时重跑一次，claim 已不再准入时把检查变红。所以在这次重跑前约一小时内，PR 仍可合并。
+**实际（2026-10-02）**：「A 的 PR 无法合并」只在检查运行时成立。`whimwren-work-admission` 通过后，claim 过期并不会让已有的绿色检查自动变红。`clued-work-admission-reverify.yml` 每小时重跑一次，claim 已不再准入时把检查变红。所以在这次重跑前约一小时内，PR 仍可合并。
 
 纪要第二节的三种情况：不同标题（trigger_refs 相交）、中途扩大范围（#443 扩大 write_set 时 renew 重新判冲突）、不同分支同一 lockfile（write_set 相交）都在 4.3 的三条规则内。
 

@@ -384,7 +384,8 @@ public static class LocalSuiteJob {
 }
 '@
 
-$jobProbe = $env:WHIMWREN_LOCAL_SUITE_JOB_PROBE
+# Whimwren 改名 B4: each value under its new name first, the old CLUED_ name as fallback.
+$jobProbe = if ($env:WHIMWREN_LOCAL_SUITE_JOB_PROBE) { $env:WHIMWREN_LOCAL_SUITE_JOB_PROBE } else { $env:CLUED_LOCAL_SUITE_JOB_PROBE }
 
 if ($Probe) {
     foreach ($request in (ConvertFrom-Json $jobProbe)) {
@@ -405,6 +406,6 @@ if ($ResidentFiles) {
     exit 0
 }
 
-$guardContext = $env:WHIMWREN_LOCAL_SUITE_GUARD
+$guardContext = if ($env:WHIMWREN_LOCAL_SUITE_GUARD) { $env:WHIMWREN_LOCAL_SUITE_GUARD } else { $env:CLUED_LOCAL_SUITE_GUARD }
 $guard = ConvertFrom-Json $guardContext
 exit [LocalSuiteJob]::Run($guard.requestPath, $guard.node, $guard.worker, [long]$guard.suspendBytes)

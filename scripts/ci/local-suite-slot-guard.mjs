@@ -59,7 +59,8 @@ async function guard({ suite, owner, worker, holdMs, timeoutExit, requestPath, d
   }
 }
 
-const guardContext = process.env.WHIMWREN_LOCAL_SUITE_GUARD;
+// Whimwren 改名 B4: the context under the new name first, the old CLUED_LOCAL_SUITE_GUARD as fallback.
+const guardContext = process.env.WHIMWREN_LOCAL_SUITE_GUARD || process.env.CLUED_LOCAL_SUITE_GUARD;
 if (guardContext && process.argv[1] === import.meta.filename) {
   try {
     const context = JSON.parse(guardContext);
@@ -68,6 +69,7 @@ if (guardContext && process.argv[1] === import.meta.filename) {
     } else if (process.argv[2] === 'worker' && (process.platform === 'win32' || await ownerPipe().permission)) {
       if (process.platform !== 'win32') process.stdin.destroy();
       delete process.env.WHIMWREN_LOCAL_SUITE_GUARD;
+      delete process.env.CLUED_LOCAL_SUITE_GUARD;
       const { suite, root, work, timeoutExit } = context;
       if (work.verify) {
         const { runCommands } = await import('./local-verify.mjs');
