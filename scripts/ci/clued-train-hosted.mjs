@@ -35,7 +35,7 @@ import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNo
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
-import { createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
+import { createGitHubChecksPort, HOSTED_TRAIN_ACTOR_LOGINS } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import { protectedTrainPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/entry-runtime.mjs';
 import { makeTrainRun, TRAIN_RUN_SHADOW_DEFAULTS } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/train-run.mjs';
@@ -527,7 +527,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   };
   const hostedRefused = async batch => {
     if (!SHA.test(batch?.testSha ?? '')) return { refused: false };
-    const stagingRef = batch.stagingIntent?.stagingRef ?? NODE_STAGING_REF;
+    const stagingRef = batch.stagingIntent?.stagingRef ?? LEGACY_NODE_STAGING_REF;
     if (HOSTED_STAGING_REFS.includes(stagingRef)) {
       const runs = await stagingRuns(actions, batch.testSha, HOSTED_STAGING_BRANCHES);
       hostedJudged = true;
@@ -1029,13 +1029,15 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
 // 照实报 null 与原因，整份报告送不出只记一行日志，这一拍的结论不变。
 const BEAT_STAGING_HOSTED = 'clued-train/staging-hosted';
 // Whimwren 改名（B7-1c-a）：暂存分支读侧新旧都认，显式枚举——whimwren-train/staging.tmp、whimwren-train/staging-other
-// 一概不认。写侧不动：列车一拍推的仍是旧名（两个 *Ref 常量 = 两对里的旧名，B7-1e 才翻）。
+// 一概不认。B7-1e：写侧翻到新名（两个 *Ref 常量 = 两对里的新名）；暂存意图没有 stagingRef 的旧批仍按旧名
+// clued-train/staging 判（LEGACY_NODE_STAGING_REF，与服务端 coalesce 缺省一致）。
 const HOSTED_STAGING_BRANCHES = Object.freeze([BEAT_STAGING_HOSTED, 'whimwren-train/staging-hosted']);
 const NODE_STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'whimwren-train/staging']);
 const HOSTED_STAGING_REFS = Object.freeze(HOSTED_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
 const NODE_STAGING_REFS = Object.freeze(NODE_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
-const HOSTED_STAGING_REF = HOSTED_STAGING_REFS[0];
-const NODE_STAGING_REF = NODE_STAGING_REFS[0];
+const HOSTED_STAGING_REF = HOSTED_STAGING_REFS[1];
+const NODE_STAGING_REF = NODE_STAGING_REFS[1];
+const LEGACY_NODE_STAGING_REF = NODE_STAGING_REFS[0];
 const githubHeaders = token => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
   'user-agent': 'clued-train-hosted' });
 const clip = value => String(value).slice(0, 200);
@@ -1184,7 +1186,8 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const app = { repository, repositoryId, appId, installationId, privateKeyProvider: async () => key, fetchImpl, clock, hostedExecutor: true };
   const actions = actionsPort({ token: env.GITHUB_TOKEN, repository, fetchImpl });
   const github = createGitHubChecksPort({ ...app, actionsRequest: actions.getJson, actionsPost: actions.post,
-    trainActorLogin: 'clued-admission[bot]' });
+    // Whimwren 改名 B7：App 5164952 的新旧两个 bot 登录名都认（clued-admission[bot] / whimwren-admission[bot]）。
+    trainActorLogin: HOSTED_TRAIN_ACTOR_LOGINS });
   const landing = createLandingPort(app);
   const rpc = hostedRpcPort({ fetchImpl, env, workspace });
   // 庚′ 尾段：先给 S 上跑完的运行记不稳账；放在打开托管通道之前，服务端拒列车时也照记。辅助功能出错只能“不做”：只多一行日志。

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
 import { generateKeyPairSync } from 'node:crypto';
-import { createGitHubChecksPort } from '../src/github.mjs';
+import { createGitHubChecksPort, HOSTED_TRAIN_ACTOR_LOGINS, NODE_TRAIN_ACTOR_LOGINS } from '../src/github.mjs';
 import { READ_REQUEST_DEADLINE } from '../src/read-retry.mjs';
 
 const REPO = 'owner/repo', REPO_ID = 41, APP_ID = 77, INSTALLATION_ID = 99;
@@ -548,6 +548,42 @@ test('readTrainRun still refuses an S run whose actor is not the caller the port
   const { port } = actionsTrainPort({ actorLogin: 'clued-admission[bot]' });
   await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
     { code: 'train_run_unconfirmed' });
+});
+
+// Whimwren 改名 B7（App 登录名双认）：App 改名后 run.actor.login 会变。节点列车（默认）认 App 5368905 的新旧两个登录名，
+// 托管列车认 App 5164952 的新旧两个登录名；第三个名字、另一个 App 的名字都拒。修前红：新名报 train_run_unconfirmed。
+test('B7 双登录名：节点列车默认收 clued-ci-checks-turing / whimwren-ci-checks-turing 两个登录名，第三个名字拒', async () => {
+  assert.deepEqual([...NODE_TRAIN_ACTOR_LOGINS], ['clued-ci-checks-turing-20261018[bot]', 'whimwren-ci-checks-turing-20261018[bot]']);
+  for (const actorLogin of NODE_TRAIN_ACTOR_LOGINS) {
+    const { port } = actionsTrainPort({ actorLogin });
+    assert.equal((await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW })).runAttempt, 2, actorLogin);
+  }
+  for (const actorLogin of ['whimwren-ci-checks-turing-20261019[bot]', 'whimwren-ci-checks-turing-20261018', 'clued-admission[bot]',
+    'whimwren-admission[bot]']) {
+    const { port } = actionsTrainPort({ actorLogin });
+    await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
+      { code: 'train_run_unconfirmed' }, actorLogin);
+  }
+});
+
+test('B7 双登录名：托管列车传 HOSTED_TRAIN_ACTOR_LOGINS，收 clued-admission / whimwren-admission，第三个名字和节点 App 的名字拒', async () => {
+  assert.deepEqual([...HOSTED_TRAIN_ACTOR_LOGINS], ['clued-admission[bot]', 'whimwren-admission[bot]']);
+  for (const actorLogin of HOSTED_TRAIN_ACTOR_LOGINS) {
+    const { port } = actionsTrainPort({ actorLogin, trainActorLogin: HOSTED_TRAIN_ACTOR_LOGINS });
+    assert.equal((await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW })).runAttempt, 2, actorLogin);
+  }
+  for (const actorLogin of ['whimwren-admissions[bot]', 'kooyumi-admission[bot]', ...NODE_TRAIN_ACTOR_LOGINS]) {
+    const { port } = actionsTrainPort({ actorLogin, trainActorLogin: HOSTED_TRAIN_ACTOR_LOGINS });
+    await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
+      { code: 'train_run_unconfirmed' }, actorLogin);
+  }
+});
+
+test('B7 双登录名：trainActorLogin 只收非空字符串或非空的字符串数组', () => {
+  for (const trainActorLogin of [[], [''], ['ok[bot]', 7], 7, {}, ''])
+    assert.throws(() => createGitHubChecksPort({ repository: REPO, repositoryId: REPO_ID, appId: APP_ID, installationId: INSTALLATION_ID,
+      privateKeyProvider: async () => privateKey, fetchImpl: async () => assert.fail('no request'), trainActorLogin }),
+      { code: 'invalid_checks_configuration' }, JSON.stringify(trainActorLogin));
 });
 
 test('readTrainStagingRun accepts a retried run attempt', async () => {

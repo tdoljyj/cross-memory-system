@@ -53,6 +53,23 @@ async function pages(request, route, key, max=1000) {
   return {items,complete:false};
 }
 
+// Whimwren 改名 B7：App 5164952 改名后 slug 会变（id 不变）。先读旧 slug，读不到或不是这个 App 再读新 slug；
+// 回答里的 slug 新旧都认（GitHub 可能把旧 slug 转到新 App），id 必须是 ADMISSION_APP_ID，第三个 slug 不认。
+// 两个都读不到（抛错）时抛第一个错，和改前一样；预算停了就不再读第二个。
+export const ADMISSION_APP_SLUGS=Object.freeze(['clued-admission','whimwren-admission']);
+export async function admissionAppId(request) {
+  let firstError=null,answered=false;
+  for(const slug of ADMISSION_APP_SLUGS) {
+    let app;
+    try {app=await request('/apps/'+slug);} catch(error) {firstError??=error;continue;}
+    answered=true;
+    if(app?.ok && ADMISSION_APP_SLUGS.includes(app.body?.slug) && app.body.id===ADMISSION_APP_ID) return app.body.id;
+    if(app?.stopped) return null;
+  }
+  if(!answered && firstError) throw firstError;
+  return null;
+}
+
 export async function collectAttribution({request,repository,runs,pulls,runsOfPull}) {
   const relevant=new Map();
   for(const pr of pulls) for(const run of runsOfPull(pr,runs)) if(SHA.test(run.head_sha)) relevant.set(run.head_sha,run);
@@ -60,8 +77,7 @@ export async function collectAttribution({request,repository,runs,pulls,runsOfPu
   const coverage={scope:'runs associated with pull requests merged in this report window',heads_requested:relevant.size,
     heads_complete:0,pulls_requested:pulls.length,pulls_complete:0,errors:0};
   if(!relevant.size) return {heads,updates,coverage};
-  const app=await request('/apps/clued-admission');
-  const appId=app.ok && app.body?.slug==='clued-admission' && app.body.id===ADMISSION_APP_ID?app.body.id:null;
+  const appId=await admissionAppId(request);
   if(!appId) return {heads,updates,coverage};
   for(const head of relevant.keys()) {
     try {

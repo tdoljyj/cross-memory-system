@@ -29,6 +29,32 @@ PRIOR_732_RECORD_LINES_SHA256 = "7052a705c174d345eb585e5f67d5f4b4acc9ed6ba9d5331
 
 PREFIX = "# clued-reviewed-finding: "
 COUNT_PREFIX = "# clued-reviewed-count: "
+# Whimwren rename (B7-1g): the renamed markers are read too, alone or mixed with the
+# old ones. Each marker line is read in its canonical (old-prefix) form, so every
+# pinned record-line digest below means the same records under either name.
+PREFIXES = (PREFIX, "# whimwren-reviewed-finding: ")
+COUNT_PREFIXES = (COUNT_PREFIX, "# whimwren-reviewed-count: ")
+CONFIG_TITLES = ("Clued Gitleaks configuration", "Whimwren Gitleaks configuration")
+
+
+def _canonical_marker_lines(text, prefixes):
+    rows = []
+    for line in text.splitlines():
+        for prefix in prefixes:
+            if line.startswith(prefix):
+                rows.append(prefixes[0] + line[len(prefix):])
+                break
+    return rows
+
+
+def record_lines(text):
+    """Reviewed-finding lines under either accepted marker, in canonical old-prefix form."""
+    return _canonical_marker_lines(text, PREFIXES)
+
+
+def count_lines(text):
+    """Reviewed-count lines under either accepted marker, in canonical old-prefix form."""
+    return _canonical_marker_lines(text, COUNT_PREFIXES)
 LEGACY_COUNT = 726
 LEGACY_RECORD_LINES_SHA256 = "5ec9aef1a5af7f356152ba7dfc18e197a968cf3ac70ffd2b2aa7000a4801d35c"
 SCHEDULING_END = 729
@@ -218,10 +244,11 @@ def run(args, *, cwd=None):
 
 
 def parse_records(text):
-    if tomllib.loads(text) != BASE_CONFIG:
+    parsed = tomllib.loads(text)
+    if parsed.get("title") not in CONFIG_TITLES or dict(parsed, title=BASE_CONFIG["title"]) != BASE_CONFIG:
         raise ValueError("Default detection rules or pre-existing policy changed")
-    counts = [int(line[len(COUNT_PREFIX):]) for line in text.splitlines() if line.startswith(COUNT_PREFIX)]
-    records = [json.loads(line[len(PREFIX):]) for line in text.splitlines() if line.startswith(PREFIX)]
+    counts = [int(line[len(COUNT_PREFIX):]) for line in count_lines(text)]
+    records = [json.loads(line[len(PREFIX):]) for line in record_lines(text)]
     if counts != [EXPECTED_COUNT] or len(records) != EXPECTED_COUNT:
         raise ValueError("Reviewed finding count changed")
     fingerprints = []
@@ -324,28 +351,28 @@ def parse_records(text):
         raise ValueError("Scheduling fixture exception set changed")
     if {record["fingerprint"] for record in records[SCHEDULING_END:730]} != set(ROLE_PROBE_FINDINGS):
         raise ValueError("Role-probe token exception set changed")
-    record_lines = [line for line in text.splitlines() if line.startswith(PREFIX)]
+    rows = record_lines(text)
     if ({record["fingerprint"] for record in records[730:732]} != set(HISTORICAL_CC353_FINDINGS)
-            or hashlib.sha256(("\n".join(record_lines[:730])+"\n").encode()).hexdigest()
+            or hashlib.sha256(("\n".join(rows[:730])+"\n").encode()).hexdigest()
             != ORIGINAL_730_RECORD_LINES_SHA256):
         raise ValueError("Original730 bytes or exact two appended subjects changed")
     if ({record["fingerprint"] for record in records[732:733]} != set(HISTORICAL_D94_FINDINGS)
-            or hashlib.sha256(("\n".join(record_lines[:732])+"\n").encode()).hexdigest()
+            or hashlib.sha256(("\n".join(rows[:732])+"\n").encode()).hexdigest()
             != PRIOR_732_RECORD_LINES_SHA256):
         raise ValueError("Prior732 bytes or the one exact appended d94cd486 subject changed")
     if (records[733:734] != [{"fingerprint": PUBLIC_BATCH_FINGERPRINT, "kinds": [PUBLIC_BATCH_KIND]}]
-            or hashlib.sha256(("\n".join(record_lines[:733])+"\n").encode()).hexdigest()
+            or hashlib.sha256(("\n".join(rows[:733])+"\n").encode()).hexdigest()
             != ORIGINAL_733_RECORD_LINES_SHA256):
         raise ValueError("Original733 bytes or the one exact appended public batch-key subject changed")
     if (records[734:] != [{"fingerprint": fingerprint, "kinds": [INTEGRITY_KIND]}
                          for fingerprint in INTEGRITY_FINDINGS]
-            or hashlib.sha256(("\n".join(record_lines[:734])+"\n").encode()).hexdigest()
+            or hashlib.sha256(("\n".join(rows[:734])+"\n").encode()).hexdigest()
             != ORIGINAL_734_RECORD_LINES_SHA256):
         raise ValueError("Original734 bytes or exact appended integrity metadata subjects changed")
-    legacy_lines = [line for line in text.splitlines() if line.startswith(PREFIX)][:LEGACY_COUNT]
+    legacy_lines = rows[:LEGACY_COUNT]
     if hashlib.sha256(("\n".join(legacy_lines) + "\n").encode()).hexdigest() != LEGACY_RECORD_LINES_SHA256:
         raise ValueError("Legacy reviewed finding bytes changed")
-    prior_lines = [line for line in text.splitlines() if line.startswith(PREFIX)][:SCHEDULING_END]
+    prior_lines = rows[:SCHEDULING_END]
     if hashlib.sha256(("\n".join(prior_lines) + "\n").encode()).hexdigest() != PRIOR_RECORD_LINES_SHA256:
         raise ValueError("Prior reviewed finding bytes changed")
     return records
@@ -1083,8 +1110,8 @@ def prepare_candidate(args):
         "actual_available_file_blobs":sum(kind==b"blob" for kind in types[len(commits):]),
         "fingerprints_in_memory_sha256":hashlib.sha256(content).hexdigest(),
         "config_sha256":hashlib.sha256(Path(args.config).read_bytes()).hexdigest(),
-        "all_record_lines_sha256":hashlib.sha256(("\n".join(line for line in Path(args.config).read_text().splitlines()
-             if line.startswith(PREFIX))+"\n").encode()).hexdigest(),
+        "all_record_lines_sha256":hashlib.sha256(("\n".join(record_lines(Path(args.config).read_text()))
+             +"\n").encode()).hexdigest(),
         "old730_preserved":True,"old732_preserved":True,"old733_preserved":True,
         "public_batch_key_subjects":1,"old734_preserved":True,"integrity_metadata_subjects":3,
         "exact_new_subjects":len(HISTORICAL_FINDINGS)}))

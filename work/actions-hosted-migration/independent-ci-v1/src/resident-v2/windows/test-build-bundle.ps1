@@ -40,6 +40,12 @@ $toml="# clued-reviewed-count: 2`n# clued-reviewed-finding: {`"fingerprint`":`"$
 $r=Reviewed-Commits $toml;Yes ($r.findings -eq 2 -and @($r.commits).Count -eq 2 -and $r.commits[0] -ceq $a -and $r.sha256 -ceq (Hash-Text "$a`n$b`n")) 'reviewed-commits'
 Refuse {Reviewed-Commits ($toml.Replace('count: 2','count: 3'))} 'reviewed-count-mismatch'
 Refuse {Reviewed-Commits ($toml+"# clued-reviewed-finding: {`"fingerprint`":`"$($b):x:rule:1`",`"kinds`":[`"K`"]}`n")} 'reviewed-duplicate'
+# B7-1g: renamed markers alone or mixed give the same set; two count lines or a record under both names are refused
+$tomlNew=$toml.Replace('# clued-reviewed-','# whimwren-reviewed-');$rn=Reviewed-Commits $tomlNew;Yes ($rn.findings -eq 2 -and $rn.sha256 -ceq $r.sha256) 'reviewed-commits-renamed-markers'
+$rm=Reviewed-Commits ($toml.Replace('# clued-reviewed-count: ','# whimwren-reviewed-count: '));Yes ($rm.findings -eq 2 -and $rm.sha256 -ceq $r.sha256) 'reviewed-commits-mixed-markers'
+Refuse {Reviewed-Commits ($toml.Replace('# clued-reviewed-count: 2',"# clued-reviewed-count: 2`n# whimwren-reviewed-count: 2"))} 'reviewed-two-count-lines'
+Refuse {Reviewed-Commits ($tomlNew.Replace('count: 2','count: 3')+"# clued-reviewed-finding: {`"fingerprint`":`"$($b):x:rule:1`",`"kinds`":[`"K`"]}`n")} 'reviewed-duplicate-across-markers'
+Refuse {Reviewed-Commits ($toml.Replace('# clued-reviewed-count: ','# other-reviewed-count: '))} 'reviewed-third-marker-name'
 # ADR 0019: descriptor /4's own shape (the twin of prepare-workspaces.py#chain_members_ok) and the chain walk over a reader
 $h1='1'*40;$h2='2'*40;$h3='3'*40;$tS='4'*40;$tT='5'*40;$tTree='6'*40
 function Desc4($o){$d=[ordered]@{contract=$ChainContract;pr=901;headSha=$h1;baseSha=$tT;testSha=$tS;testTree=$tTree;members=@([ordered]@{pr=901;headSha=$h1},[ordered]@{pr=902;headSha=$h2},[ordered]@{pr=903;headSha=$h3})};foreach($k in $o.Keys){$d[$k]=$o[$k]};return (($d|ConvertTo-Json -Depth 5 -Compress)|ConvertFrom-Json)}

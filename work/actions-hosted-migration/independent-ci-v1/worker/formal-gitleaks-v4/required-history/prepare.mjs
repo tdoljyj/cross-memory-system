@@ -13,14 +13,27 @@ import { TRUSTED_WORKFLOW_PATHS, activeGitleaksWorkflowSha256s } from '../../tru
 
 export const IMAGE = 'ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f';
 export const SCAN_ARGS = Object.freeze(['git', '/repo', '--config', '/repo/.gitleaks.toml', '--gitleaks-ignore-path', '/reviewed.ignore', '--redact', '--exit-code', '1']);
+// Whimwren rename (B7-1g): '.gitleaks.toml' accepts exactly two byte versions, the
+// current one and the renamed one (title and the reviewed-finding/count marker prefixes
+// renamed, every record and path byte unchanged). The helper and the historical policy
+// stay single exact pins. A value is either one exact sha256 or a frozen list of them.
 export const SOURCE_PINS = Object.freeze({
-  'scripts/ci/reviewed_gitleaks.py': '66eef4926112636255299592db4cd5bb2e1eef3eecdeca36737a5a31639c8f94',
-  '.gitleaks.toml': 'f8f822256f746bb621e99038b616e2b00b4f59c7bb2eb636fb66eeb6b9394d82',
+  'scripts/ci/reviewed_gitleaks.py': 'd7224d3b289a3fef9c54a2d2acee1ec9d21e69a8e3a841bd48f4380a8fb30dd8',
+  '.gitleaks.toml': Object.freeze([
+    'f8f822256f746bb621e99038b616e2b00b4f59c7bb2eb636fb66eeb6b9394d82',
+    '7848f42cfb1520c2258a6188bf88f002ad322e0c969c6e9b6962127ec2fce108',
+  ]),
   'scripts/ci/reviewed_gitleaks_historical.py': '7656040557f4dbc7f04c1439eb99ef45021610ca7698fe2f6eb186a625141595',
 });
+// Every accepted sha256 of one pinned file; an unpinned path accepts nothing.
+export function acceptedSourcePins(filename) {
+  const pin = Object.hasOwn(SOURCE_PINS, filename) ? SOURCE_PINS[filename] : null;
+  return Object.freeze(typeof pin === 'string' ? [pin] : Array.isArray(pin) ? [...pin] : []);
+}
+export const sourcePinAccepts = (filename, sha256) => typeof sha256 === 'string' && acceptedSourcePins(filename).includes(sha256);
 // This v4 candidate preserves the reviewed set and adds exact immutable public
-// Source-integrity metadata subjects. Helper, config and proof remain single exact pins;
-// this derivation does not accept or install the new Source.
+// Source-integrity metadata subjects. Helper and proof remain single exact pins and the
+// config one of its two accepted versions; this derivation does not accept or install the new Source.
 // The hosted workflow and its independently frozen successor are unchanged here.
 // Legacy main/PR-B v3/H5 never inherits these new helper/config bytes.
 export const WORKFLOW_PATH = TRUSTED_WORKFLOW_PATHS.gitleaks;
@@ -33,7 +46,8 @@ export function acceptedWorkflowSha256(role) {
 }
 // The pinned trusted helper (scripts/ci/reviewed_gitleaks.py parse_records and
 // _ensure_reviewed_commits) reads its reviewed records from the pinned
-// .gitleaks.toml "# clued-reviewed-finding: {json}" lines and requires the
+// .gitleaks.toml "# clued-reviewed-finding: {json}" lines (or the renamed
+// "# whimwren-reviewed-finding: {json}", alone or mixed) and requires the
 // commit of every record fingerprint in the scanned repository. The offline
 // self-test cannot fetch them, so preparation packs exactly this pinned set.
 // The set is the sorted, LF-joined (trailing LF) list of distinct commits.
@@ -48,7 +62,16 @@ export function matchesReviewedHistoryProof(value) {
     && Object.keys(value).sort().join('|') === Object.keys(REVIEWED_HISTORY_PROOF).sort().join('|')
     && Object.entries(REVIEWED_HISTORY_PROOF).every(([key, expected]) => value[key] === expected);
 }
+// Old and renamed markers are both read; a line is read in its canonical (old-prefix)
+// form, so the count line compares the same way under either name.
 const REVIEWED_FINDING_PREFIX = '# clued-reviewed-finding: ', REVIEWED_COUNT_PREFIX = '# clued-reviewed-count: ';
+export const REVIEWED_FINDING_PREFIXES = Object.freeze([REVIEWED_FINDING_PREFIX, '# whimwren-reviewed-finding: ']);
+export const REVIEWED_COUNT_PREFIXES = Object.freeze([REVIEWED_COUNT_PREFIX, '# whimwren-reviewed-count: ']);
+export function canonicalMarkerLines(lines, prefixes) {
+  const rows = [];
+  for (const line of lines) { const prefix = prefixes.find(p => line.startsWith(p)); if (prefix !== undefined) rows.push(prefixes[0] + line.slice(prefix.length)); }
+  return rows;
+}
 const SHA = /^[a-f0-9]{40}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const completedSelfTests = new WeakMap();
@@ -90,8 +113,8 @@ export function reviewedCommitsFromConfig(bytes, pin = REVIEWED_COMMITS) {
   // Printable ASCII plus LF only: JS split('\n') then equals Python str.splitlines().
   check(text.endsWith('\n') && !/[^\n\x20-\x7e]/.test(text), 'REVIEWED_RECORDS_AMBIGUOUS');
   const lines = text.slice(0, -1).split('\n');
-  const counts = lines.filter(line => line.startsWith(REVIEWED_COUNT_PREFIX));
-  const fingerprints = lines.filter(line => line.startsWith(REVIEWED_FINDING_PREFIX)).map(line => {
+  const counts = canonicalMarkerLines(lines, REVIEWED_COUNT_PREFIXES);
+  const fingerprints = canonicalMarkerLines(lines, REVIEWED_FINDING_PREFIXES).map(line => {
     let record = null;
     try { record = JSON.parse(line.slice(REVIEWED_FINDING_PREFIX.length)); } catch { fail('REVIEWED_RECORDS_AMBIGUOUS'); }
     check(plain(record) && Object.keys(record).sort().join('|') === 'fingerprint|kinds' && typeof record.fingerprint === 'string'
@@ -188,17 +211,21 @@ export async function prepareRequiredHistory({ job, sourceManifestBytes, expecte
     || root.startsWith(path.resolve(outputDirectory) + path.sep)), 'INPUT_OUTPUT_OVERLAP');
   const refs = validateRemoteSnapshot(remoteSnapshot, job, now);
   check(refs.find(ref => ref.name === 'refs/heads/main')?.objectSha === job.baseSha, 'REMOTE_MAIN_BASE_CHANGED');
-  for (const [filename, hash] of Object.entries(SOURCE_PINS)) {
+  const declaredPins = new Map();
+  for (const filename of Object.keys(SOURCE_PINS)) {
     const declared = role.sourceFiles.filter(pin => pin.path === filename);
-    check(declared.length === 1 && declared[0].sha256 === hash, 'TRUSTED_REVIEW_SOURCE_PIN_REQUIRED');
+    check(declared.length === 1 && sourcePinAccepts(filename, declared[0].sha256), 'TRUSTED_REVIEW_SOURCE_PIN_REQUIRED');
     const file = path.join(source, ...filename.split('/')); await noLinks(file);
-    check(await fileHash(file) === hash, 'TRUSTED_REVIEW_SOURCE_CHANGED');
+    check(await fileHash(file) === declared[0].sha256, 'TRUSTED_REVIEW_SOURCE_CHANGED');
+    declaredPins.set(filename, declared[0].sha256);
   }
   const workflowSha256 = acceptedWorkflowSha256(role), workflowFile = path.join(source, ...WORKFLOW_PATH.split('/'));
   await noLinks(workflowFile); check(await fileHash(workflowFile) === workflowSha256, 'TRUSTED_REVIEW_SOURCE_CHANGED');
   // One read: these exact pinned bytes are both parsed and copied to the scanner input.
+  // configSha256 is the hash of the bytes actually read: the declared pin, itself one accepted version.
   const configBytes = await fsp.readFile(path.join(source, '.gitleaks.toml'));
-  check(createHashForBytes().update(configBytes).digest('hex') === SOURCE_PINS['.gitleaks.toml'], 'TRUSTED_REVIEW_SOURCE_CHANGED');
+  const configSha256 = createHashForBytes().update(configBytes).digest('hex');
+  check(configSha256 === declaredPins.get('.gitleaks.toml') && sourcePinAccepts('.gitleaks.toml', configSha256), 'TRUSTED_REVIEW_SOURCE_CHANGED');
   const reviewedCommits = reviewedCommitsFromConfig(configBytes), reviewedInput = reviewedCommits.join('\n') + '\n';
   const reviewedTypes = reviewedCommits.map(sha => `${sha} commit`).join('\n');
   for (const file of ['shallow', 'info/grafts', 'objects/info/alternates', 'objects/info/http-alternates']) check(!(await exists(path.join(cache, ...file.split('/')))), 'INCOMPLETE_OR_INDIRECT_OBJECT_STORE');
@@ -253,7 +280,7 @@ export async function prepareRequiredHistory({ job, sourceManifestBytes, expecte
     reachableObjectCount: objects.length, reachableObjectsSha256: digest(objects), packedHistorySha256: packed.sha256,
     packedHistoryBytes: packed.bytes, repository, control, safeGitConfig, trustedHelper: path.join(source, 'scripts/ci/reviewed_gitleaks.py'),
     reviewedIgnore: path.join(control, 'reviewed.ignore'), helperSha256: SOURCE_PINS['scripts/ci/reviewed_gitleaks.py'],
-    configSha256: SOURCE_PINS['.gitleaks.toml'], workflowSha256,
+    configSha256, workflowSha256,
     sourceCandidateOnly: true, requiredSelfTestComplete: false, requiredScanComplete: false, formalEligible: false };
   await writeOnce(path.join(outputDirectory, 'input.json'), canonical(prepared)); await seal(repository);
   return Object.freeze(prepared);
@@ -267,7 +294,8 @@ export async function requiredScannerPlan(prepared, selfTestReport) {
   const packs = (await fsp.readdir(path.join(prepared.repository, '.git', 'objects', 'pack'))).filter(name => name.endsWith('.pack'));
   check(packs.length === 1 && await fileHash(path.join(prepared.repository, '.git', 'objects', 'pack', packs[0])) === prepared.packedHistorySha256
     && await fileHash(prepared.reviewedIgnore) === selfTestReport.ignore_sha256
-    && await fileHash(path.join(prepared.repository, '.gitleaks.toml')) === SOURCE_PINS['.gitleaks.toml']
+    && sourcePinAccepts('.gitleaks.toml', prepared.configSha256)
+    && await fileHash(path.join(prepared.repository, '.gitleaks.toml')) === prepared.configSha256
     && await fsp.readFile(prepared.safeGitConfig, 'utf8') === '[safe]\n\tdirectory = /repo\n\tdirectory = /test\n', 'SEALED_SCANNER_INPUT_CHANGED');
   return Object.freeze({ profile: 'required-gitleaks-history/1', image: IMAGE, executable: '/usr/bin/gitleaks', cwd: '/repo',
     args: [...SCAN_ARGS], mounts: [[prepared.repository, '/repo'], [prepared.reviewedIgnore, '/reviewed.ignore'], [prepared.safeGitConfig, '/etc/gitconfig']],
@@ -333,7 +361,8 @@ export async function runReviewedSelfTest(plan) {
     }
   }
   check(await fileHash(plan.prepared.trustedHelper) === SOURCE_PINS['scripts/ci/reviewed_gitleaks.py']
-    && await fileHash(path.join(plan.prepared.repository, '.gitleaks.toml')) === SOURCE_PINS['.gitleaks.toml']
+    && sourcePinAccepts('.gitleaks.toml', plan.prepared.configSha256)
+    && await fileHash(path.join(plan.prepared.repository, '.gitleaks.toml')) === plan.prepared.configSha256
     && await fileHash(path.join(path.dirname(plan.prepared.trustedHelper), 'reviewed_gitleaks_historical.py')) === SOURCE_PINS['scripts/ci/reviewed_gitleaks_historical.py'], 'SELF_TEST_TRUSTED_SOURCE_CHANGED');
   const invocation = trustedSelfTestInvocation(plan);
   const root = path.join(plan.prepared.control, 'self-test'); await fsp.mkdir(root, { mode: 0o700 });
@@ -360,7 +389,7 @@ export async function runReviewedSelfTest(plan) {
   check(await fileHash(plan.prepared.reviewedIgnore) === report.ignore_sha256, 'EXACT_REVIEWED_IGNORE_CHANGED');
   const ignore = await fsp.readFile(plan.prepared.reviewedIgnore, 'utf8');
   const config = await fsp.readFile(path.join(plan.prepared.repository, '.gitleaks.toml'), 'utf8');
-  const expected = config.split(/\r?\n/).filter(line => line.startsWith('# clued-reviewed-finding: ')).map(line => JSON.parse(line.slice('# clued-reviewed-finding: '.length)).fingerprint).join('\n') + '\n';
+  const expected = canonicalMarkerLines(config.split(/\r?\n/), REVIEWED_FINDING_PREFIXES).map(line => JSON.parse(line.slice(REVIEWED_FINDING_PREFIX.length)).fingerprint).join('\n') + '\n';
   check(ignore === expected, 'EXACT_REVIEWED_IGNORE_MISMATCH'); await fsp.chmod(plan.prepared.reviewedIgnore, 0o444);
   await writeOnce(path.join(plan.prepared.control, 'self-test-report.json'), canonical(report));
   completedSelfTests.set(report, digest(plan.prepared)); return Object.freeze(report);

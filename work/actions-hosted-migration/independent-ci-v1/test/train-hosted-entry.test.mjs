@@ -1027,7 +1027,7 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   assert.equal(w.refUpdates[0].length, 2);
   assert.ok(w.refUpdates[0].every(u => u.beforeOid === ABSENT_OID), JSON.stringify(w.refUpdates[0]));
   assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(),
-    ['refs/heads/clued-train/generation', 'refs/heads/clued-train/staging']);
+    ['refs/heads/clued-train/generation', 'refs/heads/whimwren-train/staging'], 'B7-1e：暂存写新名，代次栅栏名不变');
   // S 绿后的下一拍：main = S；代次 = land 标记，其父 = stage 标记。
   w.finish(S, 'green');
   const second = await hostedTick(w, []);
@@ -1670,7 +1670,7 @@ test('B′ R3 补登记时读第 2 次尝试出读错误：这一拍不作废', 
   w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
   for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
     conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 60_000) });
-  const runId = await w.github.readTrainStagingRun({ testSha: S, workflow: TRAIN_STAGING_WORKFLOWS.linux });
+  const runId = await w.github.readTrainStagingRun({ testSha: S, workflow: TRAIN_STAGING_WORKFLOWS.linux, branch: 'whimwren-train/staging' });
   await w.github.rerunTrainRun({ runId });
   assert.equal(w.effects.reruns, 1, '重跑已在 GitHub 上落地（服务端没有记录）');
   const tick = await hostedTick(w, [], { full: true });
@@ -2540,7 +2540,7 @@ test('V1 ④ 运行都结束而裁决 pending（#1482 的形状）：unjudged', 
     conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 3 * 60_000) });
   // #1482 的形状（同 B′ R3）：重跑已在 GitHub 上落地而服务端没有记录，补登记时读第 2 次尝试出错——列车这一拍不重跑、不作废，
   // S 的检查都已结束而批停在 waiting_checks。
-  const runId = await w.github.readTrainStagingRun({ testSha: S, workflow: TRAIN_STAGING_WORKFLOWS.linux });
+  const runId = await w.github.readTrainStagingRun({ testSha: S, workflow: TRAIN_STAGING_WORKFLOWS.linux, branch: 'whimwren-train/staging' });
   await w.github.rerunTrainRun({ runId });
   assert.equal(w.effects.reruns, 1, '重跑已在 GitHub 上落地（服务端没有记录）');
   const tick = await hostedTick(w, [], { ...V1(w), full: true });
@@ -3162,8 +3162,9 @@ test('块 C ④ runs_missing 超 60 分钟连续两轮：第二轮收敛，不�
 // clued-train/staging-hosted，引用随暂存意图记在服务端（stagingIntent.stagingRef），下游各环按它读、登记；托管被拒（作业没被接走）
 // 时批停放、不罚成员，只在定时拍作废重组。可见性、runner 列表、在班名单、节点登记都走一拍入口的同一份只读一次的读取（beatFacts）；
 // 夹具的主机取真实节点登记里第一台在役主机（不在源码里写名字）。
-const HOSTED_REF = 'refs/heads/clued-train/staging-hosted';
-const STAGING_FULL_REF = 'refs/heads/clued-train/staging';
+// Whimwren 改名 B7-1e：列车写新名两条暂存引用。
+const HOSTED_REF = 'refs/heads/whimwren-train/staging-hosted';
+const STAGING_FULL_REF = 'refs/heads/whimwren-train/staging';
 const fallbackProfiles = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
 const fallbackHost = fallbackProfiles.hosts.find(each => each.state === 'active' && each.windows_runner && each.linux_runner);
 const fallbackFleet = [{ name: fallbackHost.hostname.toUpperCase(), in_shift: true }];
@@ -3207,8 +3208,8 @@ function recordCommands(w) {
 function hostedRunsActions(w, testSha, jobs) {
   return { ...w.flakyActions, async getJson(route) {
     const u = new URL(route, 'https://api.github.com');
-    if (u.pathname === '/actions/runs' && u.searchParams.get('head_sha') === testSha && u.searchParams.get('branch') === 'clued-train/staging-hosted')
-      return { total_count: 1, workflow_runs: [{ id: 950, head_sha: testSha, head_branch: 'clued-train/staging-hosted', event: 'push',
+    if (u.pathname === '/actions/runs' && u.searchParams.get('head_sha') === testSha && u.searchParams.get('branch') === 'whimwren-train/staging-hosted')
+      return { total_count: 1, workflow_runs: [{ id: 950, head_sha: testSha, head_branch: 'whimwren-train/staging-hosted', event: 'push',
         status: 'completed', conclusion: 'failure' }] };
     if (u.pathname === '/actions/runs/950/jobs') return { total_count: jobs.length, jobs: structuredClone(jobs) };
     return w.flakyActions.getJson(route);
@@ -3244,7 +3245,7 @@ test('托管兜底②b 守卫：三组合格 runner 齐，推 clued-train/stagin
   const plainSent = recordCommands(plain);
   await hostedTick(plain, []);
   assert.deepEqual(sent('staging_prepare'), plainSent('staging_prepare'));
-  assert.equal(Object.hasOwn(sent('staging_prepare')[0], 'stagingRef'), false);
+  assert.equal(sent('staging_prepare')[0].stagingRef, STAGING_FULL_REF, 'B7-1e：新名不是缺省，staging_prepare 一律带 stagingRef');
 });
 
 test('托管兜底②c 守卫：公开仓库、runner 列表为空，推 clued-train/staging，且不读 runner 列表', async t => {
@@ -3254,7 +3255,7 @@ test('托管兜底②c 守卫：公开仓库、runner 列表为空，推 clued-t
   const sent = recordCommands(w);
   await hostedTick(w, [], { reader });
   assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/clued-train/generation', STAGING_FULL_REF]);
-  assert.equal(Object.hasOwn(sent('staging_prepare')[0], 'stagingRef'), false);
+  assert.equal(sent('staging_prepare')[0].stagingRef, STAGING_FULL_REF, 'B7-1e：新名不是缺省，staging_prepare 一律带 stagingRef');
   assert.deepEqual(requests, [], '公开时不铸 runner 令牌、不读 runner 列表');
 });
 
@@ -3339,7 +3340,7 @@ test('托管兜底②e 托管批的运行跑完、没被拒：按 branch=clued-t
   assert.notEqual(S, ABSENT_OID, 'S 推在托管兜底引用上');
   w.finish(S, 'green');
   await hostedTick(w, [], { reader, github, event: 'workflow_run' });
-  assert.ok(branches.length > 0 && branches.every(branch => branch === 'clued-train/staging-hosted'), JSON.stringify(branches));
+  assert.ok(branches.length > 0 && branches.every(branch => branch === 'whimwren-train/staging-hosted'), JSON.stringify(branches));
   const registered = sent('required_run_register').map(payload => payload.run.ref);
   assert.ok(registered.length >= 2, JSON.stringify(registered));
   assert.ok(registered.every(ref => ref === HOSTED_REF), JSON.stringify(registered));
@@ -3359,8 +3360,8 @@ function stagingRunsActions(w, testSha, jobs) {
     const u = new URL(route, 'https://api.github.com');
     if (u.pathname === '/actions/runs' && u.searchParams.has('head_sha')) {
       listed.push(route);
-      if (u.searchParams.get('head_sha') === testSha && u.searchParams.get('branch') === 'clued-train/staging')
-        return { total_count: 1, workflow_runs: [{ id: 960, head_sha: testSha, head_branch: 'clued-train/staging', event: 'push',
+      if (u.searchParams.get('head_sha') === testSha && u.searchParams.get('branch') === 'whimwren-train/staging')
+        return { total_count: 1, workflow_runs: [{ id: 960, head_sha: testSha, head_branch: 'whimwren-train/staging', event: 'push',
           status: 'queued', conclusion: null }] };
       return { total_count: 0, workflow_runs: [] };
     }
@@ -3378,7 +3379,7 @@ async function stagedOnNodes(t, w) {
   const { reader } = fallbackReader(t, { runners: await fallbackRunners() });
   await hostedTick(w, [], { reader });
   assert.equal(w.batch?.state, 'waiting_checks');
-  assert.equal(w.batch.stagingIntent?.stagingRef ?? null, null, '批不带 stagingRef（推的是 staging）');
+  assert.equal(w.batch.stagingIntent?.stagingRef, STAGING_FULL_REF, 'B7-1e：批带新名 stagingRef（推的是 staging）');
   assert.notEqual(w.refs.staging, ABSENT_OID);
   return w.refs.staging;
 }
@@ -3553,8 +3554,8 @@ function anyHostedRefusedActions(w) {
   return { posts, actions: { ...w.flakyActions, async getJson(route) {
     const u = new URL(route, 'https://api.github.com');
     const head = u.searchParams.get('head_sha');
-    if (u.pathname === '/actions/runs' && head && u.searchParams.get('branch') === 'clued-train/staging-hosted')
-      return { total_count: 1, workflow_runs: [{ id: 950, head_sha: head, head_branch: 'clued-train/staging-hosted', event: 'push',
+    if (u.pathname === '/actions/runs' && head && u.searchParams.get('branch') === 'whimwren-train/staging-hosted')
+      return { total_count: 1, workflow_runs: [{ id: 950, head_sha: head, head_branch: 'whimwren-train/staging-hosted', event: 'push',
         status: 'completed', conclusion: 'failure' }] };
     if (u.pathname === '/actions/runs/950/jobs') return { total_count: 1, jobs: [structuredClone(PLACE_NEVER_PICKED)] };
     return w.flakyActions.getJson(route);

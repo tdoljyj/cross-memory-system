@@ -224,7 +224,7 @@ test('gitleaks v4 prepare: only the active successor workflow with the 737 helpe
   const gitSha = sha256(fs.readFileSync(GIT));
   async function attempt(label, workflow, pins) {
     const run = await fsp.mkdtemp(path.join(directory, `${label}-`)), source = path.join(run, 'source');
-    // Helper and config are single exact pins: the working tree must equal them.
+    // Helper is a single exact pin and config one of its accepted versions: the working tree must equal one of them.
     for (const relative of Object.keys(gitleaksV4.SOURCE_PINS)) {
       const target = path.join(source, ...relative.split('/')); await fsp.mkdir(path.dirname(target), { recursive: true });
       await fsp.copyFile(path.join(ROOT, ...relative.split('/')), target);
@@ -232,7 +232,7 @@ test('gitleaks v4 prepare: only the active successor workflow with the 737 helpe
     const target = path.join(source, ...GITLEAKS.split('/')); await fsp.mkdir(path.dirname(target), { recursive: true }); await fsp.writeFile(target, workflow);
     const bytes = Buffer.from(JSON.stringify({ schema: 'independent-ci.sources.v2', repo: REPO, sourceSha: 'c'.repeat(40),
       roles: { gitleaks: { containerCommand: { image: gitleaksV4.IMAGE, scanner: 'gitleaks', executable: '/usr/bin/gitleaks', cwd: '/input', args: [...gitleaksV4.SCAN_ARGS] },
-        sourceFiles: [...Object.entries(gitleaksV4.SOURCE_PINS).map(([file, sha]) => ({ path: file, sha256: sha })), ...pins.map(sha => ({ path: GITLEAKS, sha256: sha }))] } } }));
+        sourceFiles: [...Object.keys(gitleaksV4.SOURCE_PINS).map(file => ({ path: file, sha256: sha256(fs.readFileSync(path.join(source, ...file.split('/')))) })), ...pins.map(sha => ({ path: GITLEAKS, sha256: sha }))] } } }));
     const job = makeJobV2({ repo: REPO, pr: 884, headSha: head, baseSha: base, testSha: head, role: 'gitleaks', sourceManifestSha256: sha256(bytes), createdAt: new Date().toISOString(), attempt: 1 });
     const snapshot = { contract: 'clued.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: new Date().toISOString(), refs: [{ name: 'refs/heads/main', objectSha: base }] };
     try {

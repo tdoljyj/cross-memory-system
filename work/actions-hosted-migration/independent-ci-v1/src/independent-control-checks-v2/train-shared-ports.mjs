@@ -1,15 +1,17 @@
 import { digest } from '../proof.mjs';
 import { TRAIN_PROTOCOL_VERSION, trainBatchKey, trainEffectKey, trainHeadWorkKey, trainLandingSlotKey } from '../merge-train-v2-contract.mjs';
-import { ABSENT_OID, HOSTED_STAGING_FULL_REFS, LEGACY_STAGING_FULL_REF, STAGING_FULL_REFS, STAGING_HOSTED_REF, STAGING_REF, publishTrainStaging,
-  reconcileTrainIntent, trainMainContains } from './train-landing.mjs';
+import { ABSENT_OID, HOSTED_STAGING_FULL_REFS, LEGACY_STAGING_FULL_REF, STAGING_FULL_REFS, WHIMWREN_STAGING_HOSTED_REF, WHIMWREN_STAGING_REF,
+  publishTrainStaging, reconcileTrainIntent, trainMainContains } from './train-landing.mjs';
 
 const SHA = /^[0-9a-f]{40}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const handle = ({ batchId, generation }) => ({ batchId, generation });
 const markerDate = '1970-01-01T00:00:00Z';
 // 托管兜底（PLAN-train-hosted-fallback-20261205 2.2）：一批的暂存引用，完整引用名；暂存意图没有 stagingRef 即节点那条。
-const NODE_STAGING = `refs/${STAGING_REF}`;
-const HOSTED_STAGING = `refs/${STAGING_HOSTED_REF}`;
+// Whimwren 改名 B7-1e（映射表 b4-train-branch）：写侧翻到新名。新批一律把 stagingRef 写进暂存意图（新名不是"缺省"）；
+// 改名前开的批意图里没有 stagingRef，仍按旧名 clued-train/staging 读（stagingRefs）。
+const NODE_STAGING = `refs/${WHIMWREN_STAGING_REF}`;
+const HOSTED_STAGING = `refs/${WHIMWREN_STAGING_HOSTED_REF}`;
 const stagingFail = code => { throw Object.assign(new Error(code), { code }); };
 // 读回的引用按这批的暂存引用取 stagingSha：托管批取 stagingHostedSha（读不到即抛，不拿节点那条的值顶替）。
 // Whimwren 改名 B7-1d：暂存意图没有 stagingRef 一律是旧名 clued-train/staging（与服务端 coalesce 缺省一致）；新旧两套

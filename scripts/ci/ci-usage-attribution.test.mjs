@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {admissionObservation,observationAt,collectAttribution,attributionMetrics} from './ci-usage-attribution.mjs';
+import {admissionObservation,observationAt,collectAttribution,attributionMetrics,admissionAppId,ADMISSION_APP_SLUGS} from './ci-usage-attribution.mjs';
 import {computeMetrics,createBudget,isSelfHosted,durationMinutes,round} from './ci-usage-report.mjs';
 import {ADMISSION_APP_ID as APP} from './clued-work-admission.mjs';
 const sha=n=>String(n).padStart(40,'0');
@@ -81,6 +81,32 @@ test('a missing App binding or foreign check cannot establish historical state',
   const g=github();const request=g.request;g.request=route=>route==='/apps/clued-admission'?{ok:true,body:{id:9,slug:'other'}}:request(route);
   assert.equal((await collect(g)).heads.size,0);
   assert.deepEqual((await collect(github({foreign:true}))).heads.get(sha(1)),[]);
+});
+// Whimwren 改名 B7（App slug 双认）：App 5164952 改名后 /apps/clued-admission 可能 404 或转到新 App。旧 slug 读不到再读新 slug；
+// 回答里的 slug 新旧都认，id 必须是这个 App；第三个 slug 不认。修前红：新 slug 下归因全是 unknown。
+test('B7 双 slug：旧 slug 读不到时读 whimwren-admission，新旧 slug 都认，第三个 slug 拒',async()=>{
+  assert.deepEqual([...ADMISSION_APP_SLUGS],['clued-admission','whimwren-admission']);
+  const renamed=()=>{const g=github();const request=g.request;g.request=async route=>{
+    if(route==='/apps/clued-admission'){g.calls.push(route);throw new Error('GitHub API /apps/clued-admission returned 404');}
+    if(route==='/apps/whimwren-admission'){g.calls.push(route);return{ok:true,body:{slug:'whimwren-admission',id:APP}};}
+    return request(route);};return g;};
+  const g=renamed();const data=await collect(g);
+  assert.equal(data.heads.get(sha(1)).length,1);assert.equal(data.updates[0].count,1);
+  assert.deepEqual(g.calls.slice(0,2),['/apps/clued-admission','/apps/whimwren-admission']);
+  // GitHub 把旧 slug 转到改名后的 App：一次读、新 slug 也认。
+  const r=github();const request=r.request;r.request=route=>route==='/apps/clued-admission'?{ok:true,body:{slug:'whimwren-admission',id:APP}}:request(route);
+  assert.equal((await collect(r)).heads.get(sha(1)).length,1);
+  assert.equal(await admissionAppId(async route=>({ok:true,body:{slug:route.slice(6),id:APP}})),APP);
+  for(const slug of ['kooyumi-admission','whimwren-admissions','clued-ci-checks-turing-20261018'])
+    assert.equal(await admissionAppId(async()=>({ok:true,body:{slug,id:APP}})),null,slug);
+  // 新 slug 对、id 不是这个 App：不认。
+  assert.equal(await admissionAppId(async()=>({ok:true,body:{slug:'whimwren-admission',id:APP+1}})),null);
+});
+test('B7 双 slug：预算停了不读第二个；两个都抛错时抛第一个错',async()=>{
+  const calls=[];
+  assert.equal(await admissionAppId(async route=>{calls.push(route);return{ok:false,stopped:'request_cap'};}),null);
+  assert.deepEqual(calls,['/apps/clued-admission']);
+  await assert.rejects(admissionAppId(async route=>{throw new Error('first '+route);}),/first \/apps\/clued-admission/);
 });
 test('check history truncation invalidates the whole head sample',async()=>{
   const g=github();const request=g.request;g.request=route=>route.includes('/check-runs?')?

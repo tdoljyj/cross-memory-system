@@ -79,6 +79,13 @@ function jwt(appId, key, now) {
 
 // The hosted admission App: refused by default; the hosted train's executor when hostedExecutor is true.
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
+// Whimwren 改名 B7（App 登录名双认）：App 改名不改 id，但 run.actor.login 会跟着变。列车确认 S 运行时按"同一 App 的新旧两个
+// 登录名"认，第三个名字照旧拒。新名按 config/whimwren-rename-map.json 行 b7-github-apps 与 config/whimwren-brand.json 的 case_rule。
+// 节点列车：App 5368905；托管列车（hostedExecutor）：App 5164952。旧名留到 Owner 改完 App 名之后的 B8。
+export const NODE_TRAIN_ACTOR_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', 'whimwren-ci-checks-turing-20261018[bot]']);
+export const HOSTED_TRAIN_ACTOR_LOGINS = Object.freeze(['clued-admission[bot]', 'whimwren-admission[bot]']);
+const actorLogins = value => (typeof value === 'string' ? [value] : value);
+const validActorLogins = value => Array.isArray(value) && value.length > 0 && value.every(login => typeof login === 'string' && login);
 // 块 V1（任务 ab7ceb75 规划 §2.1）：列车执行者在每个成员 PR head 上维护的一条检查；external_id 带 PR 号与 head（同一提交挂在两个 PR
 // 上时各认各的）。
 export const TRAIN_STATUS_CHECK_NAME = 'kooyumi-train-status';
@@ -92,7 +99,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
   privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, maxPages = 10,
   forbiddenAppIds = [5365273, 5164952], includeModeRead = false, includeActionsRead = false, retryWindowMs = 4_000, sleep = wait, budgetObserver = null, budgetObservedAtFetch = false,
   stagedScanJournal = null, batchRoute = null, hostedExecutor = false, actionsRequest = null, actionsPost = null,
-  trainActorLogin = 'clued-ci-checks-turing-20261018[bot]' } = {}) {
+  trainActorLogin = NODE_TRAIN_ACTOR_LOGINS } = {}) {
   // The hosted train entry (scripts/ci/clued-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
   const hosted = hostedExecutor === true;
   if (!repoPattern.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive) || typeof hostedExecutor !== 'boolean'
@@ -102,10 +109,12 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     || typeof includeModeRead !== 'boolean' || typeof includeActionsRead !== 'boolean'
     || (actionsRequest !== null && typeof actionsRequest !== 'function')
     || (actionsPost !== null && typeof actionsPost !== 'function')
-    || typeof trainActorLogin !== 'string' || !trainActorLogin || typeof clock !== 'function' || typeof sleep !== 'function'
+    || !validActorLogins(actorLogins(trainActorLogin)) || typeof clock !== 'function' || typeof sleep !== 'function'
     || !Number.isSafeInteger(retryWindowMs) || retryWindowMs < 0 || retryWindowMs > 10_000 || typeof budgetObservedAtFetch !== 'boolean'
     || (budgetObservedAtFetch && budgetObserver === null)
     || (budgetObserver !== null && !['begin', 'observe', 'observeBody', 'seed', 'snapshot'].every(k => typeof budgetObserver?.[k] === 'function'))) fail('invalid_checks_configuration');
+  // 一个字符串（旧调用方）或一组登录名（同一 App 的新旧名）。
+  const trainActorLogins = Object.freeze([...actorLogins(trainActorLogin)]);
   const root = `https://api.github.com/repos/${repository}`;
   // Optional telemetry is injected by the modern controller. A legacy consumer
   // has no observer/capability and keeps its original request behavior.
@@ -545,7 +554,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       const current = await actionsRead(route);
       if (current?.id !== runId || current.run_attempt !== attempt || current.head_sha !== testSha
         || current.event !== 'push' || !TRAIN_BRANCHES.has(current.head_branch) || !aliases.includes(current.path)
-        || current.actor?.login !== trainActorLogin) fail('train_run_unconfirmed');
+        || !trainActorLogins.includes(current.actor?.login)) fail('train_run_unconfirmed');
       const body = await actionsRead(route + '/attempts/' + attempt + '/jobs?per_page=100');
       if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length || body.jobs.length >= 100)
         fail('train_jobs_unconfirmed');
