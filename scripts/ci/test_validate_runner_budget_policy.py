@@ -943,7 +943,7 @@ class SinglePoolPlacementTests(unittest.TestCase):
                 self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": changed}), reason)
         # 缺陷 216：汇总作业形状不对（等错作业、去掉 always()、改名）就是动态路由，被拒。
         verdict_needs = "    needs: [place, ci-suites]\n"
-        verdict_if = "    if: always() && needs.place.outputs.run == 'true'\n"
+        verdict_if = "    if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')\n"
         for old, new in [(verdict_needs, "    needs: [place, migration-verify]\n"),
                          (verdict_if, "    if: needs.place.outputs.run == 'true'\n"),
                          ("  ci-suites-verdict:\n", "  ci-suites-summary:\n")]:

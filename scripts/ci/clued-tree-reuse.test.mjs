@@ -1,0 +1,115 @@
+// K9（PLAN-pr-to-merge-latency-20261202 C 节）：列车 staging 提交的树与另一次已验证的 staging 运行的树相同时，复用那次结果。
+// 判定是 evaluateStagingRun 的 staging 推送分支；place 在 staging 推送时问它，命中输出 run=false、reuse=true。
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { evaluateStagingRun } from './clued-tree-reuse.mjs';
+import { main } from './clued-place.mjs';
+
+const REPO = 'o/r';
+const TREE = 'a'.repeat(40);
+const OTHER_TREE = 'b'.repeat(40);
+const SHA_NEW = '2'.repeat(40);
+const SHA_OLD = '1'.repeat(40);
+const BOT = { login: 'clued-admission[bot]', type: 'Bot' };
+const WF = 'clued-required-tests.yml';
+const REQUIRED = ['clued-cloud-tests', 'ci-suites', 'migration-verify'];
+const reply = (status, body) => ({ ok: status === 200, status, json: async () => body });
+
+const priorRun = (change = {}) => ({ id: 500, run_attempt: 2, run_number: 80, event: 'push', head_branch: 'clued-train/staging',
+  head_sha: SHA_OLD, head_commit: { id: SHA_OLD, tree_id: TREE }, path: `.github/workflows/${WF}`, status: 'completed',
+  conclusion: 'success', actor: BOT, repository: { full_name: REPO }, head_repository: { full_name: REPO }, ...change });
+const okJobs = () => REQUIRED.map((name, i) => ({ id: 10 + i, run_id: 500, name, status: 'completed', conclusion: 'success' }));
+
+function github({ runs = [priorRun()], jobs = okJobs(), tree = TREE } = {}) {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    const u = new URL(url);
+    if (u.pathname === `/repos/${REPO}/commits/${SHA_NEW}`) return reply(200, { sha: SHA_NEW, commit: { tree: { sha: tree } } });
+    if (u.pathname === `/repos/${REPO}/actions/workflows/${WF}/runs`) {
+      const list = runs.filter((run) => !u.searchParams.has('branch') || run.head_branch === u.searchParams.get('branch'));
+      return reply(200, { total_count: list.length, workflow_runs: list });
+    }
+    if (/\/actions\/runs\/\d+\/attempts\/\d+\/jobs$/.test(u.pathname)) return reply(200, { total_count: jobs.length, jobs });
+    return reply(404, {});
+  };
+  return { fetchImpl, calls };
+}
+const env = (change = {}) => ({ GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_ACTOR: BOT.login,
+  GITHUB_SHA: SHA_NEW, GITHUB_RUN_ID: '900', GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_OWNER: 'o', GITHUB_TOKEN: 't',
+  REUSE_WORKFLOW: WF, ...change });
+
+test('K9 不同 sha、同一棵树、前一次是绿的 staging 运行 → 复用，资格 STAGING_RUN_SAME_TREE，写明来源运行与第几次尝试', async () => {
+  const got = await evaluateStagingRun(env(), github().fetchImpl);
+  assert.equal(got.run_heavy, false);
+  assert.equal(got.qualification, 'STAGING_RUN_SAME_TREE');
+  assert.equal(got.source_run_id, 500);
+  assert.equal(got.source_attempt, 2);
+  assert.equal(got.source_sha, SHA_OLD);
+  assert.equal(got.current_sha_pass, false);
+});
+
+test('K9 staging-hosted 上的绿运行同样算；本次运行自己不算', async () => {
+  const hosted = await evaluateStagingRun(env(), github({ runs: [priorRun({ head_branch: 'clued-train/staging-hosted' })] }).fetchImpl);
+  assert.equal(hosted.run_heavy, false);
+  const self = await evaluateStagingRun(env({ GITHUB_RUN_ID: '500' }), github().fetchImpl);
+  assert.equal(self.run_heavy, true);
+});
+
+test('K9 红、部分完成、带 -skipped、非列车 bot、不同树、作业不是恰好一次 → 都不复用', async () => {
+  const skipped = okJobs().map((job) => (job.name === 'ci-suites' ? { ...job, name: 'ci-suites-skipped', conclusion: 'skipped' } : job));
+  const cases = {
+    red: github({ runs: [priorRun({ conclusion: 'failure' })] }),
+    partial: github({ runs: [priorRun({ status: 'in_progress', conclusion: null })] }),
+    skipped: github({ jobs: skipped }),
+    nonTrainBot: github({ runs: [priorRun({ actor: { login: 'github-actions[bot]', type: 'Bot' } })] }),
+    nonBot: github({ runs: [priorRun({ actor: { login: 'o', type: 'User' } })] }),
+    differentTree: github({ runs: [priorRun({ head_commit: { id: SHA_OLD, tree_id: OTHER_TREE } })] }),
+    jobTwice: github({ jobs: [...okJobs(), { ...okJobs()[0], id: 99 }] }),
+    jobMissing: github({ jobs: okJobs().slice(1) }),
+  };
+  for (const [name, g] of Object.entries(cases)) {
+    const got = await evaluateStagingRun(env(), g.fetchImpl);
+    assert.equal(got.run_heavy, true, name);
+    assert.notEqual(got.qualification, 'STAGING_RUN_SAME_TREE', name);
+  }
+});
+
+test('K9 读不到树或读失败 → 照跑，原因码不带错误文本', async () => {
+  const noTree = await evaluateStagingRun(env(), github({ tree: 'x' }).fetchImpl);
+  assert.deepEqual([noTree.run_heavy, noTree.reason], [true, 'staging_tree_unreadable']);
+  const down = await evaluateStagingRun(env(), async () => reply(403, {}));
+  assert.deepEqual([down.run_heavy, down.reason], [true, 'github_request_failed@staging_commit:403']);
+});
+
+test('K9 非列车名单的推送者、别的引用 → 不读、照跑', async () => {
+  for (const change of [{ GITHUB_ACTOR: 'someone' }, { GITHUB_REF: 'refs/heads/clued-train/other' }]) {
+    const g = github();
+    const got = await evaluateStagingRun(env(change), g.fetchImpl);
+    assert.deepEqual([got.run_heavy, got.reason, g.calls.length], [true, 'push_context_not_eligible', 0]);
+  }
+});
+
+test('K9 place：staging 推送命中 → run=false、reuse=true、reuse_source 写明来源运行与尝试；不命中 → run=true、reuse=false', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'k9-place-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let n = 0;
+  const place = async (g) => {
+    const eventPath = path.join(dir, 'event.json');
+    const outputPath = path.join(dir, `out-${n += 1}`);
+    writeFileSync(eventPath, JSON.stringify({ repository: { visibility: 'public', default_branch: 'main' } }));
+    writeFileSync(outputPath, '');
+    t.mock.method(console, 'log', () => {});
+    await main({ ...env(), GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath,
+      GITHUB_WORKFLOW_REF: `${REPO}/.github/workflows/${WF}@refs/heads/clued-train/staging` }, g.fetchImpl);
+    t.mock.restoreAll();
+    return Object.fromEntries(readFileSync(outputPath, 'utf8').trim().split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+  };
+  const hit = await place(github());
+  assert.deepEqual([hit.run, hit.reuse, hit.reuse_source], ['false', 'true', '500/2']);
+  const miss = await place(github({ runs: [priorRun({ conclusion: 'failure' })] }));
+  assert.deepEqual([miss.run, miss.reuse], ['true', 'false']);
+});
