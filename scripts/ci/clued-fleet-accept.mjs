@@ -498,17 +498,21 @@ const DB_IMAGE = 'postgres:17-alpine';
 const dbImageState = { pulled: false };
 let projectReads = 0;
 
+// Whimwren 改名 B4: the delivery database address under WHIMWREN_FLEET_DATABASE_URL first, the old CLUED_FLEET_DATABASE_URL as
+// fallback (the gated production release still sets only the old one).
+const deliveryDatabaseUrl = (env) => env.WHIMWREN_FLEET_DATABASE_URL || env.CLUED_FLEET_DATABASE_URL;
+
 function psql(env, args, input = '', { exec = execFileSync } = {}) {
   // Linux runners have getuid; the guard only lets the call be exercised elsewhere (the CLI itself runs on Linux).
   const user = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid()}` : '0:0';
   return exec('docker', ['run', '--rm', '-i', '--user', user,
-    DB_IMAGE, 'psql', env.CLUED_FLEET_DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-X', '-qtA', ...args],
+    DB_IMAGE, 'psql', deliveryDatabaseUrl(env), '-v', 'ON_ERROR_STOP=1', '-X', '-qtA', ...args],
   { input, encoding: 'utf8', maxBuffer: 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
 export function callDeliveryDatabase(env, operation, input, { exec = execFileSync, log = console.log, dbImage = dbImageState } = {}) {
   const fn = DELIVERY_DB_FUNCTIONS[operation];
-  if (!fn || !env.CLUED_FLEET_DATABASE_URL) refuse('FLEET_DELIVERY_DATABASE_NOT_CONFIGURED');
+  if (!fn || !deliveryDatabaseUrl(env)) refuse('FLEET_DELIVERY_DATABASE_NOT_CONFIGURED');
   if (!dbImage.pulled) {
     try {
       exec('docker', ['pull', DB_IMAGE], { stdio: 'ignore' });

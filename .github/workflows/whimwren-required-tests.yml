@@ -386,6 +386,7 @@ jobs:
           for app in $apps; do
             node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"
           done
+          echo "WHIMWREN_CI_APP_DEPS=1" >> "$GITHUB_ENV"
           echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Run the selected suites
         id: test_verdict

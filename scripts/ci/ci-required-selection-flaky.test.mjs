@@ -438,7 +438,9 @@ test('clock: the same test on the debt list passes', (t) => {
 // RUNNER_TEMP, the artifact the train reads; the quarantine list the server keeps (an anonymous read at the job's start) lets
 // a listed test fail without failing its command: it still runs and is recorded. A list that cannot be read is an empty list.
 const RECORD_DIR = 'clued-flaky-record';
-const LIST_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
+// Whimwren 改名 B4: the list file is named under the new name first, the old one as fallback; the job start sets both.
+const LIST_VARIABLE = 'WHIMWREN_CI_QUARANTINE_FILE';
+const LEGACY_LIST_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
 const recordLines = (root) => {
   const dir = path.join(root, RECORD_DIR);
   if (!existsSync(dir)) return [];
@@ -544,6 +546,13 @@ test('quarantine ③: the list read: an unreachable or undeployed read is an emp
   assert.ok(logged.every((line) => !line.startsWith('::error') && !line.startsWith('::warning')), logged.join('\n'));
   const held = await withQuarantine({ RUNNER_TEMP: dir }, { log: () => {}, read: async () => ({ entries: [entry], problem: null }) });
   assert.deepEqual(readQuarantineFile(held), [entry]);
+  assert.equal(held[LEGACY_LIST_VARIABLE], held[LIST_VARIABLE], 'both names, the same file');
+  assert.deepEqual(readQuarantineFile({ [LEGACY_LIST_VARIABLE]: held[LIST_VARIABLE] }), [entry], 'the old name alone still works');
+  assert.deepEqual(readQuarantineFile({ [LIST_VARIABLE]: path.join(dir, 'absent.json'), [LEGACY_LIST_VARIABLE]: held[LIST_VARIABLE] }), [],
+    'a non-empty new name wins');
+  const dropped = await withQuarantine({ RUNNER_TEMP: path.join(dir, 'absent', 'dir'), [LIST_VARIABLE]: 'x', [LEGACY_LIST_VARIABLE]: 'x' },
+    { log: () => {}, read: async () => ({ entries: [], problem: null }) });
+  assert.deepEqual([dropped[LIST_VARIABLE], dropped[LEGACY_LIST_VARIABLE]], [undefined, undefined], 'a list that cannot be written: neither name');
   assert.deepEqual(readQuarantineFile({ [LIST_VARIABLE]: path.join(dir, 'absent.json') }), []);
   writeFileSync(path.join(dir, 'garbage.json'), '{');
   assert.deepEqual(readQuarantineFile({ [LIST_VARIABLE]: path.join(dir, 'garbage.json') }), []);
@@ -593,7 +602,7 @@ globalThis.fetch = async (url) => {
 };\n`);
   const env = { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '1', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp };
   for (const name of ['NODE_TEST_CONTEXT', 'NODE_OPTIONS', 'GITHUB_EVENT_PATH', 'GITHUB_EVENT_NAME', 'GITHUB_REF', 'GITHUB_OUTPUT',
-    'GITHUB_STEP_SUMMARY', 'CI_SELECTED_LANES', LIST_VARIABLE, 'CLUED_CI_CANDIDATE_PASS']) delete env[name];
+    'GITHUB_STEP_SUMMARY', 'CI_SELECTED_LANES', LIST_VARIABLE, LEGACY_LIST_VARIABLE, 'WHIMWREN_CI_CANDIDATE_PASS', 'CLUED_CI_CANDIDATE_PASS']) delete env[name];
   return (args, entries) => {
     rmSync(path.join(temp, RECORD_DIR), { recursive: true, force: true });
     const ran = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(root, '.network/answer-list.mjs')).href,

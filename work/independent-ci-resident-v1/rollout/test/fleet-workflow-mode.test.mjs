@@ -53,7 +53,10 @@ test('进程内各环：先 input 再 delivery，密文回包按本进程的钥�
   assert.equal(calls[0].env.FLEET_ACCEPTANCE_SHA256, 'b'.repeat(64));
   assert.equal(calls[0].env.WHIMWREN_MIGRATION_DATABASE_URL, undefined);
   assert.equal(calls[0].env.CLUED_FLEET_DATABASE_URL, undefined);
+  assert.equal(calls[0].env.WHIMWREN_FLEET_DATABASE_URL, undefined);
   assert.equal(calls[1].env.CLUED_FLEET_DATABASE_URL, 'postgres://u:p@h:5432/d?sslmode=require');
+  // Whimwren 改名 B4: the delivery address under both names.
+  assert.equal(calls[1].env.WHIMWREN_FLEET_DATABASE_URL, 'postgres://u:p@h:5432/d?sslmode=require');
   assert.equal(calls[1].env.WHIMWREN_MIGRATION_DATABASE_URL, undefined);
   assert.equal(calls[1].input, JSON.stringify({ delivery: { operation: 'confirm' } }) + '\n');
   // Whimwren rename: the old CLUED_MIGRATION_DATABASE_URL still reaches delivery until the delete-old-names change, and is never passed on.

@@ -113,6 +113,22 @@ function machine(t) {
   return { home, state, options };
 }
 
+// Whimwren 改名 B4: WHIMWREN_LOCAL_VERIFY_RESOURCES=off turns the resource checks off, and the old CLUED_ name alone still does.
+test('the resource switch: the new name or the old one alone turns the resource checks off', (t) => {
+  for (const name of ['WHIMWREN_LOCAL_VERIFY_RESOURCES', 'CLUED_LOCAL_VERIFY_RESOURCES']) {
+    const { home, state, options } = machine(t);
+    const { sample, ...unsampled } = options;
+    const run = (n) => beginRun(home, { pid: process.pid, now: () => state.time + n });
+    const first = run(0);
+    admitRun(home, first, options);
+    const second = run(1);
+    // With the checks off the sample is endless room, so the second run starts without one look at the machine.
+    admitRun(home, second, { ...unsampled, env: { [name]: 'off' }, wait: () => { throw new Error(`${name}: waited`); } });
+    assert.equal(second.run.state, 'running', name);
+    for (const handle of [first, second]) handle.end();
+  }
+});
+
 test('the queue: first in line starts when there is room, the others wait and say their position; a place that opens goes to the first', (t) => {
   const { home, state, options } = machine(t);
   const run = (n) => beginRun(home, { pid: process.pid, now: () => state.time + n });
@@ -361,7 +377,7 @@ function probeRepository(t, { seconds, cancel = false }) {
         + ' } }); };';
       return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
     }});`);
-  return { base, repo, main, changes, stamps, env: { ...env, CLUED_LOCAL_VERIFY_RESOURCES: 'off',
+  return { base, repo, main, changes, stamps, env: { ...env, WHIMWREN_LOCAL_VERIFY_RESOURCES: 'off',
     NODE_OPTIONS: `--import=${pathToFileURL(loader).href}` } };
 }
 

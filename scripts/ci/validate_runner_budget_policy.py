@@ -436,7 +436,8 @@ HOSTED_SCAFFOLD_JOBS = {
         # （was hosted 4fd11381…；control 字节不变）。
         "control_sha256": "682cc5b2400326e639b046d50b0ccc5dfebba0efcb8eb9dbfde532d9569e8a4c",
         "jobs": {
-            "hosted": "94c5f9fcfd397c16c49b10c6cd49937b52ded322abae4d3c9b5ebebe8ba56fb4"
+            # Whimwren 改名 B4：应用依赖标记新旧两个名字都设（was 94c5f9fc…）。
+            "hosted": "243ee3b8a8b3173ea090a9250dc733f755ef5cfe132e1bb97b5138a84b6ca864"
         }
     }
 }
@@ -483,7 +484,8 @@ LONG_TERM_HOSTED_JOBS = {
         "jobs": {
             "plan": "1864f8d27a8c5c0b92cba4088d5e9ecc4062921a6b25fa0e65bd83a686ec7fc7",
             "previous-interfaces": "c587fab8ca098fcde107814184f244c3c0f30f7056efb215dfd51127df4122ab",
-            "fleet-publish": "4863306434654750d8347673a62b1d7b25b699f13814a61d69b51587b0afbfc6"
+            # Whimwren 改名 B4：交付库地址新旧两个名字都设（was 48633064…）。
+            "fleet-publish": "1d4844489dc01d5eb32db3ff3a6c568543a7eba93ade8073bb1b6f1171a72257"
         }
     },
     "whimwren-train-hosted.yml": {
@@ -540,11 +542,13 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "94d753e4c6e86e7c68c63abf90fed89870307833537b8b7009d575774e338e8c",
         "jobs": {
             "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
-            "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
+            # Whimwren 改名 B4：trivy 库和策略的作业变量改叫 WHIMWREN_TRIVY_*（was 8e467e8c…）；affected-part 两个作业的
+            # 应用依赖标记新旧两个名字都设（was 6421cf56…、9c140ad8…）。
+            "trivy": "21140b58abd44f93456815067ea5bfe6b761cd4c8445a955e73fbae912cb8e79",
             "contract-placement": "0fd22faaf83839b6fed6f9785404eb537126e523742999cb5728c3c9a1690383",
             "affected-plan": "b51f16478488f24941bee3dd8b438734fe7858d7af998a8d1b07f74acac78213",
-            "affected-part": "6421cf56fe9acc1e16a41147b6d0f97e3b86dbd4f4dee674135dbab31c1964ea",
-            "affected-part-windows": "9c140ad85c201a1c886410de5c5cef2b8633862758209394a9e130f5306c2677",
+            "affected-part": "104e671a6e453b54654498b2479a9245907e330a952749932dfc96fa2ab3b7eb",
+            "affected-part-windows": "be7a44c4b5e6310f308f09fa92748b1d38cd125f8aa367eef191f63c9219fc9e",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
@@ -576,7 +580,8 @@ LONG_TERM_HOSTED_JOBS = {
         # Whimwren rename B4-1: clued-vuln-scan.yml -> whimwren-vuln-scan.yml; control af59ecb4… -> 85a8ab78….
         "control_sha256": "85a8ab78a5ed0c807ee5d9fcafa473f30d0593a22598c49f1ad394c4f4dcfcba",
         "jobs": {
-            "scan": "5e7f7f963038aae4719ec4200574a74a7be40aeb6ddc4502acea2f6844043ddf"
+            # Whimwren 改名 B4：trivy 库和策略的作业变量改叫 WHIMWREN_TRIVY_*（was 5e7f7f96…）。
+            "scan": "2c976cff359c09c9e91483e0771c51289feb1ea4c825cff10c8a5e6413beadc7"
         }
     },
     # Task 489152fa (PLAN-489152fa-B5a §七 PR-C) 的一次性 Whimwren bootstrap 登记已随工作流文件删除（B5 收尾）。

@@ -833,6 +833,9 @@ test('the system drive levels are the node governance standard\'s for a CI host;
   assert.equal(at('Somebody-Else'), null, 'not a CI host');
   assert.deepEqual(at('Somebody-Else', { CLUED_CI_RESUME_FREE_GB: '90' }), { suspend: null, resume: 90 }, 'the variable names a level for any machine');
   assert.deepEqual(at('Desk-A', { CLUED_CI_RESUME_FREE_GB: '0' }).resume, 0);
+  // Whimwren 改名 B4: the new name first; the old one alone still works (above).
+  assert.deepEqual(at('Somebody-Else', { WHIMWREN_CI_RESUME_FREE_GB: '80' }), { suspend: null, resume: 80 }, 'the new name');
+  assert.equal(at('Desk-A', { WHIMWREN_CI_RESUME_FREE_GB: '0', CLUED_CI_RESUME_FREE_GB: '90' }).resume, 0, 'a non-empty new name wins');
   assert.equal(watchdogLevels({ hostname: 'x', env: {}, readText: () => { throw new Error('no profiles'); } }), null, 'outside a checkout');
   assert.deepEqual(watchdogLevels({ hostname: 'DESK-W-591', env: {} }), { suspend: 10, resume: 15 }, 'the real profile and standard');
 });
@@ -1011,7 +1014,7 @@ test('--affected: the branch against main, as the pull request lists it, picks t
   assert.ok(script.endsWith(chosen(drill).suites.map((id) => ` --suite '${id}'`).join('')));
 });
 
-// 09841669 PR-A: the npm cache is ci-deps.mjs's (one source: the runner account's ~/.npm or CLUED_CI_NPM_CACHE), not a
+// 09841669 PR-A: the npm cache is ci-deps.mjs's (one source: the runner account's ~/.npm or WHIMWREN_CI_NPM_CACHE), not a
 // second one of local-verify's own. A fresh worktree of a lockfile the dependency store already holds packages for
 // (the fleet-previous replay, whose tree is another commit with the same lockfile) installs offline from it: nothing
 // is prepared, i.e. no network and no second cache to fill.
@@ -1039,7 +1042,7 @@ test('the dependency store of ci-deps.mjs serves the install of local-verify: of
   const said = [];
   let failure;
   try {
-    ensureAppDependencies(dir, home, { rebuild: false, npm, log: (line) => said.push(line), env: { CLUED_CI_NPM_CACHE: library } });
+    ensureAppDependencies(dir, home, { rebuild: false, npm, log: (line) => said.push(line), env: { WHIMWREN_CI_NPM_CACHE: library } });
   } catch (error) { failure = error; }
   assert.deepEqual(calls, ['ci library offline'], `one offline install from the library; said: ${said.join(' | ')}; failed: ${failure?.message}`);
   assert.doesNotMatch(said.join(' | '), /preparing/);

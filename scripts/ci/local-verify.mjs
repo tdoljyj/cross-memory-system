@@ -58,8 +58,8 @@
 // is first in line and the machine has room for one more: free memory, idle CPU,
 // free disk, the system drive counted against the CI watchdog's levels. The
 // first run always starts. On Windows, each candidate or baseline suite then
-// takes a machine-wide suite slot. CLUED_LOCAL_VERIFY_RESOURCES=off skips the
-// resource checks. A waiting run prints its position.
+// takes a machine-wide suite slot. WHIMWREN_LOCAL_VERIFY_RESOURCES=off (old name
+// CLUED_LOCAL_VERIFY_RESOURCES as fallback) skips the resource checks. A waiting run prints its position.
 // A run stopped without cleaning up (a killed process) is noticed by its process
 // number and, while queued, by not having been touched for two minutes. run.lock
 // keeps naming a run that lives (a run names itself again between suites if the
@@ -281,7 +281,8 @@ export function freeGb(dir, statfs = fs.statfsSync) {
 // The levels of free space on the system drive (GB) at which the node's governance task (node governance v1) turns a
 // drive red (suspend) and back (resume): the standard's absolute levels (config/node-governance-standard.json red_gb /
 // recover_gb; the share levels only make them stricter on large drives). Only a machine that is a CI host (its entry in
-// scripts/ci/self-hosted/node-profiles.json, by host name) has any. CLUED_CI_RESUME_FREE_GB sets the resume level (0: none).
+// scripts/ci/self-hosted/node-profiles.json, by host name) has any. WHIMWREN_CI_RESUME_FREE_GB (old name CLUED_CI_RESUME_FREE_GB
+// as fallback, Whimwren 改名 B4) sets the resume level (0: none).
 // Null for any other machine: nothing is guarded there.
 export function watchdogLevels({ hostname = os.hostname(), env = process.env, readText = (file) => fs.readFileSync(file, 'utf8'),
   profilesFile = fileURLToPath(new URL('./self-hosted/node-profiles.json', import.meta.url)),
@@ -295,8 +296,9 @@ export function watchdogLevels({ hostname = os.hostname(), env = process.env, re
       levels = { suspend: disk.red_gb, resume: disk.recover_gb };
     }
   } catch { /* not in a checkout of this repository */ }
-  if (env.CLUED_CI_RESUME_FREE_GB !== undefined && Number.isFinite(Number(env.CLUED_CI_RESUME_FREE_GB))) {
-    levels = { suspend: levels?.suspend ?? null, resume: Number(env.CLUED_CI_RESUME_FREE_GB) };
+  const resume = env.WHIMWREN_CI_RESUME_FREE_GB || env.CLUED_CI_RESUME_FREE_GB;
+  if (resume !== undefined && Number.isFinite(Number(resume))) {
+    levels = { suspend: levels?.suspend ?? null, resume: Number(resume) };
   }
   return levels;
 }
@@ -754,7 +756,7 @@ function writeUmbrella(file, pid, now) {
 // Waits (printing its place in the queue) until this run may start, then marks
 // it running. One short lock serialises the decisions of waiting runs.
 export function admitRun(home, handle, { now = Date.now, wait = sleep, alive = processAlive, log = console.log,
-  limits = {}, env = process.env, sample = env.CLUED_LOCAL_VERIFY_RESOURCES === 'off'
+  limits = {}, env = process.env, sample = (env.WHIMWREN_LOCAL_VERIFY_RESOURCES || env.CLUED_LOCAL_VERIFY_RESOURCES) === 'off'
     ? () => ({ freeMemGb: Infinity, idleCores: Infinity, dataFreeGb: null, systemFreeGb: null }) // resource checks disabled (tests)
     : () => sampleResources(home) } = {}) {
   let reported = { key: '', at: 0 };
@@ -1202,7 +1204,7 @@ export function missingDependencies(ready, { limit = 5 } = {}) {
   return missing;
 }
 
-// The npm cache an install reads: the dependency store of ci-deps.mjs (the runner account's ~/.npm or CLUED_CI_NPM_CACHE), the
+// The npm cache an install reads: the dependency store of ci-deps.mjs (the runner account's ~/.npm or WHIMWREN_CI_NPM_CACHE), the
 // one source CI fills and every install of this host reads, so a lockfile it already holds installs offline here too (the
 // fleet-previous replay, a tree of another commit, no longer fills a cache of its own from the network). Only an aid: when it
 // cannot be named, the install is what it was, from the cache of this tool's own directory.

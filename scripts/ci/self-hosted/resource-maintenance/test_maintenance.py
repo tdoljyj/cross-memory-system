@@ -23,7 +23,9 @@ class Fixture(unittest.TestCase):
         # A runner's ordinary job TMPDIR may have a replaceable shared ancestor.
         # Test only freshly created private children of a checked base; do not
         # relax the product's rejection to accommodate the runner workspace.
-        base = Path(os.environ.get("CLUED_CACHE_TEST_BASE") or (str(Path.home()) if os.name == "nt" else "/tmp"))
+        # Whimwren 改名 B4: WHIMWREN_CACHE_TEST_BASE first, the old CLUED_CACHE_TEST_BASE as fallback.
+        base = Path(os.environ.get("WHIMWREN_CACHE_TEST_BASE") or os.environ.get("CLUED_CACHE_TEST_BASE")
+                    or (str(Path.home()) if os.name == "nt" else "/tmp"))
         m.require(base.is_absolute(), "TEST_BASE_ABSOLUTE")
         base = base.resolve()
         m.checked_dir(base, owned=False)

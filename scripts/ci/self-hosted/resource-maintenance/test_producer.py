@@ -39,7 +39,9 @@ class ProducerTests(Fixture):
         registry.write_text(json.dumps(self.registry))
         binding.write_text(json.dumps(self.binding))
         ready, done = self.root / "ready", self.root / "done"
-        grandchild = ("import os,pathlib,sys,time; p=pathlib.Path(os.environ['CLUED_CACHE_DIR']);"
+        # Whimwren 改名 B4: the producer gets the cache under both names.
+        grandchild = ("import os,pathlib,sys,time; assert os.environ['CLUED_CACHE_DIR']==os.environ['WHIMWREN_CACHE_DIR'];"
+                      "p=pathlib.Path(os.environ['WHIMWREN_CACHE_DIR']);"
                       "(p/'payload.bin').write_bytes(b'cache');pathlib.Path(sys.argv[1]).write_text('ready');"
                       "time.sleep(.7);pathlib.Path(sys.argv[2]).write_text('done')")
         child = "import subprocess,sys;subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2],sys.argv[3]])"

@@ -239,8 +239,10 @@ export function controllerPorts({ record, appKey, nativeToken, bindingId, policy
     modeProvider: () => github.readAdmissionMode(),
     tokenProvider: async () => ({ githubToken: await github.getInstallationToken(), ciAdmissionToken: nativeToken, ciPrincipalBindingId: bindingId, ciPrincipalQualificationRef: record.config.ciPrincipalQualificationRef }),
     recorderProvider: async () => ({ domain: 'production', kind: 'independent-controller', observedAt: new Date().toISOString(), observationRef: randomUUID(), recorder: { newId: randomUUID, record: log } }) });
-  const env = { CLUED_CONTEXT_READ_TOKEN: nativeToken, CLUED_SUPABASE_URL: record.config.supabaseUrl,
-    CLUED_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey };
+  // Whimwren 改名 B4: the Supabase address and key under both names (the admission functions read the new one first once
+  // they know it, the old one until then).
+  const env = { CLUED_CONTEXT_READ_TOKEN: nativeToken, WHIMWREN_SUPABASE_URL: record.config.supabaseUrl, CLUED_SUPABASE_URL: record.config.supabaseUrl,
+    WHIMWREN_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey, CLUED_SUPABASE_PUBLISHABLE_KEY: record.config.publishableKey };
   const commands = new Set(['publication_begin_independent','publication_finish','publication_abort_independent','publication_reconcile','revocations_list',
     'independent_revocation_heads','independent_legacy_drain_finish','scan_start_independent','resolve_pr_claim']);
   const trainCommands = new Set(['role_probe', 'batch_reserve', 'batch_seal', 'batch_bisect', 'staging_publish',

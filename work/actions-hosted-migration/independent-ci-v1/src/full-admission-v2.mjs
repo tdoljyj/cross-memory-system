@@ -209,8 +209,10 @@ export function createFullAdmissionPortV2({ protectedConfig, tokenProvider, mode
           || !fresh(observation.observedAt, recorderReturnedAt) || typeof observation.observationRef !== 'string' || !observation.observationRef
           || typeof baseRecorder?.newId !== 'function' || typeof baseRecorder?.record !== 'function') return blocked('full_admission_observer_unknown');
         const env = { GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: credentials.githubToken,
-          CLUED_CONTEXT_READ_TOKEN: credentials.ciAdmissionToken, CLUED_SUPABASE_URL: config.supabaseUrl,
-          CLUED_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, ...Object.fromEntries(VARIABLES.map(name => [name, mode.exists ? mode.value : ''])) };
+          // Whimwren 改名 B4: the Supabase address and key under both names (the admission script reads the new one first once
+          // it knows it, the old one until then).
+          CLUED_CONTEXT_READ_TOKEN: credentials.ciAdmissionToken, WHIMWREN_SUPABASE_URL: config.supabaseUrl, CLUED_SUPABASE_URL: config.supabaseUrl,
+          WHIMWREN_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, CLUED_SUPABASE_PUBLISHABLE_KEY: config.publishableKey, ...Object.fromEntries(VARIABLES.map(name => [name, mode.exists ? mode.value : ''])) };
         phase = 'pull_request'; if (prResult.status === 'rejected') throw prResult.reason;
         const pr = prResult.value;
         if (!samePr(pr, job, null, routePush)) return blocked('full_admission_subject_changed');

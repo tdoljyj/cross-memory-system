@@ -45,7 +45,9 @@ def main():
     parser.add_argument("--registry", type=Path, default=Path(__file__).resolve().parents[4] / "config" / "ci-resource-maintenance.json")
     parser.add_argument("--binding", type=Path)
     args = parser.parse_args()
-    binding = args.binding or (Path(os.environ["CLUED_CACHE_NODE_BINDING"]) if os.environ.get("CLUED_CACHE_NODE_BINDING") else None)
+    # Whimwren 改名 B4: the new name first, the old CLUED_CACHE_NODE_BINDING as fallback.
+    named = os.environ.get("WHIMWREN_CACHE_NODE_BINDING") or os.environ.get("CLUED_CACHE_NODE_BINDING")
+    binding = args.binding or (Path(named) if named else None)
     if binding is None:
         result = {"status": "not-registered"}
     else:

@@ -32,14 +32,16 @@ export const TEST_ENV_RULES = Object.freeze({
     'HTTPS?_PROXY', 'NO_PROXY', 'ALL_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
     // CI's job storage (ci-temporary-storage) and toolchain settings, and the run's base commit.
     'PYTHONDONTWRITEBYTECODE', 'PYTHONPYCACHEPREFIX', 'PYTHONUTF8', 'PYTHONIOENCODING', 'WRANGLER_LOG_PATH', 'PROMPTFOO_CONFIG_DIR',
-    'CLUED_CI_NPM_CACHE', 'CI_BASE_SHA',
+    // Whimwren 改名 B4: the npm store's new name first, the old one still passed while a runner account sets only it.
+    'WHIMWREN_CI_NPM_CACHE', 'CLUED_CI_NPM_CACHE', 'CI_BASE_SHA',
     // Windows PowerShell's module analysis cache location: the hosted windows image keeps a warmed cache there (runner-images
     // Configure-PowerShell.ps1); without it every 5.1 process spends about 20 s analysing the modules again. A path, not a
     // credential.
     'PSModuleAnalysisCachePath',
     // The job installed the application dependencies a selected suite declares (ci-required-selection APP_DEPS_MARKER): a
     // test that needs them fails rather than skips when this is set and they are missing. A marker, not a credential.
-    'CLUED_CI_APP_DEPS',
+    // Whimwren 改名 B4: both names, the new one read first.
+    'WHIMWREN_CI_APP_DEPS', 'CLUED_CI_APP_DEPS',
     // The Actions runner marks every process of a job with RUNNER_TRACKING_ID and, when the job ends, ends the ones still
     // carrying it; without it what a suite leaves running would outlive the job on a self-hosted node. Not a credential.
     'RUNNER_TRACKING_ID',
@@ -66,11 +68,12 @@ export function fakeIdentityEnv(dir) {
   return { ...Object.fromEntries(fakeTokenNames.map((name) => [name, fakeToken])),
     GH_CONFIG_DIR: path.join(dir, 'gh'), GIT_CONFIG_GLOBAL: path.join(dir, 'gitconfig'),
     GIT_CONFIG_NOSYSTEM: git.GIT_CONFIG_NOSYSTEM, GIT_TERMINAL_PROMPT: git.GIT_TERMINAL_PROMPT,
-    CLUED_TEST_IDENTITY_DIR: dir };
+    // Whimwren 改名 B4: both names; a child that predates the rename reads only CLUED_TEST_IDENTITY_DIR.
+    WHIMWREN_TEST_IDENTITY_DIR: dir, CLUED_TEST_IDENTITY_DIR: dir };
 }
 // The identity directory (ruling 11-20 "补：止血 PR 第四轮" §1, §2): one per run, randomly named under the run's temporary
 // directory; the command line makes it before any child starts and hands its place to the children in the environment
-// (CLUED_TEST_IDENTITY_DIR), with no ownership check: it holds no credential. It is removed when the process that made it
+// (WHIMWREN_TEST_IDENTITY_DIR, old name CLUED_TEST_IDENTITY_DIR as fallback), with no ownership check: it holds no credential. It is removed when the process that made it
 // ends (normally, failing or interrupted); one a killed run left goes when a later run starts and finds it older than two
 // days, by name and time only (a run is bounded at twenty-odd minutes; a CI job at hours). A clean-up failure is one
 // printed line and never stops the run.
@@ -138,7 +141,7 @@ export const keptVariables = (env) => Object.fromEntries(Object.entries(env)
   .filter(([name, value]) => KEEP_VARIABLE.test(name) && (!PROXY.test(name) || credentialFree(value))));
 // A child's environment: the run's identity directory from the environment, or this process's own when it has none.
 export function testEnv(env) {
-  const dir = env.CLUED_TEST_IDENTITY_DIR || ownIdentityDir(env);
+  const dir = env.WHIMWREN_TEST_IDENTITY_DIR || env.CLUED_TEST_IDENTITY_DIR || ownIdentityDir(env);
   return { ...keptVariables(env), ...fakeIdentityEnv(dir), ...TEST_ENV_RULES.marker };
 }
 // local-verify's environment: a directory of its own, its additions for the platform, and the run values it may set (any
@@ -147,5 +150,6 @@ export function localVerifyEnv(env, values = {}, platform = process.platform) {
   const { localVerify } = TEST_ENV_RULES;
   const unknown = Object.keys(values).filter((name) => !localVerify.values.includes(name));
   if (unknown.length) throw new Error(`${unknown.join(', ')}: not a value local-verify sets (TEST_ENV_RULES.localVerify.values)`);
-  return { ...testEnv({ ...env, CLUED_TEST_IDENTITY_DIR: ownIdentityDir(env) }), ...(platform === 'win32' ? localVerify.win32 : {}), ...values };
+  const dir = ownIdentityDir(env);
+  return { ...testEnv({ ...env, WHIMWREN_TEST_IDENTITY_DIR: dir, CLUED_TEST_IDENTITY_DIR: dir }), ...(platform === 'win32' ? localVerify.win32 : {}), ...values };
 }

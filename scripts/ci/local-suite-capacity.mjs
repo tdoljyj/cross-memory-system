@@ -127,7 +127,9 @@ export function windowsSuiteCapacity({ timeout, directory }) {
       try {
         const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
           '-File', jobScript, '-Usage'], { windowsHide: true, signal, timeout,
-          env: { ...process.env, CLUED_LOCAL_SUITE_JOB_PROBE: JSON.stringify(requests) } });
+          // Whimwren 改名 B4: both names; the job script reads the new one first.
+          env: { ...process.env, WHIMWREN_LOCAL_SUITE_JOB_PROBE: JSON.stringify(requests),
+            CLUED_LOCAL_SUITE_JOB_PROBE: JSON.stringify(requests) } });
         return new Map(String(stdout).trim().split(/\r?\n/).map((line) => line.trim().split(' '))
           .filter(([request, bytes]) => requests.includes(request) && /^\d+$/.test(bytes ?? ''))
           .map(([request, bytes]) => [request, Number(bytes)]));

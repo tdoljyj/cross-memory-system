@@ -288,4 +288,4 @@ if ($check -cnotmatch "user=dev node=v$([regex]::Escape($NodeVersion)) npm=\S+ p
     $check -cnotmatch '(?m)^/usr/bin/git$') {
     throw "$Name is not set up as expected"
 }
-Write-Output "CLUED_DEV_LINUX_READY $Name"
+Write-Output "WHIMWREN_DEV_LINUX_READY $Name"

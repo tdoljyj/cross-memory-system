@@ -32,7 +32,9 @@ function pregrantFixture(t, { jobStatus } = {}) {
       return `${process.pid} 123456789`;
     }
     if (jobStatus && file === 'powershell.exe' && args.includes('-Probe')) {
-      return JSON.parse(options.env.CLUED_LOCAL_SUITE_JOB_PROBE).map((name) => `${name} ${jobStatus}`).join('\n');
+      // Whimwren 改名 B4: the requests come under both names, the same value.
+      assert.equal(options.env.CLUED_LOCAL_SUITE_JOB_PROBE, options.env.WHIMWREN_LOCAL_SUITE_JOB_PROBE);
+      return JSON.parse(options.env.WHIMWREN_LOCAL_SUITE_JOB_PROBE).map((name) => `${name} ${jobStatus}`).join('\n');
     }
     return probe(file, args, options);
   });
@@ -444,7 +446,8 @@ for (const phase of ['ready', 'drain']) {
         assert.equal(file, 'powershell.exe');
         assert.ok(args.some((arg) => arg.endsWith('local-suite-slot-job.ps1')));
         const mock = `const fs = require('node:fs'), path = require('node:path');
-          const ticket = JSON.parse(process.env.CLUED_LOCAL_SUITE_GUARD).requestPath;
+          if (process.env.CLUED_LOCAL_SUITE_GUARD !== process.env.WHIMWREN_LOCAL_SUITE_GUARD) process.exit(9);
+          const ticket = JSON.parse(process.env.WHIMWREN_LOCAL_SUITE_GUARD).requestPath;
           if (${phase === 'drain'}) fs.writeFileSync(path.join(ticket, 'ready'), '');
           process.stdin.on('data', () => fs.writeFileSync(${JSON.stringify(permitted)}, ''));
           process.stdin.on('end', () => fs.writeFileSync(${JSON.stringify(eof)}, ''));
