@@ -246,6 +246,21 @@ export async function testStorageBinaryUpload(t, admin, server, user, decision) 
       await assert.rejects(staging({ action: "sweep" }, client.token), /storage_staging_input_invalid/);
     });
 
+    await t.test("text files (md/txt/csv/json) take the same staging channel: begin, submit, verified create", async () => {
+      const { target, client, storage } = await setup();
+      const bytes = new Uint8Array(Buffer.from(JSON.stringify({ rows: "\u4e2d".repeat(210000) })));
+      for (const [name, mime] of [["n.md", "text/markdown"], ["n.txt", "text/plain"], ["n.csv", "text/csv"], ["N.JSON", "application/json"]]) {
+        assert.equal((await staging(beginInput(target, bytes, name, mime), client.token)).state, "issued", name);
+      }
+      for (const [name, mime] of [["n.json", "text/plain"], ["n.txt", "text/html"], ["n.html", "text/plain"], ["n.svg", "text/plain"], ["n.js", "text/plain"]]) {
+        await assert.rejects(staging(beginInput(target, bytes, name, mime), client.token), /content_type_mismatch/, name);
+      }
+      const done = await run(target, client, storage, bytes, "data.json", "application/json");
+      assert.equal(done.result.status, "committed", JSON.stringify(done.result));
+      assert.deepEqual([...storage.bytes.values()].map(value => sha(value)), [sha(bytes)]);
+      assert.equal([...storage.files.values()].find(file => file.name === "data.json").mimeType, "application/json");
+    });
+
     await t.test("signed-URL claim: exact claims, single use, expiry and the gate re-evaluated for the row's Binding", async () => {
       const { target, client } = await setup();
       const bytes = pngBytes();

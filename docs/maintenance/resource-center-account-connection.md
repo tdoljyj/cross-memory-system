@@ -1802,7 +1802,8 @@ runs only in account-policy mode (`WHIMWREN_STORAGE_JOBS_V2=true`).
   `provider_scope_profile = normal`. Otherwise `storage_binary_upload_disabled`
   and no effect. Text `create` is unchanged.
 - **Types** (§6.3): the destination extension must map to exactly the declared
-  MIME (png, jpg/jpeg, gif, webp, pdf, zip, docx, xlsx, pptx, odt, ods, odp;
+  MIME (png, jpg/jpeg, gif, webp, pdf, zip, docx, xlsx, pptx, odt, ods, odp, and
+  the text types md, txt, csv, json, which must be valid UTF-8 without NUL;
   the same table is in the kernel module and
   `whimwren_private.storage_binary_mime_v1`). Legacy Office (doc, xls, ppt: CFB
   containers, whose macro storages cannot be checked without walking arbitrary
