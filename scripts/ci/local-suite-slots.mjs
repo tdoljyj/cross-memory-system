@@ -416,7 +416,9 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
               ({ need: request.need, used: usage.get(request.name) ?? null })));
             return lacks.length ? `resources: ${lacks.join(', ')}` : null;
           } catch (error) {
-            return `resource sample unavailable (${probeFailure(error)})`;
+            // A failed sample is no evidence of a shortage: say so and let the suite run.
+            announce(`resource sample unavailable (${probeFailure(error)}); not blocking`);
+            return null;
           }
         };
         let blocked = await checkResources();
