@@ -131,7 +131,7 @@ DefaultUid 和伴随验收。验收成功后，只注销记录绑定的操作者
 
 ## 10. 已知缺口（列为后续任务）
 
-1. **桌面通知不显示**：冻结通道把通知任务注册给 `node.ownerSid`（账户），账户从不交互登录。通知队列照常写（在账户档案里），远端信号（PR 提交状态、KooYomi 节点心跳）不受影响。修法要一个按当前代际找 `notifier-main.mjs` 的、Owner 名下的固定动作任务，并让 Owner 能读账户档案里的队列；下一次能改冻结通道的重装时做。
+1. **桌面通知不显示**：不再修。节点告警改随心跳上云、由云端网页推送给 Owner（框架修订 27，Owner 12-10）；通知队列与吐司已删（任务 d324c74e）。通知任务仍由冻结通道注册给 `node.ownerSid`，它指向的 `notifier-main.mjs` 是立即退出的空壳，随下一次因别的原因必须的重装删注册。
 2. **今后的重装工具**：`rehearse.py` 的 linuxHost 探查和 Linux A/B 都以 Owner 身份 `wsl -d <D> -u root`。M5-b 之后要改为经 `-CompanionRootShell` 或一个以账户身份运行的只读任务。下一次重装之前要改。
 3. **只读探针**：`probe-companion-headless.ps1` 读 companion 档案里的 `supervisor.json`、`companion-session.json`，M5-b 之后要提权运行。
 4. **TURING**：§6 的通用发行版问题要先由 TURING 一侧确认。

@@ -9,6 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { GATEWAY_ROLE, assertGatewayCloseoutBoundary, setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
+import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
 
 // Accepting a universal node package (migration 20261125100000_fleet_accept_door_v1, Task 87d330d0,
 // plans PLAN-accept-auto-seal-20261125 part A and PLAN-accept-binding-20261125 section 3): the Owner's
@@ -140,7 +141,7 @@ test('owner grants: fleet.accept is asked by the release login, given only on th
       /owner_grant_actions_auto_approvable_check/);
     // No Binding role was added for it.
     assert.deepEqual((await native('clued_binding_roles_list_v1', {})).roles.map((r) => r.role),
-      ['ci-admission', 'release-door', 'resident-upgrade']);
+      ['ci-admission', 'resident-upgrade']);
     // ... and the automatic approval switch covers it, on by default.
     const list = await native('clued_owner_grants_list_v1', {});
     assert.equal(list.auto_approve.on, true, 'the automatic approval switch is on');
@@ -158,12 +159,9 @@ test('owner grants: fleet.accept is asked by the release login, given only on th
     // --- Before the release identity is registered the door and the read answer nothing. ---
     await fails(ask(R1), '55000', /release_door_identity_missing/);
     await fails(read(R1), '55000', /release_door_identity_missing/);
-    // The identity of 20261119130000: the account that held the release-door role, its anchor revoked from birth.
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
-      values($1,null,'global','binding_role_set','binding_role','fixture',1,'{}'::jsonb) returning id`, [owner])).rows[0].id;
-    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
-      values($1,$2,'release-door',now(),$3)`, [owner, ids['old-release'], roleReceipt]);
-    await admin.query('select clued_private.release_door_install_v1($1)', [REPO]);
+    // The identity of 20261119130000, written directly (20261211120000 retired the role it came from),
+    // its anchor revoked from birth.
+    await installReleaseIdentityFixture(admin, ids['old-release'], REPO);
     const identity = (await admin.query('select user_id,anchor_binding_id from clued_private.release_identity_v1')).rows[0];
     assert.equal(identity.user_id, owner);
     const anchor = identity.anchor_binding_id;

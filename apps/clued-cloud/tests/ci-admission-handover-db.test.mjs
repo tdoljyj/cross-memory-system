@@ -90,7 +90,8 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
       values($1,null,'global','binding_role_set','binding_role','fixture',1,'{}'::jsonb) returning id`, [user])).rows[0].id;
 
     // --- Production before the migration: one live ci-admission holder, an
-    // ended one, and a release door. ---
+    // ended one, and a release door (a role the retirement migration
+    // 20261211120000 later deletes, rows and all). ---
     await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
       values($1,$2,'ci-admission',now()-interval '30 days',$3),($1,$4,'release-door',now()-interval '20 days',$5)`,
     [owner, ids.turing, await receipt(), ids.claude, await receipt()]);
@@ -101,19 +102,21 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     await allowRawTestBindings(admin);
     await enableManualOwnerApprovalFixture(admin);
 
-    // --- The migration keeps every existing row as it was. ---
+    // --- The migration keeps every existing ci-admission row as it was; the
+    // release-door row is gone (retired in 20261211120000). ---
     const rows = (await admin.query(`select role,purpose,effective_at=granted_at same,revoked_at is null live
       from clued_private.binding_roles_v1 order by granted_at`)).rows;
     assert.deepEqual(rows, [
       { role: 'ci-admission', purpose: 'unspecified', same: true, live: false },
       { role: 'ci-admission', purpose: 'unspecified', same: true, live: true },
-      { role: 'release-door', purpose: 'unspecified', same: true, live: true },
     ]);
+    assert.equal((await admin.query("select count(*)::int c from clued_private.binding_roles_v1 where role='release-door'")).rows[0].c,
+      0, 'no release-door row survives the retirement');
     for (const [sql, constraint] of [
       [`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
         values($1,$2,'ci-admission',now(),$3,'parking')`, 'binding_roles_v1_parking_check'],
       [`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
-        values($1,$2,'release-door',now(),$3,'other')`, 'binding_roles_v1_purpose_role_check'],
+        values($1,$2,'resident-upgrade',now(),$3,'other')`, 'binding_roles_v1_purpose_role_check'],
       [`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at)
         values($1,$2,'ci-admission',now(),$3,now()-interval '1 minute')`, 'binding_roles_v1_effective_check'],
     ]) {
@@ -236,14 +239,15 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     assert.deepEqual(await holderOnly('turing'), OPEN);
     assert.deepEqual(await holderOnly('reader'), CLOSED);
 
-    // --- A ci-admission mark needs a purpose; release-door takes none. ---
+    // --- A ci-admission mark needs a purpose; resident-upgrade takes none. ---
     const issueError = async (...args) => (await issueRole(...args)).error_code;
     assert.equal(await issueError('envci', 'ci-admission', true), 'binding_role_purpose_required');
     assert.equal(await issueError('envci', 'ci-admission', true, 'leader'), 'binding_role_purpose_invalid');
     assert.equal(await issueError('envci', 'ci-admission', true, null), 'binding_role_purpose_invalid');
     assert.equal(await issueError('envci', 'ci-admission', true, ['other']), 'binding_role_purpose_invalid');
-    assert.equal(await issueError('claude', 'release-door', true, 'other'), 'binding_role_unchanged');
-    assert.equal(await issueError('writer', 'release-door', true, 'other'), 'binding_role_purpose_invalid');
+    assert.equal(await issueError('reader', 'resident-upgrade', true, 'other'), 'binding_role_purpose_invalid');
+    const upgrader = committed(await setRole('reader', 'resident-upgrade', true));
+    assert.equal(await issueError('reader', 'resident-upgrade', true, 'other'), 'binding_role_unchanged');
     assert.equal(await issueError('turing', 'ci-admission', false, 'other'), 'binding_role_purpose_invalid');
     assert.equal(await issueError('turing', 'ci-admission', true, 'other'), 'binding_role_unchanged');
 
@@ -288,7 +292,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     // --- Handover: refusals. ---
     const handoverError = async (input, claims) => (await native('clued_binding_role_handover_confirmation_issue_v1', input, claims)).error_code;
     assert.equal(await handoverError({ from_binding_id: ids.turing }), 'binding_role_handover_target_invalid');
-    assert.equal(await handoverError({ from_binding_id: ids.turing, to_binding_id: ids.company, role: 'release-door' }),
+    assert.equal(await handoverError({ from_binding_id: ids.turing, to_binding_id: ids.company, role: 'ci-admission' }),
       'binding_role_handover_input_invalid');
     assert.equal(await handoverError({ from_binding_id: 'nope', to_binding_id: ids.company }), 'binding_role_handover_source_invalid');
     assert.equal((await issueHandover('company', 'spare')).error_code, 'binding_role_handover_source_invalid', 'X must hold the role');
@@ -305,7 +309,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     // --- Handover X → Y: one transaction, Y starts 5 minutes later, parking
     // and other holders untouched. ---
     const before = (await admin.query(`select to_jsonb(r) v from clued_private.binding_roles_v1 r
-      where binding_id = any($1) order by id`, [[ids.envci, ids.parking, ids.claude]])).rows;
+      where binding_id = any($1) order by id`, [[ids.envci, ids.parking, ids.reader]])).rows;
     const older = issued(await issueHandover('turing', 'company'));
     const { token, result } = await handover('turing', 'company');
     assert.equal((await native('clued_binding_role_handover_v1', { confirmation_token: older.confirmation_token,
@@ -330,7 +334,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     assert.equal(new Date(result.effective_at).getTime(), moved[0].y_effective.getTime());
     assert.equal(moved[0].y_purpose, 'resident-node');
     assert.deepEqual((await admin.query(`select to_jsonb(r) v from clued_private.binding_roles_v1 r
-      where binding_id = any($1) order by id`, [[ids.envci, ids.parking, ids.claude]])).rows, before);
+      where binding_id = any($1) order by id`, [[ids.envci, ids.parking, ids.reader]])).rows, before);
     const handed = (await admin.query('select metadata from public.clued_audit_receipts where id=$1', [result.receipt_id])).rows[0].metadata;
     assert.deepEqual([handed.receipt_kind, handed.from_binding_id, handed.to_binding_id, handed.purpose, handed.principal],
       ['BINDING_ROLE_HANDED_OVER', ids.turing, ids.company, 'resident-node', 'native_account_session']);
@@ -505,12 +509,11 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     assert.deepEqual(await observe(), { status: 'ok', guard_required: true, epoch_current: true });
     assert.deepEqual(await holderOnly('company'), OPEN);
 
-    // --- release-door is unchanged: it starts at once and takes no purpose. ---
-    const door2 = committed(await setRole('writer', 'release-door', true));
-    assert.equal(door2.purpose, 'unspecified');
-    assert.equal(new Date(door2.effective_at).getTime(),
-      (await admin.query("select granted_at from clued_private.binding_roles_v1 where binding_id=$1 and role='release-door' and revoked_at is null",
-        [ids.writer])).rows[0].granted_at.getTime());
+    // --- resident-upgrade is unchanged: it started at once, took no purpose and is still held. ---
+    assert.equal(upgrader.purpose, 'unspecified');
+    assert.equal(new Date(upgrader.effective_at).getTime(),
+      (await admin.query("select granted_at from clued_private.binding_roles_v1 where binding_id=$1 and role='resident-upgrade' and revoked_at is null",
+        [ids.reader])).rows[0].granted_at.getTime());
 
     await assertGatewayCloseoutBoundary(admin);
   } finally {

@@ -8,9 +8,8 @@ import "../contexts/contexts.css";
 import "../confirm/owner.css";
 
 // Binding roles (Task 869d2db7, Owner Decision 38ddb8cf). The Owner marks which
-// Binding is the GitHub CI admission Binding and which is the release door's.
-// Once marked, only that Binding binds claims to pull requests and meters CI
-// (ci-admission), or consumes release grants (release-door). Each change is
+// Binding is the GitHub CI admission Binding. Once marked, only that Binding
+// binds claims to pull requests and meters CI (ci-admission). Each change is
 // the Native two-step confirmation: the page issues a single-use token over
 // the view Clued renders, and "确认" commits exactly that view. All RPCs run as
 // this signed-in account session; Bindings and delegated OAuth are refused.
@@ -29,7 +28,7 @@ const object = (value: unknown): value is Json => typeof value === "object" && v
 const MESSAGES: Record<string, string> = {
   direct_human_session_required: "需要你本人直接登录 BeamingFace，授权给应用的登录不能管理专用 Binding。",
   confirmation_token_session_id_required: "当前登录缺少会话信息，请退出后重新登录。",
-  binding_role_scope_missing: "这个 Binding 缺少该用途需要的权限（CI 准入要 context:read，发布门口要 context:write）。",
+  binding_role_scope_missing: "这个 Binding 缺少该用途需要的权限（CI 准入和常驻节点升级门口都要 context:read）。",
   binding_role_binding_invalid: "这个 Binding 已撤销或不属于当前账号。",
   binding_role_unchanged: "状态已经是这样了，请刷新页面。",
   binding_role_purpose_required: "给 CI 准入标专用时要选用途：常驻节点、停车位或其他。",
@@ -58,7 +57,7 @@ const PURPOSES: { purpose: string; label: string }[] = [
   { purpose: "other", label: "其他" },
 ];
 // Button labels of the single-holder roles; a role this page does not know shows its server title.
-const ROLE_LABELS: Record<string, string> = { "release-door": "发布门口", "resident-upgrade": "常驻节点升级门口" };
+const ROLE_LABELS: Record<string, string> = { "resident-upgrade": "常驻节点升级门口" };
 class RequestFailure extends Error {}
 
 async function rpc(name: string, input: Json): Promise<Json> {
@@ -197,7 +196,7 @@ export default function BindingRolesPage() {
   return <main className="context-page owner-confirm">
     <header><Link href="/">BeamingFace</Link> <Link href="/grants">我的授权</Link> <Link href="/bindings/failover">CI 准入自动接班</Link></header>
     <h1>专用 Binding</h1>
-    <p className="context-muted">把 GitHub 上 CI 准入用的 Binding、生产发布用的 Binding 标出来。标出之后，只有它们能做对应的事，其他 Agent 的 Binding 都不行。标出的 Binding 撤销或过期后，这件事谁都做不了，直到你在这里给新的 Binding 标上，或者取消它。从没标出过的用途，保持原来的行为。</p>
+    <p className="context-muted">把 GitHub 上 CI 准入用的 Binding 标出来。标出之后，只有它们能做对应的事，其他 Agent 的 Binding 都不行。标出的 Binding 撤销或过期后，这件事谁都做不了，直到你在这里给新的 Binding 标上，或者取消它。从没标出过的用途，保持原来的行为。</p>
     <p className="context-muted">CI 准入另有三条规矩：标的时候要选用途（常驻节点、停车位或其他）；新标的 CI 准入要在你确认 {delay} 分钟后才生效，停车位永远不放行；常驻节点之间换班用“移交 CI 准入”，一次确认就收旧给新。</p>
     {!ready ? <p role="status">正在读取登录状态…</p> : !session ? <p><Link href="/">登录 BeamingFace</Link> 后管理专用 Binding。</p> : <>
       <p className="context-muted">已登录 {session.user.email || session.user.id}</p>

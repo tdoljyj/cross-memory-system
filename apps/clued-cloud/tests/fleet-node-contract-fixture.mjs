@@ -15,6 +15,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { schedulingFixture } from './ci-scheduling-stage1-fixture.mjs';
+import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
 
 export const FLEET_PREVIOUS_CONTRACT_UNEXERCISED = 'FLEET_PREVIOUS_CONTRACT_UNEXERCISED';
 export const CONTRACT_URL = 'https://contractfixture.supabase.co';
@@ -238,12 +239,10 @@ export async function contractFixture(t, { root = ROOT, surface = packageRpcSurf
       values($1,'synthetic',$2,$3,array['context:read'],array['global']) returning id`, [f.user, upgradeAgent, sha256(upgradeToken)])).rows[0].id;
     await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
       values($1,$2,'resident-upgrade',clock_timestamp(),$3,clock_timestamp(),'unspecified')`, [f.user, upgradeBinding, f.claimResult.receipt_id]);
-    // The release identity the fleet accept door reads (installed from a release-door role, as in production).
+    // The release identity the fleet accept door reads (written directly, as 20261211120000 left the role behind).
     const releaseBinding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','fixture-release',$2,array['context:read'],array['global']) returning id`, [f.user, sha256(randomBytes(32))])).rows[0].id;
-    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
-      values($1,$2,'release-door',now(),$3)`, [f.user, releaseBinding, f.claimResult.receipt_id]);
-    await admin.query('select clued_private.release_door_install_v1($1)', [CONTRACT_REPOSITORY]);
+    await installReleaseIdentityFixture(admin, releaseBinding, CONTRACT_REPOSITORY);
     b = bridge(await f.connect());
     t.after(async () => {
       await f.close();

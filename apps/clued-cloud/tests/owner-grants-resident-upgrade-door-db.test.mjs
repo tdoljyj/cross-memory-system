@@ -140,7 +140,7 @@ test('owner grants: the resident-upgrader door uses an exact Owner Grant once pe
     // --- The role: marked by the Owner in two Native steps, context:read. ---
     const roles = await native('clued_binding_roles_list_v1', {});
     assert.deepEqual(roles.roles.map((r) => [r.role, r.required_scope, r.marked]),
-      [['ci-admission', 'context:read', false], ['release-door', 'context:write', false], ['resident-upgrade', 'context:read', false]]);
+      [['ci-admission', 'context:read', false], ['resident-upgrade', 'context:read', false]]);
     const issueRole = (binding, enabled, extra = {}) => native('clued_binding_role_confirmation_issue_v1',
       { binding_id: ids[binding], role: 'resident-upgrade', enabled, ...extra });
     assert.equal((await issueRole('writer', true)).error_code, 'binding_role_scope_missing');

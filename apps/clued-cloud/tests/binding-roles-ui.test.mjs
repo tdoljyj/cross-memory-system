@@ -55,9 +55,10 @@ function fixture(compiled, { id = REQUEST } = {}) {
 const session = id => ({ user: { id, email: id + '@example.test' }, access_token: 'fixture-' + id });
 const plain = value => JSON.parse(JSON.stringify(value));
 
+// The roles as clued_binding_roles_list_v1 returns them since the release-door role was retired (20261211120000).
 const ROLES = [{ role: 'ci-admission', title: 'GitHub CI 准入（绑定 PR、计入 CI 额度、手动触发准入、合并后采纳）', required_scope: 'context:read',
   marked: false, parking_count: 0 },
-  { role: 'release-door', title: '生产发布门口（消费发布与迁移授权）', required_scope: 'context:write', marked: false }];
+  { role: 'resident-upgrade', title: '常驻节点升级门口（消费本节点的原地升级授权）', required_scope: 'context:read', marked: false }];
 const roles = (marked, parking) => [{ ...ROLES[0], marked, parking_count: parking }, ROLES[1]];
 const RESIDENT = { role: 'ci-admission', purpose: 'resident-node', purpose_title: '常驻节点', effective_at: '2026-10-23T00:00:00Z', in_force: true };
 const PARKING = { role: 'ci-admission', purpose: 'parking', purpose_title: '停车位（只占住这个用途，永不放行）', effective_at: 'infinity', in_force: false };
@@ -94,7 +95,7 @@ test('marking ci-admission takes a purpose, is two steps, and starts 5 minutes l
   assert.ok(shown.includes('github-admission（github）'));
   assert.ok(shown.includes('Claude Code（anthropic）'));
   assert.deepEqual(buttons(f, card(f, 'github-admission')),
-    ['设为 CI 准入：常驻节点', '设为 CI 准入：停车位', '设为 CI 准入：其他', '设为：发布门口']);
+    ['设为 CI 准入：常驻节点', '设为 CI 准入：停车位', '设为 CI 准入：其他', '设为：常驻节点升级门口']);
   f.button('设为 CI 准入：常驻节点').props.onClick();
   assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_binding_role_confirmation_issue_v1',
     { p_input: { binding_id: 'b-ci', role: 'ci-admission', enabled: true, purpose: 'resident-node' } }]);
@@ -117,7 +118,7 @@ test('marking ci-admission takes a purpose, is two steps, and starts 5 minutes l
   assert.ok(f.text().includes('起生效（5 分钟后）。'));
   assert.ok(f.text(card(f, 'github-admission')).includes('常驻节点，'));
   assert.ok(f.text(card(f, 'github-admission')).includes('起生效（还没生效）'));
-  assert.deepEqual(buttons(f, card(f, 'github-admission')), ['取消：CI 准入', '移交 CI 准入…', '设为：发布门口']);
+  assert.deepEqual(buttons(f, card(f, 'github-admission')), ['取消：CI 准入', '移交 CI 准入…', '设为：常驻节点升级门口']);
   assert.ok(f.text().includes('CI 准入还没有停车位'), 'a marked role without a parking spot is pointed out');
   assert.equal(f.fetches.length, 0, 'the page never goes through a Worker route');
 });
@@ -232,12 +233,14 @@ test('ending a role and backing out of a change', async t => {
   assert.equal(f.calls.length, 2, 'backing out makes no call');
 });
 
-test('a refusal is shown in plain words', async t => {
+test('a refusal is shown in plain words; no word of the retired release door is left', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
-  f.button('设为：发布门口').props.onClick();
+  f.button('设为：常驻节点升级门口').props.onClick();
   f.calls[1].resolve({ data: { status: 'rejected', error_code: 'binding_role_scope_missing' }, error: null }); await f.settle();
-  assert.ok(f.text().includes('缺少该用途需要的权限'));
+  assert.ok(f.text().includes('缺少该用途需要的权限（CI 准入和常驻节点升级门口都要 context:read）'));
+  for (const retired of ['发布门口', 'CLUED_RELEASE_TOKEN', '生产发布用的 Binding'])
+    assert.ok(!f.text().includes(retired), `the page no longer says ${retired}`);
 });
 
 test('a revoked or expired Binding that still holds a role is shown as 已失效 and can only be ended or handed over', async t => {
@@ -255,25 +258,24 @@ test('a revoked or expired Binding that still holds a role is shown as 已失效
   assert.ok(f.text(oldCard).includes('用途未标明（按常驻节点对待），已生效'));
   assert.deepEqual(buttons(f, oldCard), ['取消：CI 准入', '移交 CI 准入…'], 'a dead Binding offers only ending or handing over its role');
   assert.ok(!f.text(newCard).includes('已失效'));
-  assert.deepEqual(buttons(f, newCard), ['设为 CI 准入：常驻节点', '设为 CI 准入：停车位', '设为 CI 准入：其他', '设为：发布门口']);
+  assert.deepEqual(buttons(f, newCard), ['设为 CI 准入：常驻节点', '设为 CI 准入：停车位', '设为 CI 准入：其他', '设为：常驻节点升级门口']);
   f.nodes('button', oldCard)[0].props.onClick();
   assert.deepEqual(plain(f.calls[1].args.p_input), { binding_id: 'b-old', role: 'ci-admission', enabled: false });
 });
 
-test('each single-holder role has its own button label (resident-upgrade is not shown as 发布门口)', async t => {
+test('each single-holder role has its own button label; a role the page does not know shows its server title', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   f.emit('INITIAL_SESSION', session('owner'));
-  f.calls[0].resolve({ data: { status: 'ok', roles: [...ROLES,
-    { role: 'resident-upgrade', title: '常驻节点升级门口（消费本节点的原地升级授权）', required_scope: 'context:read', marked: true },
+  f.calls[0].resolve({ data: { status: 'ok', roles: [ROLES[0], { ...ROLES[1], marked: true },
     { role: 'future-role', title: '以后的用途', required_scope: 'context:read', marked: false }], bindings: [
     { binding_id: 'b-node', agent_name: 'turing', vendor: 'Headless', scopes: ['context:read'], roles: ['resident-upgrade'], role_details: [], live: true },
     { binding_id: 'b-free', agent_name: 'spare', vendor: 'Headless', scopes: ['context:read'], roles: [], role_details: [], live: true },
   ] }, error: null });
   await f.settle();
   assert.deepEqual(buttons(f, card(f, 'turing')),
-    ['设为 CI 准入：常驻节点', '设为 CI 准入：停车位', '设为 CI 准入：其他', '设为：发布门口', '取消：常驻节点升级门口', '设为：以后的用途']);
+    ['设为 CI 准入：常驻节点', '设为 CI 准入：停车位', '设为 CI 准入：其他', '取消：常驻节点升级门口', '设为：以后的用途']);
   assert.deepEqual(buttons(f, card(f, 'spare')),
-    ['设为 CI 准入：常驻节点', '设为 CI 准入：停车位', '设为 CI 准入：其他', '设为：发布门口', '设为：常驻节点升级门口', '设为：以后的用途']);
+    ['设为 CI 准入：常驻节点', '设为 CI 准入：停车位', '设为 CI 准入：其他', '设为：常驻节点升级门口', '设为：以后的用途']);
   f.button('取消：常驻节点升级门口').props.onClick();
   assert.deepEqual(plain(f.calls[1].args.p_input), { binding_id: 'b-node', role: 'resident-upgrade', enabled: false });
 });

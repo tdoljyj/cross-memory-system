@@ -10,10 +10,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as companionMain from '../src/companion-main.mjs';
-import { heartbeatPayload } from '../src/companion-heartbeat.mjs';
+import { NOTIFY_KEY_MAX, NOTIFY_TEXT_MAX, SUSPICIOUS_TITLE, heartbeatPayload, notifyText } from '../src/companion-heartbeat.mjs';
 import { GIB, POOL_ALERT_DEFAULTS, POOL_ALERT_EVERY_MS, PoolAlert, poolAlertDir } from '../src/pool-alert.mjs';
 import { POOL_TAGS_TOOL, argv } from '../src/companion.mjs';
-import { NOTIFY_KEY_MAX, NOTIFY_TEXT_MAX, SUSPICIOUS_TITLE, notifyQueueDir, notifyText } from '../src/notify-queue.mjs';
 import { FleetLagNotifier } from '../src/fleet-lag-alert.mjs';
 import { RetentionNotifier } from '../src/retention-notify.mjs';
 import { ALERT_RECEIPT, REMINDER_RECEIPT } from '../src/retention.mjs';
@@ -91,7 +90,7 @@ async function node(t, { answers = [], reject = null, profile = null } = {}) {
 }
 
 const keysOf = p => (p.alerts ?? []).map(a => a.key);
-const queueFiles = async profile => { try { return await fs.readdir(notifyQueueDir(profile)); } catch { return []; } };
+const queueFiles = async profile => { try { return await fs.readdir(path.join(profile, 'AppData', 'Local', 'CluedIndependentCI', 'notify-queue')); } catch { return []; } };
 
 test('pool 越硬线：告警随下一拍心跳上云，越线期间每拍都带，ownerProfileDirectory 下不写队列文件', async t => {
   const n = await node(t);
@@ -135,7 +134,7 @@ test('网络类失败（500/503）下一拍照样带；各告警源给出的同 
   assert.equal(n.hb.failures, 0);
 });
 
-test('告警文字走通知队列的凭据过滤和长度上限；不在上云范围内的、读失败的告警源不上云', async t => {
+test('告警文字走心跳的凭据过滤和长度上限；不在上云范围内的、读失败的告警源不上云', async t => {
   const n = await node(t);
   n.sources.push(() => [
     { key: 'pool-alert:soft:x', title: 'Clued：请输入密码', body: '在这里输入你的 Windows 密码', at: NOW },

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { CODES, GIB, POOL_ALERT_DEFAULTS, POOL_ALERT_EVERY_MS, PoolAlert, beijing, parsePoolReading, validatePoolAlertConfig }
   from '../src/pool-alert.mjs';
 import { POOL_TAGS_TOOL, argv } from '../src/companion.mjs';
-import { suspiciousText } from '../src/notify-queue.mjs';
+import { suspiciousText } from '../src/companion-heartbeat.mjs';
 
 const RESIDENT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CFG = Object.freeze({ wslExe: 'C:\\Windows\\System32\\wsl.exe', distribution: 'Ubuntu-24.04', powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' });
@@ -77,8 +77,8 @@ test('MUST-RED 1: over a line the Owner is always notified (once per line and ep
     assert.match(n.body, /建议：在 \d\d-\d\d \d\d:\d\d（北京时间）前/, 'when to restart');
     assert.match(n.body, new RegExp(CODES.soft));
     assert.match(n.body, /不会自动重启/);
-    assert.ok(n.title.length <= 400 && n.body.length <= 400, 'within the queue\'s 400 characters');
-    assert.equal(suspiciousText(n.title, n.body), false, 'the notifier shows it as it is');
+    assert.ok(n.title.length <= 400 && n.body.length <= 400, 'within the heartbeat\'s 400 characters');
+    assert.equal(suspiciousText(n.title, n.body), false, 'the push shows it as it is');
     // Fixed throttle: more readings over the soft line notify nothing more, also across a companion restart.
     await readings(w, pa, 6, Math.round(3.4 * GIB));
     const again = lane(w, dir);
