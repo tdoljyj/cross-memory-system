@@ -59,7 +59,7 @@ function reasonCodeList(values, failureCode) {
 }
 // The empty stage-timing view (status /8 keeps the key; nothing writes it any more).
 const EMPTY_TIMING = Object.freeze({ last: null, current: null, stats: null, pushToGreen: null, train: null, done: [], open: {} });
-import { renewalStatus, parseRenewalStatus, RESPONSE_WAITING } from './connection-renewal.mjs';
+import { renewalStatus, parseRenewalStatus } from './connection-renewal.mjs';
 import { acceptanceFromTarget, byTarget, names as fleetNames } from './fleet-self-pull.mjs';
 import { generationJson, installedPackageView, packageGenerationOf, parseInstalledPackage, parseSelfcheckView, readSelfcheck, selfcheckNotice, selfcheckView, withPackageSelfcheck } from './selfcheck.mjs';
 import { GENERATION_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, UPGRADE_OP_STATES, UPGRADE_STATUS_CONTRACT, VERSION_FACTS_FILE, VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS,
@@ -92,7 +92,7 @@ export const NOTICE_KINDS = Object.freeze(['budget', 'new-trigger', 'stopped', '
   // was rolled back (the node stays paused), or its rollback failed (the Owner must act).
   'version-skew', 'upgrade-grant-pending', 'upgrade-deferred', 'upgrade-rolled-back', 'upgrade-rollback-failed',
   // Task 4a: the node's own self-check (selfcheck.mjs) ran and failed.
-  'selfcheck-failed', 'renewal-failed', 'fleet-pull-refused',
+  'selfcheck-failed', 'fleet-pull-refused',
   // Step 3c-2b: stage 10's decisions for the Owner (code: the decision).
   'train-owner',
   // Generation 12 (DESIGN §56.3): the claim of a running or parked batch is about to end (or has ended); its holder must renew.
@@ -606,13 +606,8 @@ export async function readVersionState({ root, policy, policySha256 = null, cloc
   }
   const fleetPull = fleetPullView(fleetLedger);
   if (fleetPull) view.fleetPull = fleetPull;
+  // No renewal-failed notice (Owner 12-10): a renewal waiting for approval already reaches the Owner as a web push; the view keeps the codes.
   const notices=versionNotices(view, inputs.status);
-  if(renewal) {
-    // 等回包（未满一小时）不是失败：状态视图显示等待码，不发续期失败通知。
-    const codes=Object.values(renewal.connections).map(v=>v.code).filter(code=>code && code!==RESPONSE_WAITING);
-    if(renewal.keyCheck==='FAIL') codes.push('RENEW_KEY_CHECK_FAILED');
-    for(const code of new Set(codes)) notices.push({key:'renewal-failed:'+code,kind:'renewal-failed',code,pr:null,headSha:null,at:renewal.checkedAt,until:null});
-  }
   return { view, notices };
 }
 

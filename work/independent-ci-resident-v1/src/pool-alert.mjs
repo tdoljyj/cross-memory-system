@@ -1,18 +1,20 @@
 // The kernel pool alert (docs/architecture.md 9.1; board row 140, design D:/w/tmp/FABLE-admission-reboot-batch-20261124.md section 4
 // as changed by the Owner on 11-24: "到线通知我 别擅自 自动重启"). Kernel objects some process leaks are freed only when the whole
 // machine restarts. This lane of the companion measures the largest paged pool tag (whatever its name) every 10 minutes and, once it
-// is over a line, tells the Owner through the notification queue (notify-queue.mjs) so he restarts the machine when it suits him.
+// is over a line, reports it on every heartbeat (active(); companion-heartbeat.mjs) for as long as the episode lasts, so the cloud
+// tells the Owner and he restarts the machine when it suits him (the cloud pushes the first report and reminds once a day;
+// PLAN-d324c74e-alerts-remind-20261210 方案丙).
 // It never restarts, never shuts down, never pauses intake and never runs anything but windows/read-pool-tags.ps1.
 //
 //   soft line (3 GiB) and hard line (5 GiB), each counted after two consecutive readings over it;
-//   one notice per line per episode (fixed, not configurable): an episode starts at the first line reached and ends after two
-//   consecutive readings under the soft line; a soft notice is skipped when the hard one was already sent; a notice that could not
-//   be queued is tried again at the next reading.
+//   one alert per episode, for the highest line it reached (fixed, not configurable): an episode starts at the first line reached and
+//   ends after two consecutive readings under the soft line; its key is pool-alert:<line>:<episode>, so a soft episode that reaches the
+//   hard line is a new key (a new push) and the soft one is no longer reported.
 //
 // The notice says: the paged pool in total and its largest tag, how much is left under the commit limit, the growth over the last
 // hours of this boot and from it the hours to the hard line and to the commit limit, and when to restart (Beijing time).
 // Its state lives in the companion's own profile (<profile>\AppData\Local\CluedIndependentCI\pool-alert\state.json, replaced whole),
-// so a companion restart does not notify the same episode again.
+// so after a companion restart the episode, its line and its last text are reported again at once.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { check } from './canonical.mjs';
@@ -102,11 +104,22 @@ export function alertText({ line, reading: p, rate, now, config, node = '' }) {
   return { title, body: parts.join('') };
 }
 
-// The lane. step() never throws; the only command it runs is a.poolTags().
+const LINES = ['soft', 'hard'];
+const higher = (a, b) => (LINES.indexOf(b) > LINES.indexOf(a) ? b : a);
+
+// The lane. step() never throws; the only command it runs is a.poolTags(). The state is read at once (loaded), so active() answers
+// for the episode a restart found before the first new reading.
 export class PoolAlert {
-  constructor({ config, a, run, dir, clock, uptimeMs, notify, node = '' }) {
-    Object.assign(this, { config, a, run, dir, clock, uptimeMs, notify, node });
+  constructor({ config, a, run, dir, clock, uptimeMs, node = '' }) {
+    Object.assign(this, { config, a, run, dir, clock, uptimeMs, node });
     this.state = null; this.over = 0; this.overHard = 0; this.under = 0;
+    this.loaded = this.load().catch(() => {});
+  }
+
+  // The episode's alert for the heartbeat: [{ key, title, body, at (when it reached its line) }], or none.
+  active() {
+    const e = this.config?.enabled ? this.state?.episode : null;
+    return e?.line ? [{ key: `pool-alert:${e.line}:${e.id}`, title: e.title, body: e.body, at: e.lineAt }] : [];
   }
 
   async step() {
@@ -118,7 +131,9 @@ export class PoolAlert {
     let s = null;
     try { s = JSON.parse(await fs.readFile(this.file(), 'utf8')); } catch { /* none yet */ }
     const ok = plain(s) && s.contract === POOL_ALERT_STATE_CONTRACT;
-    const episode = ok && plain(s.episode) && typeof s.episode.id === 'string' && plain(s.episode.notified) ? s.episode : null;
+    const e = ok && plain(s.episode) ? s.episode : null;
+    const episode = e && typeof e.id === 'string' && /^[0-9TZ]{1,32}$/.test(e.id) && LINES.includes(e.line) && Number.isSafeInteger(e.lineAt)
+      && typeof e.title === 'string' && typeof e.body === 'string' ? e : null;
     this.state = { contract: POOL_ALERT_STATE_CONTRACT, bootAt: ok && Number.isSafeInteger(s.bootAt) ? s.bootAt : null,
       readings: ok && Array.isArray(s.readings) ? s.readings.filter(x => plain(x) && Number.isSafeInteger(x.at) && size(x.bytes)).slice(-READINGS_KEPT) : [],
       episode };
@@ -134,7 +149,7 @@ export class PoolAlert {
 
   async measure() {
     if (!this.config || !this.config.enabled) return;
-    if (this.state === null) await this.load();
+    await this.loaded;
     let r = null;
     try { r = await this.run(this.a.poolTags(), { timeoutMs: READ_TIMEOUT_MS }); } catch { r = null; }
     const p = r && r.code === 0 && !r.timedOut && !r.refused ? parsePoolReading(r.stdout) : null;
@@ -149,16 +164,11 @@ export class PoolAlert {
     this.under = p.bytes < this.config.softBytes ? this.under + 1 : 0;
     if (s.episode && this.under >= UNDER_READS) s.episode = null;
     const line = this.overHard >= OVER_READS ? 'hard' : this.over >= OVER_READS ? 'soft' : null;
-    if (line) {
-      if (!s.episode) s.episode = { id: new Date(now).toISOString().replace(/[-:.]/g, ''), startedAt: now, notified: {} };
-      const due = line === 'hard' ? !s.episode.notified.hard : !s.episode.notified.soft && !s.episode.notified.hard;
-      if (due) {
-        const { title, body } = alertText({ line, reading: p, rate: growthRate(s.readings, now), now, config: this.config, node: this.node });
-        try {
-          await this.notify(`pool-alert:${line}:${s.episode.id}`, title, body);
-          s.episode.notified = { ...s.episode.notified, [line]: now };
-        } catch { /* not queued: the next reading tries again */ }
-      }
+    if (line && !s.episode) s.episode = { id: new Date(now).toISOString().replace(/[-:.]/g, ''), startedAt: now, line, lineAt: now };
+    if (s.episode) {
+      if (line && higher(s.episode.line, line) !== s.episode.line) s.episode = { ...s.episode, line, lineAt: now };
+      // The text from the newest reading, for the line the episode reached.
+      s.episode = { ...s.episode, ...alertText({ line: s.episode.line, reading: p, rate: growthRate(s.readings, now), now, config: this.config, node: this.node }) };
     }
     await this.save();
   }

@@ -40,21 +40,21 @@ export function fleetLagEvents({ now, changes = [], fleet, sources = new Map(), 
   return out;
 }
 
+// What is lagging now, for every heartbeat (active(); companion-heartbeat.mjs): the events of the last read, each with the time this
+// companion first saw it. A failed read keeps the last answer; nothing is remembered as notified: the cloud pushes the first report and
+// reminds once a day while it is still reported (PLAN-d324c74e-alerts-remind-20261210 方案丙).
 export class FleetLagNotifier {
-  constructor(ports) { Object.assign(this, ports); }
+  constructor(ports) { Object.assign(this, ports); this.current = []; }
+  active() { return this.current; }
   async step() {
     const now = this.clock();
     if (now - (this.lastRead ?? -Infinity) < FLEET_ALERT_EVERY_MS) return;
     this.lastRead = now;
     try {
       const input = await this.read();
-      for (const event of fleetLagEvents({ ...input, now })) {
-        if (this.store.data.notified[event.key]) continue;
-        await this.notify(event.key, event.title, event.body);
-        this.store.data.notified[event.key] = { at: new Date(now).toISOString() };
-        try { await this.store.save(); } catch (error) { delete this.store.data.notified[event.key]; throw error; }
-      }
-    } catch { /* auxiliary lane: no failure can affect CI or count as delivered */ }
+      const seen = new Map(this.current.map(e => [e.key, e.at]));
+      this.current = fleetLagEvents({ ...input, now }).map(e => ({ ...e, at: seen.get(e.key) ?? now }));
+    } catch { /* auxiliary lane: no failure can affect CI; the last answer stands */ }
   }
 }
 

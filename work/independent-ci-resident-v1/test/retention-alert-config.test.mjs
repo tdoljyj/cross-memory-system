@@ -11,7 +11,6 @@ import { pruneSpool } from '../src/retention.mjs';
 import { pruneArchivedGenerations } from '../src/generation-retention.mjs';
 import { RetentionNotifier } from '../src/retention-notify.mjs';
 import { ReceiptChain } from '../src/receipts.mjs';
-import { NotifiedStore } from '../src/companion-main.mjs';
 import { main as generationTool } from '../tools/retention-generations.mjs';
 
 const DAY = 86_400_000;
@@ -43,16 +42,26 @@ test('unreadable keep lists below the size threshold reach the normal notificati
   assert.ok(rows.filter(n => n.type === 'archive-retention-alert').every(n => n.body.deletesAnything === false));
 });
 
-test('real receipt chain reaches the normal queue through read-only companion and deduplicates after restart', async t => {
-  const root = await tempRoot(t), dir = path.join(root, 'queue'), clock = () => START;
+// PLAN-d324c74e-alerts-remind-20261210 方案丙: the companion reports what the receipts of the last 24 hours say on every heartbeat
+// (active()); the cloud pushes a key once and reminds daily, so nothing is remembered as notified and a restart reports it again.
+test('real receipt chain: the read-only companion reports the alert on every heartbeat, also after a restart, and writes no receipt', async t => {
+  const root = await tempRoot(t);
+  let now = START;
+  const clock = () => now;
   const receipts = await ReceiptChain.open(path.join(root, 'receipts'), clock);
   await receipts.append('archive-retention-alert', { spool: 'windows', code: 'RETENTION_KEEP_LIST_UNREADABLE', deletesAnything: false });
-  const storeFile = path.join(root, 'owner', 'notifications.json');
-  const ports = { receipts: new ReceiptChain(path.join(root, 'receipts'), clock), clock,
-    notify: queueNotify(new NotifyQueue({ dir, clock })) };
-  await new RetentionNotifier({ ...ports, store: await NotifiedStore.open(storeFile) }).step();
-  await new RetentionNotifier({ ...ports, store: await NotifiedStore.open(storeFile) }).step();
-  assert.equal((await fs.readdir(dir)).length, 1);
+  const ports = { receipts: new ReceiptChain(path.join(root, 'receipts'), clock), clock };
+  const keys = n => n.active().map(a => a.key);
+  const first = new RetentionNotifier(ports);
+  await first.step();
+  assert.deepEqual(keys(first), ['retention:windows:RETENTION_KEEP_LIST_UNREADABLE']);
+  assert.equal(first.active()[0].at, START, 'reported since the receipt');
+  const restarted = new RetentionNotifier(ports);
+  await restarted.step();
+  assert.deepEqual(restarted.active(), first.active(), 'a restart reports the same alert');
+  now += DAY + 60_000;
+  await restarted.step();
+  assert.deepEqual(keys(restarted), [], 'no receipt within 24 hours: the alert is over');
   assert.equal((await receipts.latest(['archive-retention-alert'], 8)).length, 1, 'companion wrote no service receipt');
 });
 
@@ -133,19 +142,17 @@ test('unconfirmed generation record or changed approval deletes no archived gene
   assert.equal(applied.code, null);
 });
 
-test('notifier passes alerts and size reminders and retries a failed queue write; disk receipts are no longer its business', async t => {
+test('notifier reports size reminders and the generations review, keeps the last answer when a step fails; disk receipts are no longer its business', async t => {
   const root = await tempRoot(t), clock = () => START, receipts = await ReceiptChain.open(path.join(root, 'receipts'), clock);
   await receipts.append('disk-space-reminder', { drive: 'D:', freeBytes: 2 * 1024 ** 3 });
   await receipts.append('archive-retention-reminder', { totalBytes: 60 * 1024 ** 3 });
-  const store = await NotifiedStore.open(path.join(root, 'notifications.json')), messages = [];
-  let fail = true;
-  const notifier = new RetentionNotifier({ receipts, store, clock, notify: async (key, title, body) => {
-    if (fail) throw new Error('queue unavailable'); messages.push({ key, body });
-  } });
-  await assert.rejects(notifier.step()); assert.deepEqual(store.data.notified, {});
-  fail = false; await notifier.step();
-  assert.deepEqual(messages.map(m => m.key), ['retention:size']);
-  assert.ok(messages[0].body.includes('60 GiB'));
+  let review = async () => { throw new Error('review unavailable'); };
+  const notifier = new RetentionNotifier({ receipts, clock, reviewGenerations: () => review() });
+  await assert.rejects(notifier.step()); assert.deepEqual(notifier.active(), [], 'a failed step reports nothing new');
+  review = async () => ({ code: 'RETENTION_GENERATIONS_MAINTENANCE_REQUIRED' });
+  await notifier.step();
+  assert.deepEqual(notifier.active().map(m => m.key), ['retention:size', 'retention:generations:RETENTION_GENERATIONS_MAINTENANCE_REQUIRED']);
+  assert.ok(notifier.active()[0].body.includes('60 GiB'));
 });
 
 test('bad settings stop both spool ports', async t => {

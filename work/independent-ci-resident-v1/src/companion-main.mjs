@@ -19,14 +19,12 @@ import { Mailbox } from './mailbox.mjs';
 import { Runner, JOB_HOST_EXE } from './runner.mjs';
 import os from 'node:os';
 import { readStatus } from './status.mjs';
-import { toastArgv } from './toast.mjs';
 import { acquireInstanceLock, processAlive } from './instance-lock.mjs';
 import { readWin32Process } from './resident-lock.mjs';
 import { PANEL_REPO, PanelDispatchState, PanelDispatcher, validatePanelDispatchConfig } from './panel-dispatch.mjs';
 import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseCiCommandRequest, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
 import { QueueReporter } from './queue-report.mjs';
 import { readFleetDeliveryEvidence } from './fleet-delivery-evidence.mjs';
-import { NotifyQueue, notifyQueueDir, queueNotify } from './notify-queue.mjs';
 import { ReceiptChain } from './receipts.mjs';
 import { RetentionNotifier } from './retention-notify.mjs';
 import { FleetLagNotifier, fleetLagReader, githubFleetChanges } from './fleet-lag-alert.mjs';
@@ -81,9 +79,9 @@ function handoverOutbox(file, repo) {
 }
 
 // 地址、密钥和范围来自安装记录。心跳启动无需等待诊断和通知存储。
-export function companionHeartbeat({ root, nodeName, ghExe, repo, powershellExe, runner, run = (a, o) => runner.run(a, o), runHandover = run,
+export function companionHeartbeat({ root, nodeName, ghExe, repo, runner, run = (a, o) => runner.run(a, o), runHandover = run,
   store, storeFile = store?.file, openStore = () => NotifiedStore.open(storeFile), clock = Date.now, fetchImpl,
-  readJson = async p => JSON.parse(await fs.readFile(p, 'utf8')), notify = null, protocolVersion = 1 }) {
+  readJson = async p => JSON.parse(await fs.readFile(p, 'utf8')), alertSources = [], protocolVersion = 1 }) {
   const readInstallation = async () => {
     const record = await readJson(path.join(root, 'record', 'installation.json'));
     return { scope: record.scope, transport: supabaseHeartbeatTransport({ supabaseUrl: record.supabaseUrl, publishableKey: record.publishableKey, fetchImpl }) };
@@ -116,7 +114,7 @@ export function companionHeartbeat({ root, nodeName, ghExe, repo, powershellExe,
       const result = await run(scQueryArgv(SC_EXE), { timeoutMs: 15_000 });
       return result?.code === 0 && !result.refused && !result.timedOut ? serviceRunningFrom(result) : null;
     },
-    notify: notify ?? (async (key, title, body) => { await run(toastArgv(powershellExe, title, body), { timeoutMs: 15_000 }); }),
+    alertSources,
     memory: {
       get: async key => Date.parse((await localStore()).data.notified[key]?.at) || 0,
       set: async (key, at) => { (await localStore()).data.notified[key] = { at: new Date(at).toISOString() }; void save(); },
@@ -130,8 +128,8 @@ export function startCloudHeartbeat(heartbeat, timers) {
   return heartbeat.start(timers);
 }
 
-// The once-a-day notification memory in the Owner's own profile. PR-A deleted pr-status.mjs (and with it LocalStore); the retention
-// notifier and the heartbeat's diagnostics need no more than this.
+// A small JSON store in the Owner's own profile. PR-A deleted pr-status.mjs (and with it LocalStore); the heartbeat's diagnostics and
+// the fleet lag's first-seen times need no more than this.
 export class NotifiedStore {
   constructor(file) { this.file = file; this.data = { notified: {} }; }
   static async open(file) {
@@ -372,21 +370,25 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   // upgrade, session-facts and keepalive command below receives this verified
   // machine-wide path, or start-up ends before the first heartbeat.
   cfg = Object.freeze({ ...cfg, wslExe: wslClient.path });
-  // The six notification sites write into the Owner's notification queue; the notifier task shows it at log-on (ADR 0022 §4.3).
-  const notify = queueNotify(new NotifyQueue({ dir: notifyQueueDir(cfg.node.ownerProfileDirectory) }));
+  // 此 Runner 只用于 SCM 采样。换手评论沿用 advisory 的 Runner。
+  const heartbeatRunner = new Runner({ env: { ...process.env }, jobHost });
+  // What every heartbeat carries to the cloud (framework revision 27; PLAN-d324c74e-alerts-remind-20261210 方案丙): each writer's
+  // active(), read afresh on every beat; the writers are added below once they exist. Nothing goes to the Owner's notification queue.
+  const alertSources = [];
+  const heartbeat = companionHeartbeat({ root: values.root, nodeName: cfg.node.nodeName, ghExe: raw.ghExe, repo: raw.repo,
+    runner: heartbeatRunner, runHandover: (a, o) => advisory.run(a, o),
+    storeFile: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-heartbeat.json'), alertSources });
   const mailbox = await Mailbox.open(path.join(values.root, 'mailbox'), Date.now);
   // pr-head (phase 2): the run queue's live PR read runs in the mailbox lane, like every other service request.
   const companion = new Companion({ cfg, mailbox, run: (a, o) => runner.run(a, o), fileExists: exists, sleep, clock: Date.now,
     readText, log: relayLog, bundleDir: path.join(values.root, 'bundles') });
   const inboxDir = path.join(values.root, 'inbox');
-  // PR page status went with the old road (PR-A). What is left of the companion's own memory is the once-a-day key of every
-  // notification it showed, in the Owner's own profile (never in the resident's directories).
+  // PR page status went with the old road (PR-A).
   const statusNode = raw.status?.node ?? null;
   check(statusNode === cfg.node.nodeName || statusNode === null, 'COMPANION_NODE_IDENTITY_CHANGED');
   const trainDispatch = { trainProtocolVersion: null, dispatchTrainEffect };
-  const store = await NotifiedStore.open(path.join(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local'), 'CluedIndependentCI', 'companion-pr-status.json'));
   // Read receipts only: never open/seal/append the service's chain from the companion.
-  const retentionNotifier = new RetentionNotifier({ receipts: new ReceiptChain(path.join(values.root, 'state', 'receipts'), Date.now), store, notify,
+  const retentionNotifier = new RetentionNotifier({ receipts: new ReceiptChain(path.join(values.root, 'state', 'receipts'), Date.now),
     reviewGenerations: async () => {
       const settings = await readRetentionSettings(path.join(values.root, 'owner', SETTINGS_FILE));
       return settings.ok ? pruneArchivedGenerations({ root: values.root, settings: settings.settings }) : { code: settings.code };
@@ -399,18 +401,13 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
       check(await exists(path.join(dir, 'requests')) && await exists(path.join(dir, 'responses')), 'UPGRADE_MAILBOX_ABSENT');
       return UpgradeMailbox.open(dir, Date.now);
     } });
-  // 此 Runner 只用于 SCM 采样。换手评论沿用 advisory 的 Runner。
-  const heartbeatRunner = new Runner({ env: { ...process.env }, jobHost });
-  const heartbeat = companionHeartbeat({ root: values.root, nodeName: cfg.node.nodeName, ghExe: raw.ghExe, repo: raw.repo, powershellExe: cfg.powershellExe,
-    runner: heartbeatRunner, runHandover: (a, o) => advisory.run(a, o),
-    storeFile: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-heartbeat.json'), notify });
   const queueReporter = heartbeat ? companionQueueReporter(values.root, cfg.node.nodeName) : null;
   const fleetRunner = new Runner({ env: { ...process.env }, jobHost });
   let fleetLag = null;
   const openFleetLag = async () => {
     try {
       const fleetStore = await NotifiedStore.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-fleet-lag.json'));
-      return new FleetLagNotifier({ clock: Date.now, notify, store: fleetStore,
+      return new FleetLagNotifier({ clock: Date.now,
         read: fleetLagReader({ root: values.root, readStatus: () => readStatus(values.root), observationStore: fleetStore,
           github: githubFleetChanges({ ghExe: raw.ghExe, repo: raw.repo, run: (a, o) => fleetRunner.run(a, o) }) }) });
     } catch { return null; } // Failure to initialize an advisory store never blocks the companion.
@@ -422,7 +419,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   // Only for the repository the panel workflow is in (panel-dispatch.mjs#PANEL_REPO); tools/build-package.mjs refuses a configuration that names another one.
   const panelDispatch = validatePanelDispatchConfig(raw.panelDispatch).enabled && raw.repo === PANEL_REPO
     ? new PanelDispatcher({ nodeName: cfg.node.nodeName, repo: raw.repo, ghExe: raw.ghExe, clock: Date.now, run: (a, o) => panelRunner.run(a, o), readStatus: () => readStatus(values.root),
-      notify, trainProtocolVersion: null, dispatchTrainEffect,
+      notify: async () => {}, trainProtocolVersion: null, dispatchTrainEffect,   // its notices stay on the node (Owner 12-10)
       state: await PanelDispatchState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-panel-dispatch.json')) })
     : null;
   // The merge reconcile lane went with the old road (PR-A): it scheduled and judged merge work on the PR page.
@@ -433,7 +430,8 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   let poolConfig = null;
   try { poolConfig = validatePoolAlertConfig(raw.poolAlert); } catch { poolConfig = null; }
   const poolAlert = new PoolAlert({ config: poolConfig, a: companionArgv(cfg), run: (a, o) => poolRunner.run(a, o),
-    dir: poolAlertDir(cfg.node.ownerProfileDirectory), clock: Date.now, uptimeMs: () => os.uptime() * 1000, notify, node: cfg.node.nodeName });
+    dir: poolAlertDir(cfg.node.ownerProfileDirectory), clock: Date.now, uptimeMs: () => os.uptime() * 1000, node: cfg.node.nodeName });
+  alertSources.push(() => poolAlert.active(), () => fleetLag?.active() ?? [], () => retentionNotifier.active());
   keepalive(companionArgv(cfg).keepalive());
   // M5 (ADR 0022 §6 Q1, Q2): the WSL instance this session sees, for the Owner's read-only probe. In the background; never blocks.
   sessionFacts({ wsl: (...l) => [cfg.wslExe, '--distribution', cfg.distribution, '--user', 'root', '--exec', '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin', 'LANG=C', 'LC_ALL=C', ...l],
@@ -453,7 +451,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   let lastBundlePrune = 0;
   const advisoryWork = async () => {
     await renewKeyCheck();
-    try { await retentionNotifier.step(); } catch { /* advisory; retry without marking an undelivered notice */ }
+    try { await retentionNotifier.step(); } catch { /* advisory; the last answer stands until the next step */ }
     if (Date.now() - lastBundlePrune > BUNDLE_PRUNE_EVERY_MS) { lastBundlePrune = Date.now(); await companion.pruneOldBundles(); }
   };
   const advisorySpecs = queueReporter

@@ -1,35 +1,38 @@
 // Read-only receipt consumer in the companion. The service cannot write the Owner's profile.
+// What needs the Owner now, for every heartbeat (active(); companion-heartbeat.mjs): each archive alert and the size reminder the
+// service receipted within the last 24 hours (the newest per key), and the old-generation review's code. Nothing is remembered as
+// notified: the cloud pushes the first report and reminds once a day while it is still reported (PLAN-d324c74e-alerts-remind-20261210
+// 方案丙). A failed step keeps the last answer.
 import { CODE } from './canonical.mjs';
 import { ALERT_RECEIPT, REMINDER_RECEIPT } from './retention.mjs';
+const DAY = 86400000;
 export class RetentionNotifier {
-  constructor({ receipts, store, notify, reviewGenerations, clock = Date.now }) { Object.assign(this, { receipts, store, notify, reviewGenerations, clock }); }
+  constructor({ receipts, reviewGenerations, clock = Date.now }) { Object.assign(this, { receipts, reviewGenerations, clock }); this.current = []; }
+  active() { return this.current; }
   async step() {
     if (this.clock() - (this.lastRead ?? -Infinity) < 60000) return;
+    const out = new Map();
     const rows = await this.receipts.latest([ALERT_RECEIPT, REMINDER_RECEIPT], 64);
     for (const row of rows.reverse()) {
       const v = row.value, at = Date.parse(v?.at), b = v?.body;
-      if (!Number.isFinite(at) || at > this.clock() || this.clock() - at > 86400000 || !b) continue;
+      if (!Number.isFinite(at) || at > this.clock() || this.clock() - at > DAY || !b) continue;
       const alert = v.type === ALERT_RECEIPT && ['windows', 'linux', 'generations', 'settings', 'disk'].includes(b.spool) && CODE.test(b.code ?? '');
       const size = v.type === REMINDER_RECEIPT && Number.isSafeInteger(b.totalBytes) && b.totalBytes >= 0;
       if (!alert && !size) continue;
       const key = alert ? `retention:${b.spool}:${b.code}` : 'retention:size';
-      if (this.clock() - Date.parse(this.store.data.notified[key]?.at ?? '') < 86400000) continue;
-      await this.notify(key, alert ? 'Clued：归档保留需要检查' : 'Clued：归档空间需要检查', alert
+      out.set(key, { key, at, title: alert ? 'Clued：归档保留需要检查' : 'Clued：归档空间需要检查', body: alert
         ? `${b.spool}: ${b.code}。请检查归档保留配置；未自动放宽清理条件。`
-        : `归档共 ${Math.floor(b.totalBytes / 1024 ** 3)} GiB，请检查归档保留设置。`);
-      this.store.data.notified[key] = { at: new Date(this.clock()).toISOString() };
-      await this.store.save();
+        : `归档共 ${Math.floor(b.totalBytes / 1024 ** 3)} GiB，请检查归档保留设置。` });
     }
     if (typeof this.reviewGenerations === 'function') {
       const result = await this.reviewGenerations();
       if (result?.code && CODE.test(result.code)) {
         const key = `retention:generations:${result.code}`;
-        if (!(this.clock() - Date.parse(this.store.data.notified[key]?.at ?? '') < 86400000)) {
-          await this.notify(key, 'Clued：旧代归档需要检查', `${result.code}。请检查旧代归档；清理需要已授权的维护身份，不会自动提权。`);
-          this.store.data.notified[key] = { at: new Date(this.clock()).toISOString() }; await this.store.save();
-        }
+        out.set(key, { key, at: this.current.find(a => a.key === key)?.at ?? this.clock(), title: 'Clued：旧代归档需要检查',
+          body: `${result.code}。请检查旧代归档；清理需要已授权的维护身份，不会自动提权。` });
       }
     }
+    this.current = [...out.values()];
     this.lastRead = this.clock();
   }
 }
