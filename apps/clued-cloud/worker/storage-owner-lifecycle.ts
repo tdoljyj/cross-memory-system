@@ -2,6 +2,7 @@ import { createStorageCredentialVault, type StorageCredentialContext, type Stora
 import type { StorageDemandResult } from "./storage-demand-refresh";
 import { createStorageFetch } from "./storage-fetch";
 import { MASTER_DISCLOSURE_VERSION, MASTER_RECONNECT_CONFIRMATION, REFRESH_RECONNECT_CONFIRMATION, RECONNECT_REFRESH_DISCLOSURE_VERSION } from "./storage-master-disclosure";
+import { contractIs, legacyContractIds } from "./contract-id";
 
 // Private Native route composition. Owner comes from requireSupabaseUser, not
 // a browser field; rpc adds SHA256(fixed connector secret) and that user's JWT.
@@ -215,7 +216,7 @@ export async function createStorageOwnerLifecycle(configuration: {
       ownerValid(owner); const b = budget();
       const readList = async () => {
         const listed = await rpc({ action: "list" });
-        if (listed.contract !== "clued.storage-owner-lifecycle/1" || listed.complete !== true || !Array.isArray(listed.connections) || listed.connections.length > 100) return deny();
+        if (!contractIs(listed.contract, "clued.storage-owner-lifecycle/1") || listed.complete !== true || !Array.isArray(listed.connections) || listed.connections.length > 100) return deny();
         return listed.connections;
       };
       const safeRow = (raw: unknown) => {
@@ -268,7 +269,8 @@ export async function createStorageOwnerLifecycle(configuration: {
     },
     async reconnect(owner: string, value: OwnerReconnectInput) {
       ownerValid(owner); input(value, ["connection_id","base_version","profile_version","root_stop_generation","request_id","confirmation"]);
-      const confirmation = value.confirmation;
+      // whimwren.* ids are read as their clued.* form here; the request goes on as sent (the database accepts both).
+      const confirmation = legacyContractIds(value.confirmation);
       const refreshConsent = confirmation.contract === REFRESH_RECONNECT_CONFIRMATION;
       const master = refreshConsent || confirmation.contract === MASTER_RECONNECT_CONFIRMATION;
       if (master) {
@@ -320,7 +322,8 @@ export async function createStorageOwnerLifecycle(configuration: {
       ownerValid(owner); const b = budget(); input(value, ["connection_id","base_version","profile_version","request_id","confirmation"]);
       if (typeof value.confirmation.trash_created_root !== "boolean") deny("input_invalid");
       const trash = value.confirmation.trash_created_root;
-      const confirmation = value.confirmation, whole = confirmation.contract === STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION;
+      // whimwren.* ids are read as their clued.* form here; the request goes on as sent (the database accepts both).
+      const confirmation = legacyContractIds(value.confirmation), whole = confirmation.contract === STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION;
       if (whole) {
         if (!exact(confirmation,["contract","root_folder_id","confirmed","trash_created_root","confirmation_mode"]) ||
           confirmation.confirmed !== true || confirmation.trash_created_root !== true || confirmation.confirmation_mode !== STORAGE_OWNER_WHOLE_ROOT_MODE) deny("confirmation_required");
@@ -385,8 +388,8 @@ export async function createStorageOwnerLifecycle(configuration: {
         ...(raw.operation === "reconnect" ? { operation: "reconnect" } : {}),
         ...(typeof raw.expires_at === "string" && Number.isFinite(Date.parse(raw.expires_at)) ? { expires_at: raw.expires_at } : {}), execution_permitted: false };
       const d = descriptor(raw.descriptor, owner), access = await token(d);
-      const whole = raw.confirmation_contract === STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION && raw.confirmation_mode === STORAGE_OWNER_WHOLE_ROOT_MODE;
-      if ((raw.confirmation_contract !== undefined && raw.confirmation_contract !== STORAGE_OWNER_CONFIRMATION || raw.confirmation_mode !== undefined) && !whole) deny("root_drift");
+      const whole = contractIs(raw.confirmation_contract, STORAGE_OWNER_WHOLE_ROOT_CONFIRMATION) && raw.confirmation_mode === STORAGE_OWNER_WHOLE_ROOT_MODE;
+      if ((raw.confirmation_contract !== undefined && !contractIs(raw.confirmation_contract, STORAGE_OWNER_CONFIRMATION) || raw.confirmation_mode !== undefined) && !whole) deny("root_drift");
       if (whole && (!d.created_by_clued || d.root_trash_confirmation_mode !== STORAGE_OWNER_WHOLE_ROOT_MODE)) deny("whole_root_trash_unavailable");
       const observed = whole ? await wholeRootObservation(d, access, budget()) : (await metadata(d, access, budget(), true)).value;
       if (observed.trashed !== true) return { status: "uncertain", attempt_id: attemptId, execution_permitted: false };

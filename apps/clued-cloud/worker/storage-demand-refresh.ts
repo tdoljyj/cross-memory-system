@@ -1,5 +1,6 @@
 import { createStorageCredentialVault, type StorageCredentialContext, type StorageCredentialEnvelope } from "./storage-credential-vault";
 import { scopeProfile } from "./storage-google-scopes";
+import { contractIs } from "./contract-id";
 
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);
@@ -37,7 +38,7 @@ export async function createStorageDemandRefresh(config: {
 
   async function read(request: Data) {
     const v = await config.prepare(request);
-    if (!object(v) || v.contract !== "clued.storage-demand-preflight/1" ||
+    if (!object(v) || !contractIs(v.contract, "clued.storage-demand-preflight/1") ||
         v.connection_id !== request.connection_id || !uuid.test(String(v.connection_id)) ||
         !uuid.test(String(v.owner_id)) || v.oauth_client_id !== config.client_id ||
         (request.owner_id !== undefined && request.owner_id !== v.owner_id) ||

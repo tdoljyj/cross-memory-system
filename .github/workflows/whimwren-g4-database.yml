@@ -14,37 +14,51 @@ on:
       - .github/workflows/whimwren-g4-database.yml
       - .github/workflows/whimwren-cloud-production-release.yml
       - apps/clued-cloud/scripts/verify-production-backup-scope.mjs
+      - apps/whimwren-cloud/scripts/verify-production-backup-scope.mjs
       - apps/clued-cloud/tests/production-backup-scope-db.test.mjs
+      - apps/whimwren-cloud/tests/production-backup-scope-db.test.mjs
       - 'scripts/ci/clued-push-reuse.mjs'
       - 'scripts/ci/clued-push-reuse.test.mjs'
       - 'scripts/ci/clued-g4-fresh-start.mjs'
       - 'scripts/ci/clued-g4-fresh-start.test.mjs'
       - 'scripts/ci/merge-admission-measurement-history*.mjs'
       - 'apps/clued-cloud/tests/merge-admission-measurement-history-db.test.mjs'
+      - 'apps/whimwren-cloud/tests/merge-admission-measurement-history-db.test.mjs'
       - 'scripts/ci/merge-admission-clock-source.mjs'
       - 'scripts/ci/merge-admission-clock-source.test.mjs'
       - 'apps/clued-cloud/tests/merge-admission-measurement-clock-target-db.test.mjs'
+      - 'apps/whimwren-cloud/tests/merge-admission-measurement-clock-target-db.test.mjs'
       - apps/clued-cloud/package.json
+      - apps/whimwren-cloud/package.json
       - apps/clued-cloud/package-lock.json
+      - apps/whimwren-cloud/package-lock.json
       - apps/clued-cloud/supabase/**
+      - apps/whimwren-cloud/supabase/**
   pull_request:
     paths:
       - .github/workflows/whimwren-g4-database.yml
       - .github/workflows/whimwren-cloud-production-release.yml
       - apps/clued-cloud/scripts/verify-production-backup-scope.mjs
+      - apps/whimwren-cloud/scripts/verify-production-backup-scope.mjs
       - apps/clued-cloud/tests/production-backup-scope-db.test.mjs
+      - apps/whimwren-cloud/tests/production-backup-scope-db.test.mjs
       - 'scripts/ci/clued-push-reuse.mjs'
       - 'scripts/ci/clued-push-reuse.test.mjs'
       - 'scripts/ci/clued-g4-fresh-start.mjs'
       - 'scripts/ci/clued-g4-fresh-start.test.mjs'
       - 'scripts/ci/merge-admission-measurement-history*.mjs'
       - 'apps/clued-cloud/tests/merge-admission-measurement-history-db.test.mjs'
+      - 'apps/whimwren-cloud/tests/merge-admission-measurement-history-db.test.mjs'
       - 'scripts/ci/merge-admission-clock-source.mjs'
       - 'scripts/ci/merge-admission-clock-source.test.mjs'
       - 'apps/clued-cloud/tests/merge-admission-measurement-clock-target-db.test.mjs'
+      - 'apps/whimwren-cloud/tests/merge-admission-measurement-clock-target-db.test.mjs'
       - apps/clued-cloud/package.json
+      - apps/whimwren-cloud/package.json
       - apps/clued-cloud/package-lock.json
+      - apps/whimwren-cloud/package-lock.json
       - apps/clued-cloud/supabase/**
+      - apps/whimwren-cloud/supabase/**
 
 permissions:
   contents: read
@@ -144,16 +158,25 @@ jobs:
     name: Supabase migration, RLS, transaction, and pgTAP
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux]
     timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: apps/clued-cloud
-
     steps:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
 
+      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
+      - name: Resolve cloud app directory
+        timeout-minutes: 1
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: bash
+        run: |
+          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -168,12 +191,15 @@ jobs:
         env:
           ONNXRUNTIME_NODE_INSTALL: 'skip'
         run: npm ci --cache "$HOME/.npm" --prefer-offline
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Build the application surfaces used by lifecycle tests
         run: npm run build
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Verify fresh-start guard regressions
         run: node --test ../../scripts/ci/clued-g4-fresh-start.test.mjs
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Prepare, start and verify one fresh isolated Supabase runtime
         run: |
@@ -191,15 +217,19 @@ jobs:
           npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start
           # start applies the full migration chain once to a proven empty project.
           node ../../scripts/ci/clued-g4-fresh-start.mjs --verify
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Lint public and private database schemas
         run: npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase db lint --local --schema public,clued_private --level error --fail-on error
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Run Unified Record V2 RLS and transaction tests
         run: npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase test db supabase/tests/m1_runtime_contracts.test.sql supabase/tests/m1_legacy_mapping.test.sql --local
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Run Project Lifecycle Successor v2 database and surface tests
         run: npm run test:project:lifecycle:v2
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Verify measurement journal transactions and FIFO replay
         run: |
@@ -208,6 +238,7 @@ jobs:
           node scripts/run-tests.mjs --test tests/merge-admission-clock-audit-transport-db.test.mjs
           node --test ../../scripts/ci/merge-admission-measurement-history.test.mjs
           node --test ../../scripts/ci/merge-admission-clock-source.test.mjs
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Verify actual PostgreSQL17 production backup coverage
         run: |
@@ -230,16 +261,19 @@ jobs:
           printf 'PostgreSQL17 backup image: %s (%s)\n' "$image" "$image_source"
           docker info --format 'Backup verification daemon: {{.ID}} / {{.Name}}'
           CLUED_BACKUP_TEST_IMAGE="$image" node scripts/run-tests.mjs --test tests/production-backup-scope-db.test.mjs
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Capture safe failure diagnostics
         if: failure()
         run: |
           docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
           docker system df
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Stop isolated Supabase runtime
         if: always() && env.CLUED_G4_FRESH_PROJECT != ''
         run: node ../../scripts/ci/clued-g4-fresh-start.mjs --cleanup
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Preserve this attempt's safe allocation and cleanup diagnostics
         if: always() && env.CLUED_G4_FRESH_PROJECT != ''
@@ -257,6 +291,7 @@ jobs:
           REUSE_WORKFLOW: whimwren-g4-database.yml
           REUSE_REPORT_PATH: ${{ runner.temp }}/clued-tested-tree.json
         run: node ../../scripts/ci/clued-push-reuse.mjs --report
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Upload the actual PR test tree
         if: success() && github.event_name == 'pull_request' && steps.tested-tree.outputs.written == 'true'
         continue-on-error: true
@@ -285,22 +320,31 @@ jobs:
     name: Supabase migration, RLS, transaction, and pgTAP (hosted)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: apps/clued-cloud
-
     steps:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
 
+      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
+      - name: Resolve cloud app directory
+        timeout-minutes: 1
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: bash
+        run: |
+          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.21.0
           cache: npm
-          cache-dependency-path: apps/clued-cloud/package-lock.json
+          cache-dependency-path: apps/*-cloud/package-lock.json
 
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
@@ -309,12 +353,15 @@ jobs:
         env:
           ONNXRUNTIME_NODE_INSTALL: 'skip'
         run: npm ci
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Build the application surfaces used by lifecycle tests
         run: npm run build
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Verify fresh-start guard regressions
         run: node --test ../../scripts/ci/clued-g4-fresh-start.test.mjs
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Prepare, start and verify one fresh isolated Supabase runtime
         run: |
@@ -329,15 +376,19 @@ jobs:
           node ../../scripts/ci/clued-g4-fresh-start.mjs --prepare
           npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start
           node ../../scripts/ci/clued-g4-fresh-start.mjs --verify
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Lint public and private database schemas
         run: npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase db lint --local --schema public,clued_private --level error --fail-on error
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Run Unified Record V2 RLS and transaction tests
         run: npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase test db supabase/tests/m1_runtime_contracts.test.sql supabase/tests/m1_legacy_mapping.test.sql --local
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Run Project Lifecycle Successor v2 database and surface tests
         run: npm run test:project:lifecycle:v2
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Verify measurement journal transactions and FIFO replay
         run: |
@@ -346,6 +397,7 @@ jobs:
           node scripts/run-tests.mjs --test tests/merge-admission-clock-audit-transport-db.test.mjs
           node --test ../../scripts/ci/merge-admission-measurement-history.test.mjs
           node --test ../../scripts/ci/merge-admission-clock-source.test.mjs
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Verify actual PostgreSQL17 production backup coverage
         run: |
@@ -368,16 +420,19 @@ jobs:
           printf 'PostgreSQL17 backup image: %s (%s)\n' "$image" "$image_source"
           docker info --format 'Backup verification daemon: {{.ID}} / {{.Name}}'
           CLUED_BACKUP_TEST_IMAGE="$image" node scripts/run-tests.mjs --test tests/production-backup-scope-db.test.mjs
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Capture safe failure diagnostics
         if: failure()
         run: |
           docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
           docker system df
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Stop isolated Supabase runtime
         if: always() && env.CLUED_G4_FRESH_PROJECT != ''
         run: node ../../scripts/ci/clued-g4-fresh-start.mjs --cleanup
+        working-directory: ${{ env.CLOUD_APP }}
 
       - name: Preserve this attempt's safe allocation and cleanup diagnostics
         if: always() && env.CLUED_G4_FRESH_PROJECT != ''

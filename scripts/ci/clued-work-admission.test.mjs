@@ -4151,7 +4151,8 @@ test('live G4 actor-routing successor keeps every heavy job behind the unchanged
   const region = workflowJobs(text).find(value => value.name === job).lines.join('\n');
   assert.deepEqual(gateFindings(text, text), []);
   // B4 批三 PR-β：改名后新文件的 blob（与旧 12f2966f 只差名字、paths 与 REUSE_WORKFLOW）。
-  assert.equal(workflowBlob(text), '5ad17c4bb093d9b1e2431af73e2dbcb0ee874401');
+  // Whimwren 改名 B5-T2：作业先定 CLOUD_APP 再按它进应用目录，paths 列新旧两个前缀（was 5ad17c4b…）。
+  assert.equal(workflowBlob(text), '19a39f9b6c96324aab975c31b3b238fc742e5ebe');
   for (const [changed, expected] of [
     [region.replace('needs: [admission-gate, push-reuse]', 'needs: [push-reuse]'), `job_not_gated:${job}`],
     [region.replace("needs.admission-gate.outputs.admitted == 'true' &&", 'always() ||'), `job_condition_not_gated:${job}`],
@@ -6171,9 +6172,8 @@ test("5283e7a9 full scan: every workflow on this tree judged as changed-but-equa
   // The file sits at its registered blob: changing it to anything but the registered
   // successor is refused, which is a real rule, not a false refusal (files that are not changed are never judged).
   // Whimwren rename B8-H: public-mcp-protocol.yml moved to its registered successor 4bd82cc6 and leaves this list (precedent ad1114916).
-  const predecessors = {
-    ".github/workflows/public-mcp-behavior.yml": "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec",
-  };
+  // Whimwren 改名 B5-T2: public-mcp-behavior.yml moved to its registered successor 5a195fab and leaves it too.
+  const predecessors = {};
   const blobOf = (file) => crypto.createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${fs.statSync(path.join(ROOT, file)).size}\0`),
     fs.readFileSync(path.join(ROOT, file))])).digest("hex");
   for (const [file, blob] of Object.entries(predecessors)) assert.equal(blobOf(file), blob, `${file} is still its registered blob`);
@@ -6212,7 +6212,8 @@ test("9f140413 IFE2E: the registered predecessor 312e1ef4 to the report-skip byt
 });
 
 // 9f140413: the repository workflow itself is the registered report-skip bytes, and replacing its registered predecessor by it passes the gate.
-test("9f140413 IFE2E: the real repository workflow is 36d6741c8 and replaces its registered predecessor 312e1ef4 without a gate finding", async () => {
+// Whimwren 改名 B5-T2: the repository workflow has since moved on to its later registered Source; the registered 36d6741c8 bytes keep this history.
+test("9f140413 IFE2E: the registered report-skip workflow 36d6741c8 replaces its registered predecessor 312e1ef4 without a gate finding", async () => {
   const file = ".github/workflows/information-flow-e2e.yml";
   const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
   const registered = (blob) => {
@@ -6220,9 +6221,8 @@ test("9f140413 IFE2E: the real repository workflow is 36d6741c8 and replaces its
     assert.equal(picked.passed, true, blob);
     return picked.profile.source_yaml;
   };
-  const live = fs.readFileSync(path.join(ROOT, file), "utf8");
+  const live = registered("36d6741c86cf7f1e1658a201d900ed747bf1af94");
   assert.equal(workflowBlob(live), "36d6741c86cf7f1e1658a201d900ed747bf1af94");
-  assert.equal(live, registered("36d6741c86cf7f1e1658a201d900ed747bf1af94"));
   const base = registered("312e1ef4d963ccf5be13ee9db57b30cdaef6cf99");
   const gate = (await admissionModule.prFileFindings({
     readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? live : null) : null,
@@ -6316,9 +6316,9 @@ test("489152fa B8-H public-mcp-protocol: the installed cdd4a4a1 to the whimwren-
   assert.deepEqual(await judge(text.predecessor, text.probe, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
 });
 
-// Whimwren 改名 B5-T2 (pre-registration): three ordinary-CI workflows will resolve the cloud app directory (apps/whimwren-cloud
-// when it exists, else apps/clued-cloud) into CLOUD_APP. Each new byte form is a registered Source whose only predecessor is
-// the installed one. Without its catalogue row the workflow PR is refused.
+// Whimwren 改名 B5-T2: three ordinary-CI workflows resolve the cloud app directory (apps/whimwren-cloud when it exists, else
+// apps/clued-cloud) into CLOUD_APP. Each new byte form is a registered Source whose only predecessor is the installed one;
+// the repository file is that Source. Without its catalogue row the workflow PR is refused.
 for (const [file, before, after] of [
   [".github/workflows/information-flow-e2e.yml", "36d6741c86cf7f1e1658a201d900ed747bf1af94", "e92668850d704659d94974bd1a09f8de532648f7"],
   [".github/workflows/public-mcp-behavior.yml", "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec", "5a195fab7a261032b0d0db6b23000a8f83da2315"],
@@ -6331,9 +6331,9 @@ for (const [file, before, after] of [
     assert.equal(picked.passed, true, blob);
     return picked.profile.source_yaml;
   };
-  // The candidate text comes from the registry, not from the repository file: this holds before and after the workflow itself changes.
   const next = registered(after), predecessor = registered(before);
   assert.equal(workflowBlob(next), after);
+  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next, "the repository file is the registered Source");
   assert.ok(next.includes('echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"'));
   assert.ok(/- '?apps\/whimwren-cloud\//.test(next) && /- '?apps\/clued-cloud\//.test(next), "paths list both prefixes");
   const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({

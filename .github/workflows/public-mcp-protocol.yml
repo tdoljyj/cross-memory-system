@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/public-mcp-*.yml'
       - 'apps/clued-cloud/**'
+      - 'apps/whimwren-cloud/**'
       - 'protocol/continuity/v1/**'
       - 'protocol/agent/**'
       - 'kernel/policy/resource-center-mutation-policy.mjs'
@@ -14,6 +15,7 @@ on:
     paths:
       - '.github/workflows/public-mcp-*.yml'
       - 'apps/clued-cloud/**'
+      - 'apps/whimwren-cloud/**'
       - 'protocol/continuity/v1/**'
       - 'protocol/agent/**'
       - 'kernel/policy/resource-center-mutation-policy.mjs'
@@ -79,13 +81,23 @@ jobs:
        github.actor == github.repository_owner))
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
     timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: apps/clued-cloud
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
+      - name: Resolve cloud app directory
+        timeout-minutes: 1
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: bash
+        run: |
+          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.19.0
@@ -95,6 +107,7 @@ jobs:
         uses: ./.github/actions/ci-temporary-storage
       - name: Verify gate terminal-state and timeout regressions
         run: npm run mcp:gate-receipt:test
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Install dependencies from runner cache
         # CPU bindings are bundled; protocol checks do not need optional CUDA binaries.
         env:
@@ -103,8 +116,10 @@ jobs:
           timeout --signal=TERM --kill-after=15s 8m
           npm ci --cache "$HOME/.npm" --prefer-offline
           --fetch-retries=2 --fetch-timeout=30000
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Verify governed Resource Center mutation contract
         run: node --test tests/resource-center-mutation-policy.test.mjs tests/resource-center-host-qualification.test.mjs tests/resource-center-online-tool-host.test.mjs tests/resource-center-authority-client.test.mjs tests/resource-center-google-drive-identity.test.mjs tests/resource-center-google-drive-metadata.test.mjs tests/resource-center-storage-read-transport.test.mjs tests/resource-center-storage-read-formats.test.mjs tests/resource-center-zip-reader.test.mjs tests/resource-center-ooxml-text.test.mjs tests/stage6-contract.test.mjs tests/k-cont-contract.test.mjs
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Allocate a protocol-only loopback port
         run: |
           rm -f "$RUNNER_TEMP/public-mcp.pid"
@@ -117,6 +132,7 @@ jobs:
           await new Promise((resolve) => server.close(resolve));
           fs.appendFileSync(process.env.GITHUB_ENV, `MCP_ISOLATED_PORT=${port}\nMCP_ISOLATED_URL=http://127.0.0.1:${port}/mcp\n`);
           NODE
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Start isolated MCP
         run: |
           printf 'SUPABASE_PUBLISHABLE_KEY=ci-public-placeholder\n' > evals/public-mcp/.dev.vars.public-mcp
@@ -134,6 +150,7 @@ jobs:
             sleep 1
           done
           exit 1
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Inspector strict schema validation
         run: >-
           npx mcp-inspector --cli
@@ -143,9 +160,13 @@ jobs:
           --method tools/list
           --format json
           --strict
+        working-directory: ${{ env.CLOUD_APP }}
       - run: npm run mcp:protocol:verify
+        working-directory: ${{ env.CLOUD_APP }}
       - run: npm run mcp:tools:verify
+        working-directory: ${{ env.CLOUD_APP }}
       - run: npm run mcp:flags:verify
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Stop isolated MCP
         if: always()
         run: |
@@ -154,6 +175,7 @@ jobs:
             kill -- "-$mcp_pid" 2>/dev/null || true
           fi
           rm -f evals/public-mcp/.dev.vars.public-mcp
+        working-directory: ${{ env.CLOUD_APP }}
 
   untrusted-hosted:
     name: >-
@@ -171,28 +193,41 @@ jobs:
        (github.event.pull_request.head.repo.full_name != github.repository ||
         github.actor != github.repository_owner)))
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/clued-cloud
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
+      - name: Resolve cloud app directory
+        timeout-minutes: 1
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: bash
+        run: |
+          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.19.0
           cache: npm
-          cache-dependency-path: apps/clued-cloud/package-lock.json
+          cache-dependency-path: apps/*-cloud/package-lock.json
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
       - name: Verify gate terminal-state and timeout regressions
         run: npm run mcp:gate-receipt:test
+        working-directory: ${{ env.CLOUD_APP }}
       - run: npm ci
         # CPU bindings are bundled; protocol checks do not need optional CUDA binaries.
         env:
           ONNXRUNTIME_NODE_INSTALL: 'skip'
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Verify governed Resource Center mutation contract
         run: node --test tests/resource-center-mutation-policy.test.mjs tests/resource-center-host-qualification.test.mjs tests/resource-center-online-tool-host.test.mjs tests/resource-center-authority-client.test.mjs tests/resource-center-google-drive-identity.test.mjs tests/resource-center-google-drive-metadata.test.mjs tests/resource-center-storage-read-transport.test.mjs tests/resource-center-storage-read-formats.test.mjs tests/resource-center-zip-reader.test.mjs tests/resource-center-ooxml-text.test.mjs tests/stage6-contract.test.mjs tests/k-cont-contract.test.mjs
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Allocate a protocol-only loopback port
         run: |
           rm -f "$RUNNER_TEMP/public-mcp.pid"
@@ -205,6 +240,7 @@ jobs:
           await new Promise((resolve) => server.close(resolve));
           fs.appendFileSync(process.env.GITHUB_ENV, `MCP_ISOLATED_PORT=${port}\nMCP_ISOLATED_URL=http://127.0.0.1:${port}/mcp\n`);
           NODE
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Start the allocated protocol instance
         run: |
           printf 'SUPABASE_PUBLISHABLE_KEY=ci-public-placeholder\n' > evals/public-mcp/.dev.vars.public-mcp
@@ -222,6 +258,7 @@ jobs:
             sleep 1
           done
           exit 1
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Inspector strict schema validation
         run: >-
           npx mcp-inspector --cli
@@ -231,9 +268,13 @@ jobs:
           --method tools/list
           --format json
           --strict
+        working-directory: ${{ env.CLOUD_APP }}
       - run: npm run mcp:protocol:verify
+        working-directory: ${{ env.CLOUD_APP }}
       - run: npm run mcp:tools:verify
+        working-directory: ${{ env.CLOUD_APP }}
       - run: npm run mcp:flags:verify
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Stop isolated MCP
         if: always()
         run: |
@@ -242,3 +283,4 @@ jobs:
             kill -- "-$mcp_pid" 2>/dev/null || true
           fi
           rm -f evals/public-mcp/.dev.vars.public-mcp
+        working-directory: ${{ env.CLOUD_APP }}

@@ -1,6 +1,7 @@
 import { StorageFormatError } from "./storage-read-formats";
 import { acceptedExtractorVersions, PDF_EXTRACTOR_CHECK_OPTIONS, PDF_EXTRACTOR_CHECK_TEXT, PDF_EXTRACTOR_CONTRACT, PDF_EXTRACTOR_VERSION, PDF_MAX_BYTES,
   PDF_RESULT_TEXT_MAX, type PdfExtraction, type PdfExtractOptions } from "./storage-read-pdf-common";
+import { contractIs } from "./contract-id";
 export { PDF_EXTRACTOR_CHECK_TEXT };
 
 /** StorageNormalUse.v0.1 §4.5, Owner decision 7210e5a5: the main Worker's
@@ -57,7 +58,7 @@ const record = (value: unknown): value is Record<string, unknown> => !!value && 
  * it (acceptedExtractorVersions: N and its neighbours, for the deploy gap), and
  * report the patched pdf.js worker (decode guard, no font programs). */
 export function validMarker(marker: unknown, current: number = PDF_EXTRACTOR_VERSION): boolean {
-  return record(marker) && marker.contract === PDF_EXTRACTOR_CONTRACT && typeof marker.version === "number" &&
+  return record(marker) && contractIs(marker.contract, PDF_EXTRACTOR_CONTRACT) && typeof marker.version === "number" &&
     acceptedExtractorVersions(current).includes(marker.version) && marker.decode_guard === true && marker.font_programs === "skipped";
 }
 
@@ -104,7 +105,7 @@ export async function connectPdfExtractor(raw: unknown, { markerTimeoutMs = PDF_
         throw extractorCallFailure(error);
       }
       if (result === TIMEOUT) throw new PdfExtractorError("archive_limit_exceeded", PDF_EXTRACTOR_STOPPED_HINT);
-      if (!record(result) || result.contract !== PDF_EXTRACTOR_CONTRACT) throw unavailable();
+      if (!record(result) || !contractIs(result.contract, PDF_EXTRACTOR_CONTRACT)) throw unavailable();
       if (result.ok === false) {
         if (result.busy === true) throw new PdfExtractorError("storage_read_unavailable", PDF_EXTRACTOR_BUSY_HINT);
         if (typeof result.code === "string" && FAILURES.has(result.code)) throw new StorageFormatError(result.code as "document_invalid");
@@ -146,7 +147,7 @@ export async function checkPdfExtractor(raw: unknown, { timeoutMs = PDF_EXTRACTO
   const base = { contract: CHECK_CONTRACT, extractor };
   if (!validMarker(marker)) return { ...base, status: "unavailable", code: "extractor_marker_invalid" };
   const result = reply.result;
-  if (!record(result) || result.contract !== PDF_EXTRACTOR_CONTRACT) return { ...base, status: "unavailable", code: "storage_read_unavailable" };
+  if (!record(result) || !contractIs(result.contract, PDF_EXTRACTOR_CONTRACT)) return { ...base, status: "unavailable", code: "storage_read_unavailable" };
   if (result.ok !== true) return { ...base, status: "unavailable", code: result.busy === true ? "check_busy"
     : typeof result.code === "string" && FAILURES.has(result.code) ? result.code : "storage_read_unavailable" };
   const extraction = validExtraction(result.extraction, PDF_EXTRACTOR_CHECK_OPTIONS);

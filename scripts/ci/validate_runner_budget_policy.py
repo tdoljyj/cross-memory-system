@@ -104,7 +104,8 @@ WORKFLOW_FILE = re.compile(r"[A-Za-z0-9_.-]+\.ya?ml")
 LEGACY_HOSTED_DEBT_SOURCE = "062543d943b65be1a88baed653f7999f25649668"
 LEGACY_HOSTED_DEBT = {
     "active-doc-links.yml": {
-        "control_sha256": "7634659bcf105f4af2477f7027cfe851c421457b5ccd425826bb75271ed554fc",
+        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**（was control 7634659b…；作业不变）。
+        "control_sha256": "5f5cf7ff4170dcc0e5d8dc3c21d36faa46a68aea0f2f004bbdca85a551688759",
         "jobs": {
             "links-untrusted-hosted": "9243db8b4e05e66f46d25626efc278147b8fcaa78b3e268d4ea72f2f05dbd70d"
         }
@@ -137,10 +138,11 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "whimwren-cloud-node22-install.yml": {
+        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control aceb3a75…、untrusted-hosted f9c084c8…）。
         # Whimwren rename B4-1: clued-cloud-node22-install.yml -> whimwren-cloud-node22-install.yml; control 020729ae… -> aceb3a75….
-        "control_sha256": "aceb3a75bbfd7fa942615d17bf90636cc9de3df830102d339227b38a4d3882a0",
+        "control_sha256": "638cf26ebf37493e1aed28a5533d711517461ba226eeaffbe1b292e84f9f6c8a",
         "jobs": {
-            "untrusted-hosted": "f9c084c82de1ab02bcfff451680b9f562385dba67ea4b53bd1b1b3645029a978"
+            "untrusted-hosted": "66588db01815f3d243931f013989d488d646898a89ed9be9b2e4cbade243c76e"
         }
     },
     "whimwren-currentness-post-deploy-attestation.yml": {
@@ -150,23 +152,25 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "whimwren-g4-database.yml": {
+        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control 4d42d815…、database-gate-untrusted-hosted d48b7510…）。
         # Whimwren rename B4-1: clued-g4-database.yml -> clued-g4-database.yml; control 87a8650c… -> dd3e14eb… (paths name the renamed release workflow; the file itself is renamed in B7).
-        "control_sha256": "4d42d8156a1776859d329b4cd399d9098e958d05e868da9f4406db1766066ddd",
+        "control_sha256": "ccf1a9dc7a9f985a9244dda1e701d2966c252ab4c2de044bb06b80d3e191a6d4",
         "jobs": {
             # Same exact image pin and coverage test: inspect both caches before
             # network pulls. No trigger, permission, timeout or runner expansion.
             # Task eb3152a9: this branch's Node upgrade changed the job's bytes; the digest below is
             # the new block hash (source_hash of the job block), controls and job count unchanged.
-            "database-gate-untrusted-hosted": "d48b75101d47ddee0b97a08215d3399703438a0bec0e866fd0592bfc63a750cd"
+            "database-gate-untrusted-hosted": "437c4996bf83db0c151af2c116a98344b6bc2d5dae2318e17cceff187f535cb6"
         }
     },
     "whimwren-information-flow-prod-e2e.yml": {
+        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：作业先定 CLOUD_APP 再按它进应用目录、取证据文件；控制段不变（was prod-e2e 4eda9500…）。
         # Whimwren rename B4-1: clued-information-flow-prod-e2e.yml -> whimwren-information-flow-prod-e2e.yml; control 96fc9ec7… -> 2c448b5c….
         # Whimwren rename B4-2: repository secrets WHIMWREN_E2E_EMAIL / WHIMWREN_E2E_PASSWORD (was CLUED_E2E_EMAIL /
         # CLUED_E2E_PASSWORD; was 2fa9c38c…); controls unchanged.
         "control_sha256": "2c448b5c3811fa17958f17b71e037bec9256054cb810dbdfdedf3d4ae9c2de86",
         "jobs": {
-            "prod-e2e": "4eda950061945bf80691c014da3a74ad36b644a95fcce663355b8ae150f71e8a"
+            "prod-e2e": "efe781fab139ff6a48329cd86fe8a9b21e34933802a14f84eca895252476eca9"
         }
     },
     "whimwren-integration-runtime-config.yml": {
@@ -239,9 +243,10 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "information-flow-e2e.yml": {
-        "control_sha256": "b371b0f90a477bf7168fc0742d268300e203eef5c6253154f45969995f6059bc",
+        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control b371b0f9…、e2e-untrusted-hosted 8d8a3ab3…）。
+        "control_sha256": "43ad6f088208d9815d0c4ce4d1e72c0168f2f8365073dbdf77847d2afd6963c6",
         "jobs": {
-            "e2e-untrusted-hosted": "8d8a3ab34146ff5d1dce2c66a6919b5c6f74207121726c4408e8b6009648d9eb"
+            "e2e-untrusted-hosted": "5e48d370ae6996a82710144a3dc235972533c6612c9dc0d84e2b94130645e5ab"
         }
     },
     "memory-publication-gate.yml": {
@@ -294,17 +299,19 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "public-mcp-behavior.yml": {
-        "control_sha256": "3cfab33876aec48f8421f98267a400b02f6f7cf7766680aa9627d82dfa2ad344",
+        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control 3cfab338…、untrusted-hosted c8abc2a9…）。
+        "control_sha256": "9c2b51b172f4c601cc1c8686eb8aad308aa7ed25c2e3398de327659ac6e2a971",
         "jobs": {
-            "untrusted-hosted": "c8abc2a96948c6f4552e7578aa0bb24565da47aeb3c562db478b725048c20d4e"
+            "untrusted-hosted": "6ec4efb4b92f5ecf133cc00ed65db10c54b5aeaa18b1b61ad91d8dddf0d823d7"
         }
     },
     "public-mcp-protocol.yml": {
+        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control 64e5fdc0…、untrusted-hosted 4eb7e6e6…）。
         # Whimwren rename B8-H: the job probes /.well-known/whimwren-continuity (was clued-continuity, removed);
         # control unchanged (64e5fdc0…); job 8f3caece… -> 4eb7e6e6….
-        "control_sha256": "64e5fdc0e4689afba1dd8fcea722c87464f9b9a990edfc05ccd82bb0c2874a27",
+        "control_sha256": "5f688237f879292b2872cfafaf1f141d915153cee292b161208eba874a1abe68",
         "jobs": {
-            "untrusted-hosted": "4eb7e6e62a16f95d6e13da093cd295412275007900f185b7d7b65b990755a071"
+            "untrusted-hosted": "6b78baea89ba3ee2ff51015eff1e44c3a45d200e5e9a173841520945f1e3a358"
         }
     },
 }
@@ -468,6 +475,7 @@ LONG_TERM_HOSTED_JOBS = {
         }
     },
     "whimwren-boarding.yml": {
+        # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：contract-placement 与 affected-part 先定 CLOUD_APP 再按它进应用目录（control 与其余作业字节不变）（was contract-placement 47ff0769…、affected-part 73077ee4…）。
         # E1（PLAN-pr-to-merge-latency-20261202 §2）: the trivy job scans the PR's base and head and judges only the new
         # HIGH/CRITICAL findings (was control 9cae55bb…, trivy 8de51f1f…; gitleaks and contract-placement keep their bytes).
         # K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）: the affected tests' four boarding jobs join the pin
@@ -494,9 +502,9 @@ LONG_TERM_HOSTED_JOBS = {
         "jobs": {
             "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
-            "contract-placement": "47ff0769ad21e36c740cd40bcabb3505987236e33d5be3ac6cdbacedfc16c0a0",
+            "contract-placement": "0fd22faaf83839b6fed6f9785404eb537126e523742999cb5728c3c9a1690383",
             "affected-plan": "c5dabab461eb7a00d7b4eadc7432203eb3dcfd1b7e307c543a1b65a6d8d7a966",
-            "affected-part": "73077ee47e005b6bc0cefd8529e54f433574132c828f5584d3a103ba2fdd1ec2",
+            "affected-part": "e4e0384f26a5d27af39c79078a617d6d94b99b08e31aa9e381bd5b7b34db5fc4",
             "affected-part-windows": "2fc6e218b56281f2838dae92c5085575e38cbc66c93a1524a4cb564adfd0f14d",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
@@ -607,13 +615,14 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # Whimwren rename B4-2：verify-and-attest 在 whimwren-release 环境、读 WHIMWREN_ATTESTATION_DATABASE_URL_V2（was
  # clued-release / CLUED_ATTESTATION_DATABASE_URL_V2；was workflow 386e8673…、job 4b64c8fd…）。predecessor 逐字不动。
  # Whimwren rename B4-1: clued-currentness-post-deploy-attestation.yml -> whimwren-...; workflow 9b309c43… -> 354a6166…, successor control 3e5d2cc2… -> f0cc6583… (name changed); predecessor verbatim.
+ # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：verify-and-attest 先定 CLOUD_APP 再按它进应用目录、取证据文件；predecessor 逐字不动（was workflow 354a6166…、job 98610a87…）。
  'whimwren-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
                                                   'predecessor_commit': 'f163587c6cad935b85d69f9d660ea26e29910239',
-                                                  'workflow_sha256': '354a616607ca6016cada59e40ad9e5219e955767673ffd37b707abcd6d914dea',
+                                                  'workflow_sha256': 'c3bacf552dc2cff66750659d301b100d8ba1afdfa8134a0f1148f2d973ac29af',
                                                   'predecessor': {'control_sha256': '3e5d2cc28b9b03d5a806d76ef8c80175ccbc502da0d6a5ca733c62482fcfb491',
                                                                   'jobs': {'verify-and-attest': 'e0a688288499912e2827283a5f0551ef8de109f5dfc5303b054a55ce852d601f'}},
                                                   'successor': {'control_sha256': 'f0cc65835f95f49f9882d7c7027b2e63b9ca92e97a444f314a2e300ebb12e87a',
-                                                                'jobs': {'verify-and-attest': '98610a8726075a4caeefbe6927a79ea664dfa8d00cfe25997fff073f8c9dfef9'}}},
+                                                                'jobs': {'verify-and-attest': 'fa9b04f4fc7e76d5b0dcb4cf804e16b25d169eb15687a26785e7a4f422cd9862'}}},
  # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
  # 调 Clued；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
 # Task a42e0150：合入结算只归列车 claim_adopt 与 webhook pr_end，clued-work-adopt 作业与 closed 触发删除，债务减一个作业

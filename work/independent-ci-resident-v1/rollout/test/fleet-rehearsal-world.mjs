@@ -16,6 +16,7 @@ import { promisify } from 'node:util';
 import { migrationTreeDigest } from '../fleet/previous-interface-check.mjs';
 import { releaseAssets } from '../fleet/test/delivery-release-fixture.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../src/fleet-acceptance.mjs';
+import { cloudPathOnDisk } from '../../src/cloud-app-dir.mjs';
 
 const run = promisify(execFile);
 export const ROLLOUT = fileURLToPath(new URL('../', import.meta.url));
@@ -322,7 +323,9 @@ export { createHash, spawn, pathToFileURL, writeLauncher, GH_SHIM, DOCKER_SHIM, 
 export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   const os = await import('node:os');
   const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'fleet-rehearsal-'));
-  const tests = `${pathToFileURL(checkout).href}/apps/clued-cloud/tests/`;
+  // the checkout's own app directory, old or new (B5, the app's move)
+  const appDir = cloudPathOnDisk(checkout, 'apps/clued-cloud');
+  const tests = `${pathToFileURL(checkout).href}/${appDir}/tests/`;
   const dbFixture = await import(`${tests}fleet-delivery-db-fixture.mjs`);
   const closers = [];
   // the database fixture's own cleanup removes its directory; it has to run after the cluster stopped, whatever order the runner calls hooks in
@@ -381,10 +384,10 @@ export async function rehearsalWorld(t, { checkout = CHECKOUT } = {}) {
   await fs.writeFile(path.join(root, 'gh-config.json'), JSON.stringify({ bare: g.bare, repo: REPO, commit: g.head, check: 'S', landed: '2026-12-14T00:00:00Z',
     log: ghLog, state: statePath, fixtures: FLEET_FIXTURES }));
   const params = admin.connectionParameters;
-  const pgModule = path.join(checkout, 'apps', 'clued-cloud', 'node_modules', 'pg', 'lib', 'index.js');
+  const pgModule = path.join(checkout, ...appDir.split('/'), 'node_modules', 'pg', 'lib', 'index.js');
   await fs.writeFile(path.join(root, 'db-config.json'), JSON.stringify({ log: dockerLog, pg: pgModule, host: params.host, port: Number(params.port),
     user: params.user, password: params.password, database: params.database }));
-  const supabaseHost = new URL(/https:\/\/[a-z0-9]+\.supabase\.co/.exec(await fs.readFile(path.join(checkout, 'apps', 'clued-cloud', 'app', 'supabase-public-config.ts'), 'utf8'))[0]).hostname;
+  const supabaseHost = new URL(/https:\/\/[a-z0-9]+\.supabase\.co/.exec(await fs.readFile(path.join(checkout, ...appDir.split('/'), 'app', 'supabase-public-config.ts'), 'utf8'))[0]).hostname;
   const endpoints = await startEndpoints({ dir: root, statePath, anon, supabaseHost });
   closers.push(endpoints.close);
 

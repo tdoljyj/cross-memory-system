@@ -5,6 +5,7 @@ import { bytesToBase64Url } from "./storage-base64";
 import { isStorageScopeProfile, scopeProfile, scopeProfileCovers, scopeString, type StorageScopeProfile } from "./storage-google-scopes";
 import { StorageGoogleConnectionError } from "./storage-google-oauth";
 import { ONBOARD_DISCLOSURE_VERSION, ONBOARD_LEGACY_DISCLOSURE_VERSION, onboardChoiceValid, renderOnboardDisclosure, type OnboardChoice } from "./storage-onboard-disclosure";
+import { contractIs } from "./contract-id";
 
 /** StorageNormalUse.v0.1 N0 (§8.1): self-service onboarding, Worker side.
  *
@@ -272,7 +273,7 @@ export async function createStorageGoogleOnboard(configuration: {
       try {
         if (!id.test(owner) || !input || typeof input !== "object") refuse("onboard_input_invalid");
         const { disclosure_version: version, ...choice } = input;
-        if (version !== ONBOARD_DISCLOSURE_VERSION && version !== ONBOARD_LEGACY_DISCLOSURE_VERSION) refuse("onboard_disclosure_changed");
+        if (!contractIs(version, ONBOARD_DISCLOSURE_VERSION) && !contractIs(version, ONBOARD_LEGACY_DISCLOSURE_VERSION)) refuse("onboard_disclosure_changed");
         if (!onboardChoiceValid(choice)) refuse("onboard_input_invalid");
         if (choice.root.mode === "picked" && !configuration.picker_configured) refuse("picker_unconfigured");
         if (choice.default_refresh && !configuration.refresh_available) refuse("refresh_unavailable");
@@ -292,7 +293,7 @@ export async function createStorageGoogleOnboard(configuration: {
         if (begun.status !== "begun" || begun.onboard_attempt_id !== attempt || begun.oauth_client_id !== client || begun.redirect_uri !== redirect)
           refuse("onboard_unavailable");
         const requested: StorageScopeProfile = choice.normal_use
-          ? version === ONBOARD_DISCLOSURE_VERSION ? "full" : "normal" : "legacy";
+          ? contractIs(version, ONBOARD_DISCLOSURE_VERSION) ? "full" : "normal" : "legacy";
         if (begun.requested_scope_profile !== requested) refuse("onboard_unavailable");
         const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
         url.search = new URLSearchParams({ client_id: client, redirect_uri: redirect, response_type: "code", scope: scopeString(requested),

@@ -9,6 +9,7 @@ import { scopeProfile } from "./storage-google-scopes";
 import { createRegistrationRecoveryRpc } from "./registration-recovery";
 import { isDeepStrictEqual } from "node:util";
 import { sanitizeReservationDiagnostic } from "../../../kernel/host/resource-center-write-client.mjs";
+import { contractIs } from "./contract-id";
 
 type Data = Record<string, unknown>;
 type Reference = {connection_id: string; job_id: string};
@@ -28,7 +29,7 @@ const authorityCancellationCause = (error: unknown) => !rolledBackAdmission(erro
   : (error as Error & {details: Data}).details.code === "57014" ? "AUTHORITY_STATEMENT_TIMEOUT"
   : (error as Error & {details: Data}).details.code === "55P03" ? "AUTHORITY_LOCK_TIMEOUT" : "AUTHORITY_DEADLOCK";
 const sameQueuedDescriptor = (current: Data, previous: Data) =>
-  object(current) && current.contract === "clued.storage-job-execution/1" && current.status === "queued" &&
+  object(current) && contractIs(current.contract, "clued.storage-job-execution/1") && current.status === "queued" &&
   current.intent_id == null && current.attempt == null && current.dispatch_outcome == null &&
   ["owner_id","connection_id","job_id","request_digest","provider","provider_subject","credential_version",
     "oauth_client_id","mutation","profile","root_folder_id","root_parent_id","ancestor_match","scan_roots",
@@ -240,7 +241,7 @@ export async function createStorageCloudWorker(config: {
           }
           // The database can settle an already queued overlap before issuing a
           // writer. Preserve that terminal cause without reporting a second result.
-          if (result.contract === "clued.storage-job-execution/1" && result.status === "denied" &&
+          if (contractIs(result.contract, "clued.storage-job-execution/1") && result.status === "denied" &&
               result.reason_code === "STORAGE_OBJECT_UNDER_REVIEW" && result.execution_permitted === false &&
               result.connection_id === ref.connection_id && result.job_id === ref.job_id && result.intent_id === null &&
               typeof result.receipt_id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(result.receipt_id) &&

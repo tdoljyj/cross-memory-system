@@ -36,3 +36,24 @@ updates:
           - patch
     commit-message:
       prefix: deps
+  # Whimwren 改名 B5-T2 过渡：云端应用挪到 /apps/whimwren-cloud 后由这一条接手；挪动 PR 落地后删去上面的旧目录条目。
+  - package-ecosystem: npm
+    directory: /apps/whimwren-cloud
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    versioning-strategy: increase
+    groups:
+      production-minor-patch:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
+      development-minor-patch:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: deps

@@ -10,6 +10,7 @@ import * as releaseAdmission from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
 import { dualNames, missingMigrations, readbackSql, readProduction, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
 import { prepWorld } from '../fleet/test/publish-fixtures.mjs';
+import { CLOUD_APP_DIRS, cloudPathOnDisk } from '../../src/cloud-app-dir.mjs';
 
 // The migration list comes from the manifest itself, so a new migration needs no edit here.
 const files = JSON.parse(readFileSync(new URL('../fleet/release-migrations.json', import.meta.url), 'utf8')).map(row => row.file);
@@ -917,7 +918,7 @@ test('25282558：只有 residentHeartbeat 探针检 lastHeartbeatAt，旧探针�
 // 拒收整条心跳。发布门的必需迁移登记与探针由 PR-A 自己带；PR-B 只守一条：树里必须已有这条迁移，PR-B 才合得进去。
 const FLEET_VERSION_MIGRATION = /^[0-9]{14}_fleet_version_v2\.sql$/;
 test('b886f783：树里必须存在 *_fleet_version_v2.sql（PR-A 的迁移），否则节点发 schemaVersion 2 的这一版不得合入', () => {
-  const dir = new URL('apps/clued-cloud/supabase/migrations/', root);
+  const dir = new URL(`${cloudPathOnDisk(fileURLToPath(root), 'apps/clued-cloud/supabase/migrations')}/`, root);
   const found = readdirSync(dir).filter(file => FLEET_VERSION_MIGRATION.test(file));
   assert.equal(found.length, 1, `树里没有 PR-A 的 *_fleet_version_v2.sql：先合 PR-A，再合这一版（现有：${found.join(',') || '无'}）`);
 });
@@ -1127,4 +1128,28 @@ test('B5b：探针同时认旧名（clued_*）与新名（whimwren_*）', () => 
     ["to_regtype('public.clued_a_v1')", "coalesce(to_regtype('public.whimwren_a_v1'), to_regtype('public.clued_a_v1'))"],
     ["to_regprocedure('pg_catalog.now()')", "to_regprocedure('pg_catalog.now()')"],
   ]) assert.equal(dualNames(text), expected);
+});
+
+// B5 (the app's move): the plan reads each migration from the app directory the commit has, the new one first, and is the same plan
+// either way (file names, digests); with neither directory the read error is the old path's, as before the move.
+test('B5：迁移从提交里实际有的应用目录读，新目录优先；两种布局得出同一份计划', () => {
+  const manifest = 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json';
+  const real = planOf('a'.repeat(40));
+  const bytesOf = new Map(real.map(row => [row.file, readFileSync(new URL(`${cloudPathOnDisk(fileURLToPath(root), 'apps/clued-cloud/supabase/migrations')}/${row.file}`, root))]));
+  for (const dir of CLOUD_APP_DIRS) {
+    const asked = [];
+    const plan = releaseRequirements('a'.repeat(40), file => {
+      asked.push(file);
+      if (file === manifest) return readFileSync(new URL(file, root));
+      const prefix = `${dir}/supabase/migrations/`;
+      if (!file.startsWith(prefix)) throw Object.assign(new Error(`fatal: path '${file}' does not exist`), { status: 128 });
+      return bytesOf.get(file.slice(prefix.length));
+    });
+    assert.deepEqual(plan, real, dir);
+    assert.ok(asked.includes(`apps/whimwren-cloud/supabase/migrations/${real[0].file}`), 'the new directory is tried first');
+  }
+  assert.throws(() => releaseRequirements('a'.repeat(40), file => {
+    if (file === manifest) return readFileSync(new URL(file, root));
+    throw new Error(`missing ${file}`);
+  }), { message: `missing apps/clued-cloud/supabase/migrations/${real[0].file}` });
 });

@@ -1,0 +1,21 @@
+/** Whimwren rename B8, step 1 ("accept both"): wherever the Worker compares a storage / resource-center contract
+ * id it accepts the id in its clued.<x> form and in its whimwren.<x> form (same suffix). Writers still write the
+ * clued.<x> form; a later slice switches them, and the contract step after that drops the old form.
+ * `legacy` is the clued.<x> id the call site compared with before. Not for ids that are hash or HMAC inputs.
+ */
+type Renamed<T extends string> = T extends `clued.${infer S}` ? `whimwren.${S}` : never;
+
+export function contractIs<T extends `clued.${string}`>(value: unknown, legacy: T): value is T | Renamed<T> {
+  return typeof value === "string" && (value === legacy || value === `whimwren.${legacy.slice("clued.".length)}`);
+}
+
+const RENAMED_ID = /^whimwren\.(?:storage|resource-center)-[a-z0-9.-]+\/[0-9]+$/;
+
+/** A shallow copy of `value` in which each top-level field holding a whimwren.<x> contract id holds clued.<x>, for
+ * code that narrows a typed union by comparing those fields with ===. Anything that is not a plain object, and
+ * every other field, is returned unchanged. */
+export function legacyContractIds<T>(value: T): T {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, field]) =>
+    [key, typeof field === "string" && RENAMED_ID.test(field) ? `clued.${field.slice("whimwren.".length)}` : field])) as T;
+}

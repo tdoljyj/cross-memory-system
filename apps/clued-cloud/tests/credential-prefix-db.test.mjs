@@ -415,3 +415,199 @@ test('credential prefix issuance (20261219020000) through the legacy-name client
     await removeTestDirectory(directory);
   }
 });
+
+// B8 cloud storage step 1 (task 489152fa): after 20261223150000 every CHECK constraint and every live comparison
+// of a storage / resource-center contract id accepts the whimwren.<x> id next to clued.<x>, and an unrelated
+// prefix still fails. Writers are not switched there. Kept in this file because it is the rename's database
+// acceptance suite (the required-suite list names this file).
+const CONTRACT_IDS_MIGRATION = '20261223150000_whimwren_b8_cloud_contract_ids_dual_v1.sql';
+const ID_OLD = 'clued.';
+const ID_NEW = 'whimwren.';
+const ID_OTHER = 'other.';
+
+// Functions in which the id is an input of a digest: they keep the exact string they are given, so they still
+// compare the clued.* form only (listed in the migration header).
+const ID_HASH_INPUT = new Set(['storage_policy_scope_digest_v2', 'storage_policy_scope_digest_v3',
+  'storage_client_redirect_identity_v3', 'storage_client_request_digest_v2', 'ii_pub_clued_storage_staging_v1']);
+
+// Each relaxed CHECK constraint: its name, the row fields that make it pass for the clued form, the field that
+// carries the id (its value is `prefix + suffix`), and its table.
+const ID_CONSTRAINTS = [
+  ['resource_center_profiles_v1_policy_version_check', {}, 'policy_version', 'resource-center-mutation-policy/1',
+    'resource_center_profiles_v1'],
+  ['storage_account_policies_v2_scope_contract_check', {}, 'scope_contract', 'storage-account-scope/2',
+    'storage_account_policies_v2'],
+  ['storage_account_policies_v2_scope_contract_check', {}, 'scope_contract', 'storage-account-scope/3',
+    'storage_account_policies_v2'],
+  ['storage_account_policies_v2_actions_check', { actions: ['inspect', 'create_file', 'create_topic', 'modify'] }, 'scope_contract', 'storage-account-scope/3',
+    'storage_account_policies_v2'],
+  ['storage_client_capabilities_v2_protocol_check', {}, 'protocol', 'storage-agent/1',
+    'storage_client_capabilities_v2'],
+  ['storage_oauth_full_scope_v1', { requested_scope_profile: 'full', purpose: 'connection', normal_use_requested: false }, 'disclosure_version', 'storage-full-scope-disclosure/1',
+    'storage_oauth_attempts_v1'],
+  ['storage_oauth_full_scope_v1', { requested_scope_profile: 'full', purpose: 'connection', normal_use_requested: false }, 'disclosure_version', 'storage-master-disclosure/1',
+    'storage_oauth_attempts_v1'],
+  ['storage_oauth_master_intent_v1', { master_requested: true, purpose: 'connection', requested_scope_profile: 'full', master_status_digest: 'a'.repeat(64) }, 'disclosure_version', 'storage-master-disclosure/1',
+    'storage_oauth_attempts_v1'],
+  ['storage_onboard_attempts_v1_disclosure_version_check', {}, 'disclosure_version', 'storage-onboard-disclosure/1',
+    'storage_onboard_attempts_v1'],
+  ['storage_onboard_attempts_v1_disclosure_version_check', {}, 'disclosure_version', 'storage-onboard-disclosure/2',
+    'storage_onboard_attempts_v1'],
+  ['storage_policy_transition_manifests_v2_disclosure_version_check', {}, 'disclosure_version', 'storage-account-consent/2',
+    'storage_policy_transition_manifests_v2'],
+];
+
+// A scalar comparison of a value with a clued.* id literal. The value is a column, variable or JSON field path, or
+// coalesce(<path>,''); `case <value> when <id>` counts too. After the migration each such value is wrapped in
+// regexp_replace(...,'^whimwren\.(storage-|resource-center-)','clued.\1').
+const ID_PATH = String.raw`[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?(?:->'[a-z_]+')*(?:->>'[a-z_]+')?`;
+const ID_VALUE = String.raw`(?:coalesce\(\s*${ID_PATH}\s*,\s*''\s*\)|${ID_PATH})`;
+const ID_LITERAL = String.raw`'clued\.(?:storage|resource-center)[a-z0-9./_-]*'`;
+const ID_RAW = new RegExp(String.raw`(?<![a-z0-9_.(])(?!(?:not|and|or|is|in|when|then|else)\b)${ID_VALUE}(?:\s*(?:=|<>|!=)\s*|\s+is\s+(?:not\s+)?distinct\s+from\s+|\s+(?:not\s+)?in\s*\(\s*)${ID_LITERAL}`
+  + String.raw`|case\s+${ID_VALUE}\s+when\s+${ID_LITERAL}`, 'g');
+
+test('whimwren contract ids (20261223150000): CHECKs and comparisons accept clued.* and whimwren.*', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-contract-ids-db-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hex(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(`create role anon nologin; create role authenticated nologin;
+      create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+      create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
+        banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as
+        $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as
+        $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+
+    const migrations = (await fs.readdir(path.join(root, 'supabase/migrations')))
+      .filter((name) => name.endsWith('.sql')).sort();
+    assert.ok(migrations.includes(CONTRACT_IDS_MIGRATION), `${CONTRACT_IDS_MIGRATION} must exist`);
+    const sql = await fs.readFile(path.join(root, 'supabase/migrations', CONTRACT_IDS_MIGRATION), 'utf8');
+    let before = null;
+    for (const name of migrations) {
+      if (name === CONTRACT_IDS_MIGRATION) {
+        before = (await admin.query(`select p.oid::regprocedure::text sig, p.prosrc from pg_proc p
+          where p.prosrc ~ 'clued\\.(storage|resource-center)'`)).rows;
+      }
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+      if (name === CONTRACT_IDS_MIGRATION) break;
+    }
+
+    await t.test('every relaxed CHECK passes both forms and refuses another prefix', async () => {
+      for (const [name, fields, column, suffix, table] of ID_CONSTRAINTS) {
+        const def = (await admin.query(`select pg_get_constraintdef(k.oid) def, k.convalidated from pg_constraint k
+          where k.conrelid=$1::regclass and k.conname=$2`, [`whimwren_private.${table}`, name])).rows[0];
+        assert.ok(def, `${table}.${name} exists`);
+        assert.equal(def.convalidated, true, `${name} is validated`);
+        const expression = def.def.replace(/^CHECK /, '');
+        for (const [prefix, expected] of [[ID_OLD, true], [ID_NEW, true], [ID_OTHER, false]]) {
+          const row = { ...fields, [column]: prefix + suffix };
+          const { ok } = (await admin.query(`select (${expression}) as ok
+            from jsonb_populate_record(null::whimwren_private.${table}, $1::jsonb) t`, [JSON.stringify(row)])).rows[0];
+          assert.equal(ok, expected, `${name} with ${prefix}${suffix}`);
+        }
+      }
+    });
+
+    await t.test('no live comparison keeps a clued-only id, except where the id is a digest input', async () => {
+      const defs = (await admin.query(`select p.proname, p.prosrc from pg_proc p
+        where p.prosrc ~ 'clued\\.(storage|resource-center)'`)).rows;
+      assert.ok(defs.length > 50, `the fixture applied the whole chain (${defs.length} functions name an id)`);
+      const raw = defs.filter((row) => !ID_HASH_INPUT.has(row.proname))
+        .flatMap((row) => [...row.prosrc.matchAll(ID_RAW)].map((match) => `${row.proname}: ${match[0].slice(0, 90)}`));
+      assert.deepEqual(raw, []);
+      for (const name of ID_HASH_INPUT) {
+        assert.ok(defs.some((row) => row.proname === name && !row.prosrc.includes('whimwren\\.(storage-')),
+          `${name} keeps its digest inputs untouched`);
+      }
+    });
+
+    await t.test('the patch changes only comparisons: removing the wrappers gives back the earlier bodies', async () => {
+      const after = new Map((await admin.query(`select p.oid::regprocedure::text sig, p.prosrc from pg_proc p
+        where p.prosrc ~ 'clued\\.(storage|resource-center)'`)).rows.map((row) => [row.sig, row.prosrc]));
+      let changed = 0;
+      for (const row of before) {
+        const now = after.get(row.sig);
+        assert.ok(now !== undefined, `${row.sig} still exists`);
+        const unwrapped = now
+          .replace(/regexp_replace\(((?:[^()']|'[^']*'|\((?:[^()']|'[^']*')*\))+?),'\^whimwren\\\.\(storage-\|resource-center-\)','clued\.\\1'\)/g, '$1')
+          .replace(/whimwren_private\.storage_contract_ids_fold_v1\(((?:[^()']|'[^']*')+?)\)/g, '$1');
+        assert.equal(unwrapped, row.prosrc, `${row.sig}: only wrappers added`);
+        if (now !== row.prosrc) changed += 1;
+      }
+      assert.equal(changed, 39, 'functions patched by the file');
+    });
+
+    await t.test('storage_envelope_valid_v1 accepts both credential contracts', async () => {
+      const envelope = (contract) => ({ contract, key_id: 'v1', nonce: 'A'.repeat(16), ciphertext: 'B'.repeat(40) });
+      for (const [prefix, expected] of [[ID_OLD, true], [ID_NEW, true], [ID_OTHER, false]]) {
+        const { ok } = (await admin.query('select whimwren_private.storage_envelope_valid_v1($1::jsonb) ok',
+          [JSON.stringify(envelope(`${prefix}storage-credential/1`))])).rows[0];
+        assert.equal(ok, expected, `${prefix}storage-credential/1`);
+      }
+    });
+
+    await t.test('issuer_verified_identity_matches_v1 reads a saved verification of either form', async () => {
+      for (const [prefix, expected] of [[ID_OLD, true], [ID_NEW, true], [ID_OTHER, false]]) {
+        const saved = { contract: `${prefix}storage-persisted-verification/2`, issuer_hash: 'h1' };
+        const { ok } = (await admin.query('select whimwren_private.issuer_verified_identity_matches_v1($1::jsonb, $2) ok',
+          [JSON.stringify(saved), 'h1'])).rows[0];
+        assert.equal(ok, expected, `${prefix}storage-persisted-verification/2`);
+      }
+    });
+
+    await t.test('storage_onboard_view_v1 reads a stored onboard disclosure of either form', async () => {
+      for (const [prefix, expected] of [[ID_OLD, 'full'], [ID_NEW, 'full'], [ID_OTHER, 'normal']]) {
+        const row = { normal_use_requested: true, disclosure_version: `${prefix}storage-onboard-disclosure/2` };
+        const { view } = (await admin.query(`select whimwren_private.storage_onboard_view_v1(
+          jsonb_populate_record(null::whimwren_private.storage_onboard_attempts_v1, $1::jsonb)) view`, [JSON.stringify(row)])).rows[0];
+        assert.equal(view.requested_scope_profile, expected, `${prefix}storage-onboard-disclosure/2`);
+      }
+    });
+
+    await t.test('storage_contract_ids_fold_v1 folds only contract-id shaped strings', async () => {
+      const fold = async (value) => (await admin.query('select whimwren_private.storage_contract_ids_fold_v1($1::jsonb) v',
+        [value === null ? null : JSON.stringify(value)])).rows[0].v;
+      assert.deepEqual(await fold({ contract: `${ID_NEW}storage-owner-confirmation/2`, root_folder_id: 'r', confirmed: true,
+        nested: [{ observed_by: `${ID_NEW}resource-center-provider-attempt/1` }, `${ID_NEW}storage-create-verified/3`, 1, null] }),
+      { contract: `${ID_OLD}storage-owner-confirmation/2`, root_folder_id: 'r', confirmed: true,
+        nested: [{ observed_by: `${ID_OLD}resource-center-provider-attempt/1` }, `${ID_OLD}storage-create-verified/3`, 1, null] });
+      assert.deepEqual(await fold({ contract: `${ID_OLD}storage-owner-confirmation/2` }), { contract: `${ID_OLD}storage-owner-confirmation/2` });
+      for (const kept of [`${ID_OTHER}storage-owner-confirmation/2`, `${ID_NEW}storage-owner-confirmation`, `${ID_NEW}storage-x/1 `,
+        `/a/${ID_NEW}storage-x/1`, `${ID_NEW}other-x/1`]) {
+        assert.deepEqual(await fold({ name: kept }), { name: kept }, kept);
+      }
+      assert.equal(await fold(null), null);
+      // whole-object comparisons in the patched functions go through the fold
+      const owner = (await admin.query(`select prosrc from pg_proc
+        where oid='public.whimwren_storage_owner_lifecycle_v1(text,jsonb)'::regprocedure`)).rows[0].prosrc;
+      assert.equal(owner.split('storage_contract_ids_fold_v1(confirmation) is distinct from jsonb_build_object(').length - 1, 3);
+      assert.ok(sql.includes('revoke all on function whimwren_private.storage_contract_ids_fold_v1(jsonb) from public'));
+    });
+
+    await t.test('a second run of the file changes nothing', async () => {
+      const read = async () => (await admin.query(`select string_agg(p.oid::regprocedure::text||md5(p.prosrc),',' order by 1) h
+        from pg_proc p where p.prosrc ~ 'clued\\.(storage|resource-center)'`)).rows[0].h;
+      const first = await read();
+      await admin.query(sql);
+      assert.equal(await read(), first);
+    });
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
+});

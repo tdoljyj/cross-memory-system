@@ -2,10 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { insist, insistEach } from './release-admission.mjs';
+import { readCloudPath } from '../../src/cloud-app-dir.mjs';
 
 const rootUrl = new URL('../../../../', import.meta.url);
 const root = fileURLToPath(rootUrl);
 const manifest = 'work/independent-ci-resident-v1/rollout/fleet/release-migrations.json';
+// In its old form: read() takes the migration from whichever app directory the commit has (readCloudPath, B5).
 const sqlDir = 'apps/clued-cloud/supabase/migrations';
 const supabaseCa = fileURLToPath(new URL('scripts/ci/resources/supabase-official-prod-ca-2021.crt', rootUrl));
 const containerCa = '/ca/supabase.crt';
@@ -320,7 +322,7 @@ export function releaseRequirements(commit, read = file => execFileSync('git', [
     insist(match && !files.has(file) && !names.has(match[2]) && !versions.has(match[1]) && Object.hasOwn(probes, probe) && !seenProbes.has(probe) &&
       Array.isArray(requires) && new Set(requires).size === requires.length && requires.every(dep => files.has(dep)),
     'FLEET_MIGRATION_REQUIREMENTS_REFUSED', file);
-    const bytes = read(`${sqlDir}/${file}`);
+    const bytes = readCloudPath(read, `${sqlDir}/${file}`);
     const sql = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     insist(sql.endsWith('\n') && !/[\x00-\x02\r]|^\\\.$/m.test(sql), 'FLEET_MIGRATION_FILE_REFUSED', file);
     files.add(file);

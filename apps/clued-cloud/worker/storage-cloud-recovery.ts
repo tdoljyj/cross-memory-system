@@ -13,6 +13,7 @@ import { scopeProfile } from "./storage-google-scopes";
 import { recoveryDiagnostic, type RecoveryDiagnostic, type RecoveryStage } from "./storage-recovery-diagnostics";
 import { createStorageRecoveryReview } from "./storage-recovery-review";
 import { createStorageCurrentRegistrationRecovery } from "./storage-registration-recovery";
+import { contractIs } from "./contract-id";
 
 type Data = Record<string, unknown>;
 type Reference = { connection_id: string; job_id: string };
@@ -29,7 +30,7 @@ export function storageRecoveryRefreshReference(descriptor: Data, original: Refe
       descriptor.job_id !== original.job_id || !uuid.test(original.connection_id) || !uuid.test(original.job_id)) throw denied();
   const reader = descriptor.recovery_reader;
   if (reader === undefined) return { ...original };
-  if (!object(reader) || reader.contract !== "clued.storage-recovery-reader/1" ||
+  if (!object(reader) || !contractIs(reader.contract, "clued.storage-recovery-reader/1") ||
       !uuid.test(String(reader.connection_id)) || reader.credential_version !== descriptor.credential_version) throw denied();
   return { connection_id: String(reader.connection_id), job_id: original.job_id };
 }
@@ -124,7 +125,7 @@ export async function createStorageCloudRecovery(config: {
           d.attempt.parent_id !== (d.provider_before.destination_parent_id ??
             (d.mutation.operation === "delete" || d.mutation.operation === "restore" ? d.provider_before.source_parent_id : undefined))) throw denied();
       const reader = d.recovery_reader;
-      if (reader !== undefined && (!config.verified || !object(reader) || reader.contract !== "clued.storage-recovery-reader/1" ||
+      if (reader !== undefined && (!config.verified || !object(reader) || !contractIs(reader.contract, "clued.storage-recovery-reader/1") ||
           !uuid.test(String(reader.connection_id)) || reader.credential_version !== d.credential_version ||
           Object.keys(reader).sort().join(",") !== "auth_generation,connection_id,connection_version,contract,credential_version,policy_generation,policy_id,profile_version,scope_digest" ||
           !uuid.test(String(reader.policy_id)) || !/^[0-9a-f]{64}$/.test(String(reader.scope_digest)) ||
@@ -175,14 +176,14 @@ export async function createStorageCloudRecovery(config: {
       const modify = !subtree && (operation === "rename" || operation === "move");
       const replace = operation === "replace";
       const destructive = operation === "delete" || operation === "restore";
-      if (destructive && (!config.verified || d.attempt.contract !== "clued.storage-destructive-attempt/1" ||
+      if (destructive && (!config.verified || !contractIs(d.attempt.contract, "clued.storage-destructive-attempt/1") ||
           d.attempt.operation !== operation || d.attempt.source_path !== d.mutation.source_path)) throw denied();
-      if (subtree && (!config.verified || d.attempt.contract !== "clued.storage-subtree-move-attempt/1" ||
+      if (subtree && (!config.verified || !contractIs(d.attempt.contract, "clued.storage-subtree-move-attempt/1") ||
           d.attempt.operation !== "move" || d.attempt.target_kind !== "directory" ||
           d.attempt.source_path !== d.mutation.source_path)) throw denied();
-      if (modify && (!config.verified || d.attempt.contract !== "clued.storage-modify-attempt/1" ||
+      if (modify && (!config.verified || !contractIs(d.attempt.contract, "clued.storage-modify-attempt/1") ||
           d.attempt.operation !== operation || d.attempt.source_path !== d.mutation.source_path)) throw denied();
-      if (replace && (!config.verified || d.attempt.contract !== "clued.storage-replace-attempt/1" ||
+      if (replace && (!config.verified || !contractIs(d.attempt.contract, "clued.storage-replace-attempt/1") ||
           d.attempt.operation !== "replace")) throw denied();
       if ("content_ref" in d.mutation && !config.verified) throw denied();
       let semanticObservation: Data | undefined;
@@ -382,9 +383,9 @@ export async function createStorageCloudRecovery(config: {
     if (!registration || !d || !object(d.mutation) || !object(d.attempt) || !uuid.test(String(d.intent_id)) ||
         d.connection_id !== reference?.connection_id || d.job_id !== reference?.job_id ||
         !((d.mutation.target_kind === "directory" && ["delete", "restore"].includes(String(d.mutation.operation)) &&
-            d.attempt.contract === "clued.storage-destructive-attempt/1") ||
+            contractIs(d.attempt.contract, "clued.storage-destructive-attempt/1")) ||
           (["file", "directory"].includes(String(d.mutation.target_kind)) && d.mutation.operation === "create" &&
-            d.attempt.contract === "clued.resource-center-provider-attempt/1")) ||
+            contractIs(d.attempt.contract, "clued.resource-center-provider-attempt/1"))) ||
         !["inspection_required", "attention_required", "credential_expiring"].includes(String(result.status))) return result;
     try { return await registration.run(reference, String(d.intent_id)); }
     catch (error) {

@@ -2649,7 +2649,10 @@ test('assertContractShape: a database handle, the internal schema and a platform
 
 // A throwaway repository for the previous-contract replay; layout decides where the contract enters the history. A previous commit
 // without its own contract is refused with FLEET_PREVIOUS_CONTRACT_MISSING (no fallback to a later commit).
-async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear' } = {}) {
+// previousDir, candidateDir (B5): the cloud app's directory in the previous commit and in the candidate; when they differ the candidate
+// moves the app (git mv) after the previous commit, and the replay tree (the previous commit) must get the candidate's files under its
+// own directory.
+async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear', previousDir = 'apps/clued-cloud', candidateDir = previousDir } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-contract-'));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -2663,27 +2666,33 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message);
     return git('rev-parse', 'HEAD');
   };
-  const migrations = 'apps/clued-cloud/supabase/migrations';
+  const inDir = (dir, file) => file.replace(/^apps\/clued-cloud\//, `${dir}/`);
+  const contractAt = inDir(previousDir, CONTRACT), fixtureAt = inDir(previousDir, CONTRACT_FIXTURE_FILE);
+  const migrations = `${previousDir}/supabase/migrations`, helper = `${previousDir}/tests/contract-helper.mjs`;
   git('init', '--template=');
   await write('work/independent-ci-resident-v1/src/client.mjs', 'export const client = 1;\n');
   await write('work/independent-ci-resident-v1/rollout/fleet/universal.mjs',
     "export async function selectTree(listing) { return [...listing.keys()].filter(p => p.startsWith('work/')); }\n");
   await write(`${migrations}/0001_a.sql`, 'select 1;\n');
-  await write(CONTRACT_FIXTURE_FILE, "import { helper } from './contract-helper.mjs';\nexport const contractFixture = helper;\n");
-  await write('apps/clued-cloud/tests/contract-helper.mjs', "export const helper = 'previous';\n");
+  await write(fixtureAt, "import { helper } from './contract-helper.mjs';\nexport const contractFixture = helper;\n");
+  await write(helper, "export const helper = 'previous';\n");
   // The selector stand-in: what the replay tree holds when the selector starts.
   await write('scripts/ci/ci-required-selection.mjs', `
     import assert from 'node:assert/strict';
+    import { existsSync } from 'node:fs';
     import { readFile } from 'node:fs/promises';
     import path from 'node:path';
     const args = process.argv.slice(2);
     const tree = args[args.indexOf('--root') + 1];
     const at = args.indexOf('--run-files');
-    assert.deepEqual(args.slice(at + 1, at + 4), ['fleet-contract', ${JSON.stringify(CONTRACT)}, '--only-named']);
+    assert.deepEqual(args.slice(at + 1, at + 4), ['fleet-contract', ${JSON.stringify(contractAt)}, '--only-named']);
     // The clone checks out with the host's line endings.
     const read = async file => (await readFile(path.join(tree, file), 'utf8')).replaceAll('\\r\\n', '\\n');
+    assert.equal(await read('${migrations}/0001_a.sql'), 'select 1;\\n');
     assert.equal(await read('${migrations}/0002_b.sql'), 'select 2;\\n');
-    assert.equal(await read('apps/clued-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\\n");
+    assert.equal(await read('${helper}'), "export const helper = 'candidate';\\n");
+    // the replay tree keeps the previous commit's one app directory (B5)
+    assert.equal(${JSON.stringify(previousDir === candidateDir)} || !existsSync(path.join(tree, ${JSON.stringify(candidateDir)})), true);
     console.log('ℹ pass 1\\nℹ skipped 0');
   `);
   let previous;
@@ -2711,9 +2720,9 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     previous = commitFixture('上一代：契约文件已删除');
   } else if (layout === 'previousHasContract') {
     // 第 37 代起上一代提交自带契约：结构检查针对上一代自己的那份。
-    await write(CONTRACT, contractBody ?? contractSource('// previous contract\n'));
+    await write(contractAt, contractBody ?? contractSource('// previous contract\n'));
     previous = commitFixture('上一代：有自己的契约文件');
-    await write(CONTRACT, contractSource('// the candidate edits the contract\n'));
+    await write(contractAt, contractSource('// the candidate edits the contract\n'));
   } else {
     previous = commitFixture('上一代：没有契约文件');
   }
@@ -2722,11 +2731,42 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     commitFixture('契约文件首次加入');
     await write(CONTRACT, contractSource('// the candidate edits the contract\n'));
   }
-  await write(`${migrations}/0002_b.sql`, 'select 2;\n');
-  await write('apps/clued-cloud/tests/contract-helper.mjs', "export const helper = 'candidate';\n");
+  if (candidateDir !== previousDir) git('mv', previousDir, candidateDir);
+  await write(`${inDir(candidateDir, migrations.replace(previousDir, 'apps/clued-cloud'))}/0002_b.sql`, 'select 2;\n');
+  await write(inDir(candidateDir, 'apps/clued-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\n");
   const commit = commitFixture('候选版本');
-  return { run: async () => (await previousCheckModule()).previousContractCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
+  return { root, commit, previous, run: async () => (await previousCheckModule()).previousContractCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
 }
+
+// B5 (the app's move): the replay passes with the previous commit and the candidate on the same side of the move (old, new) and across
+// it; the evidence names the contract in its canonical (old) form, and the migrations digest is the same for the same files in either
+// directory.
+for (const [previousDir, candidateDir] of [['apps/clued-cloud', 'apps/clued-cloud'], ['apps/clued-cloud', 'apps/whimwren-cloud'],
+  ['apps/whimwren-cloud', 'apps/whimwren-cloud']]) {
+  test(`B5：前一个封存提交在 ${previousDir}、候选在 ${candidateDir}，回放取候选的迁移与夹具，放在前一个提交自己的应用目录下`, async t => {
+    const { root, commit, previous, run } = await prepareContractReplay(t, { layout: 'previousHasContract', previousDir, candidateDir });
+    const { migrationTreeDigest } = await previousCheckModule();
+    assert.deepEqual(await run(), { status: 'PASS', commit, previousCommit: previous, migrationsSha256: migrationTreeDigest(commit, root), files: [CONTRACT] });
+  });
+}
+
+test('B5：同样的迁移在新旧两个应用目录下摘要相同；改了内容摘要就变', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-digest-move-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const commit = message => { git('add', '--all'); git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message); return git('rev-parse', 'HEAD'); };
+  git('init', '--template=');
+  await fs.mkdir(path.join(root, 'apps/clued-cloud/supabase/migrations'), { recursive: true });
+  await fs.writeFile(path.join(root, 'apps/clued-cloud/supabase/migrations/0001_a.sql'), 'select 1;\n');
+  const before = commit('old directory');
+  git('mv', 'apps/clued-cloud', 'apps/whimwren-cloud');
+  const after = commit('moved');
+  await fs.writeFile(path.join(root, 'apps/whimwren-cloud/supabase/migrations/0001_a.sql'), 'select 2;\n');
+  const changed = commit('changed');
+  const { migrationTreeDigest } = await previousCheckModule();
+  assert.equal(migrationTreeDigest(after, root), migrationTreeDigest(before, root));
+  assert.notEqual(migrationTreeDigest(changed, root), migrationTreeDigest(before, root));
+});
 
 test('上一代没有契约文件时报 FLEET_PREVIOUS_CONTRACT_MISSING，不回放后来加入的版本', async t => {
   const { run } = await prepareContractReplay(t);

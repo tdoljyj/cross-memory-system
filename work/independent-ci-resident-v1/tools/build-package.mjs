@@ -44,6 +44,7 @@ import { PANEL_REPO, validatePanelDispatchConfig } from '../src/panel-dispatch.m
 import { validatePoolAlertConfig } from '../src/pool-alert.mjs';
 import { INSTALLED_MANIFEST_CONTRACT } from '../src/service-ports.mjs';
 import { pinnedNodeProfile } from '../src/node-profile.mjs';
+import { cloudPathOnDisk } from '../src/cloud-app-dir.mjs';
 import { nodeIdentityOf, nodeIdentitySha256 } from '../src/node-identity.mjs';
 
 const HERE = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -64,9 +65,11 @@ export const RESIDENT_EXTERNAL = Object.freeze([
   Object.freeze({ path: 'scripts/ci/self-hosted/node-profiles.json', source: 'scripts/ci/self-hosted/node-profiles.json' }),
 ]);
 // listed: the resident tree's walked paths. Returns [{ path, file }] with file the absolute source under the checkout of `base`.
+// A source under the cloud app (written in its old form) is read from whichever app directory that checkout has (B5).
 export function residentExternal(listed, base = HERE) {
   for (const e of RESIDENT_EXTERNAL) check(!listed.includes(e.path), 'PACKAGE_RESIDENT_DUPLICATE', e.path);
-  return RESIDENT_EXTERNAL.map(e => ({ path: e.path, file: path.resolve(base, '..', '..', ...e.source.split('/')) }));
+  const root = path.resolve(base, '..', '..');
+  return RESIDENT_EXTERNAL.map(e => ({ path: e.path, file: path.resolve(root, ...cloudPathOnDisk(root, e.source).split('/')) }));
 }
 const LINUX_FILES = [
   ['bin/clued-ci-resident-linux', '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux'],
