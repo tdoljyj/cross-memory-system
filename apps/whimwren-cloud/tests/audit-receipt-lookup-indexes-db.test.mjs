@@ -145,6 +145,30 @@ test('audit receipts: session compliance and claim rejection dedup use their par
     assert.ok(await scansAfter(sessionIndex, sessionScansBefore, SESSIONS) >= SESSIONS,
       'session compliance does not use whimwren_audit_receipts_session_capture_idx');
 
+    // --- M1 write receipts are visible from a business scope (48c7bc24). ---
+    // M1 receipts carry context_key 'm1:<operation>' (plus conflict and
+    // hash-mismatch variants); a 'global' audit query must surface them with
+    // status and error_code, and must not surface another Owner's.
+    const otherUserId = uuid();
+    await admin.query(`insert into auth.users(id,email,email_confirmed_at)
+      values($1,'audit-m1-other@example.invalid',now())`, [otherUserId]);
+    await admin.query(`insert into public.whimwren_audit_receipts
+        (user_id,binding_id,context_key,operation,object_type,operation_family,status,error_code,metadata,created_at)
+      values
+        ($1,$2,'m1:record_mutation','record_mutation','request','record_mutation','failed','project_redirect_cycle','{}',now()),
+        ($1,$2,'m1:record_mutation:conflict:'||gen_random_uuid(),'record_mutation','request','record_mutation','rejected','IDEMPOTENCY_KEY_CONFLICT','{}',now()),
+        ($3,null,'m1:record_mutation','record_mutation','request','record_mutation','failed','other_owner_secret','{}',now())`,
+      [userId, bindingId, otherUserId]);
+    const m1Audit = (await admin.query('select public.whimwren_mcp_audit_receipts($1,$2) v',
+      [token, { context_key: 'global', limit: 5 }])).rows[0].v;
+    const m1Rows = m1Audit.receipts.filter((row) => row.context_key?.startsWith('m1:'));
+    assert.deepEqual(m1Rows.map((row) => [row.status, row.error_code]).sort(),
+      [['failed', 'project_redirect_cycle'], ['rejected', 'IDEMPOTENCY_KEY_CONFLICT']],
+      JSON.stringify(m1Audit.receipts).slice(0, 1000));
+    assert.ok(m1Rows.every((row) => row.operation_family === 'record_mutation'));
+    assert.ok(!JSON.stringify(m1Audit).includes('other_owner_secret'),
+      'another Owner M1 receipt leaked into the audit query');
+
     // --- Claim rejection dedup: one receipt a minute, through the reject index. ---
     const rejectIndex = 'whimwren_audit_receipts_work_claim_reject_idx';
     const taskId = uuid();
