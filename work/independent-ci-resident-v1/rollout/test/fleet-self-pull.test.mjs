@@ -320,7 +320,8 @@ test('场景 1：登记目标后，无人发命令，待命节点升到目标 So
   assert.equal(automatic.posted.length, 1);
   assert.deepEqual(automatic.uploaded, [json(acceptanceOf(targetRelease.request,
     { decision: targetRelease.target.grant_id, receipt: targetRelease.target.receipt_id, acceptedAt: '2026-11-01T00:00:00Z' }))]);
-  t.diagnostic(`第 ${before.generation} 代 → 第 ${after.generation} 代，两侧 Source ${after.ciSourceManifestSha256}，请求 ${automatic.posted.length} 条`);
+  // current.json 不带包名（fixtures.mjs:98-101 只有 generation 与各 sha），所以诊断只写代号，不写“第 N 代”。
+  t.diagnostic(`generation ${before.generation} → ${after.generation}，两侧 Source ${after.ciSourceManifestSha256}，请求 ${automatic.posted.length} 条`);
   const processed = path.join(node.root, 'upgrade', 'inbox-archive', 'processed');
   const [requestFile] = await fs.readdir(processed);
   const { packageDirectory } = await read(path.join(processed, requestFile));

@@ -55,7 +55,7 @@ const DOOR_ANSWER = JSON.stringify({ action: 'fleet.accept', status: 'pending', 
 
 // 迁移 20261206100000_owner_request_notify_v1.sql 的 clued_fleet_accept_notice_v1 在 pending 时的回答
 const notice = notifiedAt => ({ status: 'pending', request_id: REQUEST_ID,
-  owner_notice: { what: '第 37 代通用节点包，从 main b46f8928 打的',
+  owner_notice: { what: '通用节点包 2026-12-07 22:48:14（北京时间），从 main b46f8928 打的',
     why: '这是全部登记节点的原地升级，只有 Owner 本人的一次点击能授权',
     if_approved: '全部登记节点原地升级，当班节点升级时 CI 暂停几分钟',
     if_ignored: '发布命令一直等，节点停在上一代', confirm_path: CONFIRM_PATH, expires_at: EXPIRES_AT,
@@ -67,7 +67,7 @@ test('pending 时摘要列出门给的五件事，尚未通知就说尚未通知
   assert.equal(result.status, 'pending');
   assert.equal(result.ok, true);
   const summary = renderSummary(result);
-  for (const line of ['第 37 代通用节点包，从 main b46f8928 打的', '只有 Owner 本人的一次点击能授权',
+  for (const line of ['通用节点包 2026-12-07 22:48:14（北京时间），从 main b46f8928 打的', '只有 Owner 本人的一次点击能授权',
     '全部登记节点原地升级，当班节点升级时 CI 暂停几分钟', '发布命令一直等，节点停在上一代', '2026-12-07 03:39（北京时间）']) {
     assert.ok(summary.includes(line), `${line}\n${summary}`);
   }
