@@ -4,11 +4,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { crc32, deflateRawSync } from 'node:zlib';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WORKFLOWS = path.join(ROOT, '.github', 'workflows');
@@ -268,14 +270,14 @@ test('用例 5：推前检查与 push.sh 同一套规则：代理日志拒推、
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'junk');
   const range = `${base}..${git(dir, 'rev-parse', 'HEAD')}`;
-  const junk = preflight(dir, range, { scan: () => ({}) });
+  const junk = await preflight(dir, range, { scan: () => ({}) });
   assert.equal(junk.refused.length, 1);
   assert.match(junk.refused[0], /agent\.log/);
   assert.match(junk.refused[0], /RESULT-x\.md/);
-  const leak = preflight(dir, range, { scan: () => ({ finding: 'Finding: generic-api-key' }) });
+  const leak = await preflight(dir, range, { scan: () => ({ finding: 'Finding: generic-api-key' }) });
   assert.equal(leak.refused.length, 2, '一次报全');
   assert.ok(leak.refused.some((line) => line.includes('gitleaks')));
-  assert.deepEqual(preflight(dir, range, { scan: () => ({ error: 'gitleaks 没能跑完' }) }).errors, ['gitleaks 没能跑完']);
+  assert.deepEqual((await preflight(dir, range, { scan: () => ({ error: 'gitleaks 没能跑完' }) })).errors, ['gitleaks 没能跑完']);
   assert.ok(['scripts/x.log', 'a/outputs/b', 'x-o.md', 'REPORT-a.md', 'p/q.result.md'].every((name) => JUNK_PATTERN.test(name)));
   assert.ok(!['scripts/x.mjs', 'docs/logbook.md'].some((name) => JUNK_PATTERN.test(name)));
   const pushSh = readFileSync(path.join(ROOT, 'scripts/ci/push-preflight.mjs'), 'utf8');
@@ -287,6 +289,50 @@ const RULE_FILES = ['.gitleaks.toml', '.gitleaksignore', 'scripts/ci/reviewed_gi
 function putFile(dir, name, text) {
   mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
   writeFileSync(path.join(dir, name), text);
+}
+
+// 钉死发行包的替身：按当前平台作键（Linux 上的 CI 也能跑），zip 里放 exe 和一份说明，pin 记下包和 exe 的摘要。
+const PLATFORM = `${process.platform}-${process.arch}`;
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const cachedExe = (home) => path.join(home, '.cache', 'clued-tools', 'gitleaks-test', 'gitleaks.exe');
+const noNetwork = async () => { throw new Error('测试里不该访问网络'); };
+function tempDir(t, prefix) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+// 最小的 zip（deflate，非 zip64）：本地头＋数据，中央目录，结尾记录。
+function zipOf(entries) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const [name, text] of entries) {
+    const content = Buffer.from(text);
+    const data = deflateRawSync(content);
+    const file = Buffer.from(name);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc32(content), 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(content.length, 22);
+    local.writeUInt16LE(file.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc32(content), 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(content.length, 24);
+    central.writeUInt16LE(file.length, 28); central.writeUInt32LE(offset, 42);
+    locals.push(local, file, data);
+    centrals.push(central, file);
+    offset += local.length + file.length + data.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+function fakeRelease(exeText = 'fake gitleaks') {
+  const zip = zipOf([['README.md', 'readme'], ['gitleaks.exe', exeText]]);
+  const pin = { version: 'test', assets: { [PLATFORM]: { archive: 'gitleaks_test.zip', archiveSha256: sha256(zip), exe: 'gitleaks.exe',
+    exeSha256: sha256(exeText) } } };
+  return { zip, pin };
 }
 
 test('用例 5：gitleaks 的规则和忽略表从基准取：被扫的提交和工作树改了 .gitleaks.toml、.gitleaksignore、reviewed_gitleaks*.py 都不算数', async (t) => {
@@ -301,11 +347,12 @@ test('用例 5：gitleaks 的规则和忽略表从基准取：被扫的提交和
   git(dir, 'commit', '-q', '-m', 'tamper');
   const sha = git(dir, 'rev-parse', 'HEAD');
   for (const name of RULE_FILES) putFile(dir, name, `# tampered in the working tree ${name}\n`);
-  const tools = mkdtempSync(path.join(os.tmpdir(), 'targeted-fake-gitleaks-'));
-  t.after(() => rmSync(tools, { recursive: true, force: true }));
-  const fake = path.join(tools, 'gitleaks.exe');
+  // 钉死版本已在缓存里（摘要对）：不取，直接用。
+  const home = tempDir(t, 'targeted-fake-home-');
+  const { pin } = fakeRelease('not really gitleaks');
+  const fake = cachedExe(home);
+  mkdirSync(path.dirname(fake), { recursive: true });
   writeFileSync(fake, 'not really gitleaks');
-  const pin = { version: 'test', sha256: createHash('sha256').update('not really gitleaks').digest('hex') };
   const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null);
   const seen = {};
   const spawn = (command, args, options = {}) => {
@@ -325,7 +372,7 @@ test('用例 5：gitleaks 的规则和忽略表从基准取：被扫的提交和
     }
     return spawnSync(command, args, options);
   };
-  const result = scanGitleaks(dir, `${base}..${sha}`, { spawn, env: { ...process.env, CLUED_GITLEAKS: fake }, pin });
+  const result = await scanGitleaks(dir, `${base}..${sha}`, { spawn, env: process.env, home, pin, fetch: noNetwork });
   assert.deepEqual(result, {});
   assert.ok(seen.gitleaks && seen.python, '两样都跑了');
   assert.equal(seen.gitleaks.config, '# base .gitleaks.toml\n', 'gitleaks 的规则是基准的');
@@ -339,37 +386,147 @@ test('用例 5：gitleaks 的规则和忽略表从基准取：被扫的提交和
   assert.ok(!existsSync(seen.gitleaks.cwd), '临时规则目录用完即删');
 });
 
-test('用例 5：gitleaks 从 CLUED_GITLEAKS 或 PATH 找，不写死某台机器上的路径；找不到 → 记“核不了”（入口打“未溢出”），不抛', async (t) => {
-  const { gitleaksPath, preflight } = await preflightModule();
-  const source = readFileSync(path.join(ROOT, 'scripts/ci/push-preflight.mjs'), 'utf8');
-  assert.doesNotMatch(source, /[A-Za-z]:[\\/]w[\\/]tools/, '不写死某台机器上的路径');
-  const tools = mkdtempSync(path.join(os.tmpdir(), 'targeted-gitleaks-path-'));
-  const empty = mkdtempSync(path.join(os.tmpdir(), 'targeted-gitleaks-empty-'));
-  t.after(() => { rmSync(tools, { recursive: true, force: true }); rmSync(empty, { recursive: true, force: true }); });
-  const exe = path.join(tools, process.platform === 'win32' ? 'gitleaks.exe' : 'gitleaks');
-  writeFileSync(exe, 'x');
-  const explicit = path.join(tools, 'pinned', 'gitleaks.exe');
-  assert.equal(gitleaksPath({ CLUED_GITLEAKS: explicit, PATH: tools }), explicit, '显式指定的优先');
-  assert.equal(gitleaksPath({ PATH: [empty, tools].join(path.delimiter) }), exe, '按 PATH 顺序找');
-  if (process.platform === 'win32') assert.equal(gitleaksPath({ Path: tools }), exe, 'Windows 的环境变量名不分大小写');
-  assert.equal(gitleaksPath({ PATH: empty }), null, '找不到为 null');
-  assert.equal(gitleaksPath({}), null);
+// 一个带 .gitleaks.toml 的基准和其后一笔提交。
+function scannedRepository(t) {
   const dir = repository(t);
+  putFile(dir, '.gitleaks.toml', '[extend]\nuseDefault = true\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'rules');
   const base = git(dir, 'rev-parse', 'HEAD');
   writeFileSync(path.join(dir, 'c.txt'), 'c\n');
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'c');
-  const result = preflight(dir, `${base}..${git(dir, 'rev-parse', 'HEAD')}`, { env: { PATH: empty } });
+  return { dir, range: `${base}..${git(dir, 'rev-parse', 'HEAD')}` };
+}
+
+// spawn 替身：拦下对缓存里 exe 的调用（记次数、退出 0），其余照常交给 spawnSync。
+function gitleaksStub(exe) {
+  const calls = [];
+  const spawn = (command, args, options = {}) => {
+    if (command === exe) { calls.push(args); return { status: 0, stdout: '', stderr: '' }; }
+    return spawnSync(command, args, options);
+  };
+  return { spawn, calls };
+}
+
+test('用例 5：gitleaks 只有一个来源——钉死表推出的缓存路径，不认 CLUED_GITLEAKS、PATH，不写死某台机器上的路径；取不到 → 记“核不了”（入口打“未溢出”），不抛', async (t) => {
+  const { gitleaksCachePath, preflight, resolveGitleaks, GITLEAKS } = await preflightModule();
+  for (const file of ['scripts/ci/push-preflight.mjs', 'scripts/ci/targeted-remote.mjs', 'scripts/ci/gitleaks-range.test.mjs']) {
+    const source = readFileSync(path.join(ROOT, file), 'utf8');
+    assert.ok(!/[A-Za-z]:[\\/]w[\\/]tools/.test(source), `${file}：不写死某台机器上的路径`);
+    assert.ok(!/CLUED_GITLEAKS/.test(source), `${file}：不认 CLUED_GITLEAKS`);
+    assert.ok(!/process\.env\.GITLEAKS/.test(source), `${file}：不认 GITLEAKS 环境变量`);
+  }
+  // 推送钩子把这一个文件单独取出来跑：它只能引 node: 内置模块。
+  const source = readFileSync(path.join(ROOT, 'scripts/ci/push-preflight.mjs'), 'utf8');
+  const imports = [...source.matchAll(/\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(?\s*['"]([^'"]+)['"]/g)].map((match) => match[1] ?? match[2]);
+  assert.ok(imports.length > 0);
+  assert.deepEqual(imports.filter((name) => !name.startsWith('node:')), [], '只引 node: 内置模块');
+  const alone = tempDir(t, 'targeted-preflight-alone-');
+  copyFileSync(path.join(ROOT, 'scripts/ci/push-preflight.mjs'), path.join(alone, 'push-preflight.mjs'));
+  const cli = spawnSync(process.execPath, [path.join(alone, 'push-preflight.mjs'), '--root', alone, '--range', 'bad'], { encoding: 'utf8' });
+  assert.equal(cli.status, 2, cli.stderr);
+  assert.match(cli.stderr, /核不了：区间须是/, '单独一个文件也能跑，核不了退出 2');
+  assert.equal(GITLEAKS.assets['win32-x64'].exeSha256, '17157e2ee8b76fc8b1d8bee607a250e34b8a8023c8bc81822d4b5ee4d78fcb7c', '钉死的 exe 摘要不变');
+  const home = tempDir(t, 'targeted-gitleaks-home-');
+  const { pin } = fakeRelease();
+  assert.equal(gitleaksCachePath({ home, pin }), path.join(home, '.cache', 'clued-tools', 'gitleaks-test', 'gitleaks.exe'));
+  assert.equal(cachedExe(home), gitleaksCachePath({ home, pin }));
+  const other = await resolveGitleaks({ home, pin, fetch: noNetwork, platform: 'aix', arch: 'ppc64' });
+  assert.match(other.error, /本平台（aix-ppc64）没有钉死的 gitleaks 发行包/);
+  // 网络连续 3 次失败：记一条“核不了”，带第几次和原因；缓存目录里不留东西。
+  const { dir, range } = scannedRepository(t);
+  const empty = tempDir(t, 'targeted-gitleaks-empty-');
+  let fetched = 0;
+  const fetch = async () => { fetched += 1; throw new TypeError('fetch failed'); };
+  const result = await preflight(dir, range, { env: { PATH: empty }, home, pin, fetch, sleep: async () => {} });
   assert.deepEqual(result.refused, []);
-  assert.equal(result.errors.length, 1);
-  assert.match(result.errors[0], /找不到 gitleaks/);
+  assert.equal(result.errors.length, 1, result.errors.join('\n'));
+  assert.match(result.errors[0], /取不到钉死的 gitleaks/);
+  assert.match(result.errors[0], /第 3 次/);
+  assert.match(result.errors[0], /fetch failed/);
+  assert.equal(fetched, 3, '网络类失败重试到 3 次');
+  const cacheDir = path.dirname(cachedExe(home));
+  assert.ok(!existsSync(cacheDir) || readdirSync(cacheDir).length === 0, '缓存目录里没有残留文件');
 });
 
-test('用例 5（真 gitleaks，PATH 或 CLUED_GITLEAKS 上有钉死版本时跑）：被扫的提交和工作树改规则、加忽略表都盖不住它带进来的密钥', async (t) => {
-  const { scanGitleaks, gitleaksPath, GITLEAKS } = await preflightModule();
-  const exe = gitleaksPath(process.env);
-  if (!exe || createHash('sha256').update(readFileSync(exe)).digest('hex') !== GITLEAKS.sha256) {
-    t.skip('这台机器上找不到钉死版本的 gitleaks');
+test('用例 5b：本机没有任何 gitleaks 设置时，推送前检查自取钉死发行包、校验后扫成；第二次用缓存；缓存坏了自动重取', async (t) => {
+  const { preflight } = await preflightModule();
+  const { dir, range } = scannedRepository(t);
+  const home = tempDir(t, 'targeted-gitleaks-home-');
+  const empty = tempDir(t, 'targeted-gitleaks-empty-');
+  const env = { PATH: empty };
+  const { zip, pin } = fakeRelease();
+  const urls = [];
+  const fetch = async (url) => { urls.push(String(url)); return new Response(zip); };
+  const exe = cachedExe(home);
+  const { spawn, calls } = gitleaksStub(exe);
+  const digest = () => (existsSync(exe) ? sha256(readFileSync(exe)) : null);
+  assert.deepEqual(await preflight(dir, range, { env, home, fetch, pin, spawn }), { refused: [], errors: [] });
+  assert.deepEqual(urls, ['https://github.com/gitleaks/gitleaks/releases/download/vtest/gitleaks_test.zip']);
+  assert.equal(digest(), pin.assets[PLATFORM].exeSha256, '缓存里是钉死的 exe');
+  assert.equal(calls.length, 1, '扫的是缓存里那份');
+  assert.deepEqual(readdirSync(path.dirname(exe)), ['gitleaks.exe'], '临时文件不留');
+  assert.deepEqual(await preflight(dir, range, { env, home, fetch, pin, spawn }), { refused: [], errors: [] });
+  assert.equal(urls.length, 1, '第二次直接用缓存');
+  writeFileSync(exe, 'broken');
+  assert.deepEqual(await preflight(dir, range, { env, home, fetch, pin, spawn }), { refused: [], errors: [] });
+  assert.equal(urls.length, 2, '缓存坏了自动重取');
+  assert.equal(digest(), pin.assets[PLATFORM].exeSha256, '摘要恢复');
+  assert.equal(calls.length, 3);
+  // 包摘要不符：不落位、不重试、不扫。
+  const otherHome = tempDir(t, 'targeted-gitleaks-home-');
+  let bad = 0;
+  const tampered = zipOf([['gitleaks.exe', 'tampered']]);
+  const wrong = await preflight(dir, range, { env, home: otherHome, pin, spawn, fetch: async () => { bad += 1; return new Response(tampered); } });
+  assert.deepEqual(wrong.refused, []);
+  assert.equal(wrong.errors.length, 1, wrong.errors.join('\n'));
+  assert.match(wrong.errors[0], /摘要/);
+  assert.equal(bad, 1, '摘要不符不是网络问题，不重试');
+  assert.ok(!existsSync(cachedExe(otherHome)), '缓存路径上没有文件');
+  const otherDir = path.dirname(cachedExe(otherHome));
+  assert.ok(!existsSync(otherDir) || readdirSync(otherDir).length === 0, '临时文件不留');
+});
+
+test('用例 5d：落位时写入和删临时文件都抛 EPERM（杀软占用、只读）→ preflight 返回“核不了”不抛；CLI 遇到异常也报“核不了”、退出 2', async (t) => {
+  const { preflight } = await preflightModule();
+  const { dir, range } = scannedRepository(t);
+  const home = tempDir(t, 'targeted-gitleaks-home-');
+  const { zip, pin } = fakeRelease();
+  const { spawn, calls } = gitleaksStub(cachedExe(home));
+  const denied = (name) => Object.assign(new Error(`EPERM: operation not permitted, ${name}`), { code: 'EPERM' });
+  const original = { writeFileSync: fs.writeFileSync, rmSync: fs.rmSync };
+  const ours = (file) => String(file).startsWith(home) && String(file).endsWith('.tmp');
+  fs.writeFileSync = (file, ...rest) => { if (ours(file)) throw denied(`open '${file}'`); return original.writeFileSync(file, ...rest); };
+  fs.rmSync = (file, ...rest) => { if (ours(file)) throw denied(`unlink '${file}'`); return original.rmSync(file, ...rest); };
+  syncBuiltinESMExports();
+  let result;
+  try {
+    result = await preflight(dir, range, { env: { PATH: '' }, home, pin, spawn, fetch: async () => new Response(zip) });
+  } finally {
+    Object.assign(fs, original);
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(result.refused, []);
+  assert.equal(result.errors.length, 1, result.errors.join('\n'));
+  assert.match(result.errors[0], /落位 .* 失败：EPERM/);
+  assert.equal(calls.length, 0, '没落位就不扫');
+  // CLI：preflight 里冒出任何异常（这里让 os.homedir 抛）都是“核不了”，退出 2，不是 1（拒推）。
+  const alone = tempDir(t, 'targeted-preflight-alone-');
+  copyFileSync(path.join(ROOT, 'scripts/ci/push-preflight.mjs'), path.join(alone, 'push-preflight.mjs'));
+  const preload = path.join(alone, 'throw-home.mjs');
+  writeFileSync(preload, "import os from 'node:os';\nos.homedir = () => { throw Object.assign(new Error('EPERM: operation not permitted, uv_os_homedir'), { code: 'EPERM' }); };\n");
+  const cli = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, path.join(alone, 'push-preflight.mjs'), '--root', alone,
+    '--range', `${'a'.repeat(40)}..${'b'.repeat(40)}`], { encoding: 'utf8' });
+  assert.equal(cli.status, 2, cli.stderr);
+  assert.match(cli.stderr, /核不了：.*EPERM/);
+});
+
+test('用例 5（真 gitleaks，缓存里有钉死版本时跑）：被扫的提交和工作树改规则、加忽略表都盖不住它带进来的密钥', async (t) => {
+  const { scanGitleaks, cachedGitleaks } = await preflightModule();
+  const exe = cachedGitleaks();
+  if (!exe) {
+    t.skip('这台机器的缓存里没有钉死版本的 gitleaks');
     return;
   }
   const dir = repository(t);
@@ -384,7 +541,7 @@ test('用例 5（真 gitleaks，PATH 或 CLUED_GITLEAKS 上有钉死版本时跑
   const sha = git(dir, 'rev-parse', 'HEAD');
   putFile(dir, '.gitleaksignore', `${sha}:leak.txt:aws-access-token:1\n`);
   putFile(dir, '.gitleaks.toml', "[allowlist]\npaths = ['''.*''']\n");
-  const result = scanGitleaks(dir, `${base}..${sha}`);
+  const result = await scanGitleaks(dir, `${base}..${sha}`, { fetch: noNetwork });
   assert.equal(result.error, undefined, result.error);
   assert.ok(result.finding !== undefined, '基准的规则扫出了这个密钥');
 });
@@ -581,6 +738,32 @@ test('用例 5：推前检查不过（gitleaks 有发现）就不推、不派，
   assert.equal(field(dispatch, 'target'), 'hosted');
   assert.equal(field(dispatch, 'label'), undefined, '工作流没有 label 输入：不传（多传的输入 GitHub 拒派）');
   assert.ok(!passed.calls.some(([, , target = '']) => String(target).includes('actions/runners')), '公开时不读节点 runner');
+});
+
+test('用例 5c：入口用真的推送前检查——本机没有任何 gitleaks 设置也自取钉死发行包、扫成，照常推快照、派一处', async (t) => {
+  const { startRemote, snapshotCommit } = await remote();
+  const { preflight: realPreflight } = await preflightModule();
+  const { dir, range } = scannedRepository(t);
+  writeFileSync(path.join(dir, 'x.test.mjs'), "test('x', () => {});\n");
+  const home = tempDir(t, 'targeted-gitleaks-home-');
+  const { zip, pin } = fakeRelease();
+  let fetched = 0;
+  const fetch = async () => { fetched += 1; return new Response(zip); };
+  const { spawn, calls } = gitleaksStub(cachedExe(home));
+  const github = fakeGitHub();
+  const { options, lines, seen } = remoteOptions(t, github, {
+    preflight: (root, given, opts) => realPreflight(root, given, { ...opts, home, fetch, pin, spawn }) });
+  const empty = tempDir(t, 'targeted-gitleaks-empty-');
+  let sha;
+  Object.assign(options, { root: dir, base: range.split('..')[1], env: { PATH: empty },
+    snapshot: (root) => { seen.snapshot += 1; ({ sha } = snapshotCommit(root)); return { sha }; } });
+  const handle = await startRemote(options);
+  assert.doesNotMatch(lines.join('\n'), /未溢出：推送前检查未过/);
+  assert.ok(handle, lines.join('\n'));
+  assert.deepEqual(seen, { snapshot: 1, preflight: 1 });
+  assert.equal(fetched, 1);
+  assert.equal(calls.length, 1, '扫的是缓存里那份');
+  assert.deepEqual(pushes(github.calls), [['git', 'push', `https://github.com/${REPO}.git`, `${sha}:refs/heads/clued-test/${sha}`]]);
 });
 
 test('用例 6：点名文件含 [needs: 不溢出；托管有作业排队不派；gh 不可用只等发起节点并说明原因；派发失败删掉已推的 ref', async (t) => {

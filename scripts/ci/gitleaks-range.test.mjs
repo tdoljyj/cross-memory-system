@@ -4,7 +4,7 @@
 // gate, on the pull request's head), no longer clued-required-tests.yml's.
 //
 // A stub gitleaks (git log -p over the same log options, ERR and exit 0 when git fails, as 8.30.1 does) runs everywhere;
-// the pinned 8.30.1 binary runs too where it is installed (GITLEAKS, or the Windows hosts' D:/w/tools copy).
+// the pinned 8.30.1 binary runs too where it is cached (cachedGitleaks in push-preflight.mjs: the one source, never fetched here).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cachedGitleaks } from './push-preflight.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'gitleaks-range.sh');
@@ -32,9 +33,9 @@ function findBash() {
   return bash && existsSync(bash) ? bash : null;
 }
 const BASH = findBash();
-const GITLEAKS = [process.env.GITLEAKS, 'D:/w/tools/gitleaks-8.30.1/gitleaks.exe'].find((p) => p && existsSync(p)) || null;
+const GITLEAKS = cachedGitleaks();
 const noBash = BASH ? false : 'Git for Windows bash not found';
-const noGitleaks = !BASH ? noBash : (GITLEAKS ? false : 'pinned gitleaks 8.30.1 binary not installed here');
+const noGitleaks = !BASH ? noBash : (GITLEAKS ? false : 'pinned gitleaks 8.30.1 binary not in the cache here (push-preflight.mjs fetches it on first use)');
 
 const TMP = mkdtempSync(path.join(os.tmpdir(), 'gitleaks-range-'));
 test.after(() => rmSync(TMP, { recursive: true, force: true }));
