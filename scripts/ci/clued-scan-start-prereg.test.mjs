@@ -243,6 +243,12 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     assert.equal(rolesBefore.workflows[g4].sources[skip].length, 2);
     profileBefore.workflows[g4].accepted_sources = profileBefore.workflows[g4].accepted_sources.filter(x => x.workflow_blob !== skip);
     delete rolesBefore.workflows[g4].sources[skip];
+    // The one-shot-slot DOCKER_HOST G4 successor is one more later Source: drop it, bytes pinned first.
+    const slot = '167d55d8f1881126e4b91b9fd667af0c7c12eb76';
+    assert.equal(profileBefore.workflows[g4].accepted_sources.filter(x => x.workflow_blob === slot).length, 1);
+    assert.equal(rolesBefore.workflows[g4].sources[slot].length, 2);
+    profileBefore.workflows[g4].accepted_sources = profileBefore.workflows[g4].accepted_sources.filter(x => x.workflow_blob !== slot);
+    delete rolesBefore.workflows[g4].sources[slot];
     // The same step wiring in information-flow-e2e.yml is one more later Source: drop it, bytes pinned first.
     const ife2e = '.github/workflows/information-flow-e2e.yml', ifeSkip = '36d6741c86cf7f1e1658a201d900ed747bf1af94';
     assert.equal(profileBefore.workflows[ife2e].accepted_sources.filter(x => x.workflow_blob === ifeSkip).length, 1);
