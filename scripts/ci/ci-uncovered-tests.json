@@ -893,13 +893,5 @@
       "reason": "从没在必需检查里跑过，红绿未知；C4：逐个定，活的进套件，死的删"
     }
   ],
-  "platformGaps": [
-    {
-      "path": "apps/clued-cloud/tests/resource-center-daily-install.test.mjs",
-      "line": 103,
-      "platform": "win32",
-      "task": "2f404059-925f-4636-9605-d0c5d112256e",
-      "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；6174c09e 试迁 fleet-contract 在 win32 实跑为红：:115 中文经启动器 stdin 后乱码（得“涓枃”，期望“中文”），待修编码再迁"
-    }
-  ]
+  "platformGaps": []
 }

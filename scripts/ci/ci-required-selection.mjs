@@ -230,8 +230,10 @@ export const SUITES = {
       'apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs', 'apps/clued-cloud/tests/pg-cluster-pgctl-db.test.mjs',
       // The Windows installer against the real maintenance RPC (2f404059): only a win32 suite runs it.
       'apps/clued-cloud/tests/fleet-installer-windows-db.test.mjs', 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs',
-      // The Windows-only cases of two files that also run on Linux (6174c09e): they run here as whole files, skipping nothing on win32.
-      'scripts/ci/clued-independent-supervisor.test.mjs', 'scripts/runner/qualify-work-handover.test.mjs'],
+      // The Windows-only cases of two files that also run on Linux (6174c09e, 7b868409): they run here as whole files, skipping nothing on win32.
+      'scripts/ci/clued-independent-supervisor.test.mjs', 'scripts/runner/qualify-work-handover.test.mjs',
+      // The daily launcher's UTF-8 stdin case (7b868409): the test runs the launcher template under pwsh, so only a win32 suite runs it; the template is its input.
+      'apps/clued-cloud/tests/resource-center-daily-install.test.mjs', 'apps/clued-cloud/scripts/install-resource-center-daily-runner.mjs'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
@@ -450,7 +452,8 @@ export const SUITE_COMMANDS = {
   // Windows start path (pg_ctl) they both stand on (PR-1), and the Windows installer's maintenance RPC cases (2f404059).
   'fleet-contract': [{ cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/fleet-node-contract-db.test.mjs',
     'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs', 'tests/fleet-installer-windows-db.test.mjs',
-    '../../scripts/ci/clued-independent-supervisor.test.mjs', '../../scripts/runner/qualify-work-handover.test.mjs'] }],
+    '../../scripts/ci/clued-independent-supervisor.test.mjs', '../../scripts/runner/qualify-work-handover.test.mjs',
+    'tests/resource-center-daily-install.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },
