@@ -129,7 +129,7 @@ test('actual provider cumulative one-commit preflight, canonical-to-synthetic ma
     const registrationJobs={total_count:2,jobs:[
       {id:300,name:'admission-gate',run_id:30,run_attempt:1,head_sha:main,status:'completed',conclusion:'success',
         started_at:'2026-10-14T15:59:10Z',completed_at:'2026-10-14T15:59:20Z'},
-      {id:301,name:'clued-handover-external2',run_id:30,run_attempt:1,head_sha:main,status:'completed',conclusion:'success',
+      {id:301,name:'whimwren-handover-external2',run_id:30,run_attempt:1,head_sha:main,status:'completed',conclusion:'success',
         started_at:'2026-10-14T15:59:20Z',completed_at:'2026-10-14T15:59:30Z',steps:[
           {name:'Execute declared source-only or actual External2 path',status:'completed',conclusion:'success',
             started_at:'2026-10-14T15:59:21Z',completed_at:'2026-10-14T15:59:29Z'}]}]};

@@ -73,6 +73,16 @@
             "job_id": "untrusted-hosted",
             "definition_sha256": "0b4b7f4642e45a54752c012d0794610c64b99612891d6af79e1b2b279176094b"
           }
+        ],
+        "3c36e3128fa5e7acd44224195f3c8330906edb7b": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "36c07647b819fe0ed3aa4059e8db37373626b3d50c1fe19e7470a02f7af45237"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "b1b320f1ace563fc87f779da0a318b865f6658c8a39b21ab5d569d1cb0488ee8"
+          }
         ]
       }
     },
@@ -3922,13 +3932,13 @@
   "native617_pending_sources": [
     {
       "file": ".github/workflows/whimwren-native617-admission-dispatch.yml",
-      "workflow_blob": "ea80846707900a19c30fd8a30aee26ba41b63ea8",
+      "workflow_blob": "b0c3a06ac83318d4c43f7cfd3fceb7388dc9da70",
       "roles": [
         {
           "job_id": "admit",
-          "definition_sha256": "78f119b6619fe4dc84627dc223012f009b2a0c4016c16dd4580fa92b686a6e92",
+          "definition_sha256": "94bc87bb48d731b8180e9f5fe9b3c76e37c6170efb3d9c9ee15a6d9680320120",
           "definition": {
-            "name": "clued-native617-admission-dispatch",
+            "name": "whimwren-native617-admission-dispatch",
             "needs": "admission-gate",
             "if": "needs.admission-gate.outputs.admitted == 'true' && (github.ref == 'refs/heads/main')",
             "runs-on": [
@@ -3999,13 +4009,13 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-external-qualification.yml",
-      "workflow_blob": "9ae1bd9ed4b84e1f119ef679c41ad6b58360718f",
+      "workflow_blob": "68085ff902c1fd662c21372348fd03b62036393b",
       "roles": [
         {
           "job_id": "qualify",
-          "definition_sha256": "6ba7aa09db5d3dd7789596ea5f2b59834397eac3f1f1be3d8438fca4ae948101",
+          "definition_sha256": "f12c05d1be3f71c20af5589087cb90e03c293da6303ca53c629730fb7d800cc1",
           "definition": {
-            "name": "clued-handover-external2",
+            "name": "whimwren-handover-external2",
             "needs": "admission-gate",
             "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request' &&\n  github.event.pull_request.head.repo.full_name == github.repository &&\n  github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n (github.event_name == 'workflow_dispatch' &&\n  github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
             "runs-on": [

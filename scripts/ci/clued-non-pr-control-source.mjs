@@ -33,15 +33,15 @@ export const NON_PR_CONTROL_FILES=freeze({
   },
   ".github/workflows/whimwren-native617-admission-dispatch.yml": {
     "family": "disabled_native617_dispatch",
-    "workflow_blob": "ea80846707900a19c30fd8a30aee26ba41b63ea8",
-    "source_sha256": "80cf1086e5423b1caec7ba7911643fbb18872bfeb490338a320a7a9639e95654",
-    "workflow_definition_sha256": "bc1f00ffc96caec49140f06026a83f588ab5f0c8ad154ec58f8536ddf2f64675",
+    "workflow_blob": "b0c3a06ac83318d4c43f7cfd3fceb7388dc9da70",
+    "source_sha256": "55c86845ec1260feefdf82eaae869f99fafd72b1917e5099fe9bf6c58a8e7b9b",
+    "workflow_definition_sha256": "9e3c85d980460f5f9e23ba894eed37f9e9b6eeb4214823d1b45e445225f8aa54",
     "triggers": [
       "workflow_dispatch"
     ],
     "roles": {
       "admission-gate": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
-      "admit": "78f119b6619fe4dc84627dc223012f009b2a0c4016c16dd4580fa92b686a6e92"
+      "admit": "94bc87bb48d731b8180e9f5fe9b3c76e37c6170efb3d9c9ee15a6d9680320120"
     }
   },
   ".github/workflows/whimwren-runner-isolation-probe.yml": {
