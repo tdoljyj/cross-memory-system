@@ -32,10 +32,11 @@
    "batch": null,
    "files": [
     "archive/artifacts/**",
-    "artifacts/clued-two-level-snapshots/**"
+    "artifacts/clued-two-level-snapshots/**",
+    "artifacts/whimwren-two-level-snapshots/**"
    ],
    "token": ".*",
-   "reason": "已发布快照与验收证据，按原字节保存。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；其中 artifacts/clued-two-level-snapshots 是记忆发布的现行指针，挪不动，留在原处并保留本行，已报 Owner"
+   "reason": "已发布快照与验收证据，按原字节保存。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；记忆发布的快照和指针按 Owner 2027-01-01 定的改名挪到 artifacts/whimwren-two-level-snapshots，只换目录、字节不变；旧目录里剩下的两份随后挪"
   },
   {
    "id": "keep-memory",
@@ -85,6 +86,9 @@
    "files": [
     "apps/whimwren-cloud/supabase/rollback/20261231040000_whimwren_stored_names_v1.rollback.sql",
     "apps/whimwren-cloud/supabase/rollback/20270101170000_whimwren_one_switch_v1.rollback.sql",
+    "apps/whimwren-cloud/supabase/rollback/20270101200000_whimwren_drop_old_door_v1.rollback.sql",
+    "apps/whimwren-cloud/supabase/rollback/20270101210000_whimwren_train_key_v1.rollback.sql",
+    "apps/whimwren-cloud/tests/whimwren-b8-old-name-callers-db.test.mjs",
     "apps/whimwren-cloud/tests/whimwren-b8-resource-role-dual-db.test.mjs"
    ],
    "token": ".*",
@@ -1707,21 +1711,6 @@
    "reason": "历史回滚 SQL（记的是当时的旧环境名/旧 job 名）、一次性分支清理备份和日期欠账清单（列的是 archive 里旧路径）：都是历史事实，改了就没法照它回退或对上账"
   },
   {
-   "id": "keep-b8-pinned-snapshot-path",
-   "action": "keep",
-   "batch": null,
-   "files": [
-    "tests/test_p1_align_and_verify.py",
-    "tests/test_p2_verification_context.py",
-    "tests/test_p3_isolated_mirror.py",
-    "tests/test_v16_root_cutover.py",
-    "scripts/memory.py",
-    "scripts/sync-memory.py"
-   ],
-   "token": "clued-two-level-snapshots",
-   "reason": "记忆发布的现行指针路径 artifacts/clued-two-level-snapshots/ 挪不动（见 keep-artifacts）：测试和读写脚本都得按这个真实路径读"
-  },
-  {
    "id": "keep-b8-test-history-fixtures",
    "action": "keep",
    "batch": null,
@@ -1957,7 +1946,7 @@
     "scripts/memory.py"
    ],
    "token": "clued.two-level-five-view.snapshot",
-   "reason": "现行记忆快照 manifest 合同名：memory.py 用它严格校验 artifacts/clued-two-level-snapshots/current.json 指向的现行快照（跨端 Clued v1.6 合同 clued.two-level-five-view.snapshot，与外部 Clued 云服务/快照格式一致），改掉会直接报 manifest:contract 校验失败"
+   "reason": "现行记忆快照 manifest 合同名：memory.py 用它严格校验 artifacts/whimwren-two-level-snapshots/current.json 指向的现行快照（跨端 Clued v1.6 合同 clued.two-level-five-view.snapshot，与外部 Clued 云服务/快照格式一致），改掉会直接报 manifest:contract 校验失败"
   },
   {
    "id": "keep-b8-historical-manifest-filename",
@@ -2145,7 +2134,6 @@
    "batch": null,
    "files": [
     "work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs",
     "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/ci-principal.mjs",
     "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-workspaces.py",
     "work/actions-hosted-migration/independent-ci-v1/src/resident-v2/windows/FormalPublicBoundaryV2.cs",
@@ -2155,12 +2143,10 @@
     "work/actions-hosted-migration/independent-ci-v1/test/github-read-retry.test.mjs",
     "work/actions-hosted-migration/independent-ci-v1/test/job-v3.test.mjs",
     "work/actions-hosted-migration/independent-ci-v1/test/role-probe-watch.test.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/test/train-parallel-bisect.test.mjs",
-    "work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs",
     "work/actions-hosted-migration/independent-ci-v1/worker/formal-contract-placement-v2/container-entry.mjs"
    ],
-   "token": "(?:clued\\.independent-ci\\.ci-binding-pin/1|clued\\.independent-ci\\.job/2|clued\\.independent-ci\\.job/3|clued\\.merge-train/2)",
-   "reason": "参与哈希计算的域分隔符与 job ID 公式字面量：job id = sha256(JSON([clued.independent-ci.job/3, …])) 在 .mjs/.py/C# 四处独立实现，merge-train/2 与服务端 ci_train_batch_key_v2 批号公式对齐（测试注释明写用服务端公式对照），ci-binding-pin/1 用于已登记 tokenPinSha256 比对；clued.independent-ci.job/2 是拒收旧版 contract 的负例。改字会直接改变哈希值或让负例失效，须跨语言与数据库/节点协议版本同发，不能在本片单改"
+   "token": "(?:clued\\.independent-ci\\.ci-binding-pin/1|clued\\.independent-ci\\.job/2|clued\\.independent-ci\\.job/3)",
+   "reason": "参与哈希计算的域分隔符与 job ID 公式字面量：job id = sha256(JSON([clued.independent-ci.job/3, …])) 在 .mjs/.py/C# 四处独立实现，ci-binding-pin/1 用于已登记 tokenPinSha256 比对；clued.independent-ci.job/2 是拒收旧版 contract 的负例。改字会直接改变哈希值或让负例失效，须跨语言与数据库/节点协议版本同发，不能在本片单改"
   },
   {
    "id": "keep-b8-single-name-wire-contracts",

@@ -155,9 +155,10 @@ const RAW_EXEMPT_PREFIXES = [
   "apps/whimwren-cloud/supabase/migrations/", // history, never rewritten
   "apps/whimwren-cloud/supabase/ledger/",
   "apps/whimwren-cloud/supabase/production-schema/", // production catalog snapshot (role check constraint, migration-owned)
-  // B8-A1 已归档：这 3 棵树在 archive/ 下；artifacts/clued-two-level-snapshots 挪不动，留在原处照旧豁免。
+  // B8-A1 已归档：这 3 棵树在 archive/ 下；记忆发布的快照按原字节保存，正从 clued 目录挪到 whimwren 目录。
   "archive/artifacts/",
   "artifacts/clued-two-level-snapshots/",
+  "artifacts/whimwren-two-level-snapshots/",
   "archive/docs/execution-plans/",
   "archive/docs/clued-two-level-views/",
   "scripts/ci/fixtures/", // frozen profile snapshots

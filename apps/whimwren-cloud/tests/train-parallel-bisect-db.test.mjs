@@ -429,7 +429,7 @@ test('S4 无冲突批 round=1、批号与旧公式相同（固定已知批号对
     members: [{ pr: 7, headSha: 'b'.repeat(40), claimId: '00000007-2222-4333-8444-555555555555', fence: 3, epoch: 1 }] };
   const keyOf = async extra => (await d.one(d.admin, `select whimwren_private.ci_train_batch_key_v2(
     jsonb_populate_record(null::whimwren_private.ci_train_batches_v2,$1::jsonb)) k`, [JSON.stringify({ ...fixed, ...extra })])).k;
-  const FIXED_BATCH_DIGEST = 'b59f64c400465712566dc4a78c39130270f302612706f2f3b091a02d339fa21d';
+  const FIXED_BATCH_DIGEST = '02ce3bb21343c017ce1f0925f67cb0be0c99c8207fd43d89708f65c79a58077f';
   assert.equal(await keyOf({}), FIXED_BATCH_DIGEST, 'round 缺省（空）按 1');
   assert.equal(await keyOf({ round: 1 }), FIXED_BATCH_DIGEST);
   const client = { tenantId: fixed.user_id, projectId: fixed.project_id, repositoryId: 1, targetBranch: 'main', baseSha: fixed.base_sha,

@@ -33,9 +33,10 @@
     {
       "paths": [
         "archive/artifacts/**",
-        "artifacts/clued-two-level-snapshots/**"
+        "artifacts/clued-two-level-snapshots/**",
+        "artifacts/whimwren-two-level-snapshots/**"
       ],
-      "reason": "已发布快照与验收证据，字节被清单和收据钉住。B8-A1 已把 artifacts/**（除挪不动的记忆发布指针 artifacts/clued-two-level-snapshots/**）挪进 archive/artifacts/**"
+      "reason": "已发布快照与验收证据，字节被清单和收据钉住。记忆发布的快照和指针在 artifacts/whimwren-two-level-snapshots/**（旧目录 artifacts/clued-two-level-snapshots/** 里剩下的两份快照随后挪过去），其余在 archive/artifacts/**"
     },
     {
       "paths": [

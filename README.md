@@ -113,7 +113,7 @@ Generation 2 — Formal Production
 | `docs/` | 仓库仍需保留的工程文档与导航 |
 | `legacy/` | 历史兼容材料；不得作为当前入口或 Current Truth |
 
-`memory/` 的正式 Repository Snapshot 指针是 [`artifacts/clued-two-level-snapshots/current.json`](./artifacts/clued-two-level-snapshots/current.json)。它只表示**仓库当前发布的只读 Snapshot**，不代表在线 Canonical Current Truth。
+`memory/` 的正式 Repository Snapshot 指针是 [`artifacts/whimwren-two-level-snapshots/current.json`](./artifacts/whimwren-two-level-snapshots/current.json)。它只表示**仓库当前发布的只读 Snapshot**，不代表在线 Canonical Current Truth。
 
 ## Where to Start / 从哪里开始
 

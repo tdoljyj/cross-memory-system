@@ -240,7 +240,7 @@ class ManifestBoundaryRegression(unittest.TestCase):
         self.target.parent.mkdir()
         shutil.copytree(ROOT / "memory", self.target)
         self.backup_root = self.root / "backups"
-        self.current_pointer = ROOT / "artifacts" / "clued-two-level-snapshots" / "current.json"
+        self.current_pointer = ROOT / "artifacts" / "whimwren-two-level-snapshots" / "current.json"
         self.pointer_before = hashlib.sha256(self.current_pointer.read_bytes()).hexdigest()
         self.target_before = tree_digest(self.target)
         manifest = json.loads((self.fixture_repo / "memory" / "manifest.json").read_text(encoding="utf-8"))

@@ -404,7 +404,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   // round appended only past 1; a key an earlier batch already took (here every batch made before: they are voided or landed and gone)
   // is taken again at round+1. Computed here, not with the client's trainBatchKey, so the world keeps the server's keys whatever the
   // client does.
-  const batchKey = (baseSha, members, round = 1) => digest(['clued.merge-train/2', 'batch', SCOPE.tenantId, SCOPE.projectId,
+  const batchKey = (baseSha, members, round = 1) => digest(['whimwren.merge-train/2', 'batch', SCOPE.tenantId, SCOPE.projectId,
     SCOPE.repositoryId, SCOPE.targetBranch, baseSha, members.map(({ pr, headSha, claimId, fence, epoch }) => [pr, headSha, claimId, fence, epoch]),
     serverSource, POLICY, ...(round > 1 ? [round] : [])]);
   const takenKeys = new Set();

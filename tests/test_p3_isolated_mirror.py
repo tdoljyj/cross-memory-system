@@ -130,7 +130,7 @@ def make_capsule(
     }
     manifest_path = memory / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    pointer = root / "artifacts" / "clued-two-level-snapshots" / "current.json"
+    pointer = root / "artifacts" / "whimwren-two-level-snapshots" / "current.json"
     pointer.parent.mkdir(parents=True, exist_ok=True)
     pointer.write_text(json.dumps({
         "snapshot_version": snapshot,
@@ -153,7 +153,7 @@ def context_for(capsule: Path, remote_head: str, repository_root: Path | None = 
     return RequestVerificationContext(
         "REPO_IMPLEMENT",
         repository_root=repository_root or capsule,
-        pointer_path=capsule / "artifacts" / "clued-two-level-snapshots" / "current.json",
+        pointer_path=capsule / "artifacts" / "whimwren-two-level-snapshots" / "current.json",
         version_path=capsule / "VERSION",
         remote_head=remote_head,
         endpoint_trust=EndpointTrust.load(capsule / "config" / "whimwren-endpoint-trust.json"),
@@ -611,7 +611,7 @@ class F32CrashRecoveryStateMachine(TempFixture):
             ).stdout,
             "index": hashlib.sha256(index.read_bytes()).hexdigest(),
             "manifest": sha256_file(ROOT / "memory" / "manifest.json"),
-            "pointer": sha256_file(ROOT / "artifacts" / "clued-two-level-snapshots" / "current.json"),
+            "pointer": sha256_file(ROOT / "artifacts" / "whimwren-two-level-snapshots" / "current.json"),
             "implementation": sha256_file(ROOT / "isolated_mirror.py"),
         }
 

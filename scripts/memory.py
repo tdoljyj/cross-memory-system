@@ -28,7 +28,7 @@ from verification_context import (
 
 REPO = Path(__file__).resolve().parent.parent
 MEMORY = REPO / "memory"
-CURRENT_POINTER = REPO / "artifacts" / "clued-two-level-snapshots" / "current.json"
+CURRENT_POINTER = REPO / "artifacts" / "whimwren-two-level-snapshots" / "current.json"
 ENDPOINT_TRUST_CONFIG = REPO / "config" / "whimwren-endpoint-trust.json"
 REQUIRED_GLOBAL = ("state.md", "task.md", "decision.md", "archive.md", "log.md")
 LEGACY_ROOT_NAMES = {
@@ -171,7 +171,7 @@ def cmd_doctor(args) -> int:
     if context is not None:
         sources = context.source_envelope(
             boundary="repository_snapshot",
-            sources_read=("memory/manifest.json", "artifacts/clued-two-level-snapshots/current.json"),
+            sources_read=("memory/manifest.json", "artifacts/whimwren-two-level-snapshots/current.json"),
             source_versions=(manifest["snapshot_version"], manifest["canonical_version"]),
             freshness="historical",
             degraded_reason=None,
@@ -202,7 +202,7 @@ def cmd_status(args) -> int:
     if context is not None:
         sources = context.source_envelope(
             boundary="repository_snapshot",
-            sources_read=("memory/manifest.json", "artifacts/clued-two-level-snapshots/current.json"),
+            sources_read=("memory/manifest.json", "artifacts/whimwren-two-level-snapshots/current.json"),
             source_versions=(manifest["snapshot_version"], manifest["canonical_version"]),
             freshness="historical",
             degraded_reason=None,
@@ -313,7 +313,7 @@ def cmd_recall(args) -> int:
             boundary="repository_snapshot",
             sources_read=(
                 "memory/manifest.json",
-                "artifacts/clued-two-level-snapshots/current.json",
+                "artifacts/whimwren-two-level-snapshots/current.json",
                 *(t1_plan.sources_read if t1_plan else (p.relative_to(REPO).as_posix() for p in paths)),
             ),
             source_versions=(manifest["snapshot_version"], manifest["canonical_version"]),

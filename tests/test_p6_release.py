@@ -32,13 +32,13 @@ ALLOWED_PREFIXES = ("archive/artifacts/clued-validation/p6/",)
 FORBIDDEN_PREFIXES = (
     "memory/",
     "archive/artifacts/clued-validation/p5/",
-    "artifacts/clued-two-level-snapshots/published/",
+    "artifacts/whimwren-two-level-snapshots/published/",
     "apps/whimwren-cloud/supabase/migrations/",
 )
 FORBIDDEN_EXACT = {
     "VERSION",
     ".openai/hosting.json",
-    "artifacts/clued-two-level-snapshots/current.json",
+    "artifacts/whimwren-two-level-snapshots/current.json",
 }
 
 

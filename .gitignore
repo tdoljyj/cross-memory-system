@@ -14,7 +14,7 @@ __pycache__/
 .gate-t0-workspace/
 .truth-state/
 .sites-runtime/
-artifacts/clued-two-level-snapshots/m2/runtime/
+artifacts/whimwren-two-level-snapshots/m2/runtime/
 .k2-postgres/
 .k2-backups/
 /work-*.json

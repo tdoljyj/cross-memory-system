@@ -1,7 +1,7 @@
 // Whimwren rename B8, the callers of the dropped old names: on the full migration chain (B8 included) every piece of
 // SQL the release and maintenance scripts generate runs as it is, the upgrader's grant-client still passes the Grant
 // door, now by its new name, and the execution_current read answers under the new name. The same database holds no old
-// schema, no old view and one old function: the door's alias, which the sealed node package before this one still calls.
+// schema, no old view and no old function.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -14,6 +14,9 @@ import { buildPreflightSql, buildCutoverSql, GOOGLE_CLIENT_ID, OLD_CALLBACK, NEW
   from '../scripts/storage-google-redirect-cutover.mjs';
 import { grantClient, DOOR_RPC } from '../../../work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
 import { executionEpochCurrent } from '../../../scripts/ci/whimwren-work-admission.mjs';
+import { batchOf, drill, landReadyBatch } from './merge-train-rollout-db.test.mjs';
+import { trainHeadWorkKey, trainLandingSlotKey }
+  from '../../../work/actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs';
 
 // raw-binding-grants: the one Binding inserted here comes after schedulingFixture(), which calls allowRawTestBindings.
 // issuer-credentials: the one storage app row has execution_enabled=false and only the redirect-cutover SQL reads and moves
@@ -29,11 +32,10 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
   const { admin } = f;
   const one = async (text, values) => (await admin.query(text, values)).rows[0];
 
-  await t.test('no old schema, no old view, and one old function: the Grant door alias', async () => {
+  await t.test('no old schema, no old view and no old function', async () => {
     assert.deepEqual((await admin.query(`select nspname from pg_namespace
       where nspname in ('clued_private', 'clued_watchdog', 'clued_storage_source')`)).rows, []);
-    assert.deepEqual((await admin.query(`select oid::regprocedure::text f from pg_proc where proname like 'clued\\_%'`)).rows
-      .map((r) => r.f), ['clued_owner_grant_door_consume_v1(text,jsonb)']);
+    assert.deepEqual((await admin.query(`select oid::regprocedure::text f from pg_proc where proname like 'clued\\_%'`)).rows, []);
     assert.equal((await one(`select count(*)::int n from pg_class where relkind in ('v', 'm') and relname like 'clued\\_%'`)).n, 0);
   });
 
@@ -149,4 +151,115 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
     assert.deepEqual(await state(), { gateway: false, names: false });
     assert.equal(await bodies(), switched, 'every function body is the switched one again');
   });
+});
+
+// Whimwren rename, the last two database names (20270101200000, 20270101210000): the Grant door's earlier name is gone,
+// and the merge train key is derived from whimwren.merge-train/2 by the CI and the database alike. Existing work keys
+// and landing slots are derived anew, an open batch is invalidated and its member forms a new one, an unsettled landing
+// stops the file, and each rollback file brings the earlier state back, after which the migration applies again.
+const DOOR = '20270101200000_whimwren_drop_old_door_v1';
+const TRAIN_MIGRATION = '20270101210000_whimwren_train_key_v1';
+const read = (path) => fs.readFile(new URL(`../supabase/${path}`, import.meta.url), 'utf8');
+const earlierKey = (...parts) => crypto.createHash('sha256').update(JSON.stringify(['clued.merge-train/2', ...parts])).digest('hex');
+
+async function run(admin, sql) {
+  try { await admin.query(sql); } catch (error) { await admin.query('rollback'); throw error; }
+}
+const migrate = async (admin, name) => run(admin, `begin;\n${await read(`migrations/${name}.sql`)}\ncommit;`);
+const rollBack = async (admin, name) => run(admin, await read(`rollback/${name}.rollback.sql`));
+
+test('the Grant door keeps one name; the rollback brings the forwarder back with its grant', async (t) => {
+  const d = await drill(t);
+  const doors = async () => (await d.admin.query(`select proname, prosecdef, prosrc, proacl::text acl from pg_proc
+    where pronamespace = 'public'::regnamespace and proname like '%owner_grant_door_consume_v1' order by proname`)).rows;
+  const now = await doors();
+  assert.deepEqual(now.map((row) => row.proname), ['whimwren_owner_grant_door_consume_v1']);
+  await rollBack(d.admin, DOOR);
+  const back = await doors();
+  assert.deepEqual(back.map((row) => row.proname), ['clued_owner_grant_door_consume_v1', 'whimwren_owner_grant_door_consume_v1']);
+  assert.deepEqual([back[0].prosecdef, back[0].prosrc], [false, 'select public.whimwren_owner_grant_door_consume_v1($1,$2)']);
+  assert.deepEqual((await d.admin.query(`select r.rolname, has_function_privilege(r.rolname,
+      'public.clued_owner_grant_door_consume_v1(text,jsonb)', 'execute') may
+    from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role') order by 1`)).rows,
+  [{ rolname: 'anon', may: true }, { rolname: 'authenticated', may: false }, { rolname: 'service_role', may: false }]);
+  await migrate(d.admin, DOOR);
+  assert.deepEqual(await doors(), now);
+  // A body of its own under that name is never dropped.
+  await d.admin.query(`create function public.clued_owner_grant_door_consume_v1(text, jsonb) returns jsonb language sql
+    as $$select '{}'::jsonb$$`);
+  await assert.rejects(migrate(d.admin, DOOR), /whimwren_drop_old_door_not_a_forwarder/);
+  await d.admin.query('drop function public.clued_owner_grant_door_consume_v1(text, jsonb)');
+});
+
+test('the train key moves both ways with its rows, and the queue goes on with the new key', async (t) => {
+  const d = await drill(t);
+  const { admin, keyScope } = d;
+  const fields = Object.values({ a: keyScope.tenantId, b: keyScope.projectId, c: keyScope.repositoryId, d: keyScope.targetBranch });
+  const works = async () => (await admin.query(`select work_key, pr::int pr, head_sha "headSha", action, state
+    from whimwren_private.ci_train_work_v2 order by pr, head_sha, action`)).rows;
+  const batches = async () => (await admin.query(`select batch_id, state, receipt_id from whimwren_private.ci_train_batches_v2
+    order by state desc`)).rows;
+  const slots = async () => (await admin.query('select landing_slot_key, state from whimwren_private.ci_train_landing_v2')).rows;
+  const label = async () => (await d.one(admin, `select case when strpos(prosrc, 'whimwren.merge-train/2') > 0 then 'whimwren'
+    when strpos(prosrc, 'clued.merge-train/2') > 0 then 'clued' end value from pg_proc
+    where oid = 'whimwren_private.ci_train_key_v2(jsonb)'::regprocedure`)).value;
+  const assertKeys = async (name) => {
+    assert.equal(await label(), name);
+    const rows = await works();
+    assert.ok(rows.length >= 2, `${rows.length} work rows`);
+    for (const row of rows) assert.equal(row.work_key, name === 'whimwren' ? trainHeadWorkKey({ ...keyScope, ...row })
+      : earlierKey('head', ...fields, row.pr, row.headSha, row.action), row.action);
+    for (const row of await slots()) assert.equal(row.landing_slot_key, name === 'whimwren' ? trainLandingSlotKey(keyScope)
+      : earlierKey('landing-slot', ...fields));
+    return rows.map(({ pr, headSha, action, state }) => ({ pr, headSha, action, state }));
+  };
+
+  const node = await d.addNode('rename-train-key');
+  const subject = d.head();
+  await d.authorize(subject);
+  await d.enableV2();
+  const first = await d.joinAndStage(node, subject);
+  assert.equal(first.state, 'waiting_checks');
+  const work = await assertKeys('whimwren');
+
+  // An open batch: invalidated with a receipt; the queued member and its state stay.
+  await rollBack(admin, TRAIN_MIGRATION);
+  assert.deepEqual(await assertKeys('clued'), work);
+  const [dropped] = await batches();
+  assert.deepEqual([dropped.batch_id, dropped.state], [first.batchId, 'invalidated']);
+  assert.deepEqual((await d.one(admin, `select operation from public.whimwren_audit_receipts where id = $1`,
+    [dropped.receipt_id])).operation, 'ci_train_batch_cleanup');
+  await migrate(admin, TRAIN_MIGRATION);
+  assert.deepEqual(await assertKeys('whimwren'), work);
+  await migrate(admin, TRAIN_MIGRATION);
+  assert.deepEqual(await assertKeys('whimwren'), work, 'a second run changes nothing');
+
+  // The same member forms, checks and lands a new batch.
+  const second = await d.stage(node, subject, { baseSha: d.sha('main moved on') });
+  const acquired = await d.command(node, 'batch_acquire', { batchId: second.batchId });
+  await landReadyBatch(d, node, acquired, second);
+  assert.deepEqual(batchOf(acquired).batchId, second.batchId);
+  const landed = await assertKeys('whimwren');
+  assert.deepEqual((await batches()).map((row) => row.state), ['invalidated', 'completed']);
+  assert.equal((await slots()).length, 1);
+
+  // A landing that has not settled stops the file and changes nothing.
+  for (const state of ['reserved', 'sent', 'unknown']) {
+    await admin.query('update whimwren_private.ci_train_landing_v2 set state = $1', [state]);
+    await assert.rejects(rollBack(admin, TRAIN_MIGRATION), /whimwren_train_key_rollback_landing_under_way/);
+  }
+  assert.deepEqual(await assertKeys('whimwren'), landed);
+  await admin.query("update whimwren_private.ci_train_landing_v2 set state = 'settled'");
+  await rollBack(admin, TRAIN_MIGRATION);
+  assert.deepEqual(await assertKeys('clued'), landed);
+  await admin.query("update whimwren_private.ci_train_landing_v2 set state = 'unknown'");
+  await assert.rejects(migrate(admin, TRAIN_MIGRATION), /whimwren_train_key_landing_under_way/);
+  assert.equal(await label(), 'clued');
+
+  // A landed batch whose claims were not released yet is completed.
+  await admin.query("update whimwren_private.ci_train_landing_v2 set state = 'settled'");
+  await admin.query("update whimwren_private.ci_train_batches_v2 set state = 'landed' where batch_id = $1", [second.batchId]);
+  await migrate(admin, TRAIN_MIGRATION);
+  assert.deepEqual(await assertKeys('whimwren'), landed);
+  assert.deepEqual((await batches()).map((row) => row.state), ['invalidated', 'completed']);
 });
