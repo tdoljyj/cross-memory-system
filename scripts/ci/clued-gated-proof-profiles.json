@@ -9,7 +9,7 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "443c040229bdaff18f2e35d60408f623a110207fbab1466d375c2ef6f95c30ec",
+      "source_sha256": "e31213571e6a5d28b85eba89cba7909d5a6318b2590412828ea08b0665228047",
       "source_yaml_lines": [
 "name: whimwren-native617-admission-dispatch",
 "run-name: admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}",
@@ -119,7 +119,7 @@
 "          ADMIT_CLAIM_ID: ${{ inputs.claim_id }}",
 "          ADMIT_SCOPE: ${{ inputs.scope }}",
 "          CLUED_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}",
-"          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
+"          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
 "          GITHUB_TOKEN: ${{ github.token }}",
 "        run: node scripts/ci/clued-work-admission.mjs --mode dispatch-admit",
 "      - name: Export the closed local natural R9 packet",
@@ -135,7 +135,7 @@
 "          retention-days: 90",
 ""
       ],
-      "workflow_blob": "640630d4a94e85bef7f2ab6bf01e1580645425f3",
+      "workflow_blob": "1bd524d2770bfcd8974aa9b27891633f72465318",
       "workflow_definition": {
         "jobs": {
           "admission-gate": {
@@ -228,7 +228,7 @@
                   "ADMIT_REF": "${{ inputs.ref }}",
                   "ADMIT_SCOPE": "${{ inputs.scope }}",
                   "ADMIT_WORKFLOW": "${{ inputs.workflow }}",
-                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
+                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
                   "CLUED_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
                   "GITHUB_TOKEN": "${{ github.token }}"
                 },

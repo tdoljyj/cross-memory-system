@@ -401,7 +401,7 @@
                 "ADMIT_REF": "${{ inputs.ref }}",
                 "ADMIT_SCOPE": "${{ inputs.scope }}",
                 "ADMIT_WORKFLOW": "${{ inputs.workflow }}",
-                "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
+                "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
                 "CLUED_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
                 "GITHUB_TOKEN": "${{ github.token }}"
               },
@@ -427,7 +427,7 @@
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "61906f42205cc5bfb27fdd4209afee0a9305e3a1a6e11681c6fed12f7ad1ab54",
+        "definition_sha256": "83e38ba60320fad3cea58c4b9923ae2671786b3bdb96fad7c4b457bab2bee5ef",
         "job_id": "admit"
       }
     ],
@@ -1689,7 +1689,7 @@
     },
     ".github/workflows/whimwren-native617-admission-dispatch.yml": {
       "family": "disabled_native617_dispatch",
-      "source_sha256": "443c040229bdaff18f2e35d60408f623a110207fbab1466d375c2ef6f95c30ec",
+      "source_sha256": "e31213571e6a5d28b85eba89cba7909d5a6318b2590412828ea08b0665228047",
       "source_yaml_lines": [
         "name: whimwren-native617-admission-dispatch",
         "run-name: admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}",
@@ -1799,7 +1799,7 @@
         "          ADMIT_CLAIM_ID: ${{ inputs.claim_id }}",
         "          ADMIT_SCOPE: ${{ inputs.scope }}",
         "          CLUED_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}",
-        "          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
+        "          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
         "          GITHUB_TOKEN: ${{ github.token }}",
         "        run: node scripts/ci/clued-work-admission.mjs --mode dispatch-admit",
         "      - name: Export the closed local natural R9 packet",
@@ -1815,7 +1815,7 @@
         "          retention-days: 90",
         ""
       ],
-      "workflow_blob": "640630d4a94e85bef7f2ab6bf01e1580645425f3",
+      "workflow_blob": "1bd524d2770bfcd8974aa9b27891633f72465318",
       "workflow_definition": {
         "jobs": {
           "admission-gate": {
@@ -1908,7 +1908,7 @@
                   "ADMIT_REF": "${{ inputs.ref }}",
                   "ADMIT_SCOPE": "${{ inputs.scope }}",
                   "ADMIT_WORKFLOW": "${{ inputs.workflow }}",
-                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
+                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}",
                   "CLUED_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
                   "GITHUB_TOKEN": "${{ github.token }}"
                 },
@@ -1977,7 +1977,7 @@
         },
         "run-name": "admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}"
       },
-      "workflow_definition_sha256": "23e008ce6c75e1780cb48e0fae6f11b0750326e349fcdf1725f661dd33f102ea"
+      "workflow_definition_sha256": "6dd6feb5f9fdd4ee7d9c5c4339b6fca4381324bb49877e1c8675f404f0f8bcf1"
     },
     ".github/workflows/whimwren-runner-isolation-probe.yml": {
       "family": "runner_isolation_probe",

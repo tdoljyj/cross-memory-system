@@ -6,11 +6,11 @@ import {assertControllerIdentity} from './clued-merge-reconcile-host.mjs';
 import {readReconcileActivation} from './clued-merge-reconcile-gate.mjs';
 import {cloudAppDir} from './cloud-app.mjs';
 
-export const SOURCE_FILE='scripts/ci/clued-merge-reconcile-source.json';
+export const SOURCE_FILE='scripts/ci/whimwren-merge-reconcile-source.json';
 export const WORKFLOW_FILE='.github/workflows/whimwren-merge-reconcile.yml';
 export const SOURCE_SCHEMA='clued.merge-reconcile-source/1';
-export const FIXED_WORKFLOW_SHA256='265121a422754639e842f9fb8811cba97815064b61687a51ed5fdfb7050667fd';
-export const FIXED_ROLE_SHA256='7840a16021e676eed0baba6dd9b3f8f2fea2745e2384ee77c61cfb15cc65952c';
+export const FIXED_WORKFLOW_SHA256='a7a952069fe415c17837da5f149db3981c3dad8f3f0846524fb5618c36c7af51';
+export const FIXED_ROLE_SHA256='46c96d8c8a8fe1391a96f30b082f62fcb5b5c91623111d6086257702b6cc1240';
 export const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const fail=(reason='invalid registration')=>{throw Error('MERGE_RECONCILE_SOURCE_UNQUALIFIED: '+reason);};
 export const canonical=x=>Array.isArray(x)?x.map(canonical):x!==null&&typeof x==='object'?

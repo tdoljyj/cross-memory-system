@@ -105,7 +105,7 @@ jobs:
       - name: Verify the work claim with Whimwren and summarize applicable workflows
         id: admit
         env:
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
           # Merge Admission v0.1 §4: the Owner's global state (normal when
           # unset, efficiency, frozen; any other value is frozen). The rules
           # come from config/merge-admission-policy.json of this checkout.
@@ -134,7 +134,7 @@ jobs:
           # in the check's title ("ADMITTED [normal · code · reruns 0]").
           ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}
           ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_TOKEN || secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
