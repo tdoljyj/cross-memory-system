@@ -92,7 +92,7 @@ function inspect(kind, location, target, code, detail) {
 // The bootstrap's window-lane cache (bootstrap.ps1 Get-PrereqCacheRoot): <root>\<sha256>\<file name>, kept across runs. Publish fetches
 // into the same directory, so a machine fetches a pinned file once, whichever of the two needs it first. The elevated lanes' cache is
 // admin-only (the hard-link source of elevated installs) and stays theirs: publish never elevates.
-export const PREREQ_CACHE_ROOT = 'C:\\ProgramData\\CluedBootstrap\\prereq';
+export const PREREQ_CACHE_ROOT = 'C:\\ProgramData\\WhimwrenBootstrap\\prereq';
 // The guarded prereq step's cache root override (task e4117208 T4): CLUED_FLEET_PREREQ_CACHE_ROOT, honoured only when its real
 // location is under the real temp dir (a rehearsal's override). Unset or empty: null, and PREREQ_CACHE_ROOT stands. A value that
 // cannot be had, or whose real location falls outside (a link under the temp dir pointing out included), is null too: a
@@ -253,7 +253,7 @@ export async function checkCandidatePrerequisites(manifest, directory, pins, { a
     const { members, longest } = inspect(kind, location, key === 'node' ? 'node.exe' : '',
       'PREPARE_PREREQ_ARCHIVE_REFUSED', { field: key, asset });
     if (kind === 'zip') {
-      const cacheRoot = key === 'node' ? 'C:\\ProgramData\\CluedBootstrap\\tools' : 'C:\\ProgramData\\CluedBootstrapTools';
+      const cacheRoot = key === 'node' ? 'C:\\ProgramData\\WhimwrenBootstrap\\tools' : 'C:\\ProgramData\\WhimwrenBootstrapTools';
       const prefix = cacheRoot + '\\' + key + '-' + item.sha256 + '.p-00000000\\';
       check(longest > 0 && longest <= item.maxEntryPathLength && prefix.length + Math.max(item.maxEntryPathLength, '.bootstrap-complete'.length) <= 259,
         'PREPARE_PREREQ_ZIP_PATH_REFUSED', { field: key, asset, longest, declared: item.maxEntryPathLength });

@@ -1164,7 +1164,7 @@ Record 'companion-facts' $true ('passwordExpires=' + $(if ($ownerUser -and $owne
 # M5-b (ADR 0023): on a node whose companion runs as its own account (install\companion-account.json; absent elsewhere).
 $companionAccountRecord = try { Read-CompanionAccountRecord $Root $Node } catch { 'COMPANION_ACCOUNT_RECORD_REFUSED' }
 $reinstallVerify = Join-Path $PSScriptRoot 'fleet-reinstall-interactive.ps1'
-if ([IO.Directory]::Exists('C:\ProgramData\CluedFleetDelivery') -or $receipt.PSObject.Properties['fleetReinstallEntrySha256']) {
+if ([IO.Directory]::Exists('C:\ProgramData\WhimwrenFleetDelivery') -or $receipt.PSObject.Properties['fleetReinstallEntrySha256']) {
   $reinstallProblem = try {
     . $reinstallVerify
     $operator = if ($companionAccountRecord -and $companionAccountRecord -isnot [string]) { [string]$companionAccountRecord.operatorSid } else { $companionOwnerSid }

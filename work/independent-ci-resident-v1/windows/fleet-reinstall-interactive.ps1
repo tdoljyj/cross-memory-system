@@ -17,7 +17,7 @@ function Get-NodeBrand([string]$path) {
 }
 # The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
 $Brand = Get-NodeBrand $PSCommandPath
-$FleetDeliveryRoot = 'C:\ProgramData\CluedFleetDelivery'
+$FleetDeliveryRoot = 'C:\ProgramData\WhimwrenFleetDelivery'
 $FleetResidentRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $FleetReinstallTask = NodeName 'WhimwrenCIFleetReinstall' $Brand
 $FleetReinstallFolder = NodeName 'Whimwren' $Brand

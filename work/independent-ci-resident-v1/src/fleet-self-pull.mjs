@@ -298,7 +298,7 @@ export async function dropFleetRequest(root, id, payload) {
   await fs.writeFile(path.join(dir, `${id}.json`), JSON.stringify(payload), { flag: 'wx' });
 }
 
-const DELIVERY_ROOT = 'C:\\ProgramData\\CluedFleetDelivery';
+const DELIVERY_ROOT = 'C:\\ProgramData\\WhimwrenFleetDelivery';
 const REINSTALL_CONTRACT = 'clued.independent-ci.fleet-reinstall/1';
 const RESULT_CONTRACT = 'clued.independent-ci.fleet-reinstall-result/1';
 const RETRY_BROKER = new Set(['RENEW_BUSY', 'FLEET_BROKER_BUSY', 'BROKER_REQUEST_INTERRUPTED_NOT_REPEATED',

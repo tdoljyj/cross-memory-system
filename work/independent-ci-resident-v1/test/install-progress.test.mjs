@@ -1,5 +1,5 @@
 // The local install progress record of rollout/fleet/bootstrap.ps1 (PLAN-install-progress-visible-20261204, task b25a55f5): one file,
-// C:\ProgramData\CluedInstallProgress\current.jsonl, written by the elevated install stage that holds the install lock, read by anyone on
+// C:\ProgramData\WhimwrenInstallProgress\current.jsonl, written by the elevated install stage that holds the install lock, read by anyone on
 // the machine without elevation. These checks run the script's real functions under Windows PowerShell 5.1 against a temporary root
 // (the functions take the root; nothing under C:\ProgramData is touched) and answer the three questions from the file alone: which step
 // and since when, has it ended, and how. Windows only (skipped by name elsewhere).
@@ -196,7 +196,7 @@ ConvertTo-JsonLine ([ordered]@{ owner = $sd.GetOwner($sid).Value; protected = $s
 // "没在跑"; a held lock answers "在跑" (the same order as Test-InstallProgressRunning: the lock file must exist first).
 test('install progress: the README liveness line says not running when the directory or the lock file is missing', { skip }, t => {
   const readme = fs.readFileSync(path.join(RES, 'rollout', 'fleet', 'README.md'), 'utf8');
-  const PROD = String.raw`C:\ProgramData\CluedInstallProgress\running.lock`;
+  const PROD = String.raw`C:\ProgramData\WhimwrenInstallProgress\running.lock`;
   const line = readme.match(/```powershell\r?\n\s*(.*running\.lock.*)\r?\n\s*```/)?.[1];
   assert.ok(line?.includes(`'${PROD}'`), 'README 5.2 has the liveness line on the production lock');
   const root = tempRoot(t);

@@ -280,7 +280,7 @@ New-Item C:\drill\work\interactive.done -ItemType File
 
 脚本限时等这个完成信号（默认 120 分钟，范围 5–240），仍受整轮限时约束。上例的预算需要宿主待命。
 没有信号就超时失败并还原。信号本身不构成成功证据。
-A1 来自 VM 内 C:\ProgramData\CluedBootstrap\<guid>\elevated-launcher-*.txt 的最后一个 JSON，由接受版
+A1 来自 VM 内 C:\ProgramData\WhimwrenBootstrap\<guid>\elevated-launcher-*.txt 的最后一个 JSON，由接受版
 Get-LauncherVerdict 判定，要求唯一结果文件、有效 PNG 截图、tree/node 路径。证据复制到宿主本次 runs 目录后，继续
 现有验收、A7 无登录重启和 A8 同包两入口，最后关闭 VM 并还原 S0。临时登录口令随还原失效，不改宿主 DPAPI 基线凭据文件。
 

@@ -1229,7 +1229,7 @@ function Wait-DrillInteractive([string]$RunDir, $Paths, [pscredential]$Cred) {
   $observed = Invoke-DrillGuest $Cred {
     param($assets, $version)
     . (Join-Path $assets "fleet-node-$version.bootstrap.ps1") -From $assets
-    $files = @(Get-ChildItem -Path 'C:\ProgramData\CluedBootstrap\*\elevated-launcher-*.txt' -File)
+    $files = @(Get-ChildItem -Path 'C:\ProgramData\WhimwrenBootstrap\*\elevated-launcher-*.txt' -File)
     $treePath = ''; $nodePath = ''; $terminal = $null; $qualified = $false; $source = ''; $text = ''
     if ($files.Count -eq 1) {
       $source = $files[0].FullName; $text = [IO.File]::ReadAllText($source); $terminal = Get-LastJsonLine $text

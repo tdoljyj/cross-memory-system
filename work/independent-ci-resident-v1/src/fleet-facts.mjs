@@ -30,7 +30,7 @@
 //                                                    companion-wsl.json、backfill-manifest.json 三份小记录
 //   keptRoots: { parentListable, code, named: [string], roots: [{ name, source: 'listing'|'backfill'|'both',
 //                companionWsl: { exists, sha256 } }] }  readNode 找 companion-wsl.json 的同一来源：父目录清单与 backfill 名单
-//   progress: { exists, sha256, size, value }         C:\ProgramData\CluedFleetLifecycle\operation.json（value 为解析结果）
+//   progress: { exists, sha256, size, value }         C:\ProgramData\WhimwrenFleetLifecycle\operation.json（value 为解析结果）
 //   readNode: { digest, files: [{ path, exists, sha256 }] }   readNode 读的原始输入（READ_NODE_INPUTS）的存在与内容哈希；
 //                                                    digest = sha256(canonicalJson(files))
 // }

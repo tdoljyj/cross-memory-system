@@ -94,11 +94,11 @@ jobs:
           printf 'COMPUTE_PANEL_PROBE {"runner":"%s","os":"Linux","disk_free_gb":%s,"mem_available_gb":%s}\n' \
             "$RUNNER_NAME" "$disk" "$memory"
           # Node governance level from the node's one status file; never fails the probe.
-          python3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
-          import json, sys
+          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
+          import json, os, sys
           level, written = "unknown", None
           try:
-              with open(sys.argv[1], encoding="utf-8-sig") as handle:
+              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding="utf-8-sig") as handle:
                   row = json.load(handle)
               if row.get("level") in ("green", "yellow", "red"):
                   level = row["level"]
@@ -137,11 +137,11 @@ jobs:
           printf 'COMPUTE_PANEL_PROBE {"runner":"%s","os":"Linux","disk_free_gb":%s,"mem_available_gb":%s}\n' \
             "$RUNNER_NAME" "$disk" "$memory"
           # Node governance level from the node's one status file; never fails the probe.
-          python3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
-          import json, sys
+          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
+          import json, os, sys
           level, written = "unknown", None
           try:
-              with open(sys.argv[1], encoding="utf-8-sig") as handle:
+              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding="utf-8-sig") as handle:
                   row = json.load(handle)
               if row.get("level") in ("green", "yellow", "red"):
                   level = row["level"]
@@ -180,11 +180,11 @@ jobs:
           printf 'COMPUTE_PANEL_PROBE {"runner":"%s","os":"Linux","disk_free_gb":%s,"mem_available_gb":%s}\n' \
             "$RUNNER_NAME" "$disk" "$memory"
           # Node governance level from the node's one status file; never fails the probe.
-          python3 -I -B - /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
-          import json, sys
+          python3 -I -B - /mnt/c/ProgramData/Whimwren/node-governance/status.json /mnt/c/ProgramData/Clued/node-governance/status.json <<'PY' ||
+          import json, os, sys
           level, written = "unknown", None
           try:
-              with open(sys.argv[1], encoding="utf-8-sig") as handle:
+              with open(next((p for p in sys.argv[1:] if os.path.exists(p)), sys.argv[1]), encoding="utf-8-sig") as handle:
                   row = json.load(handle)
               if row.get("level") in ("green", "yellow", "red"):
                   level = row["level"]
@@ -225,7 +225,7 @@ jobs:
           # Node governance level from the node's one status file; never fails the probe.
           $level = 'unknown'; $written = $null
           try {
-            $row = Get-Content -Raw -LiteralPath 'C:\ProgramData\Clued\node-governance\status.json' -ErrorAction Stop | ConvertFrom-Json
+            $row = Get-Content -Raw -LiteralPath (@('C:\ProgramData\Whimwren\node-governance\status.json', 'C:\ProgramData\Clued\node-governance\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json
             if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }
             if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }
             elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
@@ -261,7 +261,7 @@ jobs:
           # Node governance level from the node's one status file; never fails the probe.
           $level = 'unknown'; $written = $null
           try {
-            $row = Get-Content -Raw -LiteralPath 'C:\ProgramData\Clued\node-governance\status.json' -ErrorAction Stop | ConvertFrom-Json
+            $row = Get-Content -Raw -LiteralPath (@('C:\ProgramData\Whimwren\node-governance\status.json', 'C:\ProgramData\Clued\node-governance\status.json') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1) -ErrorAction Stop | ConvertFrom-Json
             if (@('green', 'yellow', 'red') -ccontains $row.level) { $level = $row.level }
             if ($row.writtenAt -is [string]) { $written = $row.writtenAt.Substring(0, [math]::Min(64, $row.writtenAt.Length)) }
             elseif ($row.writtenAt -is [datetime]) { $written = $row.writtenAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
