@@ -3705,3 +3705,13 @@ test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test 
   assert.match(both.output(), /测试已红，跳过时钟扫描/);
   assert.doesNotMatch(both.output(), CLOCK_GREW, 'a red run is not scanned: the push check and the clued-cloud suite scan it');
 });
+
+test('9ec3af0c migration-verify: every file the shard plan packs has a key in ci-shard-seconds.json (a split product is never weighed 1 second)', () => {
+  // packShards weighs a file with no key at 1 second and untimed: the files a split leaves (train-executor-db-3/-4 after
+  // train-executor-db was cut in four) looked free to the plan while the real run took minutes.
+  const table = new Map(Object.entries(JSON.parse(readFileSync(path.join(ROOT, 'scripts', 'ci', 'ci-shard-seconds.json'), 'utf8'))));
+  const plan = selection.planShards('migration-verify', { root: ROOT, env: { CI_BASE_SHA: '1'.repeat(40) }, platform: 'linux', total: 3, seconds: table, log: () => {} });
+  const untimed = [...plan.values()].flat().filter((step) => step.accepts?.length > 0).flatMap((step) => step.units).filter((unit) => !unit.timed).map((unit) => unit.key);
+  assert.ok([...plan.values()].flat().some((step) => step.accepts?.some((file) => file.endsWith('train-executor-db-4.test.mjs'))), 'the plan lists the split files');
+  assert.deepEqual(untimed, [], 'files the plan packs without a key in ci-shard-seconds.json');
+});
