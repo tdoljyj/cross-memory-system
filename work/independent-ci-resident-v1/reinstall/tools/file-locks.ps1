@@ -175,6 +175,24 @@ function Get-RefusalReasons($facts, [string[]]$accounts) {
 function Test-UnderRoot([string]$image, [string]$residentRoot) {
   return [bool]($image -and $image.StartsWith($residentRoot + '\', [StringComparison]::OrdinalIgnoreCase))
 }
+# The one judgment of which processes are in the way, shared with the cleanup after the elevation: Get-FleetProcessClearance in
+# rollout/fleet/package-lifecycle.ps1 (task 11c4f590). Its text is taken from that file by AST, from the launcher's stage
+# (package-lifecycle.ps1 staged beside file-locks.ps1), from the installed tree (windows\ beside rollout\fleet\) or from the
+# repository (reinstall\tools\ under the work directory), and never copied here.
+# $Snapshot: rows @{ pid; parent; image; command; created }. Nothing is stopped yet, so only what will not end and the lock
+# holders block; a command line that mentions the product's path is reported and never blocks.
+function Get-FleetProbeClearance([object[]]$Snapshot, [string]$Root, [int[]]$LockedIds = @(), [int[]]$UnendableIds = @(), [string]$RunnerRoot = 'C:\ProgramData\CluedControl\runner') {
+  $source = $null
+  foreach ($candidate in @((Join-Path $PSScriptRoot 'package-lifecycle.ps1'), (Join-Path $PSScriptRoot '..\rollout\fleet\package-lifecycle.ps1'), (Join-Path $PSScriptRoot '..\..\rollout\fleet\package-lifecycle.ps1'))) {
+    if ([IO.File]::Exists($candidate)) { $source = $candidate; break }
+  }
+  if (-not $source) { throw 'FLEET_PROCESS_CLEARANCE_SOURCE_MISSING' }
+  $parsed = [Management.Automation.Language.Parser]::ParseFile($source, [ref]$null, [ref]$null)
+  $definition = @($parsed.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-FleetProcessClearance' }, $true))
+  if ($definition.Count -ne 1) { throw 'FLEET_PROCESS_CLEARANCE_SOURCE_MISSING' }
+  . ([scriptblock]::Create($definition[0].Extent.Text))
+  return @(Get-FleetProcessClearance $Snapshot $Root $RunnerRoot $false @() $LockedIds $UnendableIds)
+}
 if ($LibraryOnly) { return }
 if ($Root -cne 'C:\ProgramData\CluedIndependentCI\resident') { throw 'RESIDENT_ROOT_NOT_THE_FIXED_TARGET' }
 $ancestors = @('C:\ProgramData', 'C:\ProgramData\CluedIndependentCI', $Root)
@@ -236,22 +254,32 @@ foreach ($item in $observed) {
   $lockers += $identity
   if (-not $identity['expected']) { $external += $identity }
 }
-$rootProcesses = @(); $unknownProcesses = @()
+$rootProcesses = @(); $unknownProcesses = @(); $snapshot = @()
 if ($ExpectedInstallReceiptSha256) {
   foreach ($row in @(Get-CimInstance -ClassName Win32_Process)) {
     $pidValue = [uint32]$row.ProcessId
     if ($pidValue -eq 0) { continue }
     $path = [string]$row.ExecutablePath
+    $entry = @{ pid = [int]$pidValue; parent = [int]$row.ParentProcessId; image = $path; command = [string]$row.CommandLine; created = $row.CreationDate }
+    $snapshot += $entry
     if ($path -and -not (Test-UnderRoot $path $Root)) { continue }
     if (-not $processes.ContainsKey($pidValue)) { $processes[$pidValue] = Get-ProcessFacts $pidValue }
     $facts = $processes[$pidValue]
+    if ($null -ne $facts -and $facts.image) { $entry['image'] = [string]$facts.image }
     if ($null -eq $facts -or -not (Test-UnderRoot $facts.image $Root)) { continue }
     $reasons = @(Get-RefusalReasons $facts $accounts)
     if ($reasons.Count -eq 0) { $rootProcesses += [ordered]@{ pid = [int]$pidValue; startedFileTime = $facts.startedFileTime; precisionTicks = $facts.precisionTicks } }
     else { $unknownProcesses += [ordered]@{ pid = [int]$pidValue; startedFileTime = $facts.startedFileTime; image = $facts.image; ownerSid = $facts.ownerSid; reasons = $reasons } }
   }
 }
+# The verdict: every classified process with its reason and whether it blocks. A process of another owner that sits under the
+# root cannot be ended; a locker that is not the node's own still holds a file. Both block, with the reason.
+$clearance = @()
+if ($ExpectedInstallReceiptSha256) {
+  $clearance = @(Get-FleetProbeClearance $snapshot $Root @($external | ForEach-Object { [int]$_['pid'] }) @($unknownProcesses | ForEach-Object { [int]$_['pid'] }) |
+    ForEach-Object { [ordered]@{ pid = $_.pid; image = $_.image; reason = $_.reason; willEnd = $_.willEnd; blocks = $_.blocks } })
+}
 [ordered]@{ contract = 'clued.independent-ci.rehearsal-file-locks/1'; status = 'OBSERVED'; rootProcesses = $rootProcesses
-  unknownProcesses = $unknownProcesses; coverage = 'installed-public-binaries-only'
+  unknownProcesses = $unknownProcesses; clearance = $clearance; coverage = 'installed-public-binaries-only'
   directoryHandlesCovered = $false; secretsEnumerated = $false; fileCount = $files.Count; lockers = $lockers; external = $external
   nodeAccounts = $accounts } | ConvertTo-Json -Depth 5 -Compress

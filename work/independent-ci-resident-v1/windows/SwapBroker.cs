@@ -372,14 +372,24 @@ public sealed class SwapBroker : ServiceBase
             !object.Equals(readback["secretsEnumerated"],false) || Renewal.Number(readback,"fileCount")<1) return null;
         var external=Renewal.List(readback,"external");
         var unknown=Renewal.List(readback,"unknownProcesses");
-        if (external==null || unknown==null) return null;
+        // The shared process clearance (11c4f590): every classified process with its reason; only a row that blocks refuses.
+        // A process that merely mentions the product path on its command line is listed with blocks=false and never refuses.
+        var clearance=Renewal.List(readback,"clearance");
+        if (external==null || unknown==null || clearance==null) return null;
         var seen=new HashSet<string>(StringComparer.Ordinal);
-        foreach (var list in new[]{external,unknown}) {
+        var blocking=new List<object>();
+        foreach (var row in clearance) {
+          var fields=row as Dictionary<string,object>;
+          object blocks;
+          if (fields==null || !fields.TryGetValue("blocks",out blocks) || !(blocks is bool)) return null;
+          if ((bool)blocks) blocking.Add(row);
+        }
+        foreach (var list in new[]{external,unknown,blocking}) {
           foreach (var row in list) {
             var fields=row as Dictionary<string,object>;
             var refusal=new Dictionary<string,object>();
             if (fields==null) refusal["pid"]=row;
-            else foreach (var name in new[]{"pid","startedFileTime","image","ownerSid","reasons"}) {
+            else foreach (var name in new[]{"pid","startedFileTime","image","ownerSid","reasons","reason"}) {
               object value; if (fields.TryGetValue(name,out value)) refusal[name]=value;
             }
             object pid; refusal.TryGetValue("pid",out pid);
@@ -387,7 +397,7 @@ public sealed class SwapBroker : ServiceBase
           }
         }
         if (external.Count!=0) { code="LOCKS_EXTERNAL"; return false; }
-        if (unknown.Count!=0) { code="LOCKS_UNKNOWN_PROCESS"; return false; }
+        if (unknown.Count!=0 || blocking.Count!=0) { code="LOCKS_UNKNOWN_PROCESS"; return false; }
         code=null;
         return true;
       } catch { refusals=new List<object>(); return null; }
