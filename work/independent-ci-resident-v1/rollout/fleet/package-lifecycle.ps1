@@ -1152,7 +1152,13 @@ function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Wr
     $mount = 'CluedFleet-' + [Guid]::NewGuid().ToString('N')
     $reg = 'C:\Windows\System32\reg.exe'
     $child = Invoke-NativeChild $reg @('load', ('HKU\' + $mount), $hive) 120
-    if ($child.exit -ne 0) { throw 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' }
+    # reg.exe's own words travel with the code: inside the elevated install stage the load failed where a separate elevated run of
+    # the same function passed (DESK-W-591, 2026-12-09), and without its exit code and stderr the cause could not be named.
+    if ($child.exit -ne 0) {
+      $said = (([string]$child.stderr + ' ' + [string]$child.stdout) -replace '\s+', ' ').Trim()
+      if ($said.Length -gt 300) { $said = $said.Substring(0, 300) }
+      throw ('FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_EXIT_' + $(if ($child.timedOut) { 'TIMEOUT' } else { [string]$child.exit }) + ':' + $said)
+    }
     $owner = [Microsoft.Win32.Registry]::Users.OpenSubKey($mount)
   }
   try {
