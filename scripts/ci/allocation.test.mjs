@@ -175,6 +175,56 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
   }
 });
 
+// F2（PLAN-train-fail-fast-20261203 第 3、5 节）：暂存批上分片一红，同一矩阵按 GitHub 默认值 fail-fast，失败组的汇总作业随即出带注解的
+// 红并派发一拍列车；main 推送不 fail-fast（保留完整报告）。派发权限只给汇总作业：它不检出、不跑候选代码；分片作业跑候选代码，没有
+// actions 权限。修前红：四个矩阵都写死 fail-fast: false，汇总作业 permissions: {}、没有派发步骤。
+test('F2 暂存批分片矩阵 fail-fast，汇总作业终结红时派发一拍列车；分片作业没有 actions 权限', async () => {
+  const { workflowJobs } = await import('./clued-work-admission.mjs');
+  const heavyJobs = { 'clued-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
+    'clued-required-tests-windows.yml': ['ci-suites-windows'] };
+  const onStagingTerminal = "${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}";
+  // 一个键下面缩进更深的那几行（键所在行不算）。
+  const blockOf = (lines, header) => {
+    const at = lines.indexOf(header);
+    assert.notEqual(at, -1, header);
+    const indent = header.length - header.trimStart().length;
+    const rest = lines.slice(at + 1);
+    const end = rest.findIndex((line) => line.trim() !== '' && line.length - line.trimStart().length <= indent);
+    return rest.slice(0, end === -1 ? rest.length : end);
+  };
+  for (const [file, ids] of Object.entries(heavyJobs)) {
+    const text = readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8').replace(/\r\n/g, '\n');
+    const jobs = new Map(workflowJobs(text).map((job) => [job.name, job.lines]));
+    assert.match(text, /^permissions:\n  contents: read\n\n/m, `${file}：工作流默认权限仍只有 contents: read`);
+    for (const id of ids) {
+      const shard = jobs.get(id), verdict = jobs.get(`${id}-verdict`);
+      // 矩阵：暂存引用上取 GitHub 的默认值 true，其余引用（main 推送、staging-hosted）为 false。
+      assert.deepEqual(blockOf(shard, '    strategy:').filter((line) => line.startsWith('      fail-fast:')),
+        ["      fail-fast: ${{ github.ref == 'refs/heads/clued-train/staging' }}"], `${file}/${id}`);
+      // 分片作业跑候选代码：没有 actions 权限。
+      assert.deepEqual(blockOf(shard, '    permissions:'), ['      contents: read', '      pull-requests: read'], `${file}/${id}`);
+      // 汇总作业：只有 actions: write，不检出、不用任何 action。
+      assert.deepEqual(blockOf(verdict, '    permissions:'), ['      actions: write'], `${file}/${id}-verdict`);
+      assert.ok(!verdict.some((line) => /^\s+(?:- )?uses:/.test(line)), `${file}/${id}-verdict：不检出、不跑仓库代码`);
+      // 派发是最后一步，排在确认步骤之后，条件与确认步骤相同（暂存引用上的终结红）；出错只是不叫醒（十分钟定时拍兜底），不改结论。
+      const names = verdict.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice('      - name: '.length));
+      assert.deepEqual(names, ['Every shard succeeded', 'Confirm merge train test failure', 'Wake the merge train'], `${file}/${id}-verdict`);
+      const wake = verdict.slice(verdict.indexOf('      - name: Wake the merge train'));
+      assert.equal(wake[1], `        if: ${onStagingTerminal}`, `${file}/${id}-verdict`);
+      assert.ok(verdict.includes(`        if: ${onStagingTerminal}`) && verdict.filter((line) => line === `        if: ${onStagingTerminal}`).length === 2,
+        `${file}/${id}-verdict：派发与确认步骤同一条件`);
+      assert.ok(wake.includes('        continue-on-error: true'), `${file}/${id}-verdict`);
+      assert.ok(wake.includes('          GH_TOKEN: ${{ github.token }}'), `${file}/${id}-verdict`);
+      const run = wake.join('\n');
+      assert.match(run, /--request POST/, `${file}/${id}-verdict`);
+      assert.ok(run.includes('"$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/clued-train-hosted.yml/dispatches"'), `${file}/${id}-verdict`);
+      assert.ok(run.includes(`--data '{"ref":"main"}'`), `${file}/${id}-verdict：拍的代码只从 main 来`);
+    }
+    assert.doesNotMatch(text, /fail-fast: false/, `${file}：没有写死不 fail-fast 的矩阵`);
+    assert.equal(text.split('clued-train-hosted.yml/dispatches').length - 1, ids.length, `${file}：只有汇总作业派发`);
+  }
+});
+
 // C2（任务 a4980576，PLAN-s6v3-ding-followup-20261130 第 3 节）：main 推送时 place 按同一提交在暂存引用上的运行判 run。
 // 夹具是丁′ 形状的作业表（place 加各必需名字），GitHub 回复由下面的假 fetch 按 URL 给出，分支过滤照 GitHub 的语义执行。
 const STAGING_FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/fixtures/place-staging-run-ding.json'), 'utf8'));

@@ -579,7 +579,9 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   // Triggers: the hosted admission, the boarding gate (in the cutover, the scaffold that runs the light checks: v3 §1.3), the two
   // required-test workflows (on S), main moving, and a tick every ten minutes.
   const on = text.match(/^on:\n((?: {2}.*\n|\n)+)/m)?.[1] ?? '';
-  assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map(m => m[1]).sort(), ['push', 'schedule', 'workflow_run']);
+  // F2（PLAN-train-fail-fast-20261203 第 3 节）：workflow_dispatch 没有输入；暂存批上终结红的汇总作业用它叫醒一拍。
+  assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map(m => m[1]).sort(), ['push', 'schedule', 'workflow_dispatch', 'workflow_run']);
+  assert.match(on, /^ {2}workflow_dispatch:\n(?! {4})/m, '派发不带输入：一拍做什么不由派发者说');
   assert.match(on, /^ {2}schedule:\n {4}- cron: "\*\/10 \* \* \* \*"$/m);
   assert.match(on, /^ {2}push:\n {4}branches: \[main\]$/m);
   assert.match(on, /^ {2}workflow_run:\n {4}workflows: \[([^\]]+)\]\n {4}types: \[completed\]$/m);
@@ -591,7 +593,9 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   // 戊′: the boarding gate clued-boarding; the scaffold hosted-required stays a trigger while it runs the light checks (v3 §4.2).
   assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows',
     'hosted-required', 'kooyumi-work-admission']);
-  assert.doesNotMatch(text, /pull_request|workflow_dispatch/);
+  assert.doesNotMatch(text, /pull_request|inputs\./);
+  // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
+  assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
   // One tick at a time; a running one is never cancelled.
   assert.match(text, /^concurrency:\n {2}group: clued-train-hosted\n {2}cancel-in-progress: false$/m);
   // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.
@@ -1460,8 +1464,7 @@ test('B′ R3 补登记时读第 2 次尝试出读错误：这一拍不作废', 
 });
 
 // R4（PLAN-train-fail-fast-20261203 第 3、5 节）：作业内已整条再跑确认过的测试真红（终结步骤成功、注解对得上），不再做批级重跑，
-// 当拍处理：单成员踢出（TRAIN_LANDING_CHECK_FAILED）、多成员二分，不看运行结束没有。过渡期平台守卫：两个平台都已登记才发命令
-// （服务端 ci_train_run_evidence_v2 要求两个平台），否则等待、不判红。
+// 当拍处理：单成员踢出（TRAIN_LANDING_CHECK_FAILED）、多成员二分，不看运行结束没有。
 const terminalRed = (w, S, { others = 'in_progress' } = {}) => {
   for (const check of w.checks.get(S)) {
     if (check.name === 'ci-suites') Object.assign(check, { status: 'completed', conclusion: 'failure', completed_at: iso(NOW - 60_000),
@@ -1511,24 +1514,42 @@ test('R4 ③ 两成员：终结红、运行仍在跑 → 同一拍 batch_bisect�
   assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
 });
 
-test('R4 ④ 终结红但 Windows 还没登记：不发命令、不重跑、这一拍不判红', async t => {
+// F2（PLAN-train-fail-fast-20261203 第 3、5 节）：平台守卫已删。服务端失败证据（ci_train_failure_evidence_v1）不再要求两个平台都已
+// 登记，所以终结红出在一个平台、另一个平台只有分片在跑（必需名还没建出来、登记不上）时，也是当拍踢出或对分。
+// 修前红：守卫见登记的平台不足两个就等待，这一拍什么命令都不发。
+const windowsShardsOnly = (w, S) => {
+  w.batch.requiredRuns = w.batch.requiredRuns.filter(r => r.platform === 'linux');
+  for (const check of w.checks.get(S)) if (check.platform === 'windows')
+    Object.assign(check, { name: 'ci-suites-windows-shard-1', status: 'in_progress', conclusion: null });
+};
+
+test('F2 ① 单成员：终结红、Windows 还没登记（只有分片在跑）→ 同一拍 TRAIN_LANDING_CHECK_FAILED，不重跑', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], runStatusFromJobs: true });
   await hostedTick(w, []);
   const S = w.refs.staging;
   w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
-  w.batch.requiredRuns = w.batch.requiredRuns.filter(r => r.platform === 'linux');
-  terminalRed(w, S, { others: 'success' });
-  // Windows 的必需名还没建出来（只有它的分片在跑），所以这一拍也登记不上。
-  for (const check of w.checks.get(S)) if (check.platform === 'windows')
-    Object.assign(check, { name: 'ci-suites-windows-shard-1', status: 'in_progress', conclusion: null });
-  const before = w.log.length;
+  terminalRed(w, S);
+  windowsShardsOnly(w, S);
   const tick = await hostedTick(w, [], { full: true });
-  const sent = w.log.slice(before).filter(a => ['batch_cleanup', 'batch_bisect', 'required_run_recovery_reserve', 'required_run_recovery_send'].includes(a));
-  assert.deepEqual(sent, [], JSON.stringify(w.log.slice(before)));
-  assert.equal(w.effects.reruns, 0);
+  assert.equal(w.effects.reruns, 0, '不做批级重跑');
+  assert.deepEqual(w.effects.cleanups[0], ['TRAIN_LANDING_CHECK_FAILED', null], JSON.stringify(tick));
+  assert.deepEqual(w.effects.kicked, [MEMBERS[0].pr]);
   assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
-  assert.equal(w.batch?.state, 'waiting_checks');
+});
+
+test('F2 ② 两成员：终结红、Windows 还没登记（只有分片在跑）→ 同一拍 batch_bisect，不重跑', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0], MEMBERS[1]], runStatusFromJobs: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
+  terminalRed(w, S);
+  windowsShardsOnly(w, S);
+  const tick = await hostedTick(w, [], { full: true });
+  assert.equal(w.effects.reruns, 0, '不做批级重跑');
+  assert.equal(w.effects.bisects, 1, JSON.stringify(tick));
+  assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
 });
 
 test('R4 保持绿：运行在跑、没有任何红 → 不清理、不重跑', async t => {
