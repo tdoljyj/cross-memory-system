@@ -108,6 +108,7 @@ import { deliveryWorkflowClient, openPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_R
 import { findRunByKey, isDispatchKey, refusedNow, runRetried } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, resolveInstalledRoot, sourceHashOf, validateAcceptance } from './install.mjs';
+import { renameSealedTemplate } from './sealed-template-rename.mjs';
 import { admitFleetRelease as admitFleetReleaseOnGithub, checkLines, checksOf, fleetSubject } from './release-admission.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
 import { readTar } from './tar.mjs';
@@ -949,14 +950,17 @@ async function sealedTemplate(options) {
   const { tag, request, requestSha256 } = await previousSeal(options);
   const candidate = deliverySubject(request, requestSha256);
   const kitBytes = await fs.readFile(await downloadAsset(ghCommand, repo, tag, `${tag}.first-install-kit.json`, stage));
-  checkDeliveryKit(kitBytes, candidate, deps.readKit);
+  // held to the sealed request's digest as published, then renamed when it predates the rename and judged as the new kit
+  check(sha(kitBytes) === candidate.kitSha256, 'FLEET_DELIVERY_KIT_REFUSED');
+  const renamed = renameSealedTemplate({ kitBytes, fleetRefs: request.fleetRefs });
+  checkDeliveryKit(renamed.kitBytes, { ...candidate, kitSha256: sha(renamed.kitBytes) }, deps.readKit);
   let imageDigests = new Map();
   if (request.deliveryAssetsSha256) {
     const manifest = await fs.readFile(await downloadAsset(ghCommand, repo, tag, deliveryAssetManifestName(request.version), stage));
     check(sha(manifest) === request.deliveryAssetsSha256, 'PREPARE_SEALED_TEMPLATE_REFUSED');
     imageDigests = sumsOf(manifest.toString('utf8'));
   }
-  return { kitBytes, fleetRefs: request.fleetRefs, version: request.version, tag, imageDigests };
+  return { ...renamed, version: request.version, tag, imageDigests };
 }
 
 // The one check of a request against its Release as it is now (blocking 2), the same for prepare (before it writes a request) and seal (before

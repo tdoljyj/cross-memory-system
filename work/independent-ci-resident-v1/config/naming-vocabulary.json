@@ -162,7 +162,8 @@
       "active": true,
       "files": [
         "work/independent-ci-resident-v1/rollout/fleet/install.mjs",
-        "work/independent-ci-resident-v1/rollout/fleet/test/first-install.test.mjs"
+        "work/independent-ci-resident-v1/rollout/fleet/test/first-install.test.mjs",
+        "work/independent-ci-resident-v1/rollout/fleet/test/sealed-template-rename.test.mjs"
       ],
       "pattern": "[Gg]eneration|linux-version-facts/1"
     },

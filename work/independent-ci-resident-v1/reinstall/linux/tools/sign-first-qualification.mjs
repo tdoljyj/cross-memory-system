@@ -28,6 +28,12 @@ const sha256 = b => createHash('sha256').update(b).digest('hex');
 const spki = key => createPublicKey(key).export({ type: 'spki', format: 'der' });
 // the policy keys that belong to this node (first-node-facts.py) besides NODE_OR_RECORD
 export const POLICY_NODE = Object.freeze([...NODE_OR_RECORD, 'dockerExecutableSha256', 'gitExecutableSha256', 'nodeExecutableSha256']);
+// The template may be signed over the pinned node's path from before the rename (publish renames the payload and keeps the signature,
+// rollout/fleet/sealed-template-rename.mjs): that one path is restored for the check, nothing else. TRANSITION: delete only after the
+// first-install kit has been sampled again from a new-name node (publish only carries the previous version's kit forward).
+const OLD_NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node';
+const signedAsWritten = (t, pem, node) => [t.payload, ...(t.payload?.nodeExecutable === node ? [{ ...t.payload, nodeExecutable: OLD_NODE }] : [])]
+  .some(p => verify(null, Buffer.from(canonicalJson(p)), pem, Buffer.from(String(t.signature), 'base64')));
 const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
 export function signFirst({ keyPem, pubPem, templateDir, templatePubPem, templatePubSha256, keyId, runtimeId, inDir, outDir, now = new Date(), fixed = FIXED }) {
@@ -53,7 +59,7 @@ export function signFirst({ keyPem, pubPem, templateDir, templatePubPem, templat
     // In place of the node's own lineage: the template node's reviewed, signed qualification of the same role, identical but for this
     // record's and this node's values.
     const t = JSON.parse(fs.readFileSync(path.join(templateDir, `${role}.qualification.json`), 'utf8'));
-    check(t && Object.keys(t).length === 2 && verify(null, Buffer.from(canonicalJson(t.payload)), templatePubPem, Buffer.from(String(t.signature), 'base64'))
+    check(t && Object.keys(t).length === 2 && signedAsWritten(t, templatePubPem, FIXED.node)
       && t.payload.schema === 'independent-ci.runtime-qualification.v2' && t.payload.fixture === false && t.payload.role === role
       && t.payload.resultPublicKeySha256 === templatePubSha256 && t.payload.isolation === payload.isolation && FACTS.every(k => t.payload[k] === true),
     'TEMPLATE_QUALIFICATION_REFUSED');
