@@ -76,18 +76,18 @@ test("rotated refresh token persists; lost commit reply retries identical cipher
 });
 
 test("demand proof stays server-only and binds the same single claim and identical result retry",async()=>{
-  const proof='clued_srp_'+'a'.repeat(64),f=await fixture({lostCommits:1});
+  const proof='whimwren_srp_'+'a'.repeat(64),f=await fixture({lostCommits:1});
   const result=await f.run(proof);assert.deepEqual(result,{status:'committed'});
   assert.ok(f.requests.every(request=>request.demand_proof===proof));
   const commits=f.requests.filter(request=>request.action==='commit');assert.equal(commits.length,2);assert.deepEqual(commits[0],commits[1]);
   assert.equal(f.calls.filter(call=>call.url.endsWith('/token')).length,1);
-  assert.doesNotMatch(JSON.stringify(result),/clued_srp_|credential_envelope|token/);
+  assert.doesNotMatch(JSON.stringify(result),/whimwren_srp_|credential_envelope|token/);
   const denied=await fixture();assert.equal((await denied.run('forged')).status,'unavailable');
   assert.equal(denied.requests.length,0);assert.equal(denied.calls.length,0);
 });
 
 test('only definite no-attempt Native busy replies permit bounded identical claim retry',async()=>{
-  const proof='clued_srp_'+'b'.repeat(64),f=await fixture({busyClaims:2});
+  const proof='whimwren_srp_'+'b'.repeat(64),f=await fixture({busyClaims:2});
   assert.deepEqual(await f.run(proof),{status:'committed'});
   const claims=f.requests.filter(request=>request.action==='claim');assert.equal(claims.length,3);
   assert.ok(claims.every(request=>JSON.stringify(request)===JSON.stringify(claims[0])));

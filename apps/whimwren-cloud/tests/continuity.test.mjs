@@ -372,7 +372,7 @@ test("forwards Supabase OAuth MCP calls through the authenticated dispatcher", a
     assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_oauth_call$/);
     assert.equal(init.headers.get("authorization"), "Bearer oauth-access-jwt");
     assert.deepEqual(JSON.parse(init.body), {
-      p_tool: "clued_session_resume",
+      p_tool: "whimwren_session_resume",
       p_input: { context_key: "global" },
     });
     return Response.json({ status: "restored", version: 12 });

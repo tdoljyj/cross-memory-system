@@ -112,7 +112,7 @@ test('handed-over claim: exact head authorization requires the new private key, 
     assert.equal((await observe({target_branch:'other'})).epoch_current,false);
     assert.deepEqual(await observe({repository:'unknown/repo',pr_ref:'unknown/repo#7'}),
       {status:'ok',guard_required:false,epoch_current:null,authorized_current:false});
-    const storageGate=async(ref)=>(await admin.query(`select whimwren_private.work_claim_gate_v1($1,$2,'clued-storage',
+    const storageGate=async(ref)=>(await admin.query(`select whimwren_private.work_claim_gate_v1($1,$2,'whimwren-storage',
       'storage_submit','collision_only','{}'::text[],$3::jsonb) v`,[user,binding,ref])).rows[0].v;
     assert.equal((await storageGate({claim_id:claim.claim_id,fence:current.fence})).error_code,'work_claim_lease_key_required');
     assert.equal((await storageGate({claim_id:claim.claim_id,fence:current.fence,lease_key:oldKey})).error_code,'work_claim_lease_key_invalid');

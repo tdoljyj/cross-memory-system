@@ -118,7 +118,7 @@ test('ordinary work verification shares observations without weakening writer, r
     const reader2Pid = await pid(reader2);
     const locks = async processId => (await admin.query(`with wanted as (
       select hashtextextended(prefix||$2::text,0) k from (values
-        ('clued-currentness-user:'),('clued-work-claim:')) p(prefix))
+        ('whimwren-currentness-user:'),('whimwren-work-claim:')) p(prefix))
       select l.mode from pg_locks l join wanted w
       on l.classid::bigint=((w.k>>32)&4294967295::bigint)
         and l.objid::bigint=(w.k&4294967295::bigint)

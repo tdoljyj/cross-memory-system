@@ -62,7 +62,7 @@ function fixture(compiled, { search = '' } = {}) {
 const session = id => ({ user: { id, email: id + '@example.test' }, access_token: 'fixture-' + id });
 const plain = value => JSON.parse(JSON.stringify(value));
 const submit = f => f.nodes('form')[0].props.onSubmit({ preventDefault() {} });
-const issued = { status: 'issued', confirmation_token: 'clued_wcm_x', view_digest: 'd'.repeat(64), expires_at: '2026-10-03T17:00:00Z',
+const issued = { status: 'issued', confirmation_token: 'whimwren_wcm_x', view_digest: 'd'.repeat(64), expires_at: '2026-10-03T17:00:00Z',
   confirmation_view: { action: 'work_claim_multi', task_id: TASK, task_title: 'Landing page', scope: 'global', copies: 3,
     shared_resources: ['apps/site/**', 'storage:c1/site'] }, suggested_copies: 4, max_copies: 8, authoritative: false };
 const committed = (replayed = false) => ({ data: { status: 'committed', replayed, receipt_id: 'r-1',
@@ -87,7 +87,7 @@ test('a link fills the Task; preview then confirm call the two Native RPCs with 
   assert.ok(f.text().includes('storage:c1/site'));
   f.button('第二步：确认开启').props.onClick();
   assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]),
-    ['whimwren_work_claim_multi_enable_v1', { p_input: { confirmation_token: 'clued_wcm_x', view_digest: 'd'.repeat(64) } }]);
+    ['whimwren_work_claim_multi_enable_v1', { p_input: { confirmation_token: 'whimwren_wcm_x', view_digest: 'd'.repeat(64) } }]);
   f.calls[1].resolve(committed()); await f.settle();
   assert.ok(f.text().includes('多份模式已开启'));
   assert.ok(f.text().includes('最多 3 份同时进行'));

@@ -122,12 +122,10 @@ test('credential prefix acceptance (20261219000000): live ses and lk checks acce
 // N7 (PR-3b) + N8 (headless bnd guard): the issuing migration switches the
 // literals the database issues. Directory driven: read every live function.
 const ISSUE_MIGRATION = '20261219020000_whimwren_credential_prefix_issue_v1.sql';
-// PR-3b: ses, lk, p5s; PR-3c: one-time wch, ogr, apc (`oaa` has no live issuer).
-const SWITCHED = ['ses', 'lk', 'p5s', 'wch', 'ogr', 'apc'];
-// Deliberately not switched here (see the migration header and the rename map).
-const KEPT_OLD = ['inv', 'cft', 'cpt', 'cwt', 'wce', 'wcm', 'srp', 'ci', 'hbc', 'brl', 'brh', 'rfo'];
+// PR-3b: ses, lk, p5s; PR-3c: one-time wch, ogr, apc; 20261227080000: the rest (`oaa` and `rfo` have no live issuer).
+const SWITCHED = ['ses', 'lk', 'p5s', 'wch', 'ogr', 'apc', 'inv', 'cft', 'cpt', 'cwt', 'wce', 'wcm', 'srp', 'ci', 'hbc', 'brl', 'brh'];
 
-test('credential prefix issuance (20261219020000, 20261224231000, 20261225030000): switched literals, headless bnd and hbt issue whimwren_', async () => {
+test('credential prefix issuance (20261219020000, 20261224231000, 20261225030000, 20261227080000): switched literals, headless bnd and hbt issue whimwren_', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-prefix-issue-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
@@ -188,8 +186,7 @@ test('credential prefix issuance (20261219020000, 20261224231000, 20261225030000
       assert.equal(matched, true, `the ${kind} issuing shape must match the live format rule`);
     }
 
-    // N8: 20261224231000 switches headless bnd too; the other prefixes outside
-    // PR-3b/3c keep their old issuing literal.
+    // N8: 20261224231000 switches headless bnd too.
     assert.deepEqual(defs.filter((row) => row.def.includes(`'clued_bnd_'`)).map((row) => row.proname), [],
       'no live function may still issue clued_bnd_');
     assert.deepEqual(defs.filter((row) => /'whimwren_bnd_'\s*\|\|/.test(row.def)).map((row) => row.proname),
@@ -199,10 +196,6 @@ test('credential prefix issuance (20261219020000, 20261224231000, 20261225030000
       'no live function may still issue clued_hbt_');
     assert.deepEqual(defs.filter((row) => /'whimwren_hbt_'\s*\|\|/.test(row.def)).map((row) => row.proname),
       ['whimwren_headless_heartbeat_binding_issue_v1'], 'heartbeat issuance must issue whimwren_hbt_');
-    for (const kind of KEPT_OLD) {
-      assert.deepEqual(defs.filter((row) => row.def.includes(`'whimwren_${kind}_'`)).map((row) => row.proname), [],
-        `the database must not issue 'whimwren_${kind}_' yet`);
-    }
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

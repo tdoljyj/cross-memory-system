@@ -181,8 +181,8 @@ test('legacy JWT binding refusals do not impersonate a Binding for a status look
     'isolated-fixture-signature',
   ].join('.');
   const fixtures = [
-    { name: 'project read', tool: 'clued_project_list', request: () => request(legacyJwt) },
-    { name: 'record write', tool: 'clued_record_mutate', request: () => mutateRequest(legacyJwt) },
+    { name: 'project read', tool: 'whimwren_project_list', request: () => request(legacyJwt) },
+    { name: 'record write', tool: 'whimwren_record_mutate', request: () => mutateRequest(legacyJwt) },
   ];
   try {
     for (const fixture of fixtures) await t.test(fixture.name, async () => {

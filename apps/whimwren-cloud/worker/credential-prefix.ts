@@ -53,23 +53,15 @@ export const CREDENTIAL_PREFIX_CLASSES = {
   /** Issued and accepted as `whimwren_` only (delegated OAuth in the Worker,
    *  headless in the database from 20261224231000). */
   publicOnly: ["bnd"],
-  /** Issued and checked on the node side only; dual acceptance arrives with B7. */
-  nodeSidePendingB7: ["ci", "hbt", "hbc", "brl", "brh", "rfo"],
-  /** One-time short commands switched to `whimwren_` by PR-3c in the same
-   *  migration as PR-3b (no consumer pins the old prefix). */
-  oneTimeRenamed: ["wch", "ogr", "apc"],
-  /** One-time tokens still on `clued_`: a consumer outside the PR-3c change
-   *  set pins the old prefix (inv, srp) or an existing assertion does
-   *  (cft, cpt, cwt, wce, wcm); `oaa` has no live issuing function left
-   *  (replaced by 20261013023000). They move in B8. */
-  oneTimePendingB8: ["inv", "cft", "cpt", "cwt", "wce", "wcm", "srp", "oaa"],
+  /** Found by verifier, never by prefix: issued as `whimwren_` by 20261224231000 (hbt), PR-3c (wch, ogr, apc) and
+   *  20261227080000 (the rest); one issued earlier under `clued_` works until it expires. `oaa` and `rfo` have no live
+   *  issuing function left. The demand proof (srp) also has a format check, which takes both. */
+  renamed: ["apc", "brh", "brl", "cft", "ci", "cpt", "cwt", "hbc", "hbt", "inv", "oaa", "ogr", "rfo", "srp", "wce", "wch", "wcm"],
 } as const;
 
 /** All 21 database-issued credential prefixes, classified. */
 export const CREDENTIAL_PREFIXES: readonly string[] = [
   ...CREDENTIAL_PREFIX_CLASSES.dualAccepted,
   ...CREDENTIAL_PREFIX_CLASSES.publicOnly,
-  ...CREDENTIAL_PREFIX_CLASSES.nodeSidePendingB7,
-  ...CREDENTIAL_PREFIX_CLASSES.oneTimeRenamed,
-  ...CREDENTIAL_PREFIX_CLASSES.oneTimePendingB8,
+  ...CREDENTIAL_PREFIX_CLASSES.renamed,
 ];

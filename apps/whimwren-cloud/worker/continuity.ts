@@ -99,7 +99,7 @@ import {
   type IntegrationToolName,
 } from "./integrations";
 import { measurePack } from "./context-pack";
-import { canonicalToolName, legacyToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
+import { canonicalToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
 import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./served-paths.mjs";
 import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
@@ -1918,7 +1918,7 @@ export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5
   // 489152fa B6 batch 1: the publication boundary. tools/list names only whimwren_*
   // and every agent-facing string passes the whole-word rename of old clued_
   // spellings; the canonical names are the same whimwren_* names (the database
-  // p_tool of whimwren_oauth_call still takes the old spelling, see callRpc).
+  // whimwren_oauth_call takes the whimwren_ names too (20261227080000), see callRpc).
   return [...existing, ...(storageJobsEnabled(env) ? storageAgentToolsFor(binary) : []), ...(binary ? [storageUploadBeginTool] : []),
     ...(storageReadEnabled(env) ? [storageReadTool, storageContentTool] : []),
     // Owner Decision 1721045d: where every storage tool's connection_id comes from.
@@ -2231,8 +2231,7 @@ async function callRpc(
     return await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
       method: "POST",
       userToken: token,
-      // whimwren_oauth_call still dispatches on the old clued_X spelling.
-      body: JSON.stringify({ p_tool: legacyToolName(name), p_input: transportPayload }),
+      body: JSON.stringify({ p_tool: name, p_input: transportPayload }),
     });
   }
 

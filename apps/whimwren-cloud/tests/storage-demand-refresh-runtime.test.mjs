@@ -21,7 +21,7 @@ async function fixture(ttl=3600000){
   const requests=[],native=[],provider=[];
   const config={client_id:ctx.oauth_client_id,client_secret:'synthetic-client-secret',vault,clock:()=>now,
     prepare:async request=>{requests.push(request);return {contract:'whimwren.storage-demand-preflight/1',...ctx,credential_version:version,
-      credential_envelope:envelope,provider_scope_profile:'legacy',delegation_version:1,renewal_enabled:true,refresh_state:'idle',proof:'clued_srp_'+'d'.repeat(64)};},
+      credential_envelope:envelope,provider_scope_profile:'legacy',delegation_version:1,renewal_enabled:true,refresh_state:'idle',proof:'whimwren_srp_'+'d'.repeat(64)};},
     refresh_rpc:async input=>{native.push(input);
       if(input.action==='observe_credential')return {status:'current'};
       if(input.action==='claim')return {...ctx,credential_version:version,credential_envelope:envelope,status:'acquired',attempt_id:input.attempt_id,
@@ -43,7 +43,7 @@ test('probe covers its seventy-second provider budget; adequately valid Agent us
   assert.ok(probe.requests.every(request=>request.operation==='probe'&&request.caller_kind==='owner'));
   const read=await fixture();const result=await read.runtime.agent({token_hash:'a'.repeat(64),input:{connection_id:read.ctx.connection_id,operation:'list'}});
   assert.equal(result.status,'ready');assert.equal(read.provider.length,0);
-  assert.doesNotMatch(JSON.stringify(result),/clued_srp_|token|credential_envelope/);
+  assert.doesNotMatch(JSON.stringify(result),/whimwren_srp_|token|credential_envelope/);
 });
 
 test('job uses the full five-minute operation margin and mismatched Owner identity cannot renew',async()=>{

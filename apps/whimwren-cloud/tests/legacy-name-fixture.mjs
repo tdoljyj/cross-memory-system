@@ -20,6 +20,12 @@ export async function legacySkippedMigrations(migrationDir) {
   for (const name of names) if ((await fs.readFile(path.join(migrationDir, name), 'utf8')).includes("'whim' || 'wren_private'")) skipped.push(name);
   return skipped;
 }
+// The strings only the database writes (proof prefixes, labels) are whimwren once 20261227080000 is in the chain; a
+// suite that is still on the old names has not run it. The pattern is split so that toLegacy leaves it alone.
+export async function internalStringBrand(admin) {
+  return (await admin.query(`select exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'whimwren_private' and strpos(p.prosrc, '''whim' || 'wren_srp_''') > 0) v`)).rows[0].v ? 'whimwren' : 'clued';
+}
 // The approved review hash of a function body does not change with the rename: a body read before the expand
 // (already translated back to new names) and the rewritten body read after it both reduce to the original text.
 export const legacyDigest = text => createHash('sha256').update(toLegacy(text)).digest('hex');

@@ -48,7 +48,7 @@ async function ready(t) {
  f.respond(0,{projects:[{id:'11111111-1111-4111-8111-111111111111',name:'Alpha'}]});await f.settle();return f;
 }
 const submit=f=>f.nodes('form')[0].props.onSubmit({preventDefault(){}});
-const issued={status:'issued',confirmation_token:'clued_cpt_x',view_digest:'d'.repeat(64),task_class:'general',
+const issued={status:'issued',confirmation_token:'whimwren_cpt_x',view_digest:'d'.repeat(64),task_class:'general',
  expires_at:'2026-09-24T17:00:00Z',confirmation_view:{policy_version:1}};
 
 test('signed-out page sends no requests and offers sign-in',t=>{
@@ -77,7 +77,7 @@ test('preview then accept sends the exact Native bodies with the session bearer'
  assert.equal(acc.url,'/v1/context/policies');
  const {idempotency_key,...rest}=body(acc);
  assert.match(idempotency_key,/^fixture-operation-\d+$/);
- assert.deepEqual(rest,{task_class:'general',base_policy_version:0,confirmation_token:'clued_cpt_x',view_digest:'d'.repeat(64)});
+ assert.deepEqual(rest,{task_class:'general',base_policy_version:0,confirmation_token:'whimwren_cpt_x',view_digest:'d'.repeat(64)});
  f.respond(2,{status:'committed',supplemental:{policy_id:'policy-1'}});await f.settle();
  assert.ok(f.text().includes('策略已接受'));assert.ok(f.text().includes('policy-1'));
 });

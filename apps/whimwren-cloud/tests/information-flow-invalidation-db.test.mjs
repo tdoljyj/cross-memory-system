@@ -600,7 +600,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       const issued4 = await issueWithdrawal(evidenceE, 0, 'The capture was pasted into the wrong chat');
       assert.equal(issued4.status, 200, JSON.stringify(issued4.body));
       assert.equal(issued4.body.status, 'issued');
-      assert.match(issued4.body.confirmation_token, /^clued_cwt_[0-9a-f]{64}$/);
+      assert.match(issued4.body.confirmation_token, /^whimwren_cwt_[0-9a-f]{64}$/);
       assert.equal(issued4.headers.get('cache-control'), 'no-store');
       assert.deepEqual(issued4.body.confirmation_view, { action: 'evidence_withdraw', base_version: 0,
         reason: 'The capture was pasted into the wrong chat', evidence: { id: evidenceE,

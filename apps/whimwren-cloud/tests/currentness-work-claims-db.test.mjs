@@ -464,7 +464,7 @@ test('work claims: one live claim per task/write set/trigger, progress-gated ren
     // Delegated OAuth dispatch knows the six work-claim entries.
     const oauthBody = (await admin.query(`select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) body`)).rows[0].body;
     for (const tool of ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_verify', 'clued_work_takeover', 'clued_work_claims_active']) {
-      assert.ok(oauthBody.includes(`when '${tool}' then`), `whimwren_oauth_call dispatches ${tool}`);
+      assert.ok(oauthBody.includes(`when '${tool.replace('clued_', 'whimwren_')}','${tool}' then`), `whimwren_oauth_call dispatches ${tool}`);
     }
 
     // --- The table itself is not readable through the client role. ---

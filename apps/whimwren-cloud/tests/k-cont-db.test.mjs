@@ -271,7 +271,7 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 3000
       session.state === "checkpoint_required_before_handoff" && session.authority_capture === "incomplete"), true);
     assert.deepEqual(audit.authority_capture_completeness, {
       state: "incomplete",
-      basis: "server_observes_only_writes_that_reached_clued",
+      basis: "server_observes_only_writes_that_reached_whimwren",
       independent_of: "currentness",
     });
 

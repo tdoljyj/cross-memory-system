@@ -18,7 +18,7 @@ export const AGENT_MESSAGE_SEND_TOOL = "whimwren_agent_message_send";
 export const AGENT_INBOX_TOOL = "whimwren_agent_inbox";
 export const AGENT_INBOX_SUMMARY_RPC = "whimwren_agent_inbox_summary_v1";
 // Not an MCP tool: the p_tool whimwren_oauth_call dispatches on (a database name, changed with that function).
-export const AGENT_INBOX_SUMMARY_OAUTH_TOOL = "clued_agent_inbox_summary";
+export const AGENT_INBOX_SUMMARY_OAUTH_TOOL = "whimwren_agent_inbox_summary";
 
 // 489152fa B6 batch 1: Worker-generated agent-facing hints quote tool names;
 // they are published through the whole-word rename at use time (the registry is

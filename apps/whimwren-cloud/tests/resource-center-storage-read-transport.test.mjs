@@ -94,7 +94,7 @@ function harness(options = {}) {
         if(options.preflightDenied)return new Response(JSON.stringify({message:'storage_read_denied'}),{status:403});
         return Response.json({contract:'whimwren.storage-demand-preflight/1',...context,credential_version:credentialVersion,
           credential_envelope:await currentEnvelope(),provider_scope_profile:'legacy',delegation_version:1,
-          renewal_enabled:options.renewalEnabled!==false,refresh_state:'idle',proof:'clued_srp_'+'e'.repeat(64)});
+          renewal_enabled:options.renewalEnabled!==false,refresh_state:'idle',proof:'whimwren_srp_'+'e'.repeat(64)});
       }
       if (body.p_input.action === "admit") {
         if (state.admitError) return new Response(JSON.stringify({ message: options.admitMessage ?? "storage_read_denied" }), { status: 403 });
@@ -217,7 +217,7 @@ test('real MCP first use renews an expired permitted credential once and then ob
   assert.equal(result.isError,false,JSON.stringify(result.value));assert.equal(h.tokenExchanges,1);
   const actions=h.calls.map(call=>call.p_input.action);assert.ok(actions.indexOf('admit')>actions.indexOf('commit'));
   assert.equal(h.calls.filter(call=>call.p_input.action==='admit').length,1,'preflight is not a second charged admission');
-  assert.doesNotMatch(JSON.stringify(result.value),/clued_srp_|credential_envelope|fixture-read-access-token|fixture-refresh-token/);
+  assert.doesNotMatch(JSON.stringify(result.value),/whimwren_srp_|credential_envelope|fixture-read-access-token|fixture-refresh-token/);
 });
 
 test('real MCP preflight rejects unpermitted use before exchange; valid use and renewal off avoid renewal',async()=>{

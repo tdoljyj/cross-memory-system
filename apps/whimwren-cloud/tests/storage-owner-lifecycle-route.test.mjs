@@ -26,7 +26,7 @@ const row = () => ({ id: connection, version: 9, provider: 'google-drive', state
   scope_name: 'fixture-profile', provider_scope_profile: 'normal', profile_id: profile, profile_version: 1, project_id: project,
   policy_active: false, actions: [], database_execution_enabled: false, profile_current: true,
   managed_root: '/registered/synthetic-root', root_folder_id: 'synthetic-root', root_parent_id: 'synthetic-parent',
-  root_name: 'Whimwren fixture', tracks: ['资料'], created_by_clued: false, root_stop_generation: 2,
+  root_name: 'Whimwren fixture', tracks: ['资料'], created_by_whimwren: false, root_stop_generation: 2,
   root_stopped: true, normal_use_enabled: false, refresh_enabled: false,
   access_digest_missing: { count: 0, directories: [] } });
 function mock(t, handler = () => { throw Error('unexpected RPC'); }, auth = { id: owner }) {
@@ -77,15 +77,15 @@ test('real Owner list renews expired credentials and returns fresh safe CAS whil
     if(input.action==='list'){lists++;return Response.json({contract:'whimwren.storage-owner-lifecycle/1',complete:true,
       connections:[{...row(),version:connectionVersion,state:'active',auth_mode:'account_policy',policy_active:true,root_stopped:false,refresh_enabled:true}]});}
     if(input.action==='prepare_credential')return Response.json({contract:'whimwren.storage-demand-preflight/1',...context,credential_version:version,
-      credential_envelope:envelope,provider_scope_profile:'legacy',delegation_version:1,renewal_enabled:true,refresh_state:'idle',proof:'clued_srp_'+'a'.repeat(64)});
+      credential_envelope:envelope,provider_scope_profile:'legacy',delegation_version:1,renewal_enabled:true,refresh_state:'idle',proof:'whimwren_srp_'+'a'.repeat(64)});
     if(input.action==='describe')return Response.json({...context,connection_version:connectionVersion,profile_id:profile,profile_version:1,
-      credential_version:version,credential_envelope:envelope,root_folder_id:'synthetic-root',root_parent_id:'synthetic-parent',created_by_clued:false});
+      credential_version:version,credential_envelope:envelope,root_folder_id:'synthetic-root',root_parent_id:'synthetic-parent',created_by_whimwren:false});
     throw Error('unexpected route');
   });
   const response=await worker.fetch(request({action:'list'}),{...env,WHIMWREN_STORAGE_REFRESH_V1:'true'});
   assert.equal(response.status,200);const result=await response.json();assert.equal(exchanges,1);assert.equal(lists,2);
   assert.equal(result.connections[0].version,10);assert.equal(result.connections[0].physical_location.status,'verified');
-  assert.doesNotMatch(JSON.stringify(result),/synthetic-owner-access|synthetic-owner-refresh|clued_srp_|credential_envelope|owner_id/);
+  assert.doesNotMatch(JSON.stringify(result),/synthetic-owner-access|synthetic-owner-refresh|whimwren_srp_|credential_envelope|owner_id/);
 });
 
 test('lifecycle rejects foreign Origin/non-POST and disabled feature gates before any auth/RPC IO', async t => {

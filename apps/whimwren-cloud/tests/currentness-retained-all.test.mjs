@@ -210,7 +210,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       const user = server.getPgClient(); clients.push(user); await user.connect();
       await user.query('set role authenticated');
       await user.query("select set_config('request.jwt.claim.sub',$1,false)", [f.userId]);
-      for (const tool of ['clued_session_resume', 'clued_read_log']) {
+      for (const tool of ['whimwren_session_resume', 'whimwren_read_log']) {
         await assert.rejects(() => user.query('select public.whimwren_oauth_call($1,$2)', [tool,
           { context_key: p.scope, session_token: logResume.session_token }]), /legacy_oauth_requires_new_provider_reauthorization/);
       }

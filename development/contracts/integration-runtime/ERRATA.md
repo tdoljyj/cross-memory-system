@@ -243,7 +243,7 @@ Every Binding that has an `authorizations_v12` row is therefore provider
 
 **Why that is incomplete.** Headless issuance (`authorizations_v12.issuance =
 'headless'`) was added after the freeze, by migration `20261004120000`. Every
-headless authorization carries the same `client_id`, `clued-headless`: it names
+headless authorization carries the same `client_id`, `whimwren-headless`: it names
 the issuance path, not an OAuth client. Read literally, `§6.2` would make all of
 one owner's headless Bindings a single provider connection, so that any of them
 could take over another's Integration as a `SAME_PROVIDER_CONNECTION` rebind

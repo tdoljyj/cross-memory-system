@@ -137,8 +137,8 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       await admin.query(`insert into whimwren_private.authorizations_v12(binding_id, request_id, owner_id, client_id, client_name,
           resource, expires_at, created_at, issuance)
         values ($1, $2, $3, $4, $4, $5, coalesce($6, now() + interval '20 days'), coalesce($7, clock_timestamp()), $8)`,
-      [binding.id, request, user, issuance === 'oauth' ? client : 'clued-headless',
-        issuance === 'oauth' ? 'https://clued.test/mcp' : 'clued:headless', expiresAt, createdAt, issuance]);
+      [binding.id, request, user, issuance === 'oauth' ? client : 'whimwren-headless',
+        issuance === 'oauth' ? 'https://clued.test/mcp' : 'whimwren:headless', expiresAt, createdAt, issuance]);
       for (const entry of entries) {
         await admin.query(`insert into whimwren_private.authorization_entries_v12(binding_id, resource_kind, resource_id,
             environment, actions) values ($1, $2, $3, $4, $5)`,

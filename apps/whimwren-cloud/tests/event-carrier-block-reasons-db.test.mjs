@@ -161,7 +161,7 @@ test("Event carrier blocks: decision-class Events rejected, blocks named with re
       operation: "create", record_type: "decision", scope: "global", lifecycle_status: "active",
       mutation: { relations: { materializes_event: { id: seeded.event_id, version: seeded.version } } },
     });
-    assert.equal(resolve.tool, "clued_event_carrier_transition");
+    assert.equal(resolve.tool, "whimwren_event_carrier_transition");
     assert.deepEqual(resolve.arguments, {
       context_key: "global", source_event_id: seeded.event_id,
       expected_transition_version: 1, transition: "resolve",
