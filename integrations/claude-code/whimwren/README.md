@@ -42,6 +42,7 @@ After an update on `main`, run `/plugin marketplace update whimwren-private` and
 | A session holds a Whimwren claim | Reminds it, without ever showing the key: before a compaction, to copy the lease key into the summary; when a subagent starts, whose claim it is; once per lease, 30 minutes before it ends. |
 | After compaction, while the session holds a claim | Gives this session its own lease key back from its own transcript and asks it to confirm the key first. The key is not written to any other file; Claude Code adds one more copy to that same transcript and, with `--output-format stream-json`, to the output of the program that started it. A fork or a subagent gets none. Where the key would go elsewhere, or that cannot be ruled out (debug mode, a remote session, a transcript others can read or that is synced), it only reminds. |
 | Whimwren lists new Owner decisions, in a project that uses work claims | Repeats the unanswered ones once, again after compaction, and to subagents. It never blocks. |
+| The agent resumes a Whimwren session | Adds an observed `client_report` to the resume call (a persistent random installation id in `~/.whimwren/`, the plugin Skill and plugin versions), so Whimwren can say when this installation's Skill or tool list is stale. It never blocks; on any error the resume runs unchanged. |
 | The agent is about to stop | Blocks once for an unsettled rule, or for an Owner decision, merged PR or Whimwren write with no record or checkpoint after it. |
 
 The local scripts need Python 3.8+ (and `sh`, which on Windows comes with Git for Windows).
@@ -63,6 +64,7 @@ Set an environment variable to `off` (for example under `env` in `~/.claude/sett
 | `WHIMWREN_KEY_REMINDER` | The lease key reminders. |
 | `WHIMWREN_KEY_RESTORE` | Giving the lease key back after compaction; the reminder stays. |
 | `WHIMWREN_DECISION_REMINDER` | Repeating new Owner decisions. |
+| `WHIMWREN_CLIENT_REPORT` | The client report added to resume. |
 
 **The work-claim guard has no environment variable.** It acts only in a project that uses work
 claims, and there it cannot be switched off by a setting. For now that means a folder whose git

@@ -81,7 +81,8 @@ class PluginLayoutTest(unittest.TestCase):
         # hook files remain.
         hooks = ROOT / "scripts" / "hooks"
         self.assertEqual({p.name for p in hooks.glob("*.py")}, {
-            "whimwren_capture_guard.py", "whimwren_decision_reminder.py", "whimwren_key_reminder.py",
+            "whimwren_capture_guard.py", "whimwren_client_report.py", "whimwren_decision_reminder.py",
+            "whimwren_key_reminder.py",
             "whimwren_key_restore.py", "whimwren_key_state.py", "whimwren_rules.py", "whimwren_version_check.py",
             "whimwren_work_claim_guard.py", "whimwren_work_write_set.py",
         })

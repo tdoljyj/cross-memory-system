@@ -95,6 +95,16 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "mcp__.*__whimwren_session_resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "WHIMWREN_HOOK_QUIET=1 sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/whimwren_client_report.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
           {

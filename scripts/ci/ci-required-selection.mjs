@@ -347,7 +347,8 @@ export const SUITES = {
       'apps/whimwren-cloud/tests/pg-cluster-fixture.mjs', 'apps/whimwren-cloud/tests/cluster-cleanup.mjs', 'apps/whimwren-cloud/tests/fleet-delivery-db-fixture.mjs'],
     'components': ['scripts/whimwren_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/whimwren-components.json', 'tests/test_whimwren_components.py', 'tests/test_whimwren_version_check.py',
-      'tests/test_whimwren_capture_guard.py', 'tests/test_whimwren_rules.py', 'tests/fixtures/whimwren_rules/**',
+      'tests/test_whimwren_capture_guard.py', 'tests/test_whimwren_client_report.py',
+      'tests/test_whimwren_rules.py', 'tests/fixtures/whimwren_rules/**',
       'scripts/build_claude_code_plugin.py',
       'scripts/hook_projection.py', 'tests/test_hook_projection.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
@@ -516,7 +517,7 @@ export const SUITE_COMMANDS = {
   'components': [
     { cwd: '.', argv: [PYTHON, 'scripts/whimwren_components.py', 'check', '--base', '{base}'] },
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'tests.test_whimwren_components', 'tests.test_whimwren_version_check',
-      'tests.test_whimwren_capture_guard', 'tests.test_whimwren_rules',
+      'tests.test_whimwren_capture_guard', 'tests.test_whimwren_client_report', 'tests.test_whimwren_rules',
       // The M2 domain-authority issuer tests (Task 1502fd80): the coverage check names tests/ Python tests for this command.
       'tests.test_issue_m2_domain_authority'] },
     // The repo-hosted hook projection's emit/check semantics (hooks/consumer is the source of truth).
