@@ -14,6 +14,7 @@ concurrency:
   group: clued-ci-runner-heartbeat
   cancel-in-progress: false
 
+# Task 8f1b1d80: red-and-behind-main self-heal probe. Comment-only line; workflow behaviour is unchanged.
 jobs:
   windows-route:
     name: runner-heartbeat / ${{ matrix.runner_name }}
