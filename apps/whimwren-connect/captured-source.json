@@ -15,7 +15,7 @@
   },
   "candidate": {
     "revision": "0.2.17",
-    "module_sha256": "d6367784ffa32b00506ee35abb8f4f998ee4c5b148f9b24494d3e07bd244e2c6"
+    "module_sha256": "86ef331b15d0cdf10d2ab035fab65c7bb2de0de5f74a994fd374cce32b2d15e6"
   },
   "bindings": [
     {

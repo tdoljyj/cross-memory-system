@@ -4,8 +4,8 @@ import { PROPAGATION_WINDOW_MS } from '../clued-cloud/scripts/currentness-live-b
 import { AGENT_CONTRACT_PATH, LEGACY_AGENT_CONTRACT_PATH, verifyServedAgentContract } from '../clued-cloud/scripts/verify-served-agent-contract.mjs';
 
 // Public browser entry and authenticated issuer are deliberately independent.
-export const PUBLIC_ORIGIN = 'https://kooyomi.com';
-export const ORIGIN = 'https://kooyumi.pixelgrav.com';
+export const PUBLIC_ORIGIN = 'https://whimwren.com';
+export const ORIGIN = 'https://whimwren.com';
 export const LEGACY_ORIGIN = 'https://clued.pixelgrav.com';
 const RETRY_DELAY_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -15,7 +15,7 @@ export function verifyConnectRelease({ commit, revision, contract, page, smoke, 
   for (const [name, result] of Object.entries({ page, smoke, resource, issuer, servedContract, legacyServedContract, bootstrap })) {
     if (result?.status !== 200) errors.push(`connect_${name}_http_${result?.status ?? 0}`);
   }
-  if (!/BeamingFace Connect/.test(page?.body ?? '')) errors.push('connect_brand_mismatch');
+  if (!/Whimwren Connect/.test(page?.body ?? '')) errors.push('connect_brand_mismatch');
   const body = smoke?.body;
   if (body?.ok !== true || body?.state_machine?.ok !== true || body?.connect_service !== 'whimwren-connect') errors.push('connect_smoke_failed');
   if (body?.revision !== revision) errors.push('connect_revision_mismatch');

@@ -139,7 +139,8 @@ test("look-alike hosts of the beamingface.com aliases are not admitted", async (
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
   const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy };
   assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
-    "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com", "https://whimwren.com"]);
+    "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com"]);
+  // ffef528b B6 PR-6b: whimwren.com left the web alias list because it is now the COM issuer.
   // The beamingface.com routes wait until the deploy token can manage that zone; the origins stay admitted.
   assert.deepEqual(config.routes.map(route => route.pattern).sort(), ["clued.pixelgrav.com", "dev.whimwren.com", "kooyomi.com", "kooyumi.pixelgrav.com", "whimwren.com"]);
   assert.ok(!config.routes.some(route => route.pattern === "www.beamingface.com"));
@@ -154,14 +155,22 @@ test("look-alike hosts of the beamingface.com aliases are not admitted", async (
   assert.throws(() => new Request("https://beamingface.com@evil.test/"), TypeError);
 });
 
-// 489152fa B6 PR-6a: once the whimwren.com issuer slot is configured it stops being a
-// web alias, while the committed production config still lists it (that edit is PR-6b).
-test("an activated whimwren.com issuer slot takes whimwren.com out of the web aliases and admits its storage pages", async () => {
+// 489152fa B6 PR-6b: the whimwren.com issuer slot is now configured in the committed
+// production config, so whimwren.com is a COM issuer and no longer a web alias, while
+// dev.whimwren.com stays one.
+test("the committed whimwren.com issuer slot takes whimwren.com out of the web aliases and admits its storage pages", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
   const com = "https://whimwren.com", dev = "https://dev.whimwren.com";
+  // ffef528b B6 PR-6b: the slot is declared in the repository config; only the issuer
+  // token stays out (the provisioning step generates it, never the repository).
+  assert.equal(config.vars.WHIMWREN_COM_OAUTH_ORIGIN, com);
+  assert.ok(!config.vars.WHIMWREN_WEB_ORIGINS.split(",").includes(com));
+  assert.ok(config.vars.WHIMWREN_WEB_ORIGINS.split(",").includes(dev));
+  assert.ok(config.kv_namespaces.some(binding => binding.binding === "WHIMWREN_COM_OAUTH_KV"
+    && binding.id === "eecfdc365fd54653baa77e6b33c3c7cc"));
   const issuer = storage();
   const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy,
-    WHIMWREN_COM_OAUTH_ORIGIN: com, WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN: "fixture-com-issuer-token",
+    WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN: "fixture-com-issuer-token",
     WHIMWREN_COM_OAUTH_KV: issuer, WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: "fixture-issuer-token", OAUTH_KV: storage(),
     WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN: "fixture-alt-issuer-token", WHIMWREN_ALT_OAUTH_KV: storage(),
     WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: com + "/storage/google/callback" };
@@ -191,7 +200,7 @@ test("an activated whimwren.com issuer slot takes whimwren.com out of the web al
 const storage = () => Object.freeze(Object.fromEntries(["get", "put", "delete", "list"].map(name =>
   [name, () => { throw new Error("router must not access storage"); }])));
 
-test("whimwren.com and dev.whimwren.com enter the existing whimwren-cloud Worker as web aliases only", async () => {
+test("dev.whimwren.com enters the existing whimwren-cloud Worker as a web alias while whimwren.com is the COM issuer", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
   // B5a (PR-B): the Worker is whimwren-cloud and its vars carry the WHIMWREN_ names.
   assert.equal(config.name, "whimwren-cloud");
@@ -205,16 +214,25 @@ test("whimwren.com and dev.whimwren.com enter the existing whimwren-cloud Worker
   }
   const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy,
     WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
-  // The new origins are admitted beside the four existing ones, under the WHIMWREN_ variable names.
+  // ffef528b B6 PR-6b: whimwren.com is no longer a web alias; it is the COM issuer, so
+  // only the five remaining origins stay in the alias list. dev.whimwren.com stays one.
   assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
-    "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com", "https://whimwren.com"]);
+    "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com"]);
+  assert.equal(production.WHIMWREN_COM_OAUTH_ORIGIN, "https://whimwren.com");
   assert.equal(production.WHIMWREN_ALT_OAUTH_ORIGIN, web);
   // Task 99015598: the main issuer address is now one of the config vars (it was a console plain-text var).
   assert.deepEqual(Object.keys(config.vars).filter(name => /ORIGIN|WEB_ORIGINS|MODEL_DOMAIN|WAKE_URL/.test(name)).sort(),
-    ["WHIMWREN_ALT_OAUTH_ORIGIN", "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1", "WHIMWREN_MODEL_DOMAIN_SOURCE_V1",
-      "WHIMWREN_OAUTH_ORIGIN", "WHIMWREN_OWNER_NOTIFY_WAKE_URL", "WHIMWREN_WEB_ORIGINS"]);
+    ["WHIMWREN_ALT_OAUTH_ORIGIN", "WHIMWREN_COM_OAUTH_ORIGIN", "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1",
+      "WHIMWREN_MODEL_DOMAIN_SOURCE_V1", "WHIMWREN_OAUTH_ORIGIN", "WHIMWREN_OWNER_NOTIFY_WAKE_URL", "WHIMWREN_WEB_ORIGINS"]);
   const unexpected = async () => { throw Error("request must not reach Native handler"); };
-  for (const host of newRoutes) {
+  // whimwren.com is an issuer now: it is not admitted as an alias and never reaches the Native handler.
+  assert.equal(await routeWebOrigin(new Request("https://whimwren.com/"), production, async () => { throw Error("issuer admitted as alias"); }), null);
+  // whimwren.com is a controlled issuer origin now (ISSUER_SLOTS), so its storage pages
+  // are admitted and kept on the registered callback origin instead of being an alias.
+  const issuerStorage = routeStorageOrigin(new Request("https://whimwren.com/storage/admin"), production);
+  assert.equal(issuerStorage.status, 302);
+  assert.equal(issuerStorage.headers.get("location"), web + "/storage/admin");
+  for (const host of ["dev.whimwren.com"]) {
     const origin = "https://" + host;
     // No issuer of their own: the existing environment stays untouched.
     assert.equal(selectOAuthOrigin(new Request(origin + "/"), production), production);

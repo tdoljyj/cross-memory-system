@@ -27,7 +27,7 @@ Binding portal: ${ORIGIN}/
 const servedContract = contract + serviceTail, contractSha = sha256(contract), servedSha = sha256(servedContract);
 function healthy() {
   return { commit, revision: '0.2.17', contract, notBefore,
-    page: { status: 200, body: '<b>BeamingFace Connect</b>' },
+    page: { status: 200, body: '<b>Whimwren Connect</b>' },
     smoke: { status: 200, body: { ok: true, connect_service: 'whimwren-connect', revision: '0.2.17', source_commit: commit,
       checked_at: '2026-10-15T10:00:01Z', state_machine: { ok: true },
       upstream: { origin: ORIGIN, resource: ORIGIN + '/mcp', healthz: 200, continuity_policy: 200, official_skill: 200, official_skill_sha256: servedSha } } },

@@ -16,7 +16,8 @@
     "WHIMWREN_DELEGATED_OAUTH_V12": "true",
     "WHIMWREN_OAUTH_ORIGIN": "https://clued.pixelgrav.com",
     "WHIMWREN_ALT_OAUTH_ORIGIN": "https://kooyumi.pixelgrav.com",
-    "WHIMWREN_WEB_ORIGINS": "https://kooyumi.pixelgrav.com,https://kooyomi.com,https://beamingface.com,https://dev.beamingface.com,https://whimwren.com,https://dev.whimwren.com",
+    "WHIMWREN_COM_OAUTH_ORIGIN": "https://whimwren.com",
+    "WHIMWREN_WEB_ORIGINS": "https://kooyumi.pixelgrav.com,https://kooyomi.com,https://beamingface.com,https://dev.beamingface.com,https://dev.whimwren.com",
     "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": "true",
     "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": "true",
     "WHIMWREN_OWNER_NOTIFY_WAKE_URL": "https://clued.pixelgrav.com/api/owner-notify/wake",
@@ -43,7 +44,8 @@
   "images": { "binding": "IMAGES" },
   "kv_namespaces": [
     { "binding": "OAUTH_KV", "id": "d7e56a5789854d42b191333d8b545a97" },
-    { "binding": "WHIMWREN_ALT_OAUTH_KV", "id": "84dba66392314bbf82856574f85122fc" }
+    { "binding": "WHIMWREN_ALT_OAUTH_KV", "id": "84dba66392314bbf82856574f85122fc" },
+    { "binding": "WHIMWREN_COM_OAUTH_KV", "id": "eecfdc365fd54653baa77e6b33c3c7cc" }
   ],
   "services": [
     {
