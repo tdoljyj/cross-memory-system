@@ -1,4 +1,4 @@
-# Whimwren Connect
+# BeamingFace Connect
 
 The adopted public domains are `beamingface.com` and `dev.beamingface.com`. This
 candidate changes display branding only: generated installation links stay on

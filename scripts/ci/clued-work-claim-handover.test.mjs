@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import {revokeHandover} from './clued-work-claim-handover.mjs';
+import fs from 'node:fs';
+import {revokeHandover,runHandover} from './clued-work-claim-handover.mjs';
 import {ADMISSION_APP_ID} from './clued-work-admission.mjs';
 const workspace=path.resolve(import.meta.dirname,'../..');
 const privateKey=crypto.generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'});
@@ -79,12 +80,14 @@ test('a legacy PR revokes historical heads even when the outbox only names its c
 });
 test('unavailable legacy PR history refuses acknowledgement instead of silently retaining old green heads',async()=>{
   const f=fixture({historyUnavailable:true});
-  await assert.rejects(revokeHandover({env:environment,workspace,fetchImpl:f.fetchImpl}),/returned 503/);
+  const result=await revokeHandover({env:environment,workspace,fetchImpl:f.fetchImpl});
+  assert.match(result.failed[0].error,/returned 503/);assert.equal(result.acknowledged,0);
   assert.equal(f.calls.some(c=>c.body?.p_input?.action==='revocation_ack'),false);
 });
 test('a provider history cap cannot make partial legacy history look complete',async()=>{
   const f=fixture({historyTruncated:true});
-  await assert.rejects(revokeHandover({env:environment,workspace,fetchImpl:f.fetchImpl}),/history is incomplete/);
+  const result=await revokeHandover({env:environment,workspace,fetchImpl:f.fetchImpl});
+  assert.match(result.failed[0].error,/history is incomplete/);
   assert.equal(f.calls.some(c=>c.body?.p_input?.action==='revocation_ack'),false);
 });
 test('a PR head moving during the sweep retains the revocation until that head is drained',async()=>{
@@ -99,7 +102,8 @@ test('revoker does not treat requested cancellation as a stopped publisher',asyn
   assert.equal(f.calls.some(c=>c.body?.p_input?.action==='publication_reconcile'),false);
 });
 test('failed external check revocation leaves handover pending without ACK',async()=>{
-  const f=fixture({failCheck:true});await assert.rejects(revokeHandover({env:environment,workspace,fetchImpl:f.fetchImpl}),/returned 503/);
+  const f=fixture({failCheck:true}),result=await revokeHandover({env:environment,workspace,fetchImpl:f.fetchImpl});
+  assert.match(result.failed[0].error,/returned 503/);
   assert.equal(f.calls.some(c=>c.body?.p_input?.action==='revocation_ack'),false);
 });
 test('old PR jobs must actually stop before the epoch can be acknowledged',async()=>{
@@ -161,4 +165,65 @@ test('a repeated or missing cursor is refused before any external revocation or 
   };
   await assert.rejects(revokeHandover({env:environment,workspace,fetchImpl}),/cursor unavailable/);
   assert.equal(f.calls.some(c=>c.method==='PATCH'||c.body?.p_input?.action==='revocation_ack'),false);
+});
+
+// cd0d752d T1: a rejected ACK is reported, never swallowed; the process exits 1 and names the error code.
+test('a rejected acknowledgement is reported as failed and the run exits 1',async()=>{
+  const f=fixture();
+  const fetchImpl=async(url,init={})=>{
+    const input=init.body?JSON.parse(init.body).p_input:null;
+    if(input?.action==='revocation_ack'){
+      const data={status:'rejected',error_code:'work_claim_independent_drain_required'};
+      return {ok:true,status:200,json:async()=>data,text:async()=>JSON.stringify(data),headers:{get:()=>null}};
+    }
+    return f.fetchImpl(url,init);
+  };
+  const result=await revokeHandover({env:environment,workspace,fetchImpl});
+  assert.equal(result.acknowledged,0);assert.equal(result.failed.length,1);
+  assert.equal(result.failed[0].outbox_id,'outbox');assert.match(result.failed[0].error,/work_claim_independent_drain_required/);
+  const logs=[];
+  const code=await runHandover({env:{...environment,GITHUB_WORKSPACE:workspace},fetchImpl,log:m=>logs.push(m),logError:m=>logs.push(m)});
+  assert.equal(code,1);assert.match(logs.join('\n'),/work_claim_independent_drain_required/);
+});
+test('a clean sweep and a pending cancellation both exit 0',async()=>{
+  const logs=[];
+  for(const options of [{},{prRunning:true}]){
+    const code=await runHandover({env:{...environment,GITHUB_WORKSPACE:workspace},fetchImpl:fixture(options).fetchImpl,log:m=>logs.push(m),logError:m=>logs.push(m)});
+    assert.equal(code,0,logs.join('\n'));
+  }
+});
+
+// cd0d752d T2: one item's error does not stop the sweep; the next item is still acknowledged.
+test('one failing revocation does not stop the sweep and the other is acknowledged',async()=>{
+  const f=fixture();
+  const fetchImpl=async(url,init={})=>{
+    const input=init.body?JSON.parse(init.body).p_input:null;
+    const ok=data=>({ok:true,status:200,json:async()=>data,text:async()=>JSON.stringify(data),headers:{get:()=>null}});
+    if(input?.action==='revocations_list')return ok({status:'ok',publications:[],next_outbox_cursor:null,next_publication_cursor:null,
+      revocations:[{outbox_id:'bad',claim_id:'claim',execution_epoch:2,repository:'o/r',head_sha:head,pr_ref:'o/r#8'},
+        {outbox_id:'good',claim_id:'claim',execution_epoch:2,repository:'o/r',head_sha:head,pr_ref:'o/r#7'}]});
+    if(String(url).endsWith('/pulls/8'))return ok({node_id:'n8',head:{sha:head},auto_merge:null,commits:3});
+    if(String(url).includes('/pulls/8/commits?'))return ok([{sha:head}]);
+    return f.fetchImpl(url,init);
+  };
+  const result=await revokeHandover({env:environment,workspace,fetchImpl});
+  assert.equal(result.acknowledged,1);assert.equal(result.failed.length,1);
+  assert.equal(result.failed[0].outbox_id,'bad');assert.match(result.failed[0].error,/history is incomplete/);
+  const acks=f.calls.filter(c=>c.body?.p_input?.action==='revocation_ack');
+  assert.deepEqual(acks.map(c=>c.body.p_input.outbox_id),['good']);
+});
+
+// cd0d752d T3: the workflow carries the schedule-only consumer with the original job's environment, permissions and secrets.
+test('clued-train-hosted.yml runs the revoker only on schedule in clued-admission with its permissions and secrets',()=>{
+  const text=fs.readFileSync(path.join(workspace,'.github/workflows/clued-train-hosted.yml'),'utf8').replace(/\r\n/g,'\n');
+  const block=text.slice(text.indexOf('\n  revoke:\n'));
+  assert.ok(block.length>0);
+  assert.match(block,/\n    if: github\.ref == 'refs\/heads\/main' && github\.event_name == 'schedule'\n/);
+  assert.match(block,/\n    environment: clued-admission\n/);
+  assert.match(block,/\n    permissions:\n      contents: read\n      actions: write\n      checks: read\n      pull-requests: write\n/);
+  assert.match(block,/run: node scripts\/ci\/clued-work-claim-handover\.mjs\n/);
+  for(const e of ['GITHUB_TOKEN: ${{ github.token }}','CLUED_CONTEXT_READ_TOKEN: ${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}',
+    'CLUED_ADMISSION_APP_ID: ${{ secrets.CLUED_ADMISSION_APP_ID }}','CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.CLUED_ADMISSION_APP_KEY }}'])
+    assert.ok(block.includes(e),e);
+  assert.equal(/\n    needs:/.test(block),false);
 });
