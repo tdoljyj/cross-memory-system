@@ -1,6 +1,6 @@
 # Database security hygiene (clued-prod)
 
-P0-4, Clued Task `9a4d6d2c`, Owner Decision `eed7154f`. Migration
+P0-4, Whimwren Task `9a4d6d2c`, Owner Decision `eed7154f`. Migration
 `apps/clued-cloud/supabase/migrations/20261007120000_db_security_hygiene.sql`,
 test `apps/clued-cloud/tests/db-security-hygiene-db.test.mjs`.
 
@@ -207,7 +207,7 @@ read a row could call as that Binding. The columns now hold a verifier,
   `= any(...)`, `in (...)`, `$n` and `v_` parameters, JSON fields, any case);
   each known exception is listed with its exact text and reason.
   `20261106010000_storage_route_destination_verifier_v1` fixed one such
-  function (`storage_route_destination_v1`, Clued Task e21ff6fd) and repeats
+  function (`storage_route_destination_v1`, Whimwren Task e21ff6fd) and repeats
   this migration's guard against `pg_proc`.
 
 Issuer columns (`authorization_issuers_v12`, `authorization_requests_v12`,

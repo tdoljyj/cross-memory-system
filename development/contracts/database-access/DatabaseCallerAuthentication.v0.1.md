@@ -43,7 +43,7 @@
 | Worker，两者都要（`clued_storage_read_v1`、`clued_storage_staging_v1`） | 同上 | `anon` | 两个哈希 |
 | Worker，P5（8 个 `clued_p5_*`） | `Authorization: Bearer CLUED_P5_GATEWAY_TOKEN` | `clued_p5_gateway`（NOLOGIN，授予 `authenticator`） | 网关 JWT + `p_token_hash` |
 | Worker，GitHub 默认分支 PR 合入事件 | `POST /v1/github/events` 验签后调用 `clued_work_pr_merged_event_v1(jsonb)` | 仅 `clued_worker_gateway` | 原始请求体的 HMAC-SHA256 证明投递来源。数据库调用使用 Worker 网关 JWT，释放回执的 `released_by_binding_id` 为 null。 |
-| Worker，GitHub 托管作业的身份证明 | `POST /v1/ci/hosted/rpc/<rpc>` 验 GitHub Actions OIDC 令牌后调用 `clued_ci_hosted_rpc_v1(jsonb,text,jsonb)` | 仅 `clued_worker_gateway` | GitHub 对“仓库号、环境 clued-admission、main 上的工作流”的 RS256 签名证明调用方。数据库调用使用 Worker 网关 JWT；数据库以登记的锚定连接身份执行清单内的 RPC，不接收任何 Clued 令牌。 |
+| Worker，GitHub 托管作业的身份证明 | `POST /v1/ci/hosted/rpc/<rpc>` 验 GitHub Actions OIDC 令牌后调用 `clued_ci_hosted_rpc_v1(jsonb,text,jsonb)` | 仅 `clued_worker_gateway` | GitHub 对“仓库号、环境 clued-admission、main 上的工作流”的 RS256 签名证明调用方。数据库调用使用 Worker 网关 JWT；数据库以登记的锚定连接身份执行清单内的 RPC，不接收任何 Whimwren 令牌。 |
 | Worker，人类会话转发（33 个 `clued_user_*` 等，及 7 个带发行方哈希、5 个带原始发行方密钥 `p_issuer_secret` 的） | `Authorization: Bearer <用户 JWT>` | `authenticated` | 用户 JWT（+ 发行方哈希或原始密钥） |
 | CI 准入 `scripts/ci/clued-work-admission.mjs` | publishable key | `anon` | `sha256(CLUED_ADMISSION_CLUED_TOKEN)`：`clued_owner_grant_admission_door_v1`、`clued_work_verify_v1`、`clued_work_claim_adopt_v1`、`clued_work_merge_slot_return_v1` |
 | CI 发布 `scripts/ci/clued-release-door.mjs`（2026-11-19 起，迁移 `20261119130000_release_door_db_identity_v1`） | 直连 Postgres（`CLUED_MIGRATION_DATABASE_URL`） | 登录角色（只有它能执行） | 数据库口令：`clued_private.release_door_v1`。发布令牌与公开门的发布动作已退役 |
@@ -194,8 +194,8 @@ Owner 已选 C1，并配合导入签名密钥（Decision `818a9b05`）；C2 保�
 ### 6.2 C1 细节
 
 - 角色：`clued_worker_gateway`，NOLOGIN，`grant clued_worker_gateway to authenticator`，`statement_timeout` 与 `anon` 一致或略长（由迁移设定）。
-- 凭据：Worker 机密 `CLUED_DB_GATEWAY_TOKEN`，`role` 声明为 `clued_worker_gateway`，有效期一年（`exp`），不进仓库、不进 Clued 记录。
-- 签发（第 3 步核实结论，见 §6.4）：Owner 在本机用 `supabase gen signing-key --algorithm ES256` 生成一把专用私钥，在项目「JWT signing keys」页导入为新密钥并放在只验证、不签发的状态（Previously used），**不点 Rotate**，这样 Supabase Auth 继续用现有密钥给用户签会话；再用这把私钥在本机签 Worker JWT（头部 `alg: ES256`、`kid` 为该密钥）写入 Cloudflare 机密。私钥导入 Supabase 后不可再导出；Owner 本机另存一份用于签发，不进仓库、不进 Cloudflare、不进 Clued。
+- 凭据：Worker 机密 `CLUED_DB_GATEWAY_TOKEN`，`role` 声明为 `clued_worker_gateway`，有效期一年（`exp`），不进仓库、不进 Whimwren 记录。
+- 签发（第 3 步核实结论，见 §6.4）：Owner 在本机用 `supabase gen signing-key --algorithm ES256` 生成一把专用私钥，在项目「JWT signing keys」页导入为新密钥并放在只验证、不签发的状态（Previously used），**不点 Rotate**，这样 Supabase Auth 继续用现有密钥给用户签会话；再用这把私钥在本机签 Worker JWT（头部 `alg: ES256`、`kid` 为该密钥）写入 Cloudflare 机密。私钥导入 Supabase 后不可再导出；Owner 本机另存一份用于签发，不进仓库、不进 Cloudflare、不进 Whimwren。
 - 轮换：导入一把新的只验证密钥、签新凭据、发布 Worker、确认流量切换后吊销旧密钥。只影响 Worker 专用签名密钥，不轮换用户会话正在使用的密钥。[Supabase JWT Signing Keys 文档](https://supabase.com/docs/guides/auth/signing-keys) 的约 20 分钟指 JWKS discovery 的边缘/客户端缓存（自定义缓存可更长），**不代表 Data API 吊销延迟**；Supabase 产品不依赖这层缓存。生产验收必须核对旧 JWT 经真实 Data API 被拒，不能用固定等 20 分钟代替；紧急处置可同时收回专用角色的函数授权。
 - Worker 改动覆盖下面五个数据库调用入口，`apikey` 仍为 publishable key，服务调用的 `Authorization` 使用 `CLUED_DB_GATEWAY_TOKEN`；缺失或无效的新凭据失败关闭，不回退 publishable key/anon。人类会话转发与 P5 独立网关凭据路径保持原语义。
 

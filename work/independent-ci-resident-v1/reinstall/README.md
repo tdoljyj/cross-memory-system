@@ -4,7 +4,7 @@
 
 这套工具来自 TURING 上 r4–r7 几次重装时用过、也审过的脚本（原先放在 `s34-reinstall\r4-work`，每一版都是从上一版打补丁派生出来的）。现在改为按参数生成：节点、提交、Owner 的 Decision 和回执、已装状态，都从文件读，不再写在代码里。
 
-决定：KooYomi Decision `19baf5ec`。设计说明见 DESIGN §40。
+决定：Whimwren Decision `19baf5ec`。设计说明见 DESIGN §40。
 
 ## 1. 边界
 
@@ -22,7 +22,7 @@
 | （无节点名、无档案路径） | 配置不点名任何节点：节点档案一律取 `basePackage`（本机已装包）record 的 `acceptance.json` `node`（`rconfig.node_profile`），仓库里没有任何节点的档案或配置 |
 | `workDir` | 输出目录（仓库外） |
 | `repo` | 用来 `git archive` 提交的本地仓库 |
-| `basePackage` | 一个审过的包，从它的 record 读取共用的公开值：仓库、App/installation id、KooYomi 公开地址和 publishable key、角色描述、公开签名者表 |
+| `basePackage` | 一个审过的包，从它的 record 读取共用的公开值：仓库、App/installation id、Whimwren 公开地址和 publishable key、角色描述、公开签名者表 |
 | `nodeRecord` | 节点自己的公开指纹，会覆盖 base 的值：`appKeyId`（数字）、`appPublicKeySha256Base64`、`ciPrincipalBindingId`、`ciTokenPinSha256`、`ciPrincipalRoleRef`、`controllerNodeSha256`。与 base 包不同的节点必须六项都给，不继承 base 的值。示例里的 `REPLACE_` 占位值无法通过加载 |
 | `nodeExe`、`policyInput`、`companionInput` | 打包输入 |
 | `upgradeTokenFile` | resident-upgrade token 的路径（只用路径） |
@@ -375,7 +375,7 @@ python -I linux/first-install.py <config> <commit> <package> <suffix> <in-dir> <
   - 切换 Source 后可续跑（MAJOR-1）；
   - 角色重钉（Linux A 在 23:47Z 被拒）；
   - 卸载计划 /3 与"经 SCM 停升级代理"（f3 启动器在 00:01Z 被拒）。
-- KooYomi Note：`922efc6b`、`fb736ae8`、`598dca23`。
+- Whimwren Note：`922efc6b`、`fb736ae8`、`598dca23`。
 
 ## 10. 测试
 

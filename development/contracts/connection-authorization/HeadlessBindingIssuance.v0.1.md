@@ -4,7 +4,7 @@ Owner Decision `6e0371e3`，Task `364212a1`。迁移 `apps/clued-cloud/supabase/
 
 ## 用途
 
-给不能走 OAuth 的客户端（CI、runner、脚本）签发它自己的 Clued Binding 令牌。Claude、ChatGPT 这类支持 MCP OAuth 的客户端照旧在客户端里连接，OAuth 路径（`clued_authorization_prepare/approve/deny/manage_v12`、`/oauth/consent`、`worker/delegated-oauth.ts`）没有改动。
+给不能走 OAuth 的客户端（CI、runner、脚本）签发它自己的 Whimwren Binding 令牌。Claude、ChatGPT 这类支持 MCP OAuth 的客户端照旧在客户端里连接，OAuth 路径（`clued_authorization_prepare/approve/deny/manage_v12`、`/oauth/consent`、`worker/delegated-oauth.ts`）没有改动。
 
 ## 规则
 

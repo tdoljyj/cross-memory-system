@@ -19,7 +19,7 @@
 ## 决定
 
 - **当班由服务端决定。**
-  - ci-admission 角色记在 KooYomi，不写在安装里。
+  - ci-admission 角色记在 Whimwren，不写在安装里。
   - 节点通过第 11 段的角色探测，知道自己是 ACTIVE（当班）还是 STANDBY（备用）。
   - 新装的节点一律是 STANDBY。
 - **两个节点不能同时发布。**

@@ -41,7 +41,7 @@ Historical planned change (merge train, [MergeAdmission v0.2](../execution-admis
 
 - the resident executor's merge train is on;
 - its full sweep in train mode has found no other green `kooyumi-merge-slot`;
-- the step-6 contracts have landed: MergeAdmission v0.2 is accepted, and KooYomi has published the new agent contract after the Owner's acceptance and Grant.
+- the step-6 contracts have landed: MergeAdmission v0.2 is accepted, and Whimwren has published the new agent contract after the Owner's acceptance and Grant.
 
 该历史计划由 Owner 一次保存或先改合并方式；当时不改必需检查与 bypass。push 后继方案改按 ADR 0018 §8，保持 strict=true，船队统一策略 `FLEET_TRAIN` 随通用包下发，取代一次 UAC 写策略。列车关闭时 strict 同样保持 true。只有 Owner 改规则集；Agent 不为自己的 PR 改 strict、合并方式或必需检查，也不请求 Owner 为自己的 PR 改这些设置。
 
