@@ -524,7 +524,7 @@ test('quarantine ③: the list read: an unreachable or undeployed read is an emp
   const ok = await readQuarantine({ configFile, fetchImpl: answer(200, { entries: [entry, { suite: 'x' }] }), backoffMs: 0 });
   assert.equal(ok.problem, null);
   assert.deepEqual(ok.entries, [entry], 'a malformed entry is left out');
-  assert.equal(seen[0].url, 'https://db.example.test/rest/v1/rpc/clued_ci_flaky_quarantine_v1');
+  assert.equal(seen[0].url, 'https://db.example.test/rest/v1/rpc/whimwren_ci_flaky_quarantine_v1');
   assert.equal(seen[0].init.method, 'POST');
   assert.equal(seen[0].init.headers.apikey, 'sb_publishable_testkey');
   for (const fetchImpl of [async () => { throw new TypeError('fetch failed'); }, answer(404, { code: 'PGRST202', message: 'not found' }),
@@ -588,7 +588,7 @@ SUITES['ci-suites'] = { 'retrigger-counter': SUITES['ci-suites']['retrigger-coun
   mkdirSync(temp);
   put('.network/answer-list.mjs', `const entries = JSON.parse(process.env.FIXTURE_QUARANTINE_ENTRIES);
 globalThis.fetch = async (url) => {
-  if (String(url) !== ${JSON.stringify(`${ENTRY_LIST_URL}/rest/v1/rpc/clued_ci_flaky_quarantine_v1`)}) throw new TypeError('fetch failed: ' + url);
+  if (String(url) !== ${JSON.stringify(`${ENTRY_LIST_URL}/rest/v1/rpc/whimwren_ci_flaky_quarantine_v1`)}) throw new TypeError('fetch failed: ' + url);
   return new Response(JSON.stringify({ entries }), { status: 200 });
 };\n`);
   const env = { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '1', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp };
