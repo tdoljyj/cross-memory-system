@@ -21,76 +21,10 @@
       "reason": "导入了测试运行器却不叫测试文件，没有套件跑它，也没有测试导入它（Task f974129c 说的孤儿测试，已从 scripts/ 移到这里）；C4：进套件并改名，或删除"
     },
     {
-      "path": "apps/whimwren-cloud/tests/agent-messages-switch-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处 permission denied for function clued_agent_inbox_summary_v1（测试以 anon 直连已收回执行权的旧函数）"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/ci-duty-holder-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "已按 PR-C 改写、未运行验证；改写后是否转绿待 CI 实测"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/ci-node-gateway-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "4 处：3 处 work_claim_pr_binding_input_invalid；1 处 assert.ok(queued?.length >= 1) 不成立（排队作业没建成，疑为同一入参问题的连带）"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/ci-scheduling-stage1-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "18 处：14 处 work_claim_pr_binding_input_invalid；2 处期望 CI_SCHEDULING_NOT_ACTIVATED、CI_INPUT_INVALID|CI_JOB_SCALAR_INVALID 却先得到 work_claim_pr_binding_input_invalid；1 处 :258 读 undefined.j（连带）；1 处函数授权表多出 clued_ci_connection_renew_trust_v1 等（期望值过时）"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/ci-scheduling-stage1-effects-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "10 处：7 处 work_claim_pr_binding_input_invalid；CI_INPUT_INVALID、CI_NONCE_INPUT_INVALID 各 1 处（根因未查，疑为入参契约收紧）；1 处 :23 读 undefined.job_id（连带）"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/ci-scheduling-t2a2-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "13 处全部是 work_claim_pr_binding_input_invalid（夹具仍用旧的 PR 绑定入参）"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/context-ownership-independent.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "41bdbc17-f78d-4d11-950b-7d3149f7192f",
-      "reason": "2 处，同一原因：/v1/development 和 /mcp 都返回 503（期望 200）；疑为新增网关配置缺失时失败即关闭，待读 worker 的 503 分支确认生产默认环境不会出现"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/merge-train-queue-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "已按 PR-C 改写、未运行验证；改写后是否转绿待 CI 实测"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/model-domain-successor-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处 permission denied for function clued_project_mutate（测试以 anon 直连已收回执行权的旧函数）"
-    },
-    {
       "path": "apps/whimwren-cloud/tests/p5-real-postgres.test.mjs",
       "kind": "environment",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
+      "task": "25a01338-08e7-4bab-b81f-04188f8de616",
       "reason": "运行中用 npx --yes supabase@2.115.0 从网络取 Supabase CLI 跑安全顾问，必需检查不联网；首跑失败于这一步（Supabase security advisors failed）"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/p6-shadow-canary.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处：esbuild 打包 worker 失败 32 处，无法解析 node:util、node:crypto 等（测试的打包设置疑缺 node 平台；clued-cloud 套件的真实构建是绿的）"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/raw-binding-fallback-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "28c9d784-ec96-4631-8686-fc100654975b",
-      "reason": "1 处 :112“第二次运行不改变任何东西”两次的指纹 f 不等：迁移重放不幂等，或指纹含时间，待查"
     },
     {
       "path": "apps/whimwren-cloud/tests/registration-recovery-db.test.mjs",
@@ -99,46 +33,10 @@
       "reason": "16 处：14 处 storage_root_has_unresolved_mutation；:181 生产 Worker 正常入口返回 unreconciled / PROVIDER_MUTATION_OUTCOME_UNKNOWN（期望完成一次原始替换）；:339 createOriginal 返回 unavailable（期望 committed）。14 处疑为同一未对账变更的连带；先二分哪条迁移之后变红"
     },
     {
-      "path": "apps/whimwren-cloud/tests/resident-upgrade-auto-approve-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处：自动批准种类清单多出 ci.connection_renew（期望值过时）"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/resident-upgrade-auto-approve-v2-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处：自动批准种类清单多出 ci.connection_renew（期望值过时）"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/search-context-text-cache-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处 permission denied for function clued_mcp_search_context（测试以 anon 直连已收回执行权的旧函数）"
-    },
-    {
       "path": "apps/whimwren-cloud/tests/v2-red/unified-record-invariants.test.mjs",
       "kind": "unsorted",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
       "reason": "从没在必需检查里跑过，红绿未知；C4：逐个定，活的进套件，死的删"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/work-claims-ci-queue-assist-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "已按 PR-C 改写、未运行验证；改写后是否转绿待 CI 实测"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/work-claims-pr-task-binding-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处（'unknown' 视为 open 的新语义已改入断言）：最后一个 PR 结束后认领为 RELEASED（work_claim_pr_end_release_v1 的设计行为），测试仍期望不释放；由 PR 生命周期对账兜底的 PR 改期望并列入 AUTHORIZATION_DB_TESTS"
-    },
-    {
-      "path": "apps/whimwren-cloud/tests/work-verify-shared-observation-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "2 处：1 处 work_claim_pr_binding_input_invalid；1 处期望错误码 work_claim_pr_ref_invalid 实得 work_claim_pr_binding_input_invalid（校验次序变了，先查是否有意再改断言）"
     },
     {
       "path": "archive/artifacts/clued-validation/phase2-entry-preparation-20260908/**",

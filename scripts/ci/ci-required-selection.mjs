@@ -197,6 +197,12 @@ const AUTHORIZATION_DB_TESTS = [
   'whimwren-b8-ci-contract-ids-dual-db',
   // 合并遗留修复：候选、交付元数据、旧名解析、删除标记（96b52978）。
   'project-merge-leftovers-db',
+  // 过时测试修复后纳入（5ba48256、28c9d784、41bdbc17）。
+  'agent-messages-switch-db', 'ci-duty-holder-db', 'ci-node-gateway-db', 'ci-scheduling-stage1-db',
+  'ci-scheduling-stage1-effects-db', 'ci-scheduling-t2a2-db', 'context-ownership-independent', 'merge-train-queue-db',
+  'model-domain-successor-db', 'p6-shadow-canary', 'raw-binding-fallback-db', 'resident-upgrade-auto-approve-db',
+  'resident-upgrade-auto-approve-v2-db', 'search-context-text-cache-db', 'work-claims-ci-queue-assist-db', 'work-claims-pr-task-binding-db',
+  'work-verify-shared-observation-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
 // What those tests read besides the migrations: their shared test helpers, the worker code some of them bundle, the
 // Resource Center host and policy modules, the context compiler and the vendored Information Flow and DatasetSplit
@@ -212,6 +218,10 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   'work/independent-ci-resident-v1/test/multi-duty-fixture.mjs', 'scripts/ci/clued-independent-publication-*.mjs',
   'apps/clued-cloud/worker/*', 'apps/clued-cloud/build/pdfjs-decode-guard.mjs', 'kernel/host/resource-center-*.mjs',
   'kernel/policy/resource-center-*.mjs',
+  // raw-binding-fallback-db executes the rollback SQL written in this document.
+  'docs/maintenance/database-security.md',
+  // p6-shadow-canary imports the canary script it tests and that script's snapshot module.
+  'apps/clued-cloud/scripts/p6-shadow-canary.mjs', 'apps/clued-cloud/scripts/two-level-snapshot.mjs',
   // B8-A1 已归档：minimum-context-compiler/** 只在 archive/ 位置，选中 production-schema。
   'archive/scripts/phase2-qualification/minimum-context-compiler/**',
   'development/contracts/information-flow/vendored/**',

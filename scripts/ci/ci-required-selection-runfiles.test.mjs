@@ -416,11 +416,11 @@ test('run-files 7: command line refuses GitHub Actions and a missing file list a
 test('run-files 12: a refused file names the suite that runs it or why none does; a check name names its suites', async () => {
   const lines = [];
   const db = cloudPathIn(ROOT, 'apps/clued-cloud/tests/storage-semantic-recovery-db.test.mjs');
-  const uncovered = cloudPathIn(ROOT, 'apps/clued-cloud/tests/work-claims-ci-queue-assist-db.test.mjs');
+  const uncovered = cloudPathIn(ROOT, 'apps/clued-cloud/tests/p5-real-postgres.test.mjs');
   assert.equal(await selection.runSuite('clued-cloud', { root: ROOT, env: {}, log: (line) => lines.push(line), files: [db, uncovered] }), 2);
   const text = lines.join('\n');
   assert.match(text, new RegExp(`--run-files production-schema ${db}`));
-  assert.match(text, /work-claims-ci-queue-assist-db\.test\.mjs: no required suite runs it \(scripts\/ci\/ci-uncovered-tests\.json/);
+  assert.match(text, /p5-real-postgres\.test\.mjs: no required suite runs it \(scripts\/ci\/ci-uncovered-tests\.json/);
   const check = spawnSync(process.execPath, ['scripts/ci/ci-required-selection.mjs', '--run-files', 'migration-verify', db],
     { cwd: ROOT, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } });
   assert.equal(check.status, 2);
