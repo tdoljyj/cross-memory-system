@@ -10,6 +10,7 @@ import { CI_CONNECTION_RENEW_PATH, handleCiConnectionRenew, handleCiNodeGatewayV
 import { GITHUB_EVENTS_PATH, handleGitHubEvents } from "./github-events-v1";
 import { handleCiHostedRpcV1, isCiHostedRpcPath } from "./ci-hosted-identity-v1";
 import { handleScriptIdentityV1, isScriptIdentityPath } from "./script-identity-v1";
+import { handleProjectBoardV1, isProjectBoardPath } from "./project-board-v1";
 import { MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL, isModelDomainTool, modelDomainSourceEnabled,
   modelDomainBootstrapRequestEnabled, modelDomainTools, modelDomainToolPolicies,
   type ModelDomainFeatureEnv, type ModelDomainToolName } from "./model-domain-tools";
@@ -4213,6 +4214,7 @@ export async function handleContinuityRequest(
   if (isCiNodeGatewayPath(pathname)) return handleCiNodeGatewayV1(request, env);
   if (isCiHostedRpcPath(pathname)) return handleCiHostedRpcV1(request, env);
   if (isScriptIdentityPath(pathname)) return handleScriptIdentityV1(request, env);
+  if (isProjectBoardPath(pathname)) return handleProjectBoardV1(request, env);
   const trace = createNativeReadTrace(request);
   const response = await handleContinuityRequestInner(request, env, ctx, trace);
   if (response) trace?.complete(response);
