@@ -580,11 +580,20 @@ test('record transport preserves message-only 422, authentication, authorization
 
 test('explicitly confirmed record create still commits through the canonical RPC', async () => {
   const original = globalThis.fetch;
-  let calls = 0;
+  let mutations = 0, lists = 0;
   const input = { ...recordInput, user_confirmed: true };
   globalThis.fetch = async (url, init) => {
-    calls++;
-    assert.equal(new URL(url).pathname, '/rest/v1/rpc/whimwren_record_mutate');
+    const endpoint = new URL(url).pathname;
+    if (endpoint === '/rest/v1/rpc/whimwren_record_list') {
+      // Task b5b413e1: a committed task create lists similar open tasks (prompt only).
+      lists++;
+      assert.deepEqual(JSON.parse(init.body).p_input, {
+        level: 'global', record_type: 'task', lifecycle_status: ['active'], limit: 200,
+      });
+      return Response.json({ records: [], page: { next_cursor: null } });
+    }
+    mutations++;
+    assert.equal(endpoint, '/rest/v1/rpc/whimwren_record_mutate');
     assert.deepEqual(JSON.parse(init.body).p_input, input);
     return Response.json({ status: 'committed', receipt_id: '22222222-2222-4222-8222-222222222222' });
   };
@@ -594,7 +603,9 @@ test('explicitly confirmed record create still commits through the canonical RPC
     const { result } = await response.json();
     assert.equal(result.isError, false);
     assert.equal(result.structuredContent.status, 'committed');
-    assert.equal(calls, 1);
+    assert.equal(mutations, 1);
+    assert.equal(lists, 1);
+    assert.deepEqual(result.structuredContent.supplemental.similar_tasks, []);
   } finally { globalThis.fetch = original; }
 });
 

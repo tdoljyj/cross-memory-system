@@ -105,6 +105,7 @@ import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./ser
 import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
 import { sanitizeWhimwrenResult } from "./result-sanitization";
+import { withSimilarTaskHints } from "./similar-tasks";
 import { confirmationHint, expectedRecordRequest, isRecordFieldError, isTrue, projectReceivedFields, receivedRecordFields, recordFieldFaults,
   RECORD_MISSING_FIELDS } from "./record-mutation-fields";
 import { RULES_BRIEF_TOOL, RULES_BRIEF_RPC, callRulesBrief, rulesBriefTools, rulesBriefToolPolicies } from "./rules-brief-v1";
@@ -2829,7 +2830,13 @@ async function callTool(
     rawResult = measured.result;
     measurementRefused = measured.httpStatus !== undefined;
   }
-  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeWhimwrenResult(rawResult, name);
+  const sanitizedResult = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeWhimwrenResult(rawResult, name);
+  // Task b5b413e1: a committed task creation lists similar open tasks in the
+  // receipt (prompt only; never blocks or merges).
+  const sanitized = name === "whimwren_record_mutate"
+    ? await withSimilarTaskHints(args, sanitizedResult,
+        (listInput) => callRpc(request, env, "whimwren_record_list", listInput))
+    : sanitizedResult;
   const sourceCommit = buildSourceCommit();
   const gated = name === "whimwren_currentness_g6_gate" &&
     (sanitized as Record<string, unknown> | null)?.status === "transport_precheck_ready"
@@ -3308,7 +3315,9 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (url.pathname === "/v1/records" && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, "whimwren_user_record_mutate", input, receivedPayloadHash);
-    return json(sanitizeWhimwrenResult(result, "whimwren_record_mutate"), m1HttpStatus(result), corsHeaders(request));
+    const hinted = await withSimilarTaskHints(input, sanitizeWhimwrenResult(result, "whimwren_record_mutate"),
+      (listInput) => callUserRecordRpc(request, env, "whimwren_user_record_list", listInput));
+    return json(hinted, m1HttpStatus(result), corsHeaders(request));
   }
   const mutationRoutes: Record<string, UserRecordRpc> = {
     "/v1/decisions/supersede": "whimwren_user_decision_supersede",
