@@ -1,6 +1,7 @@
 import { digest } from '../proof.mjs';
 import { TRAIN_PROTOCOL_VERSION, trainBatchKey, trainEffectKey, trainHeadWorkKey, trainLandingSlotKey } from '../merge-train-v2-contract.mjs';
-import { ABSENT_OID, STAGING_HOSTED_REF, STAGING_REF, publishTrainStaging, reconcileTrainIntent, trainMainContains } from './train-landing.mjs';
+import { ABSENT_OID, HOSTED_STAGING_FULL_REFS, LEGACY_STAGING_FULL_REF, STAGING_FULL_REFS, STAGING_HOSTED_REF, STAGING_REF, publishTrainStaging,
+  reconcileTrainIntent, trainMainContains } from './train-landing.mjs';
 
 const SHA = /^[0-9a-f]{40}$/;
 const HASH = /^[0-9a-f]{64}$/;
@@ -11,11 +12,15 @@ const NODE_STAGING = `refs/${STAGING_REF}`;
 const HOSTED_STAGING = `refs/${STAGING_HOSTED_REF}`;
 const stagingFail = code => { throw Object.assign(new Error(code), { code }); };
 // 读回的引用按这批的暂存引用取 stagingSha：托管批取 stagingHostedSha（读不到即抛，不拿节点那条的值顶替）。
+// Whimwren 改名 B7-1d：暂存意图没有 stagingRef 一律是旧名 clued-train/staging（与服务端 coalesce 缺省一致）；新旧两套
+// 暂存引用都认，新名的值取自端口读回的 stagingShas（读不到即抛）。
 function stagingRefs(refs, stagingRef) {
-  if (stagingRef === undefined || stagingRef === null || stagingRef === NODE_STAGING) return refs;
-  if (stagingRef !== HOSTED_STAGING) stagingFail('TRAIN_STAGING_REF_INVALID');
-  if (!refs || !(refs.stagingHostedSha === ABSENT_OID || SHA.test(refs.stagingHostedSha ?? ''))) stagingFail('TRAIN_STAGING_REF_UNREADABLE');
-  return { ...refs, stagingSha: refs.stagingHostedSha };
+  const ref = stagingRef === undefined || stagingRef === null ? LEGACY_STAGING_FULL_REF : stagingRef;
+  if (!STAGING_FULL_REFS.includes(ref)) stagingFail('TRAIN_STAGING_REF_INVALID');
+  if (ref === LEGACY_STAGING_FULL_REF) return refs;
+  const value = ref === HOSTED_STAGING_FULL_REFS[0] ? refs?.stagingHostedSha : refs?.stagingShas?.[ref];
+  if (!refs || !(value === ABSENT_OID || SHA.test(value ?? ''))) stagingFail('TRAIN_STAGING_REF_UNREADABLE');
+  return { ...refs, stagingSha: value };
 }
 
 // stagingRoute（可选，异步）：推 S 之前判这一批推哪条暂存引用，答两条完整引用名之一；没传、出错都按节点那条（读不到即按节点走）。
@@ -134,7 +139,7 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
         let stagingRef = NODE_STAGING;
         if (typeof stagingRoute === 'function') {
           try { stagingRef = await stagingRoute(); } catch { stagingRef = NODE_STAGING; }
-          if (stagingRef !== HOSTED_STAGING) stagingRef = NODE_STAGING;
+          if (stagingRef !== HOSTED_STAGING) stagingRef = NODE_STAGING;  // 只认这一版写的两条（NODE_STAGING / HOSTED_STAGING）
         }
         const refs = stagingRefs(read, stagingRef);
         // E: refs.stagingSha === batch.testSha（S 已在暂存上）不再返回：照常 prepare（stagingBeforeOid 记为 S），
@@ -144,7 +149,7 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
         // 辛① (A): 代次为全零（引用不存在）时 marker() 以批的 base 为父建 stage 标记，随暂存同一次原子更新建出两条引用。
         const successorRefOid = await marker(batch, refs.generationRefOid, effectId, 'stage');
         batch = await call('staging_prepare', { ...handle(batch), generationRefOid: refs.generationRefOid,
-          stagingBeforeOid: refs.stagingSha, successorRefOid, ...(stagingRef === HOSTED_STAGING ? { stagingRef } : {}) });
+          stagingBeforeOid: refs.stagingSha, successorRefOid, ...(stagingRef !== LEGACY_STAGING_FULL_REF ? { stagingRef } : {}) });
       }
       await settleStage(batch);
     },

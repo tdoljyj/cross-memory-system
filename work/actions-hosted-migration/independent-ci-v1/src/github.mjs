@@ -21,7 +21,8 @@ const TRAIN_WORKFLOW_PLATFORM = new Map(Object.entries(TRAIN_STAGING_WORKFLOW_AL
   .flatMap(([platform, files]) => files.map(file => [file, platform])));
 const TRAIN_WORKFLOWS = new Set(TRAIN_WORKFLOW_PLATFORM.keys());
 // 列车的两条暂存分支（PLAN-train-hosted-fallback-20261205 2.3）：节点那条与托管兜底那条；S 上的必需运行只认这两条上的推送。
-const TRAIN_BRANCHES = new Set(['clued-train/staging', 'clued-train/staging-hosted']);
+// Whimwren 改名 B7-1d（映射表 b4-train-branch）：改名窗口内新旧两套都认，显式枚举（staging.tmp 等后缀一概不认）。
+const TRAIN_BRANCHES = new Set(['clued-train/staging', 'clued-train/staging-hosted', 'whimwren-train/staging', 'whimwren-train/staging-hosted']);
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const sha = /^[a-f0-9]{40}$/;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;

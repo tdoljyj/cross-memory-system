@@ -42,6 +42,19 @@ export const STAGING_HOSTED_REF = 'heads/clued-train/staging-hosted';
 export const STAGING_TMP_REF = 'heads/clued-train/staging.tmp';
 export const STAGING_TMP_BRANCH = 'clued-train/staging.tmp';
 export const GENERATION_REF = 'heads/clued-train/generation';
+// Whimwren rename B7-1d (config/whimwren-rename-map.json b4-train-branch): the renamed staging refs. The read side knows
+// both names by explicit enumeration (no prefix match: staging.tmp and other suffixes are never a staging ref). An intent
+// without stagingRef always means the old refs/heads/clued-train/staging, on every path (the DB's coalesce default,
+// 20261205100000:47; train-maintenance.mjs readStagingRuns; the landing port's stageIntent). The generation fence
+// (GENERATION_REF) and the per-batch tmp refs keep their names: the map row does not cover them.
+export const WHIMWREN_STAGING_REF = 'heads/whimwren-train/staging';
+export const WHIMWREN_STAGING_HOSTED_REF = 'heads/whimwren-train/staging-hosted';
+export const WHIMWREN_STAGING_TMP_REF = 'heads/whimwren-train/staging.tmp';
+export const WHIMWREN_STAGING_TMP_BRANCH = 'whimwren-train/staging.tmp';
+export const LEGACY_STAGING_FULL_REF = 'refs/heads/clued-train/staging';
+export const STAGING_FULL_REFS = Object.freeze(['heads/clued-train/staging', 'heads/clued-train/staging-hosted',
+  WHIMWREN_STAGING_REF, WHIMWREN_STAGING_HOSTED_REF].map(ref => `refs/${ref}`));
+export const HOSTED_STAGING_FULL_REFS = Object.freeze(['refs/heads/clued-train/staging-hosted', `refs/${WHIMWREN_STAGING_HOSTED_REF}`]);
 export const ABSENT_OID = '0'.repeat(40);
 // ADR 0018 §8 item 3: a required check pinned to App 5368905 that no code ever publishes, so nobody without the ruleset bypass can merge
 // on the PR page. requiredCheckFailure knows it (absent is neither a failure nor an unknown provider).

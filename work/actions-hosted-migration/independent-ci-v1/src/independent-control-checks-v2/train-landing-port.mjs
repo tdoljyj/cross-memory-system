@@ -9,7 +9,8 @@
 // item 1). The reply's permission set and repository must be exactly that, or no token is used. This token reads back only the
 // fixed v2 refs. Rules, checks, pull requests and commits are read through the corresponding read ports.
 import { createSign } from 'node:crypto';
-import { MAIN_REF, STAGING_REF, STAGING_HOSTED_REF, STAGING_TMP_REF, STAGING_TMP_BRANCH, GENERATION_REF, ABSENT_OID } from './train-landing.mjs';
+import { MAIN_REF, STAGING_REF, STAGING_HOSTED_REF, STAGING_TMP_REF, STAGING_TMP_BRANCH, GENERATION_REF, ABSENT_OID, WHIMWREN_STAGING_REF,
+  WHIMWREN_STAGING_HOSTED_REF, WHIMWREN_STAGING_TMP_REF, LEGACY_STAGING_FULL_REF, STAGING_FULL_REFS } from './train-landing.mjs';
 
 export const LANDING_PERMISSIONS = Object.freeze({ contents: 'write', workflows: 'write' });
 const SHA = /^[0-9a-f]{40}$/;
@@ -81,7 +82,8 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
     token = minted.body;
     return token.token;
   }
-  const refOk = ref => ref === STAGING_REF || ref === STAGING_TMP_REF;
+  // Whimwren rename B7-1d: the old and the new staging ref and staging.tmp, by explicit enumeration.
+  const refOk = ref => [STAGING_REF, STAGING_TMP_REF, WHIMWREN_STAGING_REF, WHIMWREN_STAGING_TMP_REF].includes(ref);
   const update = (name, beforeOid, afterOid, force = false) => ({ name: `refs/${name}`, beforeOid, afterOid, force });
   const tmpRef = (batchId, generation) => {
     if (typeof batchId !== 'string' || !HASH.test(batchId) || !positive(generation)) fail('LANDING_REF_REFUSED');
@@ -134,6 +136,8 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
             generation: ref(qualifiedName: "refs/${GENERATION_REF}") { target { oid } }
             staging: ref(qualifiedName: "refs/${STAGING_REF}") { target { oid } }
             stagingHosted: ref(qualifiedName: "refs/${STAGING_HOSTED_REF}") { target { oid } }
+            stagingWhimwren: ref(qualifiedName: "refs/${WHIMWREN_STAGING_REF}") { target { oid } }
+            stagingHostedWhimwren: ref(qualifiedName: "refs/${WHIMWREN_STAGING_HOSTED_REF}") { target { oid } }
           }
         }`,
         variables: { owner, name },
@@ -142,9 +146,17 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       if (status !== 200 || body?.errors || typeof repo?.id !== 'string' || repo.id !== token.repositories[0].node_id
         || !oid(repo.main?.target?.oid) || !(repo.generation === null || oid(repo.generation?.target?.oid))
         || !(repo.staging === null || oid(repo.staging?.target?.oid))
-        || !(repo.stagingHosted === null || oid(repo.stagingHosted?.target?.oid))) fail('LANDING_REF_UNCONFIRMED');
-      return { mainSha: repo.main.target.oid, generationRefOid: repo.generation?.target.oid ?? ABSENT_OID, stagingSha: repo.staging?.target.oid ?? ABSENT_OID,
-        stagingHostedSha: repo.stagingHosted?.target.oid ?? ABSENT_OID };
+        || !(repo.stagingHosted === null || oid(repo.stagingHosted?.target?.oid))
+        || !(repo.stagingWhimwren === null || oid(repo.stagingWhimwren?.target?.oid))
+        || !(repo.stagingHostedWhimwren === null || oid(repo.stagingHostedWhimwren?.target?.oid))) fail('LANDING_REF_UNCONFIRMED');
+      // stagingSha / stagingHostedSha stay the old refs (an intent without stagingRef means the old staging ref);
+      // stagingShas carries all four staging refs by full name (Whimwren rename B7-1d).
+      const at = r => r?.target.oid ?? ABSENT_OID;
+      const [stagingRef, stagingHostedRef, stagingWhimwrenRef, stagingHostedWhimwrenRef] = STAGING_FULL_REFS;
+      return { mainSha: repo.main.target.oid, generationRefOid: repo.generation?.target.oid ?? ABSENT_OID, stagingSha: at(repo.staging),
+        stagingHostedSha: at(repo.stagingHosted),
+        stagingShas: { [stagingRef]: at(repo.staging), [stagingHostedRef]: at(repo.stagingHosted),
+          [stagingWhimwrenRef]: at(repo.stagingWhimwren), [stagingHostedWhimwrenRef]: at(repo.stagingHostedWhimwren) } };
     },
     async createGenerationMarker({ parentOid, treeOid, effectId, transition, createdAt }) {
       requireV2();
@@ -174,9 +186,10 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
     async stageIntent({ testSha, stagingBeforeOid, generationRefOid, stagedRefOid, effectId, stagingRef }) {
       // 辛① (A): 代次原值允许全零（引用不存在）——首次推暂存以同一次原子更新建出 staging 与 generation 两条引用。
       if (!oid(generationRefOid) && generationRefOid !== ABSENT_OID) fail('LANDING_REF_REFUSED');
-      // 托管兜底（PLAN-train-hosted-fallback-20261205 2.2）：推哪条暂存引用按这批记下的 stagingRef（没有即 staging），别的值拒。
-      const staging = stagingRef === undefined || stagingRef === null || stagingRef === `refs/${STAGING_REF}` ? STAGING_REF
-        : stagingRef === `refs/${STAGING_HOSTED_REF}` ? STAGING_HOSTED_REF : fail('LANDING_REF_REFUSED');
+      // 托管兜底（PLAN-train-hosted-fallback-20261205 2.2）：推哪条暂存引用按这批记下的 stagingRef（没有即旧名 clued-train/staging），别的值拒。
+      // Whimwren 改名 B7-1d：新旧两套暂存引用（各两条）都收，显式枚举。
+      const full = stagingRef === undefined || stagingRef === null ? LEGACY_STAGING_FULL_REF : stagingRef;
+      const staging = STAGING_FULL_REFS.includes(full) ? full.slice('refs/'.length) : fail('LANDING_REF_REFUSED');
       // E: S 已在暂存上（stagingBeforeOid === testSha）时只发代次那一条更新，不发空转的暂存更新。
       return atomic(effectId, stagingBeforeOid === testSha
         ? [update(GENERATION_REF, generationRefOid, stagedRefOid)]

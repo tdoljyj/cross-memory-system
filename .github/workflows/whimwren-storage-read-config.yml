@@ -1,10 +1,10 @@
 name: Whimwren Storage read config
 
 # StorageFullCapability.v0.1 P1. Configures the production Worker's read tool:
-# provision_keys creates CLUED_STORAGE_READ_RECEIPT_KEYS and
-# CLUED_STORAGE_READ_CURSOR_KEY once (never overwrites; values are generated on
+# provision_keys creates WHIMWREN_STORAGE_READ_RECEIPT_KEYS and
+# WHIMWREN_STORAGE_READ_CURSOR_KEY once (never overwrites; values are generated on
 # the runner, masked and never printed); enable / disable set
-# CLUED_STORAGE_READ_V1. The database read_enabled switch and the Owner's read
+# WHIMWREN_STORAGE_READ_V1. The database read_enabled switch and the Owner's read
 # access remain separate gates. Each run must name the authorizing Decision.
 # No repository code is checked out or run.
 
@@ -28,7 +28,7 @@ permissions:
   contents: read
 
 env:
-  WORKER_NAME: clued-cloud
+  WORKER_NAME: whimwren-cloud
   WRANGLER: wrangler@4.125.0
 
 jobs:
@@ -81,22 +81,22 @@ jobs:
         run: |
           set -euo pipefail
           names="$(npx --yes "$WRANGLER" secret list --name "$WORKER_NAME" --format json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const x of JSON.parse(s))console.log(x.name)})')"
-          if grep -qx CLUED_STORAGE_READ_RECEIPT_KEYS <<<"$names"; then
-            echo "CLUED_STORAGE_READ_RECEIPT_KEYS already present; not overwritten"
+          if grep -qx WHIMWREN_STORAGE_READ_RECEIPT_KEYS <<<"$names"; then
+            echo "WHIMWREN_STORAGE_READ_RECEIPT_KEYS already present; not overwritten"
           else
             key="$(openssl rand -base64 32)"; echo "::add-mask::$key"
             ring="$(KEY="$key" node -e 'process.stdout.write(JSON.stringify({current:"k1",keys:{k1:process.env.KEY}}))')"; echo "::add-mask::$ring"
-            printf '%s' "$ring" | npx --yes "$WRANGLER" secret put CLUED_STORAGE_READ_RECEIPT_KEYS --name "$WORKER_NAME"
+            printf '%s' "$ring" | npx --yes "$WRANGLER" secret put WHIMWREN_STORAGE_READ_RECEIPT_KEYS --name "$WORKER_NAME"
             unset key ring
-            echo "CLUED_STORAGE_READ_RECEIPT_KEYS created"
+            echo "WHIMWREN_STORAGE_READ_RECEIPT_KEYS created"
           fi
-          if grep -qx CLUED_STORAGE_READ_CURSOR_KEY <<<"$names"; then
-            echo "CLUED_STORAGE_READ_CURSOR_KEY already present; not overwritten"
+          if grep -qx WHIMWREN_STORAGE_READ_CURSOR_KEY <<<"$names"; then
+            echo "WHIMWREN_STORAGE_READ_CURSOR_KEY already present; not overwritten"
           else
             key="$(openssl rand -base64 32)"; echo "::add-mask::$key"
-            printf '%s' "$key" | npx --yes "$WRANGLER" secret put CLUED_STORAGE_READ_CURSOR_KEY --name "$WORKER_NAME"
+            printf '%s' "$key" | npx --yes "$WRANGLER" secret put WHIMWREN_STORAGE_READ_CURSOR_KEY --name "$WORKER_NAME"
             unset key
-            echo "CLUED_STORAGE_READ_CURSOR_KEY created"
+            echo "WHIMWREN_STORAGE_READ_CURSOR_KEY created"
           fi
       - name: Set Worker read flag
         if: inputs.mode == 'enable' || inputs.mode == 'disable'
@@ -113,5 +113,5 @@ jobs:
         run: |
           set -euo pipefail
           value=false; [[ "$MODE" == enable ]] && value=true
-          printf '%s' "$value" | npx --yes "$WRANGLER" secret put CLUED_STORAGE_READ_V1 --name "$WORKER_NAME"
-          echo "CLUED_STORAGE_READ_V1=$value set_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          printf '%s' "$value" | npx --yes "$WRANGLER" secret put WHIMWREN_STORAGE_READ_V1 --name "$WORKER_NAME"
+          echo "WHIMWREN_STORAGE_READ_V1=$value set_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"

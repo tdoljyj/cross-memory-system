@@ -367,8 +367,8 @@
     },
     {
       "path": "scripts/model-program/validate_m0_foundation.py",
-      "sha256": "d9a3e5b8263740a3ee08bec902a323e4f87476a12f6906359fb6c6582f5e649b",
-      "bytes": 25609
+      "sha256": "7aaf6dc5a2bc9d797ed96244c068a7507403a3ab9bb3734fb630069ff3dbb0e0",
+      "bytes": 25900
     },
     {
       "path": "tests/fixtures/model-program-m0/fixtures.json",

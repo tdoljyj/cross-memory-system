@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed validator for the Clued multi-track repository projection.
+"""Fail-closed validator for the Whimwren multi-track repository projection.
 
 Validates Repository projection integrity only. Never writes Canonical state.
 """

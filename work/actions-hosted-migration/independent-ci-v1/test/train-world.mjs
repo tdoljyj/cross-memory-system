@@ -153,8 +153,11 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
   const drafts = new Set(), comments = new Map(), threads = new Map(), queued = [...members];
   // 辛① fresh：真实起点——main = T，暂存与代次引用都不存在（全零 = 引用不存在）。
-  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID, stagingHosted: ABSENT_OID }
-    : { main: T, staging: sha('old staging'), generation: G0, stagingHosted: ABSENT_OID };
+  // Whimwren 改名 B7-1d：新名两条暂存引用（stagingWhimwren / stagingHostedWhimwren）起点都不存在。
+  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID, stagingHosted: ABSENT_OID, stagingWhimwren: ABSENT_OID,
+    stagingHostedWhimwren: ABSENT_OID }
+    : { main: T, staging: sha('old staging'), generation: G0, stagingHosted: ABSENT_OID, stagingWhimwren: ABSENT_OID,
+      stagingHostedWhimwren: ABSENT_OID };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
   const merge = (base, head, salt = '') => {
     const s = sha('merge ' + base + ' ' + head + salt);
@@ -179,11 +182,18 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
   // 托管兜底：每个 S 推在哪条列车分支上（Actions 运行的 head_branch），缺省 clued-train/staging。
   const branchOf = new Map();
-  const STAGING_KEYS = { 'refs/heads/clued-train/staging': 'staging', 'refs/heads/clued-train/staging-hosted': 'stagingHosted' };
+  // Whimwren 改名 B7-1d：新旧两套暂存引用各记各的引用值；推送按角色记（节点那条进 effects.staging，托管那条进 hostedPushes），
+  // stagingPushes 按完整引用名单记。
+  const STAGING_KEYS = { 'refs/heads/clued-train/staging': 'staging', 'refs/heads/clued-train/staging-hosted': 'stagingHosted',
+    'refs/heads/whimwren-train/staging': 'stagingWhimwren', 'refs/heads/whimwren-train/staging-hosted': 'stagingHostedWhimwren' };
+  const BRANCH_OF_KEY = Object.fromEntries(Object.entries(STAGING_KEYS).map(([ref, key]) => [key, ref.slice('refs/heads/'.length)]));
+  const HOSTED_KEYS = new Set(['stagingHosted', 'stagingHostedWhimwren']);
+  const stagingPushes = [];
   const pushStaging = (key, testSha) => {
     refs[key] = testSha;
-    (key === 'stagingHosted' ? hostedPushes : effects[key]).push(testSha);
-    branchOf.set(testSha, key === 'stagingHosted' ? 'clued-train/staging-hosted' : 'clued-train/staging');
+    (HOSTED_KEYS.has(key) ? hostedPushes : effects.staging).push(testSha);
+    stagingPushes.push({ ref: `refs/heads/${BRANCH_OF_KEY[key]}`, testSha });
+    branchOf.set(testSha, BRANCH_OF_KEY[key]);
   };
   let nextCheck = 500, nextRun = 0, markers = 0, writes = 0, mergesMade = 0;
   let flakyReady = false;
@@ -297,7 +307,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     },
   };
   const landing = {
-    readTrainRefs: async () => ({ mainSha: refs.main, stagingSha: refs.staging, generationRefOid: refs.generation, stagingHostedSha: refs.stagingHosted }),
+    readTrainRefs: async () => ({ mainSha: refs.main, stagingSha: refs.staging, generationRefOid: refs.generation, stagingHostedSha: refs.stagingHosted,
+      stagingShas: Object.fromEntries(Object.entries(STAGING_KEYS).map(([ref, key]) => [ref, refs[key]])) }),
     async createGenerationMarker({ parentOid, treeOid, effectId, transition }) {
       const s = sha(`marker ${++markers} ${effectId} ${transition}`);
       commits.set(s, { sha: s, tree: treeOid, parents: [parentOid] });
@@ -332,6 +343,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const refOf = name => name === 'refs/heads/main' ? 'main' : name === 'refs/heads/clued-train/staging' ? 'staging'
     : name === 'refs/heads/clued-train/staging-hosted' ? 'stagingHosted'
+    : name === 'refs/heads/whimwren-train/staging' ? 'stagingWhimwren'
+    : name === 'refs/heads/whimwren-train/staging-hosted' ? 'stagingHostedWhimwren'
     : name === 'refs/heads/clued-train/generation' ? 'generation' : null;
   const landingFetch = async (url, init = {}) => {
     const u = new URL(url);
@@ -344,7 +357,9 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       main: { target: { oid: refs.main } },
       generation: refs.generation === ABSENT_OID ? null : { target: { oid: refs.generation } },
       staging: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } },
-      stagingHosted: refs.stagingHosted === ABSENT_OID ? null : { target: { oid: refs.stagingHosted } } } } });
+      stagingHosted: refs.stagingHosted === ABSENT_OID ? null : { target: { oid: refs.stagingHosted } },
+      stagingWhimwren: refs.stagingWhimwren === ABSENT_OID ? null : { target: { oid: refs.stagingWhimwren } },
+      stagingHostedWhimwren: refs.stagingHostedWhimwren === ABSENT_OID ? null : { target: { oid: refs.stagingHostedWhimwren } } } } });
     if (u.pathname === '/graphql' && String(body?.query).startsWith('mutation')) {
       const { input } = body.variables;
       const updates = input.refUpdates.map(r => ({ ...r }));
@@ -361,7 +376,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
         return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
       for (const r of updates) {
         const key = refOf(r.name);
-        if (key === 'staging' || key === 'stagingHosted') {
+        if (Object.values(STAGING_KEYS).includes(key)) {
           pushStaging(key, r.afterOid);
           stagedMembers.push(members.map(m => m.pr));
           startRuns(r.afterOid);
@@ -811,7 +826,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       return {};
     },
   };
-  return { refs, effects, hostedPushes, log, server, github, landing: landingPort, updateBranch, bringUps, bringUp, prActions, admit, headOf, attested, admissionRuns, refUpdates, finish, commits, boarding, drafts, comments, threads, commentPort,
+  return { refs, effects, hostedPushes, stagingPushes, log, server, github, landing: landingPort, updateBranch, bringUps, bringUp, prActions, admit, headOf, attested, admissionRuns, refUpdates, finish, commits, boarding, drafts, comments, threads, commentPort,
     statusPort, statusChecks, statusOf, settled, queued, stagedMembers, extended, checks, cleanupPayloads,
     recordedFlaky, flakyActions,
     get writes() { return writes; },

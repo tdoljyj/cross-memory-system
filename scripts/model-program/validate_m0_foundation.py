@@ -287,12 +287,15 @@ def main():
         p=BASE/x['path']
         if not p.is_file() or sha(p)!=x['sha256']: fail('governance binding mismatch '+x['path'])
     _validate_governance_chain(lock)
+    # B8-A1: docs/execution-plans/** 与 work/root12-single-window/** 已挪到 archive/；先原位置、再 archive，字节仍须一致。
     for x in lock['repository_live_bindings']:
         p=ROOT/x['repo_path']
+        if not p.is_file(): p=ROOT/'archive'/x['repo_path']
         if not p.is_file() or sha(p)!=x['sha256']: fail('repository live binding drift '+x['id'])
 
     kr=load(BASE/'upstream/KernelV33Reference.json')
     evidence=ROOT/kr['repository_evidence']['path']
+    if not evidence.is_file(): evidence=ROOT/'archive'/kr['repository_evidence']['path']
     if not evidence.is_file() or sha(evidence)!=kr['repository_evidence']['sha256']: fail('Kernel v3.3 evidence locator drift')
     if kr['source_sha256'] not in evidence.read_text(encoding='utf-8'): fail('Kernel v3.3 digest absent from source evidence')
 

@@ -65,6 +65,9 @@ function v2World() {
         staging: { target: { oid: refs.get(L.STAGING_REF) } },
         // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：readTrainRefs 多读这一条；引用不存在时 GitHub 回 null。
         stagingHosted: refs.has(L.STAGING_HOSTED_REF) ? { target: { oid: refs.get(L.STAGING_HOSTED_REF) } } : null,
+        // Whimwren 改名 B7-1d：readTrainRefs 再多读新名两条。
+        stagingWhimwren: refs.has(L.WHIMWREN_STAGING_REF) ? { target: { oid: refs.get(L.WHIMWREN_STAGING_REF) } } : null,
+        stagingHostedWhimwren: refs.has(L.WHIMWREN_STAGING_HOSTED_REF) ? { target: { oid: refs.get(L.WHIMWREN_STAGING_HOSTED_REF) } } : null,
       } } });
       const { input } = body.variables;
       assert.equal(input.repositoryId, 'R_fixture');

@@ -174,9 +174,12 @@ LEGACY_HOSTED_DEBT = {
         # Whimwren rename B4-2: environment whimwren-release with WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 /
         # WHIMWREN_CLOUDFLARE_ACCOUNT_ID / WHIMWREN_ATTESTATION_DATABASE_URL_V2 (was clued-release / CLUED_*; was e3e3db05…);
         # controls unchanged.
-        "control_sha256": "2896d8b76b68b3172ec7b9901d2a26e0af045639f1d9c5a4d6c3931f174b0874",
+        # Whimwren rename B8-I: WORKER_NAME whimwren-cloud (was clued-cloud) and the Worker secret
+        # WHIMWREN_INTEGRATION_RUNTIME_V1 (was CLUED_INTEGRATION_RUNTIME_V1); no trigger, permission, runner or job
+        # change; control 2896d8b7… -> e7b4da92…, configure e32c09d3… -> ee2ea017….
+        "control_sha256": "e7b4da92f3d63bc9e2c303ae8f8a9e996b1750140d7db957550c206720dd0a71",
         "jobs": {
-            "configure": "e32c09d346f79882db2369173611c4f1c28a322689ddf3e51e7f1a503145a1e7"
+            "configure": "ee2ea01746dbda5a44a7407b1171dce8ccf77b46c094d245586ccccffb5db3df"
         }
     },
     "whimwren-release-tags.yml": {
@@ -193,7 +196,10 @@ LEGACY_HOSTED_DEBT = {
         # Whimwren rename B4-2: the three jobs run in whimwren-release with WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 and
         # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was 9a31d618… / 91ae0392… / 7c62fb1e…);
         # controls unchanged.
-        "control_sha256": "570cb27252183efe2848e39f12922dc71670eea25f8e6c949a4f8c8321e7b5e5",
+        # Whimwren rename B8-I: WORKER_NAME whimwren-cloud (was clued-cloud) and SECRET_NAME
+        # WHIMWREN_STORAGE_EXECUTOR_V1 (was CLUED_STORAGE_EXECUTOR_V1), both in the workflow env; no trigger,
+        # permission, runner or job change; control 570cb272… -> e7720393…, the three job digests unchanged.
+        "control_sha256": "e7720393a11d010a0e76de2d98cb9785da0803ae1f5d38559be9520edb9c6b41",
         "jobs": {
             "open-window": "f3ff694c23441a46561de56943d28fe277502290f3587f5dd7581d15cfa74475",
             "open": "2d21c76dcc59bc5b6e0d4f5d3225014d24982ef66953c1bf628dfe7d13b21f6b",
@@ -204,9 +210,12 @@ LEGACY_HOSTED_DEBT = {
         # Whimwren rename B4-1: clued-storage-read-config.yml -> whimwren-storage-read-config.yml; control 946abfed… -> 731a3234…, configure e35ba851… -> c22e1735….
         # Whimwren rename B4-2: configure runs in whimwren-release with WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 and
         # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was 3eae19b6…); controls unchanged.
-        "control_sha256": "731a32346c07fdcf872086a790ff91eb1a6b1f6631d5bff3ef7b1f7369855ac1",
+        # Whimwren rename B8-I: WORKER_NAME whimwren-cloud (was clued-cloud) and the Worker secrets
+        # WHIMWREN_STORAGE_READ_V1 / _RECEIPT_KEYS / _CURSOR_KEY (was CLUED_STORAGE_READ_*); no trigger, permission,
+        # runner or job change; control 731a3234… -> 98b88a66…, configure c22e1735… -> f1cc06af….
+        "control_sha256": "98b88a6694dda4404163d3efaf63a3969f272a2e0b722b327914c76c6b61d061",
         "jobs": {
-            "configure": "c22e17351fa92bf5aed9ba54ce385a0d6c94012096e194ab94133b9f33c97369"
+            "configure": "f1cc06af62c9c9fb4483dfaa250c60194de60f0b0703d320284a111b4f837e7f"
         }
     },
     "whimwren-work-admission.yml": {
