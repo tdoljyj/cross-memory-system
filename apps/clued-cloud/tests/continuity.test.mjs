@@ -66,7 +66,7 @@ test("implements MCP initialization and continuity tool discovery", async () => 
   assert.equal(initialized.result.serverInfo.name, "BeamingFace Continuity");
   assert.equal(initialized.result.protocolVersion, "2026-07-28");
   assert.equal(initialized.result.serverInfo.version, EXPECTED_MCP_VERSION);
-  assert.match(initialized.result.instructions, /https:\/\/clued\.test\/clued-agent\.md/);
+  assert.match(initialized.result.instructions, /https:\/\/clued\.test\/whimwren-agent\.md/);
   assert.match(initialized.result.instructions, /in the same turn, before reporting it done/);
 
   const list = await worker.fetch(
@@ -122,12 +122,17 @@ test("publishes a public bootstrap without user context", async () => {
 
 test("publishes vendor-neutral agent instructions", async () => {
   const worker = await loadWorker();
-  const response = await worker.fetch(new Request("https://clued.test/clued-agent.md"), env, ctx);
+  const response = await worker.fetch(new Request("https://clued.test/whimwren-agent.md"), env, ctx);
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/markdown/);
   const markdown = await response.text();
-  assert.match(markdown, /clued_session_resume/);
+  assert.match(markdown, /whimwren_session_resume/);
   assert.match(markdown, /dedicated BeamingFace Binding/);
+  // 489152fa B6 PR-2: the legacy path serves the same contract bytes until B8.
+  const legacy = await worker.fetch(new Request("https://clued.test/clued-agent.md"), env, ctx);
+  assert.equal(legacy.status, 200);
+  assert.match(legacy.headers.get("content-type") ?? "", /^text\/markdown/);
+  assert.equal(await legacy.text(), markdown);
 });
 
 test("serves MCP bootstrap without a binding token", async () => {

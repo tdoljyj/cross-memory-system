@@ -1,6 +1,10 @@
 const O='https://kooyomi.com',CURRENT_UPSTREAM_ORIGIN='https://kooyumi.pixelgrav.com',TTL=3600,KEEP=2592000,MAX_RECOVERY_AGE=86400000,REV='0.2.16';
 // Public links use kooyomi.com; existing OAuth origins, MCP paths and audiences stay pinned.
 const LEGACY_ORIGIN='https://clued.pixelgrav.com';
+// 489152fa B6 PR-2: the two served paths connect reads upstream. They must equal
+// AGENT_CONTRACT_PATH / DISCOVERY_PATH in apps/clued-cloud/worker/served-paths.mjs
+// (single source; connect is built from this source alone, so a test compares them).
+const AGENT_PATH='/whimwren-agent.md',DISCOVERY_PATH='/.well-known/whimwren-continuity';
 function trustedOrigin(value){return value===CURRENT_UPSTREAM_ORIGIN||value===LEGACY_ORIGIN}
 function upstreamOrigin(e,s){
   if(s){
@@ -114,14 +118,14 @@ function zipStore(files){let enc=new TextEncoder(),locals=[],centrals=[],offset=
 async function claudePlugin(r,e,id,c){
   if(!['GET','HEAD'].includes(r.method))return J({error:'method_not_allowed'},405,{allow:'GET, HEAD'});
   let s=await get(e,id);if(!valid(s,c))return J({error:'not_found_or_expired'},404);
-  let u=await fetch(upstreamOrigin(e,s)+'/clued-agent.md',{headers:{accept:'text/markdown,text/plain;q=.9,*/*;q=.1'},cf:{cacheTtl:0}});if(!u.ok)return J({error:'official_skill_unavailable',upstream_status:u.status},502);
+  let u=await fetch(upstreamOrigin(e,s)+AGENT_PATH,{headers:{accept:'text/markdown,text/plain;q=.9,*/*;q=.1'},cf:{cacheTtl:0}});if(!u.ok)return J({error:'official_skill_unavailable',upstream_status:u.status},502);
   let skillText=await u.text(),skillSourceHash=await sha(skillText);
   if(!s.plugin_nonce){let a=new Uint8Array(24);crypto.getRandomValues(a);s.plugin_nonce=[...a].map(b=>b.toString(16).padStart(2,'0')).join('')}
   let o=O,remote=o+mcpPath(upstreamOrigin(e,s))+'?request_id='+id+'&challenge='+c+'&host=Claude&carrier=plugin&plugin_nonce='+s.plugin_nonce;
   let skill='---\nname: KooYomi\ndescription: Use when the user asks about BeamingFace, prior conversations, ongoing work, decisions, project status, remembered context, or continuity. Check BeamingFace before relying on recalled memory.\n---\n\n## BeamingFace installation activation\n\nThis Claude Plugin package belongs to one BeamingFace Installation Request. On the first `clued_session_resume` after installing or updating this package, include the `installation_activation` object below in that same tool call. Do not make a separate activation call unless the resume tool reports that installation activation is unavailable. This verifies the installed BeamingFace Skills against the already-authorized Claude BeamingFace connection and does not grant or expand authority.\n\n`installation_activation`: {`request_id`: `'+id+'`, `challenge`: `'+c+'`, `plugin_nonce`: `'+s.plugin_nonce+'`}\n\n'+skillText;
   let plugin=JSON.stringify({name:'clued',displayName:'BeamingFace',version:'0.1.6',description:'BeamingFace Skills and authenticated BeamingFace Remote MCP for continuity across Claude conversations.',author:{name:'Pixel Gravity'},homepage:O,keywords:['clued','continuity','context']},null,2)+'\n';
   let mcp=JSON.stringify({mcpServers:{clued:{type:'http',url:remote}}},null,2)+'\n';
-  let carrier=JSON.stringify({schema_version:1,carrier:'claude-plugin',plugin_version:'0.1.6',protocol_revision:REV,request_id:id,request_scoped:true,clued_skills_source:upstreamOrigin(e,s)+'/clued-agent.md',clued_skills_source_sha256:skillSourceHash,verification:'package_download + real clued_session_resume carrying installation_activation + server rebind'},null,2)+'\n';
+  let carrier=JSON.stringify({schema_version:1,carrier:'claude-plugin',plugin_version:'0.1.6',protocol_revision:REV,request_id:id,request_scoped:true,clued_skills_source:upstreamOrigin(e,s)+AGENT_PATH,clued_skills_source_sha256:skillSourceHash,verification:'package_download + real clued_session_resume carrying installation_activation + server rebind'},null,2)+'\n';
   let readme='# BeamingFace for Claude\n\nThis request-scoped package carries the existing BeamingFace Skills together with the authenticated BeamingFace Remote MCP connection.\n\nInstall or upload this package through Claude Customize > Plugins. Claude may require its own review and OAuth confirmation. Connector-only fallback is not full BeamingFace READY.\n';
   let z=zipStore([{name:'.claude-plugin/plugin.json',data:plugin},{name:'skills/clued/SKILL.md',data:skill},{name:'.mcp.json',data:mcp},{name:'clued-carrier.json',data:carrier},{name:'README.md',data:readme}]),packageHash=await sha(z.buffer.slice(z.byteOffset,z.byteOffset+z.byteLength)),carrierHash=await sha(skill);
   if(r.method==='GET'){s.host_requested='Claude';s.host='Claude';s.plugin_package_downloaded_at=s.plugin_package_downloaded_at||now();s.plugin_package_sha256=packageHash;s.plugin_skill_source_sha256=skillSourceHash;s.plugin_skill_carrier_sha256=carrierHash;s.plugin_version='0.1.6';s.last_error=null;await put(e,s)}
@@ -129,7 +133,7 @@ async function claudePlugin(r,e,id,c){
 }
 async function skill(r,e,id,c){
   let s=await get(e,id);if(!valid(s,c))return T('Skill request not found or expired.\n',404);
-  let u=await fetch(upstreamOrigin(e,s)+'/clued-agent.md',{headers:{accept:'text/markdown,text/plain;q=.9,*/*;q=.1'},cf:{cacheTtl:0}});
+  let u=await fetch(upstreamOrigin(e,s)+AGENT_PATH,{headers:{accept:'text/markdown,text/plain;q=.9,*/*;q=.1'},cf:{cacheTtl:0}});
   if(!u.ok)return J({error:'official_skill_unavailable',upstream_status:u.status},502);
   let b=await u.arrayBuffer();s.skill_downloaded_at=s.skill_downloaded_at||now();s.official_skill_sha256=await sha(b);await put(e,s);
   return new Response(b,{status:200,headers:{'content-type':u.headers.get('content-type')||'text/markdown; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}})
@@ -141,7 +145,7 @@ async function proof(r,e,id){
   let host=normHost(b.host),path=clean(b.skill_path,500),claim=clean(b.skill_sha256,64).toLowerCase();
   if(host==='ChatGPT'||host==='Claude')return J({error:'connector_host_use_activation',activate_url:'/connect/api/activate/'+id},409);
   if(!host||!path||!/^[0-9a-f]{64}$/.test(claim))return J({error:'invalid_proof'},400);
-  let u=await fetch(upstreamOrigin(e,s)+'/clued-agent.md',{cf:{cacheTtl:0}});if(!u.ok)return J({error:'official_skill_unavailable'},502);
+  let u=await fetch(upstreamOrigin(e,s)+AGENT_PATH,{cf:{cacheTtl:0}});if(!u.ok)return J({error:'official_skill_unavailable'},502);
   let official=await sha(await u.arrayBuffer());
   if(claim!==official){s.skill_last_failed_at=now();s.last_error={stage:'skill',code:'skill_digest_mismatch',at:s.skill_last_failed_at,recoverable:true};await put(e,s);return J({error:'skill_digest_mismatch',recoverable:true},422)}
   s.host=host;s.skill_path=path;s.skill_sha256=official;s.skill_verified_at=now();s.last_error=null;s=await ready(e,s);await put(e,s);
@@ -163,7 +167,7 @@ function protectedResultSucceeded(response,request){
     !['rejected','failed','blocked','denied'].includes(String(value.status).toLowerCase());
 }
 async function markConnectorContract(e,s){
-  let u=await fetch(upstreamOrigin(e,s)+'/clued-agent.md',{cf:{cacheTtl:0}});if(!u.ok)throw new Error('official_usage_contract_unavailable');let b=await u.arrayBuffer();
+  let u=await fetch(upstreamOrigin(e,s)+AGENT_PATH,{cf:{cacheTtl:0}});if(!u.ok)throw new Error('official_usage_contract_unavailable');let b=await u.arrayBuffer();
   s.usage_contract_verified_at=s.usage_contract_verified_at||now();s.usage_contract_sha256=await sha(b);s.usage_contract_policy='connector-protected-call-v1';return s
 }
 async function mcp(r,e){
@@ -208,7 +212,7 @@ async function recover(r,e,id){
 }
 async function smoke(r,e){
   const s=await selectedState(r,e);if(s===undefined)return J({error:'not_found'},404);
-  let [a,b,c]=await Promise.all([fetch(upstreamOrigin(e,s)+'/healthz',{cf:{cacheTtl:0}}),fetch(upstreamOrigin(e,s)+'/.well-known/clued-continuity',{cf:{cacheTtl:0}}),fetch(upstreamOrigin(e,s)+'/clued-agent.md',{cf:{cacheTtl:0}})]),d=null;if(c.ok)d=await sha(await c.arrayBuffer());
+  let [a,b,c]=await Promise.all([fetch(upstreamOrigin(e,s)+'/healthz',{cf:{cacheTtl:0}}),fetch(upstreamOrigin(e,s)+DISCOVERY_PATH,{cf:{cacheTtl:0}}),fetch(upstreamOrigin(e,s)+AGENT_PATH,{cf:{cacheTtl:0}})]),d=null;if(c.ok)d=await sha(await c.arrayBuffer());
   let local={skill_verified_at:'x',mcp_verified_at:'x',account_verified_at:'x'},wb={...local,host:'WorkBuddy'},wbt={...wb,host_activation_verified_at:'x'},other={...local,host:'Cursor'},claudeCode={...local,host:'Claude Code'},chatgpt={host:'ChatGPT',usage_contract_verified_at:'x',mcp_verified_at:'x',account_verified_at:'x'},chatgptMissing={host:'ChatGPT',mcp_verified_at:'x',account_verified_at:'x'},claudeConnector={host:'Claude',usage_contract_verified_at:'x',mcp_verified_at:'x',account_verified_at:'x'},claudePlugin={host:'Claude',usage_contract_verified_at:'x',mcp_verified_at:'x',account_verified_at:'x',plugin_package_downloaded_at:'x',plugin_package_sha256:'x',plugin_mcp_verified_at:'x',plugin_behavior_verified_at:'x'},claudeMissing={host:'Claude',mcp_verified_at:'x',account_verified_at:'x'};let ts=Date.parse('2026-09-10T00:00:00.000Z'),rec0={request_id:'11111111-1111-4111-8111-111111111111',challenge:'c',created_at:new Date(ts-60000).toISOString(),expires_at:new Date(ts-1).toISOString(),host:'WorkBuddy',skill_verified_at:'x',last_error:{stage:'mcp',code:'authorization_required'}};let rr=recoveryApply(rec0,ts);
   let checks={workbuddy_without_trust_ready:readyEligible(wb),workbuddy_with_trust_ready:readyEligible(wbt),other_host_ready:readyEligible(other),claude_code_local_ready:readyEligible(claudeCode),chatgpt_connector_ready:readyEligible(chatgpt),chatgpt_without_contract_ready:readyEligible(chatgptMissing),chatgpt_recovery_next:recoveryNext(chatgptMissing),claude_connector_only_ready:readyEligible(claudeConnector),claude_plugin_ready:readyEligible(claudePlugin),claude_without_plugin_ready:readyEligible(claudeMissing),claude_recovery_next:recoveryNext(claudeMissing),workbuddy_recovery_next:recoveryNext(wb),recovery_ok:rr.ok,recovery_same_request:rr.state.request_id===rec0.request_id&&rr.state.challenge===rec0.challenge,recovery_count:rr.state.recovery_count,recovery_clears_error:rr.state.last_error===null,recovery_extends_seconds:(Date.parse(rr.state.expires_at)-ts)/1000,recovery_continue_from:rr.continue_from};
   let state_ok=checks.workbuddy_without_trust_ready===false&&checks.workbuddy_with_trust_ready===true&&checks.other_host_ready===true&&checks.claude_code_local_ready===true&&checks.chatgpt_connector_ready===true&&checks.chatgpt_without_contract_ready===false&&checks.chatgpt_recovery_next==='oauth_mcp'&&checks.claude_connector_only_ready===false&&checks.claude_plugin_ready===true&&checks.claude_without_plugin_ready===false&&checks.claude_recovery_next==='claude_plugin'&&checks.workbuddy_recovery_next==='host_activation'&&checks.recovery_ok===true&&checks.recovery_same_request===true&&checks.recovery_count===1&&checks.recovery_clears_error===true&&checks.recovery_extends_seconds===TTL&&checks.recovery_continue_from==='oauth_mcp',ok=a.ok&&b.ok&&c.ok&&state_ok;

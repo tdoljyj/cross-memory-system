@@ -96,6 +96,7 @@ import {
 } from "./integrations";
 import { measurePack } from "./context-pack";
 import { canonicalToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
+import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./served-paths.mjs";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
 import { sanitizeCluedResult } from "./result-sanitization";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
@@ -299,7 +300,7 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
       mcp: `${origin}/mcp`,
       http_api: `${origin}/v1/continuity`,
       bootstrap: `${origin}/v1/continuity/bootstrap`,
-      agent_instructions: `${origin}/clued-agent.md`,
+      agent_instructions: `${origin}${AGENT_CONTRACT_PATH}`,
       binding_portal: `${origin}/`,
       projects: `${origin}/v1/projects`,
       records: `${origin}/v1/records`,
@@ -324,7 +325,7 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
       required: true,
       start: "clued_session_resume",
       reconcile_when_required: "clued_session_reconcile",
-      contract: { version: AGENT_CONTRACT_VERSION, url: `${origin}/clued-agent.md` },
+      contract: { version: AGENT_CONTRACT_VERSION, url: `${origin}${AGENT_CONTRACT_PATH}` },
       durable_changes: {
         condition: "authorized_business_change_only",
         capture: "material_outcomes_in_same_turn_before_reporting",
@@ -2968,7 +2969,7 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "BeamingFace Continuity", version: KERNEL_VERSION },
           instructions:
-            publicToolText(`BeamingFace (formerly Clued) is the service brand; the existing Clued connector, tool names, scopes and compatibility descriptions remain available. Read the full BeamingFace Agent Contract through clued_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}/clued-agent.md, and follow it. An installed Clued Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of BeamingFace (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if BeamingFace cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`) +
+            publicToolText(`BeamingFace (formerly Clued) is the service brand; the existing Clued connector, tool names, scopes and compatibility descriptions remain available. Read the full BeamingFace Agent Contract through clued_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}${AGENT_CONTRACT_PATH}, and follow it. An installed Clued Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of BeamingFace (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if BeamingFace cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`) +
             " Tool names are published as whimwren_*: a clued_X name in the Agent Contract, an installed Skill or older text is the same tool, and the old name stays callable until it is retired.",
         }),
         200,
@@ -3468,7 +3469,7 @@ async function handleContinuityRequestInner(
         ...(sourceCommit ? { source_commit: sourceCommit } : {}),
       });
     }
-    if (url.pathname === "/.well-known/clued-continuity") {
+    if (isDiscoveryPath(url.pathname)) {
       return json(bootstrapContract(url.origin, env));
     }
     if (url.pathname === "/v1/continuity/bootstrap") {
@@ -3483,7 +3484,7 @@ async function handleContinuityRequestInner(
       }
       return json(bootstrapContract(url.origin, env), 200, corsHeaders(request));
     }
-    if (url.pathname === "/clued-agent.md") {
+    if (isAgentContractPath(url.pathname)) {
       if (request.method !== "GET") {
         return json({ error: "Method not allowed." }, 405, { allow: "GET" });
       }
