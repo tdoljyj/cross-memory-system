@@ -80,6 +80,11 @@
     "probe": "trainParallelBisect"
   },
   {
+    "file": "20261204235000_train_batch_round_v1.sql",
+    "requires": ["20261126174100_merge_train_control_v2.sql", "20261201170000_train_parallel_bisect_v1.sql"],
+    "probe": "trainBatchRound"
+  },
+  {
     "file": "20261205010000_merge_train_fleet_package_v1.sql",
     "requires": ["20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql"],
     "probe": "trainFleetPackage"

@@ -126,11 +126,16 @@ export function trainHeadWorkKey({ tenantId, projectId, repositoryId, targetBran
   return key('head', [tenantId, projectId, repositoryId, targetBranch, pr, headSha, action]);
 }
 
-export function trainBatchKey({ tenantId, projectId, repositoryId, targetBranch, baseSha, members, sourceSha256, policyVersion }) {
+// round：同一 base、同一组成员第几次成批（任务 677be0ed，服务端 20261204235000_train_batch_round_v1）。缺省、null 与 1 都是第一次，
+// 批号与加 round 之前完全相同；只有 round > 1 才追加在末尾，和服务端 ci_train_batch_key_v2 同构。
+export function trainBatchKey({ tenantId, projectId, repositoryId, targetBranch, baseSha, members, sourceSha256, policyVersion, round }) {
   if (!Array.isArray(members) || members.length < 1 || members.length > 5 || new Set(members.map(member => member.pr)).size !== members.length)
     throw new TypeError('列车批成员必须为 1–5 个不同 PR');
+  if (round !== undefined && round !== null && !(Number.isSafeInteger(round) && round >= 1))
+    throw new TypeError('列车批成批序号必须为正整数');
   return key('batch', [tenantId, projectId, repositoryId, targetBranch, baseSha,
-    members.map(({ pr, headSha, claimId, fence, epoch }) => [pr, headSha, claimId, fence, epoch]), sourceSha256, policyVersion]);
+    members.map(({ pr, headSha, claimId, fence, epoch }) => [pr, headSha, claimId, fence, epoch]), sourceSha256, policyVersion,
+    ...(round > 1 ? [round] : [])]);
 }
 
 export function trainEffectKey({ tenantId, projectId, repositoryId, targetBranch, action, subject }) {

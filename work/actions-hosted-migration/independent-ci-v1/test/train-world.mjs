@@ -49,7 +49,7 @@ import { digest } from '../src/proof.mjs';
 import { batchJobsV2 } from '../src/job-v2.mjs';
 import { makeTrainRun, TRAIN_RUN_SHADOW_DEFAULTS } from '../src/resident-v2/train-run.mjs';
 import { protectedTrainPort } from '../src/resident-v2/entry-runtime.mjs';
-import { TRAIN_REQUIRED_RUN_FIELDS, trainBatchKey, trainEffectKey } from '../src/merge-train-v2-contract.mjs';
+import { TRAIN_REQUIRED_RUN_FIELDS, trainEffectKey } from '../src/merge-train-v2-contract.mjs';
 import { TRAIN_ONLY_CHECK } from '../src/independent-control-checks-v2/train-rules.mjs';
 import { ABSENT_OID, BATCH_MAX_LIMIT, TRAIN_STAGING_WORKFLOWS } from '../src/independent-control-checks-v2/train-landing.mjs';
 import { createLandingPort } from '../src/independent-control-checks-v2/train-landing-port.mjs';
@@ -365,9 +365,22 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const state = { batches: [], held: new Set() };
   const leaseHeld = () => ({ status: 'rejected', error_code: 'ci_head_lease_held', reason: 'ci_head_lease_held',
     batchId: state.batches[0]?.batchId ?? null });
-  const batchKey = (baseSha, members) => trainBatchKey({ ...SCOPE, baseSha, members, sourceSha256: serverSource, policyVersion: POLICY });
-  const make = (baseSha, members, parentBatchId = null, isPrefix = false) => ({ batchId: batchKey(baseSha, members), baseSha, members,
-    parentBatchId, isPrefix, generation: 1, expiresAt: iso(Date.now() + 90_000), state: 'forming', sourceSha256: serverSource, policyVersion: POLICY });
+  // As the server (ci_train_batch_key_v2, M/20261204235000_train_batch_round_v1.sql): the batch key is the server's own formula, the
+  // round appended only past 1; a key an earlier batch already took (here every batch made before: they are voided or landed and gone)
+  // is taken again at round+1. Computed here, not with the client's trainBatchKey, so the world keeps the server's keys whatever the
+  // client does.
+  const batchKey = (baseSha, members, round = 1) => digest(['clued.merge-train/2', 'batch', SCOPE.tenantId, SCOPE.projectId,
+    SCOPE.repositoryId, SCOPE.targetBranch, baseSha, members.map(({ pr, headSha, claimId, fence, epoch }) => [pr, headSha, claimId, fence, epoch]),
+    serverSource, POLICY, ...(round > 1 ? [round] : [])]);
+  const takenKeys = new Set();
+  const make = (baseSha, members, parentBatchId = null, isPrefix = false) => {
+    let round = 1;
+    while (takenKeys.has(batchKey(baseSha, members, round))) round++;
+    const batchId = batchKey(baseSha, members, round);
+    takenKeys.add(batchId);
+    return { batchId, round, baseSha, members, parentBatchId, isPrefix, generation: 1, expiresAt: iso(Date.now() + 90_000), state: 'forming',
+      sourceSha256: serverSource, policyVersion: POLICY };
+  };
   const runsDigest = runs => digest(runs.map(run => ({ ...Object.fromEntries(TRAIN_REQUIRED_RUN_FIELDS.map(f => [f, run[f]])),
     runId: run.runId, attempt: run.attempt })).sort((a, b) => Buffer.compare(Buffer.from(a.checkName), Buffer.from(b.checkName))));
   const viewOf = batch => structuredClone({ ...batch, ...(batch?.requiredRuns?.length ? { requiredRunsSha256: runsDigest(batch.requiredRuns) } : {}),

@@ -781,7 +781,7 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
       const { scope } = batch;
       check(scope?.targetBranch === 'main' && (trainV2.repositoryId === undefined || scope.repositoryId === trainV2.repositoryId)
         && trainBatchKey({ ...scope, baseSha: batch.baseSha, members: batch.members,
-          sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion }) === batch.batchId, TRAIN_BATCH_CHANGED);
+          sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion, round: batch.round }) === batch.batchId, TRAIN_BATCH_CHANGED);
       const slotId = trainLandingSlotKey(scope);
 
       const matches = candidate => candidate?.batchId === batch.batchId

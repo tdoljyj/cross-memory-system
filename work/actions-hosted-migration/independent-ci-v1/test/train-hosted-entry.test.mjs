@@ -2860,3 +2860,110 @@ test('块 C ④ runs_missing 超 60 分钟连续两轮：第二轮收敛，不�
   assert.deepEqual(w.queued.map(m => m.pr), [], '不再回队');
   assert.equal(w.effects.reruns, 0, 'runs_missing 没有运行可重跑');
 });
+
+// 任务 677be0ed（PLAN-train-batch-round-20261204 §3）：同组成员第二次成批撞批号（服务端拒 ci_head_lease_completed）后列车不收敛。
+// 测试世界的服务端照真服务端改后的规则给批号加成批序号 round（train-world.mjs 的 make：批号已被先前的批占用即 round+1）。
+// priorServer：成员一开始就带“无结论”一笔（批视图 priorUndetermined 为真，等于此前它单独成批已无结论作废过一次——现场 #1517），
+// refuse 给出要拒的命令与拒绝码，回复照服务端 ci_train_reject_v2 的形状，世界里的批不动。
+const priorServer = (w, prs, refuse = {}) => {
+  const server = w.server;
+  w.server = async payload => {
+    if (Object.hasOwn(refuse, payload?.action)) { w.log.push(payload.action); return { status: 'rejected', error_code: refuse[payload.action] }; }
+    const reply = await server(payload);
+    return ['batch_reserve', 'batch_acquire', 'batch_read'].includes(payload?.action) && Array.isArray(reply?.members)
+      && reply.members.some(m => prs.includes(m.pr)) ? { ...reply, priorUndetermined: true } : reply;
+  };
+};
+
+// C2＋C5（修前红：无结论二分被拒按“已处理”返回，不设原因，拍判绿，状态检查只显示 TRAIN_VERDICT_PENDING）。
+test('C2 两成员批第二次无结论、batch_bisect 被拒 ci_head_lease_completed：拍判红 TRAIN_BISECT_REJECTED，状态检查显示该码', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a, b], parallel: true });
+  priorServer(w, [a.pr], { batch_bisect: 'ci_head_lease_completed' });
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(w.effects.batches, [[a.pr, b.pr]]);
+  w.finish(w.refs.staging, 'unsettled');
+  const result = await hostedTick(w, [], { ...V1(w), full: true });
+  assert.ok(w.log.includes('batch_bisect'), JSON.stringify(w.log));
+  assert.equal(result.reason, 'TRAIN_BISECT_REJECTED:ci_head_lease_completed', JSON.stringify(result));
+  assert.equal(hostedEntry.hostedTickFailure(result), 'TRAIN_BISECT_REJECTED:ci_head_lease_completed');
+  const check = w.statusOf(a.pr, a.headSha);
+  assert.deepEqual([check?.json.state, check?.json.reason], ['unjudged', 'TRAIN_BISECT_REJECTED:ci_head_lease_completed'], JSON.stringify(check?.json));
+  assert.match(check.output.title, /TRAIN_BISECT_REJECTED:ci_head_lease_completed/);
+});
+
+// 方案 2 其余三处（修前红，同 C2：被拒按已处理返回、拍判绿）：单成员第二次无结论踢出被拒；终结红的二分被拒；终结红的单成员踢出被拒。
+for (const [name, prs, verdict, prior, refuse, reason] of [
+  ['单成员第二次无结论 TRAIN_CHECK_UNDETERMINED_REPEATED 被拒', [MEMBERS[0]], 'unsettled', true, { batch_cleanup: 'ci_work_lease_stale' },
+    'TRAIN_CLEANUP_REJECTED:ci_work_lease_stale'],
+  ['两成员终结红 batch_bisect 被拒', MEMBERS, 'red', false, { batch_bisect: 'ci_effect_unknown' }, 'TRAIN_BISECT_REJECTED:ci_effect_unknown'],
+  ['单成员终结红 TRAIN_LANDING_CHECK_FAILED 被拒', [MEMBERS[0]], 'red', false, { batch_cleanup: 'ci_work_lease_stale' },
+    'TRAIN_CLEANUP_REJECTED:ci_work_lease_stale'],
+]) {
+  test(`C2′ ${name}：拍判红 ${reason}`, async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
+    const w = world({ app: EXECUTOR, members: prs, parallel: true });
+    priorServer(w, prior ? prs.map(m => m.pr) : [], refuse);
+    await hostedTick(w, []);
+    w.finish(w.refs.staging, verdict);
+    const result = await hostedTick(w, [], { full: true });
+    assert.equal(result.reason, reason, JSON.stringify(result));
+    assert.equal(hostedEntry.hostedTickFailure(result), reason);
+    assert.deepEqual([w.effects.kicked, w.effects.main], [[], []]);
+  });
+}
+
+// C4（修前红：组批回复是第 2 轮的批号，422 行按无 round 的批号核对对不上，静默等待，永远不推暂存）。
+test('C4 单成员无结论作废后同一 base 再组：回复 round=2、批号不同于第一轮，被接受并推暂存', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a, b], retryCancelled: true });
+  w.drafts.add(b.pr);
+  const server = w.server, reserved = [];
+  w.server = async payload => { const reply = await server(payload); if (payload?.action === 'batch_reserve') reserved.push(reply); return reply; };
+  await hostedTick(w, []);
+  w.finish(w.refs.staging, 'unsettled');
+  await hostedTick(w, []);
+  w.finish(w.refs.staging, 'unsettled');
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(w.effects));
+  const second = await hostedTick(w, [], { full: true });
+  assert.deepEqual(reserved.map(r => r.round), [1, 2], JSON.stringify(reserved));
+  assert.equal(reserved[1].baseSha, reserved[0].baseSha, '同一 base');
+  assert.notEqual(reserved[1].batchId, reserved[0].batchId);
+  assert.equal(w.effects.staging.length, 2, '第二轮被接受、推暂存');
+  assert.equal(hostedEntry.hostedTickFailure(second), null, JSON.stringify(second));
+});
+
+// 现场端到端（S=67026f439497 的形状，修前红）：[A] 单独成批无结论作废一次；[A,B] 同一 base 成批、又无结论 → 无结论二分，前半 [A]
+// 与第一轮 [A] 同批号，服务端给 round 2；前半再无结论 → A 被踢出（TRAIN_CHECK_UNDETERMINED_REPEATED），后半 [B] 绿 → 落地。
+// 修前：二分回复的前半 round=2 被 parallelBisectResult 当成对不上（真服务端修前则直接拒），列车原地打转，A 不出队、B 不落地。
+test('现场 [A] 无结论作废后 [A,B] 同 base 再无结论：二分前半 round 2，A 被踢、B 落地，没有一拍判红', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a, b], retryCancelled: true, parallel: true });
+  w.drafts.add(b.pr);
+  undeterminedServer(w);
+  const server = w.server, splits = [];
+  w.server = async payload => { const reply = await server(payload); if (payload?.action === 'batch_bisect') splits.push(reply); return reply; };
+  const results = [];
+  const tick = async () => { const r = await hostedTick(w, [], { full: true }); results.push(hostedEntry.hostedTickFailure(r)); return r; };
+  await tick();
+  w.finish(w.refs.staging, 'unsettled');
+  await tick();
+  w.finish(w.refs.staging, 'unsettled');
+  // 这一拍作废第一轮后当拍重组：B 此时已可入批，第二轮是 [A,B]@同一 base。
+  w.drafts.delete(b.pr);
+  await tick();
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(w.effects));
+  const verdict = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(a.pr) ? 'unsettled' : 'green';
+  await driveTicks(w, tick, verdict, 8);
+  assert.deepEqual(splits.map(s => [s.members?.map(m => m.pr), s.round, s.sibling?.members?.map(m => m.pr), s.sibling?.round]),
+    [[[a.pr], 2, [b.pr], 1]], JSON.stringify(splits));
+  assert.deepEqual(w.effects.kicked, [a.pr], JSON.stringify(w.effects.kicked));
+  assert.equal(w.effects.main.length, 1, JSON.stringify(w.effects.main));
+  assert.deepEqual(w.queued.map(m => m.pr), [], '都已出队');
+  assert.equal(w.openBatchCount(), 0);
+  assert.deepEqual(results.filter(Boolean), [], JSON.stringify(results));
+});

@@ -8,6 +8,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { APP_DEPS_MARKER, SUITE_APP_DEPENDENCIES, suitePlatforms } from './ci-required-selection.mjs';
 
 const text = readFileSync(new URL('../../.github/workflows/hosted-required.yml', import.meta.url), 'utf8');
 const SELF_HOSTED = readFileSync(new URL('../../.github/workflows/clued-required-tests.yml', import.meta.url), 'utf8');
@@ -451,4 +452,135 @@ test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 CLUED_CI_H
   const lacks = (environment) => Function('runner', `return (${value});`)({ environment });
   assert.equal(lacks('github-hosted'), 'non-elevated');
   assert.equal(lacks('self-hosted'), '');
+});
+
+// Clued Task 242c07a6（PLAN-resident-property-red-20261205 §三-4）：在运行时才知道跑哪个套件的作业（跑套件那步把变量传给
+// `ci-required-selection.mjs --run`/`--run-files`：上车门受影响分片的 $suite、定向测试托管作业的 $env:SUITE）能跑本平台的任何套件，
+// 所以本平台有套件要应用依赖（SUITE_APP_DEPENDENCIES）时，它必须先有装依赖那一步。原有守卫只认写死在命令里的套件名，
+// 看不见这类作业：托管 Windows 受影响分片三次红在 fleet-contract 缺 embedded-postgres（运行 47414219037、47415907547、
+// 47420834398）。要求：名为 APP_DEPS_INSTALL、无 if:、env APP_DEPS 读前面某步（run 调 appDependencies(、读的来源都是跑套件
+// 那步也读的）的 steps.<id>.outputs.app_deps、run 调 ci-deps.mjs install 并设 APP_DEPS_MARKER=1、排在跑套件那步之前。
+
+const WORKFLOWS_DIR = new URL('../../.github/workflows/', import.meta.url);
+const VARIABLE_SUITE_RUN = /ci-required-selection\.mjs --run(?:-files)? "?\$[A-Za-z_]/;
+const APP_DEPS_INSTALL = 'Install the application dependencies the affected suites need';
+// resolvedSteps 给出的一步：首行是第一个键，其余行缩进 8；取 name、id、if、env、run（块标量去掉 10 格缩进）。
+function stepFields(step) {
+  const lines = `        ${step}`.split('\n');
+  const field = (key) => {
+    const line = lines.find((l) => l.startsWith(`        ${key}: `));
+    return line === undefined ? null : line.slice(`        ${key}: `.length).trim();
+  };
+  const env = {};
+  const envAt = lines.indexOf('        env:');
+  if (envAt >= 0) {
+    for (const line of lines.slice(envAt + 1)) {
+      if (line.trim() && !line.startsWith('          ')) break;
+      const entry = /^ {10}([A-Za-z_][A-Za-z0-9_]*): (.*)$/.exec(line);
+      if (entry) env[entry[1]] = entry[2].trim();
+    }
+  }
+  let run = field('run');
+  if (run === '|') {
+    const body = [];
+    for (const line of lines.slice(lines.indexOf('        run: |') + 1)) {
+      if (line.trim() && !line.startsWith('          ')) break;
+      body.push(line.slice(10));
+    }
+    run = body.join('\n').trimEnd();
+  }
+  return { name: field('name'), id: field('id'), condition: field('if'), env, run: run ?? '' };
+}
+const platformsOf = (block) => {
+  const runsOn = /^ {4}runs-on: (.+)$/m.exec(block)?.[1] ?? '';
+  if (runsOn.includes('${{')) return ['linux', 'win32'];
+  return [/windows/i.test(runsOn) ? 'win32' : 'linux'];
+};
+const expressions = (env) => Object.entries(env).filter(([, value]) => value.includes('${{'));
+
+function variableSuiteFindings(file, source) {
+  const findings = [];
+  for (const [id, block] of jobs(source)) {
+    const steps = resolvedSteps(source, block).map(stepFields);
+    const run = steps.findIndex((s) => VARIABLE_SUITE_RUN.test(s.run));
+    if (run < 0) continue;
+    const needing = Object.keys(SUITE_APP_DEPENDENCIES).filter((suite) => platformsOf(block).some((p) => suitePlatforms(suite).includes(p)));
+    if (needing.length === 0) continue;
+    const where = `${file} ${id}`;
+    const apps = [...new Set(needing.map((suite) => SUITE_APP_DEPENDENCIES[suite]))].sort().join(', ');
+    const install = steps.findIndex((s) => s.name === APP_DEPS_INSTALL);
+    if (install < 0) {
+      findings.push(`${where}：跑的套件在运行时才定、能跑 ${needing.join(', ')}（要 ${apps}），却没有“${APP_DEPS_INSTALL}”这一步`);
+      continue;
+    }
+    const step = steps[install];
+    if (step.condition !== null) findings.push(`${where}：“${APP_DEPS_INSTALL}”带条件（${step.condition}），必须每次都跑`);
+    if (!/(^|\s)node scripts\/ci\/ci-deps\.mjs install /m.test(step.run)) findings.push(`${where}：“${APP_DEPS_INSTALL}”不经 ci-deps.mjs install 装`);
+    if (!step.run.includes(`echo "${APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`)) findings.push(`${where}：“${APP_DEPS_INSTALL}”不设 ${APP_DEPS_MARKER}=1`);
+    if (install > run) findings.push(`${where}：“${APP_DEPS_INSTALL}”不在跑套件那步之前`);
+    const selectId = /^\$\{\{ steps\.([A-Za-z0-9_-]+)\.outputs\.app_deps \}\}$/.exec(step.env.APP_DEPS ?? '')?.[1];
+    const select = steps.findIndex((s) => selectId !== undefined && s.id === selectId);
+    if (select < 0 || select > install) {
+      findings.push(`${where}：“${APP_DEPS_INSTALL}”的 APP_DEPS 不读前面某步的 app_deps 输出（${step.env.APP_DEPS ?? '没有'}）`);
+      continue;
+    }
+    if (!/\bappDependencies\(/.test(steps[select].run)) findings.push(`${where}：APP_DEPS 读的那步（${selectId}）不调用 appDependencies(`);
+    for (const [key, value] of expressions(steps[select].env)) {
+      if (steps[run].env[key] !== value) findings.push(`${where}：选依赖那步（${selectId}）读 ${key}=${value}，跑套件那步读的不是它`);
+    }
+    if (expressions(steps[select].env).length === 0) findings.push(`${where}：选依赖那步（${selectId}）不读跑套件那步的计划或套件`);
+  }
+  return findings;
+}
+
+test('任务 242c07a6：在运行时才定套件的作业，本平台有套件要应用依赖时先装、每次都装、设标记，选依赖读的就是跑套件读的', () => {
+  const files = readdirSync(WORKFLOWS_DIR).filter((name) => /\.ya?ml$/.test(name)).sort();
+  const read = (name) => readFileSync(new URL(name, WORKFLOWS_DIR), 'utf8');
+  const seen = [];
+  for (const name of files) {
+    for (const [id, block] of jobs(read(name))) {
+      if (resolvedSteps(read(name), block).some((s) => VARIABLE_SUITE_RUN.test(stepFields(s).run))) seen.push(`${name} ${id}`);
+    }
+  }
+  // 守卫看得见三处：上车门两个受影响分片、定向测试托管作业。
+  assert.deepEqual(seen, ['clued-boarding.yml affected-part', 'clued-boarding.yml affected-part-windows', 'clued-targeted-tests.yml hosted']);
+  assert.deepEqual(files.flatMap((name) => variableSuiteFindings(name, read(name))), []);
+  // 反证：每种破坏都报。
+  const linuxAt = BOARDING.indexOf('\n  affected-part:\n');
+  const windowsAt = BOARDING.indexOf('\n  affected-part-windows:\n');
+  assert.ok(linuxAt > 0 && windowsAt > linuxAt);
+  const linuxPart = (edit) => BOARDING.slice(0, linuxAt) + edit(BOARDING.slice(linuxAt, windowsAt)) + BOARDING.slice(windowsAt);
+  const windowsPart = (edit) => BOARDING.slice(0, windowsAt) + edit(BOARDING.slice(windowsAt));
+  const installStep = `      - name: ${APP_DEPS_INSTALL}\n`;
+  const dropStep = (part) => {
+    const start = part.indexOf(installStep);
+    const end = part.indexOf('\n      - ', start + installStep.length) + 1;
+    assert.ok(start > 0 && end > start);
+    return part.slice(0, start) + part.slice(end);
+  };
+  const where = (job) => `clued-boarding.yml ${job}`;
+  assert.deepEqual(variableSuiteFindings('clued-boarding.yml', linuxPart(dropStep)),
+    [`${where('affected-part')}：跑的套件在运行时才定、能跑 pinned-registries（要 apps/clued-cloud），却没有“${APP_DEPS_INSTALL}”这一步`]);
+  assert.deepEqual(variableSuiteFindings('clued-boarding.yml', windowsPart(dropStep)),
+    [`${where('affected-part-windows')}：跑的套件在运行时才定、能跑 fleet-contract（要 apps/clued-cloud），却没有“${APP_DEPS_INSTALL}”这一步`]);
+  assert.deepEqual(variableSuiteFindings('clued-boarding.yml', windowsPart((t) => t.replace(installStep, `${installStep}        if: steps.select.outputs.app_deps != '[]'\n`))),
+    [`${where('affected-part-windows')}：“${APP_DEPS_INSTALL}”带条件（steps.select.outputs.app_deps != '[]'），必须每次都跑`]);
+  assert.deepEqual(variableSuiteFindings('clued-boarding.yml', windowsPart((t) => t.replace(`echo "${APP_DEPS_MARKER}=1"`, 'echo "X=1"'))),
+    [`${where('affected-part-windows')}：“${APP_DEPS_INSTALL}”不设 ${APP_DEPS_MARKER}=1`]);
+  assert.deepEqual(variableSuiteFindings('clued-boarding.yml', windowsPart((t) => t.replace('node scripts/ci/ci-deps.mjs install "$app"', 'echo "$app"'))),
+    [`${where('affected-part-windows')}：“${APP_DEPS_INSTALL}”不经 ci-deps.mjs install 装`]);
+  assert.deepEqual(variableSuiteFindings('clued-boarding.yml', windowsPart((t) => t.replace('APP_DEPS: ${{ steps.select.outputs.app_deps }}', 'APP_DEPS: "[]"'))),
+    [`${where('affected-part-windows')}：“${APP_DEPS_INSTALL}”的 APP_DEPS 不读前面某步的 app_deps 输出（"[]"）`]);
+  // Windows 分片按 Linux 计划选依赖：fleet-contract 不在 Linux 计划里，选出来什么也不装。
+  assert.deepEqual(variableSuiteFindings('clued-boarding.yml', windowsPart((t) => t.replace('PLAN: ${{ needs.affected-plan.outputs.windows_plan }}', 'PLAN: ${{ needs.affected-plan.outputs.linux_plan }}'))),
+    [`${where('affected-part-windows')}：选依赖那步（select）读 PLAN=\${{ needs.affected-plan.outputs.linux_plan }}，跑套件那步读的不是它`]);
+  // 装在跑之后：装好时套件已经红了。
+  const moved = windowsPart((t) => {
+    const start = t.indexOf(installStep), end = t.indexOf('\n      - ', start + installStep.length) + 1;
+    const step = t.slice(start, end), rest = t.slice(0, start) + t.slice(end);
+    const after = rest.indexOf('\n  affected-tests:\n');
+    assert.ok(after > rest.indexOf('      - name: Run the affected files\n'));
+    return rest.slice(0, after) + '\n' + step.replace(/\n$/, '') + rest.slice(after);
+  });
+  assert.deepEqual(variableSuiteFindings('clued-boarding.yml', moved), [`${where('affected-part-windows')}：“${APP_DEPS_INSTALL}”不在跑套件那步之前`]);
 });
