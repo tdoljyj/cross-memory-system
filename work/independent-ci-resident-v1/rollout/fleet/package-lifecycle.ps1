@@ -3240,8 +3240,9 @@ function Invoke-FleetCleanup($context) {
   Write-FleetWritersSnapshotLog $context $before
   # Until the first deletion the stop is undone as a whole: a failed judgement after it puts the services, their start
   # types and the tasks back, so the node (the Broker first) is available again; the failure is the original one. That is the
-  # recovery: the claim is not rewritten as a retry (the operation is spent, the preflight does not take it again), the Broker
-  # publishes again from the failed result. A put-back that is not complete is its own failure with the list of what is
+  # recovery: the claim is not rewritten as a retry (the operation is spent and the target is taken, the preflight does not take
+  # it again), and nothing publishes it again: the node is back with the Broker up and reports FAILED with the original code; the same
+  # target is not reinstalled again (one UAC per target), a new target or the manual path is the way on (task 987c80cb). A put-back that is not complete is its own failure with the list of what is
   # still not as it was (it is not the original one: the next round must not take a half-stopped node for the state before
   # the stop). Once the deletion has begun (below) there is only forward.
   try { Stop-FleetWindowsWriters }
