@@ -127,8 +127,10 @@ const repositoryRoot = new URL('../../../', import.meta.url);
 const realPlan = () => releaseRequirements('a'.repeat(40), file => readFileSync(new URL(file, repositoryRoot)));
 const migrationsDir = new URL('../supabase/migrations/', import.meta.url);
 const notRequiredPath = new URL('work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json', repositoryRoot);
+// 缺项时的出路，红的那一条直接给全（任务 6f6ed4c3）。
+const MISSING_HINT = '登记进 work/independent-ci-resident-v1/rollout/fleet/release-migrations.json 并配探针，或在 work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json 写明不需要发布的理由；新加匿名 RPC 另见 worker-gateway-caller-fixture.mjs 的 ANON_GRANT_HINT';
 const coverageReport = ({ missing, stale, invalid }) => [
-  ...missing.map(({ file, hits }) => `未登记：${file}：${hits.map(({ rule, object }) => `${rule} ${object}`).join('；')}`),
+  ...missing.map(({ file, hits }) => `未登记：${file}：${hits.map(({ rule, object }) => `${rule} ${object}`).join('；')}（${MISSING_HINT}）`),
   ...stale.map(file => `声明过时：${file}`), ...invalid.map(text => `声明无效：${text}`)].join('\n');
 // A synthetic catalogue: the registered files as they are, plus the given files.
 const syntheticMigrations = (plan, extra = {}) => new Map([
@@ -142,6 +144,18 @@ test('舰队发布清单覆盖首项之后的全部未登记迁移', () => {
   const exempt = JSON.parse(readFileSync(notRequiredPath, 'utf8'));
   const result = releaseCoverage({ plan, migrations, exempt });
   assert.deepEqual(result, { missing: [], stale: [], invalid: [] }, coverageReport(result));
+});
+
+test('未登记与匿名授权的红，提示写全出路，提到的文件都在（任务 6f6ed4c3）', async () => {
+  const plan = realPlan();
+  const file = `${versionAfter(plan.at(-1).version)}_zz_fleet_hint_v1.sql`;
+  const report = coverageReport(releaseCoverage({ plan, migrations: syntheticMigrations(plan, { [file]: 'select 1;\n' }), exempt: [] }));
+  assert.match(report, /release-migrations\.json/);
+  assert.match(report, /release-migrations-not-required\.json/);
+  const { ANON_GRANT_HINT } = await import('./worker-gateway-caller-fixture.mjs');
+  assert.match(ANON_GRANT_HINT, /^匿名角色的函数授权必须与该迁移阶段逐项一致/);
+  for (const p of ANON_GRANT_HINT.match(/(?:work|apps)\/[\w./-]+\.(?:json|mjs)/g)) assert.ok(existsSync(new URL(p, repositoryRoot)), p);
+  for (const name of ['CLOSEOUT_SUCCESSOR_GRANTS', 'ci-scan-start-native-db', 'fleet-node-contract-db', 'FLEET_PREVIOUS_CONTRACT_UNEXERCISED']) assert.ok(ANON_GRANT_HINT.includes(name), name);
 });
 
 test('插在清单中间、改了探针对象或名带 fleet_ 的未登记迁移被判缺', () => {
