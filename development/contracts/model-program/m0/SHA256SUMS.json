@@ -7,8 +7,8 @@
   "files": [
     {
       "path": ".github/workflows/model-program-m0.yml",
-      "sha256": "96c8ae2489a8326216d9e8d5fae4db194003f0b646e6ec2176aaebbd1e9b1bc8",
-      "bytes": 2815
+      "sha256": "4894a286dbce4ec6eebfa83c6ea8c65d28f3ddb9291776d86d54825f7e47e7af",
+      "bytes": 2818
     },
     {
       "path": "development/contracts/model-program/m0/contracts/BudgetComputeDeadline.contract.json",

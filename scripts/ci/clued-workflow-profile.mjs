@@ -935,7 +935,7 @@ export function native617PendingWorkflowCatalogue(registry,specs){
         !definition?.jobs||!same(Object.keys(definition.jobs).sort(),[...fixed.jobs].sort())||
         !same(role.definition,definition.jobs[fixed.job])||roleDefinitionDigest(role.definition)!==role.definition_sha256)
         return bad('native617 pending role definition');
-      const job=role.definition,labels=['self-hosted','Linux','X64','clued','trust-internal',fixed.route];
+      const job=role.definition,labels=['self-hosted','Linux','X64','whimwren','trust-internal',fixed.route];
       if(!same(job['runs-on'],labels)||job.uses||job.strategy||!Array.isArray(job.steps)||
         job.steps.filter(step=>step?.name==='Refuse until independent Native E1 qualification'&&
           step.run==='node scripts/ci/clued-handover-native-entry.mjs --check'&&step.env===undefined).length!==1)

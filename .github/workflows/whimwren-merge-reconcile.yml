@@ -23,7 +23,7 @@ jobs:
   reconcile:
     if: github.ref == 'refs/heads/main'
     name: clued-merge-reconcile
-    runs-on: [self-hosted, Windows, X64, clued-controller-windows-v1, trust-internal]
+    runs-on: [self-hosted, Windows, X64, whimwren-controller-windows-v1, trust-internal]
     timeout-minutes: 10
     environment: whimwren-admission
     concurrency:

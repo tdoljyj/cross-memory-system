@@ -202,7 +202,7 @@ test('⑤安装令牌只要 administration:write、范围只含本仓库；App J
 
   // 只读的 fleet：令牌只要 administration:read，回包不含任何凭据。
   const { handle, slotTable } = await worker();
-  const fleetGh = github([{ id: 1, name: LINUX, status: 'online', busy: true, ephemeral: false, labels: [{ name: 'clued' }] }]);
+  const fleetGh = github([{ id: 1, name: LINUX, status: 'online', busy: true, ephemeral: false, labels: [{ name: 'whimwren' }] }]);
   const res = await handle(new Request('https://jit.example/v1/runner/fleet'), { fetch: fleetGh.fetch, now: () => NOW, appId: APP_ID, privateKey: APP_PEM, table: slotTable(REAL) });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { runners: [{ name: LINUX, status: 'online', busy: true, ephemeral: false }] });

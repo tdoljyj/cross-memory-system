@@ -566,7 +566,7 @@ const BASE = 'e'.repeat(40);
 const REPO = 'tdoljyj/cross-memory-system';
 const OTHER_WORKFLOW = '.github/workflows/whimwren-required-tests-windows.yml';
 // 节点作业那一组标签：与工作流、生产 ci-suites-windows 一致（用例 3 守着）。夹具里的节点一律是假名。
-const NODE_LABELS = ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
+const NODE_LABELS = ['self-hosted', 'Windows', 'X64', 'whimwren', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
 const runner = (name, site, extra = {}) => ({ name, status: 'online', busy: false,
   labels: [...NODE_LABELS, `site-${site}`].map((label) => ({ name: label })), ...extra });
 const ALPHA = runner('rn-alpha-win', 'alpha');

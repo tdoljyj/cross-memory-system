@@ -74,7 +74,7 @@ jobs:
   # accepted not-admitted verdict; old NO_ADMISSION_RUN never qualifies.
   admission-gate:
     name: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     timeout-minutes: 15
     permissions:
       actions: read
@@ -110,7 +110,7 @@ jobs:
     needs: admission-gate
     if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'push')
     # Main-only reuse verification executes merged code without environment secrets.
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     timeout-minutes: 3
     permissions:
       contents: read
@@ -156,7 +156,7 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository &&
        (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))))
     name: Supabase migration, RLS, transaction, and pgTAP
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux]
     timeout-minutes: 25
     steps:
       - name: Check out repository

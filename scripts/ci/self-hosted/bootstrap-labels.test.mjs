@@ -165,6 +165,8 @@ test('validate_node_profiles.py refuses a bootstrap carrying a literal label lis
     const cases = [
       [linuxScript, '\nlabels="clued,pool-general,site-home"\n'],
       [windowsScript, "\n$customLabels = @('clued', 'pool-general', 'site-home')\n"],
+      [linuxScript, '\nlabels="whimwren,pool-general,site-home"\n'],
+      [windowsScript, "\n$customLabels = @('whimwren', 'pool-general', 'site-home')\n"],
     ];
     for (const [file, injected] of cases) {
       const original = readFileSync(file, 'utf8');

@@ -134,6 +134,10 @@ test('fixed retirement snapshot authenticates historical objects while the indep
   assert.ok(pins['scripts/runner/qualify-standard-runner-actor.mjs']);
   assert.equal(pins[CONTROL_WORKFLOW_SOURCE_PATH],undefined);
   assert.equal(pins['scripts/ci/clued-control-workflow-source.mjs'],undefined);
+  // B7：native617 入口策略的两条 runs-on 路由从 clued 标签改成 whimwren（三个 native617 工作流同一 PR 改标签），
+  // 冻结快照仍记旧字节（历史不改）；今天的字节由 native-entry 的 NATIVE617_POLICY 与 check-workflows 的 closure 独立核对。
+  const driftedInB7=new Set(['config/clued-handover-native-entry-policy.json']);
+  for(const name of driftedInB7)assert.ok(Object.hasOwn(pins,name),'DRIFTED_IN_B7_NOT_PINNED:'+name);
   // B4 批二：actor 资格工作流已改名到 whimwren-（纯改名、字节不变）。冻结的 implementation_blobs 仍记旧路径（历史不改），
   // 当前字节改在新路径上核对，所以这里的 blob 仍然相等。
   const renamedAway={'.github/workflows/clued-standard-runner-actor-qualification.yml':
@@ -147,7 +151,17 @@ test('fixed retirement snapshot authenticates historical objects while the indep
     'scripts/ci/clued-standard-runner-actor-sources.json','scripts/runner/qualify-standard-runner-actor.mjs']);
   // B8-Q：放行名单只能列冻结快照 implementation_blobs 里真实存在的键；不在 pins 里的条目不会进入下面的循环，是死条目。
   for(const name of driftedInB42)assert.ok(Object.hasOwn(pins,name),'DRIFTED_IN_B42_NOT_PINNED:'+name);
+  // B7：actor 资格工作流从未运行、无人调度，已删除（whimwren 改名 B7）。冻结快照仍记它的旧 blob（历史不改），
+  // 这里只核对：新旧两个路径都已不存在，历史 blob 仍可从 git 取出且字节相符。
+  const retiredInB7=new Set(['.github/workflows/clued-standard-runner-actor-qualification.yml']);
+  for(const name of retiredInB7)assert.ok(Object.hasOwn(pins,name),'RETIRED_IN_B7_NOT_PINNED:'+name);
   for(const [name,blob]of Object.entries(pins)){
+    if(retiredInB7.has(name)){
+      for(const gone of [name,renamedAway[name]])assert.equal(fs.existsSync(new URL(gone,root)),false,gone);
+      const historical=execFileSync('git',['cat-file','blob',blob],{cwd:fileURLToPath(root),maxBuffer:4*1024*1024});
+      assert.equal(workflowBlob(historical),blob,name);
+      continue;
+    }
     const current=fs.readFileSync(new URL(renamedAway[name]??name,root),'utf8');
     const historicalPins={
       'scripts/ci/clued-work-admission.mjs':['b6d65b5987aed5442ddb89087950c2c4369644f2','543c1ca9ea4d56cd4c517e9e45ab054bc2ee75795c1140b30161ead3744d5db5'],
@@ -175,7 +189,7 @@ test('fixed retirement snapshot authenticates historical objects while the indep
       assert.equal(workflowBlob(historical),blob,name);
       assert.equal(createHash('sha256').update(historical).digest('hex'),frozenSha,name);
       assert.notEqual(workflowBlob(current),blob,name);
-    }else if(driftedInB42.has(name)) assert.notEqual(workflowBlob(current),blob,name,name);
+    }else if(driftedInB42.has(name)||driftedInB7.has(name)) assert.notEqual(workflowBlob(current),blob,name,name);
     else assert.equal(workflowBlob(current),blob,name);
   }
   const current=verifyReconcileSource(fileURLToPath(root));

@@ -9,8 +9,8 @@ import {cloudAppDir} from './cloud-app.mjs';
 export const SOURCE_FILE='scripts/ci/clued-merge-reconcile-source.json';
 export const WORKFLOW_FILE='.github/workflows/whimwren-merge-reconcile.yml';
 export const SOURCE_SCHEMA='clued.merge-reconcile-source/1';
-export const FIXED_WORKFLOW_SHA256='b45ee6a0ebf62cc7ea716b9ab58c037db7eb41b159fa2ab62a6969874640f2d9';
-export const FIXED_ROLE_SHA256='721c838295a4fe775b0671d2e2616b4ca0c8f084c766ade0cddc04f2f976e4e0';
+export const FIXED_WORKFLOW_SHA256='4c8f699d20bb67c7d200504e25e43e2f4e200e8613aa3eb586b3f3ebb3d42f1c';
+export const FIXED_ROLE_SHA256='ff620047a4d2093c3e05abe34904ef6ab280db01923d972db7a1ca1a746fd617';
 export const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const fail=(reason='invalid registration')=>{throw Error('MERGE_RECONCILE_SOURCE_UNQUALIFIED: '+reason);};
 export const canonical=x=>Array.isArray(x)?x.map(canonical):x!==null&&typeof x==='object'?
@@ -81,7 +81,7 @@ function readRegistration(workspace,read){
     ||source.workflow?.path!==WORKFLOW_FILE||Object.hasOwn(source,'files')
     ||source.runnerHookException!==false||source.dispatchAuthority!==false||source.productionAuthority!==false
     ||!source.role||source.role.id!=='reconcile'||!source.role.definition||!Array.isArray(source.role.definition['runs-on'])
-    ||JSON.stringify(source.role.definition['runs-on'])!==JSON.stringify(['self-hosted','Windows','X64','clued-controller-windows-v1','trust-internal'])
+    ||JSON.stringify(source.role.definition['runs-on'])!==JSON.stringify(['self-hosted','Windows','X64','whimwren-controller-windows-v1','trust-internal'])
     ||source.workflow.sha256!==FIXED_WORKFLOW_SHA256||source.role.sha256!==FIXED_ROLE_SHA256
     ||source.role.sha256!==hash(JSON.stringify(canonical(source.role.definition))))fail();
   return source;

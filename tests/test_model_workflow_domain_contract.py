@@ -84,8 +84,13 @@ class WorkflowDomainContractTests(unittest.TestCase):
         self.assertEqual(selected[0]["source_sha256"], hashlib.sha256(raw).hexdigest())
         self.assertTrue(set(additions) <= set(selected[0]["pull_request"]["paths"]))
         roles = json.loads((ROOT / "scripts/ci/clued-gated-proof-role-specs.json").read_bytes())
-        self.assertEqual(roles["workflows"][workflow]["sources"][blob],
-                         roles["workflows"][workflow]["sources"][root["workflow_blob"]])
+        current = {job["job_id"]: job["definition_sha256"] for job in roles["workflows"][workflow]["sources"][blob]}
+        rooted = {job["job_id"]: job["definition_sha256"] for job in roles["workflows"][workflow]["sources"][root["workflow_blob"]]}
+        self.assertEqual(set(current), set(rooted))
+        self.assertEqual(current["untrusted-linux"], rooted["untrusted-linux"])
+        # B7: the trusted job's runner label moved from clued to whimwren, which changes only its definition.
+        self.assertIn(current["trusted-windows"], {rooted["trusted-windows"],
+                      "c361ef077b1eaef7574155923671c9e42752de94236f894d226e62b8b00e0791"})
 
     def test_domain_reference_grades_are_discrete_zero_through_three(self):
         for grade in (4, 0.5, True, -1):
