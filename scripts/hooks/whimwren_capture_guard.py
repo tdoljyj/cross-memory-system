@@ -25,9 +25,9 @@ the stop once, with a reason, when it finds:
   §4.1, §4.2); each one blocks once.
 
 An Owner decision (a decision-looking message or an answer) is settled only by
-a committed record write (clued_record_mutate, clued_decision_supersede or
-clued_project_mutate). An Event (the legacy clued_append_event or an extension
-clued_event_append) does not settle it: a decision kept only as an Event is
+a committed record write (whimwren_record_mutate, whimwren_decision_supersede or
+whimwren_project_mutate). An Event (the legacy whimwren_append_event or an extension
+whimwren_event_append) does not settle it: a decision kept only as an Event is
 the gap that withheld every Global Decision on 2026-10-03 (Event 3951).
 
 Only a write whose result is committed (or "appended", for the legacy event
@@ -39,7 +39,7 @@ committed write, also needs a checkpoint (§5).
 
 Each finding is reported at most once per session per state (no write, write
 not committed, write not about it), with state kept in the temp directory, so
-the hook never loops. Set CLUED_CAPTURE_GUARD=off to disable.
+the hook never loops. Set WHIMWREN_CAPTURE_GUARD=off to disable.
 Exit 0 allows the stop; exit 2 with a stderr reason blocks it.
 """
 from __future__ import annotations
@@ -53,26 +53,26 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-__version__ = "1.0.4"
+__version__ = "1.0.5"
 
-CLUED_WRITE_TOOLS = (
-    "clued_record_mutate",
-    "clued_decision_supersede",
-    "clued_project_mutate",
-    "clued_evidence_ingest",
-    "clued_event_append",
-    "clued_append_event",
+WRITE_TOOLS = (
+    "whimwren_record_mutate",
+    "whimwren_decision_supersede",
+    "whimwren_project_mutate",
+    "whimwren_evidence_ingest",
+    "whimwren_event_append",
+    "whimwren_append_event",
 )
 # The writes that create or change a Canonical Record; only these settle an
 # Owner decision (§3).
 RECORD_WRITE_TOOLS = (
-    "clued_record_mutate",
-    "clued_decision_supersede",
-    "clued_project_mutate",
+    "whimwren_record_mutate",
+    "whimwren_decision_supersede",
+    "whimwren_project_mutate",
 )
-CLUED_CHECKPOINT_TOOL = "clued_session_checkpoint"
-EVENT_ONLY_HINT = ("An Event (clued_append_event or clued_event_append) does not record it: write the "
-                   "decision with clued_record_mutate (a decision record) or clued_decision_supersede "
+CHECKPOINT_TOOL = "whimwren_session_checkpoint"
+EVENT_ONLY_HINT = ("An Event (whimwren_append_event or whimwren_event_append) does not record it: write the "
+                   "decision with whimwren_record_mutate (a decision record) or whimwren_decision_supersede "
                    "(§3, §4.1).")
 
 DECISION_PATTERN = re.compile(
@@ -126,7 +126,7 @@ class Subject:
 
 
 # A Whimwren write succeeded: record tools return "committed"; the legacy
-# clued_append_event returns "appended" with a receipt.
+# whimwren_append_event returns "appended" with a receipt.
 WRITE_OK = ("committed", "appended")
 # The tool that asks the Owner a question, and the text of an answered one:
 # 'Your questions have been answered: "<question>"="<answer>", ...'
@@ -152,10 +152,6 @@ def owner_answers(entry: dict, body: str) -> str | None:
     return " ".join(chosen.split())[:120]
 # Text of this hook's own reminders, should the Host log one as a user entry.
 OWN_MESSAGE = "Whimwren capture guard (protocol/agent/agent-contract.md"
-BEAMINGFACE_OWN_MESSAGE = "BeamingFace capture guard (protocol/agent/agent-contract.md"
-PREVIOUS_OWN_MESSAGE = "KooYomi capture guard (protocol/agent/agent-contract.md"
-EARLIER_OWN_MESSAGE = "Kooyumi capture guard (protocol/agent/agent-contract.md"
-LEGACY_OWN_MESSAGE = "Clued capture guard (protocol/agent/agent-contract.md"
 # `gh pr merge` options that take a value.
 GH_VALUE_OPTIONS = {"-R", "--repo", "-t", "--subject", "-b", "--body", "-F", "--body-file",
                     "-A", "--author-email", "--match-head-commit"}
@@ -225,10 +221,7 @@ def failure_detail(body: str, is_error: bool) -> str:
 
 
 def tool_suffix(name: str) -> str:
-    suffix = name.rsplit("__", 1)[-1].lower() if name else ""
-    # The service is being renamed to Whimwren (Task 489152fa). Until the old
-    # tool names are removed (batch B8), whimwren_* is the same tool as clued_*.
-    return "clued_" + suffix[len("whimwren_"):] if suffix.startswith("whimwren_") else suffix
+    return name.rsplit("__", 1)[-1].lower() if name else ""
 
 
 def result_text(content) -> str:
@@ -402,7 +395,7 @@ def analyse(entries: list[dict]) -> list[Finding]:
                     use_id, name = str(block.get("id", "")), str(block.get("name", ""))
                     tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
                     calls[use_id] = (pos, name, tool_input)
-                    if tool_suffix(name) in CLUED_WRITE_TOOLS:
+                    if tool_suffix(name) in WRITE_TOOLS:
                         writes[use_id] = Write(pos, input_text(tool_input),
                                                record=tool_suffix(name) in RECORD_WRITE_TOOLS)
             continue
@@ -416,9 +409,7 @@ def analyse(entries: list[dict]) -> list[Finding]:
             # A compaction summary is the Host's recap, not something the Owner said.
             injected = entry.get("isCompactSummary") or entry.get("isVisibleInTranscriptOnly")
             text = SYSTEM_REMINDER.sub("", text)
-            if human and not injected and not any(
-                prefix in text for prefix in (OWN_MESSAGE, BEAMINGFACE_OWN_MESSAGE, PREVIOUS_OWN_MESSAGE, EARLIER_OWN_MESSAGE, LEGACY_OWN_MESSAGE)
-            ):
+            if human and not injected and OWN_MESSAGE not in text:
                 human_prompts.append((pos, str(entry.get("uuid") or f"pos{pos}"), text))
             continue
         if not isinstance(content, list):
@@ -433,7 +424,7 @@ def analyse(entries: list[dict]) -> list[Finding]:
             suffix = tool_suffix(name)
             body = result_text(block.get("content"))
             failed = bool(block.get("is_error"))
-            if suffix in CLUED_WRITE_TOOLS:
+            if suffix in WRITE_TOOLS:
                 write = writes[use_id]
                 if not failed and result_status(body) in WRITE_OK:
                     write.committed = True
@@ -444,7 +435,7 @@ def analyse(entries: list[dict]) -> list[Finding]:
                 chosen = owner_answers(entry, body)
                 if chosen is not None:
                     answers.append((pos, use_id, chosen))
-            elif suffix == CLUED_CHECKPOINT_TOOL and not failed and result_status(body) == "committed":
+            elif suffix == CHECKPOINT_TOOL and not failed and result_status(body) == "committed":
                 checkpoints.append((pos, checkpoint_context(tool_input, body)))
             elif suffix == "merge_pull_request" and not failed and '"merged":true' in body.replace(" ", ""):
                 number = next((tool_input[k] for k in ("pullNumber", "pull_number", "number")
@@ -575,7 +566,7 @@ def analyse(entries: list[dict]) -> list[Finding]:
 
 def state_path(session_id: str) -> Path:
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id or "unknown")
-    return Path(tempfile.gettempdir()) / "clued-capture-guard" / f"{safe}.json"
+    return Path(tempfile.gettempdir()) / "whimwren-capture-guard" / f"{safe}.json"
 
 
 def load_reported(path: Path) -> set[str]:
@@ -594,7 +585,9 @@ def save_reported(path: Path, keys: set[str]) -> None:
 
 
 def main() -> int:
-    if os.environ.get("CLUED_CAPTURE_GUARD", "").lower() == "off":
+    # Whimwren rename B7: the old CLUED_ name is still read; removed in the final clean-up batch.
+    switch = os.environ.get("WHIMWREN_CAPTURE_GUARD") or os.environ.get("CLUED_CAPTURE_GUARD", "")
+    if switch.lower() == "off":
         return 0
     try:
         return run()

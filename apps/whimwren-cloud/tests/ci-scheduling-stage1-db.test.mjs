@@ -22,10 +22,14 @@ test('stage1 scheduling: real PostgreSQL full migration chain and isolated autho
       // 按函数签名逐项核对 Native、Worker 网关和匿名 CI 调用权限。
       const catalog=(await admin.query(`select p.oid::regprocedure::text s,has_function_privilege('authenticated',p.oid,'execute') a,
         has_function_privilege('anon',p.oid,'execute') x,has_function_privilege('clued_worker_gateway',p.oid,'execute') g
-        from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'clued_ci_%' order by 1`)).rows;
+        from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'whimwren\\_ci\\_%' order by 1`)).rows;
       const native={a:true,x:false,g:false},gateway={a:false,x:false,g:true};
+      // Added since: 20261119033000 (connection renew, gateway only), 20261130160000 (flaky quarantine, anon),
+      // 20261206090000 (hosted RPC, gateway only).
       assert.deepEqual(Object.fromEntries(catalog.map(r=>[r.s,{a:r.a,x:r.x,g:r.g}])),{
         'whimwren_ci_connection_self_v1(text,jsonb)':{a:false,x:true,g:false},
+        'whimwren_ci_connection_renew_trust_v1(uuid,uuid,text,text)':gateway,'whimwren_ci_connection_renew_v1(jsonb)':gateway,
+        'whimwren_ci_flaky_quarantine_v1()':{a:false,x:true,g:false},'whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)':gateway,
         'whimwren_ci_targeted_admission_v1(text,jsonb)':{a:false,x:true,g:false},
         'whimwren_ci_node_binding_rebind_apply_v1(jsonb)':native,'whimwren_ci_node_binding_rebind_confirmation_issue_v1(jsonb)':native,
         'whimwren_ci_node_apply_v1(jsonb)':native,'whimwren_ci_node_confirmation_issue_v1(jsonb)':native,

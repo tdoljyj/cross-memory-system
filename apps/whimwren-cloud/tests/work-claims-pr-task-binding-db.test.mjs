@@ -87,6 +87,14 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       action: 'resolve_pr_claim', pr_ref: `${repo}#${number}`, head_sha: head, base_sha: 'b'.repeat(40), target_branch: 'main', ...extra });
     const release = r => call('holder', 'whimwren_work_release_v1', { scope: r.claim.context_key, claim_id: r.claim.claim_id,
       fence: r.claim.fence, lease_key: r.lease_key, outcome: 'completed', evidence_ref: 'fixture:' + uuid() });
+    // 20261126085000_work_claim_release_pr_open_v1: a claim that still serves an open pull request refuses manual
+    // release until its hard deadline is less than two hours away.
+    const releaseNearDeadline = async r => {
+      const refused = await release(r);
+      assert.equal(refused.error_code, 'work_claim_release_pr_open', JSON.stringify(refused));
+      await admin.query("update whimwren_private.work_claims_v1 set expires_at=clock_timestamp()+interval '1 hour',hard_deadline_at=clock_timestamp()+interval '1 hour' where claim_id=$1", [r.claim.claim_id]);
+      return release(r);
+    };
     const counts = async () => {
       const present = (await admin.query("select to_regclass('whimwren_private.work_claim_pr_task_bindings_v1') present")).rows[0].present;
       const bindings = present ? (await admin.query('select count(*)::int n from whimwren_private.work_claim_pr_task_bindings_v1')).rows[0].n : 0;
@@ -146,7 +154,7 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       assert.equal(promoted.binding_status, 'bound'); assert.equal(promoted.auto_bound, true); assert.ok(promoted.receipt_id);
       assert.equal((await resolve('ci', 90, historicalHead)).auto_bound, false);
       await call('ci', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#90` });
-      committed(await release(historical));
+      committed(await releaseNearDeadline(historical));
     });
 
     await t.test('no trailers: only CI discovery binds once from an existing exact holder head grant', async () => {
@@ -233,13 +241,15 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       assert.deepEqual({ trigger_refs: row.trigger_refs, merge_queued_at: row.merge_queued_at, admitted_heads: row.admitted_heads }, beforeClose);
       const merged = await call('ci', 'whimwren_work_claim_adopt_v1', { scope: 'global', pr_ref: `${repo}#3`, merge_sha: 'f'.repeat(40) });
       assert.equal(merged.status, 'ok');
-      const finished = (await admin.query('select status,trigger_refs from whimwren_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0];
-      assert.equal(finished.status, 'ACTIVE', 'last PR does not complete the Task or release its claim');
+      const finished = (await admin.query('select status,released_outcome,released_by,released_evidence_ref,trigger_refs from whimwren_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0];
+      // 20261113151000 / 20261126035400 (work_claim_pr_end_release_v1): the end of the last open pull request releases the claim.
+      assert.deepEqual([finished.status, finished.released_outcome, finished.released_by, finished.released_evidence_ref],
+        ['RELEASED', 'completed', 'pr_end', `${repo}#3@${'f'.repeat(40)}`]);
       assert.ok(!finished.trigger_refs.includes(`merge:${repo}:main`), 'last PR follows original slot-return lifecycle');
       const mergedTarget = await resolve('reader', 3, head);
       assert.equal(mergedTarget.binding_status, 'no_live_claim'); assert.equal(mergedTarget.task_id, r.claim.task_id);
       assert.equal(mergedTarget.reason, 'pr_task_binding_merged');
-      committed(await release(other)); committed(await release(r));
+      committed(await release(other));
     });
     await t.test('same repo/head grants for different Tasks are ambiguous, including across scopes', async () => {
       const project = uuid(), scope = `project:${project}`;
@@ -254,7 +264,7 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
     await t.test('a new current claim follows the stable Task, old head grants do not', async () => {
       const id = await task(); const old = await claim(id); const head = '5'.repeat(40);
       committed(await authorize(old, head, 5)); assert.equal((await resolve('ci', 5, head)).binding_status, 'bound');
-      committed(await release(old));
+      committed(await releaseNearDeadline(old));
       const next = await claim(id); const waiting = await resolve('reader', 5, head);
       assert.equal(waiting.binding_status, 'head_not_authorized'); assert.equal(waiting.claim.claim_id, next.claim.claim_id);
       assert.notEqual(next.claim.fence, old.claim.fence); committed(await authorize(next, head));
@@ -301,6 +311,9 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       assert.equal(ambiguous.reason, 'pr_task_current_claim_ambiguous');
       committed(await authorize(a, hc, 10));
       assert.equal((await resolve('ci', 10, hc)).binding_status, 'bound');
+      // 20261126035400_work_claim_pr_end_release_served_only_v1: merging the only open pull request a claim served
+      // releases it, so the winner keeps a second open one to stay live through the adoption.
+      committed(await authorize(b, 'd'.repeat(40), 11));
       const admitted = await call('ci', 'whimwren_work_verify_v1', { scope: 'global', claim_id: b.claim.claim_id,
         fence: b.claim.fence, pr_ref: `${repo}#9`, head_sha: hb, base_sha: 'b'.repeat(40), target_branch: 'main',
         changed_paths: [`fixture/${id}/source.mjs`] });
@@ -315,7 +328,7 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       assert.equal(stale.status, 'rejected'); assert.equal(stale.error_code, 'copy_not_adopted');
       committed(await authorize(b, hc, 10));
       assert.equal((await resolve('reader', 10, hc)).claim.claim_id, b.claim.claim_id);
-      committed(await release(b));
+      committed(await releaseNearDeadline(b));
     });
     await t.test('real repository holders include Task identity and only active targets of the requested repository', async () => {
       const r = await claim(await task()), head = '6'.repeat(40), otherRepo = 'fixture/other';
@@ -327,6 +340,15 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       committed(await call('holder', 'whimwren_work_renew_v1', { scope: 'global', claim_id: r.claim.claim_id,
         fence: r.claim.fence, lease_version: r.claim.lease_version, lease_key: r.lease_key,
         progress_ref: 'holders:' + uuid(), trigger_refs: [`merge:${repo}:main`, `merge:${otherRepo}:main`] }));
+      // 20261122140000_merge_queue_ci_join_only_v1: the holder's own merge ref is dropped on a served repository;
+      // only the CI door adds it, after it admitted the head.
+      const admitted = await call('ci', 'whimwren_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id,
+        fence: r.claim.fence, pr_ref: `${repo}#31`, head_sha: head, base_sha: 'b'.repeat(40), target_branch: 'main',
+        changed_paths: [`fixture/${r.claim.task_id}/source.mjs`] });
+      assert.equal(admitted.verdict, 'ADMITTED', JSON.stringify(admitted));
+      const joined = await call('ci', 'whimwren_work_verify_v1', { action: 'merge_queue_join', scope: 'global',
+        pr_ref: `${repo}#31`, head_sha: head });
+      assert.equal(joined.joined, true, JSON.stringify(joined));
       const holders = async repository => {
         const result = await call('ci', 'whimwren_work_merge_slot_holders_v1', { scope: 'global', repository });
         assert.equal(result.status, 'ok'); assert.equal(result.repository, repository); assert.equal(result.holders.length, 1);
@@ -343,7 +365,7 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       const remaining = await holders(repo);
       assert.deepEqual(remaining.bound_prs, [`${repo}#31`]); assert.equal(remaining.bound_pr, `${repo}#31`);
       assert.deepEqual((await holders(otherRepo)).bound_prs, [`${otherRepo}#40`]);
-      committed(await release(r));
+      committed(await releaseNearDeadline(r));
     });
     await t.test('projection validates inputs, protects tenants and keeps the sole table private', async () => {
       await assert.rejects(() => resolve('reader', 7, 'short'), /work_claim_pr_binding_input_invalid/);
@@ -421,7 +443,7 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       assert.equal((await observation(heads[0][0], heads[0][1])).epoch_current, true);
       committed(await authorize(r, heads[1][1], heads[1][0]));
       assert.equal((await verify(heads[1][0], heads[1][1])).verdict, 'ADMITTED');
-      committed(await release(r));
+      committed(await releaseNearDeadline(r));
     });
   } finally {
     for (const c of clients.reverse()) await c.end().catch(() => {});

@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {schedulingFixture,digest,sha} from './ci-scheduling-stage1-fixture.mjs';
+import {fromLegacy} from './legacy-name-fixture.mjs';
 
 // Unified scheduling 2A: ci_duty_holder_v1 / ci_duty_admits_v1 and the two phase moves,
 // on a real PostgreSQL with the whole migration chain (DESIGN 5.1, PR 969).
@@ -26,9 +27,10 @@ const bind=text=>text
   .replaceAll('c.user_id','$1::uuid').replaceAll('ci.id','$2::uuid').replaceAll('n.binding_id','$2::uuid')
   .replaceAll('j.project_id','$3::uuid').replace(/\bu\b/g,'$1::uuid').replace(/,p\)/g,',$3::uuid)');
 async function anchorPairs(){
-  const text=await fs.readFile(path.join(root,'supabase/migrations',MIGRATION),'utf8');
+  // Both migrations predate 20261217000000_whimwren_db_rename_expand_v1: their text is read in the new names.
+  const text=fromLegacy(await fs.readFile(path.join(root,'supabase/migrations',MIGRATION),'utf8'));
   // The previous merge_slot_admits_v1 body (20261031060000), for the two rewrites that stop calling it.
-  const queue=await fs.readFile(path.join(root,'supabase/migrations/20261031060000_merge_train_queue_v1.sql'),'utf8');
+  const queue=fromLegacy(await fs.readFile(path.join(root,'supabase/migrations/20261031060000_merge_train_queue_v1.sql'),'utf8'));
   const head="create function whimwren_private.merge_slot_admits_v1(p_binding public.whimwren_agent_bindings) returns boolean\nlanguage sql stable security definer set search_path='' as $$";
   const start=queue.indexOf(head);assert.ok(start>0);
   const oldMergeSlot='('+queue.slice(start+head.length,queue.indexOf('$$;',start)).trim()
@@ -55,17 +57,25 @@ const ALLOWED={
   // 20261112130500 moved the duty decision unchanged from ci_duty_admits_v1 into ci_duty_admits_decide_v1;
   // ci_duty_admits_v1 keeps only a FOR SHARE lock on the Binding's live ci-admission rows before asking it.
   admits:['whimwren_private.ci_duty_admits_decide_v1'],
-  roleRead:['whimwren_private.binding_role_handover_check_v1','whimwren_private.binding_role_handover_core_v1','whimwren_private.binding_role_handover_view_v1',
+  // 20261127210000_fleet_sealed_source_rule_v1 moved binding_role_handover_check_v1's body into fleet_handover_check_v1 and added
+  // the other fleet_* readers; 20261116090000 added work_claim_carry_main_merge_v1; 20261130150000 ci_train_executor_binding_v1.
+  roleRead:['whimwren_private.ci_train_executor_binding_v1','whimwren_private.fleet_fail_holder_v1','whimwren_private.fleet_handover_check_v1',
+    'whimwren_private.fleet_maintenance_request_v1','whimwren_private.fleet_reinstall_pause_v1','whimwren_private.fleet_restore_resident_duty_v1',
+    'whimwren_private.work_claim_carry_main_merge_v1','whimwren_private.binding_role_handover_core_v1','whimwren_private.binding_role_handover_view_v1',
     // the decision asks whimwren_private.binding_role_in_force_v1 since 20261113100000 instead of reading the rows itself.
     'whimwren_private.binding_role_resident_held_v1','whimwren_private.binding_role_view_v2','whimwren_private.ci_duty_admits_v1','whimwren_private.ci_duty_holder_v1',
     'whimwren_private.ci_phase_3_to_4_v1','whimwren_private.ci_phase_4_to_3_v1','public.whimwren_binding_roles_list_v1'],
   holders:['whimwren_private.binding_role_handover_view_v1','whimwren_private.ci_admission_failover_owner_v1','whimwren_private.ci_duty_admits_decide_v1',
     'whimwren_private.ci_failover_candidates_v1','whimwren_private.ci_failover_change_view_v1',
+    // 20261224130000_cron_budget_ten_minute_v1: the cheap "is a failover due" probe.
+    'whimwren_private.ci_failover_due_v1',
     // 20261122140000: asks only whether the account has a resident row, never who is on duty.
     'whimwren_private.work_claim_merge_ref_served_v1'],
   // 20261108161615 renamed the adopt/return bodies (with their merge-slot check) to the *_before_pr_task predecessors;
   // the public adopt asks it again before its own copy-ambiguity check (terminal admission removed by 20261113151000).
-  mergeSlot:['whimwren_private.whimwren_work_claim_adopt_v1_before_pr_task','whimwren_private.whimwren_work_merge_slot_return_v1_before_pr_task',
+  // work_claim_merge_queue_yield_v1: added by 20261115150000, redefined by 20261119120000 (public roles revoked).
+  // 20261119140000_work_claim_pr_lifecycle_report_v1 added the public lifecycle report, which asks it.
+  mergeSlot:['public.whimwren_work_pr_lifecycle_report_v1','whimwren_private.work_claim_merge_queue_yield_v1','whimwren_private.whimwren_work_claim_adopt_v1_before_pr_task','whimwren_private.whimwren_work_merge_slot_return_v1_before_pr_task',
     'whimwren_private.work_claim_ci_lease_extend_v1','whimwren_private.work_claim_ci_queue_join_v1','public.whimwren_work_claim_adopt_v1',
     'public.whimwren_work_merge_slot_touch_v1'],
 };
@@ -322,8 +332,9 @@ test('unified scheduling 2A: duty holder, equivalence of every routed entry poin
     });
 
     // ---- the two moves
-    const heartbeat=(node,b,ageSql='0 seconds')=>admin.query(`insert into whimwren_private.ci_node_liveness_v1(node_id,user_id,last_heartbeat_at,last_sender_binding_id,heartbeat_sequence,reported_state,reported_service_running)
-      values($1,$2,clock_timestamp()-$4::interval,$3,1,'NORMAL',true) on conflict (node_id) do update set last_heartbeat_at=excluded.last_heartbeat_at`,[node,user,b,ageSql]);
+    // 20261114120000_ci_admission_target_fit_v1: a handover target must report a Source (all nodes here report the same one).
+    const heartbeat=(node,b,ageSql='0 seconds')=>admin.query(`insert into whimwren_private.ci_node_liveness_v1(node_id,user_id,last_heartbeat_at,last_sender_binding_id,heartbeat_sequence,reported_state,reported_service_running,reported_source_sha256)
+      values($1,$2,clock_timestamp()-$4::interval,$3,1,'NORMAL',true,$5) on conflict (node_id) do update set last_heartbeat_at=excluded.last_heartbeat_at,reported_source_sha256=excluded.reported_source_sha256`,[node,user,b,ageSql,digest('source')]);
     const maintenanceRequest=async()=>{
       const id=await f.enqueue({kind:'maintenance',role:'train-maintenance'});
       const j=await one('select * from whimwren_private.ci_jobs_v1 where job_id=$1',[id]);
@@ -410,6 +421,7 @@ test('unified scheduling 2A: duty holder, equivalence of every routed entry poin
     const phase4WithLease=async(node,binding)=>{
       await readyPhase3();await advance(3,await maintenanceRequest());
       await admin.query("update whimwren_private.ci_train_lease_v1 set holder_node_id=$3,holder_binding_id=$4,generation=generation+1 where user_id=$1 and project_id=$2",[user,project,node,binding]);
+      await heartbeat(node,binding);   // the successor target must be heard and report its Source (20261114120000)
       await heartbeat(nodeA,A,'25 minutes');
     };
     await t.test('4 to 3, dead holder: handed to the former lease holder; its parking row is revoked first; a third party parking row is untouched',async()=>{

@@ -100,7 +100,10 @@ export async function schedulingFixture({through, tokenHash}={}){
       pr_ref:'fixture/repository-12345#1',head_sha:sha(uuid()),base_sha:sha('base'),test_sha:sha('test'),source_sha:sha('source'),combination_sha256:digest(uuid()),role:'batch',...extra};
       const auth=committed(await workerGatewayRpc(gateway,'whimwren_work_renew_v1',token,{scope,action:'authorize_head',claim_id:claim.claim_id,fence:Number(claim.fence),lease_version:Number(claim.lease_version),
         ...(claimResult.lease_key?{lease_key:claimResult.lease_key}:{}),repository:'fixture/repository-12345',head_sha:data.head_sha,target_branch:data.target_branch,pr_ref:data.pr_ref,idempotency_key:uuid()}));
-      const verified=(await ci.query('select public.whimwren_work_verify_v1($1,$2)v',[token,{scope,claim_id:claim.claim_id,pr_ref:data.pr_ref,head_sha:data.head_sha,target_branch:data.target_branch}])).rows[0].v;
+      // 20261108161615_work_claim_pr_task_binding_v1: PR admission needs a binding, resolved by the CI identity first.
+      const bound=(await ci.query('select public.whimwren_work_verify_v1($1,$2)v',[token,{action:'resolve_pr_claim',scope,pr_ref:data.pr_ref,head_sha:data.head_sha,base_sha:data.base_sha,target_branch:data.target_branch}])).rows[0].v;
+      assert.equal(bound.binding_status,'bound',JSON.stringify(bound));
+      const verified=(await ci.query('select public.whimwren_work_verify_v1($1,$2)v',[token,{scope,claim_id:claim.claim_id,pr_ref:data.pr_ref,head_sha:data.head_sha,base_sha:data.base_sha,target_branch:data.target_branch}])).rows[0].v;
       assert.equal(verified.verdict,'ADMITTED',JSON.stringify(verified));
       data.head_authorization_id=auth.authorization_id;
       data.admission_id=(await admin.query(`select admission_id from whimwren_private.work_claim_execution_admissions_v1 where claim_id=$1 and head_sha=$2 order by created_at desc limit 1`,[claim.claim_id,data.head_sha])).rows[0].admission_id;

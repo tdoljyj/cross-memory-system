@@ -196,7 +196,8 @@ test('resident upgrade: six automatic approvals per node in 24 hours, held after
     await t.test('connection.permission and dataset_split stay manual', async () => {
       const manual = (await admin.query(`select action from whimwren_private.owner_grant_actions where not auto_approvable order by action`)).rows
         .map((r) => r.action);
-      assert.deepEqual(manual, ['ci.hosted_identity', 'connection.permission', 'fleet.accept', 'model.dataset_split.bootstrap', 'model.dataset_split.producer',
+      // fleet.accept is automatic since 20261207010000_owner_confirm_auto_approve_v1.
+      assert.deepEqual(manual, ['ci.hosted_identity', 'connection.permission', 'model.dataset_split.bootstrap', 'model.dataset_split.producer',
         'model.dataset_split.recognize', 'model.dataset_split.verify']);
       await assert.rejects(() => admin.query(`update whimwren_private.owner_grant_actions set auto_approvable=true where action='connection.permission'`),
         /owner_grant_actions_auto_approvable_check/);

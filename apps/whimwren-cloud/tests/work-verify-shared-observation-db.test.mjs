@@ -24,6 +24,7 @@ test('ordinary work verification shares observations without weakening writer, r
   const clients = [];
   let oldDefinition;
   let newDefinition;
+  let targetDefinition;
   let oldCatalog;
   let migration;
   const connect = async role => {
@@ -61,8 +62,11 @@ test('ordinary work verification shares observations without weakening writer, r
       }
       try { await admin.query(source); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+      // The equivalence below is between the two sides of this migration; later migrations redefine the function.
+      if (name === migrationName) targetDefinition = (await admin.query(`select pg_get_functiondef(
+        'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
     }
-    assert.ok(migration && oldDefinition, 'the real migration and predecessor were executed');
+    assert.ok(migration && oldDefinition && targetDefinition, 'the real migration and predecessor were executed');
     newDefinition = (await admin.query(`select pg_get_functiondef(
       'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
     assert.deepEqual(await catalog(), oldCatalog, 'OID, ACL, owner and function attributes survive');
@@ -125,10 +129,12 @@ test('ordinary work verification shares observations without weakening writer, r
         let previous;
         try { previous = await verify(reader1, value, proof); delete previous.verified_at; previous = { result: previous }; }
         catch (error) { previous = { code: error.code, message: error.message }; }
-        await admin.query(newDefinition);
         let current;
-        try { current = await verify(reader1, value, proof); delete current.verified_at; current = { result: current }; }
-        catch (error) { current = { code: error.code, message: error.message }; }
+        try {
+          await admin.query(targetDefinition);
+          try { current = await verify(reader1, value, proof); delete current.verified_at; current = { result: current }; }
+          catch (error) { current = { code: error.code, message: error.message }; }
+        } finally { await admin.query(newDefinition); }
         assert.deepEqual(current, previous, JSON.stringify(value));
       };
       for (const value of [input, { ...input, ci_dispatch: false }, { ...input, head_sha: 'a'.repeat(40) },
@@ -137,6 +143,8 @@ test('ordinary work verification shares observations without weakening writer, r
         { ...input, pr_ref: '' }, { ...input, ci_dispatch: 'false' },
         { ...input, ci_dispatch: null }, { ...input, ci_dispatch: true }, null, []]) await compare(value);
       await compare(input, strangerToken);
+      // 20261108161615_work_claim_pr_task_binding_v1: the current definition refuses an empty PR ref before anything else.
+      await assert.rejects(() => verify(reader1, { ...input, pr_ref: '' }), /work_claim_pr_binding_input_invalid/);
       assert.deepEqual(await snapshot(), before, 'ordinary verification does not bind, meter or mutate');
       for (const field of ['expires_at', 'execution_handover_pending']) {
         if (field === 'expires_at') {
@@ -200,10 +208,26 @@ test('ordinary work verification shares observations without weakening writer, r
     });
 
     await t.test('PR admission and dispatch keep exclusive locking and real head metering', async () => {
+      // 20261108161615_work_claim_pr_task_binding_v1: admission needs the holder's head authorization and the CI's
+      // write resolve, and names the base and target.
+      const pr = { pr_ref: 'fixture/repo#1', head_sha: 'b'.repeat(40), base_sha: 'd'.repeat(40), target_branch: 'main' };
+      const authorized = await rpc('whimwren_work_renew_v1', { scope: 'global', action: 'authorize_head',
+        claim_id: claim.claim_id, fence: claim.fence, lease_version: claim.lease_version,
+        ...(claimed.lease_key ? { lease_key: claimed.lease_key } : {}), repository: 'fixture/repo',
+        head_sha: pr.head_sha, target_branch: 'main', pr_ref: pr.pr_ref, idempotency_key: uuid() });
+      assert.equal(authorized.status, 'committed', JSON.stringify(authorized));
+      // Only a ci-admission Binding's write resolve activates the relation.
+      const roleReceipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+        values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [owner, ownerBinding])).rows[0].id;
+      await admin.query("insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)",
+        [owner, ownerBinding, roleReceipt]);
+      const resolved = await verify(reader1, { action: 'resolve_pr_claim', ...pr });
+      assert.equal(resolved.binding_status, 'bound', JSON.stringify(resolved));
+      assert.equal(resolved.auto_bound, true, JSON.stringify(resolved));
       await reader1.query('begin');
       try {
-        const admitted = await verify(reader1, { ...input, pr_ref: 'fixture/repo#1', head_sha: 'b'.repeat(40) });
-        assert.equal(admitted.verdict, 'ADMITTED');
+        const admitted = await verify(reader1, { ...input, ...pr });
+        assert.equal(admitted.verdict, 'ADMITTED', JSON.stringify(admitted));
         assert.equal(admitted.bound_pr, 'fixture/repo#1');
         assert.equal(admitted.task_ci_heads_24h, 1);
         assert.deepEqual(await locks(reader1Pid), ['ExclusiveLock', 'ExclusiveLock']);
@@ -211,8 +235,9 @@ test('ordinary work verification shares observations without weakening writer, r
       await reader1.query('begin');
       try {
         const admitted = await verify(reader1, { ...input, ci_dispatch: true, head_sha: 'c'.repeat(40) });
-        assert.equal(admitted.verdict, 'ADMITTED');
-        assert.equal(admitted.bound_pr, null);
+        assert.equal(admitted.verdict, 'ADMITTED', JSON.stringify(admitted));
+        // 20261108161615: bound_pr reads the claim's active relations, so the pull request resolved above stays.
+        assert.equal(admitted.bound_pr, 'fixture/repo#1');
         assert.equal(admitted.task_ci_heads_24h, 1);
         assert.deepEqual(await locks(reader1Pid), ['ExclusiveLock', 'ExclusiveLock']);
       } finally { await reader1.query('rollback'); }
@@ -221,9 +246,15 @@ test('ordinary work verification shares observations without weakening writer, r
     await t.test('migration rejects replay; release wins after readers finish', async () => {
       await assert.rejects(() => admin.query(migration), /predecessor_mismatch/);
       assert.deepEqual(await catalog(), oldCatalog);
-      const released = await rpc('whimwren_work_release_v1', { scope: 'global', claim_id: claim.claim_id,
-        fence: claim.fence, outcome: 'completed' });
-      assert.equal(released.status, 'committed');
+      // 20261126085000_work_claim_release_pr_open_v1: the claim serves an open pull request, so manual release is
+      // refused until its hard deadline is less than two hours away.
+      const release = () => rpc('whimwren_work_release_v1', { scope: 'global', claim_id: claim.claim_id,
+        fence: claim.fence, outcome: 'completed', ...(claimed.lease_key ? { lease_key: claimed.lease_key } : {}) });
+      assert.equal((await release()).error_code, 'work_claim_release_pr_open');
+      await admin.query(`update whimwren_private.work_claims_v1 set expires_at=clock_timestamp()+interval '1 hour',
+        hard_deadline_at=clock_timestamp()+interval '1 hour' where claim_id=$1`, [claim.claim_id]);
+      const released = await release();
+      assert.equal(released.status, 'committed', JSON.stringify(released));
       const observed = await verify(reader1);
       assert.equal(observed.verdict, 'REJECTED');
       assert.ok(observed.reasons.includes('claim_not_current'));

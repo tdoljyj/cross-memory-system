@@ -92,11 +92,9 @@ class PluginLayoutTest(unittest.TestCase):
         # Mechanical copies follow their sources (not renamed in this batch): skills/** and the
         # two script copies under hooks/. B8 tightens this once the sources are renamed.
         old = re.compile(r"clued|kooyumi|kooyomi|beamingface", re.I)
-        # README keeps the old install command once (migration note) and the guard switch
-        # CLUED_CAPTURE_GUARD, which follows the source script. hooks.json also checks for the guard's
-        # old name clued_capture_guard.py (B7 dual name: a checkout from before the rename runs its own
-        # guard under that name), until B8 drops it.
-        allowed = ("clued@clued-private", "CLUED_CAPTURE_GUARD", "clued_capture_guard.py", "test_clued_components.py")
+        # README keeps the old install command once (migration note: clued@clued-private is uninstalled
+        # once) and names the test file tests/test_clued_components.py, which is renamed in another batch.
+        allowed = ("clued@clued-private", "test_clued_components.py")
         copies = {PLUGIN / "hooks" / "whimwren_capture_guard.py", PLUGIN / "hooks" / "run_python.sh"}
         files = [MARKETPLACE] + [p for p in PLUGIN.rglob("*") if p.is_file()
                                  and (PLUGIN / "skills") not in p.parents and p not in copies]
@@ -122,7 +120,7 @@ class PluginStopHookTest(unittest.TestCase):
         # A committed Whimwren write with no checkpoint after it: the capture guard blocks the stop.
         entries = [
             {"type": "assistant", "message": {"role": "assistant", "content": [
-                {"type": "tool_use", "id": "w1", "name": "mcp__Clued__clued_record_mutate",
+                {"type": "tool_use", "id": "w1", "name": "mcp__Whimwren__whimwren_record_mutate",
                  "input": {"scope": "global"}}]}},
             {"type": "user", "message": {"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": "w1",
@@ -134,6 +132,7 @@ class PluginStopHookTest(unittest.TestCase):
                    "hook_event_name": "Stop", "stop_hook_active": False}
         env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                "CLAUDE_PROJECT_DIR": str(project_dir)}
+        env.pop("WHIMWREN_CAPTURE_GUARD", None)
         env.pop("CLUED_CAPTURE_GUARD", None)
         return subprocess.run(["sh", "-c", stop_command()], input=json.dumps(payload), text=True,
                               capture_output=True, env=env, timeout=30)
@@ -142,15 +141,6 @@ class PluginStopHookTest(unittest.TestCase):
         run = self.run_stop(Path(self.tmp.name))
         self.assertEqual(run.returncode, 2, run.stderr)
         self.assertIn("Whimwren capture guard", run.stderr)
-
-    def test_stays_quiet_where_an_older_checkout_runs_the_guard_under_its_old_name(self) -> None:
-        # B7 dual name: a project checked out before the rename has only scripts/hooks/clued_capture_guard.py.
-        project = Path(self.tmp.name) / "older-checkout"
-        (project / "scripts" / "hooks").mkdir(parents=True)
-        (project / "scripts" / "hooks" / "clued_capture_guard.py").write_text("# the guard before the rename\n", encoding="utf-8")
-        run = self.run_stop(project)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(run.stderr, "")
 
     def test_stays_quiet_where_the_project_runs_its_own_guard(self) -> None:
         # This repository's .claude/settings.json already runs the guard; the plugin must not run it twice.

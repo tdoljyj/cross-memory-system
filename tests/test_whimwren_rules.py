@@ -74,7 +74,7 @@ class Harness(unittest.TestCase):
         self.data = Path(self.tmp.name) / "plugin-data"
         self.home.mkdir()
         self.env = {key: value for key, value in os.environ.items()
-                    if not key.startswith(("WHIMWREN_RULES", "CLAUDE_")) and key != "CLUED_CAPTURE_GUARD"}
+                    if not key.startswith(("WHIMWREN_RULES", "CLAUDE_")) and key not in {"WHIMWREN_CAPTURE_GUARD", "CLUED_CAPTURE_GUARD"}}
         self.env.update(HOME=str(self.home), USERPROFILE=str(self.home), TMPDIR=self.tmp.name,
                         TEMP=self.tmp.name, TMP=self.tmp.name, CLAUDE_PLUGIN_DATA=str(self.data),
                         # DeliveryTest turns it on: elsewhere no rules are fetched, so Stop would report that.

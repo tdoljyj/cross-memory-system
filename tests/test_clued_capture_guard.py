@@ -35,8 +35,8 @@ def result(use_id: str, body, is_error: bool = False) -> dict:
 
 
 MERGE = "mcp__github__merge_pull_request"
-MUTATE = "mcp__Clued__clued_record_mutate"
-CHECKPOINT = "mcp__Clued__clued_session_checkpoint"
+MUTATE = "mcp__Whimwren__whimwren_record_mutate"
+CHECKPOINT = "mcp__Whimwren__whimwren_session_checkpoint"
 MERGED = [{"type": "text", "text": '{"sha":"abc","merged":true,"message":"Pull Request successfully merged"}'}]
 COMMITTED = {"status": "committed", "event_ids": ["1"]}
 ABOUT_PR_7 = {"mutation": {"content": "PR o/r#7 已合入 main"}}
@@ -54,6 +54,7 @@ class GuardHarness(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.env = {**os.environ, "TMPDIR": self.tmp.name}
+        self.env.pop("WHIMWREN_CAPTURE_GUARD", None)
         self.env.pop("CLUED_CAPTURE_GUARD", None)
         self.session = 0
 
@@ -95,12 +96,14 @@ class CaptureGuardTest(GuardHarness):
             call("c1", CHECKPOINT), result("c1", {"status": "committed", "version": 2})]
         self.assertEqual(self.run_hook(entries).returncode, 0)
 
-    def test_whimwren_named_write_and_checkpoint_pass(self):
-        # Whimwren rename (Task 489152fa): the new tool names settle an outcome like the old ones.
+    def test_retired_tool_name_is_not_a_write(self):
+        # Whimwren rename B7: the service refuses the retired clued_* names, so they settle nothing.
         entries = self.merge_turn() + [
-            call("w1", "mcp__Whimwren__whimwren_record_mutate", ABOUT_PR_7), result("w1", COMMITTED),
-            call("c1", "mcp__Whimwren__whimwren_session_checkpoint"), result("c1", {"status": "committed", "version": 2})]
-        self.assertEqual(self.run_hook(entries).returncode, 0)
+            call("w1", "mcp__Clued__clued_record_mutate", ABOUT_PR_7), result("w1", COMMITTED),
+            call("c1", CHECKPOINT), result("c1", {"status": "committed", "version": 2})]
+        proc = self.run_hook(entries)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("merged PR o/r#7", proc.stderr)
 
     def test_rejected_write_does_not_settle_an_outcome(self):
         rejected = {"status": "rejected", "error": {"code": "record_version_conflict"}}
@@ -188,7 +191,7 @@ class CaptureGuardTest(GuardHarness):
 
     def test_appended_event_counts_as_a_write(self):
         entries = self.merge_turn() + [
-            call("e1", "mcp__Clued__clued_append_event", {"summary": "PR o/r#7 merged"}),
+            call("e1", "mcp__Whimwren__whimwren_append_event", {"summary": "PR o/r#7 merged"}),
             result("e1", {"status": "appended", "event_id": 650, "receipt_id": "r"}),
             call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
         self.assertEqual(self.run_hook(entries).returncode, 0)
@@ -234,15 +237,13 @@ class CaptureGuardTest(GuardHarness):
         self.assertNotIn("PR #1 with", proc.stderr)
 
     def test_own_reminder_logged_as_user_entry_is_not_a_decision(self):
-        for brand in ("Whimwren", "BeamingFace", "KooYomi", "Kooyumi", "Clued"):
-            with self.subTest(brand=brand):
-                feedback = (f"Stop hook feedback:\n{brand} capture guard (protocol/agent/agent-contract.md §3 "
-                            f"and §5):\n- The {brand} write after it did not commit (rejected: authority_escalation_forbidden).")
-                entries = self.merge_turn() + [
-                    call("w1", MUTATE, ABOUT_PR_7), result("w1", COMMITTED), call("c1", CHECKPOINT),
-                    result("c1", {"status": "committed"}),
-                    {"type": "user", "uuid": "fb1", "message": {"role": "user", "content": feedback}}]
-                self.assertEqual(self.run_hook(entries).returncode, 0)
+        feedback = ("Stop hook feedback:\nWhimwren capture guard (protocol/agent/agent-contract.md §3 "
+                    "and §5):\n- The Whimwren write after it did not commit (rejected: authority_escalation_forbidden).")
+        entries = self.merge_turn() + [
+            call("w1", MUTATE, ABOUT_PR_7), result("w1", COMMITTED), call("c1", CHECKPOINT),
+            result("c1", {"status": "committed"}),
+            {"type": "user", "uuid": "fb1", "message": {"role": "user", "content": feedback}}]
+        self.assertEqual(self.run_hook(entries).returncode, 0)
 
     def test_subjectless_outcomes_are_settled_by_any_committed_write(self):
         for command in ("gh pr merge --merge", "git push origin HEAD:main"):
@@ -375,19 +376,19 @@ class CaptureGuardTest(GuardHarness):
     def test_answer_followed_only_by_an_event_still_blocks(self):
         # 2026-10-03: a decision kept only as a legacy decision Event withheld
         # every Global Decision. An Event never records an Owner decision.
-        for tool, body in (("mcp__Clued__clued_append_event", {"status": "appended", "event_id": 3951}),
-                           ("mcp__Clued__clued_event_append", COMMITTED)):
+        for tool, body in (("mcp__Whimwren__whimwren_append_event", {"status": "appended", "event_id": 3951}),
+                           ("mcp__Whimwren__whimwren_event_append", COMMITTED)):
             entries = ask("q1", "先对账吗？", "先对账，优先级先不用管") + [
                 call("e1", tool, {"payload": {"text": "先对账"}}), result("e1", body),
                 call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
             proc = self.run_hook(entries)
             self.assertEqual(proc.returncode, 2, tool)
             self.assertIn("only an Event followed", proc.stderr)
-            self.assertIn("clued_record_mutate", proc.stderr)
+            self.assertIn("whimwren_record_mutate", proc.stderr)
 
     def test_decision_message_followed_only_by_an_event_still_blocks(self):
         entries = [human("先对账，优先级先不用管，就这样", "u9"),
-                   call("e1", "mcp__Clued__clued_append_event", {"event_type": "note"}),
+                   call("e1", "mcp__Whimwren__whimwren_append_event", {"event_type": "note"}),
                    result("e1", {"status": "appended", "event_id": 7}),
                    call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
         proc = self.run_hook(entries)
@@ -396,15 +397,15 @@ class CaptureGuardTest(GuardHarness):
 
     def test_record_write_settles_a_decision_after_an_event(self):
         entries = ask("q1", "先对账吗？", "先对账") + [
-            call("e1", "mcp__Clued__clued_append_event"), result("e1", {"status": "appended", "event_id": 7}),
-            call("w1", "mcp__Clued__clued_decision_supersede"), result("w1", COMMITTED),
+            call("e1", "mcp__Whimwren__whimwren_append_event"), result("e1", {"status": "appended", "event_id": 7}),
+            call("w1", "mcp__Whimwren__whimwren_decision_supersede"), result("w1", COMMITTED),
             call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
         self.assertEqual(self.run_hook(entries).returncode, 0)
 
     def test_refused_record_write_is_reported_even_when_an_event_committed(self):
         entries = ask("q1", "接受吗？", "接受") + [
             call("w1", MUTATE), result("w1", {"status": "rejected", "error_code": "authority_escalation_forbidden"}),
-            call("e1", "mcp__Clued__clued_append_event"), result("e1", {"status": "appended", "event_id": 7}),
+            call("e1", "mcp__Whimwren__whimwren_append_event"), result("e1", {"status": "appended", "event_id": 7}),
             call("c1", CHECKPOINT), result("c1", {"status": "committed"})]
         proc = self.run_hook(entries)
         self.assertEqual(proc.returncode, 2)
@@ -617,8 +618,10 @@ class CaptureGuardTest(GuardHarness):
         self.assertEqual(proc.returncode, 2)
 
     def test_disabled_by_environment(self):
-        env = {**self.env, "CLUED_CAPTURE_GUARD": "off"}
-        self.assertEqual(self.run_hook(self.merge_turn(), env=env).returncode, 0)
+        for name in ("WHIMWREN_CAPTURE_GUARD", "CLUED_CAPTURE_GUARD"):  # the old name is still read (B7)
+            with self.subTest(name=name):
+                env = {**self.env, name: "off"}
+                self.assertEqual(self.run_hook(self.merge_turn(), env=env).returncode, 0)
 
     def test_missing_transcript_or_bad_input_passes(self):
         for stdin in ("not json", "[]", json.dumps({"session_id": "x", "transcript_path": "/nonexistent"})):
@@ -646,7 +649,7 @@ class Adr06ReplayTest(GuardHarness):
 
     def accepted(self) -> list[dict]:
         return [human(self.ACCEPT, "u-accept"),
-                call("r1", "mcp__Clued__clued_record_list", {"record_type": "task"}),
+                call("r1", "mcp__Whimwren__whimwren_record_list", {"record_type": "task"}),
                 result("r1", {"status": "ok", "records": []})]
 
     def test_acceptance_with_no_record_blocks(self):

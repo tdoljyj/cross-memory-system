@@ -16,7 +16,7 @@ const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-context-independen
 await build({ entryPoints: ['worker/continuity.ts'], outdir: directory, bundle: true, platform: 'node', format: 'esm', outExtension: { '.js': '.mjs' } });
 stop();
 const { handleContinuityRequest: handle } = await import(pathToFileURL(path.join(directory, 'continuity.mjs')));
-const env = { WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true', SUPABASE_URL: 'https://independent.invalid', SUPABASE_PUBLISHABLE_KEY: 'public-test-key' };
+const env = { WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true', SUPABASE_URL: 'https://independent.invalid', SUPABASE_PUBLISHABLE_KEY: 'public-test-key', WHIMWREN_DB_GATEWAY_TOKEN: 'synthetic-gateway-token' };
 const make = (route, input) => new Request(`https://clued.example${route}`, { method: 'POST', headers: { authorization: 'Bearer clued_bnd_independent_fixture', 'content-type': 'application/json' }, body: JSON.stringify(input) });
 
 for (const route of ['/v1/development', '/mcp']) {
@@ -36,6 +36,19 @@ for (const route of ['/v1/development', '/mcp']) {
   });
 }
 
+test('independent development entry fails closed without the database gateway token', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return Response.json({ status: 'ok', records: [] }); };
+  try {
+    const { WHIMWREN_DB_GATEWAY_TOKEN: _omitted, ...bare } = env;
+    const input = { op: 'record_list', mode: 'development_history' };
+    const response = await handle(make('/v1/development', input), bare);
+    assert.equal(response.status, 503);
+    assert.equal(calls, 0, 'Nothing is sent to the database without the gateway credential.');
+  } finally { globalThis.fetch = original; }
+});
+
 test('independent revoked MCP call never returns a successful old package', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => Response.json({ code: '42501', message: 'context_access_denied' }, { status: 403 });
@@ -43,6 +56,7 @@ test('independent revoked MCP call never returns a successful old package', asyn
     const response = await handle(make('/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whimwren_context', arguments: { op: 'record_list', mode: 'development_history' } } }), env);
     const body = await response.json();
     assert.ok(body.error || body.result?.isError === true);
+    assert.match(JSON.stringify(body), /context_access_denied/, 'Rejected because of the revocation, not a missing configuration.');
     assert.equal(body.result?.structuredContent?.records, undefined);
     assert.equal(response.headers.get('cache-control'), 'no-store');
   } finally { globalThis.fetch = original; }

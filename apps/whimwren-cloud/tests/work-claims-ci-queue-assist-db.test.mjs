@@ -103,6 +103,8 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
         ? (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v
         : await workerGatewayRpc(workerCaller, name, tokens[who], input);
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
+    // Who holds each claim and with which private key, for the holder's head authorization.
+    const holders = new Map();
     const claimAnswer = async (who, title, extra = {}) => {
       const task = committed(await agent(who, 'whimwren_record_mutate', {
         operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
@@ -110,19 +112,41 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
         confidence_reason: 'ci assist fixture', source_refs: [], source_unavailable_reason: 'fixture',
         mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
       })).target_refs[0].id;
-      return committed(await agent(who, 'whimwren_work_claim_v1', { scope: 'global', idempotency_key: uuid(), task_id: task,
+      const answer = committed(await agent(who, 'whimwren_work_claim_v1', { scope: 'global', idempotency_key: uuid(), task_id: task,
         write_set: [`ci-assist/${uuid()}`], holder_label: title, holder_session_ref: `session-${title}`,
         trigger_refs: [`task:${title.toLowerCase()}`], ...extra }));
+      holders.set(answer.claim.claim_id, { who, leaseKey: answer.lease_key });
+      return answer;
     };
     const claim = async (who, title, extra = {}) => (await claimAnswer(who, title, extra)).claim;
     const renew = async (who, c, extra = {}) => committed(await agent(who, 'whimwren_work_renew_v1', { scope: 'global',
       claim_id: c.claim_id, fence: Number(c.fence), lease_version: Number(c.lease_version), progress_ref: uuid(), ...extra })).claim;
-    // Binds a claim to a pull request and admits a head for the current execution epoch, as the admission check does.
-    const admit = async (who, c, pr, head, branch = 'main') => {
+    // 20261108161615_work_claim_pr_task_binding_v1: the holder authorizes the head, the CI identity resolves the
+    // PR/Task binding, and only then does the admission check admit that head for the current execution epoch.
+    const BASE = 'b'.repeat(40);
+    const authorize = async (c, pr, head, branch = 'main') => {
+      const holder = holders.get(c.claim_id);
+      const now = (await admin.query('select fence,lease_version from whimwren_private.work_claims_v1 where claim_id=$1',
+        [c.claim_id])).rows[0];
+      return agent(holder.who, 'whimwren_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: c.claim_id,
+        fence: Number(now.fence), lease_version: Number(now.lease_version), ...(holder.leaseKey ? { lease_key: holder.leaseKey } : {}),
+        repository: pr.split('#')[0], head_sha: head, target_branch: branch, pr_ref: pr, idempotency_key: uuid() });
+    };
+    const bind = async (who, c, pr, head) => {
+      committed(await authorize(c, pr, head));
+      const bound = await agent(who, 'whimwren_work_verify_v1', { action: 'resolve_pr_claim', scope: 'global',
+        pr_ref: pr, head_sha: head, base_sha: BASE, target_branch: 'main' });
+      assert.equal(bound.binding_status, 'bound', JSON.stringify(bound));
+    };
+    const verify = async (who, c, pr, head, extra = {}) => {
       const result = await agent(who, 'whimwren_work_verify_v1',
-        { scope: 'global', claim_id: c.claim_id, pr_ref: pr, head_sha: head, target_branch: branch });
+        { scope: 'global', claim_id: c.claim_id, pr_ref: pr, head_sha: head, base_sha: BASE, target_branch: 'main', ...extra });
       assert.equal(result.verdict, 'ADMITTED', JSON.stringify(result));
       return result.claim;
+    };
+    const admit = async (who, c, pr, head) => {
+      await bind(who, c, pr, head);
+      return verify(who, c, pr, head);
     };
     const door = (who, input) => agent(who, 'whimwren_work_verify_v1', input);
     const join = (who, pr, head, extra = {}) =>
@@ -227,18 +251,30 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
     // --- Bound to exactly that pull request, with that head admitted for the current epoch and branch main. ---
     assert.equal((await join('node', pr1, HEAD('a'))).reason, 'claim_not_bound');
     assert.equal((await extend('node', pr1, HEAD('a'), 30)).reason, 'claim_not_bound');
-    // A verify without target_branch binds and admits the head but records no execution admission.
-    const plain = await agent('node', 'whimwren_work_verify_v1', { scope: 'global', claim_id: a.claim_id, pr_ref: pr1, head_sha: HEAD('a') });
-    assert.equal(plain.verdict, 'ADMITTED');
+    // 20261108161615_work_claim_pr_task_binding_v1: a PR verify without base_sha/target_branch is refused outright
+    // and records no execution admission; a bound but not yet verified head still cannot join.
+    const admissions = async () => (await admin.query(`select count(*)::int n from whimwren_private.work_claim_execution_admissions_v1
+      where claim_id=$1`, [a.claim_id])).rows[0].n;
+    const admissionsBefore = await admissions();
+    await assert.rejects(() => agent('node', 'whimwren_work_verify_v1',
+      { scope: 'global', claim_id: a.claim_id, pr_ref: pr1, head_sha: HEAD('a') }),
+    (error) => /work_claim_pr_binding_input_invalid/.test(error.message) && error.code === '22023');
+    assert.equal(await admissions(), admissionsBefore);
+    await bind('node', a, pr1, HEAD('a'));
     assert.equal((await join('node', pr1, HEAD('a'))).reason, 'head_not_admitted', 'no execution admission');
-    await admit('node', a, pr1, HEAD('9'), 'release');
-    assert.equal((await join('node', pr1, HEAD('9'))).reason, 'head_not_admitted', 'admitted for another target branch');
+    // 20261120211500_work_claim_served_target_v1: a head can no longer be authorized for any branch but the served
+    // target, so there is no other-branch admission left for a join to rest on.
+    assert.deepEqual(await authorize(a, pr1, HEAD('9'), 'release'),
+      { status: 'rejected', error_code: 'work_claim_target_branch_not_served', served_target: 'main' });
+    assert.equal((await join('node', pr1, HEAD('9'))).reason, 'head_not_admitted', 'refused for another target branch');
     const aBound = await admit('node', a, pr1, HEAD('a'));
     for (const result of [await join('node', pr1, HEAD('b')), await extend('node', pr1, HEAD('b'), 30)]) {
       assert.deepEqual([result.status, result.reason], ['ok', 'head_not_admitted']);
     }
     assert.equal((await join('node', `${REPO}#11`, HEAD('a'))).reason, 'claim_not_bound', 'another PR');
-    assert.equal((await join('node', `${REPO.toUpperCase()}#1`, HEAD('a'))).reason, 'claim_not_bound', 'exactly the bound pr_ref');
+    // 20261108161615_work_claim_pr_task_binding_v1: work_claim_pr_matches_v1 compares the repository case-insensitively,
+    // so the claim counts as bound; the admission still names exactly the pr_ref it was made for.
+    assert.equal((await join('node', `${REPO.toUpperCase()}#1`, HEAD('a'))).reason, 'head_not_admitted', 'exactly the admitted pr_ref');
     assert.deepEqual(await receipts('work_claim_merge_queue_join_by_ci'), [], 'refusals write nothing');
 
     // --- Join without the ref: added at the back; the holder's fields stay. ---
@@ -345,6 +381,8 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
     assert.equal((await row(full)).trigger_refs.length, 50);
 
     // --- Not live: expired, handover pending, released, superseded, not adopted, draining. ---
+    // 20261108161615_work_claim_pr_task_binding_v1 redefines work_claim_ci_assist_target_v1: it looks only at the Task's
+    // current claims and no longer answers claim_not_live, so a claim that stopped being current reads head_not_admitted.
     const live = async (title, pr, head, who = 'h3') => {
       const c = await claim(who, title);
       await admit('node', c, pr, head);
@@ -354,30 +392,35 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
     await admin.query(`update whimwren_private.work_claims_v1 set issued_at=now()-interval '20 minutes',
       expires_at=now()-interval '1 minute' where claim_id=$1`, [c.claim_id]);
     const cExpired = await row(c);
-    assert.equal((await extend('node', `${REPO}#3`, HEAD('c'), 60)).reason, 'claim_not_live', 'never revives an expired lease');
+    assert.equal((await extend('node', `${REPO}#3`, HEAD('c'), 60)).reason, 'head_not_admitted', 'never revives an expired lease');
     assert.deepEqual([(await row(c)).status, (await row(c)).expires_at], ['EXPIRED', cExpired.expires_at]);
-    assert.equal((await join('node', `${REPO}#3`, HEAD('c'))).reason, 'claim_not_live');
+    assert.equal((await join('node', `${REPO}#3`, HEAD('c'))).reason, 'head_not_admitted');
     const d = await live('D', `${REPO}#4`, HEAD('d'));
     await admin.query('update whimwren_private.work_claims_v1 set execution_handover_pending=true where claim_id=$1', [d.claim_id]);
-    assert.equal((await join('node', `${REPO}#4`, HEAD('d'))).reason, 'claim_not_live', 'handover pending');
-    assert.equal((await extend('node', `${REPO}#4`, HEAD('d'), 60)).reason, 'claim_not_live', 'handover pending');
+    assert.equal((await join('node', `${REPO}#4`, HEAD('d'))).reason, 'head_not_admitted', 'handover pending');
+    assert.equal((await extend('node', `${REPO}#4`, HEAD('d'), 60)).reason, 'head_not_admitted', 'handover pending');
     const g = await claim('h2', 'G');
     const gBound = await admit('node', g, `${REPO}#7`, HEAD('7'));
-    committed(await agent('h2', 'whimwren_work_release_v1', { scope: 'global', claim_id: g.claim_id, fence: gBound.fence, outcome: 'completed' }));
-    assert.equal((await extend('node', `${REPO}#7`, HEAD('7'), 60)).reason, 'claim_not_live', 'released');
-    assert.equal((await join('node', `${REPO}#7`, HEAD('7'))).reason, 'claim_not_live', 'released');
+    // 20261126085000_work_claim_release_pr_open_v1: a claim serving an open PR cannot be released by hand, so the
+    // released state is set on the row, as the other not-live states below are.
+    const refused = await agent('h2', 'whimwren_work_release_v1', { scope: 'global', claim_id: g.claim_id, fence: gBound.fence, outcome: 'completed' });
+    assert.deepEqual([refused.status, refused.error_code], ['rejected', 'work_claim_release_pr_open']);
+    await admin.query(`update whimwren_private.work_claims_v1 set status='RELEASED',released_at=clock_timestamp(),
+      released_outcome='completed' where claim_id=$1`, [g.claim_id]);
+    assert.equal((await extend('node', `${REPO}#7`, HEAD('7'), 60)).reason, 'head_not_admitted', 'released');
+    assert.equal((await join('node', `${REPO}#7`, HEAD('7'))).reason, 'head_not_admitted', 'released');
     for (const [title, n, patch] of [['Sup', 12, "status='SUPERSEDED'"], ['NotAdopted', 13, "copy_index=1,outcome='not_adopted'"],
       ['Draining', 14, "status='DRAINING'"]]) {
       const x = await live(title, `${REPO}#${n}`, HEAD(String(n % 10)));
       await admin.query(`update whimwren_private.work_claims_v1 set ${patch} where claim_id=$1`, [x.claim_id]);
-      assert.equal((await join('node', `${REPO}#${n}`, HEAD(String(n % 10)))).reason, 'claim_not_live', title);
-      assert.equal((await extend('node', `${REPO}#${n}`, HEAD(String(n % 10)), 60)).reason, 'claim_not_live', title);
+      assert.equal((await join('node', `${REPO}#${n}`, HEAD(String(n % 10)))).reason, 'head_not_admitted', title);
+      assert.equal((await extend('node', `${REPO}#${n}`, HEAD(String(n % 10)), 60)).reason, 'head_not_admitted', title);
     }
     // Superseded by a newer fence of its Task (the released claim G takes the Task and a higher fence).
     const s = await live('S', `${REPO}#15`, HEAD('5'));
     await admin.query(`update whimwren_private.work_claims_v1 set task_id=$2,fence=$3 where claim_id=$1`,
       [g.claim_id, (await row(s)).task_id, Number((await row(s)).fence) + 100]);
-    assert.equal((await join('node', `${REPO}#15`, HEAD('5'))).reason, 'claim_not_live', 'a newer fence of the Task');
+    assert.equal((await join('node', `${REPO}#15`, HEAD('5'))).reason, 'head_not_admitted', 'a newer fence of the Task');
 
     // --- The execution epoch: after a key-transfer renewal moves the claim to another
     // Binding (a new epoch), the old admission no longer counts. ---
@@ -390,6 +433,7 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
       fence: Number(p.fence), lease_version: Number(p.lease_version), lease_key: pAnswer.lease_key,
       progress_ref: `reconnect:${uuid()}`, holder_session_ref: 'session-P2' }));
     assert.equal(moved.transferred, true);
+    holders.set(p.claim_id, { who: 'h5', leaseKey: moved.lease_key ?? pAnswer.lease_key });
     assert.equal((await row(p)).holder_binding_id, ids.h5);
     assert.equal(Number((await row(p)).execution_epoch), epoch + 1, 'the transfer moved the execution epoch');
     assert.equal((await join('node', `${REPO}#16`, HEAD('6'))).reason, 'head_not_admitted', 'a revoked batch cannot join');
@@ -470,7 +514,12 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
     assert.ok(tRenewed.write_set.includes('ci-assist/extra'));
     assert.equal((await row(t)).expires_at.getTime(), tRow.hard_deadline_at.getTime(), 'the expiry stays at the deadline');
     // Without a CI extension, a lease at the deadline is refused as before.
+    // 20261112090000_work_claim_lease_pinned_by_head_v1: a claim with a live PR head authorization stays renewable at the
+    // deadline, so the unpinned refusal is checked on claims whose authorization has been revoked.
+    const unpin = async (x) => assert.ok((await admin.query(`update whimwren_private.work_claim_head_authorizations_v1
+      set revoked_at=clock_timestamp() where claim_id=$1 and revoked_at is null`, [x.claim_id])).rowCount > 0);
     const tPlain = await live('TPlain', `${REPO}#19`, HEAD('1'), 'h4');
+    await unpin(tPlain);
     await admin.query(`update whimwren_private.work_claims_v1 set hard_deadline_at=expires_at where claim_id=$1`, [tPlain.claim_id]);
     const tPlainRow = await row(tPlain);
     const refusedRenew = await agent('h4', 'whimwren_work_renew_v1', { scope: 'global', claim_id: tPlain.claim_id,
@@ -479,6 +528,7 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
 
     // Only an extension receipt from the claim's lifetime counts: one dated before the claim was issued does not.
     const tOld = await live('TOld', `${REPO}#27`, HEAD('5'), 'h4');
+    await unpin(tOld);
     await admin.query(`update whimwren_private.work_claims_v1 set hard_deadline_at=expires_at where claim_id=$1`, [tOld.claim_id]);
     const tOldRow = await admin.query('select * from whimwren_private.work_claims_v1 where claim_id=$1', [tOld.claim_id]).then((r) => r.rows[0]);
     // Exact expiry (microseconds) copied in SQL; createdAt is an SQL expression over the claim row w.
@@ -527,7 +577,9 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
     assert.deepEqual((await row(q)).trigger_refs, ['task:q']);
     assert.deepEqual(await ciRow(q), [], 'the return deletes the CI ref row');
     let qClaim = await renew('h5', await row(q).then((x) => ({ claim_id: q.claim_id, ...x })), { trigger_refs: ['task:q', SLOT] });
-    assert.deepEqual(qClaim.trigger_refs, [SLOT, 'task:q'].sort(), 'the holder takes the slot itself');
+    // 20261122140000_merge_queue_ci_join_only_v1: on a served repository the holder's own merge ref is dropped;
+    // only the CI door's merge_queue_join queues a claim.
+    assert.deepEqual(qClaim.trigger_refs, ['task:q'], 'the holder cannot take the slot itself');
     qClaim = await renew('h5', qClaim, { trigger_refs: ['task:q'] });
     assert.deepEqual(qClaim.trigger_refs, ['task:q'], 'a renewal without its own ref leaves the queue');
     // A stale row of a ref that left some other way is dropped by the next renewal.
@@ -543,9 +595,8 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
     // Owner Grant, and the CI may join it: intended, the server trusts the admission check, joining is not
     // merging, and the required checks still need the Grant (Owner Decision 207c0cd0 v4). ---
     const v = await claim('h5', 'V');
-    const vAdmitted = await agent('node', 'whimwren_work_verify_v1', { scope: 'global', claim_id: v.claim_id, pr_ref: `${REPO}#26`,
-      head_sha: HEAD('9'), target_branch: 'main', admission_mode: { state: 'normal', layer: 'protected' } });
-    assert.equal(vAdmitted.verdict, 'ADMITTED');
+    await bind('node', v, `${REPO}#26`, HEAD('9'));
+    await verify('node', v, `${REPO}#26`, HEAD('9'), { admission_mode: { state: 'normal', layer: 'protected' } });
     assert.equal((await admin.query(`select count(*)::int n from whimwren_private.owner_grants_v1 where user_id=$1`, [userId])).rows[0].n, 0);
     assert.equal((await join('node', `${REPO}#26`, HEAD('9'))).joined, true, 'no server-side Grant condition for a join');
 
@@ -582,32 +633,39 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
 
     // --- FIFO: an entry that is out (behind the marker) rejoins at the back; an unspecified row is admitted. ---
     await mark(u3, 'unspec', 'unspecified');
-    const x1 = await claim('f1', 'X1', { trigger_refs: [SLOT] });
-    const x2 = await claim('f2', 'X2', { trigger_refs: [SLOT] });
-    const x3 = await claim('f3', 'X3', { trigger_refs: [SLOT] });
+    // 20261122140000_merge_queue_ci_join_only_v1: once a head of the repository has been admitted, a CI join removes
+    // entries that joined themselves, so all three enter through the CI door.
+    const x1 = await claim('f1', 'X1');
+    const x2 = await claim('f2', 'X2');
+    const x3 = await claim('f3', 'X3');
+    for (const [x, n] of [[x1, 31], [x2, 32], [x3, 33]]) {
+      await admit('unspec', x, `${REPO}#${n}`, HEAD(String(n - 30)));
+      assert.equal((await join('unspec', `${REPO}#${n}`, HEAD(String(n - 30)))).joined, true);
+    }
     await shift(46, u3);
-    await renew('f2', x2, { trigger_refs: [] });
+    await renew('f2', await row(x2).then((r) => ({ claim_id: x2.claim_id, ...r })), { trigger_refs: [] });
     const fifo = async () => (await admin.query('select whimwren_private.work_claim_merge_queue_v1($1,$2) v', [u3, SLOT])).rows[0].v;
     assert.deepEqual((await fifo()).entries.map((x) => [x.claim_id, x.state]), [[x1.claim_id, 'out'], [x3.claim_id, 'head']]);
     await admit('unspec', x1, `${REPO}#31`, HEAD('1'));
     const x1Back = await join('unspec', `${REPO}#31`, HEAD('1'));
     assert.deepEqual([x1Back.joined, x1Back.merge_queue[0].state, x1Back.merge_queue[0].position], [true, 'waiting', 2]);
-    assert.deepEqual((await receipts('work_claim_merge_queue_join_by_ci', u3)).map((r) => r.metadata.previous_state), ['out']);
+    assert.deepEqual((await receipts('work_claim_merge_queue_join_by_ci', u3)).map((r) => r.metadata.previous_state), ['none', 'none', 'none', 'out']);
     assert.deepEqual(order(await fifo()), [x3.claim_id, x1.claim_id]);
 
-    // --- A CI rejoin of the holder's own ref keeps it the holder's: a renewal without it leaves the queue. ---
+    // --- A CI rejoin after a lapse: the ref is the CI's, and a renewal without it leaves the queue. ---
     await mark(u4, 'wnode', 'resident-node');
     const w = await claim('w1', 'W');
     await admit('wnode', w, `${REPO}#41`, HEAD('4'));
     const wJoined = await renew('w1', w, { trigger_refs: ['task:w', SLOT] });
-    assert.deepEqual(wJoined.merge_queue.map((x) => x.state), ['head'], 'the holder joined itself');
+    // 20261122140000_merge_queue_ci_join_only_v1: the holder cannot join itself; the CI door does.
+    assert.deepEqual([wJoined.trigger_refs, wJoined.merge_queue], [['task:w'], null]);
+    assert.equal((await join('wnode', `${REPO}#41`, HEAD('4'))).merge_queue[0].state, 'head');
     await shift(46, u4);
     const wBack = await join('wnode', `${REPO}#41`, HEAD('4'));
     assert.deepEqual([wBack.joined, wBack.merge_queue[0].state], [true, 'head']);
     assert.deepEqual((await receipts('work_claim_merge_queue_join_by_ci', u4)).map((r) => [r.metadata.rejoined, r.metadata.previous_state]),
-      [[true, 'lapsed']]);
-    assert.deepEqual((await admin.query('select * from whimwren_private.work_claim_ci_merge_refs_v1 where claim_id=$1',
-      [w.claim_id])).rows, [], 'a rejoin does not make the ref the CI one');
+      [[false, 'none'], [true, 'lapsed']]);
+    assert.deepEqual(await ciRow(w), [{ merge_ref: SLOT }], 'the ref stays the CI one through a rejoin');
     const wLeft = await renew('w1', wJoined, { trigger_refs: ['task:w'] });
     assert.deepEqual([wLeft.trigger_refs, wLeft.merge_queue], [['task:w'], null], 'the holder leaves the queue by renewing');
 

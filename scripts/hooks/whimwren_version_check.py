@@ -12,13 +12,14 @@ it never runs on a schedule (AGENTS.md: version checks are request-triggered).
   can find (~/.claude/skills, synced claude.ai Skills, $CODEX_HOME/skills).
   A copy without a version, older than the latest, or whose files differ from
   its version is reported with the fix.
-* PostToolUse on clued_session_resume: compares the resume's
-  `contract_version` and `clued_components` with this checkout, so a mismatch
-  is put in front of the agent the moment it appears (agent-contract §1.6).
+* PostToolUse on whimwren_session_resume: compares the resume's
+  `contract_version` and component versions (`clued_components`) with this
+  checkout, so a mismatch is put in front of the agent the moment it appears
+  (agent-contract §1.6).
 
 The script only adds context; it never blocks and always exits 0. Set
-CLUED_VERSION_CHECK=off to disable it, or =offline to skip the service read.
-CLUED_ORIGIN overrides the service origin. Task 6dfd7560.
+WHIMWREN_VERSION_CHECK=off to disable it, or =offline to skip the service read.
+WHIMWREN_ORIGIN overrides the service origin. Task 6dfd7560.
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-__version__ = "1.0.7"
+__version__ = "1.0.8"
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
@@ -38,6 +39,12 @@ DEFAULT_ORIGIN = "https://whimwren.com"
 SKILL_ID = "skill.whimwren"
 CONTRACT_ID = "agent-contract"
 TIMEOUT_SECONDS = 3
+
+
+def setting(suffix: str) -> str:
+    """The WHIMWREN_<suffix> environment variable, or "" when unset."""
+    # Whimwren rename B7: the old CLUED_ name is still read; removed in the final clean-up batch.
+    return os.environ.get("WHIMWREN_" + suffix) or os.environ.get("CLUED_" + suffix, "")
 
 
 def checkout_root() -> Path:
@@ -52,7 +59,7 @@ def local_versions(root: Path) -> dict[str, str]:
 def fetch_served(origin: str) -> tuple[dict | None, str | None]:
     request = urllib.request.Request(
         origin.rstrip("/") + "/.well-known/whimwren-continuity",
-        headers={"accept": "application/json", "user-agent": f"clued-version-check/{__version__}"},
+        headers={"accept": "application/json", "user-agent": f"whimwren-version-check/{__version__}"},
     )
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
@@ -146,10 +153,10 @@ def session_report(payload: dict) -> str:
     lines: list[str] = []
     served: dict[str, str] = {}
     note = None
-    if os.environ.get("CLUED_VERSION_CHECK", "").lower() == "offline":
-        note = "service read skipped (CLUED_VERSION_CHECK=offline)"
+    if setting("VERSION_CHECK").lower() == "offline":
+        note = "service read skipped (WHIMWREN_VERSION_CHECK=offline)"
     else:
-        origin = os.environ.get("CLUED_ORIGIN") or DEFAULT_ORIGIN
+        origin = setting("ORIGIN") or DEFAULT_ORIGIN
         bootstrap, note = fetch_served(origin)
         if bootstrap is not None:
             served = served_versions(bootstrap)
@@ -201,7 +208,7 @@ def response_body(response) -> dict | None:
 
 
 def resume_report(payload: dict) -> str | None:
-    if not str(payload.get("tool_name", "")).endswith(("clued_session_resume", "whimwren_session_resume")):
+    if not str(payload.get("tool_name", "")).endswith("whimwren_session_resume"):
         return None
     body = response_body(payload.get("tool_response"))
     if not body:
@@ -211,7 +218,7 @@ def resume_report(payload: dict) -> str | None:
     lines = []
     contract_local, contract_served = local.get(CONTRACT_ID), served.get(CONTRACT_ID)
     if contract_served and contract_local and contract_served != contract_local:
-        lines.append("- Read the current served contract through clued_agent_bootstrap (all parts) "
+        lines.append("- Read the current served contract through whimwren_agent_bootstrap (all parts) "
                      "or /whimwren-agent.md and follow it before work (agent-contract §1.6). "
                      "A contract change needs no Skill reinstall; if neither path delivers the full text, "
                      "tell the Owner and stop.")
@@ -227,7 +234,7 @@ def resume_report(payload: dict) -> str | None:
 
 
 def main() -> int:
-    if os.environ.get("CLUED_VERSION_CHECK", "").lower() == "off":
+    if setting("VERSION_CHECK").lower() == "off":
         return 0
     try:
         payload = json.load(sys.stdin)
