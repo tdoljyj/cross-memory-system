@@ -6,7 +6,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { QUEUE_REPORT_MS, YIELD_TIMEOUT_MS } from './local-suite-capacity.mjs';
+import { QUEUE_REPORT_MS, YIELD_TIMEOUT_MS, describeCapacityGap, suiteCapacityGaps } from './local-suite-capacity.mjs';
 import { groupExists } from './local-suite-slot-guard.mjs';
 import { deferTestSignalExit } from './test-env.mjs';
 
@@ -18,7 +18,8 @@ const PROBE_MS = 5_000;
 const PROBE_TIMEOUT_MS = 5_000;
 const WINDOWS_GUARD_TIMEOUT_MS = 30_000; // Windows service startup default.
 const REQUEST = /^clued-local-suite-v1-(\d+)-([a-f\d]+)-[a-f\d-]{36}$/;
-const TICKET = /^ticket-(\d+)-([a-z][a-z\d-]*)$/;
+// A targeted run's ticket name ends in -targeted (no suite id does: local-suite-slots.test.mjs); an older ticket has no suffix and is a whole-suite one.
+const TICKET = /^ticket-(\d+)-([a-z][a-z\d-]*?)(-targeted)?$/;
 const NEED = /^need-(\d+)$/;
 const GROUP = /^group-([1-9]\d{0,9})$/;
 const WINDOWS = process.platform === 'win32';
@@ -129,7 +130,12 @@ function reap(requestPath) {
   }
 }
 
-function requestTickets(directory, requests, stale, jobsGone) {
+export function parseTicket(name) {
+  const match = TICKET.exec(name);
+  return match && { ticket: Number(match[1]), suite: match[2], targeted: Boolean(match[3]) };
+}
+
+export function requestTickets(directory, requests, stale, jobsGone) {
   const live = [];
   for (const request of requests) {
     const requestPath = path.join(directory, request.name);
@@ -154,10 +160,10 @@ function requestTickets(directory, requests, stale, jobsGone) {
         continue;
       }
     }
-    const ticket = names.map((name) => TICKET.exec(name)).find(Boolean);
+    const ticket = names.map(parseTicket).find(Boolean);
     const granted = names.includes('granted');
     const need = names.map((name) => NEED.exec(name)).find(Boolean);
-    live.push({ ...request, ticket: ticket ? Number(ticket[1]) : null, suite: ticket?.[2],
+    live.push({ ...request, ticket: ticket?.ticket ?? null, suite: ticket?.suite, targeted: ticket?.targeted ?? false,
       holding: names.includes('holding'), granted, drained: names.includes('drained'), need: need ? Number(need[1]) : null });
   }
   return live;
@@ -276,6 +282,39 @@ async function runWindowsGuard(suite, { root, env, timeoutExit, work, beforeStar
   }
 }
 
+// Where one ticket stands. A Windows ticket queues only behind un-granted tickets of its own mode (a targeted run is small and
+// sampled on its own; a whole suite is not held up by it, nor it by a whole suite): the host's resources, sampled when it
+// is first of its mode, are the only gate between the modes. Elsewhere the one global line applies. A ticket still being
+// chosen (ticket === null) holds every later ticket back, in either mode.
+export function queueState(live, { ticket, name, mode, windows = WINDOWS }) {
+  const earlier = (request) => request.ticket !== null
+    && (request.ticket < ticket || (request.ticket === ticket && request.name < name));
+  const ofMode = (request) => !windows || (request.targeted ? 'targeted' : 'full') === mode;
+  const waiting = live.filter((request) => earlier(request) && ofMode(request) && (!windows || !request.granted))
+    .sort((a, b) => a.ticket - b.ticket || (a.name < b.name ? -1 : 1));
+  const ahead = waiting.length;
+  const choosing = live.some((request) => request.ticket === null);
+  return { ahead, choosing, waiting, position: windows ? ahead + 1 : Math.max(1, ahead - SLOT_LIMIT + 1),
+    maySample: windows && ahead === 0 && !choosing };
+}
+
+// What the first waiting ticket lacks: its published memory need against the sample, after the running holders' unused
+// needs. Its CPU and commit needs are not published, so only memory is judged; no need or no reading says nothing.
+export function headGaps(head, sample, reservations) {
+  if (!Number.isFinite(head?.need)) return [];
+  return suiteCapacityGaps({ physical: head.need, commit: 0, cpu: 0 }, sample, reservations)
+    .filter(({ key, free }) => key === 'physical' && free !== null).map(describeCapacityGap);
+}
+
+export function queueLine({ position, holders, waiting, mode, gaps, probeReason }) {
+  const behind = waiting.length
+    ? `; waiting behind ${mode} tickets: ${waiting.map(({ suite, pid }) => `${suite} (PID ${pid})`).join(', ')}`
+      + (gaps.length ? `; first of them lacks ${gaps.join(', ')}` : '')
+    : '';
+  return `queue position ${position}; holders: ${holders.join(', ') || 'none'}${behind}`
+    + (probeReason ? `; process probe: ${probeReason}` : '');
+}
+
 function waitTimeout(suite, waitMs, reason, timeoutExit) {
   console.error(`LOCAL_SUITE_SLOT_TIMEOUT: ${suite} waited ${(waitMs / 60_000).toFixed(2)} minutes; ${reason}; suite did not start, retry later`);
   return timeoutExit;
@@ -363,11 +402,13 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
     let stale = new Set();
     let jobsGone = new Set();
     const ticket = 1 + Math.max(0, ...requestTickets(directory, requests, stale, jobsGone).map((request) => request.ticket ?? 0));
-    writeFileSync(path.join(requestPath, `ticket-${ticket}-${suite}`), '');
+    writeFileSync(path.join(requestPath, `ticket-${ticket}-${suite}${mode === 'targeted' ? '-targeted' : ''}`), '');
     // Published before any holding marker: later tickets deduct this need while it runs.
     if (WINDOWS) writeFileSync(path.join(requestPath, `need-${need.physical}`), '');
     let nextProbe = 0;
     let probeReason;
+    let nextGap = 0;
+    let gaps = [];
     for (;;) {
       if (signal?.aborted) return LOCAL_INTERRUPTED_EXIT;
       requests = requestEntries(directory, name);
@@ -397,10 +438,7 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
         nextProbe = performance.now() + probeMs;
       }
       const live = requestTickets(directory, requests, stale, jobsGone);
-      const earlier = (request) => request.ticket !== null
-        && (request.ticket < ticket || (request.ticket === ticket && request.name < name));
-      const ahead = live.filter((request) => earlier(request) && (!WINDOWS || !request.granted)).length;
-      const choosing = live.some((request) => request.ticket === null);
+      const { ahead, choosing, waiting, position, maySample } = queueState(live, { ticket, name, mode });
       const remaining = deadline - performance.now();
       const holding = path.join(requestPath, 'holding');
       if (!WINDOWS && ahead < SLOT_LIMIT && !choosing && remaining > 0) {
@@ -408,12 +446,21 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
         return await runGuard(suite, command, requestPath, holdMs);
       }
       const holders = live.filter(({ holding }) => holding).map(({ suite, pid }) => `${suite} (PID ${pid})`);
-      const position = WINDOWS ? ahead + 1 : Math.max(1, ahead - SLOT_LIMIT + 1);
-      const message = `queue position ${position}; holders: ${holders.join(', ') || 'none'}`
-        + (probeReason ? `; process probe: ${probeReason}` : '');
-      if (WINDOWS && ahead === 0 && !choosing) {
-        // A later ticket cannot become a holder before this one is granted.
-        const reservations = live.filter((request) => request.holding && !request.drained);
+      const reservations = live.filter((request) => request.holding && !request.drained);
+      // The first ticket ahead, if any, is the one the host's resources are judged for: say what it lacks. One sample per
+      // probeMs, kept between lines; a failed sample only leaves the line without it.
+      if (WINDOWS && waiting.length > 0 && performance.now() >= nextGap) {
+        nextGap = performance.now() + probeMs;
+        try {
+          const head = waiting[0];
+          gaps = headGaps(head, await capacity.sample(signal), reservations.filter(({ name: request }) => request !== head.name));
+        } catch {
+          gaps = [];
+        }
+      } else if (waiting.length === 0) gaps = [];
+      const message = queueLine({ position, holders, waiting, mode, gaps, probeReason });
+      if (maySample) {
+        // A later ticket of this mode cannot become a holder before this one is granted.
         const checkResources = async () => {
           try {
             // Read holder usage before the sample, so growth in between is

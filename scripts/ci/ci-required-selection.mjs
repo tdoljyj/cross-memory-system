@@ -256,6 +256,7 @@ export const SUITES = {
       'scripts/ci/local-suite-slots.mjs', 'scripts/ci/local-suite-capacity.mjs', 'scripts/ci/self-hosted/node-profiles.json',
       'scripts/ci/local-suite-slot-guard.mjs', 'scripts/ci/local-suite-slot-job.ps1', 'scripts/ci/ci-test-failures-reporter.mjs',
       'scripts/ci/local-verify.mjs', 'scripts/ci/local-verify.test.mjs', 'scripts/ci/local-verify-concurrency.test.mjs',
+      'scripts/ci/local-suite-slots-windows.test.mjs',
       'scripts/ci/check-tests-covered.mjs', 'scripts/ci/ci-shard-seconds.json',
       '.github/workflows/clued-required-tests-windows.yml', 'apps/clued-cloud/tests/**',
       'scripts/ci/targeted-remote.mjs', 'scripts/ci/targeted-remote.test.mjs', 'scripts/ci/allocation.mjs', 'scripts/ci/clued-place.mjs', 'scripts/ci/allocation.test.mjs', 'scripts/ci/push-preflight.mjs', '.github/workflows/clued-targeted-tests.yml',
@@ -429,6 +430,7 @@ export const SUITE_COMMANDS = {
     'scripts/ci/ci-required-selection-toolchain.test.mjs',
     'scripts/ci/local-verify.test.mjs',
     'scripts/ci/local-verify-concurrency.test.mjs',
+    'scripts/ci/local-suite-slots-windows.test.mjs',
     'scripts/ci/targeted-remote.test.mjs',
     'scripts/ci/allocation.test.mjs'] }],
   'clued-cloud': [
